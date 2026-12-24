@@ -28,7 +28,7 @@
 //  Settings (B5): the preferences page writes configStore and posts
 //  IntakeSettingsDidChangeNotification on the main thread. The service
 //  reads every key again (config::load) and applies what changed, with no
-//  restart: a new CLI path, bun path or rules folder rebuilds the CLI
+//  restart: another CLI to run, bun path or rules folder rebuilds the CLI
 //  configuration (a fresh environment snapshot, main thread) and hands it to
 //  IntakeLoader::reconfigure, which reloads with `version`; new watched
 //  folders go to IntakeLoader::setWatchFolders (a new watch set); new
@@ -36,12 +36,10 @@
 //  queue, no CLI call, the last load's keys republished when a link maps
 //  differently; no vnode watch: a link re-pointed later is read at the next
 //  load start, Refresh or mount event); a new log
-//  level applies at once; a new library mapping goes to
-//  IntakeLoader::setLibraryPrefix (B9: the library index is rebuilt) and to
-//  the next Swap (serviceActionInfo); new row colours (B10, the tint_*
-//  keys) go to IntakeLoader::setPalette (the last load rebuilt in them, at
-//  most one invalidate-all); confirm_reject and confirm_gc reach the next
-//  menu (serviceActionInfo: the ellipsis and the confirmation); auto_scan
+//  level applies at once; new row colours (B10, the tint_* keys) go to
+//  IntakeLoader::setPalette (the last load rebuilt in them, at most one
+//  invalidate-all); confirm_reject and confirm_gc reach the next menu
+//  (serviceActionInfo: the ellipsis and the confirmation); auto_scan
 //  (B12) goes to autoScanSetEnabled, with one Info line.
 //  After every loader status change it posts
 //  IntakeStatusDidChangeNotification on the main thread, so the page
@@ -83,6 +81,11 @@
 //  the log backend. The provider keeps working on its own state and still
 //  accepts unregister_invalidate_callback.
 //
+//  The CLI to run (IntakeCliChoice chooseCli) is resolved in one place, at
+//  the start and on every settings change: cli_path, else the bundled CLI
+//  when use_bundled_cli is on, else none. Everything the component spawns
+//  takes it from the CliConfig built here.
+//
 //  Nothing here runs at static-init time.
 //
 
@@ -93,8 +96,9 @@
 #include <functional>
 #include <string>
 
+#include "../Core/IntakeCliChoice.h"
+#include "../Core/IntakeDoctor.h"
 #include "../Core/IntakeLoadPolicy.h"
-#include "../Core/IntakeSwapPlanner.h"
 
 // Main thread, posted by the preferences page after it wrote a setting.
 FOUNDATION_EXPORT NSNotificationName const IntakeSettingsDidChangeNotification;
@@ -146,19 +150,26 @@ LoaderStatus serviceStatus();
 // Main thread. What the context menu needs from the service (B6).
 struct ServiceActionInfo {
     bool running = false;        // between on_init and on_quit
-    bool cliConfigured = false;  // cli_path is set
+    bool cliConfigured = false;  // there is a CLI to run
     CliVersionInfo cli;          // the last passing `version` (LoaderStatus::cliInfo)
     bool confirmReject = true;   // confirm_reject
     bool confirmGc = true;       // confirm_gc (B9)
-    LibraryPrefix libraryPrefix; // swap_prefix_from / swap_prefix_to (B9)
+    // The tag review flow: the income folders of the last `income` call and
+    // the preferences' watch folders, each spelling once (a --release-dir
+    // at or under one is refused; Find intake record is not offered there).
+    std::vector<std::string> incomeFolders;
 };
 ServiceActionInfo serviceActionInfo();
 
 // Main thread. The configuration for a mutating call (B6): the CLI, bun and
 // rules settings with a fresh environment snapshot (main thread only), and
 // the `cli` version and `commands` flag of the last passing `version`.
-// False before on_init, after on_quit and without a CLI path.
+// False before on_init, after on_quit and without a CLI to run.
 bool serviceMutationConfig(CliConfig &out);
+
+// Main thread. The CLI in the component's own bundle, looked up once. The
+// preferences page shows it; whether it runs is the service's choice.
+const BundledCli &serviceBundledCli();
 
 // Main thread. "Test CLI" (B5): one `version --json` with the current
 // settings, built and run through the CLI runner on a background queue, so
@@ -168,5 +179,28 @@ bool serviceMutationConfig(CliConfig &out);
 // one-line result (cliTestSummary). Before on_init and after on_quit it
 // runs at once with "not running".
 void serviceTestCli(std::function<void(bool ok, const std::string &text)> completion);
+
+// Main thread. The setup sheet's CLI (doc 04 "Setup", "CLI used"): the
+// service's configuration (the same environment snapshot, PATH, bun and
+// INTAKE_RULES_DIR as every other command), with the CLI path when one is
+// set, else the bundled CLI even while "Use the bundled CLI" is off. False
+// with `why` before on_init, after on_quit, and when the bundled CLI is
+// missing (kSetupBundledMissingText) or cannot run (chooseCli's reason).
+bool serviceSetupConfig(CliConfig &out, std::string &why);
+
+// Main thread. Card 1's requirements: one `doctor --json` with the CLI in
+// use, on the Test CLI runner and queue (a read-only call: killed at the
+// 10 s budget, and on quit). `completion` runs once on the main thread,
+// later: `findings` (doctorFindings, the CLI's own path counted as an
+// override when it is one) when it answered, else `error` (a line for
+// doctorFailedCardText). At once with `error` before on_init, after on_quit,
+// and with kDoctorNoCliText or kDoctorNotListedText in `notRun` (no call)
+// when no CLI is in use or its `version` does not list doctor.
+struct ServiceDoctorResult {
+    std::vector<DoctorFinding> findings;
+    std::string error;   // doctor failed or timed out
+    std::string notRun;  // no call: the card's line instead
+};
+void serviceDoctor(std::function<void(const ServiceDoctorResult &result)> completion);
 
 } // namespace intake

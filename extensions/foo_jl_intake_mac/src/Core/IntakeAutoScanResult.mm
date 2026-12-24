@@ -42,6 +42,17 @@ std::string longError(const CliError &e) {
     return out;
 }
 
+// The written roots `known` names, each once: the scan rebuilt them.
+size_t updatedRoots(const ScanReply &reply, const std::function<bool(const std::string &)> &known) {
+    if (!known) return 0;
+    std::unordered_set<std::string> seen;
+    size_t n = 0;
+    for (const ScanWrittenRoot &root : reply.written) {
+        if (known(root.id) && seen.insert(root.id).second) n++;
+    }
+    return n;
+}
+
 ActivityResult failedWith(std::string reason, const std::string &line) {
     ActivityResult r;
     r.succeeded = false;
@@ -69,6 +80,7 @@ ScanReply readScanReply(id data) {
                 if (root.id.empty()) continue;
                 root.rootPath = utf8(fields[@"root_path"]);
                 root.status = utf8(fields[@"status"]);
+                root.tierEligible = utf8(fields[@"tier_eligible"]);
                 reply.written.push_back(std::move(root));
             }
         }
@@ -76,6 +88,13 @@ ScanReply readScanReply(id data) {
         if ([kept isKindOfClass:[NSArray class]]) {
             reply.counted = true;
             reply.keptCount += [(NSArray *)kept count];
+        }
+        id deferred = ((NSDictionary *)block)[@"deferred"];
+        if ([deferred isKindOfClass:[NSArray class]]) {
+            for (id path in (NSArray *)deferred) {
+                std::string text = utf8(path);
+                if (!text.empty()) reply.deferred.push_back(std::move(text));
+            }
         }
     }
     return reply;
@@ -92,7 +111,7 @@ std::string autoScanErrorsText(const std::vector<CliError> &errors) {
 }
 
 ScanFollowUp proposeAfterScan(const std::string &income, const std::string &incomePath, CliOutcome scanOutcome,
-                              const ScanReply &reply) {
+                              const ScanReply &reply, bool skipLowQuality) {
     ScanFollowUp out;
     if (scanOutcome != CliOutcome::Ok && scanOutcome != CliOutcome::Partial) return out;
 
@@ -108,6 +127,10 @@ ScanFollowUp proposeAfterScan(const std::string &income, const std::string &inco
         }
         if (haveIncomeKey && normalizePath(w.rootPath, rootKey) == PathStatus::Ok && rootKey == incomeKey) {
             out.skipped.push_back(w.id + " (the income folder itself)");
+            continue;
+        }
+        if (skipLowQuality && w.tierEligible == "reject") {
+            out.skipped.push_back(w.id + " (quality too low)");
             continue;
         }
         out.propose.push_back(w.id);
@@ -137,15 +160,21 @@ std::string autoScanProposeBudgetLine(const std::string &income) {
            " (E_CLI_TIMEOUT: no reply after 10 s; the propose continues)";
 }
 
-std::string autoScanStartLine(const std::string &income, bool startup) {
-    return "auto-scan: scanning income " + income + (startup ? " (startup)" : " (new files)");
+std::string autoScanStartLine(const std::string &income, bool startup, bool rescan) {
+    return "auto-scan: scanning income " + income +
+           (startup ? " (startup)" : rescan ? " (archives left)" : " (new files)");
+}
+
+std::string autoScanNoProgressLine(const std::string &income, size_t archives) {
+    return "auto-scan: " + income + ": " + plural(archives, "archive", "archives") +
+           " left after a scan that made no progress; scan it by hand";
 }
 
 std::string autoScanBudgetLine(const std::string &income) {
     return "auto-scan: " + income + " still running (E_CLI_TIMEOUT: no reply after 10 s; the scan continues)";
 }
 
-AutoScanOutcome autoScanOutcome(const std::string &income, const CliResult &result) {
+AutoScanOutcome autoScanOutcome(const std::string &income, const CliResult &result, const AutoScanContext &context) {
     AutoScanOutcome out;
     const EnvelopeResult &envelope = result.envelope;
     const std::string prefix = "auto-scan: " + income;
@@ -157,17 +186,34 @@ AutoScanOutcome autoScanOutcome(const std::string &income, const CliResult &resu
         case CliOutcome::Ok:
         case CliOutcome::Partial: {
             out.reply = readScanReply(envelope.data);
-            out.newRoots = out.reply.writtenCount;
+            const size_t updated = updatedRoots(out.reply, context.knownRoot);
+            out.newRoots = out.reply.writtenCount - updated;
+            if (context.defersScans) out.deferred = autoScanDeferredKeys(out.reply.deferred);
+            const size_t left = out.deferred.size();
+            const bool noProgress = left > 0 && out.deferred == context.deferredBefore;
+
+            std::string counts;
+            if (out.reply.counted) {
+                counts = plural(out.newRoots, "new root", "new roots");
+                if (updated > 0) counts += ", " + std::to_string(updated) + " updated";
+                counts += ", " + std::to_string(out.reply.keptCount) + " kept";
+            }
+            if (left > 0) {
+                counts += (counts.empty() ? "" : ", ") + std::to_string(left) + " deferred";
+                if (!noProgress && context.rescans) counts += "; scanning again";
+            }
             const bool partial = envelope.outcome == CliOutcome::Partial;
             out.line = prefix + " done in " + secondsText(result.process.elapsedSeconds);
             if (partial) out.line += " with errors";
-            if (out.reply.counted) {
-                out.line += ": " + plural(out.reply.writtenCount, "new root", "new roots") + ", " +
-                            std::to_string(out.reply.keptCount) + " kept";
-            }
+            if (!counts.empty()) out.line += ": " + counts;
             if (partial) {
-                if (!errors.empty()) out.line += (out.reply.counted ? "; " : ": ") + errors;
+                if (!errors.empty()) out.line += (counts.empty() ? ": " : "; ") + errors;
                 out.activity = failedWith(firstError, out.line);
+            } else if (noProgress) {
+                out.activity = failedWith(plural(left, "archive", "archives") + " left, no progress", out.line);
+            } else {
+                out.activity.updated = updated;
+                out.activity.archivesLeft = left;
             }
             break;
         }

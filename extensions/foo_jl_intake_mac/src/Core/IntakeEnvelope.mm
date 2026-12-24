@@ -99,6 +99,20 @@ bool replaceLoneSurrogates(std::string_view json, std::string &out) {
     return changed;
 }
 
+// Rule 6: CLI 0.6.0's E_NO_RULES members, only when both have their types.
+std::optional<NoRulesMembers> noRulesMembers(NSDictionary *entry) {
+    id exists = entry[@"path_exists"];
+    id found = entry[@"found"];
+    if (!isBoolean(exists) || ![found isKindOfClass:[NSArray class]]) return std::nullopt;
+    NoRulesMembers members;
+    members.pathExists = [exists boolValue];
+    for (id name in (NSArray *)found) {
+        if (![name isKindOfClass:[NSString class]]) return std::nullopt;
+        members.found.push_back(utf8(name));
+    }
+    return members;
+}
+
 EnvelopeResult host(CliOutcome outcome, const char *code, std::string detail) {
     EnvelopeResult r;
     r.outcome = outcome;
@@ -186,6 +200,7 @@ EnvelopeResult parseEnvelope(std::string_view stdoutText, int exitCode) {
                 e.path = utf8(path);
                 e.hasPath = true;
             }
+            if (e.code == "E_NO_RULES") e.noRules = noRulesMembers(entry);
             parsed.push_back(std::move(e));
         }
 

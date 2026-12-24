@@ -6,15 +6,16 @@
 //  doc 03 "Error surfaces").
 //
 //  Scope:
-//   - ProviderInert: E_NO_CLI, E_NO_RULES or E_CLI_TIMEOUT on `version` or
-//     `status`. Without those two calls there is nothing to decorate, so the
+//   - ProviderInert: E_NO_CLI, E_NO_RULES, E_BAD_RULES (doc 03 v1.3) or
+//     E_CLI_TIMEOUT on `version` or `status`. Without those two calls there is nothing to decorate, so the
 //     whole provider goes inert (tooltip-only rows, a preferences status
 //     line, one console line). A failed version gate is also provider-wide;
 //     the gate (B2) decides that itself.
 //   - PerCommand: everything else, E_INTERNAL included (an uncaught throw
 //     inside one CLI call, CLI 0.2.1+) and E_LOCKED (another intake process
-//     holds that root's album lock), and every error of a mutating or
-//     picker call. Shown as a console line plus a `lastError` tooltip on the
+//     holds that root's album lock), every error of a mutating or picker
+//     call, and every error of the tag commands (E_BAD_RULES from `tags`, a
+//     broken artist spelling list, included). Shown as a console line plus a `lastError` tooltip on the
 //     affected root.
 //
 //  Text: known codes get a short fixed phrase, followed by the CLI's msg

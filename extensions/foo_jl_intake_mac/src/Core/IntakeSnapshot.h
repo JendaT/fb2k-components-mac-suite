@@ -71,6 +71,8 @@ namespace intake {
 
 // Whether `record` is a singles root, for the null-target wording
 // (IntakeDecorationMap, IntakeGroupBadge). `members` is its entry, or null.
+//  - The CLI says why the root cannot be placed (placementBlocker, CLI
+//    0.5.0): singles when that is `singles_slot`. Otherwise a guess:
 //  - Members: the named sidecar's `singles` flag (RootMembers::singles).
 //  - Whole-directory from a listing (Listed, Reused): no named sidecar, so
 //    an `.intake.json` root, never a single.

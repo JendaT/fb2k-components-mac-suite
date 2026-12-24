@@ -12,10 +12,11 @@
 //  Selection -> roots: the rows' records, deduplicated by id, in selection
 //  order (selectionRoots). B9: rows that map to no root by their path but
 //  are a placed root's library copy (the library index, IntakeView
-//  libraryRecordFor: rows already swapped) add that root as a library root
-//  (libraryRoots of buildActionTable) unless it is already selected by an
-//  income row. m counts both kinds; library roots qualify for Delete local
-//  copy… only.
+//  libraryRecordFor: rows already swapped; tag plan step 7: a gc_done
+//  root's too) add that root as a library root (libraryRoots of
+//  buildActionTable) unless it is already selected by an income row. m
+//  counts both kinds; library roots qualify for Delete local copy… and Edit
+//  library tags… only.
 //
 //  Enable rule (doc 03 v1.2 "Legal source statuses", narrowed by doc 04):
 //
@@ -38,6 +39,9 @@
 //                                  path or through the library index (never
 //                                  rejected, never a root that is not placed)
 //
+//  With CLI 0.5.0 (cliReportsBlockers) Propose and both Assigns leave out a
+//  root whose placement_blocker is `tier_reject`: no collection can take an
+//  album of that quality. Reject stays.
 //  An unknown target_path (CLI before 0.3.0) does not block Approve or
 //  Execute: the CLI's own refusal is shown instead (doc 04 v1.2).
 //
@@ -51,10 +55,15 @@
 //     when 0 < n < m. Roots go by id: no entry ever runs with zero ids, and
 //     no all-roots form exists here (IntakeCommandArgs refuses both too).
 //   - Mutating items are disabled while the mutation lane is busy, with
-//     " (execute running)" while an execute holds it and " (scan running)"
-//     while B12's background scan does. Swap runs no CLI command (it edits
-//     the playlist; files untouched), so it stays enabled and unlabelled
-//     while the lane is busy, an execute or a scan included.
+//     " (execute running)" while an execute holds it, " (scan running)"
+//     while B12's background scan does and " (tag write running)" while a
+//     real tag-apply does (" (tag write running 30+ min, pid N)" once its
+//     status bar entry has passed its 30 min deadline). Swap runs no CLI
+//     command (it edits the playlist; files untouched), so it stays enabled
+//     and unlabelled while the lane is busy, an execute or a scan included.
+//     The three tag review items (amendment 004) open a window, which only
+//     reads: they are not mutating either, and a busy lane neither disables
+//     nor labels them (the window's Apply checks the lane).
 //   - Title: base, " (n of m)", " (execute running)" or " (scan running)",
 //     then "…" when the action asks first (actionAsksFirst):
 //     "Reject (4 of 5)…".
@@ -69,8 +78,19 @@
 //  could not map may be other roots, so m is only a lower bound).
 //  The menu shows menuActions(): Propose, Assign to X, Assign to other
 //  collection…, Approve, Reject…, Execute placement…, Resume placement
-//  (B8), Swap to library paths and Delete local copy… (B9) and Refresh.
-//  b6Actions() is the B6 subset, kept for tests.
+//  (B8), Swap to library paths and Delete local copy… (B9), the tag review
+//  items (amendment 004) and Refresh. b6Actions() is the B6 subset, kept
+//  for tests.
+//  Tag review items (tag plan "Where it is offered"), only while the CLI
+//  lists both `tags` and `tag-apply`, after Delete local copy…:
+//   - Review tags… and Edit library tags… are listed only when a selected
+//     root qualifies (rootQualifies), enabled for a selection of one root
+//     (m == 1); a selection of more roots shows them disabled with
+//     " (one album at a time)". Never "(n of m)", never a lane suffix.
+//   - Find intake record for this folder… is listed, enabled, when no row
+//     maps to a root and the caller passes the rows' album folder
+//     (`recordFolder`: IntakeTagAddress tagAlbumFolder, then
+//     findRecordOffered); the entry carries the folder.
 //
 //  The gc guard (PERMANENT, PLAN.md 3.8: stays after CR-004.14): a gc
 //  request only ever names roots whose captured status is placed with
@@ -105,18 +125,25 @@ enum class IntakeAction : uint8_t {
     Resume,
     Swap,
     DeleteLocal,
+    // Tag review (amendment 004): each opens the tag review window.
+    ReviewTags,       // income roots before placement
+    EditLibraryTags,  // placed roots (their library copies)
+    FindIntakeRecord, // a library folder that maps to no root
     Refresh,
 };
 
 // "propose", "assign", "assign-other", "approve", "reject", "execute",
-// "resume", "swap", "delete-local", "refresh".
+// "resume", "swap", "delete-local", "review-tags", "edit-library-tags",
+// "find-intake-record", "refresh".
 const char *actionName(IntakeAction action);
 
 // True for the actions that run a mutating CLI call through the lane:
-// every action but Swap (a playlist operation) and Refresh.
+// every action but Swap (a playlist operation), the three tag review items
+// (opening the window only reads) and Refresh.
 bool actionIsMutating(IntakeAction action);
 
-// The CLI command a mutating action runs; false for Swap and Refresh.
+// The CLI command a mutating action runs; false for Swap, the tag review
+// items (the window runs its own calls) and Refresh.
 bool actionCommand(IntakeAction action, CliCommand &out);
 
 // "Propose", "Assign to <collection>", "Reject", ...: the title without
@@ -132,12 +159,17 @@ const std::vector<IntakeAction> &menuActions();
 const std::vector<IntakeAction> &b6Actions();
 
 struct ActionContext {
-    bool cliConfigured = false; // cli_path is set
+    bool cliConfigured = false; // there is a CLI to run (IntakeCliChoice)
     bool inert = false;         // the view is inert (doc 03 "Inert state")
     CliVersionInfo cli;         // the last passing `version` (feature detection)
     bool laneBusy = false;
     bool executeRunning = false;           // the lane holder is an execute or resume
     bool scanRunning = false;              // the lane holder is B12's background scan
+    bool tagWriteRunning = false;          // the lane holder is a real tag-apply
+    bool bootstrapRunning = false;         // the lane holder is the setup sheet's bootstrap
+    // A tag write past its status bar deadline (30 min): its pid, for the
+    // suffix " (tag write running 30+ min, pid N)"; 0 otherwise.
+    int stuckTagWritePid = 0;
     std::vector<std::string> liveRunIds;   // roots of a live execute or resume run (B8)
     bool confirmReject = true;             // confirm_reject: Reject asks first
     bool confirmGc = true;                 // confirm_gc (B9): Delete local copy asks first
@@ -149,11 +181,21 @@ struct ActionContext {
 // Choosing the action opens a dialog first, so its title ends in an
 // ellipsis (U+2026, the last character, after any "(n of m)"): Assign to
 // other collection (the picker), Execute placement (always asks), Reject
-// while confirm_reject is on, and Delete local copy while confirm_gc is on.
+// while confirm_reject is on, Delete local copy while confirm_gc is on, and
+// the three tag review items (the window).
 bool actionAsksFirst(IntakeAction action, const ActionContext &context);
 
 // The per-root half of the enable rule (selection size and lane aside).
+// The tag review items need a CLI that lists both `tags` and `tag-apply`:
+// Review tags on resolved, proposed and approved roots, Edit library tags
+// on placed roots with placed.verified and on gc_done roots with a placed
+// block (tag plan step 7); Find intake record never qualifies a root (it
+// is for folders that map to none).
 bool rootQualifies(IntakeAction action, const IntakeRecord &record, const ActionContext &context);
+
+// Both tag commands are listed by the CLI (amendment 004: the items show
+// only then).
+bool cliHasTagCommands(const CliVersionInfo &cli);
 
 // The alternates for "Assign to X": `ranked` minus the target, in order,
 // each once, at most `limit`. None when `ranked` is absent or empty (no
@@ -188,6 +230,7 @@ struct ActionEntry {
     std::vector<ActionRoot> roots;  // the qualifying roots, selection order
     std::string collection;         // Assign to X; Assign to other collection…
                                     // gets the picker's choice in a copy
+    std::string folder;             // Find intake record for this folder…: the Mac folder
 };
 
 struct ActionTable {
@@ -209,10 +252,16 @@ std::vector<const IntakeRecord *> libraryOnlyRoots(const std::vector<const Intak
 // actions to show (order does not matter; the table order is fixed).
 // `libraryRoots` (B9, libraryOnlyRoots): selected only through their
 // library copies; they count toward m and qualify for Delete local copy…
-// only.
+// and Edit library tags… only.
+// `recordFolder`: the selection's album folder when no row maps to a root
+// and Find intake record for this folder… is offered there; "" otherwise.
 ActionTable buildActionTable(const std::vector<const IntakeRecord *> &roots, const ActionContext &context,
                              const std::vector<IntakeAction> &exposed = menuActions(),
-                             const std::vector<const IntakeRecord *> &libraryRoots = {});
+                             const std::vector<const IntakeRecord *> &libraryRoots = {},
+                             const std::string &recordFolder = std::string());
+
+// " (one album at a time)": a tag review item on a selection of more roots.
+extern const char *const kOneAlbumSuffix;
 
 // The first entry for `action`, or nullptr. Only the unit tests use it;
 // the menu goes by entry index.

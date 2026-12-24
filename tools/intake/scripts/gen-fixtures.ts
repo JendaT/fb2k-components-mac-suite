@@ -155,11 +155,14 @@ async function main(): Promise<void> {
     rmSync(zipStage, { recursive: true, force: true });
   }
 
-  // ISO stub: flagged needs_review, never unpacked.
-  const isoPath = join(INCOME, "downloads", "Ambient Collection (1997).iso");
+  // ISO stub: flagged needs_review, never unpacked. In a dir of its own: at
+  // the income folder's top level it would get no stub (an income folder is
+  // never a root, doc 03 v1.3).
+  const isoPath = join(INCOME, "downloads", "Ambient Collection (1997)", "Ambient Collection (1997).iso");
   if (wanted(isoPath)) {
     const isoBytes = new Uint8Array(4096);
     for (let i = 0; i < isoBytes.length; i++) isoBytes[i] = (i * 7) & 0xff;
+    mkdirSync(dirname(isoPath), { recursive: true });
     writeFileSync(isoPath, isoBytes);
   }
 

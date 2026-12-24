@@ -37,6 +37,23 @@
 //     written before the spawn, so a run whose foobar2000 is gone before
 //     the pid is known (a crash, a quit, a failed rewrite) is never an
 //     orphan output; once the child exists the full run file replaces it.
+//  Tag writes (tag plan "CLI calls", the run file bullet): a real
+//  `tag-apply` runs under a second stem, "tagwrite-<token>" (newRunStem
+//  and uniqueRunStem with kTagWriteRunPrefix), its run file
+//       {"format":1, "command":"tag-apply", "form":"store"|"write"|"undo"|
+//        "clear"|"recover", "ids":["itk_..."] or [], "release_dir":"...",
+//        "undo_id":"u_...", "label":"Artist – Album", "pid", "start_sec",
+//        "start_usec", "output":"tagwrite-<token>.json"}
+//     `ids` holds at most one id; `release_dir` is required when it holds
+//     none (a release whose reply had id null, a window opened by Look up
+//     by audio) and optional otherwise; `undo_id` only for the undo form;
+//     `label` optional (the album's name for the lines of a later
+//     session). The stem's prefix and the command go together: a tag-apply
+//     run file under an execute- stem, or the reverse, does not parse.
+//     Older builds know only execute- names and leave tagwrite- files
+//     alone, so a downgrade never sweeps a running write. scanLeftoverRuns
+//     treats both stems alike; the caller hands tag-apply runs to the tag
+//     flow (they never enter ExecuteTracker).
 //  Nothing else in the directory is ever touched: the runner's
 //  intake-<pid>-... files, names of other forms, and anything that is not a
 //  regular file (directories, symlinks) are left alone.
@@ -114,6 +131,13 @@ namespace intake {
 // --- names ---
 
 inline constexpr const char *kRunFilePrefix = "execute-";
+inline constexpr const char *kTagWriteRunPrefix = "tagwrite-";
+
+// The forms of a real tag-apply (tag plan "CLI calls"): store and write are
+// --choices before and after placement.
+enum class TagWriteForm { Store, Write, Undo, Clear, Recover };
+const char *tagWriteFormWord(TagWriteForm form);  // "store", "write", "undo", "clear", "recover"
+bool parseTagWriteFormWord(std::string_view word, TagWriteForm &out);
 
 enum class RunFileKind {
     Run,     // <stem>.run
@@ -123,17 +147,20 @@ enum class RunFileKind {
 
 // True when `name` is one of this module's files; sets `stem` and `kind`.
 bool parseRunFileName(std::string_view name, std::string &stem, RunFileKind &kind);
-bool isRunStem(std::string_view stem);
+bool isRunStem(std::string_view stem);          // execute-<token> or tagwrite-<token>
+bool isTagWriteStem(std::string_view stem);     // tagwrite-<token>
 std::string runFileName(const std::string &stem);     // <stem>.run
 std::string runOutputName(const std::string &stem);   // <stem>.json
 std::string runTempName(const std::string &stem);     // <stem>.tmp
 
-// "execute-YYYYMMDD-HHMMSS-mmm" for `now`, in local time.
-std::string newRunStem(std::chrono::system_clock::time_point now);
+// "execute-YYYYMMDD-HHMMSS-mmm" for `now`, in local time (`prefix`
+// kTagWriteRunPrefix: "tagwrite-...").
+std::string newRunStem(std::chrono::system_clock::time_point now, const char *prefix = kRunFilePrefix);
 // newRunStem(now), with "-2", "-3"... appended while a file of that stem
 // exists in `dir` (at most 99 tries; the last one is returned anyway: the
 // runner's O_EXCL then refuses it).
-std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::time_point now);
+std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::time_point now,
+                          const char *prefix = kRunFilePrefix);
 
 // --- the run file ---
 
@@ -147,7 +174,7 @@ struct RunFollowUps {
 };
 
 struct RunFile {
-    CliCommand command = CliCommand::Execute;  // Execute or Resume
+    CliCommand command = CliCommand::Execute;  // Execute, Resume, or TagApply (a tagwrite- stem)
     // Written before the spawn: no pid or start time (both left 0).
     bool provisional = false;
     pid_t pid = 0;
@@ -156,6 +183,11 @@ struct RunFile {
     std::vector<std::string> rootPaths;  // empty, or aligned with ids
     std::string output;                  // the stdout file's name, in the same directory
     RunFollowUps followUps;              // swap_after, delete_after
+    // TagApply only (see the top of this file).
+    TagWriteForm tagForm = TagWriteForm::Write;
+    std::string releaseDir;  // in the CLI's namespace
+    std::string undoId;
+    std::string label;
 };
 
 // One JSON object (see the top of this file), with a trailing newline.

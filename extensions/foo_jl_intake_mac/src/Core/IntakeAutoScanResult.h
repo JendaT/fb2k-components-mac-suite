@@ -10,12 +10,15 @@
 //  The reply (readScanReply). Doc 03 does not pin scan's `data`, so it is
 //  read leniently: an array of blocks, one per income scanned, each an
 //  object whose `written` array holds the roots the scan wrote (objects with
-//  `id`, `root_path`, `status`) and whose `kept` array the roots it left as
+//  `id`, `root_path`, `status`, `tier_eligible`) and whose `kept` array the roots it left as
 //  they were (CLI 0.3.0 commands.ts ScanBlock). Anything else (no array, a
 //  block that is no object, a missing or mistyped member) adds nothing; the
 //  counts are known once some block has a `written` or `kept` array. A row
 //  of `written` counts even without a string id; only rows with one are
-//  listed (the auto-propose after the scan names roots by id).
+//  listed (the auto-propose after the scan names roots by id). CLI 0.5.0
+//  adds `deferred`, the paths of the archives it left for the next scan
+//  (doc 03 v1.3 "Scan budget"), read the same way: the strings of every
+//  block; a missing or mistyped member is none.
 //
 //  The outcome (autoScanOutcome), from the CliResult:
 //   - exit: E_NO_CLI is Refused (nothing usable ran); E_CLI_TIMEOUT is
@@ -39,6 +42,17 @@
 //     reason is the first error as "CODE: msg" ("hit the 15-min limit"
 //     for the timeout, short for the narrow pill: "Scan failed: hit the
 //     15-min limit"; "cancelled"), its detail the line.
+//  CLI 0.5.0 adds two things, each only with its flag of AutoScanContext:
+//   - A written root the view already had when the scan started is one the
+//     CLI rebuilt (004.18). It counts as updated, not as new: "1 new root,
+//     1 updated, 4 kept", "Scanned local: 1 new album, 1 updated". An older
+//     CLI never rewrites a kept root.
+//   - Archives left (004.15) are the outcome's `deferred`, which makes the
+//     scheduler scan the income again (IntakeAutoScan, "Rescan"): "3 new
+//     roots, 1 kept, 2 deferred; scanning again", "Scanned local: 3 new
+//     albums, 2 archives left". The same list as the scan before is no
+//     progress: no "; scanning again", and the status bar's result failed,
+//     "2 archives left, no progress" (a scan with errors keeps its error).
 //
 //  The auto-propose (proposeAfterScan; PLAN-B12 scope addition 1): after a
 //  scan that exited 0 or 1, Integration runs `propose <ids>` in the same
@@ -55,7 +69,9 @@
 //  is the income folder itself (loose files at its top: the loader ignores
 //  such a root, IntakeLoadPolicy dropIncomeFolderRoots, so nothing acts on
 //  it; compared as IntakePath keys, as both paths are the CLI's spelling of
-//  one income). Any other outcome (exit 2, E_NO_CLI, E_CLI_TIMEOUT,
+//  one income). With CLI 0.5.0 (`skipLowQuality`) also a resolved row whose
+//  `tier_eligible` is "reject" (doc 01: never auto-proposed): it can get no
+//  target, and the menu does not propose it either. Any other outcome (exit 2, E_NO_CLI, E_CLI_TIMEOUT,
 //  cancelled) proposes nothing. The scan's errors do not filter: they name
 //  an archive that failed to unpack or an income path that is missing,
 //  never a root it wrote. Ids keep the scan's order; a repeated id counts
@@ -75,6 +91,7 @@
 #import <Foundation/Foundation.h>
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -91,6 +108,7 @@ struct ScanWrittenRoot {
     std::string id;
     std::string rootPath;  // root_path; "" when absent
     std::string status;    // the status written ("new", "resolved", ...); "" when absent
+    std::string tierEligible;  // tier_eligible; "" when absent
 };
 
 struct ScanReply {
@@ -98,6 +116,7 @@ struct ScanReply {
     size_t writtenCount = 0;  // the rows of every block's `written`
     size_t keptCount = 0;     // the rows of every block's `kept`
     std::vector<ScanWrittenRoot> written;  // the `written` rows with a string id, in order
+    std::vector<std::string> deferred;     // every block's `deferred` paths, as given
 };
 
 // See the top of this file. nil, or any other shape, is a reply with no
@@ -108,15 +127,37 @@ struct AutoScanOutcome {
     AutoScanExit exit = AutoScanExit::Finished;
     std::string line;          // the Info line
     ActivityResult activity;   // the status bar's result
-    size_t newRoots = 0;       // its count (reply.writtenCount): 0 for none or not known
+    size_t newRoots = 0;       // its count: the roots written but not updated, 0 for none or not known
+    // The archives left for the next scan, for the scheduler's exit (as a
+    // set, autoScanDeferredKeys); empty without AutoScanContext::defersScans.
+    std::vector<std::string> deferred;
     ScanReply reply;
 };
 
-// `income`: the income's name, for the texts.
-AutoScanOutcome autoScanOutcome(const std::string &income, const CliResult &result);
+// What CLI 0.5.0's replies are read against (see the top of this file).
+// The default reads a reply as an older CLI's.
+struct AutoScanContext {
+    bool defersScans = false;                 // IntakeCapabilities cliDefersScans
+    std::vector<std::string> deferredBefore;  // AutoScanJob::deferredBefore
+    // A deferred list brings a rescan: auto-scan is still on for this
+    // income (the driver's autoScanWanted). Only for the line.
+    bool rescans = true;
+    // The roots the view had when the scan started, by id; empty: none
+    // counts as updated (IntakeCapabilities cliRebuildsGrownRoots).
+    std::function<bool(const std::string &id)> knownRoot;
+};
 
-// "auto-scan: scanning income local (startup)", or "(new files)".
-std::string autoScanStartLine(const std::string &income, bool startup);
+// `income`: the income's name, for the texts.
+AutoScanOutcome autoScanOutcome(const std::string &income, const CliResult &result,
+                                const AutoScanContext &context = {});
+
+// "auto-scan: scanning income local (new files)", "(startup)" or, for the
+// archives the scan before left, "(archives left)".
+std::string autoScanStartLine(const std::string &income, bool startup, bool rescan = false);
+
+// "auto-scan: local: 2 archives left after a scan that made no progress;
+// scan it by hand".
+std::string autoScanNoProgressLine(const std::string &income, size_t archives);
 
 // The 10 s report (doc 03 "Timeouts": E_CLI_TIMEOUT, the call goes on):
 // "auto-scan: local still running (E_CLI_TIMEOUT: no reply after 10 s; the
@@ -132,7 +173,8 @@ struct ScanFollowUp {
     std::vector<std::string> propose;  // ids for `propose`, the scan's order
     std::vector<MutationRoot> roots;   // the same roots: root_path, status Resolved, no target
     // Written but not proposed, in order: "itk_... (new)", "itk_... (no
-    // status)", "itk_... (the income folder itself)".
+    // status)", "itk_... (the income folder itself)", "itk_... (quality too
+    // low)".
     std::vector<std::string> skipped;
     // "auto-scan: local: no propose for 2 roots: itk_a (new), itk_b (new)";
     // empty when nothing was skipped.
@@ -141,9 +183,10 @@ struct ScanFollowUp {
 
 // `income`: its name, for the line; `incomePath`: its path from `income
 // --json`; `scanOutcome`: the scan's envelope outcome; `reply`: its reply
-// (AutoScanOutcome::reply).
+// (AutoScanOutcome::reply); `skipLowQuality`: the CLI is 0.5.0 or later
+// (IntakeCapabilities cliReportsBlockers).
 ScanFollowUp proposeAfterScan(const std::string &income, const std::string &incomePath, CliOutcome scanOutcome,
-                              const ScanReply &reply);
+                              const ScanReply &reply, bool skipLowQuality = false);
 
 // "propose: starting after auto-scan of local for 2 roots: itk_a itk_b".
 std::string autoScanProposeStartLine(const std::string &income, const std::vector<std::string> &ids);

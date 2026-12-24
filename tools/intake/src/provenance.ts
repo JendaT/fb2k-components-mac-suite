@@ -174,6 +174,16 @@ type HeadTag =
 
 const refused = (reason: string): HeadTag => ({ kind: "refused", reason });
 
+/**
+ * Why mp3MergeTags would refuse the ID3v2 tag at the start of `b`, or null
+ * (no tag, or one it can rebuild). shim/tag_io.py id3_problem implements the
+ * same list for its writes; test/tagio.test.ts checks that the two agree.
+ */
+export function id3HeadRefusal(b: Uint8Array): string | null {
+  const head = parseHeadTag(b);
+  return head.kind === "refused" ? head.reason : null;
+}
+
 /** The ID3v2 tag at offset 0 of an mp3, if it is one mp3MergeTags can rebuild. */
 function parseHeadTag(b: Uint8Array): HeadTag {
   if (ascii(b, 0, 3) !== "ID3") return { kind: "none" };

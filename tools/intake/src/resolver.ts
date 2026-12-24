@@ -2,7 +2,7 @@
 // Pure: computes sidecars, never writes or mutates files (writing is the
 // caller's job so --dry-run stays trivial).
 
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { archiveNameCodePage } from "./archive.ts";
 import { audioHash, isFlacFallbackIssue } from "./audioHash.ts";
@@ -14,14 +14,23 @@ import type {
 } from "./types.ts";
 import { CLI_VERSION, NO_REBUILD_STATUSES, RESOLVER_VERSION, SCHEMA_VERSION } from "./types.ts";
 import {
-  DISC_DIR_RE, decodeDiscInTrack, discNumberFromDirName, ext, IO_CONCURRENCY, isoLocal, isSidecarName, makeId, mapLimit,
-  normAlbum, normKey, round2, VARIOUS_ARTISTS, walkDirs, type DirEntry,
+  DISC_DIR_RE, decodeDiscInTrack, discNumberFromDirName, ext, fileSetChange, IO_CONCURRENCY, isoLocal, isSidecarName,
+  makeId, mapLimit, normAlbum, normKey, round2, sameList, VARIOUS_ARTISTS, walkDirs, type DirEntry,
 } from "./util.ts";
 import { codePageName, type CodePage } from "./zipnames.ts";
 
 export interface ResolveContext {
   config: ResolverConfig;
   income: { name: string | null; source_type: string; root: string } | null;
+  /**
+   * Every configured income folder (absolute). None of them is ever a root
+   * (doc 03 v1.3 "Income folders"): loose audio at an income folder's top
+   * level is not resolved, disc dirs right under it are not merged into it,
+   * and an image file at its top level gets no stub.
+   */
+  incomeRoots: readonly string[];
+  /** `scan` (not `resolve`): a kept `new` root whose files changed is rebuilt or flagged (Resolver.grownRoot). */
+  refreshGrown: boolean;
   /** income.yaml `archive_code_pages`, as scan used it: the code page choice is made again with it. */
   archiveCodePages: readonly CodePage[];
   force: boolean;
@@ -39,10 +48,30 @@ export interface BlockedRoot {
   status: Status;
 }
 
+/**
+ * A kept whole-dir `new` root whose audio files changed, for the caller to
+ * record under the root's lock (sidecar.ts recordFilesChanged): `current` is
+ * the root's audio paths as found now. The record is set, updated, or (when
+ * the files match the sidecar again) cleared.
+ */
+export interface FilesChange {
+  dir: string;
+  sidecar_path: string;
+  id: string;
+  current: string[];
+}
+
+/** Resolver.grownRoot's decision for a kept candidate. */
+interface GrownRoot {
+  rebuild: boolean;
+  change: FilesChange;
+}
+
 export interface ResolveResult {
   roots: ResolvedRoot[];
   kept: string[]; // dirs with pre-existing sidecars, trusted (no --force) or refused (blocked)
   blocked: BlockedRoot[]; // --force only: sidecars kept because their status forbids a rebuild
+  filesChanged: FilesChange[]; // scan only: kept `new` roots whose files changed (or changed back)
 }
 
 /** Release position for the internal signals (completeness, shadows, VA check). */
@@ -171,6 +200,54 @@ function markShadows(files: CandFile[]): void {
   }
 }
 
+/** One root pass 3 lays out for a candidate: a whole-dir root, or a virtual one. */
+interface RootPlan {
+  files: CandFile[];
+  virtual: boolean;
+  singles: boolean; // a virtual single-track root
+  va: boolean; // a whole-dir root that is one Various Artists release
+}
+
+/**
+ * Pass 3 for one candidate: the roots it becomes, in emit order. Decided from
+ * the tag snapshots and positions alone (no audio_hash), so a caller can
+ * see whether a dir would split before reading any file in full.
+ * - a merged multi-disc set, or one VA release: one whole-dir root (never
+ *   split; a VA release's per-track album artists would split it into
+ *   singles);
+ * - two or more tagged clusters of two files or more: one virtual root per
+ *   cluster, the files left over as virtual singles;
+ * - only singletons with two or more distinct tags: a loose-singles dir, one
+ *   virtual single per file;
+ * - otherwise one whole-dir root.
+ */
+function planRoots(c: Candidate): RootPlan[] {
+  const whole = (va: boolean): RootPlan[] => [{ files: c.files, virtual: false, singles: false, va }];
+  const single = (f: CandFile): RootPlan => ({ files: [f], virtual: true, singles: true, va: false });
+  const va = isVaRelease(c.files);
+  if (c.discs || va) return whole(va);
+
+  const clusters = new Map<string, CandFile[]>();
+  for (const f of c.files) {
+    const k = clusterKey(f);
+    const g = clusters.get(k) ?? [];
+    g.push(f);
+    clusters.set(k, g);
+  }
+  const taggedKeys = [...clusters.keys()].filter((k) => k !== UNTAGGED);
+  const multi = taggedKeys.filter((k) => clusters.get(k)!.length >= 2);
+
+  if (multi.length > 1) {
+    const inMulti = new Set(multi.flatMap((k) => clusters.get(k)!));
+    return [
+      ...multi.sort().map((k): RootPlan => ({ files: clusters.get(k)!, virtual: true, singles: false, va: false })),
+      ...c.files.filter((f) => !inMulti.has(f)).map(single),
+    ];
+  }
+  if (multi.length === 0 && taggedKeys.length >= 2) return c.files.map(single);
+  return whole(false);
+}
+
 const ART_RE = /^(cover|folder|front)\.(jpe?g|png|gif|webp)$/i;
 
 function artifactScore(names: string[]): number {
@@ -249,8 +326,36 @@ function toFileRecord(f: CandFile): FileRecord {
   return rec;
 }
 
+/** A path's real path, or null when it cannot be resolved. */
+function realOrNull(p: string): string | null {
+  try {
+    return realpathSync(p);
+  } catch {
+    return null;
+  }
+}
+
 export class Resolver {
-  constructor(private ctx: ResolveContext) {}
+  /** The income folders, as given and as real paths (isIncomeRoot). */
+  private readonly incomeRootSet: ReadonlySet<string>;
+
+  constructor(private ctx: ResolveContext) {
+    const set = new Set<string>();
+    for (const p of ctx.incomeRoots) {
+      set.add(resolve(p));
+      const real = realOrNull(p);
+      if (real !== null) set.add(real);
+    }
+    this.incomeRootSet = set;
+  }
+
+  /** Whether `dir` is a configured income folder (compared as given, then by real path). */
+  private isIncomeRoot(dir: string): boolean {
+    if (this.incomeRootSet.size === 0) return false;
+    if (this.incomeRootSet.has(resolve(dir))) return true;
+    const real = realOrNull(dir);
+    return real !== null && this.incomeRootSet.has(real);
+  }
 
   /** Archive path -> the guessed-code-page issue for its roots, or null. */
   private codePageIssues = new Map<string, string | null>();
@@ -461,6 +566,7 @@ export class Resolver {
     const roots: ResolvedRoot[] = [];
     const kept: string[] = [];
     const blocked: BlockedRoot[] = [];
+    const filesChanged: FilesChange[] = [];
 
     // Whether a dir's existing sidecars stay as they are: always without
     // --force; with --force only when one of them may not be rebuilt. Such a
@@ -480,9 +586,11 @@ export class Resolver {
     // headers) are needed here for the pass-2 merge decisions; audio_hash
     // (a full-file read) is deferred to emit time so a directory that already
     // has a sidecar — kept below without --force — is never re-hashed.
+    // An income folder is never a candidate: loose audio at its top level is
+    // not resolved (doc 03 v1.3 "Income folders").
     let candidates: Candidate[] = [];
     for (const e of entries) {
-      if (e.audioFiles.length === 0) continue;
+      if (e.audioFiles.length === 0 || this.isIncomeRoot(e.path)) continue;
       const files: CandFile[] = await mapLimit(e.audioFiles, IO_CONCURRENCY, async (name) => {
         const abs = join(e.path, name);
         const snap = await readSnapshot(abs);
@@ -503,6 +611,7 @@ export class Resolver {
       if (!DISC_DIR_RE.test(name)) continue;
       const parent = c.dir.slice(0, -(name.length + 1));
       if (!byPath.has(parent)) continue; // parent outside the walk
+      if (this.isIncomeRoot(parent)) continue; // disc dirs right under an income folder stay roots of their own
       const list = parents.get(parent) ?? [];
       list.push(c);
       parents.set(parent, list);
@@ -559,61 +668,36 @@ export class Resolver {
 
     // Passes 3 + 4 per candidate.
     for (const c of candidates) {
+      let grown: GrownRoot | null = null;
       if (keepDir(c.dir)) {
+        // scan only (doc 03 v1.3 "A new root that grew"): a whole-dir `new`
+        // root whose audio files changed is rebuilt when nothing was decided
+        // on it yet, else kept and flagged.
+        grown = this.ctx.refreshGrown && !this.ctx.force ? this.grownRoot(c) : null;
+        if (grown === null || !grown.rebuild) {
+          kept.push(c.dir);
+          if (grown !== null) filesChanged.push(grown.change);
+          continue;
+        }
+      }
+      const plan = planRoots(c);
+      if (grown !== null && !(plan.length === 1 && !plan[0]!.virtual)) {
+        // Rebuilt in place only as one whole-dir root, so its id and history
+        // carry over; a tree that now splits into virtual roots is kept and
+        // flagged instead. The plan needs no audio_hash, so a root kept here
+        // is never read in full, however often scan sees it.
         kept.push(c.dir);
+        filesChanged.push(grown.change);
         continue;
       }
-      // Emit-time hashing: only candidates that actually produce a sidecar are
-      // read in full (deferred from pass 1). Merged-parent candidates carry the
-      // disc children's files, so this covers them too.
-      const unhashed = c.files.filter((f) => !f.hash);
-      const hashes = await mapLimit(unhashed, IO_CONCURRENCY, (f) => audioHash(f.abs));
-      unhashed.forEach((f, i) => {
-        f.hash = hashes[i]!.hash;
-        f.hashIssues = hashes[i]!.issues;
-      });
-      markShadows(c.files);
-      const emit = (opts: Parameters<Resolver["buildSidecar"]>[0]) => roots.push(this.buildSidecar(opts));
-
-      const va = isVaRelease(c.files);
-      if (c.discs || va) {
-        // A merged multi-disc set is never split; neither is one VA release,
-        // whose per-track album artists would otherwise split it into singles.
-        emit({ dir: c.dir, files: c.files, discs: c.discs, virtual: false, singles: false, va, artifactNames: c.artifactNames, nameParseSource: basename(c.dir) });
-        continue;
-      }
-
-      const clusters = new Map<string, CandFile[]>();
-      for (const f of c.files) {
-        const k = clusterKey(f);
-        const g = clusters.get(k) ?? [];
-        g.push(f);
-        clusters.set(k, g);
-      }
-      const taggedKeys = [...clusters.keys()].filter((k) => k !== UNTAGGED);
-      const multi = taggedKeys.filter((k) => clusters.get(k)!.length >= 2);
-
-      if (multi.length > 1) {
-        // Pass 3 — split into virtual roots; leftovers become singles.
-        const inMulti = new Set(multi.flatMap((k) => clusters.get(k)!));
-        for (const k of multi.sort()) {
-          emit({ dir: c.dir, files: clusters.get(k)!, discs: null, virtual: true, singles: false, artifactNames: [], nameParseSource: "" });
-        }
-        for (const f of c.files.filter((f) => !inMulti.has(f))) {
-          emit({ dir: c.dir, files: [f], discs: null, virtual: true, singles: true, artifactNames: [], nameParseSource: "" });
-        }
-      } else if (multi.length === 0 && taggedKeys.length >= 2) {
-        // All singletons with distinct tags: a loose-singles directory.
-        for (const f of c.files) {
-          emit({ dir: c.dir, files: [f], discs: null, virtual: true, singles: true, artifactNames: [], nameParseSource: "" });
-        }
-      } else {
-        emit({ dir: c.dir, files: c.files, discs: null, virtual: false, singles: false, artifactNames: c.artifactNames, nameParseSource: basename(c.dir) });
-      }
+      await this.emitCandidate(c, plan, roots);
+      if (grown !== null) roots.at(-1)!.grown = true;
     }
 
-    // Edge case: iso / bin+cue images are flagged, never unpacked.
+    // Edge case: iso / bin+cue images are flagged, never unpacked. Not at an
+    // income folder's top level: the stub's root would be the income folder.
     for (const e of entries) {
+      if (this.isIncomeRoot(e.path)) continue;
       for (const name of e.otherFiles) {
         const x = ext(name);
         const isIso = x === "iso" || (x === "bin" && e.otherFiles.some((n) => ext(n) === "cue"));
@@ -627,7 +711,66 @@ export class Resolver {
       }
     }
 
-    return { roots, kept, blocked };
+    return { roots, kept, blocked, filesChanged };
+  }
+
+  /**
+   * Doc 03 v1.3 "A new root that grew", for a candidate whose dir keeps its
+   * sidecars. Applies only when that dir's one sidecar is a whole-dir
+   * `.intake.json` in status `new`. Its audio files have changed when the
+   * paths the resolver finds now (relative to the root: disc dirs and
+   * quality shadows included) differ, as a set, from the sidecar's
+   * `files[].path`. Then:
+   * - no identification and no proposal: rebuild (`rebuild: true`);
+   * - otherwise: keep it, and record the change (`change`), unless the
+   *   sidecar already records this very change.
+   * Unchanged files with a recorded change: the record is cleared (`change`
+   * with nothing added or removed). Null when nothing is to be done.
+   */
+  private grownRoot(c: Candidate): GrownRoot | null {
+    let names: string[];
+    try {
+      names = readdirSync(c.dir).filter(isSidecarName);
+    } catch {
+      return null;
+    }
+    if (names.length !== 1 || names[0] !== ".intake.json") return null;
+    const sidecarPath = join(c.dir, ".intake.json");
+    const sc = readSidecar(sidecarPath);
+    if (!sc || sc.virtual || sc.status !== "new") return null;
+    const current = c.files.map((f) => f.rel);
+    const diff = fileSetChange(sc.files.map((f) => f.path), current);
+    const change: FilesChange = { dir: c.dir, sidecar_path: sidecarPath, id: sc.id, current };
+    if (diff.added.length === 0 && diff.removed.length === 0) {
+      return sc.files_changed ? { rebuild: false, change } : null;
+    }
+    if (!sc.identification && !sc.proposal) return { rebuild: true, change };
+    const rec = sc.files_changed;
+    if (rec && sameList(rec.added, diff.added) && sameList(rec.removed, diff.removed) && sc.cluster.needs_review) return null;
+    return { rebuild: false, change };
+  }
+
+  /** Pass 4 for one candidate: hash its files, then emit the roots `plan` lays out into `roots`. */
+  private async emitCandidate(c: Candidate, plan: RootPlan[], roots: ResolvedRoot[]): Promise<void> {
+    // Emit-time hashing: only candidates that actually produce a sidecar are
+    // read in full (deferred from pass 1). Merged-parent candidates carry the
+    // disc children's files, so this covers them too.
+    const unhashed = c.files.filter((f) => !f.hash);
+    const hashes = await mapLimit(unhashed, IO_CONCURRENCY, (f) => audioHash(f.abs));
+    unhashed.forEach((f, i) => {
+      f.hash = hashes[i]!.hash;
+      f.hashIssues = hashes[i]!.issues;
+    });
+    markShadows(c.files);
+    for (const p of plan) {
+      roots.push(
+        this.buildSidecar(
+          p.virtual
+            ? { dir: c.dir, files: p.files, discs: null, virtual: true, singles: p.singles, artifactNames: [], nameParseSource: "" }
+            : { dir: c.dir, files: p.files, discs: c.discs, virtual: false, singles: false, va: p.va, artifactNames: c.artifactNames, nameParseSource: basename(c.dir) },
+        ),
+      );
+    }
   }
 
   private buildIsoSidecar(e: DirEntry, name: string): ResolvedRoot {

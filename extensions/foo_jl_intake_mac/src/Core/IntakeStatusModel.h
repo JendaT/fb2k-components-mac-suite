@@ -2,14 +2,15 @@
 //  IntakeStatusModel.h
 //  foo_jl_intake
 //
-//  One record per row of `intake status --json` (doc 03 v1.2 "JSON
+//  One record per row of `intake status --json` (doc 03 v1.3 "JSON
 //  conventions"; PLAN.md 3.3). Input is the envelope's `data` member
 //  (IntakeEnvelope), an array of sidecar summaries:
 //
 //    {id, root_path, status, needs_review, cluster:{albumartist, album},
 //     proposal:{target_collection, confidence, ranked:[{collection,
 //     confidence}], assigned_by, target_path}, placed:{verified,
-//     target_path}}
+//     target_path},
+//     placement_blocker, quality:{tier_eligible, summary}, review_signals}
 //
 //  Rules:
 //   - A row lacking a string `id`, `root_path` or `status` (missing, null,
@@ -28,6 +29,11 @@
 //     milliseconds each on the share. A present null `target_path` is
 //     Null: no target can be built (CLI 0.3.0: the singles slot or tier
 //     `reject`; compilations get a `[Compilations]` target, amendment 003).
+//   - `placement_blocker` (why the root cannot be placed), `quality` and
+//     `review_signals` (why it needs review) are new in CLI 0.5.0 (doc 03
+//     v1.3). Their vocabularies are open: a value is kept as the CLI's
+//     text. Absent, or of another type, they are empty, and everything
+//     reads as it did before them.
 //   - Unknown fields are ignored (doc 03 "Versioning").
 //   - State follows `status`, never the presence of `proposal`.
 //
@@ -113,6 +119,13 @@ struct IntakeProposal {
     std::string targetPath;        // when Set
 };
 
+// The `placement_blocker` values the component knows (doc 03 v1.3).
+inline constexpr const char *_Nonnull kBlockerNoCollection = "no_collection";
+inline constexpr const char *_Nonnull kBlockerSinglesSlot = "singles_slot";
+inline constexpr const char *_Nonnull kBlockerTierReject = "tier_reject";
+inline constexpr const char *_Nonnull kBlockerTierUnconfigured = "tier_unconfigured";
+inline constexpr const char *_Nonnull kBlockerNamingFailed = "naming_failed";
+
 struct IntakeRecord {
     std::string id;
     std::string rootPath;   // as the CLI spelled it: for I/O only
@@ -127,14 +140,19 @@ struct IntakeRecord {
     bool hasPlaced = false;
     bool placedVerified = false;
     std::string placedTargetPath;
+    // CLI 0.5.0 (empty when the reply has no such field):
+    std::string placementBlocker;            // why it cannot be placed
+    std::string tierEligible;                // quality.tier_eligible
+    std::string qualitySummary;              // quality.summary
+    std::vector<std::string> reviewSignals;  // why it needs review
     // Derived and runtime state, not parsed from the row:
     IntakeRowVisual visual; // set by IntakeSnapshot::build (IntakeDecorationMap)
     IntakeBadge badge;      // set by IntakeSnapshot::build (IntakeGroupBadge)
     // The title-formatting field values (IntakeFields), set by
     // IntakeSnapshot::build after the visual and badge.
     IntakeFieldValues fields;
-    // A singles root (IntakeSnapshot.h singlesRootFor), set by
-    // IntakeSnapshot::build before the visual and badge: its null
+    // A singles root (IntakeSnapshot.h singlesRootFor: placementBlocker's
+    // word when it is given), set by IntakeSnapshot::build before the visual and badge: its null
     // target_path is "slot pending", any other root's "cannot be placed".
     bool singlesRoot = false;
     // A per-command error, set before the snapshot is built

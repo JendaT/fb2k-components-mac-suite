@@ -98,6 +98,38 @@ end
 # Info.plist UUID
 uuid_infoplist = generate_uuid
 
+# The bundled command-line tool (docs/intake-bundled-cli.md): what
+# Scripts/build_cli.sh leaves in build/cli, and the licences. One Copy Files
+# phase per destination in the bundle; dst is PBXCopyFilesBuildPhase's
+# dstSubfolderSpec (1: the bundle itself, 7: its Resources). Every file is
+# named, so a changed one is always copied again.
+BundledFile = Struct.new(:path, :type, :ref, :build)
+bundled_cli_phases = [
+  { name: "Bundled CLI", dst: 1, path: "Contents/Helpers", sign: true,
+    files: [["build/cli/intake", "compiled.mach-o.executable"]] },
+  { name: "Bundled CLI helper scripts", dst: 7, path: "intake/shim", sign: false,
+    files: [["build/cli/shim/beets_identify.py", "text.script.python"],
+            ["build/cli/shim/tag_io.py", "text.script.python"]] },
+  { name: "Bundled CLI version and licences", dst: 7, path: "intake", sign: false,
+    files: [["build/cli/cli-version", "text"],
+            ["Resources/THIRD-PARTY-NOTICES", "text"]] },
+].each do |phase|
+  phase[:uuid] = generate_uuid
+  phase[:files] = phase[:files].map { |path, type| BundledFile.new(path, type, generate_uuid, generate_uuid) }
+end
+bundled_files = bundled_cli_phases.flat_map { |phase| phase[:files] }
+uuid_bundled_cli_group = generate_uuid
+uuid_smoke_build_phase = generate_uuid
+# Runs the CLI inside the built bundle, after Xcode signed it again, with the
+# scripts inside the bundle. An "error:" line reaches build.sh's output.
+smoke_script = <<~'SCRIPT'
+  bundle="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}"
+  "${SRCROOT}/../../tools/intake/scripts/smoke_compiled.sh" "$bundle/Helpers/intake" "$bundle/Resources/intake/shim" || {
+    echo "error: the CLI in the built component failed its smoke test"
+    exit 1
+  }
+SCRIPT
+
 puts "Generating Xcode project structure..."
 puts "  Core files: #{core_files.join(', ')}"
 puts "  UI files: #{ui_files.join(', ')}"
@@ -149,8 +181,39 @@ pbxproj_content += "\t\t#{uuid_component_client_lib} /* libfoobar2000_component_
 pbxproj_content += "\t\t#{uuid_shared_lib} /* libshared.a in Frameworks */ = {isa = PBXBuildFile; fileRef = #{uuid_shared_lib_ref} /* libshared.a */; };\n"
 pbxproj_content += "\t\t#{uuid_pfc_lib} /* libpfc.a in Frameworks */ = {isa = PBXBuildFile; fileRef = #{uuid_pfc_lib_ref} /* libpfc.a */; };\n"
 
+# Add the bundled CLI's files
+bundled_cli_phases.each do |phase|
+  phase[:files].each do |file|
+    name = File.basename(file.path)
+    settings = phase[:sign] ? " settings = {ATTRIBUTES = (CodeSignOnCopy, ); };" : ""
+    pbxproj_content += "\t\t#{file.build} /* #{name} in #{phase[:name]} */ = {isa = PBXBuildFile; fileRef = #{file.ref} /* #{name} */;#{settings} };\n"
+  end
+end
+
 pbxproj_content += <<~PBXPROJ
 /* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+PBXPROJ
+
+bundled_cli_phases.each do |phase|
+  pbxproj_content += "\t\t#{phase[:uuid]} /* #{phase[:name]} */ = {\n"
+  pbxproj_content += "\t\t\tisa = PBXCopyFilesBuildPhase;\n"
+  pbxproj_content += "\t\t\tbuildActionMask = 2147483647;\n"
+  pbxproj_content += "\t\t\tdstPath = \"#{phase[:path]}\";\n"
+  pbxproj_content += "\t\t\tdstSubfolderSpec = #{phase[:dst]};\n"
+  pbxproj_content += "\t\t\tfiles = (\n"
+  phase[:files].each do |file|
+    pbxproj_content += "\t\t\t\t#{file.build} /* #{File.basename(file.path)} in #{phase[:name]} */,\n"
+  end
+  pbxproj_content += "\t\t\t);\n"
+  pbxproj_content += "\t\t\tname = \"#{phase[:name]}\";\n"
+  pbxproj_content += "\t\t\trunOnlyForDeploymentPostprocessing = 0;\n"
+  pbxproj_content += "\t\t};\n"
+end
+
+pbxproj_content += <<~PBXPROJ
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 PBXPROJ
@@ -200,6 +263,11 @@ pbxproj_content += "\t\t#{uuid_component_client_lib_ref} /* libfoobar2000_compon
 pbxproj_content += "\t\t#{uuid_shared_lib_ref} /* libshared.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libshared.a; path = \"#{SDK_PATH}/foobar2000/shared/build/Release/libshared.a\"; sourceTree = \"<group>\"; };\n"
 pbxproj_content += "\t\t#{uuid_pfc_lib_ref} /* libpfc.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = \"libpfc.a\"; path = \"#{SDK_PATH}/pfc/build/Release/libpfc.a\"; sourceTree = \"<group>\"; };\n"
 
+# Add the bundled CLI's file references
+bundled_files.each do |file|
+  pbxproj_content += "\t\t#{file.ref} /* #{File.basename(file.path)} */ = {isa = PBXFileReference; lastKnownFileType = \"#{file.type}\"; name = \"#{File.basename(file.path)}\"; path = \"#{file.path}\"; sourceTree = SOURCE_ROOT; };\n"
+end
+
 pbxproj_content += <<~PBXPROJ
 /* End PBXFileReference section */
 
@@ -231,6 +299,7 @@ pbxproj_content += <<~PBXPROJ
 			children = (
 				#{uuid_src_group} /* src */,
 				#{uuid_resources_group} /* Resources */,
+				#{uuid_bundled_cli_group} /* Bundled CLI */,
 				#{uuid_frameworks_group} /* Frameworks */,
 				#{uuid_products_group} /* Products */,
 			);
@@ -303,6 +372,20 @@ pbxproj_content += <<~PBXPROJ
 			path = Resources;
 			sourceTree = "<group>";
 		};
+		#{uuid_bundled_cli_group} /* Bundled CLI */ = {
+			isa = PBXGroup;
+			children = (
+PBXPROJ
+
+bundled_files.each do |file|
+  pbxproj_content += "\t\t\t\t#{file.ref} /* #{File.basename(file.path)} */,\n"
+end
+
+pbxproj_content += <<~PBXPROJ
+			);
+			name = "Bundled CLI";
+			sourceTree = "<group>";
+		};
 		#{uuid_frameworks_group} /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -340,6 +423,14 @@ pbxproj_content += <<~PBXPROJ
 				#{uuid_sources_build_phase} /* Sources */,
 				#{uuid_frameworks_build_phase} /* Frameworks */,
 				#{uuid_resources_build_phase} /* Resources */,
+PBXPROJ
+
+bundled_cli_phases.each do |phase|
+  pbxproj_content += "\t\t\t\t#{phase[:uuid]} /* #{phase[:name]} */,\n"
+end
+
+pbxproj_content += <<~PBXPROJ
+				#{uuid_smoke_build_phase} /* Smoke test of the bundled CLI */,
 			);
 			buildRules = (
 			);
@@ -399,6 +490,25 @@ pbxproj_content += <<~PBXPROJ
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+PBXPROJ
+
+pbxproj_content += "\t\t#{uuid_smoke_build_phase} /* Smoke test of the bundled CLI */ = {\n"
+pbxproj_content += "\t\t\tisa = PBXShellScriptBuildPhase;\n"
+pbxproj_content += "\t\t\talwaysOutOfDate = 1;\n"
+pbxproj_content += "\t\t\tbuildActionMask = 2147483647;\n"
+pbxproj_content += "\t\t\tfiles = (\n\t\t\t);\n"
+pbxproj_content += "\t\t\tinputPaths = (\n\t\t\t);\n"
+pbxproj_content += "\t\t\tname = \"Smoke test of the bundled CLI\";\n"
+pbxproj_content += "\t\t\toutputPaths = (\n\t\t\t);\n"
+pbxproj_content += "\t\t\trunOnlyForDeploymentPostprocessing = 0;\n"
+pbxproj_content += "\t\t\tshellPath = /bin/bash;\n"
+pbxproj_content += "\t\t\tshellScript = #{smoke_script.inspect};\n"
+pbxproj_content += "\t\t};\n"
+
+pbxproj_content += <<~PBXPROJ
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		#{uuid_sources_build_phase} /* Sources */ = {
@@ -460,7 +570,7 @@ pbxproj_content += <<~PBXPROJ
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
@@ -499,7 +609,7 @@ pbxproj_content += <<~PBXPROJ
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = macosx;
 			};
@@ -553,6 +663,10 @@ pbxproj_content += <<~PBXPROJ
 				PRODUCT_BUNDLE_IDENTIFIER = #{BUNDLE_ID};
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
+				/* Debug symbols (which hold the build machine's paths) stay in the dSYM. */
+				DEPLOYMENT_POSTPROCESSING = YES;
+				STRIP_INSTALLED_PRODUCT = YES;
+				STRIP_STYLE = debugging;
 				WRAPPER_EXTENSION = component;
 				GCC_PREFIX_HEADER = src/Prefix.pch;
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;

@@ -191,7 +191,7 @@ void testFramesTwoColumns() {
     checkFrame(l.cards[kStatusCard], 20, 312, 302, 200, "card 3");
     checkFrame(l.cards[kColoursCard], 20, 528, 302, 210, "card 6");
     checkFrame(l.cards[kWatchedCard], 338, 70, 302, 150, "card 4");
-    checkFrame(l.cards[kShareLibraryCard], 338, 236, 302, 260, "card 5");
+    checkFrame(l.cards[kShareLinksCard], 338, 236, 302, 260, "card 5");
     checkFrame(l.cards[kBehaviourCard], 338, 512, 302, 180, "card 7");
     // Column 1 ends at 738, column 2 at 692.
     checkFrame(l.cards[kIncomeCard], 20, 754, 620, 170, "card 8");
@@ -208,7 +208,7 @@ void testFramesThreeColumns() {
     checkFrame(l.cards[kRulesCard], 20, 206, 302, 90, "card 2");
     checkFrame(l.cards[kStatusCard], 20, 312, 302, 200, "card 3");
     checkFrame(l.cards[kWatchedCard], 338, 70, 302, 150, "card 4");
-    checkFrame(l.cards[kShareLibraryCard], 338, 236, 302, 260, "card 5");
+    checkFrame(l.cards[kShareLinksCard], 338, 236, 302, 260, "card 5");
     checkFrame(l.cards[kColoursCard], 656, 70, 302, 210, "card 6");
     checkFrame(l.cards[kBehaviourCard], 656, 296, 302, 180, "card 7");
     // Columns end at 512, 496 and 476.
@@ -228,7 +228,7 @@ void testWideCardUnderTallest() {
     };
     const Row rows[] = {
         // 3 columns: column 2 tallest through card 5 (236 + 600 = 836).
-        {3, kShareLibraryCard, 600, 852, "3: column 2 tallest"},
+        {3, kShareLinksCard, 600, 852, "3: column 2 tallest"},
         // 3 columns: column 3 tallest through card 7 (296 + 500 = 796).
         {3, kBehaviourCard, 500, 812, "3: column 3 tallest"},
         // 3 columns: column 1 tallest through card 1 (70 + 400 ends at 470,

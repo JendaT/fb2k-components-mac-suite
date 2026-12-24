@@ -9,25 +9,31 @@
 //  and the budget policy and output target each one gets (doc 03 v1.2
 //  "Timeouts"), income, command feature detection from `version`, the v1.2
 //  legal source statuses against the CLI 0.2.1 rules, and the E_NO_CLI
-//  configurations. Each case gets a fresh mock state.
+//  configurations, the bundled CLI's own texts among them. Each case gets a
+//  fresh mock state.
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeLog.mm src/Core/IntakeSemver.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeSettingsParse.mm
+// TEST_DEPS: src/Core/IntakeCliChoice.mm
 //
 
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeCapabilities.h"
+#include "../src/Core/IntakeCliChoice.h"
 #include "../src/Core/IntakeCliRunner.h"
 #include "../src/Core/IntakeErrorMap.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 
 #include <atomic>
+#include <cstring>
 #include <memory>
+#include <tuple>
+#include <sys/xattr.h>
 
 using intake::CliCommand;
 using intake::CliOutcome;
@@ -64,6 +70,7 @@ intake::CliConfig mockConfig(const std::string &state) {
 intake::CliRunOptions testOptions(double budget = 10) {
     intake::CliRunOptions options;
     options.limits.budgetSeconds = budget;
+    options.limits.termGraceSeconds = 0.5;
     options.limits.killGraceSeconds = 0.5;
     options.limits.drainGraceSeconds = 0.3;
     options.limits.hardCapSeconds = 60;
@@ -460,6 +467,164 @@ void testDryRunsNotKilledAtBudget(intake::ProcessRunner &runner) {
     mock::killLeftovers();
 }
 
+// Amendment 004 (doc 03 v1.3 "Timeouts"): a real tag-apply is TagWrite,
+// reported at its budget and never killed, not by cancelReadLane() either;
+// tag-apply --dry-run is read-only and killed at its budget. The default
+// scenario lists neither command, so the mock answers E_BAD_ARGS: only the
+// policy is under test here.
+void testTagClasses(intake::ProcessRunner &runner) {
+    g_context = "tag-write";
+    std::string state = mock::setupState();
+    mock::setMode(state, "tag-apply", "slow 0.8");
+    intake::CliRunOptions options = testOptions(0.2);
+    options.keepOutputFiles = true;
+    CliRequest clear = request(CliCommand::TagApply, {"itk_0000000b"});
+    clear.tagForm = intake::TagApplyForm::Clear;
+    auto run = std::make_shared<CliRun>();
+    run->started = intake::startCliCommand(
+        runner, mockConfig(state), clear, options, g_callbacks,
+        [run](intake::CliBudgetEvent event) {
+            run->budgetCalls++;
+            if (event == intake::CliBudgetEvent::Timeout) run->timeoutReports++;
+            else run->laneReleases++;
+        },
+        [run](CliResult &&r) {
+            run->result = std::move(r);
+            run->completions++;
+            if (run->result.process.pid > 0) mock::trackGroup(run->result.process.pid, run->result.process.pid);
+            dispatch_semaphore_signal(run->done);
+        },
+        &run->refusal);
+    CHECK(run->started, "tag-apply --clear started");
+    CHECK(mock::waitUntil([&] { return run->budgetCalls.load() == 1; }, 5.0), "its budget elapsed while it runs");
+    CHECK_EQ(runner.cancelReadLane(), 0, "cancelReadLane leaves a tag write alone");
+    CHECK(dispatch_semaphore_wait(run->done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0,
+          "it completes");
+    const CliResult &w = run->result;
+    CHECK(mock::lastLine(mock::callsLog(state)) == "tag-apply	itk_0000000b	--clear	--json", "tag-apply argv");
+    CHECK(w.commandClass == CommandClass::TagWrite, "TagWrite class");
+    CHECK(run->timeoutReports.load() == 1 && run->laneReleases.load() == 0, "E_CLI_TIMEOUT reported at the budget");
+    CHECK(w.process.budgetExceeded && !w.process.killedForTimeout && !w.process.hardCapHit && !w.process.cancelled,
+          "never signalled, no hard cap");
+    CHECK(w.process.end == intake::ProcessEnd::Exited && w.process.elapsedSeconds >= 0.75, "ran to its end");
+    CHECK(under(w.process.stdoutPath, options.outputDirectory), "its output went to a file");
+    CHECK(w.envelope.outcome == CliOutcome::Failed && hasCode(w, "E_BAD_ARGS"),
+          "its real result arrives (here: a CLI without tag-apply)");
+
+    g_context = "tag-dry-run";
+    state = mock::setupState();
+    mock::setMode(state, "tag-apply", "hang");
+    CliRequest preview = request(CliCommand::TagApply, {"itk_0000000b"});
+    preview.choicesFile = "/tmp/intake-tests-choices.json";
+    preview.dryRun = true;
+    preview.offline = true;
+    auto dry = runCli(runner, mockConfig(state), preview, testOptions(0.3));
+    mock::trackHangPids(state);
+    const CliResult &d = dry->result;
+    CHECK(d.commandClass == CommandClass::ReadOnly, "tag-apply --dry-run: read-only");
+    CHECK(d.process.killedForTimeout && d.process.stdoutPath.empty(), "killed at its budget, through pipes");
+    CHECK(d.envelope.outcome == CliOutcome::Timeout && hasCode(d, intake::kErrorCliTimeout), "E_CLI_TIMEOUT");
+    mock::killLeftovers();
+}
+
+// Setup (doc 03 v1.4, doc 04 "Setup"): bootstrap is its own class, through
+// pipes and needing no output directory, killed at its budget and by
+// closeReadLane(); init stays Mutating, which still needs one.
+void testSetupClasses(intake::ProcessRunner &runner) {
+    g_context = "bootstrap-class";
+    std::string state = mock::setupState("setup");
+    const std::string tree = state + "/root/library";
+    const std::string out = state + "/rules";
+    CliRequest build = request(CliCommand::Bootstrap);
+    build.trees = {tree};
+    build.libraryRoots = {tree};
+    build.targetRulesDir = out;
+    intake::CliRunOptions noDir = testOptions();
+    noDir.outputDirectory.clear();
+    auto run = runCli(runner, mockConfig(state), build, noDir);
+    CHECK(run->started && run->refusal.empty(), "bootstrap needs no output directory");
+    const CliResult &b = run->result;
+    CHECK(mock::lastLine(mock::callsLog(state)) == "bootstrap\t--tree\t" + tree + "\t--out\t" + out + "\t--json",
+          "bootstrap argv");
+    CHECK(b.commandClass == CommandClass::Bootstrap, "Bootstrap class");
+    CHECK(b.process.stdoutPath.empty() && b.process.stdoutEOF, "through pipes");
+    CHECK(b.envelope.outcome == CliOutcome::Ok && mock::fileExists(out + "/genre-map.yaml"), "Ok, maps written");
+
+    g_context = "bootstrap-budget";
+    state = mock::setupState("setup");
+    mock::setMode(state, "bootstrap", "hang");
+    build.trees = {state + "/root/library"};
+    build.libraryRoots = build.trees;
+    build.targetRulesDir = state + "/rules";
+    run = runCli(runner, mockConfig(state), build, testOptions(0.3));
+    mock::trackHangPids(state);
+    CHECK(run->result.process.killedForTimeout && run->result.envelope.outcome == CliOutcome::Timeout,
+          "killed at its budget");
+    CHECK(!mock::fileExists(state + "/rules/genre-map.yaml"), "nothing written");
+    CHECK(intake::bootstrapLimits().budgetSeconds == 900 && intake::bootstrapLimits().hardCapSeconds == 900 &&
+              intake::bootstrapLimits().termGraceSeconds == 10 && intake::bootstrapLimits().killGraceSeconds == 2,
+          "bootstrapLimits: 15 minutes, 10 s to SIGKILL, 2 s more");
+    mock::killLeftovers();
+
+    g_context = "init-needs-output-directory";
+    state = mock::setupState("setup");
+    const std::string specDir = mock::newDir("spec");
+    const std::string spec = specDir + "/setupspec-" + std::to_string(getpid()) + "-1.json";
+    mock::writeFile(spec, "{\"income\":[],\"library\":\"/l\",\"hires_library\":null,\"journal_path\":\"/j\"}");
+    CliRequest init = request(CliCommand::Init);
+    init.targetRulesDir = state + "/rules";
+    init.specFile = spec;
+    init.specDirectory = specDir;
+    init.dryRun = true;
+    auto refused = runCli(runner, mockConfig(state), init, noDir);
+    CHECK(!refused->started && refused->refusal == "init needs an output directory",
+          "a Mutating class without an output directory is still refused");
+
+    g_context = "close-read-lane";
+    // A runner of its own: closeReadLane() closes the read lane for good.
+    intake::ProcessRunner own;
+    state = mock::setupState("setup");
+    mock::setMode(state, "bootstrap", "slow 30");
+    mock::setMode(state, "init", "slow 1.5");
+    build.trees = {state + "/root/library"};
+    build.libraryRoots = build.trees;
+    build.targetRulesDir = state + "/rules";
+    init.targetRulesDir = state + "/rules";
+    auto slowBuild = std::make_shared<CliRun>();
+    auto slowInit = std::make_shared<CliRun>();
+    for (auto [r, req, opts] : {std::make_tuple(slowBuild, build, testOptions(60)),
+                                std::make_tuple(slowInit, init, testOptions(0.3))}) {
+        std::shared_ptr<CliRun> target = r;
+        target->started = intake::startCliCommand(
+            own, mockConfig(state), req, opts, g_callbacks, [target](intake::CliBudgetEvent) { target->budgetCalls++; },
+            [target](CliResult &&res) {
+                target->result = std::move(res);
+                target->completions++;
+                if (target->result.process.pid > 0) {
+                    mock::trackGroup(target->result.process.pid, target->result.process.pid);
+                }
+                dispatch_semaphore_signal(target->done);
+            },
+            &target->refusal);
+    }
+    CHECK(slowBuild->started && slowInit->started, "both started");
+    CHECK(mock::waitUntil([&] { return own.runningCount() == 2; }, 5.0), "both running");
+    CHECK(mock::waitUntil([&] { return mock::callsLog(state).find("init\t") != std::string::npos; }, 5.0),
+          "init reached the mock");
+    CHECK_EQ(own.closeReadLane(), 1, "closeReadLane signals the build only");
+    CHECK(dispatch_semaphore_wait(slowBuild->done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC)) == 0,
+          "the build ends");
+    CHECK(slowBuild->result.process.cancelled && slowBuild->result.envelope.outcome == CliOutcome::Cancelled,
+          "cancelled");
+    CHECK(!mock::fileExists(state + "/rules/genre-map.yaml"), "a build stopped in its sleep wrote nothing");
+    CHECK(dispatch_semaphore_wait(slowInit->done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC)) == 0,
+          "the init dry run ends");
+    CHECK(slowInit->result.commandClass == CommandClass::Mutating && !slowInit->result.process.cancelled &&
+              slowInit->result.envelope.outcome == CliOutcome::Ok && slowInit->budgetCalls.load() == 1,
+          "the init dry run (ReportAtBudget) was reported at its budget and ran to its Ok");
+    mock::killLeftovers();
+}
+
 // income (contract v1.2): read-only, no ids; CLI 0.2.1 does not know it.
 void testIncome(intake::ProcessRunner &runner) {
     g_context = "income";
@@ -720,6 +885,36 @@ void testNoCliConfigurations(intake::ProcessRunner &runner) {
     CHECK(mock::callsLog(state) == logAfterSetup, "none of these reached the mock");
 }
 
+// The bundled CLI: called like any other, with its own text when macOS
+// stopped it. A quarantined file without an execute bit stands for a
+// refused one (both fail to spawn with EACCES).
+void testBundledCli(intake::ProcessRunner &runner) {
+    g_context = "bundled";
+    std::string state = mock::setupState();
+    intake::CliConfig bundled = mockConfig(state);
+    bundled.cliSource = intake::CliSource::Bundled;
+    auto run = runCli(runner, bundled, request(CliCommand::Status), testOptions());
+    CHECK(run->started && run->result.envelope.outcome == CliOutcome::Ok, "it runs");
+
+    const std::string blocked = mock::newDir("cli") + "/intake";
+    mock::writeFile(blocked, "not run\n");
+    const char *value = "0081;00000000;Test;";
+    CHECK(setxattr(blocked.c_str(), "com.apple.quarantine", value, strlen(value), 0, 0) == 0, "quarantined");
+    intake::CliConfig config = mockConfig(state);
+    config.cliPath = blocked;
+    run = runCli(runner, config, request(CliCommand::Status), testOptions());
+    CHECK(run->result.envelope.outcome == CliOutcome::NoCli &&
+              run->result.envelope.detail.find("macOS") == std::string::npos,
+          "the user's own CLI keeps the ordinary text");
+    config.cliSource = intake::CliSource::Bundled;
+    run = runCli(runner, config, request(CliCommand::Status), testOptions());
+    CHECK(run->result.envelope.outcome == CliOutcome::NoCli && hasCode(run->result, "E_NO_CLI") &&
+              run->result.envelope.detail.find("Privacy & Security") != std::string::npos,
+          "the bundled one says what to do");
+    CHECK(intake::resultScope(CliCommand::Status, run->result.envelope) == ErrorScope::ProviderInert,
+          "on status: provider inert");
+}
+
 void testTsThroughBun(intake::ProcessRunner &runner) {
     g_context = "bun";
     std::string state = mock::setupState();
@@ -764,6 +959,8 @@ int main(void) {
         testClassPolicies(runner);
         testDryRunsNotKilledAtBudget(runner);
         testIncome(runner);
+        testTagClasses(runner);
+        testSetupClasses(runner);
         testFeatureDetection(runner);
         testLegalSourceStatuses(runner);
         testResumeNeedsScopedCli(runner);
@@ -771,6 +968,7 @@ int main(void) {
         testZeroIdsRefused(runner);
         testZeroIdsGcRefused(runner);
         testNoCliConfigurations(runner);
+        testBundledCli(runner);
         testTsThroughBun(runner);
 
         g_context = "defaults";

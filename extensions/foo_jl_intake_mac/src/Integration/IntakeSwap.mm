@@ -80,7 +80,6 @@ struct SwapJob {
     PlaylistLinkForms linkForms;             // B11: the share links its items lie under at the click (view's table)
     std::vector<PlannedRow> rows;
     std::shared_ptr<const IntakeView> view;
-    LibraryPrefix prefix;
     std::unordered_map<std::string, IntakeRecord> records;  // the qualifying roots, by id
     std::function<void(const SwapResult &)> done;
 };
@@ -136,14 +135,10 @@ void planOnQueue(SwapJob &job) {
             p.skip = SwapSkip::NotInSidecar;
             continue;
         }
-        const SwapPlan plan = planSwap(f->second, key, job.prefix);
+        const SwapPlan plan = planSwap(f->second, key);
         if (plan.skip != SwapSkip::None) {
             p.skip = plan.skip;
             continue;
-        }
-        if (plan.rewrite == PrefixRewrite::OutsidePair) {
-            logDebug("swap: " + plan.libraryPath + " lies outside the prefix pair " + job.prefix.from +
-                     " -> " + job.prefix.to + "; used as is");
         }
         if (libraryGone) {
             p.skip = SwapSkip::ShareUnreachable;
@@ -661,7 +656,7 @@ IncomeRowCensus incomeRowCensus(const std::unordered_set<std::string> &rootIds, 
     return out;
 }
 
-bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const IntakeView> view, LibraryPrefix prefix,
+bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const IntakeView> view,
                std::function<void(const SwapResult &result)> done, std::string &why) {
     SwapState &st = swapState();
     if (st.stopped) {
@@ -720,7 +715,6 @@ bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const
         job->rows.push_back(std::move(planned));
     }
     job->view = std::move(view);
-    job->prefix = std::move(prefix);
     job->done = std::move(done);
     st.running = true;
     job->serial = ++st.serial;

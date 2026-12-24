@@ -1,0 +1,4 @@
+# Income folders, written by `intake init`: the folders Intake scans for new
+# music. Intake never changes this file; edit it freely.
+income:
+{{income}}

@@ -1287,18 +1287,41 @@ First release, contributed by @Scannou (#56).
 - **Share links**: Rows kept under a local symlink to the music share (`file://<link>/...`, the plorg shadow link) match the share's releases; the link is read without touching the share.
 - **Swap with share links**: A playlist that uses a share link gets library rows in the link form; a row whose link does not lead to the library copy is skipped.
 - **Delete with share links**: Rows under a link that does not point at the mounted share count as unchecked, so "Swap, then delete" deletes nothing.
-- **Preferences**: Tools > Intake sets the CLI, bun, rules folder, watched folders, share links, library mapping, row colours, confirmations, automatic scan and log level, with a Status card, Test CLI and Reload now.
+- **Bundled CLI**: Intake ships its command-line tool; no checkout or bun needed.
+- **Preferences**: Tools > Intake sets the CLI, bun, rules folder, watched folders, share links, row colours, confirmations, automatic scan and log level, with a Status card, Test CLI and Reload now.
 - **Preferences in cards**: Tools > Intake groups its settings in cards, in one to three columns as the window's width allows, each setting's name above its field.
-- **Preferences hints**: Wrapping hints show every line; the Library mapping hint no longer stops after "…the target paths the"; the bun hint keeps each path on one line.
+- **Preferences hints**: Wrapping hints show every line; the bun hint keeps each path on one line.
 - **Preferences Tab order**: Tab and Shift-Tab follow the cards in order, each field before its Browse…, instead of the Preferences window's on-screen order, also when the page is shown again after being hidden; other preferences pages keep their own Tab order.
 - **Status card**: No empty space under Test CLI and Reload now until one of them reports.
+- **Tag review**: "Review tags…" compares a release's tags with MusicBrainz, Discogs and the spelling list, and lets you pick or type values; Execute writes the picks into the library copies.
+- **Edit library tags**: The same window for a placed album writes the picks into the library files at once; Undo… takes a write back.
+- **Pick all better and Preview**: Pick all better fills the rows not picked yet; Preview… lists what would change.
+- **Find intake record**: "Find intake record for this folder…" opens the tag window for an album moved after placing.
+- **Interrupted tag write**: A tag write is never cut off, is picked up at the next start, and can be finished from the window.
+- **Tags re-read**: The files a tag write changed are read again, so playlists show the new tags.
+- **Tag writes in the status bar**: "Writing tags of Artist – Album…" and its result.
+- **Gentler stops**: A command that is stopped gets 10 seconds to finish its helpers (was 2).
+- **Rules file unusable**: A broken rules file (`E_BAD_RULES`) reads "Rules file unusable", and at startup makes intake inactive with the reason in the tooltip.
+- **Delete local copy**: The sheet lists the files intake would delete (CLI 0.5.0).
+- **Tooltip reasons**: Why a release needs review or can't be placed (CLI 0.5.0).
+- **Too low quality**: Such releases are not proposed or assigned (CLI 0.5.0).
+- **Archives left**: A scan that leaves archives is followed by another (CLI 0.5.0).
+- **Updated releases**: A scan counts them apart from new ones (CLI 0.5.0).
+- **Scans that wait**: An automatic scan waits for a propose in chunks and for an open confirmation (CLI 0.5.0).
+- **Library mapping**: Removed; the CLI reports Mac paths, so the prefix pair never applied.
+- **Set Up Intake**: Preferences › Tools › Intake › Set Up… writes new rules (income folders, library, journal) with the CLI's `init`, points Intake at them and turns on the bundled CLI.
+- **Collection maps**: The setup sheet or Build Maps… on the Rules card builds the genre and label maps from the library (`bootstrap`) until the first assignment or placement; other commands wait until it ends.
+- **Requirements**: The Command-line tool card and the setup sheet list missing programs (beets, flac, 7-Zip, unar) and the Discogs token, from `intake doctor`.
+- **No rules yet**: The Rules card says why Intake is inactive (no rules, folder not found, empty, no income folders) and offers Set Up… or Show in Finder.
 
 #### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.
-- **Requirements**: A SimPlaylist build with the row decorator API, and an intake CLI that reports schema 1.
+- **Requirements**: macOS 13 and a SimPlaylist build with the row decorator API; the bundled CLI needs Apple silicon. Your own CLI must report schema 1; tag review needs CLI 0.4.0.
+- **Bundled CLI**: Off until you turn it on in the preferences; not yet checked in the app.
+- **Tag review, CLI 0.5.0 items**: Not yet checked in the app.
 - **Changes made on the NAS**: Need Refresh; FSEvents sees only changes made through this Mac.
 - **Fields outside playlists**: Library viewers do not update when a field value changes.
-- **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
+- **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added (CLI 0.5.0: except to a release still new).
 ## JL Shell
 
 ### [Unreleased]

@@ -4,8 +4,9 @@
 //
 //  Unit tests for IntakeCapabilities: parsing `intake version --json` data,
 //  and command support from a v1.2 `commands` array or, without one, from
-//  the `cli` semver (CLI 0.2.1 and older). The version data mirrors the
-//  mock's `default` (CLI 0.3.0) and `cli-0.2.1` scenarios.
+//  the `cli` semver (CLI 0.2.1 and older); the CLI 0.5.0 checks, by the
+//  semver alone. The version data mirrors the mock's `default` (CLI 0.3.0)
+//  and `cli-0.2.1` scenarios.
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
@@ -88,6 +89,15 @@ int main(void) {
         CHECK(supports(kV12, CliCommand::Scan), "scan listed: supported (B12)");
         CHECK(!supports(noIncome, CliCommand::Scan), "scan not listed: unsupported");
 
+        // Amendment 004: the tag commands, only when listed (CLI 0.4.0).
+        const char *v04 = R"({"cli":"0.4.0","schema":1,"commands":["status","version","tags","tag-apply"]})";
+        CHECK(supports(v04, CliCommand::Tags) && supports(v04, CliCommand::TagApply), "tags and tag-apply listed");
+        CHECK(!supports(kV12, CliCommand::Tags) && !supports(kV12, CliCommand::TagApply),
+              "CLI 0.3.0 lists neither tag command");
+        CHECK(!supports(R"({"cli":"0.4.0","schema":1})", CliCommand::Tags) &&
+                  !supports(R"({"cli":"9.0.0","schema":1})", CliCommand::TagApply),
+              "without a commands array: never, whatever cli says");
+
         // The list wins over the version: a pre-release that the strict
         // semver rejects still gets what it lists.
         const char *preRelease = R"({"cli":"0.3.0-rc.1","schema":1,"commands":["reject","execute"]})";
@@ -125,6 +135,34 @@ int main(void) {
               "an unparseable cli turns the version-gated commands off");
         CHECK(supports(garbage, CliCommand::Status), "and leaves the always-present ones on");
 
+        // --- CLI 0.5.0 (amendment 004): the semver decides, for each item ---
+        g_context = "0.5.0";
+        struct Check05 {
+            const char *name;
+            bool (*on)(const CliVersionInfo &);
+        };
+        const Check05 checks[] = {{"gc paths", intake::cliListsGcPaths},
+                                  {"blockers", intake::cliReportsBlockers},
+                                  {"deferred scans", intake::cliDefersScans},
+                                  {"grown roots", intake::cliRebuildsGrownRoots}};
+        for (const Check05 &c : checks) {
+            auto on = [&c](const char *cli) {
+                CliVersionInfo vi;
+                vi.cli = cli;
+                return c.on(vi);
+            };
+            CHECK(on("0.5.0") && on("0.5.1") && on("0.10.0") && on("1.0.0"), c.name);
+            CHECK(!on("0.4.0") && !on("0.4.9") && !on("0.2.1"), c.name);
+            CHECK(!on("0.5.0-rc.1") && !on("0.5") && !on(""), c.name);
+            CliVersionInfo listed = intake::parseCliVersionInfo(
+                json(R"({"cli":"0.4.0","schema":1,"commands":["status","gc","scan","tags","tag-apply"]})"));
+            CHECK(!c.on(listed), "the commands list does not turn it on");
+            listed.cli = "0.5.0";
+            listed.hasCommands = false;
+            listed.commands.clear();
+            CHECK(c.on(listed), "nor does its absence turn it off");
+        }
+
         // --- the argv builder accepts Resume exactly where it is offered ---
         // Integration sets CliConfig::cliVersion and cliListsCommands from
         // the same CliVersionInfo; buildInvocation must not refuse a Resume
@@ -150,6 +188,33 @@ int main(void) {
         }
         CHECK_EQ(agreed, (int)(sizeof versions / sizeof versions[0]),
                  "every Resume that cliSupportsCommand offers also builds (a pre-release that lists execute included)");
+
+        // --- contract v1.4 (CLI 0.6.0): features and the setup commands ---
+        g_context = "features";
+        CliVersionInfo vi = intake::parseCliVersionInfo(json(kV12));
+        CHECK(!vi.hasFeatures && vi.features.empty(), "no features member: none");
+        vi = intake::parseCliVersionInfo(json(R"({"cli":"0.6.0","commands":["init"],"features":"bootstrap-safe"})"));
+        CHECK(!vi.hasFeatures && vi.features.empty(), "features not an array: ignored");
+        vi = intake::parseCliVersionInfo(json(R"({"cli":"0.6.0","features":["bootstrap-safe",3,null,"later"]})"));
+        CHECK(vi.hasFeatures && vi.features == std::vector<std::string>({"bootstrap-safe", "later"}),
+              "mixed types: the strings, in order");
+        CHECK(intake::cliHasFeature(vi, "bootstrap-safe") && !intake::cliHasFeature(vi, "bootstrap"), "cliHasFeature");
+
+        g_context = "setup-commands";
+        const char *v06 =
+            R"({"cli":"0.6.0","schema":1,"commands":["status","version","init","doctor","bootstrap"],"features":["bootstrap-safe"]})";
+        CHECK(supports(v06, CliCommand::Init) && supports(v06, CliCommand::Doctor), "0.6.0: init and doctor listed");
+        CHECK(supports(v06, CliCommand::Bootstrap), "0.6.0: bootstrap listed with bootstrap-safe");
+        // CLI 0.3.0 lists an older bootstrap, without the feature.
+        CHECK(!supports(kV12, CliCommand::Bootstrap), "bootstrap listed without bootstrap-safe: never run");
+        CHECK(!supports(kV12, CliCommand::Init) && !supports(kV12, CliCommand::Doctor), "0.3.0: no init, no doctor");
+        CHECK(!supports(R"({"cli":"0.6.0","commands":["status"],"features":["bootstrap-safe"]})", CliCommand::Bootstrap),
+              "the feature without the command: no bootstrap");
+        const char *noArray = R"({"cli":"0.6.0","schema":1,"features":["bootstrap-safe"]})";
+        CHECK(!supports(noArray, CliCommand::Init) && !supports(noArray, CliCommand::Doctor) &&
+                  !supports(noArray, CliCommand::Bootstrap),
+              "no commands array: the semver fallback never offers a setup command");
+        CHECK(!supports(R"({"cli":"9.9.9","schema":1})", CliCommand::Init), "no fallback for a later version either");
     }
     TEST_MAIN_END();
 }

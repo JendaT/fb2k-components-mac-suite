@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { AssignConfig, IncomeFolder, P3Config, ResolverConfig, TierDef } from "./types.ts";
@@ -11,21 +11,73 @@ export const DEFAULT_CONFIG: ResolverConfig = {
   hires: { bit_depth_over: 16, sample_rate_over: 48000 },
 };
 
-/** Locate the rules dir: INTAKE_RULES_DIR env, else ~/.config/intake/config.toml. */
+export const DEFAULT_CONFIG_FILE = join(homedir(), ".config", "intake", "config.toml");
+
+/**
+ * The intake config file: INTAKE_CONFIG_FILE, else ~/.config/intake/config.toml.
+ * The test preload points INTAKE_CONFIG_FILE at a file that does not exist,
+ * so no test reads the real one.
+ */
+export function configFile(env: Record<string, string | undefined> = process.env): string {
+  return env.INTAKE_CONFIG_FILE || DEFAULT_CONFIG_FILE;
+}
+
+/** config.toml parsed; null when it is missing, unreadable or not valid TOML. */
+export function readConfigToml(path: string = configFile()): Record<string, unknown> | null {
+  if (!existsSync(path)) return null;
+  try {
+    const parsed = Bun.TOML.parse(readFileSync(path, "utf8"));
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * config.toml `python = "..."`: the Python interpreter for the beets shim and
+ * tag_io (src/python.ts pythonInterpreter), a leading `~/` expanded. Null when
+ * unset, empty or not a string.
+ */
+export function configPython(path: string = configFile()): string | null {
+  const python = readConfigToml(path)?.["python"];
+  if (typeof python !== "string" || python.trim() === "") return null;
+  return python.trim().replace(/^~(?=\/)/, homedir());
+}
+
+/** Locate the rules dir: INTAKE_RULES_DIR env, else config.toml `rules_dir` (configFile()). */
 export function rulesDir(): string | null {
   const env = process.env.INTAKE_RULES_DIR;
   if (env) return resolve(env);
-  const tomlPath = join(homedir(), ".config", "intake", "config.toml");
-  if (existsSync(tomlPath)) {
-    try {
-      const parsed = Bun.TOML.parse(readFileSync(tomlPath, "utf8")) as Record<string, unknown>;
-      const dir = parsed["rules_dir"];
-      if (typeof dir === "string") return resolve(dir.replace(/^~(?=\/)/, homedir()));
-    } catch {
-      // fall through to null
-    }
-  }
+  const dir = readConfigToml()?.["rules_dir"];
+  if (typeof dir === "string") return resolve(dir.replace(/^~(?=\/)/, homedir()));
   return null;
+}
+
+/** The rules files a first setup is about, in the order doc 03 lists them (`found`). */
+export const SETUP_RULES_FILES = ["income.yaml", "structure.yaml", "styles.yaml", "genre-map.yaml", "label-map.yaml"] as const;
+
+/** A file system entry of any kind is at `path`: a dangling symlink counts. */
+export function entryExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** An existing directory (symlinks followed). */
+export function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Which of SETUP_RULES_FILES exist in `dir` (doc 03 `found`, of E_NO_RULES and `init`). */
+export function rulesFilesIn(dir: string | null): string[] {
+  return dir === null ? [] : SETUP_RULES_FILES.filter((name) => entryExists(join(dir, name)));
 }
 
 /**

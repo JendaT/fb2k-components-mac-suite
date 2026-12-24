@@ -256,6 +256,12 @@ check is pending.
    the pane scrolls sideways. Everything that depends on the page's width
    (the info button at the top right, the intro's wrap width, the wide
    card) follows every width change.
+8. **Disclosure.** Advanced settings sit behind a triangle row
+   (`addDisclosure:open:` ... `endDisclosure`): the views added between the
+   two are hidden while it is closed, which makes the card's stack detach
+   them, and toggling calls the same reflow trigger. Hiding a field that is
+   being edited ends its editing, so the usual end-of-edit save still runs;
+   Tab skips hidden views, so the chained order stays as it is.
 
 **Gotchas:**
 
@@ -266,7 +272,7 @@ check is pending.
   one-line width falls within those 4 pt is measured as one line and drawn
   as two, and the frame hides the second. macOS avoids leaving one word
   alone on the last line, so the visible cut can fall a word or two early
-  (Intake's Library mapping hint stopped at "...the target paths the").
+  (a hint on Intake's page stopped at "...the target paths the").
   Fix: set the wrap width and a required width constraint on the label
   (`widthAnchor` is the alignment rect's) together, never from a frame.
 - **A row that hugs at its views' compression resistance squeezes them.**

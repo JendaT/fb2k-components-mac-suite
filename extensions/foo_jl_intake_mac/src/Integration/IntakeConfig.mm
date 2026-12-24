@@ -85,6 +85,7 @@ int defaultLogLevel() {
 IntakeSettings load() {
     IntakeSettings s;
     s.cliPath = trimmedSetting(getString(kCliPath, ""));
+    s.useBundledCli = getInt(kUseBundledCli, 0) != 0;
     s.bunPath = trimmedSetting(getString(kBunPath, ""));
     s.rulesDir = trimmedSetting(getString(kRulesDir, ""));
     int64_t level = getInt(kLogLevel, defaultLogLevel());
@@ -99,8 +100,6 @@ IntakeSettings load() {
     ShareLinkList links = parseShareLinks(getString(kShareLinks, ""));
     s.shareLinks = std::move(links.links);
     s.ignoredShareLinks = std::move(links.ignored);
-    s.swapPrefixFrom = normalizedPrefix(getString(kSwapPrefixFrom, ""));
-    s.swapPrefixTo = normalizedPrefix(getString(kSwapPrefixTo, ""));
     s.confirmReject = confirmSetting(getInt(kConfirmReject, kConfirmSettingDefault));
     s.confirmGc = confirmSetting(getInt(kConfirmGc, kConfirmSettingDefault));
     s.autoScan = autoScanSetting(getInt(kAutoScan, kAutoScanSettingDefault));

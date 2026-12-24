@@ -45,7 +45,8 @@
 //  is up, so a root may change meanwhile. A placeable root whose current
 //  record is no longer `approved`, has no target any more (a null
 //  target_path: "slot pending" on a singles root, "cannot be placed" on any
-//  other, as the tooltip says), or whose target_path differs from the dry
+//  other, as the tooltip says, or with CLI 0.5.0 the tooltip's reason,
+//  IntakeDecorationMap placementBlockerText), or whose target_path differs from the dry
 //  run's row (both known; compared as IntakePath keys, else byte for byte)
 //  is left out with why; a root the lookup does not find is kept (the CLI
 //  checks it again).

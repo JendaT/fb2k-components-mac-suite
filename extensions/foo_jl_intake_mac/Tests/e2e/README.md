@@ -99,8 +99,8 @@ $E2E/run_flow.sh "$DEST" gc            # after to-placed, if the CLI should do t
 ```
 
 The in-app settings replace the user's own:
-1. `--cli-wrapper` reads the current `cli_path`, `bun_path`, `rules_dir`,
-   `watch_folders` and `swap_prefix_*` values from `config.sqlite` (read
+1. `--cli-wrapper` reads the current `cli_path`, `bun_path`, `rules_dir`
+   and `watch_folders` values from `config.sqlite` (read
    only) into `<dest>/logs/prefs-before.txt`, and writes
    `<dest>/logs/prefs-restore.sql`, which puts them back. It saves them
    only once per corpus, so a second run does not save the e2e values.

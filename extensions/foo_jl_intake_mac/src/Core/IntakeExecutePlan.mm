@@ -5,6 +5,7 @@
 
 #include "IntakeExecutePlan.h"
 
+#include "IntakeDecorationMap.h"
 #include "IntakePath.h"
 
 #include <algorithm>
@@ -159,7 +160,12 @@ ExecuteRecheck recheckPlaceable(const ExecutePlan &plan, const ExecuteRecordLook
         if (!checked.empty() && now->hasProposal) {
             const IntakeProposal &p = now->proposal;
             if (p.targetPathState == TargetPathState::Null) {
-                // The tooltip's rule: only a singles root waits for a slot.
+                // The tooltip's words: the CLI's reason (0.5.0), else only a
+                // singles root waits for a slot.
+                if (!now->placementBlocker.empty() && !now->singlesRoot) {
+                    out.dropped.emplace_back(root.id, "it has no target any more: " + placementBlockerText(*now));
+                    continue;
+                }
                 out.dropped.emplace_back(root.id, now->singlesRoot ? "it has no target any more (slot pending)"
                                                                    : "it has no target any more (cannot be placed)");
                 continue;

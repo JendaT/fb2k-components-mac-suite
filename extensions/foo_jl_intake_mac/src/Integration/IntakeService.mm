@@ -19,24 +19,37 @@
 #include "IntakeMounts.h"
 #include "IntakeNativePath.h"
 #include "IntakeStatusProvider.h"
+#include "IntakeTagFlow.h"
 
+#include "../Core/IntakeCliChoice.h"
 #include "../Core/IntakeCliRunner.h"
 #include "../Core/IntakeCommandArgs.h"
+#include "../Core/IntakeDoctor.h"
+#include "../Core/IntakeErrorMap.h"
 #include "../Core/IntakeLoader.h"
 #include "../Core/IntakeLog.h"
+#include "../Core/IntakeSetupModel.h"
 #include "../Core/IntakeTint.h"
 #include "../Core/IntakeVersionGate.h"
 #include "../Core/IntakeWatcher.h"
 
+#include <algorithm>
 #include <atomic>
 #include <ctime>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <sys/stat.h>
 #include <sys/time.h>
 
 NSNotificationName const IntakeSettingsDidChangeNotification = @"JLIntakeSettingsDidChange";
 NSNotificationName const IntakeStatusDidChangeNotification = @"JLIntakeStatusDidChange";
+
+// A class of this component, for +[NSBundle bundleForClass:].
+@interface IntakeBundleAnchor : NSObject
+@end
+@implementation IntakeBundleAnchor
+@end
 
 namespace intake {
 
@@ -146,6 +159,7 @@ public:
             },
             WatcherOptions(), [](const std::vector<AutoScanEvent> &events) { autoScanSink(events); });
 
+        cli_ = chosenCli(settings_);
         LoaderSettings ls;
         ls.cli = cliConfig();
         ls.readMounts = [] { return readMountTable(); };
@@ -156,13 +170,16 @@ public:
             // B13: the title-formatting fields read every view too (swapped
             // in on the main thread, refreshed there when they changed).
             fieldsPublishView(view);
+            const std::shared_ptr<const IntakeView> published = view;
             providerPublish(std::move(view), invalidateAll, reason == PublishReason::Load);
+            // The tag review flow, once the view is the current one: the open
+            // window's status, re-reads waiting for a first view (main thread).
+            tagFlowViewPublished(published);
         };
         ls.watchFolders = settings_.watchFolders;
         // B11: read at the first load (and every load start), so link-form
         // rows match from the first publish.
         ls.shareLinks = settings_.shareLinks;
-        ls.libraryPrefix = makeLibraryPrefix(settings_.swapPrefixFrom, settings_.swapPrefixTo);
         // B10: the row colours reach the rows only through the snapshot's
         // visuals; decorate never reads a setting.
         ls.palette = settings_.palette;
@@ -303,12 +320,11 @@ public:
             setLogLevel(next.logLevel);
             logInfo("log level " + std::to_string(next.logLevel));
         }
-        const bool cliChanged = next.cliPath != settings_.cliPath || next.bunPath != settings_.bunPath ||
+        CliChoice cli = chosenCli(next);
+        const bool cliChanged = !(cli == cli_) || next.bunPath != settings_.bunPath ||
                                 next.rulesDir != settings_.rulesDir;
         const bool watchChanged = next.watchFolders != settings_.watchFolders;
         const bool shareLinksChanged = next.shareLinks != settings_.shareLinks;
-        const bool prefixChanged =
-            next.swapPrefixFrom != settings_.swapPrefixFrom || next.swapPrefixTo != settings_.swapPrefixTo;
         const bool paletteChanged = !(next.palette == settings_.palette);
         const bool tintProblemsChanged = next.tintProblems != settings_.tintProblems;
         const bool autoScanChanged = next.autoScan != settings_.autoScan;
@@ -316,6 +332,7 @@ public:
         next.decorStats = settings_.decorStats;
         next.logFile = settings_.logFile;
         settings_ = std::move(next);
+        cli_ = std::move(cli);
         // Another CLI or rules folder: the errors of the old one say nothing.
         if (cliChanged) actionsErrorStore().clearAll();
         if (watchChanged) {
@@ -328,7 +345,6 @@ public:
             logIgnoredShareLinks(settings_.ignoredShareLinks);
             loader_->setShareLinks(settings_.shareLinks);
         }
-        if (prefixChanged) loader_->setLibraryPrefix(makeLibraryPrefix(settings_.swapPrefixFrom, settings_.swapPrefixTo));
         // One rebuild and at most one invalidate-all per colour change.
         if (paletteChanged || tintProblemsChanged) logPalette(settings_);
         if (paletteChanged) loader_->setPalette(settings_.palette);
@@ -386,21 +402,118 @@ public:
         });
     }
 
+    // Main thread (see serviceSetupConfig).
+    bool setupConfig(CliConfig &out, std::string &why) const {
+        CliConfig c = cliConfig();
+        if (settings_.cliPath.empty()) {
+            const BundledCli &bundled = serviceBundledCli();
+            struct stat st;
+            if (bundled.path.empty() || lstat(bundled.path.c_str(), &st) != 0) {
+                why = kSetupBundledMissingText;
+                return false;
+            }
+            const CliChoice choice = chooseCli(std::string(), true, bundled.path);
+            if (choice.path.empty()) {
+                why = choice.reason;
+                return false;
+            }
+            c.cliPath = choice.path;
+            c.cliSource = choice.source;
+            c.noCliReason.clear();
+        } else if (c.cliPath.empty()) {
+            why = c.noCliReason;
+            return false;
+        }
+        out = c;
+        return true;
+    }
+
+    // Main thread (see serviceDoctor).
+    void doctor(std::function<void(const ServiceDoctorResult &)> completion) {
+        ServiceDoctorResult notRun;
+        if (!loader_) {
+            notRun.error = "not running";
+            completion(notRun);
+            return;
+        }
+        if (cli_.path.empty()) {
+            notRun.notRun = kDoctorNoCliText;
+            completion(notRun);
+            return;
+        }
+        const CliVersionInfo info = loader_->status().cliInfo;
+        if (!cliSupportsCommand(info, CliCommand::Doctor)) {
+            notRun.notRun = kDoctorNotListedText;
+            completion(notRun);
+            return;
+        }
+        const bool overrideCli = cli_.source == CliSource::Override;
+        auto config = std::make_shared<CliConfig>(cliConfig());
+        std::shared_ptr<ProcessRunner> runner = testRunner_;
+        dispatch_queue_t queue = testQueue_;
+        dispatch_async(queue, ^{
+            auto report = [completion](const ServiceDoctorResult &result) {
+                std::function<void(const ServiceDoctorResult &)> done = completion;
+                auto shared = std::make_shared<ServiceDoctorResult>(result);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    done(*shared);
+                });
+            };
+            CliRequest request;
+            request.command = CliCommand::Doctor;
+            CliRunOptions options;
+            std::string refusal;
+            const bool started = startCliCommand(
+                *runner, *config, request, options, queue, nullptr,
+                [report, overrideCli](CliResult &&result) {
+                    logCliResult(result);
+                    ServiceDoctorResult out;
+                    const EnvelopeResult &env = result.envelope;
+                    DoctorData data;
+                    std::string why;
+                    if (env.outcome == CliOutcome::Ok && parseDoctorData(env.data, data, why)) {
+                        out.findings = doctorFindings(data, overrideCli);
+                    } else if (env.outcome == CliOutcome::Ok) {
+                        out.error = why;
+                    } else if (!env.errors.empty()) {
+                        out.error = renderError(env.errors.front());
+                    } else {
+                        out.error = env.detail.empty() ? std::string("the CLI gave no answer") : env.detail;
+                    }
+                    report(out);
+                },
+                &refusal);
+            if (!started) {
+                ServiceDoctorResult out;
+                out.error = refusal;
+                report(out);
+            }
+        });
+    }
+
     // Main thread (serviceActionInfo).
     ServiceActionInfo actionInfo() const {
         ServiceActionInfo info;
         info.running = loader_ != nullptr;
-        info.cliConfigured = !settings_.cliPath.empty();
+        info.cliConfigured = !cli_.path.empty();
         info.confirmReject = settings_.confirmReject;
         info.confirmGc = settings_.confirmGc;
-        info.libraryPrefix = makeLibraryPrefix(settings_.swapPrefixFrom, settings_.swapPrefixTo);
-        if (loader_) info.cli = loader_->status().cliInfo;
+        info.incomeFolders = settings_.watchFolders;
+        if (loader_) {
+            const LoaderStatus st = loader_->status();
+            info.cli = st.cliInfo;
+            for (const IncomeFolder &f : st.incomeFolders) {
+                if (std::find(info.incomeFolders.begin(), info.incomeFolders.end(), f.path) == info.incomeFolders.end()) {
+                    info.incomeFolders.push_back(f.path);
+                }
+            }
+        }
         return info;
     }
 
     // Main thread (serviceMutationConfig).
     bool mutationConfig(CliConfig &out) const {
-        if (!loader_ || settings_.cliPath.empty()) return false;
+        if (!loader_ || cli_.path.empty()) return false;
         out = cliConfig();
         const LoaderStatus st = loader_->status();
         out.cliVersion = st.cliInfo.cli;
@@ -413,10 +526,16 @@ public:
     static void volumesChanged();
 
 private:
+    static CliChoice chosenCli(const IntakeSettings &settings) {
+        return chooseCli(settings.cliPath, settings.useBundledCli, serviceBundledCli().path);
+    }
+
     // Main thread: the CLI settings with a fresh environment snapshot.
     CliConfig cliConfig() const {
         CliConfig c;
-        c.cliPath = settings_.cliPath;
+        c.cliPath = cli_.path;
+        c.cliSource = cli_.source;
+        c.noCliReason = cli_.reason;
         c.bunPath = settings_.bunPath;
         c.rulesDir = settings_.rulesDir;
         c.baseEnvironment = processEnvironmentSnapshot();  // main thread only
@@ -426,6 +545,7 @@ private:
     // Read in on_init and again on every settings notification (main
     // thread); never on the decorate path.
     IntakeSettings settings_;
+    CliChoice cli_;  // chosenCli(settings_): the one CLI everything runs
     std::shared_ptr<IntakeWatcher> watcher_;
     std::unique_ptr<IntakeLoader> loader_;
     IntakeLoader *loaderForWatcher_ = nullptr;  // read by the watcher's handler
@@ -554,6 +674,33 @@ ServiceActionInfo serviceActionInfo() {
 
 bool serviceMutationConfig(CliConfig &out) {
     return g_service != nullptr && g_service->mutationConfig(out);
+}
+
+const BundledCli &serviceBundledCli() {
+    static const BundledCli cli = [] {
+        const char *dir = [NSBundle bundleForClass:[IntakeBundleAnchor class]].bundlePath.fileSystemRepresentation;
+        return bundledCliIn(dir != nullptr ? std::string(dir) : std::string());
+    }();
+    return cli;
+}
+
+bool serviceSetupConfig(CliConfig &out, std::string &why) {
+    if (g_service == nullptr) {
+        why = "Intake is not running.";
+        return false;
+    }
+    return g_service->setupConfig(out, why);
+}
+
+void serviceDoctor(std::function<void(const ServiceDoctorResult &result)> completion) {
+    if (!completion) return;
+    if (g_service == nullptr) {
+        ServiceDoctorResult out;
+        out.error = "not running";
+        completion(out);
+        return;
+    }
+    g_service->doctor(std::move(completion));
 }
 
 void serviceTestCli(std::function<void(bool ok, const std::string &text)> completion) {

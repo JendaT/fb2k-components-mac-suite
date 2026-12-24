@@ -6,8 +6,8 @@
 //  numbers and problems (and parseWatchFolders and parseShareLinks, B11,
 //  built on it), the path
 //  checks on real files in a temp directory, the bun search directories and
-//  candidates, the environment lookup, and the library prefix pair. The
-//  stored switches: confirm_reject, confirm_gc and auto_scan (B12).
+//  candidates, and the environment lookup. The stored switches:
+//  confirm_reject, confirm_gc and auto_scan (B12).
 //  Hermetic: every file lives in a fresh temp directory, removed at the end.
 //
 
@@ -189,46 +189,6 @@ static void testBun() {
     CHECK(environmentValue({"EMPTY="}, "EMPTY") == std::optional<std::string>(""), "an empty value is present");
 }
 
-static void testPrefixPair() {
-    g_context = "prefix-pair";
-    CHECK(validatePrefixPair("/share/library", "/Volumes/library") == PrefixPairCheck::Ok, "both absolute");
-    CHECK(validatePrefixPair("", "") == PrefixPairCheck::BothEmpty && validatePrefixPair("  ", "\t") == PrefixPairCheck::BothEmpty,
-          "both empty (whitespace counts as empty)");
-    CHECK(validatePrefixPair("", "/Volumes/library") == PrefixPairCheck::FromMissing, "only the Mac prefix");
-    CHECK(validatePrefixPair("/share/library", " ") == PrefixPairCheck::ToMissing, "only the NAS prefix");
-    CHECK(validatePrefixPair("share/library", "/Volumes/library") == PrefixPairCheck::FromNotAbsolute,
-          "a relative NAS prefix");
-    CHECK(validatePrefixPair("/share/library", "~/library") == PrefixPairCheck::ToNotAbsolute, "a relative Mac prefix");
-    CHECK(validatePrefixPair(" /share/library ", " /Volumes/library\n") == PrefixPairCheck::Ok, "trimmed first");
-    CHECK(prefixPairValid(PrefixPairCheck::Ok) && prefixPairValid(PrefixPairCheck::BothEmpty) &&
-              !prefixPairValid(PrefixPairCheck::FromMissing) && !prefixPairValid(PrefixPairCheck::ToNotAbsolute),
-          "valid settings: a full pair or none");
-    CHECK(std::string(prefixPairCheckText(PrefixPairCheck::ToMissing)).find("Mac path prefix") != std::string::npos,
-          "texts name the field");
-
-    // B5 review: the root maps every path; the check is lexical.
-    CHECK(validatePrefixPair("/", "/fixture/mac") == PrefixPairCheck::FromRoot &&
-              validatePrefixPair("/fixture/..", "/fixture/mac") == PrefixPairCheck::FromRoot &&
-              validatePrefixPair("/fixture/nas", "//") == PrefixPairCheck::ToRoot &&
-              validatePrefixPair("/fixture/nas", "/fixture/./..") == PrefixPairCheck::ToRoot,
-          "the root folder, however spelled, is not usable on either side");
-    CHECK(!prefixPairValid(PrefixPairCheck::FromRoot) && !prefixPairValid(PrefixPairCheck::ToRoot),
-          "and not a valid setting");
-    CHECK(std::string(prefixPairCheckText(PrefixPairCheck::FromRoot)).find("root folder") != std::string::npos,
-          "the root text");
-    CHECK(validatePrefixPair("/fixture/nas/", "/fixture/mac/") == PrefixPairCheck::Ok, "trailing slashes are fine");
-}
-
-static void testNormalizedPrefix() {
-    g_context = "normalized-prefix";
-    CHECK(normalizedPrefix(" /fixture/nas/ ") == "/fixture/nas", "trimmed, no trailing slash");
-    CHECK(normalizedPrefix("/fixture//nas/./x/..") == "/fixture/nas", "lexically clean");
-    CHECK(normalizedPrefix("/") == "/" && normalizedPrefix("//") == "/", "the root stays the root");
-    CHECK(normalizedPrefix(" relative/x/ ") == "relative/x/" && normalizedPrefix("\t").empty(),
-          "not absolute: trimmed only, as typed");
-    CHECK(normalizedPrefix(std::string("/a\0/b/", 6)) == std::string("/a\0/b/", 6), "a NUL byte: left alone");
-}
-
 static void testLexicalFolderLines() {
     g_context = "folder-lines-lexical";
     // B5 review: the page flags what the watch set will skip or merge
@@ -302,8 +262,6 @@ int main(void) {
         testWatchFolders();
         testPathChecks();
         testBun();
-        testPrefixPair();
-        testNormalizedPrefix();
         testLexicalFolderLines();
         testConfirmSettings();
         testAutoScanSetting();

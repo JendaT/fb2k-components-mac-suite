@@ -23,10 +23,11 @@ A key with no row uses its default.
 writes it back when it quits, so an edit made while it runs is overwritten.
 The component reads every key at startup.
 
-**On the preferences page (Tools > Intake, B5):** `cli_path`, `bun_path`,
-`rules_dir`, `watch_folders`, `share_links` (B11), `swap_prefix_from`,
-`swap_prefix_to`, the row colours `tint_new`, `tint_review`,
-`tint_proposed`, `tint_approved`, `tint_placed` and `tint_rejected` (B10),
+**On the preferences page (Tools > Intake, B5):** `use_bundled_cli`,
+`cli_path`, `bun_path`,
+`rules_dir`, `watch_folders`, `share_links` (B11), the row colours
+`tint_new`, `tint_review`, `tint_proposed`, `tint_approved`, `tint_placed`
+and `tint_rejected` (B10),
 `confirm_gc` (B9, on the page since B10), `confirm_reject` (B6),
 `auto_scan` (B12) and `log_level`. These are no longer hidden: the page
 writes them and they apply at once, with no restart (a CLI, bun or rules
@@ -46,12 +47,19 @@ while foobar2000 is quit.
 
 # Keys on the preferences page
 
+## foo_jl_intake.use_bundled_cli
+
+`configInts`. `1` runs the intake CLI in the component's own bundle
+(`Contents/Helpers/intake`) while `cli_path` is empty. Default: `0`.
+
 ## foo_jl_intake.cli_path
 
-`configStrings`. The absolute path of the intake CLI. A path ending in `.ts`
-runs through bun (`bun_path`). Default: empty.
+`configStrings`. The absolute path of your own intake CLI; set, it wins over
+the bundled one. A path ending in `.ts` runs through bun (`bun_path`).
+Default: empty.
 
-While it is empty the component is **not configured**. It starts no process,
+While it is empty and `use_bundled_cli` is off, the component is
+**not configured**. It starts no process,
 writes one console line (`[intake] not configured: ...`, at `log_level` 1 or
 higher) and decorates no row. This is not an error state.
 
@@ -176,25 +184,6 @@ The other reasons a link is ignored are `missing`, `on a network volume`,
 comes with every change of the table after the first read (a mount, an
 unmount, a link added, removed or re-pointed).
 
-## foo_jl_intake.swap_prefix_from and swap_prefix_to
-
-`configStrings`. The library mapping for "Swap to library paths" (B9): one
-prefix pair, the library's path prefix as the intake CLI reports it on the
-NAS (`swap_prefix_from`) and the same folder as this Mac mounts it
-(`swap_prefix_to`), e.g. `/share/library` and `/Volumes/library`. Both must be
-absolute paths, or both empty (the default: no mapping). The page flags a
-half-filled or relative pair.
-
-How it is used: a placed file's library path is `placed.target_path` + `/` +
-its sidecar `files[].path`; when that path is `swap_prefix_from` or lies under
-it (whole path components: `/share/library` does not match
-`/share/library2`), that part is replaced by `swap_prefix_to`. A pair that is
-empty or not usable maps nothing, and a target path outside a usable pair is
-used as it is (the CLI may already report Mac paths); either way only library
-files that exist are swapped. The same rule builds the library index that lets
-**Delete local copy…** find rows already swapped. A change applies at once:
-the index is rebuilt (no reload), and the next Swap uses the new pair.
-
 ## foo_jl_intake.tint_new, tint_review, tint_proposed, tint_approved, tint_placed, tint_rejected
 
 `configInts`. The row colours, each a packed sRGB `0xRRGGBBAA` (red, green,
@@ -249,7 +238,9 @@ copy" checkbox (Confirmations). With `1`, the
 context menu's **Delete local copy…** first shows a confirmation (a sheet on
 the window the menu was opened in) that lists the local files it deletes (the
 sidecar's `files[]` under `root_path`, shadows included: up to 10, then "and
-N more"), notes that a whole-folder root's other files go too, and offers
+N more"; with CLI 0.5.0 the list from `gc <ids> --dry-run`, other files
+included, when it comes within 10 s or while the sheet is open), notes that
+a whole-folder root's other files go too, and offers
 **Swap, then delete** while rows of those releases in any playlist still
 point at their income files and Swap can move every one of them (rows that
 play a quality shadow or a file the sidecar does not list have no library
@@ -288,7 +279,8 @@ With `1`, the component runs `intake scan <income> --json` by itself for
 one income folder 60 s after new files stop arriving there (later files
 postpone it; a file still being written holds it, at most 30 minutes), one
 scan at a time on the mutation lane, and then `propose` for the releases
-that scan wrote as resolved. After the first successful load of a session
+that scan wrote as resolved. With CLI 0.5.0 a scan that leaves archives is
+followed by another, 5 s after that propose. After the first successful load of a session
 each income folder on this Mac's disks is scanned once; folders on a
 network share only when files arrive through this Mac. It needs a CLI
 whose `version` lists `scan` and the income folders from `intake income`.

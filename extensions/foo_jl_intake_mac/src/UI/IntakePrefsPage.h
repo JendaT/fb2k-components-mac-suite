@@ -29,7 +29,8 @@
 //  and its field editor, and the Tab order is not touched.
 //
 //  Reflow, one trigger: a card label tells the page when its text, font or
-//  wrap width changes (IntakePrefsReflowing); the page marks itself
+//  wrap width changes, and a disclosure when it opens or closes
+//  (IntakePrefsReflowing); the page marks itself
 //  needsLayout, and its layout pass measures every card, places the cards
 //  and resizes the page (and so the scroll range). Frames are set only when
 //  they differ, and calls during the page's own placing are ignored, so a

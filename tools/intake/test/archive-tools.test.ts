@@ -18,7 +18,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setupCorpus, type Corpus } from "./helpers.ts";
+import { isolatedEnv, setupCorpus, type Corpus } from "./helpers.ts";
 import { buildRar4, buildRar5, buildRar5Stored } from "./rarbuild.ts";
 import { buildZip } from "./zipbuild.ts";
 
@@ -109,7 +109,7 @@ interface Run {
 }
 
 function scan(path: string, extraEnv: Record<string, string> = {}): Run {
-  const env = { PATH: path, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp", FAKE_LOG: fakeLog, ...extraEnv };
+  const env = { PATH: path, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp", FAKE_LOG: fakeLog, ...extraEnv, ...isolatedEnv() };
   const proc = Bun.spawnSync([process.execPath, "run", CLI, "scan", "arc", "--json"], { env, timeout: 60_000 });
   const out = proc.stdout.toString();
   if (!out.trim()) throw new Error(`no stdout; stderr: ${proc.stderr.toString()}`);
@@ -118,7 +118,7 @@ function scan(path: string, extraEnv: Record<string, string> = {}): Run {
 
 /** The same scan under a pseudo-terminal, killed if it has not finished in 20 s. */
 function scanWithTty(path: string): { code: number | null; killed: boolean; envelope: Run["envelope"] | null } {
-  const env = { PATH: path, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp" };
+  const env = { PATH: path, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp", ...isolatedEnv() };
   const cli = [process.execPath, "run", CLI, "scan", "arc", "--json"];
   const argv =
     process.platform === "darwin"

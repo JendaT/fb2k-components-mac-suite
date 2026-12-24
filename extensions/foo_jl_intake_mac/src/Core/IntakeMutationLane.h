@@ -14,11 +14,23 @@
 //     it exits or until its 10 s report, whichever comes first. A dry run
 //     writes nothing, so after the report the lane is released, the late
 //     result is discarded (finish() says so) and the process runs on,
-//     unkilled.
+//     unkilled. One exception: the Delete confirmation's `gc --dry-run`
+//     (CLI 0.5.0) shows its late list while its sheet is open.
 //   - execute and resume (detached) hold it until they exit, and are
 //     reported as "execute running" so menus can say why they are disabled.
 //   - B12's background scan (`scan <income>`, class Mutating) holds it like
 //     a real mutating call, and is reported as "scan running".
+//   - A real `tag-apply` (class TagWrite: store, write, clear, undo,
+//     recover) holds it until it exits, past its 10 s report: it is never
+//     killed, and the CLI's journal appends are not serialized across
+//     albums (doc 03 `E_LOCKED` "Scope"). Reported as "tag write running".
+//     `tags` and `tag-apply --dry-run` are read-only: they never take it.
+//   - The setup sheet's real `init` holds it like a real mutating call
+//     (Mutating). Its dry run takes no lane (the sheet runs them one at a
+//     time on its own runner, doc 04 "Setup"). `bootstrap` holds it until
+//     it exits, as Bootstrap, reported as "building collection maps": the
+//     CLI has no lock against the other writers of genre-map.yaml (doc 03
+//     v1.4).
 //  Mutating menu items are disabled while the lane is busy.
 //
 //  Each acquire returns a token; budget reports and exits name it, so an
@@ -43,11 +55,16 @@ enum class LaneHolder {
     DryRun,   // any --dry-run (released at its 10 s report)
     Execute,  // execute or resume (detached)
     Scan,     // B12's background scan
+    TagWrite, // a real tag-apply (kept at its report, released at its exit)
+    Bootstrap, // the setup sheet's bootstrap (released at its exit)
 };
 
-// The holder kind a request takes: DryRun for any dry run, Execute for a
-// real execute or resume, Scan for scan, Mutating for the other mutating
-// commands, None for read-only commands (they never take the lane).
+// The holder kind a request takes: TagWrite for a real tag-apply, None for
+// `tag-apply --dry-run` (read-only, doc 03 v1.3) and for `init --dry-run`
+// (the setup sheet's own), DryRun for any other dry run, Execute for a real
+// execute or resume, Scan for scan, Bootstrap for bootstrap, Mutating for
+// the other mutating commands (a real init included), None for read-only
+// commands (they never take the lane).
 LaneHolder laneHolderFor(const CliRequest &request);
 
 class MutationLane {
@@ -56,13 +73,16 @@ public:
     LaneHolder holder() const { return holder_; }
     bool executeRunning() const { return holder_ == LaneHolder::Execute; }
     bool scanRunning() const { return holder_ == LaneHolder::Scan; }
+    bool tagWriteRunning() const { return holder_ == LaneHolder::TagWrite; }
+    bool bootstrapRunning() const { return holder_ == LaneHolder::Bootstrap; }
 
     // Takes the lane for a call of `kind`; 0 when it is busy (or kind is
     // None).
     uint64_t acquire(LaneHolder kind);
 
     // The call's 10 s report. A dry run that still holds the lane lets go
-    // of it (true); every other holder keeps it (false).
+    // of it (true); every other holder keeps it (false), a tag write
+    // included.
     bool reportBudget(uint64_t token);
 
     // The call exited (or never started). True when its result applies;

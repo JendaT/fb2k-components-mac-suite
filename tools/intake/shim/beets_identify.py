@@ -2,6 +2,7 @@
 """Thin beets adapter for the intake CLI (doc 02, hard path).
 
 Usage: beets_identify.py <release_dir> <file>... --json
+       beets_identify.py --release <mbid>|search <release_dir> <file>... --json
 
 Each <file> is one of the release's audio files, relative to <release_dir>
 (the form of the sidecar's files[].path, so disc subdirs such as cd1/01.flac
@@ -21,6 +22,31 @@ track_mapping is keyed by the <file> argument as given. Or {"error": "..."}.
 Exit codes: 0 ok, 2 bad invocation (usage, a refused file, no audio file
 among the files), 3 beets unavailable or beets error.
 
+Release mode (--release, first argument): one MusicBrainz release with
+beets' item -> track assignment for the given files. `--release <mbid>`
+looks the release up by id; `--release search` runs the normal search and
+takes the best MusicBrainz candidate. Both go through tag_album (by API
+shape, see below): with search_ids=[<mbid>] it is beets' album-for-id plus
+assign_items and the distance. Prints:
+
+  {"release": {"release_id", "artist", "album", "date", "original_date",
+    "label", "catno", "country", "media", "albumdisambig", "track_count",
+    "artist_id", "tracks": [...], "unmatched_files": [...], "distance",
+    "alternatives": [...]}}
+
+"artist" is the artist credit as printed (beets' artist_credit, else
+artist); dates are YYYY[-MM[-DD]]. "tracks" has one entry per matched file,
+in argument order: {"file" (the <file> argument as given), "title",
+"artist" (credit), "disc", "track", "length", "track_id" (the recording
+MBID, MUSICBRAINZ_TRACKID), "release_track_id"}. "unmatched_files" are the
+audio files beets mapped to no track. "alternatives" (search only, else [])
+are up to 3 more MusicBrainz candidates from the same search: {"release_id",
+"distance", "title", "date", "country", "format", "catno", "track_count"},
+null where beets has no value; nothing more is fetched. An <mbid> that is
+not a UUID: exit 2. No MusicBrainz release found: {"error":
+"mb_release_not_found"}, exit 3. beets logs a MusicBrainz network failure
+and finds nothing, so that reads as not found too.
+
 Supports beets 1.6 and 2.x. The API shape is detected, not assumed:
 - beets >= 2.4 has no built-in MusicBrainz; every metadata source is a plugin.
   The shim loads the plugins named in the beets config's `plugins` list
@@ -39,6 +65,7 @@ import contextlib
 import inspect
 import json
 import os
+import re
 import socket
 import sys
 
@@ -47,6 +74,9 @@ SOURCES = {"musicbrainz": "mb", "discogs": "discogs"}
 MAX_CANDIDATES = 5
 SOCKET_TIMEOUT_S = 30  # socket.setdefaulttimeout, in seconds (see main)
 USAGE = "usage: beets_identify.py <release_dir> <file>... --json"
+RELEASE_USAGE = "usage: beets_identify.py --release <mbid>|search <release_dir> <file>... --json"
+MBID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+MAX_ALTERNATIVES = 3
 
 _STDOUT = sys.stdout
 
@@ -75,12 +105,14 @@ def load_metadata_plugins(plugins):
         plugins.load_plugins()
 
 
-def album_candidates(autotag, items):
-    """Candidate AlbumMatches, best first, from either tag_album API shape."""
+def album_candidates(autotag, items, search_ids=None):
+    """Candidate AlbumMatches, best first, from either tag_album API shape.
+    With search_ids, beets looks those ids up (album-for-id) instead of
+    searching; every shape takes search_ids."""
     # beets >= 2.14: tag_album(Source) -> Proposal(candidates, recommendation).
     # Older: tag_album(items) -> (cur_artist, cur_album, Proposal).
     arg = autotag.Source.from_items(items) if hasattr(autotag, "Source") else items
-    result = autotag.tag_album(arg)
+    result = autotag.tag_album(arg, search_ids=search_ids) if search_ids else autotag.tag_album(arg)
     proposal = result if hasattr(result, "candidates") else result[2]
     return list(proposal.candidates)
 
@@ -117,6 +149,137 @@ def serialize(candidates, rel_of):
     return out
 
 
+class ReleaseNotFound(Exception):
+    pass
+
+
+def text(value):
+    """A beets string field as JSON: None for missing or empty."""
+    if value is None or value == "":
+        return None
+    return str(value)
+
+
+def number(value):
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def ymd(year, month, day):
+    """YYYY[-MM[-DD]], or None without a year."""
+    year, month, day = number(year), number(month), number(day)
+    if not year:
+        return None
+    out = "%04d" % year
+    if month:
+        out += "-%02d" % month
+        if day:
+            out += "-%02d" % day
+    return out
+
+
+def credit(info):
+    """The artist credit as printed, else the artist."""
+    return text(getattr(info, "artist_credit", None)) or text(getattr(info, "artist", None))
+
+
+def is_mb(info):
+    return SOURCES.get((getattr(info, "data_source", None) or "").lower()) == "mb"
+
+
+def track_count(info):
+    tracks = getattr(info, "tracks", None)
+    return len(tracks) if tracks is not None else None
+
+
+def album_date(info):
+    return ymd(getattr(info, "year", None), getattr(info, "month", None), getattr(info, "day", None))
+
+
+def track_doc(name, track):
+    medium_index = number(getattr(track, "medium_index", None))
+    length = getattr(track, "length", None)
+    return {
+        "file": name,
+        "title": text(getattr(track, "title", None)),
+        "artist": credit(track),
+        "disc": number(getattr(track, "medium", None)),
+        "track": medium_index if medium_index is not None else number(getattr(track, "index", None)),
+        "length": round(float(length), 3) if length is not None else None,
+        "track_id": text(getattr(track, "track_id", None)),
+        "release_track_id": text(getattr(track, "release_track_id", None)),
+    }
+
+
+def release_doc(match, items, files):
+    """The release mode document for one AlbumMatch. `items` and `files` are
+    parallel: the Item read from each <file> argument."""
+    info = match.info
+    by_path = {item.path: track for item, track in (match.mapping or {}).items()}
+    tracks, unmatched = [], []
+    for item, name in zip(items, files):
+        track = by_path.get(item.path)
+        if track is None:
+            unmatched.append(name)
+        else:
+            tracks.append(track_doc(name, track))
+    return {
+        "release_id": text(getattr(info, "album_id", None)),
+        "artist": credit(info),
+        "album": text(getattr(info, "album", None)),
+        "date": album_date(info),
+        "original_date": ymd(
+            getattr(info, "original_year", None),
+            getattr(info, "original_month", None),
+            getattr(info, "original_day", None),
+        ),
+        "label": text(getattr(info, "label", None)),
+        "catno": text(getattr(info, "catalognum", None)),
+        "country": text(getattr(info, "country", None)),
+        "media": text(getattr(info, "media", None)),
+        "albumdisambig": text(getattr(info, "albumdisambig", None)),
+        "track_count": track_count(info),
+        "artist_id": text(getattr(info, "artist_id", None)),
+        "tracks": tracks,
+        "unmatched_files": unmatched,
+        "distance": round(float(match.distance), 4),
+        "alternatives": [],
+    }
+
+
+def alternative(match):
+    """A search candidate as listed under "alternatives": only what the
+    search already fetched."""
+    info = match.info
+    return {
+        "release_id": text(getattr(info, "album_id", None)),
+        "distance": round(float(match.distance), 4),
+        "title": text(getattr(info, "album", None)),
+        "date": album_date(info),
+        "country": text(getattr(info, "country", None)),
+        "format": text(getattr(info, "media", None)),
+        "catno": text(getattr(info, "catalognum", None)),
+        "track_count": track_count(info),
+    }
+
+
+def release_mode(autotag, items, files, release):
+    """`release`: a lowercase MBID, or "search"."""
+    search_ids = None if release == "search" else [release]
+    # Only MusicBrainz candidates: an id lookup may also ask other metadata
+    # plugins. A merged MBID comes back under its new id, so the id is not
+    # compared.
+    matches = [m for m in album_candidates(autotag, items, search_ids) if is_mb(m.info)]
+    if not matches:
+        raise ReleaseNotFound()
+    doc = release_doc(matches[0], items, files)
+    if release == "search":
+        doc["alternatives"] = [alternative(m) for m in matches[1 : 1 + MAX_ALTERNATIVES]]
+    return {"release": doc}
+
+
 def check_file(release_dir, rel):
     """Exit 2 unless `rel` names an existing regular file inside release_dir."""
     if os.path.isabs(rel) or ".." in rel.split("/"):
@@ -131,8 +294,18 @@ def check_file(release_dir, rel):
 
 def main():
     args = [a for a in sys.argv[1:] if a != "--json"]
+    usage, release = USAGE, None
+    if args and args[0] == "--release":
+        usage = RELEASE_USAGE
+        if len(args) < 2:
+            fail(2, usage)
+        release, args = args[1], args[2:]
+        if release != "search":
+            if not MBID.match(release):
+                fail(2, "bad_mbid: %s" % release)
+            release = release.lower()
     if len(args) < 2 or not os.path.isdir(args[0]):
-        fail(2, USAGE)
+        fail(2, usage)
     release_dir, files = args[0], args[1:]
     for rel in files:
         check_file(release_dir, rel)
@@ -160,12 +333,17 @@ def main():
 
         try:
             items = [Item.from_path(os.fsencode(os.path.join(release_dir, f))) for f in files]
-            rel_of = {item.path: f for item, f in zip(items, files)}
             load_metadata_plugins(plugins)
-            out = serialize(album_candidates(autotag, items), rel_of)
+            if release is None:
+                rel_of = {item.path: f for item, f in zip(items, files)}
+                doc = {"candidates": serialize(album_candidates(autotag, items), rel_of)}
+            else:
+                doc = release_mode(autotag, items, files, release)
+        except ReleaseNotFound:
+            fail(3, "mb_release_not_found")
         except Exception as exc:  # network failures, beets internals
             fail(3, "beets_error: %s" % exc)
-    emit({"candidates": out})
+    emit(doc)
 
 
 if __name__ == "__main__":

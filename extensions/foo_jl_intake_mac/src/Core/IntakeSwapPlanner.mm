@@ -7,6 +7,7 @@
 
 #include "IntakeEnvelope.h"
 #include "IntakePath.h"
+#include "IntakeSettingsParse.h"  // lexicalAbsolutePath
 #include "IntakeSidecarMembers.h"
 #include "IntakeStatusModel.h"
 
@@ -179,27 +180,6 @@ bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, Plac
     return true;
 }
 
-LibraryPrefix makeLibraryPrefix(std::string_view from, std::string_view to) {
-    LibraryPrefix p;
-    p.from = normalizedPrefix(from);
-    p.to = normalizedPrefix(to);
-    p.check = validatePrefixPair(p.from, p.to);
-    return p;
-}
-
-PrefixRewrite rewriteLibraryPrefix(const LibraryPrefix &prefix, std::string_view path, std::string &out) {
-    out.assign(path.data(), path.size());
-    if (!prefix.active()) return PrefixRewrite::NoMapping;
-    const std::string &from = prefix.from;
-    const bool under = path.size() >= from.size() && path.compare(0, from.size(), from) == 0 &&
-                       (path.size() == from.size() || path[from.size()] == '/');
-    if (!under) return PrefixRewrite::OutsidePair;
-    std::string rewritten = prefix.to;
-    rewritten.append(path.substr(from.size()));
-    out = std::move(rewritten);
-    return PrefixRewrite::Rewritten;
-}
-
 const char *swapSkipText(SwapSkip skip) {
     switch (skip) {
         case SwapSkip::None: return "swapped";
@@ -236,20 +216,16 @@ long matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey) {
     return -1;
 }
 
-bool libraryPathFor(const PlacedRootFiles &root, size_t index, const LibraryPrefix &prefix, std::string &out,
-                    PrefixRewrite *rewrite) {
+bool libraryPathFor(const PlacedRootFiles &root, size_t index, std::string &out) {
     out.clear();
     if (index >= root.files.size()) return false;
     const std::string target = lexicalAbsolutePath(root.targetPath);
     if (target.empty()) return false;
-    const std::string joined = lexicalAbsolutePath(joinPath(target, root.files[index].path));
-    if (joined.empty()) return false;
-    const PrefixRewrite r = rewriteLibraryPrefix(prefix, joined, out);
-    if (rewrite) *rewrite = r;
-    return true;
+    out = lexicalAbsolutePath(joinPath(target, root.files[index].path));
+    return !out.empty();
 }
 
-SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey, const LibraryPrefix &prefix) {
+SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey) {
     SwapPlan plan;
     if (lexicalAbsolutePath(root.targetPath).empty()) {
         plan.skip = SwapSkip::NoTarget;
@@ -266,9 +242,7 @@ SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey, const L
         plan.skip = SwapSkip::Shadow;
         return plan;
     }
-    if (!libraryPathFor(root, static_cast<size_t>(index), prefix, plan.libraryPath, &plan.rewrite)) {
-        plan.skip = SwapSkip::NoTarget;
-    }
+    if (!libraryPathFor(root, static_cast<size_t>(index), plan.libraryPath)) plan.skip = SwapSkip::NoTarget;
     return plan;
 }
 

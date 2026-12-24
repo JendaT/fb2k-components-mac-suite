@@ -1,0 +1,4 @@
+[test]
+# Points INTAKE_CACHE_DIR at a fresh temp dir for the run (test/preload.ts),
+# so no test reads or writes ~/.cache/intake.
+preload = ["./test/preload.ts"]

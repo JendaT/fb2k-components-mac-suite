@@ -58,22 +58,31 @@
 //  with waitpid, so no zombie remains. The completion handler runs exactly
 //  once, on the caller's queue.
 //
+//  Every kill (doc 03 v1.3 "Killing a command", amendment 004.14): SIGTERM
+//  to the group, SIGKILL `termGraceSeconds` (10 s) later if the leader has
+//  not exited, and Abandoned (below) `killGraceSeconds` (2 s) after the
+//  SIGKILL. The budget path, the hard cap and cancelReadLane() /
+//  closeReadLane() all use it. The CLI stops a helper run on SIGTERM (it
+//  kills the helper's group and waits up to 5 s for it), so a kill never
+//  cuts a tag helper or an unpack short without that chance.
+//
 //  Budgets (PLAN.md 3.4):
 //   - KillAtBudget (read-only calls): at the budget the budget handler runs,
-//     the group gets SIGTERM, and SIGKILL `killGraceSeconds` later. The
-//     result has killedForTimeout set. On completion any member of the group
-//     still alive is SIGKILLed while the leader is unreaped, so its group id
-//     cannot have been reused.
+//     and the group is killed as above. The result has killedForTimeout
+//     set. On completion any member of the group still alive is SIGKILLed
+//     while the leader is unreaped, so its group id cannot have been
+//     reused.
 //   - ReportAtBudget (mutating calls): at the budget the budget handler runs
 //     and the process keeps running; the completion delivers its real
-//     result. At `hardCapSeconds` from the start it is terminated like a
+//     result. At `hardCapSeconds` from the start it is killed like a
 //     read-only call (SIGTERM, then SIGKILL, and on completion the rest of
 //     the group is SIGKILLed).
-//   - ReportOnly (execute and resume dry runs): at the budget the budget
-//     handler runs and the process keeps running, like ReportAtBudget, but
-//     there is no hard cap: never signalled by the runner, not even by
-//     cancelReadLane(). IntakeCliRunner turns that budget into a lane
-//     release, not an E_CLI_TIMEOUT report (doc 03 excepts execute).
+//   - ReportOnly (execute and resume dry runs, a real tag-apply): at the
+//     budget the budget handler runs and the process keeps running, like
+//     ReportAtBudget, but there is no hard cap: never signalled by the
+//     runner, not even by cancelReadLane(). IntakeCliRunner turns that
+//     budget into a lane release for an execute dry run (doc 03 excepts
+//     execute) and into an E_CLI_TIMEOUT report for a tag write.
 //   - Unbounded (execute, resume): no budget, never signalled by the runner,
 //     not even by cancelReadLane().
 //  A budget or hard-cap timer that fires while the leader's exit is still
@@ -119,13 +128,14 @@ enum class OutputTarget {
 enum class BudgetPolicy {
     KillAtBudget,   // read-only: report, SIGTERM the group, SIGKILL after the grace
     ReportAtBudget, // mutating: report, keep running; terminate at the hard cap
-    ReportOnly,     // execute dry runs: budget handler, keep running; never signalled
+    ReportOnly,     // execute dry runs, tag writes: budget handler, keep running; never signalled
     Unbounded,      // execute and resume: no report, never signalled by the runner
 };
 
 struct ProcessLimits {
     double budgetSeconds = 10.0;          // doc 03: the component uses 10 s
-    double killGraceSeconds = 2.0;        // SIGTERM -> SIGKILL, and SIGKILL -> Abandoned
+    double termGraceSeconds = 10.0;       // SIGTERM -> SIGKILL (doc 03 v1.3: no sooner than 10 s)
+    double killGraceSeconds = 2.0;        // SIGKILL -> Abandoned
     double hardCapSeconds = 15.0 * 60.0;  // ReportAtBudget only, measured from the start
     double drainGraceSeconds = 1.0;       // after exit, the longest wait for pipe EOF
     size_t stdoutCap = size_t(32) << 20;  // 32 MB
@@ -238,18 +248,22 @@ public:
     uint64_t start(ProcessSpec spec, dispatch_queue_t callbackQueue, ProcessSpawnHandler onSpawn,
                    ProcessBudgetHandler onBudget, ProcessCompletion onComplete);
 
-    // Synchronously sends SIGKILL to the group of every KillAtBudget process
-    // that has not exited, and marks it cancelled; its completion follows as
-    // usual. ReportAtBudget, ReportOnly and Unbounded processes are left running
-    // (on_quit, PLAN.md 3.2). Returns how many groups were signalled.
+    // Synchronously marks every KillAtBudget process that has not exited
+    // cancelled and kills it as every kill goes (SIGTERM now, SIGKILL
+    // termGraceSeconds later, Abandoned killGraceSeconds after that; one
+    // whose budget kill already started keeps its timers). Its completion
+    // follows as usual. ReportAtBudget, ReportOnly and Unbounded processes
+    // are left running (on_quit, PLAN.md 3.2). Returns how many processes it
+    // marked.
     size_t cancelReadLane();
 
     // cancelReadLane(), and the read lane stays closed: a KillAtBudget
     // process whose spawn runs after this call (a start() racing it
     // included) is never spawned; it completes with cancelled set and
     // end == SpawnFailed (stage "read lane closed", ECANCELED). Other
-    // policies still start. For on_quit, so nothing read-only outlives the
-    // sweep. Returns like cancelReadLane().
+    // policies still start. For on_quit: only the SIGTERM is certain there
+    // (the process may end before the SIGKILL is due), which doc 03 allows.
+    // Returns like cancelReadLane().
     size_t closeReadLane();
 
     // Synchronously: processes started and not yet reaped, abandoned ones

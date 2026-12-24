@@ -14,13 +14,18 @@
 //  frame setters, with the 16 pt hysteresis, below 342 pt, and two columns
 //  before the host sets the scroll view's frame. A column
 //  switch moves the same boxes and views (origins only), resizes card 8 and
-//  its table and hints, keeps a field being edited (its text and its field
-//  editor, in a window) and the Tab chain. One reflow trigger: a label's
+//  its table and hints, keeps what is being edited in a window (a field's
+//  text and field editor, a path box's text and selection in a card that
+//  moves) and the Tab chain. One reflow trigger: a label's
 //  text change marks the page needsLayout, and its layout pass grows the
 //  card, moves only the cards under it (and card 8), grows the page, and
 //  asks for no further pass. The page has no constraints to the clip view
 //  or the scroll view. The Test CLI result line, hidden while empty, leaves
 //  no gap under the buttons, and showing or hiding it re-measures the card.
+//  Card 1's disclosure ("Use another CLI") closed and open at 1, 2 and 3
+//  columns: every card where the layout puts it, the cards under card 1
+//  moving by what it grows; closing it under a field being edited ends that
+//  edit with its text, and Tab skips what is hidden.
 //  The key view loop in a window that recalculates its loop by itself (as
 //  foobar2000's Preferences window, autorecalculatesKeyViewLoop): after a
 //  geometric recalculation (recalculateKeyViewLoop, the first show's) and
@@ -42,13 +47,22 @@
 //  nothing and keeps the links; an unhide outside a window does nothing. One
 //  debug line per event in a window (captured with a test log backend),
 //  none at the Info level.
+//  Setup (UI/IntakePrefsSetup.h): card 2's section in rows 2, 4, 5, 8, 9,
+//  11 and 14 of rulesCardState (text, hint, button title and accessibility
+//  label, the text's wrap width beside the button, nothing clipped at 302)
+//  and hidden in rows 1 and 16 (card 2 as tall as without it); card 1's
+//  Requirements in each state (not run, not listed, running, all found,
+//  missing, failed); both buttons in the Tab order in a window when shown,
+//  skipped when hidden; the settings watch re-reads for the flow's
+//  notification object only, at once while shown, once when shown again.
 //
-// TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/Core/IntakePrefsLayout.mm src/Core/IntakeLog.mm
+// TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/UI/IntakePrefsSetup.mm src/Core/IntakePrefsLayout.mm src/Core/IntakeLog.mm src/Core/IntakeSetupState.mm src/Core/IntakeDoctor.mm src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm src/Core/IntakeSettingsParse.mm src/Core/IntakeErrorMap.mm src/Core/IntakeEnvelope.mm src/Core/IntakeSetupSpec.mm src/Core/IntakePath.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
 
 #import "../src/UI/IntakePrefsPage.h"
+#import "../src/UI/IntakePrefsSetup.h"
 #include "../src/Core/IntakeLog.h"
 #include "TestHarness.h"
 
@@ -69,6 +83,17 @@ using namespace intake::prefs_layout;
 }
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
     return [NSTextField labelWithString:@"/synthetic/income"];
+}
+@end
+
+// Counts ended edits, as the page's controller saves at each.
+@interface PageTestDelegate : NSObject <NSTextFieldDelegate>
+@property (nonatomic) int ended;
+@end
+
+@implementation PageTestDelegate
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+    _ended++;
 }
 @end
 
@@ -108,7 +133,6 @@ const CGFloat kTol = 0.5;
 const CGFloat kPanes[] = {622.5, 983.5, 1524.5};
 const int kPaneColumns[] = {1, 2, 3};
 
-NSString *const kLibraryHint = @"Empty: no mapping. Swap to library paths uses the target paths the CLI reports.";
 NSString *const kShareHint = @"Symlinks to the music share, one per line. Spell each link as foobar2000's items do, "
                              @"letter case included. Their rows match the share's releases while the link points at "
                              @"a mounted share.";
@@ -120,16 +144,22 @@ NSString *const kLongError = @"intake version failed: the CLI at /synthetic/tool
 struct Page {
     IntakePrefsPageView *page = nil;
     IntakePrefsScrollView *scroll = nil;
+    NSButton *bundledCheckbox = nil;
+    IntakePrefsDisclosure *ownCli = nil;
     NSTextField *cliField = nil;
-    NSTextField *prefixField = nil;
+    NSTextField *bunField = nil;
+    NSTextView *linksText = nil;
     IntakePrefsCardLabel *errorValue = nil;
-    IntakePrefsCardLabel *libraryHint = nil;
+    IntakePrefsCardLabel *shareHint = nil;
     IntakePrefsCardLabel *incomeNote = nil;
     IntakePrefsCardLabel *actionResult = nil;
     NSButton *testButton = nil;
     IntakePrefsCardLabel *scanHint = nil;
     NSScrollView *incomeScroll = nil;
     NSTableView *incomeTable = nil;
+    IntakePrefsRequirementsSection *requirements = nil;
+    IntakePrefsRulesSection *rulesSetup = nil;
+    NSTextField *rulesField = nil;
     NSArray<NSView *> *keyOrder = nil;
 };
 
@@ -170,26 +200,47 @@ IntakePrefsCard *pathCard(NSString *title, NSString *heading, NSTextField **outF
     return card;
 }
 
-Page buildPage() {
+// ownCliOpen: card 1's disclosure, open as for a user with a CLI path.
+Page buildPage(bool ownCliOpen = true) {
     Page p;
     NSMutableArray<NSView *> *keys = [NSMutableArray array];
     NSMutableArray<IntakePrefsCard *> *cards = [NSMutableArray array];
 
-    // 1. Command-line tool: two path settings.
-    NSTextField *cli = nil;
-    IntakePrefsCard *tool = pathCard(@"Command-line tool", @"CLI path", &cli, keys);
+    // 1. Command-line tool: the bundled CLI, and two path settings behind a
+    // disclosure.
+    NSTextField *cli = field(@"/synthetic/path");
+    NSButton *cliBrowse = button(@"Browse…");
+    IntakePrefsCard *tool = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [tool addTitle:@"Command-line tool"];
+    p.bundledCheckbox = [tool addCheckbox:@"Use the bundled CLI"
+                                     hint:@"Bundled CLI 0.5.0. Not turned on: nothing runs and no row is tinted."
+                                   target:nil
+                                   action:nil];
+    p.requirements = [[IntakePrefsRequirementsSection alloc] initInCard:tool target:nil action:nil];
+    p.ownCli = [tool addDisclosure:@"Use another CLI (advanced)" open:ownCliOpen];
+    [tool addHeading:@"CLI path" trailingView:cliBrowse];
+    [tool addView:cli indent:0 fullWidth:YES gap:4];
+    [tool addHint:@"Leave empty to use the CLI that comes with Intake."];
     [tool addRowGap];
     NSTextField *bun = field(@"Automatic");
     NSButton *bunBrowse = button(@"Browse…");
     [tool addHeading:@"bun" trailingView:bunBrowse];
     [tool addView:bun indent:0 fullWidth:YES gap:4];
     [tool addHint:@"Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin."];
-    [keys addObjectsFromArray:@[ bun, bunBrowse ]];
+    [tool endDisclosure];
+    [keys addObjectsFromArray:@[ p.bundledCheckbox, p.requirements.button, p.ownCli.button, cli, cliBrowse, bun,
+                                 bunBrowse ]];
     [cards addObject:tool];
     p.cliField = cli;
+    p.bunField = bun;
 
-    // 2. Rules.
-    [cards addObject:pathCard(@"Rules", @"Rules folder", nullptr, keys)];
+    // 2. Rules, with the setup section.
+    NSTextField *rulesField = nil;
+    IntakePrefsCard *rules = pathCard(@"Rules", @"Rules folder", &rulesField, keys);
+    p.rulesSetup = [[IntakePrefsRulesSection alloc] initInCard:rules target:nil action:nil];
+    p.rulesField = rulesField;
+    [keys addObject:p.rulesSetup.button];
+    [cards addObject:rules];
 
     // 3. Status.
     IntakePrefsCard *status = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
@@ -223,26 +274,15 @@ Page buildPage() {
     [keys addObject:folders.documentView];
     [cards addObject:watched];
 
-    // 5. Share and library.
+    // 5. Share links.
     IntakePrefsCard *share = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
-    [share addTitle:@"Share and library"];
-    [share addSubsection:@"Share links"];
+    [share addTitle:@"Share links"];
     NSScrollView *links = pathBox();
     [share addView:links indent:0 fullWidth:YES gap:4];
-    [share addHint:kShareHint];
-    [share addRowGap];
-    [share addSubsection:@"Library mapping (for Swap to library paths)"];
-    NSTextField *from = field(@"e.g. /share/library");
-    NSTextField *to = field(@"e.g. /Volumes/library");
-    [share addHeading:@"NAS path prefix"];
-    [share addView:from indent:0 fullWidth:YES gap:4];
-    [share addRowGap];
-    [share addHeading:@"Mac path prefix"];
-    [share addView:to indent:0 fullWidth:YES gap:4];
-    p.libraryHint = [share addHint:kLibraryHint];
-    [keys addObjectsFromArray:@[ links.documentView, from, to ]];
+    p.shareHint = [share addHint:kShareHint];
+    p.linksText = links.documentView;
+    [keys addObject:links.documentView];
     [cards addObject:share];
-    p.prefixField = from;
 
     // 6. Row colours.
     IntakePrefsCard *colours = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
@@ -582,25 +622,47 @@ void testFieldEditorSurvivesSwitch() {
     [window layoutIfNeeded];
     CHECK_EQ(p.page.columns, 2, "two columns in the window");
 
-    NSTextField *f = p.prefixField;  // card 5: moves between columns 2 and 1
+    // A field and its field editor (card 1: its card stays, the page around
+    // it is laid out again).
+    NSTextField *f = p.cliField;
     CHECK([window makeFirstResponder:f], "the field takes focus");
     NSText *editor = f.currentEditor;
     CHECK(editor != nil, "a field editor");
-    [editor insertText:@"/synthetic/share/library"];
-    const NSRect before = p.page.cards[kShareLibraryCard].box.frame;
-
+    [editor insertText:@"/synthetic/tools/intake"];
     for (CGFloat pane : {kPanes[2], kPanes[0], kPanes[1]}) {
         [p.scroll setFrame:NSMakeRect(0, 0, pane, 800)];
         [window layoutIfNeeded];
         const std::string what = "at " + std::to_string(p.page.columns) + " columns";
         CHECK(f.currentEditor == editor, (what + ": the same field editor").c_str());
         CHECK(window.firstResponder == editor, (what + ": still first responder").c_str());
-        CHECK([editor.string isEqualToString:@"/synthetic/share/library"], (what + ": the text kept").c_str());
+        CHECK([editor.string isEqualToString:@"/synthetic/tools/intake"], (what + ": the text kept").c_str());
         CHECK([editor isDescendantOf:f], (what + ": the editor inside the field").c_str());
     }
-    CHECK(!NSEqualRects(before, NSZeroRect), "the card had a frame");
+
+    // A path box being edited in a card that moves (card 5: column 2, or
+    // column 1 under the others).
+    g_context = "path box editor";
+    NSTextView *links = p.linksText;
+    CHECK([window makeFirstResponder:links], "the path box takes focus");
+    CHECK([f.stringValue isEqualToString:@"/synthetic/tools/intake"], "the field has the text when editing ends");
+    [links insertText:@"/synthetic/link" replacementRange:NSMakeRange(NSNotFound, 0)];
+    links.selectedRange = NSMakeRange(4, 3);
+    const NSRect before = p.page.cards[kShareLinksCard].box.frame;
+    bool moved = false;
+    for (CGFloat pane : {kPanes[2], kPanes[0], kPanes[1]}) {
+        [p.scroll setFrame:NSMakeRect(0, 0, pane, 800)];
+        [window layoutIfNeeded];
+        const std::string what = "at " + std::to_string(p.page.columns) + " columns";
+        moved = moved || !NSEqualPoints(p.page.cards[kShareLinksCard].box.frame.origin, before.origin);
+        CHECK(window.firstResponder == links, (what + ": still first responder").c_str());
+        CHECK([links.string isEqualToString:@"/synthetic/link"], (what + ": the text kept").c_str());
+        CHECK(NSEqualRanges(links.selectedRange, NSMakeRange(4, 3)), (what + ": the selection kept").c_str());
+        CHECK([links isDescendantOf:p.page.cards[kShareLinksCard].box], (what + ": still in its card").c_str());
+    }
+    CHECK(moved, "the card moved between the columns");
+    CHECK(NSEqualRects(p.page.cards[kShareLinksCard].box.frame, before), "and came back");
     [window makeFirstResponder:nil];
-    CHECK([f.stringValue isEqualToString:@"/synthetic/share/library"], "the field has the text when editing ends");
+    CHECK([links.string isEqualToString:@"/synthetic/link"], "the box keeps its text when editing ends");
     [p.scroll removeFromSuperview];
     [window close];
 }
@@ -624,7 +686,7 @@ void testReflowOneTrigger() {
     CHECK(NSEqualRects(p.page.cards[kRulesCard].box.frame, frames[kRulesCard]), "card 2 above it stays");
     CHECK_FLOAT_EQ(NSMinY(p.page.cards[kColoursCard].box.frame), NSMinY(frames[kColoursCard]) + grew,
                    "card 6 under it moves down by as much");
-    for (int i : {kWatchedCard, kShareLibraryCard, kBehaviourCard}) {
+    for (int i : {kWatchedCard, kShareLinksCard, kBehaviourCard}) {
         CHECK(NSEqualRects(p.page.cards[i].box.frame, frames[i]), "the other column stays");
     }
     CHECK(NSMinY(p.page.cards[kIncomeCard].box.frame) >= NSMinY(frames[kIncomeCard]), "card 8 does not move up");
@@ -653,31 +715,31 @@ void testReflowOneTrigger() {
         checkPlacement(p, kPaneColumns[k], "long income note at pane " + std::to_string(kPanes[k]));
     }
 
-    // An attributed text (the folder problems' style).
+    // An attributed text (the share link flags' style).
     setPane(p, kPanes[1]);
-    const CGFloat shareHeight = NSHeight(p.page.cards[kShareLibraryCard].box.frame);
-    NSMutableAttributedString *lines = [[NSMutableAttributedString alloc] initWithString:kLibraryHint];
+    const CGFloat shareHeight = NSHeight(p.page.cards[kShareLinksCard].box.frame);
+    NSMutableAttributedString *lines = [[NSMutableAttributedString alloc] initWithString:kShareHint];
     for (int i = 1; i <= 6; i++) {
         [lines appendAttributedString:[[NSAttributedString alloc]
                                           initWithString:[NSString stringWithFormat:@"\nLine %d (/synthetic/link%d): "
                                                                                     @"not a symlink", i, i]]];
     }
-    p.libraryHint.attributedStringValue = lines;
+    p.shareHint.attributedStringValue = lines;
     CHECK(p.page.needsLayout, "an attributed text change marks the page");
     layOut(p);
-    CHECK(NSHeight(p.page.cards[kShareLibraryCard].box.frame) > shareHeight + 50, "card 5 grew by six lines");
+    CHECK(NSHeight(p.page.cards[kShareLinksCard].box.frame) > shareHeight + 50, "card 5 grew by six lines");
     checkPlacement(p, 2, "after six flag lines");
 }
 
-void testLibraryHintAtEveryCount() {
+void testShareHintAtEveryCount() {
     Page p = buildPage();
     for (size_t k = 0; k < 3; k++) {
-        g_context = "library hint at pane " + std::to_string(kPanes[k]);
+        g_context = "share hint at pane " + std::to_string(kPanes[k]);
         setPane(p, kPanes[k]);
-        CHECK_FLOAT_EQ(p.libraryHint.wrapWidth, 274, "wraps at 274");
-        CHECK_FLOAT_EQ(NSWidth([p.libraryHint alignmentRectForFrame:p.libraryHint.frame]), 274, "drawn at 274");
-        CHECK(NSHeight(p.libraryHint.frame) + kTol >= neededHeight(p.libraryHint), "all its lines drawn");
-        CHECK(NSHeight(p.libraryHint.frame) > 20, "on more than one line");
+        CHECK_FLOAT_EQ(p.shareHint.wrapWidth, 274, "wraps at 274");
+        CHECK_FLOAT_EQ(NSWidth([p.shareHint alignmentRectForFrame:p.shareHint.frame]), 274, "drawn at 274");
+        CHECK(NSHeight(p.shareHint.frame) + kTol >= neededHeight(p.shareHint), "all its lines drawn");
+        CHECK(NSHeight(p.shareHint.frame) > 20, "on more than one line");
     }
 }
 
@@ -804,6 +866,44 @@ void testEmptyResultLine() {
     CHECK(p.page.needsLayout, "showing it marks the page");
     layOut(p);
     CHECK_FLOAT_EQ(NSHeight(box.frame), shownHeight, "and the card grows");
+}
+
+// Card 1's disclosure, closed and open, at 1, 2 and 3 columns.
+void testDisclosureReflow() {
+    for (size_t k = 0; k < 3; k++) {
+        g_context = "disclosure: " + std::to_string(kPaneColumns[k]) + " columns";
+        Page p = buildPage(false);
+        setPane(p, kPanes[k]);
+        checkPlacement(p, kPaneColumns[k], g_context + ", closed");
+        const CGFloat closedHeight = NSHeight(p.page.cards[0].box.frame);
+        const CGFloat rulesTop = NSMinY(p.page.cards[1].box.frame);
+        const bool below = cardColumn(1, kPaneColumns[k]) == cardColumn(0, kPaneColumns[k]);
+
+        p.ownCli.open = YES;
+        CHECK(p.page.needsLayout, "opening marks the page");
+        layOut(p);
+        checkPlacement(p, kPaneColumns[k], g_context + ", open");
+        const CGFloat openHeight = NSHeight(p.page.cards[0].box.frame);
+        CHECK(openHeight > closedHeight + 80, "the card grows");
+        CHECK_FLOAT_EQ(NSMinY(p.page.cards[1].box.frame), rulesTop + (below ? openHeight - closedHeight : 0),
+                       "card 2 moves down when it is under it");
+
+        p.ownCli.open = NO;
+        CHECK(p.page.needsLayout, "closing marks the page");
+        layOut(p);
+        checkPlacement(p, kPaneColumns[k], g_context + ", closed again");
+        CHECK_FLOAT_EQ(NSHeight(p.page.cards[0].box.frame), closedHeight, "the card back to its height");
+        CHECK_FLOAT_EQ(NSMinY(p.page.cards[1].box.frame), rulesTop, "card 2 back");
+    }
+
+    // Closed under the column switch, then opened.
+    g_context = "disclosure: switched while closed";
+    Page p = buildPage(false);
+    setPane(p, kPanes[0]);
+    setPane(p, kPanes[2]);
+    p.ownCli.open = YES;
+    layOut(p);
+    checkPlacement(p, 3, g_context);
 }
 
 #pragma mark - Key view loop in a window
@@ -1538,6 +1638,338 @@ void testKeyLoopJoinWhileHidden() {
 
 }  // namespace
 
+// Closing card 1's disclosure under the field being edited, and the Tab
+// order with it closed.
+void testDisclosureInTheWindow() {
+    g_context = "disclosure in a window";
+    Page p = buildPage(true);
+    Host h = hostWindow(p, kPanes[1], true);
+    PageTestDelegate *delegate = [[PageTestDelegate alloc] init];
+    p.cliField.delegate = delegate;
+    CHECK([h.window makeFirstResponder:p.cliField], "the field takes the focus");
+    [p.cliField.currentEditor insertText:@"/synthetic/tools/intake"];
+    p.ownCli.open = NO;
+    [h.window layoutIfNeeded];
+    CHECK_EQ(delegate.ended, 1, "closing ends the edit once");
+    CHECK([p.cliField.stringValue isEqualToString:@"/synthetic/tools/intake"], "with its text");
+    CHECK(p.cliField.currentEditor == nil, "no editor left in it");
+    NSView *focused = focusedView(h.window);
+    CHECK(focused == nil || !focused.isHiddenOrHasHiddenAncestor, "the focus is on nothing hidden");
+
+    [h.window recalculateKeyViewLoop];
+    [p.scroll joinWindowKeyViewLoop];
+    CHECK(![validOrder(p) containsObject:p.cliField] && ![validOrder(p) containsObject:p.bunField],
+          "hidden fields are no stops");
+    checkLoop(p, h, "disclosure closed");
+    p.ownCli.open = YES;
+    [h.window layoutIfNeeded];
+    CHECK([validOrder(p) containsObject:p.cliField] && [validOrder(p) containsObject:p.bunField],
+          "open: they are again");
+    checkLoop(p, h, "disclosure open");
+    p.cliField.delegate = nil;
+    [p.scroll removeFromSuperview];
+    [h.window close];
+}
+
+#pragma mark - Setup sections
+
+namespace setup_test {
+
+using namespace intake;
+
+const std::string kHome = "/Users/x";
+const std::string kRules = "/Volumes/music/fixture-library/rules";
+const std::string kLongRules = "/Volumes/music/fixture-library/a-share-with-a-long-name/and-a-deeper-folder/rules";
+
+CliVersionInfo setupCli() {
+    CliVersionInfo info;
+    info.cli = "0.6.0";
+    info.hasCommands = true;
+    info.commands = {"scan", "status", "income", "version", "init", "bootstrap", "doctor"};
+    info.hasFeatures = true;
+    info.features = {"bootstrap-safe"};
+    return info;
+}
+
+RulesCardInput base() {
+    RulesCardInput in;
+    in.loaderState = LoaderState::Ready;
+    in.cliInfo = setupCli();
+    in.useBundledCli = true;
+    in.savedRulesDir = kRules;
+    in.maps = {true, true, true};
+    in.home = kHome;
+    return in;
+}
+
+RulesCardInput noRules(bool hasPath, const std::string &path, bool exists, std::vector<std::string> found) {
+    RulesCardInput in = base();
+    in.loaderState = LoaderState::Inert;
+    CliError e;
+    e.code = "E_NO_RULES";
+    e.msg = "no income folders configured";
+    e.hasPath = hasPath;
+    e.path = path;
+    e.noRules = NoRulesMembers{exists, std::move(found)};
+    in.rulesError = e;
+    return in;
+}
+
+struct Row {
+    int number;
+    RulesCardInput input;
+    NSString *button;  // nil: none
+    const char *label;
+};
+
+std::vector<Row> rows() {
+    std::vector<Row> out;
+    RulesCardInput busy = base();
+    busy.setupBusy = true;
+    busy.setupBusyText = "Writing the rules to " + kLongRules + "…";
+    out.push_back({2, busy, nil, ""});
+    RulesCardInput found = base();
+    found.useBundledCli = false;
+    found.rulesFound = FileProbe::Present;
+    out.push_back({4, found, nil, ""});
+    RulesCardInput notSetUp = base();
+    notSetUp.useBundledCli = false;
+    notSetUp.rulesFound = FileProbe::Missing;
+    out.push_back({5, notSetUp, @"Set Up…", kSetUpButtonLabel});
+    out.push_back({8, noRules(false, "", false, {}), @"Set Up…", kSetUpButtonLabel});
+    out.push_back({9, noRules(true, kLongRules, false, {}), @"Set Up…", kSetUpButtonLabel});
+    out.push_back({11, noRules(true, kLongRules, true, {"income.yaml"}), @"Show in Finder", kShowRulesButtonLabel});
+    RulesCardInput noMaps = base();
+    noMaps.maps = {true, false, false};
+    out.push_back({14, noMaps, @"Build Maps…", kBuildMapsButtonLabel});
+    return out;
+}
+
+CGFloat cardHeight(Page &p, int card) {
+    return NSHeight(p.page.cards[card].box.frame);
+}
+
+} // namespace setup_test
+
+// Card 2's section in the rows the design lists, at one column (302) and
+// at two: the texts, the button and its label, the text's wrap width beside
+// the button, nothing clipped or past the card, the cards where the layout
+// puts them. Rows 1 and 16: hidden, card 2 as tall as before it showed.
+void testRulesSection() {
+    using namespace setup_test;
+    Page p = buildPage();
+    setPane(p, kPanes[0]);
+    const CGFloat bare = cardHeight(p, kRulesCard);
+    CHECK(p.rulesSetup.row.hidden, "hidden at first");
+    CHECK([p.rulesSetup.text.accessibilityLabel isEqualToString:@"Rules setup"], "the text's label");
+    CHECK([p.requirements.summary.accessibilityLabel isEqualToString:@"Requirements"], "the line's label");
+    CHECK(p.rulesSetup.hint.hidden, "its hint too");
+
+    for (const Row &row : rows()) {
+        const RulesCardState state = rulesCardState(row.input);
+        for (size_t k = 0; k < 2; k++) {
+            const std::string what = "row " + std::to_string(row.number) + ", " + std::to_string(kPaneColumns[k]) +
+                                     " column(s)";
+            g_context = "rules section: " + what;
+            setPane(p, kPanes[k]);
+            [p.rulesSetup show:state];
+            layOut(p);
+            CHECK(!p.rulesSetup.row.hidden, "shown");
+            CHECK([p.rulesSetup.text.stringValue isEqualToString:@(state.text.c_str())], "the state's text");
+            CHECK([p.rulesSetup.hint.stringValue isEqualToString:@(state.hint.c_str())], "the state's hint");
+            CHECK(p.rulesSetup.hint.hidden == state.hint.empty(), "the hint hidden only when empty");
+            NSButton *button = p.rulesSetup.button;
+            if (row.button == nil) {
+                CHECK(button.hidden, "no button");
+                CHECK_FLOAT_EQ(p.rulesSetup.text.wrapWidth, kInnerWidth, "the text as wide as the card");
+            } else {
+                CHECK(!button.hidden, "the button shown");
+                CHECK([button.title isEqualToString:row.button], ("button " + std::string(row.button.UTF8String)).c_str());
+                CHECK([button.accessibilityLabel isEqualToString:@(row.label)], "its accessibility label");
+                const CGFloat beside = kInnerWidth - std::ceil(button.intrinsicContentSize.width) - 8;
+                CHECK_FLOAT_EQ(p.rulesSetup.text.wrapWidth, beside, "the text wraps beside the button");
+                const NSRect text = [p.page convertRect:p.rulesSetup.text.frame fromView:p.rulesSetup.text.superview];
+                const NSRect b = [p.page convertRect:[button alignmentRectForFrame:button.frame]
+                                            fromView:button.superview];
+                CHECK(NSMaxX(text) <= NSMinX(b) + kTol, "the text left of the button");
+                const NSRect card = p.page.cards[kRulesCard].box.frame;
+                CHECK_FLOAT_EQ(NSMaxX(b), NSMaxX(card) - 14, "the button at the card's right edge");
+            }
+            if (row.number == 9 || row.number == 11) {
+                CHECK(NSHeight(p.rulesSetup.text.frame) > 20, "a long path wraps");
+            }
+            CHECK(cardHeight(p, kRulesCard) > bare, "card 2 grew");
+            checkPlacement(p, kPaneColumns[k], what);
+        }
+    }
+
+    g_context = "rules section: rows 1 and 16";
+    setPane(p, kPanes[0]);
+    RulesCardInput stopped = base();
+    stopped.loaderState = LoaderState::Stopped;
+    for (const RulesCardInput &in : {stopped, base()}) {
+        const RulesCardState state = rulesCardState(in);
+        CHECK(state.kind == RulesCardKind::Hidden, "hidden state");
+        [p.rulesSetup show:state];
+        layOut(p);
+        CHECK(p.rulesSetup.row.hidden, "the row hidden");
+        CHECK(p.rulesSetup.hint.hidden, "the hint hidden");
+        CHECK_FLOAT_EQ(cardHeight(p, kRulesCard), bare, "card 2 as tall as without the section");
+        checkPlacement(p, 1, "hidden");
+    }
+}
+
+// Card 1's Requirements in each state.
+void testRequirementsSection() {
+    using namespace setup_test;
+    Page p = buildPage();
+    setPane(p, kPanes[0]);
+    IntakePrefsRequirementsSection *r = p.requirements;
+    g_context = "requirements: at first";
+    CHECK([r.heading.stringValue isEqualToString:@"Requirements"], "the heading");
+    CHECK([r.button.title isEqualToString:@"Check Again"], "Check Again");
+    CHECK([r.button.accessibilityLabel isEqualToString:@(kCheckRequirementsButtonLabel)], "its label");
+    CHECK([r.summary.stringValue isEqualToString:@(kDoctorNoCliText)], "not checked without a CLI");
+    CHECK(r.button.hidden, "no button without a CLI");
+    CHECK(r.details.hidden, "no details");
+
+    std::vector<DoctorFinding> allFound = {
+        {"bun", DoctorState::Found, "bun", "1.2.0 at /opt/homebrew/bin/bun"},
+        {"ffprobe", DoctorState::Found, "ffprobe", "7.1 at /opt/homebrew/bin/ffprobe"},
+    };
+    std::vector<DoctorFinding> missing = {
+        {"bun", DoctorState::Found, "bun", "1.2.0 at /opt/homebrew/bin/bun"},
+        {"ffprobe", DoctorState::Missing, "ffprobe", "Not found. Install it with: brew install ffmpeg"},
+        {"metaflac", DoctorState::Problem, "metaflac", "Found at /usr/local/bin/metaflac but it did not answer "
+                                                       "--version; reinstall it with: brew reinstall flac"},
+    };
+    const std::string error = "doctor timed out after 30 s while checking the programs Intake runs";
+
+    struct State {
+        const char *name;
+        void (^apply)(void);
+        NSString *summary;
+        bool button;
+        bool buttonEnabled;
+        bool details;
+        NSColor *color;
+    };
+    const State states[] = {
+        {"not listed", ^{ [r showNotRun:@(kDoctorNotListedText)]; }, @(kDoctorNotListedText), false, true, false,
+         [NSColor secondaryLabelColor]},
+        {"running", ^{ [r showRunning]; }, @(kDoctorRunningText), true, false, false, [NSColor secondaryLabelColor]},
+        {"all found", ^{ [r showFindings:allFound]; }, @(doctorSummaryLine(allFound).c_str()), true, true, false,
+         [NSColor secondaryLabelColor]},
+        {"missing", ^{ [r showFindings:missing]; }, @(doctorSummaryLine(missing).c_str()), true, true, true,
+         [NSColor systemOrangeColor]},
+        {"failed", ^{ [r showError:error]; }, @(doctorFailedCardText(error).c_str()), true, true, false,
+         [NSColor systemRedColor]},
+        {"no CLI", ^{ [r showNotRun:@(kDoctorNoCliText)]; }, @(kDoctorNoCliText), false, true, false,
+         [NSColor secondaryLabelColor]},
+    };
+    for (const State &st : states) {
+        for (size_t k = 0; k < 2; k++) {
+            const std::string what = std::string(st.name) + ", " + std::to_string(kPaneColumns[k]) + " column(s)";
+            g_context = "requirements: " + what;
+            setPane(p, kPanes[k]);
+            st.apply();
+            layOut(p);
+            CHECK([r.summary.stringValue isEqualToString:st.summary], "the line");
+            CHECK(r.summary.textColor == st.color, "its colour");
+            CHECK(r.button.hidden == !st.button, "Check Again shown or not");
+            CHECK(r.button.enabled == st.buttonEnabled, "Check Again enabled or not");
+            CHECK(r.details.hidden == !st.details, "the details shown or not");
+            if (st.details) {
+                NSArray<NSString *> *lines = [r.details.stringValue componentsSeparatedByString:@"\n"];
+                CHECK_EQ((int)lines.count, 2, "one line per missing program");
+                CHECK([lines[0] hasPrefix:@"Not found"], "the first's detail");
+                CHECK(NSHeight(r.details.frame) > 40, "the details wrap");
+            }
+            checkPlacement(p, kPaneColumns[k], what);
+        }
+    }
+    g_context = "requirements: summary text";
+    CHECK([@(doctorSummaryLine(allFound).c_str()) isEqualToString:@"All found."], "All found.");
+}
+
+// Both setup buttons in the Tab order when they show, after their card's
+// controls; skipped while hidden.
+void testSetupButtonsInTheLoop() {
+    using namespace setup_test;
+    for (bool shown : {true, false}) {
+        const std::string what = shown ? "buttons shown" : "buttons hidden";
+        g_context = "setup buttons: " + what;
+        Page p = buildPage(false);
+        Host h = hostWindow(p, kPanes[1], true);
+        if (shown) {
+            [p.requirements showFindings:{{"bun", DoctorState::Found, "bun", "1.2.0"}}];
+            RulesCardInput in = base();
+            in.maps = {true, false, false};
+            [p.rulesSetup show:rulesCardState(in)];
+        }
+        [h.window layoutIfNeeded];
+        [p.scroll joinWindowKeyViewLoop];
+        checkLoop(p, h, what);
+        NSArray<NSView *> *valid = validOrder(p);
+        const NSUInteger check = [valid indexOfObject:p.requirements.button];
+        const NSUInteger build = [valid indexOfObject:p.rulesSetup.button];
+        if (shown) {
+            CHECK(check != NSNotFound && valid[check - 1] == p.bundledCheckbox, "Check Again after the checkbox");
+            CHECK(check != NSNotFound && valid[check + 1] == p.ownCli.button, "then the disclosure");
+            CHECK(build != NSNotFound && valid[build - 2] == p.rulesField &&
+                      [valid[build - 1] isKindOfClass:[NSButton class]] &&
+                      [((NSButton *)valid[build - 1]).title isEqualToString:@"Browse…"],
+                  "Build Maps after the rules folder's Browse");
+            CHECK(build != NSNotFound && [((NSButton *)valid[build]).title isEqualToString:@"Build Maps…"],
+                  "Build Maps shown");
+        } else {
+            CHECK(check == NSNotFound, "Check Again skipped");
+            CHECK(build == NSNotFound, "the section's button skipped");
+        }
+        [p.scroll removeFromSuperview];
+        [h.window close];
+    }
+}
+
+// The page re-reads for the flow's notification object only: at once while
+// shown, once when shown again after a change while hidden.
+void testSettingsWatch() {
+    g_context = "settings watch";
+    NSString *const name = @"IntakePrefsTestSettingsDidChange";
+    NSObject *flow = [[NSObject alloc] init];
+    __block int rereads = 0;
+    IntakePrefsSettingsWatch *watch = [[IntakePrefsSettingsWatch alloc] initWithName:name
+                                                                              object:flow
+                                                                              reread:^{
+                                                                                  rereads++;
+                                                                              }];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    CHECK(!watch.pageShown, "starts hidden");
+    watch.pageShown = YES;
+    [center postNotificationName:name object:nil];
+    CHECK_EQ(rereads, 0, "the page's own post (no object): nothing");
+    [center postNotificationName:name object:[[NSObject alloc] init]];
+    CHECK_EQ(rereads, 0, "another object: nothing");
+    [center postNotificationName:name object:flow];
+    CHECK_EQ(rereads, 1, "the flow's: at once while shown");
+    CHECK(!watch.pending, "nothing pending");
+
+    watch.pageShown = NO;
+    [center postNotificationName:name object:flow];
+    [center postNotificationName:name object:flow];
+    CHECK_EQ(rereads, 1, "hidden: not yet");
+    CHECK(watch.pending, "remembered");
+    watch.pageShown = YES;
+    CHECK_EQ(rereads, 2, "shown again: once");
+    CHECK(!watch.pending, "no longer pending");
+    watch.pageShown = NO;
+    watch.pageShown = YES;
+    CHECK_EQ(rereads, 2, "shown again without a change: nothing");
+    watch = nil;
+    [center postNotificationName:name object:flow];
+    CHECK_EQ(rereads, 2, "gone: no observer left");
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -1546,11 +1978,13 @@ int main() {
         testSwitchMovesWholeCards();
         testFieldEditorSurvivesSwitch();
         testReflowOneTrigger();
-        testLibraryHintAtEveryCount();
+        testShareHintAtEveryCount();
         testKeyViewChain();
         testNoConstraintsToTheScrollView();
         testEmptyResultLine();
+        testDisclosureReflow();
         testKeyLoopInTheWindow();
+        testDisclosureInTheWindow();
         testKeyLoopFallbacks();
         testKeyLoopHiddenContainer();
         testKeyLoopHiddenScrollView();
@@ -1561,6 +1995,10 @@ int main() {
         testKeyLoopHiddenInOwnLoopWindow();
         testKeyLoopJoinWhileHidden();
         testKeyLoopAddedBeforeHide();
+        testRulesSection();
+        testRequirementsSection();
+        testSetupButtonsInTheLoop();
+        testSettingsWatch();
     }
     TEST_MAIN_END();
 }

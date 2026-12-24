@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "id": "itk_000a0025",
+  "resolver_version": "0.2.0",
+  "resolved_at": "2026-12-01T10:00:00+01:00",
+  "source": {
+    "income_folder": "uat",
+    "source_type": "fixture-uat",
+    "archive": null
+  },
+  "virtual": false,
+  "files": [
+    {
+      "path": "01 - Test Track One.wav",
+      "audio_hash": "pcmsha1:be8fcecacbb0564432e7a7035dec3defdb097f31",
+      "codec": "pcm",
+      "lossless": true,
+      "sample_rate": 8000,
+      "bit_depth": 8,
+      "bitrate": null,
+      "duration": 0.1,
+      "tags": {
+        "albumartist": "UAT Artist",
+        "artist": "UAT Artist",
+        "album": "25 Files Changed",
+        "title": "Test Track One",
+        "tracknumber": 1,
+        "disc": null,
+        "date": "2026"
+      }
+    }
+  ],
+  "discs": null,
+  "cluster": {
+    "albumartist": "UAT Artist",
+    "album": "25 Files Changed",
+    "confidence": 0.42,
+    "needs_review": true,
+    "signals": {
+      "purity": 1,
+      "seq": 1,
+      "artifacts": 1,
+      "name_parse": 0.3,
+      "quality_homog": 1
+    }
+  },
+  "quality": {
+    "tier_eligible": "hq",
+    "issues": []
+  },
+  "identification": {
+    "status": "fast_path",
+    "source": null,
+    "release_id": null,
+    "artist": "UAT Artist",
+    "album": "25 Files Changed",
+    "year": "2026",
+    "label": null,
+    "catno": null,
+    "styles": [],
+    "genres": [],
+    "distance": null,
+    "grammar": "artist - album",
+    "candidates": null,
+    "identified_at": "2026-12-01T11:00:00+01:00"
+  },
+  "proposal": null,
+  "status": "new",
+  "history": [
+    {
+      "ts": "2026-12-01T12:00:00+01:00",
+      "event": "discovered",
+      "by": "intake@0.5.0"
+    },
+    {
+      "ts": "2026-12-01T12:00:01+01:00",
+      "event": "identified",
+      "by": "intake@0.5.0"
+    },
+    {
+      "ts": "2026-12-01T12:00:02+01:00",
+      "event": "files_changed",
+      "by": "intake@0.5.0"
+    }
+  ],
+  "files_changed": {
+    "at": "2026-12-01T12:00:02+01:00",
+    "added": [
+      "02 - Test Track Two.wav"
+    ],
+    "removed": []
+  }
+}

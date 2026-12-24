@@ -21,7 +21,7 @@ import { loadGenreMap, saveGenreMap } from "../src/rules.ts";
 import { readSidecar } from "../src/sidecar.ts";
 import type { Sidecar } from "../src/types.ts";
 import { sha1Hex } from "../src/util.ts";
-import { makeTierRoots, setupCorpus, treeHash, type Corpus } from "./helpers.ts";
+import { isolatedEnv, makeTierRoots, setupCorpus, treeHash, type Corpus } from "./helpers.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const OPTS = {
@@ -110,7 +110,7 @@ function trackTags(album: string, year: string, n: number, title: string): Recor
 /** Run the CLI with flac absent from PATH (metaflac still present). */
 function cliWithoutFlac(args: string[]): { code: number; envelope: Record<string, any> } {
   const proc = Bun.spawnSync([process.execPath, "run", CLI, ...args, "--json"], {
-    env: { PATH: noFlacBin, INTAKE_RULES_DIR: corpus.rules },
+    env: { PATH: noFlacBin, INTAKE_RULES_DIR: corpus.rules, ...isolatedEnv() },
     stdout: "pipe",
     stderr: "pipe",
   });

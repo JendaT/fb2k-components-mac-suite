@@ -8,7 +8,7 @@
 //   - loadFailureEffect: what a failed `version` or `status` does, per doc 03
 //     v1.2 "Inert state". Inert only when the version gate fails
 //     (gateFailureEffect), or when no `status` load has succeeded yet and
-//     the call failed with E_NO_CLI, E_NO_RULES or E_CLI_TIMEOUT
+//     the call failed with E_NO_CLI, E_NO_RULES, E_BAD_RULES or E_CLI_TIMEOUT
 //     (IntakeErrorMap's ProviderInert scope). Every other failure keeps the
 //     last loaded data (nothing, before the first load) and is logged.
 //   - rendersAlike: the invalidation diff. Two snapshots render alike when
@@ -33,6 +33,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -134,7 +135,7 @@ UnreadableSidecars carryOverUnreadable(std::vector<IntakeRecord> &records, const
                                        const std::vector<IntakeRecord> &previous);
 
 enum class LoaderState {
-    NotConfigured, // no CLI path: nothing runs, nothing renders (not an error)
+    NotConfigured, // no CLI to run: nothing runs, nothing renders (not an error)
     Loading,       // the first load is running
     Ready,         // the last load succeeded
     Inert,         // doc 03 inert state
@@ -148,6 +149,8 @@ const char *_Nonnull loaderStateName(LoaderState state);
 struct LoaderStatus {
     LoaderState state = LoaderState::Loading;
     std::string cliVersion;   // from the last successful version call
+    CliSource cliSource = CliSource::None; // which CLI that is; None without one
+    std::string noCliReason;  // NotConfigured: why (CliConfig::noCliReason); empty means kNotSetUpText
     size_t roots = 0;         // in the snapshot in use
     std::string error;        // Inert, Stale, Failed: why; Ready: a partial load's errors
     size_t partialErrors = 0; // Ready: errors reported by a partial (exit 1) status
@@ -162,23 +165,36 @@ struct LoaderStatus {
     CliVersionInfo cliInfo;
     // B12: incomeFolders with the spelling FSEvents reports for each
     // (autoScanIncomes over the last watch set built), computed on the loader
-    // queue with every watch set update; empty without a CLI path or an
+    // queue with every watch set update; empty without a CLI to run or an
     // onWatchSet handler.
     std::vector<AutoScanIncome> autoScanIncomes;
+    // Setup (doc 04 "Setup"): the first E_NO_RULES or E_BAD_RULES entry of
+    // the last `status` envelope (with CLI 0.6.0's E_NO_RULES members). A
+    // `status` envelope without one clears it, and so does reconfigure();
+    // a timeout, spawn failure or other answer without an envelope leaves
+    // it as it was. The preferences page's Rules card reads it.
+    std::optional<CliError> rulesError;
 };
 
+// The first E_NO_RULES or E_BAD_RULES entry of `errors`, if any.
+std::optional<CliError> firstRulesError(const std::vector<CliError> &errors);
+
+// Whether `result` came with a CLI envelope (Ok, Partial, Failed), which
+// then sets or clears LoaderStatus::rulesError.
+bool hasCliEnvelope(const EnvelopeResult &result);
+
 // "Ready · CLI 0.3.0 · 16 roots", "Inactive: ...", ... (UTF-8, a middle dot
-// between parts).
+// between parts). The bundled CLI is named: "CLI 0.5.0 (bundled)".
 std::string statusLine(const LoaderStatus &status);
 
 // The preferences page's status block (B5). Every field is UTF-8 text ready
 // to show; an unknown value is an em dash.
 enum class StatusTone { Neutral, Good, Warning, Error };
 struct StatusDisplay {
-    std::string state;      // "Not configured", "Loading…", "Active",
-                            // "Active, last refresh failed",
+    std::string state;      // why no CLI runs (kNotSetUpText), "Loading…",
+                            // "Active", "Active, last refresh failed",
                             // "Inactive: <reason>", "Stopped"
-    std::string cliVersion; // "0.3.0"
+    std::string cliVersion; // "0.5.0 (bundled)", "0.5.0 (your CLI)"
     std::string roots;      // "16"
     std::string lastError;  // "none", or the error the status carries
     StatusTone tone = StatusTone::Neutral;

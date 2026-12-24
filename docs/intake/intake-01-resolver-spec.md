@@ -109,6 +109,12 @@ from a disc dir that has no disc tag gets the dir's disc number as `disc`.
 
 - Archives (`zip,rar,7z`): `scan` unpacks to `<name>.unpacked/`; resolver
   treats unpacked dir; original archive referenced in sidecar `source.archive`.
+  The unpack is atomic (doc 3, "Scan"): it extracts into
+  `<name>.unpacked.partial/` beside the archive and renames that to
+  `<name>.unpacked/` only after a clean extraction. A `.unpacked.partial`
+  dir is never walked or resolved, and the next scan removes it before it
+  retries the archive, so a scan killed mid-unpack leaves nothing that is
+  taken as a root or as half an album.
   rar entries are verified against their header CRC32; encrypted,
   BLAKE2-only and multi-volume archives are refused. A solid RAR4 is
   extracted with `unar` when it is on PATH (bsdtar cannot extract one), else
@@ -118,6 +124,21 @@ from a disc dir that has no disc tag gets the dir's disc number as `disc`.
   broken by the fixed order, every root from that archive gets
   `archive_name_code_page_guessed:<cp>` in `quality.issues` and
   `needs_review: true`.
+- Scan budget (doc 3, "Scan"): `scan` starts no new unpack once it has run
+  for 10 minutes, measured from the start of the run and across every
+  income folder of `scan --all` (`--dry-run` included). An archive it did
+  not start is listed in that income's block as `deferred` and its roots
+  are not resolved in this run; the next scan takes it up. An archive whose
+  `<name>.unpacked/` already exists is never deferred: no unpack is needed.
+- Income folders (doc 3, "Scan"): an income folder is never a root.
+  `scan` and `resolve` write no sidecar into the income folder itself
+  (neither `.intake.json` nor a virtual `.intake.<id>.json`), so loose audio
+  files at its top level are not resolved, not even as singles, and no
+  dump dir split happens there. A disc image (`iso/bin+cue`) at its top
+  level gets no stub either. Pass 2 never merges disc dirs into an income
+  folder. The check compares both the configured path and its real path,
+  so a symlinked income folder, or a `resolve` given the income folder
+  itself, behaves the same.
 - `iso/bin+cue`: flag `needs_review`, never auto-unpack.
 - Mixed-quality duplicates in one dir (mp3 + flac of same tracks): cluster by
   (album, tracknumber); prefer lossless set as primary, mark each file of the
@@ -127,7 +148,37 @@ from a disc dir that has no disc tag gets the dir's disc number as `disc`.
 - Nested artist dumps (artist dir containing many release dirs): each release
   dir is its own root; artist dir is never a root if ≥2 children resolved.
 - Hidden/system junk: skip `@eaDir`, `.DS_Store`, `._*`, `Thumbs.db`.
-- Pre-existing sidecar: re-resolve only with `--force`; otherwise trust it.
+- Pre-existing sidecar: re-resolve only with `--force`; otherwise trust it,
+  with one exception: a grown `new` root (next item).
+- A `new` root that grew (doc 3, "Scan"; plain `scan` only, never
+  `resolve` without `--force`). It applies to a candidate dir whose only
+  sidecar is `.intake.json`, a whole-dir (not virtual) root in status
+  `new`. Such a root has **changed** when the set of audio file paths the
+  walk finds for the candidate now (relative to the root, disc dirs
+  included, quality shadows included) differs from the set of
+  `files[].path`: a file was added, removed or renamed. Names only; a file
+  rewritten under the same name is not a change. Then:
+  - No `identification` and no `proposal`: `scan` rebuilds the root as
+    `resolve --force` would, keeping its id and history and appending a
+    `re-resolved` event, and lists it in `written` with its new status
+    (the rebuild may leave `new`). This holds only while the rebuild is
+    still one whole-dir root: when the dir would now split into virtual
+    roots, the root is kept and flagged as below instead (a split root
+    could not carry the id). Whether it would split is decided from the
+    tags before any `audio_hash` is computed, so a root kept this way is
+    never read in full, however often scan sees it. The rebuild is
+    checked again under the album lock; a root identified or proposed in the meantime is kept,
+    and the next scan flags it.
+  - Otherwise: the root is kept, `cluster.needs_review` is set and
+    `files_changed` is recorded (below), with a `files_changed` history
+    event. Status reports the review signal `files_changed` (doc 2).
+  - A later scan that finds a different change replaces `files_changed`
+    (another history event); one that finds the files matching
+    `files[]` again removes it, with no event. `needs_review` stays set,
+    as always.
+  - `--dry-run` writes neither; it lists a rebuild in `written`. A root
+    whose lock is busy gets `E_LOCKED`; the next scan records it.
+  - Roots in other statuses, and virtual roots, are never subject to it.
 - FLAC with unset STREAMINFO MD5 (doc 3 v1.2, CR-003 option d): keyed
   `flacmd5:` + MD5 of the decoded audio (`flac -d --force-raw-format
   --endian=little --sign=signed`, streamed into the hasher), the value a
@@ -214,6 +265,99 @@ the transition (the resolver's own version is `resolver_version`, the
 engine's is `proposal.engine_version`). A `rejected` entry (`intake reject`, doc 3) also
 carries `"reason"` (free-form text) when `--reason` was given:
 `{ "ts": "…", "event": "rejected", "by": "intake@0.2.0", "reason": "…" }`.
+`tag_choices_stored` and `tag_choices_cleared` (amendment 004) are
+appended by `tag-apply` when it stores tag choices or `--clear` removes
+them; `--clear` on a root without choices writes nothing.
+`files_changed` (amendment 004 item 18) is appended by `scan` when it
+records or replaces `files_changed`; `no_evidence` (amendment 004 item 20)
+by `assign` or `propose` when they record `no_evidence`. Both are below.
+
+### `files_changed` (additive; amendment 004)
+
+Written only by `scan`, on a kept `new` whole-dir root whose audio files
+changed, when that root has an identification or a proposal, or when its
+rebuild would split it into virtual roots (Edge cases, "A `new` root that
+grew"); absent otherwise:
+
+```json
+"files_changed": { "at": "2026-12-09T10:00:00+01:00",
+                   "added": ["05 New Track.flac"], "removed": [] }
+```
+
+`added` and `removed` are paths relative to the root, sorted, against
+`files[]`; `at` is when this change was first recorded. `resolve --force`,
+and the rebuild of a grown root, drop it.
+
+### `no_evidence` (additive; amendment 004)
+
+The record behind the status summary's `placement_blocker: "no_collection"`
+(doc 3): the last engine assignment found no assignment evidence for a root
+that has no proposal.
+
+```json
+"no_evidence": { "at": "2026-12-09T10:00:00+01:00", "by": "propose" }
+```
+
+- Written by `assign` (`by: "assign"`), or by `propose`, which runs the
+  engine on a root without a proposal (`by: "propose"`), when the engine
+  returns no proposal and the root has none. Only then: an `assign
+  --force` that finds no evidence keeps the older proposal and records
+  nothing. `E_NO_EVIDENCE` is reported as before; status and
+  `needs_review` are untouched.
+- Written once: a repeat finding while the record is present writes
+  nothing. `--dry-run` writes nothing.
+- Removed whenever a proposal is written (an engine proposal or `assign
+  --collection`), so a sidecar with `no_evidence` never has a proposal.
+  `resolve --force` rebuilds the sidecar without it.
+
+### `tag_choices` (additive; amendment 004)
+
+Written only by `tag-apply` (doc 2, "Tag comparison and merge"); absent when the root has no stored choices. The tag choices
+the dialog made (or `--all-better` selected) before placement, which
+execute writes to the library copies, never to the income files:
+
+```json
+"tag_choices": {
+  "made_at": "2026-11-26T10:00:00+01:00",
+  "by": "user",
+  "releases": { "mb": null, "discogs": "1234567" },
+  "applied_at": null,
+  "changes": [
+    { "path": "01 Example Track.flac", "field": "TITLE",
+      "value": ["Don't Stop"], "source": "discogs", "expect": ["Dont Stop"] },
+    { "path": null, "field": "ALBUMARTIST", "value": ["Åpìs"],
+      "source": "canonical",
+      "expect": [ { "value": ["Apis"], "paths": ["01 Example Track.flac"] },
+                  { "value": [], "paths": ["02 Other Track.flac"] } ] }
+  ]
+}
+```
+
+- `by`: `user` (a choices file) or `all-better`.
+- `releases`: the releases the dialog showed (the choices file's), or the
+  ones `--all-better` used; `mb` is null when apply-all took nothing from a
+  weak MusicBrainz search hit.
+- `applied_at`: null until execute has written the choices to the library
+  copies, then its timestamp.
+- `stale`: present, `true`, only after an identify changed the
+  identification's source or release_id; the values are kept.
+- `undo_id`: absent until execute, which sets it at the `placing` write to
+  the id of the undo record the placement writes (`u_` + 12 hex), so
+  `execute --resume` can finish that record. Null after a failed or
+  reverted execute, or once placed when no file changed.
+- `changes[]`: `source` is `mb`, `discogs`, `canonical` or `user` (a typed
+  value); `value` is a list of strings (`[]` removes the field).
+  - A track change: `path` relative to the root dir (the same path after
+    placement), a track field (TITLE, ARTIST, TRACKNUMBER, DISCNUMBER,
+    MUSICBRAINZ_TRACKID), `expect` the value the dialog showed.
+  - An album change: `path: null`, an album field (ALBUM, ALBUMARTIST,
+    DATE, LABEL, CATALOGNUMBER, MUSICBRAINZ_ALBUMID, DISCOGS_RELEASE_ID),
+    `expect` one entry per distinct current value with the files holding
+    it. Only the files that passed the checks when stored are listed, so
+    the entries name exactly the files the change is written to.
+- A second `tag-apply` replaces the object; `--clear` removes it. Status
+  and `needs_review` are untouched. `resolve --force` rebuilds the sidecar
+  without it.
 
 ## CLI surface (this doc's commands)
 
@@ -224,6 +368,12 @@ intake status [--json] [--filter status=…]
 ```
 
 All commands support `--json` and `--dry-run` per doc 3 conventions.
+`scan --json` blocks carry `deferred` (the scan budget, above); a rebuilt
+grown root is a row in `written`, a flagged one is in `kept`. The
+`status --json` summary fields of amendment 004 item 20 (doc 3) are
+derived from the sidecar at `status` time; `placement_blocker:
+"no_collection"` reads `no_evidence`, and the review signal
+`files_changed` reads `files_changed`.
 
 ## Testing
 

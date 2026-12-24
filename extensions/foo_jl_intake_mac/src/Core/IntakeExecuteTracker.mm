@@ -137,12 +137,46 @@ bool jsonInteger(id value, long long min, long long max, long long &out) {
 
 // --- names ---
 
-bool isRunStem(std::string_view stem) {
-    const std::string_view prefix = kRunFilePrefix;
+const char *tagWriteFormWord(TagWriteForm form) {
+    switch (form) {
+        case TagWriteForm::Store: return "store";
+        case TagWriteForm::Write: return "write";
+        case TagWriteForm::Undo: return "undo";
+        case TagWriteForm::Clear: return "clear";
+        case TagWriteForm::Recover: return "recover";
+    }
+    return "write";
+}
+
+bool parseTagWriteFormWord(std::string_view word, TagWriteForm &out) {
+    static const TagWriteForm kForms[] = {TagWriteForm::Store, TagWriteForm::Write, TagWriteForm::Undo,
+                                          TagWriteForm::Clear, TagWriteForm::Recover};
+    for (TagWriteForm f : kForms) {
+        if (word == tagWriteFormWord(f)) {
+            out = f;
+            return true;
+        }
+    }
+    return false;
+}
+
+namespace {
+
+bool isStemWithPrefix(std::string_view stem, std::string_view prefix) {
     if (stem.size() <= prefix.size() || stem.compare(0, prefix.size(), prefix) != 0) return false;
     const std::string_view token = stem.substr(prefix.size());
     if (token.empty() || token.size() > kMaxTokenLength) return false;
     return std::all_of(token.begin(), token.end(), tokenChar);
+}
+
+} // anonymous namespace
+
+bool isRunStem(std::string_view stem) {
+    return isStemWithPrefix(stem, kRunFilePrefix) || isStemWithPrefix(stem, kTagWriteRunPrefix);
+}
+
+bool isTagWriteStem(std::string_view stem) {
+    return isStemWithPrefix(stem, kTagWriteRunPrefix);
 }
 
 bool parseRunFileName(std::string_view name, std::string &stem, RunFileKind &kind) {
@@ -173,19 +207,19 @@ std::string runTempName(const std::string &stem) {
     return stem + ".tmp";
 }
 
-std::string newRunStem(std::chrono::system_clock::time_point now) {
+std::string newRunStem(std::chrono::system_clock::time_point now, const char *prefix) {
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
     const time_t secs = (time_t)(ms / 1000);
     struct tm local;
     localtime_r(&secs, &local);
     char buf[64];
-    snprintf(buf, sizeof buf, "%s%04d%02d%02d-%02d%02d%02d-%03d", kRunFilePrefix, local.tm_year + 1900,
+    snprintf(buf, sizeof buf, "%s%04d%02d%02d-%02d%02d%02d-%03d", prefix, local.tm_year + 1900,
              local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec, (int)(ms % 1000));
     return buf;
 }
 
-std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::time_point now) {
-    const std::string base = newRunStem(now);
+std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::time_point now, const char *prefix) {
+    const std::string base = newRunStem(now, prefix);
     std::string stem = base;
     for (int n = 2; n <= 100; n++) {
         struct stat st;
@@ -206,7 +240,14 @@ std::string formatRunFile(const RunFile &file) {
         for (const std::string &id : file.ids) [ids addObject:toNS(id)];
         NSMutableDictionary *dict = [NSMutableDictionary dictionary];
         dict[@"format"] = @1;
-        dict[@"command"] = file.command == CliCommand::Resume ? @"resume" : @"execute";
+        const bool tag = file.command == CliCommand::TagApply;
+        dict[@"command"] = tag ? @"tag-apply" : file.command == CliCommand::Resume ? @"resume" : @"execute";
+        if (tag) {
+            dict[@"form"] = toNS(tagWriteFormWord(file.tagForm));
+            if (!file.releaseDir.empty()) dict[@"release_dir"] = toNS(file.releaseDir);
+            if (file.tagForm == TagWriteForm::Undo && !file.undoId.empty()) dict[@"undo_id"] = toNS(file.undoId);
+            if (!file.label.empty()) dict[@"label"] = toNS(file.label);
+        }
         if (!file.provisional) {
             dict[@"pid"] = @((long long)file.pid);
             dict[@"start_sec"] = @((unsigned long long)file.start.seconds);
@@ -253,9 +294,33 @@ bool parseRunFile(std::string_view text, RunFile &out, std::string &error) {
             f.command = CliCommand::Execute;
         } else if ([command isEqual:@"resume"]) {
             f.command = CliCommand::Resume;
+        } else if ([command isEqual:@"tag-apply"]) {
+            f.command = CliCommand::TagApply;
         } else {
-            error = "command is not execute or resume";
+            error = "command is not execute, resume or tag-apply";
             return false;
+        }
+        const bool tag = f.command == CliCommand::TagApply;
+        if (tag) {
+            id form = d[@"form"];
+            if (![form isKindOfClass:[NSString class]] || !parseTagWriteFormWord(fromNS(form), f.tagForm)) {
+                error = "form is not store, write, undo, clear or recover";
+                return false;
+            }
+            id dir = d[@"release_dir"];
+            if (dir != nil && ![dir isKindOfClass:[NSString class]]) {
+                error = "release_dir is not a string";
+                return false;
+            }
+            if (dir != nil) f.releaseDir = fromNS(dir);
+            if (!f.releaseDir.empty() && f.releaseDir.front() != '/') {
+                error = "release_dir is not an absolute path";
+                return false;
+            }
+            id undo = d[@"undo_id"];
+            if ([undo isKindOfClass:[NSString class]]) f.undoId = fromNS(undo);
+            id label = d[@"label"];
+            if ([label isKindOfClass:[NSString class]]) f.label = fromNS(label);
         }
         long long pid = 0, sec = 0, usec = 0;
         const int present = (d[@"pid"] != nil) + (d[@"start_sec"] != nil) + (d[@"start_usec"] != nil);
@@ -275,7 +340,13 @@ bool parseRunFile(std::string_view text, RunFile &out, std::string &error) {
         f.start.seconds = (uint64_t)sec;
         f.start.micros = (uint32_t)usec;
         NSArray *ids = d[@"ids"];
-        if (![ids isKindOfClass:[NSArray class]] || ids.count == 0) {
+        if (tag) {
+            // One release: at most one id, the folder when there is none.
+            if (![ids isKindOfClass:[NSArray class]] || ids.count > 1 || (ids.count == 0 && f.releaseDir.empty())) {
+                error = "ids is not an array of one id (or none, with release_dir)";
+                return false;
+            }
+        } else if (![ids isKindOfClass:[NSArray class]] || ids.count == 0) {
             error = "ids is not a non-empty array";
             return false;
         }
@@ -302,6 +373,10 @@ bool parseRunFile(std::string_view text, RunFile &out, std::string &error) {
         if (![output isKindOfClass:[NSString class]] || !parseRunFileName(fromNS(output), stem, kind) ||
             kind != RunFileKind::Output) {
             error = "output is not an execute-<token>.json file name";
+            return false;
+        }
+        if (isTagWriteStem(stem) != tag) {
+            error = tag ? "a tag-apply run names an execute- output" : "an execute run names a tagwrite- output";
             return false;
         }
         f.output = fromNS(output);

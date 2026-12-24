@@ -16,7 +16,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { setupCorpus, type Corpus } from "./helpers.ts";
+import { isolatedEnv, setupCorpus, type Corpus } from "./helpers.ts";
 import { buildRar4, buildRar5 } from "./rarbuild.ts";
 import { rawName } from "./zipbuild.ts";
 
@@ -71,7 +71,7 @@ interface Run {
 }
 
 function scan(tty = false): Run {
-  const env = { PATH, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp", CALL_LOG: callLog };
+  const env = { PATH, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp", CALL_LOG: callLog, ...isolatedEnv() };
   const cli = [process.execPath, "run", CLI, "scan", "arc", "--json"];
   const argv = tty ? ["/usr/bin/script", "-q", "/dev/null", ...cli] : cli;
   const proc = Bun.spawnSync(argv, { env, stdin: "ignore", timeout: 20_000, killSignal: "SIGKILL" });

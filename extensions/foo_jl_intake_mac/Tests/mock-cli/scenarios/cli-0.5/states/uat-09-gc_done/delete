@@ -1,0 +1,4 @@
+# gc deleted the local audio (the gc file); the sidecar stays as a gc_done tombstone, the library copy stays.
+responses/gc.d/itk_000a0009.json
+responses/gc.dry-run.d/itk_000a0009.json
+root/income/uat/UAT Artist - 09 Placed/cover.jpg

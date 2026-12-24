@@ -11,7 +11,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setupCorpus, type Corpus } from "./helpers.ts";
+import { isolatedEnv, setupCorpus, type Corpus } from "./helpers.ts";
 import { buildRar4 } from "./rarbuild.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
@@ -80,7 +80,7 @@ afterAll(() => {
   rmSync(corpus.dir, { recursive: true, force: true });
 });
 
-const env = () => ({ PATH: `${bin}:${SYS_PATH}`, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp", FAKE_PIDS: pidFile });
+const env = () => ({ PATH: `${bin}:${SYS_PATH}`, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp", FAKE_PIDS: pidFile, ...isolatedEnv() });
 
 function fakePids(): number[] {
   return existsSync(pidFile) ? readFileSync(pidFile, "utf8").trim().split(" ").map(Number) : [];

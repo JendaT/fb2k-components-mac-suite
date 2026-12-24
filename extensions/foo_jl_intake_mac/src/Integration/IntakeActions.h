@@ -144,16 +144,22 @@
 //     and the active playlist are captured at the click; the roots'
 //     sidecars are read afresh off the main thread (IntakeSwap
 //     swapReadPlacedFiles; no answer within 10 s ends the flow with one
-//     Error line); then the entries of every playlist that still point at
+//     Error line); with CLI 0.5.0 (cliListsGcPaths) `gc <ids> --dry-run`
+//     runs next to them, on the lane (released at its 10 s report), and
+//     the sheet waits for both, at most 10 s; then the entries of every playlist that still point at
 //     income paths of these roots are counted (fail closed: a mac-volume
 //     row whose path was not converted counts as unchecked), with those
 //     Swap never moves (shadows, files files[] does not list); then an
-//     NSAlert (IntakeGcPlan: up to 10 local paths, shadows included, "and N
-//     more"; the whole-folder note; unreadable roots; the income rows) as a
+//     NSAlert (IntakeGcPlan: up to 10 local paths, gc's own list or the
+//     sidecars' files, shadows included, "and N more"; why a list is not
+//     gc's; the whole-folder note; unreadable roots; the income rows) as a
 //     sheet on that window (or the main, key or foobar2000 main window,
 //     else app-modal from a run-loop callout), buttons Delete, Cancel and,
 //     while income rows remain and Swap can move every one,
-//     "Swap, then delete". Delete rechecks the captured roots against the
+//     "Swap, then delete". A dry run's reply after the 10 s replaces the
+//     list while the sheet is open (the one late dry-run result that is
+//     used: it changes only the text); one dry run at a time, so a Delete
+//     of other roots meanwhile goes without. Delete rechecks the captured roots against the
 //     current snapshot (placed with placed.verified; one Error line per
 //     root dropped), then the lane and the configuration, then runs gc.
 //     "Swap, then delete" swaps those rows first (IntakeSwap), in the
@@ -263,7 +269,8 @@
 //  same lane run proposes the roots it newly wrote that are resolved
 //  (PLAN-B12 scope addition 1; IntakeAutoScanResult proposeAfterScan: never
 //  a new root, never one that needs review, never one it kept, never the
-//  income folder itself; nothing while the provider is inert): one Info
+//  income folder itself, with CLI 0.5.0 never one whose quality is too low
+//  for the library; nothing while the provider is inert): one Info
 //  line "propose: starting after auto-scan of <name> for N roots: <ids>",
 //  then `propose <ids>` on the scan's lane token. The lane stays
 //  LaneHolder::Scan until that propose ends, so the menu keeps reading
@@ -278,6 +285,15 @@
 //  kProposeChunkSize (4) roots to propose go to the chunked propose
 //  (below): the run ends with the scan's own result, as when nothing is
 //  proposed, and the chain's refresh is its one refresh.
+//  With CLI 0.5.0 (IntakeAutoScanResult AutoScanContext) the written roots
+//  the view had when the scan started count as updated, and the archives
+//  the scan left go to the driver with the exit, which scans the income
+//  again 5 s later. The exit of such a scan waits for the end of the whole
+//  chunked propose. A chunked propose, whoever started it, counts as a busy
+//  lane for every auto-scan, and so does an action that asks first (Delete
+//  local copy…, Execute placement…, Reject…, Assign to other collection…)
+//  from its click until its question is answered: a scan that took the lane
+//  meanwhile would refuse the confirmed action (actionsLaneFree).
 //
 //  Chunked propose (B12, IntakeProposeChain): a propose of more than
 //  kProposeChunkSize (4) roots (the user's Propose, the propose after an
@@ -297,10 +313,10 @@
 //  every pending root's status re-checked: a root no longer resolved, or
 //  not in the view, is skipped (one Debug line); a refresh that did not
 //  succeed stops the chain. Between chunks the lane is free (a user's
-//  mutating click or an auto-scan may take it; while a chunk runs a click
-//  is refused as today); a busy lane, or an Execute follow-up still to run
-//  (as actionsLaneFree), is waited for with a 2 s retry (one Info line per
-//  wait, one timer at most). After the last chunk the chain ends at once,
+//  mutating click may take it, and up to CLI 0.4.0 an auto-scan; while a
+//  chunk runs a click is refused as today); a busy lane, or an Execute
+//  follow-up still to run, is waited for with a 2 s retry (one Info line
+//  per wait, one timer at most). After the last chunk the chain ends at once,
 //  without the lane. Lines, Info unless a whole chunk failed: "propose:
 //  starting for 49 roots, in chunks of 4: <ids>", "propose: chunk 2 of 13
 //  starting for 4 roots: <ids>", its 10 s report "propose: chunk 2 of 13
@@ -326,7 +342,7 @@
 //
 //  Status bar (B14, IntakeActivityHub): every mutating call, the execute dry
 //  run, each detached run (own or adopted), each swap, the Delete flow's
-//  sidecar reads and the auto-scan (B12: "Scanning income <name>…") is an
+//  reads before its sheet and the auto-scan (B12: "Scanning income <name>…") is an
 //  entry from the moment it holds its lane token, run stem or serial until
 //  every path that lets go of it (result, refusal, timeout) calls
 //  activityEnd; the propose after an assign renames the assign's entry and
@@ -355,6 +371,8 @@
 #include "../../../../shared/jl_decorator_api.h"
 
 #include "../Core/IntakeAutoScan.h"
+#include "../Core/IntakeMutationLane.h"
+#include "../Core/IntakeProcess.h"
 #include "../Core/IntakeRootErrors.h"
 
 namespace intake {
@@ -386,7 +404,11 @@ bool actionsLaneBusy();
 // the lane now: on_quit has not run, the leftover-run scan is done, no call
 // holds the lane, and no Execute follow-up (swap, then delete) is waiting
 // for its reload or running: the lane is free between those steps, and the
-// delete step refuses while a scan holds it.
+// delete step refuses while a scan holds it. With CLI 0.5.0 a chunked
+// propose counts as busy too, from its start to its end, and so does an
+// action that asks first, until it is answered (Core autoScanLaneFree): a
+// scan may run for 10 minutes, and taking the lane between two chunks it
+// would hold up the rest of them, and during a question refuse the answer.
 bool actionsLaneFree();
 
 // B12: how actionsStartAutoScan went.
@@ -402,11 +424,46 @@ enum class AutoScanStart {
 // `done` runs once on the main thread with the exit, after the lane is
 // released at the end of the run (the propose after the scan included) and
 // the refresh asked for when the scan ran, never after
-// on_quit; it never runs when this returns anything but Started.
-AutoScanStart actionsStartAutoScan(const AutoScanJob &job, std::function<void(AutoScanExit how)> done);
+// on_quit; it never runs when this returns anything but Started. Its
+// `deferred`: the archives the scan left for the next one (CLI 0.5.0). With
+// some, the run ends only with the chunked propose after the scan, if any.
+using AutoScanDone = std::function<void(AutoScanExit how, const std::vector<std::string> &deferred)>;
+AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done);
 
 // Main thread (on_quit): later results are dropped; nothing is killed
 // (detached runs and their files stay for the next session).
 void actionsShutdown();
+
+// The tag review flow (IntakeTagFlow, main thread): the mutation lane for a
+// real tag-apply (LaneHolder::TagWrite; 0 when it is busy or after quit)
+// and its release; why a mutating call can't start now ("" when it can);
+// the output directory for run files and choices files; the runner of
+// mutating calls (never cancelled); a root's tooltip (baseline: see
+// IntakeRootErrors.h).
+uint64_t actionsAcquireTagWriteLane();
+void actionsReleaseLane(uint64_t token);
+std::string actionsWhyNotStartable();
+const std::string &actionsOutputDirectory();
+ProcessRunner &actionsRunner();
+void actionsSetRootTooltip(const std::string &id, const std::string &text, IntakeStatus baseline);
+
+// The setup flow (IntakeSetupFlow, main thread; doc 04 "Setup"):
+//  - actionsAcquireSetupLane: the mutation lane for the real `init`
+//    (LaneHolder::Mutating) or `bootstrap` (LaneHolder::Bootstrap), without
+//    a configured CLI (the setup config is the flow's). 0 with `why` after
+//    quit, before the leftover-run scan is done ("Intake is still
+//    starting"), or while the lane is busy (its holder, as the chain's
+//    waiting line names it). Released with actionsReleaseLane.
+//  - actionsWhyNoBootstrap: the first condition that keeps a build from
+//    starting (Core bootstrapBlocker: the leftover-run scan, the lane's
+//    holder, Execute follow-ups, a chunked propose, an open question), ""
+//    when it may start. As actionsLaneFree without defersScans and the
+//    setup hold.
+//  - actionsSetSetupHold: the auto-scan hold (AutoScanLane.setupHold) from
+//    Create, while the Maps page is open, until the sheet has closed and no
+//    build runs. A propose chain does not wait for it.
+uint64_t actionsAcquireSetupLane(LaneHolder holder, std::string &why);
+std::string actionsWhyNoBootstrap();
+void actionsSetSetupHold(bool on);
 
 } // namespace intake

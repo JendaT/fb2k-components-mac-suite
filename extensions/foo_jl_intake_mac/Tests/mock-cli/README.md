@@ -4,7 +4,12 @@ A fake `intake` CLI for testing foo_jl_intake_mac without the real tool or
 real music. It prints the doc 03 envelope (`{ok, data, errors}`, contract
 v1.2) with the data shapes of CLI 0.3.0 (branch `feature/intake-cli`) for
 `version`, `status`, `collections`, `income`, `scan`, `propose`, `assign`,
-`approve`, `reject`, `execute` (with `--dry-run` and `--resume`) and `gc`.
+`approve`, `reject`, `execute` (with `--dry-run` and `--resume`) and `gc`,
+and of CLI 0.4.0 (doc 03 v1.3) for `tags` and `tag-apply` (scenario `tags`,
+see "Tag review"), of CLI 0.5.0 for `status`, `scan` and `gc --dry-run`
+(scenario `cli-0.5`, see "CLI 0.5.0"), and of CLI 0.6.0 (doc 03 v1.4) for
+`init`, `bootstrap`, `doctor` and the E_NO_RULES members (scenario `setup`,
+see "Setup").
 The `cli-0.2.1` scenario switches to what CLI 0.2.1 does, for testing the
 consumer's fallbacks.
 
@@ -35,7 +40,8 @@ mock, write a small wrapper in your scratch folder (never in the repo) that
 exports `INTAKE_MOCK_STATE` and runs `exec .../intake-mock "$@"`.
 
 `--mock-setup <scenario>` throws away `root/`, `responses/`, every `*.mode`,
-`*.next` and `*.start` file and `hang.pid`, then copies the scenario in.
+`*.next` and `*.start` file, `hang.pid`, `stale.applied` and the saved
+`tag-apply*.choices.json` copies, then copies the scenario in.
 `calls.log`, `gc.trace` and the marker are kept.
 
 ## Scenarios (`scenarios/<name>/`)
@@ -51,7 +57,11 @@ exports `INTAKE_MOCK_STATE` and runs `exec .../intake-mock "$@"`.
 | `perf-200` | 0.3.0 | 200 generated roots in `income/perf`, statuses cycling through the lifecycle. Status and income only: it has no reply files, so a mutating command on a root in a status the CLI accepts exits 64 (see below) |
 | `placed-unverified` | 0.3.0 | `default` with the placed root `itk_00000012` at `placed.verified: false` (summary and sidecar), for B9: Swap and Delete local copy must not qualify, and the library index leaves it out. Its gc replies are kept (the CLI would re-verify; the component never asks) |
 | `uat` | 0.3.0 | The user acceptance checklist (PLAN.md): 15 whole-folder roots in `income/uat`, one per row below, standalone (no `base`). Each income folder holds its sidecar and two tracks (the shadow album three; the gc_done root none); the placed, verified roots and the gc_done root have their library copies under `root/library/music.hq/`. Reply files for every command and status the CLI accepts, so a stray click never exits 64; no state changes without a `.next` file (see "States in `uat`") |
+| `tags` | 0.4.0 | The tag review (tag plan Part 1): `uat` (its `base`) with `version` 0.4.0 listing `tags` and `tag-apply`, a `tags` reply per root (online and offline) and `tag-apply` replies per form; states for a placement meanwhile, a library write and its undo, the issues `recovery_pending` and `write_in_progress`, stored choices (see "Tag review") |
 | `autoscan` | 0.3.0 | B12, the automatic income scan: `uat` (its `base`) plus three folders in `income/uat` with two tracks each and no sidecar yet, `UAT Artist - 16 Arrival Resolved`, `17 Arrival Review` and `18 Arrival New`. The state `scan-arrivals` writes their sidecars (two `resolved`, one `new`), `arrivals-proposed` proposes the two resolved ones, the one that needs review too (see "Scan (B12)") |
+| `setup` | 0.6.0 | The first-run setup (doc 04 "Setup"): `default` (its `base`) with `version` 0.6.0 listing `init` and `doctor` and `features: ["bootstrap-safe"]`, `doctor` replies, and the flag file `responses/no-rules-members`, so `status`, `income` and `scan` fail with E_NO_RULES and its members until `INTAKE_RULES_DIR` holds a non-empty `income.yaml` (see "Setup") |
+| `setup-old` | 0.5.0 | `setup` (its `base`) as CLI 0.5.0 shows it: `version` 0.5.0 without `init`, `doctor` or `features`, and no members flag (`delete`), so `status` answers as in `default`; use `status.mode` `exit2 E_NO_RULES` for an E_NO_RULES without members |
+| `cli-0.5` | 0.5.0 | amendment 004's component items: `tags` (its `base`) with `version` 0.5.0, the `status` summaries in the 0.5.0 shape, `gc --dry-run` replies with `paths`, seven more roots (one per `placement_blocker`, a flagged and a grown `new` one), seven arrivals, and scan states that leave archives (see "CLI 0.5.0") |
 
 The `default` ids are `itk_0000000a` to `itk_00000019`; `status --json` lists
 them with their states.
@@ -105,7 +115,8 @@ itself).
 
 | Mode | Output |
 |---|---|
-| `exit2 [CODE]` | exit 2, `data: null`, one error (`E_INTERNAL` unless CODE is given, e.g. `exit2 E_NO_RULES`) |
+| `exit2 [CODE]` | exit 2, `data: null`, one error (`E_INTERNAL` unless CODE is given, e.g. `exit2 E_NO_RULES`, `exit2 E_TAG_CONFLICT`) |
+| `stale [STATE]` | `tag-apply` only: the first call applies STATE (`tags-07-placed` unless given) once, then every call runs normally. A call that states `files_from: "income"` (the choices file) or `--files-from income` for a root that is placed now gets `E_BAD_STATUS` "placed meanwhile (status placed): the release is in the library now; reopen the comparison", as CLI 0.4.0 does, and later `tags` replies show the album placed. See "Tag review" |
 | `partial` | exit 1, `ok: false`, the normal data plus an `E_PARSE` error |
 | `garbage` | text that is not JSON, exit 0 |
 | `empty` | nothing on stdout, exit 0 |
@@ -115,10 +126,18 @@ itself).
 | `slow [SECONDS]` | applies `.start` (not for `--dry-run`), sleeps in a child (2 s unless SECONDS or `INTAKE_MOCK_SLOW_SECONDS` is given), then runs the command normally: applies `.next` and prints the usual envelope and exit code. For a call that outlives the caller's budget and still completes |
 | `slow-real [SECONDS]` | `slow` for a call without `--dry-run` (a real `execute`, `execute --resume`); a `--dry-run` call answers at once, as with no mode file. For a detached execute that runs long while its dry run answers in time (B8) |
 | `per-root [SECONDS] [ID...]` | for `execute.mode` (B14, the status bar's n/m): a real `execute` walks its roots one by one in the order named, as the CLI does: the root goes `placing` (summary row and sidecar), the mock sleeps SECONDS in a child (4 s unless given, or `INTAKE_MOCK_ROOT_SECONDS`), then its `*.wav` files are copied under its `target_path` (whole-folder roots, inside `root/` only) and it goes `placed` (with `placed: {verified: true, target_path}`); a listed ID fails instead (`E_VERIFY`, back to `approved`, no library copy), as does a root whose reply file holds an `E_VERIFY` error. `execute --resume` writes no `placing`: each root waits, then goes `placed`, or `approved` when it is listed or its reply says `reverted_to_approved`. A root refused before anything is written (another error, a status the CLI does not accept) is not walked. Then the reply, as a normal call; `execute --approved` and `execute --resume` without ids reply for the roots they walked (those `approved`, or `placing`, at the start), as the CLI does. A `--dry-run` answers at once. Replies missing from the scenario are made up (see below) |
-| `slow-dry-run [SECONDS]` | for `execute.mode` (B14): an `execute --dry-run` sleeps in a child (15 s, longer than the component's 10 s budget, unless SECONDS or `INTAKE_MOCK_DRY_SECONDS` is given), then answers normally; a real `execute` or resume walks its roots as `per-root` does with its default pause. Replies missing from the scenario are made up |
+| `slow-dry-run [SECONDS]` | for `execute.mode` (B14) and `gc.mode`: an `execute --dry-run` or `gc --dry-run` sleeps in a child (15 s, longer than the component's 10 s budget, unless SECONDS or `INTAKE_MOCK_DRY_SECONDS` is given), then answers normally; a real `execute` or resume walks its roots as `per-root` does with its default pause, a real `gc` runs as with no mode file. `execute` replies missing from the scenario are made up |
 | `big` | about 1 MB of valid status-shaped rows, written row by row, exit 0 |
 | `unknown-code` | exit 2 with the error code `E_MOCK_UNKNOWN_CODE` |
 | `fds` | `{"ok":true,"data":{"fds":[0,1,2]},"errors":[]}`: the descriptors open in the spawned process, read from `/dev/fd` after an exec, so bash's own script descriptor is not listed |
+
+For `tags` and `tag-apply` a mode file for the call's form comes first,
+the first that exists of `<cmd>.dry-run.mode` (with `--dry-run`),
+`<cmd>.offline.mode` (with `--offline`) and `<cmd>.online.mode` (without
+`--offline`), then `<cmd>.mode`. So `tags.offline.mode` can hang or fail the
+offline read while the lookup answers, and `tag-apply.dry-run.mode` Preview
+and Pick all better while Apply answers. A real `tag-apply` has no
+`--offline`, so `tag-apply.online.mode` covers it.
 
 An unknown mode word, or a `per-root` / `slow-dry-run` argument that is not
 seconds or a root id, makes the mock exit 64.
@@ -146,10 +165,12 @@ it, a `.start` state can also change the reply of its own call
 ## State changes: `$INTAKE_MOCK_STATE/<command>.next`
 
 Each line names a state under `scenarios/<scenario>/states/`. After a
-successful `scan`, `propose`, `assign`, `approve`, `reject`, `execute` or `gc`
-(exit 0 or 1, not `--dry-run`) the mock removes the first line and applies
-that state before it prints its reply, the same order the real CLI writes
-sidecars in. Applying a state rewrites the affected sidecars in `root/`, so
+successful `scan`, `propose`, `assign`, `approve`, `reject`, `execute`, `gc`
+or `tag-apply` (exit 0 or 1, not `--dry-run`) the mock removes the first
+line and applies that state before it prints its reply, the same order the
+real CLI writes sidecars in. `tags.next` is a mock device (`tags` writes
+nothing): its state is applied before the reply is read, so the call that
+takes the line already shows it. Applying a state rewrites the affected sidecars in `root/`, so
 file watchers see the change.
 
 States in `default` (`cli-0.2.1`, `no-ranked` and `cli-0.1` keep their own
@@ -265,7 +286,8 @@ that state is applied:
 - `kept`: each folder under that income that already had a sidecar, once.
 
 A `--dry-run` applies no state, so it lists nothing as written. Archives
-are not modelled (`archives` is always `[]`).
+are not modelled (`archives` is always `[]`), except as the ones a scan left
+for the next one (`deferred`, see "CLI 0.5.0").
 
 A scan state may write only sidecars (`.intake*.json`), into folders that
 already exist under `root/`, plus `responses/` files: a track or a new
@@ -314,6 +336,239 @@ The in-app checks of PLAN-B12 with the `autoscan` scenario (the income is
 | 9. The status bar pill | as 8, with `slow 20` for a longer look |
 
 Remove `scan.mode` after checks 4, 6 and 9.
+
+## Tag review
+
+`tags` and `tag-apply` as CLI 0.4.0 has them (doc 03 v1.3 "Tag command
+data"), in scenario `tags`. The replies are canned per root; the mock
+models only the refusals that need no tag reading.
+
+`tags (<id|root>... | --release-dir <abs>) [--offline] [--refresh] [--mb <id>]
+[--discogs <id>] --json` answers an array, one entry per release, from
+`tags.offline.d/<id>.json` with `--offline` (when the scenario has it) or
+`tags.d/<id>.json`. A `placing` root is `E_BAD_STATUS`; an unknown id
+`E_NOT_FOUND`; no release, or refs next to `--release-dir`, `E_BAD_ARGS`.
+`--release-dir` selects the root whose `placed.target_path` is the folder
+(resolved lexically); a relative folder or one at or under an income folder
+is `E_BAD_ARGS`, a folder with no placed root `E_NOT_FOUND` "no intake
+record for this folder" (the mock has no journal and no audio hashes, so it
+never answers `E_NOT_FOUND_OFFLINE` by itself: use `exit2`). `--mb`,
+`--discogs` and `--refresh` only show in `calls.log`.
+
+`tag-apply (<id|root> | --release-dir <abs>) (--choices <file> [--remember-artist]
+| --all-better [--files-from income|library] | --clear | --undo <id> |
+--recover) [--dry-run] [--offline] [--mb <id>] [--discogs <id>] --json`
+answers one object:
+
+- **Refused first** (exit 2, `data: null`): not exactly one form, not
+  exactly one release, a bad `--files-from`, `--files-from` without
+  `--all-better`, `--remember-artist` without `--choices`, a choices file
+  that can't be read or has no `changes` array (`E_BAD_ARGS`); a root in
+  `new`, `rejected` or `placing` (`E_BAD_STATUS` "cannot apply tags from
+  status <s>"); a stated `files_from` (the choices file's, or
+  `--files-from`) that no longer matches the root (`income` on a placed or
+  gc_done root, `library` before placement: `E_BAD_STATUS`, the stale
+  comparison of amendment 004 Q10 a); `--clear` after placement, `--undo`
+  and `--recover` before it (`E_BAD_STATUS`).
+- **The reply**, by form: `tag-apply.d/` (`--choices`: `stored` before
+  placement, `written` after), `tag-apply.dry-run.d/` (Preview),
+  `tag-apply.all-better.dry-run.d/` (Pick all better), `tag-apply.clear.d/`,
+  `tag-apply.undo.d/`, `tag-apply.recover.d/`; a `--choices` or
+  `--all-better` call falls back to `tag-apply.d/` or
+  `tag-apply.dry-run.d/`. `<id>.error` answers that error, exit 2. A root
+  with neither file is a gap: exit 64.
+- **The choices file** is copied to `$INTAKE_MOCK_STATE/tag-apply.choices.json`
+  (`tag-apply.dry-run.choices.json` for a dry run), each call replacing the
+  last, so a test can read what the component sent after it deleted its
+  file.
+
+The fixtures follow the `uat` roots: every root but the placing one has a
+`tags` entry, online (MusicBrainz full, Discogs partial: only track 1, the
+spelling list) and offline (no lookup sources, issues `mb_offline_miss`
+and `discogs_offline_miss`). Current values are what the fixture WAVs carry
+(album = folder name, title = file name); the candidates cover every hint
+(better fills, a worse title, a neutral typography change, a different
+album title) and the IDs. `05 Proposed` lists a third, unwritable track
+`03 - Test Track Three.m4a` (`fsha1_key`, not on disk) for the greyed row.
+`tag-apply` replies exist for `resolved`, `proposed` and `approved` roots
+(store, Preview, Pick all better with DATE `ambiguous`, clear; the approved
+root's store and Preview carry a `target_path` change) and for the placed
+and gc_done roots (write with undo id `u_<the id's 8 hex digits>0001`, in
+doc 03's `u_` + 12 hex form, Preview, Pick all better, undo, recover).
+
+A state may hold `retitle`: lines `<path under root/><TAB><title>`. Each
+rewrites that fixture WAV with the new INFO title and puts its mtime back
+(`touch -r`), as a library tag write leaves a file: only a forced re-read
+shows the new title.
+
+### States in `tags`
+
+| State | For | Change |
+|---|---|---|
+| `tags-07-placed` | `tag-apply.mode stale` (its default) | `uat-07-placed` (the approved root placed, its library copy) plus its `tags` replies in library form and its library `tag-apply` replies; its clear reply goes |
+| `tags-09-written` | `tag-apply.next` | the write on `itk_000a0009`: its library track 1 retitled `Test Track One` (mtime kept); its `tags` replies show that title and the undo record `u_000a00090001` |
+| `tags-09-undone` | `tag-apply.next` | the undo: track 1 back to `01 - Test Track One` (mtime kept); undo records `u_000a00090002` (the undo's own), then `u_000a00090001` |
+| `tags-09-recovery-pending` | `tags.next` | `itk_000a0009`'s `tags` replies add the issue `recovery_pending` |
+| `tags-09-write-in-progress` | `tags.next` | the same with `write_in_progress` |
+| `tags-09-clean` | `tags.next`, `tag-apply.next` | `itk_000a0009`'s `tags` replies as at setup (after Finish) |
+| `tags-03-stored` | `tag-apply.next`, `tags.next` | `itk_000a0003`'s `tags` replies carry stored choices (ARTIST of track 1, ALBUMARTIST) |
+| `tags-03-cleared` | `tag-apply.next` | `itk_000a0003`'s `tags` replies without choices |
+
+```bash
+cd "$INTAKE_MOCK_STATE"
+echo 'slow 15' > tags.online.mode         # the lookup answers after 15 s; the offline read at once
+echo hang > tags.offline.mode             # the offline read hangs (the window's 60 s line, the 5 min kill)
+echo 'exit2 E_NO_CHANGES' > tag-apply.dry-run.mode   # Pick all better: nothing better
+echo stale > tag-apply.mode               # itk_000a0007 placed meanwhile: Apply gets E_BAD_STATUS
+echo tags-09-written > tag-apply.next     # Write tags on itk_000a0009 retitles track 1
+printf '%s\n' tags-09-recovery-pending > tags.next   # the next tags call shows recovery_pending
+```
+
+## CLI 0.5.0
+
+What amendment 004 changes for the component, in scenario `cli-0.5`
+(`tags` is its `base`, so everything there works here too).
+
+**`status`:** every summary has `cluster.confidence`,
+`proposal.structure_slot` and `margin`, `quality {tier_eligible, issues,
+summary}`, `identification` and `review_signals`. Seven roots more than
+`uat`; a click on one (`propose`, `assign --collection`, `reject`) never
+exits 64, but they have no `tags` replies:
+
+| Id | Album | Status | For |
+|---|---|---|---|
+| `itk_000a0020` | 20 No Collection | `resolved`, no proposal | `placement_blocker` `no_collection` |
+| `itk_000a0021` | 21 Singles | `resolved`, `needs_review`, null target, a virtual singles root | `singles_slot` |
+| `itk_000a0022` | 22 Low Quality | `resolved`, `needs_review`, no proposal, tier `reject` | `tier_reject`, with the summary "MP3 128 kbps, below the lossy tolerance": no Propose, no Assign |
+| `itk_000a0023` | 23 No Tier | `resolved`, null target, tier `uhq` | `tier_unconfigured` |
+| `itk_000a0024` | 24 No Name | `resolved`, `needs_review`, null target, no album name | `naming_failed` (not a singles root) |
+| `itk_000a0025` | 25 Files Changed | `new`, `needs_review`, identified | `review_signals` `files_changed`: a scan keeps and flags it |
+| `itk_000a0026` | 26 Grown | `new`, its sidecar lists one of its two tracks | the state `scan-grown` rebuilds it |
+
+`itk_000a0004` needs review with no signal left (a sticky flag).
+
+**`gc --dry-run`:** the placed roots' replies list `paths`; `09 Placed` has
+a `cover.jpg` (kind `artifact`), `12 Placed Shadow` a `shadow`. The state
+`uat-09-gc_done` here deletes the cover too. `uat-07-placed`'s dry-run reply
+has no `paths`, as from an older CLI.
+
+**`scan`:** with a `cli` of 0.5.x in `version.json` every ScanBlock has
+`deferred`, `[]` unless the state says otherwise. Two more files a scan
+state may hold (in any scenario; one entry per line, `#` comments):
+
+- `deferred`: paths under `root/` of the archives the scan did not start,
+  listed in their income's block (they need not exist). With an older `cli`
+  the member is there only then;
+- `rebuilt`: ids of known roots the scan rebuilt, listed in `written` again
+  instead of `kept`. An id that is not known yet makes the mock exit 64.
+
+Seven folders `30 Arrival` to `35 Arrival` and `36 Low Quality Arrival`, one
+track each, have no sidecar until a state writes it:
+
+| State | For | Change |
+|---|---|---|
+| `scan-deferred-one` | `scan.next` | `itk_000a0030` resolved; two archives left |
+| `scan-rest` | `scan.next` | `itk_000a0031` resolved; none left |
+| `scan-deferred-six` | `scan.next` | `itk_000a0030` to `35` resolved; two archives left: a propose in chunks of 4 and 2 |
+| `scan-low-quality` | `scan.next` | `itk_000a0030` resolved, and `itk_000a0036` resolved with tier `reject`, which is not proposed |
+| `scan-grown` | `scan.next` | `itk_000a0026` rebuilt: resolved, both tracks, `written` under its id; `itk_000a0030` resolved |
+| `proposed-30`, `proposed-31`, `proposed-30-33`, `proposed-34-35`, `proposed-26-30` | `propose.next` | those roots go `proposed`; approve replies are added |
+| `scan-deferred` (in `tags`) | `scan.next` | writes nothing; two archives left. Queued twice: no progress. In scenario `tags` (CLI 0.4.0) a reply that should start no rescan |
+
+```bash
+cd "$INTAKE_MOCK_STATE"
+echo 'slow-dry-run 15' > gc.mode                              # the Delete sheet's list comes after 15 s
+printf '%s\n' scan-deferred-one scan-rest > scan.next         # a scan leaves 2 archives, the next none
+printf '%s\n' proposed-30 proposed-31 > propose.next          # what the propose after each leaves
+printf '%s\n' scan-deferred scan-deferred > scan.next         # no progress
+printf '%s\n' scan-deferred-six > scan.next; echo 'slow 5' > propose.mode   # a chunked propose
+printf '%s\n' scan-grown > scan.next; echo proposed-26-30 > propose.next    # 1 new, 1 updated
+```
+
+## Setup
+
+CLI 0.6.0's setup commands (doc 03 v1.4 "Setup commands"), in scenario
+`setup`. `init`, `bootstrap` and `doctor` read their options as the CLI's
+`setupargs.ts` does, from the arguments after the command (which must come
+first): each takes only its own options (`init`: `--rules-dir`, `--spec`,
+`--dry-run`, `--json`; `bootstrap`: `--tree` (repeated), `--out`,
+`--force`, `--dry-run`, `--json`; `doctor`: `--dry-run`, `--json`).
+Anything else, `--force` on `init` among them, is E_BAD_ARGS ("unknown
+option for init: --force"), and so is a missing or repeated value. The
+mock has no `--prior-weight`.
+
+**Writes stay in the state folder.** An `init --rules-dir` or a `bootstrap
+--out` that is not inside `$INTAKE_MOCK_STATE` (after resolving `.` and
+`..`) makes the mock exit 64 with nothing written. `bootstrap` also needs
+`--out` (the CLI would fall back to its rules folder). So a test makes its
+rules folders under the state folder.
+
+**E_NO_RULES members** (`responses/no-rules-members`): before their normal
+reply, `status`, `income` and `scan` look at `INTAKE_RULES_DIR`, as CLI
+0.6.0 does:
+
+| `INTAKE_RULES_DIR` | Reply (exit 2) |
+|---|---|
+| unset or empty | E_NO_RULES, `path: null`, `path_exists: false`, `found: []`, msg "no income folders configured: no rules folder is configured (...)" |
+| not a folder | E_NO_RULES, `path` the folder, `path_exists: false`, `found: []` |
+| a folder without a non-empty `income.yaml` | E_NO_RULES, `path_exists: true`, `found` the rules files there in the CLI's order (income.yaml, structure.yaml, styles.yaml, genre-map.yaml, label-map.yaml; any entry counts, a dangling symlink too) |
+| a folder with a non-empty `income.yaml` | the scenario's normal reply |
+
+`error_json` takes the members as an optional fourth argument (raw JSON,
+`,"k":v...`).
+
+**`init`** checks in the CLI's order: options, `--rules-dir` and `--spec`
+present ("`--rules-dir` is missing; usage: intake init --rules-dir <abs>
+--spec <file> [--dry-run]"), `--rules-dir` normalized, inside the state
+folder (else exit 64), not a file; then the spec file readable (else
+E_NOT_FOUND "cannot read the spec file: ...", path the spec), copied to
+`$INTAKE_MOCK_STATE/init-spec.<n>.json` (n = 1, 2, ...) byte for byte; then
+E_EXISTS "<name> already exists" for each of structure.yaml, styles.yaml
+and income.yaml already there (a dry run too). A dry run writes nothing; a
+real run writes the three files (one comment line each, income.yaml
+last). Data `{rules_dir, dry_run, files, found}`, `found` as on disk
+before the call. `$INTAKE_MOCK_STATE/init.reply` holds one word and stays
+until changed:
+
+| Word | Reply |
+|---|---|
+| `ok` (or no file) | as above |
+| `bad-spec` | E_BAD_ARGS "income[0].path: not an existing folder: <the spec's first path>" (after the copy) |
+| `volume` | E_NOT_FOUND "this volume is not mounted", path `/Volumes/music` (before the spec is read) |
+| `io` | a real run: E_IO "cannot write structure.yaml: permission denied", path `<rules>/structure.yaml`, nothing written; a dry run answers as `ok` |
+
+**`bootstrap`** needs one `--tree` or more (else E_BAD_ARGS with the CLI's
+usage line) and `--out`. A map already in `--out` gives E_EXISTS per map
+before anything else (not with `--force`). `$INTAKE_MOCK_STATE/bootstrap.reply`:
+
+| Word | Reply |
+|---|---|
+| `ok` (or no file) | a real run writes `genre-map.yaml`, `label-map.yaml` and `docs/naming-variants-report.md` under `--out`; data with fixed counts (23 collections, 410 artists, 95 labels, 1200 releases, nothing unparsed or unread) and `report` the report's path (null for a dry run) |
+| `io` | E_IO "3 library folders could not be read; no map was written", path the first tree |
+| `exists` | E_EXISTS per map |
+| `none` | E_NOT_FOUND "no release found under the trees", path the first tree |
+
+**`doctor`:** `$INTAKE_MOCK_STATE/doctor.reply` picks
+`responses/doctor-<word>.json`: `all-found` (default), `no-beets` (beets
+and mutagen null, no 7-Zip or unar, no token), `token-mode` (token file
+readable by others), `placeholder` (macOS's placeholder Python, nothing
+found), `unknown-keys` (an extra tool `zstd`, the python error
+`sandboxed`, `shim_override` and an unknown member).
+
+The usual modes work for all three: `init.mode` `slow 12` (a dry run or
+real init past the component's 10 s report that still answers),
+`bootstrap.mode` `slow N` (sleeps in a child first, so a SIGTERM to the
+group ends it with nothing written) or `hang`, `doctor.mode` `hang`,
+`exit2 E_...`.
+
+```bash
+cd "$INTAKE_MOCK_STATE"
+echo 'slow 12' > init.mode            # Create reports at 10 s, then finishes
+echo volume > init.reply              # the dry run names an unmounted volume
+echo 'slow 30' > bootstrap.mode       # a build to stop by turning Intake off
+echo io > bootstrap.reply             # the build fails; Later and Build
+echo no-beets > doctor.reply          # Requirements lists beets missing
+```
 
 ## calls.log
 
@@ -368,6 +623,7 @@ keeps it.
   rows then get `"dry_run": true`, as in the CLI.
 - `<key>.envelope` (optional, plus `<key>.exit`): a complete stdout printed
   as is, for odd cases a test sets up itself. It skips the `.next` handling.
+- `tags.d`, `tags.offline.d` and the `tag-apply.*.d` keys: see "Tag review".
 
 Roots are named by id or by directory. A directory is resolved lexically
 like the CLI's `path.resolve` (`//`, `.` and `..`, relative to the current
@@ -404,8 +660,9 @@ with `E_BAD_STATUS`, for example). Consumers should pass each id once.
 A fixture directory (a scenario or a state) may hold `responses/`, `tree/`
 (copied into `root/`), `delete` (paths under the state directory to remove,
 starting with `responses/` or `root/`), `base` (the scenario it extends) and
-`generate` (`roots <n>`). A state may also hold `gc`: root ids, one per
-line, whose local files go the way the real gc disposes of them, before
+`generate` (`roots <n>`). A state may also hold `retitle` (see "Tag
+review"), `deferred` and `rebuilt` (see "CLI 0.5.0") and `gc`: root ids, one
+per line, whose local files go the way the real gc disposes of them, before
 anything else of the state is applied: every file the root's sidecar lists
 is renamed into `.intake-gc-<id>/` in the root's folder (keeping its
 relative path), then that folder is deleted. A file watcher sees renames at

@@ -32,6 +32,51 @@
 //  unless CliConfig::cliVersion is 0.2.1 or later (cliSupportsPerRootResume)
 //  or the CLI lists `commands` (CliConfig::cliListsCommands, contract v1.2).
 //
+//  Tag commands (doc 03 v1.3, amendment 004; feature-detect both with
+//  cliSupportsCommand): `tags` and `tag-apply` always name exactly one
+//  release, by one sidecar id or by `--release-dir <abs>` (never both,
+//  never neither; a second id is refused: one album at a time).
+//   - `--release-dir`: absolute, no NUL byte, lexically clean (no "//",
+//     "." or ".." segment, no trailing "/"), not "/", and not at or under
+//     any of CliRequest::incomeFolders (whole components, byte for byte).
+//     The caller maps the folder into the CLI's namespace and NFC first
+//     (IntakeTagAddress releaseDirForCli), and passes the income folders in
+//     the same form; the CLI refuses the same thing by real path.
+//   - `--mb` must be a UUID (8-4-4-4-12 hex), `--discogs` match
+//     ^[1-9][0-9]{0,15}$, `--undo` match ^u_[0-9a-f]{12}$, `--choices` be an
+//     absolute path with no NUL byte; `--files-from` is `income` or
+//     `library`.
+//   - `tags`: `--offline`, `--mb`, `--discogs`; no dry run (the CLI ignores
+//     one), no `--refresh` (no UI for it in v1).
+//   - `tag-apply`: one form (TagApplyForm). Choices: `--choices F`
+//     [`--remember-artist`]. AllBetter: only with `--dry-run` (Pick all
+//     better fills picks; a real `--all-better` is never sent), with
+//     `--files-from S` and optional `--mb`/`--discogs`. Clear, Undo
+//     (`--undo U`), Recover: nothing else, never a dry run. `--offline`
+//     with any form. Options of another form are refused.
+//  Classes: `tags` and `tag-apply --dry-run` are read-only (doc 03 v1.3:
+//  killable); a real `tag-apply` is TagWrite: never killed.
+//
+//  Setup commands (doc 03 v1.4 "Setup commands", amendment 005; feature-
+//  detect them with cliSupportsCommand). None takes ids, and every value is
+//  a clean absolute path, so none can start with "-". Every command but
+//  Init and Bootstrap refuses the setup options (hasSetupOptions).
+//   - Init: `init --rules-dir <targetRulesDir> --spec <specFile>
+//     [--dry-run] --json`. targetRulesDir is lexically clean, absolute, not
+//     "/" and has no NUL byte; specFile is clean absolute, its name is a
+//     setup spec file name (isSetupSpecFileName) and its folder is
+//     specDirectory, which must be given. No trees or library roots. Class
+//     Mutating, its dry run too (doc 03 "Timeouts": never killed before
+//     the 15-minute cap).
+//   - Bootstrap: `bootstrap --tree <t1> [--tree <t2>] --out
+//     <targetRulesDir> --json`. One or two trees, each clean absolute, not
+//     "/", no NUL byte, neither at or under the other (pathAtOrUnder), and
+//     each byte for byte one of libraryRoots; targetRulesDir as for Init. No
+//     spec file, no dry run. `--force` and `--prior-weight` are never
+//     emitted. Class Bootstrap: pipes, killed at its budget and at quit.
+//   - Doctor: `doctor --json`. No ids, no dry run, no setup options.
+//     Read-only.
+//
 //  Executable:
 //   - The configured CLI path must be absolute. A path ending in ".ts" runs
 //     as [bun, cli.ts, ...], because `#!/usr/bin/env bun` fails from the GUI
@@ -75,6 +120,7 @@
 #include <utility>
 #include <vector>
 
+#include "IntakeCliChoice.h"      // CliSource
 #include "IntakeSettingsParse.h"  // defaultBunSearchDirs, findBun, isExecutableFile
 
 namespace intake {
@@ -92,14 +138,30 @@ enum class CliCommand {
     Resume, // intake execute <ids...> --resume
     Gc,
     Scan,   // intake scan <income> (B12); feature-detect with cliSupportsCommand
+    Tags,     // intake tags (doc 03 v1.3); read-only
+    TagApply, // intake tag-apply (doc 03 v1.3); read-only with --dry-run
+    Init,      // intake init (doc 03 v1.4); writes a new rules folder
+    Bootstrap, // intake bootstrap (doc 03 v1.4); writes the collection maps
+    Doctor,    // intake doctor (doc 03 v1.4); read-only
+};
+
+// The form of one `tag-apply` call (doc 03 v1.3: exactly one).
+enum class TagApplyForm {
+    Choices,   // --choices <file>
+    AllBetter, // --all-better (dry runs only, see the top of this file)
+    Clear,     // --clear
+    Undo,      // --undo <undo_id>
+    Recover,   // --recover
 };
 
 // The CLI command word ("execute" for Resume too).
 const char *cliCommandWord(CliCommand command);
 // A distinct name for logs ("resume" for Resume).
 const char *cliCommandName(CliCommand command);
-// Propose, Assign, Approve, Reject, Execute, Resume, Gc and Scan. Version,
-// Status, Collections and Income are read-only.
+// Propose, Assign, Approve, Reject, Execute, Resume, Gc, Scan, TagApply,
+// Init and Bootstrap (doc 03 v1.3 counts tag-apply as mutating, its dry run
+// excepted: see commandClass). Version, Status, Collections, Income, Tags
+// and Doctor are read-only.
 bool isMutatingCommand(CliCommand command);
 
 struct CliRequest {
@@ -112,10 +174,39 @@ struct CliRequest {
     std::string income;             // Scan: required, the income name from `income --json`
     std::string incomePath;         // Scan: that income's absolute path; required (and sent
                                     // instead of the name) when the name starts with "-"
+
+    // Tags and TagApply (see the top of this file). The release is ids[0]
+    // (exactly one id) or releaseDir, never both.
+    std::string releaseDir;         // --release-dir: the CLI's namespace, NFC, lexically clean
+    std::vector<std::string> incomeFolders; // with releaseDir: refused at or under any of these
+    bool offline = false;           // --offline
+    std::string mbRelease;          // --mb <uuid>: Tags; TagApply AllBetter
+    std::string discogsRelease;     // --discogs <id>: Tags; TagApply AllBetter
+    TagApplyForm tagForm = TagApplyForm::Choices;  // TagApply only
+    std::string choicesFile;        // Choices: --choices <absolute path>
+    bool rememberArtist = false;    // Choices: --remember-artist
+    std::string filesFrom;          // AllBetter: --files-from income|library (required)
+    std::string undoId;             // Undo: --undo <u_ + 12 hex>
+
+    // Init and Bootstrap (see the top of this file).
+    std::string targetRulesDir;     // Init: --rules-dir; Bootstrap: --out
+    std::string specFile;           // Init: --spec, a setup spec file in specDirectory
+    std::string specDirectory;      // Init: where spec files go (the output directory)
+    std::vector<std::string> trees; // Bootstrap: --tree, one or two
+    std::vector<std::string> libraryRoots; // Bootstrap: every tree must be one of these
 };
 
+// Any of targetRulesDir, specFile, specDirectory, trees or libraryRoots is
+// set: every command but Init and Bootstrap refuses the request.
+bool hasSetupOptions(const CliRequest &request);
+
 struct CliConfig {
-    std::string cliPath;   // the preference; empty means not configured (E_NO_CLI)
+    // The CLI to run: the cli_path preference or the bundled CLI, whichever
+    // chooseCli (IntakeCliChoice) chose. Empty: none (E_NO_CLI), for
+    // noCliReason.
+    std::string cliPath;
+    CliSource cliSource = CliSource::Override; // where cliPath comes from
+    std::string noCliReason;                   // no cliPath: why; empty means kNotSetUpText
     std::string bunPath;   // explicit bun; empty means probe the search directories
     std::vector<std::string> bunSearchDirs; // empty means defaultBunSearchDirs()
     std::string rulesDir;  // empty means INTAKE_RULES_DIR is left as inherited
@@ -135,12 +226,14 @@ struct CliConfig {
     bool cliListsCommands = false;
 };
 
-// How a call runs (PLAN.md 3.2, 3.4; doc 03 v1.2 "Timeouts"). A mutating
+// How a call runs (PLAN.md 3.2, 3.4; doc 03 v1.3 "Timeouts"). A mutating
 // command is classified by command, whatever its flags: a dry run is never
-// killed at the 10 s budget.
+// killed at the 10 s budget. The exception is `tag-apply --dry-run`, which
+// doc 03 v1.3 counts as read-only.
 enum class CommandClass {
-    ReadOnly,      // version, status, collections, income: pipes, killed at
-                   // the budget
+    ReadOnly,      // version, status, collections, income, tags, tag-apply
+                   // --dry-run: pipes, killed at the budget (the caller
+                   // sets 5 min for the tag commands, IntakeTagAddress)
     Mutating,      // propose, assign, approve, reject, gc, scan, dry runs
                    // included: output files, reported at the budget, killed
                    // only at the 15-minute hard cap
@@ -149,6 +242,12 @@ enum class CommandClass {
                    // at the budget, never killed (execute is never killed)
     Detached,      // execute and resume: output files, no budget report,
                    // never killed
+    TagWrite,      // a real tag-apply (every form): output files, reported
+                   // at the budget (E_CLI_TIMEOUT), never killed, no cap
+                   // (doc 03 v1.3: "Never killed by a consumer")
+    Bootstrap,     // bootstrap (doc 03 v1.4): pipes (its output is small),
+                   // killed at its 15-minute budget and at quit
+                   // (cancelReadLane, closeReadLane), as the contract asks
 };
 
 CommandClass commandClass(const CliRequest &request);
@@ -178,5 +277,22 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
 
 // True for ^itk_[0-9a-f]{8}$.
 bool isSidecarId(std::string_view text);
+
+// The tag command value rules (see the top of this file).
+bool isMbReleaseId(std::string_view text);      // 8-4-4-4-12 hex digits, either case
+bool isDiscogsReleaseId(std::string_view text); // ^[1-9][0-9]{0,15}$
+bool isUndoId(std::string_view text);           // ^u_[0-9a-f]{12}$
+
+// `dir` is `folder` or lies under it, whole components, byte for byte
+// (both lexically clean absolute paths; "/" holds every path).
+bool pathAtOrUnder(std::string_view dir, std::string_view folder);
+
+// `path` as lexicalAbsolutePath would write it: absolute, no "//", "." or
+// ".." segment, no trailing "/" (except "/" itself).
+bool isLexicallyCleanAbsolute(std::string_view path);
+
+// A setup spec file name, setupspec-<pid>-<serial>.json: both decimal, no
+// leading zero, pid and serial above 0 (IntakeSetupSpec setupSpecFileName).
+bool isSetupSpecFileName(std::string_view name);
 
 } // namespace intake

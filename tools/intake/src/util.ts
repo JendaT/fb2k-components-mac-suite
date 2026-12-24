@@ -1,4 +1,5 @@
 import { lstatSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 export const AUDIO_EXTS = new Set([
@@ -74,6 +75,20 @@ export function isGcStageDir(name: string): boolean {
 
 /** A dir intake itself left mid-operation: a partial unpack or a gc stage dir. */
 const isTransientDir = (name: string): boolean => isPartialUnpackDir(name) || isGcStageDir(name);
+
+/** The paths added to and removed from `before` in `after`, each sorted. */
+export function fileSetChange(before: readonly string[], after: readonly string[]): { added: string[]; removed: string[] } {
+  const b = new Set(before);
+  const a = new Set(after);
+  return {
+    added: [...a].filter((p) => !b.has(p)).sort(),
+    removed: [...b].filter((p) => !a.has(p)).sort(),
+  };
+}
+
+/** Two string lists with the same items in the same order. */
+export const sameList = (x: readonly string[], y: readonly string[]): boolean =>
+  x.length === y.length && x.every((v, i) => v === y[i]);
 
 export function isSidecarName(name: string): boolean {
   return name === ".intake.json" || /^\.intake\.[a-z0-9_]+\.json$/i.test(name);
@@ -268,6 +283,9 @@ export function sha1Hex(data: Uint8Array | string): string {
   return h.digest("hex");
 }
 
+/** A sidecar id as makeId() builds it. */
+export const SIDECAR_ID_RE = /^itk_[0-9a-f]{8}$/;
+
 /** Deterministic sidecar id from stable inputs. */
 export function makeId(seed: string): string {
   return "itk_" + sha1Hex(seed).slice(0, 8);
@@ -284,6 +302,16 @@ export function isoLocal(d: Date = new Date()): string {
     `T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` +
     `${sign}${pad(Math.trunc(abs / 60))}:${pad(abs % 60)}`
   );
+}
+
+/**
+ * intake's local cache dir: INTAKE_CACHE_DIR, else ~/.cache/intake. Holds the
+ * Last.fm similar-artist cache, the Discogs cache and rate-limiter state
+ * (src/discogs.ts) and the lock files (src/lock.ts). Never an income folder
+ * or a library dir.
+ */
+export function cacheDir(): string {
+  return process.env.INTAKE_CACHE_DIR || join(homedir(), ".cache", "intake");
 }
 
 export function round2(n: number): number {

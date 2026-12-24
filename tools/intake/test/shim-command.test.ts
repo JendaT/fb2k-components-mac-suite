@@ -1,14 +1,18 @@
 // Default beets shim command: the interpreter comes from the shebang of the
 // `beet` found on PATH. Fake `beet` files in temp dirs on a temp PATH only;
-// nothing here runs beets or the shim.
+// nothing here runs beets or the shim. The Homebrew dirs searched after PATH
+// and config.toml are switched off here (NO_EXTRA, a config path that does not
+// exist); test/interpreter.test.ts covers the whole rule.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { shimCommand } from "../src/providers.ts";
+import type { InterpreterOptions } from "../src/python.ts";
 
 const SHIM = join(import.meta.dir, "..", "shim", "beets_identify.py");
+const NO_EXTRA: InterpreterOptions = { extraDirs: [] };
 
 let tmp: string;
 let n = 0;
@@ -21,6 +25,9 @@ afterAll(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
+/** `vars` plus a config.toml path that does not exist: the real one is never read. */
+const isolated = (vars: Record<string, string> = {}) => ({ INTAKE_CONFIG_FILE: join(tmp, "no-config.toml"), ...vars });
+
 /** A fresh dir holding one `beet` with the given content and mode; returns the dir. */
 function fakeBeet(content: string | Uint8Array, mode = 0o755): string {
   const dir = join(tmp, `bin${n++}`);
@@ -31,7 +38,7 @@ function fakeBeet(content: string | Uint8Array, mode = 0o755): string {
 }
 
 const commandFor = (content: string | Uint8Array, mode?: number) =>
-  shimCommand({ PATH: fakeBeet(content, mode) });
+  shimCommand(isolated({ PATH: fakeBeet(content, mode) }), NO_EXTRA);
 
 test("absolute Python shebang: that interpreter runs the shim", () => {
   const homebrew = "/opt/homebrew/opt/python@3.10/bin/python3.10";
@@ -77,29 +84,32 @@ test.skipIf(process.getuid?.() === 0)("unreadable beet (execute-only): python3",
 test("no beet on PATH, or no PATH: python3", () => {
   const empty = join(tmp, "empty");
   mkdirSync(empty);
-  expect(shimCommand({ PATH: empty })).toEqual(["python3", SHIM]);
-  expect(shimCommand({})).toEqual(["python3", SHIM]);
+  expect(shimCommand(isolated({ PATH: empty }), NO_EXTRA)).toEqual(["python3", SHIM]);
+  expect(shimCommand(isolated(), NO_EXTRA)).toEqual(["python3", SHIM]);
 });
 
 test("the first beet on PATH is the one read", () => {
   const first = fakeBeet("#!/first/python3.10\n");
   const second = fakeBeet("#!/second/python3.9\n");
-  expect(shimCommand({ PATH: `${join(tmp, "nowhere")}:${first}:${second}` })).toEqual(["/first/python3.10", SHIM]);
+  expect(shimCommand(isolated({ PATH: `${join(tmp, "nowhere")}:${first}:${second}` }), NO_EXTRA)).toEqual(["/first/python3.10", SHIM]);
 });
 
 test("INTAKE_BEETS_SHIM still wins over beet's interpreter", () => {
   const dir = fakeBeet("#!/opt/homebrew/opt/python@3.10/bin/python3.10\n");
-  expect(shimCommand({ PATH: dir, INTAKE_BEETS_SHIM: "/x/python3.9  /y/shim.py" })).toEqual(["/x/python3.9", "/y/shim.py"]);
+  expect(shimCommand(isolated({ PATH: dir, INTAKE_BEETS_SHIM: "/x/python3.9  /y/shim.py" }), NO_EXTRA)).toEqual(["/x/python3.9", "/y/shim.py"]);
 });
 
 test("the file read is injectable", () => {
   const dir = fakeBeet("#!/on/disk/python3\n");
   const seen: string[] = [];
-  const cmd = shimCommand({ PATH: dir }, (file) => {
-    seen.push(file);
-    return "#!/injected/python3.13";
+  const cmd = shimCommand(isolated({ PATH: dir }), {
+    ...NO_EXTRA,
+    readLine: (file) => {
+      seen.push(file);
+      return "#!/injected/python3.13";
+    },
   });
   expect(cmd).toEqual(["/injected/python3.13", SHIM]);
   expect(seen).toEqual([join(dir, "beet")]);
-  expect(shimCommand({ PATH: dir }, () => null)).toEqual(["python3", SHIM]);
+  expect(shimCommand(isolated({ PATH: dir }), { ...NO_EXTRA, readLine: () => null })).toEqual(["python3", SHIM]);
 });

@@ -16,7 +16,8 @@
 //     B12's background scan and the propose after it too);
 //   - activityRunKey(stem): an execute or resume run, by its run stem;
 //   - activitySwapKey(serial): one swap of playlist rows;
-//   - activityCensusKey(serial): the Delete flow's sidecar reads;
+//   - activityCensusKey(serial): the Delete flow's sidecar reads, and the
+//     gc dry run its confirmation waits for;
 //   - activityChainKey(serial): B12's chunked propose (IntakeProposeChain),
 //     one entry for the whole chain, whose chunks each hold their own lane
 //     token.
@@ -70,6 +71,8 @@
 //     Resume              "Resuming placement of 5 albums…", then "Resuming placement 2/5"
 //     Gc                  "Deleting local copies of 3 albums…"
 //     DeleteCensus        "Counting playlist rows for 3 albums…"
+//     DeleteCheck         "Checking what Delete removes for 3 albums…" (the same, with
+//                         CLI 0.5.0's gc dry run next to the reads)
 //     Swap                "Swapping 12 playlist rows…" (a count of rows, never a label)
 //     Scan                "Scanning income local…" (B12: the label is the income's
 //                         name, never a count)
@@ -82,17 +85,43 @@
 //  Results: "Proposed 3 albums", "Assigned 3 albums", "Assigned and proposed
 //  2 albums", "Approved …", "Rejected …", "Checked placement of …", "Placed
 //  …", "Resumed placement of …", "Deleted local copies of …", "Counted
-//  playlist rows for …", "Swapped 12 playlist rows", "Scanned local" or
+//  playlist rows for …", "Checked what Delete removes for …", "Swapped 12
+//  playlist rows", "Scanned local" or
 //  "Scanned local: 3 new albums" (the count is end()'s: the roots the scan
 //  newly wrote, 0 when none or unknown), "Scanned local, proposed 2 albums"
-//  (state succeeded, icon check);
+//  (state succeeded, icon check). With CLI 0.5.0 both scan results also
+//  name the roots the scan rebuilt and the archives it left: "Scanned local:
+//  3 new albums, 1 updated, 2 archives left", "Scanned local: 1 album
+//  updated" (nothing new), "Scanned local, proposed 2 albums, 1 updated";
 //  failed: "<Propose|Assign|Approve|Reject> failed: <reason>", "Placement
 //  check failed: …", "Execute failed: …", "Resume failed: …", "Delete
-//  failed: …", "Row count failed: …", "Swap failed: …", "Scan failed: …"
+//  failed: …", "Row count failed: …", "Delete check failed: …" (an
+//  album's list came neither from gc nor from its record), "Swap failed: …", "Scan failed: …"
 //  (state failed, icon cross); the propose after a scan fails as "Propose
 //  failed: …". Results carry no done/total. A scan's list item, and that of
 //  the propose after it, has no album detail (its label is an income, not
 //  an album).
+//  Tag review (tag plan "Status bar"), one album each, the flow begins and
+//  ends them (activityKindFor can't tell store from write); the count of a
+//  result is the `applied` rows:
+//     TagStore    "Storing tag picks for Artist – Album…", "Stored 12 tag picks for
+//                 Artist – Album", "Tag store failed: …"
+//     TagWrite    "Writing tags of Artist – Album…", "Wrote 12 tag changes to Artist –
+//                 Album", "Tag write failed: …"
+//     TagUndo     "Undoing tag changes on Artist – Album…", "Undid 12 tag changes on
+//                 Artist – Album", "Tag undo failed: …"
+//     TagClear    "Clearing tag picks for Artist – Album…", "Cleared tag picks for Artist
+//                 – Album", "Clear failed: …"
+//     TagRecover  "Finishing the interrupted tag write on Artist – Album…", "Finished
+//                 the interrupted tag write on …" (result kinds TagRecoverRolledBack:
+//                 "Rolled back the interrupted tag write on …", TagRecoverNothing:
+//                 "Nothing to finish on …"), "Recovery failed: …"
+//  A partial apply adds " (2 skipped)" (ActivityResult::skipped). Their list
+//  items have no album detail (the label is in the title).
+//  Setup (doc 04 "Setup"), the sheet's `bootstrap`, no album and no label:
+//     BuildMaps   "Building collection maps…", "Built collection maps: 23
+//                 collections" (the count of end(): the collections the
+//                 maps were built from), "Map build failed: …".
 //  Labels are cut to kActivityLabelMaxBytes and reasons to
 //  kActivityReasonMaxBytes with "…", never inside a character and never
 //  inside a composed character sequence (CoreFoundation's
@@ -136,10 +165,11 @@
 //  Scan), the propose's failure in the detail; otherwise the propose's own
 //  result ("Scanned local, proposed 2 albums", "Propose failed: …"), with
 //  the kind the propose's result names, if any (a propose that could not
-//  start before the rename: kind Propose).
+//  start before the rename: kind Propose), and with what the scan rebuilt
+//  and left (a scan that left the same archives again has failed).
 //
-//  activityReadsResult ends the Delete flow's census (its sidecar reads):
-//  succeeded when every root's file list was read; else failed with the
+//  activityReadsResult ends the Delete flow's census (its sidecar reads, or
+//  gc's own list): succeeded when every root's file list was read; else failed with the
 //  first error when none was, "<k> of <n> albums" when some were, the
 //  detail "no file list for <k> of <n> albums: <first error>". A share that
 //  fails at once and one that hangs (the 10 s timeout, "no answer within
@@ -172,9 +202,24 @@ enum class ActivityKind {
     Resume,
     Gc,
     DeleteCensus,
+    DeleteCheck,  // the same with CLI 0.5.0's gc dry run
     Swap,
     Scan,  // B12's background scan of one income folder (the label: its name)
     ScanThenPropose,  // the propose after a scan (rename() from Scan; the label stays the income)
+    // Tag review (tag plan "Status bar"): one album each, its label; the
+    // result's count is the `applied` rows, never albums.
+    TagStore,    // tag-apply --choices before placement
+    TagWrite,    // tag-apply --choices after placement
+    TagUndo,     // tag-apply --undo
+    TagClear,    // tag-apply --clear
+    TagRecover,  // tag-apply --recover ("Finished the interrupted tag write on …")
+    // Result kinds only (ActivityResult::kind) for a recover that rolled
+    // back, or found nothing owed (`recovered: null`).
+    TagRecoverRolledBack,
+    TagRecoverNothing,
+    // The setup sheet's `bootstrap` (doc 04 "Setup"): no album; the
+    // result's count is the collections.
+    BuildMaps,
 };
 
 enum class ActivityState {
@@ -227,6 +272,13 @@ struct ActivityResult {
     // The kind whose words the result uses, when not the entry's own (the
     // assign that failed before its propose: activityAfterAssign).
     std::optional<ActivityKind> kind;
+    // Tag kinds, succeeded: rows the CLI skipped (a partial apply), shown
+    // as " (2 skipped)".
+    size_t skipped = 0;
+    // A scan and the propose after it, succeeded (CLI 0.5.0): roots the
+    // scan rebuilt, and archives it left for the next one.
+    size_t updated = 0;
+    size_t archivesLeft = 0;
 };
 
 // The keys (see the top of this file).
@@ -236,8 +288,9 @@ std::string activitySwapKey(uint64_t serial);
 std::string activityCensusKey(uint64_t serial);
 std::string activityChainKey(uint64_t serial);
 
-// The kind of a mutating CLI command (a dry run of execute: ExecuteDryRun).
-// False for the read-only commands (version, status, collections, income).
+// The kind of a mutating CLI command (a dry run of execute: ExecuteDryRun;
+// bootstrap: BuildMaps). False for the read-only commands (version,
+// status, collections, income, doctor), the tag commands and init.
 bool activityKindFor(CliCommand command, bool dryRun, ActivityKind &out);
 
 // `text` on one line (control characters become spaces), cut to at most
@@ -319,6 +372,9 @@ private:
         ActivityState state = ActivityState::Running;
         std::string reason;   // failed, shortened
         std::string detail;   // failed, one line
+        size_t skipped = 0;   // tag kinds, succeeded: ActivityResult::skipped
+        size_t updated = 0;   // scan kinds, succeeded: ActivityResult::updated
+        size_t archivesLeft = 0;  // the same: ActivityResult::archivesLeft
         int64_t startedMs = 0;
         int64_t endedMs = 0;
         uint64_t endSeq = 0;  // order of the ends

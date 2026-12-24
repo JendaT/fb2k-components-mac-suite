@@ -996,3 +996,52 @@ implementation commit; the first fails on the current code.
 
 **Impact.** Doc 03 "audio_hash" (FLAC bullet), plus the fallback wording.
 Doc 01 hash notes (worker-owned, with the implementation). CLI minor.
+
+---
+
+## CR-005 — doc 03 does not say that a source's album ID fills only empty files
+
+**Filed:** 2026-12-09
+**From:** tools worker (`feature/intake-cli`, HEAD `b73f390a`)
+**Against:** `docs/intake/intake-03-contract-spec.md` v1.3 (2026-12-09)
+**Spec basis:** main@b0bb5978 (amendment 004)
+**Status:** open. It could ride in amendment 005, whose draft does not
+mention it.
+**Severity:** B (the contract is silent, and one line contradicts the CLI)
+
+**Implementation is.** Since 8aa540f2 an album change of MUSICBRAINZ_ALBUMID
+or DISCOGS_RELEASE_ID from `mb`, `discogs` or `canonical` fills only the
+files without one, under `--choices` as already under `--all-better`
+(`src/tagchoices.ts` validateChanges; doc 02, "Tag comparison and merge").
+A typed value (`user`) overwrites and `value: []` removes, as before.
+
+**Contract says.**
+- "Choices file": a file whose current value differs from its `expect` entry
+  is a `conflict` row. A file that had one ID when shown and has another now
+  gets no row.
+- "Nothing applicable": `E_NO_CHANGES` means no better row, or every change
+  skipped with a reason. An album ID pick where every file already has one
+  is `E_NO_CHANGES` with nothing skipped.
+
+**Requested change.** In "Choices file", after "Album changes":
+
+> - **Album IDs fill only:** a MUSICBRAINZ_ALBUMID or DISCOGS_RELEASE_ID
+>   change from `mb`, `discogs` or `canonical` sets only the files without
+>   one. A file that had one when shown and has one now keeps it: no row and
+>   no `conflict`, even when the two differ. `expect` still covers every
+>   file, and a file that gained or lost its ID since is still a `conflict`.
+>   `source: "user"` overwrites and `value: []` removes.
+
+In "Nothing applicable", the `E_NO_CHANGES` bullet:
+
+> - **`E_NO_CHANGES`:** any other case. `--all-better` found no better row,
+>   or each change was either skipped for another reason (`ambiguous`,
+>   `weak_match`, `not_writable`, `bad_path`, `unknown_field` or
+>   `bad_expect`) or an album ID with no file left to fill.
+
+**Impact.** Doc only: no schema or CLI change. A consumer may offer an album
+ID candidate when some files already have one; the `applied` rows of
+`tag-apply --dry-run` name the files it fills.
+
+**Tests.** "album ids fill only" in `test/tag-apply.test.ts` and
+`test/tag-library.test.ts`.

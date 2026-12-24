@@ -46,6 +46,8 @@ compile_commands.json
 *.a
 *.dylib
 *.component
+# bun build --compile: temp file a killed compile leaves in the working directory
+*.bun-build
 
 # Distribution packages (generated via Scripts/package.sh)
 *.fb2k-component

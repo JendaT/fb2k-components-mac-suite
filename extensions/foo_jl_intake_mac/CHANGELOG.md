@@ -36,16 +36,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Share links**: Rows kept under a local symlink to the music share (`file://<link>/...`, the plorg shadow link) match the share's releases; the link is read without touching the share.
 - **Swap with share links**: A playlist that uses a share link gets library rows in the link form; a row whose link does not lead to the library copy is skipped.
 - **Delete with share links**: Rows under a link that does not point at the mounted share count as unchecked, so "Swap, then delete" deletes nothing.
-- **Preferences**: Tools > Intake sets the CLI, bun, rules folder, watched folders, share links, library mapping, row colours, confirmations, automatic scan and log level, with a Status card, Test CLI and Reload now.
+- **Bundled CLI**: Intake ships its command-line tool; no checkout or bun needed.
+- **Preferences**: Tools > Intake sets the CLI, bun, rules folder, watched folders, share links, row colours, confirmations, automatic scan and log level, with a Status card, Test CLI and Reload now.
 - **Preferences in cards**: Tools > Intake groups its settings in cards, in one to three columns as the window's width allows, each setting's name above its field.
-- **Preferences hints**: Wrapping hints show every line; the Library mapping hint no longer stops after "…the target paths the"; the bun hint keeps each path on one line.
+- **Preferences hints**: Wrapping hints show every line; the bun hint keeps each path on one line.
 - **Preferences Tab order**: Tab and Shift-Tab follow the cards in order, each field before its Browse…, instead of the Preferences window's on-screen order, also when the page is shown again after being hidden; other preferences pages keep their own Tab order.
 - **Status card**: No empty space under Test CLI and Reload now until one of them reports.
+- **Tag review**: "Review tags…" compares a release's tags with MusicBrainz, Discogs and the spelling list, and lets you pick or type values; Execute writes the picks into the library copies.
+- **Edit library tags**: The same window for a placed album (also one cleaned up after placing) writes the picks into the library files at once, keeping their modification time; Undo… takes a write back.
+- **Pick all better and Preview**: Pick all better fills the rows not picked yet; Preview… lists what would change, with the target folder.
+- **Find intake record**: "Find intake record for this folder…" opens the tag window for an album moved after placing, also by its audio.
+- **Interrupted tag write**: A tag write is never cut off, runs on when foobar2000 quits and is picked up at the next start; one that was interrupted shows "Finish the interrupted write".
+- **Tags re-read**: The files a tag write changed are read again, so playlists show the new tags, also under share links and double mounts.
+- **Tag writes in the status bar**: "Writing tags of Artist – Album…" and its result; a write that hangs shows its pid in the menu after 30 minutes.
+- **Gentler stops**: A command that is stopped gets 10 seconds to finish its helpers (was 2).
+- **Rules file unusable**: A broken rules file (`E_BAD_RULES`) reads "Rules file unusable", and at startup makes intake inactive with the reason in the tooltip.
+- **Delete local copy**: The sheet lists the files intake would delete, other files included; when that takes over 10 s, it shows the album record's list until then (CLI 0.5.0).
+- **Tooltip reasons**: The row tooltip says why a release needs review, and why it can't be placed (CLI 0.5.0).
+- **Too low quality**: Propose and Assign are off for a release no library folder takes, and an automatic scan does not propose it (CLI 0.5.0).
+- **Archives left**: An income folder is scanned again by itself when a scan leaves archives to unpack (CLI 0.5.0).
+- **Updated releases**: The status bar and the console count releases a scan updated apart from new ones (CLI 0.5.0).
+- **Scans that wait**: An automatic scan waits for a propose in chunks and for an open confirmation (CLI 0.5.0).
+- **Library mapping**: Removed; the CLI reports Mac paths, so the prefix pair never applied.
+- **Set Up Intake**: Preferences › Tools › Intake › Set Up… writes new rules (income folders, library, journal) with the CLI's `init`, points Intake at them and turns on the bundled CLI.
+- **Collection maps**: The setup sheet or Build Maps… on the Rules card builds the genre and label maps from the library (`bootstrap`) until the first assignment or placement; other commands wait until it ends.
+- **Requirements**: The Command-line tool card and the setup sheet list missing programs (beets, flac, 7-Zip, unar) and the Discogs token, from `intake doctor`.
+- **No rules yet**: The Rules card says why Intake is inactive (no rules, folder not found, empty, no income folders) and offers Set Up… or Show in Finder.
 
 ### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.
-- **Requirements**: A SimPlaylist build with the row decorator API, and an intake CLI that reports schema 1.
+- **Requirements**: macOS 13 and a SimPlaylist build with the row decorator API; the bundled CLI needs Apple silicon. Your own CLI must report schema 1; tag review needs CLI 0.4.0, the items marked CLI 0.5.0 need that.
+- **Bundled CLI**: Off until you turn it on in the preferences; not yet checked in the app.
+- **Tag review**: Not yet checked in the app.
+- **CLI 0.5.0 items**: Not yet checked in the app.
 - **Changes made on the NAS**: Need Refresh; FSEvents sees only changes made through this Mac.
 - **Fields outside playlists**: Items in no playlist (library viewers) are not refreshed when a field value changes; `mac-volume://` rows need a volume foobar2000 resolves, and an older volume id gets values once SimPlaylist has shown one of its rows, also before a field was used.
 - **Placement count on shares**: Moves only when file events report the sidecar changes; on a share without them (SMB untested) it stays at 0/n until Refresh or the run ends.
-- **Automatic scan limits**: Files written into a network income folder by another machine start no scan; the CLI keeps a folder's sidecar once written, so tracks arriving after its scan are not added; a scan stopped at the 15-minute cap is not repeated for that folder until restart.
+- **Automatic scan limits**: Files written into a network income folder by another machine start no scan; the CLI keeps a folder's sidecar once written, so tracks arriving after its scan are not added (CLI 0.5.0: except to a release still new); a scan stopped at the 15-minute cap is not repeated for that folder until restart.

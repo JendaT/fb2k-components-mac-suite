@@ -342,10 +342,15 @@ export interface UnpackOptions {
   codePages?: readonly CodePage[];
 }
 
+/** The `<name>.unpacked/` dir an archive extracts to. */
+export function unpackTarget(archivePath: string): string {
+  return archivePath.slice(0, -(ext(archivePath).length + 1)) + ".unpacked";
+}
+
 export async function unpackArchive(archivePath: string, dryRun: boolean, opts: UnpackOptions = {}): Promise<UnpackResult> {
   const x = ext(archivePath);
   const stem = archivePath.slice(0, -(x.length + 1));
-  const target = stem + ".unpacked";
+  const target = unpackTarget(archivePath);
   const partial = stem + PARTIAL_UNPACK_SUFFIX;
   if (existsSync(target)) return { archive: archivePath, target, action: "already_unpacked" };
   const prefer = opts.codePages ?? [];

@@ -293,6 +293,55 @@ static void testMixed() {
     CHECK(selectionRoots({&p, &pCopy}).size() == 1, "deduplicated by id");
 }
 
+// CLI 0.5.0: an album no library folder takes (placement_blocker
+// tier_reject) is neither proposed nor assigned; Reject stays.
+static void testTierReject() {
+    g_context = "tier-reject";
+    CliVersionInfo v05 = cli030();
+    v05.cli = "0.5.0";
+    const ActionContext c = ctx(v05);
+    IntakeRecord low = rec("itk_0000000b", IntakeStatus::Resolved);
+    low.placementBlocker = kBlockerTierReject;
+    IntakeRecord lowProposed = withProposal(rec("itk_0000000c", IntakeStatus::Proposed), TargetPathState::Null);
+    lowProposed.placementBlocker = kBlockerTierReject;
+    IntakeRecord fine = rec("itk_0000000d", IntakeStatus::Resolved);
+
+    CHECK(!rootQualifies(IntakeAction::Propose, low, c) && !rootQualifies(IntakeAction::AssignOther, low, c) &&
+              rootQualifies(IntakeAction::Reject, low, c),
+          "resolved: Reject only");
+    CHECK(!rootQualifies(IntakeAction::AssignTo, lowProposed, c) &&
+              !rootQualifies(IntakeAction::AssignOther, lowProposed, c) &&
+              !rootQualifies(IntakeAction::Approve, lowProposed, c) && rootQualifies(IntakeAction::Reject, lowProposed, c),
+          "proposed: Reject only");
+    const ActionContext old = ctx(cli030());
+    CHECK(rootQualifies(IntakeAction::Propose, low, old) && rootQualifies(IntakeAction::AssignOther, low, old) &&
+              rootQualifies(IntakeAction::AssignTo, lowProposed, old),
+          "an older CLI: as before");
+    for (const char *other : {kBlockerNoCollection, kBlockerSinglesSlot, kBlockerTierUnconfigured, kBlockerNamingFailed,
+                              "a_later_one"}) {
+        IntakeRecord r = fine;
+        r.placementBlocker = other;
+        CHECK(rootQualifies(IntakeAction::Propose, r, c) && rootQualifies(IntakeAction::AssignOther, r, c), other);
+    }
+
+    const std::vector<IntakeAction> exposed = {IntakeAction::Propose, IntakeAction::AssignTo, IntakeAction::AssignOther,
+                                               IntakeAction::Reject};
+    ActionTable one = buildActionTable({&low}, c, exposed);
+    CHECK(titles(one) == v({"Propose", "Assign to other collection" + kEllipsis, kReject, "Refresh intake status"}),
+          "one album: the items stay listed");
+    CHECK(!one.entries[0].enabled && !one.entries[1].enabled && one.entries[2].enabled, "Propose and Assign disabled");
+    ActionTable mixed = buildActionTable({&low, &fine}, c, exposed);
+    CHECK(titles(mixed) == v({"Propose (1 of 2)", "Assign to other collection (1 of 2)" + kEllipsis, kReject,
+                              "Refresh intake status"}),
+          "a mixed selection counts it out");
+    CHECK(ids(mixed.entries[0]) == v({"itk_0000000d"}) && ids(mixed.entries[1]) == v({"itk_0000000d"}),
+          "and runs on the other one only");
+    low.needsReview = true;
+    ActionTable amber = buildActionTable({&low}, c, exposed);
+    CHECK(amber.entries[0].title == "Propose", "amber: an Assign that cannot run does not come first");
+    CHECK(!findEntry(buildActionTable({&lowProposed}, c, exposed), IntakeAction::AssignTo), "no quick assign");
+}
+
 static void testLane() {
     g_context = "lane";
     IntakeRecord r = rec("itk_0000000b", IntakeStatus::Resolved);
@@ -321,6 +370,16 @@ static void testLane() {
     ActionContext stale = ctx();
     stale.scanRunning = true;  // a holder flag without a busy lane names nothing
     CHECK(buildActionTable({&r}, stale, b6Actions()).entries[0].title == "Propose", "only while the lane is busy");
+
+    // Setup: the sheet's bootstrap holds the lane.
+    ActionContext building = ctx();
+    building.laneBusy = true;
+    building.bootstrapRunning = true;
+    ActionTable m = buildActionTable({&r}, building, b6Actions());
+    CHECK(!m.entries[0].enabled && m.entries[0].title == "Propose (building collection maps)",
+          "a map build: said so");
+    CHECK(m.entries[2].title == "Reject (building collection maps)" + kEllipsis, "the ellipsis last");
+    CHECK(m.entries.back().enabled && m.entries.back().title == "Refresh intake status", "not on Refresh");
 }
 
 static void testScanRunning() {
@@ -364,6 +423,140 @@ static void testScanRunning() {
     scanning.executeRunning = true;
     CHECK(findEntry(buildActionTable({&proposed}, scanning), IntakeAction::Approve)->title == "Approve (execute running)",
           "execute wins");
+}
+
+// Amendment 004: the tag review items open a window, which only reads.
+static void testTagReviewItems() {
+    g_context = "tag-review-items";
+    const IntakeAction tagItems[] = {IntakeAction::ReviewTags, IntakeAction::EditLibraryTags,
+                                     IntakeAction::FindIntakeRecord};
+    int notMutating = 0, noCommand = 0, asks = 0;
+    for (IntakeAction a : tagItems) {
+        CliCommand command;
+        if (!actionIsMutating(a)) notMutating++;
+        if (!actionCommand(a, command)) noCommand++;
+        if (actionAsksFirst(a, ctx())) asks++;
+    }
+    CHECK_EQ(notMutating, 3, "not mutating: a busy lane neither disables nor labels them");
+    CHECK_EQ(noCommand, 3, "no CLI command of their own (the window runs its calls)");
+    CHECK_EQ(asks, 3, "each opens a window: an ellipsis");
+    CHECK(actionBaseTitle(IntakeAction::ReviewTags) == "Review tags" &&
+              actionBaseTitle(IntakeAction::EditLibraryTags) == "Edit library tags" &&
+              actionBaseTitle(IntakeAction::FindIntakeRecord) == "Find intake record for this folder",
+          "titles");
+    CHECK(std::string(actionName(IntakeAction::ReviewTags)) == "review-tags" &&
+              std::string(actionName(IntakeAction::EditLibraryTags)) == "edit-library-tags" &&
+              std::string(actionName(IntakeAction::FindIntakeRecord)) == "find-intake-record",
+          "names");
+
+    CliVersionInfo v04 = cli030();
+    v04.cli = "0.4.0";
+    v04.commands.push_back("tags");
+    v04.commands.push_back("tag-apply");
+    CHECK(cliHasTagCommands(v04) && !cliHasTagCommands(cli030()), "both tag commands listed: CLI 0.4.0 only");
+    CliVersionInfo onlyTags = cli030();
+    onlyTags.commands.push_back("tags");
+    CHECK(!cliHasTagCommands(onlyTags), "tags without tag-apply: not enough");
+
+    IntakeRecord placed = rec("itk_00000012", IntakeStatus::Placed);
+    placed.hasPlaced = true;
+    placed.placedVerified = true;
+    IntakeRecord unverified = placed;
+    unverified.placedVerified = false;
+    const ActionContext c04 = ctx(v04);
+    struct Row {
+        IntakeStatus status;
+        bool review;
+    } rows[] = {{IntakeStatus::New, false},     {IntakeStatus::Resolved, true}, {IntakeStatus::Proposed, true},
+                {IntakeStatus::Approved, true}, {IntakeStatus::Placing, false}, {IntakeStatus::Rejected, false},
+                {IntakeStatus::GcDone, false}};
+    int matrix = 0;
+    for (const Row &row : rows) {
+        IntakeRecord r = rec("itk_0000000b", row.status);
+        if (rootQualifies(IntakeAction::ReviewTags, r, c04) == row.review &&
+            !rootQualifies(IntakeAction::EditLibraryTags, r, c04) && !rootQualifies(IntakeAction::FindIntakeRecord, r, c04)) {
+            matrix++;
+        }
+    }
+    CHECK_EQ(matrix, (int)(sizeof rows / sizeof rows[0]),
+             "Review tags on resolved, proposed, approved only; Edit library tags never before placement");
+    CHECK(rootQualifies(IntakeAction::EditLibraryTags, placed, c04) && !rootQualifies(IntakeAction::ReviewTags, placed, c04),
+          "Edit library tags on a placed, verified root");
+    CHECK(!rootQualifies(IntakeAction::EditLibraryTags, unverified, c04), "not on an unverified placement");
+    IntakeRecord collected = rec("itk_00000013", IntakeStatus::GcDone);
+    collected.hasPlaced = true;
+    collected.placedVerified = true;
+    CHECK(rootQualifies(IntakeAction::EditLibraryTags, collected, c04) &&
+              !rootQualifies(IntakeAction::DeleteLocal, collected, c04),
+          "Edit library tags on a gc_done root with its placed block (its tombstone, tag plan step 7); never Delete");
+    CHECK(!rootQualifies(IntakeAction::FindIntakeRecord, placed, c04), "Find intake record never qualifies a root");
+    IntakeRecord resolved = rec("itk_0000000c", IntakeStatus::Resolved);
+    CHECK(!rootQualifies(IntakeAction::ReviewTags, resolved, ctx()) &&
+              !rootQualifies(IntakeAction::EditLibraryTags, placed, ctx()),
+          "CLI 0.3.0: neither");
+
+    // The menu (tag plan step 5): after Delete local copy…, before Refresh.
+    const std::vector<IntakeAction> &menu = menuActions();
+    CHECK(std::find(menu.begin(), menu.end(), IntakeAction::ReviewTags) != menu.end() &&
+              std::find(menu.begin(), menu.end(), IntakeAction::EditLibraryTags) != menu.end() &&
+              std::find(menu.begin(), menu.end(), IntakeAction::FindIntakeRecord) != menu.end(),
+          "in the menu");
+
+    g_context = "tag-review-menu";
+    ActionTable t = buildActionTable({&resolved}, c04);
+    const ActionEntry *review = findEntry(t, IntakeAction::ReviewTags);
+    CHECK(review && review->enabled && review->title == "Review tags" + kEllipsis && review->roots.size() == 1 &&
+              review->roots[0].id == "itk_0000000c",
+          "Review tags… on one resolved root");
+    CHECK(!findEntry(t, IntakeAction::EditLibraryTags) && !findEntry(t, IntakeAction::FindIntakeRecord),
+          "Edit library tags and Find intake record not listed there");
+    CHECK(t.entries.size() >= 2 && t.entries[t.entries.size() - 2].action == IntakeAction::ReviewTags &&
+              t.entries.back().action == IntakeAction::Refresh,
+          "after the other items, before Refresh");
+    CHECK(!findEntry(buildActionTable({&resolved}, ctx()), IntakeAction::ReviewTags), "CLI 0.3.0: not listed");
+
+    IntakeRecord proposed = rec("itk_0000000e", IntakeStatus::Proposed);
+    t = buildActionTable({&resolved, &proposed}, c04);
+    review = findEntry(t, IntakeAction::ReviewTags);
+    CHECK(review && !review->enabled && review->title == "Review tags (one album at a time)" + kEllipsis,
+          "two roots: disabled, one album at a time");
+    IntakeRecord fresh = rec("itk_0000000f", IntakeStatus::New);
+    t = buildActionTable({&resolved, &fresh}, c04);
+    review = findEntry(t, IntakeAction::ReviewTags);
+    CHECK(review && !review->enabled && review->title.find("(1 of 2)") == std::string::npos,
+          "a resolved and a new root: still one album at a time, never (n of m)");
+
+    ActionContext busy = c04;
+    busy.laneBusy = true;
+    busy.tagWriteRunning = true;
+    t = buildActionTable({&resolved}, busy);
+    review = findEntry(t, IntakeAction::ReviewTags);
+    CHECK(review && review->enabled && review->title == "Review tags" + kEllipsis, "a busy lane: enabled, no suffix");
+
+    t = buildActionTable({}, c04, menuActions(), {&placed});
+    const ActionEntry *edit = findEntry(t, IntakeAction::EditLibraryTags);
+    CHECK(edit && edit->enabled && edit->title == "Edit library tags" + kEllipsis && edit->roots[0].id == "itk_00000012",
+          "Edit library tags… through the library index");
+    t = buildActionTable({&placed}, c04);
+    CHECK(findEntry(t, IntakeAction::EditLibraryTags) && findEntry(t, IntakeAction::EditLibraryTags)->enabled &&
+              !findEntry(t, IntakeAction::ReviewTags),
+          "Edit library tags… on a placed root's income rows");
+
+    t = buildActionTable({}, c04, menuActions(), {}, "/Volumes/music/Library/A/B");
+    const ActionEntry *find = findEntry(t, IntakeAction::FindIntakeRecord);
+    CHECK(find && find->enabled && find->folder == "/Volumes/music/Library/A/B" &&
+              find->title == "Find intake record for this folder" + kEllipsis && find->roots.empty(),
+          "Find intake record… for a folder that maps to no root");
+    CHECK(t.entries.size() == 2 && t.entries.back().action == IntakeAction::Refresh, "with Refresh only");
+    CHECK(!findEntry(buildActionTable({}, c04), IntakeAction::FindIntakeRecord), "no folder: not listed");
+    CHECK(!findEntry(buildActionTable({}, ctx(), menuActions(), {}, "/x/y"), IntakeAction::FindIntakeRecord),
+          "CLI 0.3.0: not listed");
+    CHECK(!findEntry(buildActionTable({&resolved}, c04, menuActions(), {}, "/x/y"), IntakeAction::FindIntakeRecord),
+          "a row that maps to a root: not listed");
+    ActionContext inert = c04;
+    inert.inert = true;
+    CHECK(!findEntry(buildActionTable({}, inert, menuActions(), {}, "/x/y"), IntakeAction::FindIntakeRecord),
+          "inert: not listed");
 }
 
 static void testAllActionsExposed() {
@@ -1032,8 +1225,10 @@ int main() {
         testAlternates();
         testTableRules();
         testMixed();
+        testTierReject();
         testLane();
         testScanRunning();
+        testTagReviewItems();
         testAllActionsExposed();
         testArgv();
         testMenuActions();

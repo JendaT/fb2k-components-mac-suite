@@ -76,6 +76,8 @@ test("engine proposal with more than 5 candidates: top 5, engine order, score as
     ranked: SEVEN.slice(0, 5).map(([collection, confidence]) => ({ collection, confidence })),
     assigned_by: "engine",
     target_path: "/library/music.hq/[C1]/x",
+    structure_slot: "artist", // additive, amendment 004 item 20
+    margin: 0.71 - 0.52,
   });
 });
 
@@ -135,6 +137,7 @@ test("user-only proposal (no engine run) reports ranked: []", async () => {
   expect(summarize(doc, movements).proposal).toEqual({
     target_collection: "[Ambient]", confidence: 1, ranked: [], // ...is not reported
     assigned_by: "user", target_path: doc.proposal!.target_path,
+    structure_slot: doc.proposal!.structure_slot, margin: 1,
   });
 });
 
@@ -165,7 +168,9 @@ test("status --json: proposal carries ranked [{collection, confidence}], at most
   const withProp = rows.filter((r) => r.proposal !== null);
   expect(withProp.length).toBe(3); // Pollen (override), Movements (user-only), Reflective (engine)
   for (const r of withProp) {
-    expect(Object.keys(r.proposal!).sort()).toEqual(["assigned_by", "confidence", "ranked", "target_collection", "target_path"]);
+    expect(Object.keys(r.proposal!).sort()).toEqual([
+      "assigned_by", "confidence", "margin", "ranked", "structure_slot", "target_collection", "target_path",
+    ]);
     expect(Array.isArray(r.proposal!.ranked)).toBe(true);
     expect(r.proposal!.ranked.length).toBeLessThanOrEqual(5);
     for (const c of r.proposal!.ranked) {

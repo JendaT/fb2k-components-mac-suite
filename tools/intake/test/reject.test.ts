@@ -121,7 +121,7 @@ afterAll(() => {
 
 test("reject from new (by id, with reason)", async () => {
   const rows = (await cmdStatus([], { ...OPTS, filters: { status: "new" } })).data!;
-  expect(rows.length).toBe(1); // the iso stub, a virtual root in the dump dir
+  expect(rows.length).toBe(1); // the iso stub, a virtual root in its own dir
   rejectAndCheck(rows[0]!.id, rows[0]!.root_path, "iso, not worth unpacking");
 });
 

@@ -1,11 +1,13 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { unpackArchive, type UnpackResult } from "./archive.ts";
+import { unpackArchive, unpackTarget, type UnpackResult } from "./archive.ts";
 import { ENGINE_VERSION } from "./assign.ts";
-import { incomeFor, loadConfig, loadIncome, loadIncomeConfig, rulesDir } from "./config.ts";
+import { incomeFor, isDirectory, loadConfig, loadIncome, loadIncomeConfig, rulesDir, rulesFilesIn } from "./config.ts";
 import { Resolver, type ResolveContext } from "./resolver.ts";
-import { readSidecar, summarize, writeRoot, type SidecarSummary } from "./sidecar.ts";
-import { CLI_VERSION, type IncomeFolder, type JsonError, type Sidecar } from "./types.ts";
+import { lockedError } from "./lock.ts";
+import { readSidecar, recordFilesChanged, summarize, writeRootLocked, type SidecarSummary } from "./sidecar.ts";
+import { statusContext } from "./summary.ts";
+import { CLI_VERSION, type IncomeFolder, type JsonError, type NoRulesError, type Sidecar } from "./types.ts";
 import { ARCHIVE_EXTS, ext, isSidecarName, walkDirs } from "./util.ts";
 import { codePageName, type CodePage, type CodePageBy } from "./zipnames.ts";
 
@@ -71,6 +73,23 @@ export interface ScanBlock {
   archives: ScanArchive[];
   written: WrittenRoot[];
   kept: string[];
+  /** Doc 03 v1.3 "Scan budget": the archives this scan did not start (absolute paths), `[]` when none. */
+  deferred: string[];
+}
+
+/**
+ * Doc 03 v1.3 "Scan budget": once a scan has run this long it starts no new
+ * unpack. The archives left are listed in `deferred` and the next scan
+ * continues with them. The consumer's 15-minute cap stays the backstop.
+ */
+export const SCAN_UNPACK_BUDGET_MS = 10 * 60 * 1000;
+
+/** Test seams of cmdScan. */
+export interface ScanDeps {
+  /** Overrides SCAN_UNPACK_BUDGET_MS. */
+  budgetMs?: number;
+  /** A clock in milliseconds; defaults to Date.now. */
+  now?: () => number;
 }
 
 export interface CommonOpts {
@@ -96,15 +115,31 @@ function fail(code: string, msg: string, path: string | null = null): CommandRes
   return { data: null, errors: [{ code, msg, path }], exitCode: 2 };
 }
 
+/** `E_NO_RULES`, for every command that reports it: the rules folder in use and what is in it (doc 03). */
+export function noRules(msg: string): CommandResult<null> {
+  const path = rulesDir();
+  const error: NoRulesError = {
+    code: "E_NO_RULES",
+    msg: path === null ? `${msg}: no rules folder is configured (INTAKE_RULES_DIR or ~/.config/intake/config.toml)` : msg,
+    path,
+    path_exists: path !== null && isDirectory(path),
+    found: rulesFilesIn(path),
+  };
+  return { data: null, errors: [error], exitCode: 2 };
+}
+
 /**
  * Resolve `target` and write its sidecars (unless --dry-run). With --force, a
  * root whose status forbids a rebuild (doc 03: placing, placed, gc_done) keeps
  * its sidecar untouched and comes back as an E_BAD_STATUS error carrying the
- * root dir as `path`; `verb` names the command in that message.
+ * root dir as `path`; `verb` names the command in that message. For `scan`
+ * (doc 03 v1.3 "A new root that grew") a grown `new` root is rebuilt and
+ * listed in `written`, or kept and flagged `files_changed`.
  */
 async function resolveInto(
   target: string,
   income: IncomeFolder | null,
+  allIncome: readonly IncomeFolder[],
   archiveCodePages: readonly CodePage[],
   opts: CommonOpts,
   verb: string,
@@ -112,21 +147,52 @@ async function resolveInto(
   const ctx: ResolveContext = {
     config: loadConfig(),
     income: income ? { name: income.name, source_type: income.source_type, root: income.path } : null,
+    incomeRoots: allIncome.map((i) => i.path),
+    refreshGrown: verb === "scan",
     archiveCodePages,
     force: opts.force,
     now: () => new Date(),
   };
-  const { roots, kept, blocked } = await new Resolver(ctx).resolveTree(target);
+  const { roots, kept, blocked, filesChanged } = await new Resolver(ctx).resolveTree(target);
   const errors: JsonError[] = blocked.map((b) => ({
     code: "E_BAD_STATUS", msg: `cannot ${verb} --force from status ${b.status}`, path: b.dir,
   }));
+  // scan: kept `new` roots whose files changed get needs_review and the
+  // files_changed record (or lose the record when the files match again).
+  // They stay in `kept`. A dry run writes nothing.
+  if (!opts.dryRun) {
+    for (const change of filesChanged) {
+      const out = recordFilesChanged(change, verb);
+      if ("locked" in out) errors.push(lockedError(change.dir, out.locked));
+    }
+  }
   const written: WrittenRoot[] = [];
+  const ours = new Set<string>(); // sidecar paths this run wrote
   for (const root of roots) {
     let sidecarPath = join(root.dir, root.sidecarName);
-    if (!opts.dryRun) sidecarPath = writeRoot(root).path;
+    let id = root.sidecar.id;
+    if (!opts.dryRun) {
+      // Under the root's lock (sidecar.ts writeRootLocked); a dry run takes none.
+      const out = writeRootLocked(root, verb, opts.force, ours);
+      if ("locked" in out) {
+        errors.push(lockedError(root.dir, out.locked));
+        continue;
+      }
+      if ("blocked" in out) {
+        errors.push({ code: "E_BAD_STATUS", msg: `cannot ${verb} --force from status ${out.blocked}`, path: root.dir });
+        continue;
+      }
+      if ("kept" in out) {
+        if (!kept.includes(root.dir)) kept.push(root.dir);
+        continue;
+      }
+      sidecarPath = out.written.path;
+      id = out.written.id; // a rebuild keeps the existing id
+      ours.add(sidecarPath);
+    }
     const s = root.sidecar;
     written.push({
-      id: s.id,
+      id,
       root_path: root.dir,
       sidecar_path: sidecarPath,
       status: s.status,
@@ -150,7 +216,7 @@ export async function cmdResolve(args: string[], opts: CommonOpts): Promise<Comm
     return fail("E_NOT_FOUND", "not a directory", target);
   const config = loadIncomeConfig();
   const income = incomeFor(target, config.income);
-  const { written, kept, errors } = await resolveInto(target, income, config.archiveCodePages, opts, "resolve");
+  const { written, kept, errors } = await resolveInto(target, income, config.income, config.archiveCodePages, opts, "resolve");
   const data: ResolveData = { target, dry_run: opts.dryRun, written, kept };
   // Doc 03 legal source statuses: refused roots are errors, the rest proceed
   // (exit 1 when some root was written, 2 when none was).
@@ -167,10 +233,17 @@ function findArchives(root: string): string[] {
   return out.sort();
 }
 
-export async function cmdScan(args: string[], opts: CommonOpts & { all: boolean }): Promise<CommandResult<ScanBlock[] | null>> {
+export async function cmdScan(
+  args: string[],
+  opts: CommonOpts & { all: boolean },
+  deps: ScanDeps = {},
+): Promise<CommandResult<ScanBlock[] | null>> {
+  const now = deps.now ?? Date.now;
+  const started = now();
+  const budgetMs = deps.budgetMs ?? SCAN_UNPACK_BUDGET_MS;
   const { income, archiveCodePages } = loadIncomeConfig();
   if (income.length === 0)
-    return fail("E_NO_RULES", `no income folders configured (rules dir: ${rulesDir() ?? "not found"})`);
+    return noRules("no income folders configured");
 
   let targets: IncomeFolder[];
   if (opts.all) {
@@ -191,7 +264,15 @@ export async function cmdScan(args: string[], opts: CommonOpts & { all: boolean 
       continue;
     }
     const archives: UnpackResult[] = [];
+    const deferred: string[] = [];
     for (const arc of findArchives(inc.path)) {
+      // The budget spans the whole run (every income of --all). An archive
+      // already unpacked starts no unpack, so it is listed as before; one
+      // not started is left for the next scan, and has no roots this run.
+      if (!existsSync(unpackTarget(arc)) && now() - started >= budgetMs) {
+        deferred.push(arc);
+        continue;
+      }
       const r = await unpackArchive(arc, opts.dryRun, { codePages: archiveCodePages });
       archives.push(r);
       if (r.action === "failed")
@@ -199,7 +280,7 @@ export async function cmdScan(args: string[], opts: CommonOpts & { all: boolean 
       if (r.action === "tool_missing")
         errors.push({ code: "E_ARCHIVE_TOOL", msg: r.error ?? "tool missing", path: r.archive });
     }
-    const resolved = await resolveInto(inc.path, inc, archiveCodePages, opts, "scan");
+    const resolved = await resolveInto(inc.path, inc, income, archiveCodePages, opts, "scan");
     errors.push(...resolved.errors);
     const { written, kept } = resolved;
     data.push({
@@ -214,6 +295,7 @@ export async function cmdScan(args: string[], opts: CommonOpts & { all: boolean 
       })),
       written,
       kept,
+      deferred,
     });
   }
   return finish(data, errors);
@@ -266,10 +348,11 @@ export function cmdStatus(_args: string[], opts: CommonOpts): CommandResult<Side
   if (filters.errors.length > 0) return { data: null, errors: filters.errors, exitCode: 2 };
   const income = loadIncome();
   if (income.length === 0)
-    return fail("E_NO_RULES", `no income folders configured (rules dir: ${rulesDir() ?? "not found"})`);
+    return noRules("no income folders configured");
 
   const summaries: (SidecarSummary & { _sort: string })[] = [];
   const errors: JsonError[] = [];
+  const ctx = statusContext(); // structure.yaml once per run; it never fails status
   for (const inc of income) {
     if (!existsSync(inc.path)) continue;
     for (const e of walkDirs(inc.path)) {
@@ -287,7 +370,7 @@ export function cmdStatus(_args: string[], opts: CommonOpts): CommandResult<Side
           continue;
         }
         const match = filters.tests.every(([field, v]) => field(sc, e.path) === v);
-        if (match) summaries.push({ ...summarize(sc, e.path), _sort: p });
+        if (match) summaries.push({ ...summarize(sc, e.path, ctx), _sort: p });
       }
     }
   }
@@ -311,7 +394,7 @@ export interface IncomeRow {
 export function cmdIncome(): CommandResult<IncomeRow[] | null> {
   const income = loadIncome();
   if (income.length === 0)
-    return fail("E_NO_RULES", `no income folders configured (rules dir: ${rulesDir() ?? "not found"})`);
+    return noRules("no income folders configured");
   const data = income.map((inc) => {
     let exists = false;
     try {
@@ -329,9 +412,14 @@ export interface VersionData {
   schema: number;
   engine: string;
   commands: string[];
+  features: string[];
 }
 
-/** `commands` is the dispatch table's key list (cli.ts), passed in so the two cannot drift. */
-export function cmdVersion(commands: readonly string[]): CommandResult<VersionData> {
-  return { data: { cli: CLI_VERSION, schema: 1, engine: ENGINE_VERSION, commands: [...commands] }, errors: [], exitCode: 0 };
+/** `commands` is the dispatch table's key list, `features` its FEATURES (cli.ts), passed in so they cannot drift. */
+export function cmdVersion(commands: readonly string[], features: readonly string[]): CommandResult<VersionData> {
+  return {
+    data: { cli: CLI_VERSION, schema: 1, engine: ENGINE_VERSION, commands: [...commands], features: [...features] },
+    errors: [],
+    exitCode: 0,
+  };
 }

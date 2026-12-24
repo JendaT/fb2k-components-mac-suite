@@ -4,7 +4,8 @@
 //
 //  Unit tests for IntakeStatusModel (one record per `status --json` row,
 //  doc 03 v1.2), including the rows of the mock CLI's `default` (contract
-//  v1.2, CLI 0.3.0), `cli-0.2.1` and `no-ranked` scenarios. Synthetic data
+//  v1.2, CLI 0.3.0), `cli-0.2.1`, `no-ranked` and `cli-0.5` (contract v1.3:
+//  placement_blocker, quality, review_signals) scenarios. Synthetic data
 //  only; the mock runs with INTAKE_MOCK_STATE in a fresh temp directory.
 //
 // TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeLog.mm src/Core/IntakeEnvelope.mm
@@ -219,6 +220,42 @@ static void testPathsAndStatuses() {
     CHECK(intakeStatusFromString("") == IntakeStatus::Unknown, "empty is Unknown");
 }
 
+// CLI 0.5.0 (doc 03 v1.3): why a root cannot be placed and why it needs
+// review, all optional.
+static void testReasons() {
+    g_context = "reasons";
+    StatusParseResult r = parse(R"([
+        {"id":"itk_00000001","root_path":"/i/a","status":"resolved","needs_review":true,"placement_blocker":"tier_reject",
+         "quality":{"tier_eligible":"reject","issues":["below_lossy_tolerance"],"summary":"MP3 128 kbps"},
+         "review_signals":["tier_reject","something_new"]},
+        {"id":"itk_00000002","root_path":"/i/b","status":"resolved"},
+        {"id":"itk_00000003","root_path":"/i/c","status":"resolved","placement_blocker":null,"quality":null,"review_signals":null},
+        {"id":"itk_00000004","root_path":"/i/d","status":"resolved","placement_blocker":7,
+         "quality":{"tier_eligible":["hq"],"summary":4},"review_signals":["files_changed",7,null,"","low_confidence"]},
+        {"id":"itk_00000005","root_path":"/i/e","status":"resolved","placement_blocker":"a_later_one","quality":"hq",
+         "review_signals":"files_changed"}
+    ])");
+    CHECK_EQ(r.records.size(), 5, "five records");
+    const IntakeRecord *full = byId(r, "itk_00000001");
+    CHECK(full && full->placementBlocker == kBlockerTierReject && full->tierEligible == "reject" &&
+              full->qualitySummary == "MP3 128 kbps" &&
+              full->reviewSignals == std::vector<std::string>({"tier_reject", "something_new"}),
+          "all given; an unknown signal is kept");
+    for (const char *id : {"itk_00000002", "itk_00000003"}) {
+        const IntakeRecord *none = byId(r, id);
+        CHECK(none && none->placementBlocker.empty() && none->tierEligible.empty() && none->qualitySummary.empty() &&
+                  none->reviewSignals.empty(),
+              "absent or null: empty");
+    }
+    const IntakeRecord *odd = byId(r, "itk_00000004");
+    CHECK(odd && odd->placementBlocker.empty() && odd->tierEligible.empty() && odd->qualitySummary.empty() &&
+              odd->reviewSignals == std::vector<std::string>({"files_changed", "low_confidence"}),
+          "other types: empty, and only the usable signals");
+    const IntakeRecord *later = byId(r, "itk_00000005");
+    CHECK(later && later->placementBlocker == "a_later_one" && later->qualitySummary.empty() && later->reviewSignals.empty(),
+          "an unknown blocker is kept as given");
+}
+
 // Records from the mock's `status --json` in `scenario`, or ok=false.
 static StatusParseResult mockStatus(const std::string &scenario, std::string *rootOut = nullptr) {
     std::string state = mock::setupState(scenario);
@@ -302,6 +339,26 @@ static void testMockOld() {
           "no-ranked: ranked Absent");
 }
 
+static void testMock05() {
+    g_context = "mock-cli-0.5";
+    StatusParseResult r = mockStatus("cli-0.5");
+    CHECK(r.ok && r.records.size() == 22 && r.dropped == 0, "cli-0.5 status parses all");
+    const IntakeRecord *low = byId(r, "itk_000a0022");
+    CHECK(low && low->placementBlocker == kBlockerTierReject && low->tierEligible == "reject" &&
+              low->qualitySummary == "MP3 128 kbps, below the lossy tolerance",
+          "the album of too low a quality");
+    const IntakeRecord *none = byId(r, "itk_000a0020");
+    CHECK(none && none->placementBlocker == kBlockerNoCollection && !none->hasProposal, "no collection, no proposal");
+    const IntakeRecord *flagged = byId(r, "itk_000a0025");
+    CHECK(flagged && flagged->needsReview && flagged->placementBlocker.empty() &&
+              flagged->reviewSignals == std::vector<std::string>({"files_changed", "low_confidence"}),
+          "the flagged new root");
+    StatusParseResult old = mockStatus("tags");
+    bool any = false;
+    for (const IntakeRecord &rec : old.records) any = any || !rec.placementBlocker.empty() || !rec.reviewSignals.empty();
+    CHECK(old.ok && !old.records.empty() && !any, "CLI 0.4.0: none");
+}
+
 int main(void) {
     atexit(mock::removeTempRoot);
     setLogBackend(captureLog);
@@ -314,7 +371,9 @@ int main(void) {
         testDataShapes();
         testPathsAndStatuses();
         testMockDefault();
+        testReasons();
         testMockOld();
+        testMock05();
     }
     setLogBackend(nullptr);
     mock::removeTempRoot();

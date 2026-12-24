@@ -5,6 +5,7 @@
 
 #include "IntakeCliRunner.h"
 
+#include "IntakeCliChoice.h"
 #include "IntakeLog.h"
 
 #include <cstdio>
@@ -61,13 +62,34 @@ CliBudgetEvent budgetEventFor(CommandClass commandClass) {
     return commandClass == CommandClass::ExecuteDryRun ? CliBudgetEvent::LaneRelease : CliBudgetEvent::Timeout;
 }
 
+ProcessLimits bootstrapLimits() {
+    ProcessLimits limits;
+    limits.budgetSeconds = 15.0 * 60.0;
+    limits.termGraceSeconds = 10.0;
+    limits.killGraceSeconds = 2.0;
+    limits.hardCapSeconds = 15.0 * 60.0;
+    return limits;
+}
+
+bool commandClassUsesFiles(CommandClass commandClass) {
+    switch (commandClass) {
+        case CommandClass::ReadOnly:
+        case CommandClass::Bootstrap: return false;
+        case CommandClass::Mutating:
+        case CommandClass::ExecuteDryRun:
+        case CommandClass::Detached:
+        case CommandClass::TagWrite: return true;
+    }
+    return true;
+}
+
 bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRequest &request,
                      const CliRunOptions &options, dispatch_queue_t queue,
                      CliBudgetHandler onBudget, CliCompletion completion, std::string *refusal) {
     const CliCommand command = request.command;
     CliInvocation inv = buildInvocation(config, request);
 
-    if (inv.status == BuildStatus::Ok && inv.commandClass != CommandClass::ReadOnly &&
+    if (inv.status == BuildStatus::Ok && commandClassUsesFiles(inv.commandClass) &&
         options.outputDirectory.empty()) {
         inv.status = BuildStatus::Refused;
         inv.message = std::string(cliCommandName(command)) + " needs an output directory";
@@ -115,6 +137,18 @@ bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRe
             spec.output = OutputTarget::Files;
             spec.policy = BudgetPolicy::Unbounded;
             break;
+        case CommandClass::TagWrite:
+            // Never killed (doc 03 v1.3), not even by cancelReadLane(); the
+            // budget is a report only.
+            spec.output = OutputTarget::Files;
+            spec.policy = BudgetPolicy::ReportOnly;
+            break;
+        case CommandClass::Bootstrap:
+            // Killed at its budget and at quit (doc 03 v1.4); the caller
+            // passes bootstrapLimits().
+            spec.output = OutputTarget::Pipes;
+            spec.policy = BudgetPolicy::KillAtBudget;
+            break;
     }
     if (spec.output == OutputTarget::Files) {
         spec.outputDirectory = options.outputDirectory;
@@ -131,6 +165,7 @@ bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRe
 
     const CommandClass cls = inv.commandClass;
     const CliBudgetEvent event = budgetEventFor(cls);
+    const std::string bundledPath = config.cliSource == CliSource::Bundled ? config.cliPath : std::string();
     ProcessBudgetHandler budget = [onBudget, command, event](pid_t) {
         if (event == CliBudgetEvent::LaneRelease) {
             logDebug(std::string(cliCommandName(command)) +
@@ -141,11 +176,13 @@ bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRe
         if (onBudget) onBudget(event);
     };
     runner.start(std::move(spec), queue, options.onSpawn, std::move(budget),
-                 [completion, command, cls](ProcessResult &&process) {
+                 [completion, command, cls, bundledPath](ProcessResult &&process) {
                      CliResult result;
                      result.command = command;
                      result.commandClass = cls;
-                     result.envelope = interpretProcessResult(process);
+                     const std::string why =
+                         bundledPath.empty() ? std::string() : bundledFailureText(process, bundledPath);
+                     result.envelope = why.empty() ? interpretProcessResult(process) : hostNoCli(why);
                      result.process = std::move(process);
                      if (completion) completion(std::move(result));
                  });

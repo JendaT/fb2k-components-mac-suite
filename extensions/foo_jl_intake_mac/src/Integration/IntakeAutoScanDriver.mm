@@ -16,6 +16,7 @@
 #include "IntakeActions.h"
 #include "IntakeMounts.h"
 
+#include "../Core/IntakeAutoScanResult.h"  // the no-progress line
 #include "../Core/IntakeCapabilities.h"
 #include "../Core/IntakeLog.h"
 
@@ -123,10 +124,14 @@ IncomeCheck checkPresence(const AutoScanIncome &income, const std::vector<MountE
 
 void scheduleWakeup(DriverState &d);
 
-// Main: the job on `token` has ended (`how`); the next wakeup follows.
-void endJob(DriverState &d, uint64_t token, const std::string &name, AutoScanExit how) {
-    const AutoScanResult result = d.scheduler.exit(token, how, Clock::now());
-    if (result == AutoScanResult::Disabled) {
+// Main: the job on `token` has ended (`how`; `deferred`: the archives its
+// scan left for the next one); the next wakeup follows.
+void endJob(DriverState &d, uint64_t token, const std::string &name, AutoScanExit how,
+            const std::vector<std::string> &deferred = {}) {
+    const AutoScanResult result = d.scheduler.exit(token, how, Clock::now(), deferred);
+    if (result == AutoScanResult::NoProgress) {
+        logInfo(autoScanNoProgressLine(name, autoScanDeferredKeys(deferred).size()));
+    } else if (result == AutoScanResult::Disabled) {
         logInfo("auto-scan: income " + name +
                 " is not scanned automatically again this session (its scan was stopped at the 15-minute cap)");
     } else if (result == AutoScanResult::Pending && how != AutoScanExit::LaneTaken) {
@@ -138,10 +143,10 @@ void endJob(DriverState &d, uint64_t token, const std::string &name, AutoScanExi
 
 // Main, from IntakeActions: the scan on `token` ended (its lane is free,
 // its line logged, its refresh asked for). Never after on_quit.
-void onScanExit(uint64_t token, const std::string &name, AutoScanExit how) {
+void onScanExit(uint64_t token, const std::string &name, AutoScanExit how, const std::vector<std::string> &deferred) {
     DriverState &d = driver();
     if (d.stopped) return;
-    endJob(d, token, name, how);
+    endJob(d, token, name, how, deferred);
 }
 
 // Main: the presence check of `job` is back.
@@ -161,7 +166,10 @@ void afterPresence(const AutoScanJob &job, IncomePresence presence) {
         endJob(d, token, name, AutoScanExit::Missing);
         return;
     }
-    switch (actionsStartAutoScan(job, [token, name](AutoScanExit how) { onScanExit(token, name, how); })) {
+    const AutoScanDone done = [token, name](AutoScanExit how, const std::vector<std::string> &deferred) {
+        onScanExit(token, name, how, deferred);
+    };
+    switch (actionsStartAutoScan(job, done)) {
         case AutoScanStart::Started:
             // Same main-queue turn as wanted() above, so this holds; the
             // exit comes later, through onScanExit, which reschedules.
@@ -351,6 +359,11 @@ void autoScanSetEnabled(bool enabled) {
         logNotOffered(d);
         scheduleWakeup(d);
     }
+}
+
+bool autoScanWanted(uint64_t token) {
+    const DriverState &d = driver();
+    return !d.stopped && d.scheduler.wanted(token);
 }
 
 uint64_t autoScanMuteGc(const std::vector<std::string> &rootPaths) {

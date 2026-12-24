@@ -14,7 +14,10 @@
 //  income's name as its label, "N new albums" only in a result that found
 //  some, no album detail); the propose after a scan (ScanThenPropose: the
 //  count while running, "Scanned <income>, proposed N albums", no album
-//  detail) and activityAfterScan.
+//  detail) and activityAfterScan. Tag review: the five tag kinds (the
+//  album's label while running, the applied rows in the result, " (N
+//  skipped)", the recover variants by result kind, the failed words, no
+//  album detail, the 30 min deadline).
 //
 
 #import <Foundation/Foundation.h>
@@ -86,6 +89,10 @@ static void testKeys() {
     CHECK(!activityKindFor(CliCommand::Status, false, k) && !activityKindFor(CliCommand::Version, false, k) &&
               !activityKindFor(CliCommand::Collections, false, k) && !activityKindFor(CliCommand::Income, false, k),
           "read-only commands are no entries");
+    CHECK(activityKindFor(CliCommand::Bootstrap, false, k) && k == ActivityKind::BuildMaps, "bootstrap: BuildMaps");
+    CHECK(!activityKindFor(CliCommand::Init, false, k) && !activityKindFor(CliCommand::Init, true, k) &&
+              !activityKindFor(CliCommand::Doctor, false, k),
+          "init and doctor are no entries");
 }
 
 static void testRunningTexts() {
@@ -107,6 +114,9 @@ static void testRunningTexts() {
     CHECK(runningText(ActivityKind::Gc, 3, album) == "Deleting local copies of 3 albums" + kDots, "gc");
     CHECK(runningText(ActivityKind::DeleteCensus, 2, album) == "Counting playlist rows for 2 albums" + kDots,
           "delete census");
+    CHECK(runningText(ActivityKind::DeleteCheck, 3, album) == "Checking what Delete removes for 3 albums" + kDots &&
+              runningText(ActivityKind::DeleteCheck, 1, album) == "Checking what Delete removes for " + album + kDots,
+          "delete check (CLI 0.5.0)");
     CHECK(runningText(ActivityKind::Swap, 12, "") == "Swapping 12 playlist rows" + kDots, "swap counts rows");
     CHECK(runningText(ActivityKind::Swap, 1, album) == "Swapping 1 playlist row" + kDots,
           "swap of one row: never a label");
@@ -115,6 +125,8 @@ static void testRunningTexts() {
           "scan: never a count while running");
     CHECK(runningText(ActivityKind::ScanThenPropose, 2, "local") == "Proposing 2 albums" + kDots,
           "the propose after a scan");
+    CHECK(runningText(ActivityKind::BuildMaps, 0, "") == "Building collection maps" + kDots,
+          "the map build: no count, no label");
     CHECK(runningText(ActivityKind::ScanThenPropose, 1, "local") == "Proposing 1 album" + kDots,
           "the propose after a scan, one: the count (its label is the income)");
 
@@ -144,7 +156,15 @@ static void testResultTexts() {
     CHECK(resultText(ActivityKind::Resume, 2, album, ok) == "Resumed placement of 2 albums", "resumed");
     CHECK(resultText(ActivityKind::Gc, 3, album, ok) == "Deleted local copies of 3 albums", "deleted");
     CHECK(resultText(ActivityKind::DeleteCensus, 3, album, ok) == "Counted playlist rows for 3 albums", "counted");
+    CHECK(resultText(ActivityKind::DeleteCheck, 3, album, ok) == "Checked what Delete removes for 3 albums",
+          "delete checked");
     CHECK(resultText(ActivityKind::Swap, 12, "", ok) == "Swapped 12 playlist rows", "swapped");
+    CHECK(resultText(ActivityKind::BuildMaps, 23, "", ok) == "Built collection maps: 23 collections",
+          "maps built: the collections");
+    CHECK(resultText(ActivityKind::BuildMaps, 1, "", ok) == "Built collection maps: 1 collection", "one collection");
+    CHECK(resultText(ActivityKind::BuildMaps, 0, "", failed("E_IO: 3 library folders could not be read")) ==
+              "Map build failed: E_IO: 3 library folders could not be read",
+          "map build failed");
     CHECK(resultText(ActivityKind::Scan, 0, "local", ok) == "Scanned local", "scanned, nothing new (or unknown)");
     CHECK(resultText(ActivityKind::ScanThenPropose, 2, "local", ok) == "Scanned local, proposed 2 albums",
           "scanned and proposed");
@@ -163,6 +183,8 @@ static void testResultTexts() {
     CHECK(resultText(ActivityKind::Resume, 2, album, failed("x")) == "Resume failed: x", "resume failed");
     CHECK(resultText(ActivityKind::Gc, 2, album, failed("x")) == "Delete failed: x", "delete failed");
     CHECK(resultText(ActivityKind::DeleteCensus, 2, album, failed("x")) == "Row count failed: x", "count failed");
+    CHECK(resultText(ActivityKind::DeleteCheck, 2, album, failed("x")) == "Delete check failed: x",
+          "delete check failed");
     CHECK(resultText(ActivityKind::Swap, 2, "", failed("")) == "Swap failed", "failed without a reason");
     CHECK(resultText(ActivityKind::Scan, 0, "local", failed("E_NOT_FOUND: income path missing: local")) ==
               "Scan failed: E_NOT_FOUND: income path missing: local",
@@ -763,6 +785,35 @@ static void testAfterScan() {
     CHECK(lineText(n, 10) == "Propose failed: not started", "the propose's words, not the scan's");
 }
 
+// CLI 0.5.0: what a scan rebuilt, and the archives it left.
+static void testScanFound() {
+    g_context = "scan-found";
+    auto scanned = [](ActivityKind kind, size_t count, size_t updated, size_t left) {
+        ActivityResult r;
+        r.updated = updated;
+        r.archivesLeft = left;
+        return resultText(kind, count, "uat", r);
+    };
+    CHECK(scanned(ActivityKind::Scan, 3, 0, 2) == "Scanned uat: 3 new albums, 2 archives left", "new and left");
+    CHECK(scanned(ActivityKind::Scan, 1, 1, 0) == "Scanned uat: 1 new album, 1 updated", "new and updated");
+    CHECK(scanned(ActivityKind::Scan, 0, 2, 0) == "Scanned uat: 2 albums updated", "only updated: with a noun");
+    CHECK(scanned(ActivityKind::Scan, 0, 0, 1) == "Scanned uat: 1 archive left", "only left");
+    CHECK(scanned(ActivityKind::Scan, 1, 2, 3) == "Scanned uat: 1 new album, 2 updated, 3 archives left", "all three");
+    CHECK(scanned(ActivityKind::ScanThenPropose, 2, 1, 2) == "Scanned uat, proposed 2 albums, 1 updated, 2 archives left",
+          "after the propose");
+    CHECK(scanned(ActivityKind::Propose, 2, 1, 2) == "Proposed 2 albums", "no other kind shows them");
+
+    ActivityResult scan;
+    scan.updated = 1;
+    scan.archivesLeft = 2;
+    ActivityResult r = activityAfterScan(scan, ActivityResult());
+    CHECK(r.succeeded && r.updated == 1 && r.archivesLeft == 2, "folded into the propose's result");
+    const ActivityResult fail = failed("1 of 2 albums");
+    CHECK(resultText(ActivityKind::ScanThenPropose, 2, "uat", activityAfterScan(scan, fail)) ==
+              "Propose failed: 1 of 2 albums",
+          "a failed propose: its reason alone");
+}
+
 // The Delete flow's census (review finding: it always ended succeeded).
 static void testReadsResult() {
     g_context = "reads-result";
@@ -790,8 +841,74 @@ static void testReadsResult() {
     CHECK(m.line(50)->icon == ActivityIcon::Cross, "with the cross");
 }
 
+// Tag plan "Status bar": the tag kinds.
+static void testTagKinds() {
+    g_context = "tag-kinds";
+    const std::string album = "Fixture Artist" + kDash + "Fixture Album";
+    CHECK(runningText(ActivityKind::TagStore, 1, album) == "Storing tag picks for " + album + kDots, "storing");
+    CHECK(runningText(ActivityKind::TagWrite, 1, album) == "Writing tags of " + album + kDots, "writing");
+    CHECK(runningText(ActivityKind::TagUndo, 1, album) == "Undoing tag changes on " + album + kDots, "undoing");
+    CHECK(runningText(ActivityKind::TagClear, 1, album) == "Clearing tag picks for " + album + kDots, "clearing");
+    CHECK(runningText(ActivityKind::TagRecover, 1, album) == "Finishing the interrupted tag write on " + album + kDots,
+          "finishing");
+
+    auto done = [&album](ActivityKind kind, size_t rows, ActivityResult r) {
+        ActivityModel m;
+        m.begin("k", kind, 1, album, 0);
+        m.end("k", r, 5, rows);
+        return lineText(m, 5);
+    };
+    const ActivityResult ok;
+    CHECK(done(ActivityKind::TagStore, 12, ok) == "Stored 12 tag picks for " + album, "stored");
+    CHECK(done(ActivityKind::TagStore, 1, ok) == "Stored 1 tag pick for " + album, "stored one");
+    CHECK(done(ActivityKind::TagWrite, 12, ok) == "Wrote 12 tag changes to " + album, "wrote");
+    CHECK(done(ActivityKind::TagUndo, 12, ok) == "Undid 12 tag changes on " + album, "undid");
+    CHECK(done(ActivityKind::TagClear, 0, ok) == "Cleared tag picks for " + album, "cleared");
+    CHECK(done(ActivityKind::TagRecover, 3, ok) == "Finished the interrupted tag write on " + album, "finished");
+    ActivityResult rolled;
+    rolled.kind = ActivityKind::TagRecoverRolledBack;
+    CHECK(done(ActivityKind::TagRecover, 3, rolled) == "Rolled back the interrupted tag write on " + album, "rolled back");
+    ActivityResult nothing;
+    nothing.kind = ActivityKind::TagRecoverNothing;
+    CHECK(done(ActivityKind::TagRecover, 0, nothing) == "Nothing to finish on " + album, "nothing owed");
+    ActivityResult partial;
+    partial.skipped = 2;
+    CHECK(done(ActivityKind::TagWrite, 10, partial) == "Wrote 10 tag changes to " + album + " (2 skipped)",
+          "a partial apply");
+
+    CHECK(done(ActivityKind::TagWrite, 0, failed("nothing to change")) == "Tag write failed: nothing to change",
+          "tag write failed");
+    CHECK(done(ActivityKind::TagStore, 0, failed("nothing to change")) == "Tag store failed: nothing to change",
+          "tag store failed");
+    CHECK(done(ActivityKind::TagUndo, 0, failed("x")) == "Tag undo failed: x", "undo failed");
+    CHECK(done(ActivityKind::TagClear, 0, failed("x")) == "Clear failed: x", "clear failed");
+    CHECK(done(ActivityKind::TagRecover, 0, failed("x")) == "Recovery failed: x", "recovery failed");
+    ActivityResult failedPartial = failed("x");
+    failedPartial.skipped = 2;
+    CHECK(done(ActivityKind::TagWrite, 0, failedPartial) == "Tag write failed: x", "no skipped count when it failed");
+
+    // No album detail: the label is in the title, the count is rows.
+    ActivityModel m;
+    m.begin("k", ActivityKind::TagWrite, 1, album, 0);
+    std::vector<ActivityItem> items = m.items(0);
+    CHECK(items.size() == 1 && items[0].detail.empty(), "running: no album detail");
+    m.end("k", ok, 1, 7);
+    items = m.items(1);
+    CHECK(items.size() == 1 && items[0].title == "Wrote 7 tag changes to " + album && items[0].detail.empty(),
+          "result: no album detail");
+
+    // The 30 min deadline: the entry ends failed, the call goes on.
+    ActivityModel d;
+    d.begin("w", ActivityKind::TagWrite, 1, album, 0);
+    d.deadline("w", 30 * 60 * 1000, failed("no answer within 30 min"));
+    d.prune(30 * 60 * 1000);
+    CHECK(lineText(d, 30 * 60 * 1000) == "Tag write failed: no answer within 30 min", "the deadline's result");
+    CHECK(!d.end("w", ok, 30 * 60 * 1000 + 5, 3), "an end after it is ignored");
+}
+
 int main() {
     @autoreleasepool {
+        testTagKinds();
         testKeys();
         testRunningTexts();
         testResultTexts();
@@ -807,6 +924,7 @@ int main() {
         testDeadline();
         testAfterAssign();
         testAfterScan();
+        testScanFound();
         testReadsResult();
     }
     TEST_MAIN_END();

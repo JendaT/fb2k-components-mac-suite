@@ -24,10 +24,9 @@
 //      sidecar files[] read afresh (IntakeSwapPlanner readPlacedRootFiles;
 //      a read whose errno says the share is gone ends the reads), each row
 //      planned (planSwap: its files[] entry, shadows and unlisted files
-//      skipped, target_path + "/" + files[].path, the prefix pair; a target
-//      outside a usable pair is used as is, logged at Debug), then the
-//      library file stat'ed: the planned spelling first, then the other
-//      Unicode form (SMB names may be NFD while sidecar paths are NFC),
+//      skipped, target_path + "/" + files[].path), then the library file
+//      stat'ed: the planned spelling first, then the other Unicode form
+//      (SMB names may be NFD while sidecar paths are NFC),
 //      under each mount of the share in turn (aliasMountPaths), the first
 //      regular file found; then that spelling under every other mount of
 //      the share is stat'ed too, and only the mounts where it exists stay
@@ -160,7 +159,7 @@ IncomeRowCensus incomeRowCensus(const std::unordered_set<std::string> &rootIds, 
 // quit started, no row). `done` runs once on the main thread after the
 // console line, never after on_quit.
 bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const IntakeView> view,
-               LibraryPrefix prefix, std::function<void(const SwapResult &result)> done, std::string &why);
+               std::function<void(const SwapResult &result)> done, std::string &why);
 
 // A swap is running (its queue part or its apply).
 bool swapRunning();

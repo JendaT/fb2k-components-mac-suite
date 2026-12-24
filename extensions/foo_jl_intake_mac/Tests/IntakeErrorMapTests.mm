@@ -86,6 +86,28 @@ int main(void) {
         CHECK_EQ(lockPerCommand, (int)(sizeof lockCommands / sizeof lockCommands[0]),
                  "E_LOCKED on any command: per command, never inert");
 
+        // doc 03 v1.3 (004.22): E_BAD_RULES makes the view inert only from
+        // version or status (a broken income.yaml); from tags (a broken
+        // artist spelling list) it is that window's error.
+        CHECK(intake::errorScope(CliCommand::Version, "E_BAD_RULES") == ErrorScope::ProviderInert &&
+                  intake::errorScope(CliCommand::Status, "E_BAD_RULES") == ErrorScope::ProviderInert,
+              "E_BAD_RULES on version/status: provider inert");
+        CHECK(intake::errorScope(CliCommand::Tags, "E_BAD_RULES") == ErrorScope::PerCommand &&
+                  intake::errorScope(CliCommand::TagApply, "E_BAD_RULES") == ErrorScope::PerCommand &&
+                  intake::errorScope(CliCommand::Propose, "E_BAD_RULES") == ErrorScope::PerCommand,
+              "E_BAD_RULES on tags, tag-apply, propose: per command");
+        const char *tagCodes[] = {"E_NO_CLI", "E_CLI_TIMEOUT", "E_NO_RULES", "E_TAG_WRITER", "E_TAG_CONFLICT",
+                                  "E_UNDO_CONFLICT", "E_NO_CHANGES", "E_NOT_FOUND_OFFLINE", "E_LOCKED"};
+        int tagPerCommand = 0;
+        for (const char *code : tagCodes) {
+            if (intake::errorScope(CliCommand::Tags, code) == ErrorScope::PerCommand &&
+                intake::errorScope(CliCommand::TagApply, code) == ErrorScope::PerCommand) {
+                tagPerCommand++;
+            }
+        }
+        CHECK_EQ(tagPerCommand, (int)(sizeof tagCodes / sizeof tagCodes[0]),
+                 "every error of a tag command is per command (a tag window never makes the view inert)");
+
         // --- result scope ---
         g_context = "result-scope";
         intake::EnvelopeResult partial;
@@ -140,6 +162,17 @@ int main(void) {
                   std::string("Album busy: ") + lockMsg + " (/income/dump/Fixture Album)",
               "E_LOCKED with its root dir: the path appended");
         CHECK(intake::renderError(err("E_LOCKED")) == "Album busy", "E_LOCKED without msg: the phrase");
+        // Amendment 004's codes.
+        CHECK(intake::knownErrorText("E_TAG_WRITER") == std::string("Tag helper failed") &&
+                  intake::knownErrorText("E_TAG_CONFLICT") == std::string("Tags changed meanwhile") &&
+                  intake::knownErrorText("E_UNDO_CONFLICT") == std::string("Tags changed since that write") &&
+                  intake::knownErrorText("E_NO_CHANGES") == std::string("Nothing to change") &&
+                  intake::knownErrorText("E_NOT_FOUND_OFFLINE") == std::string("Not found offline") &&
+                  intake::knownErrorText("E_BAD_RULES") == std::string("Rules file unusable"),
+              "the tag codes and E_BAD_RULES have their phrases");
+        CHECK(intake::renderError(err("E_BAD_RULES", "artist-spelling.yaml: not a map", "/rules/artist-spelling.yaml")) ==
+                  "Rules file unusable: artist-spelling.yaml: not a map (/rules/artist-spelling.yaml)",
+              "E_BAD_RULES: phrase, msg, path"); 
         CHECK(intake::renderError(err("E_MOCK_UNKNOWN_CODE", "mock: an error code no consumer knows", "/r")) ==
                   "mock: an error code no consumer knows (/r)",
               "unknown code: rendered from msg and path");

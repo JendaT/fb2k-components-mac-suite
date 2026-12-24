@@ -12,6 +12,8 @@
 
 namespace intake {
 
+const char *const kOneAlbumSuffix = " (one album at a time)";
+
 namespace {
 
 const char *const kEllipsis = "\xE2\x80\xA6";  // U+2026
@@ -30,11 +32,20 @@ bool targetNotNull(const IntakeRecord &r) {
 }
 
 // Why a busy lane disables the mutating items, when the menu names it.
-const char *laneBusySuffix(const ActionContext &c) {
+std::string laneBusySuffix(const ActionContext &c) {
     if (!c.laneBusy) return "";
     if (c.executeRunning) return " (execute running)";
     if (c.scanRunning) return " (scan running)";
+    if (c.bootstrapRunning) return " (building collection maps)";
+    if (c.tagWriteRunning) {
+        if (c.stuckTagWritePid > 0) return " (tag write running 30+ min, pid " + std::to_string(c.stuckTagWritePid) + ")";
+        return " (tag write running)";
+    }
     return "";
+}
+
+bool reviewableBeforePlacement(IntakeStatus s) {
+    return s == IntakeStatus::Resolved || s == IntakeStatus::Proposed || s == IntakeStatus::Approved;
 }
 
 bool hasLiveRun(const ActionContext &c, const std::string &id) {
@@ -45,7 +56,7 @@ bool hasLiveRun(const ActionContext &c, const std::string &id) {
 const IntakeAction kOrder[] = {
     IntakeAction::Propose, IntakeAction::AssignTo, IntakeAction::AssignOther, IntakeAction::Approve,
     IntakeAction::Reject,  IntakeAction::Execute,  IntakeAction::Resume,      IntakeAction::Swap,
-    IntakeAction::DeleteLocal,
+    IntakeAction::DeleteLocal, IntakeAction::ReviewTags, IntakeAction::EditLibraryTags,
 };
 
 bool exposes(const std::vector<IntakeAction> &exposed, IntakeAction a) {
@@ -80,13 +91,27 @@ const char *actionName(IntakeAction action) {
         case IntakeAction::Resume: return "resume";
         case IntakeAction::Swap: return "swap";
         case IntakeAction::DeleteLocal: return "delete-local";
+        case IntakeAction::ReviewTags: return "review-tags";
+        case IntakeAction::EditLibraryTags: return "edit-library-tags";
+        case IntakeAction::FindIntakeRecord: return "find-intake-record";
         case IntakeAction::Refresh: return "refresh";
     }
     return "unknown";
 }
 
 bool actionIsMutating(IntakeAction action) {
-    return action != IntakeAction::Swap && action != IntakeAction::Refresh;
+    switch (action) {
+        case IntakeAction::Swap:
+        case IntakeAction::ReviewTags:
+        case IntakeAction::EditLibraryTags:
+        case IntakeAction::FindIntakeRecord:
+        case IntakeAction::Refresh: return false;
+        default: return true;
+    }
+}
+
+bool cliHasTagCommands(const CliVersionInfo &cli) {
+    return cliSupportsCommand(cli, CliCommand::Tags) && cliSupportsCommand(cli, CliCommand::TagApply);
 }
 
 bool actionCommand(IntakeAction action, CliCommand &out) {
@@ -100,6 +125,9 @@ bool actionCommand(IntakeAction action, CliCommand &out) {
         case IntakeAction::Resume: out = CliCommand::Resume; return true;
         case IntakeAction::DeleteLocal: out = CliCommand::Gc; return true;
         case IntakeAction::Swap:
+        case IntakeAction::ReviewTags:
+        case IntakeAction::EditLibraryTags:
+        case IntakeAction::FindIntakeRecord:
         case IntakeAction::Refresh: return false;
     }
     return false;
@@ -116,6 +144,9 @@ std::string actionBaseTitle(IntakeAction action, const std::string &collection) 
         case IntakeAction::Resume: return "Resume placement";
         case IntakeAction::Swap: return "Swap to library paths";
         case IntakeAction::DeleteLocal: return "Delete local copy";
+        case IntakeAction::ReviewTags: return "Review tags";
+        case IntakeAction::EditLibraryTags: return "Edit library tags";
+        case IntakeAction::FindIntakeRecord: return "Find intake record for this folder";
         case IntakeAction::Refresh: return "Refresh intake status";
     }
     return std::string();
@@ -127,6 +158,9 @@ bool actionAsksFirst(IntakeAction action, const ActionContext &context) {
         case IntakeAction::Execute: return true;
         case IntakeAction::Reject: return context.confirmReject;
         case IntakeAction::DeleteLocal: return context.confirmGc;
+        case IntakeAction::ReviewTags:
+        case IntakeAction::EditLibraryTags:
+        case IntakeAction::FindIntakeRecord: return true;
         default: return false;
     }
 }
@@ -135,7 +169,8 @@ const std::vector<IntakeAction> &menuActions() {
     static const std::vector<IntakeAction> actions = {
         IntakeAction::Propose, IntakeAction::AssignTo, IntakeAction::AssignOther, IntakeAction::Approve,
         IntakeAction::Reject,  IntakeAction::Execute,  IntakeAction::Resume,      IntakeAction::Swap,
-        IntakeAction::DeleteLocal, IntakeAction::Refresh};
+        IntakeAction::DeleteLocal, IntakeAction::ReviewTags, IntakeAction::EditLibraryTags,
+        IntakeAction::FindIntakeRecord, IntakeAction::Refresh};
     return actions;
 }
 
@@ -145,14 +180,20 @@ const std::vector<IntakeAction> &b6Actions() {
     return actions;
 }
 
+// CLI 0.5.0: no library folder takes an album of this quality, whatever the
+// collection (assign targets music.<tier_eligible>).
+static bool qualityTooLow(const IntakeRecord &r, const ActionContext &c) {
+    return r.placementBlocker == kBlockerTierReject && cliReportsBlockers(c.cli);
+}
+
 bool rootQualifies(IntakeAction action, const IntakeRecord &r, const ActionContext &c) {
     switch (action) {
         case IntakeAction::Propose:
-            return r.status == IntakeStatus::Resolved;
+            return r.status == IntakeStatus::Resolved && !qualityTooLow(r, c);
         case IntakeAction::AssignTo:
-            return assignable(r.status) && !assignAlternates(r, 1).empty();
+            return assignable(r.status) && !qualityTooLow(r, c) && !assignAlternates(r, 1).empty();
         case IntakeAction::AssignOther:
-            return assignable(r.status);
+            return assignable(r.status) && !qualityTooLow(r, c);
         case IntakeAction::Approve:
             return r.status == IntakeStatus::Proposed && targetNotNull(r);
         case IntakeAction::Reject:
@@ -165,6 +206,16 @@ bool rootQualifies(IntakeAction action, const IntakeRecord &r, const ActionConte
         case IntakeAction::Swap:
         case IntakeAction::DeleteLocal:
             return r.status == IntakeStatus::Placed && r.hasPlaced && r.placedVerified;
+        case IntakeAction::ReviewTags:
+            return reviewableBeforePlacement(r.status) && cliHasTagCommands(c.cli);
+        case IntakeAction::EditLibraryTags:
+            // gc_done: through its tombstone in the library index (tag plan
+            // step 7); the CLI finds the id in the journal.
+            return ((r.status == IntakeStatus::Placed && r.hasPlaced && r.placedVerified) ||
+                    (r.status == IntakeStatus::GcDone && r.hasPlaced)) &&
+                   cliHasTagCommands(c.cli);
+        case IntakeAction::FindIntakeRecord:
+            return false;
         case IntakeAction::Refresh:
             return true;
     }
@@ -234,7 +285,7 @@ std::vector<const IntakeRecord *> libraryOnlyRoots(const std::vector<const Intak
 
 ActionTable buildActionTable(const std::vector<const IntakeRecord *> &roots, const ActionContext &c,
                              const std::vector<IntakeAction> &exposed,
-                             const std::vector<const IntakeRecord *> &libraryRoots) {
+                             const std::vector<const IntakeRecord *> &libraryRoots, const std::string &recordFolder) {
     ActionTable table;
     if (!c.cliConfigured) return table;
     const size_t m = roots.size() + libraryRoots.size();
@@ -269,19 +320,34 @@ ActionTable buildActionTable(const std::vector<const IntakeRecord *> &roots, con
                 continue;
             }
 
+            const bool tagItem = action == IntakeAction::ReviewTags || action == IntakeAction::EditLibraryTags;
+            if (tagItem && !cliHasTagCommands(c.cli)) continue;
+
             ActionEntry e;
             e.action = action;
             e.title = actionBaseTitle(action);
             for (const IntakeRecord *r : roots) {
                 if (rootQualifies(action, *r, c)) e.roots.push_back(actionRootFor(*r));
             }
-            // Rows already swapped to their library copies: Delete only.
-            if (action == IntakeAction::DeleteLocal) {
+            // Rows already swapped to their library copies (and a gc_done
+            // root's library rows): Delete local copy… and Edit library
+            // tags… only.
+            if (action == IntakeAction::DeleteLocal || action == IntakeAction::EditLibraryTags) {
                 for (const IntakeRecord *r : libraryRoots) {
                     if (rootQualifies(action, *r, c)) e.roots.push_back(actionRootFor(*r));
                 }
             }
             const size_t n = e.roots.size();
+            if (tagItem) {
+                // Listed only where it applies; one album at a time, never
+                // "(n of m)"; a busy lane leaves it alone (the window reads).
+                if (n == 0) continue;
+                e.enabled = m == 1;
+                if (m > 1) e.title += kOneAlbumSuffix;
+                e.title += kEllipsis;
+                table.entries.push_back(std::move(e));
+                continue;
+            }
             e.enabled = n > 0;
             if (n > 0 && n < m) e.title += " (" + std::to_string(n) + " of " + std::to_string(m) + ")";
             if (actionIsMutating(action) && c.laneBusy) {
@@ -298,6 +364,17 @@ ActionTable buildActionTable(const std::vector<const IntakeRecord *> &roots, con
                                       [](const ActionEntry &e) { return e.action == IntakeAction::AssignOther; });
             if (other != table.entries.end()) std::rotate(table.entries.begin(), other, other + 1);
         }
+    }
+    // A folder that maps to no root (the caller decided: one album folder,
+    // findRecordOffered).
+    if (!c.inert && m == 0 && !recordFolder.empty() && exposes(exposed, IntakeAction::FindIntakeRecord) &&
+        cliHasTagCommands(c.cli)) {
+        ActionEntry e;
+        e.action = IntakeAction::FindIntakeRecord;
+        e.title = actionBaseTitle(e.action) + kEllipsis;
+        e.enabled = true;
+        e.folder = recordFolder;
+        table.entries.push_back(std::move(e));
     }
     if (table.entries.size() >= kMaxActionEntries) table.entries.resize(kMaxActionEntries - 1);
     table.entries.push_back(refreshEntry());

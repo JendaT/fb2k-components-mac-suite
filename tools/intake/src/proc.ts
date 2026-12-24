@@ -1,8 +1,24 @@
 // External tool runs with a hard time limit, in their own process group: the
-// unpack tools (src/archive.ts) and the beets shim (src/providers.ts).
+// unpack tools (src/archive.ts), the beets shim (src/providers.ts) and the
+// tag I/O helper (src/tagio.ts).
 
 /** Signals that end intake while a tool runs; the tool's group goes first. */
 const STOP_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+
+/**
+ * Run `fn` (synchronous) with the stop signals held: one that arrives
+ * meanwhile does not end intake, and is forgotten. For a short write phase
+ * that must finish (doc 03 "Setup commands", Stop signals).
+ */
+export function holdStopSignals<T>(fn: () => T): T {
+  const hold = () => {};
+  for (const s of STOP_SIGNALS) process.on(s, hold);
+  try {
+    return fn();
+  } finally {
+    for (const s of STOP_SIGNALS) process.off(s, hold);
+  }
+}
 
 /** How long a signalled intake waits for the killed tool before it cleans up and ends anyway. */
 const STOP_GRACE_MS = 5000;
@@ -25,6 +41,8 @@ export interface ToolOptions {
   env?: Record<string, string | undefined>;
   /** Runs on a stop signal, before intake re-raises it (see runTool). */
   cleanup?: () => void;
+  /** Written to the tool's stdin, which is then closed. Without it stdin is ignored. */
+  input?: Uint8Array;
 }
 
 /**
@@ -53,8 +71,8 @@ function collect(stream: ReadableStream<Uint8Array>) {
 }
 
 /**
- * Run a tool (stdin ignored, stderr collected, stdout collected with
- * `captureStdout`, else discarded) in its own process group, so a kill
+ * Run a tool (stdin ignored, or fed `input`; stderr collected, stdout
+ * collected with `captureStdout`, else discarded) in its own process group, so a kill
  * reaches every process of it: Homebrew's `7z` is a shell wrapper that runs
  * p7zip as a child, and killing only the wrapper would leave p7zip writing.
  * The group is SIGKILLed when the run exceeds `timeoutMs` (capped at
@@ -75,7 +93,7 @@ function collect(stream: ReadableStream<Uint8Array>) {
  */
 export async function runTool(argv: string[], timeoutMs: number, opts: ToolOptions = {}): Promise<ToolRun> {
   const proc = Bun.spawn(argv, {
-    stdin: "ignore",
+    stdin: opts.input ?? "ignore",
     stdout: opts.captureStdout ? "pipe" : "ignore",
     stderr: "pipe",
     detached: true,

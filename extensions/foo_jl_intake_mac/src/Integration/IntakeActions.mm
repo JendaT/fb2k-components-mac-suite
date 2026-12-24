@@ -20,7 +20,9 @@
 #include "IntakeDecoratorProvider.h"
 #include "IntakeNativePath.h"
 #include "IntakeService.h"
+#include "IntakeSetupFlow.h"
 #include "IntakeSwap.h"
+#include "IntakeTagFlow.h"
 
 #include "../Core/IntakeActionTable.h"
 #include "../Core/IntakeActivity.h"
@@ -39,7 +41,9 @@
 #include "../Core/IntakeMutationResult.h"
 #include "../Core/IntakeProposeChain.h"
 #include "../Core/IntakeRejectReason.h"
+#include "../Core/IntakeSetupModel.h"
 #include "../Core/IntakeSlowVolumeGuard.h"
+#include "../Core/IntakeTagAddress.h"
 #include "../Core/IntakeView.h"
 
 #include <algorithm>
@@ -441,6 +445,9 @@ struct ActionsState {
     // main
     MutationLane lane;
     bool stopped = false;
+    // The setup sheet's hold (actionsSetSetupHold): no automatic scan from
+    // Create until the sheet has closed and no build runs.
+    bool setupHold = false;
     uint32_t menuSerial = 0;
     ActionTable menuTable;
     // The call whose 10 s report put E_CLI_TIMEOUT on its roots (0: none);
@@ -458,7 +465,14 @@ struct ActionsState {
     uint64_t autoScanToken = 0;
     std::string autoScanIncome;
     std::string autoScanIncomePath;
-    std::function<void(AutoScanExit)> autoScanDone;
+    AutoScanDone autoScanDone;
+    // CLI 0.5.0: that run's job (the driver's token, and what the scan
+    // before it left), the view when it started (a written root it holds
+    // was rebuilt), and the archives the scan left, for autoScanDone.
+    uint64_t autoScanJob = 0;
+    std::vector<std::string> autoScanDeferredBefore;
+    std::shared_ptr<const IntakeView> autoScanView;
+    std::vector<std::string> autoScanDeferred;
     // B12: the scan's status-bar result while the propose after it runs on
     // autoScanToken; that propose's end folds it in (activityAfterScan), so
     // a scan with errors never ends with the check icon.
@@ -476,6 +490,9 @@ struct ActionsState {
     // open), or null: at most one.
     std::shared_ptr<ExecuteFlow> executeFlow;
     uint64_t executeSerial = 0;
+    // The Reject… confirmations open now (the other actions that ask first
+    // have a flow: picker, executeFlow, deleteFlow).
+    size_t rejectSheets = 0;
     // B8: the detached runs (own and adopted) and the lane token they hold
     // together (0: none); taken with the first run, released with the last.
     ExecuteTracker tracker;
@@ -485,6 +502,12 @@ struct ActionsState {
     // sheet open, or its swap running), or null: at most one.
     std::shared_ptr<DeleteFlow> deleteFlow;
     uint64_t deleteSerial = 0;
+    // CLI 0.5.0: the confirmation's `gc --dry-run` that is running (its
+    // lane token, 0: none) and the roots it names, until it exits: it can
+    // outlive its flow (it is released at its 10 s report, killed only at
+    // the 15-minute cap). At most one (gcDryRunUse).
+    uint64_t gcDryRunToken = 0;
+    std::shared_ptr<const std::vector<MutationRoot>> gcDryRunRoots;
     // B8: the leftover-run scan (actionsStartRunScan). No mutating call
     // starts before it is done.
     bool runScanStarted = false;
@@ -519,6 +542,10 @@ struct ActionsState {
     uint64_t chainLaneMark = 0;
     bool chainWaitLogged = false;
     bool chainRetryArmed = false;
+    // CLI 0.5.0: the end of the auto-scan's run the chain proposes for,
+    // when that scan left archives for the next one; called when the chain
+    // ends (clearChain), not after on_quit.
+    std::function<void()> chainDone;
 
     // Set once above, then read on the queue.
     dispatch_queue_t queue = nil;
@@ -563,6 +590,9 @@ ActionContext liveContext(const IntakeView *view) {
     c.laneBusy = st.lane.busy() || !st.runScanDone;
     c.executeRunning = st.lane.executeRunning();
     c.scanRunning = st.lane.scanRunning();
+    c.tagWriteRunning = st.lane.tagWriteRunning();
+    c.bootstrapRunning = st.lane.bootstrapRunning();
+    c.stuckTagWritePid = tagFlowStuckPid();
     c.liveRunIds = st.tracker.liveRunIds();
     c.confirmReject = info.confirmReject;
     c.confirmGc = info.confirmGc;
@@ -580,6 +610,8 @@ std::string whyNotStartable() {
     if (st.lane.busy()) {
         if (st.lane.executeRunning()) return "another intake command is still running (execute)";
         if (st.lane.scanRunning()) return "a background scan is running";
+        if (st.lane.tagWriteRunning()) return "a tag write is running";
+        if (st.lane.bootstrapRunning()) return "collection maps are being built";
         return "another intake command is still running";
     }
     return std::string();
@@ -921,10 +953,11 @@ void startOnQueue(uint64_t token, std::shared_ptr<const CliConfig> config, std::
 // finishes without the lane. The status bar has one entry for the whole
 // chain (activityChainKey).
 
-// The lane as the chain may take it: as actionsLaneFree (the caller checks
-// st.stopped): between an execute run's end and its follow-up's gc the
-// lane is free, and a chunk taking it then would make the delete step
-// refuse and keep the local copies.
+// The lane as the chain may take it: actionsLaneFree without the chain
+// itself and without the open confirmations (the caller checks
+// st.stopped): between an execute run's end and its follow-up's gc the lane
+// is free, and a chunk taking it then would make the delete step refuse and
+// keep the local copies.
 bool chainLaneFree() {
     const ActionsState &st = actionsState();
     return st.runScanDone && !st.lane.busy() && st.followUpsUnfinished.empty() && !st.followUpActive;
@@ -937,14 +970,8 @@ std::string chainLaneHolderText() {
     if (!st.lane.busy() && (!st.followUpsUnfinished.empty() || st.followUpActive)) {
         return "the swap and delete after an execute run";
     }
-    switch (st.lane.holder()) {
-        case LaneHolder::Execute: return "execute running";
-        case LaneHolder::Scan: return "a background scan";
-        case LaneHolder::DryRun: return "a dry run";
-        case LaneHolder::Mutating: return "another intake command";
-        case LaneHolder::None: break;
-    }
-    return "busy";
+    const std::string holder = laneHolderText(st.lane.holder());
+    return holder.empty() ? std::string("busy") : holder;
 }
 
 // "chunk 2 of 13" (the count is the model's estimate now).
@@ -970,6 +997,9 @@ void clearChain() {
     st.chainRefresh = 0;  // a refresh still on its way does nothing
     st.chainWaitLogged = false;
     // chainRetryArmed stays: the timer on its way clears it.
+    std::function<void()> done = std::move(st.chainDone);
+    st.chainDone = nullptr;
+    if (done && !st.stopped) done();
 }
 
 // Stops the chain: one Info line (the tally so far and the roots not
@@ -1260,16 +1290,21 @@ void endAutoScanRun(uint64_t token, const ActivityResult &activity, std::optiona
     ActionsState &st = actionsState();
     st.lane.finish(token);
     if (token == 0 || token != st.autoScanToken) return;
-    std::function<void(AutoScanExit)> done = std::move(st.autoScanDone);
+    const AutoScanDone done = std::move(st.autoScanDone);
+    const std::vector<std::string> deferred = std::move(st.autoScanDeferred);
     st.autoScanToken = 0;
     st.autoScanIncome.clear();
     st.autoScanIncomePath.clear();
     st.autoScanDone = nullptr;
+    st.autoScanJob = 0;
+    st.autoScanDeferredBefore.clear();
+    st.autoScanView.reset();
+    st.autoScanDeferred.clear();
     st.autoScanResult = ActivityResult();
     activityEnd(activityLaneKey(token), activity, count);
     if (st.stopped) return;
     if (refresh) serviceRefreshAfterCommand();
-    if (done) done(how);
+    if (done) done(how, deferred);
 }
 
 // The scan on `token` finished (exit Finished: any envelope outcome but
@@ -1283,7 +1318,8 @@ void endAutoScanRun(uint64_t token, const ActivityResult &activity, std::optiona
 // start, the run ends here. Either way one refresh, at the end.
 void proposeAfterScanOrEnd(uint64_t token, const AutoScanOutcome &outcome, CliOutcome scanOutcome) {
     ActionsState &st = actionsState();
-    const ScanFollowUp next = proposeAfterScan(st.autoScanIncome, st.autoScanIncomePath, scanOutcome, outcome.reply);
+    const ScanFollowUp next = proposeAfterScan(st.autoScanIncome, st.autoScanIncomePath, scanOutcome, outcome.reply,
+                                               cliReportsBlockers(serviceActionInfo().cli));
     if (!next.skippedLine.empty()) logDebug(next.skippedLine);
     if (next.propose.empty()) {
         endAutoScanRun(token, outcome.activity, outcome.newRoots, outcome.exit, true);
@@ -1312,10 +1348,19 @@ void proposeAfterScanOrEnd(uint64_t token, const AutoScanOutcome &outcome, CliOu
         // ends with the scan's own result, as when nothing is proposed (the
         // driver's exit included), but without a refresh of its own: the
         // chain's refresh is the run's one refresh, and its end starts the
-        // first chunk with the roots the scan wrote in the view.
+        // first chunk with the roots the scan wrote in the view. With
+        // archives left (CLI 0.5.0) the driver's exit waits for the
+        // chain's end: the rescan is due 5 s after the last chunk.
         const std::string origin = " after auto-scan of " + st.autoScanIncome;
+        if (!st.autoScanDeferred.empty() && st.autoScanDone) {
+            st.chainDone = [done = std::move(st.autoScanDone), how = outcome.exit,
+                            deferred = std::move(st.autoScanDeferred)] { done(how, deferred); };
+            st.autoScanDone = nullptr;
+        }
         endAutoScanRun(token, outcome.activity, outcome.newRoots, outcome.exit, false);
         chainJoin(next.roots, origin);
+        // Not expected: no chain, so nothing to wait for.
+        if (st.chainSerial == 0) clearChain();
         return;
     }
     st.autoScanResult = outcome.activity;
@@ -1349,7 +1394,18 @@ void onAutoScanFinished(uint64_t token, const CliResult &result) {
         return;
     }
     logCliResult(result);
-    const AutoScanOutcome outcome = autoScanOutcome(st.autoScanIncome, result);
+    AutoScanContext context;
+    const CliVersionInfo cli = serviceActionInfo().cli;
+    context.defersScans = cliDefersScans(cli);
+    context.deferredBefore = st.autoScanDeferredBefore;
+    context.rescans = autoScanWanted(st.autoScanJob);
+    if (cliRebuildsGrownRoots(cli) && st.autoScanView) {
+        context.knownRoot = [view = st.autoScanView](const std::string &id) {
+            return view->snapshot().recordForId(id) != nullptr;
+        };
+    }
+    const AutoScanOutcome outcome = autoScanOutcome(st.autoScanIncome, result, context);
+    st.autoScanDeferred = outcome.deferred;
     logInfo(outcome.line);
     if (outcome.exit != AutoScanExit::Finished) {
         // E_NO_CLI or the cap kill: nothing to propose.
@@ -1443,6 +1499,8 @@ std::string runMutation(const ActionEntry &entry, const std::string &reason, uin
     const uint64_t token = heldToken != 0 ? heldToken : st.lane.acquire(laneHolderFor(request));
     if (token == 0) {
         if (st.lane.scanRunning()) return notRun(entry.action, "a background scan is running");
+        if (st.lane.tagWriteRunning()) return notRun(entry.action, "a tag write is running");
+        if (st.lane.bootstrapRunning()) return notRun(entry.action, "collection maps are being built");
         return notRun(entry.action, st.lane.executeRunning() ? "another intake command is still running (execute)"
                                                              : "another intake command is still running");
     }
@@ -1580,6 +1638,7 @@ void confirmReject(const ActionEntry &entry) {
 
     const ActionEntry captured = entry;
     void (^finish)(NSModalResponse) = ^(NSModalResponse response) {
+        actionsState().rejectSheets--;
         if (response != NSAlertFirstButtonReturn) {
             logDebug("reject: cancelled in the confirmation");
             return;
@@ -1590,6 +1649,7 @@ void confirmReject(const ActionEntry &entry) {
         const std::string what = runMutation(captured, [reason reason]);
         logDebug("reject: " + what);
     };
+    actionsState().rejectSheets++;
     if (NSWindow *host = sheetHostWindow()) {
         [alert beginSheetModalForWindow:host completionHandler:finish];
     } else {
@@ -2036,7 +2096,9 @@ void onRunRefused(const std::string &stem, const std::string &refusal) {
 // detached run, and rewrites the run file with the pid and start time as
 // soon as the child exists. Nothing is spawned when the run file cannot be
 // written: a run the next session could not find must not start.
-void startRunOnQueue(const std::string &stem, std::shared_ptr<const CliConfig> config,
+// `stem` by value: the refusal blocks below run on the main thread after the
+// caller's block (whose copy a reference would point at) has been released.
+void startRunOnQueue(std::string stem, std::shared_ptr<const CliConfig> config,
                      std::shared_ptr<const CliRequest> request,
                      std::shared_ptr<const std::vector<std::string>> rootPaths, RunFollowUps followUps) {
     ActionsState &st = actionsState();
@@ -2319,8 +2381,8 @@ t_size activePlaylist() {
     return active < pm->get_playlist_count() ? active : SIZE_MAX;
 }
 
-// How long the Delete confirmation waits for the sidecar reads (as the
-// execute dry run's 10 s report).
+// How long the Delete confirmation waits for the sidecar reads, and with
+// CLI 0.5.0 for gc's own list (as the execute dry run's 10 s report).
 constexpr double kDeleteReadSeconds = 10.0;
 
 // The entries of every playlist that still point at an income path of
@@ -2354,14 +2416,13 @@ GcIncomeRows countIncomeRows(const IntakeView &view, const std::unordered_set<st
     out.playlists = c.playlists.size();
     out.unchecked = c.unchecked;
     if (files != nullptr && !c.rows.empty()) {
-        const LibraryPrefix prefix = serviceActionInfo().libraryPrefix;
         ViewScratch scratch;
         std::string key;
         for (size_t i = 0; i < c.rows.size(); i++) {
             auto f = files->find(c.rows[i].rootId);
             if (f == files->end()) continue;
             SwapSkip skip = SwapSkip::NotInSidecar;
-            if (view.matchKey(c.rows[i].native, scratch, key)) skip = planSwap(f->second, key, prefix).skip;
+            if (view.matchKey(c.rows[i].native, scratch, key)) skip = planSwap(f->second, key).skip;
             if (skip == SwapSkip::Shadow || skip == SwapSkip::NotInSidecar || skip == SwapSkip::NoTarget) {
                 out.noLibraryCopy += c.entries[i];
             }
@@ -2384,6 +2445,15 @@ struct DeleteFlow {
     std::unordered_map<std::string, PlacedRootFiles> files;  // by root id, the roots that were read
     std::vector<GcConfirmRoot> confirm;
     GcIncomeRows income;
+    // CLI 0.5.0: the `gc --dry-run` whose reply this flow waits for (its
+    // lane token, 0: none, or it has come), that reply and the roots it
+    // names, and where gc's list stands in what the sheet shows.
+    uint64_t dryRun = 0;
+    std::optional<EnvelopeResult> dryRunReply;
+    std::shared_ptr<const std::vector<MutationRoot>> dryRunRoots;
+    GcListState list;
+    bool sheetOpened = false;
+    bool sheetClosed = false;
     // While the sheet is up (released on a later main-queue turn).
     NSAlert *alert = nil;
 };
@@ -2488,7 +2558,7 @@ void swapChainNext(std::shared_ptr<SwapChain> chain, size_t next) {
         if (rows.empty()) continue;
         std::string why;
         const bool started = swapStart(
-            playlist, std::move(rows), view, serviceActionInfo().libraryPrefix,
+            playlist, std::move(rows), view,
             [chain, next](const SwapResult &) {
                 if (actionsState().stopped) return;
                 swapChainNext(chain, next);
@@ -2532,7 +2602,7 @@ void showDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
     NSAlert *alert = [[NSAlert alloc] init];
     alert.alertStyle = NSAlertStyleWarning;
     alert.messageText = NSStr(gcConfirmTitle(flow->entry.roots.size()));
-    alert.informativeText = NSStr(gcConfirmText(flow->confirm, flow->income));
+    alert.informativeText = NSStr(gcConfirmText(flow->confirm, flow->income, flow->list));
     NSButton *deleteButton = [alert addButtonWithTitle:@"Delete"];
     if ([deleteButton respondsToSelector:@selector(setHasDestructiveAction:)]) deleteButton.hasDestructiveAction = YES;
     [alert addButtonWithTitle:@"Cancel"];  // Escape (NSAlert's Cancel rule)
@@ -2541,6 +2611,7 @@ void showDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
 
     std::shared_ptr<DeleteFlow> current = flow;
     void (^finish)(NSModalResponse) = ^(NSModalResponse response) {
+        current->sheetClosed = true;
         if (actionsState().stopped) {  // quit started: drop it
             endDeleteFlow(current);
             return;
@@ -2574,11 +2645,174 @@ void showDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
     CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
+// The sidecars are read, and gc's own list is in, not asked for, or late:
+// counts the rows and opens the sheet. B14: the census entry ends here,
+// failed when an album has no list (activityReadsResult).
+void openDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
+    flow->sheetOpened = true;
+    activityEnd(activityCensusKey(flow->serial),
+                activityReadsResult(flow->entry.roots.size(), gcUnreadErrors(flow->confirm)));
+    const std::shared_ptr<const IntakeView> view = providerCurrentView();
+    flow->income = view ? countIncomeRows(*view, rootIdSet(flow->entry.roots), flow->playlist, &flow->files)
+                        : GcIncomeRows();
+    logDebug("delete-local: confirmation: " + gcConfirmSummary(flow->confirm, flow->income, flow->list));
+    showDeleteSheet(flow);
+}
+
+// --- gc's own list for the confirmation (CLI 0.5.0) ---
+//
+// `gc <ids> --dry-run --json` runs on the lane next to the sidecar reads
+// (which the rows' census needs anyway) and lists every file gc would
+// dispose of. It verifies the library copies first, so it reads every
+// placed file over the network and often misses the 10 s: the lane is then
+// released (as for every dry run), the sheet opens on the albums' records,
+// and the reply replaces that list if it comes while the sheet is open.
+// This is the one late dry-run result that is used: it changes only what
+// the sheet says; what is deleted is still decided by recheckGcRoots, the
+// gc guard and gc itself. The call is never stopped before the 15-minute
+// cap, so one runs at a time: a new Delete waits for it when it covers the
+// same roots, and otherwise goes without (gcDryRunUse).
+
+// The dry run on `token` lets go of the lane, when it still holds it: at
+// its 10 s report, or when the sheet opens without it.
+void releaseGcDryRun(uint64_t token) {
+    if (token == 0 || !actionsState().lane.reportBudget(token)) return;
+    logInfo(std::string(kGcDryRunName) +
+            ": no answer within 10 s; the lane is free again, and its list is shown if it comes while the "
+            "confirmation is open");
+}
+
+// The dry run on `token` has ended with `reply` (`roots`: those it named):
+// its list goes to the flow that waits for it, if there still is one.
+void onGcList(uint64_t token, std::shared_ptr<const std::vector<MutationRoot>> roots, const EnvelopeResult &reply) {
+    ActionsState &st = actionsState();
+    std::shared_ptr<DeleteFlow> flow = st.deleteFlow;
+    if (!flow || flow->dryRun != token || !roots) {
+        logDebug(std::string(kGcDryRunName) + ": ended; no confirmation waits for its list");
+        return;
+    }
+    flow->dryRun = 0;
+    if (!flow->filesRead) {  // onDeleteFilesRead goes on with it
+        flow->dryRunReply = reply;
+        flow->dryRunRoots = std::move(roots);
+        return;
+    }
+    flow->list = applyGcDryRun(flow->confirm, *roots, reply);
+    if (!flow->sheetOpened) {
+        openDeleteSheet(flow);
+        return;
+    }
+    if (flow->sheetClosed || flow->alert == nil) return;
+    flow->alert.informativeText = NSStr(gcConfirmText(flow->confirm, flow->income, flow->list));
+    [flow->alert layout];
+    logDebug("delete-local: the confirmation's list is replaced: " +
+             gcConfirmSummary(flow->confirm, flow->income, flow->list));
+}
+
+// The running dry run `token` is over: the lane, and the roots it named
+// (null when it is not the one running).
+std::shared_ptr<const std::vector<MutationRoot>> endGcDryRun(uint64_t token) {
+    ActionsState &st = actionsState();
+    st.lane.finish(token);
+    if (st.gcDryRunToken != token) return nullptr;
+    st.gcDryRunToken = 0;
+    return std::move(st.gcDryRunRoots);
+}
+
+// Queue: builds and starts `gc <ids> --dry-run --json`.
+void startGcDryRunOnQueue(uint64_t token, std::shared_ptr<const CliConfig> config,
+                          std::shared_ptr<const CliRequest> request) {
+    ActionsState &st = actionsState();
+    CliRunOptions options;  // Mutating: output files, a report at the budget, killed at the hard cap
+    options.outputDirectory = st.outputDirectory;
+    std::string refusal;
+    const bool started = startCliCommand(
+        st.runner, *config, *request, options, st.queue,
+        [token](CliBudgetEvent) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                // No E_CLI_TIMEOUT on its roots: nothing is waiting but a sheet.
+                if (!actionsState().stopped) releaseGcDryRun(token);
+            });
+        },
+        [token](CliResult &&result) {
+            auto shared = std::make_shared<CliResult>(std::move(result));
+            dispatch_async(dispatch_get_main_queue(), ^{
+                auto roots = endGcDryRun(token);
+                if (actionsState().stopped) return;
+                logCliResult(*shared);
+                onGcList(token, std::move(roots), shared->envelope);
+            });
+        },
+        &refusal);
+    if (started) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        auto roots = endGcDryRun(token);
+        if (actionsState().stopped) return;
+        // A caller bug, as in onRefused; the sheet opens on the records.
+        logError(std::string(kGcDryRunName) + ": not started (" + refusal + ")");
+        EnvelopeResult failed;
+        failed.outcome = CliOutcome::Failed;
+        failed.errors.push_back({"E_NOT_STARTED", "not started (" + refusal + ")", std::string(), false});
+        onGcList(token, std::move(roots), failed);
+    });
+}
+
+// Asks gc for its list for `flow` (a 0.5.0 CLI, the lane free).
+void startGcDryRun(const std::shared_ptr<DeleteFlow> &flow) {
+    ActionsState &st = actionsState();
+    CliRequest request;
+    CliConfig config;
+    std::string refusal;
+    if (!requestForEntry(flow->entry, std::string(), request, &refusal) || !serviceMutationConfig(config)) {
+        flow->list.list = GcList::Failed;
+        flow->list.error = refusal.empty() ? "intake is not running or has no CLI path" : refusal;
+        return;
+    }
+    request.dryRun = true;
+    std::vector<std::string> running;
+    if (st.gcDryRunToken != 0 && st.gcDryRunRoots) {
+        for (const MutationRoot &r : *st.gcDryRunRoots) running.push_back(r.id);
+    }
+    switch (gcDryRunUse(request.ids, running)) {
+        case GcDryRunUse::Wait:
+            logDebug(std::string(kGcDryRunName) + ": the one still running covers " + idList(request.ids) +
+                     "; waiting for it");
+            flow->dryRun = st.gcDryRunToken;
+            return;
+        case GcDryRunUse::Without:
+            logDebug(std::string(kGcDryRunName) + ": one for " + idList(running) + " is still running; none started for " +
+                     idList(request.ids));
+            flow->list.list = GcList::OtherAlbum;
+            return;
+        case GcDryRunUse::Start: break;
+    }
+    const uint64_t token = st.lane.acquire(laneHolderFor(request));
+    if (token == 0) {  // checked by the caller (whyNotStartable)
+        flow->list.list = GcList::Failed;
+        flow->list.error = "another intake command is still running";
+        return;
+    }
+    auto roots = std::make_shared<std::vector<MutationRoot>>();
+    for (const ActionRoot &r : flow->entry.roots) {
+        // As gc's own call: E_VERIFY names placed.target_path (rule 1c).
+        roots->push_back({r.id, r.rootPath, r.status, r.placedTargetPath.empty() ? r.targetPath : r.placedTargetPath});
+    }
+    st.gcDryRunToken = token;
+    st.gcDryRunRoots = roots;
+    flow->dryRun = token;
+    logInfo(std::string(kGcDryRunName) + ": starting for " + rootCountText(request.ids.size()) + ": " +
+            idList(request.ids));
+    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
+    auto sharedRequest = std::make_shared<const CliRequest>(std::move(request));
+    dispatch_async(st.queue, ^{
+        startGcDryRunOnQueue(token, sharedConfig, sharedRequest);
+    });
+}
+
 void onDeleteFilesRead(uint64_t serial, std::vector<PlacedFilesReply> &replies) {
     ActionsState &st = actionsState();
-    // B14: the census entry ends with the reads, failed when a file list
-    // could not be read (activityReadsResult; a reply after the 10 s timeout
-    // finds it ended already).
+    // B14: a reply after the 10 s timeout, or the quit, finds its entry
+    // ended already.
     if (st.stopped || !st.deleteFlow || st.deleteFlow->serial != serial) {
         std::vector<std::string> unread;
         for (const PlacedFilesReply &r : replies) {
@@ -2591,7 +2825,6 @@ void onDeleteFilesRead(uint64_t serial, std::vector<PlacedFilesReply> &replies) 
     flow->filesRead = true;
     flow->confirm.clear();
     flow->files.clear();
-    std::vector<std::string> unread;
     for (const ActionRoot &root : flow->entry.roots) {
         const PlacedFilesReply *reply = nullptr;
         for (const PlacedFilesReply &r : replies) {
@@ -2604,15 +2837,11 @@ void onDeleteFilesRead(uint64_t serial, std::vector<PlacedFilesReply> &replies) 
             const std::string error = reply != nullptr ? reply->error : std::string("no longer listed by intake status");
             logDebug("delete-local: no file list for " + root.id + ": " + error);
             flow->confirm.push_back(gcConfirmRoot(root, nullptr, error));
-            unread.push_back(error);
         }
     }
-    activityEnd(activityCensusKey(serial), activityReadsResult(flow->entry.roots.size(), unread));
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    flow->income = view ? countIncomeRows(*view, rootIdSet(flow->entry.roots), flow->playlist, &flow->files)
-                        : GcIncomeRows();
-    logDebug("delete-local: confirmation: " + gcConfirmSummary(flow->confirm, flow->income));
-    showDeleteSheet(flow);
+    if (flow->dryRun != 0) return;  // gc's list is on its way: onGcList or the 10 s limit go on
+    if (flow->dryRunReply) flow->list = applyGcDryRun(flow->confirm, *flow->dryRunRoots, *flow->dryRunReply);
+    openDeleteSheet(flow);
 }
 
 // --- Execute follow-ups (main) ---
@@ -2816,6 +3045,11 @@ void onRunScan(const std::shared_ptr<RunScanResult> &result) {
                 st.outputDirectory + " that belonged to no run");
     }
     for (const LeftoverRun &run : scan.adopt) {
+        // Tag writes go to the tag flow; they never enter the tracker.
+        if (isTagWriteStem(run.stem)) {
+            tagFlowAdopt(run);
+            continue;
+        }
         if (!st.tracker.adopt(run.stem, run.file)) continue;
         if (!holdRunLane()) logDebug("execute: the lane was busy while adopting " + run.stem);
         const std::string name = cliCommandName(run.file.command);
@@ -2837,6 +3071,10 @@ void onRunScan(const std::shared_ptr<RunScanResult> &result) {
     }
     for (size_t i = 0; i < scan.finish.size(); i++) {
         const LeftoverRun &run = scan.finish[i];
+        if (isTagWriteStem(run.stem)) {
+            tagFlowFinishLeftover(run, result->finished[i]);
+            continue;
+        }
         const std::string name = cliCommandName(run.file.command);
         const std::string pid = run.file.provisional ? std::string("no pid recorded")
                                                      : "pid " + std::to_string(run.file.pid);
@@ -2977,9 +3215,7 @@ std::string actionsSwap(const ActionEntry &entry, metadb_handle_list_cref handle
     std::string why;
     const size_t count = rows.size();
     const bool started = swapStart(
-        activePlaylist(), std::move(rows), view, serviceActionInfo().libraryPrefix,
-        [](const SwapResult &) {},
-        why);
+        activePlaylist(), std::move(rows), view, [](const SwapResult &) {}, why);
     if (!started) return notRun(entry.action, why);
     return "swapping " + std::to_string(count) + " row(s)";
 }
@@ -3021,21 +3257,31 @@ std::string actionsDeleteLocal(const ActionEntry &entry) {
     flow->playlist = playlistRefFor(activePlaylist());
     st.deleteFlow = flow;
     const uint64_t serial = flow->serial;
-    // B14: the census entry, until the reads come back or the 10 s below.
-    activityBegin(activityCensusKey(serial), ActivityKind::DeleteCensus, eligible.roots.size(),
-                  albumLabel(eligible.roots.front()));
+    // CLI 0.5.0: gc's own list, next to the reads.
+    if (cliListsGcPaths(serviceActionInfo().cli)) startGcDryRun(flow);
+    const bool dryRun = flow->dryRun != 0;
+    // B14: the census entry, until the sheet opens or the 10 s below.
+    activityBegin(activityCensusKey(serial), dryRun ? ActivityKind::DeleteCheck : ActivityKind::DeleteCensus,
+                  eligible.roots.size(), albumLabel(eligible.roots.front()));
     swapReadPlacedFiles(std::move(records), [serial](std::vector<PlacedFilesReply> replies) {
         onDeleteFilesRead(serial, replies);
     });
     // A share that stops answering must not hold the flow (and every later
     // click) forever: after 10 s the flow ends, and the late reply finds no
-    // flow with its serial.
+    // flow with its serial. A dry run still on its way only leaves the
+    // sheet on the albums' records.
     std::weak_ptr<DeleteFlow> weakFlow = flow;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(kDeleteReadSeconds * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
                        std::shared_ptr<DeleteFlow> late = weakFlow.lock();
                        ActionsState &now = actionsState();
-                       if (!late || now.stopped || now.deleteFlow != late || late->filesRead) return;
+                       if (!late || now.stopped || now.deleteFlow != late || late->sheetOpened) return;
+                       releaseGcDryRun(late->dryRun);
+                       if (late->filesRead) {
+                           late->list.list = GcList::Late;
+                           openDeleteSheet(late);
+                           return;
+                       }
                        const std::string why =
                            "the sidecars could not be read within 10 s (the share is not answering)";
                        notRun(IntakeAction::DeleteLocal, why + "; no confirmation, nothing deleted");
@@ -3046,7 +3292,7 @@ std::string actionsDeleteLocal(const ActionEntry &entry) {
                        activityEnd(activityCensusKey(serial), timedOut);
                        endDeleteFlow(late);
                    });
-    return "reading the file lists of " + rootCountText(eligible.roots.size());
+    return "reading the file lists of " + rootCountText(eligible.roots.size()) + (dryRun ? ", with a gc dry run" : "");
 }
 
 // Main thread: runs `entry` as a click on its menu item does. Returns what
@@ -3068,6 +3314,12 @@ std::string actionsDispatch(const ActionEntry &entry) {
         }
         serviceReload(true);
         return "refresh requested";
+    }
+    // The tag review items open the window (IntakeTagFlow); Find intake
+    // record has a folder, no root.
+    if (entry.action == IntakeAction::ReviewTags || entry.action == IntakeAction::EditLibraryTags ||
+        entry.action == IntakeAction::FindIntakeRecord) {
+        return tagFlowOpen(entry);
     }
     if (!entry.enabled) return "not run: the item is disabled";
     if (entry.roots.empty()) return "not run: no qualifying root";
@@ -3098,6 +3350,8 @@ void actionsStartRunScan() {
     if (st.stopped || st.runScanStarted) return;
     st.runScanStarted = true;
     const std::string dir = st.outputDirectory;
+    tagFlowInit(dir);
+    setupFlowInit(dir);
     if (dir.empty()) {
         runScanFinished(st);
         return;
@@ -3112,6 +3366,65 @@ void actionsStartRunScan() {
             onRunScan(result);
         });
     });
+}
+
+uint64_t actionsAcquireTagWriteLane() {
+    ActionsState &st = actionsState();
+    if (st.stopped) return 0;
+    return st.lane.acquire(LaneHolder::TagWrite);
+}
+
+void actionsReleaseLane(uint64_t token) {
+    if (token != 0) actionsState().lane.finish(token);
+}
+
+std::string actionsWhyNotStartable() {
+    return whyNotStartable();
+}
+
+uint64_t actionsAcquireSetupLane(LaneHolder holder, std::string &why) {
+    ActionsState &st = actionsState();
+    if (st.stopped) {
+        why = "Intake is quitting";
+        return 0;
+    }
+    if (!st.runScanDone) {
+        why = "Intake is still starting";
+        return 0;
+    }
+    const uint64_t token = st.lane.acquire(holder);
+    if (token == 0) why = chainLaneHolderText();
+    return token;
+}
+
+std::string actionsWhyNoBootstrap() {
+    const ActionsState &st = actionsState();
+    BootstrapLaneInput in;
+    in.ready = !st.stopped && st.runScanDone;
+    in.holder = st.lane.holder();
+    in.followUps = !st.followUpsUnfinished.empty() || st.followUpActive;
+    in.proposeChain = st.chainSerial != 0;
+    in.confirmation = st.deleteFlow || st.executeFlow || st.picker || st.rejectSheets > 0;
+    return bootstrapBlocker(in);
+}
+
+void actionsSetSetupHold(bool on) {
+    ActionsState &st = actionsState();
+    if (st.setupHold == on) return;
+    st.setupHold = on;
+    logDebug(on ? "setup: automatic scans wait for the Maps page" : "setup: automatic scans may run again");
+}
+
+const std::string &actionsOutputDirectory() {
+    return actionsState().outputDirectory;
+}
+
+ProcessRunner &actionsRunner() {
+    return actionsState().runner;
+}
+
+void actionsSetRootTooltip(const std::string &id, const std::string &text, IntakeStatus baseline) {
+    setRootTooltip(id, text, baseline, false);
 }
 
 void actionsAfterRunScan(std::function<void()> fn) {
@@ -3136,14 +3449,20 @@ bool actionsLaneBusy() {
 
 bool actionsLaneFree() {
     const ActionsState &st = actionsState();
-    // Execute follow-ups pending or running count as busy: between a run's
-    // end and its follow-up's gc the lane is free (the reload, then the
-    // swap), and a scan taking it then would make the delete step refuse
-    // and keep the local copies.
-    return !st.stopped && st.runScanDone && !st.lane.busy() && st.followUpsUnfinished.empty() && !st.followUpActive;
+    AutoScanLane lane;
+    lane.ready = !st.stopped && st.runScanDone;
+    lane.busy = st.lane.busy();
+    lane.followUps = !st.followUpsUnfinished.empty() || st.followUpActive;
+    lane.proposeChain = st.chainSerial != 0;
+    // From the click to the answer; the Delete flow also during the swap of
+    // "Swap, then delete".
+    lane.confirmation = st.deleteFlow || st.executeFlow || st.picker || st.rejectSheets > 0;
+    lane.defersScans = cliDefersScans(serviceActionInfo().cli);
+    lane.setupHold = st.setupHold;
+    return autoScanLaneFree(lane);
 }
 
-AutoScanStart actionsStartAutoScan(const AutoScanJob &job, std::function<void(AutoScanExit how)> done) {
+AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done) {
     ActionsState &st = actionsState();
     if (!actionsLaneFree()) return AutoScanStart::LaneTaken;
     const std::string &name = job.income.name;
@@ -3169,7 +3488,10 @@ AutoScanStart actionsStartAutoScan(const AutoScanJob &job, std::function<void(Au
     st.autoScanIncome = name;
     st.autoScanIncomePath = job.income.path;
     st.autoScanDone = std::move(done);
-    logInfo(autoScanStartLine(name, job.startup));
+    st.autoScanJob = job.token;
+    st.autoScanDeferredBefore = job.deferredBefore;
+    st.autoScanView = view;
+    logInfo(autoScanStartLine(name, job.startup, job.rescan));
     // B14: from here to every path that releases the lane (endAutoScanRun).
     // The count stays 0: the result's count is the roots the scan wrote.
     activityBegin(activityLaneKey(token), ActivityKind::Scan, 0, name);
@@ -3187,6 +3509,12 @@ static ActionTable menuTableFor(metadb_handle_list_cref sel, size_t &rootCount) 
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
     std::vector<const IntakeRecord *> rows;
     std::vector<const IntakeRecord *> libraryRows;
+    // Find intake record for this folder…: the rows' paths while none maps
+    // to a root (cleared, and not collected further, at the first that
+    // does, or that could not be mapped).
+    const ServiceActionInfo info = serviceActionInfo();
+    bool folderRows = cliHasTagCommands(info.cli);
+    std::vector<std::string> unmatched;
     // Main thread: at most 3 slow mac-volume conversions per volume in this
     // menu (IntakeSlowVolumeGuard.h, NativePathMenuBudget).
     NativePathMenuBudget budget;
@@ -3203,7 +3531,17 @@ static ActionTable menuTableFor(metadb_handle_list_cref sel, size_t &rootCount) 
                 const IntakeRecord *record = path != nullptr ? view->recordFor(path, scratch) : nullptr;
                 rows.push_back(record);
                 // A row already swapped to its library copy: Delete only.
-                if (record == nullptr && path != nullptr) libraryRows.push_back(view->libraryRecordFor(path, scratch));
+                const IntakeRecord *library =
+                    record == nullptr && path != nullptr ? view->libraryRecordFor(path, scratch) : nullptr;
+                if (record == nullptr && path != nullptr) libraryRows.push_back(library);
+                if (folderRows) {
+                    if (path == nullptr || record != nullptr || library != nullptr) {
+                        folderRows = false;
+                        unmatched.clear();
+                    } else {
+                        unmatched.emplace_back(path);
+                    }
+                }
             }
         }
     }
@@ -3218,7 +3556,14 @@ static ActionTable menuTableFor(metadb_handle_list_cref sel, size_t &rootCount) 
     // Rows left out may be other roots: no one-root quick assign.
     context.selectionIncomplete = budget.skipped() > 0;
     rootCount = roots.size() + libraryRoots.size();
-    return buildActionTable(roots, context, menuActions(), libraryRoots);
+    std::string recordFolder;
+    if (folderRows && rootCount == 0 && !unmatched.empty() && view && !context.inert) {
+        const std::string folder = tagAlbumFolder(unmatched);
+        if (!folder.empty() && findRecordOffered(folder, info.incomeFolders, &view->aliases())) {
+            recordFolder = folder;
+        }
+    }
+    return buildActionTable(roots, context, menuActions(), libraryRoots, recordFolder);
 }
 
 void actionsBuildMenu(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out) {
@@ -3264,6 +3609,12 @@ void actionsExecute(uint32_t actionId, metadb_handle_list_cref sel) {
 void actionsShutdown() {
     ActionsState &st = actionsState();
     st.stopped = true;
+    // The tag window closes without asking and its reads are killed; a tag
+    // write goes on (its run file stays for the next session).
+    tagFlowShutdown();
+    // The setup sheet ends; version, doctor and a build are SIGTERMed, a
+    // real init goes on without its settings steps; the hold goes.
+    setupFlowShutdown();
     // B14: the status bar empties at once (one change notification); no
     // hook adds to it afterwards.
     activityClear();

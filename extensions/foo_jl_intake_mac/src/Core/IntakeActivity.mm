@@ -45,12 +45,76 @@ Words wordsFor(ActivityKind kind) {
         case ActivityKind::DeleteCensus:
             return {"Counting playlist rows for", "Counting playlist rows", "Counted playlist rows for",
                     "Row count failed"};
+        case ActivityKind::DeleteCheck:
+            return {"Checking what Delete removes for", "Checking what Delete removes", "Checked what Delete removes for",
+                    "Delete check failed"};
         case ActivityKind::Swap: return {"Swapping", "Swapping playlist rows", "Swapped", "Swap failed"};
         case ActivityKind::Scan: return {"Scanning income", "Scanning income", "Scanned", "Scan failed"};
         // Its result has a text of its own (lineText).
         case ActivityKind::ScanThenPropose: return {"Proposing", "Proposing", "Scanned", "Propose failed"};
+        // The tag kinds' results have texts of their own (tagDoneText).
+        case ActivityKind::TagStore: return {"Storing tag picks for", "Storing tag picks", "Stored", "Tag store failed"};
+        case ActivityKind::TagWrite: return {"Writing tags of", "Writing tags", "Wrote", "Tag write failed"};
+        case ActivityKind::TagUndo: return {"Undoing tag changes on", "Undoing tag changes", "Undid", "Tag undo failed"};
+        case ActivityKind::TagClear: return {"Clearing tag picks for", "Clearing tag picks", "Cleared", "Clear failed"};
+        case ActivityKind::TagRecover:
+        case ActivityKind::TagRecoverRolledBack:
+        case ActivityKind::TagRecoverNothing:
+            return {"Finishing the interrupted tag write on", "Finishing the interrupted tag write", "Finished",
+                    "Recovery failed"};
+        case ActivityKind::BuildMaps:
+            return {"Building collection maps", "Building collection maps", "Built collection maps",
+                    "Map build failed"};
     }
     return {"Working on", "Working on", "Done with", "Failed"};
+}
+
+std::string plural(size_t n, const char *one, const char *many) {
+    return std::to_string(n) + " " + (n == 1 ? one : many);
+}
+
+bool isTagKind(ActivityKind kind) {
+    switch (kind) {
+        case ActivityKind::TagStore:
+        case ActivityKind::TagWrite:
+        case ActivityKind::TagUndo:
+        case ActivityKind::TagClear:
+        case ActivityKind::TagRecover:
+        case ActivityKind::TagRecoverRolledBack:
+        case ActivityKind::TagRecoverNothing: return true;
+        default: return false;
+    }
+}
+
+// A tag kind's result: `count` applied rows on the album `label`.
+std::string tagDoneText(ActivityKind kind, size_t count, const std::string &label, size_t skipped) {
+    std::string text;
+    switch (kind) {
+        case ActivityKind::TagStore: text = "Stored " + plural(count, "tag pick", "tag picks") + " for " + label; break;
+        case ActivityKind::TagWrite: text = "Wrote " + plural(count, "tag change", "tag changes") + " to " + label; break;
+        case ActivityKind::TagUndo: text = "Undid " + plural(count, "tag change", "tag changes") + " on " + label; break;
+        case ActivityKind::TagClear: text = "Cleared tag picks for " + label; break;
+        case ActivityKind::TagRecover: text = "Finished the interrupted tag write on " + label; break;
+        case ActivityKind::TagRecoverRolledBack: text = "Rolled back the interrupted tag write on " + label; break;
+        case ActivityKind::TagRecoverNothing: text = "Nothing to finish on " + label; break;
+        default: break;
+    }
+    if (skipped > 0) text += " (" + std::to_string(skipped) + " skipped)";
+    return text;
+}
+
+// What a scan found: "3 new albums, 1 updated, 2 archives left", without
+// the parts that are zero. `afterAlbums`: an album count comes before
+// `updated`, which then needs no noun.
+std::string scanFoundText(size_t fresh, size_t updated, size_t archivesLeft, bool afterAlbums) {
+    std::string text;
+    auto add = [&text](const std::string &part) { text += (text.empty() ? "" : ", ") + part; };
+    if (fresh > 0) add(plural(fresh, "new album", "new albums"));
+    if (updated > 0) {
+        add(afterAlbums ? std::to_string(updated) + " updated" : plural(updated, "album updated", "albums updated"));
+    }
+    if (archivesLeft > 0) add(plural(archivesLeft, "archive left", "archives left"));
+    return text;
 }
 
 bool hasProgressFromStart(ActivityKind kind) {
@@ -128,10 +192,6 @@ size_t composedStart(const std::string &s, size_t cut) {
     return start;
 }
 
-std::string plural(size_t n, const char *one, const char *many) {
-    return std::to_string(n) + " " + (n == 1 ? one : many);
-}
-
 bool startsWith(const std::string &s, const std::string &prefix) {
     return s.size() >= prefix.size() && s.compare(0, prefix.size(), prefix) == 0;
 }
@@ -168,6 +228,13 @@ bool activityKindFor(CliCommand command, bool dryRun, ActivityKind &out) {
         case CliCommand::Resume: out = ActivityKind::Resume; return true;
         case CliCommand::Gc: out = ActivityKind::Gc; return true;
         case CliCommand::Scan: out = ActivityKind::Scan; return true;
+        case CliCommand::Bootstrap: out = ActivityKind::BuildMaps; return true;
+        // The tag flow begins its own entries: the command alone can't tell
+        // store from write. Init and doctor have no status bar entry.
+        case CliCommand::Tags:
+        case CliCommand::TagApply:
+        case CliCommand::Init:
+        case CliCommand::Doctor:
         case CliCommand::Version:
         case CliCommand::Status:
         case CliCommand::Collections:
@@ -249,7 +316,12 @@ ActivityResult activityAfterAssign(const ActivityResult &assign, const ActivityR
 ActivityResult activityAfterScan(const ActivityResult &scan, const ActivityResult &propose) {
     // The propose's kind stays when it names one (a propose that could not
     // start before the entry became ScanThenPropose).
-    if (scan.succeeded) return propose;
+    if (scan.succeeded) {
+        ActivityResult r = propose;
+        r.updated = scan.updated;
+        r.archivesLeft = scan.archivesLeft;
+        return r;
+    }
     ActivityResult r = scan;
     r.kind = ActivityKind::Scan;
     if (!propose.succeeded) {
@@ -339,6 +411,9 @@ void ActivityModel::finish(Entry &e, const ActivityResult &result, int64_t at, s
     e.detail = result.succeeded ? std::string() : oneLine(result.detail);
     if (result.kind) e.kind = *result.kind;
     if (count) e.count = *count;
+    e.skipped = result.succeeded ? result.skipped : 0;
+    e.updated = result.succeeded ? result.updated : 0;
+    e.archivesLeft = result.succeeded ? result.archivesLeft : 0;
     e.current.clear();
     e.endedMs = at;
     e.endSeq = nextEndSeq_++;
@@ -390,6 +465,7 @@ namespace {
 // the propose after it keeps that name as its label, so always the count.
 std::string objectText(ActivityKind kind, size_t count, const std::string &label) {
     if (kind == ActivityKind::Swap) return plural(count, "playlist row", "playlist rows");
+    if (isTagKind(kind)) return label;  // one album; the count is rows
     if (kind == ActivityKind::Scan) return label;
     if (kind == ActivityKind::ScanThenPropose) return plural(count, "album", "albums");
     if (count == 1 && !label.empty()) return label;
@@ -400,7 +476,7 @@ std::string objectText(ActivityKind kind, size_t count, const std::string &label
 // for a scan and the propose after it, whose label is an income).
 std::string albumDetail(ActivityKind kind, size_t count, const std::string &label) {
     if (kind == ActivityKind::Swap || kind == ActivityKind::Scan || kind == ActivityKind::ScanThenPropose ||
-        count < 2 || label.empty()) {
+        kind == ActivityKind::BuildMaps || isTagKind(kind) || count < 2 || label.empty()) {
         return std::string();
     }
     return label + " and " + std::to_string(count - 1) + " more";
@@ -418,15 +494,25 @@ std::string ActivityModel::lineText(const Entry &e) {
                 if (!e.current.empty()) text += ": " + e.current;
                 return text;
             }
+            if (e.kind == ActivityKind::BuildMaps) return std::string(w.running) + kEllipsis;
             return std::string(w.running) + " " + objectText(e.kind, e.count, e.label) + kEllipsis;
         case ActivityState::Succeeded: {
+            if (e.kind == ActivityKind::BuildMaps) {
+                return std::string(w.done) + ": " + plural(e.count, "collection", "collections");
+            }
             // "Scanned local, proposed 2 albums": the income, then the count.
             if (e.kind == ActivityKind::ScanThenPropose) {
-                return std::string(w.done) + " " + e.label + ", proposed " + plural(e.count, "album", "albums");
+                const std::string more = scanFoundText(0, e.updated, e.archivesLeft, true);
+                return std::string(w.done) + " " + e.label + ", proposed " + plural(e.count, "album", "albums") +
+                       (more.empty() ? std::string() : ", " + more);
             }
+            if (isTagKind(e.kind)) return tagDoneText(e.kind, e.count, e.label, e.skipped);
             std::string text = std::string(w.done) + " " + objectText(e.kind, e.count, e.label);
             // A scan names what it found only when it found something.
-            if (e.kind == ActivityKind::Scan && e.count > 0) text += ": " + plural(e.count, "new album", "new albums");
+            if (e.kind == ActivityKind::Scan) {
+                const std::string found = scanFoundText(e.count, e.updated, e.archivesLeft, e.count > 0);
+                if (!found.empty()) text += ": " + found;
+            }
             return text;
         }
         case ActivityState::Failed:

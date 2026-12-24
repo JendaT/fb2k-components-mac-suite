@@ -5,10 +5,13 @@
 # Emits the doc 03 (contract v1.2) JSON envelope with the data shapes of the
 # real CLI 0.3.0 (branch feature/intake-cli) for version, status, collections,
 # income, scan, propose, assign, approve, reject, execute (incl. --dry-run and
-# --resume) and gc, from synthetic fixtures. A scenario can switch to the
-# rules of CLI 0.2.1 (responses/cli-rules). Everything it reads or writes at
-# run time lives in the state directory named by INTAKE_MOCK_STATE, so tests
-# are hermetic. It never touches real music, income folders or the real CLI.
+# --resume) and gc, of CLI 0.4.0 (doc 03 v1.3) for tags and tag-apply, and
+# of CLI 0.6.0 (doc 03 v1.4) for init, bootstrap and doctor, from synthetic
+# fixtures. A scenario can switch to the rules of CLI 0.2.1
+# (responses/cli-rules) or to the replies of CLI 0.5.0 (cli-0.5). Everything
+# it reads or writes at run time lives in the state directory named by
+# INTAKE_MOCK_STATE, so tests are hermetic. It never touches real music,
+# income folders or the real CLI.
 #
 # Usage:
 #   INTAKE_MOCK_STATE=/abs/dir intake-mock --mock-setup <scenario>
@@ -201,6 +204,8 @@ log_call "$@"
 #   delete      paths relative to $STATE (responses/... or root/...) to remove
 #   gc          root ids whose local files gc disposes of (gc_stage)
 #   generate    "roots <n>": synthesize n roots (perf scenarios)
+#   retitle     "<path under root/><TAB><title>": a tag write (apply_retitle)
+#   deferred, rebuilt   what a scan state changes in the reply (scan_state)
 # Text fixtures get @ROOT@ (and, for states, @COLLECTION@ and the sanitized
 # path component @COLLECTION_DIR@) replaced. Every *.wav is written as a
 # 0.1 s silent WAV so foobar2000 can list the rows, tagged with its folder's
@@ -219,7 +224,7 @@ le32() {
         $(($1 & 255)) $(($1 >> 8 & 255)) $(($1 >> 16 & 255)) $(($1 >> 24 & 255))
 }
 
-write_wav() {
+write_wav() { # path [title]
     local path="$1" album title n1 n2 p1 p2 list riff z1="" z2="" e_riff e_list e_n1 e_n2
     if [ -z "$SILENCE" ]; then
         SILENCE=$'\x80'
@@ -228,9 +233,11 @@ write_wav() {
     fi
     # LIST/INFO tags so foobar2000 can group the rows by album: IPRD (album)
     # is the parent folder's name, INAM (title) the file name without its
-    # extension. ${#x} counts bytes under the script's LC_ALL=C.
+    # extension (or $2, a tag write's new title). ${#x} counts bytes under
+    # the script's LC_ALL=C.
     title="${path##*/}"
     title="${title%.*}"
+    [ -n "${2-}" ] && title="$2"
     album="${path%/*}"
     album="${album##*/}"
     n1=$((${#album} + 1))     # subchunk sizes include the terminating NUL
@@ -345,6 +352,29 @@ gc_stage() {
     done < "$list"
 }
 
+# A state's `retitle` file: each line rewrites a fixture WAV under root/ with
+# a new INFO title (INAM), as tag-apply writes a library file, and puts its
+# mtime back (touch -r): the CLI keeps every file's mtime, so only a forced
+# re-read shows the new title.
+apply_retitle() {
+    local list="$1" line rel title f ref="$STATE/.retitle-mtime"
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in '' | '#'*) continue ;; esac
+        case "$line" in *$'\t'*) ;; *) die "retitle lines are <path under root/><TAB><title>: $line" ;; esac
+        rel="${line%%$'\t'*}"
+        title="${line#*$'\t'}"
+        case "$rel" in '' | /* | .. | ../* | */.. | */../*) die "retitle path must stay under root/: $rel" ;; esac
+        case "$rel" in *.wav) ;; *) die "retitle rewrites fixture WAVs only: $rel" ;; esac
+        [ -n "$title" ] || die "retitle needs a title: $rel"
+        f="$ROOT/$rel"
+        [ -f "$f" ] || die "retitle: no file root/$rel"
+        touch -r "$f" "$ref" || die "retitle: cannot keep the mtime of root/$rel"
+        write_wav "$f" "$title"
+        touch -r "$ref" "$f"
+        rm -f "$ref"
+    done < "$list"
+}
+
 overlay() {
     local dir="$1"
     # Writing through a symlink could leave the state dir; refuse instead.
@@ -355,6 +385,7 @@ overlay() {
     copy_tree "$dir/responses" "$RESP"
     copy_tree "$dir/tree" "$ROOT"
     apply_deletes "$dir/delete"
+    [ -f "$dir/retitle" ] && apply_retitle "$dir/retitle"
     if [ -f "$dir/generate" ]; then
         local what count
         read -r what count < "$dir/generate"
@@ -422,7 +453,8 @@ mock_setup() {
     local name="$1" s
     scenario_chain "$name"
     rm -rf "${STATE:?}/root" "${STATE:?}/responses"
-    rm -f "$STATE"/*.mode "$STATE"/*.next "$STATE"/*.start "$STATE/hang.pid"
+    rm -f "$STATE"/*.mode "$STATE"/*.next "$STATE"/*.start "$STATE/hang.pid" "$STATE/stale.applied" \
+        "$STATE"/tag-apply*.choices.json
     mkdir -p "$ROOT" "$RESP"
     ROOT_JSON="$ROOT"
     COLLECTION_JSON=""
@@ -473,6 +505,23 @@ BATCH=""
 HAS_BATCH=0
 FILTERS=()
 ARG_ERRS=()   # 0.3.0: malformed options, E_BAD_ARGS before dispatch
+# tags and tag-apply (CLI 0.4.0)
+OFFLINE=0
+ALL_BETTER=0
+CLEAR=0
+RECOVER=0
+REMEMBER=0
+HAS_CHOICES=0
+CHOICES=""
+HAS_RELEASE_DIR=0
+RELEASE_DIR=""
+HAS_FILES_FROM=0
+FILES_FROM=""
+HAS_UNDO=0
+UNDO_ID=""
+MB_ID=""
+DISCOGS_ID=""
+
 
 # Whether FILTERS already holds key $1 (0.3.0: a repeat is E_BAD_ARGS).
 filter_key_seen() {
@@ -538,6 +587,29 @@ while [ $i -lt ${#ARGV[@]} ]; do
         --all-resolved) ALL_RESOLVED=1 ;;
         --approved) APPROVED=1 ;;
         --resume) RESUME=1 ;;
+        --offline) OFFLINE=1 ;;
+        --refresh) ;;
+        --all-better) ALL_BETTER=1 ;;
+        --clear) CLEAR=1 ;;
+        --recover) RECOVER=1 ;;
+        --remember-artist) REMEMBER=1 ;;
+        --choices | --mb | --discogs | --release-dir | --files-from | --undo | --fields)
+            # The tag commands' options with a value (cli.ts): a missing
+            # value is E_BAD_ARGS before dispatch.
+            if [ $((i + 1)) -ge ${#ARGV[@]} ]; then
+                ARG_ERRS+=("$a needs an argument")
+            else
+                i=$((i + 1))
+                v="${ARGV[$i]}"
+                case "$a" in
+                    --choices) CHOICES="$v"; HAS_CHOICES=1 ;;
+                    --mb) MB_ID="$v" ;;
+                    --discogs) DISCOGS_ID="$v" ;;
+                    --release-dir) RELEASE_DIR="$v"; HAS_RELEASE_DIR=1 ;;
+                    --files-from) FILES_FROM="$v"; HAS_FILES_FROM=1 ;;
+                    --undo) UNDO_ID="$v"; HAS_UNDO=1 ;;
+                esac
+            fi ;;
         *)
             if [ -z "$CMD" ]; then CMD="$a"; else REFS+=("$a"); fi ;;
     esac
@@ -565,11 +637,11 @@ ERRS=""
 EXIT=0
 SIDE_EFFECTS=1
 
-error_json() { # code msg(raw) path(raw, empty for null) -> REPLY
+error_json() { # code msg(raw) path(raw, empty for null) [members(JSON, ",k":v...)] -> REPLY
     local code="$1" msg path
     json_escape "$2"; msg="$REPLY"
     if [ -n "${3-}" ]; then json_escape "$3"; path="\"$REPLY\""; else path="null"; fi
-    REPLY="{\"code\":\"$code\",\"msg\":\"$msg\",\"path\":$path}"
+    REPLY="{\"code\":\"$code\",\"msg\":\"$msg\",\"path\":$path${4-}}"
 }
 
 add_error() { # code msg path
@@ -676,6 +748,7 @@ mock_filter_key() {
 }
 
 cmd_status() {
+    if no_rules_members; then return; fi
     if [ -f "$RESP/status.envelope" ]; then emit_verbatim status; fi
     local f row rows="" key val fl canon seen=" " gap=""
     if [ "$CLI_RULES" = "0.3.0" ]; then
@@ -729,6 +802,7 @@ cmd_status() {
 # is checked now, so deleting a folder under root/ shows as false. No entry
 # at all is E_NO_RULES, as with the CLI.
 cmd_income() {
+    if no_rules_members; then return; fi
     if [ -f "$RESP/income.envelope" ]; then emit_verbatim income; fi
     [ -f "$RESP/income" ] || die "scenario has no responses/income"
     local line name rel path exists rows=""
@@ -766,11 +840,17 @@ cmd_income() {
 # queued state writes anything. Once it is applied, scan_reply prints one
 # ScanBlock per income: `written` = the roots the state added under that
 # income, `kept` = each folder under it that already had a sidecar. A dry
-# run applies nothing and so lists nothing as written. No archives.
+# run applies nothing and so lists nothing as written. No archives, but a
+# state may name some as `deferred` (scan_state), which a CLI 0.5.0 version
+# always lists.
 SCAN_NAMES=()     # the incomes this call scans, present on disk
 SCAN_PATHS=()
 SCAN_BEFORE=" "   # the root ids before the call, " id1 id2 "
+SCAN_REBUILT=" "  # of those, the ones the state rebuilt
+SCAN_DEFERRED=()  # absolute paths
+SCAN_HAS_DEFERRED=0   # 1: the blocks have a `deferred` member
 cmd_scan() {
+    if no_rules_members; then return; fi
     if [ -f "$RESP/scan.envelope" ]; then emit_verbatim scan; fi
     [ -f "$RESP/income" ] || die "scenario has no responses/income"
     local line rel sel want f i=0 found=-1 names=() paths=() picked=()
@@ -865,8 +945,13 @@ scan_written_row() {
 
 scan_reply() {
     [ ${#SCAN_NAMES[@]} -gt 0 ] || return 0
-    local i=0 blocks="" name path dry=false written kept seen f row rp id
+    local i=0 blocks="" name path dry=false written kept seen f row rp id known deferred
     [ $DRY -eq 1 ] && dry=true
+    if [ -f "$RESP/version.json" ]; then
+        read_joined "$RESP/version.json"
+        json_field cli "$REPLY"
+        case "$REPLY" in 0.5.*) SCAN_HAS_DEFERRED=1 ;; esac
+    fi
     while [ $i -lt ${#SCAN_NAMES[@]} ]; do
         json_escape "${SCAN_NAMES[$i]}"; name="$REPLY"
         json_escape "${SCAN_PATHS[$i]}"; path="$REPLY"
@@ -880,18 +965,30 @@ scan_reply() {
             case "$rp" in "$path" | "$path"/*) ;; *) continue ;; esac
             id="${f##*/}"
             id="${id%.json}"
-            case "$SCAN_BEFORE" in
-                *" $id "*)
-                    # Kept once per folder (virtual roots share one).
-                    case "$seen" in *$'\n'"$rp"$'\n'*) continue ;; esac
-                    seen="$seen$rp"$'\n'
-                    kept="$kept${kept:+,}\"$rp\"" ;;
-                *)
-                    scan_written_row "$id" "$row"
-                    written="$written${written:+,}$REPLY" ;;
-            esac
+            known=0
+            case "$SCAN_BEFORE" in *" $id "*) known=1 ;; esac
+            case "$SCAN_REBUILT" in *" $id "*) known=0 ;; esac
+            if [ $known -eq 1 ]; then
+                # Kept once per folder (virtual roots share one).
+                case "$seen" in *$'\n'"$rp"$'\n'*) continue ;; esac
+                seen="$seen$rp"$'\n'
+                kept="$kept${kept:+,}\"$rp\""
+            else
+                scan_written_row "$id" "$row"
+                written="$written${written:+,}$REPLY"
+            fi
         done
-        blocks="$blocks${blocks:+,}{\"income\":\"$name\",\"path\":\"$path\",\"dry_run\":$dry,\"archives\":[],\"written\":[$written],\"kept\":[$kept]}"
+        blocks="$blocks${blocks:+,}{\"income\":\"$name\",\"path\":\"$path\",\"dry_run\":$dry,\"archives\":[],\"written\":[$written],\"kept\":[$kept]"
+        if [ $SCAN_HAS_DEFERRED -eq 1 ]; then
+            deferred=""
+            for f in ${SCAN_DEFERRED[@]+"${SCAN_DEFERRED[@]}"}; do
+                case "$f" in "${SCAN_PATHS[$i]}"/*) ;; *) continue ;; esac
+                json_escape "$f"
+                deferred="$deferred${deferred:+,}\"$REPLY\""
+            done
+            blocks="$blocks,\"deferred\":[$deferred]"
+        fi
+        blocks="$blocks}"
         i=$((i + 1))
     done
     DATA="[$blocks]"
@@ -917,6 +1014,34 @@ check_scan_state() {
             *) die "scan state ${dir##*/} may only write sidecars (.intake*.json): tree/$rel" ;;
         esac
     done < <(find "$dir/tree" -mindepth 1 -print0)
+}
+
+# What a scan state changes in the reply besides the roots it adds (CLI
+# 0.5.0), from two files in its directory, one entry per line, blank lines
+# and # comments skipped:
+#   deferred   paths under root/ of the archives the scan did not start
+#              (they need not exist); listed in their income's block
+#   rebuilt    ids of known roots the scan rebuilt (a grown `new` root):
+#              listed in `written` again instead of `kept`
+scan_state() {
+    local dir="$1" line idre='^itk_[0-9a-f]{8}$'
+    if [ -f "$dir/deferred" ]; then
+        SCAN_HAS_DEFERRED=1
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+                '' | '#'*) continue ;;
+                /* | .. | ../* | */.. | */../*) die "deferred paths must stay under root/: $line" ;;
+            esac
+            SCAN_DEFERRED+=("$ROOT/$line")
+        done < "$dir/deferred"
+    fi
+    [ -f "$dir/rebuilt" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in '' | '#'*) continue ;; esac
+        [[ $line =~ $idre ]] || die "rebuilt entries are root ids: $line ($dir/rebuilt)"
+        case "$SCAN_BEFORE" in *" $line "*) ;; *) die "rebuilt: no root $line before this scan ($dir/rebuilt)" ;; esac
+        SCAN_REBUILT="$SCAN_REBUILT$line "
+    done < "$dir/rebuilt"
 }
 
 # Refs from argv plus --batch (one per line, blank lines and # comments
@@ -1168,6 +1293,219 @@ cmd_rows() {
     finish_rows
 }
 
+# ---------------------------------------------------------------------------
+# tags and tag-apply (CLI 0.4.0, doc 03 v1.3 "Tag command data"): canned
+# replies per root, chosen by form (see README.md "Tag review").
+# ---------------------------------------------------------------------------
+
+# Whether lexical absolute path $1 is at or under an income folder
+# (responses/income) -> 0 and REPLY = the income's name.
+in_income() {
+    local line rel path
+    [ -f "$RESP/income" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in '' | '#'*) continue ;; esac
+        case "$line" in *$'\t'*) ;; *) continue ;; esac
+        rel="${line#*$'\t'}"
+        path="$ROOT/$rel"
+        case "$1" in
+            "$path" | "$path"/*) REPLY="${line%%$'\t'*}"; return 0 ;;
+        esac
+    done < "$RESP/income"
+    return 1
+}
+
+# --release-dir D -> TAG_ID: the root whose placed.target_path is D (address.ts:
+# the latest journal record with that target_path). The mock has no journal
+# and no audio hashes: a folder with no placed root is E_NOT_FOUND. Returns 1
+# after fail().
+TAG_ID=""
+tag_release_id() {
+    local dir f row re='"placed":\{[^}]*"target_path":"([^"]*)"'
+    TAG_ID=""
+    case "$RELEASE_DIR" in
+        /*) ;;
+        *) fail E_BAD_ARGS "--release-dir must be an absolute path: $RELEASE_DIR"; return 1 ;;
+    esac
+    resolve_lexically "$RELEASE_DIR"; dir="$REPLY"
+    if in_income "$dir"; then
+        fail E_BAD_ARGS "--release-dir is in the income folder $REPLY: $dir"
+        return 1
+    fi
+    for f in "$RESP"/status.d/*.json; do
+        [ -e "$f" ] || continue
+        read_line "$f"; row="$REPLY"
+        [[ $row =~ $re ]] || continue
+        if [ "${BASH_REMATCH[1]}" = "$dir" ]; then
+            f="${f##*/}"
+            TAG_ID="${f%.json}"
+            return 0
+        fi
+    done
+    fail E_NOT_FOUND "no intake record for this folder" "$dir"
+    return 1
+}
+
+# One release of `tags`: a placing root is refused (its files are neither in
+# the root dir nor in the library); otherwise its reply file, or a gap.
+tags_entry() {
+    local id="$1" row st rp
+    if status_row "$id"; then
+        row="$REPLY"
+        json_field status "$row"; st="$REPLY"
+        json_field root_path "$row"; rp="$REPLY"
+        if [ "$st" = "placing" ]; then
+            error_json E_BAD_STATUS "cannot read tags from status placing" "$rp"
+            ROOT_ERRS="$ROOT_ERRS${ROOT_ERRS:+,}$REPLY"
+            return
+        fi
+    fi
+    if [ -f "$RESP/$KEY.d/$id.error" ]; then
+        read_line "$RESP/$KEY.d/$id.error"
+        ROOT_ERRS="$ROOT_ERRS${ROOT_ERRS:+,}$REPLY"
+    elif [ -f "$RESP/$KEY.d/$id.json" ]; then
+        read_line "$RESP/$KEY.d/$id.json"
+        ROWS="$ROWS${ROWS:+,}$REPLY"
+    else
+        die "scenario has no $KEY reply for $id (responses/$KEY.d/$id.json)"
+    fi
+}
+
+# tags (<id|root>... | --release-dir <abs>) [--offline] [--mb X] [--discogs Y]:
+# an array, one entry per release; --offline replies from tags.offline.d/
+# when the scenario has it. --mb and --discogs only show in calls.log.
+cmd_tags() {
+    local id
+    ROWS=""
+    ROOT_ERRS=""
+    REF_ERRS=""
+    if [ $HAS_RELEASE_DIR -eq 1 ] && [ ${#REFS[@]} -gt 0 ]; then
+        fail E_BAD_ARGS "give sidecar refs or --release-dir, not both"
+        return
+    fi
+    if [ $HAS_RELEASE_DIR -eq 0 ] && [ ${#REFS[@]} -eq 0 ]; then
+        fail E_BAD_ARGS "usage: intake tags (<id|root>... | --release-dir <abs>) [--offline] [--refresh] [--mb <id>] [--discogs <id>] --json"
+        return
+    fi
+    if [ $OFFLINE -eq 1 ]; then pick_key tags.offline tags; else pick_key tags; fi
+    [ -f "$RESP/$KEY.envelope" ] && emit_verbatim "$KEY"
+    if [ $HAS_RELEASE_DIR -eq 1 ]; then
+        tag_release_id || return
+        tags_entry "$TAG_ID"
+    else
+        ALLREFS=("${REFS[@]}")
+        resolve_refs
+        for id in ${RESOLVED[@]+"${RESOLVED[@]}"}; do tags_entry "$id"; done
+    fi
+    finish_rows
+}
+
+# tag-apply (<id|root> | --release-dir <abs>) (--choices <file> [--remember-artist]
+# | --all-better [--files-from S] | --clear | --undo <id> | --recover)
+# [--dry-run] [--offline] [--mb X] [--discogs Y]: one object. The CLI's
+# refusals that need no tag reading are modelled (forms, status, the stale
+# comparison of amendment 004 Q10 a); the reply itself is canned per root.
+cmd_tag_apply() {
+    local forms=0 form="" id row st rp stated="" where re ch dst
+    [ $HAS_CHOICES -eq 1 ] && { forms=$((forms + 1)); form=choices; }
+    [ $ALL_BETTER -eq 1 ] && { forms=$((forms + 1)); form=all-better; }
+    [ $CLEAR -eq 1 ] && { forms=$((forms + 1)); form=clear; }
+    [ $HAS_UNDO -eq 1 ] && { forms=$((forms + 1)); form=undo; }
+    [ $RECOVER -eq 1 ] && { forms=$((forms + 1)); form=recover; }
+    if [ $forms -ne 1 ]; then
+        fail E_BAD_ARGS "tag-apply needs exactly one of --choices, --all-better, --clear, --undo, --recover"
+        return
+    fi
+    if [ $HAS_RELEASE_DIR -eq 1 ] && [ ${#REFS[@]} -gt 0 ]; then
+        fail E_BAD_ARGS "give a sidecar ref or --release-dir, not both"
+        return
+    fi
+    if [ $HAS_RELEASE_DIR -eq 0 ] && [ ${#REFS[@]} -ne 1 ]; then
+        fail E_BAD_ARGS "tag-apply takes one release"
+        return
+    fi
+    if [ $HAS_FILES_FROM -eq 1 ]; then
+        case "$FILES_FROM" in income | library) ;; *) fail E_BAD_ARGS "--files-from must be income or library: $FILES_FROM"; return ;; esac
+        [ "$form" = "all-better" ] || { fail E_BAD_ARGS "--files-from goes with --all-better"; return; }
+        stated="$FILES_FROM"
+    fi
+    if [ $REMEMBER -eq 1 ] && [ "$form" != "choices" ]; then
+        fail E_BAD_ARGS "--remember-artist goes with --choices"
+        return
+    fi
+    if [ "$form" = "choices" ]; then
+        if [ ! -f "$CHOICES" ] || [ ! -r "$CHOICES" ]; then
+            fail E_BAD_ARGS "cannot read the choices file: $CHOICES"
+            return
+        fi
+        # A copy for the test to inspect (the component deletes its file).
+        dst="$STATE/tag-apply.choices.json"
+        [ $DRY -eq 1 ] && dst="$STATE/tag-apply.dry-run.choices.json"
+        cp "$CHOICES" "$dst" || die "cannot copy the choices file into $STATE"
+        read_joined "$CHOICES"; ch="$REPLY"
+        re='"changes"[[:space:]]*:[[:space:]]*\['
+        if ! [[ $ch =~ $re ]]; then
+            fail E_BAD_ARGS "choices file has no changes array: $CHOICES"
+            return
+        fi
+        re='"files_from"[[:space:]]*:[[:space:]]*"([^"]*)"'
+        [[ $ch =~ $re ]] && stated="${BASH_REMATCH[1]}"
+    fi
+    if [ "$form" = "choices" ] || [ "$form" = "all-better" ]; then
+        if [ $DRY -eq 1 ]; then pick_key "tag-apply.$form.dry-run" tag-apply.dry-run; else pick_key "tag-apply.$form" tag-apply; fi
+    else
+        pick_key "tag-apply.$form"
+    fi
+    [ -f "$RESP/$KEY.envelope" ] && emit_verbatim "$KEY"
+    if [ $HAS_RELEASE_DIR -eq 1 ]; then
+        tag_release_id || return
+        id="$TAG_ID"
+    else
+        ALLREFS=("${REFS[@]}")
+        resolve_refs
+        if [ -n "$REF_ERRS" ]; then
+            DATA="null"
+            ERRS="$REF_ERRS"
+            EXIT=2
+            return
+        fi
+        id="${RESOLVED[0]}"
+    fi
+    status_row "$id" || die "tag-apply: no status row for $id"
+    row="$REPLY"
+    json_field status "$row"; st="$REPLY"
+    json_field root_path "$row"; rp="$REPLY"
+    case "$st" in
+        resolved | proposed | approved) where=income ;;
+        placed | gc_done) where=library ;;
+        *) fail E_BAD_STATUS "cannot apply tags from status $st" "$rp"; return ;;
+    esac
+    if [ "$stated" = "income" ] && [ "$where" = "library" ]; then
+        fail E_BAD_STATUS "placed meanwhile (status $st): the release is in the library now; reopen the comparison" "$rp"
+        return
+    fi
+    if [ "$stated" = "library" ] && [ "$where" = "income" ]; then
+        fail E_BAD_STATUS "not placed (status $st): the comparison read the library copy; reopen the comparison" "$rp"
+        return
+    fi
+    case "$form:$where" in
+        clear:library) fail E_BAD_STATUS "stored tag choices exist only before placement (status $st)" "$rp"; return ;;
+        undo:income | recover:income) fail E_BAD_STATUS "only a library release has tag writes to $form (status $st)" "$rp"; return ;;
+    esac
+    if [ -f "$RESP/$KEY.d/$id.error" ]; then
+        read_line "$RESP/$KEY.d/$id.error"
+        DATA="null"
+        ERRS="$REPLY"
+        EXIT=2
+    elif [ -f "$RESP/$KEY.d/$id.json" ]; then
+        read_line "$RESP/$KEY.d/$id.json"
+        DATA="$REPLY"
+        EXIT=0
+    else
+        die "scenario has no $KEY reply for $id (responses/$KEY.d/$id.json)"
+    fi
+}
+
 # Consumes the first line of state list file $1 and applies that state of the
 # scenario (see README.md "State changes").
 consume_state() {
@@ -1191,7 +1529,10 @@ consume_state() {
         printf 'intake-mock: unknown state %s (from %s)\n' "$first" "$f" >&2
         return 0
     fi
-    [ "$CMD" = "scan" ] && check_scan_state "$dir"
+    if [ "$CMD" = "scan" ]; then
+        check_scan_state "$dir"
+        scan_state "$dir"
+    fi
     SUBST_COLLECTION=1
     overlay "$dir"
     SUBST_COLLECTION=0
@@ -1202,7 +1543,7 @@ consume_state() {
 apply_next() {
     [ $SIDE_EFFECTS -eq 1 ] && [ $DRY -eq 0 ] || return 0
     [ "$EXIT" -eq 0 ] || [ "$EXIT" -eq 1 ] || return 0
-    case "$CMD" in scan | propose | assign | approve | reject | execute | gc) ;; *) return 0 ;; esac
+    case "$CMD" in scan | propose | assign | approve | reject | execute | gc | tag-apply) ;; *) return 0 ;; esac
     consume_state "$STATE/$CMD.next"
 }
 
@@ -1219,11 +1560,277 @@ apply_start() {
     consume_state "$STATE/$CMD.start"
 }
 
+# ---------------------------------------------------------------------------
+# Setup (CLI 0.6.0, doc 03 v1.4): the E_NO_RULES members, init, bootstrap and
+# doctor. See README.md "Setup".
+# ---------------------------------------------------------------------------
+
+SETUP_RULES_FILES="income.yaml structure.yaml styles.yaml genre-map.yaml label-map.yaml"
+
+# The rules files in folder $1, as the CLI's rulesFilesIn: a JSON array in
+# that order; any entry counts, a dangling symlink too.
+rules_files_json() {
+    local dir="$1" n out=""
+    for n in $SETUP_RULES_FILES; do
+        if [ -e "$dir/$n" ] || [ -L "$dir/$n" ]; then out="$out${out:+,}\"$n\""; fi
+    done
+    REPLY="[$out]"
+}
+
+# With responses/no-rules-members (scenario setup): status, income and scan
+# first look at INTAKE_RULES_DIR as CLI 0.6.0 does and fail with E_NO_RULES
+# and its members while there is no usable income.yaml. 0: the call failed.
+no_rules_members() {
+    [ -f "$RESP/no-rules-members" ] || return 1
+    local dir="${INTAKE_RULES_DIR-}" p
+    DATA="null"
+    ERRS=""
+    EXIT=2
+    if [ -z "$dir" ]; then
+        error_json E_NO_RULES "no income folders configured: no rules folder is configured (INTAKE_RULES_DIR or ~/.config/intake/config.toml)" "" ',"path_exists":false,"found":[]'
+        ERRS="$REPLY"
+        return 0
+    fi
+    if [ ! -d "$dir" ]; then
+        error_json E_NO_RULES "no income folders configured" "$dir" ',"path_exists":false,"found":[]'
+        ERRS="$REPLY"
+        return 0
+    fi
+    if [ -s "$dir/income.yaml" ]; then
+        EXIT=0
+        return 1
+    fi
+    rules_files_json "$dir"
+    p="$REPLY"
+    error_json E_NO_RULES "no income folders configured" "$dir" ",\"path_exists\":true,\"found\":$p"
+    ERRS="$REPLY"
+    return 0
+}
+
+# A folder the mock may write: absolute, lexically inside $STATE (after
+# resolving . and ..); otherwise the mock refuses to run (exit 64).
+state_folder() { # option path
+    case "$2" in /*) ;; *) return 0 ;; esac   # the CLI's own check answers
+    resolve_lexically "$2"
+    case "$REPLY" in
+        "$STATE"/*) ;;
+        *) die "$1 $2 is outside INTAKE_MOCK_STATE; the mock writes only there" ;;
+    esac
+}
+
+# The CLI's isNormalizedPath (initspec.ts).
+is_normalized() {
+    case "$1" in /*) ;; *) return 1 ;; esac
+    case "$1/" in *//* | */./* | */../*) return 1 ;; esac
+    [ "$1" != "/" ]
+}
+
+# setupargs.ts parseSetupArgs: each setup command takes only its own options.
+# The mock reads them from ARGV, the command first.
+S_ERRS=()
+S_DRY=0
+S_FORCE=0
+S_RULES_DIR=""
+S_HAS_RULES_DIR=0
+S_SPEC=""
+S_HAS_SPEC=0
+S_OUT=""
+S_HAS_OUT=0
+S_TREES=()
+parse_setup_args() { # cmd
+    local cmd="$1" j=1 a v
+    [ "${ARGV[0]-}" = "$cmd" ] || die "the mock reads $cmd only as the first argument"
+    while [ $j -lt ${#ARGV[@]} ]; do
+        a="${ARGV[$j]}"
+        j=$((j + 1))
+        case "$cmd:$a" in
+            *:--json) ;;
+            *:--dry-run) S_DRY=1 ;;
+            bootstrap:--force) S_FORCE=1 ;;
+            init:--rules-dir | init:--spec | bootstrap:--out | bootstrap:--tree)
+                v="${ARGV[$j]-}"
+                if [ $j -ge ${#ARGV[@]} ] || [ -z "$v" ] || [ "${v#--}" != "$v" ]; then
+                    [ $j -lt ${#ARGV[@]} ] && [ -z "$v" ] && j=$((j + 1))
+                    S_ERRS+=("$a needs an argument")
+                    continue
+                fi
+                j=$((j + 1))
+                case "$a" in
+                    --tree) S_TREES+=("$v") ;;
+                    --rules-dir)
+                        if [ $S_HAS_RULES_DIR -eq 1 ]; then S_ERRS+=("$a given twice"); else S_RULES_DIR="$v"; S_HAS_RULES_DIR=1; fi ;;
+                    --spec)
+                        if [ $S_HAS_SPEC -eq 1 ]; then S_ERRS+=("$a given twice"); else S_SPEC="$v"; S_HAS_SPEC=1; fi ;;
+                    --out)
+                        if [ $S_HAS_OUT -eq 1 ]; then S_ERRS+=("$a given twice"); else S_OUT="$v"; S_HAS_OUT=1; fi ;;
+                esac ;;
+            *)
+                case "$a" in
+                    -*) S_ERRS+=("unknown option for $cmd: $a") ;;
+                    *) S_ERRS+=("unexpected argument for $cmd: $a") ;;
+                esac ;;
+        esac
+    done
+    [ ${#S_ERRS[@]} -eq 0 ] && return 0
+    DATA="null"
+    ERRS=""
+    for a in "${S_ERRS[@]}"; do add_error E_BAD_ARGS "$a" ""; done
+    EXIT=2
+    return 1
+}
+
+# One word from $STATE/<cmd>.reply (kept until changed), or $2.
+reply_word() { # cmd default
+    REPLY="$2"
+    [ -f "$STATE/$1.reply" ] && read_line "$STATE/$1.reply"
+    [ -n "$REPLY" ] || REPLY="$2"
+    case "$REPLY" in *[!a-z0-9-]*) die "$STATE/$1.reply holds one word: $REPLY" ;; esac
+}
+
+json_string_list() { # items... -> REPLY
+    local out="" a
+    for a in "$@"; do json_escape "$a"; out="$out${out:+,}\"$REPLY\""; done
+    REPLY="[$out]"
+}
+
+# init (commands-setup.ts cmdInit): the checks in the CLI's order, then the
+# three rules files, all or none.
+cmd_init() {
+    local usage="usage: intake init --rules-dir <abs> --spec <file> [--dry-run]" word dir n f p files=() found
+    parse_setup_args init || return
+    if [ $S_HAS_RULES_DIR -eq 0 ] || [ $S_HAS_SPEC -eq 0 ]; then
+        p=--spec
+        [ $S_HAS_RULES_DIR -eq 0 ] && p=--rules-dir
+        fail E_BAD_ARGS "$p is missing; $usage"
+        return
+    fi
+    dir="$S_RULES_DIR"
+    if ! is_normalized "$dir"; then
+        fail E_BAD_ARGS "--rules-dir must be an absolute path with no \".\", \"..\" or empty part and no \"/\" at the end, got $dir"
+        return
+    fi
+    state_folder --rules-dir "$dir"
+    if [ -e "$dir" ] && [ ! -d "$dir" ]; then fail E_BAD_ARGS "--rules-dir is not a folder" "$dir"; return; fi
+    reply_word init ok
+    word="$REPLY"
+    if [ "$word" = "volume" ]; then fail E_NOT_FOUND "this volume is not mounted" "/Volumes/music"; return; fi
+    if [ ! -f "$S_SPEC" ] || [ ! -r "$S_SPEC" ]; then
+        fail E_NOT_FOUND "cannot read the spec file: ENOENT: no such file or directory, open '$S_SPEC'" "$S_SPEC"
+        return
+    fi
+    n=1
+    while [ -e "$STATE/init-spec.$n.json" ]; do n=$((n + 1)); done
+    cp "$S_SPEC" "$STATE/init-spec.$n.json" || die "cannot copy the spec to $STATE"
+    if [ "$word" = "bad-spec" ]; then
+        read_joined "$S_SPEC"
+        p=""
+        if [[ $REPLY =~ \"path\":\"([^\"]*)\" ]]; then p="${BASH_REMATCH[1]}"; fi
+        fail E_BAD_ARGS "income[0].path: not an existing folder: $p"
+        return
+    fi
+    for f in structure.yaml styles.yaml income.yaml; do
+        files+=("$dir/$f")
+        if [ -e "$dir/$f" ] || [ -L "$dir/$f" ]; then add_error E_EXISTS "$f already exists" "$dir/$f"; fi
+    done
+    if [ -n "$ERRS" ]; then DATA="null"; EXIT=2; return; fi
+    rules_files_json "$dir"
+    found="$REPLY"
+    if [ $S_DRY -eq 0 ]; then
+        if [ "$word" = "io" ]; then
+            fail E_IO "cannot write structure.yaml: permission denied" "$dir/structure.yaml"
+            return
+        fi
+        mkdir -p "$dir" || die "cannot create $dir"
+        for f in structure.yaml styles.yaml income.yaml; do
+            printf '# intake-mock %s\n' "$f" > "$dir/$f.tmp" && mv "$dir/$f.tmp" "$dir/$f" || die "cannot write $dir/$f"
+        done
+    fi
+    json_string_list "${files[@]}"
+    p="$REPLY"
+    json_escape "$dir"
+    f=false
+    [ $S_DRY -eq 1 ] && f=true
+    DATA="{\"rules_dir\":\"$REPLY\",\"dry_run\":$f,\"files\":$p,\"found\":$found}"
+    EXIT=0
+}
+
+# bootstrap (commands-setup.ts cmdBootstrap) with fixed counts; the reply
+# word picks a failure.
+cmd_bootstrap() {
+    local out word t trees="" f genre label report="null"
+    parse_setup_args bootstrap || return
+    if [ ${#S_TREES[@]} -eq 0 ]; then
+        fail E_BAD_ARGS "usage: intake bootstrap --tree <path>... [--prior-weight <w>] [--out <dir>] [--force] [--dry-run]"
+        return
+    fi
+    [ $S_HAS_OUT -eq 1 ] || die "the mock needs --out for bootstrap"
+    out="$S_OUT"
+    case "$out" in /*) ;; *) die "the mock needs an absolute --out: $out" ;; esac
+    state_folder --out "$out"
+    resolve_lexically "$out"
+    out="$REPLY"
+    genre="$out/genre-map.yaml"
+    label="$out/label-map.yaml"
+    if [ $S_FORCE -eq 0 ]; then
+        for f in "$genre" "$label"; do
+            if [ -e "$f" ] || [ -L "$f" ]; then add_error E_EXISTS "${f##*/} already exists" "$f"; fi
+        done
+        if [ -n "$ERRS" ]; then DATA="null"; EXIT=2; return; fi
+    fi
+    reply_word bootstrap ok
+    word="$REPLY"
+    case "$word" in
+        io) fail E_IO "3 library folders could not be read; no map was written" "${S_TREES[0]}"; return ;;
+        exists)
+            add_error E_EXISTS "genre-map.yaml already exists" "$genre"
+            add_error E_EXISTS "label-map.yaml already exists" "$label"
+            DATA="null"
+            EXIT=2
+            return ;;
+        none) fail E_NOT_FOUND "no release found under the trees" "${S_TREES[0]}"; return ;;
+        ok) ;;
+        *) die "unknown bootstrap.reply: $word" ;;
+    esac
+    if [ $S_DRY -eq 0 ]; then
+        mkdir -p "$out/docs" || die "cannot create $out/docs"
+        printf '# intake-mock genre map\n' > "$genre" || die "cannot write $genre"
+        printf '# intake-mock label map\n' > "$label" || die "cannot write $label"
+        printf '# intake-mock naming variants\n' > "$out/docs/naming-variants-report.md"
+        json_escape "$out/docs/naming-variants-report.md"
+        report="\"$REPLY\""
+    fi
+    for t in "${S_TREES[@]}"; do
+        resolve_lexically "$t"
+        json_escape "$REPLY"
+        trees="$trees${trees:+,}{\"path\":\"$REPLY\",\"weight\":1}"
+    done
+    json_escape "$out"
+    f=false
+    [ $S_DRY -eq 1 ] && f=true
+    DATA="{\"out\":\"$REPLY\",\"dry_run\":$f,\"trees\":[$trees],\"collections\":23,\"artists\":410,\"labels\":95,\"releases\":1200,\"unparsed\":0,\"read_errors\":0,\"read_error_paths\":[],\"report\":$report}"
+    EXIT=0
+}
+
+# doctor: responses/doctor-<word>.json, the word from $STATE/doctor.reply.
+cmd_doctor() {
+    parse_setup_args doctor || return
+    reply_word doctor all-found
+    [ -f "$RESP/doctor-$REPLY.json" ] || die "scenario has no responses/doctor-$REPLY.json"
+    read_joined "$RESP/doctor-$REPLY.json"
+    DATA="$REPLY"
+    EXIT=0
+}
+
 run_command() {
     if [ -z "$CMD" ] || ! cmd_known "$CMD"; then
         fail E_BAD_ARGS "unknown command: ${CMD:-(none)}"
         return
     fi
+    case "$CMD" in
+        init) cmd_init; return ;;
+        bootstrap) [ -f "$RESP/bootstrap.json" ] || [ -f "$RESP/bootstrap.envelope" ] || { cmd_bootstrap; return; } ;;
+        doctor) cmd_doctor; return ;;
+    esac
     if [ ${#ARG_ERRS[@]} -gt 0 ]; then
         # cli.ts main: malformed options answer a known command before
         # dispatch, every error listed, exit 2 (0.3.0 only).
@@ -1234,12 +1841,17 @@ run_command() {
         EXIT=2
         return
     fi
+    # tags writes nothing, so its .next is a mock device: the state is
+    # applied before the reply is read, and this call already shows it.
+    if [ "$CMD" = "tags" ] && [ $SIDE_EFFECTS -eq 1 ]; then consume_state "$STATE/tags.next"; fi
     case "$CMD" in
         version | collections) cmd_data_file ;;
         status) cmd_status ;;
         income) cmd_income ;;
         scan) cmd_scan ;;
         propose | assign | approve | reject | execute | gc) cmd_rows ;;
+        tags) cmd_tags ;;
+        tag-apply) cmd_tag_apply ;;
         *)
             # A command the scenario lists (resolve, identify, bootstrap)
             # that the mock does not model: canned replies only.
@@ -1538,11 +2150,24 @@ mode_big() {
 
 MODE=""
 MODE_ARG=""
+MODE_FILE=""
 case "$CMD" in
     '' | *[!a-z-]*) ;;
     *)
-        if [ -f "$STATE/$CMD.mode" ]; then
-            read -r MODE MODE_ARG < "$STATE/$CMD.mode"
+        # tags and tag-apply: a mode file for the call's form wins, the
+        # first that exists of <cmd>.dry-run.mode (--dry-run),
+        # <cmd>.offline.mode (--offline), <cmd>.online.mode (without
+        # --offline); then <cmd>.mode.
+        case "$CMD" in
+            tags | tag-apply)
+                if [ $DRY -eq 1 ] && [ -f "$STATE/$CMD.dry-run.mode" ]; then MODE_FILE="$STATE/$CMD.dry-run.mode"
+                elif [ $OFFLINE -eq 1 ] && [ -f "$STATE/$CMD.offline.mode" ]; then MODE_FILE="$STATE/$CMD.offline.mode"
+                elif [ $OFFLINE -eq 0 ] && [ -f "$STATE/$CMD.online.mode" ]; then MODE_FILE="$STATE/$CMD.online.mode"
+                fi ;;
+        esac
+        [ -z "$MODE_FILE" ] && [ -f "$STATE/$CMD.mode" ] && MODE_FILE="$STATE/$CMD.mode"
+        if [ -n "$MODE_FILE" ]; then
+            read -r MODE MODE_ARG < "$MODE_FILE"
         fi ;;
 esac
 
@@ -1564,20 +2189,34 @@ case "$MODE" in
         [ "$CMD" = "execute" ] && [ $DRY -eq 0 ] && mode_per_root "$PER_ROOT_SECS"
         run_command; emit; exit "$EXIT" ;;
     slow-dry-run)
-        # An execute --dry-run sleeps (15 s unless SECONDS or
+        # An execute or gc --dry-run sleeps (15 s unless SECONDS or
         # INTAKE_MOCK_DRY_SECONDS is given), then answers; a real execute or
-        # resume walks its roots as per-root does with its default pause.
+        # resume walks its roots as per-root does with its default pause, a
+        # real gc runs as with no mode file.
         SYNTH=1
         secs="${MODE_ARG:-${INTAKE_MOCK_DRY_SECONDS:-15}}"
         check_seconds slow-dry-run "$secs"
-        if [ "$CMD" = "execute" ] && [ $DRY -eq 1 ]; then
-            sleep "$secs" &
-            wait $!
+        if [ $DRY -eq 1 ]; then
+            case "$CMD" in execute | gc) sleep "$secs" & wait $! ;; esac
             run_command; emit; exit "$EXIT"
         fi
         PER_ROOT_SECS="${INTAKE_MOCK_ROOT_SECONDS:-4}"
         check_seconds per-root "$PER_ROOT_SECS"
         [ "$CMD" = "execute" ] && mode_per_root "$PER_ROOT_SECS"
+        apply_start; run_command; emit; exit "$EXIT" ;;
+    stale)
+        # tag-apply as CLI 0.4.0 answers a comparison that went stale: the
+        # first call applies STATE (default tags-07-placed: the approved
+        # root is placed meanwhile) once, then every call runs normally, so
+        # one that states files_from income gets E_BAD_STATUS and later
+        # tags replies show the album placed.
+        [ "$CMD" = "tag-apply" ] || die "stale is a tag-apply mode"
+        if [ ! -f "$STATE/stale.applied" ]; then
+            case "${MODE_ARG:-tags-07-placed}" in *[!A-Za-z0-9._-]* | .*) die "stale takes a state name: $MODE_ARG" ;; esac
+            printf '%s\n' "${MODE_ARG:-tags-07-placed}" > "$STATE/stale.queue"
+            consume_state "$STATE/stale.queue"
+            : > "$STATE/stale.applied"
+        fi
         run_command; emit; exit "$EXIT" ;;
     fds) mode_fds ;;
     big) mode_big ;;
@@ -1620,5 +2259,5 @@ case "$MODE" in
         printf '  \n\n'
         exit "$EXIT" ;;
     *)
-        die "unknown mode in $STATE/$CMD.mode: $MODE" ;;
+        die "unknown mode in $MODE_FILE: $MODE" ;;
 esac

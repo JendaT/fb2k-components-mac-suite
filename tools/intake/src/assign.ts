@@ -4,7 +4,7 @@
 // Network tiers (similar-artist votes, alias expansion) are injected
 // providers; null providers degrade gracefully to prior-only scoring.
 
-import type { AssignConfig, Proposal, RankedFolder, StructureSlot, Tier } from "./types.ts";
+import type { AssignConfig, Proposal, RankedFolder, Sidecar, StructureSlot, Tier, TierDef } from "./types.ts";
 import type { FolderCounts, GenreMap, LabelMap, StyleMap } from "./rules.ts";
 import { findKey } from "./rules.ts";
 import { libraryLayout, NO_LIBRARY, readCollection, sanitizeComponent, type LibraryProbe } from "./layout.ts";
@@ -206,13 +206,50 @@ export interface TargetPlan {
   restructure_candidates: string[];
 }
 
-/** Why buildTargetPath builds no target for `input`, or null when it builds one. */
-export function noTargetReason(input: AssignInput, cfg: AssignConfig): string | null {
-  if (input.singles) return "the singles slot is still pending"; // doc 02, Still pending
-  if (input.tier_eligible === "reject") return "the release's quality tier is reject";
-  if (!cfg.tiers[`music.${input.tier_eligible}`]) return `tier music.${input.tier_eligible} is not configured`;
-  if (!input.artist || !input.album) return "the release has no artist or album name";
+/**
+ * The assign engine's input for a sidecar: its identification, else its
+ * cluster (commands-p2.ts assignInput is this for a RootRef).
+ */
+export function assignInputOf(sc: Sidecar): AssignInput {
+  const ident = sc.identification;
+  return {
+    artist: ident?.artist ?? sc.cluster.albumartist,
+    album: ident?.album ?? sc.cluster.album,
+    year: ident?.year ?? null,
+    label: ident?.label ?? null,
+    catno: ident?.catno ?? null,
+    styles: ident?.styles ?? [],
+    genres: ident?.genres ?? [],
+    tier_eligible: sc.quality.tier_eligible,
+    singles: sc.singles === true,
+  };
+}
+
+/**
+ * Why buildTargetPath builds no target for `input`, as a code (the status
+ * summary's `placement_blocker` values, doc 03 v1.3), or null when it builds
+ * one. `tiers` null: the tier config is unknown, so `tier_unconfigured` is
+ * never given.
+ */
+export type NoTargetCode = "singles_slot" | "tier_reject" | "tier_unconfigured" | "naming_failed";
+
+export function noTargetCode(input: AssignInput, tiers: Record<string, TierDef> | null): NoTargetCode | null {
+  if (input.singles) return "singles_slot"; // doc 02, Still pending
+  if (input.tier_eligible === "reject") return "tier_reject";
+  if (tiers !== null && !tiers[`music.${input.tier_eligible}`]) return "tier_unconfigured";
+  if (!input.artist || !input.album) return "naming_failed";
   return null;
+}
+
+/** Why buildTargetPath builds no target for `input`, in words, or null when it builds one. */
+export function noTargetReason(input: AssignInput, cfg: AssignConfig): string | null {
+  switch (noTargetCode(input, cfg.tiers)) {
+    case "singles_slot": return "the singles slot is still pending";
+    case "tier_reject": return "the release's quality tier is reject";
+    case "tier_unconfigured": return `tier music.${input.tier_eligible} is not configured`;
+    case "naming_failed": return "the release has no artist or album name";
+    case null: return null;
+  }
 }
 
 /**

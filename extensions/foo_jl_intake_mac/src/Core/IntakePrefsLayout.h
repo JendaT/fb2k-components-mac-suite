@@ -81,14 +81,14 @@ constexpr double columnX(int column) {
 
 // The cards, by index (card number - 1).
 enum Card : int {
-    kToolCard,          // 1 Command-line tool
-    kRulesCard,         // 2 Rules
-    kStatusCard,        // 3 Status
-    kWatchedCard,       // 4 Watched folders
-    kShareLibraryCard,  // 5 Share and library
-    kColoursCard,       // 6 Row colours
-    kBehaviourCard,     // 7 Behaviour
-    kIncomeCard,        // 8 Income folders: the wide card
+    kToolCard,        // 1 Command-line tool
+    kRulesCard,       // 2 Rules
+    kStatusCard,      // 3 Status
+    kWatchedCard,     // 4 Watched folders
+    kShareLinksCard,  // 5 Share links
+    kColoursCard,     // 6 Row colours
+    kBehaviourCard,   // 7 Behaviour
+    kIncomeCard,      // 8 Income folders: the wide card
     kCardCount
 };
 inline constexpr int kColumnCardCount = kIncomeCard;  // the cards that go in the columns: 1-7

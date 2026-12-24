@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "id": "itk_000a0024",
+  "resolver_version": "0.2.0",
+  "resolved_at": "2026-12-01T10:00:00+01:00",
+  "source": {
+    "income_folder": "uat",
+    "source_type": "fixture-uat",
+    "archive": null
+  },
+  "virtual": false,
+  "files": [
+    {
+      "path": "01 - Test Track One.wav",
+      "audio_hash": "pcmsha1:9d3a7c0afbdd57b46846b4ff1fd09d68c07b63ec",
+      "codec": "pcm",
+      "lossless": true,
+      "sample_rate": 8000,
+      "bit_depth": 8,
+      "bitrate": null,
+      "duration": 0.1,
+      "tags": {
+        "albumartist": "UAT Artist",
+        "artist": "UAT Artist",
+        "album": null,
+        "title": "Test Track One",
+        "tracknumber": 1,
+        "disc": null,
+        "date": "2026"
+      }
+    },
+    {
+      "path": "02 - Test Track Two.wav",
+      "audio_hash": "pcmsha1:c50886122898faabe4f34ef0eddc7eb07c817b48",
+      "codec": "pcm",
+      "lossless": true,
+      "sample_rate": 8000,
+      "bit_depth": 8,
+      "bitrate": null,
+      "duration": 0.1,
+      "tags": {
+        "albumartist": "UAT Artist",
+        "artist": "UAT Artist",
+        "album": null,
+        "title": "Test Track Two",
+        "tracknumber": 2,
+        "disc": null,
+        "date": "2026"
+      }
+    }
+  ],
+  "discs": null,
+  "cluster": {
+    "albumartist": "UAT Artist",
+    "album": null,
+    "confidence": 0.5,
+    "needs_review": true,
+    "signals": {
+      "purity": 1,
+      "seq": 1,
+      "artifacts": 1,
+      "name_parse": 0.3,
+      "quality_homog": 1
+    }
+  },
+  "quality": {
+    "tier_eligible": "hq",
+    "issues": []
+  },
+  "identification": {
+    "status": "unidentified",
+    "source": null,
+    "release_id": null,
+    "artist": "UAT Artist",
+    "album": null,
+    "year": "2026",
+    "label": null,
+    "catno": null,
+    "styles": [],
+    "genres": [],
+    "distance": null,
+    "grammar": "artist - album",
+    "candidates": null,
+    "identified_at": "2026-12-01T11:00:00+01:00"
+  },
+  "proposal": {
+    "engine_version": "0.2.0",
+    "ranked": [
+      {
+        "collection": "Test Collection A",
+        "score": 0.86,
+        "evidence": {
+          "artist_prior": 0.86,
+          "label_prior": 0.0,
+          "similar_vote": 0.0,
+          "style_hint": 0.0
+        }
+      },
+      {
+        "collection": "Test Collection B",
+        "score": 0.41,
+        "evidence": {
+          "artist_prior": 0.41,
+          "label_prior": 0.0,
+          "similar_vote": 0.0,
+          "style_hint": 0.0
+        }
+      }
+    ],
+    "target_collection": "Test Collection A",
+    "confidence": 0.86,
+    "margin": 0.45,
+    "target_path": null,
+    "structure_slot": null,
+    "assigned_by": "engine",
+    "alternates_shown": false
+  },
+  "status": "resolved",
+  "history": [
+    {
+      "ts": "2026-12-01T12:00:00+01:00",
+      "event": "resolved",
+      "by": "intake@0.5.0"
+    },
+    {
+      "ts": "2026-12-01T12:00:01+01:00",
+      "event": "identified",
+      "by": "intake@0.5.0"
+    },
+    {
+      "ts": "2026-12-01T12:00:02+01:00",
+      "event": "assigned",
+      "by": "intake@0.5.0"
+    }
+  ]
+}

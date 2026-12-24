@@ -138,6 +138,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
     bool pendingParseRetry = false;           // the next load is that retry
     bool inFlightParseRetry = false;          // the running load is
     CliVersionInfo cliInfo;                   // the last passing `version` (B6), for the status
+    std::optional<CliError> rulesError;       // LoaderStatus::rulesError: the last `status` envelope's
     WatchEventId statusEventId = kWatchSinceNow; // taken before the latest `status` call
     std::chrono::steady_clock::time_point statusStartedAt; // when the latest `status` call was started
     bool statusSinceRequest = false;          // a `status` call started after the latest reload()
@@ -162,6 +163,8 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         LoaderStatus s;
         s.state = state;
         s.cliVersion = settings.cli.cliVersion;
+        s.cliSource = settings.cli.cliPath.empty() ? CliSource::None : settings.cli.cliSource;
+        s.noCliReason = settings.cli.noCliReason;
         s.roots = lastGood ? lastGood->size() : 0;
         s.error = std::move(error);
         s.partialErrors = partialErrors;
@@ -171,6 +174,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         s.rootFolders = rootFoldersOf(lastGood);
         s.cliInfo = cliInfo;
         s.autoScanIncomes = autoScanIncomeList;
+        s.rulesError = rulesError;
         {
             std::lock_guard<std::mutex> lock(statusMutex);
             if (status.state == LoaderState::Stopped) return;
@@ -254,7 +258,8 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         waitersNext.clear();
         if (settings.cli.cliPath.empty()) {
             if (!notConfiguredLogged) {
-                logInfo("not configured: foo_jl_intake.cli_path is empty, so no CLI runs and nothing is decorated");
+                logInfo("not configured: " + noCliText(settings.cli.noCliReason) +
+                        "; no CLI runs and nothing is decorated");
                 notConfiguredLogged = true;
             }
             setStatus(LoaderState::NotConfigured);
@@ -422,6 +427,9 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             return;
         }
         const EnvelopeResult &env = r.envelope;
+        // Setup: what the rules folder lacks, from any envelope `status`
+        // answered with; a timeout or a spawn failure says nothing new.
+        if (hasCliEnvelope(env)) rulesError = firstRulesError(env.errors);
         if (env.outcome != CliOutcome::Ok && env.outcome != CliOutcome::Partial) {
             failLoad(LoadStep::Status, env);
             return;
@@ -526,8 +534,12 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
 
     // --- library index (B9) ---
 
+    // Placed with placed.verified, or gc_done with the placed block its
+    // tombstone keeps (tag plan step 7: a cleaned-up album opens by id from
+    // its library rows).
     static bool wantsPlacedFiles(const IntakeRecord &r) {
-        return r.status == IntakeStatus::Placed && r.hasPlaced && r.placedVerified && !r.placedTargetPath.empty();
+        if (!r.hasPlaced || r.placedTargetPath.empty()) return false;
+        return (r.status == IntakeStatus::Placed && r.placedVerified) || r.status == IntakeStatus::GcDone;
     }
 
     // The sidecar files of every placed, verified root (see the header):
@@ -541,10 +553,12 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         for (const IntakeRecord &r : records) {
             if (!wantsPlacedFiles(r)) continue;
             auto previous = placedFiles.find(r.id);
+            const bool tombstone = r.status == IntakeStatus::GcDone;
             if (previous != placedFiles.end() && previous->second.rootPath == r.rootPath &&
                 previous->second.targetPath == r.placedTargetPath) {
                 PlacedRootFiles kept = std::move(previous->second);
                 kept.rootKey = r.rootKey;
+                kept.tombstone = tombstone;  // placed -> gc_done keeps its files[]
                 next.emplace(r.id, std::move(kept));
                 continue;
             }
@@ -558,6 +572,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             int err = 0;
             reads++;
             if (readPlacedRootFiles(r, *files, placed, error, &err)) {
+                placed.tombstone = tombstone;
                 next.emplace(r.id, std::move(placed));
             } else {
                 failures++;
@@ -581,7 +596,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         }
     }
 
-    // The index from placedFiles, the prefix pair and the current aliases.
+    // The index from placedFiles and the current aliases.
     void rebuildLibrary() {
         std::vector<PlacedRootFiles> roots;
         roots.reserve(placedFiles.size());
@@ -589,23 +604,11 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         // A stable order, so ties never depend on the hash map's.
         std::sort(roots.begin(), roots.end(),
                   [](const PlacedRootFiles &a, const PlacedRootFiles &b) { return a.id < b.id; });
-        library = LibraryIndex::build(roots, settings.libraryPrefix, *aliases);
+        library = LibraryIndex::build(roots, *aliases);
         if (isLogEnabled(LogLevel::Debug) && !roots.empty()) {
             logDebug("library index: " + std::to_string(library->size()) + " library path(s) of " +
-                     std::to_string(library->rootCount()) + " root(s)" +
-                     (settings.libraryPrefix.active() ? std::string(", prefix pair in use")
-                                                      : std::string(", no prefix pair")));
+                     std::to_string(library->rootCount()) + " root(s)");
         }
-    }
-
-    void applyLibraryPrefix(LibraryPrefix prefix) {
-        if (stopped || prefix == settings.libraryPrefix) return;
-        settings.libraryPrefix = std::move(prefix);
-        rebuildLibrary();
-        if (!published) return;
-        // Library rows decorate nothing: the same rows, no invalidation.
-        publish(IntakeView::make(published->snapshotPtr(), aliases, published->inertReason(), library), false,
-                PublishReason::Library);
     }
 
     // B10 (see the header).
@@ -765,6 +768,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         cli.cliListsCommands = false;
         settings.cli = std::move(cli);
         cliInfo = CliVersionInfo();
+        rulesError.reset();
         needVersion = true;
         gateFailed = false;
         everLoaded = false;
@@ -785,7 +789,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             const bool shown = !published->rendersNothing();
             publish(IntakeView::make(IntakeSnapshot::empty(), aliases), shown, PublishReason::Reconfigured);
         }
-        logInfo(settings.cli.cliPath.empty() ? "CLI settings changed: no CLI path"
+        logInfo(settings.cli.cliPath.empty() ? "CLI settings changed: no CLI to run"
                                              : "CLI settings changed: loading with the new settings");
         if (loading) {
             // The running call belongs to the old settings: kill it (read
@@ -847,7 +851,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             rootPaths.reserve(lastGood->size());
             for (const IntakeRecord &rec : lastGood->records()) rootPaths.push_back(rec.rootPath);
         }
-        // No CLI path: nothing to reload, so nothing to watch.
+        // No CLI to run: nothing to reload, so nothing to watch.
         std::vector<std::string> inputs = settings.cli.cliPath.empty()
                                               ? std::vector<std::string>()
                                               : watchCandidates(settings.watchFolders, incomePaths, rootPaths);
@@ -1059,14 +1063,6 @@ void IntakeLoader::setShareLinks(std::vector<std::string> links) {
     auto list = std::make_shared<std::vector<std::string>>(std::move(links));
     dispatch_async(impl->queue, ^{
         impl->applyShareLinks(std::move(*list));
-    });
-}
-
-void IntakeLoader::setLibraryPrefix(LibraryPrefix prefix) {
-    std::shared_ptr<Impl> impl = impl_;
-    auto pair = std::make_shared<LibraryPrefix>(std::move(prefix));
-    dispatch_async(impl->queue, ^{
-        impl->applyLibraryPrefix(std::move(*pair));
     });
 }
 
