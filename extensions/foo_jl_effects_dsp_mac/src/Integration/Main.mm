@@ -22,7 +22,7 @@ JL_COMPONENT_ABOUT(
     EFFECTS_DSP_VERSION,
     "Collection of 11 audio effects for the foobar2000 DSP chain.\n\n"
     "Layout element: none (DSP only)\n"
-    "Preferences: Playback > DSP Manager\n\n"
+    "Preferences: Playback > DSP Manager (effects), Tools > Effects DSP (details)\n\n"
     "Features:\n"
     "- Echo with up to 5 s delay, feedback and wet/dry mix\n"
     "- Chorus, Vibrato and Tremolo\n"
