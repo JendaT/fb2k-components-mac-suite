@@ -9,8 +9,8 @@ Md5 md5(ByteView data);                                // Last.fm signatures and
 std::string hexLower(ByteView data);
 std::string base64(ByteView data);
 std::string base64Url(ByteView data);                  // no padding
-std::optional<Bytes> decodeBase64(std::string_view s); // strict
-std::optional<Bytes> decodeBase64Url(std::string_view s);
+std::optional<Bytes> decodeBase64(std::string_view s); // strict: padded, no space or line break
+std::optional<Bytes> decodeBase64Url(std::string_view s);   // the same, and padding is refused
 struct Fnv1a64 {                                       // low byte first for integers; stored in the group cache
     std::uint64_t state = 14695981039346656037ull;
     void add(ByteView data);
@@ -18,15 +18,15 @@ struct Fnv1a64 {                                       // low byte first for int
 };
 struct Uuid {
     std::array<std::uint8_t, 16> bytes{};              // text order, not the Windows GUID struct's
-    static std::optional<Uuid> parse(std::string_view s);   // braces and either case accepted
-    static Uuid random();
+    static std::optional<Uuid> parse(std::string_view s);   // 36 characters; braces and either case accepted
+    static Uuid random();                              // version 4
     std::string text(bool upper) const;
     auto operator<=>(const Uuid&) const = default;
 };
-void randomBytes(std::span<std::uint8_t> out);         // std::random_device: the OS source on both platforms
-struct RandomSource { virtual ~RandomSource() = default; virtual std::uint64_t below(std::uint64_t bound) = 0; };   // shuffle, play router
-RandomSource& systemRandom();
-class LittleEndianReader {                             // bounds-checked; ok() turns false and stays so
+void randomBytes(std::span<std::uint8_t> out);         // std::random_device: the OS source on both platforms; throws if there is none
+struct RandomSource { virtual ~RandomSource() = default; virtual std::uint64_t below(std::uint64_t bound) = 0; };   // shuffle, play router; 0 for a bound of 0
+RandomSource& systemRandom();                          // any thread
+class LittleEndianReader {                             // bounds-checked; ok() turns false and stays so, with 0 for all that follows
 public:
     explicit LittleEndianReader(ByteView data) : data_(data) {}
     std::uint8_t u8(); std::uint16_t u16(); std::uint32_t u32(); std::uint64_t u64(); float f32();
