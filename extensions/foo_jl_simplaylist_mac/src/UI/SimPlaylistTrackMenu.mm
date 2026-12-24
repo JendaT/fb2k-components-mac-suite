@@ -7,6 +7,20 @@
 
 #import "SimPlaylistTrackMenu.h"
 
+@implementation SimPlaylistGoToTag
+
+- (instancetype)initWithTitle:(NSString *)title kind:(BrowserLinks::LinkKind)kind value:(NSString *)value {
+    self = [super init];
+    if (self) {
+        _title = [title copy];
+        _kind = kind;
+        _value = [value copy];
+    }
+    return self;
+}
+
+@end
+
 @implementation SimPlaylistTrackMenu
 
 + (NSMenu *)menuWithSource:(id<SimPlaylistTrackMenuSource>)source
@@ -14,6 +28,8 @@
               hostCommands:(void(NS_NOESCAPE ^)(NSMenu *menu))hostCommands {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
     [menu setAutoenablesItems:NO];
+
+    [self appendGoToSectionToMenu:menu source:source];
 
     [self appendBrowsingSectionToMenu:menu source:source];
 
@@ -25,6 +41,47 @@
     hostCommands(menu);
 
     [self appendFocusPlayingNowItemToMenu:menu source:source];
+    return menu;
+}
+
+// S43, K6: the clicked track's album and artist, each left out with no title, its year, BPM and genres in one submenu (S48),
+// so that they take one line however many there are, and a separator after whichever there is.
++ (void)appendGoToSectionToMenu:(NSMenu *)menu source:(id<SimPlaylistTrackMenuSource>)source {
+    NSString *album = [source trackMenuGoToAlbumTitle];
+    NSString *artist = [source trackMenuGoToArtistTitle];
+    if (album) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:album action:@selector(goToAlbumClicked:) keyEquivalent:@""];
+        item.target = source;
+        [menu addItem:item];
+    }
+    if (artist) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:artist action:@selector(goToArtistClicked:) keyEquivalent:@""];
+        item.target = source;
+        [menu addItem:item];
+    }
+    NSArray<SimPlaylistGoToTag *> *tags = [source trackMenuGoToTags];
+    if (tags.count > 0) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Go to" action:nil keyEquivalent:@""];
+        item.submenu = [self goToMenuWithTags:tags source:source];
+        [menu addItem:item];
+    }
+    if (album || artist || tags.count > 0) [menu addItem:[NSMenuItem separatorItem]];
+}
+
+// The year and the BPM, a separator, the genres.
++ (NSMenu *)goToMenuWithTags:(NSArray<SimPlaylistGoToTag *> *)tags source:(id<SimPlaylistTrackMenuSource>)source {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Go to"];
+    menu.autoenablesItems = NO;
+    BOOL genres = NO;
+    for (SimPlaylistGoToTag *tag in tags) {
+        const BOOL genre = tag.kind == BrowserLinks::LinkKind::Genre;
+        if (genre && !genres && menu.numberOfItems > 0) [menu addItem:[NSMenuItem separatorItem]];
+        genres = genre;
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:tag.title action:@selector(goToTagClicked:) keyEquivalent:@""];
+        item.target = source;
+        item.representedObject = tag;
+        [menu addItem:item];
+    }
     return menu;
 }
 
@@ -53,11 +110,14 @@
 
     // "Remove" - deletes the selected tracks from the playlist, matching the
     // native playlist UI and foobar2000's "Edit / Selection / Remove" command.
-    NSMenuItem *removeItem = [[NSMenuItem alloc] initWithTitle:@"Remove"
-                                                       action:@selector(removeSelectedTracksClicked:)
-                                                keyEquivalent:@""];
-    removeItem.target = source;
-    [menu addItem:removeItem];
+    // Left out of the Browser's, which gives up no track (S43, K1).
+    if ([source trackMenuShowsRemove]) {
+        NSMenuItem *removeItem = [[NSMenuItem alloc] initWithTitle:@"Remove"
+                                                            action:@selector(removeSelectedTracksClicked:)
+                                                     keyEquivalent:@""];
+        removeItem.target = source;
+        [menu addItem:removeItem];
+    }
 
     // Show progress for any active reload operations
     for (NSString *progressText in [source trackMenuReloadProgressTitles]) {

@@ -6,6 +6,7 @@
 //  shots' config overlay and art rects. Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
+#include "../src/Core/LocalQuery.h"
 #include "../src/Core/OpenPathProbeCore.h"
 #include "TestHarness.h"
 
@@ -2206,6 +2207,469 @@ void testFieldsTrial() {
           "the header names the field");
 }
 
+// The search trial (U1-0): the picks, what it types, the word for the bare-word check, the hash, the narrowing rule and the
+// quoting check's queries.
+void testSearchTrial() {
+    using spl_probe::SearchQuoteRule;
+    using Picks = std::vector<size_t>;
+    g_context = "search trial";
+    CHECK(spl_probe::searchPicks(0, 3, 1).empty(), "an empty list: no picks");
+    CHECK(spl_probe::searchPicks(10, 0, 1).empty(), "k 0: no picks");
+    CHECK(spl_probe::searchPicks(3, 5, 1) == Picks({0, 1, 2}), "k past the count: every index in order");
+    const Picks picks = spl_probe::searchPicks(10000, 12, spl_probe::kSearchSeed);
+    CHECK_EQ(picks.size(), 12, "k picks");
+    CHECK(picks == spl_probe::searchPicks(10000, 12, spl_probe::kSearchSeed), "the same seed: the same picks");
+    CHECK(picks != spl_probe::searchPicks(10000, 12, spl_probe::kSearchSeed + 1), "another seed: other picks");
+    bool distinct = true;
+    bool below = true;
+    for (size_t i = 0; i < picks.size(); i++) {
+        below = below && picks[i] < 10000;
+        for (size_t j = i + 1; j < picks.size(); j++) distinct = distinct && picks[i] != picks[j];
+    }
+    CHECK(distinct, "each index once");
+    CHECK(below, "each below the count");
+    CHECK_EQ(spl_probe::searchPicks(5, 4, 0).size(), 4, "a seed of 0 still picks");
+    CHECK(spl_probe::searchNextRandom(1) != 0 && spl_probe::searchNextRandom(1) != 1, "xorshift moves on");
+
+    using Prefixes = std::vector<std::string>;
+    CHECK(spl_probe::searchPrefixes("Abc", 12) == Prefixes({"A", "Ab", "Abc"}), "each prefix");
+    CHECK(spl_probe::searchPrefixes("  The Wall \t", 12) == Prefixes({"T", "Th", "The", "The ", "The W", "The Wa", "The Wal", "The Wall"}),
+          "trimmed at both ends, a space inside typed");
+    CHECK_EQ(spl_probe::searchPrefixes("abcdefghijklmnop", 12).size(), 12, "at most max");
+    CHECK(spl_probe::searchPrefixes("abcdefghijklmnop", 12).back() == "abcdefghijkl", "the last is max long");
+    CHECK(spl_probe::searchPrefixes("\xC3\xA9t\xC3\xA9", 12) == Prefixes({"\xC3\xA9", "\xC3\xA9t", "\xC3\xA9t\xC3\xA9"}),
+          "a prefix ends where a code point does");
+    CHECK(spl_probe::searchPrefixes("\xE6\x97\xA5\xE6\x9C\xAC", 1) == Prefixes({"\xE6\x97\xA5"}), "three-byte code points");
+    CHECK(spl_probe::searchPrefixes("   ", 12).empty(), "white space alone: nothing to type");
+    CHECK(spl_probe::searchPrefixes("", 12).empty(), "empty");
+    CHECK_EQ(spl_probe::searchTextLength("\xC3\xA9t\xC3\xA9"), 3, "length in code points");
+    CHECK_EQ(spl_probe::searchTextLength(""), 0, "empty: 0");
+
+    CHECK(spl_probe::searchFirstWord("The Wall", 12) == "The", "the first word");
+    CHECK(spl_probe::searchFirstWord("  \"(Live)\" set", 12) == "Live", "no quote, parenthesis or space");
+    CHECK(spl_probe::searchFirstWord("Supercalifragilistic", 5) == "Super", "cut to max");
+    CHECK(spl_probe::searchFirstWord("Bj\xC3\xB6rk", 12) == "Bj\xC3\xB6rk", "a word in any script stays whole");
+    CHECK(spl_probe::searchFirstWord("\xC3\xA9\xC3\xA9\xC3\xA9", 2) == "\xC3\xA9\xC3\xA9", "cut where a code point ends");
+    CHECK(spl_probe::searchFirstWord("100% pure", 12) == "100", "a percent sign ends it");
+    CHECK(spl_probe::searchFirstWord("--- !", 12).empty(), "no word");
+    CHECK(spl_probe::searchFieldsQuery("wall") == "\"%artist% %album% %title%\" HAS wall", "the fields form");
+
+    CHECK(spl_probe::searchIsQueryKeyword("All") && spl_probe::searchIsQueryKeyword("not") &&
+              spl_probe::searchIsQueryKeyword("HAS"),
+          "keywords, case aside");
+    CHECK(!spl_probe::searchIsQueryKeyword("Alles") && !spl_probe::searchIsQueryKeyword("Al") &&
+              !spl_probe::searchIsQueryKeyword(""),
+          "a word that only starts like one isn't");
+    CHECK(spl_probe::searchPickUsable("Coltrane"), "a pick");
+    CHECK(!spl_probe::searchPickUsable("All Things Must Pass"), "a first word that is a keyword: no pick");
+    CHECK(!spl_probe::searchPickUsable("  "), "nothing to type: no pick");
+    CHECK(spl_probe::searchPickUsable("Allman Brothers"), "a keyword's prefix is fine");
+    CHECK(spl_probe::searchNarrowFirst("app") && !spl_probe::searchNarrowFirst("os") && !spl_probe::searchNarrowFirst("-"),
+          "the app-cold launch types the narrowing pass first");
+    CHECK(spl_probe::searchMedian({3.0, 1.0, 2.0}) == 2.0, "the median of three");
+    CHECK(spl_probe::searchMedian({4.0, 1.0}) == 2.5, "of two");
+    CHECK(spl_probe::searchMedian({}) == 0.0, "of none");
+
+    // The sliced build's slices, and its p95 as the report reads one.
+    CHECK(spl_probe::kSearchSliceChunk == 4096, "a slice is 4096 tracks");
+    CHECK(spl_probe::searchSliceCount(0, 4096) == 0, "no tracks, no slice");
+    CHECK(spl_probe::searchSliceCount(1, 4096) == 1, "one track, one slice");
+    CHECK(spl_probe::searchSliceCount(4096, 4096) == 1, "a full slice");
+    CHECK(spl_probe::searchSliceCount(4097, 4096) == 2, "one over, a short second slice");
+    CHECK(spl_probe::searchSliceCount(80231, 4096) == 20, "the sandbox's union, 20 slices");
+    CHECK(spl_probe::searchSliceCount(5, 0) == 0, "a slice of none takes none");
+    CHECK(spl_probe::searchNearestRank({}, 0.95) == 0.0, "nearest rank of none");
+    CHECK(spl_probe::searchNearestRank({7.0}, 0.95) == 7.0, "of one");
+    {
+        std::vector<double> twenty;
+        for (int i = 20; i >= 1; i--) twenty.push_back((double)i);
+        CHECK(spl_probe::searchNearestRank(twenty, 0.95) == 19.0, "p95 of 1..20 is the 19th");
+        CHECK(spl_probe::searchNearestRank(twenty, 0.5) == 10.0, "p50 of 1..20 is the 10th");
+        CHECK(spl_probe::searchNearestRank(twenty, 1.0) == 20.0, "p100 is the max");
+        CHECK(spl_probe::searchNearestRank(twenty, 0.0) == 1.0, "p0 is the min");
+    }
+    CHECK(spl_probe::searchNearestRank({1.0, 2.0, 3.0, 40.0}, 0.95) == 40.0, "p95 of four is the largest");
+
+    CHECK(spl_probe::searchNarrows("ab", "abc"), "more typed: narrows");
+    CHECK(!spl_probe::searchNarrows("ab", "ab"), "the same text: no");
+    CHECK(!spl_probe::searchNarrows("ab", "ac"), "another text: no");
+    CHECK(!spl_probe::searchNarrows("abc", "ab"), "shorter: no");
+    CHECK(!spl_probe::searchNarrows("", "a"), "nothing before: no");
+
+    CHECK(spl_probe::searchQuoteValue(SearchQuoteRule::Doubled, "a \"b\"") == "\"a \"\"b\"\"\"", "doubled");
+    CHECK(spl_probe::searchQuoteValue(SearchQuoteRule::Backslash, "a \"b\" \\") == "\"a \\\"b\\\" \\\\\"", "backslash, a backslash too");
+    CHECK(spl_probe::searchQuoteValue(SearchQuoteRule::Bare, "a \"b\"") == "\"a \"b\"\"", "bare: left as it is");
+    CHECK(spl_probe::searchQuoteValue(SearchQuoteRule::Doubled, "") == "\"\"", "empty");
+    CHECK(spl_probe::searchAlbumQuery(SearchQuoteRule::Doubled, "x AND \"y\"", "z") ==
+              "%album artist% IS \"x AND \"\"y\"\"\" AND %album% IS \"z\"",
+          "the album query");
+    CHECK(std::string(spl_probe::searchQuoteRuleName(SearchQuoteRule::Backslash)) == "backslash", "named");
+    CHECK(std::string(spl_probe::kSearchQuoteAlbumArtist).find(" AND ") != std::string::npos &&
+              std::string(spl_probe::kSearchQuoteAlbumArtist).find('"') != std::string::npos &&
+              std::string(spl_probe::kSearchQuoteAlbum).find(" AND ") != std::string::npos &&
+              std::string(spl_probe::kSearchQuoteAlbum).find('"') != std::string::npos,
+          "the check's values hold an AND and a quote");
+    CHECK(std::string(spl_probe::kSearchTagBefore) != spl_probe::kSearchTagAfter, "the edit changes the title");
+    CHECK(std::string(spl_probe::kSearchQuotePlain).find_first_of("\"\\") == std::string::npos &&
+              std::string(spl_probe::kSearchQuotePlain).find(" AND ") == std::string::npos,
+          "the control's album needs no escaping");
+    CHECK(spl_probe::searchFirstWord(spl_probe::kSearchQuotePlain, 64) == spl_probe::kSearchQuotePlain,
+          "the controls' album is one word");
+    CHECK(spl_probe::searchAlbumQuery(spl_probe::SearchQuoteRule::Unquoted, spl_probe::kSearchQuotePlain,
+                                      spl_probe::kSearchQuotePlain) ==
+              "%album artist% IS zqsplprobeplain AND %album% IS zqsplprobeplain",
+          "the unquoted control's query");
+    CHECK(spl_probe::searchAlbumQuery(spl_probe::SearchQuoteRule::Bare, spl_probe::kSearchQuotePlain,
+                                      spl_probe::kSearchQuotePlain) ==
+              "%album artist% IS \"zqsplprobeplain\" AND %album% IS \"zqsplprobeplain\"",
+          "the quoted control's query");
+    CHECK(std::string(spl_probe::searchQuoteRuleName(SearchQuoteRule::Unquoted)) == "unquoted", "the controls' rule named");
+    CHECK_EQ(spl_probe::searchAbortDelayMs(0), 1, "the first abort after 1 ms");
+    CHECK_EQ(spl_probe::searchAbortDelayMs(4), 5, "up to 5");
+    CHECK_EQ(spl_probe::searchAbortDelayMs(5), 1, "and round again");
+}
+
+// The search_flow trial (U2-1): the strip's settled track count, and the Shows' candidates by hits.
+void testSearchFlow() {
+    g_context = "search_flow";
+    const std::string dash = " \xe2\x80\x94 ";
+    const std::string mark = " \xe2\x86\xb5";
+    const struct {
+        std::string line;
+        long want;  // -1 for none
+        const char *what;
+    } lines[] = {
+        {"Local" + dash + "1,204 tracks", 1204, "grouped digits"},
+        {"Local" + dash + "1,204 tracks" + mark, 1204, "with the Return mark"},
+        {"Local" + dash + "1 track", 1, "one track"},
+        {"Local" + dash + "12 tracks, 3 albums", 12, "tracks first, then albums"},
+        {"Local" + dash + "no matches", 0, "no matches"},
+        {"Local" + dash + "no matches" + mark, 0, "no matches, marked"},
+        {"Local" + dash + "searching\xe2\x80\xa6", -1, "searching"},
+        {"Local" + dash + "10+ tracks", -1, "rows at the limit, no total"},
+        {"Local" + dash + "3 albums", -1, "albums alone"},
+        {"Local" + dash + ",12 tracks", -1, "a comma first"},
+        {"TIDAL" + dash + "12 tracks", -1, "another source's line"},
+        {"Local - 12 tracks", -1, "a hyphen, not the dash"},
+        {"", -1, "empty"},
+    };
+    for (const auto &row : lines) {
+        const std::optional<size_t> got = spl_probe::flowStripCount(row.line, "Local");
+        CHECK(row.want < 0 ? !got.has_value() : (got.has_value() && *got == (size_t)row.want), row.what);
+    }
+    // U3-1 P2: every kind's count and its "+".
+    const auto counts = [](const std::string &line) {
+        const std::optional<spl_probe::FlowCounts> got = spl_probe::flowStripCounts(line, "Local");
+        if (!got) return std::string("none");
+        const auto one = [](size_t n, bool plus) { return std::to_string(n) + (plus ? "+" : ""); };
+        return one(got->tracks, got->tracksPlus) + "/" + one(got->albums, got->albumsPlus) + "/" +
+               one(got->artists, got->artistsPlus);
+    };
+    CHECK(counts("Local" + dash + "1,204 tracks, 12 albums, 7+ artists" + mark) == std::string("1204/12/7+"),
+          "the plan's example");
+    CHECK(counts("Local" + dash + "2,400 tracks, 10+ albums, 1+ artists") == std::string("2400/10+/1+"),
+          "both past the window");
+    CHECK(counts("Local" + dash + "1 track, 1 album, 1 artist") == std::string("1/1/1"), "singular");
+    CHECK(counts("Local" + dash + "40 tracks") == std::string("40/0/0"), "tracks alone: no albums or artists");
+    CHECK(counts("Local" + dash + "40 tracks, 2 playlists, 3 albums") == std::string("40/3/0"),
+          "another kind read and skipped");
+    CHECK(counts("Local" + dash + "10+ tracks") == std::string("10+/0/0"), "tracks' rows at the limit");
+    CHECK(counts("Local" + dash + "no matches" + mark) == std::string("0/0/0"), "no matches");
+    CHECK(counts("Local" + dash + "searching\xe2\x80\xa6") == std::string("none"), "searching");
+    CHECK(counts("Local" + dash + "40 tracks, 3 widgets") == std::string("none"), "an unknown noun");
+    CHECK(counts("Local" + dash + "40 tracks,3 albums") == std::string("none"), "no space after the comma");
+    CHECK(counts("Local" + dash + "40tracks") == std::string("none"), "no space before the noun");
+    CHECK(counts("TIDAL" + dash + "40 tracks") == std::string("none"), "another source's line");
+    CHECK(counts("") == std::string("none"), "empty");
+    CHECK(spl_probe::flowStripCount("Local" + dash + "1,204 tracks, 12 albums, 7+ artists", "Local") == 1204,
+          "flowStripCount keeps its contract on the new line");
+    CHECK_EQ(spl_probe::kFlowGroupWindow, 2000, "Local's window");
+    const std::vector<size_t> hits = {0, 9000, 12000, 10500, 52000, 80000, 10500};
+    CHECK(spl_probe::flowNearest(hits, 10000) == 3, "nearest 10k: the first of equals");
+    CHECK(spl_probe::flowNearest(hits, 10000, {3}) == 6, "the second, skipping the first");
+    CHECK(spl_probe::flowNearest(hits, 10000, {3, 6}) == 1, "then the one below");
+    CHECK(spl_probe::flowNearest(hits, 50000) == 4, "nearest 50k");
+    CHECK(spl_probe::flowNearest({0, 0}, 10) == SIZE_MAX, "none with hits");
+    CHECK(spl_probe::flowNearest({}, 10) == SIZE_MAX, "no candidates");
+    CHECK(spl_probe::flowLargest(hits) == 5, "the largest");
+    CHECK(spl_probe::flowLargest({0}) == SIZE_MAX, "the largest of none");
+    CHECK(spl_probe::kFlowWarmShows < spl_probe::kFlowPairShows, "warm Shows leave some to time");
+
+    g_context = "search_flow: the Instant launch's texts";
+    const spl_probe::FlowInstantPicks picks = spl_probe::flowInstantPicks({0, 9000, 28000, 10500, 52000, 80000, 3000}, 30000);
+    CHECK(picks.near == 2 && picks.over == 4, "the most under the ceiling, the fewest over it");
+    CHECK(picks.fill == 3 && picks.other == 1, "the two nearest 10k of the rest");
+    CHECK(spl_probe::flowInstantPicks({30000, 30001}, 30000).near == 0, "at the ceiling is under it");
+    const spl_probe::FlowInstantPicks few = spl_probe::flowInstantPicks({40000, 500}, 30000);
+    CHECK(few.near == 1 && few.over == 0 && few.fill == SIZE_MAX && few.other == SIZE_MAX, "too few: none");
+    const spl_probe::FlowInstantPicks none = spl_probe::flowInstantPicks({0, 0}, 30000);
+    CHECK(none.near == SIZE_MAX && none.over == SIZE_MAX && none.fill == SIZE_MAX, "no hits: none");
+}
+
+// The stream launch's rule (U3-2 P3): Local with two rows, then A (tracks 2 slots) and C (1 slot), 22 points a line.
+namespace stream_test {
+using spl_probe::StreamLine;
+using spl_probe::StreamRow;
+using spl_probe::StreamState;
+
+struct Lines {
+    std::vector<StreamRow> rows;
+    double top = 500;
+    void add(StreamLine line, size_t source, int section, uint32_t slot, StreamState state, const std::string &id) {
+        StreamRow row;
+        row.line = line;
+        row.source = source;
+        row.section = section;
+        row.slot = slot;
+        row.state = state;
+        row.id = id;
+        row.top = top;
+        row.height = 22;
+        rows.push_back(row);
+        top -= 22;
+    }
+    void header(size_t source) { add(StreamLine::Header, source, 0, 0, StreamState::Filled, ""); }
+    void row(size_t source, uint32_t slot, StreamState state, const std::string &id = "") {
+        add(StreamLine::Row, source, 1, slot, state, id);
+    }
+    void showAll(size_t source, StreamState state) { add(StreamLine::ShowAll, source, 0, 0, state, ""); }
+};
+
+// a0, a1: A's slots, nullopt for one not drawn; c0: C's.
+std::vector<StreamRow> lines(std::optional<StreamState> a0, std::optional<StreamState> a1, StreamState c0,
+                             const std::string &a0Id = "a0", double top = 500) {
+    Lines out;
+    out.top = top;
+    out.header(0);
+    out.row(0, 0, StreamState::Filled, "l0");
+    out.showAll(0, StreamState::Filled);
+    out.header(1);
+    if (a0) out.row(1, 0, *a0, a0Id);
+    if (a1) out.row(1, 1, *a1, "a1");
+    out.header(2);
+    out.row(2, 0, c0, "c0");
+    return out.rows;
+}
+}  // namespace stream_test
+
+static void testStreamFrames() {
+    using namespace stream_test;
+    using spl_probe::StreamCause;
+    using spl_probe::StreamFrames;
+    constexpr StreamState F = StreamState::Filled, P = StreamState::Placeholder, S = StreamState::Stale, B = StreamState::Blank;
+    StreamFrames frames;
+
+    frames.begin();
+    frames.refreshed("ab", true, lines(P, P, P));
+    frames.refreshed("ab", true, lines(F, P, P));
+    frames.refreshed("ab", true, lines(F, F, F));
+    frames.refreshed("ab", true, lines(F, F, F));
+    CHECK(frames.counts().refreshes == 4, "every refresh shown counts");
+    CHECK(frames.counts().filled == 4, "a row counts once a text: Local's, A's two, C's");
+    CHECK(frames.counts().showAlls == 1, "and Show all");
+    CHECK(frames.counts().moved == 0 && frames.counts().idChanged == 0 && frames.counts().gone == 0, "slots filled in place move nothing");
+    CHECK(frames.counts().placeholdersMoved == 0 && frames.counts().staleMoved == 0, "nor anything soft");
+
+    // A filled row that moved: C's, as A collapsed under it.
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, P, F));
+    frames.refreshed("ab", true, lines(F, std::nullopt, F));
+    CHECK(frames.counts().moved == 1, "a filled row a collapse moves fails the promise");
+    CHECK(frames.counts().first.any && frames.counts().first.source == 2 && frames.counts().first.slot == 0 &&
+              frames.counts().first.from - frames.counts().first.to == -22,
+          "and the first is named with where it was and is");
+    CHECK(frames.counts().sourceMoved == 0, "a collapse isn't a source that turned ready");
+
+    // The same collapse with C's row not filled yet: soft, its cause named.
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, P, P));
+    frames.refreshed("ab", true, lines(F, std::nullopt, P));
+    CHECK(frames.counts().moved == 0 && frames.counts().placeholdersMoved == 1, "a placeholder that moves is reported");
+    CHECK(frames.counts().softCauses[(size_t)StreamCause::Collapse] == 1 && frames.counts().collapsedBy.at(1) == 1,
+          "with its cause and whose it was");
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, P, S));
+    frames.refreshed("ab", true, lines(F, std::nullopt, F));
+    CHECK(frames.counts().staleMoved == 1 && frames.counts().moved == 0, "a stale row filled a line up was a stale row that moved");
+
+    // Show all with its count: its own source's collapse moves it up, as S40's layout has it; another's may not.
+    const auto withShowAll = [](bool aSlot, bool cSlot) {
+        Lines out;
+        out.header(1);
+        out.row(1, 0, F, "a0");
+        if (aSlot) out.row(1, 1, P);
+        out.header(2);
+        out.row(2, 0, F, "c0");
+        if (cSlot) out.row(2, 1, P);
+        out.showAll(2, F);
+        return out.rows;
+    };
+    frames.begin();
+    frames.refreshed("ab", true, withShowAll(true, true));
+    frames.refreshed("ab", true, withShowAll(true, false));
+    CHECK(frames.counts().moved == 0 && frames.counts().showAllMoved == 1, "its own source's end moves a Show all, reported");
+    frames.refreshed("ab", true, withShowAll(false, false));
+    CHECK(frames.counts().moved == 2 && frames.counts().showAllMoved == 1, "another source's is judged, the row's and Show all's");
+
+    // The whole list moved: the strip grew a line, so every filled row did, though no line of the list changed.
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, P, F));
+    frames.refreshed("ab", true, lines(F, P, F, "a0", 478));
+    CHECK(frames.counts().moved == 4 && frames.counts().placeholdersMoved == 1, "window coordinates: a strip that grows moves the rows");
+    CHECK(frames.counts().softCauses[(size_t)StreamCause::Other] == 1, "a cause that is no source's");
+
+    // Another row in a filled row's place, and one no longer filled.
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, P, P));
+    frames.refreshed("ab", true, lines(F, P, P, "other"));
+    CHECK(frames.counts().idChanged == 1 && frames.counts().moved == 0, "another row in its place");
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, F, P));
+    frames.refreshed("ab", true, lines(F, B, P));
+    CHECK(frames.counts().idChanged == 1, "a filled row blanked");
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, F, P));
+    frames.refreshed("ab", true, lines(F, std::nullopt, P));
+    CHECK(frames.counts().gone == 1, "a filled row taken out");
+
+    // A new text: nothing of the old one's is compared.
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, F, F));
+    frames.refreshed("abc", true, lines(S, std::nullopt, S, "a0", 478));
+    CHECK(frames.counts().moved == 0 && frames.counts().staleMoved == 0 && frames.counts().gone == 0, "a new text starts anew");
+    CHECK(frames.counts().filled == 5, "and counts its own rows");
+
+    // Not shown: nothing to see.
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, F, F));
+    frames.refreshed("ab", false, lines(F, F, F, "a0", 400));
+    CHECK(frames.counts().refreshes == 1 && frames.counts().moved == 0, "results that don't show are not judged");
+
+    // A Return: A's rows appear over C's, which move down; reported alone, then judged again from where they are.
+    frames.begin();
+    frames.refreshed("ab", true, lines(std::nullopt, std::nullopt, F));
+    frames.setReturn(true);
+    frames.refreshed("ab", true, lines(P, P, F));
+    frames.setReturn(false);
+    frames.refreshed("ab", true, lines(F, P, F));
+    CHECK(frames.counts().moved == 0 && frames.counts().returnMoved == 1, "what moves at a Return is reported");
+    CHECK(frames.counts().returnMost == 44, "and how far");
+    frames.refreshed("ab", true, lines(F, std::nullopt, F));
+    CHECK(frames.counts().moved == 1, "and judged again after it");
+
+    // The same with no Return: a source that turned ready.
+    frames.begin();
+    frames.refreshed("ab", true, lines(std::nullopt, std::nullopt, F));
+    frames.refreshed("ab", true, lines(P, P, F));
+    CHECK(frames.counts().moved == 0 && frames.counts().sourceMoved == 1, "a source turned ready is told from a collapse");
+
+    // An earlier source whose list grows over a later one's filled row: judged as well, and named.
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, std::nullopt, F));
+    frames.refreshed("ab", true, lines(F, F, F));
+    CHECK(frames.counts().sourceMoved == 1 && frames.counts().moved == 0, "a growing list pushed a filled row down");
+    CHECK(frames.counts().first.any && frames.counts().first.source == 2 && frames.counts().first.from == 368 &&
+              frames.counts().first.to == 346,
+          "and which, from where to where");
+
+    // A source's own end under four tracks: its album row moves up over the empty track slots.
+    const auto withAlbum = [](bool slots, StreamState album, StreamState later) {
+        Lines out;
+        out.header(1);
+        out.row(1, 0, F, "a0");
+        if (slots) {
+            for (uint32_t slot = 1; slot < 4; slot++) out.row(1, slot, P);
+        }
+        out.add(StreamLine::Title, 1, 2, 0, F, "");
+        out.add(StreamLine::Row, 1, 2, 0, album, "album");
+        out.header(2);
+        out.row(2, 0, later, "c0");
+        return out.rows;
+    };
+    frames.begin();
+    frames.refreshed("ab", true, withAlbum(true, P, P), 100);
+    frames.refreshed("ab", true, withAlbum(true, F, P), 140);
+    frames.refreshed("ab", true, withAlbum(true, F, P), 150);
+    frames.refreshed("ab", true, withAlbum(false, F, P), 152);
+    CHECK(frames.counts().ownMoved == 1 && frames.counts().ownBy.at(1) == 1 && frames.counts().moved == 0,
+          "its own end's is a count of its own, by source");
+    CHECK(frames.counts().ownStoodMs == 12, "with how long the row had stood there, filled");
+    CHECK(frames.counts().placeholdersMoved == 1 && !frames.counts().first.any, "the later source's placeholder is soft, as before");
+    frames.begin();
+    frames.refreshed("ab", true, withAlbum(true, F, F), 100);
+    frames.refreshed("ab", true, withAlbum(false, F, F), 101);
+    CHECK(frames.counts().ownMoved == 1 && frames.counts().moved == 1 && frames.counts().first.source == 2,
+          "a later source's filled row it moves is judged");
+    // Another source's end is never a row's own.
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, P, F));
+    frames.refreshed("ab", true, lines(F, std::nullopt, F));
+    CHECK(frames.counts().ownMoved == 0 && frames.counts().ownBy.empty(), "none where an earlier source collapsed");
+}
+
+static void testStreamStaleWatch() {
+    using namespace stream_test;
+    constexpr StreamState F = StreamState::Filled, P = StreamState::Placeholder, S = StreamState::Stale;
+    spl_probe::StreamStaleWatch watch;
+    watch.begin(1, "ab");
+    watch.refreshed("ab", true, lines(F, P, P));
+    watch.refreshed("ab", true, lines(F, F, P));
+    watch.refreshed("abc", true, lines(S, S, P));
+    watch.refreshed("abc", true, lines(S, S, F));
+    watch.refreshed("abc", true, lines(F, P, F));
+    CHECK(watch.ok() && watch.drawn.size() == 2 && watch.staleRefreshes == 2, "stale in their places, then filled in them");
+    watch.begin(1, "ab");
+    watch.refreshed("ab", true, lines(F, F, P));
+    watch.refreshed("abc", true, lines(S, P, P));
+    watch.refreshed("abc", true, lines(F, P, P));
+    CHECK(!watch.ok() && !watch.staleKept, "a drawn row not kept stale");
+    watch.begin(1, "ab");
+    watch.refreshed("ab", true, lines(F, P, P));
+    watch.refreshed("abc", true, lines(S, P, P));
+    watch.refreshed("abc", true, lines(F, F, P));
+    CHECK(!watch.ok() && !watch.filledIn, "a first page outside the drawn places");
+    watch.begin(1, "ab");
+    watch.refreshed("ab", true, lines(F, P, P));
+    watch.refreshed("abc", true, lines(F, P, P));
+    CHECK(!watch.ok(), "never stale");
+    // The prefixes typed before the old text: neither stale rows of the new one nor its first page.
+    watch.begin(1, "ab");
+    watch.refreshed("a", true, lines(P, P, P));
+    watch.refreshed("a", true, lines(F, F, P));
+    CHECK(!watch.filled && watch.staleRefreshes == 0, "nothing counts until the old text is drawn");
+    watch.refreshed("ab", true, lines(S, S, P));
+    watch.refreshed("ab", true, lines(F, F, P));
+    watch.refreshed("abc", true, lines(S, S, P));
+    watch.refreshed("abc", true, lines(F, P, P));
+    CHECK(watch.ok() && watch.staleRefreshes == 1 && watch.drawn.size() == 2, "then one stale redraw, and the new text's page");
+}
+
+static void testStreamTexts() {
+    const auto normalize = [](const std::string &text) {
+        std::string out = text;
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+        return out;
+    };
+    const auto syntax = [](const std::string &text) { return LocalQuery::localOnly(LocalQuery::parse(text)); };
+    const std::vector<std::string> typed = {"a", "ab", "ab ", "ab c", "ab cd"};
+    CHECK(spl_probe::streamTexts(typed, 6, normalize, syntax) == typed, "all of a short pick");
+    CHECK((spl_probe::streamTexts(typed, 3, normalize, syntax) == std::vector<std::string>{"a", "ab"}),
+          "cut back to a key that searches");
+    CHECK(spl_probe::streamTexts({"a", "a "}, 6, normalize, syntax).empty(), "none with one search");
+    // Every typed prefix by the product's test, not the last alone: "WHO IS" is syntax, "WHO IST" no more.
+    const std::vector<std::string> who = {"W", "WH", "WHO", "WHO ", "WHO I", "WHO IS", "WHO IST"};
+    CHECK(!syntax("WHO IST") && spl_probe::streamTexts(who, 7, normalize, syntax).empty(), "none with syntax on the way");
+    CHECK(spl_probe::streamTexts(who, 5, normalize, syntax).size() == 5, "but when the syntax is past its keys");
+    CHECK(spl_probe::streamTexts({"a", "al", "album:x", "album:xy"}, 4, normalize, syntax).empty(), "nor with a field's prefix");
+    spl_probe::StreamRefreshCosts costs;
+    costs.add(17, 1000);
+    costs.add(17, 3000);
+    costs.add(50, 4000);
+    CHECK(costs.costs().size() == 2 && costs.costs().at(17).refreshes == 2 && costs.costs().at(17).totalNs == 4000 &&
+              costs.costs().at(17).mostNs == 3000,
+          "a refresh's cost by its lines");
+}
+
 int main() {
     testPaths();
     testRingInOrder();
@@ -2260,5 +2724,10 @@ int main() {
     testPrefsShellCases();
     testPrefsDepHashes();
     testFieldsTrial();
+    testSearchTrial();
+    testSearchFlow();
+    testStreamFrames();
+    testStreamStaleWatch();
+    testStreamTexts();
     TEST_MAIN_END();
 }

@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -578,6 +579,34 @@ flick_table = report.flick_lines([flick_launch_row])
 check("the flick table's heading", flick_table[0], "## Flick")
 check_true("its row, with the draws and what a mark took", "| 10k | 1 | 700.0 / 700.0 | 300.0 / 300.0 | 1.0 / 1.0 | 40 | 1 | 1 | 1 | 8.0 / 12.0 |" in flick_table)
 check("no flick trials, no table", report.flick_lines([]), [])
+
+
+# K3 (unified-search S44): what a label pinned to Rows says of its longest draw, with its set of columns.
+def rows_flick(draw, style=1, asked=None, drawn=None):
+    launch, trial = flick_launch(flick_events, {"status": "settled", "active_ok": "1", "draws": "40"})
+    launch.plan = {"pin_settings": {"display_style": style, "rows_group_headers": 1}}
+    if asked is not None:
+        launch.plan["rows_columns"] = json.dumps({"columns": [{"name": "c%d" % i} for i in range(asked)]})
+    if drawn is not None:
+        trial.end_fields["rows_columns"] = str(drawn)
+    trial.metrics["flick_draw_longest"] = draw
+    return launch
+
+
+check("a flick in List says nothing of it", report.rows_flick_lines([rows_flick(9.0, style=0, drawn=-1), flick_launch_row]), [])
+check("five columns, and the default set, under the bound", report.rows_flick_lines(
+    [rows_flick(3.1, asked=5, drawn=5), rows_flick(2.6, drawn=1), rows_flick(4.04, asked=5, drawn=5)]),
+      ["- Rows, 10k, 1 column drawn: longest draw 2.6 ms in 1 sample, under 8.3 ms (S44)",
+       "- Rows, 10k, 5 columns drawn: longest draw 4.0 ms in 2 samples, under 8.3 ms (S44)", ""])
+check("one sample at the bound is enough to say so", report.rows_flick_lines(
+    [rows_flick(3.1, asked=5, drawn=5), rows_flick(8.3, asked=5, drawn=5)]),
+      ["- Rows, 10k, 5 columns drawn: longest draw 8.3 ms in 2 samples, NOT under 8.3 ms (S44): the number goes to the user", ""])
+check("a panel too narrow for the five", report.rows_flick_lines([rows_flick(3.1, asked=5, drawn=3)])[0],
+      "- Rows, 10k, 3 columns drawn of 5, so this says nothing of 5: longest draw 3.1 ms in 1 sample, under 8.3 ms (S44)")
+check("a probe from before the count", report.rows_flick_lines([rows_flick(2.6)])[0],
+      "- Rows, 10k, columns not noted: longest draw 2.6 ms in 1 sample, under 8.3 ms (S44)")
+check("under the flick table", report.flick_lines([rows_flick(2.6, drawn=1)])[-2],
+      "- Rows, 10k, 1 column drawn: longest draw 2.6 ms in 1 sample, under 8.3 ms (S44)")
 settle_launch = report.Launch("flick.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
 settle_launch.main_thread = 259
 settle_trial = report.Trial(5)
@@ -2888,6 +2917,23 @@ with tempfile.TemporaryDirectory() as folder:
         check_true("a refused pin is flagged: " + source, "- %s: %s" % (pinned[0].describe(), PIN_FLAG) in pinned_flags)
 check_true("and nothing else has it", PIN_FLAG not in text and PIN_FLAG not in styles_text and PIN_FLAG not in knob_text)
 
+# The same for a plan's rows_columns (K3), which the probe notes either way.
+ROWS_COLUMNS_FLAG = "the probe refused the plan's rows_columns: Rows drew Duration alone"
+for status, flagged in (("refused", True), ("pinned columns=5", False)):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, "rowscolumns.10k-deep.r1.app.a1")
+        shutil.copytree(os.path.join(FIXTURES, PIN_SOURCES[0]), copied)
+        events_file = report.events_path(copied)
+        with open(events_file, encoding="utf-8") as f:
+            event_lines = f.readlines()
+        with open(events_file, "w", encoding="utf-8") as f:
+            f.writelines(event_lines[:1] + ["# rows_columns\t1000000\tstatus=%s\n" % status] + event_lines[1:])
+        launches, _ = report.load_launches(folder, "rowscolumns")
+        for launch in launches:
+            report.analyse_launch(launch)
+        flags = report.build_report("rowscolumns", launches, 0).split("## Flags")[1]
+        check("a plan's rows_columns, %s: flagged" % status, ROWS_COLUMNS_FLAG in flags, flagged)
+
 # G1: the host's part of a load (art_host, inside its art_mgr or art_mgr_over on the same thread) against the rest, by host
 # calls in flight. A on thread 7 and B on 8 overlap; B's second host part is the check of the track; a recheck on 9 has its
 # own, which counts in flight for nobody here and is left out; C on 7 later is alone.
@@ -4106,8 +4152,9 @@ check("router: a launch with no router trial", report.router_verdict(os.path.joi
 # W16: Option+Return's Show in Browser, launch 1's key_show, after browser_undo; its record also counts the main-menu items
 # on Option+Return (K14), which must be none whatever the record says.
 ROUTER_KEY_SHOW = report.ROUTER_STEP_CHECKS["key_show"]
-check("router: key_show comes after browser_undo, before the Finder step (W16)",
-      report.ROUTER_STEPS[report.ROUTER_STEPS.index("browser_undo") + 1:report.ROUTER_STEPS.index("finder")], ("key_show",))
+check("router: key_show comes after browser_undo, then key_delete (S43), before the Finder step (W16)",
+      report.ROUTER_STEPS[report.ROUTER_STEPS.index("browser_undo") + 1:report.ROUTER_STEPS.index("finder")],
+      ("key_show", "key_delete"))
 check("router: key_show passes in routerok", router_results[ROUTER_KEY_SHOW], True)
 check("router: a Show that didn't happen", router_case(router_step_field("key_show", "ok", "0")), "fail: " + ROUTER_KEY_SHOW)
 check("router: a main-menu item on Option+Return fails key_show, whatever its record says",
@@ -4120,7 +4167,8 @@ check("router: no key_show record", router_case(router_events(
     lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=key_show " in l)])),
       "fail: The trial ran each of its steps; " + ROUTER_KEY_SHOW)
 # BC-F: K11's marks in mode 1, which the mode-0 census gate rests on; the router launch must show them.
-check("router: the marks counted in routerok", report.router_write_marks_of(router_launch), (1, 13))
+# 12 property writes since S21 (U2-2): launch 1's key_show has no Browser panel in view, so its Show, and that write, is gone.
+check("router: the marks counted in routerok", report.router_write_marks_of(router_launch), (1, 12))
 check("router: the marks check passes in routerok", router_results[report.ROUTER_MARKS_CHECK], True)
 check("router: no router_lock install marked", router_case(router_events(
     lambda lines: [l for l in lines if "\trouter_lock\t" not in l])), "fail: " + report.ROUTER_MARKS_CHECK)
@@ -4139,6 +4187,12 @@ check("router: browser_undo with the second Show's label fails, whatever its rec
       router_case(router_step_field("browser_undo", "band", "second")), "fail: " + ROUTER_UNDO)
 check("router: a browser_undo band from before BC-F (label) fails", router_case(router_step_field("browser_undo", "band", "label")),
       "fail: " + ROUTER_UNDO)
+# W18b: launch 1's panel follows the active playlist and has no band, so its browser_undo says "-" for the band shown.
+check("router: launch 1's browser_undo with a band shown fails (W18b)",
+      router_case(router_step_field("browser_undo", "band_undo_ok", "1")), "fail: " + ROUTER_UNDO)
+check("router: a launch 1 browser_undo from before W18b fails", router_case(router_events(lambda lines: [
+    l.replace(" band_undo_ok=- band_redo_ok=-", "") if l.startswith("# router_step") and "step=browser_undo " in l else l
+    for l in lines])), "fail: " + ROUTER_UNDO)
 
 # BC-F: mode_off's record must say no panel kept its echo when Browsing went off.
 ROUTER_MODE_OFF = report.ROUTER_STEP_CHECKS["mode_off"]
@@ -4174,7 +4228,7 @@ for arguments, wanted in ((["--router-verdict", os.path.join(FIXTURES, ROUTER_OK
                           universal_newlines=True)
     check("the command line: %s %s" % (arguments[0], arguments[1][-24:]), (done.returncode, done.stdout.strip()), wanted)
 
-# The router trial's second launch (W15, role-pair.txt's panels, trial_begin's panels=1): routerok's r2 passes every check,
+# The router trial's second launch (W15, role-trio.txt's panels, trial_begin's panels=1): routerok's r2 passes every check,
 # with its own steps. Each failing case is a copy of it with one thing broken.
 ROUTER_PANELS_OK = "routerok.router.r2.app.a1"
 ROUTER_ALL_PLAYS = ("fail: Every Play the router made was recorded, never started, and at Now Playing; No default action or "
@@ -4215,6 +4269,20 @@ check("router panels: Return reaching the Browser's default action", router_pane
 check("router panels: Space toggling instead", router_panels_case(router_events(
     lambda lines: lines + ["# play_pause\t8000000000\tplaying=0 paused=0"])),
       "fail: No default action or play/pause of SimPlaylist's own reached the host")
+ROUTER_PANEL_UNDO = report.ROUTER_PANEL_STEP_CHECKS["browser_undo"]
+for field in ("band_undo_ok", "band_redo_ok"):
+    check("router panels: browser_undo with %s=0 fails (W18b)" % field,
+          router_panels_case(router_step_field("browser_undo", field, "0")), "fail: " + ROUTER_PANEL_UNDO)
+    check("router panels: browser_undo with %s=- fails (W18b)" % field,
+          router_panels_case(router_step_field("browser_undo", field, "-")), "fail: " + ROUTER_PANEL_UNDO)
+no_fields = report.verdict_launch(os.path.join(FIXTURES, ROUTER_PANELS_OK))
+for record in no_fields.router_steps:
+    if record.get("step") == "browser_undo":
+        record.pop("band_undo_ok")
+        record.pop("band_redo_ok")
+check_true("router panels: a browser_undo from before W18b fails, and says so", next(
+    (not passed and evidence.endswith("; no band_undo_ok or band_redo_ok: a probe build from before W18b"))
+    for what, passed, evidence in report.router_checks(no_fields) if what == ROUTER_PANEL_UNDO))
 check("router panels: a key step that failed", router_panels_case(router_step_field("key_space", "ok", "0")),
       "fail: " + report.ROUTER_PANEL_STEP_CHECKS["key_space"])
 check("router panels: Q's record passing with no queue_map mark under it", router_panels_case(router_events(
@@ -4235,9 +4303,62 @@ check("router panels: launch 2's records don't pass as launch 1", router_panels_
     lambda lines: [l.replace(" panels=1", "") if l.startswith("# trial_begin") else l for l in lines])).split(";")[0],
       "fail: The trial ran each of its steps")
 check_true("router panels: both launches in the label's report, the second named",
-           router_text.count("The router verdict: pass.") == 2 and router_text.count("(with role-pair.txt's panels)") == 1)
+           router_text.count("The router verdict: pass.") == 2 and router_text.count("(with role-trio.txt's panels)") == 1)
+# S21 (U2-2): key_show in both launches, judged by whether a Browser panel was in view: none in launch 1, one in launch 2.
+ROUTER_PANEL_KEY_SHOW = report.ROUTER_PANEL_STEP_CHECKS["key_show"]
+check("router panels: key_show after key_queue (S21), then S43's three, before cleanup",
+      report.ROUTER_PANEL_STEPS[report.ROUTER_PANEL_STEPS.index("key_queue") + 1:],
+      ("key_show", "key_delete", "browser_drop", "no_links", "cleanup"))
+check("router: launch 1's key_show with a Browser panel in view fails (S21)",
+      router_case(router_step_field("key_show", "browser_panel", "1")), "fail: " + ROUTER_KEY_SHOW)
+check("router: a launch 1 key_show record from before S21 fails", router_case(router_events(
+    lambda lines: [l.replace(" browser_panel=0", "") if l.startswith("# router_step") and "step=key_show " in l else l
+                   for l in lines])), "fail: " + ROUTER_KEY_SHOW)
+check("router panels: launch 2's key_show with no Browser panel in view fails (S21)",
+      router_panels_case(router_step_field("key_show", "browser_panel", "0")), "fail: " + ROUTER_PANEL_KEY_SHOW)
+check("router panels: a Show that didn't happen", router_panels_case(router_step_field("key_show", "ok", "0")),
+      "fail: " + ROUTER_PANEL_KEY_SHOW)
+check("router panels: a main-menu item on Option+Return fails it too",
+      router_panels_case(router_step_field("key_show", "menu_keys", "1")), "fail: " + ROUTER_PANEL_KEY_SHOW)
 check_true("router panels: the Q step with its mark", "| %s | pass | " % report.ROUTER_PANEL_STEP_CHECKS["key_queue"] in router_text
            and "; marks: 1 queue_map with the 5 tracks |" in router_text)
+# S43's K1: Backspace in a plain playlist's panel, the Browser's tracks kept and the drops, and the host's menus.
+ROUTER_KEY_DELETE = report.ROUTER_STEP_CHECKS["key_delete"]
+ROUTER_BROWSER_DROP = report.ROUTER_PANEL_STEP_CHECKS["browser_drop"]
+check("router: a Backspace that removed nothing fails key_delete", router_case(router_step_field("key_delete", "ok", "0")),
+      "fail: " + ROUTER_KEY_DELETE)
+check("router: in the panels' launch too", router_panels_case(router_step_field("key_delete", "ok", "0")),
+      "fail: " + ROUTER_KEY_DELETE)
+check("router: a launch from before S43's K1 has no key_delete", router_case(router_events(
+    lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=key_delete " in l)])),
+      "fail: The trial ran each of its steps; " + ROUTER_KEY_DELETE)
+check("router panels: a drop that moved fails browser_drop", router_panels_case(router_step_field("browser_drop", "ok", "0")),
+      "fail: " + ROUTER_BROWSER_DROP)
+check("router panels: no browser_drop record", router_panels_case(router_events(
+    lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=browser_drop " in l)])),
+      "fail: The trial ran each of its steps; " + ROUTER_BROWSER_DROP)
+# S43's K6: no links in a window without a jl_search.
+ROUTER_NO_LINKS = report.ROUTER_PANEL_STEP_CHECKS["no_links"]
+check("router panels: a link with no jl_search fails no_links", router_panels_case(router_step_field("no_links", "ok", "0")),
+      "fail: " + ROUTER_NO_LINKS)
+check("router panels: a launch from before S43's K6 has no no_links", router_panels_case(router_events(
+    lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=no_links " in l)])),
+      "fail: The trial ran each of its steps; " + ROUTER_NO_LINKS)
+check("router: the host's menus, in words", report.router_menu_line(panels_launch),
+      "The host's menus, not gated (menu_keys, S43): main-menu items on Backspace or Forward Delete: Remove:cmd+backspace. With "
+      "the Browser active and its panel focused, Remove, Cut and Crop in the main menu (1 enabled): Remove:1, Cut:1, Crop:1; the "
+      "host's items in its track menu: Playback_Statistics, Properties.")
+check("router: the host's menus in each launch's report", router_text.count("The host's menus, not gated (menu_keys, S43)"), 2)
+check("router: an enabled Remove in the main menu is reported, not gated", router_case(router_events(
+    lambda lines: [l.replace("edit_enabled=Remove:1", "edit_enabled=Remove:0") for l in lines])), "pass")
+no_menus = report.verdict_launch(os.path.join(FIXTURES, ROUTER_PANELS_OK))
+no_menus.menu_keys = {"opt_return": "0", "titles": "-"}
+check("router: nothing said of the menus for a launch from before S43's K1", report.router_menu_line(no_menus), "")
+no_menus.menu_keys = {"opt_return": "0", "titles": "-", "delete_keys": "-", "edit_enabled": "none", "ctx_items": "none"}
+check("router: no item on the keys, and no panel that shows the Browser", report.router_menu_line(no_menus),
+      "The host's menus, not gated (menu_keys, S43): main-menu items on Backspace or Forward Delete: none. With the Browser active "
+      "and its panel focused, Remove, Cut and Crop in the main menu (1 enabled): not read, no panel shows the Browser; the host's "
+      "items in its track menu: not read, no panel shows the Browser.")
 check_true("router panels: its forks' times", "Forks on main (router_fork): 11.0 ms (result 0, item 3), 2.0 ms (result 0, item 3), "
            "38.0 ms (result 0, item 7)" in router_text)
 
@@ -4629,6 +4750,9 @@ B_CLEANUP = "Cleanup removed the Browser and Now Playing and made the playlist a
 B_PLAYED = "Nothing played: no guard stop, nothing playing (K2)"
 B_PLAY = "The one Play, the fork's, recorded at Now Playing; no default action or play/pause reached the host"
 B_RAN = "The Shows ran to their end, every step settled"
+B_BAND_OK = report.B_BAND_OK_TEXT
+B_NO_HASH = report.B_NO_HASH_TEXT
+B_UNDO = report.B_UNDO_TEXT
 
 
 def browser_launch():
@@ -4674,7 +4798,15 @@ check_true("browser: two Shows judged as X1, the rest shown", report.JUDGED_REPL
 ok_launch = browser_launch()
 check("browser: the 200k Show's blocks on main, the delta and the continuation's hop",
       (round(browser_step_of(ok_launch, 14)["main_longest"], 1), browser_step_of(ok_launch, 14)["main_blocks"],
-       round(browser_step_of(ok_launch, 14)["main_sum"], 1)), (11.9, 2, 17.8))
+       round(browser_step_of(ok_launch, 14)["main_sum"], 1)), (11.9, 3, 17.9))
+# W18b: the band's reads, one nested in the delta and one after the draw, which is a block of its own; and the 200k flush in
+# parts, the nested read counted once (in the delta), the draw and the later read outside it.
+check("browser: the band's reads at each Show, none hashed",
+      [(browser_step_of(ok_launch, n)["band_checks"], browser_step_of(ok_launch, n)["band_hashes"]) for n in report.BROWSER_SHOWS],
+      [(2, 0)] * 5)
+check("browser: the 200k flush in parts", {k: round(v, 1) for k, v in browser_step_of(ok_launch, 14)["flush_parts"].items()},
+      {"flush": 16.4, "delta": 11.9, "draws": 2.0, "band": 0.1, "rest": 2.4})
+check("browser: no flush span, no parts", "flush_parts" in browser_step_of(ok_launch, 13), False)
 check("browser: the same-count Show kept the old groups until validation", report.browser_stale_ms(browser_step_of(ok_launch, 12)),
       141.0)
 check("browser: a Show that put up a window kept none", report.browser_stale_ms(browser_step_of(ok_launch, 11)), 0.0)
@@ -4724,13 +4856,51 @@ check("browser: a 200k list four times its own distinct but not four times the 5
 check("browser: the 200k's distinct not the 50k Show's", browser_case(browser_show_field(13, "distinct", "49996")),
       "fail: " + B_SCRATCH)
 check("browser: no 50k Show record, the cold Show's taken", browser_case(edit_file("events-1.tsv", lambda lines: [
-    l for l in lines if not (l.startswith("# browser_show") and " step=13 " in l)])), "fail: " + B_SHOWS)
+    l for l in lines if not (l.startswith("# browser_show") and " step=13 " in l)])), "fail: " + "; ".join((B_SHOWS, B_BAND_OK)))
 check("browser: neither 50k Show recorded", browser_case(edit_file("events-1.tsv", lambda lines: [
     l for l in lines if not (l.startswith("# browser_show") and (" step=13 " in l or " step=10 " in l))])),
-    "fail: " + "; ".join((B_SHOWS, B_SCRATCH)))
+    "fail: " + "; ".join((B_SHOWS, B_SCRATCH, B_BAND_OK)))
 check("browser: a probe from before W18", browser_case(edit_file("events-1.tsv", lambda lines: [
     l for l in lines if not l.startswith("# browser_show")])),
-    "fail: " + "; ".join((B_SHOWS, B_PANEL, B_SCRATCH)))
+    "fail: " + "; ".join((B_SHOWS, B_PANEL, B_SCRATCH, B_BAND_OK)))
+# W18b: the band at each Show, its order hashes, and the undo and redo after the same-count Show. A probe build from before
+# W18b writes none of them, and fails each.
+check("browser: a Show whose band didn't show what the probe reads", browser_case(browser_show_field(13, "band_ok", "0")),
+      "fail: " + B_BAND_OK)
+check("browser: a Show record with no band_ok", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace(" band_ok=1", "") if l.startswith("# browser_show") and " step=11 " in l else l for l in lines])),
+    "fail: " + B_BAND_OK)
+no_field = browser_launch()
+for record in no_field.browser_shows:
+    if record.get("step") == "11":
+        record.pop("band_ok")
+check("browser: no band_ok says before W18b",
+      next(evidence for what, _, evidence in report.browser_checks(no_field) if what == B_BAND_OK),
+      "show the 10k over the 50k: no band_ok, a probe build from before W18b")
+check("browser: a band read that hashed the list", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l for line in lines for l in ([line, "8372960000\tband_hash_b\t259\t0\t0\t0", "8372980000\tband_hash_e\t259\t200000\t0\t0"]
+                                  if line.startswith("8372950000\tband_b") else [line])])), "fail: " + B_NO_HASH)
+check("browser: a Show with no band read", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not (l.split("\t")[1:2] in (["band_b"], ["band_e"]) and l.startswith("50"))])), "fail: " + B_NO_HASH)
+check("browser: a probe from before W18b, no band span at all", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if l.split("\t")[1:2] not in (["band_b"], ["band_e"])])), "fail: " + B_NO_HASH)
+check("browser: the flush's band read over 16 ms", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("8377200000\tband_e", "8394200000\tband_e") for l in lines])), "fail: " + B_MAIN)
+for field, value in (("undo_band_ok", "0"), ("undo_holds", "1"), ("undo_changed", "0"), ("undo_settled", "0"),
+                     ("redo_band_ok", "0"), ("redo_same", "0"), ("undo", "0")):
+    check("browser: browser_band with %s=%s" % (field, value), browser_case(edit_file("events-1.tsv", lambda lines, f=field, v=value: [
+        " ".join(f + "=" + v if w.startswith(f + "=") else w for w in l.split(" ")) if l.startswith("# browser_band") else l
+        for l in lines])), "fail: " + B_UNDO)
+check("browser: no browser_band line", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not l.startswith("# browser_band")])), "fail: " + B_UNDO)
+no_band = browser_launch()
+no_band.browser_band = None
+check("browser: no browser_band line says before W18b",
+      next(evidence for what, _, evidence in report.browser_checks(no_band) if what == B_UNDO),
+      "no browser_band line: a probe build from before W18b")
+check("browser: the undo check's evidence",
+      next(evidence for what, _, evidence in report.browser_checks(ok_launch) if what == B_UNDO),
+      "undo: plain, 2 hashes; redo: the label, 1 hashes")
 check("browser: a fork that didn't", browser_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("ok=1 why=- took=1", "ok=0 why=lock_said_no took=0") for l in lines])), "fail: " + B_FORK)
 check("browser: Now Playing short of the Browser", browser_case(edit_file("events-1.tsv", lambda lines: [
@@ -4761,7 +4931,9 @@ for row in ("| 1 | Show 50k to 10k: edit to grouped draw, nothing moving after, 
             "| 3 | 200k Show: the longest block of the panel's work on main | 11.9 / 11.9 | under 16 ms | met |",
             "| 4 | 200k flick: the longest draw | 6.2 / 6.2 | under 16.7 ms | met |",
             "| 5 | Fork at 200k on main (router_fork) | 31.0 / 31.0 | under 50 ms (reported) | met |",
-            "| - | Cold-tags Show: edit to grouped draw; to the whole list grouped | 36.0 / 36.0; 1100.0 / 1100.0 | reported | - |"):
+            "| - | Cold-tags Show: edit to grouped draw; to the whole list grouped | 36.0 / 36.0; 1100.0 / 1100.0 | reported | - |",
+            "| - | 200k: the router's order hash of the list alone (hash_us, W18b), a part of that call | 16.0 / 16.0 | reported "
+            "| - |"):
     check_true("browser: the targets' row %s" % row[:40], row in browser_text)
 check_true("browser: the judged Shows in X1's table", any(
     line.startswith("| browser | show the 10k over the 50k | 1 | 50000 to 10000 |") and line.endswith("| 1 of 1 |")
@@ -4774,6 +4946,13 @@ check_true("browser: the same-count Show shown, its old layout kept", any(
 check_true("browser: the flick on the Browser in Flick's table", "| browser-200k | 1 | " in browser_text)
 check_true("browser: no Finder-open note, as the Browser is never active", "Finder-open policy" not in browser_text)
 check_true("browser: nothing flagged", "## Flags\n\nNone." in browser_text)
+check_true("browser: the band's reads, the flush's parts and the undo's record in the launch's section",
+           "The band's reads on main (W18b): show, cold tags 2 (0 hashed, 0.1 ms);" in browser_text and
+           "The 200k Show's flush on main (cb_flush): 16.4 ms; its delta 11.9, draws outside it 2.0, band reads outside it "
+           "0.1, the rest 2.4." in browser_text and
+           "The undo and redo after the same-count Show (browser_band): step=12 undo=1 " in browser_text)
+check_true("browser: band_ok and hash_us in the records' table", "| distinct | repeats | band_ok | hash_us |" in browser_text and
+           "| 50000 | 4 | 1 | 16000 |" in browser_text)
 over = browser_launch()
 browser_step_of(over, 14)["main_longest"] = 20.0
 over_text = report.build_report("browserok", [over], 0)
@@ -5334,6 +5513,35 @@ check("browsing hidden: read 1 alone", bh_case(BH_NEW, bh_field("read", "1")), "
 check("browsing hidden: the router on alone", bh_case(BH_NEW, bh_field("on", "1")), "fail: " + BH_OFF)
 check("browsing hidden: no start hop", bh_case(BH_NEW, bh_field("applied", "0")), "fail: " + BH_OFF)
 check("browsing hidden: a band with a button", bh_case(BH_NEW, bh_field("band_buttons", "1")), "fail: " + BH_BANDS)
+BH_BANDS_OFFERED = "Both role panels say Browsing is off, with [Turn On…] (U2-2)"
+
+
+def bh_offered(buttons):
+    """The fixture as a build that offers Browsing (U2-2) writes it: build_offered=1, the bands' buttons as given."""
+    def change(lines):
+        out = []
+        for line in lines:
+            if line.startswith("# trial_begin\t") and "kind=browsing_hidden" in line:
+                line = line.replace(" offered=0 ", " offered=0 build_offered=1 ")
+            if line.startswith("# browsing_hidden\t"):
+                line = line.replace(" band_buttons=0 ", " band_buttons=%d " % buttons)
+            out.append(line)
+        return out
+    return edit_file("events-1.tsv", change)
+
+
+def bh_check_names(name, change):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, name)
+        shutil.copytree(os.path.join(FIXTURES, name), copied)
+        change(copied)
+        return [what for what, _, _ in report.browsing_hidden_checks(report.verdict_launch(copied))]
+
+
+check("browsing hidden: an offered build's old key passes, the bands with [Turn On…]", bh_case(BH_LEGACY, bh_offered(2)),
+      "pass")
+check("browsing hidden: there, the bands' check is U2-2's", bh_check_names(BH_LEGACY, bh_offered(2))[4], BH_BANDS_OFFERED)
+check("browsing hidden: there, bands with no button fail", bh_case(BH_LEGACY, bh_offered(0)), "fail: " + BH_BANDS_OFFERED)
 check("browsing hidden: a band still waiting", bh_case(BH_NEW, bh_field("bands", "browsing_off,waiting")),
       "fail: " + BH_BANDS)
 check("browsing hidden: one role panel", bh_case(BH_NEW, bh_field("role_panels", "1")), "fail: " + BH_BANDS)
@@ -5381,12 +5589,17 @@ PREFS_OK = "prefsok.prefs.r1.app.a1"
 PF_RAN = "The trial ran to its end"
 PF_SETTLE = ("The launch settled before the count began: no panel's work out, no host note waiting, the panel quiet; "
              "nothing is left out of the count after it (D309)")
-PF_OPEN = "Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
+PF_OPEN = ("Opening the four pages writes nothing, the header field's and the library sort field's end of editing included "
+           "(P9-D8)")
 PF_CENSUS = "The census: profile untouched"
 PF_MAIN = ("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or the page, no text cut, every (?) with its "
            "text")
+PF_BEHAVIOR = ("Behavior: 660 wide, two cards, no overlap, nothing outside a card or the page, no text cut, every (?) with "
+               "its text (S47)")
 PF_COLUMNS = "Custom Columns: the same frame, one card, no overlap, nothing outside, no text cut"
-PF_PNGS = "The renders: prefs-main-light.png, prefs-main-dark.png, prefs-columns-light.png"
+PF_COLUMNS_PAGE = "Columns: the same frame, three cards, no overlap, nothing outside, no text cut (K3)"
+PF_PNGS = ("The renders: prefs-main-light.png, prefs-main-dark.png, prefs-behavior-light.png, prefs-behavior-dark.png, "
+           "prefs-columns-light.png, prefs-columns-page-light.png, prefs-columns-page-dark.png")
 PF_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, texts and buttons and the gate as its inputs give "
                  "(P9-10)")
 PF_SHELL_MODES = ("Try JL Shell in every mode and after each of the page's own actions: no overlap, nothing outside, no text "
@@ -5402,6 +5615,8 @@ PF_DRIVE = "Each control driven wrote exactly its key, through the overlay (P9-D
 PF_GROUP = ("Use different pattern for the group: ticked, stored on with a pattern and the panels detect again; unticked, "
             "stored off with the pattern kept (P9-6)")
 PF_RULE = "Inline enables Album spacing and a separate heading enables both spacing controls"
+PF_SEARCH = ("The search mode and Local's split: under the engine's pop-up, shown as it is, and following their keys while the "
+             "page is open (S43)")
 PF_PLAYED = "Nothing played: no guard stop (K2)"
 
 
@@ -5444,8 +5659,8 @@ def pf_drop(holding):
 check("preferences: prefsok passes", pf_case(), "pass")
 check("preferences: its checks", [what for what, _, _ in report.prefs_checks(
     report.verdict_launch(os.path.join(FIXTURES, PREFS_OK)))],
-      [PF_RAN, PF_SETTLE, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_PNGS, PF_SHELL_OPEN, PF_SHELL_MODES, PF_SHELL_BACK,
-       PF_COLS, PF_DEP, PF_DRIVE, PF_GROUP, PF_RULE, PF_PLAYED])
+      [PF_RAN, PF_SETTLE, PF_OPEN, PF_CENSUS, PF_MAIN, PF_BEHAVIOR, PF_COLUMNS, PF_COLUMNS_PAGE, PF_PNGS, PF_SHELL_OPEN,
+       PF_SHELL_MODES, PF_SHELL_BACK, PF_COLS, PF_DEP, PF_DRIVE, PF_GROUP, PF_RULE, PF_SEARCH, PF_PLAYED])
 check("preferences: the open wrote the presets", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("writes=0 keys=-", "writes=1 keys=group_presets") for l in lines])), "fail: " + PF_OPEN)
 check("preferences: the field's editor never took first responder", pf_case(pf_field("prefs_open", "editor", "0")),
@@ -5462,7 +5677,7 @@ check("preferences: the settle's evidence", pf_evidence(lambda folder: None, PF_
       ["status=ok waited_ms=420 panels=1 work=0 changes=0 quiet=1"])
 check("preferences: an anchor write inside the window fails, the launch settled", pf_case(PF_ANCHOR), "fail: " + PF_OPEN)
 check("preferences: and the open's evidence names its key", pf_evidence(PF_ANCHOR, PF_OPEN),
-      ["writes=1 keys=scroll_anchor.g.SENTINEL field=1 editor=1 ended=1 columns=1"])
+      ["writes=1 keys=scroll_anchor.g.SENTINEL field=1 editor=1 ended=1 behavior=1 sort_ended=1 columns=1 columns_page=1"])
 check("preferences: an anchor write among the page's own fails too", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("writes=0 keys=-", "writes=2 keys=group_presets,scroll_anchor.g.SENTINEL") for l in lines])),
       "fail: " + PF_OPEN)
@@ -5494,19 +5709,40 @@ check("preferences: a text cut", pf_case(pf_field("prefs_layout", "cut", "1", "p
 check("preferences: a layout line from before P9-Q", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace(" preview_cut=0", "") if "page=main" in l else l for l in lines])), "fail: " + PF_MAIN)
 check("preferences: Custom Columns' line from before P9-Q", pf_case(edit_file("events-1.tsv", lambda lines: [
-    l.replace(" preview_cut=0", "") if "page=columns" in l else l for l in lines])), "fail: " + PF_COLUMNS)
+    l.replace(" preview_cut=0", "") if "page=columns page_w" in l else l for l in lines])), "fail: " + PF_COLUMNS)
 check("preferences: a preview longer than its line", pf_case(pf_field("prefs_layout", "preview_cut", "1", "page=main")),
       "pass")
 check("preferences: the page's evidence shows preview_cut", [evidence for what, _, evidence in report.prefs_checks(
-    report.verdict_launch(os.path.join(FIXTURES, PREFS_OK))) if what == PF_MAIN], ["page_h=1316 cards=8 help=5 preview_cut=0"])
+    report.verdict_launch(os.path.join(FIXTURES, PREFS_OK))) if what == PF_MAIN], ["page_h=1316 cards=6 help=4 preview_cut=0"])
 check("preferences: a (?) with no text", pf_case(pf_field("prefs_layout", "help_texts", "2", "page=main")),
       "fail: " + PF_MAIN)
 check("preferences: the old page's width", pf_case(pf_field("prefs_layout", "page_w", "820", "page=main")),
       "fail: " + PF_MAIN)
 check("preferences: no layout line for the page", pf_case(pf_drop("page=main")), "fail: " + PF_MAIN)
-check("preferences: Custom Columns with two cards", pf_case(pf_field("prefs_layout", "cards", "2", "page=columns")),
+# S47: the Behavior page beside the other three.
+check("preferences: the Behavior page's evidence", pf_evidence(lambda folder: None, PF_BEHAVIOR), ["page_h=667 cards=2 help=2"])
+check("preferences: no Behavior page", pf_case(pf_field("prefs_open", "behavior", "0")), "fail: " + PF_OPEN)
+check("preferences: its library sort field's end of editing never came", pf_case(pf_field("prefs_open", "sort_ended", "0")),
+      "fail: " + PF_OPEN)
+check("preferences: no layout line for Behavior, a build from before S47", pf_case(pf_drop("page=behavior")),
+      "fail: " + PF_BEHAVIOR)
+for what, field, value in (("a card less", "cards", "1"), ("a text cut", "cut", "1"), ("an overlap", "overlaps", "1"),
+                           ("a control outside its card", "outside", "1"), ("three columns", "columns", "3"),
+                           ("another width", "page_w", "978"), ("a (?) with no text", "help_texts", "1")):
+    check("preferences: Behavior with " + what, pf_case(pf_field("prefs_layout", field, value, "page=behavior")),
+          "fail: " + PF_BEHAVIOR)
+check("preferences: Behavior not rendered dark", pf_case(pf_drop("file=prefs-behavior-dark.png")), "fail: " + PF_PNGS)
+check("preferences: Custom Columns with two cards", pf_case(pf_field("prefs_layout", "cards", "2", "page=columns page_w")),
       "fail: " + PF_COLUMNS)
-check("preferences: Custom Columns overlapping", pf_case(pf_field("prefs_layout", "overlaps", "1", "page=columns")),
+check("preferences: no Columns page", pf_case(pf_field("prefs_open", "columns_page", "0")), "fail: " + PF_OPEN)
+check("preferences: Columns with two cards", pf_case(pf_field("prefs_layout", "cards", "2", "page=columns_page")),
+      "fail: " + PF_COLUMNS_PAGE)
+check("preferences: Columns with a text cut", pf_case(pf_field("prefs_layout", "cut", "1", "page=columns_page")),
+      "fail: " + PF_COLUMNS_PAGE)
+check("preferences: no layout line for Columns, a build from before K3", pf_case(pf_drop("page=columns_page")),
+      "fail: " + PF_COLUMNS_PAGE)
+check("preferences: Columns not rendered dark", pf_case(pf_drop("file=prefs-columns-page-dark.png")), "fail: " + PF_PNGS)
+check("preferences: Custom Columns overlapping", pf_case(pf_field("prefs_layout", "overlaps", "1", "page=columns page_w")),
       "fail: " + PF_COLUMNS)
 check("preferences: a render missing", pf_case(pf_drop("file=prefs-main-dark.png")), "fail: " + PF_PNGS)
 check("preferences: a render failed", pf_case(edit_file("events-1.tsv", lambda lines: [
@@ -5548,8 +5784,8 @@ for what, change in (
                                                                  "page=shell_record_not_removed page_w")),
         ("a case's layout line from before P9-Q", edit_file("events-1.tsv", lambda lines: [
             l.replace(" preview_cut=0", "") if "page=shell_error page_w" in l else l for l in lines])),
-        ("a case with a card less", pf_field("prefs_layout", "cards", "7", "page=shell_error page_w")),
-        ("a case's (?) with no text", pf_field("prefs_layout", "help_texts", "4", "page=shell_ready page_w")),
+        ("a case with a card less", pf_field("prefs_layout", "cards", "5", "page=shell_error page_w")),
+        ("a case's (?) with no text", pf_field("prefs_layout", "help_texts", "3", "page=shell_ready page_w")),
         ("a case with no layout line", pf_drop("page=shell_backup_damaged page_w")),
         ("LayoutChanged without its Switch", pf_field("prefs_shell", "buttons", "back,show_saved", "case=layout_changed mode")),
         ("a case's line not its row's text", pf_field("prefs_shell", "texts", "0", "case=in_shell_edited mode")),
@@ -5581,8 +5817,8 @@ check("preferences: the card back at another height", pf_case(pf_field("prefs_sh
 check("preferences: the card back in another mode", pf_case(pf_field("prefs_shell", "mode", "in_shell", "case=back mode")),
       "fail: " + PF_SHELL_BACK)
 check("preferences: the card never went back", pf_case(pf_drop("case=back mode")), "fail: " + PF_SHELL_BACK)
-# P10-2: the page at 2 columns as it opens and in every Try JL Shell case; 1c widens it to 3 and 4 and back with the library
-# sort field being edited. prefsok's steps pass; each case below breaks one thing.
+# P10-2: the page at 2 columns as it opens and in every Try JL Shell case; 1c widens it to 3 and 4 and back with the header
+# pattern field being edited. prefsok's steps pass; each case below breaks one thing.
 check("preferences: the columns' evidence", pf_evidence(lambda folder: None, PF_COLS)[0].split("; ")[0],
       "3: window_w=1011 columns=3 page_w=978 page_h=1050")
 check("preferences: the page opened at 3 columns", pf_case(pf_field("prefs_layout", "columns", "3", "page=main")),
@@ -5738,6 +5974,9 @@ check("preferences: both spacings shown for Inline", pf_case(pf_field("prefs_rul
 check("preferences: the slot not back", pf_case(pf_field("prefs_rule", "spacing", "album", "header_display=0")),
       "fail: " + PF_RULE)
 check("preferences: no rule lines", pf_case(pf_drop("# prefs_rule")), "fail: " + PF_RULE)
+for field in ("found", "order", "shown", "follows", "back"):
+    check("preferences: the search rows' %s" % field, pf_case(pf_field("prefs_search_rows", field, "0")), "fail: " + PF_SEARCH)
+check("preferences: no search rows line", pf_case(pf_drop("# prefs_search_rows")), "fail: " + PF_SEARCH)
 # A profile that stores Inline: the trial sets back the first other item (prefsok's lines); the one before this fix set
 # Inline again and showed Album spacing twice. Back must be another item than Inline, whichever it is.
 check("preferences: back at another item than the first", pf_case(pf_field("prefs_rule", "header_display", "1",
@@ -6414,6 +6653,7 @@ with open(os.path.join(HERE, "..", "src", "Core", "ShellTrial.h"), encoding="utf
     ST_SOURCE_MODES = re.findall(r'case ShellTrialMode::\w+: return "([a-z_]+)";', f.read())
 with open(os.path.join(HERE, "..", "src", "Integration", "OpenPathProbe.mm"), encoding="utf-8") as f:
     ST_PROBE = f.read()
+ST_PROBE_ALL = ST_PROBE
 ST_PROBE = ST_PROBE[ST_PROBE.index('// --- Trial kind "shell_trial"'):ST_PROBE.index("void runShellTrialTrial(")]
 ST_SOURCE_RESULTS = set(re.findall(r'\bresult = "([a-z_]+)"', ST_PROBE))
 check("shell trial: the report's modes are ShellTrial.h's", sorted(report.SHELL_TRIAL_MODES), sorted(ST_SOURCE_MODES))
@@ -7379,6 +7619,3138 @@ with tempfile.TemporaryDirectory() as folder:
     check("fields: the report flags it", report.fields_flags(launches_here), ["fields refresh, fields r1 app: " + report.FIELDS_ROUNDS])
     check_true("fields: the round's row says FAIL", "| 4 | 256 | contiguous |" in "\n".join(report.fields_lines(launches_here)) and
                "| FAIL |" in "\n".join(report.fields_lines(launches_here)))
+
+# Search (U1-0; measure_open_path.sh --search): searchok's OS-cold and app-cold launches and its off-main one, the probe's
+# lines as it writes them. The report states the 100k figure as a fit and the exit's verdicts by the design's rules; each case
+# is a copy with one thing changed. Every custom index is built on main, and Shape U needs a main-safe build path.
+SR_LAUNCHES = ("searchok.search.r1.os.a1", "searchok.search.r1.app.a1")
+SR_OFFMAIN = "searchok.search.r1.offmain.a1"
+
+
+def sr_case(*changes, offmain=None):
+    """The search report over copies of searchok's launches, each change (index, change) applied to that launch's copy;
+    offmain None for no off-main launch, else a change for a copy of it (or True, unchanged): (its text, whether every
+    search launch settled and its trial ended ok, its exit table's rows as {what: (verdict, evidence)})."""
+    with tempfile.TemporaryDirectory() as folder:
+        copies = []
+        for name in SR_LAUNCHES:
+            copied = os.path.join(folder, name)
+            shutil.copytree(os.path.join(FIXTURES, name), copied)
+            copies.append(copied)
+        for index, change in changes:
+            change(copies[index])
+        offmain_copy = None
+        if offmain is not None:
+            offmain_copy = os.path.join(folder, SR_OFFMAIN)
+            shutil.copytree(os.path.join(FIXTURES, SR_OFFMAIN), offmain_copy)
+            if offmain is not True:
+                offmain(offmain_copy)
+        text, ok = report.search_report(copies, offmain_copy)
+        launches = []
+        for copied in copies:
+            launch = report.verdict_launch(copied)
+            launch.done = report.read_done(copied)
+            launches.append(launch)
+        return text, ok, {what: (verdict, evidence) for what, verdict, evidence in report.search_exit(launches, offmain_copy)}
+
+
+def sr_crashed(holding, report_path="/x/foobar2000-2026-12-14-190848.ips"):
+    """An off-main launch that crashed in the step whose begin line holds that text: its events cut after that line, and
+    crashed.txt as wait --crash-ok writes it."""
+    def change(folder):
+        def cut(lines):
+            at = next(i for i, l in enumerate(lines) if l.startswith("# search_offmain\t") and " phase=begin" in l and
+                      holding in l)
+            return lines[:at + 1]
+        edit_file("events-1.tsv", cut)(folder)
+        with open(os.path.join(folder, "crashed.txt"), "w") as f:
+            f.write("pid=1\nreport=%s\n" % report_path)
+    return change
+
+
+def sr_both(change):
+    return [(0, change), (1, change)]
+
+
+def sr_keys(holding, edit):
+    """Every search_key line holding each of the texts in holding, edited."""
+    return edit_file("events-1.tsv", lambda lines: [
+        edit(l) if l.startswith("# search_key\t") and all(h in l for h in holding) else l for l in lines])
+
+
+def sr_slower(times):
+    return lambda line: re.sub(r"search_us=(\d+)", lambda m: "search_us=%d" % (int(m.group(1)) * times), line)
+
+
+def sr_aborted(line):
+    return line.replace(" aborted=0 ", " aborted=1 ")
+
+
+SR_INF = float("inf")
+sr_text, sr_ok, sr_exit = sr_case()
+check("search: searchok's launches settled and their trials ended ok", sr_ok, True)
+check("search: the exit's rows", list(sr_exit), [
+    "Settled before the trial", "Q1: does the Mac core have the index?", "Shape U's one-shot build on main",
+    "Shape U's sliced build on main", "add_tracks off main", "Corpus shape", "Shape U's snapshot on main",
+    "flag_sort's cost", "flag_sort's order", "flag_sort", "Narrowing (union)", "Debounce", "Local's snapshot in slices",
+    "Engine own", "Engine core", "Default engine (search_engine)", "Bare words (single words only)",
+    "Quoting through an album query", "Tag edit", "Abort latency", "Census"])
+check("search: settled", sr_exit["Settled before the trial"][0], "yes")
+check("search: Q1", sr_exit["Q1: does the Mac core have the index?"][0], "yes")
+check("search: the one-shot build on main, cold and per 10k, over a frame", sr_exit["Shape U's one-shot build on main"],
+      ("over", "cold os 420.00 ms, app 380.00 ms at n=60115, 69.87 ms per 10k tracks at the longest; warm 300.00 ms, "
+               "300.00 ms (gate 16 ms)"))
+check("search: the sliced build's longest slice within a frame", sr_exit["Shape U's sliced build on main"],
+      ("within", "os: the longest slice 9.50 ms, chunk p95 9.10 ms over 15 chunks at n=60115, the empty create 0.05 ms; wall "
+                 "410.00 ms and its first search 3.00 ms; app: the longest slice 8.00 ms, chunk p95 7.70 ms over 15 chunks at "
+                 "n=60115, the empty create 0.05 ms; wall 395.00 ms and its first search 3.00 ms (gate: the longest slice "
+                 "<= 16 ms)"))
+check("search: no off-main launch given", sr_exit["add_tracks off main"],
+      ("not run", "no off-main launch given (--search-offmain)"))
+check("search: the shape, main-safe by the sliced build, judged at the larger of N's p95 and the fit's, its wall time with "
+      "the first search", sr_exit["Corpus shape"],
+      ("Shape U", "main-safe by the sliced build on main: its wall time and the first search 413 ms at N=60115 (<= 1000 ms); "
+                  "p95 4.92 ms, the larger of 3.10 ms measured at N and 4.92 ms at 100k by the fit (< 30 ms)"))
+check_true("search: every custom index built on main, and why; only the own engine's on the worker",
+           "Every custom index is built on main (where=main)" in sr_text and
+           "on the Mac core 2.26 create_index bugchecks off main" in sr_text and
+           [l.split(" | ")[1] for l in sr_text.splitlines() if "| worker |" in l] == ["own", "own"])
+check("search: Local's snapshot in slices, the longest of the launches'", sr_exit["Local's snapshot in slices"],
+      ("within", "the longest slice 9.80 ms over 2 launches, 9 turns of up to 8192 tracks for 60200 tracks, p95 9.80 ms; the "
+                 "library's get_all_items 0.30 ms for 15 tracks, in its own turn (gate 16 ms a slice)"))
+check("search: the own engine at N and scaled to 100k", sr_exit["Engine own"],
+      ("meets", "p95 2.04 ms at N=60115 and 3.40 ms at 100k, scaled by N as a scan is (target < 30 ms at both); built on "
+                "the worker: os: 850.00 ms, 6011500 bytes; app: 850.00 ms, 6011500 bytes"))
+check("search: the core by each pick's last key, with the debounce", sr_exit["Engine core"],
+      ("meets", "the last key's p95 3.10 ms on union at N=60115 over 6 picks, with the 150 ms debounce 153.10 ms (target "
+                "within 600 ms)"))
+check("search: both meet, so the user decides", sr_exit["Default engine (search_engine)"],
+      ("the user decides", "both engines meet their targets"))
+check_true("search: the own corpus in the keystroke table", "| all | " in sr_text and " | own |" in sr_text)
+check_true("search: the sliced build's line in the table", "| union_sliced | 60115 | 120.05 | after_union | main | ok=1 chunk=4096 "
+           "chunks=15 chunk_max_ms=9.50 chunk_p95_ms=9.10 create_ms=0.05 total_ms=120.05 wall_ms=410.00 |" in sr_text)
+check_true("search: the first search on each build", "| searchok.search.r1.os.a1 (os-cold) | union_sliced | 0 | 0 | 3.00 | 200 "
+           "| 2800 | 21000 |" in sr_text and "| searchok.search.r1.os.a1 (os-cold) | union | 1 | 1 | 12.50 |" in sr_text)
+check_true("search: the off-main section says none was given", "The off-main launch: none given." in sr_text and
+           "Outcome: not run." in sr_text)
+check("search: the snapshot on main, timed whole, per 10k tracks", sr_exit["Shape U's snapshot on main"],
+      ("within", "the longest 5.10 ms over 2 launches for 60115 tracks, 0.85 ms per 10k tracks; of it the playlists' union "
+                 "4.20 ms for 60100 tracks, 0.70 ms per 10k (gate 16 ms)"))
+check("search: flag_sort's cost at 7.75 ms by the fit", sr_exit["flag_sort's cost"],
+      ("over", "7.75 ms over the plain search at 100k by the fit, each point a median of 3 after a warm-up search"))
+check("search: flag_sort's order, its own line", sr_exit["flag_sort's order"],
+      ("the pattern's", "same keys in 4 of 4 records, track for track in 2"))
+check("search: so flag_sort off", sr_exit["flag_sort"][0], "off")
+check("search: no narrowing under 30 ms", sr_exit["Narrowing (union)"][0], "off")
+check("search: no debounce", sr_exit["Debounce"][0], "0")
+check("search: a bare word that finds more", sr_exit["Bare words (single words only)"],
+      ("not the three fields' HAS", "6 words: the same tracks in 4, more in 2, fewer in 0, unparsed in 0"))
+check("search: the doubled quote passes", sr_exit["Quoting through an album query"][0], "doubled")
+check_true("search: artistQuery named as untested", "artistQuery takes the same rule, untested" in
+           sr_exit["Quoting through an album query"][1])
+check("search: the tag edit", sr_exit["Tag edit"][0], "a custom index sees a tag edit")
+check("search: the aborts", sr_exit["Abort latency"], ("within", "p95 0.83 ms over 40 aborted searches (target < 10 ms)"))
+check("search: the census", sr_exit["Census"][0], "untouched")
+check("search: a fit through two points", round(report.search_fit_at([(10000, 1.0), (50000, 4.0)]), 6), 7.75)
+check("search: no fit through one size", report.search_fit([(10000, 1.0), (10000, 2.0)]), None)
+check("search: an infinite point: no fit, and infinite at 100k",
+      (report.search_fit([(10000, 1.0), (50000, SR_INF)]), report.search_fit_at([(10000, 1.0), (50000, SR_INF)])),
+      (None, SR_INF))
+check("search: nearest rank", [report.search_percentile(list(range(1, 21)), share) for share in (0.5, 0.95)], [10, 19])
+check("search: one aborted key in 20 leaves the p95, two make it infinite",
+      [report.search_percentile([1.0] * (20 - k) + [SR_INF] * k, 0.95) for k in (1, 2)], [1.0, SR_INF])
+check("search: an aborted key is infinite, one in error isn't counted",
+      [report.search_key_ms({"aborted": "1", "err": "0", "parse_us": "1", "search_us": "1"}),
+       report.search_key_ms({"aborted": "0", "err": "1", "parse_us": "1", "search_us": "1"}),
+       report.search_key_ms({"aborted": "0", "err": "0", "parse_us": "500", "search_us": "1500"})], [SR_INF, None, 2.0])
+check_true("search: the keystroke table by length, launches pooled, the aborted counted in",
+           "| 2 | 2.98 / 2.98 / 2.98 | 2.88 / 2.88 / 2.88 | 0.58 / 0.58 / 0.58 | 2.38 / 2.38 / 2.38 | 0.68 / 0.68 / 0.68 | 2.48 / 2.48 / 2.48 | "
+           "0.05 / 0.05 / 0.05 | 6.20 / 6.20 / 6.20 | inf / inf / inf (6 aborted) |" in sr_text)
+check_true("search: aborted keys make plan B's p95 infinite, started or not",
+           "| planb | 60115 | 24 | 18 | 2 | 4 | 0 | inf | 45.30 | 60.08 |" in sr_text)
+check_true("search: narrowed counts held against the full pass, in each order",
+           "| union | full_first | 3.10 | 1.65 | 9 | 9 | 0 |" in sr_text and
+           "| union | narrow_first | 3.10 | 1.65 | 9 | 9 | 0 |" in sr_text)
+check_true("search: the fit stated as one, over the custom indexes only",
+           "A linear fit, not a measurement, and no synthetic metadb top-up, over the custom indexes only" in sr_text and
+           "u10k (n=10000, 0.70 ms), u50k (n=50000, 2.50 ms), union (n=60115, 3.10 ms). At 100k: 4.92 ms." in sr_text)
+check_true("search: the sandbox library can't speak for scale", "it can't speak for scale (S28)" in sr_text)
+check_true("search: the warm fixture stated", "The active 10k fixture is warm before even the cold build" in sr_text)
+check_true("search: the abort's offsets", "| union | 20 | 20 | 0 | 20 | 3050 / 5050 | 900 / 4900 |" in sr_text)
+check_true("search: no strings in it", "SENTINEL" not in sr_text and "/Users/" not in sr_text and "zqsplprobe" not in sr_text and
+           "qhash" not in sr_text)
+
+sr_text_slow, _, sr_exit_slow = sr_case(*sr_both(sr_keys((" corpus=union ", " pass=full "), sr_slower(12))))
+check("search: Shape U slow at N and at the fit is P", sr_exit_slow["Corpus shape"][0], "Shape P")
+check_true("search: with no cold figure for P", "no cold figure, as they ran after the union's" in
+           sr_exit_slow["Corpus shape"][1])
+check("search: and a top-up note past 25 ms", "a top-up trial is designed now" in sr_text_slow, True)
+_, _, sr_exit_build = sr_case(*sr_both(pf_field("search_build", "wall_ms", "1500.00", " corpus=union_sliced ")))
+check("search: the only main-safe path's wall time over 1 s is P", sr_exit_build["Corpus shape"],
+      ("Shape P", "Shape U's best main-safe path, the sliced build on main: its wall time and the first search 1503 ms at "
+                  "N=60115, and p95 4.92 ms (3.10 ms at N, 4.92 ms at 100k by the fit): not both within 1000 ms and 30 ms; "
+                  "Shape P meets both: its p95 6.50 ms at its N and its builds 11.00 ms, with no cold figure, as they ran "
+                  "after the union's"))
+# S30: the rule ended "else P" without checking P. P slow too is undecided, never P.
+_, _, sr_exit_build_p = sr_case(*sr_both(pf_field("search_build", "wall_ms", "1500.00", " corpus=union_sliced ")),
+                                *sr_both(sr_keys((" corpus=perpl ",), sr_slower(12))))
+check("search: U and P both missing a target is undecided",
+      (sr_exit_build_p["Corpus shape"][0], "; nor does Shape P: its p95 " in sr_exit_build_p["Corpus shape"][1]),
+      ("undecided", True))
+_, _, sr_exit_build_pb = sr_case(*sr_both(pf_field("search_build", "wall_ms", "1500.00", " corpus=union_sliced ")),
+                                 *sr_both(pf_field("search_build", "build_ms", "1200.00", " corpus=perpl ")))
+check("search: and P's builds over 1 s too", (sr_exit_build_pb["Corpus shape"][0],
+                                               "its builds 1200.00 ms" in sr_exit_build_pb["Corpus shape"][1]),
+      ("undecided", True))
+_, _, sr_exit_own_slow = sr_case(*sr_both(sr_keys((" corpus=own ",), sr_slower(12))))
+check("search: the own engine over 30 ms scaled to 100k", sr_exit_own_slow["Engine own"][0], "over")
+check("search: so the core is the default", sr_exit_own_slow["Default engine (search_engine)"],
+      ("core", "only the core meets its target"))
+_, _, sr_exit_own_none = sr_case(*sr_both(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if " corpus=own " not in l])))
+check("search: no own corpus: no verdict, and the core stays", (sr_exit_own_none["Engine own"][0],
+                                                              sr_exit_own_none["Default engine (search_engine)"]),
+      ("-", ("core", "the own engine wasn't measured")))
+_, _, sr_exit_core_slow = sr_case(*sr_both(sr_keys((" corpus=union ", " pass=full ", " qlen=5 "), sr_slower(160))))
+check("search: the core's last key past 0.6 s with the debounce", (sr_exit_core_slow["Engine core"][0],
+                                                                   sr_exit_core_slow["Default engine (search_engine)"]),
+      ("over", ("own", "only the own engine meets its target")))
+_, _, sr_exit_slices = sr_case((0, pf_field("search_snapslice", "snap_slice_ms", "16.50")))
+check("search: a slice over a frame", sr_exit_slices["Local's snapshot in slices"][0], "over")
+_, _, sr_exit_first = sr_case((0, pf_field("search_build", "wall_ms", "998.00", " corpus=union_sliced ")))
+check("search: its wall time and the first search over 1 s together is P", sr_exit_first["Corpus shape"][0], "Shape P")
+_, _, sr_exit_oneshot = sr_case(*sr_both(pf_field("search_build", "build_ms", "11.20", " corpus=union ")))
+check("search: a one-shot build within a frame is main-safe, and the faster path judged",
+      (sr_exit_oneshot["Shape U's one-shot build on main"][0], sr_exit_oneshot["Corpus shape"][1].split(" (<=")[0]),
+      ("within", "main-safe by the one-shot build on main: its wall time and the first search 24 ms at N=60115"))
+_, _, sr_exit_slice = sr_case((1, pf_field("search_build", "chunk_max_ms", "16.50", " corpus=union_sliced ")))
+check("search: a slice over a frame, with the one-shot build over and no off-main launch, is no main-safe path",
+      (sr_exit_slice["Shape U's sliced build on main"][0], sr_exit_slice["Corpus shape"]),
+      ("over", ("Shape U not main-safe", "no main-safe build path: the one-shot build on main 420.00 ms, the sliced build's "
+                                         "longest slice 16.50 ms (gate 16 ms each), add_tracks off main not run; Shape P's "
+                                         "p95 6.50 ms at its N")))
+check("search: and no debounce picked for it", sr_exit_slice["Debounce"], ("-", "no shape picked: Shape U isn't main-safe"))
+_, _, sr_exit_create = sr_case((0, pf_field("search_build", "create_ms", "17.00", " corpus=union_sliced ")))
+check("search: the empty create is a slice too", (sr_exit_create["Shape U's sliced build on main"][0],
+                                                 sr_exit_create["Corpus shape"][0]), ("over", "Shape U not main-safe"))
+_, _, sr_exit_nofirst = sr_case(*sr_both(pf_drop(" corpus=union_sliced app_cold=")))
+check("search: a main-safe path with no first search after it", sr_exit_nofirst["Corpus shape"],
+      ("undecided", "a main-safe build path (the sliced build on main), but no first search after it"))
+sr_text_om, sr_ok_om, sr_exit_om = sr_case(offmain=True)
+check("search: the off-main launch ok", sr_exit_om["add_tracks off main"],
+      ("ok", "15 chunks of 4096 tracks at n=60115 added off main: chunk max 9.50 ms, p95 9.40 ms; the empty create on main "
+             "0.04 ms; the search off main 2.40 ms; wall 150.00 ms from the create to the last chunk"))
+check("search: is a main-safe path, the fastest here", sr_exit_om["Corpus shape"][1].split(" (<=")[0],
+      "main-safe by add_tracks off main: its wall time and the first search 152 ms at N=60115")
+check_true("search: its steps in the report", "The off-main launch: searchok.search.r1.offmain.a1." in sr_text_om and
+           "| add_tracks | end | 15 of 15 | 2771 | 9.50 |" in sr_text_om and "| release | end | - | - | 1.20 |" in sr_text_om)
+check("search: and no say in the report's exit", sr_ok_om, True)
+check_true("search: no strings with the off-main launch in", "SENTINEL" not in sr_text_om and "/Users/" not in sr_text_om)
+_, _, sr_exit_om_slice = sr_case((1, pf_field("search_build", "chunk_max_ms", "16.50", " corpus=union_sliced ")),
+                                 offmain=True)
+check("search: off main ok keeps Shape U with the slices over", sr_exit_om_slice["Corpus shape"][0], "Shape U")
+sr_text_crash, sr_ok_crash, sr_exit_crash = sr_case(
+    (1, pf_field("search_build", "chunk_max_ms", "16.50", " corpus=union_sliced ")),
+    offmain=sr_crashed(" chunk=1 "))
+check("search: an off-main launch that crashed in its first add_tracks", sr_exit_crash["add_tracks off main"],
+      ("crashed", "crashed in step add_tracks, chunk 1 of 15, begun and never ended; crash report: "
+                  "/x/foobar2000-2026-12-14-190848.ips. A bugcheck spells its message in the crashing frames "
+                  "(knowledge_base/07_DEBUGGING.md, 4.5)"))
+check("search: so with the slices over, no main-safe path", sr_exit_crash["Corpus shape"][0], "Shape U not main-safe")
+check_true("search: the crash said in its section, and no failure of the report", "Outcome: crashed." in sr_text_crash and
+           sr_ok_crash)
+_, _, sr_exit_crash_ok = sr_case(offmain=sr_crashed(" chunk=1 "))
+check("search: a crash off main leaves the sliced build's verdict", sr_exit_crash_ok["Corpus shape"][1].split(":")[0],
+      "main-safe by the sliced build on main")
+_, _, sr_exit_create_crash = sr_case(offmain=sr_crashed(" step=create "))
+check("search: one that crashed in the create on main says so", sr_exit_create_crash["add_tracks off main"][1].split(";")[0],
+      "crashed in step create, begun and never ended")
+
+
+def sr_hung(folder):
+    edit_file("events-1.tsv", lambda lines: lines[:next(i for i, l in enumerate(lines) if " chunk=3 " in l) + 1])(folder)
+
+
+_, _, sr_exit_hung = sr_case(offmain=sr_hung)
+check("search: one that ended with no crash report noted is unfinished", sr_exit_hung["add_tracks off main"],
+      ("unfinished", "ended unfinished, last step add_tracks, chunk 3 of 15, begun and never ended"))
+_, _, sr_exit_threw = sr_case(offmain=lambda folder: (
+    edit_file("events-1.tsv", lambda lines: [
+        l.replace("step=add_tracks phase=end chunk=2 ", "step=add_tracks phase=threw chunk=2 ") for l in lines
+        if " chunk=3 " not in l and " chunk=4 " not in l])(folder),
+    pf_field("trial_end", "status", "threw")(folder)))
+check("search: one whose add_tracks threw", sr_exit_threw["add_tracks off main"][0], "threw")
+_, _, sr_exit_om_search = sr_case(offmain=pf_field("search_offmain", "search_ok", "0", " step=all "))
+check("search: one whose search off main failed is no main-safe path", (sr_exit_om_search["add_tracks off main"][0],
+                                                                        sr_exit_om_search["Corpus shape"][1].split(":")[0]),
+      ("search failed", "main-safe by the sliced build on main"))
+sr_text_steep, _, sr_exit_steep = sr_case(*sr_both(lambda folder: (
+    sr_keys((" corpus=u10k ", " pass=full "), sr_slower(100))(folder),
+    sr_keys((" corpus=union ", " pass=full "), sr_slower(11))(folder))))
+check("search: a p95 over 30 ms at N is P though the fit is under", sr_exit_steep["Corpus shape"][0], "Shape P")
+check_true("search: judged at N's, the fit's under it", "At 100k: -20.25 ms." in sr_text_steep and
+           "p95 33.65 ms (33.65 ms at N, -20.25 ms at 100k by the fit)" in sr_exit_steep["Corpus shape"][1])
+_, _, sr_exit_failed = sr_case(*sr_both(pf_field("search_build", "ok", "0", " corpus=union ")))
+check("search: a one-shot build that failed leaves the sliced one", (sr_exit_failed["Shape U's one-shot build on main"],
+                                                                    sr_exit_failed["Corpus shape"][0]),
+      (("-", "no cold build that made an index (ok=1)"), "Shape U"))
+_, _, sr_exit_nokeys = sr_case(*sr_both(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not (l.startswith("# search_key\t") and (" corpus=union " in l or " corpus=union_sliced " in l) and
+                             " kind=typed " in l)])))
+check("search: no keystrokes on either of Shape U's builds is no Shape U",
+      (sr_exit_nokeys["Corpus shape"][0], sr_exit_nokeys["Corpus shape"][1].startswith("no Shape U measured")),
+      ("undecided", True))
+check("search: and no debounce for an undecided shape", sr_exit_nokeys["Debounce"], ("-", "the shape is undecided"))
+_, _, sr_exit_sliced_keys = sr_case(*sr_both(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not (l.startswith("# search_key\t") and " corpus=union " in l and " kind=typed " in l)])))
+check("search: with none on the one-shot build, the sliced build's keystrokes judge Shape U",
+      sr_exit_sliced_keys["Corpus shape"][0], "Shape U")
+sr_text_cens, _, sr_exit_cens = sr_case(*sr_both(sr_keys((" corpus=u50k ", " pass=full ", " qlen=1 "), sr_aborted)))
+check("search: a custom index with keys aborted past 5% has no fit, so P", sr_exit_cens["Corpus shape"][0], "Shape P")
+check_true("search: said so", "No fit: a point's p95 is inf" in sr_text_cens)
+_, _, sr_exit_nosim = sr_case(*sr_both(pf_field("search_census", "sim", "0")))
+check("search: no index manager is plan B", (sr_exit_nosim["Q1: does the Mac core have the index?"][0],
+                                             sr_exit_nosim["Corpus shape"][0]), ("no", "plan B"))
+check("search: plan B's narrowing gains in both orders", sr_exit_nosim["Narrowing (planb)"][0], "on")
+_, _, sr_exit_one_order = sr_case(*(sr_both(pf_field("search_census", "sim", "0")) +
+                                    [(1, pf_field("trial_begin", "order", "full_first"))]))
+check("search: a gain in one order only isn't one", (sr_exit_one_order["Narrowing (planb)"][0],
+                                                     "both typing orders" in sr_exit_one_order["Narrowing (planb)"][1]),
+      ("off", True))
+_, _, sr_exit_disagree = sr_case(*(sr_both(pf_field("search_census", "sim", "0")) +
+                                   [(1, sr_keys((" corpus=planb ", " pass=narrow ", " qlen=3 "), sr_aborted))]))
+check("search: orders that disagree", sr_exit_disagree["Narrowing (planb)"][0], "off")
+_, _, sr_exit_snap = sr_case((1, pf_field("search_census", "snap_ms", "16.50")))
+check("search: the snapshot over 16 ms on main", sr_exit_snap["Shape U's snapshot on main"][0].split(":")[0], "over")
+sr_cheap = lambda folder: edit_file("events-1.tsv", lambda lines: [
+    l.replace("flagsort_ms=9.00", "flagsort_ms=6.00") for l in lines])(folder)
+_, _, sr_exit_cheap = sr_case(*sr_both(sr_cheap))
+check("search: flag_sort on when it's cheap at the fit", (sr_exit_cheap["flag_sort's cost"][0], sr_exit_cheap["flag_sort"][0]),
+      ("under 5 ms", "on"))
+_, _, sr_exit_keys = sr_case(*sr_both(lambda folder: (sr_cheap(folder), pf_field("search_sort", "same_keys", "0")(folder))))
+check("search: but not in another order", (sr_exit_keys["flag_sort's order"][0], sr_exit_keys["flag_sort"][0]),
+      ("not the pattern's", "off"))
+_, _, sr_exit_control = sr_case((0, pf_field("search_quote", "ok", "0", " rule=control ")))
+check("search: an unquoted control that missed leaves quoting unanswered", sr_exit_control["Quoting through an album query"][0],
+      "unanswered")
+_, _, sr_exit_quoted = sr_case((0, pf_field("search_quote", "ok", "0", " rule=quoted_plain ")))
+check("search: a plain album in quotes that missed: no quoted value taken", sr_exit_quoted["Quoting through an album query"][0],
+      "none")
+_, _, sr_exit_stale = sr_case((1, pf_field("search_tagedit", "seen", "0")))
+check("search: an index that missed the edit", sr_exit_stale["Tag edit"][0], "a custom index keeps the old info")
+_, _, sr_exit_census = sr_case((1, edit_file("measure.done", lambda lines: [
+    "census=changed" if l == "census=untouched" else l for l in lines])))
+check("search: a changed census", sr_exit_census["Census"][0], "see the launches")
+_, sr_ok_error, _ = sr_case((1, pf_field("trial_end", "status", "error")))
+check("search: a trial that didn't end ok", sr_ok_error, False)
+_, sr_ok_settle, sr_exit_settle = sr_case((1, pf_field("search_settle", "status", "timeout")))
+check("search: a launch that didn't settle", (sr_ok_settle, sr_exit_settle["Settled before the trial"][0].split(":")[0]),
+      (False, "no"))
+with tempfile.TemporaryDirectory() as folder:
+    copies = []
+    for name in SR_LAUNCHES:
+        copies.append(os.path.join(folder, name))
+        shutil.copytree(os.path.join(FIXTURES, name), copies[-1])
+    offmain_copy = os.path.join(folder, SR_OFFMAIN)
+    shutil.copytree(os.path.join(FIXTURES, SR_OFFMAIN), offmain_copy)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-report"] + copies, stdout=subprocess.PIPE, text=True)
+    check("search: the report's exit on ok", (done.returncode, done.stdout.splitlines()[0]),
+          (0, "# Search census and keystroke cost (U1-0)"))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-report"] + copies + ["--search-offmain", offmain_copy],
+                          stdout=subprocess.PIPE, text=True)
+    check("search: and with the off-main launch", (done.returncode, "| add_tracks off main | ok |" in done.stdout), (0, True))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-offmain", offmain_copy], stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True)
+    check("search: --search-offmain alone refused", (done.returncode, done.stderr.strip()),
+          (1, "--search-offmain goes with --search-report"))
+    launches_here, _ = report.load_launches(folder, "searchok")
+    check("search: the label report's section, the off-main launch on its own line", [
+        l for l in report.search_lines(launches_here) if l.startswith("## ") or "off-main launch:" in l],
+          ["## Search", "- search r1 offmain, the off-main launch: ok, last step release, end."])
+    check("search: nothing flagged on ok", report.search_flags(launches_here), [])
+    sr_crashed(" chunk=1 ")(offmain_copy)
+    edit_file("measure.done", lambda lines: lines + ["crashed=1"])(offmain_copy)
+    launches_here, _ = report.load_launches(folder, "searchok")
+    check("search: the label report says where the off-main launch crashed, and flags nothing for it", (
+        [l for l in report.search_lines(launches_here) if "off-main launch:" in l], report.search_flags(launches_here)),
+          (["- search r1 offmain, the off-main launch: crashed, last step add_tracks, chunk 1 of 15, begun and never ended."],
+           []))
+    pf_field("trial_end", "status", "error")(copies[1])
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-report"] + copies, stdout=subprocess.PIPE, text=True)
+    check("search: and 2 when a trial didn't end ok", done.returncode, 2)
+    launches_here, _ = report.load_launches(folder, "searchok")
+    check("search: the label report flags it", report.search_flags(launches_here), ["search, search r1 app: the trial error"])
+    pf_field("search_settle", "status", "timeout")(copies[0])
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-report"] + copies, stdout=subprocess.PIPE, text=True)
+    check("search: and 2 when a launch didn't settle", done.returncode, 2)
+    launches_here, _ = report.load_launches(folder, "searchok")
+    check_true("search: the label report flags that too",
+               "search, search r1 os: the settle timeout" in report.search_flags(launches_here))
+
+# The search host trial (U1-4): hostok passes; each failing case is a copy of it with one thing broken. hostok's lines are
+# from before U3-1 P0 (no engine_pinned, no started or track_ms), so its checks also show an old launch read as before.
+SH_OK = "hostok.search_host.r1.app.a1"
+SH_RAN = "The trial ran: Local first, three fakes, the pinned engine"
+SH_STORM = "Cancel storm: 0 late pages, one on_done per task"
+SH_HANG = "Hang: \"isn't answering\" at 15 s, no main pass over 16 ms"
+SH_THROW = "Throw: isolated, logged once"
+SH_FLOOD = "Flood: capped at the limit"
+SH_LOCAL = "Local through the host: p95 < 30 ms at N and at 100k (own)"
+SH_LOCAL_CORE = "Local through the host: each pick's last key p95 < 600 ms at N (core)"
+check("search host: the check names the report holds", (report.SEARCH_HOST_RAN, report.SEARCH_HOST_LOCAL_OWN,
+                                                        report.SEARCH_HOST_LOCAL_CORE), (SH_RAN, SH_LOCAL, SH_LOCAL_CORE))
+
+
+def sh_copy(folder, change=None, fixture=SH_OK):
+    copied = os.path.join(folder, fixture)
+    shutil.copytree(os.path.join(FIXTURES, fixture), copied)
+    if change:
+        change(copied)
+    return copied
+
+
+def sh_case(change=None, fixture=SH_OK):
+    with tempfile.TemporaryDirectory() as folder:
+        return report.search_host_verdict(sh_copy(folder, change, fixture))
+
+
+def sh_evidence(what, change=None, fixture=SH_OK):
+    with tempfile.TemporaryDirectory() as folder:
+        launch = report.verdict_launch(sh_copy(folder, change, fixture))
+        return [evidence for check_what, _, evidence in report.search_host_checks(launch) if check_what == what]
+
+
+def sh_edit(old, new):
+    return edit_file("events-1.tsv", lambda lines: [l.replace(old, new) for l in lines])
+
+
+check("search host: hostok passes", sh_case(), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    checked = report.search_host_checks(report.verdict_launch(sh_copy(folder)))
+check("search host: its checks", [what for what, _, _ in checked], [SH_RAN, SH_STORM, SH_HANG, SH_THROW, SH_FLOOD, SH_LOCAL])
+check("search host: the storm's evidence", sh_evidence(SH_STORM),
+      ["1200 tasks; each ended once; Fake B sent 299 late pages, none taken"])
+check("search host: the hang's evidence", sh_evidence(SH_HANG),
+      ["at 15004 ms (deadline 15000), cancelled at 15003.90 ms; longest main pass 3.10 ms"])
+check("search host: Local's evidence", sh_evidence(SH_LOCAL),
+      ["p95 7.10 ms over 6 keys (0 aborted, 0 debounced) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+check("search host: an old launch, no engine pinned, reads as own", sh_evidence(SH_RAN),
+      ["ended ok; sources Local,Fake_A,Fake_B,Fake_C; engine own"])
+check("search host: a trial that ended in an error fails", sh_case(pf_field("trial_end", "status", "error")),
+      "fail: " + SH_RAN)
+check("search host: no fake sources fails", sh_case(pf_field("trial_begin", "fake", "0")), "fail: " + SH_RAN)
+check("search host: an old launch on the core engine, nothing pinned, fails", sh_case(pf_field("trial_begin", "engine", "0")),
+      "fail: " + SH_RAN)
+check("search host: and says so", sh_evidence(SH_RAN, pf_field("trial_begin", "engine", "0")), ["engine 0, not own as pinned"])
+check("search host: Local not first fails", sh_case(pf_field("search_host_enum", "local_first", "0")), "fail: " + SH_RAN)
+check("search host: a late page taken fails", sh_case(pf_field("search_host_storm", "late_taken", "1", "source=Local ")),
+      "fail: " + SH_STORM)
+check("search host: and says whose", sh_evidence(SH_STORM, pf_field("search_host_storm", "late_taken", "1", "source=Local ")),
+      ["Local took 1 late pages"])
+check("search host: a task with no on_done fails", sh_case(pf_field("search_host_storm", "done_missing", "2", "source=Fake_A ")),
+      "fail: " + SH_STORM)
+check("search host: a task with two fails", sh_case(pf_field("search_host_storm", "done_extra", "1", "source=Fake_C ")),
+      "fail: " + SH_STORM)
+check("search host: a racy page from Local is a broken rule",
+      sh_case(pf_field("search_host_storm", "violations", "page_after_cancel:1", "source=Local ")), "fail: " + SH_STORM)
+check("search host: Fake B's racy pages are on purpose", sh_evidence(SH_STORM)[0].startswith("1200 tasks"), True)
+check("search host: Fake B sending no late page leaves the drop untested",
+      sh_evidence(SH_STORM, pf_field("search_host_storm", "late_offered", "0", "source=Fake_B ")),
+      ["Fake B sent no late page, so the drop wasn't exercised"])
+check("search host: a missing source fails", sh_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not ("search_host_storm" in l and "source=Fake_C " in l)])), "fail: " + SH_STORM)
+check("search host: a late answer fails", sh_case(pf_field("search_host_hang", "answering_ms", "15600.00")), "fail: " + SH_HANG)
+check("search host: an early one too", sh_case(pf_field("search_host_hang", "answering_ms", "14990.00")), "fail: " + SH_HANG)
+# U3-1 P2's own run (u31p2-host-own) read 14999.77 ms: the host expired its search at the deadline on a floored
+# millisecond clock. It now expires past it, so an answer under 15000.00 ms is still the host's and still fails.
+check("search host: 0.23 ms early fails", sh_case(pf_field("search_host_hang", "answering_ms", "14999.77")),
+      "fail: " + SH_HANG)
+check("search host: and says by how much", sh_evidence(SH_HANG, pf_field("search_host_hang", "answering_ms", "14999.77")),
+      ["at 14999.77 ms, before the 15000 ms deadline"])
+check("search host: at the deadline passes", sh_case(pf_field("search_host_hang", "answering_ms", "15000.00")), "pass")
+check("search host: a late one says so", sh_evidence(SH_HANG, pf_field("search_host_hang", "answering_ms", "15600.00")),
+      ["at 15600.00 ms, over 500 ms past the deadline"])
+check("search host: never answering fails", sh_evidence(SH_HANG, pf_field("search_host_hang", "answering_ms", "-1.00")),
+      ["the line never read \"isn't answering\""])
+# U3-2 P1: the host's busy lines carry the attribution, reported; the Hang step keeps its wall rule (D561).
+SH_P1 = (" busy_cpu_ms=2.00 busy_probe_ms=0.00 busy_blocked_ms=0.00 busy_probe_blocked_ms=0.00 busy_samples=3 "
+         "busy_lock_calls=0 busy_lock_ms=0.00 busy_lock_wait_ms=0.00 busy_gate_waits=0 busy_host_ms=0.10 busy_local_ms=0.00 "
+         "busy_cover_ms=0.00 busy_pageins=0 busy_ref=0 judged_max_ms=2.00 judged_wall_ms=3.10 judged_at_ms=10.0 "
+         "judged_cpu_ms=2.00 judged_probe_ms=0.00 judged_wait_ms=0.00 draw_max_ms=0.80 load1=2.00 sampler=1")
+SH_P1_LINES = edit_file("events-1.tsv", lambda lines: [l + SH_P1 if l.startswith("# search_host_busy\t") else l
+                                                       for l in lines])
+check("search host: P1's fields on the busy lines pass", sh_case(SH_P1_LINES), "pass")
+check("search host: the Hang step's 16 ms by the clock fails with them, its CPU 2 ms", sh_case(lambda f: (
+    SH_P1_LINES(f), pf_field("search_host_busy", "busy_max_ms", "16.00", "step=hang ")(f))), "fail: " + SH_HANG)
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, SH_OK)
+    shutil.copytree(os.path.join(FIXTURES, SH_OK), copied)
+    SH_P1_LINES(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-host-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search host: the report's P1 table, a row a step",
+               "| Step | CPU ms | Blocked ms |" in done.stdout and
+               "| hang | 2.00 | 0.00 | 3 | 0 | 0.00 | 0 | 0.10 | 0.00 | 0 | 2.00 | 0.80 | 1 |" in done.stdout)
+check("search host: a long main pass in the hang fails", sh_case(pf_field("search_host_busy", "busy_max_ms", "16.00", "step=hang ")),
+      "fail: " + SH_HANG)
+check("search host: a long pass elsewhere is reported, not judged",
+      sh_case(pf_field("search_host_busy", "busy_max_ms", "40.00", "step=warm ")), "pass")
+check("search host: the hung fake's on_done taken fails", sh_case(pf_field("search_host_hang", "done_taken", "1")),
+      "fail: " + SH_HANG)
+check("search host: a throw logged twice fails", sh_case(pf_field("search_host_throw", "logs", "2", "kind=objc ")),
+      "fail: " + SH_THROW)
+check("search host: a thrower asked again fails", sh_case(pf_field("search_host_throw", "searches", "2", "kind=cpp ")),
+      "fail: " + SH_THROW)
+check("search host: a thrower's line still shown fails", sh_case(pf_field("search_host_throw", "line_visible", "1", "kind=cpp ")),
+      "fail: " + SH_THROW)
+check("search host: Local silent after the throws fails", sh_case(pf_field("search_host_isolated", "local", "0")),
+      "fail: " + SH_THROW)
+check("search host: a second session listing a thrower fails", sh_case(pf_field("search_host_isolated", "second_fakes", "2")),
+      "fail: " + SH_THROW)
+check("search host: a flood that redrew per page fails", sh_case(pf_field("search_host_flood", "changed", "500")),
+      "fail: " + SH_FLOOD)
+check("search host: a flood whose line isn't capped fails", sh_case(pf_field("search_host_flood", "line_ok", "0")),
+      "fail: " + SH_FLOOD)
+check("search host: a flood the contract didn't catch fails", sh_case(pf_field("search_host_flood", "violations", "none")),
+      "fail: " + SH_FLOOD)
+check("search host: an aborted key counts as infinite", sh_case(pf_field("search_host_key", "aborted", "1", " pick=1 qlen=1 ")),
+      "fail: " + SH_LOCAL)
+check("search host: a slow key fails", sh_case(pf_field("search_host_key", "ms", "31.00", " pick=0 qlen=2 ")), "fail: " + SH_LOCAL)
+# A key that left the normalized query as it was (u14host2: 12 of 121 keys, each a space after a word) starts no search:
+# same=1 takes it out of the keys, aborted or not.
+SH_SAME = sh_edit(" qlen=2 engine=1 ms=4.20 hits=700 status=0 aborted=0",
+                  " qlen=2 engine=1 ms=-1.00 hits=- status=0 aborted=1 same=1")
+check("search host: a same-query key isn't a key", sh_case(SH_SAME), "pass")
+check("search host: and isn't counted", sh_evidence(SH_LOCAL, SH_SAME),
+      ["p95 7.10 ms over 5 keys (0 aborted, 0 debounced) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+# U3-1 P0: a key whose search hadn't started when the next came (started=0, the debounce swallowed it) has no time either,
+# and isn't aborted, even with an old aborted=1 beside it; an old line with no started (all of hostok's) reads as before.
+SH_UNSTARTED = sh_edit(" qlen=2 engine=1 ms=4.20 hits=700 status=0 aborted=0",
+                       " qlen=2 engine=1 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=1 started=0 same=0")
+check("search host: a debounced key isn't aborted", sh_case(SH_UNSTARTED), "pass")
+check("search host: nor a key, but counted as debounced", sh_evidence(SH_LOCAL, SH_UNSTARTED),
+      ["p95 7.10 ms over 5 keys (0 aborted, 1 debounced) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+check("search host: a pick's last key never started is infinite, not debounced",
+      sh_evidence(SH_LOCAL, sh_edit(" qlen=3 engine=1 ms=4.30 hits=600 status=0 aborted=0",
+                                    " qlen=3 engine=1 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0")),
+      ["p95 inf ms over 6 keys (1 aborted, 0 debounced) at 80240 tracks, inf ms scaled to 100k; last keys' p95 inf ms"])
+check("search host: a key's time is its first track page when the line has one",
+      sh_case(sh_edit(" qlen=2 engine=1 ms=4.20 hits=700", " qlen=2 engine=1 ms=40.00 track_ms=4.20 hits=700")), "pass")
+check("search host: and its on_done with none", sh_case(sh_edit(" qlen=2 engine=1 ms=4.20 hits=700",
+                                                                " qlen=2 engine=1 ms=40.00 track_ms=-1.00 hits=700")),
+      "fail: " + SH_LOCAL)
+check("search host: and the fit at 100k (7.10 ms x 5)", sh_case(sh_edit("tracks=80240", "tracks=20000")),
+      "fail: " + SH_LOCAL)
+check("search host: two failures, in order", sh_case(lambda f: (pf_field("search_host_flood", "changed", "2")(f),
+                                                                 pf_field("search_host_hang", "done_taken", "1")(f))),
+      "fail: %s; %s" % (SH_HANG, SH_FLOOD))
+check("search host: abort latency within the proposed 10 ms",
+      report.search_host_abort_text(report.verdict_launch(os.path.join(FIXTURES, SH_OK))),
+      "299 cancelled searches: p50 0.40, p95 3.20, max 8.90 ms, within the proposed 10 ms")
+with tempfile.TemporaryDirectory() as folder:
+    slow = sh_copy(folder, pf_field("search_host_abort", "p95_ms", "12.50"))
+    check("search host: over it is reported, not judged", report.search_host_verdict(slow), "pass")
+    check_true("search host: and says over", "over the proposed 10 ms" in
+               report.search_host_abort_text(report.verdict_launch(slow)))
+# U3-1 P0: hostcore, a launch with the core engine pinned (engine_pinned=0), passes by the core's rule: each pick's last
+# key, at its first track page, the debounce included, under 600 ms at p95. The keys before it are reported, not judged:
+# three swallowed by the debounce (started=0) and one that started and was cancelled by the next key. Local's one storm
+# task is the storm's last key's (the debounce swallowed the other 299), so no cancelled search to time.
+SH_CORE = "hostcore.search_host.r1.app.a1"
+
+
+def sh_core(change=None):
+    return sh_case(change, SH_CORE)
+
+
+def sh_core_evidence(what, change=None):
+    return sh_evidence(what, change, SH_CORE)
+
+
+check("search host core: hostcore passes", sh_core(), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    checked = report.search_host_checks(report.verdict_launch(sh_copy(folder, None, SH_CORE)))
+check("search host core: its checks", [what for what, _, _ in checked],
+      [SH_RAN, SH_STORM, SH_HANG, SH_THROW, SH_FLOOD, SH_LOCAL_CORE])
+check("search host core: the engine pinned", sh_core_evidence(SH_RAN),
+      ["ended ok; sources Local,Fake_A,Fake_B,Fake_C; engine core"])
+check("search host core: Local's evidence", sh_core_evidence(SH_LOCAL_CORE),
+      ["last keys' p95 590.00 ms over 2 picks at 80240 tracks, the debounce included; every key's p95 inf ms over 3 keys "
+       "(1 aborted, 3 debounced)"])
+SH_CORE_LAST = " pick=1 qlen=3 engine=0 source=0 ms=640.00 track_ms=590.00 "
+check("search host core: passes at 590 ms", sh_core(sh_edit(SH_CORE_LAST, SH_CORE_LAST.replace("track_ms=590.00",
+                                                                                              "track_ms=599.90"))), "pass")
+check("search host core: fails at 610 ms", sh_core(sh_edit(SH_CORE_LAST, SH_CORE_LAST.replace("track_ms=590.00",
+                                                                                             "track_ms=610.00"))),
+      "fail: " + SH_LOCAL_CORE)
+check("search host core: at the first track page, not the on_done (640 ms)", sh_core(), "pass")
+check("search host core: the on_done when there is no track page", sh_core(sh_edit(SH_CORE_LAST, SH_CORE_LAST.replace(
+    "track_ms=590.00", "track_ms=-1.00"))), "fail: " + SH_LOCAL_CORE)
+check("search host core: a last key never started fails", sh_core(sh_edit(
+    " pick=1 qlen=3 engine=0 source=0 ms=640.00 track_ms=590.00 hits=600 status=0 aborted=0 started=1",
+    " pick=1 qlen=3 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0")), "fail: " + SH_LOCAL_CORE)
+check("search host core: a last key aborted fails", sh_core(pf_field("search_host_key", "aborted", "1", " pick=0 qlen=3 ")),
+      "fail: " + SH_LOCAL_CORE)
+check("search host core: the keys before it aren't judged", sh_core(sh_edit(
+    " pick=1 qlen=2 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=1 aborted=1",
+    " pick=1 qlen=2 engine=0 source=0 ms=901.00 track_ms=900.00 hits=700 status=0 aborted=0")), "pass")
+check("search host core: a launch whose setting isn't the pinned engine fails", sh_core(pf_field("trial_begin", "engine", "1")),
+      "fail: " + SH_RAN)
+check("search host core: and says so", sh_core_evidence(SH_RAN, pf_field("trial_begin", "engine", "1")),
+      ["engine 1, not core as pinned"])
+check("search host core: an own launch pinned own, on the core's lines, is held to 30 ms",
+      sh_core(lambda f: (pf_field("trial_begin", "engine_pinned", "1")(f), pf_field("trial_begin", "engine", "1")(f))),
+      "fail: " + SH_LOCAL)
+check("search host core: an engine pinned that is neither fails, Local judged as own",
+      sh_core(pf_field("trial_begin", "engine_pinned", "2")), "fail: %s; %s" % (SH_RAN, SH_LOCAL))
+check("search host core: Local's one storm task is a run", sh_core_evidence(SH_STORM),
+      ["901 tasks; each ended once; Fake B sent 299 late pages, none taken"])
+check("search host core: Local running none in the storm fails", sh_core_evidence(SH_STORM, pf_field(
+    "search_host_storm", "tasks", "0", "source=Local ")), ["Local ran no search"])
+check("search host core: no cancelled search to time", report.search_host_abort_text(
+    report.verdict_launch(os.path.join(FIXTURES, SH_CORE))), "no cancelled Local search ended in the storm")
+with tempfile.TemporaryDirectory() as folder:
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-host-report", sh_copy(folder, None, SH_CORE)],
+                          stdout=subprocess.PIPE, text=True)
+    check("search host core: the report exits 0", done.returncode, 0)
+    check_true("search host core: and names the engine", "The engine pinned: core." in done.stdout)
+    check_true("search host core: and the core's row", "| %s | pass |" % SH_LOCAL_CORE in done.stdout)
+    check_true("search host core: and Local's grouping", "Local's albums and artists: grouped in p50 1800" in done.stdout)
+    check_true("search host core: the local step's longest pass located, Local's longest delivery beside it",
+               "| local | 6.80 | 812.4 | 120 | 950 | 812.6 | 2 |" in done.stdout)
+    check_true("search host core: a line from before U3-1 P2 has dashes", "| warm | " in done.stdout and
+               any(line.startswith("| warm |") and line.count("| - |") >= 1 for line in done.stdout.splitlines()))
+# U3-1 P2: Local's albums and artists, grouped between its track page and its on_done, reported, not judged.
+check("search host core: Local's grouping", report.search_host_group_text(
+    report.verdict_launch(os.path.join(FIXTURES, SH_CORE))),
+      "grouped in p50 1800, p95 2400, max 2400 us over 2 keys; on_done p95 640.00 ms against the track page's 590.00 ms "
+      "(reported, not judged)")
+check("search host: none from before U3-1 P2", report.search_host_group_text(
+    report.verdict_launch(os.path.join(FIXTURES, SH_OK))),
+      "no grouping recorded (a probe from before U3-1 P2, or no key with hits)")
+check("search host core: a slow grouping doesn't fail", sh_core(pf_field("search_host_key", "group_us", "900000",
+                                                                         " pick=1 qlen=3 ")), "pass")
+
+# U1's exit row "# search_idle enumerated=0 on every classic launch": a launch with no search_host trial is flagged when its
+# quit says unified search ran; the search_host launch itself never is.
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, FL_OK)
+    shutil.copytree(os.path.join(FIXTURES, FL_OK), copied)
+    idle = lambda text: edit_file("events-1.tsv", lambda lines: lines + ["# search_idle\t31700000000\t" + text])
+    check("search idle: no line says nothing", report.search_idle_flags([report.verdict_launch(copied)]), [])
+    idle("enumerated=0 providers=0 builds=0 engine=0")(copied)
+    check("search idle: classic quiet", report.search_idle_flags([report.verdict_launch(copied)]), [])
+    idle("enumerated=1 providers=1 builds=0 engine=0")(copied)
+    check("search idle: the host listed providers in a classic launch",
+          report.search_idle_flags(report.load_launches(folder, "fieldsok")[0]),
+          ["unified search ran in fields r1 app with no jl_search: enumerated=1 builds=0"])
+    idle("enumerated=0 providers=0 builds=2 engine=1")(copied)
+    check("search idle: or Local built a corpus", report.search_idle_flags([report.verdict_launch(copied)])[-1].endswith(
+        "enumerated=0 builds=2"), True)
+host = report.verdict_launch(os.path.join(FIXTURES, SH_OK))
+check("search idle: the search host launch ran it on purpose", report.search_idle_flags([host]), [])
+
+with tempfile.TemporaryDirectory() as folder:
+    copied = sh_copy(folder)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-host-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search host: the command prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-host-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search host: the report exits 0", done.returncode, 0)
+    check_true("search host: its table has every check", all("| %s | pass |" % what in done.stdout for what in
+                                                              (SH_RAN, SH_STORM, SH_HANG, SH_THROW, SH_FLOOD, SH_LOCAL)))
+    check_true("search host: and every step's main pass", all("| %s |" % step in done.stdout
+                                                              for step in report.SEARCH_HOST_STEPS))
+    pf_field("search_host_flood", "changed", "3")(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-host-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search host: a fail exits 2", (done.returncode, done.stdout), (2, "fail: " + SH_FLOOD + "\n"))
+    launches_here, _ = report.load_launches(folder, "hostok")
+    check("search host: the label report says so", report.search_host_lines(launches_here)[-2],
+          "- search_host r1 app: FAIL: " + SH_FLOOD + ".")
+
+# U3-1 P6: a launch with Local's split pinned (--split-local): hostok as the split writes it, Local two sources, Library
+# (source 0) and Elsewhere (source 1), each key's line for each. Each source's keys are judged alone.
+SH_LOCAL_LIBRARY = SH_LOCAL + ", Library (source 0)"
+SH_LOCAL_ELSEWHERE = SH_LOCAL + ", Elsewhere (source 1)"
+
+
+def sh_split(lines):
+    out = []
+    for line in lines:
+        if line.startswith("# trial_begin\t"):
+            line = line.replace(" playlists=", " split=1 split_pinned=1 playlists=")
+        elif line.startswith("# search_host_enum\t"):
+            line = line.replace("sources=4 order=Local,Fake_A", "sources=5 order=Local,Local,Fake_A") + " locals=2"
+        elif line.startswith("# search_host_key\t"):
+            out.append(line + " source=0")
+            line += " source=1"
+        out.append(line)
+    return out
+
+
+SH_SPLIT = edit_file("events-1.tsv", sh_split)
+check("search host split: passes", sh_case(SH_SPLIT), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    checked = report.search_host_checks(report.verdict_launch(sh_copy(folder, SH_SPLIT)))
+check("search host split: a Local check a source", [what for what, _, _ in checked],
+      [SH_RAN, SH_STORM, SH_HANG, SH_THROW, SH_FLOOD, SH_LOCAL_LIBRARY, SH_LOCAL_ELSEWHERE])
+check("search host split: the run says so", sh_evidence(SH_RAN, SH_SPLIT),
+      ["ended ok; sources Local,Local,Fake_A,Fake_B,Fake_C; engine own; Local split into Library and Elsewhere"])
+check("search host split: each source's keys alone", sh_evidence(SH_LOCAL_ELSEWHERE, SH_SPLIT),
+      ["p95 7.10 ms over 6 keys (0 aborted, 0 debounced) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+SH_SPLIT_SLOW = lambda f: (SH_SPLIT(f), sh_edit(" qlen=2 engine=1 ms=5.20 hits=700 status=0 aborted=0 source=1",
+                                                " qlen=2 engine=1 ms=45.00 hits=700 status=0 aborted=0 source=1")(f))
+check("search host split: a slow Elsewhere fails it alone", sh_case(SH_SPLIT_SLOW), "fail: " + SH_LOCAL_ELSEWHERE)
+check("search host split: Library's keys pass", sh_evidence(SH_LOCAL_LIBRARY, SH_SPLIT_SLOW),
+      ["p95 7.10 ms over 6 keys (0 aborted, 0 debounced) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+check("search host split: no Elsewhere lines fail it", sh_case(lambda f: (SH_SPLIT(f), pf_drop(" source=1")(f))),
+      "fail: " + SH_LOCAL_ELSEWHERE)
+check("search host split: read as 0 fails the run", sh_case(lambda f: (SH_SPLIT(f), pf_field("trial_begin", "split", "0")(f))),
+      "fail: " + SH_RAN)
+check("search host split: and says so", sh_evidence(SH_RAN, lambda f: (SH_SPLIT(f), pf_field("trial_begin", "split", "0")(f))),
+      ["split pinned, but read 0 with 2 Local sources"])
+check("search host split: one Local source fails the run",
+      sh_case(lambda f: (SH_SPLIT(f), pf_field("search_host_enum", "locals", "1")(f))), "fail: " + SH_RAN)
+check("search host: a launch not split that read 1 fails",
+      sh_case(pf_field("trial_begin", "f10k", "1 split=1")), "fail: " + SH_RAN)
+# U3-1 P6 review: the plan pins the split and the probe can't (a build from before P6 refuses the key and runs Local as
+# one source, echoing nothing): the plan's word holds, so the launch fails rather than passing as an unsplit one, as
+# run20's u31p6-flowp5ab split launch did on the P5 build. The flow's cases below use these too.
+def split_plan(folder):
+    path = os.path.join(folder, "plan.json")
+    with open(path, encoding="utf-8") as f:
+        plan = json.load(f)
+    plan["trials"][0]["split_local"] = 1
+    plan.setdefault("pin_settings", {})["search_split_local"] = 1
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(plan, f)
+
+
+def split_refused(lines):
+    out = []
+    for line in lines:
+        if line.startswith("# trial_begin\t") and not any(l.startswith("# pin_error\t") for l in out):
+            out.append("# pin_error\t2005000000\treason=unknown_key key=search_split_local")
+        out.append(line)
+    return out
+
+
+SH_SPLIT_REFUSED = lambda f: (split_plan(f), edit_file("events-1.tsv", split_refused)(f))
+check("search host split: a split plan on a probe that refused the pin fails", sh_case(SH_SPLIT_REFUSED),
+      "fail: %s; %s; %s" % (SH_RAN, SH_LOCAL_LIBRARY, SH_LOCAL_ELSEWHERE))
+check("search host split: and says why", sh_evidence(SH_RAN, SH_SPLIT_REFUSED),
+      ["the probe refused the split's pin; split pinned, but read - with - Local sources"])
+check("search host: one with split=0 locals=1 passes",
+      sh_case(lambda f: (pf_field("trial_begin", "f10k", "1 split=0 split_pinned=-")(f),
+                         edit_file("events-1.tsv", lambda lines: [l + " locals=1" if l.startswith("# search_host_enum\t")
+                                                                  else l for l in lines])(f))), "pass")
+
+# The search flow trial (U2-1): flowok (mode 1) and flowoff (mode 0) pass; each failing case is a copy with one thing broken.
+SF_OK = "flowok.search_flow.r1.app.a1"
+SF_OFF = "flowoff.search_flow.r1.app.a1"
+SF_RAN = "The trial ran: the element, its Browser panel, the plan's mode"
+SF_TYPING = "Typed keys: the strip's count is the index's hits, nothing written"
+SF_GROUPS = "Album and artist counts: the index's within Local's 2,000-hit window, \"+\" past it"
+SF_PROMPT = "Return with Browsing off shows the prompt and writes nothing"
+SF_TURN_ON = "Turn On Browsing writes the switch alone; the Browser appears and the Return shows"
+SF_FIRST_PLAY = "The first Play makes Now Playing (recorded, nothing plays)"
+SF_SHOW = "Return shows the hits in the Browser and focuses it"
+SF_UNDO = "Cmd+Z goes back one Show, Cmd+Shift+Z forward"
+SF_EMPTY = "Empty Return leaves the Browser as it was"
+SF_FORK = "Return in the Browser forks into Now Playing (recorded, nothing plays)"
+SF_DRAG = "A drag from the Browser carries its rows' entities in order"
+SF_FIND = "Cmd+F finds in the Browser panel, Esc selects the match; Cmd+Shift+F goes to the field"
+SF_DRAW = "Return to the first grouped draw: p95 < 100 ms near 10k hits, warm"
+SF_SECTIONS = ("Sections while typing: shown at every settled pick, over an embedded Browser, rows as the index's, none "
+               "waiting, each pass's CPU and waits < 16 ms and wall < 33 ms (S41), the pill's facts kept")
+SF_FOCUS = "Cover follows focus: Down, Up and Esc keep it; the Browser's focus uncovers"
+SF_UNCOVER = "Return uncovers: every Show and a no-match Return"
+SF_GLASS = "Glass shot: Glass off for the light and dark shots, on for the Glass shot, which differs from the dark one"
+SF_VERBS = ("Row verbs: Return and Shift+Return play a track's rows from it, Option+Return shows them, an album's and an "
+            "artist's Return shows its tracks, Q queues, Show all shows every hit")
+SF_VERB_OFF = "Row verb with Browsing off shows the prompt and writes nothing"
+SF_STRIP = "Field and strip drawn in every shot: the typed text in the field, the strip's line, nothing over them"
+SF_ROW_DRAG = "A result-row drag: a track row's one item, Local's entity and its file, Copy; no album drag"
+SF_BACK = ("Back to the results: Backspace in the Browser brings a held Show's results back, the Browser as it was, and the same "
+           "Return then writes nothing")
+SF_LINKS = ("Album and artist links in the Browser: a hover only over the text and not under the results, a click's one Show past "
+            "the double-click interval, and none after a double-click, a key, an edit, a Cmd-click or a drag")
+SF_PLAIN_LINKS = ("Album and artist links in a plain panel: an artist's or an album's Show into the Browser with the panel's "
+                  "playlist kept, no link in a heading, a drag and a double-click as on the row's other text, in List and Rows")
+SF_SHELL_LINKS = ("A link from the shell's Playlist page brings up the Browser page with its Show, also when the Browser holds it, "
+                  "and nothing when no track has the key")
+SF_SPLIT_LINK = "With Local split a navigation shows the album's or artist's tracks from both Library and Elsewhere"
+
+
+def sf_copy(folder, change=None, name=SF_OK):
+    copied = os.path.join(folder, name)
+    shutil.copytree(os.path.join(FIXTURES, name), copied)
+    if change:
+        change(copied)
+    return copied
+
+
+def sf_case(change=None, name=SF_OK):
+    with tempfile.TemporaryDirectory() as folder:
+        return report.search_flow_verdict(sf_copy(folder, change, name))
+
+
+def sf_evidence(what, change=None, name=SF_OK):
+    with tempfile.TemporaryDirectory() as folder:
+        launch = report.verdict_launch(sf_copy(folder, change, name))
+        return [evidence for check_what, _, evidence in report.search_flow_checks(launch) if check_what == what]
+
+
+def sf_events(edit):
+    return edit_file("events-1.tsv", edit)
+
+
+check("search flow: flowok passes", sf_case(), "pass")
+check("search flow: flowoff passes", sf_case(name=SF_OFF), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    checked = report.search_flow_checks(report.verdict_launch(sf_copy(folder)))
+    checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
+check("search flow: mode 1's checks", [what for what, _, _ in checked],
+      [SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_STRIP, SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS,
+       SF_ROW_DRAG, SF_BACK, SF_LINKS, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
+check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
+      [SF_RAN, SF_TYPING, SF_GROUPS, SF_VERB_OFF, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
+check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
+      ["writes 4: the switch 1, the router's owner keys 2, view state 1, others 0 (the switch alone: yes); the switch - -> 1, the old key "
+       "1 -> 1; the Browser made at the click, 40 tracks; Now Playing not yet; playlists 4 -> 5"])
+check("search flow: the first Play's", sf_evidence(SF_FIRST_PLAY, name=SF_OFF),
+      ["Now Playing made by it, 40 tracks, start nowplaying:3, playing 0"])
+check("search flow: another write at the click fails",
+      sf_case(pf_field("search_flow_step", "ok", "0", "step=turn_on"), SF_OFF), "fail: " + SF_TURN_ON)
+check("search flow: and says so",
+      sf_evidence(SF_TURN_ON, pf_field("search_flow_step", "only_switch", "0", "step=turn_on"), SF_OFF),
+      ["writes 4: the switch 1, the router's owner keys 2, view state 1, others 0 (the switch alone: NO); the switch - -> 1, the old key "
+       "1 -> 1; the Browser made at the click, 40 tracks; Now Playing not yet; playlists 4 -> 5"])
+check("search flow: no turn-on step fails",
+      sf_case(sf_events(lambda lines: [l for l in lines if "step=turn_on" not in l]), SF_OFF), "fail: " + SF_TURN_ON)
+check("search flow: a Now Playing there before the first Play fails",
+      sf_case(pf_field("search_flow_step", "np_made", "0", "step=fork"), SF_OFF), "fail: " + SF_FIRST_PLAY)
+check("search flow: and says so",
+      sf_evidence(SF_FIRST_PLAY, pf_field("search_flow_step", "np_made", "0", "step=fork"), SF_OFF),
+      ["Now Playing NOT made by it, 40 tracks, start nowplaying:3, playing 0"])
+check("search flow: the run's evidence", sf_evidence(SF_RAN), ["ended ok; embedded Browser; mode 1, engine own"])
+check("search flow: the draw's evidence: the old list's draw before the flush isn't the Show's", sf_evidence(SF_DRAW),
+      ["p95 60.0 ms over 10 Shows at 9,800 and 10,200 hits"])
+check("search flow: a trial that ended in an error fails", sf_case(pf_field("trial_end", "status", "error")),
+      "fail: " + SF_RAN)
+check("search flow: no element fails", sf_case(pf_field("trial_begin", "element", "0")), "fail: " + SF_RAN)
+check("search flow: no Browser panel fails", sf_case(pf_field("trial_begin", "browser_panel", "0")), "fail: " + SF_RAN)
+check("search flow: the split layout says so", sf_evidence(SF_RAN, pf_field("trial_begin", "embedded", "0")),
+      ["ended ok; jl_browser=none beside a Browser panel; mode 1, engine own"])
+
+
+def sf_key_off(folder):
+    pf_field("search_flow_key", "match", "0", "pick=2 ")(folder)
+    pf_field("search_flow_key", "strip", "499", "pick=2 ")(folder)
+    pf_field("search_flow_step", "ok", "0", "step=typing")(folder)
+    pf_field("search_flow_step", "keys_matched", "7", "step=typing")(folder)
+
+
+check("search flow: a strip count off the index's fails", sf_case(sf_key_off), "fail: " + SF_TYPING)
+check("search flow: and names the first", sf_evidence(SF_TYPING, sf_key_off),
+      ["7 of 8 picks the same as the index; playlists kept, Browser kept, undo kept, active kept; first off: pick 2 strip "
+       "499, index 502"])
+check("search flow: typing that wrote fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=typing")),
+      "fail: " + SF_TYPING)
+check("search flow: the typing leaves out the window pick", sf_evidence(SF_TYPING, lambda f: (
+    pf_field("search_flow_key", "match", "0", "pick=-1 ")(f), pf_field("search_flow_key", "strip", "59999", "pick=-1 ")(f))),
+      ["8 of 8 picks the same as the index; playlists kept, Browser kept, undo kept, active kept"])
+
+# U3-1 P2 (M8): the album and artist counts. flowok's picks are within the window with the index's counts; its window pick
+# is past it, both counts with "+".
+check("search flow: the album and artist counts' evidence", sf_evidence(SF_GROUPS),
+      ["8 keys within the window the index's, 1 past it with \"+\" (60,000 hits: strip 10+ albums, 10+ artists; the "
+       "index's 5200 and 2100 over every hit)"])
+check("search flow: and mode 0's", sf_evidence(SF_GROUPS, name=SF_OFF),
+      ["8 keys within the window the index's, 1 past it with \"+\" (60,000 hits: strip 10+ albums, 10+ artists; the "
+       "index's 5200 and 2100 over every hit)"])
+check("search flow: an album count off the index's fails", sf_case(pf_field("search_flow_key", "albums", "4", "pick=2 ")),
+      "fail: " + SF_GROUPS)
+check("search flow: and names the first", sf_evidence(SF_GROUPS, pf_field("search_flow_key", "albums", "4", "pick=2 ")),
+      ["1 of 9 keys off; first: pick 2, 502 hits: strip 4 albums, 2 artists; index 3, 2"])
+check("search flow: a \"+\" within the window fails", sf_case(pf_field("search_flow_key", "artists_plus", "1", "pick=5 ")),
+      "fail: " + SF_GROUPS)
+check("search flow: a \"+\" missing past it fails", sf_case(pf_field("search_flow_key", "albums_plus", "0", "pick=-1 ")),
+      "fail: " + SF_GROUPS)
+check("search flow: and says it's the window pick's", sf_evidence(SF_GROUPS, pf_field("search_flow_key", "albums_plus", "0",
+                                                                                      "pick=-1 ")),
+      ["1 of 9 keys off; first: the window pick, 60,000 hits: strip 10 albums, 10+ artists; index 5200, 2100"])
+check("search flow: no \"+\" needed on a zero count past it", sf_case(lambda f: (
+    pf_field("search_flow_key", "artists", "0", "pick=-1 ")(f), pf_field("search_flow_key", "artists_plus", "0", "pick=-1 ")(f))),
+      "pass")
+def sf_no_counts(lines):
+    out = []
+    for line in lines:
+        if line.startswith("# search_flow_key\t"):
+            for field in ("albums", "artists", "ref_albums", "ref_artists"):
+                line = " ".join(field + "=0" if word.startswith(field + "=") else word for word in line.split(" "))
+            line = line.replace("albums_plus=1", "albums_plus=0").replace("artists_plus=1", "artists_plus=0")
+        out.append(line)
+    return out
+
+
+check("search flow: zero albums and artists everywhere fails: the script read nothing", sf_evidence(SF_GROUPS, sf_events(
+    sf_no_counts)), ["no key counted an album and an artist (Local's script read nothing?)"])
+
+check("search flow: no key past the window fails", sf_evidence(SF_GROUPS, sf_events(
+    lambda lines: [l for l in lines if "pick=-1 " not in l])), ["no key over the window"])
+check("search flow: a count the strip didn't show fails", sf_case(pf_field("search_flow_key", "albums", "-", "pick=0 ")),
+      "fail: " + SF_GROUPS)
+check("search flow: an unsettled key isn't judged here", sf_evidence(SF_GROUPS, lambda f: (
+    pf_field("search_flow_key", "settled", "0", "pick=2 ")(f), pf_field("search_flow_key", "albums", "4", "pick=2 ")(f))),
+      ["7 keys within the window the index's, 1 past it with \"+\" (60,000 hits: strip 10+ albums, 10+ artists; the "
+       "index's 5200 and 2100 over every hit)"])
+check("search flow: a key the reference can't count isn't either", sf_evidence(SF_GROUPS, lambda f: (
+    pf_field("search_flow_key", "ref", "-", "pick=2 ")(f), pf_field("search_flow_key", "albums", "4", "pick=2 ")(f))),
+      ["7 keys within the window the index's, 1 past it with \"+\" (60,000 hits: strip 10+ albums, 10+ artists; the "
+       "index's 5200 and 2100 over every hit)"])
+
+
+def sf_before_p2(lines):
+    out = []
+    for line in lines:
+        if line.startswith("# search_flow_key\t"):
+            line = line.split(" window=")[0]
+        out.append(line)
+    return out
+
+
+check("search flow: a launch from before U3-1 P2 fails the counts", sf_evidence(SF_GROUPS, sf_events(sf_before_p2)),
+      ["no album and artist counts (a probe from before U3-1 P2)"])
+
+
+def sf_show_off(folder):
+    pf_field("search_flow_show", "ok", "0", "show=5 ")(folder)
+    pf_field("search_flow_show", "label_ok", "0", "show=5 ")(folder)
+    pf_field("search_flow_step", "ok", "0", "step=show")(folder)
+    pf_field("search_flow_step", "shows_ok", "13", "step=show")(folder)
+
+
+check("search flow: a Show with the wrong label fails", sf_case(sf_show_off), "fail: " + SF_SHOW)
+check("search flow: and says which", sf_evidence(SF_SHOW, sf_show_off),
+      ["13 of 14 Shows: the Browser holds the hits as a search with its label; show 5: label_ok (hits 9800, count 9800)"])
+
+
+def sf_show_split(folder):
+    pf_field("search_flow_show", "ok", "0", "show=5 ")(folder)
+    pf_field("search_flow_show", "embedded", "0", "show=5 ")(folder)
+    pf_field("search_flow_show", "focus", "0", "show=5 ")(folder)
+    pf_field("search_flow_show", "count_ok", "0", "show=5 ")(folder)
+    pf_field("search_flow_step", "ok", "0", "step=show")(folder)
+
+
+check("search flow: with no embedded Browser, focus isn't a reason", sf_evidence(SF_SHOW, sf_show_split)[0].endswith(
+    "show 5: count_ok (hits 9800, count 9800)"), True)
+check("search flow: Cmd+Z that doesn't go back fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=undo")),
+      "fail: " + SF_UNDO)
+check("search flow: an empty Return that wrote fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=empty")),
+      "fail: " + SF_EMPTY)
+check("search flow: a fork not recorded fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=fork")),
+      "fail: " + SF_FORK)
+check("search flow: a drag out of order fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=drag")),
+      "fail: " + SF_DRAG)
+check("search flow: a missing step fails", sf_case(pf_drop("step=drag")), "fail: " + SF_DRAG)
+# H4 (design S37): the find step.
+check("search flow: the find's evidence", sf_evidence(SF_FIND),
+      ["61000 of 61000 Browser tracks found (every one expected: own engine, plain words); steps, Esc and Cmd+Shift+F as "
+       "expected"])
+SF_FIND_OFF = edit_file("events-1.tsv", lambda lines: [
+    l.replace("step=find ok=1", "step=find ok=0").replace("count_ok=1", "count_ok=0").replace("host_focus=1", "host_focus=0")
+    if "step=find" in l else l for l in lines])
+check("search flow: a find that missed tracks fails", sf_case(SF_FIND_OFF), "fail: " + SF_FIND)
+check("search flow: and says what", sf_evidence(SF_FIND, SF_FIND_OFF),
+      ["61000 of 61000 Browser tracks found (every one expected: own engine, plain words); failed: count, host focus"])
+check("search flow: a missing find step fails", sf_case(pf_drop("step=find")), "fail: " + SF_FIND)
+check("search flow: a find with no Browser says why",
+      sf_evidence(SF_FIND, pf_field("search_flow_step", "ok", "0 why=no_browser", "step=find")), ["no_browser"])
+check("search flow: no flush after a Return: no grouped draw, so it fails", sf_case(pf_drop("\th_added\t")),
+      "fail: " + SF_DRAW)
+check("search flow: and says so", sf_evidence(SF_DRAW, pf_drop("\th_added\t")),
+      ["p95 - ms over 10 Shows at 9,800 and 10,200 hits; 10 with no grouped draw"])
+
+
+def sf_slow(folder):
+    # The warm pair's grouped draws 60 ms after the Return become 160 ms: every draw_e/r1..r3 at t+60 ms moves 100 ms on.
+    def edit(lines):
+        returns = [int(l.split("\t")[1]) for l in lines if l.startswith("# search_flow_return\t") and " pair=1 warm=1 " in l]
+        targets = {t + 60000000 for t in returns}
+        out = []
+        for line in lines:
+            parts = line.split("\t")
+            if not line.startswith("#") and len(parts) == 6 and parts[0].isdigit():
+                t = int(parts[0])
+                if t in targets or t + 2000000 in targets:
+                    parts[0] = str(t + 100000000)
+                    line = "\t".join(parts)
+            out.append(line)
+        return out
+    edit_file("events-1.tsv", edit)(folder)
+
+
+check("search flow: a slow grouped draw fails", sf_case(sf_slow), "fail: " + SF_DRAW)
+check("search flow: Browsing off with no prompt fails",
+      sf_case(pf_field("search_flow_step", "ok", "0", "step=prompt"), SF_OFF), "fail: " + SF_PROMPT)
+check("search flow: and says what was missing",
+      sf_evidence(SF_PROMPT, pf_field("search_flow_step", "notice", "0", "step=prompt"), SF_OFF),
+      ["prompt MISSING, its buttons shown, resolving no; playlists kept, Browser kept"])
+check("search flow: and so with no buttons",
+      sf_evidence(SF_PROMPT, pf_field("search_flow_step", "buttons", "0", "step=prompt"), SF_OFF),
+      ["prompt shown, its buttons MISSING, resolving no; playlists kept, Browser kept"])
+# U3-1 P3: the result sections at each settled pick, the focus step, and Return uncovering.
+check("search flow: the sections' evidence", sf_evidence(SF_SECTIONS),
+      ["9 picks shown, covering (alpha 0), 9 with rows the index's; longest pass 9.40 ms; last pick: 4 tracks, 3 albums, 2 "
+       "artists, Show all shown"])
+check("search flow: a settled pick with nothing shown fails",
+      sf_case(pf_field("search_flow_sections", "shown", "0", "pick=3 ")), "fail: " + SF_SECTIONS)
+check("search flow: and names it", sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "shown", "0", "pick=3 ")),
+      ["not shown at 1 of 9 (first: pick 3)"])
+check("search flow: the Browser drawn under the sections fails",
+      sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "browser_alpha", "1.00", "pick=-1 ")),
+      ["not covering at 1 of 9 (first: the window pick)"])
+check("search flow: so does the cover not over the Browser",
+      sf_case(pf_field("search_flow_sections", "covers", "0", "pick=0 ")), "fail: " + SF_SECTIONS)
+check("search flow: with jl_browser=none nothing covers, and passes", sf_evidence(SF_SECTIONS, lambda f: (
+    pf_field("trial_begin", "embedded", "0")(f),
+    sf_events(lambda lines: [l.replace("covers=1 browser_alpha=0.00", "covers=0 browser_alpha=-1.00") for l in lines])(f))),
+      ["9 picks shown, nothing covered, 9 with rows the index's; longest pass 9.40 ms; last pick: 4 tracks, 3 albums, 2 "
+       "artists, Show all shown"])
+check("search flow: and a cover there fails",
+      sf_evidence(SF_SECTIONS, lambda f: (pf_field("trial_begin", "embedded", "0")(f),
+                                          sf_events(lambda lines: [l.replace("covers=1 browser_alpha=0.00",
+                                                                             "covers=0 browser_alpha=-1.00") for l in lines])(f),
+                                          pf_field("search_flow_sections", "covers", "1", "pick=5 ")(f))),
+      ["covering with no embedded Browser at 1 of 9 (first: pick 5)"])
+check("search flow: rows off the index's fail",
+      sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "rows_ok", "0", "pick=6 ")), ["rows off at 1 of 9 (first: pick 6)"])
+check("search flow: placeholders left after the settle fail",
+      sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "placeholders", "3", "pick=7 ")),
+      ["placeholders left at 1 of 9 (first: pick 7)"])
+check("search flow: the pill's facts changed under the cover fail",
+      sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "pill_same", "0", "pick=1 ")),
+      ["the pill's facts changed at 1 of 9 (first: pick 1)"])
+check("search flow: a pass of 16 ms or more fails",
+      sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "busy_max_ms", "16.00", "pick=4 ")),
+      ["a pass of 16.00 ms (pick 4)"])
+# U3-1 P6 review: a sections line with the longest pass's attribution (CPU time, the element's refreshes, Local's
+# deliveries, the typing): the evidence names it, pass or fail, and the report has a table of it.
+SF_BUSY = (" busy_at_ms=640.0 busy_key=5 busy_keys=1 busy_cpu_ms=12.10 busy_refreshes=2 busy_refresh_ms=3.20 "
+           "busy_deliver_ms=1.10 busy_type_ms=2.40 cpu_max_ms=12.30")
+SF_BUSY_LINE = edit_file("events-1.tsv", lambda lines: [
+    l.replace("busy_max_ms=6.50 passes=", "busy_max_ms=20.98 passes=") + SF_BUSY
+    if l.startswith("# search_flow_sections\t") and "pick=4 " in l else l for l in lines])
+check("search flow: a long pass's attribution in the evidence", sf_evidence(SF_SECTIONS, SF_BUSY_LINE),
+      ["a pass of 20.98 ms (pick 4: at 640.0 ms after 5 keys, CPU 12.10 ms, 2 refreshes 3.20 ms, Local's deliveries 1.10 "
+       "ms, 1 keys typed 2.40 ms; the pick's most CPU in a pass 12.30 ms)"])
+check("search flow: and in a pass's", sf_evidence(SF_SECTIONS, edit_file("events-1.tsv", lambda lines: [
+    l + SF_BUSY if l.startswith("# search_flow_sections\t") and "pick=-1 " in l else l for l in lines])),
+      ["9 picks shown, covering (alpha 0), 9 with rows the index's; longest pass 9.40 ms: at 640.0 ms after 5 keys, CPU "
+       "12.10 ms, 2 refreshes 3.20 ms, Local's deliveries 1.10 ms, 1 keys typed 2.40 ms; the pick's most CPU in a pass "
+       "12.30 ms; last pick: 4 tracks, 3 albums, 2 artists, Show all shown"])
+with tempfile.TemporaryDirectory() as folder:
+    copied = sf_copy(folder, SF_BUSY_LINE)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search flow: the report's attribution table, a row a pick",
+               "| 4 | 20.98 | 640.0 | 5 | 12.10 | 2 | 3.20 | 1.10 | 1 | 2.40 | 12.30 |" in done.stdout and
+               "| 3 | 6.40 | - | - | - | - | - | - | - | - | - |" in done.stdout)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", sf_copy(folder + "/old")],
+                          stdout=subprocess.PIPE, text=True)
+    check_true("search flow: none for lines from before", "| Pick | Longest pass ms | At ms |" not in done.stdout)
+# U3-2 P1 (design S41): sections lines with the judged pass's fields. Each pick's longest pass gets its CPU off ms under
+# its wall time, the probe's own 0.20 ms and no waits, so its judged time is the CPU less 0.20; sf_p1 then sets fields
+# on one pick's line. From P1b the judged pass's blocked time, lock calls, gate waits and page-ins, and the pick's most
+# judged time without page-in stalls (here the judged time: no page-ins); p1b=False gives a line from P1's build.
+def sf_p1_fields(wall, off=1.5, p1b=True):
+    cpu = max(0.0, wall - off)
+    judged = max(0.0, cpu - 0.2)
+    p1b_fields = ("judged_blocked_ms=0.00 judged_lock_calls=3 judged_gate_waits=0 judged_pageins=0 unpaged_max_ms=%.2f "
+                  % judged) if p1b else ""
+    return (" busy_at_ms=100.0 busy_key=2 busy_keys=1 busy_cpu_ms=%.2f busy_refreshes=1 busy_refresh_ms=1.00 "
+            "busy_deliver_ms=0.05 busy_type_ms=2.00 cpu_max_ms=%.2f busy_probe_ms=0.20 busy_blocked_ms=0.00 "
+            "busy_probe_blocked_ms=0.00 busy_samples=6 busy_lock_calls=3 busy_lock_ms=0.02 busy_lock_wait_ms=0.00 "
+            "busy_gate_waits=0 busy_host_ms=0.30 busy_local_ms=0.40 busy_cover_ms=0.00 busy_pageins=0 busy_ref=0 "
+            "judged_max_ms=%.2f judged_wall_ms=%.2f judged_at_ms=100.0 judged_cpu_ms=%.2f judged_probe_ms=0.20 "
+            "judged_wait_ms=0.00 %sdraw_max_ms=1.50 load1=2.10 sampler=1" % (cpu, cpu, judged, wall, cpu, p1b_fields))
+
+
+def sf_p1_lines(lines, off=1.5, p1b=True):
+    return [line + sf_p1_fields(float(re.search(r"busy_max_ms=([0-9.]+)", line).group(1)), off, p1b)
+            if line.startswith("# search_flow_sections\t") else line for line in lines]
+
+
+SF_P1 = sf_events(sf_p1_lines)
+SF_P1_ONLY = sf_events(lambda lines: sf_p1_lines(lines, p1b=False))  # a line from P1's build, before P1b
+
+
+def sf_p1(pick, base=SF_P1, **fields):
+    """base (SF_P1), then on pick's line (-1: the window pick) each field set. A judged time set alone sets the time
+    without page-in stalls to it too, as a pass with no page-ins has."""
+    if "judged_max_ms" in fields and "unpaged_max_ms" not in fields and base is SF_P1:
+        fields["unpaged_max_ms"] = fields["judged_max_ms"]
+
+    def change(folder):
+        base(folder)
+        for field, value in fields.items():
+            pf_field("search_flow_sections", field, value, "pick=%d " % pick)(folder)
+    return change
+
+
+# run22's two failures under the rule: pick 3's 16.12 ms with 12.48 of CPU and no waits; the window pick's 17.07 ms with
+# 3.81 of CPU, preempted (passes) or 13 ms of it blocked (fails).
+SF_RUN22_PICK3 = sf_p1(3, busy_max_ms="16.12", busy_cpu_ms="12.48", cpu_max_ms="12.48", judged_max_ms="12.28",
+                       judged_wall_ms="16.12", judged_cpu_ms="12.48")
+SF_RUN22_WINDOW = dict(busy_max_ms="17.07", busy_cpu_ms="3.81", judged_max_ms="3.61", judged_wall_ms="17.07",
+                       judged_cpu_ms="3.81")
+SF_P1_BUSY = ("at 100.0 ms after 2 keys, CPU 7.90 ms, 1 refreshes 1.00 ms, Local's deliveries 0.05 ms, 1 keys typed 2.00 "
+              "ms; the pick's most CPU in a pass 7.90 ms, the probe's own 0.20 ms, blocked 0.00 ms (the probe's 0.00, 6 "
+              "samples), 3 lock calls 0.02 ms with 0.00 off the CPU (0 gate waits), host 0.30 ms, Local 0.40 ms, cover 0.00 "
+              "ms, 0 page-ins, a trial worker idle; draw after a pass at most 1.50 ms; load 2.10")
+check("search flow: P1's lines pass, the evidence names the judged pass and the median", sf_evidence(SF_SECTIONS, SF_P1),
+      ["9 picks shown, covering (alpha 0), 9 with rows the index's; longest pass 9.40 ms: " + SF_P1_BUSY + "; most CPU and "
+       "waits in a pass 7.70 ms (the window pick: wall 9.40 ms at 100.0 ms, CPU 7.90 ms, the probe's own 0.20 ms, waits "
+       "0.00 ms); median off the CPU 1.50 ms; last pick: 4 tracks, 3 albums, 2 artists, Show all shown"])
+check("search flow: run22's pick 3, 16.12 ms by the clock with 12.48 of CPU and no waits, passes", sf_case(SF_RUN22_PICK3),
+      "pass")
+check_true("search flow: and is named as forgiven", "; forgiven, waiting to be scheduled: pick 3 16.12 ms by the clock, "
+           "3.64 off the CPU (blocked 0.00, lock waits 0.00, page-ins 0); last pick" in sf_evidence(SF_SECTIONS,
+                                                                                                  SF_RUN22_PICK3)[0])
+check("search flow: run22's window pick, 17.07 ms with 3.81 of CPU, not blocked, passes",
+      sf_case(sf_p1(-1, **SF_RUN22_WINDOW)), "pass")
+check("search flow: with 13 ms of it blocked, and no page-ins, it fails",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN22_WINDOW, busy_blocked_ms="13.00", judged_max_ms="16.61",
+                                                judged_wait_ms="13.00"))),
+      ["a pass of 16.61 ms of CPU and waits (the window pick: wall 17.07 ms at 100.0 ms, CPU 3.81 ms, the probe's own 0.20 "
+       "ms, waits 13.00 ms)"])
+check("search flow: judged 16.20 fails", sf_case(sf_p1(4, judged_max_ms="16.20")), "fail: " + SF_SECTIONS)
+check("search flow: CPU 12 and lock waits 5 (judged 16.80) fail",
+      sf_evidence(SF_SECTIONS, sf_p1(5, busy_lock_wait_ms="5.00", judged_max_ms="16.80", judged_wall_ms="17.00",
+                                     judged_cpu_ms="12.00", judged_wait_ms="5.00")),
+      ["a pass of 16.80 ms of CPU and waits (pick 5: wall 17.00 ms at 100.0 ms, CPU 12.00 ms, the probe's own 0.20 ms, "
+       "waits 5.00 ms)"])
+check("search flow: CPU 17 of which the probe's own 2 (judged 15) passes",
+      sf_case(sf_p1(6, busy_max_ms="18.00", busy_cpu_ms="17.00", busy_probe_ms="2.00", judged_max_ms="15.00",
+                    judged_wall_ms="18.00", judged_cpu_ms="17.00", judged_probe_ms="2.00")), "pass")
+check("search flow: 33.50 ms by the clock with judged 10 fails the ceiling",
+      sf_evidence(SF_SECTIONS, sf_p1(4, busy_max_ms="33.50", busy_cpu_ms="10.20", judged_max_ms="10.00")),
+      ["a pass of 33.50 ms by the clock, over 33 (pick 4: at 100.0 ms after 2 keys, CPU 10.20 ms, 1 refreshes 1.00 ms, "
+       "Local's deliveries 0.05 ms, 1 keys typed 2.00 ms; the pick's most CPU in a pass 5.00 ms, the probe's own 0.20 ms, "
+       "blocked 0.00 ms (the probe's 0.00, 6 samples), 3 lock calls 0.02 ms with 0.00 off the CPU (0 gate waits), host "
+       "0.30 ms, Local 0.40 ms, cover 0.00 ms, 0 page-ins, a trial worker idle; draw after a pass at most 1.50 ms; load "
+       "2.10)", ])
+check("search flow: a median of 4.10 ms off the CPU fails",
+      sf_evidence(SF_SECTIONS, sf_events(lambda lines: sf_p1_lines(lines, 4.1))),
+      ["the picks' longest passes a median 4.10 ms off the CPU, over 4"])
+check("search flow: 3.90 passes", sf_case(sf_events(lambda lines: sf_p1_lines(lines, 3.9))), "pass")
+check("search flow: a pick whose sampler missed a read is judged by the clock",
+      sf_evidence(SF_SECTIONS, sf_p1(4, sampler="0", busy_max_ms="16.50", busy_cpu_ms="10.00", judged_max_ms="9.80")),
+      ["a pass of 16.50 ms with no sampled waits, by the clock (pick 4: at 100.0 ms after 2 keys, CPU 10.00 ms, 1 "
+       "refreshes 1.00 ms, Local's deliveries 0.05 ms, 1 keys typed 2.00 ms; the pick's most CPU in a pass 5.00 ms, the "
+       "probe's own 0.20 ms, blocked 0.00 ms (the probe's 0.00, 6 samples), 3 lock calls 0.02 ms with 0.00 off the CPU (0 "
+       "gate waits), host 0.30 ms, Local 0.40 ms, cover 0.00 ms, 0 page-ins, a trial worker idle; draw after a pass at "
+       "most 1.50 ms; load 2.10)"])
+check_true("search flow: and passes under 16 ms by the clock, named as such", "; 1 pick judged by the clock (no sampler)" in
+           sf_evidence(SF_SECTIONS, sf_p1(4, sampler="0"))[0])
+# U3-2 P1b (S41): run23's window pick, the first key after the launch: 20.19 ms by the clock, 3.81 of CPU, 16.61 blocked
+# with 4 page-ins, no lock call and no gate wait. Its blocked time is a page-in stall, forgiven on the window pick only.
+SF_RUN23_WINDOW = dict(busy_max_ms="20.19", busy_cpu_ms="3.81", cpu_max_ms="3.81", busy_blocked_ms="16.61",
+                       busy_lock_calls="0", busy_lock_ms="0.00", busy_pageins="4", judged_max_ms="20.22",
+                       judged_wall_ms="20.19", judged_cpu_ms="3.81", judged_wait_ms="16.61", judged_blocked_ms="16.61",
+                       judged_lock_calls="0", judged_gate_waits="0", judged_pageins="4", unpaged_max_ms="3.61")
+SF_RUN23_STALL = ("; page-in stall forgiven (S41, the window pick): the window pick: a pass of 20.19 ms by the clock, CPU "
+                  "3.81 ms, blocked 16.61 ms with 4 page-ins, no lock call or gate wait; the pick's most CPU and waits in a "
+                  "pass without it 3.61 ms")
+check("search flow P1b: run23's window pick, a page-in stall, passes", sf_case(sf_p1(-1, **SF_RUN23_WINDOW)), "pass")
+SF_RUN23_EVIDENCE = sf_evidence(SF_SECTIONS, sf_p1(-1, **SF_RUN23_WINDOW))[0]
+check_true("search flow P1b: and is named on its own, not as waiting to be scheduled",
+           SF_RUN23_STALL in SF_RUN23_EVIDENCE and "forgiven, waiting to be scheduled" not in SF_RUN23_EVIDENCE)
+check("search flow P1b: the same on another pick fails, as before",
+      sf_evidence(SF_SECTIONS, sf_p1(3, **SF_RUN23_WINDOW)),
+      ["a pass of 20.22 ms of CPU and waits (pick 3: wall 20.19 ms at 100.0 ms, CPU 3.81 ms, the probe's own 0.20 ms, "
+       "waits 16.61 ms)"])
+SF_RUN23_FAIL = ["a pass of 20.22 ms of CPU and waits (the window pick: wall 20.19 ms at 100.0 ms, CPU 3.81 ms, the "
+                 "probe's own 0.20 ms, waits 16.61 ms)"]
+check("search flow P1b: with a lock call in the pass it fails",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN23_WINDOW, judged_lock_calls="1"))), SF_RUN23_FAIL)
+check("search flow P1b: with a gate wait it fails",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN23_WINDOW, judged_gate_waits="1"))), SF_RUN23_FAIL)
+check("search flow P1b: with no page-ins it fails",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN23_WINDOW, judged_pageins="0"))), SF_RUN23_FAIL)
+check("search flow P1b: another pass of 16.40 ms without the stall fails",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN23_WINDOW, unpaged_max_ms="16.40"))), SF_RUN23_FAIL)
+check("search flow P1b: 15.90 without it passes",
+      sf_case(sf_p1(-1, **dict(SF_RUN23_WINDOW, unpaged_max_ms="15.90"))), "pass")
+check("search flow P1b: over the ceiling it isn't forgiven",
+      sf_case(sf_p1(-1, **dict(SF_RUN23_WINDOW, busy_max_ms="33.20", judged_wall_ms="33.20"))), "fail: " + SF_SECTIONS)
+check("search flow P1b: a line from P1's build, with no time without stalls, fails as before",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, base=SF_P1_ONLY, **{k: v for k, v in SF_RUN23_WINDOW.items()
+                                                              if not k.startswith(("judged_blocked", "judged_lock",
+                                                                                   "judged_gate", "judged_pageins",
+                                                                                   "unpaged"))})),
+      SF_RUN23_FAIL)
+check("search flow P1b: a pick with no sampler isn't a stall: judged by the clock",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN23_WINDOW, sampler="0")))[0].startswith(
+          "a pass of 20.19 ms with no sampled waits, by the clock (the window pick:"), True)
+
+
+def sf_recur(change_a, change_b):
+    with tempfile.TemporaryDirectory() as folder:
+        return report.search_flow_recur(sf_copy(folder + "/a", change_a), sf_copy(folder + "/b", change_b))
+
+
+check("search flow recur: the same pick forgiven in both runs fails", sf_recur(SF_RUN22_PICK3, SF_RUN22_PICK3),
+      "fail: pick 3 forgiven in both runs (16.12 and 16.12 ms by the clock)")
+check("search flow recur: different picks pass", sf_recur(SF_RUN22_PICK3, sf_p1(-1, **SF_RUN22_WINDOW)), "pass")
+check("search flow recur: one run's alone passes", sf_recur(SF_RUN22_PICK3, SF_P1), "pass")
+check("search flow recur P1b: the window pick's page-in stall forgiven in both runs fails",
+      sf_recur(sf_p1(-1, **SF_RUN23_WINDOW), sf_p1(-1, **SF_RUN23_WINDOW)),
+      "fail: the window pick forgiven in both runs (20.19 ms by the clock, a page-in stall and 20.19 ms by the clock, a "
+      "page-in stall)")
+check("search flow recur P1b: a stall in one run and the window pick waiting to be scheduled in the other fails",
+      sf_recur(sf_p1(-1, **SF_RUN23_WINDOW), sf_p1(-1, **SF_RUN22_WINDOW)),
+      "fail: the window pick forgiven in both runs (20.19 ms by the clock, a page-in stall and 17.07 ms by the clock)")
+check("search flow recur P1b: a stall in one run alone passes", sf_recur(sf_p1(-1, **SF_RUN23_WINDOW), SF_P1), "pass")
+check("search flow recur: a launch from before P1 can't be compared, and fails", sf_recur(SF_P1, None),
+      "fail: no sections line with U3-2 P1's judged fields in flowok.search_flow.r1.app.a1")
+with tempfile.TemporaryDirectory() as folder:
+    a = sf_copy(folder + "/a", SF_RUN22_PICK3)
+    b = sf_copy(folder + "/b", SF_RUN22_PICK3)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-recur", a, b], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search flow recur: the command line prints it and exits 2",
+               done.returncode == 2 and done.stdout.startswith("fail: pick 3 forgiven in both runs"))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", a], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search flow: the report's P1 table, a row a pick",
+               "| Pick | Probe's own ms | Blocked ms |" in done.stdout and
+               "| 3 | 0.20 | 0.00 | 0.00 | 6 | 3 | 0.02 | 0.00 | 0 | 0.30 | 0.40 | 0.00 | 0 | 0 | 12.28 | 16.12 | 100.0 | 12.48 "
+               "| 0.20 | 0.00 | 0.00 | 3 | 0 | 0 | 12.28 | 1.50 | 2.10 | 1 |" in done.stdout and
+               "Page-in stall forgiven" not in done.stdout)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report",
+                           sf_copy(folder + "/stall", sf_p1(-1, **SF_RUN23_WINDOW))], stdout=subprocess.PIPE, text=True)
+    check_true("search flow P1b: the report says the stall on its own line",
+               "\nPage-in stall forgiven (S41, the window pick only): the window pick: a pass of 20.19 ms by the clock, "
+               "CPU 3.81 ms, blocked 16.61 ms with 4 page-ins, no lock call or gate wait; the pick's most CPU and waits in "
+               "a pass without it 3.61 ms.\n" in done.stdout and
+               "| 16.61 | 0 | 0 | 4 | 3.61 |" in done.stdout)
+check("search flow: no pick's rows comparable fails", sf_evidence(SF_SECTIONS, sf_events(
+    lambda lines: [l.replace("rows_ok=1", "rows_ok=-1") for l in lines])), ["no pick's rows comparable with the index's"])
+check("search flow: an unsettled pick isn't judged", sf_case(lambda f: (
+    pf_field("search_flow_sections", "settled", "0", "pick=2 ")(f),
+    pf_field("search_flow_sections", "placeholders", "3", "pick=2 ")(f))), "pass")
+check("search flow: nor a pick with no hits", sf_case(lambda f: (
+    pf_field("search_flow_sections", "ref", "0", "pick=2 ")(f),
+    pf_field("search_flow_sections", "shown", "0", "pick=2 ")(f))), "pass")
+check("search flow: a launch from before U3-1 P3 fails the sections", sf_evidence(SF_SECTIONS, pf_drop(
+    "# search_flow_sections\t")), ["no settled sections line (a probe from before U3-1 P3?)"])
+# U3-1 P4's row verbs (mode 1) and a row verb with Browsing off (mode 0).
+def sf_verb(verb, *edits):
+    """flowok with these field=value edits on one verb's line, its ok 0."""
+    def change(folder):
+        for field, value in (("ok", "0"),) + edits:
+            pf_field("search_flow_verb", field, value, "verb=%s " % verb)(folder)
+    return change
+
+
+check("search flow: the verbs' evidence", sf_evidence(SF_VERBS),
+      ["Return on the second track: Now Playing 10 tracks from row 1 (fork 0.52 ms), Shift+Return the same; Option+Return on "
+       "the first track: the Browser 10 tracks; the first album: 14 tracks in 33.1 ms (Local's pass 12.0 ms), Option+Return "
+       "14; the first artist: 52 tracks in 40.2 ms; Q: 1 queued; Show all: 61,000. Each Show uncovered, with one undo point"])
+check("search flow: a container Show's count off fails", sf_case(sf_verb("return_album", ("count", "13"), ("count_ok", "0"))),
+      "fail: " + SF_VERBS)
+check("search flow: and says which", sf_evidence(SF_VERBS, sf_verb("return_album", ("count", "13"), ("count_ok", "0"))),
+      ["Return on the first album: count 13, want 14"])
+check("search flow: a Play from another row", sf_evidence(SF_VERBS, sf_verb(
+    "shift_return_track", ("start", "nowplaying:0"), ("start_ok", "0"), ("item_ok", "0"))),
+      ["Shift+Return on the second track: not the row's track, start nowplaying:0"])
+check("search flow: a Play that plays", sf_evidence(SF_VERBS, sf_verb("return_track", ("playing", "1"))),
+      ["Return on the second track: playing"])
+check("search flow: a Play the router refused", sf_evidence(SF_VERBS, sf_verb(
+    "return_track", ("result", "3"), ("starts_delta", "0"), ("count_ok", "0"), ("count", "0"))),
+      ["Return on the second track: count 0, want 10, starts 0, the router's result 3"])
+check("search flow: a Show left covered", sf_evidence(SF_VERBS, sf_verb("option_return_track", ("uncovered", "0"))),
+      ["Option+Return on the first track: still covered"])
+check("search flow: a container Show Local didn't resolve", sf_evidence(SF_VERBS, sf_verb(
+    "return_artist", ("container_resolves", "0"), ("entity_ok", "0"))),
+      ["Return on the first artist: entity, Local's container resolves 0"])
+check("search flow: a Show with no undo point", sf_evidence(SF_VERBS, sf_verb("option_return_album", ("undo", "0"))),
+      ["Option+Return on the first album: undo"])
+check("search flow: a queue of two", sf_evidence(SF_VERBS, sf_verb("q_track", ("queued", "2"), ("item_ok", "0"))),
+      ["Q on the first track: not the row's track"])
+check("search flow: a Play that took the cover away", sf_evidence(SF_VERBS, sf_verb("return_track", ("cover_kept", "0"))),
+      ["Return on the second track: uncovered"])
+check("search flow: a row not found", sf_evidence(SF_VERBS, sf_events(lambda lines: [
+    re.sub(r"(verb=return_artist ok=)1 item=13 (settled=1 playing=0 guard_stops=0) .*", r"\g<1>0 item=-1 \2 why=no_row", l)
+    for l in lines])), ["Return on the first artist: no_row"])
+check("search flow: a missing verb fails", sf_case(pf_drop("verb=q_track ")), "fail: " + SF_VERBS)
+check("search flow: and names it", sf_evidence(SF_VERBS, pf_drop("verb=q_track ")), ["no q_track line"])
+check("search flow: no verbs step", sf_evidence(SF_VERBS, pf_drop("step=verbs ")), ["no verbs step"])
+check("search flow: a probe from before U3-1 P4 fails the verbs", sf_evidence(SF_VERBS, pf_drop("# search_flow_verb\t")),
+      ["no verb lines (a probe from before U3-1 P4)"])
+# U3-1 P5's row drag.
+check("search flow: the row drag's evidence", sf_evidence(SF_ROW_DRAG),
+      ["track row 0: item_url, text -, the host's stats known, through a link; 1 entity, Local's src, the row's location "
+       "and subsong, the track's file URL, Copy, the same file from a file-URL read; album row 0 drags nothing"])
+SF_ROW_DRAG_BAD = lambda f: (pf_field("search_flow_step", "ok", "0", "step=row_drag")(f),
+                             pf_field("search_flow_step", "file_same", "0", "step=row_drag")(f),
+                             pf_field("search_flow_step", "mask_copy", "0", "step=row_drag")(f))
+check("search flow: a row drag with another file and a move fails", sf_case(SF_ROW_DRAG_BAD), "fail: " + SF_ROW_DRAG)
+check("search flow: and says which", sf_evidence(SF_ROW_DRAG, SF_ROW_DRAG_BAD),
+      ["track row 0: item_url, text -, the host's stats known, through a link; failed: the track's file, Copy"])
+check("search flow: an album row that drags", sf_evidence(SF_ROW_DRAG, lambda f: (
+    pf_field("search_flow_step", "ok", "0", "step=row_drag")(f),
+    pf_field("search_flow_step", "album_drag", "1", "step=row_drag")(f))),
+      ["track row 0: item_url, text -, the host's stats known, through a link; failed: an album row drags"])
+check("search flow: no entity read and other text", sf_evidence(SF_ROW_DRAG, lambda f: (
+    pf_field("search_flow_step", "read", "0", "step=row_drag")(f),
+    pf_field("search_flow_step", "text", "other", "step=row_drag")(f))),
+      ["track row 0: item_url, text other, the host's stats known, through a link; failed: 0 entities read, plain text not the location"])
+check("search flow: a promise passes", sf_case(pf_field("search_flow_step", "kind", "item_promise", "step=row_drag")),
+      "pass")
+# K4: the file-URL read, as a drop that takes files alone makes it.
+def sf_row_drag(*edits):
+    """flowok with these field=value edits on the row drag's line."""
+    def change(folder):
+        for field, value in edits:
+            pf_field("search_flow_step", field, value, "step=row_drag")(folder)
+    return change
+
+
+check("search flow K4: no public.file-url among the types fails", sf_case(sf_row_drag(
+    ("ok", "0"), ("types_file_url", "0"), ("urls_only", "0"), ("url_same", "0"))), "fail: " + SF_ROW_DRAG)
+check("search flow K4: and says so", sf_evidence(SF_ROW_DRAG, sf_row_drag(
+    ("ok", "0"), ("types_file_url", "0"), ("urls_only", "0"), ("url_same", "0"), ("stats_known", "0"), ("via_link", "0"))),
+      ["track row 0: item_url, text -, the host's stats unknown, no link; failed: no public.file-url among the types, "
+       "0 files from a file-URL read"])
+check("search flow K4: another file from the read", sf_evidence(SF_ROW_DRAG, sf_row_drag(("ok", "0"), ("url_same", "0"))),
+      ["track row 0: item_url, text -, the host's stats known, through a link; failed: a file-URL read gives another file"])
+check("search flow K4: unknown stats and no link alone pass", sf_case(sf_row_drag(
+    ("stats_known", "0"), ("via_link", "0"))), "pass")
+check("search flow K4: a launch from before it is judged as it was", sf_evidence(SF_ROW_DRAG, sf_events(lambda lines: [
+    re.sub(r" types_file_url=.*", "", l) for l in lines])),
+      ["track row 0: item_url, text -; 1 entity, Local's src, the row's location and subsong, the track's file URL, Copy; "
+       "album row 0 drags nothing"])
+check("search flow: a probe from before U3-1 P5 fails the row drag", sf_evidence(SF_ROW_DRAG, pf_drop("step=row_drag ")),
+      ["no row_drag step"])
+# S43's Back to the results.
+def sf_back(case, *edits):
+    """flowok with one case of browser_back failing: its line ok=0, these field=value edits on it."""
+    def change(folder):
+        for field, value in (("ok", "0"),) + edits:
+            pf_field("search_flow_back", field, value, "case=%s " % case)(folder)
+    return change
+
+
+check("search flow: the Back's evidence", sf_evidence(SF_BACK),
+      ["to the field after Return's Show, to its row after a row's, by Cmd+Backspace, after a sort (by the header, no hash) and "
+       "after a track was taken out (nothing then) and put back (1 hash), to the field after an edit; 0 removed, a repeat swallowed "
+       "and the text whole, each same Return wrote 0 Shows; the same text typed again wrote 1, and so did the same Return after "
+       "Local's index was rebuilt; nothing after another Show; no Remove in the track menu"])
+SF_BACK_REMOVED = sf_back("field", ("cover", "0"), ("focus", "browser"), ("removed", "1"), ("kept", "0"))
+check("search flow: a Backspace that removed a track fails", sf_case(SF_BACK_REMOVED), "fail: " + SF_BACK)
+for named, case, edits, why in (
+        ("and says so", "field", (("cover", "0"), ("focus", "browser"), ("removed", "1"), ("kept", "0")),
+         "after Return's Show: the Browser changed, 1 removed, the results don't cover, the focus in browser, not field"),
+        ("a repeat that deleted in the field", "field", (("text_whole", "0"),),
+         "after Return's Show: the field's text not whole after a repeat"),
+        ("a repeat nothing swallowed", "field", (("swallowed", "0"),), "after Return's Show: a repeat not swallowed"),
+        ("a second Return that wrote", "field", (("again_shows", "1"), ("again_kept", "0")),
+         "after Return's Show: the Browser changed by the second Return, the second Return wrote 1 Shows"),
+        ("a row's Show back to the field", "row", (("focus", "field"), ("row_ok", "0")),
+         "after a row's Show: another row, the focus in field, not row"),
+        ("Cmd+Backspace not taken", "command", (("taken", "0"), ("cover", "0"), ("focus", "browser")),
+         "Cmd+Backspace: the key not taken, the results don't cover, the focus in browser, not field"),
+        ("Remove in the Browser's track menu", "command", (("remove_item", "1"),), "Cmd+Backspace: Remove in the track menu"),
+        ("a hash after a sort", "sorted", (("hashes", "1"),), "after a sort of the Browser: 1 set hashes, not 0"),
+        ("a Back with a track out", "put_back", (("gone", "0"), ("gone_cover", "1")),
+         "a track taken out and put back: not nothing with a track out"),
+        ("no hash after a track was put back", "put_back", (("hashes", "0"),),
+         "a track taken out and put back: 0 set hashes, not 1"),
+        ("an edit that went back to the row", "edited", (("focus", "row"),), "after an edit: the focus in row, not field"),
+        ("the repeats' way not reaching the field", "typed_again", (("control", "0"),),
+         "the same text typed again: a fresh Backspace didn't delete one character in the field"),
+        ("the caret elsewhere after a Back", "typed_again", (("control", "0"), ("caret_end", "0")),
+         "the same text typed again: a fresh Backspace didn't delete one character in the field, the caret not at the text's "
+         "end"),
+        ("a new search's Return that wrote nothing", "typed_again", (("new_shows", "0"), ("new_shown", "0")),
+         "the same text typed again: the new Show didn't come, that Return wrote 0 Shows"),
+        ("a Return refused after the index was rebuilt", "rebuilt", (("new_shows", "0"), ("new_shown", "0")),
+         "Local's index rebuilt: the new Show didn't come, that Return wrote 0 Shows"),
+        ("an index that wasn't rebuilt", "rebuilt", (("rebuilt", "0"),), "Local's index rebuilt: the index didn't change"),
+        ("a Back over another Show", "other_show", (("cover", "1"), ("focus", "field")),
+         "another Show in the Browser: the results cover, the focus in field, not browser"),
+        ("a guard stop", "row", (("guard_stops", "1"),), "after a row's Show: guard stops 1")):
+    check("search flow Back: " + named, sf_evidence(SF_BACK, sf_back(case, *edits)), [why])
+check("search flow: a missing Back case fails", sf_evidence(SF_BACK, pf_drop("case=put_back ")), ["no put_back line"])
+check("search flow: the last Show not put back", sf_evidence(SF_BACK, lambda f: (
+    pf_field("search_flow_step", "ok", "0", "step=browser_back")(f),
+    pf_field("search_flow_step", "last_show", "0", "step=browser_back")(f))), ["the last Show wasn't put back"])
+check("search flow: the Back lines without their step", sf_evidence(SF_BACK, pf_drop("step=browser_back ")),
+      ["no browser_back step"])
+check("search flow: a probe from before S43's K1 fails the Back", sf_evidence(SF_BACK, sf_events(lambda lines: [
+    l for l in lines if "# search_flow_back\t" not in l and "step=browser_back " not in l])), ["no browser_back step"])
+check("search flow: the verb with Browsing off's evidence", sf_evidence(SF_VERB_OFF, name=SF_OFF),
+      ["Return on the first track: prompt shown, its buttons shown, resolving no, played, queued or shown nothing, Now "
+       "Playing none; playlists kept, Browser kept; [Not Now] cleared it: yes"])
+SF_VERB_PLAYED = lambda f: (pf_field("search_flow_step", "ok", "0", "step=verb_off")(f),
+                            pf_field("search_flow_step", "nothing", "0", "step=verb_off")(f),
+                            pf_field("search_flow_step", "no_np", "0", "step=verb_off")(f))
+check("search flow: a row verb with Browsing off that played fails", sf_case(SF_VERB_PLAYED, SF_OFF), "fail: " + SF_VERB_OFF)
+check("search flow: and says so", sf_evidence(SF_VERB_OFF, SF_VERB_PLAYED, SF_OFF),
+      ["Return on the first track: prompt shown, its buttons shown, resolving no, played, queued or shown SOMETHING, Now "
+       "Playing MADE; playlists kept, Browser kept; [Not Now] cleared it: yes"])
+check("search flow: no row to press", sf_evidence(SF_VERB_OFF, lambda f: (
+    pf_field("search_flow_step", "ok", "0", "step=verb_off")(f), pf_field("search_flow_step", "pressed", "0", "step=verb_off")(f),
+    pf_field("search_flow_step", "notice", "0", "step=verb_off")(f)), SF_OFF),
+      ["Return on the first track: prompt MISSING (no row pressed), its buttons shown, resolving no, played, queued or "
+       "shown nothing, Now Playing none; playlists kept, Browser kept; [Not Now] cleared it: yes"])
+check("search flow: a launch from before U3-1 P4 fails it", sf_case(pf_drop("step=verb_off "), SF_OFF), "fail: " + SF_VERB_OFF)
+
+
+# run18's Glass-off shots: the results' fill, unclipped, painted over the field and the strip.
+check("search flow: the field and strip's evidence", sf_evidence(SF_STRIP),
+      ["3 shots: the field (spread 183 at the least) and the strip (170) drawn, the field's text the typed text"])
+SF_PAINTED_OVER = lambda f: (pf_field("search_flow_png", "bar_drawn", "0", "search-sections-light.png")(f),
+                             pf_field("search_flow_png", "bar_spread", "0", "search-sections-light.png")(f),
+                             pf_field("search_flow_png", "strip_drawn", "0", "search-sections-light.png")(f),
+                             pf_field("search_flow_png", "strip_spread", "0", "search-sections-light.png")(f),
+                             pf_field("search_flow_png", "results_clips", "0", "search-sections-light.png")(f))
+check("search flow: a field and strip painted over fail", sf_case(SF_PAINTED_OVER), "fail: " + SF_STRIP)
+check("search flow: and say how", sf_evidence(SF_STRIP, SF_PAINTED_OVER),
+      ["search-sections-light.png: the field not drawn (spread 0), the strip not drawn (spread 0); the results don't clip"])
+check("search flow: another text in the field fails", sf_evidence(SF_STRIP, pf_field(
+    "search_flow_png", "field_text_ok", "0", "search-sections-dark.png")),
+      ["search-sections-dark.png: the field's text isn't the typed text"])
+check("search flow: a hidden strip fails", sf_evidence(SF_STRIP, pf_field(
+    "search_flow_png", "strip_view", "0", "search-sections-glass.png")),
+      ["search-sections-glass.png: the strip's view hidden or out of place"])
+check("search flow: shots from before the strip check fail", sf_evidence(SF_STRIP, sf_events(lambda lines: [
+    re.sub(r" bar_view=.* results_clips=\S+", "", l) for l in lines])),
+      ["search-sections-light.png: no strip facts (a probe from before the strip check); search-sections-dark.png: no strip "
+       "facts (a probe from before the strip check); search-sections-glass.png: no strip facts (a probe from before the strip "
+       "check)"])
+check("search flow: no PNG fails it", sf_evidence(SF_STRIP, pf_drop("# search_flow_png\t")), ["no PNG"])
+
+
+# The U3-1 P3 review's Glass shot (run17: every shot was Glass, the Glass one the dark one's bytes).
+check("search flow: the Glass shot's evidence", sf_evidence(SF_GLASS),
+      ["light and dark with Glass off, the Glass shot with it on (the results view's own glass); the Glass PNG differs "
+       "from the dark one"])
+
+
+def sf_glass_same(folder):
+    shutil.copyfile(os.path.join(folder, "search-sections-dark.png"), os.path.join(folder, "search-sections-glass.png"))
+
+
+check("search flow: a Glass PNG the dark one's bytes fails", sf_case(sf_glass_same), "fail: " + SF_GLASS)
+check("search flow: and says so", sf_evidence(SF_GLASS, sf_glass_same), ["the Glass PNG is the dark one, byte for byte"])
+check("search flow: Glass off at the Glass shot fails", sf_evidence(SF_GLASS, pf_field(
+    "search_flow_png", "own_blur", "0", "search-sections-glass.png")),
+      ["search-sections-glass.png with glass=1 own_blur=0 (want 1)"])
+check("search flow: so does Glass on for the light shot", sf_evidence(SF_GLASS, pf_field(
+    "search_flow_png", "glass", "1", "search-sections-light.png")),
+      ["search-sections-light.png with glass=1 own_blur=0 (want 0)"])
+check("search flow: and Reduce Transparency", sf_evidence(SF_GLASS, pf_field(
+    "search_flow_png", "reduce", "1", "search-sections-dark.png")),
+      ["search-sections-dark.png with Reduce Transparency on: no Glass to see"])
+check("search flow: a missing Glass PNG file fails", sf_evidence(SF_GLASS, lambda f: os.remove(
+    os.path.join(f, "search-sections-glass.png"))), ["a PNG couldn't be read (No such file or directory)"])
+check("search flow: a probe from before the Glass fix fails", sf_evidence(SF_GLASS, sf_events(lambda lines: [
+    re.sub(r" glass=\S+ fill=\S+ own_blur=\S+ reduce=\S+ appearance=\S+", "", l) for l in lines])),
+      ["search-sections-light.png has no glass= field (a probe from before the Glass fix); search-sections-dark.png has no "
+       "glass= field (a probe from before the Glass fix); search-sections-glass.png has no glass= field (a probe from before "
+       "the Glass fix)"])
+check("search flow: a failed Glass capture fails", sf_evidence(SF_GLASS, sf_events(lambda lines: [
+    l.replace("status=ok file=search-sections-glass.png", "status=failed reason=no_render file=search-sections-glass.png")
+    for l in lines])), ["search-sections-glass.png FAILED (no_render)"])
+check("search flow: the focus step's evidence", sf_evidence(SF_FOCUS),
+      ["first usable item 1; Down, Up, Esc, the Browser's focus and back, as expected"])
+SF_FOCUS_OFF = edit_file("events-1.tsv", lambda lines: [
+    l.replace("step=focus ok=1", "step=focus ok=0").replace("cover_kept=1", "cover_kept=0").replace("uncovered=1", "uncovered=0")
+    if "step=focus" in l else l for l in lines])
+check("search flow: a cover that dropped on Down fails", sf_case(SF_FOCUS_OFF), "fail: " + SF_FOCUS)
+check("search flow: and says what", sf_evidence(SF_FOCUS, SF_FOCUS_OFF),
+      ["first usable item 1; Down, Up, Esc, the Browser's focus and back; failed: cover kept, the Browser uncovers"])
+check("search flow: with jl_browser=none no empty Down", sf_evidence(SF_FOCUS, pf_field("search_flow_step", "empty_down", "-1",
+                                                                                      "step=focus")),
+      ["first usable item 1; Down, Up, Esc, the Browser's focus and back (no embedded Browser: no empty Down), as expected"])
+check("search flow: a missing focus step fails", sf_case(pf_drop("step=focus")), "fail: " + SF_FOCUS)
+check("search flow: the uncover's evidence", sf_evidence(SF_UNCOVER),
+      ["14 Shows uncovered; the no-match Return showed its notice and uncovered"])
+check("search flow: a Show that left the cover fails", sf_case(pf_field("search_flow_show", "uncovered", "0", "show=4 ")),
+      "fail: " + SF_UNCOVER)
+check("search flow: and says which", sf_evidence(SF_UNCOVER, pf_field("search_flow_show", "uncovered", "0", "show=4 ")),
+      ["1 of 14 Shows left it covered (first: show 4)"])
+check("search flow: a no-match Return that kept it fails", sf_evidence(SF_UNCOVER, lambda f: (
+    pf_field("search_flow_step", "ok", "0", "step=nomatch")(f),
+    pf_field("search_flow_step", "uncovered", "0", "step=nomatch")(f))),
+      ["the no-match Return: failed: uncovered"])
+check("search flow: so does one with no notice", sf_case(lambda f: (
+    pf_field("search_flow_step", "ok", "0", "step=nomatch")(f), pf_field("search_flow_step", "notice", "0", "step=nomatch")(f))),
+      "fail: " + SF_UNCOVER)
+check("search flow: a missing no-match step fails", sf_evidence(SF_UNCOVER, pf_drop("step=nomatch")), ["no nomatch step"])
+check("search flow: Shows from before U3-1 P3 fail it", sf_evidence(SF_UNCOVER, sf_events(
+    lambda lines: [l.replace(" uncovered=1", "") if l.startswith("# search_flow_show\t") else l for l in lines])),
+      ["no uncovered field on the Shows (a probe from before U3-1 P3)"])
+
+
+# S43 (K6): the link steps of the launches that flowok isn't: their cases' fields, and the lines they come in.
+SF_LINK_SHOWN = ("came=1 up_shows=0 shows=1 waited_ms=%s dbl_interval=500.0 count=52 want=52 count_ok=1 origin_ok=1 query_ok=1 "
+                 "focus_ok=1 text_same=1 responder=browser")
+SF_PLAIN_LINK_CASES = [(style + case, fields) for style in ("list_", "rows_") for case, fields in (
+    ("artist", SF_LINK_SHOWN % "571.2" + " list_same=1 active_same=1 selected_ok=1"),
+    ("header", "header=none header_row=1 group_selected=1 shows=0 kept=1"),
+    ("drag", "pressed=1 began=1 none_pending=1 shows=0 kept=1"),
+    ("double", "other_plays=1 link_plays=1 same_item=1 shows=0 kept=1"))]
+SF_PLAIN_LINK_CASES[4:4] = [("list_key", "shows=0 kept=1 ran=1 dropped=1 focus=field from=1 to=1")]
+SF_PLAIN_LINK_CASES[6:6] = [("rows_album", SF_LINK_SHOWN % "566.0" + " list_same=1 active_same=1 selected_ok=1")]
+SF_PLAIN_LINK_CASES += [
+    ("list_added", "hinted=1 tagged=1 stale=1 link=1 taken_out=1 " + (SF_LINK_SHOWN % "640.0").replace("=52", "=53"))]
+SF_SHELL_LINK_CASES = [
+    ("page", "reach=page hover=artist hand=1 menu=1 items=2"),
+    ("cold", SF_LINK_SHOWN % "812.5" + " page=1 active_same=1 nav_cold_ms=312.5 link_pass_max_ms=11.20"),
+    ("held", "shows=0 kept=1 page=1 focus_ok=1 responder=browser"),
+    ("unknown", "began=1 shows=0 kept=1 page_stays=1")]
+SF_SPLIT_LINK_CASES = [("container", "kind=album spans=1 " + (SF_LINK_SHOWN % "60.0").replace("=500.0", "=0.0"))]
+
+
+def sf_link_lines(step, cases):
+    return ["# search_flow_link\t2230000000\tindex=0 step=%s case=%s ok=1 playing=0 guard_stops=0 %s" % (step, case, fields)
+            for case, fields in cases] + [
+        "# search_flow_step\t2230000000\tindex=0 step=%s ok=1 playing=0 guard_stops=0 cases=%d cases_ok=%d dbl_interval=500.0"
+        % (step, len(cases), len(cases))]
+
+
+# The shell launch (plan "shell": 1): one pick, its sections and a PNG, then the links from the shell's Playlist page; its
+# checks are the trial, the typing, the sections and the links.
+def sf_shell(lines):
+    out, typed = [], False
+    for line in lines:
+        if line.startswith("# trial_begin\t"):
+            line = line.replace(" shell=0", " shell=1")
+        if line.startswith("# search_flow_key\t") or line.startswith("# search_flow_sections\t"):
+            if "pick=0 " not in line:
+                continue
+        if line.startswith("# search_flow_step\t") and "step=typing" in line:
+            line = line.replace("keys_checked=8 keys_matched=8", "keys_checked=1 keys_matched=1")
+            typed = True
+            out.append(line)
+            out.append("# search_flow_png\t2181000000\tstatus=ok file=search-shell.png w=1200 h=1400 display=on locked=0 "
+                       "shown=1 glass=1 fill=0 own_blur=0 reduce=0 appearance=light bar_view=1 strip_view=1 strip_lines=1 "
+                       "field_text_ok=1 bar_spread=218 strip_spread=222 bar_drawn=1 strip_drawn=1 results_clips=1 "
+                       "capture=window")
+            out.extend(sf_link_lines("shell_link", SF_SHELL_LINK_CASES))
+            continue
+        if typed and line.startswith("# ") and not line.startswith("# trial_end\t") and not line.startswith("# trial\t") \
+                and not line.startswith("# search_idle\t"):
+            continue
+        if typed and not line.startswith("#"):
+            continue
+        out.append(line)
+    return out
+
+
+with tempfile.TemporaryDirectory() as folder:
+    shell_launch = report.verdict_launch(sf_copy(folder, sf_events(sf_shell)))
+    shell_checks = report.search_flow_checks(shell_launch)
+    check("search flow: the shell launch's checks", [what for what, _, _ in shell_checks],
+          [SF_RAN, SF_TYPING, SF_SECTIONS, SF_STRIP, SF_SHELL_LINKS])
+    check("search flow: and they pass", [passed for _, passed, _ in shell_checks], [True] * 5)
+    check("search flow: its sections' evidence", [evidence for what, _, evidence in shell_checks if what == SF_SECTIONS],
+          ["1 pick shown, covering (alpha 0), 1 with rows the index's; longest pass 6.10 ms; last pick: 4 tracks, 3 albums, "
+           "2 artists, Show all shown"])
+check("search flow: the shell launch with no sections fails", sf_case(lambda f: (
+    sf_events(sf_shell)(f), pf_drop("# search_flow_sections\t")(f))), "fail: " + SF_SECTIONS)
+# U3-2 P1: the median guard needs 5 picks; the shell launch has one.
+check("search flow: the shell launch's one pick 9.45 ms off the CPU (u31x-flow's) passes: one pick makes no median",
+      sf_case(sf_p1(0, sf_events(lambda lines: sf_p1_lines(sf_shell(lines))), busy_max_ms="13.16", busy_cpu_ms="3.71")),
+      "pass")
+# U3-1 P6: the split launch (plan "split_local": 1): flowok's picks as the split writes them, each pick's two lines in
+# place of its key and sections lines (Library holds 12 of pick 3's hits, none of the others'), then each source's Show
+# all and the strip's menu. Its checks are the trial, the typing, the lines, the Show alls and the menu.
+SF_SPLIT_LINES = ("Split lines: Library and Elsewhere at every settled pick, each the index's part by Local's rule, "
+                  "together its hits; the mark on Library, no Local line, two headers")
+SF_SPLIT_SHOW = "Show all under Library and Elsewhere: the Browser holds that source's count"
+SF_SPLIT_MENU = ("The strip's menu: the two search modes, Preview checked, Split Local Results (Test), checked, its "
+                 "tooltip, and Preferences; anywhere on the strip, none outside it")
+SF_SPLIT_KEYS = ("Right in the field, Left and Right in the Browser and a click on a source's line show that source's "
+                 "tracks; a new search starts at the first source")
+check("search flow: the split check names the report holds", (report.SEARCH_FLOW_SPLIT_LINES, report.SEARCH_FLOW_SPLIT_SHOW,
+                                                              report.SEARCH_FLOW_SPLIT_MENU,
+                                                              report.SEARCH_FLOW_SPLIT_KEYS),
+      (SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU, SF_SPLIT_KEYS))
+
+
+def sf_splitlocal(lines):
+    out, typed = [], False
+    for line in lines:
+        if line.startswith("# trial_begin\t"):
+            line = line.replace(" shell=0", " shell=0 split_plan=1 split_local=1")
+        if line.startswith("# search_flow_sections\t") or (line.startswith("# search_flow_key\t") and "window=1" in line):
+            continue
+        if line.startswith("# search_flow_key\t"):
+            fields = dict(word.split("=", 1) for word in line.split("\t")[2].split(" "))
+            ref = int(fields["ref"])
+            lib = 12 if fields["pick"] == "3" else 0
+            out.append("# search_flow_split_lines\t%s\tindex=0 pick=%s qlen=6 settled=1 lib=%d else=%d ref=%d ref_lib=%d "
+                       "ref_else=%d sum_ok=1 match=1 marked_lib=1 marked_else=0 local_line=0 headers=Library,Elsewhere "
+                       "headers_ok=1 lib_show_all=%d else_show_all=1" % (line.split("\t")[1], fields["pick"], lib, ref - lib,
+                                                                       ref, lib, ref - lib, 1 if lib else 0))
+            continue
+        if line.startswith("# search_flow_step\t") and "step=typing" in line:
+            typed = True
+            out.append(line)
+            out.append("# search_flow_split_show\t2190000000\tindex=0 source=Library settled=1 item=9 want=12 pressed=1 "
+                       "came=1 count=12 count_ok=1 entity_ok=1 gen_ok=1 ok=1")
+            out.append("# search_flow_split_show\t2200000000\tindex=0 source=Elsewhere settled=1 item=21 want=491 pressed=1 "
+                       "came=1 count=491 count_ok=1 entity_ok=1 gen_ok=1 ok=1")
+            out.append("# search_flow_step\t2210000000\tindex=0 step=split_show ok=1 playing=0 guard_stops=0 shows=2 "
+                       "shows_ok=2 best_pick=3 best_lib=12")
+            out.append("# search_flow_step\t2215000000\tindex=0 step=split_keys ok=1 playing=0 guard_stops=0 tested=1 lib=12 "
+                       "else=491 right=1 return=1 browser_left=1 browser_right=1 click=1 fresh=1")
+            out.append("# search_flow_step\t2220000000\tindex=0 step=split_menu ok=1 playing=0 guard_stops=0 menu=1 items=6 "
+                       "title_ok=1 on=1 tooltip_ok=1 modes_ok=1 off_lines=1 outside_none=1")
+            out.extend(sf_link_lines("split_link", SF_SPLIT_LINK_CASES))
+            continue
+        if typed and line.startswith("# ") and not line.startswith("# trial_end\t") and not line.startswith("# trial\t") \
+                and not line.startswith("# search_idle\t"):
+            continue
+        if typed and not line.startswith("#"):
+            continue
+        out.append(line)
+    return out
+
+
+SF_SPLITLOCAL = sf_events(sf_splitlocal)
+with tempfile.TemporaryDirectory() as folder:
+    split_checks = report.search_flow_checks(report.verdict_launch(sf_copy(folder, SF_SPLITLOCAL)))
+    check("search flow: the split launch's checks", [what for what, _, _ in split_checks],
+          [SF_RAN, SF_TYPING, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_KEYS, SF_SPLIT_MENU, SF_SPLIT_LINK])
+    check("search flow: and they pass", [passed for _, passed, _ in split_checks], [True] * 7)
+check("search flow: the split launch passes", sf_case(SF_SPLITLOCAL), "pass")
+check("search flow: its run says so", sf_evidence(SF_RAN, SF_SPLITLOCAL),
+      ["ended ok; embedded Browser; mode 1, engine own; Local split"])
+check("search flow: its lines' evidence", sf_evidence(SF_SPLIT_LINES, SF_SPLITLOCAL),
+      ["8 picks: each part the index's, summing to its hits; the mark on Library; headers Library, Elsewhere; Library hits "
+       "in 1 of them"])
+check("search flow: its Show alls' evidence", sf_evidence(SF_SPLIT_SHOW, SF_SPLITLOCAL),
+      ["Library 12 of 12; Elsewhere 491 of 491"])
+check("search flow: its menu's evidence", sf_evidence(SF_SPLIT_MENU, SF_SPLITLOCAL),
+      ["menu 1, 6 items; modes 1; the split's title 1, checked 1, tooltip 1; off the lines 1; outside none 1"])
+
+
+def sf_split(*edits):
+    return lambda f: (SF_SPLITLOCAL(f), [edit(f) for edit in edits])
+
+
+check("search flow: a part off the index's fails the lines", sf_case(sf_split(
+    pf_field("search_flow_split_lines", "match", "0", "pick=3 "), pf_field("search_flow_split_lines", "lib", "11", "pick=3 "))),
+      "fail: " + SF_SPLIT_LINES)
+check("search flow: and says which", sf_evidence(SF_SPLIT_LINES, sf_split(
+    pf_field("search_flow_split_lines", "match", "0", "pick=3 "), pf_field("search_flow_split_lines", "lib", "11", "pick=3 "))),
+      ["pick 3: counts 11 and 491 against the index's 12 and 491"])
+check("search flow: parts not summing to the hits fail", sf_case(sf_split(
+    pf_field("search_flow_split_lines", "sum_ok", "0", "pick=5 "))), "fail: " + SF_SPLIT_LINES)
+check("search flow: the mark on Elsewhere fails", sf_evidence(SF_SPLIT_LINES, sf_split(
+    pf_field("search_flow_split_lines", "marked_lib", "0", "pick=0 "),
+    pf_field("search_flow_split_lines", "marked_else", "1", "pick=0 "))), ["pick 0: the mark not on Library"])
+check("search flow: a Local line beside them fails", sf_case(sf_split(
+    pf_field("search_flow_split_lines", "local_line", "1", "pick=1 "))), "fail: " + SF_SPLIT_LINES)
+check("search flow: one header fails", sf_evidence(SF_SPLIT_LINES, sf_split(
+    pf_field("search_flow_split_lines", "headers", "Library", "pick=2 "),
+    pf_field("search_flow_split_lines", "headers_ok", "0", "pick=2 "))), ["pick 2: headers Library"])
+check("search flow: a pick the index can't say is counted, not failed", sf_evidence(SF_SPLIT_LINES, sf_split(
+    pf_field("search_flow_split_lines", "match", "-1", "pick=4 "), pf_field("search_flow_split_lines", "sum_ok", "0", "pick=4 "))),
+      ["8 picks: each part the index's, summing to its hits (1 not comparable); the mark on Library; headers Library, "
+       "Elsewhere; Library hits in 1 of them"])
+check("search flow: no split lines fail", sf_case(sf_split(pf_drop("# search_flow_split_lines\t"))), "fail: " + SF_SPLIT_LINES)
+check("search flow: a Show all short of its count fails", sf_case(sf_split(
+    pf_field("search_flow_split_show", "count", "480", "source=Elsewhere"),
+    pf_field("search_flow_split_show", "ok", "0", "source=Elsewhere"),
+    pf_field("search_flow_step", "ok", "0", "step=split_show"))), "fail: " + SF_SPLIT_SHOW)
+check("search flow: and says which", sf_evidence(SF_SPLIT_SHOW, sf_split(
+    pf_field("search_flow_split_show", "count", "480", "source=Elsewhere"),
+    pf_field("search_flow_split_show", "count_ok", "0", "source=Elsewhere"),
+    pf_field("search_flow_split_show", "ok", "0", "source=Elsewhere"),
+    pf_field("search_flow_step", "ok", "0", "step=split_show"))),
+      ["Library 12 of 12; Elsewhere 480 of 491 (NOT ok: came 1, entity 1, gen 1)"])
+SF_SPLIT_NO_LIBRARY = edit_file("events-1.tsv", lambda lines: [
+    l.replace("source=Library settled=1 item=9 want=12 pressed=1 came=1 count=12 count_ok=1",
+              "source=Library settled=1 item=-1 want=0 pressed=0 came=0 count=491 count_ok=0") for l in lines])
+check("search flow: a Library with no hits has no Show all, which passes", sf_evidence(SF_SPLIT_SHOW, sf_split(
+    SF_SPLIT_NO_LIBRARY)), ["Library no Show all (0 hits); Elsewhere 491 of 491"])
+check("search flow: one Show all missing fails", sf_case(sf_split(pf_drop("source=Elsewhere settled="))),
+      "fail: " + SF_SPLIT_SHOW)
+check("search flow: no split_show step fails", sf_case(sf_split(pf_drop("step=split_show "))), "fail: " + SF_SPLIT_SHOW)
+check("search flow: a source key that showed nothing fails", sf_case(sf_split(
+    pf_field("search_flow_step", "ok", "0", "step=split_keys"), pf_field("search_flow_step", "browser_left", "0", "step=split_keys"))),
+      "fail: " + SF_SPLIT_KEYS)
+check("search flow: no source keys step fails", sf_case(sf_split(pf_drop("step=split_keys "))), "fail: " + SF_SPLIT_KEYS)
+check("search flow: source keys with no hits in one say so", sf_evidence(SF_SPLIT_KEYS, sf_split(
+    pf_field("search_flow_step", "tested", "0", "step=split_keys"), pf_field("search_flow_step", "lib", "0", "step=split_keys"))),
+      ["NOT TESTED: Library 0 hits, Elsewhere 491"])
+check("search flow: the menu unchecked fails", sf_case(sf_split(pf_field("search_flow_step", "ok", "0", "step=split_menu"),
+                                                               pf_field("search_flow_step", "on", "0", "step=split_menu"))),
+      "fail: " + SF_SPLIT_MENU)
+check("search flow: the split read as 0 fails the run", sf_evidence(SF_RAN, sf_split(
+    pf_field("trial_begin", "split_local", "0"))), ["search_split_local 0, not 1 as pinned"])
+check("search flow: a launch not split that read 1 fails the run", sf_evidence(SF_RAN, pf_field("trial_begin", "shell", "0 split_plan=0 split_local=1")),
+      ["search_split_local 1, not 0 as pinned"])
+check("search flow: one that read 0 passes", sf_case(pf_field("trial_begin", "shell", "0 split_plan=0 split_local=0")), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    copied = sf_copy(folder, SF_SPLITLOCAL)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search flow: the split launch's table, a row a pick",
+               "| 3 | 1 | 12 | 491 | 503 | 12 | 491 | 1 | 1 | 1 | Library,Elsewhere |" in done.stdout)
+
+
+# U3-1 P6 review: the split launch's plan on a probe that refused the pin (split_plan and split_refused, above).
+SF_SPLIT_REFUSED = lambda f: (split_plan(f), edit_file("events-1.tsv", split_refused)(f))
+check("search flow: a split plan on a probe that refused the pin fails", sf_case(SF_SPLIT_REFUSED),
+      "fail: %s; %s; %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_KEYS, SF_SPLIT_MENU, SF_SPLIT_LINK))
+check("search flow: and says why", sf_evidence(SF_RAN, SF_SPLIT_REFUSED),
+      ["the probe refused the split's pin; search_split_local -, not 1 as pinned"])
+check("search flow: its split checks, from the plan", sf_evidence(SF_SPLIT_LINES, SF_SPLIT_REFUSED), ["no split lines"])
+check("search flow: a split plan with the pin taken but Local not split fails", sf_case(lambda f: (
+    split_plan(f), pf_field("trial_begin", "shell", "0 split_plan=1 split_local=0")(f))),
+      "fail: %s; %s; %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_KEYS, SF_SPLIT_MENU, SF_SPLIT_LINK))
+# S43's links to the album and the artist (K6): in the Browser's panel (flowok), then the other launches' own steps.
+check("search flow: the link check names the report holds", [report.FLOW_LINKS[step][0] for step in (
+    "browser_link", "plain_link", "shell_link", "split_link")], [SF_LINKS, SF_PLAIN_LINKS, SF_SHELL_LINKS, SF_SPLIT_LINK])
+
+
+def sf_link(case, *edits):
+    """One link case failing: its line ok=0, these field=value edits on it."""
+    def change(folder):
+        for field, value in (("ok", "0"),) + edits:
+            pf_field("search_flow_link", field, value, "case=%s " % case)(folder)
+    return change
+
+
+def sf_plain(lines):
+    out = []
+    for line in lines:
+        if line.startswith("# trial_begin\t"):
+            out.append(line.replace(" shell=0", " shell=0 split_plan=0 split_local=0 instant_plan=0 search_mode=0 plain_plan=1"))
+            out.extend(sf_link_lines("plain_link", SF_PLAIN_LINK_CASES))
+        elif any(l.startswith("# trial_begin\t") for l in out) and not line.startswith(
+                ("# trial_end\t", "# trial\t", "# search_idle\t")):
+            continue
+        else:
+            out.append(line)
+    return out
+
+
+def sf_then(first, second):
+    return lambda f: (first(f), second(f))
+
+
+SF_PLAIN = sf_events(sf_plain)
+SF_SHELL_EVENTS = sf_events(sf_shell)
+check("search flow: the links' evidence", sf_evidence(SF_LINKS),
+      ["13 cases; 3 Shows by a click, 560 to 602 ms after it, the double-click interval 500 ms; longest pass with the mouse over "
+       "a heading of the new list 7.40 ms"])
+check("search flow: a Show after a double-click fails", sf_case(sf_link("list_double", ("shows", "1"), ("kept", "0"))),
+      "fail: " + SF_LINKS)
+for named, case, edits, why in (
+        ("and says so", "list_double", (("shows", "1"), ("kept", "0")), "a double-click: 1 Shows, not 0, the Browser changed"),
+        ("a double-click that plays nothing", "list_double", (("starts_delta", "0"), ("start", "-"), ("np_same", "0")),
+         "a double-click: Now Playing not the Browser's tracks, not one Play (-)"),
+        ("a hover beside the text", "list_hover", (("beside", "artist"), ("beside_hand", "1")),
+         "the hover: beside artist, not none, beside_hand 1, not 0"),
+        ("a hover under the results", "list_covered", (("hover", "artist"), ("hand", "1")),
+         "the hover under the results: hover artist, not none, hand 1, not 0"),
+        ("none where nothing covers", "list_covered", (("embedded", "0"), ("covers", "0")),
+         "the hover under the results: hover none, not artist, hand 0, not 1"),
+        ("no Show", "list_album", (("came", "0"), ("shows", "0"), ("origin_ok", "0")),
+         "a click on an album: the Show didn't come, the Show not that album's or artist's, 0 Shows, not 1"),
+        ("a Show too soon", "list_album", (("up_shows", "1"), ("waited_ms", "12.0")),
+         "a click on an album: a Show at the mouse-up, the Show 12 ms after the click, within the double-click interval"),
+        ("another count", "list_album", (("count", "13"), ("count_ok", "0")), "a click on an album: 13 tracks, not the index's 14"),
+        ("a focus left in the field", "rows_artist", (("responder", "field"),),
+         "a click on an artist in Rows: the focus in field, not browser"),
+        ("a held album shown again", "list_held", (("shows", "1"), ("kept", "0")),
+         "the same album again: 1 Shows, not 0, the Browser changed"),
+        ("a Back that did nothing", "list_back", (("cover", "0"), ("focus", "browser"), ("swallowed", "0")),
+         "Backspace after it: the results don't cover, the focus in browser, not field, a repeat not swallowed"),
+        ("a wait a key didn't drop", "list_key", (("cancelled", "0"), ("shows", "1")),
+         "a key in the wait: the wait not dropped, 1 Shows, not 0"),
+        ("a key that came twice", "list_key", (("to", "3"), ("moved", "0")),
+         "a key in the wait: the focus not one further, the panel's focus from 1 to 3"),
+        ("an edit's own change isn't one", "list_edit", (("cancelled", "0"),), "an edit in the wait: the wait not dropped"),
+        ("a drag that went", "list_drag", (("none_pending", "0"),), "a drag: a click waits"),
+        ("no items in the menu", "list_menu", (("items", "0"),), "the track menu's Go to Album: items 0, not 2"),
+        ("a heading with no link after the Show", "list_header", (("header", "none"),),
+         "a click on a heading: header none, not album"),
+        ("no link to click", "list_album", (("came", "1 why=no_album_link"),), "a click on an album: no link on the album"),
+        ("a guard stop", "list_command", (("guard_stops", "1"),), "a Cmd-click: guard stops 1")):
+    check("search flow links: " + named, sf_evidence(SF_LINKS, sf_link(case, *edits)), [why])
+check("search flow links: a missing case fails", sf_evidence(SF_LINKS, pf_drop("case=list_key ")), ["no list_key line"])
+check("search flow links: the lines without their step", sf_evidence(SF_LINKS, pf_drop("step=browser_link ok=")),
+      ["no browser_link step"])
+check("search flow links: a probe from before S43's K6 fails", sf_evidence(SF_LINKS, pf_drop("step=browser_link ")),
+      ["no browser_link step"])
+with tempfile.TemporaryDirectory() as folder:
+    plain_checks = report.search_flow_checks(report.verdict_launch(sf_copy(folder, SF_PLAIN)))
+    check("search flow: the plain launch's checks", [what for what, _, _ in plain_checks], [SF_RAN, SF_PLAIN_LINKS])
+check("search flow: the plain launch passes", sf_case(SF_PLAIN), "pass")
+check("search flow: its run says so", sf_evidence(SF_RAN, SF_PLAIN),
+      ["ended ok; embedded Browser; mode 1, engine own; a plain panel beside it"])
+check("search flow: its links' evidence", sf_evidence(SF_PLAIN_LINKS, SF_PLAIN),
+      ["11 cases; 4 Shows by a click, 566 to 640 ms after it, the double-click interval 500 ms; the track just added in a Show of "
+       "53 (Local's corpus old at the click)"])
+for named, case, edits, why in (
+        ("a heading with a link", "list_header", (("header", "album"),), "a click on a heading: header album, not none"),
+        ("a heading that doesn't select", "rows_header", (("group_selected", "0"),),
+         "a click on a heading in Rows: the group not selected"),
+        ("another track played", "rows_double", (("same_item", "0"),),
+         "a double-click in Rows: not what a double-click on the row's other text plays"),
+        ("the panel's playlist changed", "list_artist", (("list_same", "0"), ("active_same", "0")),
+         "a click on an artist: the panel's playlist changed, another playlist active"),
+        ("a key that didn't drop the resolve", "list_key", (("dropped", "0"), ("shows", "1"), ("focus", "browser")),
+         "a key during the resolve: the resolve not dropped, focus browser, not field, 1 Shows, not 0"),
+        ("a key that moved the panel's focus", "list_key", (("to", "2"),),
+         "a key during the resolve: the panel's focus from 1 to 2"),
+        ("no panel on the fixture", "list_artist", (("came", "1 why=no_panel"),),
+         "a click on an artist: no panel shows the playlist"),
+        ("an album's column in Rows with no link (K3)", "rows_album", (("came", "1 why=no_album_link"),),
+         "a click on Rows' Album column: no link on the album"),
+        ("a Show without the new track", "list_added", (("count", "52"), ("count_ok", "0"), ("focus_ok", "0")),
+         "a track just added: the focus not on the track alone, 52 tracks, not the index's 53")):
+    check("search flow plain links: " + named, sf_evidence(SF_PLAIN_LINKS, sf_then(SF_PLAIN, sf_link(case, *edits))), [why])
+check("search flow plain links: a build from before K3 fails",
+      sf_evidence(SF_PLAIN_LINKS, sf_then(SF_PLAIN, pf_drop("case=rows_album "))), ["no rows_album line"])
+check("search flow: the shell's links' evidence", sf_evidence(SF_SHELL_LINKS, SF_SHELL_EVENTS),
+      ["4 cases; 1 Show by a click, 812 ms after it, the double-click interval 500 ms; the Show 312.5 ms after the wait "
+       "with Local's corpus let go, longest pass 11.20 ms"])
+for named, case, edits, why in (
+        ("a shell that never shows its Playlist page", "page", (("reach", "page why=no_playlist_page"),),
+         "the Playlist page: the shell didn't show its Playlist page (a JL Shell from before its Browser page's follow rule?)"),
+        ("the Browser page left behind", "held", (("page", "0"), ("responder", "other")),
+         "the same artist again: the Browser page not up, the focus in other, not browser"),
+        ("a page taken for nothing", "unknown", (("page_stays", "0"),), "a key no track has: the Playlist page gone")):
+    check("search flow shell links: " + named, sf_evidence(SF_SHELL_LINKS, sf_then(SF_SHELL_EVENTS, sf_link(case, *edits))), [why])
+check("search flow: the split link's evidence", sf_evidence(SF_SPLIT_LINK, SF_SPLITLOCAL),
+      ["an album in both Library and Elsewhere, 52 of 52 tracks"])
+check("search flow: an artist's, with no album in both", sf_evidence(SF_SPLIT_LINK, sf_then(SF_SPLITLOCAL, pf_field(
+    "search_flow_link", "kind", "artist", "case=container "))), ["an artist in both Library and Elsewhere, 52 of 52 tracks"])
+check("search flow: one source's tracks alone fail it", sf_evidence(SF_SPLIT_LINK, sf_then(SF_SPLITLOCAL, sf_link(
+    "container", ("count", "12"), ("count_ok", "0")))), ["a navigation to an album or an artist: 12 tracks, not the index's 52"])
+SF_SPLIT_NONE = sf_then(SF_SPLITLOCAL, pf_field("search_flow_link", "spans", "0", "case=container "))
+check("search flow: nothing in both says so", sf_evidence(SF_SPLIT_LINK, SF_SPLIT_NONE),
+      ["NOT TESTED: no album and no artist of the corpus has tracks in both Library and Elsewhere; an album in one of them "
+       "came with 52 of 52 tracks"])
+check("search flow: and isn't called a pass", sf_case(SF_SPLIT_NONE), "pass; not tested: " + SF_SPLIT_LINK)
+check("search flow: a failure beside it is one", sf_case(sf_then(SF_SPLIT_NONE, sf_link("container", ("came", "0")))),
+      "fail: " + SF_SPLIT_LINK)
+with tempfile.TemporaryDirectory() as folder:
+    none_there = sf_copy(folder, SF_SPLIT_NONE)
+    check_true("search flow: nor in the report's table",
+               "| %s | not tested | NOT TESTED: no album" % SF_SPLIT_LINK in report.search_flow_report(none_there))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-verdict", none_there], stdout=subprocess.PIPE,
+                          text=True)
+    check("search flow: the command says it and exits 0", (done.returncode, done.stdout),
+          (0, "pass; not tested: %s\n" % SF_SPLIT_LINK))
+    check("search flow: so does the label report", report.search_flow_lines(report.load_launches(folder, "flowok")[0])[-2],
+          "- search_flow r1 app: pass; not tested: %s." % SF_SPLIT_LINK)
+with tempfile.TemporaryDirectory() as folder:
+    links_report = report.search_flow_report(sf_copy(folder))
+check_true("search flow: the report's links, a row a case",
+           "| a click on an album | 1 | 1 | 560.4 | 14 | 14 | browser | - |" in links_report and
+           "| a click on a heading | 1 | 1 | 571.9 | 14 | 14 | browser | 7.40 |" in links_report)
+# S43 (K2): the Instant launch (plan "instant": 1): flowok's begin and end with the Instant steps between them, and each
+# settle's line with the panel's flush on main after its Show.
+SF_INSTANT_FILL = ("Instant: a text fills the Browser 300 ms after its last key, in Local's order, once, with the results "
+                   "never covering; an edit and back fills it again")
+SF_INSTANT_KEYS = ("Instant: Return and Backspace write nothing, Down shows what is pending at once and goes to the first row, "
+                   "unless the focus left the field, Esc drops it")
+SF_INSTANT_OVER = ("Instant: over 15,000 hits nothing is written, the results cover, the line ends in \"to show\" and Return "
+                   "shows them")
+SF_INSTANT_HELD = ("Instant: nothing is written while an input method composes, nor once the user clicked in the Browser or "
+                   "moved the focus there")
+SF_INSTANT_PASSES = ("Instant: the passes of the settles near the ceiling: CPU and waits < 16 ms, wall < 33 ms "
+                     "(S41)")
+SF_INSTANT_COST = "Instant: at 15,000 hits a Show and the panel's refresh take under 8 ms, from the texts near it"
+SF_INSTANT_ALL = [SF_RAN, SF_INSTANT_FILL, SF_INSTANT_KEYS, SF_INSTANT_OVER, SF_INSTANT_HELD, SF_INSTANT_PASSES,
+                  SF_INSTANT_COST]
+check("search flow: the Instant check names the report holds",
+      ([what for what, _ in report.FLOW_INSTANTS], report.SEARCH_INSTANT_PASSES, report.SEARCH_INSTANT_COST),
+      ([SF_INSTANT_FILL, SF_INSTANT_KEYS, SF_INSTANT_OVER, SF_INSTANT_HELD], SF_INSTANT_PASSES, SF_INSTANT_COST))
+
+
+def sf_instant(lines):
+    out = []
+    now = [2100000000]
+
+    def step(name, fields):
+        now[0] += 10000000
+        out.append("# search_flow_step\t%d\tindex=0 step=%s ok=1 playing=0 guard_stops=0 %s" % (now[0], name, fields))
+
+    def settle(case, hits, show_ms, wait=301.0):
+        now[0] += 400000000
+        out.append("# search_flow_settle\t%d\tindex=0 case=%s ok=1 hits=%d count=%d shows=1 order_ok=1 origin_ok=1 wait_ms=%.1f "
+                   "resolve_ms=20.0 hash_us=150.0 hash_tracks=%d show_ms=%.3f busy_max_ms=6.20 passes=40 judged_max_ms=5.20 "
+                   "unpaged_max_ms=5.20 busy_cpu_ms=5.00 sampler=1" % (now[0], case, hits, hits, wait, hits, show_ms))
+        flush = now[0] + int(show_ms * 1000000)
+        out.append("%d\tcb_flush_b\t259\t0\t0\t0" % flush)
+        out.append("%d\tdelta_e\t259\t1\t0\t%d" % (flush + 1000000, hits))
+        out.append("%d\tcb_flush_e\t259\t0\t0\t0" % (flush + 3000000))
+        return "came=1 shows=1 count_ok=1 origin_ok=1 order_ok=1 wait_ms=%.1f" % wait
+
+    for line in lines:
+        if line.startswith("# trial_begin\t"):
+            out.append(line.replace(" shell=0", " shell=0 split_plan=0 split_local=0 instant_plan=1 search_mode=1"))
+            out.append("# search_flow_instant_texts\t2090000000\tindex=0 candidates=40 ceiling=15000 fill_hits=9000 "
+                       "other_hits=8000 near_hits=14000 over_hits=52000")
+            step("instant_fill", settle("fill", 9000, 2.0) + " waited=1 covers=0 uncovered=1 field=1")
+            step("instant_again", "shows=0 kept=1")
+            step("instant_edit_back", settle("edit_back", 9000, 2.0) + " back=1 same_tracks=1 waited=1")
+            step("instant_return", "returned=1 shows=0 kept=1 first_row=1")
+            step("instant_back", "focused=1 shows=0 kept=1 field=1 covers=0")
+            step("instant_keys", settle("keys", 8000, 2.0) + " waited=1 covers=0 field=1")
+            settle("down", 9000, 2.0, 61.0)
+            step("instant_down", "pending=1 down=1 at_once=1 shows=1 count_ok=1 first_row=1")
+            step("instant_left", "down=1 left=1 shows=1 count_ok=1 away=1")
+            step("instant_esc", "pending=1 shows=0 kept=1 empty=1")
+            step("instant_over", "hits=52000 settled=1 shows=0 kept=1 covers=1 to_show=1 return_shown=1 return_shows=1 "
+                 "count_ok=1 uncovered=1 first_row=1")
+            for turn, show_ms in enumerate((4.6, 2.0, 5.0, 2.0, 4.8)):
+                settle("near_between" if turn % 2 else "near", 9000 if turn % 2 else 14000, show_ms)
+            step("instant_near", "turns=5 turns_ok=5 hits=14000")
+            step("instant_ime", "pending=1 marked=1 marked_shows=0 none_pending=1 still_marked=1 committed=1 waited=1 " +
+                 settle("ime", 9000, 2.0))
+            step("instant_mouse", "settled=1 ran=1 counted=1 shows=0 kept=1 focus=browser")
+            step("instant_focus", "settled=1 ran=1 shows=0 kept=1 focused=1")
+        elif out and any(l.startswith("# trial_begin\t") for l in out) and not line.startswith(
+                ("# trial_end\t", "# trial\t", "# search_idle\t")):
+            continue
+        else:
+            out.append(line)
+    return out
+
+
+SF_INSTANT = sf_events(sf_instant)
+
+
+def sf_in(*edits):
+    return lambda f: (SF_INSTANT(f), [edit(f) for edit in edits])
+
+
+def sf_step_wrong(step, **fields):
+    """A step that failed, with those fields."""
+    return [pf_field("search_flow_step", key, value, "step=%s " % step) for key, value in dict(ok="0", **fields).items()]
+
+
+with tempfile.TemporaryDirectory() as folder:
+    instant_checks = report.search_flow_checks(report.verdict_launch(sf_copy(folder, SF_INSTANT)))
+    check("search flow: the Instant launch's checks", [what for what, _, _ in instant_checks], SF_INSTANT_ALL)
+    check("search flow: and they all pass", [(what, passed) for what, passed, _ in instant_checks if not passed], [])
+check("search flow: the Instant launch passes", sf_case(SF_INSTANT), "pass")
+check("search flow: its run names the mode", sf_evidence(SF_RAN, SF_INSTANT),
+      ["ended ok; embedded Browser; mode 1, engine own; Instant"])
+check("search flow: the fills' evidence", sf_evidence(SF_INSTANT_FILL, SF_INSTANT),
+      ["a text at once (301 ms after the last key); no second Show; an edit and back (301 ms after the last key); a key every "
+       "80 ms (301 ms after the last key); near the ceiling (14,000 hits)"])
+check("search flow: a Show too soon fails", sf_evidence(SF_INSTANT_FILL, sf_in(*sf_step_wrong("instant_fill", waited="0"))),
+      ["a text at once: not shown 300 ms after the last key"])
+check("search flow: and fails the launch", sf_case(sf_in(*sf_step_wrong("instant_fill", waited="0"))),
+      "fail: " + SF_INSTANT_FILL)
+check("search flow: a text that covered fails", sf_evidence(SF_INSTANT_FILL, sf_in(
+    *sf_step_wrong("instant_fill", covers="2"))), ["a text at once: covers 2, not 0"])
+check("search flow: two Shows for one text fail", sf_evidence(SF_INSTANT_FILL, sf_in(
+    *sf_step_wrong("instant_edit_back", shows="2"))), ["an edit and back: shows 2, not 1"])
+check("search flow: a Return that wrote fails", sf_evidence(SF_INSTANT_KEYS, sf_in(
+    *sf_step_wrong("instant_return", shows="1", kept="0"))), ["Return: the Browser changed, shows 1, not 0"])
+check("search flow: Down with no settle pending fails", sf_evidence(SF_INSTANT_KEYS, sf_in(
+    *sf_step_wrong("instant_down", pending="0", shows="0"))), ["Down: no settle pending at the key, shows 0, not 1"])
+check("search flow: Down that only waited for the timer fails", sf_evidence(SF_INSTANT_KEYS, sf_in(
+    *sf_step_wrong("instant_down", at_once="0"))), ["Down: not shown at the key"])
+check("search flow: Down that took the focus back fails", sf_evidence(SF_INSTANT_KEYS, sf_in(
+    *sf_step_wrong("instant_left", away="0"))), ["Down, then the focus elsewhere: the focus taken to the Browser"])
+check("search flow: results that came up between two keys fail", sf_evidence(SF_INSTANT_FILL, sf_in(
+    *sf_step_wrong("instant_keys", covers="1"))), ["a key every 80 ms: covers 1, not 0"])
+check("search flow: a Show under the focus fails", sf_evidence(SF_INSTANT_HELD, sf_in(
+    *sf_step_wrong("instant_focus", shows="1", kept="0"))), ["the focus in the Browser: the Browser changed, shows 1, not 0"])
+check("search flow: Esc that let it write fails", sf_case(sf_in(*sf_step_wrong("instant_esc", shows="1"))),
+      "fail: " + SF_INSTANT_KEYS)
+check("search flow: a text over the ceiling that filled fails", sf_evidence(SF_INSTANT_OVER, sf_in(
+    *sf_step_wrong("instant_over", shows="1", covers="0"))), ["over the ceiling: the results don't cover, shows 1, not 0"])
+check("search flow: no text over the ceiling fails", sf_evidence(SF_INSTANT_OVER, sf_in(edit_file(
+    "events-1.tsv", lambda lines: [l if "step=instant_over " not in l else
+                                   l.split(" ok=1")[0] + " ok=0 playing=0 guard_stops=0 why=no_text" for l in lines]))),
+      ["over the ceiling: no text for it"])
+check("search flow: a Show while composing fails", sf_evidence(SF_INSTANT_HELD, sf_in(
+    *sf_step_wrong("instant_ime", marked_shows="1"))), ["an input method's text: marked_shows 1, not 0"])
+check("search flow: a Show under the user's click fails", sf_evidence(SF_INSTANT_HELD, sf_in(
+    *sf_step_wrong("instant_mouse", shows="1", kept="0"))), ["a click in the Browser: the Browser changed, shows 1, not 0"])
+check("search flow: an Instant step missing fails", sf_evidence(SF_INSTANT_HELD, sf_in(pf_drop("step=instant_mouse "))),
+      ["a click in the Browser: no instant_mouse step"])
+for sf_near in ("near", "near_between"):
+    check("search flow: a %s settle's pass of 17 ms of CPU and waits fails" % sf_near, sf_case(sf_in(
+        pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=%s " % sf_near))), "fail: " + SF_INSTANT_PASSES)
+    check_true("search flow: and names the %s settle" % sf_near, "a pass of 17.00 ms of CPU and waits (settle %s:" % sf_near in
+               sf_evidence(SF_INSTANT_PASSES, sf_in(
+                   pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=%s " % sf_near)))[0])
+def sf_settle_passes(blocked):
+    """Every settle's longest pass 11 ms by the clock with 6 ms of CPU, so much of the rest blocked."""
+    fields = {"busy_max_ms": "11.00", "busy_cpu_ms": "6.00 busy_blocked_ms=" + blocked, "judged_max_ms": "11.00"}
+    return sf_in(edit_file("events-1.tsv", lambda lines: [" ".join(
+        "%s=%s" % (w.split("=")[0], fields[w.split("=")[0]]) if w.split("=")[0] in fields else w for w in l.split(" "))
+        if l.startswith("# search_flow_settle\t") else l for l in lines]))
+
+
+check("search flow: settles that wait for the window server pass, the wait counted", sf_case(sf_settle_passes("4.60")), "pass")
+check("search flow: time off the CPU that no wait counts fails", sf_evidence(SF_INSTANT_PASSES, sf_settle_passes("0.00"))[0]
+      .split(";")[0], "the settles' longest passes a median 5.00 ms off the CPU and not in a counted wait, over 4")
+check_true("search flow: another settle's pass is said, not judged", "; not judged, longest pass: " in sf_evidence(
+    SF_INSTANT_PASSES, sf_in(pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=keys ")))[0] and
+    sf_case(sf_in(pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=keys "))) == "pass")
+def sf_settle_saves(*saves):
+    """Every settle with no state save of macOS's, then the first judged ones with these (count, longest in ms)."""
+    left = list(saves)
+
+    def lines_of(lines):
+        out = []
+        for l in lines:
+            if l.startswith("# search_flow_settle\t"):
+                count, longest = left.pop(0) if "case=near" in l and left else (0, 0)
+                l += " state_saves=%d state_save_max_ms=%.2f" % (count, longest)
+            out.append(l)
+        return out
+    return sf_in(edit_file("events-1.tsv", lines_of))
+
+
+check_true("search flow: a state save of macOS's is said", "; macOS saved its windows' state once, 21.02 ms at most, left out; "
+           "not judged" in sf_evidence(SF_INSTANT_PASSES, sf_settle_saves((1, 21.02)))[0])
+check_true("search flow: and two are counted", "macOS saved its windows' state 3 times, 25.90 ms at most" in sf_evidence(
+    SF_INSTANT_PASSES, sf_settle_saves((1, 21.02), (2, 25.9)))[0])
+check_true("search flow: with none nothing is said of it", "macOS saved" not in sf_evidence(
+    SF_INSTANT_PASSES, sf_settle_saves())[0])
+check("search flow: no settle lines fail", sf_case(sf_in(pf_drop("# search_flow_settle\t"))),
+      "fail: %s; %s" % (SF_INSTANT_PASSES, SF_INSTANT_COST))
+check("search flow: the ceiling's cost, in proportion", sf_evidence(SF_INSTANT_COST, SF_INSTANT),
+      ["14,000 hits: Show 4.60 ms, refresh 1.00 ms (draw and commit 2.00 ms); 14,000 hits: Show 5.00 ms, refresh 1.00 ms (draw "
+       "and commit 2.00 ms); 14,000 hits: Show 4.80 ms, refresh 1.00 ms (draw and commit 2.00 ms): a median 6.21 ms at 15,000"])
+check("search flow: a flush that refreshed nothing says nothing of it", sf_evidence(SF_INSTANT_COST, sf_in(
+    pf_drop("\tdelta_e\t259\t1\t0\t14000"))), ["; ".join(["a Show with no refresh after it"] * 3)])
+SF_INSTANT_SLOW = sf_in(edit_file("events-1.tsv", lambda lines: [
+    " ".join("show_ms=9.000" if w.startswith("show_ms=") else w for w in l.split(" ")) if " case=near " in l else l
+    for l in lines]))
+check("search flow: a Show of 9 ms near the ceiling fails", sf_case(SF_INSTANT_SLOW), "fail: " + SF_INSTANT_COST)
+check_true("search flow: and says the ceiling that fits", sf_evidence(SF_INSTANT_COST, SF_INSTANT_SLOW)[0].endswith(
+    "a median 10.71 ms at 15,000; the ceiling that fits is about 11,000"))
+check("search flow: a text far from the ceiling says nothing of it", sf_evidence(SF_INSTANT_COST, sf_in(edit_file(
+    "events-1.tsv", lambda lines: [l.replace("case=near ok=1 hits=14000", "case=near ok=1 hits=7000") for l in lines]))),
+      ["the text nearest the ceiling has 7,000 hits, under 7,500"])
+check("search flow: Instant read as Preview fails the run", sf_evidence(SF_RAN, sf_in(
+    pf_field("trial_begin", "search_mode", "0"))), ["search_mode 0, not 1 as pinned"])
+check("search flow: a Preview launch that read Instant fails the run", sf_evidence(SF_RAN, pf_field(
+    "trial_begin", "shell", "0 instant_plan=0 search_mode=1")), ["search_mode 1, not 0 as pinned"])
+check("search flow: one that read Preview passes", sf_case(pf_field("trial_begin", "shell", "0 instant_plan=0 search_mode=0")),
+      "pass")
+
+
+def instant_plan(folder):
+    path = os.path.join(folder, "plan.json")
+    with open(path, encoding="utf-8") as f:
+        plan = json.load(f)
+    plan["trials"][0]["instant"] = 1
+    plan.setdefault("pin_settings", {})["search_mode"] = 1
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(plan, f)
+
+
+check("search flow: an Instant plan on a probe from before it fails", sf_case(instant_plan),
+      "fail: " + "; ".join(SF_INSTANT_ALL))
+with tempfile.TemporaryDirectory() as folder:
+    copied = sf_copy(folder, SF_INSTANT)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search flow: the Instant launch's table, a row a settle",
+               "| near | 1 | 14000 | 301.0 | 20.0 | 150.0 | 4.600 | 1.000 | 3.000 | 6.20 | 5.20 |" in done.stdout)
+    check_true("search flow: and its texts", "hits 9000 and 8000, near the ceiling 14000, over it 52000." in done.stdout)
+check("search idle: a search flow launch ran it on purpose",
+      report.search_idle_flags([report.verdict_launch(os.path.join(FIXTURES, SF_OK))]), [])
+
+with tempfile.TemporaryDirectory() as folder:
+    copied = sf_copy(folder)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search flow: the command prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search flow: the report exits 0", done.returncode, 0)
+    check_true("search flow: its table has every check", all("| %s | pass |" % what in done.stdout for what in
+                                                              (SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_STRIP,
+                                                               SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS, SF_ROW_DRAG,
+                                                               SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW)))
+    check_true("search flow: a row per verb", "| Return on the first album | 1 | 9 | 14 | 14 | 33.10 | 12.00 | 1, 1 |" in
+               done.stdout and "| Q on the first track | 1 | 3 | 1 | 1 | 0.70 | - | - |" in done.stdout)
+    check_true("search flow: and a row per Show", done.stdout.count("\n| 1") >= 5 and "| 13 | 61,000 |" in done.stdout)
+    check_true("search flow: a row per pick's sections", "| window | 1 | 60000 | 1 | 1 | 0.00 | 4 | 3 | 3 | 0 | 0 | 1 | 1 "
+               "| 9.40 | 1 |" in done.stdout and "| 7 | 1 | 507 | 1 | 1 | 0.00 | 4 | 3 | 2 | 0 | 0 | 1 | 1 | 6.80 | 1 |"
+               in done.stdout)
+    check_true("search flow: and the PNGs", "PNGs: search-sections-light.png 1200x1400, window, Glass off; "
+               "search-sections-dark.png 1200x1400, window, Glass off; search-sections-glass.png 1200x1400, window, Glass on."
+               in done.stdout)
+    pf_field("search_flow_step", "ok", "0", "step=fork")(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search flow: a fail exits 2", (done.returncode, done.stdout), (2, "fail: " + SF_FORK + "\n"))
+    launches_here, _ = report.load_launches(folder, "flowok")
+    check("search flow: the label report says so", report.search_flow_lines(launches_here)[-2],
+          "- search_flow r1 app: FAIL: " + SF_FORK + ".")
+
+
+# The search stream trial (U3-2): streamok passes; each failing case is a copy with one thing broken.
+SS_OK = "streamok.search_stream.r1.app.a1"
+SS_RAN = "The stream trial ran: Local and the three stream fakes, every step"
+SS_PAGES = "Pages at 50, 200 and 1000 ms: every row of the last text drawn"
+SS_FRAMES = "No filled row moves"
+SS_CANCEL = "A cancelled stream delivers nothing more"
+SS_ONCE = "Each search ends once"
+SS_ERROR = "An error stays on its source"
+SS_PARTIAL = "An ended source keeps or collapses its slots as S40 says"
+SS_ENTER = "Enter-only waits for Return"
+SS_SINGLE = "A Single source plays one track"
+SS_ALBUM = "A fake's album shows its tracks"
+SS_LIST = "A fake's track row plays its section"
+SS_SECTIONS = "Sections while streaming: each pass's CPU and waits < 16 ms and wall < 33 ms (S41)"
+SS_ALL = [SS_RAN, SS_PAGES, SS_FRAMES, SS_CANCEL, SS_ONCE, SS_ERROR, SS_PARTIAL, SS_ENTER, SS_SINGLE, SS_ALBUM, SS_LIST,
+          SS_SECTIONS]
+
+
+def ss_case(*changes):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = sf_copy(folder, name=SS_OK)
+        for change in changes:
+            change(copied)
+        return report.search_stream_verdict(copied)
+
+
+def ss_evidence(what, *changes):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = sf_copy(folder, name=SS_OK)
+        for change in changes:
+            change(copied)
+        return [evidence for check_what, _, evidence in report.search_stream_checks(report.verdict_launch(copied))
+                if check_what == what][0]
+
+
+def ss_step(step, *fields):
+    """A step's line with each (field, value) set."""
+    def change(folder):
+        for field, value in fields:
+            pf_field("search_stream_step", field, value, "step=%s " % step)(folder)
+    return change
+
+
+def ss_frames(step, *fields, try_=1):
+    """A step's frames line with each (field, value) set."""
+    def change(folder):
+        for field, value in fields:
+            pf_field("search_stream_frames", field, value, "step=%s try=%s " % (step, try_))(folder)
+    return change
+
+
+def ss_twice(step, *fields, frames=(), drop=""):
+    """The step typed twice: its lines once more as try 2, and the first try's step line with fields set, its frames line
+    with frames. drop: a kind of line the first try lacks."""
+    def again(lines):
+        out = []
+        for l in lines:
+            if l.startswith("# search_stream_") and " step=%s try=1 " % step in l or " step=%s part=" % step in l:
+                if not (drop and l.startswith("# search_stream_%s\t" % drop)):
+                    out.append(l)
+                out.append(l.replace(" try=1 ", " try=2 "))
+            else:
+                out.append(l)
+        return out
+
+    def change(folder):
+        edit_file("events-1.tsv", again)(folder)
+        for field, value in fields:
+            pf_field("search_stream_step", field, value, "step=%s try=1 " % step)(folder)
+        ss_frames(step, *frames)(folder)
+    return change
+
+
+def ss_drop_step(step):
+    return edit_file("events-1.tsv", lambda lines: [
+        l for l in lines if not (l.startswith("# search_stream_step\t") and "step=%s " % step in l)])
+
+
+def ss_pass(step, part, **fields):
+    """A part's line with each field set."""
+    def change(folder):
+        for field, value in fields.items():
+            pf_field("search_stream_sections", field, value, "step=%s part=%s " % (step, part))(folder)
+    return change
+
+
+check("search stream: streamok passes", ss_case(), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    check("search stream: its checks", [what for what, _, _ in report.search_stream_checks(
+        report.verdict_launch(sf_copy(folder, name=SS_OK)))], SS_ALL)
+
+# The trial ran.
+for what, change, words in (
+        ("an unfinished trial", pf_field("trial_end", "status", "not_warm"), "ended not_warm"),
+        ("a probe from before it", pf_field("trial_begin", "stream_plan", "0"), "the probe didn't read the plan's stream"),
+        ("the search host trial's fakes", pf_field("trial_begin", "fake", "plain"), "the fake sources plain, not stream"),
+        ("Browsing off", pf_field("trial_begin", "mode", "0"), "Browsing not on"),
+        ("the core engine", pf_field("trial_begin", "engine", "0"), "not the own engine"),
+        ("Instant", pf_field("trial_begin", "search_mode", "1"), "not Preview"),
+        ("no element", pf_field("trial_begin", "element", "0"), "no jl_search element"),
+        ("another order of the sources", pf_field("search_stream_sources", "order", "Fake_A,Local,Fake_B,Fake_C"),
+         "the sources Fake_A,Local,Fake_B,Fake_C"),
+        ("a cold start", pf_field("search_stream_sources", "warm", "0"), "Local not warm")):
+    check("search stream: %s fails the run" % what, (ss_case(change), ss_evidence(SS_RAN, change)), ("fail: " + SS_RAN, words))
+# Who the host read the fakes to be: u32stream1, whose fakes were built over what the spec had set at dlopen, read the
+# defaults.
+for field, value, words in (
+        ("a_kinds", "track", "the host read Fake A with kinds track, not track,album"),
+        ("a_resolve", "0", "the host read Fake A with resolve 0, not 1"),
+        ("b_enter", "0", "the host read Fake B with enter 0, not 1"),
+        ("b_kinds", "track,album", "the host read Fake B with kinds track,album, not track"),
+        ("c_single", "0", "the host read Fake C with single 0, not 1"),
+        ("c_debounce", "0", "the host read Fake C with debounce 0, not 400")):
+    change = pf_field("search_stream_sources", field, value)
+    check("search stream: the host read another %s" % field, (ss_case(change), ss_evidence(SS_RAN, change)),
+          ("fail: " + SS_RAN, words))
+SS_UNREAD = edit_file("events-1.tsv", lambda lines: [re.sub(r" a_kinds=.*", "", l) if l.startswith(
+    "# search_stream_sources\t") else l for l in lines])
+check("search stream: a probe that doesn't say what the host read", ss_case(SS_UNREAD), "fail: " + SS_RAN)
+check("search stream: each of its 15 fields missed", ss_evidence(SS_RAN, SS_UNREAD).count("the host read Fake "), 15)
+check("search stream: a missing step fails the run and its own check", ss_case(ss_drop_step("stream_list")),
+      "fail: %s; %s; %s" % (SS_RAN, SS_ONCE, SS_LIST))
+check("search stream: a launch with no stream in its plan", ss_case(pf_field("trial_begin", "stream_plan", "0"), edit_file(
+    "plan.json", lambda lines: [l.replace(', "stream": 1', "") for l in lines])), "fail: " + SS_RAN)
+
+# Pages.
+check("search stream: a row of the last page not drawn", ss_case(ss_step("stream_pages_200", ("a_filled", "6"), ("ok", "0"))),
+      "fail: " + SS_PAGES)
+check("search stream: and which", ss_evidence(SS_PAGES, ss_step("stream_pages_200", ("a_filled", "6"), ("ok", "0"))),
+      "stream_pages_200: a_filled 6, not 7")
+check("search stream: the probe's own word counts", ss_evidence(SS_PAGES, ss_step("stream_pages_50", ("ok", "0"))),
+      "stream_pages_50: the probe's word is not ok")
+check("search stream: playing fails a step", ss_case(ss_step("stream_pages_50", ("playing", "1"))), "fail: " + SS_PAGES)
+
+# No filled row moves: each judged count alone, the soft ones never.
+SS_FRAMES_LINE = "search_stream_frames"
+for field, words in (("moved", "1 moved"), ("id_changed", "1 changed their row"), ("gone", "1 went"),
+                     ("source_moved", "1 moved or went as a source came, went or grew")):
+    change = lambda folder, field=field: (pf_field(SS_FRAMES_LINE, field, "1", "step=stream_error ")(folder),
+                                          pf_field(SS_FRAMES_LINE, "first_move", "Fake_C/tracks/0/502.0/480.0",
+                                                   "step=stream_error ")(folder))
+    check("search stream: a filled row that %s" % field, ss_case(change), "fail: " + SS_FRAMES)
+    check_true("search stream: and where (%s)" % field, ss_evidence(SS_FRAMES, change).startswith(
+        "stream_error: %s (first: Fake C/tracks/0/502.0/480.0); moved, not judged: " % words))
+check_true("search stream: a list that grew over a later source's filled rows", ss_evidence(SS_FRAMES, ss_frames(
+    "stream_pages_200", ("source_moved", "4"), ("first_move", "Fake_C/tracks/0/480.0/458.0"))).startswith(
+        "stream_pages_200: 4 moved or went as a source came, went or grew (first: Fake C/tracks/0/480.0/458.0); "))
+check("search stream: and at the Return's own line", ss_case(ss_frames("stream_enter_return", ("source_moved", "1"))),
+      "fail: " + SS_FRAMES)
+for what, step, fields, words in (
+        ("its own source's end in another step", "stream_album", (("own_moved", "2"), ("own_by", "Fake_A:2")),
+         "stream_album: 2 moved up at their own source's end (Fake A)"),
+        ("Local's own end in the step for Fake A's", "stream_collapse", (("own_moved", "5"), ("own_by", "Local:1,Fake_A:4")),
+         "stream_collapse: 1 moved up at their own source's end (Local)"),
+        ("one whose source isn't said", "stream_pages_50", (("own_moved", "1"),),
+         "stream_pages_50: 1 moved up at their own source's end (-)")):
+    change = ss_frames(step, *fields)
+    check("search stream: %s moved a filled row" % what, ss_case(change), "fail: " + SS_FRAMES)
+    check_true("search stream: and says so (%s)" % what, ss_evidence(SS_FRAMES, change).startswith(words + " (first: "))
+check("search stream: a probe with no such count isn't a pass", ss_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace(" source_moved=0", "") for l in lines])), "fail: " + SS_FRAMES)
+check("search stream: no redraw seen isn't a pass", ss_case(pf_field(SS_FRAMES_LINE, "refreshes", "0", "step=stream_keep ")),
+      "fail: " + SS_FRAMES)
+check("search stream: nor no filled row", ss_case(pf_field(SS_FRAMES_LINE, "filled", "0", "step=stream_keep ")),
+      "fail: " + SS_FRAMES)
+for step in ("stream_enter", "stream_enter_return"):
+    check("search stream: nor no frames line (%s)" % step, ss_case(edit_file("events-1.tsv", lambda lines, step=step: [
+        l for l in lines if not (l.startswith("# search_stream_frames\t") and "step=%s " % step in l)])), "fail: " + SS_FRAMES)
+SS_SOFT = (pf_field("search_stream_soft", "stale_moved", "9", "step=stream_pages_50 "),
+           pf_field("search_stream_soft", "cause", "other:9", "step=stream_pages_50 "))
+check("search stream: a stale row that moved isn't judged", ss_case(*SS_SOFT), "pass")
+check_true("search stream: but said, with its cause", "9 placeholders, 9 stale rows (collapse 9, other 9; collapsed: Fake A "
+           "9), 2 Show all at their own source's end" in ss_evidence(SS_FRAMES, *SS_SOFT))
+check_true("search stream: and what the Return moved", ss_evidence(SS_FRAMES).endswith(
+    "; at the Return 6 lines moved, 132.0 pt at most"))
+
+# Cancel.
+for what, fields, words in (
+        ("a late page taken", (("late_taken", "1"), ("ok", "0")), "late_taken 1, not 0"),
+        ("late pages while typing alone", (("late_after_key", "0"), ("ok", "0")),
+         "no late page offered after the key, so none was refused"),
+        ("a stale row out of its place", (("stale_kept", "0"), ("ok", "0")), "stale_kept 0, not 1"),
+        ("the new text's rows elsewhere", (("filled_in", "0"), ("ok", "0")), "filled_in 0, not 1"),
+        ("no stale row seen", (("stale_refreshes", "0"),), "no stale row seen"),
+        ("a key before the second page", (("second_page", "0"), ("ok", "0")), "second_page 0, not 1"),
+        ("a contract blind to the late page", (("violations", "none"),), "the contract didn't see the late page")):
+    change = ss_step("stream_cancel", *fields)
+    check("search stream: %s" % what, ss_evidence(SS_CANCEL, change), words)
+    check_true("search stream: %s fails" % what, SS_CANCEL in ss_case(change))
+
+# Each search ends once.
+for what, step, fields, words in (
+        ("a search with two ends or none", "stream_pages_50", (("done_once", "0"),), "stream_pages_50: done_once 0, not 1"),
+        ("one that never ended", "stream_list", (("settled", "0"),), "stream_list: settled 0, not 1"),
+        ("a late page taken anywhere", "stream_error", (("late_taken", "2"),), "stream_error: late_taken 2, not 0"),
+        ("a page after a cancel from a source that isn't racy", "stream_pages_50",
+         (("violations", "Fake_C.page_after_cancel:1"),), "stream_pages_50: Fake C.page after cancel 1"),
+        ("another rule broken in the cancel step", "stream_cancel",
+         (("violations", "Fake_A.page_after_cancel:2,Fake_A.extra_completion:1"),), "stream_cancel: Fake A.extra completion 1"),
+        ("Fake A's late page outside the cancel step", "stream_keep", (("violations", "Fake_A.page_after_cancel:1"),),
+         "stream_keep: Fake A.page after cancel 1"),
+        ("the Return's search with no end", "stream_enter", (("done_once", "0"),), "stream_enter: done_once 0, not 1"),
+        ("a rule Fake B broke after the Return", "stream_enter", (("violations", "Fake_B.extra_completion:1"),),
+         "stream_enter: Fake B.extra completion 1"),
+        ("no search at all", "stream_album", (("tasks", "0"),), "stream_album: no search")):
+    change = ss_step(step, *fields)
+    check("search stream: %s" % what, ss_evidence(SS_ONCE, change), words)
+    check_true("search stream: %s fails" % what, SS_ONCE in ss_case(change))
+
+# An error, a source ended part-filled, Enter-only.
+for what, step, where, fields, words in (
+        ("no error line", "stream_error", SS_ERROR, (("line_ok", "0"), ("ok", "0")), "stream_error: line_ok 0, not 1"),
+        ("the failed source's row gone", "stream_error", SS_ERROR, (("a_filled", "0"), ("ok", "0")),
+         "stream_error: a_filled 0, not 2"),
+        ("a failure before any later row", "stream_error", SS_ERROR, (("later_first", "0"), ("ok", "0")),
+         "stream_error: later_first 0, not 1"),
+        ("another source's rows missing", "stream_error", SS_ERROR, (("c_filled", "1"), ("ok", "0")),
+         "stream_error: c_filled 1, not 2"),
+        ("slots not as S40 after the error", "stream_error", SS_ERROR, (("rule_ok", "0"), ("ok", "0")),
+         "stream_error: rule_ok 0, not 1"),
+        ("slots gone though a later source had rows", "stream_keep", SS_PARTIAL, (("rule_ok", "0"), ("ok", "0")),
+         "stream_keep: rule_ok 0, not 1"),
+        ("a collapse in the keep step", "stream_keep", SS_PARTIAL, (("collapse_moved", "3"), ("ok", "0")),
+         "stream_keep: collapse_moved 3, not 0"),
+        ("the ends in the wrong order", "stream_keep", SS_PARTIAL, (("order_ok", "0"), ("later_first", "0"), ("ok", "0")),
+         "stream_keep: order_ok 0, not 1, later_first 0, not 1"),
+        ("blanks left with no later row", "stream_collapse", SS_PARTIAL, (("a_blank", "6"), ("ok", "0")),
+         "stream_collapse: a_blank 6, not 0"),
+        ("no line of it", "stream_enter", SS_ENTER, (("line_ok", "0"), ("ok", "0")), "stream_enter: line_ok 0, not 1"),
+        ("searched twice", "stream_enter", SS_ENTER, (("searches_after", "2"), ("ok", "0")),
+         "stream_enter: searches_after 2, not 1"),
+        ("not searched by the Return", "stream_enter", SS_ENTER, (("searches_after", "0"), ("ok", "0")),
+         "stream_enter: searches_after 0, not 1"),
+        ("the mark elsewhere", "stream_enter", SS_ENTER, (("marked_local", "0"), ("ok", "0")),
+         "stream_enter: marked_local 0, not 1"),
+        ("searched by typing, in another step", "stream_pages_1000", SS_ENTER, (("searches_b", "2"),),
+         "stream_pages_1000: Fake B searched 2 times by typing")):
+    change = ss_step(step, *fields)
+    check("search stream: %s" % what, (ss_case(change), ss_evidence(where, change)), ("fail: " + where, words))
+SS_NO_COLLAPSE = ss_step("stream_collapse", ("collapse_moved", "0"))
+check("search stream: a collapse that moved nothing wasn't one", (ss_case(SS_NO_COLLAPSE), ss_evidence(SS_PARTIAL, SS_NO_COLLAPSE)),
+      ("fail: " + SS_PARTIAL, "stream_collapse: nothing moved up"))
+SS_NO_OWN = ss_frames("stream_collapse", ("own_moved", "0"), ("own_by", "none"))
+check("search stream: nor one that left its own album row", (ss_case(SS_NO_OWN), ss_evidence(SS_PARTIAL, SS_NO_OWN)),
+      ("fail: " + SS_PARTIAL, "stream_collapse: no filled row of Fake A's own moved up at its end"))
+check_true("search stream: else says how long it had stood there", ss_evidence(SS_PARTIAL).endswith(
+    "; 4 filled rows of its own moved up too, 3.1 ms at most after they were drawn"))
+
+# A step typed twice, its first try's events in the other order: the last try says how the step went, every try is judged.
+SS_LATE = (("ok", "0"), ("order_ok", "0"), ("later_first", "1"), ("a_blank", "5"), ("collapse_moved", "0"))
+SS_AGAIN = ss_twice("stream_collapse", *SS_LATE)
+check("search stream: a second try for the order alone passes", ss_case(SS_AGAIN), "pass")
+check_true("search stream: and says there were two", "; stream_collapse (2 tries): Fake A ended 440.0 ms before" in ss_evidence(
+    SS_PARTIAL, SS_AGAIN))
+check_true("search stream: one says one", ss_evidence(SS_PARTIAL).startswith("stream_keep (1 try): "))
+for what, where, change, words in (
+        ("a filled row that moved in the first try", SS_FRAMES, ss_twice("stream_collapse", *SS_LATE, frames=(("moved", "1"),)),
+         "stream_collapse: 1 moved (first: -)"),
+        ("a first try with no frames line", SS_FRAMES, ss_twice("stream_collapse", *SS_LATE, drop="frames"),
+         "stream_collapse: no frames line"),
+        ("a rule broken in the first try", SS_ONCE, ss_twice("stream_collapse", *SS_LATE, (
+            "violations", "Fake_C.extra_completion:1")), "stream_collapse: Fake C.extra completion 1"),
+        ("a second try after slots not as S40", SS_PARTIAL, ss_twice("stream_collapse", *SS_LATE, ("rule_ok", "0")),
+         "stream_collapse: typed again after a try that failed (rule_ok 0, not 1)"),
+        ("a second try after one in order", SS_PARTIAL, ss_twice("stream_keep"),
+         "stream_keep: typed again after a try that failed (order_ok 1, not 0)"),
+        ("the last try out of order too", SS_PARTIAL, lambda folder: (SS_AGAIN(folder), pf_field(
+            "search_stream_step", "order_ok", "0", "step=stream_collapse try=2 ")(folder)),
+         "stream_collapse: order_ok 0, not 1"),
+        ("Fake B typed to in the first try", SS_ENTER, ss_twice("stream_keep", ("order_ok", "0"), ("searches_b", "3")),
+         "stream_keep: Fake B searched 3 times by typing"),
+        ("a first try with no passes' line", SS_SECTIONS, ss_twice("stream_collapse", *SS_LATE, drop="sections"),
+         "no line for stream_collapse typing, stream_collapse after")):
+    check("search stream: %s" % what, ss_case(change), "fail: " + where)
+    check_true("search stream: and says so: %s" % what, ss_evidence(where, change).startswith(words))
+check_true("search stream: a second try that never settled fails", SS_PARTIAL in ss_case(ss_twice(
+    "stream_collapse", *SS_LATE, ("settled", "0"))))
+check_true("search stream: the second try's line is named", ss_evidence(SS_FRAMES, SS_AGAIN, ss_frames(
+    "stream_collapse", ("gone", "1"), try_=2)).startswith("stream_collapse try 2: 1 went (first: -); "))
+
+# The verbs.
+for what, step, where, fields, words in (
+        ("two tracks from a Single source", "stream_single", SS_SINGLE, (("np_count", "2"), ("list_ok", "0"), ("ok", "0")),
+         "stream_single: np_count 2, not 1, list_ok 0, not 1"),
+        ("another track", "stream_single", SS_SINGLE, (("item_ok", "0"), ("ok", "0")), "stream_single: item_ok 0, not 1"),
+        ("a start the guard had to stop", "stream_single", SS_SINGLE, (("lock_reached", "1"), ("ok", "0")),
+         "stream_single: lock_reached 1, not 0"),
+        ("more refs than the row", "stream_single", SS_SINGLE, (("refs_ok", "0"), ("ok", "0")),
+         "stream_single: refs_ok 0, not 1"),
+        ("no row to press", "stream_single", SS_SINGLE, (("gap_ms", "0"), ("pressed", "1 why=no_row"), ("ok", "0")),
+         "stream_single: no row for it"),
+        ("another album's tracks", "stream_album", SS_ALBUM, (("list_ok", "0"), ("ok", "0")), "stream_album: list_ok 0, not 1"),
+        ("an origin with no album", "stream_album", SS_ALBUM, (("entity_ok", "0"), ("ok", "0")),
+         "stream_album: entity_ok 0, not 1"),
+        ("a Show in two undo points", "stream_album", SS_ALBUM, (("undo", "0"), ("ok", "0")), "stream_album: undo 0, not 1"),
+        ("not the row's title", "stream_album", SS_ALBUM, (("label_ok", "0"), ("ok", "0")), "stream_album: label_ok 0, not 1"),
+        ("the row alone played from a list", "stream_list", SS_LIST, (("np_count", "1"), ("list_ok", "0"), ("ok", "0")),
+         "stream_list: np_count 1, not 8, list_ok 0, not 1"),
+        ("a start at another row", "stream_list", SS_LIST, (("start_ok", "0"), ("ok", "0")), "stream_list: start_ok 0, not 1"),
+        ("no Play", "stream_list", SS_LIST, (("came", "0"), ("ok", "0")), "stream_list: came 0, not 1")):
+    change = ss_step(step, *fields)
+    check("search stream: %s" % what, (ss_case(change), ss_evidence(where, change)), ("fail: " + where, words))
+
+# The passes: over S41's CPU rule noted (D561), at the ceiling a fail.
+SS_OVER = ss_pass("stream_cancel", "after", busy_max_ms="19.00", busy_cpu_ms="18.20", judged_wall_ms="19.00",
+                  judged_cpu_ms="18.20", judged_probe_ms="0.80", judged_max_ms="17.40", unpaged_max_ms="17.40")
+check("search stream: a pass over 16 ms of CPU is noted, not failed", ss_case(SS_OVER), "pass; noted: " + SS_SECTIONS)
+check("search stream: with the probe's share", ss_evidence(SS_SECTIONS, SS_OVER),
+      "a pass of 17.40 ms of CPU and waits (stream_cancel after: wall 19.00 ms at 100.0 ms, CPU 18.20 ms, the probe's own 0.80 "
+      "ms, waits 0.00 ms); over it: stream_cancel after 17.40 ms (the probe's own 0.80 left out)")
+SS_WALL = ss_pass("stream_cancel", "typing", busy_max_ms="34.10")
+check("search stream: a pass at the ceiling fails", ss_case(SS_WALL), "fail: " + SS_SECTIONS)
+check_true("search stream: and says so", "a pass of 34.10 ms by the clock, over 33 (stream_cancel typing" in ss_evidence(
+    SS_SECTIONS, SS_WALL))
+check("search stream: both at once fail", ss_case(SS_OVER, SS_WALL), "fail: " + SS_SECTIONS)
+check("search stream: noted beside another check's fail", ss_case(SS_OVER, ss_step("stream_album", ("undo", "0"))),
+      "fail: %s; noted: %s" % (SS_ALBUM, SS_SECTIONS))
+SS_OFF = edit_file("events-1.tsv", lambda lines: [re.sub(r"busy_cpu_ms=[0-9.]+", "busy_cpu_ms=1.00", l)
+                                                  if l.startswith("# search_stream_sections\t") else l for l in lines])
+check("search stream: a median off the CPU over 4 ms is noted", ss_case(SS_OFF), "pass; noted: " + SS_SECTIONS)
+check("search stream: no sampler on any line fails", (ss_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace(" sampler=1", " sampler=0") for l in lines])), ss_evidence(SS_SECTIONS, edit_file("events-1.tsv", lambda lines: [
+        l.replace(" sampler=1", " sampler=0") for l in lines]))), ("fail: " + SS_SECTIONS, "no line with sampled waits"))
+SS_NO_PART = edit_file("events-1.tsv", lambda lines: [l for l in lines if "step=stream_keep part=typing " not in l])
+check("search stream: a part with no line fails", (ss_case(SS_NO_PART), ss_evidence(SS_SECTIONS, SS_NO_PART)),
+      ("fail: " + SS_SECTIONS, "no line for stream_keep typing"))
+
+with tempfile.TemporaryDirectory() as folder:
+    copied = sf_copy(folder, name=SS_OK)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-stream-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search stream: the command prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-stream-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search stream: the report exits 0", done.returncode, 0)
+    check_true("search stream: its table has every check", all("| %s | pass |" % what in done.stdout for what in SS_ALL))
+    check_true("search stream: the refresh's parts by step, longest and judged", done.stdout.count(
+        "\n| stream cancel | typing | 1 | 25 | 9.30 | 100.0 | 7.80 | 0.20 | 0.00 | 1 | 3.10 | 0.05 | 1 | 4.00 | 0.30 | 0.40 | 0.00 | "
+        "7.60 | 1.50 | 2.10 |") == 2)
+    check_true("search stream: what a refresh costs by its lines", "\n| 28 | 96 | 3600.2 | 5100.0 |" in done.stdout)
+    check_true("search stream: no path or playlist in it", not any(
+        marker in done.stdout for marker in ("SENTINEL", "/Users/", "probe 10k")))
+    SS_OVER(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-stream-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search stream: noted exits 0", (done.returncode, done.stdout), (0, "pass; noted: " + SS_SECTIONS + "\n"))
+    launches_here, _ = report.load_launches(folder, "streamok")
+    check("search stream: the label report says so", report.search_stream_lines(launches_here)[-2],
+          "- search_stream r1 app: pass; noted: " + SS_SECTIONS + ".")
+    check("search stream: and not as a search flow launch", report.search_flow_lines(launches_here), [])
+    ss_step("stream_single", ("np_count", "2"))(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-stream-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search stream: a fail exits 2", (done.returncode, done.stdout),
+          (2, "fail: %s; noted: %s\n" % (SS_SINGLE, SS_SECTIONS)))
+with tempfile.TemporaryDirectory() as folder:
+    check("search stream: a search flow launch isn't one", report.search_stream_lines(
+        report.load_launches(os.path.dirname(sf_copy(folder)), "flowok")[0]), [])
+
+
+# The configStore notify check (A0): notifyok finished clean, every write notified on main within two hops; each case is a
+# copy of it with something changed.
+NC_OK = "notifyok.notify_check.r1.app.a1"
+NC_ENOUGH = ("A.6's change signal: the notify is enough, every set fired one within two main-queue hops; "
+             "kKindsChangedNotification isn't needed.")
+
+
+def nc_report(*changes):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, NC_OK)
+        shutil.copytree(os.path.join(FIXTURES, NC_OK), copied)
+        for change in changes:
+            change(copied)
+        return report.notify_check_report(copied)
+
+
+def nc_lines(start, *changes):
+    """The report's lines that start with start, after the changes."""
+    return [line for line in nc_report(*changes)[0].splitlines() if line.startswith(start)]
+
+
+def nc_rows(*changes):
+    return [line for line in nc_lines("| ", *changes) if not line.startswith("| Write")]
+
+
+def nc_ok(*changes):
+    return nc_report(*changes)[1]
+
+
+def nc_field(field, value):
+    return pf_field("notify_check", field, value)
+
+
+check("notify check: notifyok finished clean", nc_ok(), True)
+check("notify check: a row per write, in the probe's order", nc_rows(), [
+    '| set "a", the first set | yes | 1 | 0 | 0 |', '| set "b", a changed value | yes | 1 | 0 | 0 |',
+    '| set "", the empty string | yes | 1 | 0 | 0 |', '| set "c" after the empty string | yes | 1 | 0 | 0 |',
+    '| delete | yes | 1 | 0 | 0 |'])
+check("notify check: the four answers and the thread", nc_lines("- "), [
+    "- A first set notifies: yes.", "- A changed value notifies: yes.", "- An empty-string set notifies: yes.",
+    "- A delete notifies: yes.", "- The callback's thread: the main thread."])
+check("notify check: what set \"\" read back as, and the counts", nc_lines("set \"\""), [
+    "set \"\" read back as missing. Callbacks in all: 5 (main 5, other 0); in the 2 s after the last write's window: 0."])
+check("notify check: what it means for A.6", nc_lines("A.6"), [NC_ENOUGH])
+check("notify check: an empty set with no notify needs the notification", nc_lines("A.6", nc_field("empty", "0")), [
+    "A.6's change signal: kKindsChangedNotification is needed, as a set fired no notify (empty)."])
+check("notify check: and says so in its answer", nc_lines("- An empty", nc_field("empty", "0")),
+      ["- An empty-string set notifies: no."])
+check("notify check: a silent first set and changed value, both named",
+      nc_lines("A.6", nc_field("set", "0"), nc_field("change", "0")),
+      ["A.6's change signal: kKindsChangedNotification is needed, as a set fired no notify (set, change)."])
+check("notify check: a silent delete is an answer, not a need: a writer never deletes",
+      (nc_lines("- A delete", nc_field("delete", "0")), nc_lines("A.6", nc_field("delete", "0"))),
+      (["- A delete notifies: no."], [NC_ENOUGH]))
+check("notify check: a notify only after the two hops is late",
+      (nc_lines("- A first", nc_field("set", "0"), nc_field("late", "1,0,0,0,0")),
+       nc_rows(nc_field("set", "0"), nc_field("late", "1,0,0,0,0"))[0],
+       nc_lines("A.6", nc_field("set", "0"), nc_field("late", "1,0,0,0,0"))),
+      (["- A first set notifies: late."], '| set "a", the first set | late | 0 | 0 | 1 |',
+       ["A.6's change signal: the notify is enough, every set fired one, but set only after two main-queue hops."]))
+check("notify check: callbacks inside the call", nc_rows(nc_field("sync", "1,1,1,1,1"))[2],
+      '| set "", the empty string | yes | 1 | 1 | 0 |')
+check("notify check: another thread", nc_lines("- The callback's", nc_field("thread", "other")),
+      ["- The callback's thread: another thread, never main."])
+check("notify check: both", nc_lines("- The callback's", nc_field("thread", "mixed")),
+      ["- The callback's thread: the main thread for some, another thread for others."])
+silent = [nc_field(field, "0") for field in ("set", "change", "empty", "after_empty", "delete")] + [nc_field("thread", "none")]
+check("notify check: no callback at all", (nc_lines("- The callback's", *silent), nc_lines("A.6", *silent), nc_ok(*silent)),
+      (["- The callback's thread: none, no callback came."],
+       ["A.6's change signal: kKindsChangedNotification is needed, as a set fired no notify (set, change, empty, after_empty)."],
+       True))
+check("notify check: a callback in the tail says a no may be late", nc_lines("A callback", nc_field("tail", "1")),
+      ["A callback came later than 250 ms after its write, so a \"no\" above may be a late one."])
+check("notify check: a key from an earlier launch is said, and fails nothing",
+      (nc_lines("The key was", nc_field("pre", "1")), nc_ok(nc_field("pre", "1"))),
+      (["The key was there from an earlier launch, and was deleted before the notify went on."], True))
+cut = (nc_field("status", "error"), nc_field("where", "change"), nc_field("change", "-"), nc_field("empty", "-"),
+       nc_field("after_empty", "-"), nc_field("delete", "-"), nc_field("sync", "0,-,-,-,-"), nc_field("late", "0,-,-,-,-"))
+check("notify check: an error at a write isn't clean", nc_ok(*cut), False)
+check("notify check: the writes after it didn't run", nc_rows(*cut)[1:3], [
+    '| set "b", a changed value | not run | - | - | - |', '| set "", the empty string | not run | - | - | - |'])
+check("notify check: and A.6 has no answer", nc_lines("A.6", *cut) + nc_lines("- the", *cut), [
+    "A.6's change signal: no answer, as the check didn't finish clean:", "- the check ended error at change."])
+for what, change, problem in (
+        ("writes off main", pf_field("trial_begin", "on_main", "0"), "the writes weren't made on the main thread"),
+        ("a read back other than written", nc_field("readback", "empty"), "a write didn't read back as written: empty"),
+        ("the key left after its delete", nc_field("left", "1"),
+         "the key was still there after its delete; the clean-up deleted it"),
+        ("the key not gone", nc_field("gone", "0"), "the key jl.probe.notify_check is still in the run copy's store"),
+        ("the notify kept", nc_field("released", "0"), "the notify wasn't released"),
+        ("a guard stop", edit_file("events-1.tsv", lambda lines: lines + ["# guard\t1300000000\tstopped at=arm"]),
+         "the playback guard stopped playback in the sandbox (K2)")):
+    check("notify check: %s isn't clean" % what, (nc_ok(change), nc_lines("- " + problem[:6], change)),
+          (False, ["- %s." % problem]))
+no_line = edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# notify_check\t")])
+check("notify check: no line, no answer", (nc_ok(no_line), nc_lines("No answer", no_line)),
+      (False, ["No answer: no \"# notify_check\" line: the trial didn't run, or the probe build is older than it."]))
+
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, NC_OK)
+    shutil.copytree(os.path.join(FIXTURES, NC_OK), copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--notify-check", copied], stdout=subprocess.PIPE, text=True)
+    check("notify check: the command exits 0 and prints the report", (done.returncode, done.stdout),
+          (0, report.notify_check_report(copied)[0]))
+    nc_field("gone", "0")(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--notify-check", copied], stdout=subprocess.PIPE, text=True)
+    check("notify check: and 2 when it didn't finish clean", done.returncode, 2)
+
+
+# The kinds trial (A2a, A2b's K5): kindsok's pair passes; each case is a copy of it with something changed.
+KD_MAIN = "kindsok.kinds.r1.app.a1"
+KD_SEARCH = "kindsok.kinds_search.r1.app.a1"
+KD_K1 = "K1: an unmarked playlist is Main, in List, with no kind key or owner key read"
+KD_K23 = ("K2, K3: a mark switches the shown playlist to Rows and its removal back to List, through the settings path")
+KD_D177 = "K2, K3: each switch kept its anchor track where it was on screen (D177)"
+KD_BACK = "K3: the round trip came back to K1's top"
+KD_K4 = ("K4: every switch between marked B and unmarked A and C drew only the target's style, with one derive in its "
+         "open")
+KD_K6 = ("K6: the menu's preview of List on linked B, closed with no choice, came back to Rows with nothing written (C1)")
+KD_K5 = ("K5: the menu on linked B stored Medium Tiles in linked_display_style and grid_tile_size, not display_style, and "
+         "Same as Playlists -1 alone, B following Main")
+KD_K7 = "K7: a track added and C marked in one turn: no adopt, one style change, no post inside the open (I1)"
+KD_K8 = ("K8: with the welcome sheet's look up, B showed Rows from the switch on, and the Main panel kept the look for Done "
+         "and reverted it for Skip (I2)")
+KD_RAN = "The trial ran every step and left no scratch playlist"
+KD_STYLES = "Every step settled with each panel in the style it should show"
+KD_INSIDE = "No notification was posted from inside an open (I1)"
+KD_WRITES = "No step wrote a style, kind style or suite key to the store"
+KD_K11 = "K11: launched with Browsing on and the Browser active, each panel's first draw was in its style"
+KD_K9 = ("K9: the classic panel switched away from the Browser and back is in List, then Rows, the jl_style=list one in "
+         "List, the embedded Browser in Rows; one derive in each switching panel's open")
+KD_K10 = "K10: Browsing off showed the Browser in Main's style, on again in the search view's (I7)"
+KD_IDLE = "The quit's count saw Browsing on and owner reads"
+
+
+def kd_verdict(main_changes=(), search_changes=()):
+    with tempfile.TemporaryDirectory() as folder:
+        main = os.path.join(folder, KD_MAIN)
+        search = os.path.join(folder, KD_SEARCH)
+        shutil.copytree(os.path.join(FIXTURES, KD_MAIN), main)
+        shutil.copytree(os.path.join(FIXTURES, KD_SEARCH), search)
+        for change in main_changes:
+            change(main)
+        for change in search_changes:
+            change(search)
+        return report.kinds_verdict(main, search)
+
+
+def kd_step(name, field, value):
+    return pf_field("kinds_step", field, value, "name=%s " % name)
+
+
+def kd_fails(*names, variant="main"):
+    return "fail: " + "; ".join("%s: %s" % (variant, name) for name in names)
+
+
+check("kinds: kindsok's pair passes", kd_verdict(), "pass")
+check("kinds: the main launch's checks", [what for what, _, _ in report.kinds_checks(
+    report.verdict_launch(os.path.join(FIXTURES, KD_MAIN)))],
+      [KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K1, KD_K23, KD_D177, KD_BACK, KD_K4, KD_K6, KD_K5, KD_K7, KD_K8])
+check("kinds: the search launch's checks", [what for what, _, _ in report.kinds_checks(
+    report.verdict_launch(os.path.join(FIXTURES, KD_SEARCH)))],
+      [KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K11, KD_K9, KD_K10, KD_IDLE])
+check("kinds: K1 with a style key read", kd_verdict([kd_step("k1", "style_reads", "1")]), kd_fails(KD_K1))
+check("kinds: K2 through an adopt", kd_verdict([kd_step("k2", "adopts", "1")]), kd_fails(KD_K23))
+check("kinds: K2's anchor moved", kd_verdict([kd_step("k2", "anchor_y_after", "430.00")]), kd_fails(KD_D177))
+check("kinds: K2 with no anchor", kd_verdict([kd_step("k2", "anchor_index", "-1")]), kd_fails(KD_D177))
+check("kinds: K3 back elsewhere", kd_verdict([kd_step("k3", "top_index", "1001")]), kd_fails(KD_BACK))
+check("kinds: a switch drew its target in the old style", kd_verdict([kd_step("k4_ab", "wrong_target", "1")]),
+      kd_fails(KD_K4))
+check("kinds: a switch drew the outgoing rows in the new style", kd_verdict([kd_step("k4_cb", "wrong_old", "2")]),
+      kd_fails(KD_K4))
+check("kinds: a switch derived twice outside its open and any landing", kd_verdict([kd_step("k4_bc", "applies", "2")]),
+      kd_fails(KD_K4))
+check("kinds: a switch derived twice in its open",
+      kd_verdict([kd_step("k4_bc", "applies", "2"), kd_step("k4_bc", "open_applies", "2")]), kd_fails(KD_K4))
+check("kinds: a switch whose derive was a landing's, none in the open",
+      kd_verdict([kd_step("k4_bc", "open_applies", "0"), kd_step("k4_bc", "land_applies", "1")]), kd_fails(KD_K4))
+check("kinds: a switch with no open", kd_verdict([kd_step("k4_ab", "opens", "0")]), kd_fails(KD_K4))
+check("kinds: a switch with a landing's derive after its open passes",
+      kd_verdict([kd_step("k4_ab", "applies", "2"), kd_step("k4_ab", "land_applies", "1")]), "pass")
+check("kinds: a line with no opens count", kd_verdict([pf_field("kinds_step", "opens", "-", "name=k4_ba ")]),
+      kd_fails(KD_K4))
+check("kinds: the same-style switch adopted", kd_verdict([kd_step("k4_ac", "adopts_applied", "1")]), kd_fails(KD_K4))
+check("kinds: K6's revert landed in List", kd_verdict([kd_step("k6_revert", "style", "list")]),
+      kd_fails(KD_STYLES, KD_K6))
+check("kinds: K6 wrote a key", kd_verdict([kd_step("k6_revert", "config_writes", "1")]), kd_fails(KD_K6))
+check("kinds: a switch wrote display_style",
+      kd_verdict([kd_step("k4_ab", "keys_written", "anchors:1,display_style:1")]), kd_fails(KD_WRITES))
+check("kinds: a step wrote a kind style key",
+      kd_verdict([kd_step("k2", "keys_written", "linked_display_style:1")]), kd_fails(KD_WRITES))
+check("kinds: a step wrote the marks key",
+      kd_verdict(search_changes=[kd_step("k10_on", "keys_written", "jl.playlist.kinds:1")]),
+      kd_fails(KD_WRITES, variant="search"))
+check("kinds: or an unknown suite key",
+      kd_verdict(search_changes=[kd_step("k9_back", "keys_written", "anchors:4,jl_other:1")]),
+      kd_fails(KD_WRITES, variant="search"))
+check("kinds: anchors and other SimPlaylist keys are allowed",
+      kd_verdict([kd_step("k1", "keys_written", "anchors:2,columns:1,group_presets:1")]), "pass")
+check("kinds: a line with no keys_written", kd_verdict([edit_file("events-1.tsv", lambda lines: [
+    " ".join(w for w in l.split(" ") if not w.startswith("keys_written=")) if "name=k1 " in l and
+    l.startswith("# kinds_step\t") else l for l in lines])]), kd_fails(KD_WRITES))
+check("kinds: K5's choice also wrote display_style",
+      kd_verdict([kd_step("k5_grid", "keys_written", "linked_display_style:1,grid_tile_size:1,display_style:1")]),
+      kd_fails(KD_WRITES, KD_K5))
+check("kinds: K5's choice without its option",
+      kd_verdict([kd_step("k5_grid", "keys_written", "linked_display_style:1")]), kd_fails(KD_K5))
+check("kinds: K5's choice wrote the search view's key",
+      kd_verdict([kd_step("k5_grid", "keys_written", "search_display_style:1,grid_tile_size:1")]),
+      kd_fails(KD_WRITES, KD_K5))
+check("kinds: K5's anchors are allowed",
+      kd_verdict([kd_step("k5_grid", "keys_written", "anchors:1,linked_display_style:1,grid_tile_size:1")]), "pass")
+check("kinds: K5's preview wrote", kd_verdict([kd_step("k5_same_preview", "keys_written", "linked_display_style:1")]),
+      kd_fails(KD_WRITES, KD_K5))
+check("kinds: K5's Same as Playlists left B pinned", kd_verdict([kd_step("k5_same", "pin", "kind")]), kd_fails(KD_K5))
+check("kinds: K5's choice moved the Main panel",
+      kd_verdict([kd_step("k5_grid", "other_style", "grid")]), kd_fails(KD_STYLES, KD_K5))
+check("kinds: K5's restore left B in Grid", kd_verdict([kd_step("k5_restore", "style", "grid")]),
+      kd_fails(KD_STYLES, KD_K5))
+check("kinds: a K5 step missing", kd_verdict([pf_drop("name=k5_same ")]),
+      kd_fails(KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K5))
+check("kinds: K7's refresh open adopted", kd_verdict([kd_step("k7", "adopts", "1")]), kd_fails(KD_K7))
+check("kinds: K7 changed style twice", kd_verdict([kd_step("k7", "transitions", "2")]), kd_fails(KD_K7))
+check("kinds: a post inside an open", kd_verdict([kd_step("k7", "posts_in_open", "1")]), kd_fails(KD_INSIDE, KD_K7))
+check("kinds: K8's Main panel lost Done's look", kd_verdict([kd_step("k8_done_end", "other_style", "list")]),
+      kd_fails(KD_STYLES, KD_K8))
+check("kinds: K8's switch kept the welcome session", kd_verdict([kd_step("k8_skip_switch", "welcome", "1")]),
+      kd_fails(KD_K8))
+check("kinds: a step that timed out", kd_verdict([kd_step("visit_b", "settle", "timeout")]), kd_fails(KD_STYLES))
+check("kinds: an error at a step", kd_verdict([pf_field("trial_end", "status", "error")]), kd_fails(KD_RAN))
+check("kinds: a scratch playlist left", kd_verdict([pf_field("trial_end", "left", "1")]), kd_fails(KD_RAN))
+check("kinds: a step missing", kd_verdict([pf_drop("name=k3 ")]),
+      kd_fails(KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K23, KD_D177, KD_BACK))
+check("kinds: K11's classic panel drew List first",
+      kd_verdict(search_changes=[pf_field("kinds_first_draw", "style", "list", "panel=follow ")]),
+      kd_fails(KD_K11, variant="search"))
+check("kinds: K11's classic panel drew another playlist first",
+      kd_verdict(search_changes=[pf_field("kinds_first_draw", "playlist", "other", "panel=follow ")]),
+      kd_fails(KD_K11, variant="search"))
+check("kinds: K11's embedded Browser showed a playlist",
+      kd_verdict(search_changes=[pf_field("kinds_first_draw", "playlist", "browser", "panel=browser ")]),
+      kd_fails(KD_K11, variant="search"))
+check("kinds: K11 with no first draw line",
+      kd_verdict(search_changes=[pf_drop("panel=browser playlist=none")]), kd_fails(KD_K11, variant="search"))
+check("kinds: K9's Browser in Main's style",
+      kd_verdict(search_changes=[kd_step("k9_back", "kind", "main")]), kd_fails(KD_K9, variant="search"))
+check("kinds: K9's way back derived twice in an open",
+      kd_verdict(search_changes=[kd_step("k9_back", "open_applies", "3"), kd_step("k9_back", "applies", "5")]),
+      kd_fails(KD_K9, variant="search"))
+check("kinds: K9's way back with one panel's open",
+      kd_verdict(search_changes=[kd_step("k9_back", "opens", "1")]), kd_fails(KD_K9, variant="search"))
+check("kinds: K9's way away kept Rows",
+      kd_verdict(search_changes=[kd_step("k9_away", "adopts_applied", "0")]), kd_fails(KD_K9, variant="search"))
+check("kinds: K9 away to another playlist",
+      kd_verdict(search_changes=[kd_step("k9_away", "playlist", "f10k")]), kd_fails(KD_K9, variant="search"))
+check("kinds: K9's embedded Browser in List",
+      kd_verdict(search_changes=[kd_step("k10_off", "browser_style", "list")]), kd_fails(KD_K9, variant="search"))
+check("kinds: K10 off kept the search view's style",
+      kd_verdict(search_changes=[kd_step("k10_off", "style", "rows")]), kd_fails(KD_STYLES, KD_K10, variant="search"))
+check("kinds: two launches of the same variant", kd_verdict(search_changes=[
+    edit_file("events-1.tsv", lambda lines: [l.replace("variant=search", "variant=main") for l in lines])]),
+      "fail: %s: no kinds trial of the search variant" % KD_SEARCH)
+with tempfile.TemporaryDirectory() as folder:
+    for name in (KD_MAIN, KD_SEARCH):
+        shutil.copytree(os.path.join(FIXTURES, name), os.path.join(folder, name))
+    pair = [os.path.join(folder, KD_MAIN), os.path.join(folder, KD_SEARCH)]
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--kinds-verdict"] + pair, stdout=subprocess.PIPE, text=True)
+    check("kinds: the command exits 0 on a pass", (done.returncode, done.stdout), (0, "pass\n"))
+    kd_step("k7", "adopts", "1")(pair[0])
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--kinds-verdict"] + pair, stdout=subprocess.PIPE, text=True)
+    check("kinds: and 2 on a fail", (done.returncode, done.stdout), (2, kd_fails(KD_K7) + "\n"))
+    lines = report.kinds_lines([report.verdict_launch(path) for path in pair])
+    check("kinds: the label report's section, K7's row failed", (lines[0], [l.split(" | ")[0] for l in lines if " | FAIL | " in l]),
+          ("## Kinds", ["| " + KD_K7]))
+
+
+def kd_idle(fields, trials=()):
+    launch = report.Launch("idle.cold-10k.r1.app.a1", "cold-10k", 1, "app", 1, FIXTURES)
+    launch.kinds_idle = report.key_values(fields) if fields is not None else None
+    for kind in trials:
+        trial = report.Trial(0)
+        trial.fields = {"kind": kind}
+        launch.trials.append(trial)
+    return report.kinds_idle_flags([launch])
+
+
+KD_CLASSIC = ("key_reads=12 style_reads=0 owner_reads=0 posts=0 linked_most=0 browsing_seen=0 search_resolved=0 "
+              "linked_resolved=0 adopts=0 adopts_applied=0")
+check("kinds idle: a classic launch that read the marks key only says nothing", kd_idle(KD_CLASSIC), [])
+check("kinds idle: one that read a style key is flagged", kd_idle(KD_CLASSIC.replace("style_reads=0", "style_reads=2")),
+      ["cold-10k r1 app: a classic launch read kind keys: style_reads=2 owner_reads=0 (A.8 wants 0 and 0)"])
+check("kinds idle: or an owner key", kd_idle(KD_CLASSIC.replace("owner_reads=0", "owner_reads=1")),
+      ["cold-10k r1 app: a classic launch read kind keys: style_reads=0 owner_reads=1 (A.8 wants 0 and 0)"])
+check("kinds idle: a launch that read a mark isn't classic",
+      kd_idle(KD_CLASSIC.replace("linked_most=0", "linked_most=1").replace("style_reads=0", "style_reads=2")), [])
+check("kinds idle: nor one with Browsing on",
+      kd_idle(KD_CLASSIC.replace("browsing_seen=0", "browsing_seen=1").replace("owner_reads=0", "owner_reads=3")), [])
+check("kinds idle: nor one that resolved a search view",
+      kd_idle(KD_CLASSIC.replace("search_resolved=0", "search_resolved=1").replace("style_reads=0", "style_reads=1")), [])
+check("kinds idle: a kinds launch is the trial's to judge",
+      kd_idle(KD_CLASSIC.replace("style_reads=0", "style_reads=2"), ["kinds"]), [])
+check("kinds idle: no line says nothing", kd_idle(None), [])
+
+
+# The File Info trial (B1): fileinfook passes; each case is a copy of it with something changed.
+FI_OK = "fileinfook.fileinfo.r1.app.a1"
+FI_RAN = "The trial found the File Info panel, ran every step and put the fixture back"
+FI_SHOWN = ("Every step showed the track B.2 picks: the focus when selected, else the first selected, else the playing "
+            "track, else none")
+FI_DATA = "Each track's tags, technical info and location match what the metadb holds for it"
+FI_SEL = "The panel left the selection and the focus as each step set them"
+FI_RENDERS = "One render per change, none for the same track or a display hook's refresh, one for all 10,000 (B.5)"
+
+
+def fi_verdict(*changes):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, FI_OK)
+        shutil.copytree(os.path.join(FIXTURES, FI_OK), copied)
+        for change in changes:
+            change(copied)
+        return report.fileinfo_verdict(copied)
+
+
+def fi_step(name, field, value):
+    return pf_field("fileinfo_step", field, value, "name=%s " % name)
+
+
+def fi_fails(*names):
+    return "fail: " + "; ".join(names)
+
+
+check("file info: fileinfook passes", fi_verdict(), "pass")
+check("file info: its checks", [what for what, _, _ in report.fileinfo_checks(
+    report.verdict_launch(os.path.join(FIXTURES, FI_OK)))], [FI_RAN, FI_SHOWN, FI_DATA, FI_SEL, FI_RENDERS])
+check("file info: a launch with no fileinfo trial", report.fileinfo_verdict(os.path.join(FIXTURES, KD_MAIN)),
+      "fail: A File Info trial ran")
+check("file info: no element in the layout", fi_verdict(pf_field("trial_begin", "element", "0")), fi_fails(FI_RAN))
+check("file info: two watches for one panel", fi_verdict(pf_field("trial_begin", "watches", "2")), fi_fails(FI_RAN))
+check("file info: the panel's callbacks gone", fi_verdict(pf_field("trial_begin", "attached", "0")), fi_fails(FI_RAN))
+check("file info: the fixture not put back", fi_verdict(pf_field("trial_end", "restored", "0")), fi_fails(FI_RAN))
+check("file info: the trial timed out", fi_verdict(pf_field("trial_end", "status", "timeout")), fi_fails(FI_RAN))
+check("file info: the guard stopped playback", fi_verdict(pf_field("trial_end", "guard_stops", "1")), fi_fails(FI_RAN))
+check("file info: a step missing fails every check", fi_verdict(pf_drop("name=refresh ")),
+      fi_fails(FI_RAN, FI_SHOWN, FI_DATA, FI_SEL, FI_RENDERS))
+check("file info: a step that didn't settle", fi_verdict(fi_step("one", "settle", "timeout")), fi_fails(FI_SHOWN))
+check("file info: the panel hidden", fi_verdict(fi_step("one", "showing", "0")), fi_fails(FI_SHOWN))
+check("file info: another track than the playlist's", fi_verdict(fi_step("three_focus_in", "same_track", "0")),
+      fi_fails(FI_SHOWN))
+check("file info: the first selected for a selected focus", fi_verdict(fi_step("three_focus_in", "shown_index", "0")),
+      fi_fails(FI_SHOWN))
+check("file info: the playing track shown with a selection", fi_verdict(fi_step("one", "source", "playing")),
+      fi_fails(FI_SHOWN))
+check("file info: a track shown with nothing selected or playing", fi_verdict(fi_step("none", "source", "selection")),
+      fi_fails(FI_SHOWN))
+check("file info: a count other than the selection's", fi_verdict(fi_step("all", "count", "9999")), fi_fails(FI_SHOWN))
+check("file info: a caption other than the place's", fi_verdict(fi_step("same_track", "caption", "Selected:_1_of_3")),
+      fi_fails(FI_SHOWN))
+check("file info: fewer tags than the metadb's", fi_verdict(fi_step("one", "meta_fields", "11")), fi_fails(FI_DATA))
+check("file info: a tag without its row", fi_verdict(fi_step("one", "meta", "11")), fi_fails(FI_DATA))
+check("file info: info fields other than the metadb's", fi_verdict(fi_step("one", "info_fields", "9")),
+      fi_fails(FI_DATA))
+check("file info: an info field without its row", fi_verdict(fi_step("one", "info", "9")), fi_fails(FI_DATA))
+check("file info: not loaded when the metadb has it", fi_verdict(fi_step("one", "loaded", "0")), fi_fails(FI_DATA))
+check("file info: Show in Finder off for a file", fi_verdict(fi_step("one", "path_ok", "0")), fi_fails(FI_DATA))
+check("file info: a file with its path alone", fi_verdict(fi_step("one", "loc", "1")), fi_fails(FI_DATA))
+check("file info: nothing shown is no data to check", fi_verdict(fi_step("none", "want_meta", "3")), "pass")
+check("file info: the selection changed", fi_verdict(fi_step("all", "sel_kept", "0")), fi_fails(FI_SEL))
+check("file info: two renders for one change", fi_verdict(fi_step("one", "renders", "2")), fi_fails(FI_RENDERS))
+check("file info: a render for the same track", fi_verdict(fi_step("same_track", "renders", "1")), fi_fails(FI_RENDERS))
+check("file info: no render for the 10,000", fi_verdict(fi_step("all", "renders", "0")), fi_fails(FI_RENDERS))
+check("file info: a render for a display hook's refresh", fi_verdict(fi_step("refresh", "renders", "1")),
+      fi_fails(FI_RENDERS))
+check("file info: an event for a display hook's refresh", fi_verdict(fi_step("refresh", "events", "1")),
+      fi_fails(FI_RENDERS))
+check("file info: a step with no renders count", fi_verdict(fi_step("one", "renders", "-")), fi_fails(FI_RENDERS))
+FI_TRIAL = ST_PROBE_ALL[ST_PROBE_ALL.index('// --- Trial kind "fileinfo"'):ST_PROBE_ALL.index("void runFileInfoTrial(")]
+FI_TABLE = FI_TRIAL[FI_TRIAL.index("&fileInfoSteps()"):FI_TRIAL.index("return steps;")]
+check("file info: the probe's steps are the report's, in order", tuple(re.findall(r'\{"([a-z_]+)"', FI_TABLE)),
+      report.FILEINFO_STEPS)
+check_true("file info: the probe dispatches the kind", '[name isEqualToString:@"fileinfo"]' in ST_PROBE_ALL)
+fi_launch = report.verdict_launch(os.path.join(FIXTURES, FI_OK))
+fi_report = report.fileinfo_lines([fi_launch])
+check("file info: the label report's section", (fi_report[0], sum(1 for line in fi_report if "| pass |" in line)),
+      ("## File Info", 5))
+check("file info: no section without the trial", report.fileinfo_lines(
+    [report.verdict_launch(os.path.join(FIXTURES, KD_MAIN))]), [])
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, FI_OK)
+    shutil.copytree(os.path.join(FIXTURES, FI_OK), copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--fileinfo-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("file info: the command exits 0 and prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    fi_step("same_track", "renders", "1")(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--fileinfo-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("file info: and 2 on a fail", (done.returncode, done.stdout), (2, fi_fails(FI_RENDERS) + "\n"))
+
+# The tag editing trial (S47). Tests/fake_tag_edit.py makes a launch's folder from the generator's own fixture and copies, with
+# the edits in the files and the probe's lines; each case is that launch with something changed.
+te_spec = importlib.util.spec_from_file_location("fake_tag_edit", os.path.join(HERE, "fake_tag_edit.py"))
+te_fake = importlib.util.module_from_spec(te_spec)
+te_spec.loader.exec_module(te_fake)
+te_make = te_fake.fixture
+TE_NAME = "teok.tag_edit.r1.app.a1"
+TE_FILES = te_make.fixture_files()
+
+
+def te_launch(root, losing=None):
+    folder, fixture = os.path.join(root, "out", TE_NAME), os.path.join(root, "fixtures", "tag-edit")
+    os.makedirs(folder)
+    te_make.make_fixture(fixture, TE_FILES)
+    trial = te_make.make_copies(root, fixture, TE_FILES, folder)
+    with open(os.path.join(folder, "plan.json"), "w", encoding="utf-8") as f:
+        json.dump({"trials": [trial]}, f)
+    lines = ["# spl_probe\t1", "# main_thread\t1", "t_ns\tevent\tthread\ta\tb\tc"] + te_fake.run(trial, 0, 2000000, losing)
+    with open(os.path.join(folder, "events-1.tsv"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    with open(os.path.join(folder, "measure.done"), "w", encoding="utf-8") as f:
+        f.write("manifest=clean\nvolume_bookmarks=0\ncensus=untouched\n")
+    return folder
+
+
+def te_verdict(*changes, losing=None):
+    with tempfile.TemporaryDirectory() as root:
+        folder = te_launch(os.path.realpath(root), losing)
+        for change in changes:
+            change(folder)
+        return report.tag_edit_verdict(folder)
+
+
+def te_line(case, field, value):
+    return pf_field("tag_edit", field, value, "case=%s " % case)
+
+
+def te_bytes(name, edit):
+    def change(folder):
+        path = os.path.join(folder, name)
+        with open(path, "rb") as f:
+            data = f.read()
+        with open(path, "wb") as f:
+            f.write(edit(data))
+    return change
+
+
+def te_plan(edit):
+    def change(folder):
+        path = os.path.join(folder, "plan.json")
+        with open(path, encoding="utf-8") as f:
+            plan = json.load(f)
+        edit(plan["trials"][0]["cases"])
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+    return change
+
+
+def te_touch(folder):
+    os.utime(os.path.join(folder, "tags", "list_unchanged", "full.flac"), ns=(1, 1))
+
+
+def te_new_file(folder):
+    with open(os.path.join(folder, "tags", "list_title", "full.flac.tmp"), "wb") as f:
+        f.write(b"x")
+
+
+def te_fixture_changed(folder):
+    te_bytes(os.path.join("..", "..", "fixtures", "tag-edit", "bare.mp3"), lambda d: d + b"x")(folder)
+
+
+def te_fails(*names):
+    return "fail: " + "; ".join(names)
+
+
+check("tag editing: the fake launch passes", te_verdict(), "pass")
+with tempfile.TemporaryDirectory() as root:
+    te_ok = te_launch(os.path.realpath(root))
+    te_checks, te_notes = report.tag_edit_checks(report.verdict_launch(te_ok))
+    check("tag editing: its checks", [what for what, _, _ in te_checks],
+          [report.TE_RAN, report.TE_PLAN, report.TE_OPENED, report.TE_ENDED, report.TE_WRITER, report.TE_WRITTEN,
+           report.TE_UNTOUCHED, report.TE_STRAY, report.TE_LAUNCH])
+    check("tag editing: a case a file, all accounted for", len(te_notes),
+          len(te_make.trial_cases()) - sum(c.get("direct") == "link" for c in te_make.trial_cases()))
+    check("tag editing: the evidence names the MP3's frame", te_notes["list_bpm_mp3"], "as asked, in TBPM")
+    check("tag editing: a key under both names, both", te_notes["rows_key_both_mp3"], "as asked, in TKEY+TXXX:INITIALKEY")
+    te_taken = report.verdict_launch(te_ok)
+    te_taken.done = {"manifest": "clean", "volume_bookmarks": "0"}
+    te_report = report.tag_edit_lines([te_taken])
+    check("tag editing: the label report's section", (te_report[0], sum(1 for line in te_report if "| pass |" in line)),
+          ("## Tag editing", 9))
+    check("tag editing: with every case in it", sum(1 for line in te_report if re.match(r"\| (list|rows|direct)_", line)),
+          len(te_make.trial_cases()))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--tag-edit-verdict", te_ok], stdout=subprocess.PIPE, text=True)
+    check("tag editing: the command exits 0 and prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    te_line("list_title", "popup", "1")(te_ok)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--tag-edit-verdict", te_ok], stdout=subprocess.PIPE, text=True)
+    check("tag editing: and 2 on a fail", (done.returncode, done.stdout), (2, te_fails(report.TE_ENDED) + "\n"))
+check("tag editing: a launch with no such trial", report.tag_edit_verdict(os.path.join(FIXTURES, FI_OK)), te_fails(report.TE_RAN))
+check("tag editing: no section without the trial", report.tag_edit_lines([fi_launch]), [])
+
+# The files: what the lines can't say.
+for te_case in ("list_title", "rows_bpm_mp3", "direct_write"):
+    check("tag editing: another field lost, " + te_case, te_verdict(losing=te_case), te_fails(report.TE_WRITTEN))
+te_flac, te_mp3 = "tags/list_title/full.flac", "tags/list_bpm_mp3/full.mp3"
+for te_what, te_name, te_edit in (
+        ("the second of two values lost", te_flac, lambda d: d.replace(b"GENRE=Genre Two", b"XENRE=Genre Two")),
+        ("a character of the long field changed", te_flac, lambda d: d.replace(b"line 02000", b"line 02O00")),
+        ("the audio changed", te_flac, lambda d: d[:-1] + b"\x01"),
+        ("the picture changed", te_flac, lambda d: d.replace(b"IHDR", b"IHDX")),
+        ("cut short", te_flac, lambda d: d[:500]),
+        ("the edited field with another value", te_flac, lambda d: d.replace(b"New Title", b"Nev Title")),
+        ("an ID3v1 tag put after an MP3's audio", te_mp3, lambda d: d + b"TAG" + b"\0" * 125),
+        ("an MP3's custom field renamed", te_mp3, lambda d: d.replace(b"FIXTURE MARK", b"FIXTURE MARX")),
+        ("an MP3's key left in TKEY and added under the FLAC name", "tags/list_key_mp3/full.mp3",
+         lambda d: te_make.mp3_bytes(te_make.MP3_TAGS + [("INITIALKEY", ["9A"])], True)),
+        ("an MP3's key written under the FLAC name alone", "tags/rows_key_new_mp3/bare.mp3",
+         lambda d: te_make.mp3_bytes(te_make.BARE_TAGS + [("INITIALKEY", ["9A"])], False)),
+        ("one of a key's two names left behind", "tags/list_key_both_mp3/keys.mp3",
+         lambda d: te_make.mp3_bytes([(n, ["9A"] if n == "INITIAL KEY" else v) for n, v in te_make.TAGS["keys.mp3"]], True)),
+        ("an MP3's track total lost", te_mp3, lambda d: d.replace(b"3/12", b"3/13"))):
+    check("tag editing: " + te_what, te_verdict(te_bytes(te_name, te_edit)), te_fails(report.TE_WRITTEN))
+check("tag editing: another program's title under an edit",
+      te_verdict(te_bytes("tags/list_changed/full.flac", lambda d: d.replace(b"Altered Title", b"My Own Title!"))),
+      te_fails(report.TE_UNTOUCHED))
+check("tag editing: Return with nothing typed wrote the same bytes again", te_verdict(te_touch), te_fails(report.TE_UNTOUCHED))
+check("tag editing: a refused write that came", te_verdict(te_bytes("outside/full.flac", lambda d: d + b"x")),
+      te_fails(report.TE_UNTOUCHED))
+check("tag editing: a file left beside another", te_verdict(te_new_file), te_fails(report.TE_STRAY))
+check("tag editing: the fixture written", te_verdict(te_fixture_changed), te_fails(report.TE_STRAY))
+check("tag editing: no record from before", te_verdict(lambda f: os.unlink(os.path.join(f, "tags-before.json"))),
+      te_fails(report.TE_WRITTEN, report.TE_UNTOUCHED, report.TE_STRAY))
+
+# The lines.
+for te_what, te_change, te_failed in (
+        ("a case with no line", pf_drop("case=rows_date "), (report.TE_RAN, report.TE_OPENED, report.TE_ENDED, report.TE_WRITER)),
+        ("the folder refused", pf_field("trial_begin", "folder", "refused"), (report.TE_RAN,)),
+        ("a guard's stop", pf_field("trial_end", "guard_stops", "1"), (report.TE_RAN,)),
+        ("a cloned playlist active at the end", pf_field("trial_end", "active", "other"), (report.TE_RAN,)),
+        ("a click that wasn't one", te_line("list_title", "waited", "0"), (report.TE_OPENED,)),
+        ("a cue track that opened", te_line("list_cue", "opened", "1"), (report.TE_OPENED,)),
+        ("a provider's field that opened", te_line("rows_provider", "opened", "1"), (report.TE_OPENED,)),
+        ("the row's 03 as the start", te_line("list_track", "start", '"03"'), (report.TE_OPENED,)),
+        ("a file's name as the start", te_line("list_bare_title", "start", '"bare"'), (report.TE_OPENED,)),
+        ("no grey fallback", te_line("list_bare_title", "placeholder", "-"), (report.TE_OPENED,)),
+        ("a field left open", te_line("list_switch", "closed", "0"), (report.TE_ENDED,)),
+        ("4/12 taken", te_line("list_track_total", "kept", "0"), (report.TE_ENDED,)),
+        ("no message for a changed file", te_line("list_changed", "popup", "0"), (report.TE_ENDED,)),
+        ("a message for one already right", te_line("list_already", "popup", "1"), (report.TE_ENDED,)),
+        ("a row not brought up to date", te_line("list_already", "shown_after", '"Fixture%20Title"'), (report.TE_ENDED,)),
+        ("the metadb without the new value", te_line("rows_key", "after", '"8A"'), (report.TE_ENDED,)),
+        ("a console line", te_line("rows_key", "console", '"BPM%20not%20saved"'), (report.TE_ENDED,)),
+        ("a write outside not refused", te_line("direct_outside", "refused", "0"), (report.TE_WRITER,)),
+        ("a stale edit written", te_line("direct_stale", "step", "write"), (report.TE_WRITER,)),
+        ("a write the host failed", te_line("direct_write", "code", "2"), (report.TE_WRITER,)),
+        ("volume bookmarks in the copy", edit_file("measure.done", lambda lines: [l.replace("bookmarks=0", "bookmarks=2") for l in lines]),
+         (report.TE_LAUNCH,))):
+    check("tag editing: " + te_what, te_verdict(te_change), te_fails(*te_failed))
+
+# The plan: a case lost, or one whose expectation turned round, isn't a pass.
+check_true("tag editing: a case the plan lost", report.TE_PLAN in te_verdict(te_plan(lambda cases: cases.pop(0))))
+check_true("tag editing: a write no longer wanted", report.TE_PLAN in te_verdict(te_plan(lambda cases: cases[0].update(want=None))))
+check("tag editing: the plan's fifteen cases, and the later ones", sorted({c["number"] for c in te_make.trial_cases()}),
+      list(range(1, 24)))
+
+te_catalogue = json.loads(te_make.make_trial("/x", "/y", "/z")["custom_columns"])["columns"]
+check("tag editing: each custom column laid out is in the catalogue, or it counts as deleted",
+      sorted({c["id"] for case in te_make.trial_cases() for c in json.loads(case["rows_columns"])["columns"]
+              if c["id"].startswith("custom.")} - {c["id"] for c in te_catalogue}), [])
+with open(os.path.join(HERE, "..", "src", "Core", "TagEditRules.h"), encoding="utf-8") as f:
+    check_true("tag editing: the trial's Key column has the built-in pattern",
+               'kKeyPattern[] = "%s"' % te_make.COLUMNS["INITIAL KEY"][2] in f.read())
+
+# The readers, on what a writer may do that the fixture doesn't.
+te_v23 = b"ID3\x03\x00\x00" + te_make.syncsafe(61) + b"".join(
+    kind + struct.pack(">I", len(data)) + b"\0\0" + data for kind, data in (
+        (b"TIT2", b"\x01\xff\xfeN\0e\0w\0"), (b"TYER", b"\x002004"), (b"TDAT", b"\x000605"))) + b"\0" * 12 + b"audio"
+te_read = report.read_mp3_tags(te_v23)
+check("tag editing: ID3v2.3, UTF-16, a date in two frames, padding", (te_read.fields, te_read.audio),
+      ({"TITLE": ["New"], "DATE": ["2004-05-06"]}, b"audio"))
+check("tag editing: UTF-16 values, each with its mark", report.id3_text(1, b"\xff\xfeA\0\0\0\xff\xfeB\0"), ["A", "B"])
+for te_name, te_data in TE_FILES.items():
+    if te_name in te_make.TAGS:
+        check("tag editing: the fixture's %s reads back as made" % te_name, report.read_tags(te_name, te_data).fields,
+              dict(te_make.TAGS[te_name]))
+
+TE_TRIAL = ST_PROBE_ALL[ST_PROBE_ALL.index('// --- Trial kind "tag_edit"'):ST_PROBE_ALL.index("void runTagEditTrial(")]
+check_true("tag editing: the probe dispatches the kind", '[name isEqualToString:@"tag_edit"]' in ST_PROBE_ALL)
+check("tag editing: the probe knows each way a case ends", [end for end in sorted({c["end"] for c in te_make.trial_cases()} - {"none"})
+                                                           if '"%s"' % end not in TE_TRIAL], [])
+check("tag editing: and each write asked of the writer", [c["direct"] for c in te_make.DIRECT_CASES
+                                                         if '"%s"' % c["direct"] not in TE_TRIAL], [])
+TE_LINE = "".join(re.findall(r'"([^"]*)"', TE_TRIAL[TE_TRIAL.index('note("tag_edit",') + 16:TE_TRIAL.index("(unsigned long)run->index, one.name")]))
+check("tag editing: the fake's line has the probe's fields, in order", re.findall(r"(\w+)=", TE_LINE),
+      [part.split("=")[0] for part in te_fake.run(dict(te_make.make_trial("/x", "/y", "/z"), cases=[
+          dict(te_make.trial_cases()[0], want=None)]), 0, 1)[2].split("\t")[2].split(" ")])
+
+# The tag links trial (S48), as the tag editing one: Tests/fake_tag_links.py makes a passing launch.
+tl_spec = importlib.util.spec_from_file_location("fake_tag_links", os.path.join(HERE, "fake_tag_links.py"))
+tl_fake = importlib.util.module_from_spec(tl_spec)
+tl_spec.loader.exec_module(tl_fake)
+TL_NAME = "tlok.tag_links.r1.app.a1"
+
+
+def tl_launch(root, differs=False):
+    folder = os.path.join(root, "out", TL_NAME)
+    os.makedirs(folder)
+    trial = json.loads(json.dumps(tl_fake.fixture.make_files(root, folder)))
+    with open(os.path.join(folder, "plan.json"), "w", encoding="utf-8") as f:
+        json.dump({"trials": [trial]}, f)
+    lines = ["# spl_probe\t1", "# main_thread\t1", "t_ns\tevent\tthread\ta\tb\tc"] + tl_fake.run(trial, 0, 2000000, differs)
+    with open(os.path.join(folder, "events-1.tsv"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    with open(os.path.join(folder, "measure.done"), "w", encoding="utf-8") as f:
+        f.write("manifest=clean\nvolume_bookmarks=0\ncensus=changed\n")
+    return folder
+
+
+def tl_verdict(*changes, differs=False):
+    with tempfile.TemporaryDirectory() as root:
+        folder = tl_launch(os.path.realpath(root), differs)
+        for change in changes:
+            change(folder)
+        return report.tag_links_verdict(folder)
+
+
+check("tag links: the fake launch passes", tl_verdict(), "pass")
+check("tag links: engines that differ", tl_verdict(differs=True), te_fails(report.TL_SETS))
+for tl_what, tl_change, tl_failed in (
+        ("a case that failed", pf_field("tag_links_case", "ok", "0", "case=menu "), (report.TL_CASES,)),
+        ("a case with no line", pf_drop("case=edited_bpm "), (report.TL_RAN,)),
+        ("a case the plan lost", te_plan(lambda cases: cases.pop(0)), (report.TL_RAN,)),
+        ("a cloned playlist active at the end", pf_field("trial_end", "active", "other"), (report.TL_RAN,)),
+        ("a guard's stop", pf_field("trial_end", "guard_stops", "1"), (report.TL_RAN,)),
+        ("Browsing off", pf_field("trial_begin", "mode", "0"), (report.TL_RAN,)),
+        ("no results for the typing", pf_field("tag_links_typing", "ok", "0", "state=launch "), (report.TL_TYPED,)),
+        ("other tracks once there is a table", pf_field("tag_links_typing", "hits", "599", "state=table "), (report.TL_TYPED,)),
+        ("a reference cut short", pf_field("tag_links_ref", "ok", "0"), (report.TL_REF,)),
+        ("a set not asked for", pf_drop("engine=core what=year "), (report.TL_SETS,)),
+        ("a page at the limit", pf_field("tag_links_rebuilt", "page_ms", "30.00"), ()),
+        ("a page past it", pf_field("tag_links_rebuilt", "page_ms", "30.01"), (report.TL_FAST,)),
+        ("no page", pf_field("tag_links_rebuilt", "page_ms", "-1.00"), (report.TL_FAST,)),
+        ("a search that made the table", pf_field("tag_links_rebuilt", "ok", "0"), (report.TL_FAST,)),
+        ("an edit not in its file", te_bytes("tags/bpm_edit.flac", lambda d: d.replace(b"BPM=702", b"BPM=706")), (report.TL_FILES,)),
+        ("another field lost with it", te_bytes("tags/genre_edit.flac", lambda d: d.replace(b"COMMENT=", b"COMMENX=")), (report.TL_FILES,)),
+        ("a file not to be written", te_bytes("tags/both.mp3", lambda d: d + b"x"), (report.TL_FILES,)),
+        ("a file gone", lambda f: os.unlink(os.path.join(f, "tags", "none.flac")), (report.TL_FILES,)),
+        ("no record from before", lambda f: os.unlink(os.path.join(f, "tags-before.json")), (report.TL_FILES,)),
+        ("volume bookmarks in the copy", edit_file("measure.done", lambda lines: [l.replace("bookmarks=0", "bookmarks=2") for l in lines]),
+         (report.TL_LAUNCH,))):
+    check("tag links: " + tl_what, tl_verdict(tl_change), te_fails(*tl_failed) if tl_failed else "pass")
+check("tag links: a launch with no such trial", report.tag_links_verdict(os.path.join(FIXTURES, FI_OK)), te_fails(report.TL_RAN))
+check("tag links: no section without the trial", report.tag_links_lines([fi_launch]), [])
+with tempfile.TemporaryDirectory() as root:
+    tl_ok = tl_launch(os.path.realpath(root))
+    tl_report = report.tag_links_lines([report.tag_launch(tl_ok)])
+    check("tag links: the label report's section", (tl_report[0], sum(1 for line in tl_report if "| pass |" in line)),
+          ("## Tag links", 8))
+    check_true("tag links: the wait right after the launch, in words",
+               any("those of the whole text 900.0 ms after its last key; 2 of 7" in line for line in tl_report))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--tag-links-verdict", tl_ok], stdout=subprocess.PIPE, text=True)
+    check("tag links: the command exits 0 and prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    pf_field("tag_links_case", "ok", "0")(tl_ok)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--tag-links-verdict", tl_ok], stdout=subprocess.PIPE, text=True)
+    check("tag links: and 2 on a fail", (done.returncode, done.stdout), (2, te_fails(report.TL_CASES) + "\n"))
+check("tag links: the generator's cases are the report's", {c["case"]: c["action"] == "edit" for c in tl_fake.fixture.CASES},
+      {name: field is not None for name, field in report.TAG_LINKS_CASES.items()})
+for tl_name, tl_tags in tl_fake.fixture.FILES.items():
+    check("tag links: %s reads back as made" % tl_name, report.read_tags(tl_name, tl_fake.fixture.file_bytes(tl_name)).fields,
+          dict(tl_tags))
+TL_TRIAL = ST_PROBE_ALL[ST_PROBE_ALL.index('// --- Trial kind "tag_links"'):ST_PROBE_ALL.index("void runTagLinksTrial(")]
+check_true("tag links: the probe dispatches the kind", '[name isEqualToString:@"tag_links"]' in ST_PROBE_ALL)
+check("tag links: the probe knows each action", [action for action in sorted({c["action"] for c in tl_fake.fixture.CASES})
+                                                if 'action == "%s"' % action not in TL_TRIAL], [])
+check("tag links: and asks for each set", [what for what in report.TAG_LINKS_SETS[3:] if 'add("%s"' % what not in TL_TRIAL], [])
+with tempfile.TemporaryDirectory() as root:
+    os.makedirs(os.path.join(root, "out", "x"))
+    tl_trial = tl_fake.fixture.make_files(os.path.realpath(root), os.path.join(os.path.realpath(root), "out", "x"))
+    tl_lines = [line.split("\t") for line in tl_fake.run(tl_trial, 0, 1)]
+for tl_tag in ("trial_begin", "tag_links_files", "tag_links_typing", "tag_links_ref", "tag_links_memory", "tag_links_set",
+               "tag_links_rebuilt", "trial_end"):
+    tl_at = TL_TRIAL.index('note("%s",' % tl_tag) + len('note("%s",' % tl_tag)
+    tl_text = "".join(re.findall(r'"([^"]*)"', TL_TRIAL[tl_at:TL_TRIAL.index("(unsigned long)", tl_at)]))
+    check("tag links: the fake's %s has the probe's fields, in order" % tl_tag,
+          re.findall(r"(\w+)=", next(line[2] for line in tl_lines if line[0] == "# " + tl_tag)), re.findall(r"(\w+)=", tl_text))
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

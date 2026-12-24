@@ -12,7 +12,10 @@
 //  host is only forward-declared here; both .mm files include its header. The binding category
 //  (SimPlaylistController+Binding.mm) sets the band and asks a role panel's target through these too, the header sort
 //  category (SimPlaylistController+HeaderSort.mm, P9-7) keeps its mark here, and the status line's
-//  (SimPlaylistController+Status.mm, p9s-design S5) its draw order and its pill.
+//  (SimPlaylistController+Status.mm, p9s-design S5) its draw order and its pill, and the find category
+//  (SimPlaylistController+Find.mm, H4) its bar and state, and the links category
+//  (SimPlaylistController+Links.mm, K6) its count of the list's changes, and the tag edit category
+//  (SimPlaylistController+TagEdit.mm, S47) its request and the edit it gave out.
 //
 //  Import order matters. SimPlaylistController.mm imports this before its own class extension, and clang lays a
 //  later extension's ivars out first, so these come after the .mm's and are destroyed before them: the session goes
@@ -24,10 +27,14 @@
 
 #import "SimPlaylistController.h"
 #include "../Core/ColumnSort.h"
+#include "../Core/KindStyle.h"
 #include "../Core/PanelHostParams.h"
+#include "../Core/PlaylistFind.h"
+#include "../Core/PlaylistRef.h"
 #include "../Core/RoleBandText.h"
 #include "../Core/RolePanelPlan.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -40,11 +47,14 @@ class SdkPlaylistHost;
 }  // namespace simplaylist
 
 @class SimPlaylistColumnsController;
+@class SimPlaylistFindBar;
 @class SimPlaylistHeaderBar;
 @class SimPlaylistKnobWatcher;
 @class SimPlaylistRoleBand;
 @class SimPlaylistRowProvider;
 @class SimPlaylistStatusPill;
+@class SimPlaylistTagEditRequest;
+@class SimPlaylistTagEditToken;
 
 @interface SimPlaylistController () {
     // The column list, the header bar's delegate, and row formatting.
@@ -77,6 +87,10 @@ class SdkPlaylistHost;
     // controller's _target holds it, set in -initWithParameters: and never changed. _panelRole is which role.
     simplaylist::RoleTarget *_roleTarget;
     simplaylist::PanelRole _panelRole;
+    // What the panel last resolved for the playlist it shows (display-profiles design A.2, A.3; Core/KindStyle.h): its
+    // kind and the style its settings take over display_style, jl_style first. Set in -loadView, by -panelStoredSettings
+    // and by an open's adopt (-adoptStyleForOpen:); the welcome sheet's rule and the probe's "# kind_style" read it.
+    simplaylist::KindPin _kindPin;
     // The band's note after [Save] (W17): the new playlist's name, which the band says as "Saved as ..." until the timer
     // that _bandNoteSerial names clears it 3 s later; empty for none. A later Save's note takes its place and its timer.
     std::string _bandNote;
@@ -90,6 +104,26 @@ class SdkPlaylistHost;
     // nil before and in every panel while no provider has shown a line here.
     uint64_t _statusDrawOrder;
     SimPlaylistStatusPill *_statusPill;
+    // Find in the playlist (H4, SimPlaylistController+Find.h): the bar while open, nil closed; its text, kept across
+    // openings; the matcher and the matches; the playlist the last build read; the build in flight's cancel flag (null
+    // for none) and the generation its result must carry; the debounced rebuild's serial; and whether the next index
+    // brings the current match into view.
+    SimPlaylistFindBar *_findBar;
+    NSString *_findText;
+    simplaylist::find::PlaylistFind _find;
+    std::optional<simplaylist::PlaylistRef> _findBuiltFor;
+    std::shared_ptr<std::atomic<bool>> _findCancel;
+    uint64_t _findGeneration;
+    uint64_t _findRebuildSerial;
+    BOOL _findRevealOnReady;
+    // The links' (K6, SimPlaylistController+Links.h): moves on with each open and each flush that moved the tracks of the
+    // playlist on screen, after which an index no longer names the track that was clicked.
+    uint64_t _linkListSerial;
+    // Tag editing's (S47, SimPlaylistController+TagEdit.h): the request in flight, nil for none, with the serial its answer
+    // must carry; and the last edit's state, which the edit owns. Both hold a track of the host's, let go of at quit.
+    SimPlaylistTagEditRequest *_tagEditRequest;
+    uint64_t _tagEditSerial;
+    __weak SimPlaylistTagEditToken *_tagEditToken;
 }
 
 @end

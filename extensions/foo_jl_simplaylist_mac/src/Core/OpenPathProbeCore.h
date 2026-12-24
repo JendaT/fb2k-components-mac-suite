@@ -19,12 +19,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -1922,6 +1924,712 @@ inline const char *fieldsCompletionName(int32_t completion) {
         case 7: return "clean";
         default: return "-";
     }
+}
+
+// --- The search trial (U1-0, docs/design/2026-11-17-unified-search.md sections 5.2 and 6): what it types, and how its
+// lines name a query. Only a query's length and its pick's number reach the events file: never its text, nor any hash of
+// it, as a hash of a growing prefix gives the text back a character at a time. ---
+
+// K tracks picked by a fixed seed, each one's text taken from one field, and typed as its first kSearchMaxPrefix characters,
+// one more every kSearchKeyMs. Pick i's field is kSearchFields[i % kSearchFieldCount].
+inline constexpr uint32_t kSearchSeed = 0x5eed1210u;
+inline constexpr size_t kSearchPicks = 12;
+inline constexpr size_t kSearchMaxPrefix = 12;
+inline constexpr int64_t kSearchKeyMs = 80;
+inline constexpr const char *kSearchFields[] = {"[%artist%]", "[%album%]", "[%title%]"};
+inline constexpr size_t kSearchFieldCount = sizeof(kSearchFields) / sizeof(kSearchFields[0]);
+// Plan B's chunk: test_multi_ex over this many tracks at a time, the abort looked at between them.
+inline constexpr size_t kSearchPlanBChunk = 4096;
+// A sliced build's: add_tracks over this many tracks a run-loop turn on main (union_sliced), or a step off main (the
+// search_offmain trial).
+inline constexpr size_t kSearchSliceChunk = 4096;
+// How many slices n tracks take, the last one short. None for none.
+inline constexpr size_t searchSliceCount(size_t n, size_t chunk) { return chunk == 0 ? 0 : (n + chunk - 1) / chunk; }
+// The fixed queries, with no user text.
+inline constexpr const char *kSearchSyntaxQueries[] = {"%codec% IS FLAC", "%length_seconds% GREATER 300"};
+inline constexpr size_t kSearchSyntaxCount = sizeof(kSearchSyntaxQueries) / sizeof(kSearchSyntaxQueries[0]);
+// The abort storm: this many searches per corpus, each aborted 1 to 5 ms after it was queued, in turn.
+inline constexpr size_t kSearchAbortSamples = 10;
+inline constexpr int64_t searchAbortDelayMs(size_t sample) { return 1 + (int64_t)(sample % 5); }
+
+// The bare-word check's other form (the design's open question 2): the word in artist, album and title.
+inline std::string searchFieldsQuery(const std::string &word) {
+    return "\"%artist% %album% %title%\" HAS " + word;
+}
+
+// xorshift32: the next state. Never 0 from a state that isn't.
+inline uint32_t searchNextRandom(uint32_t state) {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return state;
+}
+
+// Up to k distinct indexes below count, in the order the seed gives them; every index in order when count is k or less.
+inline std::vector<size_t> searchPicks(size_t count, size_t k, uint32_t seed) {
+    std::vector<size_t> picks;
+    if (count == 0 || k == 0) return picks;
+    if (count <= k) {
+        for (size_t i = 0; i < count; i++) picks.push_back(i);
+        return picks;
+    }
+    std::vector<bool> taken(count, false);
+    uint32_t state = seed != 0 ? seed : 1;
+    while (picks.size() < k) {
+        state = searchNextRandom(state);
+        const size_t index = (size_t)(state % (uint64_t)count);
+        if (taken[index]) continue;
+        taken[index] = true;
+        picks.push_back(index);
+    }
+    return picks;
+}
+
+// A UTF-8 text's length in code points: the bytes that aren't continuation bytes.
+inline size_t searchTextLength(const std::string &text) {
+    size_t length = 0;
+    for (unsigned char c : text) {
+        if ((c & 0xC0) != 0x80) length++;
+    }
+    return length;
+}
+
+inline bool searchIsAsciiSpace(unsigned char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+}
+
+// What the trial types for a text: the text trimmed of ASCII white space at both ends, and its prefixes of 1 to max code
+// points, a prefix ending wherever a code point does. None for a text that is empty once trimmed.
+inline std::vector<std::string> searchPrefixes(const std::string &text, size_t max) {
+    std::vector<std::string> prefixes;
+    size_t begin = 0;
+    size_t end = text.size();
+    while (begin < end && searchIsAsciiSpace((unsigned char)text[begin])) begin++;
+    while (end > begin && searchIsAsciiSpace((unsigned char)text[end - 1])) end--;
+    const std::string trimmed = text.substr(begin, end - begin);
+    for (size_t i = 1; i <= trimmed.size() && prefixes.size() < max; i++) {
+        if (i == trimmed.size() || ((unsigned char)trimmed[i] & 0xC0) != 0x80) prefixes.push_back(trimmed.substr(0, i));
+    }
+    return prefixes;
+}
+
+// The first word of a text, for the bare-word check: the first run of bytes that are neither ASCII white space nor ASCII
+// punctuation, cut to max code points. Bytes from 0x80 up are word bytes, so a word in any script stays whole, and the word
+// never holds a quote, a parenthesis or a percent sign.
+inline std::string searchFirstWord(const std::string &text, size_t max) {
+    const auto isWordByte = [](unsigned char c) { return c >= 0x80 || std::isalnum(c); };
+    size_t begin = 0;
+    while (begin < text.size() && !isWordByte((unsigned char)text[begin])) begin++;
+    size_t end = begin;
+    size_t points = 0;
+    while (end < text.size() && isWordByte((unsigned char)text[end])) {
+        if (((unsigned char)text[end] & 0xC0) != 0x80) {
+            if (points == max) break;
+            points++;
+        }
+        end++;
+    }
+    return text.substr(begin, end - begin);
+}
+
+// The query syntax's words (case aside), which a pick's first word mustn't be: typed alone, "All" or "Not" would be read as
+// syntax, not as text, and the bare-word check would say nothing about bare words.
+inline constexpr const char *kSearchQueryKeywords[] = {
+    "AND", "OR", "NOT", "HAS", "IS", "EQUAL", "GREATER", "LESS", "MISSING", "PRESENT", "ALL", "SORT", "BY", "ASCENDING",
+    "DESCENDING", "DURING", "LAST", "BEFORE", "AFTER", "SINCE", "SECONDS", "MINUTES", "HOURS", "DAYS", "WEEKS", "LIMIT"};
+
+inline bool searchIsQueryKeyword(const std::string &word) {
+    for (const char *keyword : kSearchQueryKeywords) {
+        const size_t length = std::char_traits<char>::length(keyword);
+        if (word.size() != length) continue;
+        bool same = true;
+        for (size_t i = 0; i < length && same; i++) {
+            same = std::toupper((unsigned char)word[i]) == (unsigned char)keyword[i];
+        }
+        if (same) return true;
+    }
+    return false;
+}
+
+// Whether a field's text can be a pick: something to type once trimmed, and a first word that isn't a query keyword.
+inline bool searchPickUsable(const std::string &text) {
+    return !searchPrefixes(text, 1).empty() && !searchIsQueryKeyword(searchFirstWord(text, (size_t)-1));
+}
+
+// The order of the two typing passes: the app-cold launch types the narrowing pass first, the OS-cold one the full pass,
+// so a gain that is only the second pass's warmth shows as a disagreement between the launches.
+inline bool searchNarrowFirst(const std::string &cold) {
+    return cold == "app";
+}
+
+// The median of a few timings: the middle one, or the mean of the middle two. 0 for none.
+inline double searchMedian(std::vector<double> values) {
+    if (values.empty()) return 0;
+    std::sort(values.begin(), values.end());
+    const size_t middle = values.size() / 2;
+    return values.size() % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
+}
+
+// Nearest rank, as probe_report.py's search_percentile: the smallest value with at least share of the values at or below
+// it. 0 for none.
+inline double searchNearestRank(std::vector<double> values, double share) {
+    if (values.empty()) return 0;
+    std::sort(values.begin(), values.end());
+    const double rank = std::ceil(share * (double)values.size());
+    const size_t at = rank < 1 ? 1 : (size_t)rank;
+    return values[std::min(at, values.size()) - 1];
+}
+
+// Whether the trial's narrowing pass searches only the last hits: next is prev with more typed after it. The report holds
+// each narrowed search against the full pass's, as an operator word typed in can make the rule wrong; U1-2's
+// LocalQuery::narrows decides it for real.
+inline bool searchNarrows(const std::string &prev, const std::string &next) {
+    return !prev.empty() && next.size() > prev.size() && next.compare(0, prev.size(), prev) == 0;
+}
+
+// The quoting check: a value in double quotes, each double quote inside it doubled, escaped with a backslash (a backslash
+// too), or left as it is; or, for the controls only, no quotes at all. U1-2's LocalQuery::albumQuery takes the rule the
+// check passes, and its artistQuery the same one.
+enum class SearchQuoteRule { Doubled, Backslash, Bare, Unquoted };
+inline constexpr SearchQuoteRule kSearchQuoteRules[] = {SearchQuoteRule::Doubled, SearchQuoteRule::Backslash,
+                                                        SearchQuoteRule::Bare};
+
+inline const char *searchQuoteRuleName(SearchQuoteRule rule) {
+    switch (rule) {
+        case SearchQuoteRule::Doubled: return "doubled";
+        case SearchQuoteRule::Backslash: return "backslash";
+        case SearchQuoteRule::Bare: return "bare";
+        case SearchQuoteRule::Unquoted: return "unquoted";
+    }
+    return "bare";
+}
+
+inline std::string searchQuoteValue(SearchQuoteRule rule, const std::string &value) {
+    if (rule == SearchQuoteRule::Unquoted) return value;
+    std::string out = "\"";
+    for (char c : value) {
+        if (c == '"' && rule == SearchQuoteRule::Doubled) {
+            out += "\"\"";
+        } else if ((c == '"' || c == '\\') && rule == SearchQuoteRule::Backslash) {
+            out += '\\';
+            out += c;
+        } else {
+            out += c;
+        }
+    }
+    out += '"';
+    return out;
+}
+
+// An album's query as LocalQuery::albumQuery would build it: its album artist and its album, each IS its quoted value.
+inline std::string searchAlbumQuery(SearchQuoteRule rule, const std::string &albumArtist, const std::string &album) {
+    return "%album artist% IS " + searchQuoteValue(rule, albumArtist) + " AND %album% IS " + searchQuoteValue(rule, album);
+}
+
+// The probe's own values, which no real track holds: the quoting check's album (an AND and a double quote in each part), a
+// decoy a query cut at a quote or an AND would match, and a plain album, one word, for the controls (unquoted, then quoted);
+// and the tag-edit check's title before and after its edit.
+inline constexpr const char *kSearchQuoteAlbumArtist = "zqsplprobe AND \"quoted\"";
+inline constexpr const char *kSearchQuoteAlbum = "zqsplprobe \"album\" AND more";
+inline constexpr const char *kSearchQuoteDecoy = "zqsplprobe";
+inline constexpr const char *kSearchQuotePlain = "zqsplprobeplain";
+inline constexpr const char *kSearchTagBefore = "zqsplprobetagone";
+inline constexpr const char *kSearchTagAfter = "zqsplprobetagtwo";
+
+// --- Trial kind "search_flow" (U2-1): the jl_search element driven through its field. ---
+
+// The search_flow trial's typing: this many of the search trial's picks, a character every kFlowKeyMs.
+inline constexpr size_t kFlowPicks = 8;
+inline constexpr int64_t kFlowKeyMs = 80;
+// The Shows' hits: the nearest to each target the candidates give. The 10k pair alternates for the p95, warm after the
+// first kFlowWarmShows; then one Show at the 50k candidate and one at the largest.
+inline constexpr size_t kFlowTarget = 10000;
+inline constexpr size_t kFlowTargetLarge = 50000;
+inline constexpr size_t kFlowPairShows = 12;
+inline constexpr size_t kFlowWarmShows = 2;
+// The candidates for the Shows: each pick's first characters, up to this many.
+inline constexpr size_t kFlowCandidatePrefix = 3;
+
+// The track count a settled strip line shows for a source: "<name> — 1,204 tracks" (the ↵ mark after it or not) gives
+// 1204, "<name> — no matches" gives 0; any other text (searching, a state, a kind other than tracks first) gives none.
+inline std::optional<size_t> flowStripCount(const std::string &line, const std::string &name) {
+    const std::string head = name + " \xe2\x80\x94 ";  // the em dash
+    if (line.compare(0, head.size(), head) != 0) return std::nullopt;
+    std::string rest = line.substr(head.size());
+    const std::string mark = " \xe2\x86\xb5";  // the Return mark
+    if (rest.size() >= mark.size() && rest.compare(rest.size() - mark.size(), mark.size(), mark) == 0) {
+        rest.erase(rest.size() - mark.size());
+    }
+    if (rest == "no matches") return 0;
+    size_t value = 0;
+    size_t digits = 0;
+    size_t at = 0;
+    for (; at < rest.size(); at++) {
+        const char c = rest[at];
+        if (c >= '0' && c <= '9') {
+            value = value * 10 + (size_t)(c - '0');
+            digits++;
+        } else if (c != ',' || digits == 0) {
+            break;
+        }
+    }
+    if (digits == 0) return std::nullopt;
+    const std::string tail = rest.substr(at);
+    if (tail != " tracks" && tail != " track" && tail.compare(0, 8, " tracks,") != 0 && tail.compare(0, 7, " track,") != 0) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+// A settled strip line's counts by kind (U3-1 P2): "<name> — 1,204 tracks, 12 albums, 7+ artists" (the ↵ mark after it
+// or not). A kind the line doesn't name counts 0; "+" says the count is rows of an unknown total (D24). "no matches" is
+// all zeros. Any other text, or a part it can't read, gives none. Kinds other than these three are read and skipped.
+struct FlowCounts {
+    size_t tracks = 0;
+    size_t albums = 0;
+    size_t artists = 0;
+    bool tracksPlus = false;
+    bool albumsPlus = false;
+    bool artistsPlus = false;
+};
+
+inline std::optional<FlowCounts> flowStripCounts(const std::string &line, const std::string &name) {
+    const std::string head = name + " \xe2\x80\x94 ";  // the em dash
+    if (line.compare(0, head.size(), head) != 0) return std::nullopt;
+    std::string rest = line.substr(head.size());
+    const std::string mark = " \xe2\x86\xb5";  // the Return mark
+    if (rest.size() >= mark.size() && rest.compare(rest.size() - mark.size(), mark.size(), mark) == 0) {
+        rest.erase(rest.size() - mark.size());
+    }
+    FlowCounts out;
+    if (rest == "no matches") return out;
+    size_t at = 0;
+    bool any = false;
+    while (true) {
+        size_t value = 0;
+        size_t digits = 0;
+        for (; at < rest.size(); at++) {
+            const char c = rest[at];
+            if (c >= '0' && c <= '9') {
+                value = value * 10 + (size_t)(c - '0');
+                digits++;
+            } else if (c != ',' || digits == 0) {
+                break;
+            }
+        }
+        if (digits == 0) return std::nullopt;
+        bool plus = false;
+        if (at < rest.size() && rest[at] == '+') {
+            plus = true;
+            at++;
+        }
+        if (at >= rest.size() || rest[at] != ' ') return std::nullopt;
+        at++;
+        const size_t end = rest.find(", ", at);
+        const std::string noun = rest.substr(at, end == std::string::npos ? std::string::npos : end - at);
+        if (noun == "track" || noun == "tracks") {
+            out.tracks = value;
+            out.tracksPlus = plus;
+        } else if (noun == "album" || noun == "albums") {
+            out.albums = value;
+            out.albumsPlus = plus;
+        } else if (noun == "artist" || noun == "artists") {
+            out.artists = value;
+            out.artistsPlus = plus;
+        } else if (noun != "playlist" && noun != "playlists" && noun != "mix" && noun != "mixes") {
+            return std::nullopt;
+        }
+        any = true;
+        if (end == std::string::npos) break;
+        at = end + 2;
+    }
+    if (!any) return std::nullopt;
+    return out;
+}
+
+// Local groups albums and artists from its first kFlowGroupWindow hits (LocalGroups::kWindow, design 5.5): the album and
+// artist check needs a typed text past it. When no pick's text was, the trial types one more, kFlowWindowPick, a letter
+// most tracks' tags hold. Its line is marked window=1 and the typing check leaves it out.
+inline constexpr size_t kFlowGroupWindow = 2000;
+inline constexpr const char *kFlowWindowPick = "e";
+
+// The candidate whose hits are nearest target, skipping those in skip and those with no hits; SIZE_MAX for none. The
+// first of equals.
+inline size_t flowNearest(const std::vector<size_t> &hits, size_t target, const std::vector<size_t> &skip = {}) {
+    size_t best = SIZE_MAX;
+    size_t bestDistance = SIZE_MAX;
+    for (size_t i = 0; i < hits.size(); i++) {
+        if (hits[i] == 0 || std::find(skip.begin(), skip.end(), i) != skip.end()) continue;
+        const size_t distance = hits[i] > target ? hits[i] - target : target - hits[i];
+        if (distance < bestDistance) {
+            best = i;
+            bestDistance = distance;
+        }
+    }
+    return best;
+}
+
+// The candidate with the most hits; SIZE_MAX for none with any. The first of equals.
+inline size_t flowLargest(const std::vector<size_t> &hits) {
+    size_t best = SIZE_MAX;
+    for (size_t i = 0; i < hits.size(); i++) {
+        if (hits[i] > 0 && (best == SIZE_MAX || hits[i] > hits[best])) best = i;
+    }
+    return best;
+}
+
+// The Instant launch's texts (S43, K2), as indexes into their hits, SIZE_MAX for none: near, the most hits at or under the
+// ceiling, what its Show costs read against the ceiling's; over, the fewest above it; fill and other, the two nearest
+// kFlowTarget of the rest under it.
+struct FlowInstantPicks {
+    size_t fill = SIZE_MAX;
+    size_t other = SIZE_MAX;
+    size_t near = SIZE_MAX;
+    size_t over = SIZE_MAX;
+};
+
+inline FlowInstantPicks flowInstantPicks(const std::vector<size_t> &hits, size_t ceiling) {
+    FlowInstantPicks out;
+    std::vector<size_t> under(hits);
+    for (size_t i = 0; i < hits.size(); i++) {
+        if (hits[i] <= ceiling) continue;
+        under[i] = 0;  // flowNearest and flowLargest pass over it
+        if (out.over == SIZE_MAX || hits[i] < hits[out.over]) out.over = i;
+    }
+    out.near = flowLargest(under);
+    out.fill = flowNearest(under, kFlowTarget, {out.near});
+    out.other = flowNearest(under, kFlowTarget, {out.near, out.fill});
+    return out;
+}
+
+// More candidates for the Instant launch beside the picks' first characters (up to this many): letter groups most tags
+// hold, so some text is over the ceiling and one near it whatever the picks are. None is a word of the query syntax.
+inline constexpr size_t kFlowInstantPrefix = 4;
+inline constexpr const char *kFlowInstantTexts[] = {"er", "an", "on", "th", "re", "st", "ar", "al",
+                                                    "ma", "li", "ro", "the", "ing", "ent", "ter", "man"};
+
+// --- The search_flow trial's stream launch (U3-2 P3): do the drawn rows stay where they are while sources stream in? ---
+
+// A line of the results as the element shows it at one refresh: what it is, its place (a row's source, section and slot),
+// a row's or Show all's state, and its frame in window coordinates, top its upper edge. id: the row's, compared, never logged.
+enum class StreamLine { Header, Title, Row, ShowAll };
+enum class StreamState { Filled, Stale, Placeholder, Blank };
+
+struct StreamRow {
+    StreamLine line = StreamLine::Row;
+    size_t source = 0;
+    int section = 0;
+    uint32_t slot = 0;
+    StreamState state = StreamState::Filled;
+    std::string id;
+    double x = 0;
+    double top = 0;
+    double height = 0;
+};
+
+// Why a line moved: the first source, up to its own, whose lines changed in number since the refresh before.
+enum class StreamCause {
+    Collapse,  // it ended and its unfilled slots went
+    Source,    // it came, went, or turned ready: its header or its sections appeared or were taken out
+    Other,     // no source's lines changed: the strip's height, a notice, a scroll
+};
+inline constexpr size_t kStreamCauses = 3;
+
+inline const char *streamCauseName(StreamCause cause) {
+    switch (cause) {
+        case StreamCause::Collapse: return "collapse";
+        case StreamCause::Source: return "source";
+        case StreamCause::Other: return "other";
+    }
+    return "other";
+}
+
+struct StreamMove {
+    bool any = false;
+    bool showAll = false;
+    size_t source = 0;
+    int section = 0;
+    uint32_t slot = 0;
+    double from = 0;
+    double to = 0;
+};
+
+struct StreamCounts {
+    size_t refreshes = 0;   // with the results shown
+    size_t filled = 0;      // rows drawn filled, each place once a text
+    size_t showAlls = 0;    // Show alls drawn with their count, each once a text
+    // Judged, S40's promise: from its first drawing until the text changes, a filled row keeps its id and its frame, and a
+    // Show all with its count keeps its frame, but when its own source ends part-filled (showAllMoved). gone: one no longer
+    // drawn at all. sourceMoved: one that moved or went as a source up to its own came, went, turned ready or grew.
+    size_t moved = 0;
+    size_t idChanged = 0;
+    size_t gone = 0;
+    size_t sourceMoved = 0;
+    StreamMove first;       // the first of moved and sourceMoved
+    // Filled rows their own source's end moved up, its unfilled slots over them gone: an album's under three empty track
+    // slots. S40's layout does it when no later source has rows, so the trial wants it in one step and nowhere else. By
+    // source, and how long such a row had stood where it was, at most: under a frame's time nobody saw it there.
+    size_t ownMoved = 0;
+    std::map<size_t, size_t> ownBy;
+    double ownStoodMs = 0;
+    // Reported: placeholders and stale rows that moved, by cause and by the source whose collapse it was; a Show all with
+    // its count moved up by its own source's end, as S40's layout has it once the unfilled slots over it go; any line that
+    // moved between a Return and its outcome, and the farthest.
+    size_t placeholdersMoved = 0;
+    size_t staleMoved = 0;
+    size_t softCauses[kStreamCauses] = {};
+    std::map<size_t, size_t> collapsedBy;
+    size_t showAllMoved = 0;
+    size_t returnMoved = 0;
+    double returnMost = 0;
+};
+
+class StreamFrames {
+public:
+    void begin() {
+        m_counts = StreamCounts();
+        m_rows.clear();
+        m_text.clear();
+        m_return = false;
+    }
+    // From a Return until its outcome: an Enter-only source's sections appear, and what moves then is reported alone.
+    void setReturn(bool open) { m_return = open; }
+
+    // One refresh: the field's normalized text, whether the results show, every line, and when. Nothing is compared while
+    // they don't show; a text's first refresh only notes where its rows are.
+    void refreshed(const std::string &text, bool shown, const std::vector<StreamRow> &rows, double atMs = 0) {
+        if (!shown || text.empty()) return;
+        const bool same = text == m_text;
+        if (!same) {
+            m_text = text;
+            m_places.clear();
+        }
+        m_counts.refreshes++;
+        for (auto &place : m_places) place.second.seen = false;
+        for (const StreamRow &row : rows) {
+            if (row.line != StreamLine::Row && row.line != StreamLine::ShowAll) continue;
+            const Key key{row.source, row.line == StreamLine::ShowAll ? -1 : row.section, row.slot};
+            const auto found = m_places.find(key);
+            if (found == m_places.end()) {
+                m_places[key] = Place{row, true, atMs};
+                if (row.state == StreamState::Filled) countFilled(row);
+                continue;
+            }
+            Place &place = found->second;
+            compare(place.row, row, rows, atMs - place.sinceMs);
+            if (row.state == StreamState::Filled && place.row.state != StreamState::Filled) countFilled(row);
+            const bool stands = row.state == place.row.state && !movedFrom(place.row, row);
+            place = Place{row, true, stands ? place.sinceMs : atMs};
+        }
+        for (auto it = m_places.begin(); it != m_places.end();) {
+            if (it->second.seen) {
+                ++it;
+                continue;
+            }
+            if (it->second.row.state == StreamState::Filled) {
+                if (m_return) {
+                    m_counts.returnMoved++;
+                } else if (causeOf(it->second.row.source, rows).cause == StreamCause::Source) {
+                    m_counts.sourceMoved++;
+                } else {
+                    m_counts.gone++;
+                }
+            }
+            it = m_places.erase(it);
+        }
+        m_rows = rows;
+    }
+
+    const StreamCounts &counts() const { return m_counts; }
+
+private:
+    struct Key {
+        size_t source;
+        int section;
+        uint32_t slot;
+        bool operator<(const Key &other) const {
+            if (source != other.source) return source < other.source;
+            if (section != other.section) return section < other.section;
+            return slot < other.slot;
+        }
+    };
+    struct Place {
+        StreamRow row;
+        bool seen = false;
+        double sinceMs = 0;  // in this state and place
+    };
+
+    static bool movedFrom(const StreamRow &was, const StreamRow &now) {
+        return std::fabs(was.top - now.top) > 0.5 || std::fabs(was.x - now.x) > 0.5 || std::fabs(was.height - now.height) > 0.5;
+    }
+
+    void countFilled(const StreamRow &row) {
+        if (row.line == StreamLine::ShowAll) {
+            m_counts.showAlls++;
+        } else {
+            m_counts.filled++;
+        }
+    }
+
+    static size_t linesOf(size_t source, const std::vector<StreamRow> &rows) {
+        size_t count = 0;
+        for (const StreamRow &row : rows) count += row.source == source ? 1 : 0;
+        return count;
+    }
+
+    struct Cause {
+        StreamCause cause = StreamCause::Other;
+        size_t source = SIZE_MAX;  // whose lines changed
+    };
+
+    // m_rows is the refresh before of the same text.
+    Cause causeOf(size_t source, const std::vector<StreamRow> &rows) const {
+        for (size_t at = 0; at <= source; at++) {
+            const size_t before = linesOf(at, m_rows);
+            const size_t now = linesOf(at, rows);
+            if (before == now) continue;
+            // Its header alone before: it wasn't ready, or waited for a Return. None now: it is hidden.
+            if (now == 0 || before <= 1 || now > before) return {StreamCause::Source, at};
+            return {StreamCause::Collapse, at};
+        }
+        return {};
+    }
+
+    void noteFirst(const StreamRow &was, const StreamRow &now) {
+        if (m_counts.first.any) return;
+        m_counts.first = StreamMove{true, now.line == StreamLine::ShowAll, now.source, now.section, now.slot, was.top, now.top};
+    }
+
+    void compare(const StreamRow &was, const StreamRow &now, const std::vector<StreamRow> &rows, double stoodMs) {
+        const bool filled = was.state == StreamState::Filled;
+        // A Show all's number may grow in place (an unknown total); a row may not become another row.
+        if (filled && now.line == StreamLine::Row && (now.state != StreamState::Filled || now.id != was.id)) m_counts.idChanged++;
+        if (!movedFrom(was, now) || was.state == StreamState::Blank) return;
+        if (m_return) {
+            m_counts.returnMoved++;
+            m_counts.returnMost = std::max(m_counts.returnMost, std::fabs(was.top - now.top));
+            return;
+        }
+        const Cause why = causeOf(now.source, rows);
+        if (filled) {
+            if (why.cause == StreamCause::Collapse && why.source == now.source) {
+                if (now.line == StreamLine::ShowAll) {
+                    m_counts.showAllMoved++;
+                    return;
+                }
+                m_counts.ownMoved++;
+                m_counts.ownBy[now.source]++;
+                m_counts.ownStoodMs = std::max(m_counts.ownStoodMs, stoodMs);
+                return;
+            }
+            noteFirst(was, now);
+            if (why.cause == StreamCause::Source) {
+                m_counts.sourceMoved++;
+            } else {
+                m_counts.moved++;
+            }
+            return;
+        }
+        if (was.state == StreamState::Stale) {
+            m_counts.staleMoved++;
+        } else {
+            m_counts.placeholdersMoved++;
+        }
+        m_counts.softCauses[(size_t)why.cause]++;
+        if (why.cause == StreamCause::Collapse) m_counts.collapsedBy[why.source]++;
+    }
+
+    StreamCounts m_counts;
+    std::map<Key, Place> m_places;
+    std::vector<StreamRow> m_rows;
+    std::string m_text;
+    bool m_return = false;
+};
+
+// One source's rows over one more key: drawn for the old text, stale in those places until its first page of the new one,
+// then filled in those places.
+struct StreamStaleWatch {
+    size_t source = SIZE_MAX;
+    std::string oldText;  // never logged
+    bool oldDrawn = false;      // a refresh of the old text came: what was typed before it doesn't count
+    std::vector<std::pair<int, uint32_t>> drawn;  // the old text's filled places, section and slot, as last drawn
+    size_t staleRefreshes = 0;  // of the new text before its first page
+    bool staleKept = true;      // in each of them the drawn places were stale, and no other
+    bool filled = false;        // a refresh of the new text had a filled row
+    bool filledIn = false;      // and in the first, every filled row was in a drawn place
+
+    void begin(size_t watched, std::string text) {
+        *this = StreamStaleWatch();
+        source = watched;
+        oldText = std::move(text);
+    }
+    void refreshed(const std::string &text, bool shown, const std::vector<StreamRow> &rows) {
+        if (source == SIZE_MAX || !shown || filled) return;
+        oldDrawn = oldDrawn || text == oldText;
+        if (!oldDrawn) return;
+        std::vector<std::pair<int, uint32_t>> full, stale;
+        for (const StreamRow &row : rows) {
+            if (row.source != source || row.line != StreamLine::Row) continue;
+            if (row.state == StreamState::Filled) full.push_back({row.section, row.slot});
+            if (row.state == StreamState::Stale) stale.push_back({row.section, row.slot});
+        }
+        if (text == oldText) {
+            drawn = full;
+            return;
+        }
+        if (full.empty()) {
+            staleRefreshes++;
+            staleKept = staleKept && stale == drawn;
+            return;
+        }
+        filled = true;
+        filledIn = true;
+        for (const auto &place : full) {
+            filledIn = filledIn && std::find(drawn.begin(), drawn.end(), place) != drawn.end();
+        }
+    }
+    bool ok() const { return !drawn.empty() && staleRefreshes > 0 && staleKept && filledIn; }
+};
+
+// What a refresh costs by the lines it draws (U3-2 P3): the element's own time of it, by the clock.
+class StreamRefreshCosts {
+public:
+    struct Cost {
+        size_t refreshes = 0;
+        uint64_t totalNs = 0;
+        uint64_t mostNs = 0;
+    };
+    void add(size_t lines, uint64_t ns) {
+        Cost &cost = m_costs[lines];
+        cost.refreshes++;
+        cost.totalNs += ns;
+        cost.mostNs = std::max(cost.mostNs, ns);
+    }
+    const std::map<size_t, Cost> &costs() const { return m_costs; }
+
+private:
+    std::map<size_t, Cost> m_costs;
+};
+
+// The stream launch's steps: Fake A's and Fake C's pages at each of these gaps, then the single ones.
+inline constexpr int64_t kStreamGapsMs[] = {50, 200, 1000};
+// The text a step types: the first keys of a pick, at most this many, so a step's typing is under a second.
+inline constexpr size_t kStreamKeys = 6;
+// Where a text's two events a step's outcome hangs on must be at least this far apart.
+inline constexpr int64_t kStreamApartMs = 300;
+
+// A pick's texts as a stream step types them: its first most keys, cut back to a last key that changes the query, so
+// the step's last search is that key's. Empty when fewer than two keys change it, or when any of them is query syntax by
+// the product's own test ("WHO IS" on the way to a name): syntax has another debounce, and goes to no source that doesn't
+// take it.
+inline std::vector<std::string> streamTexts(const std::vector<std::string> &typed, size_t most,
+                                            const std::function<std::string(const std::string &)> &normalize,
+                                            const std::function<bool(const std::string &)> &syntax) {
+    std::vector<std::string> out(typed.begin(), typed.begin() + (std::ptrdiff_t)std::min(typed.size(), most));
+    while (out.size() >= 2 && normalize(out[out.size() - 1]) == normalize(out[out.size() - 2])) out.pop_back();
+    if (out.size() < 2 || normalize(out[out.size() - 2]).empty()) return {};
+    if (std::any_of(out.begin(), out.end(), syntax)) return {};
+    return out;
 }
 
 }  // namespace spl_probe

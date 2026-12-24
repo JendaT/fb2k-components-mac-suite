@@ -7,8 +7,10 @@
 #import "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
+#include "../Core/KindStyle.h"
 #import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
+#import "../Core/SimPlaylistNotifications.h"
 #import "../../../../shared/UIStyles.h"
 
 namespace simplaylist {
@@ -26,6 +28,10 @@ const char *configKeyFor(DisplayStyleKey key) {
             return simplaylist_config::kRowsGroupHeaders;
         case DisplayStyleKey::GridTileSize:
             return simplaylist_config::kGridTileSize;
+        case DisplayStyleKey::LinkedDisplayStyle:
+            return simplaylist_config::kLinkedDisplayStyle;
+        case DisplayStyleKey::SearchDisplayStyle:
+            return simplaylist_config::kSearchDisplayStyle;
     }
     return simplaylist_config::kDisplayStyle;
 }
@@ -34,6 +40,44 @@ const char *configKeyFor(DisplayStyleKey key) {
 
 void storeDisplayStyleKeyWrite(const DisplayStyleKeyWrite &write) {
     simplaylist_config::setConfigInt(configKeyFor(write.key), write.value);
+}
+
+int64_t loadKindStyle(PlaylistKind kind) {
+    if (kind == PlaylistKind::Search) {
+        return acceptedKindStyle(simplaylist_config::getConfigInt(simplaylist_config::kSearchDisplayStyle,
+                                                                  simplaylist_config::kDefaultSearchDisplayStyle),
+                                 simplaylist_config::kDefaultSearchDisplayStyle);
+    }
+    return acceptedKindStyle(simplaylist_config::getConfigInt(simplaylist_config::kLinkedDisplayStyle,
+                                                              simplaylist_config::kDefaultLinkedDisplayStyle),
+                             simplaylist_config::kDefaultLinkedDisplayStyle);
+}
+
+DisplayStyle loadDisplayStyle() {
+    return acceptedDisplayStyle(
+        simplaylist_config::getConfigInt(simplaylist_config::kDisplayStyle, simplaylist_config::kDefaultDisplayStyle));
+}
+
+SearchMode loadSearchMode() {
+    return searchModeOf(
+        simplaylist_config::getConfigInt(simplaylist_config::kSearchMode, simplaylist_config::kDefaultSearchMode));
+}
+
+void storeSearchMode(SearchMode mode) {
+    if (mode == loadSearchMode()) return;
+    simplaylist_config::setConfigInt(simplaylist_config::kSearchMode, (int64_t)mode);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+}
+
+bool loadSearchSplitLocal() {
+    return simplaylist_config::getConfigBool(simplaylist_config::kSearchSplitLocal,
+                                             simplaylist_config::kDefaultSearchSplitLocal != 0);
+}
+
+void storeSearchSplitLocal(bool split) {
+    if (split == loadSearchSplitLocal()) return;
+    simplaylist_config::setConfigBool(simplaylist_config::kSearchSplitLocal, split);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
 }
 
 double loadGroupColumnWidth() {
@@ -87,6 +131,7 @@ SimPlaylistSettings loadSettings() {
     s.glass = getConfigBool(kGlassBackground, kDefaultGlassBackground);
     s.debugRendering = getConfigBool(kDebugRendering, kDefaultDebugRendering);
     s.dragToFinderMove = getConfigBool(kDragToFinderMove, kDefaultDragToFinderMove);
+    s.linkClick = acceptedLinkClick(getConfigInt(kLinkClick, kDefaultLinkClick));
     s.albumColors = getConfigBool(kAlbumColors, kDefaultAlbumColors);
     return s;
 }

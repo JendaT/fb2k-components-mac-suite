@@ -25,6 +25,19 @@ Usage:
     probe_report.py --shell-trial-r2 <launch 1's folder> <launch 2's folder> [<launch 3's folder>]
     probe_report.py --decorated-verdict <a launch's folder>
     probe_report.py --fields-verdict <a launch's folder>
+    probe_report.py --search-report <a launch's folder>... [--search-offmain <the off-main launch's folder>]
+    probe_report.py --search-host-verdict <a launch's folder>
+    probe_report.py --search-host-report <a launch's folder>
+    probe_report.py --search-flow-verdict <a launch's folder>
+    probe_report.py --search-flow-report <a launch's folder>
+    probe_report.py --search-flow-recur <run 1's launch folder> <run 2's launch folder>
+    probe_report.py --search-stream-verdict <a launch's folder>
+    probe_report.py --search-stream-report <a launch's folder>
+    probe_report.py --notify-check <a launch's folder>
+    probe_report.py --kinds-verdict <the main launch's folder> <the search launch's folder>
+    probe_report.py --fileinfo-verdict <a launch's folder>
+    probe_report.py --tag-edit-verdict <a launch's folder>
+    probe_report.py --tag-links-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -83,11 +96,16 @@ at the plan's end (the probe's "# census_cfg" spl_keys) and after.
 The router trial (W12, measure_open_path.sh --router) checks the play router's steps with no playback: --router-verdict prints
 one launch's, pass or fail and which, for the driver; the report's "Router" section holds its steps. From W13 its Finder step
 is gated (the Finder-open policy keeps off the role playlists); on W12's archive it fails, the negative control. From W15 a
-second launch runs with role-pair.txt (trial_begin's panels=1) and its own steps: Return and Space in the Browser panel play
-through SimPlaylist's own fork into Now Playing, Cmd+Z goes back in each panel, and Q queues by handle, with the queue
-column's map naming the rows (queue_map). From W16 the first launch's key_show step sends Option+Return through a panel
-showing the fixture: Show in Browser fills the Browser with the selection, labelled, with one undo point and the Browser
-not made active; its record also holds the count of main-menu items bound to Option+Return ("# menu_keys"), which must be 0.
+second launch runs with role-trio.txt (trial_begin's panels=1; role-pair.txt before S21) and its own steps: Return and Space
+in the Browser panel play through SimPlaylist's own fork into Now Playing, Cmd+Z goes back in each panel, and Q queues by
+handle, with the queue column's map naming the rows (queue_map). From W16 a key_show step sends Option+Return through a panel
+showing the fixture; its record also holds the count of main-menu items bound to Option+Return ("# menu_keys"), which must be
+0. Since S21 (U2-2) it runs in both launches: in the first, with no Browser panel in view (browser_panel=0), the track menu has
+no Show in Browser and the key is taken and shows nothing; in the second, from role-trio.txt's plain panel (browser_panel=1),
+Show in Browser fills the Browser with the selection, labelled, with one undo point and the Browser not made active. From
+S43's K1 a key_delete step in both launches: Backspace in a plain playlist's panel still removes, with Cmd+Z; and browser_drop in
+the second: no key removes a track from the Browser, and a drop between it and the plain panel copies either way. "# menu_keys"
+then also names the host's menu items that could remove one, printed under the steps and not gated.
 
 The roles trial (W13, measure_open_path.sh --roles) checks the role playlists across a restart, two launches on one run copy:
 --roles-verdict prints the pair's, pass or fail and which, for the driver, with the census between them; the report's "Roles"
@@ -150,6 +168,43 @@ the new value within the cap, the switch back's too, nothing of SimPlaylist's ma
 no guard stop. The numbers (main-thread time by piece, the lookup off main, what was read again and how many tracks, the
 latency to the headers) are in the report's "Fields refresh" section and never judged.
 
+Search (U1-0; measure_open_path.sh --search): the search census and what a keystroke costs, over an OS-cold and an app-cold
+launch. --search-report prints the whole of it as markdown: the census and Shape U's snapshot on main, each corpus's build
+(every custom index on main: Shape U's in one go and in slices of 4096 a run-loop turn), the first search on each, p50/p95/max
+of parse and search by corpus and query length (an aborted keystroke infinite), narrowing against the full pass in each
+typing order, the 100k figure as a linear fit over the custom indexes only (the 10k and 50k fixtures' and the union's,
+stated as a fit), flag_sort, the bare word, quoting, the tag edit, the aborts, what the off-main launch came to
+(--search-offmain: add_tracks off main, ok or the step it crashed in), and the exit's verdicts by the design's rules
+(section 6). Shape U needs a main-safe build path. It exits 2 if a search launch didn't settle before its search trial or the
+trial didn't end ok; the off-main launch's outcome is an answer, never a failure. A label's report only says how each search
+launch ended.
+
+configStore notify check (A0; probe_sandbox.sh launch <name> --trials notify_check): whether a configStore write made in the
+process fires a notify that addNotify registered for its key, for a first set, a changed value, an empty-string set and a
+delete, and on which thread. --notify-check prints the answers as markdown, a table of each write's callbacks within two
+main-queue hops, inside the call and late, and what it means for A.6's change signal; it exits 2 if the check didn't finish
+clean (no line, an error, a read back other than written, the key left or the notify kept). The answers are findings, not a
+pass or a fail.
+
+Kinds (A2a; measure_open_path.sh --kinds): the display style by the kind of the playlist shown (docs/design/
+2026-12-18-display-profiles-and-file-info.md, A.9). --kinds-verdict holds the main launch to K1-K8 and the search
+launch to K11, K9 and K10, from their "# kinds_step" and "# kinds_first_draw" lines, and exits 2 on a fail; a label's report
+has the checks with their evidence under "Kinds". Every launch with no kinds trial whose "# kinds_idle" says no mark was read,
+Browsing was never on and no search view resolved is flagged if it read a kind style key or an owner key (A.8).
+
+File Info (B1; measure_open_path.sh --fileinfo): the jl_fileinfo panel beside a panel that follows the active playlist
+(docs/design/2026-12-18-display-profiles-and-file-info.md, B.2-B.5). --fileinfo-verdict holds the launch's "# fileinfo_step"
+lines to the track B.2 picks, the metadb's own counts, a selection left as set, one render per change and none for a
+display hook's refresh, and exits 2 on a fail; a label's report has the checks with their evidence under "File Info".
+
+Tag editing (S47; measure_open_path.sh --tag-edit): in-place tag edits on generated files. --tag-edit-verdict reads the
+launch's "# tag_edit" lines, then the files themselves with its own FLAC and ID3v2 readers, and exits 2 on a fail; a label's
+report has the checks and every case under "Tag editing".
+
+Tag links (S48; measure_open_path.sh --tag-links): the year, genre and BPM links, typed genre: and bpm:, and what Local's table
+costs. --tag-links-verdict reads the launch's "# tag_links_*" lines, then its files, and exits 2 on a fail; a label's report has
+the checks and the numbers under "Tag links".
+
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
 "# guard" line, whatever its own checks say: K2's guard_stops == 0, in every trial (D233). measure_open_path.sh fails any
@@ -162,6 +217,7 @@ what the Command Line Tools have.
 
 import argparse
 import bisect
+import hashlib
 import json
 import math
 import os
@@ -169,6 +225,7 @@ import re
 import statistics
 import sys
 from collections import Counter, defaultdict
+from urllib.parse import unquote
 
 # draw_r3's b. OpenPathTimers.h, DrawFlags.
 DRAW_FULL_VISIBLE = 1
@@ -577,6 +634,7 @@ class Launch:
         self.census_errors = []       # the text of each "# census_error"
         self.art_slots = None         # the fields of "# art_slots", the plan's (G1), None for the build's own
         self.router_steps = []        # the fields of each "# router_step", in order (W12)
+        self.menu_keys = None         # the fields of "# menu_keys" (W16; S43's K1 adds to them), None with none
         self.roles_steps = []         # of each "# roles_step", in order (W13)
         self.roles_lines = []         # of each "# roles", in order (W13)
         self.role_steps = []          # of each "# role_step", in order (W14)
@@ -585,6 +643,7 @@ class Launch:
         self.browser_shows = []       # the fields of each "# browser_show", in order, step 0 first (W18)
         self.browser_fork = None      # of "# browser_fork", None with none (W18)
         self.browser_cleanup = None   # of "# browser_cleanup", None with none (W18)
+        self.browser_band = None      # of "# browser_band", None with none (W18b)
         self.welcome_lines = []       # each "# welcome_*" line as (tag, t_ns, its fields, with its text as _text) (Z5, Z6;
                                       # welcome_return, D292, D303)
         self.browsing_hidden = None   # of "# browsing_hidden", None with none (P9-1)
@@ -594,6 +653,7 @@ class Launch:
         self.prefs_pngs = []          # of each "# prefs_png"
         self.prefs_controls = []      # of each "# prefs_control", in order
         self.prefs_rules = []         # of each "# prefs_rule", in order
+        self.prefs_search_rows = None  # of "# prefs_search_rows", None with none (S43)
         self.prefs_clicks = []        # of each "# prefs_click", in order (P9-6)
         self.prefs_drive = None       # of "# prefs_drive", None with none
         self.prefs_shells = {}        # each "# prefs_shell" by its case: open, back and each of kPrefsShellCases (P9-10)
@@ -628,6 +688,15 @@ class Launch:
         self.fields_c10 = {}          # each "# fields_c10" by its step: away, refresh, back
         self.fields_put_back = None   # of "# fields_put_back", None with none
         self.fields_errors = []       # of each "# fields_error", in order
+        self.search_lines = []        # each "# search_*" line as (tag, its fields), in order (U1-0)
+        self.notify_check = None      # of "# notify_check", None with none (A0)
+        self.kinds_steps = []         # of each "# kinds_step", in order (A2a)
+        self.kinds_first_draws = []   # of each "# kinds_first_draw", in order
+        self.kinds_idle = None        # of "# kinds_idle", None with none (A.8)
+        self.fileinfo_steps = []      # of each "# fileinfo_step", in order (B1)
+        self.tag_fixture = None       # of "# tag_fixture", None with none (S47)
+        self.tag_edits = []           # of each "# tag_edit", in order
+        self.tag_links = []           # each "# tag_links_*" line as (tag, its fields), in order (S48)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -722,6 +791,8 @@ def read_events(launch):
                     launch.art_slots = key_values(parts[2])
                 elif tag == "router_step" and len(parts) > 2:
                     launch.router_steps.append(key_values(parts[2]))
+                elif tag == "menu_keys" and len(parts) > 2:
+                    launch.menu_keys = key_values(parts[2])
                 elif tag == "roles_step" and len(parts) > 2:
                     launch.roles_steps.append(key_values(parts[2]))
                 elif tag == "roles" and len(parts) > 2:
@@ -733,6 +804,9 @@ def read_events(launch):
                     launch.recorded.append((tag, key_values(parts[2])))
                 elif tag == "art_slots_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's art_slots, %s: the build's own slots ran" % parts[2])
+                elif tag == "rows_columns" and len(parts) > 2:
+                    if key_values(parts[2]).get("status") != "pinned":
+                        launch.errors.append("the probe refused the plan's rows_columns: Rows drew Duration alone")
                 elif tag == "pin_error" and len(parts) > 2:
                     # D183: that key kept List's value, not what the plan asked, whatever the launch's trials.
                     launch.errors.append("the probe refused the plan's pin_settings, %s: that key kept List's value" % parts[2])
@@ -784,6 +858,8 @@ def read_events(launch):
                     launch.browser_fork = key_values(parts[2])
                 elif tag == "browser_cleanup" and len(parts) > 2:
                     launch.browser_cleanup = key_values(parts[2])
+                elif tag == "browser_band" and len(parts) > 2:
+                    launch.browser_band = key_values(parts[2])
                 elif tag == "browsing_hidden" and len(parts) > 2:
                     launch.browsing_hidden = key_values(parts[2])
                 elif tag == "prefs_open" and len(parts) > 2:
@@ -799,6 +875,8 @@ def read_events(launch):
                     launch.prefs_controls.append(key_values(parts[2]))
                 elif tag == "prefs_rule" and len(parts) > 2:
                     launch.prefs_rules.append(key_values(parts[2]))
+                elif tag == "prefs_search_rows" and len(parts) > 2:
+                    launch.prefs_search_rows = key_values(parts[2])
                 elif tag == "prefs_click" and len(parts) > 2:
                     launch.prefs_clicks.append(key_values(parts[2]))
                 elif tag == "prefs_drive" and len(parts) > 2:
@@ -872,6 +950,24 @@ def read_events(launch):
                     launch.fields_put_back = key_values(parts[2])
                 elif tag == "fields_error" and len(parts) > 2:
                     launch.fields_errors.append(key_values(parts[2]))
+                elif tag == "notify_check" and len(parts) > 2:
+                    launch.notify_check = key_values(parts[2])
+                elif tag == "kinds_step" and len(parts) > 2:
+                    launch.kinds_steps.append(key_values(parts[2]))
+                elif tag == "kinds_first_draw" and len(parts) > 2:
+                    launch.kinds_first_draws.append(key_values(parts[2]))
+                elif tag == "kinds_idle" and len(parts) > 2:
+                    launch.kinds_idle = key_values(parts[2])
+                elif tag == "fileinfo_step" and len(parts) > 2:
+                    launch.fileinfo_steps.append(key_values(parts[2]))
+                elif tag == "tag_fixture" and len(parts) > 2:
+                    launch.tag_fixture = key_values(parts[2])
+                elif tag == "tag_edit" and len(parts) > 2:
+                    launch.tag_edits.append(key_values(parts[2]))
+                elif tag.startswith("tag_links_") and len(parts) > 2:
+                    launch.tag_links.append((tag[len("tag_links_"):], key_values(parts[2])))
+                elif tag == "kinds_owner_error" and len(parts) > 2:
+                    launch.errors.append("the probe refused the plan's browser_owner, %s: no Browser was named" % parts[2])
                 elif tag == "status_fault_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's status_fault, %s: no fault ran" % parts[2])
                 elif tag == "browsing_offered_error" and len(parts) > 2:
@@ -880,6 +976,13 @@ def read_events(launch):
                     launch.errors.append("the probe refused the plan's own_window, %s: the build's own was used" % parts[2])
                 elif tag == "welcome_fault_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's welcome_fault, %s: no fault ran" % parts[2])
+                elif tag.startswith("search_") and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    if tag in ("search_flow_return", "search_flow_settle"):
+                        # The Return, or a settle's Show call (S43), on the events' clock: the draw or the flush after it is
+                        # timed from it.
+                        fields["t"] = parts[1]
+                    launch.search_lines.append((tag, fields))
                 elif tag.startswith("welcome_") and len(parts) > 2:
                     fields = key_values(parts[2])
                     fields["_text"] = parts[2]
@@ -1732,6 +1835,10 @@ def analyse_edits(launch, trial, events):
                 trial.flags.extend("%s: %s" % (name, problem) for problem in replace_problems(step))
         if begin.a in BROWSER_SHOWS:
             step.update(main_blocks(launch, window, begin.t))
+            step.update(band_reads(launch, window))
+            split = flush_parts(launch, window, begin.t)
+            if split is not None:
+                step["flush_parts"] = split
         if not step["settled"]:
             trial.flags.append("%s: %s" % (name, "timed out" if end is not None else "no edit_e"))
         if flush is None:
@@ -1813,9 +1920,10 @@ def replace_path(window, flush, step):
 # What the panel does on main for a Show (W18), span by span: the flush's delta and the open inside it, and each later hop's
 # answer and its commit, merged where they nest or overlap, each merged run a block. p7-design section 6 item 3 holds every
 # such block of the 200k Show to 16 ms. The Show itself (the router's undo point, clear, add and origin, with the host's
-# callbacks) is "# browser_show"'s show_us, and the draws are the flick's (item 4): neither is in them.
+# callbacks) is "# browser_show"'s show_us, and the draws are the flick's (item 4): neither is in them. From W18b the role
+# band's read (band) is in them too: the open's nests inside the delta, and the flush's own after it is a block of its own.
 MAIN_WORK_SPANS = ("delta", "rebuild", "sync", "cont_hop", "val_main", "span_hop", "find_hop", "async_hop", "bld_hop",
-                   "job_compile", "restore_deferred", "apply", "reload", "dur_walk", "out_save", "frame_cb")
+                   "job_compile", "restore_deferred", "apply", "reload", "dur_walk", "out_save", "frame_cb", "band")
 BROWSER_MAIN_TARGET_MS = 16.0
 FLICK_DRAW_TARGET_MS = 16.7
 FORK_TARGET_MS = 50.0
@@ -1833,6 +1941,49 @@ def main_blocks(launch, window, low):
         return {}
     lengths = [stop - start for start, stop in blocks]
     return {"main_longest": max(lengths) / 1e6, "main_blocks": len(blocks), "main_sum": sum(lengths) / 1e6}
+
+
+def band_reads(launch, window):
+    """A Show's role band reads on main (W18b): how many, the order hashes over the list in them (band_hash), and their ms."""
+    bands = [(b, e) for b, e in spans_of(window, "band") if b.thread == launch.main_thread]
+    hashes = [(b, e) for b, e in spans_of(window, "band_hash") if b.thread == launch.main_thread]
+    return {"band_checks": len(bands), "band_hashes": len(hashes),
+            "band_ms": sum(e.t - b.t for b, e in bands) / 1e6, "band_hash_ms": sum(e.t - b.t for b, e in hashes) / 1e6}
+
+
+def flush_parts(launch, window, low):
+    """The first flush on main from low on (cb_flush), in parts (W18b): its delta, its draws outside the delta, its band
+    reads outside the delta, and the rest. Each part outside the delta is counted once: the open's band read nests inside
+    the delta, and taking it off again would count it twice. None with no flush."""
+    flushes = [(b, e) for b, e in spans_of(window, "cb_flush") if b.thread == launch.main_thread and b.t >= low]
+    if not flushes:
+        return None
+    start, stop = flushes[0][0].t, flushes[0][1].t
+
+    def within(name):
+        return [(b.t, e.t) for b, e in spans_of(window, name) if b.thread == launch.main_thread]
+
+    deltas = merged_intervals(within("delta"), start, stop)
+    draws = [(r["begin"], r["t"]) for r in draw_records(window, launch.main_thread)]
+
+    def outside_delta(intervals):
+        kept = []
+        for a, b in merged_intervals(intervals, start, stop):
+            pieces = [(a, b)]
+            for d0, d1 in deltas:
+                pieces = [piece for p0, p1 in pieces for piece in ((p0, min(p1, d0)), (max(p0, d1), p1)) if piece[0] < piece[1]]
+            kept.extend(pieces)
+        return kept
+
+    draw_out = outside_delta(draws)
+    band_out = outside_delta(within("band"))
+    covered = merged_intervals([tuple(i) for i in deltas] + draw_out + band_out, start, stop)
+
+    def total(intervals):
+        return sum(b - a for a, b in intervals) / 1e6
+
+    return {"flush": (stop - start) / 1e6, "delta": total(deltas), "draws": total(draw_out), "band": total(band_out),
+            "rest": (stop - start) / 1e6 - total(covered)}
 
 
 def replace_problems(step):
@@ -2452,6 +2603,46 @@ def fmt_us(values):
     return "%.1f / %.1f" % (statistics.median(values), max(values))
 
 
+# K3 (unified-search S44): what a Rows flick's longest draw stays under, with its default set and with five columns: a
+# frame at 120 Hz.
+ROWS_FLICK_DRAW_MS = 8.3
+
+
+def rows_columns_asked(launch):
+    """How many columns the launch's plan names for Rows (measure_open_path.sh --rows-columns), None for none named."""
+    try:
+        return len(json.loads(launch.plan["rows_columns"])["columns"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def rows_flick_lines(launches):
+    """What the flicks of the launches pinned to Rows say of S44's bound, a line per target and set of columns."""
+    groups = defaultdict(list)
+    for launch in launches:
+        pin = launch.plan.get("pin_settings")
+        if not isinstance(pin, dict) or pin.get("display_style") != 1:
+            continue
+        for trial in launch.trials:
+            if trial.fields.get("kind") != "flick" or is_settle_wait(trial) or "flick_draw_longest" not in trial.metrics:
+                continue
+            drawn = to_int(trial.end_fields.get("rows_columns"))
+            groups[(trial.fields.get("label", "-"), rows_columns_asked(launch), drawn)].append(
+                trial.metrics["flick_draw_longest"])
+    lines = []
+    for (target, asked, drawn), draws in sorted(groups.items(), key=lambda item: (
+            order_key(item[0][0], TARGET_ORDER), item[0][1] or 0, item[0][2] or 0)):
+        columns = "columns not noted" if drawn is None else "%d column%s drawn" % (drawn, "" if drawn == 1 else "s")
+        if asked is not None and drawn is not None and drawn != asked:
+            columns += " of %d, so this says nothing of %d" % (asked, asked)
+        over = max(draws) >= ROWS_FLICK_DRAW_MS
+        lines.append("- Rows, %s, %s: longest draw %.1f ms in %s, %s %g ms (S44)%s" % (
+            target, columns, max(draws), "1 sample" if len(draws) == 1 else "%d samples" % len(draws),
+            "NOT under" if over else "under", ROWS_FLICK_DRAW_MS,
+            ": the number goes to the user" if over else ""))
+    return lines + [""] if lines else []
+
+
 def flick_lines(launches):
     """The flick trials' table, one row per target, or nothing if there were none."""
     targets = defaultdict(list)
@@ -2477,7 +2668,7 @@ def flick_lines(launches):
         marks = [us for t in trials for us in t.mark_us]
         lines.append("| %s | %d | %s | %s |" % (target, len(trials), " | ".join(cells), fmt_us(marks)))
     lines.append("")
-    return lines
+    return lines + rows_flick_lines(launches)
 
 
 def edits_lines(launches):
@@ -5927,8 +6118,8 @@ def style_flags(launches):
 # Show, undo and queue verbs in mode 1, with no playback. Each step's record says ok=0|1 and what it rests on; the checks
 # below are those, plus what the whole launch shows. ROUTER_UNGATED would be shown and left out of the verdict until the
 # step they wait for: none since W13, whose skip gates the Finder step (on W12's archive it fails, the negative control).
-ROUTER_STEPS = ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "key_show", "finder",
-                "queue", "mode_off", "cleanup")
+ROUTER_STEPS = ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "key_show", "key_delete",
+                "finder", "queue", "mode_off", "cleanup")
 ROUTER_STEP_CHECKS = {
     "start": "The router started at its hop with Browsing on, and said so (K4)",
     "census": "Before: no playlist carried the role or origin property, nor the router's lock",
@@ -5941,9 +6132,11 @@ ROUTER_STEP_CHECKS = {
     "fork2": "A second Show and a fork at 7: Now Playing's undo gives the first list, redo the second (phase A's undo)",
     "browser_undo": "Cmd+Z in a panel showing the Browser gave the first Show's list, the band plain or the first Show's label, "
                     "never the second's; Cmd+Shift+Z the second (K18)",
-    "key_show": "Option+Return in a panel showing the fixture: SimPlaylist's own Show put the 3 selected tracks in the Browser, "
-                "labelled with the fixture's name, with one undo point, the Browser not made active; no main-menu item bound "
-                "to Option+Return (W16, K12, K14, K18)",
+    "key_show": "Option+Return in a panel showing the fixture, with no Browser panel in view (S21): no Show in Browser in "
+                "the track menu, and the key taken: no Show, no Play, the Browser and its origin as they were; no main-menu "
+                "item bound to Option+Return (W16, K14)",
+    "key_delete": "Backspace in a panel showing the fixture, Browsing on, removed its 3 selected tracks and Cmd+Z gave them "
+                  "back, the Browser as it was; Remove in that panel's track menu (S43, K1)",
     "finder": "The Finder-open policy left the role playlists alone: a role skip in each part, no list changed (W13, D217)",
     "queue": "addToQueue queued 3 by handle; playNext put the new one first and the 3 after",
     "mode_off": "Mode 0 and browsingChanged: an event with on=0, the lock off, the playlists and tags as they were, and no "
@@ -5953,13 +6146,14 @@ ROUTER_STEP_CHECKS = {
 ROUTER_UNGATED = ()
 # A step record's fields that aren't what it rests on.
 ROUTER_RECORD_KEYS = ("index", "step", "ok", "why")
-# W15: the second launch, with role-pair.txt's role panels (trial_begin's panels=1), and its own steps. Its keys go through the
-# panels: Return, Space and Q through the view's keyDown:, Cmd+Z and Cmd+Shift+Z through performKeyEquivalent:.
+# W15: the second launch, with role-trio.txt's role panels (trial_begin's panels=1), and its own steps. Its keys go through the
+# panels: Return, Space and Q through the view's keyDown:, Cmd+Z and Cmd+Shift+Z through performKeyEquivalent:; from S21
+# Option+Return in the plain panel (key_show), the Browser panel in view.
 ROUTER_PANEL_STEPS = ("start", "panels", "show1", "key_return", "key_space", "key_return2", "np_undo", "browser_undo",
-                      "key_queue", "cleanup")
+                      "key_queue", "key_show", "key_delete", "browser_drop", "no_links", "cleanup")
 ROUTER_PANEL_STEP_CHECKS = {
     "start": ROUTER_STEP_CHECKS["start"],
-    "panels": "role-pair's panels made Browser and Now Playing at their open, each shown by its panel: the two last playlists, "
+    "panels": "The role panels made Browser and Now Playing at their open, each shown by its panel: the two last playlists, "
               "the only tagged ones; the lock on the Browser only (mask 0x40, router 1)",
     "show1": ROUTER_STEP_CHECKS["show1"],
     "key_return": "Return in the Browser panel: SimPlaylist's own Play, recorded at (nowplaying, 3) as the key returned and not "
@@ -5968,9 +6162,20 @@ ROUTER_PANEL_STEP_CHECKS = {
     "key_return2": "A second Show, then Return on row 7: Now Playing holds the 50k list at the new generation",
     "np_undo": "Cmd+Z in the Now Playing panel gave the first Show's list back, Cmd+Shift+Z the second's",
     "browser_undo": "Cmd+Z in the Browser panel gave the first Show's list, the band plain or the first Show's label, never "
-                    "the second's; Cmd+Shift+Z the second (K18)",
+                    "the second's; Cmd+Shift+Z the second (K18); the panel's band showing each after its flush (W18b)",
     "key_queue": "Q in the Browser panel queued rows 0-4 by handle, the queue column's map naming them 1-5 (queue_map); Q in "
                  "the Now Playing panel 2 more by handle (D223)",
+    "key_show": "Option+Return in the plain panel showing the fixture, the Browser panel in view (S21): Show in Browser in "
+                "the track menu, and SimPlaylist's own Show put the 3 selected tracks in the Browser, labelled with the "
+                "fixture's name, with one undo point, the Browser not made active; no main-menu item bound to Option+Return "
+                "(W16, K12, K14, K18)",
+    "key_delete": ROUTER_STEP_CHECKS["key_delete"],
+    "browser_drop": "No track leaves the Browser (S43, K1): Backspace, Forward Delete and Cmd+Backspace in its panel removed "
+                    "nothing, its track menu has no Remove, and a drop with no Option held copied each way between it and the "
+                    "plain panel; Cmd+Z gave each list back",
+    "no_links": "No artist or album links without a jl_search (S43, K6): in the plain panel and the Browser's no hover, no "
+                "hand and no Go to item in the track menu; a click on an artist or album text selected its row and brought no "
+                "Show",
     "cleanup": ROUTER_STEP_CHECKS["cleanup"],
 }
 # key_queue's queue_map mark: the Browser's 5 tracks queued by handle, each found on a row.
@@ -5995,7 +6200,7 @@ def router_trial_of(launch):
 
 
 def router_panels_of(trial):
-    """Whether a router trial is W15's second launch, with role-pair.txt's role panels (trial_begin's panels=1)."""
+    """Whether a router trial is W15's second launch, with role-trio.txt's role panels (trial_begin's panels=1)."""
     return trial is not None and trial.fields.get("panels") == "1"
 
 
@@ -6050,11 +6255,19 @@ def router_checks(launch):
             passed = passed and mapped > 0
             evidence += "; marks: %d queue_map with the %d tracks" % (mapped, ROUTER_QUEUE_MAP_TRACKS)
         elif step == "key_show":
-            # W16: the step's record, which must also say no main-menu item is bound to Option+Return (K14).
-            passed = passed and record.get("menu_keys") == "0"
+            # W16: the step's record, which must also say no main-menu item is bound to Option+Return (K14), and S21: whether
+            # a Browser panel was in view, none in launch 1, one in the panels' launch (a record with no browser_panel is
+            # from before S21).
+            passed = passed and record.get("menu_keys") == "0" and record.get("browser_panel") == ("1" if panels else "0")
         elif step == "browser_undo":
-            # K18 (BC-F): the record's band after the undo, plain or the first Show's label, whatever its ok says.
-            passed = passed and record.get("band") in ROUTER_UNDO_BANDS
+            # K18 (BC-F): the record's band after the undo, plain or the first Show's label, whatever its ok says. W18b: the
+            # panel's band against the probe's own read after each key's flush, 1 in the panels' launch, "-" in launch 1's,
+            # whose panel follows the active playlist and has no band.
+            shown = "1" if panels else "-"
+            fields = (record or {}).get("band_undo_ok"), (record or {}).get("band_redo_ok")
+            passed = passed and record.get("band") in ROUTER_UNDO_BANDS and fields == (shown, shown)
+            if record is not None and None in fields:
+                evidence += "; no band_undo_ok or band_redo_ok: " + BEFORE_W18B
         elif step == "mode_off":
             # BC-F: the record must also say every panel let go of its echo at the event; one with no echoes= is from
             # before the echo was cleared there.
@@ -6112,6 +6325,21 @@ def gated_failures_of(checks, ungated):
     return [what for what, passed, _ in checks if not passed and what not in ungated]
 
 
+def router_menu_line(launch):
+    """What S43's K1 asks of the host's menus ("# menu_keys"), reported and not gated; "" for a launch from before it."""
+    keys = launch.menu_keys or {}
+    if "delete_keys" not in keys:
+        return ""
+
+    def listed(field):
+        value = keys.get(field, "-")
+        return "none" if value == "-" else "not read, no panel shows the Browser" if value == "none" else value.replace(",", ", ")
+
+    return ("The host's menus, not gated (menu_keys, S43): main-menu items on Backspace or Forward Delete: %s. With the Browser "
+            "active and its panel focused, Remove, Cut and Crop in the main menu (1 enabled): %s; the host's items in its track "
+            "menu: %s." % (listed("delete_keys"), listed("edit_enabled"), listed("ctx_items")))
+
+
 def router_lines(launches):
     """The router trial, launch by launch, or nothing for a label with none."""
     routed = [l for l in launches if router_trial_of(l) is not None]
@@ -6120,14 +6348,14 @@ def router_lines(launches):
     lines = ["## Router", "",
              "The play router in mode 1 with no playback (W12, \"Router\" in docs/OPEN_PATH_PROBE.md): the lock's default action "
              "called through the router's own pointer (K2), the recorder in place of a start, Show's undo point (K18), and "
-             "from W13 the Finder-open policy kept off the role playlists (D217). From W15 a second launch with role-pair.txt: "
+             "from W13 the Finder-open policy kept off the role playlists (D217). From W15 a second launch with role-trio.txt: "
              "Return and Space in the Browser panel play through SimPlaylist's own fork, Cmd+Z in each panel, Q by handle "
-             "(D216, D222, D223). From W16 Option+Return's Show in Browser in the first launch, and no main-menu item on its "
-             "key (K14).", ""]
+             "(D216, D222, D223). From W16 Option+Return, and no main-menu item on its key (K14); since S21 it shows "
+             "nothing with no Browser panel in view (the first launch) and shows in the Browser with one (the second).", ""]
     for launch in routed:
         checks = router_checks(launch)
         failed = gated_failures_of(checks, ROUTER_UNGATED)
-        kind = " (with role-pair.txt's panels)" if router_panels_of(router_trial_of(launch)) else ""
+        kind = " (with role-trio.txt's panels)" if router_panels_of(router_trial_of(launch)) else ""
         lines.extend(["### %s%s" % (launch.describe(), kind), "", "The router verdict: %s." % ("FAIL" if failed else "pass"), "",
                       "| Check | Result | What it rests on |", "|---|---|---|"])
         for what, passed, evidence in checks:
@@ -6139,6 +6367,9 @@ def router_lines(launches):
             lines.append("Forks on main (router_fork): %s." % ", ".join(
                 "%.1f ms (result %d, item %d)" % fork for fork in forks))
             lines.append("")
+        menus = router_menu_line(launch)
+        if menus:
+            lines.extend([menus, ""])
     return lines
 
 
@@ -6620,7 +6851,14 @@ BROWSER_STEP_TEXT = {
     EDIT_SHOW_200K: "the 50k fixture four times over (200k)",
 }
 BROWSER_SHOW_COLUMNS = ("step", "result", "show_us", "count", "expected", "same", "holds", "undo", "panel_ref", "panel_count",
-                        "panel_opens", "active", "active_same", "browser_active", "distinct", "repeats")
+                        "panel_opens", "active", "active_same", "browser_active", "distinct", "repeats", "band_ok", "hash_us")
+# W18b: what "# browser_band" must say: the undo after the same-count Show put the step before's list back at the same
+# count with the origin kept, so the band reads plain, and the redo put the Show's list back with its label.
+BROWSER_BAND_WANTED = (("undo", "1"), ("undo_settled", "1"), ("undo_changed", "1"), ("undo_count_kept", "1"),
+                       ("undo_holds", "0"), ("undo_band_ok", "1"), ("redo", "1"), ("redo_settled", "1"), ("redo_same", "1"),
+                       ("redo_holds", "1"), ("redo_band_ok", "1"))
+# The wording for a record or a field a probe build doesn't write yet.
+BEFORE_W18B = "a probe build from before W18b"
 # The old layout kept and checked, as replace_path says it: what a same-count Show does until validation has read the list.
 OLD_LAYOUT_KEPT = "the old layout kept and checked"
 
@@ -6747,6 +6985,7 @@ def browser_checks(launch):
                        "no record" if base is None else "expected=%s distinct=%s" % (base.get("expected", "-"),
                                                                                      base.get("distinct", "-")),
                        count - distinct if count is not None and distinct is not None else "-")))
+    checks.extend(browser_band_checks(launch, trial))
     step = browser_step(trial, EDIT_SHOW_200K)
     longest = step.get("main_longest") if step else None
     checks.append(("200k: each block of the panel's work on main under %g ms (p7-design section 6 item 3)" % BROWSER_MAIN_TARGET_MS,
@@ -6789,6 +7028,52 @@ def browser_checks(launch):
                    len(starts) == 1 and not elsewhere and not host,
                    "%d router_start lines%s; %s" % (len(starts), "; at %s" % ", ".join(elsewhere) if elsewhere else "",
                                                      "%d recorded besides" % len(host) if host else "nothing else recorded")))
+    return checks
+
+
+B_BAND_OK_TEXT = ("Each Show's band showed what the probe reads: the Show's label while its origin holds the list, plain "
+                  "\"Browser\" otherwise (W18b)")
+B_NO_HASH_TEXT = "Each Show's band read its label with no order hash over the list (W18b)"
+B_UNDO_TEXT = ("The Browser's undo after the same-count Show made the band plain, the redo brought the label back, each "
+               "read after its flush (W18b)")
+
+
+def browser_band_checks(launch, trial):
+    """W18b's three checks of the role band: what it showed at each Show, that no Show's band hashed the list, and the
+    undo and redo after the same-count Show. A record or a field a probe build doesn't write yet fails, BEFORE_W18B."""
+    checks = []
+    wrong = []
+    for number in BROWSER_SHOWS:
+        record = browser_record(launch, number)
+        value = None if record is None else record.get("band_ok")
+        if value != "1":
+            wrong.append("%s: %s" % (EDIT_STEPS[number], "no record" if record is None else
+                                     "no band_ok, " + BEFORE_W18B if value is None else "band_ok=" + value))
+    checks.append((B_BAND_OK_TEXT, not wrong, "; ".join(wrong[:3]) if wrong else "%d Shows" % len(BROWSER_SHOWS)))
+    wrong = []
+    reads = []
+    for number in BROWSER_SHOWS:
+        step = browser_step(trial, number)
+        if step is None:
+            wrong.append("%s: no step" % EDIT_STEPS[number])
+            continue
+        checks_made, hashes = step.get("band_checks", 0), step.get("band_hashes", 0)
+        reads.append("%d/%d" % (checks_made, hashes))
+        if not checks_made:
+            wrong.append("%s: no band span, %s" % (EDIT_STEPS[number], BEFORE_W18B))
+        elif hashes:
+            wrong.append("%s: %d of %d reads hashed (%.1f ms)" % (EDIT_STEPS[number], hashes, checks_made,
+                                                                  step.get("band_hash_ms", 0.0)))
+    checks.append((B_NO_HASH_TEXT, not wrong, "; ".join(wrong[:3]) if wrong else
+                   "reads/hashes by Show: %s" % ", ".join(reads)))
+    band = launch.browser_band
+    if band is None:
+        checks.append((B_UNDO_TEXT, False, "no browser_band line: " + BEFORE_W18B))
+    else:
+        off = ["%s=%s" % (field, band.get(field, "-")) for field, wanted in BROWSER_BAND_WANTED if band.get(field) != wanted]
+        checks.append((B_UNDO_TEXT, not off, ", ".join(off) if off else
+                       "undo: plain, %s hashes; redo: the label, %s hashes" % (band.get("undo_hashes", "-"),
+                                                                             band.get("redo_hashes", "-"))))
     return checks
 
 
@@ -6849,6 +7134,13 @@ def browser_target_rows(launches):
             calls.append(value / 1e3)
     rows.append(("-", "200k Show call on main: the router's undo point, clear, add and origin, the host's callbacks in it",
                  fmt_high(calls), "reported", "-"))
+    hashes = []
+    for launch in launches:
+        value = to_int((browser_record(launch, EDIT_SHOW_200K) or {}).get("hash_us"))
+        if value:
+            hashes.append(value / 1e3)
+    rows.append(("-", "200k: the router's order hash of the list alone (hash_us, W18b), a part of that call",
+                 fmt_high(hashes), "reported", "-"))
     return rows
 
 
@@ -6891,6 +7183,23 @@ def browser_lines(launches):
                                                                        step["main_blocks"], step["main_sum"]))
         if parts:
             lines.extend(["The panel's work on main, the longest block: %s." % "; ".join(parts), ""])
+        bands = []
+        for number in BROWSER_SHOWS:
+            step = browser_step(trial, number)
+            if step is not None and "band_checks" in step:
+                bands.append("%s %d (%d hashed, %.1f ms)" % (EDIT_STEPS[number], step["band_checks"], step["band_hashes"],
+                                                             step["band_ms"]))
+        if bands:
+            lines.extend(["The band's reads on main (W18b): %s." % "; ".join(bands), ""])
+        split = (browser_step(trial, EDIT_SHOW_200K) or {}).get("flush_parts")
+        if split is not None:
+            lines.extend(["The 200k Show's flush on main (cb_flush): %.1f ms; its delta %.1f, draws outside it %.1f, band "
+                          "reads outside it %.1f, the rest %.1f." % (split["flush"], split["delta"], split["draws"],
+                                                                     split["band"], split["rest"]), ""])
+        band = launch.browser_band
+        if band is not None:
+            lines.extend(["The undo and redo after the same-count Show (browser_band): %s." % " ".join(
+                "%s=%s" % (k, v) for k, v in band.items() if k != "index"), ""])
         fork = browser_fork_ms(launch)
         if fork is not None:
             lines.extend(["The fork at 200k on main: %.1f ms." % fork, ""])
@@ -7455,7 +7764,8 @@ def welcome_flags(launches):
 # key (jl.browsing.mode), with browsing-hidden.txt's plain panel beside two role panels and the switch unpinned. The
 # browsing_hidden trial's line against the plan's seed: read 0, Browsing off, both bands browsing_off with no button, no
 # Show in Browser item, Option+Return played (recorded, K2), nothing made, locked or marked, the census untouched, nothing
-# played. offered-new (the plan's browsing_offered, the switch at 1) is the negative control: it must fail.
+# played. offered-new (the plan's browsing_offered, the switch at 1) is the negative control: it must fail. Since U2-2 the
+# build offers Browsing (trial_begin build_offered=1): both bands then show [Turn On…], and new is a negative control too.
 BROWSING_HIDDEN_BANDS = "browsing_off,browsing_off"
 
 
@@ -7504,9 +7814,14 @@ def browsing_hidden_checks(launch):
     checks.append(("Browsing reads off: read 0, the router off, its start hop run (D250)",
                    record.get("read") == "0" and record.get("on") == "0" and record.get("applied") == "1",
                    got("read", "on", "applied")))
-    checks.append(("Both role panels say Browsing isn't available, with no button (P9-D4)",
-                   record.get("role_panels") == "2" and record.get("bands") == BROWSING_HIDDEN_BANDS and
-                   record.get("band_buttons") == "0", got("role_panels", "bands", "band_buttons")))
+    if trial.fields.get("build_offered") == "1":
+        checks.append(("Both role panels say Browsing is off, with [Turn On…] (U2-2)",
+                       record.get("role_panels") == "2" and record.get("bands") == BROWSING_HIDDEN_BANDS and
+                       record.get("band_buttons") == "2", got("role_panels", "bands", "band_buttons")))
+    else:
+        checks.append(("Both role panels say Browsing isn't available, with no button (P9-D4)",
+                       record.get("role_panels") == "2" and record.get("bands") == BROWSING_HIDDEN_BANDS and
+                       record.get("band_buttons") == "0", got("role_panels", "bands", "band_buttons")))
     checks.append(("The track menu has no Show in Browser", record.get("show_item") == "0", got("show_item")))
     defaults = sum(1 for tag, _ in launch.recorded if tag == "default_action")
     checks.append(("Option+Return played the focus, recorded (K2), and showed nothing",
@@ -7581,26 +7896,28 @@ def browsing_hidden_flags(launches):
     return flags
 
 
-# Preferences (P9-4, P9-D7, P9-D8, N14; measure_open_path.sh --prefs, "Preferences" in docs/OPEN_PATH_PROBE.md): one launch
-# whose prefs trial opens SimPlaylist's page and the Custom Columns page offscreen, focuses and lets go the header pattern
-# field, renders both, then drives every control through the overlay. Opening writes nothing and the census reads
-# untouched; both pages lay out with no overlap, nothing outside a card or the page and no text cut, by a check that asks
-# a label limited to its lines too (P9-Q: the layout line carries preview_cut, a preview longer than its pattern line, cut
-# on purpose and only shown); the three renders are there; each driven control wrote exactly its key; "Use different
-# pattern for the group" (P9-6) ticked stores the option on with a pattern and the panels detect again, unticked stores it
-# off with the pattern kept; Inline shows Album spacing in the slot and back (another item, the first other one when the
-# profile stores Inline) Group header spacing; nothing played. Try JL Shell (P9-10's Sandbox part): the card on the page as
-# its own inputs give it when the page opens; laid out, before the controllers go and so inside the open's count, from each
-# of the probe's cases (OpenPathProbeCore.h's kPrefsShellCases: every mode of the trial and every note this page's own
-# switch or restore leaves), each clean by the same layout check, its row and gate as its inputs give, and rendered light
-# and dark; back on its own inputs afterwards as it opened; and jl_dependency's own keys and install folder, which neither
-# the hooks nor the census see, the same after the open as before it: each key by name and value, each entry of the folder
-# by path, kind and size (P9-L; the counts alone could hide a change). The columns (P10-2, step 1c, inside the count too):
+# Preferences (P9-4, P9-D7, P9-D8, N14; measure_open_path.sh --prefs, "Preferences" in docs/OPEN_PATH_PROBE.md): one
+# launch whose prefs trial opens SimPlaylist's, the Behavior, the Custom Columns and the Columns page offscreen, focuses
+# and lets go the header pattern field and Behavior's library sort field, renders the pages, then drives every control
+# through the overlay. Opening writes nothing and the census reads untouched; the four pages lay out with no overlap,
+# nothing outside a card or the page and no text cut, by a check that asks a label limited to its lines too (P9-Q: the
+# layout line carries preview_cut, a preview longer than its pattern line, cut on purpose and only shown); the renders
+# are there; each driven control wrote exactly its key; "Use different pattern for the group" (P9-6) ticked stores the
+# option on with a pattern and the panels detect again, unticked stores it off with the pattern kept; Inline shows Album
+# spacing in the slot and back (another item, the first other one when the profile stores Inline) Group header spacing;
+# nothing played. Try JL Shell (P9-10's Sandbox part): the card on the page as its own inputs give it when the page
+# opens; laid out, before the controllers go and so inside the open's count, from each of the probe's cases
+# (OpenPathProbeCore.h's kPrefsShellCases: every mode of the trial and every note this page's own switch or restore
+# leaves), each clean by the same layout check, its row and gate as its inputs give, and rendered light and dark; back
+# on its own inputs afterwards as it opened; and jl_dependency's own keys and install folder, which neither the hooks
+# nor the census see, the same after the open as before it: each key by name and value, each entry of the folder by
+# path, kind and size (P9-L; the counts alone could hide a change). The columns (P10-2, step 1c, inside the count too):
 # the page at 2 columns when it opens and in every Try JL Shell case; widened to 3 and 4 columns and back to 2 with the
-# library sort field being edited, each step showing the columns its width gives, as wide as they are, clean by the same
-# check, with the same views, the field's editor kept, a shorter page shown from its top, 3 and 4 rendered, and back at 2
-# every view where it was.
-PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png")
+# header pattern field being edited, each step showing the columns its width gives, as wide as they are, clean by the
+# same check, with the same views, the field's editor kept, a shorter page shown from its top, 3 and 4 rendered, and
+# back at 2 every view where it was.
+PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-behavior-light.png", "prefs-behavior-dark.png",
+              "prefs-columns-light.png", "prefs-columns-page-light.png", "prefs-columns-page-dark.png")
 # The notes this page's own action leaves on the card (OpenPathProbeCore.h's prefsShellNoticeName, but none), each of which
 # the cases must show, as they must show every mode (SHELL_TRIAL_MODES). probe_report_check.py holds both to the source.
 PREFS_SHELL_NOTICES = ("switched_restart_failed", "restored_restart_failed", "record_not_removed")
@@ -7843,11 +8160,14 @@ def prefs_checks(launch):
     checks.append((PREFS_SETTLE, settle is not None and settle.get("status") == "ok",
                    got(settle, "status", "waited_ms", "panels", "work", "changes", "quiet") if settle is not None
                    else "no prefs_settle line: a build from before P9-PQ"))
-    checks.append(("Opening both pages writes nothing, the header field's end of editing included (P9-D8)",
+    checks.append(("Opening the four pages writes nothing, the header field's and the library sort field's end of editing "
+                   "included (P9-D8)",
                    launch.prefs_open is not None and opened.get("writes") == "0" and opened.get("keys") == "-" and
                    opened.get("field") == "1" and opened.get("editor") == "1" and to_int(opened.get("ended"), 0) >= 1 and
-                   opened.get("columns") == "1",
-                   got(opened, "writes", "keys", "field", "editor", "ended", "columns") if launch.prefs_open is not None
+                   opened.get("behavior") == "1" and to_int(opened.get("sort_ended"), 0) >= 1 and
+                   opened.get("columns") == "1" and opened.get("columns_page") == "1",
+                   got(opened, "writes", "keys", "field", "editor", "ended", "behavior", "sort_ended", "columns",
+                       "columns_page") if launch.prefs_open is not None
                    else "no prefs_open line"))
     census = census_verdict_of(launch, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
     checks.append(("The census: profile untouched", census["word"] == "untouched", census["text"]))
@@ -7856,10 +8176,19 @@ def prefs_checks(launch):
     checks.append(("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or the page, no text cut, every (?) "
                    "with its text", not problems,
                    "; ".join(problems) if problems else got(main, "page_h", "cards", "help", "preview_cut")))
+    behavior = launch.prefs_layouts.get("behavior")
+    problems = prefs_layout_problems(behavior, 2, columns="2")
+    checks.append(("Behavior: 660 wide, two cards, no overlap, nothing outside a card or the page, no text cut, every (?) "
+                   "with its text (S47)", not problems,
+                   "; ".join(problems) if problems else got(behavior, "page_h", "cards", "help")))
     columns = launch.prefs_layouts.get("columns")
     problems = prefs_layout_problems(columns, 1)
     checks.append(("Custom Columns: the same frame, one card, no overlap, nothing outside, no text cut", not problems,
                    "; ".join(problems) if problems else got(columns, "page_h", "cards")))
+    page = launch.prefs_layouts.get("columns_page")
+    problems = prefs_layout_problems(page, 3)
+    checks.append(("Columns: the same frame, three cards, no overlap, nothing outside, no text cut (K3)", not problems,
+                   "; ".join(problems) if problems else got(page, "page_h", "cards")))
     written = [r.get("file") for r in launch.prefs_pngs if r.get("status") == "ok"]
     missing = [name for name in PREFS_PNGS if name not in written]
     checks.append(("The renders: %s" % ", ".join(PREFS_PNGS), not missing,
@@ -7910,6 +8239,11 @@ def prefs_checks(launch):
                        rules == ["album", "both"] and styles[0] == "2" and styles[1] in ("0", "1"),
                        "; ".join("header_display=%s spacing=%s" % (r.get("header_display", "-"), r.get("spacing", "-"))
                                  for r in launch.prefs_rules) or "no prefs_rule line"))
+        rows = launch.prefs_search_rows
+        checks.append((PREFS_SEARCH_ROWS,
+                       rows is not None and all(rows.get(k) == "1" for k in ("found", "order", "shown", "follows", "back")),
+                       got(rows, "found", "order", "shown", "follows", "back") if rows is not None else
+                       "no prefs_search_rows line: a build from before S43's K5"))
     checks.append(("Nothing played: no guard stop (K2)",
                    launch.guard_stops == 0 and trial.end_fields.get("guard_stops") == "0",
                    "%d guard stops, the trial's guard_stops=%s" % (launch.guard_stops,
@@ -7917,6 +8251,8 @@ def prefs_checks(launch):
     return checks
 
 
+PREFS_SEARCH_ROWS = ("The search mode and Local's split: under the engine's pop-up, shown as it is, and following their keys "
+                     "while the page is open (S43)")
 PREFS_SETTLE = ("The launch settled before the count began: no panel's work out, no host note waiting, the panel quiet; "
                 "nothing is left out of the count after it (D309)")
 PREFS_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, texts and buttons and the gate as its inputs give "
@@ -8899,6 +9235,3330 @@ def fields_flags(launches):
     flags = []
     for launch in fields_launches(launches):
         flags.extend("fields refresh, %s: %s" % (launch.describe(), what) for what in fields_failures(launch))
+    return flags
+
+
+# The search census and what a keystroke costs (U1-0; measure_open_path.sh --search, "Search trial" in
+# docs/OPEN_PATH_PROBE.md, sections 5.2, 5.5, 6 and 7 of docs/design/2026-11-17-unified-search.md). Each corpus by its name
+# in the probe's lines; the thresholds the design's exit and section 7 name.
+SEARCH_CORPORA = ("union", "union_sliced", "u10k", "u50k", "f10k", "f50k", "library", "perpl", "planb", "own")
+SEARCH_CORPUS_TEXT = {
+    "union": "Shape U: a custom index over the snapshot, every playlist's tracks and the library's, deduplicated, built on main "
+             "in one go",
+    "union_sliced": "Shape U built on main in slices: create_index over no tracks, then add_tracks 4096 tracks a run-loop turn",
+    "u10k": "a custom index over the 10k fixture's tracks, Shape U's kind at 10k",
+    "u50k": "a custom index over the 50k fixture's tracks, Shape U's kind at 50k",
+    "f10k": "the 10k fixture's playlist index",
+    "f50k": "the 50k fixture's playlist index",
+    "library": "the library index (get_library_index)",
+    "perpl": "Shape P: every playlist's index searched in turn, the hits merged",
+    "planb": "plan B: test_multi over the snapshot, 4096 tracks a chunk",
+    "own": "the own engine (U1-3, S30): SimPlaylist's TextIndex over the snapshot, each track's eight fields folded, built "
+           "on the worker",
+}
+SEARCH_FIT_CORPORA = ("u10k", "u50k", "union")  # the fit's points: custom indexes only, Shape U's kind
+SEARCH_ORDERS = ("full_first", "narrow_first")
+SEARCH_FIT_N = 100000        # the size the design's targets are at
+SEARCH_KEY_MS = 30.0         # section 7: a keystroke's parse and search, p95 at N and at the fit
+SEARCH_TOPUP_MS = 25.0       # section 6: a fitted p95 over this designs a top-up trial
+SEARCH_BUILD_MS = 1000.0     # the shape rule: the main-safe build path's wall time, with the first search after it
+SEARCH_MAIN_MS = 16.0        # a main-safe build: in one go on main, or each slice of a sliced one, within one frame
+SEARCH_SNAP_MS = 16.0        # 5.5: Shape U's snapshot on main, at the largest corpus
+SEARCH_FLAGSORT_MS = 5.0     # flag_sort on only if it costs less than this at 100k
+SEARCH_ABORT_MS = 10.0       # section 7: an abort's latency, p95
+SEARCH_SLICE_MS = 16.0       # S30: Local's snapshot, the longest playlist slice a run-loop turn (snap_slice_ms)
+SEARCH_OWN_MS = 30.0         # S30: the own engine's keystroke, p95 at N and scaled to 100k
+SEARCH_CORE_MS = 600.0       # S30: the core engine, the last key's p95 at N with the debounce, within this
+SEARCH_CORE_DEBOUNCE_MS = 150.0  # S30: Local's debounce on the core
+SEARCH_MAX_QLEN = 12
+SEARCH_INF = float("inf")    # an aborted keystroke's time: past any gate, as its user waited past it
+
+
+def search_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "search"), None)
+
+
+def search_records(launch, tag):
+    return [fields for name, fields in launch.search_lines if name == tag]
+
+
+def search_cold(launch):
+    trial = search_trial_of(launch)
+    return trial.fields.get("cold", "-") if trial else "-"
+
+
+def search_order(launch):
+    """The launch's typing order: full_first or narrow_first, as its trial_begin says."""
+    trial = search_trial_of(launch)
+    return trial.fields.get("order", "-") if trial else "-"
+
+
+def search_name(launch):
+    return "%s (%s-cold)" % (os.path.basename(launch.folder), search_cold(launch))
+
+
+def search_status(launch):
+    trial = search_trial_of(launch)
+    if trial is None:
+        return "no search trial"
+    return trial.end_fields.get("status") or "unfinished"
+
+
+def search_settle(launch):
+    """How the wait for the launch's own work ended before the trial: ok, timeout, error, or none."""
+    records = search_records(launch, "search_settle")
+    return records[0].get("status", "-") if records else "none"
+
+
+def search_percentile(values, share):
+    """Nearest rank: the smallest value with at least share of the values at or below it."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(1, int(math.ceil(share * len(ordered)))) - 1]
+
+
+def search_completed(record):
+    return record.get("aborted") == "0" and record.get("err") == "0"
+
+
+def search_key_ms(record):
+    """A search's parse and search together, in ms. Infinite for one aborted, by the next keystroke or before it started,
+    as its user waited past it; None for one in error."""
+    if record.get("err") != "0":
+        return None
+    if record.get("aborted") != "0":
+        return SEARCH_INF
+    parse, search = to_float(record.get("parse_us")), to_float(record.get("search_us"))
+    if parse is None or search is None:
+        return None
+    return (parse + search) / 1000.0
+
+
+def search_keys(launches, corpus=None, kind="typed", passes=("full",)):
+    return [r for launch in launches for r in search_records(launch, "search_key")
+            if r.get("kind") == kind and r.get("pass") in passes and (corpus is None or r.get("corpus") == corpus)]
+
+
+def search_ms_values(records, min_qlen=1):
+    values = []
+    for record in records:
+        if to_int(record.get("qlen"), 0) < min_qlen:
+            continue
+        ms = search_key_ms(record)
+        if ms is not None:
+            values.append(ms)
+    return values
+
+
+def search_ms_text(value):
+    if value is None:
+        return "-"
+    return "inf" if value == SEARCH_INF else "%.2f" % value
+
+
+def search_cell(values):
+    """p50 / p95 / max, and how many of the values are aborted keystrokes."""
+    if not values:
+        return "-"
+    aborted = sum(1 for v in values if v == SEARCH_INF)
+    return "%s / %s / %s%s" % (search_ms_text(search_percentile(values, 0.5)), search_ms_text(search_percentile(values, 0.95)),
+                               search_ms_text(max(values)), " (%d aborted)" % aborted if aborted else "")
+
+
+def search_corpus_n(launches, corpus):
+    """A corpus's size: the largest its builds or keystrokes say."""
+    sizes = [to_int(r.get("n")) for launch in launches for tag in ("search_build", "search_key")
+             for r in search_records(launch, tag) if r.get("corpus") == corpus]
+    sizes = [n for n in sizes if n is not None]
+    return max(sizes) if sizes else None
+
+
+def search_fit(points):
+    """Least squares y = a + b n over (n, y) points: (a, b), or None with fewer than two sizes or an infinite y."""
+    points = [(n, y) for n, y in points if n is not None and y is not None]
+    if any(y == SEARCH_INF for _, y in points) or len(set(n for n, _ in points)) < 2:
+        return None
+    mean_n = sum(n for n, _ in points) / float(len(points))
+    mean_y = sum(y for _, y in points) / float(len(points))
+    spread = sum((n - mean_n) ** 2 for n, _ in points)
+    slope = sum((n - mean_n) * (y - mean_y) for n, y in points) / spread
+    return mean_y - slope * mean_n, slope
+
+
+def search_fit_at(points, at=SEARCH_FIT_N):
+    """The fit's value at a size: infinite when a point is (more of its keystrokes aborted than a p95 allows), None with too
+    few points."""
+    if any(y == SEARCH_INF for _, y in points):
+        return SEARCH_INF
+    fit = search_fit(points)
+    return None if fit is None else fit[0] + fit[1] * at
+
+
+def search_key_points(launches):
+    """The fit's points: each custom index's size and its full pass's p95, aborted keystrokes infinite."""
+    points = []
+    for corpus in SEARCH_FIT_CORPORA:
+        values = search_ms_values(search_keys(launches, corpus))
+        if values:
+            points.append((corpus, search_corpus_n(launches, corpus), search_percentile(values, 0.95)))
+    return points
+
+
+def search_narrow(launches, corpus):
+    """A corpus's narrowing pass against its full pass, each launch's keystrokes matched by pick and length: how many
+    narrowed searches that ran to their end were held against a full one that did, and how many of those found another
+    count."""
+    compared = differ = 0
+    for launch in launches:
+        full = {}
+        for r in search_records(launch, "search_key"):
+            if r.get("corpus") == corpus and r.get("kind") == "typed" and r.get("pass") == "full" and search_completed(r):
+                full[(r.get("pick"), r.get("qlen"))] = r.get("hits")
+        for r in search_records(launch, "search_key"):
+            if (r.get("corpus") != corpus or r.get("kind") != "typed" or r.get("pass") != "narrow" or r.get("subset") != "1" or
+                    not search_completed(r)):
+                continue
+            key = (r.get("pick"), r.get("qlen"))
+            if key in full:
+                compared += 1
+                differ += full[key] != r.get("hits")
+    return compared, differ
+
+
+def search_narrow_order(launches, corpus, order):
+    """One typing order's launches, for a corpus: (full p95, narrowed p95, narrowed searches, compared, differ), from the
+    second character on, aborted keystrokes infinite. None with no launch in that order."""
+    taken = [l for l in launches if search_order(l) == order]
+    if not taken:
+        return None
+    full = search_ms_values(search_keys(taken, corpus), min_qlen=2)
+    narrow_records = search_keys(taken, corpus, passes=("narrow",))
+    narrowed = search_ms_values(narrow_records, min_qlen=2)
+    compared, differ = search_narrow(taken, corpus)
+    return (search_percentile(full, 0.95), search_percentile(narrowed, 0.95),
+            sum(1 for r in narrow_records if r.get("subset") == "1"), compared, differ)
+
+
+def search_union_builds(launches):
+    """Shape U's cold one-shot builds on main that made an index: (launch, its record), the warm ones and those that failed
+    left out."""
+    return [(launch, r) for launch in launches for r in search_records(launch, "search_build")
+            if r.get("corpus") == "union" and r.get("cold") in ("os", "app") and r.get("ok") == "1" and "build_ms" in r]
+
+
+def search_warm_builds(launches):
+    """Shape U's warm one-shot builds that made an index: (launch, its record)."""
+    return [(launch, r) for launch in launches for r in search_records(launch, "search_build")
+            if r.get("corpus") == "union" and r.get("cold") == "warm" and r.get("ok") == "1" and "build_ms" in r]
+
+
+def search_sliced_builds(launches):
+    """Shape U's sliced builds that made an index: (launch, its record)."""
+    return [(launch, r) for launch in launches for r in search_records(launch, "search_build")
+            if r.get("corpus") == "union_sliced" and r.get("ok") == "1"]
+
+
+def search_slice_longest(record):
+    """A sliced build's longest main-thread slice: its longest add_tracks chunk, or the empty create if that took longer;
+    None with neither."""
+    values = [to_float(record.get(k)) for k in ("chunk_max_ms", "create_ms")]
+    values = [v for v in values if v is not None]
+    return max(values) if values else None
+
+
+def search_first_ms(launch, corpus="union"):
+    """The launch's first search on a build just made (union, the launch's first; union_sliced, its sliced build's), in ms;
+    None for none, or one aborted or in error."""
+    for r in search_records(launch, "search_first"):
+        if r.get("corpus", "union") == corpus and r.get("aborted") == "0" and r.get("err") == "0":
+            return to_float(r.get("ms"))
+    return None
+
+
+def search_cold_figures(launches):
+    """Each cold one-shot build with the launch's first search: (cold, build ms, first ms, n); first ms None with no first
+    search."""
+    return [(r.get("cold"), to_float(r.get("build_ms"), 0.0), search_first_ms(launch), to_int(r.get("n")))
+            for launch, r in search_union_builds(launches)]
+
+
+def search_sliced_figures(launches):
+    """Each sliced build: (cold of its launch, longest slice ms, chunk p95 ms, chunks, n, wall ms, first ms on it, record)."""
+    return [(search_cold(launch), search_slice_longest(r), to_float(r.get("chunk_p95_ms")), r.get("chunks", "-"),
+             to_int(r.get("n")), to_float(r.get("wall_ms")), search_first_ms(launch, "union_sliced"), r)
+            for launch, r in search_sliced_builds(launches)]
+
+
+def search_offmain_where(record):
+    """Where an off-main line says the launch was: its step, its chunk, and whether it ended."""
+    chunk = record.get("chunk")
+    where = "step %s%s" % (record.get("step", "-"), ", chunk %s of %s" % (chunk, record.get("chunks", "-")) if chunk else "")
+    return where + (", begun and never ended" if record.get("phase") == "begin" else ", " + record.get("phase", "-"))
+
+
+def search_offmain_result(folder):
+    """The off-main launch's answer, from its folder: state (ok, crashed, unfinished, threw, or the trial's other status; not
+    run with no folder), where (its last step), report (the crash report's path, from crashed.txt), its summary line's
+    fields (step=all) or None, and its search_offmain records."""
+    out = {"state": "not run", "where": "-", "report": "-", "summary": None, "records": [], "folder": folder}
+    if not folder:
+        return out
+    launch = verdict_launch(folder)
+    records = search_records(launch, "search_offmain")
+    out["records"] = records
+    crashed = {}
+    path = os.path.join(folder, "crashed.txt")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            crashed = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+    out["summary"] = next((r for r in records if r.get("step") == "all" and r.get("phase") == "done"), None)
+    trial = next((t for t in launch.trials if t.fields.get("kind") == "search_offmain"), None)
+    status = trial.end_fields.get("status") if trial is not None else None
+    out["where"] = search_offmain_where(records[-1]) if records else "no step begun"
+    out["report"] = crashed.get("report", "none") if crashed else "-"
+    if crashed:
+        out["state"] = "crashed"
+    elif status == "ok" and out["summary"] is not None and out["summary"].get("search_ok") == "1":
+        out["state"] = "ok"
+    elif status == "ok":
+        out["state"] = "search failed"
+    else:
+        out["state"] = status or "unfinished"
+    return out
+
+
+def search_offmain_text(result):
+    """The off-main row's evidence."""
+    state, summary = result["state"], result["summary"]
+    if state == "not run":
+        return "no off-main launch given (--search-offmain)"
+    if state == "ok":
+        return "%s chunks of %s tracks at n=%s added off main: chunk max %s ms, p95 %s ms; the empty create on main %s ms; " \
+            "the search off main %s ms; wall %s ms from the create to the last chunk" % (
+                summary.get("chunks", "-"), summary.get("chunk", "-"), summary.get("n", "-"), summary.get("chunk_max_ms", "-"),
+                summary.get("chunk_p95_ms", "-"), summary.get("create_ms", "-"), summary.get("search_ms", "-"),
+                summary.get("wall_ms", "-"))
+    if state == "crashed":
+        return "crashed in %s; crash report: %s. A bugcheck spells its message in the crashing frames (knowledge_base/" \
+            "07_DEBUGGING.md, 4.5)" % (result["where"], result["report"])
+    return "ended %s, last %s" % (state, result["where"])
+
+
+def search_flagsort_points(launches):
+    """flag_sort's cost against the plain search, by hits: (n, flag_sort's median ms less the plain search's)."""
+    points = []
+    for launch in launches:
+        for r in search_records(launch, "search_sort"):
+            n, flagged, plain = to_int(r.get("n")), to_float(r.get("flagsort_ms")), to_float(r.get("plain_ms"))
+            if n and flagged is not None and plain is not None and flagged >= 0 and plain >= 0:
+                points.append((n, flagged - plain))
+    return points
+
+
+def search_census_all(launches, key):
+    """A census field over the launches: the one value they agree on, else None."""
+    values = set(r.get(key) for launch in launches for r in search_records(launch, "search_census"))
+    return values.pop() if len(values) == 1 else None
+
+
+def search_per_10k(ms, n):
+    """ms per 10k tracks, for projecting to another library's count."""
+    return None if ms is None or not n else ms * 10000.0 / n
+
+
+def search_perpl_build_ms(launches):
+    """Shape P's builds, every playlist's index made on main: the longest over the launches, or None with none."""
+    builds = [to_float(r.get("build_ms")) for launch in launches for r in search_records(launch, "search_build")
+              if r.get("corpus") == "perpl"]
+    builds = [ms for ms in builds if ms is not None]
+    return max(builds) if builds else None
+
+
+def search_last_keys(launches, corpus):
+    """Each pick's last keystroke in the full pass, per launch: the one with the longest text, never cut off by a next."""
+    last = {}
+    for at, launch in enumerate(launches):
+        for r in search_records(launch, "search_key"):
+            if r.get("corpus") != corpus or r.get("kind") != "typed" or r.get("pass") != "full":
+                continue
+            key = (at, r.get("pick"))
+            if key not in last or to_int(r.get("qlen"), 0) > to_int(last[key].get("qlen"), 0):
+                last[key] = r
+    return list(last.values())
+
+
+def search_engine_rows(launches):
+    """S30's rows: Local's snapshot in slices, each engine against its target, and the default they give."""
+    out = []
+    slices = [r for launch in launches for r in search_records(launch, "search_snapslice")
+              if to_float(r.get("snap_slice_ms")) is not None]
+    if not slices:
+        out.append(("Local's snapshot in slices", "-", "no search_snapslice line"))
+    else:
+        worst = max(slices, key=lambda r: to_float(r.get("snap_slice_ms")))
+        longest = to_float(worst.get("snap_slice_ms"))
+        out.append(("Local's snapshot in slices", "within" if longest <= SEARCH_SLICE_MS else "over",
+                    "the longest slice %s ms over %d launch%s, %s turns of up to %s tracks for %s tracks, p95 %s ms; the "
+                    "library's get_all_items %s ms for %s tracks, in its own turn (gate %.0f ms a slice)" % (
+                        search_ms_text(longest), len(slices), "" if len(slices) == 1 else "es", worst.get("turns", "-"),
+                        worst.get("slice", "-"),
+                        worst.get("n", "-"), worst.get("slice_p95_ms", "-"), worst.get("lib_items_ms", "-"),
+                        worst.get("lib_n", "-"), SEARCH_SLICE_MS)))
+
+    own_values = search_ms_values(search_keys(launches, "own"))
+    own_n = search_corpus_n(launches, "own")
+    own_p95 = search_percentile(own_values, 0.95)
+    own_scaled = None
+    if own_p95 is not None and own_n:
+        own_scaled = own_p95 if own_p95 == SEARCH_INF else own_p95 * max(1.0, SEARCH_FIT_N / float(own_n))
+    builds = [(search_cold(launch), r) for launch in launches for r in search_records(launch, "search_build")
+              if r.get("corpus") == "own"]
+    built = "; ".join("%s: %s ms, %s bytes" % (cold, r.get("build_ms", "-"), r.get("bytes", "-")) for cold, r in builds) \
+        or "none"
+    own_meets = own_scaled is not None and own_p95 < SEARCH_OWN_MS and own_scaled < SEARCH_OWN_MS
+    if own_p95 is None:
+        out.append(("Engine own", "-", "no keystroke on the own corpus; its builds: %s" % built))
+    else:
+        out.append(("Engine own", "meets" if own_meets else "over",
+                    "p95 %s ms at N=%s and %s ms at 100k, scaled by N as a scan is (target < %.0f ms at both); built on "
+                    "the worker: %s" % (search_ms_text(own_p95), own_n, search_ms_text(own_scaled), SEARCH_OWN_MS, built)))
+
+    core_corpus = "union" if search_keys(launches, "union") else "union_sliced"
+    last = search_last_keys(launches, core_corpus)
+    core_p95 = search_percentile(search_ms_values(last), 0.95)
+    core_meets = core_p95 is not None and core_p95 + SEARCH_CORE_DEBOUNCE_MS <= SEARCH_CORE_MS
+    if core_p95 is None:
+        out.append(("Engine core", "-", "no full pass on %s" % core_corpus))
+    else:
+        out.append(("Engine core", "meets" if core_meets else "over",
+                    "the last key's p95 %s ms on %s at N=%s over %d picks, with the %.0f ms debounce %s ms (target within "
+                    "%.0f ms)" % (search_ms_text(core_p95), core_corpus, search_corpus_n(launches, core_corpus), len(last),
+                                  SEARCH_CORE_DEBOUNCE_MS, search_ms_text(core_p95 + SEARCH_CORE_DEBOUNCE_MS),
+                                  SEARCH_CORE_MS)))
+
+    if own_p95 is None:
+        default, why = "core", "the own engine wasn't measured"
+    elif own_meets and core_meets:
+        default, why = "the user decides", "both engines meet their targets"
+    elif own_meets:
+        default, why = "own", "only the own engine meets its target"
+    elif core_meets:
+        default, why = "core", "only the core meets its target"
+    else:
+        default, why = "core", "neither engine meets its target, so the default stays"
+    out.append(("Default engine (search_engine)", default, why))
+    return out
+
+
+def search_exit(launches, offmain=None):
+    """The exit's verdicts (section 6's U1-0 exit), each (what, verdict, what it rests on). offmain: the off-main launch's
+    folder, or None."""
+    out = []
+    settles = [(l, search_settle(l)) for l in launches]
+    out.append(("Settled before the trial", "yes" if settles and all(s == "ok" for _, s in settles) else
+                "no: the launch's own work may be in the times", ", ".join("%s: %s" % (os.path.basename(l.folder), s)
+                                                                         for l, s in settles)))
+
+    sim, sfm2, libidx = (search_census_all(launches, k) for k in ("sim", "sfm2", "libidx"))
+    q1 = sim == "1" and sfm2 == "1" and libidx == "1"
+    out.append(("Q1: does the Mac core have the index?", "yes" if q1 else "no" if sim == "0" else "partly or mixed",
+                "sim=%s sfm2=%s libidx=%s in every launch" % (sim or "mixed", sfm2 or "mixed", libidx or "mixed")))
+
+    # The build paths (5.5): Shape U is main-safe built in one go on main within a frame, in slices each within one, or
+    # with add_tracks off main. On the Mac core 2.26 create_index bugchecks off main, so there's no off-main build at all.
+    oneshot = search_cold_figures(launches)
+    warm = search_warm_builds(launches)
+    oneshot_max = max(build for _, build, _, _ in oneshot) if oneshot else None
+    if not oneshot:
+        out.append(("Shape U's one-shot build on main", "-", "no cold build that made an index (ok=1)"))
+    else:
+        longest = max(oneshot, key=lambda f: f[1])
+        out.append(("Shape U's one-shot build on main", "within" if oneshot_max <= SEARCH_MAIN_MS else "over",
+                    "cold %s at n=%s, %s ms per 10k tracks at the longest; warm %s (gate %.0f ms)" % (
+                        ", ".join("%s %.2f ms" % (cold, build) for cold, build, _, _ in oneshot), longest[3],
+                        search_ms_text(search_per_10k(longest[1], longest[3])),
+                        ", ".join("%s ms" % r.get("build_ms", "-") for _, r in warm) or "none", SEARCH_MAIN_MS)))
+    sliced = search_sliced_figures(launches)
+    sliced_max = None if not sliced or any(f[1] is None for f in sliced) else max(f[1] for f in sliced)
+    if not sliced:
+        out.append(("Shape U's sliced build on main", "-", "no sliced build that made an index (ok=1)"))
+    else:
+        out.append(("Shape U's sliced build on main", "-" if sliced_max is None else "within" if sliced_max <= SEARCH_MAIN_MS
+                    else "over", "; ".join(
+                        "%s: the longest slice %s ms, chunk p95 %s ms over %s chunks at n=%s, the empty create %s ms; wall %s ms "
+                        "and its first search %s ms" % (
+                            cold, search_ms_text(longest_slice), search_ms_text(p95), chunks, n, record.get("create_ms", "-"),
+                            search_ms_text(wall), search_ms_text(first))
+                        for cold, longest_slice, p95, chunks, n, wall, first, record in sliced) +
+                    " (gate: the longest slice <= %.0f ms)" % SEARCH_MAIN_MS))
+    offmain_result = search_offmain_result(offmain)
+    out.append(("add_tracks off main", offmain_result["state"], search_offmain_text(offmain_result)))
+
+    paths = []  # (name, main-safe, its wall time with the first search after it, or None)
+    if oneshot:
+        paths.append(("the one-shot build on main", oneshot_max <= SEARCH_MAIN_MS,
+                      None if any(first is None for _, _, first, _ in oneshot) else
+                      max(build + first for _, build, first, _ in oneshot)))
+    if sliced:
+        paths.append(("the sliced build on main", sliced_max is not None and sliced_max <= SEARCH_MAIN_MS,
+                      None if any(f[5] is None or f[6] is None for f in sliced) else max(f[5] + f[6] for f in sliced)))
+    if offmain_result["state"] == "ok":
+        summary = offmain_result["summary"]
+        wall, first = to_float(summary.get("wall_ms")), to_float(summary.get("search_ms"))
+        paths.append(("add_tracks off main", True, None if wall is None or first is None else wall + first))
+    safe = [p for p in paths if p[1]]
+    timed = [p for p in safe if p[2] is not None]
+
+    points = search_key_points(launches)
+    fitted = search_fit_at([(n, p95) for _, n, p95 in points])
+    shape_corpus = "union" if search_keys(launches, "union") else "union_sliced"
+    union_keys = search_ms_values(search_keys(launches, shape_corpus))
+    union_p95 = search_percentile(union_keys, 0.95)
+    union_n = search_corpus_n(launches, shape_corpus)
+    judged = None if union_p95 is None or fitted is None else max(union_p95, fitted)
+    perpl_p95 = search_percentile(search_ms_values(search_keys(launches, "perpl")), 0.95)
+    best = min(timed, key=lambda p: p[2]) if timed else None
+    if sim != "1":
+        shape, why = "plan B", "sim=%s: no search_index_manager" % (sim or "mixed")
+    elif not union_keys:
+        shape, why = "undecided", "no Shape U measured: it takes keystrokes on Shape U's index"
+    elif judged is None:
+        shape, why = "undecided", "too few custom-index points to fit"
+    elif not safe:
+        shape, why = "Shape U not main-safe", "no main-safe build path: the one-shot build on main %s ms, the sliced build's " \
+            "longest slice %s ms (gate %.0f ms each), add_tracks off main %s; Shape P's p95 %s ms at its N" % (
+                search_ms_text(oneshot_max), search_ms_text(sliced_max), SEARCH_MAIN_MS, offmain_result["state"],
+                search_ms_text(perpl_p95))
+    elif best is None:
+        shape, why = "undecided", "a main-safe build path (%s), but no first search after it" % ", ".join(p[0] for p in safe)
+    elif best[2] <= SEARCH_BUILD_MS and judged < SEARCH_KEY_MS:
+        shape, why = "Shape U", "main-safe by %s: its wall time and the first search %.0f ms at N=%s (<= %.0f ms); p95 %s ms, " \
+            "the larger of %s ms measured at N and %s ms at 100k by the fit (< %.0f ms)" % (
+                best[0], best[2], union_n, SEARCH_BUILD_MS, search_ms_text(judged), search_ms_text(union_p95),
+                search_ms_text(fitted), SEARCH_KEY_MS)
+    else:
+        # S30: section 6's exit rule ended "else P" without checking P. P now has to meet the same two targets: its builds
+        # within SEARCH_BUILD_MS (warm: they ran after the union's, so there is no cold figure) and its p95 under
+        # SEARCH_KEY_MS at its N; else the shape is undecided.
+        perpl_build = search_perpl_build_ms(launches)
+        not_u = "Shape U's best main-safe path, %s: its wall time and the first search %.0f ms at N=%s, and p95 %s ms (%s ms " \
+            "at N, %s ms at 100k by the fit): not both within %.0f ms and %.0f ms" % (
+                best[0], best[2], union_n, search_ms_text(judged), search_ms_text(union_p95), search_ms_text(fitted),
+                SEARCH_BUILD_MS, SEARCH_KEY_MS)
+        p_figures = "its p95 %s ms at its N and its builds %s ms, with no cold figure, as they ran after the union's" % (
+            search_ms_text(perpl_p95), search_ms_text(perpl_build))
+        if perpl_p95 is not None and perpl_p95 < SEARCH_KEY_MS and perpl_build is not None and \
+                perpl_build <= SEARCH_BUILD_MS:
+            shape, why = "Shape P", "%s; Shape P meets both: %s" % (not_u, p_figures)
+        else:
+            shape, why = "undecided", "%s; nor does Shape P: %s" % (not_u, p_figures)
+    out.append(("Corpus shape", shape, why))
+
+    census = [r for launch in launches for r in search_records(launch, "search_census") if to_float(r.get("snap_ms")) is not None]
+    worst = max(census, key=lambda r: to_float(r.get("snap_ms"))) if census else None
+    if worst is None:
+        out.append(("Shape U's snapshot on main", "-", "no census line with snap_ms"))
+    else:
+        snap_ms, union_ms = to_float(worst.get("snap_ms")), to_float(worst.get("pl_union_ms"))
+        out.append(("Shape U's snapshot on main", "within" if snap_ms <= SEARCH_SNAP_MS else
+                    "over: slice the snapshot across run-loop turns, or keep the index with add_tracks / remove_tracks (5.5)",
+                    "the longest %s ms over %d launches for %s tracks, %s ms per 10k tracks; of it the playlists' union %s ms "
+                    "for %s tracks, %s ms per 10k (gate %.0f ms)" % (
+                        search_ms_text(snap_ms), len(census), worst.get("snap", "-"),
+                        search_ms_text(search_per_10k(snap_ms, to_int(worst.get("snap")))), search_ms_text(union_ms),
+                        worst.get("pl_union", "-"), search_ms_text(search_per_10k(union_ms, to_int(worst.get("pl_union")))),
+                        SEARCH_SNAP_MS)))
+
+    flag_points = search_flagsort_points(launches)
+    flag_cost = search_fit_at(flag_points)
+    sorts = [r for launch in launches for r in search_records(launch, "search_sort") if "n" in r]
+    keys_same = sum(1 for r in sorts if r.get("same_keys") == "1")
+    order_same = sum(1 for r in sorts if r.get("same_order") == "1")
+    cheap = flag_cost is not None and flag_cost < SEARCH_FLAGSORT_MS
+    ordered = bool(sorts) and keys_same == len(sorts)
+    out.append(("flag_sort's cost", "-" if flag_cost is None else "under %.0f ms" % SEARCH_FLAGSORT_MS if cheap else "over",
+                "too few sort points to fit" if flag_cost is None else
+                "%.2f ms over the plain search at 100k by the fit, each point a median of %d after a warm-up search" % (
+                    flag_cost, max([to_int(r.get("reps"), 1) for r in sorts] or [1]))))
+    out.append(("flag_sort's order", "the pattern's" if ordered else "-" if not sorts else "not the pattern's",
+                "same keys in %d of %d records, track for track in %d" % (keys_same, len(sorts), order_same)))
+    out.append(("flag_sort", "on" if cheap and ordered else "off", "on when its cost is under %.0f ms and its order is the "
+                "pattern's" % SEARCH_FLAGSORT_MS))
+
+    corpus = "perpl" if shape == "Shape P" else "planb" if shape == "plan B" else "union"
+    full_p95 = search_percentile(search_ms_values(search_keys(launches, corpus), min_qlen=2), 0.95)
+    slow = judged if corpus == "union" else full_p95
+    orders = [(order, search_narrow_order(launches, corpus, order)) for order in SEARCH_ORDERS]
+    orders = [(order, figures) for order, figures in orders if figures is not None]
+    gains = [(order, f[1] is not None and f[0] is not None and f[1] < f[0] and f[4] == 0) for order, f in orders]
+    measured = "; ".join("%s: full %s ms, narrowed %s ms, %d of %d counts differ" % (
+        order, search_ms_text(f[0]), search_ms_text(f[1]), f[4], f[3]) for order, f in orders) or "no launch"
+    if corpus == "perpl":
+        narrowing, why = "off", "Shape P has no narrowing pass"
+    elif slow is None or full_p95 is None:
+        narrowing, why = "off", "no full pass to judge"
+    elif slow <= SEARCH_KEY_MS:
+        narrowing, why = "off", "the full search's p95 %s ms is within %.0f ms" % (search_ms_text(slow), SEARCH_KEY_MS)
+    elif len(orders) < len(SEARCH_ORDERS):
+        narrowing, why = "off", "a gain counts only when both typing orders show it; measured in %s" % measured
+    elif all(gain for _, gain in gains):
+        narrowing, why = "on", "the full search's p95 %s ms is over %.0f ms, and both orders gain: %s" % (
+            search_ms_text(slow), SEARCH_KEY_MS, measured)
+    else:
+        narrowing, why = "off", "the orders don't both gain: %s" % measured
+    out.append(("Narrowing (%s)" % corpus, narrowing, why))
+
+    if shape == "Shape U":
+        debounce_ms, at = judged, "the larger of N's and the fit's at 100k"
+    elif shape == "Shape P":
+        debounce_ms, at = perpl_p95, "at its N"
+    elif shape == "plan B":
+        debounce_ms, at = search_percentile(search_ms_values(search_keys(launches, "planb")), 0.95), "at its N"
+    else:
+        debounce_ms, at = None, ""
+    out.append(("Debounce", "-" if debounce_ms is None else ("0" if debounce_ms <= SEARCH_KEY_MS else "100-150 ms"),
+                "the shape is undecided" if shape == "undecided" else "no shape picked: Shape U isn't main-safe"
+                if shape == "Shape U not main-safe" else "the picked shape's p95 %s ms, %s" % (search_ms_text(debounce_ms), at)))
+
+    out.extend(search_engine_rows(launches))
+
+    bare = [r for launch in launches for r in search_records(launch, "search_bare") if "same" in r]
+    same = sum(1 for r in bare if r.get("same") == "1")
+    wider = sum(1 for r in bare if r.get("same") == "0" and to_int(r.get("word_hits"), 0) > to_int(r.get("fields_hits"), 0))
+    narrower = sum(1 for r in bare if r.get("same") == "0" and to_int(r.get("word_hits"), 0) < to_int(r.get("fields_hits"), 0))
+    unread = sum(1 for r in bare if r.get("same") not in ("0", "1"))
+    out.append(("Bare words (single words only)", "-" if not bare else "same as the three fields' HAS" if same == len(bare) else
+                "not the three fields' HAS", "%d words: the same tracks in %d, more in %d, fewer in %d, unparsed in %d" % (
+                    len(bare), same, wider, narrower, unread)))
+
+    quotes = [r for launch in launches for r in search_records(launch, "search_quote") if "rule" in r]
+    control = [r for r in quotes if r.get("rule") == "control"]
+    quoted = [r for r in quotes if r.get("rule") == "quoted_plain"]
+    rules = sorted(set(r.get("rule") for r in quotes if r.get("rule") not in ("control", "quoted_plain")))
+    passing = [rule for rule in rules if all(r.get("ok") == "1" for r in quotes if r.get("rule") == rule)]
+    if not control or not all(r.get("ok") == "1" for r in control):
+        quote, why = "unanswered", "the unquoted control didn't match its own album alone, so the test didn't see the info given"
+    elif not quoted or not all(r.get("ok") == "1" for r in quoted):
+        quote, why = "none", "the plain album in quotes missed while the unquoted control matched: a quoted value isn't taken"
+    else:
+        quote, why = ", ".join(passing) if passing else "none", "rules passing in every launch, of %s; artistQuery takes the " \
+            "same rule, untested" % ", ".join(rules)
+    out.append(("Quoting through an album query", quote, why))
+
+    edits = [r for launch in launches for r in search_records(launch, "search_tagedit") if r.get("status") == "ok"]
+    if not edits:
+        tag, why = "unanswered", "no tag-edit check ended ok"
+    else:
+        seen = all(r.get("seen") == "1" and r.get("stale") == "0" for r in edits)
+        live = all(r.get("live") == "1" and r.get("fresh") == "1" for r in edits)
+        tag = "a custom index sees a tag edit" if seen else "a custom index keeps the old info"
+        why = "%d launches: seen %s, stale %s; the metadb and a fresh index had the edit: %s" % (
+            len(edits), ",".join(r.get("seen", "-") for r in edits), ",".join(r.get("stale", "-") for r in edits),
+            "yes" if live else "no, so the check says little")
+    out.append(("Tag edit", tag, why))
+
+    latencies = [to_float(r.get("latency_us")) / 1000.0 for launch in launches for r in search_records(launch, "search_abort")
+                 if r.get("ended") == "aborted" and to_float(r.get("latency_us")) is not None]
+    abort_p95 = search_percentile(latencies, 0.95)
+    out.append(("Abort latency", "-" if abort_p95 is None else "within" if abort_p95 < SEARCH_ABORT_MS else "over",
+                "p95 %s ms over %d aborted searches (target < %.0f ms)" % (search_ms_text(abort_p95), len(latencies),
+                                                                           SEARCH_ABORT_MS)))
+
+    census_states = [launch.done.get("census", "unknown") for launch in launches]
+    out.append(("Census", "untouched" if census_states and all(c == "untouched" for c in census_states) else "see the launches",
+                ", ".join("%s: %s" % (os.path.basename(l.folder), l.done.get("census", "unknown")) for l in launches)))
+    return out
+
+
+def search_report(folders, offmain=None):
+    """The search launches' report, markdown, and whether every search launch settled and its trial ended ok. offmain: the
+    off-main launch's folder, or None; what it came to is an answer either way, never a failure."""
+    launches = []
+    for folder in folders:
+        launch = verdict_launch(folder)
+        launch.done = read_done(folder)
+        launches.append(launch)
+    lines = ["# Search census and keystroke cost (U1-0)", "",
+             "Launches: %s. Times in ms. Only the lengths of the text typed and the picks' numbers are in the events: no text, "
+             "and no hash of it." % ", ".join(search_name(l) for l in launches), ""]
+    ended = [(l, search_status(l)) for l in launches]
+    settled = [(l, search_settle(l)) for l in launches]
+    lines.extend(["Trials: %s. Settled before the trial: %s." % (
+        ", ".join("%s %s" % (os.path.basename(l.folder), status) for l, status in ended),
+        ", ".join("%s %s" % (os.path.basename(l.folder), status) for l, status in settled)), ""])
+    lines.extend(["The off-main launch: %s." % (os.path.basename(offmain) if offmain else "none given"), ""])
+
+    lines.extend(["## Census", "", "| Launch | sim | sfm2 | sfm3 | lm4 | lib enabled | lib init | lib count | apm2 | mdb2 | "
+                  "libidx | libidx ms | playlists |", "|---|" + "---|" * 12])
+    for launch in launches:
+        for r in search_records(launch, "search_census"):
+            lines.append("| %s | %s |" % (search_name(launch), " | ".join(r.get(k, "-") for k in (
+                "sim", "sfm2", "sfm3", "lm4", "lib_enabled", "lib_init", "lib_count", "apm2", "mdb2", "libidx", "libidx_ms",
+                "playlists"))))
+    lines.extend(["", "The library is the sandbox's, %s tracks: it can't speak for scale (S28). The snapshot's ms per 10k "
+                  "tracks below project it to the daily library's count." % (search_census_all(launches, "lib_count") or
+                                                                             "a mixed count of"), ""])
+    lines.extend(["Shape U's snapshot on main, timed whole (5.5): the library's items, the playlists' union, the two merged.",
+                  "", "| Launch | Library items ms | pl_union | pl_union ms | Per 10k | Merge ms | Snapshot | Snapshot ms | "
+                  "Per 10k | Library added |", "|---|" + "---|" * 9])
+    for launch in launches:
+        for r in search_records(launch, "search_census"):
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                search_name(launch), r.get("lib_items_ms", "-"), r.get("pl_union", "-"), r.get("pl_union_ms", "-"),
+                search_ms_text(search_per_10k(to_float(r.get("pl_union_ms")), to_int(r.get("pl_union")))),
+                r.get("merge_ms", "-"), r.get("snap", "-"), r.get("snap_ms", "-"),
+                search_ms_text(search_per_10k(to_float(r.get("snap_ms")), to_int(r.get("snap")))), r.get("lib_added", "-")))
+    lines.append("")
+
+    lines.extend(["## Builds", "",
+                  "Every custom index is built on main (where=main), its build a main-thread stall: on the Mac core 2.26 "
+                  "create_index bugchecks off main. Shape U's first build is the launch's cold one (os or app), in one go; "
+                  "then a warm one, and the sliced build (union_sliced): create_index over no tracks, then add_tracks 4096 "
+                  "tracks a run-loop turn. Its chunk_max_ms and chunk_p95_ms are over the add_tracks slices, create_ms is the "
+                  "empty create, and wall_ms runs from the create to the last slice, the turns between included. Every build "
+                  "after the cold one comes after the union has touched its tracks (after_union), the sliced build too. The "
+                  "active 10k fixture is warm before even the cold build, from the panel's own work at the launch. The own "
+                  "engine's TextIndex (own) is no custom index: it is built on the worker (where=worker), as Local builds it.",
+                  "", "| Launch | Corpus | n | Build ms | Cold | Where | Also |", "|---|---|---|---|---|---|---|"])
+    for launch in launches:
+        for r in search_records(launch, "search_build"):
+            also = " ".join("%s=%s" % (k, v) for k, v in r.items()
+                            if k not in ("index", "corpus", "n", "build_ms", "cold", "where"))
+            lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (search_name(launch), r.get("corpus", "-"), r.get("n", "-"),
+                                                                 r.get("build_ms", "-"), r.get("cold", "-"),
+                                                                 r.get("where", "-"), also or "-"))
+    lines.extend(["", "Corpora: " + "; ".join("%s, %s" % (c, SEARCH_CORPUS_TEXT[c]) for c in SEARCH_CORPORA) + ".", ""])
+
+    lines.extend(["## First search", "", "The first search on each of Shape U's builds, its first pick's first character: on "
+                  "the one-shot build (union), the launch's first, and on the sliced build (union_sliced).", "",
+                  "| Launch | Corpus | app_cold | os_cold | ms | parse us | search us | hits |",
+                  "|---|---|---|---|---|---|---|---|"])
+    for launch in launches:
+        for r in search_records(launch, "search_first"):
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                search_name(launch), r.get("corpus", "union"), r.get("app_cold", "-"), r.get("os_cold", "-"),
+                r.get("ms", "-"), r.get("parse_us", "-"), r.get("search_us", "-"), r.get("hits", "-")))
+    lines.append("")
+
+    offmain_result = search_offmain_result(offmain)
+    lines.extend(["## add_tracks off main", "",
+                  "The off-main launch, the run's last, on the same copy: create_index over no tracks on main, add_tracks "
+                  "off main 4096 tracks at a time, one search off main, the release on main. Each step's begin line is "
+                  "written before it runs, so a launch that crashed says which step it was in.", "",
+                  "Outcome: %s. %s." % (offmain_result["state"], search_offmain_text(offmain_result)), ""])
+    if offmain_result["records"]:
+        lines.extend(["| Step | Phase | Chunk | n | ms |", "|---|---|---|---|---|"])
+        for r in offmain_result["records"]:
+            if r.get("step") == "all":
+                continue
+            lines.append("| %s | %s | %s | %s | %s |" % (
+                r.get("step", "-"), r.get("phase", "-"),
+                "%s of %s" % (r.get("chunk"), r.get("chunks", "-")) if r.get("chunk") else "-", r.get("n", "-"),
+                r.get("ms", "-")))
+        lines.append("")
+
+    present = [c for c in SEARCH_CORPORA if search_keys(launches, c)]
+    lines.extend(["## Keystrokes", "",
+                  "The full pass: parse (create_ex) and search together, p50 / p95 / max, by query length in characters, "
+                  "the launches pooled. A keystroke aborted, by the next one or before it started, counts as infinite: its "
+                  "user waited past it. So a p95 is inf once more than 5% of its keystrokes were aborted.",
+                  "", "| qlen | " + " | ".join(present) + " |", "|---|" + "---|" * len(present)])
+    for qlen in range(1, SEARCH_MAX_QLEN + 1):
+        cells = [search_cell(search_ms_values([r for r in search_keys(launches, c) if to_int(r.get("qlen")) == qlen]))
+                 for c in present]
+        if any(cell != "-" for cell in cells):
+            lines.append("| %d | %s |" % (qlen, " | ".join(cells)))
+    lines.append("| all | %s |" % " | ".join(search_cell(search_ms_values(search_keys(launches, c))) for c in present))
+    lines.extend(["", "| Corpus | n | Keys | Ran to the end | Aborted, started | Aborted, never started | Errors | p95 | "
+                  "p95 queued to done, of those that ran to the end | Fixed queries p95 |", "|---|" + "---|" * 9])
+    for corpus in present:
+        records = search_keys(launches, corpus)
+        values = search_ms_values(records)
+        totals = [to_float(r.get("total_us"), 0.0) / 1000.0 for r in records if search_completed(r)]
+        syntax = search_ms_values(search_keys(launches, corpus, kind="syntax"))
+        lines.append("| %s | %s | %d | %d | %d | %d | %d | %s | %s | %s |" % (
+            corpus, search_corpus_n(launches, corpus), len(records), sum(1 for r in records if search_completed(r)),
+            sum(1 for r in records if r.get("aborted") == "1" and r.get("started") == "1"),
+            sum(1 for r in records if r.get("aborted") == "1" and r.get("started") != "1"),
+            sum(1 for r in records if r.get("err") == "1"), search_ms_text(search_percentile(values, 0.95)),
+            search_ms_text(search_percentile(totals, 0.95)), search_ms_text(search_percentile(syntax, 0.95))))
+    lines.append("")
+
+    lines.extend(["## Narrowing", "",
+                  "The narrowing pass searches only the last hits while the text only grows, from the second character on; "
+                  "its counts are held against the full pass's for the same pick and length. The OS-cold launch types the "
+                  "full pass first and the app-cold one the narrowing pass first: a gain counts only when both orders show "
+                  "it. p95s from the second character on, aborted keystrokes infinite.", "",
+                  "| Corpus | Order | Full p95 | Narrowed p95 | Narrowed searches | Held against the full pass | Counts differ |",
+                  "|---|---|---|---|---|---|---|"])
+    for corpus in present:
+        if corpus == "perpl":
+            continue
+        for order in SEARCH_ORDERS:
+            figures = search_narrow_order(launches, corpus, order)
+            if figures is None:
+                continue
+            lines.append("| %s | %s | %s | %s | %d | %d | %d |" % (corpus, order, search_ms_text(figures[0]),
+                                                                search_ms_text(figures[1]), figures[2], figures[3],
+                                                                figures[4]))
+    lines.append("")
+
+    points = search_key_points(launches)
+    lines.extend(["## The 100k figure", ""])
+    fit = search_fit([(n, p95) for _, n, p95 in points])
+    if any(p95 == SEARCH_INF for _, _, p95 in points):
+        lines.extend(["No fit: a point's p95 is inf, more than 5%% of its keystrokes aborted, so Shape U's kind is over the "
+                      "gate at 100k: %s." % ", ".join("%s n=%s p95 %s" % (c, n, search_ms_text(p)) for c, n, p in points), ""])
+    elif fit is None:
+        lines.extend(["Too few points to fit: %s." % (", ".join("%s n=%s p95 %s" % (c, n, search_ms_text(p))
+                                                                for c, n, p in points) or "none"), ""])
+    else:
+        at = fit[0] + fit[1] * SEARCH_FIT_N
+        lines.extend(["A linear fit, not a measurement, and no synthetic metadb top-up, over the custom indexes only "
+                      "(Shape U's kind): p95 = %.3f + %.6f n over %s. At 100k: %.2f ms%s." % (
+                          fit[0], fit[1], ", ".join("%s (n=%s, %.2f ms)" % p for p in points), at,
+                          "; over %.0f ms, so a top-up trial is designed now (section 6)" % SEARCH_TOPUP_MS
+                          if at > SEARCH_TOPUP_MS else ""), ""])
+    figures = search_cold_figures(launches)
+    if figures:
+        lines.extend(["Shape U's cold one-shot builds on main, with the launch's first search: %s. Scaled to 100k in "
+                      "proportion, for scale only: %s." % (
+                          ", ".join("%s %.2f + %s ms at n=%s" % (cold, build, search_ms_text(first), n)
+                                    for cold, build, first, n in figures),
+                          ", ".join("%.0f ms" % ((build + (first or 0.0)) * SEARCH_FIT_N / max(1, n or 1))
+                                    for _, build, first, n in figures)), ""])
+
+    lines.extend(["## flag_sort", "",
+                  "Every track of each fixture's custom index (the kind the provider would sort on), after one untimed "
+                  "warm-up search: ALL plain and ALL SORT BY the library selection pattern with flag_sort, each run %s times, "
+                  "alternating which goes first, their medians; then once each, ALL with flag_sort and no SORT BY, and the "
+                  "plain hits sorted by the pattern (sort_by_format_v2). Same order: flag_sort's against the pattern sort's, "
+                  "track for track; same keys: by the pattern's text, ties aside. No SORT BY: what order flag_sort gives a "
+                  "query with none." % (max([to_int(r.get("reps"), 1) for l in launches for r in search_records(l, "search_sort")]
+                                            or [1])), "",
+                  "| Launch | Corpus | n | Plain | flag_sort, SORT BY | Plain runs | flag_sort runs | flag_sort, none | "
+                  "Pattern sort | Same order | Same keys | Explicit | No SORT BY's order | Error |", "|---|" + "---|" * 13])
+    for launch in launches:
+        for r in search_records(launch, "search_sort"):
+            lines.append("| %s | %s |" % (search_name(launch), " | ".join(r.get(k, "-") for k in (
+                "corpus", "n", "plain_ms", "flagsort_ms", "plain_runs", "flagsort_runs", "implicit_ms", "pattern_ms",
+                "same_order", "same_keys", "explicit", "implicit", "err"))))
+    flag_points = search_flagsort_points(launches)
+    if flag_points:
+        lines.extend(["", "flag_sort's cost over the plain search: %s; at 100k by a linear fit: %s ms." % (
+            ", ".join("%.2f ms at n=%d" % (cost, n) for n, cost in flag_points),
+            search_ms_text(search_fit_at(flag_points)))])
+    lines.append("")
+
+    lines.extend(["## Bare words", "",
+                  "Each pick's first word alone, against \"%artist% %album% %title%\" HAS it, by the tracks each finds. "
+                  "Single words only: what a bare text of two words does isn't tested. No pick's first word is a query "
+                  "keyword: the picks pass those over.", "",
+                  "| Launch | Corpus | Pick | qlen | Word's hits | The fields' hits | Same |", "|---|---|---|---|---|---|---|"])
+    for launch in launches:
+        for r in search_records(launch, "search_bare"):
+            lines.append("| %s | %s |" % (search_name(launch), " | ".join(r.get(k, "-") for k in (
+                "corpus", "pick", "qlen", "word_hits", "fields_hits", "same"))))
+    lines.extend(["", "## Quoting", "",
+                  "The album query's form (album artist IS a AND album IS b), each value with an AND and a double quote, "
+                  "tested on three tracks' info the probe gives: the album's, a decoy's and a plain album's, one word. A "
+                  "rule passes when it matches the album's alone. The control, the plain album's query unquoted, shows the "
+                  "test sees the info given; quoted_plain, the same in quotes, shows a quoted value is taken at all. "
+                  "LocalQuery::artistQuery takes the rule albumQuery does, untested here.", "",
+                  "| Launch | Rule | ok | Parsed | Tested | Album | Decoy | Plain |", "|---|---|---|---|---|---|---|---|"])
+    for launch in launches:
+        for r in search_records(launch, "search_quote"):
+            lines.append("| %s | %s |" % (search_name(launch), " | ".join(r.get(k, "-") for k in (
+                "rule", "ok", "parsed", "tested", "album", "decoy", "plain"))))
+    lines.extend(["", "## Tag edit", "",
+                  "A location nowhere hinted with one title, a custom index over it and 100 real tracks, the title hinted "
+                  "again: whether the same index finds the new title (seen) or still the old (stale), a fresh index the new "
+                  "(fresh), and the metadb has it (live).", "",
+                  "| Launch | Status | Before | Seen | Stale | Fresh | Live |", "|---|---|---|---|---|---|---|"])
+    for launch in launches:
+        for r in search_records(launch, "search_tagedit"):
+            lines.append("| %s | %s |" % (search_name(launch), " | ".join(r.get(k, "-") for k in (
+                "status", "before", "seen", "stale", "fresh", "live"))))
+    lines.extend(["", "## Aborts", "",
+                  "A search of one character aborted 1 to 5 ms after it was queued, by a timer on main, from the abort to "
+                  "the search's end. Where the abort landed: from the queueing, and from the worker's start (below 0 when "
+                  "the worker took the search up after it).", "",
+                  "| Corpus | Samples | Aborted | Done first | Started when aborted | Abort from queued, p50 / max us | "
+                  "Abort from the worker's start, min / max us | Latency p50 / p95 / max |", "|---|---|---|---|---|---|---|---|"])
+    for corpus in SEARCH_CORPORA:
+        records = [r for l in launches for r in search_records(l, "search_abort") if r.get("corpus") == corpus]
+        if not records:
+            continue
+        latencies = [to_float(r.get("latency_us")) / 1000.0 for r in records
+                     if r.get("ended") == "aborted" and to_float(r.get("latency_us")) is not None]
+        offsets = [to_float(r.get("offset_us")) for r in records if to_float(r.get("offset_us")) is not None]
+        at_worker = [to_float(r.get("abort_at_us")) for r in records if to_float(r.get("abort_at_us")) is not None]
+        lines.append("| %s | %d | %d | %d | %d | %s | %s | %s |" % (
+            corpus, len(records), sum(1 for r in records if r.get("ended") == "aborted"),
+            sum(1 for r in records if r.get("ended") == "done"), sum(1 for r in records if r.get("started") == "1"),
+            "-" if not offsets else "%.0f / %.0f" % (search_percentile(offsets, 0.5), max(offsets)),
+            "-" if not at_worker else "%.0f / %.0f" % (min(at_worker), max(at_worker)), search_cell(latencies)))
+    lines.extend(["", "## Exit", "", "| What | Verdict | What it rests on |", "|---|---|---|"])
+    for what, verdict, evidence in search_exit(launches, offmain):
+        lines.append("| %s | %s | %s |" % (what, verdict, evidence))
+    lines.extend(["", "Section 9 item 2 is the user's, with N, the daily library's count and these timings in hand (S29)."])
+    ok = bool(launches) and all(status == "ok" for _, status in ended) and all(status == "ok" for _, status in settled)
+    return "\n".join(lines) + "\n", ok
+
+
+def search_launches(launches):
+    return [l for l in launches if search_trial_of(l) is not None]
+
+
+def search_offmain_launches(launches):
+    return [l for l in launches if any(t.fields.get("kind") == "search_offmain" for t in l.trials)]
+
+
+# --- The search host trial (U1-4) ---
+#
+# One --search-host launch: the real source host driven through Local (the engine its plan pinned) and the probe's three
+# fake sources. Its checks are U1's exit rows the trial answers (docs/design/2026-11-17-unified-search.md, section 6, U1-4):
+# a cancel storm leaves no late page and one on_done per task; a hang reads "isn't answering" at 15 s with no main-thread
+# pass over 16 ms; a throw is isolated and logged once; a flood is capped at the limit; Local through the host, under the
+# own engine, is under 30 ms at p95, at N and scaled to 100k, and under the core engine (U3-1 P0) each pick's last key is
+# under 600 ms at p95 at N, its 150 ms debounce included (S30). Local's abort latency is reported against its proposed
+# 10 ms, not judged. With search_split_local pinned 1 (--split-local, U3-1 P6) Local is two sources, Library (source 0)
+# and Elsewhere (source 1): the trial ran with the split read as pinned and two Local sources, and each one's keys are
+# judged by the engine's rule.
+
+SEARCH_HOST_TARGET_MS = 30.0      # Local through the host, the own engine (S30)
+SEARCH_HOST_CORE_MS = SEARCH_CORE_MS  # the core engine: each pick's last key, the debounce included (S30)
+SEARCH_HOST_SCALE_N = 100000
+SEARCH_HOST_RAN = "The trial ran: Local first, three fakes, the pinned engine"
+SEARCH_HOST_LOCAL_OWN = "Local through the host: p95 < 30 ms at N and at 100k (own)"
+SEARCH_HOST_LOCAL_CORE = "Local through the host: each pick's last key p95 < 600 ms at N (core)"
+SEARCH_HOST_SPLIT_SOURCES = (("0", "Library"), ("1", "Elsewhere"))  # Local's sources with the split on (U3-1 P6)
+SEARCH_HOST_BUSY_MS = 16.0        # the hang step's longest main-thread pass
+SEARCH_HOST_LATE_MS = 500.0       # "isn't answering" no later than this past the deadline
+SEARCH_HOST_ABORT_MS = 10.0       # Local's cancelled searches end within this (target, proposed; not judged)
+SEARCH_HOST_FAKES = ("Fake_A", "Fake_B", "Fake_C")
+SEARCH_HOST_STEPS = ("warm", "local", "storm", "flood", "hang", "throw")
+
+
+def search_host_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "search_host"), None)
+
+
+def search_host_one(launch, tag):
+    records = search_records(launch, tag)
+    return records[-1] if records else None
+
+
+def search_host_unstarted(record):
+    """A key whose search hadn't started when the next key came (started=0, U3-1 P0): Local's debounce swallowed it. A
+    line from before P0 has no started field and reads as started."""
+    return record.get("same") != "1" and record.get("started") == "0"
+
+
+def search_host_key_ms(record):
+    """A key's time from setText to Local's first track page (track_ms), or to its on_done (ms) on a line with no track
+    page or from before U3-1 P0; infinite for one aborted, as its user waited past it. None for a key that left the
+    normalized query as it was (same=1, a space after a word), or whose search hadn't started when the next key came
+    (started=0, the debounce): the host started no search for it."""
+    if record.get("same") == "1" or search_host_unstarted(record):
+        return None
+    if record.get("aborted") != "0":
+        return SEARCH_INF
+    track = to_float(record.get("track_ms"))
+    if track is not None and track >= 0:
+        return track
+    return to_float(record.get("ms"))
+
+
+def search_host_keys(launch, source=None):
+    """Every typed key's time, each pick's last key's, and how many keys the debounce swallowed. A pick's last key with no
+    search started is infinite in both lists, not swallowed: no key came after it, so its search was owed. With a source
+    (U3-1 P6's split), that source's key lines alone."""
+    keys = [r for r in search_records(launch, "search_host_key") if source is None or r.get("source") == source]
+    last = {}
+    for index, r in enumerate(keys):
+        pick, qlen = r.get("pick"), to_int(r.get("qlen"), 0) or 0
+        if pick is not None and (pick not in last or qlen >= last[pick][0]):
+            last[pick] = (qlen, index)
+    lasts = set(index for _, index in last.values())
+    values, last_values, debounced = [], [], 0
+    for index, r in enumerate(keys):
+        ms = SEARCH_INF if index in lasts and search_host_unstarted(r) else search_host_key_ms(r)
+        if search_host_unstarted(r) and index not in lasts:
+            debounced += 1
+        if ms is None:
+            continue
+        values.append(ms)
+        if index in lasts:
+            last_values.append(ms)
+    return values, last_values, debounced
+
+
+def search_host_engine(trial):
+    """The engine the launch's plan pinned, as trial_begin echoes it (engine_pinned, U3-1 P0): "1" own, "0" core. Own when
+    the line has none, or "-" (a probe from before P0, or a plan that names none)."""
+    pinned = trial.fields.get("engine_pinned") if trial is not None else None
+    return "1" if pinned in (None, "", "-") else pinned
+
+
+def search_host_engine_name(engine):
+    return {"1": "own", "0": "core"}.get(engine, engine or "-")
+
+
+def search_plan_split(launch, trial):
+    """Whether the launch's plan pinned Local's split (U3-1 P6): its trial's "split_local": 1 in plan.json, or the probe's
+    echo of it (the host's split_pinned=1, the flow's split_plan=1). The plan's word counts when the probe says nothing,
+    as a build from before P6 doesn't: it refuses the pin (pin_error unknown_key) and runs Local as one source, which
+    fails the launch rather than passing as an unsplit one (U3-1 P6 review)."""
+    if trial is None:
+        return False
+    return (plan_trial(launch, trial).get("split_local") == 1 or trial.fields.get("split_pinned") == "1" or
+            trial.fields.get("split_plan") == "1")
+
+
+def search_split_pin_refused(launch):
+    """The probe's refusal of search_split_local, as the launch's flags give it; "" for none."""
+    return next((e for e in launch.errors if "search_split_local" in e and "refused" in e), "")
+
+
+def search_host_split(launch, trial):
+    return search_plan_split(launch, trial)
+
+
+def search_host_storm(launch):
+    return {r.get("source"): r for r in search_records(launch, "search_host_storm")}
+
+
+def search_host_busy(launch):
+    return {r.get("step"): r for r in search_records(launch, "search_host_busy")}
+
+
+def search_host_violations(record):
+    """A line's violations field as {rule: count}; {} for none."""
+    text = (record or {}).get("violations", "none")
+    if text in ("none", "", None):
+        return {}
+    out = {}
+    for item in text.split(","):
+        rule, _, count = item.partition(":")
+        out[rule] = to_int(count, 0) or 0
+    return out
+
+
+def search_host_check_ran(launch, trial):
+    begin, end = trial.fields, trial.end_fields
+    enum = search_host_one(launch, "search_host_enum") or {}
+    engine = search_host_engine(trial)
+    problems = []
+    if end.get("status") != "ok":
+        problems.append("ended %s" % (end.get("status") or "unfinished"))
+    if begin.get("fake") != "1":
+        problems.append("no fake sources (fake=%s)" % begin.get("fake", "-"))
+    if enum.get("local_first") != "1" or enum.get("fakes") != "1":
+        problems.append("sources %s" % enum.get("order", "-"))
+    if engine not in ("0", "1"):
+        problems.append("pinned engine %s, neither own nor core" % engine)
+    elif begin.get("engine") != engine:
+        problems.append("engine %s, not %s as pinned" % (begin.get("engine", "-"), search_host_engine_name(engine)))
+    # U3-1 P6: the split as pinned, read by the host as such: two Local sources with it, one without (a line from before
+    # P6 has no split or locals field and reads as not split; with the plan pinning it, that fails).
+    split = search_host_split(launch, trial)
+    if split and search_split_pin_refused(launch):
+        problems.append("the probe refused the split's pin")
+    if split and (begin.get("split") != "1" or enum.get("locals") != "2"):
+        problems.append("split pinned, but read %s with %s Local sources" % (begin.get("split", "-"), enum.get("locals", "-")))
+    if not split and (begin.get("split") not in (None, "0") or enum.get("locals") not in (None, "1")):
+        problems.append("not split, but read %s with %s Local sources" % (begin.get("split", "-"), enum.get("locals", "-")))
+    evidence = "; ".join(problems) if problems else "ended ok; sources %s; engine %s%s" % (
+        enum.get("order", "-"), search_host_engine_name(engine), "; Local split into Library and Elsewhere" if split else "")
+    return (SEARCH_HOST_RAN, not problems, evidence)
+
+
+def search_host_check_storm(launch):
+    storm = search_host_storm(launch)
+    problems = []
+    tasks = 0
+    for source, r in sorted(storm.items()):
+        tasks += to_int(r.get("tasks"), 0) or 0
+        if r.get("late_taken") != "0":
+            problems.append("%s took %s late pages" % (source, r.get("late_taken")))
+        if r.get("done_missing") != "0" or r.get("done_extra") != "0":
+            problems.append("%s: %s with no on_done, %s with two" % (source, r.get("done_missing"), r.get("done_extra")))
+        rules = search_host_violations(r)
+        allowed = {"page_after_cancel"} if source == "Fake_B" else set()
+        wrong = sorted(set(rules) - allowed)
+        if wrong:
+            problems.append("%s broke %s" % (source, ", ".join(wrong)))
+    racy = storm.get("Fake_B") or {}
+    if (to_int(racy.get("late_offered"), 0) or 0) == 0:
+        problems.append("Fake B sent no late page, so the drop wasn't exercised")
+    if "Local" not in storm or len(storm) < 4:
+        problems.append("%d of 4 sources reported" % len(storm))
+    elif (to_int(storm["Local"].get("tasks"), 0) or 0) == 0:
+        # Under the core engine Local's 150 ms debounce swallows every storm key but the last: one task, still a run.
+        problems.append("Local ran no search")
+    evidence = "; ".join(problems) if problems else "%d tasks; each ended once; Fake B sent %s late pages, none taken" % (
+        tasks, racy.get("late_offered"))
+    return ("Cancel storm: 0 late pages, one on_done per task", not problems, evidence)
+
+
+def search_host_check_hang(launch):
+    hang = search_host_one(launch, "search_host_hang")
+    busy = search_host_busy(launch).get("hang") or {}
+    if hang is None:
+        return ("Hang: \"isn't answering\" at 15 s, no main pass over 16 ms", False, "no hang line")
+    deadline = to_float(hang.get("deadline_ms")) or 15000.0
+    answering = to_float(hang.get("answering_ms"))
+    busy_ms = to_float(busy.get("busy_max_ms"))
+    problems = []
+    if answering is None or answering < 0:
+        problems.append("the line never read \"isn't answering\"")
+    elif answering < deadline:
+        # The probe's mark is taken before the text goes in, so it can only add to the host's time: an answer before the
+        # deadline is the host's. Its clock is whole milliseconds, floored, so it expires a search past the deadline,
+        # not at it (U3-1 P2, SearchSession::expire); before that, 14999.77 ms was seen.
+        problems.append("at %.2f ms, before the %.0f ms deadline" % (answering, deadline))
+    elif answering > deadline + SEARCH_HOST_LATE_MS:
+        problems.append("at %.2f ms, over %.0f ms past the deadline" % (answering, SEARCH_HOST_LATE_MS))
+    if busy_ms is None or busy_ms >= SEARCH_HOST_BUSY_MS:
+        problems.append("main pass %s ms" % busy.get("busy_max_ms", "-"))
+    if hang.get("dones") != "1" or hang.get("done_taken") != "0":
+        problems.append("its on_done: %s, taken %s" % (hang.get("dones"), hang.get("done_taken")))
+    if search_host_violations(hang):
+        problems.append("broke %s" % hang.get("violations"))
+    evidence = "; ".join(problems) if problems else "at %.0f ms (deadline %.0f), cancelled at %s ms; longest main pass %.2f ms" % (
+        answering, deadline, hang.get("cancel_ms"), busy_ms)
+    return ("Hang: \"isn't answering\" at 15 s, no main pass over 16 ms", not problems, evidence)
+
+
+def search_host_check_throw(launch):
+    throws = search_records(launch, "search_host_throw")
+    isolated = search_host_one(launch, "search_host_isolated") or {}
+    problems = []
+    if len(throws) != 2:
+        problems.append("%d of 2 throws reported" % len(throws))
+    for r in throws:
+        if r.get("hidden") != "1" or r.get("searches") != "1" or r.get("logs") != "1" or r.get("line_visible") != "0":
+            problems.append("%s (%s): hidden %s, asked %s times, logged %s times, line shown %s" % (
+                r.get("source"), r.get("kind"), r.get("hidden"), r.get("searches"), r.get("logs"), r.get("line_visible")))
+    if isolated.get("local") != "1" or isolated.get("fake_a") != "1" or isolated.get("fake_a_line_ok") != "1":
+        problems.append("the others after the throws: Local %s, Fake A %s, its line %s" % (
+            isolated.get("local", "-"), isolated.get("fake_a", "-"), isolated.get("fake_a_line_ok", "-")))
+    if isolated.get("second_fakes") != "1":
+        problems.append("a second session lists %s fakes" % isolated.get("second_fakes", "-"))
+    evidence = "; ".join(problems) if problems else ("C++ and Objective-C: each hidden, asked once, logged once; Local and "
+                                                     "Fake A answered after; a second session lists Fake A only")
+    return ("Throw: isolated, logged once", not problems, evidence)
+
+
+def search_host_check_flood(launch):
+    flood = search_host_one(launch, "search_host_flood")
+    if flood is None:
+        return ("Flood: capped at the limit", False, "no flood line")
+    problems = []
+    if flood.get("changed") != "1":
+        problems.append("%s pages changed the line" % flood.get("changed"))
+    if flood.get("line_ok") != "1":
+        problems.append("the line doesn't read %s+ tracks" % flood.get("limit"))
+    if set(search_host_violations(flood)) != {"rows_over_the_limit"}:
+        problems.append("violations %s, not rows_over_the_limit alone" % flood.get("violations"))
+    if flood.get("timed_out") != "0":
+        problems.append("the flood didn't end")
+    evidence = "; ".join(problems) if problems else "%s pages, %s rows sent; 1 page changed the line, which reads %s+" % (
+        flood.get("pages"), flood.get("rows"), flood.get("limit"))
+    return ("Flood: capped at the limit", not problems, evidence)
+
+
+def search_host_check_local(launch, engine="1", source=None):
+    """Local through the host by the pinned engine's rule (S30). Own: every key's p95 under 30 ms at N and scaled to 100k.
+    Core: each pick's last key's p95 under 600 ms at N, the debounce included; the keys before it are reported. With a
+    source, (source, name) of the split's (U3-1 P6), that source's keys, its name in the check's."""
+    warm = search_host_one(launch, "search_host_warm") or {}
+    values, last, debounced = search_host_keys(launch, source[0] if source else None)
+    n = to_int(warm.get("tracks"), 0) or 0
+    core = engine == "0"
+    what = SEARCH_HOST_LOCAL_CORE if core else SEARCH_HOST_LOCAL_OWN
+    if source:
+        what = "%s, %s (source %s)" % (what, source[1], source[0])
+    judged = last if core else values
+    if not judged or n <= 0:
+        return (what, False, "no keys" if not judged else "no corpus (tracks=%s)" % warm.get("tracks", "-"))
+    p95 = search_percentile(values, 0.95)
+    last_p95 = search_percentile(last, 0.95)
+    aborted = sum(1 for v in values if v == SEARCH_INF)
+    if core:
+        passed = last_p95 < SEARCH_HOST_CORE_MS
+        evidence = ("last keys' p95 %s ms over %d picks at %d tracks, the debounce included; every key's p95 %s ms over %d "
+                    "keys (%d aborted, %d debounced)" % (search_ms_text(last_p95), len(last), n, search_ms_text(p95),
+                                                         len(values), aborted, debounced))
+        return (what, passed, evidence)
+    scale = max(1.0, SEARCH_HOST_SCALE_N / float(n))
+    scaled = p95 * scale if p95 != SEARCH_INF else SEARCH_INF
+    passed = p95 < SEARCH_HOST_TARGET_MS and scaled < SEARCH_HOST_TARGET_MS
+    evidence = "p95 %s ms over %d keys (%d aborted, %d debounced) at %d tracks, %s ms scaled to 100k; last keys' p95 %s ms" % (
+        search_ms_text(p95), len(values), aborted, debounced, n, search_ms_text(scaled), search_ms_text(last_p95))
+    return (what, passed, evidence)
+
+
+def search_host_checks(launch):
+    trial = search_host_trial_of(launch)
+    if trial is None:
+        return [("The trial ran", False, "no search_host trial in this launch")]
+    engine = search_host_engine(trial)
+    if search_host_split(launch, trial):
+        local = [search_host_check_local(launch, engine, source) for source in SEARCH_HOST_SPLIT_SOURCES]
+    else:
+        local = [search_host_check_local(launch, engine)]
+    return [search_host_check_ran(launch, trial), search_host_check_storm(launch), search_host_check_hang(launch),
+            search_host_check_throw(launch), search_host_check_flood(launch)] + local
+
+
+def search_host_abort_text(launch):
+    abort = search_host_one(launch, "search_host_abort")
+    if abort is None or (to_int(abort.get("n"), 0) or 0) == 0:
+        return "no cancelled Local search ended in the storm"
+    p95 = to_float(abort.get("p95_ms"))
+    word = "within" if p95 is not None and p95 < SEARCH_HOST_ABORT_MS else "over"
+    return "%s cancelled searches: p50 %s, p95 %s, max %s ms, %s the proposed %.0f ms" % (
+        abort.get("n"), abort.get("p50_ms"), abort.get("p95_ms"), abort.get("max_ms"), word, SEARCH_HOST_ABORT_MS)
+
+
+def search_host_group_text(launch):
+    """Local's albums and artists (U3-1 P2), reported, not judged: its grouping on the search queue (group_us) over the
+    keys that recorded one, and on_done (ms), which now comes after it, against the track page (track_ms)."""
+    keys = [r for r in search_records(launch, "search_host_key") if r.get("same") != "1" and r.get("aborted") == "0"]
+
+    def values(field):
+        return [v for v in (to_float(r.get(field)) for r in keys) if v is not None and v >= 0]
+
+    group, done, track = values("group_us"), values("ms"), values("track_ms")
+    if not group:
+        return "no grouping recorded (a probe from before U3-1 P2, or no key with hits)"
+    return ("grouped in p50 %.0f, p95 %.0f, max %.0f us over %d keys; on_done p95 %s ms against the track page's %s ms "
+            "(reported, not judged)" % (search_percentile(group, 0.5), search_percentile(group, 0.95), max(group),
+                                        len(group), search_ms_text(search_percentile(done, 0.95)),
+                                        search_ms_text(search_percentile(track, 0.95))))
+
+
+def search_host_verdict(folder):
+    """One --search-host launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    failed = [what for what, passed, _ in search_host_checks(launch) if not passed]
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def search_host_report(folder):
+    """The launch's checks, Local's typing, abort latency and each step's longest main-thread pass, as markdown."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    lines = ["## Search host (U1-4)", "", "Launch %s. \"Search host trial\" in docs/OPEN_PATH_PROBE.md." % launch.name, "",
+             "| Check | Result | Evidence |", "|---|---|---|"]
+    for what, passed, evidence in search_host_checks(launch):
+        lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+    warm = search_host_one(launch, "search_host_warm") or {}
+    trial = search_host_trial_of(launch)
+    lines += ["", "The engine pinned: %s%s." % (search_host_engine_name(search_host_engine(trial)),
+                                                ", Local split into Library and Elsewhere" if search_host_split(launch, trial) else ""),
+              "", "Local's corpus: %s tracks, first search %s ms (snapshot %s ms on main, longest slice %s ms, own build %s "
+              "ms, core build %s ms)." % (warm.get("tracks", "-"), warm.get("ms", "-"), warm.get("snap_ms", "-"),
+                                          warm.get("slice_max_ms", "-"), warm.get("own_build_ms", "-"),
+                                          warm.get("core_build_ms", "-")),
+              "", "Abort latency (Local, the storm): %s." % search_host_abort_text(launch), "",
+              "Local's albums and artists: %s." % search_host_group_text(launch), "",
+              "| Step | Longest main pass ms | It began at ms | Passes | Local's longest delivery us | It began at ms | Hop |",
+              "|---|---|---|---|---|---|---|"]
+    busy = search_host_busy(launch)
+    for step in SEARCH_HOST_STEPS:
+        # busy_at_ms and local_deliver_* since U3-1 P2: from the step's start; a delivery inside the longest pass is part
+        # of it.
+        r = busy.get(step) or {}
+        lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (step, r.get("busy_max_ms", "-"), r.get("busy_at_ms", "-"),
+                                                               r.get("passes", "-"), r.get("local_deliver_max_us", "-"),
+                                                               r.get("local_deliver_at_ms", "-"),
+                                                               r.get("local_deliver_hop", "-")))
+    # U3-2 P1: what else ran in each step's longest pass, reported (the Hang step keeps its wall rule, D561).
+    if any((busy.get(step) or {}).get("busy_probe_ms") is not None for step in SEARCH_HOST_STEPS):
+        lines += ["", "| Step | CPU ms | Blocked ms | Samples | Lock calls | Lock waits ms | Gate waits | Host ms | Local ms | "
+                  "Page-ins | Most CPU and waits in a pass ms | Draw max ms | Sampler |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for step in SEARCH_HOST_STEPS:
+            r = busy.get(step) or {}
+            lines.append("| %s |" % step + " %s |" * 12 % tuple(r.get(field, "-") for field in (
+                "busy_cpu_ms", "busy_blocked_ms", "busy_samples", "busy_lock_calls", "busy_lock_wait_ms", "busy_gate_waits",
+                "busy_host_ms", "busy_local_ms", "busy_pageins", "judged_max_ms", "draw_max_ms", "sampler")))
+    lines += ["", "| Source | Tasks | Cancelled | One on_done | Pages | Late sent | Late taken | Violations |",
+              "|---|---|---|---|---|---|---|---|"]
+    for source, r in sorted(search_host_storm(launch).items()):
+        lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            source.replace("_", " "), r.get("tasks"), r.get("cancelled"), r.get("done_once"), r.get("pages"),
+            r.get("late_offered"), r.get("late_taken"), r.get("violations")))
+    return "\n".join(lines) + "\n"
+
+
+# --- The search flow (U2-1) ---
+#
+# One --search-flow launch: the jl_search element typed into through its field and Return pressed, Browsing pinned on
+# (mode 1) or off (mode 0). Its checks are the U2 exit's rows the trial answers (docs/design/2026-11-17-unified-search.md,
+# U2): typed keys give the strip's count equal to the index's hits; typing writes nothing; Return puts the hits in the
+# Browser as a search with one undo point each (Cmd+Z goes back one Show); an empty Return leaves the Browser as it was;
+# Return in the Browser is the router's fork (recorded, nothing plays); a drag carries the rows' entities in order;
+# Return to the first grouped draw under 100 ms at p95 near 10k hits, warm. Mode 0: Return says Browsing isn't
+# available and writes nothing. U3-1 P3: the result sections while typing, the cover following focus, and Return
+# uncovering; the shell launch (plan "shell": 1) checks the trial ran, its typing and its sections. U3-1 P6: the split
+# launch (plan "split_local": 1) checks the trial ran with the split read as pinned, its typing, the Library and Elsewhere
+# lines against the reference split by Local's rule, each source's Show all and the strip's menu. S43 (K2): the Instant
+# launch (plan "instant": 1) checks the trial ran with search_mode read as pinned, its steps, each settle's passes and what
+# a Show near the ceiling costs; every other launch that search_mode was 0. S43 (K6): the album and artist links, in the
+# Browser's panel in mode 1's launches, across the split in the split launch, from the shell's Playlist page in the shell's,
+# and from a plain panel in a launch of its own (plan "plain": 1), which checks them alone.
+
+SEARCH_FLOW_DRAW_MS = 100.0  # Return to the first grouped draw, p95, the 10k pair's warm Shows
+SEARCH_FLOW_PASS_MS = 16.0   # the longest main-thread pass of a pick's typing (U3-1 P3, design 3.1, S33's hang rule);
+#                              since U3-2 P1 (S41) a pass's product CPU plus its waits, by wall time on a line from before
+SEARCH_FLOW_WALL_MS = 33.0   # U3-2 P1 (S41): the ceiling on a pass's wall time, two frames at 60 Hz
+SEARCH_FLOW_OFFCPU_MEDIAN_MS = 4.0  # U3-2 P1: the bound on a launch's median time off the CPU in its picks' longest passes
+SEARCH_FLOW_MEDIAN_PICKS = 5        # the picks a launch needs for that median to count
+SEARCH_INSTANT_MAX_HITS = 15000     # S43: Instant's ceiling (Core/SearchElementPolicy.h's kInstantMaxHits)
+SEARCH_INSTANT_SHOW_MS = 8.0        # what a Show of that many and the panel's refresh may take: half of a 16 ms pass
+SEARCH_INSTANT_NEAR_HITS = 7500    # the fewest hits whose cost says anything of the ceiling's
+
+
+def search_flow_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "search_flow"), None)
+
+
+def search_flow_steps(launch):
+    return {r.get("step"): r for r in search_records(launch, "search_flow_step")}
+
+
+def search_flow_draws(launch):
+    """Each Show's Return to its first grouped draw, by the timing tables' rule, from the Show's flush on: [{show, hits,
+    pair, warm, resolve_ms, ms}], ms None when no grouped draw came before the next Return."""
+    returns = search_records(launch, "search_flow_return")
+    records = [r for r in draw_records(launch.events, launch.main_thread) if r["flags"] & DRAW_WINDOW_VISIBLE]
+    out = []
+    for i, ret in enumerate(returns):
+        t = to_int(ret.get("t"))
+        if t is None:
+            continue
+        stop = to_int(returns[i + 1].get("t")) if i + 1 < len(returns) else None
+        flush = next((e for e in launch.events if e.t >= t and (stop is None or e.t < stop) and e.name in FLUSH_MARKS), None)
+        ms = None
+        if flush is not None:
+            window = [r for r in records if r["begin"] >= flush.t and (stop is None or r["begin"] < stop)]
+            grouped = first_where(window, lambda r: r["groups"] > 0 and 0 <= r["top"] < r["detected_upto"]
+                                  and not r["flags"] & DRAW_ESTIMATED_IN_VIEW)
+            if grouped is not None:
+                ms = (grouped["t"] - t) / 1e6
+        out.append({"show": ret.get("show"), "hits": to_int(ret.get("hits"), 0) or 0, "pair": ret.get("pair") == "1",
+                    "warm": ret.get("warm") == "1", "resolve_ms": to_float(ret.get("resolve_ms")), "ms": ms})
+    return out
+
+
+def search_flow_check_ran(launch, trial):
+    begin, end = trial.fields, trial.end_fields
+    problems = []
+    if end.get("status") != "ok":
+        problems.append("ended %s" % (end.get("status") or "unfinished"))
+    if begin.get("element") != "1":
+        problems.append("no jl_search element")
+    if begin.get("browser_panel") != "1":
+        problems.append("no Browser panel")
+    # U3-1 P6: search_split_local as the plan pinned it, 1 for the split launch, else 0 (a line from before P6 has none;
+    # with the plan pinning it, that fails, as does the probe refusing the pin).
+    split = search_plan_split(launch, trial)
+    if split and search_split_pin_refused(launch):
+        problems.append("the probe refused the split's pin")
+    if split and begin.get("split_local") != "1":
+        problems.append("search_split_local %s, not 1 as pinned" % begin.get("split_local", "-"))
+    if not split and begin.get("split_local") not in (None, "0"):
+        problems.append("search_split_local %s, not 0 as pinned" % begin.get("split_local"))
+    # S43: search_mode too, 1 for the Instant launch, else 0 (a line from before it has none).
+    instant = search_plan_instant(launch, trial)
+    if instant and begin.get("search_mode") != "1":
+        problems.append("search_mode %s, not 1 as pinned" % begin.get("search_mode", "-"))
+    if not instant and begin.get("search_mode") not in (None, "0"):
+        problems.append("search_mode %s, not 0 as pinned" % begin.get("search_mode"))
+    mode, engine = begin.get("mode", "-"), begin.get("engine", "-")
+    layout = "embedded Browser" if begin.get("embedded") == "1" else "jl_browser=none beside a Browser panel"
+    evidence = "; ".join(problems) if problems else "ended ok; %s; mode %s, engine %s%s%s" % (
+        layout, mode, {"0": "core", "1": "own"}.get(engine, engine), "; Local split" if split else "",
+        "; Instant" if instant else "; a plain panel beside it" if search_plan_plain(launch, trial) else "")
+    return ("The trial ran: the element, its Browser panel, the plan's mode", not problems, evidence)
+
+
+def search_flow_step_check(launch, step, what, words):
+    r = search_flow_steps(launch).get(step)
+    if r is None:
+        return (what, False, "no %s step" % step)
+    return (what, r.get("ok") == "1", words(r))
+
+
+def search_flow_check_typing(launch):
+    keys = [r for r in search_records(launch, "search_flow_key") if r.get("window") != "1"]
+    off = [r for r in keys if r.get("match") == "0"]
+    unknown = sum(1 for r in keys if r.get("match") == "-1")
+
+    def words(r):
+        text = "%s of %s picks the same as the index%s; playlists %s, Browser %s, undo %s, active %s" % (
+            r.get("keys_matched", "-"), r.get("keys_checked", "-"),
+            " (%d not comparable: core syntax with the own engine)" % unknown if unknown else "",
+            "kept" if r.get("playlists_same") == "1" else "CHANGED", "kept" if r.get("browser_same") == "1" else "CHANGED",
+            "kept" if r.get("undo_same") == "1" else "CHANGED", "kept" if r.get("active_same") == "1" else "CHANGED")
+        if off:
+            text += "; first off: pick %s strip %s, index %s" % (off[0].get("pick"), off[0].get("strip"), off[0].get("ref"))
+        return text
+
+    return search_flow_step_check(launch, "typing", "Typed keys: the strip's count is the index's hits, nothing written",
+                                  words)
+
+
+SEARCH_FLOW_GROUPS = "Album and artist counts: the index's within Local's 2,000-hit window, \"+\" past it"
+SEARCH_FLOW_WINDOW = 2000  # Local groups its first 2,000 hits (LocalGroups::kWindow, design 5.5)
+
+
+def search_flow_check_groups(launch):
+    """U3-1 P2 (M8): at every settled, comparable key the strip's album and artist counts. Within the window (the
+    reference's hits 2,000 or fewer) they are the reference's, its hits grouped by Local's keys, with no "+"; past it each
+    non-zero one carries the "+". At least one key must be past it (the window pick's), and one must count an album and an
+    artist: Local and the reference format the same script, so a script that reads nothing on this core (the plan's risk
+    3) would agree with itself at zero everywhere."""
+    keys = [r for r in search_records(launch, "search_flow_key")
+            if r.get("settled") == "1" and to_int(r.get("ref")) is not None]
+    if not keys:
+        return (SEARCH_FLOW_GROUPS, False, "no settled key the reference could count")
+    if any("albums" not in r for r in keys):
+        return (SEARCH_FLOW_GROUPS, False, "no album and artist counts (a probe from before U3-1 P2)")
+    within, past, off, first_past = 0, 0, [], None
+    counted = any((to_int(r.get("albums")) or 0) > 0 and (to_int(r.get("artists")) or 0) > 0 for r in keys)
+    for r in keys:
+        hits = to_int(r.get("ref"))
+        albums, artists = r.get("albums"), r.get("artists")
+        if hits <= SEARCH_FLOW_WINDOW:
+            within += 1
+            ok = (albums == r.get("ref_albums") and artists == r.get("ref_artists") and albums != "-"
+                  and r.get("albums_plus") == "0" and r.get("artists_plus") == "0")
+        else:
+            past += 1
+            first_past = first_past or r
+            ok = (albums not in (None, "-") and artists not in (None, "-")
+                  and (albums == "0" or r.get("albums_plus") == "1") and (artists == "0" or r.get("artists_plus") == "1"))
+        if not ok:
+            off.append(r)
+
+    def shown(r, kind):
+        return "%s%s" % (r.get(kind), "+" if r.get(kind + "_plus") == "1" else "")
+
+    problems = []
+    if off:
+        r = off[0]
+        problems.append("%d of %d keys off; first: %s, %s hits: strip %s albums, %s artists; index %s, %s" % (
+            len(off), len(keys), "the window pick" if r.get("window") == "1" else "pick %s" % r.get("pick"),
+            "{:,}".format(to_int(r.get("ref"))), shown(r, "albums"), shown(r, "artists"), r.get("ref_albums"),
+            r.get("ref_artists")))
+    if past == 0:
+        problems.append("no key over the window")
+    if not counted:
+        problems.append("no key counted an album and an artist (Local's script read nothing?)")
+    evidence = "; ".join(problems) if problems else (
+        "%d keys within the window the index's, %d past it with \"+\" (%s hits: strip %s albums, %s artists; the index's "
+        "%s and %s over every hit)" % (within, past, "{:,}".format(to_int(first_past.get("ref"))), shown(first_past, "albums"),
+                                      shown(first_past, "artists"), first_past.get("ref_albums"),
+                                      first_past.get("ref_artists")))
+    return (SEARCH_FLOW_GROUPS, not problems, evidence)
+
+
+SEARCH_FLOW_SECTIONS = ("Sections while typing: shown at every settled pick, over an embedded Browser, rows as the index's, "
+                        "none waiting, each pass's CPU and waits < %.0f ms and wall < %.0f ms (S41), the pill's facts kept" % (
+                            SEARCH_FLOW_PASS_MS, SEARCH_FLOW_WALL_MS))
+
+
+def search_flow_check_sections(launch, trial):
+    """U3-1 P3: at every settled pick with hits the sections show, and cover the embedded Browser (alpha 0, a later
+    sibling with its frame; with jl_browser=none nothing is covered), each section's filled rows are min(slots, the
+    index's count) where comparable (rows_ok 1, at least one), no placeholder is left, the pick's passes are within the
+    rule (U3-2 P1, design S41: search_flow_pass_problems; on lines from before P1 the longest pass by the clock is under
+    SEARCH_FLOW_PASS_MS), and the Browser panel's status facts are as before the typing (S21 under alpha 0)."""
+    embedded = trial.fields.get("embedded") == "1"
+    what = SEARCH_FLOW_SECTIONS
+    lines = [r for r in search_records(launch, "search_flow_sections") if r.get("settled") == "1"]
+    if not lines:
+        return (what, False, "no settled sections line (a probe from before U3-1 P3?)")
+    lines = [r for r in lines if (to_int(r.get("ref")) or 0) > 0 or r.get("shown") == "1"]
+    if not lines:
+        return (what, False, "no settled pick with hits")
+    problems = []
+
+    def first(label, bad):
+        if bad:
+            r = bad[0]
+            problems.append("%s at %d of %d (first: %s)" % (label, len(bad), len(lines), "the window pick"
+                                                             if r.get("window") == "1" else "pick %s" % r.get("pick")))
+
+    first("not shown", [r for r in lines if r.get("shown") != "1"])
+    if embedded:
+        first("not covering", [r for r in lines if r.get("covers") != "1" or to_float(r.get("browser_alpha")) != 0.0])
+    else:
+        first("covering with no embedded Browser", [r for r in lines if r.get("covers") == "1"])
+    first("rows off", [r for r in lines if r.get("rows_ok") == "0"])
+    first("placeholders left", [r for r in lines if (to_int(r.get("placeholders")) or 0) > 0])
+    first("the pill's facts changed", [r for r in lines if r.get("pill_same") != "1"])
+    compared = sum(1 for r in lines if r.get("rows_ok") == "1")
+    if compared == 0:
+        problems.append("no pick's rows comparable with the index's")
+    passes = [to_float(r.get("busy_max_ms")) for r in lines]
+    passes = [SEARCH_INF if v is None else v for v in passes]
+    longest = max(passes)
+    at = lines[passes.index(longest)]
+    judged_text = ""
+    if any(search_flow_judges(r) for r in lines):
+        judged_text = search_flow_pass_problems(lines, problems)
+    elif longest >= SEARCH_FLOW_PASS_MS:
+        problems.append("a pass of %s ms (%s%s)" % ("-" if longest == SEARCH_INF else "%.2f" % longest,
+                                                    search_flow_pick_name(at), search_flow_busy_text(at)))
+    r = lines[-1]
+    evidence = "; ".join(problems) if problems else (
+        "%d pick%s shown%s, %d with rows the index's; longest pass %.2f ms%s%s; last pick: %s tracks, %s albums, %s artists, "
+        "Show all %s" % (len(lines), "" if len(lines) == 1 else "s", ", covering (alpha 0)" if embedded else ", nothing covered",
+                         compared, longest, search_flow_busy_text(at), judged_text,
+                         r.get("tracks_rows", "-"), r.get("albums_rows", "-"), r.get("artists_rows", "-"),
+                         "shown" if r.get("show_all") == "1" else "MISSING"))
+    return (what, not problems, evidence)
+
+
+def search_flow_pick_name(r):
+    if r.get("part") is not None:  # a stream step's line (U3-2)
+        return "%s %s" % (search_stream_name(r), r.get("part"))
+    if r.get("case") is not None:  # a settle's line (S43)
+        return "settle %s" % r.get("case")
+    return "the window pick" if r.get("window") == "1" else "pick %s" % r.get("pick")
+
+
+def search_flow_judges(r):
+    """U3-2 P1 (S41): whether a sections line is judged on its passes' product CPU plus waits: it has the judged pass's
+    fields (a probe from P1 on) and its sampler read every sample (from P1b, and read at least one). Otherwise the wall
+    rule judges it, as before."""
+    return r.get("judged_max_ms") is not None and r.get("sampler") == "1"
+
+
+def search_flow_stall(r):
+    """U3-2 P1b (S41): the window pick's page-in stall, forgiven as preemption is. The pick is judged and its most judged
+    pass (SEARCH_FLOW_PASS_MS or more of CPU and waits) paged in with no lock call and no gate wait, so its blocked time
+    can't be one of the timed waits; with that blocked time left out of every such pass, the pick's most judged time
+    (unpaged_max_ms) is under SEARCH_FLOW_PASS_MS, and its longest pass by the clock under the ceiling. Only the window
+    pick, the first key after the launch (run22, run23: a cold first key's page-ins); every other pick as before, and a
+    line from before P1b has no unpaged_max_ms."""
+    if r.get("window") != "1" or not search_flow_judges(r):
+        return False
+    judged = to_float(r.get("judged_max_ms"))
+    unpaged = to_float(r.get("unpaged_max_ms"))
+    wall = to_float(r.get("busy_max_ms"))
+    pageins = to_int(r.get("judged_pageins"))
+    calls = to_int(r.get("judged_lock_calls"))
+    gate = to_int(r.get("judged_gate_waits"))
+    if None in (judged, unpaged, wall, pageins, calls, gate):
+        return False
+    return (judged >= SEARCH_FLOW_PASS_MS and unpaged < SEARCH_FLOW_PASS_MS and wall < SEARCH_FLOW_WALL_MS and
+            pageins > 0 and calls == 0 and gate == 0)
+
+
+def search_flow_judged_value(r):
+    """The time a judged pick is held to: its most CPU and waits in a pass, or for a forgiven page-in stall (window pick
+    only) the same with the stall's blocked time left out."""
+    return to_float(r.get("unpaged_max_ms" if search_flow_stall(r) else "judged_max_ms"))
+
+
+def search_flow_stall_text(r):
+    """The page-in stall's own words: the pass's wall time, CPU, blocked time and page-ins, and the pick's most judged time
+    without it."""
+    return ("%s: a pass of %s ms by the clock, CPU %s ms, blocked %s ms with %s page-ins, no lock call or gate wait; "
+            "the pick's most CPU and waits in a pass without it %s ms" % (
+                search_flow_pick_name(r), r.get("judged_wall_ms", "-"), r.get("judged_cpu_ms", "-"),
+                r.get("judged_blocked_ms", "-"), r.get("judged_pageins", "-"), r.get("unpaged_max_ms", "-")))
+
+
+def search_flow_forgiven_any(r):
+    """U3-2 P1b: forgiven by either rule, as the recur rule counts it: waiting to be scheduled, or the window pick's
+    page-in stall."""
+    return search_flow_forgiven(r) or search_flow_stall(r)
+
+
+def search_flow_forgiven(r):
+    """U3-2 P1: a judged pick whose longest pass was SEARCH_FLOW_PASS_MS or more by the clock, but under the ceiling, and
+    whose most judged time in a pass was under SEARCH_FLOW_PASS_MS: the rest was time waiting to be scheduled. A page-in
+    stall (search_flow_stall) is forgiven by its own rule, not this one."""
+    wall = to_float(r.get("busy_max_ms"))
+    judged = to_float(r.get("judged_max_ms"))
+    return (search_flow_judges(r) and wall is not None and judged is not None and
+            SEARCH_FLOW_PASS_MS <= wall < SEARCH_FLOW_WALL_MS and judged < SEARCH_FLOW_PASS_MS)
+
+
+def search_flow_off_cpu(r):
+    """The pick's longest pass's time off the CPU (wall minus CPU), or None."""
+    wall = to_float(r.get("busy_max_ms"))
+    cpu = to_float(r.get("busy_cpu_ms"))
+    return None if wall is None or cpu is None else max(0.0, wall - cpu)
+
+
+def search_flow_pass_problems(lines, problems, settles=False):
+    """U3-2 P1 (design S41): the passes of a launch whose lines carry the judged fields. A judged pick fails when a pass's
+    product CPU plus its waits (judged_max_ms) is SEARCH_FLOW_PASS_MS or more, or its longest pass by the clock is
+    SEARCH_FLOW_WALL_MS or more; a pick whose sampler didn't read every sample, by the wall rule. The window pick's page-in
+    stall (P1b, search_flow_stall) is held to its time without the stall, and said on its own. With
+    SEARCH_FLOW_MEDIAN_PICKS judged picks or more, the launch fails when the median time off the CPU of their longest
+    passes is SEARCH_FLOW_OFFCPU_MEDIAN_MS or more. With settles (S43) that median leaves out the passes' blocked time: a
+    settle draws the whole panel, and its commit waits about 4.5 ms for the window server whoever ends the transaction. The
+    time is in the waits held to SEARCH_FLOW_PASS_MS above; what the median is for, time no rule counts, is the rest.
+    Appends the problems; returns the passing evidence's words."""
+    off_cpu = "off the CPU and not in a counted wait" if settles else "off the CPU"
+    judged = [r for r in lines if search_flow_judges(r)]
+    unsampled = [r for r in lines if not search_flow_judges(r)]
+
+    def worst(rows, field):
+        values = [to_float(r.get(field)) for r in rows]
+        values = [SEARCH_INF if v is None else v for v in values]
+        top = max(values)
+        return top, rows[values.index(top)]
+
+    def worst_judged(rows):
+        values = [search_flow_judged_value(r) for r in rows]
+        values = [SEARCH_INF if v is None else v for v in values]
+        top = max(values)
+        return top, rows[values.index(top)]
+
+    if judged:
+        most, at = worst_judged(judged)
+        if most >= SEARCH_FLOW_PASS_MS:
+            problems.append("a pass of %s ms of CPU and waits (%s%s)" % (
+                "-" if most == SEARCH_INF else "%.2f" % most, search_flow_pick_name(at), search_flow_judged_text(at)))
+        wall, at = worst(judged, "busy_max_ms")
+        if wall >= SEARCH_FLOW_WALL_MS:
+            problems.append("a pass of %s ms by the clock, over %.0f (%s%s)" % (
+                "-" if wall == SEARCH_INF else "%.2f" % wall, SEARCH_FLOW_WALL_MS, search_flow_pick_name(at),
+                search_flow_busy_text(at)))
+    if unsampled:
+        wall, at = worst(unsampled, "busy_max_ms")
+        if wall >= SEARCH_FLOW_PASS_MS:
+            problems.append("a pass of %s ms with no sampled waits, by the clock (%s%s)" % (
+                "-" if wall == SEARCH_INF else "%.2f" % wall, search_flow_pick_name(at), search_flow_busy_text(at)))
+    offs = [(v, r) for v, r in ((search_flow_off_cpu(r), r) for r in judged) if v is not None]
+    if settles:
+        offs = [(max(0.0, v - (to_float(r.get("busy_blocked_ms")) or 0.0)), r) for v, r in offs]
+    median = statistics.median(v for v, _ in offs) if offs else None
+    if median is not None and len(offs) >= SEARCH_FLOW_MEDIAN_PICKS and median >= SEARCH_FLOW_OFFCPU_MEDIAN_MS:
+        problems.append("the %s longest passes a median %.2f ms %s, over %.0f" % (
+            "settles'" if settles else "picks'", median, off_cpu, SEARCH_FLOW_OFFCPU_MEDIAN_MS))
+    if not judged:
+        return ""
+    most, at = worst_judged(judged)
+    text = "; most CPU and waits in a pass %.2f ms (%s%s)" % (most, search_flow_pick_name(at), search_flow_judged_text(at))
+    if median is not None:
+        text += "; median %s %.2f ms" % (off_cpu, median)
+    stalls = [r for r in judged if search_flow_stall(r)]
+    if stalls:
+        text += "; page-in stall forgiven (S41, the window pick): " + ", ".join(search_flow_stall_text(r) for r in stalls)
+    forgiven = [r for r in judged if search_flow_forgiven(r)]
+    if forgiven:
+        text += "; forgiven, waiting to be scheduled: " + ", ".join(
+            "%s %s ms by the clock, %.2f off the CPU (blocked %s, lock waits %s, page-ins %s)" % (
+                search_flow_pick_name(r), r.get("busy_max_ms"), search_flow_off_cpu(r) or 0.0, r.get("busy_blocked_ms", "-"),
+                r.get("busy_lock_wait_ms", "-"), r.get("busy_pageins", "-")) for r in forgiven)
+    if unsampled:
+        text += "; %d pick%s judged by the clock (no sampler)" % (len(unsampled), "" if len(unsampled) == 1 else "s")
+    return text
+
+
+def search_flow_saves_text(lines):
+    """macOS's window-state saves in the lines' passes (K6): how many and the longest, left out of every pass's times. Empty
+    with none, or for lines from before the probe timed them."""
+    saves = sum(to_int(r.get("state_saves")) or 0 for r in lines)
+    if not saves:
+        return ""
+    return "; macOS saved its windows' state %s, %.2f ms at most, left out" % (
+        "once" if saves == 1 else "%d times" % saves, max(to_float(r.get("state_save_max_ms")) or 0.0 for r in lines))
+
+
+def search_flow_judged_text(r):
+    """U3-2 P1: the judged pass's parts: its wall time, when it began from the pick's first key, its CPU, the probe's own
+    CPU in it (left out) and its waits."""
+    return (": wall %s ms at %s ms, CPU %s ms, the probe's own %s ms, waits %s ms" % (
+        r.get("judged_wall_ms", "-"), r.get("judged_at_ms", "-"), r.get("judged_cpu_ms", "-"), r.get("judged_probe_ms", "-"),
+        r.get("judged_wait_ms", "-")))
+
+
+def search_flow_busy_text(r):
+    """U3-1 P6 review: what ran in a pick's longest pass, from its sections line: when it began from the pick's first key
+    and after how many keys, its CPU time (the rest off the CPU), and its share of the element's refreshes, Local's
+    deliveries and the trial's typing (a key's insertText, its refresh inside it). Empty for a line from before."""
+    if r.get("busy_cpu_ms") is None:
+        return ""
+    text = (": at %s ms after %s keys, CPU %s ms, %s refreshes %s ms, Local's deliveries %s ms, %s keys typed %s ms; the "
+            "pick's most CPU in a pass %s ms" % (r.get("busy_at_ms", "-"), r.get("busy_key", "-"), r.get("busy_cpu_ms", "-"),
+                                                 r.get("busy_refreshes", "-"), r.get("busy_refresh_ms", "-"),
+                                                 r.get("busy_deliver_ms", "-"), r.get("busy_keys", "-"),
+                                                 r.get("busy_type_ms", "-"), r.get("cpu_max_ms", "-")))
+    if r.get("busy_probe_ms") is None:
+        return text
+    # U3-2 P1: the rest of it, CPU but where named.
+    return text + (", the probe's own %s ms, blocked %s ms (the probe's %s, %s samples), %s lock calls %s ms with %s off "
+                   "the CPU (%s gate waits), host %s ms, Local %s ms, cover %s ms, %s page-ins, a trial worker %s; draw "
+                   "after a pass at most %s ms; load %s" % (
+                       r.get("busy_probe_ms"), r.get("busy_blocked_ms", "-"), r.get("busy_probe_blocked_ms", "-"),
+                       r.get("busy_samples", "-"), r.get("busy_lock_calls", "-"), r.get("busy_lock_ms", "-"),
+                       r.get("busy_lock_wait_ms", "-"), r.get("busy_gate_waits", "-"), r.get("busy_host_ms", "-"),
+                       r.get("busy_local_ms", "-"), r.get("busy_cover_ms", "-"), r.get("busy_pageins", "-"),
+                       "running" if r.get("busy_ref") == "1" else "idle", r.get("draw_max_ms", "-"), r.get("load1", "-")))
+
+
+SEARCH_FLOW_GLASS = "Glass shot: Glass off for the light and dark shots, on for the Glass shot, which differs from the dark one"
+
+
+def search_flow_check_glass(launch):
+    """U3-1 P3 review (run17): the PNG lines say Glass was off (glass=0, the results view's own_blur=0) for the light and
+    dark shots and on (glass=1, own_blur=1) for the Glass shot, with Reduce Transparency off; and the Glass PNG isn't the
+    dark one byte for byte (both taken dark). run17's sandbox profile had glass_background 1, so all three were Glass and
+    the Glass shot matched the dark one."""
+    what = SEARCH_FLOW_GLASS
+    pngs = {r.get("file"): r for r in search_records(launch, "search_flow_png")}
+    names = (("search-sections-light.png", "0"), ("search-sections-dark.png", "0"), ("search-sections-glass.png", "1"))
+    problems = []
+    for name, want in names:
+        r = pngs.get(name)
+        if r is None:
+            problems.append("no %s line" % name)
+        elif r.get("status") != "ok":
+            problems.append("%s FAILED (%s)" % (name, r.get("reason", "-")))
+        elif "glass" not in r:
+            problems.append("%s has no glass= field (a probe from before the Glass fix)" % name)
+        elif r.get("reduce") == "1":
+            problems.append("%s with Reduce Transparency on: no Glass to see" % name)
+        elif r.get("glass") != want or r.get("own_blur") != want:
+            problems.append("%s with glass=%s own_blur=%s (want %s)" % (name, r.get("glass", "-"), r.get("own_blur", "-"),
+                                                                         want))
+    written = all(pngs.get(name, {}).get("status") == "ok" for name in ("search-sections-dark.png",
+                                                                        "search-sections-glass.png"))
+    if written:
+        try:
+            with open(os.path.join(launch.folder, "search-sections-dark.png"), "rb") as f:
+                dark = f.read()
+            with open(os.path.join(launch.folder, "search-sections-glass.png"), "rb") as f:
+                glass = f.read()
+            if dark == glass:
+                problems.append("the Glass PNG is the dark one, byte for byte")
+        except OSError as e:
+            problems.append("a PNG couldn't be read (%s)" % e.strerror)
+    evidence = "; ".join(problems) if problems else (
+        "light and dark with Glass off, the Glass shot with it on (the results view's own glass); the Glass PNG differs "
+        "from the dark one")
+    return (what, not problems, evidence)
+
+
+SEARCH_FLOW_STRIP = "Field and strip drawn in every shot: the typed text in the field, the strip's line, nothing over them"
+
+
+def search_flow_check_strip(launch):
+    """U3-1 P4 (run18): in every PNG the field and the strip show (each view not hidden, alpha 1, in the root) and are
+    drawn: their pixels, inset from the edges, not one flat colour (bar_drawn, strip_drawn); and the field holds the typed
+    text. run18's Glass-off shots had neither: the results' fill, unclipped since macOS 14, painted over them."""
+    what = SEARCH_FLOW_STRIP
+    pngs = [r for r in search_records(launch, "search_flow_png") if r.get("status") == "ok"]
+    if not pngs:
+        return (what, False, "no PNG")
+    problems = []
+    for r in pngs:
+        name = r.get("file", "-")
+        if "bar_drawn" not in r:
+            problems.append("%s: no strip facts (a probe from before the strip check)" % name)
+            continue
+        said = [words for key, words in (("bar_view", "the field's view hidden or out of place"),
+                                         ("strip_view", "the strip's view hidden or out of place"),
+                                         ("field_text_ok", "the field's text isn't the typed text")) if r.get(key) != "1"]
+        if r.get("bar_drawn") != "1":
+            said.append("the field not drawn (spread %s)" % r.get("bar_spread", "-"))
+        if r.get("strip_drawn") != "1":
+            said.append("the strip not drawn (spread %s)" % r.get("strip_spread", "-"))
+        if said:
+            problems.append("%s: %s%s" % (name, ", ".join(said),
+                                          "; the results don't clip" if r.get("results_clips") == "0" else ""))
+    if problems:
+        return (what, False, "; ".join(problems))
+    least = lambda key: min(to_int(r.get(key), 0) for r in pngs)
+    return (what, True, "%d shots: the field (spread %d at the least) and the strip (%d) drawn, the field's text the typed "
+            "text" % (len(pngs), least("bar_spread"), least("strip_spread")))
+
+
+def search_flow_check_focus(launch):
+    """U3-1 P3 (M3, D5): Down into the first row (the mark on Local, the cover kept a hop later), Up and Esc back to the
+    field, focus in the Browser uncovers, the field covers again, and with the field empty Down goes to the Browser."""
+    names = (("covered", "covered before"), ("down_row", "Down to the first row"), ("mark_local", "mark on Local"),
+             ("cover_kept", "cover kept"), ("up_field", "Up to the field"), ("esc_field", "Esc to the field"),
+             ("cover_after_keys", "covered after the keys"), ("uncovered", "the Browser uncovers"),
+             ("recovered", "the field covers again"), ("empty_down", "empty field Down to the Browser"))
+
+    def words(r):
+        if r.get("why"):
+            return r.get("why")
+        bad = [label for key, label in names if r.get(key) == "0"]
+        text = "first usable item %s; Down, Up, Esc, the Browser's focus and back%s" % (
+            r.get("first", "-"), "" if r.get("empty_down") != "-1" else " (no embedded Browser: no empty Down)")
+        return text + ("; failed: " + ", ".join(bad) if bad else ", as expected")
+
+    return search_flow_step_check(launch, "focus", "Cover follows focus: Down, Up and Esc keep it; the Browser's focus "
+                                  "uncovers", words)
+
+
+def search_flow_check_uncover(launch):
+    """U3-1 P3 (D6): every Show's Return uncovers, and so does a Return with no matches."""
+    what = "Return uncovers: every Show and a no-match Return"
+    shows = search_records(launch, "search_flow_show")
+    if not shows:
+        return (what, False, "no Show")
+    if any("uncovered" not in r for r in shows):
+        return (what, False, "no uncovered field on the Shows (a probe from before U3-1 P3)")
+    covered = [r for r in shows if r.get("uncovered") != "1"]
+    nomatch = search_flow_steps(launch).get("nomatch")
+    problems = []
+    if covered:
+        problems.append("%d of %d Shows left it covered (first: show %s)" % (len(covered), len(shows),
+                                                                           covered[0].get("show")))
+    if nomatch is None:
+        problems.append("no nomatch step")
+    elif nomatch.get("ok") != "1":
+        failed = [label for key, label in (("returned", "Return"), ("settled", "settled"), ("notice", "no-matches notice"),
+                                           ("uncovered", "uncovered")) if nomatch.get(key) == "0"]
+        problems.append("the no-match Return: %s" % (nomatch.get("why") or "failed: " + ", ".join(failed)))
+    evidence = "; ".join(problems) if problems else "%d Shows uncovered; the no-match Return showed its notice and " \
+        "uncovered" % len(shows)
+    return (what, not problems, evidence)
+
+
+def search_flow_check_prompt(launch):
+    return search_flow_step_check(
+        launch, "prompt", "Return with Browsing off shows the prompt and writes nothing",
+        lambda r: "prompt %s, its buttons %s, resolving %s; playlists %s, Browser %s" % (
+            "shown" if r.get("notice") == "1" else "MISSING",
+            "shown" if r.get("buttons") == "1" else ("-" if r.get("buttons") is None else "MISSING"),
+            "no" if r.get("showing") == "0" else "YES",
+            "kept" if r.get("playlists_same") == "1" else "CHANGED", "kept" if r.get("browser_same") == "1" else "CHANGED"))
+
+
+def search_flow_check_show(launch):
+    shows = search_records(launch, "search_flow_show")
+    bad = [r for r in shows if r.get("ok") != "1"]
+
+    def words(r):
+        text = "%s of %s Shows: the Browser holds the hits as a search with its label" % (r.get("shows_ok", "-"),
+                                                                                        r.get("shows", "-"))
+        if bad:
+            b = bad[0]
+            # strip_ok from D455's cap's removal (W18b); cap_ok on a label from before it.
+            reasons = [k for k in ("count_ok", "kind_ok", "label_ok", "gen_ok", "holds", "strip_ok", "cap_ok", "responder", "focus",
+                                   "same_browser", "settled", "came") if b.get(k) == "0" and not (
+                                       k in ("responder", "focus") and b.get("embedded") == "0")]
+            text += "; show %s: %s (hits %s, count %s)" % (b.get("show"), ", ".join(reasons) or "-", b.get("hits"),
+                                                         b.get("count"))
+        return text
+
+    return search_flow_step_check(launch, "show", "Return shows the hits in the Browser and focuses it", words)
+
+
+def search_flow_check_undo(launch):
+    return search_flow_step_check(
+        launch, "undo", "Cmd+Z goes back one Show, Cmd+Shift+Z forward",
+        lambda r: r.get("why") or "undo %s, back one Show %s; redo %s, the last again %s" % tuple(
+            "yes" if r.get(k) == "1" else "NO" for k in ("key_undo", "back_one_show", "key_redo", "redo_last")))
+
+
+# U3-1 P4's row verbs, in the probe's order (OpenPathProbe.mm's kFlowVerbs), and how the evidence names each.
+SEARCH_FLOW_VERBS = ("Row verbs: Return and Shift+Return play a track's rows from it, Option+Return shows them, an album's "
+                     "and an artist's Return shows its tracks, Q queues, Show all shows every hit")
+SEARCH_FLOW_VERB_OFF = "Row verb with Browsing off shows the prompt and writes nothing"
+FLOW_VERBS = (("return_track", "Return on the second track"), ("shift_return_track", "Shift+Return on the second track"),
+              ("option_return_track", "Option+Return on the first track"), ("return_album", "Return on the first album"),
+              ("option_return_album", "Option+Return on the first album"), ("return_artist", "Return on the first artist"),
+              ("q_track", "Q on the first track"), ("show_all", "Show all"))
+FLOW_VERB_FLAGS = (("pressed", "not pressed"), ("came", "no outcome"), ("count_ok", "count"), ("kind_ok", "kind"),
+                   ("label_ok", "label"), ("entity_ok", "entity"), ("gen_ok", "generation"), ("holds", "list not held"),
+                   ("panel_ok", "the panel doesn't show it"), ("uncovered", "still covered"), ("responder", "not focused"),
+                   ("focus", "not at its first item"), ("item_ok", "not the row's track"), ("via_ok", "via"),
+                   ("cover_kept", "uncovered"), ("undo", "undo"), ("redo", "redo"))
+
+
+def search_flow_verb_why(r):
+    """What failed in one verb line: its why, the flags that say 0, and the counts that aren't one."""
+    if r.get("why"):
+        return r.get("why")
+    reasons = [words for key, words in FLOW_VERB_FLAGS if r.get(key) == "0"]
+    if r.get("count_ok") == "0":
+        reasons[reasons.index("count")] = "count %s, want %s" % (r.get("count", "-"), r.get("want", "-"))
+    for key, words in (("starts_delta", "starts"), ("plays_delta", "plays"), ("queues_delta", "queues")):
+        if key in r and r.get(key) != "1":
+            reasons.append("%s %s" % (words, r.get(key)))
+    if r.get("result") not in (None, "0"):
+        reasons.append("the router's result %s" % r.get("result"))
+    if r.get("lock_reached") not in (None, "0"):
+        reasons.append("the lock reached")
+    if r.get("container") not in (None, "-") and r.get("container_resolves") != "1":
+        reasons.append("Local's container resolves %s" % r.get("container_resolves", "-"))
+    if r.get("start_ok") == "0":
+        reasons.append("start %s" % r.get("start", "-"))
+    if r.get("playing") == "1":
+        reasons.append("playing")
+    if r.get("guard_stops") not in (None, "0"):
+        reasons.append("guard stops %s" % r.get("guard_stops"))
+    return ", ".join(reasons) or "failed"
+
+
+def search_flow_check_verbs(launch):
+    """U3-1 P4 (design 3.3): each verb on one of Local's rows did what its line says, the step ok."""
+    what = SEARCH_FLOW_VERBS
+    lines = {r.get("verb"): r for r in search_records(launch, "search_flow_verb")}
+    if not lines:
+        return (what, False, "no verb lines (a probe from before U3-1 P4)")
+    problems = []
+    missing = [verb for verb, _ in FLOW_VERBS if verb not in lines]
+    if missing:
+        problems.append("no %s line" % ", ".join(missing))
+    for verb, words in FLOW_VERBS:
+        r = lines.get(verb)
+        if r is not None and r.get("ok") != "1":
+            problems.append("%s: %s" % (words, search_flow_verb_why(r)))
+    step = search_flow_steps(launch).get("verbs")
+    if step is None:
+        problems.append("no verbs step")
+    elif step.get("ok") != "1" and not problems:
+        problems.append("the verbs step failed (%s of %s)" % (step.get("verbs_ok", "-"), step.get("verbs", "-")))
+    if problems:
+        return (what, False, "; ".join(problems))
+
+    def g(verb, key):
+        return lines[verb].get(key, "-")
+
+    def ms(text):
+        value = to_float(text)
+        return "-" if value is None else "%.1f" % value
+
+    fork = to_int(g("return_track", "fork_us"))
+    evidence = ("%s: Now Playing %s tracks from row %s (fork %s ms), Shift+Return the same; %s: the Browser %s tracks; the "
+                "first album: %s tracks in %s ms (Local's pass %s ms), Option+Return %s; the first artist: %s tracks in %s "
+                "ms; Q: %s queued; Show all: %s. Each Show uncovered, with one undo point") % (
+        FLOW_VERBS[0][1], g("return_track", "count"), g("return_track", "start").partition(":")[2],
+        "-" if fork is None else "%.2f" % (fork / 1000.0), FLOW_VERBS[2][1], g("option_return_track", "count"),
+        g("return_album", "count"), ms(g("return_album", "resolve_ms")), ms(g("return_album", "container_ms")),
+        g("option_return_album", "count"), g("return_artist", "count"), ms(g("return_artist", "resolve_ms")),
+        g("q_track", "queued"), "{:,}".format(to_int(g("show_all", "count"), 0)))
+    return (what, True, evidence)
+
+
+def search_flow_check_verb_off(launch):
+    """U3-1 P4, mode 0: a row's Return with Browsing off shows the prompt; nothing resolved, written, played, queued or
+    shown, no Now Playing; [Not Now] clears it."""
+    return search_flow_step_check(
+        launch, "verb_off", SEARCH_FLOW_VERB_OFF,
+        lambda r: r.get("why") or ("Return on the first track: prompt %s, its buttons %s, resolving %s, played, queued or "
+                                   "shown %s, Now Playing %s; playlists %s, Browser %s; [Not Now] cleared it: %s") % (
+            "shown" if r.get("notice") == "1" else "MISSING" if r.get("pressed") == "1" else "MISSING (no row pressed)",
+            "shown" if r.get("buttons") == "1" else "MISSING", "no" if r.get("showing") == "0" else "YES",
+            "nothing" if r.get("nothing") == "1" else "SOMETHING", "none" if r.get("no_np") == "1" else "MADE",
+            "kept" if r.get("playlists_same") == "1" else "CHANGED", "kept" if r.get("browser_same") == "1" else "CHANGED",
+            "yes" if r.get("dismissed") == "1" else "NO"))
+
+
+def search_flow_check_empty(launch):
+    return search_flow_step_check(
+        launch, "empty", "Empty Return leaves the Browser as it was",
+        lambda r: "Browser %s, origin %s, notice %s" % ("kept" if r.get("browser_same") == "1" else "CHANGED",
+                                                       "kept" if r.get("gen_same") == "1" else "CHANGED",
+                                                       "none" if r.get("no_notice") == "1" else "SHOWN"))
+
+
+def search_flow_check_turn_on(launch):
+    """Mode 0's [Turn On Browsing] (U2-2): the switch the click's one setting written, once (the router's owner keys for
+    the Browser it makes are counted apart), the Browser made at the click and the Return shown into it, no Now Playing
+    yet."""
+    def words(r):
+        if r.get("why"):
+            return r.get("why")
+        return ("writes %s: the switch %s, the router's owner keys %s, view state %s, others %s (the switch alone: %s); "
+                "the switch %s -> %s, "
+                "the old key %s -> %s; the Browser %s, %s tracks; Now Playing %s; playlists %s -> %s" % (
+                    r.get("writes", "-"), r.get("switch_writes", "-"), r.get("owner_writes", "-"),
+                    r.get("view_writes", "-"), r.get("other_writes", "-") + ("" if r.get("other_keys", "-") == "-" else " [%s]" % r.get("other_keys")),
+                    "yes" if r.get("only_switch") == "1" else "NO", r.get("stored_before", "-"),
+                    r.get("stored", "-"), r.get("legacy_before", "-"), r.get("legacy", "-"),
+                    "made at the click" if r.get("browser_made") == "1" and r.get("browser_before") == "0" else
+                    ("there before" if r.get("browser_before") == "1" else "MISSING"), r.get("count", "-"),
+                    "not yet" if r.get("np_now") == "0" and r.get("np_before") == "0" else "THERE",
+                    r.get("playlists_before", "-"), r.get("playlists", "-")))
+    return search_flow_step_check(
+        launch, "turn_on", "Turn On Browsing writes the switch alone; the Browser appears and the Return shows", words)
+
+
+def search_flow_check_first_play(launch):
+    """Mode 0's fork after the turn-on: the first Play makes Now Playing (np_made), recorded, nothing plays."""
+    what = "The first Play makes Now Playing (recorded, nothing plays)"
+    r = search_flow_steps(launch).get("fork")
+    if r is None:
+        return (what, False, "no fork step")
+    made = r.get("np_made") == "1"
+    return (what, r.get("ok") == "1" and made,
+            r.get("why") or "Now Playing %s, %s tracks, start %s, playing %s" % (
+                "made by it" if made else ("NOT made by it" if r.get("np_made") == "0" else "not recorded"),
+                r.get("np_count", "-"), r.get("start", "-"), r.get("playing", "-")))
+
+
+def search_flow_check_fork(launch):
+    return search_flow_step_check(
+        launch, "fork", "Return in the Browser forks into Now Playing (recorded, nothing plays)",
+        lambda r: r.get("why") or "start %s, Now Playing %s tracks, the Browser's list %s, playing %s" % (
+            r.get("start", "-"), r.get("np_count", "-"), "yes" if r.get("np_same") == "1" else "NO", r.get("playing", "-")))
+
+
+def search_flow_check_drag(launch):
+    return search_flow_step_check(
+        launch, "drag", "A drag from the Browser carries its rows' entities in order",
+        lambda r: r.get("why") or "%s of %s the same, in order, %s read back" % (r.get("same", "-"), r.get("rows", "-"),
+                                                                                 r.get("read", "-")))
+
+
+SEARCH_FLOW_ROW_DRAG = "A result-row drag: a track row's one item, Local's entity and its file, Copy; no album drag"
+
+
+def search_flow_check_row_drag(launch):
+    """U3-1 P5 (D26): Local's track row 0's dragging item, written and read back: one entity, Local's src, the row's
+    location and subsong, public.file-url the track's file, the plain text (if any) the location, Copy in both contexts;
+    album row 0 drags nothing. K4: public.file-url among the board's types and one file from a FileURLsOnly read, the
+    track's. Whether the drag has the host's stats and the path goes through a link is said, not judged. A launch from
+    before K4 has none of the five, and is judged as it was."""
+    def words(r):
+        if r.get("why"):
+            return r.get("why")
+        names = (("src_local", "Local's src"), ("loc_same", "the row's location"), ("sub_same", "its subsong"),
+                 ("file_url", "a file URL"), ("file_same", "the track's file"), ("mask_copy", "Copy"))
+        bad = [label for key, label in names if r.get(key) != "1"]
+        if r.get("read") != "1":
+            bad.insert(0, "%s entities read" % r.get("read", "-"))
+        if r.get("text") == "other":
+            bad.append("plain text not the location")
+        read_back = "urls_only" in r
+        if read_back:
+            if r.get("types_file_url") != "1":
+                bad.append("no public.file-url among the types")
+            if r.get("urls_only") != "1":
+                bad.append("%s files from a file-URL read" % r.get("urls_only"))
+            elif r.get("url_same") != "1":
+                bad.append("a file-URL read gives another file")
+        if r.get("album_drag") != "0" or r.get("album_item", "-1") == "-1":
+            bad.append("no album row" if r.get("album_item", "-1") == "-1" else "an album row drags")
+        text = "track row 0: %s, text %s" % (r.get("kind", "-"), r.get("text", "-"))
+        if read_back:
+            text += ", the host's stats %s, %s" % ("known" if r.get("stats_known") == "1" else "unknown",
+                                                   "through a link" if r.get("via_link") == "1" else "no link")
+        return text + ("; failed: " + ", ".join(bad) if bad else
+                       "; 1 entity, Local's src, the row's location and subsong, the track's file URL, Copy%s; album row 0 "
+                       "drags nothing" % (", the same file from a file-URL read" if read_back else ""))
+    return search_flow_step_check(launch, "row_drag", SEARCH_FLOW_ROW_DRAG, words)
+
+
+def search_flow_check_find(launch):
+    """H4 (design S37): Cmd+F in the Browser panel finds the last Show's text: n of m (m the Browser's count when the
+    own engine's rule is the find's), Return and Cmd+Shift+G step, Esc selects and focuses the current match; then
+    Cmd+Shift+F's first step focuses the element's field."""
+    def words(r):
+        if r.get("why"):
+            return r.get("why")
+        names = (("took", "Cmd+F"), ("typed", "typed"), ("ready", "index"), ("count_ok", "count"),
+                 ("first_ok", "first match"), ("marks", "marks"), ("status_ok", "n of m"), ("next_ok", "Return"),
+                 ("g_took", "Cmd+Shift+G taken"), ("previous_ok", "Cmd+Shift+G"), ("closed", "Esc closed"),
+                 ("selected", "selected"), ("focused", "focused"), ("responder", "view first responder"),
+                 ("host_focus", "host focus"), ("host_selected", "host selection"), ("shortcut", "Cmd+Shift+F"),
+                 ("field_focused", "search field focused"))
+        bad = [label for key, label in names if r.get(key) == "0"]
+        text = "%s of %s Browser tracks found (%s)" % (
+            r.get("count", "-"), r.get("browser_count", "-"),
+            "every one expected: own engine, plain words" if r.get("comparable") == "1" else "at least one expected")
+        return text + ("; failed: " + ", ".join(bad) if bad else "; steps, Esc and Cmd+Shift+F as expected")
+    return search_flow_step_check(
+        launch, "find", "Cmd+F finds in the Browser panel, Esc selects the match; Cmd+Shift+F goes to the field", words)
+
+
+def search_flow_check_draw(launch):
+    draws = search_flow_draws(launch)
+    timed = [d["ms"] for d in draws if d["pair"] and d["warm"]]
+    missing = sum(1 for d in draws if d["pair"] and d["warm"] and d["ms"] is None)
+    values = [SEARCH_INF if v is None else v for v in timed]
+    what = "Return to the first grouped draw: p95 < %.0f ms near 10k hits, warm" % SEARCH_FLOW_DRAW_MS
+    if not values:
+        return (what, False, "no warm Show timed")
+    p95 = nearest_rank_value(values, 0.95)
+    hits = sorted({d["hits"] for d in draws if d["pair"]})
+    evidence = "p95 %s ms over %d Shows at %s hits" % ("-" if p95 == SEARCH_INF else "%.1f" % p95, len(values),
+                                                       " and ".join("{:,}".format(h) for h in hits))
+    if missing:
+        evidence += "; %d with no grouped draw" % missing
+    return (what, p95 < SEARCH_FLOW_DRAW_MS, evidence)
+
+
+def nearest_rank_value(values, share):
+    ordered = sorted(values)
+    rank = max(1, int(math.ceil(share * len(ordered))))
+    return ordered[min(rank, len(ordered)) - 1]
+
+
+SEARCH_FLOW_SPLIT_LINES = ("Split lines: Library and Elsewhere at every settled pick, each the index's part by Local's "
+                           "rule, together its hits; the mark on Library, no Local line, two headers")
+SEARCH_FLOW_SPLIT_SHOW = "Show all under Library and Elsewhere: the Browser holds that source's count"
+SEARCH_FLOW_SPLIT_MENU = ("The strip's menu: the two search modes, Preview checked, Split Local Results (Test), checked, its "
+                          "tooltip, and Preferences; anywhere on the strip, none outside it")
+SEARCH_FLOW_SPLIT_KEYS = ("Right in the field, Left and Right in the Browser and a click on a source's line show that source's "
+                          "tracks; a new search starts at the first source")
+
+
+def search_flow_check_split_lines(launch):
+    """U3-1 P6: each pick's two lines once both sources ended: each count the reference's part (its hits kept before the
+    library's end are Library's), the two summing to its hits, the mark on Library, no "Local" line, and the results
+    under a Library and an Elsewhere header, every item under its own source's. Whether any pick hit the library is
+    reported, not judged: the sandbox library is 15 files."""
+    records = search_records(launch, "search_flow_split_lines")
+    if not records:
+        return (SEARCH_FLOW_SPLIT_LINES, False, "no split lines")
+    problems = []
+    for r in records:
+        # match=-1: the reference can't say (core syntax under the own engine), as the typing check counts it.
+        comparable = r.get("match") != "-1"
+        wrong = [what for what, bad in (
+            ("not settled", r.get("settled") != "1"), ("counts %s and %s against the index's %s and %s" % (
+                r.get("lib"), r.get("else"), r.get("ref_lib"), r.get("ref_else")), comparable and r.get("match") != "1"),
+            ("not summing to %s" % r.get("ref"), comparable and r.get("sum_ok") != "1"),
+            ("the mark not on Library", r.get("marked_lib") != "1" or r.get("marked_else") != "0"),
+            ("a Local line", r.get("local_line") != "0"),
+            ("headers %s" % r.get("headers"), r.get("headers_ok") != "1")) if bad]
+        if wrong:
+            problems.append("pick %s: %s" % (r.get("pick"), ", ".join(wrong)))
+    hit = [r for r in records if (to_int(r.get("ref_lib"), 0) or 0) > 0]
+    unknown = sum(1 for r in records if r.get("match") == "-1")
+    if unknown == len(records):
+        problems.append("no pick comparable")
+    evidence = "; ".join(problems) if problems else (
+        "%d picks: each part the index's, summing to its hits%s; the mark on Library; headers Library, Elsewhere; "
+        "Library hits in %d of them" % (len(records), " (%d not comparable)" % unknown if unknown else "", len(hit)))
+    return (SEARCH_FLOW_SPLIT_LINES, not problems, evidence)
+
+
+def search_flow_check_split_show(launch):
+    """U3-1 P6: each source's Show all for the pick with the most Library hits: the Browser holds the count its line
+    says, as a search from Local. A source whose line counts no hits has no Show all, which is right; one must have
+    been pressed."""
+    step = search_flow_steps(launch).get("split_show")
+    shows = search_records(launch, "search_flow_split_show")
+    if step is None:
+        return (SEARCH_FLOW_SPLIT_SHOW, False, "no split_show step")
+    words = []
+    for r in shows:
+        if r.get("pressed") == "1":
+            words.append("%s %s of %s%s" % (r.get("source"), r.get("count"), r.get("want"),
+                                            "" if r.get("ok") == "1" else " (NOT ok: came %s, entity %s, gen %s)" % (
+                                                r.get("came"), r.get("entity_ok"), r.get("gen_ok"))))
+        else:
+            words.append("%s no Show all (%s hits)%s" % (r.get("source"), r.get("want"),
+                                                          "" if r.get("ok") == "1" else ", NOT ok"))
+    passed = step.get("ok") == "1" and len(shows) == 2 and all(r.get("ok") == "1" for r in shows)
+    return (SEARCH_FLOW_SPLIT_SHOW, passed, "; ".join(words) if words else "no Show all")
+
+
+def search_flow_check_split_keys(launch):
+    """S46: not tested, and no failure, where the pick has no hits in one of the sources."""
+    return search_flow_step_check(launch, "split_keys", SEARCH_FLOW_SPLIT_KEYS, lambda r: (
+        "Library %s, Elsewhere %s: Right %s, Return %s, the Browser's Left %s and Right %s, the click %s, the new search %s" % (
+            r.get("lib"), r.get("else"), r.get("right"), r.get("return"), r.get("browser_left"), r.get("browser_right"),
+            r.get("click"), r.get("fresh")) if r.get("tested") == "1" else
+        "NOT TESTED: Library %s hits, Elsewhere %s" % (r.get("lib"), r.get("else"))))
+
+
+def search_flow_check_split_menu(launch):
+    return search_flow_step_check(launch, "split_menu", SEARCH_FLOW_SPLIT_MENU, lambda r: (
+        "menu %s, %s items; modes %s; the split's title %s, checked %s, tooltip %s; off the lines %s; outside none %s" % (
+            r.get("menu"), r.get("items"), r.get("modes_ok"), r.get("title_ok"), r.get("on"), r.get("tooltip_ok"),
+            r.get("off_lines"), r.get("outside_none"))))
+
+
+# S43's Back to the results, in the probe's order (OpenPathProbe.mm's kFlowBacks), and how the evidence names each.
+SEARCH_FLOW_BACK = ("Back to the results: Backspace in the Browser brings a held Show's results back, the Browser as it was, and "
+                    "the same Return then writes nothing")
+FLOW_BACKS = (("field", "after Return's Show"), ("row", "after a row's Show"), ("command", "Cmd+Backspace"),
+              ("sorted", "after a sort of the Browser"), ("put_back", "a track taken out and put back"),
+              ("edited", "after an edit"), ("typed_again", "the same text typed again"),
+              ("rebuilt", "Local's index rebuilt"),
+              ("other_show", "another Show in the Browser"))
+# The flags every case's line has, then each case's own, with what a 0 means. cover, focus, swallowed, hashes, again_shows,
+# new_shows and remove_item aren't flags of that kind: search_flow_back_why reads them.
+FLOW_BACK_FLAGS = (("shown", "the Show didn't come"), ("replaced", "the other Show didn't come"),
+                   ("forward_kept", "Forward Delete did something"), ("menu", "no track menu"),
+                   ("sorted", "the Browser wasn't sorted"), ("gone", "not nothing with a track out"),
+                   ("typed", "the other text didn't settle"), ("rebuilt", "the index didn't change"),
+                   ("uncovered_before", "covered before the key"),
+                   ("taken", "the key not taken"), ("text_whole", "the field's text not whole after a repeat"),
+                   ("row_ok", "another row"), ("count_ok", "a count not the text's"),
+                   ("control", "a fresh Backspace didn't delete one character in the field"),
+                   ("caret_end", "the caret not at the text's end"),
+                   ("again", "no second Return"), ("again_kept", "the Browser changed by the second Return"),
+                   ("again_uncovered", "still covered after it"), ("again_responder", "the Browser not focused after it"),
+                   ("new_shown", "the new Show didn't come"), ("uncovered", "still covered after the new Show"))
+FLOW_BACK_HASHES = {"sorted": "0", "put_back": "1"}  # the cases whose hold reads are counted
+
+
+def search_flow_back_why(case, r):
+    """What failed in one case's line: the flags that say 0, where the focus went, and the counts that aren't the case's."""
+    reasons = [words for key, words in FLOW_BACK_FLAGS if r.get(key) == "0"]
+    if r.get("kept") == "0":
+        reasons.append("the Browser changed, %s removed" % r.get("removed", "-"))
+    cover, focus = ("0", "browser") if case == "other_show" else ("1", "row" if case == "row" else "field")
+    if r.get("cover") != cover:
+        reasons.append("the results %s" % ("cover" if cover == "0" else "don't cover"))
+    if r.get("focus") != focus:
+        reasons.append("the focus in %s, not %s" % (r.get("focus", "-"), focus))
+    if cover == "1" and r.get("swallowed") != "1":
+        reasons.append("a repeat not swallowed")
+    if case in FLOW_BACK_HASHES and r.get("hashes") != FLOW_BACK_HASHES[case]:
+        reasons.append("%s set hashes, not %s" % (r.get("hashes", "-"), FLOW_BACK_HASHES[case]))
+    if r.get("again_shows", "0") != "0":
+        reasons.append("the second Return wrote %s Shows" % r.get("again_shows"))
+    if r.get("new_shows", "1") != "1":
+        reasons.append("that Return wrote %s Shows" % r.get("new_shows"))
+    if r.get("remove_item", "0") != "0":
+        reasons.append("Remove in the track menu")
+    if r.get("playing") == "1":
+        reasons.append("playing")
+    if r.get("guard_stops") not in (None, "0"):
+        reasons.append("guard stops %s" % r.get("guard_stops"))
+    return ", ".join(reasons) or "failed"
+
+
+def search_flow_check_browser_back(launch):
+    """S43 (K1): each case's line ok, then the step, which also put the last Show back for the steps after."""
+    what = SEARCH_FLOW_BACK
+    lines = {r.get("case"): r for r in search_records(launch, "search_flow_back")}
+    step = search_flow_steps(launch).get("browser_back")
+    if not lines and step is None:
+        return (what, False, "no browser_back step")
+    problems = []
+    missing = [case for case, _ in FLOW_BACKS if case not in lines]
+    if missing:
+        problems.append("no %s line" % ", ".join(missing))
+    for case, words in FLOW_BACKS:
+        r = lines.get(case)
+        if r is not None and r.get("ok") != "1":
+            problems.append("%s: %s" % (words, search_flow_back_why(case, r)))
+    if step is None:
+        problems.append("no browser_back step")
+    elif step.get("last_show") != "1":
+        problems.append("the last Show wasn't put back")
+    elif step.get("ok") != "1" and not problems:
+        problems.append("the step failed (%s of %s)" % (step.get("cases_ok", "-"), step.get("cases", "-")))
+    if problems:
+        return (what, False, "; ".join(problems))
+    return (what, True, (
+        "to the field after Return's Show, to its row after a row's, by Cmd+Backspace, after a sort (by the %s, no hash) and "
+        "after a track was taken out (nothing then) and put back (1 hash), to the field after an edit; 0 removed, a repeat "
+        "swallowed and the text whole, each same Return wrote 0 Shows; the same text typed again wrote 1, and so did the same "
+        "Return after Local's index was rebuilt; nothing after another Show; no Remove in the track menu") % lines["sorted"].get("by", "-"))
+
+
+# S43's links to the album and the artist (K6), each launch's step with its cases in the probe's order (OpenPathProbe.mm's
+# kFlowLinks), and how the evidence names each case.
+FLOW_LINKS = {
+    "browser_link": (
+        "Album and artist links in the Browser: a hover only over the text and not under the results, a click's one Show past "
+        "the double-click interval, and none after a double-click, a key, an edit, a Cmd-click or a drag",
+        (("list_hover", "the hover"), ("list_covered", "the hover under the results"), ("list_album", "a click on an album"),
+         ("list_held", "the same album again"), ("list_back", "Backspace after it"), ("list_double", "a double-click"),
+         ("list_key", "a key in the wait"), ("list_edit", "an edit in the wait"), ("list_command", "a Cmd-click"),
+         ("list_drag", "a drag"), ("list_header", "a click on a heading"), ("list_menu", "the track menu's Go to Album"),
+         ("rows_artist", "a click on an artist in Rows"))),
+    "plain_link": (
+        "Album and artist links in a plain panel: an artist's or an album's Show into the Browser with the panel's playlist "
+        "kept, no link in a heading, a drag and a double-click as on the row's other text, in List and Rows",
+        (("list_artist", "a click on an artist"), ("list_header", "a click on a heading"), ("list_drag", "a drag"),
+         ("list_double", "a double-click"), ("list_key", "a key during the resolve"),
+         ("rows_artist", "a click on an artist in Rows"), ("rows_album", "a click on Rows' Album column"),
+         ("rows_header", "a click on a heading in Rows"), ("rows_drag", "a drag in Rows"),
+         ("rows_double", "a double-click in Rows"), ("list_added", "a track just added"))),
+    "shell_link": (
+        "A link from the shell's Playlist page brings up the Browser page with its Show, also when the Browser holds it, and "
+        "nothing when no track has the key",
+        (("page", "the Playlist page"), ("cold", "a click on an artist there"), ("held", "the same artist again"),
+         ("unknown", "a key no track has"))),
+    "split_link": (
+        "With Local split a navigation shows the album's or artist's tracks from both Library and Elsewhere",
+        (("container", "a navigation to an album or an artist"),)),
+}
+# A check's result when its launch ran well but had nothing to check the point with: true, as nothing failed, and said
+# instead of pass.
+FLOW_NOT_TESTED = "not tested"
+# The flags a case's line may have, with what a 0 means. Not here: what search_flow_link_why reads by its value.
+FLOW_LINK_FLAGS = (
+    ("came", "the Show didn't come"), ("typed", "the text didn't settle"), ("index_ok", "another track hovered"),
+    ("gone", "the hover kept once the mouse left"), ("pending", "no wait began"), ("cancelled", "the wait not dropped"),
+    ("moved", "the focus not one further"), ("added", "the track not added"), ("none_pending", "a click waits"),
+    ("pressed", "the press on no link"), ("began", "didn't begin"), ("sent", "the item not sent"),
+    ("origin_ok", "the Show not that album's or artist's"), ("query_ok", "its query not the field's text"),
+    ("focus_ok", "the focus not on the track alone"), ("text_same", "the field's text changed"),
+    ("np_same", "Now Playing not the Browser's tracks"), ("list_same", "the panel's playlist changed"),
+    ("active_same", "another playlist active"), ("selected_ok", "not the clicked row selected"),
+    ("header_row", "no heading"), ("group_selected", "the group not selected"),
+    ("same_item", "not what a double-click on the row's other text plays"), ("dropped", "the resolve not dropped"),
+    ("hinted", "the new track's tags not hinted"), ("tagged", "the new track without the artist"),
+    ("link", "no link on the new track"), ("taken_out", "the new track not taken out again"),
+    ("page", "the Browser page not up"), ("page_stays", "the Playlist page gone"), ("menu", "no track menu"))
+# The fields that must have a value of their own, by case; a case's line without one isn't judged by it.
+FLOW_LINK_VALUES = {
+    "list_hover": (("hover", "artist"), ("hand", "1"), ("beside", "none"), ("beside_hand", "0"), ("header", "album"),
+                   ("header_hand", "1")),
+    "list_header": (("header", "album"),), "list_menu": (("items", "2"),),
+    "list_key": (("ran", "1"), ("focus", "field")),
+    "plain header": (("header", "none"),),
+    "page": (("reach", "page"), ("hover", "artist"), ("hand", "1"), ("items", "2")),
+}
+FLOW_LINK_WHY = {
+    "no_panel": "no panel shows the playlist", "no_track": "no track with a name and an album of two or more", "no_show": "the Show before it "
+    "didn't come", "not_ready": "the panel didn't settle", "no_artist_link": "no link on the artist",
+    "no_album_link": "no link on the album", "no_header_link": "no link in the heading", "no_album": "no album in Local",
+    "no_playlist_page": "the shell didn't show its Playlist page (a JL Shell from before its Browser page's follow rule?)",
+}
+
+
+def search_flow_link_shows(r):
+    """Whether the line is a case that must bring a Show: it has that Show's count and wait."""
+    return r.get("dbl_interval") is not None
+
+
+def search_flow_link_why(step, case, r):
+    """What failed in one case's line: the case's missing piece, its flags that say 0, its values and its Shows."""
+    if r.get("why"):
+        return FLOW_LINK_WHY.get(r["why"], r["why"])
+    reasons = [words for key, words in FLOW_LINK_FLAGS if r.get(key) == "0"]
+    values = FLOW_LINK_VALUES.get(case, ())
+    if step == "plain_link" and case in ("list_header", "rows_header"):
+        values = FLOW_LINK_VALUES["plain header"]
+    if case == "list_covered":
+        embedded = r.get("embedded") == "1"
+        values = (("hover", "none" if embedded else "artist"), ("hand", "0" if embedded else "1"))
+        if embedded and r.get("covers") != "1":
+            reasons.append("the results don't cover")
+    reasons += ["%s %s, not %s" % (key, r[key], want) for key, want in values if key in r and r[key] != want]
+    if case == "list_back":
+        return search_flow_back_why("field", r)
+    want = "1" if search_flow_link_shows(r) else "0"
+    if r.get("shows", want) != want:
+        reasons.append("%s Shows, not %s" % (r["shows"], want))
+    if case == "list_key" and r.get("from") is not None:
+        off = r.get("moved") == "0" if step == "browser_link" else r.get("to") != r["from"]
+        if off:
+            reasons.append("the panel's focus from %s to %s" % (r["from"], r.get("to", "-")))
+    if r.get("up_shows", "0") != "0":
+        reasons.append("a Show at the mouse-up")
+    if r.get("kept") == "0" and case != "list_edit":
+        reasons.append("the Browser changed")
+    waited, interval = to_float(r.get("waited_ms")), to_float(r.get("dbl_interval"))
+    if waited is not None and interval is not None and waited < interval:
+        reasons.append("the Show %.0f ms after the click, within the double-click interval" % waited)
+    if r.get("count_ok") == "0":
+        reasons.append("%s tracks, not the index's %s" % (r.get("count", "-"), r.get("want", "-")))
+    if r.get("starts_delta", "1") != "1" or r.get("direct", "1") != "1":
+        reasons.append("not one Play (%s)" % r.get("start", "-"))
+    if r.get("responder", "browser") != "browser":
+        reasons.append("the focus in %s, not browser" % r["responder"])
+    if r.get("playing") == "1":
+        reasons.append("playing")
+    if r.get("guard_stops") not in (None, "0"):
+        reasons.append("guard stops %s" % r.get("guard_stops"))
+    return ", ".join(reasons) or "failed"
+
+
+def search_flow_link_words(step, lines):
+    """What a step's lines say when all passed: the Shows' waits, and the passes and counts the spec asks to report."""
+    shown = [r for r in lines.values() if search_flow_link_shows(r)]
+    waits = [to_float(r.get("waited_ms")) or 0.0 for r in shown if to_float(r.get("dbl_interval"))]
+    words = ["%d cases" % len(lines)]
+    if waits:
+        words.append("%s by a click, %s ms after it, the double-click interval %.0f ms" % (
+            "1 Show" if len(waits) == 1 else "%d Shows" % len(waits),
+            "%.0f" % waits[0] if len(waits) == 1 else "%.0f to %.0f" % (min(waits), max(waits)),
+            max(to_float(r.get("dbl_interval")) or 0.0 for r in shown)))
+    if step == "browser_link":
+        words.append("longest pass with the mouse over a heading of the new list %s ms" % (
+            lines["list_header"].get("link_pass_max_ms", "-")))
+    if step == "plain_link":
+        added = lines["list_added"]
+        words.append("the track just added in a Show of %s (Local's corpus %s at the click)" % (
+            added.get("count", "-"), "old" if added.get("stale") == "1" else "already new"))
+    if step == "shell_link":
+        cold = lines["cold"]
+        words.append("the Show %s ms after the wait with Local's corpus let go, longest pass %s ms" % (
+            cold.get("nav_cold_ms", "-"), cold.get("link_pass_max_ms", "-")))
+    if step == "split_link":
+        there = lines["container"]
+        count = "%s of %s tracks" % (there.get("count", "-"), there.get("want", "-"))
+        if search_flow_split_untested(step, lines):
+            words = ["NOT TESTED: no album and no artist of the corpus has tracks in both Library and Elsewhere; an album in "
+                     "one of them came with %s" % count]
+        else:
+            words = ["an %s in both Library and Elsewhere, %s" % (there.get("kind", "album"), count)]
+    return "; ".join(words)
+
+
+def search_flow_split_untested(step, lines):
+    """Whether split_link went to an album of one source alone, as nothing in the corpus is in both: the split's point isn't
+    tested then, however well the navigation went."""
+    return step == "split_link" and lines["container"].get("spans") != "1"
+
+
+def search_flow_check_links(launch, step_name):
+    """S43 (K6): each of a step's cases has its line, ok, and the step came. FLOW_NOT_TESTED in place of a pass when the
+    launch had nothing to check the step's point with."""
+    what, cases = FLOW_LINKS[step_name]
+    lines = {r.get("case"): r for r in search_records(launch, "search_flow_link") if r.get("step") == step_name}
+    step = search_flow_steps(launch).get(step_name)
+    if not lines and step is None:
+        return (what, False, "no %s step" % step_name)
+    problems = []
+    missing = [case for case, _ in cases if case not in lines]
+    if missing:
+        problems.append("no %s line" % ", ".join(missing))
+    problems += ["%s: %s" % (words, search_flow_link_why(step_name, case, lines[case])) for case, words in cases
+                 if case in lines and lines[case].get("ok") != "1"]
+    if step is None:
+        problems.append("no %s step" % step_name)
+    elif step.get("ok") != "1" and not problems:
+        problems.append("the step failed (%s of %s)" % (step.get("cases_ok", "-"), step.get("cases", "-")))
+    if problems:
+        return (what, False, "; ".join(problems))
+    return (what, FLOW_NOT_TESTED if search_flow_split_untested(step_name, lines) else True,
+            search_flow_link_words(step_name, lines))
+
+
+# S43's Instant (K2), in the probe's order (OpenPathProbe.mm's kFlowInstants): each check, its steps, and how the evidence
+# names each step.
+SEARCH_INSTANT_FILL = ("Instant: a text fills the Browser 300 ms after its last key, in Local's order, once, with the results "
+                       "never covering; an edit and back fills it again")
+SEARCH_INSTANT_KEYS = ("Instant: Return and Backspace write nothing, Down shows what is pending at once and goes to the first "
+                       "row, unless the focus left the field, Esc drops it")
+SEARCH_INSTANT_OVER = ("Instant: over 15,000 hits nothing is written, the results cover, the line ends in \"to show\" and "
+                       "Return shows them")
+SEARCH_INSTANT_HELD = ("Instant: nothing is written while an input method composes, nor once the user clicked in the Browser "
+                       "or moved the focus there")
+SEARCH_INSTANT_PASSES = ("Instant: the passes of the settles near the ceiling: CPU and waits < %.0f ms, wall < %.0f ms (S41)" % (
+    SEARCH_FLOW_PASS_MS, SEARCH_FLOW_WALL_MS))
+# The settles S41's rule judges: one fill after another with the focus in the field, the largest and those between them.
+SEARCH_INSTANT_JUDGED = ("near", "near_between")
+SEARCH_INSTANT_COST = ("Instant: at 15,000 hits a Show and the panel's refresh take under %.0f ms, from the texts near it" %
+                       SEARCH_INSTANT_SHOW_MS)
+FLOW_INSTANTS = (
+    (SEARCH_INSTANT_FILL, (("instant_fill", "a text at once"), ("instant_again", "no second Show"),
+                           ("instant_edit_back", "an edit and back"), ("instant_keys", "a key every 80 ms"),
+                           ("instant_near", "near the ceiling"))),
+    (SEARCH_INSTANT_KEYS, (("instant_return", "Return"), ("instant_back", "Backspace in the Browser"),
+                           ("instant_down", "Down"), ("instant_left", "Down, then the focus elsewhere"),
+                           ("instant_esc", "Esc"))),
+    (SEARCH_INSTANT_OVER, (("instant_over", "over the ceiling"),)),
+    (SEARCH_INSTANT_HELD, (("instant_ime", "an input method's text"), ("instant_mouse", "a click in the Browser"),
+                           ("instant_focus", "the focus in the Browser"))),
+)
+# A step's fields that say what went wrong when they are 0. Counts (shows, covers, ran, counted) are given with their
+# value instead (search_instant_why).
+FLOW_INSTANT_FLAGS = (
+    ("came", "the Show didn't come"), ("count_ok", "the Browser's count isn't the index's"),
+    ("origin_ok", "the Browser's origin isn't the text's search"), ("order_ok", "not in Local's order"),
+    ("waited", "not shown 300 ms after the last key"), ("uncovered", "covered"), ("field", "the field lost the focus or its text"),
+    ("kept", "the Browser changed"), ("back", "the edit didn't go back"), ("same_tracks", "other tracks"),
+    ("returned", "no Return"), ("first_row", "the Browser not focused at its first row"),
+    ("focused", "the Browser hadn't the focus"), ("pending", "no settle pending at the key"), ("down", "no Down"), ("at_once", "not shown at the key"), ("left", "the focus didn't leave the field"),
+    ("away", "the focus taken to the Browser"),
+    ("empty", "the field not emptied"), ("settled", "Local didn't settle"), ("covers", "the results don't cover"),
+    ("to_show", "the line doesn't end in \"to show\""), ("return_shown", "Return's Show didn't come"),
+    ("marked", "no marked text"), ("none_pending", "a settle pending"), ("still_marked", "the composition ended early"),
+    ("committed", "the text not committed"))
+# What each step's counts must be.
+FLOW_INSTANT_COUNTS = {
+    "instant_fill": (("shows", "1"), ("covers", "0")), "instant_again": (("shows", "0"),),
+    "instant_edit_back": (("shows", "1"),), "instant_return": (("shows", "0"),),
+    "instant_back": (("shows", "0"), ("covers", "0")), "instant_keys": (("shows", "1"), ("covers", "0")),
+    "instant_down": (("shows", "1"),), "instant_left": (("shows", "1"),), "instant_esc": (("shows", "0"),),
+    "instant_over": (("shows", "0"), ("return_shows", "1")), "instant_near": (),
+    "instant_ime": (("marked_shows", "0"), ("shows", "1")),
+    "instant_mouse": (("shows", "0"), ("ran", "1"), ("counted", "1")),
+    "instant_focus": (("shows", "0"), ("ran", "1")),
+}
+
+
+def search_plan_instant(launch, trial):
+    """Whether the launch is the Instant one (S43): its trial's "instant": 1 in plan.json, or the probe's echo of it. The
+    plan's word counts when the probe says nothing, as search_plan_split's does."""
+    if trial is None:
+        return False
+    return plan_trial(launch, trial).get("instant") == 1 or trial.fields.get("instant_plan") == "1"
+
+
+def search_plan_plain(launch, trial):
+    """Whether the launch is the one with a plain panel beside the element (S43, K6): its trial's "plain": 1 in plan.json,
+    or the probe's echo of it."""
+    if trial is None:
+        return False
+    return plan_trial(launch, trial).get("plain") == 1 or trial.fields.get("plain_plan") == "1"
+
+
+def search_instant_why(step, r):
+    """What failed in an Instant step: the flags that say 0 and the counts that aren't the step's."""
+    if r.get("why"):
+        return "no text for it" if r.get("why") == "no_text" else r.get("why")
+    counts = FLOW_INSTANT_COUNTS[step]
+    counted = [name for name, _ in counts]
+    reasons = [words for key, words in FLOW_INSTANT_FLAGS if r.get(key) == "0" and key not in counted]
+    reasons += ["%s %s, not %s" % (name, r.get(name, "-"), want) for name, want in counts if r.get(name) != want]
+    if step == "instant_near" and r.get("turns_ok") != r.get("turns"):
+        reasons.append("%s of %s shown" % (r.get("turns_ok", "-"), r.get("turns", "-")))
+    if r.get("playing") == "1":
+        reasons.append("playing")
+    if r.get("guard_stops") not in (None, "0"):
+        reasons.append("guard stops %s" % r.get("guard_stops"))
+    return ", ".join(reasons) or "failed"
+
+
+def search_flow_check_instant(launch, what, steps):
+    """One of S43's Instant checks: each of its steps there and ok."""
+    found = search_flow_steps(launch)
+    problems, words = [], []
+    for step, name in steps:
+        r = found.get(step)
+        if r is None:
+            problems.append("%s: no %s step" % (name, step))
+        elif r.get("ok") != "1":
+            problems.append("%s: %s" % (name, search_instant_why(step, r)))
+        else:
+            wait = to_float(r.get("wait_ms"))
+            hits = to_int(r.get("hits"))
+            words.append(name + (" (%.0f ms after the last key)" % wait if wait is not None else "") +
+                         (" (%s hits)" % "{:,}".format(hits) if hits is not None else ""))
+    return (what, not problems, "; ".join(problems if problems else words))
+
+
+def search_flow_settles(launch):
+    """Each settle's line (S43), with the panel's flush after its Show: the first cb_flush on main from the Show's start
+    to the next settle's, in ms, None with none. And its refresh: the flush up to its last delta_e, None with none. What
+    follows in the flush is the commit of a removal's transaction, which draws the panel there and then, at any count."""
+    records = search_records(launch, "search_flow_settle")
+    flushes = [(b, e) for b, e in spans_of(launch.events, "cb_flush") if b.thread == launch.main_thread]
+    applied = [e.t for e in launch.events if e.name == "delta_e" and e.thread == launch.main_thread]
+    out = []
+    for i, r in enumerate(records):
+        t = to_int(r.get("t"))
+        stop = to_int(records[i + 1].get("t")) if i + 1 < len(records) else None
+        own = next(((b, e) for b, e in flushes if t is not None and b.t >= t and (stop is None or b.t < stop)), None)
+        ends = [] if own is None else [at for at in applied if own[0].t <= at <= own[1].t]
+        out.append((r, None if own is None else (own[1].t - own[0].t) / 1e6, (ends[-1] - own[0].t) / 1e6 if ends else None))
+    return out
+
+
+def search_flow_check_instant_passes(launch):
+    """S43: the passes of the settles near the ceiling, from their text's last key on, by S41's rule, as a pick's. The
+    others are said, not judged, as Return's aren't: the Browser's first fill, and those that draw it again as the focus
+    moves or the group headers land. Their cost doesn't grow with the tracks, and they come in a pause of the typing."""
+    settles = search_records(launch, "search_flow_settle")
+    lines = [r for r in settles if r.get("case") in SEARCH_INSTANT_JUDGED]
+    if not lines:
+        return (SEARCH_INSTANT_PASSES, False, "no settle line")
+    problems = []
+    words = ""
+    if any(search_flow_judges(r) for r in lines):
+        words = search_flow_pass_problems(lines, problems, settles=True)
+    else:
+        problems.append("no settle with sampled waits")
+    walls = [to_float(r.get("busy_max_ms")) or 0.0 for r in lines]
+    others = ", ".join("%s %.2f ms" % (r.get("case", "-"), to_float(r.get("busy_max_ms")) or 0.0)
+                       for r in settles if r.get("case") not in SEARCH_INSTANT_JUDGED)
+    return (SEARCH_INSTANT_PASSES, not problems, ("; ".join(problems) if problems else
+            "%d settles; longest pass %.2f ms%s" % (len(lines), max(walls), words)) + search_flow_saves_text(lines) +
+            ("; not judged, longest pass: " + others if others else ""))
+
+
+def search_flow_check_instant_cost(launch):
+    """S43: what a settle at the ceiling costs on main by its tracks. Each Show near it: the router's call and the panel's
+    refresh after it, in proportion to the hits taken up to the ceiling. The median is under SEARCH_INSTANT_SHOW_MS, or
+    the ceiling comes down in proportion. The draw and the commit after the refresh cost the same at any count, so no
+    ceiling changes them: they are said beside it, and the passes' check holds the whole near it. Texts with too few hits say
+    nothing of it, and fail."""
+    costs, problems = [], []
+    for r, flush, refresh in search_flow_settles(launch):
+        if r.get("case") != "near":
+            continue
+        hits, show = to_int(r.get("hits")) or 0, to_float(r.get("show_ms"))
+        if hits < SEARCH_INSTANT_NEAR_HITS:
+            problems.append("the text nearest the ceiling has %s hits, under %s" % (
+                "{:,}".format(hits), "{:,}".format(SEARCH_INSTANT_NEAR_HITS)))
+            break
+        if show is None or refresh is None:
+            problems.append("a Show with no %s" % ("span" if show is None else "refresh after it"))
+            continue
+        costs.append((hits, show, refresh, flush - refresh, (show + refresh) * SEARCH_INSTANT_MAX_HITS / hits))
+    if not costs and not problems:
+        problems.append("no Show near the ceiling")
+    if problems:
+        return (SEARCH_INSTANT_COST, False, "; ".join(problems))
+    median = statistics.median(c[4] for c in costs)
+    evidence = "%s: a median %.2f ms at %s" % ("; ".join(
+        "%s hits: Show %.2f ms, refresh %.2f ms (draw and commit %.2f ms)" % ("{:,}".format(hits), show, refresh, rest)
+        for hits, show, refresh, rest, _ in costs), median, "{:,}".format(SEARCH_INSTANT_MAX_HITS))
+    if median >= SEARCH_INSTANT_SHOW_MS:
+        evidence += "; the ceiling that fits is about %s" % "{:,}".format(
+            int(SEARCH_INSTANT_MAX_HITS * SEARCH_INSTANT_SHOW_MS / median // 1000 * 1000))
+    return (SEARCH_INSTANT_COST, median < SEARCH_INSTANT_SHOW_MS, evidence)
+
+
+def search_flow_checks(launch):
+    trial = search_flow_trial_of(launch)
+    if trial is None:
+        return [("The trial ran", False, "no search_flow trial in this launch")]
+    if search_plan_split(launch, trial):
+        return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
+                search_flow_check_split_lines(launch), search_flow_check_split_show(launch),
+                search_flow_check_split_keys(launch), search_flow_check_split_menu(launch),
+                search_flow_check_links(launch, "split_link")]
+    if search_plan_plain(launch, trial):
+        return [search_flow_check_ran(launch, trial), search_flow_check_links(launch, "plain_link")]
+    if search_plan_instant(launch, trial):
+        return [search_flow_check_ran(launch, trial)] + [
+            search_flow_check_instant(launch, what, steps) for what, steps in FLOW_INSTANTS] + [
+            search_flow_check_instant_passes(launch), search_flow_check_instant_cost(launch)]
+    if trial.fields.get("shell") == "1":
+        return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
+                search_flow_check_sections(launch, trial), search_flow_check_strip(launch),
+                search_flow_check_links(launch, "shell_link")]
+    checks = [search_flow_check_ran(launch, trial), search_flow_check_typing(launch), search_flow_check_groups(launch)]
+    if trial.fields.get("mode") == "0":
+        return checks + [search_flow_check_verb_off(launch), search_flow_check_prompt(launch),
+                         search_flow_check_turn_on(launch), search_flow_check_first_play(launch)]
+    return checks + [search_flow_check_sections(launch, trial), search_flow_check_glass(launch),
+                     search_flow_check_strip(launch), search_flow_check_focus(launch),
+                     search_flow_check_show(launch), search_flow_check_uncover(launch), search_flow_check_undo(launch),
+                     search_flow_check_verbs(launch), search_flow_check_row_drag(launch),
+                     search_flow_check_browser_back(launch), search_flow_check_links(launch, "browser_link"),
+                     search_flow_check_empty(launch), search_flow_check_fork(launch),
+                     search_flow_check_drag(launch), search_flow_check_find(launch),
+                     search_flow_check_draw(launch)]
+
+
+def search_flow_summary(launch, fail):
+    """A launch's checks in a line: pass, with the points it couldn't test, or fail (the word as given) and which checks."""
+    checks = search_flow_checks(launch)
+    failed = [what for what, passed, _ in checks if not passed]
+    if failed:
+        return fail + "; ".join(failed)
+    untested = [what for what, passed, _ in checks if passed == FLOW_NOT_TESTED]
+    return "pass" + ("; not tested: " + "; ".join(untested) if untested else "")
+
+
+def search_flow_verdict(folder):
+    """One --search-flow launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    return search_flow_summary(launch, "fail: ")
+
+
+def search_flow_recur(folder_a, folder_b):
+    """U3-2 P1 (design S41): two runs' launches of the same row. A pick the per-pass rule forgave in both (its longest
+    pass SEARCH_FLOW_PASS_MS or more by the clock, its judged time under it), or whose page-in stall was forgiven in both
+    (P1b, the window pick), fails: load moves between runs, and a stall that comes back at the same text is the
+    product's or the probe's. A launch with no judged sections line can't be compared, and fails."""
+    picks = []
+    for folder in (folder_a, folder_b):
+        launch = verdict_launch(folder)
+        lines = [r for r in search_records(launch, "search_flow_sections") if r.get("settled") == "1"]
+        if not any(search_flow_judges(r) for r in lines):
+            return "fail: no sections line with U3-2 P1's judged fields in %s" % os.path.basename(os.path.normpath(folder))
+        picks.append({search_flow_pick_name(r): r for r in lines if search_flow_forgiven_any(r)})
+    both = [name for name in picks[0] if name in picks[1]]
+    if not both:
+        return "pass"
+
+    def why(a, b):
+        if not search_flow_stall(a) and not search_flow_stall(b):
+            return "%s and %s ms by the clock" % (a.get("busy_max_ms"), b.get("busy_max_ms"))
+        return " and ".join("%s ms by the clock%s" % (r.get("busy_max_ms"), ", a page-in stall" if search_flow_stall(r)
+                                                      else "") for r in (a, b))
+
+    return "fail: " + "; ".join("%s forgiven in both runs (%s)" % (name, why(picks[0][name], picks[1][name]))
+                                for name in both)
+
+
+def search_flow_report(folder):
+    """The launch's checks, each Show's hits and times, and the reference index, as markdown."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    lines = ["## Search flow (U2-1)", "", "Launch %s. \"Search flow trial\" in docs/OPEN_PATH_PROBE.md." % launch.name, "",
+             "| Check | Result | Evidence |", "|---|---|---|"]
+    for what, passed, evidence in search_flow_checks(launch):
+        lines.append("| %s | %s | %s |" % (
+            what, FLOW_NOT_TESTED if passed == FLOW_NOT_TESTED else "pass" if passed else "FAIL", evidence))
+    ref = search_host_one(launch, "search_flow_ref") or {}
+    lines += ["", "The reference index: %s engine over %s tracks, built in %s ms." % (
+        ref.get("engine", "-"), ref.get("n", "-"), ref.get("ms", "-"))]
+    sections = search_records(launch, "search_flow_sections")
+    if sections:
+        lines += ["", "| Pick | Settled | Index hits | Shown | Covers | Browser alpha | Tracks | Albums | Artists | Stale | "
+                  "Waiting | Show all | Rows ok | Longest pass ms | Pill kept |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for r in sections:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                "window" if r.get("window") == "1" else r.get("pick", "-"), r.get("settled", "-"), r.get("ref", "-"),
+                r.get("shown", "-"), r.get("covers", "-"), r.get("browser_alpha", "-"), r.get("tracks_rows", "-"),
+                r.get("albums_rows", "-"), r.get("artists_rows", "-"), r.get("stale", "-"), r.get("placeholders", "-"),
+                r.get("show_all", "-"), r.get("rows_ok", "-"), r.get("busy_max_ms", "-"), r.get("pill_same", "-")))
+        # U3-1 P6 review: each pick's longest pass, what ran in it.
+        if any(r.get("busy_cpu_ms") is not None for r in sections):
+            lines += ["", "| Pick | Longest pass ms | At ms | After keys | CPU ms | Refreshes | Refresh ms | Local's deliveries ms "
+                      "| Keys typed | Typing ms | Most CPU in a pass ms |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+            for r in sections:
+                lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                    "window" if r.get("window") == "1" else r.get("pick", "-"), r.get("busy_max_ms", "-"),
+                    r.get("busy_at_ms", "-"), r.get("busy_key", "-"), r.get("busy_cpu_ms", "-"),
+                    r.get("busy_refreshes", "-"), r.get("busy_refresh_ms", "-"), r.get("busy_deliver_ms", "-"),
+                    r.get("busy_keys", "-"), r.get("busy_type_ms", "-"), r.get("cpu_max_ms", "-")))
+        # U3-2 P1: the rest of the longest pass, and the judged pass.
+        if any(r.get("judged_max_ms") is not None for r in sections):
+            lines += ["", "| Pick | Probe's own ms | Blocked ms | Probe blocked ms | Samples | Lock calls | Lock ms | Lock "
+                      "waits ms | Gate waits | Host ms | Local ms | Cover ms | Page-ins | Worker | Judged max ms | Its wall ms "
+                      "| At ms | Its CPU ms | Its probe ms | Its waits ms | Its blocked ms | Its lock calls | Its gate waits "
+                      "| Its page-ins | Without page-in stalls ms | Draw max ms | Load | Sampler |",
+                      "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+                      "---|---|"]
+            for r in sections:
+                lines.append("| %s |" % ("window" if r.get("window") == "1" else r.get("pick", "-")) + " %s |" * 27 % tuple(
+                    r.get(field, "-") for field in (
+                        "busy_probe_ms", "busy_blocked_ms", "busy_probe_blocked_ms", "busy_samples", "busy_lock_calls",
+                        "busy_lock_ms", "busy_lock_wait_ms", "busy_gate_waits", "busy_host_ms", "busy_local_ms",
+                        "busy_cover_ms", "busy_pageins", "busy_ref", "judged_max_ms", "judged_wall_ms", "judged_at_ms",
+                        "judged_cpu_ms", "judged_probe_ms", "judged_wait_ms", "judged_blocked_ms", "judged_lock_calls",
+                        "judged_gate_waits", "judged_pageins", "unpaged_max_ms", "draw_max_ms", "load1", "sampler")))
+            # U3-2 P1b: the window pick's page-in stall, forgiven, on its own line.
+            stalls = [r for r in sections if r.get("settled") == "1" and search_flow_stall(r)]
+            if stalls:
+                lines += ["", "Page-in stall forgiven (S41, the window pick only): %s." % "; ".join(
+                    search_flow_stall_text(r) for r in stalls)]
+    split = search_records(launch, "search_flow_split_lines")
+    if split:
+        lines += ["", "| Pick | Settled | Library | Elsewhere | Index hits | Index Library | Index Elsewhere | Sum ok | Match "
+                  "| Mark on Library | Headers |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for r in split:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                r.get("pick", "-"), r.get("settled", "-"), r.get("lib", "-"), r.get("else", "-"), r.get("ref", "-"),
+                r.get("ref_lib", "-"), r.get("ref_else", "-"), r.get("sum_ok", "-"), r.get("match", "-"),
+                r.get("marked_lib", "-"), r.get("headers", "-")))
+    pngs = search_records(launch, "search_flow_png")
+    if pngs:
+        lines += ["", "PNGs: %s." % "; ".join(
+            "%s %s" % (r.get("file", "-"), "%sx%s, %s%s" % (
+                r.get("w"), r.get("h"), r.get("capture", "-"),
+                ", Glass %s" % ("on" if r.get("own_blur") == "1" else "off") if "own_blur" in r else "")
+                       if r.get("status") == "ok" else "FAILED (%s)" % r.get("reason", "-")) for r in pngs)]
+    verbs = search_records(launch, "search_flow_verb")
+    if verbs:
+        named = dict(FLOW_VERBS)
+        lines += ["", "| Verb | Ok | Result item | Count | Want | To outcome ms | Local's pass ms | Undo, redo |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for r in verbs:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                named.get(r.get("verb"), r.get("verb", "-")), r.get("ok", "-"), r.get("item", "-"),
+                r.get("queued", r.get("count", "-")), r.get("want", "-") if "queued" not in r else "1",
+                r.get("resolve_ms", "-"), r.get("container_ms", "-"),
+                "%s, %s" % (r.get("undo"), r.get("redo")) if "undo" in r else "-"))
+    backs = search_records(launch, "search_flow_back")
+    if backs:
+        named = dict(FLOW_BACKS)
+        lines += ["", "| Back | Ok | Covers | Focus | Removed | Set hashes | Same Return's Shows |",
+                  "|---|---|---|---|---|---|---|"]
+        for r in backs:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (
+                named.get(r.get("case"), r.get("case", "-")), r.get("ok", "-"), r.get("cover", "-"), r.get("focus", "-"),
+                r.get("removed", "-"), r.get("hashes", "-"), r.get("again_shows", "-")))
+    links = search_records(launch, "search_flow_link")
+    if links:
+        named = {(step, case): words for step, (_, cases) in FLOW_LINKS.items() for case, words in cases}
+        lines += ["", "| Link | Ok | Shows | After the click ms | Tracks | Index's | Focus | Longest pass ms |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for r in links:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                named.get((r.get("step"), r.get("case")), r.get("case", "-")), r.get("ok", "-"), r.get("shows", "-"),
+                r.get("waited_ms", "-"), r.get("count", "-"), r.get("want", "-"), r.get("responder", "-"),
+                r.get("link_pass_max_ms", "-")))
+    settles = search_flow_settles(launch)
+    if settles:
+        texts = search_host_one(launch, "search_flow_instant_texts") or {}
+        lines += ["", "Instant's texts: %s candidates; hits %s and %s, near the ceiling %s, over it %s." % (
+            texts.get("candidates", "-"), texts.get("fill_hits", "-"), texts.get("other_hits", "-"),
+            texts.get("near_hits", "-"), texts.get("over_hits", "-")), "",
+            "| Settle | Ok | Hits | Wait ms | Resolve ms | Set hash us | Show ms | Refresh ms | Flush ms | Longest pass ms | Judged max ms |",
+            "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for r, flush, refresh in settles:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                r.get("case", "-"), r.get("ok", "-"), r.get("hits", "-"), r.get("wait_ms", "-"), r.get("resolve_ms", "-"),
+                r.get("hash_us", "-"), r.get("show_ms", "-"), "-" if refresh is None else "%.3f" % refresh,
+                "-" if flush is None else "%.3f" % flush,
+                r.get("busy_max_ms", "-"), r.get("judged_max_ms", "-")))
+    draws = search_flow_draws(launch)
+    if draws:
+        lines += ["", "| Show | Hits | Pair | Warm | Resolve ms | To grouped draw ms |", "|---|---|---|---|---|---|"]
+        for d in draws:
+            lines.append("| %s | %s | %s | %s | %s | %s |" % (
+                d["show"], "{:,}".format(d["hits"]), "yes" if d["pair"] else "no", "yes" if d["warm"] else "no",
+                "-" if d["resolve_ms"] is None else "%.1f" % d["resolve_ms"], "-" if d["ms"] is None else "%.1f" % d["ms"]))
+    return "\n".join(lines) + "\n"
+
+
+def search_flow_lines(launches):
+    """The label report's word on its search flow launches: each one's verdict, and where the numbers are."""
+    taken = [l for l in launches if search_flow_trial_of(l) is not None and not search_plan_stream(l, search_flow_trial_of(l))]
+    if not taken:
+        return []
+    lines = ["## Search flow", "",
+             "The jl_search element typed into and Return pressed (U2-1, \"Search flow trial\" in docs/OPEN_PATH_PROBE.md). "
+             "The numbers are probe_report.py --search-flow-report over the launch's folder.", ""]
+    for launch in taken:
+        lines.append("- %s: %s." % (launch.describe(), search_flow_summary(launch, "FAIL: ")))
+    return lines + [""]
+
+
+# The search stream trial (U3-2; measure_open_path.sh --search-stream, "Search stream trial" in docs/OPEN_PATH_PROBE.md): the
+# search_flow trial with the plan's "stream": 1, its texts typed while the probe's three fake sources send pages, end, fail
+# and are cancelled. S40: a filled row keeps its place until the text changes, at every redraw, but for a source's own at its
+# own end, which one step wants; what else moves is said, not judged. Each search ends once and nothing late is taken; an
+# error, an early end and an Enter-only source do as the design says; a Single source's track, a fake album and a fake's list
+# of tracks play or show through resolve(). A step typed twice has a line of each kind for each try: the last one's says how
+# the step went, and every try's frames, record and passes are judged. The passes by S41's
+# rule: one over it on its CPU, its waits or the median is noted (D561), one over the wall ceiling fails.
+
+SEARCH_STREAM_PAGES = ("stream_pages_50", "stream_pages_200", "stream_pages_1000")
+SEARCH_STREAM_VERBS = ("stream_single", "stream_album", "stream_list")
+SEARCH_STREAM_STEPS = SEARCH_STREAM_PAGES + ("stream_cancel", "stream_error", "stream_keep", "stream_collapse",
+                                            "stream_enter") + SEARCH_STREAM_VERBS
+SEARCH_STREAM_ORDER = "Local,Fake_A,Fake_B,Fake_C"
+SEARCH_STREAM_NOTED = "noted"
+SEARCH_STREAM_PARTS = ("typing", "after")
+SEARCH_STREAM_LATE = "Fake_A.page_after_cancel"  # what its Late script does on purpose, in stream_cancel alone
+SEARCH_STREAM_RETURN = "stream_enter_return"  # stream_enter's frames and soft lines again, after its Return
+SEARCH_STREAM_OWN = ("stream_collapse", "Fake_A")  # the step and source whose end moves filled rows of its own up, as S40 has it
+# Who the host must have read the three fakes to be: the stream spec's (SearchProbeFake.mm's setStreamIdentities).
+SEARCH_STREAM_READ = (
+    ("Fake A", "a", (("kinds", "track,album"), ("enter", "0"), ("single", "0"), ("resolve", "1"), ("debounce", "0"))),
+    ("Fake B", "b", (("kinds", "track"), ("enter", "1"), ("single", "0"), ("resolve", "1"), ("debounce", "0"))),
+    ("Fake C", "c", (("kinds", "track"), ("enter", "0"), ("single", "1"), ("resolve", "1"), ("debounce", "400"))))
+
+SEARCH_STREAM_RAN = "The stream trial ran: Local and the three stream fakes, every step"
+SEARCH_STREAM_PAGED = "Pages at 50, 200 and 1000 ms: every row of the last text drawn"
+SEARCH_STREAM_FRAMES = "No filled row moves"
+SEARCH_STREAM_CANCEL = "A cancelled stream delivers nothing more"
+SEARCH_STREAM_ONCE = "Each search ends once"
+SEARCH_STREAM_ERROR = "An error stays on its source"
+SEARCH_STREAM_PARTIAL = "An ended source keeps or collapses its slots as S40 says"
+SEARCH_STREAM_ENTER = "Enter-only waits for Return"
+SEARCH_STREAM_SINGLE = "A Single source plays one track"
+SEARCH_STREAM_ALBUM = "A fake's album shows its tracks"
+SEARCH_STREAM_LIST = "A fake's track row plays its section"
+SEARCH_STREAM_SECTIONS = ("Sections while streaming: each pass's CPU and waits < %.0f ms and wall < %.0f ms (S41)" % (
+    SEARCH_FLOW_PASS_MS, SEARCH_FLOW_WALL_MS))
+
+
+def search_plan_stream(launch, trial):
+    """Whether the launch is the stream one (U3-2): its trial's "stream": 1 in plan.json, or the probe's echo of it."""
+    if trial is None:
+        return False
+    return plan_trial(launch, trial).get("stream") == 1 or trial.fields.get("stream_plan") == "1"
+
+
+def search_stream_tries(launch):
+    """{step: its tries' lines, in order}."""
+    out = {}
+    for r in search_records(launch, "search_stream_step"):
+        out.setdefault(r.get("step"), []).append(r)
+    return out
+
+
+def search_stream_steps(launch):
+    """{step: its last try's line}."""
+    return {step: tries[-1] for step, tries in search_stream_tries(launch).items()}
+
+
+def search_stream_name(r):
+    """A line's step, with its try when it isn't the first."""
+    return (r.get("step") or "-") + ("" if r.get("try", "1") == "1" else " try " + r.get("try"))
+
+
+def search_stream_lines_wanted(launch):
+    """The (step, try) each kind of a step's lines must have: every try there is a step line of, the first of one with none."""
+    tries = search_stream_tries(launch)
+    return [(step, r.get("try", "1")) for step in SEARCH_STREAM_STEPS for r in tries.get(step) or [{}]]
+
+
+def search_stream_counts(text):
+    """{name: count} of "Fake_A:2,Local:1"; {} of "none"."""
+    out = {}
+    for item in (text or "none").split(","):
+        name, _, count = item.rpartition(":")
+        if name:
+            out[name] = out.get(name, 0) + (to_int(count) or 0)
+    return out
+
+
+def search_stream_reasons(r, *wants):
+    """The step's fields that aren't what they must be, as words."""
+    if r.get("why"):
+        return ["no row for it" if r.get("why") == "no_row" else r.get("why")]
+    return ["%s %s, not %s" % (name, r.get(name, "-"), want) for name, want in wants if r.get(name) != want]
+
+
+def search_stream_quiet(r):
+    """What no step may do: play, or stop the playback guard."""
+    return [] if r.get("why") else search_stream_reasons(r, ("playing", "0"), ("guard_stops", "0"))
+
+
+def search_stream_step_check(launch, what, wants, words, steps):
+    """A check over steps' own lines: each there, its fields as wanted, and its own word ok. wants(step) and words(step, r)."""
+    found = search_stream_steps(launch)
+    problems, evidence = [], []
+    for step in steps:
+        r = found.get(step)
+        if r is None:
+            problems.append("no %s step" % step)
+            continue
+        reasons = search_stream_reasons(r, *wants(step)) + search_stream_quiet(r)
+        if not reasons and r.get("ok") != "1":
+            reasons = ["the probe's word is not ok"]
+        if reasons:
+            problems.append("%s: %s" % (step, ", ".join(reasons)))
+        else:
+            evidence.append(words(step, r))
+    return (what, not problems, "; ".join(problems if problems else evidence))
+
+
+def search_stream_check_ran(launch, trial):
+    begin, end = trial.fields, trial.end_fields
+    problems = []
+    if end.get("status") != "ok":
+        problems.append("ended %s" % (end.get("status") or "unfinished"))
+    if begin.get("stream_plan") != "1":
+        problems.append("the probe didn't read the plan's stream")
+    if begin.get("fake") != "stream":
+        problems.append("the fake sources %s, not stream" % begin.get("fake", "-"))
+    for field, want, words in (("element", "1", "no jl_search element"), ("browser_panel", "1", "no Browser panel"),
+                               ("mode", "1", "Browsing not on"), ("engine", "1", "not the own engine"),
+                               ("search_mode", "0", "not Preview"), ("split_local", "0", "Local split")):
+        if begin.get(field) != want:
+            problems.append(words)
+    sources = search_host_one(launch, "search_stream_sources") or {}
+    if sources.get("order") != SEARCH_STREAM_ORDER:
+        problems.append("the sources %s" % sources.get("order", "-"))
+    if sources.get("warm") != "1":
+        problems.append("Local not warm")
+    if sources:
+        problems += ["the host read %s with %s %s, not %s" % (name, field, sources.get("%s_%s" % (key, field), "-"), want)
+                     for name, key, wants in SEARCH_STREAM_READ for field, want in wants
+                     if sources.get("%s_%s" % (key, field)) != want]
+    found = search_stream_steps(launch)
+    missing = [step for step in SEARCH_STREAM_STEPS if step not in found]
+    if missing:
+        problems.append("no %s" % ", ".join(missing))
+    evidence = "; ".join(problems) if problems else (
+        "ended ok; %s, each fake read by the host as the spec has it; %d steps; %s tracks behind the fakes; warm in %s ms") % (
+        sources.get("order").replace("_", " ").replace(",", ", "), len(found), sources.get("tracks", "-"),
+        sources.get("warm_ms", "-"))
+    return (SEARCH_STREAM_RAN, not problems, evidence)
+
+
+def search_stream_check_pages(launch):
+    return search_stream_step_check(
+        launch, SEARCH_STREAM_PAGED, lambda step: (("settled", "1"), ("a_filled", "7"), ("c_filled", "4")),
+        lambda step, r: "%s ms: %s pages of Fake A's and %s of Fake C's in %s searches, %s redraws" % (
+            r.get("gap_ms", "-"), r.get("pages_a", "-"), r.get("pages_c", "-"), r.get("tasks", "-"), r.get("refreshes", "-")),
+        SEARCH_STREAM_PAGES)
+
+
+def search_stream_soft_text(launch):
+    """What moved without breaking S40's promise, over the steps, and the most at stream_enter's Return (D561)."""
+    total = {"placeholders_moved": 0, "stale_moved": 0, "show_all_moved": 0}
+    causes, collapsed, returned = {}, {}, None
+    for r in search_records(launch, "search_stream_soft"):
+        if r.get("step") == SEARCH_STREAM_RETURN:
+            # the second line of one step: its counts go on from the first's
+            returned = r
+            continue
+        for field in total:
+            total[field] += to_int(r.get(field)) or 0
+        for into, field in ((causes, "cause"), (collapsed, "collapsed_by")):
+            for name, count in search_stream_counts(r.get(field)).items():
+                into[name] = into.get(name, 0) + count
+    text = "moved, not judged: %d placeholders, %d stale rows%s%s, %d Show all at their own source's end" % (
+        total["placeholders_moved"], total["stale_moved"],
+        " (%s" % ", ".join("%s %d" % item for item in sorted(causes.items())) if causes else "",
+        ("; collapsed: %s)" % ", ".join("%s %d" % (name.replace("_", " "), count) for name, count in sorted(collapsed.items()))
+         if collapsed else ")") if causes else "", total["show_all_moved"])
+    if returned is not None:
+        text += "; at the Return %s lines moved, %s pt at most" % (returned.get("return_moved", "-"), returned.get("return_most", "-"))
+    return text
+
+
+def search_stream_check_frames(launch):
+    """S40's promise over every try's redraws: no filled row or Show all moved, changed its id or went while its text stood,
+    whatever moved it, and there were some to watch. A filled row its own source's end moved up counts too, but for Fake A's in
+    stream_collapse, which search_stream_check_partial wants. What else moved is in the evidence."""
+    lines = {(r.get("step"), r.get("try", "1")): r for r in search_records(launch, "search_stream_frames")}
+    wanted = search_stream_lines_wanted(launch)
+    problems = []
+    for key in wanted + [(SEARCH_STREAM_RETURN, "1")]:
+        r = lines.get(key)
+        name = search_stream_name({"step": key[0], "try": key[1]})
+        if r is None:
+            problems.append("%s: no frames line" % name)
+            continue
+        counts = [(to_int(r.get(field)), words) for field, words in (
+            ("moved", "moved"), ("id_changed", "changed their row"), ("gone", "went"),
+            ("source_moved", "moved or went as a source came, went or grew"), ("own_moved", None))]
+        if any(count is None for count, _ in counts):
+            problems.append("%s: no counts" % name)
+        bad = ["%d %s" % (count, words) for count, words in counts if count and words]
+        by = search_stream_counts(r.get("own_by"))
+        own = (to_int(r.get("own_moved")) or 0) - (by.pop(SEARCH_STREAM_OWN[1], 0) if key[0] == SEARCH_STREAM_OWN[0] else 0)
+        if own:
+            bad.append("%d moved up at their own source's end (%s)" % (own, ", ".join(sorted(by)).replace("_", " ") or "-"))
+        if bad:
+            problems.append("%s: %s (first: %s)" % (name, ", ".join(bad), r.get("first_move", "-").replace("_", " ")))
+        elif (to_int(r.get("filled")) or 0) == 0 or (to_int(r.get("refreshes")) or 0) < 2:
+            problems.append("%s: nothing to watch (%s filled rows in %s redraws)" % (
+                name, r.get("filled", "-"), r.get("refreshes", "-")))
+    if problems:
+        return (SEARCH_STREAM_FRAMES, False, "; ".join(problems) + "; " + search_stream_soft_text(launch))
+    kept = [lines[key] for key in wanted]  # the Return's counts go on from stream_enter's
+    return (SEARCH_STREAM_FRAMES, True, "%d filled rows and %d Show all kept their places over %d redraws; %s" % (
+        sum(to_int(r.get("filled")) or 0 for r in kept), sum(to_int(r.get("show_alls")) or 0 for r in kept),
+        sum(to_int(r.get("refreshes")) or 0 for r in kept), search_stream_soft_text(launch)))
+
+
+def search_stream_check_cancel(launch):
+    what = SEARCH_STREAM_CANCEL
+    r = search_stream_steps(launch).get("stream_cancel")
+    if r is None:
+        return (what, False, "no stream_cancel step")
+    reasons = search_stream_reasons(r, ("settled", "1"), ("second_page", "1"), ("late_taken", "0"), ("stale_kept", "1"),
+                                    ("filled_in", "1"))
+    if not r.get("why"):
+        if (to_int(r.get("late_after_key")) or 0) < 1:
+            reasons.append("no late page offered after the key, so none was refused")
+        if (to_int(r.get("drawn")) or 0) < 1 or (to_int(r.get("stale_refreshes")) or 0) < 1:
+            reasons.append("no stale row seen")
+        if not any(name == SEARCH_STREAM_LATE for name, _ in search_stream_violations(r)):
+            reasons.append("the contract didn't see the late page")
+    reasons += search_stream_quiet(r)
+    if not reasons and r.get("ok") != "1":
+        reasons = ["the probe's word is not ok"]
+    return (what, not reasons, "; ".join(reasons) if reasons else
+            "%s late pages of Fake A's offered after the key, none taken; its %s drawn rows stale in their places over %s "
+            "redraws, then the new text's in them" % (r.get("late_after_key"), r.get("drawn"), r.get("stale_refreshes")))
+
+
+def search_stream_violations(r):
+    """A step's contract violations: [(source.rule, count)]."""
+    return list(search_stream_counts(r.get("violations")).items())
+
+
+def search_stream_check_once(launch):
+    """Every try's searches ended, one on_done each, no late page taken, and no contract rule broken but the one Fake A
+    breaks on purpose in stream_cancel. stream_enter's line is of after its Return, Fake B's search in it."""
+    found = search_stream_tries(launch)
+    problems = ["no %s step" % step for step in SEARCH_STREAM_STEPS if step not in found]
+    tasks = 0
+    for step, r in [(step, r) for step in SEARCH_STREAM_STEPS for r in found.get(step, [])]:
+        wants = [("settled", "1"), ("done_once", "1"), ("late_taken", "0")]
+        reasons = ["%s %s, not %s" % (name, r.get(name, "-"), want) for name, want in wants if r.get(name) != want]
+        if r.get("violations") is None:
+            reasons.append("no contract record")
+        reasons += ["%s %d" % (name.replace("_", " "), count) for name, count in search_stream_violations(r)
+                    if not (step == "stream_cancel" and name == SEARCH_STREAM_LATE)]
+        if (to_int(r.get("tasks")) or 0) < 1:
+            reasons.append("no search")
+        if reasons:
+            problems.append("%s: %s" % (search_stream_name(r), ", ".join(reasons)))
+        tasks += to_int(r.get("tasks")) or 0
+    return (SEARCH_STREAM_ONCE, not problems, "; ".join(problems) if problems else
+            "%d searches in %d steps, one on_done each; no contract rule broken but Fake A's late page in stream_cancel, "
+            "its script's" % (tasks, len(SEARCH_STREAM_STEPS)))
+
+
+def search_stream_end_words(r):
+    """How Fake A's end and Fake C's first page came, and Fake A's rows then."""
+    return "Fake A ended %s ms %s Fake C's first page, its rows %s filled, %s blank" % (
+        r.get("apart_ms", "-"), "after" if r.get("later_first") == "1" else "before", r.get("a_filled", "-"), r.get("a_blank", "-"))
+
+
+def search_stream_check_error(launch):
+    return search_stream_step_check(
+        launch, SEARCH_STREAM_ERROR,
+        lambda step: (("settled", "1"), ("line_ok", "1"), ("later_first", "1"), ("rule_ok", "1"), ("a_filled", "2"),
+                      ("c_filled", "2")),
+        lambda step, r: "\"Fake A \u2014 Fake failed\"; its 2 rows stay, and Fake C's 2; " + search_stream_end_words(r),
+        ("stream_error",))
+
+
+def search_stream_check_partial(launch):
+    """Each step's last try, its two events in the step's order. One before it only for their order: settled, and by the rule
+    for the order they came in. And Fake A's own album row moved up at its end in stream_collapse, as S40's layout has it."""
+    wants = {"stream_keep": (("order_ok", "1"), ("later_first", "1"), ("rule_ok", "1"), ("collapse_moved", "0")),
+             "stream_collapse": (("order_ok", "1"), ("later_first", "0"), ("rule_ok", "1"), ("a_blank", "0"))}
+    tries = search_stream_tries(launch)
+    what, passed, evidence = search_stream_step_check(
+        launch, SEARCH_STREAM_PARTIAL, lambda step: (("settled", "1"),) + wants[step],
+        lambda step, r: "%s (%s): %s, %s lines of the others moved up" % (
+            step, "1 try" if len(tries[step]) == 1 else "%d tries" % len(tries[step]), search_stream_end_words(r),
+            r.get("collapse_moved", "-")),
+        ("stream_keep", "stream_collapse"))
+    problems = [] if passed else [evidence]
+    for step in wants:
+        for r in tries.get(step, [])[:-1]:
+            reasons = search_stream_reasons(r, ("settled", "1"), ("order_ok", "0"), ("rule_ok", "1")) + search_stream_quiet(r)
+            if reasons:
+                problems.append("%s: typed again after a try that failed (%s)" % (search_stream_name(r), ", ".join(reasons)))
+    step, source = SEARCH_STREAM_OWN
+    if step in tries:
+        r = tries[step][-1]
+        if not (to_int(r.get("collapse_moved")) or 0):
+            problems.append("%s: nothing moved up" % step)
+        frames = [f for f in search_records(launch, "search_stream_frames")
+                  if (f.get("step"), f.get("try", "1")) == (step, r.get("try", "1"))]
+        own = search_stream_counts(frames[-1].get("own_by")).get(source, 0) if frames else 0
+        if not own:
+            problems.append("%s: no filled row of Fake A's own moved up at its end" % step)
+        else:
+            evidence += "; %d filled rows of its own moved up too, %s ms at most after they were drawn" % (
+                own, frames[-1].get("own_stood_ms", "-"))
+    return (what, not problems, "; ".join(problems) if problems else evidence)
+
+
+def search_stream_check_enter(launch):
+    """Fake B never searched by typing, in any step, and once by the Return."""
+    what, passed, evidence = search_stream_step_check(
+        launch, SEARCH_STREAM_ENTER,
+        lambda step: (("settled", "1"), ("line_ok", "1"), ("marked_local", "1"), ("shown", "1"), ("searches_after", "1")),
+        lambda step, r: "\"Press Return to search Fake B\" till the Return, then one search; the Return's Show was Local's",
+        ("stream_enter",))
+    typed = ["%s: Fake B searched %s times by typing" % (search_stream_name(r), r.get("searches_b", "-"))
+             for r in search_records(launch, "search_stream_step") if r.get("searches_b") != "0"]
+    if typed:
+        return (what, False, "; ".join(([] if passed else [evidence]) + typed))
+    return (what, passed, evidence)
+
+
+def search_stream_check_single(launch):
+    return search_stream_step_check(
+        launch, SEARCH_STREAM_SINGLE,
+        lambda step: (("settled", "1"), ("came", "1"), ("np_count", "1"), ("start_ok", "1"), ("list_ok", "1"), ("item_ok", "1"),
+                      ("entity_ok", "1"), ("starts_delta", "1"), ("lock_reached", "0"), ("refs_ok", "1")),
+        lambda step, r: "Return on Fake C's row 1: Now Playing holds that track alone and starts there; one resolve, %s track; "
+                        "%s ms" % (r.get("track_refs", "-"), r.get("resolve_ms", "-")), ("stream_single",))
+
+
+def search_stream_check_album(launch):
+    return search_stream_step_check(
+        launch, SEARCH_STREAM_ALBUM,
+        lambda step: (("settled", "1"), ("came", "1"), ("list_ok", "1"), ("entity_ok", "1"), ("label_ok", "1"), ("uncovered", "1"),
+                      ("undo", "1"), ("redo", "1"), ("refs_ok", "1")),
+        lambda step, r: "Return on Fake A's album row 0: the Browser holds its %s tracks, named by the row, one undo point; one "
+                        "resolve, %s album; %s ms" % (r.get("count", "-"), r.get("album_refs", "-"), r.get("resolve_ms", "-")),
+        ("stream_album",))
+
+
+def search_stream_check_list(launch):
+    return search_stream_step_check(
+        launch, SEARCH_STREAM_LIST,
+        lambda step: (("settled", "1"), ("came", "1"), ("np_count", "8"), ("start_ok", "1"), ("list_ok", "1"), ("item_ok", "1"),
+                      ("entity_ok", "1"), ("starts_delta", "1"), ("lock_reached", "0"), ("refs_ok", "1")),
+        lambda step, r: "Return on Fake A's row 1: Now Playing holds its 8 held rows and starts at that one; one resolve, %s "
+                        "tracks; %s ms" % (r.get("track_refs", "-"), r.get("resolve_ms", "-")), ("stream_list",))
+
+
+def search_stream_check_sections(launch):
+    """Each try's passes, its typing's and those after, by S41's rule (search_flow_pass_problems). Over it on its CPU, its
+    waits or the median it is noted, not failed (D561): the product's cost with three more sources, for the user to weigh. A
+    pass at the wall ceiling fails, as does a step with no line, or no line with sampled waits."""
+    lines = search_records(launch, "search_stream_sections")
+    parts = {(r.get("step"), r.get("try", "1"), r.get("part")) for r in lines}
+    missing = ["%s %s" % (search_stream_name({"step": step, "try": number}), part)
+               for step, number in search_stream_lines_wanted(launch) for part in SEARCH_STREAM_PARTS
+               if (step, number, part) not in parts]
+    if missing:
+        return (SEARCH_STREAM_SECTIONS, False, "no line for " + ", ".join(missing))
+    if not any(search_flow_judges(r) for r in lines):
+        return (SEARCH_STREAM_SECTIONS, False, "no line with sampled waits")
+    problems = []
+    words = search_flow_pass_problems(lines, problems)
+    walls = [to_float(r.get("busy_max_ms")) for r in lines]
+    walls = [SEARCH_INF if v is None else v for v in walls]
+    if not problems:
+        return (SEARCH_STREAM_SECTIONS, True, "%d parts; longest pass %.2f ms (%s)%s" % (
+            len(lines), max(walls), search_flow_pick_name(lines[walls.index(max(walls))]), words) + search_flow_saves_text(lines))
+    over = [r for r in lines if search_flow_judges(r) and (search_flow_judged_value(r) or 0.0) >= SEARCH_FLOW_PASS_MS]
+    evidence = "; ".join(problems)
+    if over:
+        evidence += "; over it: " + ", ".join("%s %s ms (the probe's own %s left out)" % (
+            search_flow_pick_name(r), r.get("judged_max_ms", "-"), r.get("judged_probe_ms", "-")) for r in over)
+    failed = any(wall >= SEARCH_FLOW_WALL_MS for wall in walls)
+    return (SEARCH_STREAM_SECTIONS, False if failed else SEARCH_STREAM_NOTED, evidence + search_flow_saves_text(lines))
+
+
+def search_stream_checks(launch):
+    trial = search_flow_trial_of(launch)
+    if trial is None or not search_plan_stream(launch, trial):
+        return [(SEARCH_STREAM_RAN, False, "no search_flow trial with the plan's stream in this launch")]
+    return [search_stream_check_ran(launch, trial), search_stream_check_pages(launch), search_stream_check_frames(launch),
+            search_stream_check_cancel(launch), search_stream_check_once(launch), search_stream_check_error(launch),
+            search_stream_check_partial(launch), search_stream_check_enter(launch), search_stream_check_single(launch),
+            search_stream_check_album(launch), search_stream_check_list(launch), search_stream_check_sections(launch)]
+
+
+def search_stream_summary(launch, fail):
+    """The launch's checks in a line: pass, with what is noted (a product finding, not a fail, D561), or fail and which."""
+    checks = search_stream_checks(launch)
+    noted = [what for what, passed, _ in checks if passed == SEARCH_STREAM_NOTED]
+    failed = [what for what, passed, _ in checks if not passed]
+    return (fail + "; ".join(failed) if failed else "pass") + ("; noted: " + "; ".join(noted) if noted else "")
+
+
+def search_stream_verdict(folder):
+    """One --search-stream launch: pass (with what is noted), or fail and which checks."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    return search_stream_summary(launch, "fail: ")
+
+
+def search_stream_report(folder):
+    """The launch's checks, each step's record and moves, its passes by part, and what a refresh costs, as markdown."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    lines = ["## Search stream (U3-2)", "", "Launch %s. \"Search stream trial\" in docs/OPEN_PATH_PROBE.md." % launch.name, "",
+             "| Check | Result | Evidence |", "|---|---|---|"]
+    for what, passed, evidence in search_stream_checks(launch):
+        lines.append("| %s | %s | %s |" % (
+            what, SEARCH_STREAM_NOTED if passed == SEARCH_STREAM_NOTED else "pass" if passed else "FAIL", evidence))
+
+    def table(tag, head, fields):
+        records = search_records(launch, tag)
+        if not records:
+            return []
+        return ["", "| %s |" % " | ".join(head), "|" + "---|" * len(head)] + [
+            "| %s |" % " | ".join((r.get(field) or "-").replace("_", " ") if field in ("step", "first_move", "violations", "cause",
+                                                                                    "collapsed_by", "own_by") else r.get(field, "-")
+                                  for field in fields) for r in records]
+
+    lines += table("search_stream_step", ("Step", "Try", "Ok", "Settled", "Keys", "Searches", "One end each", "Fake A's pages",
+                                          "Fake C's pages", "Redraws", "Late offered", "Late taken", "Violations",
+                                          "Fake B's searches by typing"),
+                   ("step", "try", "ok", "settled", "keys", "tasks", "done_once", "pages_a", "pages_c", "refreshes", "late_offered",
+                    "late_taken", "violations", "searches_b"))
+    lines += table("search_stream_frames", ("Step", "Try", "Redraws", "Filled rows", "Show all", "Moved", "Other row", "Gone",
+                                            "Moved as a source came, went or grew", "Moved up at their own source's end", "Whose",
+                                            "Stood there ms at most", "First"),
+                   ("step", "try", "refreshes", "filled", "show_alls", "moved", "id_changed", "gone", "source_moved",
+                    "own_moved", "own_by", "own_stood_ms", "first_move"))
+    lines += table("search_stream_soft", ("Step", "Try", "Placeholders moved", "Stale moved", "Cause", "Collapsed", "Show all "
+                                          "moved by its own source", "Moved at the Return", "Most pt"),
+                   ("step", "try", "placeholders_moved", "stale_moved", "cause", "collapsed_by", "show_all_moved", "return_moved",
+                    "return_most"))
+    # The refresh's parts in each part's two passes (D591): the longest by the clock, and the one with the most CPU and waits.
+    for title, kind in (("longest pass", "busy"), ("pass with the most CPU and waits", "judged")):
+        wall = "busy_max_ms" if kind == "busy" else "judged_wall_ms"
+        lines += ["", "Each part's %s:" % title] + table(
+            "search_stream_sections", ("Step", "Part", "Try", "Lines drawn", "Wall ms", "At ms", "CPU ms", "Probe's own ms", "Blocked ms",
+                                       "Refreshes", "Refresh ms", "Local's deliveries ms", "Keys", "Typing ms", "Host ms",
+                                       "Local ms", "Cover ms", "CPU and waits ms", "Draw ms", "Load"),
+            ("step", "part", "try", "lines", wall) + tuple(kind + "_" + field for field in (
+                "at_ms", "cpu_ms", "probe_ms", "blocked_ms", "refreshes", "refresh_ms", "deliver_ms", "keys", "type_ms",
+                "host_ms", "local_ms", "cover_ms")) + ("judged_max_ms", "draw_max_ms", "load1"))
+    costs = table("search_stream_refresh", ("Lines drawn", "Refreshes", "Mean us", "Most us"),
+                  ("lines", "refreshes", "mean_us", "max_us"))
+    if costs:
+        lines += ["", "What a refresh costs by the lines it draws:"] + costs
+    return "\n".join(lines) + "\n"
+
+
+def search_stream_lines(launches):
+    """The label report's word on its search stream launches: each one's verdict, and where the numbers are."""
+    taken = [l for l in launches if search_plan_stream(l, search_flow_trial_of(l))]
+    if not taken:
+        return []
+    lines = ["## Search stream", "",
+             "The jl_search element typed into while the probe's fake sources send pages (U3-2, \"Search stream trial\" in "
+             "docs/OPEN_PATH_PROBE.md). The numbers are probe_report.py --search-stream-report over the launch's folder.", ""]
+    for launch in taken:
+        lines.append("- %s: %s." % (launch.describe(), search_stream_summary(launch, "FAIL: ")))
+    return lines + [""]
+
+
+def search_idle_flags(launches):
+    """U1's exit (sketch 4.4): a launch with no search_host or search_flow trial whose quit says the host listed providers
+    or Local built a corpus. Classic is unchanged for anyone without jl_search. A launch with no "# search_idle" (a probe
+    from before U1-3, or no quit) says nothing."""
+    flags = []
+    for launch in launches:
+        if search_host_trial_of(launch) is not None or search_flow_trial_of(launch) is not None:
+            continue
+        for r in search_records(launch, "search_idle"):
+            if r.get("enumerated", "0") != "0" or r.get("builds", "0") != "0":
+                flags.append("unified search ran in %s with no jl_search: enumerated=%s builds=%s" % (
+                    launch.describe(), r.get("enumerated", "-"), r.get("builds", "-")))
+    return flags
+
+
+def search_host_lines(launches):
+    """The label report's word on its search host launches: each one's verdict, and where the numbers are."""
+    taken = [l for l in launches if search_host_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## Search host", "",
+             "The source host driven through Local and the probe's fake sources (U1-4, \"Search host trial\" in "
+             "docs/OPEN_PATH_PROBE.md). The numbers are probe_report.py --search-host-report over the launch's folder.", ""]
+    for launch in taken:
+        failed = [what for what, passed, _ in search_host_checks(launch) if not passed]
+        lines.append("- %s: %s." % (launch.describe(), "pass" if not failed else "FAIL: " + "; ".join(failed)))
+    return lines + [""]
+
+
+def search_lines(launches):
+    """The label report's word on its search launches: how each ended, and where the numbers are."""
+    taken = search_launches(launches)
+    offmain = search_offmain_launches(launches)
+    if not taken and not offmain:
+        return []
+    lines = ["## Search", "",
+             "The search census and keystroke cost (U1-0, \"Search trial\" in docs/OPEN_PATH_PROBE.md). Its numbers and exit "
+             "verdicts are probe_report.py --search-report over the OS-cold and app-cold launches, with --search-offmain "
+             "over the off-main one, whose crash is an answer, not a failure.", ""]
+    for launch in taken:
+        census = search_records(launch, "search_census")
+        lines.append("- %s, %s-cold: settled %s, the trial %s; %s." % (
+            launch.describe(), search_cold(launch), search_settle(launch), search_status(launch),
+            "sim=%s sfm2=%s libidx=%s snap=%s" % tuple(census[0].get(k, "-") for k in ("sim", "sfm2", "libidx", "snap"))
+            if census else "no census line"))
+    for launch in offmain:
+        result = search_offmain_result(launch.folder)
+        lines.append("- %s, the off-main launch: %s, last %s." % (launch.describe(), result["state"], result["where"]))
+    lines.append("")
+    return lines
+
+
+def search_flags(launches):
+    flags = []
+    for launch in search_launches(launches):
+        if search_settle(launch) != "ok":
+            flags.append("search, %s: the settle %s" % (launch.describe(), search_settle(launch)))
+        if search_status(launch) != "ok":
+            flags.append("search, %s: the trial %s" % (launch.describe(), search_status(launch)))
     return flags
 
 
@@ -10766,6 +14426,14 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(status_lines_of(launches))
     lines.extend(decorated_lines(launches))
     lines.extend(fields_lines(launches))
+    lines.extend(search_lines(launches))
+    lines.extend(search_host_lines(launches))
+    lines.extend(search_flow_lines(launches))
+    lines.extend(search_stream_lines(launches))
+    lines.extend(kinds_lines(launches))
+    lines.extend(fileinfo_lines(launches))
+    lines.extend(tag_edit_lines(launches))
+    lines.extend(tag_links_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -10776,7 +14444,8 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
              browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) +
-             status_flags(launches) + decorated_flags(launches) + fields_flags(launches) + group_flags(launches) +
+             status_flags(launches) + decorated_flags(launches) + fields_flags(launches) + search_flags(launches) +
+             search_idle_flags(launches) + kinds_idle_flags(launches) + group_flags(launches) +
              sort_flags(launches) + shell_trial_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
@@ -10803,7 +14472,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
             flags.append("%s: the playback guard stopped playback %d times" % (where, launch.guard_stops))
         panels = sum(1 for e in launch.events if e.name == "instantiate")
         # The panels trial is about more than one, and reads each on its own.
-        if panels > 1 and panels_trial_of(launch) is None:
+        if panels > 1 and panels_trial_of(launch) is None and kinds_trial_of(launch) is None:
             flags.append("%s: %d panels, and draw records assume one" % (where, panels))
         if launch.done.get("prefs") not in (None, "clean"):
             flags.append("%s: prefs %s" % (where, launch.done.get("prefs")))
@@ -10839,6 +14508,1262 @@ def make_report_compared(out, label, compare, host_deltas=DEFAULT_HOST_DELTAS, s
             len(launches), compared)
 
 
+# --- The kinds trial (A2a) ---
+#
+# measure_open_path.sh --kinds ("Kinds trial" in docs/OPEN_PATH_PROBE.md): the display style by the kind of the playlist a
+# panel shows (docs/design/2026-12-18-display-profiles-and-file-info.md, A.2-A.5, A.9). Two launches: the main variant's
+# K1-K8 on scratch playlists (K5, A2b: the menu's writes on a linked panel), the search variant's K11, K9 and K10 with the playlist active at launch named the
+# Browser. Each check reads the probe's "# kinds_step" lines, one per step, and for K11 each view's "# kinds_first_draw".
+
+KINDS_ANCHOR_PT = 1.0
+KINDS_STYLE_SWITCHES = ("k4_ab", "k4_bc", "k4_cb", "k4_ba")
+KINDS_K5_STEPS = ("k5_grid", "k5_same_preview", "k5_same", "k5_restore")
+KINDS_MAIN_STEPS = ("setup", "visit_b", "visit_c", "visit_a", "k1", "k2", "k3", "k4_mark") + KINDS_STYLE_SWITCHES + (
+    "k4_ac", "k6_to_b", "k6_preview", "k6_revert") + KINDS_K5_STEPS + (
+    "k7_to_c", "k7", "k7_undo", "k8_to_a", "k8_done_show", "k8_done_switch",
+    "k8_done_again", "k8_done_end", "k8_done_restore", "k8_skip_show", "k8_skip_switch", "k8_skip_end", "cleanup")
+KINDS_SEARCH_STEPS = ("k11", "k9_away", "k9_back", "k10_off", "k10_on", "cleanup")
+# What no step may write to the store: the style keys, the two kind style keys and any suite key, which the trial holds in
+# the overlay. A step's keys_written names each write as "# welcome_writes" does, a suite key by its full name, with a count.
+KINDS_UNWRITTEN = ("display_style", "linked_display_style", "search_display_style", "row_size", "tile_size")
+# K5's menu choices (A2b): the writes each must make, exactly, and which the store check lets through, as the probe holds
+# them in the overlay (it ends the trial when the overlay doesn't hold the value). The style keys and options K5 looks at.
+KINDS_K5_WRITES = {"k5_grid": {"linked_display_style": 1, "grid_tile_size": 1}, "k5_same": {"linked_display_style": 1}}
+KINDS_STYLE_KEYS = KINDS_UNWRITTEN + ("grid_tile_size", "rows_group_headers", "header_display_style")
+
+
+def kinds_written(step):
+    """A step's keys_written as (name, count) pairs, [] for "-" or none."""
+    text = step.get("keys_written", "-")
+    if text in ("", "-"):
+        return []
+    pairs = []
+    for item in text.split(","):
+        name, _, count = item.rpartition(":")
+        pairs.append((name or item, to_int(count, 1) if name else 1))
+    return pairs
+
+
+def kinds_forbidden_write(name):
+    return name in KINDS_UNWRITTEN or name.startswith("jl.") or name == "jl_other"
+
+
+def kinds_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "kinds"), None)
+
+
+def kinds_steps(launch):
+    """Each "# kinds_step" by its name."""
+    return {r.get("name"): r for r in launch.kinds_steps}
+
+
+def kinds_step_text(step):
+    return "%s: %s %s (%s, pin %s), the other panel %s" % (
+        step.get("name", "-"), step.get("playlist", "-"), step.get("style", "-"), step.get("kind", "-"),
+        step.get("pin", "-"), step.get("other_style", "-"))
+
+
+def kinds_common_checks(launch, names):
+    """The checks both variants have: the trial's end, every step's settle and styles, no post inside an open."""
+    trial = kinds_trial_of(launch)
+    steps = kinds_steps(launch)
+    end = trial.end_fields if trial else {}
+    present = all(name in steps for name in names)
+    ended = trial is not None and end.get("status") == "ok" and end.get("left") == "0" and present
+    missing = [name for name in names if name not in steps]
+    checks = [("The trial ran every step and left no scratch playlist", ended,
+               "status %s, %s steps, %s left%s" % (end.get("status", "none"), end.get("steps", "-"), end.get("left", "-"),
+                                                   "; missing " + ", ".join(missing) if missing else ""))]
+    wrong = []
+    for name in names:
+        step = steps.get(name)
+        if step is None:
+            continue
+        if step.get("settle") != "ok":
+            wrong.append("%s didn't settle" % name)
+        if step.get("expect", "-") != "-" and step.get("style") != step.get("expect"):
+            wrong.append("%s: %s, %s expected" % (name, step.get("style", "-"), step.get("expect")))
+        if step.get("expect_other", "-") != "-" and step.get("other_style") != step.get("expect_other"):
+            wrong.append("%s: the other panel %s, %s expected" % (name, step.get("other_style", "-"),
+                                                                    step.get("expect_other")))
+    checks.append(("Every step settled with each panel in the style it should show", present and not wrong,
+                   "; ".join(wrong) if wrong else "every step as expected"))
+    inside = ["%s: %s" % (name, steps[name].get("posts_in_open", "-")) for name in names
+              if name in steps and to_int(steps[name].get("posts_in_open"), -1) != 0]
+    checks.append(("No notification was posted from inside an open (I1)", present and not inside,
+                   "; ".join(inside) if inside else "posts_in_open 0 at every step"))
+    writes = ["%s %s" % (name, steps[name].get("keys_written", "-")) for name in names
+              if name in steps and steps[name].get("keys_written", "-") != "-"]
+    forbidden = ["%s %s" % (name, written) for name in names if name in steps
+                 for written, _ in kinds_written(steps[name])
+                 if kinds_forbidden_write(written) and written not in KINDS_K5_WRITES.get(name, {})]
+    unnamed = [name for name in names if name in steps and "keys_written" not in steps[name]]
+    checks.append(("No step wrote a style, kind style or suite key to the store", present and not forbidden and not unnamed,
+                   ("; ".join(forbidden) if forbidden else "none") + "; the steps' writes: " +
+                   ("; ".join(writes) if writes else "none") + ("; no keys_written at " + ", ".join(unnamed)
+                                                               if unnamed else "")))
+    return checks
+
+
+def kinds_switch_check(step, applied, panels=1):
+    """A switching step: every draw of the follow panel after it in the target's style; an open in each panel that
+    switched (one panel follows the active playlist in main, two in search) with one derive in it; every other derive a
+    detection job's landing, which a large list's open has later as on any open (no derive of the adopt's own); and the
+    adopt."""
+    if step is None:
+        return False
+    applies, inside, landed = (to_int(step.get(k), -1) for k in ("applies", "open_applies", "land_applies"))
+    return (to_int(step.get("draws"), 0) > 0 and step.get("wrong_target") == "0" and step.get("wrong_old") == "0" and
+            step.get("opens") == str(panels) and inside == panels and landed >= 0 and applies == inside + landed and
+            step.get("adopts_applied") == ("1" if applied else "0"))
+
+
+def kinds_switch_text(step):
+    if step is None:
+        return "no line"
+    return "%s: %s draws, %s of the target in another style, %s of the outgoing in the target's; %s opens, %s derives in " \
+           "them, %s in detection landings, %s in all; %s adopts applied; first draw %s ms" % (
+               step.get("name", "-"), step.get("draws", "-"), step.get("wrong_target", "-"), step.get("wrong_old", "-"),
+               step.get("opens", "-"), step.get("open_applies", "-"), step.get("land_applies", "-"),
+               step.get("applies", "-"), step.get("adopts_applied", "-"), step.get("first_draw_ms", "-"))
+
+
+def kinds_main_checks(launch):
+    steps = kinds_steps(launch)
+    checks = kinds_common_checks(launch, KINDS_MAIN_STEPS)
+    k1 = steps.get("k1", {})
+    checks.append(("K1: an unmarked playlist is Main, in List, with no kind key or owner key read", (
+        k1.get("style") == "list" and k1.get("kind") == "main" and k1.get("pin") == "none" and
+        k1.get("style_reads") == "0" and k1.get("owner_reads") == "0"),
+        "%s; style_reads %s, owner_reads %s, key_reads %s" % (kinds_step_text(k1), k1.get("style_reads", "-"),
+                                                             k1.get("owner_reads", "-"), k1.get("key_reads", "-"))))
+    anchors = []
+    held = True
+    for name in ("k2", "k3"):
+        step = steps.get(name, {})
+        before, after = to_float(step.get("anchor_y_before")), to_float(step.get("anchor_y_after"))
+        ok = to_int(step.get("anchor_index"), -1) >= 0 and None not in (before, after) and \
+            abs(after - before) <= KINDS_ANCHOR_PT
+        held = held and ok
+        anchors.append("%s: track %s at %s pt in the window before, %s after" % (
+            name, step.get("anchor_index", "-"), step.get("anchor_y_before", "-"), step.get("anchor_y_after", "-")))
+    k2, k3 = steps.get("k2", {}), steps.get("k3", {})
+    marked = (k2.get("style") == "rows" and k2.get("kind") == "linked" and k2.get("pin") == "kind" and
+              k3.get("style") == "list" and k3.get("kind") == "main" and k2.get("adopts") == "0")
+    checks.append(("K2, K3: a mark switches the shown playlist to Rows and its removal back to List, through the settings "
+                   "path", marked, "%s; %s; adopts %s" % (kinds_step_text(k2), kinds_step_text(k3), k2.get("adopts", "-"))))
+    checks.append(("K2, K3: each switch kept its anchor track where it was on screen (D177)", held,
+                   "; ".join(anchors) + "; %.1f pt allowed" % KINDS_ANCHOR_PT))
+    top_offset, k1_offset = to_float(k3.get("top_offset")), to_float(k3.get("k1_offset"))
+    back = (to_int(k3.get("top_index"), -1) >= 0 and k3.get("top_index") == k3.get("k1_top") and
+            None not in (top_offset, k1_offset) and abs(top_offset - k1_offset) <= KINDS_ANCHOR_PT)
+    checks.append(("K3: the round trip came back to K1's top", back, "top %s at %s after K3, %s at %s after K1" % (
+        k3.get("top_index", "-"), k3.get("top_offset", "-"), k3.get("k1_top", "-"), k3.get("k1_offset", "-"))))
+    switches = [steps.get(name) for name in KINDS_STYLE_SWITCHES]
+    same = steps.get("k4_ac")
+    k4_ok = all(kinds_switch_check(step, True) for step in switches) and kinds_switch_check(same, False)
+    checks.append(("K4: every switch between marked B and unmarked A and C drew only the target's style, with one derive in "
+                   "its open",
+                   k4_ok, "; ".join(kinds_switch_text(step) for step in switches + [same]) +
+                   " (k4_ac is the same-style reference)"))
+    p, r = steps.get("k6_preview", {}), steps.get("k6_revert", {})
+    k6_ok = (p.get("style") == "list" and r.get("style") == "rows" and r.get("kind") == "linked" and
+             r.get("config_writes") == "0" and r.get("keys_written") == "-" and r.get("welcome") == "0" and
+             p.get("config_writes") == "0")
+    checks.append(("K6: the menu's preview of List on linked B, closed with no choice, came back to Rows with nothing "
+                   "written (C1)", k6_ok, "preview %s, revert %s; config writes %s and %s, keys %s" % (
+                       p.get("style", "-"), r.get("style", "-"), p.get("config_writes", "-"), r.get("config_writes", "-"),
+                       r.get("keys_written", "-"))))
+    k5_wrong = []
+    k5_want = {"k5_grid": ("grid", "kind"), "k5_same_preview": ("list", "kind"), "k5_same": ("list", "none"),
+               "k5_restore": ("rows", "kind")}
+    for name in KINDS_K5_STEPS:
+        step = steps.get(name)
+        if step is None:
+            k5_wrong.append("%s: no line" % name)
+            continue
+        style, pin = k5_want[name]
+        if (step.get("style"), step.get("kind"), step.get("pin"), step.get("other_style")) != (style, "linked", pin, "list"):
+            k5_wrong.append(kinds_step_text(step))
+        style_writes = {written: count for written, count in kinds_written(step)
+                        if written in KINDS_STYLE_KEYS or written.startswith("jl.") or written == "jl_other"}
+        if style_writes != KINDS_K5_WRITES.get(name, {}):
+            k5_wrong.append("%s wrote %s" % (name, ", ".join("%s %d" % item for item in sorted(style_writes.items()))
+                                             if style_writes else "no style key"))
+    checks.append(("K5: the menu on linked B stored Medium Tiles in linked_display_style and grid_tile_size, not "
+                   "display_style, and Same as Playlists -1 alone, B following Main", not k5_wrong,
+                   "; ".join(k5_wrong) if k5_wrong else "; ".join("%s %s" % (name, steps[name].get("keys_written", "-"))
+                                                                  for name in KINDS_K5_STEPS)))
+    k7 = steps.get("k7", {})
+    k7_ok = (k7.get("style") == "rows" and k7.get("kind") == "linked" and k7.get("adopts") == "0" and
+             k7.get("adopts_applied") == "0" and k7.get("transitions") == "1" and k7.get("posts_in_open") == "0")
+    checks.append(("K7: a track added and C marked in one turn: no adopt, one style change, no post inside the open (I1)",
+                   k7_ok, "%s; adopts %s, style changes in its draws %s, posts %s, inside an open %s" % (
+                       kinds_step_text(k7), k7.get("adopts", "-"), k7.get("transitions", "-"), k7.get("posts", "-"),
+                       k7.get("posts_in_open", "-"))))
+    want = {
+        "k8_done_show": ("grid", "1", "grid", "1"), "k8_done_switch": ("rows", "0", "grid", "1"),
+        "k8_done_again": ("rows", "0", "grid", "1"),
+        "k8_done_end": ("rows", "0", "grid", "0"), "k8_done_restore": ("list", "0", "list", "0"),
+        "k8_skip_show": ("grid", "1", "grid", "1"), "k8_skip_switch": ("rows", "0", "grid", "1"),
+        "k8_skip_end": ("rows", "0", "list", "0"),
+    }
+    wrong = []
+    for name, (style, welcome, other, other_welcome) in want.items():
+        step = steps.get(name, {})
+        got = (step.get("style"), step.get("welcome"), step.get("other_style"), step.get("other_welcome"))
+        if got != (style, welcome, other, other_welcome):
+            wrong.append("%s: %s (welcome %s), the bound panel %s (welcome %s)" % ((name,) + got))
+    for name in ("k8_done_switch", "k8_skip_switch"):
+        step = steps.get(name)
+        if step is None or step.get("wrong_target") != "0" or step.get("wrong_old") != "0":
+            wrong.append(kinds_switch_text(step))
+    checks.append(("K8: with the welcome sheet's look up, B showed Rows from the switch on, and the Main panel kept the "
+                   "look for Done and reverted it for Skip (I2)", not wrong,
+                   "; ".join(wrong) if wrong else "every step as expected"))
+    return checks
+
+
+def kinds_search_checks(launch):
+    steps = kinds_steps(launch)
+    checks = kinds_common_checks(launch, KINDS_SEARCH_STEPS)
+    first = {}
+    for r in launch.kinds_first_draws:
+        first.setdefault(r.get("panel"), r)
+    # The two panels that follow the active playlist draw the Browser first; the embedded one shows no playlist (the
+    # router resolves no Browser from the bare owner key, K15) and is judged by its role.
+    want = {"follow": ("rows", "search", "browser"), "styled": ("list", None, "browser"),
+            "browser": ("rows", "search", "none")}
+    wrong = []
+    for panel, (style, kind, playlist) in want.items():
+        r = first.get(panel)
+        if r is None or r.get("style") != style or (kind and r.get("kind") != kind) or r.get("playlist") != playlist:
+            wrong.append("%s: %s" % (panel, "no first draw" if r is None else "%s (%s, pin %s, on %s)" % (
+                r.get("style", "-"), r.get("kind", "-"), r.get("pin", "-"), r.get("playlist", "-"))))
+    checks.append(("K11: launched with Browsing on and the Browser active, each panel's first draw was in its style",
+                   not wrong, "; ".join(wrong) if wrong else "; ".join(
+                       "%s %s (%s) on %s" % (p, first[p].get("style"), first[p].get("kind"), first[p].get("playlist"))
+                       for p in want)))
+    away, back = steps.get("k9_away"), steps.get("k9_back")
+    k9_ok = (away is not None and back is not None and away.get("kind") == "main" and away.get("playlist") == "D" and
+             back.get("kind") == "search" and back.get("pin") == "kind" and back.get("playlist") == "browser" and
+             kinds_switch_check(away, True, 2) and kinds_switch_check(back, True, 2) and
+             all(steps.get(name, {}).get("browser_style") == "rows" for name in KINDS_SEARCH_STEPS))
+    checks.append(("K9: the classic panel switched away from the Browser and back is in List, then Rows, the jl_style=list "
+                   "one in List, the embedded Browser in Rows; one derive in each switching panel's open",
+                   k9_ok, "%s; %s; %s; %s; the embedded Browser %s" % (
+                       kinds_step_text(away or {}), kinds_step_text(back or {}), kinds_switch_text(away),
+                       kinds_switch_text(back),
+                       ", ".join(steps.get(name, {}).get("browser_style", "-") for name in KINDS_SEARCH_STEPS))))
+    off, on = steps.get("k10_off", {}), steps.get("k10_on", {})
+    k10_ok = (off.get("style") == "list" and off.get("kind") == "main" and on.get("style") == "rows" and
+              on.get("kind") == "search" and off.get("adopts") == "0" and on.get("adopts") == "0")
+    checks.append(("K10: Browsing off showed the Browser in Main's style, on again in the search view's (I7)", k10_ok,
+                   "%s; %s" % (kinds_step_text(off), kinds_step_text(on))))
+    idle = launch.kinds_idle or {}
+    checks.append(("The quit's count saw Browsing on and owner reads", idle.get("browsing_seen") == "1" and
+                   to_int(idle.get("owner_reads"), 0) > 0, "browsing_seen %s, owner_reads %s" % (
+                       idle.get("browsing_seen", "-"), idle.get("owner_reads", "-"))))
+    return checks
+
+
+def kinds_checks(launch):
+    trial = kinds_trial_of(launch)
+    if trial is None:
+        return [("A kinds trial ran", False, "no kinds trial in %s" % launch.name)]
+    variant = trial.fields.get("variant")
+    return kinds_search_checks(launch) if variant == "search" else kinds_main_checks(launch)
+
+
+def kinds_verdict(main_folder, search_folder):
+    """The two --kinds launches: pass, or fail and which checks."""
+    failed = []
+    for folder, variant in ((main_folder, "main"), (search_folder, "search")):
+        launch = verdict_launch(folder)
+        trial = kinds_trial_of(launch)
+        if trial is None or trial.fields.get("variant") != variant:
+            failed.append("%s: no kinds trial of the %s variant" % (launch.name, variant))
+            continue
+        failed.extend("%s: %s" % (variant, what) for what, passed, _ in kinds_checks(launch) if not passed)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def kinds_lines(launches):
+    """The label report's "Kinds" section: each kinds launch's checks with what they rest on."""
+    taken = [l for l in launches if kinds_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## Kinds", "",
+             "The display style by the kind of the playlist shown (A2a, \"Kinds trial\" in docs/OPEN_PATH_PROBE.md). The "
+             "verdict is probe_report.py --kinds-verdict over the two launches' folders.", ""]
+    for launch in taken:
+        lines += ["### %s" % launch.describe(), "", "| Check | Result | Evidence |", "|---|---|---|"]
+        for what, passed, evidence in kinds_checks(launch):
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+    return lines
+
+
+def kinds_idle_flags(launches):
+    """A.8's classic gate: a launch with no kinds trial whose quit says no mark was ever read, Browsing never on and no
+    search view resolved must have read no kind style key and no owner key. A launch with no "# kinds_idle" (a probe from
+    before A2a, or no quit) says nothing."""
+    flags = []
+    for launch in launches:
+        idle = launch.kinds_idle
+        if idle is None or kinds_trial_of(launch) is not None:
+            continue
+        classic = (idle.get("linked_most") == "0" and idle.get("browsing_seen") == "0" and
+                   idle.get("search_resolved") == "0")
+        if classic and (idle.get("style_reads") != "0" or idle.get("owner_reads") != "0"):
+            flags.append("%s: a classic launch read kind keys: style_reads=%s owner_reads=%s (A.8 wants 0 and 0)" % (
+                launch.describe(), idle.get("style_reads", "-"), idle.get("owner_reads", "-")))
+    return flags
+
+
+# --- The File Info trial (B1) ---
+#
+# measure_open_path.sh --fileinfo ("File Info trial (B1)" in docs/OPEN_PATH_PROBE.md): the jl_fileinfo element beside a
+# panel that follows the active playlist, the 10k fixture's selection and focus set step by step (docs/design/
+# 2026-12-18-display-profiles-and-file-info.md, B.2-B.5). Each check reads the probe's "# fileinfo_step" lines, one per step:
+# the panel's state beside the probe's own reads of the playlist and the track (want_*), and the panel's counters' change.
+
+FILEINFO_STEPS = ("setup", "none", "one", "three_focus_in", "three_focus_out", "same_track", "all", "refresh", "one_again")
+# The steps whose track is the one shown before them, so the caption alone changes; and the display hook's refresh.
+FILEINFO_NO_RENDER = ("same_track", "refresh")
+# The 10,000: one render, not one per track.
+FILEINFO_ONE_RENDER = ("all",)
+
+
+def fileinfo_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "fileinfo"), None)
+
+
+def fileinfo_steps(launch):
+    """Each "# fileinfo_step" by its name."""
+    return {r.get("name"): r for r in launch.fileinfo_steps}
+
+
+def fileinfo_shown_text(step):
+    return "%s: %s %s of %s, caption %s" % (step.get("name", "-"), step.get("source", "-"), step.get("shown_index", "-"),
+                                            step.get("count", "-"), step.get("caption", "-"))
+
+
+def fileinfo_checks(launch):
+    trial = fileinfo_trial_of(launch)
+    if trial is None:
+        return [("A File Info trial ran", False, "no fileinfo trial in %s" % launch.name)]
+    steps = fileinfo_steps(launch)
+    begin, end = trial.fields, trial.end_fields
+    missing = [name for name in FILEINFO_STEPS if name not in steps]
+    present = not missing
+    ran = (begin.get("element") == "1" and begin.get("watches") == "1" and begin.get("attached") == "1" and
+           end.get("status") == "ok" and end.get("restored") == "1" and end.get("guard_stops") == "0" and present)
+    checks = [("The trial found the File Info panel, ran every step and put the fixture back", ran,
+               "element %s, watches %s, attached %s; status %s, %s steps, restored %s, guard_stops %s; the trial's "
+               "writes %s (%s)%s" % (
+                   begin.get("element", "-"), begin.get("watches", "-"), begin.get("attached", "-"),
+                   end.get("status", "none"), end.get("steps", "-"), end.get("restored", "-"), end.get("guard_stops", "-"),
+                   end.get("config_writes", "-"), end.get("keys_written", "-"),
+                   "; missing " + ", ".join(missing) if missing else ""))]
+    wrong = []
+    for name in FILEINFO_STEPS:
+        step = steps.get(name)
+        if step is None:
+            continue
+        if step.get("settle") != "ok":
+            wrong.append("%s didn't settle" % name)
+        if step.get("showing") != "1":
+            wrong.append("%s: the panel wasn't showing" % name)
+        for field in ("source", "count", "caption"):
+            if step.get(field) != step.get("want_" + field):
+                wrong.append("%s: %s %s, %s expected" % (name, field, step.get(field, "-"), step.get("want_" + field, "-")))
+        if step.get("want_source") == "selection" and step.get("shown_index") != step.get("want_index"):
+            wrong.append("%s: shown_index %s, %s expected" % (name, step.get("shown_index", "-"), step.get("want_index", "-")))
+        if step.get("same_track") != "1":
+            wrong.append("%s: another track than the playlist's" % name)
+    checks.append(("Every step showed the track B.2 picks: the focus when selected, else the first selected, else the "
+                   "playing track, else none", present and not wrong,
+                   "; ".join(wrong) if wrong else "; ".join(fileinfo_shown_text(steps[n]) for n in FILEINFO_STEPS
+                                                              if n in steps)))
+    data = []
+    for name in FILEINFO_STEPS:
+        step = steps.get(name)
+        if step is None or step.get("want_source") == "none":
+            continue
+        if step.get("loaded") != step.get("want_loaded"):
+            data.append("%s: loaded %s, the metadb %s" % (name, step.get("loaded", "-"), step.get("want_loaded", "-")))
+            continue
+        if step.get("loaded") == "1":
+            if not (step.get("meta_fields") == step.get("want_meta") == step.get("meta")):
+                data.append("%s: %s tags, %s rows, the metadb %s" % (name, step.get("meta_fields", "-"),
+                                                                    step.get("meta", "-"), step.get("want_meta", "-")))
+            if step.get("info_fields") != step.get("want_info") or \
+                    to_int(step.get("info"), -1) < to_int(step.get("info_fields"), 0):
+                data.append("%s: %s info fields, %s rows, the metadb %s" % (
+                    name, step.get("info_fields", "-"), step.get("info", "-"), step.get("want_info", "-")))
+        if step.get("path_ok") != step.get("want_path_ok"):
+            data.append("%s: Show in Finder %s, %s expected" % (name, step.get("path_ok", "-"), step.get("want_path_ok", "-")))
+        least = 3 if step.get("want_path_ok") == "1" else 1
+        if to_int(step.get("loc"), 0) < least:
+            data.append("%s: %s location rows, at least %d expected" % (name, step.get("loc", "-"), least))
+    shown = [n for n in FILEINFO_STEPS if n in steps and steps[n].get("want_source") != "none"]
+    checks.append(("Each track's tags, technical info and location match what the metadb holds for it", present and
+                   bool(shown) and not data,
+                   "; ".join(data) if data else "; ".join(
+                       "%s: %s tags, %s info, %s location rows" % (n, steps[n].get("meta", "-"), steps[n].get("info", "-"),
+                                                                   steps[n].get("loc", "-")) for n in shown) or
+                   "no step showed a track"))
+    moved = ["%s (%s selected, focus %s)" % (n, steps[n].get("selected", "-"), steps[n].get("focus", "-"))
+             for n in FILEINFO_STEPS if n in steps and steps[n].get("sel_kept") != "1"]
+    checks.append(("The panel left the selection and the focus as each step set them", present and not moved,
+                   "; ".join(moved) if moved else "as set at every step"))
+    renders = []
+    for name in FILEINFO_STEPS:
+        step = steps.get(name)
+        if step is None:
+            continue
+        count = to_int(step.get("renders"), -1)
+        if name in FILEINFO_NO_RENDER and count != 0:
+            renders.append("%s: %s renders, 0 expected" % (name, step.get("renders", "-")))
+        elif name in FILEINFO_ONE_RENDER and count != 1:
+            renders.append("%s: %s renders, 1 expected" % (name, step.get("renders", "-")))
+        elif not 0 <= count <= 1:
+            renders.append("%s: %s renders, at most 1 expected" % (name, step.get("renders", "-")))
+    refresh = steps.get("refresh", {})
+    if refresh and refresh.get("events") != "0":
+        renders.append("refresh: %s events, a display hook's change should bring none" % refresh.get("events", "-"))
+    checks.append(("One render per change, none for the same track or a display hook's refresh, one for all 10,000 (B.5)",
+                   present and not renders,
+                   "; ".join(renders) if renders else "; ".join(
+                       "%s %s/%s/%s" % (n, steps[n].get("events", "-"), steps[n].get("passes", "-"),
+                                        steps[n].get("renders", "-")) for n in FILEINFO_STEPS if n in steps) +
+                   " (events/passes/renders)"))
+    return checks
+
+
+def fileinfo_verdict(folder):
+    """One --fileinfo launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    failed = [what for what, passed, _ in fileinfo_checks(launch) if not passed]
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def fileinfo_lines(launches):
+    """The label report's "File Info" section: each fileinfo launch's checks with what they rest on."""
+    taken = [l for l in launches if fileinfo_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## File Info", "",
+             "The jl_fileinfo panel follows the selection (B1, \"File Info trial (B1)\" in docs/OPEN_PATH_PROBE.md). The "
+             "verdict is probe_report.py --fileinfo-verdict over the launch's folder.", ""]
+    for launch in taken:
+        lines += ["### %s" % launch.describe(), "", "| Check | Result | Evidence |", "|---|---|---|"]
+        for what, passed, evidence in fileinfo_checks(launch):
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+    return lines
+
+
+# --- The tag editing trial (S47) ---
+#
+# measure_open_path.sh --tag-edit ("Tag editing" in docs/OPEN_PATH_PROBE.md): each case is one in-place edit on a copy of its
+# own of a generated file. Two witnesses: the probe's "# tag_edit" lines, for what the field showed, what the host answered
+# and what the row shows after; and the files themselves, read here and not by foobar2000, against the fixture they were
+# copied from. tags-before.json, from make_tag_fixture.py, has every copy's hash, size, time and mode from before the launch.
+
+TE_RAN = "The trial ran every case, nothing ended it early, and it ended on a playlist of its own"
+TE_PLAN = "The plan has each case this verdict knows, with a write wanted where one is due and nowhere else"
+TE_OPENED = "The field opened where it may and nowhere else, starting from the stored values"
+TE_ENDED = "Each edit ended as it should: the field closed, the metadb and the row have what the file has, no message but the one due"
+TE_WRITER = "The writer refuses a file outside the folder, and says written, already there and changed for what they are"
+TE_WRITTEN = "Each file written has the wanted values, and every other field, block and audio byte as before"
+TE_UNTOUCHED = "Each file no write was due for is as it was: bytes, size, time and mode"
+TE_STRAY = "Nothing else is in the trial's folders, and the fixture is unchanged"
+TE_LAUNCH = "No volume could be reached, and the guarded files are clean"
+
+# Every case, by name: those in both styles without the style, and those asked of the writer itself. Written here a second
+# time on purpose: a case the generator lost, or one whose expectation turned round, must not pass.
+TAG_EDIT_WRITES = {"title", "artist", "artist_mp3", "album_removed", "track", "bpm", "key", "bpm_mp3", "key_mp3", "bpm_new", "key_new",
+                   "bpm_new_mp3", "key_new_mp3", "key_both_mp3", "genre", "date", "date_mp3", "moved", "leave", "custom", "custom_new"}
+TAG_EDIT_KEEPS = {"unchanged", "escape", "track_total", "bare_title", "bare_artist", "readonly", "cue", "changed", "removed", "switch",
+                  "provider", "custom_unknown", "already"}
+TAG_EDIT_CLOSED = {"readonly", "cue", "provider", "custom_unknown"}  # those that open no field
+TAG_EDIT_DIRECT = {"no_folder": None, "outside": None, "link": None, "write": "write", "same": "already", "stale": "changed"}
+TAG_EDIT_FOLDERS = ("tags", "outside")
+
+# ID3v2's text frames by the name the fixture and foobar2000 give the field, and other spellings of a field's name.
+ID3_FIELDS = {"TIT2": "TITLE", "TPE1": "ARTIST", "TALB": "ALBUM", "TPE2": "ALBUM ARTIST", "TDRC": "DATE", "TCON": "GENRE",
+              "TBPM": "BPM", "TKEY": "INITIAL KEY"}
+TAG_FIELD_NAMES = {"ALBUMARTIST": "ALBUM ARTIST", "TRACKTOTAL": "TOTALTRACKS", "UNSYNCEDLYRICS": "LYRICS", "UNSYNCED LYRICS": "LYRICS"}
+
+
+class TagFile:
+    """What one file holds: its fields, name -> values in order; where each came from; its other parts, by hash; its audio."""
+
+    def __init__(self):
+        self.fields = {}
+        self.sources = {}
+        self.others = []
+        self.audio = b""
+
+    def add(self, name, values, source):
+        name = TAG_FIELD_NAMES.get(name.upper(), name.upper())
+        self.fields.setdefault(name, []).extend(values)
+        self.sources.setdefault(name, []).append(source)
+
+    def other(self, what, data):
+        self.others.append("%s %s" % (what, hashlib.sha256(data).hexdigest()[:16]))
+
+
+def read_flac_tags(data):
+    """A FLAC file by its metadata blocks. ValueError for what isn't one."""
+    if data[:4] != b"fLaC":
+        raise ValueError("no fLaC at its start")
+    held, at, last, comments = TagFile(), 4, False, 0
+    while not last:
+        if at + 4 > len(data):
+            raise ValueError("it ends in its metadata")
+        kind, last = data[at] & 0x7F, bool(data[at] & 0x80)
+        size = int.from_bytes(data[at + 1:at + 4], "big")
+        block = data[at + 4:at + 4 + size]
+        if len(block) != size:
+            raise ValueError("a metadata block runs past its end")
+        at += 4 + size
+        if kind == 4:
+            comments += 1
+            read_vorbis_comment(block, held)
+        elif kind != 1:  # padding
+            held.other("block %d" % kind, block)
+    if comments != 1:
+        raise ValueError("%d comment blocks" % comments)
+    held.audio = data[at:]
+    return held
+
+
+def read_vorbis_comment(block, held):
+    def number(at):
+        if at + 4 > len(block):
+            raise ValueError("a comment block cut short")
+        return int.from_bytes(block[at:at + 4], "little")
+
+    at = 4 + number(0)
+    count = number(at)
+    at += 4
+    for _ in range(count):
+        size = number(at)
+        text = block[at + 4:at + 4 + size]
+        if len(text) != size:
+            raise ValueError("a comment runs past its block")
+        at += 4 + size
+        name, equals, value = text.decode("utf-8").partition("=")
+        if not equals:
+            raise ValueError("a comment with no name")
+        held.add(name, [value], name)
+    if at != len(block):
+        raise ValueError("%d bytes after the comments" % (len(block) - at))
+
+
+def id3_text(encoding, data):
+    """The text's values: ID3v2.4 puts a zero between them, and one at the end is no value."""
+    codec = {0: "latin-1", 1: "utf-16", 2: "utf-16-be", 3: "utf-8"}.get(encoding)
+    if codec is None:
+        raise ValueError("a text encoding %d" % encoding)
+    if encoding != 1:
+        text = data.decode(codec)
+    else:  # each value can have a byte order mark of its own
+        text = "\0".join(part.decode(codec) if part else "" for part in id3_split16(data))
+    values = text.split("\0")
+    while len(values) > 1 and not values[-1]:
+        values.pop()
+    return values
+
+
+def id3_split16(data):
+    parts, start = [], 0
+    for i in range(0, len(data) - 1, 2):
+        if data[i:i + 2] == b"\0\0":
+            parts.append(data[start:i])
+            start = i + 2
+    return parts + [data[start:]]
+
+
+def id3_described(encoding, data):
+    """A frame's description, and what follows it."""
+    if encoding in (1, 2):
+        for i in range(0, len(data) - 1, 2):
+            if data[i:i + 2] == b"\0\0":
+                return id3_text(encoding, data[:i])[0], data[i + 2:]
+    elif b"\0" in data:
+        head, _, rest = data.partition(b"\0")
+        return id3_text(encoding, head)[0], rest
+    raise ValueError("a description with no end")
+
+
+def read_mp3_tags(data):
+    """An MP3 by its ID3v2.3 or 2.4 tag. Whatever is after the tag is the audio, a second tag at the end too."""
+    if data[:3] != b"ID3" or data[3] not in (3, 4):
+        raise ValueError("no ID3v2.3 or 2.4 tag at its start")
+
+    def syncsafe(raw):
+        return (raw[0] << 21) | (raw[1] << 14) | (raw[2] << 7) | raw[3]
+
+    version, flags = data[3], data[5]
+    end = 10 + syncsafe(data[6:10])
+    if end > len(data):
+        raise ValueError("its tag runs past its end")
+    held = TagFile()
+    held.audio = data[end + (10 if flags & 0x10 else 0):]
+    body = data[10:end]
+    if version == 3 and flags & 0x80:
+        body = body.replace(b"\xff\x00", b"\xff")
+    at = 0
+    if flags & 0x40:
+        at = syncsafe(body[:4]) if version == 4 else 4 + int.from_bytes(body[:4], "big")
+    dates = {}
+    while at + 10 <= len(body) and body[at] != 0:
+        kind = body[at:at + 4].decode("latin-1")
+        size = syncsafe(body[at + 4:at + 8]) if version == 4 else int.from_bytes(body[at + 4:at + 8], "big")
+        form = body[at + 9]
+        frame = body[at + 10:at + 10 + size]
+        if len(frame) != size:
+            raise ValueError("%s runs past the tag" % kind)
+        at += 10 + size
+        if form & (0x0C if version == 4 else 0xC0):
+            raise ValueError("%s is compressed or encrypted" % kind)
+        if version == 4:
+            frame = frame[1 if form & 0x40 else 0:]
+            frame = frame[4 if form & 0x01 else 0:]
+            if form & 0x02:
+                frame = frame.replace(b"\xff\x00", b"\xff")
+        read_id3_frame(kind, frame, held, dates)
+    if any(body[at:]):
+        raise ValueError("bytes after the tag's last frame")
+    if "TYER" in dates:
+        day = dates.get("TDAT", "")
+        held.add("DATE", [dates["TYER"] + ("-%s-%s" % (day[2:], day[:2]) if len(day) == 4 else "")], "+".join(sorted(dates)))
+    return held
+
+
+def read_id3_frame(kind, frame, held, dates):
+    if not frame:
+        raise ValueError("%s is empty" % kind)
+    encoding, rest = frame[0], frame[1:]
+    if kind == "TRCK":
+        track, _, total = id3_text(encoding, rest)[0].partition("/")
+        held.add("TRACKNUMBER", [track], kind)
+        if total:
+            held.add("TOTALTRACKS", [total], kind)
+    elif kind in ("TYER", "TDAT"):
+        dates[kind] = id3_text(encoding, rest)[0]
+    elif kind == "TXXX":
+        name, value = id3_described(encoding, rest)
+        held.add(name, id3_text(encoding, value), "TXXX:" + name)
+    elif kind in ("COMM", "USLT"):
+        name, value = id3_described(encoding, rest[3:])
+        field = "COMMENT" if kind == "COMM" else "LYRICS"
+        held.add(field + (" " + name if name else ""), id3_text(encoding, value), kind)
+    elif kind == "APIC":
+        mime, _, rest = rest.partition(b"\0")
+        held.other("picture %s type %d" % (mime.decode("latin-1"), rest[0] if rest else -1),
+                   id3_described(encoding, rest[1:])[1])
+    elif kind[0] == "T":
+        held.add(ID3_FIELDS.get(kind, kind), id3_text(encoding, rest), kind)
+    else:
+        held.other(kind, frame)
+
+
+def read_tags(name, data):
+    return read_mp3_tags(data) if name.endswith(".mp3") else read_flac_tags(data)
+
+
+def tag_values_text(values):
+    if values is None:
+        return "-"
+    return ", ".join(v if len(v) <= 40 else "%d characters" % len(v) for v in values) or "none"
+
+
+def tag_file_differences(name, before, after, fields, want):
+    """What differs in a written file from before with those fields, one or a tag's two names, as wanted; and the names its field is stored under."""
+    try:
+        was, now = read_tags(name, before), read_tags(name, after)
+    except (ValueError, IndexError) as e:  # UnicodeDecodeError is a ValueError
+        return ["it can't be read: %s" % e], "-"
+    wanted = dict(was.fields)
+    for field in fields:
+        wanted.pop(field, None)
+        if want:
+            wanted[field] = want
+    wrong = []
+    for held in sorted(set(wanted) | set(now.fields)):
+        if wanted.get(held) != now.fields.get(held):
+            wrong.append("%s is %s, not %s" % (held, tag_values_text(now.fields.get(held, [])), tag_values_text(wanted.get(held, []))))
+    if sorted(was.others) != sorted(now.others):
+        wrong.append("its other parts are %s, not %s" % (", ".join(sorted(now.others)) or "none", ", ".join(sorted(was.others)) or "none"))
+    if was.audio != now.audio:
+        wrong.append("its audio differs, %d bytes and not %d" % (len(now.audio), len(was.audio)))
+    return wrong, "+".join(source for field in fields for source in now.sources.get(field, [])) or "-"
+
+
+def tag_edit_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "tag_edit"), None)
+
+
+def tag_edit_plan(launch):
+    return next((t for t in launch.plan.get("trials", []) if isinstance(t, dict) and t.get("kind") == "tag_edit"), {})
+
+
+def tag_edit_words(text):
+    """A line's text, or its list of them, as the probe wrote it: quoted, percent-encoded, none for no value, - for unknown."""
+    if text is None or text == "-":
+        return None
+    return [] if text == "none" else [unquote(part[1:-1]) for part in text.split(",")]
+
+
+def tag_edit_word(text):
+    words = tag_edit_words(text)
+    return words[0] if words else None
+
+
+def tag_edit_case_name(case):
+    """The case without its style."""
+    return case["case"].partition("_")[2]
+
+
+def tag_edit_wants(case):
+    """The tag's values in the file once the case is over."""
+    disk = case.get("disk")
+    return case["want"] if case["want"] is not None else [disk[1]] if disk else case["from"]
+
+
+def tag_edit_plan_problems(cases):
+    due = {"%s_%s" % (style, name) for style in ("list", "rows") for name in TAG_EDIT_WRITES | TAG_EDIT_KEEPS}
+    due |= {"direct_" + name for name in TAG_EDIT_DIRECT}
+    names = [c["case"] for c in cases]
+    wrong = ["no %s" % name for name in sorted(due - set(names))] + ["%s is unknown" % name for name in sorted(set(names) - due)]
+    wrong += ["%s twice" % name for name in sorted(set(names)) if names.count(name) > 1]
+    files = Counter(c["file"] for c in cases)
+    wrong += ["%d cases share %s" % (n, file) for file, n in sorted(files.items()) if n > 1]
+    for case in cases:
+        name = tag_edit_case_name(case)
+        writes = TAG_EDIT_DIRECT.get(name) == "write" if case["style"] == "-" else name in TAG_EDIT_WRITES
+        if writes != (case["want"] is not None):
+            wrong.append("%s: %s" % (case["case"], "a write is due" if writes else "no write is due"))
+        if case["opens"] != (case["style"] != "-" and name not in TAG_EDIT_CLOSED):
+            wrong.append("%s: whether its field may open is wrong" % case["case"])
+    return wrong
+
+
+def tag_edit_open_problems(case, line):
+    if case["style"] == "-":
+        return []
+    wrong = []
+    # List draws nothing for a component's empty field, so there is nothing to click.
+    if case["case"] == "list_provider" and line.get("why") == "no_text" and line.get("opened") == "0":
+        return []
+    if line.get("why") != "-":
+        wrong.append("why=%s" % line.get("why"))
+    if line.get("hit") != "1" or line.get("waited") != "1":
+        wrong.append("the click didn't count: hit %s, waited %s" % (line.get("hit"), line.get("waited")))
+    if line.get("opened") != ("1" if case["opens"] else "0"):
+        wrong.append("opened=%s" % line.get("opened"))
+    elif case["opens"]:
+        start, shown, grey = (tag_edit_word(line.get(f)) for f in ("start", "shown", "placeholder"))
+        if start != "; ".join(case["from"]):
+            wrong.append("it starts from %s, not %s" % (start, "; ".join(case["from"]) or "nothing"))
+        if case.get("shown") == "fallback":
+            if not shown or grey != shown:
+                wrong.append("the row shows %s, the empty field %s" % (shown, grey))
+        elif case.get("shown") and shown != case["shown"]:
+            wrong.append("the row shows %s, not %s" % (shown, case["shown"]))
+    return wrong
+
+
+def tag_edit_end_problems(case, line):
+    """What a case in a style left: its field, the metadb, the row and what the user was told."""
+    if case["style"] == "-":
+        return []
+    wrong = []
+    name = tag_edit_case_name(case)
+    if line.get("closed") != "1":
+        wrong.append("the field stayed open")
+    if line.get("settled") != "1":
+        wrong.append("the metadb never had it")
+    if line.get("kept") != ("1" if case["end"] == "refused" else "-"):
+        wrong.append("kept=%s after Return" % line.get("kept"))
+    wants = tag_edit_wants(case)
+    # A cue sheet's titles are the sheet's own, and a provider's field no tag.
+    if name not in ("cue", "provider") and tag_edit_words(line.get("after")) != wants:
+        wrong.append("the metadb has %s, not %s" % (tag_values_text(tag_edit_words(line.get("after"))), tag_values_text(wants)))
+    if wants != case["from"] and wants:
+        shown = tag_edit_word(line.get("shown_after")) or ""
+        if any(value not in shown for value in wants):
+            wrong.append("the row shows %s" % (shown or "nothing"))
+    elif wants != case["from"]:
+        if line.get("shown_after") == line.get("shown"):
+            wrong.append("the row still shows the removed value")
+    elif name != "removed" and line.get("shown_after") != line.get("shown"):
+        wrong.append("the row shows %s, not %s" % (tag_edit_word(line.get("shown_after")), tag_edit_word(line.get("shown"))))
+    due = 1 if name == "changed" else 0
+    if to_int(line.get("popup"), -1) != due:
+        wrong.append("%s messages, %d due" % (line.get("popup"), due))
+    if line.get("console") != "none":
+        wrong.append("the console has %s" % tag_values_text(tag_edit_words(line.get("console"))))
+    return wrong
+
+
+def tag_edit_writer_problems(case, line):
+    if case["style"] != "-":
+        return []
+    step = TAG_EDIT_DIRECT.get(tag_edit_case_name(case))
+    wrong = ["why=%s" % line.get("why")] if line.get("why") != "-" else []
+    if line.get("refused") != ("1" if step is None else "0"):
+        wrong.append("refused=%s" % line.get("refused"))
+    if line.get("step") != (step or "none"):
+        wrong.append("step=%s" % line.get("step"))
+    if step == "write" and line.get("code") != "0":
+        wrong.append("code=%s" % line.get("code"))
+    if to_int(line.get("popup"), -1) != (1 if step == "changed" else 0):
+        wrong.append("%s messages" % line.get("popup"))
+    if step != "write" and line.get("console") != "none":
+        wrong.append("the console has %s" % tag_values_text(tag_edit_words(line.get("console"))))
+    return wrong
+
+
+def tag_edit_file_state(path):
+    """A file as tags-before.json describes one, and its bytes."""
+    with open(path, "rb") as f:
+        data = f.read()
+    stat = os.stat(path)
+    return {"sha256": hashlib.sha256(data).hexdigest(), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns,
+            "mode": stat.st_mode & 0o7777}, data
+
+
+def tag_edit_files(launch, trial, cases):
+    """The files against the fixture: what is wrong with those written, with those not, and with the folders; the evidence for
+    each case; and how many files were read of each kind."""
+    written, untouched, stray, notes, counts = [], [], [], {}, [0, 0]
+    folder = launch.folder
+    try:
+        with open(os.path.join(folder, "tags-before.json"), encoding="utf-8") as f:
+            before = json.load(f)
+        fixture = {}
+        for name, digest in before["fixture"].items():
+            state, data = tag_edit_file_state(os.path.join(trial["fixture"], name))
+            fixture[name] = data
+            if state["sha256"] != digest:
+                stray.append("the fixture's %s has changed" % name)
+        if sorted(os.listdir(trial["fixture"])) != sorted(before["fixture"]):
+            stray.append("the fixture's folder holds something else")
+        due = before["files"]
+        links = {"tags/" + c["file"] for c in cases if c.get("direct") == "link"}
+        found = set()
+        for top in TAG_EDIT_FOLDERS:
+            for at, _, names in os.walk(os.path.join(folder, top)):
+                found |= {os.path.relpath(os.path.join(at, name), folder) for name in names}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        problem = "the files can't be compared: %s" % type(e).__name__
+        return [problem], [problem], [problem], notes, counts
+    stray += ["%s is new" % name for name in sorted(found - set(due) - links)]
+    stray += ["%s is gone" % name for name in sorted((set(due) | links) - found)]
+    by_file = {"tags/" + c["file"]: c for c in cases}
+    for name in sorted(set(due) & found):
+        state, data = tag_edit_file_state(os.path.join(folder, name))
+        case = by_file.get(name)
+        source = os.path.basename(name)
+        original = fixture.get(source, b"")
+        if hashlib.sha256(original).hexdigest() != due[name]["sha256"]:
+            stray.append("%s wasn't the fixture's %s before" % (name, source))
+            continue
+        if case and case["want"] is not None:
+            counts[0] += 1
+            wrong, stored = tag_file_differences(source, original, data, [f for f in (case["field"], case.get("also")) if f],
+                                                 case["want"])
+            if state["mode"] != due[name]["mode"]:
+                wrong.append("its mode is %o, not %o" % (state["mode"], due[name]["mode"]))
+            written += ["%s: %s" % (case["case"], what) for what in wrong]
+            notes[case["case"]] = "; ".join(wrong) or "as asked, in %s" % stored
+        else:
+            counts[1] += 1
+            disk = case.get("disk") if case else None
+            if disk:  # the probe's own change, and nothing on top of it
+                same = data == original.replace(disk[0].encode("utf-8"), disk[1].encode("utf-8"), 1)
+            else:
+                same = state == due[name]
+            if not same:
+                untouched.append("%s: %s" % (case["case"] if case else name, ", ".join(
+                    "%s differs" % key for key in ("sha256", "size", "mtime_ns", "mode") if state[key] != due[name][key]) or
+                    "the probe's change isn't there"))
+            if case:
+                notes[case["case"]] = ("the probe's change alone" if disk else "untouched") if same else "DIFFERS"
+    return written, untouched, stray, notes, counts
+
+
+def tag_edit_checks(launch):
+    trial = tag_edit_trial_of(launch)
+    if trial is None:
+        return [(TE_RAN, False, "no tag_edit trial in %s" % launch.name)], {}
+    plan = tag_edit_plan(launch)
+    cases = [c for c in plan.get("cases", []) if isinstance(c, dict)]
+    lines = {line.get("case"): line for line in launch.tag_edits}
+    end = trial.end_fields
+    missing = [c["case"] for c in cases if c["case"] not in lines]
+    fixture = launch.tag_fixture or {}
+    ran = (bool(cases) and not missing and len(launch.tag_edits) == len(cases) and trial.fields.get("folder") == "ok" and
+           fixture.get("status") == "ok" and end.get("status") == "ok" and end.get("guard_stops") == "0" and
+           end.get("active") == "scratch")
+    checks = [(TE_RAN, ran, "folder %s, files %s; status %s, %d of %d cases, active at the end %s, guard_stops %s%s" % (
+        trial.fields.get("folder", "-"), fixture.get("status", "none"), end.get("status", "none"), len(launch.tag_edits),
+        len(cases), end.get("active", "-"), end.get("guard_stops", "-"), "; missing " + ", ".join(missing) if missing else ""))]
+
+    def judged(what, problems, good):
+        checks.append((what, bool(cases) and not problems, "; ".join(problems) or good))
+
+    judged(TE_PLAN, tag_edit_plan_problems(cases), "%d cases" % len(cases))
+    for what, problems_of, good in ((TE_OPENED, tag_edit_open_problems, "as due in every case"),
+                                    (TE_ENDED, tag_edit_end_problems, "as due in every case"),
+                                    (TE_WRITER, tag_edit_writer_problems, "as due in all %d" % len(TAG_EDIT_DIRECT))):
+        judged(what, ["%s: %s" % (c["case"], p) for c in cases if c["case"] in lines for p in problems_of(c, lines[c["case"]])] +
+               ["%s: no line" % name for name in missing], good)
+    written, untouched, stray, notes, counts = tag_edit_files(launch, plan, cases)
+    judged(TE_WRITTEN, written, "%d files" % counts[0])
+    judged(TE_UNTOUCHED, untouched, "%d files" % counts[1])
+    judged(TE_STRAY, stray, "%d files in all" % sum(counts))
+    done = launch.done
+    checks.append((TE_LAUNCH, done.get("manifest") == "clean" and done.get("volume_bookmarks") == "0",
+                   "manifest %s, volume bookmarks %s, census %s" % (done.get("manifest", "-"), done.get("volume_bookmarks", "-"),
+                                                                    done.get("census", "-"))))
+    return checks, notes
+
+
+def tag_launch(folder):
+    launch = verdict_launch(folder)
+    try:
+        with open(os.path.join(folder, "measure.done"), encoding="utf-8") as f:
+            launch.done = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+    except OSError:
+        launch.done = {}
+    return launch
+
+
+def tag_edit_verdict(folder):
+    """One --tag-edit launch: pass, or fail and which checks."""
+    launch = tag_launch(folder)
+    failed = [what for what, passed, _ in tag_edit_checks(launch)[0] if not passed] + guard_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def tag_edit_lines(launches):
+    """The label report's "Tag editing" section: each launch's checks with what they rest on, and every case."""
+    taken = [l for l in launches if tag_edit_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## Tag editing", "",
+             "One in-place edit a case, each on a generated file of its own (S47, \"Tag editing\" in docs/OPEN_PATH_PROBE.md). "
+             "The verdict is probe_report.py --tag-edit-verdict over the launch's folder. Step and code are the writer's, "
+             "known only where the trial asked it directly.", ""]
+
+    def cell(text):
+        return "-" if text is None else (text or "(empty)").replace("|", "\\|")
+
+    for launch in taken:
+        checks, notes = tag_edit_checks(launch)
+        lines += ["### %s" % launch.describe(), "", "| Check | Result | Evidence |", "|---|---|---|"]
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", cell(evidence)))
+        lines += ["", "| Case | No. | File | Field | Opened from | Shown | Shown after | Metadb after | Step, code | Told | The file |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for line in launch.tag_edits:
+            told = [t for t in (tag_edit_word(line.get("popup_text")) if line.get("popup") != "0" else None,
+                                tag_values_text(tag_edit_words(line.get("console"))) if line.get("console") != "none" else None) if t]
+            lines.append("| %s |" % " | ".join(cell(text) for text in (
+                line.get("case"), line.get("n"), os.path.basename(tag_edit_word(line.get("file")) or "-"), tag_edit_word(line.get("field")),
+                tag_edit_word(line.get("start")) if line.get("opened") == "1" else None, tag_edit_word(line.get("shown")),
+                tag_edit_word(line.get("shown_after")), tag_values_text(tag_edit_words(line.get("after"))),
+                "%s, %s" % (line.get("step"), line.get("code")), " ".join("; ".join(told).split()) or None,
+                notes.get(line.get("case")))))
+        lines.append("")
+    return lines
+
+
+# --- Tag links (S48) ---
+#
+# measure_open_path.sh --tag-links ("Tag links" in docs/OPEN_PATH_PROBE.md): the links of a year, a genre and a BPM, typed
+# genre: and bpm:, and Local's table of these values, on the whole cloned library and a few generated files. The probe judges
+# each case and set against its own reading of the tracks; here is what has to be there, and the files, which it doesn't read.
+
+TL_RAN = "The trial ran every case, nothing ended it early, and it ended on its own playlist"
+TL_TYPED = "bpm:128 typed right after the launch, with no table and with one found the same tracks each time"
+TL_REF = "The reference read every track, and the table's memory was measured"
+TL_SETS = "Each link and typed text finds the reference's tracks, the same ones on both engines"
+TL_FAST = "After a rebuild bpm: waits for no table, its first page in 30 ms"
+TL_CASES = "Each case did what it should"
+TL_FILES = "The two edited files have the wanted values and everything else as before; no other file changed"
+TL_LAUNCH = TE_LAUNCH
+
+TAG_LINKS_PAGE_MS = 30.0  # the plan's target for a key
+TAG_LINKS_STATES = ["launch", "index", "table"]
+TAG_LINKS_SETS = ["year", "genre", "bpm", "typed_bpm", "typed_range", "typed_word", "typed_clause"]
+# Written here a second time on purpose, as tag editing's: the case, and the field it writes.
+TAG_LINKS_CASES = {"hover": None, "hover_mp3": None, "year": None, "held": None, "genre_second": None, "bpm": None, "results": None,
+                   "back": None, "menu": None, "no_values": None, "typed_bpm": None, "typed_range": None, "typed_genre": None,
+                   "edited_genre": "GENRE", "edited_bpm": "BPM"}
+
+
+def tag_links_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "tag_links"), None)
+
+
+def tag_links_of(launch, tag):
+    return [fields for held, fields in launch.tag_links if held == tag]
+
+
+def tag_links_files(launch, cases):
+    """What is wrong with the launch's files, and how many there are."""
+    edits = {"tags/" + c["file"]: (TAG_LINKS_CASES.get(c.get("case")), c.get("want")) for c in cases if c.get("action") == "edit"}
+    wrong = []
+    try:
+        with open(os.path.join(launch.folder, "tags-before.json"), encoding="utf-8") as f:
+            before = json.load(f)["files"]
+        found = {os.path.relpath(os.path.join(at, name), launch.folder)
+                 for top in ("tags", "tags-original") for at, _, names in os.walk(os.path.join(launch.folder, top)) for name in names}
+        wrong += ["%s is new" % name for name in sorted(found - set(before))]
+        wrong += ["%s is gone" % name for name in sorted((set(before) | set(edits)) - found)]
+        for name in sorted(set(before) & found):
+            state, data = tag_edit_file_state(os.path.join(launch.folder, name))
+            field, want = edits.get(name, (None, None))
+            if not field:
+                if state != before[name]:
+                    wrong.append("%s changed" % name)
+                continue
+            base = os.path.basename(name)
+            _, original = tag_edit_file_state(os.path.join(launch.folder, "tags-original", base))
+            wrong += ["%s: %s" % (base, what) for what in tag_file_differences(base, original, data, [field], want)[0]]
+            if state["mode"] != before[name]["mode"]:
+                wrong.append("%s: its mode is %o" % (base, state["mode"]))
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return ["the files can't be compared: %s" % type(e).__name__], 0
+    return wrong, len(before)
+
+
+def tag_links_checks(launch):
+    trial = tag_links_trial_of(launch)
+    if trial is None:
+        return [(TL_RAN, False, "no tag_links trial in %s" % launch.name)]
+    plan = next((t for t in launch.plan.get("trials", []) if isinstance(t, dict) and t.get("kind") == "tag_links"), {})
+    cases = [c for c in plan.get("cases", []) if isinstance(c, dict)]
+    begin, end = trial.fields, trial.end_fields
+    files = (tag_links_of(launch, "files") or [{}])[0]
+    lines = tag_links_of(launch, "case")
+    names = [line.get("case") for line in lines]
+    ran = ([c.get("case") for c in cases] == list(TAG_LINKS_CASES) and names == list(TAG_LINKS_CASES) and
+           all(begin.get(key) == value for key, value in (("folder", "ok"), ("element", "1"), ("mode", "1"), ("engine", "1"))) and
+           files.get("status") == "ok" and end.get("status") == "ok" and end.get("active") == "scratch" and
+           end.get("guard_stops") == "0")
+    checks = [(TL_RAN, ran, "folder %s, files %s, status %s, %d of %d cases, active at the end %s, guard_stops %s" % (
+        begin.get("folder", "-"), files.get("status", "none"), end.get("status", "none"), len(lines), len(TAG_LINKS_CASES),
+        end.get("active", "-"), end.get("guard_stops", "-")))]
+
+    typing = tag_links_of(launch, "typing")
+    hits = [line.get("hits") for line in typing]
+    checks.append((TL_TYPED, [line.get("state") for line in typing] == TAG_LINKS_STATES and
+                   all(line.get("ok") == "1" for line in typing) and len(set(hits)) == 1 and to_int(hits[0], 0) > 0,
+                   "hits " + (", ".join("%s %s" % (line.get("state"), line.get("hits")) for line in typing) or "none")))
+    ref, memory = (tag_links_of(launch, "ref") or [{}])[0], (tag_links_of(launch, "memory") or [{}])[0]
+    checks.append((TL_REF, ref.get("ok") == "1" and to_int(ref.get("n"), 0) > 0 and memory.get("ok") == "1",
+                   "%s tracks, reference ok %s, memory ok %s" % (ref.get("n", "no"), ref.get("ok", "-"), memory.get("ok", "-"))))
+
+    sets = tag_links_of(launch, "set")
+    wrong = ["%s, %s: %s tracks of %s, same as own %s" % (line.get("what"), line.get("engine"), line.get("count"), line.get("want"),
+                                                          line.get("same_as_own"))
+             for line in sets if line.get("ok") != "1"]
+    due = [(engine, what) for engine in ("own", "core") for what in TAG_LINKS_SETS]
+    if [(line.get("engine"), line.get("what")) for line in sets] != due:
+        wrong.append("%d sets, not the %d due" % (len(sets), len(due)))
+    checks.append((TL_SETS, not wrong, "; ".join(wrong) or "%d sets" % len(sets)))
+
+    rebuilt = (tag_links_of(launch, "rebuilt") or [{}])[0]
+    page = to_float(rebuilt.get("page_ms"))
+    checks.append((TL_FAST, rebuilt.get("ok") == "1" and page is not None and 0 <= page <= TAG_LINKS_PAGE_MS,
+                   "page after %s ms, passes %s before the rebuild, %s after it, %s after the search, %s of %s tracks" % tuple(
+                       rebuilt.get(key, "-") for key in ("page_ms", "passes_before", "passes_at", "passes_after", "hits", "want"))))
+    failed = ["%s: %s" % (line.get("case"), " ".join("%s=%s" % pair for pair in line.items() if pair[0] not in ("index", "case", "ok")))
+              for line in lines if line.get("ok") != "1"]
+    checks.append((TL_CASES, bool(lines) and not failed, "; ".join(failed) or "%d cases" % len(lines)))
+    wrong, count = tag_links_files(launch, cases)
+    checks.append((TL_FILES, bool(cases) and not wrong, "; ".join(wrong) or "%d files, the originals among them" % count))
+    done = launch.done
+    checks.append((TL_LAUNCH, done.get("manifest") == "clean" and done.get("volume_bookmarks") == "0",
+                   "manifest %s, volume bookmarks %s" % (done.get("manifest", "-"), done.get("volume_bookmarks", "-"))))
+    return checks
+
+
+def tag_links_verdict(folder):
+    """One --tag-links launch: pass, or fail and which checks."""
+    launch = tag_launch(folder)
+    failed = [what for what, passed, _ in tag_links_checks(launch) if not passed] + guard_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def tag_links_lines(launches):
+    """The label report's "Tag links" section: each launch's checks, then its numbers, which nothing judges but the page."""
+    taken = [l for l in launches if tag_links_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## Tag links", "",
+             "The year, genre and BPM links, typed genre: and bpm:, and Local's table of these values (S48, \"Tag links\" in "
+             "docs/OPEN_PATH_PROBE.md). The verdict is probe_report.py --tag-links-verdict over the launch's folder. Times are "
+             "in ms; -1 is none.", ""]
+
+    def table(launch, tag, columns):
+        rows = tag_links_of(launch, tag)
+        if not rows:
+            return []
+        out = ["", "| %s |" % " | ".join(columns), "|%s" % ("---|" * len(columns))]
+        return out + ["| %s |" % " | ".join(row.get(c, "-").replace("|", "\\|") for c in columns) for row in rows]
+
+    for launch in taken:
+        lines += ["### %s" % launch.describe(), "", "| Check | Result | Evidence |", "|---|---|---|"]
+        for what, passed, evidence in tag_links_checks(launch):
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence.replace("|", "\\|")))
+        typing = {line.get("state"): line for line in tag_links_of(launch, "typing")}
+        if "launch" in typing:
+            first = typing["launch"]
+            lines += ["", "bpm:128 typed at %s ms a key right after the launch: the first results %s ms after \"bpm:1\", those of the "
+                      "whole text %s ms after its last key; %s of %s keys' searches ended with no results." % tuple(
+                          first.get(key, "-") for key in ("gap_ms", "first_ms", "last_ms", "ended", "keys"))]
+        lines += table(launch, "typing", ["state", "keys", "searches", "ended", "waits", "first_ms", "last_ms", "hits", "passes",
+                                          "facets_ms", "own_ms", "snap_ms"])
+        lines += table(launch, "ref", ["n", "library", "second_forms", "ms", "years", "bpms", "genres", "several"])
+        lines += table(launch, "memory", ["n", "rows_bytes", "table_bytes", "map_bytes", "make_ms"])
+        lines += table(launch, "set", ["engine", "what", "of", "ok", "count", "want", "ms", "tag_ms", "facets_ms"])
+        lines += table(launch, "rebuilt", ["ok", "rebuild_ms", "page_ms", "done_ms", "facets_ms"])
+        lines.append("")
+    return lines
+
+
+# --- The configStore notify check (A0) ---
+#
+# probe_sandbox.sh launch <name> --trials notify_check ("configStore notify check (A0)" in docs/OPEN_PATH_PROBE.md): the
+# probe's own key written through configStore on main, with a notify from addNotify on it, and each write's callbacks
+# counted. The answers settle A.6's change signal (docs/design/2026-12-18-display-profiles-and-file-info.md) before A1
+# freezes the contract: with no notify for a set, the header adds kKindsChangedNotification.
+
+NOTIFY_CHECK_KEY = "jl.probe.notify_check"
+# Each write in the probe's order (OpenPathProbe.mm, kNotifyCheckSteps): its field in the line, and what it wrote.
+NOTIFY_CHECK_STEPS = (
+    ("set", 'set "a", the first set'),
+    ("change", 'set "b", a changed value'),
+    ("empty", 'set "", the empty string'),
+    ("after_empty", 'set "c" after the empty string'),
+    ("delete", "delete"),
+)
+# The four the design asks about.
+NOTIFY_CHECK_ANSWERS = (("set", "A first set"), ("change", "A changed value"), ("empty", "An empty-string set"),
+                        ("delete", "A delete"))
+# The writes a kinds writer makes (A.6: the whole text, or "" for no marks). It never deletes.
+NOTIFY_CHECK_WRITER = ("set", "change", "empty", "after_empty")
+NOTIFY_CHECK_THREADS = {"main": "the main thread", "other": "another thread, never main",
+                        "mixed": "the main thread for some, another thread for others", "none": "none, no callback came"}
+
+
+def notify_check_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "notify_check"), None)
+
+
+def notify_check_steps(record):
+    """Each write as (field, what it wrote, its callbacks within two main-queue hops, those inside the call among them, the
+    late ones in the 250 ms after the hops); None where the line has no number, a write that didn't run."""
+    sync = (record.get("sync") or "").split(",")
+    late = (record.get("late") or "").split(",")
+    rows = []
+    for i, (field, what) in enumerate(NOTIFY_CHECK_STEPS):
+        rows.append((field, what, to_int(record.get(field)), to_int(sync[i]) if i < len(sync) else None,
+                     to_int(late[i]) if i < len(late) else None))
+    return rows
+
+
+def notify_check_word(fired, late):
+    """yes: a callback within two main-queue hops; late: only in the 250 ms after them; no: none; not run."""
+    if fired is None:
+        return "not run"
+    if fired > 0:
+        return "yes"
+    return "late" if late else "no"
+
+
+def notify_check_problems(launch):
+    """Why the answers can't stand as they are: [] when the check finished clean."""
+    record = launch.notify_check
+    if record is None:
+        return ["no \"# notify_check\" line: the trial didn't run, or the probe build is older than it"]
+    trial = notify_check_trial_of(launch)
+    problems = []
+    if record.get("status") != "ok":
+        problems.append("the check ended %s at %s" % (record.get("status", "-"), record.get("where", "-")))
+    if trial is not None and trial.fields.get("on_main") != "1":
+        problems.append("the writes weren't made on the main thread")
+    if record.get("readback", "-") != "ok":
+        problems.append("a write didn't read back as written: %s" % record.get("readback", "-"))
+    if record.get("left") == "1":
+        problems.append("the key was still there after its delete; the clean-up deleted it")
+    if record.get("gone") != "1":
+        problems.append("the key %s is still in the run copy's store" % NOTIFY_CHECK_KEY)
+    if record.get("released") != "1":
+        problems.append("the notify wasn't released")
+    if launch.guard_stops:
+        problems.append("the playback guard stopped playback in the sandbox (K2)")
+    return problems
+
+
+def notify_check_report(folder):
+    """One notify_check launch's answers as markdown, and whether the check finished clean."""
+    launch = verdict_launch(folder)
+    record = launch.notify_check
+    problems = notify_check_problems(launch)
+    lines = ["## configStore notify in process (A0)", "",
+             "Launch %s: `%s` written through configStore on the main thread, outside the probe's overlay, with a notify "
+             "from addNotify on it (\"configStore notify check (A0)\" in docs/OPEN_PATH_PROBE.md)." % (
+                 launch.name, NOTIFY_CHECK_KEY), ""]
+    if record is None:
+        lines += ["No answer: %s." % problems[0]]
+        return "\n".join(lines) + "\n", False
+    rows = notify_check_steps(record)
+    words = {field: notify_check_word(fired, late) for field, _, fired, _, late in rows}
+    lines += ["| Write | Notified | Callbacks within two hops | Inside the call | Late, in the 250 ms after |",
+              "|---|---|---|---|---|"]
+    for field, what, fired, sync, late in rows:
+        lines.append("| %s | %s | %s | %s | %s |" % (what, words[field], *("-" if v is None else v for v in (fired, sync, late))))
+    thread = record.get("thread", "-")
+    lines += ["", "Answers:", ""]
+    lines += ["- %s notifies: %s." % (name, words[field]) for field, name in NOTIFY_CHECK_ANSWERS]
+    lines += ["- The callback's thread: %s." % NOTIFY_CHECK_THREADS.get(thread, thread), ""]
+    lines.append("set \"\" read back as %s. Callbacks in all: %s (main %s, other %s); in the 2 s after the last write's window: "
+                 "%s." % (record.get("empty_reads", "-"), record.get("callbacks", "-"), record.get("on_main", "-"),
+                          record.get("off_main", "-"), record.get("tail", "-")))
+    if (to_int(record.get("tail"), 0) or 0) > 0:
+        lines.append("A callback came later than 250 ms after its write, so a \"no\" above may be a late one.")
+    if record.get("pre") == "1":
+        lines.append("The key was there from an earlier launch, and was deleted before the notify went on.")
+    lines.append("")
+    if problems:
+        lines.append("A.6's change signal: no answer, as the check didn't finish clean:")
+        lines += ["- %s." % problem for problem in problems]
+    else:
+        silent = [field for field in NOTIFY_CHECK_WRITER if words[field] == "no"]
+        slow = [field for field in NOTIFY_CHECK_WRITER if words[field] == "late"]
+        if silent:
+            lines.append("A.6's change signal: kKindsChangedNotification is needed, as a set fired no notify (%s)."
+                         % ", ".join(silent))
+        elif slow:
+            lines.append("A.6's change signal: the notify is enough, every set fired one, but %s only after two main-queue "
+                         "hops." % ", ".join(slow))
+        else:
+            lines.append("A.6's change signal: the notify is enough, every set fired one within two main-queue hops; "
+                         "kKindsChangedNotification isn't needed.")
+    return "\n".join(lines) + "\n", not problems
+
+
 def main():
     parser = argparse.ArgumentParser(description="The open-path timing table.")
     parser.add_argument("out", nargs="?", help="the folder holding the launches' folders")
@@ -10857,7 +15782,7 @@ def main():
     parser.add_argument("--census-verdict", metavar="FOLDER", help="prints one launch's profile census: untouched, changed or "
                         "incomplete, and what")
     parser.add_argument("--router-verdict", metavar="FOLDER", help="prints what one --router launch came to (W12; from W15 either "
-                        "of its two, the second with role-pair.txt's panels): pass, or fail and which")
+                        "of its two, the second with role-trio.txt's panels): pass, or fail and which")
     parser.add_argument("--roles-verdict", metavar="FOLDER", nargs="+", help="prints what a --roles set of launches came to "
                         "(W13, W14), part 1's folder, part 2's, then launch 3's: pass, or fail and which")
     parser.add_argument("--role-panels-verdict", metavar="FOLDER", help="prints what one role layout's panels launch came to "
@@ -10880,6 +15805,37 @@ def main():
                         "(p9s-design S7, C9): pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--fields-verdict", metavar="FOLDER", help="prints what one --fields launch came to (P9S-F): pass, "
                         "or fail and which checks, correctness only; exits 2 on a fail")
+    parser.add_argument("--search-report", metavar="FOLDER", nargs="+", help="prints the search census and keystroke "
+                        "cost (U1-0) over a --search run's launches, the OS-cold and the app-cold, as markdown with its exit "
+                        "verdicts; exits 2 if a launch didn't settle or its search trial didn't end ok")
+    parser.add_argument("--search-host-verdict", metavar="FOLDER", help="prints what one --search-host launch came to "
+                        "(U1-4): pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--search-host-report", metavar="FOLDER", help="prints one --search-host launch's checks and "
+                        "numbers (U1-4) as markdown; exits 2 if a check failed")
+    parser.add_argument("--search-flow-verdict", metavar="FOLDER", help="prints what one --search-flow launch came to "
+                        "(U2-1): pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--search-flow-report", metavar="FOLDER", help="prints one --search-flow launch's checks and "
+                        "numbers (U2-1) as markdown; exits 2 if a check failed")
+    parser.add_argument("--search-flow-recur", metavar="FOLDER", nargs=2, help="prints whether a pick the sections rule "
+                        "forgave (over 16 ms by the clock, under it in CPU and waits) was forgiven in both of two runs' "
+                        "launches of the same row (U3-2 P1): pass, or fail and which picks; exits 2 on a fail")
+    parser.add_argument("--search-stream-verdict", metavar="FOLDER", help="prints what one --search-stream launch came to "
+                        "(U3-2): pass, with a pass over the CPU rule noted, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--search-stream-report", metavar="FOLDER", help="prints one --search-stream launch's checks and "
+                        "numbers (U3-2) as markdown; exits 2 if a check failed")
+    parser.add_argument("--notify-check", metavar="FOLDER", help="prints what one notify_check launch found (A0): whether "
+                        "an in-process configStore write fires addNotify, by write, and on which thread; exits 2 if the "
+                        "check didn't finish clean")
+    parser.add_argument("--kinds-verdict", metavar="FOLDER", nargs=2, help="prints what a --kinds pair came to (A2a), the "
+                        "main launch's folder and the search launch's: pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--fileinfo-verdict", metavar="FOLDER", help="prints what one --fileinfo launch came to (B1): "
+                        "pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--tag-edit-verdict", metavar="FOLDER", help="prints what one --tag-edit launch came to (S47), its "
+                        "files read too: pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--tag-links-verdict", metavar="FOLDER", help="prints what one --tag-links launch came to (S48), its "
+                        "files read too: pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--search-offmain", metavar="FOLDER", help="with --search-report: the off-main launch's folder, "
+                        "what it came to (add_tracks off main: ok, or the step it crashed in) an answer either way")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
                         "(P9-5), launch 1's folder and launch 2's: pass, or fail and which checks")
     parser.add_argument("--sort-verdict", metavar="FOLDER", help="prints what one --sort launch came to (P9-7): pass, or "
@@ -10945,6 +15901,105 @@ def main():
         verdict = fields_verdict(args.fields_verdict)
         print(verdict)
         if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.search_host_verdict or args.search_host_report:
+        folder = args.search_host_verdict or args.search_host_report
+        if not os.path.isdir(folder):
+            sys.exit("no such folder: " + folder)
+        verdict = search_host_verdict(folder)
+        if args.search_host_report:
+            sys.stdout.write(search_host_report(folder))
+        else:
+            print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.search_flow_verdict or args.search_flow_report:
+        folder = args.search_flow_verdict or args.search_flow_report
+        if not os.path.isdir(folder):
+            sys.exit("no such folder: " + folder)
+        verdict = search_flow_verdict(folder)
+        if args.search_flow_report:
+            sys.stdout.write(search_flow_report(folder))
+        else:
+            print(verdict)
+        if verdict.startswith("fail"):
+            sys.exit(2)
+        return
+    if args.search_stream_verdict or args.search_stream_report:
+        folder = args.search_stream_verdict or args.search_stream_report
+        if not os.path.isdir(folder):
+            sys.exit("no such folder: " + folder)
+        verdict = search_stream_verdict(folder)
+        if args.search_stream_report:
+            sys.stdout.write(search_stream_report(folder))
+        else:
+            print(verdict)
+        if verdict.startswith("fail"):
+            sys.exit(2)
+        return
+    if args.search_flow_recur:
+        for folder in args.search_flow_recur:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        verdict = search_flow_recur(*args.search_flow_recur)
+        print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.notify_check:
+        if not os.path.isdir(args.notify_check):
+            sys.exit("no such folder: " + args.notify_check)
+        text, ok = notify_check_report(args.notify_check)
+        sys.stdout.write(text)
+        if not ok:
+            sys.exit(2)
+        return
+    if args.kinds_verdict:
+        for folder in args.kinds_verdict:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        verdict = kinds_verdict(*args.kinds_verdict)
+        print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.fileinfo_verdict:
+        if not os.path.isdir(args.fileinfo_verdict):
+            sys.exit("no such folder: " + args.fileinfo_verdict)
+        verdict = fileinfo_verdict(args.fileinfo_verdict)
+        print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.tag_edit_verdict:
+        if not os.path.isdir(args.tag_edit_verdict):
+            sys.exit("no such folder: " + args.tag_edit_verdict)
+        verdict = tag_edit_verdict(args.tag_edit_verdict)
+        print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.tag_links_verdict:
+        if not os.path.isdir(args.tag_links_verdict):
+            sys.exit("no such folder: " + args.tag_links_verdict)
+        verdict = tag_links_verdict(args.tag_links_verdict)
+        print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.search_offmain and not args.search_report:
+        sys.exit("--search-offmain goes with --search-report")
+    if args.search_report:
+        for folder in args.search_report:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        if args.search_offmain and not os.path.isdir(args.search_offmain):
+            sys.exit("no such folder: " + args.search_offmain)
+        text, ok = search_report(args.search_report, args.search_offmain)
+        sys.stdout.write(text)
+        if not ok:
             sys.exit(2)
         return
     if args.group_pattern_verdict:

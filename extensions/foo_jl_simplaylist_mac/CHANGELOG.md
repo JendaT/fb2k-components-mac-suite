@@ -2,6 +2,64 @@
 
 All notable changes to SimPlaylist will be documented in this file.
 
+## [Unreleased]
+
+Unified search, first cut. Untested in the app: these entries wait for a hands-on check.
+
+### Added
+- **Search element (`jl_search`)**: A search field over an embedded Browser; typing shows match counts per source, Return shows the results in the Browser.
+- **Browsing and Search card**: Preferences > Behavior turns Browsing on or off, picks the search engine (SimPlaylist's own faster index by default, or foobar2000's) and copies the Search, Browser and Now Playing panel lines.
+- **Turn On prompt**: Return in the search field with Browsing off explains what Browsing adds and offers to turn it on.
+- **Cmd+F**: Finds in the panel's playlist: matches are highlighted with "n of m", Return or Cmd+G goes to the next, Esc selects the current one. Replaces foobar2000's search dialog, which stays in its menu.
+- **Cmd+Shift+F**: Goes to the window's search field, asking JL Shell for its Browser page if needed; otherwise runs foobar2000's search.
+- **Search view style**: The Browser in the search view can have its own display style, set by List/Rows/Grid icons in the search strip, the Display Style menu or Preferences; it follows Playlists' style until changed.
+- **Linked playlist style**: Playlists that Playlist Organizer links to Traktor or TIDAL get their own display style (Rows by default), set from the Display Style menu or Preferences; takes effect once Playlist Organizer marks linked playlists.
+- **File Info panel (`jl_fileinfo`)**: Every tag, the technical details and the location of the selected track, or the playing one when nothing is selected; copy any value, Show in Finder. Add it to any layout with Preferences' **Copy File Info Panel Line**.
+- **Album and artist links**: With Browsing on and a Search panel in the layout, a click on an Artist or Album text shows that artist or album in the Browser; a double-click still plays.
+- **Go to Album, Go to Artist**: First in the track menu, in Grid too, for the track you clicked.
+- **Rows columns**: Rows shows columns of your choice right of the title and artist; Duration alone until you change them.
+- **Columns page**: Preferences has List's columns, Rows' columns and your custom columns on one page; check, drag to reorder, set Rows' widths.
+- **Edit tags in the list**: Click the text of the only selected track in List or Rows to change its tag; Return or a click elsewhere saves, Esc cancels.
+- **Link clicks**: Preferences > Behavior chooses whether a click on a linked tag opens it or edits the tag; Option-click does the other.
+- **Date, genre and BPM links**: A click shows that year, genre or whole-number BPM in the Browser; also in the track menu under Go to.
+- **Genre column**: In List's and Rows' columns, off by default.
+- **Search by genre and BPM**: Type genre:house, bpm:128 or bpm:125-130 in the search field.
+
+- **Source list by keyboard**: Down and Up in the search field go through the sources and on to the tracks, Tab goes straight to them, and Up on the Browser's first track returns to the field.
+- **Switch sources by keyboard**: With several sources, Right and Left at the end of the search text choose the one Return shows, in the results jump between them, and in the Browser (List and Rows) show the other one's results.
+- **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.
+
+### Changed
+- **Search source**: A new search starts at the first source again; the chosen source is drawn stronger, and a click on its line shows its results.
+- **Save as Playlist**: The Browser's and Now Playing's Save button says what it does.
+- **Browsing**: Can be turned on again; role panels offer Turn On, which opens Preferences.
+- **Show in Browser**: Offered, and Option+Return shows, only while a Browser panel is visible; otherwise Option+Return beeps.
+- **Panel lines**: A (?) explains the Search, Browser, Now Playing and File Info panels and how to add one.
+- **Browser**: Large Shows spend less time on the main thread updating the Browser panel.
+- **Large searches**: Return shows every match in the Browser; the 50,000-track cap is gone.
+- **Query syntax**: With SimPlaylist's engine, a query in foobar2000's syntax searches 150 ms after the last key instead of at every key.
+- **Search counts**: Typing also counts Local's albums and artists ("12 albums, 7+ artists"), grouped from the first 2,000 matches; "+" means there may be more.
+- **Search results**: While you type, the first tracks, albums and artists show over the Browser with a Show all row; Down moves into them.
+- **Result rows**: Return plays a track's section from it, or shows an album or artist in the Browser; Option+Return shows, Q queues.
+- **Result drags**: A track row drags into playlists or Finder as a copy (Playlist Organizer untested).
+- **Search source order**: Local first, then TIDAL, Mixcloud and SoundCloud, then any others by name.
+- **Mixes in search results**: A source with mixes and no tracks gets a Show all row, and a mix that plays as a track can be dragged.
+- **Split Local results (test)**: The search strip's right-click menu can split Local into Library and Only in Playlists (tracks your playlists hold that aren't in the library), each with its own count and Return; off by default.
+- **Browser keeps its tracks**: With Browsing on, Delete, Remove and drags take no track out of the Browser; a drag between it and a playlist copies.
+- **Back to the results**: Backspace in the Browser brings the search results back, with the focus on the row or field the Show came from.
+- **Return again**: Showing a search result the Browser already holds only moves focus there; the Browser isn't rewritten and no undo step is added.
+- **Fill the Browser as you type**: Optional search mode, from the search strip's right-click menu or Preferences; matches go to the Browser 0.3 s after the last key, up to 15,000 tracks. Preview while typing stays the default.
+- **Search settings**: The search mode and Split Local Results (Test) are also in Preferences, and the strip's menu opens anywhere on the strip.
+- **Behavior page**: Playback, library, Finder and search settings moved from SimPlaylist's page to their own page.
+- **Custom Columns**: A name or pattern is saved when you leave its field, not only on Return.
+
+### Fixed
+- **Key column**: Shows the key of MP3 and AIFF files too, which was missing; saved Key columns are updated.
+- **Search duplicates**: A track whose path reaches the library and a playlist in two Unicode forms (as SMB shares list accented names) shows once.
+- **Signing in while searching**: When a search finds its source signed out, signing in runs it again without typing.
+- **Sign In and Set Up buttons**: Not shown for a search source that has no settings to open.
+- **Column resizing**: In JL Shell, the divider right of the column that fills the width (usually Title) can be dragged; it resizes the next column.
+
 ## [2.0.1] - 2026-12-16
 
 A refined look for List, Rows and Grid, and Glass background adds soft highlights. The new look applies to every panel, with no switch back to 2.0.0's.

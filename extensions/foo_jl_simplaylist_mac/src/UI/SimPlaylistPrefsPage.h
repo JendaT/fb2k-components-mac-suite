@@ -4,14 +4,18 @@
 //
 //  The Preferences pages laid out in cards (p9-design P9-4, P9-D6, P9-D7): columns of 302 pt cards on a flipped page, as
 //  Waveform Seekbar's preferences lay theirs out, with UI/SimPlaylistPrefsCards' helpers. SimPlaylist's page shows two,
-//  three or four columns as the pane's width allows (P10-2, D339), 660, 978 or 1296 pt wide; Custom Columns stays 660.
+//  three or four columns as the pane's width allows (P10-2, D339), 660, 978 or 1296 pt wide; the pages under it, Behavior,
+//  Columns and Custom Columns, stay 660. SimPlaylist's page holds what the list looks like, Behavior what it does (S47).
 //  Each setting is a heading above its control. The words are Core/PrefsText.h's.
 //
 //  +buildInto:target: lays out SimPlaylist's page and returns its controls; the SDK controller
 //  (UI/SimPlaylistPreferences.mm) keeps loading, saving and the handlers. Every control of Core/PrefsControls.h carries
 //  its row's id as its identifier, so the unit tests and the probe's prefs trial find it by that id; the pattern fields,
-//  the buttons and the Layout Lines pop-up carry ids of their own (SimPlaylistPrefs...Id below). +buildCustomColumnsInto:target:
-//  lays out the Custom Columns page in the same frame: one full-width card around the table.
+//  the buttons and the Layout Lines pop-up carry ids of their own (SimPlaylistPrefs...Id below). +buildBehaviorInto:target:
+//  lays out the Behavior page with the same controls class, holding only that page's controls; its SDK controller is
+//  UI/SimPlaylistBehaviorPreferences.mm. +buildCustomColumnsInto:target: lays out the Custom Columns page in the same
+//  frame: one full-width card around the table. +buildColumnsInto:target: lays out the Columns page (K3): that card with a lower
+//  table, and under it List Columns and Rows Columns side by side.
 //
 //  Grouping holds, under the header pattern, "Use different pattern for the group" (P9-6, after PR #26 by Scannou): its
 //  box with a (?), its field indented under it with a preview or typo line, and a warning, always shown, that the right fix
@@ -25,20 +29,23 @@
 //  JL Shell move by the difference (moved, never rebuilt, as a change of column count moves them), so a field being
 //  edited keeps its editor. A whole note runs to six lines, which every pattern field would otherwise keep empty.
 //
-//  Reading order. The six column cards are built in this order, and within a column they stack in it, kCardGap apart:
-//  Grouping, Display Style (the style with Rows' and Grid's options, then Group headers, Column header and Panel), Track
-//  Lines, Behavior (Playback, Library, Finder, Troubleshooting), Album Art, Layout Lines. Which column holds which is a
-//  fixed table (P10-D2), so a reworded hint never reshuffles them, and Grouping stays top left, so its three fields never
-//  move:
-//    2 columns: Grouping, Display Style | Track Lines, Behavior, Album Art, Layout Lines
-//    3 columns: Grouping, Album Art, Layout Lines | Display Style | Track Lines, Behavior
-//    4 columns: Grouping, Album Art | Display Style | Track Lines, Layout Lines | Behavior
+//  Reading order. SimPlaylist's five column cards are built in this order, and within a column they stack in it, kCardGap
+//  apart: Grouping, Display Style (the style, the linked playlists' and the search view's (A2b), Rows' and Grid's options,
+//  then Group headers, Column header and Panel), Track Lines, Album Art, Layout Lines. Which column holds which is a fixed
+//  table (P10-D2), so a reworded hint never reshuffles them, and Grouping stays top left, so its three fields never move:
+//    2 columns: Grouping, Track Lines, Album Art, Layout Lines | Display Style
+//    3 columns: Grouping, Album Art, Layout Lines | Display Style | Track Lines
+//    4 columns: Grouping, Album Art | Display Style | Track Lines | Layout Lines
 //  Try JL Shell (P9-10) is the last card at every count: 620 wide at the left, kCardGap under the lowest column (P10-D4).
 //  The page is as tall as its bottom plus kMargin.
 //  Display Style took in what was the Headers and Groups card (P10-1, D339), whose group header settings only List reads.
 //  The page dims settings the selected style doesn't use. Changing styles keeps
 //  the controls in place and preserves pending edits and saves.
 //  (P9-D6).
+//
+//  The Behavior page has two cards side by side, at every pane width: Behavior (Playback, Clicks, Library, Finder,
+//  Troubleshooting) | Browsing and Search (S20, U2-2: the Browsing checkbox, the search engine, the search mode and
+//  Local's split, the panel lines). No Try JL Shell: it ends under the taller card.
 //
 //  The column count (P10-D1, Core-free in SimPlaylistPrefsCards.h's columnsForWidth): from the scroll view's frame width
 //  less a legacy vertical scroller's (read from AppKit: 17 pt on macOS 27), whatever scroller style shows, so the page's
@@ -81,6 +88,7 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include "../Core/DisplayStyleOptions.h"
 #include "../Core/ShellTrialCard.h"
 
 @class SimPlaylistShellPreviewButton;
@@ -98,8 +106,15 @@ extern NSString *const SimPlaylistPrefsClearArtCacheId;          // [Clear]
 extern NSString *const SimPlaylistPrefsWelcomeSheetId;           // [Welcome Sheet…]
 extern NSString *const SimPlaylistPrefsLayoutLinePlaylistId;     // Layout Lines' playlist pop-up
 extern NSString *const SimPlaylistPrefsCopyLineId;               // [Copy Line]
+extern NSString *const SimPlaylistPrefsBrowsingId;               // Browsing and Search's checkbox (jl.browsing.enabled)
+extern NSString *const SimPlaylistPrefsCopySearchLineId;         // [Copy Search Panel Line]
+extern NSString *const SimPlaylistPrefsCopyBrowserLineId;        // [Copy Browser Panel Line]
+extern NSString *const SimPlaylistPrefsCopyNowPlayingLineId;     // [Copy Now Playing Panel Line]
+extern NSString *const SimPlaylistPrefsCopyFileInfoLineId;       // [Copy File Info Panel Line]
 extern NSString *const SimPlaylistPrefsCustomColumnsTableId;     // the Custom Columns table
 extern NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId;  // its +/- control
+extern NSString *const SimPlaylistPrefsListColumnsTableId;       // the Columns page's table of List's columns
+extern NSString *const SimPlaylistPrefsRowsColumnsTableId;       // and of Rows'
 extern NSString *const SimPlaylistPrefsShellGateId;              // Try JL Shell's install gate, as given
 extern NSString *const SimPlaylistPrefsShellSwitchId;            // [Switch to JL Shell…]
 extern NSString *const SimPlaylistPrefsShellBackId;              // [Back to My Layout…]
@@ -121,7 +136,8 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)refreshInWindow;
 @end
 
-// The actions SimPlaylist's page sends its target: SimPlaylistPreferencesController's handlers.
+// The actions SimPlaylist's page sends its target: SimPlaylistPreferencesController's handlers. What the Behavior page
+// sends is SimPlaylistBehaviorPageActions.
 @protocol SimPlaylistPrefsPageActions <NSObject>
 - (void)showComponentInfo:(NSButton *)sender;
 - (void)presetChanged:(id)sender;
@@ -137,6 +153,8 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)albumArtSizeChanged:(id)sender;
 - (void)clearArtCache:(id)sender;
 - (void)displayStyleChanged:(id)sender;
+- (void)linkedDisplayStyleChanged:(id)sender;
+- (void)searchDisplayStyleChanged:(id)sender;
 - (void)rowsGroupHeadersChanged:(id)sender;
 - (void)gridTileSizeChanged:(id)sender;
 - (void)glassBackgroundChanged:(id)sender;
@@ -146,12 +164,6 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)nowPlayingShadingChanged:(id)sender;
 - (void)dimParenthesesChanged:(id)sender;
 - (void)queueDisplayStyleChanged:(id)sender;
-- (void)preserveQueueChanged:(id)sender;
-- (void)keepPlayingPlaylistChanged:(id)sender;
-- (void)sortLibrarySelectionChanged:(id)sender;
-- (void)finderOpenBehaviorChanged:(id)sender;
-- (void)dragToFinderMoveChanged:(id)sender;
-- (void)debugRenderingChanged:(id)sender;
 - (void)copyLayoutLine:(id)sender;
 // Try JL Shell's buttons
 - (void)switchToShell:(id)sender;
@@ -163,7 +175,30 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)replacePatternTypo:(id)sender;
 @end
 
-// The actions the Custom Columns page sends its target: SimPlaylistCustomColumnsController's.
+// The actions the Behavior page sends its target: SimPlaylistBehaviorPreferencesController's handlers.
+@protocol SimPlaylistBehaviorPageActions <NSObject>
+- (void)showComponentInfo:(NSButton *)sender;
+- (void)preserveQueueChanged:(id)sender;
+- (void)keepPlayingPlaylistChanged:(id)sender;
+- (void)linkClickChanged:(id)sender;
+- (void)sortLibrarySelectionChanged:(id)sender;
+- (void)finderOpenBehaviorChanged:(id)sender;
+- (void)dragToFinderMoveChanged:(id)sender;
+- (void)debugRenderingChanged:(id)sender;
+// Browsing and Search (U2-2)
+- (void)browsingChanged:(id)sender;
+- (void)searchEngineChanged:(id)sender;
+- (void)searchModeChanged:(id)sender;
+- (void)searchSplitLocalChanged:(id)sender;
+- (void)copySearchPanelLine:(id)sender;
+- (void)copyBrowserPanelLine:(id)sender;
+- (void)copyNowPlayingPanelLine:(id)sender;
+- (void)copyFileInfoPanelLine:(id)sender;
+// The library sort pattern's note row's button, as above.
+- (void)replacePatternTypo:(id)sender;
+@end
+
+// The actions the Custom Columns and Columns pages send their target: SimPlaylistColumnsPage's.
 @protocol SimPlaylistCustomColumnsPageActions <NSObject>
 - (void)showComponentInfo:(NSButton *)sender;
 - (void)addRemoveClicked:(NSSegmentedControl *)sender;
@@ -202,14 +237,15 @@ typedef struct {
 @property (nonatomic, readonly) BOOL showsReplaceButton;
 @end
 
-// SimPlaylist's page, as laid out: every control, the cards and (?) buttons, and the page's height.
+// SimPlaylist's page or the Behavior page, as laid out: every control, the cards and (?) buttons, and the page's height.
+// The other page's controls are nil: Core/PrefsControls.h's page says which page a row is on.
 @interface SimPlaylistPrefsControls : NSObject
 
 @property (nonatomic, readonly) NSView *page;
-@property (nonatomic, readonly) CGFloat pageHeight;  // Try JL Shell's bottom plus kMargin
-@property (nonatomic, readonly) NSInteger columns;   // 2 to 4
+@property (nonatomic, readonly) CGFloat pageHeight;  // its lowest card's bottom plus kMargin
+@property (nonatomic, readonly) NSInteger columns;   // 2 to 4; always 2 on Behavior
 @property (nonatomic, readonly) NSArray<NSNumber *> *columnBottoms;  // each column's last card's bottom, left to right
-@property (nonatomic, readonly) NSArray<NSBox *> *cards;  // the six column cards in build order, then Try JL Shell
+@property (nonatomic, readonly) NSArray<NSBox *> *cards;  // the column cards in build order, then Try JL Shell
 // Each column card's views on the page, its box included, in the page's order: what -showColumns: moves together.
 @property (nonatomic, readonly) NSArray<NSArray<NSView *> *> *cardViews;
 @property (nonatomic, readonly) NSArray<NSButton *> *helpButtons;
@@ -232,6 +268,9 @@ typedef struct {
 @property (nonatomic, readonly) NSButton *hideSingleSubgroupCheckbox;
 // Display Style: the style and its options
 @property (nonatomic, readonly) NSPopUpButton *displayStylePopup;
+// The kinds' own styles (display-profiles design A.5): Same as Playlists, List, Rows, Grid
+@property (nonatomic, readonly) NSPopUpButton *linkedStylePopup;
+@property (nonatomic, readonly) NSPopUpButton *searchStylePopup;
 @property (nonatomic, readonly) NSTextField *rowsGroupHeadersHeading;
 @property (nonatomic, readonly) NSPopUpButton *rowsGroupHeadersPopup;
 @property (nonatomic, readonly) NSTextField *gridTileSizeHeading;
@@ -256,9 +295,10 @@ typedef struct {
 @property (nonatomic, readonly) NSButton *nowPlayingShadingCheckbox;
 @property (nonatomic, readonly) NSButton *dimParenthesesCheckbox;
 @property (nonatomic, readonly) NSPopUpButton *queueDisplayStylePopup;
-// Behavior
+// The Behavior page: Behavior
 @property (nonatomic, readonly) NSButton *preserveQueueCheckbox;
 @property (nonatomic, readonly) NSButton *keepPlayingPlaylistCheckbox;
+@property (nonatomic, readonly) NSPopUpButton *linkClickPopup;  // link_click (S47)
 @property (nonatomic, readonly) NSButton *sortLibrarySelectionCheckbox;
 @property (nonatomic, readonly) NSTextField *librarySortPatternField;
 @property (nonatomic, readonly) NSTextField *librarySortNote;  // its note, or its typo warning
@@ -274,6 +314,15 @@ typedef struct {
 // Layout Lines
 @property (nonatomic, readonly) NSPopUpButton *layoutLinePlaylistPopup;  // no items: the controller fills it
 @property (nonatomic, readonly) NSButton *layoutLineCopyButton;
+// The Behavior page: Browsing and Search (S20, U2-2)
+@property (nonatomic, readonly) NSButton *browsingCheckbox;  // writes jl.browsing.enabled, not one of the rows
+@property (nonatomic, readonly) NSPopUpButton *searchEnginePopup;
+@property (nonatomic, readonly) NSPopUpButton *searchModePopup;         // search_mode (S43, K2)
+@property (nonatomic, readonly) NSButton *searchSplitLocalCheckbox;  // search_split_local (K5)
+@property (nonatomic, readonly) NSButton *searchLineCopyButton;
+@property (nonatomic, readonly) NSButton *browserLineCopyButton;
+@property (nonatomic, readonly) NSButton *nowPlayingLineCopyButton;
+@property (nonatomic, readonly) NSButton *fileInfoLineCopyButton;
 // Try JL Shell, as laid out last
 @property (nonatomic, readonly) NSBox *shellCard;
 @property (nonatomic, readonly) NSButton *shellHelpButton;
@@ -296,11 +345,13 @@ typedef struct {
 
 // Places the column cards in n columns (clamped to 2-4) by the reading order's table, Try JL Shell under them, and sets
 // the page's frame to pageWidth(n) by its height. Moves views only (P10-D3): nothing is added, taken off, resized or laid
-// out again, and a card already in place isn't touched. Writes nothing.
+// out again, and a card already in place isn't touched. The Behavior page places its two in two columns whatever n is.
+// Writes nothing.
 - (void)showColumns:(NSInteger)columns;
 
 // The columns for a scroll view this much wider than a legacy vertical scroller (columnsForWidth, from the columns shown):
-// shown, and YES, when they differ; NO, and nothing moved, otherwise.
+// shown, and YES, when they differ; NO, and nothing moved, otherwise, and always on the Behavior
+// page.
 - (BOOL)fitToUsableWidth:(CGFloat)usable;
 
 // The row's button for that kind, nil when the row has none.
@@ -309,11 +360,16 @@ typedef struct {
 // Dim Group header spacing when the selected List header has no adjustable height.
 - (void)showSpacingForHeaderStyle:(int64_t)headerDisplayStyle;
 
-// The Display Style card's settings for the style selected (Core/DisplayStyleOptions.h): Rows' and Grid's pop-ups
-// enabled only under their own style, and List's own settings (Header display and spacing)
-// only under List, each heading dimmed with its pop-up. The card's other settings are read in every style and stay
-// enabled. Moves and hides nothing. The controller calls it as it loads and on a style change.
+// The Display Style card's settings for the styles in use (Core/DisplayStyleOptions.h, display-profiles design M1): Rows'
+// and Grid's pop-ups enabled only while their own style is one of them, and List's own settings (Header display and
+// spacing) only while List is, each heading dimmed with its pop-up. The card's other settings, the kind pop-ups among
+// them, are read in every style and stay enabled. Moves and hides nothing.
+- (void)enableSettingsForStyles:(simplaylist::StylesInUse)styles;
+// The same for one style and no other in use.
 - (void)enableSettingsForDisplayStyle:(long)displayStyle;
+// The same for the styles the three pop-ups select: the Style pop-up's, and each kind pop-up's, Main's for "Same as
+// Playlists" (Core/KindStyle.h's kindStylesInUse). The controller calls it as it loads and on a change of any of them.
+- (void)enableSettingsForSelectedStyles;
 
 // A note row (P11-2): the button titled title when it isn't empty, otherwise the note when it isn't, otherwise nothing.
 // When what it shows takes another height, the views of its card under it, its card's box, the cards under that in
@@ -330,7 +386,13 @@ typedef struct {
 
 @end
 
-// The Custom Columns page, as laid out.
+// One of the Columns page's two lists (K3), as laid out: table columns "shown" (a checkbox), "name", and in Rows' "width".
+@interface SimPlaylistColumnListControls : NSObject
+@property (nonatomic, readonly) NSTextField *hintLabel;  // two lines high, for either the hint or kColumnsUnavailable
+@property (nonatomic, readonly) NSTableView *tableView;  // in a scroll view, with no data source
+@end
+
+// The Custom Columns page, or the Columns page, as laid out.
 @interface SimPlaylistCustomColumnsControls : NSObject
 
 @property (nonatomic, readonly) NSView *page;
@@ -339,8 +401,11 @@ typedef struct {
 @property (nonatomic, readonly) NSTextField *titleLabel;
 @property (nonatomic, readonly) NSButton *infoButton;
 @property (nonatomic, readonly) NSScrollView *tableScrollView;
+@property (nonatomic, readonly) NSTextField *hintLabel;
 @property (nonatomic, readonly) NSTableView *tableView;  // its columns, no data source: the controller is that
 @property (nonatomic, readonly) NSSegmentedControl *addRemoveControl;
+@property (nonatomic, readonly, nullable) SimPlaylistColumnListControls *listColumns;  // nil on the Custom Columns page
+@property (nonatomic, readonly, nullable) SimPlaylistColumnListControls *rowsColumns;
 
 - (SimPlaylistPrefsLayoutReport)layoutReport;
 
@@ -348,13 +413,13 @@ typedef struct {
 
 @interface SimPlaylistPrefsPage : NSObject
 
-// A flipped view pageWidth(2) wide, for either page.
+// A flipped view pageWidth(2) wide, for any of the pages.
 + (NSView *)newPage;
 
 // The scroll view around a page (N14): a vertical scroller, and a horizontal one that shows only while the pane is narrower
 // than the page; both autohide; no border, no background. It fills the host's area. The page keeps the width it sets
 // itself (no autoresizing); whenever this view's frame is set, and once here, SimPlaylist's page fits its columns to it
-// (-fitToUsableWidth:, P10-D5). A page with no controls, Custom Columns', stays as it is.
+// (-fitToUsableWidth:, P10-D5). The other pages stay as they are.
 + (NSScrollView *)scrollViewForPage:(NSView *)page;
 
 // Lays out SimPlaylist's page on page (flipped), every control's target the given one, in two columns, and sets the
@@ -371,8 +436,13 @@ typedef struct {
 // this wide.
 + (CGFloat)shellCardInnerWidth;
 
+// The Behavior page the same way (S47): two cards, 660 wide in any pane.
++ (SimPlaylistPrefsControls *)buildBehaviorInto:(NSView *)page target:(nullable id)target;
+
 // The Custom Columns page the same way.
 + (SimPlaylistCustomColumnsControls *)buildCustomColumnsInto:(NSView *)page target:(nullable id)target;
+// And the Columns page.
++ (SimPlaylistCustomColumnsControls *)buildColumnsInto:(NSView *)page target:(nullable id)target;
 
 @end
 

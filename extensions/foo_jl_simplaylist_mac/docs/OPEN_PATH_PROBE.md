@@ -47,9 +47,13 @@ BIN=build/Release/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist
 nm "$BIN" | grep -c spl_probe                                # 0
 nm "$BIN" | grep -c 'SimPlaylistController(OpenPathProbe)'   # 0: the category's file isn't compiled
 otool -arch arm64 -s __TEXT __text "$BIN" | shasum -a 256    # same with and without the macros
-nm -u "$BIN" | grep -cE 'CFRunLoopObserverCreate|posix_spawn$' # 0: no observers and no sample in a normal build
-nm -gU -C "$BIN" | grep -cE 'jl_router|jl_pb'                # 0: the shared headers export nothing (D218, from W12)
+nm -u "$BIN" | grep -c CFRunLoopObserverCreate               # 0: no run-loop observers in a normal build
+nm "$BIN" | grep -cE 'probe_fake|hostProbe|providerThrowLogs|probe_time|probeRows|probeRefresh' # 0: the fake sources and the host's record (U1-4), main's spans (U3-2 P1), the results' rows on record (P3)
+nm -gU -C "$BIN" | grep -cE 'jl_router|jl_pb|jl_dep::|jl_kinds' # 0: the shared headers export nothing (D218, from W12)
 ```
+
+`posix_spawn` is no sign of the probe's sampler any more: the shared dependency gate
+(`shared/jl_dependency/JLDependencyGate.mm`) imports it in every build.
 
 ## Arming and the interlock
 
@@ -414,10 +418,62 @@ It creates one playlist in the run copy, and writes to no media file.
 | `m4 step=... event=...` | The event order of a clear-then-add, of the undo and redo after it, and of the undo after a plain remove |
 | `redo_before`, `redo_after`, `after_backup redo`, `after_clear redo` on the `m4` lines | Does redo availability tell undo and redo from a replacement? On `event=removing` and `event=added` they are the values the Finder-open detector gets. `clear_add_on_redo` and `plain_clear_add_on_redo` show whether a backup or a clear resets redo |
 | `m8 resolved shown disabled ran windows_opened` | Does `main_playlist_search` resolve, is it enabled, and does running it open a window? |
-| `m8 walk` | What the Cmd+F title walk finds, without running it: each item, `enabled` as it stands and `enabled_after_update` after `[menu update]`. The walk takes the first one, enabled or not (D45): every item it lists has an action, and Cmd+F sends it. With none, or when nothing takes the action, it returns NO, and the menu bar takes Cmd+F if `key` and `mods` say the item has it, by its own validation, where `enabled` counts. `app_active` and `key_window` say whether the states can stand for a real Cmd+F: menu validation follows the responder chain, and a background launch has no key window |
+| `m8 walk` | What the search-item title walk finds, without running it (Cmd+Shift+F's last step since S37; Cmd+F's before): each item, `enabled` as it stands and `enabled_after_update` after `[menu update]`. The walk takes the first one, enabled or not (D45): every item it lists has an action, and the shortcut sends it. The menu bar takes the item's own key if `key` and `mods` say it has one, by its own validation, where `enabled` counts. `app_active` and `key_window` say whether the states can stand for a real key press: menu validation follows the responder chain, and a background launch has no key window |
+| `m8 shortcut chord= path= action=`, `m8 shortcut_summary cmd_shift_f= cmd_option_f=` | The collision check for Cmd+Shift+F (design S37, H5): every main-menu item, at any depth, whose key equivalent is Cmd+Shift+F (`cmd_shift_f`; an uppercase F counts as Shift, AppKit's rule) or Cmd+Option+F (`cmd_option_f`, the plan's fallback chord), with its path of titles; then the counts. SimPlaylist's key monitor sees the key before the menu bar, so a `cmd_shift_f` item would never get it in a window with a panel or a jl_search. Read by hand: no report check |
 
 The `on_init` order is in every events file: `comp_loaded`, `init_stage`, `on_init`,
 `instantiate`, `load_view_b`.
+
+### configStore notify check (A0)
+
+Step A0 of `docs/design/2026-12-18-display-profiles-and-file-info.md` (A.6, "A0 runs before A1"): does a configStore write
+made in the process fire a notify that `configStore::addNotify` registered for its key? `configStore.h` has `callNotify` for
+changes made outside the process and says nothing of the rest, and the router's switch notify (`JLPlayRouter.h`) has never been
+seen to fire for one ("Router", "Not verified in the host"). The answer settles A.6's change signal before A1 freezes the
+contract. A launch on a fresh run copy:
+
+```bash
+$S reset
+$S manifest-before notify-1
+$S prefs-before notify-1
+$S census notify-1 before
+$S launch notify-1 --trials notify_check && $S wait notify-1 --timeout 300
+$S prefs-diff notify-1
+$S manifest-diff notify-1
+$S census notify-1 after
+./Scripts/probe_report.py --census-verdict ~/Projects/Foobar2000-probe/out/notify-1
+./Scripts/probe_report.py --notify-check ~/Projects/Foobar2000-probe/out/notify-1
+```
+
+A plan trial, not a launch option or a driver mode: it needs no plan field, no service registered at load and no fixture, and
+nothing runs in a launch that doesn't name it. The trial (`notify_check`), from the first draw, on main: `addNotify` on the
+probe's own key, `jl.probe.notify_check` (a key from an earlier launch deleted first, `pre=1`), then writes through
+`fb2k::configStore` itself, not the probe's overlay or pins: set "a", set "b", set "", set "c", delete. After each write it
+counts the callbacks that came inside the call, within two main-queue hops and in the 250 ms after those, and reads the key
+back; after the last, 2 s more for any later callback. Then the notify is released and the key read as gone (deleted again if
+not, `left=1`). About 3.5 s from the first draw. It writes nothing else; the census doesn't cover `jl.probe.*`, so the probe's
+`gone=1` is what says the run copy holds nothing of it after.
+
+One line, after `trial_begin kind=notify_check key= on_main= pre= registered=`:
+
+```
+# notify_check index= set= change= empty= delete= thread=main|other|mixed|none after_empty= sync=<5> late=<5> tail=
+  callbacks= on_main= off_main= readback=ok|<steps> empty_reads=missing|empty|other pre= left= gone= released=
+  status=ok|error|quit where=-|<step>
+```
+
+`set`, `change`, `empty`, `after_empty` (set "c") and `delete` are each write's callbacks within two hops, `-` for a write
+that didn't run; `sync` and `late` are the five writes' callbacks inside the call and in the 250 ms after, in that order;
+`tail` those in the last 2 s. `thread` is where the callbacks ran. `empty_reads` is what set "" read back as: `missing` if
+the store takes it as a delete. The trial ends `trial_end kind=notify_check status=`, `ok`, `error` (a configStore call threw
+at `where`, or the notify didn't register) or `quit`.
+
+`probe_report.py --notify-check <folder>` prints a table of the writes, the four answers (a first set, a changed value, an
+empty-string set, a delete: yes, late, no or not run) and the thread, as markdown, then what they mean for A.6: no notify for
+any set (the delete aside, which a writer never makes) is the design's case for `kKindsChangedNotification`. It exits 2,
+with no answer for A.6, if the check didn't finish clean: no line, an error, writes off main, a read back other than written,
+the key left or still there, the notify kept. `Tests/probe_report_check.py` holds it on a fixture (`notifyok`, synthetic).
+Not run yet.
 
 ## Timing
 
@@ -539,8 +595,13 @@ takes it but `--fixtures`, `--styles` and `--decorated`, whose steps set the sty
 a build from before Y9 reads it as List, as the loader reads a style it doesn't accept yet. Rows here has light group
 headers; a Rows run with none, or Grid at another tile size, is a plan the driver doesn't write.
 
+`--rows-columns` (K3, unified-search S44), with `--style rows` only, puts five columns for Rows into every plan as
+`rows_columns`: Album, Date, Codec, BPM and Duration, the document in `Scripts/fixtures/rows_columns_five.json`. Without it
+Rows draws Duration alone, as the probe pins nothing stored ("Settings: the config overlay").
+
 ```bash
 $M --matrix hit --label p6-b-rows-flick --rows 10k-deep,50k-deep --flick --style rows   # Rows' flick, per fixture
+$M --matrix hit --label k3-rows5-flick --rows 10k-deep,50k-deep --flick --style rows --rows-columns   # with five columns
 $M --matrix hit --label p6-b-list-flick --rows 10k-deep,50k-deep --flick                # List's, for the same sitting
 $M --matrix hit --label p6-c-grid-flick --rows 10k-deep,50k-deep --flick --style grid   # Grid's (Y10)
 $M --matrix hit --label p6-c-grid-hit --style grid                                       # Grid's first paint on a hit
@@ -1159,6 +1220,11 @@ undrawn for 300 ms, with the same 60 s timeout. It stays out of the timing table
 report's `## Flick` table has, per target, how long the scrolling took, the time from the last step to
 all art on screen, by Visible art's rule, the longest draw, how many draws the trial made, how many loads started in view and for
 overscan, and what marking the art column outside the view took (`art_mark`), median / highest in us over all the marks. Aborted is 0 since a started load runs to its end (S28), and has a number only on older labels.
+
+Under the table, for launches pinned to Rows (K3, unified-search S44), a line per target and number of columns drawn: the
+longest draw of all their flicks, and whether it stayed under 8.3 ms, a frame at 120 Hz. One that didn't says the number goes
+to the user. The number drawn is `trial_end`'s `rows_columns=`; where the panel was too narrow for the plan's set, the line
+says it tells nothing of that set.
 
 A scroll draws only the strip it brings in, so no draw need cover the view, and the last step's draw comes
 before `flick_e`. So 0.0 in Last step to all art is a final screen already done by then, as when it's all in
@@ -2368,6 +2434,11 @@ A width, open or preview step is held to the checks of every step but two: "Ever
 takes it as settled with no `settings_applied` of its own, and "Every step after the first changed the layout" leaves it out,
 as its own check holds it.
 
+A styles launch's plan also has a `rows_columns` (S44): Duration, drawn as with nothing stored, and an entry that can't be read,
+which any ordinary load copies to `rows_columns.corrupt`. So the revert step, whose first choice is Rows, fails on its
+`config_writes` if a preview loads Rows' columns other than read-only. The first Rows step after it makes the copy. The document
+names its launch's row, as a copy already there isn't written again.
+
 **Grid's art** (Y10, report only): the section lists each Grid step (`style` 2) with its columns, tiles in view and wanted, the
 art bucket, the wanted MiB and post to art settled, then the most any step wanted against the 48 MiB cap, and the covers in
 view after each switch to or within Grid, post to art settled of the Grid settings steps. A width step's row is in a table of
@@ -2574,6 +2645,18 @@ $C --identity --set styles                                  # what bisect names 
 - **Grid's art rects** (`.art.tsv`) are the tiles' cover rects as the draw notes them, one a tile, so `--masked` leaves out
   each cover.
 
+### The columns set
+
+`--set columns` (K3, unified-search S44): one shot, `cached-saved-rows-columns`, Rows with light headers and the five columns of
+`Scripts/fixtures/rows_columns_five.json` in its settings' `rows_columns`. It is for the eye: no reference holds it, and it is a
+set of its own so that the styles set keeps its shots and its name. Its spec's `rows_drawn` is how many columns its rows must
+draw, 5; another number drawn is the status `rows_columns`, and the shot isn't ok. The `# shot` line's `rows_columns=` is the
+number drawn, in every set: 1 in Rows with nothing stored, -1 outside Rows.
+
+```bash
+$C --label k3-columns --set columns
+```
+
 ### Roles sets
 
 The band's states and the echo (p7-design W17, D224, D225): `--set roles`, 14 shots of one panel bound to the cached
@@ -2673,7 +2756,7 @@ only, and from Y3 an int read also takes the overlay's lock to look among the pi
 Settings come from the plan: numbers go in as ints and strings as strings, under the key without
 `foo_simplaylist_mac.`. Base settings first, `glass_background=0` and `display_style=0`, otherwise the user's. Then
 `SimPlaylistSettingsChangedNotification`, the path the preferences page takes, with
-`SimPlaylistColumnsChangedNotification` first if `columns` changed.
+`SimPlaylistColumnsChangedNotification` first if `columns` or `rows_columns` (K3) changed.
 
 **The style pin** (D183, from Y3). The sandbox clones the daily profile, so once the display style is tried there every
 timing trial and classic shot would run in that style. So the three style keys, `display_style`, `rows_group_headers` and
@@ -2687,6 +2770,10 @@ reads don't see. Table-tested in `OpenPathProbeCoreTests.cpp` ("config overlay p
 `base_settings` has `display_style: 0` as well, outside the set's identity, so the classic sets keep their names. From Y7
 `measure_open_path.sh --style` sets the pin for a whole run ("Display style" under Timing), and the styles set's shots set
 the keys in their own settings ("Styles sets").
+
+**Rows' columns** (K3, unified-search S44) are pinned too, by `ConfigOverlay::pinString`: `rows_columns` reads as nothing stored,
+so Rows draws Duration alone whatever the daily profile chose, in every launch whose plan has no `rows_columns` of its own
+("Plan file").
 
 ### Comparing
 
@@ -2788,15 +2875,26 @@ the plan gives it, so a row size changed in the daily profile can't move listops
 Normal, so nothing draws otherwise). From Z5 (p8-design P8-11) it also takes `welcome_seen`, which the probe pins to 1 (the
 welcome sheet answered) unless the plan gives it ("Welcome sheet"). From P13 S1 it also takes `album_colors`, which the probe
 pins to 0 (off) unless the plan gives it, so a daily profile with album colors on can't wash the shots, and a plan that pins it
-1 runs with them on. A JSON `null` for any of these keys unpins it, so that key reads the real store. From P9-1 the switch is `jl.browsing.enabled` (N16), and an unpinned one reads 0 unless the
+1 runs with them on. From A2a it also takes `linked_display_style` and `search_display_style`, which the probe pins to their
+defaults (1 and -1) unless the plan gives them, and the marks key `jl.playlist.kinds` is pinned to "" in every run ("Kinds
+trial"). From U3-1 P6 it also takes `search_split_local`, which the probe pins to 0 (Local as one source) unless the plan
+gives it ("Search host trial", "Search flow trial"), and from S43 `search_mode`, pinned to 0 (Preview) the same way ("Search
+flow trial"). A JSON `null` for any of these keys unpins it, so that key reads the real store. From P9-1 the switch is `jl.browsing.enabled` (N16), and an unpinned one reads 0 unless the
 overlay holds it: the build doesn't offer Browsing, so the store isn't read (`--browsing-hidden`). The probe logs
 `# pin_settings from=plan|default display_style= rows_group_headers=
-grid_tile_size= jl.browsing.enabled= display_size= welcome_seen= album_colors=` at the plan's start, in every armed launch, each a number, or
+grid_tile_size= jl.browsing.enabled= display_size= welcome_seen= album_colors= search_engine= linked_display_style=
+search_display_style= search_split_local= search_mode=` at the plan's start, in every armed launch, each a number, or
 `real` for a key the plan unpinned, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
 `measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router`,
 `--roles` and `--browser` write `{"jl.browsing.enabled": 1}` into their plans ("Router", "Roles", "Browser replace and the 200k
 Browser"), and from Z6 `--welcome` writes each run's unpins into its launches 1 and 2 ("Welcome trial"); nothing else does.
+`--kinds` writes `{"jl.browsing.enabled": 1, "search_display_style": 1}` into its search launch's plan ("Kinds trial").
+`--search-host --split-local` and `--search-flow`'s launch 4 write `"search_split_local": 1` beside their engine pin, and
+its launch 5 `"search_mode": 1`.
+`rows_columns` is optional, from K3: Rows' column set as the string the key would hold, a JSON document, pinned for the whole run
+in place of nothing stored. The probe logs `# rows_columns status=pinned columns=<n>`, or `status=refused` for what isn't such a
+document, which keeps nothing stored and which the report flags. `--rows-columns` writes it, and `--styles` in its two launches.
 `welcome_fault` is optional, from Z6: `"extra_write"`, the welcome trial's negative control ("Welcome trial"). The probe logs
 `# welcome_fault extra_write`, and `# welcome_fault_error reason=unknown_fault` for any other value, which runs no fault and
 which the report flags.
@@ -2837,6 +2935,8 @@ Kinds:
   `NSHomeDirectory`, the playlist count, whether it's playing, whether `drawRect:` fired,
   `occlusionState` and whether there's a modal window.
 - `probes`: the table above.
+- `notify_check`: under "configStore notify check (A0)". `probe_sandbox.sh launch --trials notify_check` writes it.
+  It writes one probe key, `jl.probe.notify_check`, to the run copy's store and deletes it.
 - `shots`: under "Reference shots". `capture_refshots.sh` writes it.
 - `flick`: under "Flick". `measure_open_path.sh --flick` writes it. With `"browser": 1` (W18) it scrolls the playlist the panel
   shows, not the active one.
@@ -2852,6 +2952,14 @@ Kinds:
   `rounds` (each a `layout`, `contiguous`, `scattered` or `all`, and a `k` but for `all`) and its `storm` (`rounds`, `k`,
   `gap_ms`). It edits no list; its group header goes in the config overlay, and the fixtures' layout files under that header
   stay in the run copy.
+- `search`, `search_offmain`: under "Search trial" (U1-0). `measure_open_path.sh --search` writes them. Custom indexes only;
+  one metadb row for the tag-edit check's track.
+- `search_host`: under "Search host trial" (U1-4). `measure_open_path.sh --search-host` writes it, with `f10k` and `engine`
+  (U3-1 P0: 1 own, 0 core), which the trial echoes, and with `--split-local` `split_local` 1 (U3-1 P6). It writes nothing to
+  the run copy; the engine's and the split's pins go in the config overlay.
+- `search_flow`: under "Search flow trial" (U2-1), and with `"stream": 1` under "Search stream trial" (U3-2). `measure_open_path.sh --search-flow` writes it, with `f10k`, over a
+  jl_search layout, in launch 4 `split_local` 1 (U3-1 P6), in launch 5 `instant` 1 (S43), in launch 6 `plain` 1 (K6) and in launch 7 `shell` 1. With Browsing on, its Shows write the run copy's Browser, and
+  its fork Now Playing.
 - `welcome`: under "Welcome trial" (Z6). `measure_open_path.sh --welcome` writes it. It waits for the welcome sheet, draws it,
   sets its controls and answers it, or leaves it up for the quit.
 - `edits`: under "Edits on a large list". `measure_open_path.sh --edits` writes it. It edits the run copy's list and puts it back.
@@ -2939,13 +3047,13 @@ and what this process's window and split views hold, which `prefs-diff` compares
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# art_slots`,
 `# art_slots_error`, `# shots`, `# shot`,
-`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# browser_show`, `# browser_fork`, `# browser_cleanup`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, `# welcome_check`, `# welcome_shown`, `# welcome_end`, `# sort_target`, `# sort_step`, `# sort_quit`, `# sort_quit_check`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# browser_show`, `# browser_band`, `# browser_fork`, `# browser_cleanup`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, `# welcome_check`, `# welcome_shown`, `# welcome_end`, `# sort_target`, `# sort_step`, `# sort_quit`, `# sort_quit_check`, the search trial's `# search_*` lines (see "Search trial"), and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
 # trial_begin  <t_ns>  index= kind= label= anchor= visit= expect= expect_art= target= items= resolved_by=  loadavg=<1> <5> <15>
 # trial_end    <t_ns>  index= kind= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
-# trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok=
+# trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok= rows_columns=
 # trial_end    <t_ns>  index= kind=edits status=settled|timeout elapsed_ms= steps= timeouts= skipped= active_ok=
 # trial_end    <t_ns>  index= kind=browser status=done|exception elapsed_ms= steps= passed= guard_stops=
 # edits_put_back <t_ns> index= same=0|1 count= focus_same=0|1 top= offset= top_before= offset_before= at_start=0|1 timed=0|1
@@ -2958,6 +3066,7 @@ begin line:
 # trial_end    <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels=
 # trial_end    <t_ns>  index= kind=styles status=ok|timeout|open_timeout|error elapsed_ms= steps= planned= timeouts= rebuilds= jobs= query_called= round_trip_equal= anchor_back= first_top= first_offset= last_top= last_offset= active_ok= anchor_ok= anchor_index= anchor_offset= round_trip_diff_px= round_trip_scroller_diff_px=
 # trial_end    <t_ns>  index= kind=fields status=ok|no_panel|no_provider|no_fixture|lost_fixture|error elapsed_ms= rounds= storm= guard_stops=
+# trial_end    <t_ns>  index= kind=search status=ok|no_filter|error elapsed_ms= keys= key_aborted= key_errors= corpora= picks= guard_stops=
 # shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= key= length= batch= unanswered= first=<index,index>|none
 # builder_at_switch  <t_ns>  index= reading=0|1 chunks= chunk_out=0|1
 ```
@@ -3010,7 +3119,7 @@ two:
 ```
 # shots      <t_ns>  detached_panels=
 # shots      <t_ns>  host_params=shell=0|1 slot=<jl_slot>|- chrome=full|minimal|none bind=active|browser|nowplaying|guid|unknown
-# shot       <t_ns>  name= status=ok|unstable|blank|layout_timeout|art_timeout|write_failed|no_playlist|no_saved_anchor|no_subgroup|bad_position|bad_select|bad_playing|bad_queue|bad_grid_open|bad_name|error written= no_image= loading= art= art_rects= art_bucket= art_px= top_index= top_offset= groups= subgroups= selected= playing= queue= perturbed= pending= elapsed_ms= classes= rebuilds= style= grid_open=
+# shot       <t_ns>  name= status=ok|unstable|blank|layout_timeout|art_timeout|write_failed|no_playlist|no_saved_anchor|no_subgroup|bad_position|bad_select|bad_playing|bad_queue|bad_grid_open|bad_name|rows_columns|error written= no_image= loading= art= art_rects= art_bucket= art_px= top_index= top_offset= groups= subgroups= selected= playing= queue= perturbed= pending= elapsed_ms= classes= rebuilds= style= grid_open= rows_columns=
 # trial_end  <t_ns>  index= kind=shots status=ok|failed shots= written= failed=
 ```
 
@@ -3048,7 +3157,7 @@ outside the probe writes `jl.browsing.enabled` in W12, so in every other run it 
 ./Scripts/measure_open_path.sh --router --label <name> [--component <archived .component>] [--dry-run]
 ```
 
-From W15 two launches, the second with role-pair's panels (below). The first: one launch on a fresh run copy (`prepare-run --active` the 10k fixture), its plan `{"kind": "router", "f10k": {...},
+From W15 two launches, the second with role panels (below; role-pair.txt's until U2-2, role-trio.txt's since). The first: one launch on a fresh run copy (`prepare-run --active` the 10k fixture), its plan `{"kind": "router", "f10k": {...},
 "f50k": {...}}` with `pin_settings` `{"jl.browsing.enabled": 1}`. The config overlay stays off but for the Finder step. Only
 playlists the trial makes are written: Browser and Now Playing, which `ensure` makes, and the Finder step's target, `spl
 router finder`, which the Finder-open policy makes; the cleanup removes all three. The run copy keeps the owner keys
@@ -3071,12 +3180,21 @@ as 0 or 1, the recorder's last call as `<role>:<item>`, never a name, a GUID or 
 | `fork1` | 3 tracks queued by handle, the lock's `execute_default_action(37)`, its hop | the lock said it forks; the recorder at `nowplaying:37`; Now Playing holds the Browser's list with an origin via the Browser at show1's generation that holds it; the Browser and the fixture as they were; undo on Now Playing. The queue's count after is reported |
 | `start_only` | the same call again | the recorder again, Now Playing as it was; one `playlist_undo_restore` on it empties it (no second undo point), `playlist_redo_restore` puts the list back |
 | `fork2` | `show` the 50k fixture (a new generation), the lock's call at 7 | Now Playing holds the 50k list at that generation; its undo gives show1's 10k list, redo the 50k one (master phase A's undo exit) |
-| `browser_undo` | the Browser made active, Cmd+Z then Cmd+Shift+Z through a visible panel showing it, by its `performKeyEquivalent:` (K18) | Cmd+Z gives the first Show's list, and the band reads plain "Browser" or the first Show's label, never the second's (`band=plain\|first\|second\|other`: plain while the origin doesn't hold the list, else the label it names; `plain` and `first` pass, from BC-F; `label_second` says whether the origin still names the second, reported only, as the host's undo may restore the origin too); Cmd+Shift+Z gives the second, which its origin holds |
-| `key_show` | W16: first `# menu_keys opt_return= titles=`, the main menu's items at any depth whose key equivalent is Return or keypad Enter with Option alone of the four modifiers (K14), their titles joined by `,` (spaces, tabs, `=` and `,` in a title as `_`), `-` for none. Then the 10k fixture made active, a visible panel showing it first responder, scrolled to its top, rows 2-4 clicked (a click, a shift-click), Option+Return through the view's `keyDown:`; then one `playlist_undo_restore` and one `playlist_redo_restore` on the Browser | SimPlaylist's own Show reached the router once (`shows=1`, `RouterProbeCounts.shows`) and took: the Browser holds those 3 tracks in order (`same=1`) at a new generation, its origin of kind `playlist` labelled with the fixture's name (`label=1`, compared in process, never printed) and holding the list; the fixture still active and the Browser not (K12); the fixture's own list as it was; the undo gives back the Browser's list before the Show and the redo the 3 (one undo point, K18); no Play recorded, nothing playing; `menu_keys=0` |
+| `browser_undo` | the Browser made active, Cmd+Z then Cmd+Shift+Z through a visible panel showing it, by its `performKeyEquivalent:` (K18) | Cmd+Z gives the first Show's list, and the band reads plain "Browser" or the first Show's label, never the second's (`band=plain\|first\|second\|other`: plain while the origin doesn't hold the list, else the label it names; `plain` and `first` pass, from BC-F; `label_second` says whether the origin still names the second, reported only, as the host's undo may restore the origin too); Cmd+Shift+Z gives the second, which its origin holds. From W18b each read waits for the flush the key brings, in the panels' launch, and `band_undo_ok`/`band_redo_ok` say whether the panel's band shows the probe's own verdict: `-` here, as this panel follows the active playlist and has no band |
+| `key_show` | W16: first `# menu_keys opt_return= titles=` (and S43's fields, below), the main menu's items at any depth whose key equivalent is Return or keypad Enter with Option alone of the four modifiers (K14), their titles joined by `,` (spaces, tabs, `=` and `,` in a title as `_`), `-` for none. Then the 10k fixture made active, a visible panel showing it first responder, scrolled to its top, rows 2-4 clicked (a click, a shift-click), Option+Return through the view's `keyDown:`. Since U2-2 (S21) a Show needs a Browser panel in view, and this launch's base layout has none: the record adds `browser_panel=0 show_item=` (`SimPlaylistVisibleBrowserPanelExists()`, and whether the panel's menu would offer Show in Browser), and no undo is made | No Browser panel in view and no Show in Browser item; Option+Return did nothing: no Show reached the router (`shows=0`), the Browser's list and origin as they were, the fixture still active and its list as it was, the Browser not active; no Play recorded, nothing playing; `menu_keys=0`. Until U2-2 (`browser_panel` absent, which the report now fails) the Show took, as the second launch's `key_show` below: SimPlaylist's own Show reached the router once (`shows=1`, `RouterProbeCounts.shows`) and took: the Browser holds those 3 tracks in order (`same=1`) at a new generation, its origin of kind `playlist` labelled with the fixture's name (`label=1`, compared in process, never printed) and holding the list; the fixture still active and the Browser not (K12); the fixture's own list as it was; the undo gives back the Browser's list before the Show and the redo the 3 (one undo point, K18); no Play recorded, nothing playing; `menu_keys=0` |
+| `key_delete` | S43 (K1): the same panel on the fixture, its rows 2-4 selected by a click and a shift-click, Backspace through the view's `keyDown:`; then Cmd+Z through its `performKeyEquivalent:` | `remove_item=1` (Remove in that panel's track menu, built and not shown), `removed=3 rest_ok=1` (the fixture without those 3, in order), `restored=1`, the Browser as it was (`browser_same=1`). A Cmd+Z that gave nothing back is made good by the host's undo, and the step fails |
 | `finder` | `finder_open_behavior` 1, then 2 with the target, through the overlay: (a) Now Playing active, a Show and a fork into it; (b) the Browser active and a Show | from W13 (D217): the Finder-open policy changed no list (`acts_*=0`, from `finder_exit` acted or cleared) and kept each part's clear of the active role playlist from its detector (`skips_*=1`, from `finder_role_skip`). On W12's archive it acts in each part and skips none: the negative control. The target playlist isn't made from W13 (`target_made=0`, reported) |
 | `queue` | the queue flushed, `addToQueue` 3 tracks, `playNext` 1 | 3 entries, all by handle (`m_playlist` infinite); then 4, the new one first and the 3 after in their order |
 | `mode_off` | every panel's echo set to row 0 (a stand-in for one drawn in mode 1, as nothing plays), then the pin to 0, `browsingChanged` | an event with `on=0`, `browsing_on=0`, our lock off the Browser, the playlist count and both tags as they were, `roleOfIndex` none; `echoes=0` of `panels=` (BC-F: every panel, the Active one showing the Browser included, reads its echo again at the event; the report holds the step to `echoes=0` too) |
 | `cleanup` | the playlist active at the start active again, the trial's playlists removed, the queue flushed | the playlist count as at the start |
+
+**`# menu_keys`, what S43 (K1) asks of the host's menus, reported and not checked.** A menu item can take a track out of the
+Browser without passing SimPlaylist. `delete_keys=`: the main menu's items at any depth bound to Backspace or Forward Delete
+with any modifiers, each `<title>:<modifiers+key>`. Then, with the Browser active and the panel that shows it first responder
+for the line alone (the active playlist and the focus go back after): `edit_enabled=`, the main menu's items titled Remove,
+Cut or Crop after each menu's `update`, each `<title>:0|1`; and `ctx_items=`, the items of that panel's track menu that
+aren't SimPlaylist's own. `-` for none, `none` for the last two where no panel shows the Browser; spaces and commas in a
+title are `_`. The report prints the line in words under the launch's checks.
 
 Then `# trial_end index= kind=router status=done|error|exception elapsed_ms= steps= passed= guard_stops=`. The
 `router_fork` span times each fork on main (fork1 at 10k, fork2 at 50k, and the Finder step's), and `router_lock` and
@@ -3087,9 +3205,10 @@ ran each step, each step's `ok`, nothing played (no `# guard`, `playing=0` and `
 every `# router_start` at Now Playing (at least 3), and no `# default_action` or `# play_pause`. From W13 the Finder step is
 gated, on its record and on the marks under it: at least 4 `finder_role_skip` and no `finder_exit` acted or cleared in the
 launch (`ROUTER_UNGATED` is empty). From W16 `key_show` is gated on its record and on the record's `menu_keys=0`, whatever
-its `ok` says: a main-menu item on Option+Return would take the key before the view's `keyDown:` sees it, which the trial,
+its `ok` says, and since U2-2 on its `browser_panel` (0 here, 1 in the second launch): a main-menu item on Option+Return would take the key before the view's `keyDown:` sees it, which the trial,
 calling `keyDown:` itself, can't tell otherwise. From BC-F three more: `browser_undo` on its record's `band` (`plain` or
-`first`), `mode_off` on its record's `echoes=0`, and the whole launch on its K11 marks: at least one `router_lock` install
+`first`) and, from W18b, on `band_undo_ok` and `band_redo_ok` (`-` here, `1` in the second launch; a record without them is
+from before W18b and fails), `mode_off` on its record's `echoes=0`, and the whole launch on its K11 marks: at least one `router_lock` install
 (a = 1) and one `router_prop`, as the mode-0 census gate (`router_marks`) counts those marks and would otherwise pass on
 marks that never fire. The report's "Router" section has the checks and the forks' times on main; a failing launch is
 flagged. The driver exits 2 when the verdict fails.
@@ -3099,16 +3218,17 @@ as it is; whether the host fires `on_playlist_created` for a playlist it restore
 measures it);
 whether `playlist_undo_restore` on the Browser leaves its properties (the origin) as they were, which `browser_undo`'s
 `label_second` answers; whether a configStore notify fires for a write in process (`browsingChanged` is called directly
-anyway).
+anyway; the `notify_check` trial asks it of a probe key, "configStore notify check (A0)").
 
-### The second launch: role-pair's panels (W15)
+### The second launch: role panels (W15; role-trio.txt since U2-2)
 
 From W15 (p7-design W15, D216, D222, D223, with K2, K15 and K18) `--router` runs a second launch, `<label>.router.r2.app`, on
-its own fresh run copy: `prepare-run --layout Scripts/layouts/role-pair.txt --active` the 10k fixture, the same pin, and
+its own fresh run copy: `prepare-run --layout Scripts/layouts/role-trio.txt --active` the 10k fixture (role-pair.txt's two role
+panels until U2-2; role-trio.txt adds a plain panel, which shows the fixture, for `key_show`), the same pin, and
 the plan's trial `{"kind": "router", "panels": 1, ...}` (`# trial_begin ... panels=1`; launch 1's says `panels=0`). Its role
 panels make Browser and Now Playing at their open (D211's PanelOpen, one hop after the router's start event, K17), and its
 keys go through them as AppKit sends them: Return, Space and Q through the view's `keyDown:`, which is where the view takes
-them (its `performKeyEquivalent:` takes only Cmd+Z and Cmd+F, so the design's "Return through `performKeyEquivalent:`"
+them (its `performKeyEquivalent:` takes only Cmd+Z, Cmd+F and Cmd+G, so the design's "Return through `performKeyEquivalent:`"
 reads `keyDown:` here), Cmd+Z and Cmd+Shift+Z through `performKeyEquivalent:`, the view first responder. Rows are clicked
 through the view's own `mouseDown:` and `mouseUp:`, as listops clicks them. SimPlaylist's own Play from the Browser is the
 router's fork made directly (D213), so the recorder has it as the key returns, with `direct=1` and `lock_reached=0`
@@ -3124,20 +3244,26 @@ Space that toggled would be a `# play_pause` line, which the verdict holds to no
 | `key_space` | playback stopped, the view's focus still row 3; Space | `stopped=1`, the recorder at `nowplaying:3` again, Now Playing as it was (only started: the same generation in the same order, D214) |
 | `key_return2` | `show` the 50k fixture (a new generation), row 7, Return | as `key_return`, at `nowplaying:7`, Now Playing the 50k list at the new generation |
 | `np_undo` | Cmd+Z, then Cmd+Shift+Z, through the Now Playing panel | Cmd+Z gives the first Show's 10k list back, Cmd+Shift+Z the 50k one |
-| `browser_undo` | as launch 1's, through the `role:browser` panel; the Browser never made active | as launch 1's (K18) |
+| `browser_undo` | as launch 1's, through the `role:browser` panel; the Browser never made active. Each read waits until the key's flush has come and nothing of the panel's is out (W18b) | as launch 1's (K18), and the panel's band showing the probe's verdict after each key: `band_undo_ok=1 band_redo_ok=1` (W18b) |
 | `key_queue` | the queue flushed; the Browser panel's rows 0-4 clicked (a click, a shift-click), Q; the queue column's map read through the panel (`probeQueueMap`, whether or not a queue column shows); then the Now Playing panel's rows 0-1 and Q; the queue flushed | 5 entries, each by handle (`m_playlist` infinite) holding the Browser's tracks 0-4 in order; the map names rows 0-4 as 1-5; then 2 more by handle, Now Playing's tracks 0-1 |
+| `key_show` | since U2-2 (S21): `# menu_keys`, then as launch 1's up to Option+Return in the plain panel showing the 10k fixture, with the `role:browser` panel in view; then one `playlist_undo_restore` and one `playlist_redo_restore` on the Browser | `browser_panel=1 show_item=1`, then launch 1's checks from before U2-2: the Show reached the router once and took (the 3 tracks in order at a new generation, its origin labelled with the fixture), the fixture still active, one undo point; nothing played; `menu_keys=0` |
+| `key_delete` | as launch 1's, in the plain panel | as launch 1's |
+| `browser_drop` | S43 (K1), no `jl_search` in the layout: in the `role:browser` panel, row 0 clicked, Backspace and Forward Delete through `keyDown:`, Cmd+Backspace through `performKeyEquivalent:`, its track menu built and not shown; then its rows 0-1 dropped before the plain panel's first track with no Option held, Cmd+Z there; then the plain panel's rows 0-1 dropped before the Browser panel's first, Cmd+Z there. The drops are the list-operations trial's: the drag start, the view's NSDraggingDestination methods, no session | `deletes_kept=1 cmd_taken=1 remove_item=0`; `out_op=copy in_op=copy`; the tracks at the top of the other list (`out_added=1 in_added=1`), the list they came from as it was (`browser_same=1 fixture_same=1`); each list back after its Cmd+Z (`out_undo=1 in_undo=1`) |
+| `no_links` | S43 (K6), no `jl_search` in the layout: the links trial's columns through the overlay; in the plain panel and the `role:browser` panel, the mouse moved over an artist or album text and the track menu built and not shown; then a click on that text in the plain panel, and the double-click interval and a second waited | `texts=2 links=0 hover=0 hands=0 items=0`: the text is there in both, nothing is live, neither Go to item is in the menu; the click selected its row (`selected=1`), nothing waits (`pending=0`), no Show came (`shows=0 browser_same=1`) |
 | `cleanup` | as launch 1's | the playlist count back at `base`, the active playlist back |
 
 The column's map of entries by handle marks `queue_map` (a = the tracks queued by handle, b = the rows that hold one, c = the
 playlist), only with Browsing on in a role playlist. The verdict is the same `--router-verdict` on the second launch's folder,
 with these steps in place of launch 1's and `key_queue` gated on its record and on a `queue_map` mark with at least the 5
-tracks, each on a row. The driver prints `Router:` and `Router with role-pair.txt:` and exits 2 if either fails; the report's
-"Router" section names the second launch `(with role-pair.txt's panels)`.
+tracks, each on a row. The driver prints `Router:` and `Router with role-trio.txt:` and exits 2 if either fails; the report's
+"Router" section names the second launch `(with role-trio.txt's panels)`.
 
 **Not verified in the host** (W15): what the core does with `playlist_execute_default_action` on a Now Playing that isn't
 active (the design's section 11 item 4: a hands-on check); Space and Return with real playback. (W16): Option+Return as the
 window delivers it, through the menu bar first (`key_show` reads the menu's key equivalents instead), and the context menu's
-Show in Browser item, which no step opens.
+Show in Browser item, which no step opens. (S43, K1, K6): `key_delete`, `browser_drop`, the new `# menu_keys` fields and
+`no_links`, until `--router` runs on an archive from K6 on; the keys there go to the view, so what the menu bar takes first is what
+`delete_keys=` says.
 
 ## Roles
 
@@ -3256,7 +3382,7 @@ report holds the time to the whole list's `groups_complete` instead when the pat
 After each step, and once before the first (step 0):
 
 ```
-# browser_show  <t_ns>  index= step= result=<jl_router::Result>|- show_us=|- count= expected=|- same=0|1|- holds=0|1|- undo=0|1|- panel_ref= panel_count= panel_opens= active= active_same=0|1 browser_active=0|1 distinct=|- repeats=|-
+# browser_show  <t_ns>  index= step= result=<jl_router::Result>|- show_us=|- count= expected=|- same=0|1|- holds=0|1|- undo=0|1|- panel_ref= panel_count= panel_opens= active= active_same=0|1 browser_active=0|1 distinct=|- repeats=|- band_ok=0|1|- hash_us=|-
 ```
 
 `show_us` is the Show call on main, the host's callbacks inside it. `count` is the Browser's, `expected` the list's shown,
@@ -3266,6 +3392,28 @@ steps name them), `panel_count` its rows. `active` is the active playlist by cla
 start, `browser_active` whether the Browser is. `distinct` is the list's different tracks, by handle, and `repeats` 4 for the
 200k list. The 50k fixture's `distinct` can be under its count: a track its sources list twice, in two ranges, is one
 handle, and the fixture copies the sources as they are.
+
+From W18b two more. `band_ok` says whether the panel's band shows what the probe's own read says it should:
+`roleBandText(Browser, label)` with the origin's label while `holds`, plain "Browser" otherwise. The panel compares in
+process (`-probeBandShows:`) and only the answer is logged, as the text names a playlist. `hash_us` is the router's order
+hash (`trackKey` and `orderHashAdd`) over the list alone, as the Show makes it: a part of `show_us`, timed after `edit_e`,
+so `show_us` times what it always did.
+
+**The undo and redo after step 12** (W18b): between step 12's `edit_e` and step 13's `edit_b`, outside every step's window,
+the probe calls `playlist_undo_restore` on the Browser, waits as an edit step does (`isEditStepSettled`: a flush, nothing
+of the panel's out, a draw and the quiet after it, or the trial's timeout) and reads; then `playlist_redo_restore`, the same
+wait and read:
+
+```
+# browser_band  <t_ns>  index= step=12 undo=0|1 undo_settled=0|1 undo_changed=0|1 undo_count_kept=0|1 undo_holds=0|1 undo_band_ok=0|1 undo_hashes= redo=0|1 redo_settled=0|1 redo_same=0|1 redo_holds=0|1 redo_band_ok=0|1 redo_hashes=
+```
+
+The host's undo puts step 11's 10k list back, the same count, and leaves the origin step 12 wrote (the router trial's
+`label_second=1 holds_after_undo=0` says so), so the band must read plain "Browser": a band that remembered step 12's list
+past the undo would show the label. The redo puts step 12's list back and the label must come back. `*_changed` and
+`*_same` compare the Browser's list with step 12's, `*_holds` is the probe's own `holdsList`, and `*_hashes` the band's
+order hashes over the list in the wait (`RouterProbeCounts::bandHashes`), reported only. Step 13 then starts from step 12's
+list, as before.
 
 **The flick** with `"browser": 1` scrolls the panel's playlist, the 200k Browser the Shows left, from its top: Flick's 40
 steps of 400 pt every 16 ms. Its target is the panel's playlist (`resolved_by=panel`), and its `active_ok` says whether the
@@ -3289,9 +3437,22 @@ removes the Browser and Now Playing by GUID (found while Browsing was on) and fl
 
 **The panel's work on main** for a Show is the merged blocks of its spans on the main thread from the Show on: `delta` (the
 flush, with the open inside it), `rebuild`, `sync`, `cont_hop`, `val_main`, `span_hop`, `find_hop`, `async_hop`, `bld_hop`,
-`job_compile`, `restore_deferred`, `apply`, `reload`, `dur_walk`, `out_save` and `frame_cb`, merged where they nest or overlap.
-The longest block, how many and their sum go in the report per Show. The Show call (`show_us`) and the draws aren't in it:
-the Show is the router's and the host's, and the draws are the flick's target.
+`job_compile`, `restore_deferred`, `apply`, `reload`, `dur_walk`, `out_save`, `frame_cb` and, from W18b, `band`, merged where
+they nest or overlap. The longest block, how many and their sum go in the report per Show. The Show call (`show_us`) and the
+draws aren't in it: the Show is the router's and the host's, and the draws are the flick's target.
+
+`band` (W18b) is the role panel's band read again, `-refreshRoleBand`: `a` the order hashes made in it, `b` 1 when it shows a
+label, `c` the playlist's count. Each Show reads it twice: in the open, nested inside `delta`, and in the flush's tail
+(`refreshRoleBandForChanges`), after the delta and the draw, a block of its own. `band_hash` is the label's check over every
+track inside it (`SdkRoleReads::orderHash`, `a` the tracks). Before W18b the tail read ran in the flush's unmarked rest and
+outside the gate, so a label from before W18b isn't comparable on item 3: w18b0 is the baseline. The report also gives,
+per Show, the band's reads, hashes and ms, and for the 200k Show its flush (`cb_flush`) in parts: the delta, the draws
+outside it, the band reads outside it, and the rest. Only the reads outside the delta are taken off: the open's nests inside
+it, and taking it off again would count it twice.
+
+Only SimPlaylist's own router's Shows are covered. TIDAL and Cloud Streamer each have their own router instance (D218): their
+Shows' origin writes never reach SimPlaylist's band memo, so after such a Show the panel's first band read still hashes the
+list once. No trial here measures them; remote providers' result lists are small.
 
 **The verdict**, `probe_report.py --browser-verdict <launch folder>`, pass or fail and which:
 
@@ -3304,7 +3465,11 @@ the Show is the router's and the host's, and the draws are the flick's target.
   grouped;
 - the 200k list's count is four times the 50k Show's (step 13's record, else step 10's), its distinct tracks are that Show's,
   and it says so: its duplicates are its count less those, 150,000 only when the fixture holds no track twice;
-- section 6 item 3: every block of the panel's work on main after the 200k Show under 16 ms;
+- W18b: each Show's record has `band_ok=1`;
+- W18b: each Show's window has at least one `band` read and no `band_hash`;
+- W18b: the `# browser_band` record has `undo=1 undo_settled=1 undo_changed=1 undo_count_kept=1 undo_holds=0 undo_band_ok=1
+  redo=1 redo_settled=1 redo_same=1 redo_holds=1 redo_band_ok=1`;
+- section 6 item 3: every block of the panel's work on main after the 200k Show under 16 ms, the `band` reads in them;
 - section 6 item 4: the flick on the Browser settled on it with its longest draw under 16.7 ms;
 - the fork at 200k as above, and the cleanup;
 - nothing played (no `# guard`, `playing=0 guard_stops=0` at the fork and at the trial's end), and the one recorded Play is
@@ -3322,8 +3487,10 @@ label's launches, median / highest:
 | 5 | the fork at 200k on main | under 50 ms | reported; over it, a phase C item (StartOnly covers repeats) |
 | - | the cold-tags Show: edit to grouped draw, and to the whole list grouped | - | reported |
 | - | the 200k Show call on main | - | reported |
+| - | the 200k: the router's order hash of the list alone (`hash_us`, W18b) | - | reported |
 
-The Shows' times are also in "Edits on a large list" under `browser`, where 11 and 13 are judged and the rest shown, and the
+A missing `band_ok`, a Show with no `band` read, or no `# browser_band` line fails its check, "a probe build from before
+W18b". The Shows' times are also in "Edits on a large list" under `browser`, where 11 and 13 are judged and the rest shown, and the
 flick's in "Flick". A failing launch is flagged. The driver prints `Browser r<n>: pass|fail: ...` for each launch and exits 2
 if one fails.
 
@@ -3586,6 +3753,12 @@ one (its pin, or a value the overlay holds) and as 0 otherwise, never from the s
 which a tester's daily profile holds at 1, isn't read at all. Only a probe value turns Browsing on: the router, roles and
 browser trials, the role steps and the roles shots pin it to 1 as before, and every other plan pins it to 0.
 
+**Since U2-2 (D496)** the build offers Browsing (`kBrowsingOffered` true): an unpinned switch is read from the store. The
+trial stays in the classic set (S15) for what still holds: the old key never counts. `trial_begin` says `build_offered=1`,
+and then both bands must say "Browsing is off" with [Turn On…] (`band_buttons=2`) rather than no button; `legacy` and
+`offered-legacy` pass on every other check as before, and `new` reads 1, so it is a negative control like `offered-new` and
+its verdict must fail.
+
 `measure_open_path.sh --browsing-hidden <run> --label <name>` shows it, with no playback: one launch on a fresh run copy
 with `Scripts/layouts/browsing-hidden.txt` (a plain panel beside a role:browser and a role:nowplaying panel), the 10k
 fixture active, and `pin_settings` `{"jl.browsing.enabled": null}`, so no pin holds the switch. The run says what
@@ -3603,7 +3776,7 @@ role panel's band past `waiting`; reads the switch; then sends Option+Return thr
 its third track clicked (K2's default-action recorder, so nothing plays):
 
 ```
-# trial_begin      <t_ns>  index= kind=browsing_hidden seeded=new|legacy value= offered=0|1 playlists=
+# trial_begin      <t_ns>  index= kind=browsing_hidden seeded=new|legacy value= offered=0|1 build_offered=0|1 playlists=
 # browsing_hidden  <t_ns>  index= settle=ok|timeout waited_ms= stored= legacy= read= on= applied= role_panels= bands= band_buttons= show_item= opt_return= playlists_before= playlists_after= locks= lock_installs= props= shows= playing= guard_stops=
 # trial_end        <t_ns>  index= kind=browsing_hidden status=ok|no_panel|error elapsed_ms= guard_stops=
 ```
@@ -3616,7 +3789,7 @@ a button; `show_item` whether the plain panel's track menu would offer Show in B
 `lock_installs` and `props` are the router's since the process began.
 
 `probe_report.py --browsing-hidden-verdict <folder>` passes when: the trial ran and settled; stored and legacy are what the
-plan's seed says; read 0, on 0, applied 1; two role panels, both `browsing_off`, no button; `show_item=0`;
+plan's seed says; read 0, on 0, applied 1; two role panels, both `browsing_off`, no button (two with `build_offered=1`); `show_item=0`;
 `opt_return=played`; the playlist count unchanged, no lock, no router lock install or property write (and no `router_lock` or
 `router_prop` mark); the census untouched (so no playlist added, no `jl:` delta); nothing played.
 
@@ -3627,7 +3800,9 @@ the control must.
 
 P9-4 (`code-reviews/2026-11-05-v2/p9-design.md`, P9-D7, P9-D8, N14): the Preferences page in cards, laid out by the
 SDK-free `UI/SimPlaylistPrefsPage` with every control of `Core/PrefsControls.h` carrying its row's id as its identifier, and
-the Custom Columns page in the same 660 pt frame. Since P10-2 (D339) SimPlaylist's page shows two, three or four columns as
+the Custom Columns page in the same 660 pt frame, as is the Columns page from K3 on (unified-search S44) and the Behavior
+page from S47 on, which took the Behavior and the Browsing and Search card from SimPlaylist's page. Since P10-2
+(D339) SimPlaylist's page shows two, three or four columns as
 the pane's width allows (`columnsForWidth`: the scroll view's width less a legacy scroller's, a column more 16 pt past
 where it fits, one fewer once it doesn't), and a change of count only moves its views. Opening the page writes nothing:
 loading only reads, and a pattern field's end of editing saves only text that differs from the preset as stored (the
@@ -3645,11 +3820,15 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    builds (0014d62a three times of three) the panel's continuation saved its anchor 64 ms into it: the launch's write, not
    the page's. A timeout or an error goes on to the count all the same, and nothing is left out of the count: a write the
    pages cause, an anchor's included, still fails the open.
-1. With the overlay off and `g_recordConfigWrites` on, makes `SimPlaylistPreferencesController` and
-   `SimPlaylistCustomColumnsController`, each in a borderless window far off screen at its page's size (never ordered in),
+1. With the overlay off and `g_recordConfigWrites` on, makes `SimPlaylistPreferencesController`,
+   `SimPlaylistBehaviorPreferencesController` (S47), the Custom Columns page and the Columns page (K3; both
+   `SimPlaylistColumnsPage`), each in a borderless window far off screen at its page's size (never ordered in),
    makes the header pattern field first responder and lets it go (`makeFirstResponder:nil`), watching for its
-   `NSControlTextDidEndEditingNotification`. 1 s later (past the 0.5 s debounced save) it writes each page's layout report and
-   the renders `prefs-main-light.png`, `prefs-main-dark.png` and `prefs-columns-light.png` next to the plan, then lets both
+   `NSControlTextDidEndEditingNotification`, and the same with Behavior's library sort field (enabled for it, as UI state
+   only, and set back after). 1 s later (past the 0.5 s debounced save) it writes each page's layout report and
+   the renders `prefs-main-light.png`, `prefs-main-dark.png`, `prefs-behavior-light.png`, `prefs-behavior-dark.png`,
+   `prefs-columns-light.png`, `prefs-columns-page-light.png` and
+   `prefs-columns-page-dark.png` next to the plan, then lets the
    controllers go and counts every config write the hooks saw since the first was made. The renders show the clone's
    playlist names and a track preview: they stay in the probe's out folder and are never committed or quoted.
    Before the controllers go, Try JL Shell (P9-10's Sandbox part), all of it inside that count:
@@ -3675,10 +3854,9 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    stayed passed. The gate's refresh on open only reads.
 
    1c. Then, in one turn and still inside the count, the columns (P10-2). The main page and every Try JL Shell case above
-   are laid out in a 660 pt window, so at 2 columns. The library sort field is made first responder (enabled for it,
-   as UI state only, and set back after; its text is never changed, so letting it go saves and sorts nothing:
-   `librarySortPatternEditingEnded`), its `NSControlTextDidEndEditingNotification` watched. Then SimPlaylist's window
-   goes, at the height it had, to `paneWidthForPageWidth(pageWidth(3) + kColumnHysteresis)` (`3`),
+   are laid out in a 660 pt window, so at 2 columns. The header pattern field is made first responder (its text is never
+   changed, so letting it go saves nothing), its `NSControlTextDidEndEditingNotification` watched. Then SimPlaylist's
+   window goes, at the height it had, to `paneWidthForPageWidth(pageWidth(3) + kColumnHysteresis)` (`3`),
    `paneWidthForPageWidth(pageWidth(4) + kColumnHysteresis)` (`4`), `paneWidthForPageWidth(pageWidth(4)) - 1` (`3down`)
    and `pageWidth(2)` (`2`): with macOS 27's 17 pt legacy scroller 1011, 1329, 1312 and 660 pt. After each, the page's
    layout report (`page=cols_<at>`) and a `prefs_columns` line: the columns shown, whether the page still holds the same
@@ -3686,11 +3864,12 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    page shorter than the window shows from its top, and at `2` whether every view is back where it was before 1c. At `3`
    and `4`, `prefs-cols3-light.png` and `prefs-cols4-light.png` (the clone's playlist names: they stay in the out folder).
    Then the field is let go and its notices counted.
-2. With `"drive": true`, turns the overlay on (nothing reaches `config.sqlite`), makes a new SimPlaylist page, and for each row
-   finds the control by its id, sets another value (the next item, the other state, 40 px more) and sends its action, the
-   keys its handler wrote in that call held to the row's (`prefsDriveExpectedKeys`: the row's key; Album Art's size also
-   `group_column_width` when the fit changed it); then sets it back the same way and takes its keys out of the overlay.
-   `sort_library_selection` isn't driven: its handler sorts the library selection playlist.
+2. With `"drive": true`, turns the overlay on (nothing reaches `config.sqlite`), makes a new SimPlaylist page and a new
+   Behavior page, and for each row finds the control by its id on the row's own page, sets another value (the next item,
+   the other state, 40 px more) and sends its action, the keys its handler wrote in that call held to the row's
+   (`prefsDriveExpectedKeys`: the row's key; Album Art's size also `group_column_width` when the fit changed it); then
+   sets it back the same way and takes its keys out of the overlay. `sort_library_selection` isn't driven: its handler
+   sorts the library selection playlist.
    Then "Use different pattern for the group" (P9-6): its box is clicked twice through its own action, from the state the
    page shows to the other and back, so once ticked and once unticked. After each click it reads the keys the click
    wrote, the overlay's `group_presets` (the active preset's `grouping_pattern_enabled` and `grouping_pattern`, from the
@@ -3698,8 +3877,10 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    rebuild and `groups_complete` since the click, the draw after it and quiet, up to the trial timeout). `group_presets`
    leaves the overlay after the second click. A box that can't be ticked (the active preset has no header pattern) is
    logged and not clicked.
-3. Enables List controls and checks Album spacing alone for Inline, then both controls for
-   Above tracks or Album art aligned. Restores the original header style and display controls.
+3. Reads the Behavior page's search mode and split (S43's K5, `prefs_search_rows`): under the engine's pop-up, shown as it
+   is, and both following their keys written in the overlay with the settings notification. Then enables List controls and
+   checks Album spacing alone for Inline, then both controls for Above tracks or Album art aligned. Restores the original
+   header style and display controls.
 
 Then the overlay goes off and `SimPlaylistSettingsChangedNotification` is posted, so every panel reads the real settings
 again.
@@ -3708,8 +3889,8 @@ again.
 # prefs_settle   <t_ns>  index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1
                          (or status=error waited_ms=, after a trial_error)
 # trial_begin    <t_ns>  index= kind=prefs drive=0|1
-# prefs_layout   <t_ns>  index= page=main|columns page_w= page_h= columns= cards= help= help_texts= overlaps= outside=
-                         cut= preview_cut=
+# prefs_layout   <t_ns>  index= page=main|behavior|columns|columns_page page_w= page_h= columns= cards= help= help_texts=
+                         overlaps= outside= cut= preview_cut=
 # prefs_png      <t_ns>  status=ok file=<name> w= h=          (or status=failed reason= file=)
 # prefs_shell    <t_ns>  index= case=open mode= notice= resolves=0|1 version=0|1 card=0|1 gate=0|1 want_gate=0|1 lines=
                          want_lines= texts=0|1 buttons= want_buttons= card_h=
@@ -3724,12 +3905,14 @@ again.
 # prefs_columns  <t_ns>  index= at=end field=0|1 took=0|1 enabled=0|1 ended=
 # prefs_dep      <t_ns>  index= keys_before= keys_after= keys_h_before= keys_h_after= folder_before=none|present:<entries>|error
                          folder_after= folder_h_before=<hash>|- folder_h_after=
-# prefs_open     <t_ns>  index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
+# prefs_open     <t_ns>  index= writes= keys= field=0|1 editor=0|1 ended= behavior=0|1 sort_ended= columns=0|1
+                         columns_page=0|1
 # prefs_control  <t_ns>  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
 # prefs_control  <t_ns>  index= id= kind= skipped=acts_beyond_config
 # prefs_click    <t_ns>  index= control=group_pattern found=1 enabled=1 on=0|1 field_enabled=0|1 keys= in_overlay=0|1
                          flag=0|1|- pattern_set=0|1 field_same=0|1 kept=0|1 prefilled=0|1 completions= settle=ok|timeout
 # prefs_click    <t_ns>  index= control=group_pattern found=0          (or found=1 enabled=0, with no click)
+# prefs_search_rows <t_ns> index= found=0|1 order=0|1 shown=0|1 follows=0|1 back=0|1
 # prefs_rule     <t_ns>  index= header_display= spacing=album|both|none
 # prefs_drive    <t_ns>  index= rows= driven= skipped= ok=
 # trial_end      <t_ns>  index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
@@ -3747,7 +3930,8 @@ under a pattern field) wasn't asked, so the library sort note, cut at its second
 `preview_cut` counts the pattern lines whose preview, the focused track's text, is longer than the line: cut at its end on
 purpose, so it's shown and fails nothing. `help_texts` the (?) buttons whose popover holds a text. In
 `prefs_open`, `writes` and `keys` are the open's config writes (`-` for none); `editor` says the field's editor took first
-responder and `ended` counts its end-of-editing notices, so a zero can't come from an end of editing that never ran.
+responder and `ended` counts its end-of-editing notices, so a zero can't come from an end of editing that never ran;
+`sort_ended` counts the same for Behavior's library sort field.
 `back` is what setting the control back wrote, for reading only. In `prefs_click`, `on` is the state the click set,
 `field_enabled` whether the group pattern's field then takes input, `flag` the stored flag (`-` for none), `pattern_set` a
 non-empty stored pattern, `field_same` the stored pattern equal to the field's text, `kept` the stored pattern equal to the
@@ -3763,7 +3947,7 @@ buttons in order (`-` for none) against `want_buttons`; `card_h` the card's heig
 date and no version reaches the events file. A case's `prefs_layout` line is the whole page's report after the card was
 laid out in that case: the rest of the page doesn't move (the card is the page's last), so what it counts is the card's.
 
-In `prefs_layout`, `columns` is the columns the page showed (2 for Custom Columns; a line without it is from a build
+In `prefs_layout`, `columns` is the columns the page showed (2 for the other pages; a line without it is from a build
 before P10-2), and since P10-2 `outside` counts, on SimPlaylist's page, every view of a card outside its own card, hidden
 ones included, and any view of no card (the title row aside), so a view moved with the wrong card, left behind or added
 after the build shows. In `prefs_columns`, `want` is the columns the step must show and `columns` those shown;
@@ -3776,28 +3960,29 @@ responder and was enabled before (`enabled`, set back), and `ended` counts the n
 
 `probe_report.py --prefs-verdict <folder>` passes when: the trial ended `ok`; the launch settled before the count
 (`prefs_settle` with `status=ok`; a launch with no such line, from a build before P9-PQ, fails); the open wrote nothing,
-with `field=1 editor=1`, `ended` at least 1 and `columns=1`; the census reads untouched; SimPlaylist's page is 660 wide with no overlap,
-nothing outside and nothing cut, and a text in every (?); Custom Columns the same with one card; the three renders were
-written; both layout lines carry `preview_cut` (a line without it comes from a build whose `cut` was blind to a label cut at
-its last line); Try JL Shell opened on the page with its row's lines, texts and buttons and the gate as its inputs give; the
-cases show every mode of `SHELL_TRIAL_MODES` and every note, and each case's layout line passes the main page's check with
-the main page's cards, its card is on the page with its row and gate as its inputs give, and both its renders were
-written; the card went back on its own inputs as it opened (mode, row, gate and height); the main page and every case
-showed 2 columns where their line says (P10-2); 1c's four steps each showed the columns the report holds for them (3, 4,
-3 and 2, not the line's `want`), at their page width (`40 + 302n + 16(n-1)`: 978, 1296, 978, 660), with a layout line clean
-by the main page's check with the main page's cards at that width and those columns, `views=1 editor=1 ended=0`, `top=1`
-at 3 and 4 columns, both renders written and `back=1` at 2, and the `end` line with `field=1 took=1` and `ended` at least 1
-(a launch with no `prefs_columns` line, from a build before P10-2, fails); jl_dependency's keys and folder
-read the same after the open as before it, the keys by count and by `keys_h` (names with values) and the folder by state and
-by `folder_h` (every entry's path, kind and size, `-` only with no folder), and both could be read (a count-only line, from a
-build before P9-L, fails); every row was driven but `sort_library_selection`,
-each found with `ok=1`, and the counts add up; the group
-pattern's box was clicked once each way, each click writing only `group_presets` into the overlay with a pattern stored and
-shown in the field, the tick storing `flag=1` with the field taking input and the panels detecting again (`completions` at
-least 1, `settle=ok`), the untick storing `flag=0` with the pattern kept and the field taking none; Inline showed `album`
-and back, at another item than Inline, `group`; nothing played. A plan whose trial doesn't drive fails it.
+with `field=1 editor=1`, `ended` at least 1, `columns=1`, from K3 `columns_page=1` and from S47 `behavior=1` and
+`sort_ended` at least 1; the census reads untouched; SimPlaylist's page is 660 wide with no overlap, nothing outside and
+nothing cut, and a text in every (?); Behavior the same with two cards, Custom Columns with one and Columns with three;
+the seven renders were written; the pages' layout lines carry `preview_cut` (a line without it comes from a build whose
+`cut` was blind to a label cut at its last line); Try JL Shell opened on the page with its row's lines, texts and buttons
+and the gate as its inputs give; the cases show every mode of `SHELL_TRIAL_MODES` and every note, and each case's layout
+line passes the main page's check with the main page's cards, its card is on the page with its row and gate as its inputs
+give, and both its renders were written; the card went back on its own inputs as it opened (mode, row, gate and height);
+the main page and every case showed 2 columns where their line says (P10-2); 1c's four steps each showed the columns the
+report holds for them (3, 4, 3 and 2, not the line's `want`), at their page width (`40 + 302n + 16(n-1)`: 978, 1296, 978,
+660), with a layout line clean by the main page's check with the main page's cards at that width and those columns,
+`views=1 editor=1 ended=0`, `top=1` at 3 and 4 columns, both renders written and `back=1` at 2, and the `end` line with
+`field=1 took=1` and `ended` at least 1 (a launch with no `prefs_columns` line, from a build before P10-2, fails);
+jl_dependency's keys and folder read the same after the open as before it, the keys by count and by `keys_h` (names with
+values) and the folder by state and by `folder_h` (every entry's path, kind and size, `-` only with no folder), and both
+could be read (a count-only line, from a build before P9-L, fails); every row was driven but `sort_library_selection`,
+each found with `ok=1`, and the counts add up; the group pattern's box was clicked once each way, each click writing only
+`group_presets` into the overlay with a pattern stored and shown in the field, the tick storing `flag=1` with the field
+taking input and the panels detecting again (`completions` at least 1, `settle=ok`), the untick storing `flag=0` with the
+pattern kept and the field taking none; Inline showed `album` and back, at another item than Inline, `group`; nothing
+played. A plan whose trial doesn't drive fails it.
 
-The unit side is `Tests/SimPlaylistPrefsPageTests.mm`: the same report on both pages, offscreen with no window, for every
+The unit side is `Tests/SimPlaylistPrefsPageTests.mm`: the same report on every page, offscreen with no window, for every
 List header and at 2, 3 and 4 columns, the group pattern block in its place, and a report that fails on a
 control moved onto another, off the page, between the columns, into another card, or narrowed past its title, a hidden
 view out of its card and a view added after the build; in a borderless window as the host holds the scroll view, the
@@ -3824,7 +4009,7 @@ P9-10b (268bd0dd) on: P9-Q's cut check, and the Try JL Shell card, whether it dr
 with the gate's layer-backed view in it, as the `prefs-shell-*` renders show; and from P9-L (0c63ba53) on, its two new cases and
 `prefs_dep`'s hashes. **Not verified in the host** either until `--prefs` runs on an archive from P10-2 on: step 1c, the
 columns in a real window and whether the field editor stays inside the field there. A divider drag or a window resize in the
-app itself is a step no probe takes.
+app itself is a step no probe takes. Nor, until `--prefs` runs on an archive from S47's Behavior page on, that page's trial.
 
 ## Group pattern
 
@@ -4237,7 +4422,7 @@ made before the first draw, its unregisters, and the calls other than an unregis
 `simplaylistProbeStatusStop`, the controller's `probeStatusSummary` and `probeStatusPill`, the pill's `probeStatusDraws`, and
 the list view's `probeStatusWheelScrolls` (P9S-G), each under `#if SIMPLAYLIST_PROBE`. C5's release gate holds them to their
 names: `nm <release binary> | grep -cE 'spl_probe|[Pp]robe_?[Ss]tatus|nocoalesce'` must be 0 (local symbols included: the
-release binary keeps them), beside `nm -gU -C <release binary> | grep -cE 'jl_router|jl_pb|jl_dep::'`.
+release binary keeps them), beside `nm -gU -C <release binary> | grep -cE 'jl_router|jl_pb|jl_dep::|jl_kinds'`.
 
 **Points.** `status_enum` (a = the providers found, once, a hop after the first registered panel's first draw), `status_read`
 (a read tick: a = a line shows, b = stale, c = the popover open) and `status_pill` (the pill shown, moved or hidden: a = shown,
@@ -4642,6 +4827,1156 @@ for 1 row, 64 for 50, 258 off main for 256, 2,001 for 2,000). Scattered ones re-
 nearly the whole list, off main: 9,806 to 10,000 tracks in 7 to 10 ms (`groupsChangedAt` merges the lookup's positions into
 one range). C10 passed: the switch back found its entry marked, validated the 10k list off main, and showed the new value
 after 22 ms. Not measured: lists far larger than 10k, where a scattered refresh's off-main re-read grows with the list.
+
+## Search trial
+
+U1-0 of `docs/design/2026-11-17-unified-search.md` (sections 5.2, 5.5, 6 and 7): before any search UI, the census of what the
+Mac core gives for search, and what a keystroke costs on each corpus the design weighs. It answers master section 13's Q1
+(does the Mac core have the index?) and picks the local corpus's shape. Probe only, as every trial here: none of it is in a
+normal build.
+
+`measure_open_path.sh --search --label <name>` runs it: four launches on one run copy with the 10k fixture active, the
+first three as a cold-hit sample's. A quiet first launch on a fresh copy (`{"kind": "quiet"}`: the host's first-launch work
+lands there), a fresh clone of that copy (`reclone`, so every file is new to the OS cache), the OS-cold search launch on the
+clone, then the app-cold one on the same clone, then the off-main launch on it (below). Each search launch has a quit-check.
+The copy is barred (`<label>.search.spent`) before the OS-cold launch starts, as that launch may hint its location however it
+ends, and becomes the label's (`<label>.search`) once it is done; no `--reuse-run` runs on it either way, and an OS-cold
+launch that didn't finish has its retry start from a fresh copy. A label, `--component`, `--dry-run` and `--no-daily-ok`,
+nothing else. The search plan, and the off-main one:
+
+```json
+{"kind": "search", "cold": "os", "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}
+{"kind": "search_offmain"}
+```
+
+**Every custom index is made and let go on main.** On the Mac core 2.26 `search_index_manager::create_index` is main-thread
+only, whatever `search_tools.h` says ("OK to call from any thread"): aba7a9b2's run crashed in every search launch at its
+first `create_index` on the trial's queue, a deliberate bugcheck, `FB2K_BUGCHECK__ENSURE_MAIN_THREAD` (DEVLOG 2026-12-14;
+`knowledge_base/03_SDK_SERVICE_PATTERNS.md`, section 13). The index's release unregisters through the same check, so the
+trial lets every index go on main too: a worker searches an index by reference only, and hands the run back to main
+(`searchHopToMain`) without keeping a reference of its own, so the run's last reference, and an index it may still hold, is
+never dropped on the worker. Searching stays off main, as `search_tools.h` allows, and as the playlist indexes did in that
+run.
+
+The fixtures are found by name, as every trial's are (`target_fields`, from base's `index.txt`); the design's U1-0 says so
+too.
+
+**Read-only on the profile, but for one metadb row.** Custom indexes only; no playlist, playlist property or config key is
+written, so the census before and after is untouched as for any launch. The tag-edit check needs a track whose title changes:
+it gives one location nowhere (`<profile>/simplaylist-search-probe-tagedit.flac`, never opened, in no playlist, as the shadow
+check's no-info tracks) two forced metadb hints, so the run copy's metadb holds a row for it afterwards. The quoting check
+needs none: its tracks' info goes straight to the filter. **Privacy:** only counts, times, a query's length in characters and
+its pick's number reach the events file. No field text, title, path or playlist name, and no hash of a text: a hash of each
+growing prefix gives the text back a character at a time (the review of 7e36862e showed it for a salted FNV-1a), so
+keystrokes are matched by pick and length.
+
+The trial (`search`), from the first draw and a settled launch (`# search_settle`):
+
+1. **Census** (5.2), on main: which services resolve (`tryGet` only: `get()` crashes an extension when one is missing), the
+   library's state, and the library index's first `get_library_index()` and its time. Then Shape U's snapshot, timed whole as
+   5.5 budgets it: the library's items (`get_all_items`, once the library has loaded), the union of every playlist's tracks,
+   pointer-deduplicated, and the two merged (`snap_ms`, with its parts `lib_items_ms`, `pl_union_ms` and `merge_ms`). Browsing
+   is off in every probe launch, so there's no role playlist to leave out. With no `search_filter_manager_v2` the trial ends
+   there, `status=no_filter`.
+2. **Picks.** 12 tracks of the 10k fixture (the snapshot's if it's missing) by a fixed seed (`kSearchSeed`, xorshift32), each
+   one field's text with `formatTitle_v2_`, `[%artist%]`, `[%album%]` and `[%title%]` in turn. A track whose field has nothing
+   to type, or whose first word is a query keyword (`All`, `Not` and the like, case aside: `searchIsQueryKeyword`), is passed
+   over (`keyword_skips`). Typing a pick is its prefixes of 1 to 12 characters, whole UTF-8 characters, surrounding blanks
+   trimmed.
+3. **Shape U in one go**, on main, its whole build a main-thread stall: `create_index` over the snapshot, cold (the plan's
+   `os` or `app`), the launch's first search on it off main (the first pick's first character, `# search_first`), and a
+   second build, warm, let go at once. The active 10k fixture is warm before even the cold build: the panel showed it at the
+   launch.
+4. **Shape U in slices** (`union_sliced`), on main, the design's way out of a build too long for one turn: `create_index`
+   over no tracks, then `add_tracks` over 4096 of the snapshot's tracks a run-loop turn (`list_partial_ref_t`, a
+   `dispatch_async` to main between slices), each slice timed. Its line has the longest slice (`chunk_max_ms`), the slices'
+   p95 (`chunk_p95_ms`, nearest rank as the report's), the empty create (`create_ms`), their sum (`total_ms`, also
+   `build_ms`) and the wall time from the create to the last slice, the turns between included (`wall_ms`). Then a first
+   search on it (`# search_first corpus=union_sliced`). It runs after the one-shot builds, so its tracks are warm
+   (`cold=after_union`).
+5. **Shape U's kind at 10k and 50k**, on main: `create_index` over each fixture's tracks (`u10k`, `u50k`). These and Shape U
+   are the fit's points.
+6. **The other corpora**, on main where the SDK says so: `create_playlist_index` for each fixture (`f10k`, `f50k`, the
+   design's (a), kept out of the fit); the library index from the census; Shape P, every playlist's `create_playlist_index`,
+   searched in turn with the hits merged and deduplicated; plan B, `test_multi_ex` over the snapshot 4096 tracks a chunk, the
+   abort looked at between chunks (the design's `test_multi_here`, without its copy). Every build from step 4 on comes after
+   the union has touched its tracks, so its line says `cold=after_union`; a build that defers its work shows about 0 ms, and
+   Shape P has no cold figure.
+   Then the **own engine** (`own`, U1-3, design S30): SimPlaylist's `TextIndex` over the snapshot, built on the trial's
+   worker as Local builds it, each track's eight fields read through `get_info_ref`, joined and folded (`ownSearchText`,
+   `LocalSearch.h`). Its line says `where=worker`, `ok` and the store's `bytes`. It is no custom index, so nothing about it
+   waits for main. Then **the snapshot as Local takes it**, on main: the library's `get_all_items` in one call
+   (`lib_items_ms`), then the playlists, at most 8,192 tracks a run-loop turn (`kLocalSliceTracks`, a long playlist in
+   ranges), each turn timed (`snap_slice_ms`, the longest, target 16 ms, and `slice_p95_ms`). Its tracks are let go at once.
+7. **flag_sort**, at 10k and 50k hits, on `u10k` and `u50k` (the custom indexes the provider would sort on, every track):
+   one untimed warm-up search, then `ALL` plain and `ALL SORT BY` the library selection pattern with `flag_sort`, 3 times
+   each, alternating which goes first, their medians logged (and each run); then once each, `ALL` with `flag_sort` and no SORT
+   BY, and the plain hits sorted by the pattern (`sort_by_format_v2`). `same_order` holds flag_sort's order against the
+   pattern sort's track for track, `same_keys` by the pattern's text (ties aside), and `implicit` says what order flag_sort
+   gives a query with no SORT BY: the input's, the pattern's, the path's or another.
+8. **Typing.** Each corpus in turn, in the order they were made: Shape U, its sliced build, `u10k`, `u50k`, `f10k`, `f50k`,
+   the library, Shape P, plan B, the own engine. On the own engine a keystroke's parse is its words as Local takes them
+   (`LocalQuery::parse`), folded, and its narrowing pass narrows when `LocalQuery::narrows` says so. Each pick is typed a character every 80 ms. Each keystroke aborts the one before, then on the serial worker
+   `create_ex` with `KFlagSuppressNotify` (and `KFlagAllowSort`) and the search, each timed; a keystroke whose abort came
+   before the worker took it up ends at once with `started=0`. Two passes: `full` searches the whole corpus at every
+   keystroke; `narrow` searches only the last completed keystroke's hits while the text only grows (`searchNarrows`). The
+   OS-cold launch types the full pass first and the app-cold one the narrowing pass first (`order=` on `trial_begin`), so a
+   gain that is only the second pass's warmth shows as the launches disagreeing. Shape P has only the full pass. A pause of
+   200 ms after each pick's last keystroke is done.
+9. **Fixed queries** on every corpus but the own engine (syntax always runs on the core, S30), with no user text:
+   `%codec% IS FLAC` and `%length_seconds% GREATER 300`.
+10. **Bare words** (the design's open question 2): each pick's first word alone, against `"%artist% %album% %title%" HAS` it,
+    on Shape U (plan B with no index manager), by the tracks each finds. Single words only: what a bare text of two words does
+    isn't tested.
+11. **Quoting** through an album query, the form U1-2's `LocalQuery::albumQuery` will build (`%album artist% IS "a" AND
+    %album% IS "b"`): an album artist and an album each holding an AND and a double quote, quoted three ways (the quote
+    doubled, a backslash before it, left as it is). Three tracks at locations nowhere, their info the probe's own, handed to
+    `search_filter_v4::test_v4` as a metadb callback's data: the album's, a decoy holding what a query cut at a quote or an
+    AND would match, and a plain album of one word. A rule passes when its query parses and matches the album's track alone.
+    The control, the plain album's query unquoted (`IS zqsplprobeplain`), must match the plain album's alone, or the check
+    says nothing; `quoted_plain`, the same in quotes, says whether the core takes a quoted value at all. `artistQuery` takes
+    the rule `albumQuery` does, and isn't tested apart.
+12. **Tag edit**: the location nowhere hinted with one title, a custom index over it and 100 real tracks, the title hinted
+    again; then whether that same index finds the new title (`seen`) or still the old (`stale`), against a fresh index
+    (`fresh`) and the metadb itself (`live`). Both indexes are made and let go on main, and searched on the worker.
+13. **Aborts**: on Shape U and plan B, 10 searches each of one character, aborted 1 to 5 ms after they were queued, by a timer
+    on main; the latency runs from the abort to the search's end on the worker. The line says where the abort landed:
+    `offset_us` from the queueing, `abort_at_us` from the worker's start (below 0 when the worker took the search up after
+    it), and `started`.
+
+Then `trial_end`; the SDK objects, every index among them, are let go on main once the worker is idle. Every worker block
+owns what it uses through a `GateHeld` (`ShutdownGate.h`), so the gate's wait at quit covers it, and no hop to main captures
+one: the block lets its work go inside the gate and moves the run and the next step to main (`searchHopToMain`), which lets
+them go there. A quit mid-trial aborts the running search and the run's longer work.
+
+**The off-main launch** (`search_offmain`), the run's last, on the same clone, once: whether a custom index made on main takes
+its tracks on a worker. From the first draw and a settled launch it takes the census (for the snapshot) and the picks (for one
+text), then: `create_index` over no tracks on main; `add_tracks` off main, 4096 of the snapshot's tracks a step on the
+trial's queue; one search off main (the first pick's first character); the release on main. Each step's begin line is written
+(and so flushed) before the step runs, and its end line after, so a launch that crashes says which step it was in. A crash
+is the answer this launch is for, not a failure: its `wait` takes `--crash-ok`, which passes a launch that ended before its
+`plan_done` and writes `crashed.txt` (`pid=`, and `report=` the crash report by pid, or `none`); `run_launch` then skips the
+quit-check and writes `crashed=1` and `quit=crashed` into `measure.done`. The driver never retries it and never fails the run
+for it (a crash, a hang or another failure alike): it names the step the launch ended in and the crash report, and writes the
+search report from the two search launches all the same. A rerun has nothing to do once it has a `measure.done`, crashed or
+not. If the run copy is no longer the label's, it isn't run, and says so. A throw in it (`phase=threw`) is part of its answer
+too, so it writes no `trial_error`.
+
+```
+# search_settle  <t_ns>  index= status=ok|timeout|error waited_ms= panels= work= changes= quiet=
+# trial_begin    <t_ns>  index= kind=search cold=os|app|- order=full_first|narrow_first playlists= f10k=0|1 f50k=0|1
+# search_census  <t_ns>  index= sim= sfm2= sfm3= lm4= lib_enabled= lib_init= lib_count= apm2= mdb2= libidx= libidx_ms=
+                         pl_union= pl_union_ms= lib_items_ms= merge_ms= snap= snap_ms= lib_added= playlists=
+                         (lib_* and libidx* - when what they need is missing)
+# search_picks   <t_ns>  index= picks= keys= keyword_skips=
+# search_build   <t_ns>  index= corpus=union n= build_ms= cold=os|app|warm where=main ok=0|1
+# search_build   <t_ns>  index= corpus=union_sliced n= build_ms= cold=after_union where=main ok=1 chunk=4096 chunks=
+                         chunk_max_ms= chunk_p95_ms= create_ms= total_ms= wall_ms=
+                         (or ok=0 failed=create create_ms=, or ok=0 failed=add_tracks chunk= chunks=)
+# search_build   <t_ns>  index= corpus=u10k|u50k n= build_ms= cold=after_union where=main ok=0|1
+# search_build   <t_ns>  index= corpus=f10k|f50k|library|perpl|planb n= build_ms= cold=after_union where=main|-
+                         [playlists= indexes=]          (or corpus= skipped=no_sim|no_fixture)
+# search_build   <t_ns>  index= corpus=own n= build_ms= cold=after_union where=worker ok=0|1 bytes=
+# search_snapslice <t_ns> index= n= turns= slice=8192 snap_slice_ms= slice_p95_ms= lib_items_ms= lib_n= wall_ms=
+# search_first   <t_ns>  index= corpus=union|union_sliced app_cold=0|1 os_cold=0|1 ms= parse_us= search_us= hits= qlen=
+                         aborted= err=                  (app_cold=1 on union, the launch's first; 0 on union_sliced)
+# search_sort    <t_ns>  index= corpus=u10k|u50k n= plain_ms= flagsort_ms= reps= plain_runs= flagsort_runs= implicit_ms=
+                         pattern_ms= same_order= same_keys= explicit= implicit=input|pattern|path|other query=all|tf cold=
+                         err=-|threw
+# search_key     <t_ns>  index= corpus= n= pass=full|narrow kind=typed|syntax pick= qlen= hits=<n>|- parse_us= search_us=
+                         total_us= sorted=0 subset=0|1 aborted=0|1 err=0|1 started=0|1
+# search_bare    <t_ns>  index= corpus= pick= qlen= word_hits= fields_hits= same=0|1|-
+# search_quote   <t_ns>  index= rule=control|quoted_plain|doubled|backslash|bare ok= parsed= tested= album= decoy= plain=
+                         via=test_v4
+# search_tagedit <t_ns>  index= status=ok|threw|no_sim|no_hint_list before= seen= stale= fresh= live=
+# search_abort   <t_ns>  index= corpus=union|planb n= delay_ms= offset_us= abort_at_us= started=0|1 latency_us=<us>|-
+                         ended=aborted|done|error run_us=
+# trial_end      <t_ns>  index= kind=search status=ok|no_filter|error elapsed_ms= keys= key_aborted= key_errors= corpora=
+                         picks= guard_stops=
+```
+
+The off-main launch's, after its `search_settle`, `search_census` and its own `trial_begin`:
+
+```
+# trial_begin    <t_ns>  index= kind=search_offmain playlists= chunk=4096
+# search_offmain <t_ns>  index= step=create phase=begin|end|threw [ms=]
+# search_offmain <t_ns>  index= step=add_tracks phase=begin|end|threw chunk= chunks= n= [ms=]
+# search_offmain <t_ns>  index= step=search phase=begin|end [ms= hits= qlen= aborted= err=]
+# search_offmain <t_ns>  index= step=all phase=done n= chunk= chunks= chunk_max_ms= chunk_p95_ms= create_ms= total_ms=
+                         wall_ms= search_ms= search_ok=0|1
+# search_offmain <t_ns>  index= step=release phase=begin|end [ms=]
+# search_offmain <t_ns>  index= step=- phase=threw     (a throw outside a step)
+# trial_end      <t_ns>  index= kind=search_offmain status=ok|threw|error|no_sim|no_filter elapsed_ms= ...
+```
+
+Its `wall_ms` runs from the create to the last chunk's end line on main, the hops included; `search_ms` is the search's parse
+and search.
+
+`total_us` runs from the keystroke's queueing on main to its end on the worker, so it holds the wait behind the one before.
+`sorted` is 0: the typing passes no `flag_sort` (the sort lines measure it apart). `hits` is `-` for a search aborted or in
+error. A query that doesn't parse is `err=1`. `started=1` once the worker is past its pre-check and the parse began.
+
+**The report**, `probe_report.py --search-report <OS-cold folder> <app-cold folder> [--search-offmain <off-main folder>]`,
+which the driver writes to `<label>.search.md` and whose exit table it prints; it exits 2 if a search launch didn't settle
+(`search_settle` not `ok`: the launch's own work may be in the times) or its trial didn't end `ok`, and the driver fails the
+run then. What the off-main launch came to is an answer either way and never changes the exit code. It holds the census
+and the snapshot with its ms per 10k tracks (the sandbox library is 15 tracks and can't speak for scale, S28: the per-10k
+figures project to the daily library's count), every build, the first search on each of Shape U's builds, the off-main
+launch's steps and outcome, p50 / p95 / max of parse and search by corpus
+and query length (the full pass, both launches pooled), aborted (started and not) and errors by corpus, the narrowing pass
+against the full one in each order, the 100k figure, flag_sort, the bare words, quoting, the tag edit and the aborts, then the
+exit's verdicts by the design's rules. **An aborted keystroke counts as infinite** in every percentile: its user waited past
+it, so a p95 is `inf` once more than 5% of its keystrokes were aborted, and each cell says how many were.
+
+| Exit item | Goes by |
+|---|---|
+| Settled before the trial | `search_settle status=ok` in every launch |
+| Q1 | `sim=1 sfm2=1 libidx=1` in every launch |
+| Shape U's one-shot build on main | the longest cold `build_ms` of `corpus=union`, 16 ms or less (one frame), with its ms per 10k tracks and the warm builds beside it |
+| Shape U's sliced build on main | its longest slice, the longer of `chunk_max_ms` and the empty create's `create_ms`, 16 ms or less in every launch; with the chunk p95, the wall time and its first search |
+| add_tracks off main | the off-main launch: `ok` (every step ended and its search found, `search_ok=1`) with its chunk max and p95, the search and the wall time; `crashed` with the step it was in and the crash report; else how it ended and where (`unfinished`, `threw`, `search failed`), or `not run` |
+| Corpus shape | Shape U needs a main-safe build path: the one-shot build within 16 ms, or the sliced build's longest slice within 16 ms, or add_tracks off main ok. With none, `Shape U not main-safe` (Shape P's p95 beside it, the call the user's). With one or more, the fastest path's wall time plus the first search after it (the longer of the two launches': the one-shot `build_ms` plus `search_first corpus=union`, the sliced `wall_ms` plus `search_first corpus=union_sliced`, the off-main `wall_ms` plus `search_ms`) must be 1 s or less, and Shape U's p95, the larger of the measured one at N (on `union`, or `union_sliced` with no keystrokes on `union`) and the fit's at 100k, under 30 ms, for Shape U; else Shape P if it meets the same two targets, its `perpl` builds (warm: they ran after the union's, so no cold figure) within 1 s and its p95 at its N under 30 ms (S30: the rule used to end "else P" without checking P); else undecided. Plan B only with `sim=0`; undecided with no keystrokes on Shape U, too few points to fit, or a main-safe path with no first search after it |
+| Shape U's snapshot on main | the longest `snap_ms` over the launches, 16 ms or less; over that, slice the snapshot or keep the index (5.5) |
+| flag_sort's cost | its median over the plain search's, fitted to 100k over `u10k` and `u50k`, under 5 ms |
+| flag_sort's order | the pattern's (`same_keys=1`) in every record |
+| flag_sort | on only if both hold |
+| Narrowing | on only if the picked shape's full search is over 30 ms p95 (judged as the shape's for Shape U) and both typing orders show a lower narrowed p95 with no count differing |
+| Debounce | 0, or 100-150 ms if the picked shape's p95 is over 30 ms; `-` while the shape is undecided or Shape U isn't main-safe |
+| Local's snapshot in slices | the longest `snap_slice_ms` over the launches, 16 ms or less, with the library's `lib_items_ms` in its own turn beside it (S30) |
+| Engine own | the own corpus's full-pass p95 at N, and scaled to 100k in proportion to N (a scan's cost is), both under 30 ms (S30) |
+| Engine core | each pick's last key in the full pass on Shape U (`union`, else `union_sliced`), p95 at N, plus Local's 150 ms debounce, within 600 ms (S30) |
+| Default engine (search_engine) | the engine that meets its target; the user decides when both do; `core` when neither does or `own` wasn't measured |
+| Bare words, quoting, tag edit | what the lines show; quoting unanswered if the unquoted control missed, none if only the quoted plain album missed |
+| Abort latency | p95 under 10 ms (section 7) |
+| Census | `census=untouched` in each launch's `measure.done` |
+
+The 100k figure is a linear least-squares fit, p95 = a + b n, over the custom indexes only (`u10k`, `u50k` and Shape U at N),
+stated as a fit; there's no synthetic metadb top-up, and no fit when a point's p95 is `inf`. If it is over 25 ms a top-up trial
+is designed then. Shape U's cold one-shot build with its first search is also shown scaled to 100k in proportion, for scale
+only. The label's own report only says how each search launch ended, and flags one that didn't settle or didn't end ok; the
+off-main launch gets a line of its own (its outcome and its last step), never a flag.
+
+`Tests/probe_report_check.py` holds the report on a fixture (`searchok`, synthetic: both search launches and the off-main
+one): each verdict, the fit, the percentiles with aborted keystrokes, and a slow Shape U, the only main-safe path's wall time
+over 1 s and with its first search over, a one-shot build within a frame, a slice over a frame and an empty create over one
+(no main-safe path), a main-safe path with no first search, the off-main launch ok, crashed in its first add_tracks and in its
+create, unfinished, threw and with its search failed, a p95 over the gate at N with the fit under, a failed one-shot build, no
+keystrokes on Shape U, keystrokes on the sliced build only, a censored custom index, no index manager (and plan B's narrowing
+in both orders, one order, and orders that disagree), a slow snapshot, a cheap flag_sort, another order, a missed control, a
+missed quoted plain album, a stale index, a changed census, a launch that didn't settle and a trial that didn't end ok.
+`probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the four plans, the copy barred before the OS-cold
+launch, the quit-checks, the owned copy, a core with no filter manager failing the run, and an off-main launch that crashes
+in its first add_tracks: the run goes on, never retries it, names the step and the crash report, and writes the report.
+`Tests/OpenPathProbeCoreTests.cpp` holds the picks, the prefixes, the keyword check, the pass order, the median, the narrowing
+rule, the quoting, the slice count and the nearest rank.
+
+**Before it runs** (S24): the classic reference is recorded from the 8ebce19d probe archive on the current base. Not measured
+yet: aba7a9b2's run crashed in every search launch (above). The DEVLOG entry with numbers comes with the first run that ends.
+
+## Search host trial
+
+U1-4 of `docs/design/2026-11-17-unified-search.md` (sections 5.5 and 6): the real source host (`SourceHost.mm`), driven by the
+probe as a jl_search element would drive it, against Local and three fake sources, before any search UI exists. It answers
+U1's exit rows the host owns: a cancel storm leaves no late page and one `on_done` per task, a hung source reads "isn't
+answering" at its deadline without blocking main, a throwing source is isolated and logged once, a flood stops at the limit,
+and Local through the host meets its engine's target (S30): under the own engine 30 ms at p95 over every key, under the
+core engine 600 ms at p95 over each pick's last key, its 150 ms debounce included (U3-1 P0). Probe only: none of it is in a
+normal build (the `nm` rows above).
+
+**The fake sources.** `probe_sandbox.sh launch --fake-source <spec>` sets `SPL_PROBE_FAKE_SOURCE=<spec>`, and the probe's
+arming then registers three `jl_source_provider`s, Fake A, Fake B and Fake C (`SearchProbeFake.mm`, a GUID each), as local
+statics, as the status and field providers are: the core takes a component's services as it loads it, and the host lists
+providers once, at the first session, so they are there or not for the whole launch, and every other launch has none. The
+spec says who the three are, for the whole launch, as the contract wants a provider's kinds and context constant (U3-2 P2);
+any other text registers none:
+
+| Spec | Fake A | Fake B | Fake C |
+|---|---|---|---|
+| `1`, this trial | tracks, list, no resolve, debounce 0 | the same | the same |
+| `stream`, the search flow trial's stream launch | tracks and albums, list, resolves | tracks, Enter-only, resolves | tracks, Single, resolves, debounce 400 ms |
+
+Each answers whatever script the trial sets for it: pages (how many, track and album rows each, the tracks' total, the first
+page's delay, the gap), those pages and then an error (`ErrorAfter`), a hang (never answers), an error, signed out, a racy
+provider (`Late`: a page still goes out after a cancel), or a throw from `search()`, C++ (`std::runtime_error`) or Objective-C
+(`NSException`). Every answer comes on main and a hop later, as the contract asks; `on_done` goes once per task. They ignore the
+text they are given: their rows are "Fake row <n>" with ids `fake-<slot>-<n>` and "Fake album <n>" with ids
+`fake-<slot>-album-<n>`. A trial may put real tracks behind them (`setTracks`, `setAlbumTracks`): track row n then has the
+location of track n, counted round, but never its handle, as a remote source's rows have none, so every verb on it asks
+`resolve()`. That answers a hop later: track rows with their tracks in order, an album row with the tracks set for it, a
+query with every track the source holds.
+
+**The host's record.** In a probe build `SourceHost.mm` records each task (the session source it searched for, its start,
+cancel, first track page and `on_done`, its pages, those after the cancel, those that changed the session, its rows and last
+total, whether its `on_done` was taken) and every call in `shared/jl_source_contract.h`'s form, so `violations()` checks
+each provider's calls with its declared kinds and the host's limit (`kRowsPerKind`, 10). `hostProbeRecord(true)` starts it
+afresh at each step. The record is the probe's only: the session behaves the same with it on.
+
+`measure_open_path.sh --search-host [--engine own|core] [--split-local] --label <name>` runs it: one launch on a fresh run
+copy owned by the label, the 10k fixture active (its picks are the search trial's, seed and prefixes), the engine pinned
+(`{"search_engine": 1}`, own, unless `--engine core` pins `{"search_engine": 0}`) and named in the trial's plan,
+`--fake-source 1` to the launch, a quit-check after it. A label, `--engine`, `--split-local`, `--component`, `--dry-run` and
+`--no-daily-ok`, nothing else; `--engine` or `--split-local` with any other mode is refused. About 1 min (U3-1's runs: 51-58 s; the hang
+step alone is 15 s). The plan (`"engine": 0` under core):
+
+```json
+{"kind": "search_host", "engine": 1, "f10k": {"name": "probe 10k"}}
+{"kind": "search_host", "engine": 1, "split_local": 1, "f10k": {"name": "probe 10k"}}
+```
+
+**Local split (U3-1 P6, H7).** `--split-local` also pins `search_split_local` 1 (`{"search_engine": 1,
+"search_split_local": 1}`) and names it in the plan (`"split_local": 1`, the second line). The host then lists Local as two
+sources, Library (the session's source 0) and Elsewhere (1), before the fakes. `trial_begin` adds `split=` (the setting as
+the host reads it) and `split_pinned=` (the plan's `split_local`, `-` with none); `search_host_enum` adds `locals=` (Local's
+sources, 1 or 2). The local step writes each key's line once for each Local source, told apart by `source=`; each pick's
+last key waits for both. The storm, flood, hang and throw steps take Library's source as Local's. A path alias (a link, or
+a `/Volumes/...` path against `mac-volume://`) counts as Elsewhere (D27). The sandbox's library is 15 files, so most of a
+pick's hits are Elsewhere's and Library's keys often have none.
+
+The trial (`search_host`), from the first draw and a settled launch (`# search_settle`), one host session, each step with
+the record afresh, the fakes' scripts set for it and the longest main-thread pass (two run-loop observers, wake to sleep,
+installed for the trial only):
+
+| Step | What it does | Line |
+|---|---|---|
+| enum | opens the session; the sources in order, Local first, the three fakes found | `search_host_enum providers= sources= order= local_first= fakes=` |
+| warm | one text, so Local builds its corpus (snapshot slices on main, the engine off it); under core once the debounce is out | `search_host_warm ms= timed_out= tracks= engine= snap_ms= slice_max_ms= lib_items_ms= own_build_ms= core_build_ms=` |
+| local | the picks typed a character every 80 ms, 200 ms between picks; per key, setText to Local's first track page (`track_ms`) and to its `on_done` (`ms`), which since U3-1 P2 comes after the albums and artists; `group_us` Local's grouping of them on its search queue (U3-1 P2; `-1` none ended for the key); `hits` the track kind's last total (U3-1 P1; `-` unknown or no track page) | `search_host_key pick= qlen= engine= source= ms= track_ms= group_us= hits= status= aborted= started= same=` |
+| storm | 300 keys 2 ms apart, every source searching each; Fake A in pages (3 of 3 rows, within the limit of 10), Fake B racy, Fake C at once | `search_host_storm source= tasks= cancelled= done_once= done_missing= done_extra= pages= late_offered= late_taken= violations=`, one per source, and `search_host_abort keys= gap_ms= timed_out= n= p50_ms= p95_ms= max_ms=` (Local's cancel to its `on_done`) |
+| flood | Fake C sends 500 pages of 20 rows, no total | `search_host_flood pages= rows= changed= limit= line_ok= timed_out= violations=` |
+| hang | Fake A never answers; its line watched for "isn't answering" | `search_host_hang deadline_ms= answering_ms= cancel_ms= tasks= dones= done_taken= violations=` |
+| throw | Fake B throws C++, Fake C Objective-C, at one text; a second text 300 ms later; a second session opened | `search_host_throw source= kind= hidden= searches= logs= line_visible=`, one per thrower, and `search_host_isolated local= fake_a= fake_a_line_ok= second_sources= second_fakes=` |
+
+`trial_begin` carries `engine=` (the setting as Local reads it) and `engine_pinned=` (the plan's `engine`, `-` when it names
+none). Each step ends with `search_host_busy step= busy_max_ms= passes=`; since U3-1 P2 also `busy_at_ms=` (when the
+longest pass began, from the step's start), `busy_pick= busy_key=` (where the local step's typing was then) and
+`local_deliver_max_us= local_deliver_at_ms= local_deliver_hop=` (Local's longest delivery on main, its sink calls and
+the host's work in them, when it began, and which hop: 1 the track page, 2 the albums, artists and completion): a delivery inside the longest pass is part of it. Since U3-2 P1 also `busy_cpu_ms=` and the
+sections line's attribution, judged, draw, load and sampler fields (search flow trial, below), all reported: the Hang
+step keeps its wall-time rule (design S41, D561), and under `--engine core` its known failure (D551) stands until its
+excess is explained. A key's search is the first the host started for
+Local's session source (`source=`, the session's index) at or after the key. A key is aborted when its search has no
+`on_done` by the next key, ended other than ok, or was cancelled. A key that leaves the normalized query as it was, a space
+after a word, starts no search: `same=1`, and the verdict leaves it out (u14host2 counted 12 such keys as aborted, so its
+p95 read inf). A key whose search hadn't started when the next key came, Local's 150 ms debounce under the core engine,
+is `started=0` (U3-1 P0; before it, such a key read `aborted=1`): no time, and neither a key nor aborted. Each pick's last
+key, the warm text, the storm's last key that changed the query and the throw step's second text wait for Local's own
+search to start and end (up to 5 s; the warm 60 s), as every recorded search being done says nothing while a debounce
+runs. A source's name in a line has its spaces as `_`. The trial ends `trial_end kind=search_host status=` `ok`,
+`no_fake` (the launch had no `--fake-source`), `no_sources` (Local or a fake missing from the session) or `error`, with
+`keys= key_aborted= keys_same= keys_unstarted=`. **Privacy:** as the search trial: counts, times, a text's length and its
+pick's number, never a typed text.
+
+`probe_report.py --search-host-verdict <folder>` prints pass, or fail and which checks; `--search-host-report <folder>` the
+checks with their evidence, Local's corpus, the abort latency, Local's album and artist grouping (U3-1 P2: `group_us`
+p50, p95 and max, and `on_done`'s p95 against the track page's, reported, not judged), each step's longest main pass and
+the storm by source, as markdown (the driver writes it to `<label>.search_host.md`), with the engine pinned; since U3-2
+P1 also a table of each step's longest pass's CPU, blocked time, lock calls and waits, host and Local CPU, page-ins, most
+CPU and waits in a pass, longest draw and sampler. Both exit 2 on a fail. The checks:
+
+| Check | Pass |
+|---|---|
+| The trial ran | `status=ok`, `fake=1` and `engine=` the pinned engine at `trial_begin` (`engine_pinned`, 0 or 1; own when absent or `-`, a probe from before U3-1 P0); `local_first=1` and `fakes=1` |
+| Cancel storm | every source `late_taken=0`, `done_missing=0`, `done_extra=0`; no violation but Fake B's `page_after_cancel` (its script); Fake B `late_offered` over 0, else the drop went untested; all four sources reported, Local with at least one task (under core the debounce leaves it one, the storm's last key's) |
+| Hang | `answering_ms` from the deadline to 500 ms past it (the probe's mark comes before the host's start, so an earlier answer is the host's: it expires a search past its deadline on its whole-millisecond clock since U3-1 P2, when u31p2 read 14999.77 ms); the hang step's longest main pass under 16 ms; the hung task's `on_done` came once and wasn't taken; no violation |
+| Throw | each thrower hidden, asked once, logged once, its line gone; Local and Fake A answered the second text, Fake A's line reads "Fake A — 3 tracks"; a second session lists one fake |
+| Flood | one page changed the line (the rest past the limit cost no redraw), the line reads "Fake C — 10+ tracks", the contract's `rows over the limit` caught it, the flood ended |
+| Local through the host (own) | p95 over every key (aborted ones infinite) under 30 ms at N, and scaled to 100k in proportion to N, under 30 ms too (S30) |
+| Local through the host (core) | p95 over each pick's last key under 600 ms at N, the 150 ms debounce included (S30); every key's p95 and the debounced count reported, not judged |
+| Local split (U3-1 P6) | with the plan's `split_local` 1 (in `plan.json`, or the probe's `split_pinned=1`): the trial ran with `split=1` and `locals=2` and the pin not refused (a launch not split must read `split=0` and one Local source, a line from before P6 neither); the Local check above once for each source, its own keys alone, named ", Library (source 0)" and ", Elsewhere (source 1)". A probe from before P6 refuses the pin and echoes nothing: the plan's word fails it (U3-1 P6 review) |
+
+A key's time is its `track_ms` (the first track page, what the strip first shows) when the line has one and it is 0 or
+more, else its `ms` (lines from before U3-1 P0 have only `ms`). A `started=0` key has no time, except a pick's last key:
+nothing came after it to swallow its search, so it is infinite. The evidence gives the debounced keys' count under both
+engines. The abort latency is reported against the design's 10 ms (section 7), not judged; so are the other steps' main
+passes; under core the storm usually leaves no cancelled Local search to time. The label's own report has a "Search host"
+section with each launch's verdict, and in every label it flags a launch with no `search_host` trial whose `# search_idle`
+at quit says the host listed providers (`enumerated=1`) or Local built a corpus (`builds` over 0): U1's exit row, classic
+unchanged without jl_search. A launch with no such line, from an older probe or with no quit, says nothing.
+
+`Tests/probe_report_check.py` holds the verdict on two fixtures (synthetic). `hostok`, an own launch in the lines from
+before U3-1 P0 (no `engine_pinned`, `started` or `track_ms`), so read as before: each check's evidence, and each broken in
+turn (an error end, no fakes, the core engine with nothing pinned, Local not first, a late page taken, a task with no
+`on_done` and one with two, a racy page from Local, Fake B sending none, a source missing, an answer late, early and never,
+a long pass in the hang and one elsewhere that isn't judged, U3-2 P1's fields passing and not changing the hang's wall
+rule, their report table, the hung task's `on_done` taken, a throw logged twice, a
+thrower asked again or still shown, Local silent after the throws, a second session listing a thrower, a flood that redrew
+per page, wasn't capped or wasn't caught, an aborted key, a slow key, the fit at 100k, two failures in order, abort latency
+over 10 ms), a debounced key neither a key nor aborted, a pick's last key never started infinite, and a key timed at its
+track page or, with none, its `on_done`. U3-1 P6's split, derived from `hostok` (each key's line for source 0 and 1,
+`split=1 split_pinned=1`, `locals=2`): it passes with a Local check for each source, a slow Elsewhere fails that one alone,
+no Elsewhere lines fail it, the split read as 0 or one Local source fail the run, a launch not split that read 1 fails,
+and a split plan on a probe that refused the pin fails.
+`hostcore`, a core launch (`engine_pinned=0`): it passes, at 590 and 599.9 ms, and
+fails at 610; its time is the track page's, not the `on_done`'s, which it falls back to with none; a last key never started
+or aborted fails; a slow key before the last isn't judged; a setting other than the pinned engine, or a pinned engine
+neither own nor core, fails the trial's check; Local's one storm task passes and none fails; the report names the engine.
+Then the command line, and the `# search_idle` flag (no line, a quiet one, providers listed, a corpus built, the search host
+launch exempt). `probe_sandbox_selftest.sh` holds the driver's refusals (`--engine` without `--search-host`, a value
+neither own nor core, none), the dry run, the plan, `--fake-source 1` on that launch alone, the quit-check, the owned copy,
+the report's section, a late page taken failing the run, and a core launch: its dry run, its plan (`"engine": 0` and
+`{"search_engine": 0}`), its pass by the core's row, `engine_pinned=0` in its events; and a split launch: `--split-local`
+refused without `--search-host`, its dry run, its plan (`"split_local": 1` and `{"search_engine": 1, "search_split_local":
+1}`), a Local row for each source, `split=1 split_pinned=1` in its events. `Tests/SearchSessionTests.cpp`
+holds the session's side of the flood: rows past the limit are dropped and a page that changes nothing says so.
+
+**Before it runs:** it needs a probe build with the fake sources (`./Scripts/build_probe.sh`). Its runs' numbers are in
+the DEVLOG (U1-4 on; U3-1's under 2026-12-19).
+
+## Search flow trial
+
+U2-1 of `docs/design/2026-11-17-unified-search.md` (U2 and its exit): the jl_search element (`JLSearchController`) driven
+through its own field, as a user's keys reach it. Typing goes through the field editor's `insertText:`, Return through
+`doCommandBySelector:` with `insertNewline:`, as a key press arrives there. It answers the U2 exit's rows the element owns.
+
+**The layouts.** `Scripts/layouts/search-browser.txt` is a `jl_search` alone, its embedded Browser below the field.
+`Scripts/layouts/search-split.txt` is `jl_search jl_browser=none` beside a `simplaylist jl_bind=role:browser` panel.
+`Scripts/layouts/search-shell.txt` (U3-1 P3) is `jl_shell mode=tabs pages=jl_search`: the element as a JL Shell page
+(`shell-tabs.txt` has none), and since S43's K6 `pages=jl_search,simplaylist`, whose second page is the shell's Playlist page.
+`Scripts/layouts/search-plain.txt` (K6) is a `jl_search` with its Browser beside a plain `simplaylist`.
+
+**The reference index.** Before typing, the trial builds its own index over Local's corpus, with the plan's engine. The
+corpus is the library and every playlist, deduplicated, as Local and the search trial's census take it. The own engine's
+`TextIndex` is built on the trial's worker; a core custom index on main (the Mac core's `create_index` is main only). A
+text's hits there are what the strip should show: the core gets `LocalQuery::build`'s query, the own engine `parse()`'s
+words, folded, as Local sends them. A text Local would send to the core while the own engine is pinned isn't compared.
+
+`measure_open_path.sh --search-flow --label <name>` runs seven launches. Each is on a fresh run copy owned by the label,
+with the 10k fixture active (its picks are the search trial's), the own engine pinned and a quit-check after it. `--rows`
+names the launches to run when not all are wanted, by the table's rows:
+
+| Launch | Row | Layout | Browsing |
+|---|---|---|---|
+| 1 | `search_flow` | search-browser.txt | on (`jl.browsing.enabled` 1) |
+| 2 | `search_flow_off` | search-browser.txt | off: the switch absent and unpinned, the old key seeded at 1 (`--seed-legacy-browsing 1`, U2-2) |
+| 3 | `search_flow_split` | search-split.txt | on |
+| 4 | `search_flow_splitlocal` | search-browser.txt, `search_split_local` pinned 1 | on |
+| 5 | `search_flow_instant` | search-browser.txt, `search_mode` pinned 1 | on |
+| 6 | `search_flow_plain` | search-plain.txt | on |
+| 7 | `search_flow_shell` | search-shell.txt, with `prepare-run --add-component foo_jl_shell` (the daily install's JL Shell) `--seed-browsing 1` (the shell reads Browsing from the store, not the probe's pin) | on |
+
+Launch 7 (U3-1 P3, plan `"shell": 1`) types no window pick and one pick, writes its sections line and `search-shell.png`,
+then its `shell_link` step (K6), and ends there. Launch 6 (S43, K6, plan `"plain": 1`) types nothing: its one step is
+`plain_link`. Both are below ("Links"). The host makes its own saved playlist active again just after a launch, so launch 6
+makes the 10k fixture active before its step and waits for the plain panel to show it. In launch 7, with Browsing on, the shell follows that switch to
+its Playlist page, which hides the element: the trial finds it hidden, asks for its page as Cmd+Shift+F does (`JLSearchPageRequest`,
+`shared/jl_search_page.h`) and waits up to 10 s before it begins (`page_asked=1`), and looks again before the typing. At the
+end of both the playlist active before the step is active again. Launch 4 (U3-1 P6, H7, plan `"split_local": 1`) runs with Local split into Library and Elsewhere; its steps
+are below ("Local split"). Launch 5 (S43, plan `"instant": 1`) runs in Instant; its steps are below ("Instant"), and it
+types no pick. Every other launch has `search_mode` 0, Preview. Launch 2 is U2's first use (D497): with the switch unpinned, the prompt's [Turn On Browsing] writes the run copy's store.
+The base has no role playlists; the trial's `turn_on` step checks that (no Browser, no Now Playing, no switch before the
+click) instead of a clean-up option.
+
+A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 3.5 min (U3-1 P6's runs: 3 min 19 s to 3 min 49 s) before launches 5 and 6, whose time isn't measured yet. The plan:
+
+```json
+{"kind": "search_flow", "f10k": {"name": "probe 10k"}}
+{"kind": "search_flow", "f10k": {"name": "probe 10k"}, "split_local": 1}
+{"kind": "search_flow", "f10k": {"name": "probe 10k"}, "instant": 1}
+{"kind": "search_flow", "f10k": {"name": "probe 10k"}, "plain": 1}
+{"kind": "search_flow", "f10k": {"name": "probe 10k"}, "shell": 1}
+```
+
+The trial (`search_flow`) starts from the first draw and a settled launch. It finds the layout's element: a view in a
+visible window whose next responder is a `JLSearchController`, not hidden (launch 7 asks for its page first). The host's record (`hostProbeRecord`) is on for the trial,
+so the trial can tell when Local's last search for a text has ended. With Browsing on, the trial waits for the Browser the
+role panel's open makes. Each step writes `search_flow_step step= ok= playing= guard_stops=` and its fields:
+
+| Step | What it does | Fields |
+|---|---|---|
+| ref | builds the reference index over Local's corpus, a file whose path comes in two Unicode forms once (Local's rule) | `search_flow_ref engine= n= second_forms= ok= ms=` |
+| key | per pick (8): the field cleared, the text typed a character every 80 ms; once Local's search after the last key has ended and the strip has redrawn, its count read off "Local — N tracks". Since U3-1 P2 also the line's album and artist counts and their "+" ("12 albums, 7+ artists"), and the reference's albums and artists: its hits, every one, formatted with Local's script and grouped by Local's keys (`Core/LocalGroups.h`). First, before pick 0, the window pick (`pick=-1 window=1`): the one letter "e", a text past Local's 2,000-hit grouping window, for the album and artist check alone; the typing's counts leave it out | `search_flow_key pick= qlen= keys= settled= strip= ref= match= settle_ms= window= albums= artists= albums_plus= artists_plus= ref_albums= ref_artists=` (`match=-1`: not comparable; `-` unread) |
+| sections | U3-1 P3, every launch, with each settled key line: the result sections as the element shows them. `shown`: the cover rule holds and the results view is up; `covers`: the embedded Browser's root at alpha 0 (`browser_alpha`, -1 with none) and the results a later sibling with its frame. The filled rows by section, the stale ones, the placeholders (rows and Show all) and Show all; `rows_ok` 1 when Tracks is min(4, the reference's hits) and, at 2,000 hits or fewer, Albums and Artists min(3, the reference's), -1 when the reference can't say. `busy_max_ms`: the pick's longest main-thread pass from its first key to the read, by the run-loop busy watch the host trial uses (`MainBusyWatch`); `pill_same`: the Browser panel's status facts (`statusFactsWithActive:`, visible, chrome none, follows active, and whether any visible Browser panel exists) as before the typing. Since the U3-1 P6 review, what ran in that longest pass: when it began from the pick's first key (`busy_at_ms`) and after how many of its keys (`busy_key`), the main thread's CPU time in it (`busy_cpu_ms`, `CLOCK_THREAD_CPUTIME_ID`; the rest of its wall time the thread was off the CPU), the jl_search elements' refreshes in it (`busy_refreshes`, `busy_refresh_ms`), Local's deliveries (`busy_deliver_ms`) and the trial's keys typed (`busy_keys`, `busy_type_ms`: insertText, the element's textChanged and its refresh inside it, so that refresh counts in both); and the most CPU time any one pass of the pick took (`cpu_max_ms`). The watch's observer runs before AppKit's display and Core Animation's commit at each pass's end, so their time is in no pass. `busy_refresh_ms`, `busy_deliver_ms` and `busy_type_ms` are wall time, so what they leave of the CPU is a lower bound. Since U3-2 P1 (design S41), the rest of the longest pass, CPU unless said: the probe's own work (`busy_probe_ms`: the trial's guard bodies and its workers' hops, less the product calls they make, the field's typing, clearing and Return); the main thread's blocked time, sampled (`busy_blocked_ms` the product's, `busy_probe_blocked_ms` the probe's, `busy_samples`: a probe thread reads the main thread's run state about every millisecond during a pass, and waiting or uninterruptible counts as blocked; runnable but not running counts as running); the calls that can take a lock a worker takes (`busy_lock_calls`: a `LocalTask`'s abort made, cancelled and destroyed on main, timed inside the task, so a release in a hop block's disposal counts; `busy_gate_waits`: main finding the shutdown gate's mutex held; `busy_lock_ms` wall in them, `busy_lock_wait_ms` off the CPU in them); SourceHost's own blocks (`busy_host_ms`), Local's submit and snapshot steps (`busy_local_ms`) and the element's cover hop (`busy_cover_ms`); the process's page-ins (`busy_pageins`); whether a trial worker ran in it (`busy_ref`). Then the pass with the most judged time, its CPU less the probe's own plus its waits (the larger of its blocked time and its timed waits): `judged_max_ms`, its `judged_wall_ms`, `judged_at_ms`, `judged_cpu_ms`, `judged_probe_ms`, `judged_wait_ms`; since U3-2 P1b its blocked time, lock calls, gate waits and page-ins (`judged_blocked_ms`, `judged_lock_calls`, `judged_gate_waits`, `judged_pageins`), and the pick's most judged time in a pass with a page-in stall's blocked time left out (`unpaged_max_ms`: a pass that paged in with no lock call and no gate wait counts its CPU less the probe's own and its lock waits; any other pass as `judged_max_ms` counts it; the page-ins are the whole process's, TASK_EVENTS_INFO, so the probe can't tell which thread paged in). Then the pick's longest display and commit after a pass (`draw_max_ms`, wall, from an observer after Core Animation's commit, reported), the load (`load1`) and `sampler=1` when the sampler read every sample of the pick, and since P1b read at least one | `search_flow_sections pick= window= settled= ref= shown= covers= browser_alpha= tracks_rows= albums_rows= artists_rows= stale= placeholders= show_all= rows_ok= busy_max_ms= passes= pill_same= busy_at_ms= busy_key= busy_keys= busy_cpu_ms= busy_refreshes= busy_refresh_ms= busy_deliver_ms= busy_type_ms= cpu_max_ms=`, since U3-2 P1 `busy_probe_ms= busy_blocked_ms= busy_probe_blocked_ms= busy_samples= busy_lock_calls= busy_lock_ms= busy_lock_wait_ms= busy_gate_waits= busy_host_ms= busy_local_ms= busy_cover_ms= busy_pageins= busy_ref= judged_max_ms= judged_wall_ms= judged_at_ms= judged_cpu_ms= judged_probe_ms= judged_wait_ms= draw_max_ms= load1= sampler=`, since P1b `judged_blocked_ms= judged_lock_calls= judged_gate_waits= judged_pageins= unpaged_max_ms=` before `draw_max_ms=`, and since K6 `state_saves= state_save_max_ms=` after it: macOS saving its windows' state for "reopen windows" (`NSPersistentUIManager`), on a timer of its own in whatever pass comes, 4 to 26 ms of waiting for the window server with under 2 ms of CPU. Its time is left out of every pass's times, and the Instant check's evidence names it |
+| typing | what the typing left: the playlist count, the Browser's list, its undo and redo, the active playlist | `keys_checked= keys_matched= playlists_same= browser_same= undo_same= active_same=` |
+| PNGs | U3-1 P3, Browsing on, after the typing: the element as drawn with the last pick's sections, Glass off (`glass_background` 0 through the config overlay, the settings applied: the sandbox's profile has it 1, so before the run17 fix every shot was Glass) and its window's appearance Aqua, then DarkAqua, then still DarkAqua with Glass on (1 through the overlay, as the panels trial's glass1), then the overlay removed. Each line says Glass as the element has it at the capture: the setting as read (`glass=`), the results view's `fill=` and own glass (`own_blur=`, Core/PanelHostParams.h's panelBackground), Reduce Transparency (`reduce=`) and the window's appearance. Each line also says whether the field and the strip show (U3-1 P4, run18: with Glass off the results' fill, unclipped since macOS 14, painted over both): each view not hidden, alpha 1, the root's own and inside it (`bar_view= strip_view=`), the strip's line count, the field's text the one the typing left (`field_text_ok=`), the largest spread of a colour channel over each one's pixels in the image, 12 pt in from the sides and 4 pt from the top and bottom (`bar_spread= strip_spread=`, run18's painted-over shots 0 to 2, drawn ones 183 to 222), drawn at 32 or more (`bar_drawn= strip_drawn=`), and whether the results view clips (`results_clips=`). Cut from the window's own image (`capture=window`), else the element's root drawn again (`capture=root`, no blur behind Glass). The shell launch: one, Aqua | `search_flow_png status= file= w= h= display= locked= shown= glass= fill= own_blur= reduce= appearance= bar_view= strip_view= strip_lines= field_text_ok= bar_spread= strip_spread= bar_drawn= strip_drawn= results_clips= capture=` (`search-sections-light.png`, `-dark.png`, `-glass.png`; `search-shell.png`) |
+| focus | U3-1 P3, Browsing on: on the last pick's text, the field focused, Down through the field editor (`moveDown:`): the rows first responder at the first usable item, the strip's mark on Local, the cover kept a hop later; Up (`keyDown:` on the rows): the field, the text kept; Tab (`insertTab:`, from S49), then Esc: the field again; covered after the keys. The Browser panel made first responder (a click's stand-in): nothing covers (`resultsCover` 0, results hidden, the Browser at alpha 1). The field focused again: covered again. The field emptied, then Down: the embedded Browser's view first responder (`empty_down=-1` with `jl_browser=none`) | `covered= first= down_row= mark_local= cover_kept= up_field= esc_field= cover_after_keys= uncovered= recovered= empty_down=` |
+| verb_off | U3-1 P4, Browsing off, after the typing: Local's first track row selected and Return sent to the rows view's `keyDown:`; the strip's last line Browsing's prompt within 10 s, its two buttons, nothing resolving, written, played, queued or shown (the router probe's counts) and no Now Playing; then [Not Now] clicked and the prompt gone a hop later, so the prompt step starts from none | `item= pressed= notice= buttons= showing= nothing= no_np= dismissed=` and the writes |
+| prompt | Browsing off: Return on the last pick's text, the strip's last line read, its two buttons looked up | `returned= notice= buttons= showing=` and the writes |
+| turn_on | Browsing off: [Turn On Browsing] clicked (`performClick:`); the config writes recorded from the click until the Browser holds a search and the Show has ended (30 s at most), counted as the switch, the router's owner keys for the Browser it makes (`jl.browsing.owner.browser`, `.copies`: its record, D211, expected), a panel's view state for the playlist it shows (`scroll_anchor.*`, no setting) and any other key, whose names `other_keys` gives with every id masked as `#` | `shown= only_switch= writes= switch_writes= owner_writes= view_writes= other_writes= other_keys= stored_before= stored= legacy_before= legacy= browser_before= browser_made= count= np_before= np_now= playlists_before= playlists=` |
+| show | Browsing on: the candidates (each pick's first 1-3 characters, distinct, counted on the reference), then 14 Shows: the two nearest 10k alternating 12 times (the first 2 warm-up), the nearest 50k, the largest. Each: the text put in, Local settled, Return, the element's resolve ended and the Browser's origin a new gen, 400 ms, then the reads | `search_flow_candidates candidates= a_hits= b_hits= large_hits= largest_hits=`; per Show `search_flow_return show= hits= pair= warm= resolve_ms=`, stamped at the Return, and `search_flow_show show= ok= hits= count= count_ok= kind_ok= label_ok= gen_ok= holds= strip_ok= embedded= responder= focus= same_browser= settled= came= qlen= uncovered=` (U3-1 P3: nothing covers after the Show, its own check); the step `shows= shows_ok=` |
+| nomatch | U3-1 P3, Browsing on, after the Shows: a ten-letter text with no hits, Local settled, Return; the strip's last line "No matches…" within 10 s, and nothing covers a hop later. It writes nothing, so the undo step after still sees the Shows | `returned= settled= notice= covered_before= uncovered= qlen=` |
+| undo | Cmd+Z, then Cmd+Shift+Z, through the Browser panel's `performKeyEquivalent:` | `key_undo= back_one_show= key_redo= redo_last=` |
+| verbs | U3-1 P4, Browsing on, after the undo step: eight verbs, each on one of Local's result items (Local's header, or with one source the first source), selected and its key sent to the rows view's `keyDown:`; before each the last Show's text typed again (the field cleared first, so Return's dismissal no longer holds) and Local settled, the item waited for (10 s). A `search_flow_verb verb= ok= item= settled= playing= guard_stops=` line each, `pressed= came= resolve_ms=` (the key to the outcome: a Play's or Queue's count moved, or a new Browser origin with no resolve running; 30 s at most), then a quiet 400 ms. `return_track` and `shift_return_track` (the second track row): Now Playing holds the held track rows (`probeHeldRowsAt:`) as a search with the typed text's label and Local's GUID, via empty, the recorder's start at its row 1 and that track the row's (`start= start_ok= starts_delta= plays_delta= lock_reached= result= fork_us= count= want= count_ok= kind_ok= label_ok= entity_ok= via_ok= item_ok= cover_kept=`, nothing playing, the results still covering). `option_return_track` (the first track row): the Browser the held track rows, its first the row's. `return_album`, `option_return_album` and `return_artist` (the first album or artist row): the Browser the reference's own count of the corpus's tracks with the row's key (`LocalGroups::kScript` over `unionList` on the trial's worker), labelled with the row's title, entity `<Local's GUID>/album/<id>` (or `/artist/`), one completed container resolve of Local's (`container_resolves=`, its pass `container_ms=`). `show_all`: the Browser every hit of the text, as Return's Show. Each Show also: kind search, a new generation, the list held, the panel showing the Browser shows it (`panel_ok`), the results uncovered, with the embedded Browser it first responder at item 0, and one undo point (Cmd+Z the list before, Cmd+Shift+Z the Show: `undo= redo=`). `q_track` (the first track row): the queue, flushed first, holds that track alone by handle (`queued= queues_delta= item_ok= cover_kept=`), then is flushed. Show all goes last, so the Browser then holds the last Show's hits, as the find step wants them; the step line is `verbs= verbs_ok=` | `search_flow_verb` per verb (above); `verbs= verbs_ok=` |
+| row_drag | U3-1 P5 (D26), Browsing on, after the verbs: the last Show's text typed again and Local settled, as before a verb, Local's first track row and first album row waited for (10 s). The track row's dragging item (`-[JLSearchResultsView draggingItemAtIndex:]`, what a drag of the row starts with: the element's writer, SimPlaylistDragItem.h's `trackDragItem`) written to a pasteboard of its own and read back: `jl_pb::readEntities` gives one location (`read=`), the row's (`loc_same=`, against `probeRowLocationAt:subsong:`) with its subsong (`sub_same=`); the entity's `src` is Local's GUID (`src_local=`); `public.file-url` is there (`file_url=`) and names the track's file, the host's native path for the location (`file_same=`; a promise is read as a drop reads it); the plain text, when there is any, is the location (`text=location`; NSURL writes none for a file URL, so `text=-`; `other` fails); the drag's mask Copy in both contexts (`mask_copy=`). `kind=` is `item_url`, `item_promise` (every mac-volume track) or `pasteboard_item`. The first album row has no dragging item (`album_drag=0`). K4: a second dragging item of the track row on a pasteboard of its own, read as a drop that takes file URLs alone reads it (Playlist Organizer's): `public.file-url` among the board's types before any read (`types_file_url=`), then `readObjectsForClasses:` with `FileURLsOnly`, how many entries name a file (`urls_only=`, 1) and whether the first is the host's native path (`url_same=`). Reported, not judged: whether the drag carries the host's stats of the file (`stats_known=`, which decide only when the host has no path) and whether the native path goes through a symlink (`via_link=`, the share's link in the base's library) | `item= kind= read= src_local= loc_same= sub_same= file_url= file_same= text= mask_copy= album_item= album_drag= types_file_url= urls_only= url_same= stats_known= via_link=` |
+| browser_back | S43 (K1), Browsing on, after the row drag: nine cases, each a `search_flow_back case= ok= playing= guard_stops= shown=` line. Each makes its own Show, the last Show's text typed again and Return (`row` and `edited`: Option+Return on Local's first track row), then sends Backspace to the `keyDown:` of the panel showing the Browser, its view first responder, a key repeat and the key's release as a running app gives them (through `[NSApp sendEvent:]`, where the element's key monitor is, then, unless it swallowed the event, to the window, as the sandbox's app is never active and has no key window to give a key to), and reads. `field`, `row`: Back to the field, to the row by its id. `command`: Forward Delete first, which does nothing, then Cmd+Backspace through `performKeyEquivalent:`, and the Browser's track menu built and not shown. `sorted`: the Browser sorted in between by a click on a header (`by=header`; `by=commands`, the panel's sort command, where no header shows). `put_back`: its first track removed by a host call, Backspace (nothing), the track put back, Backspace. `edited`: another text typed after the row's Show. `typed_again`: after Back the caret at the text's end, and a fresh Backspace sent the repeats' way, which must not be swallowed and must delete one character (the control), then the same text typed again and Return. `rebuilt`: Local's corpus rebuilt after the Show with no new search, then Back and Return. `other_show`: the fixture's first 3 tracks shown as a playlist panel's Show in Browser shows them (`showTracksAt`), then Backspace. Last, the last Show again for the steps after | per press `uncovered_before= taken= cover= focus=field\|row\|browser\|other text_whole= swallowed= removed= kept= hashes=` (`swallowed`: the repeat, by the monitor; `kept`: the Browser's tracks in order and its generation as before the key; `hashes`: how often its set was read whole for the key). For the same Return or verb after it `again= again_shows= again_kept= again_uncovered= again_responder=` (`again_shows`: `RouterProbeCounts.shows`, 0 when nothing was written). By case `row_ok=`, `forward_kept= menu= remove_item=`, `sorted= by=`, `gone= gone_cover=`, `typed= count= want= count_ok=`, `control= caret_end= fewer= way=app\|editor keyed= new_shown= new_shows= count_ok= uncovered=` (`way`: how the fresh key got in, `editor` where the app and the window gave the field nothing; `keyed`: the window was the app's key window), `rebuilt=` with the same `new_` fields, `replaced= count=`. The step `cases= cases_ok= last_show=` |
+| browser_link | S43 (K6), Browsing on, after browser_back: the artist and album links in the panel showing the Browser, thirteen cases ("Links" below), then the last Show once more for the steps after | `cases= cases_ok= dbl_interval=` |
+| empty | Return on an empty field | `returned= gen_same= no_notice= showing=` and the writes |
+| fork | Return through the Browser panel's `keyDown:` on row 3, clicked first, the queue empty; with Browsing off, after the turn-on, and the trial ends there | `focus=` and the router trial's key fields (`start= starts_delta= direct= lock_reached= result= fork_us=`), `np_count= np_same= np_made=` (Now Playing made by this Play) |
+| drag | rows 0-4 of the Browser panel dragged (`probeBeginDrag:`), the one item's entity list read back through `jl_pb::readEntities` | `rows= captured= read= same= first= local=` |
+| find | Browsing on (H4, design S37): Cmd+F through the Browser panel's `performKeyEquivalent:`, the view first responder; the last Show's text typed into the find bar's field editor; once the bar's index is in (10 s at most), its matches read: comparable when Local's rule is the find's (the own engine, a text `LocalQuery::parse` calls plain words), then every Browser track matches, otherwise at least one must. Return in the field, then Cmd+Shift+G through the bar's `performKeyEquivalent:`, then Esc (`cancelOperation:`); 400 ms later the host's focus and selection read, and Cmd+Shift+F's steps run in the window (`runSearchPageShortcut`) | `took= typed= ready= comparable= count= browser_count= count_ok= first_ok= marks= status_ok= next_ok= g_took= previous_ok= closed= selected= focused= responder= host_focus= host_selected= shortcut= field_focused= qlen=`, or `why=` (`no_panel`, `no_browser`, `no_show`, `empty`) |
+
+**Local split (launch 4, U3-1 P6).** `trial_begin` adds `split_plan=` (1 with the plan's `"split_local": 1`) and
+`split_local=` (the setting as read) in every launch. The reference step also splits the corpus as Local does: the library's
+items first, its end marked where the deduplication reached it (`search_flow_split_ref library_items= library_kept= kept=`),
+so a hit kept before that end is Library's and the rest Elsewhere's. A path alias counts as Elsewhere (D27). The launch
+types no window pick, then the 8 picks; each pick's lines once both Local sources' searches ended (the typing step counts
+them as the key lines), then four steps, and the trial ends:
+
+| Step | What it does | Fields |
+|---|---|---|
+| split lines | per pick: the strip's "Library — N tracks" and "Elsewhere — N tracks", the Return mark on each, whether a "Local —" line shows; the result headers in order, whether every item sits under its own source's header, each one's Show all; the reference's hits and its Library part, counted on the worker. `match`: both counts the reference's parts (-1 not comparable); `sum_ok`: the two summing to the hits | `search_flow_split_lines pick= qlen= settled= lib= else= ref= ref_lib= ref_else= sum_ok= match= marked_lib= marked_else= local_line= headers= headers_ok= lib_show_all= else_show_all=` |
+| split_show | the pick with the most Library hits typed again for Library, then Elsewhere, both sources settled, and that source's Show all pressed (Return on it in the rows): the Browser holds the count its line says, as a search from Local, a new generation. A source whose line counts no hits has no Show all, which is ok when nothing was pressed | `search_flow_split_show source= settled= item= want= pressed= came= count= count_ok= entity_ok= gen_ok= ok=`; the step `shows= shows_ok= best_pick= best_lib=` |
+| split_keys | S46, on split_show's pick, or "a" where no pick hits the library: Right at the text's end, Return, Left and Right in the Browser, a click on Library's line, each one's Browser count and the focus there, then the text typed anew with the mark on Library | `tested=` (0: no hits in one source) `lib= else= right= return= browser_left= browser_right= click= fresh=` |
+| split_menu | the strip's menu where a right-click on its first line opens it (`menuAtPoint:`): six entries (S43, S46: Preferences last), "Preview while typing", checked, and "Fill the Browser as you type" (`modes_ok`), a separator and "Split Local Results (Test)", checked, its tooltip `LocalScope.h`'s; the same menu at the strip's far corner, off the lines (`off_lines`), and none just outside the strip (`outside_none`) | `menu= items= title_ok= on= tooltip_ok= modes_ok= off_lines= outside_none=` |
+| split_link | K6: an album, or an artist, with tracks in both Library and Elsewhere, gone to ("Links" below) | `cases= cases_ok= dbl_interval=` |
+
+**Links (S43's K6).** The artist and album links in a playlist panel, and the track menu's Go to Album and Go to Artist. A
+`search_flow_link step= case= ok= playing= guard_stops=` line a case, then the step. For the cases the config overlay holds
+three columns (Title, Artist, Album), group headers by album above the tracks, and List or Rows (the case's first word), and
+is taken back after them. The track is the second of the list's first group of two or more tracks of one album, with both
+names; where its links are is asked of the view's own hit test. The mouse events go straight to the view (`mouseMoved:`,
+`mouseDown:`, `mouseUp:`), and the wait for the double-click interval is told of a press as its monitor tells it; a key goes
+through `[NSApp sendEvent:]`, where that monitor is, and to the window itself only when it hasn't arrived, so it arrives once. A case that must bring a Show waits for it (30 s at most), one that must
+not waits the interval and 1.2 s more. `dbl_interval` is the Mac's double-click interval in ms, 0 where nothing waits for it.
+
+A Show's fields: `came= up_shows= shows= waited_ms= dbl_interval= count= want= count_ok= origin_ok= query_ok= focus_ok=
+text_same= responder=`. `up_shows`: the Shows by the mouse-up, 0; `shows`: in all, 1; `waited_ms`: from the mouse-up to the
+Show, not under the interval; `want`: the reference's own count of that album's or artist's tracks (as the row verbs'); the
+origin a `search` of Local's `album` or `artist` entity with the name as its label (`origin_ok`) and the field's text as its
+query (`query_ok`); the Browser's focus and only selection on the track clicked (`focus_ok`); the field's text whole; the
+first responder the Browser's panel. A case with no Show has `shows=0 kept=1`, `kept` the Browser's list and gen as before.
+A case that couldn't start has `why=`, the first thing missing: `no_playlist_page` or `no_show`, `no_panel` (none shows the
+playlist), `no_track`, `not_ready` (the panel didn't settle), `no_artist_link`, `no_album_link`, `no_header_link`; split_link's is `no_album`.
+
+| Step, case | What it does | Fields |
+|---|---|---|
+| browser_link list_hover | in a fresh Show, the mouse over the Artist text, beside it in the same row, and over its group's heading, then gone | `hover=artist hand=1 index_ok=1 beside=none beside_hand=0 header=album header_hand=1 gone=1` |
+| list_covered | a text typed, the results over the embedded Browser: no hover and no hand at the same point. With `jl_browser=none` nothing covers the panel, and the hover stays | `typed= embedded= covers= hover= hand=` |
+| list_album, rows_artist | a click on the Album text in List, on the artist line in Rows | the Show's |
+| list_held | another track's Album text in that list: no Show, the focus on that track | `shows= kept= focus_ok= responder=` |
+| list_back | Backspace after it, as browser_back sends it: the field's results again | the Back's |
+| list_double | a double-click on the Album text: the wait dropped at the second press, the Browser's fork at that track recorded as the fork step's, Now Playing its list, no Show | `pending= cancelled=`, the router trial's key fields, `np_same= shows= kept=` |
+| list_key, list_edit | a click, then Down, or a track added to the Browser, in the wait: the wait dropped, no Show; Down moved the focus one on | `pending= cancelled= added= shows= kept= from= to= moved=` (`from=`, `to=`: the focused track before the key and at the end; `kept=0` after the edit, its own change) |
+| list_command, list_drag | a Cmd-click; a press, a drag begun and ended (`probeBeginDrag:`, `probeEndDrag`), the mouse-up: nothing waits | `none_pending= pressed= began= shows= kept=` |
+| list_header | a click on the heading, the mouse then over the new list's heading | the Show's, `header=album`, and reported: `link_pass_max_ms`, the longest main-thread pass from the click to 400 ms after the Show |
+| list_menu | the track's menu, built and not shown: Go to Album and Go to Artist first, then a separator; the album item's action sent | `menu= items=2 sent=` and the Show's, with no wait |
+| plain_link list_artist, rows_artist | in the plain panel on the 10k fixture, a click on the artist: the Show, the fixture, its selection and the active playlist as the click left them, the embedded Browser focused. In Rows the track's album is shown first, as a link to what the Browser holds only moves its focus | the Show's, `list_same= active_same= selected_ok=` |
+| rows_album | the same for a click on Rows' Album column (K3), right after rows_artist: the album's Show. The cases' look has Album as Rows' only column | the same |
+| list_header, rows_header | a heading there has no link; a click on it selects its group | `header=none header_row= group_selected= shows= kept=` |
+| list_drag, rows_drag | as list_drag above | the same |
+| list_double, rows_double | a double-click beside the artist's text, then one on it: one Play each, recorded (`default_action`), of the same track | `other_plays= link_plays= same_item= shows= kept=` |
+| list_key | a key sent to the field as the navigation's resolve has begun (the element's `probeNavigationRuns`): the resolve dropped, the focus kept in the field, the panel's own focus where it was (`from=`, `to=`) | `shows= kept= ran= dropped= focus= from= to=` |
+| list_added | a track new to everything (a location nowhere, its tags hinted: the scene's artist and album) put in the fixture and its artist link clicked at once: the Show holds it too (`want`, one more than the reference's) with the focus on it; then taken out. The launch's last case, as Local's corpus keeps the track until its next rebuild. `stale=1`: Local's corpus didn't have it yet at the click | `hinted= tagged= stale= link= taken_out=` and the Show's |
+| shell_link page | another playlist made active, then the fixture: the shell's follow rule shows its Playlist page (`why=no_playlist_page` when it doesn't: a JL Shell from before it), no Browser panel on screen (`reach=page`); a link live there, the menu with both items | `reach= hover= hand= menu= items=` |
+| cold | Local's corpus let go (`releaseLocalCorpus`), then a click on the artist there: the Show and the Browser page with it | the Show's, `page= active_same=`, and reported: `nav_cold_ms`, the Show from the wait's end, and `link_pass_max_ms` |
+| held | the Playlist page again, the same link: no Show, the Browser page up, the focus on the track | `shows= kept= page= focus_ok= responder=` |
+| unknown | the Playlist page again, the element told to go to a key no track has: the page stays, nothing written | `began= shows= kept= page_stays=` |
+| split_link container | the element told to go to the corpus's first album with tracks in both the library and outside it, with none to the first artist with both (`kind=album` or `artist`, `spans=1`): the Show has them all. With neither, to the first album with a name (`spans=0`), which doesn't test the split | `kind= spans=` and the Show's, with no wait |
+
+**Instant (launch 5, S43's K2).** `trial_begin` adds `instant_plan=` (1 with the plan's `"instant": 1`) and `search_mode=` (the
+setting as read) in every launch. The texts are counted on the reference first (`search_flow_instant_texts candidates=
+ceiling= fill_hits= other_hits= near_hits= over_hits=`): the picks' first characters and a few letter groups; `near` the one
+with the most hits up to the ceiling (15,000), `over` the one with the fewest above it, `fill` and `other` the two nearest
+10,000 of the rest (`flowInstantPicks`). A text is put in at once, so no shorter text is settled or covers on the way, except
+in instant_keys. Each step ends 400 ms after what it waits for:
+
+| Step | What it does | Fields |
+|---|---|---|
+| instant_fill | `fill` put in the focused field: one Show, 300 to 600 ms after the edit, the Browser holding the index's count in Local's own order (its `localResolve` of the text), as a search with the text's label; the results never came to show (`covers`), the field kept the focus | `came= shows= count_ok= origin_ok= order_ok= wait_ms= waited= covers= uncovered= field=` |
+| instant_again | nothing typed: no second Show | `shows= kept=` |
+| instant_edit_back | a letter added and taken away within the 300 ms: one Show of the same tracks | the fill's, `back= same_tracks=` |
+| instant_return | Return on the filled text: no Show, the Browser's list as it was, focused at its first row | `returned= shows= kept= first_row=` |
+| instant_back | Backspace in the Browser (as `browser_back` sends it): the field focused, nothing written, nothing covering | `focused= shows= kept= field= covers=` |
+| instant_keys | `other` typed a character every 80 ms: one Show, 300 ms after the last key. The short texts on the way may be over the ceiling; the results never come to show, as they wait for a pause | the fill's, without uncovered |
+| instant_down | `fill` again and ↓ before its settle: the Show comes at once, its settle run before the 300 ms were up, then the Browser focused at its first row | `pending= down= at_once= shows= count_ok= first_row=` |
+| instant_left | `other` and ↓ the same, and the focus taken from the field at once: the Show comes, the focus stays away from the Browser | `down= left= shows= count_ok= away=` |
+| instant_esc | `other` put in and Esc before its settle: nothing written, the field empty | `pending= shows= kept= empty=` |
+| instant_over | `over`: Local settled and a second later nothing written, the results covering, the line ending in "to show"; then Return shows them | `hits= settled= shows= kept= covers= to_show= return_shown= return_shows= count_ok= uncovered= first_row=`, or `why=no_text` |
+| instant_near | `near` three times, `fill` between them: five Shows | `turns= turns_ok= hits=` |
+| instant_ime | `other` put in, and with its settle pending `fill` as marked text over it (`setMarkedText:`): the settle gone, and 1.2 s later nothing written; committed (`insertText:`), one Show. AppKit tells the field no text change for marked text, so nothing is searched until the commit, in both modes | `pending= marked= marked_shows= none_pending= still_marked= committed=` and the fill's |
+| instant_mouse | `other`, and a mouse-down in the Browser once its settle runs: the settle ran and the press was counted, nothing written | `settled= ran= counted= shows= kept= focus=` |
+| instant_focus | `fill`, and the Browser made first responder once its settle runs, as Tab does: nothing written | `settled= ran= shows= kept= focused=` |
+
+Each Show a settle made writes a line stamped at the router's Show call: `search_flow_settle case= ok= hits= count= shows=
+order_ok= origin_ok= wait_ms= resolve_ms= hash_us= hash_tracks= show_ms= busy_max_ms= passes=` and the sections line's pass
+fields. `case` is `fill`, `edit_back`, `keys`, `down`, `near`, `near_between` or `ime`; `wait_ms` runs from the last edit to the
+settle, `resolve_ms` from there to its result, `hash_us` is the set hash of K1's key, `show_ms` the router's call. The trial can
+also end `not_instant` (the setting read 0) or `no_candidates`.
+
+After each, and after each sections line, the stacks of the passes that waited: `main_blocked pass_at_ms= blocked_ms= frames=` and after a tab the main
+thread's stack, innermost first, taken at 6 ms of blocked time in a pass and every 4 ms more, 5 at most a pass and 96 a
+launch (`pass_at_ms` from the same reset as `busy_at_ms`). Nothing is judged by them. A private function of the system shows
+as the exported one before it in its library. Empty on Intel.
+
+A Show is ok when the Browser holds every hit, its origin is a `search` with the text's label and a new gen, and the origin
+holds the list. The strip's last line must be Local's (`strip_ok`). Until W18b met item 3 (D455, label w18b1) the Browser
+held min(hits, 50,000) and a capped Show's strip read "Showing the first 50,000 of N": a label from then has `capped=` and
+`cap_ok=` in place of `strip_ok=`, and its largest Show reads `count_ok=0` against today's rule. With the
+embedded Browser, it must also be first responder with the Browser's focus at item 0. The Browser panel is the element's
+embedded one, or the layout's role:browser panel with `jl_browser=none`. The trial ends `trial_end kind=search_flow status=`
+`ok`, `no_element`, `no_picks`, `no_browser` (Browsing on and no Browser after 10 s), `no_reference`, `no_field` or
+`error`. **Privacy:** as the search trial: counts, times, a text's length and its pick's number, never a typed text.
+
+`probe_report.py --search-flow-verdict <folder>` prints pass (with "not tested" and the check, for a point the launch had
+nothing to test with), or fail and which checks. `--search-flow-report <folder>`
+prints the checks with their evidence, the reference index, each pick's sections, the PNGs, each row verb (count, want,
+time to its outcome, Local's container pass, undo and redo), each Show's hits and times, the split launch's lines, the links'
+cases and the Instant launch's settles, as markdown; the driver appends the seven launches' to `<label>.search_flow.md`. Both exit 2 on a fail.
+`probe_report.py --search-flow-recur <run 1's launch folder> <run 2's launch folder>` (U3-2 P1), over two runs' launches of
+the same row: fail when the same pick (its number, or the window pick) was forgiven in both, its longest pass 16 ms or more
+by the clock and its judged time under 16 ms, or since P1b its page-in stall forgiven. Load moves between runs; a stall that comes back at the same text is the
+product's or the probe's. A launch with no judged sections line fails it, as not comparable. Exits 2 on a fail; P1's gate
+runs it over each judged launch (`search_flow`, `search_flow_split`, `search_flow_shell`) of two interleaved runs. The checks
+(Browsing off: the first three, "Row verb with Browsing off", "Return with Browsing off", "Turn On Browsing" and "The first Play"; the shell launch:
+"The trial ran", "Typed keys", "Sections while typing", "Field and strip drawn" and its links; the split launch: "The trial ran", "Typed
+keys", the three split checks and its link; the plain launch: "The trial ran" and its links; the Instant launch: "The trial ran" and the six Instant checks):
+
+| Check | Pass |
+|---|---|
+| The trial ran | `status=ok`, `element=1`, `browser_panel=1`; `split_local=1` when the plan pins the split, else 0 (a line from before U3-1 P6 has neither). The plan's word is its trial's `"split_local": 1` in `plan.json` or the probe's `split_plan=1`: a probe from before P6 refuses the pin (`pin_error reason=unknown_key`) and echoes nothing, and its launch fails here and in the three split checks, which the plan selects (U3-1 P6 review). S43: `search_mode=1` when the plan's trial says `"instant": 1`, else 0, the same way |
+| Typed keys | the typing step ok: every comparable pick's strip count the reference's, nothing written |
+| Album and artist counts | U3-1 P2 (M8): at every settled, comparable key, the reference's hits (`ref`) 2,000 or fewer: the strip's album and artist counts the reference's, no "+"; more: "+" on each non-zero album and artist count (Local groups its first 2,000 hits only). Fails "no key over the window" when no such key has more than 2,000 hits, and when no key counts an album and an artist: Local and the reference format the same script, so one that reads nothing on this core (the plan's risk 3) would agree at zero. A line from before P2, with no `albums=`, fails |
+| Sections while typing | U3-1 P3: at every settled pick with hits, `shown=1`; with the embedded Browser `covers=1` and `browser_alpha=0.00`, with `jl_browser=none` `covers=0`; no `rows_ok=0` and at least one `rows_ok=1`; `placeholders=0`; `pill_same=1`; and the passes within the rule. No sections line (a probe from before P3) fails. **The rule since U3-2 P1 (design S41, D561):** each pick's `judged_max_ms` (a pass's CPU less the probe's own, plus its waits) under 16 ms, and its `busy_max_ms` (wall) under 33 ms, two frames at 60 Hz; a launch with 5 judged picks or more fails when the median of their longest passes' time off the CPU (`busy_max_ms` − `busy_cpu_ms`) is 4 ms or more (run21-run22's launches read 1.28-1.87 ms). Time waiting to be scheduled is forgiven, blocked time isn't: a pass of 16 ms or more by the clock that the rule forgave is named in the evidence with its blocked time, lock waits and page-ins. **The window pick's page-in stall (U3-2 P1b, run23):** on the window pick only (`window=1`, the first key after the launch), when its judged pass is 16 ms or more, paged in (`judged_pageins` > 0) with no lock call (`judged_lock_calls=0`) and no gate wait (`judged_gate_waits=0`), its blocked time is forgiven as preemption is: the pick is held to `unpaged_max_ms` under 16 ms and `busy_max_ms` under 33, and the stall is said on its own in the evidence ("page-in stall forgiven") and on its own line under the report's P1 table. run23's window pick read 20.19 ms by the clock, 3.81 ms of CPU and 16.61 ms blocked with 4 page-ins, and across its 10 launches the window pick's blocked time followed its page-ins. Every other pick, and a line from P1's build (no `unpaged_max_ms`), is judged as before. A pick with `sampler=0`, and every line from before P1, is judged by the old rule: the longest `busy_max_ms` under 16 ms (design 3.1, S33's hang rule), wall time. That rule failed on load alone (run20's 21.36 ms and its rerun's 20.98 and 16.25 ms on P6, run21's 18.28 ms on P5, run22's 16.12 and 17.07 ms), as a typical pick reads about 13.5 ms. The evidence gives the longest pass's attribution (U3-1 P6 review) and the judged pass's parts, and the report a table of each pick's longest pass and what ran in it, and since P1 one of the judged fields. Across runs, `--search-flow-recur` (below) |
+| Glass shot | U3-1 P3 review: the light and dark PNG lines `glass=0 own_blur=0`, the Glass one `glass=1 own_blur=1`, none `reduce=1`, and `search-sections-glass.png` not `search-sections-dark.png` byte for byte (both dark). Lines with no `glass=` (before the fix) fail; so does a PNG that can't be read |
+| Field and strip drawn | U3-1 P4 (run18), the Browsing-on launches and the shell launch: in every PNG `bar_view`, `strip_view`, `field_text_ok`, `bar_drawn` and `strip_drawn` all 1. A line without them (before the check) fails, as does a launch with no PNG |
+| Cover follows focus | U3-1 P3: the focus step ok |
+| Return uncovers | U3-1 P3 (D6): every Show `uncovered=1` and the nomatch step ok. Shows with no `uncovered=` (before P3) fail |
+| Return with Browsing off | the prompt step ok: Browsing's prompt (design 3.2) shown with [Turn On Browsing] and [Not Now], no resolve, nothing written |
+| Turn On Browsing | the turn_on step ok: the switch the click's one setting written, once (`switch_writes=1 other_writes=0`; the router's owner keys for the Browser it makes, `owner_writes`, are reported, not held), absent before and 1 after in the store, the old key as it was; no Browser before the click and one after, holding the Return's search; no Now Playing yet; one playlist more; nothing playing |
+| The first Play | the fork step ok with `np_made=1`: Now Playing made by that Return in the Browser, recorded, nothing playing |
+| Return shows the hits | the show step ok: every Show ok |
+| Cmd+Z | the undo step ok: one Cmd+Z gives the Show before the last (one undo point per Show), Cmd+Shift+Z the last |
+| Row verbs | U3-1 P4 (design 3.3): a line for each of the eight verbs, each ok, and the verbs step. A failing verb is named with its flags at 0, a count and its want, a delta that isn't 1, the router's result, Local's container resolves and a wrong start. No verb lines (a probe from before P4) fails |
+| Row verb with Browsing off | U3-1 P4: the verb_off step ok. Launches from before P4 have none and fail |
+| A result-row drag | U3-1 P5 (D26): the row_drag step ok, its failed flags named (an entity count that isn't 1, plain text that isn't the location, an album row that drags or none found, and K4's: no `public.file-url` among the types, a FileURLsOnly read with no file or another). Launches from before P5 have no row_drag step and fail; launches from before K4 are judged without its fields |
+| Back to the results | S43 (K1): a line for each of the nine cases, each ok, and the browser_back step with `last_show=1`. After Back: `cover=1`, the focus in the field (`row`: on the row the Show came from), the text whole after a repeat the monitor swallowed (`swallowed=1`), `removed=0 kept=1`; the same Return then `again_shows=0` with the Browser focused when embedded; `hashes=0` after a sort and 1 after a track was put back; the same text typed again, and the same Return once Local's index was rebuilt, `new_shows=1`; nothing with a track out or after another Show. A failing case is named with what was off. Launches from before K1 have no browser_back step and fail |
+| Album and artist links in the Browser | S43 (K6): a line for each of browser_link's cases, each ok, and the step. A failing case is named with its flags at 0, a hover or a heading that isn't the one expected, the Shows it brought, a Show within the double-click interval and a count that isn't the index's. The passes are reported, not judged. Launches from before K6 have no browser_link step and fail |
+| Links in a plain panel, from the shell's Playlist page, with Local split | S43 (K6): the same for plain_link in launch 6, shell_link in launch 7 and split_link in launch 4. `spans=0` (no album and no artist in both sources) is "not tested", not a pass: the check's evidence and the verdict say so, and the launch doesn't fail for it |
+| Empty Return | the empty step ok: the Browser's list and origin unchanged, no notice, no resolve |
+| Return in the Browser | the fork step ok: the recorder's start at Now Playing's row 3, Now Playing the Browser's list, nothing playing |
+| A drag | the drag step ok: 5 captured, 5 read back, 5 the same in order |
+| Cmd+F finds in the Browser panel | the find step ok: Cmd+F taken, the text in the field, the index in, the count right (all the Browser's when comparable, at least one otherwise), the first match current with "1 of" said and marked; Return the second match (the first with one), Cmd+Shift+G the first again; Esc closed the bar, the marks gone, that track alone selected and focused in the view and the host, the view first responder; Cmd+Shift+F focused the element's field |
+| Split lines | U3-1 P6: at least one line, and in every one `settled=1`, `marked_lib=1 marked_else=0`, `local_line=0`, `headers_ok=1`; when comparable, `match=1` and `sum_ok=1` (none comparable fails). How many picks hit the library is reported, not judged: the sandbox library is 15 files |
+| Show all under Library and Elsewhere | U3-1 P6: the split_show step ok, a line for each source, each ok |
+| Right in the field, Left and Right in the Browser and a click… | S46: the split_keys step ok; with `tested=0` it passes as NOT TESTED |
+| The strip's menu | U3-1 P6: the split_menu step ok |
+| Instant: a text fills the Browser | S43: instant_fill, instant_again, instant_edit_back, instant_keys and instant_near ok |
+| Instant: Return, Backspace, Down, Esc | S43: instant_return, instant_back, instant_down, instant_left and instant_esc ok |
+| Instant: over 15,000 hits | S43: instant_over ok. A run whose texts have none over the ceiling fails |
+| Instant: composing, and a click or the focus in the Browser | S43: instant_ime, instant_mouse and instant_focus ok |
+| Instant: the passes near the ceiling | S43: the sections check's rule (S41) over the `near` and `near_between` settle lines: CPU and waits under 16 ms, wall under 33 ms. The median guard takes the time off the CPU that isn't blocked: each full draw of the Browser waits about 4.5 ms for the window server at its commit, which the waits already count. The others' longest passes are said, not judged, as Return's aren't: the first fill of the launch waits for the window server (20 to 35 ms), and `keys`, `down` and `ime` draw the Browser twice, in the commit that ends a removal and again as the focus moves or the headers land (12 to 30 ms, at any count) |
+| Instant: at 15,000 hits | S43: for each `near` settle, `show_ms` and the panel's refresh after it (its first `cb_flush` on main, up to its last `delta_e`), in proportion to the hits up to 15,000; the median under 8 ms. The rest of the flush is the commit of a removal's transaction, which draws the panel: the same at any count, said beside it and held by the passes' check. At 8 ms or more the ceiling (`kInstantMaxHits`) must come down before K2 ships; the evidence says what fits. A `near` text under 7,500 hits fails: it says too little |
+| Return to the first grouped draw | p95 under 100 ms over the 10k pair's warm Shows: from each `search_flow_return` to the first visible draw after the Show's flush (`h_added` and the other flush marks) whose rows in view are grouped and not estimated, by the timing tables' rule. A Show with no such draw before the next Return counts as infinite |
+
+The 50k and largest Shows are reported, not judged. The label's own report has a "Search flow" section with each launch's
+verdict, and the `# search_idle` flag exempts a launch with a `search_flow` trial, as it does a `search_host` one.
+
+`Tests/probe_report_check.py` holds the verdict on two fixtures (`flowok`, Browsing on, and `flowoff`, synthetic). It
+checks each check's evidence, an old list's grouped draw before the flush not counted, and each check broken in turn: an
+error end, no element, no Browser panel, a strip count off, a write, album and artist counts off, a "+" missing past
+the window, no key past it, zero counts everywhere, a line from before U3-1 P2, a wrong label, focus not judged without the embedded
+Browser, the undo, the empty Return, the fork, the drag, a missing step, the find (a count off, a missing step, a why), no
+flush, slow draws and the prompt. U3-1 P3's: a pick not shown, not covering, a cover with `jl_browser=none`, rows off,
+placeholders left, the pill changed, a 16 ms pass, nothing comparable, an unsettled pick and one with no hits not judged,
+no sections lines; the focus step failed and missing, `empty_down=-1`; a Show left covered, the no-match Return failed and
+missing, Shows from before P3; the Glass shot (`flowok` has the dark and Glass PNGs as files): the Glass PNG the dark
+one's bytes, Glass off at the Glass shot, on at the light one, Reduce Transparency, a missing file, a failed capture and
+lines from before the fix; the longest pass's attribution in the evidence, failing and passing, its table, and none for
+lines from before; U3-2 P1's rule: its evidence, run22's two failures as P1 lines (pick 3's 16.12 ms with no waits
+passes, the window pick's 17.07 ms passes preempted and fails with 13 ms blocked), judged 16.20, lock waits and the
+probe's own CPU, the 33 ms ceiling, a median of 4.10 and 3.90 ms off the CPU, the shell's one pick, a pick with no sampler
+judged by the clock, its table, and `--search-flow-recur` (the same pick in both runs, different picks, one run's alone,
+lines from before, the command line); P1b's window-pick page-in stall (run23's passes and is named on its own, not as
+waiting to be scheduled; on another pick, with a lock call, a gate wait, no page-ins, another pass of 16.40 ms without it,
+over the ceiling, a line from P1's build and a pick with no sampler it doesn't; 15.90 ms without it passes; the recur
+rule with the stall in both runs, with preemption in the other, and in one run alone; the report's table columns and the
+stall's own line); the field and strip: their evidence, both painted over, another text in the field, a hidden
+strip, lines from before the check and no PNG; U3-1 P4's verbs: the evidence, a container's count off, a Play from another row, one that
+plays, one the router refused, a Show left covered, a container Local didn't resolve, no undo point, a queue of two, a
+Play that uncovered, no row found, a missing verb line, no verbs step and no verb lines; the verb with Browsing off: its
+evidence, one that played, no row pressed, and none; U3-1 P5's row drag: the evidence, another file and a move, an album row
+that drags, no entity read with other text, a promise, K4's file-URL read (no type, no file, another file, unknown stats
+and no link passing, a launch from before it), and no row_drag step; S43's Back: the evidence, each case failing in its own
+way (a track removed, a repeat that deleted or wasn't swallowed, a second Return that wrote, one refused after a rebuild, the wrong row or focus, Cmd+Backspace not taken,
+Remove in the menu, a hash after a sort and none after a track was put back, a Back with a track out or over another Show, the
+control), a missing case, the last Show not put back and no browser_back step; S43's links: the evidence of each launch's step,
+the plain, shell and split ones derived from `flowok`, the cases failing in their own ways (a Show after a double-click or too
+soon, a hover beside the text or under the results, another count, a held album shown again, a wait not dropped, a key that came twice, a split link with nothing in both sources, a heading with a link in a plain panel, the
+Browser page left behind), a missing case, no step, and the report's table; the shell launch's five checks, derived
+from `flowok`; and U3-1 P6's split launch, derived from `flowok` (each key line a split line, Library holding 12 of pick 3's
+hits): its six checks and their evidence, a part off the index's, parts not summing, the mark on Elsewhere, a Local line,
+one header, a pick not comparable counted and not failed, no lines, a Show all short, a Library with no hits and no Show
+all passing, one Show all missing, no split_show step, the menu unchecked, the split read as 0, a launch not split that
+read 1, the report's table, and a split plan on a probe that refused the pin or didn't split, failing from the plan; and S43's Instant launch, derived from `flowok`: its checks and their evidence, each step failing in its
+own way, a step missing, a pass of 17 ms, no settle lines, the ceiling's cost over 8 ms and from too few hits, the mode read
+wrong in either kind of launch, a plan on a probe from before it, and the report's table. It also covers
+the command line and the `# search_idle` exemption. `Tests/OpenPathProbeCoreTests.cpp` holds the strip line's count, its
+counts by kind (`flowStripCounts`) and the candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the seven plans and layouts (the shell launch's
+`--add-component foo_jl_shell`, `--seed-browsing 1` and `"shell": 1`, the plain launch's `"plain": 1`, the split launch's
+`"split_local": 1` and the Instant launch's `"instant": 1`, the last two with their pins), the quit-check, the owned copy, the report's sections (the P3 rows in
+the Browsing-on launches, the Glass and row verb rows in launches 1 and 3, whose fake writes its PNGs as files, the
+field and strip row in launches 1, 3 and 7, the row drag, Back to the results and the links in launches 1 and 3, the other
+launches' links, and the row verb with Browsing off in
+launch 2, the split rows in launch 4, the Instant rows in launch 5), slow draws failing the Browsing-on launches, slow
+Shows near the ceiling failing launch 5, and a double-click that navigates failing launches 1, 3 and 6.
+
+**Not verified in the host**: a held Backspace as the window server repeats it (browser_back makes its own repeat). The links'
+(K6): the cursor on screen and a press as the window server gives it, through the wait's monitor; every case, until
+`--search-flow` runs on an archive from K6 on.
+
+**Before it runs:** a probe build (`./Scripts/build_probe.sh`). Its runs' numbers are in the DEVLOG (U2-1 on; U3-1's
+under 2026-12-19).
+
+## Search stream trial
+
+U3-2 of `docs/design/2026-11-17-unified-search.md` (S40, S41): the result sections while sources stream. The
+`search_flow` trial with `"stream": 1` in its plan: the same element, field and typing, with Local and the three fake
+sources of the `stream` spec ("Search host trial", the fake sources) sending pages, ending early, failing and being
+cancelled under it. It answers "No reflow" (S40), each source's end and cancel as the element shows them, Enter-only, and what
+redraws at those cadences cost main. The stream steps come in no other launch, and `--search-flow`'s launches have no fakes.
+
+`measure_open_path.sh --search-stream --label <name>` runs it: one launch on a fresh run copy owned by the label
+(`search-browser.txt`, the 10k fixture active, `{"search_engine": 1, "jl.browsing.enabled": 1, "search_mode": 0}` pinned),
+`--fake-source stream` to the launch, a quit-check after it. A label, `--component`, `--dry-run` and `--no-daily-ok`,
+nothing else. The plan:
+
+```json
+{"kind": "search_flow", "f10k": {"name": "probe 10k"}, "stream": 1}
+```
+
+**The rows on record.** `-[JLSearchController probeRows]` (a probe build only) gives the results as laid out: each line's
+`LayoutItem`, its row's id (in memory only) and its frame in the window, so a strip that grows or a scroll moves it as the
+user sees it. `probeRefresh`, nil in every other launch, is called at the end of each `refresh`; the trial reads the rows
+there. That is the probe's own CPU (`ProbeOwn`), in no pass's judged time. `spl_probe::StreamFrames` (`OpenPathProbeCore.h`)
+holds each redraw to the one before, while the normalized text stays the same:
+
+- **judged**: a filled row keeps its row id and its frame from its first drawing, and is still drawn; a Show all with its
+  count the same. `moved`, `id_changed` and `gone` count what broke it, `source_moved` what did as a source up to the row's
+  own came, went, turned ready or grew;
+- **judged by step**: `own_moved`, a filled row its own source's end moved up, its unfilled slots over it gone (an album
+  row under empty track slots, S40's layout when no later source has rows). Wanted of Fake A's in `stream_collapse`, a
+  fail anywhere else, so Fake A has four tracks in every other step that ends it early. `own_stood_ms` is how long such a row
+  had stood where it was, at most: a redraw is no proof of a frame on the glass, and under a frame's time it was hardly seen;
+- **reported**: a Show all moved up as its own source ended part-filled (S40's layout drops the unfilled slots over it when no
+  later source has drawn rows); placeholders and stale rows that moved, with the cause (`collapse`: an earlier or the own
+  source ended part-filled; `source`: one came, went, turned ready or grew; `other`) and whose collapse it was; and any line
+  that moved between a Return and its outcome (an Enter-only source's sections come above a later source's rows then, D561).
+
+**The steps.** First, not judged: the fakes given 12 tracks each from the fixture and Fake A 5 for each of 2 albums, every
+one another file or subsong, so a row's track is found by its location alone; then the window pick's letter typed till
+Local is warm, the sources read from the results' headers, and each fake's kinds, capabilities, natural context and debounce
+as the host read them. Each step then empties the field and types the next pick's first keys (up to 6; a pick with query
+syntax on the way is passed over, by the host's own test), a character every 80 ms, and waits till Local's, Fake A's and
+Fake C's last searches have ended (5 s past the script at most). Keys at 80 ms cancel the fakes' earlier searches, so most
+pages come after the last key: each step has two sections lines, `part=typing` up to a hop after the last key and
+`part=after` from there.
+
+| Step | What | Its fields |
+|---|---|---|
+| `stream_pages_50`, `_200`, `_1000` | Fake A 4 pages of 2 tracks and 1 album, Fake C 4 of 1 track, the first a gap after the search, then one every gap: all 4 track and 3 album slots, and Fake C's 4, filled | `gap_ms= a_filled= c_filled=` |
+| `stream_cancel` | Fake A 5 pages at 200 ms, one more going out after each cancel (`Late`). After its second page one more key: the late page offered and not taken, its rows stale in their places until the new text's first page fills them | `gap_ms= second_page= late_after_key=` (late `on_page` calls from that key on, the typing's own cancels left out) `drawn= stale_refreshes= stale_kept= filled_in=` |
+| `stream_error` | Fake A 1 track at 200 ms and another at 1100 ms, then failed, Fake C's rows there since 500 ms: its strip line "Fake A — Fake failed", its 2 rows kept, its empty slots blank | `gap_ms= line_ok= c_filled=` and the end's |
+| `stream_keep` | Fake A 1 track and no album, ended at least 300 ms after Fake C's first page: its unfilled slots stay, blank | `order_ok= collapse_moved=` and the end's |
+| `stream_collapse` | Fake A 1 track and 1 album, ended at least 300 ms before it: the unfilled slots go, and its album row and what Fake C has not drawn yet move up | the same |
+| `stream_enter` | Fake B Enter-only: never searched by any step's typing, its line "Press Return to search Fake B". Then Return in the field, the mark on Local: Local's Show, and Fake B searched once | `line_ok= marked_local= shown= searches_after=`; the record below is from after the Return, `searches_b=` from before it |
+| `stream_single` | Fake C 2 pages of 1 track: Return on its track row 1, Single's natural context: Now Playing holds that track alone, started there | `pressed= came= resolve_ms= resolves= track_refs= album_refs= refs_ok=` (what Fake C's one `resolve()` was asked for) `start= start_ok= starts_delta= plays_delta= lock_reached= result= np_count= want= list_ok= kind_ok= label_ok= entity_ok= item_ok= cover_kept=` |
+| `stream_album` | Fake A 4 tracks and 2 albums: Return on its album row 0: the Browser holds the 5 tracks set for that album, in order, its origin's entity `{Fake A's GUID}/album/<id>`, its label the row's title, one undo point | the first seven, then `count= want= list_ok= kind_ok= label_ok= entity_ok= gen_ok= uncovered= undo= redo=` |
+| `stream_list` | Fake A 4 pages of 2 tracks: Return on its track row 1: Now Playing holds all 8 held rows, started at row 1 | as `stream_single`'s |
+
+The last three (P4) send Return to the rows view once their searches have ended, as the flow trial's verbs do, on rows with no
+handle, so each goes through the fake's `resolve()`. The recorder takes the start: nothing plays. A step with no such row
+says `why=no_row`.
+
+`stream_keep` and `stream_collapse` are typed once more when the first try settled, its slots by the rule, and only its two
+events came in the other order or under 300 ms apart. Every line of a step names its try (`try=1`, `try=2`), a step line for
+each: the last one's says how the step went, and the frames, the contract record and the passes of both are judged.
+
+The end's fields: `later_first=` (Fake C's first page before Fake A's end, by the host's record), `apart_ms=`, `a_filled=
+a_blank= a_waiting=` (Fake A's rows as last drawn) and `rule_ok=` (as S40 has them for that order).
+
+| Line | Fields |
+|---|---|
+| `# trial_begin` | the flow trial's, with `stream_plan=1 fake=stream` (`plain` with spec 1, `none` without) |
+| `# search_stream_sources` | `warm= order=Local,Fake_A,Fake_B,Fake_C tracks= warm_ms=`, then what the host read of each fake: `a_kinds=track,album a_enter= a_single= a_resolve= a_debounce=`, `b_...`, `c_...` (the kinds and capabilities from its list of the providers, the debounce from the warm-up's query, Single by the same call its verbs make) |
+| `# search_stream_sections` | `step= part= try= lines=` (drawn at its end), then `# search_flow_sections`' pass fields from `busy_max_ms=` on, and the judged pass's own parts: `judged_refreshes= judged_refresh_ms= judged_deliver_ms= judged_keys= judged_type_ms= judged_host_ms= judged_local_ms= judged_cover_ms=` |
+| `# search_stream_frames` | `step= try= refreshes= filled= show_alls= moved= id_changed= gone= source_moved= own_moved= own_by=<source>:<n>,... own_stood_ms= first_move=<source>/<section>/<slot>/<from y>/<to y>` (of `moved` and `source_moved`). `stream_enter` has a second one, `step=stream_enter_return`, after its Return, its counts going on from the first's |
+| `# search_stream_soft` | `step= try= placeholders_moved= stale_moved= cause=<cause>:<n>,... collapsed_by=<source>:<n>,... show_all_moved= return_moved= return_most=`, with `stream_enter_return`'s as above |
+| `# search_stream_step` | `step= try= ok= playing= guard_stops=`, the step's fields, then `settled= keys= tasks= done_once= pages_a= pages_c=` (sent in the step) `last_a= last_c=` (the last search's, from the host's record) `refreshes= late_offered= late_taken= violations=<source>.<rule>:<n>,... searches_b=` |
+| `# search_stream_refresh` | at the end, a line a count of lines drawn: `lines= refreshes= mean_us= max_us=`, `refresh`'s own time without the probe's |
+
+`trial_end` is the flow trial's, with `status=ok`, `no_stream_fakes` (the launch had no `--fake-source stream`), `not_preview`
+(Browsing off or Instant), `no_tracks` (fewer distinct tracks in the fixture than the fakes need), `not_warm` or `no_sources`.
+**Privacy:** counts, places, times and the fakes' own names; never an id, a title or a typed text.
+
+`probe_report.py --search-stream-verdict <folder>` prints pass, with "noted" and the check for a pass over the CPU rule, or
+fail and which checks (exit 2). `--search-stream-report <folder>` writes the checks with their evidence, each step's record and
+moves, each part's longest and most judged pass by what ran in it (the refresh, Local's deliveries, the typing, the host,
+Local, the cover, the probe's own) and the refresh's cost by lines drawn (the driver writes it to
+`<label>.search_stream.md`). The checks:
+
+| Check | Pass |
+|---|---|
+| The stream trial ran | `status=ok`, `stream_plan=1`, `fake=stream`, an element and a Browser panel, Browsing on, the own engine, Preview, no split; the four sources in their order, each fake read by the host as the spec has it, Local warm; every step there |
+| Pages at 50, 200 and 1000 ms | `a_filled=7 c_filled=4` at each |
+| No filled row moves | every try's `moved`, `id_changed`, `gone` and `source_moved` 0, and `own_moved` but for Fake A's in `stream_collapse`, over at least two redraws and a filled row. The soft lines are in its evidence, never a fail: whether a dimmed row that jumps a line matters is the user's to judge |
+| A cancelled stream delivers nothing more | `late_after_key` over 0, `late_taken=0`, the contract's record has the late page, stale rows seen, kept and filled in |
+| Each search ends once | in every try `settled=1 done_once=1 late_taken=0`, and no contract violation but `Fake_A.page_after_cancel` in `stream_cancel`, its script's |
+| An error stays on its source | `stream_error`'s fields, `later_first=1 rule_ok=1` |
+| An ended source keeps or collapses its slots as S40 says | `stream_keep` with no line moved by Fake A's end; `stream_collapse` with some, some of Fake A's own among the filled ones, and no blank left. A try before the last only for its order: `settled=1 order_ok=0 rule_ok=1` |
+| Enter-only waits for Return | `searches_b=0` in every step, `searches_after=1` after the Return, whose Show was Local's |
+| A Single source plays one track | `stream_single`: one resolve of 1 track, `np_count=1`, that row's track, the recorder's one start at `nowplaying:0` |
+| A fake's album shows its tracks | `stream_album`: one resolve of 1 album, the list, entity, label and undo point |
+| A fake's track row plays its section | `stream_list`: one resolve of 8 tracks, `np_count=8` in order, the start at `nowplaying:1` |
+| Sections while streaming | S41's rule over both parts of every try ("Search flow trial", Sections while typing). Over it on CPU, waits or the median: **noted**, not failed (D561), with the probe's own share printed, as it is the product's cost with three more sources. A pass of 33 ms or more by the clock fails, as does a part with no line or no sampled line at all |
+
+`Tests/probe_report_check.py` holds the verdict on `streamok` (synthetic) with each check broken in turn, the noted pass and
+its exit code, the report's tables and the label report's line. `Tests/OpenPathProbeCoreTests.cpp` holds what counts as a move
+(`StreamFrames`), the stale rows (`StreamStaleWatch`) and the steps' texts (`streamTexts`). `probe_sandbox_selftest.sh` holds the
+driver's refusals, the dry run, the plan and its pins, `--fake-source stream` on that launch alone, the quit-check, the owned
+copy, the report, a moved row failing the run, a fake the host read as another, numbers that can't be written and a long pass
+noted.
+
+The first run (u32stream1) typed at the wrong fakes: the stream spec's identities, set at dlopen, were built over when
+`SearchProbeFake.mm`'s own initializer ran after `OpenPathProbe.mm`'s, so the host read three plain track sources. What the
+probe's constructor sets must be constant-initialized or made at its first use; `# search_stream_sources` now says what the
+host read.
+
+**Runs on record:** u32bstream1 and u32bstream2 on 2935007d pass, with "Sections while streaming" noted; a launch takes about
+50 s. Design S42 and `docs/DEVLOG.md` (2026-12-20) have the numbers. A real provider's threads, network and row contents it
+can't show: the fakes deliver from main.
+
+## Kinds trial
+
+A2a and A2b of `docs/design/2026-12-18-display-profiles-and-file-info.md` (A.2-A.5, A.9): the display style by the kind of the
+playlist a panel shows. A playlist `jl.playlist.kinds` marks `linked:*` is Linked, in `linked_display_style` (default 1,
+Rows); the Browser while Browsing is on (its GUID the owner key `jl.browsing.owner.browser`), and any `role:browser`
+panel, is the search view, in `search_display_style` (default -1, Main's); every other playlist is Main, in
+`display_style`. `jl_style` goes first.
+
+**Pins (I4).** Every run pins `linked_display_style` 1 and `search_display_style` -1 with D183's table (a plan's
+`pin_settings` may pin either), and `startPlan` pins `jl.playlist.kinds` to "" with `configOverlay().pinString`, so the
+daily profile's marks and kind styles never reach a trial. A kinds trial pins its own marks in their place and calls the
+reader's `playlistKindsChanged()`, as plorg's write would set off the key's notify (A0). A plan with a `kinds` trial that
+gives `browser_owner` (a GUID) has the owner key pinned to it in `startPlan`, before the router's start hop: the kind goes by
+that key, the router finds no role property on the playlist and resolves no Browser, and no role panel makes one (an owner
+is recorded, D211). A `role:browser` panel's playlist is the router's find (`RoleTarget`, K15: the resolved owner, never
+the bare key), so the embedded Browser shows no playlist and is judged by its role. Nothing the trial does reaches the
+store: every step records the component's config writes by name or family (`keys_written`), K5's menu choices write to
+the overlay, and the trial makes the playlist active at its start active again at its end.
+
+`measure_open_path.sh --kinds --label <name>` runs two launches, each on a fresh run copy owned by the label, with a
+quit-check:
+
+| Launch | Row | Layout | Pinned |
+|---|---|---|---|
+| 1 | `kinds` | `Scripts/layouts/kinds-pair.txt`: a panel that follows the active playlist (follow) beside one bound to the fixture (bound) | Browsing off, as every run |
+| 2 | `kinds_search` | `Scripts/layouts/kinds-search.txt`: `jl_search` (its embedded Browser, browser), a classic panel (follow) and a `jl_style=list` one (styled) | `jl.browsing.enabled` 1, `search_display_style` 1, the playlist active at launch the Browser (`browser_owner`) |
+
+The search launch's Browser is the playlist the host goes back to at launch (D46): base's `core.activePlaylistIndex`, its
+GUID from that line of base's index.txt, seeded with `prepare-run --active` at the same index so nothing switches. The 10k
+fixture seeded with `--active` isn't active by the first draw (a2akinds1: the host had gone back to base's playlist, so K11
+drew another playlist and K9's way back went to the fixture). The main launch's steps make each playlist active
+themselves.
+
+A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 4 min, not measured yet. The plans:
+
+```json
+{"kind": "kinds", "variant": "main", "f10k": {"name": "probe 10k"}}
+{"kind": "kinds", "variant": "search", "f10k": {"name": "probe 10k"}, "browser_owner": "<base's active playlist's GUID>"}
+```
+
+The trial starts from the first draw. Each step acts, then settles: at least 300 ms, then no draw for 300 ms with no
+detection, edit work or art out, else 60 s (`settle=timeout`). While it runs the probe counts the derive spans (`apply_b`,
+`applies`), on main those inside an open (`open_applies`) and those inside a detection job's landing (`job_land`,
+`land_applies`: a large list's continuation derives there again after its open, as on any open), the opens begun on main
+(`opens`: the session's open is the `rebuild` scope) and the SettingsChanged, ColumnsChanged and RedrawNeeded posts, all
+and those made inside an open, and records the follow panel's draws: its style and the playlist it shows. Main's steps, on scratch playlists A, B and C of 2000 of the fixture's tracks each, made and visited once
+(`setup`, `visit_b`, `visit_c`, `visit_a`) and removed at the end (`cleanup`):
+
+| Step | Does | Expected |
+|---|---|---|
+| k1 | the follow panel on A, scrolled to track 1000 | List, Main; no style key and no owner key read since launch |
+| k2 | A marked `linked:traktor` | Rows through the settings path (no adopt); the first track at or below the clip's top before it at the same place in the window after (D177, 1 pt) |
+| k3 | the mark taken out | List, the same anchor check, the top as k1 left it |
+| k4_mark, k4_ab, k4_bc, k4_cb, k4_ba, k4_ac | B marked; then A to B, B to C, C to B, B to A, and A to C (the same style, for timing) | every draw of the follow panel after the switch in the target's style (`wrong_target=0`: the target in another; `wrong_old=0`: the outgoing in the target's), one open with one derive in it, every other derive a landing's, one adopt applied (none for k4_ac); `first_draw_ms` is reported |
+| k6_to_b, k6_preview, k6_revert | on B, the Display Style menu's preview of List (`probeStylePreviewBegin`, `Choice:0`), then closed with no choice | List in the preview, Rows after, nothing written (C1) |
+| k5_grid, k5_same_preview, k5_same, k5_restore | A2b (A.5): the overlay on, the menu's Medium Tiles chosen on B (`probeStylePreviewChoice:7`, `End:7`); "Same as Playlists" highlighted (`Choice:9`), then chosen (`End:9`); the keys out of the overlay and the overlay off, SettingsChanged. The probe ends the trial (`k5_not_in_overlay`, `k5_overlay_value`) if the overlay doesn't hold `linked_display_style` 2, then -1 | Grid with `keys_written` exactly `linked_display_style:1,grid_tile_size:1` among the style keys, no `display_style`, the bound panel in List; List (Main's) in the preview with no style key written; List with pin `none` and `linked_display_style:1` alone; Rows by the run-wide pin |
+| k7_to_c, k7, k7_undo | on C, in one turn a track added to C and C marked; then both taken out | no adopt, one style change among the draws, no post inside an open (I1) |
+| k8_to_a, k8_done_show, k8_done_switch, k8_done_again, k8_done_end, k8_done_restore, k8_skip_show, k8_skip_switch, k8_skip_end | the welcome sheet's look (Grid) on both panels as WelcomeCoordinator's previewChanged gives it (`welcomePreviewShow:`), the follow panel switched to B, the sheet's next change (large tiles); Done: `display_style` 2 written to the overlay, SettingsChanged and each panel's keep in one turn, then put back; Skip: each panel's revert | B in Rows from the switch on with its welcome session ended there and none begun by the next change (I2); the bound panel keeping Grid for Done and back to List for Skip |
+
+The search launch's: `k11` (each view's first draw, from process start: `# kinds_first_draw`: follow and styled on the
+Browser, the embedded Browser on none), `k9_away` (a scratch playlist D of 200 tracks active: the follow panel Main, List,
+an adopt applied), `k9_back` (the Browser active again: Search, Rows, an adopt applied); at both, every draw after the
+switch in the target's style and an open with one derive in it in each of the two panels that follow the active playlist,
+every other derive a landing's; `k10_off` and `k10_on` (Browsing pinned off and on through `browsingChanged`: Main's
+List, then Rows through case (a)), `cleanup`.
+
+Lines:
+
+```
+# trial_begin       index= kind=kinds variant=main|search panels= follow=0|1 other=0|1 browser=0|1 f10k=<index>
+# kinds_first_draw  panel=follow|bound|styled|browser playlist= kind=main|linked|search style=list|rows|grid pin=none|layout|kind ms=
+# kinds_step        index= step= name= settle=ok|timeout waited_ms= playlist=A|B|C|D|browser|f10k|other|none kind= style= pin=
+                    expect= other_style= expect_other= welcome= other_welcome= browser_style= draws= wrong_target= wrong_old=
+                    transitions= first_draw_ms= applies= opens= open_applies= land_applies= adopts= adopts_applied= posts=
+                    posts_in_open= applied= config_writes= keys_written= key_reads= style_reads= owner_reads= top_index=
+                    top_offset= k1_top= k1_offset= anchor_index= anchor_y_before= anchor_y_after=
+# kind_style        index= step= name= panel= playlist= kind= style= pin=
+# trial_end         index= kind=kinds variant= status=ok|timeout|error elapsed_ms= steps= timeouts= left=
+# kinds_idle        key_reads= style_reads= owner_reads= posts= linked_most= browsing_seen= search_resolved= linked_resolved= adopts= adopts_applied=
+```
+
+`style` is the follow panel's view's, `expect` and `expect_other` what the step wants of the follow panel and of the bound
+(main) or styled (search) one, "-" for none. `welcome` is 1 while a panel's welcome session is under way. `adopts` counts
+the opens whose incoming playlist pinned another style; `adopts_applied` those that changed the settings. `transitions`
+counts the follow panel's style changes from one draw to the next. The read counts are the reader's since launch.
+`config_writes` counts the component's writes in the step, and `keys_written` names them as `# welcome_writes` does, a
+suite key by its full name, each with a count (`anchors:4`), "-" for none. A switch saves the outgoing playlist's scroll
+anchor in each panel that switched, and a detection's landing saves the incoming one's again (`storeFullLayout`): a2akinds1's
+`config_writes=4` at `k9_away` and `k9_back` were those, two panels times two.
+
+`# kinds_idle` is written at every launch's quit, after `# search_idle` (A.8, M7). A launch with no kinds trial whose line
+says no mark was read (`linked_most=0`), Browsing was never on and no search view resolved is flagged in the label's report
+if `style_reads` or `owner_reads` isn't 0: classic reads the marks key at start and at each switch, nothing more.
+
+`probe_report.py --kinds-verdict <main folder> <search folder>` prints pass, or fail and which checks, and exits 2 on a
+fail; the label's report has a "Kinds" section with each check's evidence. The checks: the trial ran every step and left
+no scratch playlist; every step settled with each panel in its expected style; no post inside an open; no step wrote
+`display_style`, `row_size`, `tile_size`, a kind style key or a suite key (`jl.`), but for K5's own writes to the overlay;
+then K1, K2/K3 through the settings path, D177, K3's round trip, K4, K6, K5 (the style keys each choice wrote, exactly),
+K7 and K8 (main), K11, K9, K10 and the quit's count of Browsing
+and owner reads (search). `Tests/probe_report_check.py` holds the verdict on two synthetic fixtures (`kindsok`), each check
+broken in turn, the command line, the report's section and the `# kinds_idle` flag.
+
+**Runs:** a2akinds1 (2026-12-18): main passed; search failed K11, the settled styles and K9, a setup error (the Browser
+was the 10k fixture, not active at launch, D46) and a count that took the landings' derives for the open's. Fixed in the
+driver and the probe; not run again yet. Before it runs: a probe build (`./Scripts/build_probe.sh`). A2b added K5
+(2026-12-18); not run yet.
+
+## File Info trial (B1)
+
+B1 of `docs/design/2026-12-18-display-profiles-and-file-info.md` (B.2-B.5): the `jl_fileinfo` element, SimPlaylist's File
+Info panel, follows the selection. It shows the active playlist's focus track when that is selected, else the first
+selected, else the playing track, else nothing; it reads cached info only, leaves the selection as it is, and runs one pass
+per main-queue turn for whatever events came before it, a pass on the track it already shows changing only the caption.
+A display hook's metadb change (`fromhook`) brings no pass.
+
+`measure_open_path.sh --fileinfo --label <name>` runs one launch on a fresh run copy owned by the label, with a quit-check:
+row `fileinfo`, `Scripts/layouts/fileinfo-pair.txt` (a panel that follows the active playlist beside `jl_fileinfo`),
+Browsing off as every run. The 10k fixture is seeded with `--active`, but isn't active by the first draw (D46): the trial's
+`setup` makes it active, and the end makes the playlist active at the start active again. A label, `--component`,
+`--dry-run` and `--no-daily-ok`, nothing else. About 2 min, not measured yet. The plan:
+
+```json
+{"kind": "fileinfo", "f10k": {"name": "probe 10k"}}
+```
+
+From the first draw the trial finds the element (a visible view whose next responder is a `JLFileInfoController`), saves
+the fixture's selection and focus, and runs its steps. Each sets the selection and the focus through the host as a click
+would, then waits at least 600 ms (1.5 s for `refresh`), until the panel has no pass queued and its event and pass counts
+stood still for 400 ms, else 10 s (`settle=timeout`):
+
+| Step | Does | Expected |
+|---|---|---|
+| setup | the fixture made active, its selection as saved | the track the saved selection and focus pick |
+| none | nothing selected | none (the sandbox plays nothing; with a playing track, the playing one) |
+| one | track 5 selected, focus on it | track 5, "Selected", one render |
+| three_focus_in | tracks 10-12, focus on 11 | track 11, "Selected: 2 of 3" |
+| three_focus_out | the same, focus on 20 | track 10, the first selected, "Selected: 1 of 3" |
+| same_track | tracks 10-13, focus still on 20 | track 10 again: the caption alone, no render |
+| all | all 10,000, focus on 100 | track 100, "Selected: 101 of 10,000", exactly one render |
+| refresh | `metadb_io::dispatch_refresh` on the focus track | no event, no render (`fromhook`, as the fields trial measured) |
+| one_again | track 5 alone again | track 5, one render |
+
+Then the fixture's selection goes back, and its focus when it had one at the start: a fixture with no focus then keeps
+`one_again`'s, which the host saves at quit (the census would show `markers:fixture`). Nothing else is written: no tag, no
+file, and the panel writes no key. The trial records the component's writes over the whole trial in `trial_end`
+(`config_writes`, `keys_written`), not judged.
+
+Lines:
+
+```
+# trial_begin    index= kind=fileinfo element=0|1 f10k=<index> items= watches= watches_made= attached= showing= renders= playing=
+# fileinfo_step  index= step= name= settle=ok|timeout waited_ms= source=selection|playing|none want_source= shown_index=
+                 want_index= count= want_count= same_track=0|1 meta= meta_fields= want_meta= info= info_fields= want_info= loc=
+                 loaded= want_loaded= path_ok= want_path_ok= caption= want_caption= events= passes= renders= queued= dirty=
+                 showing= attached= sel_kept=0|1 selected= focus=
+# trial_end      index= kind=fileinfo status=ok|timeout|error elapsed_ms= steps= timeouts= restored=0|1 config_writes=
+                 keys_written= guard_stops=
+```
+
+The panel's side is its `probeState`: `source`, `shown_index` and `count` (the selection's size at its last pass), the rows
+of each section (`meta`, `info`, `loc`), the raw counts of the facts it read (`meta_fields`, `info_fields`), `loaded`,
+`path_ok` (Show in Finder on), the caption (spaces as `_`, no digit grouping) and its counters' change in the step: `events`
+(each event that asked for a pass: a focus move with one track selected or a new track with a selection doesn't), `passes` (passes run while showing) and `renders` (passes that rebuilt the
+text). The `want_*` side is the probe's own: the fixture's selection mask and focus read back from the host after the step,
+the track they pick (by handle, as the core's selection carries handles: a track the fixture holds twice is at its first place), that track's `get_info_ref` counts (`want_meta`, `want_info`, -1 with no info), and `want_path_ok` 1 for
+a `file://` or `mac-volume://` path. `same_track` compares the panel's shown handle with that track's (both none counts).
+`sel_kept` says the fixture's selection and focus are as the step set them. `watches` is the live File Info watches: one
+panel, one.
+
+`probe_report.py --fileinfo-verdict <folder>` prints pass, or fail and which checks, and exits 2 on a fail; the label's report
+has a "File Info" section with each check's evidence. The checks: the element was found with one watch attached, every
+step ran, the fixture was put back and the guard never stopped playback; every step settled, showing, with the source,
+count, caption, place and track the playlist gives; each shown track's tags (facts and rows), info fields (facts, rows at
+least as many), Show in Finder and location rows (3 or more for a file) as the metadb holds them; the selection and focus as
+set at every step; at most one render a step, none at `same_track` and `refresh`, exactly one at `all`, and no event at
+`refresh`. `Tests/probe_report_check.py` holds the verdict on a synthetic fixture (`fileinfook`), each check broken in turn,
+the probe's step table against the report's, the command line and the report's section.
+
+Not covered by the trial: the playing fallback (the sandbox plays nothing: `Tests/FileInfoModelTests.cpp` holds it), a
+metadb change that isn't a display hook's (it needs a tag write), and a hidden panel's refresh at its next show (needs JL
+Shell's tab, B.6).
+
+**Runs:** none yet (2026-12-18). Before it runs: a probe build (`./Scripts/build_probe.sh`).
+
+## Tag editing
+
+S47: in-place tag editing in List and Rows (`docs/TAG_EDITING.md`). The trial proves on generated files that an edit writes
+what was asked and nothing else, and checks the assumptions in that document's "To prove in the sandbox". It is the only
+trial that writes to media files. Three locks keep it off any other:
+
+- The files are generated. `Scripts/fixtures/make_tag_fixture.py` makes the fixture once, in `<root>/fixtures/tag-edit/`, and for
+  each launch copies in that launch's own out folder, `out/<launch>/tags/`.
+- No volume can be reached: the run copy has no volume bookmarks, and `check_volume_cut` ends the run if it does.
+- `TagWriter` in a probe build refuses every file outside the folder given to `setProbeTagFolder`, links resolved. The trial
+  gives it a folder only once that is, links resolved, inside the folder of the launch's own plan.
+
+`measure_open_path.sh --tag-edit --label <name>` runs one launch, row `tag_edit`, on a fresh run copy owned by the label, with
+the fields trial's provider registered (`--fields`) and a quit-check. A label, `--component`, `--dry-run` and `--no-daily-ok`,
+nothing else. About 4 min, not measured yet.
+
+The fixture: `full.flac` and `full.mp3` (ID3v2.4) with TITLE, two ARTIST and two GENRE values, ALBUM, DATE, TRACKNUMBER 3,
+TOTALTRACKS, COMMENT, a custom field, BPM, the key (INITIALKEY in the FLAC, TKEY in the MP3), LYRICS of 100,000 characters
+and a picture; `keys.mp3`, which has the key a second time as a custom INITIALKEY; `bare.flac` and `bare.mp3`
+with only ALBUM ARTIST and ALBUM; `readonly.flac`; `sheet.cue` on a WAV. `bare.flac` has no padding, so a write has to move
+its audio.
+
+Each case is one edit on a copy of its own, so each file is held to one change. The cases are a table in the generator, which
+prints them as the launch's trial; the probe and the verdict read them from the plan. Each of these runs in List and in Rows:
+
+| No. | Case | What happens | Expected |
+|---|---|---|---|
+| 1 | title | a new title, Return | written |
+| 2 | artist, artist_mp3 | two values, the second changed | both values written |
+| 3 | album_removed | the field emptied | the tag is gone |
+| 4 | unchanged | Return with nothing typed | the file untouched, its time too |
+| 5 | escape | typed, then Esc | untouched |
+| 6 | track | the row shows 03 | starts from 3; 4 written |
+| 7 | track_total | 4/12 | refused, the field stays; untouched |
+| 8 | bare_title, bare_artist | no such tag; the row shows a fallback; Return | an empty field with the fallback in grey; untouched |
+| 9 | bpm, key, each also `_mp3`, `_new`, `_new_mp3` | changed, and added | written |
+| 10 | date, date_mp3 | changed | written |
+| 11 | readonly, cue | a mode 0444 file, a cue sheet's track | no field opens |
+| 12 | changed | the probe changes the title in the file before Return | a message, the file as the probe left it, the row up to date |
+| 13 | removed | the track leaves the playlist with the field open | closed, untouched |
+| 14 | moved | a track put in above right after Return | the right file written |
+| 16 | leave | the focus goes to the list | written |
+| 17 | switch | the trial's second playlist made active with text typed, then back | closed, untouched |
+| 18 | provider | a column with another component's field, empty for this track | no field opens |
+| 19 | custom, custom_new | a tag of any name that is stored, and a usual one (MOOD) that isn't | written |
+| 19 | custom_unknown | a tag of any other name that isn't stored | doesn't open |
+| 20 | already | the file gets the wanted title from the probe before Return | no write, no message, the row up to date |
+| 22 | key_both_mp3 | the key changed in a file that has the same one under both names | both written |
+| 23 | genre | two values, the second changed (S48) | both values written |
+
+And once each, asked of `writeTag` itself, the only way to see its result:
+
+| No. | Case | Expected |
+|---|---|---|
+| 15 | no_folder, outside, link | refused: no folder given; a file beside the folder; that file through a link in the folder |
+| 21 | write, same, stale | step write with code 0; already; changed, with a message |
+
+From its first step to the quit the trial shows only its own two playlists, of generated files: a cloned one would have its
+tracks' covers looked for on their volume. Both stay in the run copy, the first one active, so the launch's census says
+`changed` for two playlists added. What the launch shows before the trial starts, up to the first draw, is the host's choice.
+The custom columns are pinned in the layout and in the catalogue (`custom_columns`): a layout's custom column that isn't in
+the catalogue is one the user deleted, and is dropped.
+
+In a styled case the row is made the only one selected through the host, then a press and a release go to the view's own
+`-mouseDown:` and `-mouseUp:` on the column's text, and `-firePendingLinkAt:` ends the double-click wait. Text goes into the
+field's editor by `-insertText:replacementRange:`; Return and Esc are its `-doCommandBySelector:`. The rest is the product.
+
+Lines:
+
+```
+# trial_begin    index= kind=tag_edit cases= folder=ok|refused
+# tag_fixture    index= files= status=ok|missing|aborted|timeout|no_playlist
+# tag_edit       index= case= n= file= field= style=list|rows|- why=-|<what stopped it> row= hit=0|1 waited=0|1
+                 opened=0|1 start= placeholder= shown= kept=0|1|- closed=0|1 before= after= shown_after= settled=0|1
+                 step=-|none|write|already|changed code= refused=0|1|- popup= popup_title= popup_text= console= ms=
+# trial_end      index= kind=tag_edit status=ok|error active=scratch|other cases= elapsed_ms= guard_stops=
+```
+
+Text is in quotes and percent-encoded: the fixture's own words, never a path. `before` and `after` are the metadb's values,
+`shown` and `shown_after` the row's text. `step`, `code` and `refused` are `-` in a styled case: the product's save asks
+for no result, and the trial changes no product code to get one. There the file, the metadb, the row, any message and the
+console say what happened.
+
+`probe_report.py --tag-edit-verdict <folder>` prints pass, or fail and which checks, and exits 2 on a fail; the label's report
+has a "Tag editing" section with every case. It has its own list of the cases and of which may write, so one lost from the
+plan, or turned round, fails. Then it reads the files, with its own FLAC and ID3v2 readers, against the fixture:
+
+- a file written has the wanted values, and every other field with all its values, every other block or frame, and the audio
+  as before. Padding, the order of fields, the FLAC vendor string, and the version and encoding of an ID3v2 tag may differ. So
+  may the spelling of a few names (ALBUMARTIST for ALBUM ARTIST). A tag after an MP3's audio counts as changed audio;
+- a file not written has the same bytes, size, time and mode; one the probe changed has that change alone;
+- nothing else is in the folders, and the fixture is unchanged. `tags-before.json` has the state before the launch.
+
+`Tests/probe_report_check.py` holds the verdict on a launch `Tests/fake_tag_edit.py` makes, with faults put in one at a time;
+the self-test's fake app uses the same file.
+
+Not covered: a real mouse and keyboard, the real double-click interval, an input method; the view hidden or its window
+closed with a save waiting; a file on a network volume, one in use by playback, and other formats; a file with several tracks
+inside other than a cue sheet; and a quit with a write running.
+
+**Runs:** s47tag (2026-12-22, 4b02e18e), all 68 cases in 132 s, stopped by `check_volume_cut`: at `rows_switch` the trial went
+back to a cloned playlist, and its cover was looked for on the music volume. No tag but the asked one changed and nothing was
+written that shouldn't be, except `list_key_mp3`, which added the key under a second name. Rows' missing BPM and Key couldn't
+be clicked. The custom and provider cases never showed their column, as the trial didn't pin the catalogue. The key, Rows'
+blank slots and the trial have changed since, and the genre case is new (70 cases), with no run yet.
+
+## Tag links
+
+S48: the links of a year, a genre and a BPM (`docs/design/2026-11-17-unified-search.md`), typed `genre:` and `bpm:`, and Local's
+table of these values (`Core/TrackFacets.h`) on the whole cloned library.
+
+`measure_open_path.sh --tag-links --label <name>` runs one launch, row `tag_links`, on a fresh run copy owned by the label:
+`search-plain.txt` (the search element above a plain panel), Browsing on, the own engine, no volume bookmarks, a quit-check. A
+label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 3 min, not measured yet.
+
+`Scripts/fixtures/make_link_fixture.py` generates seven files in the launch's `tags/`, and the same again in `tags-original/`
+for the verdict. "Tag editing"'s three locks hold here too. The trial's own playlist, of these files, is active from its first
+step to the quit. What it shows in the Browser is these files alone: their values are ones no library has (a year in the 1000s,
+702 BPM, genres named after the probe), and the trial checks that against its reference before each Show. The library's own
+values are only searched for. It stays in the run copy, so the launch's census says `changed`.
+
+In order:
+
+1. `bpm:128` typed into the field at 100 ms a key, three times: with nothing of Local made since the launch, with its index and no
+   table, and with both. A key ends the search before it, so with no table each key starts the table again; `waits` has each
+   key's time to its first results. Reported, not judged, but for the results being the same.
+2. The reference: every track Local has, read again by title formatting. Then the memory a table and its map of tracks take,
+   measured on ones the trial makes: other threads' allocations are in it. Reported.
+3. The library's most frequent year, genre and BPM as links, and typed BPM texts, on the own engine, then on the core one.
+   Each set of tracks against the reference's, and the two engines' against each other.
+4. Between the two, a rebuild of Local with nothing changed, then a `bpm:` range at once: no further pass over the table, its
+   first page within the plan's 30 ms.
+5. The cases, on the own engine:
+
+| Case | What happens | Expected |
+|---|---|---|
+| hover, hover_mp3 | the mouse over each of two genres in one cell | the text is the values with ", " between; each genre its own link, the hand, its own characters underlined |
+| year, genre_second, bpm | the link clicked | one Show once the double-click wait is over: every file with that value, the row's track focused, the origin and its label |
+| held | the year's link again | nothing written |
+| results, back | a link clicked with a text's results up; Backspace in the Browser | the Show; the results again |
+| menu | the track's menu | Go to Album, Go to Artist, Go to with the year, the BPM and each genre; the genre's item shows its tracks |
+| no_values | a date with no year, a BPM that is no number, no genre | drawn, no links, no Go to |
+| typed_bpm, typed_range, typed_genre | typed into the field | the count of the link's tracks; a range's; a part of a genre's |
+| edited_genre, edited_bpm | Option-click, a new value, Return; a search for it cancelled at once, then another | found under the new value and not under the old, by a click too |
+
+The same genre in other letter case and with two spaces, 701.97 BPM and dates as `1013-02-03` and `10130203` are among the files.
+
+Lines: `# tag_links_files`, `_typing`, `_ref`, `_memory`, `_set`, `_rebuilt` and `_case`, their fields at the trial in
+`OpenPathProbe.mm`. Counts, times and flags only: no value of the library.
+
+`probe_report.py --tag-links-verdict <folder>` prints pass, or fail and which checks, and exits 2 on a fail; the label's report
+has a "Tag links" section with the numbers. It reads the files as well: the two edited ones have the wanted values and all else
+as before, the others are untouched. `Tests/fake_tag_links.py` makes the launch its cases and the self-test use.
+
+Not covered: a real mouse and keyboard, the real double-click interval; Rows and Grid, as the trial draws List; a tag edited by
+another program.
+
+**Runs:** none yet (2026-12-23).
 
 ## Census
 

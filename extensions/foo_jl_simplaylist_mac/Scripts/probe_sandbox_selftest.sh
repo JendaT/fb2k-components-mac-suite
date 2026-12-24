@@ -286,7 +286,7 @@ EOF
     # What the fake app does with a plan of timing, fixture or shots trials: writes what the
     # probe would, and for fixtures, the files the host would.
     cat > "$FAKE/fake_trials.py" <<'EOF'
-import hashlib, json, os, re, sqlite3, struct, sys, zlib
+import hashlib, importlib.util, json, os, re, sqlite3, struct, sys, zlib
 
 plan_path, events_path, mode, home = sys.argv[1:5]
 fake = os.environ["SPL_FAKE"]
@@ -438,8 +438,9 @@ def run_shots(index, trial):
         # The style the shot's settings, or else the base's, give the view: a styles set's shots say theirs. Grid's open
         # group (Y11): the first track in view's group, the first track 0's, with grid_open, else none.
         style = shot.get("settings", {}).get("display_style", trial.get("base_settings", {}).get("display_style", 0))
-        lines.append("# shot\t1\tname=%s status=%s written=1 no_image=%s loading=0 art=1 art_rects=1 art_bucket=128 art_px=128 top_index=0 top_offset=0.00 groups=1 subgroups=0 selected=0 playing=-1 queue=0 perturbed=0 pending=0 elapsed_ms=1 classes=2 rebuilds=0 style=%d grid_open=%d"
-                     % (name, statuses.get(name, "ok"), no_image.get(name, "0"), style, 0 if "grid_open" in shot else -1))
+        lines.append("# shot\t1\tname=%s status=%s written=1 no_image=%s loading=0 art=1 art_rects=1 art_bucket=128 art_px=128 top_index=0 top_offset=0.00 groups=1 subgroups=0 selected=0 playing=-1 queue=0 perturbed=0 pending=0 elapsed_ms=1 classes=2 rebuilds=0 style=%d grid_open=%d rows_columns=%d"
+                     % (name, statuses.get(name, "ok"), no_image.get(name, "0"), style, 0 if "grid_open" in shot else -1,
+                        shot.get("rows_drawn", 1) if style == 1 else -1))
     lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
 
 # The style pin, as the probe notes it from Y3: the plan's pin_settings over List's values (D183), from W12 the suite
@@ -955,12 +956,541 @@ def decorated_trial(index, trial):
     lines.append("# trial_end\t%d\tindex=%d kind=decorated status=ok elapsed_ms=2500 steps=%d decorate_calls=%d"
                  % (now, index, len(steps), 12 if provider else 0))
 
+# U1-0: the search trial, as the probe writes it on a core with the index: the census, the builds, keys on three custom
+# indexes in both passes (the app-cold launch the narrowing pass first), flag_sort, the bare word, quoting, the tag edit and
+# the aborts, the cold the plan's. The run copy's owner as the trial starts goes to search_owner_<cold>. With app_mode
+# search_nofilter the core has no search filter manager, and the trial ends after the census, as the probe's does.
+search_plan = any(t.get("kind") == "search" for t in plan["trials"])
+def search_trial(index, trial):
+    global now
+    cold = trial.get("cold", "-")
+    order = "narrow_first" if cold == "app" else "full_first"
+    nofilter = mode == "search_nofilter"
+    try:
+        with open(os.path.join(home, ".measure_owner")) as f:
+            owner = f.read().split(" ")[0].strip()
+    except OSError:
+        owner = "none"
+    with open(os.path.join(fake, "search_owner_%s" % cold), "w") as f:
+        f.write(owner)
+    def note(tag, text):
+        global now
+        now += 1000000
+        lines.append("# %s\t%d\tindex=%d %s" % (tag, now, index, text))
+    note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
+    note("trial_begin", "kind=search cold=%s order=%s playlists=4 f10k=1 f50k=1" % (cold, order))
+    note("search_census", "sim=1 sfm2=%d sfm3=1 lm4=1 lib_enabled=1 lib_init=1 lib_count=15 apm2=1 mdb2=1 libidx=1 libidx_ms=0.40 "
+                          "pl_union=60100 pl_union_ms=4.20 lib_items_ms=0.30 merge_ms=0.50 snap=60115 snap_ms=5.00 lib_added=15 "
+                          "playlists=4" % (0 if nofilter else 1))
+    if nofilter:
+        note("trial_end", "kind=search status=no_filter elapsed_ms=10 keys=0 key_aborted=0 key_errors=0 corpora=0 picks=0 "
+                          "guard_stops=0")
+        return
+    note("search_picks", "picks=2 keys=6 keyword_skips=0")
+    note("search_build", "corpus=union n=60115 build_ms=400.00 cold=%s where=main ok=1" % cold)
+    note("search_first", "corpus=union app_cold=1 os_cold=%d ms=12.00 parse_us=300 search_us=11700 hits=20000 qlen=1 aborted=0 "
+                         "err=0" % (1 if cold == "os" else 0))
+    note("search_build", "corpus=union n=60115 build_ms=300.00 cold=warm where=main ok=1")
+    # Shape U in slices on main, each within a frame: a main-safe build path whatever the off-main launch comes to.
+    note("search_build", "corpus=union_sliced n=60115 build_ms=100.05 cold=after_union where=main ok=1 chunk=4096 chunks=15 "
+                         "chunk_max_ms=7.00 chunk_p95_ms=6.80 create_ms=0.05 total_ms=100.05 wall_ms=300.00")
+    note("search_first", "corpus=union_sliced app_cold=0 os_cold=0 ms=3.00 parse_us=200 search_us=2800 hits=20000 qlen=1 "
+                         "aborted=0 err=0")
+    for corpus, n in (("u10k", 10000), ("u50k", 50000)):
+        note("search_build", "corpus=%s n=%d build_ms=%d.00 cold=after_union where=main ok=1" % (corpus, n, n // 150))
+    for corpus, n in (("f10k", 10000), ("f50k", 50000)):
+        note("search_build", "corpus=%s n=%d build_ms=2.00 cold=after_union where=main" % (corpus, n))
+    note("search_sort", "corpus=u10k n=10000 plain_ms=1.00 flagsort_ms=1.50 reps=3 plain_runs=1.00,1.10,0.90 "
+                        "flagsort_runs=1.50,1.60,1.40 implicit_ms=1.20 pattern_ms=20.00 same_order=1 same_keys=1 explicit=1 "
+                        "implicit=input query=all cold=%s err=-" % cold)
+    note("search_sort", "corpus=u50k n=50000 plain_ms=5.00 flagsort_ms=7.00 reps=3 plain_runs=5.00,5.10,4.90 "
+                        "flagsort_runs=7.00,7.20,6.90 implicit_ms=6.00 pattern_ms=110.00 same_order=1 same_keys=1 explicit=1 "
+                        "implicit=input query=all cold=%s err=-" % cold)
+    for corpus, n, ms in (("union", 60115, 2.9), ("u10k", 10000, 0.5), ("u50k", 50000, 2.3)):
+        for pass_name in (("narrow", "full") if order == "narrow_first" else ("full", "narrow")):
+            for pick, length in enumerate((3, 3)):
+                for qlen in range(1, length + 1):
+                    subset = pass_name == "narrow" and qlen > 1
+                    note("search_key", "corpus=%s n=%d pass=%s kind=typed pick=%d qlen=%d hits=%d parse_us=40 "
+                                       "search_us=%d total_us=%d sorted=0 subset=%d aborted=0 err=0 started=1"
+                         % (corpus, n, pass_name, pick, qlen, n // (10 * qlen), ms * 1000 - 40, ms * 1000 + 300,
+                            1 if subset else 0))
+    note("search_bare", "corpus=union pick=0 qlen=4 word_hits=120 fields_hits=120 same=1")
+    for rule, ok, album, plain in (("control", 1, 0, 1), ("quoted_plain", 1, 0, 1), ("doubled", 1, 1, 0),
+                                   ("backslash", 0, 0, 0), ("bare", 0, 0, 0)):
+        note("search_quote", "rule=%s ok=%d parsed=1 tested=1 album=%d decoy=0 plain=%d via=test_v4" % (rule, ok, album, plain))
+    note("search_tagedit", "status=ok before=1 seen=1 stale=0 fresh=1 live=1")
+    for sample in range(10):
+        delay = 1 + sample % 5
+        note("search_abort", "corpus=union n=60115 delay_ms=%d offset_us=%d abort_at_us=%d started=1 latency_us=%d ended=aborted "
+                             "run_us=3000" % (delay, delay * 1000 + 40, delay * 1000 - 120, 300 + 50 * sample))
+    note("trial_end", "kind=search status=ok elapsed_ms=180000 keys=36 key_aborted=0 key_errors=0 corpora=3 picks=2 guard_stops=0")
+
+# U1-0's off-main launch: create_index over no tracks on main, add_tracks off main in two chunks, a search off main, the release.
+# With app_mode offmain_crash the app's shell cuts it after the first add_tracks's begin line and leaves a crash report.
+search_offmain_plan = any(t.get("kind") == "search_offmain" for t in plan["trials"])
+def search_offmain_trial(index, trial):
+    global now
+    try:
+        with open(os.path.join(home, ".measure_owner")) as f:
+            owner = f.read().split(" ")[0].strip()
+    except OSError:
+        owner = "none"
+    with open(os.path.join(fake, "search_owner_offmain"), "w") as f:
+        f.write(owner)
+    def note(tag, text):
+        global now
+        now += 1000000
+        lines.append("# %s\t%d\tindex=%d %s" % (tag, now, index, text))
+    note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
+    note("trial_begin", "kind=search_offmain playlists=4 chunk=4096")
+    note("search_census", "sim=1 sfm2=1 sfm3=1 lm4=1 lib_enabled=1 lib_init=1 lib_count=15 apm2=1 mdb2=1 libidx=1 libidx_ms=0.40 "
+                          "pl_union=5000 pl_union_ms=0.40 lib_items_ms=0.30 merge_ms=0.10 snap=5015 snap_ms=0.80 lib_added=15 "
+                          "playlists=4")
+    note("search_offmain", "step=create phase=begin")
+    note("search_offmain", "step=create phase=end ms=0.04")
+    for chunk, n in ((1, 4096), (2, 919)):
+        note("search_offmain", "step=add_tracks phase=begin chunk=%d chunks=2 n=%d" % (chunk, n))
+        note("search_offmain", "step=add_tracks phase=end chunk=%d chunks=2 n=%d ms=%.2f" % (chunk, n, n / 500.0))
+    note("search_offmain", "step=search phase=begin")
+    note("search_offmain", "step=search phase=end ms=1.20 hits=400 qlen=1 aborted=0 err=0")
+    note("search_offmain", "step=all phase=done n=5015 chunk=4096 chunks=2 chunk_max_ms=8.19 chunk_p95_ms=8.19 create_ms=0.04 "
+                           "total_ms=10.07 wall_ms=12.00 search_ms=1.20 search_ok=1")
+    note("search_offmain", "step=release phase=begin")
+    note("search_offmain", "step=release phase=end ms=0.30")
+    note("trial_end", "kind=search_offmain status=ok elapsed_ms=900 keys=0 key_aborted=0 key_errors=0 corpora=0 picks=2 "
+                      "guard_stops=0")
+
+# U1-4: the search host trial, as the probe writes it with the fake sources registered (launch --fake-source 1, recorded in
+# fake_source_env) and the engine pinned (U3-1 P0: the plan's engine echoed as engine_pinned): Local first, the keys, the
+# storm (Fake B's racy late pages dropped), the flood, the hang read at its deadline, the two throws, each step's longest
+# main pass. Under the core engine (search_engine 0) Local's debounce swallows each pick's first key (started=0) and every
+# storm key but the last. With none registered it ends at once, status=no_fake. With app_mode host_late a late page of
+# Local's reached the session, as a host that missed a cancel would. With search_split_local pinned 1 (U3-1 P6, the plan's
+# split_local echoed as split_pinned) Local is two sources, Library and Elsewhere, each key's line for each.
+search_host_plan = any(t.get("kind") == "search_host" for t in plan["trials"])
+def search_host_trial(index, trial):
+    global now
+    registered = os.environ.get("SPL_PROBE_FAKE_SOURCE") == "1"
+    with open(os.path.join(fake, "fake_source_env"), "w") as f:
+        f.write(os.environ.get("SPL_PROBE_FAKE_SOURCE", "unset"))
+    engine = pinned.get("search_engine", 1) if pin else 1
+    engine_pinned = trial.get("engine", "-")
+    split = pinned.get("search_split_local", 0) or 0
+    split_pinned = trial.get("split_local", "-")
+    local_sources = (0, 1) if split else (0,)
+    core = engine == 0
+    def note(tag, text):
+        global now
+        now += 1000000
+        lines.append("# %s\t%d\tindex=%d %s" % (tag, now, index, text))
+    note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
+    note("trial_begin", "kind=search_host fake=%d engine=%d engine_pinned=%s split=%d split_pinned=%s playlists=4 f10k=1" % (
+        1 if registered else 0, engine, engine_pinned, split, split_pinned))
+    if not registered:
+        note("trial_end", "kind=search_host status=no_fake elapsed_ms=0 keys=0 key_aborted=0 keys_same=0 keys_unstarted=0")
+        return
+    note("search_picks", "picks=2 keys=4 keyword_skips=0")
+    note("search_host_enum", "providers=4 sources=%d order=%sFake_A,Fake_B,Fake_C local_first=1 fakes=1 locals=%d" % (
+        3 + len(local_sources), "Local," * len(local_sources), len(local_sources)))
+    note("search_host_warm", "ms=300.00 timed_out=0 tracks=10000 engine=%d snap_ms=40.00 slice_max_ms=8.00 lib_items_ms=0.10 "
+         "own_build_ms=20.00 core_build_ms=0.00" % engine)
+    note("search_host_busy", "step=warm busy_max_ms=8.00 passes=20")
+    for pick in range(2):
+        for qlen in (1, 2):
+            for source in local_sources:
+                if core and qlen == 1:
+                    note("search_host_key", "pick=%d qlen=1 engine=0 source=%d ms=-1.00 track_ms=-1.00 hits=- status=0 "
+                         "aborted=0 started=0 same=0" % (pick, source))
+                    continue
+                ms = 300.0 if core else 2.0
+                note("search_host_key", "pick=%d qlen=%d engine=%d source=%d ms=%.2f track_ms=%.2f hits=40 status=0 "
+                     "aborted=0 started=1 same=0" % (pick, qlen, engine, source, ms + 1.0, ms))
+    # A space after a word: the query as it was, so no search (same=1), which the verdict leaves out.
+    for source in local_sources:
+        note("search_host_key", "pick=1 qlen=3 engine=%d source=%d ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 "
+             "started=0 same=1" % (engine, source))
+    note("search_host_busy", "step=local busy_max_ms=3.00 passes=40")
+    note("search_host_busy", "step=storm busy_max_ms=5.00 passes=300")
+    late = 1 if mode == "host_late" else 0
+    for source in ("Local", "Fake_A", "Fake_B", "Fake_C"):
+        racy = source == "Fake_B"
+        once = core and source == "Local"
+        note("search_host_storm", "source=%s tasks=%d cancelled=%d done_once=%d done_missing=0 done_extra=0 pages=%d "
+             "late_offered=%d late_taken=%d violations=%s" % (source, 1 if once else 300, 0 if once else 299, 1 if once else 300,
+                                                              1 if once else 300, 299 if racy else late,
+                                                              late if source == "Local" else 0,
+                                                              "page_after_cancel:299" if racy else "none"))
+    if core:
+        note("search_host_abort", "keys=300 gap_ms=2 timed_out=0 n=0 p50_ms=0.00 p95_ms=0.00 max_ms=0.00")
+    else:
+        note("search_host_abort", "keys=300 gap_ms=2 timed_out=0 n=299 p50_ms=0.30 p95_ms=1.00 max_ms=2.00")
+    note("search_host_busy", "step=flood busy_max_ms=2.00 passes=500")
+    note("search_host_flood", "pages=500 rows=10000 changed=1 limit=10 line_ok=1 timed_out=0 violations=rows_over_the_limit:1")
+    now += 15000000000
+    note("search_host_busy", "step=hang busy_max_ms=1.00 passes=300")
+    note("search_host_hang", "deadline_ms=15000 answering_ms=15002.00 cancel_ms=15001.00 tasks=1 dones=1 done_taken=0 "
+         "violations=none")
+    note("search_host_busy", "step=throw busy_max_ms=1.00 passes=20")
+    note("search_host_throw", "source=Fake_B kind=cpp hidden=1 searches=1 logs=1 line_visible=0")
+    note("search_host_throw", "source=Fake_C kind=objc hidden=1 searches=1 logs=1 line_visible=0")
+    note("search_host_isolated", "local=1 fake_a=1 fake_a_line_ok=1 second_sources=2 second_fakes=1")
+    note("trial_end", "kind=search_host status=ok elapsed_ms=16000 keys=%d key_aborted=0 keys_same=%d keys_unstarted=%d" % (
+        (2 if core else 4) * len(local_sources), len(local_sources), (2 if core else 0) * len(local_sources)))
+
+# U2-1: the search flow trial, as the probe writes it over the run copy's layout: jl_search with its embedded Browser, or
+# jl_browser=none beside a role panel. Browsing and the engine are the pins'. Mode 1: the keys, the Shows (each Return's
+# flush and grouped draw a few ms later), Cmd+Z, the empty Return, the fork, the drag and the find; mode 0: the keys and the
+# prompt.
+# With app_mode flow_slow the Shows' grouped draws come 150 ms after their Return. U3-1 P3: a sections line with each key
+# line, mode 1's PNGs, focus step, uncovered Shows and no-match step; the shell launch (plan "shell": 1) one pick, its
+# sections and its PNG. U3-1 P6: the split launch (plan "split_local": 1, search_split_local pinned 1) each pick's
+# Library and Elsewhere lines, then each source's Show all and the strip's menu. S43: the Instant launch (plan "instant": 1,
+# search_mode pinned 1) its steps and each settle's line, the panel's flush after its Show; with app_mode flow_instant_slow
+# the Shows near the ceiling take 9 ms. S43's K6: the links' lines and step in launches 1 and 3, after split_menu, after the
+# shell's PNG, and alone in the plain launch (plan "plain": 1); with app_mode flow_links_bad a double-click navigates, and
+# the split launch finds nothing in both sources.
+# U3-2: the stream launch (plan "stream": 1, launch --fake-source stream, recorded in fake_source_env) is search_stream_trial's:
+# each stream step's passes, rows on record, soft moves and record of its searches. With app_mode stream_moved a filled row
+# moves in stream_error; with stream_slow a pass of stream_cancel is over the CPU rule; with stream_plain the host read Fake B
+# as no Enter-only source.
+STREAM_STEPS = (
+    ("stream_pages_50", "gap_ms=50 a_filled=7 c_filled=4"), ("stream_pages_200", "gap_ms=200 a_filled=7 c_filled=4"),
+    ("stream_pages_1000", "gap_ms=1000 a_filled=7 c_filled=4"),
+    ("stream_cancel", "gap_ms=200 second_page=1 late_after_key=2 drawn=6 stale_refreshes=3 stale_kept=1 filled_in=1"),
+    ("stream_error", "gap_ms=200 line_ok=1 c_filled=2 later_first=1 apart_ms=600.0 a_filled=2 a_blank=5 a_waiting=0 rule_ok=1"),
+    ("stream_keep", "order_ok=1 collapse_moved=0 later_first=1 apart_ms=600.0 a_filled=1 a_blank=6 a_waiting=0 rule_ok=1"),
+    ("stream_collapse", "order_ok=1 collapse_moved=5 later_first=0 apart_ms=440.0 a_filled=2 a_blank=0 a_waiting=0 rule_ok=1"),
+    ("stream_enter", "line_ok=1 marked_local=1 shown=1 searches_after=1"),
+    ("stream_single", "pressed=1 came=1 resolve_ms=14.0 resolves=1 track_refs=1 album_refs=0 refs_ok=1 start=nowplaying:0 start_ok=1 "
+     "starts_delta=1 plays_delta=1 lock_reached=0 result=0 np_count=1 want=1 list_ok=1 kind_ok=1 label_ok=1 entity_ok=1 item_ok=1 "
+     "cover_kept=1"),
+    ("stream_album", "pressed=1 came=1 resolve_ms=16.0 resolves=1 track_refs=0 album_refs=1 refs_ok=1 count=5 want=5 list_ok=1 "
+     "kind_ok=1 label_ok=1 entity_ok=1 gen_ok=1 uncovered=1 undo=1 redo=1"),
+    ("stream_list", "pressed=1 came=1 resolve_ms=15.0 resolves=1 track_refs=8 album_refs=0 refs_ok=1 start=nowplaying:1 start_ok=1 "
+     "starts_delta=1 plays_delta=1 lock_reached=0 result=0 np_count=8 want=8 list_ok=1 kind_ok=1 label_ok=1 entity_ok=1 item_ok=1 "
+     "cover_kept=1"),
+)
+def search_stream_trial(index, note):
+    spec = os.environ.get("SPL_PROBE_FAKE_SOURCE", "unset")
+    with open(os.path.join(fake, "fake_source_env"), "w") as f:
+        f.write(spec)
+    if spec != "stream":
+        note("trial_end", "kind=search_flow status=no_stream_fakes elapsed_ms=0 steps=0 passed=0 guard_stops=0")
+        return
+    note("search_stream_sources", "warm=1 order=Local,Fake_A,Fake_B,Fake_C tracks=46 warm_ms=400.0 a_kinds=track,album a_enter=0 "
+         "a_single=0 a_resolve=1 a_debounce=0 b_kinds=track b_enter=%d b_single=0 b_resolve=1 b_debounce=0 c_kinds=track c_enter=0 "
+         "c_single=1 c_resolve=1 c_debounce=400" % (0 if mode == "stream_plain" else 1))
+    for name, fields in STREAM_STEPS:
+        for part, wall in (("typing", 8.0), ("after", 19.0 if mode == "stream_slow" and name == "stream_cancel" else 6.0)):
+            note("search_stream_sections", "step=%s part=%s try=1 lines=28 busy_max_ms=%.2f passes=40 busy_at_ms=80.0 busy_key=1 "
+                 "busy_keys=1 busy_cpu_ms=%.2f busy_refreshes=1 busy_refresh_ms=3.00 busy_deliver_ms=0.10 busy_type_ms=4.00 "
+                 "cpu_max_ms=%.2f busy_probe_ms=0.30 busy_blocked_ms=0.00 judged_max_ms=%.2f judged_wall_ms=%.2f "
+                 "judged_at_ms=80.0 judged_cpu_ms=%.2f judged_probe_ms=0.30 judged_wait_ms=0.00 judged_blocked_ms=0.00 "
+                 "judged_lock_calls=1 judged_gate_waits=0 judged_pageins=0 unpaged_max_ms=%.2f draw_max_ms=1.00 state_saves=0 "
+                 "state_save_max_ms=0.00 load1=1.00 sampler=1 judged_refreshes=1 judged_refresh_ms=3.00" % (
+                     name, part, wall, wall - 0.5, wall - 0.5, wall - 0.8, wall, wall - 0.5, wall - 0.8))
+        moved = 1 if mode == "stream_moved" and name == "stream_error" else 0
+        for line in (name, name + "_return") if name == "stream_enter" else (name,):
+            note("search_stream_frames", "step=%s try=1 refreshes=20 filled=13 show_alls=4 moved=%d id_changed=0 gone=0 "
+                 "source_moved=0 %s first_move=%s" % (
+                     line, moved, "own_moved=4 own_by=Fake_A:4 own_stood_ms=3.0" if name == "stream_collapse"
+                     else "own_moved=0 own_by=none own_stood_ms=0.0", "Fake_C/tracks/0/502.0/480.0" if moved else "-"))
+            note("search_stream_soft", "step=%s try=1 placeholders_moved=0 stale_moved=0 cause=none collapsed_by=none "
+                 "show_all_moved=0 return_moved=0 return_most=0.0" % line)
+        late = name == "stream_cancel"
+        note("search_stream_step", "step=%s try=1 ok=1 playing=0 guard_stops=0 %s settled=1 keys=6 tasks=13 done_once=1 pages_a=4 "
+             "pages_c=4 last_a=8 last_c=4 refreshes=20 late_offered=%d late_taken=0 violations=%s searches_b=0" % (
+                 name, fields, 2 if late else 0, "Fake_A.page_after_cancel:2" if late else "none"))
+    note("search_stream_refresh", "lines=28 refreshes=96 mean_us=3600.0 max_us=5100.0")
+    note("trial_end", "kind=search_flow status=ok elapsed_ms=60000 steps=%d passed=%d guard_stops=0" % (
+        len(STREAM_STEPS), len(STREAM_STEPS)))
+
+search_flow_plan = any(t.get("kind") == "search_flow" for t in plan["trials"])
+def search_flow_trial(index, trial):
+    global now
+    browsing = pinned.get("jl.browsing.enabled", 0) or 0
+    engine = (pin or {}).get("search_engine", 1)
+    layout = os.path.join(home, "Library/foobar2000-v2/UI-Layout.txt")
+    text = open(layout).read() if os.path.exists(layout) else ""
+    element = 1 if "jl_search" in text else 0
+    embedded = 0 if "jl_browser=none" in text else element
+    panel = 1 if embedded or "jl_bind=role:browser" in text else 0
+    def note(tag, body):
+        global now
+        now += 1000000
+        lines.append("# %s\t%d\tindex=%d %s" % (tag, now, index, body))
+    def step(name, body):
+        note("search_flow_step", "step=%s ok=1 playing=0 guard_stops=0 %s" % (name, body))
+    shell = 1 if trial.get("shell") else 0
+    split_plan = 1 if trial.get("split_local") else 0
+    split = pinned.get("search_split_local", 0) or 0
+    instant_plan = 1 if trial.get("instant") else 0
+    search_mode = pinned.get("search_mode", 0) or 0
+    plain = 1 if trial.get("plain") else 0
+    stream = 1 if trial.get("stream") else 0
+    def links(name, cases):
+        passed = 0
+        for case, body in cases:
+            ok = 0 if mode == "flow_links_bad" and case == "list_double" else 1
+            passed += ok
+            note("search_flow_link", "step=%s case=%s ok=%d playing=0 guard_stops=0 %s" % (
+                name, case, ok, body if ok else body.replace("shows=0 kept=1", "shows=1 kept=0")))
+        note("search_flow_step", "step=%s ok=%d playing=0 guard_stops=0 cases=%d cases_ok=%d dbl_interval=500.0" % (
+            name, 1 if passed == len(cases) else 0, len(cases), passed))
+    def link_shown(count, wait=560.0, interval=500.0):
+        return ("came=1 up_shows=0 shows=1 waited_ms=%.1f dbl_interval=%.1f count=%d want=%d count_ok=1 origin_ok=1 query_ok=1 "
+                "focus_ok=1 text_same=1 responder=browser" % (wait, interval, count, count))
+    def sections(pick, window, ref, albums, artists):
+        note("search_flow_sections", "pick=%d window=%d settled=1 ref=%d shown=1 covers=%d browser_alpha=%s tracks_rows=4 "
+             "albums_rows=%d artists_rows=%d stale=0 placeholders=0 show_all=1 rows_ok=1 busy_max_ms=6.20 passes=40 "
+             "pill_same=1" % (pick, window, ref, embedded, "0.00" if embedded else "-1.00", albums, artists))
+    note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
+    note("trial_begin", "kind=search_flow element=%d params=browser=%s,shell=0,slot=-,chrome=full,style=- embedded=%d "
+         "browser_panel=%d mode=%d engine=%d playlists=4 f10k=1 shell=%d split_plan=%d split_local=%d instant_plan=%d "
+         "search_mode=%d plain_plan=%d page_asked=%d stream_plan=%d fake=%s" % (
+             element, "embedded" if embedded else "none", embedded, panel, browsing, engine, shell, split_plan, split,
+             instant_plan, search_mode, plain, shell, stream,
+             {"1": "plain", "stream": "stream"}.get(os.environ.get("SPL_PROBE_FAKE_SOURCE"), "none")))
+    if not element:
+        note("trial_end", "kind=search_flow status=no_element elapsed_ms=0 steps=0 passed=0 guard_stops=0")
+        return
+    note("search_picks", "picks=12 keyword_skips=0")
+    if stream:
+        search_stream_trial(index, note)
+        return
+    note("search_flow_ref", "engine=%s n=10000 ok=1 ms=20.00" % ("own" if engine == 1 else "core"))
+    writes = "playlists_same=1 browser_same=1 undo_same=1 active_same=1"
+    if split_plan:
+        note("search_flow_split_ref", "library_items=15 library_kept=15 kept=10000")
+        for pick in range(8):
+            lib = 2 if pick == 3 else 0
+            note("search_flow_split_lines", "pick=%d qlen=5 settled=1 lib=%d else=%d ref=40 ref_lib=%d ref_else=%d sum_ok=1 "
+                 "match=1 marked_lib=1 marked_else=0 local_line=0 headers=Library,Elsewhere headers_ok=1 lib_show_all=%d "
+                 "else_show_all=1" % (pick, lib, 40 - lib, lib, 40 - lib, 1 if lib else 0))
+        step("typing", "keys_checked=8 keys_matched=8 " + writes)
+        note("search_flow_split_show", "source=Library settled=1 item=9 want=2 pressed=1 came=1 count=2 count_ok=1 "
+             "entity_ok=1 gen_ok=1 ok=1")
+        note("search_flow_split_show", "source=Elsewhere settled=1 item=21 want=38 pressed=1 came=1 count=38 count_ok=1 "
+             "entity_ok=1 gen_ok=1 ok=1")
+        step("split_show", "shows=2 shows_ok=2 best_pick=3 best_lib=2")
+        step("split_keys", "tested=1 lib=2 else=38 right=1 return=1 browser_left=1 browser_right=1 click=1 fresh=1")
+        step("split_menu", "menu=1 items=6 title_ok=1 on=%d tooltip_ok=1 modes_ok=1 off_lines=1 outside_none=1" % split)
+        links("split_link", (("container", "kind=album spans=%d " % (0 if mode == "flow_links_bad" else 1) +
+                              link_shown(14, 60.0, 0.0)),))
+        note("trial_end", "kind=search_flow status=ok elapsed_ms=8000 steps=4 passed=4 guard_stops=0")
+        return
+    if instant_plan:
+        if search_mode != 1:
+            note("trial_end", "kind=search_flow status=not_instant elapsed_ms=100 steps=0 passed=0 guard_stops=0")
+            return
+        note("search_flow_instant_texts", "candidates=40 ceiling=15000 fill_hits=9000 other_hits=8000 near_hits=14000 "
+             "over_hits=52000")
+        # A settle's Show, its flush 1 ms after it, and its line stamped at the Show.
+        def settle(case, hits, wait=301.0):
+            global now
+            show_ms = 9.0 if mode == "flow_instant_slow" and case == "near" else 4.0
+            now += 400000000
+            at = now
+            now += int(show_ms * 1000000)
+            ev("cb_flush_b")
+            ev("delta_e", 1, 0, hits)
+            ev("cb_flush_e")
+            lines.append("# search_flow_settle\t%d\tindex=%d case=%s ok=1 hits=%d count=%d shows=1 order_ok=1 origin_ok=1 "
+                         "wait_ms=%.1f resolve_ms=20.0 hash_us=150.0 hash_tracks=%d show_ms=%.3f busy_max_ms=6.20 passes=40 "
+                         "judged_max_ms=5.20 unpaged_max_ms=5.20 busy_cpu_ms=5.00 sampler=1" % (
+                             at, index, case, hits, hits, wait, hits, show_ms))
+            return "came=1 shows=1 count_ok=1 origin_ok=1 order_ok=1 wait_ms=%.1f" % wait
+        step("instant_fill", settle("fill", 9000) + " waited=1 covers=0 uncovered=1 field=1")
+        step("instant_again", "shows=0 kept=1")
+        step("instant_edit_back", settle("edit_back", 9000) + " back=1 same_tracks=1 waited=1")
+        step("instant_return", "returned=1 shows=0 kept=1 first_row=1")
+        step("instant_back", "focused=1 shows=0 kept=1 field=1 covers=0")
+        step("instant_keys", settle("keys", 8000) + " waited=1 covers=0 field=1")
+        settle("down", 9000, 61.0)
+        step("instant_down", "pending=1 down=1 at_once=1 shows=1 count_ok=1 first_row=1")
+        step("instant_left", "down=1 left=1 shows=1 count_ok=1 away=1")
+        step("instant_esc", "pending=1 shows=0 kept=1 empty=1")
+        step("instant_over", "hits=52000 settled=1 shows=0 kept=1 covers=1 to_show=1 return_shown=1 return_shows=1 count_ok=1 "
+             "uncovered=1 first_row=1")
+        for turn in range(5):
+            settle("near" if turn % 2 == 0 else "near_between", 14000 if turn % 2 == 0 else 9000)
+        step("instant_near", "turns=5 turns_ok=5 hits=14000")
+        step("instant_ime", "pending=1 marked=1 marked_shows=0 none_pending=1 still_marked=1 committed=1 waited=1 " +
+             settle("ime", 9000))
+        step("instant_mouse", "settled=1 ran=1 counted=1 shows=0 kept=1 focus=browser")
+        step("instant_focus", "settled=1 ran=1 shows=0 kept=1 focused=1")
+        note("trial_end", "kind=search_flow status=ok elapsed_ms=30000 steps=12 passed=12 guard_stops=0")
+        return
+    if plain:
+        links("plain_link", [(style + case, body) for style, case, body in (
+            ("list_", "artist", link_shown(40) + " list_same=1 active_same=1 selected_ok=1"),
+            ("list_", "header", "header=none header_row=1 group_selected=1 shows=0 kept=1"),
+            ("list_", "drag", "pressed=1 began=1 none_pending=1 shows=0 kept=1"),
+            ("list_", "double", "other_plays=1 link_plays=1 same_item=1 shows=0 kept=1"),
+            ("list_", "key", "shows=0 kept=1 ran=1 dropped=1 focus=field from=1 to=1"),
+            ("list_", "added", "hinted=1 tagged=1 stale=1 link=1 taken_out=1 " + link_shown(41, 640.0)),
+            ("rows_", "artist", link_shown(40) + " list_same=1 active_same=1 selected_ok=1"),
+            ("rows_", "album", link_shown(12) + " list_same=1 active_same=1 selected_ok=1"),
+            ("rows_", "header", "header=none header_row=1 group_selected=1 shows=0 kept=1"),
+            ("rows_", "drag", "pressed=1 began=1 none_pending=1 shows=0 kept=1"),
+            ("rows_", "double", "other_plays=1 link_plays=1 same_item=1 shows=0 kept=1"))])
+        note("trial_end", "kind=search_flow status=ok elapsed_ms=15000 steps=1 passed=%d guard_stops=0" % (
+            0 if mode == "flow_links_bad" else 1))
+        return
+    # U3-1 P2: the window pick first, past Local's 2,000-hit window, its counts with "+"; the picks within it.
+    if not shell:
+        note("search_flow_key", "pick=-1 qlen=1 keys=1 settled=1 strip=9000 ref=9000 match=1 settle_ms=30.0 window=1 "
+             "albums=10 artists=10 albums_plus=1 artists_plus=1 ref_albums=800 ref_artists=300")
+        sections(-1, 1, 9000, 3, 3)
+    for pick in range(1 if shell else 8):
+        note("search_flow_key", "pick=%d qlen=5 keys=5 settled=1 strip=40 ref=40 match=1 settle_ms=30.0 window=0 albums=3 "
+             "artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2" % pick)
+        sections(pick, 0, 40, 3, 2)
+    step("typing", "keys_checked=%d keys_matched=%d %s" % (1 if shell else 8, 1 if shell else 8, writes))
+    # The PNGs as files too (the Glass check compares the dark and Glass ones' bytes), each line with Glass as it was.
+    def png(name, red, glass=0, dark=0):
+        write_png(os.path.join(os.path.dirname(plan_path), name), red)
+        note("search_flow_png", "status=ok file=%s w=800 h=900 display=on locked=0 shown=1 glass=%d fill=%d own_blur=%d "
+             "reduce=0 appearance=%s bar_view=1 strip_view=1 strip_lines=1 field_text_ok=1 bar_spread=200 strip_spread=180 "
+             "bar_drawn=1 strip_drawn=1 results_clips=1 capture=window"
+             % (name, glass, 0 if glass else 1, glass, "dark" if dark else "light"))
+    if shell:
+        png("search-shell.png", 120)
+        links("shell_link", (("page", "reach=page hover=artist hand=1 menu=1 items=2"),
+                             ("cold", link_shown(40, 812.5) + " page=1 active_same=1 nav_cold_ms=312.5 link_pass_max_ms=11.20"),
+                             ("held", "shows=0 kept=1 page=1 focus_ok=1 responder=browser"),
+                             ("unknown", "began=1 shows=0 kept=1 page_stays=1")))
+        note("trial_end", "kind=search_flow status=ok elapsed_ms=9000 steps=2 passed=2 guard_stops=0")
+        return
+    if not browsing:
+        # U3-1 P4: a row's Return with Browsing off, before the prompt step.
+        step("verb_off", "item=2 pressed=1 notice=1 buttons=1 showing=0 nothing=1 no_np=1 dismissed=1 " + writes)
+        step("prompt", "returned=1 notice=1 buttons=1 showing=0 " + writes)
+        step("turn_on", "shown=1 only_switch=1 writes=4 switch_writes=1 owner_writes=2 view_writes=1 other_writes=0 other_keys=- stored_before=- stored=1 legacy_before=1 legacy=1 browser_before=0 "
+             "browser_made=1 count=40 np_before=0 np_now=0 playlists_before=4 playlists=5")
+        step("fork", "focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=40 "
+             "np_same=1 np_made=1")
+        note("trial_end", "kind=search_flow status=ok elapsed_ms=5000 steps=5 passed=5 guard_stops=0")
+        return
+    png("search-sections-light.png", 200)
+    png("search-sections-dark.png", 30, dark=1)
+    png("search-sections-glass.png", 50, glass=1, dark=1)
+    step("focus", "covered=1 first=2 down_row=1 mark_local=1 cover_kept=1 up_field=1 esc_field=1 cover_after_keys=1 "
+         "uncovered=1 recovered=1 empty_down=%d" % (1 if embedded else -1))
+    note("search_flow_candidates", "candidates=20 a_hits=9000 b_hits=8000 large_hits=10000 largest_hits=10000")
+    hits = [9000 if i % 2 == 0 else 8000 for i in range(12)] + [10000]
+    for i, h in enumerate(hits):
+        note("search_flow_return", "show=%d hits=%d pair=%d warm=%d resolve_ms=2.0" % (i, h, 1 if i < 12 else 0,
+                                                                                   1 if i >= 2 else 0))
+        ev("h_added", h)
+        if mode == "flow_slow":
+            now += 150000000
+        ev("draw_b")
+        ev("draw_e")
+        ev("draw_r1", 0, 40, 10)
+        ev("draw_r2", 0, 0, 40)
+        ev("draw_r3", 0, 2, 0)
+        note("search_flow_show", "show=%d ok=1 hits=%d count=%d count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 "
+             "cap_ok=1 embedded=%d responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2 uncovered=1" % (i, h, h, embedded))
+    step("show", "shows=13 shows_ok=13")
+    step("nomatch", "returned=1 settled=1 notice=1 covered_before=0 uncovered=1 qlen=10")
+    step("undo", "key_undo=1 back_one_show=1 key_redo=1 redo_last=1")
+    # U3-1 P4's row verbs, each on one of Local's rows; Show all last, the last Show's hits.
+    play = ("pressed=1 came=1 resolve_ms=0.80 start=nowplaying:1 start_ok=1 starts_delta=1 plays_delta=1 lock_reached=0 "
+            "result=0 fork_us=500 count=10 want=10 count_ok=1 kind_ok=1 label_ok=1 entity_ok=1 via_ok=1 item_ok=1 "
+            "cover_kept=1")
+    def shown(count, container, ms):
+        return ("pressed=1 came=1 resolve_ms=%s count=%d want=%d count_ok=1 kind_ok=1 label_ok=1 entity_ok=1 gen_ok=1 "
+                "holds=1 panel_ok=1 uncovered=1 embedded=%d responder=1 focus=1 item_ok=1 container=%s container_resolves=%d "
+                "container_ms=%s undo=1 redo=1" % (ms, count, count, embedded, container, 0 if container == "-" else 1,
+                                                   "-" if container == "-" else "5.00"))
+    for verb, item, body in (("return_track", 4, play), ("shift_return_track", 4, play),
+                             ("option_return_track", 3, shown(10, "-", "1.00")), ("return_album", 9, shown(12, "album", "20.00")),
+                             ("option_return_album", 9, shown(12, "album", "20.00")),
+                             ("return_artist", 13, shown(40, "artist", "25.00")),
+                             ("q_track", 3, "pressed=1 came=1 resolve_ms=0.70 queued=1 queues_delta=1 item_ok=1 cover_kept=1"),
+                             ("show_all", 16, shown(10000, "-", "60.00"))):
+        note("search_flow_verb", "verb=%s ok=1 item=%d settled=1 playing=0 guard_stops=0 %s" % (verb, item, body))
+    step("verbs", "verbs=8 verbs_ok=8")
+    # U3-1 P5: Local's track row 0 dragged, album row 0 not.
+    step("row_drag", "item=3 kind=item_promise read=1 src_local=1 loc_same=1 sub_same=1 file_url=1 file_same=1 text=- "
+         "mask_copy=1 album_item=9 album_drag=0 types_file_url=1 urls_only=1 url_same=1 stats_known=1 via_link=1")
+    # S43's Back to the results: a line a case, then the step.
+    def seen(focus="field", cover=1, hashes=0):
+        return ("uncovered_before=1 taken=1 cover=%d focus=%s text_whole=1 swallowed=%d removed=0 kept=1 hashes=%d" % (
+            cover, focus, cover, hashes))
+    again = " again=1 again_shows=0 again_kept=1 again_uncovered=1 again_responder=1"
+    for case, body in (("field", seen() + again), ("row", "row_ok=1 " + seen("row") + again),
+                       ("command", "forward_kept=1 menu=1 remove_item=0 " + seen() + again),
+                       ("sorted", "sorted=1 by=header " + seen() + again),
+                       ("put_back", "gone=1 gone_cover=0 " + seen(hashes=1) + again),
+                       ("edited", "typed=1 " + seen() + " count=9000 want=9000 count_ok=1"),
+                       ("typed_again", seen() + " control=1 caret_end=1 fewer=1 way=app keyed=0 new_shown=1 new_shows=1 count_ok=1 uncovered=1"),
+                       ("rebuilt", "rebuilt=1 " + seen() + " new_shown=1 new_shows=1 count_ok=1 uncovered=1"),
+                       ("other_show", "replaced=1 count=3 " + seen("browser", 0))):
+        note("search_flow_back", "case=%s ok=1 playing=0 guard_stops=0 shown=1 %s" % (case, body))
+    step("browser_back", "cases=9 cases_ok=9 last_show=1")
+    # S43's links (K6): in launch 3's layout nothing covers the Browser's panel, so its hover stays under the results.
+    links("browser_link", (
+        ("list_hover", "hover=artist hand=1 index_ok=1 beside=none beside_hand=0 header=album header_hand=1 gone=1"),
+        ("list_covered", "typed=1 embedded=%d covers=%d hover=%s hand=%d" % (
+            embedded, embedded, "none" if embedded else "artist", 0 if embedded else 1)),
+        ("list_album", link_shown(12)), ("list_held", "shows=0 kept=1 focus_ok=1 responder=browser"),
+        ("list_back", seen()),
+        ("list_double", "pending=1 cancelled=1 start=nowplaying:1 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_same=1 shows=0 "
+         "kept=1"),
+        ("list_key", "pending=1 cancelled=1 shows=0 kept=1 from=1 to=2 moved=1"),
+        ("list_edit", "pending=1 added=1 shows=0 kept=0 cancelled=1"), ("list_command", "none_pending=1 shows=0 kept=1"),
+        ("list_drag", "pressed=1 began=1 none_pending=1 shows=0 kept=1"),
+        ("list_header", link_shown(12) + " header=album link_pass_max_ms=7.40"),
+        ("list_menu", "menu=1 items=2 sent=1 " + link_shown(12, 52.0, 0.0)), ("rows_artist", link_shown(40))))
+    step("empty", "returned=1 gen_same=1 no_notice=1 showing=0 " + writes)
+    step("fork", "focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=10000 "
+         "np_same=1")
+    step("drag", "rows=5 captured=5 read=5 same=5 first=item_url local=1")
+    # H4 (design S37): Cmd+F in the Browser panel.
+    step("find", "took=1 typed=1 ready=1 comparable=1 count=10000 browser_count=10000 count_ok=1 first_ok=1 marks=1 "
+         "status_ok=1 next_ok=1 g_took=1 previous_ok=1 closed=1 selected=1 focused=1 responder=1 host_focus=1 "
+         "host_selected=1 shortcut=1 field_focused=1 qlen=2")
+    note("trial_end", "kind=search_flow status=ok elapsed_ms=20000 steps=13 passed=%d guard_stops=0" % (
+        12 if mode == "flow_links_bad" else 13))
+
 # P9S-F: the fields trial, as the probe writes it for a host whose headers follow every refresh: a line per planned round
 # and storm round, each updated, nothing off main, C10's switch back validated and updated, the put back. The provider is the
 # launch's SPL_PROBE_FIELDS (launch --fields), recorded in fields_env; with none, provider=0 and nothing else runs. With
 # app_mode fields_stale the fourth round's headers never show its value; with fields_c10stale the switch back's don't, as a
 # build whose clean entry hid the refresh would (C10).
 fields_plan = any(t.get("kind") == "fields" for t in plan["trials"])
+
+# The tag editing trial (S47): Tests/fake_tag_edit.py makes the edits in the launch's files and has the lines. app_mode
+# tag_lost: one edit loses another field of its file.
+tag_edit_plan = any(t.get("kind") == "tag_edit" for t in plan["trials"])
+def tag_edit_trial(index, trial):
+    global now
+    now += 1000000
+    with open(os.path.join(fake, "tag_env"), "w") as f:
+        f.write(os.environ.get("SPL_PROBE_FIELDS", "unset"))
+    sys.dont_write_bytecode = True  # the module is in the worktree
+    with open(os.path.join(fake, "tag_edit_module")) as f:
+        spec = importlib.util.spec_from_file_location("fake_tag_edit", f.read().strip())
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    lines.extend(module.run(trial, index, now, "rows_bpm_mp3" if mode == "tag_lost" else None))
+
+# The tag links trial (S48): Tests/fake_tag_links.py has its lines and makes its two edits. app_mode links_differ: the core
+# engine finds a track fewer for a typed range.
+tag_links_plan = any(t.get("kind") == "tag_links" for t in plan["trials"])
+def tag_links_trial(index, trial):
+    global now
+    now += 1000000
+    sys.dont_write_bytecode = True  # the module is in the worktree
+    with open(os.path.join(fake, "tag_links_module")) as f:
+        spec = importlib.util.spec_from_file_location("fake_tag_links", f.read().strip())
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    lines.extend(module.run(trial, index, now, mode == "links_differ"))
+
 def fields_trial(index, trial):
     global now
     provider = os.environ.get("SPL_PROBE_FIELDS") == "1"
@@ -1016,7 +1546,7 @@ def fields_trial(index, trial):
 # group pattern's box ticked and unticked (P9-6), the rule held. With app_mode prefs_bad the open writes the preset list, as the end of editing did before P9-D8. Try JL
 # Shell (P9-10) as the copy opens it (no jl_shell: the gate, no row), in each of the probe's 17 cases with its layout line,
 # its row and two renders, then back as it opened; jl_dependency's keys and folder as before, by value and by entry (P9-L).
-# Then the page widened to 3 and 4 columns and back to 2 with the library sort field being edited (P10-2), each step
+# Then the page widened to 3 and 4 columns and back to 2 with the header pattern field being edited (P10-2), each step
 # with its layout line and its prefs_columns line, 3 and 4 rendered. With app_mode prefs_shell_cut LayoutChanged's card
 # cuts a text.
 PREFS_COLUMN_STEPS = [("3", 3, 1011, 978, 1050, "1", "-"), ("4", 4, 1329, 1296, 1017, "1", "-"),
@@ -1048,23 +1578,27 @@ PREFS_ROWS = [("display_size", "popup"), ("column_header_size", "popup"), ("head
               ("keep_playing_playlist", "checkbox"), ("finder_open_behavior", "popup"),
               ("sort_library_selection", "checkbox"), ("show_first_subgroup_header", "checkbox"),
               ("hide_single_subgroup", "checkbox"), ("display_style", "popup"), ("rows_group_headers", "popup"),
-              ("grid_tile_size", "popup"), ("album_art_size", "slider")]
+              ("grid_tile_size", "popup"), ("album_art_size", "slider"), ("search_mode", "popup"),
+              ("search_split_local", "checkbox"), ("link_click", "popup")]
 def prefs_trial(index, trial):
     global now
     drive = trial.get("drive") is True
     now += 1000000
     lines.append("# prefs_settle\t%d\tindex=%d status=ok waited_ms=420 panels=1 work=0 changes=0 quiet=1" % (now, index))
     lines.append("# trial_begin\t%d\tindex=%d kind=prefs drive=%d" % (now, index, 1 if drive else 0))
-    lines.append("# prefs_layout\t%d\tindex=%d page=main page_w=660 page_h=1316 columns=2 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
+    lines.append("# prefs_layout\t%d\tindex=%d page=main page_w=660 page_h=1316 columns=2 cards=6 help=4 help_texts=4 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
+    lines.append("# prefs_layout\t%d\tindex=%d page=behavior page_w=660 page_h=667 columns=2 cards=2 help=2 help_texts=2 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
     lines.append("# prefs_layout\t%d\tindex=%d page=columns page_w=660 page_h=486 columns=2 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
-    for name in ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png"):
+    lines.append("# prefs_layout\t%d\tindex=%d page=columns_page page_w=660 page_h=700 columns=2 cards=3 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
+    for name in ("prefs-main-light.png", "prefs-main-dark.png", "prefs-behavior-light.png", "prefs-behavior-dark.png",
+                 "prefs-columns-light.png", "prefs-columns-page-light.png", "prefs-columns-page-dark.png"):
         open(os.path.join(os.path.dirname(events_path), name), "wb").close()
         lines.append("# prefs_png\t%d\tstatus=ok file=%s w=1320 h=2632" % (now, name))
     lines.append(prefs_shell_line(index, "open", "ready", "none", 0, 1, 0, "-", 150))
     for case, shell_mode, notice, resolves, gate, count, buttons in PREFS_SHELL_CASES:
         now += 50000000
         cut = 1 if mode == "prefs_shell_cut" and case == "layout_changed" else 0
-        lines.append("# prefs_layout\t%d\tindex=%d page=shell_%s page_w=660 page_h=1366 columns=2 cards=8 help=5 help_texts=5 overlaps=0 "
+        lines.append("# prefs_layout\t%d\tindex=%d page=shell_%s page_w=660 page_h=1366 columns=2 cards=6 help=4 help_texts=4 overlaps=0 "
                      "outside=0 cut=%d preview_cut=0" % (now, index, case, cut))
         lines.append(prefs_shell_line(index, case, shell_mode, notice, resolves, gate, count, buttons, 200))
         for look in ("light", "dark"):
@@ -1074,7 +1608,7 @@ def prefs_trial(index, trial):
     lines.append(prefs_shell_line(index, "back", "ready", "none", 0, 1, 0, "-", 150))
     for at, columns, window_w, page_w, page_h, top, back in PREFS_COLUMN_STEPS:
         now += 10000000
-        lines.append("# prefs_layout\t%d\tindex=%d page=cols_%s page_w=%d page_h=%d columns=%d cards=8 help=5 help_texts=5 "
+        lines.append("# prefs_layout\t%d\tindex=%d page=cols_%s page_w=%d page_h=%d columns=%d cards=6 help=4 help_texts=4 "
                      "overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index, at, page_w, page_h, columns))
         lines.append("# prefs_columns\t%d\tindex=%d at=%s want=%d window_w=%d clip_w=%d columns=%d page_w=%d page_h=%d views=1 "
                      "editor=1 ended=0 top=%s back=%s" % (now, index, at, columns, window_w, window_w, columns, page_w, page_h,
@@ -1087,7 +1621,7 @@ def prefs_trial(index, trial):
     lines.append("# prefs_dep\t%d\tindex=%d keys_before=0 keys_after=0 keys_h_before=a8c7f832281a39c5 keys_h_after=a8c7f832281a39c5 "
                  "folder_before=none folder_after=none folder_h_before=- folder_h_after=-" % (now, index))
     written = "writes=1 keys=group_presets" if mode == "prefs_bad" else "writes=0 keys=-"
-    lines.append("# prefs_open\t%d\tindex=%d %s field=1 editor=1 ended=1 columns=1" % (now, index, written))
+    lines.append("# prefs_open\t%d\tindex=%d %s field=1 editor=1 ended=1 behavior=1 sort_ended=1 columns=1 columns_page=1" % (now, index, written))
     if drive:
         for key, kind in PREFS_ROWS:
             now += 50000000
@@ -1102,6 +1636,7 @@ def prefs_trial(index, trial):
             lines.append("# prefs_click\t%d\tindex=%d control=group_pattern found=1 enabled=1 on=%d field_enabled=%d "
                          "keys=group_presets in_overlay=1 flag=%d pattern_set=1 field_same=1 kept=%d prefilled=%d "
                          "completions=1 settle=ok" % (now, index, on, field_enabled, flag, kept, prefilled))
+        lines.append("# prefs_search_rows\t%d\tindex=%d found=1 order=1 shown=1 follows=1 back=1" % (now, index))
         lines.append("# prefs_rule\t%d\tindex=%d header_display=2 spacing=album" % (now, index))
         lines.append("# prefs_rule\t%d\tindex=%d header_display=0 spacing=both" % (now, index))
         lines.append("# prefs_drive\t%d\tindex=%d rows=%d driven=%d skipped=1 ok=%d"
@@ -1273,6 +1808,24 @@ for index, trial in enumerate(plan["trials"]):
     if kind == "fields":
         fields_trial(index, trial)
         continue
+    if kind == "tag_edit":
+        tag_edit_trial(index, trial)
+        continue
+    if kind == "tag_links":
+        tag_links_trial(index, trial)
+        continue
+    if kind == "search":
+        search_trial(index, trial)
+        continue
+    if kind == "search_offmain":
+        search_offmain_trial(index, trial)
+        continue
+    if kind == "search_host":
+        search_host_trial(index, trial)
+        continue
+    if kind == "search_flow":
+        search_flow_trial(index, trial)
+        continue
     if kind == "sort":
         sort_trial(index, trial)
         continue
@@ -1406,19 +1959,23 @@ for index, trial in enumerate(plan["trials"]):
         # W12's router trial, as the probe writes it: each step's record, a recorder's line for each Play, a fork span; from
         # W13 the Finder step passing with a role skip in each of its 4 parts. router_bad: the first fork fails;
         # router_finder: W12's Finder step, the policy acting in each part and nothing skipped. From W15 the second launch
-        # (the plan's "panels": 1, role-pair.txt) has its own steps, each key's Play recorded and the Q step's queue_map
+        # (the plan's "panels": 1, role-trio.txt) has its own steps, each key's Play recorded and the Q step's queue_map
         # mark; router_panels_bad: Return in the Browser panel reaches the default action instead (a recorded
         # default_action), with its record still saying ok. From W16 the first launch's key_show step, after its
-        # "# menu_keys" line; router_menu_keys: a main-menu item bound to Option+Return, which fails the step.
+        # "# menu_keys" line; router_menu_keys: a main-menu item bound to Option+Return, which fails the step. Since S21
+        # (U2-2) key_show runs in both launches, browser_panel=0 in the first and 1 in the second, before its cleanup. From
+        # S43's K1 key_delete follows it in both and browser_drop in the second, from its K6 no_links after that. Since W18b
+        # browser_undo says whether the panel's band showed each list after its flush, "-" in the first launch, whose panel
+        # has no band.
         now += 1000000
         panels = trial.get("panels") == 1
         lines.append("# trial_begin\t%d\tindex=%d kind=router f10k=1 f50k=1 playlists=6 mode=%d panels=%d"
                      % (now, index, pinned["jl.browsing.enabled"], 1 if panels else 0))
         passed = 0
         router_steps = (("start", "panels", "show1", "key_return", "key_space", "key_return2", "np_undo", "browser_undo",
-                         "key_queue", "cleanup") if panels else
+                         "key_queue", "key_show", "key_delete", "browser_drop", "no_links", "cleanup") if panels else
                         ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "key_show",
-                         "finder", "queue", "mode_off", "cleanup"))
+                         "key_delete", "finder", "queue", "mode_off", "cleanup"))
         for step in router_steps:
             if step in ("fork1", "start_only", "fork2", "key_return", "key_space", "key_return2"):
                 item = {"fork2": 7, "key_return2": 7, "key_return": 3, "key_space": 3}.get(step, 37)
@@ -1443,16 +2000,19 @@ for index, trial in enumerate(plan["trials"]):
                     else:
                         ev("finder_role_skip", 2 - part % 2, 7 - part % 2)
             if step == "key_show":
-                lines.append("# menu_keys\t%d\topt_return=%d titles=%s"
+                lines.append("# menu_keys\t%d\topt_return=%d titles=%s delete_keys=- edit_enabled=Remove:1 ctx_items=-"
                              % (now, 1 if mode == "router_menu_keys" else 0, "Fake_item" if mode == "router_menu_keys" else "-"))
             menu_bound = step == "key_show" and mode == "router_menu_keys"
             ok = 0 if finder_acts or menu_bound or (mode == "router_bad" and step == "fork1") else 1
             passed += ok
             lines.append("# router_step\t%d\tindex=%d step=%s ok=%d why=%s playing=0 guard_stops=0%s"
                          % (now, index, step, ok, "policy_acted" if finder_acts else "menu_keys" if menu_bound else "-",
-                            (" menu_keys=%d" % (1 if menu_bound else 0)) if step == "key_show" else
+                            (" browser_panel=%d menu_keys=%d" % (1 if panels else 0, 1 if menu_bound else 0))
+                            if step == "key_show" else
                             " panels=1 echoes=0" if step == "mode_off" else
-                            " label_second=1 holds_after_undo=0 band=plain" if step == "browser_undo" else ""))
+                            (" panel=1 key_undo=1 undo_first=1 label_second=1 holds_after_undo=0 band=plain key_redo=1 redo_second=1 "
+                             "holds_after_redo=1 band_undo_ok=%s band_redo_ok=%s" % (("1", "1") if panels else ("-", "-")))
+                            if step == "browser_undo" else ""))
         now += 1000000
         lines.append("# trial_end\t%d\tindex=%d kind=router status=done elapsed_ms=1 steps=%d passed=%d guard_stops=0"
                      % (now, index, len(router_steps), passed))
@@ -1524,13 +2084,15 @@ for index, trial in enumerate(plan["trials"]):
         # W18's browser variant: five Shows into the Browser, which roles-browser.txt's role:browser panel shows, each a
         # flush on the bound callback (b_edits) that opens the list again: a window then the whole list, or with the count
         # kept the old layout up and validated. The fixtures have 100 and 200 tracks, so the scratch Browser has 800, each
-        # track four times. browser_bad: the 10k Show's first grouped draw comes 60 ms late, over X1's 50.
+        # track four times. browser_bad: the 10k Show's first grouped draw comes 60 ms late, over X1's 50. Since W18b each
+        # Show's band is read with no hash of the list, and the same-count Show's undo and redo have their own record.
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=edits label=%s anchor=%s visit=%s expect=%s expect_art=any target=8 items=0 resolved_by=role\tloadavg=1.00 1.00 1.00"
                      % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
         record = ("# browser_show\t%d\tindex=%d step=%s result=%s show_us=%s count=%d expected=%s same=%s holds=%s undo=%s "
-                  "panel_ref=browser panel_count=%d panel_opens=1 active=f10k active_same=1 browser_active=0 distinct=%s repeats=%s")
-        lines.append(record % (now, index, "0", "-", "-", 0, "-", "-", "-", "-", 0, "-", "-"))
+                  "panel_ref=browser panel_count=%d panel_opens=1 active=f10k active_same=1 browser_active=0 distinct=%s repeats=%s "
+                  "band_ok=%s hash_us=%s")
+        lines.append(record % (now, index, "0", "-", "-", 0, "-", "-", "-", "-", 0, "-", "-", "-", "-"))
         for step, before, after, distinct in ((10, 0, 200, 200), (11, 200, 100, 100), (12, 100, 100, 100), (13, 100, 200, 200),
                                               (14, 200, 800, 200)):
             kept = step == 12
@@ -1546,6 +2108,8 @@ for index, trial in enumerate(plan["trials"]):
             else:
                 ev("sync_e", 40, 4, after)
             ev("rebuild_e")
+            ev("band_b")
+            ev("band_e", 0, 1, after)
             ev("delta_e", 1, 0, after)
             if mode == "browser_bad" and step == 11:
                 now += 60000000
@@ -1558,16 +2122,23 @@ for index, trial in enumerate(plan["trials"]):
             ev("val_main_e" if kept else "cont_hop_e", 1 if kept else 0)
             ev("groups_complete", 3 if kept else 1)
             ev("edit_e", step, 1, after)
-            lines.append(record % (now, index, step, "0", "1000", after, after, "1", "1", "1", after, distinct, 4 if step == 14 else 1))
+            lines.append(record % (now, index, step, "0", "1000", after, after, "1", "1", "1", after, distinct, 4 if step == 14 else 1,
+                                   "1", "500"))
+            if kept:
+                lines.append("# browser_band\t%d\tindex=%d step=12 undo=1 undo_settled=1 undo_changed=1 undo_count_kept=1 undo_holds=0 "
+                             "undo_band_ok=1 undo_hashes=2 redo=1 redo_settled=1 redo_same=1 redo_holds=1 redo_band_ok=1 redo_hashes=1"
+                             % (now, index))
         now += 1000000
         lines.append("# trial_end\t%d\tindex=%d kind=edits status=settled elapsed_ms=1 steps=5 timeouts=0 skipped=0 active_ok=1" % (now, index))
         continue
-    if kind == "flick" and trial.get("browser") == 1:
-        # W18's flick on the 200k Browser the Shows left, the panel's playlist: three strips and the final screen.
+    if kind == "flick" and (trial.get("browser") == 1 or "rows_columns" in plan):
+        # W18's flick on the 200k Browser the Shows left, the panel's playlist: three strips and the final screen. The same
+        # for the matrix's flick in Rows with columns of its own (K3), all of them drawn.
         now += 1000000
-        lines.append("# trial_begin\t%d\tindex=%d kind=flick label=%s anchor=%s visit=%s expect=%s expect_art=any target=8 items=800 resolved_by=panel\tloadavg=1.00 1.00 1.00"
-                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
-        ev("flick_b", trial["steps"], trial["step_ms"], trial["step_points"])
+        lines.append("# trial_begin\t%d\tindex=%d kind=flick label=%s anchor=%s visit=%s expect=%s expect_art=any %s\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"],
+                        "target=8 items=800 resolved_by=panel" if trial.get("browser") == 1 else "target=1 items=100 resolved_by=name"))
+        ev("flick_b", trial.get("steps", 40), trial.get("step_ms", 16), trial.get("step_points", 400))
         for strip in range(4):
             if strip == 3:
                 ev("flick_e")
@@ -1578,7 +2149,8 @@ for index, trial in enumerate(plan["trials"]):
             ev("draw_r3", 0, 2 if strip < 3 else 3, 8194)
             ev("draw_r4", 4, 4, 4)
         now += 1000000
-        lines.append("# trial_end\t%d\tindex=%d kind=flick status=settled elapsed_ms=1 draws=4 art_pending=0 active_ok=1" % (now, index))
+        lines.append("# trial_end\t%d\tindex=%d kind=flick status=settled elapsed_ms=1 draws=4 art_pending=0 active_ok=1 rows_columns=%d"
+                     % (now, index, len(json.loads(plan["rows_columns"])["columns"]) if "rows_columns" in plan else -1))
         continue
     if kind == "browser":
         # W18's browser trial: the fork at 200k through the router's lock, the start recorded at Now Playing, then the
@@ -2079,7 +2651,7 @@ if status_plan:
                  % (now, 1 if status_state["provider"] else 0,
                     status_state["unregistered"] + status_state["after"] * real_stop, status_state["calls"],
                     status_state["after"], 1 if status_state["provider"] else 0, status_state["stops"] + real_stop))
-if decorated_plan or fields_plan:
+if decorated_plan or fields_plan or tag_edit_plan or tag_links_plan or search_plan or search_offmain_plan or search_host_plan or search_flow_plan:
     # The quit, which quit-check reads.
     lines.append("# trial\tquit\tloadavg=0 0 0")
     ev("quit_wait_b")
@@ -2179,8 +2751,17 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields|tag_edit|tag_links|search|search_offmain|search_host|search_flow)"|"matrix": "(welcome|search)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
+    # U1-0's off-main launch crashing in its first add_tracks, as add_tracks off main would on a bugcheck: the events cut
+    # after that step's begin line, no plan_done, and a crash report of this pid.
+    if [ "$mode" = offmain_crash ] && grep -q '"kind": "search_offmain"' "$SPL_PROBE_PLAN"; then
+        awk '{ print } /^# search_offmain\t/ && / step=add_tracks phase=begin / { exit }' "$events" > "$events.cut"
+        mv "$events.cut" "$events"
+        mkdir -p "$SPL_FAKE/home/Library/Logs/DiagnosticReports"
+        printf '{"pid" : %s,\n}\n' "$$" > "$SPL_FAKE/home/Library/Logs/DiagnosticReports/foobar2000-$$.ips"
+        exit 1
+    fi
     # The playback guard stepping in on a start (K2).
     [ ! -f "$SPL_FAKE/app_guard" ] || printf '# guard\t9000000000\tstop why=starting\n' >> "$events"
     sleep 0.2
@@ -3454,9 +4035,10 @@ quarantined() { xattr "$1" 2>/dev/null | grep -c '^com.apple.quarantine$'; }
 for name in shell-tabs shell-typed shell-chrome; do
     exists "the template $name" "$LAYOUTS/$name.txt"
 done
-# P9-9's shell-trial-edited.txt is the shell trial's edit, one JL Shell line written over the switch's, not a panels layout.
-same "only the tabs template and the shell trial's edit name the shell" \
-    "$(grep -l jl_shell "$LAYOUTS"/*.txt | xargs -n1 basename | tr '\n' ' ')" "shell-tabs.txt shell-trial-edited.txt "
+# P9-9's shell-trial-edited.txt is the shell trial's edit, one JL Shell line written over the switch's, not a panels layout;
+# U3-1 P3's search-shell.txt is the search flow's shell launch, jl_search as the shell's first page, a playlist the other.
+same "only the tabs template, the shell trial's edit and the search flow's name the shell" \
+    "$(grep -l jl_shell "$LAYOUTS"/*.txt | xargs -n1 basename | tr '\n' ' ')" "search-shell.txt shell-tabs.txt shell-trial-edited.txt "
 same "each panels shell template is stacked: one splitter, two panels" \
     "$(for f in "$LAYOUTS"/shell-tabs.txt "$LAYOUTS"/shell-typed.txt "$LAYOUTS"/shell-chrome.txt; do printf '%s %s\n' "$(grep -c '^splitter horizontal' "$f")" "$(grep -c '^ [^ ]' "$f")"; done | sort -u)" "1 2"
 # W2's bound templates: placeholders for the fixtures' GUIDs, and never a GUID or a name.
@@ -4078,8 +4660,11 @@ section "measure_open_path.sh: refusals and the dry run"
 MEASURE="$(dirname "$DRIVER")/measure_open_path.sh"
 MEASURE_BODY="$(grep -v '^[[:space:]]*#' "$MEASURE")"
 same "it deletes nothing itself" "$(grep -cE 'rm -|mv |killall|pkill|osascript|xcodebuild' <<< "$MEASURE_BODY")" "0"
-same "it has no SQL of its own" "$(grep -c 'sqlite3' <<< "$MEASURE_BODY")" "0"
+same "its SQL only reads (D46)" "$(grep 'sqlite3' <<< "$MEASURE_BODY" | grep -vcE '/usr/bin/sqlite3 -readonly "[^"]+" "SELECT ')" "0"
 same "it starts nothing itself" "$(grep -cE '(^|[^-])open -|Contents/MacOS' <<< "$MEASURE_BODY")" "0"
+
+# How the refusal of --reuse-run after a trial's launch ends, whichever trials it names before: a new one is added here.
+REUSE_TAIL="--search-host, --search-flow, --search-stream, --kinds, --fileinfo, --tag-edit or --tag-links): no timing runs on its layout or with its keys"
 
 # Runs the measure driver. Like drive.
 measure() {
@@ -4990,7 +5575,7 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status or --fields)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
@@ -5007,13 +5592,15 @@ expect_measure "nor a style" 1 -- --router --style grid --label ro0
 expect_measure "it needs a label" 1 -- --router
 expect_measure "a dry run" 0 -- --router --label rodry --dry-run
 output_has "launch 1" "Launch 1 on a fresh run copy with the 10k fixture active and Browsing pinned on"
-output_has "launch 2 (W15)" "Launch 2 on a fresh run copy with role-pair.txt, the 10k fixture active and Browsing pinned on"
+output_has "launch 2 (W15)" "Launch 2 on a fresh run copy with role-trio.txt, the 10k fixture active and Browsing pinned on"
 output_has "launch 1: the 10k fixture made active, and nothing else prepared" "probe_sandbox.sh prepare-run --active"
-output_has "launch 2 with role-pair.txt (W15)" "probe_sandbox.sh prepare-run --layout $PL/role-pair.txt --active"
+output_has "launch 2 with role-trio.txt (W15, S21)" "probe_sandbox.sh prepare-run --layout $PL/role-trio.txt --active"
+same "role-trio.txt: browsing-hidden.txt's plain panel and role-pair's two" "$(cat "$PL/role-trio.txt")" "$(cat "$PL/browsing-hidden.txt")"
 if printf '%s\n' "$OUTPUT" | grep -q -e '--anchor'; then bad "no anchor for the router"; else ok; fi
 same "one layout, launch 2's" "$(printf '%s\n' "$OUTPUT" | grep -c -e '--layout')" "1"
 output_has "the launch" "rodry.router.r1.app.a1: router: ensure, show, forks through the lock"
-output_has "the second launch" "rodry.router.r2.app.a1: router with role-pair.txt: the panels' playlists, Return and Space"
+output_has "launch 1's Option+Return (S21)" "Option+Return with no Browser panel in view"
+output_has "the second launch" "rodry.router.r2.app.a1: router with role-trio.txt: the panels' playlists, Return and Space"
 output_has "the verdict to come" "probe_report.py --router-verdict"
 output_has "on each" "rodry.router.r2.app.a<n>"
 same "it writes nothing" "$(launch_folders rodry)" "0"
@@ -5025,14 +5612,14 @@ same "launch 2's plan: the router trial with its panels (W15)" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0].get("panels"), t[0]["f10k"], t[0]["f50k"], p["pin_settings"], p["matrix"])' "$ROOT/out/ro1.router.r2.app.a1/plan.json")" \
     "['router'] 1 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.enabled': 1} router"
 output_has "its verdict, the Finder step gated (W13)" "Router: pass"
-output_has "launch 2's verdict (W15)" "Router with role-pair.txt: pass"
+output_has "launch 2's verdict (W15)" "Router with role-trio.txt: pass"
 same "both launches' verdicts in the report" "$(report_of ro1 | grep -c '^The router verdict: pass\.$')" "2"
-same "launch 2 named as the panels' launch" "$(report_of ro1 | grep -c "(with role-pair.txt's panels)")" "1"
+same "launch 2 named as the panels' launch" "$(report_of ro1 | grep -c "(with role-trio.txt's panels)")" "1"
 same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "0"
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no third launch" "$(launch_folders ro1)" "2"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status or --fields): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo router_bad > "$FAKE/app_mode"
 expect_measure "a fork that fails fails it" 2 -- --router --label ro2
 output_has "says which" "Router: fail: The lock's default action forked a hop later"
@@ -5043,12 +5630,12 @@ output_has "says which" "Router: fail: The Finder-open policy left the role play
 echo router_panels_bad > "$FAKE/app_mode"
 expect_measure "Return in the Browser panel reaching the default action fails it (W15)" 2 -- --router --label ro4
 output_has "launch 1 passes" "Router: pass"
-output_has "says which" "Router with role-pair.txt: fail: Every Play the router made was recorded, never started, and at Now Playing; No default action or play/pause of SimPlaylist's own reached the host"
+output_has "says which" "Router with role-trio.txt: fail: Every Play the router made was recorded, never started, and at Now Playing; No default action or play/pause of SimPlaylist's own reached the host"
 output_has "and exits" "a check of the router trial failed"
 echo router_menu_keys > "$FAKE/app_mode"
 expect_measure "a main-menu item on Option+Return fails key_show (W16)" 2 -- --router --label ro5
 output_has "says which" "Router: fail: Option+Return in a panel showing the fixture"
-output_has "launch 2 passes" "Router with role-pair.txt: pass"
+output_has "launch 2 fails it too (S21)" "Router with role-trio.txt: fail: Option+Return in the plain panel showing the fixture"
 output_has "and exits" "a check of the router trial failed"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
@@ -5115,7 +5702,7 @@ output_has "three launches" "Launch 3 of 3 on a fresh run copy with roles-browse
 output_has "roles-browser.txt and the 10k fixture active" "probe_sandbox.sh prepare-run --layout $PL/roles-browser.txt --active"
 same "its layout in each" "$(printf '%s\n' "$OUTPUT" | grep -c "prepare-run --layout $PL/roles-browser.txt")" "3"
 if printf '%s\n' "$OUTPUT" | grep -q -e '--anchor'; then bad "no anchor for the browser trial"; else ok; fi
-output_has "the launch" "brdry.browser.r1.app.a1: browser with roles-browser.txt: Shows cold 50k, 10k, same count, 50k, 200k"
+output_has "the launch" "brdry.browser.r1.app.a1: browser with roles-browser.txt: Shows cold 50k, 10k, same count (its undo and redo), 50k, 200k"
 output_has "the verdict to come" "probe_report.py --browser-verdict"
 same "it writes nothing" "$(launch_folders brdry)" "0"
 expect_measure "the launches" 0 -- --browser --label br1
@@ -5132,7 +5719,7 @@ same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")"
 expect_measure "a rerun has nothing to do" 0 -- --browser --label br1
 same "no fourth launch" "$(launch_folders br1)" "3"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label br1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status or --fields): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo browser_bad > "$FAKE/app_mode"
 expect_measure "a 10k Show grouped too late fails it" 2 -- --browser --label br2
 output_has "says which" "Browser r1: fail: Show 50k to 10k held X1's rule (D11)"
@@ -5211,7 +5798,7 @@ expect_measure "a rerun has nothing to do" 0 -- --welcome skip --label wsk
 output_has "says so" "Nothing to run."
 same "no fourth launch" "$(launch_folders wsk)" "3"
 expect_measure "no timing on that copy, which holds the answer" 1 -- --matrix hit --label wskx --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status or --fields): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 expect_measure "done" 0 -- --welcome done --label wdo
 output_has "its verdict" "Welcome (done): pass"
 output_has "the listops comparison to run, against a run of the same shape (D292)" "--label wdo --compare <that label>"
@@ -5348,7 +5935,7 @@ expect_measure "nor a style" 1 -- --prefs --style grid --label pf0
 expect_measure "nor a matrix" 1 -- --prefs --matrix hit --label pf0
 expect_measure "a dry run" 0 -- --prefs --label pfdry --dry-run
 output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
-output_has "the launch" "pfdry.prefs.r1.app.a1: prefs: both pages opened, the header field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
+output_has "the launch" "pfdry.prefs.r1.app.a1: prefs: the four pages opened, the header field and the library sort field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
 output_has "the verdict to come" "probe_report.py --prefs-verdict"
 same "it writes nothing" "$(launch_folders pfdry)" "0"
 expect_measure "the launch" 0 -- --prefs --label pf1
@@ -5357,16 +5944,16 @@ same "the plan: the trial, driving, nothing pinned" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); print([t["kind"] for t in p["trials"]], p["trials"][0].get("drive"), p.get("pin_settings"), p["matrix"])' "$ROOT/out/pf1.prefs.r1.app.a1/plan.json")" \
     "['prefs'] True None prefs"
 same "the renders in the launch's folder: the pages, Try JL Shell's cases light and dark (P9-10), 3 and 4 columns (P10-2)" \
-    "$(ls "$ROOT/out/pf1.prefs.r1.app.a1" | grep -c '^prefs-.*\.png$')" "39"
+    "$(ls "$ROOT/out/pf1.prefs.r1.app.a1" | grep -c '^prefs-.*\.png$')" "43"
 same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "pf1.prefs"
 if report_of pf1 | grep -q '^## Preferences'; then ok; else bad "the report has no Preferences section"; fi
 expect_measure "a rerun has nothing to do" 0 -- --prefs --label pf1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label pf1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status or --fields): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo prefs_bad > "$FAKE/app_mode"
 expect_measure "an open that writes fails it" 2 -- --prefs --label pf2
-output_has "says which" "Preferences: fail: Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
+output_has "says which" "Preferences: fail: Opening the four pages writes nothing, the header field's and the library sort field's end of editing included (P9-D8)"
 output_has "and exits" "a check of the prefs trial failed"
 if report_of pf2 | grep -q '^- preferences, prefs r1 app: '; then ok; else bad "the report doesn't flag the failed prefs launch"; fi
 echo prefs_shell_cut > "$FAKE/app_mode"
@@ -5460,7 +6047,7 @@ if report_of stl1 | grep -q '^## Status line'; then ok; else bad "the report has
 expect_measure "a rerun has nothing to do" 0 -- --status --label stl1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label stl1x --reuse-run
-output_has "says so" "--sort, --shell-trial, --status or --fields): no timing runs on its layout or with its keys"
+output_has "says so" "--sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 expect_measure "no provider" 0 -- --status --no-provider --label stl2
 output_has "its verdict" "Status line (no provider): pass"
 same "none asked for" "$(cat "$FAKE/status_env")" "0"
@@ -5548,7 +6135,7 @@ if report_of fl1 | grep -q '^Storm over 10 rounds: main ms p50 1.20, max 1.20'; 
 expect_measure "a rerun has nothing to do" 0 -- --fields --label fl1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label fl1x --reuse-run
-output_has "says so" "--shell-trial, --status or --fields): no timing runs on its layout or with its keys"
+output_has "says so" "--shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo fields_stale > "$FAKE/app_mode"
 expect_measure "a round whose headers never showed its value fails it" 2 -- --fields --label fl2
 output_has "says which" "Fields refresh: fail: Every round's headers showed its new value within the cap"
@@ -5559,6 +6146,397 @@ expect_measure "a switch back whose headers never showed the value fails it (C10
 output_has "says which" "Fields refresh: fail: C10: refreshed while another list was on screen, the switch back's headers showed the new value"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: search (U1-0)"
+plan_search() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); print([(t["kind"], t.get("cold"), sorted(t)) for t in p["trials"]], p.get("pin_settings"), p["matrix"], p["phase"])' "$1"; }
+expect_measure "it needs a label" 1 -- --search
+expect_measure "not with the fields trial" 1 -- --search --fields --label se0
+output_has "says so" "--search takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the decorated trial" 1 -- --search --decorated --label se0
+output_has "says so" "--search takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the edits trial" 1 -- --search --edits --label se0
+expect_measure "nor a reused copy" 1 -- --search --reuse-run --label se0
+expect_measure "nor a style" 1 -- --search --style rows --label se0
+expect_measure "nor a matrix" 1 -- --search --matrix hit --label se0
+expect_measure "a dry run" 0 -- --search --label sedry --dry-run
+output_has "four launches" "The search run: 4 launches on one run copy with the 10k fixture active"
+output_has "the quiet first launch" "sedry.search.r1.prime.a1: quiet: the copy's first launch, nothing timed"
+output_has "a fresh clone of it" "probe_sandbox.sh reclone"
+output_has "the OS-cold launch" "sedry.search.r1.os.a1: search, os-cold: the census"
+output_has "Shape U built on main, in one go and in slices" "Shape U's index built on main in one go and in slices of 4096 a run-loop turn"
+output_has "the app-cold launch" "sedry.search.r1.app.a1: search, app-cold: the census"
+output_has "the quit's check" "probe_sandbox.sh quit-check sedry.search.r1.app.a1"
+output_has "the off-main launch, last" "[4/4] sedry.search.r1.offmain.a1: search_offmain: create_index over no tracks on main, add_tracks off main 4096 tracks a step"
+output_has "its wait takes a crash as its answer" "probe_sandbox.sh wait sedry.search.r1.offmain.a1 --timeout"
+output_has "with --crash-ok" "--crash-ok"
+output_has "the report to come" "probe_report.py --search-report $ROOT/out/sedry.search.r1.os.a<n> $ROOT/out/sedry.search.r1.app.a<n> --search-offmain $ROOT/out/sedry.search.r1.offmain.a<n>"
+same "it writes nothing" "$(launch_folders sedry)" "0"
+expect_measure "the launches" 0 -- --search --label se1
+output_has "the exit's verdicts" "| Corpus shape | Shape U |"
+output_has "the off-main launch's own" "| add_tracks off main | ok |"
+output_has "said when it ran" "The off-main launch ran its plan: kind=search_offmain status=ok, last step release, end."
+output_has "where the report is" "The search report: $ROOT/out/se1.search.md"
+same "the prime's plan: quiet, nothing pinned" "$(plan_search "$ROOT/out/se1.search.r1.prime.a1/plan.json")" \
+    "[('quiet', None, ['kind'])] None search prime"
+same "the OS-cold plan: the trial, its fixtures" "$(plan_search "$ROOT/out/se1.search.r1.os.a1/plan.json")" \
+    "[('search', 'os', ['cold', 'f10k', 'f50k', 'kind'])] None search os"
+same "the app-cold plan" "$(plan_search "$ROOT/out/se1.search.r1.app.a1/plan.json")" \
+    "[('search', 'app', ['cold', 'f10k', 'f50k', 'kind'])] None search app"
+same "the copy is barred before the OS-cold launch starts" "$(cat "$FAKE/search_owner_os")" "se1.search.spent"
+same "and the label's before the app-cold one" "$(cat "$FAKE/search_owner_app")" "se1.search"
+same "the off-main plan: its kind alone" "$(plan_search "$ROOT/out/se1.search.r1.offmain.a1/plan.json")" \
+    "[('search_offmain', None, ['kind'])] None search offmain"
+same "on the search launches' copy" "$(cat "$FAKE/search_owner_offmain")" "se1.search"
+same "the OS-cold launch's quit checked" "$(inflight_status se1.search.r1.os.a1)" "clean"
+same "and the app-cold one's" "$(inflight_status se1.search.r1.app.a1)" "clean"
+same "and the off-main one's" "$(inflight_status se1.search.r1.offmain.a1)" "clean"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "se1.search"
+if grep -q '^## Exit' "$ROOT/out/se1.search.md"; then ok; else bad "the search report has no Exit section"; fi
+if report_of se1 | grep -q '^## Search'; then ok; else bad "the label report has no Search section"; fi
+if report_of se1 | grep -q '^- search r1 offmain, the off-main launch: ok'; then ok; else bad "the label report has no line for the off-main launch"; fi
+expect_measure "a rerun has nothing to do" 0 -- --search --label se1
+output_has "says so" "Nothing to run."
+echo offmain_crash > "$FAKE/app_mode"
+expect_measure "an off-main launch that crashes is the answer: the run doesn't fail" 0 -- --search --label se3
+output_has "it names the step and the crash report" "The off-main launch ended early, in step add_tracks, chunk 1 of 2, begun and never ended: that is its answer, not retried. Crash report: $FAKE_HOME/Library/Logs/DiagnosticReports/foobar2000-"
+same "never retried" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'se3.search.r1.offmain.*' | wc -l | tr -d ' ')" "1"
+same "its crash noted, by pid" "$(sed -n 's/^report=//p' "$ROOT/out/se3.search.r1.offmain.a1/crashed.txt" | grep -c "foobar2000-$(cat "$ROOT/out/se3.search.r1.offmain.a1/launch.pid").ips")" "1"
+same "its quit not checked, as there was none" "$(inflight_status se3.search.r1.offmain.a1) $(grep -c '^crashed=1$' "$ROOT/out/se3.search.r1.offmain.a1/measure.done")" "crashed 1"
+output_has "the search report still written, the crash in it" "| add_tracks off main | crashed | crashed in step add_tracks, chunk 1 of 2, begun and never ended; crash report: $FAKE_HOME/Library/Logs/DiagnosticReports/foobar2000-"
+output_has "and the shape judged without it" "| Corpus shape | Shape U |"
+if report_of se3 | grep -q '^- search r1 offmain, the off-main launch: crashed, last step add_tracks, chunk 1 of 2, begun and never ended\.$'; then ok; else bad "the label report doesn't say where the off-main launch crashed"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+expect_measure "a rerun after the crash has nothing to do" 0 -- --search --label se3
+output_has "says so" "Nothing to run."
+/bin/rm -f "${FAKE_HOME:?}"/Library/Logs/DiagnosticReports/foobar2000-*
+expect_measure "no timing on that copy" 1 -- --matrix hit --label se1x --reuse-run
+output_has "says so" "--shell-trial, --status, --fields, --search, $REUSE_TAIL"
+echo search_nofilter > "$FAKE/app_mode"
+expect_measure "a core with no filter manager ends the trial early, and the run fails" 2 -- --search --label se2
+output_has "says so" "a search launch's trial didn't end ok"
+if report_of se2 | grep -q "^- search, search r1 os: the trial no_filter"; then ok; else bad "the report doesn't flag the search launch that didn't end ok"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "launch: --fake-source (U1-4, U3-2)"
+expect "it needs a spec" 1 -- launch fs1 --fake-source
+output_has "says so" "--fake-source needs 1 or stream"
+expect "one of the two, nothing else" 1 -- launch fs1 --fake-source 2
+output_has "says so" "--fake-source takes 1 or stream: '2'"
+expect "nor the next option" 1 -- launch fs1 --fake-source --status
+output_has "says so" "--fake-source takes 1 or stream: '--status'"
+
+section "measure_open_path.sh: search host (U1-4)"
+plan_search_host() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], sorted(t), t.get("engine"), p.get("pin_settings"), p["matrix"], p["phase"])' "$1"; }
+expect_measure "it needs a label" 1 -- --search-host
+expect_measure "not with the search census" 1 -- --search-host --search --label sh0
+output_has "says so" "--search-host takes a label, --engine, --split-local, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the fields trial" 1 -- --search-host --fields --label sh0
+output_has "says so" "--search-host takes a label, --engine, --split-local, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "--engine goes with it alone" 1 -- --search-flow --engine core --label sh0
+output_has "says so" "--engine goes with --search-host"
+expect_measure "own or core, nothing else" 1 -- --search-host --engine fast --label sh0
+output_has "says so" "--engine takes own or core: 'fast'"
+expect_measure "and it needs a value" 1 -- --search-host --engine
+output_has "says so" "--engine needs own or core"
+expect_measure "nor a reused copy" 1 -- --search-host --reuse-run --label sh0
+expect_measure "nor a style" 1 -- --search-host --style rows --label sh0
+expect_measure "nor a matrix" 1 -- --search-host --matrix hit --label sh0
+expect_measure "a dry run" 0 -- --search-host --label shdry --dry-run
+output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
+output_has "the fake sources registered" "--plan-file $ROOT/out/shdry.search_host.r1.app.a1/plan-input.json --fake-source 1"
+output_has "the launch" "shdry.search_host.r1.app.a1: search_host: one host session over Local (own engine) and the three fake sources"
+output_has "the quit's check" "probe_sandbox.sh quit-check shdry.search_host.r1.app.a1"
+output_has "the verdict to come" "probe_report.py --search-host-verdict"
+same "it writes nothing" "$(launch_folders shdry)" "0"
+expect_measure "the launch" 0 -- --search-host --label sh1
+output_has "its verdict" "Search host: pass"
+output_has "where the numbers are" "The numbers: $ROOT/out/sh1.search_host.md"
+same "the plan: the trial, its fixture, the own engine pinned" "$(plan_search_host "$ROOT/out/sh1.search_host.r1.app.a1/plan.json")" \
+    "['search_host'] ['engine', 'f10k', 'kind'] 1 {'search_engine': 1} search_host app"
+same "with the fake sources asked for" "$(cat "$FAKE/fake_source_env")" "1"
+same "and no other launch has them" "$(grep -c 'SPL_PROBE_FAKE_SOURCE=1' "$FAKE/open.log")" "1"
+same "its quit checked" "$(inflight_status sh1.search_host.r1.app.a1)" "clean"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "sh1.search_host"
+if grep -q '^| Throw: isolated, logged once | pass |' "$ROOT/out/sh1.search_host.md"; then ok; else bad "the numbers have no throw row"; fi
+if report_of sh1 | grep -q '^- search_host r1 app: pass\.$'; then ok; else bad "the label report has no search host line"; fi
+expect_measure "a rerun has nothing to do" 0 -- --search-host --label sh1
+output_has "says so" "Nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label sh1x --reuse-run
+output_has "says so" "--shell-trial, --status, --fields, --search, $REUSE_TAIL"
+# U3-1 P0: the core engine through the host, pinned in the overlay and the trial's plan, judged by its last keys.
+expect_measure "a core dry run" 0 -- --search-host --engine core --label shcdry --dry-run
+output_has "the core engine pinned" "the core engine pinned and the probe's fake sources"
+output_has "the launch" "shcdry.search_host.r1.app.a1: search_host: one host session over Local (core engine) and the three fake sources"
+same "it writes nothing" "$(launch_folders shcdry)" "0"
+expect_measure "the core launch" 0 -- --search-host --engine core --label sh3
+output_has "its verdict" "Search host: pass"
+same "the plan: the core engine pinned, in the overlay and the trial" \
+    "$(plan_search_host "$ROOT/out/sh3.search_host.r1.app.a1/plan.json")" \
+    "['search_host'] ['engine', 'f10k', 'kind'] 0 {'search_engine': 0} search_host app"
+if grep -q "^| Local through the host: each pick's last key p95 < 600 ms at N (core) | pass |" "$ROOT/out/sh3.search_host.md"; then ok; else bad "the core launch's numbers have no core row"; fi
+if cat "$ROOT/out/sh3.search_host.r1.app.a1"/events-*.tsv | grep -q "engine_pinned=0"; then ok; else bad "the core launch's trial didn't echo its engine"; fi
+# U3-1 P6: Local's split, pinned in the overlay and the trial's plan; each of Library's and Elsewhere's keys judged.
+expect_measure "--split-local goes with --search-host alone" 1 -- --search-flow --split-local --label sh0
+output_has "says so" "--split-local goes with --search-host"
+expect_measure "a split dry run" 0 -- --search-host --split-local --label shsdry --dry-run
+output_has "the split pinned" "the own engine pinned, Local split and the probe's fake sources"
+output_has "the launch" "shsdry.search_host.r1.app.a1: search_host: one host session over Local (own engine, split into Library and Elsewhere) and the three fake sources"
+same "it writes nothing" "$(launch_folders shsdry)" "0"
+expect_measure "the split launch" 0 -- --search-host --split-local --label sh4
+output_has "its verdict" "Search host: pass"
+same "the plan: the split pinned, in the overlay and the trial" \
+    "$(plan_search_host "$ROOT/out/sh4.search_host.r1.app.a1/plan.json")" \
+    "['search_host'] ['engine', 'f10k', 'kind', 'split_local'] 1 {'search_engine': 1, 'search_split_local': 1} search_host app"
+if grep -q "^| Local through the host: p95 < 30 ms at N and at 100k (own), Library (source 0) | pass |" "$ROOT/out/sh4.search_host.md" &&
+    grep -q "^| Local through the host: p95 < 30 ms at N and at 100k (own), Elsewhere (source 1) | pass |" "$ROOT/out/sh4.search_host.md"; then ok; else bad "the split launch's numbers don't have a Local row for each source"; fi
+if cat "$ROOT/out/sh4.search_host.r1.app.a1"/events-*.tsv | grep -q "split=1 split_pinned=1"; then ok; else bad "the split launch's trial didn't echo its split"; fi
+echo host_late > "$FAKE/app_mode"
+expect_measure "a late page the session took fails it" 2 -- --search-host --label sh2
+output_has "says which" "Search host: fail: Cancel storm: 0 late pages, one on_done per task"
+output_has "and exits" "a check of the search host trial failed"
+if report_of sh2 | grep -q '^- search_host r1 app: FAIL: Cancel storm: 0 late pages, one on_done per task\.$'; then ok; else bad "the label report doesn't flag the failed search host launch"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: search flow (U2-1)"
+plan_search_flow() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], sorted(t), json.dumps(p.get("pin_settings"), sort_keys=True), p["matrix"], p["phase"])' "$1"; }
+expect_measure "it needs a label" 1 -- --search-flow
+expect_measure "not with the search host" 1 -- --search-flow --search-host --label sf0
+output_has "says so" "--search-flow takes a label, --rows, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor a launch it hasn't got" 1 -- --search-flow --rows search_flow_plain,cached-top --label sf0
+output_has "names it" "no launch 'cached-top' in the search flow"
+expect_measure "two of the launches alone, in a dry run" 0 -- --search-flow --rows search_flow_instant,search_flow_plain --label sfrows --dry-run
+output_has "counts them" "The search flow run: 2 launches"
+output_has "the first" "sfrows.search_flow_instant.r1.app.a1:"
+output_has "the second" "sfrows.search_flow_plain.r1.app.a1:"
+if grep -Fq "sfrows.search_flow.r1.app.a1:" <<< "$OUTPUT"; then bad "a launch --rows didn't name is in the plan"; else ok; fi
+expect_measure "nor a reused copy" 1 -- --search-flow --reuse-run --label sf0
+expect_measure "nor a style" 1 -- --search-flow --style rows --label sf0
+expect_measure "a dry run" 0 -- --search-flow --label sfdry --dry-run
+output_has "launch 1's layout" "prepare-run --layout $(dirname "$DRIVER")/layouts/search-browser.txt --active"
+output_has "launch 3's" "prepare-run --layout $(dirname "$DRIVER")/layouts/search-split.txt --active"
+output_has "launch 1" "sfdry.search_flow.r1.app.a1: search_flow with search-browser.txt, Browsing on"
+output_has "launch 2" "sfdry.search_flow_off.r1.app.a1: search_flow with search-browser.txt, Browsing off"
+output_has "launch 2's seed: the old key only" "--seed-legacy-browsing 1"
+output_has "launch 3" "sfdry.search_flow_split.r1.app.a1: search_flow with search-split.txt, Browsing on"
+output_has "launch 4" "sfdry.search_flow_splitlocal.r1.app.a1: search_flow with search-browser.txt, Browsing on, Local split"
+output_has "launch 5" "sfdry.search_flow_instant.r1.app.a1: search_flow with search-browser.txt, Browsing on, the search mode Instant"
+output_has "launch 6's layout" "prepare-run --layout $(dirname "$DRIVER")/layouts/search-plain.txt --active"
+output_has "launch 6" "sfdry.search_flow_plain.r1.app.a1: search_flow with search-plain.txt, Browsing on, a plain panel on the 10k fixture"
+output_has "launch 7's layout and the shell" "prepare-run --add-component foo_jl_shell --layout $(dirname "$DRIVER")/layouts/search-shell.txt --active"
+output_has "Browsing on in the store, for the shell" "--seed-browsing 1"
+output_has "launch 7" "sfdry.search_flow_shell.r1.app.a1: search_flow with search-shell.txt, JL Shell added, Browsing on"
+output_has "the quit's check" "probe_sandbox.sh quit-check sfdry.search_flow.r1.app.a1"
+output_has "the verdicts to come" "probe_report.py --search-flow-verdict"
+same "it writes nothing" "$(launch_folders sfdry)" "0"
+expect_measure "the launches" 0 -- --search-flow --label sf1
+output_has "launch 1's verdict" "Search flow, search_flow: pass"
+output_has "launch 2's" "Search flow, search_flow_off: pass"
+output_has "launch 3's" "Search flow, search_flow_split: pass"
+output_has "launch 4's" "Search flow, search_flow_splitlocal: pass"
+output_has "launch 5's" "Search flow, search_flow_instant: pass"
+output_has "launch 6's" "Search flow, search_flow_plain: pass"
+output_has "launch 7's" "Search flow, search_flow_shell: pass"
+output_has "where the numbers are" "The numbers: $ROOT/out/sf1.search_flow.md"
+same "launch 1's plan: the trial, its fixture, the own engine and Browsing on" \
+    "$(plan_search_flow "$ROOT/out/sf1.search_flow.r1.app.a1/plan.json")" \
+    "['search_flow'] ['f10k', 'kind'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1} search_flow app"
+same "launch 2's: Browsing off" "$(plan_search_flow "$ROOT/out/sf1.search_flow_off.r1.app.a1/plan.json")" \
+    "['search_flow'] ['f10k', 'kind'] {\"jl.browsing.enabled\": null, \"search_engine\": 1} search_flow app"
+same "launch 4's: Local split, pinned in the overlay and the trial" "$(plan_search_flow "$ROOT/out/sf1.search_flow_splitlocal.r1.app.a1/plan.json")" \
+    "['search_flow'] ['f10k', 'kind', 'split_local'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1, \"search_split_local\": 1} search_flow app"
+same "launch 5's: Instant, pinned in the overlay and said in the trial" "$(plan_search_flow "$ROOT/out/sf1.search_flow_instant.r1.app.a1/plan.json")" \
+    "['search_flow'] ['f10k', 'instant', 'kind'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1, \"search_mode\": 1} search_flow app"
+same "launch 6's: the plain panel, said in the trial" "$(plan_search_flow "$ROOT/out/sf1.search_flow_plain.r1.app.a1/plan.json")" \
+    "['search_flow'] ['f10k', 'kind', 'plain'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1} search_flow app"
+same "launch 7's: the shell" "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0].get("shell"))' "$ROOT/out/sf1.search_flow_shell.r1.app.a1/plan.json")" "1"
+same "its quit checked" "$(inflight_status sf1.search_flow.r1.app.a1)" "clean"
+same "the run copy is the label's, the last launch's layout" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "sf1.search_flow_shell"
+if grep -q 'pages=jl_search' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt" 2>/dev/null; then ok; else bad "the last run copy doesn't have search-shell.txt"; fi
+if [ -d "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_shell" ]; then ok; else bad "the last run copy has no JL Shell"; fi
+if [ "$(grep -c '^## Search flow (U2-1)$' "$ROOT/out/sf1.search_flow.md")" = 7 ]; then ok; else bad "the numbers don't have the seven launches"; fi
+if [ "$(grep -c '^| Instant: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 6 ]; then ok; else bad "the numbers don't have the Instant launch's six rows"; fi
+if grep -q '^| near | 1 | 14000 |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers don't have the Instant launch's settles"; fi
+if grep -q '^| Split lines: .* | pass |' "$ROOT/out/sf1.search_flow.md" && grep -q '^| Show all under Library and Elsewhere: .* | pass |' "$ROOT/out/sf1.search_flow.md" &&
+    grep -q '^| The strip.s menu: .* | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers don't have the split launch's rows"; fi
+if [ "$(grep -c '^| Sections while typing: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the sections row in each Browsing-on launch"; fi
+if [ "$(grep -c '^| Cover follows focus: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the focus row in launches 1 and 3"; fi
+if [ "$(grep -c '^| Glass shot: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the Glass row in launches 1 and 3"; fi
+if [ "$(grep -c '^| Field and strip drawn in every shot: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the field and strip row in launches 1, 3 and 7"; fi
+if [ "$(grep -c '^| Return uncovers: every Show and a no-match Return | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the uncover row in launches 1 and 3"; fi
+if grep -q '^| Return with Browsing off shows the prompt and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no prompt row"; fi
+if [ "$(grep -c '^| Row verbs: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the row verbs in launches 1 and 3"; fi
+if grep -q '^| Row verb with Browsing off shows the prompt and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no row verb with Browsing off"; fi
+if [ "$(grep -c '^| A result-row drag: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the row drag in launches 1 and 3"; fi
+if [ "$(grep -c '^| Back to the results: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have Back to the results in launches 1 and 3"; fi
+if [ "$(grep -c '^| Album and artist links in the Browser: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the links in launches 1 and 3"; fi
+if grep -q '^| With Local split a navigation shows .* | pass |' "$ROOT/out/sf1.search_flow.md" && grep -q '^| Album and artist links in a plain panel: .* | pass |' "$ROOT/out/sf1.search_flow.md" &&
+    grep -q '^| A link from the shell.s Playlist page .* | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers don't have the split, plain and shell launches' links"; fi
+if [ "$(grep -c '^| Album and artist counts: the index.s within Local.s 2,000-hit window, "+" past it | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the album and artist row in each launch"; fi
+if grep -q '^| Turn On Browsing writes the switch alone; the Browser appears and the Return shows | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no turn-on row"; fi
+if grep -q '^| The first Play makes Now Playing (recorded, nothing plays) | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no first-play row"; fi
+if report_of sf1 | grep -q '^- search_flow_split r1 app: pass\.$'; then ok; else bad "the label report has no search flow line"; fi
+same "and no search idle flag for its launches" "$(report_of sf1 | grep -c 'with no jl_search')" "0"
+expect_measure "a rerun has nothing to do" 0 -- --search-flow --label sf1
+output_has "says so" "search_flow_shell: nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label sf1x --reuse-run
+output_has "says so" "$REUSE_TAIL"
+echo flow_slow > "$FAKE/app_mode"
+expect_measure "slow grouped draws fail the Browsing-on launches" 2 -- --search-flow --label sf2
+output_has "says which" "Search flow, search_flow: fail: Return to the first grouped draw: p95 < 100 ms near 10k hits, warm"
+output_has "the off launch has no Shows to time" "Search flow, search_flow_off: pass"
+output_has "and exits" "a check of the search flow trial failed"
+echo flow_instant_slow > "$FAKE/app_mode"
+expect_measure "slow Shows near the ceiling fail the Instant launch" 2 -- --search-flow --label sf3
+output_has "says which" "Search flow, search_flow_instant: fail: Instant: at 15,000 hits a Show and the panel's refresh take under 8 ms, from the texts near it"
+output_has "the launch in Preview has none of them" "Search flow, search_flow: pass"
+echo flow_links_bad > "$FAKE/app_mode"
+expect_measure "a double-click on a link that navigates fails the launches with links in a panel" 2 -- --search-flow --label sf4
+output_has "says which" "Search flow, search_flow: fail: Album and artist links in the Browser: "
+output_has "the plain panel's too" "Search flow, search_flow_plain: fail: Album and artist links in a plain panel: "
+output_has "the shell launch has no double-click" "Search flow, search_flow_shell: pass"
+output_has "a split launch with nothing in both sources says what it didn't test" "Search flow, search_flow_splitlocal: pass; not tested: With Local split a navigation shows"
+if grep -q '^| With Local split a navigation shows .* | not tested | NOT TESTED: ' "$ROOT/out/sf4.search_flow.md"; then ok; else bad "the numbers call the split's link a pass"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: search stream (U3-2)"
+expect_measure "it needs a label" 1 -- --search-stream
+expect_measure "not with the search flow" 1 -- --search-stream --search-flow --label ss0
+output_has "says so" "--search-stream takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the search host" 1 -- --search-host --search-stream --label ss0
+output_has "says so" "--search-stream takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor File Info" 1 -- --fileinfo --search-stream --label ss0
+output_has "says so" "--search-stream takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "--engine doesn't go with it" 1 -- --search-stream --engine own --label ss0
+expect_measure "nor rows" 1 -- --search-stream --rows search_flow --label ss0
+expect_measure "nor a reused copy" 1 -- --search-stream --reuse-run --label ss0
+expect_measure "nor a style" 1 -- --search-stream --style rows --label ss0
+expect_measure "a dry run" 0 -- --search-stream --label ssdry --dry-run
+output_has "its layout" "probe_sandbox.sh prepare-run --layout $(dirname "$DRIVER")/layouts/search-browser.txt --active"
+output_has "the stream fakes registered" "--plan-file $ROOT/out/ssdry.search_stream.r1.app.a1/plan-input.json --fake-source stream"
+output_has "the launch" "ssdry.search_stream.r1.app.a1: search_flow with search-browser.txt, Browsing on, the three fake sources of the stream spec"
+output_has "the quit's check" "probe_sandbox.sh quit-check ssdry.search_stream.r1.app.a1"
+output_has "the verdict to come" "probe_report.py --search-stream-verdict"
+same "it writes nothing" "$(launch_folders ssdry)" "0"
+expect_measure "the launch" 0 -- --search-stream --label ss1
+output_has "its verdict" "Search stream: pass"
+output_has "where the numbers are" "The numbers: $ROOT/out/ss1.search_stream.md"
+same "the plan: the stream, its fixture, the own engine and Preview pinned" "$(plan_search_flow "$ROOT/out/ss1.search_stream.r1.app.a1/plan.json")" \
+    "['search_flow'] ['f10k', 'kind', 'stream'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1, \"search_mode\": 0} search_stream app"
+same "with the stream fakes asked for" "$(cat "$FAKE/fake_source_env")" "stream"
+same "and no other launch has them" "$(grep -c 'SPL_PROBE_FAKE_SOURCE=stream' "$FAKE/open.log")" "1"
+same "its quit checked" "$(inflight_status ss1.search_stream.r1.app.a1)" "clean"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "ss1.search_stream"
+if grep -q '^| No filled row moves | pass |' "$ROOT/out/ss1.search_stream.md"; then ok; else bad "the numbers have no row for the rows' places"; fi
+if [ "$(grep -cE "^\| (A Single source plays one track|A fake's album shows its tracks|A fake's track row plays its section) \| pass \|" "$ROOT/out/ss1.search_stream.md")" = 3 ]; then ok; else bad "the numbers don't have the verbs' three rows"; fi
+if grep -q '^| 28 | 96 | 3600.0 | 5100.0 |' "$ROOT/out/ss1.search_stream.md"; then ok; else bad "the numbers don't say what a refresh costs"; fi
+if report_of ss1 | grep -q '^- search_stream r1 app: pass\.$'; then ok; else bad "the label report has no search stream line"; fi
+same "and not as a search flow launch" "$(report_of ss1 | grep -c '^## Search flow')" "0"
+same "and no search idle flag for it" "$(report_of ss1 | grep -c 'with no jl_search')" "0"
+expect_measure "a rerun has nothing to do" 0 -- --search-stream --label ss1
+output_has "says so" "Nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label ss1x --reuse-run
+output_has "says so" "$REUSE_TAIL"
+echo stream_moved > "$FAKE/app_mode"
+expect_measure "a filled row that moved fails it" 2 -- --search-stream --label ss2
+output_has "says which" "Search stream: fail: No filled row moves"
+output_has "and exits" "a check of the search stream trial failed"
+echo stream_slow > "$FAKE/app_mode"
+expect_measure "a pass over the CPU rule is noted, not failed" 0 -- --search-stream --label ss3
+output_has "says so" "Search stream: pass; noted: Sections while streaming"
+echo stream_plain > "$FAKE/app_mode"
+expect_measure "a fake the host read as another than the spec's fails it" 2 -- --search-stream --label ss4
+output_has "says which" "Search stream: fail: The stream trial ran"
+if grep -q 'the host read Fake B with enter 0, not 1' "$ROOT/out/ss4.search_stream.md"; then ok; else bad "the numbers don't say what the host read"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+mkdir -p "$ROOT/out/ss5.search_stream.md"
+expect_measure "numbers that can't be written fail it, whatever the verdict" 2 -- --search-stream --label ss5
+output_has "the verdict was a pass" "Search stream: pass"
+output_has "says so" "the numbers couldn't be written to $ROOT/out/ss5.search_stream.md"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: tag editing (S47)"
+# These launches have no volume bookmarks, so a file open on the mount fails them: a mount without the run copy in it.
+mkdir -p "$FAKE/mount"
+printf '%s\nmusic_mount=%s\n' "$GOOD_CONF" "$FAKE/mount" > "$ROOT/local.conf"
+TAG_FIXTURE_SCRIPT="$(cd "$(dirname "$DRIVER")" && pwd)/fixtures/make_tag_fixture.py"
+printf '%s\n' "$(cd "$(dirname "$DRIVER")/../Tests" && pwd)/fake_tag_edit.py" > "$FAKE/tag_edit_module"
+expect_measure "it needs a label" 1 -- --tag-edit
+expect_measure "not with File Info" 1 -- --tag-edit --fileinfo --label te0
+output_has "says so" "--tag-edit takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the search stream" 1 -- --search-stream --tag-edit --label te0
+output_has "says so" "--tag-edit takes a label"
+expect_measure "nor a reused copy" 1 -- --tag-edit --reuse-run --label te0
+expect_measure "nor a style, as it has both" 1 -- --tag-edit --style rows --label te0
+expect_measure "a dry run" 0 -- --tag-edit --label tedry --dry-run
+output_has "the fixture to make, under the probe root" "fixtures/make_tag_fixture.py --root $ROOT"
+output_has "no volume to reach" "--no-volume-bookmarks"
+output_has "the launch's own copies" "fixtures/make_tag_fixture.py --root $ROOT --launch $ROOT/out/tedry.tag_edit.r1.app.a1"
+output_has "the field provider" "--plan-file $ROOT/out/tedry.tag_edit.r1.app.a1/plan-input.json --fields"
+output_has "the verdict to come" "probe_report.py --tag-edit-verdict"
+same "it writes nothing" "$(launch_folders tedry)" "0"
+same "nor the fixture" "$([ -e "$ROOT/fixtures" ] && echo there || echo none)" "none"
+expect_measure "the launch" 0 -- --tag-edit --label te1
+output_has "its verdict" "Tag editing: pass"
+same "the fixture is under the probe root" "$(ls "$ROOT/fixtures/tag-edit" | tr '\n' ' ')" "bare.flac bare.mp3 full.flac full.mp3 keys.mp3 readonly.flac sheet.cue sheet.wav "
+same "its copies are in the launch's folder" "$(ls -d "$ROOT/out/te1.tag_edit.r1.app.a1/tags/list_title/full.flac")" "$ROOT/out/te1.tag_edit.r1.app.a1/tags/list_title/full.flac"
+same "with the field provider" "$(cat "$FAKE/tag_env")" "1"
+same "no volume bookmark in its copy" "$(grep '^volume_bookmarks=' "$ROOT/out/te1.tag_edit.r1.app.a1/measure.done")" "volume_bookmarks=0"
+same "its quit checked" "$(inflight_status te1.tag_edit.r1.app.a1)" "clean"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "te1.tag_edit"
+same "the label report's section, every check passed" "$(report_of te1 | grep -c '^| .* | pass | ')" "9"
+expect_measure "a rerun has nothing to do" 0 -- --tag-edit --label te1
+output_has "says so" "tag_edit: nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label te1x --reuse-run
+output_has "says so" "$REUSE_TAIL"
+python3 -I "$TAG_FIXTURE_SCRIPT" --root "$ROOT" --launch "$ROOT/out/te1.tag_edit.r1.app.a1" > /dev/null 2>&1
+same "copies are made once" "$?" "2"
+python3 -I "$TAG_FIXTURE_SCRIPT" --root "$ROOT" --launch "$ROOT/run" > /dev/null 2>&1
+same "and only in a folder under out" "$?" "2"
+echo tag_lost > "$FAKE/app_mode"
+expect_measure "an edit that lost another field fails it" 2 -- --tag-edit --label te2
+output_has "says which check" "Tag editing: fail: Each file written has the wanted values, and every other field, block and audio byte as before"
+if report_of te2 | grep -q 'rows_bpm_mp3: COMMENT is none, not Fixture comment'; then ok; else bad "the report doesn't name the lost field"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+printf 'x' >> "$ROOT/fixtures/tag-edit/sheet.cue"
+expect_measure "a fixture that differs stops it before a launch" 1 -- --tag-edit --label te3
+same "with none" "$(launch_folders te3)" "0"
+python3 -I "$TAG_FIXTURE_SCRIPT" --root "$(dirname "$DRIVER")" > /dev/null 2>&1
+same "a root in the repo is refused" "$?" "2"
+/bin/rm -rf "${ROOT:?}/fixtures" "${ROOT:?}/run"
+
+section "measure_open_path.sh: tag links (S48)"
+printf '%s\n' "$(cd "$(dirname "$DRIVER")/../Tests" && pwd)/fake_tag_links.py" > "$FAKE/tag_links_module"
+expect_measure "it needs a label" 1 -- --tag-links
+expect_measure "not with tag editing" 1 -- --tag-links --tag-edit --label tl0
+output_has "says so" "--tag-links takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the search flow" 1 -- --search-flow --tag-links --label tl0
+output_has "says so" "--tag-links takes a label"
+expect_measure "nor a reused copy" 1 -- --tag-links --reuse-run --label tl0
+expect_measure "a dry run" 0 -- --tag-links --label tldry --dry-run
+output_has "its layout" "prepare-run --layout $(dirname "$DRIVER")/layouts/search-plain.txt --active"
+output_has "no volume to reach" "--no-volume-bookmarks"
+output_has "the launch's own files" "fixtures/make_link_fixture.py --root $ROOT --launch $ROOT/out/tldry.tag_links.r1.app.a1"
+output_has "the verdict to come" "probe_report.py --tag-links-verdict"
+same "it writes nothing" "$(launch_folders tldry)" "0"
+expect_measure "the launch" 0 -- --tag-links --label tl1
+output_has "its verdict" "Tag links: pass"
+same "no volume bookmark in its copy" "$(grep '^volume_bookmarks=' "$ROOT/out/tl1.tag_links.r1.app.a1/measure.done")" "volume_bookmarks=0"
+same "its quit checked" "$(inflight_status tl1.tag_links.r1.app.a1)" "clean"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "tl1.tag_links"
+same "the label report's section, every check passed" "$(report_of tl1 | grep -c '^| .* | pass | ')" "8"
+expect_measure "a rerun has nothing to do" 0 -- --tag-links --label tl1
+output_has "says so" "tag_links: nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label tl1x --reuse-run
+output_has "says so" "$REUSE_TAIL"
+echo links_differ > "$FAKE/app_mode"
+expect_measure "engines that find different tracks fail it" 2 -- --tag-links --label tl2
+output_has "says which check" "Tag links: fail: Each link and typed text finds the reference's tracks, the same ones on both engines"
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+printf '%s\nmusic_mount=%s\n' "$GOOD_CONF" "$FAKE" > "$ROOT/local.conf"
 
 section "measure_open_path.sh: group pattern (P9-5)"
 expect_measure "it needs a label" 1 -- --group-pattern
@@ -5638,7 +6616,7 @@ same "and with the arms the wrong way round, no gain" \
 expect_measure "a rerun has nothing to do" 0 -- --sort --label so1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label so1x --reuse-run
-output_has "says so" "--prefs, --group-pattern, --sort, --shell-trial, --status or --fields): no timing runs on its layout or with its keys"
+output_has "says so" "--prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo sort_bad > "$FAKE/app_mode"
 expect_measure "an unverified sort fails it" 2 -- --sort --label so2
 output_has "says which" "Header sort (main): fail: 10k: a click sorts ascending, verified by the host's own sort; the mark and the chevron on its column"
@@ -5724,7 +6702,7 @@ if report_of stm | grep -q '^- the shell trial run'; then bad "the report flags 
 expect_measure "a rerun has nothing to do" 0 -- --shell-trial main --label stm
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label stmx --reuse-run
-output_has "says so" "--sort, --shell-trial, --status or --fields): no timing runs on its layout or with its keys"
+output_has "says so" "--sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 expect_measure "edited" 0 -- --shell-trial edited --label ste
 output_has "its verdict" "Shell trial (edited): pass"
 same_file "the edit kept as UI-Layout.shell-edited.txt" "$PL/shell-trial-edited.txt" "$RUN_SHELL/simplaylist_shell/UI-Layout.shell-edited.txt"
@@ -5886,6 +6864,13 @@ same "an open step has grid_open 1 and no settings" \
 same "a preview step has its choices, a commit maybe, and no settings" \
     "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][1]; print([(sorted(s), s["preview"], s.get("commit")) for s in t["steps"] if "preview" in s])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
     "[(['name', 'preview'], [4, 7, 3], None), (['commit', 'name', 'preview'], [7], 0)]"
+# S44: what a preview mustn't write is owed in every styles launch: Rows' stored columns, one of them unreadable, a document
+# of each launch's own.
+same "Rows' stored columns: Duration and an entry that can't be read" \
+    "$(for row in 10k 50k; do python3 -I -c 'import json, sys; print([c["id"] if isinstance(c, dict) else c for c in json.loads(json.load(open(sys.argv[1]))["rows_columns"])["columns"]])' "$ROOT/out/y1.styles-$row.r1.app.a1/plan.json"; done)" \
+    "['builtin.duration', 'not a column, styles-10k']
+['builtin.duration', 'not a column, styles-50k']"
+same "and none for the first visiting launch" "$(grep -c rows_columns "$ROOT/out/y1.prime.a1/plan.json")" "0"
 exists "the renders" "$ROOT/out/y1.styles-10k.r1.app.a1/styles-3-header2.png"
 exists "and each preview's" "$ROOT/out/y1.styles-10k.r1.app.a1/styles-1-preview-c7.png"
 output_has "the 10k verdict" "Styles styles-10k: pass"
@@ -5967,6 +6952,25 @@ if report_of st1 | grep -q 'display style'; then bad "one style, pinned and note
 if report_of st1 | grep -q '^## Flick'; then ok; else bad "no flick table in a Rows report"; fi
 same "a run with no --style has no pin, as before it" "$(pin_of "$ROOT/out/f1.10k-deep.r1.app.a1/plan.json")" "null"
 if grep -q '^Display style' "$ROOT/out/f1.report.md"; then bad "a report with no --style names a style"; else ok; fi
+/bin/rm -rf "${ROOT:?}/run"
+# K3: the same with five columns in Rows, the plans' rows_columns. Without it a plan names none.
+expect_measure "Rows' columns go with Rows" 1 -- --matrix hit --label st0 --rows 10k-deep --flick --rows-columns
+output_has "says so" "--rows-columns goes with --style rows"
+expect_measure "not with Grid" 1 -- --matrix hit --label st0 --rows 10k-deep --flick --style grid --rows-columns
+expect_measure "nor in a mode that takes no style" 1 -- --prefs --rows-columns --label st0
+expect_measure "a dry run with them" 0 -- --matrix hit --label st7dry --rows 10k-deep --flick --style rows --rows-columns --dry-run
+output_has "says so" "Rows' columns: five, in every launch's plan as rows_columns."
+expect_measure "a flick in Rows with five columns" 0 -- --matrix hit --label st7 --rows 10k-deep --flick --style rows --rows-columns
+same "every plan names the five, as the string the key would hold" \
+    "$(for plan in "$ROOT"/out/st7.*/plan.json; do python3 -I -c 'import json, sys; print(" ".join(c["name"] for c in json.loads(json.load(open(sys.argv[1]))["rows_columns"])["columns"]))' "$plan"; done | sort | uniq -c | sed 's/^ *//')" \
+    "4 Album Date Codec BPM Duration"
+same "the rest of the plan is the one without them" \
+    "$(python3 -I -c 'import json, sys; a, b = (json.load(open(p)) for p in sys.argv[1:3]); print(a["trials"] == b["trials"], a["pin_settings"] == b["pin_settings"], "rows_columns" in a)' "$ROOT/out/st1.10k-deep.r1.app.a1/plan.json" "$ROOT/out/st7.10k-deep.r1.app.a1/plan.json")" "True True False"
+if report_of st7 | grep -q '^- Rows, 10k, 5 columns drawn: longest draw [0-9.]* ms in 3 samples, under 8\.3 ms (S44)$'; then
+    ok
+else
+    bad "the report doesn't hold the Rows flick's five columns to 8.3 ms"
+fi
 /bin/rm -rf "${ROOT:?}/run"
 expect_measure "grid" 0 -- --matrix hit --label st2 --rows 10k-deep --style grid
 same "pins display_style 2, medium tiles" "$(pin_of "$ROOT/out/st2.10k-deep.r1.app.a1/plan.json")" '{"display_style": 2, "grid_tile_size": 1, "rows_group_headers": 1}'
@@ -6494,7 +7498,7 @@ same "Rows' 9, then Grid's 10, by name" "$(tr '\n' ' ' <<< "$OUTPUT")" "$STYLES_
 expect_capture "--list --set classic" 0 -- --list --set classic
 same "the 29" "$(grep -c . <<< "$OUTPUT")" "29"
 expect_capture "a set there isn't" 1 -- --label x --set tiles
-output_has "says so" "--set: a set is classic, styles or roles: 'tiles'"
+output_has "says so" "--set: a set is classic, styles, roles or columns: 'tiles'"
 expect_capture "--set with no value" 1 -- --label x --set
 expect_capture "--list takes only --set" 1 -- --list --label x
 output_has "says so" "--list takes only --set"
@@ -6517,6 +7521,18 @@ output_has "the count" "14 shots, one launch"
 output_has "the set" "Set: roles."
 same "two launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "2"
 absent "and no set" "$SETS_DIR/dryr"
+
+# The columns set (K3): Rows with five columns, one shot to look at, with its own name and identity.
+expect_capture "--list --set columns" 0 -- --list --set columns
+same "one shot" "$OUTPUT" "cached-saved-rows-columns"
+expect_capture "its capture" 0 -- --label cols1 --set columns
+same "the plan: the set as the stored string, and how many its rows must draw" \
+    "$(python3 -I -c 'import json, sys; s = json.load(open(sys.argv[1]))["trials"][0]["shots"][0]; print(s["settings"]["display_style"], len(json.loads(s["settings"]["rows_columns"])["columns"]), s["rows_drawn"])' "$ROOT/out/shots.cols1.a1/plan.json")" "1 5 5"
+same "its provenance says the set" "$(grep '^set ' "$SETS_DIR/cols1/provenance.txt")" "set columns"
+echo "cached-saved-rows-columns rows_columns" > "$FAKE/shots_status"
+expect_capture "fewer drawn than that" 2 -- --label cols2 --set columns
+output_has "isn't ok" "1 shots aren't ok"
+/bin/rm -f "${FAKE:?}/shots_status"
 
 expect_capture "the identity" 0 -- --identity
 DEFAULT_ID="$OUTPUT"

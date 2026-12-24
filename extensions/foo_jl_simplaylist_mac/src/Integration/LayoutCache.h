@@ -12,6 +12,10 @@
 #include "../Core/ArtStore.h"
 #include "../Core/GroupCacheStore.h"
 #include "../Core/PlaylistViewportSession.h"
+#include "../Core/ShowHold.h"
+
+#include <cstdint>
+#include <optional>
 
 namespace simplaylist {
 
@@ -48,6 +52,19 @@ public:
 // that's lost, and an entry read from a file later is never clean. A background build of it stops (N1).
 // Main thread.
 void markLayoutDirty(size_t playlist);
+
+// An added, removed or replaced event, from inside the host's callback: markLayoutDirty's mark, and the playlist's set mark
+// (Core/ShowHold.h's SetMarks, S43), which a reorder or a modified event leaves as it is. The set mark is kept with or
+// without a store, and in mode 0 too, so one check after Browsing was off sees what changed then. Main thread.
+void markPlaylistItems(size_t playlist);
+// The playlist's set mark now; 0 with no such event this session. Main thread.
+uint64_t playlistSetMark(const PlaylistRef &ref);
+
+// W18b, for the role band's memo (Core/RoleListMemo.h), neither of which makes the store: the store's mark sequence now,
+// none while there's no store; and whether ref has been marked after sequence, true ("can't tell") with no store. With no
+// store no mark is made (markLayoutDirty), so an entry is only made once marks are kept. Main thread.
+std::optional<uint64_t> layoutMarkSequenceIfStore();
+bool layoutMarkedSince(const PlaylistRef &ref, uint64_t sequence);
 
 // Main thread, once, from the art cache, whose lane makes every call on it. Never destroyed, for the
 // same reason.

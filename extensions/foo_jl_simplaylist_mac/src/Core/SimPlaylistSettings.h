@@ -37,8 +37,13 @@ constexpr double groupColumnWidthFittingArt(double width, double albumArtSize) {
     return width < albumArtSize + 12 ? albumArtSize + 12 : width;
 }
 
-// Field order is for the sizeof check in SimPlaylistSettings.mm and its test, 192 bytes since
-// album colors (184 since the group pattern, 160 before it): the bools come last. With 8 of them
+// link_click as stored, for the view and the Preferences pop-up's item: 1 edits the tag, anything else opens the link.
+constexpr long acceptedLinkClick(int64_t stored) {
+    return stored == 1 ? 1 : 0;
+}
+
+// Field order is for the sizeof check in SimPlaylistSettings.mm and its test, 200 bytes since
+// linkClick (192 since album colors, 184 since the group pattern, 160 before it): the bools come last. With 8 of them
 // one more couldn't hide in padding; the ninth, albumColors, took the struct to 192 and left 7
 // bytes of padding after it. So a tenth bool would leave the size as it is and pass the check:
 // a new bool needs its diff line and its rows in the tests without the check's help.
@@ -76,6 +81,8 @@ struct SimPlaylistSettings {
     long groupHeaderSpacing = simplaylist_config::kDefaultGroupHeaderSpacing;
     long headerBarSize = simplaylist_config::kDefaultColumnHeaderSize;
     long accentMode = simplaylist_config::kDefaultHeaderAccentColor;
+    // acceptedLinkClick's. Nothing to redraw, but the view holds it.
+    long linkClick = simplaylist_config::kDefaultLinkClick;
 
     // Classes as marked.
     bool showFirstSubgroup = simplaylist_config::kDefaultShowFirstSubgroupHeader;  // kGrouping

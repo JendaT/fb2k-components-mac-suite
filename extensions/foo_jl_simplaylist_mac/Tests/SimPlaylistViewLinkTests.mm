@@ -8,11 +8,12 @@
 //  Scripts/build.sh.
 //
 //  The style categories (p6-design section 2.2): a category file left out of a target compiles and links, then fails at
-//  run time with an unrecognized selector, so the class is asked for each Rows and Grid entry point SimPlaylistView.mm's
-//  guards call, and for each List method SimPlaylistView+ListParts.h declares for the style files, which only the main
+//  run time with an unrecognized selector, so the class is asked for each Rows, Grid and Links entry point SimPlaylistView.mm's
+//  lines call, and for each List method SimPlaylistView+ListParts.h declares for the style files, which only the main
 //  @implementation defines.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
@@ -21,6 +22,7 @@
 
 #import "../src/UI/SimPlaylistView.h"
 #import "../src/UI/SimPlaylistView+Styles.h"
+#import "../src/UI/SimPlaylistView+Links.h"
 #import "../src/UI/SimPlaylistView+ListParts.h"
 #import "../src/UI/AlbumArtPlaceholder.h"
 #import "TestHarness.h"
@@ -80,6 +82,49 @@ void testTheStyleCategoriesLink() {
     for (const Entry &entry : grid) {
         g_context = std::string("Grid entry point ") + entry.name;
         CHECK([SimPlaylistView instancesRespondToSelector:entry.selector], "the view answers it: the Grid file is linked");
+    }
+    // K6: what SimPlaylistView.mm and the Rows and Grid files call of the links' file.
+    const Entry links[] = {
+        {@selector(links_hoveredPlaceAtIndex:), "links_hoveredPlaceAtIndex:"},
+        {@selector(links_updateTrackingArea), "links_updateTrackingArea"},
+        {@selector(links_offeredChanged), "links_offeredChanged"},
+        {@selector(links_mouseAt:asksHeaders:cursor:), "links_mouseAt:asksHeaders:cursor:"},
+        {@selector(links_mouseGone), "links_mouseGone"},
+        {@selector(links_viewportMoved), "links_viewportMoved"},
+        {@selector(links_layoutReloaded), "links_layoutReloaded"},
+        {@selector(links_textsChanged), "links_textsChanged"},
+        {@selector(links_pressedAt:), "links_pressedAt:"},
+        {@selector(links_mouseUp:), "links_mouseUp:"},
+        {@selector(links_dropPressed), "links_dropPressed"},
+        {@selector(links_scrolled:), "links_scrolled:"},
+        {@selector(links_cancelPending), "links_cancelPending"},
+    };
+    for (const Entry &entry : links) {
+        g_context = std::string("Links entry point ") + entry.name;
+        CHECK([SimPlaylistView instancesRespondToSelector:entry.selector], "the view answers it: the Links file is linked");
+    }
+    // S48: where the links' file asks for the parts of a text.
+    CHECK([SimPlaylistView instancesRespondToSelector:@selector(cellPartRectsForIndex:column:ranges:)] &&
+              [SimPlaylistView instancesRespondToSelector:@selector(rows_columnPartRectsForIndex:column:ranges:)],
+          "List and Rows say where a genre is");
+    // S47: what SimPlaylistView.mm and the links' file call of the tag edit's.
+    const Entry edits[] = {
+        {@selector(edit_becameFirstResponder), "edit_becameFirstResponder"},
+        {@selector(edit_pressedAt:event:), "edit_pressedAt:event:"},
+        {@selector(edit_dropPressed), "edit_dropPressed"},
+        {@selector(edit_userLeft), "edit_userLeft"},
+        {@selector(edit_placeAt:), "edit_placeAt:"},
+        {@selector(edit_waitBegins:), "edit_waitBegins:"},
+        {@selector(edit_prepareAt:), "edit_prepareAt:"},
+        {@selector(edit_dropAsked), "edit_dropAsked"},
+        {@selector(edit_placeField), "edit_placeField"},
+        {@selector(edit_tracksMayHaveChanged), "edit_tracksMayHaveChanged"},
+        {@selector(edit_columnsChangedFrom:to:inStyle:), "edit_columnsChangedFrom:to:inStyle:"},
+        {@selector(edit_cancel), "edit_cancel"},
+    };
+    for (const Entry &entry : edits) {
+        g_context = std::string("Edit entry point ") + entry.name;
+        CHECK([SimPlaylistView instancesRespondToSelector:entry.selector], "the view answers it: the Edit file is linked");
     }
     g_context = "windowPointsPerTrack";
     CHECK([SimPlaylistView instancesRespondToSelector:@selector(windowPointsPerTrack)],

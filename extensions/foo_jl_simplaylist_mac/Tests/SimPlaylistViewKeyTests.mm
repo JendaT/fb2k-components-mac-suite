@@ -2,7 +2,7 @@
 //  SimPlaylistViewKeyTests.mm
 //  foo_simplaylist_mac
 //
-//  Where the view sends Space, Cmd+Z, Cmd+Shift+Z, Cmd+F and Cmd+Option+Z, with no window, against the fake
+//  Where the view sends Space, Cmd+Z, Cmd+Shift+Z, Cmd+F, Cmd+G, Cmd+Shift+G and Cmd+Option+Z, with no window, against the fake
 //  delegate's request counts (Tests/ViewFixtures.h). Space with a delegate is one play/pause request a press and
 //  nothing for a key repeat; with no delegate it goes up the responder chain, repeats too, which a recording next
 //  responder sees (and so no NSBeep). A view with no window is never its window's first responder, so every key
@@ -13,10 +13,16 @@
 //  headers or none, where List's 22-point rows page by 13. And the first-responder delegate (D209): sent once each time
 //  -becomeFirstResponder accepts, never by a resign, and with no delegate the view still accepts. And Option+Return
 //  (W16, K14): with the delegate answering NO, as with Browsing off, it activates exactly as Return does; answering YES,
-//  as Show in Browser with it on, the delegate has it and nothing is activated; no other modifier is asked about. Run by
-//  Scripts/build.sh.
+//  as Show in Browser with it on, the delegate has it and nothing is activated; no other modifier is asked about. And the
+//  Delete keys (S43, K1): Backspace and forward delete, with any modifiers and repeats too, asked about once each; with
+//  the delegate answering NO, as outside the Browser, the removal follows, and with YES nothing does; with Command, in a
+//  window never shown whose first responder is the view, taken as a key equivalent only on YES. And
+//  find's marks and jumps (H4): -setFindMatches:current: keeps a copy and redraws only on a change; -revealPlaylistIndex:
+//  scrolls a track out of view to the middle and leaves one in view, and nothing for an index outside the list;
+//  -selectAndFocusPlaylistIndex: selects that track alone, focuses it, reveals it and tells the delegate once. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
@@ -62,17 +68,33 @@ using namespace fixtures;
 }
 @end
 
+// A delegate with a search field above the list (S49).
+@interface FieldDelegate : FakeViewDelegate
+@property (nonatomic) NSInteger asks;
+@property (nonatomic) BOOL takes;
+@end
+
+@implementation FieldDelegate
+- (BOOL)playlistViewMovesUpToField:(SimPlaylistView *)view {
+    _asks++;
+    return _takes;
+}
+@end
+
 namespace {
 
 const unsigned short kKeyCodeSpace = 49;
 const unsigned short kKeyCodeZ = 6;
 const unsigned short kKeyCodeF = 3;
+const unsigned short kKeyCodeG = 5;
 const unsigned short kKeyCodePageDown = 121;
 const unsigned short kKeyCodeDown = 125;
 const unsigned short kKeyCodeUp = 126;
 const unsigned short kKeyCodePageUp = 116;
 const unsigned short kKeyCodeReturn = 36;
 const unsigned short kKeyCodeKeypadEnter = 76;
+const unsigned short kKeyCodeBackspace = 51;
+const unsigned short kKeyCodeForwardDelete = 117;
 
 NSEvent *keyDown(NSString *characters, NSString *ignoringModifiers, NSEventModifierFlags modifiers, BOOL repeat,
                  unsigned short keyCode) {
@@ -145,6 +167,8 @@ void testKeyEquivalentsWithNoWindow() {
         {"Cmd+Z", keyDown(@"z", @"z", NSEventModifierFlagCommand, NO, kKeyCodeZ)},
         {"Cmd+Shift+Z", keyDown(@"Z", @"Z", NSEventModifierFlagCommand | NSEventModifierFlagShift, NO, kKeyCodeZ)},
         {"Cmd+F", keyDown(@"f", @"f", NSEventModifierFlagCommand, NO, kKeyCodeF)},
+        {"Cmd+G", keyDown(@"g", @"g", NSEventModifierFlagCommand, NO, kKeyCodeG)},
+        {"Cmd+Shift+G", keyDown(@"G", @"G", NSEventModifierFlagCommand | NSEventModifierFlagShift, NO, kKeyCodeG)},
         {"Cmd+Option+Z", keyDown(@"Ω", @"z", NSEventModifierFlagCommand | NSEventModifierFlagOption, NO, kKeyCodeZ)},
     };
     NSInteger offered = 0;
@@ -155,7 +179,8 @@ void testKeyEquivalentsWithNoWindow() {
         CHECK_EQ(subview.offered, offered, "it went to super, which offered it to the subviews");
         CHECK_EQ(keys.host.delegate.undoRequests, 0, "no undo request");
         CHECK_EQ(keys.host.delegate.redoRequests, 0, "no redo request");
-        CHECK_EQ(keys.host.delegate.searchRequests, 0, "no search request");
+        CHECK_EQ(keys.host.delegate.findRequests, 0, "no find request");
+        CHECK_EQ(keys.host.delegate.findStepRequests, 0, "no find step request");
     }
 }
 
@@ -204,6 +229,48 @@ void testRowsArrowAndPageKeys() {
     CHECK_EQ(keys.host.view.focusIndex, 12, "to track 12");
 }
 
+// S49: a fresh plain Up on the first track asks the delegate, in List and Rows; taken, the focus and selection stay.
+void testUpToField() {
+    const auto upWith = [](NSEventModifierFlags modifiers, BOOL repeat) {
+        const unichar up = NSUpArrowFunctionKey;
+        NSString *characters = [NSString stringWithCharacters:&up length:1];
+        return keyDown(characters, characters, NSEventModifierFlagFunction | modifiers, repeat, kKeyCodeUp);
+    };
+    for (long style : {(long)simplaylist::kDisplayStyleList, (long)simplaylist::kDisplayStyleRows,
+                       (long)simplaylist::kDisplayStyleGrid}) {
+        g_context = "Up on the first track, style " + std::to_string(style);
+        simplaylist::SimPlaylistSettings s = settings();
+        s.displayStyle = style;
+        HostedView host = hostedView(NSMakeSize(400, 300), simplaylist::styledViewSettings(s));
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        FieldDelegate *delegate = [[FieldDelegate alloc] init];
+        host.view.delegate = delegate;
+        delegate.takes = YES;
+        host.view.focusIndex = 0;
+        [host.view keyDown:upWith(0, NO)];
+        if (style == simplaylist::kDisplayStyleGrid) {
+            CHECK_EQ(delegate.asks, 0, "Grid never asks");
+            continue;
+        }
+        CHECK_EQ(delegate.asks, 1, "asked once");
+        CHECK_EQ(delegate.selectionChanges, 0, "taken: nothing selected");
+        [host.view keyDown:upWith(0, YES)];
+        for (NSEventModifierFlags modifier : {NSEventModifierFlagShift, NSEventModifierFlagCommand, NSEventModifierFlagOption,
+                                              NSEventModifierFlagControl}) {
+            [host.view keyDown:upWith(modifier, NO)];
+        }
+        CHECK_EQ(delegate.asks, 1, "a held or modified Up doesn't ask");
+        host.view.focusIndex = 1;
+        [host.view keyDown:upWith(0, NO)];
+        CHECK_EQ(delegate.asks, 1, "nor one on the second track");
+        CHECK_EQ(host.view.focusIndex, 0, "which moves to the first");
+        delegate.takes = NO;
+        [host.view keyDown:upWith(0, NO)];
+        CHECK_EQ(delegate.asks, 2, "asked there");
+        CHECK_EQ(host.view.focusIndex, 0, "not taken: the focus stays on the first track");
+    }
+}
+
 // -becomeFirstResponder, called as a window calls it in -makeFirstResponder: (with no window, by hand): it accepts and
 // tells the delegate once, a resign tells it nothing, and with no delegate it accepts all the same.
 void testBecomeFirstResponder() {
@@ -213,7 +280,7 @@ void testBecomeFirstResponder() {
     CHECK_EQ(keys.host.delegate.firstResponderChanges, 1, "the delegate is told once");
     CHECK_EQ(keys.host.delegate.selectionChanges, 0, "and of nothing else: no selection change");
     CHECK_EQ(keys.host.delegate.playPauseRequests + keys.host.delegate.undoRequests + keys.host.delegate.redoRequests +
-                 keys.host.delegate.searchRequests,
+                 keys.host.delegate.findRequests + keys.host.delegate.findStepRequests,
              0, "no request");
     CHECK([keys.host.view resignFirstResponder], "a resign is accepted too");
     CHECK_EQ(keys.host.delegate.firstResponderChanges, 1, "and tells it nothing");
@@ -310,7 +377,104 @@ void testOptionReturn() {
     CHECK_EQ(alone.next.keyDowns, 0, "and the key goes no further, as Return");
 }
 
+NSEvent *deleteKey(unichar character, NSEventModifierFlags modifiers, BOOL repeat) {
+    NSString *characters = [NSString stringWithCharacters:&character length:1];
+    return keyDown(characters, characters, modifiers, repeat,
+                   character == NSDeleteFunctionKey ? kKeyCodeForwardDelete : kKeyCodeBackspace);
+}
+
+void testDeleteKeys() {
+    const unichar keys[] = {NSDeleteCharacter, NSBackspaceCharacter, NSDeleteFunctionKey};
+    const NSEventModifierFlags modifiers[] = {
+        0, NSEventModifierFlagShift, NSEventModifierFlagOption, NSEventModifierFlagCommand, NSEventModifierFlagControl};
+    for (bool taken : {false, true}) {
+        g_context = taken ? "Delete keys, the delegate taking them (the Browser)" : "Delete keys, as anywhere else";
+        KeyView view = keyView();
+        view.host.delegate.handlesDelete = taken;
+        [view.host.view selectRowAtIndex:3];
+        NSInteger sent = 0;
+        for (unichar key : keys) {
+            for (NSEventModifierFlags flags : modifiers) {
+                for (BOOL repeat : {NO, YES}) {
+                    [view.host.view keyDown:deleteKey(key, flags, repeat)];
+                    sent++;
+                }
+            }
+        }
+        CHECK_EQ(view.host.delegate.deleteRequests, sent, "each asked about once, any modifiers, repeats too");
+        CHECK_EQ(view.host.delegate.removals, taken ? 0 : sent, "a removal for each NO, none for a YES");
+        CHECK_EQ(view.next.keyDowns, 0, "and the key goes no further");
+    }
+
+    g_context = "Command with a Delete key, as a key equivalent";
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 300)
+                                                   styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:YES];
+    window.releasedWhenClosed = NO;
+    KeyView view = keyView();
+    window.contentView = view.host.scrollView;
+    NSEvent *const backspace = deleteKey(NSDeleteCharacter, NSEventModifierFlagCommand, NO);
+    NSEvent *const forward = deleteKey(NSDeleteFunctionKey, NSEventModifierFlagCommand, NO);
+    view.host.delegate.handlesDelete = YES;
+    CHECK(![view.host.view performKeyEquivalent:backspace], "not the first responder: not the view's");
+    CHECK_EQ(view.host.delegate.deleteRequests, 0, "and nothing asked");
+    CHECK([window makeFirstResponder:view.host.view], "the first responder of a window never shown");
+    CHECK([view.host.view performKeyEquivalent:backspace], "taken, before a menu item can have it");
+    CHECK([view.host.view performKeyEquivalent:forward], "forward delete too");
+    CHECK_EQ(view.host.delegate.deleteRequests, 2, "asked once each");
+    CHECK(![view.host.view performKeyEquivalent:deleteKey(NSDeleteCharacter, 0, NO)], "with no Command: -keyDown:'s");
+    CHECK_EQ(view.host.delegate.deleteRequests, 2, "not asked here");
+    view.host.delegate.handlesDelete = NO;
+    CHECK(![view.host.view performKeyEquivalent:backspace], "a NO: the menu bar's turn, then -keyDown:'s");
+    CHECK_EQ(view.host.delegate.removals, 0, "nothing removed as a key equivalent");
+    window.contentView = [[NSView alloc] init];
+}
+
 }  // namespace
+
+// Find's marks and jumps on the view (H4): 40 tracks in groups of 8, List's 22-point rows under 22-point headers, in a
+// 400x300 clip.
+void testFindMarksAndJumps() {
+    g_context = "find marks";
+    KeyView keys = keyView();
+    SimPlaylistView *view = keys.host.view;
+    CHECK(view.findMatches == nil, "none at first");
+    CHECK_EQ(view.findCurrentIndex, -1, "and no current");
+    NSMutableIndexSet *matches = [NSMutableIndexSet indexSetWithIndex:3];
+    [matches addIndex:30];
+    [view setFindMatches:matches current:30];
+    [matches addIndex:5];
+    CHECK_EQ((NSInteger)view.findMatches.count, 2, "a copy: a later change of the caller's set doesn't reach it");
+    CHECK_EQ(view.findCurrentIndex, 30, "the current");
+    [view setFindMatches:nil current:-1];
+    CHECK(view.findMatches == nil, "cleared");
+
+    g_context = "find reveal";
+    scrollTo(keys.host, 0);
+    [view revealPlaylistIndex:2];
+    CHECK_DOUBLE_EQ(clipOriginY(keys.host), 0, "a track in view: no scroll");
+    const NSRect far = [view rectForRow:[view rowForPlaylistIndex:35]];
+    [view revealPlaylistIndex:35];
+    const CGFloat maxY = NSHeight(view.frame) - 300;
+    CHECK_DOUBLE_EQ(clipOriginY(keys.host), MIN(maxY, NSMidY(far) - 150), "a track out of view: to the middle");
+    const CGFloat at = clipOriginY(keys.host);
+    [view revealPlaylistIndex:40];
+    [view revealPlaylistIndex:-1];
+    CHECK_DOUBLE_EQ(clipOriginY(keys.host), at, "an index outside the list: nothing");
+
+    g_context = "find select";
+    scrollTo(keys.host, 0);
+    const NSInteger before = keys.host.delegate.selectionChanges;
+    [view selectAndFocusPlaylistIndex:20];
+    CHECK([view.selectedIndices isEqualToIndexSet:[NSIndexSet indexSetWithIndex:20]], "that track alone selected");
+    CHECK_EQ(view.focusIndex, 20, "focused");
+    CHECK(clipOriginY(keys.host) > 0, "revealed");
+    CHECK_EQ(keys.host.delegate.selectionChanges, before + 1, "the delegate told once");
+    [view selectAndFocusPlaylistIndex:99];
+    CHECK_EQ(view.focusIndex, 20, "an index outside the list: nothing");
+    CHECK_EQ(keys.host.delegate.selectionChanges, before + 1, "and nothing told");
+}
 
 int main() {
     @autoreleasepool {
@@ -319,8 +483,11 @@ int main() {
         testSpaceWithNoDelegate();
         testKeyEquivalentsWithNoWindow();
         testRowsArrowAndPageKeys();
+        testUpToField();
         testBecomeFirstResponder();
         testOptionReturn();
+        testDeleteKeys();
+        testFindMarksAndJumps();
     }
     TEST_MAIN_END();
 }

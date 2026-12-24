@@ -18,8 +18,10 @@
 #include "../Core/ShutdownGate.h"
 #include "PlayingPlaylistGuard.h"
 #include "PlayRouterService.h"
+#include "PlaylistKindsService.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
+#include "SourceHost.h"
 #import "StatusHost.h"
 #import "WelcomeCoordinator.h"
 #if SIMPLAYLIST_PROBE
@@ -407,7 +409,7 @@ static simplaylist_metadb_callback* g_metadb_callback = nullptr;
 // validation lands leaves what's stored from before the change, and so does a flush that is also a switch
 // (S20). The same events the panels' own callback notes, with on_items_removing left out, as
 // on_items_removed follows it. on_items_modified_fromplayback isn't one: it's a stream's dynamic info,
-// which detection doesn't read.
+// which detection doesn't read. Added, removed and replaced items move the playlist's set mark too (S43).
 class simplaylist_playlist_set_callback : public playlist_callback_impl_base {
 public:
     simplaylist_playlist_set_callback() : playlist_callback_impl_base(
@@ -422,7 +424,7 @@ public:
     ) {}
 
     void on_items_added(t_size p_playlist, t_size p_start, metadb_handle_list_cref p_data, const bit_array& p_selection) override {
-        simplaylist::markLayoutDirty(p_playlist);
+        simplaylist::markPlaylistItems(p_playlist);
     }
 
     void on_items_reordered(t_size p_playlist, const t_size* p_order, t_size p_count) override {
@@ -430,7 +432,7 @@ public:
     }
 
     void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
-        simplaylist::markLayoutDirty(p_playlist);
+        simplaylist::markPlaylistItems(p_playlist);
     }
 
     void on_items_modified(t_size p_playlist, const bit_array& p_mask) override {
@@ -438,7 +440,7 @@ public:
     }
 
     void on_items_replaced(t_size p_playlist, const bit_array& p_mask, const pfc::list_base_const_t<t_on_items_replaced_entry>& p_data) override {
-        simplaylist::markLayoutDirty(p_playlist);
+        simplaylist::markPlaylistItems(p_playlist);
     }
 
     void on_playlist_created(t_size p_index, const char* p_name, t_size p_name_len) override {
@@ -601,6 +603,8 @@ void SimPlaylistCallbackManager::initCallbacks() {
     simplaylist::startFinderOpenPolicy();
     // Its work is one main-queue hop later, after every on_init, the probe's pin among them (D230).
     simplaylist::startPlayRouter();
+    // The jl.playlist.kinds reader, the same way: its notify and first read a hop later (display-profiles design A.6).
+    simplaylist::startPlaylistKinds();
 }
 
 void SimPlaylistCallbackManager::onShutdown() {
@@ -636,6 +640,8 @@ static const std::chrono::milliseconds kWorkerDrainTimeout{1000};
 void SimPlaylistCallbackManager::shutdownCallbacks() {
     // Before anything else, the play router: its lock comes off the Browser and no hop of its runs from here on (K8).
     simplaylist::stopPlayRouter();
+    // And the kinds reader: its notify goes, and nothing re-reads or posts from here on.
+    simplaylist::stopPlaylistKinds();
     // Then: nothing started from here on reaches the host from a worker. The saves
     // in onShutdown are synchronous and don't go through the gate.
     auto &gate = simplaylist::hostShutdownGate();
@@ -644,6 +650,9 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     // Every header sort whose order is out is aborted, so the wait below isn't its timeout (p9-design N3): its abort goes
     // off main, as the art loads' does just below, and its answer finds the gate closed.
     simplaylist::stopHeaderSortsForQuit();
+    // Every search session's tasks are cancelled, then Local's searches and builds are aborted and its callbacks go; no
+    // search sink or Local hop does anything from here on (unified-search design 5.5).
+    simplaylist::search::stopSearchForQuit();
     // The welcome sheet, if it's up, ends as Closed with nothing written, and nothing more is shown (p8-design 4.1, Z5).
     simplaylist::stopWelcome();
     // The status line host: its popover closes, it unregisters from its providers and drops them, and no provider is

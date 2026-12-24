@@ -184,7 +184,10 @@ private:
     }
 
     void claimRest(ColumnDefinition *column) {
-        if (m_builtinsByName[column.name]) {
+        ColumnDefinition *builtin = m_builtinsByName[column.name];
+        // Genre joined the built-ins last (S48), when people had a Genre of their own or a component's: it goes on
+        // following that one, and only with none is it a built-in whose pattern was changed.
+        if (builtin && ![builtin.identifier isEqualToString:@"builtin.genre"]) {
             becomeLegacy(column);
             return;
         }
@@ -221,7 +224,7 @@ private:
             return;
         }
         becomeLegacy(column);
-        column.hidden = YES;
+        column.hidden = builtin == nil;
     }
 
     ColumnDefinition *_Nullable resolveCustomId(ColumnDefinition *column) {
@@ -252,11 +255,17 @@ private:
     NSMutableSet<NSString *> *m_claimed;
 };
 
+// Both layouts' columns, List's first: where an id the catalogue lost is looked for.
+NSArray<ColumnDefinition *> *columnsOfLayouts(NSArray<ColumnDefinition *> *_Nullable list,
+                                              NSArray<ColumnDefinition *> *_Nullable rows) {
+    return [(list ?: @[]) arrayByAddingObjectsFromArray:rows ?: @[]];
+}
+
 // A catalogue with an id on every entry, or nil if it has them already. See the header on
-// why an id-less entry looks in the layout first. With no newUUID, an entry the layout has
+// why an id-less entry looks in the layouts first. With no newUUID, an entry they have
 // nothing for stays as it is.
 NSArray<ColumnDefinition *> *_Nullable catalogueWithIds(NSArray<ColumnDefinition *> *catalogue,
-                                                        NSArray<ColumnDefinition *> *_Nullable visible,
+                                                        NSArray<ColumnDefinition *> *laidOut,
                                                         const std::function<NSString *()> &newUUID) {
     if (catalogueHasIds(catalogue)) return nil;
 
@@ -272,9 +281,9 @@ NSArray<ColumnDefinition *> *_Nullable catalogueWithIds(NSArray<ColumnDefinition
         }
     }
 
-    // What the layout holds an id for, and the catalogue no longer has.
+    // What a layout holds an id for, and the catalogue no longer has.
     NSMutableArray<ColumnDefinition *> *lost = [NSMutableArray array];
-    for (ColumnDefinition *column in visible) {
+    for (ColumnDefinition *column in laidOut) {
         if (isCustomId(column.identifier) && ![taken containsObject:column.identifier]) {
             [lost addObject:column];
         }
@@ -348,8 +357,10 @@ StoredDocument readDocument(const ColumnMigrationIO &io, ColumnMigrationSlot slo
     return document;
 }
 
-// What a document is, once a malformed one is safe in its .corrupt slot. The only write here.
-ColumnDocumentState settleDocument(const ColumnMigrationIO &io, const StoredDocument &document, ColumnMigrationSlot aside) {
+// What a document is, once a malformed one is safe in its .corrupt slot. The only write here, and
+// readOnly leaves it to the next load that may.
+ColumnDocumentState settleDocument(const ColumnMigrationIO &io, const StoredDocument &document, ColumnMigrationSlot aside,
+                                   bool readOnly = false) {
     switch (document.read) {
         case ConfigRead::Missing: return ColumnDocumentMissing;
         case ConfigRead::Unreadable: return ColumnDocumentUnreadable;
@@ -362,11 +373,20 @@ ColumnDocumentState settleDocument(const ColumnMigrationIO &io, const StoredDocu
     // of ours wrote either.
     std::string held;
     if (io.read(aside, held) == ConfigRead::Value && held == document.json) return ColumnDocumentCopiedAside;
+    if (readOnly) return ColumnDocumentCopyFailed;
     return confirmedWrite(io, aside, document.json) ? ColumnDocumentCopiedAside : ColumnDocumentCopyFailed;
 }
 
 bool mayReplace(ColumnDocumentState state) {
     return state != ColumnDocumentUnreadable && state != ColumnDocumentCopyFailed;
+}
+
+ColumnMigrationSlot layoutSlot(ColumnSet set) {
+    return set == ColumnSetRows ? ColumnMigrationSlotRows : ColumnMigrationSlotVisible;
+}
+
+ColumnMigrationSlot layoutCorruptSlot(ColumnSet set) {
+    return set == ColumnSetRows ? ColumnMigrationSlotRowsCorrupt : ColumnMigrationSlotVisibleCorrupt;
 }
 
 bool holdsCustomIds(NSArray<ColumnDefinition *> *_Nullable columns) {
@@ -432,8 +452,10 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
                            builtins:(NSArray<ColumnDefinition *> *)builtins
                                 sdk:(nullable NSArray<ColumnDefinition *> *)sdk
                              custom:(nullable NSArray<ColumnDefinition *> *)custom {
-    // Clears the legacy pattern, which then matches the Playing template.
-    NSArray<ColumnDefinition *> *migrated = [ColumnDefinition columnsByMigratingLegacyPlayingPattern:stored];
+    // Old patterns of two built-in columns, which then match their templates.
+    NSArray<ColumnDefinition *> *playing = [ColumnDefinition columnsByMigratingLegacyPlayingPattern:stored];
+    NSArray<ColumnDefinition *> *key = [ColumnDefinition columnsByMigratingOldKeyPattern:playing ?: stored];
+    NSArray<ColumnDefinition *> *migrated = key ?: playing;
     NSArray<ColumnDefinition *> *input = migrated ?: stored;
 
     Resolver resolver(builtins, sdk, custom);
@@ -476,8 +498,17 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
     NSArray<ColumnDefinition *> *catalogue = catalogueDocument.parsed ?: @[];
     NSArray<ColumnDefinition *> *visible = visibleDocument.parsed;
 
+    // The last read, and only for a catalogue that lost ids. An id this can't see would read as a
+    // new column's, and Rows' own as a deleted one.
+    NSArray<ColumnDefinition *> *rows = nil;
+    if (!catalogueHasIds(catalogue)) {
+        const StoredDocument rowsDocument = readDocument(io, ColumnMigrationSlotRows);
+        if (rowsDocument.read == ConfigRead::Unreadable) return ColumnMigrationStoppedUnreadable;
+        rows = rowsDocument.parsed;
+    }
+
     BOOL wrote = NO;
-    NSArray<ColumnDefinition *> *withIds = catalogueWithIds(catalogue, visible, io.newUUID);
+    NSArray<ColumnDefinition *> *withIds = catalogueWithIds(catalogue, columnsOfLayouts(visible, rows), io.newUUID);
     if (withIds) {
         if (!confirmedWrite(io, ColumnMigrationSlotCatalogue,
                             [ColumnDefinition columnsToJSON:withIds overJSON:catalogueDocument.text])) {
@@ -513,14 +544,17 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
     return ColumnMigrationMigrated;
 }
 
-+ (ColumnLayoutLoad *)loadLayoutWithIO:(const ColumnMigrationIO &)io
-                              builtins:(NSArray<ColumnDefinition *> *)builtins
-                                   sdk:(nullable NSArray<ColumnDefinition *> *)sdk
-                              defaults:(NSArray<ColumnDefinition *> *)defaults {
++ (ColumnLayoutLoad *)loadLayout:(ColumnSet)set
+                          withIO:(const ColumnMigrationIO &)io
+                        builtins:(NSArray<ColumnDefinition *> *)builtins
+                             sdk:(nullable NSArray<ColumnDefinition *> *)sdk
+                        defaults:(NSArray<ColumnDefinition *> *)defaults
+                        readOnly:(BOOL)readOnly {
     const StoredDocument catalogue = readDocument(io, ColumnMigrationSlotCatalogue);
-    const ColumnDocumentState catalogueState = settleDocument(io, catalogue, ColumnMigrationSlotCatalogueCorrupt);
-    const StoredDocument visible = readDocument(io, ColumnMigrationSlotVisible);
-    const ColumnDocumentState visibleState = settleDocument(io, visible, ColumnMigrationSlotVisibleCorrupt);
+    const ColumnDocumentState catalogueState =
+        settleDocument(io, catalogue, ColumnMigrationSlotCatalogueCorrupt, readOnly);
+    const StoredDocument visible = readDocument(io, layoutSlot(set));
+    const ColumnDocumentState visibleState = settleDocument(io, visible, layoutCorruptSlot(set), readOnly);
 
     ColumnResolution *resolution = nil;
     if (visible.parsed.count > 0) {
@@ -529,27 +563,38 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
                                      sdk:sdk
                                   custom:catalogueToResolveAgainst(catalogue, visible.parsed)];
     }
-    if ([ColumnDefinition shownColumns:resolution.columns].count == 0) {
+    NSArray<ColumnDefinition *> *columns = resolution.columns ?: @[];
+    if (set == ColumnSetRows) {
+        for (ColumnDefinition *column in columns) {
+            if ([ColumnDefinition rowsAlwaysShows:column]) column.hidden = YES;
+        }
+    }
+    // For Rows no column is an answer too, so long as a document gave it.
+    const bool answered = set == ColumnSetRows ? visible.parsed != nil : [ColumnDefinition shownColumns:columns].count > 0;
+    if (!answered) {
         return [[ColumnLayoutLoad alloc] initWithColumns:defaults
                                             needsPersist:NO
                                             visibleState:visibleState
                                           catalogueState:catalogueState];
     }
-    return [[ColumnLayoutLoad alloc] initWithColumns:resolution.columns
-                                        needsPersist:(resolution.needsPersist && visibleState == ColumnDocumentWhole)
-                                        visibleState:visibleState
-                                      catalogueState:catalogueState];
+    return [[ColumnLayoutLoad alloc]
+        initWithColumns:columns
+           needsPersist:(!readOnly && resolution.needsPersist && visibleState == ColumnDocumentWhole)
+           visibleState:visibleState
+         catalogueState:catalogueState];
 }
 
 + (ColumnMigrationOutcome)saveLayout:(NSArray<ColumnDefinition *> *)columns
+                               ofSet:(ColumnSet)set
                               withIO:(const ColumnMigrationIO &)io {
-    if ([ColumnDefinition shownColumns:columns].count == 0) return ColumnMigrationStoppedWouldEmpty;
+    const bool list = set == ColumnSetList;
+    if (list && [ColumnDefinition shownColumns:columns].count == 0) return ColumnMigrationStoppedWouldEmpty;
 
     std::string backup;
-    const ConfigRead backupRead = io.read(ColumnMigrationSlotBackup, backup);
+    const ConfigRead backupRead = list ? io.read(ColumnMigrationSlotBackup, backup) : ConfigRead::Value;
     if (backupRead == ConfigRead::Unreadable) return ColumnMigrationStoppedUnreadable;
 
-    const StoredDocument stored = readDocument(io, ColumnMigrationSlotVisible);
+    const StoredDocument stored = readDocument(io, layoutSlot(set));
     if (stored.read == ConfigRead::Unreadable) return ColumnMigrationStoppedUnreadable;
 
     // Over what's stored, and before any write.
@@ -558,12 +603,12 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
     if (json.length == 0) return ColumnMigrationStoppedVisibleWrite;
 
     // Only a document that parses is what the backup is for. A malformed one has its own slot,
-    // and the loader's "persistable" says it's in there.
+    // and the loader's "persistable" says it's in there. Rows' has no backup to owe.
     if (backupRead == ConfigRead::Missing && stored.whole && holdsEntryWithNoId(stored.parsed) &&
         !confirmedWrite(io, ColumnMigrationSlotBackup, stored.json)) {
         return ColumnMigrationStoppedBackupWrite;
     }
-    return confirmedWrite(io, ColumnMigrationSlotVisible, json) ? ColumnMigrationSaved : ColumnMigrationStoppedVisibleWrite;
+    return confirmedWrite(io, layoutSlot(set), json) ? ColumnMigrationSaved : ColumnMigrationStoppedVisibleWrite;
 }
 
 + (ColumnCatalogueEdit *)catalogueForEditingWithIO:(const ColumnMigrationIO &)io {
@@ -573,9 +618,11 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
     }
 
     const StoredDocument visible = readDocument(io, ColumnMigrationSlotVisible);
+    const StoredDocument rows = readDocument(io, ColumnMigrationSlotRows);
+    NSArray<ColumnDefinition *> *laidOut = columnsOfLayouts(visible.parsed, rows.parsed);
     NSMutableArray<ColumnDefinition *> *result = [(stored.parsed ?: @[]) mutableCopy];
     if (!stored.whole) {
-        for (ColumnDefinition *column in visible.parsed) {
+        for (ColumnDefinition *column in laidOut) {
             if (!isCustomId(column.identifier)) continue;
 
             bool listed = false;
@@ -597,10 +644,11 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
         }
     }
 
-    NSArray<ColumnDefinition *> *withIds = catalogueWithIds(result, visible.parsed, nullptr);
+    NSArray<ColumnDefinition *> *withIds = catalogueWithIds(result, laidOut, nullptr);
     return [[ColumnCatalogueEdit alloc]
         initWithColumns:withIds ?: result
-               saveable:(stored.read != ConfigRead::Unreadable && visible.read != ConfigRead::Unreadable)];
+               saveable:(stored.read != ConfigRead::Unreadable && visible.read != ConfigRead::Unreadable &&
+                         rows.read != ConfigRead::Unreadable)];
 }
 
 + (ColumnMigrationOutcome)saveCatalogueEdit:(ColumnCatalogueEdit *)edit
@@ -619,7 +667,10 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
     }
 
     NSArray<ColumnDefinition *> *visible = readDocument(io, ColumnMigrationSlotVisible).parsed;
-    NSArray<ColumnDefinition *> *withIds = catalogueWithIds(edit.columns, visible, io.newUUID) ?: edit.columns;
+    NSArray<ColumnDefinition *> *rows =
+        catalogueHasIds(edit.columns) ? nil : readDocument(io, ColumnMigrationSlotRows).parsed;
+    NSArray<ColumnDefinition *> *withIds =
+        catalogueWithIds(edit.columns, columnsOfLayouts(visible, rows), io.newUUID) ?: edit.columns;
     if (!confirmedWrite(io, ColumnMigrationSlotCatalogue, [ColumnDefinition columnsToJSON:withIds overJSON:stored.text])) {
         return ColumnMigrationStoppedCatalogueWrite;
     }

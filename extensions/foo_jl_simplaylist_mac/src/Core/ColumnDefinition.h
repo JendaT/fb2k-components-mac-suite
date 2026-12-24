@@ -34,6 +34,12 @@ typedef NS_ENUM(NSInteger, ColumnPresentation) {
     ColumnPresentationMusicalKey
 };
 
+// Whose columns: List's, which Grid's open group draws too, or Rows'. Each has its own stored layout.
+typedef NS_ENUM(NSInteger, ColumnSet) {
+    ColumnSetList,
+    ColumnSetRows
+};
+
 // What a column's id starts with, and so what it is:
 //   builtin.<key>   a template below, by its explicit key
 //   sdk.<GUID>      a provider's column, by playlistColumnProvider::columnID
@@ -54,6 +60,9 @@ extern NSString *const ColumnIdPrefixLegacy;
 @property (nonatomic, readonly, nullable) NSString *shortHeading;
 // Display only. The provider and the sort still see their original values.
 - (NSString *)displayValue:(NSString *)value;
+// The same as Rows draws it: a built-in column's missing value ("?") is blank there, where List has
+// "–" or "?". Another column's "?" is what its pattern gave, and stays.
+- (NSString *)rowsDisplayValue:(NSString *)value;
 
 // Column name (displayed in header)
 @property (nonatomic, copy) NSString *name;
@@ -105,6 +114,22 @@ extern NSString *const ColumnIdPrefixLegacy;
 // config-free; the SDK-provided columns are appended by the Store category.
 + (NSArray<ColumnDefinition *> *)availableColumnTemplates;
 
+// What Rows shows before anyone has chosen: Duration alone, with the pattern that leaves a stream's
+// length out. Worked out here and never written as such.
++ (NSArray<ColumnDefinition *> *)defaultRowsColumns;
+
+// Whether any of these shows the queue position: a queue change then leaves what's been formatted stale.
++ (BOOL)showsQueuePosition:(nullable NSArray<ColumnDefinition *> *)columns;
+
+// Whether Rows gives these the width of their text: Duration alone. Any other set has a slot of the stored width for each
+// column (RowsBand.h).
++ (BOOL)rowsSizesToText:(NSArray<ColumnDefinition *> *)columns;
+
+// Playing, Title and Artist, which Rows draws in every row's text block and so doesn't take as columns.
++ (BOOL)rowsAlwaysShows:(ColumnDefinition *)column;
+// The three, in that order.
++ (NSArray<ColumnDefinition *> *)rowsAlwaysShownColumns;
+
 // Config-backed and SDK-backed accessors (the layout loader, +customColumns,
 // +columnsFromSDKProviders and the catalogue's save) live in ColumnDefinitionStore.h,
 // so this file stays free of the foobar2000 SDK and can be unit-tested standalone.
@@ -121,6 +146,25 @@ extern NSString *const ColumnIdPrefixLegacy;
                             movingColumn:(ColumnDefinition *)moved
                                   before:(nullable ColumnDefinition *)before;
 
+// What a set's chooser offers, in order: the built-in columns, those of other components, the custom ones. Rows' has none
+// that its rows always show, and its Duration has +defaultRowsColumns' pattern.
++ (NSArray<ColumnDefinition *> *)chooserItemsOfSet:(ColumnSet)set
+                                        components:(NSArray<ColumnDefinition *> *)components
+                                            custom:(NSArray<ColumnDefinition *> *)custom;
+
+// A set's layout with one of its chooser's items, or one of its own shown columns, taken on or off: the header menu's
+// choice and the Columns page's check alike. Off takes out the column it stands for; on adds a copy after the others, with
+// none of a catalogue entry's fields from a later version (storedFields). nil for the last column List shows, which stays.
++ (nullable NSArray<ColumnDefinition *> *)layout:(NSArray<ColumnDefinition *> *)layout
+                                    togglingItem:(ColumnDefinition *)item
+                                        allItems:(NSArray<ColumnDefinition *> *)items
+                                           ofSet:(ColumnSet)set;
+
+// Where a column read earlier is among these, read since: by its id, or, with none that says which column it is, by name
+// and pattern, among those with no id either and then among the rest, as a save in between gives every entry one.
+// NSNotFound if it has gone.
++ (NSUInteger)indexOfColumn:(ColumnDefinition *)column inColumns:(NSArray<ColumnDefinition *> *)columns;
+
 // Which of the shown columns a column chooser item stands for, NSNotFound if none: one with
 // its id, so two columns of one name are separate. Failing that, a column with no id to go
 // by (legacy.*, or none at all) belongs to the first item of its name, so it can still be
@@ -130,7 +174,7 @@ extern NSString *const ColumnIdPrefixLegacy;
                                  allItems:(NSArray<ColumnDefinition *> *)items;
 
 // Whether the menu may toggle that item: anything but taking off the last column a panel
-// shows. A layout with nothing shown can't be saved (+[ColumnMigration saveLayout:withIO:]).
+// shows. List's with nothing shown can't be saved (+[ColumnMigration saveLayout:ofSet:withIO:]).
 + (BOOL)canToggleChooserItem:(ColumnDefinition *)item
                    inColumns:(NSArray<ColumnDefinition *> *)columns
                     allItems:(NSArray<ColumnDefinition *> *)items;
@@ -141,6 +185,11 @@ extern NSString *const ColumnIdPrefixLegacy;
 // TODO: This migration for Playing column can be removed in future. Let's keep it until end of 2026.
 + (nullable NSArray<ColumnDefinition *> *)columnsByMigratingLegacyPlayingPattern:
     (NSArray<ColumnDefinition *> *)columns;
+
+// The built-in Key column stored with the pattern it had up to 2.0.1, which found no key in an MP3: given today's
+// (TagEdit::kKeyPattern). By its id, or its name in a layout from before ids. Any other pattern, and a custom column, is the
+// user's. Returns nil when no column needed migrating.
++ (nullable NSArray<ColumnDefinition *> *)columnsByMigratingOldKeyPattern:(NSArray<ColumnDefinition *> *)columns;
 
 // Give the stretch (autoResize) columns the room the others leave in `available`,
 // keeping their proportions. The widths are always written: a move left out for being small

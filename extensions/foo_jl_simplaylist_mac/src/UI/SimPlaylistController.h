@@ -34,6 +34,17 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, readonly) SimPlaylistView *playlistView;
 
+// Back to the results (S43), for the embedded Browser of a jl_search: a fresh Backspace in this panel while it shows the
+// router's Browser calls it. nil in any other panel, which asks for the element in its window (SearchPageShortcut.h's
+// runBackToResults).
+@property (nonatomic, copy, nullable) void (^backToResults)(void);
+// The jl_search element's embedded Browser: Left (-1) or Right (+1) there shows its other source (S46). YES: taken.
+@property (nonatomic, copy, nullable) BOOL (^switchSource)(NSInteger delta);
+// The same Browser: Up there with the focus on the first track goes to the element's field (S49). nil in any other panel.
+@property (nonatomic, copy, nullable) void (^toField)(void);
+// Whether this panel shows the router's Browser playlist now, by whatever binding, with Browsing on. Main thread.
+- (BOOL)showsBrowserPlaylist;
+
 // Playlist event handlers (called from PlaylistCallbacks)
 - (void)handlePlaylistSwitched;
 // What the active playlist's item callbacks and the metadb's said since the last flush, the same for
@@ -185,6 +196,14 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)probeSetBandText:(nullable NSString *)text state:(nullable NSString *)state;
 - (BOOL)probeFollowsActive;
 - (NSInteger)probeShownPlaylistIndex;
+// W18b: whether the panel's band is up and shows exactly text, which the probe works out from its own read of the playlist
+// and its origin. NO for a panel with no band, or a hidden one. Only the answer leaves the panel, never its text, which names
+// a playlist (the "# panel" line's band= names the state alone).
+- (BOOL)probeBandShows:(NSString *)text;
+// The kinds trial (display-profiles design A.9): the kind pin the panel last resolved, by NSNumber unless noted. kind
+// (NSString): main, linked or search (Core/KindStyle.h's kindName); from (NSString): none, layout or kind; pinned: the
+// style it pins, -1 for none; style: the display style of the settings the panel applied; view_style: its view's.
+- (NSDictionary<NSString *, id> *)probeKindPin;
 // The status trial (p9s-design section 6, S6): the panel's status pill and what it sits over, by NSNumber unless noted.
 // has_pill: the pill was made (the first line, D3); pill_views: the root's subviews that are status pills (0 with no
 // provider, D3); shown: the pill is made and not hidden; visible: and nothing above it is hidden either; above: the pill is
@@ -204,6 +223,11 @@ NS_ASSUME_NONNULL_BEGIN
 // holds the commands; compiled out of normal builds.
 @interface SimPlaylistController (OpenPathProbeCommands)
 - (BOOL)probeShowsShowInBrowser;
+// This panel's track menu for the playlist's first track, as a right-click builds it and not shown (S43, K1); nil with no
+// track or when the host builds none.
+- (nullable NSMenu *)probeTrackMenu;
+// The same for the track at an index of the playlist on screen (K6).
+- (nullable NSMenu *)probeTrackMenuAt:(NSInteger)index;
 @end
 #endif
 

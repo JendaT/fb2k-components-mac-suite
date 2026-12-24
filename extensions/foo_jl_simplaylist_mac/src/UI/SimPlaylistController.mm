@@ -12,8 +12,11 @@
 #import "SimPlaylistController.h"
 #import "SimPlaylistController+Private.h"
 #import "SimPlaylistController+Binding.h"
+#import "SimPlaylistController+Find.h"
 #import "SimPlaylistController+HeaderSort.h"
+#import "SimPlaylistController+Links.h"
 #import "SimPlaylistController+Styles.h"
+#import "SimPlaylistController+TagEdit.h"
 #include "../fb2k_sdk.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistHeaderBar.h"
@@ -22,12 +25,15 @@
 #import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistPanelSide.h"
 #import "SimPlaylistRoleBand.h"
+#import "SimPlaylistBehaviorPreferences.h"
+#import "SimPlaylistPreferences.h"
 #import "SimPlaylistRowProvider.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
 #include "../Core/FocusEcho.h"
+#include "../Core/KindStyle.h"
 #import "../Core/GroupLayout.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PanelHostParams.h"
@@ -35,6 +41,7 @@
 #include "../Core/PlaylistChangeFlush.h"
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
+#include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
 #include "../Core/StylePreview.h"
 #include "../Integration/BackgroundLayoutBuilder.h"
@@ -46,8 +53,10 @@
 #include "../Integration/PanelTargets.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/PlayRouterService.h"
+#include "../Integration/PlaylistKindsService.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
+#include "../Integration/SearchPageShortcut.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 #import "../Integration/StatusHost.h"
 #if SIMPLAYLIST_PROBE
@@ -196,8 +205,11 @@
 - (void)loadView {
     SPL_BEGIN(load_view);
     // With jl_style, its style in place of the stored one (D221), here and at every load after: the header, the group
-    // column, the derive and the view all go by it.
-    _settings = simplaylist::withLayoutStyle(simplaylist::loadSettings(), _hostParams.style);
+    // column, the derive and the view all go by it. Without one, the style the kind of the playlist the first open shows
+    // pins, if any (display-profiles design A.3): a role panel by its role, any other by its target. If the first open
+    // shows another, its adopt corrects the style before anything draws (A.4 case b).
+    _kindPin = [self kindPinFor:[self kindShown]];
+    _settings = simplaylist::withLayoutStyle(simplaylist::loadSettings(), _kindPin.style);
     fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
     fb2k_ui::AccentMode accentMode =
         static_cast<fb2k_ui::AccentMode>(simplaylist::headerAccent(_settings.accentMode, _hostParams));
@@ -222,6 +234,16 @@
         _band = [[SimPlaylistRoleBand alloc] initWithFrame:NSZeroRect];
         _band.headerSize = headerSize;
         _band.accentMode = accentMode;
+        // A role panel's settings, Browsing and the search, are on the Behavior page (S47).
+        const BOOL role = _hostParams.bind == simplaylist::PanelBindKind::Browser ||
+                          _hostParams.bind == simplaylist::PanelBindKind::NowPlaying;
+        _band.onPreferences = ^{
+            if (role) {
+                SimPlaylistShowBehaviorPage();
+            } else {
+                SimPlaylistShowPreferencesPage();
+            }
+        };
         [container addSubview:_band];
     }
 
@@ -251,6 +273,7 @@
     // Configure scroll view and set document view
     _scrollView.documentView = _playlistView;
     [container addSubview:_scrollView];
+    [self loadRowsColumnsIfShown];
     // With both subviews in, the blur layer goes beneath them.
     [self applyViewSettings];
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
@@ -327,6 +350,8 @@
 
     // Auto-resize columns to fit view
     [_columnsController refit];
+    // Cmd+Shift+F in this window goes to its search field (design S37, H5): the app's one monitor, from the first panel.
+    simplaylist::installSearchPageShortcut();
     SPL_END(load_view);
 }
 
@@ -335,6 +360,7 @@
     NSClipView *clipView = _scrollView.contentView;
     [_headerBar setScrollOffset:clipView.bounds.origin.x];
     [_playlistView markArtColumnOutsideView];
+    [_playlistView viewportDidMove];  // the link under the mouse (K6)
     // The background builder waits a few seconds after the last of these (N1).
     simplaylist::backgroundBuilderNoteActivity();
     SPL_ON_SCROLL(_playlistView);
@@ -346,15 +372,24 @@
 // root's full height. The hidden header keeps its frame, its columns and its place as the columns controller's header: it
 // only takes no clicks, so that panel has no column menu, resize or reorder. A bound panel's band (D224) sits above the
 // header at the same height, in every style, and the header and the scroll view are stacked under it. The root isn't
-// flipped: y grows upward.
+// flipped: y grows upward. While the find bar is open (H4, SimPlaylistController+Find.h) it sits at the root's top and the
+// rest is stacked under it.
 - (void)layoutHeaderAndScrollView {
     SimPlaylistLayoutPanelStack(self.view, _band, _headerBar, _scrollView, [self showsColumnHeaderFor:_settings],
-                                fb2k_ui::headerHeight(_headerBar.headerSize));
+                                fb2k_ui::headerHeight(_headerBar.headerSize), [self findBarHeight]);
+    [self findPlaceBar];
 }
 
 // Whether the column header shows under these settings: the host's chrome has one and the display style does.
 - (BOOL)showsColumnHeaderFor:(const simplaylist::SimPlaylistSettings &)settings {
     return simplaylist::showsHeader(_hostParams) && simplaylist::styleShowsColumnHeader(settings.displayStyle);
+}
+
+// Rows' columns (K3), as the panel's style becomes Rows and before the view takes the settings that draw it. While a Display
+// Style preview is what shows Rows, the load only reads; the panel's next ordinary one comes after the choice or the end.
+- (void)loadRowsColumnsIfShown {
+    if (_settings.displayStyle != simplaylist::kDisplayStyleRows) return;
+    [_columnsController loadRowsColumnsReadOnly:_stylePreview.active() && !_stylePreview.committed()];
 }
 
 // Only the controller knows whether the shell owns the backdrop. A style preview and an
@@ -408,17 +443,114 @@
         // ahead of what's stored.
         [_columnsController applyStoredGroupColumnWidth];
 
-        // While the Display Style menu shows an option on this panel, the option is kept over what's stored, so another
-        // panel's change, or the option's own keys once chosen, can't undo the preview (Core/StylePreview.h). Otherwise
-        // the settings as stored. With jl_style its style over either (D221), so a stored style change finds nothing here.
-        const simplaylist::SimPlaylistSettings next =
-            simplaylist::withLayoutStyle(_stylePreview.overlay(simplaylist::loadSettings()), _hostParams.style);
-        const unsigned classes = simplaylist::diffSettings(_settings, next);
-        if (classes != 0) [self applySettings:next classes:classes];
+        [[maybe_unused]] const unsigned classes = [self applyStoredSettingsFold];
         // When this is marked everything but detection is done. The probe's shots go by it,
         // since a change that needs no detection begins no rebuild.
         SPL_MARK(settings_applied, (int32_t)classes);
     });
+}
+
+// The settings as stored, as this panel shows them, with what differs from those it shows applied; the classes applied.
+// While the Display Style menu shows an option on this panel, the option is kept over what's stored, so another panel's
+// change, or the option's own keys once chosen, can't undo the preview (Core/StylePreview.h). The stored settings carry the
+// style the playlist's kind pins (-panelStoredSettings), under the overlay, so the menu previews other styles over it. With
+// jl_style its style over either (D221), so a stored style change finds nothing here.
+// A welcome session here ends, with no step, once the pin just resolved takes the playlist on screen off Main's style (I2,
+// -endWelcomeLookIfPinnedAway): Browsing turned on with the Browser shown, a mark, a kind style chosen. The fold then
+// applies the stored settings without the look, as the adopt does for a switch.
+- (unsigned)applyStoredSettingsFold {
+    const simplaylist::SimPlaylistSettings stored = [self panelStoredSettings];
+    [self endWelcomeLookIfPinnedAway];
+    const simplaylist::SimPlaylistSettings next =
+        simplaylist::withLayoutStyle(_stylePreview.overlay(stored), _hostParams.style);
+    const unsigned classes = simplaylist::diffSettings(_settings, next);
+    if (classes != 0) [self applySettings:next classes:classes];
+    // A style this panel showed as a preview and is now its own finds nothing to apply, and may owe the ordinary load.
+    [self loadRowsColumnsIfShown];
+    return classes;
+}
+
+#pragma mark - Display style by playlist kind (display-profiles design A.2-A.4)
+
+// The panel's role bind as the kind goes by it: a role panel's kind is its role's, whatever it shows.
+- (simplaylist::KindRoleBind)kindRoleBind {
+    switch (_hostParams.bind) {
+        case simplaylist::PanelBindKind::Browser: return simplaylist::KindRoleBind::Browser;
+        case simplaylist::PanelBindKind::NowPlaying: return simplaylist::KindRoleBind::NowPlaying;
+        default: return simplaylist::KindRoleBind::None;
+    }
+}
+
+// The playlist whose kind the panel goes by: none for a role panel, which its role decides, so its router target is never
+// asked; the playlist on screen; before the first open, the one that open will show.
+- (std::optional<simplaylist::PlaylistRef>)kindShown {
+    if ([self kindRoleBind] != simplaylist::KindRoleBind::None) return std::nullopt;
+    if (_session->current()) return _session->current();
+    if (_session->counts().opens == 0) return _session->target();
+    return std::nullopt;
+}
+
+// What the panel would resolve for shown (Integration/PlaylistKindsService.h): its kind and the style its settings take,
+// jl_style first. Reads the owner keys only with Browsing on and the kind keys only for a Linked or Search playlist.
+- (simplaylist::KindPin)kindPinFor:(const std::optional<simplaylist::PlaylistRef> &)shown {
+    return simplaylist::resolvePanelKindPin([self kindRoleBind], shown, _hostParams.style);
+}
+
+- (simplaylist::SimPlaylistSettings)panelStoredSettings {
+    _kindPin = [self kindPinFor:[self kindShown]];
+    return simplaylist::withLayoutStyle(simplaylist::loadSettings(), _kindPin.style);
+}
+
+// I2 (display-profiles design A.4 case b, A.5): the welcome sheet's look is Main's, so a welcome session on this panel ends
+// once _kindPin, just resolved, takes the panel off Main's style (Core/KindStyle.h's welcomeLookEnds): with no step, its
+// column widths released, and no switch pin kept from it. Done's keep and Skip's revert then find no session here, and
+// the caller applies the playlist's own settings: the adopt inside an open, the fold after a settings or browsing
+// change. Whether it ended one.
+- (BOOL)endWelcomeLookIfPinnedAway {
+    const bool welcome = _stylePreview.active() && _stylePreview.owner() == simplaylist::StylePreviewOwner::Welcome;
+    if (!simplaylist::welcomeLookEnds(_kindPin, welcome)) return NO;
+    _switchPinHeldAtPreview = NO;
+    _stylePreview.end(simplaylist::StylePreviewOwner::Welcome);
+    [_columnsController releaseColumnWidthsForPreview];
+    return YES;
+}
+
+// See SimPlaylistController+Styles.h. A switch between playlists that pin the same style (two Main playlists, a classic
+// launch's every switch) reads nothing more than the kinds key and costs nothing more. Otherwise -handleSettingsChanged:'s
+// fold for the incoming playlist, preview overlay included, so a menu session shows its option there too and its revert
+// steps to that playlist's own style; and only its display style is taken (Core/KindStyle.h's adoptedSettings), with the
+// look's keys too when the welcome session ended here.
+- (void)adoptStyleForOpen:(const std::optional<simplaylist::PlaylistRef> &)ref {
+    simplaylist::refreshPlaylistKinds();
+    const simplaylist::KindPin pin =
+        [self kindPinFor:[self kindRoleBind] == simplaylist::KindRoleBind::None ? ref
+                                                                                 : std::optional<simplaylist::PlaylistRef>()];
+    const bool pinChanged = pin.style != _kindPin.style;
+    _kindPin = pin;
+    if (!pinChanged) return;
+    // I2: the incoming playlist's style isn't Main's, so the welcome sheet's look doesn't belong on it. The session ends
+    // with no step: this open shows the playlist in its own style, and Done's keep and Skip's revert find no session here.
+    const bool endedLook = [self endWelcomeLookIfPinnedAway];
+    const simplaylist::SimPlaylistSettings folded = simplaylist::withLayoutStyle(
+        _stylePreview.overlay(simplaylist::withLayoutStyle(simplaylist::loadSettings(), pin.style)), _hostParams.style);
+    const std::optional<simplaylist::SimPlaylistSettings> adopted = simplaylist::adoptedSettings(_settings, folded, endedLook);
+#if SIMPLAYLIST_PROBE
+    simplaylist::notePlaylistKindsAdopt(adopted.has_value());
+#endif
+    if (!adopted) {
+        [self loadRowsColumnsIfShown];  // a welcome session that ended here had only read them
+        return;
+    }
+    // The style-change half of -applySettings:classes:anchor:, while the view still has the outgoing rows: the group
+    // column and the header, then the view. The open's push derives from _settings, so it derives once, in this style.
+    const BOOL styleChanged = adopted->displayStyle != _settings.displayStyle;
+    _settings = *adopted;
+    [self loadRowsColumnsIfShown];
+    if (styleChanged) {
+        [_columnsController setGroupColumnHiddenDeferringPost:!simplaylist::styleShowsGroupColumn(_settings.displayStyle)];
+        [self layoutHeaderAndScrollView];
+    }
+    [self applyViewSettings];
 }
 
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)next classes:(unsigned)classes {
@@ -452,6 +584,7 @@
     const BOOL styleChanged = next.displayStyle != _settings.displayStyle;
     const simplaylist::SimPlaylistSettings previous = _settings;
     _settings = next;
+    [self loadRowsColumnsIfShown];
     const BOOL headerWasShown = [self showsColumnHeaderFor:previous];
     const BOOL headerShown = [self showsColumnHeaderFor:_settings];
     if (styleChanged) {
@@ -544,12 +677,15 @@
     _session->cancelDetection();
 }
 
-// At quit, after the saves: the list, the lookups and a held press hold the host's handles, which mustn't be
-// let go of past on_quit. An answer still to come finds nothing to go by.
+// At quit, after the saves: the list, the lookups, a held press and a tag edit, which isn't saved, hold the host's
+// handles, which mustn't be let go of past on_quit. An answer still to come finds nothing to go by.
 - (void)releaseTracksForQuit {
     _session->releaseForQuit();
     [_knobWatcher stopKnobWatch];
     [_playlistView dropPress];
+    [_playlistView cancelPendingLink];
+    [_playlistView closeTagEdit];
+    [self releaseTagEditsForQuit];
 }
 
 - (simplaylist::GroupSpec)backgroundBuildSpec {
@@ -677,10 +813,14 @@
     if (removed) [CATransaction commit];
     // A header sort's mark ends with an add, a remove, a reorder or a replace of its playlist (P9-D14, N14).
     [self headerSortNoteChanges:*changes];
+    // So does a clicked link's wait (K6).
+    [self linksNoteChanges:*changes];
     // A role panel's band reads its playlist's origin again after an edit of it (W14, K18).
     [self refreshRoleBandForChanges:*changes];
     // And with Browsing on, a panel showing the Browser its echo after an edit of another playlist, Now Playing (W17).
     [self refreshEchoForChanges:*changes];
+    // An open find bar searches the edited playlist again, a moment later (H4).
+    [self findNoteChanges:*changes];
 }
 
 // After a flush, with Browsing on (W17, D225): a panel whose flush names a playlist other than its own, Now Playing when it
@@ -737,7 +877,9 @@
                                                     : [_commands focusEchoFor:toPlaylistIndex inPlaylist:ref];
     if (action == simplaylist::FocusEchoAction::Ignore) return;
 
-    _playlistView.focusIndex = toPlaylistIndex;
+    // An edit's own pass reads the host's focus, and the callback for it comes after: the panel has it by then, and another
+    // draw of the whole list would change nothing. Setting it redraws.
+    if (_playlistView.focusIndex != toPlaylistIndex) _playlistView.focusIndex = toPlaylistIndex;
     if (action == simplaylist::FocusEchoAction::SetAndScroll) {
         if (toPlaylistIndex >= 0) {
             NSInteger row = [_playlistView rowForPlaylistIndex:toPlaylistIndex];
@@ -746,7 +888,6 @@
             }
         }
     }
-    [_playlistView setNeedsDisplay:YES];
 }
 
 #pragma mark - Playback Event Handlers
@@ -775,8 +916,24 @@
 // Browsing went on or off (K4, on main): the echo is read again, so once it's off no panel draws one, an Active panel
 // with the Browser active and a jl_bind=guid panel on it included (BC-F). With it off the read is the cached mode only
 // and gives -1, whose setter redraws only a change: a classic panel draws as before.
+//
+// It may change the kind of the playlist on screen too: the Browser is the search view while Browsing is on and Main while
+// it's off (display-profiles design A.2, A.4 case a, I7). The kinds key is read again (A.6, once a turn for every panel),
+// and a panel whose pin changes runs -handleSettingsChanged:'s fold, a style switch through -applySettings:classes:. A
+// welcome look previewing on the Browser ends there once Browsing on takes it to the search view's style (I2). In mode 0
+// nothing reads an owner key, so a classic panel finds the same pin and does nothing more.
 - (void)handleBrowsingChangedEcho:(NSNotification *)notification {
     _panel.updateEchoIndicator();
+    simplaylist::runGuarded("Browsing change", ^{
+        [self linksNoteBrowsing];  // K6: off with it, on again in every panel with a playlist
+        simplaylist::refreshPlaylistKinds();
+        const simplaylist::KindPin pin = [self kindPinFor:[self kindShown]];
+        if (pin.style == _kindPin.style) {
+            _kindPin = pin;
+            return;
+        }
+        [self applyStoredSettingsFold];
+    });
 }
 
 #pragma mark - Queue Event Handlers
@@ -814,13 +971,93 @@
     [_commands activateIndex:playlistIndex preserveQueue:preserveQueue];
 }
 
-- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {
+// The links (K6): SimPlaylistController+Links.h's.
+- (BOOL)playlistViewLinksLive:(SimPlaylistView *)view {
+    __block BOOL live = NO;
+    simplaylist::runGuarded("Links", ^{
+        live = [self linksLive];
+    });
+    return live;
+}
+
+- (nullable NSString *)playlistView:(SimPlaylistView *)view
+                      linkKeyOfKind:(BrowserLinks::LinkKind)kind
+                    atPlaylistIndex:(NSInteger)playlistIndex {
+    __block NSString *key = nil;
+    simplaylist::runGuarded("Link key", ^{
+        key = [self linkKeyOfKind:kind atIndex:playlistIndex];
+    });
+    return key;
+}
+
+- (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+                              linkValuesOfKind:(BrowserLinks::LinkKind)kind
+                               atPlaylistIndex:(NSInteger)playlistIndex {
+    __block NSArray<NSString *> *values = nil;
+    simplaylist::runGuarded("Link values", ^{
+        values = [self linkValuesOfKind:kind atIndex:playlistIndex];
+    });
+    return values;
+}
+
+- (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
+    __block BrowserLinks::LinkKind kind = BrowserLinks::LinkKind::None;
+    simplaylist::runGuarded("Group link", ^{
+        kind = [self linkKindForRange:range];
+    });
+    return kind;
+}
+
+- (void)playlistView:(SimPlaylistView *)view
+        navigateLink:(BrowserLinks::LinkKind)kind
+               value:(NSString *)value
+     atPlaylistIndex:(NSInteger)playlistIndex {
+    simplaylist::runGuarded("Go to link", ^{
+        [self goToLink:kind value:value atIndex:playlistIndex];
+    });
+}
+
+// Tag editing (S47): SimPlaylistController+TagEdit.h's.
+- (void)playlistView:(SimPlaylistView *)view
+    prepareTagEditOfColumnId:(NSString *)columnId
+                     pattern:(NSString *)pattern
+             atPlaylistIndex:(NSInteger)playlistIndex
+                  completion:(void (^)(SimPlaylistTagEdit *_Nullable))completion {
+    if (!simplaylist::runGuarded("Tag edit", ^{
+            [self prepareTagEditOfColumnId:columnId pattern:pattern atIndex:playlistIndex completion:completion];
+        })) {
+        completion(nil);
+    }
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view tagEdit:(SimPlaylistTagEdit *)edit isAtPlaylistIndex:(NSInteger)playlistIndex {
+    __block BOOL there = NO;
+    simplaylist::runGuarded("Tag edit", ^{
+        there = [self tagEdit:edit isAtIndex:playlistIndex];
+    });
+    return there;
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view saveTagEdit:(SimPlaylistTagEdit *)edit text:(NSString *)text {
+    __block BOOL taken = NO;
+    simplaylist::runGuarded("Tag edit", ^{
+        taken = [self saveTagEdit:edit text:text];
+    });
+    return taken;
+}
+
+- (void)playlistView:(SimPlaylistView *)view
+    contextMenuForIndices:(NSIndexSet *)playlistIndices
+             clickedIndex:(NSInteger)clickedIndex
+                  atPoint:(NSPoint)point {
     // The tracks only from the playlist on screen while it's the panel's (the active one, or a bound panel's).
     t_size activePlaylist;
     const BOOL active = [self resolvePanelPlaylist:&activePlaylist];
     metadb_handle_list handles;
+    metadb_handle_ptr clicked;  // the track under the mouse, which the Go to items are for (K6): none on empty space
     if (active) {
         auto pm = playlist_manager::get();
+        if (clickedIndex >= 0) pm->playlist_get_item_handle(clicked, activePlaylist, (t_size)clickedIndex);
         t_size itemCount = pm->playlist_get_item_count(activePlaylist);
 
         // Collect indices to array first (can't modify C++ objects in blocks)
@@ -860,8 +1097,68 @@
 
     // Build context menu. Its Display Style submenu's live preview keeps the right-clicked track in place.
     [self pinStylePreviewAtPoint:point];
-    [_contextMenu showForHandles:handles atPoint:point inView:view];
+    [_contextMenu showForHandles:handles clickedTrack:clicked atPoint:point inView:view];
     [self styleMenuTrackingDidReturn];
+}
+
+// A Delete key in a panel showing the router's Browser with Browsing on (S43, K1): taken, and nothing is removed. A fresh
+// Backspace goes back to the results the Browser's Show came from, while it holds one; a repeat and forward delete do
+// nothing. NO anywhere else, with nothing read past the mode in mode 0, and the view goes on to the removal below.
+- (BOOL)playlistView:(SimPlaylistView *)view handlesDeleteKey:(NSEvent *)event {
+    __block BOOL browser = NO;
+    simplaylist::runGuarded("Delete key", ^{
+        browser = [self->_commands showsBrowser];
+        if (!browser || !simplaylist::isBackKey(event)) return;
+        if (self.backToResults) {
+            self.backToResults();
+        } else {
+            simplaylist::runBackToResults(self.view.window);
+        }
+    });
+    return browser;
+}
+
+// Left or Right in List or Rows, in a panel showing the Browser (S46): the search's other source, while the Browser holds
+// what a source's Return showed. NO anywhere else, and the key goes on as before.
+- (BOOL)playlistView:(SimPlaylistView *)view showsSourceBy:(NSInteger)delta {
+    __block BOOL taken = NO;
+    simplaylist::runGuarded("Source key", ^{
+        if (![self->_commands showsBrowser]) return;
+        if (self.switchSource) {
+            taken = self.switchSource(delta);
+            return;
+        }
+        id<SimPlaylistSearchFieldOwner> owner = simplaylist::backOwner(self.view.window);
+        if (simplaylist::searchFieldOwnerShowsIn([owner searchFieldOwnerView], self.view.window) &&
+            [owner respondsToSelector:@selector(showSourceFromBrowser:)]) {
+            taken = [owner showSourceFromBrowser:delta];  // the focus stays in this panel
+        }
+    });
+    return taken;
+}
+
+// Up on the first track in List or Rows (S49): the field, in a jl_search's own Browser only. NO anywhere else.
+- (BOOL)playlistViewMovesUpToField:(SimPlaylistView *)view {
+    if (!self.toField) return NO;
+    __block BOOL taken = NO;
+    simplaylist::runGuarded("Field key", ^{
+        taken = [self->_commands showsBrowser];
+        if (taken) self.toField();
+    });
+    return taken;
+}
+
+// A Move from another playlist copies into the Browser (S43, K1): what the drag's cursor says, as the commands do it.
+- (BOOL)playlistViewTakesMovesAsCopies:(SimPlaylistView *)view {
+    return [self showsBrowserPlaylist];
+}
+
+- (BOOL)showsBrowserPlaylist {
+    __block BOOL browser = NO;
+    simplaylist::runGuarded("Browser panel", ^{
+        browser = [self->_commands showsBrowser];
+    });
+    return browser;
 }
 
 // The Delete key: the view's selection removed through the commands, as the context menu's Remove does.
@@ -899,8 +1196,9 @@
 }
 
 // Option+Return (W16, K14): Show in Browser, the view's selection into the router's Browser, when it applies in this panel
-// (Browsing on, not the Browser: PlaylistCommands). Otherwise NO, with nothing read past the mode in mode 0, and the view
-// plays the focus as Return does, as before.
+// (Browsing on, not the Browser: PlaylistCommands). With no Browser panel the user can see (S21) it writes nothing and
+// beeps, the key taken. Otherwise NO, with nothing read past the mode in mode 0, and the view plays the focus as Return
+// does, as before.
 - (BOOL)playlistView:(SimPlaylistView *)view
     handleReturnWithModifiers:(NSEventModifierFlags)modifiers
                    focusIndex:(NSInteger)focusIndex {
@@ -909,17 +1207,24 @@
     simplaylist::runGuarded("Show in Browser", ^{
         if (![self->_commands mayShowInBrowser]) return;
         taken = YES;
+        if (!SimPlaylistVisibleBrowserPanelExists()) {
+            NSBeep();
+            return;
+        }
         [self->_commands showIndices:selection];
     });
     return taken;
 }
 
-// Cmd+F: the first search item in foobar2000's main menu, its action sent (SimPlaylistMenuSearch.h). NO if there's none
-// or nothing took the action, and then the menu bar gets its turn.
-- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view {
-    NSMenuItem *item = simplaylist::firstSearchMenuItem([NSApp mainMenu]);
-    if (!item) return NO;
-    return [NSApp sendAction:item.action to:item.target from:item];
+// Cmd+F: the panel's find bar (H4, design S37; SimPlaylistController+Find.h). Cmd+Shift+F goes to the window's search
+// field (Integration/SearchPageShortcut.h).
+- (void)playlistViewRequestsFind:(SimPlaylistView *)view {
+    [self findOpen];
+}
+
+// Cmd+G and Cmd+Shift+G: the next or previous match while the find bar is open; NO otherwise, for the menu bar.
+- (BOOL)playlistView:(SimPlaylistView *)view requestsFindNextBackward:(BOOL)backward {
+    return [self findStepBackward:backward];
 }
 
 // The clip's width changed (the view's watch on its clip, inside its frame_cb): the columns fit to it, unless they
@@ -932,6 +1237,7 @@
 // playlist takes tracking back while a bound panel exists; with none, nothing, but for a panel that let go of tracking
 // while one did (BC-F). Inside AppKit's -makeFirstResponder:, so guarded.
 - (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view {
+    if (simplaylist::hostIsShuttingDown()) return;  // a tag edit closed by the quit gives the focus back a turn later
     simplaylist::runGuarded("Selection holder", ^{
         self->_panel.followSelection(simplaylist::SelectionMoment::BecameFirstResponder);
     });
@@ -950,6 +1256,19 @@
     simplaylist::runGuarded("Show in Browser", ^{
         [self->_commands showIndices:selection];
     });
+}
+
+// The menu's Go to items (K6): SimPlaylistController+Links.h's.
+- (nullable NSString *)contextMenuGoToTitleOfKind:(BrowserLinks::LinkKind)kind forTrack:(const metadb_handle_ptr &)track {
+    return [self goToTitleOfKind:kind forTrack:track];
+}
+
+- (NSArray<SimPlaylistGoToTag *> *)contextMenuGoToTagsForTrack:(const metadb_handle_ptr &)track {
+    return [self goToTagsForTrack:track];
+}
+
+- (void)contextMenuGoTo:(BrowserLinks::LinkKind)kind value:(NSString *)value fromTrack:(const metadb_handle_ptr &)track {
+    [self goTo:kind value:value fromTrack:track];
 }
 
 - (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist {
@@ -986,7 +1305,7 @@
 
 - (void)columnsControllerDidChangeColumns:(SimPlaylistColumnsController *)controller {
     [_playlistView clearFormattedValuesCache];
-    [_playlistView setNeedsDisplay:YES];
+    if (!_playlistView.drawsRowsColumns) [_playlistView setNeedsDisplay:YES];
     // The header sort's mark goes with its column (P9-D14).
     [self headerSortNoteColumnsChanged];
 }
@@ -1071,9 +1390,12 @@
 // panel whose playlist isn't active (D220).
 - (nullable SimPlaylistDragSource *)playlistView:(SimPlaylistView *)view dragSourceForIndices:(NSIndexSet *)indices {
     __block SimPlaylistDragCapture *capture = nil;
+    __block BOOL fromBrowser = NO;
     simplaylist::runGuarded("Drag snapshot", ^{
+        fromBrowser = [self->_commands showsBrowser];
         capture = [self->_commands captureIndices:indices];
     });
+    view.dragFromProtected = fromBrowser;  // S43, K1: a drop elsewhere copies, and the cursor there says so
     const std::optional<simplaylist::PlaylistRef> &current = _session->current();
     NSString *sourceRef = current ? @(current->toString().c_str()) : nil;
     return simplaylist::buildDragSource(indices, capture, _panel.currentPlaylistIndex(), sourceRef,
@@ -1094,7 +1416,25 @@
 @implementation SimPlaylistController (OpenPathProbeCommands)
 
 - (BOOL)probeShowsShowInBrowser {
-    return [_commands mayShowInBrowser];
+    return [_commands mayShowInBrowser] && SimPlaylistVisibleBrowserPanelExists();
+}
+
+- (nullable NSMenu *)probeTrackMenu {
+    return [self probeTrackMenuAt:0];
+}
+
+- (nullable NSMenu *)probeTrackMenuAt:(NSInteger)index {
+    __block NSMenu *menu = nil;
+    simplaylist::runGuarded("Context menu build", ^{
+        const NSInteger playlist = self->_panel.currentPlaylistIndex();
+        metadb_handle_ptr track;
+        if (playlist < 0 || index < 0 ||
+            !playlist_manager::get()->playlist_get_item_handle(track, (t_size)playlist, (t_size)index)) return;
+        metadb_handle_list handles;
+        handles.add_item(track);
+        menu = [self->_contextMenu menuForHandles:handles clickedTrack:track];
+    });
+    return menu;
 }
 
 @end

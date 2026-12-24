@@ -18,7 +18,7 @@ Three ways to show a playlist:
 | Style | What it shows |
 |-------|---------------|
 | **List (Classic SimPlaylist)** | The default: your columns, with the album art and a group header in one of four header styles (below) |
-| **Rows (Experimental)** | Taller rows with the album cover in each, title over artist and the duration on the right; with or without group headers |
+| **Rows (Experimental)** | Taller rows with the album cover in each, title over artist and columns of your choice on the right, the duration unless you change them; with or without group headers |
 | **Grid (Prototype)** | One tile per album, small, medium or large. A click opens the album's tracks under its row of tiles, a double-click plays it from its first track |
 
 Choose a style from the **Display Style** submenu of the track menu or the column header menu. Rows and Grid have no column header, so there a right-click on empty space opens the same menu. Resting on an option previews it in the panel around the right-clicked track; leaving the menu puts the panel back. The **Display Style** card in Preferences holds the same choices, and the welcome sheet offers them on the first launch of 2.0.
@@ -104,6 +104,31 @@ Click a column header to sort the whole playlist by that column; click it again 
 
 Right-click the column header to show or hide columns: built-in ones, ones other components provide, and your own from the **Custom Columns** page. **Stretch “Column” to Fill** in the same menu makes that column follow the panel's width, sharing the spare width with any other stretched column in proportion to their widths; the choice is saved with the columns. Stretch to Fill is untested in the app.
 
+Rows has columns of its own, to the right of the title and artist. Choose them in **Preferences > Display > SimPlaylist > Columns**, which holds three cards:
+
+- **Custom Columns** - Your own columns, for List and Rows alike
+- **List Columns** - The same choice and order as the column header's menu
+- **Rows Columns** - Which columns Rows shows, their order and their widths in points
+
+Check a column to show it and drag a shown one to move it. List keeps at least one column; Rows can show none. Duration alone is as wide as its text; with any other choice each column keeps its width, so values line up from row to row. In a narrow panel Rows leaves out columns from the left, so the title keeps its room. The Columns page and Rows' columns have been tested only in a separate test copy of foobar2000.
+
+### Edit Tags in the List
+
+In List and Rows, click the text of a track that is already the only one selected. A moment later, once a second click can no longer make it a double-click, a field opens over that text with the tag as the file has it. A double-click still plays. Grid has no editing.
+
+- **Return** saves, and so does leaving the field: a click elsewhere or another panel taking the focus. **Esc** closes it without saving.
+- An unchanged text isn't written. An emptied field removes the tag. A tag with several values shows them with `; ` between them, and they are split there again. In Genre a `;` always separates two genres, so a second one is added by typing it after a `;`.
+- A grey text in an empty field is what the list shows without a tag, such as the file's name for a missing title. It isn't saved.
+- **Editable** - Artist, Album, Title, Date, Genre, Track number, BPM and Key, and custom columns that show one tag and nothing else, such as `%composer%`. In Rows also the title and the artist under it. A missing tag can be added where the cell shows `?` or `–`, in a custom column only for Genre, Comment, Composer, Publisher, Label, Remixer and Mood, as any other name could be a component's field; Rows leaves missing values blank, and a click in the column's empty place opens the field.
+- **Key** - Shown and changed under the name the file has: `INITIAL KEY` (MP3, AIFF and WAV) or `INITIALKEY` (FLAC and M4A). A file with both shows `INITIAL KEY`.
+- **Not editable** - Calculated and technical columns, columns other components provide, streams, files inside archives, cue sheets, files with several tracks inside, and files that can't be written.
+- One track at a time. The track number's total has a tag of its own, so `4/12` is refused with a beep unless the tag already has that form.
+- There is no undo for a saved tag: Cmd+Z in the field takes back typing only, and in the list it undoes changes of the playlist.
+- If another program has changed the tag since the field opened, nothing is written, and a message shows the file's value and yours.
+- Another playlist, a change that moves or removes the track, other columns, another style or row size, a hidden panel and quitting close the field without saving. Another app coming to the front leaves it open.
+
+Where a text is a link (see "Go to an album, artist, year, genre or BPM" under Search), a click opens the link and **Option-click** edits the tag. **Click on a linked tag** under **Preferences > Display > SimPlaylist > Behavior** swaps the two; those texts are then no longer underlined under the mouse. Tag editing is untested in the app.
+
 ### Status Line
 
 Components that report progress, such as Intake, show one line of status in a small pill at the bottom right of a playlist panel; a click on it lists their operations. With no such component installed, nothing changes.
@@ -120,11 +145,12 @@ Keyboard support (hold Shift with the movement keys to extend the selection). Th
 - **Home/End** - Jump to the first/last track
 - **Return/keypad Enter** - Play the focused track
 - **Space** - Toggle play/pause
-- **Delete/Backspace/Forward Delete** - Remove the selected tracks
+- **Delete/Backspace/Forward Delete** - Remove the selected tracks; in the Browser, with Browsing on, nothing is removed (see Search)
 - **Q** - Add the selected tracks to the playback queue
 - **Cmd+A** - Select all
 - **Cmd+Z / Cmd+Shift+Z** - Undo / redo playlist changes
-- **Cmd+F** - foobar2000's search
+- **Cmd+F** - Find in the playlist: matches are highlighted with "n of m"; Return or Cmd+G goes to the next, Shift+Return or Cmd+Shift+G to the previous, Esc selects the current match. Nothing is hidden. foobar2000's search dialog stays in its menu
+- **Cmd+Shift+F** - Go to the window's search field (`jl_search`), or JL Shell's Browser page; with neither, foobar2000's search
 - **Ctrl+scroll** - Resize the album art column
 - **Ctrl+click** - Same as a right-click: the context menu on a track, the column menu on the header
 
@@ -161,7 +187,7 @@ To see the selection in SimPlaylist on a single click, turn on **Enabled** and *
 
 ## Configuration
 
-Access settings via **Preferences > Display > SimPlaylist**. The page is cards in two columns, or three or four in a wide window, scrolling vertically; the **(?)** buttons explain the pattern syntax (with a link to the Title Formatting Reference on the foobar2000 wiki), the group pattern, Keep playback in its playlist, how to try a layout line and Try JL Shell. Opening the page changes nothing: a setting is saved only when you change it.
+Access settings via **Preferences > Display > SimPlaylist**. The page is cards in two columns, or three or four in a wide window, scrolling vertically; the **(?)** buttons explain the pattern syntax (with a link to the Title Formatting Reference on the foobar2000 wiki), the group pattern, how to try a layout line and Try JL Shell. Opening the page changes nothing: a setting is saved only when you change it.
 
 <!-- Screenshot: Settings panel -->
 ![SimPlaylist Settings](images/simplaylist-settings.png)
@@ -174,11 +200,17 @@ The picture shows an earlier version of the page, before the cards.
 | **Display Style** | List, Rows or Grid with Rows' and Grid's options; List's group headers (header display, spacing, album duration) and column header (size, accent); Glass background, Album colors (experimental), and **Welcome Sheet…** to show the welcome sheet again. Settings the chosen style doesn't use are dimmed |
 | **Album Art** | The art size, and the size of the local cover cache with a Clear button |
 | **Track Lines** | Row size, the now playing highlight, dimmed text in parentheses and brackets, and how the Queue # column shows a position |
-| **Behavior** | Playback (the double-click queue rule, Keep playback in its playlist), Library (Sort library selection by), Finder (open and drag behaviour) and a troubleshooting switch |
 | **Layout Lines** | Copies a layout line for a panel that always shows the playlist you choose (see Layout Parameters) |
 | **Try JL Shell** | Experimental: see Try JL Shell below |
 
-Custom columns have their own page, **Custom Columns**, beside it.
+The **Behavior** page under it has two cards:
+
+| Card | What it holds |
+|------|---------------|
+| **Behavior** | Playback (the double-click queue rule, Keep playback in its playlist), Library (Sort library selection by), Finder (open and drag behaviour) and a troubleshooting switch |
+| **Browsing and Search** | The Browsing switch, the search engine and how results show, Split Local Results (Test), and the buttons that copy the Search, Browser, Now Playing and File Info panel lines |
+
+Columns have their own pages beside it: **Columns**, for List's and Rows' columns and your custom ones, and **Custom Columns**, for the custom ones alone.
 
 ### Available Settings
 
@@ -195,6 +227,7 @@ Custom columns have their own page, **Custom Columns**, beside it.
 | Album colors (experimental) | Tint each album group with a color from its cover (List and Rows: the group's rows, evenly, with the cover's own colors glowing around the cover; Grid: the open album's tracks, strongest at the top). Needs album art shown; turning it on reloads the covers once. Also in the Display Style menu | Off |
 | Keep playback in its playlist | Prevent library browsing (ReFacets) from changing what plays next | On |
 | Sort library selection by | Re-sort the ReFacets selection by a pattern each time it changes | On |
+| Click on a linked tag | Opens it in the Browser, or edits the tag; Option-click does the other | Opens it in the Browser |
 | Stretch “Column” to Fill | In the column header menu, per column: the column follows the panel's width | Per column |
 
 ## Layout Editor
@@ -230,6 +263,91 @@ splitter horizontal
 ```
 
 `jl_bind`, `jl_style` and `jl_chrome` are untested in the app.
+
+### File Info Panel
+
+A line `jl_fileinfo` adds a File Info panel: every tag of one track, its technical details (length, codec, bitrate, sample rate, channels, ReplayGain and the rest) and its location (path, folder, file name, size, modified). It shows the selected track, or the playing one when nothing is selected; with several selected, the focused one if it is among them, else the first, and the caption says which ("Selected: 2 of 12"). It shows what foobar2000 already knows about the track and never opens the file, so a track whose tags haven't been read yet shows only its location. It never changes the selection.
+
+To add it, click **Copy File Info Panel Line** in the **Browsing and Search** card of **Preferences > Display > SimPlaylist > Behavior**, open **View → Layout → Edit Layout...**, paste the line where you want the panel, and click **Apply**. For example, beside the playlist:
+```
+splitter horizontal
+  simplaylist
+  jl_fileinfo
+```
+
+- **Copy**: Select text and press Cmd+C; a value too long to show whole is cut on screen and copied in full. The top row's buttons copy everything and show the file in Finder; right-click for Copy, Copy All, Copy Path and Show in Finder (files only).
+- **Look**: Follows the Glass background and Row Size settings. `jl_chrome=none` hides the top row.
+
+The File Info panel is untested in the app.
+
+## Search
+
+A line `jl_search` adds a Search panel: a search field, a line per source under it ("Local — 1,204 tracks, 12 albums, 7 artists"), and a Browser below them. Local searches your Media Library and every playlist. Typing only reads; nothing is written until you act on a result. To add it, click **Copy Search Panel Line** in the **Browsing and Search** card of **Preferences > Display > SimPlaylist > Behavior** and paste the line in **View → Layout → Edit Layout...**, as for the File Info panel.
+
+**Results while you type.** The first matches show over the Browser in three sections, then a **Show all (N)** row:
+- **Tracks**: up to 4.
+- **Albums**: up to 3.
+- **Artists**: up to 3, grouped by Artist, not Album Artist, so a compilation adds no "Various Artists" row.
+
+Track counts and tracks come first; albums and artists follow a moment later. Grey bars hold the places until results arrive, and a row never moves once drawn. Rows from the previous text stay dimmed until the new ones replace them, and can't be used. Albums and artists are grouped from the first 2,000 matches, so past that their counts read "10+ albums". The results go away when Return's results land, when you leave the field and the results, or when the field is empty.
+
+In the field:
+- **Return** - Show every match in the Browser, from the source marked ↵
+- **Down** - With several sources, mark the next one; on the last, or with one source, move into the results while they show, to the first row of the source you started from, otherwise go to the Browser. The source marked before the first Down is marked again, unless you landed on a result row, which marks its own source. Holding the key doesn't move on
+- **Up** - Back to the source before
+- **Tab** - Straight to the tracks of the source marked ↵
+- **Esc** - Clear the text; when it is already empty, go to the Browser
+
+In the results:
+- **Up/Down** - Move between rows; Up on the first row goes back to the field
+- **Esc** - Back to the field, text kept
+- **Return or double-click** - On a track: play that section's tracks (up to 10) in Now Playing, starting with this one. On an album or artist: show all its tracks in the Browser
+- **Shift+Return** - Same as Return; Play Next isn't offered here yet
+- **Option+Return** - On a track: show the section's tracks in the Browser. On an album or artist: show it, as Return does
+- **Q** - Add the track, or the album's or artist's tracks, to the playback queue
+- **Cmd+F** - Back to the field, text selected
+- On **Show all (N)**, Return or a double-click shows every match, as Return in the field does
+
+In the Browser under the field, List and Rows, with Browsing on:
+- **Up** - On the first track, back to the field
+
+In the Browser, after a result was shown there:
+- **Delete (Backspace)** - Back to the results, on the row you showed or in the field. An edit of the text since then brings up the results for the text as it is now. It works as long as the Browser holds the tracks shown: sorting or reordering them is fine, adding or removing some ends it
+- **Forward Delete** - Nothing
+- Showing the same result again only moves the focus to the Browser: it isn't rewritten, and Undo gets no extra step
+- With Browsing on, no tracks leave the Browser by these keys, the track menu or a drag: a drag between the Browser and another playlist copies
+
+**Which source Return shows.** With more than one source, ↵ and stronger text mark it. Every new search starts at the first source; one you choose stays while you type on or delete from the end.
+- **In the field** - Right, with the cursor at the end of the text, marks the next source; Left goes back. Down and Up do the same wherever the cursor is
+- **In the results** - Right and Left jump to the next or previous source's first row; the mark follows the row you are on
+- **In the Browser, List and Rows** - After Return showed a source's results, Right and Left show the other source's. In Grid the arrows move between tiles; use Backspace, then the field
+- **Mouse** - Click a source's line: its results show if another source's were showing, otherwise it is marked and Return shows it
+
+Hover a line to see what it searches. TIDAL and Cloud Streamer aren't searched yet. With Browsing off, Return or any row action first asks to turn Browsing on. In a layout with no visible Browser panel, results still go to the Browser playlist, and the panel offers **Copy Browser Panel Line**.
+
+**Search by genre or BPM.** `genre:house` finds tracks whose genre contains the word, `bpm:128` those of that whole-number BPM and `bpm:125-130` a range; other words beside them narrow it further.
+
+**Go to an album, artist, year, genre or BPM.** With Browsing on and a Search panel in the layout, the artist and album names, dates, genres and BPM in every SimPlaylist panel are links. Point at one and it is underlined; click it, and all its tracks from your library and playlists show in the Browser, with the track you clicked selected there.
+- **List** - The Artist, Album, Date, Genre and BPM columns, and a custom column that shows only one of those tags, such as `%artist%` or `%genre%`
+- **Rows** - The artist under the title, and the same columns if you show them
+- **Date, Genre and BPM** - A date goes to its year, and a BPM to its whole number, so 127.98 goes with 128. With several genres in a tag each is a link of its own. Letter case and extra spaces in a genre make no difference
+- **Headings** - In a panel that shows the Browser: the album, or the artist when the group holds several albums of one artist. In other playlists a click on a heading selects its group, as before. A group of more than 200 tracks has no link
+- **Grid** - No links; use the track menu
+- **Track menu** - **Go to Album** and **Go to Artist** come first, for the track you right-clicked, then **Go to** with its year, BPM and genres
+
+A click still selects the row. The Browser changes a moment later, once a second click can no longer make it a double-click; a double-click plays, as anywhere on the row. Another click, a key or scrolling in that moment cancels it, and a click with Cmd, Shift or Ctrl held doesn't open anything. Option-click edits the tag instead, when the track is the only one selected; a setting swaps the two (see Edit Tags in the List). A heading always opens, and not with Option. The Browser's Undo goes back one step, and **Delete (Backspace)** there goes to the search field's results. From JL Shell's Playlist page the Browser page comes up. If no tracks are found, you hear a beep and nothing changes.
+
+**Drag.** A track row drags into a playlist or to Finder like a one-track playlist drag, always as a copy. Album and artist rows don't drag. Dropping into Playlist Organizer is untested.
+
+**Fill the Browser as you type.** Right-click anywhere on the lines under the search field, or use **Search results** in the **Browsing and Search** card of Preferences' Behavior page, to choose between two modes:
+- **Preview while typing** - The default, as described above: nothing is written until you act on a result.
+- **Fill the Browser as you type** - 0.3 seconds after the last key, from two characters on, every match goes to the Browser and the results sections stay away. The focus stays in the field; **Return** or **Down** goes to the Browser. Each fill is one step in the Browser's Undo, and it replaces what the Browser held, also in a panel you are reading.
+
+Filling needs Browsing on, a visible Browser panel and a local source marked ↵. With more than 15,000 matches the results show as in Preview and the line ends in "↵ to show": Return shows them. Nothing is written while an input method is composing, and a click or a key in the Browser stops a fill that is under way.
+
+**Split Local Results (Test).** Right-click the lines under the search field and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Only in Playlists**, tracks your playlists hold that aren't in the library. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Only in Playlists. A file name stored in two Unicode forms is still one track. The same switch is in the **Browsing and Search** card of Preferences' Behavior page.
+
+Drags, filling as you type, the split, going back to the results and the album and artist links have been tested only in a separate test copy of foobar2000. The date, genre and BPM links and searches are untested in the app.
 
 ## Try JL Shell (Experimental)
 

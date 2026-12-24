@@ -35,7 +35,9 @@ namespace simplaylist::prefs_text {
 
 // The page titles (JLCreatePreferencesTitle)
 inline constexpr const char *kPageTitle = "SimPlaylist";
+inline constexpr const char *kBehaviorPageTitle = "Behavior";  // the first of its siblings by name, as below
 inline constexpr const char *kCustomColumnsPageTitle = "Custom Columns";
+inline constexpr const char *kColumnsPageTitle = "Columns";  // right before it: foobar2000 sorts sibling pages by name
 
 // Card titles
 inline constexpr const char *kGroupingCard = "Grouping";
@@ -45,6 +47,8 @@ inline constexpr const char *kTrackLinesCard = "Track Lines";
 inline constexpr const char *kBehaviorCard = "Behavior";
 inline constexpr const char *kLayoutLinesCard = "Layout Lines";
 inline constexpr const char *kCustomColumnsCard = "Custom Columns";
+inline constexpr const char *kListColumnsCard = "List Columns";
+inline constexpr const char *kRowsColumnsCard = "Rows Columns";
 inline constexpr const char *kTryShellCard = "Try JL Shell";
 inline constexpr const char *kTryShellBadge = "· Experimental";  // shown after the title, in capitals as the title is
 
@@ -53,6 +57,7 @@ inline constexpr const char *kGroupHeadersSubsection = "Group headers";
 inline constexpr const char *kColumnHeaderSubsection = "Column header";
 inline constexpr const char *kPanelSubsection = "Panel";  // Display Style's last: Glass background, Album colors, Welcome Sheet...
 inline constexpr const char *kPlaybackSubsection = "Playback";
+inline constexpr const char *kClicksSubsection = "Clicks";  // S47
 inline constexpr const char *kLibrarySubsection = "Library";
 inline constexpr const char *kFinderSubsection = "Finder";
 inline constexpr const char *kTroubleshootingSubsection = "Troubleshooting";
@@ -68,10 +73,15 @@ inline constexpr const char *kColumnHeaderSizeHeading = "Size";
 inline constexpr const char *kAccentHeading = "Accent";
 inline constexpr const char *kAlbumArtSizeHeading = "Size";
 inline constexpr const char *kStyleHeading = "Style";
+// The kinds' own styles under it (display-profiles design A.5): Core/KindStyle.h's kindTitle words, the same in the
+// Display Style menu's first line. Their items are KindStyle.h's kindPopupItemTitle.
+inline constexpr const char *kLinkedStyleHeading = "Linked playlists";
+inline constexpr const char *kSearchStyleHeading = "Search view";
 inline constexpr const char *kRowsHeading = "Rows";
 inline constexpr const char *kGridHeading = "Grid";
 inline constexpr const char *kRowSizeHeading = "Row size";
 inline constexpr const char *kQueueColumnHeading = "Queue column";
+inline constexpr const char *kLinkClickHeading = "Click on a linked tag";
 inline constexpr const char *kOpenFromFinderHeading = "Open from Finder";
 
 // Checkbox titles
@@ -107,11 +117,15 @@ inline constexpr const char *kCoverCacheHint =
     "shown. If you clear this while the volume is away, covers stay on placeholders until it's back.";
 inline constexpr const char *kDisplayStyleHint =
     "Settings the chosen style doesn't use are dimmed. A panel whose layout line sets jl_style keeps its own style.";
+inline constexpr const char *kKindStyleHint = "Linked playlists are the ones Playlist Organizer links to Traktor or TIDAL.";
 inline constexpr const char *kGlassBackgroundHint = "Adds translucency and soft highlights to the column header, selections and covers.";
 inline constexpr const char *kAlbumColorsHint =
     "Tints each album with a color from its cover. Needs album art shown. Turning it on reloads the covers once.";
 inline constexpr const char *kKeepPlayingNote =
     "Prevents library browsing (ReFacets) from changing which playlist continues playing when the current track ends";
+inline constexpr const char *kLinkClickHint =
+    "⌥-click does the other. Editing needs the track to be the only one selected. Links work with Browsing on and a "
+    "Search panel in the layout.";
 inline constexpr const char *kLibrarySortNote =
     "Re-sorts the ReFacets selection each time it changes, so the order survives switching artists";
 inline constexpr const char *kDragToFinderMoveWarning =
@@ -120,6 +134,17 @@ inline constexpr const char *kLayoutLinesNote =
     "A panel with this line always shows the playlist chosen here, whichever playlist is active.";
 inline constexpr const char *kCustomColumnsHint =
     "Columns added here appear in the column header's right-click menu, under Custom.";
+// The Columns page (K3)
+inline constexpr const char *kColumnsPageCustomHint =
+    "Columns added here appear in both lists below, and under Custom in the column header's right-click menu.";
+inline constexpr const char *kListColumnsHint = "Drag to reorder. Widths are set in the column header of a panel.";
+inline constexpr const char *kRowsColumnsHint =
+    "Drag to reorder. A narrow panel shows fewer, keeping the last ones of this list.";
+inline constexpr const char *kColumnsUnavailable =
+    "These columns can't be read or saved now, so they can't be changed here. The console says why.";
+inline constexpr const char *kAlwaysShown = "Always shown";
+inline constexpr const char *kAutoWidth = "Auto";
+inline constexpr const char *kRowsWidthTooltip = "20 to 400 points. Duration alone is as wide as its text.";
 
 // Button titles
 inline constexpr const char *kClearButton = "Clear";
@@ -350,6 +375,7 @@ inline constexpr const char *kGroupHeaderSpacingItems[] = {"Compact", "Normal", 
 inline constexpr const char *kAlbumSpacingItems[] = {"Close", "One row", "Two rows", "Inset"};
 inline constexpr const char *kAccentItems[] = {"None", "Tinted"};
 inline constexpr const char *kQueueColumnItems[] = {"Brackets [1]", "Accent color"};
+inline constexpr const char *kLinkClickItems[] = {"Opens it in the Browser", "Edits the tag"};
 inline constexpr const char *kFinderOpenItems[] = {"Replace active playlist", "Append to active playlist",
                                                    "Send to named playlist"};
 
@@ -362,7 +388,9 @@ struct PrefsTextEntry {
 
 inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kPageTitle", kPageTitle, false},
+    {"kBehaviorPageTitle", kBehaviorPageTitle, false},
     {"kCustomColumnsPageTitle", kCustomColumnsPageTitle, false},
+    {"kColumnsPageTitle", kColumnsPageTitle, false},
     {"kGroupingCard", kGroupingCard, false},
     {"kAlbumArtCard", kAlbumArtCard, false},
     {"kDisplayStyleCard", kDisplayStyleCard, false},
@@ -370,10 +398,13 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kBehaviorCard", kBehaviorCard, false},
     {"kLayoutLinesCard", kLayoutLinesCard, false},
     {"kCustomColumnsCard", kCustomColumnsCard, false},
+    {"kListColumnsCard", kListColumnsCard, false},
+    {"kRowsColumnsCard", kRowsColumnsCard, false},
     {"kGroupHeadersSubsection", kGroupHeadersSubsection, false},
     {"kColumnHeaderSubsection", kColumnHeaderSubsection, false},
     {"kPanelSubsection", kPanelSubsection, false},
     {"kPlaybackSubsection", kPlaybackSubsection, false},
+    {"kClicksSubsection", kClicksSubsection, false},
     {"kLibrarySubsection", kLibrarySubsection, false},
     {"kFinderSubsection", kFinderSubsection, false},
     {"kTroubleshootingSubsection", kTroubleshootingSubsection, false},
@@ -387,10 +418,13 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kAccentHeading", kAccentHeading, false},
     {"kAlbumArtSizeHeading", kAlbumArtSizeHeading, false},
     {"kStyleHeading", kStyleHeading, false},
+    {"kLinkedStyleHeading", kLinkedStyleHeading, false},
+    {"kSearchStyleHeading", kSearchStyleHeading, false},
     {"kRowsHeading", kRowsHeading, false},
     {"kGridHeading", kGridHeading, false},
     {"kRowSizeHeading", kRowSizeHeading, false},
     {"kQueueColumnHeading", kQueueColumnHeading, false},
+    {"kLinkClickHeading", kLinkClickHeading, false},
     {"kOpenFromFinderHeading", kOpenFromFinderHeading, false},
     {"kShowFirstSubgroupCheckbox", kShowFirstSubgroupCheckbox, false},
     {"kHideSingleSubgroupCheckbox", kHideSingleSubgroupCheckbox, false},
@@ -415,13 +449,22 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kCoverCacheFormat", kCoverCacheFormat, false},
     {"kCoverCacheHint", kCoverCacheHint, false},
     {"kDisplayStyleHint", kDisplayStyleHint, false},
+    {"kKindStyleHint", kKindStyleHint, false},
     {"kGlassBackgroundHint", kGlassBackgroundHint, false},
     {"kAlbumColorsHint", kAlbumColorsHint, false},
     {"kKeepPlayingNote", kKeepPlayingNote, false},
+    {"kLinkClickHint", kLinkClickHint, false},
     {"kLibrarySortNote", kLibrarySortNote, false},
     {"kDragToFinderMoveWarning", kDragToFinderMoveWarning, false},
     {"kLayoutLinesNote", kLayoutLinesNote, false},
     {"kCustomColumnsHint", kCustomColumnsHint, false},
+    {"kColumnsPageCustomHint", kColumnsPageCustomHint, false},
+    {"kListColumnsHint", kListColumnsHint, false},
+    {"kRowsColumnsHint", kRowsColumnsHint, false},
+    {"kColumnsUnavailable", kColumnsUnavailable, false},
+    {"kAlwaysShown", kAlwaysShown, false},
+    {"kAutoWidth", kAutoWidth, false},
+    {"kRowsWidthTooltip", kRowsWidthTooltip, false},
     {"kClearButton", kClearButton, false},
     {"kCopyLineButton", kCopyLineButton, false},
     {"kPatternSyntaxTopic", kPatternSyntaxTopic, false},
@@ -510,6 +553,7 @@ inline constexpr PrefsItemList kPrefsItemLists[] = {
     {"kAlbumSpacingItems", kAlbumSpacingItems, std::size(kAlbumSpacingItems)},
     {"kAccentItems", kAccentItems, std::size(kAccentItems)},
     {"kQueueColumnItems", kQueueColumnItems, std::size(kQueueColumnItems)},
+    {"kLinkClickItems", kLinkClickItems, std::size(kLinkClickItems)},
     {"kFinderOpenItems", kFinderOpenItems, std::size(kFinderOpenItems)},
 };
 

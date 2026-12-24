@@ -28,6 +28,8 @@ Elsewhere:
 | `UI/SimPlaylistView+Styles.h` | no | The view's style state (a class extension, Grid's as one `GridViewState` struct) and each style's entry points (a category per style) |
 | `UI/SimPlaylistView+Rows.mm`, `UI/SimPlaylistView+Grid.mm` | no | Rows' and Grid's draws, art plans, art marks; Grid's geometry, viewport, input and drops |
 | `UI/SimPlaylistView+ListParts.h`, `UI/SimPlaylistViewDrawing.h` | no | List's private methods the style files reuse (declarations only), and copies of the file-static drawing helpers they need |
+| `UI/SimPlaylistView+Links.{h,mm}` | no | The Artist and Album links in List and Rows, none in Grid (unified-search S43, K6); what the Rows file draws of them it asks from here |
+| `UI/SimPlaylistView+Edit.{h,mm}` | no | In-place tag editing (S47) in List and Rows, none in Grid. Rows' title and artist lines are texts of their own beside its columns: `BrowserLinks::kTitleLinePlace` and `kArtistLinePlace`, placed by `rows_cellForIndex:place:text:` |
 | `UI/SimPlaylistStyleMenu.{h,mm}` | no | The Display Style submenu and the standalone menu; the menus' delegate, which drives the preview |
 | `UI/SimPlaylistController+Styles.{h,mm}` | header no, .mm yes | The menu's host: the preview steps, the pin, the commit's key writes |
 | `Integration/SimPlaylistSettingsLoader.mm` | yes | Reads the three keys; `storeDisplayStyleKeyWrite`, the one key mapping the menu and Preferences write through |
@@ -66,7 +68,7 @@ anchor and re-bases it for a style change (below). `applySettings:classes:anchor
 Grid, D173) and lays the column header out (shown iff `showsHeader(host) && styleShowsColumnHeader(style)`) while the view
 still has its old rows, then hands the view the styled settings, then `endSettingsChange`: `push(*m_raw)`, the derive,
 `applyDisplayLayout`, the anchor applied. No `redetectKeeping`, no duration walk, no read of a track, no cache cleared.
-List's column-value cache is kept; Rows' text has its own cache (`rowsTextCache`).
+List's column-value cache is kept; Rows' text, its columns' values included, has its own cache (`rowsTextCache`).
 
 ## What each style does
 
@@ -76,7 +78,7 @@ List's column-value cache is kept; Rows' text has its own cache (`rowsTextCache`
 | Column header, group column | shown | hidden | hidden |
 | Hit testing | y; the group column by x | List's code, with no group column | `hitTest(x, y)`: a detected tile, the open group's header, an open track, or nothing |
 | Covers | the group column | the group's cover in a cell left of every track row (x 6), detected groups only | one per tile; an estimated tile is an outline with nothing looked up |
-| Text | the user's columns | title over artist (`rowsTextForIndex:`), length right-aligned; ungrouped text from x 8 | a two-line caption: the group header with its duration and badge. The open group's rows are List's rows with the user's columns |
+| Text | the user's columns | title over artist, then Rows' own columns in a band that ends 8 pt from the right edge ("Rows' columns" below); ungrouped text from x 8 | a two-line caption: the group header with its duration and badge. The open group's rows are List's rows with the user's columns |
 | Group header | as before | light: header text, duration and badge, a one-device-pixel rule above (none at the document's top). None: no header rows | caption under each tile; the open group's header row |
 | Selection | by index | by index, fills from x 0 | by index; a 3 pt accent ring round the cover when all of the group is selected, 1 pt when part is |
 | Echo (W17, D225) | the playing row's fill at half its alpha, "▷ " before the first column's text | the same from x 0, "▷ " before the title | an outlined play badge on the group's cover; the open group's rows as List's |
@@ -86,6 +88,22 @@ List's column-value cache is kept; Rows' text has its own cache (`rowsTextCache`
 | Drop | ±32-row boundary scan | the same, bar from x 0 | in a gap: before the next group (a vertical caret); in the open list: List's boundary (a bar); past the last tile: the end |
 | Ungrouped playlist | as before | no cells, text from x 8 | every track as a List row, no tiles |
 | Detection window | `rowHeight` | Rows' `rowHeight` | `windowPointsPerTrack` (below) |
+
+### Rows' columns
+
+Rows has a column set of its own (unified-search S44, K3): `rows_columns`, beside List's `columns`, over the same catalogue of
+custom columns. With nothing stored it is Duration alone, worked out and not written, and Rows draws as it did before K3.
+
+- **The band** (`Core/RowsBand.h`, pure, `RowsBandTests`): the built-in Duration alone is sized to each row's text. Any
+  other set has a slot of the stored width per column, 20 to 400 pt and 12 pt apart, the same on every row. In a narrow
+  panel columns go from the left until the text has 160 pt; the last one shrinks to 40 pt before it goes too. Duration
+  alone never does.
+- **The text** comes whole from `rowsTextForIndex:`: title, artist, then a value per column. A built-in column's "?" is
+  blank here (`ColumnDefinition`), where List draws "–".
+- **When it's read:** a panel loads the set as its style becomes Rows, before the view takes the settings, and a
+  `SimPlaylistColumnsChangedNotification` that names one set reloads that set only. A style preview only reads it.
+- **Links:** a column that shows only `%artist%` or `%album%` is a link in Rows too, where its text is.
+- **Preferences:** the Columns page (`UI/SimPlaylistColumnsPage`) edits both lists; Rows has no header to edit them from.
 
 The look values (cell and text positions, the caption's font, the ring, the play badge) are provisional until the hands-on
 look (D168, D189, D193).
@@ -123,7 +141,7 @@ This is what `SimPlaylistView.mm` holds against c624231 (91 lines added, none re
 | `keyDown:` | — | guard: arrows, Page, Home, End, Cmd+Down, Cmd+Up, Escape; with no groups, none of them |
 | `invalidateDropIndicatorAtRow:`, `dropRowForInfo:` | — | `grid_invalidateDropIndicatorAtRow:`, `grid_dropRowForInfo:` (`GridLayout::dropTarget`) |
 | probe only: `probeRowsInRect:first:last:`, `probeEstimatedGroupInView`, `probeEachArtRectInView:` | `probeEachArtRectInView:` | all three |
-| probe only, new | `probeDisplayStyle`, `probeShownRectOfDrawnArt:` | `probeGridColumns`, `probeGridTileRect:`, `probeGridArtWanted:visible:bytes:`, `probeGridToggleGroupAt:`, `probeGridOpenStart`, `probeGridGroupStartBeside:` |
+| probe only, new | `probeDisplayStyle`, `probeShownRectOfDrawnArt:`, `probeRowsColumnsDrawn` (K3) | `probeGridColumns`, `probeGridTileRect:`, `probeGridArtWanted:visible:bytes:`, `probeGridToggleGroupAt:`, `probeGridOpenStart`, `probeGridGroupStartBeside:` |
 
 Where the code differs from the design's table (p6-design §2.2):
 
@@ -377,8 +395,8 @@ From the batches:
 - **The look values** of Rows (cell, text positions, header) and Grid (caption, ring, badge, focus ring) wait for the
   hands-on look (D168, D189, D193).
 - **Index 0 is not a drop boundary on its own** in Grid, unchanged (D194).
-- **Rows' formatting path** (`%title%`, `[%artist%]`, `[%length%]` in the columns controller) has no unit test: it needs the
-  SDK (D189).
+- **Rows' formatting path** (`%title%`, `[%artist%]` and the columns' patterns in the columns controller) has no unit test: it
+  needs the SDK (D189). What a column's text becomes (`-rowsDisplayValue:`) is tested in `ColumnDefinitionTests`.
 - **`GridLayoutTests`' O(1) counter** counts group-start reads only (D193).
 - **A readout note** (D196): in the cold timing trial, `draw_r5` has no item for the seed after the correction; not
   investigated, readout only.

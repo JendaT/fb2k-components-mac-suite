@@ -17,6 +17,8 @@ static const char *keyForMigrationSlot(ColumnMigrationSlot slot) {
         case ColumnMigrationSlotVisible: return simplaylist_config::kColumns;
         case ColumnMigrationSlotCatalogueCorrupt: return simplaylist_config::kCustomColumnsCorrupt;
         case ColumnMigrationSlotVisibleCorrupt: return simplaylist_config::kColumnsCorrupt;
+        case ColumnMigrationSlotRows: return simplaylist_config::kRowsColumns;
+        case ColumnMigrationSlotRowsCorrupt: return simplaylist_config::kRowsColumnsCorrupt;
     }
 }
 
@@ -123,25 +125,33 @@ static NSArray<ColumnDefinition *> *defaultVisibleColumns() {
 
 #pragma mark - Visible layout
 
-+ (void)persistVisibleColumns:(NSArray<ColumnDefinition *> *)columns
-                       reason:(const char *)reason {
-    const ColumnMigrationOutcome outcome = [ColumnMigration saveLayout:columns withIO:columnStoreIO()];
++ (BOOL)persistColumns:(NSArray<ColumnDefinition *> *)columns
+                 ofSet:(ColumnSet)set
+                reason:(const char *)reason {
+    const ColumnMigrationOutcome outcome = [ColumnMigration saveLayout:columns ofSet:set withIO:columnStoreIO()];
     if (outcome != ColumnMigrationSaved) {
-        FB2K_console_formatter() << "[SimPlaylist] Column layout not saved (" << reason << "): "
-                                 << [ColumnMigration describeOutcome:outcome];
+        FB2K_console_formatter() << "[SimPlaylist] " << (set == ColumnSetRows ? "Rows column" : "Column")
+                                 << " layout not saved (" << reason << "): " << [ColumnMigration describeOutcome:outcome];
+        return NO;
     }
+    return YES;
 }
 
-+ (ColumnLayoutLoad *)loadVisibleColumns {
++ (ColumnLayoutLoad *)loadColumnsOfSet:(ColumnSet)set readOnly:(BOOL)readOnly {
     ensureColumnIdsMigrated();
 
     BOOL sdkComplete = YES;
     NSArray<ColumnDefinition *> *sdk = [self columnsFromSDKProvidersComplete:&sdkComplete];
-    ColumnLayoutLoad *load = [ColumnMigration loadLayoutWithIO:columnStoreIO()
-                                                      builtins:[self availableColumnTemplates]
-                                                           sdk:(sdkComplete ? sdk : nil)
-                                                      defaults:defaultVisibleColumns()];
-    logDocumentState(load.visibleState, "column layout", simplaylist_config::kColumnsCorrupt);
+    const BOOL rows = set == ColumnSetRows;
+    ColumnLayoutLoad *load = [ColumnMigration loadLayout:set
+                                                  withIO:columnStoreIO()
+                                                builtins:[self availableColumnTemplates]
+                                                     sdk:(sdkComplete ? sdk : nil)
+                                                defaults:(rows ? [self defaultRowsColumns] : defaultVisibleColumns())
+                                                readOnly:readOnly];
+    if (readOnly) return load;
+    logDocumentState(load.visibleState, rows ? "Rows column layout" : "column layout",
+                     rows ? simplaylist_config::kRowsColumnsCorrupt : simplaylist_config::kColumnsCorrupt);
     logDocumentState(load.catalogueState, "custom column list", simplaylist_config::kCustomColumnsCorrupt);
     return load;
 }

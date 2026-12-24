@@ -199,7 +199,7 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
 | Browsing | The role's playlist | Band | The panel asks for it (ensure, PanelOpen) |
 |---|---|---|---|
 | not known yet (before the router's start hop) | - | empty | no |
-| off | - | "Browsing isn't available yet", no button, while Browsing is hidden (D250, P9-D4); "Browsing is off" [Turn On…] once it is offered again | no: nothing is read or made (D226) |
+| off | - | "Browsing is off" [Turn On…], which opens Preferences' Behavior page at "Browsing and Search" (since U2-2, a page of its own since S47; 2.0, where Browsing was hidden, said "Browsing isn't available yet" with no button, D250, P9-D4) | no: nothing is read or made (D226) |
 | on | found | "Browser" or "Now Playing", with the label of the list it holds (K18); for Now Playing while it plays "Playing from" and the label, plain "Now Playing" with none (W17, D224); [Save] while it has tracks | no |
 | on | none, no owner ever recorded | empty, while it's made | yes, one hop later (K17) |
 | on | none, its owner recorded and gone | "Browser was removed" or "Now Playing was removed" [Create] | no: a panel open never makes it again (D211) |
@@ -211,7 +211,7 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
 - **What it reads.** In mode 0 only the router's cached mode. In mode 1 the router's `find` (every playlist's role property;
   it may write the owner record, as the router's own refresh would), and for the band one origin read, its count, and its
   order hash over the list when the count matches.
-- **The buttons.** [Turn On…] opens Preferences at SimPlaylist's page (`ui_control::show_preferences`), only while
+- **The buttons.** [Turn On…] opens Preferences at the Behavior page (`SimPlaylistShowBehaviorPage`), only while
   Browsing is offered (none while it is hidden, D250). [Create] calls
   `ensure(UserAsked)`, which makes the role's playlist at the end whatever was recorded. [Save] (W17) copies the playlist
   into a new one at the end, named after the label the band shows, or "Browser copy" or "Now Playing copy" with none
@@ -224,16 +224,78 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
   has (the same generation, its count), and holds the same track at that item. Read where the playing row is read and on a
   flush naming another playlist; with Browsing off nothing is read.
 - **The switch.** `jl.browsing.enabled` (renamed in P9-1, N16; the old key a tester's profile may hold is never read).
-  Browsing is built but hidden (D250): `kBrowsingOffered` (`Core/BrowsingOffered.h`) is false, so the router reads the
-  switch as a probe's value when there is one and as 0 otherwise (`Core/BrowsingPrefs.h`, `effectiveBrowsingMode`;
-  `browsingModeRead` in `Integration/PlayRouterService.mm`), never from the store. Preferences has no Browsing box (P9-D3);
-  its rules (checked at 1 only, a click writes 1 or 0) and the two role layout lines stay in `BrowsingPrefs.h` for the card
-  Browsing comes back with (unified search). Show in Browser and Option+Return's Show close by themselves, as both ask
-  `browsingOn()`.
+  2.0 hid Browsing (D250). Since U2-2 it is offered (`kBrowsingOffered` true in `Core/BrowsingOffered.h`): the router reads
+  the switch from the store unless a probe pins it (`Core/BrowsingPrefs.h`, `effectiveBrowsingMode`; `browsingModeRead` in
+  `Integration/PlayRouterService.mm`). The Behavior page's "Browsing and Search" card and jl_search's prompt write it through
+  `storeBrowsingMode` (checked at 1 only, a click writes 1 or 0). Show in Browser and Option+Return's Show ask
+  `browsingOn()`, and since S21 also need a Browser panel in view.
 
 Untested in the app: nothing was launched; the probe's role panels verdict (Browsing off, and the role steps 1, 0, 1) and
 the roles trial's part 2 and launch 3 check what the panels show ("Role panels" and "Roles" in OPEN_PATH_PROBE.md), and
-`--browsing-hidden` that a stored switch at 1 doesn't turn Browsing on ("Browsing hidden" there).
+`--browsing-hidden` that the old key at 1 doesn't turn Browsing on ("Browsing hidden" there).
+
+### The search element (jl_search, U2)
+
+`jl_search` is a second element (GUID `{27278802-A1B0-41B6-92EA-49B477F2474A}`, name "Search"; unified-search design
+2.1-2.6, S34, S35): a search field, a strip with a line per source, and below them an embedded SimPlaylist panel bound to
+`role:browser`. Its root has no intrinsic size and hugs at 1, so it never sizes the host's slot (S19). Untested in the app.
+
+| Key | Values | What it does |
+|---|---|---|
+| `jl_browser` | `embedded` (default), `none` | `none`: no embedded panel; a Show then needs a Browser panel elsewhere, and says so with [Copy Browser Panel Line] |
+| `jl_chrome` | `full`, `minimal`, `none` | Passed to the embedded Browser, at most `minimal` (its band stays); `none` also drops the strip's separator |
+| `jl_style`, `jl_host`, `jl_slot` | as a panel's | Passed to the embedded Browser |
+| `jl_bind` | - | Ignored: the embedded Browser is always `role:browser` |
+
+- **Return with Browsing off**: the strip asks first (design 3.2) with [Not Now] [Turn On Browsing]; nothing is resolved or
+  written until the button, which writes `jl.browsing.enabled` alone and then runs the same Return.
+- **Cmd+Shift+F** (U2-3's Cmd+F rule, moved by design S37): in a window with a SimPlaylist panel or a `jl_search`,
+  whatever has the focus, a `jl_search` visible in the window (in it, the window visible, nothing on the way up hidden, so
+  not on a hidden shell page, and not collapsed to no size) gets the focus in its field with the text selected. With
+  none, SimPlaylist posts `JLSearchPageRequest` (`shared/jl_search_page.h`, the object the window), which the shell
+  answers by showing its `jl_search` page, and tries again on the next run-loop turn; still none, foobar2000's search item
+  runs (`UI/SimPlaylistMenuSearch.h`, `Integration/SearchPageShortcut.h`).
+- **Cmd+F** (H4, S37): finds in the panel's own playlist, the embedded Browser included (`UI/SimPlaylistController+Find.h`).
+  In the element's field it selects the field's text.
+- **Show in Browser** (S21): offered, and Option+Return shows, only while some Browser panel is visible in the process: a
+  role:browser panel or an embedded one, in a visible window, not hidden and not collapsed to no size.
+- **Backspace in a Browser panel** (S43): goes back to the results of the `jl_search` whose Show the Browser still holds:
+  the embedded Browser's own element, or for any other Browser panel the one in its window. On a hidden shell page the
+  element is reached as Cmd+Shift+F reaches it: SimPlaylist posts `JLSearchPageRequest` and tries once more on the next
+  run-loop turn; not shown then, nothing happens. The page has to stay in the window while hidden, as it does now.
+- **Panel lines**: the Behavior page's "Browsing and Search" card copies `jl_search`, `simplaylist jl_bind=role:browser`,
+  `simplaylist jl_bind=role:nowplaying` and, since B1, `jl_fileinfo`.
+- **In JL Shell** (design S36, D501, D503; branch `dev/shell-search`, not released): the Playlist page's third choice,
+  "SimPlaylist with Browser" (`playlist_element=jl_search`; called "with Search" before S38), keeps SimPlaylist as the
+  Playlist page and adds a Browser page after it. The shell opens on its first page and doesn't remember the selected
+  one, hence Browser second. While the Playlist page shows, the Browser page is hidden: Cmd+Shift+F asks the shell to
+  show it, and Show in Browser isn't offered, unless another Browser panel is in view. With Browsing on, activating the
+  Browser playlist (in Playlist Organizer, say) shows the Browser page, and activating another while it shows goes to
+  the Playlist page.
+
+### The File Info element (jl_fileinfo, B1)
+
+`jl_fileinfo` is a third element (GUID `{4B18CCBD-9078-458B-8622-AC21AD27B8D6}`, final; name "File Info", which the shell
+uses as its tab title; display-profiles design B.1-B.5): every tag, the technical info and the location of one track, in a
+selectable text view with a top row (caption, Copy All, Show in Finder). `Integration/FileInfoElement.mm` matches the exact
+name only; `UI/JLFileInfoController.h` is the controller, `UI/JLFileInfoView.h` the SDK-free view,
+`Core/FileInfoModel.h` the SDK-free model, `Integration/FileInfoReader.h` the reads and callbacks. Its root has no
+intrinsic size and hugs at 1. Untested in the app.
+
+| Key | Values | What it does |
+|---|---|---|
+| `jl_host` | `shell` | As a panel's: no fill of its own, the shell's card shows through (Reduce transparency fills) |
+| `jl_chrome` | `none` | Hides the top row; the context menu keeps every action |
+| others | - | Ignored |
+
+- **Which track** (B.2): the active playlist's focus track when selected, else the first selected, else the playing track.
+  It reads the selection through `ui_selection_callback` with `flag_no_now_playing`, never acquires a holder, and never
+  sets the selection.
+- **Cost when absent**: none. The factory is registered; the four callbacks (selection, the active playlist's focus and
+  switch, a new track or a stop, metadb changes) exist only from a panel's `loadView` to its release or `on_quit`
+  (`fileInfoQuit`), and nothing reads or writes a key but `glass_background` and `display_size` while a panel exists.
+- **Hidden** (B.6): a hidden view (a shell tab not selected, `isHiddenOrHasHiddenAncestor`, or no window) only marks
+  itself; `viewDidUnhide` and `viewDidMoveToWindow` run the pass. The shell needs nothing more than hiding its tab views.
 
 ## A typed jl_host=shell in a classic layout
 

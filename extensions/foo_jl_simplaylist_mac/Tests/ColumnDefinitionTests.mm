@@ -687,6 +687,72 @@ int main(void) {
         }
     }
     {
+        g_context = "chooser-items-of-a-set";
+        NSArray<ColumnDefinition *> *components = @[withId(@"sdk.A", col(@"Rating", @"%rating%", 60))];
+        NSArray<ColumnDefinition *> *custom = @[withId(@"custom.m", col(@"Mine", @"%mine%", 60))];
+        NSArray<ColumnDefinition *> *list = [ColumnDefinition chooserItemsOfSet:ColumnSetList components:components custom:custom];
+        NSArray<ColumnDefinition *> *rows = [ColumnDefinition chooserItemsOfSet:ColumnSetRows components:components custom:custom];
+        NSArray<NSString *> *builtins = [[ColumnDefinition availableColumnTemplates] valueForKey:@"identifier"];
+        checkArray([list valueForKey:@"identifier"], [builtins arrayByAddingObjectsFromArray:@[@"sdk.A", @"custom.m"]],
+                   "List: built in, components', custom");
+        NSArray<NSString *> *always = [[ColumnDefinition rowsAlwaysShownColumns] valueForKey:@"identifier"];
+        checkArray(always, (@[@"builtin.playing", @"builtin.title", @"builtin.artist"]), "what Rows always shows");
+        NSMutableArray<NSString *> *rest = [[list valueForKey:@"identifier"] mutableCopy];
+        [rest removeObjectsInArray:always];
+        checkArray([rows valueForKey:@"identifier"], rest, "Rows: the same without those");
+        const auto lengthIn = [](NSArray<ColumnDefinition *> *items) -> NSString * {
+            for (ColumnDefinition *item in items) {
+                if ([item.identifier isEqualToString:@"builtin.duration"]) return item.pattern;
+            }
+            return nil;
+        };
+        CHECK([lengthIn(list) isEqualToString:@"%length%"], "List's Duration");
+        CHECK([lengthIn(rows) isEqualToString:[ColumnDefinition defaultRowsColumns][0].pattern], "Rows' is its default's");
+    }
+    {
+        g_context = "a chooser's choice";
+        ColumnDefinition *title = withId(@"builtin.title", col(@"Title", @"%title%", 100));
+        ColumnDefinition *away = withId(@"sdk.AAAA", col(@"Away", @"%away%", 100));
+        away.hidden = YES;
+        ColumnDefinition *codec = withId(@"builtin.codec", col(@"Codec", @"%codec%", 60));
+        codec.storedFields = @{@"later": @1};
+        ColumnDefinition *shownCodec = withId(@"builtin.codec", col(@"Codec", @"%codec%", 99));
+        NSArray<ColumnDefinition *> *items = @[withId(@"builtin.title", col(@"Title", @"%title%", 250)), codec];
+        NSArray<ColumnDefinition *> *layout = @[title, away];
+        NSArray<ColumnDefinition *> *added = [ColumnDefinition layout:layout togglingItem:codec allItems:items ofSet:ColumnSetList];
+        checkArray(namesOf(added), (@[@"Title", @"Away", @"Codec"]), "on: after the others, the hidden too");
+        CHECK(added[0] == title && added[2] != codec && added[2].storedFields == nil && codec.storedFields != nil,
+              "a copy without the catalogue's later fields, the rest as they are");
+        NSArray<ColumnDefinition *> *both = @[title, away, shownCodec];
+        for (ColumnDefinition *item in @[codec, shownCodec]) {
+            checkArray(([ColumnDefinition layout:both togglingItem:item allItems:items ofSet:ColumnSetList]), (@[title, away]),
+                       "off: by the chooser's item or by the shown column itself");
+        }
+        CHECK([ColumnDefinition layout:layout togglingItem:items[0] allItems:items ofSet:ColumnSetList] == nil,
+              "List's last shown column stays, whatever is hidden beside it");
+        checkArray(([ColumnDefinition layout:@[codec, away] togglingItem:codec allItems:items ofSet:ColumnSetRows]), @[away],
+                   "Rows' last goes");
+    }
+    {
+        g_context = "a column read again";
+        ColumnDefinition *noId = col(@"Date", @"%date%", 80), *sameName = col(@"Date", @"[%date%]", 80);
+        ColumnDefinition *dated = withId(@"custom.d", col(@"Date", @"%date%", 80));
+        NSArray<ColumnDefinition *> *now = @[sameName, dated, col(@"Date", @"%date%", 30)];
+        CHECK_EQ([ColumnDefinition indexOfColumn:noId inColumns:now], 2, "no id: its name and pattern, in one with none either");
+        CHECK_EQ([ColumnDefinition indexOfColumn:noId inColumns:(@[sameName, dated])], 1, "or, with none left, one given an id since");
+        CHECK_EQ([ColumnDefinition indexOfColumn:withId(@"custom.d", col(@"Renamed", @"x", 1)) inColumns:now], 1, "by its id");
+        CHECK_EQ([ColumnDefinition indexOfColumn:withId(@"custom.e", col(@"Date", @"%date%", 80)) inColumns:now], NSNotFound,
+                 "an id that's gone isn't found by name");
+    }
+    {
+        g_context = "Rows sized to its text";
+        ColumnDefinition *length = [ColumnDefinition defaultRowsColumns][0];
+        CHECK([ColumnDefinition rowsSizesToText:@[length]], "Duration alone");
+        CHECK(![ColumnDefinition rowsSizesToText:@[]], "not with none");
+        CHECK(!([ColumnDefinition rowsSizesToText:@[length, length]]), "nor two");
+        CHECK(![ColumnDefinition rowsSizesToText:@[withId(@"builtin.codec", col(@"Codec", @"%codec%", 60))]], "nor another");
+    }
+    {
         g_context = "chooser-hidden";
         ColumnDefinition *gone = withId(@"sdk.AAAA", col(@"Rating", @"%rating%", 60));
         gone.hidden = YES;
@@ -806,6 +872,7 @@ int main(void) {
             @"Title": @"builtin.title",
             @"Title / track artist": @"builtin.title_track_artist",
             @"Date": @"builtin.date",
+            @"Genre": @"builtin.genre",
             @"Duration": @"builtin.duration",
             @"Codec": @"builtin.codec",
             @"Bitrate": @"builtin.bitrate",
@@ -824,6 +891,16 @@ int main(void) {
             CHECK([t.identifier isEqualToString:ids[t.name]], t.name.UTF8String);
         }
         CHECK_EQ([NSSet setWithArray:ids.allValues].count, ids.count, "ids are unique");
+
+        for (ColumnDefinition *t in templates) {
+            if (![t.name isEqualToString:@"Genre"]) continue;
+            CHECK([t.pattern isEqualToString:@"%genre%"] && t.presentation == ColumnPresentationCredit, "Genre, as Album is drawn");
+        }
+        for (ColumnDefinition *t in templates) {
+            if ([t.name isEqualToString:@"Key"]) {
+                CHECK([t.pattern isEqualToString:@"$if2(%INITIAL KEY%,%INITIALKEY%)"], "a key under either name, ID3's first");
+            }
+        }
 
         for (ColumnDefinition *t in templates) {
             CHECK_EQ(t.kind, [t.name isEqualToString:@"Queue #"] ? ColumnKindQueuePosition : ColumnKindTitleFormat,
@@ -1009,6 +1086,36 @@ int main(void) {
         CHECK_FLOAT_EQ(other.width, 480, "the other stretch column takes 400 of 500");
     }
 
+    {
+        g_context = "rows-display-values";
+        // Blank where List has "–" or "?", and only for a built-in column's whole text.
+        for (ColumnDefinition *column in [ColumnDefinition availableColumnTemplates]) {
+            CHECK([[column rowsDisplayValue:@"?"] isEqual:@""], column.name.UTF8String);
+            CHECK(![[column displayValue:@"?"] isEqual:@""], "List draws something");
+            CHECK([[column rowsDisplayValue:@"??"] isEqual:@"??"] && [[column rowsDisplayValue:@""] isEqual:@""], "exactly that");
+        }
+        ColumnDefinition *custom = col(@"Mine", @"%mine%", 100);
+        for (NSString *identifier in @[@"custom.a", @"sdk.AAAA", @"legacy.Mine"]) {
+            custom.identifier = identifier;
+            CHECK([[custom rowsDisplayValue:@"?"] isEqual:@"?"], "another column shows what its pattern gives");
+        }
+        custom.identifier = nil;
+        CHECK([[custom rowsDisplayValue:@"?"] isEqual:@"?"], "and so does one with no id");
+        custom.identifier = @"builtin.samplerate";
+        CHECK([[custom rowsDisplayValue:@"44100 Hz"] isEqual:@"44.1 kHz"], "anything else is List's value");
+    }
+    {
+        g_context = "rows-default-columns";
+        NSArray<ColumnDefinition *> *columns = [ColumnDefinition defaultRowsColumns];
+        CHECK_EQ(columns.count, 1, "one");
+        CHECK([columns[0].identifier isEqualToString:@"builtin.duration"], "Duration");
+        CHECK([columns[0].pattern isEqualToString:@"[%length%]"], "which a stream with no length leaves empty");
+        for (ColumnDefinition *column in [ColumnDefinition availableColumnTemplates]) {
+            const BOOL always = [@[@"Playing", @"Title", @"Artist"] containsObject:column.name];
+            CHECK_EQ([ColumnDefinition rowsAlwaysShows:column], always, column.name.UTF8String);
+        }
+        CHECK(![ColumnDefinition rowsAlwaysShows:col(@"Title", @"%title%", 100)], "by id, not by name");
+    }
     {
         g_context = "built-in display values";
         ColumnDefinition *rate = col(@"Sample Rate", @"%samplerate%", 60);

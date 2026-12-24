@@ -8,7 +8,10 @@
 //    playlist, the origin's, only while the playlist holds the list that origin was written with: its count, then, only
 //    when that matches, its order hash over every track (jl_router::holdsList). Empty with no origin, one that records no
 //    list, or another list held (after the Browser's undo or any edit): the band then says plain "Browser" or "Now
-//    Playing", never a label naming a list it no longer holds.
+//    Playing", never a label naming a list it no longer holds. From W18b the hash is skipped when the reads already know
+//    the playlist holds that origin's list (knownHeld: Core/RoleListMemo.h, a list SimPlaylist's router has just written,
+//    or one a hash found held, with no item event since); a hash that finds it held is noted (noteHeld), so the next
+//    check doesn't hash again.
 //  - browserEcho (W17, D225): while Now Playing plays a track it was filled with from the Browser's current Show, the
 //    row a panel showing the Browser marks. For a panel showing playlist shown: the playing item, when the playing
 //    playlist is the router's Now Playing and shown is its Browser (each the role's resolved owner, K15), and
@@ -16,7 +19,8 @@
 //    that item (the same-handle check, which also catches a sorted Now Playing); none otherwise.
 //
 //  Each read comes only when the ones before leave the answer open: with Browsing off nothing but the mode, the echo with
-//  nothing playing nothing more than the playing item's place, the label's order hash only at a matching count.
+//  nothing playing nothing more than the playing item's place, the label's order hash only at a matching count and a list
+//  not known held.
 //  Integration/PlayRouterService.mm gives the SDK's and the router's reads (heldOriginLabel, browserEchoAt);
 //  Tests/RoleReadsTests.cpp a fake that logs them. Reads:
 //    bool browsingOn()                                          the mode as the router last applied it
@@ -25,8 +29,10 @@
 //    std::optional<jl_router::Origin> origin(size_t playlist)   its origin, none without one that reads back
 //    size_t itemCount(size_t playlist)
 //    uint64_t orderHash(size_t playlist)                        jl_router::orderHashAdd over every track's trackKey
+//    bool knownHeld(size_t playlist, const jl_router::Origin &) whether it is known to hold that origin's list, no hash
+//    void noteHeld(size_t playlist, const jl_router::Origin &)  a hash found it held: known from now on, until an edit
 //    bool sameTrack(size_t a, size_t b, size_t item)            the same track at item in both playlists
-//  heldLabel reads only browsingOn, origin, itemCount and orderHash.
+//  heldLabel reads only browsingOn, origin, itemCount, knownHeld and orderHash, and calls noteHeld.
 //
 //  Pure C++, as the router's core. Hidden visibility, as that header's body is (D218): nothing here is exported, and an
 //  instantiation with a type of one .mm stays in it.
@@ -52,7 +58,11 @@ std::string heldLabel(Reads &reads, size_t playlist) {
     if (!origin || !origin->hasList) return std::string();
     const size_t count = reads.itemCount(playlist);
     if (count != origin->count) return std::string();
-    return jl_router::holdsList(*origin, count, reads.orderHash(playlist)) ? origin->label : std::string();
+    // W18b: a list known held, with no edit since, needs no hash over every track.
+    if (reads.knownHeld(playlist, *origin)) return origin->label;
+    if (!jl_router::holdsList(*origin, count, reads.orderHash(playlist))) return std::string();
+    reads.noteHeld(playlist, *origin);
+    return origin->label;
 }
 
 template <class Reads>

@@ -14,10 +14,14 @@
 //  existed, a row from x 0 in the playing tint at half its alpha with the title's mark, unlike a plain or the playing row;
 //  a decorator's row icon (p9s-design G1): inked in the 16-point slot just left of the length's gap and nowhere else, in
 //  its own colour or the text's, the title cut where the slot starts, none with decorations off (today's bytes) or for no
-//  or an unknown icon, and none where the row has no room for the slot. Art is at scale 1, as a view with no window has it.
+//  or an unknown icon, and none where the row has no room for the slot; the title's, the artist's and the length's ends
+//  with Duration alone, against fixed numbers (K3); other columns (Core/RowsBandTests.cpp has the geometry's every case):
+//  in the same slots on every row, their fonts and colours, struck through and selected, left out for room, none at all, and
+//  a queue change in one style that the other shows once it's back. Art is at scale 1, as a view with no window has it.
 //  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
@@ -77,6 +81,95 @@ using namespace fixtures;
     NSArray<NSString *> *values = [super playlistView:view rowsTextForIndex:playlistIndex];
     if (!_longTitles) return values;
     return @[[@"" stringByPaddingToLength:200 withString:@"l" startingAtIndex:0], values[1], values[2]];
+}
+@end
+
+// A text that keeps where it was last drawn, to the point: the draw hands the data source's own strings to
+// -drawInRect:withAttributes:.
+@interface DrawnText : NSString
+@property (nonatomic) NSRect drawn;  // NSZeroRect: not drawn
+@property (nonatomic, copy) NSDictionary *attributes;
+@property (nonatomic) NSInteger draws;
+@end
+
+@implementation DrawnText {
+    NSString *_text;
+}
++ (instancetype)text:(NSString *)text {
+    DrawnText *drawn = [[self alloc] init];
+    drawn->_text = [text copy];
+    return drawn;
+}
+- (NSUInteger)length {
+    return _text.length;
+}
+- (unichar)characterAtIndex:(NSUInteger)index {
+    return [_text characterAtIndex:index];
+}
+- (void)drawInRect:(NSRect)rect withAttributes:(NSDictionary<NSAttributedStringKey, id> *)attributes {
+    self.drawn = rect;
+    self.attributes = attributes;
+    self.draws++;
+    [super drawInRect:rect withAttributes:attributes];
+}
+@end
+
+// Title, artist and columnCount texts for each row, DrawnText, kept by playlist index. A column's text is "c<column> r<row>",
+// but nothing in every third row, and where queueColumn says, the queue's: "q<queue>".
+@interface ColumnTextSource : FakeViewDataSource
+@property (nonatomic) NSInteger queueColumn;  // -1 for none
+@property (nonatomic) NSInteger queue;
+@property (nonatomic) BOOL strikes;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSArray<DrawnText *> *> *given;
+@end
+
+@implementation ColumnTextSource
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _queueColumn = -1;
+        _given = [NSMutableDictionary dictionary];
+    }
+    return self;
+}
+- (NSString *)textForRow:(NSInteger)row column:(NSInteger)column {
+    if (column == _queueColumn) return [NSString stringWithFormat:@"q%ld", (long)_queue];
+    return row % 3 == 2 ? @"" : [NSString stringWithFormat:@"c%ld r%ld", (long)column, (long)row];
+}
+- (NSArray<NSString *> *)textsForIndex:(NSInteger)index startingWith:(NSArray<NSString *> *)first {
+    NSMutableArray<DrawnText *> *texts = [NSMutableArray array];
+    for (NSString *text in first) [texts addObject:[DrawnText text:text]];
+    for (NSUInteger i = 0; i < self.columnCount; i++) {
+        [texts addObject:[DrawnText text:[self textForRow:index column:(NSInteger)i]]];
+    }
+    _given[@(index)] = texts;
+    return texts;
+}
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
+    [self.rowsAsked addObject:@(playlistIndex)];
+    return [self textsForIndex:playlistIndex
+                  startingWith:@[[NSString stringWithFormat:@"Title %ld", (long)playlistIndex], @"Artist"]];
+}
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex {
+    [self.valuesAsked addObject:@(playlistIndex)];
+    return [self textsForIndex:playlistIndex startingWith:@[]];
+}
+- (RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForIndex:(NSInteger)playlistIndex {
+    RowDecoration *decoration = [[RowDecoration alloc] init];
+    decoration.strikethrough = _strikes;
+    return decoration;
+}
+@end
+
+// The same texts for every row, DrawnText or not.
+@interface FixedTextSource : FakeViewDataSource
+@property (nonatomic, copy) NSArray<NSString *> *texts;
+@end
+
+@implementation FixedTextSource
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
+    [self.rowsAsked addObject:@(playlistIndex)];
+    return _texts;
 }
 @end
 
@@ -709,6 +802,321 @@ void testNoRoomForTheSlot() {
     CHECK(coverInCell(bitmap, trackRect(host, 0)), "the cover in its cell");
 }
 
+// Where a row's title, artist and length go with Duration alone, today's set: numbers taken from the draw as it was before
+// Rows had columns (20d82b70), so what drew then draws the same now. A title that ends elsewhere moves every row's text.
+void testDurationAloneStaysPut() {
+    struct Row {
+        const char *what;
+        long size;
+        CGFloat width;
+        bool grouped;
+        bool slot;
+        const char *length;
+        CGFloat textLeft, textRight;      // the title's and the artist's; 0, 0: not drawn
+        CGFloat lengthLeft, lengthRight;  // 0, 0: not drawn
+    };
+    const Row rows[] = {
+        {"compact", 0, 400, true, false, "4:32", 48, 353, 365, 392},
+        {"compact, none", 0, 400, true, false, "", 48, 392, 0, 0},
+        {"normal", 1, 400, true, false, "4:32", 56, 351, 363, 392},
+        {"normal, long", 1, 400, true, false, "1:02:03", 56, 331, 343, 392},
+        {"normal, none", 1, 400, true, false, "", 56, 392, 0, 0},
+        {"normal, slot", 1, 400, true, true, "4:32", 56, 335, 363, 392},
+        {"normal, slot, none", 1, 400, true, true, "", 56, 376, 0, 0},
+        {"normal, ungrouped", 1, 400, false, false, "4:32", 8, 351, 363, 392},
+        {"normal, ungrouped, none", 1, 400, false, false, "", 8, 392, 0, 0},
+        {"large", 2, 400, true, false, "4:32", 64, 349, 361, 392},
+        {"large, slot, long", 2, 400, true, true, "1:02:03", 64, 312, 340, 392},
+        {"narrow", 1, 180, true, false, "4:32", 56, 131, 143, 172},
+        {"narrow, slot", 1, 180, true, true, "4:32", 56, 115, 143, 172},
+        {"narrow, slot, none", 1, 180, true, true, "", 56, 156, 0, 0},
+        {"very narrow", 1, 120, true, false, "4:32", 56, 71, 83, 112},
+        {"very narrow, slot", 1, 120, true, true, "4:32", 0, 0, 83, 112},
+    };
+    for (const Row &row : rows) {
+        g_context = std::string("Duration alone: ") + row.what;
+        HostedView host = hostedView(NSMakeSize(row.width, 300));
+        FixedTextSource *source = [[FixedTextSource alloc] init];
+        DrawnText *title = [DrawnText text:[@"" stringByPaddingToLength:200 withString:@"l" startingAtIndex:0]];
+        DrawnText *artist = [DrawnText text:title];
+        DrawnText *length = [DrawnText text:@(row.length)];
+        source.texts = @[title, artist, length];
+        host.source = source;
+        host.view.dataSource = source;
+        simplaylist::SimPlaylistSettings s = rowsSettings(0, row.size);
+        s.dimParentheses = false;  // or the title is drawn from an attributed string of the view's
+        showRows(host, s, row.grouped ? rawGrouped() : rawFlat(24));
+        if (row.slot) decorate(host);
+        drawSlice(host.view, NSMakeRect(0, 0, row.width, 20), kLight);
+        CHECK_DOUBLE_EQ(NSMinX(title.drawn), row.textLeft, "the title's left end");
+        CHECK_DOUBLE_EQ(NSMaxX(title.drawn), row.textRight, "its right end");
+        CHECK_DOUBLE_EQ(NSMinX(artist.drawn), row.textLeft, "the artist's left end");
+        CHECK_DOUBLE_EQ(NSMaxX(artist.drawn), row.textRight, "its right end");
+        CHECK_DOUBLE_EQ(NSMinX(length.drawn), row.lengthLeft, "the length's left end");
+        CHECK_DOUBLE_EQ(NSMaxX(length.drawn), row.lengthRight, "its right end");
+    }
+}
+
+// --- Columns of the user's own (K3, S44) ---
+
+ColumnDefinition *rowsColumn(NSString *identifier, NSString *pattern, CGFloat width,
+                             ColumnAlignment alignment = ColumnAlignmentLeft) {
+    ColumnDefinition *made = [ColumnDefinition columnWithName:identifier pattern:pattern width:width alignment:alignment];
+    made.identifier = identifier;
+    return made;
+}
+
+// The columns and their source in a view of that width, List's the same as Rows'. rows: show Rows, List otherwise.
+struct ColumnHost {
+    HostedView host;
+    ColumnTextSource *source = nil;
+    simplaylist::SimPlaylistSettings rows, list;
+
+    void show(bool inRows) const {
+        const simplaylist::SimPlaylistSettings &s = inRows ? rows : list;
+        host.view.groupColumnWidth = 0;
+        [host.view applySettings:simplaylist::styledViewSettings(s)];
+        [host.view applyDisplayLayout:simplaylist::deriveDisplayLayout(rawGrouped(), simplaylist::displayPolicy(s), 0)];
+    }
+    void draw() const { drawSlice(host.view, NSMakeRect(0, 0, NSWidth(host.view.bounds), 300), kLight); }
+    // The text last given for that place, nil for none.
+    DrawnText *text(NSInteger index, NSUInteger place) const {
+        NSArray<DrawnText *> *texts = source.given[@(index)];
+        return place < texts.count ? texts[place] : nil;
+    }
+};
+
+ColumnHost columnHost(NSArray<ColumnDefinition *> *columns, CGFloat width, long queueStyle = 0) {
+    ColumnHost made;
+    made.host = hostedView(NSMakeSize(width, 300));
+    made.source = [[ColumnTextSource alloc] init];
+    made.source.columnCount = columns.count;
+    made.host.source = made.source;
+    made.host.view.dataSource = made.source;
+    made.host.view.columns = columns;
+    made.host.view.rowsColumns = columns;
+    made.rows = rowsSettings(0);
+    made.list = settings();
+    made.rows.dimParentheses = made.list.dimParentheses = false;
+    made.rows.queueStyle = made.list.queueStyle = queueStyle;
+    made.show(true);
+    return made;
+}
+
+NSArray<ColumnDefinition *> *threeColumns() {
+    return @[rowsColumn(@"builtin.codec", @"%codec%", 60), rowsColumn(@"custom.1", @"%mine%", 100, ColumnAlignmentCenter),
+             rowsColumn(@"builtin.date", @"%date%", 40, ColumnAlignmentLeft)];
+}
+
+// 700 wide: 692 less 40, 12, 100, 12 and 60 is where the first slot starts, and 12 more left of it the text block ends.
+void testColumnsLineUp() {
+    g_context = "columns";
+    ColumnHost in = columnHost(threeColumns(), 700);
+    in.draw();
+    const CGFloat left[] = {468, 540, 652}, right[] = {528, 640, 692};
+    NSFont *digits = fb2k_ui::monospacedDigitFont(static_cast<fb2k_ui::SizeVariant>(1));
+    const NSTextAlignment alignments[] = {NSTextAlignmentLeft, NSTextAlignmentCenter, NSTextAlignmentLeft};
+    CHECK(in.source.given.count >= 6, "a slice of rows, the third and the sixth with nothing in their columns");
+    for (NSNumber *index in in.source.given) {
+        g_context = "columns, row " + std::to_string(index.integerValue);
+        const NSRect row = trackRect(in.host, index.integerValue);
+        for (NSUInteger c = 0; c < 3; c++) {
+            DrawnText *text = in.text(index.integerValue, 2 + c);
+            if (text.length == 0) {
+                CHECK_EQ(text.draws, 0, "nothing drawn for an empty text");
+                continue;
+            }
+            CHECK_DOUBLE_EQ(NSMinX(text.drawn), left[c], "its slot's left end");
+            CHECK_DOUBLE_EQ(NSMaxX(text.drawn), right[c], "and right");
+            CHECK(std::fabs(NSMidY(text.drawn) - NSMidY(row)) <= 1, "in the middle of the row's height");
+            NSParagraphStyle *style = text.attributes[NSParagraphStyleAttributeName];
+            CHECK_EQ(style.alignment, alignments[c], "aligned in it");
+            CHECK_EQ(style.lineBreakMode, NSLineBreakByTruncatingTail, "and cut at its end");
+            NSFont *font = text.attributes[NSFontAttributeName];
+            CHECK([font isEqual:c == 2 ? digits : in.text(index.integerValue, 1).attributes[NSFontAttributeName]],
+                  "a number in the length's digits, anything else as the artist");
+        }
+        CHECK_DOUBLE_EQ(NSMaxX(in.text(index.integerValue, 0).drawn), 456, "the title ends 12 left of the band in every row");
+        CHECK_DOUBLE_EQ(NSMaxX(in.text(index.integerValue, 1).drawn), 456, "and the artist");
+    }
+
+    g_context = "columns, icon slot";
+    decorate(in.host);
+    in.host.view.rowsColumns = threeColumns();
+    in.draw();
+    CHECK_DOUBLE_EQ(NSMaxX(in.text(0, 0).drawn), 440, "the icon slot is the text block's last 16");
+    CHECK_DOUBLE_EQ(NSMinX(in.text(0, 2).drawn), 468, "and moves no column");
+}
+
+void testWhichFont() {
+    g_context = "columns, fonts";
+    NSFont *digits = fb2k_ui::monospacedDigitFont(static_cast<fb2k_ui::SizeVariant>(1));
+    struct Row {
+        ColumnDefinition *column;
+        bool digits;
+    };
+    const Row rows[] = {
+        {rowsColumn(@"builtin.duration", @"[%length%]", 60, ColumnAlignmentLeft), true},
+        {rowsColumn(@"builtin.bpm", @"%BPM%", 60, ColumnAlignmentLeft), true},
+        {rowsColumn(@"builtin.samplerate", @"%samplerate%", 60, ColumnAlignmentLeft), true},
+        {rowsColumn(@"custom.1", @"%mine%", 60, ColumnAlignmentRight), true},
+        {rowsColumn(@"custom.1", @"%mine%", 60, ColumnAlignmentCenter), false},
+        {rowsColumn(@"builtin.key", @"$if2(%INITIAL KEY%,%INITIALKEY%)", 60, ColumnAlignmentLeft), false},
+        {rowsColumn(@"sdk.A", @"%rating%", 60, ColumnAlignmentLeft), false},
+    };
+    for (const Row &row : rows) {
+        g_context = std::string("columns, font of ") + row.column.name.UTF8String;
+        ColumnHost in = columnHost(@[row.column, rowsColumn(@"custom.2", @"%other%", 40)], 700);
+        in.draw();
+        NSFont *font = in.text(0, 2).attributes[NSFontAttributeName];
+        CHECK_EQ([font isEqual:digits], row.digits, "digits");
+    }
+}
+
+// Which of the two ways goes by the set: Duration beside another has a slot, and so does another alone.
+void testSetsOfOneAndNone() {
+    g_context = "another column alone";
+    ColumnHost in = columnHost(@[rowsColumn(@"builtin.codec", @"%codec%", 60)], 400);
+    in.draw();
+    CHECK_DOUBLE_EQ(NSMinX(in.text(0, 2).drawn), 332, "has a slot, not its text's width");
+    CHECK_DOUBLE_EQ(NSMaxX(in.text(0, 0).drawn), 320, "with the title ending left of it");
+    CHECK_DOUBLE_EQ(NSMaxX(in.text(2, 0).drawn), 320, "in a row where it's empty too");
+
+    g_context = "Duration set as a column";
+    in = columnHost([ColumnDefinition defaultRowsColumns], 400);
+    in.draw();
+    CHECK(NSMinX(in.text(0, 2).drawn) > 332 && NSMaxX(in.text(0, 2).drawn) == 392, "is the width of its text");
+    CHECK_DOUBLE_EQ(NSMaxX(in.text(2, 0).drawn), 392, "and takes nothing where it's empty");
+
+    g_context = "no columns";
+    in = columnHost(@[], 400);
+    in.draw();
+    CHECK_DOUBLE_EQ(NSMaxX(in.text(0, 0).drawn), 392, "the title runs to 8 from the edge");
+    CHECK_EQ(in.source.given[@0].count, (NSUInteger)2, "with nothing but the title and the artist");
+
+    g_context = "fewer texts than columns";
+    in = columnHost(threeColumns(), 700);
+    in.source.columnCount = 1;  // as a provider's answer after a throw, which has none at all
+    in.draw();
+    CHECK_DOUBLE_EQ(NSMinX(in.text(0, 2).drawn), 468, "the ones there are drawn");
+    CHECK_DOUBLE_EQ(NSMaxX(in.text(0, 0).drawn), 456, "and the others are empty slots");
+}
+
+// RowsBandTests has every width; here, that what goes isn't drawn and what stays is by its own number.
+void testNoRoomForAColumn() {
+    g_context = "a narrow panel";
+    ColumnHost in = columnHost(threeColumns(), 390);
+    in.draw();
+    CHECK_EQ(in.text(0, 2).draws, 0, "the first column isn't drawn");
+    CHECK(in.text(0, 3).draws == 1 && in.text(0, 4).draws == 1, "the two right of it are");
+    CHECK_DOUBLE_EQ(NSMinX(in.text(0, 3).drawn), 230, "the second where it fits");
+    CHECK_DOUBLE_EQ(NSMaxX(in.text(0, 4).drawn), 382, "the last at the edge");
+    CHECK_DOUBLE_EQ(NSMaxX(in.text(0, 0).drawn), 218, "and the title has 162");
+}
+
+void testColumnsStruckAndSelected() {
+    g_context = "columns, struck";
+    NSArray<ColumnDefinition *> *columns =
+        @[rowsColumn(@"builtin.queue_position", @"__queue_position__", 40, ColumnAlignmentCenter), threeColumns()[0]];
+    for (long queueStyle : {0L, 1L}) {
+        g_context = "columns, queue style " + std::to_string(queueStyle);
+        ColumnHost in = columnHost(columns, 700, queueStyle);
+        in.source.queueColumn = 0;
+        in.source.strikes = YES;
+        decorate(in.host);
+        [in.host.view applySelection:[NSIndexSet indexSetWithIndex:1]];
+        in.draw();
+        for (NSInteger row = 0; row < 2; row++) {
+            for (NSUInteger place = 0; place < 4; place++) {
+                CHECK([in.text(row, place).attributes[NSStrikethroughStyleAttributeName] isEqual:@(NSUnderlineStyleSingle)],
+                      "every text is struck");
+            }
+        }
+        const auto color = [&](NSInteger row, NSUInteger place) -> NSColor * {
+            return in.text(row, place).attributes[NSForegroundColorAttributeName];
+        };
+        CHECK([color(0, 3) isEqual:color(0, 1)], "a column has the artist's colour");
+        CHECK([color(1, 3) isEqual:color(1, 0)] && ![color(1, 3) isEqual:color(0, 3)], "and the selected text's when selected");
+        CHECK_EQ([color(0, 2) isEqual:fb2k_ui::accentColor()], queueStyle == 1, "Queue # has the accent as in List");
+        CHECK([color(1, 2) isEqual:color(1, 0)], "and not in a selected row");
+        in.source.strikes = NO;
+        in.draw();
+        CHECK(in.text(0, 2).attributes[NSStrikethroughStyleAttributeName] == nil, "no line without the decoration");
+    }
+}
+
+// Each style keeps its texts over a switch, so a queue change while one shows must reach the other's.
+void testQueueChangeInTheOtherStyle() {
+    ColumnDefinition *queue = rowsColumn(@"builtin.queue_position", @"__queue_position__", 40, ColumnAlignmentCenter);
+    ColumnDefinition *codec = rowsColumn(@"builtin.codec", @"%codec%", 60);
+    for (const bool rowsHasIt : {true, false}) {
+        g_context = rowsHasIt ? "queue change while List shows" : "queue change while Rows shows";
+        ColumnHost in = columnHost(@[queue], 700);
+        in.source.queueColumn = 0;
+        in.source.queue = 1;
+        if (rowsHasIt) {
+            in.host.view.columns = @[codec];
+        } else {
+            in.host.view.rowsColumns = @[codec];
+        }
+        in.show(rowsHasIt);
+        in.draw();
+        const NSUInteger place = rowsHasIt ? 2 : 0;
+        CHECK([in.text(0, place) isEqualToString:@"q1"] && in.text(0, place).draws == 1, "drawn with the position");
+
+        in.show(!rowsHasIt);
+        in.draw();
+        [in.host.view resetCounts];
+        in.source.queue = 2;
+        [in.host.view queuePositionsChanged];
+        CHECK_EQ(in.host.view.redrawRequests, 0, "the style that shows has no Queue #: nothing to redraw");
+
+        in.show(rowsHasIt);
+        in.draw();
+        CHECK([in.text(0, place) isEqualToString:@"q2"] && in.text(0, place).draws == 1, "back, with the new one");
+        [in.host.view resetCounts];
+        in.source.queue = 3;
+        [in.host.view queuePositionsChanged];
+        CHECK(in.host.view.redrawRequests > 0, "and in view it redraws");
+        in.draw();
+        CHECK([in.text(0, place) isEqualToString:@"q3"], "with the next");
+    }
+
+    g_context = "queue change with no Queue #";
+    ColumnHost in = columnHost(@[codec], 700);
+    in.host.view.rowsColumns = nil;  // not loaded: it has none
+    in.draw();
+    const NSUInteger asked = in.source.rowsAsked.count;
+    [in.host.view resetCounts];
+    [in.host.view queuePositionsChanged];
+    CHECK_EQ(in.host.view.redrawRequests, 0, "nothing redrawn");
+    in.draw();
+    CHECK_EQ(in.source.rowsAsked.count, asked, "and the texts kept");
+}
+
+// The setter drops Rows' texts, and redraws only what draws them.
+void testRowsColumnsSetter() {
+    g_context = "rowsColumns";
+    ColumnHost in = columnHost(threeColumns(), 700);
+    in.draw();
+    NSUInteger asked = in.source.rowsAsked.count;
+    [in.host.view resetCounts];
+    in.host.view.rowsColumns = @[threeColumns()[0]];
+    CHECK(in.host.view.redrawRequests > 0, "set in Rows: redrawn");
+    in.draw();
+    CHECK(in.source.rowsAsked.count > asked, "with its texts asked again");
+
+    in.show(false);
+    in.draw();
+    CHECK(!in.host.view.drawsRowsColumns, "List draws the other set");
+    asked = in.source.valuesAsked.count;
+    [in.host.view resetCounts];
+    in.host.view.rowsColumns = threeColumns();
+    CHECK_EQ(in.host.view.redrawRequests, 0, "set in List: nothing to redraw");
+    in.draw();
+    CHECK_EQ(in.source.valuesAsked.count, asked, "and List's values kept");
+}
+
 }  // namespace
 
 int main() {
@@ -730,6 +1138,14 @@ int main() {
         testNoIconWithDecorationsOff();
         testIconSlotCutsTheTitle();
         testNoRoomForTheSlot();
+        testDurationAloneStaysPut();
+        testColumnsLineUp();
+        testWhichFont();
+        testSetsOfOneAndNone();
+        testNoRoomForAColumn();
+        testColumnsStruckAndSelected();
+        testQueueChangeInTheOtherStyle();
+        testRowsColumnsSetter();
     }
     TEST_MAIN_END();
 }

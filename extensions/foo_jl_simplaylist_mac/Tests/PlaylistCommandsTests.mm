@@ -1554,6 +1554,45 @@ int main(void) {
     }
 
     {
+        // S43, K1: the Delete key and Remove, in a panel that follows the active playlist and in one bound to the Browser.
+        g_context = "remove: never from the Browser";
+        Rig rig;
+        rig.host->logLockReads = true;
+        rig.host->browsing = true;
+        rig.host->roles = {{rig.a, PlaylistRole::Browser}, {rig.b, PlaylistRole::NowPlaying}};
+        CHECK([rig.commands showsBrowser], "the Browser on screen");
+        [rig.commands removeIndices:indicesOf({2, 3})];
+        CHECK_STR(rig.host->callLog(), "", "no selection push, no lock read, no undo point, no removal");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "the Browser whole");
+        CHECK(!rig.host->hasPendingEvents(), "and nothing told to anyone");
+
+        const auto onBrowser = std::make_shared<PanelState>();
+        onBrowser->showing = rig.a;
+        onBrowser->target = rig.a;
+        PlaylistCommands *bound = makeTargetCommands(rig.host, onBrowser);
+        showActive(rig, rig.b);
+        CHECK([bound showsBrowser], "a panel bound to it, with B active");
+        [bound removeIndices:indicesOf({0})];
+        CHECK_STR(rig.host->callLog(), "", "nothing from there either");
+        CHECK(![rig.commands showsBrowser], "Now Playing on screen: not the Browser");
+        [rig.commands removeIndices:indicesOf({0})];
+        CHECK_STR(listed(*rig.host, rig.b), "b1 b2 b3 b4 b5", "removed from Now Playing, as from any playlist");
+
+        onBrowser->showing = rig.b;
+        CHECK(![bound showsBrowser], "B on screen, the target the Browser: past no gate, NO");
+        CHECK(rig.state->logged.empty() && onBrowser->logged.empty(), "nothing logged");
+
+        g_context = "remove: the former Browser with Browsing off (mode 0)";
+        Rig off;
+        off.host->roles = {{off.a, PlaylistRole::Browser}};
+        CHECK(![off.commands showsBrowser], "an ordinary playlist");
+        [off.commands removeIndices:indicesOf({2, 3})];
+        CHECK_STR(off.host->callLog(),
+                  "setSelection A [2,4); undoBackup A; removeItems A [2,4); setFocusItem A 2; setSelection A [2,3)",
+                  "removed, as from any playlist");
+    }
+
+    {
         g_context = "remove then undo";
         Rig rig;
         const TrackListPtr before = rig.host->snapshot(rig.a);
@@ -2372,6 +2411,64 @@ int main(void) {
                   "one panel's capture, dropped through the other's commands: appended, and the source's two runs removed");
         CHECK_STR(listed(*rig.host, rig.b), "b0 b1 b2 b3 b4 b5 a0 a9", "at the end of the destination");
         CHECK_STR(listed(*rig.host, rig.a), "a1 a2 a3 a4 a5 a6 a7 a8", "out of the source");
+    }
+
+    {
+        // S43, K1: both ways across the Browser, and inside it.
+        const char *const kCopied = "[SimPlaylist] nothing is moved out of or into the Browser; tracks copied, not moved";
+        g_context = "local drop: a Move out of the Browser copies";
+        Rig rig;
+        rig.host->browsing = true;
+        rig.host->roles = {{rig.a, PlaylistRole::Browser}};
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({2, 3})];
+        showActive(rig, rig.b);
+        rig.host->logLockReads = true;
+        [rig.commands receiveCapture:capture atInsertionIndex:2 move:YES];
+        CHECK_STR(rig.host->callLog(),
+                  "lockMask B -> 0; lockMask B -> 0; undoBackup B; setSelection B none; insertTracks B at=2 n=2 select=1 -> 2; "
+                  "setFocusItem B 2",
+                  "inserted as any drop is, and the source not touched: no lock read, no undo point, no removal");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "the Browser whole");
+        CHECK_STR(listed(*rig.host, rig.b), "b0 b1 a2 a3 b2 b3 b4 b5", "the tracks in B");
+        CHECK(rig.state->logged.size() == 1 && rig.state->logged[0] == kCopied, "said once");
+
+        g_context = "local drop: a Move into the Browser copies";
+        Rig into;
+        into.host->browsing = true;
+        into.host->roles = {{into.b, PlaylistRole::Browser}};
+        capture = [into.commands captureIndices:indicesOf({0, 9})];
+        showActive(into, into.b);
+        [into.commands receiveCapture:capture atInsertionIndex:-1 move:YES];
+        CHECK_STR(listed(*into.host, into.b), "b0 b1 b2 b3 b4 b5 a0 a9", "the tracks in the Browser");
+        CHECK_STR(listed(*into.host, into.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "and still in the source");
+        CHECK(into.state->logged.size() == 1 && into.state->logged[0] == kCopied, "said once");
+
+        g_context = "local drop: Option-copy into the Browser, and a Move its lock refuses";
+        into.state->logged.clear();
+        [into.commands receiveCapture:capture atInsertionIndex:0 move:NO];
+        CHECK_EQ(into.host->itemCount(into.b), 10, "copied");
+        CHECK(into.state->logged.empty(), "a copy was asked for: nothing to say");
+        into.host->setLockMask(into.b, (uint32_t)LockFilter::Add);
+        [into.commands receiveCapture:capture atInsertionIndex:0 move:YES];
+        CHECK(into.state->logged.size() == 1 && into.state->logged[0] == "[SimPlaylist] Playlist drop: destination is locked",
+              "nothing went in: only the lock's line");
+
+        g_context = "local drop: a Move inside the Browser reorders";
+        Rig inside;
+        inside.host->browsing = true;
+        inside.host->roles = {{inside.a, PlaylistRole::Browser}};
+        [inside.commands receiveCapture:[inside.commands captureIndices:indicesOf({1, 2})] atInsertionIndex:5 move:YES];
+        CHECK_STR(listed(*inside.host, inside.a), "a0 a3 a4 a1 a2 a5 a6 a7 a8 a9", "reordered, nothing gone");
+        CHECK(inside.state->logged.empty(), "nothing logged");
+
+        g_context = "local drop: across the former Browser with Browsing off (mode 0)";
+        Rig off;
+        off.host->roles = {{off.a, PlaylistRole::Browser}};
+        capture = [off.commands captureIndices:indicesOf({2, 3})];
+        showActive(off, off.b);
+        [off.commands receiveCapture:capture atInsertionIndex:2 move:YES];
+        CHECK_STR(listed(*off.host, off.a), "a0 a1 a4 a5 a6 a7 a8 a9", "moved out, as from any playlist");
+        CHECK(off.state->logged.empty(), "nothing logged");
     }
 
     {

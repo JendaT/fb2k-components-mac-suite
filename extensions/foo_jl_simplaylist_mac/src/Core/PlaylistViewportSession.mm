@@ -176,14 +176,14 @@ void PlaylistViewportSession::open(bool captureAnchor) {
     if (!targetRef) {
         applyRawLayout(flatLayout(0));
         m_current.reset();
-        m_hooks.showing(std::nullopt);
+        m_hooks.showing(std::nullopt, switching);
         SPL_DETECTED_UPTO(0);
         SPL_MARK(groups_complete, spl_probe::complete_empty);
         return;
     }
 
     m_current = targetRef;
-    m_hooks.showing(targetRef);
+    m_hooks.showing(targetRef, switching);
     const size_t itemCount = m_host.itemCount(*targetRef);
     // The list kept from when it was left, for a clean open to take back. Out of what's kept whatever the path, so on
     // any other it goes as this open ends (E1).

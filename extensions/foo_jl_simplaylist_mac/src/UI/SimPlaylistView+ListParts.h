@@ -17,6 +17,9 @@
 #pragma once
 
 #import "SimPlaylistView.h"
+#import "SimPlaylistView+Styles.h"
+
+#include <vector>
 
 @class PlaylistLayoutModel;
 @class PlaylistSelectionModel;
@@ -44,6 +47,20 @@ NS_ASSUME_NONNULL_BEGIN
                              dimmedColor:(NSColor *)dimmedColor
                           paragraphStyle:(NSParagraphStyle *)style;
 
+// A List cell and its text's place (S47), its playing mark included, and what the column holds; the same place alone; where
+// a List group's heading is, in any header style; and the column at an x, -1 for none (K6). Empty rects for no text.
+- (simplaylist::TextCell)cellForIndex:(NSInteger)playlistIndex
+                              column:(NSInteger)column
+                                text:(NSString *_Nullable *_Nullable)value;
+- (NSRect)cellTextRectForIndex:(NSInteger)playlistIndex column:(NSInteger)column text:(NSString *_Nullable *_Nullable)value;
+// Where parts of that text are drawn (S48): UTF-16 ranges in what the column holds, a rect each, empty for one that isn't
+// seen.
+- (std::vector<NSRect>)cellPartRectsForIndex:(NSInteger)playlistIndex
+                                      column:(NSInteger)column
+                                      ranges:(const std::vector<NSRange> &)ranges;
+- (NSRect)headingTextRectForGroup:(NSInteger)groupIndex;
+- (NSInteger)columnAtX:(CGFloat)x;
+
 // Art.
 // Where a cover of that side goes at that point: on whole device pixels, a whole number of them on a side.
 - (NSRect)artRectAtX:(CGFloat)x y:(CGFloat)y points:(CGFloat)points;
@@ -65,6 +82,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setIsDragging:(BOOL)isDragging;
 // For a short while after a drag ends, no focus ring.
 @property (nonatomic, readonly) BOOL suppressFocusRing;
+// What a click on a link does (TagEditRules.h's LinkClick).
+@property (nonatomic, readonly) long linkClick;
 
 @end
 

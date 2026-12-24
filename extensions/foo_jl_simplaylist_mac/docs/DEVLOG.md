@@ -5746,6 +5746,65 @@ Each is measured in its subsection below; in short:
   changes re-read only around them. Kept as it is: the cost is off main and small at this size. Several narrow spans would be
   the change if much larger lists with scattered refreshes ever show it.
 
+## 2026-12-14: The search census and keystroke-cost trial (U1-0)
+
+- **Why**: `docs/design/2026-11-17-unified-search.md` puts facts before any search UI. Nothing had checked whether the Mac
+  core resolves `search_index_manager` (master section 13 Q1), what a union index of every playlist costs to build, or what
+  a keystroke costs per corpus. The local corpus's shape (U, P or plan B), flag_sort, narrowing and the debounce wait on it.
+- **The trial**: `measure_open_path.sh --search`, probe only. A quiet first launch, a reclone, then an OS-cold and an
+  app-cold search launch. Each takes the census (5.2) and Shape U's snapshot on main, timed whole, and builds Shape U off
+  main, cold then warm. Then a custom index over each fixture's tracks off main, each fixture's playlist index, the library
+  index, Shape P and plan B. flag_sort is measured on the two custom indexes. 12 seeded picks are typed at 80 ms a key into
+  each corpus, a full pass and a narrowing one, each key aborting the one before. Then the fixed queries, the bare word,
+  quoting, a tag edit and an abort storm. `probe_report.py --search-report` gives the 100k figure as a linear fit over the
+  custom indexes (the two fixtures' and the union), and the exit's verdicts. "Search trial" in OPEN_PATH_PROBE.md.
+- **Choices where the design is silent**: the fixtures are found by name, as every trial's are (the design's U1-0 now says
+  so). Query text is logged only as its length and its pick's number. Quoting is tested with `search_filter_v4::test_v4` on
+  info the probe gives, so nothing is written for it. The tag edit hints one location nowhere twice, the trial's only write
+  (one metadb row).
+- **Review fixes, the same day** (a fresh review of 7e36862e):
+  - A salted FNV-1a hash of each prefix gave the typed text back a character at a time, so no hash of any text is logged;
+    keystrokes match by pick and length.
+  - The fit mixed index kinds: Shape U's is now fitted over custom indexes only (`u10k`, `u50k`, the union), the playlist
+    indexes kept as their own corpora.
+  - flag_sort's first plain search paid the index's warm-up: one untimed warm-up, then 3 alternating repetitions, medians.
+  - An aborted keystroke was dropped from the times, hiding the slowest: it now counts as infinite, and `started` is set
+    after the worker's pre-check.
+  - The shape needs a Shape U build that made an index and keystrokes on it; it is judged by the cold build plus the first
+    search, and by the larger of the p95 at N and at the fit.
+  - The snapshot's time now holds the library's `get_all_items` and the merge, with ms per 10k tracks.
+  - The quoting control is unquoted, with a quoted plain album beside it.
+  - The app-cold launch types the narrowing pass first; a gain counts only when both orders show it.
+  - Minor: builds after the union say `after_union`, the abort's real offset is logged, a settle that timed out fails the
+    report, the workers follow ShutdownGate.h's `GateHeld` rule, the copy is barred before the OS-cold launch, and picks
+    whose first word is a query keyword are skipped.
+- **The first run crashed, the same day.** aba7a9b2's sandbox run crashed in every search launch: 4 crash reports, each on
+  the queue `jl.search.probe`, in the block from the union's first build, `create_index` off main. The last lines before the
+  crash were `search_census` (a playlists' union of 80231 tracks, 121.94 ms on main, 41 playlists) and `search_picks`.
+  - **The cause**: a deliberate bugcheck. The core spells its message into the stack as one tiny function per character;
+    decoded, all four say `FB2K_BUGCHECK__ENSURE_MAIN_THREAD`. A custom index's constructor registers a callback through a
+    set whose add and remove both call `core_api::ensure_main_thread`. So on the Mac core 2.26 `create_index` is main-thread
+    only, despite `search_tools.h` ("OK to call from any thread"), and the index's release almost certainly is too.
+    `knowledge_base/07_DEBUGGING.md` 4.5 has the decoding method, `03_SDK_SERVICE_PATTERNS.md` 13 the rule.
+  - **The fix**: every `create_index` runs on main and is timed as main-thread cost (`where=main`): the union cold and warm,
+    `u10k`, `u50k` and the tag edit's two. Every index is let go on main: a worker hands the run back to main without
+    keeping a reference. Searching stays off main.
+  - **New**: Shape U built in slices on main (`union_sliced`: an empty `create_index`, then `add_tracks` 4096 tracks a
+    run-loop turn), typed into like the union. And a fourth launch, `search_offmain`, last on the same copy: `add_tracks`
+    off main on an index made on main, each step's begin line written first. A crash there is its answer: the driver neither
+    retries it nor fails the run, and names the step and the crash report.
+  - **The rule**: Shape U needs a main-safe build path, one of these three:
+    - a one-shot build within 16 ms;
+    - a sliced build whose longest slice is within 16 ms;
+    - `add_tracks` off main ok.
+
+    The 1 s rule applies to the fastest such path's wall time plus its first search. With no main-safe path, the verdict
+    is "Shape U not main-safe".
+- **Run u10-r3 (2026-12-15) ended, all 4 launches ok.** `add_tracks` off main works: an empty index made on main and
+  filled off main gives a first search in 720 ms at 80,240 tracks. The core's index can't meet the 30 ms keystroke
+  target, the snapshot on main is over 16 ms, and the report's "Shape P" came from a flaw in the exit rule (it never
+  checked P). The numbers and what follows from them, two engines chosen by a setting, are the search design's S30.
+
 ## 2026-12-16 — Album spacing across List headers
 
 Under album art now reserves caption space before adding the selected gap. The One row
@@ -5753,3 +5812,476 @@ fixture previously shared that row with the caption on short albums, so subseque
 groups, scroll positions and mouse targets moved. Updated only the 18 grouped and
 windowed h3 cases in both List golden tables after checking the row arithmetic,
 hit testing and rendered captions. The other 78 cases are unchanged.
+
+## 2026-12-16: The search sources' header and its contract checker (U1-1)
+
+- **`shared/jl_source_api.h`**: section 5.4's draft as written, with S23's `badge_note` after `badge`, and the four
+  interfaces' GUIDs minted (checked against their comments). Marked as an unreleased layout until SimPlaylist 2.1
+  freezes v1. Nothing includes it yet; it was syntax-checked once against the SDK by hand (no diagnostics of its own).
+- **`shared/jl_source_contract.h`**: pure C++20, header-only, hidden visibility, `jl_source_contract::v1`. A
+  provider's test records its calls as events and `violations()` names each broken rule at the event that breaks it.
+  - One addition to the design's event list: `Start`, recorded when the host calls `search()` or `resolve()`. Without
+    it a task that never delivers anything couldn't be caught missing its completion.
+  - Row counts are kept for kinds 0-31 only (a declared kind fits a 32-bit mask); a larger kind is "kind not
+    declared" and isn't counted, so a bad value can't make the checker allocate.
+- **Tests**: `JLSourceContractTests.cpp`, each rule with a log that keeps it and one that breaks it; `check_sdk_free`
+  compiles the contract header as plain C++.
+
+## 2026-12-16: Search's pure parts (U1-2)
+
+- **`LocalQuery.h`**: what the field's text means to Local. Kinds Empty, Words, Prefixed and Syntax; the core's query
+  for each; the words the own index matches; `narrows` over folded words; the label. The rules the design left open
+  are its S31 (D482): keywords count in capitals only, words beside a prefix search the own index's eight fields, and
+  a double quote splits a value, since U1-0 found no way to quote one.
+- **`TextIndex.{h,cpp}`**: the own engine's store and scan, no SDK. Ad hoc at 100k synthetic rows it searched in
+  0.3-2 ms, so a plain `string_view::find` is kept; U1-3's trial measures it on the daily library.
+- **`SearchSession.h`**: the host's schedule, generations, deadlines, fixed slots, Enter target and line texts, on a
+  fake clock, and `searchOrigin`. Its enums mirror `jl_source_api.h`'s; U1-3's host static_asserts them.
+- **`SearchElementPolicy.h`**: `searchElementMatches`, an exact compare with `jl_search`.
+- **Not built:** `albumQuery` / `artistQuery`. S30 made album and artist ids formatted values, so there is no query
+  text to build.
+- **Tests**: four suites, about 280 checks; `check_sdk_free` compiles the four headers as plain C++.
+
+## 2026-12-16: The source host and the Local provider (U1-3)
+
+- **`LocalSourceProvider.mm`**: Local as a `jl_source_provider`. Its corpus is the library plus every playlist but
+  the live role playlists, read on main in slices of at most 8,192 tracks and deduplicated off main. Each engine is
+  built the first time a search needs it: the core's index is made empty on main and filled off main in chunks of
+  4,096 (U1-0's path); the own one folds eight fields per track into a `TextIndex`. A dirty corpus is rebuilt at a
+  search start, 2 s or more after the last build, and the old one serves until the new one has every engine it had.
+- **`SourceHost.{h,mm}`**: the host. It enumerates providers at the first session, reads each one's state and
+  debounce at every keystroke, runs `SearchSession`'s schedule on timers, and sends Return through a resolve to
+  `showFound`, capped at 50,000. Every provider call is guarded; a provider that throws is hidden until restart.
+- **`SearchFold.{h,mm}`**: case, diacritic and width folding through `CFStringFold`, with an ASCII fast path.
+- **Rules the design left open** are its S32 (D483). Among them: `get_state` never starts a build, and the engine
+  setting's control waits for U2's Preferences card.
+- **Quit**: `stopSearchForQuit` runs after the header sorts' stop. It cancels every session's tasks, aborts Local's
+  builds and searches, and drops its callbacks.
+- **Reread fixes before the first build**: a rebuild that could never take over when the current corpus finished
+  an engine after it began; tag refolds lost when a search was cancelled before it ran; an aborted build reported
+  as a failure instead of a cancel; words that fold to nothing matching every row.
+- **Not run in the app yet**: the sandbox is held by the intake session. U1-4's fake-source trial and the search
+  trial's own-index numbers come after it.
+
+## 2026-12-16: The search trial measures the own engine (U1-3)
+
+- **Own corpus**: the `--search` trial builds SimPlaylist's `TextIndex` over Shape U's snapshot on its worker, from
+  `ownSearchText` (now in `LocalSearch.h`, so the trial folds exactly what Local folds), and types the same picks
+  on it at the same 80 ms. Syntax keys skip it: syntax always runs on the core.
+- **Snapshot slices**: a `# search_snapslice` line times Local's way of taking the snapshot, the library's
+  `get_all_items` in one turn, then the playlists at most `kLocalSliceTracks` (8,192) a run-loop turn.
+- **Report**: four rows after Debounce: the slices (16 ms a turn), the own engine (p95 under 30 ms at N and scaled
+  to 100k), the core (each pick's last key p95 plus the 150 ms debounce within 600 ms), and the default engine they
+  give. With both meeting their targets, the user decides.
+- **Shape rule fix**: the exit rule ended "else P" without checking P. P now has to meet the same two targets (its
+  builds within 1 s, its p95 under 30 ms), else the shape is undecided.
+- **Local's snapshot fix**: `playlist_get_items` clears its output list (the SDK's retrieve callback calls
+  `remove_all`), so Local's slices kept only the last range read, the library's tracks lost with the rest. Each range
+  now lands in a scratch list and is appended. The trial's slice loop had the same bug; both found on reread, before
+  any run.
+- **Not run in the app yet.**
+
+## 2026-12-17: The fake sources and the search host trial (U1-4)
+
+- **Fake sources** (`SearchProbeFake.{h,mm}`, probe build only): three `jl_source_provider`s, Fake A, B and C,
+  registered when the launch has `SPL_PROBE_FAKE_SOURCE=1` (`probe_sandbox.sh launch --fake-source`). Each follows
+  a script the trial sets: pages, a hang, an error, signed out, a racy late page, a C++ or Objective-C throw.
+- **Host record**: in a probe build `SourceHost.mm` records each task and every call in `jl_source_contract.h`'s
+  form, and runs `violations()` with the provider's kinds and the host's limit.
+- **`search_host` trial**: one host session, Local first, then the fakes. Steps: warm, Local typed through the host,
+  a storm of 300 keys 2 ms apart, a flood of 500 pages, a hang to the 15 s deadline, two throws. Verdict and report
+  in `probe_report.py --search-host-verdict` / `--search-host-report`; driver `measure_open_path.sh --search-host`.
+- **Session fix**: `SearchSession::page` kept counting rows past the limit and reported every page as a change, so
+  a flood redrew the line per page. It now takes rows up to `kRowsPerKind` and returns whether anything changed.
+- **Status enum rename**: `jl_source_api.h`'s `jl_status` and `jl_status_*` clashed with the released
+  `jl_status_api.h`'s `jl_status_failed`; a file including both didn't compile. Now `jl_source_status` and
+  `jl_source_*`, values unchanged. TIDAL and Cloud keep their own copies of the values (`ts_*`, `cs_*`), so neither
+  breaks.
+- **Not run in the app yet**: the sandbox is held by the intake session.
+
+## 2026-12-17: The jl_search element (U2-1)
+
+- **Element** (`Integration/SearchElement.mm`): a second `ui_element_mac`, "Search", answering only to `jl_search`.
+  GUID `{27278802-A1B0-41B6-92EA-49B477F2474A}`, final from here: the shell keys its one-of-each rule on it.
+- **Layout parameters** (`Core/SearchHostParams.{h,mm}`): `jl_browser` embedded (default) or none, plus the panel
+  keys as a panel parses them. The embedded Browser gets `jl_bind=role:browser`, `jl_chrome` at most minimal (an
+  element's `none` gives the Browser `minimal`, so its band stays), and the element's `jl_style`, `jl_host`, `jl_slot`.
+- **Views** (SDK-free, in `check_sdk_free.sh`): `JLSearchBar` (the field; Return, Esc, Down through the field
+  editor's commands) and `JLSearchStripView` (one line per source as the host words it, one notice, a button per
+  line, the spinner).
+- **Controller** (`UI/JLSearchController.{h,mm}`): field, strip and embedded Browser stacked by frames; the root has
+  no intrinsic size and hugs at 1. The host session opens at the first character typed. Return with Browsing off
+  says "Browsing isn't available yet" (U2-2 adds the button); with it on, the host's Show runs and focus moves to the
+  embedded Browser's first row. A typed change that leaves the query the same (a trailing space) doesn't drop the
+  Show's outcome, since the host keeps that Show.
+- **`isVisibleBrowserPanel`** on the panel controller: a role:browser panel in a visible window, not hidden. Used
+  for `jl_browser=none` ("This layout has no Browser panel" with Copy Browser Panel Line), and by S21 in U2-2.
+- **Not run in the app yet**: the sandbox is held by the intake session. The `search_flow` trial is the next commit.
+
+## 2026-12-17: The search flow trial (U2-1)
+
+- **Layouts**: `search-browser.txt` (`jl_search` alone) and `search-split.txt` (`jl_search jl_browser=none` beside a
+  role:browser panel).
+- **`search_flow` trial**: types the search trial's picks through the element's field editor (`insertText:`) and presses
+  Return through `doCommandBySelector:`. The strip's Local count is checked against a reference index the trial builds
+  over Local's corpus with the pinned engine. Then 14 Shows near 10k hits (alternating pair), 50k and the largest; Cmd+Z;
+  an empty Return; Return in the Browser (the router's fork, recorded); a drag read back through `readEntities`.
+  Browsing off: typing and the "isn't available" notice.
+- **Report**: `probe_report.py --search-flow-verdict` / `--search-flow-report`. Return to the first grouped draw is timed
+  from the Return to the first grouped draw after the Show's flush, so a redraw of the old list doesn't count.
+- **Driver**: `measure_open_path.sh --search-flow`, three launches (Browsing on, off, and the split layout), own engine.
+- **Not run in the app yet**: the sandbox is held by the intake session.
+
+## 2026-12-17: The completion hop's crash, and the first runs in the app (U1-4, U2-1)
+
+- **Crash**: the first sandbox runs of `--search-host` and `--search-flow` crashed foobar2000 within seconds, in
+  `deliverNow` (EXC_BAD_ACCESS in `std::remove` over Local's live tasks). `deliver(const JobPtr &)` captured its
+  parameter in the main-queue block, and a block captures a C++ reference as the reference: `flushPending`'s local
+  vector was gone by the hop. The block now holds a copy (d460aa31). Five probe helpers had the same shape and take
+  their run by value. A new suite, `block_captures` (`Scripts/check_block_captures.py`), fails on any block literal under
+  `src/` that uses a reference parameter; `knowledge_base/16_BLOCKS_AND_CPP_REFERENCES.md` records the rule.
+- **After the fix** (12:27, load 15-35 from other sessions): `search_host` ran its 273 tasks per source and 75 cancelled
+  Local searches without a crash; `search_flow` passed every step with Browsing on (8/8 picks, 14/14 Shows, undo, empty,
+  fork, drag) and off (typing, the prompt with both buttons). The split launch didn't run: the daily foobar2000 was
+  restarted and its Preferences opened during the off launch, and the guard stopped there.
+- **The host trial's two failures were the trial's**: 12 of 121 keys typed a space after a word, which leaves the
+  normalized query as it was, so no search starts; they read as aborted and made the p95 inf (the slowest real key took
+  11.84 ms). They now log `same=1` and leave the p95. The storm's paged script sent 3 x 4 rows, over the limit of 10, so
+  the one task it doesn't cancel broke OverLimit in Fakes A and B; it is 3 x 3 now.
+
+## 2026-12-17: Browsing turns on, and Cmd+F finds the search field (U2-2, U2-3)
+
+- **`kBrowsingOffered` true**: an unpinned switch is read from the store again; the role bands say "Browsing is off"
+  with [Turn On…], which opens Preferences.
+- **Preferences card "Browsing and Search"** (7th column card): D210's checkbox and note through a restored
+  `storeBrowsingMode`, the search engine pop-up (foobar2000 / SimPlaylist (fast), a `kPrefsControls` row), and Copy
+  Search / Browser / Now Playing Panel Line. Opening Preferences writes nothing.
+- **`jl_search`'s prompt**: Return with Browsing off shows design 3.2's text with [Not Now] [Turn On Browsing]; the
+  strip wraps a prompt and puts its buttons on a row under it. Turn On writes the switch alone and, once the router has
+  applied it, runs the same Return.
+- **Show in Browser (S21)**: offered, and Option+Return shows, only with a Browser panel the user can see somewhere in
+  the process; otherwise the item is absent and Option+Return beeps.
+- **Cmd+F (U2-3)**: with a `jl_search` visible in the window, Cmd+F in any SimPlaylist panel or inside the element
+  focuses its field with the text selected; otherwise the core's search item runs as before. The rule and a weak registry
+  of elements are in `SimPlaylistMenuSearch.h`.
+- **Probe**: `search_flow` mode 0 now clicks [Turn On Browsing] (`turn_on`: the switch the only config write, the Browser
+  made at the click, the Return shown) and then forks (`np_made`: Now Playing made by the first Play); its launch
+  seeds only the old key and leaves the switch unpinned. `--browsing-hidden` logs `build_offered`: the bands then show
+  [Turn On…], and the `new` run is a negative control.
+- **Untested in the app**: the sandbox is held by the intake session's rerun.
+
+## 2026-12-17: The review of S31-S35, and the own engine as default (D499, D500)
+
+- **Default engine**: SimPlaylist's own index (`kDefaultSearchEngine` 1); both engines met their targets and the user
+  chose (D499). The probe pins it only when a plan does.
+- **Local on an empty corpus**: "No Media Library folders" only for a current, finished, clean snapshot with no tracks;
+  a snapshot started clears the dirty mark, so a rebuild that is still empty says so again.
+- **Focus after a kept Show**: once Return's Show lands, focus moves to the Browser only if the field wasn't edited in
+  between.
+- **Visible means some area left**: with `clipsToBounds` NO, the default, `visibleRect` isn't limited to the view's own
+  bounds (a 200x100 view in a 400x300 window reports 400x300; knowledge_base/17), so a pane collapsed to no size still
+  read as visible. Cmd+F's
+  registry and the Browser panel check intersect it with `bounds` (`viewHasVisibleArea`), checked against collapsed,
+  out of the window, a clipping parent and a scroll view's clip.
+- **Cmd+F's registry in order**: an `NSHashTable` iterates by hash, so "the first registered" wasn't; a weak
+  `NSPointerArray` keeps registration order (8 owners created and registered in reverse, the first wins).
+- **Router trial under S21**: launch 1 (base layout, no Browser panel) checks that Option+Return does nothing and the
+  item is absent; launch 2 moves to `role-trio.txt` (a plain panel plus the two role panels) and runs `key_show` there
+  with the Browser panel in view. The report holds each launch's `browser_panel` to 0 and 1.
+- **Hint**: the empty field reads "Type to search. Return shows the results in the Browser."
+- **Untested in the app**: the sandbox is still held by the intake session's rerun.
+
+## 2026-12-18: The Browser band's memo (W18b)
+
+- **Where the 200k Show's block went**: of w18bpre's 38.7 ms block, about 32 ms sat in an unmarked gap inside the delta,
+  and the flush ran another 32 ms after its draw, outside the gate. Both were the role band's label check (K18):
+  `heldLabel` hashes every track's path (`playlist_get_all_items` and FNV-1a over each `trackKey`), and the band is read
+  twice a Show, in the open (`SimPlaylistPanelSide::showing`) and in the flush's tail (`refreshRoleBandForChanges`). The
+  stores the design named (anchor, layout file, parking) cost about 0 ms there (D542).
+- **The probe (step 0)**: `band` and `band_hash` spans; `band` joins the panel's work on main, so the tail read is gated
+  too and w18b0, not w18bpre, is the baseline. `browser_show` gains `band_ok` and `hash_us`; `# browser_band` holds a
+  same-count undo and redo after step 12 to a plain band and the label back; the router's `browser_undo` waits for each
+  key's flush and gains `band_undo_ok`/`band_redo_ok`.
+- **The memo (step 1)**: `Core/RoleListMemo.h`, two entries of (playlist, the origin's generation, count and order hash,
+  the layout store's mark sequence). Made when SimPlaylist's router writes an origin over a list it has just added (the
+  `hooks.mark` PropertySet hook, every build), or when a hash finds the list held; good while
+  `GroupCacheStore::markedSince` says no item event marked the playlist since. It never says "not held", so a miss only
+  costs the hash. `layoutMarkSequenceIfStore`/`layoutMarkedSince` read the store without making it.
+- **Not covered**: Shows by TIDAL or Cloud Streamer through their own router instances (D218) aren't heard, so the band's
+  first read after one still hashes once. The first read after a launch hashes once too.
+- **Untested in the app**: `--browser` and `--router` runs are pending.
+
+## 2026-12-19: Result sections, row verbs, drags and the Local split (U3-1)
+
+Design S40 records U3-1 as built. Parts P0-P6, each gated by the coordinator's sandbox runs (run14 the baseline on
+67a348aa's product code, run15-run21 after each part). Numbers below are from those runs' reports.
+
+- **P0, the core gate through the host**: `--search-host --engine core`; a key the 150 ms debounce swallowed is
+  `started=0` (no time, not aborted); a key is timed at Local's first track page (`track_ms`). Baseline: own p95 6.96 ms
+  (8.68 scaled to 100k), core last keys p95 456.51 ms against 600.
+- **P1, rows and the layout rule**: `Core/CorpusDedup.h` (Local's dedup, used by Local and both probe references); the
+  session keeps up to 10 rows per kind and source; the no-reflow layout; stale rows; the 150 ms syntax debounce under
+  the own engine. run15: flow 3/3.
+- **P2, Local's albums and artists**: a second hop after the track page, grouped from the first 2,000 hits; "N+" past
+  that window. run16: 78,098 hits read "10+ albums, 10+ artists" (the index's 22,192 and 13,576). Grouping over 109
+  keys: p50 about 0.3 ms, p95 5.6-6.4 ms, max 6.8-7.8 ms (run16-run20); `on_done` p95 13.9-16.7 ms against the track
+  page's 9.2-10.0 ms.
+- **The Hang edge (P2 follow-up)**: u31p2's own run read "isn't answering" at 14999.77 ms. The host's clock is whole
+  milliseconds, floored, so a search expired up to 1 ms early. It now expires past the deadline (6c65c0af).
+- **The own local step's longest pass** (19.10 ms baseline, 1.66 P1, 24.86 P2, 20.00-28.29 since; not gated): it holds
+  none of Local's deliveries (each under 0.1 ms, at other times, since d7938138 logs them). Still not attributed.
+- **P3, the sections over the Browser**: `JLSearchResultsView`, the alpha-0 cover, keys, focus, accessibility, the
+  strip's left-click, a fifth flow launch inside JL Shell. run17: flow 4/4 with the shell; listops 33/33 steps and 6/6
+  checks; refshots classic 29/29, styles 19/19, roles 13/14 (the known band, D515); benchmark 4419639474.
+- **A spinning timer (P3 review)**: `nextWake` offered a "still searching" time already past, so with a deadline over
+  15 s (TIDAL's 30 s) the main queue spun from 15 s to the deadline. From U1; fixed with a 30 s deadline test
+  (7c741379).
+- **P4, row verbs**: `playFound`, `queueFound`, Local's container resolve. run18: flow 4/4, router pass, refshots and
+  benchmark as run17. In run21 a track row plays in 1.3-1.9 ms; an album (60 tracks) and an artist (162) show in about
+  105 ms, Local's pass over the 80k corpus 43 ms (the plan guessed 100-250 ms); Show all (75,336) in 524 ms.
+- **Glass off (P4 review)**: run18's Glass-off shots had no field or strip. From macOS 14 a view doesn't clip unless told,
+  and the results' fill drew over them. The results view now clips (b74ae7ca); "Field and strip drawn" checks every PNG.
+- **P5, track-row drags**: one item as a panel's one-track drag, Copy only; mac-volume tracks as promises. run19: flow
+  4/4 with the drag; the sandbox's row is a promise. A press then a refresh no longer drags another row (267549bb).
+- **P6, the Local split (H7)**: Library and Elsewhere from the strip's menu, off by default. run20: host own and split
+  pass; core and core split fail only the known Hang row; router, listops, refshots and benchmark as before; flow's split
+  launch passes. The sandbox's 15-file library matched none of the picks, so Library ran with 0 hits there.
+- **The "regression" that was noise**: run20 failed "Sections while typing" at 21.36 ms, its rerun at 20.98 and 16.25 ms,
+  while a P5 build passed beside it. The sections line gained the busy attribution (2244a18b). run21 ran the builds
+  interleaved on a calm machine: P6 5/5 twice, pick medians 13.55 and 13.13 ms, none at 16; P5 medians 13.67 and 13.56
+  ms, one run with two picks over 16 (max 18.28). The check is wall time near its line; see OPEN_PATH_PROBE.md.
+- **Two P6 review fixes**: a split launch fails when its probe refused the pin or didn't split (149563c5; P5's builds now
+  fail it, as they should); a split change drops the focused row and selection and moves focus from the rows to the
+  field (764f5afc).
+
+| Part | Own p95 ms (at 100k) | Core last keys p95 ms | Flow Return p95 ms (flow / split) | Picks' longest pass, median ms |
+|---|---|---|---|---|
+| Baseline | 6.96 (8.68) | 456.51 | 88.5 / 64.0 | - |
+| P1 | 9.80 (12.22) | 451.58 | 68.0 / 59.9 | - |
+| P2 | 9.95 (12.41) | 465.13 | 88.0 / 85.6 | - |
+| P3 | 9.37 (11.69) | 453.91 | 67.6 / 64.0 | 10.14 |
+| P4 | 9.53 (11.89) | 464.88 | 88.3 / 82.6 | 12.74 |
+| P5 | 10.01 (12.48) | 457.38 | 89.3 / 86.6 | 12.91 |
+| P6 | 9.22 (11.50) | 454.69 | 89.9 / 83.7 | 13.41 |
+| P6, run21 | - | - | 86.6 / 85.4, 87.4 / 85.5 | 13.55, 13.13 |
+
+- **Targets**: own under 30 ms, core under 600, Return under 100 at 10k warm, a pick's longest pass under 16: all met
+  in every part's run but the wall-time outliers above. The own p95's rise from the baseline (about 7 to 9-10 ms) isn't
+  attributed.
+- **The split's host numbers**: Library p95 9.12 and 10.42 ms, Elsewhere 13.86 and 14.35 ms (run20, run21; 17.90 at most
+  scaled to 100k); under core 458.39 and 458.42 ms.
+- **Core's Hang row** fails as on the baseline in every run: the hang step's longest main pass 20.28 ms on the baseline,
+  21.78-29.74 ms after.
+- **Noted in review, not fixed**: a large container's queue loop on main; `act()` throwing inside `on_resolved` leaves
+  the spinner; a duplicate location and subsong in a section plays from the first; the drag promise isn't withdrawn
+  after the drag.
+- **In the app**: the coordinator installed 764f5afc; the hands-on check is pending. The U3-1 exit run follows.
+
+## 2026-12-19: Back to the results, and a result's drop on a file target (S43 K1, K4)
+
+Design S43. Commits c3318556 (K4) and 635975b1-e8fa551a (K1, its review's fixes in cec685ac). Sandbox runs k1-*, k1b-*,
+k1c-* and k1d-*; the last two passes of the search flow (k1d) pass all five rows, and the recur check four of four
+(search_flow_splitlocal has no sections line, so it isn't one of them).
+
+- **K4**: a drop that takes file URLs alone reads the right file from a result row (`url_same=1 stats_known=1 via_link=1`),
+  so nothing in SimPlaylist's drag changed. What a plorg drop does with it is plorg's.
+- **K1**: the router trial's `key_delete` and `browser_drop` and the flow's `browser_back` (nine cases) pass. With
+  Browsing off, the list operations are field for field those of U3-1's exit.
+- **foobar2000's own commands in the Browser**: the main menu has no Remove or Crop item and Cut is disabled there, and
+  nothing in it is bound to Backspace or Forward Delete.
+- **A rebuild changes the corpus with no new search** (the review): a search of a changed library starts the rebuild and is
+  served by the old corpus, so the same Return after the rebuild was taken for a held Show. The Show key now has the id
+  of the corpus its resolve read.
+- **A key sent through `[NSApp sendEvent:]` alone goes nowhere in the sandbox**: the app is never active and has no key
+  window. Local key monitors do see it, but no first responder does, so the first version of the repeat check passed with
+  nothing proven; its control caught that. `flowSendKey` now gives the event to the window too.
+- **`hasPrefix:@""` is NO**: the control's text can be one character long, and what a Backspace leaves of it is empty.
+
+## 2026-12-20: Filling the Browser while typing, and the search settings (S43 K2, K5)
+
+Design S43. Commits 62926ad0-56ad3aff, the ceiling in 7d92f87f, the review's fixes in 0bb60bc5 and 3cd9a5cc, the timing
+rule in f41c9803. Sandbox runs k2a-* (the 30,000 ceiling) and k2b-* (two passes, all six launches and Preferences pass).
+
+| Fill | Tracks | Show ms | Refresh ms | Longest pass ms (two runs) |
+|---|---|---|---|---|
+| near the ceiling, three each | 14,558 | 2.25-2.46 | 0.90-1.10 | 9.27, 13.00, 13.31 / 8.95, 12.31, 13.59 |
+| between them, two each | 10,821 | 1.76-2.23 | 0.84-0.96 | 8.88, 11.96 / 11.84, 10.91 |
+| the launch's first | 10,821 | 1.60, 1.79 | 1.00, 1.13 | 45.02 / 32.58 |
+| a key every 80 ms | 10,847 | 2.40, 2.82 | 1.13, 1.15 | 24.78 / 22.86 |
+| Down before the fill | 10,821 | 1.94, 2.62 | 1.31, 1.50 | 29.73 / 30.10 |
+
+- **What grows with the tracks** is the Show call (about 0.19 us a track) and the panel's refresh (about 0.07). Drawing the
+  Browser and handing it to the window server costs about 8 ms at any count.
+- **The wait at the commit isn't the removal's CATransaction.** A removal's refresh runs between an explicit begin and
+  commit, which ends the outermost transaction and draws there and then. The third near fill of both runs had a
+  transaction open already, so its flush drew nothing (1.1 ms), and its draw right after waited 6 ms all the same.
+- **Two draws in one pass**: a fill is drawn at that commit and again when the group headers land or the focus moves.
+- **Over the ceiling the results wait for a pause.** A text's first letters often match more than 15,000 tracks, and
+  brought the results up for a key or two at the start of most searches.
+- **AppKit tells no text change for marked text**, so nothing is searched while an input method composes, in both modes. A
+  composition ended by `unmarkText` with its text kept tells none either; the field compares its text when one ends.
+- **No test yet**: Instant with the split on, Down with a failed search or a library still loading, the mode changed with a
+  fill pending.
+
+## 2026-12-20: Album and artist links (S43 K6)
+
+Design S43. Commits 767ee1d4-580b01b1, the review's fixes in 6b7142b6, the trial's in c579d964 and f19b2286, the redraw
+in 9a90a281, the state save in 1cde30ae. Sandbox runs k6c-* on 1cde30ae: the first search flow passes all seven launches,
+the second all but "Sections while typing" (below); reference shots and the benchmark's checksum are unchanged.
+
+| Link clicked in | The Show after the click | Of it the double-click wait |
+|---|---|---|
+| the Browser | 623-626 ms | 500 ms |
+| a playlist panel | 624-730 ms | 500 ms |
+| JL Shell's Playlist page, Local's corpus let go | 726-727 ms | 500 ms |
+
+- **A track just added needs a second resolve**, which waits for Local's new corpus: it came as fast as the shell's first
+  Show. A track taken out of every playlist stays in an artist's Show until Local's next rebuild, as in any search.
+- **macOS saves its windows' state in whatever pass comes** (`NSPersistentUIManager`, for "reopen windows"): 4 to 26 ms of
+  waiting for the window server. It failed the Instant timing check, before K6 as with it. The probe times it apart, and
+  a pass that waits 6 ms or more now leaves the main thread's stack (`main_blocked`), which is what found it.
+- **The host's focus callback comes after an edit's own pass**, which read the same focus, and the panel then drew its
+  whole list again: 12 to 16 ms of CPU in the first fill after Return, about 8 without it. Older than K6.
+- **The result sections' own refresh is near the limit while typing.** "Sections while typing" failed in 1 of the 2 final
+  flows, and then, the build before K6 and K6's run in turn, in 2 of 4 launches each. Each failing pass had no key in it:
+  it fills and draws the sections, 12.5-13.4 ms of CPU (17.6 once) and 3.8-5.3 ms of waits against 16. Open, in the backlog.
+- **The sandbox can't judge** the underline's look, the hand cursor or the feel of a real double-click. "Local split shows
+  an album from both sources" is not tested: no album or artist of the clone is in both.
+
+## 2026-12-20: The results while sources stream (U3-2)
+
+Design S42. Probe only: commits bc67982f-ad5bd437, the fixes in 2935007d; the Release binary is unchanged. Sandbox runs
+u32b* on 2935007d: the stream trial twice, the host trial and the search flow's seven launches pass.
+
+| In the stream trial | Launch 1 | Launch 2 |
+|---|---|---|
+| Filled rows that kept their place, over redraws | 758 over 280 | 758 over 278 |
+| A source's own rows moved up at its end | 6, at most 7.1 ms after they were drawn | 6, 7.9 ms |
+| Return on a row to its tracks, through `resolve()` | 103-105 ms | 104-104 ms |
+| The pass with the most CPU and waits | 18.81 ms | 27.47 ms |
+| A refresh of 34 lines, mean and most | 1.50, 3.98 ms | 1.54, 3.95 ms |
+
+- **What a constructor at load sets must not be a plain global of another file.** The fakes' identities were set from
+  `OpenPathProbe.mm`'s initializer, and `SearchProbeFake.mm`'s own then built the array over them. The host read three
+  plain sources, and 8 of 12 checks failed in the first run. No unit test could see it. The slots are made at first use
+  now, and the trial prints what the host read of each fake.
+- **A retry can hide the failure it retries.** Two steps are typed again when their events come in the wrong order. Now every
+  try has its own lines and all of them are judged.
+- **The long passes wait for Core Animation,** not for SimPlaylist: all 20 stacks of waits over 6 ms are in a commit or a
+  display, for a layer's drawing surface (`CABackingStoreGetFrontTexture` in 16).
+
+## 2026-12-20: Columns in Rows, and the Columns page (S44 K3)
+
+Design S44. Commits 20d82b70-5fd34145, the review's fixes in b4fa1bf1. Sandbox runs k3a* on 5fd34145 and k3b* on b4fa1bf1:
+reference shots and the benchmark's checksum unchanged, every trial passes but the search flow's two timing checks (below).
+They also close U3-2's regression rows (D599).
+
+| Rows flick, longest draw (limit 8.3 ms) | 10k | 50k |
+|---|---|---|
+| Duration alone | 3.1 ms | 3.7 ms |
+| Album, Date, Codec, BPM, Duration | 4.8 ms | 4.5 ms |
+
+- **Escape in a table's field doesn't send `controlTextDidEndEditing:`.** The table takes the edit back by itself, so what
+  waits for the end of an edit must also watch `control:textView:doCommandBySelector:` for `cancelOperation:`.
+- **A save can give ids to rows a table already shows.** With custom columns stored without ids, the first edit's save gave
+  every entry one, and the next edit, begun before the table was read again, no longer found its column.
+- **A check that nothing is written proves little where nothing would be.** The styles trial's previews wrote nothing with
+  Rows' columns read-only or not, as none were stored. Its launches now store a document an ordinary load copies aside, and a
+  build with the fault fails both.
+- **"Sections while typing" and Instant's near-ceiling check failed by CPU alone,** 17.6 and 29.9 ms against 16, on a machine
+  slower than in the morning. Run in turn on one machine, before K3 and with it, two launches each:
+
+| Worst pass, CPU and waits | Before K3 (2935007d) | With K3 (b4fa1bf1) |
+|---|---|---|
+| Sections while typing | 17.8, 16.0 ms | 18.2, 21.5 ms |
+| Instant, the fills near the ceiling | 33.8, 30.3 ms | 29.0, 38.9 ms |
+
+  Both builds fail alike, so it isn't K3's. In the morning 2935007d passed both, at 14.6 and 13.8 ms. What slowed the machine
+  isn't known; macOS's `signpost_reporter` and OrbStack each took close to half a core afterwards.
+
+## 2026-12-22: The search host for remote sources (S47)
+
+Design S47. Unit tests only: no remote source ran against it, and the wiring in `SourceHost.mm` has no test of its own.
+
+- **A provider's `on_done` isn't the place to call it back.** The states are read a main-queue turn after a search ended signed
+  out, through the poll's timer. Read at once, the provider's `get_state` would run inside its own `on_done`, and a source due
+  at that moment would start its search there.
+- **Nothing extra stops a loop.** A search starts again only when a source's state changes to ready, so one that ends its
+  searches signed out and reads ready stays as it is. If another source's poll read it as signed out while its search ran, it
+  gets one more search. A provider whose state goes back and forth would be searched at each change to ready.
+- **The order's rule is in `SearchSession.h`,** by GUID text, so a table test reaches it with no SDK.
+
+## 2026-12-22: The Behavior preferences page (S47)
+
+Unit tests and offscreen renders only: the page wasn't opened in the app, and the prefs trial wasn't run on it.
+
+- **Why.** SimPlaylist's page keeps what the list looks like; what it does went to a page of its own. At two columns the main
+  page is 1273 pt high with its columns ending 33 pt apart, and Behavior's cards are 655 and 595 pt.
+- **One card a column, at every width.** The Behavior page stays 660 pt wide: two cards have nothing to fill a third column.
+- **Each row of `PrefsControls.h` names its page.** The page tests hold that a row's control is on that page once and on the
+  other never, and the prefs trial's drive looks for it there.
+- **An observer left on a field counts later edits too.** The trial's 1c step now edits the header field, which the open's
+  end-of-editing count already watched. The count is taken off before 1c, or 1c's end of editing would pass for the open's.
+
+## 2026-12-22: Tags edited in the list (S47)
+
+Unit tests only: no tag was written by foobar2000 yet, and the sandbox trial comes next. `docs/TAG_EDITING.md` has the design.
+
+- **Leaving saves, as Finder's rename does,** and only if the user left. AppKit ends a field's editing before the view is
+  taken out of its window, with the window still set, but after an ancestor is hidden. So the save waits one main-queue turn
+  and then looks whether the view can still be seen.
+- **`-selectText:` on a field that has the focus ends its editing.** Called after `-makeFirstResponder:`, which selects the text
+  already, it sent `controlTextDidEndEditing:`, and the field closed and saved as it opened. The window-less tests passed;
+  only those in a window saw it.
+- **A cell's `drawingRectForBounds:` doesn't place its editor.** AppKit gives the editor the cell's whole frame, so the text
+  moved by a point as the field opened. The cell insets the frame in `editWithFrame:` and `selectWithFrame:` too.
+- **The click waits where a link's does.** One timer, one monitor and one list of what cancels serve both, and the request for
+  the tag keeps them until its answer, so a key pressed while a slow file is read still cancels.
+- **An empty component field looks like a missing tag.** Both format to nothing. The worker puts a mark under the name in a
+  copy of the info and formats it: a tag's name shows the mark. Whether a component's name doesn't is for the trial to show.
+
+## 2026-12-22: The first tag editing trial, and the key's two names (S47)
+
+s47tag on 4b02e18e ran all 68 cases. The fixes below have unit tests only; the trial hasn't run on them.
+
+- **The Key column showed nothing for most MP3s.** foobar2000 gives an ID3 tag's TKEY as `INITIAL KEY`, and `%INITIALKEY%` finds
+  only a field of that very name. In a real library's metadb 10,643 MP3 and 1,616 AIFF tracks have `INITIAL KEY`, 25,963 FLAC
+  and 155 M4A `INITIALKEY`, 18 MP3 `INITIALKEY`, 17 FLAC and 26 WAV `INITIAL KEY`. An edit there started empty and added a
+  second key as a TXXX frame.
+- **A built-in column's pattern is stored with the layout,** so a new template alone reaches nobody who has the column. The old
+  pattern is replaced at load, by id or, from before ids, by name.
+- **The writer picks the name, not the request.** It has the file's own info, so a key another program added under the other
+  name since isn't doubled.
+- **A blank value has no text to click.** Rows draws nothing for one, so the slot takes the click. A dash there would have
+  changed how every row with a missing value looks.
+- **The host says success (0) when the filter writes nothing.** Only the filter's own step tells such a save from a write.
+- **A pinned layout isn't enough for a custom column.** One missing from the catalogue counts as deleted and is dropped, so
+  the trial's never showed. A user's custom columns are in the catalogue and aren't affected.
+- **A trial with no volume may not show a cloned playlist.** With no bookmarks the cover lookup still listed a folder on the
+  mount, by its path.
+
+## 2026-12-23: Date, genre and BPM links (S48)
+
+Unit tests only. The link, the menu and the two search prefixes haven't run in foobar2000.
+
+- **A cut text is a little narrower than its cell.** `NSStringDrawingTruncatesLastVisibleLine` drops whole glyphs, so a centred or
+  right-aligned text that is cut starts some points into the cell. `drawing::partRects` measures the cut line itself with
+  CoreText. AppKit sometimes keeps a glyph more, so there a genre's place can be a few points off; uncut text is exact.
+- **A Genre cell is several links but one text to edit.** Press and release had to be compared as links, not as places, or a
+  slip from one genre to the next would have opened the tag's field with clicks set to edit.
+- **foobar2000 joins a tag's values with a comma and a space,** and a genre can have a comma in it. So the parts come from the
+  track's values, matched one after another in the drawn text; a text that isn't exactly those has no link.
+
+## 2026-12-24: The source lines by keyboard (S49)
+
+Design S49, rules in `Core/SourceWalk.h`. Unit tests only: the element's part in `JLSearchController.mm` has no test of its own,
+and neither the keys nor VoiceOver were tried in foobar2000.
+
+- **Putting the mark back can start a fill.** In Instant every change of the marked source asks for a settle. After a source whose
+  own settle has come, the Browser takes the focus first and the mark put back counts as settled. After one only passed over, the
+  mark goes back first, so its pending settle is cancelled and the first source's runs, if it hadn't.
+- **A row's focus marks its source,** so a walk that ends in the result rows puts the old mark back first and takes that source's first row.
+- **A field editor's command doesn't say how the key was pressed.** Ctrl+N is `moveDown:` too. `JLSearchBar` reads repeats and
+  modifiers from `NSApp.currentEvent`; an arrow's own Function and NumericPad flags aren't modifiers.
+- **The search_flow trial's five Downs:** its sandbox has Local alone, one source, where Down goes to the tracks as before. Four
+  stay Down, the empty field's among them; the one before Esc is now Tab. No expected result changes.

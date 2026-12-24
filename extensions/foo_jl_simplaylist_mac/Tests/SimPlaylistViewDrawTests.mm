@@ -6,7 +6,8 @@
 //  art), a borderless NSScrollView host, and -drawRect: straight into a bitmap inside performAsCurrentDrawingAppearance
 //  (Tests/ViewFixtures.h). Pixel probes, not an image compare, so fonts and antialiasing may differ between OS
 //  versions: the group column, a selected row and the playing row in light and dark, each header style and one with
-//  glass, an empty playlist's text with no fill, the drop indicator set through -draggingUpdated:, how many rows the
+//  glass, an empty playlist's text with no fill, the drop indicator set through -draggingUpdated:, what a drag
+//  between two playlists says it will do and between the Browser and another (S43, K1), how many rows the
 //  data source is asked for, that List asks for no Rows text and the cache clear empties Rows' text cache, and the
 //  same bytes twice. A host-side selection write (-applySelection:) tells the delegate nothing. The echo (W17): -1 draws
 //  as before it existed; at a row the playing fill at half its alpha and the first column's mark, unlike a plain row and
@@ -20,6 +21,7 @@
 //  no window has it. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
@@ -27,6 +29,7 @@
 // TEST_FRAMEWORKS: AppKit QuartzCore
 
 #import "ViewFixtures.h"
+#import "../src/UI/SimPlaylistDragItem.h"
 #import "TestHarness.h"
 #import "../src/UI/SimPlaylistView+Styles.h"
 #import "../src/Core/DecorationStore.h"
@@ -80,6 +83,11 @@ using namespace fixtures;
     decoration.badgeRGBA = 0x00FF00FF;
     return decoration;
 }
+@end
+
+// The view's own drag state, for a drag between two views with no session.
+@interface SimPlaylistView (DragStartForTests)
+- (void)installDragStart:(SimPlaylistDragStart *)start;
 @end
 
 namespace {
@@ -353,6 +361,56 @@ void testDropIndicator() {
     [host.view draggingExited:info];
     const Bitmap after = drawSlice(host.view, kSlice, appearance);
     CHECK(sameRGB(after.at(kEmptyX, dropY), background, 1), "once the drag leaves, the indicator is gone");
+    [pasteboard releaseGlobally];
+}
+
+// What a drag from a view of this process says over another (S43, K1). A Move anywhere but between the Browser and
+// another playlist, where it is a Copy whichever way it goes; Option copies. The destination's delegate is asked once
+// while the drag is over the view, and not at all for a drag inside one playlist or one from the Browser.
+void testDropOperation() {
+    HostedView from = hostedView(kVisible);
+    HostedView to = hostedView(kVisible);
+    for (const HostedView &host : {from, to}) [host.view applyDisplayLayout:groupedLayout(40, 8)];
+    NSPasteboard *pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    [pasteboard clearContents];
+    FakeDraggingInfo *info = [[FakeDraggingInfo alloc] init];
+    info.pasteboard = pasteboard;
+    info.source = from.view;
+    info.location = NSMakePoint(10, 10);
+    const auto drag = [&](NSString *fromToken, NSString *toToken, BOOL fromBrowser, BOOL intoBrowser) {
+        from.view.playlistToken = fromToken;
+        to.view.playlistToken = toToken;
+        from.view.dragFromProtected = fromBrowser;
+        to.delegate.takesMovesAsCopies = intoBrowser;
+        to.delegate.moveAsCopyRequests = 0;
+        [from.view installDragStart:[[SimPlaylistDragStart alloc] initWithFirstItem:nil
+                                                                        fileWriters:@[]
+                                                                           dragData:@{}
+                                                                           snapshot:@"capture"
+                                                                              reads:[[SimPlaylistDragReads alloc] init]
+                                                                           promised:NO]];
+        const NSDragOperation entered = [to.view draggingEntered:info];
+        const NSDragOperation moved = [to.view draggingUpdated:info];
+        CHECK_EQ(entered, moved, "the same as it enters and as it moves");
+        [to.view draggingUpdated:info];
+        return entered;
+    };
+
+    g_context = "drop operation";
+    CHECK_EQ(drag(@"a", @"b", NO, NO), NSDragOperationMove, "between two playlists: a move");
+    CHECK_EQ(to.delegate.moveAsCopyRequests, 1, "the delegate asked once for the whole hover");
+    CHECK_EQ(drag(@"browser", @"b", YES, NO), NSDragOperationCopy, "out of the Browser: a copy");
+    CHECK_EQ(to.delegate.moveAsCopyRequests, 0, "with nothing asked");
+    CHECK_EQ(drag(@"a", @"browser", NO, YES), NSDragOperationCopy, "into the Browser: a copy");
+    CHECK_EQ(to.delegate.moveAsCopyRequests, 1, "asked once");
+    CHECK_EQ(drag(@"browser", @"browser", YES, YES), NSDragOperationMove, "inside the Browser, two panels: a reorder");
+    CHECK_EQ(to.delegate.moveAsCopyRequests, 0, "with nothing asked");
+
+    g_context = "drop operation, the panel switching under the drag";
+    CHECK_EQ(drag(@"a", @"b", NO, NO), NSDragOperationMove, "over b: a move");
+    to.delegate.takesMovesAsCopies = YES;
+    to.view.playlistToken = @"browser";
+    CHECK_EQ([to.view draggingUpdated:info], NSDragOperationCopy, "the Browser came up under it: asked again, a copy");
     [pasteboard releaseGlobally];
 }
 
@@ -674,6 +732,7 @@ int main() {
         testHeaderStyles();
         testEmptyPlaylistNoFill();
         testDropIndicator();
+        testDropOperation();
         testRowsAskedForFitTheRect();
         testListAsksNoRowsText();
         testClearEmptiesRowsTextCache();

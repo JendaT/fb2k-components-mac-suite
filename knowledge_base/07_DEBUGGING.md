@@ -319,6 +319,63 @@ dispatch_async(background_queue, ^{
 });
 ```
 
+### 4.5 Decoding an fb2k Bugcheck from a Crash Report
+
+**Cause**: the core failed one of its own checks (`FB2K_BugCheck`, e.g. `ensure_main_thread`) and crashed on purpose. The
+Mac core doesn't print the message. It spells the message into the faulting thread's stack, one tiny function per
+character, then faults (typically `EXC_BAD_ACCESS`, `KERN_INVALID_ADDRESS at 0x0`).
+
+**How to recognise it**: the faulting thread's frames are almost all in the foobar2000 binary itself. Past the first few,
+they alternate between one function, the dispatcher, and many small functions close together, one per character.
+
+**How to decode it** (offsets for foobar2000 2.26, arm64; another build moves them, so find them again first):
+1. Read the crash report, `~/Library/Logs/DiagnosticReports/foobar2000-*.ips`. Its first line is a JSON header and the rest
+   is JSON. The faulting thread is `threads[faultingThread]`. Each frame has `imageIndex` (into `usedImages`) and
+   `imageOffset`, the return address from the image's load base.
+2. The chain alternates between frames in the dispatcher, the function at +0x461f88 (it reads the next character and
+   branches to that character's function), and frames in the character functions (+0x46211c, +0x462140, ... one per
+   letter, digit and symbol).
+3. Each character function stores its character with `mov w9, #c` (then `strb`), loads its argument and calls the
+   dispatcher. Its frame's return address is just after that call, 0x10 bytes after the `mov w9, #c`. So for a frame at
+   offset X, the character is the immediate of the instruction at X - 0x10. Frames in the dispatcher have no such
+   instruction there; skip them.
+4. Read the characters from the innermost frame outward, then reverse them: the message reads innermost-last.
+5. The frames past the end of the chain, toward the thread's entry, are the code whose check failed.
+
+```bash
+# The character functions' code, VM addresses (the binary's __TEXT is at 0x100000000):
+B=/Applications/foobar2000.app/Contents/MacOS/foobar2000
+xcrun llvm-objdump --arch=arm64 -d --no-show-raw-insn \
+    --start-address=0x10046211c --stop-address=0x100462700 "$B" 2>/dev/null > chars.txt
+python3 decode_bugcheck.py foobar2000-YYYY-MM-DD-HHMMSS.ips chars.txt
+```
+
+```python
+# decode_bugcheck.py <report.ips> <chars.txt>: the bugcheck's message, from the faulting thread's frames.
+import json, re, sys
+
+report = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+images, thread = report["usedImages"], report["threads"][report["faultingThread"]]
+code = {}
+for line in open(sys.argv[2], errors="replace"):  # objdump's comments aren't all UTF-8
+    m = re.match(r"\s*([0-9a-f]+):\s*(.*)", line)
+    if m:
+        code[int(m.group(1), 16) - 0x100000000] = m.group(2).strip()
+chars = []
+for frame in thread["frames"]:  # innermost first
+    if images[frame["imageIndex"]].get("name") != "foobar2000":
+        continue
+    m = re.match(r"mov\s+w9, #0x([0-9a-f]+)", code.get(frame["imageOffset"] - 0x10, ""))
+    if m:
+        chars.append(chr(int(m.group(1), 16)))
+print("".join(reversed(chars)))
+```
+
+**Seen**: the four crash reports of SimPlaylist's U1-0 search trial (2026-12-14) decode to
+`FB2K_BUGCHECK__ENSURE_MAIN_THREAD`: `create_index` called off main (`03_SDK_SERVICE_PATTERNS.md`, section 13). The method
+was checked against the 2.26 binary: the dispatcher's code at +0x461f88, the character functions after it, and all four
+reports decoded with the script above.
+
 ## 5. Memory Debugging
 
 ### 5.1 Enable Address Sanitizer

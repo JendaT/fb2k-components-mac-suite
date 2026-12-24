@@ -57,10 +57,14 @@ static const char* const kCustomColumns = "custom_columns";  // User-defined col
 // kColumns as it was before stable ids, written once and never read by the code. The way
 // back if a migration goes wrong in a way it can't see (ColumnMigration.h).
 static const char* const kColumnsPreIds = "columns.pre_ids";
-// A malformed kColumns or kCustomColumns, copied here before anything may replace it, and
+// The columns the Rows style draws, the same document as kColumns. Nothing stored is the default set,
+// an empty list is none.
+static const char* const kRowsColumns = "rows_columns";
+// A malformed kColumns, kCustomColumns or kRowsColumns, copied here before anything may replace it, and
 // never read by the code except to see if the copy is already there.
 static const char* const kColumnsCorrupt = "columns.corrupt";
 static const char* const kCustomColumnsCorrupt = "custom_columns.corrupt";
+static const char* const kRowsColumnsCorrupt = "rows_columns.corrupt";
 
 // Appearance keys
 static const char* const kGroupColumnWidth = "group_column_width";
@@ -110,12 +114,21 @@ static const char* const kDisplayStyle = "display_style";
 static const char* const kRowsGroupHeaders = "rows_group_headers";
 // Grid's tile size: 0 = small, 1 = medium, 2 = large
 static const char* const kGridTileSize = "grid_tile_size";
+// Display style by playlist kind (display-profiles design A.2, Core/KindStyle.h): linked playlists' and the search view's.
+// -1 = "Same as Playlists" (display_style), 0 = List, 1 = Rows, 2 = Grid; missing, or any other value, reads as the default
+// (ConfigDefaults.h). Nothing writes a default: only the user's change writes one.
+static const char* const kLinkedDisplayStyle = "linked_display_style";
+static const char* const kSearchDisplayStyle = "search_display_style";
 
 // Debug rendering: show diagnostic text on rendering anomalies
 static const char* const kDebugRendering = "debug_rendering";
 
 // Drag to Finder: move files by default (instead of copy)
 static const char* const kDragToFinderMove = "drag_to_finder_move";
+
+// A click on a linked tag, such as an artist (S47, S48): 0 opens it in the Browser, 1 edits the tag; any other value
+// reads as 0 (SimPlaylistSettings.h's acceptedLinkClick). Written only when the user changes it.
+static const char* const kLinkClick = "link_click";
 
 // Queue column display style: 0 = brackets [1], 1 = accent color
 static const char* const kQueueDisplayStyle = "queue_display_style";
@@ -133,6 +146,18 @@ static const char* const kKeepPlayingPlaylist = "keep_playing_playlist";
 // contents change. ReFacets refills it in its own order on every click.
 static const char* const kSortLibrarySelection = "sort_library_selection";
 static const char* const kLibrarySelectionSortPattern = "library_selection_sort_pattern";
+
+// The jl_search element's Local engine (unified-search design S30): 0 foobar2000's search index, 1 SimPlaylist's own
+// text index. Query syntax runs on foobar2000's whatever this says.
+static const char* const kSearchEngine = "search_engine";
+
+// The jl_search element's split of Local (U3-1 P6, H7; a test setting): 1 shows Local as two sources, Library and
+// Elsewhere (Core/LocalScope.h); 0 as one. Written by the search strip's right-click menu and Preferences.
+static const char* const kSearchSplitLocal = "search_split_local";
+
+// The jl_search element's mode (unified-search design S43, Core/SearchElementPolicy.h): 1 Instant, the Browser fills while
+// typing; any other value Preview. Written only when the user changes it, in the same two places.
+static const char* const kSearchMode = "search_mode";
 
 // Show total album duration appended to group header text
 static const char* const kShowGroupDuration = "show_group_duration";
@@ -379,8 +404,27 @@ inline int64_t getSharedConfigInt(const char* key, int64_t defaultValue) {
     return defaultValue;
 }
 
-// No shared int writer: the switch, jl.browsing.enabled, was the only suite int this component wrote, and nothing writes it
-// since P9-1 took Preferences' Browsing box out and P9-2 the welcome sheet's Browsing choice (D250).
+// storeBrowsingMode (Integration/PlayRouterService.h: Preferences' "Browsing and Search" card and jl_search's prompt, U2-2)
+// writes jl.browsing.enabled through this; nothing else writes a suite key.
+inline void setSharedConfigInt(const char* key, int64_t value) {
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteInt(key, value)) return;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (store.is_valid()) store->setConfigInt(key, value);
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key;
+    }
+}
+
+// setSharedConfigInt and its read back, as setConfigIntConfirmed: true only if the key now reads as value.
+inline bool setSharedConfigIntConfirmed(const char* key, int64_t value) {
+    setSharedConfigInt(key, value);
+    return getSharedConfigInt(key, value ^ 1) == value;
+}
 
 inline std::string getSharedConfigString(const char* key, const char* defaultValue) {
     const std::string fallback = defaultValue ? defaultValue : "";

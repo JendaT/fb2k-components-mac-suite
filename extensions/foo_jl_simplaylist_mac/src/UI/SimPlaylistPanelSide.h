@@ -104,7 +104,7 @@ public:
     void openBegan(const std::optional<simplaylist::PlaylistRef> &active) override;
     void leftPlaylist() override;
     void rowsMayHaveMoved() override;
-    void showing(const std::optional<simplaylist::PlaylistRef> &ref) override;
+    void showing(const std::optional<simplaylist::PlaylistRef> &ref, bool switching) override;
     void landed() override;
     void restoreEnded() override;
     void scheduleSecondRun(const simplaylist::PlaylistRef &target) override;

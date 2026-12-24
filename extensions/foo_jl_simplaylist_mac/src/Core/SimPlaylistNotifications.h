@@ -22,11 +22,18 @@
 //                       (SimPlaylistSettings.h) and pay for what differs, so a
 //                       poster can't choose wrong.
 //    ColumnsChanged   — the custom-column catalogue changed (added, removed,
-//                       renamed), or a panel changed the visible layout (resized,
-//                       reordered, added, removed) or the group column width.
-//                       Observers re-read both and recompile their title-format
-//                       scripts. A panel's columns controller posts with
-//                       object:self after a user's edit and ignores its own posts.
+//                       renamed), a panel or the Preferences changed a set's layout
+//                       (resized, reordered, added, removed), or a panel the group
+//                       column width. SimPlaylistColumnsChangedSetKey says which
+//                       set's, List's or Rows' (K3); without it both, as after an
+//                       edit of the catalogue, and from a poster that doesn't say.
+//                       Every panel re-reads List's layout on a post about List,
+//                       whatever it draws, or its next save would put back an old
+//                       one; Rows' set on one about Rows, if it has loaded it. The
+//                       group column width is re-read whatever the post is about.
+//                       The Preferences pages that list columns re-read too.
+//                       A panel's columns controller and those pages post with
+//                       object:self after a user's edit and ignore their own posts.
 //                       A repair write doesn't post, or two panels could ping-pong.
 //    ArtChanged       — an answer came, image or not, for the cover in
 //                       SimPlaylistArtChangedKey (ArtStore.h's artStoreKey), at some
@@ -61,6 +68,11 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSString *const SimPlaylistSettingsChangedNotification;
 extern NSString *const SimPlaylistRedrawNeededNotification;
 extern NSString *const SimPlaylistColumnsChangedNotification;
+extern NSString *const SimPlaylistColumnsChangedSetKey;
+extern NSString *const SimPlaylistColumnsChangedList;
+extern NSString *const SimPlaylistColumnsChangedRows;
+// Whether a ColumnsChanged post is about that set: the one it names, or either when it names none this build knows.
+BOOL SimPlaylistColumnsChangedIn(NSNotification *notification, NSString *set);
 extern NSString *const SimPlaylistArtChangedNotification;
 extern NSString *const SimPlaylistArtChangedKey;
 extern NSString *const SimPlaylistBrowsingChangedNotification;

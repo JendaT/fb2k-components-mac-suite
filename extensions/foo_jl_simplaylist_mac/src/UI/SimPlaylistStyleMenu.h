@@ -29,6 +29,13 @@
 //  no begin, no preview, no revert, no end. A choice there stores its option alone (the host's commit, DisplayStyleOptions.h's
 //  panelChoiceKeyWrites), and every panel applies it as any settings change.
 //
+//  A panel showing a linked playlist or the search view (display-profiles design A.5; the host's styleMenuKindTitle) sets
+//  that kind's style: its menu starts with the kind's title, disabled, and "Same as Playlists" indented under it, then a
+//  separator and the sections. "Same as Playlists" is an option with the index kStyleChoiceSameAsPlaylists: checked while
+//  the kind follows display_style (styleMenuKindFollowsPlaylists), and then no other option is; a highlight previews it
+//  and choosing it commits it like any option. The live preview works as on any panel. With jl_style the layout's menu
+//  wins and no kind title shows.
+//
 //  SDK-free (Scripts/check_sdk_free.sh), and tested window-less by Tests/SimPlaylistStyleMenuTests.mm.
 //
 
@@ -45,13 +52,19 @@ NS_ASSUME_NONNULL_BEGIN
 // The display style the panel's layout line fixes (jl_style: a DisplayStyle value), -1 for none. Read as a menu is built and
 // at each of the menu's delegate calls.
 - (NSInteger)styleMenuLayoutStyle;
-// An option was chosen: its index in kDisplayStyleChoices.
+// The kind whose style the menu sets (display-profiles design A.5): "Linked playlists" or "Search view" on a panel showing
+// one, nil on a Main panel and with jl_style. Read as a menu is built, after styleMenuCurrentSettings.
+- (nullable NSString *)styleMenuKindTitle;
+// With a kind title: the kind follows display_style ("Same as Playlists", its key -1). Read as a menu is built.
+- (BOOL)styleMenuKindFollowsPlaylists;
+// An option was chosen: its index in kDisplayStyleChoices, or kStyleChoiceSameAsPlaylists.
 - (void)styleMenuCommitChoice:(NSInteger)choice;
 // The album colors toggle was chosen: store album colors on or off and tell every panel.
 - (void)styleMenuSetAlbumColors:(BOOL)on;
 // A menu built here opened: begin the live preview, or carry on with the one under way.
 - (void)styleMenuBeginPreview;
-// Resting on an option: show it, by its index in kDisplayStyleChoices; -1 shows the settings as stored.
+// Resting on an option: show it, by its index in kDisplayStyleChoices or kStyleChoiceSameAsPlaylists; -1 shows the
+// settings as stored.
 - (void)styleMenuPreviewChoice:(NSInteger)choice;
 // A menu built here closed, a run-loop turn ago, and none has opened since: put the panel back, unless an option was
 // chosen meanwhile.
@@ -63,6 +76,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The title of the item above the sections in a panel whose layout fixes its style.
 extern NSString *const SimPlaylistStyleMenuLayoutTitle;
+// "Same as Playlists", under the kind's title on a linked or search view panel.
+extern NSString *const SimPlaylistStyleMenuSameAsTitle;
 // The album colors toggle's title, after the sections.
 extern NSString *const SimPlaylistStyleMenuAlbumColorsTitle;
 

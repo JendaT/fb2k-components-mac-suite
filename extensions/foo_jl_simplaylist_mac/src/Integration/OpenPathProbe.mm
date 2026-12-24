@@ -18,7 +18,8 @@
 //
 //  Once the interlock has passed, the playback guard stops any playback start, and the
 //  plan file's trials run on the main queue, one at a time. Nothing here writes to a
-//  media file. The only edits are in the sandbox's own profile: to playlists the probes
+//  media file but the tag editing trial (S47), and that only to generated copies in its launch's
+//  own out folder. The only other edits are in the sandbox's own profile: to playlists the probes
 //  and fixtures trials create, a shot's selection and queue entry, which it undoes, the
 //  estimated trial's clicks, which select tracks in a fixture and clear them again, and the
 //  list-operations trial's three scratch playlists, which it removes, and its queue entries,
@@ -27,7 +28,9 @@
 //  Browser, Now Playing and copies of the Browser, which its second launch removes (W13), and the shell
 //  trial's UI-Layout.txt and simplaylist_shell/ in the run copy's profile, after a check that the profile is
 //  the one the interlock passed (P9-9), and the status trial's scratch playlist, which it removes (S6). The fields trial
-//  (P9S-F) edits no list: its metadb_io::dispatch_refresh opens no file and writes none. From W12 nothing
+//  (P9S-F) edits no list: its metadb_io::dispatch_refresh opens no file and writes none. The search trial (U1-0) edits
+//  no list either: custom indexes only, and two forced metadb hints for one location nowhere, in no playlist and never
+//  opened, for its tag-edit check. From W12 nothing
 //  here starts playback at all: the router's start, the panel's default action and its
 //  play/pause are recorders (K2).
 //
@@ -46,17 +49,35 @@
 
 #import "../UI/SimPlaylistController.h"
 #import "../UI/SimPlaylistController+HeaderSort.h"
+#import "../UI/SimPlaylistController+Binding.h"
+#import "../UI/SimPlaylistController+Find.h"
+#import "../UI/SimPlaylistController+Status.h"
+#import "../UI/SimPlaylistBehaviorPreferences.h"
+#import "../UI/SimPlaylistColumnsPage.h"
 #import "../UI/SimPlaylistCustomColumnsPreferences.h"
 #import "../UI/SimPlaylistDragItem.h"
+#import "../UI/SimPlaylistFindBar.h"
+#import "../UI/JLSearchBar.h"
+#import "../UI/JLSearchController.h"
+#import "../UI/JLSearchResultsView.h"
+#import "../UI/JLFileInfoController.h"
+#import "../UI/JLSearchStripView.h"
+#import "../UI/PreferencesMenu.h"
 #import "../UI/SimPlaylistMenuSearch.h"
 #import "../UI/SimPlaylistPreferences.h"
 #import "../UI/SimPlaylistPrefsCards.h"
 #import "../UI/SimPlaylistPrefsPage.h"
 #import "../UI/SimPlaylistStatusPill.h"
 #import "../UI/SimPlaylistStatusPopover.h"
+#import "../UI/SimPlaylistTrackMenu.h"
 #import "../UI/SimPlaylistView.h"
+#import "../UI/SimPlaylistView+Edit.h"
+#import "../UI/SimPlaylistView+Links.h"
+#import "../UI/SimPlaylistView+ListParts.h"
+#import "../UI/SimPlaylistView+Styles.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
 #import "../UI/IconGlyphs.h"
+#import "../../../../shared/UIStyles.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/DecorationStore.h"
@@ -65,30 +86,58 @@
 #import "../Core/PlaylistCommands.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "PlaylistCallbacks.h"
+#include "../Core/BrowserLinks.h"
+#include "../Core/BrowsingPrefs.h"
 #include "../Core/ColumnSort.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
+#include "../Core/KindStyle.h"
+#include "../Core/CorpusDedup.h"
+#include "../Core/LocalGroups.h"
+#include "../Core/LocalQuery.h"
+#include "../Core/LocalScope.h"
 #include "../Core/OpenPathProbeCore.h"
+#include "../Core/ProbeMainTime.h"
+#include "../Core/SearchFold.h"
+#include "../Core/SearchSession.h"
+#include "../Core/TagEditRules.h"
+#include "../Core/TagValues.h"
+#include "../Core/TextIndex.h"
+#include "../Core/TrackFacets.h"
+#include <foobar2000/SDK/metadb_info_container_impl.h>
 #include "../Core/PlaylistRef.h"
+#include "../Core/RoleBandText.h"
 #include "../Core/TitleFormatHelper.h"
 #include "../Core/WelcomeSheetPolicy.h"
 #include "BackgroundLayoutBuilder.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
 #include "DragNativePath.h"
+#include "FileInfoReader.h"
+#include "../Core/VolumeLocality.h"
 #include "DragSourceBuilder.h"
 #include "GroupDetectionService.h"
 #include "PlayRouterService.h"
+#include "PlaylistKindsService.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
+#include "LocalSearch.h"
 #include "ShellTrialService.h"
 #include "SimPlaylistSettingsLoader.h"
+#include "SearchProbeFake.h"
+#include "SearchPageShortcut.h"
+#include "SourceHost.h"
 #import "StatusHost.h"
+#include "TagRead.h"
+#include "TagWriter.h"
 #import "WelcomeCoordinator.h"
 #import "../../../../shared/jl_decorator_api.h"
 #import "../../../../shared/jl_status_api.h"
 #include "../../../../shared/jl_pasteboard.h"
+#include "../../../../shared/jl_playlist_kinds.h"
+#include "../../../../shared/jl_search_page.h"
+#include "../../../../shared/jl_source_api.h"
 
 #include <SDK/menu_helpers.h>
 
@@ -116,6 +165,8 @@
 #include <execinfo.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <mach/mach.h>
+#include <malloc/malloc.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <pthread.h>
@@ -1999,14 +2050,53 @@ void restoreStep(const ProbesState &state, const char *label, bool undo) {
          manager->playlist_get_item_count(state.playlist), redoAvailable(state.playlist));
 }
 
-// M8: the title walk Cmd+F does (SimPlaylistMenuSearch.h, the same walk), up to the
-// point of running anything. Every match: Cmd+F sends the first one's action, enabled or
-// not (D45), so the enabled states are what the menu bar would go by, not the walk. All
-// as-is states are read before any update changes them. The context is logged because menu
-// validation follows the responder chain, and a sandbox launched in the background has no
-// key window. The key equivalent is logged because if the walk finds nothing, or nothing
-// takes the action, Cmd+F returns NO, and AppKit goes on to the menu bar, which validates
-// for itself and takes the item if Cmd+F is its key.
+// A main-menu item's key equivalent as a chord on F: its mask, with Shift added for an uppercase F (AppKit's rule), and
+// 0 for an item whose key isn't F.
+NSEventModifierFlags fChordOf(NSMenuItem *item) {
+    NSString *key = item.keyEquivalent;
+    if (key.length != 1) return 0;
+    const unichar c = [key characterAtIndex:0];
+    if (c != 'f' && c != 'F') return 0;
+    NSEventModifierFlags mods = item.keyEquivalentModifierMask &
+                                (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
+                                 NSEventModifierFlagControl);
+    if (c == 'F') mods |= NSEventModifierFlagShift;
+    return mods;
+}
+
+// Every item of the menu and its submenus, at any depth, the path of titles to it.
+void eachMenuItemDeep(NSMenu *menu, NSString *path, void (^visit)(NSMenuItem *item, NSString *path)) {
+    for (NSMenuItem *item in menu.itemArray) {
+        NSString *here = path.length ? [NSString stringWithFormat:@"%@ > %@", path, item.title] : item.title;
+        visit(item, here);
+        if (item.submenu) eachMenuItemDeep(item.submenu, here, visit);
+    }
+}
+
+// M8, for Cmd+Shift+F (unified-search design S37, H5): every main-menu item, at any depth, whose key equivalent is
+// Cmd+Shift+F, which SimPlaylist's shortcut monitor would take first, and Cmd+Option+F, the plan's fallback chord. One
+// line per item, then the counts.
+void searchShortcutCollisionStep() {
+    const NSEventModifierFlags shiftChord = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+    const NSEventModifierFlags optionChord = NSEventModifierFlagCommand | NSEventModifierFlagOption;
+    __block unsigned long shiftCount = 0, optionCount = 0;
+    eachMenuItemDeep(NSApp.mainMenu, @"", ^(NSMenuItem *item, NSString *path) {
+        const NSEventModifierFlags chord = fChordOf(item);
+        const char *name = chord == shiftChord ? "cmd_shift_f" : chord == optionChord ? "cmd_option_f" : nullptr;
+        if (!name) return;
+        if (chord == shiftChord) shiftCount++;
+        else optionCount++;
+        note("probe", "m8 shortcut chord=%s path=%s action=%s", name, path.UTF8String,
+             item.action ? NSStringFromSelector(item.action).UTF8String : "nil");
+    });
+    note("probe", "m8 shortcut_summary cmd_shift_f=%lu cmd_option_f=%lu", shiftCount, optionCount);
+}
+
+// M8: the title walk Cmd+Shift+F's last step does (SimPlaylistMenuSearch.h, the same walk; Cmd+F's before S37), up to
+// the point of running anything. Every match: the shortcut sends the first one's action, enabled or not (D45), so the
+// enabled states are what the menu bar would go by, not the walk. All as-is states are read before any update changes
+// them. The context is logged because menu validation follows the responder chain, and a sandbox launched in the
+// background has no key window. The key equivalent is logged because the menu bar takes an item whose key it is.
 void searchMenuWalkStep() {
     NSMutableArray<NSMenuItem *> *matches = [NSMutableArray array];
     NSMutableArray<NSNumber *> *enabledAsIs = [NSMutableArray array];
@@ -2149,6 +2239,7 @@ void runProbesTrial(dispatch_block_t next) {
     // Before the command below, so these states are the ones the host left, and whether or
     // not the trial had a playlist to work on.
     steps->push_back([] { searchMenuWalkStep(); });
+    steps->push_back([] { searchShortcutCollisionStep(); });
 
     // Last, because a search window that doesn't return would end the trial here.
     steps->push_back([state] { searchCommandStep(*state); });
@@ -2749,10 +2840,12 @@ void endFlick(std::shared_ptr<TimedTrial> trial, const char *status, dispatch_bl
     const uint64_t endNs = nowNs();
     const bool activeOk = trial->panelTarget ? (trial->target != SIZE_MAX && panelPlaylist(g_controller) == trial->target)
                                              : trial->target == playlist_manager::get()->get_active_playlist();
+    const long rowsColumns = g_controller ? (long)[g_controller.playlistView probeRowsColumnsDrawn] : -1;  // K3
     flush(nullptr);
-    noteAt("trial_end", endNs, "index=%lu kind=flick status=%s elapsed_ms=%llu draws=%llu art_pending=%lu active_ok=%d",
+    noteAt("trial_end", endNs,
+           "index=%lu kind=flick status=%s elapsed_ms=%llu draws=%llu art_pending=%lu active_ok=%d rows_columns=%ld",
            (unsigned long)trial->index, status, (endNs - trial->startNs) / NSEC_PER_MSEC, g_drawCount - trial->drawsAtStart,
-           (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount], activeOk ? 1 : 0);
+           (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount], activeOk ? 1 : 0, rowsColumns);
     afterMs(kBetweenTrialsMs, next);
 }
 
@@ -2955,6 +3048,7 @@ void startBrowserEdits(std::shared_ptr<EditsTrial> trial, dispatch_block_t next)
 void browserShowItems(const EditsTrial &trial, EditStep step, size_t count, metadb_handle_list &out);
 void browserShow(EditsTrial &trial);
 void noteBrowserShow(const EditsTrial &trial, int step);
+void checkBrowserBand(std::shared_ptr<EditsTrial> trial, dispatch_block_t then);
 
 size_t editStepCount(const EditsTrial &trial) {
     if (trial.browser) return sizeof(kBrowserEditSteps) / sizeof(kBrowserEditSteps[0]);
@@ -3149,6 +3243,13 @@ void waitForEditStep(std::shared_ptr<EditsTrial> trial, EditStep step, dispatch_
             afterMs(kBetweenTrialsMs, ^{
                 if (step == edit_put_back) {
                     finishPutBack(trial, next);
+                } else if (trial->browser && step == edit_show_same_count) {
+                    // W18b: the band across a same-count undo and redo, between this step and the next, outside both.
+                    checkBrowserBand(trial, ^{
+                        afterMs(kBetweenTrialsMs, ^{
+                            runEditStep(trial, next);
+                        });
+                    });
                 } else {
                     runEditStep(trial, next);
                 }
@@ -3961,13 +4062,15 @@ void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written 
     const long long style = view ? (long long)[view probeDisplayStyle] : -1;
     // Grid's open group (Y11), by its first track: -1 for none, and with no view.
     const long gridOpen = view ? (long)[view probeGridOpenStart] : -1;
+    // Rows' columns right of the text (K3): -1 outside Rows, and with no view.
+    const long rowsColumns = view ? (long)[view probeRowsColumnsDrawn] : -1;
     note("shot",
-         "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu art_bucket=%d art_px=%ld top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu classes=%u rebuilds=%llu style=%lld grid_open=%ld",
+         "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu art_bucket=%d art_px=%ld top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu classes=%u rebuilds=%llu style=%lld grid_open=%ld rows_columns=%ld",
          shot->name.c_str(), status, written ? 1 : 0, g_shotDraw.noImage, g_shotDraw.loading, g_shotDraw.art,
          g_shotDraw.rects.size(), view.artPixels, g_shotDraw.artPixels, (long)shot->topIndex, shot->topOffset, (long)groups, (long)subgroups, selected,
          (long)playing, queue, g_perturbations - shot->perturbationsAtStart,
          (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount],
-         (nowNs() - shot->startNs) / NSEC_PER_MSEC, classes, rebuilds, style, gridOpen);
+         (nowNs() - shot->startNs) / NSEC_PER_MSEC, classes, rebuilds, style, gridOpen, rowsColumns);
 
     try {
         if (shot->savedSelection) {
@@ -4051,6 +4154,9 @@ void shotFinalRenders(ShotsRunPtr run, ShotPtr shot, const char *statusSoFar) {
             shot->firstRender = nil;
             const bool written = writeShotFiles(run, shot, second);
             const char *finalStatus = status.c_str();
+            NSInteger wantColumns = 0;  // K3: a shot that says how many columns its rows draw
+            const bool columnsOk = !integerField(shot->spec, @"rows_drawn", &wantColumns) ||
+                                   [run->controller.playlistView probeRowsColumnsDrawn] == wantColumns;
             if (!written) {
                 finalStatus = "write_failed";
             } else if (status == "ok") {
@@ -4058,6 +4164,8 @@ void shotFinalRenders(ShotsRunPtr run, ShotPtr shot, const char *statusSoFar) {
                     finalStatus = "blank";
                 } else if (!stable) {
                     finalStatus = "unstable";
+                } else if (!columnsOk) {
+                    finalStatus = "rows_columns";
                 }
             }
             finishShot(run, shot, finalStatus, written);
@@ -4251,9 +4359,11 @@ void shotStepSettings(const ShotsRunPtr &run, const ShotPtr &shot) {
         shotStepPosition(run, shot);
         return;
     }
-    id oldColumns = run->settings[@"columns"];
-    id newColumns = wanted[@"columns"];
-    const bool columnsChanged = (oldColumns || newColumns) && ![oldColumns isEqual:newColumns];
+    const auto changes = [&](NSString *key) {
+        id old = run->settings[key], now = wanted[key];
+        return (old || now) && ![old isEqual:now];
+    };
+    const bool columnsChanged = changes(@"columns") || changes(@"rows_columns");  // List's, or Rows' (K3)
     writeShotSettings(run->settings, wanted);
     run->settings = wanted;
     run->appearance = appearance;
@@ -5225,6 +5335,13 @@ const char *const kBoundScratchName = "spl bound S";
 // Defined with the list-operations trial below.
 NSEvent *listopsKeyEvent(SimPlaylistView *view, NSString *characters, unsigned short keyCode, NSEventModifierFlags flags);
 std::string listopsTrackPoint(SimPlaylistView *view, NSInteger playlistIndex, bool top, NSPoint *outInWindow);
+std::string dropAcross(SimPlaylistView *source, NSIndexSet *indices, SimPlaylistView *target, NSInteger before, const char **op);
+// Defined with the search flow trial's links: a point in the window on a track's Artist or Album text, by the view's hit
+// test, which says where a link would be and not whether links are live. False with none on screen.
+bool linkTextPoint(SimPlaylistView *view, NSInteger playlistIndex, NSPoint *outInWindow);
+// And its look through the config overlay, the panels told: columns, header style, grouping, and List or Rows; -1 takes
+// it back.
+void linkTrialStyle(int rows);
 NSData *listopsInternalData(SimPlaylistDragStart *start);
 
 void boundWaitForStep(PanelsRunPtr run);
@@ -5815,6 +5932,7 @@ std::atomic<bool> g_ownWindowByPlan{true};
 // K2's default-action recorder lines so far (noteRecorded), which the browsing_hidden trial counts around its Option+Return.
 // Main thread.
 unsigned g_defaultActionsRecorded = 0;
+std::string g_lastDefaultAction;  // the last one's line
 
 void noteConfigWrite(const char *key) {
     g_componentConfigWrites.fetch_add(1, std::memory_order_relaxed);
@@ -7004,14 +7122,18 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //                 performKeyEquivalent: gives the first Show's list back, and the band reads plain "Browser" (the origin
 //                 no longer holds the list) or the first Show's label (an origin that holds it and names the first),
 //                 never the second's (band=plain|first|second|other; label_second says whether the origin still names
-//                 the second, reported, not gated, BC-F); Cmd+Shift+Z gives the second list back, which its origin holds
+//                 the second, reported, not gated, BC-F); Cmd+Shift+Z gives the second list back, which its origin holds.
+//                 W18b: each read waits for the flush the key brings; band_undo_ok and band_redo_ok say whether the
+//                 panel's band shows the probe's own verdict, "-" here, as this panel follows the active playlist
 //   key_show      W16: "# menu_keys" first, the main menu's items bound to Option+Return (K14), none expected. Then the
 //                 10k fixture made active, a panel showing it first responder, its rows 2-4 selected (a click and a
 //                 shift-click) and Option+Return through its keyDown:: SimPlaylist's own Show (shows=1) puts those 3
 //                 tracks in the Browser at a new generation, its origin of kind playlist labelled with the fixture's name
 //                 (compared, not printed) and holding them; one undo point (K18): undo gives back the list before, redo
 //                 the 3; the fixture still active and the Browser not (K12), the fixture's list as it was, nothing
-//                 recorded or playing
+//                 recorded or playing. S43's K1 adds to "# menu_keys" (routerNoteMenuKeys), reported and not checked
+//   key_delete    S43, K1: the same panel on the fixture, its rows 2-4 selected, Backspace through keyDown:: the fixture
+//                 without those 3, the Browser as it was; Cmd+Z gives them back
 //   finder        finder_open_behavior 1, then 2 with the target named, through the overlay: (a) Now Playing active, a new
 //                 Show and a fork into it; (b) the Browser active and a Show. acts_* is how often the Finder-open policy
 //                 changed a list (finder_exit acted or cleared), skips_* how often a role playlist's clear was kept from
@@ -7031,7 +7153,7 @@ void panelsMenuPreview(PanelsRunPtr run) {
 // W15 adds a second launch, on its own fresh copy with Scripts/layouts/role-pair.txt (a role:browser panel beside a
 // role:nowplaying one) and the plan's "panels": 1 (trial_begin's panels=1). Its keys go to the panels as AppKit sends them:
 // Return, Space and Q through the view's keyDown:, which is where the view takes them (its performKeyEquivalent: takes
-// only Cmd+Z and Cmd+F), Cmd+Z and Cmd+Shift+Z through performKeyEquivalent:, the view first responder. SimPlaylist's own
+// only Cmd+Z, Cmd+F and Cmd+G), Cmd+Z and Cmd+Shift+Z through performKeyEquivalent:, the view first responder. SimPlaylist's own
 // Play is the router's fork made directly (D213), so it is read as the key returns; the recorder is the start (K2):
 //   start         as above
 //   panels        the role panels made Browser and Now Playing at their open (D211's PanelOpen, one hop after the
@@ -7046,10 +7168,19 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //                 Playing as it was). A toggle would be a play_pause line, which the verdict holds to none
 //   key_return2   show(the 50k fixture's tracks), a new generation, then row 7 and Return: Now Playing holds the 50k list
 //   np_undo       Cmd+Z through the Now Playing panel: the first Show's list back; Cmd+Shift+Z: the second's
-//   browser_undo  as above, through the role:browser panel, the Browser never made active
+//   browser_undo  as above, through the role:browser panel, the Browser never made active; band_undo_ok and
+//                 band_redo_ok 1 or 0 (W18b)
 //   key_queue     the queue flushed; rows 0-4 of the Browser panel clicked and Q: 5 entries, each by handle and holding
 //                 the Browser's tracks 0-4 in order, and the queue column's map there names rows 0-4 as 1-5 (a queue_map
 //                 mark); then rows 0-1 of the Now Playing panel and Q: 2 more, by handle. Then flushed
+//   key_show, key_delete  as above, in the plain panel, the Browser panel in view
+//   browser_drop  S43, K1, with no jl_search: in the Browser panel Backspace, Forward Delete and Cmd+Backspace remove
+//                 nothing, and its track menu has no Remove; its rows 0-1 dropped in the plain panel with no Option held
+//                 copy (the Browser the same, the fixture 2 more), and the plain panel's rows 0-1 dropped in the Browser
+//                 panel copy too (the fixture the same, the Browser 2 more). Cmd+Z in each gives its list back
+//   no_links      S43, K6, with no jl_search: in the plain panel and the Browser panel no link is live, an artist or album
+//                 text under the mouse has no hover and no hand, the track menu has neither Go to item; a click on that
+//                 text in the plain panel selects its row, and past the double-click interval no Show came
 //   cleanup       as above (no Finder target)
 
 constexpr int64_t kRouterPollMs = 50;
@@ -7065,6 +7196,7 @@ constexpr NSInteger kRouterQueueLast = 4;  // Q in the Browser panel takes its r
 constexpr NSInteger kRouterNpQueueLast = 1;  // and in the Now Playing panel its rows 0-1
 constexpr NSInteger kRouterShowFirst = 2;    // W16: key_show selects the fixture panel's rows 2-4, near the top
 constexpr NSInteger kRouterShowLast = 4;
+constexpr NSInteger kRouterDropped = 2;      // S43, K1: browser_drop drags rows 0-1 each way
 const char *const kRouterFinderTarget = "spl router finder";
 const char *const kRouterLabel1 = "probe show 1";
 const char *const kRouterLabel2 = "probe show 2";
@@ -7089,7 +7221,7 @@ struct RouterRun {
     bool overlaySet = false;
     NSResponder *responderBefore = nil;
     NSWindow *responderWindow = nil;
-    bool panels = false;          // W15: the second launch, with role-pair.txt's panels
+    bool panels = false;          // W15: the second launch, with browsing-hidden.txt's role panels
     NSInteger eventNumber = 0;    // its clicks'
 };
 using RouterRunPtr = std::shared_ptr<RouterRun>;
@@ -7506,6 +7638,26 @@ SimPlaylistController *routerBrowserUndoPanel(const RouterRun &run) {
     return routerPanelShows(panel, routerBrowser(run)) ? panel : nil;
 }
 
+// W18b: what the Browser's band should read, by the probe's own verdict and never the panel's code: "Browser" and the
+// origin's label while the Browser holds the list that origin was written with (routerHolds), plain "Browser" otherwise.
+std::string browserBandExpected(const std::optional<jl_router::Origin> &origin, bool holds) {
+    return simplaylist::roleBandText(simplaylist::RoleBandState::Browser, holds && origin ? origin->label : std::string()).text;
+}
+
+// Whether the panel's band shows that, compared in the panel: only the answer leaves it (probeBandShows:).
+bool bandShowsExpected(SimPlaylistController *panel, const std::optional<jl_router::Origin> &origin, bool holds) {
+    const std::string expected = browserBandExpected(origin, holds);
+    return panel != nil && [panel probeBandShows:@(expected.c_str())];
+}
+
+// W18b: after a key in the Browser panel of the panels' launch, the flush it brings (the bound callback's) has come and
+// nothing of the panel's is out, so the band has been read again (refreshRoleBandForChanges). Launch 1's panel follows the
+// active playlist, whose undo no item callback of the panels' hears (D303), and has no band: nothing to wait for there.
+bool routerBandHeard(const RouterRun &run, SimPlaylistController *panel, uint64_t flushesBefore) {
+    if (!run.panels) return true;
+    return g_flushMarks.load(std::memory_order_relaxed) > flushesBefore && ![panel probeEditWorkPending];
+}
+
 void routerStepBrowserUndo(RouterRunPtr run) {
     const size_t browser = routerBrowser(*run);
     if (browser == SIZE_MAX) {
@@ -7521,32 +7673,51 @@ void routerStepBrowserUndo(RouterRunPtr run) {
             routerDone(run, "browser_undo", false, "no_panel", "panel=0");
             return;
         }
-        const size_t at = routerBrowser(*run);
+        const uint64_t flushesAtUndo = g_flushMarks.load(std::memory_order_relaxed);
         const bool keyUndo = routerUndoKey(*run, panel.playlistView, false);
-        const RouterList afterUndo = routerList(at);
-        const std::optional<jl_router::Origin> originUndo = routerOrigin(at);
-        const bool undoFirst = sameList(afterUndo, routerList(playlistByGuid(run->f10k)));
-        const bool labelSecond = originUndo && originUndo->label == kRouterLabel2 && originUndo->gen == run->g2;
-        const bool holdsUndo = routerHolds(originUndo, afterUndo);
-        // What the band reads after the undo (K18, BC-F): plain while the origin doesn't hold the list, its label while it
-        // does. Plain or the first Show's label pass; the second's never.
-        const char *band = !holdsUndo                                        ? "plain"
-                           : originUndo && originUndo->label == kRouterLabel1 ? "first"
-                           : originUndo && originUndo->label == kRouterLabel2 ? "second"
-                                                                             : "other";
-        const bool bandOk = strcmp(band, "plain") == 0 || strcmp(band, "first") == 0;
-        const bool keyRedo = routerUndoKey(*run, panel.playlistView, true);
-        const RouterList afterRedo = routerList(at);
-        const std::optional<jl_router::Origin> originRedo = routerOrigin(at);
-        const bool redoSecond = sameList(afterRedo, routerList(playlistByGuid(run->f50k)));
-        const bool holdsRedo = routerHolds(originRedo, afterRedo);
-        routerRestoreResponder(*run);
-        const bool ok = keyUndo && undoFirst && bandOk && keyRedo && redoSecond && holdsRedo;
-        routerDone(run, "browser_undo", ok, !keyUndo ? "key_not_taken" : !bandOk ? "band_second" : "",
-                   formatted("panel=1 key_undo=%d undo_first=%d label_second=%d holds_after_undo=%d band=%s key_redo=%d "
-                             "redo_second=%d holds_after_redo=%d",
-                             keyUndo ? 1 : 0, undoFirst ? 1 : 0, labelSecond ? 1 : 0, holdsUndo ? 1 : 0, band,
-                             keyRedo ? 1 : 0, redoSecond ? 1 : 0, holdsRedo ? 1 : 0));
+        // The band is read again by the flush the undo brings, a turn or more later (I2): read after it.
+        routerWait(run, nowNs(), kRouterHopWaitNs, ^bool {
+            return routerBandHeard(*run, panel, flushesAtUndo);
+        }, ^(bool undoHeard) {
+            const size_t at = routerBrowser(*run);
+            const RouterList afterUndo = routerList(at);
+            const std::optional<jl_router::Origin> originUndo = routerOrigin(at);
+            const bool undoFirst = sameList(afterUndo, routerList(playlistByGuid(run->f10k)));
+            const bool labelSecond = originUndo && originUndo->label == kRouterLabel2 && originUndo->gen == run->g2;
+            const bool holdsUndo = routerHolds(originUndo, afterUndo);
+            // What the band reads after the undo (K18, BC-F): plain while the origin doesn't hold the list, its label while
+            // it does. Plain or the first Show's label pass; the second's never.
+            const char *band = !holdsUndo                                        ? "plain"
+                               : originUndo && originUndo->label == kRouterLabel1 ? "first"
+                               : originUndo && originUndo->label == kRouterLabel2 ? "second"
+                                                                                 : "other";
+            const bool bandOk = strcmp(band, "plain") == 0 || strcmp(band, "first") == 0;
+            // W18b: what the panel's band shows, against that verdict; the panels' launch only, "-" in launch 1's.
+            const bool bandUndoShown = undoHeard && bandShowsExpected(panel, originUndo, holdsUndo);
+            const uint64_t flushesAtRedo = g_flushMarks.load(std::memory_order_relaxed);
+            const bool keyRedo = routerUndoKey(*run, panel.playlistView, true);
+            routerWait(run, nowNs(), kRouterHopWaitNs, ^bool {
+                return routerBandHeard(*run, panel, flushesAtRedo);
+            }, ^(bool redoHeard) {
+                const size_t again = routerBrowser(*run);
+                const RouterList afterRedo = routerList(again);
+                const std::optional<jl_router::Origin> originRedo = routerOrigin(again);
+                const bool redoSecond = sameList(afterRedo, routerList(playlistByGuid(run->f50k)));
+                const bool holdsRedo = routerHolds(originRedo, afterRedo);
+                const bool bandRedoShown = redoHeard && bandShowsExpected(panel, originRedo, holdsRedo);
+                routerRestoreResponder(*run);
+                const bool bandsShown = !run->panels || (bandUndoShown && bandRedoShown);
+                const bool ok = keyUndo && undoFirst && bandOk && keyRedo && redoSecond && holdsRedo && bandsShown;
+                routerDone(run, "browser_undo", ok,
+                           !keyUndo ? "key_not_taken" : !bandOk ? "band_second" : !bandsShown ? "band_shown" : "",
+                           formatted("panel=1 key_undo=%d undo_first=%d label_second=%d holds_after_undo=%d band=%s key_redo=%d "
+                                     "redo_second=%d holds_after_redo=%d band_undo_ok=%s band_redo_ok=%s",
+                                     keyUndo ? 1 : 0, undoFirst ? 1 : 0, labelSecond ? 1 : 0, holdsUndo ? 1 : 0, band,
+                                     keyRedo ? 1 : 0, redoSecond ? 1 : 0, holdsRedo ? 1 : 0,
+                                     !run->panels ? "-" : bandUndoShown ? "1" : "0",
+                                     !run->panels ? "-" : bandRedoShown ? "1" : "0"));
+            });
+        });
     });
 }
 
@@ -7874,9 +8045,24 @@ SimPlaylistController *routerFixturePanelReady(const RouterRun &run) {
     return panel;
 }
 
+// A menu item's title for a note's list: spaces, tabs, '=' and ',' as '_', so the note's fields and the list's entries
+// stay apart.
+std::string menuTitleText(NSMenuItem *item) {
+    std::string title = item.title.UTF8String ?: "";
+    for (char &ch : title) {
+        if (ch == ' ' || ch == '\t' || ch == '=' || ch == ',') ch = '_';
+    }
+    return title.empty() ? "(untitled)" : title;
+}
+
+std::string menuTitleList(const std::vector<std::string> &titles) {
+    std::string list;
+    for (const std::string &title : titles) list += (list.empty() ? "" : ",") + title;
+    return list.empty() ? "-" : list;
+}
+
 // The main menu's items, at any depth, whose key equivalent is Return or keypad Enter with Option alone of the four
-// modifiers (K14): the menu bar would take Option+Return before the view's keyDown: saw it. Their titles, with spaces,
-// tabs, '=' and ',' as '_' so the note's fields and the list's entries stay apart.
+// modifiers (K14): the menu bar would take Option+Return before the view's keyDown: saw it. Their titles (menuTitleText).
 void routerOptionReturnItems(NSMenu *menu, std::vector<std::string> &titles) {
     const NSEventModifierFlags four = NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
                                       NSEventModifierFlagControl;
@@ -7887,12 +8073,91 @@ void routerOptionReturnItems(NSMenu *menu, std::vector<std::string> &titles) {
         const unichar c = [key characterAtIndex:0];
         if (c != '\r' && c != '\n' && c != NSEnterCharacter) continue;
         if ((item.keyEquivalentModifierMask & four) != NSEventModifierFlagOption) continue;
-        std::string title = item.title.UTF8String ?: "";
-        for (char &ch : title) {
-            if (ch == ' ' || ch == '\t' || ch == '=' || ch == ',') ch = '_';
-        }
-        titles.push_back(title.empty() ? "(untitled)" : title);
+        titles.push_back(menuTitleText(item));
     }
+}
+
+// S43, K1: the main menu's items, at any depth, bound to Backspace or Forward Delete with any modifiers, each as
+// <title>:<modifiers+key>. The menu bar takes such a key before a view's keyDown: does.
+void routerDeleteKeyItems(NSMenu *menu, std::vector<std::string> &items) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.submenu) routerDeleteKeyItems(item.submenu, items);
+        NSString *key = item.keyEquivalent;
+        if (key.length != 1) continue;
+        const unichar c = [key characterAtIndex:0];
+        const bool backspace = c == NSDeleteCharacter || c == NSBackspaceCharacter;
+        if (!backspace && c != NSDeleteFunctionKey) continue;
+        const NSEventModifierFlags flags = item.keyEquivalentModifierMask;
+        std::string bound = menuTitleText(item) + ":";
+        if (flags & NSEventModifierFlagControl) bound += "ctrl+";
+        if (flags & NSEventModifierFlagOption) bound += "opt+";
+        if (flags & NSEventModifierFlagShift) bound += "shift+";
+        if (flags & NSEventModifierFlagCommand) bound += "cmd+";
+        items.push_back(bound + (backspace ? "backspace" : "delete"));
+    }
+}
+
+// S43, K1: the main menu's items titled Remove, Cut or Crop, at any depth, each as <title>:<0 or 1 enabled>, each menu
+// validated first as the menu bar does on opening it.
+void routerEditItems(NSMenu *menu, std::vector<std::string> &items) {
+    [menu update];
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.submenu) {
+            routerEditItems(item.submenu, items);
+            continue;
+        }
+        if (![@[@"Remove", @"Cut", @"Crop"] containsObject:item.title]) continue;
+        items.push_back(menuTitleText(item) + (item.enabled ? ":1" : ":0"));
+    }
+}
+
+// Whether a panel's track menu has SimPlaylist's own Remove.
+bool trackMenuHasRemove(NSMenu *menu) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.action == @selector(removeSelectedTracksClicked:)) return true;
+    }
+    return false;
+}
+
+// A track menu's top-level items that aren't SimPlaylist's own (SimPlaylistTrackMenu.h): the host's commands and the
+// decorators' actions. A submenu's action is AppKit's, so SimPlaylist's two go by their titles.
+std::vector<std::string> trackMenuHostItems(NSMenu *menu) {
+    std::vector<std::string> titles;
+    for (NSMenuItem *item in menu.itemArray) {
+        const SEL action = item.action;
+        if (item.separatorItem || action == @selector(showInBrowserClicked:) || action == @selector(reloadInfoClicked:) ||
+            action == @selector(removeSelectedTracksClicked:) || action == @selector(focusPlayingNowClicked:) ||
+            (item.submenu && [@[@"Sort", @"Sort Selection", @"Display Style"] containsObject:item.title])) {
+            continue;
+        }
+        titles.push_back(menuTitleText(item));
+    }
+    return titles;
+}
+
+// "# menu_keys", before key_show: opt_return and titles (K14, which key_show's record is checked on), returned; and for
+// S43's K1, reported and not checked, with the Browser active and the panel that shows it first responder for the line
+// alone: delete_keys, edit_enabled and ctx_items, that panel's track menu's host items. "none" where no panel shows it.
+size_t routerNoteMenuKeys(RouterRun &run) {
+    NSMenu *mainMenu = [NSApp mainMenu];
+    std::vector<std::string> optionReturn, deleteKeys, edit, context;
+    routerOptionReturnItems(mainMenu, optionReturn);
+    routerDeleteKeyItems(mainMenu, deleteKeys);
+    auto manager = playlist_manager::get();
+    const size_t browser = routerBrowser(run);
+    const size_t active = manager->get_active_playlist();
+    SimPlaylistController *panel = routerBrowserUndoPanel(run);
+    if (panel && browser != SIZE_MAX) {
+        if (active != browser) manager->set_active_playlist(browser);
+        if (routerFirstResponder(run, panel.playlistView)) routerEditItems(mainMenu, edit);
+        context = trackMenuHostItems([panel probeTrackMenu]);
+        routerRestoreResponder(run);
+        if (active != browser && active != SIZE_MAX) manager->set_active_playlist(active);
+    }
+    note("menu_keys", "opt_return=%zu titles=%s delete_keys=%s edit_enabled=%s ctx_items=%s", optionReturn.size(),
+         menuTitleList(optionReturn).c_str(), menuTitleList(deleteKeys).c_str(),
+         panel ? menuTitleList(edit).c_str() : "none", panel ? menuTitleList(context).c_str() : "none");
+    return optionReturn.size();
 }
 
 // W16 (K12, K14, K18): Option+Return through the fixture panel's keyDown:, the panel first responder and its rows 2-4
@@ -7900,16 +8165,16 @@ void routerOptionReturnItems(NSMenu *menu, std::vector<std::string> &titles) {
 // holds those 3 tracks in order, at a new generation, its origin of kind playlist with the fixture's name as its label
 // (compared in process, never printed) and holding the list; one undo point: undo gives back the Browser's list before,
 // redo the 3; the fixture still active, the Browser not, the fixture's own list unchanged; nothing recorded or playing.
-// First "# menu_keys": the main menu's items bound to Option+Return, none expected (the host would take the key first).
+// First "# menu_keys" (routerNoteMenuKeys): the main menu's items bound to Option+Return, none expected (the host would take
+// the key first).
+// S21 (U2-2) splits it by launch. The first has no Browser panel in view (base's layout): the track menu has no Show in
+// Browser, and Option+Return is taken and shows nothing, plays nothing, writes nothing (browser_panel=0 show_item=0). W15's
+// launch has one (browsing-hidden.txt's role panels beside a plain one): the menu offers it and the Show runs as W16 wants.
 void routerStepKeyShow(RouterRunPtr run) {
-    std::vector<std::string> bound;
-    routerOptionReturnItems([NSApp mainMenu], bound);
-    std::string titles;
-    for (const std::string &title : bound) titles += (titles.empty() ? "" : ",") + title;
-    note("menu_keys", "opt_return=%zu titles=%s", bound.size(), titles.empty() ? "-" : titles.c_str());
+    const size_t bound = routerNoteMenuKeys(*run);
     const size_t fixture = playlistByGuid(run->f10k);
     if (fixture == SIZE_MAX) {
-        routerDone(run, "key_show", false, "no_fixture", formatted("panel=0 menu_keys=%zu", bound.size()));
+        routerDone(run, "key_show", false, "no_fixture", formatted("panel=0 menu_keys=%zu", bound));
         return;
     }
     playlist_manager::get()->set_active_playlist(fixture);
@@ -7918,7 +8183,7 @@ void routerStepKeyShow(RouterRunPtr run) {
     }, ^(bool came) {
         SimPlaylistController *panel = came ? routerFixturePanelReady(*run) : nil;
         if (!panel) {
-            routerDone(run, "key_show", false, "no_panel", formatted("panel=0 menu_keys=%zu", bound.size()));
+            routerDone(run, "key_show", false, "no_panel", formatted("panel=0 menu_keys=%zu", bound));
             return;
         }
         SimPlaylistView *view = panel.playlistView;
@@ -7928,9 +8193,12 @@ void routerStepKeyShow(RouterRunPtr run) {
         if (why.empty() && (NSInteger)view.selectedIndices.count != picked) why = "not_selected";
         if (!why.empty()) {
             routerRestoreResponder(*run);
-            routerDone(run, "key_show", false, why.c_str(), formatted("panel=1 menu_keys=%zu", bound.size()));
+            routerDone(run, "key_show", false, why.c_str(), formatted("panel=1 menu_keys=%zu", bound));
             return;
         }
+        const bool wantPanel = run->panels;
+        const bool panelInView = SimPlaylistVisibleBrowserPanelExists();
+        const bool showItem = [panel probeShowsShowInBrowser];
         auto pm = playlist_manager::get();
         const size_t browser = routerBrowser(*run);
         const RouterList before = routerList(browser);
@@ -7957,23 +8225,267 @@ void routerStepKeyShow(RouterRunPtr run) {
         const unsigned shows = counts.shows - at.shows;
         const unsigned starts = counts.starts - at.starts;
         const size_t browserNow = routerBrowser(*run);
+        if (!wantPanel) {
+            // No Browser panel in view: the key taken (no Play: starts 0), nothing shown, the Browser and its origin as
+            // they were. No undo here: nothing should have made an undo point, and the steps after need the Browser as is.
+            const bool originSame = (!originBefore && !origin) ||
+                                    (originBefore && origin && origin->gen == originBefore->gen);
+            routerRestoreResponder(*run);
+            const bool ok = !panelInView && !showItem && shows == 0 && sameList(shown, before) && originSame &&
+                            fixtureActive && !browserActive && fixtureSame && starts == 0 && bound == 0 &&
+                            !routerPlaying() && g_guardStops == 0;
+            const char *why = panelInView ? "browser_panel" : showItem ? "show_item" : shows ? "shown" : starts ? "played"
+                            : bound != 0 ? "menu_keys" : "";
+            routerDone(run, "key_show", ok, why,
+                       formatted("panel=1 browser_panel=%d show_item=%d selected=%ld shows=%u browser_same=%d origin_same=%d "
+                                 "fixture_active=%d browser_active=%d fixture_same=%d starts_delta=%u menu_keys=%zu",
+                                 panelInView ? 1 : 0, showItem ? 1 : 0, (long)picked, shows, sameList(shown, before) ? 1 : 0,
+                                 originSame ? 1 : 0, fixtureActive ? 1 : 0, browserActive ? 1 : 0, fixtureSame ? 1 : 0,
+                                 starts, bound));
+            return;
+        }
         const bool undone = browserNow != SIZE_MAX && pm->playlist_undo_restore(browserNow);
         const RouterList afterUndo = routerList(browserNow);
         const bool redone = browserNow != SIZE_MAX && pm->playlist_redo_restore(browserNow);
         const RouterList afterRedo = routerList(browserNow);
         routerRestoreResponder(*run);
-        const bool ok = shows == 1 && counts.lastShowResult == (int)jl_router::Result::Done && sameList(shown, want) && label &&
-                        kind && genNew && holds && fixtureActive && !browserActive && fixtureSame && undone &&
-                        sameList(afterUndo, before) && redone && sameList(afterRedo, want) && starts == 0 && bound.empty() &&
+        const bool ok = panelInView && showItem && shows == 1 && counts.lastShowResult == (int)jl_router::Result::Done &&
+                        sameList(shown, want) && label && kind && genNew && holds && fixtureActive && !browserActive &&
+                        fixtureSame && undone &&
+                        sameList(afterUndo, before) && redone && sameList(afterRedo, want) && starts == 0 && bound == 0 &&
                         !routerPlaying() && g_guardStops == 0;
-        routerDone(run, "key_show", ok, !bound.empty() ? "menu_keys" : shows == 0 ? "key_not_taken" : "",
-                   formatted("panel=1 selected=%ld shows=%u result=%d count=%zu same=%d label=%d kind=%d gen_new=%d holds=%d "
-                             "fixture_active=%d browser_active=%d fixture_same=%d undo_ok=%d undo_before=%d redo_ok=%d "
-                             "redo_shown=%d starts_delta=%u menu_keys=%zu",
-                             (long)picked, shows, counts.lastShowResult, shown.count, sameList(shown, want) ? 1 : 0, label ? 1 : 0,
+        routerDone(run, "key_show", ok,
+                   !panelInView ? "no_browser_panel" : !showItem ? "no_show_item" : bound != 0 ? "menu_keys"
+                   : shows == 0 ? "key_not_taken" : "",
+                   formatted("panel=1 browser_panel=%d show_item=%d selected=%ld shows=%u result=%d count=%zu same=%d "
+                             "label=%d kind=%d gen_new=%d holds=%d fixture_active=%d browser_active=%d fixture_same=%d "
+                             "undo_ok=%d undo_before=%d redo_ok=%d redo_shown=%d starts_delta=%u menu_keys=%zu",
+                             panelInView ? 1 : 0, showItem ? 1 : 0, (long)picked, shows, counts.lastShowResult, shown.count, sameList(shown, want) ? 1 : 0, label ? 1 : 0,
                              kind ? 1 : 0, genNew ? 1 : 0, holds ? 1 : 0, fixtureActive ? 1 : 0, browserActive ? 1 : 0,
                              fixtureSame ? 1 : 0, undone ? 1 : 0, sameList(afterUndo, before) ? 1 : 0, redone ? 1 : 0,
-                             sameList(afterRedo, want) ? 1 : 0, starts, bound.size()));
+                             sameList(afterRedo, want) ? 1 : 0, starts, bound));
+    });
+}
+
+// S43, K1: Backspace in a panel showing a plain playlist with Browsing on still removes, through the delegate's
+// -playlistView:handlesDeleteKey:. The fixture's panel as key_show left it, rows 2-4 selected and the key sent to the view's
+// keyDown:: the fixture without those 3, in order, the Browser as it was. Then Cmd+Z in the panel: the fixture as before. A
+// Cmd+Z that didn't is made good through the host, so the steps after have their fixture, and the step fails.
+void routerStepKeyDelete(RouterRunPtr run) {
+    const size_t fixture = playlistByGuid(run->f10k);
+    if (fixture == SIZE_MAX) {
+        routerDone(run, "key_delete", false, "no_fixture", "panel=0");
+        return;
+    }
+    playlist_manager::get()->set_active_playlist(fixture);
+    routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
+        return routerFixturePanelReady(*run) != nil;
+    }, ^(bool came) {
+        SimPlaylistController *panel = came ? routerFixturePanelReady(*run) : nil;
+        if (!panel) {
+            routerDone(run, "key_delete", false, "no_panel", "panel=0");
+            return;
+        }
+        SimPlaylistView *view = panel.playlistView;
+        const size_t picked = (size_t)(kRouterShowLast - kRouterShowFirst + 1);
+        std::string why = routerFocusRow(*run, panel, kRouterShowFirst);
+        if (why.empty()) why = routerClick(*run, view, kRouterShowLast, NSEventModifierFlagShift);
+        if (why.empty() && view.selectedIndices.count != picked) why = "not_selected";
+        if (!why.empty()) {
+            routerRestoreResponder(*run);
+            routerDone(run, "key_delete", false, why.c_str(), "panel=1");
+            return;
+        }
+        const metadb_handle_list items = routerFixtureItems(run->f10k);
+        const RouterList before = routerListOf(items);
+        metadb_handle_list left = routerFirst(items, 0, (size_t)kRouterShowFirst);
+        left.add_items(routerFirst(items, (size_t)kRouterShowLast + 1, SIZE_MAX / 2));
+        const RouterList want = routerListOf(left);
+        const RouterList browserBefore = routerList(routerBrowser(*run));
+        const bool removeItem = trackMenuHasRemove([panel probeTrackMenu]);
+        [view keyDown:listopsKeyEvent(view, [NSString stringWithFormat:@"%C", (unichar)NSDeleteCharacter], 51, 0)];
+        routerWait(run, nowNs(), kRouterHopWaitNs, ^bool {
+            const size_t at = playlistByGuid(run->f10k);
+            return at != SIZE_MAX && playlist_manager::get()->playlist_get_item_count(at) != before.count;
+        }, ^(bool) {
+            const RouterList after = routerList(playlistByGuid(run->f10k));
+            const bool rest = sameList(after, want);
+            const bool keyUndo = routerUndoKey(*run, view, false);
+            routerWait(run, nowNs(), kRouterHopWaitNs, ^bool {
+                return sameList(routerList(playlistByGuid(run->f10k)), before);
+            }, ^(bool restored) {
+                routerRestoreResponder(*run);
+                const size_t at = playlistByGuid(run->f10k);
+                if (!restored && at != SIZE_MAX) playlist_manager::get()->playlist_undo_restore(at);
+                const bool browserSame = sameList(routerList(routerBrowser(*run)), browserBefore);
+                const bool ok = removeItem && rest && keyUndo && restored && browserSame && !routerPlaying() && g_guardStops == 0;
+                routerDone(run, "key_delete", ok, !rest ? "not_removed" : !restored ? "not_restored" : "",
+                           formatted("panel=1 selected=%zu remove_item=%d removed=%lld rest_ok=%d key_undo=%d restored=%d "
+                                     "browser_same=%d",
+                                     picked, removeItem ? 1 : 0, (long long)before.count - (long long)after.count,
+                                     rest ? 1 : 0, keyUndo ? 1 : 0, restored ? 1 : 0, browserSame ? 1 : 0));
+            });
+        });
+    });
+}
+
+// S43, K1, in W15's launch: what keeps the Browser's tracks in it, in a Browser panel with no jl_search anywhere. Then a
+// drop each way between it and the plain panel on the fixture, with no Option held: both copy. Each list compared in order,
+// the dropped tracks where they were dropped, and given back by Cmd+Z in its panel.
+void routerDropBothWays(RouterRunPtr run, SimPlaylistController *panel, SimPlaylistController *plain) {
+    if (!panel || !plain) {
+        routerDone(run, "browser_drop", false, !panel ? "no_panel" : "no_plain_panel", "panel=0");
+        return;
+    }
+    SimPlaylistView *view = panel.playlistView;
+    SimPlaylistView *plainView = plain.playlistView;
+    const std::string why = routerFocusRow(*run, panel, 0);
+    metadb_handle_list browserItems;
+    playlist_manager::get()->playlist_get_all_items(routerBrowser(*run), browserItems);
+    const metadb_handle_list fixtureItems = routerFixtureItems(run->f10k);
+    if (!why.empty() || browserItems.get_count() < (size_t)kRouterDropped) {
+        routerRestoreResponder(*run);
+        routerDone(run, "browser_drop", false, !why.empty() ? why.c_str() : "too_short", "panel=1");
+        return;
+    }
+    const RouterList browserBefore = routerListOf(browserItems);
+    const RouterList fixtureBefore = routerListOf(fixtureItems);
+    NSString *backspace = [NSString stringWithFormat:@"%C", (unichar)NSDeleteCharacter];
+    NSString *forward = [NSString stringWithFormat:@"%C", (unichar)NSDeleteFunctionKey];
+    [view keyDown:listopsKeyEvent(view, backspace, 51, 0)];
+    [view keyDown:listopsKeyEvent(view, forward, 117, 0)];
+    const bool command = [view performKeyEquivalent:listopsKeyEvent(view, backspace, 51, NSEventModifierFlagCommand)];
+    const bool removeItem = trackMenuHasRemove([panel probeTrackMenu]);
+    // Any removal would be in the playlist as the key returns (the commands'); its flush comes later.
+    const RouterList browserKept = routerList(routerBrowser(*run));
+    const bool deletesKept = sameList(browserKept, browserBefore);
+
+    // Before the track at index 0 of the other panel, so the dropped tracks lead its list.
+    NSIndexSet *dragged = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, (NSUInteger)kRouterDropped)];
+    metadb_handle_list wantFixture = routerFirst(browserItems, 0, (size_t)kRouterDropped);
+    wantFixture.add_items(fixtureItems);
+    const char *outOp = "-";
+    const std::string outWhy = dropAcross(view, dragged, plainView, 0, &outOp);
+    const bool outAdded = sameList(routerList(playlistByGuid(run->f10k)), routerListOf(wantFixture));
+    const bool outKept = sameList(routerList(routerBrowser(*run)), browserBefore);
+    const bool outUndo = routerUndoKey(*run, plainView, false) &&
+                         sameList(routerList(playlistByGuid(run->f10k)), fixtureBefore);
+    // The plain panel's rows again once it has flushed both changes, then the drop the other way.
+    routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
+        return routerFixturePanelReady(*run) != nil && ![plain probeEditWorkPending];
+    }, ^(bool ready) {
+        metadb_handle_list wantBrowser = routerFirst(fixtureItems, 0, (size_t)kRouterDropped);
+        wantBrowser.add_items(browserItems);
+        const char *inOp = "-";
+        const std::string inWhy = ready ? dropAcross(plainView, dragged, view, 0, &inOp) : std::string("not_ready");
+        const bool inAdded = sameList(routerList(routerBrowser(*run)), routerListOf(wantBrowser));
+        const bool inKept = sameList(routerList(playlistByGuid(run->f10k)), fixtureBefore);
+        const bool inUndo = routerUndoKey(*run, view, false) &&
+                            sameList(routerList(routerBrowser(*run)), browserBefore);
+        routerRestoreResponder(*run);
+        const bool out = outWhy.empty() && strcmp(outOp, "copy") == 0 && outAdded && outKept && outUndo;
+        const bool in = inWhy.empty() && strcmp(inOp, "copy") == 0 && inAdded && inKept && inUndo;
+        const bool ok = deletesKept && command && !removeItem && out && in && !routerPlaying() && g_guardStops == 0;
+        routerDone(run, "browser_drop", ok,
+                   !deletesKept ? "removed" : removeItem ? "remove_item" : !outWhy.empty() ? outWhy.c_str()
+                   : !inWhy.empty() ? inWhy.c_str() : "",
+                   formatted("panel=1 removed=%lld deletes_kept=%d cmd_taken=%d remove_item=%d out_op=%s out_added=%d "
+                             "browser_same=%d out_undo=%d in_op=%s in_added=%d fixture_same=%d in_undo=%d",
+                             (long long)browserBefore.count - (long long)browserKept.count, deletesKept ? 1 : 0,
+                             command ? 1 : 0, removeItem ? 1 : 0, outOp, outAdded ? 1 : 0, outKept ? 1 : 0,
+                             outUndo ? 1 : 0, inOp, inAdded ? 1 : 0, inKept ? 1 : 0, inUndo ? 1 : 0));
+    });
+}
+
+void routerStepBrowserDrop(RouterRunPtr run) {
+    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistController *panel) {
+        // key_delete's Cmd+Z may still be on its way to the plain panel.
+        routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
+            SimPlaylistController *plain = routerFixturePanelReady(*run);
+            return plain != nil && ![plain probeEditWorkPending];
+        }, ^(bool) {
+            routerDropBothWays(run, panel, routerFixturePanelReady(*run));
+        });
+    });
+}
+
+// S43, K6, in W15's launch: the artist and album links and their menu items need a jl_search, and this layout has none. In
+// the plain panel and in the Browser's: no link live, no hover and no hand over an artist or album text, neither item in the
+// track menu; and a click on that text in the plain panel selects the row, waits for nothing and brings no Show. The
+// columns are the links trial's (linkTrialStyle), so the texts are there whatever the profile shows.
+void routerNoLinksIn(RouterRunPtr run, SimPlaylistController *plain, SimPlaylistController *browser) {
+    unsigned live = 0, hover = 0, hands = 0, items = 0, texts = 0;
+    for (SimPlaylistController *panel in @[plain, browser]) {
+        SimPlaylistView *view = panel.playlistView;
+        [view scrollRectToVisible:[view rectForRow:[view rowForPlaylistIndex:kRouterShowFirst]]];
+        if ([view.delegate playlistViewLinksLive:view]) live++;
+        NSPoint at = NSZeroPoint;
+        if (linkTextPoint(view, kRouterShowFirst, &at)) {
+            texts++;
+            [view mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved
+                                                location:at
+                                           modifierFlags:0
+                                               timestamp:NSProcessInfo.processInfo.systemUptime
+                                            windowNumber:view.window.windowNumber
+                                                 context:nil
+                                             eventNumber:0
+                                              clickCount:0
+                                                pressure:0]];
+            if (view->_links.hover) hover++;
+            if (view->_links.handShown) hands++;
+            [view links_mouseGone];
+        }
+        for (NSMenuItem *item in [panel probeTrackMenuAt:kRouterShowFirst].itemArray) {
+            if (item.action == @selector(goToAlbumClicked:) || item.action == @selector(goToArtistClicked:)) items++;
+            for (NSMenuItem *tag in item.submenu.itemArray) {  // Go to's year, BPM and genres (S48)
+                if (tag.action == @selector(goToTagClicked:)) items++;
+            }
+        }
+    }
+    SimPlaylistView *view = plain.playlistView;
+    const unsigned showsBefore = simplaylist::routerProbeCounts().shows;
+    const RouterList browserBefore = routerList(routerBrowser(*run));
+    NSPoint at = NSZeroPoint;
+    const bool clicked = texts == 2 && routerFirstResponder(*run, view) && linkTextPoint(view, kRouterShowFirst, &at);
+    if (clicked) {
+        [view mouseDown:routerMouseEvent(*run, view, NSEventTypeLeftMouseDown, at, 0)];
+        [view mouseUp:routerMouseEvent(*run, view, NSEventTypeLeftMouseUp, at, 0)];
+    }
+    const bool pending = (bool)view->_links.pending;
+    const bool selected = view.selectedIndices.count == 1 && [view.selectedIndices containsIndex:(NSUInteger)kRouterShowFirst];
+    const uint64_t waitNs = (uint64_t)(NSEvent.doubleClickInterval * NSEC_PER_SEC) + NSEC_PER_SEC;
+    routerWait(run, nowNs(), waitNs, ^bool {
+        return false;
+    }, ^(bool) {
+        linkTrialStyle(-1);
+        routerRestoreResponder(*run);
+        const unsigned shows = simplaylist::routerProbeCounts().shows - showsBefore;
+        const bool same = sameList(routerList(routerBrowser(*run)), browserBefore);
+        const bool ok = clicked && live == 0 && hover == 0 && hands == 0 && items == 0 && !pending && selected && shows == 0 &&
+                        same && !routerPlaying() && g_guardStops == 0;
+        routerDone(run, "no_links", ok, !clicked ? "no_text" : "",
+                   formatted("panel=1 texts=%u links=%u hover=%u hands=%u items=%u pending=%d selected=%d shows=%u browser_same=%d",
+                             texts, live, hover, hands, items, pending ? 1 : 0, selected ? 1 : 0, shows, same ? 1 : 0));
+    });
+}
+
+void routerStepNoLinks(RouterRunPtr run) {
+    const uint64_t appliedBefore = g_settingsApplied.load(std::memory_order_relaxed);
+    linkTrialStyle(0);
+    routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
+        SimPlaylistController *plain = routerFixturePanelReady(*run);
+        SimPlaylistController *browser = routerRolePanel(jl_router::Role::Browser);
+        return g_settingsApplied.load(std::memory_order_relaxed) > appliedBefore && plain && ![plain probeEditWorkPending] &&
+               browser && ![browser probeEditWorkPending] && [browser.playlistView rowForPlaylistIndex:kRouterShowFirst] >= 0;
+    }, ^(bool came) {
+        if (!came) {
+            linkTrialStyle(-1);
+            routerDone(run, "no_links", false, "no_panel", "panel=0");
+            return;
+        }
+        afterMs(kRouterFinderWaitMs, ^{  // the groups in view, detected off the main thread
+            routerNoLinksIn(run, routerFixturePanelReady(*run), routerRolePanel(jl_router::Role::Browser));
+        });
     });
 }
 
@@ -8163,17 +8675,20 @@ const std::pair<const char *, void (*)(RouterRunPtr)> kRouterSteps[] = {
     {"start", routerStepStart},         {"census", routerStepCensus},     {"ensure", routerStepEnsure},
     {"show1", routerStepShow1},         {"fork1", routerStepFork1},       {"start_only", routerStepStartOnly},
     {"fork2", routerStepFork2},         {"browser_undo", routerStepBrowserUndo}, {"key_show", routerStepKeyShow},
-    {"finder", routerStepFinder},       {"queue", routerStepQueue},       {"mode_off", routerStepModeOff},
-    {"cleanup", routerStepCleanup},
+    {"key_delete", routerStepKeyDelete}, {"finder", routerStepFinder},    {"queue", routerStepQueue},
+    {"mode_off", routerStepModeOff},    {"cleanup", routerStepCleanup},
 };
 constexpr size_t kRouterStepCount = sizeof(kRouterSteps) / sizeof(kRouterSteps[0]);
 
-// W15's launch, with role-pair.txt: the role panels' own playlists, then Return, Space, Cmd+Z and Q through them.
+// W15's launch, with browsing-hidden.txt (role-pair's two role panels and a plain one, S21): the role panels' own
+// playlists, then Return, Space, Cmd+Z and Q through them, then Option+Return in the plain panel (key_show, with a Browser
+// panel in view).
 const std::pair<const char *, void (*)(RouterRunPtr)> kRouterPanelSteps[] = {
     {"start", routerStepStart},           {"panels", routerStepPanels},         {"show1", routerStepShow1},
     {"key_return", routerStepKeyReturn},  {"key_space", routerStepKeySpace},    {"key_return2", routerStepKeyReturn2},
     {"np_undo", routerStepNpUndo},        {"browser_undo", routerStepBrowserUndo}, {"key_queue", routerStepKeyQueue},
-    {"cleanup", routerStepCleanup},
+    {"key_show", routerStepKeyShow},      {"key_delete", routerStepKeyDelete},   {"browser_drop", routerStepBrowserDrop},
+    {"no_links", routerStepNoLinks},      {"cleanup", routerStepCleanup},
 };
 constexpr size_t kRouterPanelStepCount = sizeof(kRouterPanelSteps) / sizeof(kRouterPanelSteps[0]);
 
@@ -8256,7 +8771,11 @@ void runRouterTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 //            it is the router's resolved Browser, K15), and how many rows; the active playlist by class, whether it is the
 //            one at the start (active_same) and whether the Browser is active (browser_active, never: K12); and the
 //            distinct tracks in the list shown, with how many times over (the 200k's duplicates). Step 0 is before the
-//            first Show
+//            first Show. W18b: band_ok, whether the panel's band shows what the probe's own verdict says it should
+//            ("Browser" and the origin's label while holds, plain "Browser" otherwise), and hash_us, the router's order
+//            hash over the list alone, timed after edit_e. Between show_same_count and show_50k, "# browser_band": the
+//            Browser's undo (step 11's list back at the same count, the origin kept, so plain) and redo (the label back),
+//            each read after its flush has settled (checkBrowserBand)
 //   flick    "browser": 1, on the playlist the panel shows, the 200k Browser: 40 steps of 400 pt every 16 ms from its top
 //   browser  the fork at 200k through the installed lock (K2: never the core's default action, the start a recorder),
 //            then the cleanup
@@ -8310,6 +8829,17 @@ void browserShow(EditsTrial &trial) {
     trial.showResult = (int)result;
 }
 
+// The router's own order hash over a list, alone (jl_router's trackKey and orderHashAdd, as recordList makes it in a Show):
+// what hash_us times (W18b).
+uint64_t routerOrderOf(const metadb_handle_list &items) {
+    uint64_t order = jl_router::kOrderHashEmpty;
+    for (size_t i = 0; i < items.get_count(); i++) {
+        const playable_location &location = items[i]->get_location();
+        order = jl_router::orderHashAdd(order, jl_router::trackKey(location.get_path() ?: "", location.get_subsong()));
+    }
+    return order;
+}
+
 // How many different tracks a list holds: a location has one handle, so by the handle.
 size_t distinctTracks(const metadb_handle_list &items) {
     std::set<const metadb_handle *> seen;
@@ -8333,7 +8863,7 @@ void noteBrowserShow(const EditsTrial &trial, int step) {
     if (step == 0) {
         note("browser_show",
              "index=%lu step=0 result=- show_us=- count=%zu expected=- same=- holds=- undo=- panel_ref=%s panel_count=%ld "
-             "panel_opens=%ld active=%s active_same=%d browser_active=%d distinct=- repeats=-",
+             "panel_opens=%ld active=%s active_same=%d browser_active=%d distinct=- repeats=- band_ok=- hash_us=-",
              (unsigned long)trial.timed.index, held.count, panelRef, panelCount, opens, boundRefClassOf(trial.refs, active),
              activeSame ? 1 : 0, browserActive ? 1 : 0);
         return;
@@ -8342,13 +8872,125 @@ void noteBrowserShow(const EditsTrial &trial, int step) {
     const std::optional<jl_router::Origin> origin = routerOrigin(browser);
     const bool undo = browser != SIZE_MAX && manager->playlist_is_undo_available(browser);
     const bool same = sameList(held, shown);
+    const bool holds = routerHolds(origin, held);
+    // W18b: the band against the probe's own verdict, and the router's order hash over the list alone, as the Show's
+    // recordList makes it, timed here after edit_e, never before the Show: show_us times what it always did.
+    const bool bandOk = bandShowsExpected(controller, origin, holds);
+    const uint64_t hashBegan = nowNs();
+    const uint64_t routerOrder = routerOrderOf(trial.shown);
+    const uint64_t hashNs = nowNs() - hashBegan;
     note("browser_show",
          "index=%lu step=%d result=%d show_us=%llu count=%zu expected=%zu same=%d holds=%d undo=%d panel_ref=%s panel_count=%ld "
-         "panel_opens=%ld active=%s active_same=%d browser_active=%d distinct=%zu repeats=%d",
+         "panel_opens=%ld active=%s active_same=%d browser_active=%d distinct=%zu repeats=%d band_ok=%d hash_us=%llu",
          (unsigned long)trial.timed.index, step, trial.showResult, (unsigned long long)(trial.showNs / NSEC_PER_USEC), held.count,
-         shown.count, same ? 1 : 0, routerHolds(origin, held) ? 1 : 0, undo ? 1 : 0, panelRef, panelCount, opens,
+         shown.count, same ? 1 : 0, holds ? 1 : 0, undo ? 1 : 0, panelRef, panelCount, opens,
          boundRefClassOf(trial.refs, active), activeSame ? 1 : 0, browserActive ? 1 : 0, distinctTracks(trial.shown),
-         step == edit_show_200k ? kBrowserScratchRepeats : 1);
+         step == edit_show_200k ? kBrowserScratchRepeats : 1, bandOk ? 1 : 0,
+         (unsigned long long)(routerOrder == shown.routerOrder ? hashNs / NSEC_PER_USEC : 0));
+}
+
+// W18b: one read of the Browser for "# browser_band": its list against step 12's, its origin, the probe's own verdict, the
+// panel's band against that verdict (in the panel, only the answer leaves it), and the band's order hashes since `hashes`.
+struct BrowserBandRead {
+    bool changed = false;     // not the list step 12 showed
+    bool countKept = false;   // the same count as step 12's
+    bool holds = false;       // routerHolds: the origin's list is the one held
+    bool bandOk = false;
+    unsigned hashes = 0;
+};
+
+BrowserBandRead readBrowserBand(const EditsTrial &trial, unsigned hashesBefore) {
+    BrowserBandRead read;
+    const size_t browser = playlistByGuid(trial.browserGuid);
+    const RouterList held = routerList(browser);
+    const RouterList shown = routerListOf(trial.shown);
+    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+    read.changed = !sameList(held, shown);
+    read.countKept = held.found && held.count == shown.count;
+    read.holds = routerHolds(origin, held);
+    read.bandOk = bandShowsExpected(g_controller, origin, read.holds);
+    read.hashes = simplaylist::routerProbeCounts().bandHashes - hashesBefore;
+    return read;
+}
+
+// Until the undo's or the redo's flush has come and the panel has settled after it as an edit step does
+// (isEditStepSettled: a flush, nothing of the panel's out, a draw and the usual quiet after it), or the trial's timeout.
+// Nothing to wait for when the restore didn't happen.
+void waitForBrowserBand(bool restored, uint64_t sinceNs, uint64_t flushesBefore, uint64_t drawsBefore,
+                        void (^then)(bool settled)) {
+    if (!restored) {
+        then(false);
+        return;
+    }
+    const uint64_t now = nowNs();
+    EditStepProgress progress;
+    progress.flushes = g_flushMarks.load(std::memory_order_relaxed) - flushesBefore;
+    progress.detectionOpen = g_detectionOpen.load(std::memory_order_relaxed);
+    progress.panelWorkOut = [g_controller probeEditWorkPending];
+    progress.draws = g_drawCount - drawsBefore;
+    progress.sinceLastDrawNs = progress.draws > 0 ? now - g_lastDrawNs : 0;
+    if (progress.flushes > 0 && !progress.panelWorkOut && progress.draws > 0 && progress.sinceLastDrawNs >= kSettledQuietNs) {
+        progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
+        progress.artRedrawPending = artRedrawPending();
+    }
+    const bool settled = isEditStepSettled(progress);
+    if (settled || now - sinceNs >= kTrialTimeoutNs) {
+        then(settled);
+        return;
+    }
+    afterMs(kSettledPollMs, ^{
+        waitForBrowserBand(true, sinceNs, flushesBefore, drawsBefore, then);
+    });
+}
+
+// The band memo's forgetting, in the app (W18b, I1): after step 12's Show, the host's undo puts step 11's list back at the
+// same count without the origin (u2xrouter: label_second=1 holds_after_undo=0), so the band must read plain "Browser"; a
+// memo that kept step 12's entry would show the label. The redo puts step 12's list back, and the label must come back.
+// Each read waits for the flush the restore brings. Called between step 12's edit_e and step 13's edit_b, outside every
+// step's window; step 13 then starts from step 12's list as it always did.
+void checkBrowserBand(std::shared_ptr<EditsTrial> trial, dispatch_block_t then) {
+    try {
+        auto manager = playlist_manager::get();
+        const size_t browser = playlistByGuid(trial->browserGuid);
+        const unsigned hashesAtUndo = simplaylist::routerProbeCounts().bandHashes;
+        const uint64_t undoNs = nowNs();
+        const uint64_t flushesAtUndo = g_flushMarks.load(std::memory_order_relaxed);
+        const uint64_t drawsAtUndo = g_drawCount;
+        const bool undo = browser != SIZE_MAX && manager->playlist_is_undo_available(browser) &&
+                          manager->playlist_undo_restore(browser);
+        waitForBrowserBand(undo, undoNs, flushesAtUndo, drawsAtUndo, ^(bool undoSettled) {
+            try {
+                const BrowserBandRead afterUndo = readBrowserBand(*trial, hashesAtUndo);
+                auto pm = playlist_manager::get();
+                const size_t again = playlistByGuid(trial->browserGuid);
+                const unsigned hashesAtRedo = simplaylist::routerProbeCounts().bandHashes;
+                const uint64_t redoNs = nowNs();
+                const uint64_t flushesAtRedo = g_flushMarks.load(std::memory_order_relaxed);
+                const uint64_t drawsAtRedo = g_drawCount;
+                const bool redo = undo && again != SIZE_MAX && pm->playlist_is_redo_available(again) &&
+                                  pm->playlist_redo_restore(again);
+                waitForBrowserBand(redo, redoNs, flushesAtRedo, drawsAtRedo, ^(bool redoSettled) {
+                    const BrowserBandRead afterRedo = readBrowserBand(*trial, hashesAtRedo);
+                    note("browser_band",
+                         "index=%lu step=%d undo=%d undo_settled=%d undo_changed=%d undo_count_kept=%d undo_holds=%d "
+                         "undo_band_ok=%d undo_hashes=%u redo=%d redo_settled=%d redo_same=%d redo_holds=%d redo_band_ok=%d "
+                         "redo_hashes=%u",
+                         (unsigned long)trial->timed.index, (int)edit_show_same_count, undo ? 1 : 0,
+                         undo && undoSettled ? 1 : 0, afterUndo.changed ? 1 : 0, afterUndo.countKept ? 1 : 0,
+                         afterUndo.holds ? 1 : 0, afterUndo.bandOk ? 1 : 0, afterUndo.hashes, redo ? 1 : 0,
+                         redo && redoSettled ? 1 : 0, afterRedo.changed ? 0 : 1, afterRedo.holds ? 1 : 0,
+                         afterRedo.bandOk ? 1 : 0, afterRedo.hashes);
+                    then();
+                });
+            } catch (const std::exception &e) {
+                note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+                then();
+            }
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+        then();
+    }
 }
 
 // Before the first Show: nothing of the panel's still out and no draw for the usual quiet, or kBrowserQuietWaitNs. The
@@ -11226,14 +11868,42 @@ const char *listopsOperationName(NSDragOperation operation) {
 }
 
 // A drop as AppKit makes one on the view: entered, updated, prepare, perform and conclude, with a pasteboard of its own,
-// released after.
-BOOL listopsDeliverDrop(ListopsRun &run, SimPlaylistView *view, SplListopsDraggingInfo *info) {
+// released after. *op is what the view said the drop would do.
+BOOL deliverDrop(SimPlaylistView *view, SplListopsDraggingInfo *info, const char **op) {
     [view draggingEntered:info];
-    run.op = listopsOperationName([view draggingUpdated:info]);
+    *op = listopsOperationName([view draggingUpdated:info]);
     BOOL taken = [view prepareForDragOperation:info] && [view performDragOperation:info];
     if (taken) [view concludeDragOperation:info];
     [info.pasteboard releaseGlobally];
     return taken;
+}
+
+BOOL listopsDeliverDrop(ListopsRun &run, SimPlaylistView *view, SplListopsDraggingInfo *info) {
+    return deliverDrop(view, info, &run.op);
+}
+
+// A drag of these rows of one panel's view dropped in another's before the track at this index, with no Option held: a
+// Move, unless the views make it a copy. Begun, delivered and ended in one call, as listopsDrop's. Empty once it was taken.
+std::string dropAcross(SimPlaylistView *source, NSIndexSet *indices, SimPlaylistView *target, NSInteger before, const char **op) {
+    *op = "-";
+    NSPoint inWindow = NSZeroPoint;
+    const std::string why = listopsTrackPoint(target, before, true, &inWindow);
+    if (!why.empty()) return why;
+    SimPlaylistDragStart *start = [source probeBeginDrag:indices];
+    if (!start) return "no_drag_start";
+    SplListopsDraggingInfo *info = [[SplListopsDraggingInfo alloc] init];
+    info.source = source;
+    info.location = inWindow;
+    info.window = target.window;
+    info.pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    [info.pasteboard declareTypes:@[SimPlaylistPasteboardType] owner:nil];
+    NSData *internal = listopsInternalData(start);
+    if (internal) [info.pasteboard setData:internal forType:SimPlaylistPasteboardType];
+    [target probeSetOptionHeld:NO];
+    const BOOL taken = deliverDrop(target, info, op);
+    [source probeEndDrag];
+    [target probeEndDrag];  // gives Option back to the keyboard there
+    return taken ? "" : "drop_not_taken";
 }
 
 // The drag under way dropped before the track at this index of the playlist on screen, with Option held or not, and
@@ -12206,10 +12876,12 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
             run->playlistsAtStart = playlist_manager::get()->get_playlist_count();
             NSInteger value = 0;
             const bool hasValue = integerField(spec, @"value", &value);
-            note("trial_begin", "index=%lu kind=browsing_hidden seeded=%s value=%s offered=%d playlists=%zu",
+            // offered: the plan's browsing_offered (N11); build_offered: the build's own kBrowsingOffered, true since
+            // U2-2, so the bands say "Browsing is off" with [Turn On…] and the switch at 1 counts.
+            note("trial_begin", "index=%lu kind=browsing_hidden seeded=%s value=%s offered=%d build_offered=%d playlists=%zu",
                  (unsigned long)index, stringField(spec, @"seeded") ? tokenField(spec, @"seeded").c_str() : "-",
                  hasValue ? std::to_string((long long)value).c_str() : "-", spl_probe::browsingOfferedByPlan() ? 1 : 0,
-                 run->playlistsAtStart);
+                 simplaylist::kBrowsingOffered ? 1 : 0, run->playlistsAtStart);
             browsingHiddenWait(run);
         } catch (const std::exception &e) {
             note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
@@ -12226,14 +12898,17 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //      came inside the count on some builds. Up to the trial timeout, until spl_probe::isPrefsLaunchSettled: no panel's
 //      work out, no host note waiting for its flush, the panel from the first draw settled as waitForPanelQuiet waits.
 //      Then the count begins; nothing is left out of it.
-//   1. Open, with the overlay off: SimPlaylist's page (SimPlaylistPreferencesController) and the Custom Columns page, each
-//      in a borderless window far off screen at the page's size. The header pattern field is made first responder and let
-//      go (makeFirstResponder:nil), its end of editing watched: the case P9-D8 is for, a field the window focuses by itself
-//      ending its editing as the window closes. Then each page's layout report (UI/SimPlaylistPrefsPage.h) and its renders,
-//      prefs-main-light.png, prefs-main-dark.png and prefs-columns-light.png next to the plan: they show the clone's
-//      playlist names and a track preview, so they stay in the probe's out folder. 1 s after the field let go, past the
-//      0.5 s debounced save, both controllers go, and every config write the hooks saw from the first creation on is the
-//      open's (g_recordConfigWrites): it must be none, and the census untouched.
+//   1. Open, with the overlay off: SimPlaylist's page (SimPlaylistPreferencesController), the Behavior page (S47;
+//      SimPlaylistBehaviorPreferencesController), the Custom Columns page and the Columns page (K3; SimPlaylistColumnsPage
+//      both), each in a borderless window far off screen at the page's size. The header pattern field is made first
+//      responder and let go (makeFirstResponder:nil), its end of editing watched, and so is Behavior's library sort field
+//      (enabled for it, UI state only): the case P9-D8 is for, a field the window focuses by itself ending its editing as
+//      the window closes. Then each page's layout report (UI/SimPlaylistPrefsPage.h) and its renders, prefs-main-light.png,
+//      prefs-main-dark.png, prefs-behavior-light.png, prefs-behavior-dark.png, prefs-columns-light.png,
+//      prefs-columns-page-light.png and prefs-columns-page-dark.png next to the plan: they show the clone's playlist names
+//      and a track preview, so they stay in the probe's out folder. 1 s after the fields let go, past the 0.5 s debounced
+//      save, the controllers go, and every config write the hooks saw from the first creation on is the open's
+//      (g_recordConfigWrites): it must be none, and the census untouched.
 //   1b. Before the controllers go, Try JL Shell (p9-design P9-10's Sandbox part): the card as the page opened with it,
 //      against the row and gate its own inputs give; then, a hop apart, laid out from each of OpenPathProbeCore.h's
 //      kPrefsShellCases through the controller's probe override (every mode of the trial, LayoutChanged included, and the
@@ -12244,17 +12919,18 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //      count, so laying the card out in every mode writes nothing either. jl_dependency's own footprint, which neither the
 //      hooks nor the census see (its jl.dependency config keys, its .jl-install folder beside user-components), is read at
 //      the trial's start and again at the count: the gate's refresh on open only reads.
-//   1c. Then, in one turn and inside the count too, the columns (P10-2): the library sort field made first responder
-//      (enabled for it, UI state only), and SimPlaylist's window widened past 3 and 4 columns' thresholds
+//   1c. Then, in one turn and inside the count too, the columns (P10-2): the header pattern field made first responder,
+//      and SimPlaylist's window widened past 3 and 4 columns' thresholds
 //      (paneWidthForPageWidth of pageWidth(n) + kColumnHysteresis), narrowed a point short of 4 and back to 660, at its
 //      height as it was. After each, the page's layout report (page=cols_<at>), the same views, the field's editor kept
 //      with no end of editing, a page shorter than the window shown from its top; renders prefs-cols3-light.png and
 //      prefs-cols4-light.png (they show the clone's playlist names: they stay in the out folder); back at 2 every view
-//      where it was. The field's text is never changed, so letting it go saves and sorts nothing.
-//   2. With "drive": true and the overlay on (nothing reaches config.sqlite), a new SimPlaylist page: each row of
-//      Core/PrefsControls.h found by its id, set to another value and its action sent, the keys its handler wrote in that
-//      call recorded against the row's (OpenPathProbeCore.h's prefsDriveExpectedKeys); then set back the same way and its
-//      keys taken out of the overlay. sort_library_selection isn't driven: it sorts the library selection playlist.
+//      where it was. The field's text is never changed, so letting it go saves nothing.
+//   2. With "drive": true and the overlay on (nothing reaches config.sqlite), a new SimPlaylist page and a new Behavior
+//      page: each row of Core/PrefsControls.h found by its id on its own page, set to another value and its action
+//      sent, the keys its handler wrote in that call recorded against the row's (OpenPathProbeCore.h's
+//      prefsDriveExpectedKeys); then set back the same way and its keys taken out of the overlay.
+//      sort_library_selection isn't driven: it sorts the library selection playlist.
 //   2b. "Use different pattern for the group" (P9-6): its box clicked twice by its own action, from the state the page
 //      shows to the other and back, so a tick and an untick. After each: the keys it wrote, the overlay's group_presets
 //      read from its JSON (the active preset's grouping_pattern_enabled and grouping_pattern), and the panels' detection
@@ -12267,9 +12943,10 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //
 //   # prefs_settle   index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1   (or status=error waited_ms=)
 //   # trial_begin    index= kind=prefs drive=0|1
-//   # prefs_layout   index= page=main|columns page_w= page_h= columns= cards= help= help_texts= overlaps= outside= cut=
-//                    preview_cut=
-//   # prefs_png      status=ok|failed file= w= h=     (one each: main light, main dark, columns light)
+//   # prefs_layout   index= page=main|behavior|columns|columns_page page_w= page_h= columns= cards= help= help_texts=
+//                    overlaps= outside= cut= preview_cut=
+//   # prefs_png      status=ok|failed file= w= h=     (main and behavior light and dark, columns light,
+//                    columns-page light and dark)
 //   # prefs_shell    index= case=open mode= notice= resolves=0|1 version=0|1 card=0|1 gate=0|1 want_gate=0|1 lines=
 //                    want_lines= texts=0|1 buttons= want_buttons= card_h=
 //   # prefs_layout   index= page=shell_<case> ...        (then for each case, as above)
@@ -12283,12 +12960,13 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //   # prefs_columns  index= at=end field=0|1 took=0|1 enabled=0|1 ended=
 //   # prefs_dep      index= keys_before= keys_after= keys_h_before= keys_h_after= folder_before=none|present:<entries>|error
 //                    folder_after= folder_h_before=<hash>|- folder_h_after=
-//   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
+//   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= behavior=0|1 sort_ended= columns=0|1 columns_page=0|1
 //   # prefs_control  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
 //   # prefs_control  index= id= kind= skipped=acts_beyond_config
 //   # prefs_click    index= control=group_pattern found=1 enabled=1 on=0|1 field_enabled=0|1 keys= in_overlay=0|1
 //                    flag=0|1|- pattern_set=0|1 field_same=0|1 kept=0|1 prefilled=0|1 completions= settle=ok|timeout
 //   # prefs_click    index= control=group_pattern found=0         (or found=1 enabled=0: no click)
+//   # prefs_search_rows index= found=0|1 order=0|1 shown=0|1 follows=0|1 back=0|1
 //   # prefs_rule     index= header_display= spacing=album|group|both|none
 //   # prefs_drive    index= rows= driven= skipped= ok=
 //   # trial_end      index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
@@ -12299,7 +12977,8 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 // (P9-Q), so the line under a pattern field that cuts its note or the library sort note counts; preview_cut counts the
 // pattern lines whose preview, the focused track's text, is longer than the line, cut on purpose. An events file with no
 // preview_cut comes from a build whose cut didn't ask a limited label. keys is "-" for none. editor says the field's
-// editor took first responder; ended counts its end-of-editing notices. In prefs_click, on is the state the click set,
+// editor took first responder; ended counts its end-of-editing notices before 1c, sort_ended Behavior's
+// library sort field's. In prefs_click, on is the state the click set,
 // field_enabled whether the group pattern's field then takes input, flag the stored flag (- for none), pattern_set a
 // non-empty stored pattern, field_same the stored pattern the field's text, kept the stored pattern the field's text
 // before the click (non-empty), prefilled an empty field before and PR #26's pattern stored after, completions the
@@ -12308,7 +12987,7 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 // version (never the version itself, nor a path or a date); card that the card is on the page; gate the install gate shown,
 // want_gate the gate the inputs ask for; lines and texts the row's labels, their count and each one's text, against the
 // row Core/ShellTrialCard.h gives the inputs; buttons the row's buttons in order ("-" for none); card_h the card's height.
-// In prefs_layout, columns is the columns the page showed (2 for Custom Columns; a line without it is from before P10-2).
+// In prefs_layout, columns is the columns the page showed (2 for the other pages; a line without it is from before P10-2).
 // In prefs_columns, want is the columns the step must show and columns those shown; window_w the window's content width
 // and clip_w the scroll view's visible width; views says the page holds the same views in the same order as before 1c;
 // editor that the field's editor is the same first responder, an NSText inside the field with the field as its delegate;
@@ -12337,10 +13016,15 @@ struct PrefsRun {
     uint64_t writesAtStart = 0;
     SimPlaylistPreferencesController *controller = nil;
     NSWindow *window = nil;
-    SimPlaylistCustomColumnsController *columns = nil;
+    SimPlaylistBehaviorPreferencesController *behavior = nil;  // Behavior (S47)
+    NSWindow *behaviorWindow = nil;
+    SimPlaylistColumnsPage *columns = nil;  // Custom Columns
     NSWindow *columnsWindow = nil;
+    SimPlaylistColumnsPage *columnsPage = nil;  // Columns (K3)
+    NSWindow *columnsPageWindow = nil;
     id observer = nil;
     unsigned ended = 0;
+    unsigned sortEnded = 0;  // of Behavior's library sort field
     bool field = false;
     bool editor = false;
     bool overlaySet = false;
@@ -12618,12 +13302,12 @@ CGFloat prefsColumnsWindowWidth(const PrefsColumnsStep &step) {
     return [SimPlaylistPrefsPage paneWidthForPageWidth:pageWidth(step.want) + kColumnHysteresis];
 }
 
-// 1c, in one turn and inside the open's count: the library sort field made first responder (enabled for it, as UI state
+// 1c, in one turn and inside the open's count: the header pattern field made first responder (enabled for it, as UI state
 // only, and set back after), then the window widened to 3 and 4 columns, narrowed to 3 and back to 2 at its height as it
 // was; after each, the page's layout report, whether the page still holds the same views, whether the field still has its
 // editor with no end of editing, and whether a page shorter than the window shows from its top; at 3 and 4 a light render;
-// back at 2, whether every view is where it was. The field's text is never changed, so letting it go saves and sorts
-// nothing (librarySortPatternEditingEnded). Then the rest of 1.
+// back at 2, whether every view is where it was. The field's text is never changed, so letting it go saves
+// nothing (P9-D8). Then the rest of 1.
 void prefsColumns(PrefsRunPtr run) {
     try {
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
@@ -12640,7 +13324,7 @@ void prefsColumns(PrefsRunPtr run) {
         NSMutableArray<NSValue *> *frames = [NSMutableArray arrayWithCapacity:views.count];
         for (NSView *view in views) [frames addObject:[NSValue valueWithRect:view.frame]];
 
-        NSTextField *field = (NSTextField *)[controls viewWithIdentifier:SimPlaylistPrefsLibrarySortPatternId];
+        NSTextField *field = (NSTextField *)[controls viewWithIdentifier:SimPlaylistPrefsHeaderPatternId];
         const bool haveField = [field isKindOfClass:[NSTextField class]];
         const BOOL wasEnabled = haveField && field.enabled;
         auto ended = std::make_shared<unsigned>(0);
@@ -12752,9 +13436,13 @@ void prefsFinish(const PrefsRunPtr &run, const char *status) {
         run->observer = nil;
     }
     prefsCloseWindow(run->window);
+    prefsCloseWindow(run->behaviorWindow);
     prefsCloseWindow(run->columnsWindow);
+    prefsCloseWindow(run->columnsPageWindow);
     run->controller = nil;
+    run->behavior = nil;
     run->columns = nil;
+    run->columnsPage = nil;
     if (run->overlaySet) {
         configOverlay().setOn(false);
         run->overlaySet = false;
@@ -12856,7 +13544,43 @@ const char *prefsSpacingEnabled(SimPlaylistPrefsControls *controls) {
     return group.enabled ? "both" : "album";
 }
 
+// S43 (K5): the search mode's pop-up and the split's checkbox, under the engine's pop-up and shown as it is, and both
+// following their keys while the page is open, as after a choice in the strip's menu: each written to the overlay with
+// SettingsChanged posted, then taken out again.
+void prefsSearchRows(PrefsRunPtr run) {
+    SimPlaylistPrefsControls *controls = [run->behavior probeControls];
+    NSView *engine = [controls viewWithIdentifier:@"search_engine"];
+    NSPopUpButton *mode = (NSPopUpButton *)[controls viewWithIdentifier:@"search_mode"];
+    NSButton *split = (NSButton *)[controls viewWithIdentifier:@"search_split_local"];
+    const bool found = engine && prefsKindMatches(mode, simplaylist::PrefsControl::Kind::Popup) &&
+                       prefsKindMatches(split, simplaylist::PrefsControl::Kind::Checkbox);
+    auto place = [](NSView *view) { return [view convertRect:view.bounds toView:nil]; };
+    const bool order = found && NSMinY(place(engine)) >= NSMaxY(place(mode)) && NSMinY(place(mode)) >= NSMaxY(place(split));
+    const bool shown = found && engine.isHiddenOrHasHiddenAncestor == mode.isHiddenOrHasHiddenAncestor &&
+                       engine.isHiddenOrHasHiddenAncestor == split.isHiddenOrHasHiddenAncestor;
+    auto tell = [] {
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    };
+    bool follows = false;
+    bool back = false;
+    if (found) {
+        const NSInteger modeBefore = mode.indexOfSelectedItem;
+        const NSInteger splitBefore = split.state;
+        configOverlay().writeInt(simplaylist_config::kSearchMode, modeBefore == 1 ? 0 : 1);
+        configOverlay().writeInt(simplaylist_config::kSearchSplitLocal, splitBefore == NSControlStateValueOn ? 0 : 1);
+        tell();
+        follows = mode.indexOfSelectedItem == (modeBefore == 1 ? 0 : 1) && split.state != splitBefore;
+        configOverlay().remove(simplaylist_config::kSearchMode);
+        configOverlay().remove(simplaylist_config::kSearchSplitLocal);
+        tell();
+        back = mode.indexOfSelectedItem == modeBefore && split.state == splitBefore;
+    }
+    note("prefs_search_rows", "index=%lu found=%d order=%d shown=%d follows=%d back=%d", (unsigned long)run->index,
+         found ? 1 : 0, order ? 1 : 0, shown ? 1 : 0, follows ? 1 : 0, back ? 1 : 0);
+}
+
 void prefsRule(PrefsRunPtr run) {
+    prefsSearchRows(run);
     SimPlaylistPrefsControls *controls = [run->controller probeControls];
     NSPopUpButton *header = (NSPopUpButton *)[controls viewWithIdentifier:@"header_display_style"];
     if ([header isKindOfClass:[NSPopUpButton class]] && header.numberOfItems > 2) {
@@ -12874,7 +13598,7 @@ void prefsRule(PrefsRunPtr run) {
             [header selectItemAtIndex:original];
             [NSApp sendAction:header.action to:header.target from:header];
         }
-        [controls enableSettingsForDisplayStyle:controls.displayStylePopup.indexOfSelectedItem];
+        [controls enableSettingsForSelectedStyles];
         configOverlay().remove(simplaylist_config::kHeaderDisplayStyle);
     } else {
         note("prefs_rule", "index=%lu header_display=- spacing=none", (unsigned long)run->index);
@@ -13003,7 +13727,9 @@ void prefsDriveRow(PrefsRunPtr run) {
                  prefsKindName(row.kind));
         } else {
             run->driven++;
-            NSView *view = [[run->controller probeControls] viewWithIdentifier:@(row.id)];
+            const bool onBehavior = row.page == simplaylist::PrefsControl::Page::Behavior;
+            SimPlaylistPrefsControls *page = onBehavior ? [run->behavior probeControls] : [run->controller probeControls];
+            NSView *view = [page viewWithIdentifier:@(row.id)];
             if (!view || !prefsKindMatches(view, row.kind)) {
                 note("prefs_control", "index=%lu id=%s kind=%s found=0 keys=- expect=%s ok=0 back=-", (unsigned long)run->index,
                      row.id, prefsKindName(row.kind), row.key);
@@ -13052,6 +13778,9 @@ void prefsStartDrive(PrefsRunPtr run) {
     run->controller = [[SimPlaylistPreferencesController alloc] init];
     (void)run->controller.view;
     run->window = prefsWindow(run->controller, [run->controller probeControls].pageHeight);
+    run->behavior = [[SimPlaylistBehaviorPreferencesController alloc] init];
+    (void)run->behavior.view;
+    run->behaviorWindow = prefsWindow(run->behavior, [run->behavior probeControls].pageHeight);
     clearConfigWriteKeys();
     prefsDriveRow(run);
 }
@@ -13059,15 +13788,32 @@ void prefsStartDrive(PrefsRunPtr run) {
 // 1, after the settle: the reports, the renders, Try JL Shell (1b), then prefsOpenClose.
 void prefsOpenEnd(PrefsRunPtr run) {
     try {
+        // 1c edits the same field: ended is the open's own.
+        if (run->observer) {
+            [[NSNotificationCenter defaultCenter] removeObserver:run->observer];
+            run->observer = nil;
+        }
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
-        SimPlaylistCustomColumnsControls *columns = [run->columns probeControls];
+        SimPlaylistPrefsControls *behavior = [run->behavior probeControls];
+        SimPlaylistCustomColumnsControls *columns = run->columns.controls;
+        SimPlaylistCustomColumnsControls *columnsPage = run->columnsPage.controls;
         if (controls) notePrefsLayout(*run, "main", [controls layoutReport]);
+        if (behavior) notePrefsLayout(*run, "behavior", [behavior layoutReport]);
         if (columns) notePrefsLayout(*run, "columns", [columns layoutReport]);
+        if (columnsPage) notePrefsLayout(*run, "columns_page", [columnsPage layoutReport]);
         if (NSView *page = prefsPageOf(run->controller)) {
             writePrefsPng(page, NSAppearanceNameAqua, "prefs-main-light.png");
             writePrefsPng(page, NSAppearanceNameDarkAqua, "prefs-main-dark.png");
         }
+        if (NSView *page = prefsPageOf(run->behavior)) {
+            writePrefsPng(page, NSAppearanceNameAqua, "prefs-behavior-light.png");
+            writePrefsPng(page, NSAppearanceNameDarkAqua, "prefs-behavior-dark.png");
+        }
         if (NSView *page = prefsPageOf(run->columns)) writePrefsPng(page, NSAppearanceNameAqua, "prefs-columns-light.png");
+        if (NSView *page = prefsPageOf(run->columnsPage)) {
+            writePrefsPng(page, NSAppearanceNameAqua, "prefs-columns-page-light.png");
+            writePrefsPng(page, NSAppearanceNameDarkAqua, "prefs-columns-page-dark.png");
+        }
         if (!controls) {
             prefsOpenClose(run);
             return;
@@ -13085,19 +13831,21 @@ void prefsOpenEnd(PrefsRunPtr run) {
     }
 }
 
-// The rest of 1: both controllers gone, and the writes since the first creation, with jl_dependency's footprint again.
+// The rest of 1: the controllers gone, and the writes since the first creation, with jl_dependency's footprint again.
 void prefsOpenClose(PrefsRunPtr run) {
     try {
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
-        SimPlaylistCustomColumnsControls *columns = [run->columns probeControls];
-        if (run->observer) {
-            [[NSNotificationCenter defaultCenter] removeObserver:run->observer];
-            run->observer = nil;
-        }
+        SimPlaylistPrefsControls *behavior = [run->behavior probeControls];
+        SimPlaylistCustomColumnsControls *columns = run->columns.controls;
+        SimPlaylistCustomColumnsControls *columnsPage = run->columnsPage.controls;
         prefsCloseWindow(run->window);
+        prefsCloseWindow(run->behaviorWindow);
         prefsCloseWindow(run->columnsWindow);
+        prefsCloseWindow(run->columnsPageWindow);
         run->controller = nil;
+        run->behavior = nil;
         run->columns = nil;
+        run->columnsPage = nil;
         // A hop, so whatever the controllers' release leaves on the run loop runs before the count.
         afterMs(kPrefsHopMs, ^{
             const uint64_t writes = g_componentConfigWrites.load(std::memory_order_relaxed) - run->writesAtStart;
@@ -13109,9 +13857,11 @@ void prefsOpenClose(PrefsRunPtr run) {
                  (unsigned long)run->index, depBefore.keys.c_str(), depAfter.keys.c_str(), depBefore.keysHash.c_str(),
                  depAfter.keysHash.c_str(), depBefore.folder.c_str(), depAfter.folder.c_str(), depBefore.folderHash.c_str(),
                  depAfter.folderHash.c_str());
-            note("prefs_open", "index=%lu writes=%llu keys=%s field=%d editor=%d ended=%u columns=%d",
+            note("prefs_open",
+                 "index=%lu writes=%llu keys=%s field=%d editor=%d ended=%u behavior=%d sort_ended=%u columns=%d "
+                 "columns_page=%d",
                  (unsigned long)run->index, (unsigned long long)writes, configWriteKeysText().c_str(), run->field ? 1 : 0,
-                 run->editor ? 1 : 0, run->ended, columns ? 1 : 0);
+                 run->editor ? 1 : 0, run->ended, behavior ? 1 : 0, run->sortEnded, columns ? 1 : 0, columnsPage ? 1 : 0);
             if (!controls) {
                 prefsFinish(run, "no_page");
                 return;
@@ -13124,7 +13874,29 @@ void prefsOpenClose(PrefsRunPtr run) {
     }
 }
 
-// 1. Both pages opened, with the overlay off, and the header pattern field focused and let go.
+// Behavior's library sort field made first responder and let go, its end of editing counted. A field that is off (the option
+// off) takes none, so it's enabled for this, as UI state only, and set back.
+void prefsFocusSortField(const PrefsRunPtr &run) {
+    SimPlaylistPrefsControls *controls = [run->behavior probeControls];
+    NSTextField *field = (NSTextField *)[controls viewWithIdentifier:SimPlaylistPrefsLibrarySortPatternId];
+    if (![field isKindOfClass:[NSTextField class]]) return;
+    const BOOL wasEnabled = field.enabled;
+    auto ended = std::make_shared<unsigned>(0);
+    id observer = [[NSNotificationCenter defaultCenter] addObserverForName:NSControlTextDidEndEditingNotification
+                                                                    object:field
+                                                                     queue:nil
+                                                                usingBlock:^(NSNotification *) {
+                                                                    (*ended)++;
+                                                                }];
+    field.enabled = YES;
+    [run->behaviorWindow makeFirstResponder:field];
+    [run->behaviorWindow makeFirstResponder:nil];
+    field.enabled = wasEnabled;
+    [[NSNotificationCenter defaultCenter] removeObserver:observer];
+    run->sortEnded = *ended;
+}
+
+// 1. The pages opened, with the overlay off, and the header pattern field and the library sort field focused and let go.
 void startPrefs(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     auto run = std::make_shared<PrefsRun>();
     run->index = index;
@@ -13156,9 +13928,16 @@ void startPrefs(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
             run->editor = took && [responder isKindOfClass:[NSText class]] && ((NSText *)responder).delegate == (id)field;
             [run->window makeFirstResponder:nil];
         }
-        run->columns = [[SimPlaylistCustomColumnsController alloc] init];
+        run->behavior = [[SimPlaylistBehaviorPreferencesController alloc] init];
+        (void)run->behavior.view;
+        run->behaviorWindow = prefsWindow(run->behavior, [run->behavior probeControls].pageHeight);
+        prefsFocusSortField(run);
+        run->columns = SimPlaylistMakeColumnsPage(NO);
         (void)run->columns.view;
-        run->columnsWindow = prefsWindow(run->columns, [run->columns probeControls].pageHeight);
+        run->columnsWindow = prefsWindow(run->columns, run->columns.controls.pageHeight);
+        run->columnsPage = SimPlaylistMakeColumnsPage(YES);
+        (void)run->columnsPage.view;
+        run->columnsPageWindow = prefsWindow(run->columnsPage, run->columnsPage.controls.pageHeight);
         afterMs(kPrefsSettleMs, ^{
             prefsOpenEnd(run);
         });
@@ -17280,6 +18059,12192 @@ void runFieldsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
     });
 }
 
+// --- Trial kind "search" (U1-0): the search census and what a keystroke costs. ---
+//
+// docs/design/2026-11-17-unified-search.md, section 5.2's census and section 6's U1-0; "Search trial" in
+// docs/OPEN_PATH_PROBE.md. On main, the census (which search services the core has, and the library's state) and Shape U's
+// snapshot, timed whole (5.5): the library's items, the union of every playlist's tracks, pointer-deduplicated, and the two
+// merged. Then the corpora, every custom index built on main (see SearchRun): Shape U's over that snapshot in one go (cold,
+// then warm), and again in slices of kSearchSliceChunk tracks a run-loop turn; a custom index over each fixture's tracks,
+// Shape U's kind at 10k and 50k for the fit; each fixture's playlist index; the library index; Shape P, every playlist's
+// index searched in turn; plan B, test_multi_ex over the snapshot in chunks; and the own engine (U1-3, S30), SimPlaylist's
+// TextIndex over the snapshot, built on the worker as Local builds it. Then the snapshot again as Local takes it, the
+// library in one call and the playlists kLocalSliceTracks tracks a run-loop turn, each turn timed (snap_slice_ms).
+// Every build after Shape U's cold one comes after the union has touched its tracks, so its line says cold=after_union.
+// Then flag_sort against a sort by the library selection pattern on the 10k and 50k custom indexes. Then K seeded picks,
+// each one field's text typed a character every 80 ms on one serial worker, each keystroke aborting the one before, twice
+// per corpus: a full search each time, and narrowed to the last hits while the text only grows (the own engine: its words
+// as Local takes them, folded, narrowed when LocalQuery::narrows says so). The OS-cold launch types
+// the full pass first and the app-cold one the narrowing pass first, so a gain that is only the second pass's warmth shows.
+// Then the fixed queries, the bare-word rule, quoting through an album query, whether a custom index sees a tag edit, and
+// how soon an abort lands.
+//
+// Read-only on the profile but for one metadb row: custom indexes only, no playlist, property or config key written. The
+// tag-edit check needs a track whose title changes, so it gives a location nowhere (in the profile folder, never opened,
+// in no playlist, as the shadow check's) two forced hints. The quoting check needs no row: its info goes to the filter
+// directly. Only counts, times, a query's length and its pick's number reach the events file: never a field's text, a
+// title, a path or a playlist name, nor any hash of a text, as a hash of a growing prefix gives the text back.
+//
+// Each worker block owns what it uses through a GateHeld (ShutdownGate.h), so the gate's wait covers its release, and no
+// hop to main captures one. A quit mid-trial aborts the running search and the run's longer work (searchQuit).
+
+constexpr int64_t kSearchPickGapMs = 200;   // the pause before the next pick is typed, after the last one's done
+constexpr int64_t kSearchHintSettleMs = 250;  // after a hint's on_done, before a search looks for it
+constexpr size_t kSearchCheckRealTracks = 100;  // real tracks beside the probe's own in the checks' custom indexes
+constexpr size_t kSearchSortReps = 3;  // flag_sort's repetitions per size, alternating with the plain search's
+
+enum class SearchKind { Index, PerPlaylist, PlanB, Own };
+
+struct SearchCorpus {
+    std::string name;
+    SearchKind kind = SearchKind::Index;
+    size_t n = 0;
+    search_index::ptr index;                   // Index
+    std::vector<search_index::ptr> playlists;  // PerPlaylist: one per playlist
+    std::shared_ptr<TextIndex> text;           // Own: the worker's alone once built
+};
+
+// One search. Made on main; the worker fills in the rest, which main reads after the worker's hop.
+struct SearchTask {
+    size_t corpus = 0;
+    std::string text;            // never logged
+    const char *pass = "full";   // full, narrow, first, syntax or abort
+    const char *kind = "typed";  // typed or syntax
+    long pick = -1;
+    bool narrow = false;         // the narrowing pass: the last hits as the subset when searchNarrows says so
+    bool firstOfPick = false;    // a pick's first keystroke: the worker forgets the last pick's hits first
+    uint64_t queuedNs = 0;
+    abort_callback_impl abort;
+    bool started = false;        // past the pre-check: the parse began
+    bool aborted = false;
+    bool error = false;
+    bool subset = false;
+    size_t hits = 0;
+    bool keepHits = false;       // the search_flow reference's (U3-1 P2): the hits themselves in hitList, Index and Own
+    metadb_handle_list hitList;  // an Own corpus's rows read as the run's unionList's places, as the flow's is built
+    uint64_t workerNs = 0;       // when the worker took it up
+    uint64_t parseNs = 0;
+    uint64_t searchNs = 0;
+    uint64_t endNs = 0;
+    // The abort storm's, on main.
+    int64_t delayMs = 0;
+    uint64_t abortNs = 0;
+    bool workerBack = false;
+    bool abortFired = false;
+};
+using SearchTaskPtr = std::shared_ptr<SearchTask>;
+
+// The bare-word check's result for one pick's word, made on the worker.
+struct SearchBare {
+    long pick = -1;
+    size_t qlen = 0;
+    std::string wordHits = "-";
+    std::string fieldsHits = "-";
+    int same = -1;
+};
+
+struct SearchQuote {
+    const char *rule = "bare";
+    bool parsed = false;
+    bool tested = false;
+    bool album = false;  // the album's track matched
+    bool decoy = false;  // the decoy matched
+    bool plain = false;  // the plain album's track matched
+    bool ok = false;
+};
+
+struct SearchSort {
+    std::string corpus;
+    size_t n = 0;
+    std::vector<double> plainMs;    // each repetition's, after one untimed warm-up search
+    std::vector<double> flagsortMs;
+    double implicitMs = -1;
+    double patternMs = -1;
+    int sameOrder = -1;
+    int sameKeys = -1;
+    int explicitSort = -1;
+    const char *implicit = "-";
+    const char *query = "all";
+    std::string error;
+};
+
+// Every custom index is created on main and its last reference let go there: on the Mac core 2.26 create_index bugchecks
+// off main (FB2K_BUGCHECK__ENSURE_MAIN_THREAD, DEVLOG 2026-12-14), whatever search_tools.h says, and its release
+// unregisters through the same check. A worker searches an index by reference only, never holding one of its own.
+struct SearchRun {
+    NSUInteger index = 0;
+    const char *kind = "search";  // or "search_offmain": the trial_end's kind
+    dispatch_block_t next = nil;
+    bool finished = false;  // from searchFinish on: no step goes on and no line is written but trial_end
+    uint64_t startNs = 0;
+    std::string cold = "-";    // the plan's: os or app
+    bool narrowFirst = false;  // the typing passes' order: spl_probe::searchNarrowFirst
+    BoundRefs refs;            // f10k and f50k
+    dispatch_queue_t queue = nil;
+    abort_callback_impl quit;  // the run's longer work's abort: set at quit (searchQuit)
+    search_index_manager::ptr sim;
+    search_filter_manager_v2::ptr sfm;
+    search_index::ptr libraryIndex;
+    double libraryIndexMs = 0;
+    size_t libraryCount = 0;
+    metadb_handle_list unionList;  // Shape U's snapshot
+    // A build in slices: union_sliced's on main, the off-main trial's add_tracks on the worker. The index, the next track
+    // to add, each slice's ms.
+    search_index::ptr sliced;
+    size_t sliceAt = 0;
+    std::vector<double> sliceMs;
+    double sliceCreateMs = 0;
+    uint64_t sliceStartNs = 0;
+    std::vector<SearchCorpus> corpora;
+    std::vector<std::vector<std::string>> prefixes;  // per pick, never logged
+    std::vector<std::string> words;                  // per pick, never logged
+    // The typing, on main.
+    size_t corpusAt = 0;
+    size_t passAt = 0;
+    size_t pickAt = 0;
+    size_t prefixAt = 0;
+    SearchTaskPtr current;
+    unsigned keys = 0;
+    unsigned keysAborted = 0;
+    unsigned keysErrors = 0;
+    // The worker's own: the narrowing pass's last completed keystroke.
+    std::string lastText;
+    fb2k::arrayRef lastArr;
+    metadb_handle_list lastList;
+    bool lastValid = false;
+    std::vector<std::string> lastOwnWords;  // folded
+    std::vector<TextIndex::Row> lastOwnRows;
+    bool lastOwnValid = false;
+    // What a worker block found, read on main after its hop.
+    bool workFailed = false;
+    double workMs = 0;
+    std::vector<SearchSort> sorts;
+    std::vector<SearchBare> bare;
+    std::vector<SearchQuote> quotes;
+    // The tag-edit check's.
+    metadb_handle_ptr tagTrack;
+    search_index::ptr tagIndex;
+    search_index::ptr tagFreshIndex;  // the control's
+    int tagBefore = -1;
+    int tagSeen = -1;
+    int tagStale = -1;
+    int tagFresh = -1;
+    int tagLive = -1;
+    // The abort storm's, on main.
+    std::vector<size_t> abortCorpora;
+    size_t abortCorpusAt = 0;
+    size_t abortSample = 0;
+    size_t syntaxCorpusAt = 0;
+    size_t syntaxAt = 0;
+};
+using SearchRunPtr = std::shared_ptr<SearchRun>;
+
+// Main's: the running trial, for a quit.
+std::weak_ptr<SearchRun> g_searchRun;
+
+void searchFinish(const SearchRunPtr &run, const char *status);
+
+// At on_quit: the running search and the run's longer work abort, so the worker leaves the gate soon.
+void searchQuit() {
+    if (SearchRunPtr run = g_searchRun.lock()) {
+        run->quit.abort();
+        if (run->current) run->current->abort.abort();
+    }
+}
+
+// As fieldsGuard: libdispatch isn't exception-transparent. The off-main trial's throw is part of its answer, not a plan
+// that couldn't run, so it has no trial_error line: the driver stops a run at one.
+void searchGuard(const SearchRunPtr &run, void (^body)(void)) {
+    if (run->finished) return;
+    try {
+        body();
+    } catch (const std::exception &e) {
+        if (strcmp(run->kind, "search") == 0) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        } else {
+            note("search_offmain", "index=%lu step=- phase=threw", (unsigned long)run->index);
+        }
+        searchFinish(run, "error");
+    }
+}
+
+double searchMs(uint64_t ns) {
+    return (double)ns / 1e6;
+}
+
+double searchUs(uint64_t ns) {
+    return (double)ns / 1e3;
+}
+
+// --- The probe's own work on main, apart from the product's (unified-search U3-2 P1) ---
+//
+// A trial's guard bodies (flowGuard) and its workers' hops to main are the probe's own work. Its thread CPU is counted,
+// the outermost span only, less the product calls a body makes (ProbeProductCall: the field's typing, clearing and
+// Return), so the busy watch can leave it out of the judged figure. While a span is open, the sampler counts the main
+// thread's blocked time as the probe's. Main's alone, but the flag, which the sampler reads.
+struct ProbeOwnState {
+    int depth = 0;
+    uint64_t since = 0;  // the thread's CPU time when the outermost span opened, or a product call ended
+    uint64_t cpuNs = 0;  // totals since launch
+};
+ProbeOwnState g_probeOwn;
+std::atomic<bool> g_probeOwnOpen{false};
+
+uint64_t threadCpuNs() {
+    return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+}
+
+void probeOwnOpen() {
+    g_probeOwn.since = threadCpuNs();
+    g_probeOwnOpen.store(true, std::memory_order_relaxed);
+}
+
+void probeOwnClose() {
+    g_probeOwn.cpuNs += threadCpuNs() - g_probeOwn.since;
+    g_probeOwnOpen.store(false, std::memory_order_relaxed);
+}
+
+// The total so far, a span still open included (a nested run loop's pass can end inside one).
+uint64_t probeOwnCpuNow() {
+    return g_probeOwn.cpuNs + (g_probeOwn.depth > 0 ? threadCpuNs() - g_probeOwn.since : 0);
+}
+
+class ProbeOwn {
+public:
+    ProbeOwn() {
+        if (g_probeOwn.depth++ == 0) probeOwnOpen();
+    }
+    ~ProbeOwn() {
+        if (--g_probeOwn.depth == 0) probeOwnClose();
+    }
+    ProbeOwn(const ProbeOwn &) = delete;
+    ProbeOwn &operator=(const ProbeOwn &) = delete;
+};
+
+// A product call inside the probe's own work: its time is the product's. A probe span inside it opens afresh.
+class ProbeProductCall {
+public:
+    ProbeProductCall() : m_depth(g_probeOwn.depth) {
+        if (m_depth == 0) return;
+        probeOwnClose();
+        g_probeOwn.depth = 0;
+    }
+    ~ProbeProductCall() {
+        if (m_depth == 0) return;
+        g_probeOwn.depth = m_depth;
+        probeOwnOpen();
+    }
+    ProbeProductCall(const ProbeProductCall &) = delete;
+    ProbeProductCall &operator=(const ProbeProductCall &) = delete;
+
+private:
+    const int m_depth;
+};
+
+// The trial's workers (searchWork, searchRunTask): how many are running and how many have started, so the busy watch can
+// say whether one ran during a pass (busy_ref).
+std::atomic<int> g_probeWorkersRunning{0};
+std::atomic<uint64_t> g_probeWorkersStarted{0};
+
+class ProbeWorkerRunning {
+public:
+    ProbeWorkerRunning() {
+        g_probeWorkersStarted.fetch_add(1, std::memory_order_relaxed);
+        g_probeWorkersRunning.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~ProbeWorkerRunning() { g_probeWorkersRunning.fetch_sub(1, std::memory_order_relaxed); }
+    ProbeWorkerRunning(const ProbeWorkerRunning &) = delete;
+    ProbeWorkerRunning &operator=(const ProbeWorkerRunning &) = delete;
+};
+
+// What a worker hands back to main: the run, and the next step or a search's done with its task. Main owns it from the
+// handover and lets it all go there, so the worker never drops the run's last reference, and with it an index the run still
+// holds (see SearchRun). A block that captured a copy would race: main can run and let go of it before the worker's own
+// copies go.
+using SearchDone = void (^)(SearchTaskPtr);
+
+struct SearchHop {
+    SearchRunPtr run;
+    dispatch_block_t then = nil;
+    SearchTaskPtr task;
+    SearchDone done = nil;
+};
+
+// Takes the references from where the worker held them; it keeps none after.
+void searchHopToMain(SearchRunPtr &run, dispatch_block_t __strong &then, SearchTaskPtr task = nullptr,
+                     SearchDone __strong *done = nullptr) {
+    auto *hop = new SearchHop;
+    hop->run = std::move(run);
+    hop->then = then;
+    then = nil;
+    hop->task = std::move(task);
+    if (done) {
+        hop->done = *done;
+        *done = nil;
+    }
+    dispatch_async_f(dispatch_get_main_queue(), hop, [](void *context) {
+        ProbeOwn own;  // U3-2 P1: declared first, so the hop's task and run go inside it
+        std::unique_ptr<SearchHop> owned(static_cast<SearchHop *>(context));
+        if (owned->done) {
+            if (!owned->run->finished) owned->done(owned->task);
+        } else if (owned->then) {
+            owned->then();
+        }
+    });
+}
+
+// What a worker block owns, all of it let go inside the block's place in the gate but the run and the hop's block, which
+// go to main: the work, whose captures may hold host objects other than an index.
+struct SearchJob {
+    SearchRunPtr run;
+    void (^work)(SearchRun &) = nil;
+    dispatch_block_t then = nil;
+};
+
+// Work on the trial's queue, inside a place in the shutdown gate, then the next step on main. A throw on the worker, or a
+// place refused, marks the run's workFailed; the next step decides what that means. With no work, a drain: the next step
+// once everything queued before it has run, workFailed left as it is.
+void searchWork(const SearchRunPtr &run, void (^work)(SearchRun &), dispatch_block_t then) {
+    auto ticket = std::make_shared<simplaylist::GateHeld<SearchJob>>(simplaylist::hostShutdownGate(), SearchJob{run, work, then});
+    dispatch_async(run->queue, ^{
+        ProbeWorkerRunning running;
+        SearchJob &job = ticket->value();
+        if (job.work) {
+            job.run->workFailed = !*ticket;
+            if (*ticket) {
+                try {
+                    job.work(*job.run);
+                } catch (const std::exception &) {
+                    job.run->workFailed = true;
+                }
+            }
+        }
+        job.work = nil;
+        searchHopToMain(job.run, job.then);
+    });
+}
+
+void searchDrain(const SearchRunPtr &run, dispatch_block_t then) {
+    searchWork(run, nil, then);
+}
+
+bool searchSameOrder(const pfc::list_base_const_t<metadb_handle_ptr> &a, const pfc::list_base_const_t<metadb_handle_ptr> &b) {
+    const size_t count = a.get_count();
+    if (count != b.get_count()) return false;
+    for (size_t i = 0; i < count; i++) {
+        if (a.get_item(i) != b.get_item(i)) return false;
+    }
+    return true;
+}
+
+bool searchSameSet(metadb_handle_list a, metadb_handle_list b) {
+    metadb_handle_list_helper::sort_by_pointer(a);
+    metadb_handle_list_helper::sort_by_pointer(b);
+    return searchSameOrder(a, b);
+}
+
+// Whether two lists read the same, track by track, by a pattern: equal orders but for ties.
+bool searchSameKeys(const pfc::list_base_const_t<metadb_handle_ptr> &a, const pfc::list_base_const_t<metadb_handle_ptr> &b,
+                    const titleformat_object::ptr &script) {
+    const size_t count = a.get_count();
+    if (count != b.get_count()) return false;
+    pfc::string8 left;
+    pfc::string8 right;
+    for (size_t i = 0; i < count; i++) {
+        a.get_item(i)->format_title(nullptr, left, script, nullptr);
+        b.get_item(i)->format_title(nullptr, right, script, nullptr);
+        if (strcmp(left.c_str(), right.c_str()) != 0) return false;
+    }
+    return true;
+}
+
+// Plan B: test_multi_ex over the source kSearchPlanBChunk tracks at a time, the abort looked at between chunks.
+void searchPlanB(const search_filter_v2::ptr &filter, const metadb_handle_list &source, metadb_handle_list &out,
+                 abort_callback &abort) {
+    const size_t count = source.get_count();
+    pfc::array_t<bool> mask;
+    mask.set_size(spl_probe::kSearchPlanBChunk);
+    for (size_t start = 0; start < count; start += spl_probe::kSearchPlanBChunk) {
+        abort.check();
+        const size_t length = std::min(spl_probe::kSearchPlanBChunk, count - start);
+        const pfc::list_partial_ref_t<metadb_handle_ptr> chunk(source, start, length);
+        filter->test_multi_ex(chunk, mask.get_ptr(), abort);
+        for (size_t i = 0; i < length; i++) {
+            if (mask[i]) out.add_item(source[start + i]);
+        }
+    }
+}
+
+search_filter_v2::ptr searchFilter(SearchRun &run, const char *query) {
+    return run.sfm->create_ex(query, nullptr,
+                              search_filter_manager_v2::KFlagSuppressNotify | search_filter_manager_v2::KFlagAllowSort);
+}
+
+// The own engine's search (S30): the text's words as Local takes them, folded (the parse's time), then a scan of the
+// TextIndex (the search's), in the narrowing pass over the last keystroke's rows when LocalQuery::narrows says so. Words
+// that fold to nothing find nothing, as in Local.
+void searchOwnOnWorker(SearchRun &run, SearchTask &task, const SearchCorpus &corpus) {
+    const uint64_t parseStart = nowNs();
+    std::vector<std::string> words;
+    for (const std::string &word : LocalQuery::parse(task.text).words) {
+        std::string folded = searchFold(word);
+        if (!folded.empty()) words.push_back(std::move(folded));
+    }
+    const uint64_t searchStart = nowNs();
+    task.parseNs = searchStart - parseStart;
+    if (words.empty() || !corpus.text) {
+        task.searchNs = 0;
+        task.hits = 0;
+        task.endNs = nowNs();
+        return;
+    }
+    const bool useSubset = task.narrow && run.lastOwnValid && LocalQuery::narrows(run.lastOwnWords, words);
+    task.subset = useSubset;
+    std::vector<TextIndex::Row> rows;
+    abort_callback &abort = task.abort;
+    const bool done = corpus.text->search(words, useSubset ? &run.lastOwnRows : nullptr, rows,
+                                          [&abort] { return abort.is_aborting(); });
+    task.searchNs = nowNs() - searchStart;
+    task.endNs = nowNs();
+    if (!done) {
+        task.aborted = true;
+        return;
+    }
+    task.hits = rows.size();
+    if (task.keepHits) {
+        task.hitList.prealloc(rows.size());
+        for (TextIndex::Row row : rows) {
+            if (row < run.unionList.get_count()) task.hitList.add_item(run.unionList[row]);
+        }
+    }
+    if (task.narrow) {
+        run.lastOwnRows = std::move(rows);
+        run.lastOwnWords = std::move(words);
+        run.lastOwnValid = true;
+    }
+}
+
+// One search on the worker: create_ex, then the corpus's own search, each timed. Throws nothing: the task says what
+// happened. A task aborted, or its place in the gate refused, before the worker took it up never starts. In the narrowing
+// pass it searches only the last completed keystroke's hits when searchNarrows says so, and keeps its own as the next one's.
+void searchOnWorker(SearchRun &run, SearchTask &task, bool entered) {
+    task.workerNs = nowNs();
+    if (entered && task.firstOfPick) {
+        run.lastValid = false;
+        run.lastText.clear();
+        run.lastArr.release();
+        run.lastList.remove_all();
+        run.lastOwnValid = false;
+        run.lastOwnWords.clear();
+        run.lastOwnRows.clear();
+    }
+    if (!entered || task.abort.is_aborting() || task.corpus >= run.corpora.size()) {
+        task.aborted = true;
+        task.endNs = nowNs();
+        return;
+    }
+    task.started = true;
+    const SearchCorpus &corpus = run.corpora[task.corpus];
+    if (corpus.kind == SearchKind::Own) {
+        searchOwnOnWorker(run, task, corpus);
+        return;
+    }
+    const uint64_t parseStart = nowNs();
+    search_filter_v2::ptr filter;
+    try {
+        filter = searchFilter(run, task.text.c_str());
+    } catch (const std::exception &) {
+        task.error = true;
+    }
+    const uint64_t searchStart = nowNs();
+    task.parseNs = searchStart - parseStart;
+    if (task.error || filter.is_empty()) {
+        task.error = true;
+        task.endNs = searchStart;
+        return;
+    }
+    try {
+        const bool useSubset = task.narrow && run.lastValid && spl_probe::searchNarrows(run.lastText, task.text);
+        task.subset = useSubset;
+        switch (corpus.kind) {
+            case SearchKind::Index: {
+                fb2k::arrayRef found = useSubset
+                                           ? corpus.index->search(filter, &run.lastArr->as_list_of<metadb_handle>(), 0, task.abort)
+                                           : corpus.index->search(filter, nullptr, 0, task.abort);
+                task.searchNs = nowNs() - searchStart;
+                task.hits = found.is_valid() ? found->count() : 0;
+                if (task.keepHits && found.is_valid()) task.hitList.add_items(found->as_list_of<metadb_handle>());
+                if (task.narrow && found.is_valid()) {
+                    run.lastArr = found;
+                    run.lastText = task.text;
+                    run.lastValid = true;
+                }
+                break;
+            }
+            case SearchKind::PerPlaylist: {
+                metadb_handle_list merged;
+                for (const search_index::ptr &list : corpus.playlists) {
+                    fb2k::arrayRef found = list->search(filter, nullptr, 0, task.abort);
+                    if (found.is_valid()) merged.add_items(found->as_list_of<metadb_handle>());
+                }
+                metadb_handle_list_helper::sort_by_pointer_remove_duplicates(merged);
+                task.searchNs = nowNs() - searchStart;
+                task.hits = merged.get_count();
+                break;
+            }
+            case SearchKind::PlanB: {
+                metadb_handle_list found;
+                searchPlanB(filter, useSubset ? run.lastList : run.unionList, found, task.abort);
+                task.searchNs = nowNs() - searchStart;
+                task.hits = found.get_count();
+                if (task.narrow) {
+                    run.lastList = found;
+                    run.lastText = task.text;
+                    run.lastValid = true;
+                }
+                break;
+            }
+            case SearchKind::Own: break;  // searchOwnOnWorker's, never here
+        }
+    } catch (const exception_aborted &) {
+        task.aborted = true;
+    } catch (const std::exception &) {
+        task.error = true;
+    }
+    if (task.searchNs == 0) task.searchNs = nowNs() - searchStart;
+    task.endNs = nowNs();
+}
+
+SearchTaskPtr searchTask(size_t corpus, const std::string &text, const char *pass, const char *kind, long pick) {
+    auto task = std::make_shared<SearchTask>();
+    task->corpus = corpus;
+    task->text = text;
+    task->pass = pass;
+    task->kind = kind;
+    task->pick = pick;
+    task->queuedNs = nowNs();
+    return task;
+}
+
+// What a search's worker block owns, as SearchJob: all of it goes to main with the hop.
+struct SearchTaskJob {
+    SearchRunPtr run;
+    SearchTaskPtr task;
+    SearchDone done = nil;
+};
+
+// The task on the worker, then done with it on main. It becomes the run's current search, the one a quit aborts.
+void searchRunTask(const SearchRunPtr &run, const SearchTaskPtr &task, SearchDone done) {
+    run->current = task;
+    auto ticket = std::make_shared<simplaylist::GateHeld<SearchTaskJob>>(simplaylist::hostShutdownGate(),
+                                                                           SearchTaskJob{run, task, done});
+    dispatch_async(run->queue, ^{
+        ProbeWorkerRunning running;
+        SearchTaskJob &job = ticket->value();
+        searchOnWorker(*job.run, *job.task, bool(*ticket));
+        dispatch_block_t none = nil;
+        searchHopToMain(job.run, none, std::move(job.task), &job.done);
+    });
+}
+
+const SearchCorpus &searchCorpusOf(const SearchRun &run, const SearchTask &task) {
+    return run.corpora[task.corpus];
+}
+
+std::string searchHits(const SearchTask &task) {
+    return task.aborted || task.error ? std::string("-") : std::to_string(task.hits);
+}
+
+// One keystroke's line: its pick and its length, never its text.
+void searchKeyLine(const SearchRunPtr &run, const SearchTaskPtr &task) {
+    const SearchCorpus &corpus = searchCorpusOf(*run, *task);
+    if (strcmp(task->kind, "typed") == 0) {
+        run->keys++;
+        if (task->aborted) run->keysAborted++;
+        if (task->error) run->keysErrors++;
+    }
+    note("search_key",
+         "index=%lu corpus=%s n=%zu pass=%s kind=%s pick=%ld qlen=%zu hits=%s parse_us=%.0f search_us=%.0f "
+         "total_us=%.0f sorted=0 subset=%d aborted=%d err=%d started=%d",
+         (unsigned long)run->index, corpus.name.c_str(), corpus.n, task->pass, task->kind, task->pick,
+         spl_probe::searchTextLength(task->text), searchHits(*task).c_str(), searchUs(task->parseNs),
+         searchUs(task->searchNs), searchUs(task->endNs - task->queuedNs), task->subset ? 1 : 0, task->aborted ? 1 : 0,
+         task->error ? 1 : 0, task->started ? 1 : 0);
+}
+
+void searchBuildLine(const SearchRun &run, const char *corpus, size_t n, double buildMs, const char *cold, const char *where,
+                     const std::string &extra = "") {
+    note("search_build", "index=%lu corpus=%s n=%zu build_ms=%.2f cold=%s where=%s%s", (unsigned long)run.index, corpus, n,
+         buildMs, cold, where, extra.c_str());
+}
+
+// 1. On main: which services resolve, the library's state and the library index's first call. Then Shape U's snapshot,
+// timed whole as 5.5 budgets it: the library's items once it has loaded, every playlist's tracks, pointer-deduplicated, and
+// the two merged. The probe pins Browsing off, so there's no role playlist to leave out. tryGet only: get() crashes for an
+// extension that fails.
+void searchCensus(SearchRun &run) {
+    const bool sim = search_index_manager::tryGet(run.sim);
+    const bool sfm2 = search_filter_manager_v2::tryGet(run.sfm);
+    search_filter_manager_v3::ptr sfm3;
+    const bool hasSfm3 = search_filter_manager_v3::tryGet(sfm3);
+    library_manager_v4::ptr library;
+    const bool lm4 = library_manager_v4::tryGet(library);
+    std::string libEnabled = "-";
+    std::string libInit = "-";
+    std::string libCount = "-";
+    bool libraryReady = false;
+    if (lm4) {
+        libEnabled = library->is_library_enabled() ? "1" : "0";
+        libraryReady = library->is_initialized();
+        libInit = libraryReady ? "1" : "0";
+    }
+    autoplaylist_manager_v2::ptr autoplaylists;
+    const bool apm2 = autoplaylist_manager_v2::tryGet(autoplaylists);
+    metadb_v2::ptr metadb2;
+    const bool mdb2 = metadb_v2::tryGet(metadb2);
+    std::string libidx = "-";
+    std::string libidxMs = "-";
+    if (sim) {
+        const uint64_t start = nowNs();
+        run.libraryIndex = run.sim->get_library_index();
+        run.libraryIndexMs = searchMs(nowNs() - start);
+        libidx = run.libraryIndex.is_valid() ? "1" : "0";
+        libidxMs = formatted("%.2f", run.libraryIndexMs);
+    }
+    auto manager = playlist_manager::get();
+    const size_t playlists = manager->get_playlist_count();
+    metadb_handle_list libraryItems;
+    const uint64_t snapStart = nowNs();
+    if (libraryReady) library->get_all_items(libraryItems);
+    const uint64_t unionStart = nowNs();
+    metadb_handle_list items;
+    for (size_t p = 0; p < playlists; p++) {
+        manager->playlist_get_all_items(p, items);
+        run.unionList.add_items(items);
+    }
+    metadb_handle_list_helper::sort_by_pointer_remove_duplicates(run.unionList);
+    const uint64_t mergeStart = nowNs();
+    const size_t playlistUnion = run.unionList.get_count();
+    if (libraryItems.get_count() > 0) {
+        run.unionList.add_items(libraryItems);
+        metadb_handle_list_helper::sort_by_pointer_remove_duplicates(run.unionList);
+    }
+    const uint64_t snapEnd = nowNs();
+    // A library still loading has no place in the snapshot: its count only, untimed.
+    if (lm4 && !libraryReady) library->get_all_items(libraryItems);
+    if (lm4) {
+        run.libraryCount = libraryItems.get_count();
+        libCount = std::to_string(run.libraryCount);
+    }
+    note("search_census",
+         "index=%lu sim=%d sfm2=%d sfm3=%d lm4=%d lib_enabled=%s lib_init=%s lib_count=%s apm2=%d mdb2=%d libidx=%s "
+         "libidx_ms=%s pl_union=%zu pl_union_ms=%.2f lib_items_ms=%.2f merge_ms=%.2f snap=%zu snap_ms=%.2f lib_added=%zu "
+         "playlists=%zu",
+         (unsigned long)run.index, sim ? 1 : 0, sfm2 ? 1 : 0, hasSfm3 ? 1 : 0, lm4 ? 1 : 0, libEnabled.c_str(),
+         libInit.c_str(), libCount.c_str(), apm2 ? 1 : 0, mdb2 ? 1 : 0, libidx.c_str(), libidxMs.c_str(), playlistUnion,
+         searchMs(mergeStart - unionStart), searchMs(unionStart - snapStart), searchMs(snapEnd - mergeStart),
+         run.unionList.get_count(), searchMs(snapEnd - snapStart), run.unionList.get_count() - playlistUnion, playlists);
+}
+
+// 2. The picks: kSearchPicks tracks of the 10k fixture (the union's with none) by the fixed seed, each one's field text as
+// formatTitle_v2_ gives it, and what typing it gives. A text with nothing to type, or whose first word is a query keyword,
+// is passed over. Kept in memory only.
+void searchPickTexts(SearchRun &run, size_t &keywordSkips) {
+    metadb_handle_list source;
+    const size_t f10k = playlistIndexOfGuidText(run.refs.f10k);
+    if (f10k != SIZE_MAX) {
+        playlist_manager::get()->playlist_get_all_items(f10k, source);
+    } else {
+        source = run.unionList;
+    }
+    titleformat_object::ptr scripts[spl_probe::kSearchFieldCount];
+    for (size_t i = 0; i < spl_probe::kSearchFieldCount; i++) {
+        scripts[i] = simplaylist::TitleFormatHelper::compileWithFallback(spl_probe::kSearchFields[i], nullptr);
+    }
+    const std::vector<size_t> candidates =
+        spl_probe::searchPicks(source.get_count(), spl_probe::kSearchPicks * 4, spl_probe::kSearchSeed);
+    pfc::string8 text;
+    for (size_t candidate : candidates) {
+        if (run.prefixes.size() >= spl_probe::kSearchPicks) break;
+        const titleformat_object::ptr &script = scripts[run.prefixes.size() % spl_probe::kSearchFieldCount];
+        if (script.is_empty()) continue;
+        metadb_handle_ptr track = source[candidate];
+        track->formatTitle_v2_(track->query_v2_(), nullptr, text, script, nullptr);
+        if (!spl_probe::searchPickUsable(text.c_str())) {
+            if (!spl_probe::searchPrefixes(text.c_str(), 1).empty()) keywordSkips++;
+            continue;
+        }
+        run.prefixes.push_back(spl_probe::searchPrefixes(text.c_str(), spl_probe::kSearchMaxPrefix));
+        run.words.push_back(spl_probe::searchFirstWord(text.c_str(), spl_probe::kSearchMaxPrefix));
+    }
+}
+
+std::string searchFirstText(const SearchRun &run) {
+    return run.prefixes.empty() ? std::string("a") : run.prefixes[0][0];
+}
+
+size_t searchCorpusNamed(const SearchRun &run, const char *name) {
+    for (size_t i = 0; i < run.corpora.size(); i++) {
+        if (run.corpora[i].name == name) return i;
+    }
+    return SIZE_MAX;
+}
+
+void searchFixtureIndexes(SearchRunPtr run);
+void searchMainCorpora(SearchRunPtr run);
+void searchSorts(SearchRunPtr run);
+void searchOwn(SearchRunPtr run);
+void searchType(SearchRunPtr run);
+void searchSyntax(SearchRunPtr run);
+void searchBare(SearchRunPtr run);
+void searchQuote(SearchRunPtr run);
+void searchTagEdit(SearchRunPtr run);
+void searchAborts(SearchRunPtr run);
+
+// A custom index over the tracks, made on main and timed: null when the core refused or threw. See SearchRun on why main.
+search_index::ptr searchCreateIndex(const SearchRun &run, metadb_handle_list_cref tracks, double &ms) {
+    search_index::ptr index;
+    const uint64_t start = nowNs();
+    try {
+        index = run.sim->create_index(tracks, nullptr);
+    } catch (const std::exception &) {
+        index.release();
+    }
+    ms = searchMs(nowNs() - start);
+    return index;
+}
+
+void searchSliced(SearchRunPtr run);
+
+// The launch's first search on an index just built, its first pick's first character, as search_first.
+void searchFirst(SearchRunPtr run, const char *corpus, bool cold, dispatch_block_t then) {
+    const size_t at = searchCorpusNamed(*run, corpus);
+    SearchTaskPtr first = searchTask(at, searchFirstText(*run), "first", "typed", 0);
+    searchRunTask(run, first, ^(SearchTaskPtr done) {
+        searchGuard(run, ^{
+            note("search_first", "index=%lu corpus=%s app_cold=%d os_cold=%d ms=%.2f parse_us=%.0f search_us=%.0f hits=%s "
+                 "qlen=%zu aborted=%d err=%d",
+                 (unsigned long)run->index, corpus, cold ? 1 : 0, cold && run->cold == "os" ? 1 : 0,
+                 searchMs(done->parseNs + done->searchNs), searchUs(done->parseNs), searchUs(done->searchNs),
+                 searchHits(*done).c_str(), spl_probe::searchTextLength(done->text), done->aborted ? 1 : 0,
+                 done->error ? 1 : 0);
+            then();
+        });
+    });
+}
+
+// 3. Shape U built in one go on main, its whole cost a main-thread stall: from the snapshot, cold (os or app, the plan's),
+// the launch's first search on it, and a second build, warm, let go at once. The active fixture is warm before the cold
+// build all the same: the panel showed it at the launch.
+void searchUnion(SearchRunPtr run) {
+    if (run->sim.is_empty()) {
+        note("search_build", "index=%lu corpus=union skipped=no_sim", (unsigned long)run->index);
+        searchMainCorpora(run);
+        return;
+    }
+    double ms = 0;
+    search_index::ptr built = searchCreateIndex(*run, run->unionList, ms);
+    const bool ok = built.is_valid();
+    searchBuildLine(*run, "union", run->unionList.get_count(), ok ? ms : 0, run->cold.c_str(), "main",
+                    formatted(" ok=%d", ok ? 1 : 0));
+    if (!ok) {
+        searchSliced(run);
+        return;
+    }
+    SearchCorpus corpus;
+    corpus.name = "union";
+    corpus.n = run->unionList.get_count();
+    corpus.index = built;
+    built.release();
+    run->corpora.push_back(std::move(corpus));
+    searchFirst(run, "union", true, ^{
+        double warmMs = 0;
+        search_index::ptr again = searchCreateIndex(*run, run->unionList, warmMs);
+        searchBuildLine(*run, "union", run->unionList.get_count(), warmMs, "warm", "main",
+                        formatted(" ok=%d", again.is_valid() ? 1 : 0));
+        again.release();
+        searchSliced(run);
+    });
+}
+
+void searchSliceNext(SearchRunPtr run);
+
+// 3b. Shape U built on main in slices, the design's way out of a build too long for one turn: create_index over no tracks,
+// then add_tracks kSearchSliceChunk tracks a run-loop turn, a hop to main between them. After the one-shot builds, so its
+// tracks are warm (after_union). Its first search, then typed into as the union is.
+void searchSliced(SearchRunPtr run) {
+    searchGuard(run, ^{
+        run->sliceAt = 0;
+        run->sliceMs.clear();
+        run->sliceStartNs = nowNs();
+        metadb_handle_list none;
+        run->sliced = searchCreateIndex(*run, none, run->sliceCreateMs);
+        if (run->sliced.is_empty()) {
+            searchBuildLine(*run, "union_sliced", run->unionList.get_count(), 0, "after_union", "main",
+                            formatted(" ok=0 failed=create create_ms=%.2f", run->sliceCreateMs));
+            searchFixtureIndexes(run);
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            searchSliceNext(run);
+        });
+    });
+}
+
+void searchSliceNext(SearchRunPtr run) {
+    searchGuard(run, ^{
+        const size_t count = run->unionList.get_count();
+        const size_t chunks = spl_probe::searchSliceCount(count, spl_probe::kSearchSliceChunk);
+        if (run->sliceAt < count) {
+            const size_t length = std::min(spl_probe::kSearchSliceChunk, count - run->sliceAt);
+            bool ok = true;
+            const uint64_t start = nowNs();
+            try {
+                run->sliced->add_tracks(pfc::list_partial_ref_t<metadb_handle_ptr>(run->unionList, run->sliceAt, length),
+                                        nullptr);
+            } catch (const std::exception &) {
+                ok = false;
+            }
+            run->sliceMs.push_back(searchMs(nowNs() - start));
+            run->sliceAt += length;
+            if (!ok) {
+                searchBuildLine(*run, "union_sliced", count, 0, "after_union", "main",
+                                formatted(" ok=0 failed=add_tracks chunk=%zu chunks=%zu", run->sliceMs.size(), chunks));
+                run->sliced.release();
+                searchFixtureIndexes(run);
+                return;
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                searchSliceNext(run);
+            });
+            return;
+        }
+        const double wallMs = searchMs(nowNs() - run->sliceStartNs);
+        double totalMs = run->sliceCreateMs;
+        for (double ms : run->sliceMs) totalMs += ms;
+        const double maxMs = run->sliceMs.empty() ? 0 : *std::max_element(run->sliceMs.begin(), run->sliceMs.end());
+        searchBuildLine(*run, "union_sliced", count, totalMs, "after_union", "main",
+                        formatted(" ok=1 chunk=%zu chunks=%zu chunk_max_ms=%.2f chunk_p95_ms=%.2f create_ms=%.2f total_ms=%.2f "
+                                  "wall_ms=%.2f",
+                                  spl_probe::kSearchSliceChunk, run->sliceMs.size(), maxMs,
+                                  spl_probe::searchNearestRank(run->sliceMs, 0.95), run->sliceCreateMs, totalMs, wallMs));
+        SearchCorpus corpus;
+        corpus.name = "union_sliced";
+        corpus.n = count;
+        corpus.index = run->sliced;
+        run->sliced.release();
+        run->corpora.push_back(std::move(corpus));
+        searchFirst(run, "union_sliced", false, ^{
+            searchFixtureIndexes(run);
+        });
+    });
+}
+
+// 4. Shape U's kind at 10k and 50k, for the fit: a custom index over each fixture's tracks, on main, each build a
+// main-thread stall.
+void searchFixtureIndexes(SearchRunPtr run) {
+    searchGuard(run, ^{
+        if (run->sim.is_empty()) {
+            searchMainCorpora(run);
+            return;
+        }
+        auto manager = playlist_manager::get();
+        const std::pair<const char *, std::string> fixtures[] = {{"u10k", run->refs.f10k}, {"u50k", run->refs.f50k}};
+        for (const auto &fixture : fixtures) {
+            const size_t playlist = playlistIndexOfGuidText(fixture.second);
+            if (playlist == SIZE_MAX) {
+                note("search_build", "index=%lu corpus=%s skipped=no_fixture", (unsigned long)run->index, fixture.first);
+                continue;
+            }
+            metadb_handle_list items;
+            manager->playlist_get_all_items(playlist, items);
+            double ms = 0;
+            SearchCorpus corpus;
+            corpus.name = fixture.first;
+            corpus.n = items.get_count();
+            corpus.index = searchCreateIndex(*run, items, ms);
+            const bool ok = corpus.index.is_valid();
+            searchBuildLine(*run, fixture.first, corpus.n, ms, "after_union", "main", formatted(" ok=%d", ok ? 1 : 0));
+            if (ok) run->corpora.push_back(std::move(corpus));
+        }
+        searchMainCorpora(run);
+    });
+}
+
+// 5. The indexes made on main: each fixture's playlist index, the library index the census took, Shape P's, one per
+// playlist, and plan B's list, which needs none. All after the union has touched their tracks.
+void searchMainCorpora(SearchRunPtr run) {
+    searchGuard(run, ^{
+        auto manager = playlist_manager::get();
+        const char *coldText = "after_union";
+        if (run->sim.is_valid()) {
+            const std::pair<const char *, std::string> fixtures[] = {{"f10k", run->refs.f10k}, {"f50k", run->refs.f50k}};
+            for (const auto &fixture : fixtures) {
+                const size_t playlist = playlistIndexOfGuidText(fixture.second);
+                if (playlist == SIZE_MAX) {
+                    note("search_build", "index=%lu corpus=%s skipped=no_fixture", (unsigned long)run->index, fixture.first);
+                    continue;
+                }
+                SearchCorpus corpus;
+                corpus.name = fixture.first;
+                corpus.n = manager->playlist_get_item_count(playlist);
+                const uint64_t start = nowNs();
+                corpus.index = run->sim->create_playlist_index(pfc::GUID_from_text(fixture.second.c_str()));
+                const double ms = searchMs(nowNs() - start);
+                searchBuildLine(*run, corpus.name.c_str(), corpus.n, ms, coldText, "main");
+                if (corpus.index.is_valid()) run->corpora.push_back(std::move(corpus));
+            }
+            if (run->libraryIndex.is_valid()) {
+                SearchCorpus corpus;
+                corpus.name = "library";
+                corpus.n = run->libraryCount;
+                corpus.index = run->libraryIndex;
+                searchBuildLine(*run, "library", corpus.n, run->libraryIndexMs, coldText, "main");
+                run->corpora.push_back(std::move(corpus));
+            }
+            playlist_manager_v5::ptr manager5;
+            if (playlist_manager_v5::tryGet(manager5)) {
+                SearchCorpus corpus;
+                corpus.name = "perpl";
+                corpus.kind = SearchKind::PerPlaylist;
+                const size_t playlists = manager5->get_playlist_count();
+                const uint64_t start = nowNs();
+                for (size_t p = 0; p < playlists; p++) {
+                    search_index::ptr list = run->sim->create_playlist_index(manager5->playlist_get_guid(p));
+                    if (list.is_valid()) corpus.playlists.push_back(list);
+                    corpus.n += manager5->playlist_get_item_count(p);
+                }
+                const double ms = searchMs(nowNs() - start);
+                searchBuildLine(*run, "perpl", corpus.n, ms, coldText, "main",
+                                formatted(" playlists=%zu indexes=%zu", playlists, corpus.playlists.size()));
+                run->corpora.push_back(std::move(corpus));
+            }
+        }
+        SearchCorpus planB;
+        planB.name = "planb";
+        planB.kind = SearchKind::PlanB;
+        planB.n = run->unionList.get_count();
+        searchBuildLine(*run, "planb", planB.n, 0, coldText, "-");
+        run->corpora.push_back(std::move(planB));
+        searchOwn(run);
+    });
+}
+
+void searchSnapSlices(SearchRunPtr run);
+
+// 5b. The own engine (S30): SimPlaylist's TextIndex over Shape U's snapshot, built on the worker as Local builds it, each
+// track's eight fields folded (LocalSearch.h's ownSearchText). Its line says where=worker, its bytes and ok.
+void searchOwn(SearchRunPtr run) {
+    searchGuard(run, ^{
+        auto own = std::make_shared<TextIndex>();
+        auto ms = std::make_shared<double>(0);
+        auto built = std::make_shared<bool>(false);
+        searchWork(run, ^(SearchRun &r) {
+            const uint64_t start = nowNs();
+            const size_t count = r.unionList.get_count();
+            own->reserve(count, count * 100);
+            for (size_t i = 0; i < count; i++) {
+                if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+                own->add(simplaylist::search::ownSearchText(r.unionList[i]));
+            }
+            *ms = searchMs(nowNs() - start);
+            *built = true;
+        }, ^{
+            searchGuard(run, ^{
+                const size_t count = run->unionList.get_count();
+                searchBuildLine(*run, "own", count, *built ? *ms : 0, "after_union", "worker",
+                                formatted(" ok=%d bytes=%zu", *built ? 1 : 0, *built ? own->storedBytes() : (size_t)0));
+                if (*built) {
+                    SearchCorpus corpus;
+                    corpus.name = "own";
+                    corpus.kind = SearchKind::Own;
+                    corpus.n = count;
+                    corpus.text = own;
+                    run->corpora.push_back(std::move(corpus));
+                }
+                searchSnapSlices(run);
+            });
+        });
+    });
+}
+
+// 5c. The snapshot as Local takes it (S30): the library's get_all_items in one call (lib_items_ms), then the playlists,
+// at most kLocalSliceTracks tracks a run-loop turn, a long one in ranges, each turn timed (snap_slice_ms, target 16 ms).
+// The tracks gathered are let go at the end: Shape U's snapshot is the census's.
+struct SearchSnapSlices {
+    metadb_handle_list items;
+    size_t playlist = 0;
+    size_t item = 0;
+    std::vector<double> ms;
+    double libMs = 0;
+    size_t libN = 0;
+    uint64_t startNs = 0;
+};
+
+void searchSnapSliceNext(SearchRunPtr run, std::shared_ptr<SearchSnapSlices> snap) {
+    searchGuard(run, ^{
+        auto manager = playlist_manager::get();
+        const size_t playlists = manager->get_playlist_count();
+        if (snap->playlist >= playlists) {
+            const double maxMs = snap->ms.empty() ? 0 : *std::max_element(snap->ms.begin(), snap->ms.end());
+            note("search_snapslice",
+                 "index=%lu n=%zu turns=%zu slice=%zu snap_slice_ms=%.2f slice_p95_ms=%.2f lib_items_ms=%.2f lib_n=%zu "
+                 "wall_ms=%.2f",
+                 (unsigned long)run->index, snap->items.get_count(), snap->ms.size(), simplaylist::search::kLocalSliceTracks,
+                 maxMs, spl_probe::searchNearestRank(snap->ms, 0.95), snap->libMs, snap->libN,
+                 searchMs(nowNs() - snap->startNs));
+            snap->items.remove_all();
+            searchSorts(run);
+            return;
+        }
+        const uint64_t start = nowNs();
+        size_t taken = 0;
+        metadb_handle_list part;  // playlist_get_items clears its output, as Local's slices know
+        while (taken < simplaylist::search::kLocalSliceTracks && snap->playlist < playlists) {
+            const size_t items = manager->playlist_get_item_count(snap->playlist);
+            if (snap->item >= items) {
+                snap->playlist++;
+                snap->item = 0;
+                continue;
+            }
+            const size_t length = std::min(simplaylist::search::kLocalSliceTracks - taken, items - snap->item);
+            manager->playlist_get_items(snap->playlist, part, pfc::bit_array_range(snap->item, length));
+            snap->items.add_items(part);
+            snap->item += length;
+            taken += length;
+        }
+        snap->ms.push_back(searchMs(nowNs() - start));
+        dispatch_async(dispatch_get_main_queue(), ^{
+            searchSnapSliceNext(run, snap);
+        });
+    });
+}
+
+void searchSnapSlices(SearchRunPtr run) {
+    searchGuard(run, ^{
+        auto snap = std::make_shared<SearchSnapSlices>();
+        snap->startNs = nowNs();
+        library_manager_v4::ptr library;
+        const uint64_t start = nowNs();
+        if (library_manager_v4::tryGet(library) && library->is_initialized()) library->get_all_items(snap->items);
+        snap->libMs = searchMs(nowNs() - start);
+        snap->libN = snap->items.get_count();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            searchSnapSliceNext(run, snap);
+        });
+    });
+}
+
+std::string searchMsList(const std::vector<double> &values) {
+    std::string out;
+    for (double value : values) out += formatted(out.empty() ? "%.2f" : ",%.2f", value);
+    return out.empty() ? std::string("-") : out;
+}
+
+// 6. flag_sort at 10k and 50k hits, on the custom indexes the provider would sort on (every track): ALL SORT BY the
+// library selection pattern with flag_sort, against ALL unsorted, after one untimed warm-up search, kSearchSortReps times
+// each, alternating which goes first; then once each, ALL sorted by sort_by_format_v2 by the same pattern, and flag_sort on
+// ALL alone, against the unsorted order, the pattern's and the path's.
+void searchSortOne(SearchRunPtr run, size_t at) {
+    if (at >= 2) {
+        searchGuard(run, ^{
+            for (const SearchSort &sort : run->sorts) {
+                note("search_sort",
+                     "index=%lu corpus=%s n=%zu plain_ms=%.2f flagsort_ms=%.2f reps=%zu plain_runs=%s flagsort_runs=%s "
+                     "implicit_ms=%.2f pattern_ms=%.2f same_order=%d same_keys=%d explicit=%d implicit=%s query=%s cold=%s "
+                     "err=%s",
+                     (unsigned long)run->index, sort.corpus.c_str(), sort.n,
+                     sort.plainMs.empty() ? -1.0 : spl_probe::searchMedian(sort.plainMs),
+                     sort.flagsortMs.empty() ? -1.0 : spl_probe::searchMedian(sort.flagsortMs), sort.plainMs.size(),
+                     searchMsList(sort.plainMs).c_str(), searchMsList(sort.flagsortMs).c_str(), sort.implicitMs,
+                     sort.patternMs, sort.sameOrder, sort.sameKeys, sort.explicitSort, sort.implicit, sort.query,
+                     run->cold.c_str(), sort.error.empty() ? "-" : sort.error.c_str());
+            }
+            searchType(run);
+        });
+        return;
+    }
+    const char *name = at == 0 ? "u10k" : "u50k";
+    const size_t corpus = searchCorpusNamed(*run, name);
+    if (corpus == SIZE_MAX) {
+        searchSortOne(run, at + 1);
+        return;
+    }
+    const std::string pattern = simplaylist_config::getConfigString(simplaylist_config::kLibrarySelectionSortPattern,
+                                                                    simplaylist_config::kDefaultLibrarySelectionSortPattern);
+    titleformat_object::ptr script = simplaylist::TitleFormatHelper::compile(pattern.c_str());
+    searchWork(run, ^(SearchRun &r) {
+        SearchSort sort;
+        sort.corpus = name;
+        const search_index::ptr &index = r.corpora[corpus].index;
+        abort_callback &abort = r.quit;
+        search_filter_v2::ptr all;
+        search_filter_v2::ptr sorted;
+        try {
+            all = searchFilter(r, "ALL");
+        } catch (const std::exception &) {
+            sort.query = "tf";
+        }
+        // A core with no ALL: every track has a path.
+        if (all.is_empty()) all = searchFilter(r, "\"$len(%path%)\" GREATER 0");
+        const std::string sortedQuery = std::string(strcmp(sort.query, "all") == 0 ? "ALL" : "\"$len(%path%)\" GREATER 0") +
+                                        " SORT BY " + pattern;
+        sorted = searchFilter(r, sortedQuery.c_str());
+        search_filter_v3::ptr sorted3;
+        if (sorted->service_query_t(sorted3)) sort.explicitSort = sorted3->is_sort_explicit() ? 1 : 0;
+        // The warm-up: whatever a first search on a fresh index pays, neither timing does.
+        fb2k::arrayRef plain = index->search(all, nullptr, 0, abort);
+        fb2k::arrayRef flagged;
+        for (size_t rep = 0; rep < kSearchSortReps; rep++) {
+            for (size_t turn = 0; turn < 2; turn++) {
+                const bool flagTurn = (turn == 0) == (rep % 2 == 1);
+                const uint64_t start = nowNs();
+                if (flagTurn) {
+                    flagged = index->search(sorted, nullptr, search_index::flag_sort, abort);
+                    sort.flagsortMs.push_back(searchMs(nowNs() - start));
+                } else {
+                    plain = index->search(all, nullptr, 0, abort);
+                    sort.plainMs.push_back(searchMs(nowNs() - start));
+                }
+            }
+        }
+        sort.n = plain->count();
+        metadb_handle_list byPattern;
+        byPattern.add_items(plain->as_list_of<metadb_handle>());
+        uint64_t start = nowNs();
+        metadb_handle_list_helper::sort_by_format_v2(byPattern, script, nullptr, 1, abort);
+        sort.patternMs = searchMs(nowNs() - start);
+        const auto &flaggedList = flagged->as_list_of<metadb_handle>();
+        sort.sameOrder = searchSameOrder(flaggedList, byPattern) ? 1 : 0;
+        sort.sameKeys = sort.sameOrder == 1 ? 1 : (searchSameKeys(flaggedList, byPattern, script) ? 1 : 0);
+        start = nowNs();
+        fb2k::arrayRef implicitSorted = index->search(all, nullptr, search_index::flag_sort, abort);
+        sort.implicitMs = searchMs(nowNs() - start);
+        const auto &implicitList = implicitSorted->as_list_of<metadb_handle>();
+        metadb_handle_list byPath;
+        byPath.add_items(plain->as_list_of<metadb_handle>());
+        metadb_handle_list_helper::sort_by_path(byPath);
+        if (searchSameOrder(implicitList, plain->as_list_of<metadb_handle>())) {
+            sort.implicit = "input";
+        } else if (searchSameKeys(implicitList, byPattern, script)) {
+            sort.implicit = "pattern";
+        } else if (searchSameOrder(implicitList, byPath)) {
+            sort.implicit = "path";
+        } else {
+            sort.implicit = "other";
+        }
+        r.sorts.push_back(sort);
+    }, ^{
+        searchGuard(run, ^{
+            if (run->workFailed) {
+                SearchSort failed;
+                failed.corpus = name;
+                failed.error = "threw";
+                run->sorts.push_back(failed);
+            }
+            searchSortOne(run, at + 1);
+        });
+    });
+}
+
+void searchSorts(SearchRunPtr run) {
+    searchSortOne(run, 0);
+}
+
+// Whether pass p of a corpus with the given number of passes is the narrowing one, in the run's order.
+bool searchPassNarrows(const SearchRun &run, size_t passes, size_t pass) {
+    return passes == 2 && (pass == 0) == run.narrowFirst;
+}
+
+// 7. The typing: for each corpus, the full pass and the narrowing one, in the run's order (Shape P has only the full one),
+// each pick typed a character every kSearchKeyMs, each keystroke aborting the one before, and after a pick's last
+// keystroke is done, a pause.
+void searchType(SearchRunPtr run) {
+    searchGuard(run, ^{
+        size_t passes = 0;
+        while (true) {
+            if (run->corpusAt >= run->corpora.size()) {
+                searchSyntax(run);
+                return;
+            }
+            passes = run->corpora[run->corpusAt].kind == SearchKind::PerPlaylist ? 1 : 2;
+            if (run->passAt >= passes) {
+                run->corpusAt++;
+                run->passAt = 0;
+                run->pickAt = 0;
+                run->prefixAt = 0;
+                continue;
+            }
+            if (run->pickAt >= run->prefixes.size()) {
+                run->passAt++;
+                run->pickAt = 0;
+                run->prefixAt = 0;
+                continue;
+            }
+            break;
+        }
+        const std::vector<std::string> &typed = run->prefixes[run->pickAt];
+        if (run->prefixAt >= typed.size()) {
+            searchDrain(run, ^{
+                run->current.reset();
+                run->pickAt++;
+                run->prefixAt = 0;
+                afterMs(kSearchPickGapMs, ^{
+                    searchType(run);
+                });
+            });
+            return;
+        }
+        const bool narrow = searchPassNarrows(*run, passes, run->passAt);
+        SearchTaskPtr task = searchTask(run->corpusAt, typed[run->prefixAt], narrow ? "narrow" : "full", "typed",
+                                        (long)run->pickAt);
+        task->narrow = narrow;
+        task->firstOfPick = run->prefixAt == 0;
+        if (run->current) run->current->abort.abort();
+        searchRunTask(run, task, ^(SearchTaskPtr done) {
+            searchKeyLine(run, done);
+        });
+        run->prefixAt++;
+        afterMs(spl_probe::kSearchKeyMs, ^{
+            searchType(run);
+        });
+    });
+}
+
+// 8. The fixed queries, with no user text, on every corpus but the own engine's, one at a time.
+void searchSyntax(SearchRunPtr run) {
+    searchGuard(run, ^{
+        if (run->syntaxCorpusAt >= run->corpora.size()) {
+            searchBare(run);
+            return;
+        }
+        // Syntax always runs on the core (S30): the own engine takes none.
+        if (run->syntaxAt >= spl_probe::kSearchSyntaxCount || run->corpora[run->syntaxCorpusAt].kind == SearchKind::Own) {
+            run->syntaxCorpusAt++;
+            run->syntaxAt = 0;
+            searchSyntax(run);
+            return;
+        }
+        SearchTaskPtr task = searchTask(run->syntaxCorpusAt, spl_probe::kSearchSyntaxQueries[run->syntaxAt], "full",
+                                        "syntax", -1);
+        run->syntaxAt++;
+        searchRunTask(run, task, ^(SearchTaskPtr done) {
+            searchKeyLine(run, done);
+            searchSyntax(run);
+        });
+    });
+}
+
+// 9. The bare-word rule (open question 2), on Shape U, or plan B with no index: each pick's first word alone, against
+// "%artist% %album% %title%" HAS it, by the tracks each finds. Single words only: what a bare text of two words does is
+// not tested here.
+void searchBare(SearchRunPtr run) {
+    size_t corpus = searchCorpusNamed(*run, "union");
+    if (corpus == SIZE_MAX) corpus = searchCorpusNamed(*run, "planb");
+    const size_t at = corpus;
+    searchWork(run, ^(SearchRun &r) {
+        abort_callback &abort = r.quit;
+        const SearchCorpus &source = r.corpora[at];
+        const auto find = [&](const std::string &query, std::string &count, metadb_handle_list &out) {
+            search_filter_v2::ptr filter;
+            try {
+                filter = searchFilter(r, query.c_str());
+            } catch (const std::exception &) {
+                return false;
+            }
+            if (source.kind == SearchKind::Index) {
+                fb2k::arrayRef found = source.index->search(filter, nullptr, 0, abort);
+                out.add_items(found->as_list_of<metadb_handle>());
+            } else {
+                searchPlanB(filter, r.unionList, out, abort);
+            }
+            count = std::to_string(out.get_count());
+            return true;
+        };
+        for (size_t pick = 0; pick < r.words.size(); pick++) {
+            const std::string &word = r.words[pick];
+            if (word.empty()) continue;
+            SearchBare bare;
+            bare.pick = (long)pick;
+            bare.qlen = spl_probe::searchTextLength(word);
+            metadb_handle_list byWord;
+            metadb_handle_list byFields;
+            const bool wordOk = find(word, bare.wordHits, byWord);
+            const bool fieldsOk = find(spl_probe::searchFieldsQuery(word), bare.fieldsHits, byFields);
+            if (wordOk && fieldsOk) bare.same = searchSameSet(byWord, byFields) ? 1 : 0;
+            r.bare.push_back(bare);
+        }
+    }, ^{
+        searchGuard(run, ^{
+            const char *name = at < run->corpora.size() ? run->corpora[at].name.c_str() : "-";
+            for (const SearchBare &bare : run->bare) {
+                note("search_bare", "index=%lu corpus=%s pick=%ld qlen=%zu word_hits=%s fields_hits=%s same=%s",
+                     (unsigned long)run->index, name, bare.pick, bare.qlen, bare.wordHits.c_str(), bare.fieldsHits.c_str(),
+                     bare.same < 0 ? "-" : (bare.same ? "1" : "0"));
+            }
+            if (run->workFailed) note("search_bare", "index=%lu corpus=%s status=threw", (unsigned long)run->index, name);
+            searchQuote(run);
+        });
+    });
+}
+
+// A location nowhere, as the shadow check's: in the profile folder, never opened, in no playlist.
+metadb_handle_ptr searchProbeTrack(const char *tag) {
+    const std::string path = "file://" + g_profilePath + "/simplaylist-search-probe-" + tag + ".flac";
+    return metadb::get()->handle_create(path.c_str(), 0);
+}
+
+// Forced hints, on main: what a tag editor's hint after its write does, with no file written. False with no v3 hint list.
+bool searchHint(const std::vector<std::pair<metadb_handle_ptr, std::vector<std::pair<const char *, const char *>>>> &tracks) {
+    metadb_hint_list::ptr hints = metadb_io_v2::get()->create_hint_list();
+    metadb_hint_list_v3::ptr hints3;
+    if (hints.is_empty() || !hints->service_query_t(hints3)) return false;
+    t_filestats stats;
+    stats.m_size = 4096;
+    stats.m_timestamp = pfc::fileTimeNow();
+    for (const auto &track : tracks) {
+        file_info_impl info;
+        info.set_length(60);
+        for (const auto &meta : track.second) info.meta_set(meta.first, meta.second);
+        hints3->add_hint_forced(track.first, info, stats, true);
+    }
+    hints->on_done();
+    return true;
+}
+
+// Whether the metadb holds this title for the track now: read here, never logged.
+bool searchTitleIs(const metadb_handle_ptr &track, const char *title) {
+    metadb_v2_rec_t rec = track->query_v2_();
+    if (rec.info.is_empty()) return false;
+    const char *value = rec.info->info().meta_get("title", 0);
+    return value != nullptr && strcmp(value, title) == 0;
+}
+
+// Up to kSearchCheckRealTracks of the union, beside the probe's own, so a check's custom index isn't the probe's alone.
+void searchAddReal(const SearchRun &run, metadb_handle_list &out) {
+    const size_t count = std::min(kSearchCheckRealTracks, run.unionList.get_count());
+    for (size_t i = 0; i < count; i++) out.add_item(run.unionList[i]);
+}
+
+// The quoting check's tracks' info, handed to the filter as a metadb callback hands a changed track's: the metadb is
+// neither read nor written for them.
+class SearchQuoteData : public metadb_io_callback_v2_data {
+public:
+    std::vector<metadb_v2_rec_t> recs;
+    metadb_v2_rec_t get(size_t index) override {
+        return index < recs.size() ? recs[index] : metadb_v2_rec_t();
+    }
+};
+
+metadb_v2_rec_t searchQuoteRec(const char *albumArtist, const char *album) {
+    auto container = fb2k::service_new<metadb_info_container_const_impl>();
+    file_info_impl info;
+    info.set_length(60);
+    info.meta_set("album artist", albumArtist);
+    info.meta_set("album", album);
+    info.meta_set("title", spl_probe::kSearchQuoteDecoy);
+    container->m_info = info;
+    metadb_v2_rec_t rec;
+    rec.info = container;
+    return rec;
+}
+
+// 10. Quoting through an album query (LocalQuery::albumQuery's form, U1-2's to come; its artistQuery takes the same rule,
+// untested here): three tracks at locations nowhere, their info the probe's own, tested by search_filter_v4::test_v4 with
+// no metadb behind them. The album's album artist and album each hold an AND and a double quote; the decoy holds what a
+// query cut at a quote or an AND would find; the plain album is one word. The control, the plain album's query unquoted,
+// says the test sees the info given; quoted_plain, the same in quotes, says the core takes a quoted value at all. A rule
+// passes when its query parses and matches the album's track alone.
+void searchQuote(SearchRunPtr run) {
+    searchGuard(run, ^{
+        metadb_handle_list tracks;
+        tracks.add_item(searchProbeTrack("quote-album"));
+        tracks.add_item(searchProbeTrack("quote-decoy"));
+        tracks.add_item(searchProbeTrack("quote-plain"));
+        searchWork(run, ^(SearchRun &r) {
+            SearchQuoteData data;
+            data.recs.push_back(searchQuoteRec(spl_probe::kSearchQuoteAlbumArtist, spl_probe::kSearchQuoteAlbum));
+            data.recs.push_back(searchQuoteRec(spl_probe::kSearchQuoteDecoy, spl_probe::kSearchQuoteDecoy));
+            data.recs.push_back(searchQuoteRec(spl_probe::kSearchQuotePlain, spl_probe::kSearchQuotePlain));
+            abort_callback &abort = r.quit;
+            const auto test = [&](const char *rule, const std::string &query, bool control) {
+                SearchQuote quote;
+                quote.rule = rule;
+                search_filter_v2::ptr filter;
+                try {
+                    filter = searchFilter(r, query.c_str());
+                } catch (const std::exception &) {
+                }
+                quote.parsed = filter.is_valid();
+                search_filter_v4::ptr filter4;
+                if (quote.parsed && filter->service_query_t(filter4)) {
+                    bool out[3] = {false, false, false};
+                    filter4->test_v4(tracks, &data, out, abort);
+                    quote.tested = true;
+                    quote.album = out[0];
+                    quote.decoy = out[1];
+                    quote.plain = out[2];
+                    quote.ok = control ? (out[2] && !out[0] && !out[1]) : (out[0] && !out[1] && !out[2]);
+                }
+                r.quotes.push_back(quote);
+            };
+            test("control",
+                 spl_probe::searchAlbumQuery(spl_probe::SearchQuoteRule::Unquoted, spl_probe::kSearchQuotePlain,
+                                             spl_probe::kSearchQuotePlain),
+                 true);
+            test("quoted_plain",
+                 spl_probe::searchAlbumQuery(spl_probe::SearchQuoteRule::Bare, spl_probe::kSearchQuotePlain,
+                                             spl_probe::kSearchQuotePlain),
+                 true);
+            for (spl_probe::SearchQuoteRule rule : spl_probe::kSearchQuoteRules) {
+                test(spl_probe::searchQuoteRuleName(rule),
+                     spl_probe::searchAlbumQuery(rule, spl_probe::kSearchQuoteAlbumArtist, spl_probe::kSearchQuoteAlbum), false);
+            }
+        }, ^{
+            searchGuard(run, ^{
+                for (const SearchQuote &quote : run->quotes) {
+                    note("search_quote", "index=%lu rule=%s ok=%d parsed=%d tested=%d album=%d decoy=%d plain=%d via=test_v4",
+                         (unsigned long)run->index, quote.rule, quote.ok ? 1 : 0, quote.parsed ? 1 : 0, quote.tested ? 1 : 0,
+                         quote.album ? 1 : 0, quote.decoy ? 1 : 0, quote.plain ? 1 : 0);
+                }
+                if (run->workFailed) note("search_quote", "index=%lu status=threw", (unsigned long)run->index);
+                searchTagEdit(run);
+            });
+        });
+    });
+}
+
+// 11. Whether a custom index sees a tag edit: a location nowhere hinted with one title, a custom index over it and real
+// tracks, the title hinted again, and the same index searched for both titles, against a fresh index (the control) and the
+// metadb itself (live). Both indexes made and let go on main, searched on the worker.
+void searchTagEdit(SearchRunPtr run) {
+    searchGuard(run, ^{
+        if (run->sim.is_empty()) {
+            note("search_tagedit", "index=%lu status=no_sim", (unsigned long)run->index);
+            searchAborts(run);
+            return;
+        }
+        run->tagTrack = searchProbeTrack("tagedit");
+        if (!searchHint({{run->tagTrack, {{"title", spl_probe::kSearchTagBefore}, {"artist", spl_probe::kSearchQuoteDecoy}}}})) {
+            note("search_tagedit", "index=%lu status=no_hint_list", (unsigned long)run->index);
+            searchAborts(run);
+            return;
+        }
+        afterMs(kSearchHintSettleMs, ^{
+            const std::string before = std::string("title IS ") + spl_probe::kSearchTagBefore;
+            const std::string after = std::string("title IS ") + spl_probe::kSearchTagAfter;
+            const auto count = [](SearchRun &r, const search_index::ptr &index, const std::string &query) {
+                fb2k::arrayRef found = index->search(searchFilter(r, query.c_str()), nullptr, 0, r.quit);
+                return found.is_valid() ? (int)found->count() : -1;
+            };
+            searchGuard(run, ^{
+                metadb_handle_list tracks;
+                tracks.add_item(run->tagTrack);
+                searchAddReal(*run, tracks);
+                double ms = 0;
+                run->tagIndex = searchCreateIndex(*run, tracks, ms);
+                if (run->tagIndex.is_empty()) {
+                    note("search_tagedit", "index=%lu status=threw", (unsigned long)run->index);
+                    searchAborts(run);
+                    return;
+                }
+                searchWork(run, ^(SearchRun &r) {
+                    r.tagBefore = count(r, r.tagIndex, before);
+                }, ^{
+                    searchGuard(run, ^{
+                        if (run->workFailed) {
+                            run->tagIndex.release();
+                            note("search_tagedit", "index=%lu status=threw", (unsigned long)run->index);
+                            searchAborts(run);
+                            return;
+                        }
+                        searchHint({{run->tagTrack, {{"title", spl_probe::kSearchTagAfter}, {"artist", spl_probe::kSearchQuoteDecoy}}}});
+                        afterMs(kSearchHintSettleMs, ^{
+                            searchGuard(run, ^{
+                                run->tagLive = searchTitleIs(run->tagTrack, spl_probe::kSearchTagAfter) ? 1 : 0;
+                                metadb_handle_list one;
+                                one.add_item(run->tagTrack);
+                                double freshMs = 0;
+                                run->tagFreshIndex = searchCreateIndex(*run, one, freshMs);
+                                searchWork(run, ^(SearchRun &r) {
+                                    r.tagSeen = count(r, r.tagIndex, after);
+                                    r.tagStale = count(r, r.tagIndex, before);
+                                    if (r.tagFreshIndex.is_valid()) r.tagFresh = count(r, r.tagFreshIndex, after);
+                                }, ^{
+                                    searchGuard(run, ^{
+                                        run->tagIndex.release();
+                                        run->tagFreshIndex.release();
+                                        note("search_tagedit", "index=%lu status=%s before=%d seen=%d stale=%d fresh=%d live=%d",
+                                             (unsigned long)run->index, run->workFailed ? "threw" : "ok", run->tagBefore,
+                                             run->tagSeen, run->tagStale, run->tagFresh, run->tagLive);
+                                        searchAborts(run);
+                                    });
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
+
+// 12. The abort storm: on Shape U and plan B, kSearchAbortSamples searches of the first pick's first character, each
+// aborted 1 to 5 ms after it was queued, by a timer on main. The latency is from the abort to the search's end on the
+// worker; the line says when the abort landed, from the queueing and from the worker's start (negative when the worker took
+// the search up after it), and whether the search had started.
+void searchAbortNext(SearchRunPtr run);
+
+void searchAbortLine(const SearchRunPtr &run, const SearchTaskPtr &task) {
+    if (run->finished || !task->workerBack || !task->abortFired) return;
+    const bool aborted = task->aborted && task->endNs >= task->abortNs;
+    note("search_abort",
+         "index=%lu corpus=%s n=%zu delay_ms=%lld offset_us=%.0f abort_at_us=%.0f started=%d latency_us=%s ended=%s run_us=%.0f",
+         (unsigned long)run->index, searchCorpusOf(*run, *task).name.c_str(), searchCorpusOf(*run, *task).n,
+         (long long)task->delayMs, searchUs(task->abortNs - task->queuedNs),
+         ((double)task->abortNs - (double)task->workerNs) / 1e3, task->started ? 1 : 0,
+         aborted ? formatted("%.0f", searchUs(task->endNs - task->abortNs)).c_str() : "-",
+         task->aborted ? "aborted" : (task->error ? "error" : "done"), searchUs(task->endNs - task->queuedNs));
+    run->abortSample++;
+    searchAbortNext(run);
+}
+
+void searchAbortNext(SearchRunPtr run) {
+    searchGuard(run, ^{
+        if (run->abortSample >= spl_probe::kSearchAbortSamples) {
+            run->abortCorpusAt++;
+            run->abortSample = 0;
+        }
+        if (run->abortCorpusAt >= run->abortCorpora.size()) {
+            searchFinish(run, "ok");
+            return;
+        }
+        SearchTaskPtr task = searchTask(run->abortCorpora[run->abortCorpusAt], searchFirstText(*run), "abort", "typed", 0);
+        task->delayMs = spl_probe::searchAbortDelayMs(run->abortSample);
+        searchRunTask(run, task, ^(SearchTaskPtr done) {
+            done->workerBack = true;
+            searchAbortLine(run, done);
+        });
+        afterMs(task->delayMs, ^{
+            task->abortNs = nowNs();
+            task->abort.abort();
+            task->abortFired = true;
+            searchAbortLine(run, task);
+        });
+    });
+}
+
+void searchAborts(SearchRunPtr run) {
+    searchGuard(run, ^{
+        for (const char *name : {"union", "planb"}) {
+            const size_t corpus = searchCorpusNamed(*run, name);
+            if (corpus != SIZE_MAX) run->abortCorpora.push_back(corpus);
+        }
+        searchAbortNext(run);
+    });
+}
+
+// The end, once everything queued has run: the SDK objects let go on main, every index among them, then trial_end.
+void searchFinish(const SearchRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    g_searchRun.reset();
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    const std::string statusText = status;
+    SearchRunPtr held = run;
+    searchDrain(run, ^{
+        note("trial_end", "index=%lu kind=%s status=%s elapsed_ms=%llu keys=%u key_aborted=%u key_errors=%u corpora=%zu "
+             "picks=%zu guard_stops=%u",
+             (unsigned long)held->index, held->kind, statusText.c_str(), (nowNs() - held->startNs) / NSEC_PER_MSEC,
+             held->keys, held->keysAborted, held->keysErrors, held->corpora.size(), held->prefixes.size(), g_guardStops);
+        held->current.reset();
+        held->corpora.clear();
+        held->libraryIndex.release();
+        held->tagIndex.release();
+        held->tagFreshIndex.release();
+        held->tagTrack.release();
+        held->sliced.release();
+        held->lastArr.release();
+        held->lastList.remove_all();
+        held->unionList.remove_all();
+        held->sfm.release();
+        held->sim.release();
+        flush(nullptr);
+        if (next) afterMs(kBetweenTrialsMs, next);
+    });
+}
+
+void startSearch(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<SearchRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    NSString *cold = stringField(spec, @"cold");
+    if ([cold isEqualToString:@"os"] || [cold isEqualToString:@"app"]) run->cold = cold.UTF8String;
+    run->narrowFirst = spl_probe::searchNarrowFirst(run->cold);
+    run->queue = dispatch_queue_create(
+        "jl.search.probe", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    g_searchRun = run;
+    searchGuard(run, ^{
+        std::string resolvedBy;
+        id f10k = spec[@"f10k"];
+        id f50k = spec[@"f50k"];
+        if ([f10k isKindOfClass:[NSDictionary class]]) run->refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
+        if ([f50k isKindOfClass:[NSDictionary class]]) run->refs.f50k = playlistGuidText(resolvePlaylist(f50k, &resolvedBy));
+        note("trial_begin", "index=%lu kind=search cold=%s order=%s playlists=%zu f10k=%d f50k=%d", (unsigned long)index,
+             run->cold.c_str(), run->narrowFirst ? "narrow_first" : "full_first",
+             playlist_manager::get()->get_playlist_count(), run->refs.f10k.empty() ? 0 : 1, run->refs.f50k.empty() ? 0 : 1);
+        searchCensus(*run);
+        if (run->sfm.is_empty()) {
+            searchFinish(run, "no_filter");
+            return;
+        }
+        size_t keywordSkips = 0;
+        searchPickTexts(*run, keywordSkips);
+        size_t keys = 0;
+        for (const auto &typed : run->prefixes) keys += typed.size();
+        note("search_picks", "index=%lu picks=%zu keys=%zu keyword_skips=%zu", (unsigned long)index, run->prefixes.size(), keys,
+             keywordSkips);
+        searchUnion(run);
+    });
+}
+
+void runSearchTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        waitForLaunchSettled(index, nowNs(), "search_settle", ^{
+            startSearch(index, spec, next);
+        });
+    });
+}
+
+// --- Trial kind "search_offmain" (U1-0): add_tracks off main, in a launch of its own, the search run's last. ---
+//
+// Whether a custom index made on main takes its tracks on a worker: create_index over no tracks on main, add_tracks off
+// main kSearchSliceChunk tracks at a time, one search off main, the release on main. Each step's begin line is written,
+// and so flushed, before the step runs, so a launch that crashes in one says which. The crash is the answer: the driver
+// neither retries this launch nor fails the run for it.
+
+void searchOffmainLine(const SearchRun &run, const char *step, const char *phase, const std::string &extra = "") {
+    note("search_offmain", "index=%lu step=%s phase=%s%s", (unsigned long)run.index, step, phase, extra.c_str());
+}
+
+void searchOffmainEnd(SearchRunPtr run);
+void searchOffmainSearch(SearchRunPtr run);
+
+void searchOffmainNext(SearchRunPtr run) {
+    searchGuard(run, ^{
+        const size_t count = run->unionList.get_count();
+        const size_t chunks = spl_probe::searchSliceCount(count, spl_probe::kSearchSliceChunk);
+        if (run->sliceAt >= count) {
+            searchOffmainSearch(run);
+            return;
+        }
+        const size_t at = run->sliceAt;
+        const size_t length = std::min(spl_probe::kSearchSliceChunk, count - at);
+        const std::string where = formatted(" chunk=%zu chunks=%zu n=%zu", run->sliceMs.size() + 1, chunks, length);
+        searchOffmainLine(*run, "add_tracks", "begin", where);
+        searchWork(run, ^(SearchRun &r) {
+            const uint64_t start = nowNs();
+            r.sliced->add_tracks(pfc::list_partial_ref_t<metadb_handle_ptr>(r.unionList, at, length), nullptr);
+            r.workMs = searchMs(nowNs() - start);
+        }, ^{
+            searchGuard(run, ^{
+                if (run->workFailed) {
+                    searchOffmainLine(*run, "add_tracks", "threw", where);
+                    searchOffmainEnd(run);
+                    return;
+                }
+                searchOffmainLine(*run, "add_tracks", "end", where + formatted(" ms=%.2f", run->workMs));
+                run->sliceMs.push_back(run->workMs);
+                run->sliceAt = at + length;
+                searchOffmainNext(run);
+            });
+        });
+    });
+}
+
+void searchOffmainSearch(SearchRunPtr run) {
+    searchGuard(run, ^{
+        const double wallMs = searchMs(nowNs() - run->sliceStartNs);
+        SearchCorpus corpus;
+        corpus.name = "offmain";
+        corpus.n = run->unionList.get_count();
+        corpus.index = run->sliced;
+        run->corpora.push_back(std::move(corpus));
+        searchOffmainLine(*run, "search", "begin");
+        SearchTaskPtr task = searchTask(run->corpora.size() - 1, searchFirstText(*run), "first", "typed", 0);
+        searchRunTask(run, task, ^(SearchTaskPtr done) {
+            searchGuard(run, ^{
+                const double searchMsValue = searchMs(done->parseNs + done->searchNs);
+                searchOffmainLine(*run, "search", "end",
+                                  formatted(" ms=%.2f hits=%s qlen=%zu aborted=%d err=%d", searchMsValue,
+                                            searchHits(*done).c_str(), spl_probe::searchTextLength(done->text),
+                                            done->aborted ? 1 : 0, done->error ? 1 : 0));
+                const double maxMs =
+                    run->sliceMs.empty() ? 0 : *std::max_element(run->sliceMs.begin(), run->sliceMs.end());
+                double totalMs = run->sliceCreateMs;
+                for (double ms : run->sliceMs) totalMs += ms;
+                searchOffmainLine(*run, "all", "done",
+                                  formatted(" n=%zu chunk=%zu chunks=%zu chunk_max_ms=%.2f chunk_p95_ms=%.2f create_ms=%.2f "
+                                            "total_ms=%.2f wall_ms=%.2f search_ms=%.2f search_ok=%d",
+                                            run->unionList.get_count(), spl_probe::kSearchSliceChunk, run->sliceMs.size(),
+                                            maxMs, spl_probe::searchNearestRank(run->sliceMs, 0.95), run->sliceCreateMs,
+                                            totalMs, wallMs, searchMsValue, done->aborted || done->error ? 0 : 1));
+                searchOffmainEnd(run);
+            });
+        });
+    });
+}
+
+// The release on main, the index's last reference among them, then the trial's end.
+void searchOffmainEnd(SearchRunPtr run) {
+    searchGuard(run, ^{
+        searchOffmainLine(*run, "release", "begin");
+        const uint64_t start = nowNs();
+        run->corpora.clear();
+        run->sliced.release();
+        searchOffmainLine(*run, "release", "end", formatted(" ms=%.2f", searchMs(nowNs() - start)));
+        searchFinish(run, run->sliceAt >= run->unionList.get_count() ? "ok" : "threw");
+    });
+}
+
+void startSearchOffmain(NSUInteger index, dispatch_block_t next) {
+    auto run = std::make_shared<SearchRun>();
+    run->index = index;
+    run->kind = "search_offmain";
+    run->next = next;
+    run->startNs = nowNs();
+    run->queue = dispatch_queue_create(
+        "jl.search.offmain", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    g_searchRun = run;
+    searchGuard(run, ^{
+        note("trial_begin", "index=%lu kind=search_offmain playlists=%zu chunk=%zu", (unsigned long)index,
+             playlist_manager::get()->get_playlist_count(), spl_probe::kSearchSliceChunk);
+        searchCensus(*run);
+        if (run->sim.is_empty()) {
+            searchFinish(run, "no_sim");
+            return;
+        }
+        if (run->sfm.is_empty()) {
+            searchFinish(run, "no_filter");
+            return;
+        }
+        size_t keywordSkips = 0;
+        searchPickTexts(*run, keywordSkips);
+        searchOffmainLine(*run, "create", "begin");
+        run->sliceAt = 0;
+        run->sliceMs.clear();
+        run->sliceStartNs = nowNs();
+        metadb_handle_list none;
+        run->sliced = searchCreateIndex(*run, none, run->sliceCreateMs);
+        if (run->sliced.is_empty()) {
+            searchOffmainLine(*run, "create", "threw", formatted(" ms=%.2f", run->sliceCreateMs));
+            searchFinish(run, "threw");
+            return;
+        }
+        searchOffmainLine(*run, "create", "end", formatted(" ms=%.2f", run->sliceCreateMs));
+        searchOffmainNext(run);
+    });
+}
+
+void runSearchOffmainTrial(NSUInteger index, NSDictionary * /*spec*/, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        waitForLaunchSettled(index, nowNs(), "search_settle", ^{
+            startSearchOffmain(index, next);
+        });
+    });
+}
+
+// --- Trial kind "search_host" (U1-4): the source host driven through Local and the probe's fake sources. ---
+//
+// docs/design/2026-11-17-unified-search.md, 5.5's fake provider and U1-4; "Search host trial" in docs/OPEN_PATH_PROBE.md.
+// One session of the real host (SourceHost.h), opened as a jl_search element would, which lists the providers: Local
+// first, then the three fakes (SearchProbeFake.h, registered by probe_sandbox.sh launch --fake-source). Its steps, each
+// with the host's record on afresh (hostProbeRecord) and the fakes' scripts set for it:
+// 1. warm:  one text, so Local builds its corpus (snapshot slices, then the engine) before anything is timed.
+// 2. local: the search trial's picks (the 10k fixture, its seed), each one's field typed a character every 80 ms, the
+//           field cleared between picks. Per key, from setText to Local's first track page and to its on_done: what
+//           typing costs through the host. Under the core engine Local's 150 ms debounce starts no search for a key the
+//           next one follows within it (started=0); each pick's last key waits for its search, the debounce included.
+// 3. storm: kHostStormKeys keystrokes kHostStormGapMs apart, every source searching each. Fake A answers in pages, Fake
+//           B as a racy provider whose queued page still goes out after cancel (the host must drop it), Fake C quickly.
+//           Then each provider's calls against jl_source_contract.h, and how soon Local's cancelled searches end.
+// 4. flood: Fake C sends kHostFloodPages pages of kHostFloodRows rows with no total: the host takes the limit and no
+//           more, and redraws for the first page only.
+// 5. hang:  Fake A never answers: its line reads "isn't answering" at its deadline, the host's default 15 s.
+// 6. throw: Fake B throws a C++ exception from search(), Fake C raises an Objective-C one; each is hidden, logged once
+//           and never asked again, while Local and Fake A go on answering, and a second session lists neither.
+// The longest main-thread busy pass of each step comes from two run-loop observers (wake to sleep), installed for the
+// trial only. Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
+// With search_split_local pinned 1 (--split-local, U3-1 P6) Local is two sources, Library and Elsewhere: the steps wait for
+// both, and step 2 writes each key's line for each, told apart by source=; the other steps take Library's as Local's.
+
+constexpr int64_t kHostKeyMs = 80;            // as the search trial's typing
+constexpr int64_t kHostPickGapMs = 200;
+// The longest a step waits for its last searches to end: Local's under the core engine take its debounce and search at N
+// (U3-1 P0; 1 s before, when only the own engine ran here).
+constexpr int64_t kHostSettleMs = 5000;
+constexpr int64_t kHostWarmWaitMs = 60000;    // the corpus build, at the daily library's size
+constexpr size_t kHostStormKeys = 300;
+constexpr int64_t kHostStormGapMs = 2;
+constexpr uint32_t kHostFloodPages = 500;
+constexpr uint32_t kHostFloodRows = 20;
+constexpr int64_t kHostHangWaitMs = 20000;
+constexpr int64_t kHostThrowGapMs = 300;
+
+namespace fake = simplaylist::search::probe_fake;
+
+// --- The main run loop's busy watch: U1-4's, shared by the search_host and search_flow trials since U3-1 P3 ---
+//
+// A run-loop observer on main, in the common modes: each pass from waking to going to sleep. The longest since the last
+// reset, when it woke, and the passes counted. onLonger, when given, runs right after a new longest pass is kept (the
+// host trial notes where its typing was then). The observer's order is 0, so a pass ends before AppKit's display and Core
+// Animation's commit at the same BeforeWaiting: their time is in no pass.
+//
+// U3-1 P6 review: what ran in the longest pass. Its counters are totals since launch, taken as a pass wakes and as it ends:
+// the main thread's CPU time (the rest of the pass's wall time it was off the CPU, preempted or waiting), the jl_search
+// elements' refreshes (JLSearchController), Local's deliveries (LocalSearch.h) and the flow trial's keys typed through
+// the field editor (flowType: insertText, the element's textChanged and its refresh inside it). Also the most CPU time any
+// one pass took since the reset. Those three times are wall time.
+//
+// U3-2 P1 (design S41): what else ran in it, and the judged figure. The probe's own CPU (ProbeOwn); the main thread's
+// blocked time, sampled (MainSampler), the product's and the probe's; main's time in the calls that can take a lock a
+// worker takes (a LocalTask's abort made, cancelled and destroyed; the shutdown gate's mutex when it was held:
+// Core/ProbeMainTime.h) and the time off the CPU in them; the CPU of SourceHost's blocks, Local's submit and snapshot
+// steps and the element's cover hop; the process's page-ins; whether a trial worker ran. Per pass, its waits are the
+// larger of its blocked time and those timed waits, and its judged time is its CPU less the probe's own, plus its waits:
+// the pass with the most is kept with its parts. A second observer, after Core Animation's commit, times the display and
+// commit after each pass (draw, reported).
+uint64_t g_flowKeysTyped = 0;  // flowType's calls and their time, main's
+uint64_t g_flowTypeNs = 0;
+
+// The main thread's blocked time, sampled: a probe thread, while the busy watch runs, reads the main thread's run state
+// about every millisecond during a pass (thread_info, THREAD_BASIC_INFO). Waiting or uninterruptible credits the time
+// since its last sample, from the pass's wake at the earliest, as blocked: the probe's while its own work is open, else
+// the product's. A thread that is runnable but not on a CPU reads as running, so time spent waiting to be scheduled is
+// never counted. A sample whose pass ended while it was read is dropped. Totals since launch.
+struct MainSampler {
+    std::atomic<bool> running{false};
+    std::atomic<uint64_t> passWokeNs{0};  // the current pass's wake; 0 between passes
+    std::atomic<uint64_t> blockedNs{0};
+    std::atomic<uint64_t> probeBlockedNs{0};
+    std::atomic<uint64_t> samples{0};
+    std::atomic<uint64_t> failures{0};
+    mach_port_t mainThread = MACH_PORT_NULL;
+    pthread_t thread{};
+    bool started = false;  // main's
+};
+MainSampler g_sampler;
+
+// macOS saving the windows' state for its "reopen windows" (NSPersistentUIManager), on a timer of its own: it asks the
+// window server for the window list and waits for it, 4 to 26 ms with under 2 ms of CPU, in whatever pass comes. Timed
+// apart, so a judged pass is the product's. Main's, but the flag, which the sampler reads.
+struct StateSaves {
+    uint64_t count = 0;  // totals since the swizzle
+    uint64_t wallNs = 0;
+    uint64_t cpuNs = 0;
+};
+StateSaves g_stateSaves;
+std::atomic<bool> g_stateSaveOpen{false};
+void (*g_flushAllChanges)(id, SEL) = nullptr;
+
+void splFlushAllChanges(id manager, SEL command) {
+    const bool main = pthread_main_np() != 0;
+    const uint64_t from = nowNs();
+    const uint64_t cpu = threadCpuNs();
+    if (main) g_stateSaveOpen.store(true, std::memory_order_relaxed);
+    g_flushAllChanges(manager, command);
+    if (!main) return;
+    g_stateSaveOpen.store(false, std::memory_order_relaxed);
+    g_stateSaves.count++;
+    g_stateSaves.wallNs += nowNs() - from;
+    g_stateSaves.cpuNs += threadCpuNs() - cpu;
+}
+
+// Once; false where AppKit has no such method, and its time then counts as any pass's.
+bool timeStateSaves() {
+    if (g_flushAllChanges) return true;
+    const Class cls = objc_getClass("NSPersistentUIManager");
+    const Method method = cls ? class_getInstanceMethod(cls, sel_registerName("flushAllChanges")) : nullptr;
+    if (!method) return false;
+    g_flushAllChanges = (void (*)(id, SEL))method_getImplementation(method);
+    method_setImplementation(method, (IMP)splFlushAllChanges);
+    return true;
+}
+
+// What the main thread waits on in a pass: its stack at 6 ms of blocked time and every 4 ms more, 5 at most a pass. The
+// thread is suspended while its frame pointers are followed, which only reads its stack: nothing in there may allocate or
+// take a lock. The sampler writes a slot and then the count; main reads them (mainBlockedNotes). arm64 alone: empty on Intel.
+constexpr uint64_t kBlockedStackFromNs = 6ull * NSEC_PER_MSEC;
+constexpr uint64_t kBlockedStackEveryNs = 4ull * NSEC_PER_MSEC;
+constexpr unsigned kBlockedStacksAPass = 5;
+constexpr int kBlockedFrames = 48;
+
+struct BlockedStack {
+    uint64_t wokeNs = 0;     // the pass's wake
+    uint64_t blockedNs = 0;  // the pass's blocked time so far
+    int count = 0;
+    uintptr_t frames[kBlockedFrames];  // innermost first
+};
+
+struct BlockedStacks {
+    BlockedStack slots[96];
+    std::atomic<size_t> count{0};
+    size_t written = 0;       // main's: the slots it has written as lines
+    uintptr_t stackTop = 0;   // main's stack's base, the highest address
+};
+BlockedStacks g_blockedStacks;
+
+int walkStack(mach_port_t thread, uintptr_t top, uintptr_t *frames, int most) {
+    int count = 0;
+#if defined(__arm64__)
+    constexpr uintptr_t kAddress = 0x00007fffffffffff;  // without a pointer's signature
+    if (thread_suspend(thread) != KERN_SUCCESS) return 0;
+    arm_thread_state64_t state;
+    mach_msg_type_number_t size = ARM_THREAD_STATE64_COUNT;
+    if (thread_get_state(thread, ARM_THREAD_STATE64, (thread_state_t)&state, &size) == KERN_SUCCESS) {
+        frames[count++] = (uintptr_t)arm_thread_state64_get_pc(state) & kAddress;
+        frames[count++] = (uintptr_t)arm_thread_state64_get_lr(state) & kAddress;
+        const uintptr_t low = (uintptr_t)arm_thread_state64_get_sp(state) & kAddress;
+        uintptr_t frame = (uintptr_t)arm_thread_state64_get_fp(state) & kAddress;
+        while (count < most && frame >= low && frame + 2 * sizeof(uintptr_t) <= top && frame % sizeof(uintptr_t) == 0) {
+            const uintptr_t *at = (const uintptr_t *)frame;
+            frames[count++] = at[1] & kAddress;
+            const uintptr_t next = at[0] & kAddress;
+            if (next <= frame) break;
+            frame = next;
+        }
+    }
+    thread_resume(thread);
+#endif
+    return count;
+}
+
+void takeBlockedStack(uint64_t woke, uint64_t blockedNs) {
+    const size_t at = g_blockedStacks.count.load(std::memory_order_relaxed);
+    if (at >= sizeof(g_blockedStacks.slots) / sizeof(g_blockedStacks.slots[0])) return;
+    BlockedStack &slot = g_blockedStacks.slots[at];
+    slot.wokeNs = woke;
+    slot.blockedNs = blockedNs;
+    slot.count = walkStack(g_sampler.mainThread, g_blockedStacks.stackTop, slot.frames, kBlockedFrames);
+    g_blockedStacks.count.store(at + 1, std::memory_order_release);
+}
+
+void *mainSamplerRun(void *) {
+    pthread_setname_np("jl.probe.main-sampler");
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+    uint64_t last = nowNs();
+    uint64_t passWoke = 0;     // the pass the next two are of
+    uint64_t passBlocked = 0;  // its blocked time, the product's
+    unsigned passStacks = 0;
+    while (g_sampler.running.load(std::memory_order_acquire)) {
+        usleep(1000);
+        const uint64_t now = nowNs();
+        const uint64_t woke = g_sampler.passWokeNs.load(std::memory_order_acquire);
+        if (woke != 0) {
+            thread_basic_info_data_t info;
+            mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+            const kern_return_t kr = thread_info(g_sampler.mainThread, THREAD_BASIC_INFO, (thread_info_t)&info, &count);
+            if (kr != KERN_SUCCESS) {
+                g_sampler.failures.fetch_add(1, std::memory_order_relaxed);
+            } else if (g_sampler.passWokeNs.load(std::memory_order_acquire) == woke) {
+                g_sampler.samples.fetch_add(1, std::memory_order_relaxed);
+                const uint64_t from = std::max(last, woke);
+                if ((info.run_state == TH_STATE_WAITING || info.run_state == TH_STATE_UNINTERRUPTIBLE) && now > from) {
+                    if (g_stateSaveOpen.load(std::memory_order_relaxed)) {
+                        last = now;
+                        continue;  // macOS's, timed by itself
+                    }
+                    const bool own = g_probeOwnOpen.load(std::memory_order_relaxed);
+                    (own ? g_sampler.probeBlockedNs : g_sampler.blockedNs).fetch_add(now - from, std::memory_order_relaxed);
+                    if (passWoke != woke) {
+                        passWoke = woke;
+                        passBlocked = 0;
+                        passStacks = 0;
+                    }
+                    if (!own) passBlocked += now - from;
+                    if (!own && passStacks < kBlockedStacksAPass &&
+                        passBlocked >= kBlockedStackFromNs + passStacks * kBlockedStackEveryNs) {
+                        passStacks++;
+                        takeBlockedStack(woke, passBlocked);
+                    }
+                }
+            }
+        }
+        last = now;
+    }
+    return nullptr;
+}
+
+void mainSamplerStart() {
+    if (g_sampler.started) return;
+    g_sampler.mainThread = pthread_mach_thread_np(pthread_self());
+    g_blockedStacks.stackTop = (uintptr_t)pthread_get_stackaddr_np(pthread_self());
+    g_sampler.running.store(true, std::memory_order_release);
+    g_sampler.started = pthread_create(&g_sampler.thread, nullptr, mainSamplerRun, nullptr) == 0;
+    if (!g_sampler.started) {
+        g_sampler.running.store(false, std::memory_order_release);
+        g_sampler.failures.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+void mainSamplerStop() {
+    g_sampler.passWokeNs.store(0, std::memory_order_release);
+    if (!g_sampler.started) return;
+    g_sampler.running.store(false, std::memory_order_release);
+    pthread_join(g_sampler.thread, nullptr);
+    g_sampler.started = false;
+}
+
+uint64_t taskPageins() {
+    task_events_info_data_t info;
+    mach_msg_type_number_t count = TASK_EVENTS_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_EVENTS_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return 0;
+    return (uint64_t)(uint32_t)info.pageins;
+}
+
+struct MainBusyCounters {
+    uint64_t cpuNs = 0;
+    uint64_t refreshes = 0;
+    uint64_t refreshNs = 0;
+    uint64_t deliverNs = 0;
+    uint64_t keys = 0;
+    uint64_t typeNs = 0;
+    // U3-2 P1
+    uint64_t probeNs = 0;         // the probe's own CPU
+    uint64_t blockedNs = 0;       // sampled: the product's
+    uint64_t probeBlockedNs = 0;  // sampled: the probe's
+    uint64_t samples = 0;
+    uint64_t sampleFailures = 0;
+    simplaylist::probe_time::Totals spans[simplaylist::probe_time::kKinds];
+    simplaylist::probe_time::LockWaits gate;
+    uint64_t pageins = 0;
+    StateSaves saves;  // macOS's
+    uint64_t workersStarted = 0;
+    int workersRunning = 0;  // as taken; in a difference, whether a worker ran at any time in the pass (0 or 1)
+    static MainBusyCounters now() {
+        MainBusyCounters c;
+        c.cpuNs = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+        c.refreshes = [JLSearchController probeRefreshCount];
+        c.refreshNs = [JLSearchController probeRefreshTotalNs];
+        c.deliverNs = simplaylist::search::localDeliverTotalNs();
+        c.keys = g_flowKeysTyped;
+        c.typeNs = g_flowTypeNs;
+        c.probeNs = probeOwnCpuNow();
+        c.blockedNs = g_sampler.blockedNs.load(std::memory_order_relaxed);
+        c.probeBlockedNs = g_sampler.probeBlockedNs.load(std::memory_order_relaxed);
+        c.samples = g_sampler.samples.load(std::memory_order_relaxed);
+        c.sampleFailures = g_sampler.failures.load(std::memory_order_relaxed);
+        const simplaylist::probe_time::State &spans = simplaylist::probe_time::state();
+        for (int k = 0; k < simplaylist::probe_time::kKinds; k++) c.spans[k] = spans.totals[k];
+        c.gate = spans.gate;
+        c.pageins = taskPageins();
+        c.saves = g_stateSaves;
+        c.workersStarted = g_probeWorkersStarted.load(std::memory_order_relaxed);
+        c.workersRunning = g_probeWorkersRunning.load(std::memory_order_relaxed);
+        return c;
+    }
+    MainBusyCounters since(const MainBusyCounters &start) const {
+        MainBusyCounters d;
+        d.cpuNs = cpuNs - start.cpuNs;
+        d.refreshes = refreshes - start.refreshes;
+        d.refreshNs = refreshNs - start.refreshNs;
+        d.deliverNs = deliverNs - start.deliverNs;
+        d.keys = keys - start.keys;
+        d.typeNs = typeNs - start.typeNs;
+        d.probeNs = probeNs - start.probeNs;
+        d.blockedNs = blockedNs - start.blockedNs;
+        d.probeBlockedNs = probeBlockedNs - start.probeBlockedNs;
+        d.samples = samples - start.samples;
+        d.sampleFailures = sampleFailures - start.sampleFailures;
+        for (int k = 0; k < simplaylist::probe_time::kKinds; k++) {
+            d.spans[k].calls = spans[k].calls - start.spans[k].calls;
+            d.spans[k].wallNs = spans[k].wallNs - start.spans[k].wallNs;
+            d.spans[k].cpuNs = spans[k].cpuNs - start.spans[k].cpuNs;
+            d.spans[k].offNs = spans[k].offNs - start.spans[k].offNs;
+        }
+        d.gate.count = gate.count - start.gate.count;
+        d.gate.ns = gate.ns - start.gate.ns;
+        d.pageins = pageins >= start.pageins ? pageins - start.pageins : 0;
+        d.saves.count = saves.count - start.saves.count;
+        d.saves.wallNs = saves.wallNs - start.saves.wallNs;
+        d.saves.cpuNs = saves.cpuNs - start.saves.cpuNs;
+        d.workersStarted = workersStarted - start.workersStarted;
+        d.workersRunning = (d.workersStarted > 0 || workersRunning > 0 || start.workersRunning > 0) ? 1 : 0;
+        return d;
+    }
+    // Off the CPU inside the timed lock calls: the aborts' and the gate's waits.
+    uint64_t lockWaitNs() const { return spans[simplaylist::probe_time::kAbort].offNs + gate.ns; }
+    uint64_t waitNs() const { return std::max(blockedNs, lockWaitNs()); }
+    uint64_t productCpuNs() const {
+        const uint64_t others = probeNs + saves.cpuNs;
+        return cpuNs > others ? cpuNs - others : 0;
+    }
+    uint64_t judgedNs() const { return productCpuNs() + waitNs(); }
+    // U3-2 P1b (S41): a pass that paged in, with no lock call and no gate wait: its blocked time can only be the page-ins
+    // (or the scheduler), so the window pick's rule leaves it out. The judged time without it: CPU and the lock waits.
+    bool pageinStall() const {
+        return pageins > 0 && spans[simplaylist::probe_time::kAbort].calls == 0 && gate.count == 0;
+    }
+    uint64_t unpagedNs() const { return pageinStall() ? productCpuNs() + lockWaitNs() : judgedNs(); }
+};
+
+struct MainBusyWatch {
+    uint64_t wokeNs = 0;
+    double maxMs = 0;
+    uint64_t maxAtNs = 0;
+    size_t passes = 0;
+    void (*onLonger)() = nullptr;
+    uint64_t resetNs = 0;            // the reset's time: busy_at_ms is from here
+    uint64_t resetKeys = 0;          // flowType's keys at the reset
+    MainBusyCounters woke;           // the counters as the current pass woke
+    MainBusyCounters max;            // the longest pass's share of them
+    uint64_t maxKeysBefore = 0;      // the keys typed since the reset when the longest pass woke
+    double cpuMaxMs = 0;             // the most CPU time of any pass
+    // U3-2 P1: the pass with the most judged time, and its parts; the longest draw after a pass; the sampler's failures
+    // since the reset.
+    double judgedMaxMs = -1;
+    double judgedWallMs = 0;
+    uint64_t judgedAtNs = 0;
+    MainBusyCounters judged;
+    uint64_t endedNs = 0;            // the last pass's end, for the draw observer
+    double drawMaxMs = 0;
+    uint64_t resetSampleFailures = 0;
+    // U3-2 P1b: the samples at the reset, so a pick with none reads as unsampled; the most judged time in a pass with a
+    // page-in stall's blocked time left out (MainBusyCounters::unpagedNs).
+    uint64_t resetSamples = 0;
+    double unpagedMaxMs = -1;
+    uint64_t resetSaves = 0;   // macOS's state saves at the reset
+    double saveMaxMs = 0;      // the most of their time in a pass, which maxMs and the judged wall time leave out
+    void reset() {
+        wokeNs = 0;
+        maxMs = 0;
+        maxAtNs = 0;
+        passes = 0;
+        resetNs = nowNs();
+        resetKeys = g_flowKeysTyped;
+        max = MainBusyCounters();
+        maxKeysBefore = 0;
+        cpuMaxMs = 0;
+        judgedMaxMs = -1;
+        judgedWallMs = 0;
+        judgedAtNs = 0;
+        judged = MainBusyCounters();
+        endedNs = 0;
+        drawMaxMs = 0;
+        resetSampleFailures = g_sampler.failures.load(std::memory_order_relaxed);
+        resetSamples = g_sampler.samples.load(std::memory_order_relaxed);
+        unpagedMaxMs = -1;
+        resetSaves = g_stateSaves.count;
+        saveMaxMs = 0;
+    }
+    // The same from inside a pass, which then counts whole from here on: a step in two parts leaves no pass out (U3-2 P3).
+    void resetInPass() {
+        const uint64_t since = wokeNs;
+        reset();
+        wokeNs = since;
+    }
+};
+
+MainBusyWatch g_mainBusy;
+CFRunLoopObserverRef g_mainBusyObserver = nullptr;
+CFRunLoopObserverRef g_mainDrawObserver = nullptr;
+
+// After Core Animation's commit observer (order 2,000,000) and before the autorelease pool's (the largest order).
+constexpr CFIndex kMainDrawObserverOrder = 2100000;
+
+void mainBusyActivity(CFRunLoopObserverRef, CFRunLoopActivity activity, void *) {
+    const uint64_t now = nowNs();
+    if (activity == kCFRunLoopAfterWaiting) {
+        g_mainBusy.wokeNs = now;
+        g_mainBusy.woke = MainBusyCounters::now();
+        g_sampler.passWokeNs.store(now, std::memory_order_release);
+        return;
+    }
+    g_sampler.passWokeNs.store(0, std::memory_order_release);
+    if (g_mainBusy.wokeNs == 0) return;
+    const MainBusyCounters pass = MainBusyCounters::now().since(g_mainBusy.woke);
+    const double saves = (double)pass.saves.wallNs / 1e6;
+    const double busy = (double)(now - g_mainBusy.wokeNs) / 1e6 - saves;
+    g_mainBusy.saveMaxMs = std::max(g_mainBusy.saveMaxMs, saves);
+    g_mainBusy.cpuMaxMs = std::max(g_mainBusy.cpuMaxMs, (double)pass.cpuNs / 1e6);
+    const double judged = (double)pass.judgedNs() / 1e6;
+    if (judged > g_mainBusy.judgedMaxMs) {
+        g_mainBusy.judgedMaxMs = judged;
+        g_mainBusy.judgedWallMs = busy;
+        g_mainBusy.judgedAtNs = g_mainBusy.wokeNs;
+        g_mainBusy.judged = pass;
+    }
+    g_mainBusy.unpagedMaxMs = std::max(g_mainBusy.unpagedMaxMs, (double)pass.unpagedNs() / 1e6);
+    if (busy > g_mainBusy.maxMs) {
+        g_mainBusy.maxMs = busy;
+        g_mainBusy.maxAtNs = g_mainBusy.wokeNs;
+        g_mainBusy.max = pass;
+        g_mainBusy.maxKeysBefore = g_mainBusy.woke.keys - g_mainBusy.resetKeys;
+        if (g_mainBusy.onLonger) g_mainBusy.onLonger();
+    }
+    g_mainBusy.wokeNs = 0;
+    g_mainBusy.endedNs = nowNs();
+    g_mainBusy.passes++;
+}
+
+// U3-2 P1: the display and commit after a pass, from its end to here.
+void mainDrawActivity(CFRunLoopObserverRef, CFRunLoopActivity, void *) {
+    if (g_mainBusy.endedNs == 0) return;
+    g_mainBusy.drawMaxMs = std::max(g_mainBusy.drawMaxMs, (double)(nowNs() - g_mainBusy.endedNs) / 1e6);
+    g_mainBusy.endedNs = 0;
+}
+
+// The longest pass's attribution, as the flow trial's sections line gives it (U3-1 P6 review).
+std::string mainBusyFields() {
+    const MainBusyWatch &w = g_mainBusy;
+    const double at = w.maxAtNs > w.resetNs ? (double)(w.maxAtNs - w.resetNs) / 1e6 : -1.0;
+    return formatted("busy_at_ms=%.1f busy_key=%llu busy_keys=%llu busy_cpu_ms=%.2f busy_refreshes=%llu "
+                     "busy_refresh_ms=%.2f busy_deliver_ms=%.2f busy_type_ms=%.2f cpu_max_ms=%.2f",
+                     at, (unsigned long long)w.maxKeysBefore, (unsigned long long)w.max.keys, (double)w.max.cpuNs / 1e6,
+                     (unsigned long long)w.max.refreshes, (double)w.max.refreshNs / 1e6, (double)w.max.deliverNs / 1e6,
+                     (double)w.max.typeNs / 1e6, w.cpuMaxMs);
+}
+
+// U3-2 P1: the rest of the longest pass's attribution, the judged pass and its parts, the longest draw, the load, and
+// whether the sampler read every sample since the reset, and read some (P1b: none isn't sampled). P1b: the judged pass's
+// blocked time, lock calls, gate waits and page-ins, and the most judged time in a pass with a page-in stall's blocked
+// time left out (unpaged_max_ms; the report's window-pick rule, S41).
+std::string mainBusyMoreFields() {
+    namespace pt = simplaylist::probe_time;
+    const MainBusyWatch &w = g_mainBusy;
+    const MainBusyCounters &m = w.max;
+    const MainBusyCounters &j = w.judged;
+    const auto ms = [](uint64_t ns) { return (double)ns / 1e6; };
+    const double judgedAt = w.judgedAtNs > w.resetNs ? (double)(w.judgedAtNs - w.resetNs) / 1e6 : -1.0;
+    double load[3] = {};
+    getloadavg(load, 3);
+    const bool sampler = g_sampler.started && g_sampler.failures.load(std::memory_order_relaxed) == w.resetSampleFailures &&
+                         g_sampler.samples.load(std::memory_order_relaxed) > w.resetSamples;
+    return formatted(
+        "busy_probe_ms=%.2f busy_blocked_ms=%.2f busy_probe_blocked_ms=%.2f busy_samples=%llu busy_lock_calls=%llu "
+        "busy_lock_ms=%.2f busy_lock_wait_ms=%.2f busy_gate_waits=%llu busy_host_ms=%.2f busy_local_ms=%.2f "
+        "busy_cover_ms=%.2f busy_pageins=%llu busy_ref=%d judged_max_ms=%.2f judged_wall_ms=%.2f judged_at_ms=%.1f "
+        "judged_cpu_ms=%.2f judged_probe_ms=%.2f judged_wait_ms=%.2f judged_blocked_ms=%.2f judged_lock_calls=%llu "
+        "judged_gate_waits=%llu judged_pageins=%llu unpaged_max_ms=%.2f draw_max_ms=%.2f state_saves=%llu "
+        "state_save_max_ms=%.2f load1=%.2f sampler=%d",
+        ms(m.probeNs), ms(m.blockedNs), ms(m.probeBlockedNs), (unsigned long long)m.samples,
+        (unsigned long long)m.spans[pt::kAbort].calls, ms(m.spans[pt::kAbort].wallNs + m.gate.ns), ms(m.lockWaitNs()),
+        (unsigned long long)m.gate.count, ms(m.spans[pt::kHost].cpuNs), ms(m.spans[pt::kLocal].cpuNs),
+        ms(m.spans[pt::kCover].cpuNs), (unsigned long long)m.pageins, m.workersRunning, std::max(0.0, w.judgedMaxMs),
+        w.judgedWallMs, judgedAt, ms(j.cpuNs), ms(j.probeNs), ms(j.waitNs()), ms(j.blockedNs),
+        (unsigned long long)j.spans[pt::kAbort].calls, (unsigned long long)j.gate.count, (unsigned long long)j.pageins,
+        std::max(0.0, w.unpagedMaxMs), w.drawMaxMs, (unsigned long long)(g_stateSaves.count - w.resetSaves), w.saveMaxMs,
+        load[0], sampler ? 1 : 0);
+}
+
+// U3-2 P3: the judged pass's own share of what busy_* says of the longest one: the element's refreshes, Local's deliveries
+// and the typing by the clock, the host's, Local's and the cover's blocks in CPU.
+std::string mainBusyJudgedParts() {
+    namespace pt = simplaylist::probe_time;
+    const MainBusyCounters &j = g_mainBusy.judged;
+    const auto ms = [](uint64_t ns) { return (double)ns / 1e6; };
+    return formatted("judged_refreshes=%llu judged_refresh_ms=%.2f judged_deliver_ms=%.2f judged_keys=%llu judged_type_ms=%.2f "
+                     "judged_host_ms=%.2f judged_local_ms=%.2f judged_cover_ms=%.2f",
+                     (unsigned long long)j.refreshes, ms(j.refreshNs), ms(j.deliverNs), (unsigned long long)j.keys,
+                     ms(j.typeNs), ms(j.spans[pt::kHost].cpuNs), ms(j.spans[pt::kLocal].cpuNs), ms(j.spans[pt::kCover].cpuNs));
+}
+
+// The stacks taken since the last call, as "# main_blocked" lines: when their pass began from the reset, as busy_at_ms, the
+// blocked time by then, and after a tab the stack, innermost first.
+void mainBlockedNotes() {
+    const size_t count = g_blockedStacks.count.load(std::memory_order_acquire);
+    for (; g_blockedStacks.written < count; g_blockedStacks.written++) {
+        const BlockedStack &slot = g_blockedStacks.slots[g_blockedStacks.written];
+        std::string stack;
+        for (int i = 0; i < slot.count; i++) {
+            if (i > 0) stack += " | ";
+            stack += describeFrame((void *)(slot.frames[i] - (i > 0 ? 4 : 0)));  // the call, not what it returns to
+        }
+        const double at = slot.wokeNs > g_mainBusy.resetNs ? (double)(slot.wokeNs - g_mainBusy.resetNs) / 1e6 : -1.0;
+        noteAt("main_blocked", slot.wokeNs, "pass_at_ms=%.1f blocked_ms=%.2f frames=%d\t%s", at, (double)slot.blockedNs / 1e6,
+               slot.count, stack.c_str());
+    }
+}
+
+void mainBusyStart(void (*onLonger)()) {
+    g_mainBusy.reset();
+    g_mainBusy.onLonger = onLonger;
+    timeStateSaves();
+    mainSamplerStart();
+    g_mainBusy.resetSampleFailures = g_sampler.failures.load(std::memory_order_relaxed);
+    g_mainBusy.resetSamples = g_sampler.samples.load(std::memory_order_relaxed);
+    if (g_mainBusyObserver) return;
+    g_mainBusyObserver = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting, true,
+                                                 0, mainBusyActivity, nullptr);
+    CFRunLoopAddObserver(CFRunLoopGetMain(), g_mainBusyObserver, kCFRunLoopCommonModes);
+    g_mainDrawObserver = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopBeforeWaiting, true,
+                                                 kMainDrawObserverOrder, mainDrawActivity, nullptr);
+    CFRunLoopAddObserver(CFRunLoopGetMain(), g_mainDrawObserver, kCFRunLoopCommonModes);
+}
+
+void mainBusyStop() {
+    g_mainBusy.onLonger = nullptr;
+    mainSamplerStop();
+    if (g_mainDrawObserver) {
+        CFRunLoopObserverInvalidate(g_mainDrawObserver);
+        CFRelease(g_mainDrawObserver);
+        g_mainDrawObserver = nullptr;
+    }
+    if (!g_mainBusyObserver) return;
+    CFRunLoopObserverInvalidate(g_mainBusyObserver);
+    CFRelease(g_mainBusyObserver);
+    g_mainBusyObserver = nullptr;
+}
+
+struct HostRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    bool finished = false;
+    uint64_t startNs = 0;
+    std::shared_ptr<simplaylist::search::HostSession> session;
+    std::vector<std::vector<std::string>> prefixes;  // never logged
+    size_t local = SIZE_MAX;                         // Local's (first) source in the session
+    std::vector<size_t> locals;                      // every source of Local's: two with the split on (U3-1 P6)
+    size_t fakes[fake::kSlots] = {SIZE_MAX, SIZE_MAX, SIZE_MAX};
+    // The step, for the busy watch (g_mainBusy: its longest pass, wake to sleep), and the local step's pick and key at that
+    // pass (U3-1 P2's attribution).
+    const char *step = "-";
+    uint64_t stepNs = 0;
+    size_t busyPick = 0;
+    size_t busyKey = 0;
+    // The hang step's line watch.
+    bool watchHang = false;
+    uint64_t hangKeyNs = 0;
+    uint64_t hangAnsweredNs = 0;
+    // The local step's keys.
+    size_t pick = 0;
+    size_t key = 0;
+    uint64_t keyNs = 0;
+    size_t keys = 0;
+    size_t keysAborted = 0;
+    size_t keysSame = 0;     // keys that left the query as it was (a space typed): no search, so no time
+    size_t keysUnstarted = 0;  // keys whose search hadn't started by the next key (Local's debounce): no time
+    size_t groupings = 0;    // Local's groupings when the last key line was written (U3-1 P2)
+    std::string lastQuery;   // the last key's text as the host normalizes it; never logged
+    size_t storm = 0;
+};
+using HostRunPtr = std::shared_ptr<HostRun>;
+
+std::weak_ptr<HostRun> g_hostRun;
+
+// The busy watch's new longest pass: where the local step's typing was.
+void hostBusyLonger() {
+    if (HostRunPtr run = g_hostRun.lock()) {
+        run->busyPick = run->pick;
+        run->busyKey = run->key;
+    }
+}
+
+void hostWatchStart() {
+    mainBusyStart(hostBusyLonger);
+}
+
+void hostWatchStop() {
+    mainBusyStop();
+}
+
+// A step begins: its busy maximum from 0, the host's record and the fakes' counts afresh.
+void hostStep(HostRun &run, const char *step) {
+    run.step = step;
+    run.stepNs = nowNs();
+    g_mainBusy.reset();
+    simplaylist::search::resetLocalDeliverMax();
+    simplaylist::search::hostProbeRecord(true);
+    fake::resetStats();
+}
+
+// The step's longest pass, when it began from the step's start and the pick and key the local step was at (the key that
+// comes next); and Local's longest delivery on main, its sink calls and the host's work in them, and when it began. A
+// delivery inside the longest pass (its at_ms within busy_at_ms and busy_max_ms after) is part of it.
+void hostBusyLine(const HostRun &run) {
+    const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+    const auto since = [&run](uint64_t ns) { return ns > run.stepNs ? (double)(ns - run.stepNs) / 1e6 : -1.0; };
+    note("search_host_busy",
+         "index=%lu step=%s busy_max_ms=%.2f passes=%zu busy_at_ms=%.1f busy_pick=%zu busy_key=%zu local_deliver_max_us=%.0f "
+         "local_deliver_at_ms=%.1f local_deliver_hop=%d busy_cpu_ms=%.2f %s",
+         (unsigned long)run.index, run.step, g_mainBusy.maxMs, g_mainBusy.passes, since(g_mainBusy.maxAtNs), run.busyPick,
+         run.busyKey,
+         stats.deliverMaxUs, since(stats.deliverMaxAtNs), stats.deliverMaxHop, (double)g_mainBusy.max.cpuNs / 1e6,
+         mainBusyMoreFields().c_str());
+}
+
+void hostFinish(const HostRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    simplaylist::search::hostProbeRecord(false);
+    hostWatchStop();
+    run->watchHang = false;
+    run->session.reset();
+    g_hostRun.reset();
+    note("trial_end",
+         "index=%lu kind=search_host status=%s elapsed_ms=%llu keys=%zu key_aborted=%zu keys_same=%zu keys_unstarted=%zu",
+         (unsigned long)run->index, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->keys, run->keysAborted,
+         run->keysSame, run->keysUnstarted);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+// At on_quit: the fakes go quiet and the session closes, so nothing of the trial answers after.
+void hostQuit() {
+    fake::quit();
+    if (HostRunPtr run = g_hostRun.lock()) {
+        run->finished = true;
+        run->watchHang = false;
+        run->session.reset();
+    }
+    hostWatchStop();
+}
+
+// As searchGuard: libdispatch isn't exception-transparent.
+void hostGuard(const HostRunPtr &run, void (^body)(void)) {
+    if (run->finished) return;
+    try {
+        body();
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        hostFinish(run, "error");
+    }
+}
+
+// The run by value in each of these: a block captures a C++ reference as the reference, so a deferred block would hold
+// the caller's HostRunPtr after it is gone (knowledge_base/16_BLOCKS_AND_CPP_REFERENCES.md).
+void hostAfter(HostRunPtr run, int64_t ms, void (^body)(void)) {
+    afterMs(ms, ^{
+        hostGuard(run, body);
+    });
+}
+
+// The step's records of one provider.
+std::vector<simplaylist::search::HostProbeTask> hostTasksOf(size_t provider) {
+    std::vector<simplaylist::search::HostProbeTask> out;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.provider == provider) out.push_back(task);
+    }
+    return out;
+}
+
+// The step's records of one source of the session (two sources may share a provider).
+std::vector<simplaylist::search::HostProbeTask> hostSourceTasks(size_t source) {
+    std::vector<simplaylist::search::HostProbeTask> out;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.source == source) out.push_back(task);
+    }
+    return out;
+}
+
+// Whether the host started a search for the session's source at or after sinceNs.
+bool hostStartedSince(size_t source, uint64_t sinceNs) {
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.source == source && task.startNs >= sinceNs) return true;
+    }
+    return false;
+}
+
+bool hostAllDone() {
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.dones == 0) return false;
+    }
+    return true;
+}
+
+// Waits until every recorded search has its on_done, or limitMs from sinceNs; then runs then. With a source (not
+// SIZE_MAX), until that source has also started a search at or after startedNs: under a debounce (Local's 150 ms with the
+// core engine) a key starts none at once, so every recorded search being done says nothing yet about the key's own. With
+// Local's source, every source of Local's (Library and Elsewhere with the split on, U3-1 P6).
+void hostWaitFor(HostRunPtr run, size_t source, uint64_t startedNs, uint64_t sinceNs, int64_t limitMs,
+                 void (^then)(bool timedOut)) {
+    hostGuard(run, ^{
+        bool started = source == SIZE_MAX || hostStartedSince(source, startedNs);
+        if (source == run->local) {
+            for (size_t other : run->locals) started = started && hostStartedSince(other, startedNs);
+        }
+        if (hostAllDone() && started) {
+            then(false);
+            return;
+        }
+        if ((int64_t)((nowNs() - sinceNs) / NSEC_PER_MSEC) >= limitMs) {
+            then(true);
+            return;
+        }
+        hostAfter(run, 5, ^{
+            hostWaitFor(run, source, startedNs, sinceNs, limitMs, then);
+        });
+    });
+}
+
+void hostWaitDone(HostRunPtr run, uint64_t sinceNs, int64_t limitMs, void (^then)(bool timedOut)) {
+    hostWaitFor(run, SIZE_MAX, 0, sinceNs, limitMs, then);
+}
+
+size_t hostProviderOf(const HostRun &run, size_t source) {
+    return run.session ? run.session->probeProvider(source) : SIZE_MAX;
+}
+
+std::string hostViolationsText(size_t provider) {
+    std::string out;
+    for (const auto &[rule, count] : simplaylist::search::hostProbeViolations(provider)) {
+        std::string name = rule;
+        for (char &c : name) {
+            if (c == ' ') c = '_';
+        }
+        out += (out.empty() ? "" : ",") + name + ":" + std::to_string(count);
+    }
+    return out.empty() ? "none" : out;
+}
+
+fake::Script hostQuiet() {
+    fake::Script script;
+    script.mode = fake::Mode::Pages;
+    script.pages = 1;
+    script.rows = 2;
+    script.total = 2;
+    script.firstDelayMs = 1;
+    return script;
+}
+
+void hostLocalStep(HostRunPtr run);
+void hostStormStep(HostRunPtr run);
+void hostFloodStep(HostRunPtr run);
+void hostHangStep(HostRunPtr run);
+void hostThrowStep(HostRunPtr run);
+
+// The session's changed callback: the hang step's watch for its line.
+void hostChanged() {
+    HostRunPtr run = g_hostRun.lock();
+    if (!run || !run->watchHang || run->hangAnsweredNs != 0 || !run->session) return;
+    const simplaylist::search::HostLine line = run->session->line(run->fakes[0]);
+    if (line.text.rfind(std::string(fake::name(0)) + " isn't answering", 0) == 0) run->hangAnsweredNs = nowNs();
+}
+
+void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<HostRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    g_hostRun = run;
+    hostGuard(run, ^{
+        std::string resolvedBy;
+        SearchRun picks;
+        id f10k = spec[@"f10k"];
+        if ([f10k isKindOfClass:[NSDictionary class]]) picks.refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
+        // The setting as Local reads it at each search (the plan's pin), not localSearchStats' last read: none yet.
+        const int64_t engine =
+            simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
+        // The engine the driver pinned, as its plan says (U3-1 P0): the report judges Local by it, and fails a launch
+        // whose setting differs. "-" when the plan names none (the report reads that as own).
+        id pinnedEngine = spec[@"engine"];
+        const std::string enginePinned = [pinnedEngine isKindOfClass:[NSNumber class]]
+                                             ? std::to_string([(NSNumber *)pinnedEngine longLongValue])
+                                             : std::string("-");
+        // Local's split as the host reads it at open, and as the plan pinned it (U3-1 P6, --split-local): "-" for none.
+        const int64_t split =
+            simplaylist_config::getConfigInt(simplaylist_config::kSearchSplitLocal, simplaylist_config::kDefaultSearchSplitLocal);
+        id pinnedSplit = spec[@"split_local"];
+        const std::string splitPinned = [pinnedSplit isKindOfClass:[NSNumber class]]
+                                            ? std::to_string([(NSNumber *)pinnedSplit longLongValue])
+                                            : std::string("-");
+        note("trial_begin",
+             "index=%lu kind=search_host fake=%d engine=%lld engine_pinned=%s split=%lld split_pinned=%s playlists=%zu "
+             "f10k=%d",
+             (unsigned long)index, fake::registered() ? 1 : 0, (long long)engine, enginePinned.c_str(), (long long)split,
+             splitPinned.c_str(), playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1);
+        if (!fake::registered()) {
+            hostFinish(run, "no_fake");
+            return;
+        }
+        size_t keywordSkips = 0;
+        searchPickTexts(picks, keywordSkips);
+        run->prefixes = std::move(picks.prefixes);
+        size_t keys = 0;
+        for (const auto &typed : run->prefixes) keys += typed.size();
+        note("search_picks", "index=%lu picks=%zu keys=%zu keyword_skips=%zu", (unsigned long)index, run->prefixes.size(),
+             keys, keywordSkips);
+        for (size_t slot = 0; slot < fake::kSlots; slot++) {
+            fake::setIdentity(slot, fake::Identity{});
+            fake::setScript(slot, hostQuiet());
+        }
+        hostWatchStart();
+        run->session = simplaylist::search::HostSession::open([] { hostChanged(); });
+        std::string order;
+        for (size_t source = 0; source < run->session->sourceCount(); source++) {
+            const size_t provider = hostProviderOf(*run, source);
+            const std::string name = simplaylist::search::providerName(provider);
+            order += (order.empty() ? "" : ",") + name;
+            if (name == "Local") {
+                if (run->local == SIZE_MAX) run->local = source;
+                run->locals.push_back(source);
+            }
+            for (size_t slot = 0; slot < fake::kSlots; slot++) {
+                if (name == fake::name(slot)) run->fakes[slot] = source;
+            }
+        }
+        for (char &c : order) {
+            if (c == ' ') c = '_';
+        }
+        bool fakesFound = true;
+        for (size_t slot = 0; slot < fake::kSlots; slot++) fakesFound = fakesFound && run->fakes[slot] != SIZE_MAX;
+        note("search_host_enum", "index=%lu providers=%zu sources=%zu order=%s local_first=%d fakes=%d locals=%zu",
+             (unsigned long)index, simplaylist::search::providerCount(), run->session->sourceCount(), order.c_str(),
+             run->local == 0 ? 1 : 0, fakesFound ? 1 : 0, run->locals.size());
+        if (run->local == SIZE_MAX || !fakesFound) {
+            hostFinish(run, "no_sources");
+            return;
+        }
+        // 1. warm: Local's corpus, built by the first search (under the core engine, once its debounce is out).
+        hostStep(*run, "warm");
+        const uint64_t warmNs = nowNs();
+        run->session->setText(run->prefixes.empty() ? std::string("a") : run->prefixes[0][0]);
+        hostWaitFor(run, run->local, warmNs, warmNs, kHostWarmWaitMs, ^(bool timedOut) {
+            const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+            const auto tasks = hostSourceTasks(run->local);
+            const double ms = tasks.empty() || tasks.back().doneNs == 0 ? -1 : (double)(tasks.back().doneNs - warmNs) / 1e6;
+            note("search_host_warm",
+                 "index=%lu ms=%.2f timed_out=%d tracks=%zu engine=%d snap_ms=%.2f slice_max_ms=%.2f lib_items_ms=%.2f "
+                 "own_build_ms=%.2f core_build_ms=%.2f",
+                 (unsigned long)run->index, ms, timedOut ? 1 : 0, stats.tracks, stats.engine, stats.lastSnapMs,
+                 stats.lastSliceMaxMs, stats.lastLibItemsMs, stats.lastOwnBuildMs, stats.lastCoreBuildMs);
+            hostBusyLine(*run);
+            run->session->setText("");
+            hostAfter(run, kHostPickGapMs, ^{
+                hostStep(*run, "local");
+                run->pick = 0;
+                run->key = 0;
+                run->groupings = simplaylist::search::localSearchStats().groupings;  // the warm search's left out
+                hostLocalStep(run);
+            });
+        });
+    });
+}
+
+// 2. local: the key just typed's Local search, once it ended or the next key comes. A key that leaves the normalized
+// query as it was (a space after a word) starts no search (SourceHost's setText), so it has no time: same=1, and it counts
+// neither as a key nor as aborted. Nor does one whose search hadn't started when the next key came (started=0: Local's
+// debounce under the core engine swallowed it; U3-1 P0). The key's search is the first the host started for Local's source
+// at or after the key; ms runs to its on_done, track_ms to its first track page (what the strip first shows). One line a
+// source of Local's, told apart by source=: Library's and Elsewhere's with the split on (U3-1 P6).
+void hostLocalKeyLineOf(HostRun &run, size_t source, size_t pick, size_t key, uint64_t keyNs, bool same) {
+    const size_t qlen = spl_probe::searchTextLength(run.prefixes[pick][key]);
+    if (same) {
+        run.keysSame++;
+        note("search_host_key",
+             "index=%lu pick=%zu qlen=%zu engine=%d source=%zu ms=-1.00 track_ms=-1.00 group_us=-1 hits=- status=0 "
+             "aborted=0 started=0 same=1",
+             (unsigned long)run.index, pick, qlen, simplaylist::search::localSearchStats().engine, source);
+        return;
+    }
+    const auto tasks = hostSourceTasks(source);
+    const simplaylist::search::HostProbeTask *task = nullptr;
+    for (const auto &candidate : tasks) {
+        if (candidate.startNs >= keyNs) {
+            task = &candidate;
+            break;
+        }
+    }
+    const bool started = task != nullptr;
+    const bool ended = started && task->dones > 0;
+    const bool aborted = started && (!ended || task->doneStatus != jl_source_ok || task->cancelNs != 0);
+    const double ms = ended ? (double)(task->doneNs - keyNs) / 1e6 : -1;
+    const double trackMs = started && task->trackPageNs != 0 ? (double)(task->trackPageNs - keyNs) / 1e6 : -1;
+    if (started) {
+        run.keys++;
+        if (aborted) run.keysAborted++;
+    } else {
+        run.keysUnstarted++;
+    }
+    const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+    // The key's albums and artists, grouped on Local's search queue between its track page and its on_done (U3-1 P2):
+    // the last grouping's time when one ended since the last line and the key's search did too; -1 otherwise.
+    const double groupUs = ended && !aborted && stats.groupings != run.groupings ? stats.lastGroupUs : -1;
+    run.groupings = stats.groupings;
+    note("search_host_key",
+         "index=%lu pick=%zu qlen=%zu engine=%d source=%zu ms=%.2f track_ms=%.2f group_us=%.0f hits=%s status=%u aborted=%d "
+         "started=%d same=0",
+         (unsigned long)run.index, pick, qlen, stats.engine, source, ms, trackMs, groupUs,
+         task && task->totals[jl_kind_track] != jl_total_unknown ? std::to_string(task->totals[jl_kind_track]).c_str()
+                                                                 : "-",
+         task ? task->doneStatus : 0u, aborted ? 1 : 0, started ? 1 : 0);
+}
+
+void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs, bool same) {
+    for (size_t source : run.locals) hostLocalKeyLineOf(run, source, pick, key, keyNs, same);
+}
+
+void hostLocalStep(HostRunPtr run) {
+    hostGuard(run, ^{
+        if (run->pick >= run->prefixes.size()) {
+            hostBusyLine(*run);
+            hostAfter(run, kHostPickGapMs, ^{
+                hostStormStep(run);
+            });
+            return;
+        }
+        const std::vector<std::string> &typed = run->prefixes[run->pick];
+        run->keyNs = nowNs();
+        std::string query = LocalQuery::normalize(typed[run->key]);
+        const bool same = query == run->lastQuery;
+        run->lastQuery = std::move(query);
+        run->session->setText(typed[run->key]);
+        const size_t pick = run->pick;
+        const size_t key = run->key;
+        const uint64_t keyNs = run->keyNs;
+        if (key + 1 < typed.size() || same) {
+            hostAfter(run, kHostKeyMs, ^{
+                hostLocalKeyLine(*run, pick, key, keyNs, same);
+                if (key + 1 < typed.size()) {
+                    run->key++;
+                } else {
+                    run->session->setText("");
+                    run->lastQuery.clear();
+                    run->pick++;
+                    run->key = 0;
+                }
+                hostLocalStep(run);
+            });
+            return;
+        }
+        // The pick's last key: its search (under the core engine, once the debounce is out) waits as long as it takes,
+        // up to kHostSettleMs.
+        hostWaitFor(run, run->local, keyNs, keyNs, kHostSettleMs, ^(bool) {
+            hostLocalKeyLine(*run, pick, key, keyNs, false);
+            run->session->setText("");
+            run->lastQuery.clear();
+            run->pick++;
+            run->key = 0;
+            hostAfter(run, kHostPickGapMs, ^{
+                hostLocalStep(run);
+            });
+        });
+    });
+}
+
+// 3. storm.
+void hostStormKey(HostRunPtr run, uint64_t stormNs);
+
+void hostStormStep(HostRunPtr run) {
+    hostGuard(run, ^{
+        fake::Script pages;
+        pages.mode = fake::Mode::Pages;
+        // 9 rows in all, within the host's limit of 10: the one task the storm doesn't cancel sends every page, and the
+        // flood step is the one that goes past the limit (u14host2 had 3 x 4 and broke OverLimit once in each fake).
+        pages.pages = 3;
+        pages.rows = 3;
+        pages.total = 9;
+        pages.firstDelayMs = 3;
+        pages.gapMs = 5;
+        fake::Script late = pages;
+        late.mode = fake::Mode::Late;
+        fake::setScript(0, pages);
+        fake::setScript(1, late);
+        fake::setScript(2, hostQuiet());
+        hostStep(*run, "storm");
+        run->storm = 0;
+        hostStormKey(run, nowNs());
+    });
+}
+
+void hostStormKey(HostRunPtr run, uint64_t stormNs) {
+    hostGuard(run, ^{
+        if (run->storm >= kHostStormKeys) {
+            // Local's search for the last key that changed the query too: under the core engine its debounce swallowed
+            // every key before it.
+            hostWaitFor(run, run->local, run->keyNs, nowNs(), kHostSettleMs, ^(bool timedOut) {
+                hostBusyLine(*run);
+                std::vector<double> abortMs;
+                for (size_t source = 0; source < run->session->sourceCount(); source++) {
+                    const size_t provider = hostProviderOf(*run, source);
+                    size_t cancelled = 0, once = 0, missing = 0, extra = 0, pages = 0, lateOffered = 0, lateTaken = 0;
+                    const auto tasks = hostTasksOf(provider);
+                    for (const auto &task : tasks) {
+                        if (task.cancelNs != 0) cancelled++;
+                        if (task.dones == 1) once++;
+                        if (task.dones == 0) missing++;
+                        if (task.dones > 1) extra++;
+                        pages += task.pages;
+                        lateOffered += task.pagesAfterCancel;
+                        lateTaken += task.pagesChangedAfterCancel;
+                        if (source == run->local && task.cancelNs != 0 && task.doneNs > task.cancelNs) {
+                            abortMs.push_back((double)(task.doneNs - task.cancelNs) / 1e6);
+                        }
+                    }
+                    std::string name = simplaylist::search::providerName(provider);
+                    for (char &c : name) {
+                        if (c == ' ') c = '_';
+                    }
+                    note("search_host_storm",
+                         "index=%lu source=%s tasks=%zu cancelled=%zu done_once=%zu done_missing=%zu done_extra=%zu "
+                         "pages=%zu late_offered=%zu late_taken=%zu violations=%s",
+                         (unsigned long)run->index, name.c_str(), tasks.size(), cancelled, once, missing, extra, pages,
+                         lateOffered, lateTaken, hostViolationsText(provider).c_str());
+                }
+                const double maxMs = abortMs.empty() ? 0 : *std::max_element(abortMs.begin(), abortMs.end());
+                note("search_host_abort", "index=%lu keys=%zu gap_ms=%lld timed_out=%d n=%zu p50_ms=%.2f p95_ms=%.2f max_ms=%.2f",
+                     (unsigned long)run->index, kHostStormKeys, (long long)kHostStormGapMs, timedOut ? 1 : 0,
+                     abortMs.size(), spl_probe::searchNearestRank(abortMs, 0.5), spl_probe::searchNearestRank(abortMs, 0.95),
+                     maxMs);
+                run->session->setText("");
+                run->lastQuery.clear();
+                hostAfter(run, kHostPickGapMs, ^{
+                    hostFloodStep(run);
+                });
+            });
+            return;
+        }
+        // Up and down the first pick's prefixes, so each key differs from the one before.
+        const std::vector<std::string> &typed = run->prefixes.empty() ? std::vector<std::string>{"a", "ab"} : run->prefixes[0];
+        const size_t span = std::max<size_t>(typed.size(), 2);
+        const size_t cycle = 2 * (span - 1);
+        const size_t at = run->storm % cycle;
+        const size_t which = at < span ? at : cycle - at;
+        const std::string text = typed[std::min(which, typed.size() - 1)] + (typed.size() < 2 && which == 1 ? "b" : "");
+        // The last key that changed the query: Local's last search is that key's (a key that leaves it as it was starts
+        // none, and under the core engine leaves the debounce running).
+        std::string query = LocalQuery::normalize(text);
+        if (query != run->lastQuery) {
+            run->keyNs = nowNs();
+            run->lastQuery = std::move(query);
+        }
+        run->session->setText(text);
+        run->storm++;
+        hostAfter(run, kHostStormGapMs, ^{
+            hostStormKey(run, stormNs);
+        });
+    });
+}
+
+// 4. flood.
+void hostFloodStep(HostRunPtr run) {
+    hostGuard(run, ^{
+        fake::Script flood;
+        flood.mode = fake::Mode::Pages;
+        flood.pages = kHostFloodPages;
+        flood.rows = kHostFloodRows;
+        flood.total = jl_total_unknown;
+        fake::Script none = hostQuiet();
+        fake::setScript(0, none);
+        fake::setScript(1, none);
+        fake::setScript(2, flood);
+        hostStep(*run, "flood");
+        const uint64_t startNs = nowNs();
+        run->session->setText(run->prefixes.empty() ? std::string("fl") : run->prefixes.back().front());
+        hostWaitDone(run, startNs, 10000, ^(bool timedOut) {
+            hostBusyLine(*run);
+            const size_t provider = hostProviderOf(*run, run->fakes[2]);
+            const auto tasks = hostTasksOf(provider);
+            uint64_t pages = 0, rows = 0, changed = 0;
+            for (const auto &task : tasks) {
+                pages += task.pages;
+                rows += task.rows;
+                changed += task.pagesChanged;
+            }
+            const simplaylist::search::HostLine line = run->session->line(run->fakes[2]);
+            const std::string expected = std::string(fake::name(2)) + " — " +
+                                         std::to_string(SearchSession::kRowsPerKind) + "+ tracks";
+            note("search_host_flood",
+                 "index=%lu pages=%llu rows=%llu changed=%llu limit=%u line_ok=%d timed_out=%d violations=%s",
+                 (unsigned long)run->index, (unsigned long long)pages, (unsigned long long)rows,
+                 (unsigned long long)changed, SearchSession::kRowsPerKind, line.text == expected ? 1 : 0, timedOut ? 1 : 0,
+                 hostViolationsText(provider).c_str());
+            run->session->setText("");
+            hostAfter(run, kHostPickGapMs, ^{
+                hostHangStep(run);
+            });
+        });
+    });
+}
+
+// 5. hang.
+void hostHangWait(HostRunPtr run);
+
+void hostHangStep(HostRunPtr run) {
+    hostGuard(run, ^{
+        fake::Script hang;
+        hang.mode = fake::Mode::Hang;
+        fake::setScript(0, hang);
+        fake::setScript(1, hostQuiet());
+        fake::setScript(2, hostQuiet());
+        hostStep(*run, "hang");
+        run->hangAnsweredNs = 0;
+        run->watchHang = true;
+        run->hangKeyNs = nowNs();
+        run->session->setText(run->prefixes.empty() ? std::string("hang") : run->prefixes.front().back());
+        hostHangWait(run);
+    });
+}
+
+void hostHangWait(HostRunPtr run) {
+    hostGuard(run, ^{
+        const int64_t waited = (int64_t)((nowNs() - run->hangKeyNs) / NSEC_PER_MSEC);
+        if (run->hangAnsweredNs == 0 && waited < kHostHangWaitMs) {
+            hostChanged();  // as a poll too, in case no change was signalled
+            hostAfter(run, 50, ^{
+                hostHangWait(run);
+            });
+            return;
+        }
+        run->watchHang = false;
+        // A hop more, so the fake's on_done(cancelled) after the host's cancel has come.
+        hostAfter(run, 50, ^{
+            hostBusyLine(*run);
+            const size_t provider = hostProviderOf(*run, run->fakes[0]);
+            const auto tasks = hostTasksOf(provider);
+            const fake::Stats stats = fake::stats(0);
+            const double answering = run->hangAnsweredNs ? (double)(run->hangAnsweredNs - run->hangKeyNs) / 1e6 : -1;
+            const double cancel = stats.lastCancelNs > run->hangKeyNs ? (double)(stats.lastCancelNs - run->hangKeyNs) / 1e6 : -1;
+            note("search_host_hang",
+                 "index=%lu deadline_ms=%u answering_ms=%.2f cancel_ms=%.2f tasks=%zu dones=%u done_taken=%d violations=%s",
+                 (unsigned long)run->index, SearchSession::searchDeadlineMs(0), answering, cancel, tasks.size(),
+                 tasks.empty() ? 0u : tasks.back().dones, !tasks.empty() && tasks.back().doneTaken ? 1 : 0,
+                 hostViolationsText(provider).c_str());
+            run->session->setText("");
+            hostAfter(run, kHostPickGapMs, ^{
+                hostThrowStep(run);
+            });
+        });
+    });
+}
+
+// 6. throw.
+void hostThrowEnd(HostRunPtr run, uint64_t secondNs);
+
+void hostThrowStep(HostRunPtr run) {
+    hostGuard(run, ^{
+        fake::Script answer;
+        answer.mode = fake::Mode::Pages;
+        answer.pages = 1;
+        answer.rows = 3;
+        answer.total = 3;
+        answer.firstDelayMs = 1;
+        fake::Script cpp;
+        cpp.mode = fake::Mode::ThrowCpp;
+        fake::Script objc;
+        objc.mode = fake::Mode::ThrowObjc;
+        fake::setScript(0, answer);
+        fake::setScript(1, cpp);
+        fake::setScript(2, objc);
+        hostStep(*run, "throw");
+        const std::string first = run->prefixes.empty() ? std::string("t") : run->prefixes.front().front();
+        run->session->setText(first);
+        hostAfter(run, kHostThrowGapMs, ^{
+            const std::string second = run->prefixes.empty() ? std::string("th")
+                                                             : run->prefixes.front()[std::min<size_t>(1, run->prefixes.front().size() - 1)];
+            const uint64_t secondNs = nowNs();
+            run->session->setText(second == first ? first + " x" : second);
+            hostWaitFor(run, run->local, secondNs, secondNs, kHostSettleMs, ^(bool) {
+                hostThrowEnd(run, secondNs);
+            });
+        });
+    });
+}
+
+void hostThrowEnd(HostRunPtr run, uint64_t secondNs) {
+    hostGuard(run, ^{
+        hostBusyLine(*run);
+        const char *kinds[fake::kSlots] = {"-", "cpp", "objc"};
+        for (size_t slot = 1; slot < fake::kSlots; slot++) {
+            const size_t provider = hostProviderOf(*run, run->fakes[slot]);
+            const simplaylist::search::HostLine line = run->session->line(run->fakes[slot]);
+            std::string name = fake::name(slot);
+            for (char &c : name) {
+                if (c == ' ') c = '_';
+            }
+            note("search_host_throw", "index=%lu source=%s kind=%s hidden=%d searches=%llu logs=%zu line_visible=%d",
+                 (unsigned long)run->index, name.c_str(), kinds[slot],
+                 simplaylist::search::providerHidden(provider) ? 1 : 0, (unsigned long long)fake::stats(slot).searches,
+                 simplaylist::search::providerThrowLogs(provider), line.visible ? 1 : 0);
+        }
+        // Whether the others answered the second text, after the throws.
+        auto answered = [&](size_t source) {
+            for (const auto &task : hostSourceTasks(source)) {
+                if (task.startNs >= secondNs && task.doneTaken && task.doneStatus == jl_source_ok) return true;
+            }
+            return false;
+        };
+        const bool local = answered(run->local);
+        const bool fakeA = answered(run->fakes[0]);
+        const simplaylist::search::HostLine lineA = run->session->line(run->fakes[0]);
+        const std::string expectedA = std::string(fake::name(0)) + " — 3 tracks";
+        auto second = simplaylist::search::HostSession::open([] {});
+        size_t secondFakes = 0;
+        for (size_t source = 0; source < second->sourceCount(); source++) {
+            const std::string name = simplaylist::search::providerName(second->probeProvider(source));
+            for (size_t slot = 0; slot < fake::kSlots; slot++) {
+                if (name == fake::name(slot)) secondFakes++;
+            }
+        }
+        const size_t secondSources = second->sourceCount();
+        second.reset();
+        note("search_host_isolated", "index=%lu local=%d fake_a=%d fake_a_line_ok=%d second_sources=%zu second_fakes=%zu",
+             (unsigned long)run->index, local ? 1 : 0, fakeA ? 1 : 0, lineA.text == expectedA ? 1 : 0, secondSources,
+             secondFakes);
+        run->session->setText("");
+        hostFinish(run, "ok");
+    });
+}
+
+void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        waitForLaunchSettled(index, nowNs(), "search_settle", ^{
+            startSearchHost(index, spec, next);
+        });
+    });
+}
+
+// --- Trial kind "search_flow" (U2-1): the jl_search element driven through its field. ---
+//
+// docs/design/2026-11-17-unified-search.md, U2-1's probe and the U2 exit; "Search flow trial" in docs/OPEN_PATH_PROBE.md.
+// The layout's jl_search element (Scripts/layouts/search-browser.txt, or search-split.txt with jl_browser=none beside a
+// role:browser panel), typed into through its field editor's insertText: and Return through doCommandBySelector:
+// insertNewline:, as a key press reaches them. The steps, each a "# search_flow_<step>" line:
+//   ref      a reference index the trial builds itself over Local's corpus (the library and every playlist, as Local
+//            takes it, a file whose path comes in two Unicode forms once: Core/TrackPathKey.h), with the engine the plan pins: the own TextIndex on the trial's worker, or a core custom index on
+//            main. Local's query for a text is the reference's: the core's LocalQuery::build, the own's folded words
+//   key      per pick (kFlowPicks of the search trial's), its text typed a character every kFlowKeyMs, the field cleared
+//            first; once Local's last search has ended, the strip's Local count against the reference's hits, and its
+//            album and artist counts and their "+" against the reference's hits grouped by Local's script
+//            (Core/LocalGroups.h, U3-1 P2). Before the picks, the window pick (kFlowWindowPick, pick=-1 window=1): one
+//            letter, a text past Local's grouping window, for the album and artist check alone
+//   typing   what the typing wrote: the playlist count, the Browser's list, its undo and redo, the active playlist
+//   prompt   mode 0 only: Return on the last pick's text shows Browsing's prompt (U2-2, design 3.2) with [Turn On Browsing]
+//            and [Not Now], and writes nothing
+//   turn_on  mode 0 only: [Turn On Browsing] clicked: the switch the only config write, read 1 in the store, the old key as
+//            it was; the Browser made at the click and the Return shown into it; no Now Playing yet. Then mode 0's fork,
+//            whose np_made says the first Play made Now Playing, and the trial ends
+//   show     mode 1: Shows at the candidates' hits (each pick's first characters, counted on the reference): the two
+//            nearest kFlowTarget alternating kFlowPairShows times, then the nearest kFlowTargetLarge, then the largest.
+//            Each: the Browser holds every hit (no cap since W18b, D455), its origin a search with the text's label and a
+//            new gen, the strip's line Local's, the embedded Browser first responder at item 0. "# search_flow_return" is
+//            stamped at the Return, so the report finds the first grouped draw after it
+//   undo     Cmd+Z through the Browser panel: the Show before the last; Cmd+Shift+Z: the last again
+//   empty    Return on an empty field: the Browser's list and origin as they were, no notice
+//   fork     Return in the Browser panel on row kFlowForkItem: the router's fork, its start recorded at Now Playing's
+//            row, nothing playing (K2)
+//   drag     rows 0 to kFlowDragRows - 1 dragged from the Browser panel: the entity list read back, in order
+//   find     mode 1 (H4, design S37): Cmd+F in the Browser panel, the last Show's text typed into its find bar; n of m
+//            once its index is in (m the Browser's count where Local's rule is the find's: the own engine, plain words);
+//            Return the second match, Cmd+Shift+G the first again; Esc closes it and selects and focuses that match,
+//            the host's focus too, the view first responder; then Cmd+Shift+F's first step focuses the element's field
+// U3-1 P3's result sections:
+//   sections  every launch, with each settled key line ("# search_flow_sections"): whether the results show and cover
+//            the embedded Browser (its alpha), the filled rows by section against the reference's counts (rows_ok:
+//            Tracks min(4, hits); Albums and Artists min(3, the index's) within Local's grouping window, -1 where the
+//            reference can't say), the stale rows and placeholders left, Show all, the longest main-thread pass of the
+//            pick's typing (the run-loop busy watch the search_host trial uses) and whether the Browser panel's status
+//            facts are as before the typing (S21 under alpha 0)
+//   PNGs     mode 1, after the typing: the element as drawn, light, dark and Glass (through the config overlay, as the
+//            panels trial's glass1), "# search_flow_png"
+//   focus    mode 1: Down into the first row (the mark on Local, the cover kept a hop later), Up back to the field, Down
+//            and Esc back too, the text kept; the Browser panel made first responder (a click's stand-in) uncovers;
+//            the field again covers again; the field emptied, Down goes to the embedded Browser
+//   show     each Show also says whether it uncovered (uncovered=)
+//   nomatch  mode 1, after the Shows: a text with no hits, Return, the strip's no-matches notice, and nothing covers
+// U3-1 P4's row verbs (at flowVerbs): verbs in mode 1 after the undo step, each verb on one of Local's rows; verb_off in
+// mode 0 after the typing, a row's Return with Browsing off.
+// U3-1 P5's row drag (at flowRowDrag): row_drag in mode 1 after the verbs, Local's track row 0 and album row 0 dragged.
+// S43's Back to the results (at flowBrowserBack): browser_back in mode 1 after the row drag, Backspace in the Browser.
+// S43's links to the album and the artist (K6, at flowLinks): browser_link in mode 1 after browser_back.
+// The plain launch (plan "plain": 1, search-plain.txt, K6): no picks typed; plain_link, the links of a plain panel beside the
+// element; then the trial ends.
+// The shell launch (plan "shell": 1, the element as a JL Shell page): no window pick, one pick, its sections line and
+// search-shell.png, shell_link (K6), then the trial ends.
+// The split launch (plan "split_local": 1, U3-1 P6, at flowSplitSettled): no window pick; each pick's
+// "# search_flow_split_lines" in place of its key and sections lines; then split_show, each source's Show all,
+// split_menu, the strip's menu read back, and split_link (K6); then the trial ends.
+// The Instant launch (plan "instant": 1, search_mode pinned 1, S43's K2, at flowInstantCandidates): no picks typed; its own
+// steps, each a text that fills the Browser or must not; then the trial ends.
+// The stream launch (plan "stream": 1, --search-stream, U3-2 P3, at flowStream): Local and the three fake sources, no
+// reference index; its own steps, each a pick's first keys typed while the fakes send pages; then the trial ends.
+// Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
+
+constexpr uint64_t kFlowSettleWaitNs = 15 * NSEC_PER_SEC;
+constexpr uint64_t kFlowShowWaitNs = 30 * NSEC_PER_SEC;
+constexpr uint64_t kFlowBrowserWaitNs = 10 * NSEC_PER_SEC;
+constexpr int64_t kFlowHopMs = 60;     // after Local's on_done, the strip's redraw a hop later
+constexpr int64_t kFlowQuietMs = 400;  // after a Show, before its checks
+constexpr NSInteger kFlowForkItem = 3;
+constexpr NSUInteger kFlowDragRows = 5;
+constexpr uint64_t kFlowFindWaitNs = 10 * NSEC_PER_SEC;
+constexpr const char *kFlowNoMatchText = "zqxjvkwpfy";  // matches nothing in the fixture's library
+constexpr int64_t kFlowPngWaitMs = 700;                   // an appearance or Glass change drawn, as the status trial waits
+
+struct FlowCandidate {
+    std::string text;  // never logged
+    long pick = -1;
+    size_t hits = 0;
+};
+
+struct StreamRun;  // the stream launch's (U3-2 P3)
+
+struct FlowRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    bool finished = false;
+    uint64_t startNs = 0;
+    JLSearchController *element = nil;
+    int64_t mode = 0;
+    int64_t engine = 0;
+    SearchRunPtr ref;  // the reference corpus, corpora[0]; its worker queue
+    bool refCore = false;
+    std::vector<std::vector<std::string>> prefixes;  // never logged
+    size_t pick = 0;
+    size_t key = 0;
+    bool shell = false;                    // the shell launch: one pick, its sections and a PNG (U3-1 P3)
+    // The split launch (plan "split_local": 1, U3-1 P6): Local as Library and Elsewhere, each pick's two lines against
+    // the reference split by Local's rule, then each source's Show all and the strip's menu.
+    bool splitLocal = false;
+    int64_t splitSetting = 0;  // search_split_local as read at the trial's start
+    std::shared_ptr<std::unordered_set<const metadb_handle *>> refLibrary;  // the reference's library tracks
+    long splitBestPick = -1;   // the pick whose reference had the most Library hits; -1 none yet
+    size_t splitBestLib = 0;
+    size_t splitShowAt = 0;    // the Show all step's source: 0 Library, 1 Elsewhere
+    unsigned splitShowsOk = 0;
+    unsigned splitShows = 0;
+    // The Instant launch (plan "instant": 1, S43): search_mode pinned 1, its own steps after the reference (kFlowInstants).
+    bool instant = false;
+    int64_t searchMode = 0;  // search_mode as read at the trial's start
+    spl_probe::FlowInstantPicks instantPicks;
+    size_t instantAt = 0;
+    std::string pillBefore;                // the Browser panel's status facts before the typing (U3-1 P3)
+    bool windowPick = false;               // typing the window pick, before pick 0 (U3-1 P2)
+    std::vector<std::string> windowTexts;  // its one text
+    titleformat_object::ptr groupScript;   // LocalGroups::kScript: the reference's albums and artists
+    uint64_t lastChangeNs = 0;  // the last key that changed the query: a trailing space starts no search
+    std::string fieldText;      // what the typing left in the field, the PNGs' field checked against it (never logged)
+    unsigned keyMatches = 0;
+    unsigned keyChecked = 0;
+    // Before the typing.
+    size_t playlistsBefore = 0;
+    size_t browserAt = SIZE_MAX;
+    RouterList browserBefore;
+    bool undoBefore = false;
+    bool redoBefore = false;
+    size_t activeBefore = SIZE_MAX;
+    // The Shows.
+    std::vector<FlowCandidate> candidates;
+    size_t candidateAt = 0;
+    std::vector<size_t> plan;  // indexes into candidates
+    size_t showAt = 0;
+    uint64_t lastGen = 0;
+    RouterList previousShow;
+    RouterList lastShow;
+    unsigned showsOk = 0;
+    // The row verbs (U3-1 P4).
+    size_t verbAt = 0;
+    unsigned verbsOk = 0;
+    // Back to the results (S43).
+    size_t backAt = 0;
+    unsigned backsOk = 0;
+    std::string f10k;  // the 10k fixture's GUID, "" for none: what the playlist panel's Show in Browser takes from
+    // The links (S43, K6): the plain launch (plan "plain": 1), and the cases' set, place, outcome and style now.
+    bool plain = false;
+    size_t linkSet = 0;
+    size_t linkAt = 0;
+    unsigned linksOk = 0;
+    int linkRows = -1;  // FlowLinkCase::rows the overlay holds; -1 for none
+    std::string activeGuid;  // the playlist active before the links' cases made another one so; "" while none did
+    // The stream launch (plan "stream": 1, U3-2 P3).
+    bool stream = false;
+    std::shared_ptr<StreamRun> streamRun;
+    unsigned steps = 0;
+    unsigned passed = 0;
+    RouterRunPtr router;  // the router helpers' run: the Browser's GUID, the responder kept
+    void (^endBy)(const char *status) = nil;  // the end of another trial that drives these helpers (tag_links)
+};
+using FlowRunPtr = std::shared_ptr<FlowRun>;
+
+std::weak_ptr<FlowRun> g_flowRun;
+
+void flowFinish(const FlowRunPtr &run, const char *status);
+
+void flowGuard(const FlowRunPtr &run, void (^body)(void)) {
+    if (run->finished) return;
+    ProbeOwn own;  // U3-2 P1: the trial's own work
+    try {
+        body();
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        flowFinish(run, "error");
+    }
+}
+
+// The run by value in each of these, as hostAfter's.
+void flowAfter(FlowRunPtr run, int64_t ms, void (^body)(void)) {
+    afterMs(ms, ^{
+        flowGuard(run, body);
+    });
+}
+
+// Polls done every kSettledPollMs until it holds or waitNs has passed since sinceNs; then(whether it held).
+void flowWait(FlowRunPtr run, uint64_t sinceNs, uint64_t waitNs, bool (^done)(void), void (^then)(bool)) {
+    flowGuard(run, ^{
+        if (done()) {
+            then(true);
+            return;
+        }
+        if (nowNs() - sinceNs >= waitNs) {
+            then(false);
+            return;
+        }
+        flowAfter(run, kSettledPollMs, ^{
+            flowWait(run, sinceNs, waitNs, done, then);
+        });
+    });
+}
+
+void flowStep(const FlowRunPtr &run, const char *step, bool ok, const std::string &fields) {
+    run->steps++;
+    if (ok) run->passed++;
+    note("search_flow_step", "index=%lu step=%s ok=%d playing=%d guard_stops=%u %s", (unsigned long)run->index, step,
+         ok ? 1 : 0, routerPlaying() ? 1 : 0, g_guardStops, fields.c_str());
+}
+
+// The layout's first jl_search element in a visible window: a view whose next responder is its controller. hiddenToo: one
+// behind another page as well.
+JLSearchController *flowFindElement(bool hiddenToo = false) {
+    NSMutableArray<NSView *> *stack = [NSMutableArray array];
+    for (NSWindow *window in NSApp.windows) {
+        if (window.isVisible && window.contentView) [stack addObject:window.contentView];
+    }
+    while (stack.count > 0) {
+        NSView *view = stack.lastObject;
+        [stack removeLastObject];
+        if ([view.nextResponder isKindOfClass:[JLSearchController class]] && (hiddenToo || !view.isHiddenOrHasHiddenAncestor)) {
+            return (JLSearchController *)view.nextResponder;
+        }
+        [stack addObjectsFromArray:view.subviews];
+    }
+    return nil;
+}
+
+// The shell launch: the shell's jl_search page up. With Browsing on the shell follows the active playlist to its Playlist
+// page (S38), and the host makes its own saved playlist active just after the launch, so the element may be hidden by now.
+// It is asked for as Cmd+Shift+F does (shared/jl_search_page.h), in the element's window, and waited for.
+// then(whether it had to be asked for).
+void flowShellSearchPage(FlowRunPtr run, void (^then)(bool)) {
+    if (flowFindElement()) {
+        then(false);
+        return;
+    }
+    NSWindow *window = flowFindElement(true).view.window;
+    for (NSWindow *each in [NSApp.windows copy]) {
+        if (!each.isVisible || (window && each != window)) continue;
+        [[NSNotificationCenter defaultCenter] postNotificationName:@(kJLSearchPageRequest) object:each];
+    }
+    flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+        return flowFindElement() != nil;
+    }, ^(bool) {
+        then(true);
+    });
+}
+
+// The panel that shows the Browser: the element's embedded one, or the layout's role:browser panel (search-split.txt).
+SimPlaylistController *flowBrowserPanel(const FlowRun &run) {
+    return run.element.browserController ?: routerRolePanel(jl_router::Role::Browser);
+}
+
+// The field's editor, the field first responder with its text selected.
+NSTextView *flowEditor(const FlowRun &run) {
+    [run.element.searchBar focusSelectingAll];
+    NSText *editor = run.element.searchBar.field.currentEditor;
+    return [editor isKindOfClass:[NSTextView class]] ? (NSTextView *)editor : nil;
+}
+
+bool flowClear(const FlowRun &run) {
+    ProbeProductCall product;  // U3-2 P1
+    NSTextView *editor = flowEditor(run);
+    if (!editor) return false;
+    if (editor.string.length > 0) {
+        [editor selectAll:nil];
+        [editor deleteBackward:nil];
+    }
+    return run.element.searchBar.text.length == 0;
+}
+
+// Text typed at the caret, as a key press inserts it.
+bool flowType(const FlowRun &run, const std::string &text) {
+    ProbeProductCall product;  // U3-2 P1
+    NSText *editor = run.element.searchBar.field.currentEditor;
+    if (![editor isKindOfClass:[NSTextView class]]) return false;
+    NSString *typed = [NSString stringWithUTF8String:text.c_str()];
+    if (!typed) return false;
+    const uint64_t start = nowNs();
+    [(NSTextView *)editor insertText:typed replacementRange:NSMakeRange(NSNotFound, 0)];
+    g_flowKeysTyped++;
+    g_flowTypeNs += nowNs() - start;
+    return true;
+}
+
+bool flowReturn(const FlowRun &run) {
+    ProbeProductCall product;  // U3-2 P1
+    NSText *editor = run.element.searchBar.field.currentEditor;
+    if (![editor isKindOfClass:[NSTextView class]]) editor = flowEditor(run);
+    if (![editor isKindOfClass:[NSTextView class]]) return false;
+    [(NSTextView *)editor doCommandBySelector:@selector(insertNewline:)];
+    return true;
+}
+
+// Local's last search since sinceNs, as the host recorded it: ended (on_done taken or not), and no later one running.
+bool flowLocalSettled(uint64_t sinceNs) {
+    const simplaylist::search::HostProbeTask *last = nullptr;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.startNs < sinceNs || simplaylist::search::providerName(task.provider) != "Local") continue;
+        if (!last || task.startNs >= last->startNs) last = &task;
+    }
+    return last && last->doneNs != 0;
+}
+
+// The strip's line for Local and its count, as the element shows them now.
+std::optional<size_t> flowStripLocal(const FlowRun &run) {
+    for (NSString *line in [run.element.strip shownTexts]) {
+        const std::optional<size_t> count = spl_probe::flowStripCount(line.UTF8String ?: "", "Local");
+        if (count) return count;
+    }
+    return std::nullopt;
+}
+
+// The strip's Local line's counts by kind (U3-1 P2).
+std::optional<spl_probe::FlowCounts> flowStripLocalCounts(const FlowRun &run) {
+    for (NSString *line in [run.element.strip shownTexts]) {
+        const std::optional<spl_probe::FlowCounts> counts = spl_probe::flowStripCounts(line.UTF8String ?: "", "Local");
+        if (counts) return counts;
+    }
+    return std::nullopt;
+}
+
+std::string flowStripLast(const FlowRun &run) {
+    NSString *last = [run.element.strip shownTexts].lastObject;
+    return last.UTF8String ?: "";
+}
+
+// The result sections as the element shows them (U3-1 P3).
+struct FlowSections {
+    bool shown = false;   // the results show (the element's cover rule, and the view not hidden)
+    bool covers = false;  // over the embedded Browser: its root at alpha 0, the results a later sibling with its frame
+    double alpha = -1;    // the embedded Browser's root alpha; -1 with none
+    size_t tracks = 0, albums = 0, artists = 0;  // filled rows by section
+    size_t stale = 0;
+    size_t placeholders = 0;  // rows and Show all
+    bool showAll = false;     // Show all with its count
+};
+
+FlowSections flowSections(const FlowRun &run) {
+    FlowSections out;
+    JLSearchController *element = run.element;
+    JLSearchResultsView *results = element.resultsView;
+    NSView *browser = element.browserController.view;
+    out.shown = element.resultsCover && !results.hidden;
+    out.alpha = browser ? browser.alphaValue : -1;
+    if (out.shown && browser && browser.alphaValue == 0 && NSEqualRects(results.frame, browser.frame) &&
+        results.superview == browser.superview) {
+        NSArray<NSView *> *siblings = results.superview.subviews;
+        out.covers = [siblings indexOfObject:results] > [siblings indexOfObject:browser];
+    }
+    for (JLSearchResultItem *item in results.items) {
+        if (item.state == JLSearchResultRowStale) out.stale++;
+        if (item.state == JLSearchResultRowPlaceholder) out.placeholders++;
+        if (item.type == JLSearchResultItemShowAll && item.state == JLSearchResultRowFilled) out.showAll = true;
+        if (item.type != JLSearchResultItemRow || item.state != JLSearchResultRowFilled) continue;
+        if ([item.section isEqualToString:@"Tracks"]) out.tracks++;
+        if ([item.section isEqualToString:@"Albums"]) out.albums++;
+        if ([item.section isEqualToString:@"Artists"]) out.artists++;
+    }
+    return out;
+}
+
+// Nothing covers: the results hidden, the embedded Browser (if any) back at alpha 1.
+bool flowUncovered(const FlowRun &run) {
+    NSView *browser = run.element.browserController.view;
+    return !run.element.resultsCover && run.element.resultsView.hidden && (!browser || browser.alphaValue == 1);
+}
+
+// The Browser panel's facts as the status host reads them (S21: visible, not hidden, under alpha 0 as before), and
+// whether any visible Browser panel exists.
+std::string flowPillFacts(const FlowRun &run) {
+    SimPlaylistController *panel = flowBrowserPanel(run);
+    if (!panel) return "-";
+    const simplaylist::status::PanelFacts facts = [panel statusFactsWithActive:std::nullopt];
+    return formatted("visible=%d chrome_none=%d follows=%d any_browser=%d", facts.visible ? 1 : 0,
+                     facts.chromeNone ? 1 : 0, facts.followsActive ? 1 : 0, SimPlaylistVisibleBrowserPanelExists() ? 1 : 0);
+}
+
+// The first usable result item's index; -1 for none.
+NSInteger flowFirstUsable(const FlowRun &run) {
+    NSArray<JLSearchResultItem *> *items = run.element.resultsView.items;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        if (items[i].usable) return (NSInteger)i;
+    }
+    return -1;
+}
+
+// Whether the strip's Local line carries the mark.
+bool flowLocalMarked(const FlowRun &run) {
+    for (NSString *line in [run.element.strip shownTexts]) {
+        if ([line hasPrefix:@"Local"] && [line hasSuffix:@"\u21B5"]) return true;
+    }
+    return false;
+}
+
+NSEvent *flowKeyEvent(NSView *view, unichar character, unsigned short keyCode) {
+    NSString *characters = [NSString stringWithCharacters:&character length:1];
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown
+                            location:NSZeroPoint
+                       modifierFlags:0
+                           timestamp:NSProcessInfo.processInfo.systemUptime
+                        windowNumber:view.window.windowNumber
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters
+                           isARepeat:NO
+                             keyCode:keyCode];
+}
+
+// Down in the field, through its editor, as the key reaches it. To the tracks only with one source or no text (S49), as in
+// the launches that call it: the sandbox has no provider but Local, unsplit there.
+bool flowDown(const FlowRun &run) {
+    NSText *editor = run.element.searchBar.field.currentEditor;
+    if (![editor isKindOfClass:[NSTextView class]]) return false;
+    [(NSTextView *)editor doCommandBySelector:@selector(moveDown:)];
+    return true;
+}
+
+// Tab, the same way: from S49 the key that goes to the tracks however many sources there are.
+bool flowTab(const FlowRun &run) {
+    NSText *editor = run.element.searchBar.field.currentEditor;
+    if (![editor isKindOfClass:[NSTextView class]]) return false;
+    [(NSTextView *)editor doCommandBySelector:@selector(insertTab:)];
+    return true;
+}
+
+// The largest spread of a colour channel (0-255) over the image's pixels in rect (pixels, from the top left); -1 for none.
+// A field or a strip as drawn has a bezel, a glyph and text in it; one painted over is a single flat colour.
+int flowImageSpread(CGImageRef image, CGRect rect) {
+    rect = CGRectIntegral(CGRectIntersection(rect, CGRectMake(0, 0, CGImageGetWidth(image), CGImageGetHeight(image))));
+    if (CGRectIsEmpty(rect)) return -1;
+    CGImageRef part = CGImageCreateWithImageInRect(image, rect);
+    if (!part) return -1;
+    const size_t w = CGImageGetWidth(part), h = CGImageGetHeight(part);
+    std::vector<uint8_t> pixels(w * h * 4);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels.data(), w, h, 8, w * 4, space,
+                                                 (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!context) {
+        CGImageRelease(part);
+        return -1;
+    }
+    CGContextDrawImage(context, CGRectMake(0, 0, w, h), part);
+    CGContextRelease(context);
+    CGImageRelease(part);
+    int low[3] = {255, 255, 255}, high[3] = {0, 0, 0};
+    for (size_t i = 0; i < w * h; i++) {
+        for (int c = 0; c < 3; c++) {
+            low[c] = std::min<int>(low[c], pixels[i * 4 + c]);
+            high[c] = std::max<int>(high[c], pixels[i * 4 + c]);
+        }
+    }
+    return std::max({high[0] - low[0], high[1] - low[1], high[2] - low[2]});
+}
+
+constexpr int kFlowDrawnSpread = 32;      // a channel's spread a drawn field or strip shows at least
+constexpr CGFloat kFlowSpreadInsetX = 12;  // points kept off each side: the window's corners and edge
+constexpr CGFloat kFlowSpreadInsetY = 4;   // and off the top and bottom: the window's top line, the strip's border
+
+// Whether a view of the element shows: not hidden (nor an ancestor), alpha 1, the root's own subview, its frame not empty
+// and inside the root's bounds.
+bool flowViewShows(NSView *view, NSView *root) {
+    return view && !view.isHiddenOrHasHiddenAncestor && view.alphaValue == 1 && view.superview == root &&
+           !NSIsEmptyRect(view.frame) && NSContainsRect(root.bounds, view.frame);
+}
+
+// The field and the strip in the element's image (U3-1 P4, run18: with Glass off the results' fill, unclipped, painted
+// over both): each view's state, the field's text against what the typing left, and each one's pixels, inset from its
+// edges, not one flat colour. The image is the root's area, rows from its top, as the root (flipped) has its subviews.
+std::string flowStripFacts(const FlowRun &run, CGImageRef image) {
+    JLSearchController *element = run.element;
+    NSView *root = element.view;
+    NSView *bar = element.searchBar;
+    NSView *strip = element.strip;
+    const CGFloat scale = NSWidth(root.bounds) > 0 ? (CGFloat)CGImageGetWidth(image) / NSWidth(root.bounds) : 0;
+    auto spread = [&](NSView *view) {
+        if (!view || scale <= 0) return -1;
+        const NSRect frame = NSInsetRect([view convertRect:view.bounds toView:root], kFlowSpreadInsetX, kFlowSpreadInsetY);
+        if (NSIsEmptyRect(frame)) return -1;
+        return flowImageSpread(image, CGRectMake(NSMinX(frame) * scale, NSMinY(frame) * scale, NSWidth(frame) * scale,
+                                                 NSHeight(frame) * scale));
+    };
+    const int barSpread = spread(bar);
+    const int stripSpread = spread(strip);
+    const bool textOk = std::string(element.searchBar.text.UTF8String ?: "") == run.fieldText && !run.fieldText.empty();
+    return formatted(" bar_view=%d strip_view=%d strip_lines=%lu field_text_ok=%d bar_spread=%d strip_spread=%d "
+                     "bar_drawn=%d strip_drawn=%d results_clips=%d",
+                     flowViewShows(bar, root) ? 1 : 0, flowViewShows(strip, root) ? 1 : 0,
+                     (unsigned long)[element.strip shownTexts].count, textOk ? 1 : 0, barSpread, stripSpread,
+                     barSpread >= kFlowDrawnSpread ? 1 : 0, stripSpread >= kFlowDrawnSpread ? 1 : 0,
+                     element.resultsView.clipsToBounds ? 1 : 0);
+}
+
+// The element as drawn: cut from its window's own image (no Screen Recording needed for this process's own window), else
+// drawn again from its root (no blur behind glass then, and the drawing of each view as it is now), as the status trial
+// takes the pill's (statusPillPng).
+void flowElementPng(const FlowRun &run, const char *name) {
+    NSView *root = run.element.view;
+    NSWindow *window = root.window;
+    if (!root || !window) {
+        note("search_flow_png", "status=failed reason=no_element file=%s", name);
+        return;
+    }
+    const StatusDisplay display = statusDisplayOf(window);
+    // Glass as the element has it at the capture (run17: the sandbox's profile has glass_background 1, so the light and
+    // dark shots were Glass too and the Glass shot matched the dark one): the setting as read now, and the results view's
+    // fill and own glass (Core/PanelHostParams.h's panelBackground), Reduce Transparency, and the window's appearance.
+    JLSearchResultsView *results = run.element.resultsView;
+    const bool glass =
+        simplaylist_config::getConfigBool(simplaylist_config::kGlassBackground, simplaylist_config::kDefaultGlassBackground);
+    NSString *appearance = [window.effectiveAppearance bestMatchFromAppearancesWithNames:@[
+        NSAppearanceNameAqua, NSAppearanceNameDarkAqua
+    ]];
+    const std::string tail =
+        formatted(" %s shown=%d glass=%d fill=%d own_blur=%d reduce=%d appearance=%s", statusDisplayText(display).c_str(),
+                  run.element.resultsCover ? 1 : 0, glass ? 1 : 0, results.fill ? 1 : 0, results.ownBlur ? 1 : 0,
+                  fb2k_ui::shouldReduceTransparency() ? 1 : 0,
+                  [appearance isEqualToString:NSAppearanceNameDarkAqua] ? "dark" : "light");
+    CGImageRef image = display.on ? captureWindowImage(window, "search_flow_capture") : nullptr;
+    if (image) {
+        const NSRect frame = [root convertRect:root.bounds toView:nil];
+        const CGFloat scale = (CGFloat)CGImageGetWidth(image) / NSWidth(window.frame);
+        const CGFloat height = NSHeight(window.frame);
+        const CGRect whole = CGRectMake(0, 0, CGImageGetWidth(image), CGImageGetHeight(image));
+        const CGRect part = CGRectIntersection(whole, CGRectMake(std::floor(NSMinX(frame) * scale),
+                                                                 std::floor((height - NSMaxY(frame)) * scale),
+                                                                 std::ceil(NSWidth(frame) * scale),
+                                                                 std::ceil(NSHeight(frame) * scale)));
+        CGImageRef cut = CGRectIsEmpty(part) ? nullptr : CGImageCreateWithImageInRect(image, part);
+        CGImageRelease(image);
+        if (cut) {
+            writeImagePng(cut, name, "search_flow_png", tail + flowStripFacts(run, cut) + " capture=window");
+            CGImageRelease(cut);
+            return;
+        }
+    }
+    NSBitmapImageRep *rep = NSIsEmptyRect(root.bounds) ? nil : [root bitmapImageRepForCachingDisplayInRect:root.bounds];
+    if (!rep) {
+        note("search_flow_png", "status=failed reason=no_render file=%s", name);
+        return;
+    }
+    [root cacheDisplayInRect:root.bounds toBitmapImageRep:rep];
+    if (!rep.CGImage) {
+        note("search_flow_png", "status=failed reason=no_image file=%s", name);
+        return;
+    }
+    writeImagePng(rep.CGImage, name, "search_flow_png", tail + flowStripFacts(run, rep.CGImage) + " capture=root");
+}
+
+// The reference's hits for a typed text, on the trial's worker; then(hits, or none where the reference can't say: a
+// text Local would send to the core while the reference is the own engine's).
+void flowRefHits(FlowRunPtr run, const std::string &typed, long pick, void (^then)(std::optional<size_t>)) {
+    const LocalQuery::Parsed parsed = LocalQuery::parse(typed);
+    if (!parsed.bpm.empty() || (LocalQuery::needsCore(parsed) && !run->refCore)) {
+        then(std::nullopt);
+        return;
+    }
+    const std::string text = run->refCore ? LocalQuery::build(parsed) : typed;
+    searchRunTask(run->ref, searchTask(0, text, "full", "typed", pick), ^(SearchTaskPtr done) {
+        flowGuard(run, ^{
+            then(done->aborted || done->error ? std::nullopt : std::optional<size_t>(done->hits));
+        });
+    });
+}
+
+// The reference's answer for a typed key (U3-1 P2): its hits, and their albums and artists as Local groups them, over
+// every hit (Core/LocalGroups.h's keys, Local's script). None where the reference can't say.
+struct FlowRefCounts {
+    std::optional<size_t> hits;
+    std::optional<size_t> albums;
+    std::optional<size_t> artists;
+};
+
+void flowRefCounts(FlowRunPtr run, const std::string &typed, long pick, void (^then)(FlowRefCounts)) {
+    const LocalQuery::Parsed parsed = LocalQuery::parse(typed);
+    if (!parsed.bpm.empty() || (LocalQuery::needsCore(parsed) && !run->refCore)) {
+        then(FlowRefCounts{});
+        return;
+    }
+    const std::string text = run->refCore ? LocalQuery::build(parsed) : typed;
+    SearchTaskPtr task = searchTask(0, text, "full", "typed", pick);
+    task->keepHits = true;
+    searchRunTask(run->ref, task, ^(SearchTaskPtr done) {
+        flowGuard(run, ^{
+            if (done->aborted || done->error) {
+                then(FlowRefCounts{});
+                return;
+            }
+            auto counts = std::make_shared<FlowRefCounts>();
+            counts->hits = done->hits;
+            titleformat_object::ptr script = run->groupScript;
+            searchWork(run->ref, ^(SearchRun &r) {
+                if (script.is_empty()) return;
+                const size_t n = done->hitList.get_count();
+                std::vector<std::string> albumKeys;
+                std::vector<std::string> artistKeys;
+                albumKeys.reserve(n);
+                artistKeys.reserve(n);
+                pfc::string8 formatted;
+                for (size_t i = 0; i < n; i++) {
+                    if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+                    formatted.reset();
+                    done->hitList[i]->format_title(nullptr, formatted, script, nullptr);
+                    const LocalGroups::Fields fields =
+                        LocalGroups::split(std::string_view(formatted.c_str(), formatted.length()));
+                    albumKeys.push_back(LocalGroups::albumKey(fields));
+                    artistKeys.push_back(LocalGroups::artistKey(fields));
+                }
+                counts->albums = LocalGroups::group(albumKeys, n, 0).total;
+                counts->artists = LocalGroups::group(artistKeys, n, 0).total;
+                done->hitList.remove_all();
+            }, ^{
+                flowGuard(run, ^{
+                    then(*counts);
+                });
+            });
+        });
+    });
+}
+
+void flowKeys(FlowRunPtr run);
+void flowPrompt(FlowRunPtr run);
+void flowCandidates(FlowRunPtr run);
+void flowShowNext(FlowRunPtr run);
+
+struct FlowUnion {
+    size_t libraryItems = 0;  // as the library gives them
+    size_t libraryKept = 0;
+    size_t kept = 0;
+    size_t secondForms = 0;
+};
+
+// The reference's run and its tracks: Local's corpus as the search trial's census takes it. kind: the trial's.
+FlowUnion flowRefUnion(FlowRunPtr run, const char *kind) {
+    run->groupScript = simplaylist::TitleFormatHelper::compileWithFallback(LocalGroups::kScript, nullptr);
+    auto ref = std::make_shared<SearchRun>();
+    ref->index = run->index;
+    ref->kind = kind;
+    ref->queue = dispatch_queue_create(
+        "jl.search.flow", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    search_filter_manager_v2::tryGet(ref->sfm);
+    search_index_manager::tryGet(ref->sim);
+    library_manager_v4::ptr library;
+    if (library_manager_v4::tryGet(library) && library->is_initialized()) library->get_all_items(ref->unionList);
+    const size_t libraryItems = ref->unionList.get_count();
+    auto manager = playlist_manager::get();
+    metadb_handle_list items;
+    for (size_t p = 0; p < manager->get_playlist_count(); p++) {
+        manager->playlist_get_all_items(p, items);
+        ref->unionList.add_items(items);
+    }
+    // Local's rule, Core/CorpusDedup.h as LocalSourceProvider.mm's finishSnapshot runs it: in this order, library first,
+    // each track at its first place, a non-ASCII path's second Unicode form left out. Then sorted by handle. The tracks
+    // kept before the library's end are the reference's Library (Core/LocalScope.h, U3-1 P6).
+    simplaylist::CorpusDedup dedup;
+    auto refLibrary = std::make_shared<std::unordered_set<const metadb_handle *>>();
+    {
+        metadb_handle_list kept;
+        kept.prealloc(ref->unionList.get_count());
+        dedup.reserve(ref->unionList.get_count());
+        for (size_t i = 0; i < ref->unionList.get_count(); i++) {
+            if (i == libraryItems) dedup.markLibraryEnd();
+            const metadb_handle_ptr &track = ref->unionList[i];
+            if (track.is_valid() && dedup.keep(track.get_ptr(), track->get_path(), track->get_subsong_index())) {
+                kept.add_item(track);
+                if (i < libraryItems) refLibrary->insert(track.get_ptr());
+            }
+        }
+        metadb_handle_list_helper::sort_by_pointer(kept);
+        ref->unionList = kept;
+    }
+    run->refLibrary = refLibrary;
+    run->ref = ref;
+    return FlowUnion{libraryItems, dedup.libraryKept(), dedup.kept(), dedup.secondForms()};
+}
+
+// 1. The reference corpus, with the plan's engine.
+void flowRef(FlowRunPtr run) {
+    const FlowUnion tracks = flowRefUnion(run, "search_flow");
+    const SearchRunPtr ref = run->ref;
+    const size_t secondFormCount = tracks.secondForms;
+    if (run->splitLocal) {
+        note("search_flow_split_ref", "index=%lu library_items=%zu library_kept=%zu kept=%zu", (unsigned long)run->index,
+             tracks.libraryItems, tracks.libraryKept, tracks.kept);
+    }
+    run->refCore = run->engine == 0;
+    const size_t count = ref->unionList.get_count();
+    if (run->refCore) {
+        double ms = 0;
+        search_index::ptr built = ref->sim.is_valid() ? searchCreateIndex(*ref, ref->unionList, ms) : search_index::ptr();
+        note("search_flow_ref", "index=%lu engine=core n=%zu second_forms=%zu ok=%d ms=%.2f", (unsigned long)run->index,
+             count, secondFormCount,
+             built.is_valid() ? 1 : 0, ms);
+        if (built.is_empty() || ref->sfm.is_empty()) {
+            flowFinish(run, "no_reference");
+            return;
+        }
+        SearchCorpus corpus;
+        corpus.name = "flow_core";
+        corpus.n = count;
+        corpus.index = built;
+        built.release();
+        ref->corpora.push_back(std::move(corpus));
+        flowKeys(run);
+        return;
+    }
+    auto own = std::make_shared<TextIndex>();
+    auto ms = std::make_shared<double>(0);
+    auto built = std::make_shared<bool>(false);
+    searchWork(ref, ^(SearchRun &r) {
+        const uint64_t start = nowNs();
+        const size_t n = r.unionList.get_count();
+        own->reserve(n, n * 100);
+        for (size_t i = 0; i < n; i++) {
+            if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+            own->add(simplaylist::search::ownSearchText(r.unionList[i]));
+        }
+        *ms = searchMs(nowNs() - start);
+        *built = true;
+    }, ^{
+        flowGuard(run, ^{
+            note("search_flow_ref", "index=%lu engine=own n=%zu second_forms=%zu ok=%d ms=%.2f",
+                 (unsigned long)run->index, count, secondFormCount, *built ? 1 : 0, *ms);
+            if (!*built) {
+                flowFinish(run, "no_reference");
+                return;
+            }
+            SearchCorpus corpus;
+            corpus.name = "flow_own";
+            corpus.kind = SearchKind::Own;
+            corpus.n = count;
+            corpus.text = own;
+            run->ref->corpora.push_back(std::move(corpus));
+            flowKeys(run);
+        });
+    });
+}
+
+void flowSnapshotBefore(FlowRun &run) {
+    auto manager = playlist_manager::get();
+    run.playlistsBefore = manager->get_playlist_count();
+    run.browserAt = rolePlaylist(jl_router::Role::Browser);
+    run.browserBefore = routerList(run.browserAt);
+    run.undoBefore = run.browserAt != SIZE_MAX && manager->playlist_is_undo_available(run.browserAt);
+    run.redoBefore = run.browserAt != SIZE_MAX && manager->playlist_is_redo_available(run.browserAt);
+    run.activeBefore = manager->get_active_playlist();
+}
+
+// What the typing (or an empty Return) left as it was.
+struct FlowWrites {
+    bool playlists = false;
+    bool browser = false;
+    bool undo = false;
+    bool active = false;
+    bool ok() const { return playlists && browser && undo && active; }
+};
+
+FlowWrites flowWritesSince(const FlowRun &run) {
+    auto manager = playlist_manager::get();
+    FlowWrites w;
+    w.playlists = manager->get_playlist_count() == run.playlistsBefore;
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    w.browser = browser == run.browserAt &&
+                (browser == SIZE_MAX ? !run.browserBefore.found : sameList(routerList(browser), run.browserBefore));
+    const bool undo = browser != SIZE_MAX && manager->playlist_is_undo_available(browser);
+    const bool redo = browser != SIZE_MAX && manager->playlist_is_redo_available(browser);
+    w.undo = undo == run.undoBefore && redo == run.redoBefore;
+    w.active = manager->get_active_playlist() == run.activeBefore;
+    return w;
+}
+
+std::string flowWritesFields(const FlowWrites &w) {
+    return formatted("playlists_same=%d browser_same=%d undo_same=%d active_same=%d", w.playlists ? 1 : 0,
+                     w.browser ? 1 : 0, w.undo ? 1 : 0, w.active ? 1 : 0);
+}
+
+// 2. Each pick typed, then the strip's count against the reference's.
+void flowKeyNext(FlowRunPtr run);
+
+// The texts the pick being typed types: the window pick's one, or a search pick's prefixes.
+const std::vector<std::string> &flowPickTexts(const FlowRun &run) {
+    return run.windowPick ? run.windowTexts : run.prefixes[run.pick];
+}
+
+std::string flowCountText(const std::optional<size_t> &count) { return count ? std::to_string(*count) : std::string("-"); }
+
+void flowPickSettled(FlowRunPtr run) {
+    const std::vector<std::string> typed = flowPickTexts(*run);
+    const bool window = run->windowPick;
+    const uint64_t since = run->lastChangeNs;
+    flowWait(run, since, kFlowSettleWaitNs, ^bool {
+        return flowLocalSettled(since);
+    }, ^(bool settled) {
+        flowAfter(run, kFlowHopMs, ^{
+            const std::optional<size_t> strip = flowStripLocal(*run);
+            const std::optional<spl_probe::FlowCounts> counts = flowStripLocalCounts(*run);
+            const double settleMs = (double)(nowNs() - since) / 1e6;
+            const long pick = window ? -1 : (long)run->pick;
+            // U3-1 P3: the sections and the pick's longest pass as they are now, before the reference's work.
+            const FlowSections sections = flowSections(*run);
+            const double busyMs = g_mainBusy.maxMs;
+            const size_t passes = g_mainBusy.passes;
+            const std::string busyFields = mainBusyFields() + " " + mainBusyMoreFields();
+            const bool pillSame = flowPillFacts(*run) == run->pillBefore;
+            flowRefCounts(run, typed.back(), pick, ^(FlowRefCounts refCounts) {
+                const std::optional<size_t> ref = refCounts.hits;
+                const bool comparable = ref.has_value();
+                const bool match = settled && strip && ref && *strip == *ref;
+                // The window pick is the album and artist check's alone: the typing's counts are the picks'.
+                if (comparable && !window) {
+                    run->keyChecked++;
+                    if (match) run->keyMatches++;
+                }
+                note("search_flow_key",
+                     "index=%lu pick=%ld qlen=%zu keys=%zu settled=%d strip=%s ref=%s match=%d settle_ms=%.1f window=%d "
+                     "albums=%s artists=%s albums_plus=%d artists_plus=%d ref_albums=%s ref_artists=%s",
+                     (unsigned long)run->index, pick, spl_probe::searchTextLength(typed.back()), typed.size(), settled ? 1 : 0,
+                     flowCountText(strip).c_str(), flowCountText(ref).c_str(), comparable ? (match ? 1 : 0) : -1, settleMs,
+                     window ? 1 : 0, counts ? std::to_string(counts->albums).c_str() : "-",
+                     counts ? std::to_string(counts->artists).c_str() : "-", counts && counts->albumsPlus ? 1 : 0,
+                     counts && counts->artistsPlus ? 1 : 0, flowCountText(refCounts.albums).c_str(),
+                     flowCountText(refCounts.artists).c_str());
+                int rowsOk = -1;
+                if (ref) {
+                    bool rows = sections.tracks == std::min<size_t>(4, *ref);
+                    if (*ref <= spl_probe::kFlowGroupWindow && refCounts.albums && refCounts.artists) {
+                        rows = rows && sections.albums == std::min<size_t>(3, *refCounts.albums) &&
+                               sections.artists == std::min<size_t>(3, *refCounts.artists);
+                    }
+                    rowsOk = rows ? 1 : 0;
+                }
+                note("search_flow_sections",
+                     "index=%lu pick=%ld window=%d settled=%d ref=%s shown=%d covers=%d browser_alpha=%.2f tracks_rows=%zu "
+                     "albums_rows=%zu artists_rows=%zu stale=%zu placeholders=%zu show_all=%d rows_ok=%d busy_max_ms=%.2f "
+                     "passes=%zu pill_same=%d %s",
+                     (unsigned long)run->index, pick, window ? 1 : 0, settled ? 1 : 0, flowCountText(ref).c_str(),
+                     sections.shown ? 1 : 0, sections.covers ? 1 : 0, sections.alpha, sections.tracks, sections.albums,
+                     sections.artists, sections.stale, sections.placeholders, sections.showAll ? 1 : 0, rowsOk, busyMs,
+                     passes, pillSame ? 1 : 0, busyFields.c_str());
+                mainBlockedNotes();
+                if (window) {
+                    run->windowPick = false;
+                } else {
+                    run->pick++;
+                }
+                run->key = 0;
+                flowAfter(run, kSearchPickGapMs, ^{
+                    flowKeyNext(run);
+                });
+            });
+        });
+    });
+}
+
+void flowPngs(FlowRunPtr run);
+void flowVerbOff(FlowRunPtr run);
+void flowSplitSettled(FlowRunPtr run);
+void flowSplitShowAll(FlowRunPtr run);
+void flowInstantCandidates(FlowRunPtr run);
+void flowLinks(FlowRunPtr run, const char *step);
+void flowPlainLinks(FlowRunPtr run);
+void flowStream(FlowRunPtr run);
+
+void flowKeyNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        const size_t picks = std::min(run->prefixes.size(), run->shell ? size_t(1) : spl_probe::kFlowPicks);
+        if (run->pick >= picks) {
+            const FlowWrites w = flowWritesSince(*run);
+            flowStep(run, "typing", w.ok() && run->keyChecked > 0 && run->keyMatches == run->keyChecked,
+                     formatted("keys_checked=%u keys_matched=%u %s", run->keyChecked, run->keyMatches,
+                               flowWritesFields(w).c_str()));
+            if (run->splitLocal) {
+                flowSplitShowAll(run);
+            } else if (run->mode == 0) {
+                flowVerbOff(run);
+            } else {
+                flowPngs(run);
+            }
+            return;
+        }
+        const std::vector<std::string> &typed = flowPickTexts(*run);
+        if (run->key == 0 && !flowClear(*run)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        if (run->key == 0) g_mainBusy.reset();  // the sections line's longest pass: this pick's typing
+        const std::string before = run->key == 0 ? std::string() : typed[run->key - 1];
+        const std::string &now = typed[run->key];
+        // Taken before the key: with the own engine the host can start Local's search inside setText.
+        const uint64_t keyNs = nowNs();
+        if (LocalQuery::normalize(now) != LocalQuery::normalize(before)) run->lastChangeNs = keyNs;
+        if (!flowType(*run, now.substr(before.size()))) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        run->fieldText = now;
+        run->key++;
+        if (run->key >= typed.size()) {
+            if (run->splitLocal) {
+                flowSplitSettled(run);
+            } else {
+                flowPickSettled(run);
+            }
+            return;
+        }
+        flowAfter(run, spl_probe::kFlowKeyMs, ^{
+            flowKeyNext(run);
+        });
+    });
+}
+
+// The window pick first, then the picks: the steps after the typing see the last pick's text, as before U3-1 P2. The shell
+// launch types no window pick. The busy watch runs from here to the trial's end.
+void flowKeys(FlowRunPtr run) {
+    flowSnapshotBefore(*run);
+    run->pillBefore = flowPillFacts(*run);
+    mainBusyStart(nullptr);
+    if (run->instant) {
+        flowInstantCandidates(run);
+        return;
+    }
+    if (run->plain) {
+        flowPlainLinks(run);
+        return;
+    }
+    if (run->stream) {
+        flowStream(run);
+        return;
+    }
+    run->pick = 0;
+    run->key = 0;
+    run->windowTexts = {spl_probe::kFlowWindowPick};
+    run->windowPick = !run->shell && !run->splitLocal;
+    if (!run->shell) {
+        flowKeyNext(run);
+        return;
+    }
+    flowShellSearchPage(run, ^(bool) {  // still up, the reference built since
+        flowKeyNext(run);
+    });
+}
+
+void flowFocus(FlowRunPtr run);
+void flowFocusKeys(FlowRunPtr run);
+
+// Glass through the config overlay, as the panels trial's glass1 sets it, and the panels told; then once they applied it
+// (or the wait ran out).
+void flowSetGlass(FlowRunPtr run, bool on, dispatch_block_t then) {
+    const uint64_t appliedBefore = g_settingsApplied.load(std::memory_order_relaxed);
+    configOverlay().setOn(true);
+    configOverlay().writeInt(simplaylist_config::kGlassBackground, on ? 1 : 0);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+        return g_settingsApplied.load(std::memory_order_relaxed) > appliedBefore;
+    }, ^(bool) {
+        then();
+    });
+}
+
+// U3-1 P3, mode 1: the element as drawn with the last pick's sections, light and dark with Glass off, then Glass on (the
+// window's appearance, then the config overlay; the profile's own glass_background is 1, so both are set, run17); the
+// shell launch's one, then its end. The PNG lines say what Glass was at each capture.
+void flowPngs(FlowRunPtr run) {
+    NSWindow *window = run->element.view.window;
+    NSAppearance *saved = window.appearance;
+    if (run->shell) {
+        window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        flowAfter(run, kFlowPngWaitMs, ^{
+            flowElementPng(*run, "search-shell.png");
+            window.appearance = saved;
+            flowLinks(run, "shell_link");
+        });
+        return;
+    }
+    flowSetGlass(run, false, ^{
+        window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        flowAfter(run, kFlowPngWaitMs, ^{
+            flowElementPng(*run, "search-sections-light.png");
+            window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+            flowAfter(run, kFlowPngWaitMs, ^{
+                flowElementPng(*run, "search-sections-dark.png");
+                // Glass on, still dark: so the Glass shot differs from the dark one by Glass alone.
+                flowSetGlass(run, true, ^{
+                    flowAfter(run, kFlowPngWaitMs, ^{
+                        flowElementPng(*run, "search-sections-glass.png");
+                        window.appearance = saved;
+                        configOverlay().remove(simplaylist_config::kGlassBackground);
+                        configOverlay().setOn(false);
+                        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
+                                                                            object:nil];
+                        flowAfter(run, kFlowPngWaitMs, ^{
+                            flowFocus(run);
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
+
+// U3-1 P3, mode 1: focus and the cover, on the last pick's text (M3, D5, D6), the field focused a hop before. Each move's
+// cover is read a hop later, as the element reads it.
+void flowFocus(FlowRunPtr run) {
+    JLSearchController *element = run->element;
+    if (!element.searchBar.hasFocus) [element.searchBar focusKeepingText];
+    flowAfter(run, kFlowHopMs, ^{
+        flowFocusKeys(run);
+    });
+}
+
+void flowFocusKeys(FlowRunPtr run) {
+    JLSearchController *element = run->element;
+    JLSearchResultsView *results = element.resultsView;
+    NSWindow *window = element.view.window;
+    NSString *text = [element.searchBar.text copy];
+    const bool coveredBefore = element.resultsCover;
+    const NSInteger first = flowFirstUsable(*run);
+    const bool downSent = flowDown(*run);
+    const bool downRow = downSent && first >= 0 && window.firstResponder == results.rowsView && results.selectedIndex == first;
+    flowAfter(run, kFlowHopMs, ^{
+        const bool markLocal = flowLocalMarked(*run);
+        const bool coverKept = element.resultsCover;
+        [results.rowsView keyDown:flowKeyEvent(results.rowsView, NSUpArrowFunctionKey, 126)];
+        const bool upField = element.searchBar.hasFocus && [element.searchBar.text isEqualToString:text];
+        flowTab(*run);
+        const bool downAgain = window.firstResponder == results.rowsView;
+        [results.rowsView keyDown:flowKeyEvent(results.rowsView, 0x1b, 53)];
+        const bool escField = downAgain && element.searchBar.hasFocus && [element.searchBar.text isEqualToString:text];
+        flowAfter(run, kFlowHopMs, ^{
+            const bool coverAfterKeys = element.resultsCover;
+            // Focus elsewhere: the Browser panel first responder, as a click in it makes it.
+            SimPlaylistController *panel = flowBrowserPanel(*run);
+            if (panel) [window makeFirstResponder:panel.playlistView];
+            flowAfter(run, kFlowHopMs, ^{
+                const bool uncovered = panel && flowUncovered(*run);
+                // Back to the field: the text wasn't dismissed, so the results cover again.
+                [element.searchBar focusKeepingText];
+                flowAfter(run, kFlowHopMs, ^{
+                    const bool recovered = element.resultsCover;
+                    // The field emptied, then Down: the embedded Browser, as before U3 (S34). With jl_browser=none Down
+                    // there does nothing.
+                    const bool cleared = flowClear(*run);
+                    flowDown(*run);
+                    const bool embedded = element.browserController != nil;
+                    const int emptyDown =
+                        !embedded ? -1 : (cleared && window.firstResponder == element.browserController.playlistView ? 1 : 0);
+                    const bool ok = coveredBefore && downRow && markLocal && coverKept && upField && escField &&
+                                    coverAfterKeys && uncovered && recovered && emptyDown != 0;
+                    flowStep(run, "focus", ok,
+                             formatted("covered=%d first=%ld down_row=%d mark_local=%d cover_kept=%d up_field=%d "
+                                       "esc_field=%d cover_after_keys=%d uncovered=%d recovered=%d empty_down=%d",
+                                       coveredBefore ? 1 : 0, (long)first, downRow ? 1 : 0, markLocal ? 1 : 0,
+                                       coverKept ? 1 : 0, upField ? 1 : 0, escField ? 1 : 0, coverAfterKeys ? 1 : 0,
+                                       uncovered ? 1 : 0, recovered ? 1 : 0, emptyDown));
+                    flowAfter(run, kFlowQuietMs, ^{
+                        flowCandidates(run);
+                    });
+                });
+            });
+        });
+    });
+}
+
+void flowTurnOn(FlowRunPtr run);
+
+// 3 (mode 0). Return with Browsing off: the prompt and its two buttons, nothing resolved or written.
+void flowPrompt(FlowRunPtr run) {
+    const uint64_t at = nowNs();
+    const bool returned = flowReturn(*run);
+    flowWait(run, at, kFlowBrowserWaitNs, ^bool {
+        return flowStripLast(*run) == simplaylist::kSearchBrowsingPrompt;
+    }, ^(bool shown) {
+        flowAfter(run, kFlowQuietMs, ^{
+            const FlowWrites w = flowWritesSince(*run);
+            const bool showing = [run->element probeShowing];
+            JLSearchStripView *strip = run->element.strip;
+            const bool buttons = [strip buttonTitled:@(simplaylist::kTurnOnBrowsingTitle)] != nil &&
+                                 [strip buttonTitled:@(simplaylist::kNotNowTitle)] != nil;
+            flowStep(run, "prompt", returned && shown && buttons && !showing && w.ok(),
+                     formatted("returned=%d notice=%d buttons=%d showing=%d %s", returned ? 1 : 0, shown ? 1 : 0,
+                               buttons ? 1 : 0, showing ? 1 : 0, flowWritesFields(w).c_str()));
+            if (!buttons) {
+                flowFinish(run, "ok");
+                return;
+            }
+            flowAfter(run, kFlowQuietMs, ^{
+                flowTurnOn(run);
+            });
+        });
+    });
+}
+
+void flowFork(FlowRunPtr run);
+
+// A config key's name for a record: characters outside [A-Za-z0-9._-] as '_', and every run of hex digits and dashes that
+// holds 8 or more hex digits (a GUID, whole, dashes included) as '#', so no id reaches the line.
+std::string maskedKeyName(const std::string &key) {
+    std::string shown;
+    size_t i = 0;
+    while (i < key.size()) {
+        size_t j = i, hexDigits = 0;
+        while (j < key.size() && (std::isxdigit((unsigned char)key[j]) || key[j] == '-')) {
+            if (key[j] != '-') ++hexDigits;
+            ++j;
+        }
+        if (j > i) {
+            shown += hexDigits >= 8 ? std::string("#") : key.substr(i, j - i);
+            i = j;
+            continue;
+        }
+        const char ch = key[i++];
+        shown += (std::isalnum((unsigned char)ch) || ch == '.' || ch == '_') ? ch : '_';
+    }
+    return shown;
+}
+
+// 4 (mode 0). [Turn On Browsing] (U2-2, design 4.2 and the U2 exit's mode 0 rows): of the config writes from the click
+// until the Show settles, the switch is the one setting, written once; the router's owner keys for the Browser it makes
+// (jl.browsing.owner.browser and .copies, D211) are its own record, and a panel's view state for the playlist it now shows
+// (scroll_anchor.*) is no setting: both counted apart (D512); anything else fails the step. The switch reads 1 in the store
+// and the old key is as it was; the router applying
+// it made the embedded Browser's playlist (D211) and the same Return went on into it, a search; Now Playing waits for the
+// first Play (the fork step, np_made). Only counts and flags reach the line.
+void flowTurnOn(FlowRunPtr run) {
+    const std::optional<int64_t> storedBefore = welcomeRealInt(jl_router::kModeKey);
+    const std::optional<int64_t> legacyBefore = welcomeRealInt(kLegacyModeKey);
+    const bool browserBefore = rolePlaylist(jl_router::Role::Browser) != SIZE_MAX;
+    const bool npBefore = rolePlaylist(jl_router::Role::NowPlaying) != SIZE_MAX;
+    const size_t playlistsBefore = playlist_manager::get()->get_playlist_count();
+    NSButton *button = [run->element.strip buttonTitled:@(simplaylist::kTurnOnBrowsingTitle)];
+    if (!button) {
+        flowStep(run, "turn_on", false, "why=no_button");
+        flowFinish(run, "ok");
+        return;
+    }
+    clearConfigWriteKeys();
+    g_recordConfigWrites.store(true, std::memory_order_relaxed);
+    const uint64_t at = nowNs();
+    [button performClick:nil];
+    flowWait(run, at, kFlowShowWaitNs, ^bool {
+        const size_t browser = rolePlaylist(jl_router::Role::Browser);
+        if (!simplaylist::browsingOn() || browser == SIZE_MAX || [run->element probeShowing]) return false;
+        const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+        return origin && origin->kind == "search";
+    }, ^(bool shown) {
+        flowAfter(run, kFlowQuietMs, ^{
+            g_recordConfigWrites.store(false, std::memory_order_relaxed);
+            const std::string keys = configWriteKeysText();
+            size_t switchWrites = 0, ownerWrites = 0, viewWrites = 0, otherWrites = 0;
+            std::string otherKeys;  // the others' names, for the record, any id masked (maskedKeyName)
+            if (keys != "-") {
+                size_t from = 0;
+                while (from <= keys.size()) {
+                    const size_t comma = std::min(keys.find(',', from), keys.size());
+                    const std::string key = keys.substr(from, comma - from);
+                    if (key == jl_router::kModeKey) {
+                        ++switchWrites;
+                    } else if (key == jl_router::kOwnerBrowserKey || key == jl_router::kOwnerCopiesKey) {
+                        ++ownerWrites;
+                    } else if (key.rfind("scroll_anchor.", 0) == 0) {
+                        ++viewWrites;
+                    } else {
+                        ++otherWrites;
+                        const std::string shown = maskedKeyName(key);
+                        if (otherKeys.find(shown) == std::string::npos) otherKeys += (otherKeys.empty() ? "" : ";") + shown;
+                    }
+                    from = comma + 1;
+                }
+            }
+            const bool onlySwitch = switchWrites == 1 && otherWrites == 0;
+            const std::optional<int64_t> stored = welcomeRealInt(jl_router::kModeKey);
+            const std::optional<int64_t> legacy = welcomeRealInt(kLegacyModeKey);
+            const size_t browser = rolePlaylist(jl_router::Role::Browser);
+            const bool npNow = rolePlaylist(jl_router::Role::NowPlaying) != SIZE_MAX;
+            const size_t count = browser == SIZE_MAX ? 0 : playlist_manager::get()->playlist_get_item_count(browser);
+            const size_t playlists = playlist_manager::get()->get_playlist_count();
+            const bool ok = shown && onlySwitch && !storedBefore && stored == 1 && legacy == legacyBefore && !browserBefore &&
+                            browser != SIZE_MAX && count > 0 && !npBefore && !npNow && playlists == playlistsBefore + 1 &&
+                            !routerPlaying() && g_guardStops == 0;
+            flowStep(run, "turn_on", ok,
+                     formatted("shown=%d only_switch=%d writes=%zu switch_writes=%zu owner_writes=%zu view_writes=%zu "
+                               "other_writes=%zu "
+                               "other_keys=%s stored_before=%s stored=%s legacy_before=%s legacy=%s "
+                               "browser_before=%d browser_made=%d count=%zu np_before=%d np_now=%d playlists_before=%zu "
+                               "playlists=%zu",
+                               shown ? 1 : 0, onlySwitch ? 1 : 0,
+                               switchWrites + ownerWrites + viewWrites + otherWrites, switchWrites, ownerWrites, viewWrites,
+                               otherWrites,
+                               otherKeys.empty() ? "-" : otherKeys.c_str(), welcomeIntText(storedBefore).c_str(), welcomeIntText(stored).c_str(),
+                               welcomeIntText(legacyBefore).c_str(), welcomeIntText(legacy).c_str(), browserBefore ? 1 : 0,
+                               browser != SIZE_MAX ? 1 : 0, count, npBefore ? 1 : 0, npNow ? 1 : 0, playlistsBefore,
+                               playlists));
+            if (browser == SIZE_MAX) {
+                flowFinish(run, "ok");
+                return;
+            }
+            flowAfter(run, kBetweenTrialsMs, ^{
+                flowFork(run);
+            });
+        });
+    });
+}
+
+// 3 (mode 1). The Shows' candidates: each pick's first characters, counted on the reference, distinct texts only.
+void flowCandidateNext(FlowRunPtr run) {
+    if (run->candidateAt >= run->candidates.size()) {
+        std::vector<size_t> hits;
+        for (const auto &c : run->candidates) hits.push_back(c.hits);
+        const size_t a = spl_probe::flowNearest(hits, spl_probe::kFlowTarget);
+        const size_t b = a == SIZE_MAX ? SIZE_MAX : spl_probe::flowNearest(hits, spl_probe::kFlowTarget, {a});
+        const size_t c = spl_probe::flowNearest(hits, spl_probe::kFlowTargetLarge, {a, b});
+        const size_t d = spl_probe::flowLargest(hits);
+        auto hitsOf = [&](size_t at) { return at == SIZE_MAX ? std::string("-") : std::to_string(hits[at]); };
+        note("search_flow_candidates", "index=%lu candidates=%zu a_hits=%s b_hits=%s large_hits=%s largest_hits=%s",
+             (unsigned long)run->index, run->candidates.size(), hitsOf(a).c_str(), hitsOf(b).c_str(), hitsOf(c).c_str(),
+             hitsOf(d).c_str());
+        if (a == SIZE_MAX || b == SIZE_MAX) {
+            flowStep(run, "show", false, "why=no_candidates");
+            flowFinish(run, "ok");
+            return;
+        }
+        for (size_t i = 0; i < spl_probe::kFlowPairShows; i++) run->plan.push_back(i % 2 == 0 ? a : b);
+        if (c != SIZE_MAX) run->plan.push_back(c);
+        if (d != SIZE_MAX && d != c && d != a && d != b) run->plan.push_back(d);
+        run->showAt = 0;
+        flowShowNext(run);
+        return;
+    }
+    const size_t at = run->candidateAt++;
+    flowRefHits(run, run->candidates[at].text, run->candidates[at].pick, ^(std::optional<size_t> hits) {
+        run->candidates[at].hits = hits.value_or(0);
+        flowCandidateNext(run);
+    });
+}
+
+void flowCandidates(FlowRunPtr run) {
+    std::set<std::string> seen;
+    for (size_t p = 0; p < run->prefixes.size(); p++) {
+        for (size_t k = 0; k < run->prefixes[p].size() && k < spl_probe::kFlowCandidatePrefix; k++) {
+            const std::string &text = run->prefixes[p][k];
+            if (!seen.insert(LocalQuery::normalize(text)).second) continue;
+            FlowCandidate candidate;
+            candidate.text = text;
+            candidate.pick = (long)p;
+            run->candidates.push_back(std::move(candidate));
+        }
+    }
+    run->candidateAt = 0;
+    flowCandidateNext(run);
+}
+
+void flowUndo(FlowRunPtr run);
+void flowNoMatch(FlowRunPtr run);
+void flowVerbs(FlowRunPtr run);
+void flowRowDrag(FlowRunPtr run);
+
+// 4. One Show: the text put in at once, Local settled on it, then Return, and the Browser read once the element's
+// resolve has ended and the Browser has drawn.
+void flowShowNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->showAt >= run->plan.size()) {
+            flowStep(run, "show", run->showsOk == run->plan.size(),
+                     formatted("shows=%zu shows_ok=%u", run->plan.size(), run->showsOk));
+            flowNoMatch(run);
+            return;
+        }
+        // Taken before the text goes in: with the own engine the host can start Local's search inside setText.
+        const uint64_t typedNs = nowNs();
+        if (!flowClear(*run) || !flowType(*run, run->candidates[run->plan[run->showAt]].text)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+            return flowLocalSettled(typedNs);
+        }, ^(bool settled) {
+            flowAfter(run, kFlowHopMs, ^{
+                const FlowCandidate shown = run->candidates[run->plan[run->showAt]];
+                const size_t browserBefore = rolePlaylist(jl_router::Role::Browser);
+                const uint64_t returnNs = nowNs();
+                const bool returned = flowReturn(*run);
+                flowWait(run, returnNs, kFlowShowWaitNs, ^bool {
+                    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+                    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+                    return ![run->element probeShowing] && origin && origin->gen != run->lastGen;
+                }, ^(bool came) {
+                    const uint64_t cameNs = nowNs();
+                    flowAfter(run, kFlowQuietMs, ^{
+                        auto manager = playlist_manager::get();
+                        const size_t browser = rolePlaylist(jl_router::Role::Browser);
+                        const RouterList after = routerList(browser);
+                        const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+                        // Every hit: no cap since W18b (D455).
+                        const bool countOk = after.found && after.count == shown.hits;
+                        const bool kindOk = origin && origin->kind == "search";
+                        const bool labelOk = origin && origin->label == LocalQuery::searchLabel(shown.text);
+                        const bool genOk = origin && origin->gen != 0 && origin->gen != run->lastGen;
+                        const bool holds = routerHolds(origin, after);
+                        // The strip's usual line after a Show, Local's.
+                        const std::string notice = flowStripLast(*run);
+                        const bool stripOk = notice.rfind("Local", 0) == 0;
+                        SimPlaylistController *panel = flowBrowserPanel(*run);
+                        const bool embedded = run->element.browserController != nil;
+                        NSWindow *window = panel.playlistView.window;
+                        const bool responder = !embedded || (window && window.firstResponder == panel.playlistView);
+                        const bool focus = browser != SIZE_MAX && after.count > 0 && manager->playlist_get_focus_item(browser) == 0;
+                        const bool warm = run->showAt >= spl_probe::kFlowWarmShows;
+                        const bool pair = run->showAt < spl_probe::kFlowPairShows;
+                        const bool ok = returned && settled && came && countOk && kindOk && labelOk && genOk && holds && stripOk &&
+                                        responder && (!embedded || focus) && browser == browserBefore;
+                        const bool uncovered = flowUncovered(*run);  // U3-1 P3 (D6), its own check
+                        noteAt("search_flow_return", returnNs,
+                               "index=%lu show=%zu hits=%zu pair=%d warm=%d resolve_ms=%.1f", (unsigned long)run->index,
+                               run->showAt, shown.hits, pair ? 1 : 0, warm ? 1 : 0, (double)(cameNs - returnNs) / 1e6);
+                        note("search_flow_show",
+                             "index=%lu show=%zu ok=%d hits=%zu count=%zu count_ok=%d kind_ok=%d label_ok=%d gen_ok=%d holds=%d "
+                             "strip_ok=%d embedded=%d responder=%d focus=%d same_browser=%d settled=%d came=%d qlen=%zu "
+                             "uncovered=%d",
+                             (unsigned long)run->index, run->showAt, ok ? 1 : 0, shown.hits, after.count, countOk ? 1 : 0,
+                             kindOk ? 1 : 0, labelOk ? 1 : 0, genOk ? 1 : 0, holds ? 1 : 0, stripOk ? 1 : 0,
+                             embedded ? 1 : 0, responder ? 1 : 0, focus ? 1 : 0, browser == browserBefore ? 1 : 0,
+                             settled ? 1 : 0, came ? 1 : 0, spl_probe::searchTextLength(shown.text), uncovered ? 1 : 0);
+                        if (ok) run->showsOk++;
+                        if (origin) run->lastGen = origin->gen;
+                        run->previousShow = run->lastShow;
+                        run->lastShow = after;
+                        run->showAt++;
+                        flowShowNext(run);
+                    });
+                });
+            });
+        });
+    });
+}
+
+void flowEmpty(FlowRunPtr run);
+
+// U3-1 P3 (D6): a text with no hits, Local settled on it, Return: the strip's no-matches notice, and nothing covers. Writes
+// nothing, so Cmd+Z's step after still sees the Shows.
+void flowNoMatch(FlowRunPtr run) {
+    const uint64_t typedNs = nowNs();
+    if (!flowClear(*run) || !flowType(*run, kFlowNoMatchText)) {
+        flowFinish(run, "no_field");
+        return;
+    }
+    flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+        return flowLocalSettled(typedNs);
+    }, ^(bool settled) {
+        flowAfter(run, kFlowHopMs, ^{
+            const bool coveredBefore = run->element.resultsCover;
+            const uint64_t returnNs = nowNs();
+            const bool returned = flowReturn(*run);
+            flowWait(run, returnNs, kFlowBrowserWaitNs, ^bool {
+                return flowStripLast(*run).rfind("No matches", 0) == 0;
+            }, ^(bool notice) {
+                flowAfter(run, kFlowHopMs, ^{
+                    const bool uncovered = flowUncovered(*run);
+                    flowStep(run, "nomatch", returned && settled && notice && uncovered,
+                             formatted("returned=%d settled=%d notice=%d covered_before=%d uncovered=%d qlen=%zu",
+                                       returned ? 1 : 0, settled ? 1 : 0, notice ? 1 : 0, coveredBefore ? 1 : 0,
+                                       uncovered ? 1 : 0, spl_probe::searchTextLength(kFlowNoMatchText)));
+                    flowUndo(run);
+                });
+            });
+        });
+    });
+}
+
+// 5. Cmd+Z in the Browser panel: the Show before the last; Cmd+Shift+Z: the last.
+void flowUndo(FlowRunPtr run) {
+    SimPlaylistController *panel = flowBrowserPanel(*run);
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    if (!panel || browser == SIZE_MAX || !run->previousShow.found) {
+        flowStep(run, "undo", false, formatted("why=%s", !panel ? "no_panel" : browser == SIZE_MAX ? "no_browser" : "one_show"));
+        flowVerbs(run);
+        return;
+    }
+    const bool keyUndo = routerUndoKey(*run->router, panel.playlistView, false);
+    const RouterList afterUndo = routerList(browser);
+    const bool back = sameList(afterUndo, run->previousShow);
+    const bool keyRedo = routerUndoKey(*run->router, panel.playlistView, true);
+    const RouterList afterRedo = routerList(browser);
+    const bool again = sameList(afterRedo, run->lastShow);
+    routerRestoreResponder(*run->router);
+    flowStep(run, "undo", keyUndo && back && keyRedo && again,
+             formatted("key_undo=%d back_one_show=%d key_redo=%d redo_last=%d", keyUndo ? 1 : 0, back ? 1 : 0,
+                       keyRedo ? 1 : 0, again ? 1 : 0));
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowVerbs(run);
+    });
+}
+
+// --- U3-1 P4's row verbs (design 3.3, Core/SearchRowVerbs.h) ---
+//
+// verbs     mode 1, after Cmd+Z's step: one "# search_flow_verb" line a verb, each on one of Local's rows in the results
+//           as the element shows them: the row selected and its key sent to the rows view's keyDown:, as a key press
+//           reaches it. Before each, the last Show's text typed again (the field cleared first, so no Return's dismissal
+//           holds) and Local settled on it. Return and Shift+Return on track row 1 play the held track rows from it (the
+//           recorder's start at Now Playing's row 1, nothing playing); Option+Return on track row 0 shows the held tracks;
+//           Return and Option+Return on album row 0 and Return on artist row 0 show the container (its count the
+//           reference's own scan for the row's key, Local's script); Q on track row 0 queues it; Show all shows every hit.
+//           Each Show also: the Browser panel shows it, the results uncover, one undo point. Show all goes last, so the
+//           Browser then holds the last Show's hits, as the find step wants them
+// verb_off  mode 0, before the prompt step: Return on Local's first track row shows Browsing's prompt and writes nothing;
+//           [Not Now] then clears it
+// Only counts, times, flags and the result item's place reach the lines: never a row's text or id.
+
+enum class FlowVerbThen { Play, Show, Queue };
+
+struct FlowVerb {
+    const char *name;
+    const char *section;  // the row's section; nullptr for Show all
+    NSInteger row;        // its place in the section
+    unichar key;
+    unsigned short keyCode;
+    NSEventModifierFlags flags;
+    FlowVerbThen then;
+    const char *container;  // a container Show's kind word, "album" or "artist"; nullptr otherwise
+};
+
+const FlowVerb kFlowVerbs[] = {
+    {"return_track", "Tracks", 1, '\r', 36, 0, FlowVerbThen::Play, nullptr},
+    {"shift_return_track", "Tracks", 1, '\r', 36, NSEventModifierFlagShift, FlowVerbThen::Play, nullptr},
+    {"option_return_track", "Tracks", 0, '\r', 36, NSEventModifierFlagOption, FlowVerbThen::Show, nullptr},
+    {"return_album", "Albums", 0, '\r', 36, 0, FlowVerbThen::Show, "album"},
+    {"option_return_album", "Albums", 0, '\r', 36, NSEventModifierFlagOption, FlowVerbThen::Show, "album"},
+    {"return_artist", "Artists", 0, '\r', 36, 0, FlowVerbThen::Show, "artist"},
+    {"q_track", "Tracks", 0, 'q', 12, 0, FlowVerbThen::Queue, nullptr},
+    {"show_all", nullptr, 0, '\r', 36, 0, FlowVerbThen::Show, nullptr},
+};
+constexpr size_t kFlowVerbCount = sizeof(kFlowVerbs) / sizeof(kFlowVerbs[0]);
+const FlowVerb kFlowVerbOff = {"return_track", "Tracks", 0, '\r', 36, 0, FlowVerbThen::Play, nullptr};
+
+// The result item a verb acts on, as the element shows it now: Local's (the header named Local's source; with one source
+// there are no headers, and Local is the first source), usable, its section's row'th row, or its Show all. -1 for none.
+NSInteger flowVerbItem(const FlowRun &run, const FlowVerb &verb) {
+    NSArray<JLSearchResultItem *> *items = run.element.resultsView.items;
+    NSInteger local = 0;
+    for (JLSearchResultItem *item in items) {
+        if (item.type == JLSearchResultItemSourceHeader) {
+            local = [item.title isEqualToString:@"Local"] ? item.source : -1;
+            if (local >= 0) break;
+        }
+    }
+    if (local < 0) return -1;
+    NSInteger seen = 0;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        JLSearchResultItem *item = items[i];
+        if (item.source != local || !item.usable) continue;
+        if (!verb.section) {
+            if (item.type == JLSearchResultItemShowAll) return (NSInteger)i;
+            continue;
+        }
+        if (item.type != JLSearchResultItemRow || ![item.section isEqualToString:@(verb.section)]) continue;
+        if (seen++ == verb.row) return (NSInteger)i;
+    }
+    return -1;
+}
+
+NSEvent *flowVerbKey(NSView *view, const FlowVerb &verb) {
+    NSString *characters = [NSString stringWithCharacters:&verb.key length:1];
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown
+                            location:NSZeroPoint
+                       modifierFlags:verb.flags
+                           timestamp:NSProcessInfo.processInfo.systemUptime
+                        windowNumber:view.window.windowNumber
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters
+                           isARepeat:NO
+                             keyCode:verb.keyCode];
+}
+
+// The verb's key on the item, selected first.
+bool flowVerbPress(const FlowRun &run, NSInteger index, const FlowVerb &verb) {
+    JLSearchResultsView *results = run.element.resultsView;
+    results.selectedIndex = index;
+    if (results.selectedIndex != index) return false;
+    [results.rowsView keyDown:flowVerbKey(results.rowsView, verb)];
+    return true;
+}
+
+// A track's id as Local gives its rows: the path, "#<subsong>" after it for a subsong.
+std::string flowTrackId(const metadb_handle_ptr &track) {
+    if (!track.is_valid()) return std::string();
+    const playable_location &location = track->get_location();
+    std::string id = location.get_path() ? location.get_path() : "";
+    if (location.get_subsong()) id += "#" + std::to_string(location.get_subsong());
+    return id;
+}
+
+// The reference corpus's tracks whose album or artist key, by Local's script, is the row's id: what its container's Show
+// must hold. On the reference's worker; none if the script didn't compile or the scan stopped.
+void flowContainerCount(FlowRunPtr run, bool album, std::string id, void (^then)(std::optional<size_t>)) {
+    titleformat_object::ptr script = run->groupScript;
+    auto count = std::make_shared<std::optional<size_t>>();
+    searchWork(run->ref, ^(SearchRun &r) {
+        if (script.is_empty()) return;
+        size_t n = 0;
+        pfc::string8 formatted;
+        for (size_t i = 0; i < r.unionList.get_count(); i++) {
+            if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+            formatted.reset();
+            r.unionList[i]->format_title(nullptr, formatted, script, nullptr);
+            const LocalGroups::Fields fields = LocalGroups::split(std::string_view(formatted.c_str(), formatted.length()));
+            if (album ? LocalGroups::albumKey(fields) == id : LocalGroups::artistKey(fields) == id) n++;
+        }
+        *count = n;
+    }, ^{
+        flowGuard(run, ^{
+            then(*count);
+        });
+    });
+}
+
+// After a verb's Show: Cmd+Z in the Browser panel gives the list before it, Cmd+Shift+Z the Show again (one undo point).
+std::pair<bool, std::string> flowVerbUndo(FlowRun &run, const RouterList &before, const RouterList &after) {
+    SimPlaylistController *panel = flowBrowserPanel(run);
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    if (!panel || browser == SIZE_MAX) return {false, "undo=0 redo=0"};
+    const bool keyUndo = routerUndoKey(*run.router, panel.playlistView, false);
+    const bool back = sameList(routerList(browser), before);
+    const bool keyRedo = routerUndoKey(*run.router, panel.playlistView, true);
+    const bool again = sameList(routerList(browser), after);
+    routerRestoreResponder(*run.router);
+    return {keyUndo && back && keyRedo && again, formatted("undo=%d redo=%d", keyUndo && back ? 1 : 0, keyRedo && again ? 1 : 0)};
+}
+
+void flowVerbNext(FlowRunPtr run);
+
+void flowVerbLine(FlowRunPtr run, const FlowVerb &verb, bool ok, NSInteger item, bool settled, const std::string &fields) {
+    note("search_flow_verb", "index=%lu verb=%s ok=%d item=%ld settled=%d playing=%d guard_stops=%u %s",
+         (unsigned long)run->index, verb.name, ok ? 1 : 0, (long)item, settled ? 1 : 0, routerPlaying() ? 1 : 0,
+         g_guardStops, fields.c_str());
+    if (ok) run->verbsOk++;
+    run->verbAt++;
+    flowAfter(run, kFlowQuietMs, ^{
+        flowVerbNext(run);
+    });
+}
+
+// A Play's outcome: the recorder's start at Now Playing's row, Now Playing the held track rows as a search with the typed
+// text's label, the start's track the row's, the results still covering, nothing playing.
+std::string flowVerbPlayed(FlowRun &run, const FlowVerb &verb, const simplaylist::RouterProbeCounts &at, const std::string &rowId,
+                           std::optional<size_t> want, const std::string &text, bool *ok) {
+    RouterRun &router = *run.router;
+    const size_t nowPlaying = rolePlaylist(jl_router::Role::NowPlaying);
+    if (nowPlaying != SIZE_MAX) {
+        router.nowPlaying = playlist_manager_v5::get()->playlist_get_guid(nowPlaying);
+        router.haveNowPlaying = true;
+    }
+    const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+    const std::string start = routerStartText(router, counts);
+    const unsigned starts = counts.starts - at.starts;
+    const unsigned plays = counts.foundPlays - at.foundPlays;
+    const unsigned lock = counts.lockReached - at.lockReached;
+    const RouterList np = routerList(nowPlaying);
+    const std::optional<jl_router::Origin> origin = routerOrigin(nowPlaying);
+    const bool startOk = start == formatted("nowplaying:%ld", (long)verb.row);
+    const bool countOk = want && *want > 0 && np.found && np.count == *want;
+    const bool kindOk = origin && origin->kind == "search";
+    const bool labelOk = origin && origin->label == LocalQuery::searchLabel(text);
+    const bool entityOk = origin && origin->entity == simplaylist::search::localSourceGuidText();
+    const bool viaOk = origin && origin->via.empty();
+    metadb_handle_ptr track;
+    const bool itemOk = nowPlaying != SIZE_MAX && counts.lastStartItem != SIZE_MAX &&
+                        playlist_manager::get()->playlist_get_item_handle(track, nowPlaying, counts.lastStartItem) &&
+                        flowTrackId(track) == rowId;
+    const bool coverKept = run.element.resultsCover;
+    *ok = starts == 1 && plays == 1 && lock == 0 && counts.lastForkResult == (int)jl_router::Result::Done && startOk && countOk &&
+          kindOk && labelOk && entityOk && viaOk && itemOk && coverKept && !routerPlaying() && g_guardStops == 0;
+    return formatted("start=%s start_ok=%d starts_delta=%u plays_delta=%u lock_reached=%u result=%d fork_us=%llu count=%zu "
+                     "want=%s count_ok=%d kind_ok=%d label_ok=%d entity_ok=%d via_ok=%d item_ok=%d cover_kept=%d",
+                     start.c_str(), startOk ? 1 : 0, starts, plays, lock, counts.lastForkResult,
+                     (unsigned long long)(counts.lastForkNs / NSEC_PER_USEC), np.count,
+                     want ? std::to_string(*want).c_str() : "-", countOk ? 1 : 0, kindOk ? 1 : 0, labelOk ? 1 : 0,
+                     entityOk ? 1 : 0, viaOk ? 1 : 0, itemOk ? 1 : 0, coverKept ? 1 : 0);
+}
+
+// A Queue's outcome: the queue (flushed before) holds the row's track alone, by handle; the results still cover.
+std::string flowVerbQueued(FlowRun &run, const simplaylist::RouterProbeCounts &at, const std::string &rowId, bool *ok) {
+    auto manager = playlist_manager::get();
+    pfc::list_t<t_playback_queue_item> queue;
+    manager->queue_get_contents(queue);
+    const unsigned queues = simplaylist::routerProbeCounts().foundQueues - at.foundQueues;
+    const bool itemOk = queue.get_count() == 1 && flowTrackId(queue[0].m_handle) == rowId;
+    const bool coverKept = run.element.resultsCover;
+    *ok = queues == 1 && itemOk && coverKept && !routerPlaying() && g_guardStops == 0;
+    return formatted("queued=%zu queues_delta=%u item_ok=%d cover_kept=%d", queue.get_count(), queues, itemOk ? 1 : 0,
+                     coverKept ? 1 : 0);
+}
+
+// The verb on the item once found (and for a container, counted): pressed, its outcome awaited, then checked a quiet
+// moment later.
+void flowVerbAct(FlowRunPtr run, FlowVerb verb, NSInteger index, std::string rowId, std::string title,
+                 std::optional<size_t> want, bool settled) {
+    flowGuard(run, ^{
+        JLSearchController *element = run->element;
+        auto manager = playlist_manager::get();
+        if (verb.then == FlowVerbThen::Queue) manager->queue_flush();
+        const std::string text = run->candidates[run->plan.back()].text;
+        const size_t browser = rolePlaylist(jl_router::Role::Browser);
+        const RouterList before = routerList(browser);
+        const std::optional<jl_router::Origin> originBefore = routerOrigin(browser);
+        const uint64_t genBefore = originBefore ? originBefore->gen : 0;
+        const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+        const size_t containersBefore = simplaylist::search::localSearchStats().containerResolves;
+        // The same row at the same place as when it was found (a container's count ran meanwhile).
+        const bool same = rowId == std::string([element probeRowIdAt:index].UTF8String ?: "");
+        const uint64_t actNs = nowNs();
+        const bool pressed = same && flowVerbPress(*run, index, verb);
+        flowWait(run, actNs, kFlowShowWaitNs, ^bool {
+            if (!pressed) return true;
+            if ([element probeShowing]) return false;
+            const simplaylist::RouterProbeCounts now = simplaylist::routerProbeCounts();
+            switch (verb.then) {
+                case FlowVerbThen::Play: return now.foundPlays != at.foundPlays;
+                case FlowVerbThen::Queue: return now.foundQueues != at.foundQueues;
+                case FlowVerbThen::Show: {
+                    const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+                    return origin && origin->gen != genBefore;
+                }
+            }
+            return true;
+        }, ^(bool came) {
+            const double resolveMs = (double)(nowNs() - actNs) / 1e6;
+            flowAfter(run, kFlowQuietMs, ^{
+                const std::string head = formatted("pressed=%d came=%d resolve_ms=%.2f", pressed ? 1 : 0, pressed && came ? 1 : 0,
+                                                   resolveMs);
+                bool ok = false;
+                if (verb.then == FlowVerbThen::Play) {
+                    const std::string fields = flowVerbPlayed(*run, verb, at, rowId, want, text, &ok);
+                    flowVerbLine(run, verb, ok && pressed && came, index, settled, head + " " + fields);
+                    return;
+                }
+                if (verb.then == FlowVerbThen::Queue) {
+                    const std::string fields = flowVerbQueued(*run, at, rowId, &ok);
+                    manager->queue_flush();
+                    flowVerbLine(run, verb, ok && pressed && came, index, settled, head + " " + fields);
+                    return;
+                }
+                // A Show: the Browser holds want tracks as a search, labelled with the typed text (a container's with
+                // its title), its entity Local's GUID (a container's with "/<kind>/<id>"), a new generation; the panel
+                // that shows the Browser shows it; the results uncovered and, with the embedded Browser, it first
+                // responder at its first item; one undo point.
+                const size_t browserNow = rolePlaylist(jl_router::Role::Browser);
+                const RouterList after = routerList(browserNow);
+                const std::optional<jl_router::Origin> origin = routerOrigin(browserNow);
+                const std::string wantLabel = verb.container ? title : LocalQuery::searchLabel(text);
+                std::string wantEntity = simplaylist::search::localSourceGuidText();
+                if (verb.container) wantEntity += std::string("/") + verb.container + "/" + rowId;
+                const bool countOk = want && *want > 0 && after.found && after.count == *want;
+                const bool kindOk = origin && origin->kind == "search";
+                const bool labelOk = origin && origin->label == wantLabel;
+                const bool entityOk = origin && origin->entity == wantEntity;
+                const bool genOk = origin && origin->gen != 0 && origin->gen != genBefore;
+                const bool holds = routerHolds(origin, after);
+                SimPlaylistController *panel = flowBrowserPanel(*run);
+                const bool panelOk = panel && panel.playlistView.itemCount == (NSInteger)after.count;
+                const bool uncovered = flowUncovered(*run);
+                const bool embedded = element.browserController != nil;
+                NSWindow *window = panel.playlistView.window;
+                const bool responder = !embedded || (window && window.firstResponder == panel.playlistView);
+                const bool focus = !embedded || (browserNow != SIZE_MAX && after.count > 0 &&
+                                                 manager->playlist_get_focus_item(browserNow) == 0);
+                // Option+Return on track row 0: the Browser's first track is the row's.
+                metadb_handle_ptr first;
+                const bool itemOk = verb.then != FlowVerbThen::Show || verb.container || !verb.section ||
+                                    (browserNow != SIZE_MAX && manager->playlist_get_item_handle(first, browserNow, 0) &&
+                                     flowTrackId(first) == rowId);
+                const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+                const size_t containers = stats.containerResolves - containersBefore;
+                const bool containerOk = !verb.container || containers == 1;
+                const auto [undoOk, undoFields] = flowVerbUndo(*run, before, after);
+                ok = pressed && came && countOk && kindOk && labelOk && entityOk && genOk && holds && panelOk && uncovered &&
+                     responder && focus && itemOk && containerOk && undoOk && !routerPlaying() && g_guardStops == 0;
+                flowVerbLine(run, verb, ok, index, settled,
+                             head + formatted(" count=%zu want=%s count_ok=%d kind_ok=%d label_ok=%d entity_ok=%d gen_ok=%d "
+                                              "holds=%d panel_ok=%d uncovered=%d embedded=%d responder=%d focus=%d item_ok=%d "
+                                              "container=%s container_resolves=%zu container_ms=%s %s",
+                                              after.count, want ? std::to_string(*want).c_str() : "-", countOk ? 1 : 0,
+                                              kindOk ? 1 : 0, labelOk ? 1 : 0, entityOk ? 1 : 0, genOk ? 1 : 0,
+                                              holds ? 1 : 0, panelOk ? 1 : 0, uncovered ? 1 : 0, embedded ? 1 : 0,
+                                              responder ? 1 : 0, focus ? 1 : 0, itemOk ? 1 : 0,
+                                              verb.container ? verb.container : "-", containers,
+                                              verb.container ? formatted("%.2f", stats.lastContainerResolveMs).c_str() : "-",
+                                              undoFields.c_str()));
+            });
+        });
+    });
+}
+
+// The verb's row, once the element shows it: its id and held rows read, a container's tracks counted on the reference.
+void flowVerbRow(FlowRunPtr run, FlowVerb verb, bool settled) {
+    JLSearchController *element = run->element;
+    const NSInteger index = flowVerbItem(*run, verb);
+    if (index < 0) {
+        flowVerbLine(run, verb, false, -1, settled, "why=no_row");
+        return;
+    }
+    const std::string rowId = [element probeRowIdAt:index].UTF8String ?: "";
+    const std::string title = element.resultsView.items[(NSUInteger)index].title.UTF8String ?: "";
+    if (verb.container) {
+        flowContainerCount(run, std::strcmp(verb.container, "album") == 0, rowId, ^(std::optional<size_t> want) {
+            flowVerbAct(run, verb, index, rowId, title, want, settled);
+        });
+        return;
+    }
+    std::optional<size_t> want;
+    if (!verb.section) {
+        want = run->candidates[run->plan.back()].hits;  // Show all: every hit, as Return's Show
+    } else if (verb.then == FlowVerbThen::Queue) {
+        want = 1;
+    } else {
+        const NSInteger held = [element probeHeldRowsAt:index];  // a track's Play or Show: the held track rows
+        if (held > 0) want = (size_t)held;
+    }
+    flowVerbAct(run, verb, index, rowId, title, want, settled);
+}
+
+void flowVerbNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->verbAt >= kFlowVerbCount) {
+            flowStep(run, "verbs", run->verbsOk == kFlowVerbCount,
+                     formatted("verbs=%zu verbs_ok=%u", kFlowVerbCount, run->verbsOk));
+            flowAfter(run, kBetweenTrialsMs, ^{
+                flowRowDrag(run);
+            });
+            return;
+        }
+        const FlowVerb verb = kFlowVerbs[run->verbAt];
+        const uint64_t typedNs = nowNs();
+        if (!flowClear(*run) || !flowType(*run, run->candidates[run->plan.back()].text)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+            return flowLocalSettled(typedNs);
+        }, ^(bool settled) {
+            // The row once the results show it: Local's albums and artists come a hop after its tracks.
+            flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+                return run->element.resultsCover && flowVerbItem(*run, verb) >= 0;
+            }, ^(bool) {
+                flowAfter(run, kFlowHopMs, ^{
+                    flowVerbRow(run, verb, settled);
+                });
+            });
+        });
+    });
+}
+
+// --- U3-1 P5's row drag (design 3.3, D26) ---
+//
+// row_drag  mode 1, after the verbs: the last Show's text typed again and Local settled, as before a verb. Local's track
+//           row 0's dragging item (-[JLSearchResultsView draggingItemAtIndex:], what a drag of the row starts with)
+//           written to a pasteboard of its own and read back: jl_pb::readEntities gives one location, the row's, with its
+//           subsong; the entity's src is Local's GUID; public.file-url is there and names the track's file (the host's
+//           native path for the location; a promise is read as a drop would read it); the plain text, when there is
+//           any, is the location (NSURL writes none for a file URL: text=-); the drag's mask Copy in both contexts. Then
+//           Local's album row 0: no dragging item. Only flags and the item's kind reach the line: never a location.
+//           K4, a second dragging item of the row on a pasteboard of its own, read as Playlist Organizer's drop reads one:
+//           public.file-url among the types before any read (types_file_url), then the FileURLsOnly read: how many name a
+//           file (urls_only) and whether the first is the host's native path (url_same). Beside them, reported alone:
+//           whether the drag carries the host's stats of the file (stats_known), and whether the native path goes
+//           through a symlink (via_link).
+
+const FlowVerb kFlowDragTrack = {"row_drag", "Tracks", 0, 0, 0, 0, FlowVerbThen::Show, nullptr};
+const FlowVerb kFlowDragAlbum = {"row_drag", "Albums", 0, 0, 0, 0, FlowVerbThen::Show, "album"};
+// S43's Back (flowBrowserBack): the row whose Show it goes back from, Local's first track's, and its key.
+const FlowVerb kFlowBackRow = {"browser_back", "Tracks", 0, '\r', 36, NSEventModifierFlagOption, FlowVerbThen::Show, nullptr};
+
+// The host's native path for a location, as the drag's promise asks for it at its read; empty for none.
+std::string flowNativePath(NSString *location) {
+    if (location.length == 0) return std::string();
+    pfc::string8 native;
+    try {
+        if (!filesystem::g_get_native_path(location.UTF8String, native)) return std::string();
+    } catch (...) {
+        return std::string();
+    }
+    return native.c_str();
+}
+
+// Whether an absolute path goes through a symlink, the file itself counted.
+bool flowPathHasLink(const std::string &path) {
+    for (size_t at = path.find('/', 1); !path.empty(); at = path.find('/', at + 1)) {
+        struct stat info;
+        if (lstat(path.substr(0, at).c_str(), &info) != 0) return false;
+        if (S_ISLNK(info.st_mode)) return true;
+        if (at == std::string::npos) return false;
+    }
+    return false;
+}
+
+// K4: an item as a reader of file URLs alone gets it.
+struct FlowFileRead {
+    bool typesFileUrl = false;
+    size_t urls = 0;
+    bool same = false;
+};
+
+FlowFileRead flowFileRead(id<NSPasteboardWriting> writer, const std::string &native) {
+    FlowFileRead out;
+    if (!writer) return out;
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    [board clearContents];
+    if ([board writeObjects:@[writer]]) {
+        out.typesFileUrl = [board.types containsObject:NSPasteboardTypeFileURL];
+        NSArray *read = [board readObjectsForClasses:@[[NSURL class]]
+                                             options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+        for (NSURL *url in read) {
+            if (!url.isFileURL || url.path.length == 0) continue;
+            if (out.urls++ == 0) out.same = !native.empty() && native == (url.path.UTF8String ?: "");
+        }
+    }
+    [board releaseGlobally];
+    return out;
+}
+
+// The step's line, from the results as they are now.
+std::string flowRowDragFields(const FlowRun &run, bool *ok) {
+    JLSearchController *element = run.element;
+    JLSearchResultsView *results = element.resultsView;
+    const NSInteger index = flowVerbItem(run, kFlowDragTrack);
+    const NSInteger album = flowVerbItem(run, kFlowDragAlbum);
+    const bool albumDrags = album >= 0 && [results draggingItemAtIndex:album] != nil;
+    const bool maskCopy = [results dragOperationMaskForContext:NSDraggingContextOutsideApplication] == NSDragOperationCopy &&
+                          [results dragOperationMaskForContext:NSDraggingContextWithinApplication] == NSDragOperationCopy;
+    uint32_t subsong = 0;
+    NSString *location = index >= 0 ? [element probeRowLocationAt:index subsong:&subsong] : @"";
+    NSDraggingItem *dragging = index >= 0 ? [results draggingItemAtIndex:index] : nil;
+    id writer = dragging.item;
+    const char *kind = "none";
+    if ([writer isKindOfClass:[SimPlaylistDragItem class]]) {
+        kind = ((SimPlaylistDragItem *)writer).promisesFileURL ? "item_promise" : "item_url";
+    } else if ([writer isKindOfClass:[NSPasteboardItem class]]) {
+        kind = "pasteboard_item";
+    }
+    size_t read = 0;
+    bool srcLocal = false, locSame = false, subSame = false, fileUrl = false, fileSame = false;
+    const char *text = "-";
+    const std::string native = flowNativePath(location);  // never logged
+    if (writer) {
+        NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+        [board clearContents];
+        if ([board writeObjects:@[writer]]) {
+            const std::optional<jl_pb::OrderedDrop> drop = jl_pb::readEntities(board);
+            if (drop) {
+                read = drop->locations.count;
+                locSame = read == 1 && location.length > 0 && [drop->locations[0] isEqualToString:location];
+                subSame = read == 1 && drop->subsongs[0].unsignedIntValue == subsong;
+            }
+            NSPasteboardItem *item = board.pasteboardItems.firstObject;
+            id entities = [item propertyListForType:jl_pb::kEntities];
+            NSDictionary *first = [entities isKindOfClass:[NSArray class]] && [(NSArray *)entities count] == 1
+                                      ? [(NSArray *)entities firstObject] : nil;
+            srcLocal = [first isKindOfClass:[NSDictionary class]] &&
+                       [first[@"src"] isEqual:@(simplaylist::search::localSourceGuidText())];
+            NSString *fileText = [item stringForType:NSPasteboardTypeFileURL];
+            NSURL *file = fileText ? [NSURL URLWithString:fileText] : nil;
+            fileUrl = file.isFileURL;
+            fileSame = fileUrl && !native.empty() && file.path && native == (file.path.UTF8String ?: "");
+            NSString *plain = [item stringForType:NSPasteboardTypeString];
+            if (plain) text = [plain isEqualToString:location] ? "location" : "other";
+        }
+        [board releaseGlobally];
+    }
+    const bool textOk = std::strcmp(text, "other") != 0;
+    NSDraggingItem *again = index >= 0 ? [results draggingItemAtIndex:index] : nil;
+    const FlowFileRead files = flowFileRead(again.item, native);
+    const bool filesOk = files.typesFileUrl && files.urls == 1 && files.same;
+    const bool statsKnown = index >= 0 && [element probeDragStatsKnownAt:index];
+    *ok = index >= 0 && writer && read == 1 && srcLocal && locSame && subSame && fileUrl && fileSame && textOk && maskCopy &&
+          filesOk && album >= 0 && !albumDrags && g_guardStops == 0;
+    return formatted("item=%ld kind=%s read=%zu src_local=%d loc_same=%d sub_same=%d file_url=%d file_same=%d text=%s "
+                     "mask_copy=%d album_item=%ld album_drag=%d types_file_url=%d urls_only=%zu url_same=%d stats_known=%d "
+                     "via_link=%d",
+                     (long)index, kind, read, srcLocal ? 1 : 0, locSame ? 1 : 0, subSame ? 1 : 0, fileUrl ? 1 : 0,
+                     fileSame ? 1 : 0, text, maskCopy ? 1 : 0, (long)album, albumDrags ? 1 : 0, files.typesFileUrl ? 1 : 0,
+                     files.urls, files.same ? 1 : 0, statsKnown ? 1 : 0, flowPathHasLink(native) ? 1 : 0);
+}
+
+void flowBrowserBack(FlowRunPtr run);
+void flowLinks(FlowRunPtr run, const char *step);
+
+void flowRowDrag(FlowRunPtr run) {
+    flowGuard(run, ^{
+        const uint64_t typedNs = nowNs();
+        if (!flowClear(*run) || !flowType(*run, run->candidates[run->plan.back()].text)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+            return flowLocalSettled(typedNs);
+        }, ^(bool) {
+            // Both rows once the results show them: Local's albums come a hop after its tracks.
+            flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+                return run->element.resultsCover && flowVerbItem(*run, kFlowDragTrack) >= 0 &&
+                       flowVerbItem(*run, kFlowDragAlbum) >= 0;
+            }, ^(bool) {
+                flowAfter(run, kFlowHopMs, ^{
+                    bool ok = false;
+                    const std::string fields = flowRowDragFields(*run, &ok);
+                    flowStep(run, "row_drag", ok, fields);
+                    flowAfter(run, kBetweenTrialsMs, ^{
+                        flowBrowserBack(run);
+                    });
+                });
+            });
+        });
+    });
+}
+
+// --- S43's Back to the results (docs/OPEN_PATH_PROBE.md, "Search flow trial"; Core/ShowHold.h, Core/SearchElementPolicy.h) ---
+//
+// browser_back  mode 1, after the row drag: one "# search_flow_back" line a case (kFlowBacks), then the step. Each case
+//               makes its own Show, the last Show's text typed again and Return (row: Option+Return on Local's first track
+//               row), then presses Backspace in the panel showing the Browser, the view first responder, through its
+//               keyDown:. After a Back the results cover again, the field has its text and the focus is where the case
+//               says, the Browser's list and generation as they were (removed=0 kept=1). Then one repeat of the key as the
+//               app would give it (flowSendKey), which the element's key monitor must swallow (swallowed=1) and which
+//               must leave the text whole, and the key's release. again_* is the same Return (or verb) after it: no Show written (again_shows=0), the list kept,
+//               the results uncovered, the embedded Browser first responder.
+//   field        Return's Show: Back to the field, then Return
+//   row          the row verb's: Back to that row, by its id, then Option+Return on it
+//   command      Forward Delete first does nothing (forward_kept); Cmd+Backspace through performKeyEquivalent: goes back;
+//                the Browser's track menu has no Remove
+//   sorted       a click on a header of the Browser panel (by=header; by=commands, the panel's sort command, where no header
+//                shows) sorts it in between: Back works with no set hash read (hashes=0), and Return writes nothing
+//   put_back     one track taken out by a host call: Backspace does nothing (gone=1); put back at its place: Back works,
+//                after one set hash (hashes=1), and Return writes nothing
+//   edited       after the row verb's Show another text is typed and the Browser focused: Back goes to the field, not the
+//                row, that text's results covering, the strip's count the reference's for it
+//   typed_again  after Back and the key's release the caret is at the text's end (caret_end=1), and a fresh Backspace sent
+//                as the repeats were isn't swallowed and deletes one character (control=1 fewer=1; way: app, or editor
+//                where the app and the window gave the field nothing); the same text typed again is a new search, and Return
+//                writes one Show
+//   rebuilt      Local's corpus rebuilt after the Show, with no new search (rebuilt=1: it took over): Back works, and
+//                Return, with the same text and search, writes one Show
+//   other_show   a Show in Browser of the 10k fixture's first tracks, as a playlist panel's: Backspace does nothing
+// Last, the last Show again, for the steps after. No playlist panel is in this trial's layouts, so the drops between the
+// Browser and one are the router trial's (browser_drop). Only flags and counts reach the lines.
+
+constexpr size_t kFlowBackOtherTracks = 3;
+
+struct FlowBackAt {
+    RouterList list;
+    uint64_t gen = 0;
+};
+
+FlowBackAt flowBackNow() {
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+    FlowBackAt at;
+    at.list = routerList(browser);
+    at.gen = origin ? origin->gen : 0;
+    return at;
+}
+
+bool flowBackSame(const FlowBackAt &a, const FlowBackAt &b) {
+    return a.gen != 0 && a.gen == b.gen && sameList(a.list, b.list);
+}
+
+// What the press and the repeat after it left.
+struct FlowBackSeen {
+    bool uncoveredBefore = false;
+    bool taken = false;  // the Browser view had the focus for the key; for Cmd+Backspace, it took it
+    bool cover = false;
+    std::string focus = "-";  // field, row, browser or other
+    NSInteger selected = -1;
+    bool textWhole = false;
+    bool swallowed = false;  // the repeat, by the element's key monitor
+    bool kept = false;
+    long long removed = 0;
+    unsigned hashes = 0;  // the Browser's set read whole to answer the press
+
+    bool back(const char *where) const {
+        return uncoveredBefore && taken && cover && focus == where && textWhole && swallowed && kept;
+    }
+    bool nothing() const { return uncoveredBefore && taken && !cover && focus == "browser" && textWhole && kept; }
+};
+
+std::string flowBackFields(const FlowBackSeen &seen) {
+    return formatted("uncovered_before=%d taken=%d cover=%d focus=%s text_whole=%d swallowed=%d removed=%lld kept=%d hashes=%u",
+                     seen.uncoveredBefore ? 1 : 0, seen.taken ? 1 : 0, seen.cover ? 1 : 0, seen.focus.c_str(),
+                     seen.textWhole ? 1 : 0, seen.swallowed ? 1 : 0, seen.removed, seen.kept ? 1 : 0, seen.hashes);
+}
+
+const char *flowBackFocus(const FlowRun &run) {
+    NSResponder *first = run.element.view.window.firstResponder;
+    if (!first) return "other";
+    if (first == run.element.searchBar.field.currentEditor) return "field";
+    if (first == run.element.resultsView.rowsView) return "row";
+    return first == flowBrowserPanel(run).playlistView ? "browser" : "other";
+}
+
+// The results over the Browser: shown, and with the embedded one over it at alpha 0.
+bool flowBackCovers(const FlowRun &run) {
+    const FlowSections sections = flowSections(run);
+    return sections.shown && (!run.element.browserController || sections.covers);
+}
+
+NSEvent *flowDeleteEvent(NSView *view, NSEventType type, unichar key, NSEventModifierFlags flags, bool repeat) {
+    NSString *characters = [NSString stringWithCharacters:&key length:1];
+    return [NSEvent keyEventWithType:type
+                            location:NSZeroPoint
+                       modifierFlags:flags
+                           timestamp:NSProcessInfo.processInfo.systemUptime
+                        windowNumber:view.window.windowNumber
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters
+                           isARepeat:repeat
+                             keyCode:key == NSDeleteFunctionKey ? 117 : 51];
+}
+
+// A key event given to the element's window as the running app gives one: through NSApp, where the element's key monitor
+// reads it, then to the window's first responder unless the monitor swallowed it. NSApp gives a key to its key window
+// alone, and the sandbox's app, never active, has none, so the second half is done here. Whether it was swallowed.
+bool flowSendKey(const FlowRun &run, NSEvent *event) {
+    NSWindow *window = run.element.view.window;
+    const NSUInteger before = [run.element probeDeleteRepeatsSwallowed];
+    const bool keyed = NSApp.keyWindow == window;
+    [NSApp sendEvent:event];
+    const bool swallowed = [run.element probeDeleteRepeatsSwallowed] != before;
+    if (!swallowed && !keyed) [window sendEvent:event];
+    return swallowed;
+}
+
+// A key press that must arrive once, for a key whose second delivery would show (an arrow moves the focus twice): through
+// NSApp, where the event monitors are, and to the window only when arrived says it hasn't. NSApp has been seen to deliver to
+// the sandbox's window though it isn't the key window.
+void flowSendKeyOnce(NSWindow *window, NSEvent *event, bool (^arrived)(void)) {
+    [NSApp sendEvent:event];
+    if (!arrived()) [window sendEvent:event];
+}
+
+NSString *flowBackText(const std::string &text) {
+    return [NSString stringWithUTF8String:text.c_str()] ?: @"";
+}
+
+// Backspace (flags Command: Cmd+Backspace) in the panel showing the Browser, its view first responder a hop before. expect:
+// a Back, waited for; otherwise a quiet moment. Then a repeat and the release (flowSendKey), and what all that left.
+void flowBackPress(FlowRunPtr run, FlowBackAt at, std::string text, NSEventModifierFlags flags, bool expect,
+                   void (^then)(FlowBackSeen)) {
+    SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+    [view.window makeFirstResponder:view];
+    flowAfter(run, kFlowHopMs, ^{
+        auto seen = std::make_shared<FlowBackSeen>();
+        seen->uncoveredBefore = flowUncovered(*run);
+        const bool focused = view && view.window.firstResponder == view;
+        const unsigned hashes = simplaylist::routerProbeCounts().holdHashes;
+        NSEvent *press = flowDeleteEvent(view, NSEventTypeKeyDown, NSDeleteCharacter, flags, false);
+        if (flags & NSEventModifierFlagCommand) {
+            seen->taken = focused && [view performKeyEquivalent:press];
+        } else {
+            seen->taken = focused;
+            [view keyDown:press];
+        }
+        const uint64_t pressedNs = nowNs();
+        flowWait(run, pressedNs, expect ? kFlowBrowserWaitNs : (uint64_t)kFlowQuietMs * NSEC_PER_MSEC, ^bool {
+            return flowBackCovers(*run);
+        }, ^(bool) {
+            flowAfter(run, kFlowHopMs, ^{
+                seen->hashes = simplaylist::routerProbeCounts().holdHashes - hashes;
+                NSView *window = run->element.view;
+                seen->swallowed =
+                    flowSendKey(*run, flowDeleteEvent(window, NSEventTypeKeyDown, NSDeleteCharacter, flags, true));
+                flowAfter(run, kFlowHopMs, ^{
+                    const FlowBackAt now = flowBackNow();
+                    seen->cover = flowBackCovers(*run);
+                    seen->focus = flowBackFocus(*run);
+                    seen->selected = run->element.resultsView.selectedIndex;
+                    seen->textWhole = [run->element.searchBar.text isEqualToString:flowBackText(text)];
+                    seen->kept = flowBackSame(now, at);
+                    seen->removed = (long long)at.list.count - (long long)now.list.count;
+                    flowSendKey(*run, flowDeleteEvent(window, NSEventTypeKeyUp, NSDeleteCharacter, flags, false));
+                    flowAfter(run, kFlowHopMs, ^{
+                        then(*seen);
+                    });
+                });
+            });
+        });
+    });
+}
+
+// The text typed into the emptied field, Local settled on it and its first track row shown: then(whether all that came).
+void flowBackType(FlowRunPtr run, std::string text, void (^then)(bool)) {
+    const uint64_t typedNs = nowNs();
+    if (!flowClear(*run) || !flowType(*run, text)) {
+        then(false);
+        return;
+    }
+    flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+        return flowLocalSettled(typedNs);
+    }, ^(bool settled) {
+        flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+            return run->element.resultsCover && flowVerbItem(*run, kFlowDragTrack) >= 0;
+        }, ^(bool came) {
+            flowAfter(run, kFlowHopMs, ^{
+                then(settled && came);
+            });
+        });
+    });
+}
+
+// What press starts, as a Show: then(whether the Browser got another generation and the element is done, what it has).
+void flowBackShown(FlowRunPtr run, bool (^press)(void), void (^then)(bool, FlowBackAt)) {
+    const uint64_t genBefore = flowBackNow().gen;
+    const uint64_t pressedNs = nowNs();
+    const bool pressed = press();
+    flowWait(run, pressedNs, pressed ? kFlowShowWaitNs : 0, ^bool {
+        const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+        return pressed && ![run->element probeShowing] && origin && origin->gen != genBefore;
+    }, ^(bool came) {
+        flowAfter(run, kFlowQuietMs, ^{
+            then(came, flowBackNow());
+        });
+    });
+}
+
+// The last Show's text typed again and shown by Return: then(whether the Browser has every hit of it, ...).
+void flowBackShow(FlowRunPtr run, void (^then)(bool, FlowBackAt)) {
+    const FlowCandidate last = run->candidates[run->plan.back()];
+    flowBackType(run, last.text, ^(bool typed) {
+        flowBackShown(run, ^bool {
+            return typed && flowReturn(*run);
+        }, ^(bool came, FlowBackAt at) {
+            then(came && at.list.count == last.hits, at);
+        });
+    });
+}
+
+// The last Show's text typed again and Local's first track row shown by Option+Return: then(..., the row's id).
+void flowBackShowRow(FlowRunPtr run, void (^then)(bool, FlowBackAt, std::string)) {
+    flowBackType(run, run->candidates[run->plan.back()].text, ^(bool typed) {
+        const NSInteger index = typed ? flowVerbItem(*run, kFlowBackRow) : -1;
+        const std::string rowId = index < 0 ? std::string() : [run->element probeRowIdAt:index].UTF8String ?: "";
+        flowBackShown(run, ^bool {
+            return index >= 0 && flowVerbPress(*run, index, kFlowBackRow);
+        }, ^(bool came, FlowBackAt at) {
+            then(came && !rowId.empty(), at, rowId);
+        });
+    });
+}
+
+// The same Return, or verb, on the Show the Browser still holds: then(whether nothing was written and the Browser has the
+// focus as after any Show, its fields).
+void flowBackAgain(FlowRunPtr run, FlowBackAt at, bool (^press)(void), void (^then)(bool, std::string)) {
+    const unsigned shows = simplaylist::routerProbeCounts().shows;
+    const uint64_t pressedNs = nowNs();
+    const bool pressed = press();
+    flowWait(run, pressedNs, kFlowShowWaitNs, ^bool {
+        return !pressed || (![run->element probeShowing] && flowUncovered(*run));
+    }, ^(bool) {
+        flowAfter(run, kFlowQuietMs, ^{
+            const unsigned written = simplaylist::routerProbeCounts().shows - shows;
+            const bool kept = flowBackSame(flowBackNow(), at);
+            const bool uncovered = flowUncovered(*run);
+            const bool responder = !run->element.browserController || strcmp(flowBackFocus(*run), "browser") == 0;
+            then(pressed && written == 0 && kept && uncovered && responder,
+                 formatted("again=%d again_shows=%u again_kept=%d again_uncovered=%d again_responder=%d", pressed ? 1 : 0,
+                           written, kept ? 1 : 0, uncovered ? 1 : 0, responder ? 1 : 0));
+        });
+    });
+}
+
+void flowBackReturnAgain(FlowRunPtr run, FlowBackAt at, void (^then)(bool, std::string)) {
+    flowBackAgain(run, at, ^bool {
+        return flowReturn(*run);
+    }, then);
+}
+
+void flowBackNext(FlowRunPtr run);
+
+// A case's line; then the next case.
+void flowBackLine(FlowRunPtr run, const char *name, bool ok, const std::string &fields) {
+    ok = ok && !routerPlaying() && g_guardStops == 0;
+    if (ok) run->backsOk++;
+    note("search_flow_back", "index=%lu case=%s ok=%d playing=%d guard_stops=%u %s", (unsigned long)run->index, name,
+         ok ? 1 : 0, routerPlaying() ? 1 : 0, g_guardStops, fields.c_str());
+    run->backAt++;
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowBackNext(run);
+    });
+}
+
+void flowBackField(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        flowBackPress(run, at, text, 0, true, ^(FlowBackSeen seen) {
+            flowBackReturnAgain(run, at, ^(bool again, std::string againFields) {
+                flowBackLine(run, "field", shown && seen.back("field") && again,
+                             formatted("shown=%d ", shown ? 1 : 0) + flowBackFields(seen) + " " + againFields);
+            });
+        });
+    });
+}
+
+void flowBackRowCase(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShowRow(run, ^(bool shown, FlowBackAt at, std::string rowId) {
+        flowBackPress(run, at, text, 0, true, ^(FlowBackSeen seen) {
+            const NSInteger index = seen.selected;
+            const bool rowOk = index >= 0 && rowId == std::string([run->element probeRowIdAt:index].UTF8String ?: "");
+            flowBackAgain(run, at, ^bool {
+                return index >= 0 && flowVerbPress(*run, index, kFlowBackRow);
+            }, ^(bool again, std::string againFields) {
+                flowBackLine(run, "row", shown && seen.back("row") && rowOk && again,
+                             formatted("shown=%d row_ok=%d ", shown ? 1 : 0, rowOk ? 1 : 0) + flowBackFields(seen) + " " +
+                                 againFields);
+            });
+        });
+    });
+}
+
+void flowBackCommand(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        SimPlaylistController *panel = flowBrowserPanel(*run);
+        SimPlaylistView *view = panel.playlistView;
+        [view.window makeFirstResponder:view];
+        [view keyDown:flowDeleteEvent(view, NSEventTypeKeyDown, NSDeleteFunctionKey, 0, false)];
+        NSMenu *menu = [panel probeTrackMenu];
+        const bool removeItem = trackMenuHasRemove(menu);
+        flowAfter(run, kFlowQuietMs, ^{
+            const bool forwardKept = flowUncovered(*run) && flowBackSame(flowBackNow(), at);
+            flowBackPress(run, at, text, NSEventModifierFlagCommand, true, ^(FlowBackSeen seen) {
+                flowBackReturnAgain(run, at, ^(bool again, std::string againFields) {
+                    flowBackLine(run, "command", shown && forwardKept && menu && !removeItem && seen.back("field") && again,
+                                 formatted("shown=%d forward_kept=%d menu=%d remove_item=%d ", shown ? 1 : 0,
+                                           forwardKept ? 1 : 0, menu ? 1 : 0, removeItem ? 1 : 0) +
+                                     flowBackFields(seen) + " " + againFields);
+                });
+            });
+        });
+    });
+}
+
+// One sort of the Browser panel by a column: the header's click, or the panel's sort command where no header shows. A list
+// already in that order is clicked once more, for the other direction. then(whether the order changed, how).
+void flowBackSort(FlowRunPtr run, FlowBackAt at, unsigned triesLeft, void (^then)(bool, const char *)) {
+    SimPlaylistController *panel = flowBrowserPanel(*run);
+    NSString *kind = nil;
+    NSString *pattern = nil;
+    const NSInteger column = [panel probeSortColumnKind:&kind pattern:&pattern];
+    const bool header = column >= 0 && [panel probeClickHeaderColumn:column clickCount:1 travel:0];
+    const char *by = header ? "header" : column >= 0 ? "commands" : "none";
+    if (!header && column >= 0) {
+        if (triesLeft > 0) {
+            [[panel headerSortCommands] sortPattern:pattern selectionOnly:NO];
+        } else {
+            [[panel headerSortCommands] reverseSelectionOnly:NO];
+        }
+    }
+    flowWait(run, nowNs(), column >= 0 ? kFlowBrowserWaitNs : 0, ^bool {
+        return ![panel probeSortRunning] && !sameList(routerList(rolePlaylist(jl_router::Role::Browser)), at.list);
+    }, ^(bool sorted) {
+        if (!sorted && column >= 0 && triesLeft > 0) {
+            flowBackSort(run, at, triesLeft - 1, then);
+            return;
+        }
+        flowAfter(run, kFlowQuietMs, ^{
+            then(sorted, by);
+        });
+    });
+}
+
+void flowBackSorted(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        flowBackSort(run, at, 1, ^(bool sorted, const char *by) {
+            const FlowBackAt ordered = flowBackNow();
+            const bool sameShow = ordered.gen == at.gen && ordered.list.count == at.list.count;
+            flowBackPress(run, ordered, text, 0, true, ^(FlowBackSeen seen) {
+                flowBackReturnAgain(run, ordered, ^(bool again, std::string againFields) {
+                    flowBackLine(run, "sorted", shown && sorted && sameShow && seen.back("field") && seen.hashes == 0 && again,
+                                 formatted("shown=%d sorted=%d by=%s ", shown ? 1 : 0, sorted && sameShow ? 1 : 0, by) +
+                                     flowBackFields(seen) + " " + againFields);
+                });
+            });
+        });
+    });
+}
+
+void flowBackPutBack(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        auto manager = playlist_manager::get();
+        const size_t browser = rolePlaylist(jl_router::Role::Browser);
+        metadb_handle_list one;
+        metadb_handle_ptr first;
+        if (browser != SIZE_MAX && manager->playlist_get_item_handle(first, browser, 0)) one.add_item(first);
+        const bool out = one.get_count() == 1 && manager->playlist_remove_items(browser, pfc::bit_array_one(0));
+        const FlowBackAt without = flowBackNow();
+        flowBackPress(run, without, text, 0, false, ^(FlowBackSeen gone) {
+            const size_t now = rolePlaylist(jl_router::Role::Browser);
+            if (out && now != SIZE_MAX) {
+                playlist_manager::get()->playlist_insert_items(now, 0, one, pfc::bit_array_false());
+            }
+            flowAfter(run, kFlowQuietMs, ^{
+                flowBackPress(run, at, text, 0, true, ^(FlowBackSeen seen) {
+                    flowBackReturnAgain(run, at, ^(bool again, std::string againFields) {
+                        const bool nothing = out && without.list.count + 1 == at.list.count && gone.nothing();
+                        flowBackLine(run, "put_back", shown && nothing && seen.back("field") && seen.hashes == 1 && again,
+                                     formatted("shown=%d gone=%d gone_cover=%d ", shown ? 1 : 0, nothing ? 1 : 0,
+                                               gone.cover ? 1 : 0) +
+                                         flowBackFields(seen) + " " + againFields);
+                    });
+                });
+            });
+        });
+    });
+}
+
+void flowBackEdited(FlowRunPtr run) {
+    const FlowCandidate other = run->candidates[run->plan.front()];
+    flowBackShowRow(run, ^(bool shown, FlowBackAt at, std::string) {
+        flowBackType(run, other.text, ^(bool typed) {
+            flowBackPress(run, at, other.text, 0, true, ^(FlowBackSeen seen) {
+                const std::optional<size_t> count = flowStripLocal(*run);
+                const bool countOk = count == other.hits;
+                flowBackLine(run, "edited", shown && typed && seen.back("field") && countOk,
+                             formatted("shown=%d typed=%d ", shown ? 1 : 0, typed ? 1 : 0) + flowBackFields(seen) +
+                                 formatted(" count=%s want=%zu count_ok=%d", count ? std::to_string(*count).c_str() : "-",
+                                           other.hits, countOk ? 1 : 0));
+            });
+        });
+    });
+}
+
+// Return on the last Show's text once more, which must write: then(whether one Show came with every hit of it, its fields).
+void flowBackReturnWrites(FlowRunPtr run, bool ready, void (^then)(bool, std::string)) {
+    const FlowCandidate last = run->candidates[run->plan.back()];
+    const unsigned shows = simplaylist::routerProbeCounts().shows;
+    flowBackShown(run, ^bool {
+        return ready && flowReturn(*run);
+    }, ^(bool came, FlowBackAt after) {
+        const unsigned written = simplaylist::routerProbeCounts().shows - shows;
+        const bool countOk = after.list.count == last.hits;
+        const bool uncovered = flowUncovered(*run);
+        then(came && written == 1 && countOk && uncovered,
+             formatted("new_shown=%d new_shows=%u count_ok=%d uncovered=%d", came ? 1 : 0, written, countOk ? 1 : 0,
+                       uncovered ? 1 : 0));
+    });
+}
+
+void flowBackTypedAgain(FlowRunPtr run) {
+    const FlowCandidate last = run->candidates[run->plan.back()];
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        flowBackPress(run, at, last.text, 0, true, ^(FlowBackSeen seen) {
+            NSString *whole = run->element.searchBar.text ?: @"";
+            NSText *editor = run->element.searchBar.field.currentEditor;
+            const bool caretEnd = editor && NSEqualRanges(editor.selectedRange, NSMakeRange(whole.length, 0));
+            NSEvent *fresh = flowDeleteEvent(run->element.view, NSEventTypeKeyDown, NSDeleteCharacter, 0, false);
+            const bool swallowed = flowSendKey(*run, fresh);
+            // The key's way in: the app and the window, or where those gave the field nothing, its editor itself.
+            const char *way = "app";
+            if (!swallowed && editor && [run->element.searchBar.text isEqualToString:whole]) {
+                way = "editor";
+                [editor keyDown:fresh];
+            }
+            flowAfter(run, kFlowHopMs, ^{
+                NSString *left = run->element.searchBar.text ?: @"";
+                const long fewer = (long)whole.length - (long)left.length;
+                // Compared whole: a text of one character leaves "", which hasPrefix: never finds.
+                const bool control = !swallowed && caretEnd && fewer == 1 &&
+                                     [left isEqualToString:[whole substringToIndex:whole.length - 1]];
+                flowBackType(run, last.text, ^(bool typed) {
+                    flowBackReturnWrites(run, typed, ^(bool wrote, std::string fields) {
+                        flowBackLine(run, "typed_again", shown && seen.back("field") && control && wrote,
+                                     formatted("shown=%d ", shown ? 1 : 0) + flowBackFields(seen) +
+                                         formatted(" control=%d caret_end=%d fewer=%ld way=%s keyed=%d ", control ? 1 : 0,
+                                                   caretEnd ? 1 : 0, fewer, way,
+                                                   NSApp.keyWindow == run->element.view.window ? 1 : 0) +
+                                         fields);
+                    });
+                });
+            });
+        });
+    });
+}
+
+void flowBackRebuilt(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        const uint64_t corpus = simplaylist::search::localCorpusId();
+        simplaylist::search::probeRebuildLocalCorpus();
+        flowWait(run, nowNs(), kFlowSettleWaitNs, ^bool {
+            return simplaylist::search::localCorpusId() != corpus;
+        }, ^(bool rebuilt) {
+            flowBackPress(run, at, text, 0, true, ^(FlowBackSeen seen) {
+                flowBackReturnWrites(run, true, ^(bool wrote, std::string fields) {
+                    flowBackLine(run, "rebuilt", shown && rebuilt && seen.back("field") && wrote,
+                                 formatted("shown=%d rebuilt=%d ", shown ? 1 : 0, rebuilt ? 1 : 0) + flowBackFields(seen) +
+                                     " " + fields);
+                });
+            });
+        });
+    });
+}
+
+void flowBackOtherShow(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        std::vector<size_t> rows(kFlowBackOtherTracks);
+        for (size_t i = 0; i < rows.size(); i++) rows[i] = i;
+        const size_t fixture = run->f10k.empty() ? SIZE_MAX : playlistIndexOfGuidText(run->f10k);
+        const bool put = fixture != SIZE_MAX && simplaylist::showTracksAt(fixture, rows);
+        flowAfter(run, kFlowQuietMs, ^{
+            const FlowBackAt other = flowBackNow();
+            const bool replaced = put && other.gen != at.gen && other.list.count == kFlowBackOtherTracks;
+            flowBackPress(run, other, text, 0, false, ^(FlowBackSeen seen) {
+                flowBackLine(run, "other_show", shown && replaced && seen.nothing(),
+                             formatted("shown=%d replaced=%d count=%zu ", shown ? 1 : 0, replaced ? 1 : 0, other.list.count) +
+                                 flowBackFields(seen));
+            });
+        });
+    });
+}
+
+void (*const kFlowBacks[])(FlowRunPtr) = {flowBackField,   flowBackRowCase, flowBackCommand,    flowBackSorted,
+                                          flowBackPutBack, flowBackEdited,  flowBackTypedAgain, flowBackRebuilt,
+                                          flowBackOtherShow};
+constexpr size_t kFlowBackCount = sizeof(kFlowBacks) / sizeof(kFlowBacks[0]);
+
+void flowBackNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->backAt < kFlowBackCount) {
+            kFlowBacks[run->backAt](run);
+            return;
+        }
+        flowBackShow(run, ^(bool shown, FlowBackAt) {
+            flowStep(run, "browser_back", run->backsOk == kFlowBackCount && shown,
+                     formatted("cases=%zu cases_ok=%u last_show=%d", kFlowBackCount, run->backsOk, shown ? 1 : 0));
+            flowAfter(run, kBetweenTrialsMs, ^{
+                flowLinks(run, "browser_link");
+            });
+        });
+    });
+}
+
+void flowBrowserBack(FlowRunPtr run) {
+    run->backAt = 0;
+    run->backsOk = 0;
+    flowBackNext(run);
+}
+
+void flowVerbs(FlowRunPtr run) {
+    run->verbAt = 0;
+    run->verbsOk = 0;
+    flowVerbNext(run);
+}
+
+// Mode 0, after the typing: Return on Local's first track row with Browsing off. Browsing's prompt with its two buttons;
+// nothing resolved, written, played, queued or shown, no Now Playing. Then [Not Now], so the prompt step starts from none.
+void flowVerbOff(FlowRunPtr run) {
+    JLSearchController *element = run->element;
+    const NSInteger index = flowVerbItem(*run, kFlowVerbOff);
+    const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+    const uint64_t actNs = nowNs();
+    const bool pressed = index >= 0 && flowVerbPress(*run, index, kFlowVerbOff);
+    flowWait(run, actNs, kFlowBrowserWaitNs, ^bool {
+        return !pressed || flowStripLast(*run) == simplaylist::kSearchBrowsingPrompt;
+    }, ^(bool) {
+        flowAfter(run, kFlowQuietMs, ^{
+            const bool notice = flowStripLast(*run) == simplaylist::kSearchBrowsingPrompt;
+            const FlowWrites w = flowWritesSince(*run);
+            const bool showing = [element probeShowing];
+            JLSearchStripView *strip = element.strip;
+            NSButton *notNow = [strip buttonTitled:@(simplaylist::kNotNowTitle)];
+            const bool buttons = [strip buttonTitled:@(simplaylist::kTurnOnBrowsingTitle)] != nil && notNow != nil;
+            const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+            const bool nothing = counts.foundPlays == at.foundPlays && counts.foundQueues == at.foundQueues &&
+                                 counts.starts == at.starts && counts.shows == at.shows;
+            const bool noNowPlaying = rolePlaylist(jl_router::Role::NowPlaying) == SIZE_MAX;
+            [notNow performClick:nil];
+            flowAfter(run, kFlowHopMs, ^{
+                const bool dismissed = flowStripLast(*run) != simplaylist::kSearchBrowsingPrompt;
+                const bool ok = pressed && notice && buttons && !showing && w.ok() && nothing && noNowPlaying && dismissed &&
+                                !routerPlaying() && g_guardStops == 0;
+                flowStep(run, "verb_off", ok,
+                         formatted("item=%ld pressed=%d notice=%d buttons=%d showing=%d nothing=%d no_np=%d dismissed=%d %s",
+                                   (long)index, pressed ? 1 : 0, notice ? 1 : 0, buttons ? 1 : 0, showing ? 1 : 0,
+                                   nothing ? 1 : 0, noNowPlaying ? 1 : 0, dismissed ? 1 : 0, flowWritesFields(w).c_str()));
+                flowAfter(run, kFlowQuietMs, ^{
+                    flowPrompt(run);
+                });
+            });
+        });
+    });
+}
+
+void flowFork(FlowRunPtr run);
+
+// 6. Return on an empty field writes nothing.
+void flowEmpty(FlowRunPtr run) {
+    if (!flowClear(*run)) {
+        flowFinish(run, "no_field");
+        return;
+    }
+    flowSnapshotBefore(*run);
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    const std::optional<jl_router::Origin> originBefore = routerOrigin(browser);
+    const bool returned = flowReturn(*run);
+    flowAfter(run, kFlowQuietMs, ^{
+        const FlowWrites w = flowWritesSince(*run);
+        const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+        const bool genSame = (bool)origin == (bool)originBefore && (!origin || origin->gen == originBefore->gen);
+        const std::vector<std::string> texts = [&] {
+            std::vector<std::string> out;
+            for (NSString *line in [run->element.strip shownTexts]) out.push_back(line.UTF8String ?: "");
+            return out;
+        }();
+        const bool noNotice = texts.size() == 1;  // the empty field's line alone
+        const bool showing = [run->element probeShowing];
+        flowStep(run, "empty", returned && w.ok() && genSame && noNotice && !showing,
+                 formatted("returned=%d gen_same=%d no_notice=%d showing=%d %s", returned ? 1 : 0, genSame ? 1 : 0,
+                           noNotice ? 1 : 0, showing ? 1 : 0, flowWritesFields(w).c_str()));
+        flowAfter(run, kBetweenTrialsMs, ^{
+            flowFork(run);
+        });
+    });
+}
+
+void flowDrag(FlowRunPtr run);
+
+// After the fork: mode 1 drags; mode 0's trial ends there.
+void flowAfterFork(FlowRunPtr run) {
+    if (run->mode == 0) {
+        flowFinish(run, "ok");
+    } else {
+        flowDrag(run);
+    }
+}
+
+// 7 (mode 1), 5 (mode 0). Return in the Browser panel on a row: the router's fork into Now Playing at that row, its start
+// recorded (K2). np_made: Now Playing was made by this first Play (mode 0's exit row).
+void flowFork(FlowRunPtr run) {
+    SimPlaylistController *panel = flowBrowserPanel(*run);
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    if (!panel || browser == SIZE_MAX || playlist_manager::get()->playlist_get_item_count(browser) <= (size_t)kFlowForkItem) {
+        flowStep(run, "fork", false, formatted("why=%s", !panel ? "no_panel" : browser == SIZE_MAX ? "no_browser" : "too_short"));
+        flowAfterFork(run);
+        return;
+    }
+    RouterRun &router = *run->router;
+    router.browser = playlist_manager_v5::get()->playlist_get_guid(browser);
+    router.haveBrowser = true;
+    auto manager = playlist_manager::get();
+    manager->queue_flush();
+    const std::string why = routerFocusRow(router, panel, kFlowForkItem);
+    if (!why.empty()) {
+        routerRestoreResponder(router);
+        flowStep(run, "fork", false, "why=" + why);
+        flowAfterFork(run);
+        return;
+    }
+    const bool npBefore = rolePlaylist(jl_router::Role::NowPlaying) != SIZE_MAX;
+    const RouterList browserBefore = routerList(browser);
+    const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+    SimPlaylistView *view = panel.playlistView;
+    [view keyDown:listopsKeyEvent(view, @"\r", 36, 0)];
+    const size_t nowPlaying = rolePlaylist(jl_router::Role::NowPlaying);
+    if (nowPlaying != SIZE_MAX) {
+        router.nowPlaying = playlist_manager_v5::get()->playlist_get_guid(nowPlaying);
+        router.haveNowPlaying = true;
+    }
+    const RouterKeyPlay play = routerKeyPlay(router, at);
+    const RouterList np = routerList(nowPlaying);
+    const bool same = sameList(np, browserBefore);
+    routerRestoreResponder(router);
+    const bool ok = routerKeyPlayed(play, kFlowForkItem) && same && !routerPlaying() && g_guardStops == 0;
+    flowStep(run, "fork", ok, formatted("focus=%ld %s np_count=%zu np_same=%d np_made=%d", (long)kFlowForkItem,
+                                        routerKeyFields(play).c_str(), np.count, same ? 1 : 0,
+                                        !npBefore && nowPlaying != SIZE_MAX ? 1 : 0));
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowAfterFork(run);
+    });
+}
+
+void flowFind(FlowRunPtr run);
+
+// 8. A drag of the Browser panel's first rows: its entity list read back as another component's drop reads it.
+void flowDrag(FlowRunPtr run) {
+    SimPlaylistController *panel = flowBrowserPanel(*run);
+    SimPlaylistView *view = panel.playlistView;
+    if (!view || (NSUInteger)view.itemCount < kFlowDragRows) {
+        flowStep(run, "drag", false, formatted("why=%s", !view ? "no_panel" : "too_short"));
+        flowFind(run);
+        return;
+    }
+    SimPlaylistDragStart *start = [view probeBeginDrag:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, kFlowDragRows)]];
+    DragEntitiesBack back;
+    if (start) back = readBackDragEntities(start.firstItem, start.snapshot);
+    [view probeEndDrag];
+    const bool ok = start && back.captured == kFlowDragRows && back.read == kFlowDragRows && back.same == kFlowDragRows;
+    flowStep(run, "drag", ok, formatted("rows=%lu captured=%zu read=%zu same=%zu first=%s local=%d", (unsigned long)kFlowDragRows,
+                                        back.captured, back.read, back.same, back.first, back.allLocal ? 1 : 0));
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowFind(run);
+    });
+}
+
+// The find bar's field editor, while the field has it.
+NSTextView *flowFindEditor(SimPlaylistFindBar *bar) {
+    NSText *editor = bar.field.currentEditor;
+    return [editor isKindOfClass:[NSTextView class]] ? (NSTextView *)editor : nil;
+}
+
+// 9 (mode 1). Find in the Browser panel (H4): Cmd+F through the view's performKeyEquivalent:, the view first responder;
+// the last Show's text typed into the bar's field; once the index is in, the matches read (comparable: Local's rule is the
+// find's, the own engine and a text of plain words, so every Browser track matches; otherwise at least one must); Return
+// in the field goes to the second (the first again with one), Cmd+Shift+G from the field back to the first; Esc closes
+// the bar, the marks gone, that track alone selected and focused, in the view and, a hop later, in the host, the view
+// first responder. Last, Cmd+Shift+F's steps (SearchPageShortcut.h): the element's field takes the focus.
+void flowFind(FlowRunPtr run) {
+    SimPlaylistController *panel = flowBrowserPanel(*run);
+    SimPlaylistView *view = panel.playlistView;
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    if (!view || browser == SIZE_MAX || run->plan.empty() || view.itemCount == 0) {
+        flowStep(run, "find", false, formatted("why=%s", !view ? "no_panel" : browser == SIZE_MAX ? "no_browser" :
+                                                         run->plan.empty() ? "no_show" : "empty"));
+        flowFinish(run, "ok");
+        return;
+    }
+    const std::string text = run->candidates[run->plan.back()].text;
+    const bool comparable = run->engine == 1 && LocalQuery::parse(text).kind == LocalQuery::Kind::Words;
+    const bool responder = routerFirstResponder(*run->router, view);
+    const bool took = responder && [view performKeyEquivalent:listopsKeyEvent(view, @"f", 3, NSEventModifierFlagCommand)];
+    SimPlaylistFindBar *bar = panel.probeFindBar;
+    NSTextView *editor = flowFindEditor(bar);
+    NSString *typed = [NSString stringWithUTF8String:text.c_str()];
+    if (editor && typed) [editor insertText:typed replacementRange:NSMakeRange(NSNotFound, 0)];
+    const bool typedOk = typed && [bar.text isEqualToString:typed];
+    const uint64_t typedNs = nowNs();
+    flowWait(run, typedNs, kFlowFindWaitNs, ^bool {
+        return panel.probeFindReady;
+    }, ^(bool ready) {
+        const NSInteger browserCount = view.itemCount;
+        const NSInteger count = panel.probeFindCount;
+        const NSInteger first = panel.probeFindCurrent;
+        const bool countOk = comparable ? count == browserCount : count >= 1;
+        const bool firstOk = count > 0 && panel.probeFindPosition == 1 && view.findMatches &&
+                             first == (NSInteger)view.findMatches.firstIndex;
+        const bool marks = (NSInteger)view.findMatches.count == count && view.findCurrentIndex == first;
+        const bool statusOk = [bar.status hasPrefix:@"1 of "];
+        NSTextView *field = flowFindEditor(bar);
+        if (field) [field doCommandBySelector:@selector(insertNewline:)];
+        const NSInteger afterReturn = panel.probeFindPosition;
+        const bool nextOk = afterReturn == (count > 1 ? 2 : 1);
+        const bool gTook = [bar performKeyEquivalent:listopsKeyEvent(view, @"G", 5,
+                                                                     NSEventModifierFlagCommand | NSEventModifierFlagShift)];
+        const bool previousOk = panel.probeFindPosition == 1 && panel.probeFindCurrent == first;
+        field = flowFindEditor(bar);
+        if (field) [field doCommandBySelector:@selector(cancelOperation:)];
+        const bool closed = panel.probeFindBar == nil && view.findMatches == nil;
+        const bool selected = first >= 0 && [view.selectedIndices isEqualToIndexSet:[NSIndexSet indexSetWithIndex:first]];
+        const bool focused = first >= 0 && view.focusIndex == first;
+        const bool viewResponder = view.window.firstResponder == view;
+        flowAfter(run, kFlowQuietMs, ^{
+            auto manager = playlist_manager::get();
+            const bool hostFocus = first >= 0 && manager->playlist_get_focus_item(browser) == (size_t)first;
+            const bool hostSelected = first >= 0 && manager->playlist_get_selection_count(browser, 2) == 1 &&
+                                      manager->playlist_is_item_selected(browser, (size_t)first);
+            const bool shortcut = simplaylist::runSearchPageShortcut(view.window);
+            NSText *fieldEditor = run->element.searchBar.field.currentEditor;
+            const bool fieldFocused = fieldEditor && view.window.firstResponder == fieldEditor;
+            routerRestoreResponder(*run->router);
+            const bool ok = took && typedOk && ready && countOk && firstOk && marks && statusOk && nextOk && gTook &&
+                            previousOk && closed && selected && focused && viewResponder && hostFocus && hostSelected &&
+                            shortcut && fieldFocused;
+            flowStep(run, "find", ok,
+                     formatted("took=%d typed=%d ready=%d comparable=%d count=%ld browser_count=%ld count_ok=%d first_ok=%d "
+                               "marks=%d status_ok=%d next_ok=%d g_took=%d previous_ok=%d closed=%d selected=%d focused=%d "
+                               "responder=%d host_focus=%d host_selected=%d shortcut=%d field_focused=%d qlen=%zu",
+                               took ? 1 : 0, typedOk ? 1 : 0, ready ? 1 : 0, comparable ? 1 : 0, (long)count,
+                               (long)browserCount, countOk ? 1 : 0, firstOk ? 1 : 0, marks ? 1 : 0, statusOk ? 1 : 0,
+                               nextOk ? 1 : 0, gTook ? 1 : 0, previousOk ? 1 : 0, closed ? 1 : 0, selected ? 1 : 0,
+                               focused ? 1 : 0, viewResponder ? 1 : 0, hostFocus ? 1 : 0, hostSelected ? 1 : 0,
+                               shortcut ? 1 : 0, fieldFocused ? 1 : 0, spl_probe::searchTextLength(text)));
+            flowFinish(run, "ok");
+        });
+    });
+}
+
+// At on_quit: the trial stops, and the reference's search and build abort, so its worker leaves the gate.
+void flowQuit() {
+    if (FlowRunPtr run = g_flowRun.lock()) {
+        mainBusyStop();
+        run->finished = true;
+        if (run->ref) {
+            run->ref->quit.abort();
+            if (run->ref->current) run->ref->current->abort.abort();
+        }
+    }
+}
+
+// --- U3-1 P6: the split launch (plan "split_local": 1, search_split_local pinned 1) ---
+//
+// Local as two sources, Library and Elsewhere (Core/LocalScope.h). Each pick typed as launch 1's, then its two lines
+// against the reference's hits split by Local's rule (the tracks kept before the library's end are Library's,
+// flowRef), the mark on Library, no Local line, and the results under two headers. After the picks, the pick with the
+// most Library hits is typed again for each source in turn and its Show all pressed: the Browser holds that source's
+// count. Last, the strip's menu: its one item, checked, its tooltip.
+
+// Every Local source's last search since sinceNs ended, and at least sources of them searched: Library and Elsewhere.
+bool flowLocalSourcesSettled(uint64_t sinceNs, size_t sources) {
+    std::unordered_map<size_t, const simplaylist::search::HostProbeTask *> last;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.startNs < sinceNs || simplaylist::search::providerName(task.provider) != "Local") continue;
+        const simplaylist::search::HostProbeTask *&at = last[task.source];
+        if (!at || task.startNs >= at->startNs) at = &task;
+    }
+    if (last.size() < sources) return false;
+    for (const auto &entry : last) {
+        if (entry.second->doneNs == 0) return false;
+    }
+    return true;
+}
+
+// A source's strip line as shown: its track count when settled ("<name> — N tracks…", none while it searches), and the
+// mark.
+struct FlowSplitLine {
+    bool shown = false;
+    std::optional<size_t> count;
+    bool marked = false;
+};
+
+FlowSplitLine flowSplitLine(const FlowRun &run, const char *name) {
+    FlowSplitLine out;
+    NSString *head = [NSString stringWithFormat:@"%s \u2014 ", name];
+    for (NSString *line in [run.element.strip shownTexts]) {
+        if (![line hasPrefix:head]) continue;
+        out.shown = true;
+        out.count = spl_probe::flowStripCount(line.UTF8String ?: "", name);
+        out.marked = [line hasSuffix:@"\u21B5"];
+        break;
+    }
+    return out;
+}
+
+// The results' source headers in order; whether they are Library then Elsewhere with every other item under its own
+// source's header; each one's filled Show all.
+struct FlowSplitHeaders {
+    std::string names;
+    bool ok = false;
+    size_t showAll[2] = {0, 0};
+};
+
+FlowSplitHeaders flowSplitHeaders(const FlowRun &run) {
+    FlowSplitHeaders out;
+    std::vector<std::string> names;
+    NSInteger sources[2] = {-1, -1};
+    NSInteger current = -1;
+    bool grouped = true;
+    for (JLSearchResultItem *item in run.element.resultsView.items) {
+        if (item.type == JLSearchResultItemSourceHeader) {
+            names.push_back(item.title.UTF8String ?: "");
+            if (names.size() <= 2) sources[names.size() - 1] = item.source;
+            current = item.source;
+            continue;
+        }
+        if (current < 0 || item.source != current) grouped = false;
+        if (item.type != JLSearchResultItemShowAll || item.state != JLSearchResultRowFilled) continue;
+        for (size_t k = 0; k < 2; k++) {
+            if (sources[k] == item.source) out.showAll[k]++;
+        }
+    }
+    // Logged by the scope's word, Elsewhere, whatever its shown name (S46): the report reads that.
+    out.ok = grouped && names == std::vector<std::string>{"Library", simplaylist::kPlaylistsOnlyName};
+    for (size_t i = 0; i < names.size(); i++) {
+        out.names += (i ? "," : "") + (names[i] == simplaylist::kPlaylistsOnlyName ? std::string("Elsewhere") : names[i]);
+    }
+    return out;
+}
+
+// The reference's hits for a typed key and how many are Library's; none where it can't say.
+struct FlowRefSplit {
+    std::optional<size_t> hits;
+    std::optional<size_t> library;
+};
+
+void flowRefSplit(FlowRunPtr run, const std::string &typed, long pick, void (^then)(FlowRefSplit)) {
+    const LocalQuery::Parsed parsed = LocalQuery::parse(typed);
+    if (!parsed.bpm.empty() || (LocalQuery::needsCore(parsed) && !run->refCore)) {
+        then(FlowRefSplit{});
+        return;
+    }
+    const std::string text = run->refCore ? LocalQuery::build(parsed) : typed;
+    SearchTaskPtr task = searchTask(0, text, "full", "typed", pick);
+    task->keepHits = true;
+    std::shared_ptr<std::unordered_set<const metadb_handle *>> library = run->refLibrary;
+    searchRunTask(run->ref, task, ^(SearchTaskPtr done) {
+        flowGuard(run, ^{
+            if (done->aborted || done->error || !library) {
+                then(FlowRefSplit{});
+                return;
+            }
+            auto split = std::make_shared<FlowRefSplit>();
+            split->hits = done->hits;
+            searchWork(run->ref, ^(SearchRun &r) {
+                size_t n = 0;
+                for (size_t i = 0; i < done->hitList.get_count(); i++) {
+                    if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+                    if (library->count(done->hitList[i].get_ptr())) n++;
+                }
+                split->library = n;
+                done->hitList.remove_all();
+            }, ^{
+                flowGuard(run, ^{
+                    then(*split);
+                });
+            });
+        });
+    });
+}
+
+std::string flowSizeText(const std::optional<size_t> &value) {
+    return value ? std::to_string(*value) : std::string("-");
+}
+
+// A pick typed: once both sources' searches ended, the two lines, the headers and the reference's split.
+void flowSplitSettled(FlowRunPtr run) {
+    const std::vector<std::string> typed = run->prefixes[run->pick];
+    const uint64_t since = run->lastChangeNs;
+    const long pick = (long)run->pick;
+    flowWait(run, since, kFlowSettleWaitNs, ^bool {
+        return flowLocalSourcesSettled(since, 2);
+    }, ^(bool settled) {
+        flowAfter(run, kFlowHopMs, ^{
+            const FlowSplitLine library = flowSplitLine(*run, "Library");
+            const FlowSplitLine elsewhere = flowSplitLine(*run, simplaylist::kPlaylistsOnlyName);
+            const FlowSplitHeaders headers = flowSplitHeaders(*run);
+            const bool localLine = flowSplitLine(*run, "Local").shown;
+            flowRefSplit(run, typed.back(), pick, ^(FlowRefSplit ref) {
+                const bool comparable = ref.hits && ref.library;
+                const std::optional<size_t> refElse =
+                    comparable ? std::optional<size_t>(*ref.hits - *ref.library) : std::nullopt;
+                const bool sum = settled && library.count && elsewhere.count && ref.hits &&
+                                 *library.count + *elsewhere.count == *ref.hits;
+                const bool match = settled && comparable && library.count == ref.library && elsewhere.count == refElse;
+                if (comparable) {
+                    run->keyChecked++;
+                    if (match) run->keyMatches++;
+                }
+                if (run->splitBestPick < 0 || (ref.library && *ref.library > run->splitBestLib)) {
+                    run->splitBestPick = pick;
+                    run->splitBestLib = ref.library.value_or(0);
+                }
+                note("search_flow_split_lines",
+                     "index=%lu pick=%ld qlen=%zu settled=%d lib=%s else=%s ref=%s ref_lib=%s ref_else=%s sum_ok=%d "
+                     "match=%d marked_lib=%d marked_else=%d local_line=%d headers=%s headers_ok=%d lib_show_all=%zu "
+                     "else_show_all=%zu",
+                     (unsigned long)run->index, pick, spl_probe::searchTextLength(typed.back()), settled ? 1 : 0,
+                     flowSizeText(library.count).c_str(), flowSizeText(elsewhere.count).c_str(),
+                     flowSizeText(ref.hits).c_str(), flowSizeText(ref.library).c_str(), flowSizeText(refElse).c_str(),
+                     sum ? 1 : 0, comparable ? (match ? 1 : 0) : -1, library.marked ? 1 : 0, elsewhere.marked ? 1 : 0,
+                     localLine ? 1 : 0, headers.names.empty() ? "-" : headers.names.c_str(), headers.ok ? 1 : 0,
+                     headers.showAll[0], headers.showAll[1]);
+                run->pick++;
+                run->key = 0;
+                flowAfter(run, kSearchPickGapMs, ^{
+                    flowKeyNext(run);
+                });
+            });
+        });
+    });
+}
+
+const FlowVerb kFlowSplitShowAll = {"show_all", nullptr, 0, '\r', 36, 0, FlowVerbThen::Show, nullptr};
+
+// The usable Show all of the source whose header is name: its result item's index, or -1.
+NSInteger flowShowAllOf(const FlowRun &run, const char *name) {
+    NSArray<JLSearchResultItem *> *items = run.element.resultsView.items;
+    NSInteger source = -1;
+    for (JLSearchResultItem *item in items) {
+        if (item.type == JLSearchResultItemSourceHeader && [item.title isEqualToString:@(name)]) source = item.source;
+    }
+    if (source < 0) return -1;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        if (items[i].source == source && items[i].usable && items[i].type == JLSearchResultItemShowAll) return (NSInteger)i;
+    }
+    return -1;
+}
+
+void flowSplitMenu(FlowRunPtr run);
+
+// One source's Show all, the field holding the text: the Browser shows that source's count, as a search from Local.
+void flowSplitShowOne(FlowRunPtr run, const char *name, bool settled) {
+    JLSearchController *element = run->element;
+    const FlowSplitLine line = flowSplitLine(*run, name);
+    const NSInteger index = flowShowAllOf(*run, name);
+    const size_t want = line.count.value_or(0);
+    const std::optional<jl_router::Origin> before = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+    const uint64_t genBefore = before ? before->gen : 0;
+    const uint64_t pressNs = nowNs();
+    const bool pressed = index >= 0 && want > 0 && flowVerbPress(*run, index, kFlowSplitShowAll);
+    flowWait(run, pressNs, kFlowShowWaitNs, ^bool {
+        if (!pressed) return true;
+        if ([element probeShowing]) return false;
+        const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+        return origin && origin->gen != genBefore;
+    }, ^(bool came) {
+        flowAfter(run, pressed ? kFlowQuietMs : 0, ^{
+            const size_t browser = rolePlaylist(jl_router::Role::Browser);
+            const RouterList after = routerList(browser);
+            const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+            const bool countOk = pressed && after.found && after.count == want;
+            const bool entityOk = origin && origin->entity == simplaylist::search::localSourceGuidText();
+            const bool genOk = origin && origin->gen != genBefore;
+            // A line with no hits has no Show all: nothing to press, which is right. One with hits must show them.
+            const bool ok = pressed ? came && countOk && entityOk && genOk : settled && line.count && want == 0 && index < 0;
+            if (want > 0) {
+                run->splitShows++;
+                if (ok) run->splitShowsOk++;
+            }
+            note("search_flow_split_show",
+                 "index=%lu source=%s settled=%d item=%ld want=%s pressed=%d came=%d count=%zu count_ok=%d entity_ok=%d "
+                 "gen_ok=%d ok=%d",
+                 (unsigned long)run->index, run->splitShowAt == 0 ? "Library" : "Elsewhere", settled ? 1 : 0, (long)index, flowSizeText(line.count).c_str(),
+                 pressed ? 1 : 0, pressed && came ? 1 : 0, after.count, countOk ? 1 : 0, entityOk ? 1 : 0, genOk ? 1 : 0,
+                 ok ? 1 : 0);
+            run->splitShowAt++;
+            flowAfter(run, kSearchPickGapMs, ^{
+                flowSplitShowAll(run);
+            });
+        });
+    });
+}
+
+// S46's keys, on the pick with the most Library hits, or "a" where no pick has any (the sandbox's library is 15 files): Right at the text's end marks Elsewhere; Return shows its tracks; in
+// the Browser Left shows Library's and Right Elsewhere's; a click on Library's line shows Library's; and the text typed
+// anew has the mark on Library, after a choice of Elsewhere. tested=0 where the pick has no hits in one of them.
+struct FlowSplitKeys {
+    size_t library = 0;
+    size_t elsewhere = 0;
+    bool right = false;
+    bool shown[4] = {false, false, false, false};  // Return, Left, Right, the click
+    size_t at = 0;
+};
+
+void flowSplitKeysEnd(FlowRunPtr run, std::shared_ptr<FlowSplitKeys> keys, bool tested, bool fresh) {
+    const bool ok = !tested || (keys->right && keys->shown[0] && keys->shown[1] && keys->shown[2] && keys->shown[3] && fresh);
+    flowStep(run, "split_keys", ok,
+             formatted("tested=%d lib=%zu else=%zu right=%d return=%d browser_left=%d browser_right=%d click=%d fresh=%d",
+                       tested ? 1 : 0, keys->library, keys->elsewhere, keys->right ? 1 : 0, keys->shown[0] ? 1 : 0,
+                       keys->shown[1] ? 1 : 0, keys->shown[2] ? 1 : 0, keys->shown[3] ? 1 : 0, fresh ? 1 : 0));
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowSplitMenu(run);
+    });
+}
+
+void flowSplitKeysNext(FlowRunPtr run, std::shared_ptr<FlowSplitKeys> keys, std::string text) {
+    if (keys->at >= 4) {
+        // Elsewhere chosen, then the text typed anew.
+        SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+        [view keyDown:flowKeyEvent(view, NSRightArrowFunctionKey, 124)];
+        flowAfter(run, kFlowQuietMs, ^{
+            const bool chosen = flowSplitLine(*run, simplaylist::kPlaylistsOnlyName).marked;
+            const uint64_t typedNs = nowNs();
+            if (!flowClear(*run) || !flowType(*run, text)) {
+                flowFinish(run, "no_field");
+                return;
+            }
+            run->fieldText = text;
+            flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+                return flowLocalSourcesSettled(typedNs, 2);
+            }, ^(bool settled) {
+                flowAfter(run, kFlowHopMs, ^{
+                    flowSplitKeysEnd(run, keys, true, chosen && settled && flowSplitLine(*run, "Library").marked);
+                });
+            });
+        });
+        return;
+    }
+    SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+    const size_t want = keys->at == 0 || keys->at == 2 ? keys->elsewhere : keys->library;
+    switch (keys->at) {
+        case 0: flowReturn(*run); break;
+        case 1: [view keyDown:flowKeyEvent(view, NSLeftArrowFunctionKey, 123)]; break;
+        case 2: [view keyDown:flowKeyEvent(view, NSRightArrowFunctionKey, 124)]; break;
+        default: run->element.strip.onLineClick(0); break;
+    }
+    JLSearchController *element = run->element;
+    flowWait(run, nowNs(), kFlowShowWaitNs, ^bool {
+        return ![element probeShowing] && routerList(rolePlaylist(jl_router::Role::Browser)).count == want;
+    }, ^(bool came) {
+        flowAfter(run, kFlowQuietMs, ^{
+            // Each leaves the focus in the Browser, for the next key.
+            keys->shown[keys->at] = came && view.window.firstResponder == view;
+            keys->at++;
+            flowSplitKeysNext(run, keys, text);
+        });
+    });
+}
+
+void flowSplitKeys(FlowRunPtr run) {
+    flowGuard(run, ^{
+        const size_t at = run->splitBestPick >= 0 ? (size_t)run->splitBestPick : 0;
+        const bool usable = run->splitBestLib > 0 && at < run->prefixes.size() && !run->prefixes[at].empty();
+        const std::string text = usable ? run->prefixes[at].back() : "a";
+        const uint64_t typedNs = nowNs();
+        if (text.empty() || !flowClear(*run) || !flowType(*run, text)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        run->fieldText = text;
+        flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+            return flowLocalSourcesSettled(typedNs, 2);
+        }, ^(bool settled) {
+            flowAfter(run, kFlowHopMs, ^{
+                auto keys = std::make_shared<FlowSplitKeys>();
+                keys->library = flowSplitLine(*run, "Library").count.value_or(0);
+                keys->elsewhere = flowSplitLine(*run, simplaylist::kPlaylistsOnlyName).count.value_or(0);
+                if (settled && (keys->library == 0 || keys->elsewhere == 0 || keys->library == keys->elsewhere)) {
+                    flowSplitKeysEnd(run, keys, false, false);
+                    return;
+                }
+                NSText *editor = run->element.searchBar.field.currentEditor;
+                [editor doCommandBySelector:@selector(moveRight:)];
+                keys->right = settled && flowSplitLine(*run, simplaylist::kPlaylistsOnlyName).marked &&
+                              !flowSplitLine(*run, "Library").marked;
+                flowSplitKeysNext(run, keys, text);
+            });
+        });
+    });
+}
+
+// The pick with the most Library hits typed again for each source, Library then Elsewhere, and its Show all pressed.
+void flowSplitShowAll(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->splitShowAt >= 2) {
+            flowStep(run, "split_show", run->splitShows > 0 && run->splitShowsOk == run->splitShows,
+                     formatted("shows=%u shows_ok=%u best_pick=%ld best_lib=%zu", run->splitShows, run->splitShowsOk,
+                               run->splitBestPick, run->splitBestLib));
+            flowSplitKeys(run);
+            return;
+        }
+        const char *name = run->splitShowAt == 0 ? "Library" : simplaylist::kPlaylistsOnlyName;
+        const size_t at = run->splitBestPick >= 0 ? (size_t)run->splitBestPick : 0;
+        if (at >= run->prefixes.size() || run->prefixes[at].empty()) {
+            flowFinish(run, "no_picks");
+            return;
+        }
+        const std::string text = run->prefixes[at].back();
+        if (!flowClear(*run)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        // Taken before the text: with the own engine the host can start Local's search inside setText.
+        const uint64_t typedNs = nowNs();
+        if (!flowType(*run, text)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        run->fieldText = text;
+        flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+            return flowLocalSourcesSettled(typedNs, 2);
+        }, ^(bool settled) {
+            flowAfter(run, kFlowHopMs, ^{
+                flowSplitShowOne(run, name, settled);
+            });
+        });
+    });
+}
+
+// The strip's menu (S43), read where a right-click on its first line would open it: the two modes, Preview checked, a
+// separator, the split's item, checked, with its tooltip, a separator and Preferences (S46); the same menu at the strip's far corner, off every line; none
+// outside the strip. Then split_link.
+void flowSplitMenu(FlowRunPtr run) {
+    flowGuard(run, ^{
+        JLSearchStripView *strip = run->element.strip;
+        const CGFloat height = strip.bounds.size.height;
+        NSPoint at = NSMakePoint(8, -1);
+        for (CGFloat y = 0; y < height; y += 1) {
+            if ([strip lineIndexAtPoint:NSMakePoint(8, y)] == 0) {
+                at.y = y;
+                break;
+            }
+        }
+        NSMenu *menu = at.y >= 0 ? [strip menuAtPoint:at] : nil;
+        NSArray<NSMenuItem *> *items = menu.itemArray;
+        NSMenuItem *item = items.count == 6 ? items[3] : nil;
+        const bool titleOk = item && [items[5].title isEqualToString:simplaylist::kPreferencesMenuTitle] &&
+                             [item.title isEqualToString:@(simplaylist::kSplitLocalTitle)];
+        const bool on = item && item.state == NSControlStateValueOn;
+        const bool tipOk = item && [item.toolTip isEqualToString:@(simplaylist::kSplitLocalToolTip)];
+        const bool modesOk = item && [items[0].title isEqualToString:@(simplaylist::kSearchModeItems[0])] &&
+                             items[0].state == NSControlStateValueOn &&
+                             [items[1].title isEqualToString:@(simplaylist::kSearchModeItems[1])] &&
+                             items[1].state == NSControlStateValueOff && items[2].isSeparatorItem;
+        const NSPoint corner = NSMakePoint(strip.bounds.size.width - 1, height - 1);
+        const bool offLines = [strip menuAtPoint:corner].numberOfItems == 6;
+        const bool outside = [strip menuAtPoint:NSMakePoint(8, height + 10)] == nil;
+        flowStep(run, "split_menu", titleOk && on && tipOk && modesOk && offLines && outside,
+                 formatted("menu=%d items=%ld title_ok=%d on=%d tooltip_ok=%d modes_ok=%d off_lines=%d outside_none=%d",
+                           menu ? 1 : 0, (long)menu.numberOfItems, titleOk ? 1 : 0, on ? 1 : 0, tipOk ? 1 : 0,
+                           modesOk ? 1 : 0, offLines ? 1 : 0, outside ? 1 : 0));
+        flowAfter(run, kBetweenTrialsMs, ^{
+            flowLinks(run, "split_link");
+        });
+    });
+}
+
+// --- S43's Instant (K2; docs/OPEN_PATH_PROBE.md, "Search flow trial"; Core/SearchElementPolicy.h) ---
+//
+// The Instant launch's steps (kFlowInstants), mode 1 with search_mode pinned 1. The texts (flowInstantPicks) come from the
+// picks' first 2 to kFlowInstantPrefix characters and kFlowInstantTexts, counted on the reference: fill and other, near the
+// ceiling (near) and over it (over). A text is put in at once, so no shorter one is ever searched, but in keys.
+//   instant_fill       fill's text: one Show, not before kInstantShowDelayMs, of every hit in the order Local's own resolve
+//                      of the text gives, a search with the text's label and a new generation; the results never covered,
+//                      however briefly (covers=0), the focus in the field
+//   instant_again      kFlowInstantQuietMs more: no second Show, the list kept
+//   instant_edit_back  a character typed and deleted: one Show, the same tracks under a new generation (a new search)
+//   instant_return     Return: no Show, the Browser focused at its first row
+//   instant_back       Backspace there: the field, its text whole, nothing covered, the list kept
+//   instant_keys       other's text a character every kFlowKeyMs: one Show, kInstantShowDelayMs after the last, the results
+//                      never covering, though the first letters may match more than the ceiling
+//   instant_down       fill's text, then Down a hop later, the settle pending: one Show, before its timer would have made it
+//                      due, the Browser focused at its first row
+//   instant_left       the same, and the focus taken from the field right after: one Show, the Browser not focused
+//   instant_esc        other's text, then Esc a hop later: no Show, the field empty, the list kept
+//   instant_over       over's text: no Show, the results cover, Local's line ends "· ↵ to show"; then Return: one Show
+//   instant_near       near's and fill's texts in turn, near's kFlowInstantNears times: one Show each
+//   instant_ime        other's text, and with its settle pending an input method's marked text over it, fill's: the settle
+//                      gone, and no Show for longer than its wait; committed: one Show, kInstantShowDelayMs after
+//   instant_mouse      other's text, and as its settle's resolve has begun (the element's probeSettleRuns) a mouse-down sent
+//                      to the Browser, through NSApp as the element's monitor reads it: counted, and no Show from the settle
+//   instant_focus      fill's text, and as its settle's resolve has begun the focus moved to the Browser, as Tab does: the same
+// Each settle's Show has a "# search_flow_settle" line too, stamped when the router was asked for the Show, so the report
+// adds the panel's flush after it (cb_flush): the wait from the last key to the settle, its resolve, the worker's set hash,
+// the Show call, and the passes from the text's last key on. Only counts, times and flags reach the lines.
+
+constexpr int64_t kFlowInstantQuietMs = 1200;  // longer than a settle's wait and its resolve: a Show not come by then won't
+constexpr int64_t kFlowInstantLateMs = 300;    // how much later than its wait a settle may run, the count awaited included
+constexpr size_t kFlowInstantNears = 3;
+
+// Local's own resolve of a text, for the order its Show must have.
+class FlowResolveNotify : public jl_resolve_notify {
+public:
+    explicit FlowResolveNotify(void (^then)(RouterList)) : m_then([then copy]) {}
+    void on_resolved(jl_source_status status, metadb_handle_list_cref tracks, const char *) override {
+        m_then(status == jl_source_ok ? routerListOf(tracks) : RouterList());
+    }
+
+private:
+    void (^m_then)(RouterList);
+};
+
+void flowLocalOrder(const std::string &text, void (^then)(RouterList)) {
+    const std::string query = LocalQuery::normalize(text);
+    jl_entity_ref ref;
+    ref.kind = jl_kind_query;
+    ref.id = query.c_str();
+    ref.location = "";
+    ref.subsong = 0;
+    simplaylist::search::localResolve(&ref, 1, fb2k::service_new<FlowResolveNotify>(then), simplaylist::LocalScope::All);
+}
+
+// What a step starts from.
+struct FlowInstantAt {
+    unsigned shows = 0;
+    NSUInteger covers = 0;
+    FlowBackAt browser;
+};
+
+FlowInstantAt flowInstantNow(const FlowRun &run) {
+    FlowInstantAt at;
+    at.shows = simplaylist::routerProbeCounts().shows;
+    at.covers = [run.element probeCovers];
+    at.browser = flowBackNow();
+    return at;
+}
+
+unsigned flowInstantShows(const FlowInstantAt &at) { return simplaylist::routerProbeCounts().shows - at.shows; }
+
+bool flowInstantIdle(const FlowRun &run) {
+    return [run.element probeSettlePhase] == (NSInteger)InstantSettle::Phase::None && ![run.element probeSettleOwed] &&
+           ![run.element probeShowing];
+}
+
+// The embedded Browser first responder, its playlist's focus on its first track.
+bool flowInstantAtFirstRow(const FlowRun &run) {
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    return strcmp(flowBackFocus(run), "browser") == 0 && browser != SIZE_MAX &&
+           playlist_manager::get()->playlist_get_focus_item(browser) == 0;
+}
+
+void flowInstantNext(FlowRunPtr run);
+
+void flowInstantStep(FlowRunPtr run, const char *step, bool ok, const std::string &fields) {
+    flowStep(run, step, ok && !routerPlaying() && g_guardStops == 0, fields);
+    run->instantAt++;
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowInstantNext(run);
+    });
+}
+
+// The text put into the emptied field at once, the busy watch started from there. 0 without a field.
+uint64_t flowInstantType(const FlowRunPtr &run, const std::string &text) {
+    if (!flowClear(*run)) return 0;
+    g_mainBusy.reset();
+    const uint64_t typedNs = nowNs();
+    if (!flowType(*run, text)) return 0;
+    run->fieldText = text;
+    return typedNs;
+}
+
+// The settle's Show of a text whose last key was at keyNs, waited for and judged: then(whether it is the one Show since at
+// and holds what it must, its fields).
+void flowInstantShown(FlowRunPtr run, const char *name, FlowCandidate text, FlowInstantAt at, uint64_t keyNs,
+                      void (^then)(bool, std::string)) {
+    flowWait(run, nowNs(), kFlowShowWaitNs, ^bool {
+        return flowInstantShows(at) > 0 && flowInstantIdle(*run);
+    }, ^(bool came) {
+        flowAfter(run, kFlowQuietMs, ^{
+            const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+            const unsigned shows = counts.shows - at.shows;
+            const FlowBackAt now = flowBackNow();
+            const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+            const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+            const uint64_t ranNs = [run->element probeSettleRanNs];
+            const double busyMs = g_mainBusy.maxMs;
+            const size_t passes = g_mainBusy.passes;
+            const std::string busyFields = mainBusyFields() + " " + mainBusyMoreFields();
+            const bool countOk = now.list.found && now.list.count == text.hits;
+            const bool originOk = origin && origin->kind == "search" && origin->label == LocalQuery::searchLabel(text.text) &&
+                                  now.gen != at.browser.gen && routerHolds(origin, now.list);
+            const double waitMs = ranNs > keyNs ? (double)(ranNs - keyNs) / 1e6 : -1;
+            const double resolveMs = counts.lastShowAtNs > ranNs ? (double)(counts.lastShowAtNs - ranNs) / 1e6 : -1;
+            const std::string caseName = name;
+            flowLocalOrder(text.text, ^(RouterList local) {
+                flowGuard(run, ^{
+                    const bool orderOk = sameList(now.list, local);
+                    const bool ok = came && shows == 1 && countOk && originOk && orderOk;
+                    noteAt("search_flow_settle", came ? counts.lastShowAtNs : nowNs(),
+                           "index=%lu case=%s ok=%d hits=%zu count=%zu shows=%u order_ok=%d origin_ok=%d wait_ms=%.1f "
+                           "resolve_ms=%.1f hash_us=%.1f hash_tracks=%zu show_ms=%.3f busy_max_ms=%.2f passes=%zu %s",
+                           (unsigned long)run->index, caseName.c_str(), ok ? 1 : 0, text.hits, now.list.count, shows,
+                           orderOk ? 1 : 0, originOk ? 1 : 0, waitMs, resolveMs, stats.lastSetHashUs, stats.lastSetHashTracks,
+                           (double)counts.lastShowNs / 1e6, busyMs, passes, busyFields.c_str());
+                    mainBlockedNotes();
+                    then(ok, formatted("came=%d shows=%u count_ok=%d origin_ok=%d order_ok=%d wait_ms=%.1f", came ? 1 : 0, shows,
+                                       countOk ? 1 : 0, originOk ? 1 : 0, orderOk ? 1 : 0, waitMs));
+                });
+            });
+        });
+    });
+}
+
+// Local settled on the text, then long enough for a settle to have shown it: then(whether Local settled).
+void flowInstantQuiet(FlowRunPtr run, uint64_t typedNs, void (^then)(bool)) {
+    flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+        return flowLocalSettled(typedNs);
+    }, ^(bool settled) {
+        flowAfter(run, kFlowInstantQuietMs, ^{
+            then(settled);
+        });
+    });
+}
+
+// Whether the field has the focus, with the text the step left in it.
+bool flowInstantInField(const FlowRun &run) {
+    return strcmp(flowBackFocus(run), "field") == 0 && [run.element.searchBar.text isEqualToString:flowBackText(run.fieldText)];
+}
+
+// Whether the settle waited as long as it must (a millisecond off for the clocks' reads), and not much longer.
+bool flowInstantWaited(const FlowRun &run, uint64_t keyNs) {
+    const uint64_t ranNs = [run.element probeSettleRanNs];
+    const uint64_t dueNs = keyNs + kInstantShowDelayMs * NSEC_PER_MSEC;
+    return ranNs + NSEC_PER_MSEC >= dueNs && ranNs <= dueNs + kFlowInstantLateMs * NSEC_PER_MSEC;
+}
+
+void flowInstantFill(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.fill];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, text.text);
+    flowInstantShown(run, "fill", text, at, typedNs, ^(bool shown, std::string fields) {
+        const bool waited = flowInstantWaited(*run, typedNs);
+        const NSUInteger covers = [run->element probeCovers] - at.covers;
+        const bool uncovered = flowUncovered(*run);
+        const bool field = flowInstantInField(*run);
+        flowInstantStep(run, "instant_fill", typedNs && shown && waited && covers == 0 && uncovered && field,
+                        fields + formatted(" waited=%d covers=%lu uncovered=%d field=%d", waited ? 1 : 0, (unsigned long)covers,
+                                           uncovered ? 1 : 0, field ? 1 : 0));
+    });
+}
+
+void flowInstantAgain(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    flowAfter(run, kFlowInstantQuietMs, ^{
+        const unsigned shows = flowInstantShows(at);
+        const bool kept = flowBackSame(flowBackNow(), at.browser);
+        flowInstantStep(run, "instant_again", shows == 0 && kept, formatted("shows=%u kept=%d", shows, kept ? 1 : 0));
+    });
+}
+
+void flowInstantEditBack(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.fill];
+    const FlowInstantAt at = flowInstantNow(*run);
+    g_mainBusy.reset();
+    const bool typed = flowType(*run, "x");
+    flowAfter(run, kFlowHopMs, ^{
+        NSText *editor = run->element.searchBar.field.currentEditor;
+        const uint64_t deletedNs = nowNs();
+        if ([editor isKindOfClass:[NSTextView class]]) [(NSTextView *)editor deleteBackward:nil];
+        const bool back = typed && flowInstantInField(*run);
+        flowInstantShown(run, "edit_back", text, at, deletedNs, ^(bool shown, std::string fields) {
+            const bool sameTracks = sameList(flowBackNow().list, at.browser.list);
+            const bool waited = flowInstantWaited(*run, deletedNs);
+            flowInstantStep(run, "instant_edit_back", back && shown && sameTracks && waited,
+                            fields + formatted(" back=%d same_tracks=%d waited=%d", back ? 1 : 0, sameTracks ? 1 : 0,
+                                               waited ? 1 : 0));
+        });
+    });
+}
+
+void flowInstantReturn(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    const bool returned = flowReturn(*run);
+    flowAfter(run, kFlowInstantQuietMs, ^{
+        const unsigned shows = flowInstantShows(at);
+        const bool kept = flowBackSame(flowBackNow(), at.browser);
+        const bool first = flowInstantAtFirstRow(*run);
+        flowInstantStep(run, "instant_return", returned && shows == 0 && kept && first,
+                        formatted("returned=%d shows=%u kept=%d first_row=%d", returned ? 1 : 0, shows, kept ? 1 : 0,
+                                  first ? 1 : 0));
+    });
+}
+
+void flowInstantBack(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+    const bool focused = view && view.window.firstResponder == view;
+    [view keyDown:flowDeleteEvent(view, NSEventTypeKeyDown, NSDeleteCharacter, 0, false)];
+    flowAfter(run, kFlowInstantQuietMs, ^{
+        // The key let go, so a later Backspace isn't taken for its repeat.
+        flowSendKey(*run, flowDeleteEvent(run->element.view, NSEventTypeKeyUp, NSDeleteCharacter, 0, false));
+        const unsigned shows = flowInstantShows(at);
+        const bool kept = flowBackSame(flowBackNow(), at.browser);
+        const bool field = flowInstantInField(*run);
+        const NSUInteger covers = [run->element probeCovers] - at.covers;
+        flowInstantStep(run, "instant_back", focused && shows == 0 && kept && field && covers == 0,
+                        formatted("focused=%d shows=%u kept=%d field=%d covers=%lu", focused ? 1 : 0, shows, kept ? 1 : 0,
+                                  field ? 1 : 0, (unsigned long)covers));
+    });
+}
+
+// The rest of the text from its at'th character on, one every kFlowKeyMs: then(the last key's time, 0 without a field).
+void flowInstantKey(FlowRunPtr run, NSString *text, NSUInteger at, void (^then)(uint64_t)) {
+    const NSRange one = [text rangeOfComposedCharacterSequenceAtIndex:at];
+    const uint64_t keyNs = nowNs();
+    const bool typed = flowType(*run, [text substringWithRange:one].UTF8String ?: "");
+    if (!typed || NSMaxRange(one) >= text.length) {
+        then(typed ? keyNs : 0);
+        return;
+    }
+    flowAfter(run, spl_probe::kFlowKeyMs, ^{
+        flowInstantKey(run, text, NSMaxRange(one), then);
+    });
+}
+
+void flowInstantKeys(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.other];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const bool cleared = flowClear(*run);
+    g_mainBusy.reset();
+    run->fieldText = text.text;
+    flowInstantKey(run, flowBackText(text.text), 0, ^(uint64_t keyNs) {
+        flowInstantShown(run, "keys", text, at, keyNs, ^(bool shown, std::string fields) {
+            const bool waited = flowInstantWaited(*run, keyNs);
+            const NSUInteger covers = [run->element probeCovers] - at.covers;
+            const bool field = flowInstantInField(*run);
+            flowInstantStep(run, "instant_keys", cleared && keyNs && shown && waited && covers == 0 && field,
+                            fields + formatted(" waited=%d covers=%lu field=%d", waited ? 1 : 0, (unsigned long)covers,
+                                               field ? 1 : 0));
+        });
+    });
+}
+
+void flowInstantDown(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.fill];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, text.text);
+    flowAfter(run, kFlowHopMs, ^{
+        const bool pending = [run->element probeSettlePhase] == (NSInteger)InstantSettle::Phase::Scheduled;
+        const bool down = flowDown(*run);
+        flowInstantShown(run, "down", text, at, typedNs, ^(bool, std::string) {
+            const bool atOnce = [run->element probeSettleRanNs] < typedNs + kInstantShowDelayMs * NSEC_PER_MSEC;
+            // A timer left over would show it again.
+            flowAfter(run, kFlowInstantQuietMs, ^{
+                const unsigned shows = flowInstantShows(at);
+                const FlowBackAt now = flowBackNow();
+                const bool countOk = now.list.count == text.hits;
+                const bool first = flowInstantAtFirstRow(*run);
+                flowInstantStep(run, "instant_down", typedNs && pending && down && atOnce && shows == 1 && countOk && first,
+                                formatted("pending=%d down=%d at_once=%d shows=%u count_ok=%d first_row=%d", pending ? 1 : 0,
+                                          down ? 1 : 0, atOnce ? 1 : 0, shows, countOk ? 1 : 0, first ? 1 : 0));
+            });
+        });
+    });
+}
+
+void flowInstantLeft(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.other];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, text.text);
+    flowAfter(run, kFlowHopMs, ^{
+        const bool down = flowDown(*run);
+        const bool left = [run->element.view.window makeFirstResponder:nil] && strcmp(flowBackFocus(*run), "other") == 0;
+        flowAfter(run, kFlowInstantQuietMs, ^{
+            const unsigned shows = flowInstantShows(at);
+            const bool countOk = flowBackNow().list.count == text.hits;
+            const bool away = strcmp(flowBackFocus(*run), "other") == 0;
+            flowInstantStep(run, "instant_left", typedNs && down && left && shows == 1 && countOk && away,
+                            formatted("down=%d left=%d shows=%u count_ok=%d away=%d", down ? 1 : 0, left ? 1 : 0, shows,
+                                      countOk ? 1 : 0, away ? 1 : 0));
+        });
+    });
+}
+
+void flowInstantEsc(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, run->candidates[run->instantPicks.other].text);
+    flowAfter(run, kFlowHopMs, ^{
+        const bool pending = [run->element probeSettlePhase] == (NSInteger)InstantSettle::Phase::Scheduled;
+        NSText *editor = run->element.searchBar.field.currentEditor;
+        if ([editor isKindOfClass:[NSTextView class]]) [(NSTextView *)editor doCommandBySelector:@selector(cancelOperation:)];
+        run->fieldText.clear();
+        flowAfter(run, kFlowInstantQuietMs, ^{
+            const unsigned shows = flowInstantShows(at);
+            const bool kept = flowBackSame(flowBackNow(), at.browser);
+            const bool empty = run->element.searchBar.text.length == 0;
+            flowInstantStep(run, "instant_esc", typedNs && pending && shows == 0 && kept && empty,
+                            formatted("pending=%d shows=%u kept=%d empty=%d", pending ? 1 : 0, shows, kept ? 1 : 0,
+                                      empty ? 1 : 0));
+        });
+    });
+}
+
+// Whether Local's line says Return shows its tracks.
+bool flowInstantLineToShow(const FlowRun &run) {
+    for (NSString *line in [run.element.strip shownTexts]) {
+        if ([line hasPrefix:@"Local"] && [line hasSuffix:@" \u00B7 \u21B5 to show"]) return true;
+    }
+    return false;
+}
+
+void flowInstantOver(FlowRunPtr run) {
+    if (run->instantPicks.over == SIZE_MAX) {
+        flowInstantStep(run, "instant_over", false, "why=no_text");
+        return;
+    }
+    const FlowCandidate text = run->candidates[run->instantPicks.over];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, text.text);
+    flowInstantQuiet(run, typedNs, ^(bool settled) {
+        const unsigned shows = flowInstantShows(at);
+        const bool kept = flowBackSame(flowBackNow(), at.browser);
+        const bool covers = flowBackCovers(*run);
+        const bool toShow = flowInstantLineToShow(*run);
+        flowBackShown(run, ^bool {
+            return flowReturn(*run);
+        }, ^(bool came, FlowBackAt after) {
+            const unsigned returnShows = flowInstantShows(at);
+            const bool countOk = after.list.count == text.hits;
+            const bool uncovered = flowUncovered(*run);
+            const bool first = flowInstantAtFirstRow(*run);
+            flowInstantStep(run, "instant_over",
+                            typedNs && settled && shows == 0 && kept && covers && toShow && came && returnShows == 1 && countOk &&
+                                uncovered && first,
+                            formatted("hits=%zu settled=%d shows=%u kept=%d covers=%d to_show=%d return_shown=%d "
+                                      "return_shows=%u count_ok=%d uncovered=%d first_row=%d",
+                                      text.hits, settled ? 1 : 0, shows, kept ? 1 : 0, covers ? 1 : 0, toShow ? 1 : 0,
+                                      came ? 1 : 0, returnShows, countOk ? 1 : 0, uncovered ? 1 : 0, first ? 1 : 0));
+        });
+    });
+}
+
+// near's text at even turns, fill's at odd ones, so every one is a new search.
+void flowInstantNearNext(FlowRunPtr run, size_t turn, unsigned okCount) {
+    constexpr size_t kTurns = 2 * kFlowInstantNears - 1;
+    if (turn == kTurns) {
+        flowInstantStep(run, "instant_near", okCount == kTurns,
+                        formatted("turns=%zu turns_ok=%u hits=%zu", kTurns, okCount,
+                                  run->candidates[run->instantPicks.near].hits));
+        return;
+    }
+    const bool near = turn % 2 == 0;
+    const FlowCandidate text = run->candidates[near ? run->instantPicks.near : run->instantPicks.fill];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, text.text);
+    flowInstantShown(run, near ? "near" : "near_between", text, at, typedNs, ^(bool shown, std::string) {
+        flowAfter(run, kBetweenTrialsMs, ^{
+            flowInstantNearNext(run, turn + 1, okCount + (typedNs && shown ? 1 : 0));
+        });
+    });
+}
+
+void flowInstantNear(FlowRunPtr run) {
+    flowInstantNearNext(run, 0, 0);
+}
+
+void flowInstantIme(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.fill];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const bool typed = flowInstantType(run, run->candidates[run->instantPicks.other].text) != 0;
+    const bool pending = [run->element probeSettlePhase] != (NSInteger)InstantSettle::Phase::None;
+    NSText *field = run->element.searchBar.field.currentEditor;
+    NSTextView *editor = [field isKindOfClass:[NSTextView class]] ? (NSTextView *)field : nil;
+    NSString *marking = flowBackText(text.text);
+    [editor setMarkedText:marking
+            selectedRange:NSMakeRange(marking.length, 0)
+         replacementRange:NSMakeRange(0, editor.string.length)];
+    run->fieldText = text.text;
+    const bool marked = editor.hasMarkedText && run->element.searchBar.composing && flowInstantInField(*run);
+    flowAfter(run, kFlowInstantQuietMs, ^{
+        const unsigned shows = flowInstantShows(at);
+        const bool none = [run->element probeSettlePhase] == (NSInteger)InstantSettle::Phase::None;
+        const bool still = editor.hasMarkedText;
+        g_mainBusy.reset();
+        const uint64_t committedNs = nowNs();
+        [editor insertText:marking replacementRange:NSMakeRange(NSNotFound, 0)];
+        const bool committed = editor && !editor.hasMarkedText && flowInstantInField(*run);
+        flowInstantShown(run, "ime", text, at, committedNs, ^(bool shown, std::string fields) {
+            const bool waited = flowInstantWaited(*run, committedNs);
+            flowInstantStep(run, "instant_ime",
+                            typed && pending && marked && shows == 0 && none && still && committed && shown && waited,
+                            formatted("pending=%d marked=%d marked_shows=%u none_pending=%d still_marked=%d committed=%d "
+                                      "waited=%d ",
+                                      pending ? 1 : 0, marked ? 1 : 0, shows, none ? 1 : 0, still ? 1 : 0, committed ? 1 : 0,
+                                      waited ? 1 : 0) +
+                                fields);
+        });
+    });
+}
+
+// A mouse event at the middle of the part of the Browser on screen.
+NSEvent *flowInstantMouse(SimPlaylistView *view, NSEventType type) {
+    const NSRect visible = view.visibleRect;
+    return [NSEvent mouseEventWithType:type
+                              location:[view convertPoint:NSMakePoint(NSMidX(visible), NSMidY(visible)) toView:nil]
+                         modifierFlags:0
+                             timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:view.window.windowNumber
+                               context:nil
+                           eventNumber:0
+                            clickCount:1
+                              pressure:1.0];
+}
+
+void flowInstantMouseDown(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t inputs = [run->element probeBrowserInputs];
+    auto ran = std::make_shared<unsigned>(0);
+    run->element.probeSettleRuns = ^{
+        if (++*ran > 1) return;
+        SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+        if (!view) return;
+        [NSApp sendEvent:flowInstantMouse(view, NSEventTypeLeftMouseDown)];
+        [NSApp sendEvent:flowInstantMouse(view, NSEventTypeLeftMouseUp)];
+    };
+    const uint64_t typedNs = flowInstantType(run, run->candidates[run->instantPicks.other].text);
+    flowInstantQuiet(run, typedNs, ^(bool settled) {
+        run->element.probeSettleRuns = nil;
+        const unsigned shows = flowInstantShows(at);
+        const uint64_t counted = [run->element probeBrowserInputs] - inputs;
+        const FlowBackAt now = flowBackNow();
+        const bool kept = flowBackSame(now, at.browser);
+        flowInstantStep(run, "instant_mouse", typedNs && settled && *ran == 1 && counted == 1 && shows == 0 && kept,
+                        formatted("settled=%d ran=%u counted=%llu shows=%u kept=%d focus=%s", settled ? 1 : 0, *ran,
+                                  (unsigned long long)counted, shows, kept ? 1 : 0, flowBackFocus(*run)));
+    });
+}
+
+void flowInstantFocus(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    auto ran = std::make_shared<unsigned>(0);
+    run->element.probeSettleRuns = ^{
+        if (++*ran > 1) return;
+        SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+        if (view) [view.window makeFirstResponder:view];
+    };
+    const uint64_t typedNs = flowInstantType(run, run->candidates[run->instantPicks.fill].text);
+    flowInstantQuiet(run, typedNs, ^(bool settled) {
+        run->element.probeSettleRuns = nil;
+        const unsigned shows = flowInstantShows(at);
+        const bool kept = flowBackSame(flowBackNow(), at.browser);
+        const bool focused = strcmp(flowBackFocus(*run), "browser") == 0;
+        flowInstantStep(run, "instant_focus", typedNs && settled && *ran == 1 && shows == 0 && kept && focused,
+                        formatted("settled=%d ran=%u shows=%u kept=%d focused=%d", settled ? 1 : 0, *ran, shows, kept ? 1 : 0,
+                                  focused ? 1 : 0));
+    });
+}
+
+void (*const kFlowInstants[])(FlowRunPtr) = {
+    flowInstantFill, flowInstantAgain, flowInstantEditBack, flowInstantReturn, flowInstantBack,
+    flowInstantKeys, flowInstantDown,  flowInstantLeft,     flowInstantEsc,    flowInstantOver,
+    flowInstantNear, flowInstantIme,   flowInstantMouseDown, flowInstantFocus};
+constexpr size_t kFlowInstantCount = sizeof(kFlowInstants) / sizeof(kFlowInstants[0]);
+
+void flowInstantNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->instantAt >= kFlowInstantCount) {
+            flowFinish(run, "ok");
+            return;
+        }
+        kFlowInstants[run->instantAt](run);
+    });
+}
+
+// The candidates counted one by one, then the launch's texts and its steps.
+void flowInstantCandidateNext(FlowRunPtr run) {
+    if (run->candidateAt < run->candidates.size()) {
+        const size_t at = run->candidateAt++;
+        flowRefHits(run, run->candidates[at].text, run->candidates[at].pick, ^(std::optional<size_t> hits) {
+            run->candidates[at].hits = hits.value_or(0);
+            flowInstantCandidateNext(run);
+        });
+        return;
+    }
+    std::vector<size_t> hits;
+    for (const FlowCandidate &c : run->candidates) hits.push_back(c.hits);
+    const spl_probe::FlowInstantPicks picks = spl_probe::flowInstantPicks(hits, (size_t)kInstantMaxHits);
+    run->instantPicks = picks;
+    auto hitsOf = [&](size_t at) { return at == SIZE_MAX ? std::string("-") : std::to_string(hits[at]); };
+    note("search_flow_instant_texts", "index=%lu candidates=%zu ceiling=%llu fill_hits=%s other_hits=%s near_hits=%s over_hits=%s",
+         (unsigned long)run->index, run->candidates.size(), (unsigned long long)kInstantMaxHits, hitsOf(picks.fill).c_str(),
+         hitsOf(picks.other).c_str(), hitsOf(picks.near).c_str(), hitsOf(picks.over).c_str());
+    if (picks.fill == SIZE_MAX || picks.other == SIZE_MAX) {
+        flowFinish(run, "no_candidates");
+        return;
+    }
+    flowInstantNext(run);
+}
+
+void flowInstantCandidates(FlowRunPtr run) {
+    if (run->mode == 0 || run->searchMode != 1) {
+        flowFinish(run, "not_instant");
+        return;
+    }
+    std::set<std::string> seen;
+    auto add = [&](const std::string &text, long pick) {
+        const std::string query = LocalQuery::normalize(text);
+        if (spl_probe::searchTextLength(query) < kInstantMinChars || !seen.insert(query).second) return;
+        FlowCandidate candidate;
+        candidate.text = query;
+        candidate.pick = pick;
+        run->candidates.push_back(std::move(candidate));
+    };
+    for (size_t p = 0; p < run->prefixes.size(); p++) {
+        for (size_t k = 0; k < run->prefixes[p].size() && k < spl_probe::kFlowInstantPrefix; k++) add(run->prefixes[p][k], (long)p);
+    }
+    for (const char *text : spl_probe::kFlowInstantTexts) add(text, -1);
+    run->candidateAt = 0;
+    flowInstantCandidateNext(run);
+}
+
+// --- S43's links to the album and the artist (K6; docs/OPEN_PATH_PROBE.md, "Search flow trial") ---
+//
+// One "# search_flow_link" line a case (kFlowLinks), then the launch's step. The mouse events go straight to the view, as
+// boundClick's do, at a link found by the view's own hit test; a case that must navigate waits for its Show, one that must
+// not waits kFlowInstantQuietMs past the double-click interval. The style, the columns (Title, Artist, Album), the header
+// style and a preset that groups by album are set through the config overlay for the cases. The track is the second of the
+// list's first group of two or more of one album, with both names. Counts are the reference's own scan for its key.
+// browser_link, mode 1, after browser_back, in the panel showing the Browser; fresh: after the last Show made again:
+//   list_hover    the Artist text: hover=artist and the hand; beside it in the cell none; its group's heading: album
+//   list_covered  a text typed, the results over the embedded Browser: the same point has no hover and no hand. With
+//                 jl_browser=none nothing covers the panel: hover=artist
+//   list_album    fresh; a click on the Album text: no Show at the mouse-up (up_shows=0), then one, not before the interval
+//                 (waited_ms, dbl_interval), of the album's tracks, the album its label, the field's text its query; the
+//                 Browser's focus and selection on the clicked track, the field's text whole, the Browser first responder
+//   list_held     another track's Album text in that list: no Show, the list kept, the focus on that track
+//   list_back     Backspace: the field's results again, as in browser_back
+//   list_double   fresh; a double-click on the Album text: the fork at that track, recorded, and no Show
+//   list_key      a click, then Down in the wait, delivered once: no Show, the focus one further (from, to)
+//   list_edit     a click, then a track added to the Browser in the wait: no Show
+//   list_command  a Cmd-click: no Show
+//   list_drag     a press, a drag begun and ended, the mouse-up: no Show
+//   list_header   fresh; a click on the heading: the album's Show from the group's first track, the mouse then over the new
+//                 list's heading: link_pass_max_ms, the longest pass from the wait's end on, reported
+//   list_menu     fresh; the track's menu: Go to Album and Go to Artist first, then a separator; the album item's Show
+//   rows_artist   fresh, in Rows: a click on the artist line: the artist's Show
+// plain_link, the launch with search-plain.txt, a plain panel on the 10k fixture beside the element (plan "plain": 1). The
+// fixture is made active for it, as the host makes its own saved playlist active just after the launch:
+//   *_artist      a click on the artist: the artist's Show, the fixture, its selection (the click's) and the active playlist
+//                 as they were, the embedded Browser first responder; in Rows after the album's Show
+//   rows_album    the same for a click on Rows' Album column (K3): the album's Show
+//   *_header      a heading has no link (header=none); a click on it selects the group, and no Show
+//   *_drag        as above
+//   *_double      a double-click on the link plays what one on the row's other text plays, recorded; no Show
+//   list_key      as the navigation's resolve has begun (the element's probeNavigationRuns), a key-down in the field: no Show,
+//                 the panel's focus where the click left it (from, to)
+//   list_added    a track new to everything (a location nowhere, its tags hinted) put into the fixture, its artist link
+//                 clicked at once: the Show holds it too and has the focus on it; then taken out again. Last, as
+//                 Local's corpus has the track until its next rebuild
+// shell_link, the shell launch, after its PNG, the pages jl_search and simplaylist:
+//   page          another playlist made active, then the fixture: the shell's Playlist page, the element hidden behind it
+//                 (reach=page), the links live, the menu with both items
+//   cold          Local's corpus let go, then an artist link there: one Show, the Browser page up with it; nav_cold_ms from
+//                 the wait's end to the Show, and the longest pass, reported
+//   held          the Playlist page again and the same link: no Show, the Browser page up
+//   unknown       the Playlist page again, a navigation to a key no track has: the page stays, nothing written
+// After plain_link and shell_link the playlist active before them is active again.
+// split_link, the split launch, after its menu: an album with tracks in both Library and Elsewhere, else an artist with both
+// (kind, spans=1): the Show has all of them, as the reference does. With neither in the corpus, the first album with a name
+// (spans=0), which says nothing of the split: the report calls that point not tested.
+// Only counts, times, flags and kinds reach the lines: never a name, a key or a location.
+
+constexpr size_t kFlowLinkScan = 5000;  // the tracks of a list read for a group with both names
+
+// A track as the links see it.
+struct FlowLinkTrack {
+    NSInteger index = -1;
+    NSInteger groupFirst = -1;  // its group's, by the cases' preset
+    LocalGroups::Fields fields;
+    metadb_handle_ptr handle;
+    BrowserLinks::LinkTarget tag;  // what a link of its year, a genre or its BPM has to give (S48)
+};
+
+BrowserLinks::LinkTarget flowLinkTarget(BrowserLinks::LinkKind kind, const FlowLinkTrack &track) {
+    return BrowserLinks::tagKind(kind) ? track.tag : BrowserLinks::linkTarget(kind, track.fields);
+}
+
+struct FlowLinkSpot {
+    BrowserLinks::Link link;
+    NSPoint at = NSZeroPoint;      // in the window, inside the text
+    NSPoint beside = NSZeroPoint;  // right of the text's end, on the same line
+};
+
+struct FlowLinkScene {
+    SimPlaylistController *panel = nil;
+    SimPlaylistView *view = nil;
+    size_t playlist = SIZE_MAX;
+    FlowLinkTrack track;
+    FlowLinkSpot artist;
+    FlowLinkSpot album;
+    FlowLinkSpot header;
+    const char *why = "";  // what is missing; empty for none
+};
+
+LocalGroups::Fields flowLinkFields(const FlowRun &run, const metadb_handle_ptr &track) {
+    pfc::string8 text;
+    if (track.is_empty() || run.groupScript.is_empty()) return {};
+    track->format_title(nullptr, text, run.groupScript, nullptr);
+    return LocalGroups::split(std::string_view(text.c_str(), text.length()));
+}
+
+const char *flowLinkWord(BrowserLinks::LinkKind kind) {
+    switch (kind) {
+        case BrowserLinks::LinkKind::Album: return "album";
+        case BrowserLinks::LinkKind::Artist: return "artist";
+        case BrowserLinks::LinkKind::Year: return TagValues::kindName(TagValues::Kind::Year);
+        case BrowserLinks::LinkKind::Genre: return TagValues::kindName(TagValues::Kind::Genre);
+        case BrowserLinks::LinkKind::Bpm: return TagValues::kindName(TagValues::Kind::Bpm);
+        case BrowserLinks::LinkKind::None: break;
+    }
+    return "none";
+}
+
+// The first track of the list that is the second of its album in a row, with an album artist or artist, album and artist.
+FlowLinkTrack flowLinkTrackIn(const FlowRun &run, size_t playlist) {
+    FlowLinkTrack track;
+    auto manager = playlist_manager::get();
+    if (playlist == SIZE_MAX) return track;
+    const size_t count = std::min(manager->playlist_get_item_count(playlist), kFlowLinkScan);
+    LocalGroups::Fields last;
+    size_t first = 0;
+    for (size_t i = 0; i < count; i++) {
+        metadb_handle_ptr handle;
+        if (!manager->playlist_get_item_handle(handle, playlist, i)) break;
+        const LocalGroups::Fields fields = flowLinkFields(run, handle);
+        const bool same = i > 0 && LocalGroups::albumKey(fields) == LocalGroups::albumKey(last);
+        if (!same) first = i;
+        if (same && i == first + 1 && !fields.album.empty() && fields.album != "?" && !fields.artist.empty() &&
+            fields.artist != "?" && !LocalGroups::albumKey(fields).empty()) {
+            track.index = (NSInteger)i;
+            track.groupFirst = (NSInteger)first;
+            track.fields = fields;
+            track.handle = handle;
+            return track;
+        }
+        last = fields;
+    }
+    return track;
+}
+
+NSEvent *flowLinkEvent(SimPlaylistView *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags = 0,
+                       NSInteger clicks = 1) {
+    return [NSEvent mouseEventWithType:type
+                              location:inWindow
+                         modifierFlags:flags
+                             timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:view.window.windowNumber
+                               context:nil
+                           eventNumber:0
+                            clickCount:clicks
+                              pressure:type == NSEventTypeMouseMoved ? 0 : 1.0];
+}
+
+// The first link of the kind in a row's part on screen, left to right and down, by the view's hit test. header: a heading's.
+// genre: that one's alone, as the tag has it.
+FlowLinkSpot flowLinkSpot(SimPlaylistView *view, NSInteger row, BrowserLinks::LinkKind kind, bool header,
+                          const std::string *genre = nullptr) {
+    FlowLinkSpot spot;
+    if (row < 0) return spot;
+    const NSRect part = NSIntersectionRect([view rectForRow:row], view.visibleRect);
+    for (CGFloat y = NSMinY(part) + 2; y < NSMaxY(part); y += 3) {
+        for (CGFloat x = NSMinX(part) + 1; x < NSMaxX(part); x += 3) {
+            NSRect text = NSZeroRect;
+            const BrowserLinks::Link link = [view links_linkAt:NSMakePoint(x, y) rect:&text asksHeaders:YES undecided:nil];
+            if (!link || link.kind != kind || (link.place == BrowserLinks::kHeaderPlace) != header) continue;
+            if (genre && link.value != *genre) continue;
+            spot.link = link;
+            spot.at = [view convertPoint:NSMakePoint(x, y) toView:nil];
+            spot.beside = [view convertPoint:NSMakePoint(NSMaxX(text) + 3, y) toView:nil];
+            return spot;
+        }
+    }
+    return spot;
+}
+
+bool linkTextPoint(SimPlaylistView *view, NSInteger playlistIndex, NSPoint *outInWindow) {
+    const NSInteger row = [view rowForPlaylistIndex:playlistIndex];
+    for (BrowserLinks::LinkKind kind : {BrowserLinks::LinkKind::Artist, BrowserLinks::LinkKind::Album}) {
+        const FlowLinkSpot spot = flowLinkSpot(view, row, kind, false);
+        if (!spot.link) continue;
+        *outInWindow = spot.at;
+        return true;
+    }
+    return false;
+}
+
+void flowLinkScroll(SimPlaylistView *view, const FlowLinkTrack &track) {
+    if (track.index < 0) return;
+    const NSInteger top = [view rowForPlaylistIndex:track.groupFirst];
+    const NSInteger row = [view rowForPlaylistIndex:track.index];
+    [view scrollRectToVisible:NSUnionRect([view rectForRow:std::max<NSInteger>(0, top - 1)], [view rectForRow:row + 1])];
+}
+
+// The panel's list at the track, its group's heading and itself on screen, with where its links are. ready: the panel
+// settled on the list (flowLinkPanelReady). headers: a heading's link is expected, as the panel shows the Browser. why: the
+// first thing missing.
+FlowLinkScene flowLinkScene(const FlowRun &run, SimPlaylistController *panel, size_t playlist, bool ready, bool headers) {
+    FlowLinkScene scene;
+    scene.panel = panel;
+    scene.view = panel.playlistView;
+    scene.playlist = playlist;
+    if (!scene.view || playlist == SIZE_MAX) {
+        scene.why = "no_panel";
+        return scene;
+    }
+    scene.track = flowLinkTrackIn(run, playlist);
+    if (scene.track.index < 0) {
+        scene.why = "no_track";
+        return scene;
+    }
+    if (!ready) {
+        scene.why = "not_ready";
+        return scene;
+    }
+    SimPlaylistView *view = scene.view;
+    [view links_mouseGone];
+    const NSInteger top = [view rowForPlaylistIndex:scene.track.groupFirst];
+    const NSInteger row = [view rowForPlaylistIndex:scene.track.index];
+    flowLinkScroll(view, scene.track);
+    scene.artist = flowLinkSpot(view, row, BrowserLinks::LinkKind::Artist, false);
+    scene.album = flowLinkSpot(view, row, BrowserLinks::LinkKind::Album, false);
+    if (headers) scene.header = flowLinkSpot(view, top - 1, BrowserLinks::LinkKind::Album, true);
+    const bool rows = view.displayStyle == simplaylist::kDisplayStyleRows;
+    scene.why = !scene.artist.link ? "no_artist_link" : !scene.album.link ? "no_album_link"
+                : headers && !rows && !scene.header.link ? "no_header_link" : "";
+    return scene;
+}
+
+// --- A click and what it left ---
+
+uint64_t flowLinkIntervalNs() { return (uint64_t)(NSEvent.doubleClickInterval * NSEC_PER_SEC); }
+
+struct FlowLinkAt {
+    simplaylist::RouterProbeCounts counts;
+    unsigned defaultActions = 0;
+    FlowBackAt browser;
+    std::string text;   // the field's; never logged
+    uint64_t upNs = 0;  // the mouse-up, or what stands for it
+    unsigned upShows = 0;  // the Shows that came with it: none may
+    uint64_t waitNs = 0;   // what the navigation waits from there: the double-click interval, or nothing
+};
+
+FlowLinkAt flowLinkNow(const FlowRun &run) {
+    FlowLinkAt at;
+    at.counts = simplaylist::routerProbeCounts();
+    at.defaultActions = g_defaultActionsRecorded;
+    at.browser = flowBackNow();
+    at.text = run.element.searchBar.text.UTF8String ?: "";
+    at.upNs = nowNs();
+    return at;
+}
+
+unsigned flowLinkShows(const FlowLinkAt &at) { return simplaylist::routerProbeCounts().shows - at.counts.shows; }
+
+// A press and its release through the view, the view first responder as AppKit makes it at a press. clicks: the click count.
+// The press goes to the view, not through NSApp, so a wait is told of it here, as its monitor tells it in the app.
+void flowLinkPress(SimPlaylistView *view, NSPoint inWindow, NSEventModifierFlags flags = 0, NSInteger clicks = 1) {
+    ProbeProductCall product;  // U3-2 P1
+    if (view.window.firstResponder != view) [view.window makeFirstResponder:view];
+    NSEvent *down = flowLinkEvent(view, NSEventTypeLeftMouseDown, inWindow, flags, clicks);
+    [view pendingLinkSawEvent:down];
+    [view mouseDown:down];
+    [view mouseUp:flowLinkEvent(view, NSEventTypeLeftMouseUp, inWindow, flags, clicks)];
+}
+
+FlowLinkAt flowLinkClick(const FlowRun &run, SimPlaylistView *view, NSPoint inWindow, NSEventModifierFlags flags = 0) {
+    FlowLinkAt at = flowLinkNow(run);
+    flowLinkPress(view, inWindow, flags);
+    at.upNs = nowNs();
+    at.upShows = flowLinkShows(at);
+    at.waitNs = flowLinkIntervalNs();
+    return at;
+}
+
+// Once no Show can come any more: the wait, a resolve and its Show, long past.
+void flowLinkQuiet(FlowRunPtr run, FlowLinkAt at, void (^then)(void)) {
+    flowWait(run, at.upNs, at.waitNs + (uint64_t)kFlowInstantQuietMs * NSEC_PER_MSEC, ^bool {
+        return false;
+    }, ^(bool) {
+        flowWait(run, nowNs(), kFlowShowWaitNs, ^bool {
+            return ![run->element probeNavigating];
+        }, ^(bool) {
+            then();
+        });
+    });
+}
+
+struct FlowLinkShown {
+    bool ok = false;
+    double landedMs = 0;  // from the mouse-up to the Show, as polled
+    double passMs = 0;    // the longest main-thread pass from a hop after the click to a quiet moment after the Show
+    std::string fields;
+};
+
+// The navigation's Show awaited and checked: one, not before the wait's end, of want tracks, its origin the container's
+// with the name as its label and the field's text as its query; the Browser's focus and whole selection on the track; the
+// field's text as it was; the Browser's panel first responder, where the element embeds it or was clicked. landed, if any,
+// runs a hop after the Show, a pass of its own.
+void flowLinkAwait(FlowRunPtr run, FlowLinkAt at, BrowserLinks::LinkKind kind, FlowLinkTrack track, std::optional<size_t> want,
+                   void (^landed)(void), void (^then)(FlowLinkShown)) {
+    flowWait(run, at.upNs, at.waitNs + kFlowShowWaitNs, ^bool {
+        return flowLinkShows(at) > 0 && ![run->element probeNavigating];
+    }, ^(bool came) {
+        const double landedMs = (double)(nowNs() - at.upNs) / 1e6;
+        if (landed) flowAfter(run, kFlowHopMs, landed);
+        flowAfter(run, kFlowQuietMs, ^{
+            const double passMs = g_mainBusy.maxMs;
+            auto manager = playlist_manager::get();
+            const BrowserLinks::LinkTarget target = flowLinkTarget(kind, track);
+            const unsigned shows = flowLinkShows(at);
+            const size_t browser = rolePlaylist(jl_router::Role::Browser);
+            const RouterList list = routerList(browser);
+            const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+            const bool countOk = want && *want > 0 && list.found && list.count == *want;
+            const bool originOk = origin && origin->kind == "search" && origin->label == target.label && origin->gen != 0 &&
+                                  origin->gen != at.browser.gen &&
+                                  origin->entity == std::string(simplaylist::search::localSourceGuidText()) + "/" + flowLinkWord(kind) +
+                                                        "/" + target.key;
+            const bool queryOk = origin && origin->query == at.text;
+            metadb_handle_ptr focused;
+            const size_t focus = browser != SIZE_MAX ? manager->playlist_get_focus_item(browser) : SIZE_MAX;
+            const bool focusOk = focus != SIZE_MAX && manager->playlist_get_item_handle(focused, browser, focus) &&
+                                 flowTrackId(focused) == flowTrackId(track.handle) &&
+                                 manager->playlist_get_selection_count(browser, 2) == 1 &&
+                                 manager->playlist_is_item_selected(browser, focus);
+            const bool textSame = at.text == std::string(run->element.searchBar.text.UTF8String ?: "");
+            const char *responder = flowBackFocus(*run);
+            const bool waited = landedMs * 1e6 >= (double)at.waitNs;
+            FlowLinkShown shown;
+            shown.landedMs = landedMs;
+            shown.passMs = passMs;
+            shown.ok = came && at.upShows == 0 && shows == 1 && waited && countOk && originOk && queryOk && focusOk && textSame &&
+                       strcmp(responder, "browser") == 0;
+            shown.fields = formatted("came=%d up_shows=%u shows=%u waited_ms=%.1f dbl_interval=%.1f count=%zu want=%s count_ok=%d "
+                                     "origin_ok=%d query_ok=%d focus_ok=%d text_same=%d responder=%s",
+                                     came ? 1 : 0, at.upShows, shows, landedMs, (double)at.waitNs / 1e6, list.count,
+                                     flowCountText(want).c_str(), countOk ? 1 : 0, originOk ? 1 : 0, queryOk ? 1 : 0,
+                                     focusOk ? 1 : 0, textSame ? 1 : 0, responder);
+            then(shown);
+        });
+    });
+}
+
+// The tracks the reference has for the track's album or artist, then the link clicked and its Show awaited. The passes are
+// counted from a hop after the click, well before the wait's end.
+void flowLinkGo(FlowRunPtr run, FlowLinkScene scene, FlowLinkSpot spot, FlowLinkTrack track, void (^landed)(void),
+                void (^then)(FlowLinkShown)) {
+    const BrowserLinks::LinkKind kind = spot.link.kind;
+    const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(kind, track.fields);
+    flowContainerCount(run, kind == BrowserLinks::LinkKind::Album, target.key, ^(std::optional<size_t> want) {
+        const FlowLinkAt at = flowLinkClick(*run, scene.view, spot.at);
+        flowAfter(run, kFlowHopMs, ^{
+            g_mainBusy.reset();
+        });
+        flowLinkAwait(run, at, kind, track, want, landed, then);
+    });
+}
+
+// --- The cases' look ---
+
+void linkTrialStyle(int rows) {
+    if (rows < 0) {
+        for (const char *key : {simplaylist_config::kColumns, simplaylist_config::kHeaderDisplayStyle,
+                                simplaylist_config::kGroupPresets, simplaylist_config::kDisplayStyle,
+                                simplaylist_config::kRowsColumns}) {
+            configOverlay().remove(key);
+        }
+        configOverlay().setOn(false);
+    } else {
+        GroupPreset *preset = [GroupPreset presetWithName:@"probe links"];
+        preset.headerPattern = @"[%album artist% - ]%album%";
+        NSString *presets = [GroupPreset presetsToJSON:@[preset] activeIndex:0];
+        configOverlay().setOn(true);
+        configOverlay().writeString(simplaylist_config::kColumns,
+                                    R"JSON({"columns": [
+            {"id": "builtin.title", "name": "Title", "pattern": "%title%", "width": 160, "alignment": "left"},
+            {"id": "builtin.artist", "name": "Artist", "pattern": "%artist%", "width": 240, "alignment": "left"},
+            {"id": "builtin.album", "name": "Album", "pattern": "%album%", "width": 240, "alignment": "left"}]})JSON");
+        // Rows': the album alone, as the last column is the one a narrow panel keeps (K3).
+        configOverlay().writeString(simplaylist_config::kRowsColumns,
+                                    R"JSON({"columns": [
+            {"id": "builtin.album", "name": "Album", "pattern": "%album%", "width": 240, "alignment": "left"}]})JSON");
+        configOverlay().writeInt(simplaylist_config::kHeaderDisplayStyle, 0);
+        if (presets) configOverlay().writeString(simplaylist_config::kGroupPresets, presets.UTF8String);
+        configOverlay().writeInt(simplaylist_config::kDisplayStyle,
+                                 rows ? simplaylist::kDisplayStyleRows : simplaylist::kDisplayStyleList);
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+}
+
+// The look, then once the panels applied it and have no work left.
+void flowLinkStyle(FlowRunPtr run, int rows, void (^then)(void)) {
+    const uint64_t appliedBefore = g_settingsApplied.load(std::memory_order_relaxed);
+    linkTrialStyle(rows);
+    flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+        if (g_settingsApplied.load(std::memory_order_relaxed) <= appliedBefore) return false;
+        for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+            if ([controller probeEditWorkPending]) return false;
+        }
+        return true;
+    }, ^(bool) {
+        flowAfter(run, kFlowQuietMs, ^{
+            then();
+        });
+    });
+}
+
+// The panel once it has the whole list laid out, nothing pending, and the track's group on screen and detected. find is asked
+// at every look, as another panel may come to show the playlist. then(the panel, nil for none; whether it got there).
+void flowLinkPanelReady(FlowRunPtr run, SimPlaylistController *(^find)(void), size_t playlist,
+                        void (^then)(SimPlaylistController *, bool)) {
+    flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+        SimPlaylistController *panel = find();
+        return panel && routerPanelShows(panel, playlist) && ![panel probeEditWorkPending] &&
+               (size_t)panel.playlistView.itemCount == playlist_manager::get()->playlist_get_item_count(playlist);
+    }, ^(bool ready) {
+        SimPlaylistController *panel = find();
+        if (ready) flowLinkScroll(panel.playlistView, flowLinkTrackIn(*run, playlist));
+        flowAfter(run, kFlowQuietMs, ^{  // the groups in view, detected off the main thread
+            then(panel, ready);
+        });
+    });
+}
+
+// The panel showing the Browser and its scene, the last Show made again first for fresh.
+void flowLinkInBrowser(FlowRunPtr run, bool fresh, void (^then)(FlowLinkScene)) {
+    void (^look)(bool) = ^(bool shown) {
+        const size_t browser = rolePlaylist(jl_router::Role::Browser);
+        flowLinkPanelReady(run, ^SimPlaylistController * {
+            return flowBrowserPanel(*run);
+        }, browser, ^(SimPlaylistController *panel, bool ready) {
+            FlowLinkScene scene = flowLinkScene(*run, panel, browser, ready, true);
+            if (!shown) scene.why = "no_show";  // before all the rest
+            then(scene);
+        });
+    };
+    if (!fresh) {
+        look(true);
+        return;
+    }
+    flowBackShow(run, ^(bool shown, FlowBackAt) {
+        look(shown);
+    });
+}
+
+// The plain panel on the 10k fixture and its scene.
+size_t flowLinkFixture(const FlowRun &run) {
+    return run.f10k.empty() ? SIZE_MAX : playlistIndexOfGuidText(run.f10k);
+}
+
+SimPlaylistController *flowPlainPanel(const FlowRun &run) {
+    const size_t fixture = flowLinkFixture(run);
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if (!panelHidden(controller) && controller != run.element.browserController && routerPanelShows(controller, fixture)) {
+            return controller;
+        }
+    }
+    return nil;
+}
+
+void flowLinkInPlain(FlowRunPtr run, void (^then)(FlowLinkScene)) {
+    const size_t fixture = flowLinkFixture(*run);
+    flowLinkPanelReady(run, ^SimPlaylistController * {
+        return flowPlainPanel(*run);
+    }, fixture, ^(SimPlaylistController *panel, bool ready) {
+        then(flowLinkScene(*run, panel, fixture, ready, false));
+    });
+}
+
+// A playlist made active for the links' cases; the one active before the first of these is put back in flowFinish.
+void flowLinkActivate(FlowRun &run, size_t playlist) {
+    auto manager = playlist_manager::get();
+    if (run.activeGuid.empty()) run.activeGuid = playlistGuidText(manager->get_active_playlist());
+    manager->set_active_playlist(playlist);
+}
+
+// The plain launch's cases, the plain panel on the 10k fixture first: it follows the active playlist, and the host makes
+// its own saved one active just after the launch. Without the panel there the cases run too, and each says what it misses.
+void flowPlainLinks(FlowRunPtr run) {
+    const size_t fixture = flowLinkFixture(*run);
+    if (fixture != SIZE_MAX) flowLinkActivate(*run, fixture);
+    flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+        return flowPlainPanel(*run) != nil;
+    }, ^(bool) {
+        flowLinks(run, "plain_link");
+    });
+}
+
+// --- The cases ---
+
+void flowLinkNext(FlowRunPtr run);
+void flowLinkLine(FlowRunPtr run, bool ok, const std::string &fields);
+
+// Ends the case when the scene misses something, with a line that says what. Whether it did.
+bool flowLinkMissing(FlowRunPtr run, const FlowLinkScene &scene) {
+    if (!scene.why[0]) return false;
+    flowLinkLine(run, false, formatted("why=%s", scene.why));
+    return true;
+}
+
+// A case that must write nothing: the list as it was and no Show once none can come.
+void flowLinkNothing(FlowRunPtr run, FlowLinkAt at, bool listStays, bool before, std::string head, bool (^after)(std::string *)) {
+    flowLinkQuiet(run, at, ^{
+        const unsigned shows = flowLinkShows(at);
+        const bool kept = flowBackSame(flowBackNow(), at.browser);
+        std::string more;
+        const bool ok = !after || after(&more);
+        flowLinkLine(run, before && ok && at.upShows == 0 && shows == 0 && (kept || !listStays),
+                     head + formatted("shows=%u kept=%d", shows, kept ? 1 : 0) + more);
+    });
+}
+
+// The mouse moved to a point: the hovered link's kind, and whether the hand shows.
+std::pair<const char *, bool> flowLinkMove(SimPlaylistView *view, NSPoint inWindow) {
+    [view mouseMoved:flowLinkEvent(view, NSEventTypeMouseMoved, inWindow)];
+    return {flowLinkWord(view->_links.hover.kind), view->_links.handShown};
+}
+
+void flowLinkHover(FlowRunPtr run) {
+    flowLinkInBrowser(run, true, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        const auto [text, hand] = flowLinkMove(scene.view, scene.artist.at);
+        const bool index = scene.view->_links.hover.index == scene.track.index;
+        const auto [beside, besideHand] = flowLinkMove(scene.view, scene.artist.beside);
+        const auto [header, headerHand] = flowLinkMove(scene.view, scene.header.at);
+        [scene.view links_mouseGone];
+        const bool gone = !scene.view->_links.hover;
+        flowLinkLine(run, strcmp(text, "artist") == 0 && hand && index && strcmp(beside, "none") == 0 && !besideHand &&
+                              strcmp(header, "album") == 0 && headerHand && gone,
+                     formatted("hover=%s hand=%d index_ok=%d beside=%s beside_hand=%d header=%s header_hand=%d gone=%d", text,
+                               hand ? 1 : 0, index ? 1 : 0, beside, besideHand ? 1 : 0, header, headerHand ? 1 : 0, gone ? 1 : 0));
+    });
+}
+
+void flowLinkCovered(FlowRunPtr run) {
+    flowBackType(run, run->candidates[run->plan.back()].text, ^(bool typed) {
+        flowLinkInBrowser(run, false, ^(FlowLinkScene scene) {
+            if (flowLinkMissing(run, scene)) return;
+            const bool embedded = run->element.browserController != nil;
+            const bool covers = flowSections(*run).covers;
+            const auto [hover, hand] = flowLinkMove(scene.view, scene.artist.at);
+            [scene.view links_mouseGone];
+            const bool ok = embedded ? covers && strcmp(hover, "none") == 0 && !hand : strcmp(hover, "artist") == 0 && hand;
+            flowLinkLine(run, typed && ok, formatted("typed=%d embedded=%d covers=%d hover=%s hand=%d", typed ? 1 : 0,
+                                                     embedded ? 1 : 0, covers ? 1 : 0, hover, hand ? 1 : 0));
+        });
+    });
+}
+
+void flowLinkAlbum(FlowRunPtr run) {
+    flowLinkInBrowser(run, true, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        flowLinkGo(run, scene, scene.album, scene.track, nil, ^(FlowLinkShown shown) {
+            flowLinkLine(run, shown.ok, shown.fields);
+        });
+    });
+}
+
+void flowLinkHeld(FlowRunPtr run) {
+    flowLinkInBrowser(run, false, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        auto manager = playlist_manager::get();
+        // The album's other end from where the focus is, so the focus has to move.
+        const size_t count = manager->playlist_get_item_count(scene.playlist);
+        const size_t focusBefore = manager->playlist_get_focus_item(scene.playlist);
+        const NSInteger other = focusBefore == 0 ? 1 : 0;
+        const FlowLinkSpot spot = flowLinkSpot(scene.view, [scene.view rowForPlaylistIndex:other], BrowserLinks::LinkKind::Album, false);
+        const FlowLinkAt at = flowLinkClick(*run, scene.view, spot.at);
+        const size_t playlist = scene.playlist;
+        flowLinkNothing(run, at, true, count >= 2 && (bool)spot.link, "", ^bool(std::string *more) {
+            auto manager = playlist_manager::get();
+            const bool focusOk = manager->playlist_get_focus_item(playlist) == (size_t)other &&
+                                 manager->playlist_get_selection_count(playlist, 2) == 1 &&
+                                 manager->playlist_is_item_selected(playlist, (size_t)other);
+            const char *responder = flowBackFocus(*run);
+            *more = formatted(" focus_ok=%d responder=%s", focusOk ? 1 : 0, responder);
+            return focusOk && strcmp(responder, "browser") == 0;
+        });
+    });
+}
+
+void flowLinkBack(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackPress(run, flowBackNow(), text, 0, true, ^(FlowBackSeen seen) {
+        flowLinkLine(run, seen.back("field"), flowBackFields(seen));
+    });
+}
+
+void flowLinkDouble(FlowRunPtr run) {
+    flowLinkInBrowser(run, true, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        auto manager = playlist_manager::get();
+        manager->queue_flush();
+        RouterRun &router = *run->router;
+        router.browser = playlist_manager_v5::get()->playlist_get_guid(scene.playlist);
+        router.haveBrowser = true;
+        FlowLinkAt at = flowLinkClick(*run, scene.view, scene.album.at);
+        const bool pending = (bool)scene.view->_links.pending;
+        flowLinkPress(scene.view, scene.album.at, 0, 2);
+        const bool cancelled = !scene.view->_links.pending;
+        at.upNs = nowNs();
+        const size_t nowPlaying = rolePlaylist(jl_router::Role::NowPlaying);
+        if (nowPlaying != SIZE_MAX) {
+            router.nowPlaying = playlist_manager_v5::get()->playlist_get_guid(nowPlaying);
+            router.haveNowPlaying = true;
+        }
+        const RouterKeyPlay play = routerKeyPlay(router, at.counts);
+        const bool played = routerKeyPlayed(play, scene.track.index);
+        const bool npSame = sameList(routerList(nowPlaying), at.browser.list);
+        flowLinkNothing(run, at, true, pending && cancelled && played && npSame,
+                        formatted("pending=%d cancelled=%d ", pending ? 1 : 0, cancelled ? 1 : 0) + routerKeyFields(play) +
+                            formatted(" np_same=%d ", npSame ? 1 : 0), nil);
+    });
+}
+
+void flowLinkKey(FlowRunPtr run) {
+    flowLinkInBrowser(run, false, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        const FlowLinkAt at = flowLinkClick(*run, scene.view, scene.album.at);
+        SimPlaylistView *view = scene.view;
+        const NSInteger index = scene.track.index;
+        flowAfter(run, kFlowHopMs, ^{
+            const bool pending = (bool)view->_links.pending;
+            const NSInteger from = view.focusIndex;
+            flowSendKeyOnce(view.window, flowKeyEvent(view, NSDownArrowFunctionKey, 125), ^bool {  // through the wait's monitor
+                return view.focusIndex != from;
+            });
+            const bool cancelled = !view->_links.pending;
+            flowLinkNothing(run, at, true, pending && cancelled,
+                            formatted("pending=%d cancelled=%d ", pending ? 1 : 0, cancelled ? 1 : 0), ^bool(std::string *more) {
+                const NSInteger to = view.focusIndex;
+                const bool moved = from == index && to == from + 1;
+                *more = formatted(" from=%ld to=%ld moved=%d", (long)from, (long)to, moved ? 1 : 0);
+                return moved;
+            });
+        });
+    });
+}
+
+void flowLinkEdit(FlowRunPtr run) {
+    flowLinkInBrowser(run, false, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        const FlowLinkAt at = flowLinkClick(*run, scene.view, scene.album.at);
+        SimPlaylistView *view = scene.view;
+        const size_t playlist = scene.playlist;
+        const metadb_handle_ptr track = scene.track.handle;
+        flowAfter(run, kFlowHopMs, ^{
+            const bool pending = (bool)view->_links.pending;
+            metadb_handle_list items;
+            items.add_item(track);
+            auto manager = playlist_manager::get();
+            const size_t count = manager->playlist_get_item_count(playlist);
+            const bool added = manager->playlist_add_items(playlist, items, pfc::bit_array_false()) &&
+                               manager->playlist_get_item_count(playlist) == count + 1;
+            flowLinkNothing(run, at, false, pending && added,
+                            formatted("pending=%d added=%d ", pending ? 1 : 0, added ? 1 : 0), ^bool(std::string *more) {
+                const bool cancelled = !view->_links.pending;
+                *more = formatted(" cancelled=%d", cancelled ? 1 : 0);
+                return cancelled;
+            });
+        });
+    });
+}
+
+void flowLinkCommand(FlowRunPtr run) {
+    flowLinkInBrowser(run, false, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        const FlowLinkAt at = flowLinkClick(*run, scene.view, scene.album.at, NSEventModifierFlagCommand);
+        const bool none = !scene.view->_links.pending;
+        flowLinkNothing(run, at, true, none, formatted("none_pending=%d ", none ? 1 : 0), nil);
+    });
+}
+
+// A press on the link, a drag begun and ended as the view's drag session does, and the release.
+void flowLinkDragIn(FlowRunPtr run, FlowLinkScene scene, FlowLinkSpot spot) {
+    SimPlaylistView *view = scene.view;
+    FlowLinkAt at = flowLinkNow(*run);
+    if (view.window.firstResponder != view) [view.window makeFirstResponder:view];
+    [view mouseDown:flowLinkEvent(view, NSEventTypeLeftMouseDown, spot.at)];
+    const bool pressed = (bool)view->_links.pressed;
+    const bool began = [view probeBeginDrag:[NSIndexSet indexSetWithIndex:(NSUInteger)scene.track.index]] != nil;
+    [view probeEndDrag];
+    [view mouseUp:flowLinkEvent(view, NSEventTypeLeftMouseUp, spot.at)];
+    at.upNs = nowNs();
+    at.waitNs = flowLinkIntervalNs();
+    const bool none = !view->_links.pending;
+    flowLinkNothing(run, at, true, pressed && began && none,
+                    formatted("pressed=%d began=%d none_pending=%d ", pressed ? 1 : 0, began ? 1 : 0, none ? 1 : 0), nil);
+}
+
+void flowLinkDrag(FlowRunPtr run) {
+    flowLinkInBrowser(run, false, ^(FlowLinkScene scene) {
+        if (!flowLinkMissing(run, scene)) flowLinkDragIn(run, scene, scene.album);
+    });
+}
+
+void flowLinkHeader(FlowRunPtr run) {
+    flowLinkInBrowser(run, true, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        FlowLinkTrack first = scene.track;
+        first.index = scene.track.groupFirst;
+        playlist_manager::get()->playlist_get_item_handle(first.handle, scene.playlist, (size_t)first.index);
+        first.fields = flowLinkFields(*run, first.handle);
+        SimPlaylistView *view = scene.view;
+        const CGFloat x = [view convertPoint:scene.header.at fromView:nil].x;
+        // The mouse over the list's first heading. The probe says where: a recheck of the view's own reads the real mouse.
+        void (^overHeading)(void) = ^{
+            ProbeProductCall product;
+            const NSPoint heading = NSMakePoint(x, NSMidY([view rectForRow:0]));
+            [view mouseMoved:flowLinkEvent(view, NSEventTypeMouseMoved, [view convertPoint:heading toView:nil])];
+        };
+        flowLinkMove(view, scene.header.at);
+        // Just after the Show, a pass that works out the new heading's kind; read again once the list is settled.
+        flowLinkGo(run, scene, scene.header, first, overHeading, ^(FlowLinkShown shown) {
+            overHeading();
+            const BrowserLinks::Link hover = view->_links.hover;
+            const bool header = hover.kind == BrowserLinks::LinkKind::Album && hover.place == BrowserLinks::kHeaderPlace;
+            [view links_mouseGone];
+            flowLinkLine(run, shown.ok && header,
+                         shown.fields + formatted(" header=%s link_pass_max_ms=%.2f", flowLinkWord(hover.kind), shown.passMs));
+        });
+    });
+}
+
+constexpr const char *kFlowGoToGap = "|";  // the Go to submenu's separator, in its titles
+
+// What the Go to submenu has to hold for the track (S48): its year, its BPM, a separator when both sides of it have
+// something, each genre once.
+std::vector<std::string> flowGoToDue(const metadb_handle_ptr &track) {
+    const simplaylist::TagTexts texts = simplaylist::tagTextsOf(track);
+    std::vector<std::string> due;
+    if (const uint16_t year = TagValues::yearOf(texts.date)) due.push_back("Year " + std::to_string(year));
+    if (const uint16_t bpm = TagValues::bpmOf(texts.bpm)) due.push_back(std::to_string(bpm) + " BPM");
+    const size_t before = due.size();
+    std::set<std::string> seen;
+    for (const std::string &genre : TagValues::genresOf(texts.genres)) {
+        if (!seen.insert(tagKey(genre)).second) continue;
+        if (seen.size() == 1 && before > 0) due.push_back(kFlowGoToGap);
+        due.push_back(BrowserLinks::goToTitle(BrowserLinks::LinkKind::Genre, TagValues::trimmed(genre)));
+    }
+    return due;
+}
+
+// The submenu's titles as it is; an item that would do nothing, or something else, has none.
+std::vector<std::string> flowGoToTitles(NSMenuItem *item) {
+    std::vector<std::string> titles;
+    for (NSMenuItem *tag in item.submenu.itemArray) {
+        const bool goes = tag.action == @selector(goToTagClicked:) && tag.target && tag.enabled;
+        titles.push_back(tag.isSeparatorItem ? kFlowGoToGap : goes ? tag.title.UTF8String ?: "" : "");
+    }
+    return titles;
+}
+
+// The menu's two items, first, then Go to when the track has a year, a BPM or a genre, with exactly those (S48), and a
+// separator; their actions by the controller's selectors.
+std::pair<NSMenuItem *, NSMenuItem *> flowLinkItems(NSMenu *menu, const metadb_handle_ptr &track) {
+    NSArray<NSMenuItem *> *items = menu.itemArray;
+    const std::vector<std::string> due = flowGoToDue(track);
+    const NSUInteger after = due.empty() ? 2 : 3;
+    if (items.count <= after) return {nil, nil};
+    if (!due.empty() && (![items[2].title isEqualToString:@"Go to"] || flowGoToTitles(items[2]) != due)) return {nil, nil};
+    if (items[0].action != @selector(goToAlbumClicked:) || items[1].action != @selector(goToArtistClicked:) ||
+        !items[after].isSeparatorItem || ![items[0].title hasPrefix:@"Go to Album \""] || ![items[1].title hasPrefix:@"Go to Artist \""]) {
+        return {nil, nil};
+    }
+    return {items[0], items[1]};
+}
+
+void flowLinkMenu(FlowRunPtr run) {
+    flowLinkInBrowser(run, true, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        NSMenu *menu = [scene.panel probeTrackMenuAt:scene.track.index];
+        NSMenuItem *album = flowLinkItems(menu, scene.track.handle).first;
+        if (!album) {
+            flowLinkLine(run, false, formatted("menu=%d items=0", menu ? 1 : 0));
+            return;
+        }
+        const FlowLinkTrack track = scene.track;
+        const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(BrowserLinks::LinkKind::Album, track.fields);
+        SimPlaylistView *view = scene.view;
+        flowContainerCount(run, true, target.key, ^(std::optional<size_t> want) {
+            [view.window makeFirstResponder:view];
+            const FlowLinkAt at = flowLinkNow(*run);
+            const bool sent = [NSApp sendAction:album.action to:album.target from:album];
+            flowLinkAwait(run, at, BrowserLinks::LinkKind::Album, track, want, nil, ^(FlowLinkShown shown) {
+                (void)menu;  // its items' target reads what the menu was built for
+                flowLinkLine(run, sent && shown.ok, formatted("menu=1 items=2 sent=%d ", sent ? 1 : 0) + shown.fields);
+            });
+        });
+    });
+}
+
+void flowLinkRowsArtist(FlowRunPtr run) {
+    flowLinkInBrowser(run, true, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        flowLinkGo(run, scene, scene.artist, scene.track, nil, ^(FlowLinkShown shown) {
+            flowLinkLine(run, shown.ok, shown.fields);
+        });
+    });
+}
+
+// The plain panel's playlist as a navigation from it must leave it, but for the click's own selection.
+struct FlowPlainAt {
+    RouterList list;
+    size_t active = SIZE_MAX;
+};
+
+FlowPlainAt flowPlainNow(const FlowRun &run) {
+    return FlowPlainAt{routerList(flowLinkFixture(run)), playlist_manager::get()->get_active_playlist()};
+}
+
+void flowPlainShow(FlowRunPtr run, bool album) {
+    flowLinkInPlain(run, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        const FlowPlainAt before = flowPlainNow(*run);
+        const NSInteger index = scene.track.index;
+        SimPlaylistView *view = scene.view;
+        flowLinkGo(run, scene, album ? scene.album : scene.artist, scene.track, nil, ^(FlowLinkShown shown) {
+            const FlowPlainAt now = flowPlainNow(*run);
+            const bool same = sameList(now.list, before.list);
+            const bool active = now.active == before.active;
+            const bool selected = [view.selectedIndices isEqualToIndexSet:[NSIndexSet indexSetWithIndex:(NSUInteger)index]];
+            flowLinkLine(run, shown.ok && same && active && selected,
+                         shown.fields + formatted(" list_same=%d active_same=%d selected_ok=%d", same ? 1 : 0, active ? 1 : 0,
+                                                  selected ? 1 : 0));
+        });
+    });
+}
+
+void flowPlainArtist(FlowRunPtr run) { flowPlainShow(run, false); }
+
+// K3: Rows' Album column. After rows_artist, whose Show the Browser holds by then: a link to what it holds only moves its
+// focus.
+void flowPlainAlbum(FlowRunPtr run) { flowPlainShow(run, true); }
+
+void flowPlainHeader(FlowRunPtr run) {
+    flowLinkInPlain(run, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        SimPlaylistView *view = scene.view;
+        const NSInteger row = [view rowForPlaylistIndex:scene.track.groupFirst] - 1;
+        const BOOL header = row >= 0 && [view isRowGroupHeader:row];
+        const NSRect rect = row >= 0 ? [view rectForRow:row] : NSZeroRect;
+        const bool link = flowLinkSpot(view, row, BrowserLinks::LinkKind::Album, true).link ||
+                          flowLinkSpot(view, row, BrowserLinks::LinkKind::Artist, true).link;
+        const NSPoint at = [view convertPoint:NSMakePoint(NSMinX(rect) + view.groupColumnWidth + kEstimatedTrackX, NSMidY(rect))
+                                       toView:nil];
+        const char *hover = flowLinkMove(view, at).first;
+        [view links_mouseGone];
+        const FlowLinkAt click = flowLinkClick(*run, view, at);
+        NSIndexSet *selected = view.selectedIndices;
+        const bool group = selected.count >= 2 && selected.firstIndex == (NSUInteger)scene.track.groupFirst &&
+                           [selected containsIndex:(NSUInteger)scene.track.index];
+        flowLinkNothing(run, click, true, header && !link && strcmp(hover, "none") == 0 && group,
+                        formatted("header=%s header_row=%d group_selected=%d ", link ? "link" : hover, header ? 1 : 0, group ? 1 : 0),
+                        nil);
+    });
+}
+
+void flowPlainDrag(FlowRunPtr run) {
+    flowLinkInPlain(run, ^(FlowLinkScene scene) {
+        if (!flowLinkMissing(run, scene)) flowLinkDragIn(run, scene, scene.artist);
+    });
+}
+
+// A double-click on the row beside the artist's text, then one on the text.
+void flowPlainDouble(FlowRunPtr run) {
+    flowLinkInPlain(run, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        SimPlaylistView *view = scene.view;
+        const NSPoint other = scene.artist.beside;
+        playlist_manager::get()->queue_flush();
+        const auto play = [&](NSPoint at) {
+            const unsigned before = g_defaultActionsRecorded;
+            g_lastDefaultAction.clear();
+            flowLinkPress(view, at);
+            flowLinkPress(view, at, 0, 2);
+            return std::pair<unsigned, std::string>(g_defaultActionsRecorded - before, g_lastDefaultAction);
+        };
+        const auto [otherPlays, otherItem] = play(other);
+        FlowLinkAt at = flowLinkNow(*run);
+        const auto [linkPlays, linkItem] = play(scene.artist.at);
+        at.upNs = nowNs();
+        at.waitNs = flowLinkIntervalNs();
+        const bool same = otherPlays == 1 && linkPlays == 1 && !linkItem.empty() && linkItem == otherItem;
+        flowLinkNothing(run, at, true, same,
+                        formatted("other_plays=%u link_plays=%u same_item=%d ", otherPlays, linkPlays, same ? 1 : 0), nil);
+    });
+}
+
+void flowPlainKey(FlowRunPtr run) {
+    flowLinkInPlain(run, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        auto ran = std::make_shared<unsigned>(0);
+        auto dropped = std::make_shared<bool>(false);
+        auto from = std::make_shared<NSInteger>(-1);
+        SimPlaylistView *panelView = scene.view;
+        run->element.probeNavigationRuns = ^{
+            if (++*ran > 1) return;
+            *from = panelView.focusIndex;
+            [run->element.searchBar focusKeepingText];
+            NSView *view = run->element.view;
+            flowSendKeyOnce(view.window, flowKeyEvent(view, NSRightArrowFunctionKey, 124), ^bool {
+                return ![run->element probeNavigating];
+            });
+            *dropped = ![run->element probeNavigating];
+        };
+        const FlowLinkAt at = flowLinkClick(*run, scene.view, scene.artist.at);
+        flowLinkNothing(run, at, true, true, "", ^bool(std::string *more) {
+            run->element.probeNavigationRuns = nil;
+            const char *focus = flowBackFocus(*run);
+            const NSInteger to = panelView.focusIndex;
+            *more = formatted(" ran=%u dropped=%d focus=%s from=%ld to=%ld", *ran, *dropped ? 1 : 0, focus, (long)*from, (long)to);
+            return *ran == 1 && *dropped && strcmp(focus, "field") == 0 && *from >= 0 && to == *from;
+        });
+    });
+}
+
+// The same after a Show of the track's album, as the Browser holds the artist's from list_artist and a link to what it holds
+// only moves its focus (SearchNavigation::Step::Focus).
+void flowPlainArtistAgain(FlowRunPtr run) {
+    flowLinkInPlain(run, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        const FlowLinkTrack track = scene.track;
+        const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(BrowserLinks::LinkKind::Album, track.fields);
+        flowContainerCount(run, true, target.key, ^(std::optional<size_t> want) {
+            BrowserLinks::Navigation go;
+            go.kind = BrowserLinks::LinkKind::Album;
+            go.target = target;
+            go.location = track.handle->get_path();
+            go.subsong = track.handle->get_subsong_index();
+            const FlowLinkAt at = flowLinkNow(*run);
+            [(id<SimPlaylistSearchFieldOwner>)run->element navigateTo:go];
+            flowLinkAwait(run, at, BrowserLinks::LinkKind::Album, track, want, nil, ^(FlowLinkShown shown) {
+                if (!shown.ok) {
+                    flowLinkLine(run, false, "why=no_show " + shown.fields);
+                    return;
+                }
+                flowPlainArtist(run);
+            });
+        });
+    });
+}
+
+// The launch's last case: until Local's next rebuild its corpus has the track taken out, and a link shows it. The new track
+// goes in before the scene's, as the scene's artist's and album's, so it joins that group and is on screen.
+void flowPlainAdded(FlowRunPtr run) {
+    flowLinkInPlain(run, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        const metadb_handle_ptr added = searchProbeTrack("link");
+        const LocalGroups::Fields like = scene.track.fields;
+        const bool hinted = searchHint({{added, {{"title", "Probe"}, {"artist", like.artist.c_str()}, {"album", like.album.c_str()},
+                                                 {"album artist", like.albumArtist.c_str()}}}});
+        FlowLinkTrack track;
+        track.index = scene.track.index;
+        track.groupFirst = scene.track.groupFirst;
+        track.handle = added;
+        track.fields = flowLinkFields(*run, added);
+        const std::string artist = BrowserLinks::linkTarget(BrowserLinks::LinkKind::Artist, like).key;
+        const bool tagged = BrowserLinks::linkTarget(BrowserLinks::LinkKind::Artist, track.fields).key == artist;
+        SimPlaylistController *panel = scene.panel;
+        SimPlaylistView *view = scene.view;
+        const size_t fixture = scene.playlist;
+        flowContainerCount(run, false, artist, ^(std::optional<size_t> known) {
+            auto manager = playlist_manager::get();
+            metadb_handle_list items;
+            items.add_item(added);
+            manager->playlist_insert_items(fixture, (size_t)track.index, items, pfc::bit_array_false());
+            const size_t count = manager->playlist_get_item_count(fixture);
+            flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+                return (size_t)view.itemCount == count && ![panel probeEditWorkPending];
+            }, ^(bool) {
+                const FlowLinkSpot spot =
+                    flowLinkSpot(view, [view rowForPlaylistIndex:track.index], BrowserLinks::LinkKind::Artist, false);
+                const bool stale = simplaylist::search::localCorpusStale();
+                const std::optional<size_t> want = known ? std::optional<size_t>(*known + 1) : std::nullopt;
+                const FlowLinkAt at = flowLinkClick(*run, view, spot.at);
+                flowLinkAwait(run, at, BrowserLinks::LinkKind::Artist, track, want, nil, ^(FlowLinkShown shown) {
+                    auto manager = playlist_manager::get();
+                    manager->playlist_remove_items(fixture, pfc::bit_array_one((size_t)track.index));
+                    const bool out = manager->playlist_get_item_count(fixture) == count - 1;
+                    flowLinkLine(run, hinted && tagged && (bool)spot.link && shown.ok && out,
+                                 formatted("hinted=%d tagged=%d stale=%d link=%d taken_out=%d ", hinted ? 1 : 0, tagged ? 1 : 0,
+                                           stale ? 1 : 0, spot.link ? 1 : 0, out ? 1 : 0) +
+                                     shown.fields);
+                });
+            });
+        });
+    });
+}
+
+// --- From the shell's Playlist page ---
+
+bool flowElementHidden(const FlowRun &run) { return run.element.view.isHiddenOrHasHiddenAncestor; }
+
+// The Playlist page brought up by the shell's follow rule: while its Browser page shows, making another playlist active
+// goes there (S38). Another playlist first, then the fixture.
+void flowShellPlaylistPage(FlowRunPtr run, void (^then)(bool)) {
+    auto manager = playlist_manager::get();
+    const size_t fixture = flowLinkFixture(*run);
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    size_t other = SIZE_MAX;
+    for (size_t i = 0; i < manager->get_playlist_count() && other == SIZE_MAX; i++) {
+        if (i != fixture && i != browser) other = i;
+    }
+    if (other == SIZE_MAX || fixture == SIZE_MAX) {
+        then(false);
+        return;
+    }
+    flowLinkActivate(*run, other);
+    flowAfter(run, kFlowQuietMs, ^{
+        flowLinkActivate(*run, fixture);
+        flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+            return flowElementHidden(*run) && flowPlainPanel(*run) != nil;
+        }, ^(bool came) {
+            then(came);
+        });
+    });
+}
+
+// The page, then the plain panel's scene there.
+void flowShellScene(FlowRunPtr run, void (^then)(FlowLinkScene)) {
+    flowShellPlaylistPage(run, ^(bool came) {
+        if (!came) {
+            FlowLinkScene scene;
+            scene.why = "no_playlist_page";  // a JL Shell from before its Browser page's follow rule
+            then(scene);
+            return;
+        }
+        flowLinkInPlain(run, then);
+    });
+}
+
+void flowShellPage(FlowRunPtr run) {
+    flowShellScene(run, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        const bool hidden = flowElementHidden(*run);
+        const bool anyBrowser = SimPlaylistVisibleBrowserPanelExists();
+        const auto [hover, hand] = flowLinkMove(scene.view, scene.artist.at);
+        [scene.view links_mouseGone];
+        NSMenu *menu = [scene.panel probeTrackMenuAt:scene.track.index];
+        const bool items = flowLinkItems(menu, scene.track.handle).first != nil;
+        const char *reach = hidden && !anyBrowser ? "page" : anyBrowser ? "browser" : "none";
+        flowLinkLine(run, strcmp(reach, "page") == 0 && strcmp(hover, "artist") == 0 && hand && items,
+                     formatted("reach=%s hover=%s hand=%d menu=%d items=%d", reach, hover, hand ? 1 : 0, menu ? 1 : 0,
+                               items ? 2 : 0));
+    });
+}
+
+void flowShellCold(FlowRunPtr run) {
+    flowShellScene(run, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        const FlowPlainAt before = flowPlainNow(*run);
+        simplaylist::search::releaseLocalCorpus();
+        flowLinkGo(run, scene, scene.artist, scene.track, nil, ^(FlowLinkShown shown) {
+            const bool page = !flowElementHidden(*run) && SimPlaylistVisibleBrowserPanelExists();
+            const FlowPlainAt now = flowPlainNow(*run);
+            const bool active = now.active == before.active;
+            const double coldMs = shown.landedMs - (double)flowLinkIntervalNs() / 1e6;
+            flowLinkLine(run, shown.ok && page && active && sameList(now.list, before.list),
+                         shown.fields + formatted(" page=%d active_same=%d nav_cold_ms=%.1f link_pass_max_ms=%.2f", page ? 1 : 0,
+                                                  active ? 1 : 0, coldMs, shown.passMs));
+        });
+    });
+}
+
+void flowShellHeld(FlowRunPtr run) {
+    flowShellScene(run, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        const FlowLinkAt at = flowLinkClick(*run, scene.view, scene.artist.at);
+        const metadb_handle_ptr track = scene.track.handle;
+        flowLinkNothing(run, at, true, true, "", ^bool(std::string *more) {
+            const bool page = !flowElementHidden(*run) && SimPlaylistVisibleBrowserPanelExists();
+            const size_t browser = rolePlaylist(jl_router::Role::Browser);
+            metadb_handle_ptr focused;
+            const bool focusOk = browser != SIZE_MAX && playlist_manager::get()->playlist_get_focus_item_handle(focused, browser) &&
+                                 flowTrackId(focused) == flowTrackId(track);
+            const char *responder = flowBackFocus(*run);
+            *more = formatted(" page=%d focus_ok=%d responder=%s", page ? 1 : 0, focusOk ? 1 : 0, responder);
+            return page && focusOk && strcmp(responder, "browser") == 0;
+        });
+    });
+}
+
+void flowShellUnknown(FlowRunPtr run) {
+    flowShellScene(run, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        BrowserLinks::Navigation go;
+        go.kind = BrowserLinks::LinkKind::Album;
+        go.target.key = std::string(kFlowNoMatchText) + "|" + kFlowNoMatchText;  // no album's
+        go.target.label = kFlowNoMatchText;
+        const FlowLinkAt at = flowLinkNow(*run);
+        [(id<SimPlaylistSearchFieldOwner>)run->element navigateTo:go];
+        const bool began = [run->element probeNavigating];
+        flowLinkNothing(run, at, true, began, formatted("began=%d ", began ? 1 : 0), ^bool(std::string *more) {
+            const bool stays = flowElementHidden(*run);
+            *more = formatted(" page_stays=%d", stays ? 1 : 0);
+            return stays;
+        });
+    });
+}
+
+// --- With Local split ---
+
+// Where split_link goes: the album or the artist of one of its tracks.
+struct FlowSplitPick {
+    FlowLinkTrack track;
+    BrowserLinks::LinkKind kind = BrowserLinks::LinkKind::None;
+    bool spans = false;  // it has tracks in both the library and outside it
+};
+
+// The first album of the reference with tracks in both the library and outside it; with none, the first artist with both;
+// with neither, the first album with a name, and the line says spans=0.
+void flowSplitLink(FlowRunPtr run) {
+    auto found = std::make_shared<FlowSplitPick>();
+    titleformat_object::ptr script = run->groupScript;
+    std::shared_ptr<std::unordered_set<const metadb_handle *>> library = run->refLibrary;
+    searchWork(run->ref, ^(SearchRun &r) {
+        if (script.is_empty() || !library) return;
+        using Kind = BrowserLinks::LinkKind;
+        std::unordered_map<std::string, std::pair<bool, bool>> albums, artists;
+        pfc::string8 text;
+        for (size_t i = 0; i < r.unionList.get_count() && !(found->spans && found->kind == Kind::Album); i++) {
+            if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+            const metadb_handle_ptr track = r.unionList[i];
+            text.reset();
+            track->format_title(nullptr, text, script, nullptr);
+            const LocalGroups::Fields fields = LocalGroups::split(std::string_view(text.c_str(), text.length()));
+            const bool inLibrary = library->count(track.get_ptr()) != 0;
+            for (const Kind kind : {Kind::Artist, Kind::Album}) {
+                const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(kind, fields);
+                if (target.key.empty() || target.label == "?") continue;
+                std::pair<bool, bool> &side = (kind == Kind::Album ? albums : artists)[target.key];
+                (inLibrary ? side.first : side.second) = true;
+                const bool spans = side.first && side.second;
+                const bool better = kind == Kind::Album ? spans || found->kind == Kind::None : spans && !found->spans;
+                if (!better) continue;
+                found->track.handle = track;
+                found->track.fields = fields;
+                found->kind = kind;
+                found->spans = spans;
+            }
+        }
+    }, ^{
+        flowGuard(run, ^{
+            if (found->track.handle.is_empty()) {
+                flowLinkLine(run, false, "why=no_album");
+                return;
+            }
+            const FlowLinkTrack track = found->track;
+            const BrowserLinks::LinkKind kind = found->kind;
+            const bool spans = found->spans;
+            const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(kind, track.fields);
+            flowContainerCount(run, kind == BrowserLinks::LinkKind::Album, target.key, ^(std::optional<size_t> want) {
+                SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+                [view.window makeFirstResponder:view];
+                BrowserLinks::Navigation go;
+                go.kind = kind;
+                go.target = target;
+                go.location = track.handle->get_path();
+                go.subsong = track.handle->get_subsong_index();
+                go.fromBrowserPanel = true;
+                const FlowLinkAt at = flowLinkNow(*run);
+                [(id<SimPlaylistSearchFieldOwner>)run->element navigateTo:go];
+                flowLinkAwait(run, at, kind, track, want, nil, ^(FlowLinkShown shown) {
+                    flowLinkLine(run, shown.ok, formatted("kind=%s spans=%d ", flowLinkWord(kind), spans ? 1 : 0) + shown.fields);
+                });
+            });
+        });
+    });
+}
+
+// --- The launches' cases ---
+
+struct FlowLinkCase {
+    const char *name;
+    int rows;  // the style it runs in: 0 List, 1 Rows
+    void (*run)(FlowRunPtr);
+};
+
+const FlowLinkCase kFlowBrowserLinks[] = {
+    {"list_hover", 0, flowLinkHover},     {"list_covered", 0, flowLinkCovered}, {"list_album", 0, flowLinkAlbum},
+    {"list_held", 0, flowLinkHeld},       {"list_back", 0, flowLinkBack},       {"list_double", 0, flowLinkDouble},
+    {"list_key", 0, flowLinkKey},         {"list_edit", 0, flowLinkEdit},       {"list_command", 0, flowLinkCommand},
+    {"list_drag", 0, flowLinkDrag},       {"list_header", 0, flowLinkHeader},   {"list_menu", 0, flowLinkMenu},
+    {"rows_artist", 1, flowLinkRowsArtist}};
+const FlowLinkCase kFlowPlainLinks[] = {
+    {"list_artist", 0, flowPlainArtist}, {"list_header", 0, flowPlainHeader}, {"list_drag", 0, flowPlainDrag},
+    {"list_double", 0, flowPlainDouble}, {"list_key", 0, flowPlainKey},       {"rows_artist", 1, flowPlainArtistAgain},
+    {"rows_album", 1, flowPlainAlbum},
+    {"rows_header", 1, flowPlainHeader}, {"rows_drag", 1, flowPlainDrag},     {"rows_double", 1, flowPlainDouble},
+    {"list_added", 0, flowPlainAdded}};
+const FlowLinkCase kFlowShellLinks[] = {
+    {"page", 0, flowShellPage}, {"cold", 0, flowShellCold}, {"held", 0, flowShellHeld}, {"unknown", 0, flowShellUnknown}};
+const FlowLinkCase kFlowSplitLinks[] = {{"container", 0, flowSplitLink}};
+
+struct FlowLinkSet {
+    const char *step;
+    const FlowLinkCase *cases;
+    size_t count;
+    void (*then)(FlowRunPtr);
+};
+
+void flowLinksEnd(FlowRunPtr run) { flowFinish(run, "ok"); }
+// The last Show once more, for the steps after.
+void flowLinksLastShow(FlowRunPtr run) {
+    flowBackShow(run, ^(bool, FlowBackAt) {
+        flowAfter(run, kBetweenTrialsMs, ^{
+            flowEmpty(run);
+        });
+    });
+}
+
+const FlowLinkSet kFlowLinks[] = {
+    {"browser_link", kFlowBrowserLinks, sizeof(kFlowBrowserLinks) / sizeof(kFlowBrowserLinks[0]), flowLinksLastShow},
+    {"plain_link", kFlowPlainLinks, sizeof(kFlowPlainLinks) / sizeof(kFlowPlainLinks[0]), flowLinksEnd},
+    {"shell_link", kFlowShellLinks, sizeof(kFlowShellLinks) / sizeof(kFlowShellLinks[0]), flowLinksEnd},
+    {"split_link", kFlowSplitLinks, sizeof(kFlowSplitLinks) / sizeof(kFlowSplitLinks[0]), flowLinksEnd}};
+
+void flowLinkLine(FlowRunPtr run, bool ok, const std::string &fields) {
+    const FlowLinkSet &set = kFlowLinks[run->linkSet];
+    ok = ok && !routerPlaying() && g_guardStops == 0;
+    if (ok) run->linksOk++;
+    note("search_flow_link", "index=%lu step=%s case=%s ok=%d playing=%d guard_stops=%u %s", (unsigned long)run->index, set.step,
+         set.cases[run->linkAt].name, ok ? 1 : 0, routerPlaying() ? 1 : 0, g_guardStops, fields.c_str());
+    run->linkAt++;
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowLinkNext(run);
+    });
+}
+
+void flowLinkNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        const FlowLinkSet &set = kFlowLinks[run->linkSet];
+        if (run->linkAt < set.count) {
+            const FlowLinkCase &next = set.cases[run->linkAt];
+            void (*const runs)(FlowRunPtr) = next.run;
+            if (next.rows == run->linkRows) {
+                runs(run);
+                return;
+            }
+            run->linkRows = next.rows;
+            flowLinkStyle(run, next.rows, ^{
+                runs(run);
+            });
+            return;
+        }
+        run->linkRows = -1;
+        void (*const then)(FlowRunPtr) = set.then;
+        const std::string fields = formatted("cases=%zu cases_ok=%u dbl_interval=%.1f", set.count, run->linksOk,
+                                             (double)flowLinkIntervalNs() / 1e6);
+        const bool ok = run->linksOk == set.count;
+        const char *step = set.step;
+        flowLinkStyle(run, -1, ^{
+            flowStep(run, step, ok, fields);
+            then(run);
+        });
+    });
+}
+
+// A launch's cases, by the step's name.
+void flowLinks(FlowRunPtr run, const char *step) {
+    size_t at = 0;
+    while (strcmp(kFlowLinks[at].step, step) != 0) at++;
+    run->linkSet = at;
+    run->linkAt = 0;
+    run->linksOk = 0;
+    run->linkRows = -1;
+    flowLinkNext(run);
+}
+
+// --- U3-2 P3's stream launch (plan "stream": 1, measure_open_path.sh --search-stream; docs/OPEN_PATH_PROBE.md, "Search
+// stream trial") ---
+//
+// Local and the three fakes of the "stream" spec (SearchProbeFake.h): Fake A, tracks and albums, Fake B, Enter-only, Fake
+// C, Single with a 400 ms debounce. Each step types a pick's first keys (spl_probe::kStreamKeys) a character every
+// kFlowKeyMs while the fakes send pages by its script, and waits until Local's, A's and C's last searches have ended. At
+// every refresh of the element the results' lines are read (probeRows) and held to S40's promise: while the text stays the
+// same a filled row keeps its id and its frame on screen, and a Show all with its count its frame, unless its own source
+// ended part-filled (spl_probe::StreamFrames). An end that moves its own source's filled rows up is wanted in
+// stream_collapse alone, so A has four tracks wherever else its end could.
+//   stream_pages      at each of kStreamGapsMs: A 4 pages of 2 tracks and 1 album, the first a gap after its search, its
+//                     total 8; C 4 pages of 1 track
+//   stream_cancel     A 5 pages at 200 ms, sending the next one even after a cancel; its second page in, one more key: A's
+//                     late page not taken, its rows stale in their places until its first page of the new text, then filled
+//                     in those places
+//   stream_error      A 1 track at 200 ms and another once C has drawn a row, then failed: "Fake A — Fake failed"; its rows
+//                     stay, and its empty slots, blank
+//   stream_keep       A 1 track and no album, ended after C's first page: A's empty slots stay, blank
+//   stream_collapse   A 1 track and 1 album, ended before C's first page: A's empty slots go, its album row moves up over
+//                     them, and so does what C has not drawn yet
+//   stream_enter      B not searched by any typing, its line "Press Return to search Fake B"; then Return in the field, the
+//                     mark on Local: B searched once. What moves from the Return until the cover lifts is reported alone
+//   stream_single     C 2 pages of 1 track: Return on its track row 1 plays that track alone (Single), found by its location
+//   stream_album      A 4 tracks and 2 albums: Return on its album row 0 shows the tracks the trial set for that album
+//   stream_list       A 4 pages of 2 tracks: Return on its track row 1 plays all 8 held rows from that one
+// The last three send their key to the rows view, as the search flow's verbs do; the rows carry no handle, so each goes
+// through the fake's resolve(). keep and collapse are typed once more when all was well but their two events, which came in
+// the other order or under kStreamApartMs apart.
+//
+// First "# search_stream_sources": the sources' order, and who the host read each fake to be, against the spec's. Then lines
+// for each try of a step, try=1 but for a second one: "# search_stream_step" (the host's record of the step's searches, the
+// fakes' pages, what the step checks), "# search_stream_frames" (judged), "# search_stream_soft" (reported), and
+// "# search_stream_sections" twice, part=typing up to a hop after the last key and part=after from there, the busy watch's
+// fields as "# search_flow_sections" has them. stream_enter has its frames and soft lines again after its Return, as step
+// stream_enter_return. At the end "# search_stream_refresh", what a refresh costs by the lines it draws. Places, counts and
+// times alone: never an id, a title or a text.
+
+constexpr int64_t kStreamAfterMs = 5000;    // how long past its script a step waits for its searches' ends
+constexpr int64_t kStreamDebounceMs = 400;  // Fake C's
+constexpr int64_t kStreamFirstMs = 100;     // Fake C's first page past it in the error, keep and collapse steps
+// When Fake A must end to do it kStreamApartMs after Fake C's first page, with as much again for late timers.
+constexpr int64_t kStreamLateEndMs = kStreamDebounceMs + kStreamFirstMs + 2 * spl_probe::kStreamApartMs;
+constexpr size_t kStreamTracks = 12;        // behind each fake's rows, every one another file or subsong
+constexpr uint32_t kStreamAlbums = 2;       // Fake A's with tracks of their own, none of them behind its rows
+constexpr size_t kStreamAlbumTracks = 5;
+constexpr size_t kStreamAllTracks = kStreamTracks * fake::kSlots + kStreamAlbums * kStreamAlbumTracks;
+
+static_assert((int)SearchSession::ItemType::SourceHeader == (int)spl_probe::StreamLine::Header &&
+              (int)SearchSession::ItemType::SectionTitle == (int)spl_probe::StreamLine::Title &&
+              (int)SearchSession::ItemType::Row == (int)spl_probe::StreamLine::Row &&
+              (int)SearchSession::ItemType::ShowAll == (int)spl_probe::StreamLine::ShowAll);
+static_assert((int)SearchSession::RowState::Filled == (int)spl_probe::StreamState::Filled &&
+              (int)SearchSession::RowState::Stale == (int)spl_probe::StreamState::Stale &&
+              (int)SearchSession::RowState::Placeholder == (int)spl_probe::StreamState::Placeholder &&
+              (int)SearchSession::RowState::Blank == (int)spl_probe::StreamState::Blank);
+
+struct StreamRun {
+    spl_probe::StreamFrames frames;
+    spl_probe::StreamStaleWatch stale;
+    spl_probe::StreamRefreshCosts costs;
+    uint64_t refreshNs = 0;             // the element's refreshes' time as the last one ended
+    std::vector<spl_probe::StreamRow> rows;  // as of the last refresh
+    size_t local = SIZE_MAX;            // the session's sources
+    size_t fakes[fake::kSlots] = {SIZE_MAX, SIZE_MAX, SIZE_MAX};
+    size_t at = 0;                      // the step
+    size_t pick = 0;                    // the next text's pick
+    std::vector<std::string> keys;      // the step's text, key by key (never logged)
+    uint64_t lastKeyNs = 0;
+    unsigned tries = 0;                 // of the step, the one under way counted
+    metadb_handle_list tracks[fake::kSlots];   // what streamSetTracks gave the fakes: behind their rows, and A's albums
+    metadb_handle_list albums[kStreamAlbums];
+};
+using StreamRunPtr = std::shared_ptr<StreamRun>;
+
+// The element's hook after each refresh: the probe's own work, in no pass's judged time. Nothing of it outlives the trial:
+// the run is asked for, not held.
+void streamRefreshed() {
+    ProbeOwn own;
+    const FlowRunPtr run = g_flowRun.lock();
+    if (!run || run->finished || !run->streamRun) return;
+    StreamRun &s = *run->streamRun;
+    const uint64_t total = [JLSearchController probeRefreshTotalNs];
+    const uint64_t cost = total - s.refreshNs;
+    s.refreshNs = total;
+    const JLSearchProbeRows now = [run->element probeRows];
+    if (now.shown) s.costs.add(now.lines.size(), cost);
+    s.rows.clear();
+    s.rows.reserve(now.lines.size());
+    for (const JLSearchProbeRows::Line &line : now.lines) {
+        spl_probe::StreamRow row;
+        row.line = (spl_probe::StreamLine)line.item.type;
+        row.source = line.item.source;
+        row.section = (int)line.item.section;
+        row.slot = line.item.slot;
+        row.state = (spl_probe::StreamState)line.item.state;
+        row.id = line.rowId;
+        row.x = NSMinX(line.frame);
+        row.top = NSMaxY(line.frame);
+        row.height = line.frame.size.height;
+        s.rows.push_back(std::move(row));
+    }
+    const std::string text = LocalQuery::normalize(run->element.searchBar.text.UTF8String ?: "");
+    s.frames.refreshed(text, now.shown, s.rows, (double)nowNs() / 1e6);
+    s.stale.refreshed(text, now.shown, s.rows);
+}
+
+std::string streamName(const char *name) {
+    std::string out = name;
+    std::replace(out.begin(), out.end(), ' ', '_');
+    return out;
+}
+
+// A fake as the host read it: which provider it is there, then its kinds and the rest.
+simplaylist::search::HostProbeProvider streamRead(size_t slot) {
+    for (size_t provider = 0; provider < simplaylist::search::providerCount(); provider++) {
+        if (simplaylist::search::providerName(provider) == fake::name(slot)) {
+            return simplaylist::search::hostProbeProvider(provider);
+        }
+    }
+    return {};
+}
+
+// "a_kinds=track,album a_enter=0 a_single=0 a_resolve=1 a_debounce=0", then b's and c's.
+std::string streamReadFields() {
+    std::string out;
+    for (size_t slot = 0; slot < fake::kSlots; slot++) {
+        const simplaylist::search::HostProbeProvider read = streamRead(slot);
+        std::string kinds;
+        for (uint32_t kind = jl_kind_track; kind <= jl_kind_query; kind++) {
+            if (read.kinds & jl_kind_bit((jl_entity_kind)kind)) {
+                kinds += (kinds.empty() ? "" : ",") + std::string(jl_kind_name((jl_entity_kind)kind));
+            }
+        }
+        const char key = (char)('a' + slot);
+        out += formatted("%s%c_kinds=%s %c_enter=%d %c_single=%d %c_resolve=%d %c_debounce=%u", out.empty() ? "" : " ", key,
+                         kinds.empty() ? "none" : kinds.c_str(), key, read.enterOnly ? 1 : 0, key, read.single ? 1 : 0, key,
+                         read.resolve ? 1 : 0, key, read.debounceMs);
+    }
+    return out;
+}
+
+// A source's last search of the step, as the host recorded it; nullptr for none.
+const simplaylist::search::HostProbeTask *streamLastTask(size_t source) {
+    const simplaylist::search::HostProbeTask *last = nullptr;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.source == source && (!last || task.startNs >= last->startNs)) last = &task;
+    }
+    return last;
+}
+
+// Every search recorded has ended, and Local, A and C (B too with enter) have each searched since the last key.
+bool streamSettled(const StreamRun &s, bool enter) {
+    if (!hostAllDone()) return false;
+    std::vector<size_t> sources = {s.local, s.fakes[0], s.fakes[2]};
+    if (enter) sources.push_back(s.fakes[1]);
+    for (size_t source : sources) {
+        const simplaylist::search::HostProbeTask *last = streamLastTask(source);
+        if (!last || last->startNs < s.lastKeyNs) return false;
+    }
+    return true;
+}
+
+// What the host's record and the fakes say of the step's searches. ended: each had its one on_done.
+struct StreamRecord {
+    size_t tasks = 0;
+    bool endedOnce = true;
+    size_t lateOffered = 0;
+    size_t lateTaken = 0;
+    std::string violations;  // "Fake_A.page_after_cancel:2", "none"
+};
+
+StreamRecord streamRecord() {
+    StreamRecord out;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        out.tasks++;
+        out.endedOnce = out.endedOnce && task.dones == 1;
+        out.lateOffered += task.pagesAfterCancel;
+        out.lateTaken += task.pagesChangedAfterCancel;
+    }
+    out.endedOnce = out.endedOnce && out.tasks > 0;
+    for (size_t provider = 0; provider < simplaylist::search::providerCount(); provider++) {
+        const std::string name = streamName(simplaylist::search::providerName(provider).c_str());
+        for (const auto &[rule, count] : simplaylist::search::hostProbeViolations(provider)) {
+            out.violations += (out.violations.empty() ? "" : ",") + name + "." + streamName(rule.c_str()) + ":" +
+                              std::to_string(count);
+        }
+    }
+    if (out.violations.empty()) out.violations = "none";
+    return out;
+}
+
+// A source's rows as last drawn.
+struct StreamSlots {
+    size_t filled = 0;
+    size_t blank = 0;
+    size_t waiting = 0;  // placeholders and stale rows
+};
+
+StreamSlots streamSlots(const StreamRun &s, size_t source) {
+    StreamSlots out;
+    for (const spl_probe::StreamRow &row : s.rows) {
+        if (row.source != source || row.line != spl_probe::StreamLine::Row) continue;
+        if (row.state == spl_probe::StreamState::Filled) {
+            out.filled++;
+        } else if (row.state == spl_probe::StreamState::Blank) {
+            out.blank++;
+        } else {
+            out.waiting++;
+        }
+    }
+    return out;
+}
+
+// How Fake A's search ended against Fake C's rows, and whether its slots then are as S40 says: every slot of the kinds the
+// host read it to have kept, the unfilled blank, when C showed rows of the text by then; else its filled rows alone. sent:
+// the rows it sent, none past a section's slots.
+struct StreamEnd {
+    bool known = false;
+    bool laterFirst = false;  // C's first page came before A's end
+    double apartMs = 0;
+    StreamSlots slots;
+    bool rule = false;
+};
+
+StreamEnd streamEnd(const StreamRun &s, size_t sent) {
+    StreamEnd out;
+    const simplaylist::search::HostProbeTask *a = streamLastTask(s.fakes[0]);
+    const simplaylist::search::HostProbeTask *c = streamLastTask(s.fakes[2]);
+    if (!a || !c || a->doneNs == 0 || c->trackPageNs == 0) return out;
+    out.known = true;
+    out.laterFirst = c->trackPageNs < a->doneNs;
+    out.apartMs = (double)(out.laterFirst ? a->doneNs - c->trackPageNs : c->trackPageNs - a->doneNs) / 1e6;
+    out.slots = streamSlots(s, s.fakes[0]);
+    const uint32_t kinds = streamRead(0).kinds;
+    size_t all = 0;
+    for (SearchSession::Section section :
+         {SearchSession::Section::Tracks, SearchSession::Section::Albums, SearchSession::Section::Artists}) {
+        if (kinds & SearchSession::sectionKinds(section)) all += SearchSession::slotCount(section);
+    }
+    const size_t blank = out.laterFirst && all > sent ? all - sent : 0;
+    out.rule = out.slots.filled == sent && out.slots.blank == blank && out.slots.waiting == 0;
+    return out;
+}
+
+std::string streamEndFields(const StreamEnd &end) {
+    return formatted("later_first=%d apart_ms=%.1f a_filled=%zu a_blank=%zu a_waiting=%zu rule_ok=%d",
+                     end.known ? (end.laterFirst ? 1 : 0) : -1, end.apartMs, end.slots.filled, end.slots.blank,
+                     end.slots.waiting, end.rule ? 1 : 0);
+}
+
+bool streamStripHas(const FlowRun &run, const std::string &text) {
+    for (NSString *line in [run.element.strip shownTexts]) {
+        if (text == (line.UTF8String ?: "")) return true;
+    }
+    return false;
+}
+
+const char *streamSectionName(const spl_probe::StreamMove &move) {
+    if (move.showAll) return "show_all";
+    switch ((SearchSession::Section)move.section) {
+        case SearchSession::Section::Tracks: return "tracks";
+        case SearchSession::Section::Albums: return "albums";
+        case SearchSession::Section::Artists: return "artists";
+        default: return "-";
+    }
+}
+
+std::string streamSourceName(const StreamRun &s, size_t source) {
+    for (size_t slot = 0; slot < fake::kSlots; slot++) {
+        if (s.fakes[slot] == source) return streamName(fake::name(slot));
+    }
+    return source == s.local ? "Local" : "-";
+}
+
+// "Fake_A:2,Local:1", "none".
+std::string streamBySource(const StreamRun &s, const std::map<size_t, size_t> &counts) {
+    std::string out;
+    for (const auto &[source, count] : counts) {
+        out += (out.empty() ? "" : ",") + streamSourceName(s, source) + ":" + std::to_string(count);
+    }
+    return out.empty() ? "none" : out;
+}
+
+// The frames as judged and as reported so far in this try. return_moved stays 0 until stream_enter's Return, whose lines
+// are a second pair.
+void streamFramesNote(const FlowRun &run, const char *step) {
+    const StreamRun &s = *run.streamRun;
+    const spl_probe::StreamCounts &c = s.frames.counts();
+    const std::string first =
+        c.first.any ? formatted("%s/%s/%u/%.1f/%.1f", streamSourceName(s, c.first.source).c_str(),
+                                streamSectionName(c.first), c.first.slot, c.first.from, c.first.to)
+                    : std::string("-");
+    note("search_stream_frames",
+         "index=%lu step=%s try=%u refreshes=%zu filled=%zu show_alls=%zu moved=%zu id_changed=%zu gone=%zu source_moved=%zu "
+         "own_moved=%zu own_by=%s own_stood_ms=%.1f first_move=%s",
+         (unsigned long)run.index, step, s.tries, c.refreshes, c.filled, c.showAlls, c.moved, c.idChanged, c.gone,
+         c.sourceMoved, c.ownMoved, streamBySource(s, c.ownBy).c_str(), c.ownStoodMs, first.c_str());
+}
+
+void streamSoftNote(const FlowRun &run, const char *step) {
+    const spl_probe::StreamCounts &c = run.streamRun->frames.counts();
+    std::string causes;
+    for (size_t i = 0; i < spl_probe::kStreamCauses; i++) {
+        if (c.softCauses[i] == 0) continue;
+        causes += (causes.empty() ? "" : ",") + std::string(spl_probe::streamCauseName((spl_probe::StreamCause)i)) + ":" +
+                  std::to_string(c.softCauses[i]);
+    }
+    note("search_stream_soft",
+         "index=%lu step=%s try=%u placeholders_moved=%zu stale_moved=%zu cause=%s collapsed_by=%s show_all_moved=%zu "
+         "return_moved=%zu return_most=%.1f",
+         (unsigned long)run.index, step, run.streamRun->tries, c.placeholdersMoved, c.staleMoved,
+         causes.empty() ? "none" : causes.c_str(), streamBySource(*run.streamRun, c.collapsedBy).c_str(), c.showAllMoved,
+         c.returnMoved, c.returnMost);
+}
+
+// The busy watch's fields of a part of the step, with the lines the results had at its end.
+void streamSectionsNote(const FlowRun &run, const std::string &step, const char *part) {
+    note("search_stream_sections", "index=%lu step=%s part=%s try=%u lines=%zu busy_max_ms=%.2f passes=%zu %s %s %s",
+         (unsigned long)run.index, step.c_str(), part, run.streamRun->tries, run.streamRun->rows.size(), g_mainBusy.maxMs,
+         g_mainBusy.passes, mainBusyFields().c_str(), mainBusyMoreFields().c_str(), mainBusyJudgedParts().c_str());
+    mainBlockedNotes();
+}
+
+// What every step's line has: its searches as the host recorded them, the pages the fakes sent in all and for the last
+// text, and how often B was searched by typing: so far, or what the caller read before its Return.
+std::string streamStepFields(const FlowRun &run, bool settled, uint64_t searchesB = fake::stats(1).searches) {
+    const StreamRun &s = *run.streamRun;
+    const StreamRecord record = streamRecord();
+    const simplaylist::search::HostProbeTask *a = streamLastTask(s.fakes[0]);
+    const simplaylist::search::HostProbeTask *c = streamLastTask(s.fakes[2]);
+    return formatted("settled=%d keys=%zu tasks=%zu done_once=%d pages_a=%llu pages_c=%llu last_a=%u last_c=%u refreshes=%zu "
+                     "late_offered=%zu late_taken=%zu violations=%s searches_b=%llu",
+                     settled ? 1 : 0, s.keys.size(), record.tasks, record.endedOnce ? 1 : 0,
+                     (unsigned long long)fake::stats(0).pages, (unsigned long long)fake::stats(2).pages, a ? a->pages : 0,
+                     c ? c->pages : 0, s.frames.counts().refreshes, record.lateOffered, record.lateTaken,
+                     record.violations.c_str(), (unsigned long long)searchesB);
+}
+
+void flowStreamNext(FlowRunPtr run);
+
+// A try's line. Whether it was well.
+bool streamTryNote(const FlowRun &run, const std::string &step, bool ok, const std::string &fields) {
+    const bool playing = routerPlaying();
+    const bool good = ok && !playing && g_guardStops == 0;
+    note("search_stream_step", "index=%lu step=%s try=%u ok=%d playing=%d guard_stops=%u %s", (unsigned long)run.index,
+         step.c_str(), run.streamRun->tries, good ? 1 : 0, playing ? 1 : 0, g_guardStops, fields.c_str());
+    return good;
+}
+
+// The step's last try's line, and the next step.
+void streamStep(FlowRunPtr run, const std::string &step, bool ok, const std::string &fields) {
+    run->steps++;
+    if (streamTryNote(*run, step, ok, fields)) run->passed++;
+    run->streamRun->at++;
+    run->streamRun->tries = 0;
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowStreamNext(run);
+    });
+}
+
+fake::Script streamScript(uint32_t pages, uint32_t rows, uint32_t albums, int64_t firstMs, int64_t gapMs) {
+    fake::Script script;
+    script.pages = pages;
+    script.rows = rows;
+    script.total = pages * rows;
+    script.albumRows = albums;
+    script.firstDelayMs = firstMs;
+    script.gapMs = gapMs;
+    return script;
+}
+
+// The step's keys typed into the emptied field from key `from`, a character every kFlowKeyMs; then, right after the last.
+void streamTypeNext(FlowRunPtr run, size_t from, size_t to, dispatch_block_t then) {
+    flowGuard(run, ^{
+        StreamRun &s = *run->streamRun;
+        const std::string before = from == 0 ? std::string() : s.keys[from - 1];
+        s.lastKeyNs = nowNs();  // before the key: the host can start Local's search inside it
+        if (!flowType(*run, s.keys[from].substr(before.size()))) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        run->fieldText = s.keys[from];
+        if (from + 1 >= to) {
+            then();
+            return;
+        }
+        flowAfter(run, spl_probe::kFlowKeyMs, ^{
+            streamTypeNext(run, from + 1, to, then);
+        });
+    });
+}
+
+// A step's typing: the field emptied, the next pick's keys (all but the last `left`), every count from here. A hop after the
+// last key its part=typing line; then runs, the busy watch on the part after.
+void streamType(FlowRunPtr run, const std::string &name, fake::Script a, fake::Script c, size_t left, dispatch_block_t then) {
+    StreamRun &s = *run->streamRun;
+    const auto normalize = [](const std::string &text) { return LocalQuery::normalize(text); };
+    const auto syntax = [](const std::string &text) { return LocalQuery::localOnly(LocalQuery::parse(text)); };  // the host's
+    s.tries++;
+    s.keys.clear();
+    for (size_t tried = 0; tried < run->prefixes.size() && s.keys.empty(); tried++) {
+        s.keys = spl_probe::streamTexts(run->prefixes[s.pick++ % run->prefixes.size()], spl_probe::kStreamKeys, normalize, syntax);
+    }
+    if (s.keys.empty() || !flowClear(*run)) {
+        flowFinish(run, s.keys.empty() ? "no_picks" : "no_field");
+        return;
+    }
+    fake::setScript(0, a);
+    fake::setScript(1, streamScript(1, 2, 0, 50, 0));
+    fake::setScript(2, c);
+    fake::resetStats();
+    simplaylist::search::hostProbeRecord(true);
+    s.frames.begin();
+    s.stale = spl_probe::StreamStaleWatch();
+    if (left > 0) s.stale.begin(s.fakes[0], LocalQuery::normalize(s.keys[s.keys.size() - 1 - left]));
+    const size_t to = s.keys.size() - left;
+    const std::string step = name;
+    flowAfter(run, kFlowHopMs, ^{
+        g_mainBusy.resetInPass();
+        streamTypeNext(run, 0, to, ^{
+            flowAfter(run, 1, ^{
+                streamSectionsNote(*run, step, "typing");
+                g_mainBusy.resetInPass();
+                then();
+            });
+        });
+    });
+}
+
+// The step's searches ended, or limitMs past the last key; a hop for the redraw, then its sections, frames and soft lines.
+void streamEnded(FlowRunPtr run, const std::string &name, int64_t limitMs, void (^then)(bool settled)) {
+    const std::string step = name;
+    flowWait(run, run->streamRun->lastKeyNs, (uint64_t)limitMs * NSEC_PER_MSEC, ^bool {
+        return streamSettled(*run->streamRun, false);
+    }, ^(bool settled) {
+        flowAfter(run, kFlowHopMs, ^{
+            streamSectionsNote(*run, step, "after");
+            streamFramesNote(*run, step.c_str());
+            streamSoftNote(*run, step.c_str());
+            then(settled);
+        });
+    });
+}
+
+void streamPages(FlowRunPtr run, int64_t gapMs) {
+    const std::string step = formatted("stream_pages_%lld", (long long)gapMs);
+    streamType(run, step, streamScript(4, 2, 1, gapMs, gapMs), streamScript(4, 1, 0, gapMs, gapMs), 0, ^{
+        streamEnded(run, step, 4 * gapMs + kStreamDebounceMs + kStreamAfterMs, ^(bool settled) {
+            const StreamSlots a = streamSlots(*run->streamRun, run->streamRun->fakes[0]);
+            const StreamSlots c = streamSlots(*run->streamRun, run->streamRun->fakes[2]);
+            streamStep(run, step, settled && a.filled == 7 && c.filled == 4,
+                       formatted("gap_ms=%lld a_filled=%zu c_filled=%zu %s", (long long)gapMs, a.filled, c.filled,
+                                 streamStepFields(*run, settled).c_str()));
+        });
+    });
+}
+
+void streamPages50(FlowRunPtr run) { streamPages(run, spl_probe::kStreamGapsMs[0]); }
+void streamPages200(FlowRunPtr run) { streamPages(run, spl_probe::kStreamGapsMs[1]); }
+void streamPages1000(FlowRunPtr run) { streamPages(run, spl_probe::kStreamGapsMs[2]); }
+
+void streamCancel(FlowRunPtr run) {
+    constexpr int64_t kGapMs = 200;
+    constexpr uint32_t kPages = 5;
+    const std::string step = "stream_cancel";
+    fake::Script late = streamScript(kPages, 2, 1, kGapMs, kGapMs);
+    late.mode = fake::Mode::Late;
+    streamType(run, step, late, streamScript(1, 1, 0, 100, 0), 1, ^{
+        // A's second page in, two on_page calls each, its rows drawn a hop later.
+        flowWait(run, run->streamRun->lastKeyNs, 2 * NSEC_PER_SEC, ^bool {
+            const simplaylist::search::HostProbeTask *a = streamLastTask(run->streamRun->fakes[0]);
+            return a && a->startNs >= run->streamRun->lastKeyNs && a->pages >= 4;
+        }, ^(bool second) {
+            flowAfter(run, kFlowHopMs, ^{
+                const size_t keys = run->streamRun->keys.size();
+                const size_t lateBefore = streamRecord().lateOffered;  // the typing's own cancels
+                streamTypeNext(run, keys - 1, keys, ^{
+                    streamEnded(run, step, kPages * kGapMs + kStreamDebounceMs + kStreamAfterMs, ^(bool settled) {
+                        const spl_probe::StreamStaleWatch &stale = run->streamRun->stale;
+                        const StreamRecord record = streamRecord();
+                        const size_t late = record.lateOffered - lateBefore;
+                        const bool ok = settled && second && late > 0 && record.lateTaken == 0 && stale.ok();
+                        streamStep(run, step, ok,
+                                   formatted("gap_ms=%lld second_page=%d late_after_key=%zu drawn=%zu stale_refreshes=%zu "
+                                             "stale_kept=%d filled_in=%d %s",
+                                             (long long)kGapMs, second ? 1 : 0, late, stale.drawn.size(), stale.staleRefreshes,
+                                             stale.staleKept ? 1 : 0, stale.filledIn ? 1 : 0,
+                                             streamStepFields(*run, settled).c_str()));
+                    });
+                });
+            });
+        });
+    });
+}
+
+void streamError(FlowRunPtr run) {
+    constexpr int64_t kGapMs = 200;
+    constexpr uint32_t kRows = 2;  // a page each: one before C's first, one right before the failure
+    const std::string step = "stream_error";
+    fake::Script failing = streamScript(kRows, 1, 0, kGapMs, kStreamLateEndMs - kGapMs);
+    failing.mode = fake::Mode::ErrorAfter;
+    streamType(run, step, failing, streamScript(2, 1, 0, kStreamFirstMs, kGapMs), 0, ^{
+        streamEnded(run, step, kStreamLateEndMs + kStreamAfterMs, ^(bool settled) {
+            const bool line = streamStripHas(*run, std::string(fake::name(0)) + " \xe2\x80\x94 Fake failed");
+            const StreamEnd end = streamEnd(*run->streamRun, kRows);
+            const StreamSlots c = streamSlots(*run->streamRun, run->streamRun->fakes[2]);
+            streamStep(run, step, settled && line && end.known && end.laterFirst && end.rule && c.filled == 2,
+                       formatted("gap_ms=%lld line_ok=%d c_filled=%zu %s %s", (long long)kGapMs, line ? 1 : 0, c.filled,
+                                 streamEndFields(end).c_str(), streamStepFields(*run, settled).c_str()));
+        });
+    });
+}
+
+// A ends with one track after C's first page (keep), or with one and an album before it (collapse).
+void streamPartial(FlowRunPtr run, bool keep) {
+    const std::string step = keep ? "stream_keep" : "stream_collapse";
+    const int64_t aFirstMs = keep ? kStreamLateEndMs : 50;
+    const uint32_t albums = keep ? 0 : 1;
+    streamType(run, step, streamScript(1, 1, albums, aFirstMs, 0), streamScript(2, 1, 0, kStreamFirstMs, 200), 0, ^{
+        streamEnded(run, step, aFirstMs + kStreamDebounceMs + kStreamAfterMs, ^(bool settled) {
+            const StreamEnd end = streamEnd(*run->streamRun, 1 + albums);
+            const bool order = end.known && end.laterFirst == keep && end.apartMs >= (double)spl_probe::kStreamApartMs;
+            const std::map<size_t, size_t> &by = run->streamRun->frames.counts().collapsedBy;
+            const auto a = by.find(run->streamRun->fakes[0]);
+            const size_t collapsed = a == by.end() ? 0 : a->second;  // what A's end moved up of the others' rows
+            const std::string fields =
+                formatted("order_ok=%d collapse_moved=%zu %s %s", order ? 1 : 0, collapsed, streamEndFields(end).c_str(),
+                          streamStepFields(*run, settled).c_str());
+            // Once more only for the order: what else went wrong would go unseen in a better second try.
+            if (settled && end.known && end.rule && !order && run->streamRun->tries < 2) {
+                streamTryNote(*run, step, false, fields);
+                streamPartial(run, keep);
+                return;
+            }
+            const size_t own = run->streamRun->frames.counts().ownMoved;  // and of A's own
+            streamStep(run, step, settled && order && end.rule && (keep ? collapsed == 0 && own == 0 : collapsed > 0 && own > 0),
+                       fields);
+        });
+    });
+}
+
+void streamKeep(FlowRunPtr run) { streamPartial(run, true); }
+void streamCollapse(FlowRunPtr run) { streamPartial(run, false); }
+
+void streamEnter(FlowRunPtr run) {
+    const std::string step = "stream_enter";
+    streamType(run, step, streamScript(1, 4, 1, 100, 0), streamScript(1, 1, 0, 100, 0), 0, ^{
+        streamEnded(run, step, kStreamDebounceMs + kStreamAfterMs, ^(bool settled) {
+            const uint64_t searchesBefore = fake::stats(1).searches;
+            const bool line = streamStripHas(*run, std::string("Press Return to search ") + fake::name(1));
+            NSString *first = [run->element.strip shownTexts].firstObject;
+            const bool marked = [first hasPrefix:@"Local"] && [first hasSuffix:@"\u21b5"];
+            const FlowInstantAt at = flowInstantNow(*run);
+            run->streamRun->frames.setReturn(true);
+            const bool pressed = flowReturn(*run);
+            flowWait(run, nowNs(), kFlowShowWaitNs, ^bool {
+                return !pressed || (flowInstantShows(at) > 0 && flowUncovered(*run));
+            }, ^(bool) {
+                run->streamRun->frames.setReturn(false);
+                const bool shown = pressed && flowInstantShows(at) == 1 && flowUncovered(*run);
+                flowWait(run, nowNs(), (uint64_t)kStreamAfterMs * NSEC_PER_MSEC, ^bool {
+                    return streamSettled(*run->streamRun, true);
+                }, ^(bool ended) {
+                    flowAfter(run, kFlowQuietMs, ^{
+                        const uint64_t searches = fake::stats(1).searches;
+                        streamFramesNote(*run, "stream_enter_return");
+                        streamSoftNote(*run, "stream_enter_return");
+                        // The record now, B's search and its calls in it; searches_b from before the Return.
+                        streamStep(run, step, settled && ended && line && marked && searchesBefore == 0 && shown && searches == 1,
+                                   formatted("line_ok=%d marked_local=%d shown=%d searches_after=%llu %s", line ? 1 : 0,
+                                             marked ? 1 : 0, shown ? 1 : 0, (unsigned long long)searches,
+                                             streamStepFields(*run, settled && ended, searchesBefore).c_str()));
+                    });
+                });
+            });
+        });
+    });
+}
+
+// --- U3-2 P4's verbs ---
+
+const FlowVerb kStreamSingle = {"stream_single", "Tracks", 1, '\r', 36, 0, FlowVerbThen::Play, nullptr};
+const FlowVerb kStreamAlbum = {"stream_album", "Albums", 0, '\r', 36, 0, FlowVerbThen::Show, "album"};
+const FlowVerb kStreamList = {"stream_list", "Tracks", 1, '\r', 36, 0, FlowVerbThen::Play, nullptr};
+
+// A fake's GUID as the host writes it into an origin's entity (SourceHost.mm's textOfGuid).
+std::string streamEntity(size_t slot) { return formatted("{%s}", pfc::print_guid(fake::guid(slot)).c_str()); }
+
+// The result item of a fake's row'th filled row of the verb's section, as the element shows it now. -1 for none.
+NSInteger streamItem(const FlowRun &run, size_t slot, const FlowVerb &verb) {
+    NSArray<JLSearchResultItem *> *items = run.element.resultsView.items;
+    NSInteger seen = 0;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        JLSearchResultItem *item = items[i];
+        if (item.source != (NSInteger)run.streamRun->fakes[slot] || item.type != JLSearchResultItemRow || !item.usable ||
+            ![item.section isEqualToString:@(verb.section)]) {
+            continue;
+        }
+        if (seen++ == verb.row) return (NSInteger)i;
+    }
+    return -1;
+}
+
+// A Return on a track row: Now Playing holds want, in order, as a search of the typed text with the fake's GUID as its
+// entity, and starts at `start`, the row's own track; the results still cover and nothing plays.
+std::string streamPlayed(FlowRun &run, size_t slot, const simplaylist::RouterProbeCounts &at, const metadb_handle_list &want,
+                         size_t start, bool *ok) {
+    RouterRun &router = *run.router;
+    const size_t nowPlaying = rolePlaylist(jl_router::Role::NowPlaying);
+    if (nowPlaying != SIZE_MAX) {
+        router.nowPlaying = playlist_manager_v5::get()->playlist_get_guid(nowPlaying);
+        router.haveNowPlaying = true;
+    }
+    const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+    const std::string started = routerStartText(router, counts);
+    const unsigned starts = counts.starts - at.starts;
+    const unsigned plays = counts.foundPlays - at.foundPlays;
+    const unsigned lock = counts.lockReached - at.lockReached;
+    const RouterList np = routerList(nowPlaying);
+    const std::optional<jl_router::Origin> origin = routerOrigin(nowPlaying);
+    const bool startOk = started == formatted("nowplaying:%zu", start);
+    const bool listOk = sameList(np, routerListOf(want));
+    const bool kindOk = origin && origin->kind == "search";
+    const bool labelOk = origin && origin->label == LocalQuery::searchLabel(run.fieldText);
+    const bool entityOk = origin && origin->entity == streamEntity(slot);
+    metadb_handle_ptr track;
+    const bool itemOk = nowPlaying != SIZE_MAX && counts.lastStartItem != SIZE_MAX && start < want.get_count() &&
+                        playlist_manager::get()->playlist_get_item_handle(track, nowPlaying, counts.lastStartItem) &&
+                        flowTrackId(track) == flowTrackId(want[start]);
+    const bool coverKept = run.element.resultsCover;
+    *ok = starts == 1 && plays == 1 && lock == 0 && counts.lastForkResult == (int)jl_router::Result::Done && startOk && listOk &&
+          kindOk && labelOk && entityOk && itemOk && coverKept;
+    return formatted("start=%s start_ok=%d starts_delta=%u plays_delta=%u lock_reached=%u result=%d np_count=%zu want=%zu "
+                     "list_ok=%d kind_ok=%d label_ok=%d entity_ok=%d item_ok=%d cover_kept=%d",
+                     started.c_str(), startOk ? 1 : 0, starts, plays, lock, counts.lastForkResult, np.count,
+                     (size_t)want.get_count(), listOk ? 1 : 0, kindOk ? 1 : 0, labelOk ? 1 : 0, entityOk ? 1 : 0,
+                     itemOk ? 1 : 0, coverKept ? 1 : 0);
+}
+
+// Return on an album row: the Browser holds want, in order, its origin's entity the fake's GUID with the album's id, its
+// label the row's title; the results uncovered; one undo point.
+std::string streamShown(FlowRun &run, size_t slot, uint32_t album, const std::string &title, const RouterList &before,
+                        uint64_t genBefore, const metadb_handle_list &want, bool *ok) {
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    const RouterList after = routerList(browser);
+    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+    const std::string entity = streamEntity(slot) + "/album/" + fake::albumId(slot, album);
+    const bool listOk = sameList(after, routerListOf(want));
+    const bool kindOk = origin && origin->kind == "search";
+    const bool labelOk = origin && !title.empty() && origin->label == title;
+    const bool entityOk = origin && origin->entity == entity;
+    const bool genOk = origin && origin->gen != 0 && origin->gen != genBefore;
+    const bool uncovered = flowUncovered(run);
+    const auto [undoOk, undoFields] = flowVerbUndo(run, before, after);
+    *ok = listOk && kindOk && labelOk && entityOk && genOk && uncovered && undoOk;
+    return formatted("count=%zu want=%zu list_ok=%d kind_ok=%d label_ok=%d entity_ok=%d gen_ok=%d uncovered=%d %s", after.count,
+                     (size_t)want.get_count(), listOk ? 1 : 0, kindOk ? 1 : 0, labelOk ? 1 : 0, entityOk ? 1 : 0, genOk ? 1 : 0,
+                     uncovered ? 1 : 0, undoFields.c_str());
+}
+
+// A verb's step: the text typed and its searches ended, the key on the fake's row, its outcome awaited and checked a quiet
+// moment later. refs: what the fake's one resolve() must have been asked for. play: what Now Playing must hold (empty for
+// a Show) and the row it starts at.
+void streamVerb(FlowRunPtr run, FlowVerb verb, size_t slot, fake::Script a, fake::Script c, size_t refs,
+                metadb_handle_list play, size_t start) {
+    const std::string step = verb.name;
+    streamType(run, step, a, c, 0, ^{
+        streamEnded(run, step, 2 * kStreamDebounceMs + kStreamAfterMs, ^(bool settled) {
+            const NSInteger index = streamItem(*run, slot, verb);
+            if (index < 0) {
+                streamStep(run, step, false, "why=no_row " + streamStepFields(*run, settled));
+                return;
+            }
+            const std::string title = run->element.resultsView.items[(NSUInteger)index].title.UTF8String ?: "";
+            const size_t browser = rolePlaylist(jl_router::Role::Browser);
+            const RouterList before = routerList(browser);
+            const std::optional<jl_router::Origin> originBefore = routerOrigin(browser);
+            const uint64_t genBefore = originBefore ? originBefore->gen : 0;
+            const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+            const bool shows = verb.then == FlowVerbThen::Show;
+            const uint64_t actNs = nowNs();
+            const bool pressed = flowVerbPress(*run, index, verb);
+            flowWait(run, actNs, kFlowShowWaitNs, ^bool {
+                if (!pressed) return true;
+                if ([run->element probeShowing]) return false;
+                if (!shows) return simplaylist::routerProbeCounts().foundPlays != at.foundPlays;
+                const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+                return origin && origin->gen != genBefore;
+            }, ^(bool came) {
+                const double resolveMs = (double)(nowNs() - actNs) / 1e6;
+                flowAfter(run, kFlowQuietMs, ^{
+                    const fake::Stats asked = fake::stats(slot);
+                    const uint64_t sent = verb.container ? asked.albumRefs : asked.trackRefs;
+                    const bool refsOk = asked.resolves == 1 && sent == refs &&
+                                        asked.trackRefs + asked.albumRefs + asked.queryRefs == refs;
+                    bool ok = false;
+                    const std::string fields =
+                        shows ? streamShown(*run, slot, 0, title, before, genBefore, run->streamRun->albums[0], &ok)
+                              : streamPlayed(*run, slot, at, play, start, &ok);
+                    streamStep(run, step, settled && pressed && came && refsOk && ok,
+                               formatted("pressed=%d came=%d resolve_ms=%.2f resolves=%llu track_refs=%llu album_refs=%llu "
+                                         "refs_ok=%d %s %s",
+                                         pressed ? 1 : 0, pressed && came ? 1 : 0, resolveMs, (unsigned long long)asked.resolves,
+                                         (unsigned long long)asked.trackRefs, (unsigned long long)asked.albumRefs, refsOk ? 1 : 0,
+                                         fields.c_str(), streamStepFields(*run, settled).c_str()));
+                });
+            });
+        });
+    });
+}
+
+void streamSingle(FlowRunPtr run) {
+    metadb_handle_list play;
+    play.add_item(run->streamRun->tracks[2][1]);
+    streamVerb(run, kStreamSingle, 2, streamScript(1, 4, 1, 50, 0), streamScript(2, 1, 0, 50, 100), 1, play, 0);
+}
+
+void streamAlbum(FlowRunPtr run) {
+    streamVerb(run, kStreamAlbum, 0, streamScript(1, 4, kStreamAlbums, 50, 0), streamScript(1, 1, 0, 50, 0), 1,
+               metadb_handle_list(), 0);
+}
+
+void streamList(FlowRunPtr run) {
+    constexpr uint32_t kPages = 4;
+    constexpr uint32_t kRows = 2;
+    metadb_handle_list play;
+    for (size_t i = 0; i < kPages * kRows; i++) play.add_item(run->streamRun->tracks[0][i]);
+    streamVerb(run, kStreamList, 0, streamScript(kPages, kRows, 1, 50, 100), streamScript(1, 1, 0, 50, 0), kPages * kRows, play,
+               (size_t)kStreamList.row);
+}
+
+void (*const kStreamSteps[])(FlowRunPtr) = {streamPages50, streamPages200, streamPages1000, streamCancel,
+                                            streamError,   streamKeep,     streamCollapse,  streamEnter,
+                                            streamSingle,  streamAlbum,    streamList};
+constexpr size_t kStreamStepCount = sizeof(kStreamSteps) / sizeof(kStreamSteps[0]);
+
+void flowStreamNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->streamRun->at < kStreamStepCount) {
+            kStreamSteps[run->streamRun->at](run);
+            return;
+        }
+        for (const auto &[lines, cost] : run->streamRun->costs.costs()) {
+            note("search_stream_refresh", "index=%lu lines=%zu refreshes=%zu mean_us=%.1f max_us=%.1f", (unsigned long)run->index,
+                 lines, cost.refreshes, (double)cost.totalNs / (double)cost.refreshes / 1e3, (double)cost.mostNs / 1e3);
+        }
+        flowFinish(run, "ok");
+    });
+}
+
+// The fakes' tracks, from the 10k fixture: kStreamTracks behind each one's rows, then those of A's albums, no file and
+// subsong twice. How many it found.
+size_t streamSetTracks(const FlowRun &run) {
+    metadb_handle_list items;
+    if (const size_t playlist = playlistIndexOfGuidText(run.f10k); playlist != SIZE_MAX) {
+        playlist_manager::get()->playlist_get_all_items(playlist, items);
+    }
+    std::set<std::string> seen;
+    metadb_handle_list distinct;
+    for (size_t i = 0; i < items.get_count() && distinct.get_count() < kStreamAllTracks; i++) {
+        if (seen.insert(flowTrackId(items[i])).second) distinct.add_item(items[i]);
+    }
+    if (distinct.get_count() < kStreamAllTracks) return distinct.get_count();
+    size_t next = 0;
+    for (size_t slot = 0; slot < fake::kSlots; slot++) {
+        metadb_handle_list &tracks = run.streamRun->tracks[slot];
+        for (size_t i = 0; i < kStreamTracks; i++) tracks.add_item(distinct[next++]);
+        fake::setTracks(slot, tracks);
+    }
+    for (uint32_t album = 0; album < kStreamAlbums; album++) {
+        metadb_handle_list &tracks = run.streamRun->albums[album];
+        for (size_t i = 0; i < kStreamAlbumTracks; i++) tracks.add_item(distinct[next++]);
+        fake::setAlbumTracks(0, album, tracks);
+    }
+    return distinct.get_count();
+}
+
+// The launch: the fakes' tracks, then the window pick's letter typed, not judged, so Local's corpus is built before the
+// first step, and the session's sources read from the results' headers; then the steps.
+void flowStream(FlowRunPtr run) {
+    if (!fake::streaming()) {
+        flowFinish(run, "no_stream_fakes");
+        return;
+    }
+    if (run->mode == 0 || run->searchMode != 0) {
+        flowFinish(run, "not_preview");
+        return;
+    }
+    run->streamRun = std::make_shared<StreamRun>();
+    const size_t tracks = streamSetTracks(*run);
+    if (tracks < kStreamAllTracks) {
+        flowFinish(run, "no_tracks");
+        return;
+    }
+    for (size_t slot = 0; slot < fake::kSlots; slot++) fake::setScript(slot, hostQuiet());
+    if (!flowClear(*run) || !flowType(*run, spl_probe::kFlowWindowPick)) {
+        flowFinish(run, "no_field");
+        return;
+    }
+    const uint64_t typedNs = nowNs();
+    run->streamRun->refreshNs = [JLSearchController probeRefreshTotalNs];
+    run->element.probeRefresh = ^{
+        streamRefreshed();
+    };
+    flowWait(run, typedNs, kFlowShowWaitNs, ^bool {
+        return flowLocalSettled(0) && hostAllDone() && fake::stats(2).dones > 0;
+    }, ^(bool warm) {
+        flowAfter(run, kFlowQuietMs, ^{
+            StreamRun &s = *run->streamRun;
+            std::string order;
+            for (const JLSearchProbeRows::Line &line : [run->element probeRows].lines) {
+                if (line.item.type != SearchSession::ItemType::SourceHeader) continue;
+                order += (order.empty() ? "" : ",") + streamName(line.item.text.c_str());
+                if (line.item.text == "Local") s.local = line.item.source;
+                for (size_t slot = 0; slot < fake::kSlots; slot++) {
+                    if (line.item.text == fake::name(slot)) s.fakes[slot] = line.item.source;
+                }
+            }
+            note("search_stream_sources", "index=%lu warm=%d order=%s tracks=%zu warm_ms=%.1f %s", (unsigned long)run->index,
+                 warm ? 1 : 0, order.empty() ? "-" : order.c_str(), tracks, (double)(nowNs() - typedNs) / 1e6,
+                 streamReadFields().c_str());
+            const bool found = s.local != SIZE_MAX && s.fakes[0] != SIZE_MAX && s.fakes[1] != SIZE_MAX && s.fakes[2] != SIZE_MAX;
+            if (!warm || !found) {
+                flowFinish(run, warm ? "no_sources" : "not_warm");
+                return;
+            }
+            s.costs = spl_probe::StreamRefreshCosts();
+            flowStreamNext(run);
+        });
+    });
+}
+
+void flowFinish(const FlowRunPtr &run, const char *status) {
+    if (run->finished) return;
+    if (void (^endBy)(const char *) = run->endBy) {
+        endBy(status);
+        return;
+    }
+    run->finished = true;
+    mainBusyStop();
+    simplaylist::search::hostProbeRecord(false);
+    run->element.probeSettleRuns = nil;
+    run->element.probeNavigationRuns = nil;
+    run->element.probeRefresh = nil;
+    if (run->linkRows >= 0) linkTrialStyle(-1);  // the trial ended within the links' cases
+    if (const size_t active = playlistIndexOfGuidText(run->activeGuid); active != SIZE_MAX) {
+        playlist_manager::get()->set_active_playlist(active);
+    }
+    if (run->element) {
+        NSText *editor = run->element.searchBar.field.currentEditor;
+        if ([editor isKindOfClass:[NSTextView class]] && editor.string.length > 0) {
+            [editor selectAll:nil];
+            [editor deleteBackward:nil];
+        }
+    }
+    if (run->router) routerRestoreResponder(*run->router);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    const std::string statusText = status;
+    FlowRunPtr held = run;
+    auto finish = ^{
+        note("trial_end", "index=%lu kind=search_flow status=%s elapsed_ms=%llu steps=%u passed=%u guard_stops=%u",
+             (unsigned long)held->index, statusText.c_str(), (nowNs() - held->startNs) / NSEC_PER_MSEC, held->steps,
+             held->passed, g_guardStops);
+        if (held->ref) {
+            held->ref->finished = true;
+            held->ref->corpora.clear();
+            held->ref->unionList.remove_all();
+            held->ref->sfm.release();
+            held->ref->sim.release();
+        }
+        g_flowRun.reset();
+        if (next) next();
+    };
+    if (run->ref) {
+        searchDrain(run->ref, finish);
+    } else {
+        finish();
+    }
+}
+
+bool flowSpecOn(NSDictionary *spec, NSString *key) {
+    return [spec[key] respondsToSelector:@selector(boolValue)] && [spec[key] boolValue];
+}
+
+void flowBegin(FlowRunPtr run, bool pageAsked);
+
+void startSearchFlow(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<FlowRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->router = std::make_shared<RouterRun>();
+    run->router->index = index;
+    run->router->panels = true;
+    g_flowRun = run;
+    flowGuard(run, ^{
+        std::string resolvedBy;
+        id f10k = spec[@"f10k"];
+        if ([f10k isKindOfClass:[NSDictionary class]]) run->f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
+        run->shell = flowSpecOn(spec, @"shell");
+        run->splitLocal = flowSpecOn(spec, @"split_local");
+        run->instant = flowSpecOn(spec, @"instant");
+        run->plain = flowSpecOn(spec, @"plain");
+        run->stream = flowSpecOn(spec, @"stream");
+        if (!run->shell) {
+            flowBegin(run, false);
+            return;
+        }
+        flowShellSearchPage(run, ^(bool asked) {
+            flowBegin(run, asked);
+        });
+    });
+}
+
+// The trial's begin line, then the reference, or the end when something it needs is missing.
+void flowBegin(FlowRunPtr run, bool pageAsked) {
+    flowGuard(run, ^{
+        SearchRun picks;
+        picks.refs.f10k = run->f10k;
+        run->element = flowFindElement();
+        run->splitSetting = simplaylist_config::getConfigInt(simplaylist_config::kSearchSplitLocal,
+                                                             simplaylist_config::kDefaultSearchSplitLocal);
+        run->searchMode =
+            simplaylist_config::getConfigInt(simplaylist_config::kSearchMode, simplaylist_config::kDefaultSearchMode);
+        run->mode = simplaylist::browsingModeRead();
+        run->engine =
+            simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
+        SimPlaylistController *panel = run->element ? flowBrowserPanel(*run) : nil;
+        note("trial_begin",
+             "index=%lu kind=search_flow element=%d params=%s embedded=%d browser_panel=%d mode=%lld engine=%lld playlists=%zu "
+             "f10k=%d shell=%d split_plan=%d split_local=%lld instant_plan=%d search_mode=%lld plain_plan=%d page_asked=%d "
+             "stream_plan=%d fake=%s",
+             (unsigned long)run->index, run->element ? 1 : 0,
+             run->element ? [[run->element probeHostParams] stringByReplacingOccurrencesOfString:@" " withString:@","].UTF8String
+                          : "-",
+             run->element.browserController ? 1 : 0, panel ? 1 : 0, (long long)run->mode, (long long)run->engine,
+             playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1, run->shell ? 1 : 0,
+             run->splitLocal ? 1 : 0, (long long)run->splitSetting, run->instant ? 1 : 0, (long long)run->searchMode,
+             run->plain ? 1 : 0, pageAsked ? 1 : 0, run->stream ? 1 : 0,
+             fake::streaming() ? "stream" : fake::registered() ? "plain" : "none");
+        if (!run->element) {
+            flowFinish(run, "no_element");
+            return;
+        }
+        size_t keywordSkips = 0;
+        searchPickTexts(picks, keywordSkips);
+        run->prefixes = std::move(picks.prefixes);
+        note("search_picks", "index=%lu picks=%zu keyword_skips=%zu", (unsigned long)run->index, run->prefixes.size(),
+             keywordSkips);
+        if (run->prefixes.empty()) {
+            flowFinish(run, "no_picks");
+            return;
+        }
+        simplaylist::search::hostProbeRecord(true);
+        // Mode 1: the Browser exists once the role panel's open has asked for it (D211, one hop after its open).
+        if (run->mode == 0) {
+            flowRef(run);
+            return;
+        }
+        flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+            return rolePlaylist(jl_router::Role::Browser) != SIZE_MAX;
+        }, ^(bool made) {
+            if (!made) {
+                flowFinish(run, "no_browser");
+                return;
+            }
+            if (run->stream) {
+                flowKeys(run);  // its steps compare with nothing of the index's
+                return;
+            }
+            flowRef(run);
+        });
+    });
+}
+
+void runSearchFlowTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        waitForLaunchSettled(index, nowNs(), "search_settle", ^{
+            startSearchFlow(index, spec, next);
+        });
+    });
+}
+
+// --- Trial kind "kinds" (display-profiles design A.9, A2a): the display style by the kind of the playlist shown. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Kinds trial". measure_open_path.sh --kinds runs it in two launches. The plan's trial:
+// {"kind": "kinds", "variant": "main"|"search", "f10k": {"name": "probe 10k"}, "browser_owner": <GUID>} (the last for
+// search only). startPlan pins the marks key, jl.playlist.kinds, to "" for every run; this trial pins its own text in its
+// place and calls the reader's playlistKindsChanged() itself, as plorg's write would set off the key's notify (D230). The
+// search launch's Browser is the playlist the host goes back to at launch (D46: base's active one, which the driver reads
+// from base and seeds at the same index, so nothing switches), named by the owner key jl.browsing.owner.browser, which
+// startPlan pins from browser_owner before the router's start hop: the kind goes by that key (A.4, I7), the router
+// resolves no Browser (the playlist carries no role property, and a role is the resolved owner, never the bare key, K15)
+// and no role panel makes one (an owner is recorded, D211), so the embedded Browser shows no playlist and is judged by
+// its role. Main's welcome Done writes display_style to the overlay, and K5's menu choices their keys. So nothing the
+// trial does reaches the store; its
+// scratch playlists go at its end, and the playlist active at its start is made active again.
+//
+// main (layout kinds-pair.txt: a panel that follows the active playlist and one bound to the 10k fixture; Browsing off;
+// both Main): scratch playlists A, B and C, each 2000 of the fixture's tracks, each visited once, then
+//   k1        the follow panel on A, unmarked, scrolled to track 1000: List; no kind key and no owner key read so far
+//   k2        A marked linked:traktor: Rows, through the settings path, its anchor track where it was in the window (D177)
+//   k3        the mark taken out: List, the same anchor check, and the top where k1 left it
+//   k4_mark   B marked, which the panel on A doesn't show; then the switches k4_ab, k4_bc, k4_cb, k4_ba (each a style
+//             change) and k4_ac (the same style, for timing): every draw in the target's style, one derive each
+//   k6_to_b   to B; k6_preview: the Display Style menu's preview of List on it; k6_revert: closed with no choice: Rows,
+//             and nothing written
+//   k5_grid   (A2b) the menu's "Medium Tiles" chosen on B, the overlay on: linked_display_style=2 and grid_tile_size=1
+//             written to it, display_style not, so B shows Grid and the bound Main panel stays in List;
+//             k5_same_preview: "Same as Playlists" highlighted: B previews Main's List, nothing written; k5_same: chosen:
+//             linked_display_style=-1 alone, B in List as Main; k5_restore: the keys out of the overlay and the overlay
+//             off, SettingsChanged: B back to Rows by the run-wide pin
+//   k7_to_c   to C; k7: in one turn a track added to C and C marked: no adopt, one style change, no post inside an open;
+//             k7_undo: the track and the mark taken out
+//   k8_*      the welcome sheet's look (Grid) on both panels as WelcomeCoordinator's previewChanged gives it, the follow
+//             panel switched to B, the sheet's next change (k8_done_again: large tiles), then Done (k8_done_end:
+//             display_style=2 written to the overlay, SettingsChanged, each panel's keep) or Skip (k8_skip_end: each
+//             panel's revert): B in Rows from the switch on, the bound panel keeping or reverting the look;
+//             k8_done_restore puts display_style back between the two
+//   cleanup   the marks key "", the playlist active at the start active again, the scratch playlists removed
+// search (layout kinds-search.txt: jl_search, a classic panel and a jl_style=list one; the Browser active from launch;
+// Browsing, search_display_style pinned 1):
+//   k11       each panel's state at the trial's start; each view's first draw is its "# kinds_first_draw" line
+//   k9_away   the active playlist a scratch playlist D (200 tracks): the classic panel Main, List, an adopt applied
+//   k9_back   the Browser active again: the classic panel Search, Rows, an adopt applied; at both, every draw after
+//             the switch in the target's style and one derive in each switching panel's open; the jl_style=list panel
+//             List; the embedded Browser Rows by its role
+//   k10_off   Browsing pinned off (browsingChanged): the classic panel Main, List; k10_on: on again, Rows (A.4 case a)
+//   cleanup   D removed
+// A step's settle: at least kFirstSettledPollMs, then no draw for kSettledQuietNs with no detection, edit work or art
+// out, else kTrialTimeoutNs. A step counts the opens (the session's rebuild scope, on main) and the derives inside them:
+// a switch's open derives once in each panel that switched, and a large list's background continuation derives again
+// later, outside the open in the detection's landing, as on any open. It records the component's config writes by name
+// or family (keys_written: as "# welcome_writes" names them, anchors for the scroll anchors, a suite key by its full
+// name, each with a count), so a write of a style, kind or suite key would show. Lines (docs/OPEN_PATH_PROBE.md has
+// every field):
+//
+//   # trial_begin       index= kind=kinds variant= panels= follow=0|1 other=0|1 browser=0|1 f10k=<n>
+//   # kinds_first_draw  panel= playlist= kind= style= pin= ms=
+//   # kinds_step        index= step= name= settle= waited_ms= playlist= kind= style= pin= expect= other_style=
+//                       expect_other= welcome= other_welcome= browser_style= draws= wrong_target= wrong_old=
+//                       transitions= first_draw_ms= applies= opens= open_applies= land_applies= adopts=
+//                       adopts_applied= posts= posts_in_open= applied= config_writes= keys_written= key_reads=
+//                       style_reads= owner_reads= top_index= top_offset= k1_top= k1_offset= anchor_index=
+//                       anchor_y_before= anchor_y_after=
+//   # kind_style        index= step= panel=follow|bound|styled|browser playlist=A|B|C|D|browser|f10k|other|none kind=
+//                       style= pin=
+//   # trial_end         index= kind=kinds variant= status=ok|timeout|error elapsed_ms= steps= timeouts= left=
+
+constexpr size_t kKindsScratchTracks = 2000;
+constexpr size_t kKindsSearchScratchTracks = 200;
+constexpr NSInteger kKindsScrollTrack = 1000;
+constexpr const char *kKindsScratchNames[] = {"spl kinds A", "spl kinds B", "spl kinds C", "spl kinds D"};
+constexpr const char *kKindsLetters[] = {"A", "B", "C", "D"};
+
+// startPlan's, for a plan with a kinds trial: the Browser's GUID text the owner key is pinned to ("" for none), and whether
+// each view's first draw is noted. Main thread.
+std::string g_kindsBrowserGuid;
+
+// The follow panel's draws while a step runs, and with a kinds trial planned each view's first from process start (K11).
+// Main thread.
+struct KindsDraw {
+    uint64_t t = 0;
+    long style = -1;
+    NSInteger shown = -1;
+};
+struct KindsDrawWatch {
+    bool on = false;
+    const void *view = nullptr;  // the follow panel's view, while on
+    std::vector<KindsDraw> draws;
+    bool firstWatch = false;
+    std::vector<const void *> firstSeen;
+};
+KindsDrawWatch g_kindsDraws;
+
+// While a kinds trial counts: the derive spans begun (apply_b, any thread), and on main those inside an open and those
+// inside a detection job's landing (job_land_b to job_land_e: a continuation's merge or a validation); the opens on main
+// (the session's open is the rebuild scope, rebuild_b to rebuild_e), begun and under way; the panels' notifications
+// posted, all and those posted while an open runs (I1). Main thread but the first.
+std::atomic<bool> g_kindsCounting{false};
+std::atomic<uint64_t> g_kindsApplies{0};
+uint64_t g_kindsOpenApplies = 0;
+uint64_t g_kindsLandApplies = 0;
+uint64_t g_kindsOpens = 0;
+int g_kindsOpenDepth = 0;
+int g_kindsLandDepth = 0;
+uint64_t g_kindsPosts = 0;
+uint64_t g_kindsPostsInOpen = 0;
+
+void noteKindsMark(uint16_t ev) {
+    const bool onMain = pthread_main_np() != 0;
+    if (ev == apply_b) {
+        g_kindsApplies.fetch_add(1, std::memory_order_relaxed);
+        if (onMain && g_kindsOpenDepth > 0) {
+            g_kindsOpenApplies++;
+        } else if (onMain && g_kindsLandDepth > 0) {
+            g_kindsLandApplies++;
+        }
+        return;
+    }
+    if (!onMain) return;
+    if (ev == rebuild_b) {
+        g_kindsOpenDepth++;
+        g_kindsOpens++;
+    }
+    if (ev == rebuild_e && g_kindsOpenDepth > 0) g_kindsOpenDepth--;
+    if (ev == job_land_b) g_kindsLandDepth++;
+    if (ev == job_land_e && g_kindsLandDepth > 0) g_kindsLandDepth--;
+}
+
+// The config writes recorded since the step began, each named as "# welcome_writes" names it (welcomeWriteName: a key
+// that holds a playlist's GUID or name only by its family, anchors for scroll_anchor.g.<GUID>) but a suite key (jl.) by its
+// full name, with a count, in the order first seen; "-" for none.
+std::string kindsWriteFamiliesText() {
+    std::vector<std::pair<std::string, unsigned>> families;
+    {
+        std::lock_guard<std::mutex> lock(g_configWriteKeysMutex);
+        for (const std::string &key : g_configWriteKeys) {
+            const bool suite = key.compare(0, 3, "jl.") == 0 &&
+                               std::all_of(key.begin(), key.end(), [](char c) {
+                                   return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
+                               });
+            const std::string family = suite ? key : welcomeWriteName(key);
+            auto found = std::find_if(families.begin(), families.end(),
+                                      [&](const std::pair<std::string, unsigned> &f) { return f.first == family; });
+            if (found == families.end()) {
+                families.emplace_back(family, 1);
+            } else {
+                found->second++;
+            }
+        }
+    }
+    std::string text;
+    for (const auto &[family, count] : families) text += (text.empty() ? "" : ",") + formatted("%s:%u", family.c_str(), count);
+    return text.empty() ? std::string("-") : text;
+}
+
+const char *kindsStyleName(long style) {
+    switch (style) {
+        case simplaylist::kDisplayStyleList: return "list";
+        case simplaylist::kDisplayStyleRows: return "rows";
+        case simplaylist::kDisplayStyleGrid: return "grid";
+        default: return "-";
+    }
+}
+
+SimPlaylistController *kindsPanelOfView(SimPlaylistView *view) {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if (controller.playlistView == view) return controller;
+    }
+    return nil;
+}
+
+// A panel's part in the trial, by its layout line: the embedded Browser (role:browser), a bound panel, one with jl_style,
+// else one that follows the active playlist.
+const char *kindsPanelRole(SimPlaylistController *controller) {
+    NSString *params = [controller probeHostParams];
+    if ([params containsString:@"bind=browser"]) return "browser";
+    if ([params containsString:@"bind=guid"]) return "bound";
+    if ([[controller probeKindPin][@"from"] isEqual:@"layout"]) return "styled";
+    return "follow";
+}
+
+struct KindsRun;
+using KindsRunPtr = std::shared_ptr<KindsRun>;
+
+struct KindsStep {
+    const char *name;
+    long expect;       // the follow panel's style once settled, -1 for none
+    long expectOther;  // the bound panel's (main) or the jl_style one's (search), -1 for none
+    bool switching;    // the step switches the follow panel's playlist: its draws are checked against the target's style
+    std::function<std::string(KindsRun &)> act;
+};
+
+struct KindsCountsAt {
+    simplaylist::PlaylistKindsCounts kinds;
+    uint64_t applies = 0;
+    uint64_t openApplies = 0;
+    uint64_t landApplies = 0;
+    uint64_t opens = 0;
+    uint64_t posts = 0;
+    uint64_t postsInOpen = 0;
+    unsigned long long applied = 0;
+    uint64_t configWrites = 0;
+};
+
+KindsCountsAt kindsCountsNow() {
+    KindsCountsAt counts;
+    counts.kinds = simplaylist::playlistKindsCounts();
+    counts.applies = g_kindsApplies.load(std::memory_order_relaxed);
+    counts.openApplies = g_kindsOpenApplies;
+    counts.landApplies = g_kindsLandApplies;
+    counts.opens = g_kindsOpens;
+    counts.posts = g_kindsPosts;
+    counts.postsInOpen = g_kindsPostsInOpen;
+    counts.applied = g_settingsApplied.load(std::memory_order_relaxed);
+    counts.configWrites = g_componentConfigWrites.load(std::memory_order_relaxed);
+    return counts;
+}
+
+struct KindsRun {
+    NSUInteger index = 0;
+    std::string variant;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    uint64_t stepNs = 0;
+    std::vector<KindsStep> steps;
+    size_t step = 0;
+    unsigned timeouts = 0;
+    bool finished = false;
+    std::string f10k;        // the fixture's GUID text
+    std::string home;        // the playlist active at the trial's start, made active again at its end
+    std::string scratch[4];  // A, B, C, D: GUID texts, "" until made
+    SimPlaylistController *follow = nil;
+    SimPlaylistController *other = nil;    // the bound panel (main) or the jl_style one (search)
+    SimPlaylistController *browser = nil;  // the embedded Browser (search)
+    NSMutableArray *observers = nil;
+    KindsCountsAt atStep;
+    NSInteger shownBefore = -1;  // the follow panel's playlist before the step
+    long styleBeforeDraw = -1;   // the follow panel's view's style then
+    NSInteger target = -1;       // a switching step's target
+    long targetStyle = -1;       // and the style it should show in
+    // k2 and k3: the first track at or below the clip's top before the step, and its item's top in the window then.
+    NSInteger anchorIndex = -1;
+    double anchorYBefore = NAN;
+    NSInteger k1Top = -1;
+    double k1Offset = 0;
+    size_t k7Added = SIZE_MAX;  // where k7's track went in C
+};
+
+size_t kindsScratchIndex(const KindsRun &run, int which) {
+    return run.scratch[which].empty() ? SIZE_MAX : playlistIndexOfGuidText(run.scratch[which]);
+}
+
+std::string kindsPlaylistName(const KindsRun *run, NSInteger index) {
+    if (index < 0) return "none";
+    const std::string guid = playlistGuidText((size_t)index);
+    if (guid.empty()) return "none";
+    if (run) {
+        for (int i = 0; i < 4; i++) {
+            if (sameGuidText(guid, run->scratch[i])) return kKindsLetters[i];
+        }
+    }
+    if (sameGuidText(guid, g_kindsBrowserGuid)) return "browser";
+    if (run && sameGuidText(guid, run->f10k)) return "f10k";
+    return "other";
+}
+
+// From onDraw, main: each view's first draw with a kinds trial planned, and the follow panel's draws while a step runs.
+void noteKindsDraw(SimPlaylistView *view, uint64_t t) {
+    KindsDrawWatch &watch = g_kindsDraws;
+    if (!watch.firstWatch && !watch.on) return;
+    const void *key = (__bridge const void *)view;
+    if (watch.on && key == watch.view) {
+        SimPlaylistController *panel = kindsPanelOfView(view);
+        watch.draws.push_back({t, (long)[view probeDisplayStyle], panel ? [panel probeShownPlaylistIndex] : -1});
+    }
+    if (!watch.firstWatch || std::find(watch.firstSeen.begin(), watch.firstSeen.end(), key) != watch.firstSeen.end()) return;
+    SimPlaylistController *panel = kindsPanelOfView(view);
+    if (!panel) return;
+    watch.firstSeen.push_back(key);
+    NSDictionary *pin = [panel probeKindPin];
+    const std::string playlist = kindsPlaylistName(nullptr, [panel probeShownPlaylistIndex]);
+    note("kinds_first_draw", "panel=%s playlist=%s kind=%s style=%s pin=%s ms=%.1f", kindsPanelRole(panel), playlist.c_str(),
+         [pin[@"kind"] UTF8String] ?: "-", kindsStyleName((long)[view probeDisplayStyle]), [pin[@"from"] UTF8String] ?: "-",
+         g_planStartNs && t >= g_planStartNs ? (double)(t - g_planStartNs) / 1e6 : -1.0);
+}
+
+// The top of the item a track draws in, in the window's coordinates (y up, so its rect's max Y): where it is on screen,
+// the column header's band included, which stylesItemY (from the clip's top) leaves out across a style switch. NAN with
+// no such row.
+double kindsItemTopInWindow(SimPlaylistView *view, NSInteger index) {
+    if (!view || index < 0) return NAN;
+    const NSInteger row = [view rowForPlaylistIndex:index];
+    if (row < 0) return NAN;
+    const NSRect rect = [view convertRect:[view rectForRow:row] toView:nil];
+    return (double)NSMaxY(rect);
+}
+
+// The first track whose item's top is at or below the clip's top (D177's capture), from the top track on; -1 for none.
+NSInteger kindsAnchorTrack(SimPlaylistController *panel) {
+    NSInteger top = -1;
+    double offset = 0;
+    if (![panel probeAnchorIndex:&top offset:&offset] || top < 0) return -1;
+    SimPlaylistView *view = panel.playlistView;
+    for (NSInteger index = top; index < top + 64; index++) {
+        const double y = stylesItemY(view, index);
+        if (!std::isnan(y) && y >= 0) return index;
+    }
+    return -1;
+}
+
+std::string kindsMarksText(const KindsRun &run, std::initializer_list<int> marked) {
+    std::string text;
+    for (int which : marked) {
+        if (!run.scratch[which].empty()) text += run.scratch[which] + " " + jl_kinds::kKindLinkedTraktor + "\n";
+    }
+    return text;
+}
+
+void kindsSetMarks(const std::string &text) {
+    configOverlay().pinString(jl_kinds::kKindsKey, text);
+    simplaylist::playlistKindsChanged();
+}
+
+std::string kindsActivate(KindsRun &run, size_t playlist, long style) {
+    if (playlist == SIZE_MAX) return "no_playlist";
+    run.target = (NSInteger)playlist;
+    run.targetStyle = style;
+    playlist_manager::get()->set_active_playlist(playlist);
+    return "";
+}
+
+// Each panel's welcome look as WelcomeCoordinator's previewChanged gives it: Grid, with the tile size given (0: the sheet's
+// as it is).
+void kindsWelcomeShow(long tileSize = 0) {
+    simplaylist::PreviewLook look;
+    look.displayStyle = simplaylist::kDisplayStyleGrid;
+    if (tileSize > 0) look.gridTileSize = tileSize;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        [controller welcomePreviewShow:look];
+    }
+}
+
+void kindsWelcomeEnd(BOOL keep) {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        [controller welcomePreviewEndKeeping:keep];
+    }
+}
+
+std::string kindsMakeScratch(KindsRun &run, int which, size_t from, size_t first, size_t count) {
+    auto manager = playlist_manager::get();
+    if (from == SIZE_MAX) return "no_fixture";
+    if (manager->playlist_get_item_count(from) < first + count) return "fixture_too_short";
+    metadb_handle_list part;
+    for (size_t k = 0; k < count; k++) {
+        metadb_handle_ptr handle;
+        if (!manager->playlist_get_item_handle(handle, from, first + k)) return "no_track";
+        part.add_item(handle);
+    }
+    const size_t made = manager->create_playlist(kKindsScratchNames[which], pfc_infinite, pfc_infinite);
+    if (made == SIZE_MAX) return "create_failed";
+    run.scratch[which] = playlistGuidText(made);
+    manager->playlist_add_items(made, part, pfc::bit_array_false());
+    return "";
+}
+
+// The marks back to none, the playlist active at the start active again, the scratch playlists removed. What's left is
+// counted at the end.
+void kindsCleanup(KindsRun &run) {
+    configOverlay().pinString(jl_kinds::kKindsKey, "");
+    simplaylist::playlistKindsChanged();
+    auto manager = playlist_manager::get();
+    const size_t home = playlistIndexOfGuidText(run.home);
+    if (home != SIZE_MAX) manager->set_active_playlist(home);
+    for (int which = 3; which >= 0; which--) {
+        const size_t at = kindsScratchIndex(run, which);
+        if (at != SIZE_MAX) manager->remove_playlist(at);
+    }
+}
+
+// K5's choice: "Medium Tiles", Grid's middle option (Core/DisplayStyleOptions.h's kDisplayStyleChoices).
+constexpr long kKindsMediumTiles = 7;
+
+// What the overlay holds for the key after a K5 choice: "" when it holds the value, else why not, which ends the trial (the
+// write didn't stop in the overlay, so the store may have it).
+std::string kindsOverlayHolds(const char *key, int64_t value) {
+    int64_t held = INT64_MIN;
+    if (!configOverlay().isOn() || !configOverlay().readInt(key, &held)) return "k5_not_in_overlay";
+    return held == value ? std::string() : std::string("k5_overlay_value");
+}
+
+// The keys K5 and K8 write taken back out of the overlay, and the overlay off: reads go back to the run-wide pins.
+void kindsOverlayRestore() {
+    configOverlay().remove(simplaylist_config::kDisplayStyle);
+    configOverlay().remove(simplaylist_config::kLinkedDisplayStyle);
+    configOverlay().remove(simplaylist_config::kGridTileSize);
+    configOverlay().setOn(false);
+}
+
+std::vector<KindsStep> kindsMainSteps() {
+    using simplaylist::kDisplayStyleGrid;
+    using simplaylist::kDisplayStyleList;
+    using simplaylist::kDisplayStyleRows;
+    auto to = [](int which, long style) {
+        return [which, style](KindsRun &run) { return kindsActivate(run, kindsScratchIndex(run, which), style); };
+    };
+    std::vector<KindsStep> steps = {
+        {"setup", -1, -1, false, [](KindsRun &run) {
+             const size_t f10k = playlistIndexOfGuidText(run.f10k);
+             for (int which = 0; which < 3; which++) {
+                 const std::string why = kindsMakeScratch(run, which, f10k, (size_t)which * kKindsScratchTracks, kKindsScratchTracks);
+                 if (!why.empty()) return why;
+             }
+             return std::string();
+         }},
+        {"visit_b", kDisplayStyleList, -1, true, to(1, kDisplayStyleList)},
+        {"visit_c", kDisplayStyleList, -1, true, to(2, kDisplayStyleList)},
+        {"visit_a", kDisplayStyleList, -1, true, to(0, kDisplayStyleList)},
+        {"k1", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             [run.follow probeScrollToPlaylistIndex:kKindsScrollTrack offset:0];
+             return std::string();
+         }},
+        {"k2", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &run) {
+             kindsSetMarks(kindsMarksText(run, {0}));
+             return std::string();
+         }},
+        {"k3", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &) {
+             kindsSetMarks("");
+             return std::string();
+         }},
+        {"k4_mark", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             kindsSetMarks(kindsMarksText(run, {1}));
+             return std::string();
+         }},
+        {"k4_ab", kDisplayStyleRows, kDisplayStyleList, true, to(1, kDisplayStyleRows)},
+        {"k4_bc", kDisplayStyleList, kDisplayStyleList, true, to(2, kDisplayStyleList)},
+        {"k4_cb", kDisplayStyleRows, kDisplayStyleList, true, to(1, kDisplayStyleRows)},
+        {"k4_ba", kDisplayStyleList, kDisplayStyleList, true, to(0, kDisplayStyleList)},
+        {"k4_ac", kDisplayStyleList, kDisplayStyleList, true, to(2, kDisplayStyleList)},
+        {"k6_to_b", kDisplayStyleRows, kDisplayStyleList, true, to(1, kDisplayStyleRows)},
+        {"k6_preview", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             [run.follow probeStylePreviewBegin:-1];
+             [run.follow probeStylePreviewChoice:0];
+             return std::string();
+         }},
+        {"k6_revert", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &run) {
+             [run.follow probeStylePreviewEnd:-1];
+             return std::string();
+         }},
+        // K5 (A2b, A.5): the menu on linked B, its writes held in the overlay. Medium Tiles stores the style in
+        // linked_display_style and the option in grid_tile_size, display_style untouched, so the bound Main panel stays
+        // in List; "Same as Playlists" previews Main's List, and chosen stores -1 alone and B follows Main.
+        {"k5_grid", kDisplayStyleGrid, kDisplayStyleList, false, [](KindsRun &run) {
+             configOverlay().setOn(true);
+             [run.follow probeStylePreviewBegin:-1];
+             [run.follow probeStylePreviewChoice:kKindsMediumTiles];
+             [run.follow probeStylePreviewEnd:kKindsMediumTiles];
+             return kindsOverlayHolds(simplaylist_config::kLinkedDisplayStyle, kDisplayStyleGrid);
+         }},
+        {"k5_same_preview", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             [run.follow probeStylePreviewBegin:-1];
+             [run.follow probeStylePreviewChoice:simplaylist::kStyleChoiceSameAsPlaylists];
+             return std::string();
+         }},
+        {"k5_same", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             [run.follow probeStylePreviewEnd:simplaylist::kStyleChoiceSameAsPlaylists];
+             return kindsOverlayHolds(simplaylist_config::kLinkedDisplayStyle, simplaylist::kKindStyleSameAsPlaylists);
+         }},
+        {"k5_restore", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &) {
+             kindsOverlayRestore();
+             [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+             return std::string();
+         }},
+        {"k7_to_c", kDisplayStyleList, kDisplayStyleList, true, to(2, kDisplayStyleList)},
+        {"k7", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &run) {
+             auto manager = playlist_manager::get();
+             const size_t c = kindsScratchIndex(run, 2);
+             const size_t f10k = playlistIndexOfGuidText(run.f10k);
+             metadb_handle_ptr handle;
+             if (c == SIZE_MAX || f10k == SIZE_MAX) return std::string("no_playlist");
+             if (!manager->playlist_get_item_handle(handle, f10k, 3 * kKindsScratchTracks)) return std::string("no_track");
+             run.k7Added = manager->playlist_get_item_count(c);
+             manager->playlist_add_items(c, pfc::list_single_ref_t<metadb_handle_ptr>(handle), pfc::bit_array_false());
+             kindsSetMarks(kindsMarksText(run, {1, 2}));
+             return std::string();
+         }},
+        {"k7_undo", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             auto manager = playlist_manager::get();
+             const size_t c = kindsScratchIndex(run, 2);
+             if (c != SIZE_MAX && run.k7Added != SIZE_MAX && run.k7Added < manager->playlist_get_item_count(c)) {
+                 manager->playlist_remove_items(c, pfc::bit_array_one(run.k7Added));
+             }
+             kindsSetMarks(kindsMarksText(run, {1}));
+             return std::string();
+         }},
+        {"k8_to_a", kDisplayStyleList, kDisplayStyleList, true, to(0, kDisplayStyleList)},
+        {"k8_done_show", kDisplayStyleGrid, kDisplayStyleGrid, false, [](KindsRun &) {
+             kindsWelcomeShow();
+             return std::string();
+         }},
+        {"k8_done_switch", kDisplayStyleRows, kDisplayStyleGrid, true, to(1, kDisplayStyleRows)},
+        {"k8_done_again", kDisplayStyleRows, kDisplayStyleGrid, false, [](KindsRun &) {
+             // The sheet's next change while the follow panel is on B: the Begin rule leaves a panel whose style isn't
+             // Main's alone, so B stays in Rows; the bound panel takes the new look.
+             kindsWelcomeShow(2);
+             return std::string();
+         }},
+        {"k8_done_end", kDisplayStyleRows, kDisplayStyleGrid, false, [](KindsRun &) {
+             // Done (WelcomeCoordinator): its writes, SettingsChanged, then each panel's keep, in one turn. The write is the
+             // overlay's, so the store never has it.
+             configOverlay().setOn(true);
+             configOverlay().writeInt(simplaylist_config::kDisplayStyle, simplaylist::kDisplayStyleGrid);
+             [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+             kindsWelcomeEnd(YES);
+             return std::string();
+         }},
+        {"k8_done_restore", kDisplayStyleList, kDisplayStyleList, true, [](KindsRun &run) {
+             configOverlay().remove(simplaylist_config::kDisplayStyle);
+             configOverlay().setOn(false);
+             [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+             return kindsActivate(run, kindsScratchIndex(run, 0), simplaylist::kDisplayStyleList);
+         }},
+        {"k8_skip_show", kDisplayStyleGrid, kDisplayStyleGrid, false, [](KindsRun &) {
+             kindsWelcomeShow();
+             return std::string();
+         }},
+        {"k8_skip_switch", kDisplayStyleRows, kDisplayStyleGrid, true, to(1, kDisplayStyleRows)},
+        {"k8_skip_end", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &) {
+             kindsWelcomeEnd(NO);
+             return std::string();
+         }},
+        {"cleanup", -1, kDisplayStyleList, false, [](KindsRun &run) {
+             kindsCleanup(run);
+             return std::string();
+         }},
+    };
+    return steps;
+}
+
+std::vector<KindsStep> kindsSearchSteps() {
+    using simplaylist::kDisplayStyleList;
+    using simplaylist::kDisplayStyleRows;
+    std::vector<KindsStep> steps = {
+        {"k11", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &) { return std::string(); }},
+        {"k9_away", kDisplayStyleList, kDisplayStyleList, true, [](KindsRun &run) {
+             const std::string why = kindsMakeScratch(run, 3, playlistIndexOfGuidText(run.f10k), 0, kKindsSearchScratchTracks);
+             if (!why.empty()) return why;
+             return kindsActivate(run, kindsScratchIndex(run, 3), kDisplayStyleList);
+         }},
+        {"k9_back", kDisplayStyleRows, kDisplayStyleList, true, [](KindsRun &run) {
+             return kindsActivate(run, playlistIndexOfGuidText(g_kindsBrowserGuid), kDisplayStyleRows);
+         }},
+        {"k10_off", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &) {
+             configOverlay().pinInt(jl_router::kModeKey, 0);
+             simplaylist::browsingChanged();
+             return std::string();
+         }},
+        {"k10_on", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &) {
+             configOverlay().pinInt(jl_router::kModeKey, 1);
+             simplaylist::browsingChanged();
+             return std::string();
+         }},
+        {"cleanup", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &run) {
+             kindsCleanup(run);
+             return std::string();
+         }},
+    };
+    return steps;
+}
+
+bool kindsQuiet(const KindsRun &run, uint64_t now) {
+    const uint64_t last = std::max(g_lastDrawNs, run.stepNs);
+    if (now - last < kSettledQuietNs || g_detectionOpen.load(std::memory_order_relaxed)) return false;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if ([controller probeEditWorkPending]) return false;
+    }
+    return [[AlbumArtCache sharedCache] probePendingLoadCount] == 0;
+}
+
+void kindsNoteStyles(const KindsRun &run, const char *name) {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        NSDictionary *pin = [controller probeKindPin];
+        const std::string playlist = kindsPlaylistName(&run, [controller probeShownPlaylistIndex]);
+        note("kind_style", "index=%lu step=%zu name=%s panel=%s playlist=%s kind=%s style=%s pin=%s",
+             (unsigned long)run.index, run.step, name, kindsPanelRole(controller), playlist.c_str(),
+             [pin[@"kind"] UTF8String] ?: "-", kindsStyleName([pin[@"view_style"] longValue]), [pin[@"from"] UTF8String] ?: "-");
+    }
+}
+
+void kindsEnd(const KindsRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    g_kindsDraws.on = false;
+    g_kindsCounting.store(false, std::memory_order_relaxed);
+    g_recordConfigWrites.store(false, std::memory_order_relaxed);
+    for (id observer in run->observers) [[NSNotificationCenter defaultCenter] removeObserver:observer];
+    run->observers = nil;
+    unsigned left = 0;
+    for (int which = 0; which < 4; which++) {
+        if (kindsScratchIndex(*run, which) != SIZE_MAX) left++;
+    }
+    note("trial_end", "index=%lu kind=kinds variant=%s status=%s elapsed_ms=%llu steps=%zu timeouts=%u left=%u",
+         (unsigned long)run->index, run->variant.c_str(), status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->step,
+         run->timeouts, left);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) afterMs(kBetweenTrialsMs, next);
+}
+
+void kindsAbort(const KindsRunPtr &run, const std::string &reason) {
+    if (run->finished) return;
+    const char *name = run->step < run->steps.size() ? run->steps[run->step].name : "-";
+    note("trial_error", "index=%lu reason=%s step=%zu name=%s", (unsigned long)run->index, reason.c_str(), run->step, name);
+    try {
+        kindsOverlayRestore();
+        kindsCleanup(*run);
+    } catch (const std::exception &) {
+        note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->index);
+    }
+    kindsEnd(run, "error");
+}
+
+void kindsRunStep(KindsRunPtr run);
+
+void kindsNoteStep(KindsRunPtr run, bool settled) {
+    const uint64_t now = nowNs();
+    const KindsStep &step = run->steps[run->step];
+    g_kindsDraws.on = false;
+    const KindsCountsAt counts = kindsCountsNow();
+    const KindsCountsAt &at = run->atStep;
+    SimPlaylistController *follow = run->follow;
+    NSDictionary *pin = [follow probeKindPin];
+    NSDictionary *look = [follow probeAppliedLook];
+    NSDictionary *otherLook = run->other ? [run->other probeAppliedLook] : nil;
+    const NSInteger shown = [follow probeShownPlaylistIndex];
+    const std::string playlist = kindsPlaylistName(run.get(), shown);
+    // The follow panel's draws since the step began: of the target in another style than the target's, and of the playlist
+    // before it in the target's (a switching step's); and how often the style changed from one draw to the next.
+    unsigned draws = 0, wrongTarget = 0, wrongOld = 0, transitions = 0;
+    long lastStyle = run->styleBeforeDraw;
+    std::string firstDraw = "-";
+    for (const KindsDraw &draw : g_kindsDraws.draws) {
+        draws++;
+        if (lastStyle >= 0 && draw.style != lastStyle) transitions++;
+        lastStyle = draw.style;
+        if (!step.switching) continue;
+        if (draw.shown == run->target) {
+            if (firstDraw == "-") firstDraw = formatted("%.2f", (double)(draw.t - run->stepNs) / 1e6);
+            if (draw.style != run->targetStyle) wrongTarget++;
+        } else if (draw.style == run->targetStyle && run->targetStyle != run->styleBeforeDraw) {
+            wrongOld++;
+        }
+    }
+    g_kindsDraws.draws.clear();
+    NSInteger top = -1;
+    double offset = 0;
+    if (![follow probeAnchorIndex:&top offset:&offset]) top = -1;
+    const double anchorAfter = kindsItemTopInWindow(follow.playlistView, run->anchorIndex);
+    if (strcmp(step.name, "k1") == 0) {
+        run->k1Top = top;
+        run->k1Offset = offset;
+    }
+    const std::string keys = kindsWriteFamiliesText();
+    const long browserStyle = run->browser ? [[run->browser probeKindPin][@"view_style"] longValue] : -1;
+    flush(nullptr);
+    noteAt("kinds_step", now,
+           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu playlist=%s kind=%s style=%s pin=%s expect=%s other_style=%s "
+           "expect_other=%s welcome=%d other_welcome=%d browser_style=%s draws=%u wrong_target=%u wrong_old=%u "
+           "transitions=%u first_draw_ms=%s applies=%llu opens=%llu open_applies=%llu land_applies=%llu adopts=%llu "
+           "adopts_applied=%llu posts=%llu posts_in_open=%llu applied=%llu config_writes=%llu keys_written=%s "
+           "key_reads=%llu style_reads=%llu owner_reads=%llu top_index=%ld "
+           "top_offset=%.2f k1_top=%ld k1_offset=%.2f anchor_index=%ld anchor_y_before=%s anchor_y_after=%s",
+           (unsigned long)run->index, run->step, step.name, settled ? "ok" : "timeout", (now - run->stepNs) / NSEC_PER_MSEC,
+           playlist.c_str(), [pin[@"kind"] UTF8String] ?: "-", kindsStyleName([look[@"style"] longValue]),
+           [pin[@"from"] UTF8String] ?: "-", kindsStyleName(step.expect),
+           otherLook ? kindsStyleName([otherLook[@"style"] longValue]) : "-", kindsStyleName(step.expectOther),
+           [look[@"welcome"] intValue], otherLook ? [otherLook[@"welcome"] intValue] : -1, kindsStyleName(browserStyle),
+           draws, wrongTarget, wrongOld, transitions, firstDraw.c_str(),
+           (unsigned long long)(counts.applies - at.applies), (unsigned long long)(counts.opens - at.opens),
+           (unsigned long long)(counts.openApplies - at.openApplies),
+           (unsigned long long)(counts.landApplies - at.landApplies),
+           (unsigned long long)(counts.kinds.adopts - at.kinds.adopts),
+           (unsigned long long)(counts.kinds.adoptsApplied - at.kinds.adoptsApplied),
+           (unsigned long long)(counts.posts - at.posts), (unsigned long long)(counts.postsInOpen - at.postsInOpen),
+           counts.applied - at.applied, (unsigned long long)(counts.configWrites - at.configWrites), keys.c_str(),
+           (unsigned long long)counts.kinds.keyReads, (unsigned long long)counts.kinds.styleReads,
+           (unsigned long long)counts.kinds.ownerReads, (long)top, offset, (long)run->k1Top, run->k1Offset,
+           (long)run->anchorIndex, stylesPoints(run->anchorYBefore).c_str(), stylesPoints(anchorAfter).c_str());
+    kindsNoteStyles(*run, step.name);
+    if (!settled) run->timeouts++;
+    run->step++;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        kindsRunStep(run);
+    });
+}
+
+void kindsWaitForStep(KindsRunPtr run) {
+    if (run->finished) return;
+    try {
+        const uint64_t now = nowNs();
+        const bool quiet = kindsQuiet(*run, now);
+        if (quiet || now - run->stepNs >= kTrialTimeoutNs) {
+            kindsNoteStep(run, quiet);
+            return;
+        }
+        afterMs(kSettledPollMs, ^{
+            kindsWaitForStep(run);
+        });
+    } catch (const std::exception &) {
+        kindsAbort(run, "exception");
+    }
+}
+
+void kindsRunStep(KindsRunPtr run) {
+    if (run->finished) return;
+    if (run->step >= run->steps.size()) {
+        kindsEnd(run, run->timeouts == 0 ? "ok" : "timeout");
+        return;
+    }
+    if (!run->follow) {
+        kindsAbort(run, "no_follow_panel");
+        return;
+    }
+    const KindsStep &step = run->steps[run->step];
+    run->atStep = kindsCountsNow();
+    run->shownBefore = [run->follow probeShownPlaylistIndex];
+    run->styleBeforeDraw = (long)[run->follow.playlistView probeDisplayStyle];
+    run->target = -1;
+    run->targetStyle = -1;
+    // k2 and k3 hold the track D177's capture names where it was; every other step leaves it as the last one did.
+    if (strcmp(step.name, "k2") == 0 || strcmp(step.name, "k3") == 0) {
+        run->anchorIndex = kindsAnchorTrack(run->follow);
+        run->anchorYBefore = kindsItemTopInWindow(run->follow.playlistView, run->anchorIndex);
+    } else {
+        run->anchorIndex = -1;
+        run->anchorYBefore = NAN;
+    }
+    clearConfigWriteKeys();
+    g_kindsDraws.draws.clear();
+    g_kindsDraws.view = (__bridge const void *)run->follow.playlistView;
+    g_kindsDraws.on = true;
+    run->stepNs = nowNs();
+    std::string why;
+    try {
+        why = step.act(*run);
+    } catch (const std::exception &) {
+        why = "exception";
+    }
+    if (!why.empty()) {
+        kindsAbort(run, why);
+        return;
+    }
+    afterMs(kFirstSettledPollMs, ^{
+        kindsWaitForStep(run);
+    });
+}
+
+void startKinds(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<KindsRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    NSString *variant = stringField(spec, @"variant");
+    run->variant = [variant isEqualToString:@"search"] ? "search" : "main";
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        const char *role = kindsPanelRole(controller);
+        if (strcmp(role, "follow") == 0 && !run->follow) run->follow = controller;
+        if ((strcmp(role, "bound") == 0 || strcmp(role, "styled") == 0) && !run->other) run->other = controller;
+        if (strcmp(role, "browser") == 0 && !run->browser) run->browser = controller;
+    }
+    std::string resolvedBy;
+    id f10kField = spec[@"f10k"];
+    const size_t f10k = [f10kField isKindOfClass:[NSDictionary class]] ? resolvePlaylist(f10kField, &resolvedBy) : SIZE_MAX;
+    run->f10k = playlistGuidText(f10k);
+    run->home = playlistGuidText(playlist_manager::get()->get_active_playlist());
+    note("trial_begin", "index=%lu kind=kinds variant=%s panels=%lu follow=%d other=%d browser=%d f10k=%ld",
+         (unsigned long)index, run->variant.c_str(), (unsigned long)SimPlaylistCallbackManager_probeControllers().count,
+         run->follow ? 1 : 0, run->other ? 1 : 0, run->browser ? 1 : 0, f10k == SIZE_MAX ? -1L : (long)f10k);
+    if (f10k == SIZE_MAX) {
+        kindsAbort(run, "no_fixture");
+        return;
+    }
+    if (run->variant == "search" && playlistIndexOfGuidText(g_kindsBrowserGuid) == SIZE_MAX) {
+        kindsAbort(run, "no_browser");
+        return;
+    }
+    run->steps = run->variant == "search" ? kindsSearchSteps() : kindsMainSteps();
+    run->observers = [NSMutableArray array];
+    for (NSString *name in @[SimPlaylistSettingsChangedNotification, SimPlaylistColumnsChangedNotification,
+                             SimPlaylistRedrawNeededNotification]) {
+        id observer = [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil queue:nil
+                                                                    usingBlock:^(NSNotification *) {
+            if (!pthread_main_np()) return;
+            g_kindsPosts++;
+            if (g_kindsOpenDepth > 0) g_kindsPostsInOpen++;
+        }];
+        [run->observers addObject:observer];
+    }
+    g_kindsOpenDepth = 0;
+    g_kindsLandDepth = 0;
+    clearConfigWriteKeys();
+    g_recordConfigWrites.store(true, std::memory_order_relaxed);
+    g_kindsCounting.store(true, std::memory_order_relaxed);
+    kindsRunStep(run);
+}
+
+void runKindsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            startKinds(index, spec, next);
+        } catch (const std::exception &) {
+            note("trial_error", "index=%lu reason=exception", (unsigned long)index);
+            if (next) next();
+        }
+    });
+}
+
+// --- Trial kind "notify_check" (A0): does a configStore write in this process fire addNotify? ---
+//
+// docs/design/2026-12-18-display-profiles-and-file-info.md, A.6 ("A0 runs before A1"); "configStore notify check (A0)" in
+// docs/OPEN_PATH_PROBE.md. configStore.h has callNotify for changes made outside the process, and says nothing of a write
+// made in it. From the first draw, on main: addNotify on a probe key of its own, kNotifyCheckKey, then writes to it through
+// configStore itself, not the probe's overlay or pins: set "a", set "b", set "", set "c", delete. After each write it
+// counts the callbacks that came inside the call, within kNotifyCheckHops main-queue hops, and in kNotifyCheckLateMs after
+// those, and reads the key back; after the last, kNotifyCheckTailMs more for any later one. Then the notify is released
+// and the key read as gone, deleted again if not. One "# notify_check" line has it all. Nothing else in the store is read
+// or written, and the key's values are the trial's own.
+
+constexpr const char *kNotifyCheckKey = "jl.probe.notify_check";
+constexpr int kNotifyCheckHops = 2;
+constexpr int64_t kNotifyCheckLateMs = 250;
+constexpr int64_t kNotifyCheckTailMs = 2000;
+
+struct NotifyCheckStep {
+    const char *name;   // its field in the line
+    const char *value;  // nullptr: the delete
+};
+constexpr NotifyCheckStep kNotifyCheckSteps[] = {
+    {"set", "a"}, {"change", "b"}, {"empty", ""}, {"after_empty", "c"}, {"delete", nullptr},
+};
+constexpr size_t kNotifyCheckStepCount = sizeof(kNotifyCheckSteps) / sizeof(kNotifyCheckSteps[0]);
+
+// The callback's side: it may come on any thread, so atomics only.
+struct NotifyCheckCounts {
+    std::atomic<uint32_t> fired{0};
+    std::atomic<uint32_t> onMain{0};
+    std::atomic<uint32_t> offMain{0};
+};
+
+struct NotifyCheckRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    bool finished = false;
+    uint64_t startNs = 0;
+    std::shared_ptr<NotifyCheckCounts> counts = std::make_shared<NotifyCheckCounts>();
+    fb2k::objRef handle;
+    bool pre = false;
+    size_t step = 0;  // the next write; the steps before it are done
+    uint32_t sync[kNotifyCheckStepCount] = {};
+    uint32_t fired[kNotifyCheckStepCount] = {};
+    uint32_t late[kNotifyCheckStepCount] = {};
+    uint32_t tail = 0;
+    bool tailRan = false;
+    std::string readbackBad;       // the steps that didn't read back as written, comma-separated
+    const char *emptyReads = "-";  // set "" read back: missing, empty or other
+};
+using NotifyCheckRunPtr = std::shared_ptr<NotifyCheckRun>;
+std::weak_ptr<NotifyCheckRun> g_notifyCheckRun;
+
+// The key as the store holds it, nullopt when it has none.
+std::optional<std::string> notifyCheckRead(const fb2k::configStore::ptr &store) {
+    fb2k::stringRef value = store->getConfigString(kNotifyCheckKey, nullptr);
+    if (!value.is_valid() || value.get_ptr() == nullptr) return std::nullopt;
+    const char *text = value->c_str();
+    return std::string(text ? text : "");
+}
+
+void notifyCheckHops(int hops, dispatch_block_t then) {
+    if (hops <= 0) {
+        then();
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        notifyCheckHops(hops - 1, then);
+    });
+}
+
+// A step's number, or "-" for one that didn't run.
+std::string notifyCheckValue(const NotifyCheckRun &run, size_t i, uint32_t value) {
+    return i < run.step ? std::to_string(value) : std::string("-");
+}
+
+std::string notifyCheckList(const NotifyCheckRun &run, const uint32_t (&values)[kNotifyCheckStepCount]) {
+    std::string out;
+    for (size_t i = 0; i < kNotifyCheckStepCount; i++) {
+        if (i > 0) out += ",";
+        out += notifyCheckValue(run, i, values[i]);
+    }
+    return out;
+}
+
+// The end, from the last step, an error or on_quit: the notify released first, so a clean-up delete counts nowhere, then
+// the key made sure of. left: it was still there to delete; gone: it isn't now.
+void notifyCheckFinish(const NotifyCheckRunPtr &run, const char *status, const char *where) {
+    if (run->finished) return;
+    run->finished = true;
+    const bool released = run->handle.is_valid();
+    run->handle.release();
+    bool left = false;
+    bool gone = false;
+    try {
+        auto store = fb2k::configStore::get();
+        if (notifyCheckRead(store)) {
+            left = true;
+            store->deleteConfigString(kNotifyCheckKey);
+        }
+        gone = !notifyCheckRead(store);
+    } catch (...) {
+        gone = false;
+    }
+    const NotifyCheckCounts &counts = *run->counts;
+    const uint32_t onMain = counts.onMain.load(std::memory_order_acquire);
+    const uint32_t offMain = counts.offMain.load(std::memory_order_acquire);
+    const char *thread = onMain > 0 && offMain > 0 ? "mixed" : onMain > 0 ? "main" : offMain > 0 ? "other" : "none";
+    const NotifyCheckRun &r = *run;
+    const std::string tail = r.tailRan ? std::to_string(r.tail) : std::string("-");
+    note("notify_check",
+         "index=%lu set=%s change=%s empty=%s delete=%s thread=%s after_empty=%s sync=%s late=%s tail=%s callbacks=%u "
+         "on_main=%u off_main=%u readback=%s empty_reads=%s pre=%d left=%d gone=%d released=%d status=%s where=%s",
+         (unsigned long)r.index, notifyCheckValue(r, 0, r.fired[0]).c_str(), notifyCheckValue(r, 1, r.fired[1]).c_str(),
+         notifyCheckValue(r, 2, r.fired[2]).c_str(), notifyCheckValue(r, 4, r.fired[4]).c_str(), thread,
+         notifyCheckValue(r, 3, r.fired[3]).c_str(), notifyCheckList(r, r.sync).c_str(), notifyCheckList(r, r.late).c_str(),
+         tail.c_str(), counts.fired.load(std::memory_order_acquire), onMain, offMain,
+         r.readbackBad.empty() ? "ok" : r.readbackBad.c_str(), r.emptyReads, r.pre ? 1 : 0, left ? 1 : 0, gone ? 1 : 0,
+         released ? 1 : 0, status, where);
+    note("trial_end", "index=%lu kind=notify_check status=%s elapsed_ms=%llu guard_stops=%u", (unsigned long)r.index, status,
+         (nowNs() - r.startNs) / NSEC_PER_MSEC, g_guardStops);
+    g_notifyCheckRun.reset();
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+void notifyCheckStep(const NotifyCheckRunPtr &run) {
+    if (run->finished) return;
+    if (run->step >= kNotifyCheckStepCount) {
+        const uint32_t before = run->counts->fired.load(std::memory_order_acquire);
+        NotifyCheckRunPtr held = run;
+        afterMs(kNotifyCheckTailMs, ^{
+            if (held->finished) return;
+            held->tail = held->counts->fired.load(std::memory_order_acquire) - before;
+            held->tailRan = true;
+            notifyCheckFinish(held, "ok", "-");
+        });
+        return;
+    }
+    const size_t i = run->step;
+    const NotifyCheckStep &step = kNotifyCheckSteps[i];
+    const uint32_t before = run->counts->fired.load(std::memory_order_acquire);
+    bool same = false;
+    try {
+        auto store = fb2k::configStore::get();
+        if (step.value) {
+            store->setConfigString(kNotifyCheckKey, step.value);
+        } else {
+            store->deleteConfigString(kNotifyCheckKey);
+        }
+        run->sync[i] = run->counts->fired.load(std::memory_order_acquire) - before;
+        const std::optional<std::string> now = notifyCheckRead(store);
+        if (!step.value) {
+            same = !now;
+        } else if (!step.value[0]) {
+            run->emptyReads = !now ? "missing" : now->empty() ? "empty" : "other";
+            same = !now || now->empty();
+        } else {
+            same = now && *now == step.value;
+        }
+    } catch (...) {
+        notifyCheckFinish(run, "error", step.name);
+        return;
+    }
+    if (!same) {
+        if (!run->readbackBad.empty()) run->readbackBad += ",";
+        run->readbackBad += step.name;
+    }
+    NotifyCheckRunPtr held = run;
+    notifyCheckHops(kNotifyCheckHops, ^{
+        if (held->finished) return;
+        held->fired[i] = held->counts->fired.load(std::memory_order_acquire) - before;
+        afterMs(kNotifyCheckLateMs, ^{
+            if (held->finished) return;
+            held->late[i] = held->counts->fired.load(std::memory_order_acquire) - before - held->fired[i];
+            held->step = i + 1;
+            notifyCheckStep(held);
+        });
+    });
+}
+
+void startNotifyCheck(NSUInteger index, dispatch_block_t next) {
+    auto run = std::make_shared<NotifyCheckRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    g_notifyCheckRun = run;
+    bool registered = false;
+    try {
+        auto store = fb2k::configStore::get();
+        // A key a launch cut short left: deleted before the notify is on, so it counts nowhere.
+        run->pre = notifyCheckRead(store).has_value();
+        if (run->pre) store->deleteConfigString(kNotifyCheckKey);
+        std::shared_ptr<NotifyCheckCounts> counts = run->counts;
+        run->handle = store->addNotify(kNotifyCheckKey, [counts] {
+            (pthread_main_np() != 0 ? counts->onMain : counts->offMain).fetch_add(1, std::memory_order_relaxed);
+            counts->fired.fetch_add(1, std::memory_order_release);
+        });
+        registered = run->handle.is_valid();
+    } catch (...) {
+        registered = false;
+    }
+    note("trial_begin", "index=%lu kind=notify_check key=%s on_main=%d pre=%d registered=%d", (unsigned long)index,
+         kNotifyCheckKey, pthread_main_np() != 0 ? 1 : 0, run->pre ? 1 : 0, registered ? 1 : 0);
+    if (!registered) {
+        notifyCheckFinish(run, "error", "register");
+        return;
+    }
+    notifyCheckStep(run);
+}
+
+void runNotifyCheckTrial(NSUInteger index, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startNotifyCheck(index, next);
+    });
+}
+
+// At on_quit: a check cut short ends here, its notify released and its key deleted, with no next trial.
+void notifyCheckQuit() {
+    if (NotifyCheckRunPtr run = g_notifyCheckRun.lock()) {
+        run->next = nil;
+        notifyCheckFinish(run, "quit", run->step < kNotifyCheckStepCount ? kNotifyCheckSteps[run->step].name : "tail");
+    }
+}
+
+// --- Trial kind "fileinfo" (display-profiles design B.5, B1): the File Info panel follows the selection. ---
+//
+// docs/design/2026-12-18-display-profiles-and-file-info.md, B.2-B.5; "File Info trial (B1)" in docs/OPEN_PATH_PROBE.md.
+// {"kind": "fileinfo", "f10k": {"name": "probe 10k"}}, with Scripts/layouts/fileinfo-pair.txt: a panel that follows the
+// active playlist beside a jl_fileinfo element. From the first draw, on main: the 10k fixture made active (seeded active,
+// it isn't by then, D46), its selection and focus saved, then each step sets them as a user's clicks would, through the
+// host, and waits until the panel has no pass queued and its counters stood still for kFileInfoQuietMs:
+//   setup            the fixture active, its selection as it was
+//   none             nothing selected: the playing track, or none (the sandbox plays nothing)
+//   one              track 5 alone, the focus on it: "Selected"
+//   three_focus_in   tracks 10-12, the focus on 11: the focus track, "Selected: 2 of 3"
+//   three_focus_out  the same, the focus on 20: the first selected, 10
+//   same_track       tracks 10-13, the focus still on 20: track 10 again, so only the caption changes (no render)
+//   all              all 10,000, the focus on 100: one render, not one per track (the coalescing, B.5)
+//   refresh          metadb_io::dispatch_refresh on the track shown: a display hook's change (fromhook), no pass
+//   one_again        track 5 alone again after the 10,000
+// Each step notes a "# fileinfo_step": what the panel shows (probeState) beside what the probe reads itself from the
+// playlist and the track (want_*), and the panel's counters' change in the step. Then the fixture's selection and focus go
+// back and the playlist active at the start is made active again. No tag, file or key is written: the probe sets only a
+// selection and a focus, and dispatch_refresh opens no file.
+
+constexpr int64_t kFileInfoMinWaitMs = 600;       // a selection's callback comes after a refresh the core posts
+constexpr int64_t kFileInfoRefreshWaitMs = 1500;  // and the refresh step waits for any late metadb callback
+constexpr uint64_t kFileInfoQuietNs = 400 * NSEC_PER_MSEC;
+constexpr uint64_t kFileInfoStepTimeoutNs = 10 * NSEC_PER_SEC;
+
+struct FileInfoStep {
+    const char *name;
+    bool setsSelection = true;   // false: the selection and focus as they are
+    bool all = false;            // every track
+    std::vector<size_t> select;  // else these, in playlist order; none: nothing selected
+    size_t focus = SIZE_MAX;     // SIZE_MAX: the focus where it is
+    bool refresh = false;        // dispatch_refresh on the track shown
+};
+
+const std::vector<FileInfoStep> &fileInfoSteps() {
+    static const std::vector<FileInfoStep> steps = {
+        {"setup", false},
+        {"none", true, false, {}},
+        {"one", true, false, {5}, 5},
+        {"three_focus_in", true, false, {10, 11, 12}, 11},
+        {"three_focus_out", true, false, {10, 11, 12}, 20},
+        {"same_track", true, false, {10, 11, 12, 13}},
+        {"all", true, true, {}, 100},
+        {"refresh", false, false, {}, SIZE_MAX, true},
+        {"one_again", true, false, {5}, 5},
+    };
+    return steps;
+}
+
+struct FileInfoRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    bool finished = false;
+    uint64_t startNs = 0;
+    uint64_t stepNs = 0;
+    uint64_t lastChangeNs = 0;
+    size_t step = 0;
+    unsigned timeouts = 0;
+    JLFileInfoController *panel = nil;
+    std::string f10k;  // the fixture's GUID text
+    std::string home;  // the playlist active at the start, made active again at the end
+    size_t items = 0;
+    bool saved = false;
+    pfc::bit_array_bittable savedSelection;
+    size_t savedFocus = SIZE_MAX;
+    NSDictionary *atStep = nil;  // the panel's probeState as the step began
+    uint64_t lastEvents = 0;
+    uint64_t lastPasses = 0;
+    uint64_t writesAtStart = 0;
+};
+using FileInfoRunPtr = std::shared_ptr<FileInfoRun>;
+
+// The layout's first jl_fileinfo element in a visible window: a view whose next responder is its controller.
+JLFileInfoController *fileInfoFindElement() {
+    NSMutableArray<NSView *> *stack = [NSMutableArray array];
+    for (NSWindow *window in NSApp.windows) {
+        if (window.isVisible && window.contentView) [stack addObject:window.contentView];
+    }
+    while (stack.count > 0) {
+        NSView *view = stack.lastObject;
+        [stack removeLastObject];
+        if ([view.nextResponder isKindOfClass:[JLFileInfoController class]] && !view.isHiddenOrHasHiddenAncestor) {
+            return (JLFileInfoController *)view.nextResponder;
+        }
+        [stack addObjectsFromArray:view.subviews];
+    }
+    return nil;
+}
+
+uint64_t fileInfoCounter(NSDictionary *state, NSString *key) {
+    return [state[key] unsignedLongLongValue];
+}
+
+// A caption as a note's word: no spaces and no digit grouping, "-" for none.
+std::string fileInfoCaptionWord(std::string text) {
+    text.erase(std::remove(text.begin(), text.end(), ','), text.end());
+    std::replace(text.begin(), text.end(), ' ', '_');
+    return text.empty() ? std::string("-") : text;
+}
+
+void fileInfoEnd(const FileInfoRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    bool restored = false;
+    try {
+        auto manager = playlist_manager::get();
+        const size_t playlist = playlistIndexOfGuidText(run->f10k);
+        if (playlist != SIZE_MAX && run->saved && manager->playlist_get_item_count(playlist) == run->items) {
+            manager->playlist_set_selection(playlist, pfc::bit_array_true(), run->savedSelection);
+            if (run->savedFocus != SIZE_MAX) manager->playlist_set_focus_item(playlist, run->savedFocus);
+            restored = true;
+        }
+        const size_t home = playlistIndexOfGuidText(run->home);
+        if (home != SIZE_MAX) manager->set_active_playlist(home);
+    } catch (const std::exception &) {
+        restored = false;
+    }
+    note("trial_end",
+         "index=%lu kind=fileinfo status=%s elapsed_ms=%llu steps=%zu timeouts=%u restored=%d config_writes=%llu "
+         "keys_written=%s guard_stops=%u",
+         (unsigned long)run->index, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->step, run->timeouts,
+         restored ? 1 : 0,
+         (unsigned long long)(g_componentConfigWrites.load(std::memory_order_relaxed) - run->writesAtStart),
+         configWriteKeysText().c_str(), g_guardStops);
+    g_recordConfigWrites.store(false, std::memory_order_relaxed);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) afterMs(kBetweenTrialsMs, next);
+}
+
+void fileInfoAbort(const FileInfoRunPtr &run, const std::string &reason) {
+    if (run->finished) return;
+    const auto &steps = fileInfoSteps();
+    note("trial_error", "index=%lu reason=%s step=%zu name=%s", (unsigned long)run->index, reason.c_str(), run->step,
+         run->step < steps.size() ? steps[run->step].name : "-");
+    fileInfoEnd(run, "error");
+}
+
+void fileInfoRunStep(FileInfoRunPtr run);
+
+// The step's line: the panel's state beside the probe's own reads of the playlist and of the track it should show. A
+// "Selected: n of m" caption counts by handle (B.2's place in the selection), so a track the fixture holds twice is at
+// its first place.
+void fileInfoNoteStep(FileInfoRunPtr run, bool settled) {
+    const FileInfoStep &step = fileInfoSteps()[run->step];
+    const uint64_t now = nowNs();
+    NSDictionary *state = [run->panel probeState];
+    auto manager = playlist_manager::get();
+    const size_t playlist = playlistIndexOfGuidText(run->f10k);
+    if (playlist == SIZE_MAX) {
+        fileInfoAbort(run, "fixture_gone");
+        return;
+    }
+    const size_t items = manager->playlist_get_item_count(playlist);
+    pfc::bit_array_bittable mask(items);
+    manager->playlist_get_selection_mask(playlist, mask);
+    std::vector<size_t> selected;
+    for (size_t i = 0; i < items; i++) {
+        if (mask.get(i)) selected.push_back(i);
+    }
+    const size_t focus = manager->playlist_get_focus_item(playlist);
+    // What the step set, read back: the panel changed neither.
+    bool selectionKept = true;
+    if (step.setsSelection) selectionKept = step.all ? selected.size() == items : selected == step.select;
+    if (step.focus != SIZE_MAX && focus != step.focus) selectionKept = false;
+    // The track it should show, from the playlist (B.2): the focus when selected, else the first selected, else playing.
+    const char *wantSource = "none";
+    size_t wantIndex = 0;
+    metadb_handle_ptr want;
+    std::string wantCaption;
+    if (selected.empty()) {
+        metadb_handle_ptr playing;
+        if (playback_control::get()->get_now_playing(playing)) {
+            wantSource = "playing";
+            want = playing;
+            wantCaption = "Playing";
+        }
+    } else {
+        // By handle, as the selection the core reports carries handles: a fixture may hold a track twice (its sources
+        // as they are), and then the focus's place is its handle's first in the selection.
+        wantSource = "selection";
+        metadb_handle_list handles;
+        manager->playlist_get_selected_items(playlist, handles);
+        metadb_handle_ptr focusTrack;
+        if (focus != SIZE_MAX) manager->playlist_get_item_handle(focusTrack, playlist, focus);
+        for (size_t i = 0; focusTrack.is_valid() && i < handles.get_count(); i++) {
+            if (handles[i] == focusTrack) {
+                wantIndex = i;
+                break;
+            }
+        }
+        if (wantIndex < handles.get_count()) want = handles[wantIndex];
+        wantCaption = selected.size() == 1 ? std::string("Selected")
+                                           : formatted("Selected: %zu of %zu", wantIndex + 1, selected.size());
+    }
+    // The track's info as the metadb holds it, read here on its own: the counts the panel's facts should have.
+    long wantMeta = -1, wantInfo = -1;
+    int wantLoaded = 0, wantPathOk = 0;
+    if (want.is_valid()) {
+        metadb_info_container::ptr info;
+        if (want->get_info_ref(info)) {
+            wantLoaded = 1;
+            wantMeta = (long)info->info().meta_get_count();
+            wantInfo = (long)info->info().info_get_count();
+        }
+        const char *path = want->get_path();
+        wantPathOk = path && (strncmp(path, "file://", 7) == 0 || simplaylist::isMacVolumePath(path)) ? 1 : 0;
+    }
+    const void *shown = [run->panel probeShownTrack];
+    NSDictionary *at = run->atStep;
+    const std::string caption = fileInfoCaptionWord([state[@"caption"] UTF8String] ?: "");
+    flush(nullptr);
+    noteAt("fileinfo_step", now,
+           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu source=%s want_source=%s shown_index=%ld want_index=%zu "
+           "count=%ld want_count=%zu same_track=%d meta=%ld meta_fields=%ld want_meta=%ld info=%ld info_fields=%ld "
+           "want_info=%ld loc=%ld loaded=%d want_loaded=%d path_ok=%d want_path_ok=%d caption=%s want_caption=%s "
+           "events=%llu passes=%llu renders=%llu queued=%d dirty=%d showing=%d attached=%d sel_kept=%d selected=%zu "
+           "focus=%ld",
+           (unsigned long)run->index, run->step, step.name, settled ? "ok" : "timeout", (now - run->stepNs) / NSEC_PER_MSEC,
+           [state[@"source"] UTF8String] ?: "-", wantSource, [state[@"index"] longValue], wantIndex,
+           [state[@"count"] longValue], selected.size(), shown == (const void *)want.get_ptr() ? 1 : 0,
+           [state[@"meta"] longValue], [state[@"meta_fields"] longValue], wantMeta, [state[@"info"] longValue],
+           [state[@"info_fields"] longValue], wantInfo, [state[@"loc"] longValue], [state[@"loaded"] intValue], wantLoaded,
+           [state[@"path_ok"] intValue], wantPathOk, caption.c_str(), fileInfoCaptionWord(wantCaption).c_str(),
+           (unsigned long long)(fileInfoCounter(state, @"events") - fileInfoCounter(at, @"events")),
+           (unsigned long long)(fileInfoCounter(state, @"passes") - fileInfoCounter(at, @"passes")),
+           (unsigned long long)(fileInfoCounter(state, @"renders") - fileInfoCounter(at, @"renders")),
+           [state[@"queued"] intValue], [state[@"dirty"] intValue], [state[@"showing"] intValue],
+           [state[@"attached"] intValue], selectionKept ? 1 : 0, selected.size(),
+           focus == SIZE_MAX ? -1L : (long)focus);
+    if (!settled) run->timeouts++;
+    run->step++;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        fileInfoRunStep(run);
+    });
+}
+
+void fileInfoWaitForStep(FileInfoRunPtr run) {
+    if (run->finished) return;
+    try {
+        NSDictionary *state = [run->panel probeState];
+        const uint64_t now = nowNs();
+        const uint64_t events = fileInfoCounter(state, @"events"), passes = fileInfoCounter(state, @"passes");
+        const bool queued = [state[@"queued"] boolValue];
+        if (queued || events != run->lastEvents || passes != run->lastPasses) {
+            run->lastEvents = events;
+            run->lastPasses = passes;
+            run->lastChangeNs = now;
+        }
+        const int64_t least = fileInfoSteps()[run->step].refresh ? kFileInfoRefreshWaitMs : kFileInfoMinWaitMs;
+        const bool quiet = !queued && now - run->stepNs >= (uint64_t)least * NSEC_PER_MSEC &&
+                           now - run->lastChangeNs >= kFileInfoQuietNs;
+        if (quiet || now - run->stepNs >= kFileInfoStepTimeoutNs) {
+            fileInfoNoteStep(run, quiet);
+            return;
+        }
+        afterMs(kSettledPollMs, ^{
+            fileInfoWaitForStep(run);
+        });
+    } catch (const std::exception &) {
+        fileInfoAbort(run, "exception");
+    }
+}
+
+// The step's act, as a user's clicks would set it, through the host: "" or why the trial ends.
+std::string fileInfoAct(FileInfoRun &run, const FileInfoStep &step) {
+    auto manager = playlist_manager::get();
+    const size_t playlist = playlistIndexOfGuidText(run.f10k);
+    if (playlist == SIZE_MAX) return "fixture_gone";
+    if (strcmp(step.name, "setup") == 0) {
+        manager->set_active_playlist(playlist);
+        return std::string();
+    }
+    if (step.refresh) {
+        metadb_handle_ptr track;
+        const size_t focus = manager->playlist_get_focus_item(playlist);
+        if (focus == SIZE_MAX || !manager->playlist_get_item_handle(track, playlist, focus)) return "no_track_to_refresh";
+        metadb_io::get()->dispatch_refresh(track);
+        return std::string();
+    }
+    if (step.setsSelection) {
+        for (size_t at : step.select) {
+            if (at >= run.items) return "fixture_too_short";
+        }
+        if (step.all) {
+            manager->playlist_set_selection(playlist, pfc::bit_array_true(), pfc::bit_array_true());
+        } else {
+            pfc::bit_array_bittable mask(run.items);
+            for (size_t at : step.select) mask.set(at, true);
+            manager->playlist_set_selection(playlist, pfc::bit_array_true(), mask);
+        }
+    }
+    if (step.focus != SIZE_MAX) {
+        if (step.focus >= run.items) return "fixture_too_short";
+        manager->playlist_set_focus_item(playlist, step.focus);
+    }
+    return std::string();
+}
+
+void fileInfoRunStep(FileInfoRunPtr run) {
+    if (run->finished) return;
+    const auto &steps = fileInfoSteps();
+    if (run->step >= steps.size()) {
+        fileInfoEnd(run, run->timeouts == 0 ? "ok" : "timeout");
+        return;
+    }
+    run->atStep = [run->panel probeState];
+    run->lastEvents = fileInfoCounter(run->atStep, @"events");
+    run->lastPasses = fileInfoCounter(run->atStep, @"passes");
+    run->stepNs = nowNs();
+    run->lastChangeNs = run->stepNs;
+    std::string why;
+    try {
+        why = fileInfoAct(*run, steps[run->step]);
+    } catch (const std::exception &) {
+        why = "exception";
+    }
+    if (!why.empty()) {
+        fileInfoAbort(run, why);
+        return;
+    }
+    afterMs(kFirstSettledPollMs, ^{
+        fileInfoWaitForStep(run);
+    });
+}
+
+void startFileInfo(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<FileInfoRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->panel = fileInfoFindElement();
+    auto manager = playlist_manager::get();
+    std::string resolvedBy;
+    id f10kField = spec[@"f10k"];
+    const size_t f10k = [f10kField isKindOfClass:[NSDictionary class]] ? resolvePlaylist(f10kField, &resolvedBy) : SIZE_MAX;
+    run->f10k = playlistGuidText(f10k);
+    run->home = playlistGuidText(manager->get_active_playlist());
+    run->items = f10k == SIZE_MAX ? 0 : manager->playlist_get_item_count(f10k);
+    if (f10k != SIZE_MAX) {
+        run->savedSelection.resize(run->items);
+        manager->playlist_get_selection_mask(f10k, run->savedSelection);
+        run->savedFocus = manager->playlist_get_focus_item(f10k);
+        run->saved = true;
+    }
+    NSDictionary *state = run->panel ? [run->panel probeState] : nil;
+    note("trial_begin",
+         "index=%lu kind=fileinfo element=%d f10k=%ld items=%zu watches=%zu watches_made=%zu attached=%d showing=%d "
+         "renders=%llu playing=%d",
+         (unsigned long)index, run->panel ? 1 : 0, f10k == SIZE_MAX ? -1L : (long)f10k, run->items,
+         simplaylist::fileInfoWatchCount(), simplaylist::fileInfoWatchesMade(), [state[@"attached"] intValue],
+         [state[@"showing"] intValue], fileInfoCounter(state, @"renders"), routerPlaying() ? 1 : 0);
+    if (!run->panel) {
+        fileInfoAbort(run, "no_element");
+        return;
+    }
+    if (f10k == SIZE_MAX) {
+        fileInfoAbort(run, "no_fixture");
+        return;
+    }
+    run->writesAtStart = g_componentConfigWrites.load(std::memory_order_relaxed);
+    clearConfigWriteKeys();
+    g_recordConfigWrites.store(true, std::memory_order_relaxed);
+    fileInfoRunStep(run);
+}
+
+void runFileInfoTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            startFileInfo(index, spec, next);
+        } catch (const std::exception &) {
+            note("trial_error", "index=%lu reason=exception", (unsigned long)index);
+            if (next) next();
+        }
+    });
+}
+
+// --- Trial kind "tag_edit" (S47): an in-place tag edit writes what was asked and nothing else. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Tag editing". measure_open_path.sh --tag-edit runs it in one launch on a fresh run copy with no
+// volume bookmarks and the fields trial's provider registered. Scripts/fixtures/make_tag_fixture.py generates the files, a
+// copy a case in this launch's own out folder, and the cases, which are the plan's: what the trial does with each is there.
+// Three locks keep a write off any other file: the files are generated, no volume can be reached, and TagWriter refuses a
+// file outside the folder given to setProbeTagFolder, which the trial gives only once that folder, links resolved, is
+// inside the folder of this launch's plan.
+//
+// From its first step to the quit only the trial's two playlists are shown, which hold generated files: a cloned one would
+// have the covers of its tracks looked for on their volume. So both stay in the run copy at the end, the first one active.
+//
+// Each case with a style takes the path a user's click takes: the copy's row made the only one selected, a press and a
+// release on the column's text through the view's own mouseDown: and mouseUp:, the wait's end by -firePendingLinkAt:, the
+// text put into the field's editor, and Return, Esc or a leaving by the editor's or the window's own method. The view, the
+// controller and the writer are the product's. Settings go through the config overlay. A direct case calls writeTag, the
+// only way to read its result: the product's save asks for none, so for the others step and code are "-".
+//
+// A case's text is in double quotes, percent-encoded, and a tag's values are those with commas between; none for no value and
+// "-" for not known. They are the fixture's own words: no other text and no path reaches the events file.
+//
+//   # trial_begin     index= kind=tag_edit cases= folder=ok|refused
+//   # tag_fixture     index= files= status=ok|missing|aborted|timeout|no_playlist
+//   # tag_edit        index= case= n= file= field= style=list|rows|- why=-|<what stopped it> row= hit=0|1 waited=0|1
+//                     opened=0|1 start= placeholder= shown= kept=0|1|- closed=0|1 before= after= shown_after=
+//                     settled=0|1 step=-|none|write|already|changed code= refused=0|1|- popup= popup_title= popup_text=
+//                     console= ms=
+//   # trial_end       index= kind=tag_edit status=ok|error active=scratch|other cases= elapsed_ms= guard_stops=
+//
+// row is the row's index when the case began; hit, that the view's own hit test finds the column's text at the click; kept,
+// that a refused Return left the field open; before and after, what the metadb has for the tag; settled, that a wanted write
+// had reached the metadb, and the disk's change the row, within kTagWriteCapNs.
+
+constexpr const char *kTagScratchName = "spl tag edit fixture";
+constexpr const char *kTagOtherName = "spl tag edit other";
+constexpr uint64_t kTagLoadCapNs = 20 * NSEC_PER_SEC;
+constexpr uint64_t kTagReadyCapNs = 8 * NSEC_PER_SEC;
+constexpr uint64_t kTagOpenCapNs = 5 * NSEC_PER_SEC;    // over the view's own wait for the tag, 2 s
+constexpr uint64_t kTagWriteCapNs = 10 * NSEC_PER_SEC;
+constexpr uint64_t kTagRowCapNs = 3 * NSEC_PER_SEC;
+constexpr int64_t kTagNoWriteMs = 1200;                 // for a write nobody asked for to show
+constexpr int64_t kTagPollMs = 20;
+
+struct TagCase {
+    std::string name, style, file, field, column, end, direct, rowsColumns, diskOld, diskNew;
+    int number = 0;
+    bool opens = false;
+    bool types = false;
+    NSString *typed = nil;
+    std::vector<std::string> from;
+    std::optional<std::vector<std::string>> want;
+};
+
+struct TagNow {  // the case under way
+    metadb_handle_ptr track;
+    uint64_t startNs = 0;
+    std::string why = "-";
+    NSInteger row = -1;
+    bool hit = false, waited = false, opened = false, settled = true;
+    int kept = -1;
+    std::string start = "-", placeholder = "-", shown = "-", before = "-";
+    std::string step = "-", code = "-", refused = "-";
+    NSSet<NSWindow *> *windows = nil;
+};
+
+struct TagRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    std::string folder, outside, listColumns, customColumns;
+    std::vector<TagCase> cases;
+    size_t step = 0;
+    size_t noted = 0;
+    GUID scratch = pfc::guid_null;
+    GUID other = pfc::guid_null;  // what the switch case goes to
+    metadb_handle_list items;
+    bool loaded = false;
+    bool finished = false;
+    NSInteger eventNumber = 0;
+    std::string style, rowsColumns;  // the look in force
+    TagNow now;
+};
+using TagRunPtr = std::shared_ptr<TagRun>;
+
+void tagRunCase(TagRunPtr run);
+void tagNoteCase(TagRunPtr run);
+
+std::string tagQuoted(const std::string &text) {
+    static const char kHex[] = "0123456789ABCDEF";
+    std::string out = "\"";
+    for (const char c : text) {
+        const unsigned char u = (unsigned char)c;
+        if (isalnum(u) || u == '-' || u == '_' || u == '.' || u == '/' || u == ';') {
+            out += c;
+        } else {
+            out += {'%', kHex[u >> 4], kHex[u & 15]};
+        }
+    }
+    return out + "\"";
+}
+
+std::string tagQuoted(NSString *text) {
+    return text ? tagQuoted(std::string(text.UTF8String ?: "")) : std::string("-");
+}
+
+std::string tagList(const std::vector<std::string> &values) {
+    std::string out;
+    for (const std::string &value : values) out += (out.empty() ? "" : ",") + tagQuoted(value);
+    return out.empty() ? "none" : out;
+}
+
+std::vector<std::string> tagStrings(id field) {
+    std::vector<std::string> out;
+    for (id value in [field isKindOfClass:[NSArray class]] ? (NSArray *)field : @[]) {
+        if ([value isKindOfClass:[NSString class]]) out.emplace_back([(NSString *)value UTF8String] ?: "");
+    }
+    return out;
+}
+
+std::vector<TagCase> tagCases(NSDictionary *spec) {
+    std::vector<TagCase> cases;
+    const auto text = [](NSDictionary *from, NSString *key) { return std::string(stringField(from, key).UTF8String ?: ""); };
+    for (id entry in [spec[@"cases"] isKindOfClass:[NSArray class]] ? (NSArray *)spec[@"cases"] : @[]) {
+        NSDictionary *given = [entry isKindOfClass:[NSDictionary class]] ? (NSDictionary *)entry : nil;
+        if (!given) continue;
+        TagCase one;
+        one.name = text(given, @"case");
+        one.style = text(given, @"style");
+        one.file = text(given, @"file");
+        one.field = text(given, @"field");
+        one.column = text(given, @"column");
+        one.end = text(given, @"end");
+        one.direct = text(given, @"direct");
+        one.rowsColumns = text(given, @"rows_columns");
+        one.number = [given[@"number"] isKindOfClass:[NSNumber class]] ? [given[@"number"] intValue] : 0;
+        one.opens = [given[@"opens"] isKindOfClass:[NSNumber class]] && [given[@"opens"] boolValue];
+        one.typed = stringField(given, @"typed");
+        one.types = one.typed != nil;
+        one.from = tagStrings(given[@"from"]);
+        if ([given[@"want"] isKindOfClass:[NSArray class]]) one.want = tagStrings(given[@"want"]);
+        const std::vector<std::string> disk = tagStrings(given[@"disk"]);
+        if (disk.size() == 2) {
+            one.diskOld = disk[0];
+            one.diskNew = disk[1];
+        }
+        cases.push_back(std::move(one));
+    }
+    return cases;
+}
+
+// Every step of the trial runs in this: what throws ends the trial, on its own playlist and with the look taken back.
+void tagFinish(const TagRunPtr &run, const char *status);
+
+void tagGuarded(const TagRunPtr &run, void (^step)(void)) {
+    if (run->finished) return;
+    try {
+        step();
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, tagQuoted(std::string(e.what())).c_str());
+        tagFinish(run, "error");
+    }
+}
+
+void tagWait(TagRunPtr run, uint64_t startNs, uint64_t capNs, bool (^ready)(void), void (^then)(bool)) {
+    tagGuarded(run, ^{
+        const bool is = ready();
+        if (is || nowNs() - startNs >= capNs) {
+            then(is);
+            return;
+        }
+        afterMs(kTagPollMs, ^{
+            tagWait(run, startNs, capNs, ready, then);
+        });
+    });
+}
+
+void tagAfter(TagRunPtr run, int64_t ms, void (^then)(void)) {
+    afterMs(ms, ^{
+        tagGuarded(run, then);
+    });
+}
+
+size_t tagPlaylist(const GUID &guid) {
+    return guid == pfc::guid_null ? SIZE_MAX : playlist_manager_v5::get()->find_playlist_by_guid(guid);
+}
+
+bool tagIdle() {
+    SimPlaylistController *panel = g_controller;
+    return panel && !SimPlaylistCallbackManager::instance().changesPending() && ![panel probeEditWorkPending];
+}
+
+std::string tagNativePath(const metadb_handle_ptr &track) {
+    pfc::string8 native;
+    return foobar2000_io::extract_native_path(track->get_path(), native) ? canonicalPath(native.c_str()) : std::string();
+}
+
+metadb_handle_ptr tagHandle(const std::string &nativePath) {
+    pfc::string8 path;
+    filesystem::g_get_canonical_path(nativePath.c_str(), path);
+    return metadb::get()->handle_create(path.c_str(), 0);
+}
+
+// The track's place in the scratch playlist, the last one of several, as a track is only ever put in above.
+size_t tagIndexOf(const TagRun &run, const metadb_handle_ptr &track) {
+    const size_t playlist = tagPlaylist(run.scratch);
+    if (playlist == SIZE_MAX || track.is_empty()) return SIZE_MAX;
+    metadb_handle_list items;
+    playlist_manager::get()->playlist_get_all_items(playlist, items);
+    for (size_t i = items.get_count(); i > 0; i--) {
+        if (items[i - 1] == track) return i - 1;
+    }
+    return SIZE_MAX;
+}
+
+std::vector<std::string> tagInMetadb(const metadb_handle_ptr &track, const std::string &field) {
+    metadb_info_container::ptr info;
+    if (track.is_empty() || !track->get_info_ref(info)) return {};
+    return simplaylist::tagValues(info->info(), field);
+}
+
+struct TagText {
+    simplaylist::TextPlace place;
+    simplaylist::TextCell cell;
+    NSString *text = nil;
+};
+
+// The case's column in the track's row as the view has it now; no place when it isn't there, or has no room.
+TagText tagTextAt(SimPlaylistView *view, const TagCase &one, NSInteger index) {
+    TagText out;
+    if (index < 0 || [view rowForPlaylistIndex:index] < 0) return out;
+    const bool rows = view.displayStyle == simplaylist::kDisplayStyleRows;
+    int place = -1;
+    if (rows && one.column == "builtin.title") {
+        place = BrowserLinks::kTitleLinePlace;
+    } else if (rows && one.column == "builtin.artist") {
+        place = BrowserLinks::kArtistLinePlace;
+    } else {
+        NSArray<ColumnDefinition *> *columns = rows ? [view rows_shownColumns] : view.columns;
+        for (NSUInteger i = 0; i < columns.count; i++) {
+            if ([columns[i].identifier isEqualToString:@(one.column.c_str())]) place = (int)i;
+        }
+        if (place < 0) return out;
+    }
+    NSString *text = nil;
+    out.cell = rows ? [view rows_cellForIndex:index place:place text:&text] : [view cellForIndex:index column:place text:&text];
+    // Rows leaves a missing value blank, and its slot takes the click.
+    if (NSIsEmptyRect(out.cell.text) && (!rows || place < 0 || NSIsEmptyRect(out.cell.cell))) return out;
+    if (NSIsEmptyRect(out.cell.text)) out.cell.text = out.cell.cell;
+    out.place = {index, place};
+    out.text = text ?: @"";
+    return out;
+}
+
+// The trial's look: List with every column, or Rows with the case's column alone, as a narrow band keeps only the last ones.
+void tagApplyLook(TagRun &run, const TagCase &one) {
+    run.style = one.style;
+    run.rowsColumns = one.rowsColumns;
+    configOverlay().setOn(true);
+    configOverlay().writeString(simplaylist_config::kCustomColumns, run.customColumns.c_str());
+    configOverlay().writeString(simplaylist_config::kColumns, run.listColumns.c_str());
+    configOverlay().writeString(simplaylist_config::kRowsColumns, one.rowsColumns.c_str());
+    configOverlay().writeInt(simplaylist_config::kDisplayStyle,
+                             one.style == "rows" ? simplaylist::kDisplayStyleRows : simplaylist::kDisplayStyleList);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+}
+
+void tagFinish(const TagRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    simplaylist::setProbeTagFolder("");
+    g_consoleTaking.store(false, std::memory_order_release);
+    g_consoleLines.clear();
+    [g_controller.playlistView closeTagEdit];
+    // The playlists stay: with them gone the host would show a cloned one.
+    bool ownActive = false;
+    try {
+        const size_t scratch = tagPlaylist(run->scratch);
+        if (scratch != SIZE_MAX) playlist_manager::get()->set_active_playlist(scratch);
+        ownActive = scratch != SIZE_MAX && playlist_manager::get()->get_active_playlist() == scratch;
+    } catch (const std::exception &) {
+        note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->index);
+    }
+    for (const char *key : {simplaylist_config::kCustomColumns, simplaylist_config::kColumns, simplaylist_config::kRowsColumns,
+                            simplaylist_config::kDisplayStyle}) {
+        configOverlay().remove(key);
+    }
+    configOverlay().setOn(false);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    // A block still queued may hold the run past the quit; the host's handles go now.
+    run->items.remove_all();
+    run->now = TagNow();
+    note("trial_end", "index=%lu kind=tag_edit status=%s active=%s cases=%zu elapsed_ms=%llu guard_stops=%u",
+         (unsigned long)run->index, status, ownActive ? "scratch" : "other", run->noted, (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+NSString *tagTextIn(NSView *view) {
+    if ([view isKindOfClass:[NSTextView class]]) return ((NSTextView *)view).string;
+    NSString *longest = [view isKindOfClass:[NSTextField class]] ? ((NSTextField *)view).stringValue : nil;
+    for (NSView *part in view.subviews) {
+        NSString *text = tagTextIn(part);
+        if (text.length > longest.length) longest = text;
+    }
+    return longest;
+}
+
+// The case's own line, and the next case. What it left open is closed first: a message, and a field that opened against
+// the case's word.
+void tagNoteCase(TagRunPtr run) {
+    const TagCase &one = run->cases[run->step];
+    TagNow &now = run->now;
+    SimPlaylistView *view = g_controller.playlistView;
+    const bool closed = !view->_edit.field;
+    if (!closed) [view closeTagEdit];
+    int popups = 0;
+    std::string title = "-", text = "-";
+    for (NSWindow *window in [NSApp.windows copy]) {
+        if (!window.visible || [now.windows containsObject:window]) continue;
+        popups++;
+        title = tagQuoted(window.title);
+        text = tagQuoted(tagTextIn(window.contentView));
+        [window close];
+    }
+    const bool direct = one.end == "direct";
+    const size_t index = direct ? SIZE_MAX : tagIndexOf(*run, now.track);
+    const TagText after = index == SIZE_MAX ? TagText() : tagTextAt(view, one, (NSInteger)index);
+    g_consoleTaking.store(false, std::memory_order_release);
+    const std::string console = tagList(g_consoleLines);
+    g_consoleLines.clear();
+    note("tag_edit",
+         "index=%lu case=%s n=%d file=%s field=%s style=%s why=%s row=%ld hit=%d waited=%d opened=%d start=%s placeholder=%s "
+         "shown=%s kept=%s closed=%d before=%s after=%s shown_after=%s settled=%d step=%s code=%s refused=%s popup=%d "
+         "popup_title=%s popup_text=%s console=%s ms=%llu",
+         (unsigned long)run->index, one.name.c_str(), one.number, tagQuoted(one.file).c_str(), tagQuoted(one.field).c_str(),
+         one.style.c_str(), now.why.c_str(), (long)now.row, now.hit ? 1 : 0, now.waited ? 1 : 0, now.opened ? 1 : 0,
+         now.start.c_str(), now.placeholder.c_str(), now.shown.c_str(), now.kept < 0 ? "-" : now.kept ? "1" : "0",
+         closed ? 1 : 0, now.before.c_str(), tagList(tagInMetadb(now.track, one.field)).c_str(), tagQuoted(after.text).c_str(),
+         now.settled ? 1 : 0, now.step.c_str(), now.code.c_str(), now.refused.c_str(), popups, title.c_str(), text.c_str(),
+         console.c_str(), (nowNs() - now.startNs) / NSEC_PER_MSEC);
+    run->noted++;
+    run->step++;
+    run->now = TagNow();
+    dispatch_async(dispatch_get_main_queue(), ^{
+        tagGuarded(run, ^{
+            tagRunCase(run);
+        });
+    });
+}
+
+// The file's own bytes changed in place, as another program would: only a file under the launch's folder, and only where the
+// text is there once and the new one is as long.
+bool tagChangeOnDisk(const TagRun &run, const TagCase &one) {
+    const std::string path = canonicalPath(run.folder + "/" + one.file);
+    if (path.empty() || path == run.folder || !spl_probe::pathIsUnder(path, run.folder)) return false;
+    if (one.diskOld.empty() || one.diskOld.size() != one.diskNew.size()) return false;
+    NSData *data = [NSData dataWithContentsOfFile:@(path.c_str())];
+    if (!data) return false;
+    const std::string bytes(static_cast<const char *>(data.bytes), data.length);
+    const size_t at = bytes.find(one.diskOld);
+    if (at == std::string::npos || bytes.find(one.diskOld, at + 1) != std::string::npos) return false;
+    const int file = open(path.c_str(), O_WRONLY | O_NOFOLLOW);
+    if (file < 0) return false;
+    const bool written = pwrite(file, one.diskNew.data(), one.diskNew.size(), (off_t)at) == (ssize_t)one.diskNew.size();
+    return close(file) == 0 && written;
+}
+
+// What the end left: a wanted write in the metadb, a change on the disk in it too, as the track is read again then, and the
+// row drawn from it; or, with neither, time for a write nobody asked for.
+void tagAwait(TagRunPtr run) {
+    const TagCase &one = run->cases[run->step];
+    const bool disk = !one.diskNew.empty();
+    if (!one.want && !disk) {
+        tagAfter(run, kTagNoWriteMs, ^{
+            tagWait(run, nowNs(), kTagReadyCapNs, ^bool { return tagIdle(); }, ^(bool) {
+                tagNoteCase(run);
+            });
+        });
+        return;
+    }
+    const std::vector<std::string> wanted = one.want ? *one.want : std::vector<std::string>{one.diskNew};
+    const std::string field = one.field;
+    const metadb_handle_ptr track = run->now.track;
+    tagWait(run, nowNs(), kTagWriteCapNs, ^bool { return tagInMetadb(track, field) == wanted; }, ^(bool there) {
+        run->now.settled = there;
+        tagWait(run, nowNs(), kTagRowCapNs, ^bool {
+            if (!tagIdle()) return false;
+            const size_t index = tagIndexOf(*run, run->now.track);
+            const TagText now = tagTextAt(g_controller.playlistView, run->cases[run->step],
+                                          index == SIZE_MAX ? -1 : (NSInteger)index);
+            return now.text && tagQuoted(now.text) != run->now.shown;
+        }, ^(bool) {
+            tagAfter(run, kSettledPollMs, ^{
+                tagNoteCase(run);
+            });
+        });
+    });
+}
+
+// The open field: what it starts with, the typing, and its end.
+void tagTypeAndEnd(TagRunPtr run) {
+    const TagCase &one = run->cases[run->step];
+    TagNow &now = run->now;
+    SimPlaylistView *view = g_controller.playlistView;
+    SimPlaylistTagField *field = view->_edit.field;
+    now.opened = field != nil;
+    if (now.opened) {
+        now.start = tagQuoted(field.stringValue);
+        now.placeholder = tagQuoted(field.placeholderString);
+    }
+    if (!now.opened || !one.opens) {
+        if (one.opens) now.why = "not_opened";
+        tagAwait(run);
+        return;
+    }
+    NSText *text = field.currentEditor;
+    NSTextView *editor = [text isKindOfClass:[NSTextView class]] ? (NSTextView *)text : nil;
+    if (!editor || view.window.firstResponder != editor) {
+        now.why = "no_editor";
+        tagNoteCase(run);
+        return;
+    }
+    if (one.types) [editor insertText:one.typed replacementRange:NSMakeRange(0, editor.string.length)];
+    if (!one.diskNew.empty() && !tagChangeOnDisk(*run, one)) {
+        now.why = "disk_not_changed";
+        tagNoteCase(run);
+        return;
+    }
+    auto manager = playlist_manager::get();
+    const size_t scratch = tagPlaylist(run->scratch);
+    if (one.end == "return" || one.end == "insert") {
+        [editor doCommandBySelector:@selector(insertNewline:)];
+        if (one.end == "insert") {
+            metadb_handle_list above;
+            above.add_item(run->items[0]);
+            manager->playlist_insert_items(scratch, 0, above, pfc::bit_array_false());
+        }
+    } else if (one.end == "escape") {
+        [editor doCommandBySelector:@selector(cancelOperation:)];
+    } else if (one.end == "refused") {
+        [editor doCommandBySelector:@selector(insertNewline:)];
+        now.kept = view->_edit.field == field ? 1 : 0;
+        if (now.kept) [editor doCommandBySelector:@selector(cancelOperation:)];
+    } else if (one.end == "leave") {
+        [view.window makeFirstResponder:view];
+    } else if (one.end == "remove") {
+        manager->playlist_remove_items(scratch, pfc::bit_array_one(tagIndexOf(*run, now.track)));
+    } else if (one.end == "switch") {
+        manager->set_active_playlist(tagPlaylist(run->other));
+        tagWait(run, nowNs(), kTagReadyCapNs, ^bool {
+            return tagIdle() && (size_t)[g_controller probeShownPlaylistIndex] == tagPlaylist(run->other);
+        }, ^(bool there) {
+            if (!there) run->now.why = "not_switched";
+            // Before the way back, which would close the field too.
+            if (g_controller.playlistView->_edit.field) run->now.why = "field_stayed";
+            tagAfter(run, kTagNoWriteMs, ^{
+                playlist_manager::get()->set_active_playlist(tagPlaylist(run->scratch));
+                tagAwait(run);
+            });
+        });
+        return;
+    } else {
+        now.why = "unknown_end";
+    }
+    tagAwait(run);
+}
+
+NSEvent *tagMouseEvent(TagRun &run, SimPlaylistView *view, NSEventType type, NSPoint inWindow) {
+    return [NSEvent mouseEventWithType:type
+                              location:inWindow
+                         modifierFlags:0
+                             timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:view.window.windowNumber
+                               context:nil
+                           eventNumber:++run.eventNumber
+                            clickCount:1
+                              pressure:1.0];
+}
+
+// The click on the column's text, the row the only one selected already, and the wait's end.
+void tagClick(TagRunPtr run) {
+    const TagCase &one = run->cases[run->step];
+    TagNow &now = run->now;
+    SimPlaylistView *view = g_controller.playlistView;
+    const TagText at = tagTextAt(view, one, now.row);
+    now.shown = tagQuoted(at.text);
+    now.before = tagList(tagInMetadb(now.track, one.field));
+    if (!at.place) {
+        now.why = "no_text";
+        tagNoteCase(run);
+        return;
+    }
+    const NSPoint point = NSMakePoint(NSMidX(at.cell.text), NSMidY(at.cell.text));
+    now.hit = [view edit_placeAt:point] == at.place;
+    const NSPoint inWindow = [view convertPoint:point toView:nil];
+    [view mouseDown:tagMouseEvent(*run, view, NSEventTypeLeftMouseDown, inWindow)];
+    [view mouseUp:tagMouseEvent(*run, view, NSEventTypeLeftMouseUp, inWindow)];
+    now.waited = [view links_waiting];
+    if (now.waited) [view firePendingLinkAt:NSProcessInfo.processInfo.systemUptime + NSEvent.doubleClickInterval];
+    tagWait(run, nowNs(), kTagOpenCapNs, ^bool { return ![g_controller.playlistView links_waiting]; }, ^(bool) {
+        tagTypeAndEnd(run);
+    });
+}
+
+// The copy's row on screen, the only one selected, in a view with the focus.
+void tagSelect(TagRunPtr run) {
+    const size_t playlist = tagPlaylist(run->scratch), index = tagIndexOf(*run, run->now.track);
+    if (index == SIZE_MAX) {
+        run->now.why = "no_track";
+        tagNoteCase(run);
+        return;
+    }
+    run->now.row = (NSInteger)index;
+    auto manager = playlist_manager::get();
+    manager->playlist_set_selection(playlist, pfc::bit_array_true(), pfc::bit_array_one(index));
+    manager->playlist_set_focus_item(playlist, index);
+    tagWait(run, nowNs(), kTagReadyCapNs, ^bool {
+        SimPlaylistView *view = g_controller.playlistView;
+        if (!tagIdle() || (size_t)[g_controller probeShownPlaylistIndex] != tagPlaylist(run->scratch)) return false;
+        const NSInteger row = [view rowForPlaylistIndex:run->now.row];
+        if (row < 0) return false;
+        [view scrollRectToVisible:[view rectForRow:row]];
+        if (view.window.firstResponder != view) [view.window makeFirstResponder:view];
+        // A real button held down elsewhere would end the wait.
+        return ![view links_buttonsDown] && view.selectedIndices.count == 1 &&
+               [view.selectedIndices containsIndex:(NSUInteger)run->now.row] &&
+               (bool)tagTextAt(view, run->cases[run->step], run->now.row).place;
+    }, ^(bool) {
+        tagClick(run);
+    });
+}
+
+struct TagDirectResult {
+    bool done = false;
+    simplaylist::TagWriteResult result;
+};
+
+// writeTag itself, for what only its result says, and for what no click can reach: a file outside the folder.
+void tagDirect(TagRunPtr run) {
+    const TagCase &one = run->cases[run->step];
+    TagNow &now = run->now;
+    const bool inPlace = one.direct == "write" || one.direct == "same" || one.direct == "stale" || one.direct == "no_folder";
+    if (!one.types || (!inPlace && one.direct != "outside" && one.direct != "link")) {
+        now.why = "unknown_direct";
+        tagNoteCase(run);
+        return;
+    }
+    now.track = tagHandle(one.direct == "outside" ? run->outside : run->folder + "/" + one.file);
+    now.before = tagList(tagInMetadb(now.track, one.field));
+    const std::vector<std::string> expected = one.direct == "stale" ? std::vector<std::string>{"Another Title"} : one.from;
+    const std::vector<std::string> wanted = {std::string(one.typed.UTF8String ?: "")};
+    auto written = std::make_shared<TagDirectResult>();
+    if (one.direct == "no_folder") simplaylist::setProbeTagFolder("");
+    simplaylist::writeTag(now.track, TagEdit::Field{one.field, TagEdit::lowered(one.field), true}, expected, wanted,
+                          [written](const simplaylist::TagWriteResult &result) {
+        written->result = result;
+        written->done = true;
+    });
+    simplaylist::setProbeTagFolder(run->folder);
+    tagWait(run, nowNs(), kTagWriteCapNs, ^bool { return written->done; }, ^(bool done) {
+        TagNow &now = run->now;
+        now.settled = done;
+        if (done) {
+            const simplaylist::TagWriteResult &result = written->result;
+            now.refused = result.refused ? "1" : "0";
+            now.code = result.refused ? "-" : std::to_string(result.code);
+            now.step = !result.step                                          ? "none"
+                       : *result.step == TagEdit::FilterStep::Write        ? "write"
+                       : *result.step == TagEdit::FilterStep::AlreadyThere ? "already"
+                                                                           : "changed";
+        } else {
+            now.why = "no_answer";
+        }
+        tagAfter(run, kTagNoWriteMs, ^{  // for a message, and for a write that came after a refusal
+            tagNoteCase(run);
+        });
+    });
+}
+
+void tagRunCase(TagRunPtr run) {
+    if (run->step >= run->cases.size()) {
+        tagFinish(run, "ok");
+        return;
+    }
+    const TagCase &one = run->cases[run->step];
+    TagNow &now = run->now;
+    now = TagNow();
+    now.startNs = nowNs();
+    NSMutableSet<NSWindow *> *windows = [NSMutableSet set];
+    for (NSWindow *window in NSApp.windows) {
+        if (window.visible) [windows addObject:window];
+    }
+    now.windows = windows;
+    g_consoleLines.clear();
+    g_consoleTaking.store(true, std::memory_order_release);
+    if (one.end == "direct") {
+        tagDirect(run);
+        return;
+    }
+    const std::string path = canonicalPath(run->folder + "/" + one.file);
+    for (t_size i = 0; i < run->items.get_count() && now.track.is_empty(); i++) {
+        if (!path.empty() && tagNativePath(run->items[i]) == path) now.track = run->items[i];
+    }
+    const bool rows = one.style == "rows";
+    if (run->style == one.style && (!rows || run->rowsColumns == one.rowsColumns)) {
+        tagSelect(run);
+        return;
+    }
+    const uint64_t applied = g_settingsApplied.load(std::memory_order_relaxed);
+    tagApplyLook(*run, one);
+    tagWait(run, nowNs(), kTagReadyCapNs, ^bool {
+        return g_settingsApplied.load(std::memory_order_relaxed) > applied && tagIdle();
+    }, ^(bool) {
+        tagSelect(run);
+    });
+}
+
+// The copies in, or why not. Main thread.
+void tagLoaded(TagRunPtr run, const char *status) {
+    if (run->loaded || run->finished) return;
+    run->loaded = true;
+    tagGuarded(run, ^{
+        const char *why = status;
+        if (strcmp(why, "ok") == 0) {
+            auto manager = playlist_manager::get();
+            const size_t scratch = tagPlaylist(run->scratch), other = tagPlaylist(run->other);
+            if (scratch == SIZE_MAX || other == SIZE_MAX || run->items.get_count() == 0) {
+                why = "no_playlist";
+            } else {
+                metadb_handle_list one;
+                one.add_item(run->items[0]);
+                manager->playlist_add_items(other, one, pfc::bit_array_false());
+                manager->playlist_add_items(scratch, run->items, pfc::bit_array_false());
+            }
+        }
+        note("tag_fixture", "index=%lu files=%zu status=%s", (unsigned long)run->index, (size_t)run->items.get_count(), why);
+        if (strcmp(why, "ok") != 0) {
+            tagFinish(run, "error");
+            return;
+        }
+        tagAfter(run, kFirstSettledPollMs, ^{
+            tagRunCase(run);
+        });
+    });
+}
+
+using TagLoaded = void (^)(metadb_handle_list_cref tracks, const char *status);
+
+class TagFixtureNotify : public process_locations_notify {
+public:
+    explicit TagFixtureNotify(TagLoaded then) : m_then([then copy]) {}
+    void on_completion(metadb_handle_list_cref items) override { answer(items, "ok"); }
+    void on_aborted() override { answer(metadb_handle_list(), "aborted"); }
+
+private:
+    void answer(metadb_handle_list_cref items, const char *status) {
+        TagLoaded then = m_then;
+        metadb_handle_list copy(items);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            then(copy, status);
+        });
+    }
+    TagLoaded m_then;
+};
+
+// The files read as a drop's are; then on main, maybe never.
+void tagLoadFiles(const std::vector<std::string> &files, TagLoaded then) {
+    pfc::string_list_impl paths;
+    for (const std::string &file : files) paths.add_item(file.c_str());
+    pfc::list_t<const char *> pointers;
+    for (t_size i = 0; i < paths.get_count(); i++) pointers.add_item(paths[i]);
+    playlist_incoming_item_filter_v2::get()->process_locations_async(
+        pointers, playlist_incoming_item_filter_v2::op_flag_no_filter | playlist_incoming_item_filter_v2::op_flag_delay_ui,
+        nullptr, nullptr, nullptr, fb2k::service_new<TagFixtureNotify>(then));
+}
+
+// A copy's path, below the launch's folder, links resolved; "" for any other.
+std::string tagCopyPath(const std::string &folder, const std::string &file) {
+    const std::string path = canonicalPath(folder + "/" + file);
+    return !path.empty() && path != folder && spl_probe::pathIsUnder(path, folder) ? path : std::string();
+}
+
+// A playlist of the trial's own; null when none was made.
+GUID tagMakePlaylist(const char *name) {
+    auto manager = playlist_manager_v5::get();
+    const size_t at = manager->create_playlist(name, pfc_infinite, pfc_infinite);
+    return at == SIZE_MAX ? pfc::guid_null : manager->playlist_get_guid(at);
+}
+
+// The folder the plan names, if it's this launch's own: links resolved, below the plan's folder and not that folder. Its
+// files outside it, which nothing may write, are below the plan's folder too. "" for any other.
+std::string tagLaunchFolder(const std::string &given) {
+    const std::string launch = canonicalPath(directoryOf(g_planPath)), folder = canonicalPath(given);
+    return folder != launch && spl_probe::pathIsUnder(folder, launch) ? folder : std::string();
+}
+
+void startTagEdit(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<TagRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->cases = tagCases(spec);
+    run->listColumns = stringField(spec, @"list_columns").UTF8String ?: "";
+    run->customColumns = stringField(spec, @"custom_columns").UTF8String ?: "";
+    run->folder = tagLaunchFolder(stringField(spec, @"folder").fileSystemRepresentation ?: "");
+    run->outside = tagLaunchFolder(stringField(spec, @"outside").fileSystemRepresentation ?: "");
+    const bool folderOk = !run->folder.empty() && !run->outside.empty() && !spl_probe::pathIsUnder(run->outside, run->folder);
+    note("trial_begin", "index=%lu kind=tag_edit cases=%zu folder=%s", (unsigned long)index, run->cases.size(),
+         folderOk ? "ok" : "refused");
+    if (!folderOk || run->cases.empty()) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index, folderOk ? "no_cases" : "folder_not_the_launchs");
+        tagFinish(run, "error");
+        return;
+    }
+    simplaylist::setProbeTagFolder(run->folder);
+    tagGuarded(run, ^{
+        // Before anything else: the cloned playlist the launch shows goes off the screen.
+        auto manager = playlist_manager_v5::get();
+        run->scratch = tagMakePlaylist(kTagScratchName);
+        run->other = tagMakePlaylist(kTagOtherName);
+        if (tagPlaylist(run->scratch) == SIZE_MAX || tagPlaylist(run->other) == SIZE_MAX) {
+            tagLoaded(run, "no_playlist");
+            return;
+        }
+        manager->set_active_playlist(tagPlaylist(run->scratch));
+        std::vector<std::string> paths;
+        for (const TagCase &one : run->cases) {
+            if (one.end == "direct") continue;
+            paths.push_back(tagCopyPath(run->folder, one.file));
+            if (!paths.back().empty()) continue;
+            tagLoaded(run, "missing");
+            return;
+        }
+        tagLoadFiles(paths, ^(metadb_handle_list_cref tracks, const char *status) {
+            if (run->loaded || run->finished) return;
+            run->items = tracks;
+            tagLoaded(run, status);
+        });
+        afterMs((int64_t)(kTagLoadCapNs / NSEC_PER_MSEC), ^{
+            tagLoaded(run, "timeout");
+        });
+    });
+}
+
+void runTagEditTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startTagEdit(index, spec, next);
+    });
+}
+
+// --- Trial kind "tag_links" (S48): the year, genre and BPM links, typed genre: and bpm:, and what Local's table costs. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Tag links". measure_open_path.sh --tag-links runs it in one launch on a fresh run copy with no
+// volume bookmarks, a jl_search element above a plain panel (search-plain.txt), Browsing on and the own engine pinned.
+// Scripts/fixtures/make_link_fixture.py generates the files, in this launch's own out folder, and the cases, which are the
+// plan's. The locks of tag_edit hold here too: generated files alone, no volume, and TagWriter's folder.
+//
+// The values the cases show in the Browser are the generated files' alone (a year in the 1000s, a BPM of 702, genres named
+// after the probe), which the trial checks against its reference before it clicks: a Show of the library's tracks would
+// have their covers looked for on their volume. The library's own values are only searched for, never shown in a playlist;
+// their search results have no covers. From its first step to the quit the trial's own playlist is the active one.
+//
+// The reference is the trial's own reading of every track Local has (flowRefUnion), by title formatting, $meta(genre,n) for
+// the genres, with TagValues.h's rules: not the provider's reading, nor its table.
+//
+//   # trial_begin       index= kind=tag_links cases= element= mode= engine= folder=ok|refused
+//   # tag_links_files   index= files= status=ok|missing|aborted|timeout|no_playlist
+//   # tag_links_typing  index= state=launch|index|table ok= gap_ms= keys= searches= ended= waits= first_ms= last_ms= hits=
+//                       passes= facets_ms= own_ms= snap_ms=
+//   # tag_links_ref     index= n= library= second_forms= ok= ms= years= bpms= genres= several=
+//   # tag_links_memory  index= n= ok= rows_bytes= table_bytes= map_bytes= make_ms=
+//   # tag_links_set     index= engine=own|core what= of=library|fixture ok= count= want= same= same_as_own=0|1|- ms=
+//                       tag_ms= facets_ms=
+//   # tag_links_rebuilt index= ok= taken= rebuild_ms= passes_before= passes_at= passes_after= page_ms= done_ms= hits= want=
+//                       facets_ms=
+//   # tag_links_case    index= case= ok= why=-|<what stopped it> ...
+//   # trial_end         index= kind=tag_links status=ok|error active=scratch|other cases= passed= elapsed_ms= guard_stops=
+//
+// typing: "bpm:128" typed into the field a character every gap_ms, with nothing of Local made yet (launch), with its index
+// made and no table (index), and with both (table). waits: from each key with a value to its results' first page, "-" for one
+// whose search a later key ended. first_ms: from the first such key to the first page any of them brought; last_ms: from the
+// last key to its page.
+
+constexpr const char *kLinksScratchName = "spl tag links fixture";
+constexpr const char *kLinksTyped = "bpm:128";
+constexpr size_t kLinksPrefixKeys = 4;  // "bpm:"
+constexpr int64_t kLinksKeyMs = 100;
+constexpr uint64_t kLinksBuildCapNs = 120 * NSEC_PER_SEC;  // an index of the whole library
+
+// One track's values in the reference; its genres by tagKey.
+struct LinksValues {
+    uint16_t year = 0, bpm = 0;
+    std::vector<std::string> genres;
+};
+
+struct LinksCase {
+    std::string name, action, file, genre, key, label, text, typed;
+    BrowserLinks::LinkKind kind = BrowserLinks::LinkKind::None;
+    std::vector<std::string> in;    // the files its Show has, all of them
+    std::vector<std::string> menu;  // the Go to submenu's titles
+    std::vector<std::string> want;  // an edit's values
+    bool atLeast = false;           // a typed text's count may be more
+};
+
+// A search or a resolve asked of Local itself: a tag, or a text.
+struct LinksQuery {
+    const char *what = "";
+    const char *of = "library";
+    std::optional<TagValues::Ref> tag;
+    std::string text;
+    metadb_handle_list want;  // sorted by pointer
+    metadb_handle_list own;   // what the own engine gave
+    bool ownHere = false;
+};
+
+struct LinksRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    std::string folder;
+    FlowRunPtr flow;  // the search_flow trial's helpers' run: the element, the reference, the guard
+    GUID scratch = pfc::guid_null;
+    std::vector<std::string> files;
+    std::unordered_map<std::string, metadb_handle_ptr> tracks;  // by file
+    std::vector<LinksCase> cases;
+    std::vector<LinksValues> values;  // of the reference's unionList, one a track
+    std::vector<LinksQuery> queries;
+    std::string range;                // a typed range of the library's most frequent BPM
+    size_t at = 0;
+    unsigned passed = 0;
+    unsigned noted = 0;
+    bool loaded = false;
+};
+using LinksRunPtr = std::shared_ptr<LinksRun>;
+
+void linksCase(LinksRunPtr run);
+
+BrowserLinks::LinkKind linksKind(const std::string &word) {
+    for (BrowserLinks::LinkKind kind : {BrowserLinks::LinkKind::Year, BrowserLinks::LinkKind::Genre, BrowserLinks::LinkKind::Bpm}) {
+        if (word == flowLinkWord(kind)) return kind;
+    }
+    return BrowserLinks::LinkKind::None;
+}
+
+std::vector<LinksCase> linksCases(NSDictionary *spec) {
+    std::vector<LinksCase> cases;
+    const auto text = [](NSDictionary *from, NSString *key) { return std::string(stringField(from, key).UTF8String ?: ""); };
+    for (id entry in [spec[@"cases"] isKindOfClass:[NSArray class]] ? (NSArray *)spec[@"cases"] : @[]) {
+        NSDictionary *given = [entry isKindOfClass:[NSDictionary class]] ? (NSDictionary *)entry : nil;
+        if (!given) continue;
+        LinksCase one;
+        one.name = text(given, @"case");
+        one.action = text(given, @"action");
+        one.file = text(given, @"file");
+        one.kind = linksKind(text(given, @"kind"));
+        one.genre = text(given, @"genre");
+        one.key = text(given, @"key");
+        one.label = text(given, @"label");
+        one.text = text(given, @"text");
+        one.typed = text(given, @"typed");
+        one.in = tagStrings(given[@"in"]);
+        one.menu = tagStrings(given[@"menu"]);
+        one.want = tagStrings(given[@"want"]);
+        one.atLeast = flowSpecOn(given, @"at_least");
+        cases.push_back(std::move(one));
+    }
+    return cases;
+}
+
+void linksFinish(LinksRunPtr run, const char *status) {
+    const FlowRunPtr flow = run->flow;
+    if (flow->finished) return;
+    flow->finished = true;
+    flow->endBy = nil;
+    simplaylist::setProbeTagFolder("");
+    simplaylist::search::hostProbeRecord(false);
+    bool ownActive = false;
+    try {
+        if (SimPlaylistController *panel = flowPlainPanel(*flow)) [panel.playlistView closeTagEdit];
+        if (flow->element) flowClear(*flow);
+        // It stays: with it gone the host would show a cloned one.
+        const size_t scratch = tagPlaylist(run->scratch);
+        if (scratch != SIZE_MAX) playlist_manager::get()->set_active_playlist(scratch);
+        ownActive = scratch != SIZE_MAX && playlist_manager::get()->get_active_playlist() == scratch;
+    } catch (const std::exception &) {
+        note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->index);
+    }
+    for (const char *key : {simplaylist_config::kColumns, simplaylist_config::kDisplayStyle, simplaylist_config::kLinkClick,
+                            simplaylist_config::kSearchEngine}) {
+        configOverlay().remove(key);
+    }
+    configOverlay().setOn(false);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    // A block still queued may hold the run past the quit; the host's handles go now.
+    run->tracks.clear();
+    run->queries.clear();
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    const std::string said = status;
+    auto end = ^{
+        note("trial_end", "index=%lu kind=tag_links status=%s active=%s cases=%u passed=%u elapsed_ms=%llu guard_stops=%u",
+             (unsigned long)run->index, said.c_str(), ownActive ? "scratch" : "other", run->noted, run->passed,
+             (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
+        if (flow->ref) {
+            flow->ref->finished = true;
+            flow->ref->unionList.remove_all();
+            flow->ref->sfm.release();
+            flow->ref->sim.release();
+        }
+        g_flowRun.reset();
+        if (next) next();
+    };
+    if (flow->ref) {
+        searchDrain(flow->ref, end);
+    } else {
+        end();
+    }
+}
+
+// --- The reference ---
+
+std::string linksFormatted(const metadb_handle_ptr &track, const titleformat_object::ptr &script) {
+    pfc::string8 text;
+    if (script.is_empty() || !track->format_title(nullptr, text, script, nullptr)) return {};
+    return std::string(text.c_str(), text.length());
+}
+
+// Every track's values read again, on the reference's worker. then(whether it got through them all).
+void linksRead(LinksRunPtr run, void (^then)(bool, double)) {
+    auto values = std::make_shared<std::vector<LinksValues>>();
+    auto ms = std::make_shared<double>(-1);
+    searchWork(run->flow->ref, ^(SearchRun &r) {
+        const uint64_t start = nowNs();
+        const auto script = [](const std::string &pattern) {
+            return simplaylist::TitleFormatHelper::compileWithFallback(pattern.c_str(), nullptr);
+        };
+        const titleformat_object::ptr date = script("[%date%]"), bpm = script("$meta(bpm,0)"), count = script("$meta_num(genre)");
+        std::vector<titleformat_object::ptr> genre;
+        const size_t n = r.unionList.get_count();
+        values->resize(n);
+        for (size_t i = 0; i < n; i++) {
+            if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+            const metadb_handle_ptr &track = r.unionList[i];
+            LinksValues &out = (*values)[i];
+            out.year = TagValues::yearOf(linksFormatted(track, date));
+            out.bpm = TagValues::bpmOf(linksFormatted(track, bpm));
+            const size_t genres = (size_t)std::max(0, atoi(linksFormatted(track, count).c_str()));
+            while (genre.size() < genres) genre.push_back(script("$meta(genre," + std::to_string(genre.size()) + ")"));
+            for (size_t g = 0; g < genres; g++) {
+                const std::string value = linksFormatted(track, genre[g]);
+                if (!TagValues::trimmed(value).empty()) out.genres.push_back(tagKey(value));
+            }
+        }
+        *ms = searchMs(nowNs() - start);
+    }, ^{
+        flowGuard(run->flow, ^{
+            run->values = *values;
+            then(*ms >= 0, *ms);
+        });
+    });
+}
+
+metadb_handle_list linksWhere(const LinksRun &run, const std::function<bool(const LinksValues &)> &holds) {
+    metadb_handle_list out;
+    const metadb_handle_list &tracks = run.flow->ref->unionList;
+    for (size_t i = 0; i < run.values.size() && i < tracks.get_count(); i++) {
+        if (holds(run.values[i])) out.add_item(tracks[i]);
+    }
+    metadb_handle_list_helper::sort_by_pointer(out);
+    return out;
+}
+
+metadb_handle_list linksWith(const LinksRun &run, const TagValues::Ref &tag) {
+    switch (tag.kind) {
+        case TagValues::Kind::Year:
+            return linksWhere(run, [&](const LinksValues &v) { return v.year != 0 && std::to_string(v.year) == tag.key; });
+        case TagValues::Kind::Bpm:
+            return linksWhere(run, [&](const LinksValues &v) { return v.bpm != 0 && std::to_string(v.bpm) == tag.key; });
+        case TagValues::Kind::Genre:
+            return linksWhere(run, [&](const LinksValues &v) {
+                return std::find(v.genres.begin(), v.genres.end(), tag.key) != v.genres.end();
+            });
+    }
+    return {};
+}
+
+bool linksSame(metadb_handle_list got, const metadb_handle_list &want) {
+    metadb_handle_list_helper::sort_by_pointer(got);
+    if (got.get_count() != want.get_count()) return false;
+    for (size_t i = 0; i < got.get_count(); i++) {
+        if (got[i] != want[i]) return false;
+    }
+    return true;
+}
+
+metadb_handle_list linksOf(const LinksRun &run, const std::vector<std::string> &files) {
+    metadb_handle_list out;
+    for (const std::string &file : files) {
+        const auto found = run.tracks.find(file);
+        if (found != run.tracks.end()) out.add_item(found->second);
+    }
+    metadb_handle_list_helper::sort_by_pointer(out);
+    return out;
+}
+
+// --- Local asked directly ---
+
+using LinksResolved = void (^)(metadb_handle_list_cref tracks, jl_source_status status, double ms);
+
+class LinksNotify : public jl_resolve_notify {
+public:
+    explicit LinksNotify(LinksResolved then) : m_then([then copy]) {}
+    void on_resolved(jl_source_status status, metadb_handle_list_cref tracks, const char *) override {
+        m_then(tracks, status, searchMs(nowNs() - m_startNs));
+    }
+
+private:
+    const uint64_t m_startNs = nowNs();
+    LinksResolved m_then;
+};
+
+jl_source_task::ptr linksResolve(const LinksQuery &query, LinksResolved then) {
+    const auto notify = fb2k::service_new<LinksNotify>(then);
+    if (query.tag) return simplaylist::search::localResolveTag(*query.tag, notify, simplaylist::LocalScope::All, false);
+    const std::string text = LocalQuery::normalize(query.text);
+    jl_entity_ref ref;
+    ref.kind = jl_kind_query;
+    ref.id = text.c_str();
+    ref.location = "";
+    ref.subsong = 0;
+    return simplaylist::search::localResolve(&ref, 1, notify, simplaylist::LocalScope::All);
+}
+
+// A search as the host makes one at a key: 50 rows a kind. Its first track page and its end, on the probe's clock.
+struct LinksSearched {
+    uint64_t startNs = 0, pageNs = 0, doneNs = 0;
+    size_t hits = 0;
+    jl_source_status status = jl_source_failed;
+};
+
+class LinksSink : public jl_search_sink {
+public:
+    explicit LinksSink(void (^then)(LinksSearched)) : m_then([then copy]) { m_seen.startNs = nowNs(); }
+    void on_page(jl_entity_kind kind, const jl_entity_view *, size_t, uint32_t total) override {
+        if (kind != jl_kind_track || m_seen.pageNs) return;
+        m_seen.pageNs = nowNs();
+        m_seen.hits = total;
+    }
+    void on_done(jl_source_status status, const char *) override {
+        m_seen.doneNs = nowNs();
+        m_seen.status = status;
+        m_then(m_seen);
+    }
+
+private:
+    LinksSearched m_seen;
+    void (^m_then)(LinksSearched);
+};
+
+// The queries, one after another, on the engine the setting has now.
+void linksQueries(LinksRunPtr run, const char *engine, size_t at, dispatch_block_t then) {
+    if (at >= run->queries.size()) {
+        then();
+        return;
+    }
+    const simplaylist::search::LocalSearchStats before = simplaylist::search::localSearchStats();
+    auto answered = std::make_shared<bool>(false);
+    const bool own = strcmp(engine, "own") == 0;
+    const auto line = [run, engine, at, own](bool ok, size_t count, bool same, const char *sameAsOwn, double ms, double tagMs,
+                                             double facetsMs) {
+        const LinksQuery &query = run->queries[at];
+        note("tag_links_set", "index=%lu engine=%s what=%s of=%s ok=%d count=%zu want=%zu same=%d same_as_own=%s ms=%.2f "
+                              "tag_ms=%.2f facets_ms=%.2f",
+             (unsigned long)run->index, engine, query.what, query.of, ok ? 1 : 0, count, (size_t)query.want.get_count(),
+             same ? 1 : 0, own ? "-" : sameAsOwn, ms, tagMs, facetsMs);
+    };
+    linksResolve(run->queries[at], ^(metadb_handle_list_cref tracks, jl_source_status status, double ms) {
+        metadb_handle_list got(tracks);
+        *answered = true;
+        // Not inside Local's delivery.
+        flowAfter(run->flow, 0, ^{
+            LinksQuery &query = run->queries[at];
+            const simplaylist::search::LocalSearchStats now = simplaylist::search::localSearchStats();
+            const bool same = linksSame(got, query.want);
+            metadb_handle_list sorted(got);
+            metadb_handle_list_helper::sort_by_pointer(sorted);
+            const bool asOwn = query.ownHere && linksSame(got, query.own);
+            if (own) {
+                query.own = sorted;
+                query.ownHere = status == jl_source_ok;
+            }
+            const bool ok = status == jl_source_ok && same && query.want.get_count() > 0 && (own || asOwn);
+            line(ok, got.get_count(), same, asOwn ? "1" : "0", ms, now.tagResolves > before.tagResolves ? now.lastTagMs : -1,
+                 now.facetsPasses > before.facetsPasses ? now.lastFacetsMs : -1);
+            linksQueries(run, engine, at + 1, then);
+        });
+    });
+    flowAfter(run->flow, (int64_t)(kLinksBuildCapNs / NSEC_PER_MSEC), ^{
+        if (*answered) return;
+        *answered = true;
+        note("trial_error", "index=%lu reason=no_answer_from_local", (unsigned long)run->index);
+        linksFinish(run, "error");
+    });
+}
+
+// The most frequent year, genre and BPM of the library, and texts with that BPM; then the generated files' own, with a word
+// and a clause beside the BPM.
+void linksMakeQueries(LinksRun &run) {
+    std::map<uint16_t, size_t> years, bpms;
+    std::unordered_map<std::string, size_t> genres;
+    for (const LinksValues &v : run.values) {
+        if (v.year) years[v.year]++;
+        if (v.bpm) bpms[v.bpm]++;
+        for (const std::string &genre : v.genres) genres[genre]++;
+    }
+    const auto most = [](const auto &counts) {
+        return std::max_element(counts.begin(), counts.end(), [](const auto &a, const auto &b) { return a.second < b.second; });
+    };
+    const auto add = [&](const char *what, const char *of, std::optional<TagValues::Ref> tag, std::string text,
+                         metadb_handle_list want) {
+        LinksQuery query;
+        query.what = what;
+        query.of = of;
+        query.tag = std::move(tag);
+        query.text = std::move(text);
+        query.want = want;
+        run.queries.push_back(std::move(query));
+    };
+    const auto addTag = [&](const char *of, TagValues::Kind kind, const std::string &key) {
+        const TagValues::Ref ref{kind, key};
+        add(TagValues::kindName(kind), of, ref, "", linksWith(run, ref));
+    };
+    const auto between = [&](uint16_t from, uint16_t to) {
+        return linksWhere(run, [=](const LinksValues &v) { return v.bpm != 0 && v.bpm >= from && v.bpm <= to; });
+    };
+    if (!years.empty()) addTag("library", TagValues::Kind::Year, std::to_string(most(years)->first));
+    if (!genres.empty()) addTag("library", TagValues::Kind::Genre, most(genres)->first);
+    if (!bpms.empty()) {
+        const uint16_t bpm = most(bpms)->first, from = (uint16_t)std::max(1, bpm - 1), to = (uint16_t)(bpm + 1);
+        run.range = std::to_string(from) + "-" + std::to_string(to);
+        addTag("library", TagValues::Kind::Bpm, std::to_string(bpm));
+        add("typed_bpm", "library", std::nullopt, "bpm:" + std::to_string(bpm), between(bpm, bpm));
+        add("typed_range", "library", std::nullopt, "bpm:" + run.range, between(from, to));
+    }
+    add("typed_word", "fixture", std::nullopt, "bpm:702 probe", between(702, 702));
+    add("typed_clause", "fixture", std::nullopt, "genre:beta bpm:702", linksWhere(run, [](const LinksValues &v) {
+            return v.bpm == 702 && std::any_of(v.genres.begin(), v.genres.end(), [](const std::string &genre) {
+                       return genre.find("beta") != std::string::npos;
+                   });
+        }));
+}
+
+// --- What it costs ---
+
+// "bpm:128" into the emptied field at kLinksKeyMs a character, then what each search came to by the host's own record.
+void linksTyping(LinksRunPtr run, const char *state, dispatch_block_t then) {
+    struct Typing {
+        std::vector<uint64_t> keyNs;
+        simplaylist::search::LocalSearchStats before;
+        void (^key)(void) = nil;
+    };
+    const FlowRunPtr flow = run->flow;
+    auto typing = std::make_shared<Typing>();
+    flowClear(*flow);
+    typing->before = simplaylist::search::localSearchStats();
+    simplaylist::search::hostProbeRecord(true);
+    const std::string text = kLinksTyped;
+    const dispatch_block_t judge = ^{
+        using simplaylist::search::HostProbeTask;
+        const auto &keys = typing->keyNs;
+        size_t searches = 0, ended = 0;
+        std::string waits;
+        double firstMs = -1, lastMs = -1;
+        std::optional<size_t> hits;
+        uint64_t firstPageNs = UINT64_MAX;
+        for (size_t k = 0; k < keys.size(); k++) {
+            const uint64_t to = k + 1 < keys.size() ? keys[k + 1] : UINT64_MAX;
+            const HostProbeTask *of = nullptr;
+            for (const HostProbeTask &task : simplaylist::search::hostProbeTasks()) {
+                if (task.startNs < keys[k] || task.startNs >= to || simplaylist::search::providerName(task.provider) != "Local") continue;
+                of = &task;
+            }
+            if (of) searches++;
+            const bool answered = of && of->doneNs != 0 && of->doneStatus == jl_source_ok;
+            const uint64_t answerNs = !answered ? 0 : of->trackPageNs ? of->trackPageNs : of->doneNs;  // no tracks, no page
+            if (of && !answered) ended++;
+            if (k < kLinksPrefixKeys) continue;
+            waits += (waits.empty() ? "" : ",") + (answered ? formatted("%.1f", searchMs(answerNs - keys[k])) : std::string("-"));
+            if (!answered) continue;
+            firstPageNs = std::min(firstPageNs, answerNs);
+            if (k + 1 < keys.size()) continue;
+            lastMs = searchMs(answerNs - keys[k]);
+            hits = of->totals[(size_t)SearchSession::EntityKind::Track];
+        }
+        if (firstPageNs != UINT64_MAX) firstMs = searchMs(firstPageNs - keys[kLinksPrefixKeys]);
+        const simplaylist::search::LocalSearchStats now = simplaylist::search::localSearchStats();
+        note("tag_links_typing", "index=%lu state=%s ok=%d gap_ms=%lld keys=%zu searches=%zu ended=%zu waits=%s first_ms=%.1f "
+                                 "last_ms=%.1f hits=%s passes=%zu facets_ms=%.2f own_ms=%.2f snap_ms=%.2f",
+             (unsigned long)run->index, state, hits ? 1 : 0, (long long)kLinksKeyMs, keys.size(), searches, ended,
+             waits.empty() ? "-" : waits.c_str(), firstMs, lastMs, flowCountText(hits).c_str(),
+             now.facetsPasses - typing->before.facetsPasses,
+             now.facetsPasses > typing->before.facetsPasses ? now.lastFacetsMs : -1,
+             now.builds > typing->before.builds ? now.lastOwnBuildMs : -1,
+             now.builds > typing->before.builds ? now.lastSnapMs : -1);
+        flowClear(*flow);
+        flowAfter(flow, kBetweenTrialsMs, then);
+    };
+    typing->key = ^{
+        const size_t at = typing->keyNs.size();
+        typing->keyNs.push_back(nowNs());
+        if (!flowType(*flow, text.substr(at, 1))) {
+            note("trial_error", "index=%lu reason=no_field", (unsigned long)run->index);
+            linksFinish(run, "error");
+            return;
+        }
+        if (at + 1 < text.size()) {
+            flowAfter(flow, kLinksKeyMs, typing->key);
+            return;
+        }
+        typing->key = nil;
+        const uint64_t lastNs = typing->keyNs.back();
+        flowWait(flow, lastNs, kLinksBuildCapNs, ^bool {
+            return flowLocalSettled(lastNs);
+        }, ^(bool) {
+            judge();
+        });
+    };
+    typing->key();
+}
+
+// A plain text typed at once, so Local has its corpus and index and no table, then cleared.
+void linksIndexOnly(LinksRunPtr run, dispatch_block_t then) {
+    const FlowRunPtr flow = run->flow;
+    simplaylist::search::releaseLocalCorpus();
+    simplaylist::search::hostProbeRecord(true);
+    flowClear(*flow);
+    const uint64_t typedNs = nowNs();
+    flowType(*flow, "probe");
+    flowWait(flow, typedNs, kLinksBuildCapNs, ^bool {
+        return flowLocalSettled(typedNs);
+    }, ^(bool) {
+        flowAfter(flow, kFlowQuietMs, then);
+    });
+}
+
+// The heap a table of every track holds, and a map from its tracks to their rows, made here as Local makes them. Other
+// threads' allocations are in the numbers too.
+void linksMemory(LinksRunPtr run, dispatch_block_t then) {
+    struct Memory {
+        bool ok = false;
+        long long rows = 0, table = 0, map = 0;
+        double ms = 0;
+    };
+    auto memory = std::make_shared<Memory>();
+    searchWork(run->flow->ref, ^(SearchRun &r) {
+        const auto inUse = [] {
+            malloc_statistics_t stats = {};
+            malloc_zone_statistics(nullptr, &stats);
+            return (long long)stats.size_in_use;
+        };
+        const size_t n = r.unionList.get_count();
+        const long long empty = inUse();
+        const uint64_t start = nowNs();
+        auto table = std::make_unique<TrackFacets>();
+        table->reserve(n);
+        for (size_t i = 0; i < n; i++) {
+            if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+            const simplaylist::TagFacts facts = simplaylist::tagFactsOf(simplaylist::tagTextsOf(r.unionList[i]));
+            table->add(facts.year, facts.bpm, facts.genreKeys);
+        }
+        memory->ms = searchMs(nowNs() - start);
+        const long long tabled = inUse();
+        std::unordered_map<const metadb_handle *, size_t> rows;
+        rows.reserve(n);
+        for (size_t i = 0; i < n; i++) rows.emplace(r.unionList[i].get_ptr(), i);
+        memory->map = inUse() - tabled;
+        memory->table = tabled - empty;
+        memory->rows = (long long)n * 8;
+        memory->ok = table->size() == n;
+    }, ^{
+        flowGuard(run->flow, ^{
+            note("tag_links_memory", "index=%lu n=%zu ok=%d rows_bytes=%lld table_bytes=%lld map_bytes=%lld make_ms=%.2f",
+                 (unsigned long)run->index, (size_t)run->flow->ref->unionList.get_count(), memory->ok ? 1 : 0, memory->rows,
+                 memory->table, memory->map, memory->ms);
+            then();
+        });
+    });
+}
+
+// A rebuild with nothing changed, then a bpm: at once: the table came with the new corpus, so the search makes none.
+void linksRebuilt(LinksRunPtr run, dispatch_block_t then) {
+    const uint64_t corpus = simplaylist::search::localCorpusId();
+    const size_t before = simplaylist::search::localSearchStats().facetsPasses;
+    const uint64_t start = nowNs();
+    simplaylist::search::probeRebuildLocalCorpus();
+    flowWait(run->flow, start, kLinksBuildCapNs, ^bool {
+        return simplaylist::search::localCorpusId() != corpus;
+    }, ^(bool taken) {
+        const double rebuildMs = searchMs(nowNs() - start);
+        const size_t at = simplaylist::search::localSearchStats().facetsPasses;
+        const std::string text = "bpm:" + run->range;
+        const TagValues::BpmRange range = TagValues::bpmRange(run->range);
+        const size_t want = linksWhere(*run, [&](const LinksValues &v) { return range.holds(v.bpm); }).get_count();
+        auto seen = std::make_shared<LinksSearched>();
+        const jl_search_query query = {text.c_str(), jl_kind_bit(jl_kind_track) | jl_kind_bit(jl_kind_album) | jl_kind_bit(jl_kind_artist),
+                                       50, 0};
+        const uint64_t askedNs = nowNs();
+        simplaylist::search::localSearch(query, fb2k::service_new<LinksSink>(^(LinksSearched searched) {
+            *seen = searched;
+        }), simplaylist::LocalScope::All);
+        flowWait(run->flow, askedNs, kFlowSettleWaitNs, ^bool { return seen->doneNs != 0; }, ^(bool) {
+            const simplaylist::search::LocalSearchStats now = simplaylist::search::localSearchStats();
+            const auto ms = [&](uint64_t ns) { return ns ? searchMs(ns - seen->startNs) : -1.0; };
+            const bool ok = taken && at > before && now.facetsPasses == at && seen->status == jl_source_ok && want > 0 &&
+                            seen->hits == want;
+            note("tag_links_rebuilt", "index=%lu ok=%d taken=%d rebuild_ms=%.1f passes_before=%zu passes_at=%zu passes_after=%zu "
+                                      "page_ms=%.2f done_ms=%.2f hits=%zu want=%zu facets_ms=%.2f",
+                 (unsigned long)run->index, ok ? 1 : 0, taken ? 1 : 0, rebuildMs, before, at, now.facetsPasses, ms(seen->pageNs),
+                 ms(seen->doneNs), seen->hits, want, now.lastFacetsMs);
+            then();
+        });
+    });
+}
+
+void linksEngine(int64_t engine) { configOverlay().writeInt(simplaylist_config::kSearchEngine, engine); }
+
+// --- The cases ---
+
+void linksLine(LinksRunPtr run, bool ok, const char *why, const std::string &fields) {
+    ok = ok && !routerPlaying() && g_guardStops == 0;
+    run->noted++;
+    if (ok) run->passed++;
+    note("tag_links_case", "index=%lu case=%s ok=%d why=%s playing=%d guard_stops=%u %s", (unsigned long)run->index,
+         run->cases[run->at].name.c_str(), ok ? 1 : 0, why, routerPlaying() ? 1 : 0, g_guardStops, fields.c_str());
+    run->at++;
+    flowAfter(run->flow, kBetweenTrialsMs, ^{
+        linksCase(run);
+    });
+}
+
+metadb_handle_ptr linksTrack(const LinksRun &run, const std::string &file) {
+    const auto found = run.tracks.find(file);
+    return found == run.tracks.end() ? metadb_handle_ptr() : found->second;
+}
+
+size_t linksIndexOf(const LinksRun &run, const metadb_handle_ptr &track) {
+    metadb_handle_list items;
+    const size_t scratch = tagPlaylist(run.scratch);
+    if (scratch != SIZE_MAX) playlist_manager::get()->playlist_get_all_items(scratch, items);
+    const size_t index = items.find_item(track);
+    return index < items.get_count() ? index : SIZE_MAX;
+}
+
+// The plain panel's view with the case's row on screen; index -1 when it didn't get there.
+void linksRow(LinksRunPtr run, void (^then)(SimPlaylistController *, SimPlaylistView *, NSInteger)) {
+    const size_t scratch = tagPlaylist(run->scratch);
+    const size_t index = linksIndexOf(*run, linksTrack(*run, run->cases[run->at].file));
+    flowWait(run->flow, nowNs(), kFlowBrowserWaitNs, ^bool {
+        SimPlaylistController *panel = flowPlainPanel(*run->flow);
+        return index != SIZE_MAX && routerPanelShows(panel, scratch) && ![panel probeEditWorkPending] &&
+               !SimPlaylistCallbackManager::instance().changesPending() &&
+               (size_t)panel.playlistView.itemCount == playlist_manager::get()->playlist_get_item_count(scratch);
+    }, ^(bool ready) {
+        SimPlaylistController *panel = flowPlainPanel(*run->flow);
+        SimPlaylistView *view = panel.playlistView;
+        const NSInteger row = ready ? [view rowForPlaylistIndex:(NSInteger)index] : -1;
+        if (row >= 0) [view scrollRectToVisible:[view rectForRow:row]];
+        flowAfter(run->flow, kFlowHopMs, ^{
+            then(panel, view, row >= 0 ? (NSInteger)index : -1);
+        });
+    });
+}
+
+TagText linksText(SimPlaylistView *view, NSInteger index, const char *column) {
+    TagCase one;
+    one.column = column;
+    return tagTextAt(view, one, index);
+}
+
+const char *linksColumn(BrowserLinks::LinkKind kind) {
+    return kind == BrowserLinks::LinkKind::Year ? "builtin.date" : kind == BrowserLinks::LinkKind::Genre ? "builtin.genre" : "builtin.bpm";
+}
+
+FlowLinkSpot linksSpot(SimPlaylistView *view, NSInteger index, const LinksCase &one) {
+    return flowLinkSpot(view, [view rowForPlaylistIndex:index], one.kind, false,
+                        one.kind == BrowserLinks::LinkKind::Genre ? &one.genre : nullptr);
+}
+
+// The case's Show: that the reference has exactly the plan's files under its key first; then go, the Show awaited and
+// checked as an album's or artist's is (flowLinkAwait), and the Browser's tracks against those files.
+void linksShow(LinksRunPtr run, std::string head, FlowLinkAt (^go)(void)) {
+    const LinksCase &one = run->cases[run->at];
+    const TagValues::Ref ref{*BrowserLinks::tagKind(one.kind), one.key};
+    const metadb_handle_list want = linksOf(*run, one.in);
+    const metadb_handle_list all = linksWith(*run, ref);
+    const bool ours = want.get_count() == one.in.size() && want.get_count() > 0 && linksSame(all, want);
+    if (!ours) {
+        linksLine(run, false, "not_the_files_alone", head + formatted("want=%zu ref=%zu", (size_t)want.get_count(), (size_t)all.get_count()));
+        return;
+    }
+    FlowLinkTrack track;
+    track.handle = linksTrack(*run, one.file);
+    track.tag = {one.key, one.label};
+    const FlowLinkAt at = go();
+    flowLinkAwait(run->flow, at, one.kind, track, (size_t)want.get_count(), nil, ^(FlowLinkShown shown) {
+        metadb_handle_list items;
+        const size_t browser = rolePlaylist(jl_router::Role::Browser);
+        if (browser != SIZE_MAX) playlist_manager::get()->playlist_get_all_items(browser, items);
+        const bool same = linksSame(items, want);
+        const bool active = playlist_manager::get()->get_active_playlist() == tagPlaylist(run->scratch);
+        linksLine(run, shown.ok && same && active, "-",
+                  head + formatted("same=%d active_same=%d ", same ? 1 : 0, active ? 1 : 0) + shown.fields);
+    });
+}
+
+void linksClick(LinksRunPtr run, std::string head) {
+    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+        const LinksCase &one = run->cases[run->at];
+        const FlowLinkSpot spot = index >= 0 ? linksSpot(view, index, one) : FlowLinkSpot();
+        if (!spot.link) {
+            linksLine(run, false, index < 0 ? "no_row" : "no_link", head);
+            return;
+        }
+        linksShow(run, head, ^FlowLinkAt {
+            return flowLinkClick(*run->flow, view, spot.at);
+        });
+    });
+}
+
+// The cell's text is the tag's values with ", " between, and each genre has its own hover: its value, the hand, and its own
+// characters underlined.
+void linksHover(LinksRunPtr run) {
+    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+        const std::vector<std::string> values = tagInMetadb(linksTrack(*run, run->cases[run->at].file), "GENRE");
+        const TagText cell = linksText(view, index, "builtin.genre");
+        std::string joined;
+        for (const std::string &value : values) joined += (joined.empty() ? "" : ", ") + value;
+        const std::string drawn = cell.text.UTF8String ?: "";
+        const std::vector<TagValues::Part> parts = TagValues::parts(values, drawn);
+        size_t hovers = 0, ranges = 0, hands = 0;
+        for (size_t i = 0; i < parts.size() && i < values.size(); i++) {
+            const FlowLinkSpot spot =
+                flowLinkSpot(view, [view rowForPlaylistIndex:index], BrowserLinks::LinkKind::Genre, false, &values[i]);
+            if (!spot.link) continue;
+            flowLinkMove(view, spot.at);
+            if (view->_links.hover == spot.link) hovers++;
+            if (view->_links.handShown) hands++;
+            NSString *before = [NSString stringWithUTF8String:drawn.substr(0, parts[i].begin).c_str()];
+            NSString *value = [NSString stringWithUTF8String:values[i].c_str()];
+            if (NSEqualRanges(view->_links.hoverRange, NSMakeRange(before.length, value.length))) ranges++;
+        }
+        [view links_mouseGone];
+        const bool one = drawn == joined;
+        linksLine(run, index >= 0 && values.size() == 2 && one && parts.size() == 2 && hovers == 2 && hands == 2 && ranges == 2,
+                  index < 0 ? "no_row" : "-",
+                  formatted("values=%zu joined=%d parts=%zu hovers=%zu hands=%zu ranges=%zu", values.size(), one ? 1 : 0,
+                            parts.size(), hovers, hands, ranges));
+    });
+}
+
+// The link clicked again, whose Show the Browser holds: nothing is written.
+void linksHeld(LinksRunPtr run) {
+    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+        const FlowLinkSpot spot = index >= 0 ? linksSpot(view, index, run->cases[run->at]) : FlowLinkSpot();
+        if (!spot.link) {
+            linksLine(run, false, index < 0 ? "no_row" : "no_link", "");
+            return;
+        }
+        const FlowLinkAt at = flowLinkClick(*run->flow, view, spot.at);
+        flowLinkQuiet(run->flow, at, ^{
+            const unsigned shows = flowLinkShows(at);
+            const bool kept = flowBackSame(flowBackNow(), at.browser);
+            linksLine(run, shows == 0 && kept, "-", formatted("shows=%u kept=%d", shows, kept ? 1 : 0));
+        });
+    });
+}
+
+// A text's results up, the link clicked, its Show in: the case before. Then Backspace in the Browser: the results again.
+void linksBack(LinksRunPtr run) {
+    flowBackPress(run->flow, flowBackNow(), run->cases[run->at].text, 0, true, ^(FlowBackSeen seen) {
+        linksLine(run, seen.back("field"), "-", flowBackFields(seen));
+    });
+}
+
+void linksOverResults(LinksRunPtr run) {
+    flowBackType(run->flow, run->cases[run->at].text, ^(bool typed) {
+        linksClick(run, formatted("typed=%d covers=%d ", typed ? 1 : 0, flowBackCovers(*run->flow) ? 1 : 0));
+    });
+}
+
+// The menu: Go to Album, Go to Artist, Go to with the plan's titles, a separator; then the genre's item.
+void linksMenu(LinksRunPtr run) {
+    linksRow(run, ^(SimPlaylistController *panel, SimPlaylistView *view, NSInteger index) {
+        const LinksCase &one = run->cases[run->at];
+        NSMenu *menu = index >= 0 ? [panel probeTrackMenuAt:index] : nil;
+        const bool items = menu && flowLinkItems(menu, linksTrack(*run, one.file)).first;
+        NSMenuItem *goTo = items ? menu.itemArray[2] : nil;
+        const bool titles = flowGoToTitles(goTo) == one.menu;
+        const std::string wanted = BrowserLinks::goToTitle(one.kind, one.label);
+        NSMenuItem *item = nil;
+        for (NSMenuItem *each in goTo.submenu.itemArray) {
+            if (!each.isSeparatorItem && wanted == (each.title.UTF8String ?: "")) item = each;
+        }
+        const std::string head = formatted("menu=%d items=%d titles=%d item=%d ", menu ? 1 : 0, items ? 1 : 0, titles ? 1 : 0,
+                                           item ? 1 : 0);
+        if (!items || !titles || !item) {
+            linksLine(run, false, "menu", head);
+            return;
+        }
+        [view.window makeFirstResponder:view];
+        linksShow(run, head, ^FlowLinkAt {
+            const FlowLinkAt at = flowLinkNow(*run->flow);
+            [NSApp sendAction:item.action to:item.target from:item];
+            (void)menu;  // its items' target reads what the menu was built for
+            return at;
+        });
+    });
+}
+
+// A date with no year, a BPM that is no number and no genre: drawn, and no link; nor a Go to item.
+void linksNone(LinksRunPtr run) {
+    linksRow(run, ^(SimPlaylistController *panel, SimPlaylistView *view, NSInteger index) {
+        unsigned drawn = 0, links = 0;
+        for (BrowserLinks::LinkKind kind : {BrowserLinks::LinkKind::Year, BrowserLinks::LinkKind::Genre, BrowserLinks::LinkKind::Bpm}) {
+            if (linksText(view, index, linksColumn(kind)).text.length > 0) drawn++;
+            if (index >= 0 && flowLinkSpot(view, [view rowForPlaylistIndex:index], kind, false).link) links++;
+        }
+        NSMenu *menu = index >= 0 ? [panel probeTrackMenuAt:index] : nil;
+        const bool items = menu && flowLinkItems(menu, linksTrack(*run, run->cases[run->at].file)).first;
+        const bool none = items && menu.itemArray[2].isSeparatorItem;
+        linksLine(run, index >= 0 && drawn == 3 && links == 0 && none, index < 0 ? "no_row" : "-",
+                  formatted("drawn=%u links=%u menu=%d go_to=%d", drawn, links, menu ? 1 : 0, none ? 0 : 1));
+    });
+}
+
+// The edited track by its new value and by its old one, after a resolve that was cancelled as soon as it was asked for (the
+// plan's review, 2: a cancelled job must lose no edit).
+void linksEdited(LinksRunPtr run, std::string head, TagValues::Ref was) {
+    const LinksCase &one = run->cases[run->at];
+    const TagValues::Ref now{was.kind, one.key};
+    const metadb_handle_ptr track = linksTrack(*run, one.file);
+    LinksQuery byNew, byOld;
+    byNew.tag = now;
+    byOld.tag = was;
+    auto ended = std::make_shared<int>(-1);
+    const jl_source_task::ptr task = linksResolve(byNew, ^(metadb_handle_list_cref, jl_source_status status, double) {
+        *ended = (int)status;
+    });
+    task->cancel();
+    auto found = std::make_shared<metadb_handle_list>();
+    auto left = std::make_shared<metadb_handle_list>();
+    auto answers = std::make_shared<int>(0);
+    linksResolve(byNew, ^(metadb_handle_list_cref tracks, jl_source_status status, double) {
+        *found = tracks;
+        if (status == jl_source_ok) ++*answers;
+    });
+    linksResolve(byOld, ^(metadb_handle_list_cref tracks, jl_source_status status, double) {
+        *left = tracks;
+        if (status == jl_source_ok) ++*answers;
+    });
+    flowWait(run->flow, nowNs(), kFlowShowWaitNs, ^bool { return *answers == 2; }, ^(bool answered) {
+        linksRead(run, ^(bool read, double) {
+            const bool in = found->find_item(track) < found->get_count();
+            const bool out = left->find_item(track) >= left->get_count();
+            const bool sameNew = read && linksSame(*found, linksWith(*run, now));
+            const bool sameOld = read && linksSame(*left, linksWith(*run, was));
+            const std::string fields = head + formatted("cancelled=%d answered=%d new_has=%d old_has=%d new_same=%d old_same=%d ",
+                                                        *ended == (int)jl_source_cancelled ? 1 : 0, answered ? 1 : 0, in ? 1 : 0,
+                                                        out ? 0 : 1, sameNew ? 1 : 0, sameOld ? 1 : 0);
+            if (!answered || !in || !out || !sameNew || !sameOld) {
+                linksLine(run, false, "not_found_by_the_edit", fields);
+                return;
+            }
+            linksClick(run, fields);
+        });
+    });
+}
+
+// The tag edited as a user does it: the row the only one selected, Option-click on its text, the wait's end, the typing and
+// Return. Then the metadb and the row have it.
+void linksEdit(LinksRunPtr run) {
+    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+        const LinksCase &one = run->cases[run->at];
+        const metadb_handle_ptr track = linksTrack(*run, one.file);
+        const char *column = linksColumn(one.kind);
+        const std::string field = one.kind == BrowserLinks::LinkKind::Genre ? "GENRE" : "BPM";
+        const std::vector<std::string> from = tagInMetadb(track, field);
+        const TagText cell = linksText(view, index, column);
+        if (index < 0 || !cell.place || from.size() != 1) {
+            linksLine(run, false, index < 0 ? "no_row" : "no_text", "");
+            return;
+        }
+        const TagValues::Ref was = one.kind == BrowserLinks::LinkKind::Genre
+                                       ? TagValues::Ref{TagValues::Kind::Genre, tagKey(from[0])}
+                                       : TagValues::Ref{TagValues::Kind::Bpm, std::to_string(TagValues::bpmOf(from[0]))};
+        const size_t scratch = tagPlaylist(run->scratch);
+        auto manager = playlist_manager::get();
+        manager->playlist_set_selection(scratch, pfc::bit_array_true(), pfc::bit_array_one((size_t)index));
+        manager->playlist_set_focus_item(scratch, (size_t)index);
+        const std::string shown = cell.text.UTF8String ?: "";
+        flowWait(run->flow, nowNs(), kTagReadyCapNs, ^bool {
+            return view.selectedIndices.count == 1 && [view.selectedIndices containsIndex:(NSUInteger)index] &&
+                   ![view links_buttonsDown];
+        }, ^(bool) {
+            const NSPoint at = [view convertPoint:NSMakePoint(NSMidX(cell.cell.text), NSMidY(cell.cell.text)) toView:nil];
+            flowLinkPress(view, at, NSEventModifierFlagOption);
+            const bool waited = (bool)view->_links.pendingEdit;
+            [view firePendingLinkAt:NSProcessInfo.processInfo.systemUptime + NSEvent.doubleClickInterval];
+            flowWait(run->flow, nowNs(), kTagOpenCapNs, ^bool { return ![view links_waiting]; }, ^(bool) {
+                const LinksCase &one = run->cases[run->at];
+                NSText *text = view->_edit.field.currentEditor;
+                NSTextView *editor = [text isKindOfClass:[NSTextView class]] ? (NSTextView *)text : nil;
+                if (!editor) {
+                    linksLine(run, false, "not_opened", formatted("waited=%d opened=0", waited ? 1 : 0));
+                    return;
+                }
+                [editor insertText:@(one.typed.c_str()) replacementRange:NSMakeRange(0, editor.string.length)];
+                [editor doCommandBySelector:@selector(insertNewline:)];
+                const std::vector<std::string> want = one.want;
+                flowWait(run->flow, nowNs(), kTagWriteCapNs, ^bool {
+                    return tagInMetadb(track, field) == want && shown != (linksText(view, index, column).text.UTF8String ?: "");
+                }, ^(bool written) {
+                    const std::string head = formatted("waited=%d opened=1 written=%d ", waited ? 1 : 0, written ? 1 : 0);
+                    if (!waited || !written) {
+                        linksLine(run, false, "not_written", head);
+                        return;
+                    }
+                    linksEdited(run, head, was);
+                });
+            });
+        });
+    });
+}
+
+// A text typed into the field: the strip's count, against the files the plan has for it; the reference has no others.
+void linksTyped(LinksRunPtr run) {
+    const uint64_t typedNs = nowNs();
+    const bool typed = flowClear(*run->flow) && flowType(*run->flow, run->cases[run->at].text);
+    flowWait(run->flow, typedNs, kLinksBuildCapNs, ^bool {
+        return flowLocalSettled(typedNs);
+    }, ^(bool settled) {
+        flowAfter(run->flow, kFlowHopMs, ^{
+            const LinksCase &one = run->cases[run->at];
+            const std::optional<size_t> count = flowStripLocal(*run->flow);
+            const size_t want = one.in.size();
+            const bool ok = count && (one.atLeast ? *count >= want : *count == want);
+            flowClear(*run->flow);
+            linksLine(run, typed && settled && ok, "-", formatted("settled=%d count=%s want=%zu at_least=%d", settled ? 1 : 0,
+                                                                  flowCountText(count).c_str(), want, one.atLeast ? 1 : 0));
+        });
+    });
+}
+
+void linksCase(LinksRunPtr run) {
+    if (run->at >= run->cases.size()) {
+        linksFinish(run, "ok");
+        return;
+    }
+    const std::string &action = run->cases[run->at].action;
+    if (action == "hover") return linksHover(run);
+    if (action == "click") return linksClick(run, "");
+    if (action == "held") return linksHeld(run);
+    if (action == "results") return linksOverResults(run);
+    if (action == "back") return linksBack(run);
+    if (action == "menu") return linksMenu(run);
+    if (action == "none") return linksNone(run);
+    if (action == "edit") return linksEdit(run);
+    if (action == "typed") return linksTyped(run);
+    linksLine(run, false, "unknown_action", "");
+}
+
+// --- The run ---
+
+// The typing before anything of Local is made, the reference, Local asked on both engines with the rebuild between, and the
+// cases last, on the own engine again.
+void linksMeasure(LinksRunPtr run) {
+    const auto engines = ^{
+        linksQueries(run, "own", 0, ^{
+            linksRebuilt(run, ^{
+                linksEngine(0);
+                linksQueries(run, "core", 0, ^{
+                    linksEngine(1);
+                    linksCase(run);
+                });
+            });
+        });
+    };
+    const auto reference = ^{
+        const FlowUnion tracks = flowRefUnion(run->flow, "tag_links");
+        linksRead(run, ^(bool ok, double ms) {
+            size_t years = 0, bpms = 0, genres = 0, several = 0;
+            for (const LinksValues &v : run->values) {
+                if (v.year) years++;
+                if (v.bpm) bpms++;
+                if (!v.genres.empty()) genres++;
+                if (v.genres.size() > 1) several++;
+            }
+            note("tag_links_ref", "index=%lu n=%zu library=%zu second_forms=%zu ok=%d ms=%.2f years=%zu bpms=%zu genres=%zu several=%zu",
+                 (unsigned long)run->index, tracks.kept, tracks.libraryKept, tracks.secondForms, ok ? 1 : 0, ms, years, bpms, genres,
+                 several);
+            if (!ok) {
+                linksFinish(run, "error");
+                return;
+            }
+            linksMakeQueries(*run);
+            linksMemory(run, engines);
+        });
+    };
+    linksTyping(run, "launch", ^{
+        linksIndexOnly(run, ^{
+            linksTyping(run, "index", ^{
+                linksTyping(run, "table", reference);
+            });
+        });
+    });
+}
+
+void linksLoaded(LinksRunPtr run, const char *status) {
+    if (run->loaded || run->flow->finished) return;
+    run->loaded = true;
+    flowGuard(run->flow, ^{
+        const char *why = run->tracks.size() == run->files.size() || strcmp(status, "ok") != 0 ? status : "missing";
+        const size_t scratch = tagPlaylist(run->scratch);
+        if (strcmp(why, "ok") == 0 && scratch == SIZE_MAX) why = "no_playlist";
+        note("tag_links_files", "index=%lu files=%zu status=%s", (unsigned long)run->index, run->tracks.size(), why);
+        if (strcmp(why, "ok") != 0) {
+            linksFinish(run, "error");
+            return;
+        }
+        metadb_handle_list items;
+        for (const std::string &file : run->files) items.add_item(run->tracks[file]);
+        playlist_manager::get()->playlist_add_items(scratch, items, pfc::bit_array_false());
+        waitForLaunchSettled(run->index, nowNs(), "tag_links_settle", ^{
+            flowWait(run->flow, nowNs(), kFlowBrowserWaitNs, ^bool {
+                return rolePlaylist(jl_router::Role::Browser) != SIZE_MAX && flowPlainPanel(*run->flow) != nil;
+            }, ^(bool there) {
+                if (!there) {
+                    note("trial_error", "index=%lu reason=no_browser_or_no_panel", (unsigned long)run->index);
+                    linksFinish(run, "error");
+                    return;
+                }
+                linksMeasure(run);
+            });
+        });
+    });
+}
+
+void startTagLinks(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<LinksRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->cases = linksCases(spec);
+    run->files = tagStrings(spec[@"files"]);
+    run->folder = tagLaunchFolder(stringField(spec, @"folder").fileSystemRepresentation ?: "");
+    auto flow = std::make_shared<FlowRun>();
+    flow->index = index;
+    flow->startNs = run->startNs;
+    flow->router = std::make_shared<RouterRun>();
+    flow->router->index = index;
+    flow->router->panels = true;
+    flow->element = flowFindElement();
+    flow->mode = simplaylist::browsingModeRead();
+    flow->engine = simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
+    flow->endBy = ^(const char *status) {
+        linksFinish(run, status);
+    };
+    run->flow = flow;
+    g_flowRun = flow;
+    const bool plan = !run->folder.empty() && !run->cases.empty() && !run->files.empty();
+    note("trial_begin", "index=%lu kind=tag_links cases=%zu element=%d mode=%lld engine=%lld folder=%s", (unsigned long)index,
+         run->cases.size(), flow->element ? 1 : 0, (long long)flow->mode, (long long)flow->engine, run->folder.empty() ? "refused" : "ok");
+    if (!plan || !flow->element || flow->mode != 1) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index, !plan ? "plan" : !flow->element ? "no_element" : "browsing_off");
+        linksFinish(run, "error");
+        return;
+    }
+    simplaylist::setProbeTagFolder(run->folder);
+    flowGuard(flow, ^{
+        // Before anything else: the cloned playlist the launch shows goes off the screen.
+        run->scratch = tagMakePlaylist(kLinksScratchName);
+        const size_t scratch = tagPlaylist(run->scratch);
+        if (scratch == SIZE_MAX) {
+            linksLoaded(run, "no_playlist");
+            return;
+        }
+        playlist_manager::get()->set_active_playlist(scratch);
+        flow->f10k = playlistGuidText(scratch);  // what flowPlainPanel looks for: the playlist of the trial's plain panel
+        configOverlay().setOn(true);
+        configOverlay().writeString(simplaylist_config::kColumns, stringField(spec, @"list_columns").UTF8String ?: "");
+        configOverlay().writeInt(simplaylist_config::kDisplayStyle, simplaylist::kDisplayStyleList);
+        configOverlay().writeInt(simplaylist_config::kLinkClick, simplaylist_config::kDefaultLinkClick);
+        linksEngine(1);
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+        std::vector<std::string> paths;
+        for (const std::string &file : run->files) {
+            paths.push_back(tagCopyPath(run->folder, file));
+            if (!paths.back().empty()) continue;
+            linksLoaded(run, "missing");
+            return;
+        }
+        tagLoadFiles(paths, ^(metadb_handle_list_cref tracks, const char *status) {
+            if (run->loaded || run->flow->finished) return;
+            for (t_size i = 0; i < tracks.get_count(); i++) {
+                const std::string native = tagNativePath(tracks[i]);
+                for (size_t f = 0; f < paths.size(); f++) {
+                    if (native == paths[f]) run->tracks[run->files[f]] = tracks[i];
+                }
+            }
+            linksLoaded(run, status);
+        });
+        afterMs((int64_t)(kTagLoadCapNs / NSEC_PER_MSEC), ^{
+            linksLoaded(run, "timeout");
+        });
+    });
+}
+
+void runTagLinksTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startTagLinks(index, spec, next);
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -17376,6 +30341,24 @@ void runNextTrial() {
         runDecoratedTrial(index, trial, next);
     } else if ([name isEqualToString:@"fields"]) {
         runFieldsTrial(index, trial, next);
+    } else if ([name isEqualToString:@"search"]) {
+        runSearchTrial(index, trial, next);
+    } else if ([name isEqualToString:@"search_offmain"]) {
+        runSearchOffmainTrial(index, trial, next);
+    } else if ([name isEqualToString:@"search_host"]) {
+        runSearchHostTrial(index, trial, next);
+    } else if ([name isEqualToString:@"search_flow"]) {
+        runSearchFlowTrial(index, trial, next);
+    } else if ([name isEqualToString:@"notify_check"]) {
+        runNotifyCheckTrial(index, next);
+    } else if ([name isEqualToString:@"kinds"]) {
+        runKindsTrial(index, trial, next);
+    } else if ([name isEqualToString:@"fileinfo"]) {
+        runFileInfoTrial(index, trial, next);
+    } else if ([name isEqualToString:@"tag_edit"]) {
+        runTagEditTrial(index, trial, next);
+    } else if ([name isEqualToString:@"tag_links"]) {
+        runTagLinksTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -17388,12 +30371,21 @@ void runNextTrial() {
 // number, is refused and logged, and that key keeps its default.
 // D230 (W12): the suite switch jl.browsing.enabled too, 0 (Browsing off) unless the plan pins it, under its full name as
 // simplaylist::browsingModeRead asks for it: whatever the daily profile holds, a run is in mode 0. A plan's null unpins it
-// (--browsing-hidden, P9-1): then only the overlay could give a probe value, and the read is 0 while Browsing isn't offered.
+// (--browsing-hidden, P9-1; search_flow's off launch, D497): then the read is the overlay's value or, since U2-2 offers
+// Browsing, the run copy's store.
 // Z1 (p8-design L4): display_size too, Normal unless the plan pins it, so a row size changed in the daily profile can't move
 // listops or the timings after a new clone. Base holds Normal, so every run draws as it did before.
 // Z5 (p8-design P8-11): welcome_seen too, 1 (answered) unless the plan pins it, so no run sees the welcome sheet by chance.
 // P13 S1: album_colors too, 0 (off) unless the plan pins it, so a daily profile with album colors on can't wash the shots,
 // and a plan that pins it 1 runs with them on (the flick and return trials with colors on).
+// U1-3 (unified-search S30): search_engine too, the build's default (1, SimPlaylist's own index, since D499) unless the
+// plan pins it, so the daily profile's engine can't change which index a search trial measures.
+// A2a (display-profiles design A.9, I4): linked_display_style and search_display_style too, their defaults (1, Rows; -1,
+// "Same as Playlists") unless the plan pins them, so the daily profile's kind styles never reach a trial. The marks key,
+// jl.playlist.kinds, is a string: startPlan pins it to "" beside these.
+// U3-1 P6: search_split_local too, 0 (Local as one source) unless the plan pins it.
+// S43 (K2): search_mode too, 0 (Preview) unless the plan pins it, so a daily profile in Instant can't fill the Browser in
+// the Preview launches.
 // A JSON null for any of these keys unpins it: that key reads the real store (logged key=real), as a welcome run needs for
 // welcome_seen. The table and its rules are OpenPathProbeCore.h's applyPinSetting, with table tests.
 void pinStyleSettings(id field) {
@@ -17405,6 +30397,11 @@ void pinStyleSettings(id field) {
         {simplaylist_config::kDisplaySize, simplaylist_config::kDefaultDisplaySize},
         {simplaylist_config::kWelcomeSeen, simplaylist::kWelcomeSheetVersion},
         {simplaylist_config::kAlbumColors, simplaylist_config::kDefaultAlbumColors ? 1 : 0},
+        {simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine},
+        {simplaylist_config::kLinkedDisplayStyle, simplaylist_config::kDefaultLinkedDisplayStyle},
+        {simplaylist_config::kSearchDisplayStyle, simplaylist_config::kDefaultSearchDisplayStyle},
+        {simplaylist_config::kSearchSplitLocal, simplaylist_config::kDefaultSearchSplitLocal},
+        {simplaylist_config::kSearchMode, simplaylist_config::kDefaultSearchMode},
     };
     NSDictionary *given = [field isKindOfClass:[NSDictionary class]] ? (NSDictionary *)field : nil;
     if (field && !given) note("pin_error", "reason=not_a_dictionary");
@@ -17433,6 +30430,20 @@ void pinStyleSettings(id field) {
         }
     }
     note("pin_settings", "from=%s%s", given ? "plan" : "default", pinSettingsFields(pins).c_str());
+}
+
+// K3 (S44): Rows' own columns too, nothing stored (Duration alone) unless the plan names a set, so the daily profile's can't
+// move a shot or a timing. A plan names one by its document, the string the key would hold; what isn't one is refused and
+// logged. A shot's settings and the links' cases put theirs in the overlay, which a pin gives way to.
+void pinRowsColumns(id field) {
+    NSString *json = [field isKindOfClass:[NSString class]] ? (NSString *)field : nil;
+    NSArray<ColumnDefinition *> *columns = json ? [ColumnDefinition parseColumnsJSON:json] : nil;
+    configOverlay().pinString(simplaylist_config::kRowsColumns, columns ? json.UTF8String : "");
+    if (columns) {
+        note("rows_columns", "status=pinned columns=%lu", (unsigned long)columns.count);
+    } else if (field) {
+        note("rows_columns", "status=refused");
+    }
 }
 
 // A plan's art_slots (G1): {"loads": n, "background": m}, whole numbers with 1 <= m <= n <= kArtSlotsMax. What it refuses
@@ -17469,6 +30480,26 @@ void startPlan() {
     NSDictionary *plan = readPlan(g_planPath);
     // First, before any panel reads its settings: on_init comes before any panel (D19).
     pinStyleSettings(plan[@"pin_settings"]);
+    // A2a (display-profiles design A.9, I4): no marks, whatever the daily profile's plorg wrote, so every playlist is Main
+    // until a kinds trial pins its own text. Before any panel resolves a kind, and before the reader's start hop.
+    configOverlay().pinString(jl_kinds::kKindsKey, "");
+    pinRowsColumns(plan[@"rows_columns"]);
+    // A kinds trial (A.9): each view's first draw is noted from here (K11), and the search launch's Browser is named by the
+    // owner key, pinned here, before the router's start hop, so no role panel makes a Browser (an owner is recorded, D211)
+    // and the router, which finds no role property on it, resolves none and writes nothing.
+    for (id trial in [plan[@"trials"] isKindOfClass:[NSArray class]] ? plan[@"trials"] : @[]) {
+        if (![trial isKindOfClass:[NSDictionary class]] || ![stringField(trial, @"kind") isEqualToString:@"kinds"]) continue;
+        g_kindsDraws.firstWatch = true;
+        NSString *owner = stringField(trial, @"browser_owner");
+        if (owner && isGuidText(owner.UTF8String ?: "")) {
+            g_kindsBrowserGuid = owner.uppercaseString.UTF8String;
+            configOverlay().pinString(jl_router::kOwnerBrowserKey, g_kindsBrowserGuid);
+            note("kinds_owner", "browser=pinned");
+        } else if (owner) {
+            note("kinds_owner_error", "reason=not_a_guid");
+        }
+        break;
+    }
     applyGroupPreset(plan[@"group_preset"]);
     id trials = plan[@"trials"];
     id then = plan[@"then"];
@@ -17589,6 +30620,37 @@ public:
         g_playlistWatch = nullptr;
         // A fields trial cut short by the quit: its provider's handles go now, on main, not at exit.
         if (g_probeFields) g_probeFields->takeHeld();
+        // A search trial cut short by the quit: its running search and longer work abort, so its worker leaves the gate.
+        searchQuit();
+        // A search_host trial's session closes, and the fake sources deliver nothing more.
+        hostQuit();
+        // A search_flow trial stops, and its reference index's work aborts.
+        flowQuit();
+        // A notify_check trial cut short: its notify goes, and its key is deleted (A0).
+        notifyCheckQuit();
+        // U1-3: whether anything of unified search ran. A run with no jl_search element lists no source and builds no
+        // corpus: classic is unchanged for anyone without it (sketch 4.4). builds counts since launch, so it reads the
+        // same whether SimPlaylist's own quit came first or not.
+        {
+            const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+            note("search_idle", "enumerated=%d providers=%lu builds=%lu engine=%d",
+                 simplaylist::search::providersEnumerated() ? 1 : 0,
+                 (unsigned long)simplaylist::search::providerCount(), (unsigned long)stats.builds, stats.engine);
+        }
+        // A2a (display-profiles design A.8, M7): what the jl.playlist.kinds reader read since launch. With no mark read
+        // (linked_most=0), Browsing never on and no search view resolved, it read no kind key and no owner key: classic
+        // reads the marks key at start and at each switch, and nothing more.
+        {
+            const simplaylist::PlaylistKindsCounts kinds = simplaylist::playlistKindsCounts();
+            note("kinds_idle",
+                 "key_reads=%llu style_reads=%llu owner_reads=%llu posts=%llu linked_most=%lu browsing_seen=%d "
+                 "search_resolved=%llu linked_resolved=%llu adopts=%llu adopts_applied=%llu",
+                 (unsigned long long)kinds.keyReads, (unsigned long long)kinds.styleReads,
+                 (unsigned long long)kinds.ownerReads, (unsigned long long)kinds.posts, (unsigned long)kinds.linkedMost,
+                 kinds.browsingSeen ? 1 : 0, (unsigned long long)kinds.searchResolved,
+                 (unsigned long long)kinds.linkedResolved, (unsigned long long)kinds.adopts,
+                 (unsigned long long)kinds.adoptsApplied);
+        }
         recordWindows();
         flush("quit");
     }
@@ -17677,6 +30739,9 @@ __attribute__((constructor)) void armFromEnvironment() {
     if (fields && strcmp(fields, "1") == 0) {
         static service_factory_single_t<probe_fields> fieldsFactory;
     }
+    // The same for the search_host trial's fake sources (U1-4): only with SPL_PROBE_FAKE_SOURCE=1 (probe_sandbox.sh launch
+    // --fake-source), here, at dlopen, as the source host lists the providers once.
+    simplaylist::search::probe_fake::registerFromEnvironment();
     // The same, armed only: the list-operations trial's console lines. It keeps nothing unless a step of that trial runs.
     static service_factory_single_t<probe_console_receiver> consoleReceiver;
 
@@ -17699,6 +30764,7 @@ namespace spl_probe {
 void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
     const uint64_t t = writeNow(*g_ring, ev, a, b, c);
     if (g_stylesCounting.load(std::memory_order_relaxed)) countForStyles(ev, a, t);
+    if (g_kindsCounting.load(std::memory_order_relaxed)) noteKindsMark(ev);
     if (g_fieldsWatch.on.load(std::memory_order_relaxed)) noteFieldsMark(ev, a, b, c, t);
     switch (ev) {
         case rebuild_b:
@@ -17860,7 +30926,10 @@ void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *i
 }
 
 void noteRecorded(const char *tag, const std::string &text) {
-    if (tag && std::strcmp(tag, "default_action") == 0) g_defaultActionsRecorded++;
+    if (tag && std::strcmp(tag, "default_action") == 0) {
+        g_defaultActionsRecorded++;
+        g_lastDefaultAction = text;
+    }
     note(tag, "%s", text.c_str());
 }
 
@@ -17994,6 +31063,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     g_artRedrawAwaitingDraw = false;
     g_lastDrawNs = nowNs();
     noteStylesDraw(view, g_lastDrawNs);
+    noteKindsDraw(view, g_lastDrawNs);
     noteStatusDraw(view, dirtyRect);
     NSInteger firstRow = 0;
     NSInteger lastRow = 0;

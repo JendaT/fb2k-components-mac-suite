@@ -1,0 +1,3 @@
+splitter vertical style=thin
+ jl_search
+ simplaylist

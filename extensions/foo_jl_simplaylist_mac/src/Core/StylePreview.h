@@ -11,7 +11,9 @@
 //  viewport's top for a capture (anchorAtOrBelowTop).
 //
 //  StylePreview is the session while the Display Style menu is open (UI/SimPlaylistStyleMenu.h): each highlighted option
-//  is the settings as stored with that choice taken, at the pin; nothing is written, so no other panel moves. A
+//  is the settings as stored with that choice taken, at the pin; nothing is written, so no other panel moves. On a panel
+//  showing a linked playlist or the search view, "Same as Playlists" is the settings as stored in the ordinary style,
+//  display_style, which the caller hands in (display-profiles design A.5, answer 4). A
 //  SettingsChanged load that comes meanwhile keeps the choice shown over it (overlay), so another panel's change can't undo
 //  the preview. A revert goes back to the stored settings at the pin exactly; a commit is the choice the item's action
 //  stores, which the session already shows, so the load its notification sets off finds nothing to apply.
@@ -216,8 +218,8 @@ public:
     bool active() const { return m_active; }
     bool committed() const { return m_committed; }
     StylePreviewOwner owner() const { return m_owner; }
-    // The option shown over the stored settings, -1 for none: the stored settings themselves. Always -1 in the welcome
-    // sheet's session.
+    // The option shown over the stored settings, -1 for none: the stored settings themselves; kStyleChoiceSameAsPlaylists
+    // for "Same as Playlists". Always -1 in the welcome sheet's session.
     long choice() const { return m_choice; }
     // The welcome sheet's look shown over the stored settings, none before its first or in the menu's session.
     const std::optional<PreviewLook> &look() const { return m_look; }
@@ -231,6 +233,7 @@ public:
         m_committed = false;
         m_owner = owner;
         m_choice = -1;
+        m_ordinary.reset();
         m_look.reset();
         m_landed.reset();
         m_pin = pin;
@@ -240,9 +243,13 @@ public:
     // A highlighted option, by its index in kDisplayStyleChoices; -1 (a title, a separator, nothing) or one out of range
     // previews the stored settings. Outside a session, after a commit, or in the welcome sheet's session, nothing
     // changes: what the session shows over the stored settings, at the pin.
+    // kStyleChoiceSameAsPlaylists, on a linked or search view panel (display-profiles design A.5, answer 4), shows the
+    // stored settings in the ordinary style: ordinary is display_style as stored, which the panel's own stored settings
+    // don't carry (they hold the kind's style). Without ordinary it previews the stored settings, as -1 does.
     template <class HeaderTop>
-    StylePreviewStep preview(const SimPlaylistSettings &stored, long choice, HeaderTop &&headerTop) {
-        if (m_active && !m_committed && m_owner == StylePreviewOwner::Menu) m_choice = validChoice(choice);
+    StylePreviewStep preview(const SimPlaylistSettings &stored, long choice, HeaderTop &&headerTop,
+                             std::optional<DisplayStyle> ordinary = std::nullopt) {
+        if (m_active && !m_committed && m_owner == StylePreviewOwner::Menu) take(choice, ordinary);
         return stepTo(overlay(stored), headerTop);
     }
 
@@ -255,10 +262,12 @@ public:
     }
 
     // The settings a load shows while a session is under way: the option or the look shown, over the settings as stored.
-    // Outside one, as stored.
+    // Outside one, as stored. "Same as Playlists" shows them in the ordinary style its preview or commit was given, the
+    // options as stored (withLayoutStyle's fold).
     SimPlaylistSettings overlay(const SimPlaylistSettings &stored) const {
         if (!m_active) return stored;
         if (m_owner == StylePreviewOwner::Welcome) return m_look ? applyLook(stored, *m_look) : stored;
+        if (m_choice == kStyleChoiceSameAsPlaylists) return withLayoutStyle(stored, m_ordinary);
         if (m_choice < 0) return stored;
         return applyChoice(stored, kDisplayStyleChoices[m_choice]);
     }
@@ -271,6 +280,7 @@ public:
                                            StylePreviewOwner owner = StylePreviewOwner::Menu) {
         if (!m_active || m_committed || m_owner != owner) return std::nullopt;
         m_choice = -1;
+        m_ordinary.reset();
         m_look.reset();
         const StylePreviewStep step = stepTo(stored, headerTop);
         end(owner);
@@ -282,10 +292,12 @@ public:
     // keeps the choice shown (overlay), which is what's now stored, so nothing differs. A revert after it does nothing.
     // None outside a session: the stored choice's SettingsChanged applies it as any settings change, at the capture. None
     // in the welcome sheet's session either, which the choice's SettingsChanged leaves showing its look.
+    // "Same as Playlists" commits as preview shows it, with the ordinary style given.
     template <class HeaderTop>
-    std::optional<StylePreviewStep> commit(const SimPlaylistSettings &stored, long choice, HeaderTop &&headerTop) {
+    std::optional<StylePreviewStep> commit(const SimPlaylistSettings &stored, long choice, HeaderTop &&headerTop,
+                                           std::optional<DisplayStyle> ordinary = std::nullopt) {
         if (!m_active || m_owner != StylePreviewOwner::Menu) return std::nullopt;
-        if (!m_committed) m_choice = validChoice(choice);
+        if (!m_committed) take(choice, ordinary);
         m_committed = true;
         return stepTo(overlay(stored), headerTop);
     }
@@ -348,6 +360,7 @@ public:
         m_committed = false;
         m_owner = StylePreviewOwner::Menu;
         m_choice = -1;
+        m_ordinary.reset();
         m_look.reset();
         m_landed.reset();
     }
@@ -355,6 +368,17 @@ public:
 private:
     static long validChoice(long choice) {
         return choice >= 0 && choice < (long)kDisplayStyleChoiceCount ? choice : -1;
+    }
+
+    // The choice shown from now on: a table option, "Same as Playlists" with the ordinary style it shows, or -1.
+    void take(long choice, std::optional<DisplayStyle> ordinary) {
+        if (choice == kStyleChoiceSameAsPlaylists && ordinary) {
+            m_choice = choice;
+            m_ordinary = ordinary;
+            return;
+        }
+        m_choice = validChoice(choice);
+        m_ordinary.reset();
     }
 
     template <class HeaderTop>
@@ -371,6 +395,7 @@ private:
     bool m_committed = false;
     StylePreviewOwner m_owner = StylePreviewOwner::Menu;
     long m_choice = -1;
+    std::optional<DisplayStyle> m_ordinary;  // what "Same as Playlists" shows, while it is m_choice
     std::optional<PreviewLook> m_look;
     std::optional<PinPlace> m_landed;  // the welcome sheet's: where its last step left the pin
     StylePin m_pin;

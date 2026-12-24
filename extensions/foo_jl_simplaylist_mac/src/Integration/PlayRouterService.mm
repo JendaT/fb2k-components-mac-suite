@@ -12,9 +12,12 @@
 #include "../Core/BrowsingPrefs.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/RoleListMemo.h"
 #include "../Core/RoleReads.h"
+#include "../Core/SearchSession.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "ComponentInfo.h"
+#include "LayoutCache.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif
@@ -48,12 +51,52 @@ const char *roleWord(jl_router::Role role) {
 
 jl_router::Instance &instance();
 
+// W18b: the role playlists' lists known held, by the band's label check (Core/RoleListMemo.h). Main only.
+simplaylist::RoleListMemo g_heldLists;
+
+std::optional<simplaylist::PlaylistRef> playlistRefAt(size_t playlist) {
+    playlist_manager_v5::ptr manager;
+    if (playlist == SIZE_MAX || !playlist_manager_v5::tryGet(manager)) return std::nullopt;
+    if (playlist >= manager->get_playlist_count()) return std::nullopt;
+    return simplaylist::PlaylistRef::fromGuid(manager->playlist_get_guid(playlist));
+}
+
+simplaylist::RoleList roleListOf(const jl_router::Origin &origin) {
+    return simplaylist::RoleList{origin.gen, origin.count, origin.order};
+}
+
+// W18b: the router has just written playlist's origin (routerMark's PropertySet). The router writes an origin only right
+// after its own add of that list, in show and in fork's copy (Tests/JLPlayRouterTests.cpp holds the order: undo point,
+// clear, add, origin), and the add's item events are marked by then (markLayoutDirty, in the host's callback). So the
+// playlist holds the list the origin records, as of the store's sequence now: the band needn't hash it until an item
+// event marks it again. The origin is read back from the property itself, not through the router, which is inside its
+// own write. Only an origin that records a list whose count the playlist has; any other forgets the playlist, so a
+// later origin written without its list can't pass as held.
+void noteOriginWritten(size_t playlist) {
+    const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist);
+    if (!ref) return;
+    pfc::array_t<uint8_t> bytes;
+    std::optional<jl_router::Origin> origin;
+    if (playlist_manager_v2::get()->playlist_get_property(playlist, jl_router::kOriginProperty, bytes)) {
+        origin = jl_router::decodeOrigin(bytes.get_ptr(), bytes.get_size());
+    }
+    const std::optional<uint64_t> marks = simplaylist::layoutMarkSequenceIfStore();
+    if (!origin || !origin->hasList || !marks ||
+        origin->count != (uint64_t)playlist_manager::get()->playlist_get_item_count(playlist)) {
+        g_heldLists.forget(*ref);
+        return;
+    }
+    g_heldLists.note(*ref, roleListOf(*origin), *marks);
+}
+
 jl_router::Role routerRole(simplaylist::PanelRole role) {
     return role == simplaylist::PanelRole::Browser ? jl_router::Role::Browser : jl_router::Role::NowPlaying;
 }
 
 // The router's marks as the probe's (OpenPathTimers.h), and in a probe build the trial's counts: from the router's hooks
-// and from SimPlaylist's own Play (playFromBrowserAt), which times its fork with the same span.
+// and from SimPlaylist's own Play (playFromBrowserAt), which times its fork with the same span. In every build, too, an
+// origin's write feeds the band's memo (W18b, noteOriginWritten): were this hook ever made probe-only, the band would hash
+// at every check again, slower but never wrong.
 void routerMark(jl_router::Mark mark, int64_t a, int64_t b) {
     switch (mark) {
         case jl_router::Mark::LockInstalled:
@@ -70,6 +113,7 @@ void routerMark(jl_router::Mark mark, int64_t a, int64_t b) {
 #if SIMPLAYLIST_PROBE
             g_probeCounts.propertyWrites++;
 #endif
+            if (a == (int64_t)jl_router::Prop::Origin && b >= 0) noteOriginWritten((size_t)b);
             break;
         case jl_router::Mark::LockReached:
 #if SIMPLAYLIST_PROBE
@@ -128,6 +172,7 @@ jl_router::Hooks makeHooks() {
     };
 #endif
     hooks.log = [](const std::string &line) { FB2K_console_formatter() << "[SimPlaylist] " << line.c_str(); };
+    // In every build, not the probe's alone: the band's memo hears the router's origin writes here (W18b, routerMark).
     hooks.mark = routerMark;
     // On main, from the start hop and every browsingChanged: the cached mode, then the event role panels hear (W14).
     hooks.changed = [](bool on) {
@@ -163,6 +208,10 @@ struct SdkRoleReads {
     size_t itemCount(size_t playlist) { return playlist_manager::get()->playlist_get_item_count(playlist); }
     // Every track's path and subsong, in order, as the router records a list (JLPlayRouterCore.h's trackKey).
     uint64_t orderHash(size_t playlist) {
+        SPL_BEGIN(band_hash);
+#if SIMPLAYLIST_PROBE
+        g_probeCounts.bandHashes++;
+#endif
         metadb_handle_list items;
         playlist_manager::get()->playlist_get_all_items(playlist, items);
         uint64_t order = jl_router::kOrderHashEmpty;
@@ -172,7 +221,20 @@ struct SdkRoleReads {
             order = jl_router::orderHashAdd(order, jl_router::trackKey(path ? std::string_view(path) : std::string_view(),
                                                                        location.get_subsong()));
         }
+        SPL_END(band_hash, (int32_t)items.get_count());
         return order;
+    }
+    // W18b: the memo above, against the layout store's marks.
+    bool knownHeld(size_t playlist, const jl_router::Origin &origin) {
+        const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist);
+        return ref && g_heldLists.holds(*ref, roleListOf(origin), [](const simplaylist::PlaylistRef &at, uint64_t sequence) {
+                   return simplaylist::layoutMarkedSince(at, sequence);
+               });
+    }
+    void noteHeld(size_t playlist, const jl_router::Origin &origin) {
+        const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist);
+        const std::optional<uint64_t> marks = simplaylist::layoutMarkSequenceIfStore();
+        if (ref && marks) g_heldLists.note(*ref, roleListOf(origin), *marks);
     }
     // One handle each; a metadb handle is one object per location, so equal pointers are the same track.
     bool sameTrack(size_t a, size_t b, size_t item) {
@@ -220,6 +282,12 @@ int64_t browsingModeRead() {
     return effectiveBrowsingMode(probeValue, offered, [] {
         return simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0);
     });
+}
+
+bool storeBrowsingMode(int64_t mode) {
+    const bool confirmed = simplaylist_config::setSharedConfigIntConfirmed(jl_router::kModeKey, mode);
+    browsingChanged();
+    return confirmed;
 }
 
 jl_router::Role roleOfIndex(size_t playlist) {
@@ -298,6 +366,109 @@ bool showTracksAt(size_t playlist, const std::vector<size_t> &positions) {
 #if SIMPLAYLIST_PROBE
     g_probeCounts.shows++;
     g_probeCounts.lastShowResult = (int)result;
+#endif
+    return result == jl_router::Result::Done;
+}
+
+namespace {
+
+jl_router::Origin foundOrigin(const FoundShow &show) {
+    return SearchSession::searchOrigin(JL_COMPONENT_FILE, show.label, show.query, show.entity, show.containerKind,
+                                       show.containerId);
+}
+
+}  // namespace
+
+TrackSet trackSetOf(metadb_handle_list_cref tracks) {
+    TrackSet set;
+    for (size_t i = 0; i < tracks.get_count(); i++) {
+        const playable_location &location = tracks[i]->get_location();
+        const char *path = location.get_path();
+        set.add(jl_router::trackKey(path ? std::string_view(path) : std::string_view(), location.get_subsong()));
+    }
+    return set;
+}
+
+namespace {
+
+// What holdsShow reads, of the Browser the router finds. In the anonymous namespace, so its instantiation stays here (D218).
+struct SdkHoldReads {
+    const std::optional<size_t> browser = instance().router().find(jl_router::Role::Browser);
+
+    std::optional<uint64_t> generation() {
+        const std::optional<jl_router::Origin> origin = browser ? instance().router().origin(*browser) : std::nullopt;
+        return origin ? std::optional<uint64_t>(origin->gen) : std::nullopt;
+    }
+    uint64_t setMark() {
+        const std::optional<PlaylistRef> ref = playlistRefAt(*browser);
+        return ref ? playlistSetMark(*ref) : 0;
+    }
+    uint64_t count() { return playlist_manager::get()->playlist_get_item_count(*browser); }
+    uint64_t setHash() {
+#if SIMPLAYLIST_PROBE
+        g_probeCounts.holdHashes++;
+#endif
+        metadb_handle_list items;
+        playlist_manager::get()->playlist_get_all_items(*browser, items);
+        return trackSetOf(items).hash;
+    }
+};
+
+}  // namespace
+
+bool browserHoldsShow(ShowHold &hold) {
+    if (!browsingOn()) return false;
+    SdkHoldReads reads;
+    return holdsShow(hold, reads);
+}
+
+bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set,
+               std::optional<ShowHold> &hold) {
+    if (!browsingOn() || tracks.get_count() == 0) return false;
+    metadb_handle_list items(tracks);
+#if SIMPLAYLIST_PROBE
+    g_probeCounts.lastShowAtNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#endif
+    const jl_router::Result result = instance().router().show(items, foundOrigin(show));
+#if SIMPLAYLIST_PROBE
+    g_probeCounts.lastShowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - g_probeCounts.lastShowAtNs;
+    g_probeCounts.shows++;
+    g_probeCounts.lastShowResult = (int)result;
+#endif
+    if (result != jl_router::Result::Done) return false;
+    std::optional<uint64_t> setHash;
+    if (set) {
+        setHash = set->hash;
+    } else if (tracks.get_count() <= kInlineSetTracks) {
+        setHash = trackSetOf(tracks).hash;
+    }
+    SdkHoldReads reads;
+    const std::optional<uint64_t> generation = reads.generation();
+    hold = generation ? showHoldOf(*generation, reads.count(), tracks.get_count(), setHash, reads.setMark())
+                      : std::nullopt;
+    return true;
+}
+
+bool playFound(metadb_handle_list_cref tracks, size_t start, const FoundShow &show, bool single) {
+    if (!browsingOn() || start >= tracks.get_count()) return false;
+    metadb_handle_list items(tracks);
+    const jl_router::Origin origin = foundOrigin(show);
+    routerMark(jl_router::Mark::ForkBegin, (int64_t)start, 0);
+    const jl_router::Result result =
+        instance().router().play(items, start, origin, single ? jl_router::Context::Single : jl_router::Context::List);
+#if SIMPLAYLIST_PROBE
+    g_probeCounts.foundPlays++;
+#endif
+    routerMark(jl_router::Mark::ForkEnd, (int64_t)result, (int64_t)start);
+    return result == jl_router::Result::Done;
+}
+
+bool queueFound(metadb_handle_list_cref tracks) {
+    if (!browsingOn() || tracks.get_count() == 0) return false;
+    metadb_handle_list items(tracks);
+    const jl_router::Result result = instance().router().addToQueue(items);
+#if SIMPLAYLIST_PROBE
+    if (result == jl_router::Result::Done) g_probeCounts.foundQueues++;
 #endif
     return result == jl_router::Result::Done;
 }

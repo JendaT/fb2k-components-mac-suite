@@ -25,6 +25,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## SimPlaylist
 
+### [Unreleased]
+
+Unified search, first cut; untested in the app.
+
+#### Added
+- **Search element (`jl_search`)**: A search field over an embedded Browser; Return shows the results there.
+- **Browsing and Search card**: On the Behavior page of Preferences; turns Browsing on or off, picks the search engine (SimPlaylist's own by default), copies the panel lines.
+- **Cmd+F**: Finds in the panel's playlist and jumps between matches; foobar2000's search dialog stays in its menu.
+- **Cmd+Shift+F**: Goes to the window's search field, or JL Shell's Browser page.
+- **Search view style**: Its own display style, from the search strip's List/Rows/Grid icons, the Display Style menu or Preferences.
+- **Linked playlist style**: Playlists linked to Traktor or TIDAL get their own display style (Rows by default); takes effect once Playlist Organizer marks them.
+- **File Info panel (`jl_fileinfo`)**: All tags, technical details and location of the selected or playing track, in any layout.
+- **Album and artist links**: With Browsing on and a Search panel in the layout, a click on an Artist or Album text shows that artist or album in the Browser; a double-click still plays.
+- **Go to Album, Go to Artist**: First in the track menu, in Grid too, for the track you clicked.
+- **Rows columns**: Rows shows columns of your choice right of the title and artist; Duration alone until you change them.
+- **Columns page**: List's columns, Rows' columns and your custom columns on one page of Preferences.
+- **Edit tags in the list**: Click the text of the only selected track in List or Rows to change its tag; Return or a click elsewhere saves, Esc cancels.
+- **Link clicks**: Preferences > Behavior chooses whether a click on a linked tag opens it or edits the tag; Option-click does the other.
+- **Date, genre and BPM links**: A click shows that year, genre or whole-number BPM in the Browser; also in the track menu under Go to.
+- **Genre column**: In List's and Rows' columns, off by default.
+- **Search by genre and BPM**: Type genre:house, bpm:128 or bpm:125-130 in the search field.
+
+#### Changed
+- **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.
+- **Show in Browser**: Only while a Browser panel is visible.
+- **Panel lines**: A (?) explains the four panels and how to add one.
+- **Browser**: Large Shows spend less time on the main thread updating the Browser panel.
+- **Large searches**: Return shows every match in the Browser; the 50,000-track cap is gone.
+- **Query syntax**: With SimPlaylist's engine, a query in foobar2000's syntax searches 150 ms after the last key instead of at every key.
+- **Search counts**: Typing also counts Local's albums and artists ("12 albums, 7+ artists"), grouped from the first 2,000 matches; "+" means there may be more.
+- **Search results**: While you type, the first tracks, albums and artists show over the Browser with a Show all row; Down moves into them.
+- **Result rows**: Return plays a track's section from it, or shows an album or artist in the Browser; Option+Return shows, Q queues.
+- **Result drags**: A track row drags into playlists or Finder as a copy (Playlist Organizer untested).
+- **Search source order**: Local first, then TIDAL, Mixcloud and SoundCloud, then any others by name.
+- **Mixes in search results**: A source with mixes and no tracks gets a Show all row, and a mix that plays as a track can be dragged.
+- **Split Local results (test)**: The search strip's right-click menu can split Local into Library and Only in Playlists (tracks your playlists hold that aren't in the library), each with its own count and Return; off by default.
+- **Browser keeps its tracks**: With Browsing on, Delete, Remove and drags take no track out of the Browser; a drag between it and a playlist copies.
+- **Back to the results**: Backspace in the Browser brings the search results back, with the focus on the row or field the Show came from.
+- **Return again**: Showing a search result the Browser already holds only moves focus there; the Browser isn't rewritten and no undo step is added.
+- **Fill the Browser as you type**: Optional search mode, from the search strip's right-click menu or Preferences; matches go to the Browser 0.3 s after the last key, up to 15,000 tracks. Preview while typing stays the default.
+- **Source list by keyboard**: Down and Up in the search field go through the sources and on to the tracks, Tab goes straight to them, and Up on the Browser's first track returns to the field.
+- **Switch sources by keyboard**: Right and Left at the end of the search text, in the results and in the Browser go between the search's sources.
+- **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.
+- **Search source**: A new search starts at the first source again; the chosen source is drawn stronger, and a click on its line shows its results.
+- **Save as Playlist**: The Browser's and Now Playing's Save button says what it does.
+- **Search settings**: The search mode and Split Local Results (Test) are also in Preferences, and the strip's menu opens anywhere on the strip.
+- **Behavior page**: Playback, library, Finder and search settings moved from SimPlaylist's page to their own page.
+- **Custom Columns**: A name or pattern is saved when you leave its field, not only on Return.
+
+#### Fixed
+- **Key column**: Shows the key of MP3 and AIFF files too; saved Key columns are updated.
+- **Search duplicates**: Accented paths in two Unicode forms show once.
+- **Signing in while searching**: When a search finds its source signed out, signing in runs it again without typing.
+- **Sign In and Set Up buttons**: Not shown for a search source that has no settings to open.
+- **Column resizing**: In JL Shell, the divider right of the width-filling column (usually Title) can be dragged.
+
 ### [2.0.1] - 2026-12-16
 
 Refined look for List, Rows and Grid; Glass background adds soft highlights.

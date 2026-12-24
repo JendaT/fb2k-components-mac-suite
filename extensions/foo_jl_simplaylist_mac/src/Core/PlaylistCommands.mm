@@ -416,6 +416,17 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     return [self showSource].has_value();
 }
 
+- (BOOL)showsBrowser {
+    if (!_host->browsingOn()) return NO;
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    return gated && [self isBrowser:*gated];
+}
+
+// The router's Browser, its resolved owner with Browsing on: None in mode 0, with nothing read past the mode.
+- (BOOL)isBrowser:(const PlaylistRef &)ref {
+    return _host->roleOf(ref) == simplaylist::PlaylistRole::Browser;
+}
+
 - (BOOL)showIndices:(NSIndexSet *)indices {
     const std::optional<PlaylistRef> source = [self showSource];
     if (!source || indices.count == 0) return NO;
@@ -445,6 +456,9 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     // from the active one would delete unrelated tracks from another playlist.
     const std::optional<PlaylistRef> committing = [self gatedPlaylist];
     if (!committing) return;
+
+    // S43, K1: no track leaves the Browser this way. Before the selection push, so nothing at all happens.
+    if ([self isBrowser:*committing]) return;
 
     // Keep the host's active-playlist selection in sync with what's highlighted
     // (the view normally syncs one hop later) so the native
@@ -701,7 +715,12 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     const bool samePlaylist = (capture.source == dest);
     const InsertionPoint at = insertionPoint(insertionIndex);
 
-    const LocalDropAction action = simplaylist::planLocalDrop(move, samePlaylist, _host->lockMask(dest));
+    // S43, K1: a Move between the Browser and another playlist copies. The roles are read for such a Move alone.
+    const bool crosses = move && !samePlaylist;
+    const bool fromBrowser = crosses && capture.source && [self isBrowser:*capture.source];
+    const bool intoBrowser = crosses && [self isBrowser:dest];
+    const LocalDropAction action =
+        simplaylist::planLocalDrop(move, samePlaylist, _host->lockMask(dest), fromBrowser, intoBrowser);
     if (action == LocalDropAction::Nothing) return;  // A Move a reorder lock refuses (D36)
     if (action == LocalDropAction::Reorder) {
         if (tracksInPlace(*_host, dest, capture.indices, *capture.tracks)) {
@@ -717,6 +736,8 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
 
     if (action == LocalDropAction::InsertThenRemove) {
         [self removeMoved:capture insertedInto:dest at:*first];
+    } else if (fromBrowser || intoBrowser) {
+        [self log:@"[SimPlaylist] nothing is moved out of or into the Browser; tracks copied, not moved"];
     }
 }
 

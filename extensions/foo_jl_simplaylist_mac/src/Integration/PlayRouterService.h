@@ -8,9 +8,9 @@
 //  registers one configStore notify and reads the mode, and does nothing else (3.12). W15's Play and Q in the role
 //  playlists and W16's Show in Browser go through the verbs below, as do W17's echo and the band's [Save].
 //
-//  D250 (p9-design P9-1): Browsing is built but hidden. The router reads its switch through browsingModeRead, which
-//  answers a probe's value or 0 while Browsing isn't offered (Core/BrowsingOffered.h), so in a normal build the mode is
-//  always 0 and every verb below does nothing. Preferences has no Browsing box any more.
+//  D250 (p9-design P9-1) hid Browsing in 2.0: browsingModeRead answered a probe's value or 0. Since U2-2 it is offered
+//  (Core/BrowsingOffered.h): the switch is read from the store, and Preferences' "Browsing and Search" card and jl_search's
+//  prompt write it through storeBrowsingMode. With it at 0 every verb below does nothing.
 //
 //  In a probe build the router's start hook is a recorder, "# router_start playlist=<role|other> item=", so the sandbox
 //  never starts playback through it (D230, K2). The lock's install and every property write mark router_lock and
@@ -22,6 +22,7 @@
 #include "../../../../shared/JLPlayRouterCore.h"
 #include "../Core/PlaylistEditHost.h"
 #include "../Core/RolePanelPlan.h"
+#include "../Core/ShowHold.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -49,15 +50,21 @@ bool browsingOn();
 bool routerApplied();
 
 // The mode may have changed (K4): the router applies it one hop later. The configStore notify calls this; in a probe
-// build, so does a trial that pins the mode. Nothing in this component writes the switch (P9-2 took the welcome sheet's
-// write out, D250).
+// build, so does a trial that pins the mode; and storeBrowsingMode after its write.
 void browsingChanged();
+
+// The one writer of the switch in this component (U2-2, design 4.2; p8-design 3.2's L2 path, restored): Preferences'
+// "Browsing and Search" checkbox and jl_search's [Turn On Browsing] store the mode here. It writes mode to
+// jl.browsing.enabled through simplaylist_config's shared write (the probe's overlay and pin included), reads it back,
+// then calls browsingChanged(), whatever the read says. True when the key reads back as mode. Makes no playlist call
+// itself: the router's hop, one later, may (D211, K4, K17). Main.
+bool storeBrowsingMode(int64_t mode);
 
 // The switch as the router reads it (P9-D2, N11): in a probe build the probe's value for jl_router::kModeKey when it has one
 // (its pin, or a value its overlay holds, spl_probe::configOverlayReadInt); then Core/BrowsingPrefs.h's
 // effectiveBrowsingMode, with offered kBrowsingOffered, or in a probe build also the plan's browsing_offered
 // (spl_probe::browsingOfferedByPlan), and the stored value read through simplaylist_config's shared read only while
-// offered. So a normal build reads 0 and never reads the store. The router's readInt hook answers this for kModeKey, and
+// offered. Since U2-2 Browsing is offered, so a normal build reads the store. The router's readInt hook answers this for kModeKey, and
 // the probe's lines log it. Any thread.
 int64_t browsingModeRead();
 
@@ -91,6 +98,50 @@ bool queueTracksAt(size_t playlist, const std::vector<size_t> &positions);
 // (a Browser locked against adds or removes). Main.
 bool showTracksAt(size_t playlist, const std::vector<size_t> &positions);
 
+// The jl_search element's Show (unified-search design 3.2, 5.5, U1-3; U3 adds the row verbs). The origin's text comes
+// in SimPlaylist's own type (D218, as below) and becomes the router's through Core/SearchSession.h's searchOrigin:
+// source the component's file name, kind "search", the query left out when the origin would pass 4 KiB.
+struct FoundShow {
+    std::string label;   // the text as typed, trimmed and collapsed; a container row's title for its Show (U3-1 P4)
+    std::string query;   // the query the source ran
+    std::string entity;  // the provider's GUID text
+    // A container row's Show or queue (U3-1 P4): its kind's name ("album", "artist") and id, which the origin's entity
+    // appends as "<guid>/<kind>/<id>"; empty for none.
+    std::string containerKind;
+    std::string containerId;
+};
+
+// Enter's Show, and a result row's (U3-1 P4): the tracks, in order, into the router's Browser after one undo point there,
+// as showTracksAt does. All of them: the 50k cap is gone since W18b (D455). False in mode 0, with no track, or when the
+// router refuses. Main.
+// set: the tracks' set (trackSetOf), hashed off main by whoever resolved them; null, they are hashed here, unless there are
+// too many for main (kInlineSetTracks), and the hold then ends at the first set change. hold gets what the Show left in the
+// Browser (S43, Core/ShowHold.h), the generation read in this same call; none when the Browser's count isn't the tracks'.
+// Left as it was when nothing was shown.
+bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set,
+               std::optional<ShowHold> &hold);
+
+// The tracks' count and order-free hash (Core/ShowHold.h), by the router's trackKey. Any thread.
+TrackSet trackSetOf(metadb_handle_list_cref tracks);
+// What showFound hashes on main at most: 10,000 tracks take about 1.4 ms (estimated from D545's order hash).
+inline constexpr size_t kInlineSetTracks = 10000;
+
+// Whether the Browser still holds that Show (Core/ShowHold.h's holdsShow, which takes the mark it was answered for): two
+// property reads' worth, and after a set change that left the count equal a hash over the Browser, once. False in mode 0
+// with nothing read. Main.
+bool browserHoldsShow(ShowHold &hold);
+
+// A track row's Return (U3-1 P4, design 3.3): the tracks, in order, into Now Playing, played from start, through the
+// router's play (an undo point there, Now Playing made if missing); single puts only the track at start in (the
+// provider's natural context). The origin as showFound's. The router_fork span and the probe's fork counts time it, as
+// they do playFromBrowserAt. False in mode 0, for a start past the end, or when the router refuses (Now Playing locked
+// against adds or removes). Main.
+bool playFound(metadb_handle_list_cref tracks, size_t start, const FoundShow &show, bool single);
+
+// A result row's Q (U3-1 P4): the tracks queued by handle, in order (D223, the router's addToQueue). False in mode 0 or
+// with no track. Main.
+bool queueFound(metadb_handle_list_cref tracks);
+
 // W14's role panels take SimPlaylist's own types here, never the router's: a parameter of a jl_router type would put the
 // router's namespace into an exported symbol's mangled name, which D218's nm gate holds to none.
 
@@ -111,7 +162,9 @@ bool roleOwnerRecorded(PanelRole role);
 // The label a role panel's band shows for the playlist: its origin's, while the playlist still holds the list that origin
 // was written with (K18, jl_router::holdsList: its count, then, only when that matches, its order hash over every track);
 // empty with no origin, one that records no list, or another list held. Empty in mode 0, with nothing read. Main. The rule
-// is Core/RoleReads.h's heldLabel, from W17, with tests.
+// is Core/RoleReads.h's heldLabel, from W17, with tests. From W18b the order hash is skipped while the playlist is known to
+// hold that list (Core/RoleListMemo.h): SimPlaylist's router has just written it, or a hash found it held, and no item
+// event has marked the playlist since. Another component's router's Show isn't heard, so its first check hashes.
 std::string heldOriginLabel(size_t playlist);
 
 // W17's. The Browser row a panel showing this playlist marks while Now Playing plays (the echo, D225, Core/RoleReads.h):
@@ -134,14 +187,20 @@ struct RouterProbeCounts {
     unsigned lockForked = 0;            // of those, how many fork
     unsigned forks = 0;                 // the forks that ran: the lock's hops and SimPlaylist's own Plays (W15)
     unsigned directPlays = 0;           // of those, SimPlaylist's own Plays from the Browser (playFromBrowserAt)
+    unsigned foundPlays = 0;            // of those, a result row's Plays (playFound, U3-1 P4)
+    unsigned foundQueues = 0;           // a result row's queues that reached the router (queueFound, U3-1 P4)
     int lastForkResult = -1;            // jl_router::Result
     uint64_t lastForkNs = 0;            // that fork's forkFromBrowser, on main
     unsigned events = 0;                // Hooks::changed: the start hop and every browsingChanged (K4)
     bool lastEventOn = false;
     unsigned lockInstalls = 0;          // router_lock with a = 1 (installed), whether or not the manager took it
     unsigned propertyWrites = 0;        // router_prop
-    unsigned shows = 0;                 // W16: SimPlaylist's own Shows that reached the router (showTracksAt)
+    unsigned shows = 0;                 // W16: SimPlaylist's own Shows that reached the router (showTracksAt, showFound)
     int lastShowResult = -1;            // that Show's jl_router::Result
+    uint64_t lastShowAtNs = 0;          // S43: the last found tracks' Show (showFound), when the router was asked
+    uint64_t lastShowNs = 0;            // and how long it took, on main
+    unsigned bandHashes = 0;            // W18b: a band's label checked over every track (heldOriginLabel's order hash)
+    unsigned holdHashes = 0;            // S43: a hold checked over every track of the Browser (browserHoldsShow)
 };
 RouterProbeCounts routerProbeCounts();
 

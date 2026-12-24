@@ -69,12 +69,12 @@ NSPasteboard *boardOfItems(NSArray<NSDictionary<NSPasteboardType, id> *> *conten
 }
 
 // The value of the JL entity list for these [location, subsong] pairs, in order, as SimPlaylist's drag source writes it.
-NSData *entityData(NSArray<NSArray *> *pairs) {
+NSData *entityData(NSArray<NSArray *> *pairs, NSString *kind = @"track") {
     std::vector<jl_pb::Entity> entities;
     for (NSUInteger at = 0; at < pairs.count; at++) {
         jl_pb::Entity entity;
         entity.source = @"writer";
-        entity.kind = @"track";
+        entity.kind = kind;
         entity.location = pairs[at][0];
         entity.subsong = [pairs[at][1] unsignedIntValue];
         entity.ordinal = at;
@@ -505,6 +505,10 @@ void testEntities() {
     checkArray(drop.notes, @[@"[SimPlaylist] Entity list drop: 3 tracks"], "the line, with no URL");
 
     g_context = "entities, mixed";
+    drop = read(boardWith(@[jl_pb::kEntities], @[entityData(@[@[@"mixcloud://someone/some-mix/", @0]], @"mix")]));
+    CHECK(drop.kind == SimPlaylistDropKindOrderedURLs, "a mix (S47): as a remote track");
+    checkArray(strings(drop.urls), @[@"mixcloud://someone/some-mix/"], "its location");
+
     drop = read(boardWith(@[jl_pb::kEntities], @[entityData(@[@[@"file:///tmp/drop/a.flac", @0], @[@"tidal://track/1", @0]])]));
     CHECK_EQ(drop.kind, SimPlaylistDropKindOrderedURLs, "not all local: ordered URLs");
     checkArray(strings(drop.urls), @[@"file:///tmp/drop/a.flac", @"tidal://track/1"], "in order");

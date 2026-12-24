@@ -9,20 +9,33 @@
 //  track or a selection, Sort enabled, disabled or hidden, with and without the Display Style item, with reload progress
 //  rows, Focus Playing Now enabled or not, no host command); the source is read in 7e6fc44's order, each once, Focus
 //  Playing Now after the host's commands. With Browsing on (W16, K14) the same menu under Show in Browser and a
-//  separator, the item showing Option+Return; each item's action reaches the source. Run by Scripts/build.sh.
+//  separator, the item showing Option+Return, and in the Browser's own panel neither Show in Browser nor Remove (S43,
+//  K1); each item's action reaches the source. The Go to items (K6): first, with their separator, above Show in Browser;
+//  each left out with no title; their titles are Core/BrowserLinks.h's for the fake's clicked track, a cut one included.
+//  The Go to submenu (S48): its items, their order and separator, what each hands its action; none for a track with nothing.
+//  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistTrackMenu.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
 #import "../src/UI/SimPlaylistTrackMenu.h"
+#include "../src/Core/BrowserLinks.h"
 #import "TestHarness.h"
 
 #include <string>
 #include <vector>
 
+// The clicked track's album and artist, for the Go to items: linksLive as with Browsing on and an element that can be
+// reached, clickedIndex -1 for a click on empty space.
 @interface FakeTrackMenuSource : NSObject <SimPlaylistTrackMenuSource>
+@property (nonatomic) BOOL linksLive;
+@property (nonatomic) NSInteger clickedIndex;
+@property (nonatomic, copy) NSString *album;
+@property (nonatomic, copy) NSString *artist;
+@property (nonatomic, copy) NSArray<SimPlaylistGoToTag *> *tags;
 @property (nonatomic) BOOL showsShowInBrowser;
+@property (nonatomic) BOOL showsRemove;
 @property (nonatomic, copy) NSArray<NSString *> *progress;
 @property (nonatomic) PlaylistSortMenu sortMenu;
 @property (nonatomic) BOOL hasStyleItem;
@@ -39,6 +52,7 @@
     self = [super init];
     if (self) {
         _progress = @[];
+        _showsRemove = YES;
         _sortMenu = PlaylistSortMenuEnabled;
         _hasStyleItem = YES;
         _focusEnabled = YES;
@@ -46,9 +60,52 @@
     return self;
 }
 
+// As SimPlaylistController+Links.mm makes them.
+- (NSString *)titleOfKind:(BrowserLinks::LinkKind)kind {
+    if (!_linksLive || _clickedIndex < 0) return nil;
+    LocalGroups::Fields fields;
+    fields.album = _album.UTF8String ?: "";
+    fields.artist = _artist.UTF8String ?: "";
+    const std::string title = BrowserLinks::goToTitle(kind, BrowserLinks::linkTarget(kind, fields).label);
+    return title.empty() ? nil : [NSString stringWithUTF8String:title.c_str()] ?: @"";
+}
+
+- (NSString *)trackMenuGoToAlbumTitle {
+    _reads.push_back("album");
+    return [self titleOfKind:BrowserLinks::LinkKind::Album];
+}
+
+- (NSString *)trackMenuGoToArtistTitle {
+    _reads.push_back("artist");
+    return [self titleOfKind:BrowserLinks::LinkKind::Artist];
+}
+
+- (NSArray<SimPlaylistGoToTag *> *)trackMenuGoToTags {
+    _reads.push_back("tags");
+    return _linksLive && _clickedIndex >= 0 && _tags ? _tags : @[];
+}
+
+- (void)goToTagClicked:(NSMenuItem *)sender {
+    SimPlaylistGoToTag *tag = sender.representedObject;
+    _clicks.push_back(std::string(TagValues::kindName(*BrowserLinks::tagKind(tag.kind))) + ":" + tag.value.UTF8String);
+}
+
+- (void)goToAlbumClicked:(NSMenuItem *)sender {
+    _clicks.push_back("album");
+}
+
+- (void)goToArtistClicked:(NSMenuItem *)sender {
+    _clicks.push_back("artist");
+}
+
 - (BOOL)trackMenuShowsShowInBrowser {
     _reads.push_back("show");
     return _showsShowInBrowser;
+}
+
+- (BOOL)trackMenuShowsRemove {
+    _reads.push_back("remove");
+    return _showsRemove;
 }
 
 - (NSArray<NSString *> *)trackMenuReloadProgressTitles {
@@ -201,8 +258,8 @@ void testMode0Snapshot() {
     NSMenu *menu = build(source, 1);
     CHECK_STR(titlesOf(menu), k7e6fc44Menu, "titles, separators and order as 7e6fc44's");
     CHECK(!menu.autoenablesItems, "no autoenabling");
-    CHECK_STR(joined(source->_reads), "show progress sort style host focus",
-              "read in 7e6fc44's order, each once (the Browsing read first, new), Focus Playing Now after the host's commands");
+    CHECK_STR(joined(source->_reads), "album artist tags show remove progress sort style host focus",
+              "read in 7e6fc44's order, each once (the Browsing reads first, new), Focus Playing Now after the host's commands");
     NSMenuItem *reload = itemTitled(menu, @"Reload Info");
     NSMenuItem *remove = itemTitled(menu, @"Remove");
     NSMenuItem *focus = itemTitled(menu, @"Focus Playing Now");
@@ -270,7 +327,7 @@ void testMode1() {
         "Reload Info | Remove | - | Sort Selection | Display Style | - | Host A | - | Host B | Decorator C | - | "
         "Focus Playing Now";
     CHECK_STR(titlesOf(menu), "Show in Browser | - | " + selectionMenu, "Show in Browser and a separator, then the rest");
-    CHECK_STR(joined(source->_reads), "show progress sort style host focus", "read in the same order");
+    CHECK_STR(joined(source->_reads), "album artist tags show remove progress sort style host focus", "read in the same order");
     NSMenuItem *show = [menu itemAtIndex:0];
     CHECK(show.target == source && show.action == @selector(showInBrowserClicked:), "it reaches the source's Show action");
     CHECK(show.enabled, "enabled");
@@ -278,6 +335,109 @@ void testMode1() {
     CHECK_EQ((long)(show.keyEquivalentModifierMask & NSEventModifierFlagDeviceIndependentFlagsMask),
              (long)NSEventModifierFlagOption, "with Option alone");
     checkSortSubmenu(itemTitled(menu, @"Sort Selection"), source, YES, YES);
+
+    g_context = "Browsing on: the Browser's own panel";
+    FakeTrackMenuSource *browser = [[FakeTrackMenuSource alloc] init];
+    browser.showsRemove = NO;
+    browser.progress = @[@"Reloading: 1 / 4"];
+    CHECK_STR(titlesOf(build(browser, 1)),
+              "Reload Info | Reloading: 1 / 4 | - | Sort | Display Style | - | Host A | - | Host B | Decorator C | - | "
+              "Focus Playing Now",
+              "no Remove and no Show in Browser, the rest as it is");
+}
+
+// The Go to items (S43, K6).
+void testGoToItems() {
+    const std::string rest = std::string("Show in Browser | - | ") + k7e6fc44Menu;
+    const auto menuFor = [](NSString *album, NSString *artist) {
+        FakeTrackMenuSource *source = [[FakeTrackMenuSource alloc] init];
+        source.showsShowInBrowser = YES;
+        source.linksLive = YES;
+        source.clickedIndex = 3;
+        source.album = album;
+        source.artist = artist;
+        return source;
+    };
+    g_context = "the Go to items";
+    FakeTrackMenuSource *both = menuFor(@"First Light", @"The Examples");
+    NSMenu *menu = build(both, 1);
+    CHECK_STR(titlesOf(menu), "Go to Album \"First Light\" | Go to Artist \"The Examples\" | - | " + rest,
+              "first, then their separator, then Show in Browser");
+    NSMenuItem *album = [menu itemAtIndex:0], *artist = [menu itemAtIndex:1];
+    CHECK(album.enabled && artist.enabled && album.keyEquivalent.length == 0 && artist.keyEquivalent.length == 0,
+          "enabled, with no key");
+    CHECK([NSApp sendAction:album.action to:album.target from:album] && [NSApp sendAction:artist.action to:artist.target from:artist],
+          "sent");
+    CHECK_STR(joined(both->_clicks), "album artist", "each to its own action");
+
+    g_context = "a Go to item left out";
+    CHECK_STR(titlesOf(build(menuFor(@"", @"The Examples"), 1)), "Go to Artist \"The Examples\" | - | " + rest, "no album");
+    CHECK_STR(titlesOf(build(menuFor(@"First Light", @""), 1)), "Go to Album \"First Light\" | - | " + rest, "no artist");
+    CHECK_STR(titlesOf(build(menuFor(@"", @""), 1)), rest, "neither: no separator either");
+    FakeTrackMenuSource *empty = menuFor(@"First Light", @"The Examples");
+    empty.clickedIndex = -1;
+    CHECK_STR(titlesOf(build(empty, 1)), rest, "a click on empty space: neither");
+    FakeTrackMenuSource *none = menuFor(@"First Light", @"The Examples");
+    none.linksLive = NO;
+    none.showsShowInBrowser = NO;
+    CHECK_STR(titlesOf(build(none, 1)), k7e6fc44Menu, "Browsing off, or no element: 7e6fc44's menu");
+
+    g_context = "a long album";
+    NSString *fifty = [[@"" stringByPaddingToLength:49 withString:@"a" startingAtIndex:0] stringByAppendingString:@"\u00E9"];
+    NSMenu *cut = build(menuFor([fifty stringByAppendingString:@"\u00E8"], @""), 1);
+    CHECK_STR([cut itemAtIndex:0].title.UTF8String, std::string("Go to Album \"") + fifty.UTF8String + "\u2026\"",
+              "51 characters: cut after the 50th, a two-byte one, and valid");
+    CHECK_STR([build(menuFor(fifty, @""), 1) itemAtIndex:0].title.UTF8String,
+              std::string("Go to Album \"") + fifty.UTF8String + "\"", "50: whole");
+}
+
+SimPlaylistGoToTag *tagOf(BrowserLinks::LinkKind kind, const char *label, NSString *value) {
+    NSString *title = @(BrowserLinks::goToTitle(kind, label).c_str());
+    return [[SimPlaylistGoToTag alloc] initWithTitle:title kind:kind value:value];
+}
+
+// The Go to submenu (S48).
+void testGoToTags() {
+    using BrowserLinks::LinkKind;
+    SimPlaylistGoToTag *year = tagOf(LinkKind::Year, "2001", @""), *bpm = tagOf(LinkKind::Bpm, "128 BPM", @"");
+    NSArray<SimPlaylistGoToTag *> *genres =
+        @[tagOf(LinkKind::Genre, "House", @"House"), tagOf(LinkKind::Genre, "Deep House", @" Deep  House"),
+          tagOf(LinkKind::Genre, "Dub", @"Dub")];
+    const auto menuFor = [](NSArray<SimPlaylistGoToTag *> *tags) {
+        FakeTrackMenuSource *source = [[FakeTrackMenuSource alloc] init];
+        source.linksLive = YES;
+        source.clickedIndex = 3;
+        source.album = @"First Light";
+        source.artist = @"The Examples";
+        source.tags = tags;
+        return source;
+    };
+    const std::string first = "Go to Album \"First Light\" | Go to Artist \"The Examples\" | ";
+    g_context = "the Go to submenu";
+    FakeTrackMenuSource *all = menuFor([@[year, bpm] arrayByAddingObjectsFromArray:genres]);
+    NSMenu *menu = build(all, 1);
+    CHECK_STR(titlesOf(menu), first + "Go to | - | " + k7e6fc44Menu, "one item after the two, whatever is in it");
+    NSMenu *into = [menu itemAtIndex:2].submenu;
+    CHECK([menu itemAtIndex:2].enabled && into != nil, "enabled, with a submenu");
+    CHECK_STR(titlesOf(into), "Year 2001 | 128 BPM | - | Genre \"House\" | Genre \"Deep House\" | Genre \"Dub\"",
+              "the year and the BPM, then each genre");
+    for (NSMenuItem *item in into.itemArray) {
+        if (item.separatorItem) continue;
+        CHECK(item.enabled && [NSApp sendAction:item.action to:item.target from:item], "sent");
+    }
+    CHECK_STR(joined(all->_clicks), "year: bpm: genre:House genre: Deep  House genre:Dub", "each with its kind and its value as the tag has it");
+
+    g_context = "a part of it left out";
+    CHECK_STR(titlesOf([build(menuFor(@[bpm]), 1) itemAtIndex:2].submenu), "128 BPM", "one alone: no separator");
+    CHECK_STR(titlesOf([build(menuFor(genres), 1) itemAtIndex:2].submenu),
+              "Genre \"House\" | Genre \"Deep House\" | Genre \"Dub\"", "genres alone: no separator");
+    CHECK_STR(titlesOf(build(menuFor(@[]), 1)), first + "- | " + k7e6fc44Menu, "none: no Go to");
+    FakeTrackMenuSource *tagsAlone = menuFor(@[year]);
+    tagsAlone.album = tagsAlone.artist = @"";
+    CHECK_STR(titlesOf(build(tagsAlone, 1)), std::string("Go to | - | ") + k7e6fc44Menu, "alone it has the separator too");
+    FakeTrackMenuSource *dead = menuFor(@[year]);
+    dead.linksLive = NO;
+    CHECK_STR(titlesOf(build(dead, 1)), k7e6fc44Menu, "links not live: none of the three");
 }
 
 void testActions() {
@@ -302,6 +462,8 @@ int main() {
         [NSApplication sharedApplication];
         testMode0Snapshot();
         testMode1();
+        testGoToItems();
+        testGoToTags();
         testActions();
     }
     TEST_MAIN_END();

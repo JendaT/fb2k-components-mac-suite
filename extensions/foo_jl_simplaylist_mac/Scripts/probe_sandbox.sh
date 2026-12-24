@@ -63,7 +63,7 @@
 #   manifest-before <name>  Stat the daily files that must not change during a launch.
 #   prefs-before <name>     Export the prefs domain the two instances share.
 #   launch <name> [--trials smoke,probes | --plan-file <file>] [--direct] [--no-daily-ok] [--decorator] [--status]
-#          [--fields]
+#          [--fields] [--fake-source <spec>]
 #                           Start the second process. --plan-file takes the plan from a JSON
 #                           object with a "trials" array; this script sets where it runs.
 #                           --direct execs the binary instead of using open. --no-daily-ok
@@ -74,16 +74,24 @@
 #                           (SPL_PROBE_STATUS=1), for the status trial (p9s-design S6).
 #                           --fields registers the probe's own title-formatting field
 #                           provider there (SPL_PROBE_FIELDS=1), for the fields trial (P9S-F).
+#                           --fake-source registers the probe's three fake search sources there
+#                           (SPL_PROBE_FAKE_SOURCE=<spec>): 1, three plain track sources, for the
+#                           search_host trial (U1-4); stream, one with albums, one Enter-only and
+#                           one Single with a debounce, for the search_flow trial's stream launch
+#                           (U3-2).
 #                           First it takes the mount census (K19): the music share's smbfs
 #                           mounts, into mounts-before.txt, by a filter it picks then and
 #                           keeps for wait (mounts-filter.txt).
-#   wait <name> [--timeout seconds] [--fault-exit]
+#   wait <name> [--timeout seconds] [--fault-exit] [--crash-ok]
 #                           Poll lsof at 1 Hz until the process ends. Kills it, by checked
 #                           pid, on a timeout or a containment hit. A process that ends before
 #                           its plan's # plan_done fails; with --fault-exit, one that ended at
 #                           its plan's # fault_exit (the shell trial's step faults, which exit
 #                           there as a crash would) passes, and one that finished its plan
-#                           fails, as its fault never fired. Once the process has gone,
+#                           fails, as its fault never fired. With --crash-ok (the search run's
+#                           off-main launch), one that ended before its plan_done passes too,
+#                           its crash report by pid, or none, in crashed.txt: pid= and
+#                           report= lines. Once the process has gone,
 #                           the mount census again, by the launch's filter, into
 #                           mounts-after.txt, and mounts.status:
 #                           same, new:<point>[,<point>] for a mount that wasn't there before
@@ -1268,7 +1276,9 @@ cmd_manifest_diff() {
 # set), but welcome_seen, then schema (ConfigAnchorStore.mm), welcome_seen (the welcome sheet's, which ConfigHelper.h
 # names from Z5; kept where Z1 put it, so the census lines keep their order), and the two retired keys 1.6.x left behind
 # and nothing reads (subgroup_height, active_preset_index), so that the "other" family is only keys nobody names; then
-# the flag of the preset added once (P11-2), then album colors (P13 S1), last, so the lines before them keep their order too.
+# the flag of the preset added once (P11-2), then album colors (P13 S1), then the search engine (U1-3), then the two kind
+# styles (display-profiles design A.2), then the split of Local (U3-1 P6), then the search mode (S43), then Rows' columns
+# (K3), then the click on a link (S47), last, so the lines before them keep their order too.
 readonly SPL_CENSUS_KEYS="group_presets group_presets.corrupt columns custom_columns columns.pre_ids columns.corrupt
     custom_columns.corrupt group_column_width album_art_size now_playing_shading header_display_style
     show_first_subgroup_header dim_parentheses hide_single_subgroup display_size column_header_size header_accent_color
@@ -1276,7 +1286,9 @@ readonly SPL_CENSUS_KEYS="group_presets group_presets.corrupt columns custom_col
     debug_rendering drag_to_finder_move queue_display_style doubleclick_preserves_queue keep_playing_playlist
     sort_library_selection library_selection_sort_pattern show_group_duration finder_open_behavior
     finder_open_target_playlist last_sort_pattern
-    schema welcome_seen subgroup_height active_preset_index preset_album_artist_added album_colors"
+    schema welcome_seen subgroup_height active_preset_index preset_album_artist_added album_colors search_engine
+    linked_display_style search_display_style search_split_local search_mode rows_columns rows_columns.corrupt
+    link_click"
 
 # What the run copy's profile holds that a write by SimPlaylist would change, as hashes and counts with no name: index.txt's
 # GUIDs, each playlist's props file, the config's jl.browsing.* rows and SimPlaylist's own keys (Z1) ("Census" in
@@ -2018,7 +2030,8 @@ mounts_after_quit() {
 cmd_launch() {
     set_out "${1:-}"
     shift
-    local trials="smoke" plan_file="" trials_given=0 direct=0 daily_ok=0 decorator=0 status=0 fields=0 daily_pid before message
+    local trials="smoke" plan_file="" trials_given=0 direct=0 daily_ok=0 decorator=0 status=0 fields=0 fake_source=0 daily_pid
+    local before message
     local music_mount
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -2029,6 +2042,14 @@ cmd_launch() {
             --decorator) decorator=1 ;;
             --status) status=1 ;;
             --fields) fields=1 ;;
+            --fake-source)
+                [ $# -ge 2 ] || die "--fake-source needs 1 or stream"
+                case "$2" in
+                    1|stream) fake_source="$2" ;;
+                    *) die "--fake-source takes 1 or stream: '$2'" ;;
+                esac
+                shift
+                ;;
             *) die "unknown option: $1" ;;
         esac
         shift
@@ -2085,7 +2106,7 @@ cmd_launch() {
     before="$(pgrep -x "$APP_PROCESS" | sort)"
     if [ "$direct" = 1 ]; then
         HOME="$RUN" CFFIXED_USER_HOME="$RUN" SPL_PROBE_PLAN="$OUT/plan.json" SPL_PROBE_DECORATOR="$decorator" \
-            SPL_PROBE_STATUS="$status" SPL_PROBE_FIELDS="$fields" nohup \
+            SPL_PROBE_STATUS="$status" SPL_PROBE_FIELDS="$fields" SPL_PROBE_FAKE_SOURCE="$fake_source" nohup \
             "$APP/Contents/MacOS/$APP_PROCESS" -noresume -ApplePersistenceIgnoreState YES \
             > "$OUT/direct.log" 2>&1 &
         NEW_PID=$!
@@ -2093,7 +2114,7 @@ cmd_launch() {
     else
         open -n -g -a "$APP" \
             --env HOME="$RUN" --env CFFIXED_USER_HOME="$RUN" --env SPL_PROBE_PLAN="$OUT/plan.json" --env SPL_PROBE_DECORATOR="$decorator" \
-            --env SPL_PROBE_STATUS="$status" --env SPL_PROBE_FIELDS="$fields" \
+            --env SPL_PROBE_STATUS="$status" --env SPL_PROBE_FIELDS="$fields" --env SPL_PROBE_FAKE_SOURCE="$fake_source" \
             --args -noresume -ApplePersistenceIgnoreState YES || fail_exit "open failed"
         find_new_pid "$before" || fail_exit "no new $APP_PROCESS process appeared"
     fi
@@ -2119,11 +2140,12 @@ containment_stop() {
 cmd_wait() {
     set_out "${1:-}"
     shift
-    local timeout="$DEFAULT_WAIT_SECONDS" pid deadline fault_exit=0
+    local timeout="$DEFAULT_WAIT_SECONDS" pid deadline fault_exit=0 crash_ok=0 name report=none
     while [ $# -gt 0 ]; do
         case "$1" in
             --timeout) [ $# -ge 2 ] || die "--timeout needs a value"; timeout="$2"; shift ;;
             --fault-exit) fault_exit=1 ;;
+            --crash-ok) crash_ok=1 ;;
             *) die "unknown option: $1" ;;
         esac
         shift
@@ -2156,6 +2178,19 @@ cmd_wait() {
     # launch that asked for it passes so.
     if [ "$fault_exit" = 1 ] && grep -q '^# fault_exit' "$OUT/events-$pid.tsv" 2>/dev/null; then
         say "pid $pid ended at its plan's fault exit, as a crash there would"
+        return 0
+    fi
+    # The search run's off-main launch (U1-0): a crash there is the answer it was launched for. Its crash report, by pid,
+    # goes in crashed.txt, which tells the driver to skip the quit-check and not to retry.
+    if [ "$crash_ok" = 1 ]; then
+        sleep "$CRASH_REPORT_WAIT_SECONDS"
+        while IFS= read -r -d '' name; do
+            if grep -Eq "\"pid\" *: *$pid[^0-9]" "$name"; then
+                report="$name"
+            fi
+        done < <(crash_reports_since_launch)
+        printf 'pid=%s\nreport=%s\n' "$pid" "$report" > "$OUT/crashed.txt" || fail_exit "can't write $OUT/crashed.txt"
+        say "pid $pid ended before its plan finished, which --crash-ok takes as the launch's answer. Crash report: $report"
         return 0
     fi
     fail_exit "pid $pid ended before its plan finished. A crash counts under the two-attempt rule."

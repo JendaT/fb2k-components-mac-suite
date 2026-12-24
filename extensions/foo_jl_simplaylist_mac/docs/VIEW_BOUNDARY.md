@@ -21,6 +21,9 @@ Elsewhere:
 | `UI/SimPlaylistView+Styles.h` | no | Phase 6: the view's display style state (a class extension) and each style's entry points (a category per style), which `SimPlaylistView.mm`'s one-line guards call |
 | `UI/SimPlaylistView+Rows.mm` | no | Phase 6, Y6: the Rows style's draw, art plan and cell column. Linked wherever `SimPlaylistView.mm` is |
 | `UI/SimPlaylistView+Grid.mm`, `Core/GridLayout.h` | no | Phase 6, Y9-Y12: the Grid style's geometry, viewport, draw, art plan, input and drops, with its pixels from `GridLayout`. Linked wherever `SimPlaylistView.mm` is |
+| `UI/SimPlaylistView+Links.{h,mm}`, `Core/BrowserLinks.h` | no | The Artist, Album, Date, Genre and BPM links (unified-search S43, K6, S48): hover, cursor, clicks and the wait for the double-click interval, by `BrowserLinks`' rules. Linked wherever `SimPlaylistView.mm` is |
+| `UI/SimPlaylistView+Edit.{h,mm}`, `UI/SimPlaylistTagEdit.h`, `Core/TagEditRules.h` | no | In-place tag editing (S47): which text a press is on, the request for its tag, the field and its end; what the delegate answers with; the rules. Linked wherever `SimPlaylistView.mm` is. `docs/TAG_EDITING.md` |
+| `UI/SimPlaylistController+TagEdit.{h,mm}`, `Integration/TagWriter.{h,mm}` | header no, .mm yes; yes | The delegate's side of an edit: what the file holds and whether it can be edited, the save; the one place that writes a tag |
 | `UI/SimPlaylistStyleMenu.{h,mm}` | no | Phase 6, Y13-Y14: the Display Style menus and the live preview's menu delegate; the controller is its host |
 | `UI/SimPlaylistView+ListParts.h`, `UI/SimPlaylistViewDrawing.h` | no | Phase 6: List's private methods the style files reuse (declarations only), and copies of the file-static drawing helpers they need. Imported by the style files only |
 | `UI/IconGlyphs.h` | no | The text glyph for each `jl_icon_id`, which List's decoration gutter and group badges draw. Foundation only (P9-S, S2) |
@@ -48,7 +51,7 @@ decorations. In the app it's the panel's `SimPlaylistRowProvider`, which the con
 | Method | Asked | Answers |
 |---|---|---|
 | `playlistView:columnValuesForIndex:` | When a draw first needs a row's text. The view caches it in an `NSCache` (count limit, evicts under pressure) and may ask again at any time; `-clearFormattedValuesCache` makes it ask again for every row | One string a column, or nil: no text, asked again at the next draw |
-| `playlistView:rowsTextForIndex:` | Only by a Rows draw (p6-design Y5, drawn since Y6), for the track rows the draw's rect meets and not in a draw that stays inside the covers' cell column, never by List's. Cached as the column values are, in the view's own `rowsTextCache`, which `-clearFormattedValuesCache` empties too | Title, artist and length, three strings, the last two possibly empty; or nil: no text, asked again at the next draw |
+| `playlistView:rowsTextForIndex:` | Only by a Rows draw (p6-design Y5, drawn since Y6), for the track rows the draw's rect meets and not in a draw that stays inside the covers' cell column, never by List's. Cached as the column values are, in the view's own `rowsTextCache`, which `-clearFormattedValuesCache` empties too | Title and artist, then a value for each of Rows' columns (K3, unified-search S44; the length alone with nothing stored), each but the title possibly empty; or nil: no text, asked again at the next draw |
 | `playlistView:albumArtForGroupAtIndex:` | For each group whose cover a draw shows, by its first track's index: in Rows once per group a draw, however many of its track rows show it; in Grid once per detected tile whose cover the draw meets; never for an estimated group | The image, the placeholder while it's coming, or nil for none |
 | `playlistView:prepareArtForGroupRange:visibleGroupRange:layoutGeneration:` | Every draw, before any art is looked up. Group indices, detected groups only: what's in view and a screen each way, and the part in view. `layoutGeneration` moves on with every reload | Nothing: the provider plans the art cache's loads from it |
 | `playlistView:rowDecorationForIndex:` | Only while `decorationsEnabled` | A cached row decoration, or nil |
@@ -58,7 +61,7 @@ decorations. In the app it's the panel's `SimPlaylistRowProvider`, which the con
 
 ## The delegate
 
-`SimPlaylistViewDelegate`, sixteen methods `@required` and one `@optional` (since P9-S, S5). Every index is a playlist
+`SimPlaylistViewDelegate`, 26 methods `@required` (S47) and three `@optional`. Every index is a playlist
 index. With no delegate the view still selects, focuses and scrolls, starts no drag, and passes Space and the key
 equivalents it would take to super. In the app it's the controller, which sets it in `-loadView`.
 
@@ -76,9 +79,14 @@ equivalents it would take to super. In the app it's the controller, which sets i
 | `playlistViewRequestsUndo:`, `playlistViewRequestsRedo:` | Cmd+Z, Cmd+Shift+Z, while the view is first responder | `-undoPanelPlaylist`, `-redoPanelPlaylist` |
 | `playlistViewRequestsPlayPause:` | Space, once a press | `SdkPlaylistHost::togglePlayPause` |
 | `playlistView:handleReturnWithModifiers:focusIndex:` | Option+Return or Option+keypad Enter (Option alone of Cmd, Shift, Option and Control), once a press, before the view's Return; never for another modifier (phase 7, W16, K14) | `-mayShowInBrowser`, then `-showIndices:` with the view's selection and YES (Show in Browser); NO with Browsing off or in the Browser, and the view goes on as for Return, which is all the key did before |
-| `playlistViewRequestsSearch:` | Cmd+F, while the view is first responder | The main menu's first search item, by `SimPlaylistMenuSearch.h`; NO lets the menu bar try |
+| `playlistViewRequestsFind:` | Cmd+F, while the view is first responder | The panel's find bar (`SimPlaylistController+Find.h`, H4) |
+| `playlistView:requestsFindNextBackward:` | Cmd+G, Cmd+Shift+G, while the view is first responder | The find bar's next or previous match; NO while it's closed lets the menu bar try |
 | `playlistView:visibleWidthDidChange:` | The clip shows a new width, once a change, never for height alone (below) | The columns' `-refitIfClipWidthChanged` |
+| `playlistView:prepareTagEditOfColumnId:pattern:atPlaylistIndex:completion:` | A click on a text has waited out the double-click interval and is to edit its tag (S47). The view takes one answer, within two seconds; nil, not editable | `-prepareTagEditOfColumnId:pattern:atIndex:completion:`: the stored tag, read on a worker |
+| `playlistView:tagEdit:isAtPlaylistIndex:` | With a field open, after the playlist may have changed (`-tracksMayHaveChanged`); NO closes it unsaved | `-tagEdit:isAtIndex:`, by the track's handle |
+| `playlistView:saveTagEdit:text:` | Return, or the user has left the field; NO, the text is refused, and Return leaves the field open | `-saveTagEdit:text:`, which writes by the track, never by an index |
 | `playlistViewDidBecomeFirstResponder:` | Once each time `-becomeFirstResponder` accepts, before the window holds the view as its first responder; never for a resign (phase 7, W6) | The panel side's `followSelection`: Selection Properties follows the first responder (`Core/SelectionHolderPolicy.h`, D209, K10) |
+| `playlistViewMovesUpToField:` (`@optional`) | A fresh Up with no modifier and the focus on the first track, in List and Rows (S49); NO, Up as ever | `toField`, which only a `jl_search` element's own Browser has |
 | `playlistViewDidFirstDraw:` (`@optional`) | Once in the view's life, at the end of its first `-drawRect:`, an empty list's included; nothing drawn differs (P9-S, S5) | The status category's draw order, and, when the status host wants it, one hop to `simplaylistStatusPanelDrew`: the process's first draw, which enumerates the providers, and every panel once there are any (C7) |
 
 What the protocols leave out, on purpose (design section 1, correction 6):
@@ -106,7 +114,8 @@ suite that links `SimPlaylistView.mm` lists `src/Core/SimPlaylistNotifications.m
 `groupColumnWidth` (the columns controller is their one writer), `-applySelection:` and `focusIndex` from the host,
 `playingIndex`, `echoIndex` (W17: the Browser's row Now Playing plays, -1 for none), `playlistToken` (the playlist's ref as text,
 opaque to the view, changed only on a switch), `decorationsEnabled`
-and `decorationGutterWidth`, and `-tracksMayHaveChanged` and `-dropPress` for the press it holds.
+and `decorationGutterWidth`, and `-tracksMayHaveChanged` and `-dropPress` for the press it holds,
+and `-cancelPendingLink` and `-closeTagEdit` (S47: a playlist switch and the quit) for a click that waits and an open field.
 
 **`glassBackground` means no fill of its own** on the view and header bar. The controller passes that decision
 separately from `glassFinish`, which controls highlights on selections, artwork and the column header. The shell
@@ -174,7 +183,7 @@ Where each user action lands:
 
 The context menu holds the commands weakly. It still collects its handles through the controller and the SDK, and Focus
 Playing Now still goes through the controller and the session; only Remove and Sort go through the commands. Space and Cmd+F
-don't touch the playlist: the controller sends them to the host and the menu bar.
+don't touch the playlist: Space goes to the host, Cmd+F to the panel's find bar, which reads the playlist and selects.
 
 **The quirks it keeps** are in `BACKLOG.md`, "Found in the phase 4 design read": among them the push's count-only check after its
 hop, the undo backup before the empty check, no click-time lock check on Sort, and `planRemoval`'s stale-last clamp.
@@ -319,6 +328,8 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
 - **`check_sdk_free`** (`Scripts/check_sdk_free.sh`), a suite `run_tests.sh` runs, so every `build.sh` and `build_probe.sh`. It
   compiles `SimPlaylistView.mm`, `SimPlaylistView+Rows.mm` (phase 6, Y6: the Rows style's category, with
   `SimPlaylistView+ListParts.h` and `SimPlaylistViewDrawing.h`), `SimPlaylistView+Grid.mm` (Y9, with `GridLayout.h`),
+  `SimPlaylistView+Links.mm` (K6, the links, with `BrowserLinks.h`), `SimPlaylistView+Edit.mm` (S47, tag editing, with
+  `SimPlaylistTagEdit.h` and `TagEditRules.h`, which a one-line file also compiles as plain C++),
   `SimPlaylistDropPayload.mm`, `SimPlaylistDragItem.mm`, `AlbumArtPlaceholder.mm`, `SimPlaylistHeaderBar.mm`,
   `SimPlaylistRoleBand.mm` (W7, the band), `SimPlaylistStyleMenu.mm` (Y13, with `DisplayStyleOptions.h`),
   `SimPlaylistTrackMenu.mm` (W16, with `PlaylistCommands.h`), `SimPlaylistWelcomeSheet.mm` (Z5, the welcome sheet, with
@@ -333,14 +344,15 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `SimPlaylistDragItem.mm` include it too), `-fsyntax-only` with no `-I` and no prefix header, plain
   and with `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h`, (since Z3) one
   including `src/Core/WelcomeSheetPolicy.h` and (since P9-S, S3) one including `src/Core/StatusLineModel.h`, compiled as C++
-  (`-x c++`) so Foundation fails them too: 56 compiles. First, in both variants, a negative
+  (`-x c++`) so Foundation fails them too: 114 compiles. First, in both variants, a negative
   control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails; for the C++
   compile, that control and a C++ file including Foundation must both fail. `run_tests.sh` prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
   `src/Integration`. Since Y6 it also asks the class for each Rows entry point and each method `SimPlaylistView+ListParts.h`
-  declares, and since Y9 each Grid entry point: a style category left out of a target compiles and links, then fails at run
-  time with an unrecognized selector, so every suite that links `SimPlaylistView.mm` lists `SimPlaylistView+Rows.mm` and
-  `SimPlaylistView+Grid.mm` in its `TEST_DEPS`.
+  declares, since Y9 each Grid entry point, since K6 each Links one and since S47 each Edit one: a category left out of a target compiles and links, then fails at run
+  time with an unrecognized selector, so every suite that links `SimPlaylistView.mm` lists `SimPlaylistView+Rows.mm`,
+  `SimPlaylistView+Grid.mm`, `SimPlaylistView+Links.mm` and `SimPlaylistView+Edit.mm` in its `TEST_DEPS`.
+- **`SimPlaylistViewEditTests`** (S47): which click edits, what cancels the wait, the request and the field, and what saves.
 - **`SimPlaylistViewDrawTests`**: a model slice drawn into a bitmap with the fake data source and no window: the group column, a
   selected row and the playing row in light and dark, each header style and glass, an empty playlist's text with no fill, the
   drop indicator, how many rows the data source is asked for, the same bytes twice; the echo (W17): -1 as before it existed,

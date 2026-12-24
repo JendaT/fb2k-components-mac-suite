@@ -27,6 +27,10 @@
 #include <mutex>
 #include <utility>
 
+#if SIMPLAYLIST_PROBE
+#include "ProbeMainTime.h"
+#endif
+
 namespace simplaylist {
 
 class ShutdownGate {
@@ -88,7 +92,12 @@ private:
     // In one critical section with the count, so a worker either is counted before
     // the wait starts or is refused. Nothing can slip in between the two.
     bool tryEnter() {
+#if SIMPLAYLIST_PROBE
+        // Unified-search U3-2 P1: main's wait for it, when a worker held it, is timed (ProbeMainTime.h).
+        probe_time::TimedLock lock(m_mutex, probe_time::state().gate);
+#else
         std::lock_guard<std::mutex> lock(m_mutex);
+#endif
         if (m_closed.load(std::memory_order_relaxed)) return false;
         m_holders++;
         return true;
@@ -97,7 +106,11 @@ private:
     // Notifies under the lock: the waiter can't return, and a gate with a shorter
     // life than the process can't go away, until this has finished with both.
     void leave() {
+#if SIMPLAYLIST_PROBE
+        probe_time::TimedLock lock(m_mutex, probe_time::state().gate);
+#else
         std::lock_guard<std::mutex> lock(m_mutex);
+#endif
         if (--m_holders == 0) m_drained.notify_all();
     }
 

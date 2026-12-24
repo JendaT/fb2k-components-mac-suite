@@ -1,0 +1,1 @@
+{"matrix": "search", "label": "searchok", "row": "search", "rep": 1, "phase": "offmain", "reuse_run": false, "launch": 4, "trials": [{"kind": "search_offmain"}], "then": "quit"}

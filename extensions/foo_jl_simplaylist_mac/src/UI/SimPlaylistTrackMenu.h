@@ -4,8 +4,11 @@
 //
 //  The track context menu's own items and their order, around the host's commands, which UI/SimPlaylistContextMenu.mm
 //  appends from the SDK where they go:
-//  - with Browsing on, outside the Browser, Show in Browser and a separator first (p7-design W16, K14);
-//  - Reload Info, Remove, a disabled row for each reload still running, a separator;
+//  - where links are live (unified-search design S43, K6), Go to Album "X" and Go to Artist "Y" of the clicked track, and
+//    Go to with a submenu of its year, BPM and genres (S48), the ones it has, and a separator first;
+//  - with Browsing on, outside the Browser, Show in Browser and a separator (p7-design W16, K14);
+//  - Reload Info, Remove but for the Browser's panel with Browsing on (S43, K1), a disabled row for each reload still
+//    running, a separator;
 //  - the Sort submenu ("Sort", or "Sort Selection" with two or more tracks selected) and the Display Style item, then a
 //    separator after whichever there is;
 //  - the host's commands and the decorators' actions;
@@ -22,6 +25,7 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include "../Core/BrowserLinks.h"
 #import "../Core/PlaylistCommands.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -36,11 +40,27 @@ enum : NSInteger {
 };
 inline constexpr NSInteger kSortSelectionOnlyFlag = 1 << 16;
 
+// An item of the Go to submenu (S48), its representedObject: a year, a BPM or one genre.
+@interface SimPlaylistGoToTag : NSObject
+- (instancetype)initWithTitle:(NSString *)title kind:(BrowserLinks::LinkKind)kind value:(NSString *)value;
+@property (nonatomic, readonly) NSString *title;
+@property (nonatomic, readonly) BrowserLinks::LinkKind kind;
+@property (nonatomic, readonly) NSString *value;  // the genre as the tag has it; "" for the others
+@end
+
 // What the menu is built from, and where its items' actions go.
 @protocol SimPlaylistTrackMenuSource <NSObject>
 // Each read once a build, in this order.
+// The titles of Go to Album and Go to Artist, for the clicked track (K6); nil leaves the item out. Both nil with Browsing
+// off, with no jl_search element that can be reached and with no track clicked.
+- (nullable NSString *)trackMenuGoToAlbumTitle;
+- (nullable NSString *)trackMenuGoToArtistTitle;
+// The Go to submenu's, in its order: the year and the BPM, then the genres. Empty leaves the item out, as the two above are.
+- (NSArray<SimPlaylistGoToTag *> *)trackMenuGoToTags;
 // Show in Browser applies in this panel (PlaylistCommands' -mayShowInBrowser): NO with Browsing off.
 - (BOOL)trackMenuShowsShowInBrowser;
+// Remove is in the menu: NO in a panel showing the router's Browser with Browsing on, where nothing is removed.
+- (BOOL)trackMenuShowsRemove;
 // The reload operations' progress rows' titles, the completed ones dropped first.
 - (NSArray<NSString *> *)trackMenuReloadProgressTitles;
 // The Sort submenu's state (PlaylistCommands' -sortMenu).
@@ -51,6 +71,9 @@ inline constexpr NSInteger kSortSelectionOnlyFlag = 1 << 16;
 - (BOOL)trackMenuFocusPlayingNowEnabled;
 
 // The items' actions, each sent to the source.
+- (void)goToAlbumClicked:(NSMenuItem *)sender;
+- (void)goToArtistClicked:(NSMenuItem *)sender;
+- (void)goToTagClicked:(NSMenuItem *)sender;  // its representedObject says which
 - (void)showInBrowserClicked:(NSMenuItem *)sender;
 - (void)reloadInfoClicked:(NSMenuItem *)sender;
 - (void)removeSelectedTracksClicked:(NSMenuItem *)sender;

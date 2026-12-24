@@ -26,6 +26,7 @@
 #import <Cocoa/Cocoa.h>
 
 #include <algorithm>
+#include <cstdint>
 
 namespace simplaylist::prefs_cards {
 
@@ -54,6 +55,15 @@ inline constexpr CGFloat kCardGap = 16.0;
 inline constexpr CGFloat kCardPad = 14.0;
 inline constexpr CGFloat kRowGap = 12.0;
 inline constexpr CGFloat kHintIndent = 20.0;  // under a checkbox's title
+
+// Selects the item at index, the nearest one for an index outside the list: the indices come from the config store, and
+// an out-of-range value (a corrupt or hand-edited store) would raise NSRangeException on every open of the page.
+inline void selectClampedItem(NSPopUpButton *_Nonnull popup, int64_t index) {
+    if (popup.numberOfItems == 0) return;
+    if (index < 0) index = 0;
+    if (index >= popup.numberOfItems) index = popup.numberOfItems - 1;
+    [popup selectItemAtIndex:(NSInteger)index];
+}
 
 }  // namespace simplaylist::prefs_cards
 

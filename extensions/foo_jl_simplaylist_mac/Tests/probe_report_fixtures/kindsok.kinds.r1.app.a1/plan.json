@@ -1,0 +1,5 @@
+{ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+  "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/kindsok.kinds.r1.app.a1",
+  "launch": 1,
+  "trials": [{"kind": "kinds", "variant": "main", "f10k": {"name": "probe 10k"}}],
+  "then": "quit" }

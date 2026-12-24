@@ -9,8 +9,9 @@
 //
 //  And each style's entry points, the methods SimPlaylistView.mm's one-line guards call (p6-design section 2.2's
 //  dispatch table): a named category per style, implemented in its own file (SimPlaylistView+Rows.mm,
-//  SimPlaylistView+Grid.mm). Every target that links SimPlaylistView.mm links those files too: a missing one compiles
-//  and links, then fails at run time with an unrecognized selector the first time its style draws.
+//  SimPlaylistView+Grid.mm). Every target that links SimPlaylistView.mm links those files, the links' (K6,
+//  SimPlaylistView+Links.mm) and tag editing's (S47, SimPlaylistView+Edit.mm) too: a missing one compiles and links, then
+//  fails at run time with an unrecognized selector the first time it is called.
 //
 //  SDK-free, as the view is: check_sdk_free compiles it through SimPlaylistView.mm.
 //
@@ -27,6 +28,15 @@
 #include <vector>
 
 namespace simplaylist {
+
+// One text of a track's row: its cell, which is the text's line across the whole width it may take, and in it the text as
+// drawn, a mark before it included. The text is empty for none; the cell too where there is no such row or no room.
+struct TextCell {
+    NSRect cell = NSZeroRect;
+    NSRect text = NSZeroRect;
+    NSFont *font = nil;
+    NSTextAlignment alignment = NSTextAlignmentLeft;
+};
 
 // The Grid style's state in the view (p6-design sections 2.2 and 2.4). Plain data, read and written only by
 // SimPlaylistView+Grid.mm and SimPlaylistView.mm's one-line guards, which test clipDepth, close the open group on a
@@ -162,7 +172,7 @@ struct GroupCovers {
 // Rows. Rows has no geometry of its own: the layout model has Rows' metrics (DisplayStyle.h's styledViewSettings) and
 // the styled derive's rows, so row mapping, hit testing, keys, selection and drops are List's.
 @interface SimPlaylistView (Rows)
-// -drawSparseModelInRect:'s draw: the rows the rect meets, each with its group's cover, title over artist and length.
+// -drawSparseModelInRect:'s draw: the rows the rect meets, each with its group's cover, title over artist and columns.
 - (void)rows_drawModelInRect:(NSRect)dirtyRect;
 // -prepareArtForDraw's plan: the groups in view and a screen each way, with no group column to gate it.
 - (void)rows_prepareArtForDraw;
@@ -170,6 +180,29 @@ struct GroupCovers {
 // column rowsArtSide + 2 x kArtColumnGap wide. Empty and nothing marked for an ungrouped playlist, which has no covers.
 - (NSRect)rows_artColumnRectInView;
 - (void)rows_markArtColumnOutsideView;
+// One text of a track's row (TextCell) by its place: a shown column's number,
+// BrowserLinks::kTitleLinePlace or kArtistLinePlace; and the text without the title's mark.
+- (simplaylist::TextCell)rows_cellForIndex:(NSInteger)playlistIndex
+                                     place:(int)place
+                                      text:(NSString *_Nullable *_Nullable)text;
+// Where a track row's title, its mark included (S47), its artist line and a group's heading are drawn, the text alone, and
+// the title's and the artist's text (K6's links). Empty for none.
+- (NSRect)rows_titleTextRectForIndex:(NSInteger)playlistIndex text:(NSString *_Nullable *_Nullable)title;
+- (NSRect)rows_artistTextRectForIndex:(NSInteger)playlistIndex text:(NSString *_Nullable *_Nullable)artist;
+- (NSRect)rows_headingTextRectForGroup:(NSInteger)groupIndex;
+// rowsColumns, or Duration for its nil.
+- (NSArray<ColumnDefinition *> *)rows_shownColumns;
+// The shown column, by its index among those, whose slot in that track's row holds x: -1 for the text block and the gaps,
+// and for a column the panel has no room for. And where its text is drawn in the slot, the text alone, and the text (K3).
+// Empty for none.
+- (NSInteger)rows_columnAtX:(CGFloat)x index:(NSInteger)playlistIndex;
+- (NSRect)rows_columnTextRectForIndex:(NSInteger)playlistIndex
+                               column:(NSInteger)column
+                                 text:(NSString *_Nullable *_Nullable)text;
+// Where parts of a shown column's text are drawn (S48): UTF-16 ranges in it, a rect each, empty for one that isn't seen.
+- (std::vector<NSRect>)rows_columnPartRectsForIndex:(NSInteger)playlistIndex
+                                             column:(NSInteger)column
+                                             ranges:(const std::vector<NSRange> &)ranges;
 #if SIMPLAYLIST_PROBE
 // The probe's answers in Rows (Y7; SimPlaylistView.h's OpenPathProbe category says what each is for): each detected
 // group's first cell that reaches below the view's top, and a drawn cover's cell across its row's full height.
@@ -178,6 +211,9 @@ struct GroupCovers {
 // A track row's icon slot (G1) as the draw takes it, from the row's cached text: empty with no provider, no text cached or
 // no room for it.
 - (NSRect)rows_spl_probeIconSlotForRow:(NSInteger)row;
+// The columns a row has a slot for at the view's width (K3), from the draw's band. 1 for Duration alone, whose slot is
+// each row's.
+- (NSInteger)rows_probeColumnsDrawn;
 #endif
 @end
 
@@ -238,6 +274,8 @@ struct GroupCovers {
 // -rightMouseDown:'s first line: on a detected tile, its group selected unless all of it is, then the delegate's menu
 // for the selection. NO anywhere else, for List's body.
 - (BOOL)grid_rightMouseDown:(NSEvent *)event;
+// The track a right-click there is on (K6): an open track, or the first of the tile's or the open header's group; -1 for none.
+- (NSInteger)grid_clickedIndexAtPoint:(NSPoint)point;
 // -keyDown:'s first line: the arrows, Page Up and Down, Home and End move between tiles and through the open group's
 // tracks (GridLayout::moveFocus), Cmd+Down opens the focused group, Cmd+Up and Escape close the open one. A detected tile
 // selects its group (Shift: whole detected groups from the anchor's); an estimated one takes the focus and leaves the

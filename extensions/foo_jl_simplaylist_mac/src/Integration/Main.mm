@@ -14,6 +14,8 @@
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistController.h"
 #import "PlaylistCallbacks.h"
+#include "FileInfoReader.h"
+#import "SearchPageShortcut.h"
 #import "ShellDependency.h"
 #import "../Core/GroupPresetStore.h"
 
@@ -108,6 +110,9 @@ public:
     }
 
     void on_quit() override {
+        simplaylist::stopSearchPageShortcut();
+        // The File Info panels' callbacks, while the host's services are there (FileInfoReader.h).
+        simplaylist::fileInfoQuit();
         SimPlaylistCallbackManager::instance().shutdownCallbacks();
         console::info("[SimPlaylist] Component shutting down");
     }

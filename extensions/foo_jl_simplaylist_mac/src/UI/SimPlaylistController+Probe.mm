@@ -249,6 +249,7 @@
     // The view's delegate method, as its rightMouseDown: calls it with the row under the click selected.
     [(id<SimPlaylistViewDelegate>)self playlistView:_playlistView
                              contextMenuForIndices:[NSIndexSet indexSetWithIndex:(NSUInteger)index]
+                                      clickedIndex:index
                                            atPoint:point];
 }
 
@@ -301,6 +302,10 @@
     return YES;
 }
 
+- (BOOL)probeBandShows:(NSString *)text {
+    return _band != nil && !_band.hidden && text != nil && [_band.text isEqualToString:text];
+}
+
 - (BOOL)probeFollowsActive {
     return _session->followsActive();
 }
@@ -310,6 +315,16 @@
     if (!current) return -1;
     const t_size index = _host->indexOf(*current);
     return index == SIZE_MAX ? -1 : (NSInteger)index;
+}
+
+- (NSDictionary<NSString *, id> *)probeKindPin {
+    return @{
+        @"kind": @(simplaylist::kindName(_kindPin.kind)),
+        @"from": @(simplaylist::stylePinFromName(_kindPin.from)),
+        @"pinned": @(_kindPin.style ? (long)*_kindPin.style : -1L),
+        @"style": @((long)[self appliedSettings].displayStyle),
+        @"view_style": @((long)[_playlistView probeDisplayStyle]),
+    };
 }
 
 - (NSDictionary<NSString *, id> *)probeStatusSummary {

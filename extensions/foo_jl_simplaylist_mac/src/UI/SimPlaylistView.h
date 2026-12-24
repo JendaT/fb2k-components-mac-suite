@@ -19,10 +19,12 @@ NS_ASSUME_NONNULL_BEGIN
 @class RowDecoration;
 @class GroupDecoration;
 @class SimPlaylistDragSource;
+@class SimPlaylistTagEdit;
 @protocol SimPlaylistViewDataSource;
 @protocol SimPlaylistViewDelegate;
 
 namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
+namespace BrowserLinks { enum class LinkKind; }
 
 @interface SimPlaylistView : NSView <NSDraggingSource, NSDraggingDestination, NSViewToolTipOwner>
 
@@ -36,6 +38,10 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // Column definitions. Setting them sizes the document (-updateDocumentSize), as setting groupColumnWidth or
 // decorationGutterWidth does: each changes its width only.
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *columns;
+// What the Rows style draws right of a row's title and artist, in order (K3; Core/RowsBand.h says where). nil, the default,
+// is the built-in Duration alone; an empty list is no columns. Setting it drops Rows' texts and the link under the mouse,
+// and redraws a view drawing Rows.
+@property (nonatomic, copy, nullable) NSArray<ColumnDefinition *> *rowsColumns;
 
 // SPARSE GROUP MODEL - O(G) storage for G groups instead of O(N) for N tracks. What the view
 // shows, not what detection found: the controller holds that. These change only through
@@ -84,9 +90,36 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // title's text; Grid an outlined play badge on its group's cover. The playing row wins on the same row. Setting it redraws,
 // unless it's unchanged.
 @property (nonatomic, assign) NSInteger echoIndex;
+// Find in the playlist (H4, unified-search design S37): the matches the panel's find bar marks, playlist indices, and the
+// current one, -1 for none. nil, the default, draws every row as before. The selection is untouched: List and Rows fill a
+// match's row under the selection's and the playing row's fills, the current's stronger
+// (SimPlaylistViewDrawing.h, findMatchFill); Grid rings the inside of a tile whose group holds a match, the current's
+// wider, and fills the open group's rows as List does. Setting them redraws, unless both are unchanged.
+- (void)setFindMatches:(nullable NSIndexSet *)matches current:(NSInteger)current;
+@property (nonatomic, readonly, nullable) NSIndexSet *findMatches;
+@property (nonatomic, readonly) NSInteger findCurrentIndex;
 // Names the playlist the rows are from, opaque to the view. Changes only on a switch.
 @property (nonatomic, copy, nullable) NSString *playlistToken;
 @property (nonatomic, readonly) BOOL isDragging;  // True during active drag operation
+// Whether the playlist this view's drag is from gives up no track to a Move (S43, K1: the router's Browser): a drop of
+// the drag on a view of another playlist says Copy. The delegate sets it as it gives the drag's source; read only while
+// a drag from this view has a capture.
+@property (nonatomic, assign) BOOL dragFromProtected;
+
+// The Artist and Album links (unified-search design S43, K6; SimPlaylistView+Links.h). linksOffered: Browsing is on and the
+// panel has a playlist, so its artist and album texts can link; NO, the default, installs and draws nothing new. Whether
+// they do right now is the delegate's -playlistViewLinksLive:, asked at each mouse move and click. showsBrowser: the
+// playlist is the router's Browser, the one whose group headers link too. The controller sets both.
+@property (nonatomic, assign) BOOL linksOffered;
+@property (nonatomic, assign) BOOL showsBrowser;
+// A clicked link waits for the double-click interval before it goes anywhere, and a clicked text before its tag is edited
+// (S47): this drops what waits, for a change of the playlist the view can't see itself. Nothing when none does.
+- (void)cancelPendingLink;
+// An open tag edit (S47) closed with nothing saved, for a change the view can't see itself: another playlist, the quit.
+- (void)closeTagEdit;
+// The clip shows another part of the document under a mouse that may not have moved: the link under it is read again. The
+// controller calls it from its watch on the clip's bounds.
+- (void)viewportDidMove;
 
 // Appearance settings
 @property (nonatomic, readonly) BOOL showNowPlayingShading;  // Yellow background for playing row
@@ -144,6 +177,12 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 - (void)setFocusIndex:(NSInteger)index;
 - (void)moveFocusBy:(NSInteger)delta extendSelection:(BOOL)extend;
 - (void)scrollRowToVisible:(NSInteger)row;
+// Find's jump (H4): the track's row, or in Grid its tile or its row in the open group, to the viewport's middle when any
+// of it is out of view; nothing when it's all in view, or the track has no row.
+- (void)revealPlaylistIndex:(NSInteger)playlistIndex;
+// Find's Esc (H4): that track alone selected, focused and the shift-selection anchor, revealed as above, the delegate
+// told of the selection as a click tells it. Nothing for an index outside the list.
+- (void)selectAndFocusPlaylistIndex:(NSInteger)playlistIndex;
 
 // Coordinate conversion
 - (NSInteger)rowAtPoint:(NSPoint)point;
@@ -191,6 +230,12 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // Clear cached data (call when playlist changes)
 - (void)clearFormattedValuesCache;
 
+// The queue changed (K3): each style keeps its texts over a switch to another, so both styles' go when either set shows the
+// queue position, whichever is drawn, and it redraws when the drawn one does.
+- (void)queuePositionsChanged;
+// Whether what's drawn has rowsColumns: Rows does, and List and Grid, whose open group is List's, have columns.
+@property (nonatomic, readonly) BOOL drawsRowsColumns;
+
 // Says which groups' art it needs now rather than at the next draw, for when what's in view has
 // changed. Does nothing until it's in a window.
 - (void)prepareArt;
@@ -215,10 +260,10 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // -clearFormattedValuesCache makes it ask again for every row. nil draws the row with no text and asks again at the next draw.
 - (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex;
 
-// The Rows style's text for a track (p6-design Y5): title, artist and length, always three strings, artist and length
-// possibly empty. Asked only by a Rows draw, never by List's. The view caches it as it does the column values, in an
-// NSCache of its own that -clearFormattedValuesCache empties too. nil draws the row with no text and asks again at the
-// next draw.
+// The Rows style's text for a track (p6-design Y5, K3): title, artist, then one string for each of rowsColumns, as drawn, any
+// of them possibly empty (with rowsColumns nil, the length). Asked only by a Rows draw, never by List's. The view caches it
+// as it does the column values, in an NSCache of its own that -clearFormattedValuesCache empties too, and takes a string
+// that isn't there as empty. nil draws the row with no text and asks again at the next draw.
 - (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex;
 
 // Album art for the group whose first track is at playlistIndex, from memory: the image, the placeholder while it's
@@ -269,11 +314,63 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // there's none at that index, or the rows on screen aren't the active playlist's.
 - (nullable id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex;
 
-// A right-click or Ctrl+click, after the row under it is selected if it wasn't: the selection, and where in the view.
-- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point;
+// A right-click or Ctrl+click, after the row under it is selected if it wasn't: the selection, the track clicked, and
+// where in the view. clickedIndex can't be read off the selection, which a click inside it keeps: a row's track; on a group
+// header, in the group column or on a Grid tile, the group's first track; -1 where there is none.
+- (void)playlistView:(SimPlaylistView *)view
+    contextMenuForIndices:(NSIndexSet *)indices
+             clickedIndex:(NSInteger)clickedIndex
+                  atPoint:(NSPoint)point;
 
-// Delete, Backspace or forward delete: the selection, the view's own set as -selectedIndices returns it.
+// The links (S43, K6), asked only while linksOffered is YES. Whether a link would lead anywhere now: asked at each mouse
+// move, press and wait's end, never kept.
+- (BOOL)playlistViewLinksLive:(SimPlaylistView *)view;
+// The album's, artist's, year's or BPM's key of a track, as the link would go by it; empty or nil for none. Reads that one
+// track.
+- (nullable NSString *)playlistView:(SimPlaylistView *)view
+                      linkKeyOfKind:(BrowserLinks::LinkKind)kind
+                    atPlaylistIndex:(NSInteger)playlistIndex;
+// A tag of several values (S48), Genre: a track's, each as its tag has it, in order; nil for none. Asked once a cell as the
+// mouse moves over it.
+- (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+                              linkValuesOfKind:(BrowserLinks::LinkKind)kind
+                               atPlaylistIndex:(NSInteger)playlistIndex;
+// Where a group's header leads, from its tracks, at most BrowserLinks::kGroupLinkMaxTracks of them: formats them all, so it
+// is asked once a group between two reloads of the layout, from a mouse move, never from a draw. showsBrowser only.
+- (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range;
+// A link was clicked and its wait is over: go to the track's album, artist, year, genre or BPM. value: which genre, "" for
+// the others. A header's is its group's first track.
+- (void)playlistView:(SimPlaylistView *)view
+        navigateLink:(BrowserLinks::LinkKind)kind
+               value:(NSString *)value
+     atPlaylistIndex:(NSInteger)playlistIndex;
+
+// Tag editing (S47; SimPlaylistView+Edit.h). A click on a track's text has had its wait: whether that column's tag can be
+// edited, and what the field starts with. Answers on main, once, now or later; nil: it can't.
+- (void)playlistView:(SimPlaylistView *)view
+    prepareTagEditOfColumnId:(NSString *)columnId
+                     pattern:(NSString *)pattern
+             atPlaylistIndex:(NSInteger)playlistIndex
+                  completion:(void (^)(SimPlaylistTagEdit *_Nullable edit))completion;
+// Whether that index of the playlist on screen still holds the edit's track.
+- (BOOL)playlistView:(SimPlaylistView *)view tagEdit:(SimPlaylistTagEdit *)edit isAtPlaylistIndex:(NSInteger)playlistIndex;
+// NO: the text is refused, said with a beep. YES: taken; written, or nothing to write.
+- (BOOL)playlistView:(SimPlaylistView *)view saveTagEdit:(SimPlaylistTagEdit *)edit text:(NSString *)text;
+
+// Delete, Backspace or forward delete: the selection, the view's own set as -selectedIndices returns it. Sent once
+// -playlistView:handlesDeleteKey: has answered NO.
 - (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices;
+
+// Delete, Backspace or forward delete with any modifiers, key repeats too, before the view asks for a removal (S43, K1).
+// YES: the delegate took the key, and the view does nothing more (the controller, in a panel showing the router's
+// Browser). NO, with nothing done: -playlistView:removeIndices: follows, as it always did. With Command down it is asked
+// in -performKeyEquivalent: too, while the view is its window's first responder, before the menu bar can take the key.
+- (BOOL)playlistView:(SimPlaylistView *)view handlesDeleteKey:(NSEvent *)event;
+
+// Whether a Move from another playlist into the one on screen copies instead (S43, K1: the router's Browser), for what
+// a drag over the view says it will do. Asked once as such a drag comes over the view, and again if the view's
+// playlistToken changes under it.
+- (BOOL)playlistViewTakesMovesAsCopies:(SimPlaylistView *)view;
 
 // Q, once a press, with something selected: the selection.
 - (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)indices;
@@ -309,9 +406,14 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
     handleReturnWithModifiers:(NSEventModifierFlags)modifiers
                    focusIndex:(NSInteger)focusIndex;
 
-// Cmd+F, while the view is its window's first responder. NO when nothing took it: the menu bar then gets its turn. With
-// no delegate the key goes to the rest of the view tree and the menu bar.
-- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view;
+// Cmd+F, while the view is its window's first responder: the panel's find bar (H4, unified-search design S37). The view
+// has taken the key. With no delegate the key goes to the rest of the view tree and the menu bar.
+- (void)playlistViewRequestsFind:(SimPlaylistView *)view;
+
+// Cmd+G (backward NO) and Cmd+Shift+G (backward YES), while the view is its window's first responder: the find bar's next
+// or previous match. YES when the delegate took the key (its find bar is open); NO, or no delegate, and the key goes to the
+// rest of the view tree and the menu bar.
+- (BOOL)playlistView:(SimPlaylistView *)view requestsFindNextBackward:(BOOL)backward;
 
 // The clip shows a width it didn't before, from a resize or a scroller showing or hiding: once per change, never for a
 // change in height alone. Sent from the view's watch on its clip, before the view sizes its document to it, so a fit of
@@ -323,9 +425,14 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 - (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view;
 
 @optional
+// Left (-1) or Right (+1) with no modifier, in List and Rows (S46). YES: taken; NO: the key goes up as ever.
+- (BOOL)playlistView:(SimPlaylistView *)view showsSourceBy:(NSInteger)delta;
+// A fresh Up with no modifier and the focus on the first track, in List and Rows (S49). YES: taken, the focus went to the
+// search field; NO: Up as ever.
+- (BOOL)playlistViewMovesUpToField:(SimPlaylistView *)view;
 // The view's first draw has ended: once in its life, at the end of the first -drawRect:, an empty list's included, after
-// everything it draws. The status line host (p9s-design S5) waits for it before it asks a provider anything. The one
-// optional method: a delegate without it is never asked.
+// everything it draws. The status line host (p9s-design S5) waits for it before it asks a provider anything. Optional: a
+// delegate without it is never asked.
 - (void)playlistViewDidFirstDraw:(SimPlaylistView *)view;
 
 @end
@@ -361,6 +468,9 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 - (uint64_t)probeLayoutGeneration;
 // The display style the view took from its settings (DisplayStyle.h): what the shots' and the styles trial's style= say.
 - (NSInteger)probeDisplayStyle;
+// How many columns a row of Rows draws right of its text (K3), as the draw works it out for the panel's width. -1 in the
+// other styles.
+- (NSInteger)probeRowsColumnsDrawn;
 // Each detected group with rows in view, and where its cover goes, in or out of view.
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
 // Rows (Y7): each of a group's track rows draws the group's cover in a cell at its left, so -probeEachArtRectInView: gives

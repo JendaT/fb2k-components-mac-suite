@@ -19,7 +19,7 @@ SDK_PATH = Fb2kSdk.path
 # An #if around the whole file isn't enough to keep a normal build unchanged: the
 # prefix header alone gives a translation unit a static initializer from the SDK.
 # Space-separated, as EXCLUDED_SOURCE_FILE_NAMES takes it.
-PROBE_ONLY_SOURCES = "OpenPathProbe.mm SimPlaylistController+Probe.mm"
+PROBE_ONLY_SOURCES = "OpenPathProbe.mm SimPlaylistController+Probe.mm SearchProbeFake.mm"
 
 # Version from shared/version.h (single source of truth)
 COMPONENT_VERSION = Fb2kVersions.get("simplaylist")

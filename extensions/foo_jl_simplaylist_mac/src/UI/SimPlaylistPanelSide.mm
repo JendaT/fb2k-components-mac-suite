@@ -7,7 +7,10 @@
 
 #import "SimPlaylistPanelSide.h"
 #import "SimPlaylistController+Binding.h"
+#import "SimPlaylistController+Find.h"
 #import "SimPlaylistController+HeaderSort.h"
+#import "SimPlaylistController+Links.h"
+#import "SimPlaylistController+Styles.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistRowProvider.h"
 #import "../Core/GroupLayout.h"
@@ -321,11 +324,20 @@ void SimPlaylistPanelSide::rowsMayHaveMoved() {
 // item, selection and focus events while another is active, and its rename whichever is, and exists only while a bound
 // panel shows a playlist; and its band says which (W7), here rather than at landed(), which an empty or gone playlist's
 // open never reaches. A panel that follows the active playlist tells them nothing: the panels' own callback hears the active
-// playlist, and it has no band.
-void SimPlaylistPanelSide::showing(const std::optional<simplaylist::PlaylistRef> &ref) {
+// playlist, and it has no band. On a switch the panel first takes the incoming playlist's display style (display-profiles
+// design A.4 case b), before the open reads the group spec or derives; a refresh keeps the style it shows.
+void SimPlaylistPanelSide::showing(const std::optional<simplaylist::PlaylistRef> &ref, bool switching) {
+    if (switching) [m_controller adoptStyleForOpen:ref];
     // A header sort's mark ends when the panel shows another playlist, or none: a switch, a bound panel's target, a role's
     // rebind (P9-D14).
     [m_controller headerSortNoteShowing:ref];
+    // So does a clicked link's wait, and the panel's links are the new playlist's (K6).
+    [m_controller linksNoteShowing:ref];
+    // And an open tag edit, unsaved: its row is another playlist's now (S47). A refresh of the same playlist leaves it to
+    // -tracksMayHaveChanged, which on a switch still read the playlist left.
+    if (switching || !ref) [m_view closeTagEdit];
+    // An open find bar searches the playlist now on screen (H4).
+    [m_controller findNoteShowing];
     if (!m_session->followsActive()) {
         SimPlaylistCallbackManager::instance().setWatched(m_controller, ref);
         [m_controller refreshBand];

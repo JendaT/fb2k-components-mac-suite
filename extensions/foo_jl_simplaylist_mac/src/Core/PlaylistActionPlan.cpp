@@ -80,9 +80,12 @@ bool lockAllows(uint32_t mask, LockFilter filter) {
     return (mask & static_cast<uint32_t>(filter)) == 0;
 }
 
-LocalDropAction planLocalDrop(bool wantsMove, bool samePlaylist, uint32_t destMask) {
+LocalDropAction planLocalDrop(bool wantsMove, bool samePlaylist, uint32_t destMask, bool sourceProtected,
+                              bool destinationProtected) {
     if (!wantsMove) return LocalDropAction::Insert;
-    if (!samePlaylist) return LocalDropAction::InsertThenRemove;
+    if (!samePlaylist) {
+        return sourceProtected || destinationProtected ? LocalDropAction::Insert : LocalDropAction::InsertThenRemove;
+    }
     return lockAllows(destMask, LockFilter::Reorder) ? LocalDropAction::Reorder : LocalDropAction::Nothing;
 }
 

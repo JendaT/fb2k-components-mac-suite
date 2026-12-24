@@ -170,6 +170,8 @@ Keys are proposals: Enter, Space (play/pause) and Q (queue) match SimPlaylist to
 
 Header-only service, following `jl_decorator_api.h`: inline GUID, frozen v1 structs, off-main calls, cancellable.
 
+**Superseded:** the current draft of `jl_source_api.h` is `docs/design/2026-11-17-unified-search.md` section 5.4 with its corrections (S14, S23). The struct shown here is superseded.
+
 ```cpp
 enum jl_entity_kind : uint32_t { jl_kind_track, jl_kind_album, jl_kind_artist, jl_kind_playlist, jl_kind_mix };
 
@@ -316,6 +318,8 @@ The shell's §4.2 composition: sidebar (system playlists + plorg), main pages, i
 | **C. Unified search** | `jl_source_api.h`; `foo_jl_search_mac` with the `jl_search` element and Library provider; TIDAL and Cloud providers | Library results < 30 ms per keystroke on a 100k library; remote sections stream in without reflow |
 | **D. Workspaces** | Browse and Build in the shell (and as layout recipes) | daily-drivable without the layout editor |
 | **E. Extras** | Spotify catalogue import, radio where a provider supports it, recent Now Playing contexts, Liked | — |
+
+**C:** the current draft of `jl_source_api.h` is `docs/design/2026-11-17-unified-search.md` section 5.4 with its corrections (S14, S23); the struct shown in section 7 is superseded.
 
 ## 13. Open questions — and how to settle them
 

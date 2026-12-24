@@ -470,6 +470,11 @@ constexpr unichar kEscapeCharacter = 0x1B;
     const long playingGroup = playing >= 0 && playing < grid->itemCount() ? grid->groupOf(playing) : -1;
     const NSInteger echo = self.echoIndex;
     const long echoGroup = echo >= 0 && echo < grid->itemCount() ? grid->groupOf(echo) : -1;
+    // Find's marks (H4): a ring inside the cover of a tile whose group holds a match, the current's wider.
+    NSIndexSet *findMatches = self.findMatches;
+    const NSInteger findCurrent = self.findCurrentIndex;
+    const long findCurrentGroup =
+        findCurrent >= 0 && findCurrent < grid->itemCount() ? grid->groupOf(findCurrent) : -1;
     NSArray<NSString *> *headers = self.groupHeaders;
     NSDictionary *captionAttributes = nil;  // made for the first caption the rect meets
     for (long g = tiles.begin; g < tiles.end; g++) {
@@ -489,6 +494,10 @@ constexpr unichar kEscapeCharacter = 0x1B;
                     strokeRect(ring, width);
                 }
             }
+        }
+        if (findMatches.count > 0 && end > start && NSIntersectsRect(artRect, dirtyRect) &&
+            [findMatches intersectsIndexesInRange:NSMakeRange((NSUInteger)start, (NSUInteger)(end - start))]) {
+            simplaylist::drawing::ringFindMatch(artRect, g == findCurrentGroup);
         }
         if (!grid->isDetected(g)) continue;
 
@@ -917,8 +926,15 @@ constexpr unichar kEscapeCharacter = 0x1B;
     }
     // The menu for the selection, as List's for a row already in it: the group's tracks, or a selection that holds all
     // of them.
-    [self.delegate playlistView:self contextMenuForIndices:[self.selectedIndices copy] atPoint:point];
+    [self.delegate playlistView:self
+          contextMenuForIndices:[self.selectedIndices copy]
+                   clickedIndex:(NSInteger)range.location
+                        atPoint:point];
     return YES;
+}
+
+- (NSInteger)grid_clickedIndexAtPoint:(NSPoint)point {
+    return [self grid_layout]->hitTest(point.x, point.y).index;  // a tile's and the open header's: the group's first track
 }
 
 - (BOOL)grid_keyDown:(NSEvent *)event {

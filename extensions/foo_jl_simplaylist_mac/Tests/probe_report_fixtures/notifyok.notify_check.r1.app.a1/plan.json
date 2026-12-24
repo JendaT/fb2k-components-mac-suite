@@ -1,0 +1,5 @@
+{ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+  "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/notifyok.notify_check.r1.app.a1",
+  "launch": 1,
+  "trials": [{"kind": "notify_check"}],
+  "then": "quit" }

@@ -27,6 +27,7 @@
 //  the header style but for style 2's cover size. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
@@ -111,13 +112,78 @@ NSString *rangesOf(NSIndexSet *set) {
     return @(playlistIndex);
 }
 
-- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point {
+- (void)playlistView:(SimPlaylistView *)view
+    contextMenuForIndices:(NSIndexSet *)indices
+             clickedIndex:(NSInteger)clickedIndex
+                  atPoint:(NSPoint)point {
     [_log addObject:[NSString stringWithFormat:@"contextMenu %@ at %.17g,%.17g", rangesOf(indices), (double)point.x,
                                                (double)point.y]];
 }
 
+// The links (K6) are off here, so none of these is asked: a call would show in the log.
+- (BOOL)playlistViewLinksLive:(SimPlaylistView *)view {
+    [_log addObject:@"linksLive"];
+    return NO;
+}
+
+- (NSString *)playlistView:(SimPlaylistView *)view
+             linkKeyOfKind:(BrowserLinks::LinkKind)kind
+           atPlaylistIndex:(NSInteger)playlistIndex {
+    [_log addObject:[NSString stringWithFormat:@"linkKey %ld", (long)playlistIndex]];
+    return nil;
+}
+
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+                     linkValuesOfKind:(BrowserLinks::LinkKind)kind
+                      atPlaylistIndex:(NSInteger)playlistIndex {
+    [_log addObject:[NSString stringWithFormat:@"linkValues %ld", (long)playlistIndex]];
+    return nil;
+}
+
+- (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
+    [_log addObject:[NSString stringWithFormat:@"linkKind %@", NSStringFromRange(range)]];
+    return BrowserLinks::LinkKind::None;
+}
+
+- (void)playlistView:(SimPlaylistView *)view
+        navigateLink:(BrowserLinks::LinkKind)kind
+               value:(NSString *)value
+     atPlaylistIndex:(NSInteger)playlistIndex {
+    [_log addObject:[NSString stringWithFormat:@"navigate %ld", (long)playlistIndex]];
+}
+
+// Tag editing (S47): a request would show in the log, as what its click does.
+- (void)playlistView:(SimPlaylistView *)view
+    prepareTagEditOfColumnId:(NSString *)columnId
+                     pattern:(NSString *)pattern
+             atPlaylistIndex:(NSInteger)playlistIndex
+                  completion:(void (^)(SimPlaylistTagEdit *))completion {
+    [_log addObject:[NSString stringWithFormat:@"prepareTagEdit %@ %ld", columnId, (long)playlistIndex]];
+    completion(nil);
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view tagEdit:(SimPlaylistTagEdit *)edit isAtPlaylistIndex:(NSInteger)playlistIndex {
+    [_log addObject:[NSString stringWithFormat:@"tagEdit %ld", (long)playlistIndex]];
+    return NO;
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view saveTagEdit:(SimPlaylistTagEdit *)edit text:(NSString *)text {
+    [_log addObject:@"saveTagEdit"];
+    return YES;
+}
+
 - (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {
     [_log addObject:[NSString stringWithFormat:@"remove %@", rangesOf(indices)]];
+}
+
+// Answers NO, as the controller does outside the Browser, so the view goes on to the removal. Not logged, as neither is
+// the next: the recorded checksums are of the calls that do something.
+- (BOOL)playlistView:(SimPlaylistView *)view handlesDeleteKey:(NSEvent *)event {
+    return NO;
+}
+
+- (BOOL)playlistViewTakesMovesAsCopies:(SimPlaylistView *)view {
+    return NO;
 }
 
 - (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)indices {
@@ -157,8 +223,12 @@ NSString *rangesOf(NSIndexSet *set) {
     [_log addObject:@"redo"];
 }
 
-- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view {
-    [_log addObject:@"search"];
+- (void)playlistViewRequestsFind:(SimPlaylistView *)view {
+    [_log addObject:@"find"];
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view requestsFindNextBackward:(BOOL)backward {
+    [_log addObject:backward ? @"findPrevious" : @"findNext"];
     return YES;
 }
 

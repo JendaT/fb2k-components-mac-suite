@@ -20,6 +20,7 @@
 #import "../src/UI/SimPlaylistView.h"
 #import "../src/Core/ColumnDefinition.h"
 #import "../src/Core/GroupLayout.h"
+#include "../src/Core/BrowserLinks.h"
 #include "../src/Core/SimPlaylistSettings.h"
 
 #include <cmath>
@@ -100,9 +101,13 @@ inline void startAppKitWithNoWindow() {
 
 // The view's delegate (SimPlaylistViewDelegate): the selection changes, the four key requests and the times it became
 // first responder counted, search saying it took the key, and each new visible width counted with the document's size
-// when it came; each activation's index kept, and Option+Return's asks counted with their modifiers and focus, answered
-// with handlesReturn (NO unless a test sets it, as the controller answers with Browsing off, W16); the first draw's
-// signal, the one optional method, counted (p9s-design S5); the rest does nothing, and gives no pressed track and no drag.
+// when it came; each activation's index kept, and Option+Return's asks counted with their modifiers and focus,
+// answered with handlesReturn (NO unless a test sets it, as the controller answers with Browsing off, W16); the first
+// draw's signal, the one optional method, counted (p9s-design S5); a Delete key's asks and the removals counted, the
+// key taken with handlesDelete, and a Move taken as a copy with takesMovesAsCopies, its asks counted (S43, K1: NO
+// unless a test sets it, as the controller answers outside the Browser); the last right-click's track kept; the links
+// (K6) live with linksLive, NO unless a test sets it, each question counted, with no key and no header's kind; no tag
+// can be edited (S47); the rest does nothing, and gives no pressed track and no drag.
 @interface FakeViewDelegate : NSObject <SimPlaylistViewDelegate>
 @property (nonatomic) NSInteger selectionChanges;
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *activations;
@@ -110,10 +115,24 @@ inline void startAppKitWithNoWindow() {
 @property (nonatomic) NSEventModifierFlags lastReturnModifiers;
 @property (nonatomic) NSInteger lastReturnFocus;
 @property (nonatomic) BOOL handlesReturn;
+@property (nonatomic) NSInteger deleteRequests;
+@property (nonatomic) BOOL handlesDelete;
+@property (nonatomic) NSInteger removals;
+@property (nonatomic) NSInteger moveAsCopyRequests;
+@property (nonatomic) BOOL takesMovesAsCopies;
+@property (nonatomic) NSInteger lastClickedIndex;  // the last context menu's
+@property (nonatomic) BOOL linksLive;
+@property (nonatomic) NSInteger linksLiveRequests;
+@property (nonatomic) NSInteger linkKeyRequests;
+@property (nonatomic) NSInteger linkValueRequests;
+@property (nonatomic) NSInteger headerKindRequests;
+@property (nonatomic, readonly) NSMutableArray<NSString *> *navigations;  // "album 5", "artist 5", "year 5", "genre House 5", "bpm 5"
 @property (nonatomic) NSInteger playPauseRequests;
 @property (nonatomic) NSInteger undoRequests;
 @property (nonatomic) NSInteger redoRequests;
-@property (nonatomic) NSInteger searchRequests;
+@property (nonatomic) NSInteger findRequests;
+@property (nonatomic) NSInteger findStepRequests;  // Cmd+G and Cmd+Shift+G, answered with handlesFindStep
+@property (nonatomic) BOOL handlesFindStep;
 @property (nonatomic) NSInteger visibleWidthChanges;
 @property (nonatomic) CGFloat lastVisibleWidth;
 @property (nonatomic) NSSize documentSizeAtVisibleWidthChange;  // The view's frame size as the last one came
@@ -136,10 +155,76 @@ inline void startAppKitWithNoWindow() {
     return nil;
 }
 
-- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point {
+- (void)playlistView:(SimPlaylistView *)view
+    contextMenuForIndices:(NSIndexSet *)indices
+             clickedIndex:(NSInteger)clickedIndex
+                  atPoint:(NSPoint)point {
+    _lastClickedIndex = clickedIndex;
+}
+
+- (BOOL)playlistViewLinksLive:(SimPlaylistView *)view {
+    _linksLiveRequests++;
+    return _linksLive;
+}
+
+- (NSString *)playlistView:(SimPlaylistView *)view
+             linkKeyOfKind:(BrowserLinks::LinkKind)kind
+           atPlaylistIndex:(NSInteger)playlistIndex {
+    _linkKeyRequests++;
+    return nil;
+}
+
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+                     linkValuesOfKind:(BrowserLinks::LinkKind)kind
+                      atPlaylistIndex:(NSInteger)playlistIndex {
+    _linkValueRequests++;
+    return nil;
+}
+
+- (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
+    _headerKindRequests++;
+    return BrowserLinks::LinkKind::None;
+}
+
+- (void)playlistView:(SimPlaylistView *)view
+        navigateLink:(BrowserLinks::LinkKind)kind
+               value:(NSString *)value
+     atPlaylistIndex:(NSInteger)playlistIndex {
+    if (!_navigations) _navigations = [NSMutableArray array];
+    const auto tag = BrowserLinks::tagKind(kind);
+    NSString *word = tag ? @(TagValues::kindName(*tag)) : kind == BrowserLinks::LinkKind::Album ? @"album" : @"artist";
+    if (value.length > 0) word = [NSString stringWithFormat:@"%@ %@", word, value];
+    [_navigations addObject:[NSString stringWithFormat:@"%@ %ld", word, (long)playlistIndex]];
+}
+
+- (void)playlistView:(SimPlaylistView *)view
+    prepareTagEditOfColumnId:(NSString *)columnId
+                     pattern:(NSString *)pattern
+             atPlaylistIndex:(NSInteger)playlistIndex
+                  completion:(void (^)(SimPlaylistTagEdit *))completion {
+    completion(nil);
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view tagEdit:(SimPlaylistTagEdit *)edit isAtPlaylistIndex:(NSInteger)playlistIndex {
+    return NO;
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view saveTagEdit:(SimPlaylistTagEdit *)edit text:(NSString *)text {
+    return YES;
 }
 
 - (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {
+    _removals++;
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view handlesDeleteKey:(NSEvent *)event {
+    _deleteRequests++;
+    return _handlesDelete;
+}
+
+- (BOOL)playlistViewTakesMovesAsCopies:(SimPlaylistView *)view {
+    _moveAsCopyRequests++;
+    return _takesMovesAsCopies;
 }
 
 - (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)indices {
@@ -176,9 +261,13 @@ inline void startAppKitWithNoWindow() {
     _redoRequests++;
 }
 
-- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view {
-    _searchRequests++;
-    return YES;
+- (void)playlistViewRequestsFind:(SimPlaylistView *)view {
+    _findRequests++;
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view requestsFindNextBackward:(BOOL)backward {
+    _findStepRequests++;
+    return _handlesFindStep;
 }
 
 - (void)playlistView:(SimPlaylistView *)view visibleWidthDidChange:(CGFloat)width {
@@ -237,6 +326,7 @@ inline void startAppKitWithNoWindow() {
 @interface FakeDraggingInfo : NSObject <NSDraggingInfo>
 @property (nonatomic) NSPoint location;
 @property (nonatomic, strong) NSPasteboard *pasteboard;
+@property (nonatomic, strong) id source;  // the drag's source, nil for one from another process
 @end
 
 @implementation FakeDraggingInfo
@@ -250,7 +340,7 @@ inline void startAppKitWithNoWindow() {
 - (NSPoint)draggedImageLocation { return _location; }
 - (NSImage *)draggedImage { return nil; }
 - (NSPasteboard *)draggingPasteboard { return _pasteboard; }
-- (id)draggingSource { return nil; }
+- (id)draggingSource { return _source; }
 - (NSInteger)draggingSequenceNumber { return 1; }
 - (void)slideDraggedImageTo:(NSPoint)screenPoint {}
 #pragma clang diagnostic push

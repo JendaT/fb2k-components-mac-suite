@@ -40,8 +40,23 @@
 #       [--no-provider] [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --decorated --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --fields --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --search --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --search-host [--engine own|core] [--split-local] --label <name>
+#       [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --search-flow --label <name> [--rows <launch,...>] [--component <archived .component>]
+#       [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --search-stream --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --kinds --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --fileinfo --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --tag-edit --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --tag-links --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
 #
-#   Every mode but --fixtures, --styles, --status, --decorated and --fields also takes --style list|rows|grid.
+#   Every mode but --fixtures, --styles, --status, --decorated, --fields, --search, --search-host, --search-flow,
+#   --search-stream, --kinds, --fileinfo, --tag-edit and --tag-links also takes --style list|rows|grid.
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -219,9 +234,13 @@
 #                  the Browser, one undo point, the Browser not made active, no main-menu item on the key), the Finder-open
 #                  policy against both (gated from W13: it keeps off the role playlists; on W12's
 #                  archive it acts, the negative control), the queue verbs and mode 0, then removes what it made. From W15 a
-#                  second launch on its own fresh copy with Scripts/layouts/role-pair.txt: its role panels make Browser and
-#                  Now Playing, then Return and Space in the Browser panel play through SimPlaylist's own fork (recorded),
-#                  Cmd+Z and Cmd+Shift+Z go back and forth in each panel, and Q queues by handle. The run copy keeps the
+#                  second launch on its own fresh copy with Scripts/layouts/role-trio.txt (since S21, U2-2: role-pair's
+#                  two role panels and a plain one): its role panels make Browser and Now Playing, then Return and Space
+#                  in the Browser panel play through SimPlaylist's own fork (recorded), Cmd+Z and Cmd+Shift+Z go back and
+#                  forth in each panel, Q queues by handle, and Option+Return in the plain panel shows in the Browser. S21
+#                  splits Option+Return: launch 1 has no Browser panel in view, so there it is taken and shows nothing.
+#                  From S43's K1 Backspace in the plain panel removes and Cmd+Z gives back, and in launch 2 no key takes a track out of
+#                  the Browser and a drop between the two panels copies either way. The run copy keeps the
 #                  owner keys, so the copy is this label's and no --reuse-run runs on it; its census reads changed. The
 #                  verdict is probe_report.py --router-verdict on each launch, and the driver exits 2 if either fails. A
 #                  label, --component, --dry-run and --no-daily-ok, nothing else. See "Router" in docs/OPEN_PATH_PROBE.md.
@@ -243,7 +262,8 @@
 #                  fresh run copy with Scripts/layouts/roles-browser.txt (one role:browser panel) and the 10k fixture
 #                  active, jl.browsing.enabled pinned to 1. Each makes the same Shows through the play router into the
 #                  Browser, timed as X1's full replace: the 50k fixture with its tags unread (cold, reported), the 10k over
-#                  it and the 50k over a 10k (each judged as X1, D11's 50 ms), a same-count Show (reported), and the 50k
+#                  it and the 50k over a 10k (each judged as X1, D11's 50 ms), a same-count Show (reported) and its undo
+#                  and redo with the band read after each (W18b), and the 50k
 #                  fixture's tracks four times over, the scratch 200k Browser; then the flick trial on that Browser, the fork
 #                  at 200k through the router's lock (the start a recorder), and the cleanup. The run copy keeps the owner
 #                  keys, so it is this label's and no --reuse-run runs on it. The verdict is probe_report.py
@@ -284,7 +304,9 @@
 #                  fixture active, and pin_settings {"jl.browsing.enabled": null}, so no pin holds the switch. The run says
 #                  what prepare-run seeds and whether the plan has the probe-only browsing_offered:
 #                    legacy           --seed-legacy-browsing 1 (the old key, jl.browsing.mode): it doesn't count
-#                    new              --seed-browsing 1: the build doesn't offer Browsing, so it doesn't count either
+#                    new              --seed-browsing 1: a build that doesn't offer Browsing (2.0) doesn't count it
+#                                     either; one that does (2.1 on, U2-2) reads it, so there it is a negative
+#                                     control too and must fail
 #                    offered-legacy   the old key at 1 with browsing_offered: still off
 #                    offered-new      the switch at 1 with browsing_offered: the negative control, which reads 1, turns
 #                                     Browsing on and must fail the verdict (the driver exits 2)
@@ -294,24 +316,26 @@
 #                  button, no Show item, Option+Return played, nothing made, locked or marked, the census untouched, nothing
 #                  played. The copy is the label's: no --reuse-run runs on it. A run, a label, --component, --dry-run and
 #                  --no-daily-ok, nothing else. See "Browsing hidden" in docs/OPEN_PATH_PROBE.md.
-#   --prefs        The Preferences pages in cards (P9-4, P9-D7, P9-D8, N14), with no playback: one launch on a fresh run copy
-#                  with the 10k fixture active. Once the launch has settled (no panel's work out, no host note waiting,
-#                  the panel quiet: D309), the prefs trial opens SimPlaylist's page and the Custom Columns page in
-#                  borderless windows off screen, makes the header pattern field first responder and lets it go, and takes
-#                  each page's layout report and its renders, prefs-main-light.png, prefs-main-dark.png and
-#                  prefs-columns-light.png in the launch's folder: they show the clone's playlist names, so they stay there.
+#   --prefs        The Preferences pages in cards (P9-4, P9-D7, P9-D8, N14), with no playback: one launch on a fresh run
+#                  copy with the 10k fixture active. Once the launch has settled (no panel's work out, no host note
+#                  waiting, the panel quiet: D309), the prefs trial opens SimPlaylist's, the Behavior, the Custom Columns
+#                  and the Columns page in borderless windows off screen, makes the header pattern field and Behavior's
+#                  library sort field first responder and lets them go, and takes each page's layout report and its
+#                  renders, prefs-main-light.png and -dark.png, prefs-behavior-light.png and -dark.png,
+#                  prefs-columns-light.png and prefs-columns-page-light.png and -dark.png in the launch's folder: they
+#                  show the clone's playlist names, so they stay there.
 #                  Before the pages go, Try JL Shell (P9-10): the card as it opened, then laid out through the controller's
 #                  probe override in each of the probe's cases (every mode of the shell trial, LayoutChanged included, and
 #                  the notes the page's own switch or restore leaves, RecordNotRemoved included), each with its layout
 #                  report and prefs-shell-<case>-light.png and -dark.png (they show the profile's path), then back as it
-#                  opened; then (P10-2) the library sort field focused and SimPlaylist's window widened to 3 and 4 columns
+#                  opened; then (P10-2) the header pattern field focused and SimPlaylist's window widened to 3 and 4 columns
 #                  and back to 2, each step with its layout report, prefs-cols3-light.png and prefs-cols4-light.png (they
 #                  show the clone's playlist names), then the field let go. Then, through the probe's config overlay, it sets every control of Core/PrefsControls.h to
 #                  another value and back by its own action (all but sort_library_selection, which sorts the library
 #                  selection playlist), ticks and unticks "Use different pattern for the group" (P9-6), and sets Header
 #                  display to Inline and back. The verdict is probe_report.py --prefs-verdict: the launch settled before
-#                  the count, opening wrote nothing (the field's end of editing included) and the census reads
-#                  untouched; both pages lay out with no overlap, nothing outside a card or the page and no text cut; the renders are there; the card opens as its inputs
+#                  the count, opening wrote nothing (the fields' end of editing included) and the census reads
+#                  untouched; the four pages lay out with no overlap, nothing outside a card or the page and no text cut; the renders are there; the card opens as its inputs
 #                  give, is clean in every case with its row and gate as its inputs give and both renders, and goes back
 #                  as it opened; the page shows 3 and 4 columns as wide as they are and clean, the same views moved and
 #                  back where they were, the field keeping its editor, a shorter page from its top; jl_dependency's keys (names and values) and install folder (entries by name and size)
@@ -476,6 +500,110 @@
 #                  judged. Nothing in it waits on a draw, a window capture or an animation, so the display may be off. The
 #                  copy is the label's: no --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok,
 #                  nothing else. See "Fields refresh" in docs/OPEN_PATH_PROBE.md.
+#   --search       U1-0, the search census and what a keystroke costs (docs/design/2026-11-17-unified-search.md,
+#                  sections 5.2 and 6): four launches on one copy with the 10k fixture active, the first three as a
+#                  cold-hit sample's. A quiet first launch on a fresh copy, a fresh clone of it (reclone), the OS-cold
+#                  search launch on the clone, then the app-cold one. Each search launch takes the census (which search
+#                  services the core has, the library's state, and Shape U's snapshot on main, timed whole: the library's
+#                  items and the playlists' union), builds Shape U's custom index over that snapshot on main in one go
+#                  (cold, then warm), the launch's first search on it, then again on main in slices (create_index over no
+#                  tracks, add_tracks 4096 tracks a run-loop turn) and a first search on that; a custom index over each
+#                  fixture's tracks on main, then each fixture's playlist index, the library index, every playlist's
+#                  (Shape P) and plan B's test_multi over the snapshot. Every custom index is made and let go on main:
+#                  on the Mac core 2.26 create_index bugchecks off main. It measures flag_sort against a sort by the
+#                  library selection pattern on the two fixtures' custom indexes; types 12 seeded picks' text a character
+#                  every 80 ms into each, aborting the keystroke before, a full pass and a narrowing one (the OS-cold
+#                  launch the full pass first, the app-cold one the narrowing pass first); then the fixed queries, the
+#                  bare-word rule, quoting through an album query, whether a custom index sees a tag edit, and how soon
+#                  an abort lands. The fourth, the off-main launch, last on the same clone: create_index over no tracks
+#                  on main, add_tracks off main 4096 at a time, one search off main, the release on main, each step's
+#                  begin line written before it runs. A crash there is its answer: wait takes --crash-ok, the launch is
+#                  never retried, the run doesn't fail for it, and the driver names the step it crashed in and the crash
+#                  report. Custom indexes only, no playlist or config write; the tag-edit check hints one location
+#                  nowhere into the copy's metadb. Only the lengths of the text typed and the picks' numbers reach the
+#                  events, never the text nor a hash of it. The report is probe_report.py --search-report over the two
+#                  search launches, with --search-offmain over the off-main one's folder, written to <label>.search.md
+#                  beside the label's report, its exit verdicts printed. The copy is the label's: no --reuse-run runs
+#                  on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Search trial" in
+#                  docs/OPEN_PATH_PROBE.md.
+#   --search-host  U1-4, the source host driven through Local and the probe's fake sources (docs/design/
+#                  2026-11-17-unified-search.md, 5.5 and section 6): one launch on a fresh copy with the 10k fixture
+#                  active, the engine pinned (own unless --engine says core: search_engine 1 or 0, and the same in the
+#                  trial's plan) and the three fake sources registered (probe_sandbox.sh launch --fake-source 1). The
+#                  trial opens one host session, as a jl_search element would, lets Local build its corpus, types the
+#                  search trial's picks through the host a character every 80 ms, then a cancel storm (300 keys 2 ms
+#                  apart, one fake a racy provider), a flood past the limit, a hang to the 15 s deadline and two throws
+#                  (C++ and Objective-C). Nothing is written to the profile. The verdict is probe_report.py
+#                  --search-host-verdict over the launch's folder, Local judged by the pinned engine's rule (own: every
+#                  key's p95 under 30 ms; core: each pick's last key's p95 under 600 ms, the debounce included). With
+#                  --split-local (U3-1 P6) search_split_local is pinned 1 too, in the overlay and the trial's plan:
+#                  Local is two sources, Library and Elsewhere, and each one's keys are judged by that rule, told apart
+#                  by source=. The copy is the label's: no --reuse-run runs on it. A label, --engine, --split-local,
+#                  --component, --dry-run and --no-daily-ok, nothing else. See "Search host trial" in
+#                  docs/OPEN_PATH_PROBE.md.
+#   --search-flow  U2-1, the jl_search element typed into through its field and Return pressed (docs/design/
+#                  2026-11-17-unified-search.md, U2): seven launches, each on a fresh copy with the 10k fixture active and
+#                  the own engine pinned (search_engine 1). Launch 1, Scripts/layouts/search-browser.txt with Browsing
+#                  pinned on: the strip's counts against the index's, the result sections (U3-1 P3) and their PNGs,
+#                  focus and the cover, Shows into the Browser, Cmd+Z, Backspace in the Browser back to the results (S43),
+#                  its tracks' artist and album links (S43, K6), an empty Return, Return in the Browser (recorded, nothing plays) and a drag. Launch 2, the same
+#                  layout with Browsing pinned off: typing, then Return says Browsing isn't available and writes nothing. Launch 3, search-split.txt (jl_browser=none beside a
+#                  role:browser panel) with Browsing on, the steps of launch 1. Launch 4, search-browser.txt with
+#                  Browsing on and search_split_local pinned 1 (U3-1 P6): each pick's Library and Elsewhere lines against
+#                  the index's hits split by Local's rule, each source's Show all, the strip's menu, a navigation to an
+#                  album. Launch 5,
+#                  search-browser.txt with Browsing on and search_mode pinned 1 (S43, Instant): texts that fill the
+#                  Browser as they are typed, and ones that must not; what a Show near the ceiling costs. Every other
+#                  launch has search_mode 0. Launch 6, search-plain.txt (jl_search beside a plain panel) with Browsing on:
+#                  the plain panel's links (K6), nothing typed. Launch 7,
+#                  search-shell.txt (jl_search and a playlist panel as JL Shell pages; prepare-run --add-component
+#                  foo_jl_shell gives the run copy the daily install's) with Browsing on, in the store too, where the shell
+#                  reads it: one pick, its sections, search-shell.png and a link from the shell's Playlist page.
+#                  Only the run copy's playlists are written. Each verdict is probe_report.py --search-flow-verdict over
+#                  its launch's folder. --rows runs some of the launches: search_flow, _off, _split, _splitlocal,
+#                  _instant, _plain and _shell, in that order above. The copy is the label's: no --reuse-run runs on it.
+#                  A label, --rows, --component, --dry-run and --no-daily-ok, nothing else. See "Search flow trial" in docs/OPEN_PATH_PROBE.md.
+#   --search-stream
+#                  U3-2, the result sections while sources stream (docs/design/2026-11-17-unified-search.md, U3-2): one
+#                  launch on a fresh copy with Scripts/layouts/search-browser.txt, the 10k fixture active, Browsing
+#                  pinned on, the own engine and Preview pinned (search_engine 1, search_mode 0), and the three fake
+#                  sources of the stream spec (probe_sandbox.sh launch --fake-source stream): one with albums, one
+#                  Enter-only, one Single with a 400 ms debounce. The search_flow trial's stream steps: pages every 50,
+#                  200 and 1000 ms, a cancel mid-stream, an error after a page, a source that ends part-filled before
+#                  and after a later one's first page, Return with an Enter-only source. At every redraw each drawn
+#                  row's place on screen is read. The verdict is probe_report.py --search-stream-verdict over the
+#                  launch's folder. The copy is the label's: no --reuse-run runs on it. A label, --component, --dry-run
+#                  and --no-daily-ok, nothing else. See "Search stream trial" in docs/OPEN_PATH_PROBE.md.
+#   --kinds        A2a, the display style by playlist kind (docs/design/2026-12-18-display-profiles-and-file-info.md,
+#                  A.9): two launches, each on a fresh copy. Launch 1, Scripts/layouts/kinds-pair.txt (a panel that
+#                  follows the active playlist beside one bound to the 10k fixture), Browsing off: K1-K8 (K5: A2b's
+#                  menu writes, held in the overlay) on three scratch playlists the trial makes and removes, its marks
+#                  pinned through the overlay. Launch 2,
+#                  kinds-search.txt (jl_search, a classic panel and a jl_style=list one), with Browsing and
+#                  search_display_style pinned 1 and the playlist the host goes back to at launch (base's active one,
+#                  D46) named the Browser by the owner key, pinned through the overlay from its GUID in base's
+#                  index.txt: K11's first draws, K9 and K10. Nothing reaches the store. The verdict is probe_report.py --kinds-verdict over the two folders. The copy is the
+#                  label's: no --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else.
+#                  See "Kinds trial" in docs/OPEN_PATH_PROBE.md.
+#   --fileinfo     B1, the File Info panel (docs/design/2026-12-18-display-profiles-and-file-info.md, B.5): one launch on
+#                  a fresh copy, Scripts/layouts/fileinfo-pair.txt (a panel that follows the active playlist beside a
+#                  jl_fileinfo element), Browsing off. The trial makes the 10k fixture active, sets its selection and
+#                  focus step by step (none, one, three with the focus in and out, all 10,000, a display hook's refresh)
+#                  and puts them back. Nothing reaches the store. The verdict is probe_report.py --fileinfo-verdict over
+#                  the launch's folder. The copy is the label's: no --reuse-run runs on it. A label, --component, --dry-run
+#                  and --no-daily-ok, nothing else. See "File Info trial (B1)" in docs/OPEN_PATH_PROBE.md.
+#   --tag-edit     S47, in-place tag editing: one launch on a fresh copy with no volume bookmarks and the probe's field
+#                  provider. The only trial that writes media files, and only generated ones: make_tag_fixture.py makes the
+#                  fixture under fixtures/tag-edit once, and copies for this launch in its own out folder, one a case, the only
+#                  files the probe lets the writer touch. The verdict is probe_report.py --tag-edit-verdict over the
+#                  launch's folder, which reads the files too. The copy is the label's: no --reuse-run runs on it. A label,
+#                  --component, --dry-run and --no-daily-ok, nothing else. See "Tag editing" in docs/OPEN_PATH_PROBE.md.
+#   --tag-links    S48, the year, genre and BPM links, typed genre: and bpm:, and what Local's table of these values costs on
+#                  the whole library: one launch on a fresh copy with no volume bookmarks, search-plain.txt, Browsing on and
+#                  the own engine. make_link_fixture.py generates its few files in the launch's own out folder, the only ones
+#                  the probe lets the writer touch; two of them are edited. The verdict is probe_report.py --tag-links-verdict
+#                  over the launch's folder, which reads the files too. The copy is the label's: no --reuse-run runs on it. A
+#                  label, --component, --dry-run and --no-daily-ok, nothing else. See "Tag links" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -488,6 +616,10 @@
 #                  before. For flick, return, hit and the other trials per style: give each style its own label. The
 #                  report names the style in its header. Not with
 #                  --fixtures, which draws nothing worth a style, or --styles, whose steps set the style themselves.
+#   --rows-columns With --style rows: every launch's plan names five columns for Rows (K3, unified-search S44), the document in
+#                  Scripts/fixtures/rows_columns_five.json, which the probe pins as the stored rows_columns. Without it the
+#                  probe pins that key to nothing stored: Duration alone. For --flick, whose table in the report says how
+#                  many columns the rows drew and whether the longest draw stayed under 8.3 ms. Its own label.
 #   --sample-load-view
 #                  Perturbed on purpose: as loadView starts, a sample's process runs /usr/bin/sample on itself,
 #                  into sample-load-view.txt in its folder. The report uses none of its timings, so give it
@@ -681,6 +813,26 @@ DECORATED=0
 # --fields (P9S-F), and what the next launch takes for its provider.
 FIELDS=0
 FIELDS_PROVIDER=()
+# --search (U1-0).
+SEARCH=0
+# --search-host (U1-4), its --engine (U3-1 P0: own or core, own when not given), its --split-local (U3-1 P6), and what
+# the next launch takes for its fake sources.
+SEARCH_HOST=0
+SEARCH_HOST_ENGINE=""
+SEARCH_HOST_SPLIT=0
+FAKE_SOURCE_PROVIDER=()
+# --search-flow (U2-1).
+SEARCH_FLOW=0
+# --search-stream (U3-2).
+SEARCH_STREAM=0
+# --kinds (A2a).
+KINDS=0
+# --fileinfo (B1).
+FILEINFO=0
+# --tag-edit (S47).
+TAG_EDIT=0
+# --tag-links (S48).
+TAG_LINKS=0
 # --shell-trial (P9-9): the run; and what the next launch's prefs-diff and wait take beside the usual (the shell trial's).
 SHELL_TRIAL=""
 PREFS_DIFF_ARGS=()
@@ -709,6 +861,10 @@ SAMPLE_LOAD_VIEW=0
 # --style: list, rows or grid, empty for none; and the plans' pin_settings for it.
 STYLE=""
 STYLE_PIN_JSON=""
+# --rows-columns (K3): 1 when given; and the plans' rows_columns, for it and for the styles trial, a JSON string that holds the
+# document.
+ROWS_COLUMNS=0
+ROWS_COLUMNS_PLAN=""
 DAILY_OK=()
 DECORATOR=()
 LOG=/dev/null
@@ -746,6 +902,23 @@ name_index() {
 name_guid() {
     [ -f "$BASE_INDEX" ] || return 0
     awk -v want=":$1" '{ sub(/\r$/, ""); sub(/^\357\273\277/, ""); if (substr($0, length($0) - length(want) + 1) == want) { print substr($0, 1, length($0) - length(want)); exit } }' "$BASE_INDEX"
+}
+
+# The playlist the host goes back to at launch (D46): the one at base's core.activePlaylistIndex, whatever a run copy's
+# config.sqlite holds by then. Its 0-based index, or empty when base's config.sqlite can't be read (a journal beside it, no
+# row, not a number).
+base_active_index() {
+    local db="$ROOT/base/$PROFILE_REL/config.sqlite" value
+    [ -f "$db" ] && [ ! -L "$db" ] && [ ! -e "$db-journal" ] || return 0
+    value="$(/usr/bin/sqlite3 -readonly "$db" "SELECT value FROM configInts WHERE name='core.activePlaylistIndex';" 2>/dev/null)"
+    case "$value" in ''|*[!0-9]*) return 0 ;; esac
+    printf '%s\n' "$value"
+}
+
+# The GUID on a 0-based line of base's index.txt, or empty.
+index_guid() {
+    [ -f "$BASE_INDEX" ] && [ -n "$1" ] || return 0
+    awk -v line="$(( $1 + 1 ))" 'NR == line { sub(/\r$/, ""); sub(/^\357\273\277/, ""); if (index($0, ":") == 37) print substr($0, 1, 36); exit }' "$BASE_INDEX"
 }
 
 base_has_fixtures() {
@@ -821,7 +994,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status or --fields): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host, --search-flow, --search-stream, --kinds, --fileinfo, --tag-edit or --tag-links): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1294,17 +1467,21 @@ run_launch() {
     sandbox prefs-before "$name" || return $?
     # The profile census (W1): what the copy holds once prepare-run is done, with its process down.
     sandbox census "$name" before || return $?
+    # Its files are this launch's own, so they wait for its folder.
+    [ "$row" != tag_edit ] || tag_edit_copies "$name"
+    [ "$row" != tag_links ] || tag_links_files "$name"
     if [ "$DRY_RUN" = 0 ]; then
         printf '{"matrix": "%s", "label": "%s", "row": "%s", "rep": %s, "phase": "%s", "reuse_run": %s, "launch": %s,%s%s\n "trials": [%s],\n "then": "quit"}\n' \
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
             "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
             "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")$([ -z "$STYLE_PIN_JSON" ] || printf '\n "pin_settings": %s,' "$STYLE_PIN_JSON")$([ -z "$ART_SLOTS_JSON" ] || printf '\n "art_slots": %s,' "$ART_SLOTS_JSON")" \
-            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")$([ "$BROWSING_OFFERED_PLAN" = 0 ] || printf '\n "browsing_offered": true,')$([ -z "$GROUP_PRESET_PLAN" ] || printf '\n "group_preset": "%s",' "$GROUP_PRESET_PLAN")$([ -z "$OWN_WINDOW_PLAN" ] || printf '\n "own_window": %s,' "$OWN_WINDOW_PLAN")$([ -z "$STATUS_FAULT_PLAN" ] || printf '\n "status_fault": "%s",' "$STATUS_FAULT_PLAN")" \
+            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")$([ "$BROWSING_OFFERED_PLAN" = 0 ] || printf '\n "browsing_offered": true,')$([ -z "$GROUP_PRESET_PLAN" ] || printf '\n "group_preset": "%s",' "$GROUP_PRESET_PLAN")$([ -z "$ROWS_COLUMNS_PLAN" ] || printf '\n "rows_columns": %s,' "$ROWS_COLUMNS_PLAN")$([ -z "$OWN_WINDOW_PLAN" ] || printf '\n "own_window": %s,' "$OWN_WINDOW_PLAN")$([ -z "$STATUS_FAULT_PLAN" ] || printf '\n "status_fault": "%s",' "$STATUS_FAULT_PLAN")" \
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
     if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"} ${DECORATOR[@]+"${DECORATOR[@]}"} \
-        ${STATUS_PROVIDER[@]+"${STATUS_PROVIDER[@]}"} ${FIELDS_PROVIDER[@]+"${FIELDS_PROVIDER[@]}"}; then
+        ${STATUS_PROVIDER[@]+"${STATUS_PROVIDER[@]}"} ${FIELDS_PROVIDER[@]+"${FIELDS_PROVIDER[@]}"} \
+        ${FAKE_SOURCE_PROVIDER[@]+"${FAKE_SOURCE_PROVIDER[@]}"}; then
         sandbox wait "$name" --timeout "$((WAIT_SECONDS + EDITS_TRIAL * EDITS_WAIT_SECONDS + LAUNCH_EXTRA_WAIT))" \
             ${WAIT_ARGS[@]+"${WAIT_ARGS[@]}"} || status=$?
     else
@@ -1318,8 +1495,9 @@ run_launch() {
     sandbox manifest-diff "$name"
     check=$?
     [ "$status" != 0 ] || status="$check"
-    # What wait can't judge in a launch that quits with work out: see quit-check.
-    if [ "$QUIT_CHECK" = 1 ] && [ "$status" = 0 ]; then
+    # What wait can't judge in a launch that quits with work out: see quit-check. A launch wait let end early (--crash-ok)
+    # has its crash report in crashed.txt already, and no quit to check.
+    if [ "$QUIT_CHECK" = 1 ] && [ "$status" = 0 ] && [ ! -f "$OUTS/$name/crashed.txt" ]; then
         sandbox quit-check "$name"
         status=$?
     fi
@@ -1368,13 +1546,18 @@ run_launch() {
         say "component=$(launch_component)"
         say "census=${census%%[ :]*}"
         say "mounts=$mounts"
-        [ "$QUIT_CHECK" = 0 ] || say "quit=clean"
+        if [ -f "$OUTS/$name/crashed.txt" ]; then
+            say "crashed=1"
+            [ "$QUIT_CHECK" = 0 ] || say "quit=crashed"
+        else
+            [ "$QUIT_CHECK" = 0 ] || say "quit=clean"
+        fi
     } > "$OUTS/$name/measure.done" || fail_exit "can't write measure.done: $name"
     case "$stat_ms" in
         [0-9]*) stat_text="$stat_ms ms" ;;
         *) stat_text="$stat_ms" ;;
     esac
-    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_text, prefs $prefs, manifest $manifest, census ${census%%[ :]*}$([ "$bookmarks" = 0 ] && say ", volume cut")$([ "$mounts" = same ] || printf ', mounts=%s' "$mounts")"
+    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok$([ ! -f "$OUTS/$name/crashed.txt" ] || say ", ended early as --crash-ok allows"), $elapsed s, load $load, mount stat $stat_text, prefs $prefs, manifest $manifest, census ${census%%[ :]*}$([ "$bookmarks" = 0 ] && say ", volume cut")$([ "$mounts" = same ] || printf ', mounts=%s' "$mounts")"
     [ "${census%%[ :]*}" = untouched ] || say "  census: $census"
 }
 
@@ -1428,13 +1611,20 @@ set_run_owner() {
 # --group-pattern had (P9-5), the 10k and 50k fixtures' layout files under the invariant's B; one --sort had (P9-7), the
 # fixtures sorted and undone, and with --bound bound-pair's layout, with --quit the scratch playlist till its second launch;
 # one --shell-trial had (P9-9), JL Shell and the trial's files, and maybe the shell's layout; one --status had (S6), its layout
-# and the settings its glass step tried; one --fields had (P9S-F), the 10k and 50k fixtures' layout files under its header.
+# and the settings its glass step tried; one --fields had (P9S-F), the 10k and 50k fixtures' layout files under its header; one
+# --search had (U1-0), the metadb row of the location its tag-edit check hints. One --search-host had (U1-4) holds nothing
+# of its own, but is the label's all the same; one --search-flow had (U2-1), its layout and the playlists its Shows made,
+# and after its shell launch (U3-1 P3) JL Shell, as one --search-stream had (U3-2) but the shell; one --kinds had (A2a), its layout; one --fileinfo had (B1), its layout;
+# one --tag-edit had (S47), its metadb rows of the launch's files; one --tag-links had (S48), those and its layout.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
-        *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields) return 0 ;;
+        *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields|*.search|*.search.spent|*.search_host) return 0 ;;
+        *.search_flow|*.search_flow_off|*.search_flow_split|*.search_flow_splitlocal|*.search_flow_shell) return 0 ;;
+        *.search_flow_instant|*.search_flow_plain|*.search_stream) return 0 ;;
+        *.kinds|*.kinds_search|*.fileinfo|*.tag_edit|*.tag_links) return 0 ;;
     esac
     return 1
 }
@@ -2326,23 +2516,24 @@ router_attempt() {
     ART_EXPECT=any
     STYLE_PIN_JSON='{"jl.browsing.enabled": 1}'
     TRIALS_JSON="{\"kind\": \"router\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
-    TRIALS_TEXT="router: ensure, show, forks through the lock, undo, Option+Return's Show in a panel, the Finder step, the queue verbs, mode 0, cleanup"
+    TRIALS_TEXT="router: ensure, show, forks through the lock, undo, Option+Return with no Browser panel in view, the Finder step, the queue verbs, mode 0, cleanup"
     run_launch "$LABEL.router.r1.app" router 1 app
 }
 
-# W15: the second launch, on its own fresh copy with role-pair.txt and the 10k fixture active, Browsing pinned on. Its role
+# W15: the second launch, on its own fresh copy with role-trio.txt and the 10k fixture active, Browsing pinned on. Its role
 # panels make Browser and Now Playing at their open, and the trial's steps go through them (the plan's "panels": 1): Return
-# and Space in the Browser panel, Cmd+Z in both, Q by handle. Nothing starts playback.
+# and Space in the Browser panel, Cmd+Z in both, Q by handle; then Option+Return in the plain panel, the Browser panel in
+# view (S21). Nothing starts playback.
 router_panels_attempt() {
     local index
     reset_run || return $?
     index="$(target_index 10k)"
-    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/role-pair.txt" --active "${index:-0}" || return $?
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/role-trio.txt" --active "${index:-0}" || return $?
     set_run_owner "$LABEL.router"
     ART_EXPECT=any
     STYLE_PIN_JSON='{"jl.browsing.enabled": 1}'
     TRIALS_JSON="{\"kind\": \"router\", \"panels\": 1, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
-    TRIALS_TEXT="router with role-pair.txt: the panels' playlists, Return and Space in the Browser panel, Cmd+Z in both panels, Q by handle, cleanup"
+    TRIALS_TEXT="router with role-trio.txt: the panels' playlists, Return and Space in the Browser panel, Cmd+Z in both panels, Q by handle, Option+Return's Show in the plain panel, Backspace there and in the Browser panel, a drop each way between them, cleanup"
     run_launch "$LABEL.router.r2.app" router 2 app
 }
 
@@ -2374,7 +2565,7 @@ run_router() {
     if launch_done "$LABEL.router.r2.app"; then
         say "Launch 2: nothing to run."
     else
-        say "Launch 2 on a fresh run copy with role-pair.txt, the 10k fixture active and Browsing pinned on. Estimate: about 2 min, not measured yet."
+        say "Launch 2 on a fresh run copy with role-trio.txt, the 10k fixture active and Browsing pinned on. Estimate: about 2 min, not measured yet."
         with_retry router_panels_attempt
     fi
     run_report
@@ -2388,7 +2579,7 @@ run_router() {
     router_launch_verdict "$LABEL.router.r2.app"
     panels="$ROUTER_VERDICT"
     say "Router: $verdict"
-    say "Router with role-pair.txt: $panels"
+    say "Router with role-trio.txt: $panels"
     [ "${verdict%%:*}" = pass ] && [ "${panels%%:*}" = pass ] ||
         fail_exit "a check of the router trial failed. See the report's \"Router\"."
 }
@@ -2498,7 +2689,7 @@ browser_attempt() {
     ART_EXPECT=any
     STYLE_PIN_JSON='{"jl.browsing.enabled": 1}'
     TRIALS_JSON="{\"kind\": \"edits\", \"label\": \"browser\", \"anchor\": \"top\", \"visit\": \"edits\", \"expect\": \"any\", \"expect_art\": \"any\", \"browser\": 1, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}, {\"kind\": \"flick\", \"label\": \"browser-200k\", \"anchor\": \"top\", \"visit\": \"flick\", \"expect\": \"any\", \"expect_art\": \"any\", \"browser\": 1, \"steps\": 40, \"step_ms\": 16, \"step_points\": 400}, {\"kind\": \"browser\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
-    TRIALS_TEXT="browser with roles-browser.txt: Shows cold 50k, 10k, same count, 50k, 200k; the flick on the 200k Browser; the fork at 200k, cleanup"
+    TRIALS_TEXT="browser with roles-browser.txt: Shows cold 50k, 10k, same count (its undo and redo), 50k, 200k; the flick on the 200k Browser; the fork at 200k, cleanup"
     # Five Shows at their 60 s timeouts, the flick's and the fork's, beyond a launch's usual wait.
     LAUNCH_EXTRA_WAIT=480
     run_launch "$LABEL.browser.r$rep.app" browser "$rep" app
@@ -2808,6 +2999,8 @@ run_browsing_hidden() {
     verdict="$("$REPORT" --browsing-hidden-verdict "$latest")" || fail_exit "the report couldn't read $latest"
     say "Browsing hidden ($BROWSING_HIDDEN): $verdict"
     [ "$BROWSING_HIDDEN" != offered-new ] || say "offered-new is the negative control: its verdict must fail."
+    [ "$BROWSING_HIDDEN" != new ] ||
+        say "In a build that offers Browsing (2.1 on), new reads the switch: a negative control too, whose verdict must fail."
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the browsing_hidden trial failed. See the report's \"Browsing hidden\"."
 }
 
@@ -2823,7 +3016,7 @@ prefs_attempt() {
     ART_EXPECT=any
     STYLE_PIN_JSON=""
     TRIALS_JSON='{"kind": "prefs", "drive": true}'
-    TRIALS_TEXT="prefs: both pages opened, the header field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
+    TRIALS_TEXT="prefs: the four pages opened, the header field and the library sort field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
     run_launch "$LABEL.prefs.r1.app" prefs 1 app
 }
 
@@ -3051,6 +3244,695 @@ run_fields() {
     say "Fields refresh: $verdict"
     say "The numbers: the report's \"Fields refresh\" section, $OUTS/$LABEL.report.md"
     [ "$code" = 0 ] || fail_exit "a check of the fields trial failed. See the report's \"Fields refresh\"."
+}
+
+# ---------------------------------------------------------------------------------- search flow
+
+# U2-1 (docs/design/2026-11-17-unified-search.md, U2): one launch on a fresh copy, owned at once, with a jl_search layout,
+# the 10k fixture active (the picks come from it), the own engine pinned and Browsing pinned as asked, and a quit-check.
+# $1 the row, $2 the layout file, $3 jl.browsing.enabled, $4 "shell" for the shell launch (U3-1 P3): JL Shell added to
+# the run copy, Browsing on in its store too (K6: the shell reads it there, not the probe's pin), and the trial's one pick;
+# "plain" for the launch of a plain panel's links (S43, K6), said in the trial's plan; or "splitlocal" for the split launch (U3-1 P6): search_split_local pinned 1,
+# in the overlay and the trial's plan; or "instant" for the Instant launch (S43): search_mode pinned 1 in the overlay, and
+# "instant" in the trial's plan.
+search_flow_attempt() {
+    local row="$1" layout="$2" browsing="$3" shell="${4:-}" index result
+    reset_run || return $?
+    index="$(target_index 10k)"
+    # Browsing off is U2's first use (U2-2, D497): the switch absent and unpinned, the old key seeded at 1 (it never
+    # counts), so the prompt's [Turn On Browsing] writes the real store. The base has no role playlists; the trial's
+    # turn_on step checks that rather than a clean-up.
+    if [ "$shell" = shell ]; then
+        sandbox prepare-run --add-component foo_jl_shell --layout "$SCRIPT_DIR/layouts/$layout" --active "${index:-0}" \
+            --seed-browsing 1 || return $?
+    elif [ "$browsing" = 1 ]; then
+        sandbox prepare-run --layout "$SCRIPT_DIR/layouts/$layout" --active "${index:-0}" || return $?
+    else
+        sandbox prepare-run --layout "$SCRIPT_DIR/layouts/$layout" --active "${index:-0}" --seed-legacy-browsing 1 ||
+            return $?
+    fi
+    set_run_owner "$LABEL.$row"
+    ART_EXPECT=any
+    if [ "$shell" = splitlocal ]; then
+        STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": 1, \"search_split_local\": 1}"
+    elif [ "$shell" = instant ]; then
+        STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": 1, \"search_mode\": 1}"
+    elif [ "$browsing" = 1 ]; then
+        STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": 1}"
+    else
+        STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": null}"
+    fi
+    QUIT_CHECK=1
+    TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}}"
+    if [ "$shell" = shell ]; then
+        TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"shell\": 1}"
+        TRIALS_TEXT="search_flow with $layout, JL Shell added, Browsing on: one pick typed at 80 ms a key, its sections and a PNG, links from the shell's Playlist page"
+    elif [ "$shell" = plain ]; then
+        TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"plain\": 1}"
+        TRIALS_TEXT="search_flow with $layout, Browsing on, a plain panel on the 10k fixture: its artist links, headings, a drag, a double-click, a key during the resolve, Rows' Album column and a track just added, in List and Rows"
+    elif [ "$shell" = splitlocal ]; then
+        TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"split_local\": 1}"
+        TRIALS_TEXT="search_flow with $layout, Browsing on, Local split: 8 picks typed at 80 ms a key, Library and Elsewhere against a reference index split by Local's rule, each one's Show all, the strip's menu, a navigation to an album"
+    elif [ "$shell" = instant ]; then
+        TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"instant\": 1}"
+        TRIALS_TEXT="search_flow with $layout, Browsing on, the search mode Instant: a text fills the Browser 300 ms after its last key, then an edit and back, Return, Backspace, Down, Esc, a text over the ceiling, three near it, an input method's text and a click in the Browser"
+    elif [ "$browsing" = 1 ]; then
+        TRIALS_TEXT="search_flow with $layout, Browsing on: 8 picks typed at 80 ms a key against a reference index, 14 Shows (the 10k pair alternating, then 50k and the largest), Cmd+Z, Backspace in the Browser, its artist and album links, an empty Return, Return in the Browser, a drag"
+    else
+        TRIALS_TEXT="search_flow with $layout, Browsing off (the switch absent and unpinned, the old key at 1): 8 picks typed at 80 ms a key against a reference index, Return and the prompt, [Turn On Browsing] and its Show, then Return in the Browser"
+    fi
+    run_launch "$LABEL.$row.r1.app" "$row" 1 app
+    result=$?
+    STYLE_PIN_JSON=""
+    return "$result"
+}
+
+search_flow_on() { search_flow_attempt search_flow search-browser.txt 1; }
+search_flow_off() { search_flow_attempt search_flow_off search-browser.txt 0; }
+search_flow_split() { search_flow_attempt search_flow_split search-split.txt 1; }
+search_flow_splitlocal() { search_flow_attempt search_flow_splitlocal search-browser.txt 1 splitlocal; }
+search_flow_shell() { search_flow_attempt search_flow_shell search-shell.txt 1 shell; }
+search_flow_instant() { search_flow_attempt search_flow_instant search-browser.txt 1 instant; }
+search_flow_plain() { search_flow_attempt search_flow_plain search-plain.txt 1 plain; }
+
+# The search flow's launches; --rows names some of them.
+SEARCH_FLOW_ROWS="search_flow search_flow_off search_flow_split search_flow_splitlocal search_flow_instant search_flow_plain search_flow_shell"
+
+run_search_flow() {
+    local verdict latest code row rows="$SEARCH_FLOW_ROWS" failed=0
+    [ -z "$ROWS_FILTER" ] || rows="$(tr ',' ' ' <<< "$ROWS_FILTER")"
+    preflight
+    LAUNCHES_LEFT="$(wc -w <<< "$rows" | tr -d ' ')"
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "The search flow run: $([ "$LAUNCHES_LEFT" = 7 ] && say seven || say "$LAUNCHES_LEFT") launches, each on a fresh run copy with the 10k fixture active and the own engine pinned. Estimate: about 15 min, not measured yet."
+    for row in $rows; do
+        if launch_done "$LABEL.$row.r1.app"; then
+            say "$row: nothing to run."
+            continue
+        fi
+        case "$row" in
+            search_flow) with_retry search_flow_on ;;
+            search_flow_off) with_retry search_flow_off ;;
+            search_flow_split) with_retry search_flow_split ;;
+            search_flow_splitlocal) with_retry search_flow_splitlocal ;;
+            search_flow_instant) with_retry search_flow_instant ;;
+            search_flow_plain) with_retry search_flow_plain ;;
+            search_flow_shell) with_retry search_flow_shell ;;
+        esac
+    done
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --search-flow-verdict $OUTS/$LABEL.<search_flow|search_flow_off|search_flow_split|search_flow_splitlocal|search_flow_instant|search_flow_plain|search_flow_shell>.r1.app.a<n>"
+        return 0
+    fi
+    : > "$OUTS/$LABEL.search_flow.md"
+    for row in $rows; do
+        latest="$(roles_latest "$LABEL.$row.r1.app")"
+        [ -n "$latest" ] || fail_exit "no finished $row launch for $LABEL"
+        verdict="$("$REPORT" --search-flow-verdict "$latest")"
+        code=$?
+        [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $latest"
+        say "Search flow, $row: $verdict"
+        "$REPORT" --search-flow-report "$latest" >> "$OUTS/$LABEL.search_flow.md"
+        [ "$code" = 0 ] || failed=1
+    done
+    say "The numbers: $OUTS/$LABEL.search_flow.md"
+    [ "$failed" = 0 ] || fail_exit "a check of the search flow trial failed. See the verdicts above."
+}
+
+# ---------------------------------------------------------------------------------- search stream
+
+# U3-2 (docs/design/2026-11-17-unified-search.md): one launch on a fresh copy, owned at once, with search-browser.txt, the
+# 10k fixture active (the picks and the fakes' tracks come from it), Browsing, the own engine and Preview pinned, the fake
+# sources of the stream spec registered, and a quit-check.
+search_stream_attempt() {
+    local index result
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/search-browser.txt" --active "${index:-0}" || return $?
+    set_run_owner "$LABEL.search_stream"
+    ART_EXPECT=any
+    STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": 1, \"search_mode\": 0}"
+    QUIT_CHECK=1
+    FAKE_SOURCE_PROVIDER=(--fake-source stream)
+    TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"stream\": 1}"
+    TRIALS_TEXT="search_flow with search-browser.txt, Browsing on, the three fake sources of the stream spec: texts typed at 80 ms a key while pages come every 50, 200 and 1000 ms, a cancel mid-stream, an error after a page, a source ended part-filled after and before a later one's first page, Return with an Enter-only source"
+    run_launch "$LABEL.search_stream.r1.app" search_stream 1 app
+    result=$?
+    FAKE_SOURCE_PROVIDER=()
+    STYLE_PIN_JSON=""
+    return "$result"
+}
+
+run_search_stream() {
+    local verdict latest code
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.search_stream.r1.app"; then
+        say "Nothing to run."
+    else
+        say "The search stream run: one launch on a fresh run copy with the 10k fixture active, the own engine pinned and the probe's streaming fake sources. Estimate: about 2 min."
+        with_retry search_stream_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --search-stream-verdict $OUTS/$LABEL.search_stream.r1.app.a<n>"
+        return 0
+    fi
+    latest="$(roles_latest "$LABEL.search_stream.r1.app")"
+    [ -n "$latest" ] || fail_exit "no finished search_stream launch for $LABEL"
+    verdict="$("$REPORT" --search-stream-verdict "$latest")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $latest"
+    say "Search stream: $verdict"
+    "$REPORT" --search-stream-report "$latest" > "$OUTS/$LABEL.search_stream.md"
+    [ "$?" = "$code" ] || fail_exit "the numbers couldn't be written to $OUTS/$LABEL.search_stream.md"
+    say "The numbers: $OUTS/$LABEL.search_stream.md"
+    [ "$code" = 0 ] || fail_exit "a check of the search stream trial failed. See the verdict above."
+}
+
+# ---------------------------------------------------------------------------------- kinds
+
+# A2a (docs/design/2026-12-18-display-profiles-and-file-info.md, A.9): one launch on a fresh copy, owned at once, with a
+# quit-check. $1 the row: kinds (kinds-pair.txt, the main variant, whose steps make each playlist active) or kinds_search
+# (kinds-search.txt, Browsing and search_display_style pinned 1, base's active playlist named the Browser by the owner key).
+kinds_attempt() {
+    local row="$1" index owner result
+    reset_run || return $?
+    index="$(target_index 10k)"
+    if [ "$row" = kinds ]; then
+        sandbox prepare-run --layout "$SCRIPT_DIR/layouts/kinds-pair.txt" --active "${index:-0}" || return $?
+        STYLE_PIN_JSON=""
+        TRIALS_JSON="{\"kind\": \"kinds\", \"variant\": \"main\", \"f10k\": {$(target_fields 10k)}}"
+        TRIALS_TEXT="kinds with kinds-pair.txt, Browsing off: K1-K8 on scratch playlists A, B and C, the marks and K5's menu writes in the overlay"
+    else
+        # The Browser is the playlist the host goes back to at launch (D46), seeded as the active one too, so the first
+        # draws are on it: the 10k fixture seeded with --active isn't active by then (a2akinds1).
+        index="$(base_active_index)"
+        owner="$(index_guid "$index")"
+        [ -n "$owner" ] || [ "$DRY_RUN" = 1 ] || { say "no playlist active in base to make the Browser (core.activePlaylistIndex '$index')"; return 1; }
+        sandbox prepare-run --layout "$SCRIPT_DIR/layouts/kinds-search.txt" --active "${index:-0}" || return $?
+        STYLE_PIN_JSON="{\"jl.browsing.enabled\": 1, \"search_display_style\": 1}"
+        TRIALS_JSON="{\"kind\": \"kinds\", \"variant\": \"search\", \"f10k\": {$(target_fields 10k)}, \"browser_owner\": \"${owner:-00000000-0000-0000-0000-000000000000}\"}"
+        TRIALS_TEXT="kinds with kinds-search.txt, Browsing and search_display_style pinned 1, base's active playlist the Browser by the owner key: K11, K9, K10"
+    fi
+    set_run_owner "$LABEL.$row"
+    ART_EXPECT=any
+    QUIT_CHECK=1
+    run_launch "$LABEL.$row.r1.app" "$row" 1 app
+    result=$?
+    STYLE_PIN_JSON=""
+    return "$result"
+}
+
+kinds_main() { kinds_attempt kinds; }
+kinds_search() { kinds_attempt kinds_search; }
+
+run_kinds() {
+    local verdict main search code row
+    preflight
+    LAUNCHES_LEFT=2
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "The kinds run: two launches, each on a fresh run copy, the search one with base's active playlist the Browser. Estimate: about 4 min, not measured yet."
+    for row in kinds kinds_search; do
+        if launch_done "$LABEL.$row.r1.app"; then
+            say "$row: nothing to run."
+            continue
+        fi
+        case "$row" in
+            kinds) with_retry kinds_main ;;
+            kinds_search) with_retry kinds_search ;;
+        esac
+    done
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --kinds-verdict $OUTS/$LABEL.kinds.r1.app.a<n> $OUTS/$LABEL.kinds_search.r1.app.a<n>"
+        return 0
+    fi
+    main="$(roles_latest "$LABEL.kinds.r1.app")"
+    search="$(roles_latest "$LABEL.kinds_search.r1.app")"
+    [ -n "$main" ] && [ -n "$search" ] || fail_exit "no finished pair of kinds launches for $LABEL"
+    verdict="$("$REPORT" --kinds-verdict "$main" "$search")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $main and $search"
+    say "Kinds: $verdict"
+    say "The numbers: the report's \"Kinds\" section, $OUTS/$LABEL.report.md"
+    [ "$code" = 0 ] || fail_exit "a check of the kinds trial failed. See the report's \"Kinds\"."
+}
+
+# ---------------------------------------------------------------------------------- fileinfo
+
+# B1 (docs/design/2026-12-18-display-profiles-and-file-info.md, B.5): one launch on a fresh copy, owned at once, with a
+# quit-check: fileinfo-pair.txt, the 10k fixture seeded active (the trial makes it active itself: seeded, it isn't by the
+# first draw, D46).
+fileinfo_attempt() {
+    local index result
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/fileinfo-pair.txt" --active "${index:-0}" || return $?
+    STYLE_PIN_JSON=""
+    TRIALS_JSON="{\"kind\": \"fileinfo\", \"f10k\": {$(target_fields 10k)}}"
+    TRIALS_TEXT="fileinfo with fileinfo-pair.txt, Browsing off: the 10k fixture's selection and focus step by step, then put back"
+    set_run_owner "$LABEL.fileinfo"
+    ART_EXPECT=any
+    QUIT_CHECK=1
+    run_launch "$LABEL.fileinfo.r1.app" fileinfo 1 app
+    result=$?
+    return "$result"
+}
+
+run_fileinfo() {
+    local verdict folder code
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "The File Info run: one launch on a fresh run copy. Estimate: about 2 min, not measured yet."
+    if launch_done "$LABEL.fileinfo.r1.app"; then
+        say "fileinfo: nothing to run."
+    else
+        with_retry fileinfo_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --fileinfo-verdict $OUTS/$LABEL.fileinfo.r1.app.a<n>"
+        return 0
+    fi
+    folder="$(roles_latest "$LABEL.fileinfo.r1.app")"
+    [ -n "$folder" ] || fail_exit "no finished fileinfo launch for $LABEL"
+    verdict="$("$REPORT" --fileinfo-verdict "$folder")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $folder"
+    say "File Info: $verdict"
+    say "The numbers: the report's \"File Info\" section, $OUTS/$LABEL.report.md"
+    [ "$code" = 0 ] || fail_exit "a check of the File Info trial failed. See the report's \"File Info\"."
+}
+
+# ---------------------------------------------------------------------------------- tag editing
+
+# S47: the fixture under the probe root, made once and never written after.
+tag_fixture() {
+    local made
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  python3 -I $SCRIPT_DIR/fixtures/make_tag_fixture.py --root $ROOT"
+        return 0
+    fi
+    made="$(python3 -I "$SCRIPT_DIR/fixtures/make_tag_fixture.py" --root "$ROOT")" || die "the tag fixture couldn't be made under $ROOT/fixtures"
+    [ "$made" = "$ROOT/fixtures/tag-edit" ] || die "the tag fixture isn't where it should be: $made"
+}
+
+# The launch's own copies in its out folder, and the trial over them, as the generator prints it.
+tag_edit_copies() {
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  python3 -I $SCRIPT_DIR/fixtures/make_tag_fixture.py --root $ROOT --launch $OUTS/$1"
+        return 0
+    fi
+    TRIALS_JSON="$(python3 -I "$SCRIPT_DIR/fixtures/make_tag_fixture.py" --root "$ROOT" --launch "$OUTS/$1")" ||
+        fail_exit "the launch's copies of the tag fixture couldn't be made: $1"
+}
+
+# One launch on a fresh copy, owned at once, with no volume bookmarks (NO_VOLUME, which check_volume_cut holds it to), the
+# 10k fixture active, the probe's field provider registered, and a quit-check.
+tag_edit_attempt() {
+    local index result
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" --no-volume-bookmarks || return $?
+    set_run_owner "$LABEL.tag_edit"
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    QUIT_CHECK=1
+    FIELDS_PROVIDER=(--fields)
+    TRIALS_JSON=""
+    TRIALS_TEXT="tag_edit: in-place edits in List and Rows and writes asked of the writer itself, each on a generated file of its own"
+    run_launch "$LABEL.tag_edit.r1.app" tag_edit 1 app
+    result=$?
+    FIELDS_PROVIDER=()
+    return "$result"
+}
+
+run_tag_edit() {
+    local verdict folder code
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "The tag editing run: one launch on a fresh run copy with no volume bookmarks. Estimate: about 4 min, not measured yet."
+    if launch_done "$LABEL.tag_edit.r1.app"; then
+        say "tag_edit: nothing to run."
+    else
+        tag_fixture
+        with_retry tag_edit_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --tag-edit-verdict $OUTS/$LABEL.tag_edit.r1.app.a<n>"
+        return 0
+    fi
+    folder="$(roles_latest "$LABEL.tag_edit.r1.app")"
+    [ -n "$folder" ] || fail_exit "no finished tag_edit launch for $LABEL"
+    verdict="$("$REPORT" --tag-edit-verdict "$folder")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $folder"
+    say "Tag editing: $verdict"
+    say "The cases: the report's \"Tag editing\" section, $OUTS/$LABEL.report.md"
+    [ "$code" = 0 ] || fail_exit "a check of the tag editing trial failed. See the report's \"Tag editing\"."
+}
+
+# ---------------------------------------------------------------------------------- tag links
+
+# S48: the launch's own files in its out folder, and the trial over them, as the generator prints it.
+tag_links_files() {
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  python3 -I $SCRIPT_DIR/fixtures/make_link_fixture.py --root $ROOT --launch $OUTS/$1"
+        return 0
+    fi
+    TRIALS_JSON="$(python3 -I "$SCRIPT_DIR/fixtures/make_link_fixture.py" --root "$ROOT" --launch "$OUTS/$1")" ||
+        fail_exit "the launch's files for the tag links couldn't be made: $1"
+}
+
+# One launch on a fresh copy, owned at once, with no volume bookmarks (NO_VOLUME, which check_volume_cut holds it to), the
+# search element above a plain panel, Browsing on, the own engine, the 10k fixture active, and a quit-check.
+tag_links_attempt() {
+    local index
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/search-plain.txt" --active "${index:-0}" --no-volume-bookmarks || return $?
+    set_run_owner "$LABEL.tag_links"
+    ART_EXPECT=any
+    STYLE_PIN_JSON='{"search_engine": 1, "jl.browsing.enabled": 1, "search_mode": 0}'
+    QUIT_CHECK=1
+    TRIALS_JSON=""
+    TRIALS_TEXT="tag_links: bpm: typed right after the launch, Local's table on the whole library, both engines, and the links on generated files"
+    run_launch "$LABEL.tag_links.r1.app" tag_links 1 app
+}
+
+run_tag_links() {
+    local verdict folder code
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "The tag links run: one launch on a fresh run copy with no volume bookmarks. Estimate: about 3 min, not measured yet."
+    if launch_done "$LABEL.tag_links.r1.app"; then
+        say "tag_links: nothing to run."
+    else
+        with_retry tag_links_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --tag-links-verdict $OUTS/$LABEL.tag_links.r1.app.a<n>"
+        return 0
+    fi
+    folder="$(roles_latest "$LABEL.tag_links.r1.app")"
+    [ -n "$folder" ] || fail_exit "no finished tag_links launch for $LABEL"
+    verdict="$("$REPORT" --tag-links-verdict "$folder")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $folder"
+    say "Tag links: $verdict"
+    say "The numbers: the report's \"Tag links\" section, $OUTS/$LABEL.report.md"
+    [ "$code" = 0 ] || fail_exit "a check of the tag links trial failed. See the report's \"Tag links\"."
+}
+
+# ---------------------------------------------------------------------------------- search host
+
+# The engine --search-host pins: its name (own unless --engine core) and its search_engine value (1 own, 0 core).
+search_host_engine() { printf '%s' "${SEARCH_HOST_ENGINE:-own}"; }
+search_host_engine_value() { if [ "$(search_host_engine)" = core ]; then printf 0; else printf 1; fi; }
+
+# U1-4 (docs/design/2026-11-17-unified-search.md, section 6): one launch on a fresh copy, owned at once, with the 10k fixture
+# active (the picks come from it), the engine pinned (U3-1 P0: in the config overlay and in the trial's plan, which the
+# trial echoes as engine_pinned) and the probe's fake sources registered, and a quit-check.
+search_host_attempt() {
+    local index result engine
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    set_run_owner "$LABEL.search_host"
+    ART_EXPECT=any
+    engine="$(search_host_engine_value)"
+    QUIT_CHECK=1
+    FAKE_SOURCE_PROVIDER=(--fake-source 1)
+    if [ "$SEARCH_HOST_SPLIT" = 1 ]; then
+        STYLE_PIN_JSON="{\"search_engine\": $engine, \"search_split_local\": 1}"
+        TRIALS_JSON="{\"kind\": \"search_host\", \"engine\": $engine, \"split_local\": 1, \"f10k\": {$(target_fields 10k)}}"
+        TRIALS_TEXT="search_host: one host session over Local ($(search_host_engine) engine, split into Library and Elsewhere) and the three fake sources; Local's corpus, the search trial's 12 picks typed through the host at 80 ms a key, a storm of 300 keys 2 ms apart, a flood of 500 pages, a hang to the 15 s deadline, a C++ and an Objective-C throw"
+    else
+        STYLE_PIN_JSON="{\"search_engine\": $engine}"
+        TRIALS_JSON="{\"kind\": \"search_host\", \"engine\": $engine, \"f10k\": {$(target_fields 10k)}}"
+        TRIALS_TEXT="search_host: one host session over Local ($(search_host_engine) engine) and the three fake sources; Local's corpus, the search trial's 12 picks typed through the host at 80 ms a key, a storm of 300 keys 2 ms apart, a flood of 500 pages, a hang to the 15 s deadline, a C++ and an Objective-C throw"
+    fi
+    run_launch "$LABEL.search_host.r1.app" search_host 1 app
+    result=$?
+    FAKE_SOURCE_PROVIDER=()
+    STYLE_PIN_JSON=""
+    return "$result"
+}
+
+run_search_host() {
+    local verdict latest code
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.search_host.r1.app"; then
+        say "Nothing to run."
+    else
+        say "The search host run: one launch on a fresh run copy with the 10k fixture active, the $(search_host_engine) engine pinned$([ "$SEARCH_HOST_SPLIT" = 1 ] && printf ', Local split') and the probe's fake sources. Estimate: about 3 min, not measured yet."
+        with_retry search_host_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --search-host-verdict $OUTS/$LABEL.search_host.r1.app.a<n>"
+        return 0
+    fi
+    latest="$(roles_latest "$LABEL.search_host.r1.app")"
+    [ -n "$latest" ] || fail_exit "no finished search_host launch for $LABEL"
+    verdict="$("$REPORT" --search-host-verdict "$latest")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $latest"
+    say "Search host: $verdict"
+    "$REPORT" --search-host-report "$latest" > "$OUTS/$LABEL.search_host.md"
+    say "The numbers: $OUTS/$LABEL.search_host.md"
+    [ "$code" = 0 ] || fail_exit "a check of the search host trial failed. See the verdict above."
+}
+
+# ---------------------------------------------------------------------------------- search
+
+# U1-0 (docs/design/2026-11-17-unified-search.md, section 6): a search launch's plan, os or app its cold. The trial reads both
+# fixtures; the 10k one is active.
+search_trials() {
+    local cold="$1" first=full
+    [ "$cold" != app ] || first=narrowing
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    QUIT_CHECK=1
+    TRIALS_JSON="{\"kind\": \"search\", \"cold\": \"$cold\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
+    TRIALS_TEXT="search, $cold-cold: the census and Shape U's snapshot, Shape U's index built on main in one go and in slices of 4096 a run-loop turn, a first search on each, the fixtures' custom and playlist indexes, the library's, every playlist's and plan B, flag_sort, 12 picks typed at 80 ms a key (full and narrowing, $first first), the fixed queries, the bare word, quoting, a tag edit, aborts"
+}
+
+search_launch() {
+    local phase="$1" index
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    search_trials "$phase"
+    run_launch "$LABEL.search.r1.$phase" search 1 "$phase"
+}
+
+# The copy's first launch, quiet: the host's own first-launch work (its saves, the layout it writes) lands here, not in a
+# timed one.
+search_prime() {
+    local index
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    QUIT_CHECK=0
+    TRIALS_JSON='{"kind": "quiet"}'
+    TRIALS_TEXT="quiet: the copy's first launch, nothing timed"
+    run_launch "$LABEL.search.r1.prime" search 1 prime || return $?
+    set_run_owner "$LABEL.search.primed"
+}
+
+# As run_cold_hit: a primed copy, a fresh clone of it for the OS-cold launch, the app-cold one on that clone. An OS-cold
+# launch may hint its locations however it ends, so the copy is barred (.search.spent) before it starts, and one that
+# didn't finish has its retry start from a fresh copy and prime again.
+search_attempt() {
+    local tag="$LABEL.search.r1" status
+    if ! launch_done "$tag.os" || [ "$(run_owner)" != "$LABEL.search" ]; then
+        if [ "$(run_owner)" != "$LABEL.search.primed" ]; then
+            search_prime || return $?
+        fi
+        sandbox reclone || return $?
+        set_run_owner "$LABEL.search.spent"
+        search_launch os
+        status=$?
+        [ "$status" = 0 ] || return "$status"
+        set_run_owner "$LABEL.search"
+    fi
+    search_launch app
+}
+
+# The run's last launch, on the search launches' copy: whether a custom index made on main takes its tracks off main
+# (add_tracks on a worker, 4096 at a time). On the Mac core 2.26 create_index bugchecks off main; a crash here is the
+# answer this launch is for, so wait takes --crash-ok, and the launch is neither retried nor the run failed for it.
+search_offmain_launch() {
+    local index status=0
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    QUIT_CHECK=1
+    TRIALS_JSON='{"kind": "search_offmain"}'
+    TRIALS_TEXT="search_offmain: create_index over no tracks on main, add_tracks off main 4096 tracks a step, one search off main, the release on main; a crash is its answer, never retried"
+    WAIT_ARGS=(--crash-ok)
+    run_launch "$LABEL.search.r1.offmain" search 1 offmain || status=$?
+    WAIT_ARGS=()
+    return "$status"
+}
+
+# The off-main launch's latest attempt folder, by number, or nothing.
+search_offmain_folder() {
+    local dir n best=0 found=""
+    for dir in "$OUTS/$LABEL.search.r1.offmain".a*/; do
+        [ -d "$dir" ] || continue
+        n="${dir%/}"
+        n="${n##*.a}"
+        case "$n" in ""|*[!0-9]*) continue ;; esac
+        [ "$n" -gt "$best" ] || continue
+        best="$n"
+        found="${dir%/}"
+    done
+    say "$found"
+}
+
+# Where the off-main launch was when it ended, by its last search_offmain line: a step begun and never ended is the one a
+# crash came in.
+search_offmain_step() {
+    local folder="$1" pid events
+    pid="$(cat "$folder/launch.pid" 2>/dev/null)"
+    events="$folder/events-$pid.tsv"
+    if [ -z "$pid" ] || [ ! -f "$events" ]; then
+        say "no step: the launch left no events"
+        return 0
+    fi
+    awk -F'\t' '$1 == "# search_offmain" { line = $3 }
+        END {
+            if (line == "") { print "no step: none begun"; exit }
+            n = split(line, parts, " ")
+            step = ""; phase = ""; chunk = ""; chunks = ""
+            for (i = 1; i <= n; i++) {
+                split(parts[i], kv, "=")
+                if (kv[1] == "step") step = kv[2]
+                else if (kv[1] == "phase") phase = kv[2]
+                else if (kv[1] == "chunk") chunk = kv[2]
+                else if (kv[1] == "chunks") chunks = kv[2]
+            }
+            where = "step " step (chunk != "" ? ", chunk " chunk " of " chunks : "")
+            if (phase == "begin") print where ", begun and never ended"
+            else print where ", " phase
+        }' "$events"
+}
+
+# The off-main launch, once, on the copy the search launches had. Never retried, and the run goes on whatever it does: a
+# crash, a hang or a failure is reported, and the search report is written from the two search launches all the same.
+search_offmain_run() {
+    local status=0 folder report trial
+    launch_done "$LABEL.search.r1.offmain" && return 0
+    if [ "$DRY_RUN" = 0 ] && [ "$(run_owner)" != "$LABEL.search" ]; then
+        say "The off-main launch: not run, as the run copy isn't the search launches' any more (its owner: $(run_owner)). The report says so."
+        return 0
+    fi
+    search_offmain_launch || status=$?
+    [ "$DRY_RUN" = 0 ] || return 0
+    folder="$(search_offmain_folder)"
+    if [ -n "$folder" ] && [ -f "$folder/crashed.txt" ]; then
+        report="$(sed -n 's/^report=//p' "$folder/crashed.txt")"
+        say "The off-main launch ended early, in $(search_offmain_step "$folder"): that is its answer, not retried. Crash report: ${report:-none}"
+    elif [ "$status" = 0 ]; then
+        trial="$(grep -o 'kind=search_offmain status=[a-z_]*' "$folder"/events-*.tsv 2>/dev/null | tail -1)"
+        say "The off-main launch ran its plan: ${trial:-no trial_end}, last $(search_offmain_step "$folder")."
+    else
+        say "The off-main launch failed with exit $status, not retried: in ${folder:+$(search_offmain_step "$folder")}${folder:-no folder}. See $LOG"
+    fi
+    return 0
+}
+
+# Launches to go, by what search_attempt and search_offmain_run would do.
+search_launches_left() {
+    local tag="$LABEL.search.r1" left
+    if launch_done "$tag.os" && launch_done "$tag.app"; then
+        left=0
+    elif launch_done "$tag.os" && [ "$(run_owner)" = "$LABEL.search" ]; then
+        left=1
+    elif [ "$(run_owner)" = "$LABEL.search.primed" ]; then
+        left=2
+    else
+        left=3
+    fi
+    if ! launch_done "$tag.offmain" && { [ "$left" != 0 ] || [ "$(run_owner)" = "$LABEL.search" ]; }; then
+        left=$((left + 1))
+    fi
+    say "$left"
+}
+
+run_search() {
+    local os app offmain code out offmain_args=()
+    preflight
+    LAUNCHES_LEFT="$(search_launches_left)"
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if [ "$LAUNCHES_LEFT" = 0 ]; then
+        say "Nothing to run."
+    else
+        if launch_done "$LABEL.search.r1.os" && launch_done "$LABEL.search.r1.app"; then
+            say "The search run: the off-main launch, once, on the search launches' copy. A crash there is its answer: not retried, and the run goes on."
+        else
+            say "The search run: $LAUNCHES_LEFT launches on one run copy with the 10k fixture active, a quiet first one, then OS-cold and app-cold search launches on a fresh clone of it, then the off-main launch on that clone, once: a crash there is its answer, not retried. Estimate: about 13 min, not measured yet."
+            with_retry search_attempt
+        fi
+        search_offmain_run
+    fi
+    run_report
+    out="$OUTS/$LABEL.search.md"
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --search-report $OUTS/$LABEL.search.r1.os.a<n> $OUTS/$LABEL.search.r1.app.a<n> --search-offmain $OUTS/$LABEL.search.r1.offmain.a<n> > $out"
+        return 0
+    fi
+    os="$(roles_latest "$LABEL.search.r1.os")"
+    app="$(roles_latest "$LABEL.search.r1.app")"
+    [ -n "$os" ] && [ -n "$app" ] || fail_exit "no finished search launches for $LABEL"
+    offmain="$(search_offmain_folder)"
+    [ -z "$offmain" ] || offmain_args=(--search-offmain "$offmain")
+    # Exit 0 when both search launches' trials ended ok, 2 when one didn't: the report says which. The off-main launch's
+    # outcome is an answer either way, never a failure.
+    "$REPORT" --search-report "$os" "$app" ${offmain_args[@]+"${offmain_args[@]}"} > "$out"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $os and $app"
+    sed -n '/^## Exit/,$p' "$out"
+    say "The search report: $out"
+    [ "$code" = 0 ] || fail_exit "a search launch's trial didn't end ok. See $out."
 }
 
 # ---------------------------------------------------------------------------------- the group pattern
@@ -3599,6 +4481,10 @@ styles_attempt() {
     [ "$NO_ART_STORE" = 0 ] || SEED+=(--no-art-store)
     sandbox prepare-run "${SEED[@]}" || return $?
     build_styles_trials "$target" "$other"
+    # Rows' stored columns (S44): Duration, which draws as nothing stored does, and an entry that can't be read. An ordinary
+    # load copies such a document aside, so a preview step that wrote would show. The fixture's name makes each launch's its own:
+    # a copy that's there already isn't written again.
+    ROWS_COLUMNS_PLAN='"{\"columns\": [{\"id\": \"builtin.duration\", \"name\": \"Duration\", \"pattern\": \"[%length%]\", \"width\": 50, \"alignment\": \"right\"}, \"not a column, '"$row"'\"]}"'
     LAUNCH_EXTRA_WAIT=$((${#STYLES_STEPS[@]} * STYLES_STEP_WAIT_SECONDS))
     run_launch "$LABEL.$row.r1.app" "$row" 1 app
 }
@@ -3686,6 +4572,16 @@ main() {
             --no-provider) STATUS_NO_PROVIDER=1 ;;
             --decorated) DECORATED=1 ;;
             --fields) FIELDS=1 ;;
+            --search) SEARCH=1 ;;
+            --search-host) SEARCH_HOST=1 ;;
+            --engine) [ $# -ge 2 ] || die "--engine needs own or core"; SEARCH_HOST_ENGINE="$2"; shift ;;
+            --split-local) SEARCH_HOST_SPLIT=1 ;;
+            --search-flow) SEARCH_FLOW=1 ;;
+            --search-stream) SEARCH_STREAM=1 ;;
+            --kinds) KINDS=1 ;;
+            --fileinfo) FILEINFO=1 ;;
+            --tag-edit) TAG_EDIT=1 ;;
+            --tag-links) TAG_LINKS=1 ;;
             --group-pattern) GROUP_PATTERN=1 ;;
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
@@ -3724,6 +4620,7 @@ main() {
             --edits) EDITS_TRIAL=1 ;;
             --sample-load-view) SAMPLE_LOAD_VIEW=1 ;;
             --style) [ $# -ge 2 ] || die "--style needs list, rows or grid"; STYLE="$2"; shift ;;
+            --rows-columns) ROWS_COLUMNS=1 ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
             --help|-h|help) usage 0 ;;
@@ -3734,6 +4631,14 @@ main() {
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
     [ "$SORT_QUIT" = 0 ] || [ "$SORT" = 1 ] || die "--quit goes with --sort"
+    # Before the modes: one that takes no --style refuses it with this.
+    [ "$ROWS_COLUMNS" = 0 ] || [ "$STYLE" = rows ] || die "--rows-columns goes with --style rows"
+    [ -z "$SEARCH_HOST_ENGINE" ] || [ "$SEARCH_HOST" = 1 ] || die "--engine goes with --search-host"
+    [ "$SEARCH_HOST_SPLIT" = 0 ] || [ "$SEARCH_HOST" = 1 ] || die "--split-local goes with --search-host"
+    case "$SEARCH_HOST_ENGINE" in
+        ""|own|core) ;;
+        *) die "--engine takes own or core: '$SEARCH_HOST_ENGINE'" ;;
+    esac
     [ -z "$OWN_WINDOW" ] || [ "$SORT" = 1 ] || die "--own-window goes with --sort"
     case "$OWN_WINDOW" in
         "") ;;
@@ -3741,6 +4646,180 @@ main() {
         off) OWN_WINDOW_PLAN=false ;;
         *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
     esac
+    # --tag-links (S48) is a mode of its own: a label and nothing else. First, so no other mode takes a call that has it.
+    if [ "$TAG_LINKS" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ "$SEARCH_HOST" = 0 ] && [ "$SEARCH_FLOW" = 0 ] && [ "$KINDS" = 0 ] && [ "$FILEINFO" = 0 ] && [ "$SEARCH_STREAM" = 0 ] && [ "$TAG_EDIT" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--tag-links takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=tag_links
+        NO_VOLUME=1
+        run_tag_links
+        return
+    fi
+    # --tag-edit (S47) is a mode of its own: a label and nothing else, and as --tag-links before the others.
+    if [ "$TAG_EDIT" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ "$SEARCH_HOST" = 0 ] && [ "$SEARCH_FLOW" = 0 ] && [ "$KINDS" = 0 ] && [ "$FILEINFO" = 0 ] && [ "$SEARCH_STREAM" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--tag-edit takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=tag_edit
+        NO_VOLUME=1
+        run_tag_edit
+        return
+    fi
+    # --search-stream (U3-2) is a mode of its own: a label and nothing else.
+    if [ "$SEARCH_STREAM" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ "$SEARCH_HOST" = 0 ] && [ "$SEARCH_FLOW" = 0 ] && [ "$KINDS" = 0 ] && [ "$FILEINFO" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--search-stream takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=search_stream
+        run_search_stream
+        return
+    fi
+    # --fileinfo (B1) is a mode of its own: a label and nothing else.
+    if [ "$FILEINFO" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ "$SEARCH_HOST" = 0 ] && [ "$SEARCH_FLOW" = 0 ] && [ "$KINDS" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--fileinfo takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=fileinfo
+        run_fileinfo
+        return
+    fi
+    # --kinds (A2a) is a mode of its own: a label and nothing else.
+    if [ "$KINDS" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ "$SEARCH_HOST" = 0 ] && [ "$SEARCH_FLOW" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--kinds takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=kinds
+        run_kinds
+        return
+    fi
+    # --search-flow (U2-1) is a mode of its own: a label and nothing else.
+    if [ "$SEARCH_FLOW" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ "$SEARCH_HOST" = 0 ] && [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--search-flow takes a label, --rows, --component, --dry-run and --no-daily-ok, and nothing else"
+        local flow_row
+        for flow_row in $(tr ',' ' ' <<< "$ROWS_FILTER"); do
+            case " $SEARCH_FLOW_ROWS " in
+                *" $flow_row "*) ;;
+                *) die "no launch '$flow_row' in the search flow; it has $SEARCH_FLOW_ROWS" ;;
+            esac
+        done
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=search_flow
+        run_search_flow
+        return
+    fi
+    # --search-host (U1-4) is a mode of its own: a label and nothing else.
+    if [ "$SEARCH_HOST" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--search-host takes a label, --engine, --split-local, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=search_host
+        run_search_host
+        return
+    fi
+    # --search (U1-0) is a mode of its own: a label and nothing else.
+    if [ "$SEARCH" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--search takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=search
+        run_search
+        return
+    fi
     # --fields (P9S-F) is a mode of its own: a label and nothing else.
     if [ "$FIELDS" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
@@ -4025,6 +5104,11 @@ main() {
         [ "$FIXTURES" = 0 ] || die "--fixtures takes no --style: it makes the fixtures, and draws nothing worth a style"
         [ "$STYLES" = 0 ] || die "--styles takes no --style: its steps set the style themselves"
         say "Display style: $STYLE, in every launch's plan as pin_settings $STYLE_PIN_JSON."
+        if [ "$ROWS_COLUMNS" = 1 ]; then
+            ROWS_COLUMNS_PLAN="$(python3 -I -c 'import json, sys; print(json.dumps(open(sys.argv[1], encoding="utf-8").read().strip()))' \
+                "$SCRIPT_DIR/fixtures/rows_columns_five.json")" || die "Rows' five columns couldn't be read"
+            say "Rows' columns: five, in every launch's plan as rows_columns."
+        fi
     fi
     if [ "$PANELS" = 0 ]; then
         [ -z "$PANELS_LAYOUT$PANELS_HOLD" ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] \

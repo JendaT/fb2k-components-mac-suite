@@ -31,6 +31,7 @@
 //  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/SimPlaylistRoleBand.mm src/UI/SimPlaylistHeaderBar.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
@@ -50,6 +51,16 @@
 #include <string>
 
 using namespace fixtures;
+
+// A host view above the band with a menu of its own, as JL Shell's.
+@interface MenuHostView : NSView
+@property (nonatomic, strong) NSMenu *hostMenu;
+@end
+@implementation MenuHostView
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    return self.hostMenu;
+}
+@end
 
 namespace {
 
@@ -882,6 +893,34 @@ void testRoleBandButton() {
     CHECK(band.button.hidden, "an empty title too");
 }
 
+// S46: the band's right-click menu: the host's items, then Preferences; the host's own menu left as it is.
+void testRoleBandMenu() {
+    g_context = "band: menu";
+    MenuHostView *host = [[MenuHostView alloc] initWithFrame:NSMakeRect(0, 0, 400, 100)];
+    NSView *middle = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 100)];
+    SimPlaylistRoleBand *band = [[SimPlaylistRoleBand alloc] initWithFrame:NSMakeRect(0, 0, 400, 28)];
+    [host addSubview:middle];
+    [middle addSubview:band];
+    NSEvent *event = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:NSMakePoint(10, 10) modifierFlags:0
+                                       timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1];
+    CHECK([band menuForEvent:event] == nil, "no action: no menu of its own");
+    __block int opened = 0;
+    band.onPreferences = ^{
+        opened++;
+    };
+    CHECK([band menuForEvent:event].numberOfItems == 1, "a host with none: Preferences alone");
+    host.hostMenu = [[NSMenu alloc] initWithTitle:@"Host"];
+    host.hostMenu.autoenablesItems = NO;
+    [host.hostMenu addItemWithTitle:@"Host's" action:nil keyEquivalent:@""].enabled = NO;
+    NSMenu *menu = [band menuForEvent:event];
+    CHECK(menu.numberOfItems == 3 && [menu.itemArray[0].title isEqualToString:@"Host's"] && menu.itemArray[1].isSeparatorItem,
+          "the host's items first");
+    CHECK(!menu.autoenablesItems && !menu.itemArray[0].enabled && menu.itemArray[2].enabled, "one it disabled stays so");
+    CHECK(host.hostMenu.numberOfItems == 1, "the host's menu unchanged");
+    [menu performActionForItemAtIndex:2];
+    CHECK_EQ(opened, 1, "choosing it opens Preferences");
+}
+
 // What the posts of SimPlaylistViewRevealedNotification were, for one view, and for any other object.
 struct RevealCount {
     int mine = 0;
@@ -976,6 +1015,7 @@ int main() {
         testPanelStackWithoutBandIsAsBefore();
         testPanelStackWithBand();
         testRoleBandButton();
+        testRoleBandMenu();
         testReloadFloorsAtVisibleSize();
         testApplyThatShrinksThenGrowsKeepsClipOrigin();
         testDocumentNeverBelowVisibleSize();

@@ -155,6 +155,14 @@ inline BOOL (^textIsTheTrackByStats(HostFileStats stats))(NSURL *textURL) {
     };
 }
 
+// A search result track's one drag item (U3-1 P5, D26), as a one-track panel drag: fileWriter, the track's file as the
+// panel's drag offers it (an NSURL, or a promise from Integration/DragNativePath.h's dragPromise), with the entity list
+// beside its URL types; with none, an NSPasteboardItem with the entity list, plus the location as public.url and plain
+// text when it is of a remote scheme a drop takes (shared/jl_pasteboard.h's isAllowedLocation and not isLocalLocation).
+// No SimPlaylistPasteboardType: there are no playlist indices to carry. nil with neither a file nor an entity list.
+id<NSPasteboardWriting> _Nullable trackDragItem(NSString *location, id<NSPasteboardWriting> _Nullable fileWriter,
+                                                NSArray *_Nullable entitiesPlist);
+
 }  // namespace simplaylist
 #endif
 

@@ -10,6 +10,7 @@
 #include "../Core/OpenPathTimers.h"
 
 NSString *const SimPlaylistStyleMenuLayoutTitle = @"Set by the layout";
+NSString *const SimPlaylistStyleMenuSameAsTitle = @"Same as Playlists";
 NSString *const SimPlaylistStyleMenuAlbumColorsTitle = @"Album Colors (Experimental)";
 
 @interface SimPlaylistStyleMenu ()
@@ -71,10 +72,26 @@ NSString *const SimPlaylistStyleMenuAlbumColorsTitle = @"Album Colors (Experimen
     id<SimPlaylistStyleMenuHost> host = _host;
     const simplaylist::SimPlaylistSettings settings = host ? [host styleMenuCurrentSettings] : simplaylist::SimPlaylistSettings{};
     const long layoutStyle = [self layoutStyle];
+    // A kind panel's title and "Same as Playlists" (display-profiles design A.5): with jl_style the layout's menu wins.
+    NSString *kindTitle = host && layoutStyle < 0 ? [host styleMenuKindTitle] : nil;
+    const BOOL follows = kindTitle.length > 0 && [host styleMenuKindFollowsPlaylists];
     if (layoutStyle >= 0) {
         NSMenuItem *title = [[NSMenuItem alloc] initWithTitle:SimPlaylistStyleMenuLayoutTitle action:nil keyEquivalent:@""];
         title.enabled = NO;
         [menu addItem:title];
+        [menu addItem:[NSMenuItem separatorItem]];
+    } else if (kindTitle.length > 0) {
+        NSMenuItem *title = [[NSMenuItem alloc] initWithTitle:kindTitle action:nil keyEquivalent:@""];
+        title.enabled = NO;
+        [menu addItem:title];
+        NSMenuItem *sameAs = [[NSMenuItem alloc] initWithTitle:SimPlaylistStyleMenuSameAsTitle
+                                                        action:@selector(choiceItemClicked:)
+                                                 keyEquivalent:@""];
+        sameAs.target = self;
+        sameAs.representedObject = @(simplaylist::kStyleChoiceSameAsPlaylists);
+        sameAs.indentationLevel = 1;
+        sameAs.state = follows ? NSControlStateValueOn : NSControlStateValueOff;
+        [menu addItem:sameAs];
         [menu addItem:[NSMenuItem separatorItem]];
     }
     long section = -1;
@@ -96,7 +113,9 @@ NSString *const SimPlaylistStyleMenuAlbumColorsTitle = @"Album Colors (Experimen
         option.representedObject = @(i);
         option.indentationLevel = 1;
         option.enabled = layoutStyle < 0 || choice.style == layoutStyle;
-        option.state = host && simplaylist::choiceMatches(settings, choice) ? NSControlStateValueOn : NSControlStateValueOff;
+        // One check mark: on "Same as Playlists" while the kind follows, else on the option the settings show.
+        option.state = host && !follows && simplaylist::choiceMatches(settings, choice) ? NSControlStateValueOn
+                                                                                         : NSControlStateValueOff;
         [menu addItem:option];
     }
     // The one toggle that isn't a style option (P13 S1): no represented object, so it's no choice to the preview, and
@@ -123,17 +142,22 @@ NSString *const SimPlaylistStyleMenuAlbumColorsTitle = @"Album Colors (Experimen
     [host styleMenuSetAlbumColors:sender.state != NSControlStateValueOn];
 }
 
-// An option's index in kDisplayStyleChoices, -1 for anything else: a title, a separator, an item from elsewhere, nil.
+// An option's index: in kDisplayStyleChoices, or kStyleChoiceSameAsPlaylists.
+static BOOL isChoice(NSInteger choice) {
+    return choice >= 0 && choice <= (NSInteger)simplaylist::kStyleChoiceSameAsPlaylists;
+}
+
+// An option's index, -1 for anything else: a title, a separator, an item from elsewhere, nil.
 static NSInteger choiceOfItem(NSMenuItem *_Nullable item) {
     if (![item.representedObject isKindOfClass:[NSNumber class]]) return -1;
     const NSInteger choice = [item.representedObject integerValue];
-    return choice >= 0 && choice < (NSInteger)simplaylist::kDisplayStyleChoiceCount ? choice : -1;
+    return isChoice(choice) ? choice : -1;
 }
 
 - (void)choiceItemClicked:(NSMenuItem *)sender {
     if (![sender.representedObject isKindOfClass:[NSNumber class]]) return;
     const NSInteger choice = [sender.representedObject integerValue];
-    if (choice < 0 || choice >= (NSInteger)simplaylist::kDisplayStyleChoiceCount) return;
+    if (!isChoice(choice)) return;
     // What the pointer rested on before is no longer the question, and neither is a revert: the host shows the choice and
     // stores it.
     [self cancelWaitingPreview];

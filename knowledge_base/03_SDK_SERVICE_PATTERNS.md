@@ -793,6 +793,34 @@ description may hold.
 
 SimPlaylist's `Core/SelectionHolderPolicy.h` and `docs/DEVLOG.md` (2026-11-17) have the details.
 
+## 13. search_index_manager::create_index on the macOS core
+
+`search_tools.h` says `search_index_manager::create_index()` is "OK to call from any thread". On the Mac core 2.26 it isn't:
+**create a custom index on the main thread only.** Off main it crashes the app with a deliberate bugcheck,
+`FB2K_BUGCHECK__ENSURE_MAIN_THREAD`.
+
+- The custom index's constructor first constructs a callback base that registers itself in a set. That set's add and its
+  remove both call `core_api::ensure_main_thread`.
+- So the index's **last release belongs on main too**: dropping the last reference runs the destructor, which unregisters
+  through the same check. A worker that searches an index should hold it by reference only, and hand back to main whatever
+  owns it (in SimPlaylist's probe, the trial's run) without keeping a reference of its own. Otherwise the worker can end up
+  dropping the last reference if main finishes first.
+- Searching is still fine off main: `search_index::search()` and `test()` say any thread, and the playlist indexes
+  (`create_playlist_index`, obtained on main) were searched on a worker in the same run without trouble.
+- Not established: whether `add_tracks()` / `remove_tracks()` on a custom index (any thread per `search_tools.h`) are safe
+  off main. SimPlaylist's U1-0 trial tests that in a launch of its own (`search_offmain`), where a crash is the answer.
+
+**How this was established.** SimPlaylist's U1-0 search trial (probe build aba7a9b2, 2026-12-14) built Shape U's custom
+index with `create_index` on its serial queue. All four search launches crashed:
+- Each crash report's faulting thread was the queue `jl.search.probe`, inside the block that made that call.
+- Decoded (`07_DEBUGGING.md`, 4.5), each report's frames spell `FB2K_BUGCHECK__ENSURE_MAIN_THREAD`.
+- Read from the core 2.26's code (arm64): the check is `core_api::ensure_main_thread` at +0x74784 (its literals
+  `"FB2K_BugCheck: "` and `"ensure_main_thread"`). The custom index's constructor is at +0x13b68c. Its callback base, at
+  +0x738e68, registers through the set whose add and remove call the check (+0x33a7a0 to +0x33a868).
+
+Moving every `create_index` and every last release to main is the fix (SimPlaylist `docs/DEVLOG.md`, 2026-12-14). Not yet
+measured in a run that ended. Other core versions and Windows may differ.
+
 ## Best Practices
 
 1. **Always use anonymous namespaces** for service implementations

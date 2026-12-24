@@ -7,6 +7,7 @@
 
 #import "SimPlaylistContextMenu.h"
 #import "SimPlaylistTrackMenu.h"
+#import "SimPlaylistController+Binding.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/PlaylistCommands.h"
 #import "../Integration/DecorationCoordinator.h"
@@ -32,8 +33,12 @@ struct ReloadOperation {
     // Context menu manager - must be stored for execute_by_id to work
     contextmenu_manager_v2::ptr _contextMenuManager;
     contextmenu_manager::ptr _contextMenuManagerV1;
+    // The v2 manager's tree, kept while its menu is up: the SDK doesn't say whether a pick needs it
+    menu_tree_item::ptr _contextMenuRoot;
     // Store handles for custom menu actions (Reload Info)
     metadb_handle_list _contextMenuHandles;
+    // The track under the mouse, for the Go to items (K6); null for none
+    metadb_handle_ptr _clickedTrack;
     // Active reload operations for progress tracking
     std::vector<ReloadOperation> _reloadOperations;
 }
@@ -50,71 +55,120 @@ struct ReloadOperation {
     return self;
 }
 
-- (void)showForHandles:(metadb_handle_list_cref)handles atPoint:(NSPoint)point inView:(NSView *)view {
+- (void)showForHandles:(metadb_handle_list_cref)handles
+          clickedTrack:(const metadb_handle_ptr &)clickedTrack
+               atPoint:(NSPoint)point
+                inView:(NSView *)view {
+    const metadb_handle_ptr clicked = clickedTrack;
     simplaylist::runGuarded("Context menu build", ^{
-        // Clear previous managers
-        _contextMenuManager.release();
-        _contextMenuManagerV1.release();
-
-        // Store handles for custom menu actions
-        _contextMenuHandles = handles;
-
-        // Create context menu manager
-        auto cmm = contextmenu_manager_v2::tryGet();
-        if (!cmm.is_valid()) {
-            // Fall back to v1
-            _contextMenuManagerV1 = contextmenu_manager::g_create();
-            _contextMenuManagerV1->init_context(handles, 0);
-            [self showContextMenuWithManagerV1:_contextMenuManagerV1 atPoint:point inView:view];
-            return;
-        }
-
-        // Store for use in click handler
-        _contextMenuManager = cmm;
-        _contextMenuManager->init_context(handles, 0);
-        menu_tree_item::ptr root = _contextMenuManager->build_menu();
-
-        if (!root.is_valid()) return;
-
-        // Build NSMenu: SimPlaylist's own items around the host's, from menu_tree_item (SimPlaylistTrackMenu.h)
-        NSMenu *menu = [SimPlaylistTrackMenu menuWithSource:self
-                                              selectedCount:handles.get_count()
-                                               hostCommands:^(NSMenu *into) {
-            [self buildNSMenu:into fromMenuItem:root contextManager:_contextMenuManager];
-
-            // Decorator provider actions (e.g. intake propose/approve)
-            [_host.contextMenuDecorationCoordinator appendContextActionsToMenu:into forHandles:_contextMenuHandles];
-        }];
+        NSMenu *menu = [self menuForHandles:handles clickedTrack:clicked];
+        if (!menu) return;
 
         // Show menu
         NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
         [menu popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
+        _contextMenuRoot.release();
     });
 }
 
-- (void)showContextMenuWithManagerV1:(contextmenu_manager::ptr)cmm atPoint:(NSPoint)point inView:(NSView *)view {
+// The track menu for these tracks, its manager and handles kept for the click handlers; nil when the host builds none.
+- (nullable NSMenu *)menuForHandles:(metadb_handle_list_cref)handles clickedTrack:(const metadb_handle_ptr &)clickedTrack {
+    // Clear previous managers
+    _contextMenuRoot.release();
+    _contextMenuManager.release();
+    _contextMenuManagerV1.release();
+
+    // Store handles for custom menu actions
+    _contextMenuHandles = handles;
+    _clickedTrack = clickedTrack;
+
+    // Create context menu manager
+    auto cmm = contextmenu_manager_v2::tryGet();
+    if (!cmm.is_valid()) {
+        // Fall back to v1
+        _contextMenuManagerV1 = contextmenu_manager::g_create();
+        _contextMenuManagerV1->init_context(handles, 0);
+        return [self menuWithManagerV1:_contextMenuManagerV1];
+    }
+
+    // Store for use in click handler
+    _contextMenuManager = cmm;
+    _contextMenuManager->init_context(handles, 0);
+    menu_tree_item::ptr root = _contextMenuManager->build_menu();
+
+    if (!root.is_valid()) return nil;
+    _contextMenuRoot = root;
+
+    // Build NSMenu: SimPlaylist's own items around the host's, from menu_tree_item (SimPlaylistTrackMenu.h)
+    return [SimPlaylistTrackMenu menuWithSource:self
+                                  selectedCount:handles.get_count()
+                                   hostCommands:^(NSMenu *into) {
+        [self buildNSMenu:into fromMenuItem:root contextManager:_contextMenuManager];
+
+        // Decorator provider actions (e.g. intake propose/approve)
+        [_host.contextMenuDecorationCoordinator appendContextActionsToMenu:into forHandles:_contextMenuHandles];
+    }];
+}
+
+- (nullable NSMenu *)menuWithManagerV1:(contextmenu_manager::ptr)cmm {
     contextmenu_node *root = cmm->get_root();
-    if (!root) return;
+    if (!root) return nil;
 
     // _contextMenuHandles was set by the caller before falling back here.
-    NSMenu *menu = [SimPlaylistTrackMenu menuWithSource:self
-                                          selectedCount:_contextMenuHandles.get_count()
-                                           hostCommands:^(NSMenu *into) {
+    return [SimPlaylistTrackMenu menuWithSource:self
+                                  selectedCount:_contextMenuHandles.get_count()
+                                   hostCommands:^(NSMenu *into) {
         [self buildNSMenuFromNode:into parentNode:root contextManager:cmm baseID:0];
 
         // Decorator provider actions (e.g. intake propose/approve)
         [_host.contextMenuDecorationCoordinator appendContextActionsToMenu:into forHandles:_contextMenuHandles];
     }];
-
-    NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
-    [menu popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
 }
 
 #pragma mark - SimPlaylistTrackMenuSource
 
+// K6: the clicked track's album and artist, as the links have them.
+- (nullable NSString *)trackMenuGoToAlbumTitle {
+    return [_host contextMenuGoToTitleOfKind:BrowserLinks::LinkKind::Album forTrack:_clickedTrack];
+}
+
+- (nullable NSString *)trackMenuGoToArtistTitle {
+    return [_host contextMenuGoToTitleOfKind:BrowserLinks::LinkKind::Artist forTrack:_clickedTrack];
+}
+
+// S48: its year, BPM and genres.
+- (NSArray<SimPlaylistGoToTag *> *)trackMenuGoToTags {
+    return [_host contextMenuGoToTagsForTrack:_clickedTrack] ?: @[];
+}
+
+- (void)goToTagClicked:(NSMenuItem *)sender {
+    SimPlaylistGoToTag *tag = sender.representedObject;
+    simplaylist::runGuarded("Go to tag", ^{
+        [self->_host contextMenuGoTo:tag.kind value:tag.value fromTrack:self->_clickedTrack];
+    });
+}
+
+- (void)goToAlbumClicked:(NSMenuItem *)sender {
+    simplaylist::runGuarded("Go to album", ^{
+        [self->_host contextMenuGoTo:BrowserLinks::LinkKind::Album value:@"" fromTrack:self->_clickedTrack];
+    });
+}
+
+- (void)goToArtistClicked:(NSMenuItem *)sender {
+    simplaylist::runGuarded("Go to artist", ^{
+        [self->_host contextMenuGoTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:self->_clickedTrack];
+    });
+}
+
 // W16: Show in Browser applies here (Browsing on, not the Browser); NO with Browsing off, with nothing read past the mode.
 - (BOOL)trackMenuShowsShowInBrowser {
-    return [_commands mayShowInBrowser];
+    // S21: only with a Browser panel the user can see, so a Show never lands out of sight.
+    return [_commands mayShowInBrowser] && SimPlaylistVisibleBrowserPanelExists();
+}
+
+// S43, K1: Remove anywhere but in the router's Browser with Browsing on.
+- (BOOL)trackMenuShowsRemove {
+    return ![_commands showsBrowser];
 }
 
 // The rows for in-flight reload operations, completed operations compacted out first.

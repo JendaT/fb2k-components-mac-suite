@@ -14,6 +14,9 @@
 
 #import <Foundation/Foundation.h>
 
+#include <cstdint>
+#include <vector>
+
 @class SimPlaylistDragCapture;
 @class SimPlaylistDragSource;
 
@@ -33,6 +36,14 @@ namespace simplaylist {
 SimPlaylistDragSource *buildDragSource(NSIndexSet *indices, SimPlaylistDragCapture *_Nullable capture,
                                        NSInteger sourcePlaylist, NSString *_Nullable sourceRef, bool archivesIndices,
                                        bool debugRendering);
+
+// The JL entity list (shared/jl_pasteboard.h, p7-design 3.10, D219) of these tracks, in the order given: one entity of the
+// kind each ("track", or "mix" for a result's playable mix, S47), its location, its subsong and, when ids has one at its
+// place, its source's id; source the writer's GUID as text
+// (SimPlaylist's component GUID for a panel's drag, a result row's provider's for a search result's, U3-1 P5). One new drag
+// id. nil with no location, or with subsongs (or ids) not one a location. Strings and numbers only: no file is read.
+NSArray *_Nullable dragTrackEntities(NSString *source, NSString *kind, NSArray<NSString *> *locations,
+                                     const std::vector<uint32_t> &subsongs, NSArray<NSString *> *_Nullable ids);
 
 }  // namespace simplaylist
 

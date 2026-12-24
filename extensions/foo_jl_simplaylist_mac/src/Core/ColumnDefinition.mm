@@ -8,6 +8,7 @@
 // foobar2000 SDK so Tests/ColumnDefinitionTests.mm can link it standalone.
 // Everything config-backed or SDK-backed lives in ColumnDefinitionStore.mm.
 #import "ColumnDefinition.h"
+#include "TagEditRules.h"
 
 NSString *const ColumnIdPrefixBuiltin = @"builtin.";
 NSString *const ColumnIdPrefixSDK = @"sdk.";
@@ -15,6 +16,10 @@ NSString *const ColumnIdPrefixCustom = @"custom.";
 NSString *const ColumnIdPrefixLegacy = @"legacy.";
 
 static NSString *const kQueuePositionPattern = @"__queue_position__";
+
+// Duration's in Rows, wherever it's added from: nothing for a track with no length, where %length%
+// would be "?".
+static NSString *const kRowsDurationPattern = @"[%length%]";
 
 // What this build writes at the root of a column document as "schema". 1.6.x wrote none, and
 // ignores the field. The gate for any later migration of these documents (p8-design 2.2): a 1.6.x
@@ -66,7 +71,7 @@ static NSMutableDictionary *mergedOverStored(id _Nullable stored, NSDictionary *
     if ([identifier isEqualToString:@"builtin.title"] || [identifier isEqualToString:@"builtin.title_track_artist"]) {
         _presentation = ColumnPresentationTitle;
     } else if ([identifier isEqualToString:@"builtin.artist"] || [identifier isEqualToString:@"builtin.album"] ||
-               [identifier isEqualToString:@"builtin.artist_album"]) {
+               [identifier isEqualToString:@"builtin.artist_album"] || [identifier isEqualToString:@"builtin.genre"]) {
         _presentation = ColumnPresentationCredit;
     } else if ([identifier isEqualToString:@"builtin.duration"]) {
         _presentation = ColumnPresentationDuration;
@@ -117,6 +122,11 @@ static NSMutableDictionary *mergedOverStored(id _Nullable stored, NSDictionary *
         }
         default: return value;
     }
+}
+
+- (NSString *)rowsDisplayValue:(NSString *)value {
+    if ([_identifier hasPrefix:ColumnIdPrefixBuiltin] && [value isEqualToString:@"?"]) return @"";
+    return [self displayValue:value];
 }
 
 - (void)setPattern:(NSString *)pattern {
@@ -193,12 +203,13 @@ static ColumnDefinition *builtInColumn(NSString *key, NSString *name, NSString *
         builtInColumn(@"title", @"Title", @"%title%", 250, ColumnAlignmentLeft, YES),
         builtInColumn(@"title_track_artist", @"Title / track artist", @"%title%[ / %track artist%]", 250, ColumnAlignmentLeft, YES),
         builtInColumn(@"date", @"Date", @"%date%", 60, ColumnAlignmentLeft),
+        builtInColumn(@"genre", @"Genre", @"%genre%", 120, ColumnAlignmentLeft, YES),
         builtInColumn(@"duration", @"Duration", @"%length%", 50, ColumnAlignmentRight),
         builtInColumn(@"codec", @"Codec", @"%codec%", 60, ColumnAlignmentLeft),
         builtInColumn(@"bitrate", @"Bitrate", @"%bitrate%", 60, ColumnAlignmentRight),
         builtInColumn(@"samplerate", @"Sample Rate", @"[%samplerate% Hz][, %__bitspersample%-bit]", 100, ColumnAlignmentLeft),
         builtInColumn(@"bpm", @"BPM", @"%BPM%", 50, ColumnAlignmentRight),
-        builtInColumn(@"key", @"Key", @"%INITIALKEY%", 50, ColumnAlignmentLeft),
+        builtInColumn(@"key", @"Key", @(TagEdit::kKeyPattern), 50, ColumnAlignmentLeft),
         builtInColumn(@"queue_position", @"Queue #", kQueuePositionPattern, 40, ColumnAlignmentCenter),
         builtInColumn(@"playing", @"Playing", @"", 24, ColumnAlignmentCenter),
         builtInColumn(@"filename", @"File name", @"%filename%", 200, ColumnAlignmentLeft, YES),
@@ -208,6 +219,44 @@ static ColumnDefinition *builtInColumn(NSString *key, NSString *name, NSString *
         // Note: Play Count, First Played, Last Played, Date Added, Rating
         // are provided by SDK playlistColumnProvider, not hardcoded here
     ];
+}
+
++ (NSArray<ColumnDefinition *> *)defaultRowsColumns {
+    for (ColumnDefinition *column in [self availableColumnTemplates]) {
+        if (column.presentation != ColumnPresentationDuration) continue;
+        column.pattern = kRowsDurationPattern;
+        return @[column];
+    }
+    return @[];
+}
+
++ (BOOL)showsQueuePosition:(nullable NSArray<ColumnDefinition *> *)columns {
+    for (ColumnDefinition *column in columns) {
+        if (column.kind == ColumnKindQueuePosition) return YES;
+    }
+    return NO;
+}
+
++ (BOOL)rowsSizesToText:(NSArray<ColumnDefinition *> *)columns {
+    return columns.count == 1 && columns[0].presentation == ColumnPresentationDuration;
+}
+
+static NSArray<NSString *> *rowsAlwaysShownIds() {
+    return @[@"builtin.playing", @"builtin.title", @"builtin.artist"];
+}
+
++ (BOOL)rowsAlwaysShows:(ColumnDefinition *)column {
+    return [rowsAlwaysShownIds() containsObject:column.identifier ?: @""];
+}
+
++ (NSArray<ColumnDefinition *> *)rowsAlwaysShownColumns {
+    NSMutableArray<ColumnDefinition *> *columns = [NSMutableArray array];
+    for (NSString *identifier in rowsAlwaysShownIds()) {
+        for (ColumnDefinition *column in [self availableColumnTemplates]) {
+            if ([column.identifier isEqualToString:identifier]) [columns addObject:column];
+        }
+    }
+    return columns;
 }
 
 #pragma mark - Pure transforms
@@ -259,6 +308,57 @@ static BOOL hasOwnId(ColumnDefinition *col) {
     return NSNotFound;
 }
 
++ (NSArray<ColumnDefinition *> *)chooserItemsOfSet:(ColumnSet)set
+                                        components:(NSArray<ColumnDefinition *> *)components
+                                            custom:(NSArray<ColumnDefinition *> *)custom {
+    NSMutableArray<ColumnDefinition *> *items = [NSMutableArray array];
+    for (ColumnDefinition *item in [self availableColumnTemplates]) {
+        if (set == ColumnSetRows) {
+            if ([self rowsAlwaysShows:item]) continue;
+            if (item.presentation == ColumnPresentationDuration) item.pattern = kRowsDurationPattern;
+        }
+        [items addObject:item];
+    }
+    [items addObjectsFromArray:components];
+    [items addObjectsFromArray:custom];
+    return items;
+}
+
++ (nullable NSArray<ColumnDefinition *> *)layout:(NSArray<ColumnDefinition *> *)layout
+                                    togglingItem:(ColumnDefinition *)item
+                                        allItems:(NSArray<ColumnDefinition *> *)items
+                                           ofSet:(ColumnSet)set {
+    NSArray<ColumnDefinition *> *shown = [self shownColumns:layout];
+    NSUInteger at = [shown indexOfObjectIdenticalTo:item];
+    if (at == NSNotFound) at = [self indexOfColumnForChooserItem:item inColumns:shown allItems:items];
+
+    NSMutableArray<ColumnDefinition *> *changed = [layout mutableCopy];
+    if (at == NSNotFound) {
+        ColumnDefinition *added = [item copy];
+        added.storedFields = nil;
+        [changed addObject:added];
+        return changed;
+    }
+    if (set == ColumnSetList && shown.count == 1) return nil;
+    [changed removeObjectIdenticalTo:shown[at]];
+    return changed;
+}
+
++ (NSUInteger)indexOfColumn:(ColumnDefinition *)column inColumns:(NSArray<ColumnDefinition *> *)columns {
+    const BOOL byId = hasOwnId(column);
+    NSUInteger givenAnId = NSNotFound;
+    for (NSUInteger i = 0; i < columns.count; i++) {
+        if (byId) {
+            if ([columns[i].identifier isEqualToString:column.identifier]) return i;
+            continue;
+        }
+        if (![columns[i].name isEqualToString:column.name] || ![columns[i].pattern isEqualToString:column.pattern]) continue;
+        if (!hasOwnId(columns[i])) return i;
+        if (givenAnId == NSNotFound) givenAnId = i;
+    }
+    return givenAnId;
+}
+
 + (BOOL)canToggleChooserItem:(ColumnDefinition *)item
                    inColumns:(NSArray<ColumnDefinition *> *)columns
                     allItems:(NSArray<ColumnDefinition *> *)items {
@@ -277,6 +377,23 @@ static BOOL hasOwnId(ColumnDefinition *col) {
             [col.pattern isEqualToString:kLegacyPlayingPattern]) {
             ColumnDefinition *fixed = [col copy];
             fixed.pattern = @"";
+            [updated addObject:fixed];
+            migrated = YES;
+        } else {
+            [updated addObject:col];
+        }
+    }
+    return migrated ? updated : nil;
+}
+
++ (nullable NSArray<ColumnDefinition *> *)columnsByMigratingOldKeyPattern:(NSArray<ColumnDefinition *> *)columns {
+    BOOL migrated = NO;
+    NSMutableArray<ColumnDefinition *> *updated = [NSMutableArray arrayWithCapacity:columns.count];
+    for (ColumnDefinition *col in columns) {
+        const BOOL isKey = hasOwnId(col) ? [col.identifier isEqualToString:@"builtin.key"] : [col.name isEqualToString:@"Key"];
+        if (isKey && [col.pattern isEqualToString:@"%INITIALKEY%"]) {
+            ColumnDefinition *fixed = [col copy];
+            fixed.pattern = @(TagEdit::kKeyPattern);
             [updated addObject:fixed];
             migrated = YES;
         } else {

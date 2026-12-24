@@ -1,0 +1,2 @@
+splitter horizontal style=thin
+ jl_shell mode=tabs pages=jl_search,simplaylist

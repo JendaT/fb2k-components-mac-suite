@@ -34,6 +34,11 @@ NS_ASSUME_NONNULL_BEGIN
 // The button at the right end: shown with a title, hidden with nil or an empty one. A click calls action once, on main.
 // A guid panel's states have none; a role panel's [Turn On...] and [Create] (W14, RoleBandText.h), and [Save] with W17.
 - (void)setButtonTitle:(nullable NSString *)title action:(nullable void (^)(void))action;
+// The button's tooltip, nil for none. -setButtonTitle:action: clears it.
+@property (nonatomic, copy, nullable) NSString *buttonToolTip;
+// The right-click menu's "SimPlaylist Preferences…" (S46, UI/PreferencesMenu.h), after the host's own items where the
+// panel's host has a menu, JL Shell's say. No menu of the band's with none.
+@property (nonatomic, copy, nullable) void (^onPreferences)(void);
 // The button itself, for the tests: hidden while there's none.
 @property (nonatomic, readonly) NSButton *button;
 
@@ -43,8 +48,8 @@ NS_ASSUME_NONNULL_BEGIN
 // column header at headerHeight under it, and the scroll view below, to the root's bottom. headerShown NO (jl_chrome=none,
 // or a display style with no column header) hides the header, which keeps its frame, and the scroll view reaches up to
 // the band, or with none to the root's top. Each spans the root's width. band nil is a panel with no band, laid out as
-// before it existed.
+// before it existed. topInset: the find bar's height while it's open (H4), left free at the root's top; 0 otherwise.
 void SimPlaylistLayoutPanelStack(NSView *root, SimPlaylistRoleBand *_Nullable band, NSView *header, NSScrollView *scrollView,
-                                 BOOL headerShown, CGFloat headerHeight);
+                                 BOOL headerShown, CGFloat headerHeight, CGFloat topInset = 0);
 
 NS_ASSUME_NONNULL_END

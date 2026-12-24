@@ -23,6 +23,7 @@
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 
+#include <iterator>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -31,9 +32,21 @@
 // when the ticks have stopped for this long.
 static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
-// The Rows style's text, in the order -rowsTextForIndex:inPlaylist: answers it: title, artist, length. The brackets
-// leave a missing artist or length empty rather than "?".
-static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%length%]"};
+// The Rows style's text block, the first of what -rowsTextForIndex: answers. The brackets leave a missing artist empty
+// rather than "?".
+static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]"};
+
+// Whether Rows draws both lists alike, so a reload that found the same set redraws nothing.
+static BOOL rowsDrawAlike(NSArray<ColumnDefinition *> *a, NSArray<ColumnDefinition *> *b) {
+    if (a.count != b.count) return NO;
+    for (NSUInteger i = 0; i < a.count; i++) {
+        if (![a[i].identifier ?: @"" isEqualToString:b[i].identifier ?: @""] || ![a[i].pattern isEqualToString:b[i].pattern] ||
+            a[i].width != b[i].width || a[i].alignment != b[i].alignment) {
+            return NO;
+        }
+    }
+    return YES;
+}
 
 @interface SimPlaylistColumnsController () {
     __weak id<SimPlaylistColumnsHost> _host;
@@ -43,9 +56,11 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     NSScrollView *_scrollView;
     // Pre-compiled title format scripts for columns (rebuilt when columns change)
     std::vector<titleformat_object::ptr> _compiledColumnScripts;
-    // The Rows style's text scripts (p6-design Y5): kRowsTextPatterns' title, artist and length, compiled on first use
-    // and dropped whenever the column scripts are recompiled. Empty until then.
+    // The Rows style's text scripts (p6-design Y5, K3): kRowsTextPatterns', then one for each of rowsColumns (null for the
+    // queue position), compiled on first use and dropped whenever that set changes. Empty until then.
     std::vector<titleformat_object::ptr> _rowsTextScripts;
+    // rowsColumns is from a load that only read (-loadRowsColumnsReadOnly:): the copy and the repair it left out are owed.
+    BOOL _rowsLoadOnlyRead;
     // The clip view width the last fit used.
     CGFloat _fittedClipWidth;
     // Fits the columns, and holds the list the header and the view draw. forceFill NO (classic): that list is _columns
@@ -69,9 +84,10 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *layout;
 // What the panel shows, which is what the header's and the view's indices mean.
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *columns;
+// What Rows shows, nil until a panel goes to Rows. Its stored layout isn't kept: a panel never saves it but for a repair.
+@property (nonatomic, copy, nullable) NSArray<ColumnDefinition *> *rowsColumns;
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *availableColumnTemplates;  // Combined hardcoded + SDK columns
 @property (nonatomic, strong) NSDictionary<NSNumber *, NSNumber *> *queuePositionMap;  // item_index → 1-based queue position
-@property (nonatomic, assign) BOOL hasQueueColumn;  // True if any visible column uses __queue_position__
 @end
 
 @implementation SimPlaylistColumnsController
@@ -116,9 +132,9 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 }
 
 // The custom-column catalogue changed, in the Custom Columns preferences page, or another
-// panel edited the layout or the group column width. The poster already holds what it just
-// saved. Stored widths were fitted to the panel that saved them, and
-// -applyColumns:reason:persist: fits them to this one.
+// panel edited the layout or the group column width, or the Columns page either set. The
+// poster already holds what it just saved. Stored widths were fitted to the panel that saved
+// them, and -applyColumns:reason:persist: fits them to this one.
 //
 // Re-reading the layout makes an edit or a deletion take effect at once, and it means this
 // panel's next write can't put back a layout it never saw. Columns link to the catalogue by
@@ -128,7 +144,10 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
         if (notification.object == self) return;
 
         [self applyStoredGroupColumnWidth];
-        [self reloadColumnsFromConfig];
+        if (SimPlaylistColumnsChangedIn(notification, SimPlaylistColumnsChangedList)) [self reloadColumnsFromConfig];
+        if (_rowsColumns && SimPlaylistColumnsChangedIn(notification, SimPlaylistColumnsChangedRows)) {
+            [self reloadRowsColumnsReadOnly:NO];
+        }
     });
 }
 
@@ -238,8 +257,8 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 
     [self showColumns];
     [self fitColumns];
-    // Unconditional: the document's width has to follow even with no stretch column.
-    [_playlistView reloadData];
+    // Even with no stretch column: the document's width has to follow. Rows draws none of these and is as wide as the clip.
+    if (!_playlistView.drawsRowsColumns) [_playlistView reloadData];
     [_headerBar setNeedsDisplay:YES];
     // Cached strings are keyed by column position; the set just changed.
     [_host columnsControllerDidChangeColumns:self];
@@ -257,15 +276,41 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
                                  << "): the stored one couldn't be read or kept, and this is a fallback";
         return;
     }
-    [ColumnDefinition persistVisibleColumns:_layout reason:reason];
+    [ColumnDefinition persistColumns:_layout ofSet:ColumnSetList reason:reason];
 }
 
 // After a user's edit, so other panels pick the change up. Repair writes don't post:
 // they run inside -handleColumnsChanged:, and posting there would make two panels
-// ping-pong whenever a write is refused.
+// ping-pong whenever a write is refused. A panel's header edits List's columns alone.
 - (void)notifyPanels {
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification
-                                                        object:self];
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:SimPlaylistColumnsChangedNotification
+                      object:self
+                    userInfo:@{SimPlaylistColumnsChangedSetKey: SimPlaylistColumnsChangedList}];
+}
+
+#pragma mark - Rows' columns
+
+- (void)loadRowsColumnsReadOnly:(BOOL)readOnly {
+    if (_rowsColumns && (readOnly || !_rowsLoadOnlyRead)) return;
+    [self reloadRowsColumnsReadOnly:readOnly];
+}
+
+// As -reloadColumnsFromConfig: the repairs a load reports are saved once, here, and a reload that couldn't read the layout
+// changes nothing. No panel edits this set, so nothing else of the load is kept.
+- (void)reloadRowsColumnsReadOnly:(BOOL)readOnly {
+    ColumnLayoutLoad *load = [ColumnDefinition loadColumnsOfSet:ColumnSetRows readOnly:readOnly];
+    if (_rowsColumns && !load.replacesLiveLayout) return;
+
+    _rowsLoadOnlyRead = readOnly;
+    if (load.needsPersist && load.persistable) {
+        [ColumnDefinition persistColumns:load.columns ofSet:ColumnSetRows reason:"Rows column layout repair"];
+    }
+    NSArray<ColumnDefinition *> *shown = [ColumnDefinition shownColumns:load.columns];
+    if (_rowsColumns && rowsDrawAlike(_rowsColumns, shown)) return;
+    _rowsColumns = [shown copy];
+    _rowsTextScripts.clear();
+    _playlistView.rowsColumns = _rowsColumns;
 }
 
 #pragma mark - Row values
@@ -330,10 +375,8 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 - (void)recompileColumnScripts {
     _compiledColumnScripts.clear();
     _compiledColumnScripts.reserve(_columns.count);
-    _hasQueueColumn = NO;
     for (ColumnDefinition *col in _columns) {
         if (col.kind == ColumnKindQueuePosition) {
-            _hasQueueColumn = YES;
             // Push a dummy script — queue values are resolved via SDK, not title format
             _compiledColumnScripts.push_back(nullptr);
         } else {
@@ -344,8 +387,21 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     }
     // Rebuild queue map if we now have (or lost) a queue column
     _queuePositionMap = nil;
-    // Rows' text scripts go with the column scripts, and compile again when next asked for.
-    _rowsTextScripts.clear();
+}
+
+// A row's queue position as both styles show it, "" for a track not queued. Builds the map on first use.
+- (NSString *)queueTextForIndex:(NSInteger)playlistIndex queueStyle:(NSInteger)queueStyle {
+    if (!_queuePositionMap) _queuePositionMap = [self buildQueuePositionMap];
+    NSNumber *queuePos = _queuePositionMap[@(playlistIndex)];
+    if (!queuePos) return @"";
+    return [NSString stringWithFormat:queueStyle == 0 ? @"[%@]" : @"%@", queuePos];
+}
+
+// A script's text for a row. nil on invalid UTF-8 in tags would throw in addObject: on every redraw of the row, an
+// effective crash loop from one corrupt file: "" instead.
+static NSString *formattedText(t_size playlist, NSInteger index, const titleformat_object::ptr &script) {
+    const std::string value = simplaylist::TitleFormatHelper::formatWithPlaylistContext(playlist, index, script);
+    return [NSString stringWithUTF8String:value.c_str()] ?: @"";
 }
 
 - (nullable NSArray<NSString *> *)valuesForIndex:(NSInteger)playlistIndex inPlaylist:(t_size)activePlaylist queueStyle:(NSInteger)queueStyle {
@@ -357,57 +413,51 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
         return nil;
     }
 
-    // Lazily build queue position map if we have a queue column
-    if (_hasQueueColumn && !_queuePositionMap) {
-        _queuePositionMap = [self buildQueuePositionMap];
-    }
-
     // Format column values using pre-compiled scripts
     NSMutableArray<NSString *> *columnValues = [NSMutableArray arrayWithCapacity:_compiledColumnScripts.size()];
     for (size_t i = 0; i < _compiledColumnScripts.size(); i++) {
         if (!_compiledColumnScripts[i].is_valid()) {
             // Queue position sentinel — resolve from queue map
-            NSNumber *queuePos = _queuePositionMap[@(playlistIndex)];
-            if (queuePos) {
-                if (queueStyle == 0) {
-                    [columnValues addObject:[NSString stringWithFormat:@"[%@]", queuePos]];
-                } else {
-                    [columnValues addObject:[NSString stringWithFormat:@"%@", queuePos]];
-                }
-            } else {
-                [columnValues addObject:@""];
-            }
+            [columnValues addObject:[self queueTextForIndex:playlistIndex queueStyle:queueStyle]];
         } else {
-            std::string value = simplaylist::TitleFormatHelper::formatWithPlaylistContext(
-                activePlaylist, playlistIndex, _compiledColumnScripts[i]);
-            // nil on invalid UTF-8 in tags; addObject:nil would throw on every
-            // redraw of the row — an effective crash loop from one corrupt file
-            [columnValues addObject:([NSString stringWithUTF8String:value.c_str()] ?: @"")];
+            [columnValues addObject:formattedText(activePlaylist, playlistIndex, _compiledColumnScripts[i])];
         }
     }
 
     return columnValues;
 }
 
-- (nullable NSArray<NSString *> *)rowsTextForIndex:(NSInteger)playlistIndex inPlaylist:(t_size)activePlaylist {
+- (nullable NSArray<NSString *> *)rowsTextForIndex:(NSInteger)playlistIndex
+                                        inPlaylist:(t_size)activePlaylist
+                                        queueStyle:(NSInteger)queueStyle {
     auto pm = playlist_manager::get();
     t_size playlistItemCount = pm->playlist_get_item_count(activePlaylist);
     if (playlistIndex < 0 || (t_size)playlistIndex >= playlistItemCount) {
         return nil;
     }
 
+    // The view asks this only while it draws Rows, and the set was loaded before it did.
+    NSArray<ColumnDefinition *> *columns = _rowsColumns ?: [ColumnDefinition defaultRowsColumns];
     if (_rowsTextScripts.empty()) {
         for (const char *pattern : kRowsTextPatterns) {
             _rowsTextScripts.push_back(simplaylist::TitleFormatHelper::compile(pattern));
         }
+        for (ColumnDefinition *column in columns) {
+            _rowsTextScripts.push_back(column.kind == ColumnKindQueuePosition
+                                           ? titleformat_object::ptr()
+                                           : simplaylist::TitleFormatHelper::compile(column.pattern.UTF8String));
+        }
     }
 
+    const size_t first = std::size(kRowsTextPatterns);
     NSMutableArray<NSString *> *text = [NSMutableArray arrayWithCapacity:_rowsTextScripts.size()];
-    for (const titleformat_object::ptr &script : _rowsTextScripts) {
-        std::string value =
-            simplaylist::TitleFormatHelper::formatWithPlaylistContext(activePlaylist, playlistIndex, script);
-        // nil on invalid UTF-8 in tags, as for the column values: an empty string instead of a throw on every redraw.
-        [text addObject:([NSString stringWithUTF8String:value.c_str()] ?: @"")];
+    for (size_t i = 0; i < _rowsTextScripts.size(); i++) {
+        if (!_rowsTextScripts[i].is_valid()) {
+            [text addObject:[self queueTextForIndex:playlistIndex queueStyle:queueStyle]];
+            continue;
+        }
+        NSString *value = formattedText(activePlaylist, playlistIndex, _rowsTextScripts[i]);
+        [text addObject:i < first ? value : [columns[i - first] rowsDisplayValue:value]];
     }
     return text;
 }
@@ -421,10 +471,7 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 
 - (void)invalidateQueueMap {
     _queuePositionMap = nil;
-    if (_hasQueueColumn) {
-        [_playlistView clearFormattedValuesCache];
-        [_playlistView setNeedsDisplay:YES];
-    }
+    [_playlistView queuePositionsChanged];
 }
 
 #pragma mark - Group column
@@ -447,8 +494,23 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 }
 
 - (void)setGroupColumnHidden:(BOOL)hidden {
-    // Ended as its delayed end would end it, stored and posted, while the view still shows its width.
-    if (hidden && _groupColumn.gestureActive()) [self finishGroupColumnGesture];
+    [self setGroupColumnHidden:hidden deferringPost:NO];
+}
+
+- (void)setGroupColumnHiddenDeferringPost:(BOOL)hidden {
+    [self setGroupColumnHidden:hidden deferringPost:YES];
+}
+
+- (void)setGroupColumnHidden:(BOOL)hidden deferringPost:(BOOL)defer {
+    // Ended as its delayed end would end it, stored and posted, while the view still shows its width. An open's adopt
+    // (display-profiles design A.4) has the post one hop later, so nothing is posted from inside an open.
+    if (hidden && _groupColumn.gestureActive()) {
+        if (defer) {
+            [self finishGroupColumnGestureDeferringPost];
+        } else {
+            [self finishGroupColumnGesture];
+        }
+    }
     const std::optional<double> shown = _groupColumn.setHidden(hidden, simplaylist::loadGroupColumnWidth());
     // Before -attachHeaderBar:view:scrollView: there's nothing to show it on yet, and the attach shows what's here.
     if (shown && _playlistView) [self applyGroupColumnWidth:*shown];
@@ -476,6 +538,21 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 
     [self storeGroupColumnGestureWidth];
     [self notifyPanels];
+}
+
+// As -finishGroupColumnGesture, with the post one main-queue hop later: the width is stored at once, so the other panels'
+// load after the post reads it, and the post doesn't run inside the open that hid the column. The post holds this
+// controller weakly: a panel closed by then posts nothing, and its width is stored already.
+- (void)finishGroupColumnGestureDeferringPost {
+    if (simplaylist::hostIsShuttingDown()) return;
+    if (!_groupColumn.end()) return;
+
+    [self storeGroupColumnGestureWidth];
+    __weak SimPlaylistColumnsController *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (simplaylist::hostIsShuttingDown()) return;
+        [weakSelf notifyPanels];
+    });
 }
 
 // The gesture's end has been decided (GroupColumnShown::end or endForQuit): its delayed end is cancelled and what the
@@ -537,7 +614,7 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 // read still fails. If the read works by then, the save can overwrite the edit this panel
 // missed. That's one edit, against its whole layout going to the defaults.
 - (void)reloadColumnsFromConfig {
-    ColumnLayoutLoad *load = [ColumnDefinition loadVisibleColumns];
+    ColumnLayoutLoad *load = [ColumnDefinition loadColumnsOfSet:ColumnSetList readOnly:NO];
     if (_layout && !load.replacesLiveLayout) return;
 
     _layoutPersistable = load.persistable;
@@ -724,22 +801,12 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     if (templateIndex < 0 || templateIndex >= (NSInteger)templates.count) return;
 
     ColumnDefinition *colTemplate = templates[templateIndex];
-    // The panel's columns can have changed since the menu opened.
-    if (![ColumnDefinition canToggleChooserItem:colTemplate inColumns:_columns allItems:templates]) return;
-
-    const NSUInteger shownIndex = [ColumnDefinition indexOfColumnForChooserItem:colTemplate
-                                                                      inColumns:_columns
-                                                                       allItems:templates];
-    NSMutableArray<ColumnDefinition *> *newLayout = [_layout mutableCopy];
-    if (shownIndex != NSNotFound) {
-        [newLayout removeObjectIdenticalTo:_columns[shownIndex]];
-    } else {
-        // Add the column (at end). A catalogue entry's fields from a later version stay in the catalogue: the layout's
-        // entry starts with none (ColumnDefinition.h, storedFields).
-        ColumnDefinition *added = [colTemplate copy];
-        added.storedFields = nil;
-        [newLayout addObject:added];
-    }
+    // Over the panel's columns as they are, which can have changed since the menu opened.
+    NSArray<ColumnDefinition *> *newLayout = [ColumnDefinition layout:_layout
+                                                         togglingItem:colTemplate
+                                                             allItems:templates
+                                                                ofSet:ColumnSetList];
+    if (!newLayout) return;
 
     [self applyColumns:newLayout reason:"panel column layout" persist:YES];
     [self notifyPanels];

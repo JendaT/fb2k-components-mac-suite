@@ -6,6 +6,7 @@
 //
 
 #import "SimPlaylistRoleBand.h"
+#import "PreferencesMenu.h"
 
 // The text's inset from the left edge, and the button's from the right; the gap between the text's end and the button.
 static const CGFloat kBandInset = 8;
@@ -67,7 +68,24 @@ static const CGFloat kBandInset = 8;
     [self setNeedsDisplay:YES];
 }
 
+- (NSString *)buttonToolTip {
+    return _button.toolTip;
+}
+
+- (void)setButtonToolTip:(NSString *)toolTip {
+    _button.toolTip = toolTip;
+}
+
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    return self.onPreferences ? simplaylist::menuWithPreferences(self, event, self, @selector(preferencesChosen:)) : nil;
+}
+
+- (void)preferencesChosen:(id)sender {
+    if (self.onPreferences) self.onPreferences();
+}
+
 - (void)setButtonTitle:(NSString *)title action:(void (^)(void))action {
+    _button.toolTip = nil;
     if (title.length == 0) {
         _button.hidden = YES;
         _button.title = @"";
@@ -138,12 +156,13 @@ static const CGFloat kBandInset = 8;
 @end
 
 void SimPlaylistLayoutPanelStack(NSView *root, SimPlaylistRoleBand *band, NSView *header, NSScrollView *scrollView,
-                                 BOOL headerShown, CGFloat headerHeight) {
+                                 BOOL headerShown, CGFloat headerHeight, CGFloat topInset) {
     const NSSize size = root.bounds.size;
     const CGFloat bandHeight = band ? headerHeight : 0;
-    // Where the column header's top is: the root's, or the band's bottom.
-    const CGFloat headerTop = size.height - bandHeight;
-    band.frame = NSMakeRect(0, headerTop, size.width, bandHeight);
+    // Where the column header's top is: the root's, under the find bar when it's open, or the band's bottom.
+    const CGFloat top = MAX(0, size.height - topInset);
+    band.frame = NSMakeRect(0, top - bandHeight, size.width, bandHeight);
+    const CGFloat headerTop = top - bandHeight;
     header.frame = NSMakeRect(0, headerTop - headerHeight, size.width, headerHeight);
     header.hidden = !headerShown;
     scrollView.frame = NSMakeRect(0, 0, size.width, headerShown ? headerTop - headerHeight : headerTop);
