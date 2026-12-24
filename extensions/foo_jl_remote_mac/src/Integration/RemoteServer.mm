@@ -8,7 +8,7 @@
 
 #include "PlayerBridge.h"
 #include "remote/HttpRequest.h"
-#include "../Core/NetworkPolicy.h"
+#include "remote/NetworkPolicy.h"
 #include "../Core/RemoteApi.h"
 #include "../Core/RemoteConfig.h"
 
@@ -159,7 +159,7 @@ void receive(nw_connection_t connection, std::shared_ptr<std::string> buffer,
 void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueStatePtr state) {
     const std::string clientIp = remoteAddress(connection);
     // Drop outsiders before reading a byte; decide() checks again per request.
-    if (!remote_policy::isLocalNetworkAddress(clientIp)) {
+    if (!jl::remote::isLocalNetworkAddress(clientIp)) {
         nw_connection_cancel(connection);
         return;
     }
@@ -346,7 +346,7 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
         inet_ntop(AF_INET, &((const struct sockaddr_in*)ifa->ifa_addr)->sin_addr, buf, sizeof(buf));
         const std::string ip = buf;
         // Self-assigned 169.254.x.x addresses are not reachable from a phone.
-        if (!remote_policy::isLocalNetworkAddress(ip) || ip.rfind("169.254.", 0) == 0) continue;
+        if (!jl::remote::isLocalNetworkAddress(ip) || ip.rfind("169.254.", 0) == 0) continue;
 
         NSString* url = [NSString stringWithFormat:@"http://%s:%d/#k=%s", buf, remote_config::port(),
                                                    token.c_str()];

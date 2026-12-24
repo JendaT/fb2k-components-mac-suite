@@ -1,8 +1,7 @@
 // The address checks against inet_pton, which they used before, on a large generated set.
-// TEST_DEPS: src/Core/NetworkPolicy.cpp
 #include "common/tests/Check.h"
 #include "common/Url.h"
-#include "../src/Core/NetworkPolicy.h"
+#include "remote/NetworkPolicy.h"
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cstring>
@@ -83,8 +82,8 @@ TEST(sameAsInetPton) {
         bool same = got.has_value() == (four || six);
         if (got && same) same = got->v6 == six && std::memcmp(got->bytes, want, six ? 16 : 4) == 0;
         const bool isLocal = localBefore(s);
-        same = same && remote_policy::isLocalNetworkAddress(s) == isLocal
-            && (s.find(']') != s.npos || remote_policy::isAllowedHost("[" + s + "]") == isLocal);
+        same = same && jl::remote::isLocalNetworkAddress(s) == isLocal
+            && (s.find(']') != s.npos || jl::remote::isAllowedHost("[" + s + "]") == isLocal);
         fours += four; sixes += six; refused += !four && !six; local += isLocal;
         if (!same && ++wrong <= 20) CHECK_EQ(s, "(another answer than inet_pton)");
     }

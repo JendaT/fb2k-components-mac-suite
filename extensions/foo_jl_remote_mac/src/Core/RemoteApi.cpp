@@ -4,7 +4,7 @@
 //
 
 #include "RemoteApi.h"
-#include "NetworkPolicy.h"
+#include "remote/NetworkPolicy.h"
 
 #include <cerrno>
 #include <cmath>
@@ -53,8 +53,8 @@ bool isApiPath(const std::string& path) {
 
 Decision decide(const jl::remote::Request& request, const std::string& clientIp,
                 const std::string& expectedToken) {
-    if (!remote_policy::isLocalNetworkAddress(clientIp)) return fail(403);
-    if (!remote_policy::isAllowedHost(request.header("host"))) return fail(403);
+    if (!jl::remote::isLocalNetworkAddress(clientIp)) return fail(403);
+    if (!jl::remote::isAllowedHost(request.header("host"))) return fail(403);
     // Before routing, so a client without the token cannot probe API paths.
     if (isApiPath(request.path)
         && (expectedToken.empty() || !constantTimeEquals(request.header(kClientHeader), expectedToken))) {

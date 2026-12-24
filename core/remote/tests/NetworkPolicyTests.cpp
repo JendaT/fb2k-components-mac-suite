@@ -3,9 +3,9 @@
 //
 
 #include "common/tests/Check.h"
-#include "../src/Core/NetworkPolicy.h"
+#include "remote/NetworkPolicy.h"
 
-using namespace remote_policy;
+using namespace jl::remote;
 
 TEST(addresses) {
     CHECK(isLocalNetworkAddress("127.0.0.1"));  // loopback v4

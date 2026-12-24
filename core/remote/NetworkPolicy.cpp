@@ -1,16 +1,15 @@
 //
 //  NetworkPolicy.cpp
-//  foo_jl_remote_mac
 //
 
-#include "NetworkPolicy.h"
+#include "remote/NetworkPolicy.h"
 
 #include "common/Url.h"
 #include <cctype>
 #include <cstdint>
 #include <cstring>
 
-namespace remote_policy {
+JL_COMPONENT_BEGIN(remote)
 
 namespace {
 
@@ -57,7 +56,7 @@ bool isPlainHostName(const std::string& s) {
 
 bool isLocalNetworkAddress(const std::string& ipIn) {
     std::string ip = ipIn.substr(0, ipIn.find('%'));
-    const auto address = jl::url::parseIp(ip);
+    const auto address = url::parseIp(ip);
     if (!address) return false;
     return address->v6 ? isLocalIPv6(address->bytes) : isLocalIPv4(address->bytes);
 }
@@ -82,11 +81,11 @@ bool isAllowedHost(const std::string& hostHeader) {
         host = host.substr(0, colon);
     }
 
-    if (const auto address = jl::url::parseIp(host); address && !address->v6) return isLocalIPv4(address->bytes);
+    if (const auto address = url::parseIp(host); address && !address->v6) return isLocalIPv4(address->bytes);
 
     if (!isPlainHostName(host)) return false;
     if (host == "localhost") return true;
     return endsWith(host, ".local") && host.size() > 6;
 }
 
-} // namespace remote_policy
+JL_COMPONENT_END

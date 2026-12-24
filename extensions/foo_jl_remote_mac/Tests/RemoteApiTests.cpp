@@ -2,7 +2,6 @@
 //  RemoteApiTests.cpp
 //  foo_jl_remote_mac
 //
-// TEST_DEPS: src/Core/NetworkPolicy.cpp
 
 #include "common/tests/Check.h"
 #include "../src/Core/RemoteApi.h"
