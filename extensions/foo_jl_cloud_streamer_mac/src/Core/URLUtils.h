@@ -16,7 +16,8 @@ namespace cloud_streamer {
 enum class CloudService {
     Unknown,
     Mixcloud,
-    SoundCloud
+    SoundCloud,
+    YouTube     // new ones at the end only: MetadataCache stores the number
 };
 
 // URL type classification
@@ -33,14 +34,15 @@ struct ParsedCloudURL {
     CloudService service = CloudService::Unknown;
     JLCloudURLType type = JLCloudURLType::Unknown;
     std::string username;
-    std::string slug;           // Track/playlist slug
+    std::string slug;           // Track/playlist slug; a YouTube video's id
     std::string originalURL;    // Original web URL
-    std::string internalURL;    // Internal scheme URL (mixcloud:// or soundcloud://)
+    std::string internalURL;    // Internal scheme URL (mixcloud://, soundcloud:// or youtube://)
 };
 
 // Internal URL scheme prefixes
 constexpr const char* kMixcloudScheme = "mixcloud://";
 constexpr const char* kSoundCloudScheme = "soundcloud://";
+constexpr const char* kYouTubeScheme = "youtube://";   // youtube://<video id>
 
 // Web URL patterns
 constexpr const char* kMixcloudHost = "mixcloud.com";
@@ -53,7 +55,7 @@ public:
     // Parse a URL (web or internal scheme) and classify it
     static ParsedCloudURL parseURL(const std::string& url);
 
-    // Check if URL uses internal scheme (mixcloud:// or soundcloud://)
+    // Check if URL uses internal scheme (mixcloud://, soundcloud:// or youtube://)
     static bool isInternalScheme(const std::string& url);
 
     // Check if URL is a web URL from supported services
@@ -81,8 +83,11 @@ public:
 private:
     static ParsedCloudURL parseMixcloudURL(const std::string& path);
     static ParsedCloudURL parseSoundCloudURL(const std::string& path);
+    static ParsedCloudURL parseYouTubeURL(const std::string& host, const std::string& path,
+                                          const std::string& videoParameter);
     static std::string extractPath(const std::string& url);
     static std::string extractHost(const std::string& url);
+    static std::string extractQueryValue(const std::string& url, const char* name);
 };
 
 } // namespace cloud_streamer

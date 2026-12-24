@@ -4,7 +4,7 @@
 
 namespace cloud_streamer {
 
-// Link resolver for Mixcloud and SoundCloud URLs
+// Link resolver for Mixcloud, SoundCloud and YouTube URLs
 // Converts web URLs to internal scheme for playlist handling
 class CloudLinkResolver : public link_resolver {
 public:

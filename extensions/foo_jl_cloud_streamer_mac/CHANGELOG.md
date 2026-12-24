@@ -2,6 +2,29 @@
 
 All notable changes to Cloud Streamer will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Search sources**: SimPlaylist's search can search Mixcloud while you type and SoundCloud on Return; Return shows up to 50 results in the Browser.
+- **YouTube**: Plays video, YouTube Music, Shorts and youtu.be links as audio (AAC, 128 kbps) with title, artist, cover and chapters.
+- **YouTube search**: Third service in the Cloud Browser panel.
+
+### Fixed
+- **Search**: A new search stops the SoundCloud search still running instead of waiting for it.
+- **Several Cloud Browser panels**: Two Cloud Browser panels no longer cancel each other's search.
+- **Mixcloud search text**: Searches with a space, "&" or a quote now find what was typed.
+- **yt-dlp**: Safe when a search, playback and the preferences page use it at once; a running yt-dlp stops when foobar2000 quits.
+- **yt-dlp and Homebrew**: yt-dlp finds deno and other Homebrew tools when foobar2000 is opened from Finder.
+- **Missing metadata**: A field yt-dlp leaves empty (null) no longer crashes the component.
+
+### Technical
+- **Search jobs**: Each search has its own cancel flag and runs on one queue per client and service; results arrive once on the main thread, never after quit, and quit cancels every search.
+- **Mixcloud search errors**: Rate limit, timeout, cancel and "network down" now arrive as error codes; result ids are `username/slug` instead of the slug alone.
+- **Source engine**: Both sources implement `jl_source_api.h` v1 on one engine, tested on the real search queues against `jl_source_contract.h`; a search and its resolve share one job.
+- **yt-dlp process**: One tested runner for every yt-dlp run, with abort, timeout, kill after 1 s and quit; the validated path has a lock and must match the configured one.
+- **Mixcloud time limit**: A search ends at its timeout even while data still arrives.
+- **Ranged streams**: YouTube is read in 512 KB ranges with one piece of read-ahead, since a plain download is held to 30 KB/s; a link that runs out is replaced without leaving the position. See `docs/youtube-streams.md`.
+
 ## [0.2.0] - 2026-02-18
 
 ### Features

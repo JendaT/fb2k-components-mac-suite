@@ -157,6 +157,24 @@ int main(void) {
         CHECK(metaValue(f, "ALBUM ARTIST") == "dj-mike", "ALBUM ARTIST falls back to artist");
     }
 
+    // --- YouTube: no genres from keywords, an id is left as it is ---
+    {
+        g_context = "youtube";
+        TrackInfo info;
+        info.service = CloudService::YouTube;
+        info.title = "T";
+        info.tags = {"official video", "hd"};
+        auto f = TrackTagMapper::map(info);
+        CHECK(!hasKey(f, "GENRE"), "its tags are no genres");
+        bool named = false;
+        for (const auto& field : f) named = named || (field.key == "CLOUD_SERVICE" && field.value == "YouTube");
+        CHECK(named, "service name");
+
+        TrackInfo bare = TrackTagMapper::synthesizeFromURL("youtube://-bC_dE3fGh4");
+        CHECK(bare.title == "-bC_dE3fGh4", "the id, unchanged");
+        CHECK(bare.artist.empty(), "no artist");
+    }
+
     printf("\n%s: %d checks, %d failures\n",
            g_failures == 0 ? "PASS" : "FAIL", g_checks, g_failures);
     }

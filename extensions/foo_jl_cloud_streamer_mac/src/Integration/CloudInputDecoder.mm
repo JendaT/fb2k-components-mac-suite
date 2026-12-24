@@ -1,10 +1,16 @@
 #import "CloudInputDecoder.h"
+#import "RangedStreamFile.h"
 #import "../Core/URLUtils.h"
 #import "../Core/CloudConfig.h"
 #import "../Core/CloudErrors.h"
 #import "../Core/MetadataCache.h"
+#include "../Core/YouTubeLink.h"
 #import "../Core/TrackTagMapper.h"
 #import "../Services/StreamResolver.h"
+#include <algorithm>
+#include <chrono>
+#include <memory>
+#include <vector>
 
 namespace cloud_streamer {
 
@@ -27,6 +33,92 @@ static void applyFields(file_info& p_info, const std::vector<FileInfoField>& fie
                 break;
         }
     }
+}
+
+static double secondsUntil(double availableAt) {
+    return youTubeLinkWait(availableAt, [NSDate date].timeIntervalSince1970);
+}
+
+// A new link for a stream whose old one ran out, once it works. The lookup runs
+// on its own thread, so an abort is answered at once; it then ends by itself.
+static std::string freshLink(const std::string& internalURL, const AbortCheck& aborting) {
+    struct Lookup {
+        std::string address;  // its own copy: the lookup may outlive this call
+        std::atomic<bool> abort{false};
+        std::string link;
+        double availableAt = 0.0;
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    };
+    auto lookup = std::make_shared<Lookup>();
+    lookup->address = internalURL;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        ResolveResult result = StreamResolver::shared().resolveBypassCache(lookup->address, &lookup->abort);
+        if (result.success) lookup->link = result.streamURL;
+        lookup->availableAt = result.availableAt;
+        dispatch_semaphore_signal(lookup->done);
+    });
+    while (dispatch_semaphore_wait(lookup->done, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)) != 0) {
+        if (aborting()) {
+            lookup->abort = true;
+            return "";
+        }
+    }
+    while (!lookup->link.empty() && secondsUntil(lookup->availableAt) > 0) {
+        if (aborting()) return "";
+        [NSThread sleepForTimeInterval:std::min(0.05, secondsUntil(lookup->availableAt))];
+    }
+    return lookup->link;
+}
+
+// YouTube's links have no file extension to find a decoder by, and are held
+// down to a crawl unless read in ranges. So the stream is opened here, and
+// foobar2000's MP4 inputs get it under a name they know. It has more than one,
+// in no fixed order: each is tried, as TIDAL's decoder does.
+static void openYouTubeStream(service_ptr_t<input_decoder>& p_decoder, const std::string& internalURL,
+                              const std::string& streamURL, double availableAt, abort_callback& p_abort) {
+    const auto start = std::chrono::steady_clock::now();
+    const double wait = secondsUntil(availableAt);
+    if (wait > 0) p_abort.sleep(wait);
+
+    const char* const name = "stream.m4a";
+    const char* const contentType = "audio/mp4";
+
+    service_ptr_t<RangedStreamFile> stream = fb2k::service_new<RangedStreamFile>();
+    stream->open(streamURL, contentType,
+                 [internalURL](const AbortCheck& aborting) { return freshLink(internalURL, aborting); }, p_abort);
+
+    pfc::list_t<input_entry::ptr> byPath, byType;
+    input_entry::g_find_inputs_by_path(byPath, name, false);
+    input_entry::g_find_inputs_by_content_type(byType, contentType, false);
+    std::vector<input_entry::ptr> entries;
+    for (const auto* found : {&byPath, &byType}) {
+        for (t_size i = 0; i < found->get_count(); ++i) {
+            if (std::find(entries.begin(), entries.end(), (*found)[i]) == entries.end()) entries.push_back((*found)[i]);
+        }
+    }
+
+    std::string reason = "No decoder found for the stream";
+    for (const auto& entry : entries) {
+        try {
+            stream->seek(0, p_abort);
+            entry->open_for_decoding(p_decoder, stream, name, p_abort);
+            if (!p_decoder.is_valid()) continue;
+            const auto took = std::chrono::steady_clock::now() - start;
+            logDebug("YouTube stream opened in " +
+                     std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()) + " ms (" +
+                     std::to_string((int)(wait * 1000)) + " ms until the link worked), " +
+                     std::to_string(stream->requestCount()) + " requests");
+            return;
+        } catch (const exception_aborted&) {
+            throw;
+        } catch (const std::exception& e) {
+            if (p_abort.is_aborting()) throw exception_aborted();
+            reason = e.what();
+            logDebug("A decoder turned the YouTube stream down: " + reason);
+        }
+    }
+    p_decoder.release();
+    pfc::throw_exception_with_message<exception_io_data>(reason.c_str());
 }
 
 // GUIDs for this input
@@ -92,6 +184,11 @@ void CloudInputDecoder::openStream(abort_callback& p_abort) {
     m_trackInfo = result.trackInfo;
 
     console::info(("[Cloud Streamer] Got stream URL: " + m_streamURL.substr(0, 80) + "...").c_str());
+
+    if (URLUtils::getService(m_internalURL) == CloudService::YouTube) {
+        openYouTubeStream(m_decoder, m_internalURL, m_streamURL, result.availableAt, p_abort);
+        return;
+    }
 
     // Open underlying decoder for the stream URL
     input_entry::ptr entry;
@@ -308,12 +405,12 @@ bool CloudInputEntry::is_our_path(const char* p_full_path, const char* p_extensi
 
     std::string path(p_full_path);
 
-    // Accept internal schemes (mixcloud://, soundcloud://)
+    // Accept internal schemes (mixcloud://, soundcloud://, youtube://)
     if (URLUtils::isInternalScheme(path)) {
         return true;
     }
 
-    // Also accept web URLs from Mixcloud and SoundCloud
+    // Also accept web URLs from Mixcloud, SoundCloud and YouTube
     if (URLUtils::isCloudWebURL(path)) {
         ParsedCloudURL parsed = URLUtils::parseURL(path);
         // Only accept track URLs, not profiles or playlists
@@ -369,7 +466,7 @@ GUID CloudInputEntry::get_guid() {
 }
 
 const char* CloudInputEntry::get_name() {
-    return "Cloud Streamer (Mixcloud/SoundCloud)";
+    return "Cloud Streamer (Mixcloud/SoundCloud/YouTube)";
 }
 
 GUID CloudInputEntry::get_preferences_guid() {

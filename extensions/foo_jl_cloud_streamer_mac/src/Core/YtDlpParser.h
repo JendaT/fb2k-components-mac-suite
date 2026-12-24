@@ -30,7 +30,8 @@ class YtDlpParser {
 public:
     // Parse `yt-dlp -j` metadata JSON into TrackInfo: common fields, chapters,
     // and stream URL selection (prefer format_id "http", then first format
-    // with a URL, then top-level "url"). Returns nullopt on malformed JSON.
+    // with a URL, then top-level "url"; for YouTube only that one). Returns
+    // nullopt on malformed JSON.
     static std::optional<TrackInfo> parseMetadataJSON(const std::string& json,
                                                       const std::string& originalURL);
 

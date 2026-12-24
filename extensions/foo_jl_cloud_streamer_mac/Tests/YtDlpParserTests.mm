@@ -214,14 +214,90 @@ int main(void) {
               "403 -> expired");
         CHECK(YtDlpParser::parseErrorOutput("Please login to continue") == JLCloudError::AuthRequired,
               "login required");
+        CHECK(YtDlpParser::parseErrorOutput("ERROR: [soundcloud:search] too many zooz: Unable to download API "
+                                            "page: HTTP Error 500") == JLCloudError::YtDlpFailed,
+              "words of the search text don't count");
         CHECK(YtDlpParser::parseErrorOutput("rate limit exceeded") == JLCloudError::RateLimited,
               "rate limited");
+        CHECK(YtDlpParser::parseErrorOutput("ERROR: [soundcloud:search] any region geo: Unable to download JSON "
+                                            "metadata: HTTP Error 429: Too Many Requests") ==
+              JLCloudError::RateLimited, "429 -> rate limited, whatever the search text says");
         CHECK(YtDlpParser::parseErrorOutput("Requested format is not available") ==
               JLCloudError::FormatNotFound, "format not found");
         CHECK(YtDlpParser::parseErrorOutput("ERROR: Unsupported URL: https://x") ==
               JLCloudError::UnsupportedURL, "unsupported URL");
         CHECK(YtDlpParser::parseErrorOutput("something inexplicable") == JLCloudError::YtDlpFailed,
               "unknown -> generic failure");
+    }
+
+    // --- YouTube: the chosen format, not the first; null fields; release year ---
+    {
+        g_context = "youtube-meta";
+        const char* json = R"({
+            "id": "lYBUbBu4W08", "title": "Song", "uploader": "Channel", "artist": "Artist", "album": "Album",
+            "duration": 214, "upload_date": "20180728", "release_date": null, "release_year": 1987,
+            "chapters": null, "tags": null, "description": null,
+            "thumbnail": "https://i.ytimg.com/vi_webp/lYBUbBu4W08/maxresdefault.webp",
+            "webpage_url": "https://www.youtube.com/watch?v=lYBUbBu4W08",
+            "format_id": "140", "url": "https://rr1.googlevideo.com/videoplayback?itag=140",
+            "available_at": 1798109999,
+            "formats": [
+                {"format_id": "sb3", "url": "https://i.ytimg.com/sb/storyboard.jpg"},
+                {"format_id": "140", "url": "https://rr1.googlevideo.com/videoplayback?itag=140"}
+            ]
+        })";
+        auto info = YtDlpParser::parseMetadataJSON(json, "https://www.youtube.com/watch?v=lYBUbBu4W08");
+        CHECK(info.has_value(), "parses with null fields");
+        CHECK(info->service == CloudService::YouTube, "service");
+        CHECK_EQ(info->streamURL, "https://rr1.googlevideo.com/videoplayback?itag=140", "stream, not the storyboard");
+        CHECK(info->streamAvailableAt == 1798109999, "when the link starts to work");
+        CHECK_EQ(info->artist, "Artist", "artist");
+        CHECK_EQ(info->uploadDate, "1987", "the year it came out, not the upload's");
+        CHECK(info->description.empty() && info->tags.empty() && info->chapters.empty(), "null is empty");
+
+        auto dated = YtDlpParser::parseMetadataJSON(
+            R"({"title": "T", "upload_date": "20180728", "release_date": "19870727", "release_year": 1987})",
+            "youtube://lYBUbBu4W08");
+        CHECK_EQ(dated->uploadDate, "19870727", "the full date when there is one");
+        auto video = YtDlpParser::parseMetadataJSON(
+            R"({"title": "T", "uploader": "Channel", "artist": null, "upload_date": "20180728",
+                "chapters": [{"title": "One", "start_time": 0.0, "end_time": 61.5, "artist": null},
+                             {"title": "Two", "start_time": 61.5, "end_time": null}]})",
+            "youtube://lYBUbBu4W08");
+        CHECK_EQ(video->uploadDate, "20180728", "an ordinary video keeps its upload date");
+        CHECK_EQ(video->artist, "Channel", "and its channel is the artist");
+        CHECK(video->chapters.size() == 2 && video->chapters[1].startTime == 61.5, "chapters");
+        CHECK(video->streamURL.empty(), "no stream without a chosen format");
+        CHECK(video->streamAvailableAt == 0, "and no time to wait for");
+    }
+
+    // --- YouTube search rows: "url" is the web page, thumbnails have no id ---
+    {
+        g_context = "youtube-search";
+        auto entries = YtDlpParser::parseSearchJSON(R"({"entries": [
+            {"id": "SM4tQcUt_mQ", "url": "https://www.youtube.com/watch?v=SM4tQcUt_mQ", "title": "Roygbiv",
+             "uploader": "Boards of Canada", "duration": 150, "webpage_url": null,
+             "thumbnails": [{"url": "https://i.ytimg.com/vi/SM4tQcUt_mQ/hq720.jpg", "height": 202, "width": 360}]}]})");
+        CHECK(entries.size() == 1, "one row");
+        CHECK_EQ(entries[0].webpageUrl, "https://www.youtube.com/watch?v=SM4tQcUt_mQ", "address");
+        CHECK_EQ(entries[0].thumbnailUrl, "https://i.ytimg.com/vi/SM4tQcUt_mQ/hq720.jpg", "thumbnail");
+    }
+
+    // --- YouTube errors: yt-dlp's real texts; an id's letters don't count ---
+    {
+        g_context = "youtube-errors";
+        CHECK(YtDlpParser::parseErrorOutput("ERROR: [youtube] aaaaaaaaaaa: This video is unavailable") ==
+              JLCloudError::TrackUnavailable, "unavailable");
+        CHECK(YtDlpParser::parseErrorOutput("ERROR: [youtube] aaaaaaaaaaa: Private video. Sign in if you've been "
+                                            "granted access to this video") == JLCloudError::TrackUnavailable, "private");
+        CHECK(YtDlpParser::parseErrorOutput("ERROR: [youtube] aaaaaaaaaaa: Sign in to confirm your age. This video "
+                                            "may be inappropriate for some users.") == JLCloudError::AuthRequired,
+              "age limit");
+        CHECK(YtDlpParser::parseErrorOutput("ERROR: [youtube] aaaaaaaaaaa: Requested format is not available. Use "
+                                            "--list-formats for a list of available formats") ==
+              JLCloudError::FormatNotFound, "live stream: no such format");
+        CHECK(YtDlpParser::parseErrorOutput("ERROR: [youtube] geo403login: something inexplicable") ==
+              JLCloudError::YtDlpFailed, "an id holding the words");
     }
 
     printf("\n%s: %d checks, %d failures\n",

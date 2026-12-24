@@ -16,6 +16,7 @@ struct ResolveResult {
     JLCloudError error;
     std::string errorMessage;
     std::string streamURL;
+    double availableAt = 0.0;  // Unix time the stream URL works from, 0 = already
     std::optional<TrackInfo> trackInfo;
 };
 
@@ -44,7 +45,8 @@ public:
 
     // Prefetch stream URL and metadata in background
     // Does not block, results are cached for later use
-    void prefetch(const std::string& internalURL);
+    // onResolved: on the main thread, only when this call looked it up and it worked
+    void prefetch(const std::string& internalURL, std::function<void()> onResolved = nullptr);
 
     // Cancel all pending prefetch operations
     void cancelPrefetch();

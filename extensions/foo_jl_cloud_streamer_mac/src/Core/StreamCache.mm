@@ -1,5 +1,7 @@
 #import "StreamCache.h"
 #import "CloudConfig.h"
+#include "YouTubeLink.h"
+#include <ctime>
 
 // Internal wrapper to store entry data in NSDictionary
 // Must be outside namespace for Objective-C compatibility
@@ -7,6 +9,7 @@
 @property (nonatomic, copy) NSString* streamURL;
 @property (nonatomic, assign) int64_t expiresAtMs;
 @property (nonatomic, assign) int serviceValue; // Store as int to avoid namespace issues
+@property (nonatomic, assign) double availableAt;
 @end
 
 @implementation JLStreamCacheEntryWrapper
@@ -72,6 +75,7 @@ std::optional<StreamCacheEntry> StreamCache::get(const std::string& internalURL)
                 StreamCacheEntry entry;
                 entry.streamURL = std::string([wrapper.streamURL UTF8String]);
                 entry.service = static_cast<CloudService>(wrapper.serviceValue);
+                entry.availableAt = wrapper.availableAt;
                 // Reconstruct time_point from stored expiry
                 auto remaining = wrapper.expiresAtMs - nowMs;
                 entry.expiresAt = now + std::chrono::milliseconds(remaining);
@@ -92,14 +96,18 @@ std::optional<StreamCacheEntry> StreamCache::get(const std::string& internalURL)
 
 void StreamCache::set(const std::string& internalURL,
                       const std::string& streamURL,
-                      CloudService service) {
-    setWithTTL(internalURL, streamURL, service, getTTLForService(service));
+                      CloudService service,
+                      double availableAt) {
+    const int ttl = service == CloudService::YouTube ? youTubeLinkTTL(streamURL, std::time(nullptr))
+                                                     : getTTLForService(service);
+    setWithTTL(internalURL, streamURL, service, ttl, availableAt);
 }
 
 void StreamCache::setWithTTL(const std::string& internalURL,
                              const std::string& streamURL,
                              CloudService service,
-                             int ttlSeconds) {
+                             int ttlSeconds,
+                             double availableAt) {
     if (m_shutdown || internalURL.empty() || streamURL.empty()) {
         return;
     }
@@ -118,6 +126,7 @@ void StreamCache::setWithTTL(const std::string& internalURL,
         wrapper.streamURL = url;
         wrapper.expiresAtMs = expiresAtMs;
         wrapper.serviceValue = serviceVal;
+        wrapper.availableAt = availableAt;
         m_cache[key] = wrapper;
     });
 

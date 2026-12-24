@@ -15,21 +15,26 @@ std::string MixcloudParser::buildSearchQuery(const std::string& term, int maxRes
     // The query structure discovered via API introspection:
     // viewer { search { searchQuery(term:) { cloudcasts(first:) { edges { node { ... } } } } } }
 
-    NSString* escapedTerm = [[NSString stringWithUTF8String:term.c_str()]
-        stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
+    NSString* text = [NSString stringWithUTF8String:term.c_str()];
+    if (!text) return "";
 
-    // Build the query - need to escape quotes for URL encoding
+    // Escape for the GraphQL string; the backslash first
+    text = [text stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+    text = [text stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
+
     NSString* query = [NSString stringWithFormat:
         @"{viewer{search{searchQuery(term:\"%@\"){cloudcasts(first:%d){edges{node{"
         @"name slug audioLength "
         @"owner{username displayName} "
         @"picture(width:200,height:200){url}"
         @"}}}}}}}",
-        escapedTerm, maxResults];
+        text, maxResults];
 
-    // URL encode the query
-    NSString* encodedQuery = [query stringByAddingPercentEncodingWithAllowedCharacters:
-        [NSCharacterSet URLQueryAllowedCharacterSet]];
+    // Encode the whole text once, and only here. URLQueryAllowedCharacterSet
+    // would leave "&", "+" and others as they are, which end or change the value.
+    NSCharacterSet* unreserved = [NSCharacterSet characterSetWithCharactersInString:
+        @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
+    NSString* encodedQuery = [query stringByAddingPercentEncodingWithAllowedCharacters:unreserved];
 
     return [encodedQuery UTF8String] ?: "";
 }

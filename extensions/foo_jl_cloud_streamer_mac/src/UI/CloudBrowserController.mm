@@ -8,8 +8,8 @@
 #import "CloudBrowserController.h"
 #import "../Core/CloudTrack.h"
 #import "../Services/CloudSearchService.h"
+#include "../Services/CloudTrackSeeder.h"
 #include "../Core/ThumbnailCache.h"
-#include "../Core/MetadataCache.h"
 #include "../../shared/UIStyles.h"
 #include "../fb2k_sdk.h"
 
@@ -84,6 +84,10 @@ static const CGFloat kRowHeight = 44.0;
 // Debounce timer interval
 static const NSTimeInterval kSearchDebounceInterval = 0.5;
 
+// Search limits
+static const int kSearchMaxResults = 50;
+static const int kSearchTimeoutSeconds = 30;
+
 // User defaults keys
 static NSString* const kLastSearchKey = @"CloudBrowserLastSearch";
 static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
@@ -100,6 +104,8 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
 @property (nonatomic) CloudBrowserState state;
 @property (nonatomic, strong) NSTimer* debounceTimer;
 @property (nonatomic, copy) NSString* lastError;
+// This panel's running search. Each panel owns its own, so panels never cancel each other.
+@property (nonatomic, strong, nullable) CloudSearchJob* searchJob;
 @end
 
 @implementation CloudBrowserController
@@ -112,9 +118,14 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
         _transparentBackground = NO;
         // Restore selected service from defaults
         NSInteger savedService = [[NSUserDefaults standardUserDefaults] integerForKey:kSelectedServiceKey];
-        _selectedService = (CloudServiceType)savedService;
+        BOOL known = savedService >= CloudServiceTypeSoundCloud && savedService <= CloudServiceTypeYouTube;
+        _selectedService = known ? (CloudServiceType)savedService : CloudServiceTypeSoundCloud;
     }
     return self;
+}
+
+- (void)dealloc {
+    [_searchJob cancel];
 }
 
 - (void)loadView {
@@ -155,9 +166,14 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
     // Service selector (segmented control)
     _serviceSelector = [[NSSegmentedControl alloc] initWithFrame:NSZeroRect];
     _serviceSelector.translatesAutoresizingMaskIntoConstraints = NO;
-    _serviceSelector.segmentCount = 2;
+    _serviceSelector.segmentCount = 3;
     [_serviceSelector setLabel:@"SoundCloud" forSegment:0];
     [_serviceSelector setLabel:@"Mixcloud" forSegment:1];
+    [_serviceSelector setLabel:@"YouTube" forSegment:2];
+    // The third segment must not make the narrowest column wider.
+    [_serviceSelector setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_serviceSelector setContentCompressionResistancePriority:1
+                                               forOrientation:NSLayoutConstraintOrientationHorizontal];
     _serviceSelector.segmentStyle = NSSegmentStyleTexturedRounded;
     _serviceSelector.selectedSegment = (NSInteger)_selectedService;
     _serviceSelector.target = self;
@@ -358,11 +374,8 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
 }
 
 - (void)updateSearchPlaceholder {
-    if (_selectedService == CloudServiceTypeMixcloud) {
-        _searchField.placeholderString = @"Search Mixcloud...";
-    } else {
-        _searchField.placeholderString = @"Search SoundCloud...";
-    }
+    _searchField.placeholderString =
+        [NSString stringWithFormat:@"Search %@...", [_serviceSelector labelForSegment:_selectedService]];
 }
 
 - (void)serviceChanged:(id)sender {
@@ -402,24 +415,30 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
     // Save last search query
     [[NSUserDefaults standardUserDefaults] setObject:query forKey:kLastSearchKey];
 
-    // Cancel any existing search
-    [[CloudSearchService shared] cancelSearch];
+    // Cancel this panel's previous search
+    [_searchJob cancel];
+    _searchJob = nil;
 
     self.state = CloudBrowserStateSearching;
 
     __weak typeof(self) weakSelf = self;
-    [[CloudSearchService shared] searchTracks:query
-                                      service:_selectedService
-                                  bypassCache:NO
-                                   completion:^(NSArray<CloudTrack*>* tracks, NSError* error) {
+    _searchJob = [[CloudSearchService shared] startSearch:query
+                                                  service:_selectedService
+                                                   client:CloudSearchClientBrowser
+                                               maxResults:kSearchMaxResults
+                                           timeoutSeconds:kSearchTimeoutSeconds
+                                               completion:^(NSArray<CloudTrack*>* tracks, NSError* error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
 
+        if (error.code == CloudSearchErrorCancelled) {
+            // Ignore cancelled searches (new search started)
+            return;
+        }
+        // Only the panel's current job can finish uncancelled.
+        strongSelf.searchJob = nil;
+
         if (error) {
-            if (error.code == CloudSearchErrorCancelled) {
-                // Ignore cancelled errors (new search started)
-                return;
-            }
             strongSelf.lastError = error.localizedDescription;
             strongSelf.state = CloudBrowserStateError;
         } else if (tracks.count == 0) {
@@ -435,7 +454,8 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
 }
 
 - (void)cancelSearch {
-    [[CloudSearchService shared] cancelSearch];
+    [_searchJob cancel];
+    _searchJob = nil;
     if (_state == CloudBrowserStateSearching) {
         self.state = CloudBrowserStateEmpty;
     }
@@ -697,44 +717,7 @@ public:
 // Pre-populate MetadataCache from a CloudTrack so that CloudInfoReader and
 // CloudAlbumArt find metadata immediately when foobar2000 processes the URL.
 - (void)cacheMetadataForTrack:(CloudTrack*)track {
-    NSString* urlString = track.internalURL.length > 0 ? track.internalURL : track.webURL;
-    if (urlString.length == 0) return;
-
-    std::string key([urlString UTF8String]);
-
-    // Skip if already cached
-    if (cloud_streamer::MetadataCache::shared().get(key).has_value()) return;
-
-    cloud_streamer::TrackInfo info;
-    info.internalURL = key;
-    if (track.webURL.length > 0) {
-        info.webURL = std::string([track.webURL UTF8String]);
-    }
-    if (track.title.length > 0) {
-        info.title = std::string([track.title UTF8String]);
-    }
-    if (track.artist.length > 0) {
-        info.artist = std::string([track.artist UTF8String]);
-    }
-    info.duration = track.duration;
-    if (track.thumbnailURL.length > 0) {
-        info.thumbnailURL = std::string([track.thumbnailURL UTF8String]);
-    }
-
-    // Determine service from URL
-    info.service = cloud_streamer::URLUtils::getService(key);
-
-    cloud_streamer::MetadataCache::shared().set(key, info);
-
-    // Also kick off a thumbnail download so the disk cache has the image
-    // before foobar2000 asks the album art extractor for it. This is a no-op
-    // if already cached (search results that scrolled into view).
-    if (!info.thumbnailURL.empty()) {
-        cloud_streamer::ThumbnailCache::shared().fetch(info.thumbnailURL,
-            [](const cloud_streamer::ThumbnailResult&) {
-                // Fire-and-forget; result is on disk for CloudAlbumArt to read.
-            });
-    }
+    cloud_streamer::seedMetadata(track, true);
 }
 
 #pragma mark - Drag Support
@@ -752,7 +735,7 @@ public:
     // Pre-cache metadata so CloudInfoReader finds it immediately on drop
     [self cacheMetadataForTrack:track];
 
-    // Use internal URL (soundcloud://, mixcloud://) for drag-drop so foobar2000
+    // Use internal URL (soundcloud://, mixcloud://, youtube://) for drag-drop so foobar2000
     // routes it to our input decoder. Fall back to web URL if internal not set.
     NSString* urlString = track.internalURL.length > 0 ? track.internalURL : track.webURL;
     FB2K_console_formatter() << "[CloudBrowser] urlString: " << [urlString UTF8String];

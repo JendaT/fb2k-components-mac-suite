@@ -10,6 +10,7 @@
 
 #import <Foundation/Foundation.h>
 #include "../Core/MixcloudParser.h"
+#include "../Core/CloudErrors.h"
 #include <string>
 #include <vector>
 #include <atomic>
@@ -22,7 +23,9 @@ namespace cloud_streamer {
 
 // Search result
 struct MixcloudSearchResult {
-    bool success;
+    bool success = false;
+    JLCloudError error = JLCloudError::None;
+    bool networkDown = false;   // the network is known to be down (no connection, roaming off)
     std::string errorMessage;
     std::vector<MixcloudTrackInfo> tracks;
 };
@@ -36,10 +39,13 @@ public:
     // Query: search term
     // maxResults: maximum number of results (default 50)
     // abortFlag: optional atomic flag for cancellation
+    // timeoutSeconds: limit for the whole request
+    // Errors: SearchCancelled, SearchTimeout, RateLimited (HTTP 429), NetworkError
     MixcloudSearchResult search(
         const std::string& query,
         int maxResults = 50,
-        std::atomic<bool>* abortFlag = nullptr
+        std::atomic<bool>* abortFlag = nullptr,
+        int timeoutSeconds = 30
     );
 
     // Fetch tracklist (sections) for a cloudcast

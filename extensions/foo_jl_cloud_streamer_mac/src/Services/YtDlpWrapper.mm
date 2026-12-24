@@ -7,26 +7,16 @@
 
 #import <Foundation/Foundation.h>
 #include "YtDlpWrapper.h"
+#include "YtDlpProcess.h"
 #include "../Core/CloudConfig.h"
-#include <dispatch/dispatch.h>
 #include <regex>
 
 namespace cloud_streamer {
 
 YtDlpWrapper& YtDlpWrapper::shared() {
-    static YtDlpWrapper instance;
-    return instance;
+    static YtDlpWrapper* instance = new YtDlpWrapper;
+    return *instance;
 }
-
-YtDlpWrapper::YtDlpWrapper() {
-    // Try to load configured path
-    std::string path = CloudConfig::getYtDlpPath();
-    if (!path.empty()) {
-        validateBinary(path);
-    }
-}
-
-YtDlpWrapper::~YtDlpWrapper() = default;
 
 bool YtDlpWrapper::isValidYtDlpBinary(const std::string& path) {
     @autoreleasepool {
@@ -74,88 +64,82 @@ bool YtDlpWrapper::isValidYtDlpBinary(const std::string& path) {
     }
 }
 
-bool YtDlpWrapper::validateBinary(const std::string& path) {
-    @autoreleasepool {
-        if (!isValidYtDlpBinary(path)) {
-            m_pathValidated = false;
-            m_validatedPath.clear();
-            return false;
-        }
-
-        // Security check 4: Run --version and verify output format (YYYY.MM.DD)
-        NSTask* task = [[NSTask alloc] init];
-        task.executableURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
-        task.arguments = @[@"--version"];
-
-        NSPipe* outputPipe = [NSPipe pipe];
-        task.standardOutput = outputPipe;
-        task.standardError = [NSPipe pipe];
-
-        NSError* error = nil;
-        if (![task launchAndReturnError:&error]) {
-            logDebug("Failed to launch yt-dlp for version check");
-            m_pathValidated = false;
-            return false;
-        }
-
-        // Wait for completion with timeout
-        dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-
-        task.terminationHandler = ^(NSTask* t) {
-            dispatch_semaphore_signal(semaphore);
-        };
-
-        dispatch_time_t timeout = dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC);
-        if (dispatch_semaphore_wait(semaphore, timeout) != 0) {
-            // Timeout - terminate and wait for cleanup
-            [task terminate];
-            dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC));
-            logDebug("yt-dlp version check timed out");
-            m_pathValidated = false;
-            return false;
-        }
-
-        if (task.terminationStatus != 0) {
-            logDebug("yt-dlp version check failed with non-zero exit");
-            m_pathValidated = false;
-            return false;
-        }
-
-        // Read version output
-        NSData* outputData = [outputPipe.fileHandleForReading readDataToEndOfFile];
-        NSString* versionOutput = [[NSString alloc] initWithData:outputData encoding:NSUTF8StringEncoding];
-
-        // Verify version format: YYYY.MM.DD (possibly with suffix like -nightly)
-        std::string version = [versionOutput UTF8String] ?: "";
-        std::regex versionRegex(R"(^\d{4}\.\d{2}\.\d{2})");
-        if (!std::regex_search(version, versionRegex)) {
-            logDebug("yt-dlp version output doesn't match expected format");
-            m_pathValidated = false;
-            return false;
-        }
-
-        logDebug(std::string("yt-dlp validated: ") + version);
-        m_validatedPath = path;
-        m_pathValidated = true;
-        return true;
-    }
+void YtDlpWrapper::storeInvalid(bool clearStoredPath) {
+    std::lock_guard<std::mutex> lock(m_pathMutex);
+    m_pathValidated = false;
+    if (clearStoredPath) m_validatedPath.clear();
 }
 
-bool YtDlpWrapper::isAvailable() {
-    if (m_pathValidated && !m_validatedPath.empty()) {
-        return true;
+void YtDlpWrapper::storeValid(const std::string& path) {
+    std::lock_guard<std::mutex> lock(m_pathMutex);
+    m_validatedPath = path;
+    m_pathValidated = true;
+}
+
+bool YtDlpWrapper::validateBinary(const std::string& path, std::atomic<bool>* abortFlag) {
+    if (!isValidYtDlpBinary(path)) {
+        storeInvalid(true);
+        return false;
     }
 
-    // Try to validate from config
-    std::string path = CloudConfig::getYtDlpPath();
-    if (!path.empty()) {
-        return validateBinary(path);
+    // Security check 4: Run --version and verify output format (YYYY.MM.DD)
+    YtDlpProcessResult run = runYtDlpProcess(path, {"--version"}, abortFlag, 5);
+    switch (run.end) {
+        case YtDlpProcessResult::End::Aborted:
+            return false;
+        case YtDlpProcessResult::End::LaunchFailed:
+            logDebug("Failed to launch yt-dlp for version check");
+            storeInvalid(false);
+            return false;
+        case YtDlpProcessResult::End::TimedOut:
+            logDebug("yt-dlp version check timed out");
+            storeInvalid(false);
+            return false;
+        case YtDlpProcessResult::End::Exited:
+            break;
     }
 
-    return false;
+    if (run.exitStatus != 0) {
+        logDebug("yt-dlp version check failed with non-zero exit");
+        storeInvalid(false);
+        return false;
+    }
+
+    // Verify version format: YYYY.MM.DD (possibly with suffix like -nightly)
+    std::regex versionRegex(R"(^\d{4}\.\d{2}\.\d{2})");
+    if (!std::regex_search(run.output, versionRegex)) {
+        logDebug("yt-dlp version output doesn't match expected format");
+        storeInvalid(false);
+        return false;
+    }
+
+    logDebug(std::string("yt-dlp validated: ") + run.output);
+    storeValid(path);
+    return true;
+}
+
+std::string YtDlpWrapper::usablePath(std::atomic<bool>* abortFlag) {
+    std::string configured = CloudConfig::getYtDlpPath();
+    if (configured.empty()) return "";
+
+    // Only the configured path counts: a slow validation of an earlier one may
+    // have stored that one last.
+    bool validated = false;
+    {
+        std::lock_guard<std::mutex> lock(m_pathMutex);
+        validated = m_pathValidated && m_validatedPath == configured;
+    }
+    if (validated && isValidYtDlpBinary(configured)) return configured;
+
+    return validateBinary(configured, abortFlag) ? configured : "";
+}
+
+bool YtDlpWrapper::isAvailable(std::atomic<bool>* abortFlag) {
+    return !usablePath(abortFlag).empty();
 }
 
 std::string YtDlpWrapper::getYtDlpPath() const {
+    std::lock_guard<std::mutex> lock(m_pathMutex);
     return m_validatedPath;
 }
 
@@ -168,8 +152,7 @@ bool YtDlpWrapper::setYtDlpPath(const std::string& path) {
 }
 
 void YtDlpWrapper::clearPath() {
-    m_validatedPath.clear();
-    m_pathValidated = false;
+    storeInvalid(true);
 }
 
 YtDlpResult YtDlpWrapper::extractStreamURL(
@@ -215,6 +198,10 @@ YtDlpResult YtDlpWrapper::extractMetadata(
     args.push_back("--no-playlist");
     args.push_back("--no-download");
     args.push_back("--no-warnings");
+    if (URLUtils::getService(webURL) == CloudService::YouTube) {
+        args.push_back("-f");
+        args.push_back(FormatStrings::kYouTubeAAC);
+    }
     args.push_back(webURL);
 
     YtDlpResult result = execute(args, YtDlpOperation::ExtractMetadata, abortFlag, timeoutSeconds);
@@ -247,160 +234,63 @@ YtDlpResult YtDlpWrapper::execute(
     std::atomic<bool>* abortFlag,
     int timeoutSeconds
 ) {
-    @autoreleasepool {
-        YtDlpResult result;
+    YtDlpResult result;
 
-        if (!isAvailable()) {
-            result.error = JLCloudError::YtDlpNotFound;
-            result.errorMessage = "yt-dlp not available";
+    const std::string path = usablePath(abortFlag);
+
+    // Checked first: an abort also ends the version check, with no path
+    if (abortFlag && abortFlag->load()) {
+        result.error = JLCloudError::Cancelled;
+        result.errorMessage = "Operation cancelled";
+        return result;
+    }
+
+    if (path.empty()) {
+        result.error = JLCloudError::YtDlpNotFound;
+        result.errorMessage = "yt-dlp not available";
+        return result;
+    }
+
+    YtDlpProcessResult run = runYtDlpProcess(path, arguments, abortFlag, timeoutSeconds);
+    switch (run.end) {
+        case YtDlpProcessResult::End::LaunchFailed:
+            result.error = JLCloudError::YtDlpFailed;
+            result.errorMessage = "Failed to launch yt-dlp: " + run.launchError;
             return result;
-        }
-
-        // Check abort before starting
-        if (abortFlag && abortFlag->load()) {
+        case YtDlpProcessResult::End::Aborted:
             result.error = JLCloudError::Cancelled;
             result.errorMessage = "Operation cancelled";
             return result;
-        }
-
-        NSTask* task = [[NSTask alloc] init];
-        task.executableURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:m_validatedPath.c_str()]];
-
-        NSMutableArray<NSString*>* nsArgs = [NSMutableArray array];
-        for (const auto& arg : arguments) {
-            [nsArgs addObject:[NSString stringWithUTF8String:arg.c_str()]];
-        }
-        task.arguments = nsArgs;
-
-        NSPipe* outputPipe = [NSPipe pipe];
-        NSPipe* errorPipe = [NSPipe pipe];
-        task.standardOutput = outputPipe;
-        task.standardError = errorPipe;
-
-        // Set up async reading to prevent pipe buffer deadlock
-        // (yt-dlp blocks if pipe fills before we read)
-        __block NSMutableData* outputData = [NSMutableData data];
-        __block NSMutableData* errorData = [NSMutableData data];
-        dispatch_semaphore_t readSemaphore = dispatch_semaphore_create(0);
-        __block int readCount = 0;
-
-        NSFileHandle* outputHandle = outputPipe.fileHandleForReading;
-        NSFileHandle* errorHandle = errorPipe.fileHandleForReading;
-
-        // Read stdout asynchronously
-        outputHandle.readabilityHandler = ^(NSFileHandle* handle) {
-            NSData* data = [handle availableData];
-            if (data.length > 0) {
-                @synchronized(outputData) {
-                    [outputData appendData:data];
-                }
-            } else {
-                // EOF
-                handle.readabilityHandler = nil;
-                if (++readCount == 2) dispatch_semaphore_signal(readSemaphore);
-            }
-        };
-
-        // Read stderr asynchronously
-        errorHandle.readabilityHandler = ^(NSFileHandle* handle) {
-            NSData* data = [handle availableData];
-            if (data.length > 0) {
-                @synchronized(errorData) {
-                    [errorData appendData:data];
-                }
-            } else {
-                // EOF
-                handle.readabilityHandler = nil;
-                if (++readCount == 2) dispatch_semaphore_signal(readSemaphore);
-            }
-        };
-
-        NSError* launchError = nil;
-        if (![task launchAndReturnError:&launchError]) {
-            outputHandle.readabilityHandler = nil;
-            errorHandle.readabilityHandler = nil;
-            result.error = JLCloudError::YtDlpFailed;
-            result.errorMessage = std::string("Failed to launch yt-dlp: ") +
-                                  [[launchError localizedDescription] UTF8String];
-            return result;
-        }
-
-        // Wait for completion with abort polling and timeout
-        dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-        __block BOOL taskCompleted = NO;
-
-        task.terminationHandler = ^(NSTask* t) {
-            taskCompleted = YES;
-            dispatch_semaphore_signal(semaphore);
-        };
-
-        // Poll abort flag every 100ms until timeout
-        int iterations = timeoutSeconds * 10;  // 100ms intervals
-        for (int i = 0; i < iterations; i++) {
-            // Check abort flag
-            if (abortFlag && abortFlag->load()) {
-                [task terminate];
-                outputHandle.readabilityHandler = nil;
-                errorHandle.readabilityHandler = nil;
-                // Wait for termination handler to fire
-                dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC));
-                result.error = JLCloudError::Cancelled;
-                result.errorMessage = "Operation cancelled";
-                return result;
-            }
-
-            // Wait 100ms for completion
-            if (dispatch_semaphore_wait(semaphore,
-                dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)) == 0) {
-                // Task completed
-                break;
-            }
-        }
-
-        // Check if we timed out
-        if (!taskCompleted) {
-            [task terminate];
-            outputHandle.readabilityHandler = nil;
-            errorHandle.readabilityHandler = nil;
-            // Wait for termination handler to clean up
-            dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC));
+        case YtDlpProcessResult::End::TimedOut:
             result.error = JLCloudError::Timeout;
             result.errorMessage = "yt-dlp timed out";
             return result;
+        case YtDlpProcessResult::End::Exited:
+            break;
+    }
+
+    if (run.exitStatus != 0) {
+        result.error = YtDlpParser::parseErrorOutput(run.errorOutput);
+        if (result.error == JLCloudError::None) {
+            result.error = JLCloudError::YtDlpFailed;
         }
-
-        // Wait for async reads to complete (with timeout)
-        dispatch_semaphore_wait(readSemaphore, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
-        outputHandle.readabilityHandler = nil;
-        errorHandle.readabilityHandler = nil;
-
-        NSString* outputStr = [[NSString alloc] initWithData:outputData encoding:NSUTF8StringEncoding] ?: @"";
-        NSString* errorStr = [[NSString alloc] initWithData:errorData encoding:NSUTF8StringEncoding] ?: @"";
-
-        std::string output = [outputStr UTF8String] ?: "";
-        std::string errorOutput = [errorStr UTF8String] ?: "";
-
-        if (task.terminationStatus != 0) {
-            result.error = YtDlpParser::parseErrorOutput(errorOutput);
-            if (result.error == JLCloudError::None) {
-                result.error = JLCloudError::YtDlpFailed;
-            }
-            result.errorMessage = errorOutput.empty() ? "yt-dlp failed" : errorOutput;
-            return result;
-        }
-
-        // Trim whitespace from output
-        while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) {
-            output.pop_back();
-        }
-
-        result.success = true;
-        result.streamURL = output;  // Contains URL or JSON depending on operation
+        result.errorMessage = run.errorOutput.empty() ? "yt-dlp failed" : run.errorOutput;
         return result;
     }
+
+    // Trim whitespace from output
+    std::string output = std::move(run.output);
+    while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) {
+        output.pop_back();
+    }
+
+    result.success = true;
+    result.streamURL = std::move(output);  // Contains URL or JSON depending on operation
+    return result;
 }
 
 YtDlpSearchResult YtDlpWrapper::search(
+    CloudService service,
     const std::string& query,
     int maxResults,
     std::atomic<bool>* abortFlag,
@@ -417,8 +307,9 @@ YtDlpSearchResult YtDlpWrapper::search(
     // Clamp maxResults to 1-50 range
     maxResults = std::max(1, std::min(50, maxResults));
 
-    // Build search query: scsearch<N>:<query>
-    std::string searchQuery = "scsearch" + std::to_string(maxResults) + ":" + query;
+    // Build search query: scsearch<N>:<query> or ytsearch<N>:<query>
+    const char* prefix = service == CloudService::YouTube ? "ytsearch" : "scsearch";
+    std::string searchQuery = prefix + std::to_string(maxResults) + ":" + query;
 
     std::vector<std::string> args;
     args.push_back("--flat-playlist");  // Don't extract full info for each entry

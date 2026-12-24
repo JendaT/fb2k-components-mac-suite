@@ -46,6 +46,11 @@ static bool contains(const std::string& haystack, const std::string& needle) {
     return haystack.find(needle) != std::string::npos;
 }
 
+static std::string decodedOnce(const std::string& encoded) {
+    NSString* text = [[NSString stringWithUTF8String:encoded.c_str()] stringByRemovingPercentEncoding];
+    return text.UTF8String ?: "";
+}
+
 int main(void) {
     @autoreleasepool {
 
@@ -157,7 +162,7 @@ int main(void) {
         g_context = "build-queries";
         std::string q = MixcloudParser::buildSearchQuery("techno", 10);
         CHECK(contains(q, "techno"), "term embedded");
-        CHECK(contains(q, "first:10"), "maxResults embedded");
+        CHECK(contains(decodedOnce(q), "first:10"), "maxResults embedded");
         CHECK(contains(q, "%22"), "quotes URL-encoded");
         CHECK(!contains(q, "\""), "no raw quotes in encoded query");
 
@@ -166,6 +171,31 @@ int main(void) {
         CHECK(contains(body, R"(slug:\"deep-mix\")"), "slug in lookup");
         CHECK(contains(body, "TrackSection"), "TrackSection fragment present");
         CHECK(body.front() == '{' && body.back() == '}', "JSON body shape");
+    }
+
+    // --- Search text: escaped for GraphQL, then percent-encoded exactly once ---
+    {
+        g_context = "search-text";
+        struct { const char* term; const char* inQuery; } cases[] = {
+            {"deep house", "deep house"},
+            {"above & beyond", "above & beyond"},
+            {"a+b #1 50%", "a+b #1 50%"},
+            {"say \"hi\"", "say \\\"hi\\\""},
+            {"a\\b", "a\\\\b"},
+            {"Bj\xc3\xb6rk", "Bj\xc3\xb6rk"},
+        };
+        for (const auto& c : cases) {
+            g_context = std::string("search-text ") + c.term;
+            std::string q = MixcloudParser::buildSearchQuery(c.term, 50);
+            CHECK_EQ(decodedOnce(q),
+                     std::string("{viewer{search{searchQuery(term:\"") + c.inQuery +
+                         "\"){cloudcasts(first:50){edges{node{name slug audioLength "
+                         "owner{username displayName} picture(width:200,height:200){url}}}}}}}}",
+                     "decoding once gives the GraphQL text");
+            CHECK(q.find_first_of("&+# \"\\") == std::string::npos, "no raw reserved characters");
+        }
+        g_context = "search-text";
+        CHECK(MixcloudParser::buildSearchQuery("bad \xff", 50).empty(), "not UTF-8 -> empty");
     }
 
     printf("\n%s: %d checks, %d failures\n",

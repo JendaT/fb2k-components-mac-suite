@@ -15,6 +15,7 @@
 #include <optional>
 #include <atomic>
 #include <functional>
+#include <mutex>
 
 namespace cloud_streamer {
 
@@ -53,17 +54,25 @@ enum class YtDlpOperation {
 constexpr int kDefaultTimeoutSeconds = 30;
 constexpr int kMetadataTimeoutSeconds = 60;  // Metadata extraction can be slower
 
+// Thread-safe. Everything but isValidYtDlpBinary, getYtDlpPath and clearPath
+// may run a process and block: never call those on main.
 class YtDlpWrapper {
 public:
-    // Singleton access
+    // Singleton access; never destroyed, since a worker may outlive quit
     static YtDlpWrapper& shared();
 
     // Validate yt-dlp binary at path
     // Performs security checks: absolute path, executable, version output
-    bool validateBinary(const std::string& path);
+    // An aborted check returns false and leaves the validated path as it was
+    bool validateBinary(const std::string& path, std::atomic<bool>* abortFlag = nullptr);
+
+    // Security check for path: absolute, in an allowed folder, exists,
+    // executable. File checks only, no subprocess: safe on main.
+    static bool isValidYtDlpBinary(const std::string& path);
 
     // Check if we have a valid yt-dlp path configured
-    bool isAvailable();
+    // Runs --version the first time and after the configured path changed
+    bool isAvailable(std::atomic<bool>* abortFlag = nullptr);
 
     // Extract stream URL for a cloud URL
     // abortFlag: poll this to cancel operation
@@ -81,17 +90,18 @@ public:
         int timeoutSeconds = kMetadataTimeoutSeconds
     );
 
-    // Search for tracks on SoundCloud
+    // Search for tracks on SoundCloud or YouTube
     // query: search term
     // maxResults: maximum number of results (1-50)
     YtDlpSearchResult search(
+        CloudService service,
         const std::string& query,
         int maxResults = 50,
         std::atomic<bool>* abortFlag = nullptr,
         int timeoutSeconds = kDefaultTimeoutSeconds
     );
 
-    // Get the currently configured yt-dlp path
+    // Get the validated yt-dlp path (empty until something validated one)
     std::string getYtDlpPath() const;
 
     // Set the yt-dlp path (automatically validates)
@@ -101,12 +111,20 @@ public:
     void clearPath();
 
 private:
-    YtDlpWrapper();
-    ~YtDlpWrapper();
+    YtDlpWrapper() = default;
+    ~YtDlpWrapper() = default;
 
     // Non-copyable
     YtDlpWrapper(const YtDlpWrapper&) = delete;
     YtDlpWrapper& operator=(const YtDlpWrapper&) = delete;
+
+    // The configured path once it is validated, else empty. A copy, so a
+    // running process never depends on the fields below.
+    std::string usablePath(std::atomic<bool>* abortFlag);
+
+    // Store a validation's outcome
+    void storeInvalid(bool clearStoredPath);
+    void storeValid(const std::string& path);
 
     // Execute yt-dlp with arguments
     YtDlpResult execute(
@@ -116,10 +134,9 @@ private:
         int timeoutSeconds
     );
 
-    // Security check for path
-    bool isValidYtDlpBinary(const std::string& path);
-
-    // Cached validated path
+    // Cached validated path. The lock is held only to read or store the two
+    // fields, never while a process runs.
+    mutable std::mutex m_pathMutex;
     std::string m_validatedPath;
     bool m_pathValidated = false;
 };
