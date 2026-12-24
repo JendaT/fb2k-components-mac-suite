@@ -372,7 +372,7 @@ static void testDatabase(BOOL record) {
                           " image_source, image_type, tags, similar_artists, genre, country, listeners, playcount FROM artists ORDER BY artist_name";
     const char *schema = "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name";
 
-    g_supportFolder = newFolder();
+    NSString *first = g_supportFolder = newFolder();
     writeRows(stored);
     NSString *written = databaseIn(g_supportFolder);
     if (record) {
@@ -417,6 +417,7 @@ static void testDatabase(BOOL record) {
               == stored.count - rows(copy, "SELECT 1 FROM artists WHERE cached_at = 4102444800").count,
           @"reading an old row stamps it");
     if (record) [json(stored) writeToFile:fixture(@"stored.json") atomically:YES];
+    for (NSString *folder in @[first, g_supportFolder]) [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
 }
 
 int main(int argc, const char *argv[]) {
