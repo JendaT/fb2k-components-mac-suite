@@ -1,24 +1,4 @@
-NSObjectWrapperImpl
-arrayDeferred
-arrayImpl
-arrayMutableImpl
-callOnReleaseImpl
 componentversion_myimpl
-dsp_chorus
-dsp_echo
-dsp_iir_filter
-dsp_phaser
-dsp_pitchshift
-dsp_rateshift
-dsp_reverb
-dsp_temposhift
-dsp_tremolo
-dsp_vibrato
-dsp_wahwah
-event_logger_dummy
-event_logger_recorder_impl
-fsItemFileStd
-fsItemFolderStd
 implement_dsp_entry<dsp_chorus, dsp_entry_v2>
 implement_dsp_entry<dsp_echo, dsp_entry_v2>
 implement_dsp_entry<dsp_iir_filter, dsp_entry_v2>
@@ -30,9 +10,3 @@ implement_dsp_entry<dsp_temposhift, dsp_entry_v2>
 implement_dsp_entry<dsp_tremolo, dsp_entry_v2>
 implement_dsp_entry<dsp_vibrato, dsp_entry_v2>
 implement_dsp_entry<dsp_wahwah, dsp_entry_v2>
-memBlockImpl
-memBlockImpl_takeOwnership
-memBlockMutableImpl
-mtcallback_func
-objReceiverImpl
-stringImpl

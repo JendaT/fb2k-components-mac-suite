@@ -3,8 +3,10 @@
 # check_services.sh - Check a built component: its registered services, and that nothing of the shared core is exported.
 #
 # A file that only registers an SDK service leaves no unresolved symbol when it's missing from the build, so the
-# service classes in the binary are compared with core/<component>/services.txt. Namespaces are left out: a class may
-# change its own on the way to core. And no jl:: name may be exported: the Mac loader merges weak symbols of
+# registered classes in the binary are compared with core/<component>/services.txt. They are found by their factories:
+# service_factory_*<Class>::instance_create exists only where a factory object does, while a vtable of the class would
+# also be there for one made with service_new. A class registered several times counts once. Namespaces are left out:
+# a class may change its own on the way to core. And no jl:: name may be exported: the Mac loader merges weak symbols of
 # different bundles, so two components with different versions of core would share functions.
 #
 # Usage: check_services.sh [--record] <component> [binary]
@@ -42,7 +44,7 @@ if [ ! -f "$BINARY" ]; then
 fi
 
 services() {
-    nm -U "$BINARY" | c++filt | sed -n 's/^.*vtable for service_impl[a-z_]*<\(.*\)>$/\1/p' \
+    nm -U "$BINARY" | c++filt | sed -n 's/^.*service_factory_[a-z0-9_]*<\(.*\)>::instance_create(.*$/\1/p' \
         | sed -E 's/\(anonymous namespace\):://g; s/[A-Za-z_][A-Za-z0-9_]*:://g' | LC_ALL=C sort -u
 }
 
