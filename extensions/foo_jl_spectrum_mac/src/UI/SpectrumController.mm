@@ -242,22 +242,28 @@ namespace {
 
     SpectrumAnalyzer::Settings s;
     // Curve mode always draws at the view's full resolution (Curve detail
-    // smooths it instead); the Bars setting only applies to Bars mode.
-    const bool curve = getConfigInt(kKeyDrawMode, kDefaultDrawMode) == DrawModeCurve;
-    s.barCount  = (int)getConfigInt(kKeyBarCount, kDefaultBarCount);
-    _autoBars   = s.barCount == kBarCountAuto || curve;
-    s.octaveFraction = curve ? getCurveOctaveFraction() : 0;
+    // smooths it instead); the Bars setting only applies to Bars mode, and
+    // in filter-bank Bars mode there is one bar per band.
+    const DisplaySettings d = getDisplaySettings();
+    const bool curve = d.drawMode == DrawModeCurve;
+    s.analysis  = d.analysis;
+    s.bandFraction = d.bandFraction;
+    s.drawMode  = d.drawMode;
+    s.barCount  = d.barCount;
+    _autoBars   = d.autoBars;
+    // Curve detail averages FFT bins; filter-bank bands are fractional-octave already.
+    s.octaveFraction = curve && d.analysis == AnalysisFft ? getCurveOctaveFraction() : 0;
     if (_autoBars) s.barCount = (int)[self.spectrumView autoBarCount];
     s.fftSize   = (int)getConfigInt(kKeyFftSize, kDefaultFftSize);
     s.window    = getWindowType();
-    s.minHz     = (int)getConfigInt(kKeyMinHz, kDefaultMinHz);
-    s.maxHz     = (int)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
+    s.minHz     = d.minHz;
+    s.maxHz     = d.maxHz;
     s.smoothing = (int)getConfigInt(kKeySmoothing, kDefaultSmoothing);
     s.smoothingMode = (int)getConfigInt(kKeySmoothingMode, kDefaultSmoothingMode);
     s.rmsMs     = getRmsMs();
     s.stereoMode = (int)getConfigInt(kKeyStereoMode, kDefaultStereoMode);
     s.slopeDbPerOct = getConfigInt(kKeySlopeTenths, kDefaultSlopeTenths) / 10.0f;
-    s.freqScale = (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
+    s.freqScale = d.freqScale;
     s.peakHold  = getConfigBool(kKeyPeakHold, kDefaultPeakHold);
     s.topDb     = (float)getTopDb();
     s.rangeDb   = (float)getRangeDb();

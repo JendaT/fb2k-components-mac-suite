@@ -10,6 +10,19 @@ Frequency bars driven by PCM from the core `visualisation_manager` stream, updat
 
 At the low end, where several log-scale bands fall inside a single FFT bin, each band is sampled at its centre frequency, interpolated in dB along a monotone cubic through the neighbouring bins (Steffen's tangents), instead of reading the same bin as flat steps. The cubic rounds the corners the coarse bin spacing of the bass would otherwise show, and never overshoots a bin's level.
 
+### Filter Bank
+
+**Analysis: Filter bank** measures the spectrum the way hardware real-time analysers do (RME's DIGICheck and ADI-2 analysers use this method too): the audio runs through one band-pass filter per band, and each band's level is the RMS of its filter's output. **Bands** sets the band width: 1 octave (10 bands), 1/3 octave (31), 1/6 octave (60) or 1/12 octave (120) over 20 Hz-20 kHz, centred per IEC 61260-1 (base 10). A full-scale sine at a band centre reads 0 dB, as in FFT mode, so Top, Range and the dB scale work the same. FFT stays the default.
+
+It differs from the FFT, even from the **RTA, 1/3 octave** preset (FFT 8192, averaged over 1/3 octave), because one FFT window serves all frequencies. At 44.1 kHz, 8192 points is a 186 ms window with 5.4 Hz bins. The 25 Hz band (22.4-28.2 Hz) is narrower than the Blackman-Harris main lobe (about 43 Hz), so the 20-50 Hz bands share energy, while the 10 kHz band reacts as slowly as the 25 Hz band. A filter bank gives each band its own trade-off: the 25 Hz band (1/3 octave) is 5.8 Hz wide and settles in about 0.4 s, the 10 kHz band in about 1 ms. A 25 Hz tone lights its own bar, with its neighbours about 18 dB lower.
+
+- **Bars**: one bar per band, labelled with the band's nominal frequency at 1 and 1/3 octave (31.5, 63, 125 ... 12k5, 16k, 20k) and with its centre at 1/6 and 1/12 octave. The axis is logarithmic and runs from the first band's lower edge to the last band's upper edge, so **Bars** and **Frequency scale** do not apply and are hidden
+- **Curve**: a smooth curve through the band levels, at the panel's resolution, on the chosen frequency scale and range. **Curve detail** does not apply (the bands are fractional-octave already) and is hidden, as are **FFT size** and **Window**
+- **Range**: the bands whose centre lies within Lowest and Highest frequency, with 2% to spare so the "20 Hz" band (19.95 Hz) is kept. At 44.1 kHz the 20 kHz band's upper edge is held at 0.95 x Nyquist; at 32 kHz the 16 kHz and 20 kHz bands have no filter and read zero, keeping their place
+- **Pink noise reads flat**, since each band sums the power over the same fraction of an octave. In FFT mode pink noise falls 3 dB per octave, which a Slope makes up for; the **Filter bank, 1/3 octave** preset sets Slope to 0
+- **CPU**: every sample runs through every filter, so the cost grows with the band count and the sample rate; 1/6 and 1/12 octave show "More CPU on hi-res audio" in Preferences. Measured times are under [Filter Bank Analysis](#filter-bank-analysis)
+- RMS average, attack / decay, shadow, peaks, Mid + side and Slope work as in FFT mode
+
 ### Draw Modes
 
 | Mode | Description |
@@ -145,6 +158,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | **Default** | All defaults |
 | **Classic bars** | 48 bars, attack / decay smoothing at 60, logarithmic scale |
 | **RTA, 1/3 octave** | Filled curve at 1/3-octave detail, logarithmic scale, FFT 8192, 500 ms averaging |
+| **Filter bank, 1/3 octave** | Filter bank at 1/3 octave, one bar per band (31 bars), 250 ms averaging, Slope 0, peaks on |
 | **Fine detail** | Line at full detail, FFT 16384, Blackman-Harris window, logarithmic scale, 120 dB range |
 | **Mid + side** | Mid + side lines (Line style) at 1/12-octave detail |
 
@@ -154,9 +168,9 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 |---------|-------------|-------|---------|
 | Draw mode | Curve or Bars | Curve, Bars | Curve |
 | Curve style | Curve mode only | Filled, Line, Color bars, Line + color bars | Line + color bars |
-| Curve detail | Curve mode only: Full draws every FFT bin, an octave fraction averages power over that band around each point | Full, 1/24, 1/12, 1/6, 1/3 octave | Full |
+| Curve detail | Curve mode, FFT only: Full draws every FFT bin, an octave fraction averages power over that band around each point | Full, 1/24, 1/12, 1/6, 1/3 octave | Full |
 | Color bar brightness | Strength of the loudest color bar (Curve mode; color-bar styles only) | 10-100% | 76% |
-| Bars | Bars mode only; Auto draws one bar per 2 points of panel width (up to 2048) | Auto, 16-512 | 96 |
+| Bars | Bars mode, FFT only (the filter bank draws one bar per band); Auto draws one bar per 2 points of panel width (up to 2048) | Auto, 16-512 | 96 |
 | Bar style | Bars mode only | Solid, Gradient, Spectrum | Gradient |
 | Bar gap | Bars mode only, % of slot width | 0-80% | 2% |
 | Orientation | | Horizontal, Vertical | Horizontal |
@@ -172,10 +186,12 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 
 | Setting | Description | Range | Default |
 |---------|-------------|-------|---------|
-| FFT size | Larger sizes resolve low frequencies better but react more slowly | 1024-32768 | 2048 |
-| Window | Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks | Hann, Blackman-Harris | Blackman-Harris |
+| Analysis | FFT, or a filter bank of fractional-octave band-pass filters | FFT, Filter bank | FFT |
+| Bands | Filter bank only: band width; 1/6 and 1/12 octave note that they use more CPU | 1 octave, 1/3, 1/6, 1/12 octave | 1/3 octave |
+| FFT size | FFT only: larger sizes resolve low frequencies better but react more slowly | 1024-32768 | 2048 |
+| Window | FFT only: Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks | Hann, Blackman-Harris | Blackman-Harris |
 | Stereo | Mono, or Mid + side (side channel as a second line) | Mono, Mid + side | Mono |
-| Frequency scale | Band mapping | Logarithmic, Linear, Logarithmic (compact bass) | Logarithmic (compact bass) |
+| Frequency scale | Band mapping; not in filter-bank Bars mode, which is always logarithmic | Logarithmic, Linear, Logarithmic (compact bass) | Logarithmic (compact bass) |
 | Lowest / Highest frequency | Displayed range; the top is limited to half the sample rate | 10-2000 / 1000-24000 Hz | 20 / 20000 Hz |
 | Slope | Tilt around 1 kHz, in 0.1 steps | 0-6 dB/octave | 1.0 |
 
@@ -229,6 +245,22 @@ splitter horizontal style=thin
 - Bar height is `(dB - (Top - Range)) / Range`, clamped to 0..1; peak fall and the RMS shadow fall are converted to height per frame against the current Range, so their dB/s rates hold at any range
 - The slope is a per-bar gain of `slope x log2(f / 1 kHz)` dB at the bar's centre frequency
 - Rates for smoothing, shadow fall, peak fall, and peak hold are defined per 1/60 s and scaled by the time since the previous update, so motion is the same at any refresh rate
+
+### Filter Bank Analysis
+
+- **Band table** (IEC 61260-1, base 10): G = 10^(3/10), reference 1 kHz; at 1 and 1/3 octave the centres are 1000 x G^(x/b), at 1/6 and 1/12 octave 1000 x G^((2x+1)/(2b)); edges at G^(+-1/(2b)) around the centre. The table does not depend on the sample rate, so the bar count is known before audio is read; a range that holds no band gets the one nearest its geometric centre
+- **Filters**: 6th-order Butterworth band-pass per band (3rd-order prototype, three biquads), by the bilinear transform with both edges pre-warped; double-precision coefficients and state, transposed direct form II, laid out per section across bands. At any fraction the adjacent band reads about -18 dB and the one beyond about -37 dB. The usual design for IEC 61260 class 1 filters; the unit tests check the figures here, not compliance. Designed when the band fraction, the range or the sample rate changes, not on a resize
+- **Level**: each band's squared output goes through a one-pole with a time constant of 1 / f1 (56 ms for the 20 Hz 1/3-octave band, 1 ms at 1 kHz), which removes the ripple at twice the band frequency that one frame does not average out in the lowest bands; a frame's value is the mean over the samples fed in it, and the level is sqrt(2 x power)
+- **Reading**: the filters need every sample once, in order, so each frame reads from where the previous one stopped to the playback position. They restart (state zeroed, then 0.1 s of audio before the playback position as pre-roll) on a start or seek (playback time going back), a gap of more than 0.1 s, or a change of sample rate or channel count. With no history (just started or seeked) the frame reads 0.1 s ahead of the position and feeds nothing more until playback catches up. Paused, the levels hold. A restart keeps the averaged RMS power, so the bars do not dip; a change of analysis, band fraction, range or stereo mode clears it
+- **Into the bars**: band i's level goes into bin i + 1 of the same vector the FFT fills (bin 0 stays zero, like the DC bin), so RMS averaging, attack / decay, shadow, peaks and slope run unchanged. Curve points read between band centres along the monotone cubic used between FFT bins, and hold the end bands' levels beyond them
+- **CPU**, measured per 1/60 s of audio on Apple Silicon (M5 Pro) at -Os, the Release build's level; Intel Macs untested:
+
+| Bands | 48 kHz mono / Mid + side | 96 kHz | 192 kHz |
+|-------|--------------------------|--------|---------|
+| 1 octave (10) | 0.01 / 0.03 ms | 0.03 / 0.05 ms | 0.05 / 0.10 ms |
+| 1/3 octave (31) | 0.04 / 0.11 ms | 0.11 / 0.21 ms | 0.21 / 0.42 ms |
+| 1/6 octave (60) | 0.08 / 0.20 ms | 0.20 / 0.41 ms | 0.41 / 0.82 ms |
+| 1/12 octave (120) | 0.17 / 0.41 ms | 0.41 / 0.82 ms | 0.81 / 1.63 ms |
 
 ### Rendering
 

@@ -618,6 +618,15 @@ void mix_stereo_to_mono(const float* stereo, float* mono, size_t frames) {
 }
 ```
 
+### 8.3 Hand-Written Loops: restrict, -Os and Subnormals
+
+Found while writing Spectrum's filter bank (`extensions/foo_jl_spectrum_mac/src/Core/FilterBank.cpp`):
+
+- **`__restrict` is defined away in C++.** The macOS SDK's `sys/cdefs.h` defines `__restrict` as nothing outside C99, so `double* __restrict p` in a `.cpp` or `.mm` file is a plain pointer. Spell it `__restrict__`.
+- **clang honours restrict only on function parameters.** Restrict-qualified local pointers are ignored. Put the loop in a function that takes the arrays as `__restrict__` parameters.
+- **Release builds are -Os.** At -Os the loop vectoriser adds no runtime overlap checks, and its cost model may still decline a loop it vectorises at -O2. Check with `clang++ -Os -Rpass=loop-vectorize -Rpass-missed=loop-vectorize -Rpass-analysis=loop-vectorize`, and measure: forcing it with `#pragma clang loop vectorize(enable)` was slower than the scalar loop for the filter bank.
+- **Decaying IIR state ends in subnormals**, which are slow on Intel; a one-pole decay can even stall on a subnormal value, since its step rounds to zero. Flush values below a tiny threshold (1e-30) to zero after each block.
+
 ## Best Practices
 
 1. **Pre-allocate buffers** - Never allocate memory in audio processing callbacks

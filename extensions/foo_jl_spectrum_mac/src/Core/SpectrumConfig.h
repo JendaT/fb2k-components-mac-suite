@@ -9,8 +9,10 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
+#include "FilterBank.h"
 #include <cmath>
 #include <algorithm>
+#include <vector>
 
 namespace spectrum_config {
 
@@ -90,6 +92,12 @@ enum WindowType {
     WindowBlackmanHarris = 1    // 4-term, -92 dB sidelobes: clean floor, wider peaks
 };
 
+// How the spectrum is measured
+enum Analysis {
+    AnalysisFft = 0,         // Windowed FFT
+    AnalysisFilterBank = 1   // One band-pass filter per fractional-octave band (Core/FilterBank.h)
+};
+
 // Which channels the spectrum shows
 enum StereoMode {
     StereoMono = 0,     // Mid (L+R)/2 only
@@ -151,6 +159,9 @@ constexpr int      kDefaultWindow     = WindowBlackmanHarris;
 constexpr int      kFftSizes[]        = { 1024, 2048, 4096, 8192, 16384, 32768 };
 constexpr int      kDefaultCurveOctaveFraction = 0;  // Curve detail: 0 = full, N = 1/N-octave smoothing
 constexpr int      kCurveOctaveFractions[] = { 0, 24, 12, 6, 3 };  // popup order
+constexpr int      kDefaultAnalysis   = AnalysisFft;
+constexpr int      kDefaultFilterBankFraction = 3;   // Filter bank: 1/3 octave
+constexpr int      kFilterBankFractions[] = { 1, 3, 6, 12 };  // bands per octave, popup order
 
 // The fixed dB window up to 0.3.0, before Top and Range were settings. Only the
 // peak fall migration still converts against it.
@@ -178,6 +189,8 @@ static const char* const kKeyOrientation    = "orientation";
 static const char* const kKeyStereoMode     = "stereo_mode";
 static const char* const kKeyWindow         = "window";
 static const char* const kKeyCurveOctaveFraction = "curve_octave_fraction";
+static const char* const kKeyAnalysis       = "analysis";              // Analysis
+static const char* const kKeyFilterBankFraction = "filter_bank_fraction";  // bands per octave
 static const char* const kKeyMinHz          = "min_hz";
 static const char* const kKeyMaxHz          = "max_hz";
 static const char* const kKeyGapPercent     = "gap_percent";
@@ -307,6 +320,73 @@ inline int getCurveOctaveFraction() {
         if (fraction == choice) return choice;
     }
     return kDefaultCurveOctaveFraction;
+}
+
+// Analysis method, limited to the known ones.
+inline int getAnalysis() {
+    return getConfigInt(kKeyAnalysis, kDefaultAnalysis) == AnalysisFilterBank ? AnalysisFilterBank : AnalysisFft;
+}
+
+// Filter-bank bands per octave, limited to the choices.
+inline int getFilterBankFraction() {
+    const int64_t fraction = getConfigInt(kKeyFilterBankFraction, kDefaultFilterBankFraction);
+    for (int choice : kFilterBankFractions) {
+        if (fraction == choice) return choice;
+    }
+    return kDefaultFilterBankFraction;
+}
+
+// What the panel draws, worked out from the stored settings. The controller
+// (analyzer settings), the view (layout, axis, labels) and the preferences
+// (which rows apply) all read it, so they agree on the filter bank's Bars
+// mode, where bars are bands rather than slices of the axis.
+struct DisplaySettings {
+    int analysis = kDefaultAnalysis;            // Analysis
+    int bandFraction = kDefaultFilterBankFraction;
+    int drawMode = kDefaultDrawMode;            // DrawModeBars or DrawModeCurve
+    int freqScale = kDefaultFreqScale;          // the scale drawn
+    bool fixedScale = false;                    // the Frequency scale setting does not apply
+    bool autoBars = false;                      // the bar or point count follows the view size
+    int barCount = kDefaultBarCount;            // otherwise this many bars
+    int minHz = kDefaultMinHz;                  // configured range, sanitized as the analyzer does;
+    int maxHz = kDefaultMaxHz;                  //   filter-bank bands are picked from it
+    double axisMinHz = kDefaultMinHz;           // frequency axis ends
+    double axisMaxHz = kDefaultMaxHz;
+    bool nyquistCap = true;                     // the axis stops at half the sample rate
+    std::vector<filterbank::Band> bands;        // filter bank, Bars mode: one per bar
+};
+
+inline DisplaySettings getDisplaySettings() {
+    DisplaySettings d;
+    d.analysis = getAnalysis();
+    d.bandFraction = getFilterBankFraction();
+    d.drawMode = getConfigInt(kKeyDrawMode, kDefaultDrawMode) == DrawModeCurve ? DrawModeCurve : DrawModeBars;
+    d.freqScale = (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
+    d.minHz = std::max<int>(10, (int)getConfigInt(kKeyMinHz, kDefaultMinHz));
+    d.maxHz = std::max<int>(d.minHz + 100, (int)getConfigInt(kKeyMaxHz, kDefaultMaxHz));
+    const int64_t bars = getConfigInt(kKeyBarCount, kDefaultBarCount);
+
+    if (d.analysis == AnalysisFilterBank && d.drawMode == DrawModeBars) {
+        // One bar per band, as many as the range holds, on a log axis that runs
+        // from the first band's lower edge to the last band's upper edge, so
+        // evenly spaced bars line up with the bands. Not limited to Nyquist:
+        // a band above it stays in place and reads zero.
+        d.bands = filterbank::bandTable(d.bandFraction, d.minHz, d.maxHz);
+        d.freqScale = FreqScaleLog;
+        d.fixedScale = true;
+        d.autoBars = false;
+        d.barCount = (int)d.bands.size();
+        d.axisMinHz = d.bands.front().f1;
+        d.axisMaxHz = d.bands.back().f2;
+        d.nyquistCap = false;
+        return d;
+    }
+    // Curve mode always follows the view; Bars only when set to Auto.
+    d.autoBars = bars == kBarCountAuto || d.drawMode == DrawModeCurve;
+    d.barCount = (int)bars;
+    d.axisMinHz = d.minHz;
+    d.axisMaxHz = d.maxHz;
+    return d;
 }
 
 } // namespace spectrum_config

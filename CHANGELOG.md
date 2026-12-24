@@ -955,6 +955,14 @@ The first published release; also contains 0.1.0, which was not released on its 
 
 ## Spectrum Analyzer
 
+### [1.2.0] - Unreleased
+
+#### Added
+- **Filter bank**: Analysis setting that measures with one band-pass filter per band, as hardware real-time analyzers do; FFT stays the default.
+- **Bands**: 1 octave (10 bands), 1/3 (31), 1/6 (60) or 1/12 octave (120) over 20 Hz-20 kHz.
+- **Filter-bank bars and curve**: One labelled bar per band, or a smooth curve through the band levels.
+- **Preset "Filter bank, 1/3 octave"**: One bar per 1/3-octave band, 250 ms RMS averaging, no slope.
+
 ### [1.1.2] - 2026-12-04
 
 #### Added
