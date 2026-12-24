@@ -7,6 +7,10 @@
 //
 
 #import "BiographyEmptyView.h"
+#import "CoreGeometry.h"
+#import "../Core/CoreStrings.h"
+#include "biography/BiographyText.h"
+#include "biography/StatusLayout.h"
 
 @interface BiographyEmptyView ()
 
@@ -29,14 +33,14 @@
     // Create icon - will be positioned in layout
     NSImage *musicIcon = [NSImage imageWithSystemSymbolName:@"music.note"
                                    accessibilityDescription:@"No music"];
-    self.iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, 48, 48)];
+    self.iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, jl::biography::kEmptyIconSide, jl::biography::kEmptyIconSide)];
     self.iconView.image = musicIcon;
     self.iconView.contentTintColor = [NSColor tertiaryLabelColor];
     self.iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
 
     // Create message label
     self.messageLabel = [[NSTextField alloc] initWithFrame:NSZeroRect];
-    self.messageLabel.stringValue = @"No track playing";
+    self.messageLabel.stringValue = toNSString(jl::biography::emptyMessage({}));
     self.messageLabel.font = [NSFont systemFontOfSize:13];
     self.messageLabel.textColor = [NSColor secondaryLabelColor];
     self.messageLabel.alignment = NSTextAlignmentCenter;
@@ -52,30 +56,17 @@
 - (void)layout {
     [super layout];
 
-    NSRect bounds = self.bounds;
-    CGFloat spacing = 12;
-    CGFloat iconSize = 48;
-
     // Size the label to fit
     [self.messageLabel sizeToFit];
-    NSSize labelSize = self.messageLabel.frame.size;
 
-    // Calculate total content height
-    CGFloat totalHeight = iconSize + spacing + labelSize.height;
-    CGFloat startY = (bounds.size.height - totalHeight) / 2;
-
-    // Position icon centered horizontally, at top of content area
-    CGFloat iconX = (bounds.size.width - iconSize) / 2;
-    self.iconView.frame = NSMakeRect(iconX, bounds.size.height - startY - iconSize, iconSize, iconSize);
-
-    // Position label centered horizontally, below icon
-    CGFloat labelX = (bounds.size.width - labelSize.width) / 2;
-    self.messageLabel.frame = NSMakeRect(labelX, bounds.size.height - startY - iconSize - spacing - labelSize.height,
-                                          labelSize.width, labelSize.height);
+    const auto layout = jl::biography::pictureAndText(toCore(self.bounds.size), jl::biography::kEmptyIconSide,
+                                                      toCore(self.messageLabel.frame.size));
+    self.iconView.frame = toNSRect(layout.picture);
+    self.messageLabel.frame = toNSRect(layout.text);
 }
 
 - (void)setMessage:(NSString *)message {
-    self.messageLabel.stringValue = message ?: @"No track playing";
+    self.messageLabel.stringValue = message ?: toNSString(jl::biography::emptyMessage({}));
     [self setNeedsLayout:YES];
 }
 

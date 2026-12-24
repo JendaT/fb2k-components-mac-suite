@@ -7,6 +7,10 @@
 //
 
 #import "BiographyLoadingView.h"
+#import "CoreGeometry.h"
+#import "../Core/CoreStrings.h"
+#include "biography/BiographyText.h"
+#include "biography/StatusLayout.h"
 
 @interface BiographyLoadingView ()
 
@@ -27,14 +31,14 @@
 
 - (void)setupViews {
     // Create spinner
-    self.spinner = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(0, 0, 32, 32)];
+    self.spinner = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(0, 0, jl::biography::kSpinnerSide, jl::biography::kSpinnerSide)];
     self.spinner.style = NSProgressIndicatorStyleSpinning;
     self.spinner.controlSize = NSControlSizeRegular;
     self.spinner.displayedWhenStopped = NO;
 
     // Create message label
     self.messageLabel = [[NSTextField alloc] initWithFrame:NSZeroRect];
-    self.messageLabel.stringValue = @"Loading biography...";
+    self.messageLabel.stringValue = toNSString(jl::biography::loadingMessage({}));
     self.messageLabel.font = [NSFont systemFontOfSize:13];
     self.messageLabel.textColor = [NSColor secondaryLabelColor];
     self.messageLabel.alignment = NSTextAlignmentCenter;
@@ -50,34 +54,17 @@
 - (void)layout {
     [super layout];
 
-    NSRect bounds = self.bounds;
-    CGFloat spacing = 12;
-    CGFloat spinnerSize = 32;
-
     // Size the label to fit
     [self.messageLabel sizeToFit];
-    NSSize labelSize = self.messageLabel.frame.size;
 
-    // Calculate total content height
-    CGFloat totalHeight = spinnerSize + spacing + labelSize.height;
-    CGFloat startY = (bounds.size.height - totalHeight) / 2;
-
-    // Position spinner centered horizontally
-    CGFloat spinnerX = (bounds.size.width - spinnerSize) / 2;
-    self.spinner.frame = NSMakeRect(spinnerX, bounds.size.height - startY - spinnerSize, spinnerSize, spinnerSize);
-
-    // Position label centered horizontally, below spinner
-    CGFloat labelX = (bounds.size.width - labelSize.width) / 2;
-    self.messageLabel.frame = NSMakeRect(labelX, bounds.size.height - startY - spinnerSize - spacing - labelSize.height,
-                                          labelSize.width, labelSize.height);
+    const auto layout = jl::biography::pictureAndText(toCore(self.bounds.size), jl::biography::kSpinnerSide,
+                                                      toCore(self.messageLabel.frame.size));
+    self.spinner.frame = toNSRect(layout.picture);
+    self.messageLabel.frame = toNSRect(layout.text);
 }
 
 - (void)setArtistName:(NSString *)name {
-    if (name.length > 0) {
-        self.messageLabel.stringValue = [NSString stringWithFormat:@"Loading biography for %@...", name];
-    } else {
-        self.messageLabel.stringValue = @"Loading biography...";
-    }
+    self.messageLabel.stringValue = toNSString(jl::biography::loadingMessage(toUtf8(name)));
     [self setNeedsLayout:YES];
 }
 

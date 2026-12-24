@@ -6,6 +6,10 @@
 //
 
 #import "BiographyErrorView.h"
+#import "CoreGeometry.h"
+#import "../Core/CoreStrings.h"
+#include "biography/BiographyText.h"
+#include "biography/StatusLayout.h"
 
 @interface BiographyErrorView ()
 
@@ -28,7 +32,7 @@
 - (void)setupViews {
     // Title label
     self.titleLabel = [[NSTextField alloc] initWithFrame:NSZeroRect];
-    self.titleLabel.stringValue = @"No biography available";
+    self.titleLabel.stringValue = toNSString(jl::biography::kNoBiographyTitle);
     self.titleLabel.font = [NSFont systemFontOfSize:13];
     self.titleLabel.textColor = [NSColor secondaryLabelColor];
     self.titleLabel.alignment = NSTextAlignmentCenter;
@@ -61,9 +65,7 @@
 - (void)layout {
     [super layout];
 
-    NSRect bounds = self.bounds;
-    CGFloat spacing = 8;
-    CGFloat maxWidth = bounds.size.width * 0.85;
+    CGFloat maxWidth = jl::biography::errorTextWidth(self.bounds.size.width);
 
     // Size labels
     self.titleLabel.preferredMaxLayoutWidth = maxWidth;
@@ -72,42 +74,20 @@
     [self.detailLabel sizeToFit];
     [self.retryButton sizeToFit];
 
-    NSSize titleSize = self.titleLabel.frame.size;
-    NSSize detailSize = self.detailLabel.frame.size;
-    NSSize buttonSize = self.retryButton.frame.size;
-
     BOOL hasDetail = self.detailLabel.stringValue.length > 0;
+    std::optional<jl::Size> detailSize;
+    if (hasDetail) detailSize = toCore(self.detailLabel.frame.size);
 
-    // Calculate total height
-    CGFloat totalHeight = titleSize.height;
-    if (hasDetail) {
-        totalHeight += spacing + detailSize.height;
-    }
-    totalHeight += spacing + buttonSize.height;
-
-    CGFloat startY = (bounds.size.height - totalHeight) / 2;
-    CGFloat currentY = bounds.size.height - startY;
-
-    // Position title
-    currentY -= titleSize.height;
-    self.titleLabel.frame = NSMakeRect((bounds.size.width - titleSize.width) / 2, currentY, titleSize.width, titleSize.height);
-
-    // Position detail (if present)
-    if (hasDetail) {
-        currentY -= spacing + detailSize.height;
-        self.detailLabel.frame = NSMakeRect((bounds.size.width - detailSize.width) / 2, currentY, detailSize.width, detailSize.height);
-        self.detailLabel.hidden = NO;
-    } else {
-        self.detailLabel.hidden = YES;
-    }
-
-    // Position button
-    currentY -= spacing + buttonSize.height;
-    self.retryButton.frame = NSMakeRect((bounds.size.width - buttonSize.width) / 2, currentY, buttonSize.width, buttonSize.height);
+    const auto layout = jl::biography::errorLayout(toCore(self.bounds.size), toCore(self.titleLabel.frame.size),
+                                                   detailSize, toCore(self.retryButton.frame.size));
+    self.titleLabel.frame = toNSRect(layout.title);
+    if (layout.detail) self.detailLabel.frame = toNSRect(*layout.detail);
+    self.detailLabel.hidden = !hasDetail;
+    self.retryButton.frame = toNSRect(layout.button);
 }
 
 - (void)setErrorMessage:(NSString *)message {
-    self.titleLabel.stringValue = message ?: @"No biography available";
+    self.titleLabel.stringValue = message ?: toNSString(jl::biography::kNoBiographyTitle);
     [self setNeedsLayout:YES];
 }
 

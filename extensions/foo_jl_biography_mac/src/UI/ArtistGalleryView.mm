@@ -6,17 +6,11 @@
 //
 
 #import "ArtistGalleryView.h"
+#import "CoreGeometry.h"
 #import "../Core/ArtistImage.h"
 #import "../Core/ArtistImageCache.h"
 #import <QuartzCore/QuartzCore.h>
-
-// Layout constants
-static const CGFloat kGalleryHeight = 120.0;
-static const CGFloat kThumbnailWidth = 120.0;
-static const CGFloat kThumbnailHeight = 100.0;
-static const CGFloat kThumbnailSpacing = 8.0;
-static const CGFloat kPadding = 12.0;
-static const NSUInteger kSkeletonCount = 3;
+#include "biography/GalleryStrip.h"
 
 #pragma mark - Gallery Item View
 
@@ -100,10 +94,7 @@ static const NSUInteger kSkeletonCount = 3;
         // Draw icon
         NSImage *icon = [NSImage imageWithSystemSymbolName:@"photo" accessibilityDescription:nil];
         if (icon) {
-            NSRect iconRect = NSMakeRect((bounds.size.width - 24) / 2,
-                                         (bounds.size.height - 24) / 2,
-                                         24, 24);
-            [icon drawInRect:iconRect];
+            [icon drawInRect:toNSRect(jl::biography::placeholderIcon(toCore(bounds.size)))];
         }
     }
 }
@@ -112,21 +103,7 @@ static const NSUInteger kSkeletonCount = 3;
     NSSize imageSize = image.size;
     if (imageSize.width == 0 || imageSize.height == 0) return;
 
-    CGFloat imageAspect = imageSize.width / imageSize.height;
-    CGFloat viewAspect = rect.size.width / rect.size.height;
-
-    NSRect sourceRect;
-    if (imageAspect > viewAspect) {
-        // Image is wider - crop sides
-        CGFloat newWidth = imageSize.height * viewAspect;
-        CGFloat x = (imageSize.width - newWidth) / 2;
-        sourceRect = NSMakeRect(x, 0, newWidth, imageSize.height);
-    } else {
-        // Image is taller - crop top/bottom
-        CGFloat newHeight = imageSize.width / viewAspect;
-        CGFloat y = (imageSize.height - newHeight) / 2;
-        sourceRect = NSMakeRect(0, y, imageSize.width, newHeight);
-    }
+    NSRect sourceRect = toNSRect(jl::biography::thumbnailCrop(toCore(imageSize), toCore(rect.size)));
 
     [image drawInRect:rect
              fromRect:sourceRect
@@ -182,12 +159,8 @@ static const NSUInteger kSkeletonCount = 3;
 - (void)mouseUp:(NSEvent *)event {
     if (_isTracking) {
         NSPoint mouseUpLocation = [self convertPoint:event.locationInWindow fromView:nil];
-        CGFloat dx = mouseUpLocation.x - _mouseDownLocation.x;
-        CGFloat dy = mouseUpLocation.y - _mouseDownLocation.y;
-        CGFloat distance = sqrt(dx * dx + dy * dy);
-
         // Only trigger tap if mouse didn't move much (click, not drag)
-        if (distance < 5.0) {
+        if (jl::biography::isClick(toCore(_mouseDownLocation), toCore(mouseUpLocation))) {
             NSLog(@"[Gallery/ItemView] click on item %lu", (unsigned long)self.index);
             if (self.onTap) {
                 self.onTap(self.index);
@@ -245,10 +218,7 @@ static const NSUInteger kSkeletonCount = 3;
 #pragma mark - Properties
 
 - (CGFloat)galleryHeight {
-    if (self.isLoading) {
-        return kGalleryHeight;
-    }
-    return (self.images.count > 0) ? kGalleryHeight : 0;
+    return jl::biography::stripHeight(self.isLoading, self.images.count);
 }
 
 - (void)setImages:(NSArray<ArtistImage *> *)images {
@@ -278,17 +248,15 @@ static const NSUInteger kSkeletonCount = 3;
 }
 
 - (void)layoutItemViews {
-    CGFloat x = kPadding;
-    CGFloat y = (self.bounds.size.height - kThumbnailHeight) / 2;
-
-    for (ArtistGalleryItemView *itemView in self.itemViews) {
-        itemView.frame = NSMakeRect(x, y, kThumbnailWidth, kThumbnailHeight);
-        x += kThumbnailWidth + kThumbnailSpacing;
+    const jl::Size size = toCore(self.bounds.size);
+    const std::vector<jl::Rect> frames = jl::biography::stripItems(size.h, self.itemViews.count);
+    for (NSUInteger i = 0; i < self.itemViews.count; i++) {
+        self.itemViews[i].frame = toNSRect(frames[i]);
     }
 
     // Update content size
-    CGFloat contentWidth = x - kThumbnailSpacing + kPadding;
-    self.galleryContentView.frame = NSMakeRect(0, 0, MAX(contentWidth, self.bounds.size.width), self.bounds.size.height);
+    const jl::Size content = jl::biography::stripContentSize(size, frames.size());
+    self.galleryContentView.frame = NSMakeRect(0, 0, content.w, content.h);
 }
 
 #pragma mark - Item Views
@@ -342,7 +310,7 @@ static const NSUInteger kSkeletonCount = 3;
     [self.itemViews removeAllObjects];
 
     // Create skeleton views
-    for (NSUInteger i = 0; i < kSkeletonCount; i++) {
+    for (NSUInteger i = 0; i < jl::biography::kSkeletonCount; i++) {
         ArtistGalleryItemView *itemView = [[ArtistGalleryItemView alloc] initWithFrame:NSZeroRect];
         itemView.index = i;
         itemView.isLoading = YES;
@@ -360,8 +328,7 @@ static const NSUInteger kSkeletonCount = 3;
     if (!self.images || self.images.count == 0) return;
 
     // PERF-13: Only load visible images + 2 ahead
-    NSRect visibleRect = self.scrollView.documentVisibleRect;
-    NSUInteger prefetchAhead = 2;
+    const jl::Rect visible = toCore(self.scrollView.documentVisibleRect);
 
     for (NSUInteger i = 0; i < self.images.count; i++) {
         // Skip if already loaded
@@ -369,10 +336,7 @@ static const NSUInteger kSkeletonCount = 3;
 
         // Check if this item's frame intersects visible rect (plus prefetch buffer)
         if (i < self.itemViews.count) {
-            NSRect itemFrame = self.itemViews[i].frame;
-            NSRect expandedVisible = NSInsetRect(visibleRect,
-                                                  -(CGFloat)(prefetchAhead * (kThumbnailWidth + kThumbnailSpacing)), 0);
-            if (!NSIntersectsRect(itemFrame, expandedVisible)) continue;
+            if (!jl::biography::loadsThumbnail(toCore(self.itemViews[i].frame), visible)) continue;
         }
 
         ArtistImage *artistImage = self.images[i];

@@ -1,0 +1,250 @@
+// fixtures/layouts.txt has what the Mac views did, one line each: "kind numbers | numbers". See ViewLayoutTests.mm there.
+#include "biography/GalleryStrip.h"
+#include "biography/Lightbox.h"
+#include "biography/PanelLayout.h"
+#include "biography/StatusLayout.h"
+#include "common/Numbers.h"
+#include "common/tests/Check.h"
+#include <algorithm>
+#include <fstream>
+#include <map>
+#include <sstream>
+using namespace jl;
+using namespace jl::biography;
+
+namespace {
+using Numbers = std::vector<double>;
+struct Line { std::string text; Numbers in, out; };
+
+std::map<std::string, std::vector<Line>> load() {
+    std::map<std::string, std::vector<Line>> lines;
+    std::ifstream file(JL_FIXTURES "/layouts.txt", std::ios::binary);
+    std::string text;
+    while (std::getline(file, text)) {
+        std::istringstream words(text);
+        std::string kind, word;
+        words >> kind;
+        Line line{text, {}, {}};
+        bool after = false;
+        while (words >> word) {
+            if (word == "|") { after = true; continue; }
+            const auto number = num::parseDouble(word);
+            CHECK(number.has_value());
+            (after ? line.out : line.in).push_back(number.value_or(0));
+        }
+        lines[kind].push_back(line);
+    }
+    return lines;
+}
+
+const std::vector<Line>& lines(const std::string& kind, std::size_t count) {
+    static const auto all = load();
+    static const std::vector<Line> none;
+    const auto it = all.find(kind);
+    const auto& found = it == all.end() ? none : it->second;
+    CHECK_EQ(found.size(), count);
+    return found;
+}
+
+void add(Numbers& out, const Rect& r) { out.insert(out.end(), {r.x, r.y, r.w, r.h}); }
+void add(Numbers& out, Point p) { out.insert(out.end(), {p.x, p.y}); }
+
+// A Mac view turns a negative width or height round, and the recorded frames are those of views.
+Rect asFrame(Rect r) {
+    if (r.w < 0) r = {r.x + r.w, r.y, -r.w, r.h};
+    if (r.h < 0) r = {r.x, r.y + r.h, r.w, -r.h};
+    return r;
+}
+
+void compare(const Numbers& got, const Line& line, double tolerance = 0) {
+    CHECK_EQ(got.size(), line.out.size());
+    if (got.size() != line.out.size()) { std::printf("  %s\n", line.text.c_str()); return; }
+    for (std::size_t i = 0; i < got.size(); ++i) {
+        CHECK_NEAR(got[i], line.out[i], tolerance);
+        if (std::fabs(got[i] - line.out[i]) > tolerance) std::printf("  number %d of %s\n", static_cast<int>(i), line.text.c_str());
+    }
+}
+}
+
+TEST(emptyAndLoading) {
+    for (const auto& [kind, side] : {std::pair{"empty", kEmptyIconSide}, std::pair{"loading", kSpinnerSide}}) {
+        for (const Line& l : lines(kind, 10)) {
+            const auto layout = pictureAndText({l.in[0], l.in[1]}, side, {l.in[2], l.in[3]});
+            Numbers got;
+            add(got, layout.picture);
+            add(got, layout.text);
+            compare(got, l);
+        }
+    }
+}
+
+TEST(error) {
+    for (const Line& l : lines("error", 10)) {
+        const bool detail = l.in[4] != 0;
+        const auto layout = errorLayout({l.in[0], l.in[1]}, {l.in[2], l.in[3]},
+                                        detail ? std::optional(Size{l.in[5], l.in[6]}) : std::nullopt, {l.in[7], l.in[8]});
+        CHECK_EQ(layout.detail.has_value(), detail);
+        Numbers got;
+        add(got, layout.title);
+        if (layout.detail) add(got, *layout.detail);
+        add(got, layout.button);
+        compare(got, l);
+    }
+    CHECK_EQ(errorTextWidth(200), 170.0);
+    CHECK(centredStack({100, 100}, {}, 8).empty());
+}
+
+TEST(panel) {
+    for (const Line& l : lines("panel", 40)) {
+        const auto layout = panelLayout({l.in[0], l.in[1]}, l.in[2] != 0, l.in[3] != 0, l.in[4]);
+        Numbers got;
+        for (const Rect& r : {layout.bottomBar, layout.gallery, layout.text}) add(got, asFrame(r));
+        compare(got, l);
+        CHECK_EQ(layout.lineWidth, l.in[0] - 24);
+    }
+    CHECK_EQ(kMaxTags, 10);
+}
+
+// A known fault: with less height than the bar and the pictures need, the text's view covers them.
+TEST(panelTooLow) {
+    const auto layout = panelLayout({300, 100}, true, true, 120);
+    CHECK_EQ(layout.text.h, -80.0);
+    CHECK(intersects(asFrame(layout.text), layout.gallery));
+    CHECK(intersects(asFrame(layout.text), layout.bottomBar));
+}
+
+TEST(bottomBar) {
+    for (const Line& l : lines("bar", 20)) {
+        const auto layout = bottomBarLayout({l.in[0], l.in[1]}, l.in[2] >= 0 ? std::optional(l.in[2]) : std::nullopt, l.in[3] != 0);
+        Numbers got;
+        if (layout.source) add(got, asFrame(*layout.source));
+        if (layout.tags) add(got, asFrame(*layout.tags));
+        compare(got, l);
+    }
+}
+
+TEST(strip) {
+    for (const Line& l : lines("strip", 23)) {
+        const auto count = static_cast<std::size_t>(l.in[2]);
+        Numbers got;
+        for (const Rect& r : stripItems(l.in[1], count)) add(got, r);
+        const Size content = stripContentSize({l.in[0], l.in[1]}, count);
+        got.insert(got.end(), {content.w, content.h});
+        compare(got, l);
+    }
+    CHECK_EQ(stripHeight(false, 0), 0.0);
+    CHECK_EQ(stripHeight(false, 1), 120.0);
+    CHECK_EQ(stripHeight(true, 0), 120.0);
+    CHECK_EQ(kSkeletonCount, 3);
+    CHECK(placeholderIcon({120, 100}) == Rect{48, 38, 24, 24});
+}
+
+TEST(thumbnailsToLoad) {
+    for (const Line& l : lines("loads", 20)) {
+        const auto items = stripItems(l.in[1], static_cast<std::size_t>(l.in[2]));
+        Numbers got;
+        for (std::size_t i = 0; i < items.size(); ++i)
+            if (loadsThumbnail(items[i], {0, 0, l.in[0], l.in[1]})) got.push_back(static_cast<double>(i));
+        compare(got, l);
+    }
+    const auto items = stripItems(120, 12);
+    CHECK(loadsThumbnail(items[2], {2 * 128 + 12 + 120 + 255, 0, 100, 120}));   // scrolled: also what lies behind
+    CHECK(!loadsThumbnail(items[2], {2 * 128 + 12 + 120 + 256, 0, 100, 120}));
+    CHECK(!loadsThumbnail(items[0], {0, 0, 100, 0}));                           // nothing is in sight in a strip without height
+}
+
+TEST(crop) {
+    for (const Line& l : lines("crop", 7)) {
+        Numbers got;
+        add(got, thumbnailCrop({l.in[0], l.in[1]}, {l.in[2], l.in[3]}));
+        compare(got, l, 1e-9);
+    }
+}
+
+TEST(clickOrDrag) {
+    for (const Line& l : lines("tap", 8)) CHECK_EQ(isClick({l.in[0], l.in[1]}, {l.in[2], l.in[3]}), l.out[0] != 0);
+}
+
+TEST(lightboxLayout) {
+    for (const Line& l : lines("image", 18)) {
+        LightboxLayout layout;
+        layout.update({l.in[0], l.in[1]}, Size{l.in[2], l.in[3]});
+        Numbers got;
+        add(got, layout.image());
+        compare(got, l);
+    }
+    for (const Line& l : lines("arrows", 3)) {
+        LightboxLayout layout;
+        layout.update({l.in[0], l.in[1]}, std::nullopt);
+        Numbers got;
+        add(got, layout.leftArrow());
+        add(got, layout.rightArrow());
+        for (const Point p : arrowPoints(layout.leftArrow(), true)) add(got, p);
+        for (const Point p : arrowPoints(layout.rightArrow(), false)) add(got, p);
+        compare(got, l);
+    }
+    for (const Line& l : lines("busy", 3)) {
+        Numbers got;
+        add(got, loadingTextAt({l.in[0], l.in[1]}, {l.in[2], l.in[3]}));
+        compare(got, l);
+    }
+    for (const Line& l : lines("counter", 3)) {
+        Numbers got;
+        add(got, counterAt({l.in[0], l.in[1]}, {l.in[2], l.in[3]}));
+        compare(got, l);
+    }
+}
+
+TEST(lightboxClicks) {
+    for (const Line& l : lines("click", 128)) {
+        LightboxLayout layout;
+        const Point at{l.in[6], l.in[7]};
+        const bool left = l.in[4] != 0, right = l.in[5] != 0;
+        CHECK(layout.click(at, left, right) == LightboxAction::Close);          // before the first update
+        layout.update({l.in[0], l.in[1]}, l.in[2] > 0 ? std::optional(Size{l.in[2], l.in[3]}) : std::nullopt);
+        const LightboxAction action = layout.click(at, left, right);
+        CHECK_EQ(static_cast<int>(action), l.out[0]);
+        const bool onArrow = action == LightboxAction::Previous || action == LightboxAction::Next;
+        CHECK(layout.arrowAt(at, left, right) == (onArrow ? action : LightboxAction::None));
+    }
+}
+
+TEST(lightboxWhileLoading) {
+    LightboxLayout layout;
+    layout.update({1440, 900}, Size{640, 480});
+    const Rect before = layout.image();
+    layout.update({1440, 900}, std::nullopt);
+    CHECK(layout.image() == before);
+    CHECK(layout.click({720, 450}, true, true) == LightboxAction::None);
+}
+
+TEST(lightboxKeys) {
+    using enum LightboxAction;
+    CHECK(lightboxKey(Key::Left, true, true) == Previous);
+    CHECK(lightboxKey(Key::Left, false, true) == None);
+    CHECK(lightboxKey(Key::Right, true, true) == Next);
+    CHECK(lightboxKey(Key::Right, true, false) == None);
+    CHECK(lightboxKey(Key::Escape, false, false) == Close);
+    CHECK(lightboxKey(Key::Space, true, true) == None);
+}
+
+TEST(lightboxPosition) {
+    using Indexes = std::vector<std::size_t>;
+    LightboxPosition p(9, 3);
+    CHECK_EQ(p.index(), 2);
+    CHECK_EQ(p.counter(), "3 / 3");
+    CHECK(p.hasPrevious() && !p.hasNext() && !p.next());
+    CHECK(p.neighbours() == Indexes{1});
+    CHECK(p.previous());
+    CHECK_EQ(p.counter(), "2 / 3");
+    CHECK(p.neighbours() == (Indexes{0, 2}));
+    CHECK(p.previous() && !p.previous());
+    CHECK_EQ(p.index(), 0);
+    CHECK(p.neighbours() == Indexes{1});
+    CHECK(p.next());
+    CHECK_EQ(p.index(), 1);
+
+    LightboxPosition none(0, 0);
+    CHECK(!none.hasPrevious() && !none.hasNext() && !none.next() && none.neighbours().empty());
+    CHECK_EQ(LightboxPosition(0, 1).counter(), "1 / 1");
+}

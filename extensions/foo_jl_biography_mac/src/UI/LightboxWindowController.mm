@@ -6,16 +6,18 @@
 //
 
 #import "LightboxWindowController.h"
+#import "CoreGeometry.h"
 #import "../Core/ArtistImage.h"
 #import "../Core/ArtistImageCache.h"
+#import "../Core/CoreStrings.h"
 #import <Carbon/Carbon.h>  // QUAL-4: For named key codes (kVK_*)
+#include "biography/Lightbox.h"
+
+using jl::biography::LightboxAction;
 
 // UI Constants
 static const CGFloat kBackgroundAlpha = 0.85;
-static const CGFloat kArrowSize = 40.0;
-static const CGFloat kArrowPadding = 20.0;
 static const CGFloat kCounterFontSize = 14.0;
-static const CGFloat kCounterPadding = 16.0;
 
 #pragma mark - LightboxView
 
@@ -34,9 +36,7 @@ static const CGFloat kCounterPadding = 16.0;
 @end
 
 @implementation LightboxView {
-    NSRect _leftArrowRect;
-    NSRect _rightArrowRect;
-    NSRect _imageRect;
+    jl::biography::LightboxLayout _layout;
     BOOL _isHoveringLeft;
     BOOL _isHoveringRight;
 }
@@ -80,23 +80,12 @@ static const CGFloat kCounterPadding = 16.0;
     [[NSColor colorWithWhite:0.0 alpha:kBackgroundAlpha] setFill];
     NSRectFill(bounds);
 
-    // Calculate image rect (centered, aspect-fit)
-    CGFloat maxImageWidth = bounds.size.width - (kArrowSize + kArrowPadding) * 2 - 40;
-    CGFloat maxImageHeight = bounds.size.height - 80;
+    std::optional<jl::Size> imageSize;
+    if (self.image) imageSize = toCore(self.image.size);
+    _layout.update(toCore(bounds.size), imageSize);
 
     if (self.image) {
-        NSSize imageSize = self.image.size;
-        CGFloat scale = MIN(maxImageWidth / imageSize.width, maxImageHeight / imageSize.height);
-        scale = MIN(scale, 1.0);  // Don't upscale
-
-        CGFloat drawWidth = imageSize.width * scale;
-        CGFloat drawHeight = imageSize.height * scale;
-
-        _imageRect = NSMakeRect((bounds.size.width - drawWidth) / 2,
-                                (bounds.size.height - drawHeight) / 2,
-                                drawWidth, drawHeight);
-
-        [self.image drawInRect:_imageRect
+        [self.image drawInRect:toNSRect(_layout.image())
                       fromRect:NSZeroRect
                      operation:NSCompositingOperationSourceOver
                       fraction:1.0];
@@ -108,25 +97,16 @@ static const CGFloat kCounterPadding = 16.0;
             NSForegroundColorAttributeName: [NSColor secondaryLabelColor]
         };
         NSSize textSize = [loadingText sizeWithAttributes:attrs];
-        NSPoint textPoint = NSMakePoint((bounds.size.width - textSize.width) / 2,
-                                        (bounds.size.height - textSize.height) / 2);
+        NSPoint textPoint = toNSPoint(jl::biography::loadingTextAt(toCore(bounds.size), toCore(textSize)));
         [loadingText drawAtPoint:textPoint withAttributes:attrs];
     }
 
-    // Arrow areas
-    _leftArrowRect = NSMakeRect(kArrowPadding,
-                                (bounds.size.height - kArrowSize) / 2,
-                                kArrowSize, kArrowSize);
-    _rightArrowRect = NSMakeRect(bounds.size.width - kArrowSize - kArrowPadding,
-                                 (bounds.size.height - kArrowSize) / 2,
-                                 kArrowSize, kArrowSize);
-
     // Draw arrows
     if (self.showLeftArrow) {
-        [self drawArrowInRect:_leftArrowRect pointingLeft:YES hovered:_isHoveringLeft];
+        [self drawArrowInRect:toNSRect(_layout.leftArrow()) pointingLeft:YES hovered:_isHoveringLeft];
     }
     if (self.showRightArrow) {
-        [self drawArrowInRect:_rightArrowRect pointingLeft:NO hovered:_isHoveringRight];
+        [self drawArrowInRect:toNSRect(_layout.rightArrow()) pointingLeft:NO hovered:_isHoveringRight];
     }
 
     // Counter text (e.g., "3 / 12")
@@ -136,8 +116,7 @@ static const CGFloat kCounterPadding = 16.0;
             NSForegroundColorAttributeName: [NSColor colorWithWhite:1.0 alpha:0.7]
         };
         NSSize textSize = [self.counterText sizeWithAttributes:attrs];
-        NSPoint textPoint = NSMakePoint((bounds.size.width - textSize.width) / 2,
-                                        kCounterPadding);
+        NSPoint textPoint = toNSPoint(jl::biography::counterAt(toCore(bounds.size), toCore(textSize)));
         [self.counterText drawAtPoint:textPoint withAttributes:attrs];
     }
 }
@@ -150,20 +129,10 @@ static const CGFloat kCounterPadding = 16.0;
 
     // Arrow
     NSBezierPath *arrow = [NSBezierPath bezierPath];
-    CGFloat centerX = NSMidX(rect);
-    CGFloat centerY = NSMidY(rect);
-    CGFloat arrowW = 10;
-    CGFloat arrowH = 16;
-
-    if (left) {
-        [arrow moveToPoint:NSMakePoint(centerX + arrowW/2, centerY - arrowH/2)];
-        [arrow lineToPoint:NSMakePoint(centerX - arrowW/2, centerY)];
-        [arrow lineToPoint:NSMakePoint(centerX + arrowW/2, centerY + arrowH/2)];
-    } else {
-        [arrow moveToPoint:NSMakePoint(centerX - arrowW/2, centerY - arrowH/2)];
-        [arrow lineToPoint:NSMakePoint(centerX + arrowW/2, centerY)];
-        [arrow lineToPoint:NSMakePoint(centerX - arrowW/2, centerY + arrowH/2)];
-    }
+    const auto points = jl::biography::arrowPoints(toCore(rect), left);
+    [arrow moveToPoint:toNSPoint(points[0])];
+    [arrow lineToPoint:toNSPoint(points[1])];
+    [arrow lineToPoint:toNSPoint(points[2])];
 
     arrow.lineWidth = 2.5;
     arrow.lineCapStyle = NSLineCapStyleRound;
@@ -178,8 +147,9 @@ static const CGFloat kCounterPadding = 16.0;
     BOOL wasHoveringLeft = _isHoveringLeft;
     BOOL wasHoveringRight = _isHoveringRight;
 
-    _isHoveringLeft = self.showLeftArrow && NSPointInRect(location, _leftArrowRect);
-    _isHoveringRight = self.showRightArrow && NSPointInRect(location, _rightArrowRect);
+    const LightboxAction arrow = _layout.arrowAt(toCore(location), self.showLeftArrow, self.showRightArrow);
+    _isHoveringLeft = arrow == LightboxAction::Previous;
+    _isHoveringRight = arrow == LightboxAction::Next;
 
     if (_isHoveringLeft != wasHoveringLeft || _isHoveringRight != wasHoveringRight) {
         [self setNeedsDisplay:YES];
@@ -188,41 +158,52 @@ static const CGFloat kCounterPadding = 16.0;
 
 - (void)mouseDown:(NSEvent *)event {
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
+    const jl::Rect &image = _layout.image();
     NSLog(@"[Lightbox] mouseDown at (%.0f, %.0f), imageRect: (%.0f,%.0f,%.0f,%.0f)",
           location.x, location.y,
-          _imageRect.origin.x, _imageRect.origin.y,
-          _imageRect.size.width, _imageRect.size.height);
+          image.x, image.y, image.w, image.h);
 
-    if (self.showLeftArrow && NSPointInRect(location, _leftArrowRect)) {
-        NSLog(@"[Lightbox] Left arrow clicked");
-        if (self.onLeftClick) self.onLeftClick();
-    } else if (self.showRightArrow && NSPointInRect(location, _rightArrowRect)) {
-        NSLog(@"[Lightbox] Right arrow clicked");
-        if (self.onRightClick) self.onRightClick();
-    } else if (!NSPointInRect(location, _imageRect)) {
-        NSLog(@"[Lightbox] Background clicked - closing");
-        if (self.onBackgroundClick) self.onBackgroundClick();
-    } else {
-        NSLog(@"[Lightbox] Image clicked - no action");
+    const LightboxAction action = _layout.click(toCore(location), self.showLeftArrow, self.showRightArrow);
+    switch (action) {
+        case LightboxAction::Previous:
+            NSLog(@"[Lightbox] Left arrow clicked");
+            break;
+        case LightboxAction::Next:
+            NSLog(@"[Lightbox] Right arrow clicked");
+            break;
+        case LightboxAction::Close:
+            NSLog(@"[Lightbox] Background clicked - closing");
+            break;
+        case LightboxAction::None:
+            NSLog(@"[Lightbox] Image clicked - no action");
+            break;
     }
+    [self carryOut:action];
 }
 
 - (void)keyDown:(NSEvent *)event {
     // QUAL-4: Use named key constants from Carbon/Events.h
+    jl::Key key;
     switch (event.keyCode) {
-        case kVK_LeftArrow:
-            if (self.showLeftArrow && self.onLeftClick) self.onLeftClick();
-            break;
-        case kVK_RightArrow:
-            if (self.showRightArrow && self.onRightClick) self.onRightClick();
-            break;
-        case kVK_Escape:
-            if (self.onBackgroundClick) self.onBackgroundClick();
-            break;
+        case kVK_LeftArrow: key = jl::Key::Left; break;
+        case kVK_RightArrow: key = jl::Key::Right; break;
+        case kVK_Escape: key = jl::Key::Escape; break;
         default:
             [super keyDown:event];
-            break;
+            return;
     }
+    [self carryOut:jl::biography::lightboxKey(key, self.showLeftArrow, self.showRightArrow)];
+}
+
+- (void)carryOut:(LightboxAction)action {
+    void (^callback)(void) = nil;
+    switch (action) {
+        case LightboxAction::Previous: callback = self.onLeftClick; break;
+        case LightboxAction::Next: callback = self.onRightClick; break;
+        case LightboxAction::Close: callback = self.onBackgroundClick; break;
+        case LightboxAction::None: break;
+    }
+    if (callback) callback();
 }
 
 @end
@@ -232,13 +213,14 @@ static const CGFloat kCounterPadding = 16.0;
 @interface LightboxWindowController ()
 
 @property (nonatomic, copy) NSArray<ArtistImage *> *images;
-@property (nonatomic, assign, readwrite) NSUInteger currentIndex;
 @property (nonatomic, strong) LightboxView *lightboxView;
 @property (nonatomic, strong, nullable) NSImage *currentImage;
 
 @end
 
-@implementation LightboxWindowController
+@implementation LightboxWindowController {
+    jl::biography::LightboxPosition _position;
+}
 
 - (instancetype)initWithImages:(NSArray<ArtistImage *> *)images
                   initialIndex:(NSUInteger)index {
@@ -258,7 +240,7 @@ static const CGFloat kCounterPadding = 16.0;
     self = [super initWithWindow:window];
     if (self) {
         _images = [images copy];
-        _currentIndex = MIN(index, images.count > 0 ? images.count - 1 : 0);
+        _position = {index, images.count};
 
         [self setupUI];
     }
@@ -290,14 +272,17 @@ static const CGFloat kCounterPadding = 16.0;
 }
 
 - (NSUInteger)imageCount {
-    return self.images.count;
+    return _position.count();
+}
+
+- (NSUInteger)currentIndex {
+    return _position.index();
 }
 
 #pragma mark - Navigation
 
 - (void)showPreviousImage {
-    if (self.currentIndex > 0) {
-        self.currentIndex--;
+    if (_position.previous()) {
         [self updateDisplay];
         [self loadCurrentImage];
         [self preloadAdjacentImages];
@@ -305,8 +290,7 @@ static const CGFloat kCounterPadding = 16.0;
 }
 
 - (void)showNextImage {
-    if (self.currentIndex < self.images.count - 1) {
-        self.currentIndex++;
+    if (_position.next()) {
         [self updateDisplay];
         [self loadCurrentImage];
         [self preloadAdjacentImages];
@@ -331,11 +315,9 @@ static const CGFloat kCounterPadding = 16.0;
 #pragma mark - Display
 
 - (void)updateDisplay {
-    self.lightboxView.showLeftArrow = (self.currentIndex > 0);
-    self.lightboxView.showRightArrow = (self.currentIndex < self.images.count - 1);
-    self.lightboxView.counterText = [NSString stringWithFormat:@"%lu / %lu",
-                                     (unsigned long)(self.currentIndex + 1),
-                                     (unsigned long)self.images.count];
+    self.lightboxView.showLeftArrow = _position.hasPrevious();
+    self.lightboxView.showRightArrow = _position.hasNext();
+    self.lightboxView.counterText = toNSString(_position.counter());
     [self.lightboxView setNeedsDisplay:YES];
 }
 
@@ -382,14 +364,8 @@ static const CGFloat kCounterPadding = 16.0;
     // Preload 1 image in each direction
     NSMutableArray<NSURL *> *urls = [NSMutableArray array];
 
-    if (self.currentIndex > 0) {
-        ArtistImage *prev = self.images[self.currentIndex - 1];
-        [urls addObject:prev.url];
-    }
-
-    if (self.currentIndex < self.images.count - 1) {
-        ArtistImage *next = self.images[self.currentIndex + 1];
-        [urls addObject:next.url];
+    for (const std::size_t index : _position.neighbours()) {
+        [urls addObject:self.images[index].url];
     }
 
     [[ArtistImageCache shared] prefetchImages:urls size:ArtistImageCacheSizeFull];

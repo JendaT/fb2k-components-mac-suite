@@ -9,3 +9,10 @@ TEST(emptyPanel) {
     CHECK_EQ(emptyMessage("Şevval Sam"), "No biography found for Şevval Sam");
     CHECK_EQ(emptyMessage(" "), "No biography found for  ");
 }
+
+TEST(loadingPanel) {
+    CHECK_EQ(loadingMessage(""), "Loading biography...");
+    CHECK_EQ(loadingMessage("Ørjan 🦊"), "Loading biography for Ørjan 🦊...");
+}
+
+TEST(errorPanel) { CHECK_EQ(kNoBiographyTitle, "No biography available"); }

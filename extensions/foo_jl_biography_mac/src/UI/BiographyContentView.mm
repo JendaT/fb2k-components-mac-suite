@@ -9,7 +9,9 @@
 #import "../Core/BiographyData.h"
 #import "../Core/ArtistImage.h"
 #import "ArtistGalleryView.h"
+#import "CoreGeometry.h"
 #import <QuartzCore/QuartzCore.h>
+#include "biography/PanelLayout.h"
 
 @interface BiographyContentView () <NSTextViewDelegate, ArtistGalleryViewDelegate>
 
@@ -120,62 +122,37 @@
 - (void)layout {
     [super layout];
 
-    CGFloat w = self.bounds.size.width;
-    CGFloat h = self.bounds.size.height;
-    CGFloat bottomH = [self bottomBarHeight];
+    CGFloat galleryHeight = self.galleryView.hidden ? 0 : self.galleryView.galleryHeight;
+    const auto layout = jl::biography::panelLayout(toCore(self.bounds.size), !self.sourceLabel.hidden,
+                                                   !self.tagsScrollView.hidden, galleryHeight);
 
-    // Bottom bar at very bottom (y=0 in non-flipped)
-    self.bottomBar.frame = NSMakeRect(0, 0, w, bottomH);
+    self.bottomBar.frame = toNSRect(layout.bottomBar);
     [self layoutBottomBar];
-
-    // Gallery at top (if visible)
-    CGFloat galleryH = self.galleryView.hidden ? 0 : self.galleryView.galleryHeight;
-    CGFloat galleryY = h - galleryH;
-    self.galleryView.frame = NSMakeRect(0, galleryY, w, galleryH);
-
-    // Scroll view between gallery and bottom bar
-    CGFloat scrollH = h - bottomH - galleryH;
-    self.scrollView.frame = NSMakeRect(0, bottomH, w, scrollH);
+    self.galleryView.frame = toNSRect(layout.gallery);
+    self.scrollView.frame = toNSRect(layout.text);
 
     // Update text view width
     NSSize containerSize = self.textView.textContainer.containerSize;
-    containerSize.width = w - 24; // Account for insets
+    containerSize.width = layout.lineWidth;
     self.textView.textContainer.containerSize = containerSize;
     [self.textView.layoutManager ensureLayoutForTextContainer:self.textView.textContainer];
     [self.textView sizeToFit];
 }
 
-- (CGFloat)bottomBarHeight {
-    CGFloat h = 8; // top padding
-    if (!self.sourceLabel.hidden) {
-        h += 14 + 4;
-    }
-    if (!self.tagsScrollView.hidden) {
-        h += 22 + 4;
-    }
-    h += 8; // bottom padding
-    return MAX(h, 8);
-}
-
 - (void)layoutBottomBar {
-    CGFloat w = self.bottomBar.bounds.size.width;
-    CGFloat padding = 12;
-    CGFloat y = self.bottomBar.bounds.size.height - 8; // Start from top
-
+    std::optional<double> sourceHeight;
     if (!self.sourceLabel.hidden) {
         [self.sourceLabel sizeToFit];
-        CGFloat labelH = self.sourceLabel.frame.size.height;
-        y -= labelH;
-        self.sourceLabel.frame = NSMakeRect(padding, y, w - padding * 2, labelH);
-        y -= 4;
+        sourceHeight = self.sourceLabel.frame.size.height;
     }
 
-    if (!self.tagsScrollView.hidden) {
-        y -= 22;
-        self.tagsScrollView.frame = NSMakeRect(padding, y, w - padding * 2, 22);
-
+    const auto layout = jl::biography::bottomBarLayout(toCore(self.bottomBar.bounds.size), sourceHeight,
+                                                       !self.tagsScrollView.hidden);
+    if (layout.source) self.sourceLabel.frame = toNSRect(*layout.source);
+    if (layout.tags) {
+        self.tagsScrollView.frame = toNSRect(*layout.tags);
         // Size the tags stack to fit its content
-        [self.tagsStack setFrameSize:NSMakeSize(self.tagsStack.fittingSize.width, 22)];
+        [self.tagsStack setFrameSize:NSMakeSize(self.tagsStack.fittingSize.width, jl::biography::kTagRowHeight)];
     }
 }
 
@@ -257,7 +234,7 @@
     }
 
     // Show more tags since they're scrollable now
-    NSUInteger max = MIN(tags.count, 10);
+    NSUInteger max = MIN(tags.count, jl::biography::kMaxTags);
     for (NSUInteger i = 0; i < max; i++) {
         NSTextField *tag = [NSTextField labelWithString:tags[i]];
         tag.font = [NSFont systemFontOfSize:11];
