@@ -50,8 +50,4 @@ void addLines(Path& path, const std::vector<Point>& points, bool close) {
     }
     if (close) path.push_back({PathSegment::Kind::Close, {}, {}, {}});
 }
-
-Shape Shape::rounded(const Rect& r, double radius) {
-    return {Kind::Rounded, r, std::max(0.0, std::min({radius, r.w / 2, r.h / 2})), {}};
-}
 JL_END

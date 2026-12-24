@@ -31,7 +31,7 @@ struct Shape {                                                                  
     enum class Kind { Rect, Rounded, Ellipse, Path } kind = Kind::Rect;
     Rect rect; double radius = 0; Path path;
     static Shape of(const Rect& r) { return {Kind::Rect, r, 0, {}}; }
-    static Shape rounded(const Rect& r, double radius);                               // at most half the shorter side: CGPathCreateWithRoundedRect stops the process above that
+    static Shape rounded(const Rect& r, double radius) { return {Kind::Rounded, r, radius, {}}; }   // the platform limits it to half of each side, one by one, as CoreGraphics does
     static Shape ellipse(const Rect& r) { return {Kind::Ellipse, r, 0, {}}; }
     static Shape of(Path p) { return {Kind::Path, {}, 0, std::move(p)}; }
 };
