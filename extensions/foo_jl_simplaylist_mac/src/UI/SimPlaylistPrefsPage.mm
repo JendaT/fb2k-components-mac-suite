@@ -543,6 +543,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSPopUpButton *displayStylePopup;
 @property (nonatomic, readwrite) NSPopUpButton *linkedStylePopup;
 @property (nonatomic, readwrite) NSPopUpButton *searchStylePopup;
+@property (nonatomic, readwrite) NSPopUpButton *radioStylePopup;
 @property (nonatomic, readwrite) NSTextField *rowsGroupHeadersHeading;
 @property (nonatomic, readwrite) NSPopUpButton *rowsGroupHeadersPopup;
 @property (nonatomic, readwrite) NSTextField *gridTileSizeHeading;
@@ -814,7 +815,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                           ? (long)simplaylist::kDisplayStylePrefsStyles[item]
                           : (long)simplaylist::kDisplayStyleList;
     [self enableSettingsForStyles:simplaylist::kindStylesInUse(main, kindPopupValue(_linkedStylePopup),
-                                                               kindPopupValue(_searchStylePopup))];
+                                                               kindPopupValue(_searchStylePopup),
+                                                               kindPopupValue(_radioStylePopup))];
 }
 
 - (void)enableSettingsForStyles:(simplaylist::StylesInUse)styles {
@@ -1165,7 +1167,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y - kNilHintAdvance width:kColumnWidth];
 }
 
-// 2. Display Style (P10-1, D339): the style, the linked playlists' and the search view's (A2b), and Rows' and Grid's
+// 2. Display Style (P10-1, D339): the style, the linked playlists', the search view's (A2b) and the radios' (S50), and Rows' and Grid's
 // options; List's group headers; the column header; then the glass background and the welcome sheet again. The
 // controller enables each setting for the styles selected (-enableSettingsForSelectedStyles).
 - (CGFloat)buildDisplayStyleAtX:(CGFloat)cardX y:(CGFloat)top {
@@ -1181,8 +1183,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                       width:w];
     _c.displayStylePopup.identifier = @"display_style";
     y += kRowGap;
-    // The kinds' own styles (display-profiles design A.5): linked playlists, then the search view, with the hint that says
-    // which playlists are linked.
+    // The kinds' own styles (display-profiles design A.5): linked playlists, the search view, then radios, with the hint that
+    // says which playlists are linked and what a radio is.
     [self addHeading:prefs_text::kLinkedStyleHeading x:x y:&y width:w];
     _c.linkedStylePopup = [_cards addPopup:kindStyleItems() action:@selector(linkedDisplayStyleChanged:) x:x y:&y width:w];
     _c.linkedStylePopup.identifier = @"linked_display_style";
@@ -1190,7 +1192,11 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     [self addHeading:prefs_text::kSearchStyleHeading x:x y:&y width:w];
     _c.searchStylePopup = [_cards addPopup:kindStyleItems() action:@selector(searchDisplayStyleChanged:) x:x y:&y width:w];
     _c.searchStylePopup.identifier = @"search_display_style";
-    [_cards addHint:ns(prefs_text::kKindStyleHint) x:x y:&y width:w lines:2];
+    y += kRowGap;
+    [self addHeading:prefs_text::kRadioStyleHeading x:x y:&y width:w];
+    _c.radioStylePopup = [_cards addPopup:kindStyleItems() action:@selector(radioDisplayStyleChanged:) x:x y:&y width:w];
+    _c.radioStylePopup.identifier = @"radio_display_style";
+    [_cards addHint:ns(prefs_text::kKindStyleHint) x:x y:&y width:w lines:3];
     y += kRowGap;
     _c.rowsGroupHeadersHeading = [self addHeading:prefs_text::kRowsHeading x:x y:&y width:w];
     _c.rowsGroupHeadersPopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders)

@@ -64,6 +64,7 @@ const Expected kExpected[] = {
     {"display_style", simplaylist_config::kDefaultDisplayStyle, Kind::Popup, Notify::Settings, Page::Main},
     {"linked_display_style", simplaylist_config::kDefaultLinkedDisplayStyle, Kind::Popup, Notify::Settings, Page::Main},
     {"search_display_style", simplaylist_config::kDefaultSearchDisplayStyle, Kind::Popup, Notify::Settings, Page::Main},
+    {"radio_display_style", simplaylist_config::kDefaultRadioDisplayStyle, Kind::Popup, Notify::Settings, Page::Main},
     {"rows_group_headers", simplaylist_config::kDefaultRowsGroupHeaders, Kind::Popup, Notify::Settings, Page::Main},
     {"grid_tile_size", simplaylist_config::kDefaultGridTileSize, Kind::Popup, Notify::Settings, Page::Main},
     {"album_art_size", simplaylist_config::kDefaultAlbumArtSize, Kind::Slider, Notify::Settings, Page::Main},
@@ -80,10 +81,10 @@ const Expected kExpected[] = {
 int main() {
     g_context = "the rows";
     CHECK_EQ(kPrefsControlCount, std::size(kExpected), "one row per frozen key");
-    CHECK_EQ(kPrefsControlCount, 30,
-             "30 controls: 22 from the design's list, album_art_size (N14), album_colors (P13 S1), search_engine (U2-2), "
+    CHECK_EQ(kPrefsControlCount, 31,
+             "31 controls: 22 from the design's list, album_art_size (N14), album_colors (P13 S1), search_engine (U2-2), "
              "linked_display_style and search_display_style (A2b), search_mode and search_split_local (S43), "
-             "link_click (S47)");
+             "link_click (S47), radio_display_style (S50)");
 
     std::set<std::string> ids;
     std::set<std::string> keys;
@@ -121,6 +122,7 @@ int main() {
     CHECK_EQ(prefsControlById("album_colors")->defaultValue, 0, "album colors off: opt-in");
     CHECK_EQ(prefsControlById("linked_display_style")->defaultValue, 1, "linked playlists in Rows");
     CHECK_EQ(prefsControlById("search_display_style")->defaultValue, -1, "the search view the same as playlists");
+    CHECK_EQ(prefsControlById("radio_display_style")->defaultValue, 1, "radios in Rows");
 
     g_context = "lookup";
     for (const PrefsControl &control : kPrefsControls) {

@@ -91,6 +91,7 @@ Store afterWrite(Store store, const DisplayStyleKeyWrite &write) {
             break;
         case DisplayStyleKey::LinkedDisplayStyle:
         case DisplayStyleKey::SearchDisplayStyle:
+        case DisplayStyleKey::RadioDisplayStyle:
             break;  // a kind's style (Core/KindStyle.h): no key of these settings, and no choice here writes one
     }
     return store;

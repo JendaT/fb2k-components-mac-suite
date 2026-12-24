@@ -30383,6 +30383,7 @@ void runNextTrial() {
 // A2a (display-profiles design A.9, I4): linked_display_style and search_display_style too, their defaults (1, Rows; -1,
 // "Same as Playlists") unless the plan pins them, so the daily profile's kind styles never reach a trial. The marks key,
 // jl.playlist.kinds, is a string: startPlan pins it to "" beside these.
+// S50: radio_display_style too, its default (1, Rows), as the other two kinds'.
 // U3-1 P6: search_split_local too, 0 (Local as one source) unless the plan pins it.
 // S43 (K2): search_mode too, 0 (Preview) unless the plan pins it, so a daily profile in Instant can't fill the Browser in
 // the Preview launches.
@@ -30400,6 +30401,7 @@ void pinStyleSettings(id field) {
         {simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine},
         {simplaylist_config::kLinkedDisplayStyle, simplaylist_config::kDefaultLinkedDisplayStyle},
         {simplaylist_config::kSearchDisplayStyle, simplaylist_config::kDefaultSearchDisplayStyle},
+        {simplaylist_config::kRadioDisplayStyle, simplaylist_config::kDefaultRadioDisplayStyle},
         {simplaylist_config::kSearchSplitLocal, simplaylist_config::kDefaultSearchSplitLocal},
         {simplaylist_config::kSearchMode, simplaylist_config::kDefaultSearchMode},
     };

@@ -1288,7 +1288,7 @@ readonly SPL_CENSUS_KEYS="group_presets group_presets.corrupt columns custom_col
     finder_open_target_playlist last_sort_pattern
     schema welcome_seen subgroup_height active_preset_index preset_album_artist_added album_colors search_engine
     linked_display_style search_display_style search_split_local search_mode rows_columns rows_columns.corrupt
-    link_click"
+    link_click radio_display_style"
 
 # What the run copy's profile holds that a write by SimPlaylist would change, as hashes and counts with no name: index.txt's
 # GUIDs, each playlist's props file, the config's jl.browsing.* rows and SimPlaylist's own keys (Z1) ("Census" in

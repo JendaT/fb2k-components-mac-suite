@@ -63,7 +63,8 @@
 //  - jl_browser=none: no embedded panel. A Show with no visible Browser panel in the process says so, with
 //    [Copy Browser Panel Line].
 //  - The strip's List, Rows and Grid icons (display-profiles design A.5, H6) light the search view's style and a click
-//    stores another in search_display_style; they follow SettingsChanged. Hidden when the layout pins jl_style. Shown with
+//    stores another in search_display_style, or in radio_display_style while the Browser holds a radio (S50); they follow
+//    SettingsChanged. Hidden when the layout pins jl_style. Shown with
 //    jl_browser=none too: the style is the search view's wherever it shows.
 //  - The strip's right-click menu, anywhere on it (S43, K5; U3-1 P6, D17): the search mode, "Preview while typing" or
 //    "Fill the Browser as you type", and "Split Local Results (Test)", checked while search_split_local is 1, a test

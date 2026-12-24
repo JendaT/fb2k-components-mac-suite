@@ -167,6 +167,11 @@ bool roleOwnerRecorded(PanelRole role);
 // event has marked the playlist since. Another component's router's Show isn't heard, so its first check hashes.
 std::string heldOriginLabel(size_t playlist);
 
+// Whether the Browser playlist holds a source's radio (S50): its origin's entity, then as heldOriginLabel checks the list.
+// The Browser by its owner key and the origin by its property, not through the router, so a panel opened before the
+// router's start hop has the answer too. The caller has found Browsing on. Main.
+bool browserHoldsRadio();
+
 // W17's. The Browser row a panel showing this playlist marks while Now Playing plays (the echo, D225, Core/RoleReads.h):
 // Now Playing's playing item, while Now Playing came from the Browser's current Show and holds the same track there. None
 // in mode 0 with nothing read but the mode, and with nothing playing nothing more read than where. Main.

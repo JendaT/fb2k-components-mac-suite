@@ -811,6 +811,8 @@
     }
     _session->applyChanges(*changes, changedTracks);
     if (removed) [CATransaction commit];
+    // The Browser's style goes with what it holds now (S50), in this turn, so its new rows are never drawn in the old one.
+    [self refreshKindForChanges:*changes];
     // A header sort's mark ends with an add, a remove, a reorder or a replace of its playlist (P9-D14, N14).
     [self headerSortNoteChanges:*changes];
     // So does a clicked link's wait (K6).
@@ -821,6 +823,26 @@
     [self refreshEchoForChanges:*changes];
     // An open find bar searches the edited playlist again, a moment later (H4).
     [self findNoteChanges:*changes];
+}
+
+// The Browser came to hold a source's radio, or holds none any more (S50, R9): another kind, so its style, as after a
+// setting's change. A panel on another playlist, and with Browsing off every panel, asks nothing.
+- (void)refreshKindForChanges:(const simplaylist::PlaylistChanges &)changes {
+    if (_kindPin.kind != simplaylist::PlaylistKind::Search && _kindPin.kind != simplaylist::PlaylistKind::Radio) return;
+    const std::optional<simplaylist::PlaylistRef> &current = _session->current();
+    if (!current || !simplaylist::browsingOn()) return;
+    for (const simplaylist::PlaylistDelta &delta : changes.deltas) {
+        if (delta.ref != *current) continue;
+        // A saved radio's own edits get here too, and find the kind its mark gives it again.
+        if (!simplaylist::browserKindTurns(_kindPin.kind, simplaylist::browserHoldsRadio())) return;
+        const simplaylist::KindPin pin = [self kindPinFor:[self kindShown]];
+        if (pin.style != _kindPin.style) {
+            [self applyStoredSettingsFold];
+        } else {
+            _kindPin = pin;
+        }
+        return;
+    }
 }
 
 // After a flush, with Browsing on (W17, D225): a panel whose flush names a playlist other than its own, Now Playing when it

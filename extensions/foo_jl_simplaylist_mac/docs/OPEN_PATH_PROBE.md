@@ -2877,13 +2877,13 @@ welcome sheet answered) unless the plan gives it ("Welcome sheet"). From P13 S1 
 pins to 0 (off) unless the plan gives it, so a daily profile with album colors on can't wash the shots, and a plan that pins it
 1 runs with them on. From A2a it also takes `linked_display_style` and `search_display_style`, which the probe pins to their
 defaults (1 and -1) unless the plan gives them, and the marks key `jl.playlist.kinds` is pinned to "" in every run ("Kinds
-trial"). From U3-1 P6 it also takes `search_split_local`, which the probe pins to 0 (Local as one source) unless the plan
+trial"). From S50 it also takes `radio_display_style`, pinned to its default, 1, the same way. From U3-1 P6 it also takes `search_split_local`, which the probe pins to 0 (Local as one source) unless the plan
 gives it ("Search host trial", "Search flow trial"), and from S43 `search_mode`, pinned to 0 (Preview) the same way ("Search
 flow trial"). A JSON `null` for any of these keys unpins it, so that key reads the real store. From P9-1 the switch is `jl.browsing.enabled` (N16), and an unpinned one reads 0 unless the
 overlay holds it: the build doesn't offer Browsing, so the store isn't read (`--browsing-hidden`). The probe logs
 `# pin_settings from=plan|default display_style= rows_group_headers=
 grid_tile_size= jl.browsing.enabled= display_size= welcome_seen= album_colors= search_engine= linked_display_style=
-search_display_style= search_split_local= search_mode=` at the plan's start, in every armed launch, each a number, or
+search_display_style= radio_display_style= search_split_local= search_mode=` at the plan's start, in every armed launch, each a number, or
 `real` for a key the plan unpinned, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
 `measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router`,

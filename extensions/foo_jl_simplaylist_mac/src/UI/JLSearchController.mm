@@ -37,6 +37,7 @@
 #include "../Integration/DragNativePath.h"
 #include "../Integration/DragSourceBuilder.h"
 #include "../Integration/PlayRouterService.h"
+#include "../Integration/PlaylistKindsService.h"
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SearchPageShortcut.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
@@ -282,6 +283,11 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
                                                  selector:@selector(settingsChanged:)
                                                      name:SimPlaylistSettingsChangedNotification
                                                    object:nil];
+        // And what the Browser holds: a radio's style is its own (S50).
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(browserKindChanged:)
+                                                     name:SimPlaylistBrowserKindChangedNotification
+                                                   object:nil];
     }
     return self;
 }
@@ -447,12 +453,16 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _results.ownBlur = background.ownBlur;
 }
 
-// The lit icon: the search view's style as its panels show it, Main's while it is "Same as Playlists" (Core/KindStyle.h's
-// kindShownStyle). Reads the two keys; writes nothing.
+// The lit icon: the style the Browser's panels show it in, the search view's or, while it holds one, a radio's (S50), Main's
+// while that is "Same as Playlists" (Core/KindStyle.h's kindShownStyle). Reads the two keys; writes nothing.
 - (void)refreshStyleIcons {
     if (!self.isViewLoaded || !_strip.styleIconsShown) return;
-    _strip.litStyle = simplaylist::kindShownStyle(simplaylist::loadKindStyle(simplaylist::PlaylistKind::Search),
+    _strip.litStyle = simplaylist::kindShownStyle(simplaylist::loadKindStyle(simplaylist::browserKind()),
                                                   (long)simplaylist::loadDisplayStyle());
+}
+
+- (void)browserKindChanged:(NSNotification *)notification {
+    [self refreshStyleIcons];
 }
 
 - (void)settingsChanged:(NSNotification *)notification {
@@ -535,11 +545,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self refresh];
 }
 
-// A click stores the style in search_display_style, unless it is the one lit (searchStripKeyWrite), and posts
-// SettingsChanged, so every panel showing the search view folds it and the icons light from the stored value.
+// A click stores the style in search_display_style, or radio_display_style while the Browser holds a radio, unless it is the
+// one lit (searchStripKeyWrite), and posts SettingsChanged, so every panel showing that kind folds it and the icons light from the stored value.
 - (void)styleIconClicked:(NSInteger)style {
+    const simplaylist::PlaylistKind kind = simplaylist::browserKind();
     const std::optional<simplaylist::DisplayStyleKeyWrite> write = simplaylist::searchStripKeyWrite(
-        (long)style, simplaylist::loadKindStyle(simplaylist::PlaylistKind::Search), (long)simplaylist::loadDisplayStyle());
+        kind, (long)style, simplaylist::loadKindStyle(kind), (long)simplaylist::loadDisplayStyle());
     if (write) {
         simplaylist::storeDisplayStyleKeyWrite(*write);
         [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
@@ -1484,6 +1495,7 @@ uint64_t g_probeRefreshNs = 0;
 // Return, or the row verb on the item at the same place with the same row id (U3-1 P4). A hop later, so every observer of
 // the same event has run first: the embedded Browser's makes its playlist (D211).
 - (void)browsingModeApplied:(NSNotification *)notification {
+    [self refreshStyleIcons];  // off, the Browser holds no radio
     if (_mode == SearchMode::Instant) [self refresh];
     if (!_pending || !simplaylist::browsingOn()) return;
     auto pending = std::make_shared<PendingAction>(std::move(*_pending));

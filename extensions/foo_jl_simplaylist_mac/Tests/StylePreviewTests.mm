@@ -137,6 +137,7 @@ int writeChoice(SimPlaylistSettings &stored, long choice) {
                 break;
             case DisplayStyleKey::LinkedDisplayStyle:
             case DisplayStyleKey::SearchDisplayStyle:
+            case DisplayStyleKey::RadioDisplayStyle:
                 break;  // a kind's style: choiceKeyWrites never gives one
         }
     }

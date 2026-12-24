@@ -14523,9 +14523,10 @@ KINDS_MAIN_STEPS = ("setup", "visit_b", "visit_c", "visit_a", "k1", "k2", "k3", 
     "k7_to_c", "k7", "k7_undo", "k8_to_a", "k8_done_show", "k8_done_switch",
     "k8_done_again", "k8_done_end", "k8_done_restore", "k8_skip_show", "k8_skip_switch", "k8_skip_end", "cleanup")
 KINDS_SEARCH_STEPS = ("k11", "k9_away", "k9_back", "k10_off", "k10_on", "cleanup")
-# What no step may write to the store: the style keys, the two kind style keys and any suite key, which the trial holds in
+# What no step may write to the store: the style keys, the three kind style keys and any suite key, which the trial holds in
 # the overlay. A step's keys_written names each write as "# welcome_writes" does, a suite key by its full name, with a count.
-KINDS_UNWRITTEN = ("display_style", "linked_display_style", "search_display_style", "row_size", "tile_size")
+KINDS_UNWRITTEN = ("display_style", "linked_display_style", "search_display_style", "radio_display_style", "row_size",
+                   "tile_size")
 # K5's menu choices (A2b): the writes each must make, exactly, and which the store check lets through, as the probe holds
 # them in the overlay (it ends the trial when the overlay doesn't hold the value). The style keys and options K5 looks at.
 KINDS_K5_WRITES = {"k5_grid": {"linked_display_style": 1, "grid_tile_size": 1}, "k5_same": {"linked_display_style": 1}}

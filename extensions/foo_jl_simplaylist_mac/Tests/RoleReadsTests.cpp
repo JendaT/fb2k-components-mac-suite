@@ -168,6 +168,34 @@ int main() {
         CHECK(heldLabel(reads, 5).empty(), "Now Playing, emptied since its origin was written: none");
     }
 
+    g_context = "the Browser's radio (S50)";
+    {
+        FakeReads reads;
+        CHECK(heldRadio(reads, 2).empty(), "a list that is no radio");
+        CHECK_LOG(reads, "origin:2", "told by its origin alone");
+    }
+    {
+        FakeReads reads;
+        reads.browserOrigin->entity = "{GUID}/radio/source://track/1";
+        CHECK(heldRadio(reads, 2) == "{GUID}/radio/source://track/1", "a radio, held: its entity");
+        CHECK_LOG(reads, "origin:2 count:2 known:2 order:2 note:2", "the entity, then as the label's check");
+    }
+    {
+        FakeReads reads;
+        reads.browserOrigin->entity = "{GUID}/radio/source://track/1";
+        reads.browserCount = 11;
+        CHECK(heldRadio(reads, 2).empty(), "a radio with a track more is none");
+        CHECK_LOG(reads, "origin:2 count:2", "with no order hash");
+        reads.browserCount = reads.browserOrigin->count;
+        reads.browserOrder = 0x4321;
+        CHECK(heldRadio(reads, 2).empty(), "nor one undone or sorted");
+    }
+    {
+        FakeReads reads;
+        reads.browserOrigin = std::nullopt;
+        CHECK(heldRadio(reads, 2).empty(), "no origin");
+    }
+
     g_context = "the echo";
     {
         FakeReads reads;

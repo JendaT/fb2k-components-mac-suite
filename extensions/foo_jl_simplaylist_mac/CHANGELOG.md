@@ -25,7 +25,7 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Genre column**: In List's and Rows' columns, off by default.
 - **Search by genre and BPM**: Type genre:house, bpm:128 or bpm:125-130 in the search field.
 - **Track radio**: Right-click a track of a source that has radio (TIDAL) for "TIDAL Track Radio": similar tracks in the Browser.
-
+- **Radio style**: Radios get their own display style (Rows by default), set from the search strip's icons, the Display Style menu or Preferences.
 - **Source list by keyboard**: Down and Up in the search field go through the sources and on to the tracks, Tab goes straight to them, and Up on the Browser's first track returns to the field.
 - **Switch sources by keyboard**: With several sources, Right and Left at the end of the search text choose the one Return shows, in the results jump between them, and in the Browser (List and Rows) show the other one's results.
 - **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.

@@ -18,6 +18,7 @@
 #import "../Core/SimPlaylistNotifications.h"
 #include "ComponentInfo.h"
 #include "LayoutCache.h"
+#include "SdkPlaylistHost.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif
@@ -65,6 +66,13 @@ simplaylist::RoleList roleListOf(const jl_router::Origin &origin) {
     return simplaylist::RoleList{origin.gen, origin.count, origin.order};
 }
 
+// A playlist's origin from the property itself, whatever the mode.
+std::optional<jl_router::Origin> originProperty(size_t playlist) {
+    pfc::array_t<uint8_t> bytes;
+    if (!playlist_manager_v2::get()->playlist_get_property(playlist, jl_router::kOriginProperty, bytes)) return std::nullopt;
+    return jl_router::decodeOrigin(bytes.get_ptr(), bytes.get_size());
+}
+
 // W18b: the router has just written playlist's origin (routerMark's PropertySet). The router writes an origin only right
 // after its own add of that list, in show and in fork's copy (Tests/JLPlayRouterTests.cpp holds the order: undo point,
 // clear, add, origin), and the add's item events are marked by then (markLayoutDirty, in the host's callback). So the
@@ -75,11 +83,7 @@ simplaylist::RoleList roleListOf(const jl_router::Origin &origin) {
 void noteOriginWritten(size_t playlist) {
     const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist);
     if (!ref) return;
-    pfc::array_t<uint8_t> bytes;
-    std::optional<jl_router::Origin> origin;
-    if (playlist_manager_v2::get()->playlist_get_property(playlist, jl_router::kOriginProperty, bytes)) {
-        origin = jl_router::decodeOrigin(bytes.get_ptr(), bytes.get_size());
-    }
+    const std::optional<jl_router::Origin> origin = originProperty(playlist);
     const std::optional<uint64_t> marks = simplaylist::layoutMarkSequenceIfStore();
     if (!origin || !origin->hasList || !marks ||
         origin->count != (uint64_t)playlist_manager::get()->playlist_get_item_count(playlist)) {
@@ -243,6 +247,11 @@ struct SdkRoleReads {
         return manager->playlist_get_item_handle(first, a, item) && manager->playlist_get_item_handle(second, b, item) &&
                first == second;
     }
+};
+
+// browserHoldsRadio's: the origin with or without the router.
+struct RadioReads : SdkRoleReads {
+    std::optional<jl_router::Origin> origin(size_t playlist) { return originProperty(playlist); }
 };
 
 }  // namespace
@@ -493,6 +502,14 @@ bool roleOwnerRecorded(PanelRole role) {
 std::string heldOriginLabel(size_t playlist) {
     SdkRoleReads reads;
     return heldLabel(reads, playlist);
+}
+
+bool browserHoldsRadio() {
+    const std::optional<GUID> owner = simplaylist_config::getSharedConfigGuid(jl_router::kOwnerBrowserKey);
+    const size_t playlist = owner ? SdkPlaylistHost().indexOf(PlaylistRef::fromGuid(*owner)) : SIZE_MAX;
+    if (playlist == SIZE_MAX) return false;
+    RadioReads reads;
+    return !heldRadio(reads, playlist).empty();
 }
 
 std::optional<size_t> browserEchoAt(size_t playlist) {

@@ -12,10 +12,12 @@
 #include "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "PlayRouterService.h"
+#include "SimPlaylistSettingsLoader.h"
 
 #import <Foundation/Foundation.h>
 
 #include <exception>
+#include <optional>
 #include <string>
 
 namespace {
@@ -27,6 +29,8 @@ bool g_stopped = false;
 bool g_readThisTurn = false;  // refreshPlaylistKinds has read in this main-queue turn
 bool g_rereadPending = false; // playlistKindsChanged's hop is queued
 bool g_postPending = false;   // the SettingsChanged hop is queued
+bool g_browserKindPending = false;  // noteBrowserContent's hop is queued
+std::optional<simplaylist::PlaylistKind> g_browserKind;  // as that hop last read it; none before, or once Browsing was off
 
 #if SIMPLAYLIST_PROBE
 simplaylist::PlaylistKindsCounts g_counts;
@@ -84,11 +88,7 @@ int64_t kindStyleRead(simplaylist::PlaylistKind kind) {
 #if SIMPLAYLIST_PROBE
     g_counts.styleReads++;
 #endif
-    const bool linked = kind == simplaylist::PlaylistKind::Linked;
-    const char *key = linked ? simplaylist_config::kLinkedDisplayStyle : simplaylist_config::kSearchDisplayStyle;
-    const int64_t fallback =
-        linked ? simplaylist_config::kDefaultLinkedDisplayStyle : simplaylist_config::kDefaultSearchDisplayStyle;
-    return simplaylist::acceptedKindStyle(simplaylist_config::getConfigInt(key, fallback), fallback);
+    return simplaylist::loadKindStyle(kind);
 }
 
 }  // namespace
@@ -141,13 +141,34 @@ KindPin resolvePanelKindPin(KindRoleBind role, const std::optional<PlaylistRef> 
     if (!g_stopped) ensureRead();
     const PlaylistKind kind = panelKind(
         role, shown, [] { return browsingOnNow(); }, [] { return ownerRead(jl_router::kOwnerBrowserKey); },
-        [](const PlaylistRef &ref) { return g_map.isLinked(ref); },
+        [] { return browserHoldsRadio(); }, [](const PlaylistRef &ref) { return g_map.kindOf(ref); },
         [] { return ownerRead(jl_router::kOwnerNowPlayingKey); });
 #if SIMPLAYLIST_PROBE
     if (kind == PlaylistKind::Search) g_counts.searchResolved++;
     if (kind == PlaylistKind::Linked) g_counts.linkedResolved++;
 #endif
     return resolveKindPin(layout, kind, [](PlaylistKind of) { return kindStyleRead(of); });
+}
+
+PlaylistKind browserKind() {
+    return browsingOn() && browserHoldsRadio() ? PlaylistKind::Radio : PlaylistKind::Search;
+}
+
+void noteBrowserContent() {
+    if (!browsingOn()) {
+        g_browserKind.reset();  // the events since aren't followed
+        return;
+    }
+    if (g_stopped || g_browserKindPending) return;
+    g_browserKindPending = true;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        g_browserKindPending = false;
+        if (g_stopped || !browsingOn()) return;
+        const PlaylistKind kind = browserKind();
+        if (g_browserKind == kind) return;
+        g_browserKind = kind;
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistBrowserKindChangedNotification object:nil];
+    });
 }
 
 #if SIMPLAYLIST_PROBE

@@ -12,6 +12,9 @@
 //    the playlist holds that origin's list (knownHeld: Core/RoleListMemo.h, a list SimPlaylist's router has just written,
 //    or one a hash found held, with no item event since); a hash that finds it held is noted (noteHeld), so the next
 //    check doesn't hash again.
+//  - heldRadio (S50): the entity of the source's radio a playlist holds: its origin's, when that is a radio's and, as
+//    heldLabel reads it, the playlist still holds the list it was written with. The entity first, so another list costs
+//    no hash.
 //  - browserEcho (W17, D225): while Now Playing plays a track it was filled with from the Browser's current Show, the
 //    row a panel showing the Browser marks. For a panel showing playlist shown: the playing item, when the playing
 //    playlist is the router's Now Playing and shown is its Browser (each the role's resolved owner, K15), and
@@ -32,7 +35,8 @@
 //    bool knownHeld(size_t playlist, const jl_router::Origin &) whether it is known to hold that origin's list, no hash
 //    void noteHeld(size_t playlist, const jl_router::Origin &)  a hash found it held: known from now on, until an edit
 //    bool sameTrack(size_t a, size_t b, size_t item)            the same track at item in both playlists
-//  heldLabel reads only browsingOn, origin, itemCount, knownHeld and orderHash, and calls noteHeld.
+//  heldLabel reads only browsingOn, origin, itemCount, knownHeld and orderHash, and calls noteHeld. heldRadio reads the
+//  same but browsingOn, which its caller has asked.
 //
 //  Pure C++, as the router's core. Hidden visibility, as that header's body is (D218): nothing here is exported, and an
 //  instantiation with a type of one .mm stays in it.
@@ -41,6 +45,7 @@
 #pragma once
 
 #include "../../../../shared/JLPlayRouterCore.h"
+#include "SourceRelations.h"
 
 #include <cstddef>
 #include <optional>
@@ -51,18 +56,32 @@
 
 namespace simplaylist {
 
+// Whether the playlist still holds the list its origin was written with.
+template <class Reads>
+bool holdsOrigin(Reads &reads, size_t playlist, const jl_router::Origin &origin) {
+    if (!origin.hasList) return false;
+    const size_t count = reads.itemCount(playlist);
+    if (count != origin.count) return false;
+    // W18b: a list known held, with no edit since, needs no hash over every track.
+    if (reads.knownHeld(playlist, origin)) return true;
+    if (!jl_router::holdsList(origin, count, reads.orderHash(playlist))) return false;
+    reads.noteHeld(playlist, origin);
+    return true;
+}
+
 template <class Reads>
 std::string heldLabel(Reads &reads, size_t playlist) {
     if (!reads.browsingOn()) return std::string();
     const std::optional<jl_router::Origin> origin = reads.origin(playlist);
-    if (!origin || !origin->hasList) return std::string();
-    const size_t count = reads.itemCount(playlist);
-    if (count != origin->count) return std::string();
-    // W18b: a list known held, with no edit since, needs no hash over every track.
-    if (reads.knownHeld(playlist, *origin)) return origin->label;
-    if (!jl_router::holdsList(*origin, count, reads.orderHash(playlist))) return std::string();
-    reads.noteHeld(playlist, *origin);
-    return origin->label;
+    return origin && holdsOrigin(reads, playlist, *origin) ? origin->label : std::string();
+}
+
+// Empty for no radio, or one no longer held.
+template <class Reads>
+std::string heldRadio(Reads &reads, size_t playlist) {
+    const std::optional<jl_router::Origin> origin = reads.origin(playlist);
+    if (!origin || !SourceRelations::isRadioEntity(origin->entity)) return std::string();
+    return holdsOrigin(reads, playlist, *origin) ? origin->entity : std::string();
 }
 
 template <class Reads>

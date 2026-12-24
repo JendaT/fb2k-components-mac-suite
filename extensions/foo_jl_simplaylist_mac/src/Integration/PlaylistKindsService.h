@@ -11,15 +11,18 @@
 //    has run before any panel exists), so a linked playlist is right from its first draw.
 //  - The key is read again at every playlist switch and on the browsing-changed event (refreshPlaylistKinds), at most
 //    once a main-queue turn, and one hop after the notify (playlistKindsChanged), once however many came. A text equal
-//    to the last read isn't parsed again (Core/KindStyle.h's KindsMap). When the linked playlists change, every panel
+//    to the last read isn't parsed again (Core/KindStyle.h's KindsMap). When the marked playlists change, every panel
 //    hears SimPlaylistSettingsChangedNotification one hop later, never from inside the caller (an open), and re-resolves
 //    its pin (A.4 case a). A0 found that an in-process write notifies a hop later; the reader is correct without it.
+//  - What the Browser holds (S50) decides between the search view and a radio. A panel on it asks again in the flush that
+//    brings it the change (-[SimPlaylistController refreshKindForChanges:]); the search strip, which may have no panel,
+//    hears SimPlaylistBrowserKindChangedNotification, one hop after the change (noteBrowserContent).
 //  - Reads go through simplaylist_config's shared reads, so a probe's overlay and pins answer them.
 //  - Quit: the notify is released in shutdownCallbacks, after the router stops, and nothing is read or posted after.
 //
 //  The owner key reads (jl.browsing.owner.browser, .nowplaying) and the kind keys (linked_display_style,
-//  search_display_style) are made only when a kind needs them (KindStyle.h's panelKind and resolveKindPin): a classic
-//  launch, no marks and Browsing off, reads neither (A.8). A probe build counts every read: "# kinds_idle" at quit.
+//  search_display_style, radio_display_style) are made only when a kind needs them (KindStyle.h's panelKind and
+//  resolveKindPin): a classic launch, no marks and Browsing off, reads neither (A.8). A probe build counts every read: "# kinds_idle" at quit.
 //
 //  Main thread throughout.
 //
@@ -44,12 +47,21 @@ void stopPlaylistKinds();
 void playlistKindsChanged();
 
 // The key read again now, once a main-queue turn: a playlist switch (the adopt, A.4 case b) and the browsing-changed
-// event. A change to the linked playlists posts SettingsChanged one hop later.
+// event. A change to the marked playlists posts SettingsChanged one hop later.
 void refreshPlaylistKinds();
 
 // What a panel shows, resolved (A.2, A.3): its kind and the style its settings take. role is its jl_bind role, shown the
 // playlist it shows (none for none), layout its jl_style. Reads the key first if nothing has read it yet.
 KindPin resolvePanelKindPin(KindRoleBind role, const std::optional<PlaylistRef> &shown, std::optional<DisplayStyle> layout);
+
+// The kind of what the Browser shows, for the search strip's icons: Radio while it holds one, else Search. Reads nothing but
+// the cached mode with Browsing off.
+PlaylistKind browserKind();
+
+// Some playlist's tracks changed (the item events of every playlist, PlaylistCallbacks.mm). With Browsing on, one hop later
+// and once however many came, browserKind is read, and SimPlaylistBrowserKindChangedNotification posted when it isn't what
+// it was; with it off nothing. Reads only at the hop, so it may be called from inside a playlist callback.
+void noteBrowserContent();
 
 #if SIMPLAYLIST_PROBE
 // What the reader has read since launch, for "# kinds_idle" (A.8) and the kinds trial: the key's reads, the kind keys'

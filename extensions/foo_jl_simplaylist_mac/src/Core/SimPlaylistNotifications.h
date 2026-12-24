@@ -46,6 +46,12 @@
 //                       its start hop, a hop after on_init, and every change since.
 //                       Posted on main by Integration/PlayRouterService.mm; role
 //                       panels (W14) re-resolve their playlist and band.
+//    BrowserKindChanged — with Browsing on, the Browser playlist came to hold a source's
+//                       radio, or holds none any more (S50), whoever changed it. Posted
+//                       on main by Integration/PlaylistKindsService.mm, a hop after the
+//                       change, and once after a launch's first one. The search strip
+//                       lights the icon of the kind's style; the Browser's panels go by
+//                       their own flush.
 //    ViewRevealed     — a panel's view can be seen where it couldn't: a hidden
 //                       ancestor shown again (a shell page selected, which only
 //                       toggles hidden) or the view put back into a window (a tab
@@ -76,6 +82,7 @@ BOOL SimPlaylistColumnsChangedIn(NSNotification *notification, NSString *set);
 extern NSString *const SimPlaylistArtChangedNotification;
 extern NSString *const SimPlaylistArtChangedKey;
 extern NSString *const SimPlaylistBrowsingChangedNotification;
+extern NSString *const SimPlaylistBrowserKindChangedNotification;
 extern NSString *const SimPlaylistViewRevealedNotification;
 extern NSString *const SimPlaylistShellSwitchedNotification;
 extern NSString *const SimPlaylistShellSwitchRestartFailedKey;

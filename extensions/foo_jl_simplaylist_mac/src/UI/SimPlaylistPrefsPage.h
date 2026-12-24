@@ -155,6 +155,7 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)displayStyleChanged:(id)sender;
 - (void)linkedDisplayStyleChanged:(id)sender;
 - (void)searchDisplayStyleChanged:(id)sender;
+- (void)radioDisplayStyleChanged:(id)sender;
 - (void)rowsGroupHeadersChanged:(id)sender;
 - (void)gridTileSizeChanged:(id)sender;
 - (void)glassBackgroundChanged:(id)sender;
@@ -271,6 +272,7 @@ typedef struct {
 // The kinds' own styles (display-profiles design A.5): Same as Playlists, List, Rows, Grid
 @property (nonatomic, readonly) NSPopUpButton *linkedStylePopup;
 @property (nonatomic, readonly) NSPopUpButton *searchStylePopup;
+@property (nonatomic, readonly) NSPopUpButton *radioStylePopup;
 @property (nonatomic, readonly) NSTextField *rowsGroupHeadersHeading;
 @property (nonatomic, readonly) NSPopUpButton *rowsGroupHeadersPopup;
 @property (nonatomic, readonly) NSTextField *gridTileSizeHeading;
@@ -367,7 +369,7 @@ typedef struct {
 - (void)enableSettingsForStyles:(simplaylist::StylesInUse)styles;
 // The same for one style and no other in use.
 - (void)enableSettingsForDisplayStyle:(long)displayStyle;
-// The same for the styles the three pop-ups select: the Style pop-up's, and each kind pop-up's, Main's for "Same as
+// The same for the styles the four pop-ups select: the Style pop-up's, and each kind pop-up's, Main's for "Same as
 // Playlists" (Core/KindStyle.h's kindStylesInUse). The controller calls it as it loads and on a change of any of them.
 - (void)enableSettingsForSelectedStyles;
 
