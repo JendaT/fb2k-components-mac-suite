@@ -35,6 +35,8 @@ typedef NS_ENUM(NSInteger, JLTidalSyncChangeType) {
     JLTidalSyncChangeTypeUnchanged,   // No changes needed
     JLTidalSyncChangeTypeRename,      // Moved or renamed on TIDAL: the local
                                       // playlist previousName is renamed in place
+    JLTidalSyncChangeTypeUnlink,      // Gone from TIDAL, but the user renamed the
+                                      // local playlist: it stays, no longer synced
 };
 @property (nonatomic, readonly) JLTidalSyncChangeType changeType;
 /// The playlist's name after the change (the new name for a Rename).
@@ -46,6 +48,10 @@ typedef NS_ENUM(NSInteger, JLTidalSyncChangeType) {
 @property (nonatomic, readonly) NSInteger tracksAdded;
 @property (nonatomic, readonly) NSInteger tracksRemoved;
 @property (nonatomic, copy, readonly, nullable) NSString *tidalUUID;
+/// GUID of the local playlist the change was planned for. Applying it acts on
+/// that playlist or on none. nil for a Pull's Create and on hosts without
+/// playlist GUIDs, where the name identifies the playlist.
+@property (nonatomic, copy, nullable) NSString *playlistGUID;
 
 - (instancetype)initWithType:(JLTidalSyncChangeType)type
                         name:(NSString *)name
@@ -68,6 +74,7 @@ typedef NS_ENUM(NSInteger, JLTidalSyncChangeType) {
 @property (nonatomic, readonly) NSInteger totalRenamed;
 @property (nonatomic, readonly) NSInteger totalUpdated;
 @property (nonatomic, readonly) NSInteger totalDeleted;
+@property (nonatomic, readonly) NSInteger totalUnlinked;
 @property (nonatomic, readonly) NSInteger totalUnchanged;
 
 - (instancetype)initWithChanges:(NSArray<JLTidalSyncChange *> *)changes;

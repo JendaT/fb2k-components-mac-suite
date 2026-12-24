@@ -92,6 +92,7 @@ echo "==> Compiling unit tests (SyncPlanner)..."
 clang++ "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SyncPlannerTests.mm" \
     "$PROJECT_DIR/src/Core/SyncPlanner.mm" \
+    "$PROJECT_DIR/src/Core/SyncMap.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/Core/TidalLog.mm" \
@@ -104,6 +105,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/FolderTreeWalker.mm" \
     "$PROJECT_DIR/src/Core/ResponseParser.mm" \
     "$PROJECT_DIR/src/Core/SyncPlanner.mm" \
+    "$PROJECT_DIR/src/Core/SyncMap.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \

@@ -19,6 +19,22 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// One local playlist, read from playlist_manager on the main thread.
+@interface JLTidalLocalPlaylist : NSObject
+@property (nonatomic, readonly) NSUInteger index;
+/// nil on hosts without playlist GUIDs.
+@property (nonatomic, copy, readonly, nullable) NSString *playlistGUID;
+@property (nonatomic, copy, readonly) NSString *name;
+@property (nonatomic, readonly) NSInteger itemCount;
+/// TIDAL track IDs, read only for the playlists a Pull diffs.
+@property (nonatomic, copy, nullable) NSSet<NSString *> *trackIDs;
+
+- (instancetype)initWithIndex:(NSUInteger)index
+                 playlistGUID:(nullable NSString *)playlistGUID
+                         name:(NSString *)name
+                    itemCount:(NSInteger)itemCount;
+@end
+
 /// Everything the pull planner reads, captured before planning: remote state
 /// from the API, local state from playlist_manager on the main thread, and
 /// the sync map from its state queue. Plain values only.
@@ -35,15 +51,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL favoriteTracksFailed;
 @property (nonatomic, copy) NSArray<JLTidalAlbum *> *favoriteAlbums;
 @property (nonatomic) BOOL favoriteAlbumsFailed;
-/// Local playlist name -> item count, every fb2k playlist (first occurrence
-/// of a duplicate name wins, mirroring find_playlist).
-@property (nonatomic, copy) NSDictionary<NSString *, NSNumber *> *localCountsByName;
-/// Local playlist name -> TIDAL track IDs, for the target names and move
-/// candidates that exist locally.
-@property (nonatomic, copy) NSDictionary<NSString *, NSSet<NSString *> *> *localTrackIDsByName;
-/// The sync map, both directions.
+/// Every local playlist, in playlist order.
+@property (nonatomic, copy) NSArray<JLTidalLocalPlaylist *> *localPlaylists;
+/// The sync map (see JLTidalSyncMap).
 @property (nonatomic, copy) NSDictionary<NSString *, NSString *> *nameToUUID;
 @property (nonatomic, copy) NSDictionary<NSString *, NSString *> *uuidToName;
+@property (nonatomic, copy) NSDictionary<NSString *, NSString *> *uuidToGUID;
 @end
 
 @interface JLTidalSyncPlanner : NSObject
@@ -68,6 +81,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Cache key "__favalbum_<albumID>__" used to tag favorite-album changes.
 + (NSString *)favoriteAlbumKeyForAlbumID:(NSString *)albumID;
 
++ (BOOL)isFavoriteAlbumKey:(NSString *)uuid;
+
 /// Inverse of favoriteAlbumKeyForAlbumID:.
 + (NSString *)albumIDFromFavoriteAlbumKey:(NSString *)key;
 
@@ -82,6 +97,18 @@ NS_ASSUME_NONNULL_BEGIN
         (NSArray<JLTidalPlaylistFolder *> *)folders
                                                             folderPaths:
         (NSDictionary<NSString *, NSString *> *)folderPaths;
+
+#pragma mark - Local playlists of the sync map
+
+/// GUIDs for map entries that have none yet: UUID -> GUID of the one local
+/// playlist with the entry's name. No GUID for an entry whose name matches no
+/// playlist or several, is shared with another entry without a GUID, or whose
+/// playlist already belongs to another entry, nor for a regular playlist under
+/// a favorites name; it stays by name.
++ (NSDictionary<NSString *, NSString *> *)playlistGUIDsToAdoptFrom:(NSArray<JLTidalLocalPlaylist *> *)localPlaylists
+                                                        uuidToName:(NSDictionary<NSString *, NSString *> *)uuidToName
+                                                        nameToUUID:(NSDictionary<NSString *, NSString *> *)nameToUUID
+                                                        uuidToGUID:(NSDictionary<NSString *, NSString *> *)uuidToGUID;
 
 #pragma mark - Pull planning
 
@@ -120,21 +147,39 @@ NS_ASSUME_NONNULL_BEGIN
                                             title:(NSString *)title
                                        mappedName:(nullable NSString *)mappedName;
 
+/// The local playlists pullChangesForSnapshot: compares with TIDAL. Their
+/// trackIDs have to be read before planning.
++ (NSArray<JLTidalLocalPlaylist *> *)localPlaylistsToDiffForSnapshot:(JLTidalPullSnapshot *)snapshot;
+
 /// The whole pull plan: one change per remote playlist (Create, Rename,
-/// Update or Unchanged), the favorites, then Delete for local TIDAL names no
-/// longer accounted for.
+/// Update or Unchanged), the favorites, then Delete or Unlink for map entries
+/// TIDAL no longer has.
 ///
-/// A Rename is planned only when all of these hold, otherwise the playlist
-/// is planned as before (Create, Update or Unchanged):
+/// An entry with a GUID is that local playlist, whatever its name:
+/// - a playlist the user renamed (its name is not the one sync gave) keeps
+///   its name and still gets TIDAL's tracks;
+/// - one that still has the name sync gave is renamed to the target when no
+///   local playlist has that name and no other remote one wants it;
+/// - when the GUID is gone the user deleted the playlist: Create, as for any
+///   missing playlist. Another playlist with the name is not touched.
+///
+/// Without a GUID the name decides, among the playlists no other entry owns.
+/// A Rename is then planned only when all of these hold, otherwise Create,
+/// Update or Unchanged:
 /// - no local playlist has the target name, and no other remote playlist
 ///   has the same target;
 /// - a local playlist has the move candidate's name;
 /// - the sync map maps that name to no UUID or to this one;
 /// - no other remote playlist claims that name, as candidate or as target;
 /// - it is not a favorites name.
-/// Its track diff is against the old playlist. Delete detection skips names
-/// consumed by a Rename, and for a playlist whose track fetch failed it also
-/// skips the target, the mapped name and the legacy name.
+///
+/// A Rename's track diff is against the old playlist.
+///
+/// Delete needs a map entry whose playlist is not on TIDAL and a local
+/// playlist that is certainly the entry's: the one with its GUID, or without
+/// a GUID the only one with its name, unless a remote playlist (planned, or
+/// with a failed track fetch) uses that name. A playlist the user renamed is
+/// theirs: Unlink. Local TIDAL names without an entry are left alone.
 + (NSArray<JLTidalSyncChange *> *)pullChangesForSnapshot:(JLTidalPullSnapshot *)snapshot;
 
 #pragma mark - Push planning
@@ -149,6 +194,17 @@ NS_ASSUME_NONNULL_BEGIN
                                     uuid:(nullable NSString *)uuid
                          knownTidalUUIDs:(NSSet<NSString *> *)knownTidalUUIDs
                                itemCount:(NSInteger)itemCount;
+
+/// The whole push plan. A playlist with a map entry goes to its own TIDAL
+/// playlist under any name; the favorites' playlists never push, renamed or
+/// not. One without an entry whose name belongs to another entry still on
+/// TIDAL is left out: it is neither that playlist nor a reason to create a
+/// second one there.
++ (NSArray<JLTidalSyncChange *> *)pushChangesForLocalPlaylists:(NSArray<JLTidalLocalPlaylist *> *)localPlaylists
+                                                    uuidToName:(NSDictionary<NSString *, NSString *> *)uuidToName
+                                                    nameToUUID:(NSDictionary<NSString *, NSString *> *)nameToUUID
+                                                    uuidToGUID:(NSDictionary<NSString *, NSString *> *)uuidToGUID
+                                               knownTidalUUIDs:(NSSet<NSString *> *)knownTidalUUIDs;
 
 /// Local track IDs not yet present on Tidal (order not preserved).
 + (NSArray<NSString *> *)trackIDsToAddFromLocalIDs:(NSArray<NSString *> *)localIDs

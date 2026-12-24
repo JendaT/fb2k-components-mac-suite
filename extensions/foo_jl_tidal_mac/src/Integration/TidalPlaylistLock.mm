@@ -8,15 +8,30 @@
 
 #include "TidalPlaylistLock.h"
 #include "../Core/TidalConfig.h"
+#include <map>
 #include <mutex>
 
 namespace tidal {
 
 static const char* kLockName = "TIDAL Sync";
 
-// Track installed locks by playlist index so we can remove them
-static std::map<t_size, service_ptr_t<playlist_lock>> g_installedLocks;
+struct InstalledLock {
+    service_ptr_t<playlist_lock> lock;
+    t_size playlistIndex;
+};
+
+// Installed locks, so we can remove them. Keyed by the lock: while playlists
+// shift, foobar2000 tells one lock at a time its new index, and until the
+// next one is told both have the same.
+static std::map<const playlist_lock*, InstalledLock> g_installedLocks;
 static std::mutex g_locksMutex;
+
+// Call with g_locksMutex held.
+static std::map<const playlist_lock*, InstalledLock>::iterator findInstalledLock(t_size playlistIndex) {
+    auto it = g_installedLocks.begin();
+    while (it != g_installedLocks.end() && it->second.playlistIndex != playlistIndex) ++it;
+    return it;
+}
 
 #pragma mark - playlist_lock implementation
 
@@ -52,24 +67,13 @@ bool TidalPlaylistLock::execute_default_action(t_size) {
 
 void TidalPlaylistLock::on_playlist_index_change(t_size p_new_index) {
     std::lock_guard<std::mutex> guard(g_locksMutex);
-    for (auto it = g_installedLocks.begin(); it != g_installedLocks.end(); ++it) {
-        if (it->second.get_ptr() == this) {
-            auto lock = it->second;
-            g_installedLocks.erase(it);
-            g_installedLocks[p_new_index] = lock;
-            break;
-        }
-    }
+    auto it = g_installedLocks.find(this);
+    if (it != g_installedLocks.end()) it->second.playlistIndex = p_new_index;
 }
 
 void TidalPlaylistLock::on_playlist_remove() {
     std::lock_guard<std::mutex> guard(g_locksMutex);
-    for (auto it = g_installedLocks.begin(); it != g_installedLocks.end(); ++it) {
-        if (it->second.get_ptr() == this) {
-            g_installedLocks.erase(it);
-            break;
-        }
-    }
+    g_installedLocks.erase(this);
 }
 
 void TidalPlaylistLock::get_lock_name(pfc::string_base& p_out) {
@@ -92,10 +96,10 @@ bool installSyncLock(t_size playlistIndex) {
         return false;
     }
 
-    auto lock = fb2k::service_new<TidalPlaylistLock>();
+    service_ptr_t<playlist_lock> lock = fb2k::service_new<TidalPlaylistLock>();
     if (pm->playlist_lock_install(playlistIndex, lock)) {
         std::lock_guard<std::mutex> guard(g_locksMutex);
-        g_installedLocks[playlistIndex] = lock;
+        g_installedLocks[lock.get_ptr()] = InstalledLock{lock, playlistIndex};
         logDebug("Installed TIDAL sync lock on playlist");
         return true;
     }
@@ -104,13 +108,13 @@ bool installSyncLock(t_size playlistIndex) {
 
 bool removeSyncLock(t_size playlistIndex) {
     std::lock_guard<std::mutex> guard(g_locksMutex);
-    auto it = g_installedLocks.find(playlistIndex);
+    auto it = findInstalledLock(playlistIndex);
     if (it == g_installedLocks.end()) {
         return false;
     }
 
     auto pm = playlist_manager::get();
-    if (pm->playlist_lock_uninstall(playlistIndex, it->second)) {
+    if (pm->playlist_lock_uninstall(playlistIndex, it->second.lock)) {
         g_installedLocks.erase(it);
         logDebug("Removed TIDAL sync lock from playlist");
         return true;
@@ -120,7 +124,7 @@ bool removeSyncLock(t_size playlistIndex) {
 
 bool hasSyncLock(t_size playlistIndex) {
     std::lock_guard<std::mutex> guard(g_locksMutex);
-    return g_installedLocks.find(playlistIndex) != g_installedLocks.end();
+    return findInstalledLock(playlistIndex) != g_installedLocks.end();
 }
 
 } // namespace tidal
