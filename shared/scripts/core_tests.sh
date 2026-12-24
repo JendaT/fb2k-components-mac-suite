@@ -7,8 +7,11 @@
 #   source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 #   core_begin -O1 [sanitizer flags]    check the layers, build build/tests/core/libcore.a
 #   core_cxx <clang++ arguments>        clang++ with core's include paths, linked with libcore.a
-#   core_tests_build                    build the tests of core/common and core/<component>
-#   core_tests_run                      run them
+#   core_tests_build                    build the tests of core/<component>; build and run those of core/common
+#   core_tests_run                      run the component's
+#
+# The tests of core/common give the same result in every component, so they run once for each state of core/common,
+# compiler, system and flags. A pass is remembered in ~/Library/Caches/jl-core-tests; JL_CORE_TESTS_ALWAYS=1 runs them anyway.
 #
 # Until the component has core/<component>/CMakeLists.txt, core_cxx only adds the include paths and the others do
 # nothing; a folder that holds more than services.txt without that file is an error. The file also says which of
@@ -144,17 +147,12 @@ core_cxx() {
     clang++ "${CORE_INCLUDES[@]}" "$@" ${CORE_LINK[@]+"${CORE_LINK[@]}"}
 }
 
-core_tests_build() {
-    [ "$CORE_ACTIVE" = 1 ] || return 0
-    local folder folders=("$CORE_ROOT/core/common/tests") test_file name kind pids=() jobs
+# _core_compile_tests <folder>...: adds the programs to CORE_BUILT.
+_core_compile_tests() {
+    local folder test_file name kind pids=() jobs
     jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
-    ! core_uses sqlite || folders+=("$CORE_ROOT/core/common/sqlite/tests")
-    ! core_uses gzip || folders+=("$CORE_ROOT/core/common/gzip/tests")
-    folders+=("$CORE_DIR/tests")
-    CORE_TEST_BINARIES=()
-    CORE_OWN_TESTS=0
-    echo "==> Compiling core tests..."
-    for folder in "${folders[@]}"; do
+    CORE_BUILT=()
+    for folder in "$@"; do
         for test_file in "$folder"/*Tests.cpp "$folder"/*Tests.mm; do
             [ -f "$test_file" ] || continue
             name="$(basename "$test_file")"
@@ -164,8 +162,7 @@ core_tests_build() {
             core_cxx "${kind[@]}" ${CORE_FLAGS[@]+"${CORE_FLAGS[@]}"} "-DJL_FIXTURES=\"$folder/fixtures\"" \
                 "$test_file" -o "$CORE_BUILD_DIR/$name" &
             pids+=("$!")
-            CORE_TEST_BINARIES+=("$CORE_BUILD_DIR/$name")
-            [ "$folder" != "$CORE_DIR/tests" ] || CORE_OWN_TESTS=$((CORE_OWN_TESTS + 1))
+            CORE_BUILT+=("$CORE_BUILD_DIR/$name")
             if [ "${#pids[@]}" -ge "$jobs" ]; then
                 _core_wait "${pids[@]}" || { echo "ERROR: core tests didn't compile" >&2; return 1; }
                 pids=()
@@ -175,6 +172,38 @@ core_tests_build() {
     if [ "${#pids[@]}" -gt 0 ]; then
         _core_wait "${pids[@]}" || { echo "ERROR: core tests didn't compile" >&2; return 1; }
     fi
+}
+
+# _core_common_key: everything the result of core/common's tests depends on.
+_core_common_key() {
+    {
+        clang++ --version
+        sw_vers
+        echo "${CORE_FLAGS[*]-} $CORE_TARGET sqlite=$(core_uses sqlite && echo 1) gzip=$(core_uses gzip && echo 1)"
+        cat "$CORE_ROOT/shared/scripts/core_tests.sh"
+        cd "$CORE_ROOT" && find core/common -type f ! -name .DS_Store -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256
+    } | shasum -a 256 | cut -d' ' -f1
+}
+
+core_tests_build() {
+    [ "$CORE_ACTIVE" = 1 ] || return 0
+    local folders=("$CORE_ROOT/core/common/tests") key passed="$HOME/Library/Caches/jl-core-tests"
+    ! core_uses sqlite || folders+=("$CORE_ROOT/core/common/sqlite/tests")
+    ! core_uses gzip || folders+=("$CORE_ROOT/core/common/gzip/tests")
+    key="$(_core_common_key)" || return 1
+    if [ -f "$passed/$key" ] && [ -z "${JL_CORE_TESTS_ALWAYS:-}" ]; then
+        echo "==> Tests of core/common: passed before with this code, compiler and flags (${key:0:12})"
+    else
+        echo "==> Compiling tests of core/common..."
+        _core_compile_tests "${folders[@]}" || return 1
+        CORE_TEST_BINARIES=(${CORE_BUILT[@]+"${CORE_BUILT[@]}"})
+        core_tests_run || return 1
+        mkdir -p "$passed" && touch "$passed/$key"
+    fi
+    echo "==> Compiling core tests..."
+    _core_compile_tests "$CORE_DIR/tests" || return 1
+    CORE_TEST_BINARIES=(${CORE_BUILT[@]+"${CORE_BUILT[@]}"})
+    CORE_OWN_TESTS=${#CORE_TEST_BINARIES[@]}
 }
 
 # Runs them all, then fails if one failed.
