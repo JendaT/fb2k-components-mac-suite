@@ -15,7 +15,8 @@
 # Extra sources are declared in the test file itself with a comment line:
 #   // TEST_DEPS: src/Core/SpectrogramEngine.cpp
 # .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++
-# linked against Accelerate (the engine's FFT).
+# linked against Accelerate (the engine's FFT). Tests/stubs has the few SDK
+# types that the view and the themes need.
 #
 # Tests run under ASan+UBSan (tests only — never the component build).
 # UBSan findings abort (-fno-sanitize-recover) so they gate like any failure.
@@ -101,6 +102,7 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
         core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+            -I "$PROJECT_DIR/Tests/stubs" \
             "${sources[@]}" \
             -framework Foundation \
             -o "$out"

@@ -1,0 +1,1005 @@
+640x360 at 2x orientation=0 freq_scale=0
+  plot 0.0000 20.0000 589.0000 340.0000 rows 1178 axis 1 legend 1
+  line 137.5000 20.0000 to 137.5000 360.0000
+  text "100" at 127.1661 3.0000 size 11 ececec
+  line 333.5000 20.0000 to 333.5000 360.0000
+  text "1k" at 326.8544 3.0000 size 11 ececec
+  line 529.5000 20.0000 to 529.5000 360.0000
+  text "10k" at 519.8328 3.0000 size 11 ececec
+  line 0.5000 20.0000 to 0.5000 360.0000
+  text "20" at 0.0000 3.0000 size 11 a6a6a6
+  line 78.5000 20.0000 to 78.5000 360.0000
+  text "50" at 71.4189 3.0000 size 11 a6a6a6
+  line 196.5000 20.0000 to 196.5000 360.0000
+  text "200" at 186.2683 3.0000 size 11 a6a6a6
+  line 274.5000 20.0000 to 274.5000 360.0000
+  text "500" at 264.3972 3.0000 size 11 a6a6a6
+  line 392.5000 20.0000 to 392.5000 360.0000
+  text "2k" at 385.9567 3.0000 size 11 a6a6a6
+  line 470.5000 20.0000 to 470.5000 360.0000
+  text "5k" at 464.0856 3.0000 size 11 a6a6a6
+  line 588.5000 20.0000 to 588.5000 360.0000
+  text "20k" at 568.8700 3.0000 size 11 a6a6a6
+  bar 597.0000 28.0000 7.0000 324.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 609.0000 345.4550 size 11 a6a6a6
+  text "-10" at 609.0000 291.4550 size 11 a6a6a6
+  text "-20" at 609.0000 237.4550 size 11 a6a6a6
+  text "-30" at 609.0000 183.4550 size 11 a6a6a6
+  text "-40" at 609.0000 129.4550 size 11 a6a6a6
+  text "-50" at 609.0000 75.4550 size 11 a6a6a6
+  text "-60" at 609.0000 21.4550 size 11 a6a6a6
+281.5x900.25 at 2x orientation=0 freq_scale=0
+  plot 0.0000 20.0000 230.0000 880.0000 rows 460 axis 1 legend 1
+  line 53.5000 20.0000 to 53.5000 900.0000
+  text "100" at 43.5227 3.0000 size 11 ececec
+  line 130.5000 20.0000 to 130.5000 900.0000
+  text "1k" at 123.5444 3.0000 size 11 ececec
+  line 206.5000 20.0000 to 206.5000 900.0000
+  text "10k" at 196.8560 3.0000 size 11 ececec
+  line 0.5000 20.0000 to 0.5000 900.0000
+  text "20" at 0.0000 3.0000 size 11 a6a6a6
+  line 90.5000 20.0000 to 90.5000 900.0000
+  text "300" at 80.1020 3.0000 size 11 a6a6a6
+  line 166.5000 20.0000 to 166.5000 900.0000
+  text "3k" at 160.1237 3.0000 size 11 a6a6a6
+  bar 238.0000 28.0000 7.0000 864.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 250.0000 885.4550 size 11 a6a6a6
+  text "-10" at 250.0000 741.4550 size 11 a6a6a6
+  text "-20" at 250.0000 597.4550 size 11 a6a6a6
+  text "-30" at 250.0000 453.4550 size 11 a6a6a6
+  text "-40" at 250.0000 309.4550 size 11 a6a6a6
+  text "-50" at 250.0000 165.4550 size 11 a6a6a6
+  text "-60" at 250.0000 21.4550 size 11 a6a6a6
+640x360 at 2x orientation=0 freq_scale=1
+  plot 0.0000 20.0000 589.0000 340.0000 rows 1178 axis 1 legend 1
+  line 18.5000 20.0000 to 18.5000 360.0000
+  text "100" at 8.4119 3.0000 size 11 ececec
+  line 150.5000 20.0000 to 150.5000 360.0000
+  text "1k" at 143.9549 3.0000 size 11 ececec
+  line 473.5000 20.0000 to 473.5000 360.0000
+  text "10k" at 463.2109 3.0000 size 11 ececec
+  line 89.5000 20.0000 to 89.5000 360.0000
+  text "500" at 79.5178 3.0000 size 11 a6a6a6
+  line 231.5000 20.0000 to 231.5000 360.0000
+  text "2k" at 225.0846 3.0000 size 11 a6a6a6
+  line 362.5000 20.0000 to 362.5000 360.0000
+  text "5k" at 356.1227 3.0000 size 11 a6a6a6
+  line 588.5000 20.0000 to 588.5000 360.0000
+  text "20k" at 568.8700 3.0000 size 11 a6a6a6
+  line 287.5000 20.0000 to 287.5000 360.0000
+  text "3k" at 280.3400 3.0000 size 11 a6a6a6
+  line 415.5000 20.0000 to 415.5000 360.0000
+  text "7k" at 408.8655 3.0000 size 11 a6a6a6
+  line 195.5000 20.0000 to 195.5000 360.0000
+  text "1k5" at 185.8151 3.0000 size 11 a6a6a6
+  line 540.5000 20.0000 to 540.5000 360.0000
+  text "15k" at 530.4503 3.0000 size 11 a6a6a6
+  bar 597.0000 28.0000 7.0000 324.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 609.0000 345.4550 size 11 a6a6a6
+  text "-10" at 609.0000 291.4550 size 11 a6a6a6
+  text "-20" at 609.0000 237.4550 size 11 a6a6a6
+  text "-30" at 609.0000 183.4550 size 11 a6a6a6
+  text "-40" at 609.0000 129.4550 size 11 a6a6a6
+  text "-50" at 609.0000 75.4550 size 11 a6a6a6
+  text "-60" at 609.0000 21.4550 size 11 a6a6a6
+281.5x900.25 at 2x orientation=0 freq_scale=1
+  plot 0.0000 20.0000 230.0000 880.0000 rows 460 axis 1 legend 1
+  line 7.5000 20.0000 to 7.5000 900.0000
+  text "100" at 0.0000 3.0000 size 11 ececec
+  line 58.5000 20.0000 to 58.5000 900.0000
+  text "1k" at 52.1235 3.0000 size 11 ececec
+  line 184.5000 20.0000 to 184.5000 900.0000
+  text "10k" at 174.7456 3.0000 size 11 ececec
+  line 141.5000 20.0000 to 141.5000 900.0000
+  text "5k" at 134.9734 3.0000 size 11 a6a6a6
+  line 229.5000 20.0000 to 229.5000 900.0000
+  text "20k" at 209.8700 3.0000 size 11 a6a6a6
+  bar 238.0000 28.0000 7.0000 864.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 250.0000 885.4550 size 11 a6a6a6
+  text "-10" at 250.0000 741.4550 size 11 a6a6a6
+  text "-20" at 250.0000 597.4550 size 11 a6a6a6
+  text "-30" at 250.0000 453.4550 size 11 a6a6a6
+  text "-40" at 250.0000 309.4550 size 11 a6a6a6
+  text "-50" at 250.0000 165.4550 size 11 a6a6a6
+  text "-60" at 250.0000 21.4550 size 11 a6a6a6
+640x360 at 2x orientation=0 freq_scale=2
+  plot 0.0000 20.0000 589.0000 340.0000 rows 1178 axis 1 legend 1
+  line 146.5000 20.0000 to 146.5000 360.0000
+  text "5k" at 140.0978 3.0000 size 11 a6a6a6
+  line 294.5000 20.0000 to 294.5000 360.0000
+  text "10k" at 284.1402 3.0000 size 11 ececec
+  line 441.5000 20.0000 to 441.5000 360.0000
+  text "15k" at 431.5376 3.0000 size 11 a6a6a6
+  line 588.5000 20.0000 to 588.5000 360.0000
+  text "20k" at 568.8700 3.0000 size 11 a6a6a6
+  bar 597.0000 28.0000 7.0000 324.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 609.0000 345.4550 size 11 a6a6a6
+  text "-10" at 609.0000 291.4550 size 11 a6a6a6
+  text "-20" at 609.0000 237.4550 size 11 a6a6a6
+  text "-30" at 609.0000 183.4550 size 11 a6a6a6
+  text "-40" at 609.0000 129.4550 size 11 a6a6a6
+  text "-50" at 609.0000 75.4550 size 11 a6a6a6
+  text "-60" at 609.0000 21.4550 size 11 a6a6a6
+281.5x900.25 at 2x orientation=0 freq_scale=2
+  plot 0.0000 20.0000 230.0000 880.0000 rows 460 axis 1 legend 1
+  line 114.5000 20.0000 to 114.5000 900.0000
+  text "10k" at 104.8199 3.0000 size 11 ececec
+  line 229.5000 20.0000 to 229.5000 900.0000
+  text "20k" at 209.8700 3.0000 size 11 a6a6a6
+  bar 238.0000 28.0000 7.0000 864.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 250.0000 885.4550 size 11 a6a6a6
+  text "-10" at 250.0000 741.4550 size 11 a6a6a6
+  text "-20" at 250.0000 597.4550 size 11 a6a6a6
+  text "-30" at 250.0000 453.4550 size 11 a6a6a6
+  text "-40" at 250.0000 309.4550 size 11 a6a6a6
+  text "-50" at 250.0000 165.4550 size 11 a6a6a6
+  text "-60" at 250.0000 21.4550 size 11 a6a6a6
+500x300 at 1x orientation=0 freq_font_size=16 db_font_size=8
+  plot 0.0000 26.0000 456.0000 274.0000 rows 456 axis 1 legend 1
+  line 106.5000 26.0000 to 106.5000 300.0000
+  text "100" at 91.6034 3.0000 size 16 ececec
+  line 258.5000 26.0000 to 258.5000 300.0000
+  text "1k" at 248.4834 3.0000 size 16 ececec
+  line 410.5000 26.0000 to 410.5000 300.0000
+  text "10k" at 395.6034 3.0000 size 16 ececec
+  line 0.5000 26.0000 to 0.5000 300.0000
+  text "20" at 0.0000 3.0000 size 16 a6a6a6
+  line 178.5000 26.0000 to 178.5000 300.0000
+  text "300" at 164.1259 3.0000 size 16 a6a6a6
+  line 330.5000 26.0000 to 330.5000 300.0000
+  text "3k" at 321.0059 3.0000 size 16 a6a6a6
+  bar 464.0000 32.0000 7.0000 262.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 476.0000 289.2400 size 8 a6a6a6
+  text "-10" at 476.0000 245.5733 size 8 a6a6a6
+  text "-20" at 476.0000 201.9067 size 8 a6a6a6
+  text "-30" at 476.0000 158.2400 size 8 a6a6a6
+  text "-40" at 476.0000 114.5733 size 8 a6a6a6
+  text "-50" at 476.0000 70.9067 size 8 a6a6a6
+  text "-60" at 476.0000 27.2400 size 8 a6a6a6
+500x300 at 1x orientation=0 min_hz=100 max_hz=1500 freq_scale=2
+  plot 0.0000 20.0000 449.0000 280.0000 rows 449 axis 1 legend 1
+  line 128.5000 20.0000 to 128.5000 300.0000
+  text "500" at 118.2207 3.0000 size 11 a6a6a6
+  line 288.5000 20.0000 to 288.5000 300.0000
+  text "1k" at 281.9329 3.0000 size 11 ececec
+  line 448.5000 20.0000 to 448.5000 300.0000
+  text "1k5" at 428.8700 3.0000 size 11 a6a6a6
+  bar 457.0000 28.0000 7.0000 264.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 469.0000 285.4550 size 11 a6a6a6
+  text "-10" at 469.0000 241.4550 size 11 a6a6a6
+  text "-20" at 469.0000 197.4550 size 11 a6a6a6
+  text "-30" at 469.0000 153.4550 size 11 a6a6a6
+  text "-40" at 469.0000 109.4550 size 11 a6a6a6
+  text "-50" at 469.0000 65.4550 size 11 a6a6a6
+  text "-60" at 469.0000 21.4550 size 11 a6a6a6
+500x300 at 1x orientation=0 min_hz=200 max_hz=210
+  plot 0.0000 20.0000 449.0000 280.0000 rows 449 axis 1 legend 1
+  line 0.5000 20.0000 to 0.5000 300.0000
+  text "200" at 0.0000 3.0000 size 11 a6a6a6
+  line 448.5000 20.0000 to 448.5000 300.0000
+  text "300" at 428.8700 3.0000 size 11 a6a6a6
+  bar 457.0000 28.0000 7.0000 264.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 469.0000 285.4550 size 11 a6a6a6
+  text "-10" at 469.0000 241.4550 size 11 a6a6a6
+  text "-20" at 469.0000 197.4550 size 11 a6a6a6
+  text "-30" at 469.0000 153.4550 size 11 a6a6a6
+  text "-40" at 469.0000 109.4550 size 11 a6a6a6
+  text "-50" at 469.0000 65.4550 size 11 a6a6a6
+  text "-60" at 469.0000 21.4550 size 11 a6a6a6
+500x300 at 1x orientation=0 top_db=-13 range_db=120 color_mode=1
+  plot 0.0000 20.0000 435.0000 280.0000 rows 435 axis 1 legend 1
+  line 101.5000 20.0000 to 101.5000 300.0000
+  text "100" at 91.2857 3.0000 size 11 131313
+  line 246.5000 20.0000 to 246.5000 300.0000
+  text "1k" at 239.6407 3.0000 size 11 131313
+  line 391.5000 20.0000 to 391.5000 300.0000
+  text "10k" at 381.2857 3.0000 size 11 131313
+  line 0.5000 20.0000 to 0.5000 300.0000
+  text "20" at 0.0000 3.0000 size 11 5c5c5c
+  line 57.5000 20.0000 to 57.5000 300.0000
+  text "50" at 50.9913 3.0000 size 11 5c5c5c
+  line 145.5000 20.0000 to 145.5000 300.0000
+  text "200" at 134.9350 3.0000 size 11 5c5c5c
+  line 202.5000 20.0000 to 202.5000 300.0000
+  text "500" at 192.6363 3.0000 size 11 5c5c5c
+  line 290.5000 20.0000 to 290.5000 300.0000
+  text "2k" at 283.2900 3.0000 size 11 5c5c5c
+  line 347.5000 20.0000 to 347.5000 300.0000
+  text "5k" at 340.9913 3.0000 size 11 5c5c5c
+  line 434.5000 20.0000 to 434.5000 300.0000
+  text "20k" at 414.8700 3.0000 size 11 5c5c5c
+  bar 443.0000 28.0000 7.0000 264.0000 angle 90, 33 colors 000004 to fdffaf
+  text "-20 dB" at 455.0000 270.0550 size 11 5c5c5c
+  text "-30" at 455.0000 248.0550 size 11 5c5c5c
+  text "-40" at 455.0000 226.0550 size 11 5c5c5c
+  text "-50" at 455.0000 204.0550 size 11 5c5c5c
+  text "-60" at 455.0000 182.0550 size 11 5c5c5c
+  text "-70" at 455.0000 160.0550 size 11 5c5c5c
+  text "-80" at 455.0000 138.0550 size 11 5c5c5c
+  text "-90" at 455.0000 116.0550 size 11 5c5c5c
+  text "-100" at 455.0000 94.0550 size 11 5c5c5c
+  text "-110" at 455.0000 72.0550 size 11 5c5c5c
+  text "-120" at 455.0000 50.0550 size 11 5c5c5c
+  text "-130" at 455.0000 28.0550 size 11 5c5c5c
+500x300 at 1x orientation=0 range_db=3 grid_opacity=0
+  plot 0.0000 20.0000 449.0000 280.0000 rows 449 axis 1 legend 1
+  text "100" at 94.5475 3.0000 size 11 ececec
+  text "1k" at 247.5692 3.0000 size 11 ececec
+  text "10k" at 393.8808 3.0000 size 11 ececec
+  text "20" at 0.0000 3.0000 size 11 a6a6a6
+  text "50" at 52.8484 3.0000 size 11 a6a6a6
+  text "200" at 139.6017 3.0000 size 11 a6a6a6
+  text "500" at 199.1600 3.0000 size 11 a6a6a6
+  text "2k" at 292.6233 3.0000 size 11 a6a6a6
+  text "5k" at 352.1817 3.0000 size 11 a6a6a6
+  text "20k" at 428.8700 3.0000 size 11 a6a6a6
+  bar 457.0000 28.0000 7.0000 264.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 469.0000 285.4550 size 11 a6a6a6
+  text "-10" at 469.0000 21.4550 size 11 a6a6a6
+500x300 at 1x orientation=0 show_freq_axis=0 colormap=20
+  plot 0.0000 0.0000 449.0000 300.0000 rows 449 axis 0 legend 1
+  line 104.5000 0.0000 to 104.5000 300.0000
+  line 254.5000 0.0000 to 254.5000 300.0000
+  line 403.5000 0.0000 to 403.5000 300.0000
+  line 0.5000 0.0000 to 0.5000 300.0000
+  line 59.5000 0.0000 to 59.5000 300.0000
+  line 149.5000 0.0000 to 149.5000 300.0000
+  line 209.5000 0.0000 to 209.5000 300.0000
+  line 299.5000 0.0000 to 299.5000 300.0000
+  line 358.5000 0.0000 to 358.5000 300.0000
+  line 448.5000 0.0000 to 448.5000 300.0000
+  bar 457.0000 8.0000 7.0000 284.0000 angle 90, 33 colors 130f07 to ffebbf
+  text "0 dB" at 469.0000 285.4550 size 11 a6a6a6
+  text "-10" at 469.0000 238.1217 size 11 a6a6a6
+  text "-20" at 469.0000 190.7883 size 11 a6a6a6
+  text "-30" at 469.0000 143.4550 size 11 a6a6a6
+  text "-40" at 469.0000 96.1217 size 11 a6a6a6
+  text "-50" at 469.0000 48.7883 size 11 a6a6a6
+  text "-60" at 469.0000 1.4550 size 11 a6a6a6
+500x300 at 1x orientation=0 show_legend=0 colormap=6 color_mode=1
+  plot 0.0000 20.0000 500.0000 280.0000 rows 500 axis 1 legend 0
+  line 116.5000 20.0000 to 116.5000 300.0000
+  text "100" at 106.4300 3.0000 size 11 131313
+  line 283.5000 20.0000 to 283.5000 300.0000
+  text "1k" at 276.4517 3.0000 size 11 131313
+  line 449.5000 20.0000 to 449.5000 300.0000
+  text "10k" at 439.7633 3.0000 size 11 131313
+  line 0.5000 20.0000 to 0.5000 300.0000
+  text "20" at 0.0000 3.0000 size 11 5c5c5c
+  line 66.5000 20.0000 to 66.5000 300.0000
+  text "50" at 59.6133 3.0000 size 11 5c5c5c
+  line 166.5000 20.0000 to 166.5000 300.0000
+  text "200" at 156.6017 3.0000 size 11 5c5c5c
+  line 232.5000 20.0000 to 232.5000 300.0000
+  text "500" at 222.9250 3.0000 size 11 5c5c5c
+  line 333.5000 20.0000 to 333.5000 300.0000
+  text "2k" at 326.6233 3.0000 size 11 5c5c5c
+  line 399.5000 20.0000 to 399.5000 300.0000
+  text "5k" at 392.9467 3.0000 size 11 5c5c5c
+  line 499.5000 20.0000 to 499.5000 300.0000
+  text "20k" at 479.8700 3.0000 size 11 5c5c5c
+500x300 at 1x orientation=0 freq_font_size=99 db_font_size=1 colormap=-1
+  plot 0.0000 26.0000 456.0000 274.0000 rows 456 axis 1 legend 1
+  line 106.5000 26.0000 to 106.5000 300.0000
+  text "100" at 91.6034 3.0000 size 16 ececec
+  line 258.5000 26.0000 to 258.5000 300.0000
+  text "1k" at 248.4834 3.0000 size 16 ececec
+  line 410.5000 26.0000 to 410.5000 300.0000
+  text "10k" at 395.6034 3.0000 size 16 ececec
+  line 0.5000 26.0000 to 0.5000 300.0000
+  text "20" at 0.0000 3.0000 size 16 a6a6a6
+  line 178.5000 26.0000 to 178.5000 300.0000
+  text "300" at 164.1259 3.0000 size 16 a6a6a6
+  line 330.5000 26.0000 to 330.5000 300.0000
+  text "3k" at 321.0059 3.0000 size 16 a6a6a6
+  bar 464.0000 32.0000 7.0000 262.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 476.0000 289.2400 size 8 a6a6a6
+  text "-10" at 476.0000 245.5733 size 8 a6a6a6
+  text "-20" at 476.0000 201.9067 size 8 a6a6a6
+  text "-30" at 476.0000 158.2400 size 8 a6a6a6
+  text "-40" at 476.0000 114.5733 size 8 a6a6a6
+  text "-50" at 476.0000 70.9067 size 8 a6a6a6
+  text "-60" at 476.0000 27.2400 size 8 a6a6a6
+119x200 at 2x orientation=0
+  plot 0.0000 0.0000 119.0000 200.0000 rows 238 axis 0 legend 0
+120x80 at 2x orientation=0
+  plot 0.0000 20.0000 120.0000 60.0000 rows 240 axis 1 legend 0
+199x79 at 2x orientation=0
+  plot 0.0000 0.0000 199.0000 79.0000 rows 398 axis 0 legend 0
+200x59 at 2x orientation=0
+  plot 0.0000 0.0000 200.0000 59.0000 rows 400 axis 0 legend 0
+200x60 at 2x orientation=0
+  plot 0.0000 0.0000 149.0000 60.0000 rows 298 axis 0 legend 1
+279x200 at 2x orientation=0
+  plot 0.0000 20.0000 228.0000 180.0000 rows 456 axis 1 legend 1
+280x60 at 2x orientation=0
+  plot 0.0000 0.0000 229.0000 60.0000 rows 458 axis 0 legend 1
+10x10 at 2x orientation=0
+  plot 0.0000 0.0000 10.0000 10.0000 rows 20 axis 0 legend 0
+0x0 at 2x orientation=0
+  plot 0.0000 0.0000 0.0000 0.0000 rows 0 axis 0 legend 0
+500x300 at 1x orientation=0 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 2 3
+  line 2.5000 0.0000 to 2.5000 300.0000
+  line 2.5000 0.0000 to 2.5000 300.0000
+  box 12.0000 13.0000 97.0000 22.0000 radius 5
+  readout "20.6 Hz   E0" at 20.0000 17.0000
+500x300 at 1x orientation=0 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 498 297
+  line 498.5000 0.0000 to 498.5000 300.0000
+  line 498.5000 0.0000 to 498.5000 300.0000
+  box 364.0000 265.0000 124.0000 22.0000 radius 5
+  readout "19.45 kHz   D#10" at 372.0000 269.0000
+500x300 at 1x orientation=0 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 3 297
+  line 3.5000 0.0000 to 3.5000 300.0000
+  line 3.5000 0.0000 to 3.5000 300.0000
+  box 13.0000 265.0000 97.0000 22.0000 radius 5
+  readout "20.8 Hz   E0" at 21.0000 269.0000
+500x300 at 1x orientation=0 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 497 2
+  line 497.5000 0.0000 to 497.5000 300.0000
+  line 497.5000 0.0000 to 497.5000 300.0000
+  box 370.0000 12.0000 117.0000 22.0000 radius 5
+  readout "19.19 kHz   D10" at 378.0000 16.0000
+500x300 at 1x orientation=0 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 250 150
+  line 250.5000 0.0000 to 250.5000 300.0000
+  line 250.5000 0.0000 to 250.5000 300.0000
+  box 260.0000 160.0000 97.0000 22.0000 radius 5
+  readout "632 Hz   D#5" at 268.0000 164.0000
+500x300 at 1x orientation=0 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at -20 -20
+  line 0.5000 0.0000 to 0.5000 300.0000
+  line 0.5000 0.0000 to 0.5000 300.0000
+  box 0.0000 0.0000 104.0000 22.0000 radius 5
+  readout "20.0 Hz   D#0" at 8.0000 4.0000
+500x300 at 1x orientation=0 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 600 400
+  line 499.5000 0.0000 to 499.5000 300.0000
+  line 499.5000 0.0000 to 499.5000 300.0000
+  box 376.0000 278.0000 124.0000 22.0000 radius 5
+  readout "20.00 kHz   D#10" at 384.0000 282.0000
+640x360 at 2x orientation=1 freq_scale=0
+  plot 0.0000 0.0000 556.0000 360.0000 rows 720 axis 1 legend 1
+  line 0.0000 83.5000 to 556.0000 83.5000
+  text "100" at 562.0000 77.3314 size 11 ececec
+  line 0.0000 203.5000 to 556.0000 203.5000
+  text "1k" at 562.0000 197.3314 size 11 ececec
+  line 0.0000 323.5000 to 556.0000 323.5000
+  text "10k" at 562.0000 317.3314 size 11 ececec
+  line 0.0000 0.5000 to 556.0000 0.5000
+  text "20" at 562.0000 0.0000 size 11 a6a6a6
+  line 0.0000 47.5000 to 556.0000 47.5000
+  text "50" at 562.0000 41.2078 size 11 a6a6a6
+  line 0.0000 120.5000 to 556.0000 120.5000
+  text "200" at 562.0000 113.4550 size 11 a6a6a6
+  line 0.0000 167.5000 to 556.0000 167.5000
+  text "500" at 562.0000 161.2078 size 11 a6a6a6
+  line 0.0000 240.5000 to 556.0000 240.5000
+  text "2k" at 562.0000 233.4550 size 11 a6a6a6
+  line 0.0000 287.5000 to 556.0000 287.5000
+  text "5k" at 562.0000 281.2078 size 11 a6a6a6
+  line 0.0000 359.5000 to 556.0000 359.5000
+  text "20k" at 562.0000 346.9100 size 11 a6a6a6
+  line 0.0000 21.5000 to 556.0000 21.5000
+  text "30" at 562.0000 14.5860 size 11 a6a6a6
+  line 0.0000 141.5000 to 556.0000 141.5000
+  text "300" at 562.0000 134.5860 size 11 a6a6a6
+  line 0.0000 261.5000 to 556.0000 261.5000
+  text "3k" at 562.0000 254.5860 size 11 a6a6a6
+  line 0.0000 65.5000 to 556.0000 65.5000
+  text "70" at 562.0000 58.7432 size 11 a6a6a6
+  line 0.0000 185.5000 to 556.0000 185.5000
+  text "700" at 562.0000 178.7432 size 11 a6a6a6
+  line 0.0000 305.5000 to 556.0000 305.5000
+  text "7k" at 562.0000 298.7432 size 11 a6a6a6
+  bar 597.0000 8.0000 7.0000 344.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 609.0000 345.4550 size 11 a6a6a6
+  text "-10" at 609.0000 288.1217 size 11 a6a6a6
+  text "-20" at 609.0000 230.7883 size 11 a6a6a6
+  text "-30" at 609.0000 173.4550 size 11 a6a6a6
+  text "-40" at 609.0000 116.1217 size 11 a6a6a6
+  text "-50" at 609.0000 58.7883 size 11 a6a6a6
+  text "-60" at 609.0000 1.4550 size 11 a6a6a6
+281.5x900.25 at 2x orientation=1 freq_scale=0
+  plot 0.0000 0.0000 197.0000 900.0000 rows 1800 axis 1 legend 1
+  line 0.0000 209.5000 to 197.0000 209.5000
+  text "100" at 203.0000 203.1460 size 11 ececec
+  line 0.0000 509.5000 to 197.0000 509.5000
+  text "1k" at 203.0000 503.1460 size 11 ececec
+  line 0.0000 809.5000 to 197.0000 809.5000
+  text "10k" at 203.0000 803.1460 size 11 ececec
+  line 0.0000 0.5000 to 197.0000 0.5000
+  text "20" at 203.0000 0.0000 size 11 a6a6a6
+  line 0.0000 119.5000 to 197.0000 119.5000
+  text "50" at 203.0000 112.8370 size 11 a6a6a6
+  line 0.0000 300.5000 to 197.0000 300.5000
+  text "200" at 203.0000 293.4550 size 11 a6a6a6
+  line 0.0000 419.5000 to 197.0000 419.5000
+  text "500" at 203.0000 412.8370 size 11 a6a6a6
+  line 0.0000 600.5000 to 197.0000 600.5000
+  text "2k" at 203.0000 593.4550 size 11 a6a6a6
+  line 0.0000 719.5000 to 197.0000 719.5000
+  text "5k" at 203.0000 712.8370 size 11 a6a6a6
+  line 0.0000 899.5000 to 197.0000 899.5000
+  text "20k" at 203.0000 887.1600 size 11 a6a6a6
+  line 0.0000 52.5000 to 197.0000 52.5000
+  text "30" at 203.0000 46.2824 size 11 a6a6a6
+  line 0.0000 352.5000 to 197.0000 352.5000
+  text "300" at 203.0000 346.2824 size 11 a6a6a6
+  line 0.0000 652.5000 to 197.0000 652.5000
+  text "3k" at 203.0000 646.2824 size 11 a6a6a6
+  line 0.0000 90.5000 to 197.0000 90.5000
+  text "40" at 203.0000 83.7640 size 11 a6a6a6
+  line 0.0000 163.5000 to 197.0000 163.5000
+  text "70" at 203.0000 156.6754 size 11 a6a6a6
+  line 0.0000 390.5000 to 197.0000 390.5000
+  text "400" at 203.0000 383.7640 size 11 a6a6a6
+  line 0.0000 463.5000 to 197.0000 463.5000
+  text "700" at 203.0000 456.6754 size 11 a6a6a6
+  line 0.0000 690.5000 to 197.0000 690.5000
+  text "4k" at 203.0000 683.7640 size 11 a6a6a6
+  line 0.0000 763.5000 to 197.0000 763.5000
+  text "7k" at 203.0000 756.6754 size 11 a6a6a6
+  line 0.0000 143.5000 to 197.0000 143.5000
+  text "60" at 203.0000 136.5914 size 11 a6a6a6
+  line 0.0000 180.5000 to 197.0000 180.5000
+  text "80" at 203.0000 174.0730 size 11 a6a6a6
+  line 0.0000 262.5000 to 197.0000 262.5000
+  text "150" at 203.0000 255.9734 size 11 a6a6a6
+  line 0.0000 443.5000 to 197.0000 443.5000
+  text "600" at 203.0000 436.5914 size 11 a6a6a6
+  line 0.0000 480.5000 to 197.0000 480.5000
+  text "800" at 203.0000 474.0730 size 11 a6a6a6
+  line 0.0000 562.5000 to 197.0000 562.5000
+  text "1k5" at 203.0000 555.9734 size 11 a6a6a6
+  line 0.0000 743.5000 to 197.0000 743.5000
+  text "6k" at 203.0000 736.5914 size 11 a6a6a6
+  line 0.0000 780.5000 to 197.0000 780.5000
+  text "8k" at 203.0000 774.0730 size 11 a6a6a6
+  line 0.0000 862.5000 to 197.0000 862.5000
+  text "15k" at 203.0000 855.9734 size 11 a6a6a6
+  bar 238.0000 8.0000 7.0000 884.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 250.0000 885.4550 size 11 a6a6a6
+  text "-10" at 250.0000 738.1217 size 11 a6a6a6
+  text "-20" at 250.0000 590.7883 size 11 a6a6a6
+  text "-30" at 250.0000 443.4550 size 11 a6a6a6
+  text "-40" at 250.0000 296.1217 size 11 a6a6a6
+  text "-50" at 250.0000 148.7883 size 11 a6a6a6
+  text "-60" at 250.0000 1.4550 size 11 a6a6a6
+640x360 at 2x orientation=1 freq_scale=1
+  plot 0.0000 0.0000 556.0000 360.0000 rows 720 axis 1 legend 1
+  line 0.0000 11.5000 to 556.0000 11.5000
+  text "100" at 562.0000 4.7482 size 11 ececec
+  line 0.0000 92.5000 to 556.0000 92.5000
+  text "1k" at 562.0000 85.5422 size 11 ececec
+  line 0.0000 289.5000 to 556.0000 289.5000
+  text "10k" at 562.0000 282.7238 size 11 ececec
+  line 0.0000 54.5000 to 556.0000 54.5000
+  text "500" at 562.0000 48.2085 size 11 a6a6a6
+  line 0.0000 141.5000 to 556.0000 141.5000
+  text "2k" at 562.0000 135.1291 size 11 a6a6a6
+  line 0.0000 221.5000 to 556.0000 221.5000
+  text "5k" at 562.0000 215.2203 size 11 a6a6a6
+  line 0.0000 359.5000 to 556.0000 359.5000
+  text "20k" at 562.0000 346.9100 size 11 a6a6a6
+  line 0.0000 35.5000 to 556.0000 35.5000
+  text "300" at 562.0000 28.6661 size 11 a6a6a6
+  line 0.0000 175.5000 to 556.0000 175.5000
+  text "3k" at 562.0000 168.9015 size 11 a6a6a6
+  line 0.0000 71.5000 to 556.0000 71.5000
+  text "700" at 562.0000 64.7314 size 11 a6a6a6
+  line 0.0000 201.5000 to 556.0000 201.5000
+  text "4k" at 562.0000 194.5437 size 11 a6a6a6
+  line 0.0000 254.5000 to 556.0000 254.5000
+  text "7k" at 562.0000 247.4570 size 11 a6a6a6
+  line 0.0000 119.5000 to 556.0000 119.5000
+  text "1k5" at 562.0000 113.1780 size 11 a6a6a6
+  line 0.0000 330.5000 to 556.0000 330.5000
+  text "15k" at 562.0000 323.8209 size 11 a6a6a6
+  bar 597.0000 8.0000 7.0000 344.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 609.0000 345.4550 size 11 a6a6a6
+  text "-10" at 609.0000 288.1217 size 11 a6a6a6
+  text "-20" at 609.0000 230.7883 size 11 a6a6a6
+  text "-30" at 609.0000 173.4550 size 11 a6a6a6
+  text "-40" at 609.0000 116.1217 size 11 a6a6a6
+  text "-50" at 609.0000 58.7883 size 11 a6a6a6
+  text "-60" at 609.0000 1.4550 size 11 a6a6a6
+281.5x900.25 at 2x orientation=1 freq_scale=1
+  plot 0.0000 0.0000 197.0000 900.0000 rows 1800 axis 1 legend 1
+  line 0.0000 28.5000 to 197.0000 28.5000
+  text "100" at 203.0000 21.6880 size 11 ececec
+  line 0.0000 230.5000 to 197.0000 230.5000
+  text "1k" at 203.0000 223.6731 size 11 ececec
+  line 0.0000 723.5000 to 197.0000 723.5000
+  text "10k" at 203.0000 716.6271 size 11 ececec
+  line 0.0000 0.5000 to 197.0000 0.5000
+  text "20" at 203.0000 0.0000 size 11 a6a6a6
+  line 0.0000 59.5000 to 197.0000 59.5000
+  text "200" at 203.0000 53.2498 size 11 a6a6a6
+  line 0.0000 136.5000 to 197.0000 136.5000
+  text "500" at 203.0000 130.3388 size 11 a6a6a6
+  line 0.0000 354.5000 to 197.0000 354.5000
+  text "2k" at 203.0000 347.6403 size 11 a6a6a6
+  line 0.0000 554.5000 to 197.0000 554.5000
+  text "5k" at 203.0000 547.8682 size 11 a6a6a6
+  line 0.0000 899.5000 to 197.0000 899.5000
+  text "20k" at 203.0000 887.1600 size 11 a6a6a6
+  line 0.0000 88.5000 to 197.0000 88.5000
+  text "300" at 203.0000 81.4828 size 11 a6a6a6
+  line 0.0000 438.5000 to 197.0000 438.5000
+  text "3k" at 203.0000 432.0713 size 11 a6a6a6
+  line 0.0000 113.5000 to 197.0000 113.5000
+  text "400" at 203.0000 107.0227 size 11 a6a6a6
+  line 0.0000 178.5000 to 197.0000 178.5000
+  text "700" at 203.0000 171.6459 size 11 a6a6a6
+  line 0.0000 502.5000 to 197.0000 502.5000
+  text "4k" at 203.0000 496.1766 size 11 a6a6a6
+  line 0.0000 635.5000 to 197.0000 635.5000
+  text "7k" at 203.0000 628.4601 size 11 a6a6a6
+  line 0.0000 44.5000 to 197.0000 44.5000
+  text "150" at 203.0000 37.9333 size 11 a6a6a6
+  line 0.0000 158.5000 to 197.0000 158.5000
+  text "600" at 203.0000 151.7875 size 11 a6a6a6
+  line 0.0000 196.5000 to 197.0000 196.5000
+  text "800" at 203.0000 190.1336 size 11 a6a6a6
+  line 0.0000 299.5000 to 197.0000 299.5000
+  text "1k5" at 203.0000 292.7624 size 11 a6a6a6
+  line 0.0000 597.5000 to 197.0000 597.5000
+  text "6k" at 203.0000 591.1826 size 11 a6a6a6
+  line 0.0000 667.5000 to 197.0000 667.5000
+  text "8k" at 203.0000 661.1794 size 11 a6a6a6
+  line 0.0000 825.5000 to 197.0000 825.5000
+  text "15k" at 203.0000 819.3697 size 11 a6a6a6
+  line 0.0000 213.5000 to 197.0000 213.5000
+  text "900" at 203.0000 207.4277 size 11 a6a6a6
+  line 0.0000 696.5000 to 197.0000 696.5000
+  text "9k" at 203.0000 690.3348 size 11 a6a6a6
+  bar 238.0000 8.0000 7.0000 884.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 250.0000 885.4550 size 11 a6a6a6
+  text "-10" at 250.0000 738.1217 size 11 a6a6a6
+  text "-20" at 250.0000 590.7883 size 11 a6a6a6
+  text "-30" at 250.0000 443.4550 size 11 a6a6a6
+  text "-40" at 250.0000 296.1217 size 11 a6a6a6
+  text "-50" at 250.0000 148.7883 size 11 a6a6a6
+  text "-60" at 250.0000 1.4550 size 11 a6a6a6
+640x360 at 2x orientation=1 freq_scale=2
+  plot 0.0000 0.0000 556.0000 360.0000 rows 720 axis 1 legend 1
+  line 0.0000 89.5000 to 556.0000 89.5000
+  text "5k" at 562.0000 83.1847 size 11 a6a6a6
+  line 0.0000 179.5000 to 556.0000 179.5000
+  text "10k" at 562.0000 173.2748 size 11 ececec
+  line 0.0000 269.5000 to 556.0000 269.5000
+  text "15k" at 562.0000 263.3649 size 11 a6a6a6
+  line 0.0000 359.5000 to 556.0000 359.5000
+  text "20k" at 562.0000 346.9100 size 11 a6a6a6
+  bar 597.0000 8.0000 7.0000 344.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 609.0000 345.4550 size 11 a6a6a6
+  text "-10" at 609.0000 288.1217 size 11 a6a6a6
+  text "-20" at 609.0000 230.7883 size 11 a6a6a6
+  text "-30" at 609.0000 173.4550 size 11 a6a6a6
+  text "-40" at 609.0000 116.1217 size 11 a6a6a6
+  text "-50" at 609.0000 58.7883 size 11 a6a6a6
+  text "-60" at 609.0000 1.4550 size 11 a6a6a6
+281.5x900.25 at 2x orientation=1 freq_scale=2
+  plot 0.0000 0.0000 197.0000 900.0000 rows 1800 axis 1 legend 1
+  line 0.0000 44.5000 to 197.0000 44.5000
+  text "1k" at 203.0000 37.5991 size 11 ececec
+  line 0.0000 89.5000 to 197.0000 89.5000
+  text "2k" at 203.0000 82.6442 size 11 a6a6a6
+  line 0.0000 134.5000 to 197.0000 134.5000
+  text "3k" at 203.0000 127.6892 size 11 a6a6a6
+  line 0.0000 179.5000 to 197.0000 179.5000
+  text "4k" at 203.0000 172.7343 size 11 a6a6a6
+  line 0.0000 224.5000 to 197.0000 224.5000
+  text "5k" at 203.0000 217.7793 size 11 a6a6a6
+  line 0.0000 269.5000 to 197.0000 269.5000
+  text "6k" at 203.0000 262.8244 size 11 a6a6a6
+  line 0.0000 314.5000 to 197.0000 314.5000
+  text "7k" at 203.0000 307.8694 size 11 a6a6a6
+  line 0.0000 359.5000 to 197.0000 359.5000
+  text "8k" at 203.0000 352.9145 size 11 a6a6a6
+  line 0.0000 404.5000 to 197.0000 404.5000
+  text "9k" at 203.0000 397.9595 size 11 a6a6a6
+  line 0.0000 449.5000 to 197.0000 449.5000
+  text "10k" at 203.0000 443.0045 size 11 ececec
+  line 0.0000 494.5000 to 197.0000 494.5000
+  text "11k" at 203.0000 488.0496 size 11 a6a6a6
+  line 0.0000 539.5000 to 197.0000 539.5000
+  text "12k" at 203.0000 533.0946 size 11 a6a6a6
+  line 0.0000 584.5000 to 197.0000 584.5000
+  text "13k" at 203.0000 578.1397 size 11 a6a6a6
+  line 0.0000 629.5000 to 197.0000 629.5000
+  text "14k" at 203.0000 623.1847 size 11 a6a6a6
+  line 0.0000 674.5000 to 197.0000 674.5000
+  text "15k" at 203.0000 668.2298 size 11 a6a6a6
+  line 0.0000 719.5000 to 197.0000 719.5000
+  text "16k" at 203.0000 713.2748 size 11 a6a6a6
+  line 0.0000 764.5000 to 197.0000 764.5000
+  text "17k" at 203.0000 758.3199 size 11 a6a6a6
+  line 0.0000 809.5000 to 197.0000 809.5000
+  text "18k" at 203.0000 803.3649 size 11 a6a6a6
+  line 0.0000 854.5000 to 197.0000 854.5000
+  text "19k" at 203.0000 848.4100 size 11 a6a6a6
+  line 0.0000 899.5000 to 197.0000 899.5000
+  text "20k" at 203.0000 887.1600 size 11 a6a6a6
+  bar 238.0000 8.0000 7.0000 884.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 250.0000 885.4550 size 11 a6a6a6
+  text "-10" at 250.0000 738.1217 size 11 a6a6a6
+  text "-20" at 250.0000 590.7883 size 11 a6a6a6
+  text "-30" at 250.0000 443.4550 size 11 a6a6a6
+  text "-40" at 250.0000 296.1217 size 11 a6a6a6
+  text "-50" at 250.0000 148.7883 size 11 a6a6a6
+  text "-60" at 250.0000 1.4550 size 11 a6a6a6
+500x300 at 1x orientation=1 freq_font_size=16 db_font_size=8
+  plot 0.0000 0.0000 410.0000 300.0000 rows 300 axis 1 legend 1
+  line 0.0000 69.5000 to 410.0000 69.5000
+  text "100" at 416.0000 60.3770 size 16 ececec
+  line 0.0000 169.5000 to 410.0000 169.5000
+  text "1k" at 416.0000 160.3770 size 16 ececec
+  line 0.0000 269.5000 to 410.0000 269.5000
+  text "10k" at 416.0000 260.3770 size 16 ececec
+  line 0.0000 0.5000 to 410.0000 0.5000
+  text "20" at 416.0000 0.0000 size 16 a6a6a6
+  line 0.0000 39.5000 to 410.0000 39.5000
+  text "50" at 416.0000 30.2740 size 16 a6a6a6
+  line 0.0000 100.5000 to 410.0000 100.5000
+  text "200" at 416.0000 90.4800 size 16 a6a6a6
+  line 0.0000 139.5000 to 410.0000 139.5000
+  text "500" at 416.0000 130.2740 size 16 a6a6a6
+  line 0.0000 200.5000 to 410.0000 200.5000
+  text "2k" at 416.0000 190.4800 size 16 a6a6a6
+  line 0.0000 239.5000 to 410.0000 239.5000
+  text "5k" at 416.0000 230.2740 size 16 a6a6a6
+  line 0.0000 299.5000 to 410.0000 299.5000
+  text "20k" at 416.0000 280.9600 size 16 a6a6a6
+  bar 464.0000 6.0000 7.0000 288.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 476.0000 289.2400 size 8 a6a6a6
+  text "-10" at 476.0000 241.2400 size 8 a6a6a6
+  text "-20" at 476.0000 193.2400 size 8 a6a6a6
+  text "-30" at 476.0000 145.2400 size 8 a6a6a6
+  text "-40" at 476.0000 97.2400 size 8 a6a6a6
+  text "-50" at 476.0000 49.2400 size 8 a6a6a6
+  text "-60" at 476.0000 1.2400 size 8 a6a6a6
+500x300 at 1x orientation=1 min_hz=100 max_hz=1500 freq_scale=2
+  plot 0.0000 0.0000 416.0000 300.0000 rows 300 axis 1 legend 1
+  line 0.0000 21.5000 to 416.0000 21.5000
+  text "200" at 422.0000 14.8836 size 11 a6a6a6
+  line 0.0000 64.5000 to 416.0000 64.5000
+  text "400" at 422.0000 57.7407 size 11 a6a6a6
+  line 0.0000 107.5000 to 416.0000 107.5000
+  text "600" at 422.0000 100.5979 size 11 a6a6a6
+  line 0.0000 150.5000 to 416.0000 150.5000
+  text "800" at 422.0000 143.4550 size 11 a6a6a6
+  line 0.0000 192.5000 to 416.0000 192.5000
+  text "1k" at 422.0000 186.3121 size 11 ececec
+  line 0.0000 235.5000 to 416.0000 235.5000
+  text "1k2" at 422.0000 229.1693 size 11 a6a6a6
+  line 0.0000 278.5000 to 416.0000 278.5000
+  text "1k4" at 422.0000 272.0264 size 11 a6a6a6
+  bar 457.0000 8.0000 7.0000 284.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 469.0000 285.4550 size 11 a6a6a6
+  text "-10" at 469.0000 238.1217 size 11 a6a6a6
+  text "-20" at 469.0000 190.7883 size 11 a6a6a6
+  text "-30" at 469.0000 143.4550 size 11 a6a6a6
+  text "-40" at 469.0000 96.1217 size 11 a6a6a6
+  text "-50" at 469.0000 48.7883 size 11 a6a6a6
+  text "-60" at 469.0000 1.4550 size 11 a6a6a6
+500x300 at 1x orientation=1 min_hz=200 max_hz=210
+  plot 0.0000 0.0000 416.0000 300.0000 rows 300 axis 1 legend 1
+  line 0.0000 0.5000 to 416.0000 0.5000
+  text "200" at 422.0000 0.0000 size 11 a6a6a6
+  line 0.0000 299.5000 to 416.0000 299.5000
+  text "300" at 422.0000 286.9100 size 11 a6a6a6
+  bar 457.0000 8.0000 7.0000 284.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 469.0000 285.4550 size 11 a6a6a6
+  text "-10" at 469.0000 238.1217 size 11 a6a6a6
+  text "-20" at 469.0000 190.7883 size 11 a6a6a6
+  text "-30" at 469.0000 143.4550 size 11 a6a6a6
+  text "-40" at 469.0000 96.1217 size 11 a6a6a6
+  text "-50" at 469.0000 48.7883 size 11 a6a6a6
+  text "-60" at 469.0000 1.4550 size 11 a6a6a6
+500x300 at 1x orientation=1 top_db=-13 range_db=120 color_mode=1
+  plot 0.0000 0.0000 402.0000 300.0000 rows 300 axis 1 legend 1
+  line 0.0000 69.5000 to 402.0000 69.5000
+  text "100" at 408.0000 63.3520 size 11 131313
+  line 0.0000 169.5000 to 402.0000 169.5000
+  text "1k" at 408.0000 163.3520 size 11 131313
+  line 0.0000 269.5000 to 402.0000 269.5000
+  text "10k" at 408.0000 263.3520 size 11 131313
+  line 0.0000 0.5000 to 402.0000 0.5000
+  text "20" at 408.0000 0.0000 size 11 5c5c5c
+  line 0.0000 39.5000 to 402.0000 39.5000
+  text "50" at 408.0000 33.2490 size 11 5c5c5c
+  line 0.0000 100.5000 to 402.0000 100.5000
+  text "200" at 408.0000 93.4550 size 11 5c5c5c
+  line 0.0000 139.5000 to 402.0000 139.5000
+  text "500" at 408.0000 133.2490 size 11 5c5c5c
+  line 0.0000 200.5000 to 402.0000 200.5000
+  text "2k" at 408.0000 193.4550 size 11 5c5c5c
+  line 0.0000 239.5000 to 402.0000 239.5000
+  text "5k" at 408.0000 233.2490 size 11 5c5c5c
+  line 0.0000 299.5000 to 402.0000 299.5000
+  text "20k" at 408.0000 286.9100 size 11 5c5c5c
+  line 0.0000 17.5000 to 402.0000 17.5000
+  text "30" at 408.0000 11.0641 size 11 5c5c5c
+  line 0.0000 117.5000 to 402.0000 117.5000
+  text "300" at 408.0000 111.0641 size 11 5c5c5c
+  line 0.0000 217.5000 to 402.0000 217.5000
+  text "3k" at 408.0000 211.0641 size 11 5c5c5c
+  bar 443.0000 8.0000 7.0000 284.0000 angle 90, 33 colors 000004 to fdffaf
+  text "-20 dB" at 455.0000 268.8883 size 11 5c5c5c
+  text "-30" at 455.0000 245.2217 size 11 5c5c5c
+  text "-40" at 455.0000 221.5550 size 11 5c5c5c
+  text "-50" at 455.0000 197.8883 size 11 5c5c5c
+  text "-60" at 455.0000 174.2217 size 11 5c5c5c
+  text "-70" at 455.0000 150.5550 size 11 5c5c5c
+  text "-80" at 455.0000 126.8883 size 11 5c5c5c
+  text "-90" at 455.0000 103.2217 size 11 5c5c5c
+  text "-100" at 455.0000 79.5550 size 11 5c5c5c
+  text "-110" at 455.0000 55.8883 size 11 5c5c5c
+  text "-120" at 455.0000 32.2217 size 11 5c5c5c
+  text "-130" at 455.0000 8.5550 size 11 5c5c5c
+500x300 at 1x orientation=1 range_db=3 grid_opacity=0
+  plot 0.0000 0.0000 416.0000 300.0000 rows 300 axis 1 legend 1
+  text "100" at 422.0000 63.3520 size 11 ececec
+  text "1k" at 422.0000 163.3520 size 11 ececec
+  text "10k" at 422.0000 263.3520 size 11 ececec
+  text "20" at 422.0000 0.0000 size 11 a6a6a6
+  text "50" at 422.0000 33.2490 size 11 a6a6a6
+  text "200" at 422.0000 93.4550 size 11 a6a6a6
+  text "500" at 422.0000 133.2490 size 11 a6a6a6
+  text "2k" at 422.0000 193.4550 size 11 a6a6a6
+  text "5k" at 422.0000 233.2490 size 11 a6a6a6
+  text "20k" at 422.0000 286.9100 size 11 a6a6a6
+  text "30" at 422.0000 11.0641 size 11 a6a6a6
+  text "300" at 422.0000 111.0641 size 11 a6a6a6
+  text "3k" at 422.0000 211.0641 size 11 a6a6a6
+  bar 457.0000 8.0000 7.0000 284.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 469.0000 285.4550 size 11 a6a6a6
+  text "-10" at 469.0000 1.4550 size 11 a6a6a6
+500x300 at 1x orientation=1 show_freq_axis=0 colormap=20
+  plot 0.0000 0.0000 449.0000 300.0000 rows 300 axis 0 legend 1
+  line 0.0000 69.5000 to 449.0000 69.5000
+  line 0.0000 169.5000 to 449.0000 169.5000
+  line 0.0000 269.5000 to 449.0000 269.5000
+  line 0.0000 0.5000 to 449.0000 0.5000
+  line 0.0000 39.5000 to 449.0000 39.5000
+  line 0.0000 100.5000 to 449.0000 100.5000
+  line 0.0000 139.5000 to 449.0000 139.5000
+  line 0.0000 200.5000 to 449.0000 200.5000
+  line 0.0000 239.5000 to 449.0000 239.5000
+  line 0.0000 299.5000 to 449.0000 299.5000
+  line 0.0000 17.5000 to 449.0000 17.5000
+  line 0.0000 117.5000 to 449.0000 117.5000
+  line 0.0000 217.5000 to 449.0000 217.5000
+  bar 457.0000 8.0000 7.0000 284.0000 angle 90, 33 colors 130f07 to ffebbf
+  text "0 dB" at 469.0000 285.4550 size 11 a6a6a6
+  text "-10" at 469.0000 238.1217 size 11 a6a6a6
+  text "-20" at 469.0000 190.7883 size 11 a6a6a6
+  text "-30" at 469.0000 143.4550 size 11 a6a6a6
+  text "-40" at 469.0000 96.1217 size 11 a6a6a6
+  text "-50" at 469.0000 48.7883 size 11 a6a6a6
+  text "-60" at 469.0000 1.4550 size 11 a6a6a6
+500x300 at 1x orientation=1 show_legend=0 colormap=6 color_mode=1
+  plot 0.0000 0.0000 467.0000 300.0000 rows 300 axis 1 legend 0
+  line 0.0000 69.5000 to 467.0000 69.5000
+  text "100" at 473.0000 63.3520 size 11 131313
+  line 0.0000 169.5000 to 467.0000 169.5000
+  text "1k" at 473.0000 163.3520 size 11 131313
+  line 0.0000 269.5000 to 467.0000 269.5000
+  text "10k" at 473.0000 263.3520 size 11 131313
+  line 0.0000 0.5000 to 467.0000 0.5000
+  text "20" at 473.0000 0.0000 size 11 5c5c5c
+  line 0.0000 39.5000 to 467.0000 39.5000
+  text "50" at 473.0000 33.2490 size 11 5c5c5c
+  line 0.0000 100.5000 to 467.0000 100.5000
+  text "200" at 473.0000 93.4550 size 11 5c5c5c
+  line 0.0000 139.5000 to 467.0000 139.5000
+  text "500" at 473.0000 133.2490 size 11 5c5c5c
+  line 0.0000 200.5000 to 467.0000 200.5000
+  text "2k" at 473.0000 193.4550 size 11 5c5c5c
+  line 0.0000 239.5000 to 467.0000 239.5000
+  text "5k" at 473.0000 233.2490 size 11 5c5c5c
+  line 0.0000 299.5000 to 467.0000 299.5000
+  text "20k" at 473.0000 286.9100 size 11 5c5c5c
+  line 0.0000 17.5000 to 467.0000 17.5000
+  text "30" at 473.0000 11.0641 size 11 5c5c5c
+  line 0.0000 117.5000 to 467.0000 117.5000
+  text "300" at 473.0000 111.0641 size 11 5c5c5c
+  line 0.0000 217.5000 to 467.0000 217.5000
+  text "3k" at 473.0000 211.0641 size 11 5c5c5c
+500x300 at 1x orientation=1 freq_font_size=99 db_font_size=1 colormap=-1
+  plot 0.0000 0.0000 410.0000 300.0000 rows 300 axis 1 legend 1
+  line 0.0000 69.5000 to 410.0000 69.5000
+  text "100" at 416.0000 60.3770 size 16 ececec
+  line 0.0000 169.5000 to 410.0000 169.5000
+  text "1k" at 416.0000 160.3770 size 16 ececec
+  line 0.0000 269.5000 to 410.0000 269.5000
+  text "10k" at 416.0000 260.3770 size 16 ececec
+  line 0.0000 0.5000 to 410.0000 0.5000
+  text "20" at 416.0000 0.0000 size 16 a6a6a6
+  line 0.0000 39.5000 to 410.0000 39.5000
+  text "50" at 416.0000 30.2740 size 16 a6a6a6
+  line 0.0000 100.5000 to 410.0000 100.5000
+  text "200" at 416.0000 90.4800 size 16 a6a6a6
+  line 0.0000 139.5000 to 410.0000 139.5000
+  text "500" at 416.0000 130.2740 size 16 a6a6a6
+  line 0.0000 200.5000 to 410.0000 200.5000
+  text "2k" at 416.0000 190.4800 size 16 a6a6a6
+  line 0.0000 239.5000 to 410.0000 239.5000
+  text "5k" at 416.0000 230.2740 size 16 a6a6a6
+  line 0.0000 299.5000 to 410.0000 299.5000
+  text "20k" at 416.0000 280.9600 size 16 a6a6a6
+  bar 464.0000 6.0000 7.0000 288.0000 angle 90, 33 colors 000004 to fdffaf
+  text "0 dB" at 476.0000 289.2400 size 8 a6a6a6
+  text "-10" at 476.0000 241.2400 size 8 a6a6a6
+  text "-20" at 476.0000 193.2400 size 8 a6a6a6
+  text "-30" at 476.0000 145.2400 size 8 a6a6a6
+  text "-40" at 476.0000 97.2400 size 8 a6a6a6
+  text "-50" at 476.0000 49.2400 size 8 a6a6a6
+  text "-60" at 476.0000 1.2400 size 8 a6a6a6
+119x200 at 2x orientation=1
+  plot 0.0000 0.0000 119.0000 200.0000 rows 400 axis 0 legend 0
+120x80 at 2x orientation=1
+  plot 0.0000 0.0000 120.0000 80.0000 rows 160 axis 0 legend 0
+199x79 at 2x orientation=1
+  plot 0.0000 0.0000 199.0000 79.0000 rows 158 axis 0 legend 0
+200x59 at 2x orientation=1
+  plot 0.0000 0.0000 200.0000 59.0000 rows 118 axis 0 legend 0
+200x60 at 2x orientation=1
+  plot 0.0000 0.0000 167.0000 60.0000 rows 120 axis 1 legend 0
+279x200 at 2x orientation=1
+  plot 0.0000 0.0000 246.0000 200.0000 rows 400 axis 1 legend 0
+280x60 at 2x orientation=1
+  plot 0.0000 0.0000 196.0000 60.0000 rows 120 axis 1 legend 1
+10x10 at 2x orientation=1
+  plot 0.0000 0.0000 10.0000 10.0000 rows 20 axis 0 legend 0
+0x0 at 2x orientation=1
+  plot 0.0000 0.0000 0.0000 0.0000 rows 0 axis 0 legend 0
+500x300 at 1x orientation=1 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 2 3
+  line 0.0000 3.5000 to 500.0000 3.5000
+  line 0.0000 3.5000 to 500.0000 3.5000
+  box 12.0000 13.0000 97.0000 22.0000 radius 5
+  readout "21.4 Hz   F0" at 20.0000 17.0000
+500x300 at 1x orientation=1 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 498 297
+  line 0.0000 297.5000 to 500.0000 297.5000
+  line 0.0000 297.5000 to 500.0000 297.5000
+  box 371.0000 265.0000 117.0000 22.0000 radius 5
+  readout "18.67 kHz   D10" at 379.0000 269.0000
+500x300 at 1x orientation=1 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 3 297
+  line 0.0000 297.5000 to 500.0000 297.5000
+  line 0.0000 297.5000 to 500.0000 297.5000
+  box 13.0000 265.0000 117.0000 22.0000 radius 5
+  readout "18.67 kHz   D10" at 21.0000 269.0000
+500x300 at 1x orientation=1 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 497 2
+  line 0.0000 2.5000 to 500.0000 2.5000
+  line 0.0000 2.5000 to 500.0000 2.5000
+  box 390.0000 12.0000 97.0000 22.0000 radius 5
+  readout "20.9 Hz   E0" at 398.0000 16.0000
+500x300 at 1x orientation=1 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 250 150
+  line 0.0000 150.5000 to 500.0000 150.5000
+  line 0.0000 150.5000 to 500.0000 150.5000
+  box 260.0000 160.0000 97.0000 22.0000 radius 5
+  readout "632 Hz   D#5" at 268.0000 164.0000
+500x300 at 1x orientation=1 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at -20 -20
+  line 0.0000 0.5000 to 500.0000 0.5000
+  line 0.0000 0.5000 to 500.0000 0.5000
+  box 0.0000 0.0000 104.0000 22.0000 radius 5
+  readout "20.0 Hz   D#0" at 8.0000 4.0000
+500x300 at 1x orientation=1 grid_opacity=0 show_freq_axis=0 show_legend=0
+  held at 600 400
+  line 0.0000 299.5000 to 500.0000 299.5000
+  line 0.0000 299.5000 to 500.0000 299.5000
+  box 376.0000 278.0000 124.0000 22.0000 radius 5
+  readout "20.00 kHz   D#10" at 384.0000 282.0000
+640x360 at 2x orientation=1 full_screen_orientation=0
+  full screen
+  plot 0.0000 20.0000 589.0000 340.0000 rows 1178 axis 1 legend 1
+60x40 at 1x orientation=0 reverse_scroll=0 show_freq_axis=0 show_legend=0
+  rows 60
+  columns 1 tiles 1
+  tile from 0 frame 0.0000 39.0000 60.0000 1.0000 image 60x1 89ca977b18fdb4ca
+  columns 41 tiles 2
+  tile from 0 frame 0.0000 -1.2000 60.0000 32.0000 image 60x32 63a87366ab4050e9
+  tile from 32 frame 0.0000 30.8000 60.0000 9.0000 image 60x9 e3f8cf72b8de4752
+  columns 171 tiles 2
+  tile from 128 frame 0.0000 -3.8500 60.0000 32.0000 image 60x32 814bbf397f480ab5
+  tile from 160 frame 0.0000 28.1500 60.0000 11.0000 image 60x11 7655d213d544b9c7
+  columns 0 tiles 0
+60x40 at 2x orientation=0 reverse_scroll=0 show_freq_axis=0 show_legend=0
+  rows 120
+  columns 1 tiles 1
+  tile from 0 frame 0.0000 39.5000 60.0000 0.5000 image 120x1 592ba5d327b0ce9c
+  columns 41 tiles 2
+  tile from 0 frame 0.0000 19.4000 60.0000 16.0000 image 120x32 b72adb1eaaaee7a8
+  tile from 32 frame 0.0000 35.4000 60.0000 4.5000 image 120x9 6ca0892f3c65a84b
+  columns 171 tiles 4
+  tile from 64 frame 0.0000 -13.9250 60.0000 16.0000 image 120x32 bd8b005b13d600ea
+  tile from 96 frame 0.0000 2.0750 60.0000 16.0000 image 120x32 d8d066960df4a368
+  tile from 128 frame 0.0000 18.0750 60.0000 16.0000 image 120x32 82eb1b1aa7c9c160
+  tile from 160 frame 0.0000 34.0750 60.0000 5.5000 image 120x11 ed64dd94587ba417
+  columns 0 tiles 0
+60x40 at 1x orientation=0 reverse_scroll=1 show_freq_axis=0 show_legend=0
+  rows 60
+  columns 1 tiles 1
+  tile from 0 frame 0.0000 0.0000 60.0000 1.0000 image 60x1 89ca977b18fdb4ca
+  columns 41 tiles 2
+  tile from 0 frame 0.0000 9.2000 60.0000 32.0000 image 60x32 0fdbbd96bc4801f9
+  tile from 32 frame 0.0000 0.2000 60.0000 9.0000 image 60x9 6d355e302644242a
+  columns 171 tiles 2
+  tile from 128 frame 0.0000 11.8500 60.0000 32.0000 image 60x32 5c1cf57315d2f7c5
+  tile from 160 frame 0.0000 0.8500 60.0000 11.0000 image 60x11 ed0db6e8081d5027
+  columns 0 tiles 0
+60x40 at 2x orientation=0 reverse_scroll=1 show_freq_axis=0 show_legend=0
+  rows 120
+  columns 1 tiles 1
+  tile from 0 frame 0.0000 0.0000 60.0000 0.5000 image 120x1 592ba5d327b0ce9c
+  columns 41 tiles 2
+  tile from 0 frame 0.0000 4.6000 60.0000 16.0000 image 120x32 da963391a0e06b5c
+  tile from 32 frame 0.0000 0.1000 60.0000 4.5000 image 120x9 41a532dbeba6c6ff
+  columns 171 tiles 4
+  tile from 64 frame 0.0000 37.9250 60.0000 16.0000 image 120x32 5fb7d11a7444dcb2
+  tile from 96 frame 0.0000 21.9250 60.0000 16.0000 image 120x32 753c375322871c90
+  tile from 128 frame 0.0000 5.9250 60.0000 16.0000 image 120x32 b4cacff5e7ccc22c
+  tile from 160 frame 0.0000 0.4250 60.0000 5.5000 image 120x11 38222c6b756a6b23
+  columns 0 tiles 0
+60x40 at 1x orientation=1 reverse_scroll=0 show_freq_axis=0 show_legend=0
+  rows 40
+  columns 1 tiles 1
+  tile from 0 frame 59.0000 0.0000 1.0000 40.0000 image 1x40 8af6e8cf4501746f
+  columns 41 tiles 2
+  tile from 0 frame 18.8000 0.0000 32.0000 40.0000 image 32x40 6d2efc9f8338bc15
+  tile from 32 frame 50.8000 0.0000 9.0000 40.0000 image 9x40 aca031d625aa3f21
+  columns 171 tiles 3
+  tile from 96 frame -15.8500 0.0000 32.0000 40.0000 image 32x40 a64e377b1f406e8d
+  tile from 128 frame 16.1500 0.0000 32.0000 40.0000 image 32x40 cb868af4a4272b6a
+  tile from 160 frame 48.1500 0.0000 11.0000 40.0000 image 11x40 10037cf205e9ba2c
+  columns 0 tiles 0
+60x40 at 2x orientation=1 reverse_scroll=0 show_freq_axis=0 show_legend=0
+  rows 80
+  columns 1 tiles 1
+  tile from 0 frame 59.5000 0.0000 0.5000 40.0000 image 1x80 f59554338e424953
+  columns 41 tiles 2
+  tile from 0 frame 39.4000 0.0000 16.0000 40.0000 image 32x80 2a456b768eb9af83
+  tile from 32 frame 55.4000 0.0000 4.5000 40.0000 image 9x80 460b01c775daa31d
+  columns 171 tiles 5
+  tile from 32 frame -9.9250 0.0000 16.0000 40.0000 image 32x80 c1c14e6f1d4b6d62
+  tile from 64 frame 6.0750 0.0000 16.0000 40.0000 image 32x80 7737b5262fd0b7cc
+  tile from 96 frame 22.0750 0.0000 16.0000 40.0000 image 32x80 3cbac93b077c27b5
+  tile from 128 frame 38.0750 0.0000 16.0000 40.0000 image 32x80 ae9608aed4915d95
+  tile from 160 frame 54.0750 0.0000 5.5000 40.0000 image 11x80 ed8e3f6e4cd0e4ba
+  columns 0 tiles 0
+60x40 at 1x orientation=1 reverse_scroll=1 show_freq_axis=0 show_legend=0
+  rows 40
+  columns 1 tiles 1
+  tile from 0 frame 0.0000 0.0000 1.0000 40.0000 image 1x40 8af6e8cf4501746f
+  columns 41 tiles 2
+  tile from 0 frame 9.2000 0.0000 32.0000 40.0000 image 32x40 4bf7f4899ac0080d
+  tile from 32 frame 0.2000 0.0000 9.0000 40.0000 image 9x40 64b0427f8990b911
+  columns 171 tiles 3
+  tile from 96 frame 43.8500 0.0000 32.0000 40.0000 image 32x40 160ba3a3249de321
+  tile from 128 frame 11.8500 0.0000 32.0000 40.0000 image 32x40 45f8f3f1b7329ef2
+  tile from 160 frame 0.8500 0.0000 11.0000 40.0000 image 11x40 e29f50b194c5c368
+  columns 0 tiles 0
+60x40 at 2x orientation=1 reverse_scroll=1 show_freq_axis=0 show_legend=0
+  rows 80
+  columns 1 tiles 1
+  tile from 0 frame 0.0000 0.0000 0.5000 40.0000 image 1x80 f59554338e424953
+  columns 41 tiles 2
+  tile from 0 frame 4.6000 0.0000 16.0000 40.0000 image 32x80 a1670262d1f00017
+  tile from 32 frame 0.1000 0.0000 4.5000 40.0000 image 9x80 aa7d02278c750c7d
+  columns 171 tiles 5
+  tile from 32 frame 53.9250 0.0000 16.0000 40.0000 image 32x80 feedfdef73ac21fa
+  tile from 64 frame 37.9250 0.0000 16.0000 40.0000 image 32x80 c959036a753855a4
+  tile from 96 frame 21.9250 0.0000 16.0000 40.0000 image 32x80 06470c7f15141239
+  tile from 128 frame 5.9250 0.0000 16.0000 40.0000 image 32x80 40dd5b452a15bdc5
+  tile from 160 frame 0.4250 0.0000 5.5000 40.0000 image 11x80 5ae20789e8f81da2
+  columns 0 tiles 0
