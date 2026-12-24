@@ -28,8 +28,8 @@
 #import "../Core/ArtworkEmbedController.h"
 #import "../Core/RemoteArtworkTypes.h"
 #import "../../../../shared/NetworkReachability.h"
+#include "album_art/HeroArtSet.h"
 #include "../Core/ArtPalette.h"
-#include "../Core/HeroArtSet.h"
 #include "../Core/HeroBackdrop.h"
 #include "../Core/HeroImage.h"
 #include "../Core/HeroSettings.h"
@@ -753,7 +753,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 // The image after the shown one in slideshow order; -1 with fewer than two.
 - (NSInteger)heroNextType {
     if (_heroTypes.count < 2 || _heroShownType < 0) return -1;
-    const size_t next = albumart_hero::heroStep([self heroIndexOfType:_heroShownType], _heroTypes.count, 1);
+    const size_t next = jl::album_art::heroStep([self heroIndexOfType:_heroShownType], _heroTypes.count, 1);
     return _heroTypes[next].integerValue;
 }
 
@@ -766,7 +766,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 - (void)heroPruneDecoded {
     if (!_heroDecoded || _heroTypes.count == 0) return;
     NSMutableSet<NSNumber *> *keep = [NSMutableSet set];
-    for (size_t index : albumart_hero::heroKeepDecoded([self heroIndexOfType:_heroShownType], _heroTypes.count)) {
+    for (size_t index : jl::album_art::heroKeepDecoded([self heroIndexOfType:_heroShownType], _heroTypes.count)) {
         [keep addObject:_heroTypes[index]];
     }
     if (_heroWantedType >= 0) [keep addObject:@(_heroWantedType)];
@@ -783,7 +783,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     [_heroDecoding addObject:key];
     // The bytes belong to the art set shown now, which may still be the
     // previous track's while a new fetch is out: the result lands only there.
-    const albumart_hero::HeroDecodeTicket asked{_generation, _heroArtSet};
+    const jl::album_art::HeroDecodeTicket asked{_generation, _heroArtSet};
     std::shared_ptr<std::atomic<uint64_t>> latest = _latestGeneration;
     __weak AlbumArtController *weakSelf = self;
     dispatch_async(_decodeQueue, ^{
@@ -795,7 +795,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
         dispatch_async(dispatch_get_main_queue(), ^{
             AlbumArtController *strongSelf = weakSelf;
             if (!strongSelf || albumart::hostIsShuttingDown() ||
-                !albumart_hero::heroDecodeLands(asked, strongSelf->_generation, strongSelf->_heroArtSet)) {
+                !jl::album_art::heroDecodeLands(asked, strongSelf->_generation, strongSelf->_heroArtSet)) {
                 return;
             }
             [strongSelf heroDecoded:image type:type];
@@ -865,7 +865,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 - (void)heroManualStep:(NSInteger)delta {
     if (!_heroArt || _heroTypes.count < 2) return;
     const NSInteger base = (_heroWantedType >= 0 && !_heroWantedBySlideshow) ? _heroWantedType : _heroShownType;
-    const size_t index = albumart_hero::heroStep([self heroIndexOfType:base], _heroTypes.count, (int)delta);
+    const size_t index = jl::album_art::heroStep([self heroIndexOfType:base], _heroTypes.count, (int)delta);
     [_heroView restartSlideshow];
     [self heroGoToType:_heroTypes[index].integerValue bySlideshow:NO];
 }
@@ -895,7 +895,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 
 - (void)heroViewSlideshowTick {
     if (!_heroArt || _heroTypes.count < 2 || _heroWantedType >= 0) return;
-    const size_t index = albumart_hero::heroStep([self heroIndexOfType:_heroShownType], _heroTypes.count, 1);
+    const size_t index = jl::album_art::heroStep([self heroIndexOfType:_heroShownType], _heroTypes.count, 1);
     [self heroGoToType:_heroTypes[index].integerValue bySlideshow:YES];
 }
 

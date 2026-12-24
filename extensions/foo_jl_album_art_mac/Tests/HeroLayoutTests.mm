@@ -2,7 +2,7 @@
 //  HeroLayoutTests.mm
 //  foo_jl_album_art_mac
 //
-//  The Hero view's geometry (Core/HeroLayout.h): the mode and size class at
+//  The Hero view's geometry (album_art/HeroLayout.h): the mode and size class at
 //  the edges of each threshold, then a sweep of sizes, aspects, image counts
 //  and text that checks the rules hold everywhere: the cover is never
 //  stretched or cropped, text never overlaps it and keeps the shadow rule's
@@ -13,13 +13,13 @@
 //
 
 #import "TestHarness.h"
-#include "../src/Core/HeroLayout.h"
+#include "album_art/HeroLayout.h"
 
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 
-using namespace albumart_hero;
+using namespace jl::album_art;
 
 namespace {
 

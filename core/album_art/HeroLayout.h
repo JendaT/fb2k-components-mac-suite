@@ -1,6 +1,5 @@
 //
 //  HeroLayout.h
-//  foo_jl_album_art_mac
 //
 //  Geometry of the Hero view, from a sidebar panel to a full page. Pure: the
 //  view's size, the image's aspect and what text there is go in; every rect,
@@ -65,15 +64,17 @@
 //
 //  The cover is never stretched (its aspect is the image's within 0.5 pt) and
 //  never cropped (it lies inside the bounds less the margins).
-//  Pure C++17. Tested by Tests/HeroLayoutTests.mm.
+//  Tested by tests/HeroLayoutTests.cpp.
 //
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <algorithm>
 #include <cmath>
 
-namespace albumart_hero {
+JL_COMPONENT_BEGIN(album_art)
 
 enum class HeroMode { Tiny, Row, Stacked, SideBySide };
 enum class HeroClass { Small, Medium, Large };
@@ -448,4 +449,4 @@ inline HeroLayout heroLayout(const HeroLayoutInput& in) {
     return L;
 }
 
-}  // namespace albumart_hero
+JL_COMPONENT_END

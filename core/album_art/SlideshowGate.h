@@ -1,6 +1,5 @@
 //
 //  SlideshowGate.h
-//  foo_jl_album_art_mac
 //
 //  When the Hero view's slideshow timer may run. Every input must allow it:
 //  - enabled: the Slideshow setting is on;
@@ -14,14 +13,16 @@
 //  The view re-evaluates whenever one of them changes, starts the timer with
 //  the full interval when the gate opens, and stops it when it closes.
 //
-//  Pure C++17. Tested by Tests/SlideshowGateTests.mm (the full truth table).
+//  Tested by tests/SlideshowGateTests.cpp (the full truth table).
 //
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 
-namespace albumart_hero {
+JL_COMPONENT_BEGIN(album_art)
 
 struct SlideshowInputs {
     bool enabled = false;
@@ -40,4 +41,4 @@ inline bool slideshowShouldRun(const SlideshowInputs& in) {
            !in.pointerOverCover && in.footerIdle && !in.menuOpen && !in.sheetAttached;
 }
 
-}  // namespace albumart_hero
+JL_COMPONENT_END

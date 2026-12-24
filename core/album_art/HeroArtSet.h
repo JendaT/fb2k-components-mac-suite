@@ -1,6 +1,5 @@
 //
 //  HeroArtSet.h
-//  foo_jl_album_art_mac
 //
 //  The Hero view's images for one track: which one it starts on, how a step
 //  moves, and which decoded images it keeps.
@@ -17,17 +16,19 @@
 //  - One fetch's order (heroFetchInOrder): which image comes first, which one
 //    the palette comes from, and that one broken type never hides the others.
 //
-//  Pure C++17. Tested by Tests/HeroArtSetTests.mm.
+//  Tested by tests/HeroArtSetTests.cpp.
 //
 
 #pragma once
+
+#include "common/Base.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
-namespace albumart_hero {
+JL_COMPONENT_BEGIN(album_art)
 
 inline constexpr int kArtworkFront = 0;
 
@@ -154,4 +155,4 @@ void heroFetchInOrder(int typeCount, int layoutType, int keepType, bool includeO
     }
 }
 
-}  // namespace albumart_hero
+JL_COMPONENT_END

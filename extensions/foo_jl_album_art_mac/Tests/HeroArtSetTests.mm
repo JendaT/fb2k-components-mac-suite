@@ -2,7 +2,7 @@
 //  HeroArtSetTests.mm
 //  foo_jl_album_art_mac
 //
-//  The Hero view's image set (Core/HeroArtSet.h): the start index rule (the
+//  The Hero view's image set (album_art/HeroArtSet.h): the start index rule (the
 //  layout's type, else Front, else the first), steps that wrap both ways, the
 //  decoded images kept (current and next), which art set a decode may land
 //  in, and one fetch's order (a broken type is missing and the rest go on, an
@@ -12,13 +12,13 @@
 //
 
 #import "TestHarness.h"
-#include "../src/Core/HeroArtSet.h"
+#include "album_art/HeroArtSet.h"
 
 #include <optional>
 #include <string>
 #include <vector>
 
-using namespace albumart_hero;
+using namespace jl::album_art;
 
 namespace {
 

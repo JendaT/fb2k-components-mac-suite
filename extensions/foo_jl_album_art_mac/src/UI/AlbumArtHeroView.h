@@ -10,14 +10,14 @@
 //  type menu items do the same through the controller. The view takes
 //  keyboard focus only from the keyboard (Tab), never from a click, so a
 //  click leaves the playlist's keys working. A Slideshow timer steps by
-//  itself while the gate in Core/SlideshowGate.h allows it.
+//  itself while the gate in album_art/SlideshowGate.h allows it.
 //
 //  SDK-free (AppKit, QuartzCore and the pure Core headers), so the offscreen
 //  renders build it standalone (Tests/Render). The controller owns the data:
 //  it hands over decoded images, the palette and backdrops, the text and the
 //  page names, and the view tells it about steps, ticks and visibility.
 //
-//  Geometry comes from Core/HeroLayout.h and is set in -layout with implicit
+//  Geometry comes from album_art/HeroLayout.h and is set in -layout with implicit
 //  animations off, so a live resize never animates and never recomputes an
 //  image. Appearance changes swap the base, the backdrop and the text colours
 //  from the palette already made.
@@ -113,7 +113,7 @@ typedef NS_ENUM(NSInteger, AlbumArtHeroTransition) {
 @property (nonatomic) BOOL footerIdle;        // the controller's footer has nothing on screen
 @property (nonatomic) BOOL externalMenuOpen;  // a menu the controller popped up is open
 
-// The gate's answer now (Core/SlideshowGate.h).
+// The gate's answer now (album_art/SlideshowGate.h).
 - (BOOL)slideshowGateOpen;
 // Starts the full interval again (a manual step, a new track).
 - (void)restartSlideshow;

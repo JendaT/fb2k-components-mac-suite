@@ -15,13 +15,13 @@
 
 #import <QuartzCore/QuartzCore.h>
 
-#include "../Core/HeroLayout.h"
-#include "../Core/SlideshowGate.h"
+#include "album_art/HeroLayout.h"
+#include "album_art/SlideshowGate.h"
 
 #include <algorithm>
 #include <cmath>
 
-using namespace albumart_hero;
+using namespace jl::album_art;
 namespace pal = albumart::palette;
 
 static const NSTimeInterval kTrackFade = 0.30;

@@ -2,16 +2,16 @@
 //  SlideshowGateTests.mm
 //  foo_jl_album_art_mac
 //
-//  When the Hero view's slideshow may run (Core/SlideshowGate.h): the full
+//  When the Hero view's slideshow may run (album_art/SlideshowGate.h): the full
 //  truth table of its eight conditions, with image counts 0 to 3. It runs only
 //  when every condition allows it.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 
 #import "TestHarness.h"
-#include "../src/Core/SlideshowGate.h"
+#include "album_art/SlideshowGate.h"
 
-using namespace albumart_hero;
+using namespace jl::album_art;
 
 namespace {
 

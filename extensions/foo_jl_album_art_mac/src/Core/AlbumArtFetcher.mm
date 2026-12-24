@@ -7,7 +7,7 @@
 
 #import "AlbumArtFetcher.h"
 #import "../UI/AlbumArtController.h"
-#include "HeroArtSet.h"
+#include "album_art/HeroArtSet.h"
 
 #include <algorithm>
 #include <string>
@@ -469,7 +469,7 @@ static NSData* queryHeroBytes(const album_art_extractor_instance_v2::ptr& extrac
                     }
                 };
                 auto query = [&](int type) -> NSData* { return queryHeroBytes(extractor, type, abort); };
-                albumart_hero::heroFetchInOrder<NSData*>(static_cast<int>(ArtworkType::Count),
+                jl::album_art::heroFetchInOrder<NSData*>(static_cast<int>(ArtworkType::Count),
                                                          static_cast<int>(layoutType), static_cast<int>(keepType),
                                                          includeOthers, has, query, emit);
                 if (checkFailed && lastAvailable.empty() && shouldLogFetchErrors()) {
