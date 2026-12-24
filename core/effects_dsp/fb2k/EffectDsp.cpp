@@ -3,6 +3,7 @@
 #include "effects_dsp/EchoProcessor.h"
 #include "effects_dsp/IIRFilterProcessor.h"
 #include "effects_dsp/PhaserProcessor.h"
+#include "effects_dsp/ReverbProcessor.h"
 #include "effects_dsp/TremoloProcessor.h"
 #include "effects_dsp/VibratoProcessor.h"
 #include "effects_dsp/WahWahProcessor.h"
@@ -16,5 +17,6 @@ template class EffectDsp<WahWahProcessor>;
 template class EffectDsp<PhaserProcessor>;
 template class EffectDsp<ChorusProcessor>;
 template class EffectDsp<VibratoProcessor>;
+template class EffectDsp<ReverbProcessor>;
 
 JL_COMPONENT_END

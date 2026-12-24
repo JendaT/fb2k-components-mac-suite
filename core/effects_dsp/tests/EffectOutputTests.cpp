@@ -5,6 +5,7 @@
 #include "effects_dsp/EchoProcessor.h"
 #include "effects_dsp/IIRFilterProcessor.h"
 #include "effects_dsp/PhaserProcessor.h"
+#include "effects_dsp/ReverbProcessor.h"
 #include "effects_dsp/TremoloProcessor.h"
 #include "effects_dsp/VibratoProcessor.h"
 #include "effects_dsp/WahWahProcessor.h"
@@ -90,3 +91,4 @@ TEST(wahwah) { compare<InPlace<WahWahProcessor>>("wahwah", 1e-6); }
 TEST(phaser) { compare<InPlace<PhaserProcessor>>("phaser", 1e-5); }
 TEST(chorus) { compare<InPlace<ChorusProcessor>>("chorus", 1e-6); }
 TEST(vibrato) { compare<InPlace<VibratoProcessor>>("vibrato", 1e-6); }
+TEST(reverb) { compare<InPlace<ReverbProcessor>>("reverb", 1e-5); }
