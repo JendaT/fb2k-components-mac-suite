@@ -1,6 +1,6 @@
 //
 //  Loudness.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Programme loudness after ITU-R BS.1770 / EBU R128: K-weighting,
 //  momentary (400 ms) and short-term (3 s) loudness, gated integrated

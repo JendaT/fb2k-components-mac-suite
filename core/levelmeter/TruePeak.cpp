@@ -1,6 +1,6 @@
 //
 //  TruePeak.cpp
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 
 #include "levelmeter/TruePeak.h"

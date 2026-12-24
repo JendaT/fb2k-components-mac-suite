@@ -1,6 +1,6 @@
 //
 //  TruePeak.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Inter-sample ("true") peak detection: 4x oversampling with a 48-tap
 //  polyphase interpolator, the structure ITU-R BS.1770 describes. Phase 0

@@ -1,6 +1,6 @@
 //
 //  MeterScaleTests.cpp
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Bar scale mapping and tick placement, VU face geometry.
 //

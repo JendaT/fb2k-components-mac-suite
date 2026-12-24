@@ -1,6 +1,6 @@
 //
 //  Loudness.cpp
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 
 #include "levelmeter/Loudness.h"

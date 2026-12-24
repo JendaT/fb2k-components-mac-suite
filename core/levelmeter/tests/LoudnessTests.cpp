@@ -1,6 +1,6 @@
 //
 //  LoudnessTests.cpp
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  K-weighting against the BS.1770 coefficient table, and the EBU Tech 3341
 //  (loudness) and Tech 3342 (loudness range) minimum-requirement cases.

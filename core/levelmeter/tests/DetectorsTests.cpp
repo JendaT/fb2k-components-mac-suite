@@ -1,6 +1,6 @@
 //
 //  DetectorsTests.cpp
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  RMS window, VU movement and quasi-peak rectifier.
 //

@@ -44,8 +44,8 @@ All scripts are located in the `Scripts/` directory and share `shared/scripts/li
 | Script | Purpose |
 |--------|---------|
 | `build.sh` | Run tests, then build (`--debug`, `--release`, `--clean`, `--regenerate`, `--install`) |
-| `run_tests.sh` | Compile and run the Core unit tests standalone (`--coverage`) |
-| `preview.sh` | Render sample meter panels to PNG without foobar2000 (default output `build/preview/`) |
+| `run_tests.sh` | Compile and run the unit tests of `core/levelmeter` and `Tests/` standalone (`--coverage`) |
+| `preview.sh` | Render sample meter panels to PNG without foobar2000 (default output `build/preview/`); `--check` compares them with the references in `Tests/fixtures/preview` |
 | `install.sh` | Install a pre-built component (`--config Debug`) |
 | `clean.sh` | Remove build artifacts |
 | `generate_xcode_project.rb` | Generate the Xcode project from `src/` |
@@ -74,14 +74,7 @@ See [docs/levelmeter.md](../../docs/levelmeter.md) for the full settings referen
 foo_jl_levelmeter_mac/
 ├── src/
 │   ├── Core/
-│   │   ├── Detectors.h/cpp            # RMS window, VU needle, PPM rectifiers (pure C++)
-│   │   ├── TruePeak.h/cpp             # 4x polyphase true peak detector (pure C++)
-│   │   ├── Loudness.h/cpp             # BS.1770 / R128 loudness, gating, loudness range (pure C++)
-│   │   ├── StereoStats.h              # Correlation and balance (pure C++)
-│   │   ├── MeterEngine.h/cpp          # Runs the detectors, display ballistics, one snapshot per frame (pure C++)
-│   │   ├── MeterScale.h/cpp           # dB-to-position mapping, tick labels, VU face geometry (pure C++)
-│   │   ├── MeterLayout.h/cpp          # Placement of bars, readouts, figures (pure C++)
-│   │   ├── DisplaySettings.h          # Renderer settings and palette (pure C++)
+│   │   ├── CoreNames.h                # The names of core/levelmeter for the Mac code
 │   │   ├── LevelMeterThemes.h         # Colour theme presets (pure C++)
 │   │   └── LevelMeterConfig.h         # Config keys, defaults, configStore accessors and loaders
 │   ├── UI/
@@ -96,13 +89,9 @@ foo_jl_levelmeter_mac/
 │   ├── fb2k_sdk.h                     # SDK configuration
 │   └── Prefix.pch                     # Precompiled header
 ├── Tests/
-│   ├── DetectorsTests.cpp
-│   ├── TruePeakTests.cpp
-│   ├── LoudnessTests.cpp              # Includes the EBU Tech 3341 / 3342 cases
-│   ├── MeterEngineTests.cpp
-│   ├── MeterScaleTests.cpp
-│   ├── MeterLayoutTests.cpp
-│   └── TestHarness.h
+│   ├── LevelMeterConfigTests.cpp      # What each stored setting does
+│   ├── fixtures/                      # Table of the settings, reference pictures
+│   └── stubs/                         # Settings store in memory instead of the SDK
 ├── Tools/
 │   └── MeterPreview.mm                # PNG renderer behind Scripts/preview.sh
 ├── Resources/
@@ -111,10 +100,23 @@ foo_jl_levelmeter_mac/
 └── README.md
 ```
 
+The signal code lies in `core/levelmeter/` at the root of the repository, with its tests in `tests/`:
+
+| File | Contents |
+|------|----------|
+| `Detectors.h/cpp` | RMS window, VU needle, PPM rectifiers |
+| `TruePeak.h/cpp` | 4x polyphase true peak detector |
+| `Loudness.h/cpp` | BS.1770 / R128 loudness, gating, loudness range |
+| `StereoStats.h` | Correlation and balance |
+| `MeterEngine.h/cpp` | Runs the detectors, display ballistics, one snapshot per frame |
+| `MeterScale.h/cpp` | dB-to-position mapping, tick labels, VU face geometry |
+| `MeterLayout.h/cpp` | Placement of bars, readouts, figures |
+| `DisplaySettings.h` | Renderer settings and palette |
+
 ## Technical Details
 
 - Samples come from `visualisation_stream_v2::get_chunk_absolute`; each frame reads the audio played since the previous frame, with a 1 s backlog so loudness misses no audio after a late frame.
-- Everything in `src/Core` except `LevelMeterConfig.h` has no SDK or Cocoa dependency and is unit-tested standalone; the tests gate the build.
+- `core/levelmeter` is plain C++ without SDK or Cocoa and is unit-tested standalone; the tests gate the build.
 - `MeterRenderer` needs only Cocoa, so `Scripts/preview.sh` can draw real meter panels (fed by the real engine) to PNG for design checks.
 - A 60 fps `NSTimer` drives the view; the meter keeps measuring while its window is covered and stops measuring and redrawing once every reading has fallen to rest.
 - An `initquit` service releases all live streams before service teardown; holding a stream through shutdown aborts the app.

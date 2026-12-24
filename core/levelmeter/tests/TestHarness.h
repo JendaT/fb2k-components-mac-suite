@@ -1,6 +1,6 @@
 //
 //  TestHarness.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Shared check macros, counters and pass/fail epilogue for the standalone
 //  Core unit tests.

@@ -1,6 +1,6 @@
 //
 //  TruePeakTests.cpp
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Inter-sample peak detection.
 //

@@ -1,6 +1,6 @@
 //
 //  StereoStats.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Phase correlation and left/right balance from exponentially averaged
 //  channel products. Pure C++, no SDK.

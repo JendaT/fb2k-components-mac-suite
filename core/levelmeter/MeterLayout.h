@@ -1,6 +1,6 @@
 //
 //  MeterLayout.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Places the digital meter's parts in the panel. Top-left origin, points.
 //  Sections drop out in a fixed order when the panel is too small: balance,

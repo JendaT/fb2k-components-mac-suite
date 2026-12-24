@@ -1,6 +1,6 @@
 //
 //  MeterEngineTests.cpp
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Display ballistics, maxima, clip latching and the combined snapshot.
 

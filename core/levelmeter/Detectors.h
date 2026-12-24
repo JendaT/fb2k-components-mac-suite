@@ -1,6 +1,6 @@
 //
 //  Detectors.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Per-sample level detectors: sliding-window RMS, the moving-coil VU
 //  movement and quasi-peak (PPM) rectifiers. Pure C++, no SDK.

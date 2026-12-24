@@ -1,6 +1,6 @@
 //
 //  MeterScale.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Maps levels to positions along a bar and picks the tick marks, and maps
 //  needle readings to angles on the VU face. Pure C++, no SDK.

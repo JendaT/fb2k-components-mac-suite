@@ -1,6 +1,6 @@
 //
 //  DisplaySettings.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Everything the renderer needs besides the readings: style, layout
 //  choices, scale and resolved colours. Pure C++, no SDK, so the renderer

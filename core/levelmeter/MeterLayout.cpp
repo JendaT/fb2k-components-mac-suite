@@ -1,6 +1,6 @@
 //
 //  MeterLayout.cpp
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 
 #include "levelmeter/MeterLayout.h"

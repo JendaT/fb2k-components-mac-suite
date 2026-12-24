@@ -1,6 +1,6 @@
 //
 //  MeterLayoutTests.cpp
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Placement of the digital meter's parts across panel sizes.
 //

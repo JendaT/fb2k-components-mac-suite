@@ -1,6 +1,6 @@
 //
 //  MeterEngine.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Runs every detector over the audio the player sends and turns the
 //  results into one display snapshot per frame: bar ballistics (instant
