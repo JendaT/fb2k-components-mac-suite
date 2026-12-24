@@ -1,16 +1,14 @@
 //
 //  RemoteApiTests.cpp
-//  foo_jl_remote_mac
 //
 
 #include "common/tests/Check.h"
 #include "common/Codec.h"
-#include "../src/Core/RemoteApi.h"
+#include "remote/RemoteApi.h"
 #include <cmath>
 #include <cstdlib>
 
-using namespace remote_api;
-using jl::remote::Request;
+using namespace jl::remote;
 
 static const std::string kToken = "AAECAwQFBgcICQoLDA0ODw";
 
@@ -26,7 +24,7 @@ static Request makeRequest(const std::string& method, const std::string& path,
 }
 
 static Decision decide(const Request& request, const std::string& clientIp) {
-    return remote_api::decide(request, clientIp, kToken);
+    return jl::remote::decide(request, clientIp, kToken);
 }
 
 TEST(routing) {
@@ -104,12 +102,12 @@ TEST(pairingToken) {
     CHECK_EQ(decide(makeRequest("GET", "/", "wrong"), phone).errorStatus, 0);  // page with a wrong token
 
     // No expected token (none stored yet): every API request is refused.
-    CHECK_EQ(remote_api::decide(makeRequest("GET", "/api/state", ""), phone, "").errorStatus, 401);  // empty expected, no header
+    CHECK_EQ(jl::remote::decide(makeRequest("GET", "/api/state", ""), phone, "").errorStatus, 401);  // empty expected, no header
     Request emptyHeader = makeRequest("GET", "/api/state", "");
     emptyHeader.headers[kClientHeader] = "";
-    CHECK_EQ(remote_api::decide(emptyHeader, phone, "").errorStatus, 401);  // empty expected, empty header
-    CHECK_EQ(remote_api::decide(makeRequest("GET", "/api/state"), phone, "").errorStatus, 401);  // empty expected, some token
-    CHECK_EQ(remote_api::decide(makeRequest("GET", "/", ""), phone, "").errorStatus, 0);  // empty expected, page still served
+    CHECK_EQ(jl::remote::decide(emptyHeader, phone, "").errorStatus, 401);  // empty expected, empty header
+    CHECK_EQ(jl::remote::decide(makeRequest("GET", "/api/state"), phone, "").errorStatus, 401);  // empty expected, some token
+    CHECK_EQ(jl::remote::decide(makeRequest("GET", "/", ""), phone, "").errorStatus, 0);  // empty expected, page still served
 }
 
 TEST(constantTimeEquals) {

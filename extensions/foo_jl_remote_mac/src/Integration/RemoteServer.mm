@@ -9,7 +9,7 @@
 #include "PlayerBridge.h"
 #include "remote/HttpRequest.h"
 #include "remote/NetworkPolicy.h"
-#include "../Core/RemoteApi.h"
+#include "remote/RemoteApi.h"
 #include "../Core/RemoteConfig.h"
 
 #import <Network/Network.h>
@@ -103,17 +103,17 @@ void sendAndClose(nw_connection_t connection, const jl::remote::Response& respon
 
 void handleRequest(nw_connection_t connection, const jl::remote::Request& request,
                    const std::string& clientIp, dispatch_queue_t queue, const QueueState& state) {
-    const remote_api::Decision decision = remote_api::decide(request, clientIp, state.token);
+    const jl::remote::Decision decision = jl::remote::decide(request, clientIp, state.token);
     if (decision.errorStatus != 0) {
         sendAndClose(connection, errorResponse(decision.errorStatus));
         return;
     }
-    if (decision.route == remote_api::Route::Index) {
+    if (decision.route == jl::remote::Route::Index) {
         sendAndClose(connection, indexResponse());
         return;
     }
 
-    const remote_api::Route route = decision.route;
+    const jl::remote::Route route = decision.route;
     // Blocks capture C++ references as references: copy the request so the
     // main-thread block does not read the caller's destroyed parse result.
     const jl::remote::Request requestCopy = request;

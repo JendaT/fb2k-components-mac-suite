@@ -10,7 +10,7 @@
 
 #include <cmath>
 
-using remote_api::Route;
+using jl::remote::Route;
 using jl::remote::Request;
 using jl::remote::Response;
 
@@ -87,7 +87,7 @@ struct ItemLocation {
 };
 
 uint64_t keyOf(const metadb_handle_ptr& handle) {
-    return remote_api::itemKey(handle->get_path(), handle->get_subsong_index());
+    return jl::remote::itemKey(handle->get_path(), handle->get_subsong_index());
 }
 
 ItemLocation playingLocation(const playlist_manager::ptr& pm) {
@@ -166,14 +166,14 @@ Response playlistsResponse() {
 }
 
 Response playlistItemsResponse(const Request& request) {
-    const auto q = remote_api::parseItemsQuery(jl::remote::parseQuery(request.query));
+    const auto q = jl::remote::parseItemsQuery(jl::remote::parseQuery(request.query));
     if (!q.valid) return badRequest("playlist_items needs ?playlist=<index>");
 
     auto pm = playlist_manager::get();
     if (q.playlist >= pm->get_playlist_count()) return textError(404, "no such playlist");
 
     const size_t total = pm->playlist_get_item_count(q.playlist);
-    const remote_api::PageRange range = remote_api::pageRange(total, q.offset, q.limit);
+    const jl::remote::PageRange range = jl::remote::pageRange(total, q.offset, q.limit);
     const Scripts& s = scripts();
 
     NSMutableArray* items = [NSMutableArray arrayWithCapacity:range.end - range.begin];
@@ -181,7 +181,7 @@ Response playlistItemsResponse(const Request& request) {
         metadb_handle_ptr handle;
         const bool hasHandle = pm->playlist_get_item_handle(handle, q.playlist, i);
         const double length = hasHandle ? handle->get_length() : 0;
-        const std::string key = hasHandle ? remote_api::formatItemKey(keyOf(handle)) : std::string();
+        const std::string key = hasHandle ? jl::remote::formatItemKey(keyOf(handle)) : std::string();
         [items addObject:@{
             @"title": formatItem(pm, q.playlist, i, s.title),
             @"artist": formatItem(pm, q.playlist, i, s.artist),
@@ -209,7 +209,7 @@ Response playlistItemsResponse(const Request& request) {
 // track at that position is not the one the client saw (its key differs), the
 // answer is 409, never a different track.
 Response playItem(const Request& request) {
-    const auto ref = remote_api::parseItemRef(jl::remote::parseQuery(request.query));
+    const auto ref = jl::remote::parseItemRef(jl::remote::parseQuery(request.query));
     if (!ref.valid) return badRequest("play_item needs ?playlist=<index>&item=<index>&key=<key>");
 
     auto pm = playlist_manager::get();
@@ -247,7 +247,7 @@ Response execute(Route route, const Request& request) {
         case Route::PlayItem:      return playItem(request);
 
         case Route::Volume: {
-            const auto cmd = remote_api::parseVolumeCommand(jl::remote::parseQuery(request.query));
+            const auto cmd = jl::remote::parseVolumeCommand(jl::remote::parseQuery(request.query));
             if (!cmd.valid) return badRequest("volume needs ?db= or ?delta=");
             if (pc->custom_volume_is_active()) {
                 // Device-controlled volume has arbitrary units: steps only.
@@ -255,18 +255,18 @@ Response execute(Route route, const Request& request) {
                 if (cmd.value > 0) pc->volume_up();
                 else if (cmd.value < 0) pc->volume_down();
             } else {
-                pc->set_volume((float)remote_api::resolveVolume(pc->get_volume(), cmd));
+                pc->set_volume((float)jl::remote::resolveVolume(pc->get_volume(), cmd));
             }
             break;
         }
 
         case Route::Seek: {
             double seconds = 0;
-            if (!remote_api::parseSeekPosition(jl::remote::parseQuery(request.query), seconds)) {
+            if (!jl::remote::parseSeekPosition(jl::remote::parseQuery(request.query), seconds)) {
                 return badRequest("seek needs ?position=<seconds>");
             }
             if (pc->is_playing() && pc->playback_can_seek()) {
-                pc->playback_seek(remote_api::clampSeekPosition(seconds, pc->playback_get_length()));
+                pc->playback_seek(jl::remote::clampSeekPosition(seconds, pc->playback_get_length()));
             }
             break;
         }

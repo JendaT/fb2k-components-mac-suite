@@ -1,9 +1,8 @@
 //
 //  RemoteApi.cpp
-//  foo_jl_remote_mac
 //
 
-#include "RemoteApi.h"
+#include "remote/RemoteApi.h"
 #include "remote/NetworkPolicy.h"
 #include "common/Numbers.h"
 
@@ -11,7 +10,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace remote_api {
+JL_COMPONENT_BEGIN(remote)
 
 namespace {
 
@@ -51,10 +50,10 @@ bool isApiPath(const std::string& path) {
 
 } // namespace
 
-Decision decide(const jl::remote::Request& request, const std::string& clientIp,
+Decision decide(const Request& request, const std::string& clientIp,
                 const std::string& expectedToken) {
-    if (!jl::remote::isLocalNetworkAddress(clientIp)) return fail(403);
-    if (!jl::remote::isAllowedHost(request.header("host"))) return fail(403);
+    if (!isLocalNetworkAddress(clientIp)) return fail(403);
+    if (!isAllowedHost(request.header("host"))) return fail(403);
     // Before routing, so a client without the token cannot probe API paths.
     if (isApiPath(request.path)
         && (expectedToken.empty() || !constantTimeEquals(request.header(kClientHeader), expectedToken))) {
@@ -134,7 +133,7 @@ bool parseNumber(const std::string& text, double& out) {
         number.remove_prefix(1);
         if (!number.empty() && number[0] == '-') return false;
     }
-    const auto v = jl::num::parseDouble(number);
+    const auto v = num::parseDouble(number);
     if (!v) return false;
     out = *v;
     return true;
@@ -269,4 +268,4 @@ PageRange pageRange(size_t total, size_t offset, size_t limit) {
     return r;
 }
 
-} // namespace remote_api
+JL_COMPONENT_END

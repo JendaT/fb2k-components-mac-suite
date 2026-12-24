@@ -1,6 +1,5 @@
 //
 //  RemoteApi.h
-//  foo_jl_remote_mac
 //
 //  Request routing, access checks and command argument parsing for the
 //  remote control HTTP API. SDK-free; the Integration layer executes the
@@ -41,6 +40,7 @@
 
 #include "remote/HttpRequest.h"
 
+#include "common/Base.h"
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -48,7 +48,7 @@
 #include <span>
 #include <string>
 
-namespace remote_api {
+JL_COMPONENT_BEGIN(remote)
 
 // Header every /api/ request carries the pairing token in (lower-case for
 // Request::header lookups).
@@ -78,7 +78,7 @@ struct Decision {
 
 // Access checks (client address, Host, pairing token) and routing. An empty
 // expectedToken refuses every /api/ request.
-Decision decide(const jl::remote::Request& request, const std::string& clientIp,
+Decision decide(const Request& request, const std::string& clientIp,
                 const std::string& expectedToken);
 
 // --- Pairing token ---
@@ -89,7 +89,7 @@ constexpr size_t kMaxTokenLength = 64;
 std::string encodeBase64Url(const unsigned char* data, size_t size);
 
 // kTokenBytes from random as base64url: 22 characters. The token is a secret, so random has to be the system's
-// secure source (jl::randomBytes) everywhere but in tests.
+// secure source (randomBytes) everywhere but in tests.
 using RandomFill = std::function<void(std::span<std::uint8_t>)>;
 std::string generateToken(const RandomFill& random);
 
@@ -180,4 +180,4 @@ struct PageRange {
 // The slice of a total-item list a page covers, clipped to the list.
 PageRange pageRange(size_t total, size_t offset, size_t limit);
 
-} // namespace remote_api
+JL_COMPONENT_END
