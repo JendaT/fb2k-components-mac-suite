@@ -499,6 +499,31 @@ int main(int argc, const char **argv) {
         needle.needleLayout = NeedleLayout::Single;
         gallery.add("analog_single_dark", 150, 100, needle, snap);
         gallery.add("analog_too_small", 60, 30, needle, lit);
+
+        // Settings away from their defaults. Each of the four parts is on in
+        // another set of pictures, so that no switch can stand for another.
+        DisplaySettings across = d;
+        across.orientation = Orientation::Horizontal;
+        across.segments = true;
+        across.loudnessTarget = -23.0;   // below M and S
+        across.showCorrelation = across.showBalance = false;
+        gallery.add("digital_forced_horizontal_target_23", 200, 190, across, snap);
+        DisplaySettings upright = d;
+        upright.orientation = Orientation::Vertical;
+        upright.showLoudness = upright.showBalance = false;
+        gallery.add("digital_forced_vertical_correlation", 260, 150, upright, snap);
+        Snapshot between = snap;
+        between.ch[0].peakDb = -3.0f;    // over this LED threshold, under the default one
+        between.ch[1].peakDb = -8.0f;
+        DisplaySettings ppm = d;
+        ppm.style = MeterStyle::Analog;
+        ppm.peakLedDbfs = -6.0;
+        ppm.needleLayout = NeedleLayout::Pair;
+        ppm.needle = NeedleBallistics::PpmBbc;
+        gallery.add("analog_ppm_bbc_led_6", 200, 70, ppm, between);
+        ppm.needleLayout = NeedleLayout::Single;
+        ppm.needle = NeedleBallistics::PpmNordic;
+        gallery.add("analog_ppm_nordic_single", 110, 74, ppm, between);
         return gallery.finish();
     }
 }

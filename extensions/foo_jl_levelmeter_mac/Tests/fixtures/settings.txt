@@ -47,6 +47,8 @@ dark.Loudness=FF4DA3F0
 dark.isDark=1
 colorMode=0
 textSize=10
+resetOnTrack=1
+resetPeaksOnTrack=1
 [keys asked for, with their defaults]
 foo_jl_levelmeter.rms_ms=300
 foo_jl_levelmeter.rms_sine_reads_peak=0
@@ -90,6 +92,8 @@ foo_jl_levelmeter.warn_color_dark=4294946816
 foo_jl_levelmeter.over_color_dark=4294919482
 foo_jl_levelmeter.loudness_color_dark=4283278320
 foo_jl_levelmeter.color_mode=0
+foo_jl_levelmeter.reset_loudness_on_track=1
+foo_jl_levelmeter.reset_peaks_on_track=1
 [one key set]
 style -9223372036854775808..0: nothing
 style 1..9223372036854775807: style=1
@@ -222,8 +226,12 @@ target_lufs -5: loudnessTarget=-5
 target_lufs -2: loudnessTarget=-2
 target_lufs -1: loudnessTarget=-1
 target_lufs 0..9223372036854775807: loudnessTarget=0
-reset_loudness_on_track -9223372036854775808..9223372036854775807: nothing
-reset_peaks_on_track -9223372036854775808..9223372036854775807: nothing
+reset_loudness_on_track -9223372036854775808..-1: nothing
+reset_loudness_on_track 0: resetOnTrack=0
+reset_loudness_on_track 1..9223372036854775807: nothing
+reset_peaks_on_track -9223372036854775808..-1: nothing
+reset_peaks_on_track 0: resetPeaksOnTrack=0
+reset_peaks_on_track 1..9223372036854775807: nothing
 face -9223372036854775808..0: nothing
 face 1: face=1
 face 2..9223372036854775807: face=2

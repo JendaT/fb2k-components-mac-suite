@@ -87,6 +87,9 @@ Fields loaded() {
     }
     add("colorMode", getColorMode());
     add("textSize", getTextSize());
+    // No loader reads these two; the controller and the preferences page ask for them so.
+    add("resetOnTrack", getConfigBool(kKeyResetOnTrack, kDefaultResetOnTrack));
+    add("resetPeaksOnTrack", getConfigBool(kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack));
     return f;
 }
 
