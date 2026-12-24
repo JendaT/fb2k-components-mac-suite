@@ -1,6 +1,7 @@
 // The same silent track runs on the catalog card and in the seekbar guide.
 (() => {
   const hz = 25;
+  const initialTime = 174;
   const tracks = new Map();
 
   // Each 40 ms frame contains four bytes: left peak/RMS, then right peak/RMS.
@@ -9,12 +10,19 @@
       const file = data+'levels.bin';
       const count = dataFiles[file] / 4;
       if (!count) return null;
-      const strip = fetch(file).then(async response => {
+      let strip;
+      const waveform = () => strip ??= fetch(file,{priority:'high'}).then(async response => {
         const levels = new Uint8Array(await response.arrayBuffer());
         if (levels.length !== count*4) throw Error('Missing waveform measurements');
         return renderStrip(levels);
       }).catch(() => null);
-      tracks.set(data, { duration: count / hz, strip, visualizers: createVisualizers(data,count) });
+      const preview = 'previews/' + data;
+      tracks.set(data, {
+        duration: count / hz, waveform,
+        visualizers: createVisualizers(data,count),
+        clip: typeof motionClip !== 'undefined' && createVisualizers(preview,motionClip.duration*hz),
+        preview
+      });
     }
     return tracks.get(data);
   }
@@ -69,7 +77,19 @@
       || [...visible].find(p=>p.kind==='waveform');
     active = target?.state;
     if (!active || document.hidden || !active.playing) return;
+    target.loadFull?.();
     frame = requestAnimationFrame(tick);
+  }
+
+  // Give nearby screenshots first use of the connection. A failed image
+  // must not prevent playback in the other panels.
+  function imagesReady(container) {
+    if (!container) return Promise.resolve();
+    const images = [...container.querySelectorAll('img:not([hidden])')].filter(img => {
+      const box = img.getBoundingClientRect();
+      return box.width && box.bottom > 0 && box.top < innerHeight + 350;
+    });
+    return Promise.allSettled(images.map(img => img.decode()));
   }
 
   document.addEventListener('visibilitychange',sync);
@@ -94,7 +114,7 @@
       const { duration, visualizers } = track;
       const group = player ? (player.matches('shell-demo') ? 'shell' : 'layouts') : kind;
       const key = demo.key + '/' + group;
-      if (!positions.has(key)) positions.set(key,{time:174,duration,playing:!motion.matches});
+      if (!positions.has(key)) positions.set(key,{time:initialTime,duration,playing:!motion.matches});
       const state = this.state = positions.get(key);
       this.innerHTML = `
         <div class="timeline" aria-hidden="true">
@@ -118,11 +138,7 @@
       }
       const button = this.querySelector('button');
       const length = this.querySelector('.length');
-      let width, height, speed, render, loading, strip;
-      if (wave) track.strip.then(result => {
-        strip = result;
-        if (visible.has(this)) this.paint();
-      });
+      let width, height, speed, render, strip;
 
       function drawWave(position) {
         if (!strip) return;
@@ -233,35 +249,70 @@
         ctx.scale(scale,scale);
         if (visible.has(this)) this.paint();
       });
+      // Load just the frames around the starting position for a stationary
+      // card. On hover or keyboard focus switch to the full track in place.
+      const load = async () => {
+        await imagesReady(card?.closest('.grid') || player);
+        if (events.signal.aborted) return;
+        if (wave) {
+          strip = await track.waveform();
+        } else {
+          // The seekbar is the only card that moves without interaction.
+          if (card && [...visible].some(p => p.card && p.kind==='waveform')) {
+            await track.waveform();
+            if (events.signal.aborted) return;
+          }
+          const file = kind==='spectrum' || kind==='spectrogram' ? 'frequencies.webp' : 'stereo.bin';
+          if (card && track.clip && dataFiles[track.preview+file] &&
+              state.time >= initialTime && state.time < motionClip.start + motionClip.duration) {
+            const clip = await track.clip(kind);
+            if (events.signal.aborted) return;
+            const lead = initialTime - motionClip.start;
+            const span = motionClip.duration - lead;
+            render = (ctx,w,h,t) => clip(ctx,w,h,lead + wrap(t-initialTime,span),true);
+            this.loadFull = () => {
+              this.loadFull = null;
+              visualizers(kind).then(fn => { render = fn; }).catch(() => {
+                // Keep the short clip playable if the full data is unavailable.
+              });
+            };
+            if (active===state && state.playing) this.loadFull();
+          } else {
+            render = await visualizers(kind);
+          }
+        }
+        if (!events.signal.aborted && visible.has(this)) this.paint();
+      };
+      const nearby = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting || events.signal.aborted) return;
+        nearby.disconnect();
+        load().catch(() => {
+          if (events.signal.aborted) return;
+          const still = catalog.find(c=>c.id===kind).shots[1]?.[0];
+          if (still) this.innerHTML = `<img class="still" src="img/${still}" alt="Static ${kind} preview">`;
+          this.cleanup();
+          if(!compact && this.closest('#stage')) document.querySelector('#caption').textContent = 'Static preview · Playback data unavailable.';
+        });
+      }, {rootMargin:'350px 0px'});
       const visibility = new IntersectionObserver(([entry]) => {
         if(!this.isConnected)return;
         if(entry.isIntersecting){
           visible.add(this);
           this.updateButton();
-          if(!wave && !loading){
-            loading = visualizers(kind).then(fn=>{
-              render = fn;
-              if(visible.has(this)) this.paint();
-            }).catch(()=>{
-              if (events.signal.aborted) return;
-              // A file-only checkout may not allow fetching the measurements.
-              const still = catalog.find(c=>c.id===kind).shots[1][0];
-              this.innerHTML = `<img class="still" src="img/${still}" alt="Static ${kind} preview">`;
-              this.cleanup();
-              if(!compact && this.closest('#stage')) document.querySelector('#caption').textContent = 'Static preview · Playback data unavailable.';
-            });
-          }
           this.paint();
         } else visible.delete(this);
         sync();
       });
       // The gallery places the seekbar and its controls in different grid
       // rows with display:contents, so the wrapper has no box of its own.
-      visibility.observe(player && wave ? player : this);
+      const target = player && wave ? player : this;
+      nearby.observe(target);
+      visibility.observe(target);
       resize.observe(canvas);
       this.cleanup = () => {
         events.abort();
         resize.disconnect();
+        nearby.disconnect();
         visibility.disconnect();
         visible.delete(this);
         if(hovered===this)hovered=null;

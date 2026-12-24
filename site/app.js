@@ -1,5 +1,7 @@
 const $ = selector => document.querySelector(selector);
 const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
+const home = $('#home');
+const about = $('#about');
 const detail = $('#detail');
 const query = $('.find input');
 const modal = $('dialog');
@@ -32,11 +34,23 @@ function release(c, version = c.version) {
 const stub = c => 'foo_jl_' + (c.asset || c.id);
 const identifier = c => `<span class="stub">${stub(c)}</span>`;
 
-function card(c) {
+// The static build crops the parts hidden by the cards. A plain checkout
+// still works with the original screenshots and no generated thumbnails.
+function catalogImage(file, priority = 'low') {
+  const widths = typeof cardWidths !== 'undefined' && cardWidths[file];
+  const sizes = '(max-width:620px) 83vw, (max-width:920px) 41vw, (max-width:1100px) 28vw, min(27vw, 365px)';
+  const sources = widths ? widths.map(w => `previews/${w}/${file} ${w}w`).join(', ') : '';
+  const src = sources ? `sizes="${sizes}" srcset="${sources}" src="previews/${widths[0]}/${file}"`
+                      : `src="img/${file}"`;
+  const eager = priority==='high' && (!location.hash || location.hash==='#components');
+  return `<img alt="" loading="${eager ? 'eager' : 'lazy'}" decoding="async" fetchpriority="${priority}" ${src}>`;
+}
+
+function card(c, index) {
   const first = c.shots?.[0][0];
   const visual = first === null
     ? `<playback-preview kind="${c.id}" compact aria-hidden="true"></playback-preview>`
-    : first ? `<img alt="" src="img/${first}">`
+    : first ? catalogImage(first, index < 3 ? 'high' : 'auto')
     : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.icon}"/></svg>`;
   return `<a class="card" href="#${c.id}">
     <div class="art ${c.id}">${visual}</div>
@@ -49,7 +63,7 @@ function row(c) {
   return `<a class="row" href="#${c.id}">
     <div class="thumb ${c.id}" aria-hidden="true">
       <svg viewBox="0 0 24 24"><path d="${c.icon}"/></svg>
-      ${shot ? `<img loading="lazy" src="img/${shot}" alt="">` : ''}
+      ${shot ? `<template>${catalogImage(shot)}</template>` : ''}
     </div>
     <div><h3>${c.name}</h3>${identifier(c)}<p>${c.summary}</p></div>
     <span class="version">v${c.version}</span>${icon('arrow')}
@@ -60,7 +74,19 @@ function hasCard(c) {
   return c.featured || (c.shots && !c.guideOnly);
 }
 
+// Native lazy loading may fetch several screens ahead. Only mount the
+// small list thumbnails as the visitor approaches the list.
+const thumbnails = new IntersectionObserver(entries => {
+  for (const {target, isIntersecting} of entries) {
+    if (!isIntersecting || !target.isConnected) continue;
+    thumbnails.unobserve(target);
+    const template = target.querySelector('template');
+    template.replaceWith(template.content);
+  }
+}, {rootMargin:'320px 0px'});
+
 function renderCatalog() {
+  thumbnails.disconnect();
   const text = query.value.toLowerCase().trim();
   const matches = catalog.filter(c => (!filter || filter === c.category) &&
     [c.name, stub(c), c.summary, c.layout, c.id, c.lead, ...c.features.map(([title])=>title), categories[c.category]].join(' ').toLowerCase().includes(text));
@@ -72,6 +98,7 @@ function renderCatalog() {
     ? `<div class="grid">${matches.filter(hasCard).map(card).join('')}</div>
        <div class="rows">${matches.filter(c=>!hasCard(c)).map(row).join('')}</div>`
     : '<div class="empty"><p>No components match this search.</p><button class="button">Clear filters</button></div>';
+  for (const item of document.querySelectorAll('.thumb template')) thumbnails.observe(item.parentNode);
 }
 
 const shortLabels = ['All', 'Visualizers', 'Library', 'Audio'];
@@ -106,7 +133,7 @@ function showShot(c, index) {
     ${tinted ? `<div class="color-toggle" role="group" aria-label="Album colors">
       <span>Album colors</span><button>On</button><button>Off</button>
     </div>` : ''}
-    <button class="zoom" aria-label="Enlarge ${label} screenshot"><img alt=""></button>`
+    <button class="zoom" aria-label="Enlarge ${label} screenshot"><img alt="" fetchpriority="high"></button>`
     : `<playback-preview kind="${c.id}"></playback-preview>`;
   if (file && !shell) {
     $('#stage .zoom').onclick = preview;
@@ -213,7 +240,7 @@ modal.onclick = e => {
 };
 document.addEventListener('keydown', e => {
   if (e.key==='Escape') toggleMenu(false);
-  if (e.key==='/' && detail.hidden && !e.metaKey && !e.ctrlKey && e.target!==query) {
+  if (e.key==='/' && !home.hidden && !e.metaKey && !e.ctrlKey && e.target!==query) {
     e.preventDefault();
     query.focus();
   }
@@ -226,16 +253,31 @@ $('#results').addEventListener('click', event => {
     history.replaceState({ from: link.hash, y: window.scrollY }, '');
   }
 });
+function showAboutLayout() {
+  const shot = demo.scenes + 'listening-room.webp';
+  const image = about.querySelector('img');
+  image.hidden = !images.has(shot);
+  if (!image.hidden) image.src = 'img/' + shot;
+  else image.removeAttribute('src');
+}
+
 function route() {
   const hash = location.hash.slice(1);
   const c = catalog.find(item=>item.id===hash);
   modal.close();
   detail.hidden = !c;
-  $('#home').hidden = !!c;
-  document.title = c ? c.name+' — JL Components' : homeTitle;
+  about.hidden = hash !== 'about';
+  home.hidden = !!c || !about.hidden;
+  if (!home.hidden && !$('#results').hasChildNodes()) renderCatalog();
+  const title = c ? c.name : about.querySelector('h1').textContent;
+  document.title = home.hidden ? title+' — JL Components' : homeTitle;
   if (c) renderDetail(c);
   else detail.replaceChildren();
-  if (!c && history.state?.from) {
+  if (!about.hidden) {
+    showAboutLayout();
+    about.focus({preventScroll:true});
+  }
+  if (!home.hidden && history.state?.from) {
     const link = document.querySelector('#results a[href="'+history.state.from+'"]');
     link?.focus({preventScroll:true});
     window.scrollTo(0,history.state.y);
@@ -264,7 +306,8 @@ for (const button of musicButtons) button.onclick = () => {
   catalog = demoCatalog(demo);
   try { localStorage.setItem(preference, key); } catch { /* Session-only selection. */ }
   markMusic();
-  renderCatalog();
+  if (home.hidden) $('#results').replaceChildren();
+  else renderCatalog();
   const component = catalog.find(c => c.id === id);
   if (component) {
     const next = current && component.shots?.findIndex(([file]) => shotKey(file) === shotKey(current[0]));
@@ -272,10 +315,10 @@ for (const button of musicButtons) button.onclick = () => {
     detail.querySelectorAll('details').forEach((d,i) => d.open = !!expanded[i]);
     if (shell) detail.querySelector('shell-demo')?.restore(shell);
   }
+  if (!about.hidden) showAboutLayout();
   document.dispatchEvent(new Event('musicchange'));
   window.scrollTo(0, y);
 };
 
-renderCatalog();
 window.addEventListener('hashchange',route);
 route();

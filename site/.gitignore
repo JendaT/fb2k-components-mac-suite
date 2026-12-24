@@ -6,3 +6,6 @@ img/spl-rows.webp
 img/spl-grid.webp
 img/spl-grid-open.webp
 img/scenes/
+
+# Generated for the static site only.
+/previews/
