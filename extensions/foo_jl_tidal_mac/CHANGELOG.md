@@ -11,6 +11,7 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Share links**: "Copy Share Link" in the browser's track menu and "Copy TIDAL share link" in the playlist context menu copy https://tidal.com links.
 - **SimPlaylist search**: TIDAL is a source in SimPlaylist's search: counts, tracks, albums and artists as you type; Return shows up to 300 tracks. Needs SimPlaylist 2.1.
 - **Track radio**: SimPlaylist can ask for a TIDAL track's radio: up to 100 tracks like it, the track itself first. Needs SimPlaylist 2.1.
+- **Artist and album of a track**: SimPlaylist can open the TIDAL artist (top tracks) or album of a TIDAL track. Needs SimPlaylist 2.1.
 
 ### Changed
 - **Device-code sign-in**: Labelled "AAC only"; an existing device-code session keeps working, and "Switch to browser sign-in" replaces it once the new one is saved.

@@ -120,8 +120,8 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
                        completion:(JLTidalDataCompletion)completion;
 
 /// Get track metadata
-- (void)getTrackMetadataForTrackID:(NSString *)trackID
-                        completion:(JLTidalDataCompletion)completion;
+- (JLTidalRequestHandle *)getTrackMetadataForTrackID:(NSString *)trackID
+                                          completion:(JLTidalDataCompletion)completion;
 
 /// Tracks like this one, in TIDAL's order, the track itself first. One page:
 /// TIDAL has 100 at most. TrackNotFound when the track has no radio. nil for

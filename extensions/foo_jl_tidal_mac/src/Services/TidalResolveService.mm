@@ -161,6 +161,11 @@ static NSString *trackLocation(NSString *trackID) {
         done(nil, JLTidalError(JLTidalErrorInvalidURL, @"Empty TIDAL id"));
         return;
     }
+    if ((ref.kind == tidal::ts_kind_album || ref.kind == tidal::ts_kind_artist) &&
+        tidal::isOfTrackID(identifier)) {
+        [self fetchKind:ref.kind ofTrack:identifier operation:operation done:done];
+        return;
+    }
     switch (ref.kind) {
         case tidal::ts_kind_track:
             if (tidal::isNumericID(identifier)) {
@@ -191,6 +196,37 @@ static NSString *trackLocation(NSString *trackID) {
             done(nil, JLTidalError(JLTidalErrorUnsupportedURLType, @"TIDAL cannot resolve this kind"));
             return;
     }
+}
+
+// The album or artist of a track: the track's own record names it, then it
+// expands as if the host had asked for that id.
+- (void)fetchKind:(tidal::ts_kind)kind
+          ofTrack:(NSString *)identifier
+        operation:(JLTidalOperationHandle *)operation
+             done:(JLTidalRefDone)done {
+    NSString *trackID = tidal::trackIDOfOfTrackID(identifier);
+    if (!trackID) {
+        done(nil, JLTidalError(JLTidalErrorInvalidURL, @"Not a TIDAL track id"));
+        return;
+    }
+    [operation addChild:[_api getTrackMetadataForTrackID:trackID
+                                              completion:^(NSDictionary *json, NSError *error) {
+        if (error) {
+            done(nil, error);
+            return;
+        }
+        if (operation.isCancelled) {
+            done(nil, JLTidalError(JLTidalErrorCancelled, @"Cancelled"));
+            return;
+        }
+        JLTidalTrack *track = [[JLTidalTrack alloc] initWithDictionary:json];
+        NSString *related = kind == tidal::ts_kind_album ? track.albumID : track.artistID;
+        if (!tidal::isNumericID(related)) {
+            done(nil, JLTidalError(JLTidalErrorInvalidResponse, @"The track names no album or artist"));
+            return;
+        }
+        [self fetchRef:[JLTidalResolveRef refWithKind:kind identifier:related] operation:operation done:done];
+    }]];
 }
 
 // A track's radio, the only mix there is. TIDAL answers 404 for a track that has

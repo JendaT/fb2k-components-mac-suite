@@ -196,6 +196,20 @@ static void testPlainItemLists(void) {
     CHECK_STREQ(playlists[0].playlistUUID, @"pl-1", "playlist uuid");
 }
 
+static void testArtistID(void) {
+    NSMutableDictionary *d = [trackDict(@"1", @"T", nil) mutableCopy];
+    CHECK([Parser tracksFromItems:@[d]][0].artistID == nil, "artist without an id -> nil");
+    NSArray *artists = @[@{@"id": @8, @"name": @"First"}, @{@"id": @9, @"name": @"Second"}];
+    d[@"artists"] = artists;
+    CHECK_STREQ([Parser tracksFromItems:@[d]][0].artistID, @"8", "no id on artist -> the first of artists");
+    d[@"artist"] = @{@"id": @7, @"name": @"Artist"};
+    CHECK_STREQ([Parser tracksFromItems:@[d]][0].artistID, @"7", "artist.id wins, stringified");
+    d[@"artist"] = [NSNull null];
+    CHECK_STREQ([Parser tracksFromItems:@[d]][0].artistID, @"8", "null artist -> the first of artists");
+    d[@"artists"] = @[@{@"id": [NSNull null], @"name": @"First"}];
+    CHECK([Parser tracksFromItems:@[d]][0].artistID == nil, "null ids -> nil");
+}
+
 static void testDisplayTitle(void) {
     NSMutableDictionary *d = [trackDict(@"1", @"Breakfast", nil) mutableCopy];
     CHECK_STREQ([Parser tracksFromItems:@[d]][0].displayTitle, @"Breakfast", "no version -> title alone");
@@ -375,6 +389,7 @@ int main(void) {
         testSessionsResponse();
         testRefreshResponse();
         testPlainItemLists();
+        testArtistID();
         testDisplayTitle();
         testWrappedItemLists();
         testSingleAlbumResponse();

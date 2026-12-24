@@ -280,6 +280,11 @@ static StubReply *resolveResponder(NSURLRequest *r, NSInteger i) {
     if ([path isEqualToString:@"/v1/artists/9/toptracks"]) {
         return [StubReply status:200 json:@{@"items": trackItems(900, 2)}];
     }
+    if ([path isEqualToString:@"/v1/tracks/31"]) {
+        return [StubReply status:200 json:@{@"id": @31, @"artist": @{@"id": @9}, @"album": @{@"id": @77}}];
+    }
+    if ([path isEqualToString:@"/v1/tracks/34"]) return [StubReply status:200 json:@{@"id": @34}];
+    if ([path isEqualToString:@"/v1/tracks/404"]) return [StubReply status:404 json:nil];
     if ([path isEqualToString:@"/v1/tracks/31/radio"]) {
         // The seed first, then ids in no order.
         return [StubReply status:200 json:@{@"items": @[@{@"id": @31}, @{@"id": @905}, @{@"id": @12}, @{@"id": @77}],
@@ -448,6 +453,63 @@ static void testResolveRadio(void) {
     CHECK(slotsBack(), "radio: slots back");
 }
 
+// The album and artist of a track: its record first, then as the plain id.
+static void testResolveOfTrack(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return resolveResponder(r, i); }];
+    SeedLog *seeds = [SeedLog new];
+    JLTidalResolveService *service = makeResolve(makeStubbedAPI(), seeds);
+    Outcome *album = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_album, @"of-track:31")], album);
+    CHECK(waitUntil(5, ^BOOL { return album.calls > 0; }), "album of a track: answered");
+    JLTidalResolveResult *a = album.value;
+    CHECK(album.error == nil && a.locations.count == 103, "album of a track: the whole album (%lu)",
+          (unsigned long)a.locations.count);
+    CHECK_STREQ([StubURLProtocol requests].firstObject.path, @"/v1/tracks/31", "album of a track: the track first");
+    CHECK_EQ([StubURLProtocol requests].count, 3u, "album of a track: the track and two pages");
+    CHECK_EQ(seeds.trackIDs.count, 103u, "album of a track: seeded");
+
+    Outcome *artist = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_artist, @"of-track:31")], artist);
+    CHECK(waitUntil(5, ^BOOL { return artist.calls > 0; }), "artist of a track: answered");
+    JLTidalResolveResult *t = artist.value;
+    CHECK(artist.error == nil && t.locations.count == 2, "artist of a track: the top tracks");
+    CHECK_STREQ(t.locations.firstObject, @"tidal://track/900", "artist of a track: in order");
+
+    struct Row { NSString *identifier; NSInteger code; NSUInteger requests; };
+    const Row rows[] = {
+        {@"of-track:404", JLTidalErrorTrackNotFound, 1},
+        {@"of-track:34", JLTidalErrorInvalidResponse, 1},  // a track that names neither
+        {@"of-track:3x", JLTidalErrorInvalidURL, 0},
+        {@"of-track:", JLTidalErrorInvalidURL, 0},
+    };
+    for (const Row &row : rows) {
+        const NSUInteger before = [StubURLProtocol requests].count;
+        Outcome *bad = [Outcome new];
+        runResolve(service, @[ref(tidal::ts_kind_artist, row.identifier)], bad);
+        CHECK(waitUntil(5, ^BOOL { return bad.calls > 0; }), "%s: answered", row.identifier.UTF8String);
+        CHECK_EQ(bad.error.code, row.code, "%s: error %ld", row.identifier.UTF8String, (long)bad.error.code);
+        CHECK_EQ([StubURLProtocol requests].count - before, row.requests, "%s: requests", row.identifier.UTF8String);
+    }
+
+    // Cancelled during the lookup, then during what follows it.
+    for (NSUInteger hangAt = 0; hangAt < 2; ++hangAt) {
+        [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+            return i == (NSInteger)hangAt ? [StubReply hang] : resolveResponder(r, i);
+        }];
+        Outcome *c = [Outcome new];
+        JLTidalOperationHandle *op = runResolve(service, @[ref(tidal::ts_kind_album, @"of-track:31")], c);
+        CHECK(waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == hangAt + 1; }),
+              "of-track cancel %lu: request sent", (unsigned long)hangAt);
+        [op cancel];
+        CHECK(waitUntil(1, ^BOOL { return c.calls > 0; }), "of-track cancel: answered at once");
+        CHECK_EQ(c.error.code, JLTidalErrorCancelled, "of-track cancel: 901");
+        CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == 1; }), "of-track cancel: aborted");
+        spin(0.2);
+        CHECK(c.calls == 1 && [StubURLProtocol requests].count == hangAt + 1, "of-track cancel: nothing more");
+    }
+    CHECK(slotsBack(), "of-track: slots back");
+}
+
 static void testResolveCancel(void) {
     // Album page 1 answers, page 2 hangs.
     [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
@@ -510,6 +572,7 @@ int main(void) {
         testResolveFailures();
         testResolveQuery();
         testResolveRadio();
+        testResolveOfTrack();
         testResolveCancel();
         testNothingDeliveredWhileQuitting();
         CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "no slot left taken at the end");

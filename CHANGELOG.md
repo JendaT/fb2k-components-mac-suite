@@ -998,6 +998,7 @@ Display P3 colors contributed by @Scannou (#55).
 - **Share links**: "Copy Share Link" in the browser's track menu and "Copy TIDAL share link" in the playlist context menu copy https://tidal.com links.
 - **SimPlaylist search**: TIDAL is a source in SimPlaylist's search: counts, tracks, albums and artists as you type; Return shows up to 300 tracks. Needs SimPlaylist 2.1.
 - **Track radio**: Up to 100 tracks like a TIDAL track, for SimPlaylist 2.1.
+- **Artist and album of a track**: SimPlaylist 2.1 can open a TIDAL track's artist or album on TIDAL.
 
 #### Changed
 - **Device-code sign-in**: Labelled AAC only; an existing session keeps working until you switch.

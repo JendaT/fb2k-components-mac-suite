@@ -21,7 +21,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// What to resolve: a kind and TIDAL's id for it (the query text for
-/// ts_kind_query, tidal::radioID for ts_kind_mix).
+/// ts_kind_query, tidal::radioID for ts_kind_mix; an album or artist also takes
+/// tidal::ofTrackID).
 @interface JLTidalResolveRef : NSObject
 @property (nonatomic, readonly) tidal::ts_kind kind;
 @property (nonatomic, copy, readonly) NSString *identifier;
@@ -58,8 +59,9 @@ static const NSUInteger kTidalResolveQueryMaxTracks = 300;
 /// Track refs pass through; albums fetch every page of their tracks,
 /// playlists every page of theirs, artists their top 50 tracks, a track's
 /// radio up to 100 with the track itself first, queries up to
-/// kTidalResolveQueryMaxTracks across search pages. Fetched tracks are seeded
-/// into the metadata cache before delivery.
+/// kTidalResolveQueryMaxTracks across search pages. The album or artist of a
+/// track is looked up first. Fetched tracks are seeded into the metadata cache
+/// before delivery.
 ///
 /// - Signed out: JLTidalErrorNotAuthenticated, no request.
 /// - Every ref failed: the first failure's error, with the result.

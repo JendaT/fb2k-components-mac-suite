@@ -255,6 +255,11 @@ echo "==> Compiling unit tests (Related)..."
 clang++ "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/RelatedTests.mm" \
     "$PROJECT_DIR/src/Core/TidalRelated.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "$PROJECT_DIR/src/Core/TidalModels.mm" \
+    "$PROJECT_DIR/src/Core/ManifestParser.mm" \
+    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/related_tests"
 

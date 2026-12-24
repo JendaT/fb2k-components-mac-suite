@@ -715,14 +715,14 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
     [self requestWithURL:url method:@"GET" body:nil completion:completion];
 }
 
-- (void)getTrackMetadataForTrackID:(NSString *)trackID
-                        completion:(JLTidalDataCompletion)completion {
+- (JLTidalRequestHandle *)getTrackMetadataForTrackID:(NSString *)trackID
+                                          completion:(JLTidalDataCompletion)completion {
     NSString *urlStr = [NSString stringWithFormat:@"%@%@",
                         kTidalAPIBaseURL,
                         [NSString stringWithFormat:kTidalTrackMetadataEndpoint, trackID]];
 
     NSURL *url = [NSURL URLWithString:urlStr];
-    [self requestWithURL:url method:@"GET" body:nil completion:completion];
+    return [self requestWithURL:url method:@"GET" body:nil completion:completion];
 }
 
 - (JLTidalRequestHandle *)getTrackRadioForTrackID:(NSString *)trackID
