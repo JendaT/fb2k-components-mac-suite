@@ -7,7 +7,8 @@
 
 #include "BeatGridApi.h"
 #include "TrackDecode.h"
-#include "../Core/BeatGridStore.h"
+#include "CoreNamespace.h"
+#include "bpm/BeatGridStore.h"
 #include "../../../../shared/jl_beatgrid_api.h"
 
 #include <pthread.h>
@@ -23,7 +24,7 @@
 #include <thread>
 #include <vector>
 
-namespace bpm {
+namespace bpm JL_HIDDEN {
 
 namespace {
 

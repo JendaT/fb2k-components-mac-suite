@@ -6,14 +6,15 @@
 //
 
 #include "TestHarness.h"
-#include "../src/Core/Dot.h"
-#include "../src/Core/ResampleLowpass.h"
+#include "bpm/Dot.h"
+#include "bpm/ResampleLowpass.h"
 
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <vector>
 
-using namespace bpm;
+using namespace jl::bpm;
 
 namespace {
 
@@ -31,7 +32,7 @@ std::vector<float> runAll(const std::vector<float> &x, size_t chunk, int factor 
 double gainDb(double hz, int factor = 1) {
     const double rate = 22050.0 * factor;
     std::vector<float> x(static_cast<size_t>(rate));
-    for (size_t i = 0; i < x.size(); i++) x[i] = static_cast<float>(std::sin(2 * M_PI * hz * i / rate));
+    for (size_t i = 0; i < x.size(); i++) x[i] = static_cast<float>(std::sin(2 * std::numbers::pi * hz * i / rate));
     const std::vector<float> y = runAll(x, x.size(), factor);
     double in = 0.0, out = 0.0;
     for (size_t i = 5000; i < 17000; i++) {

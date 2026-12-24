@@ -17,12 +17,14 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 constexpr double kMelSampleRate = 22050.0;
 constexpr size_t kMelFFT = 1024;
@@ -54,4 +56,4 @@ private:
     std::unique_ptr<Impl> m;
 };
 
-} // namespace bpm
+JL_COMPONENT_END

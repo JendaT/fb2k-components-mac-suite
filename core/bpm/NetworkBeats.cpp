@@ -3,12 +3,12 @@
 //  foo_jl_bpm_mac
 //
 
-#include "NetworkBeats.h"
+#include "bpm/NetworkBeats.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 std::vector<std::int64_t> networkChunkStarts(std::int64_t frames) {
     std::vector<std::int64_t> starts;
@@ -172,4 +172,4 @@ RawBeats networkBeats(const std::vector<float> &beatLogits, const std::vector<fl
     return raw;
 }
 
-} // namespace bpm
+JL_COMPONENT_END

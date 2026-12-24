@@ -5,7 +5,8 @@
 
 #include "BpmTagWriter.h"
 
-#include "../Core/BpmValue.h"
+#include "CoreNamespace.h"
+#include "bpm/BpmValue.h"
 
 #include <unordered_map>
 

@@ -8,14 +8,14 @@
 //
 
 #include "TestHarness.h"
-#include "../src/Core/TempoEstimator.h"
+#include "bpm/TempoEstimator.h"
 
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
 
-using namespace bpm;
+using namespace jl::bpm;
 
 namespace {
 

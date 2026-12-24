@@ -8,11 +8,11 @@
 //
 
 #include "TestHarness.h"
-#include "../src/Core/BeatGridStore.h"
+#include "bpm/BeatGridStore.h"
 
 #include <cstring>
 
-using namespace bpm;
+using namespace jl::bpm;
 
 namespace {
 

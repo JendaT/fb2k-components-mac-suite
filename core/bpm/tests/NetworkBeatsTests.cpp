@@ -6,15 +6,14 @@
 //  upstream's split_piece and minimal postprocessor (beat_this 1.1.0).
 //
 
-// TEST_DEPS: src/Core/BeatGridAnalyzer.cpp src/Core/TempoEstimator.cpp
 
 #include "TestHarness.h"
-#include "../src/Core/NetworkBeats.h"
+#include "bpm/NetworkBeats.h"
 
 #include <cmath>
 #include <vector>
 
-using namespace bpm;
+using namespace jl::bpm;
 
 namespace {
 

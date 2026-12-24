@@ -21,13 +21,15 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 // Energy per envelope frame in three bands (low, mid, high), for the beat
 // grid's bar and phrase analysis: below kBandLowHz, up to kBandHighHz, above.
@@ -88,4 +90,4 @@ constexpr double kMinimumSeconds = 6.0;
 TempoResult estimateTempo(const std::vector<float> &envelope, double framesPerSecond,
                           const TempoOptions &options = {});
 
-} // namespace bpm
+JL_COMPONENT_END

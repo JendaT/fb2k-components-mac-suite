@@ -10,13 +10,15 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 // A stretch of detected beats that fits one straight grid
 struct GridRegion {
@@ -147,4 +149,4 @@ inline PhraseState classifyPhrase(const BarStat *bars, size_t count, uint8_t sou
     return PhraseState::Locked;
 }
 
-} // namespace bpm
+JL_COMPONENT_END

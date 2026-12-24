@@ -5,9 +5,11 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 // The sum of a[i] * b[i]. Sixteen running sums: a compiler may not reorder a
 // single one, which would leave it unable to use vector instructions.
@@ -26,4 +28,4 @@ inline float dot(const float *a, const float *b, size_t count) {
     return sum;
 }
 
-} // namespace bpm
+JL_COMPONENT_END

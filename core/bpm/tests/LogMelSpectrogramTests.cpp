@@ -3,20 +3,21 @@
 //  foo_jl_bpm_mac
 //
 //  The front end against torchaudio's output for the same signal
-//  (Tests/fixtures/logmel_reference.bin, from
-//  Scripts/beat_this/make_logmel_reference.py), whole and streamed.
+//  (fixtures/logmel_reference.bin, from
+//  extensions/foo_jl_bpm_mac/Scripts/beat_this/make_logmel_reference.py), whole and streamed.
 //
 
 #include "TestHarness.h"
-#include "../src/Core/LogMelSpectrogram.h"
+#include "bpm/LogMelSpectrogram.h"
 
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <string>
+#include <fstream>
+#include <numbers>
 #include <vector>
 
-using namespace bpm;
+using namespace jl::bpm;
 
 namespace {
 
@@ -26,13 +27,13 @@ std::vector<float> testSignal() {
     std::vector<float> x(n);
     for (size_t i = 0; i < n; i++) {
         const double t = static_cast<double>(i) / 22050.0;
-        double v = 0.3 * std::sin(2 * M_PI * 110 * t) * (0.6 + 0.4 * std::sin(2 * M_PI * 2 * t));
-        v += 0.2 * std::sin(2 * M_PI * 440 * t + 0.5);
-        v += 0.1 * std::sin(2 * M_PI * 3000 * t);
-        v += 0.05 * std::sin(2 * M_PI * (200 + 2000 * t) * t);
+        double v = 0.3 * std::sin(2 * std::numbers::pi * 110 * t) * (0.6 + 0.4 * std::sin(2 * std::numbers::pi * 2 * t));
+        v += 0.2 * std::sin(2 * std::numbers::pi * 440 * t + 0.5);
+        v += 0.1 * std::sin(2 * std::numbers::pi * 3000 * t);
+        v += 0.05 * std::sin(2 * std::numbers::pi * (200 + 2000 * t) * t);
         for (int k = 0; k < 5; k++) {
             const double d = static_cast<double>(i) - k * 11025.0;
-            if (d >= 0 && d < 2000) v += 0.8 * std::exp(-d / 50.0) * std::sin(2 * M_PI * 1500 * t);
+            if (d >= 0 && d < 2000) v += 0.8 * std::exp(-d / 50.0) * std::sin(2 * std::numbers::pi * 1500 * t);
         }
         x[i] = static_cast<float>(v);
     }
@@ -40,18 +41,13 @@ std::vector<float> testSignal() {
 }
 
 bool loadReference(std::vector<float> &values, uint32_t &frames, uint32_t &bands) {
-    std::string path = __FILE__;
-    path = path.substr(0, path.find_last_of('/')) + "/fixtures/logmel_reference.bin";
-    FILE *f = fopen(path.c_str(), "rb");
-    if (!f) return false;
+    std::ifstream f(JL_FIXTURES "/logmel_reference.bin", std::ios::binary);
     uint32_t shape[2] = {};
-    const bool ok = fread(shape, sizeof shape, 1, f) == 1;
+    if (!f.read(reinterpret_cast<char *>(shape), sizeof shape)) return false;
     frames = shape[0];
     bands = shape[1];
     values.resize(static_cast<size_t>(frames) * bands);
-    const bool data = ok && fread(values.data(), 4, values.size(), f) == values.size();
-    fclose(f);
-    return data;
+    return static_cast<bool>(f.read(reinterpret_cast<char *>(values.data()), static_cast<std::streamsize>(4 * values.size())));
 }
 
 std::vector<float> run(const std::vector<float> &x, size_t chunk) {

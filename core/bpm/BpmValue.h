@@ -7,11 +7,13 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <optional>
 #include <string>
 #include <string_view>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 // Parses a BPM tag: "128", "128.00", "127,5", " 128 ", "128 BPM".
 // Returns nullopt for empty or non-numeric text and for values outside
@@ -39,4 +41,4 @@ enum class Agreement {
 
 Agreement compareBpm(double existing, double estimate);
 
-} // namespace bpm
+JL_COMPONENT_END

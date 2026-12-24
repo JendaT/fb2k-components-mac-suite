@@ -21,13 +21,14 @@
 
 #pragma once
 
-#include "BeatGridAnalyzer.h"
+#include "bpm/BeatGridAnalyzer.h"
+#include "common/Base.h"
 
 #include <cstdint>
 #include <functional>
 #include <vector>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 constexpr double kNetworkFps = 50.0;
 constexpr std::int64_t kNetworkChunk = 1500;
@@ -96,4 +97,4 @@ private:
 // sure the network is of each beat (its probability at the peak)
 RawBeats networkBeats(const std::vector<float> &beatLogits, const std::vector<float> &downbeatLogits);
 
-} // namespace bpm
+JL_COMPONENT_END

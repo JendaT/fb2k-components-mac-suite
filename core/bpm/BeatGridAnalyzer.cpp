@@ -3,7 +3,7 @@
 //  foo_jl_bpm_mac
 //
 
-#include "BeatGridAnalyzer.h"
+#include "bpm/BeatGridAnalyzer.h"
 
 #include <algorithm>
 #include <array>
@@ -11,7 +11,7 @@
 #include <cmath>
 #include <limits>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 namespace {
 
@@ -1047,4 +1047,4 @@ TempoResult networkTempo(const BeatGrid &grid) {
     return result;
 }
 
-} // namespace bpm
+JL_COMPONENT_END

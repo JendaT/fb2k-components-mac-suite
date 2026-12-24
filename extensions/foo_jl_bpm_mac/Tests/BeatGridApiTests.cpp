@@ -7,7 +7,7 @@
 //  numbers, the same state for every phrase.
 //
 
-#include "TestHarness.h"
+#include "bpm/tests/TestHarness.h"
 #include "../src/Integration/BeatGridApi.h"
 
 #include <cstdint>

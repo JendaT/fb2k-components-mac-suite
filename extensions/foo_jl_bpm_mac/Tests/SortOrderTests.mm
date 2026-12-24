@@ -13,7 +13,7 @@
 //  `SortOrderTests --record <file>` writes the file with the orders of today.
 //
 
-#include "TestHarness.h"
+#include "bpm/tests/TestHarness.h"
 
 @interface Row : NSObject
 @property (nonatomic) NSUInteger number;

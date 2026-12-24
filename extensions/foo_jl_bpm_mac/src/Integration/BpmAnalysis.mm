@@ -17,8 +17,9 @@
 #include "BeatGridService.h"
 #include "BpmJob.h"
 #include "TrackDecode.h"
-#include "../Core/BpmValue.h"
-#include "../Core/TempoEstimator.h"
+#include "CoreNamespace.h"
+#include "bpm/BpmValue.h"
+#include "bpm/TempoEstimator.h"
 #include "../../../../shared/jl_tidal_api.h"
 #import "../UI/BpmResultsWindowController.h"
 

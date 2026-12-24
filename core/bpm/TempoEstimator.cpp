@@ -3,9 +3,9 @@
 //  foo_jl_bpm_mac
 //
 
-#include "TempoEstimator.h"
+#include "bpm/TempoEstimator.h"
 
-#include "Dot.h"
+#include "bpm/Dot.h"
 #include "common/RealFft.h"
 
 #include <algorithm>
@@ -13,7 +13,7 @@
 #include <numbers>
 #include <numeric>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 namespace {
 
@@ -334,4 +334,4 @@ TempoResult estimateTempo(const std::vector<float> &envelope, double fps, const 
     return result;
 }
 
-} // namespace bpm
+JL_COMPONENT_END

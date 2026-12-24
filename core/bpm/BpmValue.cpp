@@ -3,7 +3,7 @@
 //  foo_jl_bpm_mac
 //
 
-#include "BpmValue.h"
+#include "bpm/BpmValue.h"
 
 #include "common/Numbers.h"
 
@@ -11,7 +11,7 @@
 #include <cctype>
 #include <cmath>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 namespace {
 
@@ -73,4 +73,4 @@ Agreement compareBpm(double existing, double estimate) {
     return Agreement::Different;
 }
 
-} // namespace bpm
+JL_COMPONENT_END

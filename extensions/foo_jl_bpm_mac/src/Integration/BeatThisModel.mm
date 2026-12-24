@@ -8,8 +8,9 @@
 #include "BeatThisModel.h"
 
 #include "../fb2k_sdk.h"
-#include "../Core/LogMelSpectrogram.h"
-#include "../Core/NetworkBeats.h"
+#include "CoreNamespace.h"
+#include "bpm/LogMelSpectrogram.h"
+#include "bpm/NetworkBeats.h"
 
 #include <algorithm>
 #include <atomic>

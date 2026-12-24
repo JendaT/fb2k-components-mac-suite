@@ -35,14 +35,15 @@
 
 #pragma once
 
-#include "GridTypes.h"
-#include "TempoEstimator.h"
+#include "bpm/GridTypes.h"
+#include "bpm/TempoEstimator.h"
+#include "common/Base.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 // A beat within this of its predicted position matches the grid.
 constexpr double kBeatTolerance = 0.025;
@@ -220,4 +221,4 @@ BarVote barPhaseFromDownbeats(const BeatGrid &grid, const std::vector<double> &d
 
 } // namespace detail
 
-} // namespace bpm
+JL_COMPONENT_END

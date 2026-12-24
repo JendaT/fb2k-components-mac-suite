@@ -1,6 +1,6 @@
 //
 //  ReferenceTests.cpp
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  The analysis from audio to stored grid against recorded results
 //  (fixtures/results.txt): invented tracks at four sample rates, with a cut and
@@ -11,16 +11,13 @@
 //  `ReferenceTests --record <file>` writes the results instead. Only for a
 //  change that is meant to give other ones.
 //
-// TEST_DEPS: src/Core/BeatGridAnalyzer.cpp src/Core/BeatGridStore.cpp src/Core/BpmValue.cpp
-// TEST_DEPS: src/Core/LogMelSpectrogram.cpp src/Core/NetworkBeats.cpp src/Core/ResampleLowpass.cpp src/Core/TempoEstimator.cpp
-//
 
 #include "TestHarness.h"
-#include "../src/Core/BeatGridStore.h"
-#include "../src/Core/BpmValue.h"
-#include "../src/Core/LogMelSpectrogram.h"
-#include "../src/Core/NetworkBeats.h"
-#include "../src/Core/ResampleLowpass.h"
+#include "bpm/BeatGridStore.h"
+#include "bpm/BpmValue.h"
+#include "bpm/LogMelSpectrogram.h"
+#include "bpm/NetworkBeats.h"
+#include "bpm/ResampleLowpass.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,7 +30,7 @@
 #include <string>
 #include <vector>
 
-using namespace bpm;
+using namespace jl::bpm;
 
 namespace {
 
@@ -424,8 +421,7 @@ void testTagTexts() {
 
 int main(int argc, char **argv) {
     const bool record = argc == 3 && std::strcmp(argv[1], "--record") == 0;
-    std::string path = __FILE__;
-    path = record ? argv[2] : path.substr(0, path.find_last_of('/')) + "/fixtures/results.txt";
+    const std::string path = record ? argv[2] : JL_FIXTURES "/results.txt";
     if (!reference.open(path, record)) {
         printf("TESTS FAILED: can't open %s\n", path.c_str());
         return 1;

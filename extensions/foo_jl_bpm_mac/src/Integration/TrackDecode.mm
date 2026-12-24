@@ -7,9 +7,10 @@
 
 #include "BeatThisModel.h"
 #include "MonoResampler.h"
-#include "../Core/BpmValue.h"
-#include "../Core/LogMelSpectrogram.h"
-#include "../Core/NetworkBeats.h"
+#include "CoreNamespace.h"
+#include "bpm/BpmValue.h"
+#include "bpm/LogMelSpectrogram.h"
+#include "bpm/NetworkBeats.h"
 #include "../../../../shared/jl_tidal_api.h"
 
 #include <helpers/input_helpers.h>
@@ -18,7 +19,7 @@
 #include <chrono>
 #include <memory>
 
-namespace bpm {
+namespace bpm JL_HIDDEN {
 
 namespace {
 

@@ -19,10 +19,12 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <vector>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 class ResampleLowpass {
 public:
@@ -47,4 +49,4 @@ private:
     size_t produced_ = 0;
 };
 
-} // namespace bpm
+JL_COMPONENT_END

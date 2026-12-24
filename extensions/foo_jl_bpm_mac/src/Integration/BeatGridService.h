@@ -10,9 +10,10 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
-#include "../Core/BeatGridAnalyzer.h"
+#include "CoreNamespace.h"
+#include "bpm/BeatGridAnalyzer.h"
 
-namespace bpm {
+namespace bpm JL_HIDDEN {
 
 // Stores a grid from an analysis that decoded the track anyway ("Analyze
 // BPM"), logs it and tells the consumers. Any thread.

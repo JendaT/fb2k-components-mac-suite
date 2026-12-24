@@ -6,9 +6,9 @@
 //
 
 #include "TestHarness.h"
-#include "../src/Core/BpmValue.h"
+#include "bpm/BpmValue.h"
 
-using namespace bpm;
+using namespace jl::bpm;
 
 namespace {
 

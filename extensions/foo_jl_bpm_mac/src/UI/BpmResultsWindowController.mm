@@ -5,8 +5,8 @@
 
 #import "BpmResultsWindowController.h"
 
-#include "../Core/BpmValue.h"
-#include "../Core/TempoEstimator.h"
+#include "bpm/BpmValue.h"
+#include "bpm/TempoEstimator.h"
 #include "../Integration/BpmJob.h"
 #include "../Integration/BpmTagWriter.h"
 

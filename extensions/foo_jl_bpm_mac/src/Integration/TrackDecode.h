@@ -11,13 +11,14 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
-#include "../Core/BeatGridAnalyzer.h"
+#include "CoreNamespace.h"
+#include "bpm/BeatGridAnalyzer.h"
 
 #include <atomic>
 #include <string>
 #include <vector>
 
-namespace bpm {
+namespace bpm JL_HIDDEN {
 
 struct DecodedTrack {
     std::vector<float> envelope;

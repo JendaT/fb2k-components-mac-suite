@@ -3,7 +3,7 @@
 //  foo_jl_bpm_mac
 //
 
-#include "LogMelSpectrogram.h"
+#include "bpm/LogMelSpectrogram.h"
 
 #include "common/RealFft.h"
 
@@ -13,7 +13,7 @@
 #include <numbers>
 #include <numeric>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 namespace {
 
@@ -162,4 +162,4 @@ std::vector<float> LogMelSpectrogram::take() {
 
 uint64_t LogMelSpectrogram::framesProduced() const { return m->nextFrame; }
 
-} // namespace bpm
+JL_COMPONENT_END

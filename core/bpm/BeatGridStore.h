@@ -13,14 +13,15 @@
 
 #pragma once
 
-#include "BeatGridAnalyzer.h"
-#include "GridTypes.h"
+#include "bpm/BeatGridAnalyzer.h"
+#include "bpm/GridTypes.h"
+#include "common/Base.h"
 
 #include <cstdint>
 #include <optional>
 #include <vector>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 // 2: bars start on the bar phase (stage 6). 3: bar statistics from the
 // onsets at the grid beats, phases from clustered section changes, off-beat
@@ -56,4 +57,4 @@ bool sectionsOf(const StoredGrid &grid, std::vector<SectionRecord> &sections, st
 // Share of bars that are Locked on their own, for the console line
 double lockedShare(const std::vector<BarStat> &bars, uint8_t source);
 
-} // namespace bpm
+JL_COMPONENT_END

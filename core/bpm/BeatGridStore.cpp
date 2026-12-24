@@ -3,12 +3,12 @@
 //  foo_jl_bpm_mac
 //
 
-#include "BeatGridStore.h"
+#include "bpm/BeatGridStore.h"
 
 #include <cmath>
 #include <cstring>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 namespace {
 
@@ -207,4 +207,4 @@ double lockedShare(const std::vector<BarStat> &bars, uint8_t source) {
     return static_cast<double>(locked) / static_cast<double>(bars.size());
 }
 
-} // namespace bpm
+JL_COMPONENT_END

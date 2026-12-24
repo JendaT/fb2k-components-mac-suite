@@ -7,8 +7,9 @@
 
 #include "MonoResampler.h"
 
-#include "../Core/LogMelSpectrogram.h"
-#include "../Core/ResampleLowpass.h"
+#include "CoreNamespace.h"
+#include "bpm/LogMelSpectrogram.h"
+#include "bpm/ResampleLowpass.h"
 
 #include <algorithm>
 #include <cmath>

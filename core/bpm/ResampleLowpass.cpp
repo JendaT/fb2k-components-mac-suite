@@ -3,15 +3,15 @@
 //  foo_jl_bpm_mac
 //
 
-#include "ResampleLowpass.h"
+#include "bpm/ResampleLowpass.h"
 
-#include "Dot.h"
+#include "bpm/Dot.h"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 namespace {
 
@@ -92,4 +92,4 @@ void ResampleLowpass::finish(std::vector<float> &out) {
     filter(out);
 }
 
-} // namespace bpm
+JL_COMPONENT_END

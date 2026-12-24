@@ -7,13 +7,11 @@
 //  the constant-region and BPM-snapping stages on hand-made beat lists.
 //  These check the mechanics; accuracy on real music is the library pass.
 //
-// TEST_DEPS: src/Core/TempoEstimator.cpp
-//
 // Also the network path (analyseNetworkBeatGrid) on hand-made network beats.
 //
 
 #include "TestHarness.h"
-#include "../src/Core/BeatGridAnalyzer.h"
+#include "bpm/BeatGridAnalyzer.h"
 
 #include <chrono>
 #include <cmath>
@@ -22,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-using namespace bpm;
+using namespace jl::bpm;
 
 namespace {
 
