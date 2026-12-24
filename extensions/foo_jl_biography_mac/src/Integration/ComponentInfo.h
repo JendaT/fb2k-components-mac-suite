@@ -14,6 +14,6 @@
 #define JL_LAYOUT_ALIASES "Artist Biography", "Biography", "artist_biography", \
     "foo_jl_biography", "jl_biography"
 #define JL_LAYOUT_PARAMETERS ""
-#define JL_PREFERENCES_PATH "none"
+#define JL_PREFERENCES_PATH "Display > Biography"
 
 #include "../../../../shared/component_info.h"
