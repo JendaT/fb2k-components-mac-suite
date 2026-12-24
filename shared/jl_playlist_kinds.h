@@ -17,7 +17,7 @@
 //    GUID   8-4-4-4-12 hex digits, no braces, nothing around them. Written upper case (pfc::print_guid's form); read in
 //           either case and given out upper case.
 //    kind   "family:detail": exactly one colon, each side one or more of a-z, 0-9, '-' and '_'. Defined kinds:
-//           linked:traktor, linked:tidal.
+//           linked:traktor, linked:tidal, radio:tidal.
 //    Exactly one space between the two, nothing before the GUID or after the kind.
 //
 //  How parse reads:
@@ -33,7 +33,7 @@
 //    - Every well-formed kind is kept, whatever its family. A reader ignores the families it doesn't know and counts an
 //      unknown detail in a known family as that family (family()); a writer keeps the other families' marks.
 //
-//  How a writer writes: each family has one writer (plorg for linked). It builds its whole set and writes
+//  How a writer writes: each family has one writer (plorg for linked, SimPlaylist for radio). It builds its whole set and writes
 //  replaceFamily(current text, its family, its set), and only when that differs from the current text. The result is
 //  format's: the other families' marks kept, the family's replaced, comments and malformed lines not carried over. For
 //  text that is already format's, the same set gives the same text, so a writer whose set didn't change writes nothing.
@@ -78,6 +78,9 @@ inline constexpr const char *kKindsKey = "jl.playlist.kinds";  // configStore st
 inline constexpr const char *kLinkedFamily = "linked";              // a playlist linked to another library
 inline constexpr const char *kKindLinkedTraktor = "linked:traktor";  // ... to a Traktor playlist (plorg)
 inline constexpr const char *kKindLinkedTidal = "linked:tidal";      // ... to a TIDAL playlist (plorg, later)
+
+inline constexpr const char *kRadioFamily = "radio";                // a radio saved from the Browser
+inline constexpr const char *kKindRadioTidal = "radio:tidal";        // ... of a TIDAL track (SimPlaylist)
 
 inline constexpr int kPlaylistKindsVersion = 1;
 
