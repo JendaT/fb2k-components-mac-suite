@@ -2,15 +2,14 @@
 //  ArtPaletteTests.mm
 //  foo_simplaylist_mac
 //
-//  The port of Album Art's Tests/ArtPaletteTests.mm (foo_jl_album_art_mac) for SimPlaylist's copy of
-//  Core/ArtPalette.h (P13 S1, D398): synthetic images drawn in code (solid colours, two-colour splits, greys,
-//  near-black and near-white, small colour areas, borders, transparency, straight against premultiplied input, a 1x1,
-//  wide and large images that are box-averaged, a null image), then the colour maths, the scheme constants, both
-//  contrast rules across a sweep of inputs, determinism and the drift table.
+//  Covers' colours (core/common/ArtPalette.h, and Core/ArtPalette.h, which draws a CGImage for it): synthetic images
+//  drawn in code (solid colours, two-colour splits, greys, near-black and near-white, small colour areas, borders,
+//  transparency, straight against premultiplied input, a 1x1, wide and large images that are box-averaged, a null
+//  image), then the colour maths, the scheme constants, both contrast rules across a sweep of inputs, determinism and
+//  the drift table, whose rows were recorded from Album Art's own unit (P13 S1, D398).
 //
-//  Everything below the shim is Album Art's file as it is, but for the namespace, so a difference between the two tests
-//  is a difference between the copies. The drift table is pasted unchanged: if a row fails here, the two headers no
-//  longer agree. The shim maps Album Art's harness (CHECK_TRUE, TEST_CONTEXT, test_summary) onto this one's.
+//  The shim maps Album Art's harness (CHECK_TRUE, TEST_CONTEXT, test_summary), which this test was written for, onto
+//  this one's.
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
@@ -40,25 +39,25 @@ namespace {
 
 uint8_t byteOf(double c) { return static_cast<uint8_t>(std::lround(std::min(1.0, std::max(0.0, c)) * 255.0)); }
 
-RGB rgb8(int r, int g, int b) { return RGB{r / 255.0, g / 255.0, b / 255.0}; }
+Rgba rgb8(int r, int g, int b) { return Rgba{r / 255.0, g / 255.0, b / 255.0}; }
 
 // Straight RGBA8, rows packed.
 struct Pixels {
     int width = 0, height = 0;
     std::vector<uint8_t> rgba;
 
-    Pixels(int w, int h, RGB fill, uint8_t alpha = 255) : width(w), height(h), rgba(size_t(w) * h * 4) {
+    Pixels(int w, int h, Rgba fill, uint8_t alpha = 255) : width(w), height(h), rgba(size_t(w) * h * 4) {
         rect(0, 0, w, h, fill, alpha);
     }
     size_t bytesPerRow() const { return size_t(width) * 4; }
-    void set(int x, int y, RGB c, uint8_t alpha = 255) {
+    void set(int x, int y, Rgba c, uint8_t alpha = 255) {
         uint8_t *p = &rgba[(size_t(y) * width + x) * 4];
         p[0] = byteOf(c.r);
         p[1] = byteOf(c.g);
         p[2] = byteOf(c.b);
         p[3] = alpha;
     }
-    void rect(int x0, int y0, int w, int h, RGB c, uint8_t alpha = 255) {
+    void rect(int x0, int y0, int w, int h, Rgba c, uint8_t alpha = 255) {
         for (int y = y0; y < y0 + h; ++y) {
             for (int x = x0; x < x0 + w; ++x) set(x, y, c, alpha);
         }
@@ -107,19 +106,19 @@ Palette fromImage(const Pixels &p, bool premultipliedImage = true) {
 // ---------------------------------------------------------------------------
 // Checks on colours and palettes
 
-double lightnessOf(RGB c) {
+double lightnessOf(Rgba c) {
     double L = 0;
     toOKLCh(c, &L, nullptr, nullptr);
     return L;
 }
 
-double chromaOf(RGB c) {
+double chromaOf(Rgba c) {
     double C = 0;
     toOKLCh(c, nullptr, &C, nullptr);
     return C;
 }
 
-double hueOf(RGB c) {
+double hueOf(Rgba c) {
     double h = 0;
     toOKLCh(c, nullptr, nullptr, &h);
     return h;
@@ -132,15 +131,15 @@ double hueDistance(double a, double b) {
 
 bool near(double a, double b, double tolerance) { return std::fabs(a - b) <= tolerance; }
 
-bool nearRGB(RGB a, RGB b, double tolerance) {
+bool nearRGB(Rgba a, Rgba b, double tolerance) {
     return near(a.r, b.r, tolerance) && near(a.g, b.g, tolerance) && near(a.b, b.b, tolerance);
 }
 
-bool sameRGB(RGB a, RGB b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
+bool sameRGB(Rgba a, Rgba b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
 
-bool isGrey(RGB c) { return near(c.r, c.g, 1e-6) && near(c.g, c.b, 1e-6); }
+bool isGrey(Rgba c) { return near(c.r, c.g, 1e-6) && near(c.g, c.b, 1e-6); }
 
-bool inUnit(RGB c) { return c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 && c.b >= 0 && c.b <= 1; }
+bool inUnit(Rgba c) { return c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 && c.b >= 0 && c.b <= 1; }
 
 bool sameScheme(const Scheme &a, const Scheme &b) {
     return sameRGB(a.base, b.base) && sameRGB(a.text, b.text) && sameRGB(a.secondaryText, b.secondaryText) &&
@@ -206,18 +205,18 @@ void checkNeutral(const Palette &p, const char *what) {
 
 void testColourMath() {
     TEST_CONTEXT("colour maths");
-    const RGB black{0, 0, 0}, white{1, 1, 1};
-    CHECK_TRUE(near(relativeLuminance(white), 1.0, 1e-12), "white luminance 1");
-    CHECK_TRUE(relativeLuminance(black) == 0.0, "black luminance 0");
-    CHECK_TRUE(near(relativeLuminance(RGB{0.5, 0.5, 0.5}), 0.21404, 1e-4), "mid grey luminance (sRGB curve)");
-    CHECK_TRUE(near(relativeLuminance(RGB{1, 0, 0}), 0.2126, 1e-12), "red luminance is its weight");
-    CHECK_TRUE(near(contrastRatio(black, white), 21.0, 1e-9), "black on white 21:1");
-    CHECK_TRUE(contrastRatio(white, black) == contrastRatio(black, white), "contrast either order");
-    CHECK_TRUE(contrastRatio(RGB{0.3, 0.6, 0.2}, RGB{0.3, 0.6, 0.2}) == 1.0, "a colour on itself 1:1");
+    const Rgba black{0, 0, 0}, white{1, 1, 1};
+    CHECK_TRUE(near(jl::luminance(white), 1.0, 1e-12), "white luminance 1");
+    CHECK_TRUE(jl::luminance(black) == 0.0, "black luminance 0");
+    CHECK_TRUE(near(jl::luminance(Rgba{0.5, 0.5, 0.5}), 0.21404, 1e-4), "mid grey luminance (sRGB curve)");
+    CHECK_TRUE(near(jl::luminance(Rgba{1, 0, 0}), 0.2126, 1e-12), "red luminance is its weight");
+    CHECK_TRUE(near(jl::contrast(black, white), 21.0, 1e-9), "black on white 21:1");
+    CHECK_TRUE(jl::contrast(white, black) == jl::contrast(black, white), "contrast either order");
+    CHECK_TRUE(jl::contrast(Rgba{0.3, 0.6, 0.2}, Rgba{0.3, 0.6, 0.2}) == 1.0, "a colour on itself 1:1");
 
     CHECK_TRUE(sameRGB(over(white, 1.0, black), white), "over at 1 is the top");
     CHECK_TRUE(sameRGB(over(white, 0.0, black), black), "over at 0 is the bottom");
-    CHECK_TRUE(nearRGB(over(white, 0.25, black), RGB{0.25, 0.25, 0.25}, 1e-12), "over mixes sRGB components");
+    CHECK_TRUE(nearRGB(over(white, 0.25, black), Rgba{0.25, 0.25, 0.25}, 1e-12), "over mixes sRGB components");
     CHECK_TRUE(sameRGB(over(white, 1.5, black), white) && sameRGB(over(white, -1, black), black), "over clamps alpha");
 
     double L = 0, C = 0, h = 0;
@@ -225,16 +224,16 @@ void testColourMath() {
     CHECK_TRUE(near(L, 1.0, 1e-6) && C < 1e-6, "white is L 1, C 0");
     toOKLCh(black, &L, &C, &h);
     CHECK_TRUE(near(L, 0.0, 1e-9) && C < 1e-9, "black is L 0, C 0");
-    toOKLCh(RGB{1, 0, 0}, &L, &C, &h);
+    toOKLCh(Rgba{1, 0, 0}, &L, &C, &h);
     CHECK_TRUE(near(L, 0.62796, 1e-4) && near(C, 0.25768, 1e-4) && near(h, 29.234, 0.01), "sRGB red in OKLCh");
-    toOKLCh(RGB{0, 0, 1}, &L, &C, &h);
+    toOKLCh(Rgba{0, 0, 1}, &L, &C, &h);
     CHECK_TRUE(near(L, 0.45201, 1e-4) && near(h, 264.05, 0.05), "sRGB blue in OKLCh");
-    toOKLCh(RGB{0.2, 0.7, 0.4}, nullptr, nullptr, nullptr);  // every output may be null
+    toOKLCh(Rgba{0.2, 0.7, 0.4}, nullptr, nullptr, nullptr);  // every output may be null
 
     // In gamut, fromOKLCh inverts toOKLCh
-    const RGB samples[] = {{0.9, 0.1, 0.2}, {0.1, 0.5, 0.5}, {0.25, 0.25, 0.8}, {0.95, 0.9, 0.6}, {0.5, 0.5, 0.5}, {0.02, 0.03, 0.01}};
+    const Rgba samples[] = {{0.9, 0.1, 0.2}, {0.1, 0.5, 0.5}, {0.25, 0.25, 0.8}, {0.95, 0.9, 0.6}, {0.5, 0.5, 0.5}, {0.02, 0.03, 0.01}};
     bool roundTrips = true;
-    for (const RGB &c : samples) {
+    for (const Rgba &c : samples) {
         toOKLCh(c, &L, &C, &h);
         roundTrips = roundTrips && nearRGB(fromOKLCh(L, C, h), c, 1e-6);
     }
@@ -244,7 +243,7 @@ void testColourMath() {
     bool mapped = true;
     for (int hue = 0; hue < 360; hue += 15) {
         for (double l : {0.2, 0.5, 0.8, 0.95}) {
-            const RGB c = fromOKLCh(l, 0.5, hue);
+            const Rgba c = fromOKLCh(l, 0.5, hue);
             double l2 = 0, c2 = 0, h2 = 0;
             toOKLCh(c, &l2, &c2, &h2);
             mapped = mapped && inUnit(c) && near(l2, l, 2e-4) && c2 < 0.5 && hueDistance(h2, hue) < 0.5;
@@ -261,7 +260,7 @@ void testSolidColours() {
     TEST_CONTEXT("solid colours");
     const struct {
         const char *name;
-        RGB colour;
+        Rgba colour;
     } solids[] = {{"red", rgb8(230, 40, 40)}, {"teal", rgb8(0, 128, 128)}, {"dark blue", rgb8(20, 30, 110)},
                   {"pale yellow", rgb8(250, 235, 150)}};
     for (const auto &s : solids) {
@@ -280,16 +279,16 @@ void testSolidColours() {
 
 void testNeutral() {
     TEST_CONTEXT("neutral");
-    Pixels ramp(32, 32, RGB{});
-    for (int x = 0; x < 32; ++x) ramp.rect(x, 0, 1, 32, RGB{x / 31.0, x / 31.0, x / 31.0});
+    Pixels ramp(32, 32, Rgba{});
+    for (int x = 0; x < 32; ++x) ramp.rect(x, 0, 1, 32, Rgba{x / 31.0, x / 31.0, x / 31.0});
     checkNeutral(checked(fromImage(ramp), "grey ramp, image"), "grey ramp, image");
     checkNeutral(checked(fromPixels(ramp), "grey ramp, pixels"), "grey ramp, pixels");
 
     const struct {
         const char *name;
-        RGB colour;
-    } flats[] = {{"black", RGB{0, 0, 0}},
-                 {"white", RGB{1, 1, 1}},
+        Rgba colour;
+    } flats[] = {{"black", Rgba{0, 0, 0}},
+                 {"white", Rgba{1, 1, 1}},
                  {"near-black", rgb8(8, 6, 12)},
                  {"near-white", rgb8(247, 248, 250)},
                  {"mid grey", rgb8(128, 128, 128)}};
@@ -302,7 +301,7 @@ void testNeutral() {
     }
 
     // A faint tint stays neutral, its chroma scaled down to 0.015 at the same hue
-    const RGB beige = rgb8(200, 190, 175);  // C about 0.024, under the chromatic 0.04
+    const Rgba beige = rgb8(200, 190, 175);  // C about 0.024, under the chromatic 0.04
     const Palette p = checked(fromPixels(Pixels(32, 32, beige)), "beige");
     CHECK_TRUE(p.valid && !p.vivid, "beige is neutral");
     CHECK_TRUE(near(chromaOf(p.dominant), 0.015, 1e-4), "beige: dominant chroma scaled to 0.015");
@@ -313,7 +312,7 @@ void testNeutral() {
 
 void testSmallColourAreas() {
     TEST_CONTEXT("small colour areas");
-    const RGB grey = rgb8(128, 128, 128), red = rgb8(220, 30, 30);
+    const Rgba grey = rgb8(128, 128, 128), red = rgb8(220, 30, 30);
 
     // Exact counts on 32x32 pixels: 1024 samples, vivid from 103 chromatic
     Pixels twelve(32, 32, grey);
@@ -340,7 +339,7 @@ void testSmallColourAreas() {
 }
 
 // 60% of the cells in one hue, 40% in another of the same lightness and chroma, spread evenly.
-Pixels checkerboard(int side, int cell, RGB major, RGB minor) {
+Pixels checkerboard(int side, int cell, Rgba major, Rgba minor) {
     Pixels p(side, side, minor);
     for (int cy = 0; cy < side / cell; ++cy) {
         for (int cx = 0; cx < side / cell; ++cx) {
@@ -352,14 +351,14 @@ Pixels checkerboard(int side, int cell, RGB major, RGB minor) {
 
 void testTwoColours() {
     TEST_CONTEXT("two colours");
-    const RGB orange = fromOKLCh(0.65, 0.14, 50), blue = fromOKLCh(0.65, 0.14, 250);
+    const Rgba orange = fromOKLCh(0.65, 0.14, 50), blue = fromOKLCh(0.65, 0.14, 250);
     checkVivid(checked(fromPixels(checkerboard(40, 4, orange, blue)), "60/40, pixels"), 50, "60/40 orange, pixels");
     checkVivid(checked(fromPixels(checkerboard(40, 4, blue, orange)), "40/60, pixels"), 250, "60/40 blue, pixels");
     checkVivid(checked(fromImage(checkerboard(160, 16, orange, blue)), "60/40, image"), 50, "60/40 orange, image");
 
     // A white border: 70% white, 30% blue. White has no hue, so the blue wins
-    const RGB strongBlue = rgb8(40, 90, 220);
-    Pixels framed(100, 100, RGB{1, 1, 1});
+    const Rgba strongBlue = rgb8(40, 90, 220);
+    Pixels framed(100, 100, Rgba{1, 1, 1});
     framed.rect(0, 70, 100, 30, strongBlue);
     checkVivid(checked(fromImage(framed), "white border, image"), hueOf(strongBlue), "70% white, 30% blue, image");
     checkVivid(checked(fromPixels(framed), "white border, pixels"), hueOf(strongBlue), "70% white, 30% blue, pixels");
@@ -375,7 +374,7 @@ void testTwoColours() {
 
 void testTransparency() {
     TEST_CONTEXT("transparency");
-    const RGB red = rgb8(220, 30, 30), blue = rgb8(40, 90, 220);
+    const Rgba red = rgb8(220, 30, 30), blue = rgb8(40, 90, 220);
 
     Pixels half(64, 64, blue);
     half.rect(0, 0, 32, 64, red, 77);  // 30% alpha: dropped
@@ -431,7 +430,7 @@ void testPremultipliedMatchesStraight() {
 void checkInvalid(const Palette &p, const char *what) {
     char label[160];
     snprintf(label, sizeof label, "%s: invalid, not vivid, grey dominant", what);
-    CHECK_TRUE(!p.valid && !p.vivid && sameRGB(p.dominant, RGB{0.5, 0.5, 0.5}), label);
+    CHECK_TRUE(!p.valid && !p.vivid && sameRGB(p.dominant, Rgba{0.5, 0.5, 0.5}), label);
     snprintf(label, sizeof label, "%s: grey schemes, filled", what);
     CHECK_TRUE(schemesGrey(p) && p.dark.washTopAlpha > 0 && p.light.washTopAlpha > 0 &&
                    lightnessOf(p.dark.base) < lightnessOf(p.dark.text) &&
@@ -465,7 +464,7 @@ void testInvalidAndTiny() {
 
 void testLargeImages() {
     TEST_CONTEXT("large images");
-    const RGB orange = fromOKLCh(0.65, 0.14, 50), blue = fromOKLCh(0.65, 0.14, 250);
+    const Rgba orange = fromOKLCh(0.65, 0.14, 50), blue = fromOKLCh(0.65, 0.14, 250);
 
     // 4000x10: blocks of 125x1, 32x10 samples
     Pixels wide(4000, 10, blue);
@@ -480,17 +479,17 @@ void testLargeImages() {
     checkVivid(checked(fromImage(big), "1000x1000 image"), 50, "1000x1000 image");
 
     // Box averaging, not point sampling: 64x64 in alternate red and blue columns averages to purple
-    Pixels stripes(64, 64, RGB{0, 0, 1});
-    for (int x = 0; x < 64; x += 2) stripes.rect(x, 0, 1, 64, RGB{1, 0, 0});
+    Pixels stripes(64, 64, Rgba{0, 0, 1});
+    for (int x = 0; x < 64; x += 2) stripes.rect(x, 0, 1, 64, Rgba{1, 0, 0});
     const Palette p = checked(fromPixels(stripes), "stripes");
-    CHECK_TRUE(p.vivid && nearRGB(p.dominant, RGB{127.5 / 255.0, 0, 127.5 / 255.0}, 1e-6),
+    CHECK_TRUE(p.vivid && nearRGB(p.dominant, Rgba{127.5 / 255.0, 0, 127.5 / 255.0}, 1e-6),
                "64x64 stripes box-average to purple");
 
     // 33 wide: blocks of 2, the last column alone. Its own colour counts as a full sample
-    Pixels odd(33, 32, RGB{0.5, 0.5, 0.5});
-    odd.rect(32, 0, 1, 32, RGB{1, 0, 0});  // 32 of 17 x 32 samples: under 10%
+    Pixels odd(33, 32, Rgba{0.5, 0.5, 0.5});
+    odd.rect(32, 0, 1, 32, Rgba{1, 0, 0});  // 32 of 17 x 32 samples: under 10%
     CHECK_TRUE(!checked(fromPixels(odd), "33 wide").vivid, "a partial last block is one sample, not a weight");
-    odd.rect(30, 0, 3, 32, RGB{1, 0, 0});  // the last two blocks: 64 of 544 = 11.8%
+    odd.rect(30, 0, 3, 32, Rgba{1, 0, 0});  // the last two blocks: 64 of 544 = 11.8%
     CHECK_TRUE(checked(fromPixels(odd), "33 wide, two").vivid, "partial blocks count as samples");
 }
 
@@ -499,7 +498,7 @@ void testDeterminism() {
     Pixels picture(80, 60, rgb8(30, 40, 50));
     for (int y = 0; y < 60; ++y) {
         for (int x = 0; x < 80; ++x) {
-            picture.set(x, y, RGB{x / 79.0, 0.5 + 0.4 * std::sin(x * 0.3) * std::cos(y * 0.2), y / 59.0},
+            picture.set(x, y, Rgba{x / 79.0, 0.5 + 0.4 * std::sin(x * 0.3) * std::cos(y * 0.2), y / 59.0},
                         uint8_t(120 + (x * 7 + y * 3) % 136));
         }
     }
@@ -539,7 +538,7 @@ void testSchemes() {
     // A strongly coloured cover reaches every chroma cap at its own hue, or as much of it as sRGB holds
     // there (at L 0.955 and 0.98 blue holds only about 0.021 and 0.009)
     const double h = hueOf(vivid.dominant);
-    auto atCap = [h](RGB c, double L, double cap) {
+    auto atCap = [h](Rgba c, double L, double cap) {
         return near(chromaOf(c), std::min(cap, chromaOf(fromOKLCh(L, 1.0, h))), 2e-4);
     };
     CHECK_TRUE(atCap(vivid.dark.base, 0.20, 0.04) && atCap(vivid.dark.text, 0.98, 0.01) &&
@@ -552,14 +551,14 @@ void testSchemes() {
     CHECK_TRUE(hueDistance(hueOf(vivid.dark.base), h) < 0.5 && hueDistance(hueOf(vivid.light.wash), h) < 0.5,
                "vivid: schemes at the dominant's hue");
     // Blue's dark wash stops where the wash rule does, under its cap of 0.45; the light one reaches its cap of 0.30
-    CHECK_TRUE(vivid.dark.washTopAlpha == 0.40 && !detail::washReadable(vivid.dark.wash, 0.41, false) &&
+    CHECK_TRUE(vivid.dark.washTopAlpha == 0.40 && !washReadable(vivid.dark.wash, 0.41, false) &&
                    vivid.light.washTopAlpha == 0.30,
                "vivid: dark wash where the rule stops it, light at its cap");
     CHECK_TRUE(grey.dark.washTopAlpha == 0.19 && grey.light.washTopAlpha == 0.15, "neutral: wash halved");
     CHECK_TRUE(schemesGrey(grey), "neutral: grey schemes");
 
     // A weakly coloured cover scales its scheme chroma with the dominant's, the wash's boosted by 1.8
-    const RGB muted = fromOKLCh(0.6, 0.05, 140);
+    const Rgba muted = fromOKLCh(0.6, 0.05, 140);
     const Palette m = checked(fromPixels(Pixels(32, 32, muted)), "muted");
     CHECK_TRUE(m.vivid && near(chromaOf(m.dark.base), 0.35 * chromaOf(m.dominant), 3e-4) &&
                    near(chromaOf(m.light.wash), 1.8 * chromaOf(m.dominant), 3e-4) &&
@@ -572,11 +571,11 @@ void testSchemes() {
 
 struct Lumas {
     std::vector<double> y;
-    void add(RGB c) { y.push_back(relativeLuminance(c)); }
+    void add(Rgba c) { y.push_back(jl::luminance(c)); }
 };
 
-double worstAgainst(RGB text, const std::vector<double> &backgrounds) {
-    const double yt = relativeLuminance(text);
+double worstAgainst(Rgba text, const std::vector<double> &backgrounds) {
+    const double yt = jl::luminance(text);
     double worst = 99;
     for (double yb : backgrounds) worst = std::min(worst, (std::max(yt, yb) + 0.05) / (std::min(yt, yb) + 0.05));
     return worst;
@@ -585,36 +584,36 @@ double worstAgainst(RGB text, const std::vector<double> &backgrounds) {
 // Everything that can sit behind hero text, built from the rule in the header comment with more
 // samples than the header takes: grey, half the cap and the cap at both edges, mixes from every hue.
 std::vector<double> heroBackgroundLumas(const Scheme &s, bool light) {
-    std::vector<RGB> colours;
+    std::vector<Rgba> colours;
     colours.push_back(s.base);
     for (double L : {s.bandLMin, s.bandLMax}) {
         for (int h = 0; h < 360; h += 5) {
             for (double C : {0.0, 0.5 * s.bandChromaMax, s.bandChromaMax}) {
-                const RGB c = fromOKLCh(L, C, h);
+                const Rgba c = fromOKLCh(L, C, h);
                 colours.push_back(c);
                 for (double t : {0.25, 0.5, 0.75}) colours.push_back(over(c, t, s.base));
             }
-            const RGB a = fromOKLCh(L, s.bandChromaMax, h), b = fromOKLCh(L, s.bandChromaMax, h + 180);
+            const Rgba a = fromOKLCh(L, s.bandChromaMax, h), b = fromOKLCh(L, s.bandChromaMax, h + 180);
             for (double t : {0.25, 0.5, 0.75}) colours.push_back(over(a, t, b));
         }
     }
     Lumas lumas;
-    for (const RGB &c : colours) {
+    for (const Rgba &c : colours) {
         lumas.add(c);
-        if (light) lumas.add(over(RGB{0, 0, 0}, kShadowAllowance, c));
+        if (light) lumas.add(over(Rgba{0, 0, 0}, kShadowAllowance, c));
     }
     return lumas.y;
 }
 
 // The wash rule from the header comment, written out again.
 bool washHolds(const Scheme &s, double alpha, bool light) {
-    const RGB ink = light ? RGB{0, 0, 0} : RGB{1, 1, 1};
-    const RGB refs[2] = {light ? rgb8(255, 255, 255) : rgb8(30, 30, 30), light ? rgb8(240, 240, 240) : rgb8(42, 42, 42)};
-    for (const RGB &ref : refs) {
-        const RGB bg = over(s.wash, alpha, ref);
-        if (contrastRatio(over(ink, 0.85, bg), bg) < 7.0) return false;
+    const Rgba ink = light ? Rgba{0, 0, 0} : Rgba{1, 1, 1};
+    const Rgba refs[2] = {light ? rgb8(255, 255, 255) : rgb8(30, 30, 30), light ? rgb8(240, 240, 240) : rgb8(42, 42, 42)};
+    for (const Rgba &ref : refs) {
+        const Rgba bg = over(s.wash, alpha, ref);
+        if (jl::contrast(over(ink, 0.85, bg), bg) < 7.0) return false;
         const double secondaryAlpha = light ? 0.50 : 0.55;
-        if (contrastRatio(over(ink, secondaryAlpha, bg), bg) < 0.85 * contrastRatio(over(ink, secondaryAlpha, ref), ref))
+        if (jl::contrast(over(ink, secondaryAlpha, bg), bg) < 0.85 * jl::contrast(over(ink, secondaryAlpha, ref), ref))
             return false;
     }
     return true;
@@ -687,7 +686,7 @@ std::vector<uint8_t> driftInput(int index, int *width, int *height, bool *premul
         case 2: { *width = 32; *height = 32; return Pixels(32, 32, rgb8(20, 30, 110)).rgba; }
         case 3: { *width = 32; *height = 32; return Pixels(32, 32, rgb8(250, 235, 150)).rgba; }
         case 4: {
-            Pixels ramp(32, 32, RGB{});
+            Pixels ramp(32, 32, Rgba{});
             for (int x = 0; x < 32; ++x) ramp.rect(x, 0, 1, 32, rgb8(x * 8, x * 8, x * 8));
             *width = 32; *height = 32;
             return ramp.rgba;
@@ -703,7 +702,7 @@ std::vector<uint8_t> driftInput(int index, int *width, int *height, bool *premul
             return framed.rgba;
         }
         default: {
-            Pixels gradient(48, 40, RGB{});
+            Pixels gradient(48, 40, Rgba{});
             for (int y = 0; y < 40; ++y) {
                 for (int x = 0; x < 48; ++x) gradient.set(x, y, rgb8(x * 255 / 47, y * 255 / 39, 160), x < 24 && y < 20 ? 60 : 255);
             }
@@ -716,7 +715,7 @@ std::vector<uint8_t> driftInput(int index, int *width, int *height, bool *premul
 const char *const kDriftNames[] = {"red", "teal", "navy", "pale yellow", "grey ramp", "checker 60/40", "white frame", "gradient"};
 
 bool rowMatches(const DriftRow &row, const Palette &p) {
-    auto rgbMatches = [](const double expected[3], RGB c) {
+    auto rgbMatches = [](const double expected[3], Rgba c) {
         return near(c.r, expected[0], 0.0005 + 1e-9) && near(c.g, expected[1], 0.0005 + 1e-9) &&
                near(c.b, expected[2], 0.0005 + 1e-9);
     };
@@ -762,9 +761,9 @@ void testDriftTable() {
 
 // Printed, never asserted: a busy machine can't fail the build.
 void reportCost() {
-    Pixels picture(32, 32, RGB{});
+    Pixels picture(32, 32, Rgba{});
     for (int y = 0; y < 32; ++y) {
-        for (int x = 0; x < 32; ++x) picture.set(x, y, RGB{x / 31.0, y / 31.0, 0.5});
+        for (int x = 0; x < 32; ++x) picture.set(x, y, Rgba{x / 31.0, y / 31.0, 0.5});
     }
     const int rounds = 200;
     auto start = std::chrono::steady_clock::now();

@@ -401,7 +401,7 @@ NSData *flatFile(int side, int opaque, unsigned char r, unsigned char g, unsigne
 
 double hueOf(const WashColor &c) {
     double h = 0;
-    simplaylist::palette::toOKLCh(simplaylist::palette::RGB{c.r, c.g, c.b}, nullptr, nullptr, &h);
+    simplaylist::palette::toOKLCh(simplaylist::palette::Rgba{c.r, c.g, c.b}, nullptr, nullptr, &h);
     return h;
 }
 
@@ -424,7 +424,7 @@ void testAlbumColorsWash() {
     CHECK(washed != nil && washOf(washed, &wash), "wanted: a coloured cover carries a wash");
     CHECK(samePixels(plain, washed), "the same pixels with and without it");
     double redHue = 0;
-    simplaylist::palette::toOKLCh(simplaylist::palette::RGB{220 / 255.0, 30 / 255.0, 30 / 255.0}, nullptr, nullptr, &redHue);
+    simplaylist::palette::toOKLCh(simplaylist::palette::Rgba{220 / 255.0, 30 / 255.0, 30 / 255.0}, nullptr, nullptr, &redHue);
     const double darkDistance = std::fabs(hueOf(wash.dark) - redHue);
     const double lightDistance = std::fabs(hueOf(wash.light) - redHue);
     CHECK(std::min(darkDistance, 360 - darkDistance) < 8 && std::min(lightDistance, 360 - lightDistance) < 8,

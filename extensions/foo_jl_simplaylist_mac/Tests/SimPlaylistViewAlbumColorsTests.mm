@@ -258,11 +258,11 @@ RGBA glowedAt(const WashColor &c, double cx, double cy, double side, double x, d
     return over(c.glow[0].r, c.glow[0].g, c.glow[0].b, c.glowAlpha * mask, floorAt(c, under));
 }
 
-palette::RGB rgbOf(RGBA p) {
-    return palette::RGB{p.r / 255.0, p.g / 255.0, p.b / 255.0};
+palette::Rgba rgbOf(RGBA p) {
+    return palette::Rgba{p.r / 255.0, p.g / 255.0, p.b / 255.0};
 }
 
-double hueOf(palette::RGB c) {
+double hueOf(palette::Rgba c) {
     double h = 0;
     palette::toOKLCh(c, nullptr, nullptr, &h);
     return h;
@@ -475,11 +475,11 @@ void testListBands() {
         CHECK_PIXEL(bitmap.at(kEmptyX, 200), floorAt(red, background), 2, "its bottom");
         CHECK(!sameRGB(bitmap.at(kEmptyX, 100), background, 2), "and not the plain fill");
         // Hue: a mix of the wash with a neutral background keeps the cover's hue, near enough.
-        const double coverHue = hueOf(palette::RGB{220 / 255.0, 40 / 255.0, 40 / 255.0});
+        const double coverHue = hueOf(palette::Rgba{220 / 255.0, 40 / 255.0, 40 / 255.0});
         CHECK(hueDistance(hueOf(rgbOf(bitmap.at(kEmptyX, 3))), coverHue) < 20, "group 0's band at its cover's hue");
         // Group 1's band, teal, from 207.
         CHECK_PIXEL(bitmap.at(kEmptyX, 208), floorAt(teal, background), 2, "group 1's top");
-        const double tealHue = hueOf(palette::RGB{0, 128 / 255.0, 128 / 255.0});
+        const double tealHue = hueOf(palette::Rgba{0, 128 / 255.0, 128 / 255.0});
         CHECK(hueDistance(hueOf(rgbOf(bitmap.at(kEmptyX, 208))), tealHue) < 25, "group 1's band at its own cover's hue");
 
         // The glow around the cover: through the round mask, strongest beside the cover, gone past its radius.
@@ -514,7 +514,7 @@ void testListBands() {
             for (const simplaylist::art::GlowCell &cell : c.glow) {
                 const RGBA strongest = over(cell.r, cell.g, cell.b, c.glowAlpha, floorAt(c, background));
                 const RGBA ink = over(label.r / 255.0, label.g / 255.0, label.b / 255.0, label.a / 255.0, strongest);
-                worst = std::min(worst, palette::contrastRatio(rgbOf(ink), rgbOf(strongest)));
+                worst = std::min(worst, jl::contrast(rgbOf(ink), rgbOf(strongest)));
             }
             char what[96];
             snprintf(what, sizeof what, "%s: a label over its strongest wash and glow at 7:1 or more", kCovers[i].name);

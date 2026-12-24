@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  Album colours (P13 S1, experimental, off by default): the wash an album group is tinted with and the glow around its
-//  cover, taken from its cover by Core/ArtPalette.h, a copy of Album Art's unit (D398).
+//  cover, taken from its cover by core/common/ArtPalette.h (D398).
 //
 //  - The colours are worked out once per decoded cover, off main, in ArtImage.mm's artDecode (washFromImage), and only
 //    while the option is on (washWanted). They ride on the decoded NSImage as an associated object, so they live and die
@@ -78,7 +78,7 @@ struct ArtWash {
 // The cover's quarter-by-quarter blocks: each one's alpha-weighted mean colour, where any of its pixels has alpha.
 struct CoverCells {
     bool has[kGlowCells] = {};
-    palette::RGB mean[kGlowCells];
+    palette::Rgba mean[kGlowCells];
 };
 
 // RGBA8, alpha last, straight or premultiplied, rows bytesPerRow apart, as ArtPalette.h's paletteFromPixels reads them.
@@ -108,7 +108,7 @@ inline CoverCells coverCellsFromPixels(const uint8_t *rgba, int width, int heigh
             const int i = cy * kGlowSide + cx;
             const double d = 255.0 * (double)sa;
             cells.has[i] = true;
-            cells.mean[i] = palette::RGB{std::min(1.0, sr / d), std::min(1.0, sg / d), std::min(1.0, sb / d)};
+            cells.mean[i] = palette::Rgba{std::min(1.0, sr / d), std::min(1.0, sg / d), std::min(1.0, sb / d)};
         }
     }
     return cells;
@@ -117,19 +117,19 @@ inline CoverCells coverCellsFromPixels(const uint8_t *rgba, int width, int heigh
 // The glow rule (the header comment): cell at glowAlpha over wash at floorAlpha over the scheme's references passes
 // ArtPalette.h's wash contrast rule (washReadable: labels at 7:1, secondary labels at 85% of their plain contrast). Both
 // layers SourceOver make one colour at 1 - (1 - glowAlpha) x (1 - floorAlpha), which is what the rule is asked about.
-inline bool glowReadable(palette::RGB wash, double floorAlpha, palette::RGB cell, double glowAlpha, bool light) {
-    const double f = palette::detail::clamp01(floorAlpha), g = palette::detail::clamp01(glowAlpha);
+inline bool glowReadable(palette::Rgba wash, double floorAlpha, palette::Rgba cell, double glowAlpha, bool light) {
+    const double f = palette::clamp01(floorAlpha), g = palette::clamp01(glowAlpha);
     const double alpha = 1 - (1 - g) * (1 - f);
-    if (!(alpha > 0)) return palette::detail::washReadable(wash, 0, light);
+    if (!(alpha > 0)) return palette::washReadable(wash, 0, light);
     const double w = (1 - g) * f;
-    const palette::RGB both{(g * cell.r + w * wash.r) / alpha, (g * cell.g + w * wash.g) / alpha,
+    const palette::Rgba both{(g * cell.r + w * wash.r) / alpha, (g * cell.g + w * wash.g) / alpha,
                             (g * cell.b + w * wash.b) / alpha};
-    return palette::detail::washReadable(both, alpha, light);
+    return palette::washReadable(both, alpha, light);
 }
 
 // A scheme's glowAlpha for its cells (the header comment): from 1 - (1 - top) / (1 - floor), down by 0.01 until every
 // cell passes glowReadable; 0 if no step above 0 does, or with no wash.
-inline double glowAlphaFor(const palette::Scheme &s, const palette::RGB cells[kGlowCells], bool light) {
+inline double glowAlphaFor(const palette::Scheme &s, const palette::Rgba cells[kGlowCells], bool light) {
     const double top = s.washTopAlpha, floor = s.washFloorAlpha;
     if (!(top > floor) || !(floor < 1)) return 0;
     const double start = 1 - (1 - top) / (1 - floor);
@@ -150,16 +150,16 @@ inline const char kGlowImageDark = 0;
 inline const char kGlowImageLight = 0;
 
 // One cell's glow colour in a scheme (the header comment).
-inline palette::RGB glowCellColour(const CoverCells &cells, int i, const palette::Scheme &s,
-                                   const palette::detail::SchemeSpec &spec) {
+inline palette::Rgba glowCellColour(const CoverCells &cells, int i, const palette::Scheme &s,
+                                   const palette::SchemeSpec &spec) {
     if (!cells.has[i]) return s.wash;
     double C = 0, h = 0;
     palette::toOKLCh(cells.mean[i], nullptr, &C, &h);
     if (C < kGlowMinChroma) return s.wash;
-    return palette::fromOKLCh(spec.washL, std::min(palette::detail::kWashChromaBoost * C, spec.washCap), h);
+    return palette::fromOKLCh(spec.washL, std::min(palette::kWashChromaBoost * C, spec.washCap), h);
 }
 
-inline WashColor washColorOf(palette::Scheme s, const CoverCells &cells, const palette::detail::SchemeSpec &spec) {
+inline WashColor washColorOf(palette::Scheme s, const CoverCells &cells, const palette::SchemeSpec &spec) {
     // Reserve most of the color for the vicinity of the sleeve. Scale down
     // the palette's contrast-tested limits before deriving the residual glow.
     s.washTopAlpha *= 0.72;
@@ -170,7 +170,7 @@ inline WashColor washColorOf(palette::Scheme s, const CoverCells &cells, const p
     c.b = (CGFloat)s.wash.b;
     c.topAlpha = (CGFloat)s.washTopAlpha;
     c.floorAlpha = (CGFloat)s.washFloorAlpha;
-    palette::RGB glow[kGlowCells];
+    palette::Rgba glow[kGlowCells];
     for (int i = 0; i < kGlowCells; ++i) {
         glow[i] = glowCellColour(cells, i, s, spec);
         c.glow[i] = GlowCell{(CGFloat)glow[i].r, (CGFloat)glow[i].g, (CGFloat)glow[i].b};
@@ -190,8 +190,8 @@ inline std::atomic<bool> &washWantedFlag() {
 // invalid one has nothing worth drawing, and the caller attaches none.
 inline ArtWash washFromPalette(const palette::Palette &p, const CoverCells &cells) {
     ArtWash wash;
-    wash.dark = detail::washColorOf(p.dark, cells, palette::detail::kDarkSpec);
-    wash.light = detail::washColorOf(p.light, cells, palette::detail::kLightSpec);
+    wash.dark = detail::washColorOf(p.dark, cells, palette::kDarkSpec);
+    wash.light = detail::washColorOf(p.light, cells, palette::kLightSpec);
     return wash;
 }
 
@@ -250,9 +250,9 @@ inline CGImageRef glowImageOf(NSImage *image, bool darkAppearance) {
     uint8_t bytes[kGlowCells * 4];
     for (int i = 0; i < kGlowCells; ++i) {
         const GlowCell &c = colour.glow[i];
-        bytes[i * 4 + 0] = (uint8_t)std::lround(palette::detail::clamp01(c.r) * 255);
-        bytes[i * 4 + 1] = (uint8_t)std::lround(palette::detail::clamp01(c.g) * 255);
-        bytes[i * 4 + 2] = (uint8_t)std::lround(palette::detail::clamp01(c.b) * 255);
+        bytes[i * 4 + 0] = (uint8_t)std::lround(palette::clamp01(c.r) * 255);
+        bytes[i * 4 + 1] = (uint8_t)std::lround(palette::clamp01(c.g) * 255);
+        bytes[i * 4 + 2] = (uint8_t)std::lround(palette::clamp01(c.b) * 255);
         bytes[i * 4 + 3] = 255;
     }
     CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
