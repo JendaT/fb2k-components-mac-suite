@@ -120,21 +120,23 @@ TimerToken once(dispatch_queue_t queue, Millis delay, Task t) {
 
 class DispatchLane final : public LaneHost {
 public:
-    DispatchLane(const std::string& name, Priority p, bool serial) : timers_(dispatch_get_global_queue(qosOf(p), 0)) {
-        dispatch_queue_attr_t kind = serial ? DISPATCH_QUEUE_SERIAL : DISPATCH_QUEUE_CONCURRENT;
-        queue_ = dispatch_queue_create(name.c_str(), dispatch_queue_attr_make_with_qos_class(kind, qosOf(p), 0));
-    }
+    DispatchLane(const std::string& name, Priority p, bool serial)
+        : queue_(make(name, p, serial ? DISPATCH_QUEUE_SERIAL : DISPATCH_QUEUE_CONCURRENT)), timers_(make(name + ".timers", p, DISPATCH_QUEUE_SERIAL)) {}
     void start(Task t) override { async(queue_, std::move(t)); }
+    // Objects that a task autoreleases go with it.
+    void run(Task& t) override { @autoreleasepool { LaneHost::run(t); } }
     // Through the queue, so that dispatch raises what runs there to the priority of the thread that waits.
     void sync(const Task& body) override {
-        dispatch_sync_f(queue_, const_cast<Task*>(&body), [](void* context) noexcept {
-            @autoreleasepool { (*static_cast<const Task*>(context))(); }
-        });
+        dispatch_sync_f(queue_, const_cast<Task*>(&body), [](void* context) noexcept { (*static_cast<const Task*>(context))(); });
     }
-    // Not on the lane's own queue: a task joins the lane when its time has come, not after what is running then.
+    // Not on the lane's own queue: a task joins the lane when its time has come, not after what is running then. Nor on a
+    // global one, which keeps no order and starts nothing while blocked tasks have all its threads.
     TimerToken timer(Millis delay, Task fired) override { return once(timers_, delay, std::move(fired)); }
 private:
-    dispatch_queue_t queue_, timers_;
+    static dispatch_queue_t make(const std::string& name, Priority p, dispatch_queue_attr_t kind) {
+        return dispatch_queue_create(name.c_str(), dispatch_queue_attr_make_with_qos_class(kind, qosOf(p), 0));
+    }
+    const dispatch_queue_t queue_, timers_;
 };
 
 struct MacExecutor final : Executor {
