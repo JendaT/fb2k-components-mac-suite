@@ -25,7 +25,7 @@ struct SettingsStore {
 struct SecretStore {                                               // Keychain; on Windows files that only this user on this computer can decrypt
     virtual ~SecretStore() = default;
     virtual Result<std::string> load(const std::string& name) = 0;   // NotFound: there is none. Any other error, a locked keychain for one, says nothing about that
-    virtual Status save(const std::string& name, const std::string& secret) = 0;   // if it fails, the old one is still there
+    virtual Status save(const std::string& name, const std::string& secret) = 0;   // if it fails, the old one is still there. An empty one is none: the Keychain wouldn't replace the old one with it
     virtual Status erase(const std::string& name) = 0;             // success too if there was none
 };
 std::unique_ptr<SettingsStore> makeMemorySettings();               // tests
