@@ -95,7 +95,8 @@ static NSDictionary *JSONDictionary(NSData *data) {
     ScrobbleSubmitOutcome outcome = ScrobbleSubmitOutcomeRetry;
     switch (status) {
         case 400: case 409: case 413: case 422:
-            outcome = count > 1 ? ScrobbleSubmitOutcomeSplit : ScrobbleSubmitOutcomeDrop;
+            outcome = ScrobbleIsWebPage(body) ? ScrobbleSubmitOutcomePause
+                    : count > 1 ? ScrobbleSubmitOutcomeSplit : ScrobbleSubmitOutcomeDrop;
             break;
         case 401:
             outcome = ScrobbleSubmitOutcomeNeedsSignIn;
@@ -107,6 +108,15 @@ static NSDictionary *JSONDictionary(NSData *data) {
     ScrobbleSubmitResult *result = [ScrobbleSubmitResult outcome:outcome error:error];
     result.retryAfter = [self waitFromHeaders:headers];
     return result;
+}
+
++ (ScrobbleSubmitResult *)resultForRejection:(ScrobbleSubmitResult *)rejection
+                                  tokenCheck:(ListenBrainzTokenCheck)check {
+    switch (check) {
+        case ListenBrainzTokenInvalid: return rejection;
+        case ListenBrainzTokenValid:   return [ScrobbleSubmitResult outcome:ScrobbleSubmitOutcomePause error:rejection.error];
+        case ListenBrainzTokenUnknown: return [ScrobbleSubmitResult outcome:ScrobbleSubmitOutcomeRetry error:rejection.error];
+    }
 }
 
 + (ListenBrainzTokenCheck)tokenCheckForStatus:(NSInteger)status
@@ -125,6 +135,12 @@ static NSDictionary *JSONDictionary(NSData *data) {
 }
 
 @end
+
+BOOL ScrobbleIsWebPage(NSData *body) {
+    NSString *text = [[NSString alloc] initWithData:body ?: [NSData data] encoding:NSISOLatin1StringEncoding];
+    text = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return [text hasPrefix:@"<"];
+}
 
 NSString *ScrobbleNormalizedServer(NSString *input, NSString *suffix) {
     NSString *text = [input stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];

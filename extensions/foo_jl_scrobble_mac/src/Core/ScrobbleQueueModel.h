@@ -36,6 +36,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// in-flight (the queue was discarded meanwhile) stay gone.
 - (void)requeueTracks:(NSArray<ScrobbleTrack *> *)tracks;
 
+/// The same, but behind everything else
+- (void)requeueTracksLast:(NSArray<ScrobbleTrack *> *)tracks;
+
 /// Remove pending tracks by submission id (user deleted them in the UI)
 - (void)removeTracksWithSubmissionIds:(NSSet<NSString *> *)submissionIds;
 

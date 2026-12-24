@@ -20,4 +20,10 @@ typedef void (^ScrobbleHTTPCompletion)(NSInteger status, NSData *_Nullable body,
 void ScrobbleHTTPSend(NSString *url, NSString *_Nullable authorization,
                       NSDictionary *_Nullable json, ScrobbleHTTPCompletion completion);
 
+/// Session that hands a redirect back as the reply instead of following it
+NSURLSession *ScrobbleSessionWithoutRedirects(NSURLSessionConfiguration *config);
+
+/// Message for a redirect reply; nil for any other status
+NSString *_Nullable ScrobbleRedirectMessage(NSInteger status, NSDictionary *_Nullable headers);
+
 NS_ASSUME_NONNULL_END

@@ -6,6 +6,7 @@
 #include "../fb2k_sdk.h"
 #import "ScrobbleAccount.h"
 #import <AppKit/AppKit.h>
+#import <CommonCrypto/CommonDigest.h>
 #import "ListenBrainzProtocol.h"
 #import "RateLimiter.h"
 #import "ScrobbleCache.h"
@@ -127,6 +128,8 @@ static NSString *NSStringOrNil(const char *text) { return text ? @(text) : nil; 
     RateLimiter *limiter = isLastFm
         ? [[RateLimiter alloc] initWithTokensPerSecond:LastFm::kTokensPerSecond burstCapacity:LastFm::kBurstCapacity]
         // Libre.fm blocks clients after a few quick requests
+        // Rocksky silently skips a second play of a track within 30 seconds
+        : strcmp(info->serviceId, "rocksky") == 0 ? [[RateLimiter alloc] initWithTokensPerSecond:1 / 31.0 burstCapacity:1]
         : info->protocol == ProtocolGnuFm ? [[RateLimiter alloc] initWithTokensPerSecond:0.2 burstCapacity:2]
         : [[RateLimiter alloc] initWithTokensPerSecond:1 burstCapacity:20];
     ScrobbleCache *cache = [[ScrobbleCache alloc] initWithFileURL:[self queueFileURL]];
@@ -237,6 +240,7 @@ static NSString *NSStringOrNil(const char *text) { return text ? @(text) : nil; 
     } else if (_tokenBackend && _connection > ScrobbleConnectionNone) {
         NSString *secret = [KeychainHelper loadPassword:self.secretAccount];
         [self useServer:_server username:_username secret:secret];
+        _tokenBackend.accountId = [self savedString:"account_id"];
         hasCredentials = secret.length > 0 && _server.length > 0;
     }
 
@@ -291,17 +295,44 @@ static NSString *NSStringOrNil(const char *text) { return text ? @(text) : nil; 
     return [NSString stringWithFormat:@"%@@%@", _username.lowercaseString ?: @"", _server ?: @""];
 }
 
+/// Recognises the same token without storing it; for servers that don't name the account
+- (NSString *)secretKey {
+    if (_tokenBackend.secret.length == 0) return nil;
+    NSData *data = [_tokenBackend.secret dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+    return [NSString stringWithFormat:@"%02x%02x%02x%02x%02x%02x", digest[0], digest[1], digest[2],
+            digest[3], digest[4], digest[5]];
+}
+
+- (BOOL)ownsQueue {
+    NSString *owner = [self savedString:"queue_owner"];
+    if (!owner) return YES;  // Collected before owners were recorded
+    if (_username.length > 0 && [owner isEqualToString:self.accountKey]) return YES;
+    return [self.secretKey isEqualToString:[self savedString:"queue_secret"]];
+}
+
 /// Credentials are in place: settle whose queue it is, then submit
 - (void)activate {
-    if (_activating) return;
-    NSString *owner = [self savedString:"queue_owner"];
-    if (self.queuedCount > 0 && owner && ![owner isEqualToString:self.accountKey]) {
-        _activating = YES;  // Sign-in notifications keep arriving while the alert is open
-        BOOL send = [self askToSendQueue];
-        _activating = NO;
-        if (!send) [_submitter discardQueue];
+    if (_activating) return;  // Sign-in notifications keep arriving meanwhile
+    _activating = YES;
+    // Not from here: this runs on the main dispatch queue, which would stand
+    // still while the alert is open
+    [self performSelector:@selector(finishActivating) withObject:nil afterDelay:0];
+}
+
+- (void)finishActivating {
+    if (self.queuedCount > 0 && !self.ownsQueue && ![self askToSendQueue]) [_submitter discardQueue];
+    _activating = NO;
+    // Disconnected meanwhile
+    if (_browserBackend ? !_auth.isAuthenticated : _tokenBackend.secret.length == 0) return;
+
+    if (_connection == ScrobbleConnectionNone && !_enabled) {
+        _enabled = YES;
+        scrobble_config::setConfigBool([self key:"enabled"].c_str(), true);
     }
     [self saveString:self.accountKey as:"queue_owner"];
+    [self saveString:self.secretKey as:"queue_secret"];
     [self saveString:_username as:"username"];
     if (!_info->server) [self saveString:_server as:"server"];
     self.connection = ScrobbleConnectionActive;
@@ -310,7 +341,7 @@ static NSString *NSStringOrNil(const char *text) { return text ? @(text) : nil; 
 /// The queue was collected for another account: send it to this one?
 - (BOOL)askToSendQueue {
     NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = [NSString stringWithFormat:@"%lu queued scrobbles belong to another %@ account.",
+    alert.messageText = [NSString stringWithFormat:@"%lu queued scrobbles may belong to another %@ account.",
                          (unsigned long)self.queuedCount, _name];
     alert.informativeText = [NSString stringWithFormat:@"Send them to %@, or discard them?",
                              _username.length > 0 ? _username : @"the account you just connected"];
@@ -359,6 +390,8 @@ static NSString *NSStringOrNil(const char *text) { return text ? @(text) : nil; 
         }
         self->_unverified = result.unverified;
         [self useServer:result.server ?: server username:result.username secret:secret];
+        self->_tokenBackend.accountId = result.accountId;
+        [self saveString:result.accountId as:"account_id"];
         // teal.fm's server is looked up, not typed, but has to be kept
         [self saveString:self->_server as:"server"];
         [self activate];
@@ -438,7 +471,9 @@ static NSString *NSStringOrNil(const char *text) { return text ? @(text) : nil; 
     NSUInteger waiting = self.queuedCount;
     NSString *queued = waiting > 0 ? [NSString stringWithFormat:@", %lu queued", (unsigned long)waiting] : @"";
     if (_connection == ScrobbleConnectionNeedsSignIn) {
-        return [@"Sign-in needed" stringByAppendingString:queued];
+        NSString *reason = _submitter.lastError.localizedDescription;
+        return [NSString stringWithFormat:@"Sign-in needed%@%@", queued,
+                reason ? [@": " stringByAppendingString:reason] : @""];
     }
     if (!_enabled) return [@"Off" stringByAppendingString:queued];
     if (_submitter.state == ScrobbleSubmitterStatePaused || _submitter.state == ScrobbleSubmitterStateSleeping) {

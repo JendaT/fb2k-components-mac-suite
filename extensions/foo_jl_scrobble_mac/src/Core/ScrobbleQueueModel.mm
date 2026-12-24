@@ -74,15 +74,21 @@ static const NSTimeInterval kDuplicateTimestampTolerance = 60;
     [_pendingQueue insertObjects:returning atIndexes:indexes];
 }
 
+- (void)requeueTracksLast:(NSArray<ScrobbleTrack *> *)tracks {
+    for (ScrobbleTrack *track in tracks) {
+        if (![_inFlightQueue containsObject:track]) continue;
+        [_inFlightQueue removeObject:track];
+        [_pendingQueue addObject:track];
+    }
+}
+
 - (void)removeTracksWithSubmissionIds:(NSSet<NSString *> *)submissionIds {
-    NSMutableIndexSet *toRemove = [NSMutableIndexSet indexSet];
-    [_pendingQueue enumerateObjectsUsingBlock:^(ScrobbleTrack *track, NSUInteger idx, BOOL *stop) {
-        if ([submissionIds containsObject:track.submissionId]) {
-            [toRemove addIndex:idx];
-        }
-    }];
-    if (toRemove.count > 0) {
-        [_pendingQueue removeObjectsAtIndexes:toRemove];
+    // One being sent right now still leaves the queue: a failure won't return it
+    for (NSMutableArray<ScrobbleTrack *> *queue in @[_pendingQueue, _inFlightQueue]) {
+        [queue removeObjectsAtIndexes:[queue indexesOfObjectsPassingTest:
+            ^BOOL(ScrobbleTrack *track, NSUInteger idx, BOOL *stop) {
+                return [submissionIds containsObject:track.submissionId];
+            }]];
     }
 }
 

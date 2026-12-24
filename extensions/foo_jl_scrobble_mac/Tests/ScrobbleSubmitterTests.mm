@@ -72,6 +72,7 @@ static std::string g_context;
 @property NSMutableArray<NSNumber *> *delays;
 @property NSMutableArray<dispatch_block_t> *timers;
 @property NSUInteger dropped;
+@property NSTimeInterval now;
 @property NSUInteger signInRequests;
 @end
 
@@ -80,6 +81,7 @@ static std::string g_context;
     self = [super init];
     NSString *name = [NSString stringWithFormat:@"scrobble-test-%@.plist", NSUUID.UUID.UUIDString];
     _file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    _now = [[NSDate date] timeIntervalSince1970];
     _delays = [NSMutableArray array];
     _timers = [NSMutableArray array];
     _backend = [[FakeBackend alloc] init];
@@ -92,6 +94,7 @@ static std::string g_context;
         [weakSelf.delays addObject:@(delay)];
         [weakSelf.timers addObject:[block copy]];
     };
+    _submitter.clock = ^{ return weakSelf.now; };
     _submitter.onDropped = ^(NSUInteger count, NSError *error) { weakSelf.dropped += count; };
     _submitter.onNeedsSignIn = ^{ weakSelf.signInRequests++; };
     return self;
@@ -268,11 +271,44 @@ int main(void) {
         r.backend.maxTrackAge = 600;
         r.backend.maxBatch = 1;
         r.submitter.connection = ScrobbleConnectionNeedsSignIn;
-        [r.submitter queueTrack:play(@"old", 180 + 700)];
-        [r.submitter queueTrack:play(@"new", 180 + 100)];
+        [r.submitter queueTrack:play(@"old", 300)];
+        r.now += 700;
+        [r.submitter queueTrack:play(@"paused for long", 5000)];
         r.submitter.connection = ScrobbleConnectionActive;
-        CHECK(r.backend.sent.count == 1 && [r.backend.sent[0] isEqual:@[@"new"]], "old play skipped");
+        CHECK(r.backend.sent.count == 1 && [r.backend.sent[0] isEqual:@[@"paused for long"]], "only time in the queue counts");
         CHECK(r.dropped == 1, "and reported");
+    }
+    {
+        g_context = "server-chokes";
+        NSError *answered = [NSError errorWithDomain:@"ScrobbleHTTP" code:500 userInfo:nil];
+        Rig *r = [[Rig alloc] init];
+        r.submitter.connection = ScrobbleConnectionNeedsSignIn;
+        for (NSString *t in @[@"bad", @"2", @"3"]) [r.submitter queueTrack:play(t, 900 - 60 * t.intValue)];
+        r.submitter.connection = ScrobbleConnectionActive;
+        for (int i = 0; i < 5; i++) {
+            CHECK([r.backend.sent.lastObject count] == 3, "whole batch at first");
+            [r.backend answer:[ScrobbleSubmitResult outcome:ScrobbleSubmitOutcomeRetry error:answered]];
+            [r wake];
+        }
+        CHECK([r.backend.sent.lastObject isEqual:@[@"bad"]], "then one by one");
+        [r.backend answer:[ScrobbleSubmitResult outcome:ScrobbleSubmitOutcomeRetry error:answered]];
+        [r wake];
+        CHECK([r.backend.sent.lastObject isEqual:@[@"2"]], "the failing one goes last");
+        [r.backend accept];
+        [r.backend accept];
+        CHECK([r.backend.sent.lastObject isEqual:@[@"bad"]] && r.pending == 0, "others are through, it is still tried");
+    }
+    {
+        g_context = "offline-keeps-order";
+        Rig *r = [[Rig alloc] init];
+        r.backend.maxBatch = 1;
+        r.submitter.connection = ScrobbleConnectionActive;
+        [r.submitter queueTrack:play(@"1", 900)];
+        [r.submitter queueTrack:play(@"2", 600)];
+        [r.backend answer:[ScrobbleSubmitResult outcome:ScrobbleSubmitOutcomeRetry
+            error:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorNotConnectedToInternet userInfo:nil]]];
+        [r wake];
+        CHECK([r.backend.sent.lastObject isEqual:@[@"1"]], "no reply is not the track's fault");
     }
     {
         g_context = "separate-services";

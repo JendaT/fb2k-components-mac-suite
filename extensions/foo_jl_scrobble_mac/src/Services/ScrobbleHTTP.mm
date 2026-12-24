@@ -17,6 +17,18 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
 }
 @end
 
+NSURLSession *ScrobbleSessionWithoutRedirects(NSURLSessionConfiguration *config) {
+    return [NSURLSession sessionWithConfiguration:config
+                                         delegate:[[ScrobbleHTTPDelegate alloc] init]
+                                    delegateQueue:nil];
+}
+
+NSString *ScrobbleRedirectMessage(NSInteger status, NSDictionary *headers) {
+    if (status < 300 || status > 399) return nil;
+    return [NSString stringWithFormat:@"The server redirects to %@. Reconnect with that address.",
+            headers[@"Location"] ?: @"another address"];
+}
+
 static NSURLSession *Session(void) {
     static NSURLSession *session;
     static dispatch_once_t once;
@@ -24,9 +36,7 @@ static NSURLSession *Session(void) {
         NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
         config.timeoutIntervalForRequest = 30;
         config.timeoutIntervalForResource = 60;
-        session = [NSURLSession sessionWithConfiguration:config
-                                                delegate:[[ScrobbleHTTPDelegate alloc] init]
-                                           delegateQueue:nil];
+        session = ScrobbleSessionWithoutRedirects(config);
     });
     return session;
 }

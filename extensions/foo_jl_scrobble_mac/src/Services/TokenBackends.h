@@ -19,6 +19,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *username;
 @property (nonatomic, copy, nullable) NSString *errorMessage;
 @property (nonatomic) BOOL unverified;
+/// The service's permanent name for the account; the username may change
+@property (nonatomic, copy, nullable) NSString *accountId;
 /// Replaces the server the user typed, when the service looks it up
 @property (nonatomic, copy, nullable) NSString *server;
 @end
@@ -30,6 +32,7 @@ typedef void (^ScrobbleSignInCompletion)(ScrobbleSignInResult *result);
 @property (nonatomic, copy, nullable) NSString *server;
 @property (nonatomic, copy, nullable) NSString *username;
 @property (nonatomic, copy, nullable) NSString *secret;
+@property (nonatomic, copy, nullable) NSString *accountId;
 /// Check credentials without changing the properties above
 - (void)checkServer:(nullable NSString *)server
            username:(nullable NSString *)username

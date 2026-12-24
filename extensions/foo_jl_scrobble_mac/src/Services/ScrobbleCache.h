@@ -37,6 +37,9 @@ extern NSNotificationName const ScrobbleCacheDidChangeNotification;
 /// Return tracks to queue on failure (for retry)
 - (void)requeueTracks:(NSArray<ScrobbleTrack*>*)tracks;
 
+/// The same, but behind everything else: these may be what the server chokes on
+- (void)requeueTracksLast:(NSArray<ScrobbleTrack*>*)tracks;
+
 /// Number of pending scrobbles
 @property (nonatomic, readonly) NSUInteger pendingCount;
 
@@ -46,7 +49,7 @@ extern NSNotificationName const ScrobbleCacheDidChangeNotification;
 /// Snapshot of pending tracks (for display in preferences)
 - (NSArray<ScrobbleTrack*>*)pendingTracks;
 
-/// Remove specific tracks from the pending queue by submissionId
+/// Remove specific tracks from the queue by submissionId
 - (void)removeTracksWithSubmissionIds:(NSSet<NSString*>*)submissionIds;
 
 /// Forget pending and in-flight tracks

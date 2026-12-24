@@ -27,6 +27,11 @@ typedef NS_ENUM(NSInteger, ListenBrainzTokenCheck) {
 + (NSDictionary *)nowPlayingForTrack:(ScrobbleTrack *)track
                        clientVersion:(NSString *)version;
 
+/// What a rejected token (401) means once validate-token has been asked: some
+/// servers answer 401 for their own outages or a paused account.
++ (ScrobbleSubmitResult *)resultForRejection:(ScrobbleSubmitResult *)rejection
+                                  tokenCheck:(ListenBrainzTokenCheck)check;
+
 /// What a reply to submit-listens means. A 2xx status alone is not success:
 /// a proxy or bot check can answer 200 with a web page.
 + (ScrobbleSubmitResult *)resultForStatus:(NSInteger)status
@@ -39,6 +44,9 @@ typedef NS_ENUM(NSInteger, ListenBrainzTokenCheck) {
                                      username:(NSString *_Nullable *_Nullable)username;
 
 @end
+
+/// Whether a reply is a web page, so it comes from a proxy and not the service
+BOOL ScrobbleIsWebPage(NSData *_Nullable body);
 
 /// Tidy a server address typed by the user: scheme required, http or https,
 /// no trailing slash. `suffix` ("/apis/listenbrainz") is appended unless

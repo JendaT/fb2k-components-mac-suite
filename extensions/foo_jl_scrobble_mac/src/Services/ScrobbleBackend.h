@@ -43,7 +43,7 @@ typedef void (^ScrobbleSubmitCompletion)(ScrobbleSubmitResult *result);
 /// Called on the main thread; must call completions on the main thread, once.
 @protocol ScrobbleBackend <NSObject>
 @property (nonatomic, readonly) NSUInteger maxBatch;
-/// Plays older than this (seconds) can't be submitted; 0 for no limit
+/// Plays queued longer than this (seconds) can't be submitted; 0 for no limit
 @property (nonatomic, readonly) NSTimeInterval maxTrackAge;
 - (void)submitTracks:(NSArray<ScrobbleTrack *> *)tracks completion:(ScrobbleSubmitCompletion)completion;
 - (void)sendNowPlaying:(ScrobbleTrack *)track completion:(ScrobbleSubmitCompletion)completion;

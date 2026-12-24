@@ -6,6 +6,7 @@
 //
 
 #import "LastFmClient.h"
+#import "../Services/ScrobbleHTTP.h"
 #import "LastFmClient+Private.h"
 #import "LastFmConstants.h"
 #import "LastFmRequestBuilder.h"
@@ -47,7 +48,10 @@
         NSURLSessionConfiguration* config = [NSURLSessionConfiguration defaultSessionConfiguration];
         config.timeoutIntervalForRequest = LastFm::kRequestTimeout;
         config.timeoutIntervalForResource = LastFm::kRequestTimeout * 2;
-        _urlSession = [NSURLSession sessionWithConfiguration:config];
+        // Another server's address is typed by the user; a redirect would lose
+        // the request body or carry the session key elsewhere
+        _urlSession = endpoint.isLastFm ? [NSURLSession sessionWithConfiguration:config]
+                                        : ScrobbleSessionWithoutRedirects(config);
         _activeDiscoveries = [NSMutableDictionary dictionary];
         _artistImageCache = [[NSCache alloc] init];
         _artistImageCache.countLimit = 200;
@@ -96,7 +100,8 @@
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]]
             ? ((NSHTTPURLResponse*)response).statusCode : 200;
         if (![json isKindOfClass:[NSDictionary class]]) {
-            NSString* message = status == 200 ? @"Unexpected reply from the server"
+            NSString* message = ScrobbleRedirectMessage(status, ((NSHTTPURLResponse*)response).allHeaderFields);
+            if (!message) message = status == 200 ? @"Unexpected reply from the server"
                                               : [NSString stringWithFormat:@"HTTP %ld", (long)status];
             dispatch_async(dispatch_get_main_queue(), ^{
                 completion(nil, LastFmMakeError(LastFmErrorOperationFailed, message));

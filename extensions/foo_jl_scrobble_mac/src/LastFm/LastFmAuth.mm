@@ -28,7 +28,9 @@
 @property (nonatomic, assign) BOOL isExchangeInFlight;
 @end
 
-@implementation LastFmAuth
+@implementation LastFmAuth {
+    NSUInteger _attempt;  // Tells apart sign-ins started one after another
+}
 
 #pragma mark - Singleton
 
@@ -115,7 +117,9 @@
     self.state = LastFmAuthStateRequestingToken;
 
     // Request auth token
+    NSUInteger attempt = _attempt;
     [_client requestAuthTokenWithCompletion:^(NSString* token, NSError* error) {
+        if (attempt != self->_attempt) return;  // Cancelled or started again
         if (error) {
             [self handleAuthError:error];
             return;
@@ -167,6 +171,7 @@
     // Prevent overlapping exchange requests
     if (_isExchangeInFlight) return;
     _isExchangeInFlight = YES;
+    NSUInteger attempt = _attempt;
 
     self.state = LastFmAuthStateExchangingToken;
 
@@ -174,7 +179,7 @@
     [_client requestSessionWithToken:_pendingToken
                                         completion:^(LastFmSession* session, NSError* error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
+        if (!strongSelf || attempt != strongSelf->_attempt) return;
         strongSelf.isExchangeInFlight = NO;
 
         if (!strongSelf.pendingToken) return;
@@ -285,8 +290,15 @@
     _timeoutTimer = nil;
 }
 
-- (void)cancelAuthentication {
+/// Replies still on their way will be ignored
+- (void)abandonAttempt {
     [self stopTimers];
+    _attempt++;
+    _isExchangeInFlight = NO;
+}
+
+- (void)cancelAuthentication {
+    [self abandonAttempt];
     _pendingToken = nil;
     _pendingCompletion = nil;
 
@@ -296,7 +308,7 @@
 }
 
 - (void)signOut {
-    [self stopTimers];
+    [self abandonAttempt];
     [self clearStoredSession];
 
     _session = nil;

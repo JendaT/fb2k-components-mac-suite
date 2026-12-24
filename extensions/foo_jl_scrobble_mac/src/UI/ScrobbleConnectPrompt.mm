@@ -24,16 +24,35 @@ static const CGFloat kWidth = 320;
     prompt.username = account.username;
 
     // Nothing to ask: straight to the browser
-    if (account.signInKind == ScrobbleSignInBrowser && !account.needsServer) {
+    if (account.signInKind == ScrobbleSignInBrowser && !account.needsServer && !account.needsSignIn) {
         [prompt submit];
     } else {
         [prompt askWithError:nil];
     }
 }
 
++ (void)disconnect:(ScrobbleAccount *)account {
+    NSUInteger queued = account.queuedCount;
+    if (queued == 0) {
+        [account disconnectDiscardingQueue:NO];
+        return;
+    }
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithFormat:@"%lu scrobbles have not been sent to %@ yet.",
+                         (unsigned long)queued, account.name];
+    alert.informativeText = @"Keep them until you connect again, or delete them?";
+    [alert addButtonWithTitle:@"Disconnect and Keep"];
+    [alert addButtonWithTitle:@"Disconnect and Delete"];
+    [alert addButtonWithTitle:@"Cancel"];
+    NSModalResponse response = [alert runModal];
+    if (response == NSAlertThirdButtonReturn) return;
+    [account disconnectDiscardingQueue:response == NSAlertSecondButtonReturn];
+}
+
 - (void)submit {
     [_account connectWithServer:_server username:_username secret:_secret completion:^(NSString *errorMessage) {
-        if (errorMessage) [self askWithError:errorMessage];
+        // Not from here: the main dispatch queue would stand still while the alert is open
+        if (errorMessage) [self performSelector:@selector(askWithError:) withObject:errorMessage afterDelay:0];
     }];
 }
 
@@ -63,20 +82,30 @@ static const CGFloat kWidth = 320;
         help.font = [NSFont systemFontOfSize:11];
         [form addArrangedSubview:help];
     }
-    [form layoutSubtreeIfNeeded];
-    form.frame = NSMakeRect(0, 0, kWidth, form.fittingSize.height);
+    // The alert sizes itself by the frame, which a stack view doesn't keep
+    NSView *accessory = [[NSView alloc] init];
+    form.translatesAutoresizingMaskIntoConstraints = NO;
+    [accessory addSubview:form];
+    [NSLayoutConstraint activateConstraints:@[
+        [form.topAnchor constraintEqualToAnchor:accessory.topAnchor],
+        [form.leadingAnchor constraintEqualToAnchor:accessory.leadingAnchor],
+    ]];
+    accessory.frame = NSMakeRect(0, 0, kWidth, ceil(form.fittingSize.height));
 
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = [NSString stringWithFormat:@"Connect to %@", _account.name];
     alert.informativeText = errorMessage ?: _account.hint ?: @"";
     if (errorMessage) alert.alertStyle = NSAlertStyleWarning;
-    alert.accessoryView = form;
+    if (form.arrangedSubviews.count > 0) alert.accessoryView = accessory;
     [alert addButtonWithTitle:@"Connect"];
     [alert addButtonWithTitle:@"Cancel"];
+    if (_account.needsSignIn) [alert addButtonWithTitle:@"Disconnect"];
     [alert layout];
     alert.window.initialFirstResponder = serverField ?: usernameField ?: secretField;
 
-    if ([alert runModal] != NSAlertFirstButtonReturn) return;
+    NSModalResponse response = [alert runModal];
+    if (response == NSAlertThirdButtonReturn) [ScrobbleConnectPrompt disconnect:_account];
+    if (response != NSAlertFirstButtonReturn) return;
     _server = [serverField.stringValue copy];
     _username = [usernameField.stringValue copy];
     _secret = [secretField.stringValue copy];

@@ -9,6 +9,7 @@
 #import "../Core/ScrobbleConfig.h"
 #import "../Core/ScrobbleNotifications.h"
 #import "../Core/ScrobbleTrack.h"
+#import "../LastFm/LastFmAuth.h"
 #import "../Services/ScrobbleAccount.h"
 #import "../Services/ScrobbleCache.h"
 #import "../Services/ScrobbleService.h"
@@ -24,6 +25,7 @@
 @property (nonatomic, strong) ScrobbleAccount *account;
 @property (nonatomic, strong) NSButton *checkbox;
 @property (nonatomic, strong) NSTextField *status;
+@property (nonatomic, strong) NSImageView *picture;  // Hidden unless the service has one
 @property (nonatomic, strong) NSButton *button;
 @end
 @implementation ScrobbleServiceRow
@@ -129,7 +131,7 @@
         ScrobbleServiceRow *row = [self createRowForAccount:account];
         [rows addObject:row];
 
-        NSStackView *line = [NSStackView stackViewWithViews:@[row.checkbox, row.button, row.status]];
+        NSStackView *line = [NSStackView stackViewWithViews:@[row.checkbox, row.button, row.picture, row.status]];
         line.spacing = 8;
         [row.checkbox.widthAnchor constraintEqualToConstant:170].active = YES;
         [row.button.widthAnchor constraintEqualToConstant:96].active = YES;
@@ -518,6 +520,14 @@
     row.button.font = [NSFont systemFontOfSize:11];
     row.button.tag = tag;
 
+    row.picture = [[NSImageView alloc] init];
+    row.picture.imageScaling = NSImageScaleProportionallyUpOrDown;
+    row.picture.wantsLayer = YES;
+    row.picture.layer.cornerRadius = 9;
+    row.picture.layer.masksToBounds = YES;
+    [row.picture.widthAnchor constraintEqualToConstant:18].active = YES;
+    [row.picture.heightAnchor constraintEqualToConstant:18].active = YES;
+
     row.status = [NSTextField labelWithString:@""];
     row.status.font = [NSFont systemFontOfSize:11];
     row.status.textColor = [NSColor secondaryLabelColor];
@@ -534,6 +544,8 @@
         row.checkbox.state = connected && account.enabled ? NSControlStateValueOn : NSControlStateValueOff;
         row.checkbox.enabled = connected;
         row.status.stringValue = account.statusText;
+        row.picture.image = account.auth.profileImage;
+        row.picture.hidden = row.picture.image == nil;
         row.status.toolTip = account.statusText;
         row.button.title = account.isSigningIn ? @"Cancel"
                          : account.needsSignIn ? @"Reconnect..."
@@ -550,28 +562,10 @@
     if (account.isSigningIn) {
         [account cancelSignIn];
     } else if (account.isConnected) {
-        [self disconnect:account];
+        [ScrobbleConnectPrompt disconnect:account];
     } else {
         [ScrobbleConnectPrompt connect:account];
     }
-}
-
-- (void)disconnect:(ScrobbleAccount *)account {
-    NSUInteger queued = account.queuedCount;
-    if (queued == 0) {
-        [account disconnectDiscardingQueue:NO];
-        return;
-    }
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = [NSString stringWithFormat:@"%lu scrobbles have not been sent to %@ yet.",
-                         (unsigned long)queued, account.name];
-    alert.informativeText = @"Keep them until you connect again, or delete them?";
-    [alert addButtonWithTitle:@"Disconnect and Keep"];
-    [alert addButtonWithTitle:@"Disconnect and Delete"];
-    [alert addButtonWithTitle:@"Cancel"];
-    NSModalResponse response = [alert runModal];
-    if (response == NSAlertThirdButtonReturn) return;
-    [account disconnectDiscardingQueue:response == NSAlertSecondButtonReturn];
 }
 
 - (void)accountChanged:(NSNotification *)notification {

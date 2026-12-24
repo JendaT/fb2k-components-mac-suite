@@ -155,6 +155,19 @@ int main(void) {
         CHECK(accepted == 0 && ignored == 0, "malformed shape yields zeros");
     }
 
+    // --- Counts of the wrong type are no confirmation, and no crash ---
+    {
+        g_context = "scrobbleCounts";
+        NSInteger a = 0, i = 0;
+        for (id bad in @[NSNull.null, @{}, @[]]) {
+            CHECK(![LastFmResponseParser scrobbleResponse:@{@"scrobbles": @{@"@attr": @{@"accepted": bad}}}
+                                                 accepted:&a ignored:&i], "bad accepted");
+        }
+        NSDictionary *odd = @{@"scrobbles": @{@"@attr": @{@"accepted": @"1", @"ignored": NSNull.null}}};
+        BOOL ok = [LastFmResponseParser scrobbleResponse:odd accepted:&a ignored:&i];
+        CHECK(ok && a == 1 && i == 0, "bad ignored");
+    }
+
     // --- API errors: Last.fm's number, GNU FM's object ---
     {
         g_context = "apiError";

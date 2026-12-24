@@ -31,8 +31,7 @@ static ScrobbleSubmitResult *NoReply(NSError *error) {
 }
 
 static ScrobbleSubmitResult *NotFollowed(NSInteger status, NSDictionary *headers) {
-    NSString *message = [NSString stringWithFormat:@"The server redirects to %@. Reconnect with that address.",
-                         headers[@"Location"] ?: @"another address"];
+    NSString *message = ScrobbleRedirectMessage(status, headers);
     return [ScrobbleSubmitResult outcome:ScrobbleSubmitOutcomePause
                                    error:[NSError errorWithDomain:@"ScrobbleHTTP" code:status
                                                          userInfo:@{NSLocalizedDescriptionKey: message}]];
@@ -45,7 +44,7 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
 @implementation ListenBrainzBackend {
     NSString *_version;
 }
-@synthesize server = _server, username = _username, secret = _secret, maxBatch = _maxBatch;
+@synthesize server = _server, username = _username, secret = _secret, accountId = _accountId, maxBatch = _maxBatch;
 
 - (instancetype)initWithMaxBatch:(NSUInteger)maxBatch clientVersion:(NSString *)version {
     self = [super init];
@@ -58,13 +57,26 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
 
 - (NSTimeInterval)maxTrackAge { return 0; }
 
+- (void)askAboutToken:(void (^)(ListenBrainzTokenCheck))completion {
+    ScrobbleHTTPSend([_server stringByAppendingString:@"/1/validate-token"],
+                     [@"Token " stringByAppendingString:_secret ?: @""], nil,
+                     ^(NSInteger status, NSData *body, NSDictionary *headers, NSError *error) {
+        completion([ListenBrainzProtocol tokenCheckForStatus:status body:body username:NULL]);
+    });
+}
+
 - (void)send:(NSDictionary *)json count:(NSUInteger)count completion:(ScrobbleSubmitCompletion)completion {
     ScrobbleHTTPSend([_server stringByAppendingString:@"/1/submit-listens"],
                      [@"Token " stringByAppendingString:_secret ?: @""], json,
                      ^(NSInteger status, NSData *body, NSDictionary *headers, NSError *error) {
         if (status == 0) return completion(NoReply(error));
         if (IsRedirect(status)) return completion(NotFollowed(status, headers));
-        completion([ListenBrainzProtocol resultForStatus:status body:body headers:headers trackCount:count]);
+        ScrobbleSubmitResult *result = [ListenBrainzProtocol resultForStatus:status body:body
+                                                                     headers:headers trackCount:count];
+        if (result.outcome != ScrobbleSubmitOutcomeNeedsSignIn) return completion(result);
+        [self askAboutToken:^(ListenBrainzTokenCheck check) {
+            completion([ListenBrainzProtocol resultForRejection:result tokenCheck:check]);
+        }];
     });
 }
 
@@ -113,9 +125,8 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
 @implementation AtProtoBackend {
     NSString *_version;
     NSString *_accessToken;  // Lasts a few hours; a new one needs the app password
-    NSString *_accountId;
 }
-@synthesize server = _server, username = _username, secret = _secret;
+@synthesize server = _server, username = _username, secret = _secret, accountId = _accountId;
 
 - (instancetype)initWithClientVersion:(NSString *)version {
     self = [super init];
@@ -162,7 +173,7 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
    completion:(ScrobbleSubmitCompletion)completion {
     if (!_accessToken) {
         NSString *secret = _secret;
-        [self openSessionOn:_server ?: @"" identifier:_username ?: @"" password:secret ?: @""
+        [self openSessionOn:_server ?: @"" identifier:_accountId ?: _username ?: @"" password:secret ?: @""
                  completion:^(NSDictionary *session, ScrobbleSubmitResult *failure) {
             if (failure) return completion(failure);
             if (![secret isEqual:self->_secret]) return completion(NoReply(nil));  // Reconnected meanwhile
@@ -225,6 +236,7 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
                 }
                 ScrobbleSignInResult *result = [[ScrobbleSignInResult alloc] init];
                 result.username = handle;
+                result.accountId = did;
                 result.server = host;
                 completion(result);
             }];
@@ -237,7 +249,7 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
 #pragma mark - Pleroma
 
 @implementation PleromaBackend
-@synthesize server = _server, username = _username, secret = _secret;
+@synthesize server = _server, username = _username, secret = _secret, accountId = _accountId;
 
 - (NSUInteger)maxBatch { return 1; }
 
@@ -253,6 +265,11 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
     ScrobbleHTTPSend([_server stringByAppendingString:@"/api/v1/pleroma/scrobble"],
                      [@"Bearer " stringByAppendingString:_secret ?: @""], json,
                      ^(NSInteger status, NSData *body, NSDictionary *headers, NSError *error) {
+        // The play may have arrived. It has no time or id the server could
+        // recognise a repeat by, so sending again could post it twice.
+        BOOL mayHaveArrived = status == 0 && [error.domain isEqual:NSURLErrorDomain] &&
+            (error.code == NSURLErrorTimedOut || error.code == NSURLErrorNetworkConnectionLost);
+        if (mayHaveArrived) return completion([ScrobbleSubmitResult outcome:ScrobbleSubmitOutcomeDrop error:error]);
         if (status == 0) return completion(NoReply(error));
         if (IsRedirect(status)) return completion(NotFollowed(status, headers));
         if (status == 200 && Dictionary(body)[@"title"]) {
@@ -260,7 +277,7 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
         }
         ScrobbleSubmitOutcome outcome = ScrobbleSubmitOutcomeRetry;
         if (status == 401 || status == 403) outcome = ScrobbleSubmitOutcomeNeedsSignIn;
-        else if (status == 404) outcome = ScrobbleSubmitOutcomePause;
+        else if (status == 404 || ScrobbleIsWebPage(body)) outcome = ScrobbleSubmitOutcomePause;
         else if (status == 400 || status == 422) outcome = ScrobbleSubmitOutcomeDrop;
         NSString *message = String(Dictionary(body)[@"error"]) ?:
             [NSString stringWithFormat:@"HTTP %ld", (long)status];

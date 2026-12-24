@@ -40,10 +40,13 @@
     if (![scrobbles isKindOfClass:[NSDictionary class]]) return NO;
     NSDictionary *attr = scrobbles[@"@attr"];
     if (![attr isKindOfClass:[NSDictionary class]]) return NO;
-    if (!attr[@"accepted"]) return NO;
+    id acceptedCount = attr[@"accepted"], ignoredCount = attr[@"ignored"];
+    if (![acceptedCount isKindOfClass:[NSNumber class]] && ![acceptedCount isKindOfClass:[NSString class]]) return NO;
 
-    *accepted = [attr[@"accepted"] integerValue];
-    *ignored = [attr[@"ignored"] integerValue];
+    *accepted = [acceptedCount integerValue];
+    if ([ignoredCount isKindOfClass:[NSNumber class]] || [ignoredCount isKindOfClass:[NSString class]]) {
+        *ignored = [ignoredCount integerValue];
+    }
     return YES;
 }
 

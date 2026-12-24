@@ -16,6 +16,9 @@ NS_ASSUME_NONNULL_BEGIN
 @interface ScrobbleConnectPrompt : NSObject
 /// Asks again, with the reason, until connected or cancelled
 + (void)connect:(ScrobbleAccount *)account;
+
+/// Asks what to do with unsent scrobbles, if there are any
++ (void)disconnect:(ScrobbleAccount *)account;
 @end
 
 NS_ASSUME_NONNULL_END

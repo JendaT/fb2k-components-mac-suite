@@ -11,6 +11,10 @@
 // A wrong address or a blocked key rarely fixes itself, but it can
 static const NSTimeInterval kPausedRetryInterval = 30 * 60;
 
+// Failures in a row before a batch is taken apart: one track may be what the
+// server can't store
+static const NSUInteger kFailuresBeforeSplit = 5;
+
 @implementation ScrobbleSubmitResult
 
 - (instancetype)initWithOutcome:(ScrobbleSubmitOutcome)outcome
@@ -58,6 +62,7 @@ static const NSTimeInterval kPausedRetryInterval = 30 * 60;
     // current value means they belong to an earlier connection or sleep
     NSUInteger _generation;
     NSUInteger _sleepToken;
+    NSUInteger _batchFailures;  // Answered with an error, in a row
     NSUInteger _singlesLeft;  // Tracks still to send one by one after a split
 }
 
@@ -100,6 +105,7 @@ static const NSTimeInterval kPausedRetryInterval = 30 * 60;
     _generation++;
     _sleepToken++;
     _singlesLeft = 0;
+    _batchFailures = 0;
     _backoff = kScrobbleInitialBackoff;
     if (connection == ScrobbleConnectionActive) _lastError = nil;
     _state = ScrobbleSubmitterStateIdle;
@@ -128,6 +134,8 @@ static const NSTimeInterval kPausedRetryInterval = 30 * 60;
     if (!track.isValid) return NO;
     if (self.connection == ScrobbleConnectionNone) return NO;
     if ([_cache isDuplicateTrack:track]) return NO;
+    track = [track copy];
+    track.queuedTime = (int64_t)_clock();
     [_cache enqueueTrack:track];
     return YES;
 }
@@ -186,8 +194,8 @@ static const NSTimeInterval kPausedRetryInterval = 30 * 60;
     NSMutableArray *usable = [NSMutableArray array];
     NSMutableArray *expired = [NSMutableArray array];
     for (ScrobbleTrack *track in batch) {
-        // Counted from the end of the track: it can't be submitted earlier
-        BOOL tooOld = track.timestamp + track.duration < oldest;
+        // From when it was queued, not from its start: it may have been paused
+        BOOL tooOld = track.queuedTime < oldest;
         [(tooOld ? expired : usable) addObject:track];
     }
     if (expired.count > 0) {
@@ -206,6 +214,10 @@ static const NSTimeInterval kPausedRetryInterval = 30 * 60;
                    result.outcome == ScrobbleSubmitOutcomeDrop;
     if (settled) {
         [_cache markTracksAsSubmitted:batch];
+    } else if (batch.count == 1 && result.outcome == ScrobbleSubmitOutcomeRetry &&
+               result.error && ![result.error.domain isEqual:NSURLErrorDomain]) {
+        // The server answered, so the track itself may be the problem: let the others go first
+        [_cache requeueTracksLast:batch];
     } else {
         [_cache requeueTracks:batch];
     }
@@ -228,6 +240,7 @@ static const NSTimeInterval kPausedRetryInterval = 30 * 60;
 
     if (settled) {
         if (_singlesLeft > 0) _singlesLeft--;
+        _batchFailures = 0;
         _backoff = kScrobbleInitialBackoff;
     }
     _lastError = result.error;
@@ -249,6 +262,11 @@ static const NSTimeInterval kPausedRetryInterval = 30 * 60;
             [[fallthrough]];  // Nothing to split; don't resend in a tight loop
 
         case ScrobbleSubmitOutcomeRetry:
+            if (batch.count > 1 && result.error && ![result.error.domain isEqual:NSURLErrorDomain] &&
+                ++_batchFailures >= kFailuresBeforeSplit) {
+                _batchFailures = 0;
+                _singlesLeft = batch.count;
+            }
             [self sleepFor:MAX(_backoff, result.retryAfter) state:ScrobbleSubmitterStateSleeping];
             _backoff = ScrobbleNextBackoff(_backoff);
             return;

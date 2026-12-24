@@ -99,6 +99,15 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     [self debouncedSave];
 }
 
+- (void)requeueTracksLast:(NSArray<ScrobbleTrack*>*)tracks {
+    dispatch_sync(_syncQueue, ^{
+        [self.queueModel requeueTracksLast:tracks];
+    });
+
+    [self notifyChange];
+    [self debouncedSave];
+}
+
 - (NSUInteger)pendingCount {
     __block NSUInteger count = 0;
     dispatch_sync(_syncQueue, ^{

@@ -91,6 +91,15 @@ int main(void) {
         CHECK(slow.outcome == ScrobbleSubmitOutcomeRetry && slow.retryAfter == 12, "429 waits as told");
     }
     {
+        g_context = "lb-rejection";
+        ScrobbleSubmitResult *r = lb(401, @"{\"error\":\"Account paused\"}");
+        CHECK([ListenBrainzProtocol resultForRejection:r tokenCheck:ListenBrainzTokenInvalid].outcome == ScrobbleSubmitOutcomeNeedsSignIn, "token really bad");
+        CHECK([ListenBrainzProtocol resultForRejection:r tokenCheck:ListenBrainzTokenUnknown].outcome == ScrobbleSubmitOutcomeRetry, "outage: keep the token");
+        r = [ListenBrainzProtocol resultForRejection:r tokenCheck:ListenBrainzTokenValid];
+        CHECK(r.outcome == ScrobbleSubmitOutcomePause && [r.error.localizedDescription isEqual:@"Account paused"], "good token: pause, with the reason");
+        CHECK(lb(400, @"\n<html>Bad Request</html>").outcome == ScrobbleSubmitOutcomePause, "a proxy's page doesn't drop plays");
+    }
+    {
         g_context = "lb-token";
         NSString *name = nil;
         CHECK(token(200, @"{\"code\":200,\"valid\":true,\"user_name\":\"ann\"}", &name) == ListenBrainzTokenValid, "valid");
@@ -160,6 +169,7 @@ int main(void) {
         CHECK([AtProtoProtocol resultForStatus:200 reply:nil headers:nil].outcome == ScrobbleSubmitOutcomeRetry, "no JSON");
         CHECK([AtProtoProtocol resultForStatus:401 reply:nil headers:nil].outcome == ScrobbleSubmitOutcomeNeedsSignIn, "401");
         CHECK([AtProtoProtocol resultForStatus:400 reply:@{@"error": @"InvalidRequest"} headers:nil].outcome == ScrobbleSubmitOutcomeDrop, "invalid record");
+        CHECK([AtProtoProtocol resultForStatus:400 reply:nil headers:nil].outcome == ScrobbleSubmitOutcomePause, "400 from a proxy");
         CHECK([AtProtoProtocol resultForStatus:503 reply:nil headers:nil].outcome == ScrobbleSubmitOutcomeRetry, "503");
         CHECK([AtProtoProtocol needsNewSessionForStatus:400 reply:@{@"error": @"ExpiredToken"}], "expired");
         CHECK([AtProtoProtocol needsNewSessionForStatus:400 reply:@{@"error": @"InvalidToken"}], "invalid token");

@@ -103,9 +103,9 @@ static BOOL Matches(NSString *text, NSString *pattern) {
     if (status == 401 || [code isEqual:@"ExpiredToken"] || [code isEqual:@"InvalidToken"] ||
         [code isEqual:@"AccountTakedown"] || [code isEqual:@"AccountDeactivated"]) {
         outcome = ScrobbleSubmitOutcomeNeedsSignIn;
-    } else if (status == 400) {
+    } else if (status == 400 && reply) {  // Without JSON it isn't the server's own answer
         outcome = ScrobbleSubmitOutcomeDrop;
-    } else if (status == 403 || status == 404) {
+    } else if (status == 400 || status == 403 || status == 404) {
         outcome = ScrobbleSubmitOutcomePause;
     }
     ScrobbleSubmitResult *result = [ScrobbleSubmitResult outcome:outcome error:error];

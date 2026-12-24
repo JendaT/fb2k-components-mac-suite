@@ -36,6 +36,7 @@ typedef NS_ENUM(NSInteger, ScrobbleTrackStatus) {
 @property (nonatomic) int64_t timestamp;   // Unix timestamp when playback started
 
 // Submission tracking
+@property (nonatomic) int64_t queuedTime;  // Unix timestamp when queued; 0 in queues saved by 1.4.1 and older
 @property (nonatomic, copy) NSString *submissionId;  // UUID for deduplication
 @property (nonatomic) ScrobbleTrackStatus status;
 @property (nonatomic) NSInteger retryCount;
