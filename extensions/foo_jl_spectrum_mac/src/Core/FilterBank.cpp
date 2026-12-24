@@ -9,6 +9,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdio>
+#include <numbers>
 
 namespace filterbank {
 
@@ -127,8 +128,8 @@ BandPass designBandPass(double f1, double f2, double fs) {
     using cd = std::complex<double>;
     // Pre-warp both edges so the digital filter is -3 dB exactly there.
     const double c = 2.0 * fs;
-    const double w1 = c * std::tan(M_PI * f1 / fs);
-    const double w2 = c * std::tan(M_PI * f2 / fs);
+    const double w1 = c * std::tan(std::numbers::pi * f1 / fs);
+    const double w2 = c * std::tan(std::numbers::pi * f2 / fs);
     const double bw = w2 - w1;
     const double w0sq = w1 * w2;
 
@@ -209,52 +210,72 @@ void FilterBank::reset() {
 
 namespace {
 
-// The filters and detectors of all bands over a block of samples. A function
-// of its own because clang honours restrict only on parameters: with it, the
-// loop over bands is vectorised without runtime overlap checks, which -Os
-// (the Release build) would not add. Spelled __restrict__ because the macOS
-// SDK's sys/cdefs.h defines __restrict away in C++.
-void runBands(const float* __restrict__ in, size_t n, size_t nb,
-              const double* __restrict__ b00, const double* __restrict__ a10, const double* __restrict__ a20,
-              const double* __restrict__ b01, const double* __restrict__ a11, const double* __restrict__ a21,
-              const double* __restrict__ b02, const double* __restrict__ a12, const double* __restrict__ a22,
-              double* __restrict__ s10, double* __restrict__ s20,
-              double* __restrict__ s11, double* __restrict__ s21,
-              double* __restrict__ s12, double* __restrict__ s22,
-              const double* __restrict__ k, double* __restrict__ det, double* __restrict__ sum) {
+// Bands that run together. Their state is copied to the stack for a block of
+// samples: arrays there can't overlap, so the loop over bands is vectorised
+// without runtime checks, which -Os (the Mac's Release build) would not add.
+constexpr size_t kLanes = 4;
+using Lanes = double[kLanes];
+
+struct SectionLanes {
+    Lanes b0{}, a1{}, a2{}, s1{}, s2{};
+};
+
+} // namespace
+
+void FilterBank::processLanes(const float* in, size_t n, size_t first) {
+    const size_t bands = std::min(kLanes, _bands - first);
+    // Lanes without a band stay zero.
+    const auto load = [&](Lanes& to, const std::vector<double>& from) {
+        for (size_t j = 0; j < bands; ++j) to[j] = from[first + j];
+    };
+    const auto store = [&](std::vector<double>& to, const Lanes& from) {
+        for (size_t j = 0; j < bands; ++j) to[first + j] = from[j];
+    };
+    SectionLanes q0, q1, q2;
+    SectionLanes* const sections[] = {&q0, &q1, &q2};
+    for (size_t s = 0; s < 3; ++s) {
+        load(sections[s]->b0, _b0[s]);
+        load(sections[s]->a1, _a1[s]);
+        load(sections[s]->a2, _a2[s]);
+        load(sections[s]->s1, _s1[s]);
+        load(sections[s]->s2, _s2[s]);
+    }
+    Lanes k{}, det{}, sum{};
+    load(k, _k);
+    load(det, _det);
+    load(sum, _sum);
+
     for (size_t t = 0; t < n; ++t) {
         const double x = in[t];
-        for (size_t j = 0; j < nb; ++j) {
+        for (size_t j = 0; j < kLanes; ++j) {
             // Transposed direct form II, b1 = 0, b2 = -b0.
-            const double y0 = b00[j] * x + s10[j];
-            s10[j] = s20[j] - a10[j] * y0;
-            s20[j] = -b00[j] * x - a20[j] * y0;
-            const double y1 = b01[j] * y0 + s11[j];
-            s11[j] = s21[j] - a11[j] * y1;
-            s21[j] = -b01[j] * y0 - a21[j] * y1;
-            const double y2 = b02[j] * y1 + s12[j];
-            s12[j] = s22[j] - a12[j] * y2;
-            s22[j] = -b02[j] * y1 - a22[j] * y2;
+            const double y0 = q0.b0[j] * x + q0.s1[j];
+            q0.s1[j] = q0.s2[j] - q0.a1[j] * y0;
+            q0.s2[j] = -q0.b0[j] * x - q0.a2[j] * y0;
+            const double y1 = q1.b0[j] * y0 + q1.s1[j];
+            q1.s1[j] = q1.s2[j] - q1.a1[j] * y1;
+            q1.s2[j] = -q1.b0[j] * y0 - q1.a2[j] * y1;
+            const double y2 = q2.b0[j] * y1 + q2.s1[j];
+            q2.s1[j] = q2.s2[j] - q2.a1[j] * y2;
+            q2.s2[j] = -q2.b0[j] * y1 - q2.a2[j] * y2;
             // Level detector: one-pole on the squared output.
             const double e = det[j] + (y2 * y2 - det[j]) * k[j];
             det[j] = e;
             sum[j] += e;
         }
     }
-}
 
-} // namespace
+    for (size_t s = 0; s < 3; ++s) {
+        store(_s1[s], sections[s]->s1);
+        store(_s2[s], sections[s]->s2);
+    }
+    store(_det, det);
+    store(_sum, sum);
+}
 
 void FilterBank::process(const float* in, size_t n) {
     if (_bands == 0 || n == 0 || in == nullptr) return;
-    runBands(in, n, _bands,
-             _b0[0].data(), _a1[0].data(), _a2[0].data(),
-             _b0[1].data(), _a1[1].data(), _a2[1].data(),
-             _b0[2].data(), _a1[2].data(), _a2[2].data(),
-             _s1[0].data(), _s2[0].data(),
-             _s1[1].data(), _s2[1].data(),
-             _s1[2].data(), _s2[2].data(),
-             _k.data(), _det.data(), _sum.data());
+    for (size_t first = 0; first < _bands; first += kLanes) processLanes(in, n, first);
     _count += n;
 
     const auto flush = [](std::vector<double>& v) {

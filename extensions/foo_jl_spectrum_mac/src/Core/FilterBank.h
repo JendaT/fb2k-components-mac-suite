@@ -97,6 +97,9 @@ public:
     size_t size() const { return _bands; }
 
 private:
+    // Run `n` samples through the bands from `first` on, as many as fit.
+    void processLanes(const float* in, size_t n, size_t first);
+
     size_t _bands = 0;
     // Laid out per section across bands (index [section][band]), so the inner
     // loop over bands can be vectorised.
