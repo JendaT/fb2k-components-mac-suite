@@ -42,6 +42,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace simplaylist {
@@ -304,6 +305,18 @@ inline MarkedPlaylists markedPlaylists(std::string_view text) {
         if (ref) (family == jl_kinds::kLinkedFamily ? marked.linked : marked.radio).insert(*ref);
     }
     return marked;
+}
+
+// The key's text once saved is marked kind, of the radio family (S50): SimPlaylist is that family's one writer. Its other
+// radios keep their marks, a playlist's that is gone too, as the host may bring it back (R12); the
+// other families' are kept by replaceFamily.
+inline std::string withRadioMark(std::string_view text, const PlaylistRef &saved, std::string_view kind) {
+    std::vector<jl_kinds::Mark> radios;
+    for (jl_kinds::Mark &mark : jl_kinds::parse(text)) {
+        if (jl_kinds::family(mark.kind) == jl_kinds::kRadioFamily) radios.push_back(std::move(mark));
+    }
+    radios.push_back({saved.toString(), std::string(kind)});
+    return jl_kinds::replaceFamily(text, jl_kinds::kRadioFamily, radios);
 }
 
 // The reader's map (A.6): the key's text as last read and the marked playlists it gives. A text equal to the last is not

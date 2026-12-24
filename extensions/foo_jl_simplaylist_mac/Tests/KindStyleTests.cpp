@@ -510,10 +510,25 @@ void testWelcomeRules() {
 
 }  // namespace
 
+// The mark a saved radio gets (S50).
+void testRadioMark() {
+    g_context = "withRadioMark";
+    const std::string a = kA.toString() + " radio:tidal\n";
+    CHECK(withRadioMark("", kA, "radio:tidal") == a, "the first one");
+    const std::string linked = kB.toString() + " linked:tidal\n";
+    const std::string both = withRadioMark(linked, kA, "radio:tidal");
+    CHECK(markedPlaylists(both).linked.count(kB) == 1 && markedPlaylists(both).radio.count(kA) == 1, "plorg's kept");
+    const std::string two = withRadioMark(both, kC, "radio:tidal");
+    CHECK(markedPlaylists(two).radio.size() == 2 && markedPlaylists(two).linked.size() == 1, "an earlier radio's too");
+    CHECK(withRadioMark(two, kC, "radio:tidal") == two, "marked already: the same text, so nothing to write");
+    CHECK(withRadioMark(a, kC, "linked:tidal") == a, "no other family's");
+}
+
 int main() {
     testKindOfPanel();
     testStylePin();
     testLinkedSet();
+    testRadioMark();
     testAdopt();
     testMenuWrites();
     testPrefsAndStrip();

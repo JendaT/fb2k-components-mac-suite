@@ -3,7 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  SimPlaylist's reader of jl.playlist.kinds (display-profiles design A.6, I4), and the reads a panel's kind needs
-//  (A.2, I7). The key is the suite's contract, shared/jl_playlist_kinds.h; plorg writes it, and nothing here ever does.
+//  (A.2, I7). The key is the suite's contract, shared/jl_playlist_kinds.h; plorg writes its linked family, and
+//  markSavedRadio the radio one (S50).
 //
 //  - Start: one main-queue hop after on_init, from SimPlaylistCallbackManager::initCallbacks, as the router starts (D230).
 //    It logs jl_kinds::versionName() once, registers the configStore notify on the key and reads it.
@@ -33,6 +34,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 namespace simplaylist {
 
@@ -45,6 +47,10 @@ void stopPlaylistKinds();
 // The key may have changed: the configStore notify, or a probe trial's overlay write (D230). One hop later it is read
 // again, once however many came.
 void playlistKindsChanged();
+
+// A playlist just saved from a radio (S50): its mark, of the radio family, into the key, the other marks kept. Written only
+// when the text changes; the reader has it one hop later. Main, never from inside a playlist_manager call.
+void markSavedRadio(const PlaylistRef &saved, std::string_view kind);
 
 // The key read again now, once a main-queue turn: a playlist switch (the adopt, A.4 case b) and the browsing-changed
 // event. A change to the marked playlists posts SettingsChanged one hop later.

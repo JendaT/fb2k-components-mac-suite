@@ -178,7 +178,8 @@ bool browserHoldsRadio();
 std::optional<size_t> browserEchoAt(size_t playlist);
 
 // The band's [Save] (W17, D224): the role playlist's tracks into a new playlist at the end named name, untagged and not
-// activated (the router's save). Its number; none in mode 0 with nothing read, for a playlist that isn't a role's resolved
+// activated (the router's save). One saved from a radio the playlist still holds is marked as such (S50, R12:
+// SearchSession.h's savedRadioKind), read before the save. Its number; none in mode 0 with nothing read, for a playlist that isn't a role's resolved
 // owner (K15), for an empty name, or when the host makes none. Main, never from inside a playlist_manager call.
 std::optional<size_t> saveRolePlaylistAt(size_t playlist, const std::string &name);
 

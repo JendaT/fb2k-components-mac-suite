@@ -1104,6 +1104,15 @@ void testOrigin() {
 
 }  // namespace
 
+void testSavedRadioKind() {
+    g_context = "savedRadioKind";
+    const std::string tidal(kKnownSources[0]);
+    CHECK(savedRadioKind(tidal + "/radio/tidal://track/1") == "radio:tidal", "TIDAL's radio");
+    CHECK(savedRadioKind(tidal + "/album/tidal://track/1").empty(), "its album is none");
+    CHECK(savedRadioKind(tidal).empty() && savedRadioKind("").empty(), "nor a search, nor nothing");
+    CHECK(savedRadioKind(std::string(kKnownSources[1]) + "/radio/x").empty(), "another source's has no mark");
+}
+
 int main() {
     testDeadlines();
     testSchedule();
@@ -1133,6 +1142,7 @@ int main() {
     testSyntaxDebounce();
     testLocalOnly();
     testSourceOrder();
+    testSavedRadioKind();
     testOrigin();
     TEST_MAIN_END();
 }

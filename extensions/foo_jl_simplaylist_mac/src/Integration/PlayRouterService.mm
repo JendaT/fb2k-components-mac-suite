@@ -18,6 +18,7 @@
 #import "../Core/SimPlaylistNotifications.h"
 #include "ComponentInfo.h"
 #include "LayoutCache.h"
+#include "PlaylistKindsService.h"
 #include "SdkPlaylistHost.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
@@ -521,7 +522,13 @@ std::optional<size_t> saveRolePlaylistAt(size_t playlist, const std::string &nam
     if (!browsingOn() || name.empty()) return std::nullopt;
     auto &router = instance().router();
     if (router.roleOf(playlist) == jl_router::Role::None) return std::nullopt;
-    return router.save(playlist, name);
+    // Now Playing's too: a play from the Browser takes its origin along.
+    SdkRoleReads reads;
+    const std::string_view kind = SearchSession::savedRadioKind(heldRadio(reads, playlist));
+    const std::optional<size_t> saved = router.save(playlist, name);
+    const std::optional<PlaylistRef> ref = saved && !kind.empty() ? playlistRefAt(*saved) : std::nullopt;
+    if (ref) markSavedRadio(*ref, kind);
+    return saved;
 }
 
 #if SIMPLAYLIST_PROBE

@@ -150,6 +150,15 @@ KindPin resolvePanelKindPin(KindRoleBind role, const std::optional<PlaylistRef> 
     return resolveKindPin(layout, kind, [](PlaylistKind of) { return kindStyleRead(of); });
 }
 
+void markSavedRadio(const PlaylistRef &saved, std::string_view kind) {
+    if (g_stopped) return;
+    const std::string text = simplaylist_config::getSharedConfigString(jl_kinds::kKindsKey, "");
+    const std::string marked = withRadioMark(text, saved, kind);
+    if (marked == text) return;
+    simplaylist_config::setSharedConfigString(jl_kinds::kKindsKey, marked.c_str());
+    playlistKindsChanged();  // a probe's overlay write sets off no notify
+}
+
 PlaylistKind browserKind() {
     return browsingOn() && browserHoldsRadio() ? PlaylistKind::Radio : PlaylistKind::Search;
 }
