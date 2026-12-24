@@ -167,7 +167,7 @@ The SDK should be located at:
 | **Debugging** | 07 | All developers |
 | **Settings & UI** | 08 | UI component developers |
 | **Tooling & Pipelines** | 14 | Intake/tools developers |
-| **Machine Learning** | 15 | Components that bundle a model |
+| **Machine Learning** | 16 | Components that bundle a model |
 
 ## Reference Implementations
 
