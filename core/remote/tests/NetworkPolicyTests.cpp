@@ -4,6 +4,7 @@
 
 #include "common/tests/Check.h"
 #include "remote/NetworkPolicy.h"
+#include <fstream>
 
 using namespace jl::remote;
 
@@ -68,4 +69,18 @@ TEST(zeroByte) {
     CHECK(!isAllowedHost("[" + z("::1", "x") + "]:8890"));
     CHECK(!isAllowedHost(z("localhost", "x")));
     CHECK(isLocalNetworkAddress(z("fe80::1%en0", "x")));  // a scope is ignored, whatever it holds
+}
+
+// addresses.txt holds the answers inet_pton led to: as a client address, as a Host, and as a Host in brackets with a port.
+TEST(recordedAddresses) {
+    std::ifstream file(JL_FIXTURES "/addresses.txt", std::ios::binary);
+    int lines = 0;
+    for (std::string line; std::getline(file, line); ++lines) {
+        const std::string address = line.substr(4);
+        const auto digit = [](bool b) { return b ? '1' : '0'; };
+        const std::string got{digit(isLocalNetworkAddress(address)), digit(isAllowedHost(address)),
+                              digit(isAllowedHost("[" + address + "]:8890"))};
+        CHECK_EQ(got + "\t" + address, line);
+    }
+    CHECK_EQ(lines, 5819);
 }
