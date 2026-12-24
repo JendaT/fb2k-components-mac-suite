@@ -1,0 +1,899 @@
+# keys the view reads, with their defaults
+foo_wave_seekbar.waveform_style 4
+foo_wave_seekbar.display_mode 0
+foo_wave_seekbar.shade_played 1
+foo_wave_seekbar.played_dimming 25
+foo_wave_seekbar.cursor_effect 0
+foo_wave_seekbar.bpm_sync 0
+foo_wave_seekbar.cursor_time 0
+foo_wave_seekbar.gradient_bands 8
+foo_wave_seekbar.body_tint 0
+foo_wave_seekbar.hover_readout 1
+foo_wave_seekbar.readout_position 0
+foo_wave_seekbar.loudness_summary 1
+foo_wave_seekbar.clip_markers 1
+foo_wave_seekbar.clip_marker_opacity 67
+foo_wave_seekbar.overlay_text_size 14
+foo_wave_seekbar.time_ruler 0
+foo_wave_seekbar.level_scale 1
+foo_wave_seekbar.glass_background 0
+foo_wave_seekbar.zoom_enabled 1
+foo_wave_seekbar.phrase_markers 0
+foo_wave_seekbar.phrase_length 32
+foo_wave_seekbar.phrase_break_colours 1
+foo_wave_seekbar.phrase_follow_grid 1
+foo_wave_seekbar.controls_mode 0
+foo_wave_seekbar.zoom_follow 0
+foo_wave_seekbar.beat_size 4
+foo_wave_seekbar.snap_to_beat 1
+foo_wave_seekbar.wave_color_dark 4293324274
+foo_wave_seekbar.bg_color_dark 4279177491
+foo_wave_seekbar.wave_color_light 4282139467
+foo_wave_seekbar.bg_color_light 4294243830
+# state without stored settings
+light style=4 mono=0 split=0 shadePlayedPortion=1 playedDimming=0.25 cursorEffect=0 bpmSync=0 showCursorTime=0 gradientBands=8 tintStrength=0 showReadout=1 readoutPosition=0 summaryMode=1 showClipMarkers=1 clipMarkerOpacity=0.67 textScale=1.4 showTimeRuler=0 showLevelScale=1 glassBackground=0 zoomEnabled=1 phraseMarkers=0 phraseLength=32 phraseBreakColours=1 phraseFollowGrid=1 controlsMode=0 followMode=0 beatSize=4 snapToBeat=1 overlayFont=14 overlayBoldFont=14 chipFont=14 waveform=FF3C434B background=FFF4F5F6
+dark style=4 mono=0 split=0 shadePlayedPortion=1 playedDimming=0.25 cursorEffect=0 bpmSync=0 showCursorTime=0 gradientBands=8 tintStrength=0 showReadout=1 readoutPosition=0 summaryMode=1 showClipMarkers=1 clipMarkerOpacity=0.67 textScale=1.4 showTimeRuler=0 showLevelScale=1 glassBackground=0 zoomEnabled=1 phraseMarkers=0 phraseLength=32 phraseBreakColours=1 phraseFollowGrid=1 controlsMode=0 followMode=0 beatSize=4 snapToBeat=1 overlayFont=14 overlayBoldFont=14 chipFont=14 waveform=FFE6EDF2 background=FF0F1113
+# what a stored value changes
+foo_wave_seekbar.waveform_style=-9223372036854775808: 
+foo_wave_seekbar.waveform_style=-1: 
+foo_wave_seekbar.waveform_style=0: style=0
+foo_wave_seekbar.waveform_style=1: style=1
+foo_wave_seekbar.waveform_style=2: style=2
+foo_wave_seekbar.waveform_style=3: style=3
+foo_wave_seekbar.waveform_style=4: 
+foo_wave_seekbar.waveform_style=5: style=5
+foo_wave_seekbar.waveform_style=6: style=6
+foo_wave_seekbar.waveform_style=7: 
+foo_wave_seekbar.waveform_style=8: 
+foo_wave_seekbar.waveform_style=9: 
+foo_wave_seekbar.waveform_style=10: 
+foo_wave_seekbar.waveform_style=11: 
+foo_wave_seekbar.waveform_style=12: 
+foo_wave_seekbar.waveform_style=14: 
+foo_wave_seekbar.waveform_style=15: 
+foo_wave_seekbar.waveform_style=16: 
+foo_wave_seekbar.waveform_style=19: 
+foo_wave_seekbar.waveform_style=20: 
+foo_wave_seekbar.waveform_style=24: 
+foo_wave_seekbar.waveform_style=32: 
+foo_wave_seekbar.waveform_style=33: 
+foo_wave_seekbar.waveform_style=67: 
+foo_wave_seekbar.waveform_style=99: 
+foo_wave_seekbar.waveform_style=100: 
+foo_wave_seekbar.waveform_style=101: 
+foo_wave_seekbar.waveform_style=4294967296: 
+foo_wave_seekbar.waveform_style=4294967297: 
+foo_wave_seekbar.waveform_style=9223372036854775807: 
+foo_wave_seekbar.display_mode=-9223372036854775808: 
+foo_wave_seekbar.display_mode=-1: 
+foo_wave_seekbar.display_mode=0: 
+foo_wave_seekbar.display_mode=1: mono=1
+foo_wave_seekbar.display_mode=2: split=1
+foo_wave_seekbar.display_mode=3: 
+foo_wave_seekbar.display_mode=4: 
+foo_wave_seekbar.display_mode=5: 
+foo_wave_seekbar.display_mode=6: 
+foo_wave_seekbar.display_mode=7: 
+foo_wave_seekbar.display_mode=8: 
+foo_wave_seekbar.display_mode=9: 
+foo_wave_seekbar.display_mode=10: 
+foo_wave_seekbar.display_mode=11: 
+foo_wave_seekbar.display_mode=12: 
+foo_wave_seekbar.display_mode=14: 
+foo_wave_seekbar.display_mode=15: 
+foo_wave_seekbar.display_mode=16: 
+foo_wave_seekbar.display_mode=19: 
+foo_wave_seekbar.display_mode=20: 
+foo_wave_seekbar.display_mode=24: 
+foo_wave_seekbar.display_mode=32: 
+foo_wave_seekbar.display_mode=33: 
+foo_wave_seekbar.display_mode=67: 
+foo_wave_seekbar.display_mode=99: 
+foo_wave_seekbar.display_mode=100: 
+foo_wave_seekbar.display_mode=101: 
+foo_wave_seekbar.display_mode=4294967296: 
+foo_wave_seekbar.display_mode=4294967297: 
+foo_wave_seekbar.display_mode=9223372036854775807: 
+foo_wave_seekbar.shade_played=-9223372036854775808: 
+foo_wave_seekbar.shade_played=-1: 
+foo_wave_seekbar.shade_played=0: shadePlayedPortion=0
+foo_wave_seekbar.shade_played=1: 
+foo_wave_seekbar.shade_played=2: 
+foo_wave_seekbar.shade_played=3: 
+foo_wave_seekbar.shade_played=4: 
+foo_wave_seekbar.shade_played=5: 
+foo_wave_seekbar.shade_played=6: 
+foo_wave_seekbar.shade_played=7: 
+foo_wave_seekbar.shade_played=8: 
+foo_wave_seekbar.shade_played=9: 
+foo_wave_seekbar.shade_played=10: 
+foo_wave_seekbar.shade_played=11: 
+foo_wave_seekbar.shade_played=12: 
+foo_wave_seekbar.shade_played=14: 
+foo_wave_seekbar.shade_played=15: 
+foo_wave_seekbar.shade_played=16: 
+foo_wave_seekbar.shade_played=19: 
+foo_wave_seekbar.shade_played=20: 
+foo_wave_seekbar.shade_played=24: 
+foo_wave_seekbar.shade_played=32: 
+foo_wave_seekbar.shade_played=33: 
+foo_wave_seekbar.shade_played=67: 
+foo_wave_seekbar.shade_played=99: 
+foo_wave_seekbar.shade_played=100: 
+foo_wave_seekbar.shade_played=101: 
+foo_wave_seekbar.shade_played=4294967296: 
+foo_wave_seekbar.shade_played=4294967297: 
+foo_wave_seekbar.shade_played=9223372036854775807: 
+foo_wave_seekbar.played_dimming=-9223372036854775808: playedDimming=0
+foo_wave_seekbar.played_dimming=-1: playedDimming=0
+foo_wave_seekbar.played_dimming=0: playedDimming=0
+foo_wave_seekbar.played_dimming=1: playedDimming=0.01
+foo_wave_seekbar.played_dimming=2: playedDimming=0.02
+foo_wave_seekbar.played_dimming=3: playedDimming=0.03
+foo_wave_seekbar.played_dimming=4: playedDimming=0.04
+foo_wave_seekbar.played_dimming=5: playedDimming=0.05
+foo_wave_seekbar.played_dimming=6: playedDimming=0.06
+foo_wave_seekbar.played_dimming=7: playedDimming=0.07
+foo_wave_seekbar.played_dimming=8: playedDimming=0.08
+foo_wave_seekbar.played_dimming=9: playedDimming=0.09
+foo_wave_seekbar.played_dimming=10: playedDimming=0.1
+foo_wave_seekbar.played_dimming=11: playedDimming=0.11
+foo_wave_seekbar.played_dimming=12: playedDimming=0.12
+foo_wave_seekbar.played_dimming=14: playedDimming=0.14
+foo_wave_seekbar.played_dimming=15: playedDimming=0.15
+foo_wave_seekbar.played_dimming=16: playedDimming=0.16
+foo_wave_seekbar.played_dimming=19: playedDimming=0.19
+foo_wave_seekbar.played_dimming=20: playedDimming=0.2
+foo_wave_seekbar.played_dimming=24: playedDimming=0.24
+foo_wave_seekbar.played_dimming=32: playedDimming=0.32
+foo_wave_seekbar.played_dimming=33: playedDimming=0.33
+foo_wave_seekbar.played_dimming=67: playedDimming=0.67
+foo_wave_seekbar.played_dimming=99: playedDimming=0.99
+foo_wave_seekbar.played_dimming=100: playedDimming=1
+foo_wave_seekbar.played_dimming=101: playedDimming=1
+foo_wave_seekbar.played_dimming=4294967296: playedDimming=1
+foo_wave_seekbar.played_dimming=4294967297: playedDimming=1
+foo_wave_seekbar.played_dimming=9223372036854775807: playedDimming=1
+foo_wave_seekbar.cursor_effect=-9223372036854775808: 
+foo_wave_seekbar.cursor_effect=-1: 
+foo_wave_seekbar.cursor_effect=0: 
+foo_wave_seekbar.cursor_effect=1: cursorEffect=1
+foo_wave_seekbar.cursor_effect=2: cursorEffect=2
+foo_wave_seekbar.cursor_effect=3: cursorEffect=3
+foo_wave_seekbar.cursor_effect=4: cursorEffect=4
+foo_wave_seekbar.cursor_effect=5: cursorEffect=1
+foo_wave_seekbar.cursor_effect=6: cursorEffect=6
+foo_wave_seekbar.cursor_effect=7: cursorEffect=7
+foo_wave_seekbar.cursor_effect=8: cursorEffect=8
+foo_wave_seekbar.cursor_effect=9: cursorEffect=9
+foo_wave_seekbar.cursor_effect=10: 
+foo_wave_seekbar.cursor_effect=11: 
+foo_wave_seekbar.cursor_effect=12: 
+foo_wave_seekbar.cursor_effect=14: 
+foo_wave_seekbar.cursor_effect=15: 
+foo_wave_seekbar.cursor_effect=16: 
+foo_wave_seekbar.cursor_effect=19: 
+foo_wave_seekbar.cursor_effect=20: 
+foo_wave_seekbar.cursor_effect=24: 
+foo_wave_seekbar.cursor_effect=32: 
+foo_wave_seekbar.cursor_effect=33: 
+foo_wave_seekbar.cursor_effect=67: 
+foo_wave_seekbar.cursor_effect=99: 
+foo_wave_seekbar.cursor_effect=100: 
+foo_wave_seekbar.cursor_effect=101: 
+foo_wave_seekbar.cursor_effect=4294967296: 
+foo_wave_seekbar.cursor_effect=4294967297: 
+foo_wave_seekbar.cursor_effect=9223372036854775807: 
+foo_wave_seekbar.bpm_sync=-9223372036854775808: bpmSync=1
+foo_wave_seekbar.bpm_sync=-1: bpmSync=1
+foo_wave_seekbar.bpm_sync=0: 
+foo_wave_seekbar.bpm_sync=1: bpmSync=1
+foo_wave_seekbar.bpm_sync=2: bpmSync=1
+foo_wave_seekbar.bpm_sync=3: bpmSync=1
+foo_wave_seekbar.bpm_sync=4: bpmSync=1
+foo_wave_seekbar.bpm_sync=5: bpmSync=1
+foo_wave_seekbar.bpm_sync=6: bpmSync=1
+foo_wave_seekbar.bpm_sync=7: bpmSync=1
+foo_wave_seekbar.bpm_sync=8: bpmSync=1
+foo_wave_seekbar.bpm_sync=9: bpmSync=1
+foo_wave_seekbar.bpm_sync=10: bpmSync=1
+foo_wave_seekbar.bpm_sync=11: bpmSync=1
+foo_wave_seekbar.bpm_sync=12: bpmSync=1
+foo_wave_seekbar.bpm_sync=14: bpmSync=1
+foo_wave_seekbar.bpm_sync=15: bpmSync=1
+foo_wave_seekbar.bpm_sync=16: bpmSync=1
+foo_wave_seekbar.bpm_sync=19: bpmSync=1
+foo_wave_seekbar.bpm_sync=20: bpmSync=1
+foo_wave_seekbar.bpm_sync=24: bpmSync=1
+foo_wave_seekbar.bpm_sync=32: bpmSync=1
+foo_wave_seekbar.bpm_sync=33: bpmSync=1
+foo_wave_seekbar.bpm_sync=67: bpmSync=1
+foo_wave_seekbar.bpm_sync=99: bpmSync=1
+foo_wave_seekbar.bpm_sync=100: bpmSync=1
+foo_wave_seekbar.bpm_sync=101: bpmSync=1
+foo_wave_seekbar.bpm_sync=4294967296: bpmSync=1
+foo_wave_seekbar.bpm_sync=4294967297: bpmSync=1
+foo_wave_seekbar.bpm_sync=9223372036854775807: bpmSync=1
+foo_wave_seekbar.cursor_time=-9223372036854775808: showCursorTime=1
+foo_wave_seekbar.cursor_time=-1: showCursorTime=1
+foo_wave_seekbar.cursor_time=0: 
+foo_wave_seekbar.cursor_time=1: showCursorTime=1
+foo_wave_seekbar.cursor_time=2: showCursorTime=1
+foo_wave_seekbar.cursor_time=3: showCursorTime=1
+foo_wave_seekbar.cursor_time=4: showCursorTime=1
+foo_wave_seekbar.cursor_time=5: showCursorTime=1
+foo_wave_seekbar.cursor_time=6: showCursorTime=1
+foo_wave_seekbar.cursor_time=7: showCursorTime=1
+foo_wave_seekbar.cursor_time=8: showCursorTime=1
+foo_wave_seekbar.cursor_time=9: showCursorTime=1
+foo_wave_seekbar.cursor_time=10: showCursorTime=1
+foo_wave_seekbar.cursor_time=11: showCursorTime=1
+foo_wave_seekbar.cursor_time=12: showCursorTime=1
+foo_wave_seekbar.cursor_time=14: showCursorTime=1
+foo_wave_seekbar.cursor_time=15: showCursorTime=1
+foo_wave_seekbar.cursor_time=16: showCursorTime=1
+foo_wave_seekbar.cursor_time=19: showCursorTime=1
+foo_wave_seekbar.cursor_time=20: showCursorTime=1
+foo_wave_seekbar.cursor_time=24: showCursorTime=1
+foo_wave_seekbar.cursor_time=32: showCursorTime=1
+foo_wave_seekbar.cursor_time=33: showCursorTime=1
+foo_wave_seekbar.cursor_time=67: showCursorTime=1
+foo_wave_seekbar.cursor_time=99: showCursorTime=1
+foo_wave_seekbar.cursor_time=100: showCursorTime=1
+foo_wave_seekbar.cursor_time=101: showCursorTime=1
+foo_wave_seekbar.cursor_time=4294967296: showCursorTime=1
+foo_wave_seekbar.cursor_time=4294967297: showCursorTime=1
+foo_wave_seekbar.cursor_time=9223372036854775807: showCursorTime=1
+foo_wave_seekbar.gradient_bands=-9223372036854775808: gradientBands=0
+foo_wave_seekbar.gradient_bands=-1: 
+foo_wave_seekbar.gradient_bands=0: gradientBands=0
+foo_wave_seekbar.gradient_bands=1: 
+foo_wave_seekbar.gradient_bands=2: gradientBands=2
+foo_wave_seekbar.gradient_bands=3: 
+foo_wave_seekbar.gradient_bands=4: gradientBands=4
+foo_wave_seekbar.gradient_bands=5: 
+foo_wave_seekbar.gradient_bands=6: 
+foo_wave_seekbar.gradient_bands=7: 
+foo_wave_seekbar.gradient_bands=8: 
+foo_wave_seekbar.gradient_bands=9: 
+foo_wave_seekbar.gradient_bands=10: 
+foo_wave_seekbar.gradient_bands=11: 
+foo_wave_seekbar.gradient_bands=12: gradientBands=12
+foo_wave_seekbar.gradient_bands=14: 
+foo_wave_seekbar.gradient_bands=15: 
+foo_wave_seekbar.gradient_bands=16: gradientBands=16
+foo_wave_seekbar.gradient_bands=19: 
+foo_wave_seekbar.gradient_bands=20: 
+foo_wave_seekbar.gradient_bands=24: gradientBands=24
+foo_wave_seekbar.gradient_bands=32: gradientBands=32
+foo_wave_seekbar.gradient_bands=33: 
+foo_wave_seekbar.gradient_bands=67: 
+foo_wave_seekbar.gradient_bands=99: 
+foo_wave_seekbar.gradient_bands=100: 
+foo_wave_seekbar.gradient_bands=101: 
+foo_wave_seekbar.gradient_bands=4294967296: gradientBands=0
+foo_wave_seekbar.gradient_bands=4294967297: 
+foo_wave_seekbar.gradient_bands=9223372036854775807: 
+foo_wave_seekbar.body_tint=-9223372036854775808: 
+foo_wave_seekbar.body_tint=-1: 
+foo_wave_seekbar.body_tint=0: 
+foo_wave_seekbar.body_tint=1: tintStrength=0.5
+foo_wave_seekbar.body_tint=2: tintStrength=1
+foo_wave_seekbar.body_tint=3: tintStrength=1
+foo_wave_seekbar.body_tint=4: tintStrength=1
+foo_wave_seekbar.body_tint=5: tintStrength=1
+foo_wave_seekbar.body_tint=6: tintStrength=1
+foo_wave_seekbar.body_tint=7: tintStrength=1
+foo_wave_seekbar.body_tint=8: tintStrength=1
+foo_wave_seekbar.body_tint=9: tintStrength=1
+foo_wave_seekbar.body_tint=10: tintStrength=1
+foo_wave_seekbar.body_tint=11: tintStrength=1
+foo_wave_seekbar.body_tint=12: tintStrength=1
+foo_wave_seekbar.body_tint=14: tintStrength=1
+foo_wave_seekbar.body_tint=15: tintStrength=1
+foo_wave_seekbar.body_tint=16: tintStrength=1
+foo_wave_seekbar.body_tint=19: tintStrength=1
+foo_wave_seekbar.body_tint=20: tintStrength=1
+foo_wave_seekbar.body_tint=24: tintStrength=1
+foo_wave_seekbar.body_tint=32: tintStrength=1
+foo_wave_seekbar.body_tint=33: tintStrength=1
+foo_wave_seekbar.body_tint=67: tintStrength=1
+foo_wave_seekbar.body_tint=99: tintStrength=1
+foo_wave_seekbar.body_tint=100: tintStrength=1
+foo_wave_seekbar.body_tint=101: tintStrength=1
+foo_wave_seekbar.body_tint=4294967296: tintStrength=1
+foo_wave_seekbar.body_tint=4294967297: tintStrength=1
+foo_wave_seekbar.body_tint=9223372036854775807: tintStrength=1
+foo_wave_seekbar.hover_readout=-9223372036854775808: 
+foo_wave_seekbar.hover_readout=-1: 
+foo_wave_seekbar.hover_readout=0: showReadout=0
+foo_wave_seekbar.hover_readout=1: 
+foo_wave_seekbar.hover_readout=2: 
+foo_wave_seekbar.hover_readout=3: 
+foo_wave_seekbar.hover_readout=4: 
+foo_wave_seekbar.hover_readout=5: 
+foo_wave_seekbar.hover_readout=6: 
+foo_wave_seekbar.hover_readout=7: 
+foo_wave_seekbar.hover_readout=8: 
+foo_wave_seekbar.hover_readout=9: 
+foo_wave_seekbar.hover_readout=10: 
+foo_wave_seekbar.hover_readout=11: 
+foo_wave_seekbar.hover_readout=12: 
+foo_wave_seekbar.hover_readout=14: 
+foo_wave_seekbar.hover_readout=15: 
+foo_wave_seekbar.hover_readout=16: 
+foo_wave_seekbar.hover_readout=19: 
+foo_wave_seekbar.hover_readout=20: 
+foo_wave_seekbar.hover_readout=24: 
+foo_wave_seekbar.hover_readout=32: 
+foo_wave_seekbar.hover_readout=33: 
+foo_wave_seekbar.hover_readout=67: 
+foo_wave_seekbar.hover_readout=99: 
+foo_wave_seekbar.hover_readout=100: 
+foo_wave_seekbar.hover_readout=101: 
+foo_wave_seekbar.hover_readout=4294967296: 
+foo_wave_seekbar.hover_readout=4294967297: 
+foo_wave_seekbar.hover_readout=9223372036854775807: 
+foo_wave_seekbar.readout_position=-9223372036854775808: 
+foo_wave_seekbar.readout_position=-1: 
+foo_wave_seekbar.readout_position=0: 
+foo_wave_seekbar.readout_position=1: readoutPosition=1
+foo_wave_seekbar.readout_position=2: readoutPosition=2
+foo_wave_seekbar.readout_position=3: readoutPosition=2
+foo_wave_seekbar.readout_position=4: readoutPosition=2
+foo_wave_seekbar.readout_position=5: readoutPosition=2
+foo_wave_seekbar.readout_position=6: readoutPosition=2
+foo_wave_seekbar.readout_position=7: readoutPosition=2
+foo_wave_seekbar.readout_position=8: readoutPosition=2
+foo_wave_seekbar.readout_position=9: readoutPosition=2
+foo_wave_seekbar.readout_position=10: readoutPosition=2
+foo_wave_seekbar.readout_position=11: readoutPosition=2
+foo_wave_seekbar.readout_position=12: readoutPosition=2
+foo_wave_seekbar.readout_position=14: readoutPosition=2
+foo_wave_seekbar.readout_position=15: readoutPosition=2
+foo_wave_seekbar.readout_position=16: readoutPosition=2
+foo_wave_seekbar.readout_position=19: readoutPosition=2
+foo_wave_seekbar.readout_position=20: readoutPosition=2
+foo_wave_seekbar.readout_position=24: readoutPosition=2
+foo_wave_seekbar.readout_position=32: readoutPosition=2
+foo_wave_seekbar.readout_position=33: readoutPosition=2
+foo_wave_seekbar.readout_position=67: readoutPosition=2
+foo_wave_seekbar.readout_position=99: readoutPosition=2
+foo_wave_seekbar.readout_position=100: readoutPosition=2
+foo_wave_seekbar.readout_position=101: readoutPosition=2
+foo_wave_seekbar.readout_position=4294967296: readoutPosition=2
+foo_wave_seekbar.readout_position=4294967297: readoutPosition=2
+foo_wave_seekbar.readout_position=9223372036854775807: readoutPosition=2
+foo_wave_seekbar.loudness_summary=-9223372036854775808: summaryMode=0
+foo_wave_seekbar.loudness_summary=-1: summaryMode=0
+foo_wave_seekbar.loudness_summary=0: summaryMode=0
+foo_wave_seekbar.loudness_summary=1: 
+foo_wave_seekbar.loudness_summary=2: summaryMode=2
+foo_wave_seekbar.loudness_summary=3: summaryMode=2
+foo_wave_seekbar.loudness_summary=4: summaryMode=2
+foo_wave_seekbar.loudness_summary=5: summaryMode=2
+foo_wave_seekbar.loudness_summary=6: summaryMode=2
+foo_wave_seekbar.loudness_summary=7: summaryMode=2
+foo_wave_seekbar.loudness_summary=8: summaryMode=2
+foo_wave_seekbar.loudness_summary=9: summaryMode=2
+foo_wave_seekbar.loudness_summary=10: summaryMode=2
+foo_wave_seekbar.loudness_summary=11: summaryMode=2
+foo_wave_seekbar.loudness_summary=12: summaryMode=2
+foo_wave_seekbar.loudness_summary=14: summaryMode=2
+foo_wave_seekbar.loudness_summary=15: summaryMode=2
+foo_wave_seekbar.loudness_summary=16: summaryMode=2
+foo_wave_seekbar.loudness_summary=19: summaryMode=2
+foo_wave_seekbar.loudness_summary=20: summaryMode=2
+foo_wave_seekbar.loudness_summary=24: summaryMode=2
+foo_wave_seekbar.loudness_summary=32: summaryMode=2
+foo_wave_seekbar.loudness_summary=33: summaryMode=2
+foo_wave_seekbar.loudness_summary=67: summaryMode=2
+foo_wave_seekbar.loudness_summary=99: summaryMode=2
+foo_wave_seekbar.loudness_summary=100: summaryMode=2
+foo_wave_seekbar.loudness_summary=101: summaryMode=2
+foo_wave_seekbar.loudness_summary=4294967296: summaryMode=2
+foo_wave_seekbar.loudness_summary=4294967297: summaryMode=2
+foo_wave_seekbar.loudness_summary=9223372036854775807: summaryMode=2
+foo_wave_seekbar.clip_markers=-9223372036854775808: 
+foo_wave_seekbar.clip_markers=-1: 
+foo_wave_seekbar.clip_markers=0: showClipMarkers=0
+foo_wave_seekbar.clip_markers=1: 
+foo_wave_seekbar.clip_markers=2: 
+foo_wave_seekbar.clip_markers=3: 
+foo_wave_seekbar.clip_markers=4: 
+foo_wave_seekbar.clip_markers=5: 
+foo_wave_seekbar.clip_markers=6: 
+foo_wave_seekbar.clip_markers=7: 
+foo_wave_seekbar.clip_markers=8: 
+foo_wave_seekbar.clip_markers=9: 
+foo_wave_seekbar.clip_markers=10: 
+foo_wave_seekbar.clip_markers=11: 
+foo_wave_seekbar.clip_markers=12: 
+foo_wave_seekbar.clip_markers=14: 
+foo_wave_seekbar.clip_markers=15: 
+foo_wave_seekbar.clip_markers=16: 
+foo_wave_seekbar.clip_markers=19: 
+foo_wave_seekbar.clip_markers=20: 
+foo_wave_seekbar.clip_markers=24: 
+foo_wave_seekbar.clip_markers=32: 
+foo_wave_seekbar.clip_markers=33: 
+foo_wave_seekbar.clip_markers=67: 
+foo_wave_seekbar.clip_markers=99: 
+foo_wave_seekbar.clip_markers=100: 
+foo_wave_seekbar.clip_markers=101: 
+foo_wave_seekbar.clip_markers=4294967296: 
+foo_wave_seekbar.clip_markers=4294967297: 
+foo_wave_seekbar.clip_markers=9223372036854775807: 
+foo_wave_seekbar.clip_marker_opacity=-9223372036854775808: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=-1: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=0: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=1: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=2: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=3: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=4: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=5: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=6: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=7: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=8: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=9: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=10: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=11: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=12: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=14: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=15: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=16: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=19: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=20: clipMarkerOpacity=0.2
+foo_wave_seekbar.clip_marker_opacity=24: clipMarkerOpacity=0.24
+foo_wave_seekbar.clip_marker_opacity=32: clipMarkerOpacity=0.32
+foo_wave_seekbar.clip_marker_opacity=33: clipMarkerOpacity=0.33
+foo_wave_seekbar.clip_marker_opacity=67: 
+foo_wave_seekbar.clip_marker_opacity=99: clipMarkerOpacity=0.99
+foo_wave_seekbar.clip_marker_opacity=100: clipMarkerOpacity=1
+foo_wave_seekbar.clip_marker_opacity=101: clipMarkerOpacity=1
+foo_wave_seekbar.clip_marker_opacity=4294967296: clipMarkerOpacity=1
+foo_wave_seekbar.clip_marker_opacity=4294967297: clipMarkerOpacity=1
+foo_wave_seekbar.clip_marker_opacity=9223372036854775807: clipMarkerOpacity=1
+foo_wave_seekbar.overlay_text_size=-9223372036854775808: 
+foo_wave_seekbar.overlay_text_size=-1: 
+foo_wave_seekbar.overlay_text_size=0: 
+foo_wave_seekbar.overlay_text_size=1: 
+foo_wave_seekbar.overlay_text_size=2: 
+foo_wave_seekbar.overlay_text_size=3: 
+foo_wave_seekbar.overlay_text_size=4: 
+foo_wave_seekbar.overlay_text_size=5: 
+foo_wave_seekbar.overlay_text_size=6: 
+foo_wave_seekbar.overlay_text_size=7: 
+foo_wave_seekbar.overlay_text_size=8: 
+foo_wave_seekbar.overlay_text_size=9: 
+foo_wave_seekbar.overlay_text_size=10: textScale=1 overlayFont=10 overlayBoldFont=10 chipFont=10
+foo_wave_seekbar.overlay_text_size=11: 
+foo_wave_seekbar.overlay_text_size=12: textScale=1.2 overlayFont=12 overlayBoldFont=12 chipFont=12
+foo_wave_seekbar.overlay_text_size=14: 
+foo_wave_seekbar.overlay_text_size=15: 
+foo_wave_seekbar.overlay_text_size=16: textScale=1.6 overlayFont=16 overlayBoldFont=16 chipFont=16
+foo_wave_seekbar.overlay_text_size=19: 
+foo_wave_seekbar.overlay_text_size=20: 
+foo_wave_seekbar.overlay_text_size=24: 
+foo_wave_seekbar.overlay_text_size=32: 
+foo_wave_seekbar.overlay_text_size=33: 
+foo_wave_seekbar.overlay_text_size=67: 
+foo_wave_seekbar.overlay_text_size=99: 
+foo_wave_seekbar.overlay_text_size=100: 
+foo_wave_seekbar.overlay_text_size=101: 
+foo_wave_seekbar.overlay_text_size=4294967296: 
+foo_wave_seekbar.overlay_text_size=4294967297: 
+foo_wave_seekbar.overlay_text_size=9223372036854775807: 
+foo_wave_seekbar.time_ruler=-9223372036854775808: showTimeRuler=1
+foo_wave_seekbar.time_ruler=-1: showTimeRuler=1
+foo_wave_seekbar.time_ruler=0: 
+foo_wave_seekbar.time_ruler=1: showTimeRuler=1
+foo_wave_seekbar.time_ruler=2: showTimeRuler=1
+foo_wave_seekbar.time_ruler=3: showTimeRuler=1
+foo_wave_seekbar.time_ruler=4: showTimeRuler=1
+foo_wave_seekbar.time_ruler=5: showTimeRuler=1
+foo_wave_seekbar.time_ruler=6: showTimeRuler=1
+foo_wave_seekbar.time_ruler=7: showTimeRuler=1
+foo_wave_seekbar.time_ruler=8: showTimeRuler=1
+foo_wave_seekbar.time_ruler=9: showTimeRuler=1
+foo_wave_seekbar.time_ruler=10: showTimeRuler=1
+foo_wave_seekbar.time_ruler=11: showTimeRuler=1
+foo_wave_seekbar.time_ruler=12: showTimeRuler=1
+foo_wave_seekbar.time_ruler=14: showTimeRuler=1
+foo_wave_seekbar.time_ruler=15: showTimeRuler=1
+foo_wave_seekbar.time_ruler=16: showTimeRuler=1
+foo_wave_seekbar.time_ruler=19: showTimeRuler=1
+foo_wave_seekbar.time_ruler=20: showTimeRuler=1
+foo_wave_seekbar.time_ruler=24: showTimeRuler=1
+foo_wave_seekbar.time_ruler=32: showTimeRuler=1
+foo_wave_seekbar.time_ruler=33: showTimeRuler=1
+foo_wave_seekbar.time_ruler=67: showTimeRuler=1
+foo_wave_seekbar.time_ruler=99: showTimeRuler=1
+foo_wave_seekbar.time_ruler=100: showTimeRuler=1
+foo_wave_seekbar.time_ruler=101: showTimeRuler=1
+foo_wave_seekbar.time_ruler=4294967296: showTimeRuler=1
+foo_wave_seekbar.time_ruler=4294967297: showTimeRuler=1
+foo_wave_seekbar.time_ruler=9223372036854775807: showTimeRuler=1
+foo_wave_seekbar.level_scale=-9223372036854775808: 
+foo_wave_seekbar.level_scale=-1: 
+foo_wave_seekbar.level_scale=0: showLevelScale=0
+foo_wave_seekbar.level_scale=1: 
+foo_wave_seekbar.level_scale=2: 
+foo_wave_seekbar.level_scale=3: 
+foo_wave_seekbar.level_scale=4: 
+foo_wave_seekbar.level_scale=5: 
+foo_wave_seekbar.level_scale=6: 
+foo_wave_seekbar.level_scale=7: 
+foo_wave_seekbar.level_scale=8: 
+foo_wave_seekbar.level_scale=9: 
+foo_wave_seekbar.level_scale=10: 
+foo_wave_seekbar.level_scale=11: 
+foo_wave_seekbar.level_scale=12: 
+foo_wave_seekbar.level_scale=14: 
+foo_wave_seekbar.level_scale=15: 
+foo_wave_seekbar.level_scale=16: 
+foo_wave_seekbar.level_scale=19: 
+foo_wave_seekbar.level_scale=20: 
+foo_wave_seekbar.level_scale=24: 
+foo_wave_seekbar.level_scale=32: 
+foo_wave_seekbar.level_scale=33: 
+foo_wave_seekbar.level_scale=67: 
+foo_wave_seekbar.level_scale=99: 
+foo_wave_seekbar.level_scale=100: 
+foo_wave_seekbar.level_scale=101: 
+foo_wave_seekbar.level_scale=4294967296: 
+foo_wave_seekbar.level_scale=4294967297: 
+foo_wave_seekbar.level_scale=9223372036854775807: 
+foo_wave_seekbar.glass_background=-9223372036854775808: glassBackground=1
+foo_wave_seekbar.glass_background=-1: glassBackground=1
+foo_wave_seekbar.glass_background=0: 
+foo_wave_seekbar.glass_background=1: glassBackground=1
+foo_wave_seekbar.glass_background=2: glassBackground=1
+foo_wave_seekbar.glass_background=3: glassBackground=1
+foo_wave_seekbar.glass_background=4: glassBackground=1
+foo_wave_seekbar.glass_background=5: glassBackground=1
+foo_wave_seekbar.glass_background=6: glassBackground=1
+foo_wave_seekbar.glass_background=7: glassBackground=1
+foo_wave_seekbar.glass_background=8: glassBackground=1
+foo_wave_seekbar.glass_background=9: glassBackground=1
+foo_wave_seekbar.glass_background=10: glassBackground=1
+foo_wave_seekbar.glass_background=11: glassBackground=1
+foo_wave_seekbar.glass_background=12: glassBackground=1
+foo_wave_seekbar.glass_background=14: glassBackground=1
+foo_wave_seekbar.glass_background=15: glassBackground=1
+foo_wave_seekbar.glass_background=16: glassBackground=1
+foo_wave_seekbar.glass_background=19: glassBackground=1
+foo_wave_seekbar.glass_background=20: glassBackground=1
+foo_wave_seekbar.glass_background=24: glassBackground=1
+foo_wave_seekbar.glass_background=32: glassBackground=1
+foo_wave_seekbar.glass_background=33: glassBackground=1
+foo_wave_seekbar.glass_background=67: glassBackground=1
+foo_wave_seekbar.glass_background=99: glassBackground=1
+foo_wave_seekbar.glass_background=100: glassBackground=1
+foo_wave_seekbar.glass_background=101: glassBackground=1
+foo_wave_seekbar.glass_background=4294967296: glassBackground=1
+foo_wave_seekbar.glass_background=4294967297: glassBackground=1
+foo_wave_seekbar.glass_background=9223372036854775807: glassBackground=1
+foo_wave_seekbar.zoom_enabled=-9223372036854775808: 
+foo_wave_seekbar.zoom_enabled=-1: 
+foo_wave_seekbar.zoom_enabled=0: zoomEnabled=0
+foo_wave_seekbar.zoom_enabled=1: 
+foo_wave_seekbar.zoom_enabled=2: 
+foo_wave_seekbar.zoom_enabled=3: 
+foo_wave_seekbar.zoom_enabled=4: 
+foo_wave_seekbar.zoom_enabled=5: 
+foo_wave_seekbar.zoom_enabled=6: 
+foo_wave_seekbar.zoom_enabled=7: 
+foo_wave_seekbar.zoom_enabled=8: 
+foo_wave_seekbar.zoom_enabled=9: 
+foo_wave_seekbar.zoom_enabled=10: 
+foo_wave_seekbar.zoom_enabled=11: 
+foo_wave_seekbar.zoom_enabled=12: 
+foo_wave_seekbar.zoom_enabled=14: 
+foo_wave_seekbar.zoom_enabled=15: 
+foo_wave_seekbar.zoom_enabled=16: 
+foo_wave_seekbar.zoom_enabled=19: 
+foo_wave_seekbar.zoom_enabled=20: 
+foo_wave_seekbar.zoom_enabled=24: 
+foo_wave_seekbar.zoom_enabled=32: 
+foo_wave_seekbar.zoom_enabled=33: 
+foo_wave_seekbar.zoom_enabled=67: 
+foo_wave_seekbar.zoom_enabled=99: 
+foo_wave_seekbar.zoom_enabled=100: 
+foo_wave_seekbar.zoom_enabled=101: 
+foo_wave_seekbar.zoom_enabled=4294967296: 
+foo_wave_seekbar.zoom_enabled=4294967297: 
+foo_wave_seekbar.zoom_enabled=9223372036854775807: 
+foo_wave_seekbar.phrase_markers=-9223372036854775808: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=-1: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=0: 
+foo_wave_seekbar.phrase_markers=1: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=2: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=3: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=4: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=5: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=6: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=7: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=8: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=9: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=10: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=11: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=12: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=14: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=15: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=16: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=19: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=20: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=24: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=32: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=33: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=67: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=99: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=100: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=101: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=4294967296: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=4294967297: phraseMarkers=1
+foo_wave_seekbar.phrase_markers=9223372036854775807: phraseMarkers=1
+foo_wave_seekbar.phrase_length=-9223372036854775808: 
+foo_wave_seekbar.phrase_length=-1: 
+foo_wave_seekbar.phrase_length=0: 
+foo_wave_seekbar.phrase_length=1: 
+foo_wave_seekbar.phrase_length=2: 
+foo_wave_seekbar.phrase_length=3: 
+foo_wave_seekbar.phrase_length=4: 
+foo_wave_seekbar.phrase_length=5: 
+foo_wave_seekbar.phrase_length=6: 
+foo_wave_seekbar.phrase_length=7: 
+foo_wave_seekbar.phrase_length=8: 
+foo_wave_seekbar.phrase_length=9: 
+foo_wave_seekbar.phrase_length=10: 
+foo_wave_seekbar.phrase_length=11: 
+foo_wave_seekbar.phrase_length=12: 
+foo_wave_seekbar.phrase_length=14: 
+foo_wave_seekbar.phrase_length=15: 
+foo_wave_seekbar.phrase_length=16: phraseLength=16
+foo_wave_seekbar.phrase_length=19: 
+foo_wave_seekbar.phrase_length=20: 
+foo_wave_seekbar.phrase_length=24: 
+foo_wave_seekbar.phrase_length=32: 
+foo_wave_seekbar.phrase_length=33: 
+foo_wave_seekbar.phrase_length=67: 
+foo_wave_seekbar.phrase_length=99: 
+foo_wave_seekbar.phrase_length=100: 
+foo_wave_seekbar.phrase_length=101: 
+foo_wave_seekbar.phrase_length=4294967296: 
+foo_wave_seekbar.phrase_length=4294967297: 
+foo_wave_seekbar.phrase_length=9223372036854775807: 
+foo_wave_seekbar.phrase_break_colours=-9223372036854775808: 
+foo_wave_seekbar.phrase_break_colours=-1: 
+foo_wave_seekbar.phrase_break_colours=0: phraseBreakColours=0
+foo_wave_seekbar.phrase_break_colours=1: 
+foo_wave_seekbar.phrase_break_colours=2: 
+foo_wave_seekbar.phrase_break_colours=3: 
+foo_wave_seekbar.phrase_break_colours=4: 
+foo_wave_seekbar.phrase_break_colours=5: 
+foo_wave_seekbar.phrase_break_colours=6: 
+foo_wave_seekbar.phrase_break_colours=7: 
+foo_wave_seekbar.phrase_break_colours=8: 
+foo_wave_seekbar.phrase_break_colours=9: 
+foo_wave_seekbar.phrase_break_colours=10: 
+foo_wave_seekbar.phrase_break_colours=11: 
+foo_wave_seekbar.phrase_break_colours=12: 
+foo_wave_seekbar.phrase_break_colours=14: 
+foo_wave_seekbar.phrase_break_colours=15: 
+foo_wave_seekbar.phrase_break_colours=16: 
+foo_wave_seekbar.phrase_break_colours=19: 
+foo_wave_seekbar.phrase_break_colours=20: 
+foo_wave_seekbar.phrase_break_colours=24: 
+foo_wave_seekbar.phrase_break_colours=32: 
+foo_wave_seekbar.phrase_break_colours=33: 
+foo_wave_seekbar.phrase_break_colours=67: 
+foo_wave_seekbar.phrase_break_colours=99: 
+foo_wave_seekbar.phrase_break_colours=100: 
+foo_wave_seekbar.phrase_break_colours=101: 
+foo_wave_seekbar.phrase_break_colours=4294967296: 
+foo_wave_seekbar.phrase_break_colours=4294967297: 
+foo_wave_seekbar.phrase_break_colours=9223372036854775807: 
+foo_wave_seekbar.phrase_follow_grid=-9223372036854775808: 
+foo_wave_seekbar.phrase_follow_grid=-1: 
+foo_wave_seekbar.phrase_follow_grid=0: phraseFollowGrid=0
+foo_wave_seekbar.phrase_follow_grid=1: 
+foo_wave_seekbar.phrase_follow_grid=2: 
+foo_wave_seekbar.phrase_follow_grid=3: 
+foo_wave_seekbar.phrase_follow_grid=4: 
+foo_wave_seekbar.phrase_follow_grid=5: 
+foo_wave_seekbar.phrase_follow_grid=6: 
+foo_wave_seekbar.phrase_follow_grid=7: 
+foo_wave_seekbar.phrase_follow_grid=8: 
+foo_wave_seekbar.phrase_follow_grid=9: 
+foo_wave_seekbar.phrase_follow_grid=10: 
+foo_wave_seekbar.phrase_follow_grid=11: 
+foo_wave_seekbar.phrase_follow_grid=12: 
+foo_wave_seekbar.phrase_follow_grid=14: 
+foo_wave_seekbar.phrase_follow_grid=15: 
+foo_wave_seekbar.phrase_follow_grid=16: 
+foo_wave_seekbar.phrase_follow_grid=19: 
+foo_wave_seekbar.phrase_follow_grid=20: 
+foo_wave_seekbar.phrase_follow_grid=24: 
+foo_wave_seekbar.phrase_follow_grid=32: 
+foo_wave_seekbar.phrase_follow_grid=33: 
+foo_wave_seekbar.phrase_follow_grid=67: 
+foo_wave_seekbar.phrase_follow_grid=99: 
+foo_wave_seekbar.phrase_follow_grid=100: 
+foo_wave_seekbar.phrase_follow_grid=101: 
+foo_wave_seekbar.phrase_follow_grid=4294967296: 
+foo_wave_seekbar.phrase_follow_grid=4294967297: 
+foo_wave_seekbar.phrase_follow_grid=9223372036854775807: 
+foo_wave_seekbar.controls_mode=-9223372036854775808: 
+foo_wave_seekbar.controls_mode=-1: 
+foo_wave_seekbar.controls_mode=0: 
+foo_wave_seekbar.controls_mode=1: controlsMode=1
+foo_wave_seekbar.controls_mode=2: controlsMode=2
+foo_wave_seekbar.controls_mode=3: controlsMode=2
+foo_wave_seekbar.controls_mode=4: controlsMode=2
+foo_wave_seekbar.controls_mode=5: controlsMode=2
+foo_wave_seekbar.controls_mode=6: controlsMode=2
+foo_wave_seekbar.controls_mode=7: controlsMode=2
+foo_wave_seekbar.controls_mode=8: controlsMode=2
+foo_wave_seekbar.controls_mode=9: controlsMode=2
+foo_wave_seekbar.controls_mode=10: controlsMode=2
+foo_wave_seekbar.controls_mode=11: controlsMode=2
+foo_wave_seekbar.controls_mode=12: controlsMode=2
+foo_wave_seekbar.controls_mode=14: controlsMode=2
+foo_wave_seekbar.controls_mode=15: controlsMode=2
+foo_wave_seekbar.controls_mode=16: controlsMode=2
+foo_wave_seekbar.controls_mode=19: controlsMode=2
+foo_wave_seekbar.controls_mode=20: controlsMode=2
+foo_wave_seekbar.controls_mode=24: controlsMode=2
+foo_wave_seekbar.controls_mode=32: controlsMode=2
+foo_wave_seekbar.controls_mode=33: controlsMode=2
+foo_wave_seekbar.controls_mode=67: controlsMode=2
+foo_wave_seekbar.controls_mode=99: controlsMode=2
+foo_wave_seekbar.controls_mode=100: controlsMode=2
+foo_wave_seekbar.controls_mode=101: controlsMode=2
+foo_wave_seekbar.controls_mode=4294967296: controlsMode=2
+foo_wave_seekbar.controls_mode=4294967297: controlsMode=2
+foo_wave_seekbar.controls_mode=9223372036854775807: controlsMode=2
+foo_wave_seekbar.zoom_follow=-9223372036854775808: 
+foo_wave_seekbar.zoom_follow=-1: 
+foo_wave_seekbar.zoom_follow=0: 
+foo_wave_seekbar.zoom_follow=1: followMode=1
+foo_wave_seekbar.zoom_follow=2: followMode=2
+foo_wave_seekbar.zoom_follow=3: followMode=2
+foo_wave_seekbar.zoom_follow=4: followMode=2
+foo_wave_seekbar.zoom_follow=5: followMode=2
+foo_wave_seekbar.zoom_follow=6: followMode=2
+foo_wave_seekbar.zoom_follow=7: followMode=2
+foo_wave_seekbar.zoom_follow=8: followMode=2
+foo_wave_seekbar.zoom_follow=9: followMode=2
+foo_wave_seekbar.zoom_follow=10: followMode=2
+foo_wave_seekbar.zoom_follow=11: followMode=2
+foo_wave_seekbar.zoom_follow=12: followMode=2
+foo_wave_seekbar.zoom_follow=14: followMode=2
+foo_wave_seekbar.zoom_follow=15: followMode=2
+foo_wave_seekbar.zoom_follow=16: followMode=2
+foo_wave_seekbar.zoom_follow=19: followMode=2
+foo_wave_seekbar.zoom_follow=20: followMode=2
+foo_wave_seekbar.zoom_follow=24: followMode=2
+foo_wave_seekbar.zoom_follow=32: followMode=2
+foo_wave_seekbar.zoom_follow=33: followMode=2
+foo_wave_seekbar.zoom_follow=67: followMode=2
+foo_wave_seekbar.zoom_follow=99: followMode=2
+foo_wave_seekbar.zoom_follow=100: followMode=2
+foo_wave_seekbar.zoom_follow=101: followMode=2
+foo_wave_seekbar.zoom_follow=4294967296: followMode=2
+foo_wave_seekbar.zoom_follow=4294967297: followMode=2
+foo_wave_seekbar.zoom_follow=9223372036854775807: followMode=2
+foo_wave_seekbar.beat_size=-9223372036854775808: 
+foo_wave_seekbar.beat_size=-1: 
+foo_wave_seekbar.beat_size=0: 
+foo_wave_seekbar.beat_size=1: beatSize=1
+foo_wave_seekbar.beat_size=2: beatSize=2
+foo_wave_seekbar.beat_size=3: 
+foo_wave_seekbar.beat_size=4: 
+foo_wave_seekbar.beat_size=5: 
+foo_wave_seekbar.beat_size=6: 
+foo_wave_seekbar.beat_size=7: 
+foo_wave_seekbar.beat_size=8: beatSize=8
+foo_wave_seekbar.beat_size=9: 
+foo_wave_seekbar.beat_size=10: 
+foo_wave_seekbar.beat_size=11: 
+foo_wave_seekbar.beat_size=12: 
+foo_wave_seekbar.beat_size=14: 
+foo_wave_seekbar.beat_size=15: 
+foo_wave_seekbar.beat_size=16: beatSize=16
+foo_wave_seekbar.beat_size=19: 
+foo_wave_seekbar.beat_size=20: 
+foo_wave_seekbar.beat_size=24: 
+foo_wave_seekbar.beat_size=32: beatSize=32
+foo_wave_seekbar.beat_size=33: 
+foo_wave_seekbar.beat_size=67: 
+foo_wave_seekbar.beat_size=99: 
+foo_wave_seekbar.beat_size=100: 
+foo_wave_seekbar.beat_size=101: 
+foo_wave_seekbar.beat_size=4294967296: 
+foo_wave_seekbar.beat_size=4294967297: 
+foo_wave_seekbar.beat_size=9223372036854775807: 
+foo_wave_seekbar.snap_to_beat=-9223372036854775808: 
+foo_wave_seekbar.snap_to_beat=-1: 
+foo_wave_seekbar.snap_to_beat=0: snapToBeat=0
+foo_wave_seekbar.snap_to_beat=1: 
+foo_wave_seekbar.snap_to_beat=2: 
+foo_wave_seekbar.snap_to_beat=3: 
+foo_wave_seekbar.snap_to_beat=4: 
+foo_wave_seekbar.snap_to_beat=5: 
+foo_wave_seekbar.snap_to_beat=6: 
+foo_wave_seekbar.snap_to_beat=7: 
+foo_wave_seekbar.snap_to_beat=8: 
+foo_wave_seekbar.snap_to_beat=9: 
+foo_wave_seekbar.snap_to_beat=10: 
+foo_wave_seekbar.snap_to_beat=11: 
+foo_wave_seekbar.snap_to_beat=12: 
+foo_wave_seekbar.snap_to_beat=14: 
+foo_wave_seekbar.snap_to_beat=15: 
+foo_wave_seekbar.snap_to_beat=16: 
+foo_wave_seekbar.snap_to_beat=19: 
+foo_wave_seekbar.snap_to_beat=20: 
+foo_wave_seekbar.snap_to_beat=24: 
+foo_wave_seekbar.snap_to_beat=32: 
+foo_wave_seekbar.snap_to_beat=33: 
+foo_wave_seekbar.snap_to_beat=67: 
+foo_wave_seekbar.snap_to_beat=99: 
+foo_wave_seekbar.snap_to_beat=100: 
+foo_wave_seekbar.snap_to_beat=101: 
+foo_wave_seekbar.snap_to_beat=4294967296: 
+foo_wave_seekbar.snap_to_beat=4294967297: 
+foo_wave_seekbar.snap_to_beat=9223372036854775807: 
+# colours
+wave_color_light light waveform=80123456 background=FFF4F5F6 dark waveform=FFE6EDF2 background=FF0F1113
+bg_color_light light waveform=FF3C434B background=80123456 dark waveform=FFE6EDF2 background=FF0F1113
+wave_color_dark light waveform=FF3C434B background=FFF4F5F6 dark waveform=80123456 background=FF0F1113
+bg_color_dark light waveform=FF3C434B background=FFF4F5F6 dark waveform=FFE6EDF2 background=80123456
+# defaults of the other settings
+color_mode 0
+mixer_output_buffer_ms 100
+cache_size_mb 2048
+cache_retention_days 180
+zoom_detail 0
+lock_relative 1
+lock_width 0
+lock_height 0
+locked_width 0
+locked_height 0
+locked_width_share 0
+locked_height_share 0
+mixer_saved_output_buffer_ms 0
+grid_mode 0
+# cursor effects: stored, drawn, animates, syncs
+-1 0 0 0
+0 0 0 0
+1 1 0 0
+2 2 1 1
+3 3 1 1
+4 4 1 1
+5 1 0 0
+6 6 1 1
+7 7 1 0
+8 8 1 1
+9 9 1 1
+10 0 0 0
+11 0 0 0
+# themes: what choosing one stores, and the one found again
+-1 - found 13
+0 Custom found 13
+1 Default (Blue) foo_wave_seekbar.bg_color_dark=4279637526 foo_wave_seekbar.bg_color_light=4294111986 foo_wave_seekbar.wave_color_dark=4283278320 foo_wave_seekbar.wave_color_light=4281236945 found 1
+2 Classic (Green) foo_wave_seekbar.bg_color_dark=4278848010 foo_wave_seekbar.bg_color_light=4294243572 foo_wave_seekbar.wave_color_dark=4281597798 foo_wave_seekbar.wave_color_light=4279994938 found 2
+3 Nord foo_wave_seekbar.bg_color_dark=4281218112 foo_wave_seekbar.bg_color_light=4293718004 foo_wave_seekbar.wave_color_dark=4287152336 foo_wave_seekbar.wave_color_light=4284383660 found 3
+4 Dracula foo_wave_seekbar.bg_color_dark=4280822326 foo_wave_seekbar.bg_color_light=4294506738 foo_wave_seekbar.wave_color_dark=4290614265 foo_wave_seekbar.wave_color_light=4287323382 found 4
+5 Gruvbox foo_wave_seekbar.bg_color_dark=4280821800 foo_wave_seekbar.bg_color_light=4294701511 foo_wave_seekbar.wave_color_dark=4294869017 foo_wave_seekbar.wave_color_light=4292238606 found 5
+6 Solarized foo_wave_seekbar.bg_color_dark=4278201142 foo_wave_seekbar.bg_color_light=4294833891 foo_wave_seekbar.wave_color_dark=4280716242 foo_wave_seekbar.wave_color_light=4280716242 found 6
+7 Tokyo Night foo_wave_seekbar.bg_color_dark=4279900966 foo_wave_seekbar.bg_color_light=4292204251 foo_wave_seekbar.wave_color_dark=4286227191 foo_wave_seekbar.wave_color_light=4282210721 found 7
+8 Catppuccin foo_wave_seekbar.bg_color_dark=4280163886 foo_wave_seekbar.bg_color_light=4293915125 foo_wave_seekbar.wave_color_dark=4291536631 foo_wave_seekbar.wave_color_light=4287117807 found 8
+9 Monokai foo_wave_seekbar.bg_color_dark=4280756258 foo_wave_seekbar.bg_color_light=4294506738 foo_wave_seekbar.wave_color_dark=4289126958 foo_wave_seekbar.wave_color_light=4283341318 found 9
+10 Sunset foo_wave_seekbar.bg_color_dark=4279897866 foo_wave_seekbar.bg_color_light=4294964204 foo_wave_seekbar.wave_color_dark=4294929205 foo_wave_seekbar.wave_color_light=4293416218 found 10
+11 P31 green foo_wave_seekbar.bg_color_dark=4278981134 foo_wave_seekbar.bg_color_light=4294047218 foo_wave_seekbar.wave_color_dark=4283236220 foo_wave_seekbar.wave_color_light=4279994938 found 11
+12 P3 amber foo_wave_seekbar.bg_color_dark=4279439111 foo_wave_seekbar.bg_color_light=4294439914 foo_wave_seekbar.wave_color_dark=4294946816 foo_wave_seekbar.wave_color_light=4290275840 found 12
+13 P4 white foo_wave_seekbar.bg_color_dark=4279177491 foo_wave_seekbar.bg_color_light=4294243830 foo_wave_seekbar.wave_color_dark=4293324274 foo_wave_seekbar.wave_color_light=4282139467 found 13
+14 P7 blue foo_wave_seekbar.bg_color_dark=4278849045 foo_wave_seekbar.bg_color_light=4293981433 foo_wave_seekbar.wave_color_dark=4285511679 foo_wave_seekbar.wave_color_light=4281167040 found 14
+15 - found 13
+menu 0 11 12 13 14 1 2 3 4 5 6 7 8 9 10

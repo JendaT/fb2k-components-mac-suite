@@ -14,6 +14,7 @@
 # Extra sources and link flags are declared in the test file itself:
 #   // TEST_DEPS: src/Core/WaveformData.cpp
 #   // TEST_LIBS: -lz
+#   // TEST_SDK: yes          the foobar2000 SDK's headers and libraries
 # .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++.
 #
 # Tests run under ASan+UBSan (tests only - never the component build).
@@ -57,6 +58,15 @@ else
 fi
 
 core_begin "$OPT_FLAG" "${INSTRUMENT_FLAGS[@]}"
+
+# For TEST_SDK. The SDK's own warnings aren't ours.
+SDK_DIR="$(ruby -r "$PROJECT_DIR/../../shared/sdk_config" -e 'puts File.expand_path(Fb2kSdk.path, ARGV[0])' "$PROJECT_DIR")"
+SDK_FLAGS=(-DFOOBAR2000_HAVE_CFG_VAR_LEGACY=1
+    -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" -isystem "$SDK_DIR/pfc"
+    -Xlinker "$SDK_DIR/foobar2000/foobar2000_component_client/build/Release/libfoobar2000_component_client.a"
+    -Xlinker "$SDK_DIR/foobar2000/SDK/build/Release/libfoobar2000_SDK.a"
+    -Xlinker "$SDK_DIR/foobar2000/shared/build/Release/libshared.a"
+    -Xlinker "$SDK_DIR/pfc/build/Release/libpfc.a" -framework Cocoa)
 
 BINARIES=()
 
@@ -104,6 +114,10 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.cpp "$PROJECT_DIR"/Tests/*Tests.mm;
         link_flags+=("$lib")
     done
     set +f
+
+    if grep -q '^// TEST_SDK: yes' "$test_file"; then
+        link_flags+=("${SDK_FLAGS[@]}")
+    fi
 
     out="$TEST_BUILD_DIR/$name"
     echo "==> Compiling unit tests ($module)..."
