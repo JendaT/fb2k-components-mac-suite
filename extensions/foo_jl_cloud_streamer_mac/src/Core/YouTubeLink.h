@@ -25,6 +25,11 @@ inline int youTubeLinkTTL(const std::string& link, int64_t nowUnix) {
     return (int)std::clamp<int64_t>(expires - nowUnix - 300, 0, 24 * 3600);
 }
 
+// WebM (Opus) or else MP4 (AAC): the link names its type, as mime=audio%2Fwebm.
+inline bool youTubeLinkIsWebM(const std::string& link) {
+    return link.find("mime=audio%2Fwebm") != std::string::npos || link.find("mime=audio/webm") != std::string::npos;
+}
+
 // Seconds until the link works. YouTube turns some of its links on only a few
 // seconds after the lookup and refuses them before; yt-dlp says when. 0 when it
 // already works, and never more than half a minute, whatever the clock says.

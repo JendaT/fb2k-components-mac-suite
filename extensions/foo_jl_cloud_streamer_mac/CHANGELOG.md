@@ -6,7 +6,7 @@ All notable changes to Cloud Streamer will be documented in this file.
 
 ### Added
 - **Search sources**: SimPlaylist's search can search Mixcloud while you type and SoundCloud on Return; Return shows up to 50 results in the Browser.
-- **YouTube**: Plays video, YouTube Music, Shorts and youtu.be links as audio (AAC, 128 kbps) with title, artist, cover and chapters.
+- **YouTube**: Plays video, YouTube Music, Shorts and youtu.be links as audio (Opus, about 130 kbps) with title, artist, cover and chapters.
 - **YouTube search**: Third service in the Cloud Browser panel.
 
 ### Fixed
@@ -16,6 +16,8 @@ All notable changes to Cloud Streamer will be documented in this file.
 - **yt-dlp**: Safe when a search, playback and the preferences page use it at once; a running yt-dlp stops when foobar2000 quits.
 - **yt-dlp and Homebrew**: yt-dlp finds deno and other Homebrew tools when foobar2000 is opened from Finder.
 - **Missing metadata**: A field yt-dlp leaves empty (null) no longer crashes the component.
+- **Chapters**: Mixcloud tracklists and YouTube chapters stay when a track is played again from the cache.
+- **Stop while loading**: Stop or Next during a lookup is answered at once.
 
 ### Technical
 - **Search jobs**: Each search has its own cancel flag and runs on one queue per client and service; results arrive once on the main thread, never after quit, and quit cancels every search.
@@ -24,6 +26,7 @@ All notable changes to Cloud Streamer will be documented in this file.
 - **yt-dlp process**: One tested runner for every yt-dlp run, with abort, timeout, kill after 1 s and quit; the validated path has a lock and must match the configured one.
 - **Mixcloud time limit**: A search ends at its timeout even while data still arrives.
 - **Ranged streams**: YouTube is read in 512 KB ranges with one piece of read-ahead, since a plain download is held to 30 KB/s; a link that runs out is replaced without leaving the position. See `docs/youtube-streams.md`.
+- **WebM seeking**: The file's own index is used, which foobar2000's reader ignores; a far seek in a two-hour mix takes 0.2 s instead of 18 s.
 
 ## [0.2.0] - 2026-02-18
 

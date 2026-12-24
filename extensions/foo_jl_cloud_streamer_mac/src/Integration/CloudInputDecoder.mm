@@ -39,53 +39,35 @@ static double secondsUntil(double availableAt) {
     return youTubeLinkWait(availableAt, [NSDate date].timeIntervalSince1970);
 }
 
-// A new link for a stream whose old one ran out, once it works. The lookup runs
-// on its own thread, so an abort is answered at once; it then ends by itself.
+// A new link for a stream whose old one ran out, once it works.
 static std::string freshLink(const std::string& internalURL, const AbortCheck& aborting) {
-    struct Lookup {
-        std::string address;  // its own copy: the lookup may outlive this call
-        std::atomic<bool> abort{false};
-        std::string link;
-        double availableAt = 0.0;
-        dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    };
-    auto lookup = std::make_shared<Lookup>();
-    lookup->address = internalURL;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        ResolveResult result = StreamResolver::shared().resolveBypassCache(lookup->address, &lookup->abort);
-        if (result.success) lookup->link = result.streamURL;
-        lookup->availableAt = result.availableAt;
-        dispatch_semaphore_signal(lookup->done);
-    });
-    while (dispatch_semaphore_wait(lookup->done, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)) != 0) {
-        if (aborting()) {
-            lookup->abort = true;
-            return "";
-        }
-    }
-    while (!lookup->link.empty() && secondsUntil(lookup->availableAt) > 0) {
+    const ResolveResult result = StreamResolver::shared().resolveAbortable(internalURL, true, aborting);
+    if (!result.success) return "";
+    while (secondsUntil(result.availableAt) > 0) {
         if (aborting()) return "";
-        [NSThread sleepForTimeInterval:std::min(0.05, secondsUntil(lookup->availableAt))];
+        [NSThread sleepForTimeInterval:std::min(0.05, secondsUntil(result.availableAt))];
     }
-    return lookup->link;
+    return result.streamURL;
 }
 
 // YouTube's links have no file extension to find a decoder by, and are held
 // down to a crawl unless read in ranges. So the stream is opened here, and
-// foobar2000's MP4 inputs get it under a name they know. It has more than one,
+// foobar2000's own inputs get it under a name they know. MP4 has more than one,
 // in no fixed order: each is tried, as TIDAL's decoder does.
-static void openYouTubeStream(service_ptr_t<input_decoder>& p_decoder, const std::string& internalURL,
-                              const std::string& streamURL, double availableAt, abort_callback& p_abort) {
+static RangedInput openYouTubeStream(service_ptr_t<input_decoder>& p_decoder, const std::string& internalURL,
+                                     const std::string& streamURL, double availableAt, abort_callback& p_abort) {
     const auto start = std::chrono::steady_clock::now();
     const double wait = secondsUntil(availableAt);
     if (wait > 0) p_abort.sleep(wait);
 
-    const char* const name = "stream.m4a";
-    const char* const contentType = "audio/mp4";
+    const bool webM = youTubeLinkIsWebM(streamURL);
+    const char* const name = webM ? "stream.mka" : "stream.m4a";
+    const char* const contentType = webM ? "audio/webm" : "audio/mp4";
 
     service_ptr_t<RangedStreamFile> stream = fb2k::service_new<RangedStreamFile>();
     stream->open(streamURL, contentType,
                  [internalURL](const AbortCheck& aborting) { return freshLink(internalURL, aborting); }, p_abort);
+    if (webM) stream->loadIndex(p_abort);
 
     pfc::list_t<input_entry::ptr> byPath, byType;
     input_entry::g_find_inputs_by_path(byPath, name, false);
@@ -108,7 +90,7 @@ static void openYouTubeStream(service_ptr_t<input_decoder>& p_decoder, const std
                      std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()) + " ms (" +
                      std::to_string((int)(wait * 1000)) + " ms until the link worked), " +
                      std::to_string(stream->requestCount()) + " requests");
-            return;
+            return {stream, entry, name};
         } catch (const exception_aborted&) {
             throw;
         } catch (const std::exception& e) {
@@ -129,20 +111,17 @@ static const GUID g_cloudInputGUID =
 // CloudInputDecoder implementation
 
 CloudInputDecoder::CloudInputDecoder()
-    : m_abortFlag(false)
-    , m_initialized(false)
+    : m_initialized(false)
     , m_flags(0)
     , m_subsong(0)
     , m_403Retry(false) {
 }
 
 CloudInputDecoder::~CloudInputDecoder() {
-    m_abortFlag = true;
 }
 
 void CloudInputDecoder::open(const char* p_path, abort_callback& p_abort) {
     std::string path(p_path);
-    m_abortFlag = false;
     m_403Retry = false;
 
     console::info(("[Cloud Streamer] open() called with: " + path).c_str());
@@ -172,7 +151,9 @@ void CloudInputDecoder::open(const char* p_path, abort_callback& p_abort) {
 void CloudInputDecoder::openStream(abort_callback& p_abort) {
     // Resolve stream URL
     console::info(("[Cloud Streamer] Resolving: " + m_internalURL).c_str());
-    auto result = StreamResolver::shared().resolve(m_internalURL, &m_abortFlag);
+    auto result = StreamResolver::shared().resolveAbortable(m_internalURL, false,
+                                                            [&p_abort] { return p_abort.is_aborting(); });
+    p_abort.check();
 
     if (!result.success) {
         std::string errorMsg = "Failed to resolve stream: " + result.errorMessage;
@@ -186,7 +167,7 @@ void CloudInputDecoder::openStream(abort_callback& p_abort) {
     console::info(("[Cloud Streamer] Got stream URL: " + m_streamURL.substr(0, 80) + "...").c_str());
 
     if (URLUtils::getService(m_internalURL) == CloudService::YouTube) {
-        openYouTubeStream(m_decoder, m_internalURL, m_streamURL, result.availableAt, p_abort);
+        m_ranged = openYouTubeStream(m_decoder, m_internalURL, m_streamURL, result.availableAt, p_abort);
         return;
     }
 
@@ -217,7 +198,9 @@ bool CloudInputDecoder::tryReopen(abort_callback& p_abort) {
 
     try {
         // Bypass cache to get fresh URL
-        auto result = StreamResolver::shared().resolveBypassCache(m_internalURL, &m_abortFlag);
+        auto result = StreamResolver::shared().resolveAbortable(m_internalURL, true,
+                                                                [&p_abort] { return p_abort.is_aborting(); });
+        p_abort.check();
 
         if (!result.success) {
             return false;
@@ -244,6 +227,8 @@ bool CloudInputDecoder::tryReopen(abort_callback& p_abort) {
 
         logDebug("CloudInputDecoder: successfully re-resolved stream");
         return true;
+    } catch (const exception_aborted&) {
+        throw;
     } catch (...) {
         return false;
     }
@@ -312,7 +297,26 @@ bool CloudInputDecoder::run(audio_chunk& p_chunk, abort_callback& p_abort) {
     }
 }
 
+// A far seek in a WebM stream, in one step: foobar2000's reader would walk there
+// from the start. Its decoder remembers what it walked past, so a new one gets
+// the stream with the part before the place hidden. A failure ends the track:
+// the old decoder's time may start elsewhere. False: the stream has no index.
+bool CloudInputDecoder::seekByIndex(double p_seconds, abort_callback& p_abort) {
+    if (!m_ranged.stream.is_valid() || !m_ranged.stream->hasIndex()) return false;
+    // Opus wants 80 ms of audio before the place it starts from.
+    const double hidden = m_ranged.stream->skipTo(p_seconds - 1.0);
+    m_ranged.stream->seek(0, p_abort);
+    service_ptr_t<input_decoder> decoder;
+    m_ranged.entry->open_for_decoding(decoder, m_ranged.stream, m_ranged.name, p_abort);
+    if (!decoder.is_valid()) pfc::throw_exception_with_message<exception_io_data>("Could not seek in the stream");
+    decoder->initialize(m_subsong, m_flags, p_abort);
+    decoder->seek(p_seconds - hidden, p_abort);
+    m_decoder = decoder;
+    return true;
+}
+
 void CloudInputDecoder::seek(double p_seconds, abort_callback& p_abort) {
+    if (seekByIndex(p_seconds, p_abort)) return;
     if (m_decoder.is_valid()) {
         m_decoder->seek(p_seconds, p_abort);
     }

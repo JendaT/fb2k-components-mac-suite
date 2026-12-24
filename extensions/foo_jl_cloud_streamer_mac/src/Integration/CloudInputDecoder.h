@@ -2,10 +2,17 @@
 
 #include "../fb2k_sdk.h"
 #include "../Core/TrackInfo.h"
-#include <atomic>
+#include "RangedStreamFile.h"
 #include <optional>
 
 namespace cloud_streamer {
+
+// A stream read in ranges, with what opened it. Empty for the other services.
+struct RangedInput {
+    service_ptr_t<RangedStreamFile> stream;
+    input_entry::ptr entry;
+    const char* name = "";
+};
 
 // Input decoder for cloud streaming URLs
 // Wraps underlying HTTP decoder after resolving stream URL
@@ -40,6 +47,8 @@ private:
     // Resolve stream and open underlying decoder
     void openStream(abort_callback& p_abort);
 
+    bool seekByIndex(double p_seconds, abort_callback& p_abort);
+
     // Try to reopen on 403 error
     bool tryReopen(abort_callback& p_abort);
 
@@ -47,8 +56,8 @@ private:
     std::string m_streamURL;
     std::optional<TrackInfo> m_trackInfo;
     service_ptr_t<input_decoder> m_decoder;
+    RangedInput m_ranged;
     event_logger::ptr m_logger;
-    std::atomic<bool> m_abortFlag;
     bool m_initialized;
     unsigned m_flags;
     t_uint32 m_subsong;

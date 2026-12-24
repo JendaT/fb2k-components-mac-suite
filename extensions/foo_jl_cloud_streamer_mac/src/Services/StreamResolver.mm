@@ -69,6 +69,34 @@ ResolveResult StreamResolver::resolveBypassCache(const std::string& internalURL,
     return doResolve(internalURL, true, abortFlag);
 }
 
+ResolveResult StreamResolver::resolveAbortable(const std::string& internalURL,
+                                               bool bypassCache,
+                                               const std::function<bool()>& aborting) {
+    struct Lookup {
+        std::string address;  // its own copy: the lookup may outlive this call
+        std::atomic<bool> abort{false};
+        ResolveResult result;
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    };
+    auto lookup = std::make_shared<Lookup>();
+    lookup->address = internalURL;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        lookup->result = doResolve(lookup->address, bypassCache, &lookup->abort);
+        dispatch_semaphore_signal(lookup->done);
+    });
+    while (dispatch_semaphore_wait(lookup->done, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)) != 0) {
+        if (aborting()) {
+            lookup->abort = true;
+            ResolveResult cancelled;
+            cancelled.success = false;
+            cancelled.error = JLCloudError::Cancelled;
+            cancelled.errorMessage = "Operation cancelled";
+            return cancelled;
+        }
+    }
+    return lookup->result;
+}
+
 ResolveResult StreamResolver::doResolve(const std::string& internalURL,
                                         bool bypassCache,
                                         std::atomic<bool>* abortFlag) {

@@ -235,7 +235,11 @@ void ThumbnailCache::downloadThumbnail(const std::string& url,
                         // Verify it's an image
                         NSHTTPURLResponse* httpResponse = (NSHTTPURLResponse*)response;
                         NSString* contentType = httpResponse.allHeaderFields[@"Content-Type"];
-                        if (contentType && ![contentType containsString:@"image"]) {
+                        if (httpResponse.statusCode != 200) {
+                            // An error may come with a picture too: YouTube's 404 does.
+                            result.success = false;
+                            result.errorMessage = "The server answered " + std::to_string(httpResponse.statusCode);
+                        } else if (contentType && ![contentType containsString:@"image"]) {
                             result.success = false;
                             result.errorMessage = "Response is not an image";
                         } else {
