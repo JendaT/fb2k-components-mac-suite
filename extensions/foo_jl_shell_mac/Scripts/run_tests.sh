@@ -1,12 +1,10 @@
 #!/bin/bash
 #
-# run_tests.sh - Compile and run unit tests for the pure-logic Core models.
+# run_tests.sh - Compile and run the unit tests of core/shell and core/common,
+# and those in Tests/, if any.
 #
-# Core models are plain C++ (no foobar2000 SDK), so they compile standalone
-# with clang in about a second - no Xcode target or SDK needed. build.sh runs
-# this first and aborts the build on any failure.
-#
-# Each Tests/*Tests.cpp is its own binary, linked with every src/Core/*.cpp.
+# They are plain C++ (no foobar2000 SDK), so no Xcode target or SDK is needed.
+# build.sh runs this first and aborts the build on any failure.
 
 set -e
 
@@ -20,10 +18,6 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
-CORE_SOURCES=()
-for source in "$PROJECT_DIR"/src/Core/*.cpp; do
-    [ ! -f "$source" ] || CORE_SOURCES+=("$source")
-done
 FAILED=0
 FOUND=0
 
@@ -33,7 +27,7 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.cpp; do
     name="$(basename "$test_file" .cpp)"
     echo "==> Compiling $name..."
     core_cxx -std=gnu++20 -O1 -Wall -Wextra \
-        "$test_file" "${CORE_SOURCES[@]}" \
+        "$test_file" \
         -o "$TEST_BUILD_DIR/$name"
     echo "==> Running $name..."
     if ! "$TEST_BUILD_DIR/$name"; then

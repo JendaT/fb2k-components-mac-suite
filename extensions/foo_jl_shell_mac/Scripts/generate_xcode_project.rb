@@ -42,7 +42,6 @@ uuid_product = generate_uuid
 
 # Source file groups
 uuid_src_group = generate_uuid
-uuid_core_group = generate_uuid
 uuid_ui_group = generate_uuid
 uuid_integration_group = generate_uuid
 uuid_resources_group = generate_uuid
@@ -75,7 +74,6 @@ uuid_pfc_lib = generate_uuid
 uuid_pfc_lib_ref = generate_uuid
 
 # Collect source files
-core_files = Dir.glob("src/Core/*.{cpp,h,mm}").map { |f| File.basename(f) }
 ui_files = Dir.glob("src/UI/*.{cpp,h,mm}").map { |f| File.basename(f) }
 integration_files = Dir.glob("src/Integration/*.{cpp,h,mm}").map { |f| File.basename(f) }
 
@@ -86,7 +84,7 @@ resource_files = Dir.glob("Resources/*.xib").map { |f| File.basename(f) }
 file_uuids = {}
 file_ref_uuids = {}
 
-[core_files, ui_files, integration_files].flatten.each do |file|
+[ui_files, integration_files].flatten.each do |file|
   file_uuids[file] = generate_uuid
   file_ref_uuids[file] = generate_uuid
 end
@@ -102,7 +100,6 @@ uuid_infoplist = generate_uuid
 
 puts "Generating Xcode project structure..."
 puts "  Version: #{COMPONENT_VERSION}"
-puts "  Core files: #{core_files.join(', ')}"
 puts "  UI files: #{ui_files.join(', ')}"
 puts "  Integration files: #{integration_files.join(', ')}"
 puts "  Resource files: #{resource_files.join(', ')}"
@@ -124,7 +121,7 @@ pbxproj_content = <<~PBXPROJ
 PBXPROJ
 
 # Add build file entries for source files
-[['Core', core_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
+[['UI', ui_files], ['Integration', integration_files]].each do |group, files|
   files.each do |file|
     next if file.end_with?('.h')  # Don't compile headers
     pbxproj_content += "\t\t#{file_uuids[file]} /* #{file} in Sources */ = {isa = PBXBuildFile; fileRef = #{file_ref_uuids[file]} /* #{file} */; };\n"
@@ -158,7 +155,7 @@ pbxproj_content += <<~PBXPROJ
 PBXPROJ
 
 # Add file references for source files
-[['Core', core_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
+[['UI', ui_files], ['Integration', integration_files]].each do |group, files|
   files.each do |file|
     file_type = if file.end_with?('.h')
       'sourcecode.c.h'
@@ -238,25 +235,10 @@ pbxproj_content += <<~PBXPROJ
 \t\t#{uuid_src_group} /* src */ = {
 \t\t\tisa = PBXGroup;
 \t\t\tchildren = (
-\t\t\t\t#{uuid_core_group} /* Core */,
 \t\t\t\t#{uuid_ui_group} /* UI */,
 \t\t\t\t#{uuid_integration_group} /* Integration */,
 \t\t\t);
 \t\t\tpath = src;
-\t\t\tsourceTree = "<group>";
-\t\t};
-\t\t#{uuid_core_group} /* Core */ = {
-\t\t\tisa = PBXGroup;
-\t\t\tchildren = (
-PBXPROJ
-
-core_files.each do |file|
-  pbxproj_content += "\t\t\t\t#{file_ref_uuids[file]} /* #{file} */,\n"
-end
-
-pbxproj_content += <<~PBXPROJ
-\t\t\t);
-\t\t\tpath = Core;
 \t\t\tsourceTree = "<group>";
 \t\t};
 \t\t#{uuid_ui_group} /* UI */ = {
@@ -406,7 +388,7 @@ pbxproj_content += <<~PBXPROJ
 PBXPROJ
 
 # Add all source files (not headers) to sources build phase
-[['Core', core_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
+[['UI', ui_files], ['Integration', integration_files]].each do |group, files|
   files.each do |file|
     next if file.end_with?('.h')
     pbxproj_content += "\t\t\t\t#{file_uuids[file]} /* #{file} in Sources */,\n"
