@@ -1,0 +1,530 @@
+//
+//  ViewLayoutTests.mm
+//  foo_jl_biography_mac
+//
+//  Lays out, draws and clicks the real views, off screen, and writes what they do as lines "kind numbers | numbers".
+//  core/biography/tests/fixtures/layouts.txt has those lines on record; core's LayoutTests reads the same file.
+//  With --record the program writes it anew; do that only when the layout is meant to change.
+//
+//  Lines that contain the size of a text depend on the system's fonts. They are compared with the arithmetic below.
+//
+
+#import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
+#import <objc/runtime.h>
+#import "../src/Core/ArtistImage.h"
+#import "../src/Core/ArtistImageCache.h"
+#import "../src/Core/BiographyData.h"
+#import "../src/UI/ArtistGalleryView.h"
+#import "../src/UI/BiographyContentView.h"
+#import "../src/UI/BiographyEmptyView.h"
+#import "../src/UI/BiographyErrorView.h"
+#import "../src/UI/BiographyLoadingView.h"
+#import "../src/UI/LightboxWindowController.h"
+
+#include <string>
+#include <vector>
+
+static int g_failures = 0;
+static int g_checks = 0;
+
+static void check(BOOL ok, NSString *what) {
+    g_checks++;
+    if (ok) return;
+    g_failures++;
+    printf("FAIL %s\n", what.UTF8String);
+}
+
+#pragma mark - Image cache that only notes what it's asked
+
+static NSMutableArray<NSString *> *g_loads;
+static NSMutableArray<NSString *> *g_prefetched;
+static NSMutableArray<void (^)(NSImage *)> *g_waiting;
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
+@implementation ArtistImageCache
++ (instancetype)shared {
+    static ArtistImageCache *cache = [[ArtistImageCache alloc] init];
+    return cache;
+}
+- (NSImage *)cachedImageForURL:(NSURL *)url size:(ArtistImageCacheSize)size { return nil; }
+- (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *))completion {
+    [g_loads addObject:url.lastPathComponent];
+    [g_waiting addObject:completion];
+}
+- (void)prefetchImages:(NSArray<NSURL *> *)urls size:(ArtistImageCacheSize)size {
+    for (NSURL *url in urls) [g_prefetched addObject:url.lastPathComponent];
+}
+@end
+#pragma clang diagnostic pop
+
+static NSArray<ArtistImage *> *imagesNamed(NSString *prefix, NSUInteger count) {
+    NSMutableArray *images = [NSMutableArray array];
+    for (NSUInteger i = 0; i < count; i++) {
+        NSString *url = [NSString stringWithFormat:@"https://img.example/%@%lu", prefix, (unsigned long)i];
+        [images addObject:[[ArtistImage alloc] initWithURL:[NSURL URLWithString:url] thumbnailURL:nil
+                                                 imageType:ArtistImageTypeThumbnail source:BiographySourceDeezer likes:0]];
+    }
+    return images;
+}
+
+#pragma mark - What gets drawn
+
+static NSMutableArray<NSValue *> *g_ovals;
+static NSMutableArray<NSValue *> *g_points;
+static NSMutableArray<NSDictionary *> *g_texts;
+static NSRect g_imageTo, g_imageFrom;
+
+@interface NotingImage : NSImage
+@end
+@implementation NotingImage
+- (void)drawInRect:(NSRect)to fromRect:(NSRect)from operation:(NSCompositingOperation)op fraction:(CGFloat)fraction {
+    g_imageTo = to;
+    g_imageFrom = from;
+}
+@end
+
+template <class Block> static IMP replace(Class cls, SEL selector, Block block) {
+    return method_setImplementation(class_getInstanceMethod(cls, selector), imp_implementationWithBlock(block));
+}
+
+static void noteDrawing() {
+    using Oval = NSBezierPath *(*)(id, SEL, NSRect);
+    static Oval oval;
+    oval = reinterpret_cast<Oval>(replace(object_getClass(NSBezierPath.class), @selector(bezierPathWithOvalInRect:), ^(id self, NSRect r) {
+        [g_ovals addObject:[NSValue valueWithRect:r]];
+        // An oval is made of points itself.
+        NSMutableArray *points = g_points;
+        g_points = nil;
+        NSBezierPath *path = oval(self, @selector(bezierPathWithOvalInRect:), r);
+        g_points = points;
+        return path;
+    }));
+    using Add = void (*)(id, SEL, NSPoint);
+    static Add move, line;
+    move = reinterpret_cast<Add>(replace(NSBezierPath.class, @selector(moveToPoint:), ^(id self, NSPoint p) {
+        [g_points addObject:[NSValue valueWithPoint:p]];
+        move(self, @selector(moveToPoint:), p);
+    }));
+    line = reinterpret_cast<Add>(replace(NSBezierPath.class, @selector(lineToPoint:), ^(id self, NSPoint p) {
+        [g_points addObject:[NSValue valueWithPoint:p]];
+        line(self, @selector(lineToPoint:), p);
+    }));
+    replace(NSString.class, @selector(drawAtPoint:withAttributes:), ^(NSString *self, NSPoint p, NSDictionary *attributes) {
+        [g_texts addObject:@{@"text": self, @"at": [NSValue valueWithPoint:p],
+                             @"size": [NSValue valueWithSize:[self sizeWithAttributes:attributes]]}];
+    });
+}
+
+static void draw(NSView *view) {
+    g_ovals = [NSMutableArray array];
+    g_points = [NSMutableArray array];
+    g_texts = [NSMutableArray array];
+    g_imageTo = g_imageFrom = NSZeroRect;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:8 pixelsHigh:8
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [view drawRect:view.bounds];
+    [NSGraphicsContext restoreGraphicsState];
+}
+
+#pragma mark - Lines
+
+using Numbers = std::vector<double>;
+static NSMutableArray<NSString *> *g_lines;
+
+static NSString *text(const Numbers &numbers) {
+    NSMutableString *out = [NSMutableString string];
+    for (const double n : numbers) [out appendFormat:@" %.17g", n];
+    return out;
+}
+static NSString *line(NSString *kind, const Numbers &in, const Numbers &out) {
+    return [NSString stringWithFormat:@"%@%@ |%@", kind, text(in), text(out)];
+}
+static void note(NSString *kind, const Numbers &in, const Numbers &out) { [g_lines addObject:line(kind, in, out)]; }
+
+static void add(Numbers &n, NSRect r) { n.insert(n.end(), {r.origin.x, r.origin.y, r.size.width, r.size.height}); }
+static void add(Numbers &n, NSSize s) { n.insert(n.end(), {s.width, s.height}); }
+static void add(Numbers &n, NSPoint p) { n.insert(n.end(), {p.x, p.y}); }
+template <class... T> static Numbers numbers(T... values) {
+    Numbers n;
+    (add(n, values), ...);
+    return n;
+}
+
+static NSRect frameOf(NSView *view, NSString *key) { return [[view valueForKey:key] frame]; }
+
+/// A view turns a negative width or height round, and so does this.
+static NSRect asFrame(double x, double y, double w, double h) { return CGRectStandardize(NSMakeRect(x, y, w, h)); }
+
+/// For lines that contain the size of a text: the same line, worked out here.
+static NSString *workedOut(NSString *kind, const Numbers &in) {
+    const double w = in[0], h = in[1];
+    if ([kind isEqualToString:@"empty"] || [kind isEqualToString:@"loading"]) {
+        const double side = [kind isEqualToString:@"empty"] ? 48 : 32, tw = in[2], th = in[3];
+        const double top = h - (h - (side + 12 + th)) / 2;
+        return line(kind, in, {(w - side) / 2, top - side, side, side, (w - tw) / 2, top - side - 12 - th, tw, th});
+    }
+    if ([kind isEqualToString:@"error"]) {
+        const BOOL detail = in[4] != 0;
+        const double total = in[3] + (detail ? 8 + in[6] : 0) + 8 + in[8];
+        double y = h - (h - total) / 2 - in[3];
+        Numbers out = {(w - in[2]) / 2, y, in[2], in[3]};
+        if (detail) {
+            y -= 8 + in[6];
+            out.insert(out.end(), {(w - in[5]) / 2, y, in[5], in[6]});
+        }
+        y -= 8 + in[8];
+        out.insert(out.end(), {(w - in[7]) / 2, y, in[7], in[8]});
+        return line(kind, in, out);
+    }
+    if ([kind isEqualToString:@"bar"]) {
+        double y = h - 8;
+        Numbers out;
+        if (in[2] >= 0) {
+            y -= in[2];
+            add(out, asFrame(12, y, w - 24, in[2]));
+            y -= 4;
+        }
+        if (in[3] != 0) add(out, asFrame(12, y - 22, w - 24, 22));
+        return line(kind, in, out);
+    }
+    if ([kind isEqualToString:@"busy"]) return line(kind, in, {(w - in[2]) / 2, (h - in[3]) / 2});
+    if ([kind isEqualToString:@"counter"]) return line(kind, in, {(w - in[2]) / 2, 16});
+    return nil;
+}
+
+static const std::vector<NSSize> kAreas = {{320, 400}, {333.5, 400.5}, {1200, 90}, {100, 30}, {0, 0}};
+
+#pragma mark - Panels with a centred message
+
+static void observeStatusViews() {
+    for (const NSSize area : kAreas) {
+        const NSRect frame = {NSZeroPoint, area};
+        for (NSString *message in @[@"No biography found for Quiet Harbour", @"x"]) {
+            BiographyEmptyView *empty = [[BiographyEmptyView alloc] initWithFrame:frame];
+            [empty setMessage:message];
+            [empty layout];
+            const NSRect label = frameOf(empty, @"messageLabel");
+            note(@"empty", numbers(area, label.size), numbers(frameOf(empty, @"iconView"), label));
+        }
+        for (NSString *artist in @[@"", @"Quiet Harbour"]) {
+            BiographyLoadingView *loading = [[BiographyLoadingView alloc] initWithFrame:frame];
+            [loading setArtistName:artist];
+            [loading layout];
+            const NSRect label = frameOf(loading, @"messageLabel");
+            note(@"loading", numbers(area, label.size), numbers(frameOf(loading, @"spinner"), label));
+        }
+        for (NSString *detail in @[@"", @"Check your internet connection and try again."]) {
+            BiographyErrorView *error = [[BiographyErrorView alloc] initWithFrame:frame];
+            [error setErrorMessage:nil];
+            [error setErrorDetail:detail];
+            [error layout];
+            const NSRect title = frameOf(error, @"titleLabel"), extra = frameOf(error, @"detailLabel"), button = frameOf(error, @"retryButton");
+            const BOOL has = detail.length > 0;
+            check([[error valueForKey:@"detailLabel"] isHidden] == !has, @"the detail is hidden when there is none");
+            Numbers in = numbers(area, title.size);
+            in.push_back(has ? 1 : 0);
+            add(in, has ? extra.size : NSZeroSize);
+            add(in, button.size);
+            Numbers out = numbers(title);
+            if (has) add(out, extra);
+            add(out, button);
+            note(@"error", in, out);
+        }
+    }
+}
+
+static void testTexts() {
+    BiographyEmptyView *empty = [[BiographyEmptyView alloc] initWithFrame:NSZeroRect];
+    BiographyLoadingView *loading = [[BiographyLoadingView alloc] initWithFrame:NSZeroRect];
+    BiographyErrorView *error = [[BiographyErrorView alloc] initWithFrame:NSZeroRect];
+    NSString *(^shown)(NSView *, NSString *) = ^(NSView *view, NSString *key) { return [[view valueForKey:key] stringValue]; };
+    check([shown(empty, @"messageLabel") isEqual:@"No track playing"], @"empty view at first");
+    [empty setMessage:@"Something"];
+    check([shown(empty, @"messageLabel") isEqual:@"Something"], @"empty view with a message");
+    [empty setMessage:nil];
+    check([shown(empty, @"messageLabel") isEqual:@"No track playing"], @"empty view without a message");
+    check([shown(loading, @"messageLabel") isEqual:@"Loading biography..."], @"loading view at first");
+    [loading setArtistName:@"Ørjan 🦊"];
+    check([shown(loading, @"messageLabel") isEqual:@"Loading biography for Ørjan 🦊..."], @"loading view with a name");
+    [loading setArtistName:nil];
+    check([shown(loading, @"messageLabel") isEqual:@"Loading biography..."], @"loading view without a name");
+    check([shown(error, @"titleLabel") isEqual:@"No biography available"], @"error view at first");
+    [error setErrorMessage:@"Artist not found"];
+    check([shown(error, @"titleLabel") isEqual:@"Artist not found"], @"error view with a title");
+    [error setErrorMessage:nil];
+    check([shown(error, @"titleLabel") isEqual:@"No biography available"], @"error view without a title");
+    check([shown(error, @"detailLabel") isEqual:@""], @"error view without a detail");
+}
+
+#pragma mark - Biography
+
+static void observeContent() {
+    for (const NSSize area : kAreas) {
+        for (int parts = 0; parts < 8; parts++) {
+            BiographyDataBuilder *data = [[BiographyDataBuilder alloc] initWithArtistName:@"Quiet Harbour"];
+            data.biography = @"Slow songs.";
+            data.biographySource = parts & 1 ? BiographySourceLastFm : BiographySourceUnknown;
+            NSMutableArray *tags = [NSMutableArray array];
+            for (int i = 0; parts & 2 && i < 12; i++) [tags addObject:[NSString stringWithFormat:@"tag %d", i]];
+            data.tags = tags;
+            BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:{NSZeroPoint, area}];
+            [view updateWithBiographyData:[data build]];
+            [view updateGalleryImages:parts & 4 ? imagesNamed(@"a", 2) : @[]];
+            [view layout];
+
+            const NSRect bar = frameOf(view, @"bottomBar"), gallery = view.galleryView.frame;
+            Numbers in = numbers(area);
+            in.insert(in.end(), {parts & 1 ? 1. : 0., parts & 2 ? 1. : 0., parts & 4 ? 120. : 0.});
+            Numbers out = numbers(bar, gallery, frameOf(view, @"scrollView"));
+            note(@"panel", in, out);
+
+            const NSRect source = frameOf(view, @"sourceLabel"), row = frameOf(view, @"tagsScrollView");
+            in = numbers(bar.size);
+            in.insert(in.end(), {parts & 1 ? source.size.height : -1, parts & 2 ? 1. : 0.});
+            out = {};
+            if (parts & 1) add(out, source);
+            if (parts & 2) add(out, row);
+            note(@"bar", in, out);
+            check([[[view valueForKey:@"tagsStack"] arrangedSubviews] count] == (parts & 2 ? 10u : 0u), @"ten tags at most");
+            check([[[view valueForKey:@"tagsStack"] superview] isKindOfClass:NSClipView.class], @"the tags scroll");
+        }
+    }
+}
+
+#pragma mark - Gallery strip
+
+static NSEvent *mouse(NSEventType type, NSPoint at) {
+    return [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:0 windowNumber:0 context:nil
+                           eventNumber:0 clickCount:1 pressure:1];
+}
+
+static NSWindow *windowWith(NSView *view) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:{NSZeroPoint, view.frame.size} styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered defer:YES];
+    window.releasedWhenClosed = NO;
+    window.contentView = view;
+    return window;
+}
+
+static void observeStrip() {
+    for (const double width : {0., 100., 320., 333.5, 1200.}) {
+        for (const NSUInteger count : {0, 1, 3, 12}) {
+            ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:NSMakeRect(0, 0, width, 120)];
+            [strip layout];
+            g_loads = [NSMutableArray array];
+            strip.images = imagesNamed(@"", count);
+            [strip layout];
+            Numbers frames, loads;
+            for (NSView *item in [strip valueForKey:@"itemViews"]) add(frames, item.frame);
+            add(frames, [[strip valueForKey:@"galleryContentView"] frame].size);
+            note(@"strip", {width, 120, static_cast<double>(count)}, frames);
+            for (NSString *name in g_loads) loads.push_back(name.doubleValue);
+            note(@"loads", {width, 120, static_cast<double>(count)}, loads);
+            check(strip.galleryHeight == (count > 0 ? 120 : 0), @"height with images, none without");
+            strip.isLoading = YES;
+            check(strip.galleryHeight == 120 && [[strip valueForKey:@"itemViews"] count] == 3, @"three placeholders while loading");
+        }
+    }
+    for (const double height : {0., 90., 121.5}) {
+        ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:NSMakeRect(0, 0, 320, height)];
+        strip.images = imagesNamed(@"", 1);
+        [strip layout];
+        Numbers out = numbers([[[strip valueForKey:@"itemViews"] firstObject] frame]);
+        add(out, [[strip valueForKey:@"galleryContentView"] frame].size);
+        note(@"strip", {320, height, 1}, out);
+    }
+    for (const NSSize image : std::vector<NSSize>{{1000, 1000}, {1920, 1080}, {500, 900}, {120, 100}, {333, 777}, {1, 5000}, {0, 10}}) {
+        NSView *item = [[NSClassFromString(@"ArtistGalleryItemView") alloc] initWithFrame:NSMakeRect(0, 0, 120, 100)];
+        [item setValue:[[NotingImage alloc] initWithSize:image] forKey:@"image"];
+        draw(item);
+        note(@"crop", numbers(image, NSMakeSize(120, 100)), numbers(g_imageFrom));
+    }
+    for (const NSPoint by : std::vector<NSPoint>{{0, 0}, {4.9, 0}, {5, 0}, {3, 4}, {-3, -3.9}, {0, -5}, {3.5, 3.5}, {3.6, 3.6}}) {
+        NSView *item = [[NSClassFromString(@"ArtistGalleryItemView") alloc] initWithFrame:NSMakeRect(0, 0, 120, 100)];
+        NSWindow *window = windowWith(item);
+        __block int taps = 0;
+        [item setValue:^(NSUInteger) { taps++; } forKey:@"onTap"];
+        [item mouseDown:mouse(NSEventTypeLeftMouseDown, {50, 50})];
+        [item mouseUp:mouse(NSEventTypeLeftMouseUp, {50 + by.x, 50 + by.y})];
+        note(@"tap", {50, 50, 50 + by.x, 50 + by.y}, {static_cast<double>(taps)});
+        [item mouseUp:mouse(NSEventTypeLeftMouseUp, {50, 50})];
+        check(taps <= 1, @"a release without a press is no click");
+        (void)window;
+    }
+}
+
+static void testStripFaults() {
+    g_loads = [NSMutableArray array];
+    g_waiting = [NSMutableArray array];
+    ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
+    [strip layout];
+    strip.images = imagesNamed(@"", 12);
+    const NSUInteger first = g_loads.count;
+    [[strip valueForKey:@"galleryContentView"] scrollPoint:NSMakePoint(1000, 0)];
+    [strip setFrameSize:NSMakeSize(1200, 120)];
+    [strip layout];
+    check(first < 12 && g_loads.count == first, @"known fault: thumbnails out of view are never loaded, scrolled or resized");
+
+    void (^late)(NSImage *) = g_waiting.firstObject;
+    strip.images = imagesNamed(@"other", 2);
+    late([[NSImage alloc] initWithSize:NSMakeSize(1, 1)]);
+    check([[[strip valueForKey:@"itemViews"] firstObject] valueForKey:@"image"] != nil,
+          @"known fault: a late thumbnail lands in the next artist's strip");
+}
+
+#pragma mark - Lightbox
+
+static NSView *lightbox(NSSize area, NSSize image, BOOL left, BOOL right) {
+    NSView *view = [[NSClassFromString(@"LightboxView") alloc] initWithFrame:{NSZeroPoint, area}];
+    [view setValue:@(left) forKey:@"showLeftArrow"];
+    [view setValue:@(right) forKey:@"showRightArrow"];
+    [view setValue:@"3 / 12" forKey:@"counterText"];
+    if (image.width > 0) [view setValue:[[NotingImage alloc] initWithSize:image] forKey:@"image"];
+    else [view setValue:@YES forKey:@"isLoading"];
+    return view;
+}
+
+static void observeLightbox() {
+    const std::vector<NSSize> areas = {{1440, 900}, {1512, 981.5}, {300, 200}};
+    for (const NSSize area : areas) {
+        for (const NSSize image : std::vector<NSSize>{{2048, 1365}, {640, 480}, {700, 2048}, {1, 1}, {1280, 820}, {1279.5, 333}}) {
+            NSView *view = lightbox(area, image, YES, YES);
+            draw(view);
+            note(@"image", numbers(area, image), numbers(g_imageTo));
+            check(NSEqualRects(g_imageFrom, NSZeroRect), @"the whole image is drawn");
+            NSDictionary *counter = g_texts.firstObject;
+            check(g_texts.count == 1 && [counter[@"text"] isEqual:@"3 / 12"], @"the counter is drawn");
+            note(@"counter", numbers(area, [counter[@"size"] sizeValue]), numbers([counter[@"at"] pointValue]));
+        }
+        NSView *view = lightbox(area, NSZeroSize, YES, YES);
+        draw(view);
+        Numbers out;
+        for (NSValue *oval in g_ovals) add(out, oval.rectValue);
+        for (NSValue *point in g_points) add(out, point.pointValue);
+        note(@"arrows", numbers(area), out);
+        NSDictionary *busy = g_texts.firstObject;
+        check([busy[@"text"] isEqual:@"Loading..."], @"says that it loads");
+        note(@"busy", numbers(area, [busy[@"size"] sizeValue]), numbers([busy[@"at"] pointValue]));
+        view = lightbox(area, NSZeroSize, NO, NO);
+        draw(view);
+        check(g_ovals.count == 0 && g_points.count == 0, @"hidden arrows aren't drawn");
+    }
+
+    // Clicks: 0 nothing, 1 previous, 2 next, 3 close.
+    const NSSize area = areas[0];
+    const std::vector<NSPoint> points = {{20, 430}, {19.9, 430}, {59.9, 469.9}, {60, 450}, {40, 470}, {1380, 430}, {1379.9, 440}, {1419.9, 469.9},
+                                         {1420, 450}, {720, 450}, {5, 5}, {400, 210}, {399.9, 210}, {1039.9, 689.9}, {1040, 300}, {500, 690}};
+    for (int shown = 0; shown < 4; shown++) {
+        for (const BOOL loading : {NO, YES}) {
+            NSView *view = lightbox(area, loading ? NSZeroSize : NSMakeSize(640, 480), shown & 1, shown & 2);
+            NSWindow *window = windowWith(view);
+            __block int action = 0;
+            [view setValue:^{ action = 1; } forKey:@"onLeftClick"];
+            [view setValue:^{ action = 2; } forKey:@"onRightClick"];
+            [view setValue:^{ action = 3; } forKey:@"onBackgroundClick"];
+            [view mouseDown:mouse(NSEventTypeLeftMouseDown, {720, 450})];
+            check(action == 3, @"before it has drawn, any click closes");
+            draw(view);
+            for (const NSPoint p : points) {
+                action = 0;
+                [view mouseDown:mouse(NSEventTypeLeftMouseDown, p)];
+                Numbers in = numbers(area, loading ? NSZeroSize : NSMakeSize(640, 480));
+                in.insert(in.end(), {shown & 1 ? 1. : 0., shown & 2 ? 1. : 0., p.x, p.y});
+                note(@"click", in, {static_cast<double>(action)});
+            }
+            for (const auto &[code, expected] : std::vector<std::pair<int, int>>{
+                     {kVK_LeftArrow, shown & 1 ? 1 : 0}, {kVK_RightArrow, shown & 2 ? 2 : 0}, {kVK_Escape, 3}}) {
+                action = 0;
+                [view keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0
+                                                context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:code]];
+                check(action == expected, [NSString stringWithFormat:@"key %d with arrows %d", code, shown]);
+            }
+            // While the next image loads, the last one's rectangle still decides.
+            if (!loading) {
+                [view setValue:nil forKey:@"image"];
+                draw(view);
+                action = 0;
+                [view mouseDown:mouse(NSEventTypeLeftMouseDown, {720, 450})];
+                check(action == 0, @"a click where the last image was does nothing");
+            }
+            // Hover, seen by the brighter circle, is asked for in the same way as a click.
+            [view mouseMoved:mouse(NSEventTypeMouseMoved, {30, 440})];
+            (void)window;
+        }
+    }
+}
+
+static void testLightboxNavigation() {
+    g_loads = [NSMutableArray array];
+    g_waiting = [NSMutableArray array];
+    g_prefetched = [NSMutableArray array];
+    LightboxWindowController *box = [[LightboxWindowController alloc] initWithImages:imagesNamed(@"", 3) initialIndex:9];
+    __block NSView *view = [box valueForKey:@"lightboxView"];
+    BOOL (^shows)(NSString *, BOOL, BOOL) = ^BOOL(NSString *counter, BOOL left, BOOL right) {
+        return [[view valueForKey:@"counterText"] isEqual:counter] && [[view valueForKey:@"showLeftArrow"] boolValue] == left
+            && [[view valueForKey:@"showRightArrow"] boolValue] == right;
+    };
+    check(box.currentIndex == 2 && box.imageCount == 3, @"an index beyond the end is the last");
+    check(shows(@"3 / 3", YES, NO), @"last image");
+    check([g_loads isEqual:@[@"2"]] && [g_prefetched isEqual:@[@"1"]], @"loads the image, then the one before");
+    [box showNextImage];
+    check(box.currentIndex == 2 && g_loads.count == 1, @"nothing after the last");
+    [box showPreviousImage];
+    check(shows(@"2 / 3", YES, YES), @"middle image");
+    check([g_loads.lastObject isEqual:@"1"] && [g_prefetched isEqual:(@[@"1", @"0", @"2"])], @"neighbours: previous, then next");
+    g_waiting[0]([[NSImage alloc] initWithSize:NSMakeSize(1, 1)]);
+    check([view valueForKey:@"image"] == nil, @"an image that comes too late isn't shown");
+    g_waiting[1]([[NSImage alloc] initWithSize:NSMakeSize(1, 1)]);
+    check([view valueForKey:@"image"] != nil, @"the current one is");
+    [box showPreviousImage];
+    [box showPreviousImage];
+    check(box.currentIndex == 0 && shows(@"1 / 3", NO, YES), @"first image");
+    check(!box.window.canBecomeKeyWindow, @"known fault: the window can't become key, so the keys never arrive");
+    __block int dismissed = 0;
+    box.onDismiss = ^{ dismissed++; };
+    [box closeLightbox];
+    [box closeLightbox];
+    check(dismissed == 1, @"dismissed once");
+    LightboxWindowController *one = [[LightboxWindowController alloc] initWithImages:imagesNamed(@"", 1) initialIndex:0];
+    view = [one valueForKey:@"lightboxView"];
+    check(shows(@"1 / 1", NO, NO), @"a single image");
+}
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        noteDrawing();
+        g_lines = [NSMutableArray array];
+        testTexts();
+        observeStatusViews();
+        observeContent();
+        observeStrip();
+        testStripFaults();
+        observeLightbox();
+        testLightboxNavigation();
+
+        NSString *path = @JL_FIXTURES "/layouts.txt";
+        if (argc > 1 && strcmp(argv[1], "--record") == 0) {
+            NSString *all = [[NSOrderedSet orderedSetWithArray:g_lines].array componentsJoinedByString:@"\n"];
+            [[all stringByAppendingString:@"\n"] writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        } else {
+            NSString *all = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+            NSSet *recorded = [NSSet setWithArray:[all componentsSeparatedByString:@"\n"]];
+            for (NSString *l in g_lines) {
+                NSArray<NSString *> *words = [[l componentsSeparatedByString:@" |"][0] componentsSeparatedByString:@" "];
+                Numbers in;
+                for (NSUInteger i = 1; i < words.count; i++) in.push_back(words[i].doubleValue);
+                NSString *expected = workedOut(words[0], in);
+                check(expected ? [l isEqual:expected] : [recorded containsObject:l],
+                      [NSString stringWithFormat:@"%@\n  expected %@", l, expected ?: @"a line in layouts.txt"]);
+            }
+            check(g_lines.count > 200, @"the views were observed");
+        }
+        printf("%s: %d checks, %d failures\n", g_failures == 0 ? "TESTS PASSED" : "TESTS FAILED", g_checks, g_failures);
+        return g_failures == 0 ? 0 : 1;
+    }
+}
