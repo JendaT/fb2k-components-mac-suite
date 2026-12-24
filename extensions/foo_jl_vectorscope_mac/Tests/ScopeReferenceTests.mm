@@ -263,7 +263,8 @@ void comparePicture(Bitmap got, const std::string& name) {
     const size_t pixels = got.width * got.height;
     const Difference d = difference(got.rgbx.data(), want.rgbx.data(), pixels);
     g_checks++;
-    if (g_sameSystem ? d.largest > 0 : d.clear * 100 > pixels) {
+    // Half a percent: room for the edges of the text, but not for a line that moved.
+    if (g_sameSystem ? d.largest > 0 : d.clear * 200 > pixels) {
         fail(name + ": " + std::to_string(d.clear) + " pixels differ clearly, the largest difference is " +
              std::to_string(d.largest));
     }
