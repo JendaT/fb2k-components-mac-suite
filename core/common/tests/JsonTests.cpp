@@ -9,6 +9,7 @@
 #include <iterator>
 #include <limits>
 #include <thread>
+#include <tuple>
 
 using namespace jl;
 using Type = Json::Type;
@@ -44,6 +45,14 @@ TEST(readsAndRefusesAsFoundation) {
     }
 }
 
+TEST(rawControlCharactersAreRefused) {
+    for (int c = 0; c < 0x20; ++c) {
+        CHECK(refused("[\"a" + std::string(1, static_cast<char>(c)) + "\"]"));
+        CHECK(refused("{\"a" + std::string(1, static_cast<char>(c)) + "\":1}"));
+    }
+    CHECK(!refused("[\"a \"]"));
+}
+
 TEST(errorsSayWhere) {
     CHECK_EQ(parseJson("[1,\n  x]").error().message, "not a value (line 2, byte 3)");
     CHECK_EQ(parseJson("").error().message, "no JSON in the text (line 1, byte 1)");
@@ -73,6 +82,48 @@ TEST(writesNumbersAsFoundation) {
         {std::numeric_limits<double>::infinity(), "null"}, {std::numeric_limits<double>::quiet_NaN(), "null"}};
     for (const auto& [v, text] : cases) CHECK_EQ(writeJson(Json::number(v)), text);
     CHECK_EQ(writeJson(Json::integer(INT64_MIN)), "-9223372036854775808");
+}
+
+TEST(decimals) {
+    const std::tuple<double, int, const char*> cases[] = {
+        {2412.3, 1, "2412.3"}, {180.5, 1, "180.5"}, {3, 1, "3"}, {100, 0, "100"}, {100, 2, "100"}, {0, 1, "0"}, {-0.0, 2, "0"}, {-0.004, 2, "0"},
+        {-7.5, 2, "-7.5"}, {-0.92, 2, "-0.92"}, {0.1 + 0.2, 2, "0.3"}, {1e17, 1, "100000000000000000"},
+        {std::numeric_limits<double>::infinity(), 1, "null"}, {std::numeric_limits<double>::quiet_NaN(), 1, "null"}};
+    for (const auto& [v, count, text] : cases) CHECK_EQ(writeJson(Json::decimal(v, count)), text);
+    const Json v = Json::decimal(2412.34, 1);
+    CHECK(v.type() == Type::Double && v == parsed("[2412.3]").asArray()->front());
+    CHECK_EQ(v.asDouble().value_or(0), 2412.3);
+    CHECK_EQ(v.numberString().value_or(""), "2412.3");
+}
+
+// A group cache as its codec makes it from values, not from text.
+TEST(aFileMadeInCode) {
+    const auto numbers = [](std::initializer_list<int> list) {
+        Json a = Json::array();
+        for (const int v : list) a.push(Json::integer(v));
+        return a;
+    };
+    const Json file = Json::object({
+        {"v", Json::integer(2)},
+        {"spec", Json::string(std::string("[%artist% - ][%album%]\0[Disc %discnumber%]\0" "0", 44))},
+        {"n", Json::integer(40)},
+        {"fp", Json::string("a1b2c3d4e5f60718")},
+        {"gs", numbers({0, 12, 23})},
+        {"gh", Json::array({Json::string("M\u00E1tti / Album"), Json::string("\"Quoted\"\n"), Json::string("")})},
+        {"gd", Json::array({Json::decimal(2412.3, 1), Json::decimal(0, 1), Json::decimal(180.5, 1)})},
+        {"ss", numbers({14, 20})},
+        {"sh", Json::array({Json::string("Disc 1"), Json::string("Disc 2")})}});
+    CHECK_EQ(writeJson(file, {Keys::Apple, false, false}), fixture("json_groups.json"));
+}
+
+// The limits of Foundation's decimals; beyond them, the text is that of a double.
+TEST(extremeExponents) {
+    const std::string digits = "123456789012345678";
+    const auto text = [&](const std::string& exponent) { return parsed("[" + digits + exponent + "]").asArray()->front().numberString().value_or(""); };
+    CHECK_EQ(text("e-128"), "0." + std::string(110, '0') + digits);
+    CHECK_EQ(text("e-129"), "1.234567890123457e-112");
+    CHECK_EQ(text("e127"), digits + std::string(127, '0'));
+    CHECK_EQ(text("e128"), "1.234567890123457e+145");
 }
 
 TEST(strictAndLooseReaders) {
@@ -129,14 +180,33 @@ TEST(changesKeepTheRest) {
     CHECK_EQ(writeJson(Json::object({{"a", Json::integer(1)}, {"b", Json()}, {"a", Json::integer(2)}})), R"({"a":1,"b":null})");
 }
 
+// What one copy gives up, the other still has: at every level, for arrays and objects.
+TEST(destroyedCopiesLeaveTheRest) {
+    for (const std::string text : {R"([[1],{"a":[2]}])", R"({"o":{"a":[1]},"l":[[2],{"b":{}}]})"}) {
+        const Json original = parsed(text);
+        { const Json copy = original; }
+        CHECK_EQ(writeJson(original), text);
+        { const Json inner = original.asArray() ? original.asArray()->front() : original.asObject()->front().value; }
+        CHECK_EQ(writeJson(original), text);
+        {
+            Json changed = original;
+            changed.asArray() ? changed.push(Json()) : changed.set("new", Json());
+        }
+        CHECK_EQ(writeJson(original), text);
+    }
+}
+
 TEST(equality) {
     const auto same = [](std::string_view a, std::string_view b) { return parsed(a) == parsed(b) && parsed(b) == parsed(a); };
     CHECK(same(R"({"a":1,"b":[true,{"c":null}]})", R"({"b":[true,{"c":null}],"a":1.0})"));
     CHECK(same("[-0,1e0,9223372036854775808]", "[0,1,9223372036854775808.0]"));
     for (const auto& [a, b] : std::vector<std::pair<const char*, const char*>>{
-             {"[1]", "[true]"}, {"[1]", "[1,1]"}, {"[1,2]", "[2,1]"}, {R"({"a":1})", R"({"b":1})"}, {R"({"a":null})", "{}"}, {"[[]]", "[{}]"},
+             {"[1]", "[true]"}, {"[true]", "[false]"}, {"[1]", "[1,1]"}, {"[1,2]", "[2,1]"}, {R"({"a":1})", R"({"b":1})"}, {R"({"a":null})", "{}"}, {"[[]]", "[{}]"},
              {"[9223372036854775807]", "[9223372036854775808]"}, {"[9223372036854775807]", "[9223372036854775808.0]"},
              {"[18446744073709551616]", "[18446744073709551617]"}, {"[\"1\"]", "[1]"}, {"[0.1]", "[0.2]"}}) CHECK(!same(a, b));
+    // Past 2^62, on both sides of what a double can tell apart.
+    CHECK(same("[4611686018427387904,-9223372036854775808]", "[4611686018427387904.0,-9223372036854775808.0]"));
+    CHECK(same("[9223372036854774784]", "[9223372036854774784.0]") && !same("[9223372036854774783]", "[9223372036854774784.0]"));
     Json::Object forward, backward;
     for (int i = 0; i < 3000; ++i) forward.push_back({"key" + std::to_string(i), Json::integer(i)});
     backward.assign(forward.rbegin(), forward.rend());
@@ -179,6 +249,23 @@ TEST(keyOrder) {
     }
     CHECK_EQ(writeJson(parsed(R"({"b":1,"a10":2,"a2":3,"B":4,"é":5})"), {Keys::Bytes}), R"({"B":4,"a10":2,"a2":3,"b":1,"é":5})");
     CHECK_EQ(writeJson(parsed(R"({"b":1,"a10":2,"a2":3})")), R"({"b":1,"a10":2,"a2":3})");
+}
+
+// Also where it isn't the Mac's, the order doesn't depend on how the keys were stored.
+TEST(keyOrderIsAlwaysTheSame) {
+    const std::u32string letters = U"aAzZ019_ -\u0131\u0130\u00F0\u00D0\u00FE\u00DF\u0142\u0457\u0456\u0404\u0452\u045F\u0439\u03C3\u03C2\u3042\u30A2\u30FC\uFF21\u00BD\u2116\u0301\U0001F600";
+    test::TextSamples random(17);
+    for (int round = 0; round < 200; ++round) {
+        Json::Object members;
+        for (int i = 0; i < 30; ++i) {
+            std::u32string key;
+            for (std::uint32_t n = 1 + random.below(4); n; --n) key += letters[random.below(static_cast<std::uint32_t>(letters.size()))];
+            members.push_back({test::TextSamples::utf8(key), Json()});
+        }
+        const std::string text = writeJson(Json::object(members), {Keys::Apple});
+        for (std::size_t i = members.size(); i > 1; --i) std::swap(members[i - 1], members[random.below(static_cast<std::uint32_t>(i))]);
+        CHECK_EQ(writeJson(Json::object(members), {Keys::Apple}), text);
+    }
 }
 
 TEST(invalidUtf8IsRepairedOnWriting) {
@@ -238,6 +325,30 @@ TEST(copiesOnSeveralThreads) {
     }
     for (auto& thread : threads) thread.join();
     CHECK_EQ(right.load(), 8000);
+}
+
+TEST(nestedCopiesOnSeveralThreads) {
+    const std::string text = R"({"d":)" + nested(20, "[{\"a\":", "1", "}]") + R"(,"l":[1,2]})";
+    std::atomic<int> right = 0;
+    for (int round = 0; round < 200; ++round) {
+        Json shared = parsed(text);
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; ++t) {
+            threads.emplace_back([mine = shared, t, &text, &right]() mutable {
+                const Json untouched = mine;
+                Json part = *mine.find("d");
+                mine.set("x", Json::integer(t));
+                mine.erase("l");
+                part.push(mine);
+                mine.push(std::move(part));
+                mine = Json();
+                if (writeJson(untouched) == text) ++right;
+            });
+        }
+        shared = Json();                                   // the last owner is one of the threads
+        for (auto& thread : threads) thread.join();
+    }
+    CHECK_EQ(right.load(), 800);
 }
 
 // Whatever comes in: an answer, and what was accepted reads back the same.

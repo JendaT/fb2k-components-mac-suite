@@ -177,6 +177,29 @@ TEST(recordedCasesStillHold) {
     CHECK_EQ(written(keys, NSJSONWritingSortedKeys), writeJson(Json::object(members)));
 }
 
+TEST(decimalsAreWrittenAsDecimalNumbers) {
+    test::TextSamples random(21);
+    for (int i = 0; i < 20000; ++i) @autoreleasepool {
+        const int decimals = static_cast<int>(random.below(4));
+        const double v = (random.below(2) ? 1 : -1) * std::ldexp(static_cast<double>(random.below(1u << 31)), -static_cast<int>(random.below(36)));
+        NSString* const text = [NSString stringWithFormat:@"%.*f", decimals, v];
+        NSDecimalNumber* const theirs = [NSDecimalNumber decimalNumberWithString:text locale:@{NSLocaleDecimalSeparator: @"."}];
+        CHECK_EQ("[" + writeJson(Json::decimal(v, decimals)) + "]", written(@[theirs]));
+    }
+}
+
+TEST(extremeExponents) {
+    for (const char* s : {"e-128", "e-129", "e127", "e128"}) {
+        const std::string text = "[123456789012345678" + std::string(s) + "]";
+        const id theirs = read(text);
+        const auto ours = parseJson(text);
+        CHECK(static_cast<bool>(ours));
+        // Where Foundation refuses, ours is a double.
+        if (theirs) CHECK(sameValue(theirs, ours.value()));
+        else CHECK(ours && ours.value().asArray()->front().numberString().value_or("").find('e') != std::string::npos);
+    }
+}
+
 TEST(theDepthLimitIsFoundations) {
     for (const std::size_t depth : {512, 513, 514}) {
         for (const char* inside : {"", "1"}) {
@@ -234,10 +257,12 @@ TEST(keyOrder) {
     CHECK_EQ(misplaced("abcXYZ_0129 -.", 60000, 2), 0);
     CHECK_EQ(misplaced("0123aAbB", 60000, 3), 0);
     CHECK_EQ(misplaced("aAáÁbcčČdďeéěřŘšžŽ019_ -", 30000, 4), 0);
+    CHECK_EQ(misplaced("aábcčdďeéěfghiíjklmnňoópqrřsštťuúůvwxyýzžAÁČĎĚŇŘŠŤŮŽ01", 30000, 10), 0);
     CHECK_EQ(misplaced("абвгдАБВйЙёЁяЯ1a_", 30000, 5), 0);
     CHECK_EQ(misplaced("אבגדحخ1a", 30000, 6), 0);
     CHECK_EQ(misplaced("一二中国音楽あいアイがガン가나다한글1a", 30000, 7), 0);
     // Foundation compares a few of these letters in ways that aren't worth copying.
     CHECK(misplaced("aAbdDđĐlłŁoøØöÖsßtþÞæÆœ01äåñ", 30000, 8) < 100);
+    CHECK(misplaced("aąbcćdeęfghijklłmnńoópqrsśtuvwxyzźżĄĆĘŁŃŚŹŻ01", 30000, 11) < 30);
     CHECK(misplaced("αΑβγάΆωΩ1a", 30000, 9) < 200);
 }

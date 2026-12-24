@@ -19,6 +19,7 @@ public:
     static Json boolean(bool v);
     static Json integer(std::int64_t v);
     static Json number(double v);                      // written with 17 digits, 32.0 as 32; not finite as null
+    static Json decimal(double v, int decimals);       // rounded as "%.*f", without zeros at the end: 2412.3, -7.5, 0. As NSDecimalNumber
     static Json string(std::string v);
     static Json array();
     static Json array(Array v);
@@ -32,7 +33,7 @@ public:
     // Strict: a bool is not a number, 1.0 is not an Int. nullopt on another type.
     std::optional<bool> asBool() const;
     std::optional<std::int64_t> asInt() const;
-    std::optional<double> asDouble() const;            // Int, UInt, Double
+    std::optional<double> asDouble() const;            // Int, UInt, Double. The nearest one; Foundation's is slightly off from 18 digits on
     const std::string* asString() const;
     const Array* asArray() const;
     const Object* asObject() const;
@@ -40,7 +41,7 @@ public:
     // For readers whose old code checked only for NSNumber.
     std::optional<std::int64_t> numberAsInt() const;
     std::optional<double> numberAsDouble() const;
-    std::optional<std::string> numberString() const;   // -stringValue, for ids: true and 1.0 are "1", long numbers keep all digits
+    std::optional<std::string> numberString() const;   // -stringValue, for ids: true and 1.0 are "1". Keeps all digits; Foundation cuts after about 38
 
     const Json* find(std::string_view key) const;      // nullptr if absent or not an object
     std::string stringOr(std::string_view key, std::string_view fallback = {}) const;
@@ -76,8 +77,9 @@ struct JsonReadOptions {
 Result<Json> parseJson(std::string_view text, const JsonReadOptions& options = {});
 
 struct JsonWriteOptions {
-    // Apple: NSJSONWritingSortedKeys. Punctuation, numbers by value, letters without regard to case. The Mac's order for keys
-    // of printable ASCII, and nearly always for letters of other scripts; other symbols can end up elsewhere.
+    // Apple: NSJSONWritingSortedKeys. Punctuation, numbers by value, letters without regard to case. Exactly the Mac's order
+    // for keys of printable ASCII, with Czech accents too. Other letters and symbols mostly go by code point: always the same
+    // order, but not the Mac's, above all with Ukrainian, Serbian, Turkish, Icelandic and Japanese long vowel marks.
     enum class Keys { AsStored, Bytes, Apple } keys = Keys::AsStored;
     bool pretty = false;                                                // Apple's layout: "key" : value
     bool escapeSlashes = true;                                          // Foundation's default

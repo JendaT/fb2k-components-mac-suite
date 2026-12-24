@@ -2,7 +2,6 @@
 #include "common/Numbers.h"
 #include "common/Text.h"
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <iterator>
 
@@ -62,7 +61,9 @@ void removeRepeatedKeys(std::vector<Json::Member>& members, std::size_t from) {
 // Whether nobody else can see the contents any more.
 template <class T> bool isSole(const std::shared_ptr<T>& p) {
     if (p.use_count() != 1) return false;
-    std::atomic_thread_fence(std::memory_order_acquire);   // use_count alone doesn't order the last other owner's reads
+    // use_count alone doesn't order the last other owner's reads; counting up and down does. A fence would too, but
+    // ThreadSanitizer doesn't know fences and would report races that aren't there.
+    std::shared_ptr<T>(p).reset();
     return true;
 }
 
@@ -140,6 +141,15 @@ void Json::release() noexcept {
 Json Json::boolean(bool v) { return Json(Value(std::in_place_type<bool>, v)); }
 Json Json::integer(std::int64_t v) { return Json(Value(std::in_place_type<std::int64_t>, v)); }
 Json Json::number(double v) { return Json(Value(std::in_place_type<double>, v)); }
+Json Json::decimal(double v, int decimals) {
+    if (!std::isfinite(v)) return number(v);
+    std::string text = num::fixed(v, decimals);
+    if (!isInteger(text)) text.erase(text.find_last_not_of('0') + 1);
+    if (text.ends_with('.')) text.pop_back();
+    if (text == "-0") text = "0";
+    const double rounded = num::parseDouble(text).value_or(v);
+    return Json(Value(ReadDouble{rounded, std::move(text)}));
+}
 Json Json::string(std::string v) { return Json(Value(std::in_place_type<std::string>, std::move(v))); }
 Json Json::array() { return array(Array()); }
 Json Json::array(Array v) { return Json(Value(std::make_shared<Array>(std::move(v)))); }
