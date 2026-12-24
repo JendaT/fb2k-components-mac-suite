@@ -19,6 +19,11 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
+echo "==> Compiling unit tests (QueueConfig)..."
+core_cxx -std=gnu++20 -O1 -Wall \
+    "$PROJECT_DIR/Tests/QueueConfigTests.cpp" \
+    -o "$TEST_BUILD_DIR/config_tests"
+
 echo "==> Compiling unit tests (QueueReorderPlanner)..."
 core_cxx -std=gnu++20 -O1 -Wall \
     "$PROJECT_DIR/Tests/QueueReorderPlannerTests.cpp" \
@@ -51,6 +56,7 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     -o "$TEST_BUILD_DIR/dropparser_tests"
 
 echo "==> Running unit tests..."
+"$TEST_BUILD_DIR/config_tests"
 "$TEST_BUILD_DIR/reorder_tests"
 "$TEST_BUILD_DIR/formatting_tests"
 "$TEST_BUILD_DIR/persistence_tests"

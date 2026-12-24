@@ -101,6 +101,26 @@ int main() {
         check(out.size() == 1 && out[0].path == "file:///last", "no trailing newline");
     }
 
+    // The exact bytes, which are in users' settings. The path has a byte
+    // that isn't valid UTF-8: it is kept as it is.
+    {
+        const std::vector<SavedEntry> entries = {
+            entry("file:///Music/Some Artist/01 First.flac", 0, 2, 15),
+            entry("file:///Music/album.cue", 7, kNoPlaylist, 42),
+            entry("file:///we\tird\\na\nme\r.mp3", 0, 0, 0),
+            entry("file:///\xC4\x8D" "es\xFF.flac", 4294967295u, 1, 18446744073709551614u),
+        };
+        const std::string blob =
+            "QMQ1\n"
+            "2\t15\t0\tfile:///Music/Some Artist/01 First.flac\n"
+            "-\t0\t7\tfile:///Music/album.cue\n"
+            "0\t0\t0\tfile:///we\\tird\\\\na\\nme\\r.mp3\n"
+            "1\t18446744073709551614\t4294967295\tfile:///\xC4\x8D" "es\xFF.flac\n";
+        check(queue_persist::serialize(entries) == blob, "exact bytes written");
+        check(queue_persist::deserialize(blob) == entries, "exact bytes read");
+        check(queue_persist::serialize({}) == "QMQ1\n", "exact bytes of an empty queue");
+    }
+
     // Large queue
     {
         std::vector<SavedEntry> big;
