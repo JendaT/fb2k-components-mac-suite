@@ -9,16 +9,15 @@ JL_BEGIN
 namespace {
 thread_local const void* currentLane = nullptr;
 
-void run(Task& t, const void* lane) noexcept {
+void run(LaneHost& host, Task& t, const void* lane) noexcept {
     const void* outer = std::exchange(currentLane, lane);
-    t();
-    t = nullptr;
+    host.run(t);
     currentLane = outer;
 }
 }
 
 struct QueuedLane::State : std::enable_shared_from_this<State> {
-    struct Entry { std::uint64_t id = 0; Task task; bool* done = nullptr; };   // done: somebody waits for it
+    struct Entry { std::uint64_t id = 0; Task task; bool waited = false; };   // waited: left to the thread in runAndWait
     struct Delayed { Task task; TimerToken timer; };
 
     State(std::unique_ptr<LaneHost> h, int w) : host(std::move(h)), width(static_cast<std::size_t>(w)) {}
@@ -30,40 +29,39 @@ struct QueuedLane::State : std::enable_shared_from_this<State> {
     std::deque<Entry> pending;
     std::map<std::uint64_t, Delayed> delayed;
     std::uint64_t lastId = 0;
-    std::size_t started = 0;                                       // calls of runOne that the host still owes or is in
+    std::size_t started = 0;                                       // calls of work that the host still owes or is in
     std::size_t running = 0, discarding = 0;
     bool suspended = false;
 
-    // With the lock held: how many more runOne the host has to start. One too many finds nothing to do.
+    // With the lock held, like the next two.
+    bool workerHasTurn() const { return !suspended && running < width && !pending.empty() && !pending.front().waited; }
+    bool callerHasTurn(std::uint64_t id) const { return !suspended && running == 0 && pending.front().id == id; }
+    // How many more workers the host has to start. One too many finds nothing to do.
     std::size_t claim() {
-        if (suspended || running >= width) return 0;
+        if (!workerHasTurn()) return 0;
         const std::size_t n = std::min(width - started, pending.size());
         started += n;
         return n;
     }
     void start(std::size_t n) {
-        for (; n > 0; --n) host->start([self = shared_from_this()] { self->runOne(); });
+        for (; n > 0; --n) host->start([self = shared_from_this()] { self->work(); });
     }
     // Takes the lock away while the first task runs.
     void runFront(std::unique_lock<std::mutex>& lock) {
         Entry e = std::move(pending.front());
         pending.pop_front();
-        lock.unlock();
-        run(e.task, this);
-        lock.lock();
-        if (e.done) *e.done = true;
-    }
-    void runOne() {
-        std::unique_lock lock(mutex);
-        if (suspended || pending.empty() || running >= width) { --started; return; }
         ++running;
-        runFront(lock);
-        --running;
-        --started;
-        const std::size_t n = claim();
-        changed.notify_all();
         lock.unlock();
-        start(n);
+        run(*host, e.task, this);
+        lock.lock();
+        --running;
+        changed.notify_all();
+    }
+    // Goes on for as long as there is something: a second start would come behind a thread that waits in sync().
+    void work() {
+        std::unique_lock lock(mutex);
+        while (workerHasTurn()) runFront(lock);
+        --started;
     }
     void push(Entry e) {
         std::unique_lock lock(mutex);
@@ -75,6 +73,7 @@ struct QueuedLane::State : std::enable_shared_from_this<State> {
     // Captures are destroyed without the lock, since they may call back, but before the lane is idle.
     template <class Tasks> void discard(std::unique_lock<std::mutex>& lock, Tasks&& tasks) {
         ++discarding;
+        changed.notify_all();                                      // it may be the turn of a thread in runAndWait now
         lock.unlock();
         tasks.clear();
         lock.lock();
@@ -118,24 +117,22 @@ void QueuedLane::runAndWait(Task t) {
     State& s = *state_;
     assert(s.width == 1);
     assert(currentLane != &s);                                     // it would wait for itself
-    bool done = false;
-    {
-        std::lock_guard lock(s.mutex);
-        s.pending.push_back({0, std::move(t), &done});
-    }
-    // This thread works off the queue up to its own task. A worker may get there first.
-    s.host->sync([&s, &done] {
-        std::unique_lock lock(s.mutex);
-        while (!done) {
-            s.changed.wait(lock, [&] { return done || (!s.suspended && s.running == 0); });
-            if (done) break;
-            s.running = 1;
-            while (!done && !s.suspended) s.runFront(lock);
-            s.running = 0;
-            s.changed.notify_all();
-        }
-    });
     std::unique_lock lock(s.mutex);
+    const std::uint64_t id = ++s.lastId;
+    s.pending.push_back({id, std::move(t), true});
+    // Out of turn when the lane is suspended, or another thread got between. It isn't waited for inside sync(), which may
+    // hold up the workers.
+    for (bool done = false; !done;) {
+        lock.unlock();
+        s.host->sync([&] {
+            std::unique_lock inside(s.mutex);
+            if (!s.callerHasTurn(id)) return;
+            s.runFront(inside);
+            done = true;
+        });
+        lock.lock();
+        if (!done) s.changed.wait(lock, [&] { return s.callerHasTurn(id); });
+    }
     const std::size_t n = s.claim();
     lock.unlock();
     s.start(n);
@@ -162,7 +159,7 @@ void QueuedLane::dropPending() {
     s.delayed.clear();
     std::deque<State::Entry> kept;
     for (auto& e : s.pending) {
-        if (e.done) kept.push_back(std::move(e));
+        if (e.waited) kept.push_back(std::move(e));
         else gone.push_back({std::move(e.task), {}});
     }
     s.pending = std::move(kept);

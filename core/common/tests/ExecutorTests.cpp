@@ -269,6 +269,40 @@ TEST(tasksOfAReleasedLaneStillRun) {
     CHECK_EQ(ran, 1);
 }
 
+TEST(onlyTheTaskWaitedForRunsWithTheCaller) {
+    ManualExecutor x;
+    const auto lane = x.makeLane("a", Priority::Default);
+    std::string seen;
+    lane->post([&] { seen += x.onMain() ? 'm' : 'w'; });
+    lane->runAndWait([&] { seen += x.onMain() ? 'm' : 'w'; });
+    CHECK_EQ(seen, "wm");
+}
+
+// The first of two that wait is let go before the second's task ends, which may wait for what the first does next.
+TEST(waitersDontHoldUpEachOther) {
+    struct Host final : LaneHost {
+        explicit Host(std::atomic<int>& n) : waiting(n) {}
+        void start(Task) override { CHECK(false); }                // nothing is posted
+        void sync(const Task& body) override { ++waiting; body(); }
+        TimerToken timer(Millis, Task) override { return {}; }
+        std::atomic<int>& waiting;
+    };
+    for (int round = 0; round < 200; ++round) {
+        std::atomic<int> waiting = 0;
+        std::atomic<bool> firstIsBack = false;
+        QueuedLane lane(std::make_unique<Host>(waiting), 1);
+        lane.suspend();
+        std::thread first([&] { lane.runAndWait([] {}); firstIsBack = true; firstIsBack.notify_all(); });
+        while (waiting < 1) std::this_thread::yield();
+        std::thread second([&] { lane.runAndWait([&] { firstIsBack.wait(false); }); });
+        while (waiting < 2) std::this_thread::yield();
+        lane.resume();
+        first.join();
+        second.join();
+    }
+    CHECK(true);
+}
+
 // Asks for more starts than tasks and the other way round, as a pool may be slow or quick.
 TEST(wideLaneNeverStartsTooMany) {
     struct Pool final : LaneHost {

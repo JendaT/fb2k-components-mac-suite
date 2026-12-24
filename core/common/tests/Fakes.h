@@ -183,6 +183,8 @@ private:
             if (!s) return {};
             return s->add({.due = s->clock->awake() + std::max(delay, Millis(0)), .lane = true}, std::move(fired));
         }
+        // The lane gets its turn first, since nobody else would give it one.
+        void sync(const Task& body) override { if (const auto s = state.lock()) drain(*s, box->starts, true); body(); }
         std::weak_ptr<State> state;
         std::shared_ptr<Box> box;
     };

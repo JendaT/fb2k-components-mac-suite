@@ -21,8 +21,8 @@ private:
 struct Lane {                                                      // starts tasks in order; serial unless made wider
     virtual ~Lane() = default;
     virtual void post(Task t) = 0;
-    virtual void runAndWait(Task t) = 0;                           // serial lanes only, not from a task of the same lane; may run t on the calling thread. Waits while suspended
-    [[nodiscard]] virtual TimerToken after(Millis delay, Task t) = 0;   // on this lane; does not advance in sleep
+    virtual void runAndWait(Task t) = 0;                           // serial lanes only, not from a task of the same lane; may run t on the calling thread, but nothing posted before it. Waits while suspended
+    [[nodiscard]] virtual TimerToken after(Millis delay, Task t) = 0;   // on this lane, in the order they are due; does not advance in sleep
     virtual void dropPending() = 0;                                // tasks that haven't started, delayed ones too, but not one that runAndWait waits for; a running one looks at its CancelToken
     virtual void suspend() = 0; virtual void resume() = 0;         // holds tasks that haven't started; calls don't add up
     virtual bool waitIdle(Millis limit) = 0;                       // false: time ran out. Tasks whose delay hasn't passed don't count
