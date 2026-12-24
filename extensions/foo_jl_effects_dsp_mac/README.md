@@ -16,7 +16,6 @@ Effects DSP for foobar2000 macOS.
 ## Building
 
 ```bash
-ruby Scripts/generate_xcode_project.rb
 ./Scripts/build.sh
 ./Scripts/install.sh
 ```
