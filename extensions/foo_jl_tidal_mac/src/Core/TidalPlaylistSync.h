@@ -37,8 +37,16 @@ typedef NS_ENUM(NSInteger, JLTidalSyncChangeType) {
                                       // playlist previousName is renamed in place
     JLTidalSyncChangeTypeUnlink,      // Gone from TIDAL, but the user renamed the
                                       // local playlist: it stays, no longer synced
-    JLTidalSyncChangeTypeSkip,        // Left alone: the name fits several playlists,
-                                      // so it isn't clear which one is meant
+    JLTidalSyncChangeTypeSkip,        // Left alone, see skipReason
+};
+typedef NS_ENUM(NSInteger, JLTidalSyncSkipReason) {
+    JLTidalSyncSkipReasonNone,
+    JLTidalSyncSkipReasonUnclearName,   // several playlists have the name
+    JLTidalSyncSkipReasonEmptyOnTidal,  // Pull would empty the local playlist
+    JLTidalSyncSkipReasonSameTracks,    // a Create, but an unlinked playlist on
+                                        // the other side has the same tracks
+    JLTidalSyncSkipReasonSameTitle,     // Push: TIDAL has an unlinked one with the title
+    JLTidalSyncSkipReasonNoLongerSynced,  // Push: gone from TIDAL, kept here
 };
 @property (nonatomic, readonly) JLTidalSyncChangeType changeType;
 /// The playlist's name after the change (the new name for a Rename).
@@ -56,6 +64,9 @@ typedef NS_ENUM(NSInteger, JLTidalSyncChangeType) {
 /// that playlist or on none. nil for a Pull's Create and on hosts without
 /// playlist GUIDs, where the name identifies the playlist.
 @property (nonatomic, copy, nullable) NSString *playlistGUID;
+@property (nonatomic, readonly) JLTidalSyncSkipReason skipReason;
+/// The reason in words, for the preview and the log.
+@property (nonatomic, copy, readonly) NSString *skipDescription;
 
 - (instancetype)initWithType:(JLTidalSyncChangeType)type
                         name:(NSString *)name
@@ -69,6 +80,10 @@ typedef NS_ENUM(NSInteger, JLTidalSyncChangeType) {
                        tracksAdded:(NSInteger)added
                      tracksRemoved:(NSInteger)removed
                          tidalUUID:(nullable NSString *)uuid;
+
+- (instancetype)initSkipWithReason:(JLTidalSyncSkipReason)reason
+                              name:(NSString *)name
+                         tidalUUID:(nullable NSString *)uuid;
 @end
 
 /// Status report for a sync operation
@@ -81,9 +96,16 @@ typedef NS_ENUM(NSInteger, JLTidalSyncChangeType) {
 @property (nonatomic, readonly) NSInteger totalUnlinked;
 @property (nonatomic, readonly) NSInteger totalSkipped;
 @property (nonatomic, readonly) NSInteger totalUnchanged;
+/// Playlists and favorites lists TIDAL's answer could not be read for. They are
+/// not among the changes, or were not compared.
+@property (nonatomic, readonly) NSInteger unreadCount;
 
 - (instancetype)initWithChanges:(NSArray<JLTidalSyncChange *> *)changes;
+- (instancetype)initWithChanges:(NSArray<JLTidalSyncChange *> *)changes unreadCount:(NSInteger)unreadCount;
 - (NSString *)summary;
+/// What to say when there is nothing to apply: `message`, and what was skipped
+/// or could not be read.
+- (NSString *)messageForNoChanges:(NSString *)message;
 @end
 
 /// Completion handler for sync preview (before confirmation)

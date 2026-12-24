@@ -36,7 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// recorded. Never log it.
 @property (nonatomic, copy, readonly, nullable) NSString *userID;
 /// The file could not be read and the entries are lost. A Push would create
-/// every playlist again on TIDAL, so it waits for a Pull preview to link them.
+/// every playlist again on TIDAL, so it waits for a Pull to link them.
 @property (nonatomic) BOOL needsPull;
 
 /// Record the account when none is recorded yet.
@@ -69,6 +69,13 @@ NS_ASSUME_NONNULL_BEGIN
                      names:(NSDictionary<NSString *, NSString *> *)names;
 
 - (void)removeUUID:(NSString *)uuid;
+
+/// GUIDs of playlists that were synced, lost their TIDAL playlist and stayed.
+/// Push doesn't create them on TIDAL again. Linking one ends that.
+@property (nonatomic, copy, readonly) NSSet<NSString *> *keptGUIDs;
+
+/// Remove the entry and keep its playlist's GUID among keptGUIDs.
+- (void)unlinkUUID:(NSString *)uuid;
 
 /// File contents. Older builds read the two name dictionaries and ignore the
 /// GUIDs.

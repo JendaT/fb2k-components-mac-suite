@@ -22,10 +22,13 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Renamed playlists**: Pull and Push find a synced playlist after you rename it; it keeps your name, and stays when its TIDAL playlist is deleted.*
 - **Pull removals**: Only playlists the sync knows are removed, and only when TIDAL's listing was read completely; a "TIDAL » ..." playlist of your own stays.*
 - **Pull safety**: A playlist keeps its tracks until the new ones have arrived, and an incomplete answer from TIDAL no longer empties it.*
-- **Pull preview**: Local files that an update would remove are counted.*
+- **Own files in synced playlists**: Pull keeps a local file whose ISRC matches a TIDAL track, as it does downloaded files; the preview counts the ones an update would remove.*
+- **Empty TIDAL playlists**: Pull never empties a local playlist because the one on TIDAL is empty.*
+- **Unread playlists**: The preview says how many playlists TIDAL's answer could not be read for.*
+- **Favorites**: Pull notices changed favorite tracks when their number stays the same, and fills a favorite album that stayed empty.*
 - **Playlists with one name**: Pull and Push skip a playlist when it isn't clear which one is synced, and the preview says so.*
 - **Account check**: Pull and Push refuse when the synced playlists belong to another TIDAL account.*
-- **Push duplicates**: A Push that fails halfway or an unreadable sync file no longer makes the next Push create playlists again.*
+- **Push duplicates**: A Push that fails halfway or an unreadable sync file no longer makes the next Push create playlists again, nor does a playlist you kept after TIDAL removed it.*
 
 \* Not tested against a TIDAL account; only the planning and the reading of TIDAL's answers have unit tests.
 

@@ -96,23 +96,9 @@ static void testPullChanges(void) {
 }
 
 static void testFavoritesChanges(void) {
-    JLTidalSyncChange *c = [Planner favoritesPullChangeForName:@"TIDAL » Favorite Tracks"
-                                                          uuid:@"__favorites__"
-                                                    tidalCount:50 existingCount:-1];
-    CHECK_EQ(c.changeType, JLTidalSyncChangeTypeCreate, "absent favorites -> create");
-    CHECK_EQ(c.tracksAdded, (NSInteger)50, "create count");
-
-    c = [Planner favoritesPullChangeForName:@"n" uuid:@"u" tidalCount:50 existingCount:40];
-    CHECK_EQ(c.changeType, JLTidalSyncChangeTypeUpdate, "count mismatch -> update");
-    CHECK_EQ(c.tracksAdded, (NSInteger)50, "update reports tidal count");
-    CHECK_EQ(c.tracksRemoved, (NSInteger)40, "update reports existing count");
-
-    c = [Planner favoritesPullChangeForName:@"n" uuid:@"u" tidalCount:50 existingCount:50];
-    CHECK_EQ(c.changeType, JLTidalSyncChangeTypeUnchanged, "same count -> unchanged");
-
     JLTidalAlbum *album = [[JLTidalAlbum alloc] initWithDictionary:@{
         @"id": @7, @"title": @"LP", @"numberOfTracks": @11}];
-    c = [Planner favoriteAlbumPullChangeForAlbum:album exists:NO];
+    JLTidalSyncChange *c = [Planner favoriteAlbumPullChangeForAlbum:album exists:NO];
     CHECK_EQ(c.changeType, JLTidalSyncChangeTypeCreate, "absent album -> create");
     CHECK_EQ(c.tracksAdded, (NSInteger)11, "album track count");
     CHECK_STREQ(c.tidalUUID, @"__favalbum_7__", "album key as uuid");
@@ -213,10 +199,10 @@ static void testMoveCandidate(void) {
                 @"TIDAL » Chill", "mapped name differing from the target");
     CHECK_STREQ([Planner moveCandidateForTargetName:@"TIDAL » Moods » Chill" title:@"Chill"
                                          mappedName:nil],
-                @"TIDAL » Chill", "no mapping -> flat legacy name");
+                @"TIDAL » Chill", "no mapping -> flat legacy name, if the tracks match too");
     CHECK_STREQ([Planner moveCandidateForTargetName:@"TIDAL » Moods » Chill" title:@"Chill"
                                          mappedName:@"TIDAL » Moods » Chill"],
-                @"TIDAL » Chill", "mapping equal to the target -> flat legacy name");
+                @"TIDAL » Chill", "mapping equal to the target -> flat legacy name, if the tracks match too");
     CHECK_STREQ([Planner moveCandidateForTargetName:@"TIDAL » New" title:@"New"
                                          mappedName:@"TIDAL » Old"],
                 @"TIDAL » Old", "renamed on TIDAL at the root");
@@ -251,11 +237,17 @@ static void testMovePlanned(void) {
     CHECK_EQ(ofType(changes, JLTidalSyncChangeTypeCreate).count, (NSUInteger)0, "no create");
     CHECK_EQ(ofType(changes, JLTidalSyncChangeTypeDelete).count, (NSUInteger)0, "old name is not deleted");
 
-    // Without any mapping the flat legacy name is the candidate.
+    // Without any mapping the flat legacy name is the candidate, but only a
+    // playlist with the same tracks is the synced one.
     s.uuidToName = @{};
     s.nameToUUID = @{};
     changes = [Planner pullChangesForSnapshot:s];
-    CHECK_EQ(ofType(changes, JLTidalSyncChangeTypeRename).count, (NSUInteger)1, "legacy name moves");
+    CHECK_EQ(ofType(changes, JLTidalSyncChangeTypeRename).count, (NSUInteger)0, "other tracks: not renamed");
+    CHECK(named(changes, @"TIDAL » Moods » Chill").changeType == JLTidalSyncChangeTypeCreate, "but created");
+    CHECK(named(changes, @"TIDAL » Chill") == nil, "and the user's own is left alone");
+    s.localPlaylists = @[localPlaylist(nil, @"TIDAL » Chill", @[@"3", @"2", @"1"])];
+    changes = [Planner pullChangesForSnapshot:s];
+    CHECK_EQ(ofType(changes, JLTidalSyncChangeTypeRename).count, (NSUInteger)1, "same tracks: legacy name moves");
     CHECK_EQ(ofType(changes, JLTidalSyncChangeTypeDelete).count, (NSUInteger)0, "and is not deleted");
 }
 
@@ -281,12 +273,16 @@ static void testMoveFromMappedName(void) {
     CHECK_STREQ(m.previousName, @"TIDAL » Old", "renamed from the mapped name");
     CHECK_STREQ(m.playlistName, @"TIDAL » New", "to the new title");
 
-    // Without the mapping a root rename cannot be recognised: Create only.
+    // Without the mapping a root rename cannot be recognised, but
+    // the same tracks are not pulled into a second playlist.
     s.uuidToName = @{};
     s.nameToUUID = @{};
     NSArray *changes = [Planner pullChangesForSnapshot:s];
     CHECK_EQ(ofType(changes, JLTidalSyncChangeTypeRename).count, (NSUInteger)0, "no candidate, no move");
-    CHECK(named(changes, @"TIDAL » New").changeType == JLTidalSyncChangeTypeCreate, "create as before");
+    CHECK(named(changes, @"TIDAL » New").skipReason == JLTidalSyncSkipReasonSameTracks, "same tracks -> skip");
+    s.tracksByUUID = @{@"u1": tracks(@[@"1", @"2"])};
+    changes = [Planner pullChangesForSnapshot:s];
+    CHECK(named(changes, @"TIDAL » New").changeType == JLTidalSyncChangeTypeCreate, "other tracks -> create");
     CHECK(named(changes, @"TIDAL » Old") == nil, "a playlist without a map entry is not deleted");
 }
 
@@ -308,7 +304,8 @@ static void testMoveCollisions(void) {
                      @{@"TIDAL » X": @[@"1"]});
     changes = [Planner pullChangesForSnapshot:s];
     CHECK_EQ(ofType(changes, JLTidalSyncChangeTypeRename).count, (NSUInteger)0, "two claimants -> no move");
-    CHECK_EQ(ofType(changes, JLTidalSyncChangeTypeCreate).count, (NSUInteger)2, "both created as before");
+    CHECK(named(changes, @"TIDAL » A » X").skipReason == JLTidalSyncSkipReasonSameTracks, "the one it has the tracks of is skipped");
+    CHECK(named(changes, @"TIDAL » B » X").changeType == JLTidalSyncChangeTypeCreate, "the other is created as before");
 
     // Candidate mapped to another UUID.
     s = snapshotWith(@[remote(@"u1", @"Chill")],
@@ -740,6 +737,198 @@ static void testOtherRows(void) {
           "other rows alone change nothing");
 }
 
+static JLTidalTrack *trackWithISRC(NSString *trackID, NSString *isrc) {
+    return [[JLTidalTrack alloc] initWithDictionary:@{@"id": trackID, @"title": trackID, @"isrc": isrc}];
+}
+
+static void testEmptyOnTidal(void) {
+    NSString *name = @"TIDAL » Chill";
+    // Mapped, moved, and an unlinked leftover that is linked by its name.
+    for (NSString *target in @[name, @"TIDAL » F » Chill"]) {
+        for (NSDictionary *names in @[@{@"u1": name}, @{}]) {
+            JLTidalLocalPlaylist *local = localPlaylist(G1, name, @[@"1", @"2"]);
+            JLTidalSyncMap *map = mapWith(names, @{});
+            [Planner linkLocalPlaylists:@[local] wantedNames:@{@"u1": target} inMap:map];
+            JLTidalPullSnapshot *s = guidSnapshot(@[remote(@"u1", @"Chill")], @{@"u1": target}, @{@"u1": @[]},
+                                                  @[local], map.uuidToName, map.uuidToGUID);
+            for (JLTidalSyncChange *c in [Planner pullChangesForSnapshot:s]) {
+                CHECK(c.changeType != JLTidalSyncChangeTypeUpdate && c.changeType != JLTidalSyncChangeTypeDelete &&
+                      c.changeType != JLTidalSyncChangeTypeRename, "nothing is cleared, moved or deleted");
+            }
+            if (map.uuidToGUID.count == 0) continue;
+            CHECK(forUUID([Planner pullChangesForSnapshot:s], @"u1").skipReason == JLTidalSyncSkipReasonEmptyOnTidal,
+                  "skipped, and the preview says why");
+        }
+    }
+    // Rows that are no TIDAL track count as well; an empty one stays unchanged.
+    JLTidalLocalPlaylist *files = [[JLTidalLocalPlaylist alloc] initWithIndex:0 playlistGUID:G1 name:name itemCount:2];
+    files.trackIDs = [NSSet set];
+    files.otherRowCount = 2;
+    NSDictionary *names = @{@"u1": name};
+    JLTidalPullSnapshot *s = guidSnapshot(@[remote(@"u1", @"Chill")], names, @{@"u1": @[]}, @[files], names, @{});
+    CHECK(forUUID([Planner pullChangesForSnapshot:s], @"u1").changeType == JLTidalSyncChangeTypeSkip, "own files stay");
+    s = guidSnapshot(@[remote(@"u1", @"Chill")], names, @{@"u1": @[]}, @[localPlaylist(G1, name, @[])], names, @{});
+    CHECK(forUUID([Planner pullChangesForSnapshot:s], @"u1").changeType == JLTidalSyncChangeTypeUnchanged, "both empty");
+    // Favorite tracks too.
+    s.localPlaylists = @[localPlaylist(GF, [Planner favoriteTracksName], @[@"1"])];
+    CHECK(forUUID([Planner pullChangesForSnapshot:s], [Planner favoriteTracksKey]).skipReason ==
+          JLTidalSyncSkipReasonEmptyOnTidal, "favorites stay");
+}
+
+static void testFilesByISRC(void) {
+    CHECK_STREQ([Planner normalizedISRC:@" us-abc-12-34567 "], @"USABC1234567", "normalized");
+    CHECK([Planner normalizedISRC:@" - "] == nil && [Planner normalizedISRC:nil] == nil, "nothing left");
+    NSArray *remoteTracks = @[trackWithISRC(@"1", @"USABC1234567"), trackWithISRC(@"2", @"us-abc-12-34567"), track(@"3")];
+    CHECK([[Planner trackIDsByISRCForTracks:remoteTracks] isEqual:@{@"USABC1234567": @"1"}], "the first track with it");
+
+    NSDictionary *names = @{@"u1": @"TIDAL » Chill"};
+    JLTidalLocalPlaylist *local = localPlaylist(G1, @"TIDAL » Chill", @[@"3"]);
+    local.otherRowCount = 1;
+    local.otherRowISRCs = @[@"USABC1234567"];
+    JLTidalPullSnapshot *s = guidSnapshot(@[remote(@"u1", @"Chill")], names, @{}, @[local], names, @{});
+    s.tracksByUUID = @{@"u1": @[trackWithISRC(@"1", @"US-ABC-12-34567"), track(@"3")]};
+    CHECK(forUUID([Planner pullChangesForSnapshot:s], @"u1").changeType == JLTidalSyncChangeTypeUnchanged,
+          "an own file with the ISRC is the track");
+
+    local.otherRowCount = 3;
+    local.otherRowISRCs = @[@"USABC1234567", @"GBXYZ0000001"];
+    s.tracksByUUID = @{@"u1": @[trackWithISRC(@"1", @"USABC1234567"), track(@"3"), track(@"4")]};
+    JLTidalSyncChange *c = forUUID([Planner pullChangesForSnapshot:s], @"u1");
+    CHECK(c.changeType == JLTidalSyncChangeTypeUpdate && c.tracksAdded == 1, "only the new track is added");
+    CHECK_EQ(c.tracksRemoved, (NSInteger)2, "the rows with neither are removed");
+}
+
+static void testCreateOfSameTracks(void) {
+    // Renamed before it had a GUID: the entry still has the old name.
+    NSDictionary *names = @{@"u1": @"TIDAL » Chill"};
+    JLTidalLocalPlaylist *renamed = localPlaylist(G1, @"Mine", @[@"2", @"1"]);
+    NSArray *local = @[renamed, localPlaylist(G2, @"Short", @[@"1"])];
+    for (NSDictionary *entries in @[names, @{}]) {
+        JLTidalPullSnapshot *s = guidSnapshot(@[remote(@"u1", @"Chill")], names, @{@"u1": @[@"1", @"2"]}, local, entries, @{});
+        NSArray<JLTidalLocalPlaylist *> *toDiff = [Planner localPlaylistsToDiffForSnapshot:s];
+        CHECK(toDiff.count == 1 && toDiff.firstObject == renamed, "read when it can have the tracks");
+        CHECK(forUUID([Planner pullChangesForSnapshot:s], @"u1").skipReason == JLTidalSyncSkipReasonSameTracks, "no copy");
+        renamed.trackIDs = nil;
+        CHECK(forUUID([Planner pullChangesForSnapshot:s], @"u1").changeType == JLTidalSyncChangeTypeCreate, "unread -> create");
+        renamed.trackIDs = ids(@[@"1", @"2"]);
+    }
+    // One that belongs to another entry doesn't count.
+    JLTidalPullSnapshot *s = guidSnapshot(@[remote(@"u1", @"Chill"), remote(@"u2", @"Mine")],
+                                          @{@"u1": @"TIDAL » Chill", @"u2": @"TIDAL » Mine"},
+                                          @{@"u1": @[@"1", @"2"], @"u2": @[@"1", @"2"]}, local,
+                                          @{@"u2": @"TIDAL » Mine"}, @{@"u2": G1});
+    CHECK(forUUID([Planner pullChangesForSnapshot:s], @"u1").changeType == JLTidalSyncChangeTypeCreate, "synced with another");
+
+    // Push: the same the other way round.
+    NSArray<JLTidalPlaylist *> *onTidal = @[remote(@"u1", @"Chill"), remote(@"u2", @"Linked"), remote(@"u3", @"Other")];
+    NSArray *here = @[localPlaylist(G1, @"TIDAL » Mine", @[@"1", @"2"]), localPlaylist(G2, @"TIDAL » Linked", @[])];
+    NSDictionary *entries = @{@"u1": @"TIDAL » Chill", @"u2": @"TIDAL » Linked"};
+    NSArray<JLTidalPlaylist *> *unlinked = [Planner unlinkedPlaylistsOf:onTidal localPlaylists:here uuidToName:entries
+                                                             nameToUUID:inverted(entries) uuidToGUID:@{@"u2": G2}];
+    CHECK(unlinked.count == 2 && unlinked[0] == onTidal[0] && unlinked[1] == onTidal[2], "those that lead nowhere here");
+    NSArray *same = tracks(@[@"2", @"1"]);
+    NSArray *other = tracks(@[@"1"]);
+    for (NSArray *remoteTracks in @[same, other, @[]]) {
+        NSArray *changes = [Planner pushChangesForLocalPlaylists:here uuidToName:entries nameToUUID:inverted(entries)
+                                                      uuidToGUID:@{@"u2": G2} keptGUIDs:[NSSet set]
+                                                  tidalPlaylists:onTidal unlinkedTracks:@[remoteTracks]];
+        JLTidalSyncChange *c = named(changes, @"TIDAL » Mine");
+        if (remoteTracks == same) CHECK(c.skipReason == JLTidalSyncSkipReasonSameTracks, "same tracks on TIDAL -> skip");
+        else CHECK(c.changeType == JLTidalSyncChangeTypeCreate, "other tracks -> create");
+    }
+}
+
+static void testExplained(void) {
+    NSString *name = @"TIDAL » Chill";
+    NSDictionary *names = @{@"u1": name};
+    NSArray *remotes = @[remote(@"u1", @"Chill")];
+    NSDictionary *remoteIDs = @{@"u1": @[@"1"]};
+    JLTidalPullSnapshot *s = guidSnapshot(remotes, names, remoteIDs, @[localPlaylist(G1, name, @[@"1"])], names, @{});
+    CHECK([Planner isEveryPlaylistOfSnapshot:s explainedByChanges:[Planner pullChangesForSnapshot:s]], "linked");
+    s = guidSnapshot(remotes, names, remoteIDs, @[], @{}, @{});
+    CHECK(![Planner isEveryPlaylistOfSnapshot:s explainedByChanges:[Planner pullChangesForSnapshot:s]], "to be created");
+    s.failedUUIDs = [NSSet setWithObject:@"u1"];
+    CHECK(![Planner isEveryPlaylistOfSnapshot:s explainedByChanges:[Planner pullChangesForSnapshot:s]], "not read");
+    s = guidSnapshot(remotes, names, remoteIDs, @[localPlaylist(G1, @"Mine", @[@"1"])], @{}, @{});
+    CHECK([Planner isEveryPlaylistOfSnapshot:s explainedByChanges:[Planner pullChangesForSnapshot:s]], "skipped with a reason");
+}
+
+static void testKeptPlaylist(void) {
+    NSString *name = @"TIDAL » Mine";
+    JLTidalSyncMap *map = mapWith(@{@"u1": @"TIDAL » Chill"}, @{@"u1": G1});
+    [map unlinkUUID:@"u1"];
+    CHECK(map.uuidToName.count == 0 && [map.keptGUIDs isEqual:[NSSet setWithObject:G1]], "the entry goes, the GUID is kept");
+    NSData *data = [map archivedDataWithError:nil];
+    NSSet *oldClasses = [NSSet setWithObjects:[NSDictionary class], [NSMutableDictionary class], [NSString class], nil];
+    CHECK([NSKeyedUnarchiver unarchivedObjectOfClasses:oldClasses fromData:data error:nil] != nil, "an older build reads the file");
+    map = [JLTidalSyncMap mapWithArchivedData:data error:nil];
+    CHECK([map.keptGUIDs isEqual:[NSSet setWithObject:G1]], "round-trips");
+
+    NSArray *local = @[localPlaylist(G1, name, @[@"1"]), localPlaylist(G2, @"TIDAL » New", @[@"2"])];
+    NSArray *changes = [Planner pushChangesForLocalPlaylists:local uuidToName:map.uuidToName nameToUUID:map.nameToUUID
+                                                  uuidToGUID:map.uuidToGUID keptGUIDs:map.keptGUIDs
+                                              tidalPlaylists:@[] unlinkedTracks:@[]];
+    CHECK(named(changes, name).skipReason == JLTidalSyncSkipReasonNoLongerSynced, "not created on TIDAL again");
+    CHECK(named(changes, @"TIDAL » New").changeType == JLTidalSyncChangeTypeCreate, "another one is");
+
+    [map setName:name playlistGUID:G1 forUUID:@"u2"];
+    CHECK_EQ(map.keptGUIDs.count, (NSUInteger)0, "synced again");
+}
+
+static void testUnreadAndSkippedMessages(void) {
+    JLTidalPullSnapshot *s = guidSnapshot(@[], @{}, @{}, @[], @{}, @{});
+    CHECK_EQ([Planner unreadCountForSnapshot:s], (NSInteger)0, "all read");
+    s.failedUUIDs = [NSSet setWithObject:@"u1"];
+    s.favoriteTracksFailed = YES;
+    s.favoriteAlbumsFailed = YES;
+    CHECK_EQ([Planner unreadCountForSnapshot:s], (NSInteger)3, "playlist, tracks, albums");
+
+    JLTidalSyncReport *report = [[JLTidalSyncReport alloc] initWithChanges:@[]];
+    CHECK_STREQ([report messageForNoChanges:@"Up to date"], @"Up to date", "nothing to add");
+    report = [[JLTidalSyncReport alloc] initWithChanges:@[] unreadCount:3];
+    CHECK_STREQ([report summary], @"No changes, 3 could not be read from TIDAL", "summary");
+    NSString *message = [report messageForNoChanges:@"Up to date"];
+    CHECK(![message containsString:@"Up to date"] && [message containsString:@"3 playlist"], "not called up to date");
+    JLTidalSyncChange *skip = [[JLTidalSyncChange alloc] initSkipWithReason:JLTidalSyncSkipReasonEmptyOnTidal
+                                                                       name:@"TIDAL » A" tidalUUID:@"u1"];
+    report = [[JLTidalSyncReport alloc] initWithChanges:@[skip, skip]];
+    message = [report messageForNoChanges:@"Up to date"];
+    CHECK([message containsString:skip.skipDescription] && [message containsString:@"1 more"], "a skip and its reason");
+}
+
+static void testEmptyAlbumIsFilled(void) {
+    JLTidalAlbum *lp = [[JLTidalAlbum alloc] initWithDictionary:@{@"id": @7, @"title": @"LP", @"numberOfTracks": @3}];
+    NSString *key = @"__favalbum_7__";
+    NSString *name = @"TIDAL » Favorite Albums » LP";
+    for (NSString *guid in @[G1, @""]) {
+        NSString *own = guid.length > 0 ? guid : nil;
+        JLTidalPullSnapshot *s = guidSnapshot(@[], @{}, @{}, @[], @{key: name}, own ? @{key: own} : @{});
+        s.favoriteAlbums = @[lp];
+        s.localPlaylists = @[localPlaylist(own, name, @[])];
+        JLTidalSyncChange *c = forUUID([Planner pullChangesForSnapshot:s], key);
+        CHECK(c.changeType == JLTidalSyncChangeTypeUpdate && c.tracksAdded == 3, "empty -> fetched again");
+        s.localPlaylists = @[localPlaylist(own, name, @[@"1"])];
+        CHECK(forUUID([Planner pullChangesForSnapshot:s], key).changeType == JLTidalSyncChangeTypeUnchanged, "with rows -> unchanged");
+    }
+}
+
+static void testFavoriteTracksBySet(void) {
+    JLTidalPullSnapshot *s = guidSnapshot(@[], @{}, @{}, @[], @{}, @{});
+    JLTidalLocalPlaylist *local = localPlaylist(GF, [Planner favoriteTracksName], @[@"1", @"2"]);
+    s.localPlaylists = @[local];
+    s.favoriteTracks = tracks(@[@"2", @"3"]);
+    CHECK([[Planner localPlaylistsToDiffForSnapshot:s] containsObject:local], "its tracks are read");
+    JLTidalSyncChange *c = forUUID([Planner pullChangesForSnapshot:s], [Planner favoriteTracksKey]);
+    CHECK(c.changeType == JLTidalSyncChangeTypeUpdate, "same count, other tracks -> update");
+    CHECK(c.tracksAdded == 1 && c.tracksRemoved == 1, "with the real counts");
+    s.favoriteTracks = tracks(@[@"2", @"1"]);
+    CHECK(forUUID([Planner pullChangesForSnapshot:s], [Planner favoriteTracksKey]).changeType ==
+          JLTidalSyncChangeTypeUnchanged, "same set -> unchanged");
+    s.localPlaylists = @[localPlaylist(G1, @"Other", @[])];
+    c = forUUID([Planner pullChangesForSnapshot:s], [Planner favoriteTracksKey]);
+    CHECK(c.changeType == JLTidalSyncChangeTypeCreate && c.tracksAdded == 2, "absent -> create");
+}
+
 static void testMayReplace(void) {
     NSArray *requested = @[@"1", @"2", @"3"];
     CHECK([Planner mayReplaceTrackIDs:ids(@[@"1", @"9"]) withDelivered:requested requested:requested], "all arrived");
@@ -796,7 +985,9 @@ static NSArray<JLTidalSyncChange *> *push(NSArray<JLTidalLocalPlaylist *> *local
     for (NSString *uuid in known) [playlists addObject:remote(uuid, @"On TIDAL")];
     return [Planner pushChangesForLocalPlaylists:local uuidToName:names nameToUUID:inverted(names)
                                       uuidToGUID:adoptedMap(local, names, guids)
-                                  tidalPlaylists:playlists];
+                                       keptGUIDs:[NSSet set]
+                                  tidalPlaylists:playlists
+                                  unlinkedTracks:@[]];
 }
 
 static void testPushByGUID(void) {
@@ -1066,6 +1257,14 @@ int main(void) {
         testPullUnclearNames();
         testOtherRows();
         testMayReplace();
+        testEmptyOnTidal();
+        testFilesByISRC();
+        testCreateOfSameTracks();
+        testExplained();
+        testKeptPlaylist();
+        testUnreadAndSkippedMessages();
+        testEmptyAlbumIsFilled();
+        testFavoriteTracksBySet();
         testFavoritesByGUID();
         testPushByGUID();
         testSyncMapFile();

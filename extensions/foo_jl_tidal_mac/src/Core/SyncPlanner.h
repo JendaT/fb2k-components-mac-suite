@@ -32,6 +32,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSSet<NSString *> *trackIDs;
 /// Rows that are no TIDAL track (read with trackIDs).
 @property (nonatomic) NSInteger otherRowCount;
+/// The normalized ISRCs of those rows that have one, one per row.
+@property (nonatomic, copy, nullable) NSArray<NSString *> *otherRowISRCs;
 
 - (instancetype)initWithIndex:(NSUInteger)index
                  playlistGUID:(nullable NSString *)playlistGUID
@@ -134,6 +136,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (NSSet<NSString *> *)trackIDSetFromTracks:(NSArray<JLTidalTrack *> *)tracks;
 
+/// Upper case without separators; nil when nothing is left.
++ (nullable NSString *)normalizedISRC:(nullable NSString *)value;
+
+/// Normalized ISRC -> ID of the first track with it. A file of the user's own
+/// with that ISRC counts as the track, like a downloaded file with its tag.
++ (NSDictionary<NSString *, NSString *> *)trackIDsByISRCForTracks:(NSArray<JLTidalTrack *> *)tracks;
+
 /// Change for one Tidal playlist. foobarTrackIDs is nil when the foobar
 /// playlist does not exist (-> Create); otherwise the track-ID sets are
 /// diffed (-> Update or Unchanged).
@@ -141,13 +150,6 @@ NS_ASSUME_NONNULL_BEGIN
                                     uuid:(NSString *)uuid
                              tidalTracks:(NSArray<JLTidalTrack *> *)tidalTracks
                           foobarTrackIDs:(nullable NSSet<NSString *> *)foobarTrackIDs;
-
-/// Change for the favorites playlist. existingCount is -1 when the foobar
-/// playlist does not exist; favorites diff by count only.
-+ (JLTidalSyncChange *)favoritesPullChangeForName:(NSString *)name
-                                             uuid:(NSString *)uuid
-                                       tidalCount:(NSInteger)tidalCount
-                                    existingCount:(NSInteger)existingCount;
 
 /// Change for one favorite album (Create when absent, else Unchanged).
 + (JLTidalSyncChange *)favoriteAlbumPullChangeForAlbum:(JLTidalAlbum *)album
@@ -173,7 +175,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// The whole pull plan: one change per remote playlist (Create, Rename,
 /// Update or Unchanged), the favorites, then Delete or Unlink for map entries
-/// TIDAL no longer has.
+/// TIDAL no longer has. An empty playlist on TIDAL never empties a local one,
+/// and a Create whose tracks an unlinked local playlist has is no Create: both
+/// are Skip.
 ///
 /// An entry with a GUID is that local playlist, whatever its name:
 /// - a playlist the user renamed (its name is not the one sync gave) keeps
@@ -193,7 +197,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// - exactly one local playlist has the move candidate's name;
 /// - the sync map maps that name to no UUID or to this one;
 /// - no other remote playlist claims that name, as candidate or as target;
-/// - it is not a favorites name.
+/// - it is not a favorites name;
+/// - the map gave that name, or the playlist has exactly TIDAL's tracks.
 ///
 /// A Rename's track diff is against the old playlist.
 ///
@@ -203,6 +208,15 @@ NS_ASSUME_NONNULL_BEGIN
 /// with a failed track fetch) uses that name. A playlist the user renamed is
 /// theirs: Unlink. Local TIDAL names without an entry are left alone.
 + (NSArray<JLTidalSyncChange *> *)pullChangesForSnapshot:(JLTidalPullSnapshot *)snapshot;
+
+/// Whether every playlist on TIDAL has an entry in the snapshot's map or was
+/// found or skipped by the plan, so that a Push after a lost map knows them.
+/// One to create, or that could not be read, is neither.
++ (BOOL)isEveryPlaylistOfSnapshot:(JLTidalPullSnapshot *)snapshot
+               explainedByChanges:(NSArray<JLTidalSyncChange *> *)changes;
+
+/// Playlists and favorites lists whose fetch failed.
++ (NSInteger)unreadCountForSnapshot:(JLTidalPullSnapshot *)snapshot;
 
 #pragma mark - Push planning
 
@@ -224,12 +238,24 @@ NS_ASSUME_NONNULL_BEGIN
 /// second one there. Skip instead of an Update or Create by guess:
 /// - the name fits several local playlists or several entries still on TIDAL;
 /// - it would be created, but TIDAL has a playlist with that title which no
-///   entry knows. A Pull tells whether they are the same.
+///   entry knows. A Pull tells whether they are the same;
+/// - it would be created, but has the tracks of one of `unlinkedTracks`, the
+///   track lists of unlinkedPlaylistsOf:...;
+/// - its GUID is in `keptGUIDs` (see JLTidalSyncMap).
 + (NSArray<JLTidalSyncChange *> *)pushChangesForLocalPlaylists:(NSArray<JLTidalLocalPlaylist *> *)localPlaylists
                                                     uuidToName:(NSDictionary<NSString *, NSString *> *)uuidToName
                                                     nameToUUID:(NSDictionary<NSString *, NSString *> *)nameToUUID
                                                     uuidToGUID:(NSDictionary<NSString *, NSString *> *)uuidToGUID
-                                               tidalPlaylists:(NSArray<JLTidalPlaylist *> *)tidalPlaylists;
+                                                    keptGUIDs:(NSSet<NSString *> *)keptGUIDs
+                                               tidalPlaylists:(NSArray<JLTidalPlaylist *> *)tidalPlaylists
+                                               unlinkedTracks:(NSArray<NSArray<JLTidalTrack *> *> *)unlinkedTracks;
+
+/// The playlists on TIDAL that lead to no local playlist.
++ (NSArray<JLTidalPlaylist *> *)unlinkedPlaylistsOf:(NSArray<JLTidalPlaylist *> *)tidalPlaylists
+                                     localPlaylists:(NSArray<JLTidalLocalPlaylist *> *)localPlaylists
+                                         uuidToName:(NSDictionary<NSString *, NSString *> *)uuidToName
+                                         nameToUUID:(NSDictionary<NSString *, NSString *> *)nameToUUID
+                                         uuidToGUID:(NSDictionary<NSString *, NSString *> *)uuidToGUID;
 
 #pragma mark - Replacing tracks
 

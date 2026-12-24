@@ -11,6 +11,7 @@ static NSString * const kUUIDToGUIDKey = @"uuidToGUID";
 // Strings: an older build refuses a file with any other class in it.
 static NSString * const kUserIDKey = @"userID";
 static NSString * const kNeedsPullKey = @"needsPull";
+static NSString * const kKeptGUIDsKey = @"keptGUIDs";  // GUID -> "yes"
 
 // The string -> string pairs of `value`; empty when it is no dictionary.
 static NSMutableDictionary<NSString *, NSString *> *stringPairs(id value) {
@@ -30,6 +31,7 @@ static NSMutableDictionary<NSString *, NSString *> *stringPairs(id value) {
     NSMutableDictionary<NSString *, NSString *> *_names;
     NSMutableDictionary<NSString *, NSString *> *_uuids;
     NSMutableDictionary<NSString *, NSString *> *_guids;
+    NSMutableSet<NSString *> *_kept;
     BOOL _keepsFile;  // the file on disk is unreadable and could not be moved
 }
 
@@ -39,6 +41,7 @@ static NSMutableDictionary<NSString *, NSString *> *stringPairs(id value) {
         _names = [NSMutableDictionary dictionary];
         _uuids = [NSMutableDictionary dictionary];
         _guids = [NSMutableDictionary dictionary];
+        _kept = [NSMutableSet set];
     }
     return self;
 }
@@ -48,6 +51,7 @@ static NSMutableDictionary<NSString *, NSString *> *stringPairs(id value) {
     [map->_names setDictionary:_names];
     [map->_uuids setDictionary:_uuids];
     [map->_guids setDictionary:_guids];
+    [map->_kept setSet:_kept];
     map->_userID = _userID;
     map->_needsPull = _needsPull;
     map->_keepsFile = _keepsFile;
@@ -64,6 +68,16 @@ static NSMutableDictionary<NSString *, NSString *> *stringPairs(id value) {
 
 - (NSDictionary<NSString *, NSString *> *)uuidToGUID {
     return [_guids copy];
+}
+
+- (NSSet<NSString *> *)keptGUIDs {
+    return [_kept copy];
+}
+
+- (void)unlinkUUID:(NSString *)uuid {
+    NSString *guid = _guids[uuid];
+    [self removeUUID:uuid];
+    if (guid) [_kept addObject:guid];
 }
 
 - (void)takeUserID:(NSString *)userID {
@@ -107,6 +121,7 @@ static NSMutableDictionary<NSString *, NSString *> *stringPairs(id value) {
 
 - (void)setName:(NSString *)name playlistGUID:(NSString *)guid forUUID:(NSString *)uuid {
     if (guid) {
+        [_kept removeObject:guid];
         for (NSString *other in [_guids allKeysForObject:guid]) {
             if (![other isEqualToString:uuid]) [self removeUUID:other];
         }
@@ -131,6 +146,7 @@ static NSMutableDictionary<NSString *, NSString *> *stringPairs(id value) {
         _names[uuid] = name;
         if (!_uuids[name]) _uuids[name] = uuid;
         _guids[uuid] = guid;
+        [_kept removeObject:guid];
         added = YES;
     }
     return added;
@@ -149,6 +165,11 @@ static NSMutableDictionary<NSString *, NSString *> *stringPairs(id value) {
         kUUIDToGUIDKey: [_guids copy],
     } mutableCopy];
     combined[kUserIDKey] = _userID;
+    if (_kept.count > 0) {
+        NSMutableDictionary<NSString *, NSString *> *kept = [NSMutableDictionary dictionary];
+        for (NSString *guid in _kept) kept[guid] = @"yes";
+        combined[kKeptGUIDsKey] = [kept copy];
+    }
     if (_needsPull) combined[kNeedsPullKey] = @"yes";
     return [NSKeyedArchiver archivedDataWithRootObject:combined
                                  requiringSecureCoding:YES
@@ -185,6 +206,10 @@ static NSMutableDictionary<NSString *, NSString *> *stringPairs(id value) {
     }
     for (NSString *uuid in [map->_guids allKeys]) {
         if ([claims countForObject:map->_guids[uuid]] > 1) [map->_guids removeObjectForKey:uuid];
+    }
+    for (NSString *value in stringPairs(combined[kKeptGUIDsKey])) {
+        NSString *guid = [self playlistGUIDFromValue:value];
+        if (guid && [claims countForObject:guid] == 0) [map->_kept addObject:guid];
     }
     return map;
 }

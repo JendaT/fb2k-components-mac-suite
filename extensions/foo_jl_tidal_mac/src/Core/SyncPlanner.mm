@@ -46,6 +46,28 @@
     return self;
 }
 
+- (instancetype)initSkipWithReason:(JLTidalSyncSkipReason)reason
+                              name:(NSString *)name
+                         tidalUUID:(NSString *)uuid {
+    self = [self initWithType:JLTidalSyncChangeTypeSkip name:name tracksAdded:0 tracksRemoved:0 tidalUUID:uuid];
+    if (self) {
+        _skipReason = reason;
+    }
+    return self;
+}
+
+- (NSString *)skipDescription {
+    switch (_skipReason) {
+        case JLTidalSyncSkipReasonNone: return @"";
+        case JLTidalSyncSkipReasonUnclearName: return @"several playlists have this name";
+        case JLTidalSyncSkipReasonEmptyOnTidal: return @"empty on TIDAL, your tracks stay";
+        case JLTidalSyncSkipReasonSameTracks: return @"another playlist already has the same tracks";
+        case JLTidalSyncSkipReasonSameTitle: return @"TIDAL already has one with this title, pull first";
+        case JLTidalSyncSkipReasonNoLongerSynced: return @"was removed on TIDAL, no longer synced";
+    }
+    return @"";
+}
+
 @end
 
 #pragma mark - JLTidalSyncReport
@@ -53,8 +75,13 @@
 @implementation JLTidalSyncReport
 
 - (instancetype)initWithChanges:(NSArray<JLTidalSyncChange *> *)changes {
+    return [self initWithChanges:changes unreadCount:0];
+}
+
+- (instancetype)initWithChanges:(NSArray<JLTidalSyncChange *> *)changes unreadCount:(NSInteger)unreadCount {
     self = [super init];
     if (self) {
+        _unreadCount = unreadCount;
         _changes = [changes copy];
         NSInteger created = 0, renamed = 0, updated = 0, deleted = 0, unlinked = 0, skipped = 0, unchanged = 0;
         for (JLTidalSyncChange *c in changes) {
@@ -107,6 +134,21 @@
         [s appendFormat:@"%ld unchanged", (long)_totalUnchanged];
     }
     if (s.length == 0) [s appendString:@"No changes"];
+    if (_unreadCount > 0) [s appendFormat:@", %ld could not be read from TIDAL", (long)_unreadCount];
+    return [s copy];
+}
+
+- (NSString *)messageForNoChanges:(NSString *)message {
+    NSMutableString *s = [(_unreadCount > 0 ? @"No changes in what could be read" : message) mutableCopy];
+    if (_unreadCount > 0) {
+        [s appendFormat:@". %ld playlist(s) or favorites could not be read from TIDAL", (long)_unreadCount];
+    }
+    for (JLTidalSyncChange *change in _changes) {
+        if (change.changeType != JLTidalSyncChangeTypeSkip) continue;
+        [s appendFormat:@". Skipped %@ (%@)", change.playlistName, change.skipDescription];
+        if (_totalSkipped > 1) [s appendFormat:@" and %ld more, see the console", (long)_totalSkipped - 1];
+        break;
+    }
     return [s copy];
 }
 
@@ -434,6 +476,55 @@
     return set;
 }
 
++ (NSString *)normalizedISRC:(NSString *)value {
+    NSString *text = [[value componentsSeparatedByCharactersInSet:
+                       [[NSCharacterSet alphanumericCharacterSet] invertedSet]] componentsJoinedByString:@""];
+    return text.length > 0 ? text.uppercaseString : nil;
+}
+
++ (NSDictionary<NSString *, NSString *> *)trackIDsByISRCForTracks:(NSArray<JLTidalTrack *> *)tracks {
+    NSMutableDictionary<NSString *, NSString *> *ids = [NSMutableDictionary dictionary];
+    for (JLTidalTrack *track in tracks) {
+        NSString *isrc = [self normalizedISRC:track.isrc];
+        if (isrc && !ids[isrc]) ids[isrc] = track.trackID;
+    }
+    return [ids copy];
+}
+
+/// The playlist's track IDs, with each of its own files that has the ISRC of
+/// one of `tracks` as that track. `otherRows`: the rows that are neither.
++ (NSSet<NSString *> *)trackIDsOfPlaylist:(JLTidalLocalPlaylist *)playlist
+                             comparedWith:(NSArray<JLTidalTrack *> *)tracks
+                                otherRows:(NSInteger *)otherRows {
+    NSMutableSet<NSString *> *ids = [NSMutableSet setWithSet:playlist.trackIDs ?: [NSSet set]];
+    NSInteger others = playlist.otherRowCount;
+    if (playlist.otherRowISRCs.count > 0) {
+        NSDictionary<NSString *, NSString *> *byISRC = [self trackIDsByISRCForTracks:tracks];
+        for (NSString *isrc in playlist.otherRowISRCs) {
+            NSString *trackID = byISRC[isrc];
+            if (!trackID) continue;
+            [ids addObject:trackID];
+            others--;
+        }
+    }
+    if (otherRows) *otherRows = others;
+    return ids;
+}
+
+/// Whether both have the same tracks, and any at all.
++ (BOOL)playlist:(JLTidalLocalPlaylist *)playlist hasTracks:(NSArray<JLTidalTrack *> *)tracks {
+    if (!playlist.trackIDs || tracks.count == 0) return NO;
+    return [[self trackIDsOfPlaylist:playlist comparedWith:tracks otherRows:NULL]
+            isEqualToSet:[self trackIDSetFromTracks:tracks]];
+}
+
++ (BOOL)isAnyOf:(NSArray<JLTidalLocalPlaylist *> *)playlists withTracks:(NSArray<JLTidalTrack *> *)tracks {
+    for (JLTidalLocalPlaylist *playlist in playlists) {
+        if ([self playlist:playlist hasTracks:tracks]) return YES;
+    }
+    return NO;
+}
+
 + (JLTidalSyncChange *)pullChangeForName:(NSString *)foobarName
                                     uuid:(NSString *)uuid
                              tidalTracks:(NSArray<JLTidalTrack *> *)tidalTracks
@@ -466,31 +557,6 @@
                                          tidalUUID:uuid];
 }
 
-+ (JLTidalSyncChange *)favoritesPullChangeForName:(NSString *)name
-                                             uuid:(NSString *)uuid
-                                       tidalCount:(NSInteger)tidalCount
-                                    existingCount:(NSInteger)existingCount {
-    if (existingCount < 0) {
-        return [[JLTidalSyncChange alloc] initWithType:JLTidalSyncChangeTypeCreate
-                                                  name:name
-                                           tracksAdded:tidalCount
-                                         tracksRemoved:0
-                                             tidalUUID:uuid];
-    }
-    if (existingCount != tidalCount) {
-        return [[JLTidalSyncChange alloc] initWithType:JLTidalSyncChangeTypeUpdate
-                                                  name:name
-                                           tracksAdded:tidalCount
-                                         tracksRemoved:existingCount
-                                             tidalUUID:uuid];
-    }
-    return [[JLTidalSyncChange alloc] initWithType:JLTidalSyncChangeTypeUnchanged
-                                              name:name
-                                       tracksAdded:0
-                                     tracksRemoved:0
-                                         tidalUUID:uuid];
-}
-
 + (JLTidalSyncChange *)favoriteAlbumPullChangeForAlbum:(JLTidalAlbum *)album
                                                 exists:(BOOL)exists {
     NSString *albumName = [self favoriteAlbumNameForTitle:album.title];
@@ -508,6 +574,17 @@
                                        tracksAdded:0
                                      tracksRemoved:0
                                          tidalUUID:albumKey];
+}
+
+/// Update for an album whose playlist is still empty because its tracks could
+/// not be fetched when it was created; nil when it has rows or needs none.
++ (JLTidalSyncChange *)refillChangeForAlbum:(JLTidalAlbum *)album playlist:(JLTidalLocalPlaylist *)playlist {
+    if (playlist.itemCount > 0 || album.numberOfTracks <= 0) return nil;
+    return [[JLTidalSyncChange alloc] initWithType:JLTidalSyncChangeTypeUpdate
+                                              name:playlist.name
+                                       tracksAdded:album.numberOfTracks
+                                     tracksRemoved:0
+                                         tidalUUID:[self favoriteAlbumKeyForAlbumID:album.albumID]];
 }
 
 + (NSString *)favoriteTracksKey {
@@ -540,9 +617,28 @@
                                                       uuidToGUID:s.uuidToGUID];
 }
 
+/// Local playlists that neither an entry nor a playlist on TIDAL leads to. One
+/// of them may be a synced playlist that was renamed before it had a GUID here.
++ (NSArray<JLTidalLocalPlaylist *> *)unlinkedPlaylistsForSnapshot:(JLTidalPullSnapshot *)s
+                                                          lookup:(JLTidalPlaylistLookup *)lookup {
+    NSMutableSet<NSString *> *names = [NSMutableSet setWithArray:lookup.names.allValues];
+    [names addObjectsFromArray:[self wantedNamesForSnapshot:s].allValues];
+    NSMutableArray<JLTidalLocalPlaylist *> *unlinked = [NSMutableArray array];
+    for (JLTidalLocalPlaylist *playlist in s.localPlaylists) {
+        if (![lookup ownerOfPlaylist:playlist] && ![names containsObject:playlist.name]) [unlinked addObject:playlist];
+    }
+    return unlinked;
+}
+
 + (NSArray<JLTidalLocalPlaylist *> *)localPlaylistsToDiffForSnapshot:(JLTidalPullSnapshot *)s {
     JLTidalPlaylistLookup *lookup = [self lookupForSnapshot:s];
     NSMutableOrderedSet<JLTidalLocalPlaylist *> *result = [NSMutableOrderedSet orderedSet];
+    // The fewest tracks of a playlist that has none here yet; 0 for no such one.
+    __block NSUInteger fewest = 0;
+    void (^noteMissing)(NSArray<JLTidalTrack *> *) = ^(NSArray<JLTidalTrack *> *tracks) {
+        const NSUInteger count = [self trackIDSetFromTracks:tracks].count;
+        if (count > 0 && (fewest == 0 || count < fewest)) fewest = count;
+    };
     for (JLTidalPlaylist *playlist in s.playlists) {
         NSString *uuid = playlist.playlistUUID;
         NSString *target = s.nameByUUID[uuid];
@@ -551,10 +647,12 @@
         if ([lookup hasGUIDForUUID:uuid]) {
             JLTidalLocalPlaylist *own = [lookup ownPlaylistForUUID:uuid];
             if (own) [result addObject:own];
+            else noteMissing(s.tracksByUUID[uuid]);
             continue;
         }
         JLTidalLocalPlaylist *atTarget = [lookup freePlaylistNamed:target];
         if (atTarget) [result addObject:atTarget];
+        else noteMissing(s.tracksByUUID[uuid]);
         // A Move diffs against the old playlist's tracks.
         NSString *candidate = [self moveCandidateForTargetName:target
                                                          title:playlist.title
@@ -562,24 +660,50 @@
         JLTidalLocalPlaylist *atCandidate = candidate ? [lookup freePlaylistNamed:candidate] : nil;
         if (atCandidate) [result addObject:atCandidate];
     }
+    if (!s.favoriteTracksFailed && s.favoriteTracks.count > 0) {
+        JLTidalLocalPlaylist *favorites = [self favoriteTracksPlaylistInLookup:lookup];
+        if (favorites) [result addObject:favorites];
+        else noteMissing(s.favoriteTracks);
+    }
+    if (fewest > 0) {
+        for (JLTidalLocalPlaylist *playlist in [self unlinkedPlaylistsForSnapshot:s lookup:lookup]) {
+            if (playlist.itemCount >= (NSInteger)fewest) [result addObject:playlist];
+        }
+    }
     return result.array;
 }
 
++ (JLTidalLocalPlaylist *)favoriteTracksPlaylistInLookup:(JLTidalPlaylistLookup *)lookup {
+    NSString *key = [self favoriteTracksKey];
+    return [lookup hasGUIDForUUID:key] ? [lookup ownPlaylistForUUID:key]
+                                       : [lookup freePlaylistNamed:[self favoriteTracksName]];
+}
+
 /// Update or Unchanged for a local playlist that exists, or a Rename to
-/// `newName` when that is set.
+/// `newName` when that is set. Skip when TIDAL's list is empty and the local
+/// one isn't: a Push that failed halfway leaves such a playlist on TIDAL.
 + (JLTidalSyncChange *)pullChangeForLocalPlaylist:(JLTidalLocalPlaylist *)playlist
                                           newName:(NSString *)newName
                                              uuid:(NSString *)uuid
                                       tidalTracks:(NSArray<JLTidalTrack *> *)tidalTracks {
+    if (tidalTracks.count == 0 && playlist.itemCount > 0) {
+        JLTidalSyncChange *skip = [[JLTidalSyncChange alloc] initSkipWithReason:JLTidalSyncSkipReasonEmptyOnTidal
+                                                                           name:playlist.name
+                                                                      tidalUUID:uuid];
+        skip.playlistGUID = playlist.playlistGUID;
+        return skip;
+    }
+    NSInteger otherRows = 0;
+    NSSet<NSString *> *trackIDs = [self trackIDsOfPlaylist:playlist comparedWith:tidalTracks otherRows:&otherRows];
     JLTidalSyncChange *change = [self pullChangeForName:playlist.name
                                                    uuid:uuid
                                             tidalTracks:tidalTracks
-                                         foobarTrackIDs:playlist.trackIDs ?: [NSSet set]];
-    if (change.changeType == JLTidalSyncChangeTypeUpdate && playlist.otherRowCount > 0) {
+                                         foobarTrackIDs:trackIDs];
+    if (change.changeType == JLTidalSyncChangeTypeUpdate && otherRows > 0) {
         change = [[JLTidalSyncChange alloc] initWithType:JLTidalSyncChangeTypeUpdate
                                                     name:playlist.name
                                              tracksAdded:change.tracksAdded
-                                           tracksRemoved:change.tracksRemoved + playlist.otherRowCount
+                                           tracksRemoved:change.tracksRemoved + otherRows
                                                tidalUUID:uuid];
     }
     if (newName) {
@@ -594,12 +718,21 @@
     return change;
 }
 
-+ (JLTidalSyncChange *)skipChangeForName:(NSString *)name uuid:(NSString *)uuid {
-    return [[JLTidalSyncChange alloc] initWithType:JLTidalSyncChangeTypeSkip
-                                              name:name
-                                       tracksAdded:0
-                                     tracksRemoved:0
-                                         tidalUUID:uuid];
++ (JLTidalSyncChange *)unclearChangeForName:(NSString *)name uuid:(NSString *)uuid {
+    return [[JLTidalSyncChange alloc] initSkipWithReason:JLTidalSyncSkipReasonUnclearName name:name tidalUUID:uuid];
+}
+
+/// Create for a playlist that has none here, or Skip when an unlinked local
+/// playlist has its tracks.
++ (JLTidalSyncChange *)pullCreateForName:(NSString *)name
+                                    uuid:(NSString *)uuid
+                             tidalTracks:(NSArray<JLTidalTrack *> *)tidalTracks
+                                unlinked:(NSArray<JLTidalLocalPlaylist *> *)unlinked {
+    if ([self isAnyOf:unlinked withTracks:tidalTracks]) {
+        return [[JLTidalSyncChange alloc] initSkipWithReason:JLTidalSyncSkipReasonSameTracks name:name tidalUUID:uuid];
+    }
+    // nil foobarTrackIDs = playlist absent -> Create
+    return [self pullChangeForName:name uuid:uuid tidalTracks:tidalTracks foobarTrackIDs:nil];
 }
 
 /// The name an entry's own playlist (found by GUID) is renamed to, or nil to
@@ -617,6 +750,7 @@
 + (NSArray<JLTidalSyncChange *> *)pullChangesForSnapshot:(JLTidalPullSnapshot *)s {
     NSMutableArray<JLTidalSyncChange *> *changes = [NSMutableArray array];
     JLTidalPlaylistLookup *lookup = [self lookupForSnapshot:s];
+    NSArray<JLTidalLocalPlaylist *> *unlinked = [self unlinkedPlaylistsForSnapshot:s lookup:lookup];
     // Local names whose remote state could not be verified (fetch failed):
     // never modified, never proposed for delete.
     NSMutableSet<NSString *> *protectedNames = [NSMutableSet set];
@@ -706,11 +840,11 @@
             local = [lookup freePlaylistNamed:target];
             NSString *mapped = lookup.names[uuid];
             if (local && isUnclear(target)) {
-                [changes addObject:[self skipChangeForName:target uuid:uuid]];
+                [changes addObject:[self unclearChangeForName:target uuid:uuid]];
                 continue;
             }
             if (!local && mapped && [lookup freePlaylistNamed:mapped] && [lookup countOfPlaylistsNamed:mapped] > 1) {
-                [changes addObject:[self skipChangeForName:mapped uuid:uuid]];
+                [changes addObject:[self unclearChangeForName:mapped uuid:uuid]];
                 continue;
             }
             NSString *candidate = candidateByUUID[uuid];
@@ -719,6 +853,8 @@
                 NSString *candidateOwner = s.nameToUUID[candidate];
                 BOOL canMove = old != nil
                     && [lookup countOfPlaylistsNamed:candidate] == 1
+                    // Only the flat name leads there: it may be the user's own.
+                    && ([candidate isEqualToString:mapped] || [self playlist:old hasTracks:tracks])
                     && (candidateOwner == nil || [candidateOwner isEqualToString:uuid])
                     && [candidateClaims countForObject:candidate] == 1
                     && [targetClaims countForObject:candidate] == 0
@@ -739,11 +875,7 @@
                                                            uuid:uuid
                                                     tidalTracks:tracks]];
         } else {
-            // nil foobarTrackIDs = playlist absent -> Create
-            [changes addObject:[self pullChangeForName:target
-                                                  uuid:uuid
-                                           tidalTracks:tracks
-                                        foobarTrackIDs:nil]];
+            [changes addObject:[self pullCreateForName:target uuid:uuid tidalTracks:tracks unlinked:unlinked]];
         }
     }
 
@@ -754,18 +886,13 @@
     if (s.favoriteTracksFailed) {
         [protectedNames addObject:favName];
     } else {
-        JLTidalLocalPlaylist *local = [lookup hasGUIDForUUID:favKey]
-            ? [lookup ownPlaylistForUUID:favKey] : [lookup freePlaylistNamed:favName];
+        JLTidalLocalPlaylist *local = [self favoriteTracksPlaylistInLookup:lookup];
         if (local && ![lookup hasGUIDForUUID:favKey] && isUnclear(favName)) {
-            [changes addObject:[self skipChangeForName:favName uuid:favKey]];
+            [changes addObject:[self unclearChangeForName:favName uuid:favKey]];
         } else {
-            JLTidalSyncChange *change =
-                [self favoritesPullChangeForName:local ? local.name : favName
-                                            uuid:favKey
-                                      tidalCount:(NSInteger)s.favoriteTracks.count
-                                   existingCount:local ? local.itemCount : -1];
-            change.playlistGUID = local.playlistGUID;
-            [changes addObject:change];
+            [changes addObject:local
+                ? [self pullChangeForLocalPlaylist:local newName:nil uuid:favKey tidalTracks:s.favoriteTracks]
+                : [self pullCreateForName:favName uuid:favKey tidalTracks:s.favoriteTracks unlinked:unlinked]];
         }
     }
 
@@ -776,7 +903,10 @@
             NSString *key = [self favoriteAlbumKeyForAlbumID:album.albumID];
             if (![lookup hasGUIDForUUID:key]) {
                 JLTidalLocalPlaylist *local = [lookup freePlaylistNamed:albumName];
-                JLTidalSyncChange *change = [self favoriteAlbumPullChangeForAlbum:album exists:local != nil];
+                // Mapped, on a host without GUIDs.
+                JLTidalSyncChange *change = lookup.names[key] && local && !local.playlistGUID && !isUnclear(albumName)
+                    ? [self refillChangeForAlbum:album playlist:local] : nil;
+                if (!change) change = [self favoriteAlbumPullChangeForAlbum:album exists:local != nil];
                 change.playlistGUID = local.playlistGUID;
                 [changes addObject:change];
                 continue;
@@ -784,6 +914,12 @@
             JLTidalLocalPlaylist *own = [lookup ownPlaylistForUUID:key];
             if (!own) {
                 [changes addObject:[self favoriteAlbumPullChangeForAlbum:album exists:NO]];
+                continue;
+            }
+            JLTidalSyncChange *refill = [self refillChangeForAlbum:album playlist:own];
+            if (refill) {
+                refill.playlistGUID = own.playlistGUID;
+                [changes addObject:refill];
                 continue;
             }
             // An album's tracks are not compared: only its name can change.
@@ -843,6 +979,22 @@
     return [changes copy];
 }
 
++ (BOOL)isEveryPlaylistOfSnapshot:(JLTidalPullSnapshot *)s explainedByChanges:(NSArray<JLTidalSyncChange *> *)changes {
+    NSDictionary<NSString *, NSString *> *entries = [JLTidalSyncMap namesForUUIDToName:s.uuidToName nameToUUID:s.nameToUUID];
+    NSMutableSet<NSString *> *open = [NSMutableSet set];
+    for (JLTidalPlaylist *playlist in s.playlists) {
+        if (!entries[playlist.playlistUUID]) [open addObject:playlist.playlistUUID];
+    }
+    for (JLTidalSyncChange *change in changes) {
+        if (change.tidalUUID && change.changeType != JLTidalSyncChangeTypeCreate) [open removeObject:change.tidalUUID];
+    }
+    return open.count == 0;
+}
+
++ (NSInteger)unreadCountForSnapshot:(JLTidalPullSnapshot *)s {
+    return (NSInteger)s.failedUUIDs.count + (s.favoriteTracksFailed ? 1 : 0) + (s.favoriteAlbumsFailed ? 1 : 0);
+}
+
 #pragma mark Push planning
 
 + (BOOL)shouldSkipPushForName:(NSString *)foobarName {
@@ -874,11 +1026,33 @@
                                          tidalUUID:uuid];
 }
 
++ (NSArray<JLTidalPlaylist *> *)unlinkedPlaylistsOf:(NSArray<JLTidalPlaylist *> *)tidalPlaylists
+                                     localPlaylists:(NSArray<JLTidalLocalPlaylist *> *)localPlaylists
+                                         uuidToName:(NSDictionary<NSString *, NSString *> *)uuidToName
+                                         nameToUUID:(NSDictionary<NSString *, NSString *> *)nameToUUID
+                                         uuidToGUID:(NSDictionary<NSString *, NSString *> *)uuidToGUID {
+    JLTidalPlaylistLookup *lookup = [[JLTidalPlaylistLookup alloc] initWithLocalPlaylists:localPlaylists
+                                                                               uuidToName:uuidToName
+                                                                               nameToUUID:nameToUUID
+                                                                               uuidToGUID:uuidToGUID];
+    NSMutableArray<JLTidalPlaylist *> *unlinked = [NSMutableArray array];
+    for (JLTidalPlaylist *playlist in tidalPlaylists) {
+        NSString *uuid = playlist.playlistUUID;
+        NSString *name = lookup.names[uuid];
+        const BOOL linked = [lookup hasGUIDForUUID:uuid]
+            ? [lookup ownPlaylistForUUID:uuid] != nil : name && [lookup freePlaylistNamed:name];
+        if (!linked) [unlinked addObject:playlist];
+    }
+    return [unlinked copy];
+}
+
 + (NSArray<JLTidalSyncChange *> *)pushChangesForLocalPlaylists:(NSArray<JLTidalLocalPlaylist *> *)localPlaylists
                                                     uuidToName:(NSDictionary<NSString *, NSString *> *)uuidToName
                                                     nameToUUID:(NSDictionary<NSString *, NSString *> *)nameToUUID
                                                     uuidToGUID:(NSDictionary<NSString *, NSString *> *)uuidToGUID
-                                               tidalPlaylists:(NSArray<JLTidalPlaylist *> *)tidalPlaylists {
+                                                    keptGUIDs:(NSSet<NSString *> *)keptGUIDs
+                                               tidalPlaylists:(NSArray<JLTidalPlaylist *> *)tidalPlaylists
+                                               unlinkedTracks:(NSArray<NSArray<JLTidalTrack *> *> *)unlinkedTracks {
     NSSet<NSString *> *knownTidalUUIDs = [NSSet setWithArray:[tidalPlaylists valueForKey:@"playlistUUID"]];
     JLTidalPlaylistLookup *lookup = [[JLTidalPlaylistLookup alloc] initWithLocalPlaylists:localPlaylists
                                                                                uuidToName:uuidToName
@@ -911,7 +1085,7 @@
     for (JLTidalLocalPlaylist *playlist in localPlaylists) {
         NSString *name = playlist.name;
         NSString *uuid = [lookup ownerOfPlaylist:playlist];
-        BOOL isUnclear = NO;
+        JLTidalSyncSkipReason reason = JLTidalSyncSkipReasonNone;
         if (uuid) {
             if ([self isFavoritesKey:uuid]) continue;
             // Still on TIDAL: the name sync gave decides, so a renamed
@@ -922,20 +1096,30 @@
         } else {
             if ([self shouldSkipPushForName:name]) continue;
             uuid = uuidByName[name];
-            if (uuid && [knownTidalUUIDs containsObject:uuid]) {
+            if (playlist.playlistGUID && [keptGUIDs containsObject:playlist.playlistGUID]) {
+                reason = JLTidalSyncSkipReasonNoLongerSynced;
+            } else if (uuid && [knownTidalUUIDs containsObject:uuid]) {
                 if ([lookup hasGUIDForUUID:uuid]) continue;  // another playlist's name
-                isUnclear = [lookup countOfPlaylistsNamed:name] > 1 || [nameUsers countForObject:name] > 1;
+                if ([lookup countOfPlaylistsNamed:name] > 1 || [nameUsers countForObject:name] > 1) {
+                    reason = JLTidalSyncSkipReasonUnclearName;
+                }
             }
         }
         JLTidalSyncChange *change = [self pushChangeForName:name
                                                        uuid:uuid
                                             knownTidalUUIDs:knownTidalUUIDs
                                                   itemCount:playlist.itemCount];
-        if (change.changeType == JLTidalSyncChangeTypeCreate &&
-            [unlinkedTitles containsObject:[self tidalTitleFromFoobarName:name]]) {
-            isUnclear = YES;
+        if (reason == JLTidalSyncSkipReasonNone && change.changeType == JLTidalSyncChangeTypeCreate) {
+            if ([unlinkedTitles containsObject:[self tidalTitleFromFoobarName:name]]) {
+                reason = JLTidalSyncSkipReasonSameTitle;
+            }
+            for (NSArray<JLTidalTrack *> *tracks in unlinkedTracks) {
+                if ([self playlist:playlist hasTracks:tracks]) reason = JLTidalSyncSkipReasonSameTracks;
+            }
         }
-        if (isUnclear) change = [self skipChangeForName:name uuid:uuid];
+        if (reason != JLTidalSyncSkipReasonNone) {
+            change = [[JLTidalSyncChange alloc] initSkipWithReason:reason name:name tidalUUID:uuid];
+        }
         change.playlistGUID = playlist.playlistGUID;
         [changes addObject:change];
     }
