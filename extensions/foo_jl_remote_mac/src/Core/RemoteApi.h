@@ -39,7 +39,7 @@
 
 #pragma once
 
-#include "HttpRequest.h"
+#include "remote/HttpRequest.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -76,7 +76,7 @@ struct Decision {
 
 // Access checks (client address, Host, pairing token) and routing. An empty
 // expectedToken refuses every /api/ request.
-Decision decide(const remote_http::Request& request, const std::string& clientIp,
+Decision decide(const jl::remote::Request& request, const std::string& clientIp,
                 const std::string& expectedToken);
 
 // --- Pairing token ---

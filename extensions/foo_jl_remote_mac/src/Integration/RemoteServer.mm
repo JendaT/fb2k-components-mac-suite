@@ -7,7 +7,7 @@
 #import "RemoteServer.h"
 
 #include "PlayerBridge.h"
-#include "../Core/HttpRequest.h"
+#include "remote/HttpRequest.h"
 #include "../Core/NetworkPolicy.h"
 #include "../Core/RemoteApi.h"
 #include "../Core/RemoteConfig.h"
@@ -68,20 +68,20 @@ bool isUnreachableInterface(const char* name) {
     return false;
 }
 
-remote_http::Response errorResponse(int status) {
-    remote_http::Response r;
+jl::remote::Response errorResponse(int status) {
+    jl::remote::Response r;
     r.status = status;
-    r.body = remote_http::reasonPhrase(status);
+    r.body = jl::remote::reasonPhrase(status);
     return r;
 }
 
-remote_http::Response indexResponse() {
+jl::remote::Response indexResponse() {
     NSBundle* bundle = [NSBundle bundleForClass:[RemoteServer class]];
     NSString* path = [bundle pathForResource:@"index" ofType:@"html" inDirectory:@"web"];
     NSData* data = path ? [NSData dataWithContentsOfFile:path] : nil;
     if (!data) return errorResponse(500);
 
-    remote_http::Response r;
+    jl::remote::Response r;
     r.contentType = "text/html; charset=utf-8";
     r.headers.push_back({"Cache-Control", "no-cache"});
     r.headers.push_back({"Content-Security-Policy",
@@ -91,8 +91,8 @@ remote_http::Response indexResponse() {
     return r;
 }
 
-void sendAndClose(nw_connection_t connection, const remote_http::Response& response) {
-    const std::string bytes = remote_http::serialize(response);
+void sendAndClose(nw_connection_t connection, const jl::remote::Response& response) {
+    const std::string bytes = jl::remote::serialize(response);
     dispatch_data_t data = dispatch_data_create(bytes.data(), bytes.size(), nullptr,
                                                 DISPATCH_DATA_DESTRUCTOR_DEFAULT);
     nw_connection_send(connection, data, NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT, true, ^(nw_error_t) {
@@ -101,7 +101,7 @@ void sendAndClose(nw_connection_t connection, const remote_http::Response& respo
     });
 }
 
-void handleRequest(nw_connection_t connection, const remote_http::Request& request,
+void handleRequest(nw_connection_t connection, const jl::remote::Request& request,
                    const std::string& clientIp, dispatch_queue_t queue, const QueueState& state) {
     const remote_api::Decision decision = remote_api::decide(request, clientIp, state.token);
     if (decision.errorStatus != 0) {
@@ -116,9 +116,9 @@ void handleRequest(nw_connection_t connection, const remote_http::Request& reque
     const remote_api::Route route = decision.route;
     // Blocks capture C++ references as references: copy the request so the
     // main-thread block does not read the caller's destroyed parse result.
-    const remote_http::Request requestCopy = request;
+    const jl::remote::Request requestCopy = request;
     dispatch_async(dispatch_get_main_queue(), ^{
-        const remote_http::Response response = g_shuttingDown
+        const jl::remote::Response response = g_shuttingDown
             ? errorResponse(503)
             : player_bridge::execute(route, requestCopy);
         dispatch_async(queue, ^{ sendAndClose(connection, response); });
@@ -140,16 +140,16 @@ void receive(nw_connection_t connection, std::shared_ptr<std::string> buffer,
                 return;
             }
 
-            const remote_http::ParseResult parsed = remote_http::parseRequest(*buffer);
+            const jl::remote::ParseResult parsed = jl::remote::parseRequest(*buffer);
             switch (parsed.status) {
-                case remote_http::ParseStatus::Incomplete:
+                case jl::remote::ParseStatus::Incomplete:
                     if (isComplete) nw_connection_cancel(connection);
                     else receive(connection, buffer, clientIp, queue, state);
                     break;
-                case remote_http::ParseStatus::Error:
+                case jl::remote::ParseStatus::Error:
                     sendAndClose(connection, errorResponse(parsed.errorStatus));
                     break;
-                case remote_http::ParseStatus::Complete:
+                case jl::remote::ParseStatus::Complete:
                     handleRequest(connection, parsed.request, clientIp, queue, *state);
                     break;
             }

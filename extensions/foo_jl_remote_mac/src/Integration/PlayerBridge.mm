@@ -11,8 +11,8 @@
 #include <cmath>
 
 using remote_api::Route;
-using remote_http::Request;
-using remote_http::Response;
+using jl::remote::Request;
+using jl::remote::Response;
 
 namespace player_bridge {
 
@@ -166,7 +166,7 @@ Response playlistsResponse() {
 }
 
 Response playlistItemsResponse(const Request& request) {
-    const auto q = remote_api::parseItemsQuery(remote_http::parseQuery(request.query));
+    const auto q = remote_api::parseItemsQuery(jl::remote::parseQuery(request.query));
     if (!q.valid) return badRequest("playlist_items needs ?playlist=<index>");
 
     auto pm = playlist_manager::get();
@@ -209,7 +209,7 @@ Response playlistItemsResponse(const Request& request) {
 // track at that position is not the one the client saw (its key differs), the
 // answer is 409, never a different track.
 Response playItem(const Request& request) {
-    const auto ref = remote_api::parseItemRef(remote_http::parseQuery(request.query));
+    const auto ref = remote_api::parseItemRef(jl::remote::parseQuery(request.query));
     if (!ref.valid) return badRequest("play_item needs ?playlist=<index>&item=<index>&key=<key>");
 
     auto pm = playlist_manager::get();
@@ -247,7 +247,7 @@ Response execute(Route route, const Request& request) {
         case Route::PlayItem:      return playItem(request);
 
         case Route::Volume: {
-            const auto cmd = remote_api::parseVolumeCommand(remote_http::parseQuery(request.query));
+            const auto cmd = remote_api::parseVolumeCommand(jl::remote::parseQuery(request.query));
             if (!cmd.valid) return badRequest("volume needs ?db= or ?delta=");
             if (pc->custom_volume_is_active()) {
                 // Device-controlled volume has arbitrary units: steps only.
@@ -262,7 +262,7 @@ Response execute(Route route, const Request& request) {
 
         case Route::Seek: {
             double seconds = 0;
-            if (!remote_api::parseSeekPosition(remote_http::parseQuery(request.query), seconds)) {
+            if (!remote_api::parseSeekPosition(jl::remote::parseQuery(request.query), seconds)) {
                 return badRequest("seek needs ?position=<seconds>");
             }
             if (pc->is_playing() && pc->playback_can_seek()) {

@@ -1,6 +1,5 @@
 //
 //  HttpRequest.h
-//  foo_jl_remote_mac
 //
 //  Minimal HTTP/1.1 request parser and response serializer for the remote
 //  control server. SDK-free so it compiles standalone in the unit tests.
@@ -11,13 +10,14 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <cstddef>
 #include <map>
 #include <string>
 #include <utility>
 #include <vector>
 
-namespace remote_http {
+JL_COMPONENT_BEGIN(remote)
 
 constexpr size_t kMaxHeaderBytes = 8 * 1024;
 constexpr size_t kMaxBodyBytes = 16 * 1024;
@@ -69,4 +69,4 @@ const char* reasonPhrase(int status);
 // Serializes a complete response. Always closes the connection afterwards.
 std::string serialize(const Response& response);
 
-} // namespace remote_http
+JL_COMPONENT_END

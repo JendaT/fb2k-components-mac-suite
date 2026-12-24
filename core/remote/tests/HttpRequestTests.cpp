@@ -1,12 +1,11 @@
 //
 //  HttpRequestTests.cpp
-//  foo_jl_remote_mac
 //
 
 #include "common/tests/Check.h"
-#include "../src/Core/HttpRequest.h"
+#include "remote/HttpRequest.h"
 
-using namespace remote_http;
+using namespace jl::remote;
 
 TEST(completeGet) {
     ParseResult r = parseRequest("GET /api/state?x=1 HTTP/1.1\r\nHost: 192.168.1.5:8890\r\nX-Custom:  v \r\n\r\n");

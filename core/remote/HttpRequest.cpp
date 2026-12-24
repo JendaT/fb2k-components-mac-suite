@@ -1,14 +1,13 @@
 //
 //  HttpRequest.cpp
-//  foo_jl_remote_mac
 //
 
-#include "HttpRequest.h"
+#include "remote/HttpRequest.h"
 
 #include <cctype>
 #include <cstdlib>
 
-namespace remote_http {
+JL_COMPONENT_BEGIN(remote)
 
 namespace {
 
@@ -193,4 +192,4 @@ std::string serialize(const Response& response) {
     return out;
 }
 
-} // namespace remote_http
+JL_COMPONENT_END

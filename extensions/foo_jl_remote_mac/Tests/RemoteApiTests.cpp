@@ -2,14 +2,14 @@
 //  RemoteApiTests.cpp
 //  foo_jl_remote_mac
 //
-// TEST_DEPS: src/Core/HttpRequest.cpp src/Core/NetworkPolicy.cpp
+// TEST_DEPS: src/Core/NetworkPolicy.cpp
 
 #include "common/tests/Check.h"
 #include "../src/Core/RemoteApi.h"
 #include <cmath>
 
 using namespace remote_api;
-using remote_http::Request;
+using jl::remote::Request;
 
 static const std::string kToken = "AAECAwQFBgcICQoLDA0ODw";
 
