@@ -61,10 +61,7 @@ Turn it on in **Preferences > Tools > LAN Remote**, then scan the QR code with t
 foo_jl_remote_mac/
 ├── src/
 │   ├── Core/
-│   │   ├── HttpRequest.h/cpp        # HTTP/1.1 request parsing and responses (pure C++)
-│   │   ├── NetworkPolicy.h/cpp      # Local-address and Host checks (pure C++)
-│   │   ├── RemoteApi.h/cpp          # Routing, pairing check, argument parsing, item keys (pure C++)
-│   │   └── RemoteConfig.h           # Config keys, defaults, configStore accessors, pairing code
+│   │   └── RemoteConfig.h           # configStore accessors, preferences page GUID
 │   ├── Integration/
 │   │   ├── RemoteServer.h/mm        # Network.framework listener, connections, status, local links
 │   │   ├── PlayerBridge.h/mm        # API routes to playback and playlist calls (main thread)
@@ -73,22 +70,23 @@ foo_jl_remote_mac/
 │   │   └── RemotePreferences.h/mm   # Preferences page with links and QR code
 │   ├── fb2k_sdk.h                   # SDK configuration
 │   └── Prefix.pch                   # Precompiled header
-├── Tests/
-│   ├── HttpRequestTests.cpp
-│   ├── NetworkPolicyTests.cpp
-│   ├── RemoteApiTests.cpp
-│   └── TestHarness.h
 ├── Resources/
 │   ├── Info.plist
 │   └── web/index.html               # The phone page (inline CSS and JS)
 ├── Scripts/
 └── README.md
+
+core/remote/                         # Pure C++, with its tests in tests/
+├── HttpRequest.h/cpp                # HTTP/1.1 request parsing and responses
+├── NetworkPolicy.h/cpp              # Local-address and Host checks
+├── RemoteApi.h/cpp                  # Routing, pairing check, argument parsing, item keys
+└── RemoteSettings.h/cpp             # Config keys, defaults, port range, pairing code rule
 ```
 
 ## Technical Details
 
 - Requests are parsed and checked on the server's serial queue; playback and playlist calls hop to the main thread.
-- Everything in `src/Core` except `RemoteConfig.h` has no SDK or Cocoa dependency and is unit-tested standalone; the tests gate the build.
+- Everything in `core/remote` has no SDK or Cocoa dependency and is unit-tested standalone; the tests gate the build.
 - Every `/api/` request needs the pairing code in the `X-Fb2k-Remote` header; the page reads it from the `#k=` fragment of the QR link.
 - Settings persist through `fb2k::configStore` under the `foo_jl_remote.` prefix.
 

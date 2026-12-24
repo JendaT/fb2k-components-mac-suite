@@ -94,8 +94,8 @@
     NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
     formatter.allowsFloats = NO;
     formatter.usesGroupingSeparator = NO;
-    formatter.minimum = @(remote_config::kMinPort);
-    formatter.maximum = @(remote_config::kMaxPort);
+    formatter.minimum = @(jl::remote::kMinPort);
+    formatter.maximum = @(jl::remote::kMaxPort);
     _portField.formatter = formatter;
     _portField.delegate = self;
     _portField.target = self;
@@ -201,7 +201,7 @@
 
 - (void)portChanged:(id)sender {
     const NSInteger port = _portField.integerValue;
-    if (port < remote_config::kMinPort || port > remote_config::kMaxPort) {
+    if (port < jl::remote::kMinPort || port > jl::remote::kMaxPort) {
         _portField.integerValue = remote_config::port();
         return;
     }
