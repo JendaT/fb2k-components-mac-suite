@@ -20,6 +20,7 @@
 #import <Foundation/Foundation.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <sys/stat.h>
+#include <zlib.h>
 #include <algorithm>
 #include <cerrno>
 #include <ctime>
@@ -90,7 +91,8 @@ struct Profile {
     NSString *database() const { return [folder stringByAppendingPathComponent:@"waveform_cache/waveforms.db"]; }
 };
 
-// Every row of a query, a blob as its length and SHA-256. Read from a copy:
+// Every row of a query, a blob as the length and SHA-256 of what is packed in
+// it: another zlib may pack it differently. Read from a copy:
 // opening a database with a write-ahead log writes beside it.
 std::vector<std::string> rows(NSString *original, const char *sql) {
     std::vector<std::string> out;
@@ -105,9 +107,15 @@ std::vector<std::string> rows(NSString *original, const char *sql) {
             for (int c = 0; c < sqlite3_column_count(stmt); ++c) {
                 if (c) row += "|";
                 if (sqlite3_column_type(stmt, c) == SQLITE_BLOB) {
+                    const auto *blob = (const uint8_t *)sqlite3_column_blob(stmt, c);
+                    uint32_t size = 0;
+                    memcpy(&size, blob, 4);
+                    std::vector<uint8_t> payload(size);
+                    uLongf made = size;
+                    if (uncompress(payload.data(), &made, blob + 4, sqlite3_column_bytes(stmt, c) - 4) != Z_OK) made = 0;
                     unsigned char hash[CC_SHA256_DIGEST_LENGTH];
-                    CC_SHA256(sqlite3_column_blob(stmt, c), (CC_LONG)sqlite3_column_bytes(stmt, c), hash);
-                    row += std::to_string(sqlite3_column_bytes(stmt, c)) + ":";
+                    CC_SHA256(payload.data(), (CC_LONG)made, hash);
+                    row += std::to_string(made) + ":";
                     char hex[3];
                     for (unsigned char h : hash) { snprintf(hex, sizeof hex, "%02x", h); row += hex; }
                 } else if (const auto *text = sqlite3_column_text(stmt, c)) {
@@ -124,9 +132,9 @@ std::vector<std::string> rows(NSString *original, const char *sql) {
 }
 
 const char *const kSchema = "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name";
-const char *const kWaveforms = "SELECT cache_key, path, subsong, channels, sample_rate, duration, data, size_bytes, "
+const char *const kWaveforms = "SELECT cache_key, path, subsong, channels, sample_rate, duration, data, size_bytes = length(data), "
                                "created_at, accessed_at FROM waveforms ORDER BY cache_key";
-const char *const kDetails = "SELECT cache_key, data, size_bytes, accessed_at FROM waveform_detail ORDER BY cache_key";
+const char *const kDetails = "SELECT cache_key, data, size_bytes = length(data), accessed_at FROM waveform_detail ORDER BY cache_key";
 
 struct Tracks {
     metadb_handle_ptr first = track("file:///Example/Music/First Artist/01 One.flac", 0, 31234567, 133500000000000000);

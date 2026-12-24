@@ -4,9 +4,11 @@
 //
 
 #include "WaveformData.h"
-#include <zlib.h>
+#include "common/gzip/Gzip.h"
 #include <algorithm>
+#include <climits>
 #include <cstring>
+#include <utility>
 
 namespace {
 
@@ -15,6 +17,7 @@ namespace {
 // decode and the track is simply analysed again.
 const uint32_t kSerializationVersion = 3;
 const uint32_t kMaxBlobSize = 64 * 1024 * 1024;
+const int kCompressionLevel = -1;    // zlib's default
 
 // Stored sample levels span +-kSampleRange, so float sources past full scale
 // keep their peaks through the cache
@@ -76,6 +79,29 @@ private:
     size_t _size;
     size_t _offset = 0;
 };
+
+// A blob is the size of the payload, then the payload as a zlib stream
+std::vector<uint8_t> deflateBlob(const std::vector<uint8_t>& raw) {
+    if (raw.empty() || raw.size() > kMaxBlobSize) return {};
+    const jl::Result<jl::Bytes> result = jl::deflateZlib(raw, kCompressionLevel);
+    if (!result) return {};
+    const jl::Bytes& packed = result.value();
+    const uint32_t rawSize = (uint32_t)raw.size();
+    std::vector<uint8_t> out(packed.size() + 4);
+    std::memcpy(out.data(), &rawSize, 4);
+    std::copy(packed.begin(), packed.end(), out.begin() + 4);
+    return out;
+}
+
+std::optional<std::vector<uint8_t>> inflateBlob(const uint8_t* data, size_t size) {
+    if (!data || size < 5) return std::nullopt;
+    uint32_t rawSize;
+    std::memcpy(&rawSize, data, 4);
+    if (rawSize == 0 || rawSize > kMaxBlobSize) return std::nullopt;
+    jl::Result<jl::Bytes> raw = jl::inflateZlib({ data + 4, size - 4 }, rawSize);
+    if (!raw || raw.value().size() != rawSize) return std::nullopt;
+    return std::move(raw.value());
+}
 
 } // namespace
 
@@ -153,33 +179,14 @@ std::vector<uint8_t> WaveformData::compress() const {
     for (float v : hopKmsSum) w.put(encodeLevel(v));
     for (uint64_t frame : clipRunFrames) w.put(frame);
 
-    // Original size, then the zlib stream
-    const std::vector<uint8_t>& raw = w.bytes;
-    if (raw.size() > kMaxBlobSize) return {};
-    uLongf compressedSize = compressBound((uLong)raw.size());
-    std::vector<uint8_t> out(compressedSize + 4);
-    const uint32_t rawSize = (uint32_t)raw.size();
-    std::memcpy(out.data(), &rawSize, 4);
-    if (compress2(out.data() + 4, &compressedSize, raw.data(), (uLong)raw.size(), Z_DEFAULT_COMPRESSION) != Z_OK) {
-        return {};
-    }
-    out.resize(compressedSize + 4);
-    return out;
+    return deflateBlob(w.bytes);
 }
 
 std::optional<WaveformData> WaveformData::decompress(const uint8_t* data, size_t size) {
-    if (size < 5) return std::nullopt;
-    uint32_t rawSize;
-    std::memcpy(&rawSize, data, 4);
-    if (rawSize == 0 || rawSize > kMaxBlobSize) return std::nullopt;
+    const std::optional<std::vector<uint8_t>> raw = inflateBlob(data, size);
+    if (!raw) return std::nullopt;
 
-    std::vector<uint8_t> raw(rawSize);
-    uLongf destLen = rawSize;
-    if (uncompress(raw.data(), &destLen, data + 4, (uLong)(size - 4)) != Z_OK || destLen != rawSize) {
-        return std::nullopt;
-    }
-
-    Reader r(raw.data(), raw.size());
+    Reader r(raw->data(), raw->size());
     WaveformData w;
     uint32_t version = 0, blocks = 0, hops = 0, clips = 0;
     if (!r.get(version) || version != kSerializationVersion) return std::nullopt;
@@ -239,38 +246,10 @@ std::optional<WaveformData> WaveformData::decompress(const uint8_t* data, size_t
     return w;
 }
 
-#pragma mark - WaveformDetail
-
 namespace {
 
 // Its own format and version: the detail is stored beside the waveform, not in it
 const uint32_t kDetailVersion = 1;
-
-std::vector<uint8_t> deflateBlob(const std::vector<uint8_t>& raw) {
-    if (raw.empty() || raw.size() > kMaxBlobSize) return {};
-    uLongf compressedSize = compressBound((uLong)raw.size());
-    std::vector<uint8_t> out(compressedSize + 4);
-    const uint32_t rawSize = (uint32_t)raw.size();
-    std::memcpy(out.data(), &rawSize, 4);
-    if (compress2(out.data() + 4, &compressedSize, raw.data(), (uLong)raw.size(), Z_DEFAULT_COMPRESSION) != Z_OK) {
-        return {};
-    }
-    out.resize(compressedSize + 4);
-    return out;
-}
-
-std::optional<std::vector<uint8_t>> inflateBlob(const uint8_t* data, size_t size) {
-    if (!data || size < 5) return std::nullopt;
-    uint32_t rawSize;
-    std::memcpy(&rawSize, data, 4);
-    if (rawSize == 0 || rawSize > kMaxBlobSize) return std::nullopt;
-    std::vector<uint8_t> raw(rawSize);
-    uLongf destLen = rawSize;
-    if (uncompress(raw.data(), &destLen, data + 4, (uLong)(size - 4)) != Z_OK || destLen != rawSize) {
-        return std::nullopt;
-    }
-    return raw;
-}
 
 } // namespace
 

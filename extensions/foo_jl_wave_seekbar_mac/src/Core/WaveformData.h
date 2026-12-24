@@ -4,7 +4,7 @@
 //
 //  Per-track analysis, cached: block arrays at two fixed resolutions plus a
 //  loudness summary. Per-column values are aggregated from these at draw time
-//  (ColumnAggregator), so a resize never re-decodes. Pure C++ (zlib only).
+//  (ColumnAggregator), so a resize never re-decodes. Pure C++.
 //
 
 #pragma once
