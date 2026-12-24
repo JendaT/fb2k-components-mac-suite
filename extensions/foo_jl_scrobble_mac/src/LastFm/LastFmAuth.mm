@@ -7,7 +7,7 @@
 
 #import "LastFmAuth.h"
 #import "LastFmClient.h"
-#import "LastFmErrors.h"
+#import "LastFmNSError.h"
 #import "../Core/KeychainHelper.h"
 #import "../Core/ScrobbleNotifications.h"
 #import <AppKit/AppKit.h>

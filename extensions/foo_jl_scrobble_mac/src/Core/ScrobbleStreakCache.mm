@@ -7,7 +7,11 @@
 
 #import "ScrobbleStreakCache.h"
 #import "ScrobbleConfig.h"
+#import "CoreBridge.h"
+#import "LocalMidnight.h"
 #import "StreakValidity.h"
+
+using namespace jl::scrobble;
 
 @interface ScrobbleStreakCache ()
 @property (nonatomic, strong, nullable, readwrite) NSUUID *discoveryToken;
@@ -57,13 +61,15 @@
 #pragma mark - Cache Validity
 
 - (BOOL)isValid {
-    return StreakCacheIsValid(_calculatedAt,
-                              [NSDate date],
-                              scrobble_config::getStreakCacheDuration(),
-                              _todayMidnight,
-                              [self currentMidnight],
-                              _calculatedTimezone.name,
-                              [NSTimeZone localTimeZone].name);
+    std::optional<std::string> storedTimezoneName;
+    if (_calculatedTimezone) storedTimezoneName = ScrobbleString(_calculatedTimezone.name);
+    return StreakCacheIsValid(ScrobbleWallTime(_calculatedAt),
+                              *ScrobbleWallTime([NSDate date]),
+                              std::chrono::duration<double>(scrobble_config::getStreakCacheDuration()),
+                              ScrobbleWallTime(_todayMidnight),
+                              *ScrobbleWallTime([self currentMidnight]),
+                              storedTimezoneName,
+                              ScrobbleString([NSTimeZone localTimeZone].name));
 }
 
 - (BOOL)needsMoreDiscovery {

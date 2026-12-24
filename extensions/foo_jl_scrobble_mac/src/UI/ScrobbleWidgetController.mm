@@ -16,8 +16,10 @@
 #import "../LastFm/LastFmClient.h"
 #import "../LastFm/LastFmAuth.h"
 #import "../Services/ScrobbleService.h"
-#import "../Core/StreakValidity.h"
+#import "../Core/LocalMidnight.h"
 #import "../Core/WidgetSlideshow.h"
+
+using namespace jl::scrobble;
 #import "ScrobbleColorUtils.h"
 
 // Image cache for album artwork with async downloading

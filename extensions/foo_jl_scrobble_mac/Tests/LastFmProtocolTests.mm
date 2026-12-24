@@ -3,15 +3,13 @@
 //  foo_jl_scrobble_mac
 //
 //  Unit tests for LastFmRequestBuilder (signing, encoding, param
-//  assembly), LastFmResponseParser (per-endpoint JSON parsing), and
-//  ScrobblePolicy (error action + backoff). Compiled standalone
+//  assembly) and LastFmResponseParser (per-endpoint JSON parsing). Compiled standalone
 //  (Foundation only); gating phase of Scripts/build.sh.
 //
 
 #import <Foundation/Foundation.h>
 #import "../src/LastFm/LastFmRequestBuilder.h"
 #import "../src/LastFm/LastFmResponseParser.h"
-#import "../src/Services/ScrobblePolicy.h"
 #import "../src/Core/ScrobbleTrack.h"
 #import "../src/Core/TopAlbum.h"
 
@@ -257,47 +255,6 @@ int main(void) {
 
         [LastFmResponseParser trackInfoFromResponse:@{} albumName:&albumName imageURL:&imageURL];
         CHECK(albumName == nil && imageURL == nil, "missing track info yields nils");
-    }
-
-    // --- ScrobblePolicy: error code -> action ---
-    {
-        g_context = "policy-actions";
-        CHECK(ScrobbleActionForErrorCode(LastFmErrorInvalidSessionKey) == ScrobbleErrorActionReauth,
-              "invalid session -> reauth");
-        CHECK(ScrobbleActionForErrorCode(LastFmErrorAuthenticationFailed) == ScrobbleErrorActionReauth,
-              "auth failed -> reauth");
-        CHECK(ScrobbleActionForErrorCode(LastFmErrorTokenExpired) == ScrobbleErrorActionReauth,
-              "token expired -> reauth");
-        CHECK(ScrobbleActionForErrorCode(LastFmErrorSuspendedApiKey) == ScrobbleErrorActionSuspend,
-              "suspended key -> suspend");
-        CHECK(ScrobbleActionForErrorCode(LastFmErrorInvalidApiKey) == ScrobbleErrorActionSuspend,
-              "invalid key -> suspend");
-        CHECK(ScrobbleActionForErrorCode(LastFmErrorServiceOffline) == ScrobbleErrorActionRetry,
-              "offline -> retry");
-        CHECK(ScrobbleActionForErrorCode(LastFmErrorRateLimitExceeded) == ScrobbleErrorActionRetry,
-              "rate limit -> retry");
-        CHECK(ScrobbleActionForErrorCode(LastFmErrorOperationFailed) == ScrobbleErrorActionRetry,
-              "operation failed -> retry");
-        CHECK(ScrobbleActionForErrorCode(LastFmErrorServiceUnavailable) == ScrobbleErrorActionRetry,
-              "unavailable -> retry");
-        CHECK(ScrobbleActionForErrorCode(LastFmErrorInvalidParameters) == ScrobbleErrorActionDrop,
-              "bad params -> drop");
-        CHECK(ScrobbleActionForErrorCode(LastFmErrorInvalidMethod) == ScrobbleErrorActionDrop,
-              "bad method -> drop");
-    }
-
-    // --- ScrobblePolicy: backoff doubles, capped at 5 minutes ---
-    {
-        g_context = "policy-backoff";
-        NSTimeInterval b = kScrobbleInitialBackoff;
-        CHECK(b == 5.0, "initial 5s");
-        b = ScrobbleNextBackoff(b);
-        CHECK(b == 10.0, "5 -> 10");
-        b = ScrobbleNextBackoff(b);
-        CHECK(b == 20.0, "10 -> 20");
-        for (int i = 0; i < 10; i++) b = ScrobbleNextBackoff(b);
-        CHECK(b == 300.0, "capped at 300s");
-        CHECK(ScrobbleNextBackoff(300.0) == 300.0, "stays at cap");
     }
 
     }  // autoreleasepool

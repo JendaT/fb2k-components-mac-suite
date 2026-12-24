@@ -2,19 +2,19 @@
 //  LastFmErrors.h
 //  foo_scrobble_mac
 //
-//  Last.fm API error codes and error domain
+//  Last.fm API error codes
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "common/Base.h"
 
-// Error domain for Last.fm errors
-static NSString* const LastFmErrorDomain = @"com.foobar2000.foo_scrobble.lastfm";
+JL_COMPONENT_BEGIN(scrobble)
 
 // Last.fm API error codes
 // Reference: https://www.last.fm/api/errorcodes
-typedef NS_ENUM(NSInteger, LastFmErrorCode) {
+// Any other value can occur too: callers also cast the codes of other error domains to this type.
+enum LastFmErrorCode : std::int64_t {
     LastFmErrorNone = 0,
     LastFmErrorInvalidService = 2,        // This service does not exist
     LastFmErrorInvalidMethod = 3,         // No method with that name
@@ -57,12 +57,4 @@ inline bool LastFmErrorShouldSuspend(LastFmErrorCode code) {
            code == LastFmErrorSuspendedApiKey;
 }
 
-// Create NSError from Last.fm error code and message
-inline NSError* LastFmMakeError(LastFmErrorCode code, NSString* message) {
-    NSDictionary* userInfo = @{
-        NSLocalizedDescriptionKey: message ?: @"Unknown error"
-    };
-    return [NSError errorWithDomain:LastFmErrorDomain
-                               code:code
-                           userInfo:userInfo];
-}
+JL_COMPONENT_END

@@ -3,14 +3,14 @@
 //  foo_jl_scrobble_mac
 //
 //  Pure logic for the widget slideshow: which screen comes next, the
-//  screen mask, and the interval choices. Foundation-only so it is
-//  unit-testable; the controller owns the timer and the switching.
+//  screen mask, and the interval choices. The controller owns the timer and the switching.
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "common/Base.h"
 
+JL_COMPONENT_BEGIN(scrobble)
 namespace WidgetSlideshow {
 
 /// Screens the slideshow cycles through, in order. A chart screen maps to
@@ -24,12 +24,12 @@ enum Screen : int {
 };
 
 /// One bit per screen (bit n = screen n)
-static const int kAllScreensMask = 0xF;
+constexpr int kAllScreensMask = 0xF;
 
-static const int kSlideshowIntervals[] = {5, 10, 15, 20, 30, 60, 120, 180, 240, 300, 600, 3600};
-static const int kSlideshowIntervalCount =
+constexpr int kSlideshowIntervals[] = {5, 10, 15, 20, 30, 60, 120, 180, 240, 300, 600, 3600};
+constexpr int kSlideshowIntervalCount =
     (int)(sizeof(kSlideshowIntervals) / sizeof(kSlideshowIntervals[0]));
-static const int kDefaultInterval = 30;
+constexpr int kDefaultInterval = 30;
 
 inline bool isChartScreen(int screen) {
     return screen >= TopAlbums && screen < Count;
@@ -44,7 +44,7 @@ inline int screenBit(int screen) {
 }
 
 /// Stored mask limited to the known screens; an empty mask means all
-inline int sanitizeMask(int64_t mask) {
+inline int sanitizeMask(std::int64_t mask) {
     int m = (int)(mask & kAllScreensMask);
     return m == 0 ? kAllScreensMask : m;
 }
@@ -78,7 +78,7 @@ inline int nextScreen(int current, int mask, bool chartsAllowed) {
 }
 
 /// Stored interval if it is one of the choices, else the default
-inline int sanitizeInterval(int64_t seconds) {
+inline int sanitizeInterval(std::int64_t seconds) {
     for (int i = 0; i < kSlideshowIntervalCount; i++) {
         if (kSlideshowIntervals[i] == seconds) return kSlideshowIntervals[i];
     }
@@ -86,15 +86,16 @@ inline int sanitizeInterval(int64_t seconds) {
 }
 
 /// Menu label: "5 s" ... "30 s", "1 min" ... "10 min", "1 hour"
-inline NSString *intervalLabel(int seconds) {
+inline std::string intervalLabel(int seconds) {
     if (seconds < 60) {
-        return [NSString stringWithFormat:@"%d s", seconds];
+        return std::to_string(seconds) + " s";
     }
     if (seconds < 3600) {
-        return [NSString stringWithFormat:@"%d min", seconds / 60];
+        return std::to_string(seconds / 60) + " min";
     }
     int hours = seconds / 3600;
-    return hours == 1 ? @"1 hour" : [NSString stringWithFormat:@"%d hours", hours];
+    return hours == 1 ? "1 hour" : std::to_string(hours) + " hours";
 }
 
 }  // namespace WidgetSlideshow
+JL_COMPONENT_END

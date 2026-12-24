@@ -9,7 +9,7 @@
 
 #import <Foundation/Foundation.h>
 #import "LastFmSession.h"
-#import "LastFmErrors.h"
+#import "LastFmNSError.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

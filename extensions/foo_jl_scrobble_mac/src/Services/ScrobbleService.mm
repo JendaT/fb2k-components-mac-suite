@@ -8,29 +8,32 @@
 #include "../fb2k_sdk.h"
 #import "ScrobbleService.h"
 #import "ScrobbleCache.h"
-#import "RateLimiter.h"
 #import "ScrobblePolicy.h"
 #import "../Core/ScrobbleTrack.h"
 #import "../Core/ScrobbleConfig.h"
 #import "../Core/ScrobbleNotifications.h"
 #import "../LastFm/LastFmClient.h"
 #import "../LastFm/LastFmAuth.h"
-#import "../LastFm/LastFmErrors.h"
+#import "../LastFm/LastFmNSError.h"
 
+#include "common/Collections.h"
 #include "scrobble/LastFmConstants.h"
+#include "Services.h"
 
 using namespace jl::scrobble;
 
 @interface ScrobbleService ()
 @property (nonatomic, readwrite) ScrobbleServiceState state;
 @property (nonatomic, readwrite) NSUInteger sessionScrobbleCount;
-@property (nonatomic, strong) RateLimiter* rateLimiter;
 @property (nonatomic, strong, nullable) NSTimer* retryTimer;
 @property (nonatomic) NSTimeInterval currentBackoff;
 @property (nonatomic) NSInteger consecutiveFailures;
 @end
 
-@implementation ScrobbleService
+@implementation ScrobbleService {
+    std::shared_ptr<jl::Clock> _clock;
+    std::optional<jl::TokenBucket> _rateLimiter;  // main thread, as processQueue
+}
 
 #pragma mark - Singleton
 
@@ -47,8 +50,8 @@ using namespace jl::scrobble;
     self = [super init];
     if (self) {
         _state = ScrobbleServiceStateUnauthenticated;
-        _rateLimiter = [[RateLimiter alloc] initWithTokensPerSecond:LastFm::kTokensPerSecond
-                                                      burstCapacity:LastFm::kBurstCapacity];
+        _clock = jl::makeClock();
+        _rateLimiter.emplace(LastFm::kTokensPerSecond, LastFm::kBurstCapacity, _clock->wall());
         _currentBackoff = kScrobbleInitialBackoff;
         _consecutiveFailures = 0;
 
@@ -180,8 +183,9 @@ using namespace jl::scrobble;
     }
 
     // Check rate limit
-    if (![_rateLimiter tryAcquire]) {
-        [self scheduleRetry:_rateLimiter.waitTimeForNextToken];
+    const jl::WallTime now = _clock->wall();
+    if (!_rateLimiter->tryTake(now)) {
+        [self scheduleRetry:std::chrono::duration<NSTimeInterval>(_rateLimiter->waitFor(now)).count()];
         return;
     }
 

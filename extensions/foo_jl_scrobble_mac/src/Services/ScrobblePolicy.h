@@ -9,23 +9,26 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-#import "../LastFm/LastFmErrors.h"
+#include <algorithm>
+
+#include "../LastFm/LastFmErrors.h"
+
+JL_COMPONENT_BEGIN(scrobble)
 
 /// What ScrobbleService should do about a failed batch submission
-typedef NS_ENUM(NSInteger, ScrobbleErrorAction) {
+enum ScrobbleErrorAction {
     ScrobbleErrorActionReauth,   // Session dead: sign out, requeue tracks
     ScrobbleErrorActionSuspend,  // API key rejected: stop calling, requeue tracks
     ScrobbleErrorActionRetry,    // Transient: requeue tracks, back off
     ScrobbleErrorActionDrop,     // Permanent rejection: discard tracks
 };
 
-// Exponential backoff schedule
-static const NSTimeInterval kScrobbleInitialBackoff = 5.0;
-static const NSTimeInterval kScrobbleMaxBackoff = 300.0;  // 5 minutes
-static const double kScrobbleBackoffMultiplier = 2.0;
+// Exponential backoff schedule, in seconds
+constexpr double kScrobbleInitialBackoff = 5.0;
+constexpr double kScrobbleMaxBackoff = 300.0;  // 5 minutes
+constexpr double kScrobbleBackoffMultiplier = 2.0;
 
-static inline ScrobbleErrorAction ScrobbleActionForErrorCode(LastFmErrorCode code) {
+inline ScrobbleErrorAction ScrobbleActionForErrorCode(LastFmErrorCode code) {
     if (LastFmErrorRequiresReauth(code)) return ScrobbleErrorActionReauth;
     if (LastFmErrorShouldSuspend(code)) return ScrobbleErrorActionSuspend;
     if (LastFmErrorIsRetriable(code)) return ScrobbleErrorActionRetry;
@@ -33,6 +36,7 @@ static inline ScrobbleErrorAction ScrobbleActionForErrorCode(LastFmErrorCode cod
 }
 
 /// Next delay after a retriable failure: doubles, capped at 5 minutes
-static inline NSTimeInterval ScrobbleNextBackoff(NSTimeInterval current) {
-    return MIN(current * kScrobbleBackoffMultiplier, kScrobbleMaxBackoff);
+inline double ScrobbleNextBackoff(double current) {
+    return std::min(current * kScrobbleBackoffMultiplier, kScrobbleMaxBackoff);
 }
+JL_COMPONENT_END

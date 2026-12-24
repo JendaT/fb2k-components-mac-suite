@@ -2,15 +2,15 @@
 //  QueueAndStreakTests.mm
 //  foo_jl_scrobble_mac
 //
-//  Unit tests for ScrobbleQueueModel (pending/in-flight/dedup) and the
-//  StreakValidity predicate. Compiled standalone (Foundation only);
+//  Unit tests for ScrobbleQueueModel (pending/in-flight/dedup) and
+//  ScrobbleLocalMidnight. Compiled standalone (Foundation only);
 //  gating phase of Scripts/build.sh.
 //
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/ScrobbleQueueModel.h"
 #import "../src/Core/ScrobbleTrack.h"
-#import "../src/Core/StreakValidity.h"
+#import "../src/Core/LocalMidnight.h"
 
 #include <string>
 
@@ -120,37 +120,6 @@ int main(void) {
         [q replacePendingTracks:@[makeTrack(@"X", @"9", kNow)]];
         CHECK(q.pendingCount == 1 && [q.pendingTracks[0].artist isEqualToString:@"X"],
               "replace swaps the pending queue");
-    }
-
-    // --- StreakValidity: age, rollover, timezone ---
-    {
-        g_context = "streak-validity";
-        NSDate *now = [NSDate dateWithTimeIntervalSince1970:kNow];
-        NSDate *calc = [now dateByAddingTimeInterval:-100];
-        NSDate *midnight = [NSDate dateWithTimeIntervalSince1970:kNow - 40000];
-
-        CHECK(StreakCacheIsValid(calc, now, 3600, midnight, midnight,
-                                 @"Europe/Prague", @"Europe/Prague"),
-              "fresh cache is valid");
-        CHECK(!StreakCacheIsValid(nil, now, 3600, midnight, midnight,
-                                  @"Europe/Prague", @"Europe/Prague"),
-              "never calculated");
-        CHECK(!StreakCacheIsValid([now dateByAddingTimeInterval:-3700], now, 3600,
-                                  midnight, midnight, @"Europe/Prague", @"Europe/Prague"),
-              "older than cache duration");
-        CHECK(!StreakCacheIsValid(calc, now, 3600, midnight,
-                                  [midnight dateByAddingTimeInterval:86400],
-                                  @"Europe/Prague", @"Europe/Prague"),
-              "day rollover invalidates");
-        CHECK(!StreakCacheIsValid(calc, now, 3600, nil, midnight,
-                                  @"Europe/Prague", @"Europe/Prague"),
-              "missing stored midnight invalidates");
-        CHECK(!StreakCacheIsValid(calc, now, 3600, midnight, midnight,
-                                  @"Europe/Prague", @"America/New_York"),
-              "timezone change invalidates");
-        CHECK(!StreakCacheIsValid(calc, now, 3600, midnight, midnight,
-                                  nil, @"Europe/Prague"),
-              "missing stored timezone invalidates");
     }
 
     // --- ScrobbleLocalMidnight: truncates to start of local day ---
