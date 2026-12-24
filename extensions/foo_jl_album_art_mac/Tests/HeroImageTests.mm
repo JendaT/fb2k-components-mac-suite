@@ -11,11 +11,13 @@
 
 #import "TestHarness.h"
 #include "../src/Core/HeroImage.h"
+#include "album_art/HeroImageSizes.h"
 
 #include <cstdlib>
 #include <vector>
 
 using namespace albumart_hero;
+using namespace jl::album_art;
 
 namespace {
 

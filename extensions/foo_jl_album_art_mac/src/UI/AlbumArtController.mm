@@ -29,8 +29,9 @@
 #import "../Core/RemoteArtworkTypes.h"
 #import "../../../../shared/NetworkReachability.h"
 #include "album_art/HeroArtSet.h"
+#include "album_art/HeroImageSizes.h"
 #include "../Core/ArtPaletteImage.h"
-#include "../Core/HeroBackdrop.h"
+#include "../Core/HeroBackdropImage.h"
 #include "../Core/HeroImage.h"
 #include "../Core/HeroSlots.h"
 #include "../Core/ShellHostParams.h"
@@ -624,16 +625,16 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
                 AlbumArtHeroImage *image = nil;
                 if (bytes) {
                     CFDataRef data = (__bridge CFDataRef)bytes;
-                    CGImageRef display = albumart_hero::createHeroImage(data, albumart_hero::kHeroDisplayPixels);
+                    CGImageRef display = albumart_hero::createHeroImage(data, jl::album_art::kHeroDisplayPixels);
                     if (display) {
                         // The palette's sample: the start image when another
                         // one is shown first, else (or if it won't decode)
                         // the shown one.
                         CGImageRef thumb = paletteBytes ? albumart_hero::createHeroImage(
                                                               (__bridge CFDataRef)paletteBytes,
-                                                              albumart_hero::kHeroThumbPixels)
+                                                              jl::album_art::kHeroThumbPixels)
                                                         : NULL;
-                        if (!thumb) thumb = albumart_hero::createHeroImage(data, albumart_hero::kHeroThumbPixels);
+                        if (!thumb) thumb = albumart_hero::createHeroImage(data, jl::album_art::kHeroThumbPixels);
                         CGImageRef sample = thumb ? thumb : display;
                         const jl::palette::Palette palette = albumart::paletteFromImage(sample);
                         CGImageRef dark = albumart_hero::createHeroBackdrop(sample, palette.dark);
@@ -789,7 +790,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     dispatch_async(_decodeQueue, ^{
         if (jl::album_art::hostIsShuttingDown() || latest->load() != asked.generation) return;
         CGImageRef decoded =
-            albumart_hero::createHeroImage((__bridge CFDataRef)bytes, albumart_hero::kHeroDisplayPixels);
+            albumart_hero::createHeroImage((__bridge CFDataRef)bytes, jl::album_art::kHeroDisplayPixels);
         AlbumArtHeroImage *image = decoded ? [[AlbumArtHeroImage alloc] initWithImage:decoded] : nil;
         if (decoded) CGImageRelease(decoded);
         dispatch_async(dispatch_get_main_queue(), ^{

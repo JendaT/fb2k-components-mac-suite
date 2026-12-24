@@ -3,11 +3,11 @@
 //  foo_jl_album_art_mac
 //
 //  The palette (common/ArtPalette.h, and Core/ArtPaletteImage.h for a CGImage)
-//  on synthetic images, drawn in code: solid colours, two-colour splits, greys, near-black and near-white, small colour
-//  areas, borders, transparency, straight against premultiplied input, a 1x1,
-//  wide and large images that are box-averaged, a null image. Then the colour
-//  maths, the scheme constants, both contrast rules across a sweep of inputs,
-//  determinism and a drift table.
+//  on synthetic images, drawn in code: solid colours, two-colour splits, greys,
+//  near-black and near-white, small colour areas, borders, transparency,
+//  straight against premultiplied input, a 1x1, wide and large images that are
+//  box-averaged, a null image. Then the colour maths, the scheme constants, both
+//  contrast rules across a sweep of inputs, determinism and a drift table.
 //
 //  The contrast sweep builds its own, larger set of backgrounds from the rule
 //  in the header comment (grey, half the chroma cap and the cap at each band
@@ -15,8 +15,9 @@
 //  checks the header's own shortcut rather than repeating it.
 //
 //  SimPlaylist's test of its own copy of the palette carries the same drift
-//  table: it is what shows the two still agree. Its inputs are raw pixel buffers, so Core Graphics' resampling, which may
-//  change between macOS versions, can't move it.
+//  table: it is what shows the two still agree. Its inputs are raw pixel
+//  buffers, so Core Graphics' resampling, which may change between macOS
+//  versions, can't move it.
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //

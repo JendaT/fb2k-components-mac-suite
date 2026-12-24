@@ -2,7 +2,7 @@
 //  HeroBackdropTests.mm
 //  foo_jl_album_art_mac
 //
-//  The Hero view's backdrop (Core/HeroBackdrop.h) on synthetic images: its
+//  The Hero view's backdrop (Core/HeroBackdropImage.h) on synthetic images: its
 //  size, every pixel inside the scheme's OKLab band and chroma cap, no halo
 //  darker than the base from a dark cover, the baked fade (1 out to r = 0.35,
 //  0 from r = 1, never rising), a flat input staying flat, a centred dot
@@ -17,7 +17,7 @@
 
 #import "TestHarness.h"
 #include "../src/Core/ArtPaletteImage.h"
-#include "../src/Core/HeroBackdrop.h"
+#include "../src/Core/HeroBackdropImage.h"
 
 #include <cmath>
 #include <cstdio>
@@ -205,14 +205,14 @@ void testNoHalo() {
 
 void testFade() {
     TEST_CONTEXT("fade");
-    CHECK_TRUE(backdropFadeAlpha(0) == 1.0, "1 at the centre");
-    CHECK_TRUE(backdropFadeAlpha(0.35) == 1.0, "1 at 0.35");
-    CHECK_TRUE(backdropFadeAlpha(1.0) == 0.0, "0 at 1");
-    CHECK_TRUE(backdropFadeAlpha(1.4) == 0.0, "0 beyond");
-    CHECK_TRUE(std::fabs(backdropFadeAlpha(0.675) - 0.5) < 1e-9, "half way at the midpoint");
+    CHECK_TRUE(jl::album_art::backdropFadeAlpha(0) == 1.0, "1 at the centre");
+    CHECK_TRUE(jl::album_art::backdropFadeAlpha(0.35) == 1.0, "1 at 0.35");
+    CHECK_TRUE(jl::album_art::backdropFadeAlpha(1.0) == 0.0, "0 at 1");
+    CHECK_TRUE(jl::album_art::backdropFadeAlpha(1.4) == 0.0, "0 beyond");
+    CHECK_TRUE(std::fabs(jl::album_art::backdropFadeAlpha(0.675) - 0.5) < 1e-9, "half way at the midpoint");
     bool monotone = true;
     for (double r = 0; r < 1.5; r += 0.001) {
-        if (backdropFadeAlpha(r + 0.001) > backdropFadeAlpha(r) + 1e-12) monotone = false;
+        if (jl::album_art::backdropFadeAlpha(r + 0.001) > jl::album_art::backdropFadeAlpha(r) + 1e-12) monotone = false;
     }
     CHECK_TRUE(monotone, "never rises with r");
 

@@ -191,15 +191,11 @@ foo_jl_album_art_mac/
 │   ├── Core/
 │   │   ├── AlbumArtConfig.h        # Artwork types, config helpers
 │   │   ├── AlbumArtFetcher.h/mm    # Artwork fetching, callback manager
-│   │   ├── ArtPalette.h            # Colours from a cover (Hero background, text)
-│   │   ├── HeroLayout.h            # Hero geometry, sidebar to full page
-│   │   ├── HeroBackdrop.h          # Hero backdrop: blurred, tone-mapped, faded
+│   │   ├── ArtPaletteImage.h       # Palette of a CGImage
+│   │   ├── HeroBackdropImage.h     # Hero backdrop as a CGImage
 │   │   ├── HeroImage.h             # Hero decode (size cap, EXIF orientation)
-│   │   ├── HeroSettings.h          # View choice, track rule, Slideshow settings
-│   │   ├── HeroArtSet.h            # Start image, steps, decoded images kept, fetch order
-│   │   ├── SlideshowGate.h         # When the slideshow may run
-│   │   ├── ShellHostParams.h       # JL Shell's jl_host and jl_slot
-│   │   └── ShutdownGate.h          # No host calls from workers after quit
+│   │   ├── HeroSlots.h             # View key and track rule per JL Shell slot
+│   │   └── ShellHostParams.h       # JL Shell's jl_host and jl_slot
 │   ├── UI/
 │   │   ├── AlbumArtView.h/mm       # NSView with navigation arrows (Classic), footer
 │   │   ├── AlbumArtHeroView.h/mm   # The Hero view
@@ -217,6 +213,8 @@ foo_jl_album_art_mac/
 │   └── test_install.sh             # Build + install for testing
 └── README.md
 ```
+
+The Hero's layout, image set, settings, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests; the palette and the shutdown gate are in `core/common`.
 
 ## Technical Details
 

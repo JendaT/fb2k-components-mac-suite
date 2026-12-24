@@ -27,8 +27,9 @@
 
 #import "../../src/UI/AlbumArtHeroView.h"
 #include "../../src/Core/ArtPaletteImage.h"
-#include "../../src/Core/HeroBackdrop.h"
+#include "../../src/Core/HeroBackdropImage.h"
 #include "../../src/Core/HeroImage.h"
+#include "album_art/HeroImageSizes.h"
 
 #include <cmath>
 #include <cstdio>
@@ -36,6 +37,7 @@
 #include <vector>
 
 using namespace albumart_hero;
+using namespace jl::album_art;
 namespace pal = jl::palette;
 
 namespace {
