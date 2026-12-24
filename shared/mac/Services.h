@@ -7,4 +7,13 @@ std::shared_ptr<Files> makeFiles();
 std::shared_ptr<Processes> makeProcesses();
 std::shared_ptr<HttpClient> makeHttpClient(const HttpClientOptions& options = {});
 std::shared_ptr<SecretStore> makeSecretStore(std::string service);  // the service as the Keychain shows it: a component keeps the one it has
+
+struct ServiceOptions {
+    std::string logPrefix;                                         // "[Vectorscope]"
+    std::optional<HttpClientOptions> http = {};                    // none: no client
+    std::string secretService = {};                                // empty: no store
+};
+// For the component's Main, once, on the main thread. What has no adapter yet is null: calendar, folders, volumes, watchers,
+// reachability, images, text, prompts.
+std::shared_ptr<Services> makeServices(const ServiceOptions& options);
 JL_END
