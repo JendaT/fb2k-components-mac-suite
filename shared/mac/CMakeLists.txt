@@ -3,6 +3,7 @@
 file(GLOB sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.mm")
 add_library(jl_mac STATIC ${sources})
 target_compile_options(jl_mac PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+target_compile_definitions(jl_mac PUBLIC JL_OBJC_PREFIX=jl_mac)
 target_include_directories(jl_mac PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(jl_mac PRIVATE jl_options PUBLIC jl_common "-framework Foundation")
 jl_tests(jl_mac)

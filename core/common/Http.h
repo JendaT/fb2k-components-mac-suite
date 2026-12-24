@@ -13,7 +13,7 @@ struct HttpRequest {
     std::function<void(std::uint64_t done, std::optional<std::uint64_t> total)> progress;   // total: unknown if the server doesn't say or packs the body
     std::function<bool(ByteView)> sink;                            // if set, body arrives here; false stops, as Cancelled. It may block, which holds the download back
 };
-struct HttpResponse { int status = 0; Headers headers; std::string finalUrl; Bytes body; };   // any status is a response, not an error
+struct HttpResponse { int status = 0; Headers headers; std::string finalUrl; Bytes body; };   // any status is a response, not an error. On the Mac a chunked body that broke off looks whole
 // Errors: Cancelled, Timeout, TooLarge, Malformed (the request), Unreachable (no connection, or it broke), Failed.
 using HttpDone = std::function<void(Result<HttpResponse>)>;        // exactly once, any thread, never inside send; Cancelled is its own kind
 struct HttpClientOptions { std::string userAgent; int connectionsPerHost = 0; bool cookies = false, diskCache = false; };   // cookies: kept as long as the client
