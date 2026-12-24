@@ -3,6 +3,7 @@
 #include "common/tests/Check.h"
 #include "effects_dsp/EchoProcessor.h"
 #include "effects_dsp/IIRFilterProcessor.h"
+#include "effects_dsp/PhaserProcessor.h"
 #include "effects_dsp/TremoloProcessor.h"
 #include "effects_dsp/WahWahProcessor.h"
 #include "effects_dsp/PresetCodec.h"
@@ -33,7 +34,7 @@ template <class Processor> struct InPlace : Nothing {
     Processor processor;
 };
 
-// Bit by bit where the arithmetic is that of the reference; elsewhere within the tolerance, relative to the loudest value.
+// Bit by bit where the arithmetic is that of the reference; elsewhere within the tolerance, relative to values above 1.
 template <class Tested> void compare(const std::string& effect, double tolerance, bool sameBits = cases::fusesMultiplyAdd()) {
     for (const cases::Case& c : cases::all()) {
         if (c.effect != effect || !c.stops.empty()) continue;
@@ -44,10 +45,10 @@ template <class Tested> void compare(const std::string& effect, double tolerance
         CHECK_EQ(now.chunks, then.chunks);
         CHECK_EQ(now.samples.size(), then.samples.size());
         if (sameBits) CHECK_EQ(now.hash, then.hash);
-        double loudest = 1;
-        for (const double v : then.samples) loudest = std::max(loudest, std::fabs(v));
         for (std::size_t i = 0; i < std::min(now.samples.size(), then.samples.size()); ++i) {
-            CHECK_NEAR(now.samples[i], then.samples[i], sameBits ? 0 : tolerance * loudest);
+            const double is = now.samples[i], was = then.samples[i];
+            if (std::isnan(was)) CHECK(std::isnan(is));
+            else CHECK_NEAR(is, was, sameBits ? 0 : tolerance * std::max(1.0, std::fabs(was)));
         }
         if (jl::test::failures != before) std::printf("     in the case %s %s\n", c.effect.c_str(), c.name.c_str());
     }
@@ -84,3 +85,4 @@ TEST(echo) { compare<InPlace<EchoProcessor>>("echo", 1e-12); }
 TEST(tremolo) { compare<InPlace<TremoloProcessor>>("tremolo", 1e-7); }
 TEST(iir_filter) { compare<InPlace<IIRFilterProcessor>>("iir_filter", 1e-6); }
 TEST(wahwah) { compare<InPlace<WahWahProcessor>>("wahwah", 1e-6); }
+TEST(phaser) { compare<InPlace<PhaserProcessor>>("phaser", 1e-5); }
