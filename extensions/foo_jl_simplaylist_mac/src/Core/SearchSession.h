@@ -23,7 +23,7 @@
 //  - The Enter target: the marked source, the first visible one until moved (moveMark) or set (markSource). A new text
 //    marks the first again (S46), unless the user chose the source and the text is still the one it was chosen for, longer or shorter at its end.
 //  - The texts each source's line shows (3.5).
-//  And the order the sources are listed in (sourceBefore, S47), and searchOrigin(), the origin a search Show writes (5.5).
+//  And the order the sources are listed in (sourceBefore, S47). SearchOrigin.h has the origin a search Show writes (5.5).
 //
 //  Its enums mirror jl_source_api.h's values, because that header includes the SDK: EntityKind is jl_entity_kind,
 //  Status jl_source_status and SourceState jl_source_state. The host (Integration/SourceHost.mm, U1-3) static_asserts them.
@@ -34,9 +34,8 @@
 
 #pragma once
 
-#include "../../../../shared/JLPlayRouterCore.h"
-#include "../../../../shared/jl_playlist_kinds.h"
 #include "SourceRelations.h"
+#include "common/Text.h"
 
 #include <algorithm>
 #include <array>
@@ -45,7 +44,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <strings.h>
 #include <utility>
 #include <vector>
 
@@ -954,13 +952,6 @@ inline constexpr std::array<std::string_view, 3> kKnownSources = {
     "{8F6D815D-A9BD-4225-B86E-B36497FB8DB6}",
 };
 
-// The jl.playlist.kinds mark of a playlist saved from a list with this entity (S50, R12): TIDAL's radio alone has one. Empty
-// for anything else: a kind says whose the list is by a word of the contract's, and a provider's display name isn't one.
-inline std::string_view savedRadioKind(std::string_view entity) {
-    if (!SourceRelations::isRadioEntity(entity)) return {};
-    return SourceRelations::entityParts(entity).guid == kKnownSources[0] ? jl_kinds::kKindRadioTidal : std::string_view();
-}
-
 // Whether source a is listed before source b, each by its GUID text and name: Local (localGuid) first, then the known
 // ones in their order, then the others by name, letter case aside. A strict weak order; equal names stay as they came
 // with a stable sort.
@@ -973,34 +964,9 @@ inline bool sourceBefore(const std::string &guidA, const std::string &nameA, con
     };
     const size_t a = rank(guidA), b = rank(guidB);
     if (a != b) return a < b;
-    return strcasecmp(nameA.c_str(), nameB.c_str()) < 0;
-}
-
-// The origin a search Show writes (5.5): source the component's file name, kind "search", label the text as typed
-// (trimmed and collapsed by the caller; the router cuts it), query the query run, entity the provider's GUID text, or
-// "<guid>/<kind>/<id>" for a container Show (U3). The query is left out when the origin would pass
-// jl_router::kMaxOriginBytes with it.
-inline jl_router::Origin searchOrigin(std::string componentFile, std::string label, std::string query,
-                                      std::string providerGuid, std::string_view containerKind = {},
-                                      std::string_view containerId = {}) {
-    jl_router::Origin origin;
-    origin.source = std::move(componentFile);
-    origin.kind = "search";
-    origin.label = std::move(label);
-    origin.query = std::move(query);
-    origin.entity = std::move(providerGuid);
-    if (!containerKind.empty()) {
-        origin.entity += '/';
-        origin.entity += containerKind;
-        origin.entity += '/';
-        origin.entity += containerId;
-    }
-    if (!origin.query.empty() && !jl_router::encodeOrigin(origin)) {
-        jl_router::Origin without = origin;
-        without.query.clear();
-        if (jl_router::encodeOrigin(without)) origin = std::move(without);
-    }
-    return origin;
+    return std::lexicographical_compare(nameA.begin(), nameA.end(), nameB.begin(), nameB.end(), [](char x, char y) {
+        return (unsigned char)jl::text::lowerAscii(x) < (unsigned char)jl::text::lowerAscii(y);
+    });
 }
 
 }  // namespace SearchSession

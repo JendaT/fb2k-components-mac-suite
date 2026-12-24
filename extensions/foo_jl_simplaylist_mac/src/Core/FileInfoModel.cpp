@@ -4,12 +4,12 @@
 //
 
 #include "FileInfoModel.h"
+#include "common/DateTime.h"
+#include "common/Text.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
-#include <ctime>
 #include <iterator>
 
 namespace simplaylist::fileinfo {
@@ -20,20 +20,6 @@ namespace {
 constexpr int64_t kEpochGapSeconds = 11644473600LL;
 constexpr uint64_t kFiletimePerSecond = 10000000ULL;
 
-bool equalsIgnoringCase(const std::string &a, const char *b) {
-    size_t i = 0;
-    for (; i < a.size() && b[i] != '\0'; i++) {
-        if (std::tolower((unsigned char)a[i]) != std::tolower((unsigned char)b[i])) return false;
-    }
-    return i == a.size() && b[i] == '\0';
-}
-
-std::string lowered(const std::string &text) {
-    std::string out = text;
-    for (char &c : out) c = (char)std::tolower((unsigned char)c);
-    return out;
-}
-
 // The standard fields Metadata leads with, in this order (B.4).
 constexpr const char *kStandardMetas[] = {"title",       "artist",     "album artist", "album",    "date",
                                           "genre",       "tracknumber", "totaltracks", "discnumber", "totaldiscs",
@@ -42,7 +28,7 @@ constexpr const char *kStandardMetas[] = {"title",       "artist",     "album ar
 int standardRank(const std::string &name) {
     int rank = 0;
     for (const char *standard : kStandardMetas) {
-        if (equalsIgnoringCase(name, standard)) return rank;
+        if (jl::text::equalsAsciiCase(name, standard)) return rank;
         rank++;
     }
     return -1;
@@ -64,14 +50,14 @@ constexpr Friendly kFriendly[] = {
 
 bool isFriendly(const std::string &name) {
     for (const Friendly &friendly : kFriendly) {
-        if (equalsIgnoringCase(name, friendly.field)) return true;
+        if (jl::text::equalsAsciiCase(name, friendly.field)) return true;
     }
     return false;
 }
 
 const InfoField *findInfo(const std::vector<InfoField> &infos, const char *name) {
     for (const InfoField &info : infos) {
-        if (equalsIgnoringCase(info.name, name)) return &info;
+        if (jl::text::equalsAsciiCase(info.name, name)) return &info;
     }
     return nullptr;
 }
@@ -185,12 +171,16 @@ std::optional<int64_t> unixSecondsOfFiletime(uint64_t filetime) {
 }
 
 std::string utcDateText(int64_t unixSeconds) {
-    const time_t seconds = (time_t)unixSeconds;
-    struct tm parts = {};
-    if (gmtime_r(&seconds, &parts) == nullptr) return std::to_string(unixSeconds);
+    constexpr int64_t kSecondsPerDay = 86400;
+    const int64_t second = ((unixSeconds % kSecondsPerDay) + kSecondsPerDay) % kSecondsPerDay;
+    const int64_t day = unixSeconds / kSecondsPerDay - (unixSeconds % kSecondsPerDay < 0 ? 1 : 0);
+    const jl::Date date = jl::dateOfDayNumber(day);
+    // A year that no int holds: the number itself.
+    if (jl::dayNumber(date) != day) return std::to_string(unixSeconds);
     char text[64];
-    const size_t written = std::strftime(text, sizeof text, "%Y-%m-%d %H:%M:%S UTC", &parts);
-    return written > 0 ? std::string(text, written) : std::to_string(unixSeconds);
+    std::snprintf(text, sizeof text, "%04d-%02d-%02d %02d:%02d:%02d UTC", date.year, date.month, date.day,
+                  (int)(second / 3600), (int)(second / 60 % 60), (int)(second % 60));
+    return text;
 }
 
 FileInfoView buildView(const ShownTrack &shown, size_t selectionCount, const TrackFacts *facts,
@@ -302,7 +292,7 @@ std::vector<size_t> metaOrder(const std::vector<MetaField> &metas) {
     std::vector<std::string> keys(metas.size());
     for (size_t i = 0; i < metas.size(); i++) {
         ranks[i] = standardRank(metas[i].name);
-        keys[i] = lowered(metas[i].name);
+        keys[i] = jl::text::lowerAscii(metas[i].name);
     }
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
         const bool standardA = ranks[a] >= 0, standardB = ranks[b] >= 0;

@@ -19,15 +19,16 @@
 
 #pragma once
 
-#include "ScrollAnchorCodec.h"
+#include "ScrollAnchor.h"
 #include "SimPlaylistSettings.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 
 namespace simplaylist {
 
-enum DisplayStyle : long {
+enum DisplayStyle : int64_t {
     kDisplayStyleList = 0,
     kDisplayStyleRows = 1,
     kDisplayStyleGrid = 2,
@@ -60,25 +61,25 @@ inline SimPlaylistSettings withLayoutStyle(const SimPlaylistSettings &settings, 
 }
 
 // rows_group_headers: 1 light (the default), 0 none. Out of range clamps.
-inline long acceptedRowsGroupHeaders(long long stored) {
-    return (long)std::clamp<long long>(stored, 0, 1);
+inline int64_t acceptedRowsGroupHeaders(long long stored) {
+    return (int64_t)std::clamp<long long>(stored, 0, 1);
 }
 
 // grid_tile_size: 0 small, 1 medium (the default), 2 large. Out of range clamps.
-inline long acceptedGridTileSize(long long stored) {
-    return (long)std::clamp<long long>(stored, 0, 2);
+inline int64_t acceptedGridTileSize(long long stored) {
+    return (int64_t)std::clamp<long long>(stored, 0, 2);
 }
 
 // Rows (D171), by display size: compact, normal, large, and normal's for anything else. A track row has room for the title
 // over the artist beside the group's cover, which is 4 points in from the row's top and bottom. The light group header is
 // one line.
-constexpr double rowsTrackHeight(long displaySize) {
+constexpr double rowsTrackHeight(int64_t displaySize) {
     return displaySize == 0 ? 40 : displaySize == 2 ? 56 : 48;
 }
-constexpr double rowsArtSide(long displaySize) {
+constexpr double rowsArtSide(int64_t displaySize) {
     return rowsTrackHeight(displaySize) - 8;
 }
-constexpr double rowsHeaderHeight(long displaySize) {
+constexpr double rowsHeaderHeight(int64_t displaySize) {
     return displaySize == 0 ? 25 : displaySize == 2 ? 32 : 28;
 }
 
@@ -87,7 +88,7 @@ constexpr double rowsHeaderHeight(long displaySize) {
 // the 4 points under topRow's cell (the cell's bottom, topCellBottom, at or above viewTop) and the row after topRow is still
 // one of the group's track rows: then that row, whose cell is in view. When topRow is the group's last track row, a top
 // under its cell keeps topRow's cell, out of view, as none of the group's cells is in view.
-constexpr long rowsFirstCellRowInView(long startRow, long topRow, double topCellBottom, double viewTop,
+constexpr int64_t rowsFirstCellRowInView(int64_t startRow, int64_t topRow, double topCellBottom, double viewTop,
                                       bool nextRowInGroup) {
     if (startRow > topRow) return startRow;
     return topCellBottom <= viewTop && nextRowInGroup ? topRow + 1 : topRow;
@@ -95,7 +96,7 @@ constexpr long rowsFirstCellRowInView(long startRow, long topRow, double topCell
 
 // Grid (D175): one cover side per tile size, small, medium, large, and medium's for anything else. 240, 320 and 400 px at
 // 2x, within the art store's 512 px copy, so a resize never changes the decode size.
-constexpr double gridCoverSide(long tileSize) {
+constexpr double gridCoverSide(int64_t tileSize) {
     return tileSize == 0 ? 120 : tileSize == 2 ? 200 : 160;
 }
 // A tile's caption under its cover: two lines of the group header's text, and 4 points.
@@ -113,10 +114,10 @@ constexpr double gridOpenHeaderHeight(double rowHeight) {
 constexpr double kGridOpenPad = 12;
 
 // Rows and Grid have no column header and no group column (D173).
-constexpr bool styleShowsColumnHeader(long style) {
+constexpr bool styleShowsColumnHeader(int64_t style) {
     return style == kDisplayStyleList;
 }
-constexpr bool styleShowsGroupColumn(long style) {
+constexpr bool styleShowsGroupColumn(int64_t style) {
     return style == kDisplayStyleList;
 }
 

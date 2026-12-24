@@ -19,7 +19,7 @@ namespace simplaylist {
 
 // Nothing is pushed. Not -1: the host reports "no focus" as -1, which would then
 // read as an echo.
-constexpr long kNoPushedFocus = -2;
+constexpr int64_t kNoPushedFocus = -2;
 
 enum class FocusEchoAction {
     Ignore,        // Leave the view as it is.
@@ -30,7 +30,7 @@ enum class FocusEchoAction {
 // pushed: the focus index last pushed to the host, or kNoPushedFocus.
 // isOrigin: the panel asking is the one that pushed it.
 // to: the index the host reports.
-inline FocusEchoAction focusEchoAction(long pushed, bool isOrigin, long to) {
+inline FocusEchoAction focusEchoAction(int64_t pushed, bool isOrigin, int64_t to) {
     if (to != pushed) return FocusEchoAction::SetAndScroll;
     return isOrigin ? FocusEchoAction::Ignore : FocusEchoAction::Set;
 }
@@ -47,14 +47,14 @@ constexpr FocusPusher kNoFocusPusher = 0;
 class FocusEchoPushes {
 public:
     // A push of index in ref, replacing the one there.
-    void pushed(const PlaylistRef &ref, long index, FocusPusher pusher) { m_pushes[ref] = Push{index, pusher}; }
+    void pushed(const PlaylistRef &ref, int64_t index, FocusPusher pusher) { m_pushes[ref] = Push{index, pusher}; }
 
     // What asker does with the host's focus change to `to` in ref: focusEchoAction against ref's push, or against
     // nothing pushed. A change from outside forgets ref's push, so the panels after it in the fan-out see nothing
     // pushed there, which they treat the same way.
-    FocusEchoAction actionFor(const PlaylistRef &ref, FocusPusher asker, long to) {
+    FocusEchoAction actionFor(const PlaylistRef &ref, FocusPusher asker, int64_t to) {
         const auto push = m_pushes.find(ref);
-        const long pushedIndex = push == m_pushes.end() ? kNoPushedFocus : push->second.index;
+        const int64_t pushedIndex = push == m_pushes.end() ? kNoPushedFocus : push->second.index;
         const bool isOrigin = push != m_pushes.end() && asker != kNoFocusPusher && push->second.pusher == asker;
         const FocusEchoAction action = focusEchoAction(pushedIndex, isOrigin, to);
         if (action == FocusEchoAction::SetAndScroll && push != m_pushes.end()) m_pushes.erase(push);
@@ -70,7 +70,7 @@ public:
 
 private:
     struct Push {
-        long index = kNoPushedFocus;
+        int64_t index = kNoPushedFocus;
         FocusPusher pusher = kNoFocusPusher;
     };
     std::unordered_map<PlaylistRef, Push, PlaylistRefHash> m_pushes;

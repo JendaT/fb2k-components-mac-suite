@@ -11,6 +11,7 @@
 #include "../src/Core/FocusEcho.h"
 #include "TestHarness.h"
 
+#include <cstdint>
 #include <cstdio>
 
 using simplaylist::focusEchoAction;
@@ -24,9 +25,9 @@ using simplaylist::PlaylistRef;
 namespace {
 
 struct Row {
-    long pushed;
+    int64_t pushed;
     bool isOrigin;
-    long to;
+    int64_t to;
     FocusEchoAction expected;
     const char *what;
 };

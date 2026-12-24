@@ -172,7 +172,7 @@ static bool stillInPlace(const ModelItems &playlist, const std::vector<size_t> &
 }
 
 static ModelItems insertedAt(ModelItems items, size_t at, const ModelItems &captured) {
-    items.insert(items.begin() + (long)std::min(at, items.size()), captured.begin(), captured.end());
+    items.insert(items.begin() + (int64_t)std::min(at, items.size()), captured.begin(), captured.end());
     return items;
 }
 
@@ -212,7 +212,7 @@ static bool modelMoveAcross(std::vector<ModelPlaylist> &playlists, int sourceGui
     ModelItems &from = playlists[source].items;
     if (!stillInPlace(from, positions, captured)) return false;
     for (size_t i = positions.size(); i-- > 0;) {
-        from.erase(from.begin() + (long)positions[i]);
+        from.erase(from.begin() + (int64_t)positions[i]);
     }
     return true;
 }

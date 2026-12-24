@@ -14,6 +14,7 @@
 #include "TestHarness.h"
 
 #include <climits>
+#include <cstdint>
 #include <string>
 
 using namespace simplaylist;
@@ -21,7 +22,7 @@ using namespace simplaylist;
 namespace {
 
 // Every field, so a new one stops this compiling, next to the comparison it needs a line in. The same size as the checks in
-// SimPlaylistSettings.mm and its test.
+// SimPlaylistSettings.cpp and its test.
 static_assert(sizeof(SimPlaylistSettings) == 200, "A settings field changed: compare it below, then update this");
 
 void checkSameFieldsAt(const SimPlaylistSettings &got, const SimPlaylistSettings &want, const char *file, int line) {
@@ -66,7 +67,7 @@ void checkSameFieldsAt(const SimPlaylistSettings &got, const SimPlaylistSettings
 #define CHECK_SAME_FIELDS(got, want) checkSameFieldsAt(got, want, __FILE__, __LINE__)
 
 // What the loader makes of the stored values, with every field not at its default, so a fold that reset one would show.
-SimPlaylistSettings loaded(long displaySize, long headerStyle, long spacing, double art) {
+SimPlaylistSettings loaded(int64_t displaySize, int64_t headerStyle, int64_t spacing, double art) {
     static const double kRowHeights[] = {19, 22, 26};  // fb2k_ui::rowHeight's, or near enough: any will do
     SimPlaylistSettings s;
     s.headerPattern = "%album artist% - %album%";
@@ -111,9 +112,9 @@ void checkAnchorAt(const ScrollAnchor &got, size_t index, double offset, const c
 int main() {
     {
         g_context = "List is the identity";
-        for (long displaySize = 0; displaySize <= 2; displaySize++) {
-            for (long headerStyle = 0; headerStyle <= 3; headerStyle++) {
-                for (long spacing = 0; spacing <= 2; spacing++) {
+        for (int64_t displaySize = 0; displaySize <= 2; displaySize++) {
+            for (int64_t headerStyle = 0; headerStyle <= 3; headerStyle++) {
+                for (int64_t spacing = 0; spacing <= 2; spacing++) {
                     for (double art : {0.0, 64.0, 154.0, 300.0}) {
                         g_context = "List is the identity: size " + std::to_string(displaySize) + " style " +
                                     std::to_string(headerStyle) + " spacing " + std::to_string(spacing) + " art " +
@@ -136,8 +137,8 @@ int main() {
 
     {
         g_context = "withLayoutStyle: none is the identity";
-        for (long stored = 0; stored <= 2; stored++) {
-            for (long displaySize = 0; displaySize <= 2; displaySize++) {
+        for (int64_t stored = 0; stored <= 2; stored++) {
+            for (int64_t displaySize = 0; displaySize <= 2; displaySize++) {
                 SimPlaylistSettings settings = loaded(displaySize, 1, 1, 64.0);
                 settings.displayStyle = stored;
                 settings.rowsGroupHeaders = displaySize == 1 ? 0 : 1;
@@ -151,8 +152,8 @@ int main() {
 
     {
         g_context = "withLayoutStyle: the layout's style over the stored one";
-        for (long pinned = 0; pinned <= 2; pinned++) {
-            for (long stored = 0; stored <= 2; stored++) {
+        for (int64_t pinned = 0; pinned <= 2; pinned++) {
+            for (int64_t stored = 0; stored <= 2; stored++) {
                 g_context = "withLayoutStyle: layout " + std::to_string(pinned) + " over stored " + std::to_string(stored);
                 SimPlaylistSettings settings = loaded(2, 3, 2, 154.0);
                 settings.displayStyle = stored;
@@ -183,7 +184,7 @@ int main() {
         // A style from the commit where it can draw (D169): Rows from Y4, Grid from Y9.
         const struct {
             long long stored;
-            long expected;
+            int64_t expected;
             const char *what;
         } kStyles[] = {
             {0, kDisplayStyleList, "List"},
@@ -199,8 +200,8 @@ int main() {
         g_context = "clamped options";
         const struct {
             long long stored;
-            long headers;
-            long tiles;
+            int64_t headers;
+            int64_t tiles;
             const char *what;
         } kOptions[] = {
             {0, 0, 0, "none, small"},
@@ -225,7 +226,7 @@ int main() {
         const double kTracks[] = {40, 48, 56};
         const double kArt[] = {32, 40, 48};
         const double kHeaders[] = {25, 28, 32};
-        for (long size = 0; size <= 2; size++) {
+        for (int64_t size = 0; size <= 2; size++) {
             CHECK_DOUBLE_EQ(rowsTrackHeight(size), kTracks[size], "track row");
             CHECK_DOUBLE_EQ(rowsArtSide(size), kArt[size], "cover");
             CHECK_DOUBLE_EQ(rowsHeaderHeight(size), kHeaders[size], "light header");
@@ -237,15 +238,15 @@ int main() {
         // The probe's art rect (Y7): a cell is 4 points in from its row's top and bottom, as the draw puts it, so a view
         // whose top is in a row's bottom 4 points shows none of that row's cell, and the group's next row stands for it.
         g_context = "Rows' first cell in view";
-        for (long size = 0; size <= 2; size++) {
+        for (int64_t size = 0; size <= 2; size++) {
             const double row = rowsTrackHeight(size);
             const double side = rowsArtSide(size);
-            const auto cellBottom = [&](long r) { return r * row + (row - side) / 2 + side; };
+            const auto cellBottom = [&](int64_t r) { return r * row + (row - side) / 2 + side; };
             // A group whose track rows are 3 to 9, and the view's top anywhere in row 5, every half point.
             int nextRows = 0;
             for (double top = 5 * row; top < 6 * row; top += 0.5) {
                 g_context = "Rows' first cell in view: size " + std::to_string(size) + ", top " + std::to_string(top);
-                const long got = rowsFirstCellRowInView(3, 5, cellBottom(5), top, true);
+                const int64_t got = rowsFirstCellRowInView(3, 5, cellBottom(5), top, true);
                 CHECK(cellBottom(got) > top, "the cell reaches below the view's top");
                 CHECK_EQ(got, cellBottom(5) > top ? 5 : 6, "the top row's own cell while it reaches below the top");
                 if (got == 6) nextRows++;
@@ -284,7 +285,7 @@ int main() {
     {
         // Not reachable before Y4 and Y9, which accept the styles: what the fold makes of them meanwhile.
         g_context = "Rows' fold";
-        for (long size = 0; size <= 2; size++) {
+        for (int64_t size = 0; size <= 2; size++) {
             SimPlaylistSettings rows = loaded(size, 1, 2, 154);
             rows.displayStyle = kDisplayStyleRows;
             rows.rowsGroupHeaders = 1;
@@ -301,7 +302,7 @@ int main() {
         }
 
         g_context = "Grid's fold";
-        for (long headerStyle = 0; headerStyle <= 3; headerStyle++) {
+        for (int64_t headerStyle = 0; headerStyle <= 3; headerStyle++) {
             SimPlaylistSettings grid = loaded(1, headerStyle, 1, 64);
             grid.displayStyle = kDisplayStyleGrid;
             SimPlaylistSettings want = grid;

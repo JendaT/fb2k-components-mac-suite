@@ -27,7 +27,7 @@
 //  jl_style is, one at Same as Playlists begins, and a session under way ends when the pin goes off Main (I2). Compiled
 //  standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/SimPlaylistSettings.mm
+// TEST_DEPS: src/Core/SimPlaylistSettings.cpp
 
 #include "../src/Core/KindStyle.h"
 #include "../src/Core/WelcomeSheetPolicy.h"

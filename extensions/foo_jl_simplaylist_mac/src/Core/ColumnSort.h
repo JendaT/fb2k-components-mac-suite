@@ -17,8 +17,8 @@
 #pragma once
 
 #include "PlaylistRef.h"
+#include "common/Text.h"
 
-#include <cctype>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -40,17 +40,8 @@ struct ColumnSortInput {
 
 namespace column_sort_detail {
 
-inline std::string lowered(const std::string &text) {
-    std::string out = text;
-    for (char &c : out) c = (char)std::tolower((unsigned char)c);
-    return out;
-}
-
 inline bool blank(const std::string &text) {
-    for (char c : text) {
-        if (!std::isspace((unsigned char)c)) return false;
-    }
-    return true;
+    return jl::text::trim(text, jl::text::TrimSet::Ascii).empty();
 }
 
 }  // namespace column_sort_detail
@@ -58,7 +49,7 @@ inline bool blank(const std::string &text) {
 // Fields whose value is the track's place in the playlist. The sort runs with no playlist hook (P9-D11), so they have no
 // value there, and the column can't sort.
 inline bool patternIsPositionDependent(const std::string &pattern) {
-    const std::string text = column_sort_detail::lowered(pattern);
+    const std::string text = jl::text::lowerAscii(pattern);
     return text.find("%list_index%") != std::string::npos || text.find("%list_total%") != std::string::npos;
 }
 
@@ -75,7 +66,7 @@ inline std::optional<std::string> columnSortPattern(const ColumnSortInput &input
         pattern = *input.providerSortScript;
     }
     if (column_sort_detail::blank(pattern) || patternIsPositionDependent(pattern)) return std::nullopt;
-    if (column_sort_detail::lowered(pattern) == "%length%") return std::string("%length_seconds%");
+    if (jl::text::lowerAscii(pattern) == "%length%") return std::string("%length_seconds%");
     return pattern;
 }
 

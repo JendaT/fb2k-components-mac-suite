@@ -13,7 +13,7 @@
 //  list, rows and grid in any case give the panel's style; anything else gives none, and describe's line stays as it was.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/SimPlaylistSettings.mm
+// TEST_DEPS: src/Core/SimPlaylistSettings.cpp
 
 #import <Foundation/Foundation.h>
 #include "../src/Core/BrowsingPrefs.h"

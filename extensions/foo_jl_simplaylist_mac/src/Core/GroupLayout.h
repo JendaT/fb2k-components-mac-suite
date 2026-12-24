@@ -12,6 +12,8 @@
 
 #import <Foundation/Foundation.h>
 
+#include "SimPlaylistSettings.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -53,6 +55,10 @@ struct DisplayPolicy {
     // DisplayStyle.h. Anything but List derives the styled way, below, whatever the fields above say.
     long displayStyle = 0;
 };
+
+// The panel settings' parts that this file works from.
+GroupSpec groupSpec(const SimPlaylistSettings &settings);
+DisplayPolicy displayPolicy(const SimPlaylistSettings &settings);
 
 // Immutable once shared. Nothing here depends on a DisplayPolicy: the subgroup arrays hold
 // single subgroups too, whatever hideSingle says. The arrays are never nil. A full layout meets the

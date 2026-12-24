@@ -93,6 +93,7 @@
 #include "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
+#include "../Core/KindMarks.h"
 #include "../Core/KindStyle.h"
 #include "../Core/CorpusDedup.h"
 #include "../Core/LocalGroups.h"
@@ -12600,7 +12601,7 @@ void welcomeDrive(WelcomeRunPtr run) {
     run->changeNs = nowNs();
     run->drawsAtChange = g_drawCount;
     const BOOL set = [sheet probeChooseStyle:run->choice.style size:run->choice.size];
-    note("welcome_choice", "index=%lu style=%ld size=%ld pre_style=%ld pre_row=%ld pre_tile=%ld set=%d",
+    note("welcome_choice", "index=%lu style=%ld size=%ld pre_style=%lld pre_row=%lld pre_tile=%lld set=%d",
          (unsigned long)run->index, run->choice.style, run->choice.size, pre.style, pre.rowSize, pre.tileSize, set ? 1 : 0);
     if (run->changed) {
         welcomePreviewWait(run);

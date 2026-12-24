@@ -35,13 +35,10 @@
 #include "DisplayStyleOptions.h"
 #include "PlaylistRef.h"
 #include "SimPlaylistSettings.h"
-#include "../../../../shared/jl_playlist_kinds.h"
 
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <string_view>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -212,14 +209,14 @@ constexpr bool menuFollowsPlaylists(const KindPin &pin) {
 //   alone;
 // - on Main, both of choiceKeyWrites, as before.
 // "Same as Playlists" stores nothing on Main or with jl_style, whose menus don't offer it; nor does an index past it.
-inline std::vector<DisplayStyleKeyWrite> panelChoiceKeyWrites(long choice, std::optional<DisplayStyle> layoutStyle,
+inline std::vector<DisplayStyleKeyWrite> panelChoiceKeyWrites(int64_t choice, std::optional<DisplayStyle> layoutStyle,
                                                               PlaylistKind kind) {
     const std::optional<DisplayStyleKey> kindKey = layoutStyle ? std::nullopt : kindStyleKey(kind);
     if (choice == kStyleChoiceSameAsPlaylists) {
         if (!kindKey) return {};
         return {{*kindKey, kKindStyleSameAsPlaylists}};
     }
-    if (choice < 0 || choice >= (long)kDisplayStyleChoiceCount) return {};
+    if (choice < 0 || choice >= (int64_t)kDisplayStyleChoiceCount) return {};
     std::vector<DisplayStyleKeyWrite> writes = panelChoiceKeyWrites(kDisplayStyleChoices[choice], layoutStyle);
     if (kindKey && !writes.empty() && writes.front().key == DisplayStyleKey::DisplayStyle) writes.front().key = *kindKey;
     return writes;
@@ -230,45 +227,45 @@ inline std::vector<DisplayStyleKeyWrite> panelChoiceKeyWrites(long choice, std::
 inline constexpr std::size_t kKindPopupItemCount = 1 + kDisplayStylePrefsStyleCount;
 
 // An item's title; null outside the items.
-constexpr const char *kindPopupItemTitle(long item) {
+constexpr const char *kindPopupItemTitle(int64_t item) {
     if (item == 0) return kSameAsPlaylistsTitle;
-    if (item < 0 || item >= (long)kKindPopupItemCount) return nullptr;
+    if (item < 0 || item >= (int64_t)kKindPopupItemCount) return nullptr;
     return displayStyleSectionTitle(kDisplayStylePrefsStyles[item - 1]);
 }
 
 // The item a kind key's accepted value (acceptedKindStyle) selects: -1 for a value no item has, which acceptedKindStyle
 // never gives.
-constexpr long kindPopupItemOf(int64_t accepted) {
+constexpr int64_t kindPopupItemOf(int64_t accepted) {
     if (accepted == kKindStyleSameAsPlaylists) return 0;
     for (std::size_t item = 0; item < kDisplayStylePrefsStyleCount; item++) {
-        if (accepted == kDisplayStylePrefsStyles[item]) return (long)item + 1;
+        if (accepted == kDisplayStylePrefsStyles[item]) return (int64_t)item + 1;
     }
     return -1;
 }
 
 // The value an item stores; none outside the items.
-constexpr std::optional<int64_t> kindPopupItemValue(long item) {
+constexpr std::optional<int64_t> kindPopupItemValue(int64_t item) {
     if (item == 0) return kKindStyleSameAsPlaylists;
-    if (item < 0 || item >= (long)kKindPopupItemCount) return std::nullopt;
+    if (item < 0 || item >= (int64_t)kKindPopupItemCount) return std::nullopt;
     return (int64_t)kDisplayStylePrefsStyles[item - 1];
 }
 
 // What choosing an item stores: one write to the kind's key. None for Main or outside the items.
-constexpr std::optional<DisplayStyleKeyWrite> kindPopupKeyWrite(PlaylistKind kind, long item) {
+constexpr std::optional<DisplayStyleKeyWrite> kindPopupKeyWrite(PlaylistKind kind, int64_t item) {
     const std::optional<DisplayStyleKey> key = kindStyleKey(kind);
     const std::optional<int64_t> value = kindPopupItemValue(item);
     if (!key || !value) return std::nullopt;
-    return DisplayStyleKeyWrite{*key, (long)*value};
+    return DisplayStyleKeyWrite{*key, (int64_t)*value};
 }
 
 // The style a kind's accepted value shows: its own, or Main's for "Same as Playlists".
-constexpr long kindShownStyle(int64_t accepted, long mainStyle) {
-    return accepted == kKindStyleSameAsPlaylists ? mainStyle : (long)accepted;
+constexpr int64_t kindShownStyle(int64_t accepted, int64_t mainStyle) {
+    return accepted == kKindStyleSameAsPlaylists ? mainStyle : (int64_t)accepted;
 }
 
 // The styles panels can show (M1), for the option pop-ups' enabled state: Main's, the linked playlists', the search
 // view's and the radios', each kind at "Same as Playlists" as Main's. The values are acceptedKindStyle's.
-constexpr StylesInUse kindStylesInUse(long mainStyle, int64_t linkedAccepted, int64_t searchAccepted, int64_t radioAccepted) {
+constexpr StylesInUse kindStylesInUse(int64_t mainStyle, int64_t linkedAccepted, int64_t searchAccepted, int64_t radioAccepted) {
     StylesInUse styles = StylesInUse::only(mainStyle);
     styles.add(kindShownStyle(linkedAccepted, mainStyle));
     styles.add(kindShownStyle(searchAccepted, mainStyle));
@@ -280,81 +277,13 @@ constexpr StylesInUse kindStylesInUse(long mainStyle, int64_t linkedAccepted, in
 // shows (kindShownStyle(accepted, mainStyle)): kind is Search, or Radio while it holds one (S50), accepted that kind's. A
 // click on another stores that style in the kind's key; a click on the lit one stores nothing, as it would change nothing
 // on screen, and so leaves "Same as Playlists" as it is.
-constexpr std::optional<DisplayStyleKeyWrite> searchStripKeyWrite(PlaylistKind kind, long clicked, int64_t accepted,
-                                                                  long mainStyle) {
+constexpr std::optional<DisplayStyleKeyWrite> searchStripKeyWrite(PlaylistKind kind, int64_t clicked, int64_t accepted,
+                                                                  int64_t mainStyle) {
     if (clicked < kDisplayStyleList || clicked > kDisplayStyleGrid) return std::nullopt;
     const std::optional<DisplayStyleKey> key = kindStyleKey(kind);
     if (!key || clicked == kindShownStyle(accepted, mainStyle)) return std::nullopt;
     return DisplayStyleKeyWrite{*key, clicked};
 }
-
-// The playlists the kinds key marks, by family (A.6's reader rules): linked:* and radio:* (S50), whatever the detail;
-// other families ignored. jl_kinds::parse has dropped malformed lines, comments and duplicates already.
-struct MarkedPlaylists {
-    std::unordered_set<PlaylistRef, PlaylistRefHash> linked;
-    std::unordered_set<PlaylistRef, PlaylistRefHash> radio;
-
-    bool operator==(const MarkedPlaylists &) const = default;
-};
-inline MarkedPlaylists markedPlaylists(std::string_view text) {
-    MarkedPlaylists marked;
-    for (const jl_kinds::Mark &mark : jl_kinds::parse(text)) {
-        const std::string family = jl_kinds::family(mark.kind);
-        if (family != jl_kinds::kLinkedFamily && family != jl_kinds::kRadioFamily) continue;
-        const std::optional<PlaylistRef> ref = PlaylistRef::parse(mark.guid);
-        if (ref) (family == jl_kinds::kLinkedFamily ? marked.linked : marked.radio).insert(*ref);
-    }
-    return marked;
-}
-
-// The key's text once saved is marked kind, of the radio family (S50): SimPlaylist is that family's one writer. Its other
-// radios keep their marks, a playlist's that is gone too, as the host may bring it back (R12); the
-// other families' are kept by replaceFamily.
-inline std::string withRadioMark(std::string_view text, const PlaylistRef &saved, std::string_view kind) {
-    std::vector<jl_kinds::Mark> radios;
-    for (jl_kinds::Mark &mark : jl_kinds::parse(text)) {
-        if (jl_kinds::family(mark.kind) == jl_kinds::kRadioFamily) radios.push_back(std::move(mark));
-    }
-    radios.push_back({saved.toString(), std::string(kind)});
-    return jl_kinds::replaceFamily(text, jl_kinds::kRadioFamily, radios);
-}
-
-// The reader's map (A.6): the key's text as last read and the marked playlists it gives. A text equal to the last is not
-// parsed again; another text is, and says whether a set changed, which is when panels have to re-resolve.
-class KindsMap {
-public:
-    enum class Take {
-        First,      // the first read: nothing resolved before it, so nothing to tell
-        Same,       // the text as last read, not parsed
-        Unchanged,  // another text, the same marked playlists
-        Changed,    // the marked playlists changed
-    };
-
-    Take take(std::string_view text) {
-        if (m_read && text == m_text) return Take::Same;
-        MarkedPlaylists marked = markedPlaylists(text);
-        const bool first = !m_read;
-        const bool changed = !(marked == m_marked);
-        m_read = true;
-        m_text.assign(text);
-        m_marked = std::move(marked);
-        if (first) return Take::First;
-        return changed ? Take::Changed : Take::Unchanged;
-    }
-
-    bool read() const { return m_read; }
-    // Linked, Radio, or Main for neither; Linked for both.
-    PlaylistKind kindOf(const PlaylistRef &ref) const {
-        if (m_marked.linked.count(ref) != 0) return PlaylistKind::Linked;
-        return m_marked.radio.count(ref) != 0 ? PlaylistKind::Radio : PlaylistKind::Main;
-    }
-    size_t linkedCount() const { return m_marked.linked.size(); }
-
-private:
-    bool m_read = false;
-    std::string m_text;
-    MarkedPlaylists m_marked;
-};
 
 // An open's adopt (A.4 case b): the settings the panel shows now, current, with the incoming playlist's display style
 // from folded (-handleSettingsChanged:'s fold for it). Only the style: any other stored change reaches the panel through

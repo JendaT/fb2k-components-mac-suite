@@ -19,6 +19,7 @@
 #include "SearchSession.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <utility>
 
@@ -76,4 +77,4 @@ private:
 inline bool tabGoesToTracks(SourceKey key) { return !key.held && !key.modified && !key.composing; }
 
 // Whether Up in the element's own Browser, in List or Rows, goes to the field: with the focus on the first track.
-inline bool upGoesToField(SourceKey key, long focusIndex) { return !key.held && !key.modified && focusIndex == 0; }
+inline bool upGoesToField(SourceKey key, int64_t focusIndex) { return !key.held && !key.modified && focusIndex == 0; }

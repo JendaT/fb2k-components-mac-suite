@@ -77,6 +77,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -148,15 +149,15 @@ void strokeRect(NSRect rect, CGFloat width) {
 
 // A tile's place as an item: its column of its tile row, the gap above the cover included, as -grid_rectForIndex: gives a
 // closed group's track. Also for the open group, whose tracks have rows of their own.
-NSRect tileItemRect(const GridLayout &grid, long group) {
+NSRect tileItemRect(const GridLayout &grid, int64_t group) {
     const GridRect tile = grid.tileRect(group);
     return NSMakeRect(tile.x, grid.rowTop(group / grid.columns()), tile.width, grid.tileRowHeight());
 }
 
 // A group's tracks as a playlist index range.
-NSRange rangeOfGroup(const GridLayout &grid, long group) {
-    const long start = grid.groupStart(group);
-    return NSMakeRange((NSUInteger)start, (NSUInteger)std::max(grid.groupEnd(group) - start, 0L));
+NSRange rangeOfGroup(const GridLayout &grid, int64_t group) {
+    const int64_t start = grid.groupStart(group);
+    return NSMakeRange((NSUInteger)start, (NSUInteger)std::max<int64_t>(grid.groupEnd(group) - start, 0));
 }
 
 // List's drag threshold (-mouseDragged:): a mouse that moved this far, squared, from its press dragged.
@@ -191,19 +192,19 @@ constexpr unichar kEscapeCharacter = 0x1B;
 }
 
 // The group whose first track is at start, by a binary search of the starts; -1 for none.
-- (long)grid_groupStartingAt:(long)start {
+- (int64_t)grid_groupStartingAt:(int64_t)start {
     if (start < 0 || !_grid.starts) return -1;
-    const std::vector<long> &starts = *_grid.starts;
+    const std::vector<int64_t> &starts = *_grid.starts;
     const auto found = std::lower_bound(starts.begin(), starts.end(), start);
-    return found != starts.end() && *found == start ? (long)(found - starts.begin()) : -1;
+    return found != starts.end() && *found == start ? (int64_t)(found - starts.begin()) : -1;
 }
 
 - (const simplaylist::GridLayout *)grid_layout {
     simplaylist::GridViewState &grid = _grid;
     const uint64_t generation = self.layoutGeneration;
     const double width = [self grid_contentWidth];
-    const long tileSize = self.gridTileSize;
-    const long displaySize = self.displaySize;
+    const int64_t tileSize = self.gridTileSize;
+    const int64_t displaySize = self.displaySize;
     const double rowHeight = self.rowHeight;
     if (grid.layout && grid.builtGeneration == generation && grid.builtWidth == width &&
         grid.builtTileSize == tileSize && grid.builtDisplaySize == displaySize && grid.builtRowHeight == rowHeight &&
@@ -214,7 +215,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     PlaylistLayoutModel *layout = self.layout;
     if (!grid.starts || grid.startsGeneration != generation) {
         NSArray<NSNumber *> *starts = layout.groupStarts;
-        auto copied = std::make_shared<std::vector<long>>();
+        auto copied = std::make_shared<std::vector<int64_t>>();
         copied->reserve(starts.count);
         for (NSNumber *start in starts) copied->push_back(start.longValue);
         grid.starts = std::move(copied);
@@ -224,8 +225,8 @@ constexpr unichar kEscapeCharacter = 0x1B;
     inputs.itemCount = layout.itemCount;
     inputs.groupStarts = grid.starts;
     const NSRange detected = layout.detectedGroupRange;
-    inputs.detectedBegin = (long)std::min<NSUInteger>(detected.location, grid.starts->size());
-    inputs.detectedEnd = (long)std::min<NSUInteger>(NSMaxRange(detected), grid.starts->size());
+    inputs.detectedBegin = (int64_t)std::min<NSUInteger>(detected.location, grid.starts->size());
+    inputs.detectedEnd = (int64_t)std::min<NSUInteger>(NSMaxRange(detected), grid.starts->size());
     inputs.contentWidth = width;
     inputs.metrics = [self grid_metrics];
     inputs.openGroup = [self grid_groupStartingAt:grid.openStart];
@@ -365,7 +366,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     // A tile row at this width and these sizes, whatever the playlist on screen now: a window opens the next one.
     simplaylist::GridInputs inputs;
     inputs.itemCount = 1;
-    inputs.groupStarts = std::make_shared<const std::vector<long>>(1, 0L);
+    inputs.groupStarts = std::make_shared<const std::vector<int64_t>>(1, 0);
     inputs.detectedEnd = 1;
     inputs.contentWidth = [self grid_contentWidth];
     inputs.metrics = [self grid_metrics];
@@ -444,7 +445,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     // The covers where the rect meets them: a detected tile's, looked up then, or the placeholder; an estimated tile's
     // outline, with nothing looked up.
     SPL_BEGIN(draw_art);
-    for (long g = tiles.begin; g < tiles.end; g++) {
+    for (int64_t g = tiles.begin; g < tiles.end; g++) {
         const GridRect cover = grid->coverRect(g);
         const NSRect artRect = [self artRectAtX:cover.x y:cover.y points:side];
         if (!NSIntersectsRect(artRect, dirtyRect)) continue;
@@ -467,22 +468,22 @@ constexpr unichar kEscapeCharacter = 0x1B;
     // Around and over them: the selection rings, the play badge and the captions.
     NSIndexSet *selected = self.selectedIndices;
     const NSInteger playing = self.playingIndex;
-    const long playingGroup = playing >= 0 && playing < grid->itemCount() ? grid->groupOf(playing) : -1;
+    const int64_t playingGroup = playing >= 0 && playing < grid->itemCount() ? grid->groupOf(playing) : -1;
     const NSInteger echo = self.echoIndex;
-    const long echoGroup = echo >= 0 && echo < grid->itemCount() ? grid->groupOf(echo) : -1;
+    const int64_t echoGroup = echo >= 0 && echo < grid->itemCount() ? grid->groupOf(echo) : -1;
     // Find's marks (H4): a ring inside the cover of a tile whose group holds a match, the current's wider.
     NSIndexSet *findMatches = self.findMatches;
     const NSInteger findCurrent = self.findCurrentIndex;
-    const long findCurrentGroup =
+    const int64_t findCurrentGroup =
         findCurrent >= 0 && findCurrent < grid->itemCount() ? grid->groupOf(findCurrent) : -1;
     NSArray<NSString *> *headers = self.groupHeaders;
     NSDictionary *captionAttributes = nil;  // made for the first caption the rect meets
-    for (long g = tiles.begin; g < tiles.end; g++) {
+    for (int64_t g = tiles.begin; g < tiles.end; g++) {
         const GridRect cover = grid->coverRect(g);
         const NSRect artRect = [self artRectAtX:cover.x y:cover.y points:side];
 
-        const long start = grid->groupStart(g);
-        const long end = grid->groupEnd(g);
+        const int64_t start = grid->groupStart(g);
+        const int64_t end = grid->groupEnd(g);
         if (selected.count > 0 && end > start) {
             const NSUInteger count = [selected countOfIndexesInRange:NSMakeRange((NSUInteger)start, (NSUInteger)(end - start))];
             if (count > 0) {
@@ -508,7 +509,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
         }
 
         const NSRect caption = rectOf(grid->captionRect(g));
-        if (!NSIntersectsRect(caption, dirtyRect) || g >= (long)headers.count) continue;
+        if (!NSIntersectsRect(caption, dirtyRect) || g >= (int64_t)headers.count) continue;
         if (!captionAttributes) {
             captionAttributes = @{
                 NSFontAttributeName: captionFont(self.displaySize),
@@ -530,7 +531,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     const NSInteger focus = self.focusIndex;
     if (!self.isDragging && self.dropTargetRow < 0 && !self.suppressFocusRing && self.window.firstResponder == self &&
         focus >= 0 && focus < grid->itemCount()) {
-        const long g = grid->groupOf(focus);
+        const int64_t g = grid->groupOf(focus);
         if (![self grid_focusIsOnTile:focus layout:*grid]) {
             const NSRect row = [self rectForRow:focus];
             if (NSIntersectsRect(row, dirtyRect)) [self drawFocusRingForRect:row];
@@ -552,14 +553,14 @@ constexpr unichar kEscapeCharacter = 0x1B;
 - (void)grid_prepareGroupDecorationsForRect:(NSRect)dirtyRect layout:(const GridLayout &)grid {
     const double reach = grid.tileRowHeight();
     simplaylist::GridGroupRange groups = grid.groupsBetween(NSMinY(dirtyRect) - reach, NSMaxY(dirtyRect) + reach);
-    const long open = grid.openGroup();
+    const int64_t open = grid.openGroup();
     const NSRect header = NSMakeRect(0, grid.openBlockTop(), grid.contentWidth(), grid.metrics().openHeaderHeight);
     if (open >= 0 && NSIntersectsRect(header, dirtyRect)) {
         groups.begin = std::min(groups.begin, open);
         groups.end = std::max(groups.end, open + 1);
     }
-    const long begin = std::clamp(groups.begin, grid.detectedBegin(), grid.detectedEnd());
-    const long end = std::clamp(groups.end, begin, grid.detectedEnd());
+    const int64_t begin = std::clamp(groups.begin, grid.detectedBegin(), grid.detectedEnd());
+    const int64_t end = std::clamp(groups.end, begin, grid.detectedEnd());
     if (end <= begin) return;
     [self.dataSource playlistView:self
         prepareDecorationsForGroupRange:NSMakeRange((NSUInteger)begin, (NSUInteger)(end - begin))];
@@ -570,7 +571,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
 // the width, from x 0 with the group column at 0, with their decorations prepared as List prepares its rows', the rows the
 // rect meets and 32 each way, within the group; the pad is the band alone.
 - (void)grid_drawOpenBlockInRect:(NSRect)dirtyRect layout:(const GridLayout &)grid {
-    const long open = grid.openGroup();
+    const int64_t open = grid.openGroup();
     if (open < 0) return;
     const NSRect block = NSMakeRect(0, grid.openBlockTop(), grid.contentWidth(), grid.openBlockHeight());
     if (!NSIntersectsRect(block, dirtyRect)) return;
@@ -598,34 +599,34 @@ constexpr unichar kEscapeCharacter = 0x1B;
         [pointer fill];
     }
     const NSRect header = NSMakeRect(0, grid.openBlockTop(), grid.contentWidth(), grid.metrics().openHeaderHeight);
-    if (NSIntersectsRect(header, dirtyRect) && open < (long)self.groupHeaders.count) {
+    if (NSIntersectsRect(header, dirtyRect) && open < (int64_t)self.groupHeaders.count) {
         [self grid_drawOpenHeaderForGroup:open inRect:header];
     }
 
     const double tracksTop = grid.openTracksTop();
     const double rowHeight = grid.metrics().rowHeight;
-    const long start = grid.groupStart(open);
-    const long count = grid.groupEnd(open) - start;
+    const int64_t start = grid.groupStart(open);
+    const int64_t count = grid.groupEnd(open) - start;
     const double from = std::max((double)NSMinY(dirtyRect), tracksTop);
     const double to = std::min((double)NSMaxY(dirtyRect), tracksTop + count * rowHeight);
     if (count <= 0 || !(to > from)) return;
-    const long first = start + std::clamp((long)std::floor((from - tracksTop) / rowHeight), 0L, count - 1);
-    const long last = start + std::clamp((long)std::ceil((to - tracksTop) / rowHeight) - 1, 0L, count - 1);
+    const int64_t first = start + std::clamp<int64_t>((int64_t)std::floor((from - tracksTop) / rowHeight), 0, count - 1);
+    const int64_t last = start + std::clamp<int64_t>((int64_t)std::ceil((to - tracksTop) / rowHeight) - 1, 0, count - 1);
     if (self.decorationsEnabled) {
-        const long overscan = 32;
-        const long prepFirst = std::max(start, first - overscan);
-        const long prepLast = std::min(start + count - 1, last + overscan);
+        const int64_t overscan = 32;
+        const int64_t prepFirst = std::max(start, first - overscan);
+        const int64_t prepLast = std::min(start + count - 1, last + overscan);
         [self.dataSource playlistView:self
             prepareDecorationsForRowRange:NSMakeRange((NSUInteger)prepFirst, (NSUInteger)(prepLast - prepFirst + 1))];
     }
-    for (long index = first; index <= last; index++) {
+    for (int64_t index = first; index <= last; index++) {
         [self drawSparseRow:(NSInteger)index inRect:[self rectForRow:(NSInteger)index]];
     }
 }
 
 // As List's header row in its style 0: the text from the gutter's edge and 8, centred down the row, then a line to 8 from
 // the right edge.
-- (void)grid_drawOpenHeaderForGroup:(long)group inRect:(NSRect)rect {
+- (void)grid_drawOpenHeaderForGroup:(int64_t)group inRect:(NSRect)rect {
     NSDictionary *attrs = @{NSFontAttributeName: simplaylist::drawing::albumFont(self.displaySize),
                             NSForegroundColorAttributeName: fb2k_ui::textColor()};
     NSAttributedString *text = [self headerAttributedStringForGroup:group titleAttrs:attrs];
@@ -751,10 +752,10 @@ constexpr unichar kEscapeCharacter = 0x1B;
 // down past a shrinking document's end. An open whose block would then end below the view scrolls down as far as that
 // needs, but never so far that keptGroup's tile row's top leaves the view's top. The hint stays when neither the
 // viewport's top nor its item moved, so a group opened beside the anchor's leaves the next capture where it was.
-- (void)grid_openGroup:(long)group keepingRowOfGroup:(long)keptGroup {
+- (void)grid_openGroup:(int64_t)group keepingRowOfGroup:(int64_t)keptGroup {
     simplaylist::GridViewState &state = _grid;
     const GridLayout *before = [self grid_layout];
-    const long start = group >= 0 ? before->groupStart(group) : -1;
+    const int64_t start = group >= 0 ? before->groupStart(group) : -1;
     if (start == state.openStart && before->openGroup() == group) return;
     NSClipView *clip = self.enclosingScrollView.contentView;
     const double top = clip ? NSMinY(clip.bounds) : 0;
@@ -785,7 +786,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
 }
 
 // A tile's click on its open state: opens the group, or closes it if it's the open one, its tile row kept.
-- (void)grid_toggleGroup:(long)group {
+- (void)grid_toggleGroup:(int64_t)group {
     const GridLayout *grid = [self grid_layout];
     [self grid_openGroup:(grid->openGroup() == group ? -1 : group) keepingRowOfGroup:group];
 }
@@ -812,7 +813,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
 // Whether the focus is on a tile: anywhere but the open group's tracks, and at the open group's first track only when
 // it went there as its tile.
 - (BOOL)grid_focusIsOnTile:(NSInteger)focus layout:(const GridLayout &)grid {
-    const long open = grid.openGroup();
+    const int64_t open = grid.openGroup();
     if (open < 0 || focus < 0 || focus >= grid.itemCount() || grid.groupOf(focus) != open) return YES;
     return focus == grid.groupStart(open) && _grid.focusOnTile;
 }
@@ -822,7 +823,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
 - (BOOL)grid_mouseDown:(NSEvent *)event {
     simplaylist::GridViewState &state = _grid;
     const NSInteger clicks = event.clickCount;
-    const long toggled = state.toggledTileStart;
+    const int64_t toggled = state.toggledTileStart;
     state.pressedTileStart = -1;
     state.toggledTileStart = -1;
     state.tileClickHeld = false;
@@ -834,16 +835,16 @@ constexpr unichar kEscapeCharacter = 0x1B;
     const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     simplaylist::GridHit hit = grid->hitTest(point.x, point.y);
     // The second press of a double-click whose first opened or closed a tile: that tile, wherever it moved to.
-    const long toggledGroup = clicks == 2 ? [self grid_groupStartingAt:toggled] : -1;
+    const int64_t toggledGroup = clicks == 2 ? [self grid_groupStartingAt:toggled] : -1;
     if (toggledGroup >= 0 && grid->isDetected(toggledGroup)) {
         hit = simplaylist::GridHit{simplaylist::GridHit::Tile, toggledGroup, grid->groupStart(toggledGroup)};
     }
-    long estimated = -1;
+    int64_t estimated = -1;
     if (hit.kind == simplaylist::GridHit::None) {
         // An estimated tile's cover or caption: no hit, and no gap either.
-        const long row = grid->tileRowAt(point.y);
-        const long columns = grid->columns();
-        for (long g = row * columns; row >= 0 && g < std::min((row + 1) * columns, grid->groupCount()); g++) {
+        const int64_t row = grid->tileRowAt(point.y);
+        const int64_t columns = grid->columns();
+        for (int64_t g = row * columns; row >= 0 && g < std::min((row + 1) * columns, grid->groupCount()); g++) {
             if (!grid->isDetected(g) && NSPointInRect(point, rectOf(grid->tileRect(g)))) estimated = g;
         }
     }
@@ -863,7 +864,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     if (hit.kind == simplaylist::GridHit::Tile) {
         // What a double-click plays: the group from its first track (D167), by the track, as List holds a row's.
         [selection pressPlaylistIndex:(NSInteger)range.location track:[self trackAtPlaylistIndex:(NSInteger)range.location]];
-        if (!command && !shift && clicks == 1) state.pressedTileStart = (long)range.location;
+        if (!command && !shift && clicks == 1) state.pressedTileStart = (int64_t)range.location;
     }
     // List's rule for a press on a track in a multi-selection: a plain press on a tile whose group is all selected,
     // with more selected besides, leaves the selection as it is, so a drag from here carries all of it. The mouse
@@ -888,7 +889,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
 
 - (void)grid_mouseUp:(NSEvent *)event {
     simplaylist::GridViewState &state = _grid;
-    const long start = state.pressedTileStart;
+    const int64_t start = state.pressedTileStart;
     const bool held = state.tileClickHeld;
     state.pressedTileStart = -1;
     state.tileClickHeld = false;
@@ -898,7 +899,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     const CGFloat dy = event.locationInWindow.y - down.y;
     if (dx * dx + dy * dy >= kGridDragThresholdSquared) return;  // the mouse dragged: not a click
     const GridLayout *grid = [self grid_layout];
-    const long group = [self grid_groupStartingAt:start];  // a push with the mouse down may have moved the groups
+    const int64_t group = [self grid_groupStartingAt:start];  // a push with the mouse down may have moved the groups
     if (group < 0 || !grid->isDetected(group)) return;
     if (held) {
         // The press kept a multi-selection for a drag, and none came: the group alone, as the press would have.
@@ -974,7 +975,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     if (opens || closes) {
         selection.focusIndex = to.index;  // Cmd+Down, Cmd+Up and Escape move the focus alone
     } else if (to.onTile) {
-        const long group = grid->groupOf(to.index);
+        const int64_t group = grid->groupOf(to.index);
         const NSInteger anchor = selection.anchorIndex;
         if (!grid->isDetected(group)) {
             // An estimated tile, which the mouse can't select either (section 2.3): the focus goes there, the selection
@@ -983,10 +984,10 @@ constexpr unichar kEscapeCharacter = 0x1B;
         } else if (shift && anchor >= 0 && anchor < grid->itemCount()) {
             // Whole groups, from the anchor's to this one, the anchor kept: detected groups only, so an anchor in an
             // estimated one extends from the nearest detected group and no placeholder range is selected.
-            const long anchorGroup = std::clamp(grid->groupOf(anchor), grid->detectedBegin(), grid->detectedEnd() - 1);
-            const long first = std::min(anchorGroup, group);
-            const long last = std::max(anchorGroup, group);
-            const long begin = grid->groupStart(first);
+            const int64_t anchorGroup = std::clamp(grid->groupOf(anchor), grid->detectedBegin(), grid->detectedEnd() - 1);
+            const int64_t first = std::min(anchorGroup, group);
+            const int64_t last = std::max(anchorGroup, group);
+            const int64_t begin = grid->groupStart(first);
             [selection deselectAll];
             [selection addIndexesInRange:NSMakeRange((NSUInteger)begin, (NSUInteger)(grid->groupEnd(last) - begin))];
             selection.focusIndex = to.index;
@@ -1008,7 +1009,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
 
 - (BOOL)grid_probeToggleGroupAt:(NSInteger)playlistIndex {
     const GridLayout *grid = [self grid_layout];
-    const long group = grid->groupOf(playlistIndex);
+    const int64_t group = grid->groupOf(playlistIndex);
     if (group < 0 || !grid->isDetected(group)) return NO;
     [self grid_toggleGroup:group];
     return YES;
@@ -1016,11 +1017,11 @@ constexpr unichar kEscapeCharacter = 0x1B;
 
 - (NSInteger)grid_probeGroupStartBeside:(NSInteger)playlistIndex {
     const GridLayout *grid = [self grid_layout];
-    const long group = grid->groupOf(playlistIndex);
+    const int64_t group = grid->groupOf(playlistIndex);
     if (group < 0) return -1;
-    const long columns = grid->columns();
-    const long column = group % columns;
-    long beside = -1;
+    const int64_t columns = grid->columns();
+    const int64_t column = group % columns;
+    int64_t beside = -1;
     if (column + 1 < columns && group + 1 < grid->groupCount()) {
         beside = group + 1;
     } else if (column > 0) {
@@ -1038,7 +1039,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
 // tracks, and a rect past the last track from 0.
 - (void)grid_probeRowsInRect:(NSRect)rect first:(NSInteger *)outFirst last:(NSInteger *)outLast {
     const GridLayout *grid = [self grid_layout];
-    const long items = grid->itemCount();
+    const int64_t items = grid->itemCount();
     if (grid->groupCount() == 0) {
         NSInteger firstRow = [self rowAtPoint:NSMakePoint(0, NSMinY(rect))];
         NSInteger lastRow = [self rowAtPoint:NSMakePoint(0, NSMaxY(rect))];
@@ -1049,20 +1050,20 @@ constexpr unichar kEscapeCharacter = 0x1B;
         return;
     }
     const double row = grid->metrics().rowHeight;
-    const auto trackRow = [&](double y, long count) {
-        return std::clamp((long)std::floor(y / row), 0L, count - 1);
+    const auto trackRow = [&](double y, int64_t count) {
+        return std::clamp<int64_t>((int64_t)std::floor(y / row), 0, count - 1);
     };
-    long first = items;
-    long last = -1;
+    int64_t first = items;
+    int64_t last = -1;
     const simplaylist::GridGroupRange tiles = grid->groupsBetween(NSMinY(rect), NSMaxY(rect));
     if (!tiles.empty()) {
         first = grid->groupStart(tiles.begin);
         last = grid->groupEnd(tiles.end - 1) - 1;
     }
-    const long open = grid->openGroup();
+    const int64_t open = grid->openGroup();
     if (open >= 0) {
-        const long start = grid->groupStart(open);
-        const long count = grid->groupEnd(open) - start;
+        const int64_t start = grid->groupStart(open);
+        const int64_t count = grid->groupEnd(open) - start;
         const double top = grid->openTracksTop();
         if (count > 0 && NSMaxY(rect) >= top && NSMinY(rect) < top + count * row) {
             first = std::min(first, start + trackRow(NSMinY(rect) - top, count));
@@ -1070,7 +1071,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
         }
     }
     if (last < first) {
-        first = std::clamp(grid->anchorAt(NSMinY(rect)).index, 0L, items - 1);
+        first = std::clamp<int64_t>(grid->anchorAt(NSMinY(rect)).index, 0, items - 1);
         last = first;
     }
     *outFirst = first;
@@ -1088,7 +1089,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     if (NSIsEmptyRect(visible)) return;
     const simplaylist::GridGroupRange tiles = grid->groupsBetween(NSMinY(visible), NSMaxY(visible));
     const CGFloat side = grid->metrics().coverSide;
-    for (long g = tiles.begin; g < tiles.end; g++) {
+    for (int64_t g = tiles.begin; g < tiles.end; g++) {
         if (!grid->isDetected(g)) continue;
         const GridRect cover = grid->coverRect(g);
         visit((NSInteger)g, [self artRectAtX:cover.x y:cover.y points:side]);
@@ -1112,7 +1113,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
 }
 
 - (NSRect)grid_probeTileRect:(NSInteger)group {
-    return rectOf([self grid_layout]->tileRect((long)group));
+    return rectOf([self grid_layout]->tileRect((int64_t)group));
 }
 
 // -grid_prepareArtForDraw's window, from the same inputs: the visible rect, half a screen of overscan, the panel's decode

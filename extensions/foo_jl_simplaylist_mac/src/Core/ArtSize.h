@@ -12,9 +12,14 @@
 
 #pragma once
 
+#include "common/Numbers.h"
+
 #include <algorithm>
-#include <charconv>
 #include <cmath>
+#include <cstdint>
+#include <iterator>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -82,12 +87,9 @@ inline std::string_view artKeyCover(std::string_view key) {
 inline int artKeyPixels(std::string_view key) {
     const size_t mark = key.rfind('#');
     if (mark == std::string_view::npos) return kArtMaxPixels;
-    const char *first = key.data() + mark + 1;
-    const char *last = key.data() + key.size();
-    int pixels = 0;
-    const auto parsed = std::from_chars(first, last, pixels);
-    if (parsed.ec != std::errc() || parsed.ptr != last || pixels <= 0) return kArtMaxPixels;
-    return pixels;
+    const std::optional<int64_t> pixels = jl::num::parseInt(key.substr(mark + 1));
+    if (!pixels || *pixels <= 0 || *pixels > std::numeric_limits<int>::max()) return kArtMaxPixels;
+    return (int)*pixels;
 }
 
 // Keeps a list of the sizes covers have been decoded to, smallest first. Every size in memory is on it,

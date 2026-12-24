@@ -12,6 +12,7 @@
 #include "TestHarness.h"
 #include "../src/Core/ArtRequestQueue.h"
 
+#include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <queue>
@@ -872,7 +873,7 @@ int main() {
                         if (!readsOut.empty()) {
                             const size_t at = below(rng, readsOut.size());
                             const std::string key = readsOut[at];
-                            readsOut.erase(readsOut.begin() + (long)at);
+                            readsOut.erase(readsOut.begin() + (int64_t)at);
                             const bool found = below(rng, 3) == 0;
                             today.readFinished(key, found);
                             slotted.readFinished(key, found);
@@ -882,7 +883,7 @@ int main() {
                         if (!loadsOut.empty()) {
                             const size_t at = below(rng, loadsOut.size());
                             const std::string key = loadsOut[at];
-                            loadsOut.erase(loadsOut.begin() + (long)at);
+                            loadsOut.erase(loadsOut.begin() + (int64_t)at);
                             if (below(rng, 4) == 0) {
                                 today.finishedWithNoImage(key);
                                 slotted.finishedWithNoImage(key);

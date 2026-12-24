@@ -6,7 +6,7 @@
 //  out of decode goes on into derive and the real PlaylistLayoutModel, because a crash on cache
 //  data would come back at every start.
 //
-// TEST_DEPS: src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm src/Core/SimPlaylistSettings.mm
+// TEST_DEPS: src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm src/Core/SimPlaylistSettings.cpp
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/GroupCacheCodec.h"

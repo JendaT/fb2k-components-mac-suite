@@ -5,6 +5,7 @@
 //  Unit tests for the settings snapshot: each field's class, and the defaults.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
+// TEST_DEPS: src/Core/GroupLayout.mm
 
 #import <Foundation/Foundation.h>
 #include "../src/Core/SimPlaylistSettings.h"
@@ -25,7 +26,7 @@ struct FieldRow {
     std::function<void(SimPlaylistSettings &)> flip;
 };
 
-// One row per field. The same check as in SimPlaylistSettings.mm, so that a new field stops
+// One row per field. The same check as in SimPlaylistSettings.cpp, so that a new field stops
 // the tests from compiling here too, next to the table it needs a row in.
 static_assert(sizeof(SimPlaylistSettings) == 200, "A settings field changed: add its row below, then update this");
 

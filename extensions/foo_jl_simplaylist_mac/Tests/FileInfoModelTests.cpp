@@ -251,6 +251,16 @@ int main() {
     CHECK(unixSecondsOfFiletime(116444736000000000ULL + 15ULL * 10000000ULL) == std::optional<int64_t>(15),
           "100 ns ticks to seconds");
     CHECK(utcDateText(0) == "1970-01-01 00:00:00 UTC", "the epoch");
+    CHECK(utcDateText(-1) == "1969-12-31 23:59:59 UTC", "before it");
+    CHECK(utcDateText(951782399) == "2000-02-28 23:59:59 UTC" && utcDateText(951782400) == "2000-02-29 00:00:00 UTC",
+          "a leap day");
+    CHECK(utcDateText(-11644473600LL) == "1601-01-01 00:00:00 UTC", "a FILETIME's first second");
+    CHECK(utcDateText(253402300800LL) == "10000-01-01 00:00:00 UTC", "five digits of a year");
+    CHECK(utcDateText(*unixSecondsOfFiletime(UINT64_MAX)) == "60056-05-28 05:36:10 UTC", "a FILETIME's last");
+    CHECK(utcDateText(-62135596801LL) == "0000-12-31 23:59:59 UTC" && utcDateText(-62167219201LL) == "-001-12-31 23:59:59 UTC",
+          "four characters for a year");
+    CHECK(utcDateText(INT64_MAX) == "9223372036854775807" && utcDateText(INT64_MIN) == "-9223372036854775808",
+          "a year past an int's: the number");
 
     g_context = "sizes";
     CHECK(sizeText(0) == "0 bytes" && sizeText(1) == "1 byte" && sizeText(999) == "999 bytes", "bytes");

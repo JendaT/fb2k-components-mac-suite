@@ -30,6 +30,26 @@ std::string GroupSpec::key() const {
     return key;
 }
 
+GroupSpec groupSpec(const SimPlaylistSettings &settings) {
+    GroupSpec spec;
+    spec.headerPattern = settings.headerPattern;
+    spec.subgroupPattern = settings.subgroupPattern;
+    spec.showFirstSubgroup = settings.showFirstSubgroup;
+    spec.groupPattern = settings.groupPattern;
+    return spec;
+}
+
+DisplayPolicy displayPolicy(const SimPlaylistSettings &settings) {
+    DisplayPolicy policy;
+    policy.hideSingleSubgroup = settings.hideSingleSubgroup;
+    policy.albumArtSize = settings.albumArtSize;
+    policy.rowHeight = settings.rowHeight;
+    policy.headerStyle = settings.headerStyle;
+    policy.inlineSpacingRows = settings.albumPaddingRows();
+    policy.displayStyle = settings.displayStyle;
+    return policy;
+}
+
 double keptGroupDuration(double totalSeconds) {
     if (!(totalSeconds > 0) || !std::isfinite(totalSeconds)) return 0;
     const double tenths = std::floor(totalSeconds * 10) / 10;

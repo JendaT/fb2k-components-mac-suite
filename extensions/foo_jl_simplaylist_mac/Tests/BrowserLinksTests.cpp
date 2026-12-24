@@ -293,23 +293,23 @@ void testPickElement() {
     g_context = "pickElement";
     using BrowserLinks::pickElement;
     constexpr bool kBrowser = true, kPlain = false;
-    const ElementPlace far = element(false, false, false, true);
+    const ElementPlace elsewhere = element(false, false, false, true);
     const ElementPlace embeds = element(true, false, true, true);
     const ElementPlace holds = element(false, true, false, true);
     const ElementPlace seen = element(false, false, true, true);
     const ElementPlace hidden = element(false, false, true, false);
     CHECK(!pickElement({}, kBrowser) && !pickElement({}, kPlain), "no element");
     for (bool panel : {kBrowser, kPlain}) {
-        CHECK_EQ(pickElement({far, hidden, seen, holds, embeds}, panel).value_or(99), 4, "the one embedding the panel");
-        CHECK_EQ(pickElement({far, hidden, seen}, panel).value_or(99), 2, "the one seen in the window");
-        CHECK_EQ(pickElement({far, hidden, hidden}, panel).value_or(99), 1, "the first in the window");
-        CHECK_EQ(pickElement({far, far}, panel).value_or(99), 0, "the first");
-        CHECK_EQ(pickElement({far, holds}, panel).value_or(99), 1, "the holder before any other window's");
-        CHECK_EQ(pickElement({far, seen, seen}, panel).value_or(99), 1, "the first of two seen");
+        CHECK_EQ(pickElement({elsewhere, hidden, seen, holds, embeds}, panel).value_or(99), 4, "the one embedding the panel");
+        CHECK_EQ(pickElement({elsewhere, hidden, seen}, panel).value_or(99), 2, "the one seen in the window");
+        CHECK_EQ(pickElement({elsewhere, hidden, hidden}, panel).value_or(99), 1, "the first in the window");
+        CHECK_EQ(pickElement({elsewhere, elsewhere}, panel).value_or(99), 0, "the first");
+        CHECK_EQ(pickElement({elsewhere, holds}, panel).value_or(99), 1, "the holder before any other window's");
+        CHECK_EQ(pickElement({elsewhere, seen, seen}, panel).value_or(99), 1, "the first of two seen");
     }
-    CHECK_EQ(pickElement({far, seen, holds}, kBrowser).value_or(99), 2, "the Browser's panel: the holder");
-    CHECK_EQ(pickElement({far, holds, seen}, kPlain).value_or(99), 2, "another panel: its own window's, seen");
-    CHECK_EQ(pickElement({far, holds, hidden}, kPlain).value_or(99), 2, "or hidden there");
+    CHECK_EQ(pickElement({elsewhere, seen, holds}, kBrowser).value_or(99), 2, "the Browser's panel: the holder");
+    CHECK_EQ(pickElement({elsewhere, holds, seen}, kPlain).value_or(99), 2, "another panel: its own window's, seen");
+    CHECK_EQ(pickElement({elsewhere, holds, hidden}, kPlain).value_or(99), 2, "or hidden there");
     CHECK_EQ(pickElement({hidden, element(false, true, true, true)}, kPlain).value_or(99), 1,
              "a holder seen in the window is the one seen");
 
@@ -317,7 +317,7 @@ void testPickElement() {
     gone.reachable = false;
     ElementPlace goneHolder = holds;
     goneHolder.reachable = false;
-    CHECK_EQ(pickElement({gone, goneHolder, far}, kBrowser).value_or(99), 2, "an unreachable one is never picked");
+    CHECK_EQ(pickElement({gone, goneHolder, elsewhere}, kBrowser).value_or(99), 2, "an unreachable one is never picked");
     CHECK(!pickElement({gone, goneHolder}, kBrowser), "nor with no other");
     CHECK(!pickElement({gone, goneHolder}, kPlain), "from any panel");
 }

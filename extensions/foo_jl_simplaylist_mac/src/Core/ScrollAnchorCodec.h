@@ -16,19 +16,12 @@
 #pragma once
 
 #include "PlaylistRef.h"
+#include "ScrollAnchor.h"
 
-#include <cstddef>
 #include <optional>
 #include <string>
 
 namespace simplaylist {
-
-// A position in a playlist: a track, and how far the viewport's top is below that track's row.
-// Negative when a header or padding sits above the track, inside the viewport.
-struct ScrollAnchor {
-    size_t index = 0;
-    double offset = 0;
-};
 
 // The offset goes to one decimal, as 1.6.x wrote it, and doesn't depend on the process's locale.
 std::string encodeScrollAnchor(const ScrollAnchor &anchor);

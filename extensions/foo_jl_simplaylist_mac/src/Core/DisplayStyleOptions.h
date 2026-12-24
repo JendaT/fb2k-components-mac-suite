@@ -30,6 +30,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <optional>
 #include <vector>
@@ -39,9 +40,9 @@ namespace simplaylist {
 // One option of the menu. The style's own option is set, the other two are -1.
 struct DisplayStyleChoice {
     DisplayStyle style;
-    long headerStyle;       // List: header_display_style, 0-3
-    long rowsGroupHeaders;  // Rows: rows_group_headers, 1 light, 0 none
-    long gridTileSize;      // Grid: grid_tile_size, 0 small, 1 medium, 2 large
+    int64_t headerStyle;       // List: header_display_style, 0-3
+    int64_t rowsGroupHeaders;  // Rows: rows_group_headers, 1 light, 0 none
+    int64_t gridTileSize;      // Grid: grid_tile_size, 0 small, 1 medium, 2 large
     const char *title;
 };
 
@@ -63,10 +64,10 @@ inline constexpr std::size_t kDisplayStyleChoiceCount = std::size(kDisplayStyleC
 // "Same as Playlists" in the menu of a panel showing a linked playlist or the search view (display-profiles design A.5,
 // answer 4): no row of the table, so its index is the one past the table's last. It sets that kind to follow
 // display_style (Core/KindStyle.h's panelChoiceKeyWrites); a highlight previews the ordinary style (StylePreview.h).
-inline constexpr long kStyleChoiceSameAsPlaylists = (long)kDisplayStyleChoiceCount;
+inline constexpr int64_t kStyleChoiceSameAsPlaylists = (int64_t)kDisplayStyleChoiceCount;
 
 // A section's title, for the style its options set.
-constexpr const char *displayStyleSectionTitle(long style) {
+constexpr const char *displayStyleSectionTitle(int64_t style) {
     switch (style) {
         case kDisplayStyleRows:
             return "Rows (Experimental)";
@@ -116,7 +117,7 @@ enum class RightClickMenu {
 // (empty space with nothing selected, no playlist on screen, or one that isn't the active one): in Rows and Grid the
 // Display Style menu on its own, as they have no column header to right-click, so they stay switchable whatever the
 // panel shows; in List nothing, as before.
-constexpr RightClickMenu rightClickMenu(long displayStyle, bool playlistIsActive, std::size_t tracks) {
+constexpr RightClickMenu rightClickMenu(int64_t displayStyle, bool playlistIsActive, std::size_t tracks) {
     if (playlistIsActive && tracks > 0) return RightClickMenu::Tracks;
     return displayStyle == kDisplayStyleList ? RightClickMenu::None : RightClickMenu::DisplayStyle;
 }
@@ -136,7 +137,7 @@ enum class DisplayStyleKey {
 
 struct DisplayStyleKeyWrite {
     DisplayStyleKey key;
-    long value;
+    int64_t value;
 };
 
 // What choosing it stores: the style, then its option.
@@ -198,7 +199,7 @@ constexpr const DisplayStyleChoice *firstChoiceOf(DisplayStyle style) {
 
 // An option pop-up's item: the item-th choice of its style, in table order. Null for the Style pop-up, whose items are no
 // choices, and for an item outside the options.
-constexpr const DisplayStyleChoice *optionChoice(DisplayStylePrefsControl control, long item) {
+constexpr const DisplayStyleChoice *optionChoice(DisplayStylePrefsControl control, int64_t item) {
     if (control == DisplayStylePrefsControl::Style || item < 0) return nullptr;
     const DisplayStyle style = optionStyle(control);
     for (const DisplayStyleChoice &choice : kDisplayStyleChoices) {
@@ -210,10 +211,10 @@ constexpr const DisplayStyleChoice *optionChoice(DisplayStylePrefsControl contro
 }
 
 // The value of an option pop-up's own option, in a choice or in the settings.
-constexpr long optionValue(DisplayStylePrefsControl control, const DisplayStyleChoice &choice) {
+constexpr int64_t optionValue(DisplayStylePrefsControl control, const DisplayStyleChoice &choice) {
     return control == DisplayStylePrefsControl::RowsGroupHeaders ? choice.rowsGroupHeaders : choice.gridTileSize;
 }
-constexpr long optionValue(DisplayStylePrefsControl control, const SimPlaylistSettings &settings) {
+constexpr int64_t optionValue(DisplayStylePrefsControl control, const SimPlaylistSettings &settings) {
     return control == DisplayStylePrefsControl::RowsGroupHeaders ? settings.rowsGroupHeaders : settings.gridTileSize;
 }
 
@@ -223,14 +224,14 @@ constexpr long optionValue(DisplayStylePrefsControl control, const SimPlaylistSe
 constexpr std::size_t prefsItemCount(DisplayStylePrefsControl control) {
     if (control == DisplayStylePrefsControl::Style) return kDisplayStylePrefsStyleCount;
     std::size_t count = 0;
-    while (display_style_prefs_detail::optionChoice(control, (long)count)) count++;
+    while (display_style_prefs_detail::optionChoice(control, (int64_t)count)) count++;
     return count;
 }
 
 // An item's title; null outside the pop-up's items.
-constexpr const char *prefsItemTitle(DisplayStylePrefsControl control, long item) {
+constexpr const char *prefsItemTitle(DisplayStylePrefsControl control, int64_t item) {
     if (control == DisplayStylePrefsControl::Style) {
-        if (item < 0 || item >= (long)kDisplayStylePrefsStyleCount) return nullptr;
+        if (item < 0 || item >= (int64_t)kDisplayStylePrefsStyleCount) return nullptr;
         return displayStyleSectionTitle(kDisplayStylePrefsStyles[item]);
     }
     const DisplayStyleChoice *choice = display_style_prefs_detail::optionChoice(control, item);
@@ -238,9 +239,9 @@ constexpr const char *prefsItemTitle(DisplayStylePrefsControl control, long item
 }
 
 // What choosing an item stores: one key write, the menu choice's (see above). None outside the pop-up's items.
-constexpr std::optional<DisplayStyleKeyWrite> prefsItemKeyWrite(DisplayStylePrefsControl control, long item) {
+constexpr std::optional<DisplayStyleKeyWrite> prefsItemKeyWrite(DisplayStylePrefsControl control, int64_t item) {
     if (control == DisplayStylePrefsControl::Style) {
-        if (item < 0 || item >= (long)kDisplayStylePrefsStyleCount) return std::nullopt;
+        if (item < 0 || item >= (int64_t)kDisplayStylePrefsStyleCount) return std::nullopt;
         const DisplayStyleChoice *first = display_style_prefs_detail::firstChoiceOf(kDisplayStylePrefsStyles[item]);
         if (!first) return std::nullopt;
         return choiceKeyWrites(*first)[0];
@@ -252,15 +253,15 @@ constexpr std::optional<DisplayStyleKeyWrite> prefsItemKeyWrite(DisplayStylePref
 
 // The item the settings select: the style, or the style's option, whichever style is showing. -1 for a value no item has,
 // which the loader never gives (it accepts the style and clamps the options, DisplayStyle.h).
-constexpr long prefsSelectedItem(DisplayStylePrefsControl control, const SimPlaylistSettings &settings) {
+constexpr int64_t prefsSelectedItem(DisplayStylePrefsControl control, const SimPlaylistSettings &settings) {
     if (control == DisplayStylePrefsControl::Style) {
         for (std::size_t item = 0; item < kDisplayStylePrefsStyleCount; item++) {
-            if (settings.displayStyle == kDisplayStylePrefsStyles[item]) return (long)item;
+            if (settings.displayStyle == kDisplayStylePrefsStyles[item]) return (int64_t)item;
         }
         return -1;
     }
-    const long value = display_style_prefs_detail::optionValue(control, settings);
-    for (long item = 0; const DisplayStyleChoice *choice = display_style_prefs_detail::optionChoice(control, item); item++) {
+    const int64_t value = display_style_prefs_detail::optionValue(control, settings);
+    for (int64_t item = 0; const DisplayStyleChoice *choice = display_style_prefs_detail::optionChoice(control, item); item++) {
         if (display_style_prefs_detail::optionValue(control, *choice) == value) return item;
     }
     return -1;
@@ -271,13 +272,13 @@ constexpr long prefsSelectedItem(DisplayStylePrefsControl control, const SimPlay
 struct StylesInUse {
     unsigned bits = 0;
 
-    constexpr void add(long style) {
+    constexpr void add(int64_t style) {
         if (style >= kDisplayStyleList && style <= kDisplayStyleGrid) bits |= 1u << style;
     }
-    constexpr bool has(long style) const {
+    constexpr bool has(int64_t style) const {
         return style >= kDisplayStyleList && style <= kDisplayStyleGrid && (bits & (1u << style)) != 0;
     }
-    static constexpr StylesInUse only(long style) {
+    static constexpr StylesInUse only(int64_t style) {
         StylesInUse in;
         in.add(style);
         return in;
@@ -292,7 +293,7 @@ constexpr bool prefsControlEnabled(DisplayStylePrefsControl control, StylesInUse
 }
 
 // Whether a pop-up is enabled with this style selected and no other in use.
-constexpr bool prefsControlEnabled(DisplayStylePrefsControl control, long displayStyle) {
+constexpr bool prefsControlEnabled(DisplayStylePrefsControl control, int64_t displayStyle) {
     return prefsControlEnabled(control, StylesInUse::only(displayStyle));
 }
 
@@ -308,7 +309,7 @@ constexpr bool prefsListHeaderSettingsEnabled(StylesInUse styles) {
 }
 
 // The same with this style selected and no other in use.
-constexpr bool prefsListHeaderSettingsEnabled(long displayStyle) {
+constexpr bool prefsListHeaderSettingsEnabled(int64_t displayStyle) {
     return prefsListHeaderSettingsEnabled(StylesInUse::only(displayStyle));
 }
 

@@ -31,7 +31,7 @@
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
-// TEST_DEPS: src/Core/SimPlaylistSettings.mm
+// TEST_DEPS: src/Core/SimPlaylistSettings.cpp
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
 
@@ -343,7 +343,7 @@ HostedView gridView(NSSize visible, const simplaylist::SimPlaylistSettings &s, c
 // What the view should be laying out: a GridLayout of its groups at that width, with its metrics.
 GridLayout expectedGrid(SimPlaylistView *view, double width) {
     simplaylist::GridInputs inputs;
-    auto starts = std::make_shared<std::vector<long>>();
+    auto starts = std::make_shared<std::vector<int64_t>>();
     for (NSNumber *start in view.groupStarts) starts->push_back(start.longValue);
     inputs.itemCount = view.itemCount;
     inputs.groupStarts = starts;

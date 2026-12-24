@@ -46,7 +46,7 @@
 
 #include "DisplayStyle.h"
 #include "DisplayStyleOptions.h"
-#include "ScrollAnchorCodec.h"
+#include "ScrollAnchor.h"
 #include "SimPlaylistSettings.h"
 
 #include <cmath>
@@ -60,26 +60,26 @@ struct StylePin {
     ScrollAnchor anchor;              // as read, in the pin's style: a step into that style applies it exactly
     ScrollAnchor across;              // a step into another style starts from this: the anchor, or for a capture the first
                                       // track at or below the viewport's top
-    long style = kDisplayStyleList;   // the display style it was read in
+    int64_t style = kDisplayStyleList;   // the display style it was read in
     double headerTop = 0;             // the column header's height above the list then, 0 with none shown
 };
 
 // A track where it is on screen, the offset -offsetOfPlaylistIndex:offset: gives: the right-clicked track, or a selected
 // track in view. It keeps its screen y, so a step into another style starts from it as it is.
-inline StylePin pinOfItem(const ScrollAnchor &item, long style, double headerTop) {
+inline StylePin pinOfItem(const ScrollAnchor &item, int64_t style, double headerTop) {
     return StylePin{item, item, style, headerTop};
 }
 
 // The viewport's capture, and the offset the track after it reads as if it were the first in view (none for the last
 // track): into another style from the first track at or below the top (anchorAtOrBelowTop), as the controller's switch
 // has done since Y4.
-inline StylePin pinOfCapture(const ScrollAnchor &captured, std::optional<double> nextOffset, long style, double headerTop) {
+inline StylePin pinOfCapture(const ScrollAnchor &captured, std::optional<double> nextOffset, int64_t style, double headerTop) {
     return StylePin{captured, anchorAtOrBelowTop(captured, nextOffset), style, headerTop};
 }
 
 // What a step to settings of this display style, with this column header height above the list, applies. Into the pin's
 // own style, the pin as read; into another, re-based for the header that went or came (D177).
-inline ScrollAnchor pinnedAnchor(const StylePin &pin, long style, double headerTop) {
+inline ScrollAnchor pinnedAnchor(const StylePin &pin, int64_t style, double headerTop) {
     if (style == pin.style) return pin.anchor;
     return anchorAcrossStyles(pin.across, false, pin.headerTop - headerTop);
 }
@@ -105,10 +105,10 @@ enum class StylePreviewOwner {
 // (shared/UIStyles.h's rowHeight, which Core can't include), and the header row's height follows as the loader computes
 // it. A key left out stays as stored.
 struct PreviewLook {
-    std::optional<long> displayStyle;  // display_style
-    std::optional<long> displaySize;   // display_size, with rowHeight
+    std::optional<int64_t> displayStyle;  // display_style
+    std::optional<int64_t> displaySize;   // display_size, with rowHeight
     double rowHeight = 0;              // displaySize's row height; 0 without it
-    std::optional<long> gridTileSize;  // grid_tile_size
+    std::optional<int64_t> gridTileSize;  // grid_tile_size
 
     bool operator==(const PreviewLook &) const = default;
 };
@@ -220,7 +220,7 @@ public:
     StylePreviewOwner owner() const { return m_owner; }
     // The option shown over the stored settings, -1 for none: the stored settings themselves; kStyleChoiceSameAsPlaylists
     // for "Same as Playlists". Always -1 in the welcome sheet's session.
-    long choice() const { return m_choice; }
+    int64_t choice() const { return m_choice; }
     // The welcome sheet's look shown over the stored settings, none before its first or in the menu's session.
     const std::optional<PreviewLook> &look() const { return m_look; }
     const StylePin &pin() const { return m_pin; }
@@ -247,7 +247,7 @@ public:
     // stored settings in the ordinary style: ordinary is display_style as stored, which the panel's own stored settings
     // don't carry (they hold the kind's style). Without ordinary it previews the stored settings, as -1 does.
     template <class HeaderTop>
-    StylePreviewStep preview(const SimPlaylistSettings &stored, long choice, HeaderTop &&headerTop,
+    StylePreviewStep preview(const SimPlaylistSettings &stored, int64_t choice, HeaderTop &&headerTop,
                              std::optional<DisplayStyle> ordinary = std::nullopt) {
         if (m_active && !m_committed && m_owner == StylePreviewOwner::Menu) take(choice, ordinary);
         return stepTo(overlay(stored), headerTop);
@@ -294,7 +294,7 @@ public:
     // in the welcome sheet's session either, which the choice's SettingsChanged leaves showing its look.
     // "Same as Playlists" commits as preview shows it, with the ordinary style given.
     template <class HeaderTop>
-    std::optional<StylePreviewStep> commit(const SimPlaylistSettings &stored, long choice, HeaderTop &&headerTop,
+    std::optional<StylePreviewStep> commit(const SimPlaylistSettings &stored, int64_t choice, HeaderTop &&headerTop,
                                            std::optional<DisplayStyle> ordinary = std::nullopt) {
         if (!m_active || m_owner != StylePreviewOwner::Menu) return std::nullopt;
         if (!m_committed) take(choice, ordinary);
@@ -366,12 +366,12 @@ public:
     }
 
 private:
-    static long validChoice(long choice) {
-        return choice >= 0 && choice < (long)kDisplayStyleChoiceCount ? choice : -1;
+    static int64_t validChoice(int64_t choice) {
+        return choice >= 0 && choice < (int64_t)kDisplayStyleChoiceCount ? choice : -1;
     }
 
     // The choice shown from now on: a table option, "Same as Playlists" with the ordinary style it shows, or -1.
-    void take(long choice, std::optional<DisplayStyle> ordinary) {
+    void take(int64_t choice, std::optional<DisplayStyle> ordinary) {
         if (choice == kStyleChoiceSameAsPlaylists && ordinary) {
             m_choice = choice;
             m_ordinary = ordinary;
@@ -394,7 +394,7 @@ private:
     bool m_active = false;
     bool m_committed = false;
     StylePreviewOwner m_owner = StylePreviewOwner::Menu;
-    long m_choice = -1;
+    int64_t m_choice = -1;
     std::optional<DisplayStyle> m_ordinary;  // what "Same as Playlists" shows, while it is m_choice
     std::optional<PreviewLook> m_look;
     std::optional<PinPlace> m_landed;  // the welcome sheet's: where its last step left the pin

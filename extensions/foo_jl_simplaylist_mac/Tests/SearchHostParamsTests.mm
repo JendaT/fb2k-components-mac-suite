@@ -9,7 +9,7 @@
 //  parse, and the probe's describe line.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/PanelHostParams.mm src/Core/SimPlaylistSettings.mm
+// TEST_DEPS: src/Core/PanelHostParams.mm src/Core/SimPlaylistSettings.cpp
 
 #import <Foundation/Foundation.h>
 #include "../src/Core/SearchHostParams.h"

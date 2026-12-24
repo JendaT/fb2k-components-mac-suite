@@ -7,7 +7,7 @@
 //  source from searching; Return starts enter-only sources and ends a debounce); generations (stale and finished
 //  deliveries dropped, unique across sources); expire and nextWake; fixed slots, append-only, mixes in Tracks; a flood
 //  (rows past the limit dropped, a page that changes nothing says so, U1-4); the Enter target and its moves;
-//  knownEmpty; every line text; groupDigits; searchOrigin. (The Show cap's tests went with the cap: W18b, D455.)
+//  knownEmpty; every line text; groupDigits. (The Show cap's tests went with the cap: W18b, D455.)
 //  U3-1 P1: rows copied and capped; stale rows until the first page or end, inert, and dropped by a source that won't
 //  search; the layout (sections by declared kinds, headers, placeholders filled in place, the collapse at the end);
 //  slots kept when a later source showed rows; Show all's text; hasSomethingToShow; usable, firstUsable, nextUsable;
@@ -1078,40 +1078,17 @@ void testSourceOrder() {
           "nor does a known name give an unknown GUID its place");
     CHECK(!before({"{A}", "Same"}, {"{B}", "same"}) && !before({"{B}", "same"}, {"{A}", "Same"}),
           "equal names: as enumerated");
-}
 
-void testOrigin() {
-    g_context = "origin";
-    const jl_router::Origin o =
-        searchOrigin("foo_jl_simplaylist", "coltrane", "coltrane", "{B6E66EAA-FCB1-4F35-A213-AA11EF80FA2A}");
-    CHECK_STR(o.source, "foo_jl_simplaylist", "the component file");
-    CHECK_STR(o.kind, "search", "kind");
-    CHECK_STR(o.label, "coltrane", "label");
-    CHECK_STR(o.query, "coltrane", "query");
-    CHECK_STR(o.entity, "{B6E66EAA-FCB1-4F35-A213-AA11EF80FA2A}", "the provider's GUID");
-    CHECK(jl_router::encodeOrigin(o).has_value(), "it encodes");
-
-    const jl_router::Origin album =
-        searchOrigin("foo_jl_simplaylist", "giant", "giant", "{G}", "album", "x|Giant Steps");
-    CHECK_STR(album.entity, "{G}/album/x|Giant Steps", "a container's entity");
-
-    const std::string huge(5000, 'q');
-    const jl_router::Origin big = searchOrigin("foo_jl_simplaylist", "q", huge, "{G}");
-    CHECK(big.query.empty(), "a query that would pass 4 KiB is left out");
-    CHECK_STR(big.label, "q", "the rest kept");
-    CHECK(jl_router::encodeOrigin(big).has_value(), "and it encodes");
+    // Bytes with ASCII letters lowered, so a letter with a mark comes after z, and its case counts.
+    CHECK(before({"{A}", "Zvuk"}, {"{B}", "\xC4\x8C" "as"}), "a name that isn't ASCII comes after z");
+    CHECK(before({"{A}", "\xC4\x8C" "AS"}, {"{B}", "\xC4\x8D" "as"}) && !before({"{A}", "\xC4\x8D" "as"}, {"{B}", "\xC4\x8C" "AS"}),
+          "its capital before its small letter");
+    CHECK(before({"{A}", "Radio"}, {"{B}", "radio hub"}) && before({"{A}", "a_b"}, {"{B}", "AbB"}) &&
+              before({"{A}", ""}, {"{B}", "a"}),
+          "a shorter name first; _ before letters");
 }
 
 }  // namespace
-
-void testSavedRadioKind() {
-    g_context = "savedRadioKind";
-    const std::string tidal(kKnownSources[0]);
-    CHECK(savedRadioKind(tidal + "/radio/tidal://track/1") == "radio:tidal", "TIDAL's radio");
-    CHECK(savedRadioKind(tidal + "/album/tidal://track/1").empty(), "its album is none");
-    CHECK(savedRadioKind(tidal).empty() && savedRadioKind("").empty(), "nor a search, nor nothing");
-    CHECK(savedRadioKind(std::string(kKnownSources[1]) + "/radio/x").empty(), "another source's has no mark");
-}
 
 int main() {
     testDeadlines();
@@ -1142,7 +1119,5 @@ int main() {
     testSyntaxDebounce();
     testLocalOnly();
     testSourceOrder();
-    testSavedRadioKind();
-    testOrigin();
     TEST_MAIN_END();
 }

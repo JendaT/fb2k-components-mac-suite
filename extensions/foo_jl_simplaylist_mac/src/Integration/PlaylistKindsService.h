@@ -12,7 +12,7 @@
 //    has run before any panel exists), so a linked playlist is right from its first draw.
 //  - The key is read again at every playlist switch and on the browsing-changed event (refreshPlaylistKinds), at most
 //    once a main-queue turn, and one hop after the notify (playlistKindsChanged), once however many came. A text equal
-//    to the last read isn't parsed again (Core/KindStyle.h's KindsMap). When the marked playlists change, every panel
+//    to the last read isn't parsed again (Core/KindMarks.h's KindsMap). When the marked playlists change, every panel
 //    hears SimPlaylistSettingsChangedNotification one hop later, never from inside the caller (an open), and re-resolves
 //    its pin (A.4 case a). A0 found that an in-process write notifies a hop later; the reader is correct without it.
 //  - What the Browser holds (S50) decides between the search view and a radio. A panel on it asks again in the flush that
@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../Core/KindMarks.h"
 #include "../Core/KindStyle.h"
 
 #include <cstdint>

@@ -5,8 +5,7 @@
 //  Core/KindStyle.h (display-profiles design A.2-A.4, A.9): the kind of a panel (role:browser, the Browser by the owner
 //  key with Browsing on and off, Now Playing, linked, the role over the mark, no playlist), and which reads each answer
 //  makes; the style pin (jl_style first, the kind's key, -1, a missing key and values out of range); the welcome rule;
-//  the linked set from the kinds key (other families ignored, an unknown detail counted, either case); the reader's map
-//  (first read, same text, another text with the same set, a changed set); and the adopt's settings (the style only, the
+//  and the adopt's settings (the style only, the
 //  look's keys too after a welcome session ended, none when nothing differs). A2b (A.5): what a menu choice stores from a
 //  Main, linked or search view panel, with and without jl_style, "Same as Playlists" among them; the menu's kind line and
 //  check; Preferences' kind pop-ups (items, values, writes) and the styles in use that enable the options (M1); the search
@@ -17,6 +16,8 @@
 #include "../src/Core/KindStyle.h"
 #include "TestHarness.h"
 
+#include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <vector>
@@ -240,44 +241,6 @@ void testStylePin() {
     CHECK(std::string(stylePinFromName(StylePinFrom::Layout)) == "layout", "stylePinFromName");
 }
 
-void testLinkedSet() {
-    g_context = "markedPlaylists";
-    const std::string text = "11111111-2222-3333-4444-555555555555 linked:traktor\n"
-                             "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee linked:somethingnew\n"
-                             "01234567-89AB-CDEF-0123-456789ABCDEF other:thing\n"
-                             "# a comment\n"
-                             "not a line\n";
-    const auto linked = markedPlaylists(text).linked;
-    CHECK_EQ(linked.size(), 2, "two linked marks");
-    CHECK(linked.count(kA) == 1, "linked:traktor");
-    CHECK(linked.count(kB) == 1, "an unknown detail, lower case GUID");
-    CHECK(linked.count(kC) == 0, "another family is ignored");
-    CHECK(markedPlaylists(text).radio.empty(), "no radio among them");
-    CHECK(markedPlaylists("") == MarkedPlaylists{}, "no marks");
-    const auto radios = markedPlaylists("01234567-89AB-CDEF-0123-456789ABCDEF radio:tidal\n");
-    CHECK(radios.radio.count(kC) == 1 && radios.linked.empty(), "radio:tidal (S50)");
-
-    g_context = "KindsMap";
-    KindsMap map;
-    CHECK(!map.read(), "nothing read yet");
-    CHECK(map.take("") == KindsMap::Take::First, "the first read");
-    CHECK(map.read() && map.kindOf(kA) == PlaylistKind::Main, "read, nothing linked");
-    CHECK(map.take("") == KindsMap::Take::Same, "the same text");
-    CHECK(map.take(text) == KindsMap::Take::Changed, "marks came");
-    CHECK(map.kindOf(kA) == PlaylistKind::Linked && map.kindOf(kB) == PlaylistKind::Linked && map.kindOf(kC) == PlaylistKind::Main, "A and B linked");
-    CHECK(map.take(text) == KindsMap::Take::Same, "the same text again");
-    CHECK(map.take(text + "# another comment\n") == KindsMap::Take::Unchanged, "another text, the same set");
-    CHECK(map.take("11111111-2222-3333-4444-555555555555 linked:traktor\n") == KindsMap::Take::Changed, "B unmarked");
-    CHECK(map.kindOf(kB) == PlaylistKind::Main, "B no longer linked");
-    CHECK(map.take("") == KindsMap::Take::Changed, "cleared");
-    CHECK_EQ(map.linkedCount(), 0, "none linked");
-    CHECK(map.take("11111111-2222-3333-4444-555555555555 radio:tidal\n") == KindsMap::Take::Changed, "a radio saved");
-    CHECK(map.kindOf(kA) == PlaylistKind::Radio, "Radio");
-    CHECK(map.take("11111111-2222-3333-4444-555555555555 linked:tidal\n"
-                   "11111111-2222-3333-4444-555555555555 radio:tidal\n") == KindsMap::Take::Changed, "and linked since");
-    CHECK(map.kindOf(kA) == PlaylistKind::Linked, "Linked wins over Radio");
-}
-
 void testAdopt() {
     g_context = "adoptedSettings";
     SimPlaylistSettings current;
@@ -348,7 +311,7 @@ void testMenuWrites() {
     g_context = "menu writes: Main as before";
     for (std::size_t i = 0; i < kDisplayStyleChoiceCount; i++) {
         const std::vector<DisplayStyleKeyWrite> before = panelChoiceKeyWrites(kDisplayStyleChoices[i], std::nullopt);
-        CHECK(writesText(panelChoiceKeyWrites((long)i, std::nullopt, PlaylistKind::Main)) == writesText(before),
+        CHECK(writesText(panelChoiceKeyWrites((int64_t)i, std::nullopt, PlaylistKind::Main)) == writesText(before),
               kDisplayStyleChoices[i].title);
     }
     CHECK(writesText(panelChoiceKeyWrites(7, std::nullopt, PlaylistKind::Main)) == "display_style=2,grid_tile_size=1",
@@ -366,7 +329,7 @@ void testMenuWrites() {
           "Inline on a linked panel");
     for (std::size_t i = 0; i < kDisplayStyleChoiceCount; i++) {
         for (PlaylistKind kind : {PlaylistKind::Linked, PlaylistKind::Search, PlaylistKind::Radio}) {
-            const std::vector<DisplayStyleKeyWrite> writes = panelChoiceKeyWrites((long)i, std::nullopt, kind);
+            const std::vector<DisplayStyleKeyWrite> writes = panelChoiceKeyWrites((int64_t)i, std::nullopt, kind);
             bool noMain = writes.size() == 2;
             for (const DisplayStyleKeyWrite &write : writes) noMain = noMain && write.key != DisplayStyleKey::DisplayStyle;
             CHECK(noMain, "two writes, never display_style");
@@ -390,7 +353,7 @@ void testMenuWrites() {
     g_context = "menu writes: jl_style as before";
     for (PlaylistKind kind : {PlaylistKind::Main, PlaylistKind::Linked, PlaylistKind::Search, PlaylistKind::Radio}) {
         for (std::size_t i = 0; i < kDisplayStyleChoiceCount; i++) {
-            CHECK(writesText(panelChoiceKeyWrites((long)i, kDisplayStyleGrid, kind)) ==
+            CHECK(writesText(panelChoiceKeyWrites((int64_t)i, kDisplayStyleGrid, kind)) ==
                       writesText(panelChoiceKeyWrites(kDisplayStyleChoices[i], kDisplayStyleGrid)),
                   kDisplayStyleChoices[i].title);
         }
@@ -399,7 +362,7 @@ void testMenuWrites() {
           "a jl_style Grid linked panel: the option alone");
 
     g_context = "menu writes: out of range";
-    for (long choice : {-1L, kStyleChoiceSameAsPlaylists + 1, 99L}) {
+    for (int64_t choice : std::initializer_list<int64_t>{-1, kStyleChoiceSameAsPlaylists + 1, 99}) {
         CHECK(panelChoiceKeyWrites(choice, std::nullopt, PlaylistKind::Linked).empty(), "nothing");
     }
 
@@ -425,7 +388,7 @@ void testPrefsAndStrip() {
     // The Style pop-up's titles after Same as Playlists, so the three pop-ups name the styles alike.
     const char *const titles[] = {"Same as Playlists", "List (Classic SimPlaylist)", "Rows (Experimental)",
                                   "Grid (Prototype)"};
-    for (long item = 0; item < 4; item++) {
+    for (int64_t item = 0; item < 4; item++) {
         CHECK(kindPopupItemTitle(item) && std::string(kindPopupItemTitle(item)) == titles[item], titles[item]);
         CHECK(kindPopupItemValue(item) == std::optional<int64_t>(item - 1), "item i stores i - 1");
         CHECK_EQ(kindPopupItemOf(item - 1), item, "and shows it");
@@ -463,7 +426,7 @@ void testPrefsAndStrip() {
         none.add(5);
         none.add(-1);
         CHECK_EQ(none.bits, 0u, "a value that is no style adds nothing");
-        for (long style : {0L, 1L, 2L}) {
+        for (int64_t style : std::initializer_list<int64_t>{0, 1, 2}) {
             for (DisplayStylePrefsControl control :
                  {DisplayStylePrefsControl::Style, DisplayStylePrefsControl::RowsGroupHeaders,
                   DisplayStylePrefsControl::GridTileSize}) {
@@ -474,8 +437,8 @@ void testPrefsAndStrip() {
     }
 
     g_context = "the search strip's icons (H6)";
-    CHECK_EQ(kindShownStyle(-1, kDisplayStyleGrid), (long)kDisplayStyleGrid, "Same as: Main's lit");
-    CHECK_EQ(kindShownStyle(1, kDisplayStyleGrid), (long)kDisplayStyleRows, "its own");
+    CHECK_EQ(kindShownStyle(-1, kDisplayStyleGrid), (int64_t)kDisplayStyleGrid, "Same as: Main's lit");
+    CHECK_EQ(kindShownStyle(1, kDisplayStyleGrid), (int64_t)kDisplayStyleRows, "its own");
     {
         const auto write = searchStripKeyWrite(PlaylistKind::Search, kDisplayStyleRows, -1, kDisplayStyleList);
         CHECK(write && write->key == DisplayStyleKey::SearchDisplayStyle && write->value == 1, "Rows over Same as (List)");
@@ -510,25 +473,9 @@ void testWelcomeRules() {
 
 }  // namespace
 
-// The mark a saved radio gets (S50).
-void testRadioMark() {
-    g_context = "withRadioMark";
-    const std::string a = kA.toString() + " radio:tidal\n";
-    CHECK(withRadioMark("", kA, "radio:tidal") == a, "the first one");
-    const std::string linked = kB.toString() + " linked:tidal\n";
-    const std::string both = withRadioMark(linked, kA, "radio:tidal");
-    CHECK(markedPlaylists(both).linked.count(kB) == 1 && markedPlaylists(both).radio.count(kA) == 1, "plorg's kept");
-    const std::string two = withRadioMark(both, kC, "radio:tidal");
-    CHECK(markedPlaylists(two).radio.size() == 2 && markedPlaylists(two).linked.size() == 1, "an earlier radio's too");
-    CHECK(withRadioMark(two, kC, "radio:tidal") == two, "marked already: the same text, so nothing to write");
-    CHECK(withRadioMark(a, kC, "linked:tidal") == a, "no other family's");
-}
-
 int main() {
     testKindOfPanel();
     testStylePin();
-    testLinkedSet();
-    testRadioMark();
     testAdopt();
     testMenuWrites();
     testPrefsAndStrip();

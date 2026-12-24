@@ -147,9 +147,9 @@ struct WelcomeStored {
 // What the controls show: the style, and the two sizes. The size pop-up shows one of the two, by the style
 // (welcomeSizeControl); the sheet keeps both.
 struct WelcomeValues {
-    long style = kDisplayStyleList;
-    long rowSize = simplaylist_config::kDefaultDisplaySize;
-    long tileSize = simplaylist_config::kDefaultGridTileSize;
+    int64_t style = kDisplayStyleList;
+    int64_t rowSize = simplaylist_config::kDefaultDisplaySize;
+    int64_t tileSize = simplaylist_config::kDefaultGridTileSize;
 
     bool operator==(const WelcomeValues &) const = default;
 };
@@ -157,8 +157,8 @@ struct WelcomeValues {
 // display_size as the panels draw it: 0 Compact, 1 Normal, 2 Large, and Normal for anything else (shared/UIStyles.h's
 // rowHeight and DisplayStyle.h's rowsTrackHeight fall back to Normal). Preferences' Row Size pop-up clamps instead; the
 // sheet shows what is drawn.
-constexpr long welcomeRowSize(int64_t stored) {
-    return stored >= 0 && stored <= 2 ? (long)stored : 1;
+constexpr int64_t welcomeRowSize(int64_t stored) {
+    return stored >= 0 && stored <= 2 ? (int64_t)stored : 1;
 }
 
 // The controls' values for the snapshot: the style and tile size as the loader reads them (DisplayStyle.h); the row size as
@@ -202,7 +202,7 @@ struct WelcomeSizeControl {
 };
 
 // Tile size in Grid, with Preferences' Grid pop-up titles; Row size otherwise, with Preferences' Row Size titles.
-constexpr WelcomeSizeControl welcomeSizeControl(long style) {
+constexpr WelcomeSizeControl welcomeSizeControl(int64_t style) {
     if (acceptedDisplayStyle(style) == kDisplayStyleGrid) {
         return {"Tile size:",
                 {prefsItemTitle(DisplayStylePrefsControl::GridTileSize, 0),
@@ -214,7 +214,7 @@ constexpr WelcomeSizeControl welcomeSizeControl(long style) {
 }
 
 // The value the size pop-up shows for these values: the tile size in Grid, the row size otherwise.
-constexpr long welcomeSizeValue(const WelcomeValues &values) {
+constexpr int64_t welcomeSizeValue(const WelcomeValues &values) {
     return welcomeSizeControl(values.style).key == WelcomeKey::GridTileSize ? values.tileSize : values.rowSize;
 }
 
@@ -254,7 +254,7 @@ inline WelcomeWritePlan welcomeWrites(WelcomeOutcome outcome, const WelcomeValue
             for (std::size_t item = 0; item < kDisplayStylePrefsStyleCount; item++) {
                 if (kDisplayStylePrefsStyles[item] != picked.style) continue;
                 const std::optional<DisplayStyleKeyWrite> write =
-                    prefsItemKeyWrite(DisplayStylePrefsControl::Style, (long)item);
+                    prefsItemKeyWrite(DisplayStylePrefsControl::Style, (int64_t)item);
                 if (!write) continue;
                 plan.writes.push_back({WelcomeKey::DisplayStyle, write->value});
                 plan.postSettingsChanged = true;
@@ -262,8 +262,8 @@ inline WelcomeWritePlan welcomeWrites(WelcomeOutcome outcome, const WelcomeValue
         }
         // The chosen style's size key, against the snapshot's value of that same key.
         const bool tiles = welcomeSizeControl(picked.style).key == WelcomeKey::GridTileSize;
-        const long before = tiles ? shown.tileSize : shown.rowSize;
-        const long after = tiles ? picked.tileSize : picked.rowSize;
+        const int64_t before = tiles ? shown.tileSize : shown.rowSize;
+        const int64_t after = tiles ? picked.tileSize : picked.rowSize;
         if (after != before) {
             plan.writes.push_back({tiles ? WelcomeKey::GridTileSize : WelcomeKey::DisplaySize, after});
             plan.postSettingsChanged = true;
@@ -287,14 +287,14 @@ PreviewLook welcomePreviewLook(const WelcomeValues &chosen, const WelcomeStored 
     for (const WelcomeWrite &write : welcomeWrites(WelcomeOutcome::Done, chosen, stored, kWelcomeSheetVersion).writes) {
         switch (write.key) {
             case WelcomeKey::DisplayStyle:
-                look.displayStyle = (long)write.value;
+                look.displayStyle = (int64_t)write.value;
                 break;
             case WelcomeKey::DisplaySize:
-                look.displaySize = (long)write.value;
-                look.rowHeight = (double)rowHeightOf((long)write.value);
+                look.displaySize = (int64_t)write.value;
+                look.rowHeight = (double)rowHeightOf((int64_t)write.value);
                 break;
             case WelcomeKey::GridTileSize:
-                look.gridTileSize = (long)write.value;
+                look.gridTileSize = (int64_t)write.value;
                 break;
             case WelcomeKey::WelcomeSeen:
                 break;

@@ -185,6 +185,9 @@ int main() {
         CHECK_EQ(artKeyPixels("a#-5"), 512, "negative");
         CHECK_EQ(artKeyPixels("a#0"), 512, "zero");
         CHECK_EQ(artKeyPixels("a#99999999999999"), 512, "too long to be a size");
+        CHECK_EQ(artKeyPixels("a#2147483648"), 512, "past an int");
+        CHECK_EQ(artKeyPixels("a#2147483647"), 2147483647, "an int's last");
+        CHECK_EQ(artKeyPixels("a#+5"), 512, "a plus sign");
     }
     {
         g_context = "the sizes in use";

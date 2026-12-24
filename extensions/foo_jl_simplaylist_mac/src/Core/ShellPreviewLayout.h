@@ -30,7 +30,7 @@
 #pragma once
 
 #include "PrefsText.h"
-#include "ShellTrial.h"
+#include "ShellElements.h"
 
 #include <algorithm>
 #include <cmath>
@@ -230,11 +230,11 @@ inline Layout shellPreviewLayout(double width, double height) {
     // The controls: previous, play and next as circles at the slot's leading end, play the largest.
     {
         const double h = l.controls.height;
-        const double small = h * 0.42, large = h * 0.56, step = h * 0.7;
+        const double side = h * 0.42, middle = h * 0.56, step = h * 0.7;
         const double cy = l.controls.midY();
         double cx = l.controls.x + h * 0.35;
         for (int i = 0; i < 3; i++, cx += step) {
-            const double d = i == 1 ? large : small;
+            const double d = i == 1 ? middle : side;
             l.transport[i] = rect(cx - d / 2, cy - d / 2, d, d);
         }
     }

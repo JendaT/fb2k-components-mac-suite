@@ -12,6 +12,7 @@
 
 #include "ConfigDefaults.h"
 
+#include <cstdint>
 #include <string>
 
 namespace simplaylist {
@@ -25,7 +26,7 @@ enum SettingsClass : unsigned {
 
 // Height of the heading itself. Inline uses the track height. The view adds
 // the optional top inset independently of Group Header Spacing.
-constexpr double groupHeaderHeight(double rowHeight, long headerStyle, long spacing) {
+constexpr double groupHeaderHeight(double rowHeight, int64_t headerStyle, int64_t spacing) {
     if (headerStyle == 2) return rowHeight;
     if (spacing == 0) return rowHeight;
     if (spacing == 2) return rowHeight + 12;
@@ -38,11 +39,11 @@ constexpr double groupColumnWidthFittingArt(double width, double albumArtSize) {
 }
 
 // link_click as stored, for the view and the Preferences pop-up's item: 1 edits the tag, anything else opens the link.
-constexpr long acceptedLinkClick(int64_t stored) {
+constexpr int64_t acceptedLinkClick(int64_t stored) {
     return stored == 1 ? 1 : 0;
 }
 
-// Field order is for the sizeof check in SimPlaylistSettings.mm and its test, 200 bytes since
+// Field order is for the sizeof check in SimPlaylistSettings.cpp and its test, 200 bytes since
 // linkClick (192 since album colors, 184 since the group pattern, 160 before it): the bools come last. With 8 of them
 // one more couldn't hide in padding; the ninth, albumColors, took the struct to 192 and left 7
 // bytes of padding after it. So a tenth bool would leave the size as it is and pass the check:
@@ -64,25 +65,25 @@ struct SimPlaylistSettings {
     double headerHeight = groupHeaderHeight(simplaylist_config::kDefaultRowHeight,
                                             simplaylist_config::kDefaultHeaderDisplayStyle,
                                             simplaylist_config::kDefaultGroupHeaderSpacing);
-    long headerStyle = simplaylist_config::kDefaultHeaderDisplayStyle;
-    long inlineSpacing = simplaylist_config::kDefaultInlineAlbumSpacing;
+    int64_t headerStyle = simplaylist_config::kDefaultHeaderDisplayStyle;
+    int64_t inlineSpacing = simplaylist_config::kDefaultInlineAlbumSpacing;
     // Inset reuses the final spacing row for a short, non-selectable bottom margin.
     bool usesAlbumInset() const { return inlineSpacing == simplaylist_config::kInlineSpacingInset; }
-    long albumPaddingRows() const { return inlineSpacing == simplaylist_config::kInlineSpacingInset ? 1 : inlineSpacing; }
+    int64_t albumPaddingRows() const { return inlineSpacing == simplaylist_config::kInlineSpacingInset ? 1 : inlineSpacing; }
     // DisplayStyle.h. kLayout whether or not their style is showing, and never in groupSpec(): a switch derives again and
     // never detects. The loader accepts the style and clamps the two options.
-    long displayStyle = simplaylist_config::kDefaultDisplayStyle;
-    long rowsGroupHeaders = simplaylist_config::kDefaultRowsGroupHeaders;
-    long gridTileSize = simplaylist_config::kDefaultGridTileSize;
+    int64_t displayStyle = simplaylist_config::kDefaultDisplayStyle;
+    int64_t rowsGroupHeaders = simplaylist_config::kDefaultRowsGroupHeaders;
+    int64_t gridTileSize = simplaylist_config::kDefaultGridTileSize;
 
     // kAppearance
-    long queueStyle = simplaylist_config::kDefaultQueueDisplayStyle;
-    long displaySize = simplaylist_config::kDefaultDisplaySize;
-    long groupHeaderSpacing = simplaylist_config::kDefaultGroupHeaderSpacing;
-    long headerBarSize = simplaylist_config::kDefaultColumnHeaderSize;
-    long accentMode = simplaylist_config::kDefaultHeaderAccentColor;
+    int64_t queueStyle = simplaylist_config::kDefaultQueueDisplayStyle;
+    int64_t displaySize = simplaylist_config::kDefaultDisplaySize;
+    int64_t groupHeaderSpacing = simplaylist_config::kDefaultGroupHeaderSpacing;
+    int64_t headerBarSize = simplaylist_config::kDefaultColumnHeaderSize;
+    int64_t accentMode = simplaylist_config::kDefaultHeaderAccentColor;
     // acceptedLinkClick's. Nothing to redraw, but the view holds it.
-    long linkClick = simplaylist_config::kDefaultLinkClick;
+    int64_t linkClick = simplaylist_config::kDefaultLinkClick;
 
     // Classes as marked.
     bool showFirstSubgroup = simplaylist_config::kDefaultShowFirstSubgroupHeader;  // kGrouping
@@ -98,11 +99,5 @@ struct SimPlaylistSettings {
 
 // The classes of the fields that differ, 0 if none does.
 unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b);
-
-// The parts GroupLayout.h works from. Include that to use these.
-struct GroupSpec;
-struct DisplayPolicy;
-GroupSpec groupSpec(const SimPlaylistSettings &settings);
-DisplayPolicy displayPolicy(const SimPlaylistSettings &settings);
 
 }  // namespace simplaylist

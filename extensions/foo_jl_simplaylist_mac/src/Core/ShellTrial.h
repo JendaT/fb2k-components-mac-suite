@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include "ShellElements.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -140,17 +142,6 @@ inline std::optional<ShellTrialRecord> decodeShellTrialRecord(const std::string 
     record.switchedAt = (int64_t)*when;
     return record;
 }
-
-// The suite's panels JL Shell's default layout uses, besides SimPlaylist: each true when its element resolves. The line
-// no longer names them (D347); the sandbox's shell_trial still reports them (its elements= field).
-struct ShellElements {
-    bool albumArt = false;          // albumart_ext, a page
-    bool spectrum = false;          // the visualisation pane
-    bool plorg = false;             // the sidebar
-    bool biography = false;         // the inspector
-    bool playbackControls = false;  // the controls
-    bool waveformSeekbar = false;   // the seekbar
-};
 
 // D347 (supersedes P9-D18): `jl_shell` alone, whatever resolves. The shell picks its layout and panels from its own
 // Preferences page and leaves out what isn't installed; its frame meter is off unless the line says meter=1. ASCII, one

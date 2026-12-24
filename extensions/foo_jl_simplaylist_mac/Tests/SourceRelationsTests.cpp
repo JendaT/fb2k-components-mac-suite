@@ -3,11 +3,10 @@
 //  foo_simplaylist_mac
 //
 //  src/Core/SourceRelations.h (unified-search design S50): a track's location as an origin's entity holds it, the entity
-//  taken apart, which one is a radio's, and the words. An origin with the longest seed still encodes and reads back.
+//  taken apart, which one is a radio's, and the words.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
-#include "../src/Core/SearchSession.h"
 #include "../src/Core/SourceRelations.h"
 #include "TestHarness.h"
 
@@ -68,17 +67,6 @@ void testEntity() {
     CHECK(!isRadioEntity(""), "an origin with no entity");
 }
 
-void testOrigin() {
-    g_context = "origin";
-    const std::string seed = relationSeed("file:///" + std::string(5000, '"'));  // every byte escaped
-    const jl_router::Origin origin = SearchSession::searchOrigin(
-        "foo_jl_simplaylist", std::string(200, 'l'), std::string(3000, 'q'), kGuid, relationKind(Relation::Radio), seed);
-    const auto text = jl_router::encodeOrigin(origin);
-    CHECK((bool)text, "the longest seed, a label and a long query still make an origin");
-    CHECK(origin.query.empty(), "without the query, which is what gives way");
-    CHECK(isRadioEntity(origin.entity), "and the entity is a radio's");
-}
-
 void testWords() {
     g_context = "words";
     CHECK_STR(radioTitle("TIDAL"), "TIDAL Track Radio", "the menu's");
@@ -95,7 +83,6 @@ void testWords() {
 int main() {
     testSeed();
     testEntity();
-    testOrigin();
     testWords();
     TEST_MAIN_END();
 }

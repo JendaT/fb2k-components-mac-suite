@@ -10,7 +10,9 @@
 #include "TestHarness.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 
 using namespace simplaylist;
 
@@ -19,14 +21,14 @@ int main() {
     const double artSizes[] = {40.0, 64.0, 80.0, 100.0, 150.0, 200.0, 300.0};
 
     g_context = "spacing follows both the tracks and the cover with its caption";
-    for (long style : {0L, 1L, 3L}) {
+    for (int64_t style : std::initializer_list<int64_t>{0, 1, 3}) {
         for (double rh : rowHeights) {
             for (double art : artSizes) {
-                for (long tracks = 0; tracks <= 20; tracks++) {
-                    for (long subs = 0; subs <= 2; subs++) {
-                        for (long spacing = 0; spacing <= 2; spacing++) {
-                            const long padding = paddingRowsForGroup(tracks, subs, art, rh, style, spacing);
-                            const long cover = (long)std::ceil((art + 12) / rh) + (style == 3 ? 1 : 0);
+                for (int64_t tracks = 0; tracks <= 20; tracks++) {
+                    for (int64_t subs = 0; subs <= 2; subs++) {
+                        for (int64_t spacing = 0; spacing <= 2; spacing++) {
+                            const int64_t padding = paddingRowsForGroup(tracks, subs, art, rh, style, spacing);
+                            const int64_t cover = (int64_t)std::ceil((art + 12) / rh) + (style == 3 ? 1 : 0);
                             CHECK_EQ(tracks + subs + padding - std::max(tracks + subs, cover), spacing,
                                      "only empty rows count toward album spacing");
                         }
@@ -40,7 +42,7 @@ int main() {
     g_context = "inline art geometry";
     for (double rh : rowHeights) {
         for (double art : artSizes) {
-            const long rows = inlineArtRows(art, rh);
+            const int64_t rows = inlineArtRows(art, rh);
             CHECK(rows >= 1, "at least one row");
             CHECK_FLOAT_EQ(inlineArtSize(art, rh) + 2 * kInlineArtInset, rows * rh, "art plus insets fills its rows");
             CHECK(std::fabs(inlineArtSize(art, rh) - art) <= rh / 2 + 0.001, "within half a row of the setting");
@@ -54,12 +56,12 @@ int main() {
     g_context = "inline consistent gap";
     for (double rh : rowHeights) {
         for (double art : artSizes) {
-            for (long tracks = 0; tracks <= 30; tracks++) {
-                for (long subs = 0; subs <= 3; subs++) {
-                    for (long spacing = 0; spacing <= 2; spacing++) {
-                        const long contentRows = 1 + subs + tracks;
-                        const long groupRows = contentRows + paddingRowsForGroup(tracks, subs, art, rh, 2, spacing);
-                        const long occupied = std::max(contentRows, inlineArtRows(art, rh));
+            for (int64_t tracks = 0; tracks <= 30; tracks++) {
+                for (int64_t subs = 0; subs <= 3; subs++) {
+                    for (int64_t spacing = 0; spacing <= 2; spacing++) {
+                        const int64_t contentRows = 1 + subs + tracks;
+                        const int64_t groupRows = contentRows + paddingRowsForGroup(tracks, subs, art, rh, 2, spacing);
+                        const int64_t occupied = std::max(contentRows, inlineArtRows(art, rh));
                         CHECK_EQ(groupRows - occupied, spacing, "gap equals spacing");
                     }
                 }

@@ -125,6 +125,9 @@ void testCustomAndProvider() {
     CHECK_STR(sortedBy(custom("%list_index%. %title%")), "-", "%list_index% in it: not sortable");
     CHECK_STR(sortedBy(custom("%title% of %LIST_TOTAL%")), "-", "%list_total% in it, in any case: not sortable");
     CHECK_STR(sortedBy(custom("   ")), "-", "blank: not sortable");
+    CHECK_STR(sortedBy(custom(" \t\n\v\f\r")), "-", "every ASCII space is blank");
+    CHECK_STR(sortedBy(custom("\xC2\xA0")), "\xC2\xA0", "a no-break space isn't");
+    CHECK_STR(sortedBy(custom("%LIST_Index%")), "-", "the track's place, in any case");
     CHECK_STR(sortedBy(custom("%album% %title%")), "%album% %title%", "anything else as shown");
 
     g_context = "provider";

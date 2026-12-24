@@ -49,13 +49,13 @@ struct GridViewState {
     std::optional<GridLayout> layout;
     uint64_t builtGeneration = 0;
     double builtWidth = 0;
-    long builtTileSize = 0;
-    long builtDisplaySize = 0;
+    int64_t builtTileSize = 0;
+    int64_t builtDisplaySize = 0;
     double builtRowHeight = 0;
-    long builtOpenStart = -1;
+    int64_t builtOpenStart = -1;
     // The group starts as GridLayout takes them, copied from the layout model once per layout generation: a build for a
     // width or the open group copies nothing.
-    std::shared_ptr<const std::vector<long>> starts;
+    std::shared_ptr<const std::vector<int64_t>> starts;
     uint64_t startsGeneration = 0;
     // The open group, by its first track; -1 for none (Y11, section 2.4). A plain click on a tile or Cmd+Down opens one,
     // a click on its tile again, Cmd+Up or Escape closes it. Kept in any style, so a switch to List or Rows and back
@@ -64,13 +64,13 @@ struct GridViewState {
     // tracks in or takes them out before it, leaves another group's first track, or none, at openStart: that closes it,
     // and never opens the group that's there now. A correction changes no track, so it keeps it while a group starts
     // there.
-    long openStart = -1;
+    int64_t openStart = -1;
     // The delegate's track at openStart when it opened (-trackAtPlaylistIndex:), nil for none or if the delegate gave
     // none, which the next push then closes. One of the host's handles: let go of at quit (-dropPress) and on a switch.
     id openTrack = nil;
     // A plain single click's press on a tile, by its group's first track, -1 for none: the mouse coming up with no drag
     // opens or closes that group. Dropped with List's press (the same index), and on a playlist switch.
-    long pressedTileStart = -1;
+    int64_t pressedTileStart = -1;
     // That press found its group all selected with more selected besides, and kept the selection, so a drag carries all
     // of it: the mouse coming up with no drag selects the group alone (List's rule for a track in a multi-selection).
     // Read only while pressedTileStart is 0 or more; set and cleared by the press and the mouse coming up.
@@ -79,7 +79,7 @@ struct GridViewState {
     // that tile wherever the open moved it, so it plays the group the first press was on (D167), and opens it again if
     // the first click closed it. Dropped on a playlist switch and whenever the tracks may have changed, as an index alone
     // may name another group then.
-    long toggledTileStart = -1;
+    int64_t toggledTileStart = -1;
     // Whether a focus at the open group's first track is on its tile (true) or on its first row (false). A focus
     // anywhere else needs no flag: in a closed group it's on the tile, at another track of the open group on its row.
     bool focusOnTile = true;
@@ -93,11 +93,11 @@ struct GridViewState {
     // lets go of its track, one of the host's handles, which mustn't outlive on_quit.
     struct Hint {
         bool valid = false;
-        long index = -1;
+        int64_t index = -1;
         double offset = 0;
         double top = 0;
         double width = 0;
-        long openGroup = -1;
+        int64_t openGroup = -1;
         double itemTop = 0;
         id track = nil;  // the delegate's track at index when taken (-trackAtPlaylistIndex:), nil for none
     } hint;
@@ -107,7 +107,7 @@ struct GridViewState {
     bool clipAnchored = false;
     bool clipFromHint = false;
     GridAnchor clipAnchor;
-    long clipColumns = 0;
+    int64_t clipColumns = 0;
     // The drop caret (Y12, D181) as -grid_dropRowForInfo: last placed it, the rect the draw fills while the view's
     // dropTargetRow is 0 or more: a line between tiles, or a bar between rows. A row alone doesn't say where the caret is
     // (before a row's first tile and after the row above's last are one insertion row), so the draw and the redraws go by
@@ -155,7 +155,7 @@ struct GroupCovers {
 // a style can draw. Change only through -applySettings:.
 @property (nonatomic, assign) simplaylist::DisplayStyle displayStyle;
 // grid_tile_size, 0 small to 2 large. Grid's alone, and taken whatever the style.
-@property (nonatomic, assign) long gridTileSize;
+@property (nonatomic, assign) int64_t gridTileSize;
 // Rows' text by playlist index, as the data source's -playlistView:rowsTextForIndex: gives it: filled lazily by the
 // Rows draw, never by List's. An NSCache with the column values' count limit (1000, made in commonInit), so it may drop
 // a row at any time; -clearFormattedValuesCache empties it with the column values.

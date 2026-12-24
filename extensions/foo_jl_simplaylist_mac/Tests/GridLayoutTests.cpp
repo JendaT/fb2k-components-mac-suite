@@ -19,6 +19,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,7 +32,7 @@ constexpr double kHeaderLine = 17;  // a header line at the normal display size
 constexpr double kRow = 22;         // List's row at the normal display size
 
 // What the view will pass: DisplayStyle.h's Grid constants for a tile size.
-GridMetrics metricsFor(long tileSize, double rowHeight = kRow) {
+GridMetrics metricsFor(int64_t tileSize, double rowHeight = kRow) {
     GridMetrics m;
     m.coverSide = gridCoverSide(tileSize);
     m.captionHeight = gridCaptionHeight(kHeaderLine);
@@ -44,12 +45,12 @@ GridMetrics metricsFor(long tileSize, double rowHeight = kRow) {
     return m;
 }
 
-GridInputs inputsFor(long itemCount, std::shared_ptr<const std::vector<long>> starts, double width,
-                     const GridMetrics &metrics, long open = -1, long detectedBegin = 0, long detectedEnd = -1) {
+GridInputs inputsFor(int64_t itemCount, std::shared_ptr<const std::vector<int64_t>> starts, double width,
+                     const GridMetrics &metrics, int64_t open = -1, int64_t detectedBegin = 0, int64_t detectedEnd = -1) {
     GridInputs in;
     in.itemCount = itemCount;
     in.detectedBegin = detectedBegin;
-    in.detectedEnd = detectedEnd < 0 ? (starts ? (long)starts->size() : 0) : detectedEnd;
+    in.detectedEnd = detectedEnd < 0 ? (starts ? (int64_t)starts->size() : 0) : detectedEnd;
     in.groupStarts = std::move(starts);
     in.contentWidth = width;
     in.metrics = metrics;
@@ -57,16 +58,16 @@ GridInputs inputsFor(long itemCount, std::shared_ptr<const std::vector<long>> st
     return in;
 }
 
-GridLayout grid(long itemCount, std::vector<long> starts, double width, const GridMetrics &metrics, long open = -1,
-                long detectedBegin = 0, long detectedEnd = -1) {
-    return GridLayout(inputsFor(itemCount, std::make_shared<const std::vector<long>>(std::move(starts)), width, metrics,
+GridLayout grid(int64_t itemCount, std::vector<int64_t> starts, double width, const GridMetrics &metrics, int64_t open = -1,
+                int64_t detectedBegin = 0, int64_t detectedEnd = -1) {
+    return GridLayout(inputsFor(itemCount, std::make_shared<const std::vector<int64_t>>(std::move(starts)), width, metrics,
                                 open, detectedBegin, detectedEnd));
 }
 
 // Ten groups of 60 tracks. At 720 points and medium tiles: 4 columns at the minimum gap, rows [0..3], [4..7], [8, 9].
 // Group 6 is 30..40, 11 tracks, in row 1, column 2.
-const std::vector<long> kStarts = {0, 5, 12, 13, 20, 28, 30, 41, 47, 50};
-constexpr long kItems = 60;
+const std::vector<int64_t> kStarts = {0, 5, 12, 13, 20, 28, 30, 41, 47, 50};
+constexpr int64_t kItems = 60;
 constexpr double kWidth = 720;
 // Medium: a tile row is 16 + 160 + 6 + 38 = 220. Group 6's block: 32 + 11 x 22 + 12 = 286.
 constexpr double kTileRow = 220;
@@ -83,33 +84,33 @@ void checkRectAt(const GridRect &got, double x, double y, double w, double h, co
 }
 #define CHECK_RECT(got, x, y, w, h, what) checkRectAt(got, x, y, w, h, what, __FILE__, __LINE__)
 
-void checkHitAt(const GridHit &got, GridHit::Kind kind, long group, long index, const char *what, const char *file,
+void checkHitAt(const GridHit &got, GridHit::Kind kind, int64_t group, int64_t index, const char *what, const char *file,
                 int line) {
     g_checks++;
     if (got.kind != kind || got.group != group || got.index != index) {
-        FAIL_AT(file, line, "%s: got kind %d group %ld index %ld, expected kind %d group %ld index %ld", what, got.kind,
+        FAIL_AT(file, line, "%s: got kind %d group %lld index %lld, expected kind %d group %lld index %lld", what, got.kind,
                 got.group, got.index, kind, group, index);
     }
 }
 #define CHECK_HIT(got, kind, group, index, what) checkHitAt(got, kind, group, index, what, __FILE__, __LINE__)
 
-void checkFocusAt(const GridFocus &got, long index, bool onTile, long open, bool moved, const char *what,
+void checkFocusAt(const GridFocus &got, int64_t index, bool onTile, int64_t open, bool moved, const char *what,
                   const char *file, int line) {
     g_checks++;
     if (got.index != index || got.onTile != onTile || got.openGroup != open || got.moved != moved) {
         FAIL_AT(file, line,
-                "%s: got index %ld onTile %d open %ld moved %d, expected index %ld onTile %d open %ld moved %d", what,
+                "%s: got index %lld onTile %d open %lld moved %d, expected index %lld onTile %d open %lld moved %d", what,
                 got.index, got.onTile, got.openGroup, got.moved, index, onTile, open, moved);
     }
 }
 #define CHECK_FOCUS(got, index, onTile, open, moved, what) \
     checkFocusAt(got, index, onTile, open, moved, what, __FILE__, __LINE__)
 
-void checkDropAt(const GridDrop &got, long row, long index, bool vertical, const char *what, const char *file,
+void checkDropAt(const GridDrop &got, int64_t row, int64_t index, bool vertical, const char *what, const char *file,
                  int line) {
     g_checks++;
     if (got.row != row || got.index != index || got.vertical != vertical) {
-        FAIL_AT(file, line, "%s: got row %ld index %ld vertical %d, expected row %ld index %ld vertical %d", what,
+        FAIL_AT(file, line, "%s: got row %lld index %lld vertical %d, expected row %lld index %lld vertical %d", what,
                 got.row, got.index, got.vertical, row, index, vertical);
     }
 }
@@ -118,9 +119,9 @@ void checkDropAt(const GridDrop &got, long row, long index, bool vertical, const
 // The anchor by its definition, from yOfIndex alone: the least item top at or below the top, and of the tracks there
 // the first; with none, the last track.
 GridAnchor bruteAnchor(const GridLayout &layout, double top) {
-    long best = -1;
+    int64_t best = -1;
     double bestY = 0;
-    for (long i = 0; i < layout.itemCount(); i++) {
+    for (int64_t i = 0; i < layout.itemCount(); i++) {
         const double y = layout.yOfIndex(i);
         if (y >= top && (best < 0 || y < bestY)) {
             best = i;
@@ -131,9 +132,9 @@ GridAnchor bruteAnchor(const GridLayout &layout, double top) {
     return GridAnchor{best, top - layout.yOfIndex(best)};
 }
 
-long ceilLog2(long n) {
-    long bits = 0;
-    while ((1L << bits) < n) bits++;
+int64_t ceilLog2(int64_t n) {
+    int64_t bits = 0;
+    while (((int64_t)1 << bits) < n) bits++;
     return bits;
 }
 
@@ -153,10 +154,10 @@ int main() {
     }
 
     // --- Columns at the threshold widths, none between them; justified gaps ---
-    for (long size = 0; size <= 2; size++) {
+    for (int64_t size = 0; size <= 2; size++) {
         g_context = "columns, tile size " + std::to_string(size);
         const GridMetrics m = metricsFor(size);
-        for (long k = 1; k <= 12; k++) {
+        for (int64_t k = 1; k <= 12; k++) {
             const double threshold = 2 * m.margin + k * m.coverSide + (k - 1) * m.minGap;
             const double next = threshold + m.coverSide + m.minGap;
             const GridLayout at = grid(kItems, kStarts, threshold, m);
@@ -175,7 +176,7 @@ int main() {
                 if (std::fabs(layout.tileX(0) - m.margin) > 1e-9) justified = false;
                 if (std::fabs(layout.tileX(k - 1) + m.coverSide - (w - m.margin)) > 1e-9) justified = false;
                 if (layout.gapX() < m.minGap - 1e-9) justified = false;
-                for (long c = 0; c + 1 < k; c++) {
+                for (int64_t c = 0; c + 1 < k; c++) {
                     if (std::fabs(layout.tileX(c + 1) - layout.tileX(c) - m.coverSide - layout.gapX()) > 1e-9) {
                         justified = false;
                     }
@@ -226,7 +227,7 @@ int main() {
     {
         g_context = "rows and the open block";
         const GridLayout closed = grid(kItems, kStarts, kWidth, metricsFor(1));
-        for (long r = 0; r < 3; r++) {
+        for (int64_t r = 0; r < 3; r++) {
             CHECK_DOUBLE_EQ(closed.rowTop(r), r * kTileRow, "closed: rows at whole tile rows");
             CHECK_EQ(closed.tileRowAt(r * kTileRow), r, "a row's top is in it");
             CHECK_EQ(closed.tileRowAt(r * kTileRow + kTileRow - 0.5), r, "its bottom too");
@@ -276,20 +277,20 @@ int main() {
     // --- Opening and closing keeps the rows above ---
     {
         g_context = "open keeps the rows above";
-        std::vector<long> starts;
-        for (long g = 0; g < 50; g++) starts.push_back(g * 3 + (g % 4));
-        const long items = starts.back() + 9;
+        std::vector<int64_t> starts;
+        for (int64_t g = 0; g < 50; g++) starts.push_back(g * 3 + (g % 4));
+        const int64_t items = starts.back() + 9;
         const GridLayout closed = grid(items, starts, 900, metricsFor(1));
         bool above = true;
         bool below = true;
         bool tiles = true;
-        for (long o = 0; o < 50; o++) {
+        for (int64_t o = 0; o < 50; o++) {
             const GridLayout open = grid(items, starts, 900, metricsFor(1), o);
-            for (long r = 0; r < closed.tileRows(); r++) {
+            for (int64_t r = 0; r < closed.tileRows(); r++) {
                 if (r <= open.openRow() && open.rowTop(r) != closed.rowTop(r)) above = false;
                 if (r > open.openRow() && open.rowTop(r) != closed.rowTop(r) + open.openBlockHeight()) below = false;
             }
-            for (long g = 0; g < 50; g++) {
+            for (int64_t g = 0; g < 50; g++) {
                 const GridRect a = open.tileRect(g);
                 const GridRect b = closed.tileRect(g);
                 const double shift = g / closed.columns() > open.openRow() ? open.openBlockHeight() : 0;
@@ -305,13 +306,13 @@ int main() {
     // --- The height changes only with the column count ---
     {
         g_context = "height and columns";
-        std::vector<long> starts;
-        for (long g = 0; g < 37; g++) starts.push_back(g * 4);
-        for (long open : {-1L, 5L}) {
+        std::vector<int64_t> starts;
+        for (int64_t g = 0; g < 37; g++) starts.push_back(g * 4);
+        for (int64_t open : std::initializer_list<int64_t>{-1, 5}) {
             bool onlyWithColumns = true;
-            long changes = 0;
+            int64_t changes = 0;
             const GridLayout first = grid(150, starts, 150, metricsFor(1), open);
-            long columns = first.columns();
+            int64_t columns = first.columns();
             double height = first.totalHeight();
             for (double w = 150; w <= 2400; w += 0.5) {
                 const GridLayout layout = grid(150, starts, w, metricsFor(1), open);
@@ -438,7 +439,7 @@ int main() {
         bool definition = true;
         bool restore = true;
         bool notAbove = true;
-        for (long o : {-1L, 0L, 3L, 4L, 6L, 9L}) {
+        for (int64_t o : std::initializer_list<int64_t>{-1, 0, 3, 4, 6, 9}) {
             for (double width : {192.0, 368.0, 720.0, 1000.0}) {
                 const GridLayout layout = grid(kItems, kStarts, width, metricsFor(1), o);
                 for (double top = -40; top < layout.totalHeight() + 40; top += 2.5) {
@@ -658,9 +659,9 @@ int main() {
     // --- artGroupWindow: overscan, detected only, at most 48 MB ---
     {
         g_context = "art window";
-        std::vector<long> starts;
-        for (long g = 0; g < 50; g++) starts.push_back(g * 5);
-        const long items = 250;
+        std::vector<int64_t> starts;
+        for (int64_t g = 0; g < 50; g++) starts.push_back(g * 5);
+        const int64_t items = 250;
         const GridLayout layout = grid(items, starts, kWidth, metricsFor(1));  // 4 columns, rows of 220
         const int pixels = art::artDecodePixels(160, 2);
         CHECK_EQ(pixels, 320, "medium at 2x");
@@ -682,8 +683,8 @@ int main() {
         // Album colors (openCover): the open block draws its group's wash, so its group is planned while the block is
         // in reach, its tile row or not. Group 5 holds 100 tracks, open in row 1: its block is [440, 2684), row 2 below
         // it.
-        std::vector<long> longStarts = {0, 5, 10, 15, 20, 25};
-        for (long s = 125; s < 250; s += 5) longStarts.push_back(s);
+        std::vector<int64_t> longStarts = {0, 5, 10, 15, 20, 25};
+        for (int64_t s = 125; s < 250; s += 5) longStarts.push_back(s);
         const GridLayout longOpen = grid(items, longStarts, kWidth, metricsFor(1), 5);
         CHECK_DOUBLE_EQ(longOpen.openBlockTop() + longOpen.openBlockHeight(), 2684.0, "the long block's bottom");
         w = longOpen.artGroupWindow(1200, 1500, 150, pixels);
@@ -736,9 +737,9 @@ int main() {
               "no groups: no art");
 
         // Full-screen panels at 2x, half a screen each way: within 48 MB, the view always wanted.
-        std::vector<long> many;
-        for (long g = 0; g < 7189; g++) many.push_back(g * 7);
-        const auto shared = std::make_shared<const std::vector<long>>(many);
+        std::vector<int64_t> many;
+        for (int64_t g = 0; g < 7189; g++) many.push_back(g * 7);
+        const auto shared = std::make_shared<const std::vector<int64_t>>(many);
         struct Screen {
             double width, height;
         };
@@ -748,7 +749,7 @@ int main() {
         bool overscanned = true;
         bool bytes = true;
         uint64_t largest = 0;
-        for (long size = 0; size <= 2; size++) {
+        for (int64_t size = 0; size <= 2; size++) {
             const int px = art::artDecodePixels(gridCoverSide(size), 2);
             const uint64_t cover = (uint64_t)px * px * 4;
             for (const Screen &s : screens) {
@@ -776,7 +777,7 @@ int main() {
         // L at 2x on the largest of those: the cap holds it to 78 covers.
         const GridLayout large(inputsFor(7189 * 7, shared, 2560, metricsFor(2)));
         const GridArtWindow l = large.artGroupWindow(2000, 3440, 720, art::artDecodePixels(200, 2));
-        CHECK_EQ(l.wanted.length(), (long)(kGridArtMaxBytes / (400ull * 400 * 4)), "L at 2x, 2560 wide: 78 covers");
+        CHECK_EQ(l.wanted.length(), (int64_t)(kGridArtMaxBytes / (400ull * 400 * 4)), "L at 2x, 2560 wide: 78 covers");
         // A 6K panel's view alone at L is over 48 MB: the view, and no overscan.
         const GridLayout sixK(inputsFor(7189 * 7, shared, 3008, metricsFor(2)));
         const GridArtWindow v = sixK.artGroupWindow(2000, 3692, 846, art::artDecodePixels(200, 2));
@@ -865,14 +866,14 @@ int main() {
     // --- 7,189 groups: what each query reads ---
     {
         g_context = "7,189 groups";
-        std::vector<long> starts;
-        long items = 0;
-        for (long g = 0; g < 7189; g++) {
+        std::vector<int64_t> starts;
+        int64_t items = 0;
+        for (int64_t g = 0; g < 7189; g++) {
             starts.push_back(items);
             items += 1 + (g * 7) % 13;  // 1 to 13 tracks, about 7
         }
-        const auto shared = std::make_shared<const std::vector<long>>(starts);
-        const long groups = (long)starts.size();
+        const auto shared = std::make_shared<const std::vector<int64_t>>(starts);
+        const int64_t groups = (int64_t)starts.size();
         const GridLayout layout(inputsFor(items, shared, 1400, metricsFor(1), 3600));
         CHECK_EQ(shared.use_count(), 2, "the starts are shared, not copied");
         CHECK_EQ(layout.groupCount(), 7189, "7,189 groups");
@@ -897,14 +898,14 @@ int main() {
             layout.tileRowAt(y), note(5);
             layout.pointsPerTrack(8, 2400, 1024), note(6);
         }
-        for (long g = 0; g < groups; g += 13) {
+        for (int64_t g = 0; g < groups; g += 13) {
             layout.tileRect(g), note(7);
             layout.coverRect(g), note(7);
             layout.captionRect(g), note(7);
         }
         const GridMove moves[] = {GridMove::Left, GridMove::Right, GridMove::Up,     GridMove::Down, GridMove::PageUp,
                                   GridMove::PageDown, GridMove::Home, GridMove::End, GridMove::Open, GridMove::Close};
-        for (long i = 0; i < items; i += 37) {
+        for (int64_t i = 0; i < items; i += 37) {
             layout.yOfIndex(i), note(8);
             layout.itemRectOfIndex(i), note(9);
             layout.groupOf(i), note(10);
@@ -913,7 +914,7 @@ int main() {
                 layout.moveFocus(i, false, move, 900), note(11);
             }
         }
-        for (long i = shared->at(3600); i < shared->at(3601); i++) {
+        for (int64_t i = shared->at(3600); i < shared->at(3601); i++) {
             for (GridMove move : moves) layout.moveFocus(i, false, move, 900), note(11);
         }
         layout.anchorAt(total - 1), note(2);  // the end: the last item's y, a search

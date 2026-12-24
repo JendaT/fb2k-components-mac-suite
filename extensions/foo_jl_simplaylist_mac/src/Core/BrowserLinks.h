@@ -292,13 +292,13 @@ inline std::optional<size_t> pickElement(const std::vector<ElementPlace> &elemen
     const auto embeds = [](const ElementPlace &e) { return e.embedsPanel; };
     const auto holds = [](const ElementPlace &e) { return e.holdsShow; };
     const auto seen = [](const ElementPlace &e) { return e.inPanelWindow && e.visible; };
-    const auto near = [](const ElementPlace &e) { return e.inPanelWindow; };
+    const auto inWindow = [](const ElementPlace &e) { return e.inPanelWindow; };
     if (const auto at = first(embeds)) return at;
     if (panelShowsBrowser) {
         if (const auto at = first(holds)) return at;
     }
     if (const auto at = first(seen)) return at;
-    if (const auto at = first(near)) return at;
+    if (const auto at = first(inWindow)) return at;
     if (const auto at = first(holds)) return at;
     return first([](const ElementPlace &) { return true; });
 }

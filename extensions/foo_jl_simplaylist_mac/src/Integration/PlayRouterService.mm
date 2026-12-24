@@ -14,6 +14,7 @@
 #include "../Core/OpenPathTimers.h"
 #include "../Core/RoleListMemo.h"
 #include "../Core/RoleReads.h"
+#include "../Core/SearchOrigin.h"
 #include "../Core/SearchSession.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "ComponentInfo.h"

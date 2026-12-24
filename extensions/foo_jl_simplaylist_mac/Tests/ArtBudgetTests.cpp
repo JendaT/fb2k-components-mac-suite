@@ -9,6 +9,7 @@
 #include "TestHarness.h"
 #include "../src/Core/ArtBudget.h"
 
+#include <cstdint>
 #include <random>
 #include <set>
 
@@ -61,7 +62,7 @@ public:
         for (size_t i = 0; i < m_entries.size(); i++) {
             if (m_entries[i].first == key) {
                 const auto entry = m_entries[i];
-                m_entries.erase(m_entries.begin() + (long)i);
+                m_entries.erase(m_entries.begin() + (int64_t)i);
                 m_entries.push_back(entry);
                 return;
             }
@@ -72,7 +73,7 @@ public:
         m_outOfDate.erase(key);
         for (size_t i = 0; i < m_entries.size(); i++) {
             if (m_entries[i].first == key) {
-                m_entries.erase(m_entries.begin() + (long)i);
+                m_entries.erase(m_entries.begin() + (int64_t)i);
                 return;
             }
         }
