@@ -9,9 +9,12 @@
 //  that the test moves and a window that is never shown.
 //
 //  On the system in fixtures/recorded-on.txt everything has to be equal.
-//  Elsewhere the last digits may differ, and so may the text's edges.
+//  Elsewhere the last digits may differ, and so may the text's edges. That room
+//  also hides a wrong letter, a missing ring or another dash, so a change to the
+//  drawing has to pass with JL_EXACT=1, which fails on any other system.
 //
-//  To record: JL_RECORD=1 ./Scripts/run_tests.sh, on code known to be right.
+//  To record: JL_RECORD=1 ./Scripts/run_tests.sh, on code known to be right:
+//  after a system update that is the last commit before the change in question.
 //  Then look at the pictures.
 //
 // TEST_DEPS: src/UI/VectorscopeView.mm src/UI/VectorscopeController.mm src/Integration/ScopeSource.cpp
@@ -301,11 +304,20 @@ public:
     }
     ~Panel() { [controller.view removeFromSuperview]; }
 
-    void tick() {
-        g_now += kStep;
-        fake::playTime += kStep;
+    // `clockRuns` off: paused, the stream keeps reporting the same time.
+    void tick(double step = kStep, bool clockRuns = true) {
+        g_now += step;
+        if (clockRuns) fake::playTime += step;
         [controller tick];
     }
+
+    // As the preferences page does it.
+    void change(const char* key, int64_t value) {
+        fake::store[std::string("foo_jl_vectorscope.") + key] = value;
+        [NSNotificationCenter.defaultCenter postNotificationName:vectorscope_config::kSettingsChangedNotification object:nil];
+    }
+
+    int side() { return ivar<PhosphorBuffer>(controller.scopeView, "_phosphor").side(); }
 
     // The bars as they stand: reading or "--", then the ends of the recent range.
     std::string readings() {
@@ -492,8 +504,7 @@ void testTrace() {
         for (int i = 0; i < 18; ++i) {
             fake::playing = i < 12;
             panel.tick();
-            const int side = ivar<PhosphorBuffer>(panel.controller.scopeView, "_phosphor").side();
-            text += std::to_string(i) + " side " + std::to_string(side) + panel.readings() + "\n";
+            text += std::to_string(i) + " side " + std::to_string(panel.side()) + panel.readings() + "\n";
             if (i == 11) compareTrace(panel.trace(), std::string("trace-") + c.name + ".rgba");
             if (i == 17) compareTrace(panel.trace(), std::string("trace-") + c.name + "-faded.rgba");
         }
@@ -514,6 +525,76 @@ void testReadingsToRest() {
     }
     CHECK_EQ(panel.trace().length, 0, "the trace fades out");
     compareText(text, "readings-to-rest.txt");
+}
+
+// What happens between the ticks of a running panel: pauses, a late tick and
+// settings that change.
+void testInterruptions() {
+    g_context = "interruptions";
+    store({ { "color_mode", 2 }, { "trace_color_mode", 0 }, { "auto_gain", 0 }, { "gain_db", 6 } });
+    Panel panel(84, 84, 1);
+    std::string text;
+    const auto note = [&](const char* what) {
+        text += std::string(what) + (panel.trace().length ? " lit" : " dark") + " side " + std::to_string(panel.side()) + panel.readings() + "\n";
+    };
+    const auto run = [&](const char* what, int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            panel.tick();
+            note(what);
+        }
+    };
+    const auto picture = [&](const char* name) { compareTrace(panel.trace(), std::string("trace-interrupted-") + name + ".rgba"); };
+
+    run("audio", 6);
+    // The line doesn't join the audio before a gap to the audio after it.
+    fake::playing = false;
+    run("stopped", 2);
+    fake::playing = true;
+    run("again", 1);
+    picture("stopped");
+    for (int i = 0; i < 2; ++i) {
+        panel.tick(kStep, false);
+        note("paused");
+    }
+    run("resumed", 1);
+    picture("paused");
+    // Late by more than both limits: of the time that fades and of the audio fetched.
+    panel.tick(0.3125);
+    note("late");
+    picture("late");
+
+    // Another kind of trace starts empty, in both directions.
+    panel.change("trace_color_mode", 1);
+    note("by-band");
+    run("by-band", 1);
+    picture("by-band");
+    panel.change("trace_color_mode", 0);
+    note("one-colour");
+    run("one-colour", 1);
+    picture("one-colour");
+
+    // Any setting restarts the band meters, so they follow the inverted channel at once.
+    run("audio", 40);
+    panel.change("grid_opacity", 70);
+    note("grid");
+    fake::rightInverted = true;
+    run("grid", 6);
+    picture("grid");
+    compareText(text, "readings-interrupted.txt");
+}
+
+// The trace's resolution, up to its limits at both ends.
+void testSizes() {
+    g_context = "sizes";
+    struct Size { CGFloat panel, scale; };
+    std::string text;
+    for (const Size& s : { Size{ 27, 2 }, Size{ 28, 1 }, Size{ 28, 2 }, Size{ 44, 1 }, Size{ 60, 1 }, Size{ 61, 2 }, Size{ 300, 2 },
+                           Size{ 560, 2 }, Size{ 620, 2 }, Size{ 700, 2 }, Size{ 1400, 2 } }) {
+        store({});
+        Panel panel(s.panel, s.panel, s.scale);
+        text += std::to_string((int)s.panel) + " x" + std::to_string((int)s.scale) + " side " + std::to_string(panel.side()) + "\n";
+    }
+    compareText(text, "sizes.txt");
 }
 
 #pragma mark - Grid, labels and bars
@@ -591,12 +672,17 @@ int main() {
             write([NSData dataWithBytes:name.data() length:name.size()], "recorded-on.txt");
         }
         g_sameSystem = readText("recorded-on.txt") == systemName();
-        printf("references: %s\n", g_recording ? "RECORDING" : g_sameSystem ? "exact" : "with tolerance, recorded on another system");
+        printf("references: %s\n", g_recording ? "RECORDING" : g_sameSystem ? "exact" :
+               "WITH TOLERANCE, recorded on another system: changed letters or lines can pass");
+        const char* exact = getenv("JL_EXACT");
+        if (exact && std::string(exact) == "1") CHECK(g_sameSystem, "JL_EXACT: the references were recorded on this system");
 
         testSettings();
         testThemes();
         testTrace();
         testReadingsToRest();
+        testInterruptions();
+        testSizes();
         testPictures();
         testSystemAppearance();
         CHECK_EQ(fake::openStreams, 0, "a panel that left its window keeps no stream");

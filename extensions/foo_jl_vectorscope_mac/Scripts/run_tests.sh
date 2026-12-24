@@ -18,6 +18,8 @@
 #
 # ScopeReferenceTests compares the panel with Tests/fixtures. To record those
 # again: JL_RECORD=1 ./Scripts/run_tests.sh
+# On another system than the recorded one it leaves room for differences. With
+# JL_EXACT=1 it fails there instead: use that for a change to the drawing.
 #
 # Tests run under ASan+UBSan (tests only — never the component build).
 # UBSan findings abort (-fno-sanitize-recover) so they gate like any failure.

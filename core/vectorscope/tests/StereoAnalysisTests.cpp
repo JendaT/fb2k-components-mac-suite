@@ -355,6 +355,24 @@ TEST(analyzer) {
     CHECK(an.silent(), "idle decays the broadband meter");
     CHECK(an.bandSilent(StereoAnalyzer::BandLow), "idle decays the band meters");
 
+    // Configuring restarts the band meters and filters, even with the same
+    // settings. The broadband meter and the auto gain go on.
+    StereoAnalyzer::Settings kept;
+    kept.multiband = true;
+    StereoAnalyzer rs;
+    rs.configure(kept);
+    for (size_t off = 0; off + block <= frames; off += block) rs.process(lr.data() + off * 2, block, kSR, xy.data());
+    const float gainBefore = rs.gain();
+    const float wideBefore = rs.correlation();
+    rs.configure(kept);
+    CHECK(rs.bandCorrelation(StereoAnalyzer::BandHigh) < -0.95f, "band readings stand until the next audio");
+    const std::vector<float> hush(block * 2, 0.0f);
+    rs.process(hush.data(), block, kSR, xy.data());
+    CHECK(rs.bandSilent(StereoAnalyzer::BandLow) && rs.bandSilent(StereoAnalyzer::BandHigh), "configuring restarts the band meters");
+    CHECK(!rs.silent(), "configuring keeps the broadband meter");
+    CHECK_FLOAT_EQ(rs.correlation(), wideBefore, "configuring keeps the broadband reading");
+    CHECK_FLOAT_EQ(rs.gain(), gainBefore, "configuring keeps the auto gain");
+
     // With multiband off the band meters are not fed.
     StereoAnalyzer::Settings wideOnly;
     StereoAnalyzer plain;
