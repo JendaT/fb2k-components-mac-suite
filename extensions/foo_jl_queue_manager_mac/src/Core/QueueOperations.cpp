@@ -12,7 +12,7 @@
 #include "queue_manager/QueueReorderPlanner.h"
 #include <unordered_map>
 
-namespace queue_ops {
+namespace queue_ops JL_HIDDEN {
 
 titleformat_object::ptr getCompiledScript(const char* formatString) {
     // Main-thread only (see header) and unbounded — acceptable while callers

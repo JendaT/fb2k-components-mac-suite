@@ -14,7 +14,9 @@
 #include <vector>
 #include <string>
 
-namespace queue_ops {
+// Hidden: a function that takes a type of core would otherwise be exported with
+// that type in its name. The definitions need the attribute as well.
+namespace queue_ops JL_HIDDEN {
 
 // Get a cached compiled titleformat script for a pattern string.
 // Avoids recompiling the same format on every call.
