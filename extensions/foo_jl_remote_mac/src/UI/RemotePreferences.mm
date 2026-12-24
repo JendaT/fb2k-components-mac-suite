@@ -7,6 +7,7 @@
 #include "../fb2k_sdk.h"
 #include "../Core/RemoteConfig.h"
 #import "../Integration/RemoteServer.h"
+#include "../Integration/ComponentInfo.h"
 #import "../../../../shared/PreferencesCommon.h"
 
 #import <CoreImage/CoreImage.h>
@@ -60,6 +61,10 @@
     [self refresh];
 }
 
+- (void)showComponentInfo:(NSButton *)sender {
+    JLShowComponentInfo(sender, JLComponentInfoRows());
+}
+
 - (void)buildUI {
     CGFloat y = 20;  // title as far from the top as foobar2000's own pages
     const CGFloat labelX = JLPrefsLeftMargin;
@@ -68,6 +73,7 @@
     NSTextField *title = JLCreatePreferencesTitle(@"LAN Remote");
     title.frame = NSMakeRect(labelX, y, 400, 20);
     [self.view addSubview:title];
+    JLAddPreferencesInfoButton(self.view, title, self, @selector(showComponentInfo:));
     y += 30;
 
     // --- Server ---
