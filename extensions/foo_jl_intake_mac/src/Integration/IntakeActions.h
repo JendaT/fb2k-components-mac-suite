@@ -372,10 +372,11 @@
 
 #include "../Core/IntakeAutoScan.h"
 #include "../Core/IntakeMutationLane.h"
+#include "../Core/IntakeNames.h"
 #include "../Core/IntakeProcess.h"
 #include "../Core/IntakeRootErrors.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // Main thread (provider context_actions).
 void actionsBuildMenu(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out);

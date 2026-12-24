@@ -39,7 +39,9 @@
 #include <string>
 #include <string_view>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 // See the top of this file.
 std::string displayTargetPath(std::string_view targetPath, std::string_view collection);

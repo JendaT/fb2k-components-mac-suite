@@ -24,8 +24,9 @@
 #include "IntakeCapabilities.h"
 #include "IntakeEnvelope.h"
 #include "IntakeLoadPolicy.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // An lstat that may not have answered yet.
 enum class FileProbe {

@@ -32,7 +32,9 @@
 #include <mutex>
 #include <vector>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 template <typename T>
 class CallbackList {

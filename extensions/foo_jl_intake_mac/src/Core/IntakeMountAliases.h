@@ -88,7 +88,9 @@
 #include <string_view>
 #include <vector>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 // One row of the mount table (struct statfs).
 struct MountEntry {

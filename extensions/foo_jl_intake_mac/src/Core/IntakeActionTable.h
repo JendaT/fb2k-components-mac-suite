@@ -111,9 +111,10 @@
 
 #include "IntakeCapabilities.h"
 #include "IntakeCommandArgs.h"
+#include "IntakeNames.h"
 #include "IntakeStatusModel.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 enum class IntakeAction : uint8_t {
     Propose,

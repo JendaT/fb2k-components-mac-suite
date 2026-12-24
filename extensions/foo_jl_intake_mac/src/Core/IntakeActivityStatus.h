@@ -42,8 +42,9 @@
 
 #include "IntakeActivity.h"
 #include "IntakeDecorationMap.h"  // IntakeIcon
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // jl_status_state's values (append-only ABI); the provider static_asserts
 // them.

@@ -27,7 +27,9 @@
 
 #include <chrono>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 class DebounceWindow {
 public:

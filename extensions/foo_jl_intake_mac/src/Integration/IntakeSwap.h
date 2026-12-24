@@ -74,6 +74,7 @@
 
 #pragma once
 
+#include "../Core/IntakeNames.h"
 #import "../fb2k_sdk.h"
 
 #include "../Core/IntakeSwapPlanner.h"
@@ -84,7 +85,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 class IntakeView;
 class NativePathMenuBudget;

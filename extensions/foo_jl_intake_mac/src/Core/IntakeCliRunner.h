@@ -62,9 +62,10 @@
 
 #include "IntakeCommandArgs.h"
 #include "IntakeEnvelope.h"
+#include "IntakeNames.h"
 #include "IntakeProcess.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 struct CliRunOptions {
     ProcessLimits limits;        // budgets and caps; the defaults are production's

@@ -29,7 +29,7 @@
 #include <optional>
 #include <string>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

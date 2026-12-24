@@ -46,8 +46,9 @@
 
 #include "IntakeCommandArgs.h"   // isSetupSpecFileName, pathAtOrUnder, isLexicallyCleanAbsolute
 #include "IntakeMountAliases.h"  // MountEntry
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 struct SetupIncome {
     std::string name;

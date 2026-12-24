@@ -38,10 +38,11 @@
 #include <vector>
 
 #include "IntakeMountAliases.h"
+#include "IntakeNames.h"
 #include "IntakePathMap.h"
 #include "IntakeSwapPlanner.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 class LibraryIndex {
 public:

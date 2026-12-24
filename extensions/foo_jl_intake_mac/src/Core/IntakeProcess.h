@@ -118,7 +118,9 @@
 #include <string>
 #include <vector>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 enum class OutputTarget {
     Pipes,

@@ -5,7 +5,7 @@
 
 #include "IntakeDecorStats.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 constexpr std::memory_order kRelaxed = std::memory_order_relaxed;

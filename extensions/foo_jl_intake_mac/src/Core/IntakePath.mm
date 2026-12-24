@@ -9,7 +9,7 @@
 
 #include <functional>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

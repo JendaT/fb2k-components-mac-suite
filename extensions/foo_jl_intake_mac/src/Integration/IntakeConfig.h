@@ -65,12 +65,13 @@
 #import "../fb2k_sdk.h"
 
 #include "../Core/IntakeDecorationMap.h"
+#include "../Core/IntakeNames.h"
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 struct IntakeSettings {
     std::string cliPath;         // the preference; what runs is chooseCli's (IntakeCliChoice)

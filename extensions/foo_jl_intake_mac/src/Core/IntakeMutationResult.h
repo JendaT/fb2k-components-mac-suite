@@ -65,9 +65,10 @@
 
 #include "IntakeCommandArgs.h"
 #include "IntakeEnvelope.h"
+#include "IntakeNames.h"
 #include "IntakeStatusModel.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // A root as it was named in the call (captured at menu time).
 struct MutationRoot {

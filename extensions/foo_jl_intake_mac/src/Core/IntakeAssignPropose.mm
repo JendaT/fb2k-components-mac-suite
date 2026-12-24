@@ -7,7 +7,7 @@
 
 #include <unordered_set>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 AssignFollowUp proposeAfterAssign(const std::vector<MutationRoot> &assigned, CliOutcome assignOutcome,
                                   const MutationOutcome &outcome, const std::vector<CliError> &errors) {

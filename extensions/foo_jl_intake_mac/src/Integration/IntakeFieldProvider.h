@@ -62,7 +62,9 @@
 
 #include <memory>
 
-namespace intake {
+#include "../Core/IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 class IntakeView;
 

@@ -69,8 +69,9 @@
 #include <vector>
 
 #include "IntakeMountAliases.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 class SidecarFileAccess;
 struct IntakeRecord;

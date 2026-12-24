@@ -15,7 +15,7 @@
 #include <sys/stat.h>
 #include <sys/xattr.h>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

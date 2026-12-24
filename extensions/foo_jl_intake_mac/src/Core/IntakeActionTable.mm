@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <unordered_set>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 const char *const kOneAlbumSuffix = " (one album at a time)";
 

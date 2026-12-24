@@ -99,13 +99,14 @@
 #include "../Core/IntakeCliChoice.h"
 #include "../Core/IntakeDoctor.h"
 #include "../Core/IntakeLoadPolicy.h"
+#include "../Core/IntakeNames.h"
 
 // Main thread, posted by the preferences page after it wrote a setting.
 FOUNDATION_EXPORT NSNotificationName const IntakeSettingsDidChangeNotification;
 // Main thread, posted by the service after the loader's status changed.
 FOUNDATION_EXPORT NSNotificationName const IntakeStatusDidChangeNotification;
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // Main thread. Starts a load (coalesced with a running one); a no-op
 // before on_init and after on_quit. For Refresh (B6) and the preferences

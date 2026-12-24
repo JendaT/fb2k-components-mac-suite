@@ -35,7 +35,9 @@
 #include <string_view>
 #include <vector>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 // `text` without surrounding spaces, tabs, CR and LF.
 std::string trimmedSetting(std::string_view text);

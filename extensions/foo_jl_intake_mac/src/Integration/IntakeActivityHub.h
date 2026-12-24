@@ -76,6 +76,7 @@
 #pragma once
 
 #include "../Core/IntakeActivity.h"
+#include "../Core/IntakeNames.h"
 
 #include <functional>
 #include <memory>
@@ -83,7 +84,7 @@
 #include <string>
 #include <vector>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 class IntakeView;
 

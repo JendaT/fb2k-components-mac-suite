@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <unordered_set>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

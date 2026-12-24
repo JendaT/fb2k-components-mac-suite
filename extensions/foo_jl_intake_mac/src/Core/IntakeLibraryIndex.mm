@@ -9,7 +9,7 @@
 
 #include <unordered_set>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 std::shared_ptr<const LibraryIndex> LibraryIndex::build(const std::vector<PlacedRootFiles> &roots,
                                                         const MountAliases &aliases) {

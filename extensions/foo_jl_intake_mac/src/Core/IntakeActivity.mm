@@ -13,7 +13,7 @@
 #include <climits>
 #include <string_view>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

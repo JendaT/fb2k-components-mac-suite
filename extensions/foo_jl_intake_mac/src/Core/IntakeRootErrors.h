@@ -55,9 +55,10 @@
 #include <unordered_map>
 #include <vector>
 
+#include "IntakeNames.h"
 #include "IntakeStatusModel.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 class RootErrorStore {
 public:

@@ -9,7 +9,7 @@
 
 #include <algorithm>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 void RunProgress::start(const std::vector<std::string> &ids, bool resume, const RunStatusLookup &lookup) {
     ids_.clear();

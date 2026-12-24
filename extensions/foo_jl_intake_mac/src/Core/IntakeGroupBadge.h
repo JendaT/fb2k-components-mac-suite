@@ -49,8 +49,9 @@
 #include <vector>
 
 #include "IntakeDecorationMap.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 struct IntakeRecord;
 

@@ -11,7 +11,7 @@
 #include <cstdio>
 #include <memory>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 void logCliResult(const CliResult &r) {
     if (!isLogEnabled(LogLevel::Debug)) return;

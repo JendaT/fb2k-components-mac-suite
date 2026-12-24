@@ -7,7 +7,7 @@
 
 #include "IntakePath.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 const char *const kInertTooltipPrefix = "intake inactive: ";
 

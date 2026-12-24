@@ -44,8 +44,9 @@
 #include <vector>
 
 #include "IntakeEnvelope.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 struct CollectionInfo {
     std::string name;  // `collection`, UTF-8, as written

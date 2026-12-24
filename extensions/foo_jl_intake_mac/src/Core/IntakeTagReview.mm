@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <unordered_map>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 const char *const kGcDryRunName = "gc dry run";
 

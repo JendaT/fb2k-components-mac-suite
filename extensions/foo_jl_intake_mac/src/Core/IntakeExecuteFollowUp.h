@@ -57,9 +57,10 @@
 
 #include "IntakeActionTable.h"
 #include "IntakeExecuteTracker.h"
+#include "IntakeNames.h"
 #include "IntakeStatusModel.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // --- the sheet ---
 

@@ -27,7 +27,9 @@
 #include <string>
 #include <vector>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 // The pop-up's items in order: the presets, then "Other…" (U+2026).
 const std::vector<std::string> &rejectReasonChoices();

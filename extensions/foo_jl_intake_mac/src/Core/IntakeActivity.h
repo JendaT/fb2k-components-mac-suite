@@ -188,8 +188,9 @@
 
 #include "IntakeCommandArgs.h"
 #include "IntakeMutationResult.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 enum class ActivityKind {
     Propose,

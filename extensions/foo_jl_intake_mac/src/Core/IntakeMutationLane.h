@@ -46,8 +46,9 @@
 #include <unordered_set>
 
 #include "IntakeCommandArgs.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 enum class LaneHolder {
     None,

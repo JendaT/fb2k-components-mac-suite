@@ -26,9 +26,10 @@
 
 #pragma once
 
+#include "../Core/IntakeNames.h"
 #import "../fb2k_sdk.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 class NativePathMenuBudget;
 

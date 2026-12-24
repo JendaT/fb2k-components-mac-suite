@@ -110,9 +110,10 @@
 #include "IntakeActivity.h"
 #include "IntakeEnvelope.h"
 #include "IntakeMutationResult.h"
+#include "IntakeNames.h"
 #include "IntakeStatusModel.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // The most roots one `propose` call of a chain names. A propose of more
 // roots than this goes through the chain; one of this many or fewer stays a

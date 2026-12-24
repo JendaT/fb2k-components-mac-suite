@@ -12,7 +12,7 @@
 
 #include <algorithm>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 const char *const kTooltipNeedsReview = "needs review";
 const char *const kTooltipPlacing = "placing \xE2\x80\x94 see intake status";  // U+2014 em dash

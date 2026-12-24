@@ -14,7 +14,9 @@
 
 #pragma once
 
-namespace intake {
+#include "../Core/IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 // Main thread (on_init, before anything can begin an activity): the
 // provider becomes the hub's change handler and takes the line it shows

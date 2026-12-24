@@ -39,9 +39,10 @@
 #include <string>
 #include <vector>
 
+#include "IntakeNames.h"
 #include "IntakeStatusModel.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // The status of root `id` in the view; false when the view does not list it.
 using RunStatusLookup = std::function<bool(const std::string &id, IntakeStatus &status)>;

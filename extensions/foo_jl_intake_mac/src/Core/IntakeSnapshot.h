@@ -63,11 +63,12 @@
 #include <vector>
 
 #include "IntakeDecorationMap.h"
+#include "IntakeNames.h"
 #include "IntakePathMap.h"
 #include "IntakeSidecarMembers.h"
 #include "IntakeStatusModel.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // Whether `record` is a singles root, for the null-target wording
 // (IntakeDecorationMap, IntakeGroupBadge). `members` is its entry, or null.

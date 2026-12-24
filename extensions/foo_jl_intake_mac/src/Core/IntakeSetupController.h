@@ -55,9 +55,10 @@
 
 #include "IntakeCliRunner.h"
 #include "IntakeMountAliases.h"
+#include "IntakeNames.h"
 #include "IntakeSetupModel.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 struct SetupDefaults {
     // Full: the sheet's default rules folder (setupRulesFolderDefault).

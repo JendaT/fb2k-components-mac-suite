@@ -18,7 +18,9 @@
 
 #include <string>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 // Values match the `log_level` preference (PLAN.md 3.9): 0 to 2. A message is
 // delivered when its level is at or below the threshold, so Error always

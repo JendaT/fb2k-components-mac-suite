@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 const char *tintKey(TintSlot slot) {
     switch (slot) {

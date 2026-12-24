@@ -12,7 +12,7 @@
 
 #include <algorithm>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 bool tagRelativePathUsable(std::string_view path) {
     if (path.empty() || path.front() == '/' || path.back() == '/') return false;

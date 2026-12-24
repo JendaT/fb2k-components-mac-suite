@@ -49,8 +49,9 @@
 #include <vector>
 
 #include "IntakeCommandArgs.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 struct CliVersionInfo {
     std::string cli;                   // `cli`; empty when absent or not a string

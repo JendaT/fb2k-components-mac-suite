@@ -53,9 +53,10 @@
 #include "IntakeDecorationMap.h"
 #include "IntakeLibraryIndex.h"
 #include "IntakeMountAliases.h"
+#include "IntakeNames.h"
 #include "IntakeSnapshot.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // Per-thread buffers for visualFor(); reuse one across a batch.
 struct ViewScratch {

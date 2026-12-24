@@ -59,8 +59,9 @@
 #include "IntakeDecorationMap.h"
 #include "IntakeFields.h"
 #include "IntakeGroupBadge.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 enum class IntakeStatus {
     New,

@@ -28,8 +28,9 @@
 #include <string>
 
 #include "IntakeCapabilities.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // The one `schema` value this component supports (doc 03: "The component's
 // supported schema for P4 is 1").

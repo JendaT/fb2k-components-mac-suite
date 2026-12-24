@@ -5,7 +5,7 @@
 
 #include "IntakeMutationLane.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 LaneHolder laneHolderFor(const CliRequest &request) {
     if (!isMutatingCommand(request.command)) return LaneHolder::None;

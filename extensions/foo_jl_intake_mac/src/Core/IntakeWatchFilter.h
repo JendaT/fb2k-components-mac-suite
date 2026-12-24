@@ -40,7 +40,9 @@
 #include <unordered_set>
 #include <vector>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 // An FSEventStreamEventId. kWatchSinceNow (kFSEventStreamEventIdSinceNow,
 // checked in IntakeWatcher.mm) starts a stream from its creation, with no

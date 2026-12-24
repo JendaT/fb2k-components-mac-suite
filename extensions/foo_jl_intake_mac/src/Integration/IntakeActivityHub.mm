@@ -21,7 +21,7 @@
 #include <chrono>
 #include <unordered_map>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

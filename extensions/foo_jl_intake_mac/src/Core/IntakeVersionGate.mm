@@ -7,7 +7,7 @@
 
 #import <CoreFoundation/CoreFoundation.h>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 const char *gateVerdictName(GateVerdict verdict) {
     switch (verdict) {

@@ -74,13 +74,14 @@
 #include <vector>
 
 #include "../Core/IntakeCliRunner.h"
+#include "../Core/IntakeNames.h"
 #include "../Core/IntakeTagFlowRules.h"
 #include "../Core/IntakeTagReview.h"
 #include "IntakeTagReviewWindow.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // What the menu asked for.
 struct TagSessionTarget {

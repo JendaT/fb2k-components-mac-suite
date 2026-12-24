@@ -54,7 +54,9 @@
 #include <string_view>
 #include <vector>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 // "mac-volume://<UUID>/<rest>" (scheme ignoring ASCII case): true, with
 // `uuid` and `rest` viewing `path` (`rest` may be empty; so may the slash

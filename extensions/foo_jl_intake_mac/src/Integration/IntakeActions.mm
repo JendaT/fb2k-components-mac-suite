@@ -372,7 +372,7 @@ static NSString *JLIntakeNSString(const std::string &s) {
 
 @end
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

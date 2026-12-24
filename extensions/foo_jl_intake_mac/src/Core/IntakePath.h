@@ -49,7 +49,9 @@
 #include <string>
 #include <string_view>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 enum class PathStatus {
     Ok,              // The normalised absolute path is in `out`.
@@ -96,7 +98,7 @@ const char *_Nonnull pathStatusName(PathStatus status);
 #ifdef __OBJC__
 #import <Foundation/Foundation.h>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // Copies the UTF-8 bytes of `string` into `out` without autoreleasing
 // anything. A nil string yields an empty `out`.

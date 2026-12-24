@@ -9,7 +9,8 @@
 
 #include <cmath>
 
-namespace intake::prefs_layout {
+namespace intake JL_HIDDEN {
+namespace prefs_layout {
 
 namespace {
 
@@ -49,4 +50,5 @@ PageLayout cardFrames(const CardHeights &heights, int columns, double cardsTop) 
     return layout;
 }
 
-}  // namespace intake::prefs_layout
+}  // namespace prefs_layout
+}  // namespace intake

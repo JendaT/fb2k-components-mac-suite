@@ -77,7 +77,7 @@ static_assert(static_cast<uint32_t>(intake::IntakeIcon::Cross) == jl_icon_cross,
 static_assert(static_cast<uint32_t>(intake::IntakeIcon::Check) == jl_icon_check, "icon Check");
 static_assert(static_cast<uint32_t>(intake::IntakeIcon::ArrowRight) == jl_icon_arrow_right, "icon ArrowRight");
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

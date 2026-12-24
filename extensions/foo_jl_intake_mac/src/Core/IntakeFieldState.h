@@ -73,11 +73,12 @@
 #include <string_view>
 #include <vector>
 
+#include "IntakeNames.h"
 #include "IntakePathMap.h"
 #include "IntakeView.h"
 #include "IntakeVolumeTable.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // Per-thread buffers for FieldState::value() and FieldDirtySet::matches();
 // keep one per thread and reuse it.

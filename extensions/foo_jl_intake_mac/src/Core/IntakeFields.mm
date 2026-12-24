@@ -8,7 +8,7 @@
 #include "IntakeStatusModel.h"
 #include "IntakeTargetPath.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

@@ -90,12 +90,13 @@
 
 #include "../Core/IntakeAutoScan.h"
 #include "../Core/IntakeLoadPolicy.h"
+#include "../Core/IntakeNames.h"
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // The watcher's queue (IntakeWatcher's event sink): see the top of this
 // file. Reads only the snapshot; posts to the main thread.

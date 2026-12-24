@@ -12,7 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

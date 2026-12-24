@@ -31,7 +31,9 @@
 #include <utility>
 #include <vector>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 struct PathKeyHash {
     using is_transparent = void;

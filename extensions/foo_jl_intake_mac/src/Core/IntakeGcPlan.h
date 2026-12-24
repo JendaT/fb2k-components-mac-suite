@@ -63,9 +63,10 @@
 #include "IntakeActionTable.h"
 #include "IntakeEnvelope.h"
 #include "IntakeMutationResult.h"
+#include "IntakeNames.h"
 #include "IntakeSwapPlanner.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // The playlist rows that still point at the income paths of the roots,
 // across every playlist (IntakeActions counts them).

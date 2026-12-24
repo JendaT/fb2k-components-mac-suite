@@ -8,7 +8,7 @@
 #include <cstring>
 #include <signal.h>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 const char *const kErrorNoCli = "E_NO_CLI";
 const char *const kErrorCliTimeout = "E_CLI_TIMEOUT";

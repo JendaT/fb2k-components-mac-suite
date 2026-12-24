@@ -25,7 +25,9 @@
 
 #pragma once
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 struct IntakeRecord;
 

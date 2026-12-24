@@ -42,11 +42,12 @@
 #include "IntakeEnvelope.h"
 #include "IntakeIncome.h"
 #include "IntakeMountAliases.h"
+#include "IntakeNames.h"
 #include "IntakeSnapshot.h"
 #include "IntakeStatusModel.h"
 #include "IntakeVersionGate.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 enum class LoadStep { Version, Status };
 

@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 const char *const kExecuteDryRunName = "execute dry run";
 

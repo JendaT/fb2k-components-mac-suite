@@ -45,7 +45,9 @@
 #include <string_view>
 #include <vector>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 inline constexpr size_t kRecentCollectionsMax = 5;
 inline constexpr size_t kSuggestedCollectionsMax = 3;

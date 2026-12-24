@@ -13,7 +13,7 @@
 #include <string_view>
 #include <unordered_set>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

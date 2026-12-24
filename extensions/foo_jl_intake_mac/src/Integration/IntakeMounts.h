@@ -28,8 +28,9 @@
 #include <vector>
 
 #include "../Core/IntakeMountAliases.h"
+#include "../Core/IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // Every mounted filesystem, in mount order; empty when the table cannot be
 // read.

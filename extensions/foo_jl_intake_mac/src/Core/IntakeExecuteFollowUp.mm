@@ -9,7 +9,7 @@
 
 #include <unordered_set>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 FollowUpCheckboxes followUpCheckboxes(bool swapTicked, bool deleteWanted) {
     FollowUpCheckboxes out;

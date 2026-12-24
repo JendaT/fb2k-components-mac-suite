@@ -54,9 +54,10 @@
 #include <string_view>
 #include <vector>
 
+#include "IntakeNames.h"
 #include "IntakeProcess.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // Host-synthesized codes (doc 03): the CLI never emits these.
 extern const char *_Nonnull const kErrorNoCli;      // "E_NO_CLI"

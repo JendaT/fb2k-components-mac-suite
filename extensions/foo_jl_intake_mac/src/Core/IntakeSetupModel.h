@@ -34,9 +34,10 @@
 #include "IntakeDoctor.h"
 #include "IntakeEnvelope.h"
 #include "IntakeMutationLane.h"
+#include "IntakeNames.h"
 #include "IntakeSetupSpec.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 enum class SetupMode {
     Full,

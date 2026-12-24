@@ -35,8 +35,9 @@
 
 #include "IntakeCommandArgs.h"
 #include "IntakeEnvelope.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 enum class ErrorScope {
     PerCommand,

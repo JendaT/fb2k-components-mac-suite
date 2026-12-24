@@ -40,9 +40,10 @@
 #include <memory>
 #include <string>
 
+#include "../Core/IntakeNames.h"
 #include "../Core/IntakeSetupController.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // actionsStartRunScan, next to tagFlowInit: creates the flow and deletes
 // the spec files (setupspec-<pid>-<serial>.json) of processes no longer

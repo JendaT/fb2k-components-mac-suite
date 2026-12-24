@@ -9,7 +9,7 @@
 
 #include <memory>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 bool startTagWriteRun(ProcessRunner &runner, const CliConfig &config, const CliRequest &request,
                       const TagWriteRunSpec &spec, dispatch_queue_t queue, TagWriteRunHandlers handlers,

@@ -9,7 +9,7 @@
 #include "../Core/IntakeSettingsParse.h"
 #include "../Core/IntakeTint.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 namespace config {
 
 namespace {

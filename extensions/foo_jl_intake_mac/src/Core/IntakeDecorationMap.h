@@ -76,7 +76,9 @@
 #include <cstdint>
 #include <string>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 struct IntakeRecord;
 

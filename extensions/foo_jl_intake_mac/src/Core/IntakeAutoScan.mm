@@ -12,7 +12,7 @@
 
 #include <algorithm>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 static_assert(fsevent::kMustScanSubDirs == kFSEventStreamEventFlagMustScanSubDirs, "FSEvents flag");
 static_assert(fsevent::kUserDropped == kFSEventStreamEventFlagUserDropped, "FSEvents flag");

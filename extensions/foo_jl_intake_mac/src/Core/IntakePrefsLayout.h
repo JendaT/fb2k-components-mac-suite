@@ -36,7 +36,10 @@
 #include <algorithm>
 #include <array>
 
-namespace intake::prefs_layout {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
+namespace prefs_layout {
 
 // The suite's card design (Waveform Seekbar's preferences).
 inline constexpr double kMargin = 20.0;        // page edges to the cards; below the last card
@@ -153,4 +156,5 @@ struct PageLayout {
 // the page's size.
 PageLayout cardFrames(const CardHeights &heights, int columns, double cardsTop);
 
-}  // namespace intake::prefs_layout
+}  // namespace prefs_layout
+}  // namespace intake

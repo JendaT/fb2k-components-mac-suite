@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

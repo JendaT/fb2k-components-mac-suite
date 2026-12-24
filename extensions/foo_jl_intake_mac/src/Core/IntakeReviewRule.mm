@@ -7,7 +7,7 @@
 
 #include "IntakeStatusModel.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 bool recordNeedsReview(const IntakeRecord &record) {
     if (!record.needsReview) return false;

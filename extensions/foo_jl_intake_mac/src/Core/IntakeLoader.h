@@ -182,13 +182,14 @@
 #include "IntakeLibraryIndex.h"
 #include "IntakeLoadPolicy.h"
 #include "IntakeMountAliases.h"
+#include "IntakeNames.h"
 #include "IntakeProcess.h"
 #include "IntakeSidecarMembers.h"
 #include "IntakeView.h"
 #include "IntakeWatchFilter.h"
 #include "IntakeWatchSet.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 enum class PublishReason {
     Load,       // a successful status load

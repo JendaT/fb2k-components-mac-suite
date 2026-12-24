@@ -37,8 +37,9 @@
 
 #include "IntakeEnvelope.h"
 #include "IntakeMutationResult.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 struct AssignFollowUp {
     std::vector<std::string> propose;  // ids for `propose`, naming order

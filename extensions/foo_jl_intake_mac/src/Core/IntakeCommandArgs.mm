@@ -12,7 +12,7 @@
 
 extern char **environ;
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

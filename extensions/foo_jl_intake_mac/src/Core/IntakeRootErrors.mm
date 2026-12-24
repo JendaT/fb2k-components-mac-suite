@@ -7,7 +7,7 @@
 
 #include <unordered_set>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 void RootErrorStore::set(const std::string &id, std::string text, IntakeStatus baseline, Clock::time_point at) {
     put(id, std::move(text), baseline, at, false);

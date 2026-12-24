@@ -121,9 +121,10 @@
 #include <vector>
 
 #include "IntakeCliChoice.h"      // CliSource
+#include "IntakeNames.h"
 #include "IntakeSettingsParse.h"  // defaultBunSearchDirs, findBun, isExecutableFile
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 enum class CliCommand {
     Version,

@@ -89,9 +89,10 @@
 
 #include "IntakeAutoScan.h"  // AutoScanEvent
 #include "IntakeDebounce.h"
+#include "IntakeNames.h"
 #include "IntakeWatchFilter.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 struct WatcherOptions {
     double latencySeconds = 0.5;  // an old stream is released latency + 0.5 s after its replacement started

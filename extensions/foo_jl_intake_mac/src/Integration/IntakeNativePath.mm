@@ -13,7 +13,7 @@
 #include <cstring>
 #include <strings.h>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 

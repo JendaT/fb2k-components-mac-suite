@@ -21,7 +21,9 @@
 
 #include <string_view>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 struct SemVer {
     int major = 0;

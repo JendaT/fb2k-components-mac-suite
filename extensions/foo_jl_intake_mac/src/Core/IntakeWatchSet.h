@@ -84,9 +84,10 @@
 #include <vector>
 
 #include "IntakeMountAliases.h"
+#include "IntakeNames.h"
 #include "IntakeSettingsParse.h"  // WatchFolderList, parseWatchFolders, lexicalAbsolutePath
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // The parent of a lexically clean absolute path: "/a" for "/a/b", "/" for
 // "/a", "" for "/" or a relative path.

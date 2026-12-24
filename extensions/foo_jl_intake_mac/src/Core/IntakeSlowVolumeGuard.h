@@ -46,7 +46,9 @@
 #include <string_view>
 #include <vector>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 inline constexpr uint64_t kSlowNativePathMicros = 20000;
 inline constexpr int kSlowCallsToMark = 3;

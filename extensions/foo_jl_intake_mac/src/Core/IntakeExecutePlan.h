@@ -67,8 +67,9 @@
 #include "IntakeActionTable.h"
 #include "IntakeEnvelope.h"
 #include "IntakeMutationResult.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 struct DryRunRow {
     std::string id;

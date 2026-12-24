@@ -48,8 +48,9 @@
 #include <vector>
 
 #include "IntakeMountAliases.h"  // MountEntry, MountAliases::LinkEntry
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // A path's match key; false when it has none (another scheme, relative).
 using TagKeyFunction = std::function<bool(std::string_view path, std::string &key)>;

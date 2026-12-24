@@ -124,9 +124,10 @@
 #include "IntakeCommandArgs.h"
 #include "IntakeEnvelope.h"
 #include "IntakeMutationResult.h"
+#include "IntakeNames.h"
 #include "IntakeProcess.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // --- names ---
 

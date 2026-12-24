@@ -74,9 +74,11 @@
 #include <utility>
 #include <vector>
 
+#include "IntakeNames.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 using TagValue = std::vector<std::string>;
 

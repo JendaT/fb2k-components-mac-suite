@@ -57,9 +57,10 @@
 #include "IntakeCommandArgs.h"
 #include "IntakeEnvelope.h"
 #include "IntakeExecuteTracker.h"  // TagWriteForm, tagWriteFormWord
+#include "IntakeNames.h"
 #include "IntakeTagReview.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // --- calls ---
 

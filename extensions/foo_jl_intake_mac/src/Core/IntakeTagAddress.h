@@ -60,9 +60,10 @@
 
 #include "IntakeCommandArgs.h"
 #include "IntakeMountAliases.h"
+#include "IntakeNames.h"
 #include "IntakeProcess.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // --- budgets ---
 

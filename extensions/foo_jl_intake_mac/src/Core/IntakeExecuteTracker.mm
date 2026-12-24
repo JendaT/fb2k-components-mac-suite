@@ -23,7 +23,7 @@
 #include <unistd.h>
 #include <unordered_set>
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 const char *const kResumeRevertedText =
     "reverted to approved: the library copy was missing or did not verify; execute it again";

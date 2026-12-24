@@ -100,8 +100,9 @@
 #include "IntakeCliRunner.h"        // CliResult
 #include "IntakeEnvelope.h"         // CliError, CliOutcome
 #include "IntakeMutationResult.h"   // MutationRoot
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 // One root a scan wrote (data[].written[]).
 struct ScanWrittenRoot {

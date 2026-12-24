@@ -36,8 +36,9 @@
 
 #include "IntakeCliRunner.h"
 #include "IntakeExecuteTracker.h"
+#include "IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 struct TagWriteRunSpec {
     std::string directory;  // the output directory (production: ~/Library/Caches/foo_jl_intake)

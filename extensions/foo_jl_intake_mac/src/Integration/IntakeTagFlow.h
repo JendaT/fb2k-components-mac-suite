@@ -50,8 +50,9 @@
 #include "../Core/IntakeActionTable.h"
 #include "../Core/IntakeEnvelope.h"
 #include "../Core/IntakeExecuteTracker.h"
+#include "../Core/IntakeNames.h"
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 class IntakeView;
 

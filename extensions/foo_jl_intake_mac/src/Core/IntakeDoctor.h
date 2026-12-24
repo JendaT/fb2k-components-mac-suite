@@ -38,7 +38,9 @@
 #include <utility>
 #include <vector>
 
-namespace intake {
+#include "IntakeNames.h"
+
+namespace intake JL_HIDDEN {
 
 struct DoctorPython {
     std::string path;    // may be a bare name when not found; shown as given

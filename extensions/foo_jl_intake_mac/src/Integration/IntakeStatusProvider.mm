@@ -85,7 +85,7 @@ static_assert(std::is_same_v<decltype(jl_status_item::id), uint64_t> &&
                   std::is_same_v<decltype(jl_status_item::ended_ms), int64_t>,
               "jl_status_item's numbers");
 
-namespace intake {
+namespace intake JL_HIDDEN {
 
 namespace {
 
