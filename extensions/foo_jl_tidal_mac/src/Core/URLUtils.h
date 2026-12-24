@@ -11,6 +11,7 @@
 #import "../API/TidalConstants.h"
 #include <string>
 #include <optional>
+#include <vector>
 
 namespace tidal {
 
@@ -58,6 +59,15 @@ std::string makeTrackURL(const std::string& trackID);
 /// "tidal://track/123456?q=LOSSLESS". The pin is a request, not a guarantee:
 /// resolution still falls back when Tidal does not carry that tier.
 std::string makeTrackURL(const std::string& trackID, JLTidalQuality quality);
+
+/// Public share link for a track ID, "https://tidal.com/browse/track/<id>",
+/// which opens in a web browser or the TIDAL app. Built by toExternalURL.
+std::string makeTrackShareURL(const std::string& trackID);
+
+/// Share links for the TIDAL tracks among `paths` (tidal://track/... or a
+/// tidal.com track link), in order, one per distinct link. Anything else is
+/// skipped, and a "?q=" quality pin does not reach the link.
+std::vector<std::string> trackShareURLsForPaths(const std::vector<std::string>& paths);
 
 /// Check if a path is a Tidal URL of any kind (track, album, playlist, artist,
 /// internal or tidal.com web form).

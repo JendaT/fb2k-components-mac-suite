@@ -7,6 +7,7 @@
 
 #import "TidalBrowserController.h"
 #import "TidalAlbumArtCache.h"
+#import "TidalSyncRunner.h"
 #import "../Core/BrowserLogic.h"
 #import "../Core/TidalConfig.h"
 #import "../Core/TidalModels.h"
@@ -15,6 +16,7 @@
 #import "../API/TidalAPI.h"
 #import "../Services/TidalAlbumTrackStore.h"
 #import "../Services/TidalAuthService.h"
+#import "../Services/TidalSearchService.h"
 #import "../Services/TidalStreamResolver.h"
 #include "../fb2k_sdk.h"
 #import "../../../../shared/UIStyles.h"
@@ -85,6 +87,13 @@ static NSData *browserDragArchive(NSArray<NSString *> *urls) {
 static NSString *trackURLString(NSString *trackID) {
     return [NSString stringWithUTF8String:
             tidal::makeTrackURL(std::string(trackID.UTF8String ?: "")).c_str()];
+}
+
+// Public https://tidal.com/browse/track/<id> link, the same string the
+// playlist "Copy TIDAL share link" command produces.
+static NSString *trackShareURLString(NSString *trackID) {
+    return [NSString stringWithUTF8String:
+            tidal::makeTrackShareURL(std::string(trackID.UTF8String ?: "")).c_str()];
 }
 
 // Sentinel for "no pin: follow the global quality preference".
@@ -247,14 +256,14 @@ public:
 @property (nonatomic, copy, nullable) NSString *lastSearchQuery;
 @property (nonatomic, strong, nullable) NSTimer *searchDebounceTimer;
 @property (nonatomic, assign) NSUInteger searchGeneration;
+// Set while focus moves from the search field to an opened link's track, so
+// the end of that editing session does not run the query again.
+@property (nonatomic, assign) BOOL movingFocusFromSearchField;
 
 // Pagination
 @property (nonatomic, assign) NSInteger currentOffset;
 @property (nonatomic, assign) BOOL hasMoreResults;
 @property (nonatomic, assign) BOOL isLoadingMore;
-/// True from the start of a sync preview until its apply has fully finished,
-/// imports included. Guards against a second sync overlapping the first.
-@property (nonatomic, assign) BOOL syncInProgress;
 
 // Result arrays (only one is active at a time based on browseMode)
 @property (nonatomic, strong) NSMutableArray<JLTidalTrack *> *trackResults;
@@ -309,6 +318,15 @@ public:
                                                  selector:@selector(authStateChanged:)
                                                      name:JLTidalAuthStateDidChangeNotification
                                                    object:nil];
+        // Pull/Push run in JLTidalSyncRunner, started here or from the
+        // Library > TIDAL menu.
+        NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+        [nc addObserver:self selector:@selector(syncRunnerDidStart:)
+                   name:JLTidalSyncRunnerDidStartNotification object:nil];
+        [nc addObserver:self selector:@selector(syncRunnerStatus:)
+                   name:JLTidalSyncRunnerStatusNotification object:nil];
+        [nc addObserver:self selector:@selector(syncRunnerDidFinish:)
+                   name:JLTidalSyncRunnerDidFinishNotification object:nil];
     }
     return self;
 }
@@ -584,6 +602,10 @@ public:
     }
     [self setupColumnsForCurrentMode];
 
+    // A panel created or shown while a sync runs (from the menu or another
+    // panel) starts with its buttons greyed, not only on the next event.
+    [self updateSyncButtonsEnabled];
+
     if (self.lastSearchQuery.length > 0) {
         self.searchField.stringValue = self.lastSearchQuery;
         [self searchWithQuery:self.lastSearchQuery];
@@ -646,6 +668,7 @@ public:
     [contextMenu addItemWithTitle:@"Remove from Favorites" action:@selector(contextMenuRemoveFavorite:) keyEquivalent:@""];
     [contextMenu addItem:[NSMenuItem separatorItem]];
     [contextMenu addItemWithTitle:@"Copy URL" action:@selector(contextMenuCopyURL:) keyEquivalent:@""];
+    [contextMenu addItemWithTitle:@"Copy Share Link" action:@selector(contextMenuCopyShareLink:) keyEquivalent:@""];
     self.tableView.menu = contextMenu;
 }
 
@@ -1252,6 +1275,14 @@ public:
     [defaults setObject:query forKey:kDefaultsKeyLastSearch];
     [defaults setInteger:self.searchType forKey:kDefaultsKeySearchType];
 
+    // A pasted TIDAL link opens what it points to instead of searching for
+    // the URL's text.
+    JLTidalPastedLink *link = [JLTidalBrowserLogic pastedLinkForQuery:query];
+    if (link) {
+        [self openPastedLink:link];
+        return;
+    }
+
     [self.loadingSpinner setHidden:NO];
     [self.loadingSpinner startAnimation:nil];
     self.statusLabel.stringValue = [NSString stringWithFormat:@"Searching for \"%@\"...", query];
@@ -1274,108 +1305,111 @@ public:
     }
 }
 
+// The search service answers on main and hands the generation back; a
+// stale answer is dropped here, as before. It also seeds track results into
+// the metadata cache.
 - (void)searchTracksWithQuery:(NSString *)query offset:(NSInteger)offset {
-    NSUInteger generation = self.searchGeneration;
-    [[JLTidalAPI shared] searchTracksWithQuery:query
-                                         limit:kPageSize
-                                        offset:offset
-                                    completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (generation != self.searchGeneration) return; // Stale result
-            [self finishLoading];
-            self.isLoadingMore = NO;
+    [[JLTidalSearchService shared] searchText:query
+                                        kinds:JLTidalSearchKindTracks
+                                        limit:kPageSize
+                                       offset:offset
+                                   generation:self.searchGeneration
+                                   completion:^(JLTidalSearchResults *results, NSError *error,
+                                                NSUInteger generation) {
+        if (generation != self.searchGeneration) return; // Stale result
+        [self finishLoading];
+        self.isLoadingMore = NO;
 
-            if (error) {
-                [self showError:error.localizedDescription forQuery:query];
-                return;
-            }
+        if (error) {
+            [self showError:error.localizedDescription forQuery:query];
+            return;
+        }
 
-            if (tracks) {
-                [[JLTidalStreamResolver shared] seedMetadataForTracks:tracks];
-                [self.trackResults addObjectsFromArray:tracks];
-            }
-            self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
-                                                                      returnedCount:(NSInteger)tracks.count];
-            self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)tracks.count
-                                                                             pageSize:kPageSize];
-            [self.tableView reloadData];
+        NSArray<JLTidalTrack *> *tracks = results.tracks;
+        [self.trackResults addObjectsFromArray:tracks];
+        self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
+                                                                  returnedCount:(NSInteger)tracks.count];
+        self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)tracks.count
+                                                                         pageSize:kPageSize];
+        [self.tableView reloadData];
 
-            if (self.trackResults.count == 0) {
-                self.statusLabel.stringValue = [NSString stringWithFormat:@"No tracks for \"%@\"", query];
-            } else {
-                self.statusLabel.stringValue = [self statusForCount:self.trackResults.count
-                                                               noun:@"track"
-                                                            hasMore:self.hasMoreResults];
-            }
-        });
+        if (self.trackResults.count == 0) {
+            self.statusLabel.stringValue = [NSString stringWithFormat:@"No tracks for \"%@\"", query];
+        } else {
+            self.statusLabel.stringValue = [self statusForCount:self.trackResults.count
+                                                           noun:@"track"
+                                                        hasMore:self.hasMoreResults];
+        }
     }];
 }
 
 - (void)searchAlbumsWithQuery:(NSString *)query offset:(NSInteger)offset {
-    NSUInteger generation = self.searchGeneration;
-    [[JLTidalAPI shared] searchAlbumsWithQuery:query
-                                         limit:kPageSize
-                                        offset:offset
-                                    completion:^(NSArray<JLTidalAlbum *> *albums, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (generation != self.searchGeneration) return; // Stale result
-            [self finishLoading];
-            self.isLoadingMore = NO;
+    [[JLTidalSearchService shared] searchText:query
+                                        kinds:JLTidalSearchKindAlbums
+                                        limit:kPageSize
+                                       offset:offset
+                                   generation:self.searchGeneration
+                                   completion:^(JLTidalSearchResults *results, NSError *error,
+                                                NSUInteger generation) {
+        if (generation != self.searchGeneration) return; // Stale result
+        [self finishLoading];
+        self.isLoadingMore = NO;
 
-            if (error) {
-                [self showError:error.localizedDescription forQuery:query];
-                return;
-            }
+        if (error) {
+            [self showError:error.localizedDescription forQuery:query];
+            return;
+        }
 
-            if (albums) [self.albumResults addObjectsFromArray:albums];
-            self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
-                                                                      returnedCount:(NSInteger)albums.count];
-            self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)albums.count
-                                                                             pageSize:kPageSize];
-            [self.tableView reloadData];
+        NSArray<JLTidalAlbum *> *albums = results.albums;
+        [self.albumResults addObjectsFromArray:albums];
+        self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
+                                                                  returnedCount:(NSInteger)albums.count];
+        self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)albums.count
+                                                                         pageSize:kPageSize];
+        [self.tableView reloadData];
 
-            if (self.albumResults.count == 0) {
-                self.statusLabel.stringValue = [NSString stringWithFormat:@"No albums for \"%@\"", query];
-            } else {
-                self.statusLabel.stringValue = [self statusForCount:self.albumResults.count
-                                                               noun:@"album"
-                                                            hasMore:self.hasMoreResults];
-            }
-        });
+        if (self.albumResults.count == 0) {
+            self.statusLabel.stringValue = [NSString stringWithFormat:@"No albums for \"%@\"", query];
+        } else {
+            self.statusLabel.stringValue = [self statusForCount:self.albumResults.count
+                                                           noun:@"album"
+                                                        hasMore:self.hasMoreResults];
+        }
     }];
 }
 
 - (void)searchArtistsWithQuery:(NSString *)query offset:(NSInteger)offset {
-    NSUInteger generation = self.searchGeneration;
-    [[JLTidalAPI shared] searchArtistsWithQuery:query
-                                          limit:kPageSize
-                                         offset:offset
-                                     completion:^(NSArray<JLTidalArtist *> *artists, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (generation != self.searchGeneration) return; // Stale result
-            [self finishLoading];
-            self.isLoadingMore = NO;
+    [[JLTidalSearchService shared] searchText:query
+                                        kinds:JLTidalSearchKindArtists
+                                        limit:kPageSize
+                                       offset:offset
+                                   generation:self.searchGeneration
+                                   completion:^(JLTidalSearchResults *results, NSError *error,
+                                                NSUInteger generation) {
+        if (generation != self.searchGeneration) return; // Stale result
+        [self finishLoading];
+        self.isLoadingMore = NO;
 
-            if (error) {
-                [self showError:error.localizedDescription forQuery:query];
-                return;
-            }
+        if (error) {
+            [self showError:error.localizedDescription forQuery:query];
+            return;
+        }
 
-            if (artists) [self.artistResults addObjectsFromArray:artists];
-            self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
-                                                                      returnedCount:(NSInteger)artists.count];
-            self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)artists.count
-                                                                             pageSize:kPageSize];
-            [self.tableView reloadData];
+        NSArray<JLTidalArtist *> *artists = results.artists;
+        [self.artistResults addObjectsFromArray:artists];
+        self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
+                                                                  returnedCount:(NSInteger)artists.count];
+        self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)artists.count
+                                                                         pageSize:kPageSize];
+        [self.tableView reloadData];
 
-            if (self.artistResults.count == 0) {
-                self.statusLabel.stringValue = [NSString stringWithFormat:@"No artists for \"%@\"", query];
-            } else {
-                self.statusLabel.stringValue = [self statusForCount:self.artistResults.count
-                                                               noun:@"artist"
-                                                            hasMore:self.hasMoreResults];
-            }
-        });
+        if (self.artistResults.count == 0) {
+            self.statusLabel.stringValue = [NSString stringWithFormat:@"No artists for \"%@\"", query];
+        } else {
+            self.statusLabel.stringValue = [self statusForCount:self.artistResults.count
+                                                           noun:@"artist"
+                                                        hasMore:self.hasMoreResults];
+        }
     }];
 }
 
@@ -1488,9 +1522,120 @@ public:
     [self updateStatusLabel];
 }
 
+#pragma mark - Pasted Links
+
+// A TIDAL link in the search field opens its album, with the linked track
+// selected. searchWithQuery: has already reset the search state, persisted
+// the query and bumped searchGeneration.
+- (void)openPastedLink:(JLTidalPastedLink *)link {
+    // The root lists are emptied, so Back from the album lands on a blank
+    // search level rather than the results of an earlier search.
+    [self.trackResults removeAllObjects];
+    [self.albumResults removeAllObjects];
+    [self.artistResults removeAllObjects];
+    self.isLoadingMore = NO;
+    [self.tableView reloadData];
+
+    if (link.kind == JLTidalPastedLinkKindUnsupported) {
+        [self finishLoading];
+        self.statusLabel.stringValue = @"Only track and album links can be opened here";
+        return;
+    }
+
+    [self.loadingSpinner setHidden:NO];
+    [self.loadingSpinner startAnimation:nil];
+    self.statusLabel.stringValue = @"Opening TIDAL link...";
+
+    NSUInteger generation = self.searchGeneration;
+    NSString *trackID = link.trackID;
+    tidal::logDebug([[NSString stringWithFormat:@"Opening pasted link: track=%@ album=%@",
+                      trackID ?: @"-", link.albumID ?: @"-"] UTF8String]);
+
+    if (link.albumID.length > 0) {
+        [self openPastedLinkAlbumID:link.albumID highlightTrackID:trackID generation:generation];
+        return;
+    }
+
+    // A plain track link does not name its album: the track's metadata does.
+    [[JLTidalAPI shared] getTrackMetadataForTrackID:trackID
+                                         completion:^(NSDictionary *json, NSError *error) {
+        JLTidalTrack *track = json ? [[JLTidalTrack alloc] initWithDictionary:json] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (generation != self.searchGeneration) return;  // Stale result
+            if (error || track.albumID.length == 0) {
+                [self finishLoading];
+                [self showPastedLinkError:error ? error.localizedDescription : @"the track has no album"];
+                return;
+            }
+            [self openPastedLinkAlbumID:track.albumID highlightTrackID:trackID generation:generation];
+        });
+    }];
+}
+
+// The album is fetched on its own because a track's album object carries no
+// artist, and the drill-down title needs it.
+- (void)openPastedLinkAlbumID:(NSString *)albumID
+             highlightTrackID:(nullable NSString *)trackID
+                   generation:(NSUInteger)generation {
+    [[JLTidalAPI shared] getAlbumForAlbumID:albumID
+                                 completion:^(JLTidalAlbum *album, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (generation != self.searchGeneration) return;  // Stale result
+            [self finishLoading];
+            if (!album) {
+                [self showPastedLinkError:error ? error.localizedDescription : @"the album was not found"];
+                return;
+            }
+
+            // Back returns to the empty search level, not the loading message.
+            JLTidalBrowserReturnPoint *rp = [self snapshotCurrentLevel];
+            rp.status = @"";
+            rp.selection = [NSIndexSet indexSet];
+            [self.backStack addObject:rp];
+
+            // No artist level above this album: it was reached from a link.
+            self.currentArtist = nil;
+            [self drillIntoAlbum:album highlightTrackID:trackID];
+        });
+    }];
+}
+
+- (void)showPastedLinkError:(NSString *)errorMessage {
+    NSString *message = [NSString stringWithFormat:@"Failed to open TIDAL link: %@", errorMessage];
+    tidal::logError([message UTF8String]);
+    self.statusLabel.stringValue = message;
+}
+
+// Selects and reveals the track's row once an album's tracks are on screen.
+// Focus follows only when the user is still in the search field, so the
+// query restored at launch never takes focus from elsewhere.
+- (void)highlightTrackWithID:(NSString *)trackID {
+    NSUInteger row = [self.trackResults indexOfObjectPassingTest:
+                      ^BOOL(JLTidalTrack *track, NSUInteger idx, BOOL *stop) {
+        return [track.trackID isEqualToString:trackID];
+    }];
+    if (row == NSNotFound) return;  // Not on this album: the album alone is shown.
+
+    [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+    [self.tableView scrollRowToVisible:(NSInteger)row];
+
+    NSWindow *window = self.view.window;
+    NSText *editor = self.searchField.currentEditor;
+    if (window && editor && window.firstResponder == editor) {
+        self.movingFocusFromSearchField = YES;
+        [window makeFirstResponder:self.tableView];
+        self.movingFocusFromSearchField = NO;
+    }
+}
+
 #pragma mark - Drill-Down
 
 - (void)drillIntoAlbum:(JLTidalAlbum *)album {
+    [self drillIntoAlbum:album highlightTrackID:nil];
+}
+
+// `highlightTrackID`: the track to select once the album's tracks are loaded.
+- (void)drillIntoAlbum:(JLTidalAlbum *)album highlightTrackID:(nullable NSString *)highlightTrackID {
     self.currentAlbum = album;
     // Nested under an artist: the artist becomes a clickable parent segment.
     // Opened straight from a search there is no level above, so the artist is
@@ -1537,6 +1682,7 @@ public:
             self.statusLabel.stringValue = [self statusForCount:self.trackResults.count
                                                            noun:@"track"
                                                         hasMore:NO];
+            if (highlightTrackID.length > 0) [self highlightTrackWithID:highlightTrackID];
         });
     }];
 }
@@ -1790,6 +1936,8 @@ public:
     // Also search on Enter (immediate, no debounce)
     NSSearchField *field = notification.object;
     if (field != self.searchField) return;
+    // Focus moved to a pasted link's track: the link is already open.
+    if (self.movingFocusFromSearchField) return;
 
     [self.searchDebounceTimer invalidate];
     self.searchDebounceTimer = nil;
@@ -2612,6 +2760,25 @@ provideDataForType:(NSPasteboardType)type {
     }
 }
 
+- (void)contextMenuCopyShareLink:(id)sender {
+    if (![self isShowingTracks]) return;
+    NSArray<JLTidalTrack *> *tracks = [self selectedTracks];
+    if (tracks.count == 0) return;
+
+    NSMutableArray<NSString *> *links = [NSMutableArray arrayWithCapacity:tracks.count];
+    for (JLTidalTrack *track in tracks) {
+        [links addObject:trackShareURLString(track.trackID)];
+    }
+
+    NSPasteboard *pb = [NSPasteboard generalPasteboard];
+    [pb clearContents];
+    [pb setString:[links componentsJoinedByString:@"\n"] forType:NSPasteboardTypeString];
+
+    self.statusLabel.stringValue = [NSString stringWithFormat:@"Copied %lu share link%@ to clipboard",
+                                    (unsigned long)tracks.count,
+                                    tracks.count == 1 ? @"" : @"s"];
+}
+
 - (void)contextMenuAddFavorite:(id)sender {
     NSArray<JLTidalTrack *> *tracks = [self selectedTracks];
     if (tracks.count == 0) return;
@@ -2731,7 +2898,8 @@ provideDataForType:(NSPasteboardType)type {
     NSUInteger selectedCount = self.tableView.selectedRowIndexes.count;
     if (selectedCount == 0) return NO;
 
-    if (menuItem.action == @selector(contextMenuCopyURL:)) {
+    if (menuItem.action == @selector(contextMenuCopyURL:) ||
+        menuItem.action == @selector(contextMenuCopyShareLink:)) {
         return [self isShowingTracks];
     }
     if (menuItem.action == @selector(contextMenuAddFavorite:) ||
@@ -2756,168 +2924,51 @@ provideDataForType:(NSPasteboardType)type {
 #pragma mark - Playlist Sync
 
 - (void)syncPullClicked:(id)sender {
-    [self runSyncWithCheckingMessage:@"Checking TIDAL playlists..."
-                           direction:@"Pull from TIDAL"
-                        emptyMessage:@"Everything is up to date"
-                     applyingMessage:@"Syncing playlists..."
-                       successPrefix:@"Pull complete"
-                         errorPrefix:@"Sync error"
-                   includesDeletions:YES
-                             preview:^(JLTidalSyncPreviewCompletion completion) {
-        [[JLTidalPlaylistSync shared] previewPullFromTidalWithCompletion:completion];
-    }
-                               apply:^(JLTidalSyncReport *report, void (^completion)(BOOL, NSError *)) {
-        [[JLTidalPlaylistSync shared] applyPullWithReport:report completion:completion];
-    }];
+    NSString *refusal = [[JLTidalSyncRunner shared] startDirection:JLTidalSyncDirectionPull origin:self];
+    if (refusal) self.statusLabel.stringValue = refusal;
 }
 
 - (void)syncPushClicked:(id)sender {
-    [self runSyncWithCheckingMessage:@"Checking local playlists..."
-                           direction:@"Push to TIDAL"
-                        emptyMessage:@"Nothing to push"
-                     applyingMessage:@"Pushing to TIDAL..."
-                       successPrefix:@"Push complete"
-                         errorPrefix:@"Push error"
-                   includesDeletions:NO
-                             preview:^(JLTidalSyncPreviewCompletion completion) {
-        [[JLTidalPlaylistSync shared] previewPushToTidalWithCompletion:completion];
-    }
-                               apply:^(JLTidalSyncReport *report, void (^completion)(BOOL, NSError *)) {
-        [[JLTidalPlaylistSync shared] applyPushWithReport:report completion:completion];
-    }];
+    NSString *refusal = [[JLTidalSyncRunner shared] startDirection:JLTidalSyncDirectionPush origin:self];
+    if (refusal) self.statusLabel.stringValue = refusal;
 }
 
-// Shared driver for the pull/push sync buttons; the two flows differ only in
-// their preview/apply calls, user-facing strings, and whether deletions count
-// toward the "anything to do" check.
-- (void)runSyncWithCheckingMessage:(NSString *)checkingMessage
-                         direction:(NSString *)direction
-                      emptyMessage:(NSString *)emptyMessage
-                   applyingMessage:(NSString *)applyingMessage
-                     successPrefix:(NSString *)successPrefix
-                       errorPrefix:(NSString *)errorPrefix
-                 includesDeletions:(BOOL)includesDeletions
-                           preview:(void (^)(JLTidalSyncPreviewCompletion))preview
-                             apply:(void (^)(JLTidalSyncReport *report,
-                                             void (^completion)(BOOL, NSError *)))apply {
-    if (![[JLTidalAuthService shared] hasSession]) {
-        self.statusLabel.stringValue = @"Not signed in - configure in Preferences";
-        return;
-    }
-    if (self.syncInProgress) {
-        self.statusLabel.stringValue = @"A sync is already running";
-        return;
-    }
-
-    // Both buttons stay disabled from here until the apply has really
-    // finished. Re-arming them when the PREVIEW returned meant a second
-    // preview could be taken while the first apply's imports were still in
-    // flight: it saw the not-yet-populated playlists as empty, planned an
-    // Update, and when both imports landed every track was there twice --
-    // which the set-based planner then reported as Unchanged forever.
-    self.syncInProgress = YES;
-    self.syncPullButton.enabled = NO;
-    self.syncPushButton.enabled = NO;
-    self.statusLabel.stringValue = checkingMessage;
-    [self.loadingSpinner setHidden:NO];
-    [self.loadingSpinner startAnimation:nil];
-
-    __weak typeof(self) weakSelf = self;
-    void (^finish)(NSString *) = ^(NSString *message) {
-        typeof(self) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        [strongSelf.loadingSpinner setHidden:YES];
-        [strongSelf.loadingSpinner stopAnimation:nil];
-        strongSelf.syncInProgress = NO;
-        strongSelf.syncPullButton.enabled = YES;
-        strongSelf.syncPushButton.enabled = YES;
-        if (message) strongSelf.statusLabel.stringValue = message;
-    };
-
-    preview(^(JLTidalSyncReport *report, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            typeof(self) strongSelf = weakSelf;
-            if (!strongSelf) return;
-
-            if (error) {
-                finish([NSString stringWithFormat:@"Sync failed: %@", error.localizedDescription]);
-                return;
-            }
-
-            // Moves count: a pull that only moves playlists into their TIDAL
-            // folders still has to show its preview.
-            if (report.totalCreated == 0 && report.totalUpdated == 0 && report.totalRenamed == 0 &&
-                (!includesDeletions || report.totalDeleted == 0)) {
-                finish(emptyMessage);
-                return;
-            }
-
-            [strongSelf.loadingSpinner setHidden:YES];
-            [strongSelf.loadingSpinner stopAnimation:nil];
-
-            [strongSelf showSyncConfirmDialog:report direction:direction applyBlock:^{
-                typeof(self) innerSelf = weakSelf;
-                if (!innerSelf) return;
-                innerSelf.statusLabel.stringValue = applyingMessage;
-                [innerSelf.loadingSpinner setHidden:NO];
-                [innerSelf.loadingSpinner startAnimation:nil];
-
-                apply(report, ^(BOOL success, NSError *applyError) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        finish(success
-                            ? [NSString stringWithFormat:@"%@: %@", successPrefix, [report summary]]
-                            : [NSString stringWithFormat:@"%@: %@", errorPrefix,
-                               applyError.localizedDescription ?: @"unknown error"]);
-                    });
-                });
-            } cancelBlock:^{
-                finish(@"Sync cancelled");
-            }];
-        });
-    });
+- (void)updateSyncButtonsEnabled {
+    BOOL idle = ![JLTidalSyncRunner shared].running;
+    self.syncPullButton.enabled = idle;
+    self.syncPushButton.enabled = idle;
 }
 
-- (void)showSyncConfirmDialog:(JLTidalSyncReport *)report
-                    direction:(NSString *)direction
-                   applyBlock:(void (^)(void))applyBlock
-                  cancelBlock:(void (^)(void))cancelBlock {
-    NSMutableString *details = [NSMutableString string];
-    for (JLTidalSyncChange *change in report.changes) {
-        if (change.changeType == JLTidalSyncChangeTypeUnchanged) continue;
+- (BOOL)isOriginOfSync:(NSNotification *)note {
+    return note.userInfo[JLTidalSyncRunnerOriginKey] == self;
+}
 
-        NSString *action;
-        switch (change.changeType) {
-            case JLTidalSyncChangeTypeCreate: action = @"Create"; break;
-            case JLTidalSyncChangeTypeRename: action = @"Move"; break;
-            case JLTidalSyncChangeTypeUpdate: action = @"Update"; break;
-            case JLTidalSyncChangeTypeDelete: action = @"Remove"; break;
-            default: continue;
-        }
-        if (change.changeType == JLTidalSyncChangeTypeRename) {
-            [details appendFormat:@"%@: %@ -> %@", action, change.previousName, change.playlistName];
-        } else {
-            [details appendFormat:@"%@: %@", action, change.playlistName];
-        }
-        if (change.tracksAdded > 0) [details appendFormat:@" (+%ld)", (long)change.tracksAdded];
-        if (change.tracksRemoved > 0) [details appendFormat:@" (-%ld)", (long)change.tracksRemoved];
-        [details appendString:@"\n"];
+// Every panel greys its buttons while any sync runs; only the panel that
+// started it shows its progress and result, as before.
+- (void)syncRunnerDidStart:(NSNotification *)note {
+    [self updateSyncButtonsEnabled];
+}
+
+- (void)syncRunnerStatus:(NSNotification *)note {
+    if (![self isOriginOfSync:note]) return;
+    NSString *message = note.userInfo[JLTidalSyncRunnerMessageKey];
+    if (message) self.statusLabel.stringValue = message;
+    if ([note.userInfo[JLTidalSyncRunnerBusyKey] boolValue]) {
+        [self.loadingSpinner setHidden:NO];
+        [self.loadingSpinner startAnimation:nil];
+    } else {
+        [self.loadingSpinner setHidden:YES];
+        [self.loadingSpinner stopAnimation:nil];
     }
+}
 
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = direction;
-    alert.informativeText = [NSString stringWithFormat:@"%@\n\n%@", [report summary], details];
-    [alert addButtonWithTitle:@"Apply"];
-    [alert addButtonWithTitle:@"Cancel"];
-    alert.alertStyle = NSAlertStyleInformational;
-
-    NSModalResponse response = [alert runModal];
-    if (response == NSAlertFirstButtonReturn) {
-        applyBlock();
-    } else if (cancelBlock) {
-        // Cancel must re-arm the buttons too, or a declined sync leaves the
-        // panel permanently unable to start another.
-        cancelBlock();
-    }
+- (void)syncRunnerDidFinish:(NSNotification *)note {
+    [self updateSyncButtonsEnabled];
+    if (![self isOriginOfSync:note]) return;
+    [self.loadingSpinner setHidden:YES];
+    [self.loadingSpinner stopAnimation:nil];
+    NSString *message = note.userInfo[JLTidalSyncRunnerMessageKey];
+    if (message) self.statusLabel.stringValue = message;
 }
 
 #pragma mark - Helpers

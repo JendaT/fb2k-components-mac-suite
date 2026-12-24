@@ -81,6 +81,29 @@ static void testExpiry(void) {
     CHECK(cache.get("alive", kQ) != nil, "live entry survives purge");
 }
 
+// A resolve that started before a clear (a sign-in) must not put its answer
+// back afterwards.
+static void testEpochAfterClear(void) {
+    StreamCache &cache = StreamCache::shared();
+    cache.clear();
+
+    uint64_t before = cache.currentEpoch();
+    cache.clear();
+    CHECK(cache.currentEpoch() != before, "clear bumps the epoch");
+
+    cache.set("t9", kQ, makeInfo(@"t9"), before);
+    CHECK(cache.get("t9", kQ) == nil, "set with a pre-clear epoch is dropped");
+
+    JLTidalPlaybackInfo *fresh = makeInfo(@"t9");
+    cache.set("t9", kQ, fresh, cache.currentEpoch());
+    CHECK(cache.get("t9", kQ) == fresh, "set with the current epoch is stored");
+
+    JLTidalPlaybackInfo *plain = makeInfo(@"t10");
+    cache.set("t10", kQ, plain);
+    CHECK(cache.get("t10", kQ) == plain, "set without an epoch still stores");
+    cache.clear();
+}
+
 static void testClearAndShutdown(void) {
     StreamCache &cache = StreamCache::shared();
 
@@ -101,6 +124,7 @@ int main(void) {
         testSetGetRemove();
         testQualityKeying();
         testExpiry();
+        testEpochAfterClear();
         testClearAndShutdown();  // must run last -- shutdown is terminal
     }
     return testHarnessFinish("StreamCache");

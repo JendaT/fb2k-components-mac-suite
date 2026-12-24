@@ -7,6 +7,7 @@
 
 #import "TidalAPI.h"
 #import "TidalAPIPrivate.h"
+#import "TidalAPITesting.h"
 #import "RateLimiter.h"
 #import "../Core/TidalErrors.h"
 // TidalLog, not TidalConfig: the only thing this file wanted from TidalConfig
@@ -20,6 +21,32 @@
 #import "../Core/PaginationPolicy.h"
 #import "../Core/ResponseParser.h"
 #import "../Core/FolderTreeWalker.h"
+#import "../Core/PKCEAuth.h"
+#include <atomic>
+
+// An attempt's task is what a request handle cancels.
+@interface NSURLSessionTask (JLTidalCancellableTask) <JLTidalCancellableTask>
+@end
+@implementation NSURLSessionTask (JLTidalCancellableTask)
+@end
+
+static NSError *JLTidalCancelledError(void) {
+    return JLTidalError(JLTidalErrorCancelled, @"Cancelled");
+}
+
+// JLTidalErrorNetworkFailure with the transport error's message, as before,
+// and its domain and code under NSUnderlyingErrorKey, so a reader can tell a
+// timeout from no network. Only those two: the transport error's userInfo
+// holds the failing URL, query string included, which must never reach a log.
+static NSError *JLTidalTransportError(NSError *transportError) {
+    NSMutableDictionary *userInfo = [NSMutableDictionary dictionary];
+    if (transportError.localizedDescription) userInfo[NSLocalizedDescriptionKey] = transportError.localizedDescription;
+    if (transportError.domain) {
+        userInfo[NSUnderlyingErrorKey] = [NSError errorWithDomain:transportError.domain code:transportError.code
+                                                         userInfo:nil];
+    }
+    return [NSError errorWithDomain:JLTidalErrorDomain code:JLTidalErrorNetworkFailure userInfo:userInfo];
+}
 
 #pragma mark - Pagination
 
@@ -29,7 +56,10 @@
 static const NSInteger kTidalPaginationCeiling = 10000;
 
 typedef void (^JLTidalPageCompletion)(NSArray * _Nullable items, NSError * _Nullable error);
-typedef void (^JLTidalPageFetch)(NSInteger limit, NSInteger offset, JLTidalPageCompletion pageCompletion);
+// Returns the page request's handle (nil when it cannot be cancelled), so a
+// cancelled paged fetch can abort the page in flight.
+typedef id<JLTidalCancellable> _Nullable (^JLTidalPageFetch)(NSInteger limit, NSInteger offset,
+                                                             JLTidalPageCompletion pageCompletion);
 
 @implementation JLTidalDeviceCode
 
@@ -99,22 +129,44 @@ static NSData *JLTidalOAuthFormBody(NSArray<NSString *> *keysAndValues) {
     return [[pairs componentsJoinedByString:@"&"] dataUsingEncoding:NSUTF8StringEncoding];
 }
 
-#pragma mark - JSON Access
-
-// Defensive json[key][@"items"] lookup for search responses — returns nil
-// unless every level has the expected type.
-static NSArray *JLTidalItemsArray(id json, NSString *key) {
-    if (![json isKindOfClass:[NSDictionary class]]) return nil;
-    id container = ((NSDictionary *)json)[key];
-    if (![container isKindOfClass:[NSDictionary class]]) return nil;
-    id items = ((NSDictionary *)container)[@"items"];
-    return [items isKindOfClass:[NSArray class]] ? (NSArray *)items : nil;
-}
-
 @interface JLTidalAPI ()
 @property (nonatomic, strong) NSURLSession *urlSession;
 @property (atomic, strong, readwrite, nullable) JLTidalSession *session;
+- (instancetype)initWithURLSession:(NSURLSession *)urlSession;
+/// YES for a -sourceClient: its requests take the source gate.
+- (BOOL)isSourceClient;
 @end
+
+/// What -sourceClient returns: its owner's session, token refresh handler and
+/// URL session, read through at each request. Only its request gate is its
+/// own.
+@interface JLTidalSourceAPI : JLTidalAPI
+- (instancetype)initWithOwner:(JLTidalAPI *)owner;
+@end
+
+/// A request's wait before its next attempt. A cancel ends the request at once,
+/// so its slot isn't held until the timer fires. Ends on another queue: a
+/// completion never runs inside -cancel.
+@interface JLTidalRequestWait : NSObject <JLTidalCancellableTask>
+@property (nonatomic, copy) void (^onCancel)(void);
+@end
+
+@implementation JLTidalRequestWait
+- (void)cancel {
+    if (self.onCancel) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), self.onCancel);
+}
+@end
+
+/// NO when the request was cancelled already: it has been ended, don't wait.
+/// The timer still fires after a cancel and ends the request a second time,
+/// which the handle ignores.
+static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion ending) {
+    JLTidalRequestWait *wait = [[JLTidalRequestWait alloc] init];
+    wait.onCancel = ^{ ending(nil, nil, JLTidalCancelledError()); };
+    if ([handle beginAttemptWithTask:wait]) return YES;
+    ending(nil, nil, JLTidalCancelledError());
+    return NO;
+}
 
 @implementation JLTidalAPI
 
@@ -128,14 +180,31 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 }
 
 - (instancetype)init {
+    NSURLSessionConfiguration *config = [NSURLSessionConfiguration defaultSessionConfiguration];
+    config.timeoutIntervalForRequest = 30;
+    config.timeoutIntervalForResource = 60;
+    return [self initWithSessionConfiguration:config];
+}
+
+- (instancetype)initWithSessionConfiguration:(NSURLSessionConfiguration *)configuration {
+    return [self initWithURLSession:[NSURLSession sessionWithConfiguration:configuration]];
+}
+
+- (instancetype)initWithURLSession:(NSURLSession *)urlSession {
     self = [super init];
     if (self) {
-        NSURLSessionConfiguration *config = [NSURLSessionConfiguration defaultSessionConfiguration];
-        config.timeoutIntervalForRequest = 30;
-        config.timeoutIntervalForResource = 60;
-        _urlSession = [NSURLSession sessionWithConfiguration:config];
+        _urlSession = urlSession;
     }
     return self;
+}
+
+- (JLTidalAPI *)sourceClient {
+    if ([self isSourceClient]) return self;
+    return [[JLTidalSourceAPI alloc] initWithOwner:self];
+}
+
+- (BOOL)isSourceClient {
+    return NO;
 }
 
 #pragma mark - Pagination Driver
@@ -143,13 +212,46 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 // Sequentially fetch pages via pageFetch, accumulating until a short page.
 // On any page error or on hitting the ceiling the whole fetch fails —
 // a partial list is never returned as if complete.
-- (void)fetchAllPagesWithLimit:(NSInteger)limit
-                        offset:(NSInteger)offset
-                   accumulated:(NSMutableArray *)accumulated
-                   description:(NSString *)what
-                     pageFetch:(JLTidalPageFetch)pageFetch
-                    completion:(JLTidalPageCompletion)completion {
-    pageFetch(limit, offset, ^(NSArray *items, NSError *error) {
+//
+// The returned handle covers every page: a cancel aborts the page in flight
+// and no further page starts. The completion runs once, with
+// JLTidalErrorCancelled when a cancel came first.
+- (JLTidalOperationHandle *)fetchAllPagesWithLimit:(NSInteger)limit
+                                       description:(NSString *)what
+                                         pageFetch:(JLTidalPageFetch)pageFetch
+                                        completion:(JLTidalPageCompletion)completion {
+    JLTidalOperationHandle *operation = [[JLTidalOperationHandle alloc] init];
+    JLTidalPageCompletion ending = ^(NSArray *items, NSError *error) {
+        BOOL cancelled = NO;
+        if (![operation finishAsCancelled:&cancelled]) return;
+        if (cancelled) {
+            completion(nil, JLTidalCancelledError());
+            return;
+        }
+        completion(items, error);
+    };
+    [self fetchPagesWithLimit:limit
+                       offset:0
+                  accumulated:[NSMutableArray array]
+                  description:what
+                    operation:operation
+                    pageFetch:pageFetch
+                   completion:ending];
+    return operation;
+}
+
+- (void)fetchPagesWithLimit:(NSInteger)limit
+                     offset:(NSInteger)offset
+                accumulated:(NSMutableArray *)accumulated
+                description:(NSString *)what
+                  operation:(JLTidalOperationHandle *)operation
+                  pageFetch:(JLTidalPageFetch)pageFetch
+                 completion:(JLTidalPageCompletion)completion {
+    if (operation.isCancelled) {
+        completion(nil, JLTidalCancelledError());
+        return;
+    }
+    id<JLTidalCancellable> page = pageFetch(limit, offset, ^(NSArray *items, NSError *error) {
         if (error) {
             completion(nil, error);
             return;
@@ -175,15 +277,17 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
                      what, (long)kTidalPaginationCeiling]));
                 break;
             case JLTidalPageActionContinue:
-                [self fetchAllPagesWithLimit:limit
-                                      offset:(NSInteger)accumulated.count
-                                 accumulated:accumulated
-                                 description:what
-                                   pageFetch:pageFetch
-                                  completion:completion];
+                [self fetchPagesWithLimit:limit
+                                   offset:(NSInteger)accumulated.count
+                              accumulated:accumulated
+                              description:what
+                                operation:operation
+                                pageFetch:pageFetch
+                               completion:completion];
                 break;
         }
     });
+    [operation addChild:page];
 }
 
 #pragma mark - OAuth Device Authorization
@@ -325,7 +429,8 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
         }
 
         // Parse successful token response
-        JLTidalSession *session = [JLTidalResponseParser sessionFromTokenResponse:json];
+        JLTidalSession *session = [JLTidalResponseParser sessionFromTokenResponse:json
+                                                                       clientKind:JLTidalClientKindDeviceCode];
         if (session) {
             [[JLTidalRateLimiter shared] recordSuccess];
             tidal::logInfo("Successfully obtained access token");
@@ -337,13 +442,27 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 }
 
 - (void)refreshTokenWithCompletion:(JLTidalSessionCompletion)completion {
-    // Snapshot: the session may be swapped by AuthService mid-request.
+    // Snapshot: the session may be swapped by AuthService mid-request. The
+    // client is chosen from this snapshot, never from a later session.
     JLTidalSession *currentSession = self.session;
     if (!currentSession.refreshToken) {
         completion(nil, JLTidalError(JLTidalErrorNotAuthenticated, @"No refresh token available"));
         return;
     }
+    [self postRefreshForSession:currentSession
+                     clientKind:currentSession.clientKind
+                     isFallback:NO
+                     completion:completion];
+}
 
+// A refresh token only refreshes with the client that issued it. The
+// fallback is a safety net for a session whose stored kind is wrong: one
+// retry with the other client on invalid_client / unauthorized_client, and
+// the kind that worked travels with the new session from then on.
+- (void)postRefreshForSession:(JLTidalSession *)currentSession
+                   clientKind:(JLTidalClientKind)clientKind
+                   isFallback:(BOOL)isFallback
+                   completion:(JLTidalSessionCompletion)completion {
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@%@",
                                        kTidalAuthBaseURL, kTidalTokenEndpoint]];
 
@@ -351,13 +470,13 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
     request.HTTPMethod = @"POST";
     [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
 
-    request.HTTPBody = JLTidalOAuthFormBody(@[@"client_id", kTidalClientID,
-                                              @"client_secret", kTidalClientSecret,
-                                              @"refresh_token", currentSession.refreshToken,
-                                              @"grant_type", @"refresh_token",
-                                              @"scope", kTidalOAuthScopes]);
+    request.HTTPBody = JLTidalOAuthFormBody(
+        [JLTidalPKCEAuth refreshFormFieldsForRefreshToken:currentSession.refreshToken
+                                               clientKind:clientKind]);
 
-    tidal::logDebug("Refreshing access token...");
+    tidal::logInfo([[NSString stringWithFormat:@"Token refresh: using the %@ client%@",
+                     JLTidalClientKindLogName(clientKind),
+                     isFallback ? @" (retry after the other client was refused)" : @""] UTF8String]);
 
     NSURLSessionDataTask *task = [self.urlSession dataTaskWithRequest:request
                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
@@ -387,8 +506,20 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
                                    errorJson[@"error_description"] ?: errorJson[@"sub_status"] ?: @""];
                 }
             }
-            tidal::logError([[NSString stringWithFormat:@"Token refresh HTTP %ld%@",
-                              (long)httpResponse.statusCode, errorDetail] UTF8String]);
+            tidal::logError([[NSString stringWithFormat:@"Token refresh HTTP %ld%@ (%@ client)",
+                              (long)httpResponse.statusCode, errorDetail,
+                              JLTidalClientKindLogName(clientKind)] UTF8String]);
+
+            BOOL clientRefused = ([oauthError isEqualToString:@"invalid_client"] ||
+                                  [oauthError isEqualToString:@"unauthorized_client"]) &&
+                                 (httpResponse.statusCode == 400 || httpResponse.statusCode == 401);
+            if (clientRefused && !isFallback) {
+                [self postRefreshForSession:currentSession
+                                 clientKind:[JLTidalPKCEAuth otherClientKind:clientKind]
+                                 isFallback:YES
+                                 completion:completion];
+                return;
+            }
 
             // The five codes TIDAL's Auth.md names as logout triggers. Anything
             // else -- including every 5xx and 429 -- stays recoverable.
@@ -417,10 +548,16 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 
         // Parse refreshed token (handles refresh-token rotation)
         JLTidalSession *newSession = [JLTidalResponseParser sessionFromRefreshResponse:json
-                                                                        currentSession:currentSession];
+                                                                        currentSession:currentSession
+                                                                            clientKind:clientKind];
         if (!newSession) {
             completion(nil, JLTidalError(JLTidalErrorInvalidResponse, @"Missing access token"));
             return;
+        }
+        if (isFallback) {
+            tidal::logInfo([[NSString stringWithFormat:
+                             @"Token refresh: the %@ client worked; the session refreshes with it from now on",
+                             JLTidalClientKindLogName(clientKind)] UTF8String]);
         }
         // Transport only: the new session is handed to the completion.
         // AuthService persists it and pushes it back via -updateSession:.
@@ -430,6 +567,130 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
         completion(newSession, nil);
     }];
 
+    [task resume];
+}
+
+#pragma mark - OAuth Browser Sign-in (PKCE)
+
+// Classify a failed token-endpoint answer for the browser sign-in: only
+// transport trouble, 429 and 5xx leave the code worth trying again. The
+// detail names the OAuth error and numeric sub_status only: free-text
+// error_description could echo the code back, and this goes to the log.
+static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
+    NSString *oauthError = nil;
+    NSNumber *subStatus = nil;
+    if (data.length > 0) {
+        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if ([json isKindOfClass:[NSDictionary class]]) {
+            if ([json[@"error"] isKindOfClass:[NSString class]] &&
+                ((NSString *)json[@"error"]).length <= 64) {
+                oauthError = json[@"error"];
+            }
+            if ([json[@"sub_status"] isKindOfClass:[NSNumber class]]) subStatus = json[@"sub_status"];
+        }
+    }
+    NSString *detail = [NSString stringWithFormat:@"HTTP %ld", (long)status];
+    if (oauthError) detail = [detail stringByAppendingFormat:@", %@", oauthError];
+    if (subStatus) detail = [detail stringByAppendingFormat:@" (%@)", subStatus];
+    JLTidalErrorCode code;
+    if (status == 429) {
+        code = JLTidalErrorRateLimited;
+    } else if (status >= 500) {
+        code = JLTidalErrorServerError;
+    } else {
+        code = JLTidalErrorInvalidGrant;
+    }
+    return JLTidalError(code, detail);
+}
+
+- (void)exchangeAuthorizationCode:(NSString *)code
+                        pkceState:(JLTidalPKCEState *)state
+                       completion:(JLTidalSessionCompletion)completion {
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@%@",
+                                       kTidalAuthBaseURL, kTidalTokenEndpoint]];
+
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"POST";
+    [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
+    request.HTTPBody = JLTidalOAuthFormBody([JLTidalPKCEAuth exchangeFormFieldsForCode:code
+                                                                                  state:state]);
+
+    tidal::logInfo("Browser sign-in: exchanging the authorization code");
+
+    NSURLSessionDataTask *task = [self.urlSession dataTaskWithRequest:request
+                                                    completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (error) {
+            tidal::logError([[NSString stringWithFormat:@"Browser sign-in: token request failed: %@",
+                              error.localizedDescription] UTF8String]);
+            completion(nil, JLTidalError(JLTidalErrorNetworkFailure, error.localizedDescription));
+            return;
+        }
+        NSHTTPURLResponse *httpResponse = [response isKindOfClass:[NSHTTPURLResponse class]]
+            ? (NSHTTPURLResponse *)response : nil;
+        if (httpResponse.statusCode != 200) {
+            NSError *exchangeError = JLTidalExchangeError(httpResponse.statusCode, data);
+            tidal::logError([[NSString stringWithFormat:@"Browser sign-in: token exchange failed (%@)",
+                              exchangeError.localizedDescription] UTF8String]);
+            completion(nil, exchangeError);
+            return;
+        }
+
+        NSDictionary *json = data.length
+            ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        if (![json isKindOfClass:[NSDictionary class]]) json = nil;
+        JLTidalSession *session = json
+            ? [JLTidalResponseParser sessionFromTokenResponse:json clientKind:JLTidalClientKindPKCE]
+            : nil;
+        if (!session) {
+            tidal::logError("Browser sign-in: token response had no tokens");
+            completion(nil, JLTidalError(JLTidalErrorInvalidResponse, @"TIDAL's answer had no tokens"));
+            return;
+        }
+        [[JLTidalRateLimiter shared] recordSuccess];
+
+        if (session.userId.length > 0 && session.countryCode.length > 0) {
+            completion(session, nil);
+            return;
+        }
+        // python-tidal reads both from GET /sessions after the exchange.
+        [self fetchSessionInfoForSession:session completion:completion];
+    }];
+
+    [task resume];
+}
+
+// GET /v1/sessions with the new token. It is not the API's session yet, so
+// this goes around requestWithURL (which reads self.session).
+- (void)fetchSessionInfoForSession:(JLTidalSession *)session
+                        completion:(JLTidalSessionCompletion)completion {
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@/v1/sessions", kTidalAPIBaseURL]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"GET";
+    [request setValue:[NSString stringWithFormat:@"Bearer %@", session.accessToken]
+   forHTTPHeaderField:@"Authorization"];
+    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+
+    tidal::logInfo("Browser sign-in: reading userId and countryCode from /v1/sessions");
+
+    NSURLSessionDataTask *task = [self.urlSession dataTaskWithRequest:request
+                                                    completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSHTTPURLResponse *httpResponse = [response isKindOfClass:[NSHTTPURLResponse class]]
+            ? (NSHTTPURLResponse *)response : nil;
+        id json = (!error && httpResponse.statusCode == 200 && data.length)
+            ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        JLTidalSession *filled = [JLTidalResponseParser session:session byApplyingSessionsResponse:json];
+        if (filled.userId.length == 0) {
+            // Without a userId favourites and playlists cannot be addressed.
+            NSString *why = error ? error.localizedDescription
+                                  : [NSString stringWithFormat:@"HTTP %ld", (long)httpResponse.statusCode];
+            tidal::logError([[NSString stringWithFormat:@"Browser sign-in: /v1/sessions gave no userId (%@)",
+                              why] UTF8String]);
+            completion(nil, JLTidalError(JLTidalErrorInvalidResponse,
+                                         @"TIDAL did not say which account signed in"));
+            return;
+        }
+        completion(filled, nil);
+    }];
     [task resume];
 }
 
@@ -466,107 +727,128 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 
 #pragma mark - Search API
 
-- (void)searchTracksWithQuery:(NSString *)query
-                        limit:(NSInteger)limit
-                       offset:(NSInteger)offset
-                   completion:(JLTidalTracksCompletion)completion {
+- (JLTidalRequestHandle *)searchTracksWithQuery:(NSString *)query
+                                          limit:(NSInteger)limit
+                                         offset:(NSInteger)offset
+                                     completion:(JLTidalTracksCompletion)completion {
     if (!query.length) {
         completion(@[], nil);
-        return;
+        return nil;
     }
-
-    NSString *encodedQuery = JLTidalQueryValueEncode(query);
-
-    NSString *urlStr = [NSString stringWithFormat:@"%@/v1/search?query=%@&types=TRACKS&limit=%ld&offset=%ld",
-                        kTidalAPIBaseURL,
-                        encodedQuery,
-                        (long)limit,
-                        (long)offset];
-
-    NSURL *url = [NSURL URLWithString:urlStr];
-
-    [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+    return [self searchWithQuery:query kinds:JLTidalSearchKindTracks limit:limit offset:offset
+                      completion:^(JLTidalSearchResults *results, NSError *error) {
         if (error) {
             completion(nil, error);
             return;
         }
-
-        NSArray<JLTidalTrack *> *tracks =
-            [JLTidalResponseParser tracksFromItems:JLTidalItemsArray(json, @"tracks")];
-        tidal::logDebug([[NSString stringWithFormat:@"Search returned %lu tracks", (unsigned long)tracks.count] UTF8String]);
-        completion(tracks, nil);
+        tidal::logDebug([[NSString stringWithFormat:@"Search returned %lu tracks",
+                          (unsigned long)results.tracks.count] UTF8String]);
+        completion(results.tracks, nil);
     }];
 }
 
-- (void)searchAlbumsWithQuery:(NSString *)query
-                        limit:(NSInteger)limit
-                       offset:(NSInteger)offset
-                   completion:(JLTidalAlbumsCompletion)completion {
+- (JLTidalRequestHandle *)searchAlbumsWithQuery:(NSString *)query
+                                          limit:(NSInteger)limit
+                                         offset:(NSInteger)offset
+                                     completion:(JLTidalAlbumsCompletion)completion {
     if (!query.length) {
         completion(@[], nil);
-        return;
+        return nil;
     }
-
-    NSString *encodedQuery = JLTidalQueryValueEncode(query);
-
-    NSString *urlStr = [NSString stringWithFormat:@"%@/v1/search?query=%@&types=ALBUMS&limit=%ld&offset=%ld",
-                        kTidalAPIBaseURL, encodedQuery, (long)limit, (long)offset];
-
-    NSURL *url = [NSURL URLWithString:urlStr];
-
-    [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+    return [self searchWithQuery:query kinds:JLTidalSearchKindAlbums limit:limit offset:offset
+                      completion:^(JLTidalSearchResults *results, NSError *error) {
         if (error) {
             completion(nil, error);
             return;
         }
-
-        NSArray<JLTidalAlbum *> *albums =
-            [JLTidalResponseParser albumsFromItems:JLTidalItemsArray(json, @"albums")];
         tidal::logDebug([[NSString stringWithFormat:@"Album search returned %lu results",
-                          (unsigned long)albums.count] UTF8String]);
-        completion(albums, nil);
+                          (unsigned long)results.albums.count] UTF8String]);
+        completion(results.albums, nil);
     }];
 }
 
-- (void)searchArtistsWithQuery:(NSString *)query
-                         limit:(NSInteger)limit
-                        offset:(NSInteger)offset
-                    completion:(JLTidalArtistsCompletion)completion {
+- (JLTidalRequestHandle *)searchArtistsWithQuery:(NSString *)query
+                                           limit:(NSInteger)limit
+                                          offset:(NSInteger)offset
+                                      completion:(JLTidalArtistsCompletion)completion {
     if (!query.length) {
         completion(@[], nil);
-        return;
+        return nil;
     }
-
-    NSString *encodedQuery = JLTidalQueryValueEncode(query);
-
-    NSString *urlStr = [NSString stringWithFormat:@"%@/v1/search?query=%@&types=ARTISTS&limit=%ld&offset=%ld",
-                        kTidalAPIBaseURL, encodedQuery, (long)limit, (long)offset];
-
-    NSURL *url = [NSURL URLWithString:urlStr];
-
-    [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+    return [self searchWithQuery:query kinds:JLTidalSearchKindArtists limit:limit offset:offset
+                      completion:^(JLTidalSearchResults *results, NSError *error) {
         if (error) {
             completion(nil, error);
             return;
         }
-
-        NSArray<JLTidalArtist *> *artists =
-            [JLTidalResponseParser artistsFromItems:JLTidalItemsArray(json, @"artists")];
         tidal::logDebug([[NSString stringWithFormat:@"Artist search returned %lu results",
-                          (unsigned long)artists.count] UTF8String]);
-        completion(artists, nil);
+                          (unsigned long)results.artists.count] UTF8String]);
+        completion(results.artists, nil);
+    }];
+}
+
+- (JLTidalRequestHandle *)searchWithQuery:(NSString *)query
+                                    kinds:(JLTidalSearchKinds)kinds
+                                    limit:(NSInteger)limit
+                                   offset:(NSInteger)offset
+                               completion:(JLTidalSearchResultsCompletion)completion {
+    // The per-kind methods have always answered an empty query with an empty
+    // list and no request; no kinds at all is the same non-question.
+    if (!query.length || JLTidalSearchKindCount(kinds) == 0) {
+        completion([JLTidalSearchResults emptyResultsForKinds:kinds], nil);
+        return nil;
+    }
+
+    NSURL *url = [NSURL URLWithString:JLTidalSearchURLString(kTidalAPIBaseURL,
+                                                             JLTidalQueryValueEncode(query),
+                                                             kinds, limit, offset)];
+
+    return [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+        if (error) {
+            completion(nil, error);
+            return;
+        }
+        completion([JLTidalSearchResults resultsFromResponse:json kinds:kinds], nil);
     }];
 }
 
 #pragma mark - Album API
 
-- (void)getAlbumTracksForAlbumID:(NSString *)albumID
-                           limit:(NSInteger)limit
-                          offset:(NSInteger)offset
-                      completion:(JLTidalTracksCompletion)completion {
+- (void)getAlbumForAlbumID:(NSString *)albumID
+                completion:(JLTidalAlbumCompletion)completion {
+    if (!albumID.length) {
+        completion(nil, JLTidalError(JLTidalErrorInvalidResponse, @"No album ID"));
+        return;
+    }
+
+    NSString *urlStr = [NSString stringWithFormat:@"%@/v1/albums/%@", kTidalAPIBaseURL, albumID];
+    NSURL *url = [NSURL URLWithString:urlStr];
+    if (!url) {
+        completion(nil, JLTidalError(JLTidalErrorInvalidURL, @"Invalid album ID"));
+        return;
+    }
+
+    [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+        if (error) {
+            completion(nil, error);
+            return;
+        }
+        JLTidalAlbum *album = [[JLTidalAlbum alloc] initWithDictionary:json];
+        if (!album) {
+            completion(nil, JLTidalError(JLTidalErrorInvalidResponse, @"Album response has no id"));
+            return;
+        }
+        completion(album, nil);
+    }];
+}
+
+- (JLTidalRequestHandle *)getAlbumTracksForAlbumID:(NSString *)albumID
+                                             limit:(NSInteger)limit
+                                            offset:(NSInteger)offset
+                                        completion:(JLTidalTracksCompletion)completion {
     if (!albumID.length) {
         completion(@[], nil);
-        return;
+        return nil;
     }
 
     NSString *urlStr = [NSString stringWithFormat:@"%@/v1/albums/%@/tracks?limit=%ld&offset=%ld",
@@ -574,7 +856,7 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 
     NSURL *url = [NSURL URLWithString:urlStr];
 
-    [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+    return [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
         if (error) {
             completion(nil, error);
             return;
@@ -591,38 +873,39 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 // A box set runs past 100 tracks, and a single page silently truncated it in
 // browse, add, import and favourite-album sync -- while the sync report showed
 // the album's true numberOfTracks. Paginate like every other collection.
-- (void)getAlbumTracksForAlbumID:(NSString *)albumID
-                      completion:(JLTidalTracksCompletion)completion {
+- (JLTidalOperationHandle *)getAlbumTracksForAlbumID:(NSString *)albumID
+                                          completion:(JLTidalTracksCompletion)completion {
     if (!albumID.length) {
         completion(@[], nil);
-        return;
+        JLTidalOperationHandle *done = [[JLTidalOperationHandle alloc] init];
+        [done finishAsCancelled:NULL];
+        return done;
     }
 
-    JLTidalPageFetch pageFetch = ^(NSInteger limit, NSInteger offset, JLTidalPageCompletion pageCompletion) {
-        [self getAlbumTracksForAlbumID:albumID limit:limit offset:offset
-                            completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
+    JLTidalPageFetch pageFetch = ^id<JLTidalCancellable>(NSInteger limit, NSInteger offset,
+                                                        JLTidalPageCompletion pageCompletion) {
+        return [self getAlbumTracksForAlbumID:albumID limit:limit offset:offset
+                                   completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
             pageCompletion(tracks, error);
         }];
     };
 
-    [self fetchAllPagesWithLimit:100
-                          offset:0
-                     accumulated:[NSMutableArray array]
-                     description:[NSString stringWithFormat:@"album %@ tracks", albumID]
-                       pageFetch:pageFetch
-                      completion:^(NSArray *tracks, NSError *error) {
+    return [self fetchAllPagesWithLimit:100
+                            description:[NSString stringWithFormat:@"album %@ tracks", albumID]
+                              pageFetch:pageFetch
+                             completion:^(NSArray *tracks, NSError *error) {
         completion((NSArray<JLTidalTrack *> *)tracks, error);
     }];
 }
 
 #pragma mark - Artist API
 
-- (void)getArtistTopTracksForArtistID:(NSString *)artistID
-                                limit:(NSInteger)limit
-                           completion:(JLTidalTracksCompletion)completion {
+- (JLTidalRequestHandle *)getArtistTopTracksForArtistID:(NSString *)artistID
+                                                  limit:(NSInteger)limit
+                                             completion:(JLTidalTracksCompletion)completion {
     if (!artistID.length) {
         completion(@[], nil);
-        return;
+        return nil;
     }
 
     NSString *urlStr = [NSString stringWithFormat:@"%@/v1/artists/%@/toptracks?limit=%ld",
@@ -630,7 +913,7 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 
     NSURL *url = [NSURL URLWithString:urlStr];
 
-    [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+    return [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
         if (error) {
             completion(nil, error);
             return;
@@ -734,16 +1017,16 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 }
 
 - (void)getAllFavoriteTracksWithCompletion:(JLTidalTracksCompletion)completion {
-    JLTidalPageFetch pageFetch = ^(NSInteger limit, NSInteger offset, JLTidalPageCompletion pageCompletion) {
+    JLTidalPageFetch pageFetch = ^id<JLTidalCancellable>(NSInteger limit, NSInteger offset,
+                                                        JLTidalPageCompletion pageCompletion) {
         [self getFavoriteTracksWithLimit:limit offset:offset
                               completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
             pageCompletion(tracks, error);
         }];
+        return nil;
     };
 
     [self fetchAllPagesWithLimit:200
-                          offset:0
-                     accumulated:[NSMutableArray array]
                      description:@"favorite tracks"
                        pageFetch:pageFetch
                       completion:^(NSArray *tracks, NSError *error) {
@@ -780,16 +1063,16 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 }
 
 - (void)getAllFavoriteAlbumsWithCompletion:(JLTidalAlbumsCompletion)completion {
-    JLTidalPageFetch pageFetch = ^(NSInteger limit, NSInteger offset, JLTidalPageCompletion pageCompletion) {
+    JLTidalPageFetch pageFetch = ^id<JLTidalCancellable>(NSInteger limit, NSInteger offset,
+                                                        JLTidalPageCompletion pageCompletion) {
         [self getFavoriteAlbumsWithLimit:limit offset:offset
                               completion:^(NSArray<JLTidalAlbum *> *albums, NSError *error) {
             pageCompletion(albums, error);
         }];
+        return nil;
     };
 
     [self fetchAllPagesWithLimit:100
-                          offset:0
-                     accumulated:[NSMutableArray array]
                      description:@"favorite albums"
                        pageFetch:pageFetch
                       completion:^(NSArray *albums, NSError *error) {
@@ -854,11 +1137,12 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
         return;
     }
 
-    JLTidalPageFetch pageFetch = ^(NSInteger limit, NSInteger offset, JLTidalPageCompletion pageCompletion) {
+    JLTidalPageFetch pageFetch = ^id<JLTidalCancellable>(NSInteger limit, NSInteger offset,
+                                                        JLTidalPageCompletion pageCompletion) {
         NSString *urlStr = [NSString stringWithFormat:@"%@/v1/users/%@/playlists?limit=%ld&offset=%ld",
                             kTidalAPIBaseURL, userId, (long)limit, (long)offset];
-        [self requestWithURL:[NSURL URLWithString:urlStr] method:@"GET" body:nil
-                  completion:^(NSDictionary *json, NSError *error) {
+        return [self requestWithURL:[NSURL URLWithString:urlStr] method:@"GET" body:nil
+                         completion:^(NSDictionary *json, NSError *error) {
             if (error) {
                 pageCompletion(nil, error);
                 return;
@@ -868,8 +1152,6 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
     };
 
     [self fetchAllPagesWithLimit:50
-                          offset:0
-                     accumulated:[NSMutableArray array]
                      description:@"user playlists"
                        pageFetch:pageFetch
                       completion:^(NSArray *playlists, NSError *error) {
@@ -881,13 +1163,13 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
     }];
 }
 
-- (void)getPlaylistTracksForPlaylistID:(NSString *)playlistUUID
-                                 limit:(NSInteger)limit
-                                offset:(NSInteger)offset
-                            completion:(JLTidalTracksCompletion)completion {
+- (JLTidalRequestHandle *)getPlaylistTracksForPlaylistID:(NSString *)playlistUUID
+                                                   limit:(NSInteger)limit
+                                                  offset:(NSInteger)offset
+                                              completion:(JLTidalTracksCompletion)completion {
     if (!playlistUUID.length) {
         completion(@[], nil);
-        return;
+        return nil;
     }
 
     NSString *urlStr = [NSString stringWithFormat:@"%@/v1/playlists/%@/tracks?limit=%ld&offset=%ld",
@@ -895,7 +1177,7 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 
     NSURL *url = [NSURL URLWithString:urlStr];
 
-    [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+    return [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
         if (error) {
             completion(nil, error);
             return;
@@ -910,26 +1192,27 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
     }];
 }
 
-- (void)getAllPlaylistTracksForPlaylistID:(NSString *)playlistUUID
-                               completion:(JLTidalTracksCompletion)completion {
+- (JLTidalOperationHandle *)getAllPlaylistTracksForPlaylistID:(NSString *)playlistUUID
+                                                   completion:(JLTidalTracksCompletion)completion {
     if (!playlistUUID.length) {
         completion(@[], nil);
-        return;
+        JLTidalOperationHandle *done = [[JLTidalOperationHandle alloc] init];
+        [done finishAsCancelled:NULL];
+        return done;
     }
 
-    JLTidalPageFetch pageFetch = ^(NSInteger limit, NSInteger offset, JLTidalPageCompletion pageCompletion) {
-        [self getPlaylistTracksForPlaylistID:playlistUUID limit:limit offset:offset
-                                  completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
+    JLTidalPageFetch pageFetch = ^id<JLTidalCancellable>(NSInteger limit, NSInteger offset,
+                                                        JLTidalPageCompletion pageCompletion) {
+        return [self getPlaylistTracksForPlaylistID:playlistUUID limit:limit offset:offset
+                                         completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
             pageCompletion(tracks, error);
         }];
     };
 
-    [self fetchAllPagesWithLimit:200
-                          offset:0
-                     accumulated:[NSMutableArray array]
-                     description:[NSString stringWithFormat:@"playlist %@ tracks", playlistUUID]
-                       pageFetch:pageFetch
-                      completion:^(NSArray *tracks, NSError *error) {
+    return [self fetchAllPagesWithLimit:200
+                            description:[NSString stringWithFormat:@"playlist %@ tracks", playlistUUID]
+                              pageFetch:pageFetch
+                             completion:^(NSArray *tracks, NSError *error) {
         completion((NSArray<JLTidalTrack *> *)tracks, error);
     }];
 }
@@ -1207,128 +1490,145 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 // similarly (music-assistant 4/s, strawberry 3 per queue).
 static const long kMaxInFlightRequests = 4;
 
-static dispatch_semaphore_t inFlightGate(void) {
-    static dispatch_semaphore_t gate;
-    static dispatch_once_t tok;
-    dispatch_once(&tok, ^{ gate = dispatch_semaphore_create(kMaxInFlightRequests); });
+// SimPlaylist's search source (-sourceClient) has a gate of its own, so a
+// keystroke's search or a resolve never waits behind the browser, lookups,
+// the album store, sync or the decoder (shared/jl_source_api.h: "never behind
+// its browser UI's jobs"). Two: a search and a resolve at once.
+static const long kMaxInFlightSourceRequests = 2;
+
+// A ceiling on requests in flight, and its slots taken and not yet given back
+// (tests read those through +requestSlotsInUse and +sourceRequestSlotsInUse; a
+// leak would show there before it deadlocks the gate).
+struct JLTidalRequestGate {
+    explicit JLTidalRequestGate(long slots) : semaphore(dispatch_semaphore_create(slots)) {}
+    dispatch_semaphore_t semaphore;
+    std::atomic<long> inUse{0};
+};
+
+// Both never destroyed: a request may give its slot back while the process
+// exits.
+static JLTidalRequestGate *sharedRequestGate(void) {
+    static JLTidalRequestGate *gate = new JLTidalRequestGate(kMaxInFlightRequests);
     return gate;
 }
 
-- (void)requestWithURL:(NSURL *)url
-                method:(NSString *)method
-                  body:(NSDictionary *)body
-            completion:(JLTidalDataCompletion)completion {
-    [self requestWithURL:url method:method body:body headers:nil completion:completion];
+static JLTidalRequestGate *sourceRequestGate(void) {
+    static JLTidalRequestGate *gate = new JLTidalRequestGate(kMaxInFlightSourceRequests);
+    return gate;
 }
 
-- (void)requestWithURL:(NSURL *)url
-                method:(NSString *)method
-                  body:(NSDictionary *)body
-               headers:(NSDictionary<NSString *, NSString *> *)extraHeaders
-            completion:(JLTidalDataCompletion)completion {
-    [self requestWithURL:url method:method body:body formEncoded:NO headers:extraHeaders completion:completion];
++ (NSInteger)requestSlotsInUse {
+    return (NSInteger)sharedRequestGate()->inUse.load();
 }
 
-- (void)requestWithURL:(NSURL *)url
-                method:(NSString *)method
-                  body:(NSDictionary *)body
-               headers:(NSDictionary<NSString *, NSString *> *)extraHeaders
-     headersCompletion:(JLTidalDataHeadersCompletion)completion {
-    dispatch_semaphore_t gate = inFlightGate();
-    __block BOOL released = NO;
-    JLTidalDataHeadersCompletion gated = ^(NSDictionary *json, NSDictionary *responseHeaders, NSError *error) {
-        if (!released) {
-            released = YES;
-            dispatch_semaphore_signal(gate);
-        }
-        completion(json, responseHeaders, error);
-    };
-
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        dispatch_semaphore_wait(gate, DISPATCH_TIME_FOREVER);
-        NSTimeInterval delay = [[JLTidalRateLimiter shared] currentDelay];
-        if (delay > 0) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
-                           dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                [self performRequestWithURL:url method:method body:body formEncoded:NO headers:extraHeaders
-                                    isRetry:NO attempt:0 headersCompletion:gated];
-            });
-        } else {
-            [self performRequestWithURL:url method:method body:body formEncoded:NO headers:extraHeaders
-                                isRetry:NO attempt:0 headersCompletion:gated];
-        }
-    });
++ (NSInteger)sourceRequestSlotsInUse {
+    return (NSInteger)sourceRequestGate()->inUse.load();
 }
 
-- (void)requestWithURL:(NSURL *)url
-                method:(NSString *)method
-                  body:(NSDictionary *)body
-           formEncoded:(BOOL)formEncoded
-               headers:(NSDictionary<NSString *, NSString *> *)extraHeaders
-            completion:(JLTidalDataCompletion)completion {
+- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
+                                  method:(NSString *)method
+                                    body:(NSDictionary *)body
+                              completion:(JLTidalDataCompletion)completion {
+    return [self requestWithURL:url method:method body:body headers:nil completion:completion];
+}
+
+- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
+                                  method:(NSString *)method
+                                    body:(NSDictionary *)body
+                                 headers:(NSDictionary<NSString *, NSString *> *)extraHeaders
+                              completion:(JLTidalDataCompletion)completion {
+    return [self requestWithURL:url method:method body:body formEncoded:NO headers:extraHeaders
+                     completion:completion];
+}
+
+- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
+                                  method:(NSString *)method
+                                    body:(NSDictionary *)body
+                                 headers:(NSDictionary<NSString *, NSString *> *)extraHeaders
+                       headersCompletion:(JLTidalDataHeadersCompletion)completion {
+    return [self enqueueRequestWithURL:url method:method body:body formEncoded:NO headers:extraHeaders
+                     headersCompletion:completion];
+}
+
+- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
+                                  method:(NSString *)method
+                                    body:(NSDictionary *)body
+                             formEncoded:(BOOL)formEncoded
+                                 headers:(NSDictionary<NSString *, NSString *> *)extraHeaders
+                              completion:(JLTidalDataCompletion)completion {
+    return [self enqueueRequestWithURL:url method:method body:body formEncoded:formEncoded
+                               headers:extraHeaders
+                     headersCompletion:^(NSDictionary *json, NSDictionary *responseHeaders, NSError *error) {
+        completion(json, error);
+    }];
+}
+
+- (JLTidalRequestHandle *)enqueueRequestWithURL:(NSURL *)url
+                                         method:(NSString *)method
+                                           body:(NSDictionary *)body
+                                    formEncoded:(BOOL)formEncoded
+                                        headers:(NSDictionary<NSString *, NSString *> *)extraHeaders
+                              headersCompletion:(JLTidalDataHeadersCompletion)completion {
     // Hold a slot for the whole logical request, retries included, and release
-    // it exactly once however the request ends.
+    // it exactly once however the request ends. The handle decides that, and
+    // that the caller's completion runs once: every path below ends in
+    // `ending`, and only its first call gets through.
     //
     // The wait happens on a background queue, never on the caller's thread:
     // the decoder thread and the main thread both issue requests through here,
     // and blocking either one behind four slow requests would stall playback
     // or freeze the UI for as long as their timeouts.
-    dispatch_semaphore_t gate = inFlightGate();
-    __block BOOL released = NO;
-    JLTidalDataCompletion gated = ^(NSDictionary *json, NSError *error) {
-        if (!released) {
-            released = YES;
-            dispatch_semaphore_signal(gate);
+    JLTidalRequestHandle *handle = [[JLTidalRequestHandle alloc] init];
+    JLTidalRequestGate *gate = [self isSourceClient] ? sourceRequestGate() : sharedRequestGate();
+    JLTidalDataHeadersCompletion ending = ^(NSDictionary *json, NSDictionary *responseHeaders, NSError *error) {
+        JLTidalRequestEnding end = [handle finish];
+        if (end.releaseSlot) {
+            gate->inUse.fetch_sub(1);
+            dispatch_semaphore_signal(gate->semaphore);
         }
-        completion(json, error);
+        if (!end.deliver) return;
+        if (end.asCancelled) {
+            completion(nil, nil, JLTidalCancelledError());
+            return;
+        }
+        completion(json, responseHeaders, error);
     };
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        dispatch_semaphore_wait(gate, DISPATCH_TIME_FOREVER);
+        dispatch_semaphore_wait(gate->semaphore, DISPATCH_TIME_FOREVER);
+        gate->inUse.fetch_add(1);
+        if (![handle slotAcquired]) {
+            // Cancelled while queued: give the slot straight back, send nothing.
+            ending(nil, nil, nil);
+            return;
+        }
 
         // Check rate limiting
         NSTimeInterval delay = [[JLTidalRateLimiter shared] currentDelay];
         if (delay > 0) {
+            if (!beginWait(handle, ending)) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                            dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 [self performRequestWithURL:url method:method body:body formEncoded:formEncoded
-                                    headers:extraHeaders completion:gated];
+                                    headers:extraHeaders isRetry:NO attempt:0 handle:handle
+                          headersCompletion:ending];
             });
         } else {
             [self performRequestWithURL:url method:method body:body formEncoded:formEncoded
-                                headers:extraHeaders completion:gated];
+                                headers:extraHeaders isRetry:NO attempt:0 handle:handle
+                      headersCompletion:ending];
         }
     });
-}
-
-- (void)performRequestWithURL:(NSURL *)url
-                       method:(NSString *)method
-                         body:(NSDictionary *)body
-                      headers:(NSDictionary<NSString *, NSString *> *)extraHeaders
-                   completion:(JLTidalDataCompletion)completion {
-    [self performRequestWithURL:url method:method body:body formEncoded:NO headers:extraHeaders
-                        isRetry:NO attempt:0
-              headersCompletion:^(NSDictionary *json, NSDictionary *responseHeaders, NSError *error) {
-        completion(json, error);
-    }];
-}
-
-- (void)performRequestWithURL:(NSURL *)url
-                       method:(NSString *)method
-                         body:(NSDictionary *)body
-                  formEncoded:(BOOL)formEncoded
-                      headers:(NSDictionary<NSString *, NSString *> *)extraHeaders
-                   completion:(JLTidalDataCompletion)completion {
-    [self performRequestWithURL:url method:method body:body formEncoded:formEncoded headers:extraHeaders
-                        isRetry:NO attempt:0
-              headersCompletion:^(NSDictionary *json, NSDictionary *responseHeaders, NSError *error) {
-        completion(json, error);
-    }];
+    return handle;
 }
 
 // `isRetry` tracks the one-shot 401 refresh; `attempt` tracks bounded transport
 // retries (0-based). They are independent: a refreshed token starts its
 // transport budget over.
+//
+// Every attempt -- the first, a retry after its backoff, a replay after either
+// token refresh -- starts here, so a cancelled `handle` stops the request at
+// the next attempt and its completion reports JLTidalErrorCancelled.
 - (void)performRequestWithURL:(NSURL *)url
                        method:(NSString *)method
                          body:(NSDictionary *)body
@@ -1336,7 +1636,13 @@ static dispatch_semaphore_t inFlightGate(void) {
                       headers:(NSDictionary<NSString *, NSString *> *)extraHeaders
                       isRetry:(BOOL)isRetry
                       attempt:(NSInteger)attempt
+                       handle:(JLTidalRequestHandle *)handle
             headersCompletion:(JLTidalDataHeadersCompletion)completion {
+    if (handle.isCancelled) {
+        completion(nil, nil, JLTidalCancelledError());
+        return;
+    }
+
     // Snapshot: the session may be swapped by AuthService mid-request;
     // token and countryCode must come from the same session object.
     JLTidalSession *session = self.session;
@@ -1348,7 +1654,7 @@ static dispatch_semaphore_t inFlightGate(void) {
             refreshHandler(NO, ^(BOOL success) {
                 if (success) {
                     [self performRequestWithURL:url method:method body:body formEncoded:formEncoded
-                                       headers:extraHeaders isRetry:YES attempt:0
+                                       headers:extraHeaders isRetry:YES attempt:0 handle:handle
                               headersCompletion:completion];
                 } else {
                     completion(nil, nil, JLTidalError(JLTidalErrorNotAuthenticated, @"Not authenticated"));
@@ -1435,13 +1741,29 @@ static dispatch_semaphore_t inFlightGate(void) {
                               @"Retrying %@ %@%@ in %.1fs (attempt %ld of %ld)",
                               method, url.host ?: @"?", url.path ?: @"", delay,
                               (long)(attempt + 2), (long)kTidalMaxRequestAttempts] UTF8String]);
+            if (!beginWait(handle, completion)) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                            dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
                 [self performRequestWithURL:url method:method body:body formEncoded:formEncoded
-                                    headers:extraHeaders isRetry:isRetry attempt:attempt + 1
+                                    headers:extraHeaders isRetry:isRetry attempt:attempt + 1 handle:handle
                           headersCompletion:completion];
             });
         };
+
+        // A cancelled task is final and never retried: either this request was
+        // cancelled (JLTidalErrorCancelled), or on_quit's invalidateAndCancel
+        // took the session down, and a retry would go into a dead session.
+        if ([error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorCancelled) {
+            completion(nil, nil, handle.isCancelled
+                ? JLTidalCancelledError()
+                : JLTidalError(JLTidalErrorNetworkFailure, error.localizedDescription));
+            return;
+        }
+        // Cancelled after the answer arrived: no retry, refresh or parse.
+        if (handle.isCancelled) {
+            completion(nil, nil, JLTidalCancelledError());
+            return;
+        }
 
         if (error) {
             if ([JLTidalHTTPResponsePolicy shouldRetryMethod:method attempt:attempt
@@ -1450,7 +1772,7 @@ static dispatch_semaphore_t inFlightGate(void) {
                                                              retryAfterSeconds:-1]);
                 return;
             }
-            completion(nil, nil, JLTidalError(JLTidalErrorNetworkFailure, error.localizedDescription));
+            completion(nil, nil, JLTidalTransportError(error));
             return;
         }
 
@@ -1528,7 +1850,7 @@ static dispatch_semaphore_t inFlightGate(void) {
             refreshHandler(YES, ^(BOOL success) {
                 if (success) {
                     [self performRequestWithURL:url method:method body:body formEncoded:formEncoded
-                                       headers:extraHeaders isRetry:YES attempt:0
+                                       headers:extraHeaders isRetry:YES attempt:0 handle:handle
                               headersCompletion:completion];
                 } else {
                     completion(nil, nil, JLTidalError(JLTidalErrorNotAuthenticated, @"Authentication required"));
@@ -1568,6 +1890,13 @@ static dispatch_semaphore_t inFlightGate(void) {
         completion(json, httpResponse.allHeaderFields, nil);
     }];
 
+    if (![handle beginAttemptWithTask:task]) {
+        // Cancelled since the check above: never resume. Cancelling the task
+        // lets the session drop it; its callback then finds the request ended.
+        completion(nil, nil, JLTidalCancelledError());
+        [task cancel];
+        return;
+    }
     [task resume];
 }
 
@@ -1577,6 +1906,34 @@ static dispatch_semaphore_t inFlightGate(void) {
 
 - (void)updateSession:(JLTidalSession *)session {
     self.session = session;
+}
+
+@end
+
+@implementation JLTidalSourceAPI {
+    JLTidalAPI *_owner;
+}
+
+- (instancetype)initWithOwner:(JLTidalAPI *)owner {
+    self = [super initWithURLSession:owner.urlSession];
+    if (self) {
+        _owner = owner;
+    }
+    return self;
+}
+
+- (BOOL)isSourceClient {
+    return YES;
+}
+
+// Read at each request, so a refresh or a new sign-in on the owner applies at
+// once.
+- (JLTidalSession *)session {
+    return _owner.session;
+}
+
+- (void (^)(BOOL, void (^)(BOOL)))tokenRefreshHandler {
+    return _owner.tokenRefreshHandler;
 }
 
 @end

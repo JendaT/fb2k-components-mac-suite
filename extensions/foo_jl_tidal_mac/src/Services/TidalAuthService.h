@@ -2,7 +2,9 @@
 //  TidalAuthService.h
 //  foo_jl_tidal_mac
 //
-//  OAuth Device Code authentication flow state machine
+//  Sign-in: the OAuth Device Code flow (state machine below) and the browser
+//  sign-in (Authorization Code + PKCE, a separate pending flag so a signed-in
+//  session stays Authenticated while the user switches).
 //
 
 #pragma once
@@ -28,6 +30,10 @@ extern NSNotificationName const JLTidalAuthStateDidChangeNotification;
 
 /// Completion handler for authentication
 typedef void (^JLTidalAuthCompletion)(BOOL success, NSError * _Nullable error);
+
+/// Completion of -finishBrowserSignInWithPastedText:completion:, on main.
+/// `message` is a plain-language reason when `success` is NO.
+typedef void (^JLTidalBrowserSignInCompletion)(BOOL success, NSString * _Nullable message);
 
 @interface JLTidalAuthService : NSObject
 
@@ -61,14 +67,28 @@ typedef void (^JLTidalAuthCompletion)(BOOL success, NSError * _Nullable error);
 
 /// YES when the last refresh failed because the grant itself was rejected, as
 /// opposed to a transient network or server failure. Only a terminal failure
-/// justifies discarding the stored session.
-@property (nonatomic, readonly) BOOL lastRefreshWasTerminal;
+/// justifies discarding the stored session. Atomic, as is lastRefreshError:
+/// written on a network thread, read on main at every search keystroke.
+@property (atomic, readonly) BOOL lastRefreshWasTerminal;
 
 /// Last token refresh attempt timestamp (nil if never attempted this session)
 @property (nonatomic, copy, readonly, nullable) NSDate *lastRefreshAttempt;
 
 /// Last token refresh error (nil if last attempt succeeded or never attempted)
-@property (nonatomic, copy, readonly, nullable) NSString *lastRefreshError;
+@property (atomic, copy, readonly, nullable) NSString *lastRefreshError;
+
+#pragma mark - Browser sign-in state (main thread)
+
+/// YES from -beginBrowserSignIn until the exchange succeeds, the code is
+/// rejected, the attempt expires, or it is cancelled. Independent of
+/// `state`: a signed-in session stays Authenticated meanwhile.
+@property (nonatomic, readonly) BOOL browserSignInPending;
+
+/// YES while a pasted code is being exchanged for tokens.
+@property (nonatomic, readonly) BOOL browserExchangeInFlight;
+
+/// Why the last browser sign-in step failed; nil after success or a new start.
+@property (nonatomic, copy, readonly, nullable) NSString *browserSignInMessage;
 
 #pragma mark - Authentication Flow
 
@@ -78,6 +98,23 @@ typedef void (^JLTidalAuthCompletion)(BOOL success, NSError * _Nullable error);
 
 /// Cancel ongoing authentication attempt
 - (void)cancelAuthentication;
+
+/// Start the browser sign-in: a new PKCE verifier (memory only) and TIDAL's
+/// login page in the default browser. Abandons a device-code flow in
+/// progress. Returns NO when the browser could not be opened.
+- (BOOL)beginBrowserSignIn;
+
+/// Finish the browser sign-in with the address the user copied from the
+/// page TIDAL landed on. On success the new session replaces the current
+/// one (stored first; the old one stays if storing fails). A transient
+/// failure keeps the attempt so the same address can be tried again; a
+/// rejected code ends it. Results for a cancelled or restarted attempt are
+/// dropped without calling `completion`.
+- (void)finishBrowserSignInWithPastedText:(NSString *)text
+                               completion:(nullable JLTidalBrowserSignInCompletion)completion;
+
+/// Abandon a pending browser sign-in. Leaves `state` and the session alone.
+- (void)cancelBrowserSignIn;
 
 /// Sign out and clear tokens
 - (void)signOut;

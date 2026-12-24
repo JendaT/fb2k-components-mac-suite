@@ -32,7 +32,7 @@ static void testTokenResponse(void) {
         @"refresh_token": @"ref",
         @"expires_in": @3600,
         @"user": @{@"userId": @12345, @"username": @"jenda", @"countryCode": @"CZ"},
-    }];
+    } clientKind:JLTidalClientKindDeviceCode];
     CHECK(s != nil, "full token response parses");
     CHECK_STREQ(s.accessToken, @"acc", "access token");
     CHECK_STREQ(s.refreshToken, @"ref", "refresh token");
@@ -41,14 +41,83 @@ static void testTokenResponse(void) {
     CHECK_STREQ(s.countryCode, @"CZ", "countryCode");
     CHECK(s.isValid, "fresh session valid");
 
-    CHECK([Parser sessionFromTokenResponse:@{@"refresh_token": @"ref"}] == nil,
+    CHECK([Parser sessionFromTokenResponse:@{@"refresh_token": @"ref"} clientKind:JLTidalClientKindDeviceCode] == nil,
           "missing access_token -> nil");
-    CHECK([Parser sessionFromTokenResponse:@{@"access_token": @"acc"}] == nil,
+    CHECK([Parser sessionFromTokenResponse:@{@"access_token": @"acc"} clientKind:JLTidalClientKindDeviceCode] == nil,
           "missing refresh_token -> nil");
 
     // No user block is fine
-    s = [Parser sessionFromTokenResponse:@{@"access_token": @"a", @"refresh_token": @"r"}];
+    s = [Parser sessionFromTokenResponse:@{@"access_token": @"a", @"refresh_token": @"r"}
+                              clientKind:JLTidalClientKindDeviceCode];
     CHECK(s != nil && s.userId == nil, "no user block -> nil identity fields");
+    CHECK_EQ(s.clientKind, JLTidalClientKindDeviceCode, "device poll -> DeviceCode session");
+
+    s = [Parser sessionFromTokenResponse:@{@"access_token": @"a", @"refresh_token": @"r"}
+                              clientKind:JLTidalClientKindPKCE];
+    CHECK_EQ(s.clientKind, JLTidalClientKindPKCE, "PKCE exchange -> PKCE session");
+}
+
+// The client kind must survive every rebuild of the session, or the next
+// refresh goes to the wrong client and the user is signed out.
+static void testRefreshKeepsClientKind(void) {
+    JLTidalSession *current = [[JLTidalSession alloc] initWithAccessToken:@"old-acc"
+                                                             refreshToken:@"old-ref"
+                                                                expiresIn:-10
+                                                                   userId:@"u1"
+                                                                 username:@"jenda"
+                                                                    email:@"j@example.com"
+                                                              countryCode:@"CZ"
+                                                               clientKind:JLTidalClientKindPKCE];
+    JLTidalSession *rotated = [Parser sessionFromRefreshResponse:@{
+        @"access_token": @"new-acc", @"refresh_token": @"new-ref", @"expires_in": @3600,
+    } currentSession:current];
+    CHECK_EQ(rotated.clientKind, JLTidalClientKindPKCE, "rotation branch keeps PKCE");
+    CHECK_STREQ(rotated.refreshToken, @"new-ref", "rotated token stored");
+    CHECK_STREQ(rotated.email, @"j@example.com", "email kept on rotation");
+
+    JLTidalSession *plain = [Parser sessionFromRefreshResponse:@{
+        @"access_token": @"new-acc", @"expires_in": @3600,
+    } currentSession:current];
+    CHECK_EQ(plain.clientKind, JLTidalClientKindPKCE, "non-rotation branch keeps PKCE");
+    CHECK_STREQ(plain.refreshToken, @"old-ref", "old refresh token kept");
+
+    JLTidalSession *fallback = [Parser sessionFromRefreshResponse:@{@"access_token": @"x"}
+                                                   currentSession:current
+                                                       clientKind:JLTidalClientKindDeviceCode];
+    CHECK_EQ(fallback.clientKind, JLTidalClientKindDeviceCode,
+             "the client that answered the fallback is recorded");
+
+    JLTidalSession *legacy = [[JLTidalSession alloc] initWithAccessToken:@"a" refreshToken:@"r"
+                                                               expiresIn:-1];
+    JLTidalSession *legacyRotated = [Parser sessionFromRefreshResponse:@{
+        @"access_token": @"b", @"refresh_token": @"r2"} currentSession:legacy];
+    CHECK_EQ(legacyRotated.clientKind, JLTidalClientKindDeviceCode, "device-code session stays DeviceCode");
+}
+
+static void testSessionsResponse(void) {
+    JLTidalSession *bare = [[JLTidalSession alloc] initWithAccessToken:@"a" refreshToken:@"r"
+                                                             expiresIn:3600 userId:nil username:nil
+                                                                 email:nil countryCode:nil
+                                                            clientKind:JLTidalClientKindPKCE];
+    JLTidalSession *filled = [Parser session:bare byApplyingSessionsResponse:@{
+        @"sessionId": @"sid", @"userId": @(987654), @"countryCode": @"CZ"}];
+    CHECK_STREQ(filled.userId, @"987654", "userId from /sessions, stringified");
+    CHECK_STREQ(filled.countryCode, @"CZ", "countryCode from /sessions");
+    CHECK_EQ(filled.clientKind, JLTidalClientKindPKCE, "kind kept when filling");
+    CHECK([filled.expiryDate isEqualToDate:bare.expiryDate], "expiry kept exactly");
+    CHECK_STREQ(filled.accessToken, @"a", "tokens kept");
+
+    JLTidalSession *full = [[JLTidalSession alloc] initWithAccessToken:@"a" refreshToken:@"r"
+                                                             expiresIn:3600 userId:@"1" username:nil
+                                                                 email:nil countryCode:@"US"
+                                                            clientKind:JLTidalClientKindPKCE];
+    NSDictionary *other = @{@"userId": @2, @"countryCode": @"CZ"};
+    CHECK([Parser session:full byApplyingSessionsResponse:other] == full,
+          "existing values are not overwritten");
+    CHECK([Parser session:bare byApplyingSessionsResponse:nil] == bare, "nil response -> unchanged");
+    CHECK([Parser session:bare byApplyingSessionsResponse:@[@1]] == bare, "non-dictionary -> unchanged");
+    CHECK([Parser session:bare byApplyingSessionsResponse:@{@"userId": [NSNull null]}] == bare,
+          "null userId -> unchanged");
 }
 
 static void testRefreshResponse(void) {
@@ -156,6 +225,34 @@ static void testWrappedItemLists(void) {
         @{@"item": @{@"id": @5, @"title": @"FavLP"}}]];
     CHECK_EQ(albums.count, (NSUInteger)1, "wrapped album parsed");
     CHECK_STREQ(albums[0].title, @"FavLP", "wrapped album title");
+}
+
+// GET /v1/albums/<id>: the saver files and tags downloads by this artist,
+// title and release date (a track's own album object has no artist).
+static void testSingleAlbumResponse(void) {
+    JLTidalAlbum *album = [[JLTidalAlbum alloc] initWithDictionary:@{
+        @"id": @4242,
+        @"title": @"Set: 42",
+        @"numberOfTracks": @19,
+        @"releaseDate": @"2025-03-14",
+        @"artist": @{@"id": @2935, @"name": @"Various Artists", @"type": @"MAIN"},
+        @"artists": @[@{@"id": @2935, @"name": @"Various Artists", @"type": @"MAIN"}],
+    }];
+    CHECK(album != nil, "single album parses");
+    CHECK_STREQ(album.albumID, @"4242", "numeric album id stringified");
+    CHECK_STREQ(album.artist, @"Various Artists", "album artist from artist.name");
+    CHECK_STREQ(album.title, @"Set: 42", "album title");
+    NSDateComponents *c = album.releaseDate
+        ? [[NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian]
+           componentsInTimeZone:[NSTimeZone timeZoneForSecondsFromGMT:0] fromDate:album.releaseDate]
+        : nil;
+    CHECK(c && c.year == 2025 && c.month == 3 && c.day == 14, "release date parsed as a UTC calendar date");
+
+    JLTidalAlbum *noArtist = [[JLTidalAlbum alloc] initWithDictionary:@{
+        @"id": @1, @"title": @"LP", @"artist": [NSNull null], @"releaseDate": [NSNull null]}];
+    CHECK(noArtist != nil && noArtist.artist == nil, "null artist -> nil (the saver fails the track)");
+    CHECK(noArtist.releaseDate == nil, "null release date -> nil");
+    CHECK([[JLTidalAlbum alloc] initWithDictionary:@{}] == nil, "empty body (no id) -> nil");
 }
 
 // Item shapes follow the live v2 response captured on 2026-11-14
@@ -274,10 +371,13 @@ static void testISRCMatching(void) {
 int main(void) {
     @autoreleasepool {
         testTokenResponse();
+        testRefreshKeepsClientKind();
+        testSessionsResponse();
         testRefreshResponse();
         testPlainItemLists();
         testDisplayTitle();
         testWrappedItemLists();
+        testSingleAlbumResponse();
         testFolderItems();
         testFolderListing();
         testISRCMatching();

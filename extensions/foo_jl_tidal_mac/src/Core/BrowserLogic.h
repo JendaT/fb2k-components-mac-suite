@@ -4,9 +4,10 @@
 //
 //  Pure decision logic for the browser panel: which result list is active
 //  for a given (browseMode, searchType, librarySection), pagination gating
-//  and offset/hasMore math, back-button routing, and mode-change no-op
-//  rules. Foundation-only — no AppKit, no SDK — unit-tested standalone
-//  (Tests/BrowserLogicTests.mm).
+//  and offset/hasMore math, back-button routing, mode-change no-op
+//  rules, and recognising a TIDAL link pasted into the search field.
+//  Foundation-only (plus the Foundation-only URL parser) — no AppKit, no
+//  SDK — unit-tested standalone (Tests/BrowserLogicTests.mm).
 //
 //  JLTidalBrowserController owns the state and forwards decisions here.
 //
@@ -18,7 +19,31 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// What a TIDAL link typed or pasted into the search field points to.
+typedef NS_ENUM(NSInteger, JLTidalPastedLinkKind) {
+    JLTidalPastedLinkKindTrack,        // trackID set; albumID set when the link names it
+    JLTidalPastedLinkKindAlbum,        // albumID set
+    JLTidalPastedLinkKindUnsupported,  // a TIDAL link the browser cannot open (playlist, artist, ...)
+};
+
+@interface JLTidalPastedLink : NSObject
+@property (nonatomic, readonly) JLTidalPastedLinkKind kind;
+@property (nonatomic, copy, readonly, nullable) NSString *trackID;
+@property (nonatomic, copy, readonly, nullable) NSString *albumID;
+@end
+
 @interface JLTidalBrowserLogic : NSObject
+
+#pragma mark - Pasted links
+
+/// The TIDAL link a search query is, or nil for ordinary search text.
+/// The query is trimmed of whitespace and newlines first. Track and album
+/// links (tidal://, tidal.com, listen.tidal.com, with or without "browse/"
+/// and share suffixes such as "?u") give their numeric IDs;
+/// ".../album/<A>/track/<T>" is a track link with both IDs. Playlist,
+/// artist and any other TIDAL link (mix, video, malformed ID) are
+/// Unsupported, so the caller does not search for the URL's text.
++ (nullable JLTidalPastedLink *)pastedLinkForQuery:(nullable NSString *)query;
 
 #pragma mark - Active-list selection
 

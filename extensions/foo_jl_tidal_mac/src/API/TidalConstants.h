@@ -36,12 +36,47 @@ static NSString * const kTidalTrackMetadataEndpoint = @"/v1/tracks/%@";
 #pragma mark - OAuth Client Configuration
 
 // Client credentials for Device Authorization Grant
-// Used by python-tidal and other open source projects
+// Used by python-tidal and other open source projects.
+// TIDAL serves this client ("Android Automotive HiRes") AAC 320 at most,
+// whatever the subscription (docs/research/2026-11-19-quality-capped-device-client.md).
 static NSString * const kTidalClientID = @"fX2JxdmntZWK0ixT";
 static NSString * const kTidalClientSecret = @"1Nn9AfDAjxrgJFJbKNWLeAyKGVGmINuXPPLHVXAvxAg=";
 
 // OAuth scopes
 static NSString * const kTidalOAuthScopes = @"r_usr w_usr w_sub";
+
+// Client credentials for the browser sign-in (Authorization Code + PKCE).
+// The Android app's client, as used by python-tidal's login_pkce; it is the
+// one that gets LOSSLESS and HI_RES_LOSSLESS. Verified against python-tidal
+// main tidalapi/session.py, 2026-11-19. Same accepted-risk policy as the
+// device-code pair above.
+static NSString * const kTidalPKCEClientID = @"6BDSRdpK9hqEBTgU";
+static NSString * const kTidalPKCEClientSecret = @"xeuPmY7nbpZ9IIbLAcQ93shka1VNheUAqN6IcszjTG8=";
+static NSString * const kTidalPKCERedirectURI = @"https://tidal.com/android/login/auth";
+static NSString * const kTidalPKCEAuthorizeURL = @"https://login.tidal.com/authorize";
+// Sent verbatim, plus signs included, as python-tidal does (its form encoder
+// turns them into %2B, and so does JLTidalFormEncode).
+static NSString * const kTidalPKCEScopes = @"r_usr+w_usr+w_sub";
+
+/// Which OAuth client issued a session's tokens. A refresh must use the
+/// client that issued the refresh token.
+typedef NS_ENUM(NSInteger, JLTidalClientKind) {
+    JLTidalClientKindDeviceCode = 0,
+    JLTidalClientKindPKCE = 1,
+};
+
+static inline NSString * JLTidalClientIDForKind(JLTidalClientKind kind) {
+    return kind == JLTidalClientKindPKCE ? kTidalPKCEClientID : kTidalClientID;
+}
+
+static inline NSString * JLTidalClientSecretForKind(JLTidalClientKind kind) {
+    return kind == JLTidalClientKindPKCE ? kTidalPKCEClientSecret : kTidalClientSecret;
+}
+
+/// Log name of a client kind ("TIDAL session: browser (PKCE)").
+static inline NSString * JLTidalClientKindLogName(JLTidalClientKind kind) {
+    return kind == JLTidalClientKindPKCE ? @"browser (PKCE)" : @"device code";
+}
 
 #pragma mark - Protocol Constants
 

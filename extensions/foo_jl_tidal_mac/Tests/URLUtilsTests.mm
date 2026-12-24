@@ -174,6 +174,42 @@ static void testPlayableTrackPredicate(void) {
     CHECK(!isPlayableTidalTrackURL(nullptr), "null is not playable");
 }
 
+// Share links are the public https form, the same for every spelling of a
+// track, so a playlist entry and a browser row produce the same string.
+static void testShareLinks(void) {
+    CHECK(makeTrackShareURL("123456") == "https://tidal.com/browse/track/123456",
+          "makeTrackShareURL builds the tidal.com browse link");
+
+    auto r = parseURL(makeTrackShareURL("777"));
+    CHECK(r.has_value() && r->type == TidalContentType::Track && r->id == "777",
+          "share link parses back to the same track");
+
+    std::vector<std::string> links = trackShareURLsForPaths({
+        "tidal://track/1",
+        "/Users/x/music.flac",
+        "tidal://track/2?q=LOSSLESS",
+        "https://listen.tidal.com/track/3",
+        "tidal://album/987",
+        "https://tidal.com/browse/track/1",
+        "tidal://track/12x",
+        "https://example.com/track/4",
+        "tidal://track/2",
+    });
+    CHECK(links.size() == 3, "only distinct TIDAL tracks kept, got %zu", links.size());
+    if (links.size() == 3) {
+        CHECK(links[0] == "https://tidal.com/browse/track/1", "internal URL -> share link, got %s",
+              links[0].c_str());
+        CHECK(links[1] == "https://tidal.com/browse/track/2", "pin dropped from share link, got %s",
+              links[1].c_str());
+        CHECK(links[2] == "https://tidal.com/browse/track/3", "listen URL -> share link, got %s",
+              links[2].c_str());
+    }
+
+    CHECK(trackShareURLsForPaths({}).empty(), "empty selection yields no links");
+    CHECK(trackShareURLsForPaths({"/Users/x/a.flac", "tidal://playlist/abc-def"}).empty(),
+          "selection without TIDAL tracks yields no links");
+}
+
 int main(void) {
     @autoreleasepool {
         testParseTidalScheme();
@@ -183,6 +219,7 @@ int main(void) {
         testIsTidalURL();
         testQualityPin();
         testPlayableTrackPredicate();
+        testShareLinks();
     }
     return testHarnessFinish("URLUtils");
 }

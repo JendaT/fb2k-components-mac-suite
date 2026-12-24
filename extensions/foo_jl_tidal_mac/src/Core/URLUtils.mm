@@ -10,6 +10,7 @@
 #include "TidalLog.h"
 #import <Foundation/Foundation.h>
 #include <cctype>
+#include <unordered_set>
 
 namespace tidal {
 
@@ -187,6 +188,27 @@ std::string makeTrackURL(const std::string& trackID, JLTidalQuality quality) {
     NSString *result = [NSString stringWithFormat:@"tidal://track/%s?q=%@",
                         trackID.c_str(), JLTidalQualityToString(quality)];
     return std::string([result UTF8String]);
+}
+
+std::string makeTrackShareURL(const std::string& trackID) {
+    TidalURL url;
+    url.type = TidalContentType::Track;
+    url.id = trackID;
+    return toExternalURL(url);
+}
+
+std::vector<std::string> trackShareURLsForPaths(const std::vector<std::string>& paths) {
+    std::vector<std::string> links;
+    std::unordered_set<std::string> seen;
+    for (const std::string& path : paths) {
+        // Same test as isPlayableTidalTrackURL, without parsing twice.
+        if (!isTidalURL(path.c_str())) continue;
+        auto parsed = parseURL(path);
+        if (!parsed || parsed->type != TidalContentType::Track) continue;
+        std::string link = toExternalURL(*parsed);
+        if (seen.insert(link).second) links.push_back(std::move(link));
+    }
+    return links;
 }
 
 bool isPlayableTidalTrackURL(const char* path) {

@@ -2,6 +2,35 @@
 
 All notable changes to TIDAL Integration will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Library > TIDAL menu**: Pull from TIDAL… and Push to TIDAL… work without the browser panel and can take a keyboard shortcut.
+- **Browser sign-in**: "Sign in with browser (FLAC)" in preferences opens TIDAL's login page; paste back the address it lands on. Needed for FLAC and hi-res: TIDAL caps the device-code sign-in at AAC 320.
+- **Paste a link**: Pasting a TIDAL track or album link into the browser search opens the album with that track selected.
+- **Share links**: "Copy Share Link" in the browser's track menu and "Copy TIDAL share link" in the playlist context menu copy https://tidal.com links.
+- **SimPlaylist search**: TIDAL is a source in SimPlaylist's search: counts, tracks, albums and artists as you type; Return shows up to 300 tracks. Needs SimPlaylist 2.1.
+
+### Changed
+- **Device-code sign-in**: Labelled "AAC only"; an existing device-code session keeps working, and "Switch to browser sign-in" replaces it once the new one is saved.
+
+### Fixed
+- **Missing titles**: Tracks from searches and lists no longer miss their titles when the track cache is full.
+
+### Technical
+- **Cancellable requests**: Every API request returns a handle; a cancel drops a queued request without sending it, aborts one in flight, stops retries and token-refresh replays, and reports error 901. Cancelled tasks are never retried.
+- **Multi-kind search**: One `/v1/search` request can ask for tracks, albums, artists and playlists; a single kind sends the same URL as before.
+- **Pipeline tests**: The API client runs against an NSURLProtocol stub; cancel while queued, in flight, in the retry wait and during a 401 refresh, with a request-slot check after each.
+- **Search service**: UI-free `JLTidalSearchService` for SimPlaylist's search element; answers on main with the caller's generation, makes no request when signed out, cancels at once.
+- **Resolve service**: `JLTidalResolveService` turns albums, playlists, artist top tracks and queries (up to 300 tracks) into `tidal://track/` URLs in order, seeded and cancellable; failed refs are skipped and counted.
+- **Source mappers**: Tested mappers from tracks, albums, artists, playlists, sign-in state and error codes to the draft source-provider fields.
+- **Quit**: Search and resolve deliver nothing once on_quit has started.
+- **Browser search**: Runs through the search service; same requests, paging, error text and debounce.
+- **Search badge note**: The ATMOS badge carries a note that playback is stereo here.
+- **Search source request gate**: SimPlaylist's TIDAL searches and resolves take 2 request slots of their own and no longer wait behind the browser, lookups, sync or playback for the shared 4.
+- **Search source timeouts**: A TIDAL request that times out ends SimPlaylist's search or resolve as timed out, not offline; network failures now carry NSURLSession's error code.
+- **Search source cancel**: A cancel after a search or resolve failed to start ends it as cancelled, once, instead of failed.
+
 ## [0.4.1] - 2026-11-15
 
 ### Added

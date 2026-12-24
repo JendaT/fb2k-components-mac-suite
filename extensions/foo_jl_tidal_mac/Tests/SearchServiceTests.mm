@@ -1,0 +1,467 @@
+//
+//  SearchServiceTests.mm
+//  foo_jl_tidal_mac
+//
+//  JLTidalSearchService and JLTidalResolveService over the real API client
+//  and an NSURLProtocol stub: signed out makes no request, answers always
+//  come one main-queue hop later with the caller's generation, one kind sends
+//  the browser's URL, several kinds send one request and fall back to one per
+//  kind when TIDAL refuses or leaves a kind out, API errors pass through,
+//  cancel answers at once, refs resolve in order, and nothing is delivered
+//  once quitting.
+//
+
+#import <Foundation/Foundation.h>
+#import "../src/Services/TidalSearchService.h"
+#import "../src/Services/TidalResolveService.h"
+#import "../src/Core/TidalErrors.h"
+#include "../src/Core/TidalQuit.h"
+#import "StubURLProtocol.h"
+#include "TestHarness.h"
+
+#pragma mark - Fixtures
+
+static NSString *queryValue(NSURL *url, NSString *name) {
+    for (NSURLQueryItem *item in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems) {
+        if ([item.name isEqualToString:name]) return item.value;
+    }
+    return nil;
+}
+
+static NSArray *trackItems(NSInteger first, NSInteger count) {
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSInteger i = 0; i < count; ++i) [items addObject:@{@"id": @(first + i), @"title": @"t"}];
+    return items;
+}
+
+static NSDictionary *searchBlock(NSArray *items, NSInteger total) {
+    return @{@"items": items, @"totalNumberOfItems": @(total)};
+}
+
+static NSDictionary *searchAnswer(NSString *types) {
+    NSMutableDictionary *answer = [NSMutableDictionary dictionary];
+    if ([types containsString:@"TRACKS"]) answer[@"tracks"] = searchBlock(trackItems(1, 2), 40);
+    if ([types containsString:@"ALBUMS"]) answer[@"albums"] = searchBlock(@[@{@"id": @10, @"title": @"A"}], 4);
+    if ([types containsString:@"ARTISTS"]) answer[@"artists"] = searchBlock(@[@{@"id": @20, @"name": @"R"}], 1);
+    if ([types containsString:@"PLAYLISTS"]) {
+        answer[@"playlists"] = searchBlock(@[@{@"uuid": @"p-1", @"title": @"P"}], 3);
+    }
+    return answer;
+}
+
+@interface SeedLog : NSObject
+@property (atomic, strong) NSMutableArray<NSString *> *trackIDs;
+@property (atomic) int calls;
+@end
+@implementation SeedLog
+- (instancetype)init {
+    if ((self = [super init])) _trackIDs = [NSMutableArray array];
+    return self;
+}
+- (void)seed:(NSArray<JLTidalTrack *> *)tracks {
+    @synchronized (self) {
+        self.calls = self.calls + 1;
+        for (JLTidalTrack *t in tracks) [self.trackIDs addObject:t.trackID];
+    }
+}
+@end
+
+static BOOL g_signedIn = YES;
+
+static JLTidalSearchService *makeSearch(JLTidalAPI *api, SeedLog *seeds) {
+    return [[JLTidalSearchService alloc] initWithAPI:api
+                                        sessionCheck:^BOOL { return g_signedIn; }
+                                         trackSeeder:^(NSArray<JLTidalTrack *> *tracks) { [seeds seed:tracks]; }];
+}
+
+static JLTidalResolveService *makeResolve(JLTidalAPI *api, SeedLog *seeds) {
+    return [[JLTidalResolveService alloc] initWithAPI:api
+                                         sessionCheck:^BOOL { return g_signedIn; }
+                                          trackSeeder:^(NSArray<JLTidalTrack *> *tracks) { [seeds seed:tracks]; }];
+}
+
+@interface SearchOutcome : Outcome
+@property (atomic) NSUInteger generation;
+@end
+@implementation SearchOutcome
+@end
+
+static JLTidalOperationHandle *runSearch(JLTidalSearchService *service, NSString *text, JLTidalSearchKinds kinds,
+                                         NSUInteger generation, SearchOutcome *o) {
+    return [service searchText:text kinds:kinds limit:50 offset:0 generation:generation
+                    completion:^(JLTidalSearchResults *results, NSError *error, NSUInteger gen) {
+        o.generation = gen;
+        [o record:results error:error];
+    }];
+}
+
+// Both gates: the shared one and the search source's.
+static BOOL slotsBack(void) {
+    return waitUntil(2.0, ^BOOL {
+        return [JLTidalAPI requestSlotsInUse] == 0 && [JLTidalAPI sourceRequestSlotsInUse] == 0;
+    });
+}
+
+#pragma mark - Search service
+
+static void testSignedOutAndEmpty(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:200 json:@{}];
+    }];
+    JLTidalSearchService *service = makeSearch(makeStubbedAPI(), [SeedLog new]);
+
+    g_signedIn = NO;
+    SearchOutcome *o = [SearchOutcome new];
+    runSearch(service, @"x", JLTidalSearchKindTracks, 7, o);
+    CHECK_EQ(o.calls, 0, "signed out: not answered synchronously");
+    CHECK(waitUntil(2, ^BOOL { return o.calls > 0; }), "signed out: answered");
+    CHECK_EQ(o.error.code, JLTidalErrorNotAuthenticated, "signed out: 100 (%ld)", (long)o.error.code);
+    CHECK(o.onMain, "signed out: on main");
+    CHECK_EQ(o.generation, 7u, "signed out: generation handed back");
+    g_signedIn = YES;
+
+    SearchOutcome *e = [SearchOutcome new];
+    runSearch(service, @"", JLTidalSearchKindsAll, 8, e);
+    CHECK_EQ(e.calls, 0, "empty: not answered synchronously");
+    CHECK(waitUntil(2, ^BOOL { return e.calls > 0; }), "empty: answered");
+    JLTidalSearchResults *r = e.value;
+    CHECK(e.error == nil && r.tracks.count == 0 && r.requestedKinds == JLTidalSearchKindsAll, "empty: empty results");
+    CHECK(e.onMain, "empty: on main");
+
+    CHECK_EQ([StubURLProtocol requests].count, 0u, "signed out and empty: no request");
+}
+
+static void testOneKind(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:200 json:searchAnswer(queryValue(r.URL, @"types"))];
+    }];
+    SeedLog *seeds = [SeedLog new];
+    JLTidalSearchService *service = makeSearch(makeStubbedAPI(), seeds);
+    SearchOutcome *o = [SearchOutcome new];
+    runSearch(service, @"blue train", JLTidalSearchKindTracks, 42, o);
+    CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "one kind: answered");
+    CHECK(o.onMain, "one kind: on main");
+    CHECK_EQ(o.generation, 42u, "one kind: generation");
+    JLTidalSearchResults *r = o.value;
+    CHECK(o.error == nil && r.tracks.count == 2, "one kind: two tracks");
+    CHECK_EQ(r.totalTracks, 40, "one kind: total");
+    CHECK_EQ([StubURLProtocol requests].count, 1u, "one kind: one request");
+    CHECK_STREQ([StubURLProtocol requests].firstObject.absoluteString,
+                @"https://api.tidal.com/v1/search?query=blue%20train&types=TRACKS&limit=50&offset=0&countryCode=US",
+                "one kind: the browser's URL");
+    CHECK(seeds.calls == 1 && seeds.trackIDs.count == 2, "one kind: tracks seeded");
+
+    // The same answer for albums seeds nothing.
+    SearchOutcome *a = [SearchOutcome new];
+    runSearch(service, @"blue train", JLTidalSearchKindAlbums, 1, a);
+    CHECK(waitUntil(5, ^BOOL { return a.calls > 0; }), "albums: answered");
+    CHECK_EQ(seeds.calls, 1, "albums: no seeding");
+    CHECK(slotsBack(), "one kind: slots back");
+}
+
+static void testErrorPassesThrough(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:404 json:@{@"status": @404}];
+    }];
+    JLTidalAPI *api = makeStubbedAPI();
+    JLTidalSearchService *service = makeSearch(api, [SeedLog new]);
+    SearchOutcome *o = [SearchOutcome new];
+    runSearch(service, @"x", JLTidalSearchKindArtists, 3, o);
+    CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "error: answered");
+
+    Outcome *direct = [Outcome new];
+    [api searchArtistsWithQuery:@"x" limit:50 offset:0 completion:^(NSArray *artists, NSError *error) {
+        [direct record:artists error:error];
+    }];
+    CHECK(waitUntil(5, ^BOOL { return direct.calls > 0; }), "error: direct API answered");
+    CHECK_EQ(o.error.code, direct.error.code, "error: same code as the API's (%ld)", (long)o.error.code);
+    CHECK_STREQ(o.error.localizedDescription, direct.error.localizedDescription, "error: same message");
+    CHECK(o.value == nil, "error: no results");
+    CHECK(slotsBack(), "error: slots back");
+}
+
+static void testSeveralKinds(void) {
+    // All four blocks in one answer: one request.
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:200 json:searchAnswer(queryValue(r.URL, @"types"))];
+    }];
+    JLTidalSearchService *service = makeSearch(makeStubbedAPI(), [SeedLog new]);
+    SearchOutcome *o = [SearchOutcome new];
+    runSearch(service, @"q", JLTidalSearchKindsAll, 1, o);
+    CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "all: answered");
+    JLTidalSearchResults *r = o.value;
+    CHECK_EQ(r.presentKinds, JLTidalSearchKindsAll, "all: four kinds");
+    CHECK(r.tracks.count == 2 && r.albums.count == 1 && r.artists.count == 1 && r.playlists.count == 1,
+          "all: each kind parsed");
+    CHECK_EQ([StubURLProtocol requests].count, 1u, "all: one request");
+    CHECK_STREQ(queryValue([StubURLProtocol requests].firstObject, @"types"), @"TRACKS,ALBUMS,ARTISTS,PLAYLISTS",
+                "all: every type asked for");
+
+    // Only the tracks block comes back: the other three are asked per kind.
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        NSString *types = queryValue(r.URL, @"types");
+        if ([types containsString:@","]) return [StubReply status:200 json:searchAnswer(@"TRACKS")];
+        return [StubReply status:200 json:searchAnswer(types)];
+    }];
+    SearchOutcome *m = [SearchOutcome new];
+    runSearch(service, @"q", JLTidalSearchKindsAll, 2, m);
+    CHECK(waitUntil(5, ^BOOL { return m.calls > 0; }), "missing: answered");
+    JLTidalSearchResults *mr = m.value;
+    CHECK(m.error == nil && mr.presentKinds == JLTidalSearchKindsAll, "missing: merged to all four");
+    CHECK(mr.albums.count == 1 && mr.playlists.count == 1 && mr.totalPlaylists == 3, "missing: per-kind blocks merged");
+    NSArray<NSURL *> *seen = [StubURLProtocol requests];
+    CHECK_EQ(seen.count, 4u, "missing: one multi request plus three (%lu)", (unsigned long)seen.count);
+    NSMutableSet *fallbackTypes = [NSMutableSet set];
+    for (NSUInteger i = 1; i < seen.count; ++i) [fallbackTypes addObject:queryValue(seen[i], @"types") ?: @""];
+    NSSet *expectedTypes = [NSSet setWithArray:@[@"ALBUMS", @"ARTISTS", @"PLAYLISTS"]];
+    CHECK([fallbackTypes isEqualToSet:expectedTypes], "missing: only the missing kinds asked again");
+
+    // The multi request refused with 400: every kind asked on its own.
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        NSString *types = queryValue(r.URL, @"types");
+        if ([types containsString:@","]) return [StubReply status:400 json:@{@"status": @400}];
+        return [StubReply status:200 json:searchAnswer(types)];
+    }];
+    SearchOutcome *f = [SearchOutcome new];
+    runSearch(service, @"q", JLTidalSearchKindTracks | JLTidalSearchKindPlaylists, 3, f);
+    CHECK(waitUntil(5, ^BOOL { return f.calls > 0; }), "refused: answered");
+    JLTidalSearchResults *fr = f.value;
+    CHECK(f.error == nil && fr.tracks.count == 2 && fr.playlists.count == 1, "refused: per-kind results");
+    CHECK_EQ([StubURLProtocol requests].count, 3u, "refused: one refused request plus two");
+
+    // A per-kind failure fails the whole search.
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        NSString *types = queryValue(r.URL, @"types");
+        if ([types containsString:@","]) return [StubReply status:400 json:nil];
+        if ([types isEqualToString:@"ALBUMS"]) return [StubReply status:403 json:nil];
+        return [StubReply status:200 json:searchAnswer(types)];
+    }];
+    SearchOutcome *x = [SearchOutcome new];
+    runSearch(service, @"q", JLTidalSearchKindTracks | JLTidalSearchKindAlbums, 4, x);
+    CHECK(waitUntil(5, ^BOOL { return x.calls > 0; }), "partial failure: answered");
+    CHECK_EQ(x.error.code, JLTidalErrorSubscriptionRequired, "partial failure: the failing kind's error (%ld)",
+             (long)x.error.code);
+    CHECK(x.value == nil, "partial failure: no partial results");
+    CHECK(slotsBack(), "several kinds: slots back");
+}
+
+static void testSearchCancel(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; }];
+    JLTidalSearchService *service = makeSearch(makeStubbedAPI(), [SeedLog new]);
+    SearchOutcome *o = [SearchOutcome new];
+    JLTidalOperationHandle *op = runSearch(service, @"q", JLTidalSearchKindTracks, 9, o);
+    CHECK(waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == 1; }), "cancel: request sent");
+    [op cancel];
+    CHECK_EQ(o.calls, 0, "cancel: answered through the main queue, not inside cancel");
+    CHECK(waitUntil(1, ^BOOL { return o.calls > 0; }), "cancel: answered at once");
+    CHECK_EQ(o.error.code, JLTidalErrorCancelled, "cancel: 901");
+    CHECK_EQ(o.generation, 9u, "cancel: generation");
+    CHECK(o.onMain, "cancel: on main");
+    // The answer comes before the task is torn down; wait for the abort.
+    CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == 1; }), "cancel: request aborted");
+    [StubURLProtocol releaseHungWithStatus:200 json:searchAnswer(@"TRACKS")];
+    spin(0.3);
+    CHECK_EQ(o.calls, 1, "cancel: nothing after the cancelled answer");
+    CHECK(slotsBack(), "cancel: slots back");
+}
+
+#pragma mark - Resolve service
+
+static StubReply *resolveResponder(NSURLRequest *r, NSInteger i) {
+    NSString *path = r.URL.path;
+    NSInteger offset = [queryValue(r.URL, @"offset") integerValue];
+    if ([path isEqualToString:@"/v1/albums/77/tracks"]) {
+        return [StubReply status:200 json:@{@"items": offset == 0 ? trackItems(1000, 100) : trackItems(1100, 3)}];
+    }
+    if ([path isEqualToString:@"/v1/albums/404/tracks"]) return [StubReply status:404 json:nil];
+    if ([path isEqualToString:@"/v1/playlists/pl-1/tracks"]) {
+        return [StubReply status:200 json:@{@"items": @[@{@"item": @{@"id": @501}}, @{@"item": @{@"id": @502}}]}];
+    }
+    if ([path isEqualToString:@"/v1/artists/9/toptracks"]) {
+        return [StubReply status:200 json:@{@"items": trackItems(900, 2)}];
+    }
+    if ([path isEqualToString:@"/v1/search"]) {
+        // 50 a page, for ever: the 300-track cap ends it.
+        return [StubReply status:200 json:@{@"tracks": searchBlock(trackItems(10000 + offset, 50), 100000)}];
+    }
+    return [StubReply status:500 json:nil];
+}
+
+static JLTidalOperationHandle *runResolve(JLTidalResolveService *service, NSArray *refs, Outcome *o) {
+    return [service resolveRefs:refs completion:^(JLTidalResolveResult *result, NSError *error) {
+        [o record:result error:error];
+    }];
+}
+
+static JLTidalResolveRef *ref(tidal::ts_kind kind, NSString *identifier) {
+    return [JLTidalResolveRef refWithKind:kind identifier:identifier];
+}
+
+static void testResolveInOrder(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return resolveResponder(r, i); }];
+    SeedLog *seeds = [SeedLog new];
+    JLTidalResolveService *service = makeResolve(makeStubbedAPI(), seeds);
+    Outcome *o = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_track, @"123"), ref(tidal::ts_kind_album, @"77"),
+                          ref(tidal::ts_kind_playlist, @"pl-1"), ref(tidal::ts_kind_artist, @"9")], o);
+    CHECK_EQ(o.calls, 0, "order: not answered synchronously");
+    CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "order: answered");
+    CHECK(o.onMain, "order: on main");
+    JLTidalResolveResult *r = o.value;
+    CHECK(o.error == nil, "order: no error");
+    CHECK_EQ(r.locations.count, 1u + 103u + 2u + 2u, "order: every track (%lu)", (unsigned long)r.locations.count);
+    if (r.locations.count == 108) {
+        CHECK_STREQ(r.locations[0], @"tidal://track/123", "order: the track ref first");
+        CHECK_STREQ(r.locations[1], @"tidal://track/1000", "order: then the album, from its first track");
+        CHECK_STREQ(r.locations[103], @"tidal://track/1102", "order: the album's last track (page 2)");
+        CHECK_STREQ(r.locations[104], @"tidal://track/501", "order: then the playlist");
+        CHECK_STREQ(r.locations[106], @"tidal://track/900", "order: then the artist's top tracks");
+    }
+    CHECK_EQ(r.tracksByLocation.count, 107u, "order: the fetched tracks by location (%lu)",
+             (unsigned long)r.tracksByLocation.count);
+    CHECK_STREQ(r.tracksByLocation[@"tidal://track/1102"].trackID, @"1102", "order: an album track by location");
+    CHECK_STREQ(r.tracksByLocation[@"tidal://track/900"].trackID, @"900", "order: an artist's track by location");
+    CHECK(r.tracksByLocation[@"tidal://track/123"] == nil, "order: the track ref has none");
+    CHECK_EQ(r.failedRefCount, 0u, "order: nothing failed");
+    CHECK(r.message == nil, "order: no message");
+    CHECK(seeds.trackIDs.count == 107 && ![seeds.trackIDs containsObject:@"123"],
+          "order: fetched tracks seeded, the track ref not (%lu)", (unsigned long)seeds.trackIDs.count);
+    CHECK(slotsBack(), "order: slots back");
+}
+
+static void testResolveFailures(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return resolveResponder(r, i); }];
+    JLTidalResolveService *service = makeResolve(makeStubbedAPI(), [SeedLog new]);
+
+    Outcome *o = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_album, @"404"), ref(tidal::ts_kind_track, @"12a"),
+                          ref(tidal::ts_kind_artist, @"9"), ref(tidal::ts_kind_mix, @"m")], o);
+    CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "failures: answered");
+    JLTidalResolveResult *r = o.value;
+    CHECK(o.error == nil, "failures: a partial resolve is not an error");
+    CHECK_EQ(r.failedRefCount, 3u, "failures: three refs skipped");
+    CHECK_EQ(r.locations.count, 2u, "failures: the artist's tracks kept");
+    CHECK_STREQ(r.message, @"3 of 4 items could not be resolved", "failures: message");
+
+    Outcome *all = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_album, @"404"), ref(tidal::ts_kind_track, @"")], all);
+    CHECK(waitUntil(5, ^BOOL { return all.calls > 0; }), "all failed: answered");
+    CHECK_EQ(all.error.code, JLTidalErrorTrackNotFound, "all failed: the first ref's error (%ld)", (long)all.error.code);
+    CHECK_EQ(((JLTidalResolveResult *)all.value).failedRefCount, 2u, "all failed: result still counts");
+
+    Outcome *tracksOnly = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_track, @"1"), ref(tidal::ts_kind_track, @"2")], tracksOnly);
+    CHECK(waitUntil(2, ^BOOL { return tracksOnly.calls > 0; }), "track refs: answered");
+    JLTidalResolveResult *tr = tracksOnly.value;
+    CHECK(tr.locations.count == 2 && tr.tracksByLocation != nil && tr.tracksByLocation.count == 0,
+          "track refs: locations, no fetched tracks");
+
+    Outcome *none = [Outcome new];
+    runResolve(service, @[], none);
+    CHECK(waitUntil(2, ^BOOL { return none.calls > 0; }), "no refs: answered");
+    CHECK(none.error == nil && ((JLTidalResolveResult *)none.value).locations.count == 0, "no refs: empty");
+
+    g_signedIn = NO;
+    NSUInteger before = [StubURLProtocol requests].count;
+    Outcome *out = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_album, @"77")], out);
+    CHECK(waitUntil(2, ^BOOL { return out.calls > 0; }), "signed out: answered");
+    CHECK_EQ(out.error.code, JLTidalErrorNotAuthenticated, "signed out: 100");
+    CHECK_EQ([StubURLProtocol requests].count, before, "signed out: no request");
+    g_signedIn = YES;
+    CHECK(slotsBack(), "failures: slots back");
+}
+
+static void testResolveQuery(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return resolveResponder(r, i); }];
+    JLTidalResolveService *service = makeResolve(makeStubbedAPI(), [SeedLog new]);
+    Outcome *o = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_query, @"coltrane")], o);
+    CHECK(waitUntil(10, ^BOOL { return o.calls > 0; }), "query: answered");
+    JLTidalResolveResult *r = o.value;
+    CHECK_EQ(r.locations.count, (NSUInteger)kTidalResolveQueryMaxTracks, "query: capped at 300 (%lu)",
+             (unsigned long)r.locations.count);
+    CHECK_EQ(r.tracksByLocation.count, (NSUInteger)kTidalResolveQueryMaxTracks, "query: every track by location");
+    CHECK_EQ([StubURLProtocol requests].count, 6u, "query: six pages of 50");
+    CHECK_STREQ(queryValue([StubURLProtocol requests].lastObject, @"offset"), @"250", "query: last page at 250");
+
+    // A short page ends it early.
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:200 json:@{@"tracks": searchBlock(trackItems(1, i == 0 ? 50 : 7), 57)}];
+    }];
+    Outcome *s = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_query, @"rare")], s);
+    CHECK(waitUntil(5, ^BOOL { return s.calls > 0; }), "short: answered");
+    CHECK_EQ(((JLTidalResolveResult *)s.value).locations.count, 57u, "short: 57 tracks");
+    CHECK_EQ([StubURLProtocol requests].count, 2u, "short: two pages");
+    CHECK(slotsBack(), "query: slots back");
+}
+
+static void testResolveCancel(void) {
+    // Album page 1 answers, page 2 hangs.
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        if ([r.URL.path isEqualToString:@"/v1/albums/77/tracks"] && [queryValue(r.URL, @"offset") integerValue] > 0) {
+            return [StubReply hang];
+        }
+        return resolveResponder(r, i);
+    }];
+    JLTidalResolveService *service = makeResolve(makeStubbedAPI(), [SeedLog new]);
+    Outcome *o = [Outcome new];
+    JLTidalOperationHandle *op = runResolve(service, @[ref(tidal::ts_kind_album, @"77"),
+                                                       ref(tidal::ts_kind_artist, @"9")], o);
+    CHECK(waitUntil(5, ^BOOL {
+        for (NSURL *url in [StubURLProtocol requests]) {
+            if ([queryValue(url, @"offset") isEqualToString:@"100"]) return YES;
+        }
+        return NO;
+    }), "cancel: album page 2 requested");
+    NSUInteger sent = [StubURLProtocol requests].count;
+    [op cancel];
+    CHECK(waitUntil(1, ^BOOL { return o.calls > 0; }), "cancel: answered at once");
+    CHECK_EQ(o.error.code, JLTidalErrorCancelled, "cancel: 901");
+    CHECK(o.value == nil, "cancel: no result");
+    CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == 1; }), "cancel: the page in flight aborted");
+    spin(0.3);
+    CHECK_EQ(o.calls, 1, "cancel: one answer");
+    CHECK_EQ([StubURLProtocol requests].count, sent, "cancel: no further page");
+    CHECK(slotsBack(), "cancel: slots back");
+}
+
+#pragma mark - Quit
+
+// Last: the flag is process-wide and stays set.
+static void testNothingDeliveredWhileQuitting(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return resolveResponder(r, i); }];
+    JLTidalAPI *api = makeStubbedAPI();
+    JLTidalSearchService *search = makeSearch(api, [SeedLog new]);
+    JLTidalResolveService *resolve = makeResolve(api, [SeedLog new]);
+    SearchOutcome *s = [SearchOutcome new];
+    Outcome *r = [Outcome new];
+    tidal::setQuitting();
+    runSearch(search, @"q", JLTidalSearchKindTracks, 1, s);
+    runResolve(resolve, @[ref(tidal::ts_kind_artist, @"9")], r);
+    JLTidalOperationHandle *cancelled = runSearch(search, @"q", JLTidalSearchKindTracks, 2, [SearchOutcome new]);
+    [cancelled cancel];
+    spin(0.5);
+    CHECK_EQ(s.calls, 0, "quitting: no search answer");
+    CHECK_EQ(r.calls, 0, "quitting: no resolve answer");
+    CHECK(slotsBack(), "quitting: slots back");
+}
+
+int main(void) {
+    @autoreleasepool {
+        testSignedOutAndEmpty();
+        testOneKind();
+        testErrorPassesThrough();
+        testSeveralKinds();
+        testSearchCancel();
+        testResolveInOrder();
+        testResolveFailures();
+        testResolveQuery();
+        testResolveCancel();
+        testNothingDeliveredWhileQuitting();
+        CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "no slot left taken at the end");
+        CHECK_EQ([JLTidalAPI sourceRequestSlotsInUse], 0, "no source slot left taken at the end");
+    }
+    return testHarnessFinish("SearchService");
+}

@@ -42,6 +42,11 @@ static const NSUInteger kMaxAlbums = 300;
     [self fetchIfNeeded:albumID];
 }
 
+- (NSArray<JLTidalTrack *> *)cachedTracksForAlbumID:(NSString *)albumID {
+    if (albumID.length == 0) return nil;
+    return [_tracks objectForKey:albumID];
+}
+
 // The group to wait on for an album being fetched; nil when it is already
 // known (or has no ID).
 - (nullable dispatch_group_t)fetchIfNeeded:(NSString *)albumID {

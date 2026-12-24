@@ -28,6 +28,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Starts fetching the album's tracks unless they are known or on the way.
 - (void)prefetchAlbumID:(NSString *)albumID;
 
+/// The album's tracks if they are known now, else nil. Never waits and never
+/// starts a fetch.
+- (nullable NSArray<JLTidalTrack *> *)cachedTracksForAlbumID:(NSString *)albumID;
+
 /// Blocks until every album's tracks are known or `timeout` passes, fetching
 /// the missing ones. Returns the lists that arrived, keyed by album ID; an
 /// album whose fetch failed or ran late is absent.

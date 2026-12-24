@@ -117,6 +117,58 @@ static void testTrackFileNames(void) {
                 @"07 - Fast-Forward.flac", "title sanitized");
 }
 
+static void testPartFileNames(void) {
+    CHECK_STREQ([Layout partFileNameForFileName:@"01 - Title.flac"], @".01 - Title.part.flac",
+                "hidden, extension kept last");
+    CHECK_STREQ([Layout partFileNameForFileName:@"2-03 - A.B.m4a"], @".2-03 - A.B.part.m4a",
+                "only the last extension moves");
+    CHECK_STREQ([Layout partFileNameForFileName:@"noext"], @".noext.part", "no extension");
+    NSString *part = [Layout partFileNameForFileName:@"07 - Song.flac"];
+    CHECK([part hasPrefix:@"."], "dot-prefixed so intake skips it");
+    CHECK([part.pathExtension isEqualToString:@"flac"], "ffmpeg still sees .flac");
+    CHECK(![part isEqualToString:@"07 - Song.flac"], "never the final name");
+}
+
+static void testFlatFileNames(void) {
+    CHECK_EQ([Layout flatPositionWidthForCount:0], 2u, "width at least 2");
+    CHECK_EQ([Layout flatPositionWidthForCount:1], 2u, "1 track: 2 digits");
+    CHECK_EQ([Layout flatPositionWidthForCount:99], 2u, "99 tracks: 2 digits");
+    CHECK_EQ([Layout flatPositionWidthForCount:100], 3u, "100 tracks: 3 digits");
+    CHECK_EQ([Layout flatPositionWidthForCount:1000], 4u, "1000 tracks: 4 digits");
+
+    CHECK_STREQ([Layout flatFileNameForArtist:@"Björk" title:@"Joga" position:1 width:2 extension:@"flac"],
+                @"01 - Björk - Joga.flac", "basic name");
+    CHECK_STREQ([Layout flatFileNameForArtist:@"A" title:@"B" position:12 width:2 extension:@"m4a"],
+                @"12 - A - B.m4a", "two-digit position");
+    CHECK_STREQ([Layout flatFileNameForArtist:@"A" title:@"B" position:7 width:3 extension:@"flac"],
+                @"007 - A - B.flac", "padded to the batch width");
+    CHECK_STREQ([Layout flatFileNameForArtist:@"A" title:@"B" position:123 width:2 extension:@"flac"],
+                @"123 - A - B.flac", "a wider position is not cut");
+
+    CHECK_STREQ([Layout flatFileNameForArtist:@"AC/DC" title:@"What?" position:3 width:2 extension:@"flac"],
+                @"03 - AC-DC - What-.flac", "artist and title sanitized");
+    CHECK_STREQ([Layout flatFileNameForArtist:nil title:@"Song" position:1 width:2 extension:@"flac"],
+                @"01 - Unknown - Song.flac", "missing artist");
+    CHECK_STREQ([Layout flatFileNameForArtist:@"A" title:@"Vol. 2..." position:1 width:2 extension:@"flac"],
+                @"01 - A - Vol. 2.flac", "trailing dots of the title stripped");
+
+    NSString *a = [Layout flatFileNameForArtist:@"Same" title:@"Song" position:4 width:2 extension:@"flac"];
+    NSString *b = [Layout flatFileNameForArtist:@"Same" title:@"Song" position:9 width:2 extension:@"flac"];
+    CHECK(![a isEqualToString:b], "same artist and title twice: the position keeps them apart");
+
+    NSMutableString *longArtist = [NSMutableString string];
+    NSMutableString *longTitle = [NSMutableString string];
+    for (int i = 0; i < 17; i++) {
+        [longArtist appendString:@"artistname"];
+        [longTitle appendString:@"titlewords"];
+    }
+    NSString *capped = [Layout flatFileNameForArtist:longArtist title:longTitle position:1 width:2
+                                           extension:@"flac"];
+    CHECK(capped.length <= 180 + 5 + 5, "long artist plus long title stays one component long (%lu)",
+          (unsigned long)capped.length);
+    CHECK([capped hasPrefix:@"01 - "] && [capped hasSuffix:@".flac"], "capping keeps prefix and extension");
+}
+
 static void testCollectionScanning(void) {
     NSArray *listing = @[@"[Psytrance & Goa]", @"[Ambient]", @"Solar Fields", @"[Releases]",
                          @"[Compilations]", @".DS_Store", @"loose file.txt", @"[Electronic & Berlin School]"];
@@ -158,8 +210,89 @@ static void testFfmpegArguments(void) {
     CHECK_STREQ(bare.lastObject, @"b", "output is last");
 }
 
+// The album lookup decides artist, title and year for every track of an
+// album; the track's own artist never does (a compilation split into one
+// folder per track artist before).
+static void testSaveAlbum(void) {
+    NSDate *albumDate = dateFromYMD(@"2025-03-14");
+    JLTidalSaveAlbum *va = [Layout saveAlbumForTrackAlbumID:@"4242"
+                                            trackAlbumTitle:@"Set: 42"
+                                                 trackTitle:@"Opener"
+                                               lookupArtist:@"Various Artists"
+                                                lookupTitle:@"Set: 42"
+                                          lookupReleaseDate:albumDate];
+    CHECK(va != nil, "album lookup with an artist -> album");
+    CHECK_STREQ(va.albumID, @"4242", "album id is the track's album id");
+    CHECK_STREQ(va.artist, @"Various Artists", "artist from the album, not the track");
+    CHECK_STREQ(va.title, @"Set: 42", "title from the album");
+    CHECK_STREQ(va.year, @"2025", "year from the album release date");
+    CHECK(va.releaseDate == albumDate || [va.releaseDate isEqualToDate:albumDate], "release date kept for the date tag");
+    CHECK(va.isCompilation, "Various Artists -> compilation");
+    CHECK_STREQ([Layout albumFolderNameForArtist:va.artist year:va.year albumTitle:va.title
+                                   isCompilation:va.isCompilation],
+                @"VA [2025] Set- 42", "every track of the compilation shares one folder");
+
+    JLTidalSaveAlbum *solo = [Layout saveAlbumForTrackAlbumID:@"77"
+                                              trackAlbumTitle:@"LP"
+                                                   trackTitle:@"Song"
+                                                 lookupArtist:@"Solar Fields"
+                                                  lookupTitle:@"LP"
+                                            lookupReleaseDate:nil];
+    CHECK(solo != nil, "artist album without a release date -> album");
+    CHECK(!solo.isCompilation, "named artist is not a compilation");
+    CHECK(solo.year == nil, "no album date -> nil year, never a per-track date");
+    CHECK_STREQ([Layout albumFolderNameForArtist:solo.artist year:solo.year albumTitle:solo.title
+                                   isCompilation:solo.isCompilation],
+                @"Solar Fields [0000] LP", "missing year renders as [0000]");
+
+    // Fail rather than fall back to the track artist
+    CHECK([Layout saveAlbumForTrackAlbumID:nil trackAlbumTitle:@"LP" trackTitle:@"Song"
+                              lookupArtist:@"Solar Fields" lookupTitle:@"LP" lookupReleaseDate:nil] == nil,
+          "no album id -> nil (track fails)");
+    CHECK([Layout saveAlbumForTrackAlbumID:@"  " trackAlbumTitle:@"LP" trackTitle:@"Song"
+                              lookupArtist:@"Solar Fields" lookupTitle:@"LP" lookupReleaseDate:nil] == nil,
+          "blank album id -> nil");
+    CHECK([Layout saveAlbumForTrackAlbumID:@"77" trackAlbumTitle:@"LP" trackTitle:@"Song"
+                              lookupArtist:nil lookupTitle:nil lookupReleaseDate:nil] == nil,
+          "failed lookup (no artist) -> nil, not the track artist");
+    CHECK([Layout saveAlbumForTrackAlbumID:@"77" trackAlbumTitle:@"LP" trackTitle:@"Song"
+                              lookupArtist:@" " lookupTitle:@"LP" lookupReleaseDate:albumDate] == nil,
+          "blank album artist -> nil");
+
+    // Title fallbacks
+    JLTidalSaveAlbum *t = [Layout saveAlbumForTrackAlbumID:@"1" trackAlbumTitle:@"Track's Album" trackTitle:@"Song"
+                                              lookupArtist:@"A" lookupTitle:@"" lookupReleaseDate:nil];
+    CHECK_STREQ(t.title, @"Track's Album", "empty album title -> the track's album title");
+    t = [Layout saveAlbumForTrackAlbumID:@"1" trackAlbumTitle:nil trackTitle:@"Song"
+                            lookupArtist:@"A" lookupTitle:nil lookupReleaseDate:nil];
+    CHECK_STREQ(t.title, @"Song", "no album titles -> the track title");
+    t = [Layout saveAlbumForTrackAlbumID:@"1" trackAlbumTitle:nil trackTitle:nil
+                            lookupArtist:@"A" lookupTitle:nil lookupReleaseDate:nil];
+    CHECK_STREQ(t.title, @"Unknown", "no titles at all -> Unknown");
+}
+
+static void testGenreKeyForSaveAlbum(void) {
+    JLTidalSaveAlbum *va = [Layout saveAlbumForTrackAlbumID:@"1" trackAlbumTitle:nil trackTitle:nil
+                                               lookupArtist:@"Various Artists" lookupTitle:@"Set: 42"
+                                          lookupReleaseDate:nil];
+    CHECK_STREQ([Layout genreKeyForSaveAlbum:va], @"va-album:set: 42", "compilation keyed by album title");
+    JLTidalSaveAlbum *solo = [Layout saveAlbumForTrackAlbumID:@"2" trackAlbumTitle:nil trackTitle:nil
+                                                 lookupArtist:@"Solar Fields" lookupTitle:@"LP"
+                                            lookupReleaseDate:nil];
+    CHECK_STREQ([Layout genreKeyForSaveAlbum:solo], @"solar fields", "artist album keyed by album artist");
+}
+
+static void testTagConstants(void) {
+    CHECK_STREQ(JLTidalTagAlbumID, @"TIDAL_ALBUM_ID", "album id tag name");
+    CHECK_STREQ(JLTidalTagSource, @"INTAKE_SOURCE", "source tag name");
+    CHECK_STREQ(JLTidalTagSourceValue, @"tidal", "source tag value is lowercase");
+}
+
 int main(void) {
     @autoreleasepool {
+        testSaveAlbum();
+        testGenreKeyForSaveAlbum();
+        testTagConstants();
         testSanitize();
         testYearAndVA();
         testReleaseFolderNames();
@@ -168,6 +301,8 @@ int main(void) {
         testTrackFileNames();
         testCollectionScanning();
         testFfmpegArguments();
+        testPartFileNames();
+        testFlatFileNames();
     }
     return testHarnessFinish("LibraryLayout");
 }

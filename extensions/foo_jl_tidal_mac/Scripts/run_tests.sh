@@ -82,6 +82,9 @@ echo "==> Compiling unit tests (BrowserLogic)..."
 clang++ "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BrowserLogicTests.mm" \
     "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/browser_logic_tests"
 
@@ -133,6 +136,16 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/stream_cache_tests"
 
+echo "==> Compiling unit tests (MetadataSeed)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/MetadataSeedTests.mm" \
+    "$PROJECT_DIR/src/Core/MetadataSeed.mm" \
+    "$PROJECT_DIR/src/Core/TidalModels.mm" \
+    "$PROJECT_DIR/src/Core/ManifestParser.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/metadata_seed_tests"
+
 echo "==> Compiling unit tests (FlacFromFmp4)..."
 clang++ "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/FlacFromFmp4Tests.mm" \
@@ -149,6 +162,120 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/track_matcher_tests"
 
+echo "==> Compiling unit tests (DownloadLink)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/DownloadLinkTests.mm" \
+    "$PROJECT_DIR/src/Core/DownloadLink.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/download_link_tests"
+
+echo "==> Compiling unit tests (PKCEAuth)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/PKCEAuthTests.mm" \
+    "$PROJECT_DIR/src/Core/PKCEAuth.mm" \
+    "$PROJECT_DIR/src/API/TidalSession.mm" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/pkce_auth_tests"
+
+# Codec only: the test never calls the Keychain functions linked alongside.
+echo "==> Compiling unit tests (KeychainCodec)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/KeychainCodecTests.mm" \
+    "$PROJECT_DIR/src/Core/KeychainHelper.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/keychain_codec_tests"
+
+echo "==> Compiling unit tests (SaveCancelState)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/SaveCancelStateTests.mm" \
+    -o "$TEST_BUILD_DIR/save_cancel_state_tests"
+
+echo "==> Compiling unit tests (RequestHandle)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/RequestHandleTests.mm" \
+    "$PROJECT_DIR/src/API/TidalRequestHandle.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/request_handle_tests"
+
+echo "==> Compiling unit tests (SearchResults)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/SearchResultsTests.mm" \
+    "$PROJECT_DIR/src/Core/TidalSearchResults.mm" \
+    "$PROJECT_DIR/src/Core/ResponseParser.mm" \
+    "$PROJECT_DIR/src/Core/TidalModels.mm" \
+    "$PROJECT_DIR/src/Core/ManifestParser.mm" \
+    "$PROJECT_DIR/src/API/TidalSession.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/search_results_tests"
+
+# The whole API client, Foundation-only, against an NSURLProtocol stub.
+API_CLIENT_SOURCES=(
+    "$PROJECT_DIR/src/API/TidalAPI.mm"
+    "$PROJECT_DIR/src/API/TidalRequestHandle.mm"
+    "$PROJECT_DIR/src/API/RateLimiter.mm"
+    "$PROJECT_DIR/src/API/TidalSession.mm"
+    "$PROJECT_DIR/src/Core/TidalSearchResults.mm"
+    "$PROJECT_DIR/src/Core/ResponseParser.mm"
+    "$PROJECT_DIR/src/Core/TidalModels.mm"
+    "$PROJECT_DIR/src/Core/ManifestParser.mm"
+    "$PROJECT_DIR/src/Core/HTTPResponsePolicy.mm"
+    "$PROJECT_DIR/src/Core/PaginationPolicy.mm"
+    "$PROJECT_DIR/src/Core/FolderTreeWalker.mm"
+    "$PROJECT_DIR/src/Core/PKCEAuth.mm"
+    "$PROJECT_DIR/src/Core/TidalErrors.mm"
+    "$PROJECT_DIR/src/Core/TidalLog.mm"
+)
+
+echo "==> Compiling unit tests (RequestCancel)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/RequestCancelTests.mm" \
+    "${API_CLIENT_SOURCES[@]}" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/request_cancel_tests"
+
+echo "==> Compiling unit tests (SourceMapping)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/SourceMappingTests.mm" \
+    "$PROJECT_DIR/src/Core/TidalSourceMapping.mm" \
+    "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "$PROJECT_DIR/src/Core/TidalModels.mm" \
+    "$PROJECT_DIR/src/Core/ManifestParser.mm" \
+    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/source_mapping_tests"
+
+echo "==> Compiling unit tests (SearchService)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/SearchServiceTests.mm" \
+    "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
+    "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "${API_CLIENT_SOURCES[@]}" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/search_service_tests"
+
+# C++20 for shared/jl_source_contract.h; the later -std wins.
+echo "==> Compiling unit tests (SourceEngine)..."
+clang++ "${OBJCXX_FLAGS[@]}" -std=c++20 \
+    "$PROJECT_DIR/Tests/SourceEngineTests.mm" \
+    "$PROJECT_DIR/src/Services/TidalSourceEngine.mm" \
+    "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
+    "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
+    "$PROJECT_DIR/src/Core/TidalSourceMapping.mm" \
+    "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
+    "$PROJECT_DIR/src/Core/MetadataSeed.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "${API_CLIENT_SOURCES[@]}" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/source_engine_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/manifest_parser_tests"
 "$TEST_BUILD_DIR/stream_resolution_policy_tests"
@@ -163,5 +290,16 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/library_layout_tests"
 "$TEST_BUILD_DIR/pagination_policy_tests"
 "$TEST_BUILD_DIR/stream_cache_tests"
+"$TEST_BUILD_DIR/metadata_seed_tests"
 "$TEST_BUILD_DIR/flac_from_fmp4_tests"
 "$TEST_BUILD_DIR/track_matcher_tests"
+"$TEST_BUILD_DIR/download_link_tests"
+"$TEST_BUILD_DIR/save_cancel_state_tests"
+"$TEST_BUILD_DIR/pkce_auth_tests"
+"$TEST_BUILD_DIR/keychain_codec_tests"
+"$TEST_BUILD_DIR/request_handle_tests"
+"$TEST_BUILD_DIR/search_results_tests"
+"$TEST_BUILD_DIR/request_cancel_tests"
+"$TEST_BUILD_DIR/source_mapping_tests"
+"$TEST_BUILD_DIR/search_service_tests"
+"$TEST_BUILD_DIR/source_engine_tests"
