@@ -1,13 +1,13 @@
 //
-//  IntakePlacedFiles.mm
+//  IntakePlacedFiles.cpp
 //  foo_jl_intake
 //
 
-#include "IntakePlacedFiles.h"
+#include "intake/IntakePlacedFiles.h"
 
-#include "IntakeSettingsParse.h"
+#include "intake/IntakeSettingsParse.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -26,4 +26,4 @@ bool libraryPathFor(const PlacedRootFiles &root, size_t index, std::string &out)
     return !out.empty();
 }
 
-} // namespace intake
+JL_COMPONENT_END

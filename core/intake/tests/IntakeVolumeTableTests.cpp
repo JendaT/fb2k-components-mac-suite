@@ -1,6 +1,6 @@
 //
-//  IntakeVolumeTableTests.mm
-//  foo_jl_intake_mac
+//  IntakeVolumeTableTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeVolumeTable (B13 item 4): splitting mac-volume
 //  paths, the volume id of a canonical root, roots from native paths, the
@@ -9,15 +9,13 @@
 //  and the change list. Synthetic ids and mount names only.
 //
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeVolumeTable.h"
-#include "TestHarness.h"
+#include "intake/IntakeVolumeTable.h"
+#include "intake/tests/Suite.h"
 
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 static const std::string kIdA = "0A1B2C3D-0000-4000-8000-00000000000A";
 static const std::string kIdB = "0A1B2C3D-0000-4000-8000-00000000000B";
@@ -187,17 +185,14 @@ static void testChanges() {
     CHECK(volumeChanges(*before, *before).empty(), "no change");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testSplit();
-        testVolumeIdOfRoot();
-        testRootFromNative();
-        testLearnedRoot();
-        testTable();
-        testWithVolume();
-        testSameAs();
-        testMerge();
-        testChanges();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testSplit();
+    testVolumeIdOfRoot();
+    testRootFromNative();
+    testLearnedRoot();
+    testTable();
+    testWithVolume();
+    testSameAs();
+    testMerge();
+    testChanges();
 }

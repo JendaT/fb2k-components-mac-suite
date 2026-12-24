@@ -51,8 +51,8 @@
 #include <string_view>
 
 #include "IntakeDecorationMap.h"
-#include "IntakeLibraryIndex.h"
-#include "IntakeMountAliases.h"
+#include "intake/IntakeLibraryIndex.h"
+#include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
 #include "IntakeSnapshot.h"
 

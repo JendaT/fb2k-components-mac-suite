@@ -47,7 +47,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "IntakeMountAliases.h"  // MountEntry, MountAliases::LinkEntry
+#include "intake/IntakeMountAliases.h"  // MountEntry, MountAliases::LinkEntry
 #include "IntakeNames.h"
 
 namespace intake JL_HIDDEN {

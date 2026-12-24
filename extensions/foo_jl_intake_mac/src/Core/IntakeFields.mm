@@ -6,7 +6,7 @@
 #include "IntakeFields.h"
 
 #include "IntakeStatusModel.h"
-#include "IntakeTargetPath.h"
+#include "intake/IntakeTargetPath.h"
 
 namespace intake JL_HIDDEN {
 

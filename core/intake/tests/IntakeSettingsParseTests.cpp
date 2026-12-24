@@ -1,76 +1,21 @@
 //
-//  IntakeSettingsParseTests.mm
-//  foo_jl_intake_mac
+//  IntakeSettingsParseTests.cpp
+//  foo_jl_intake
 //
 //  The preferences page's checks (PLAN.md B5): the folder list with line
 //  numbers and problems (and parseWatchFolders and parseShareLinks, B11,
-//  built on it), the path
-//  checks on real files in a temp directory, the bun search directories and
+//  built on it), the texts of the path checks, the bun search directories and
 //  candidates, and the environment lookup. The stored switches:
 //  confirm_reject, confirm_gc and auto_scan (B12).
-//  Hermetic: every file lives in a fresh temp directory, removed at the end.
 //
-// TEST_DEPS: src/Core/IntakePathChecks.mm
 
-#import <Foundation/Foundation.h>
+#include "intake/IntakeSettingsParse.h"
+#include "intake/tests/Suite.h"
 
-#include "../src/Core/IntakePathChecks.h"
-#include "../src/Core/IntakeSettingsParse.h"
-#include "TestHarness.h"
-
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
-#include <algorithm>
-#include <cstdlib>
 #include <string>
 #include <vector>
 
-using namespace intake;
-
-namespace {
-
-std::string g_tempRoot;
-
-std::string makeTempRoot() {
-    const char *tmp = getenv("TMPDIR");
-    std::string pattern = std::string(tmp && *tmp ? tmp : "/tmp/");
-    if (pattern.back() != '/') pattern += '/';
-    pattern += "intake-settings-XXXXXX";
-    std::vector<char> buffer(pattern.begin(), pattern.end());
-    buffer.push_back('\0');
-    return mkdtemp(buffer.data()) ? std::string(buffer.data()) : std::string();
-}
-
-std::string makeDir(const std::string &name) {
-    const std::string path = g_tempRoot + "/" + name;
-    mkdir(path.c_str(), 0755);
-    return path;
-}
-
-std::string makeFile(const std::string &path, mode_t mode) {
-    const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd >= 0) {
-        (void)write(fd, "#!/bin/sh\n", 10);
-        close(fd);
-    }
-    chmod(path.c_str(), mode);
-    return path;
-}
-
-void removeTree(const std::string &root) {
-    if (root.empty()) return;
-    // Restore permissions first so every file can be removed.
-    NSString *path = [NSString stringWithUTF8String:root.c_str()];
-    NSDirectoryEnumerator *walker = [[NSFileManager defaultManager] enumeratorAtPath:path];
-    for (NSString *relative in walker) {
-        chmod([path stringByAppendingPathComponent:relative].fileSystemRepresentation, 0755);
-    }
-    [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
-}
-
-} // anonymous namespace
+using namespace jl::intake;
 
 static void testTrimmed() {
     g_context = "trimmed";
@@ -117,78 +62,6 @@ static void testWatchFolders() {
     WatchFolderList root = parseWatchFolders("/\n/fixture/x");
     CHECK(root.folders.size() == 2 && root.folders[0] == "/" && root.ignored.empty(),
           "/ stays in the list (watchCandidates leaves it out), as before the refactor");
-}
-
-static void testPathChecks() {
-    g_context = "path-checks";
-    const std::string dir = makeDir("paths");
-    const std::string exec = makeFile(dir + "/intake", 0755);
-    const std::string plain = makeFile(dir + "/plain", 0644);
-    const std::string script = makeFile(dir + "/cli.ts", 0644);
-    const std::string locked = makeFile(dir + "/locked", 0000);
-    const std::string link = dir + "/link-to-intake";
-    symlink(exec.c_str(), link.c_str());
-
-    CHECK(checkExecutable(exec) == PathCheck::Ok && isExecutableFile(exec), "an executable file");
-    CHECK(checkExecutable(link) == PathCheck::Ok, "a symlink to one (followed)");
-    CHECK(checkExecutable(plain) == PathCheck::NotExecutable && !isExecutableFile(plain), "no execute bit");
-    CHECK(checkExecutable(dir) == PathCheck::NotFile && !isExecutableFile(dir), "a directory is not a file");
-    CHECK(checkExecutable(dir + "/missing") == PathCheck::Missing, "missing");
-    CHECK(checkExecutable("relative/intake") == PathCheck::NotAbsolute, "relative");
-    CHECK(checkExecutable("") == PathCheck::Empty, "empty");
-    CHECK(checkExecutable(std::string("/bin/sh\0x", 9)) == PathCheck::Missing, "a NUL byte is never statted");
-
-    CHECK(checkReadableFile(plain) == PathCheck::Ok && isReadableFile(plain), "a readable file");
-    if (geteuid() != 0) {
-        CHECK(checkReadableFile(locked) == PathCheck::NotReadable && !isReadableFile(locked), "mode 000: unreadable");
-    }
-    CHECK(checkReadableFile(dir) == PathCheck::NotFile, "a directory is not a readable file");
-
-    CHECK(checkDirectory(dir) == PathCheck::Ok, "a folder");
-    CHECK(checkDirectory(plain) == PathCheck::NotDirectory, "a file is not a folder");
-    CHECK(checkDirectory(dir + "/missing") == PathCheck::Missing && checkDirectory("") == PathCheck::Empty &&
-              checkDirectory("rules") == PathCheck::NotAbsolute,
-          "missing, empty, relative");
-
-    CHECK(isScriptCliPath("/x/cli.ts") && isScriptCliPath(".ts") && !isScriptCliPath("/x/cli.tsx") &&
-              !isScriptCliPath("/x/ts") && !isScriptCliPath(""),
-          ".ts suffix only");
-    CHECK(checkCliPath(script) == PathCheck::Ok, "a .ts CLI only needs to be readable");
-    CHECK(checkCliPath(plain) == PathCheck::NotExecutable, "any other CLI must be executable");
-    CHECK(checkCliPath(exec) == PathCheck::Ok, "an executable CLI");
-    CHECK(checkCliPath(dir + "/missing.ts") == PathCheck::Missing, "a missing .ts");
-    CHECK(std::string(pathCheckText(PathCheck::NotExecutable)) == "not executable" &&
-              std::string(pathCheckText(PathCheck::Ok)) == "ok",
-          "texts");
-}
-
-static void testBun() {
-    g_context = "bun";
-    std::vector<std::string> dirs = defaultBunSearchDirs({"PATH=/x", "HOME=/Users/fixture/"});
-    CHECK(dirs.size() == 3 && dirs[0] == "/Users/fixture/.bun/bin" && dirs[1] == "/opt/homebrew/bin" &&
-              dirs[2] == "/usr/local/bin",
-          "~/.bun/bin from HOME (trailing slash dropped), then Homebrew, then /usr/local");
-    CHECK(defaultBunSearchDirs({"HOME=relative"}).size() == 2 && defaultBunSearchDirs({}).size() == 2,
-          "no usable HOME: two directories");
-
-    const std::vector<std::string> candidates =
-        bunCandidates({"/a/bin/", "relative", "", "/", "/a/bin", std::string("/n\0ul", 5), "/b//"});
-    CHECK(candidates.size() == 3 && candidates[0] == "/a/bin/bun" && candidates[1] == "/bun" &&
-              candidates[2] == "/b/bun",
-          "absolute directories only, trailing slashes dropped, each once");
-
-    const std::string none = makeDir("bun-none");
-    const std::string notExec = makeDir("bun-plain");
-    const std::string good = makeDir("bun-good");
-    makeFile(notExec + "/bun", 0644);
-    makeFile(good + "/bun", 0755);
-    CHECK(findBun({none, notExec, good}) == good + "/bun", "the first executable candidate");
-    CHECK(findBun({none, notExec}).empty() && findBun({}).empty(), "none: empty");
-
-    CHECK(environmentValue({"PATHX=/no", "PATH=/a:/b", "PATH=/second"}, "PATH") == std::optional<std::string>("/a:/b"),
-          "the first exact NAME= entry");
-    CHECK(!environmentValue({"PATH"}, "PATH") && !environmentValue({}, "HOME"), "absent");
-    CHECK(environmentValue({"EMPTY="}, "EMPTY") == std::optional<std::string>(""), "an empty value is present");
 }
 
 static void testLexicalFolderLines() {
@@ -252,23 +125,45 @@ static void testAutoScanSetting() {
     CHECK(autoScanSetting(2) && autoScanSetting(-1), "any other value is on, like the confirmations");
 }
 
-int main(void) {
-    @autoreleasepool {
-        g_tempRoot = makeTempRoot();
-        if (g_tempRoot.empty()) {
-            printf("FAIL: no temp directory\n");
-            return 1;
-        }
-        testTrimmed();
-        testFolderLines();
-        testWatchFolders();
-        testPathChecks();
-        testBun();
-        testLexicalFolderLines();
-        testConfirmSettings();
-        testAutoScanSetting();
-        testShareLinks();
-        removeTree(g_tempRoot);
-    }
-    TEST_MAIN_END();
+static void testCliPath() {
+    g_context = "cli-path";
+    CHECK(isScriptCliPath("/x/cli.ts") && isScriptCliPath(".ts") && !isScriptCliPath("/x/cli.tsx") &&
+              !isScriptCliPath("/x/ts") && !isScriptCliPath(""),
+          ".ts suffix only");
+    CHECK(std::string(pathCheckText(PathCheck::NotExecutable)) == "not executable" &&
+              std::string(pathCheckText(PathCheck::Ok)) == "ok",
+          "texts");
+}
+
+static void testBun() {
+    g_context = "bun";
+    std::vector<std::string> dirs = defaultBunSearchDirs({"PATH=/x", "HOME=/Users/fixture/"});
+    CHECK(dirs.size() == 3 && dirs[0] == "/Users/fixture/.bun/bin" && dirs[1] == "/opt/homebrew/bin" &&
+              dirs[2] == "/usr/local/bin",
+          "~/.bun/bin from HOME (trailing slash dropped), then Homebrew, then /usr/local");
+    CHECK(defaultBunSearchDirs({"HOME=relative"}).size() == 2 && defaultBunSearchDirs({}).size() == 2,
+          "no usable HOME: two directories");
+
+    const std::vector<std::string> candidates =
+        bunCandidates({"/a/bin/", "relative", "", "/", "/a/bin", std::string("/n\0ul", 5), "/b//"});
+    CHECK(candidates.size() == 3 && candidates[0] == "/a/bin/bun" && candidates[1] == "/bun" &&
+              candidates[2] == "/b/bun",
+          "absolute directories only, trailing slashes dropped, each once");
+
+    CHECK(environmentValue({"PATHX=/no", "PATH=/a:/b", "PATH=/second"}, "PATH") == std::optional<std::string>("/a:/b"),
+          "the first exact NAME= entry");
+    CHECK(!environmentValue({"PATH"}, "PATH") && !environmentValue({}, "HOME"), "absent");
+    CHECK(environmentValue({"EMPTY="}, "EMPTY") == std::optional<std::string>(""), "an empty value is present");
+}
+
+TEST(suite) {
+    testTrimmed();
+    testFolderLines();
+    testWatchFolders();
+    testCliPath();
+    testBun();
+    testLexicalFolderLines();
+    testConfirmSettings();
+    testAutoScanSetting();
+    testShareLinks();
 }

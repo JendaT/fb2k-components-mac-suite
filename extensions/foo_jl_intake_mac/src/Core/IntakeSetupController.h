@@ -54,7 +54,7 @@
 #include <vector>
 
 #include "IntakeCliRunner.h"
-#include "IntakeMountAliases.h"
+#include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
 #include "IntakeSetupModel.h"
 

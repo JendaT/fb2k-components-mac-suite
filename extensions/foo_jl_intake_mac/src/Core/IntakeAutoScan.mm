@@ -5,8 +5,8 @@
 
 #include "IntakeAutoScan.h"
 
-#include "IntakePath.h"
-#include "IntakeSettingsParse.h"  // lexicalAbsolutePath
+#include "intake/IntakePath.h"
+#include "intake/IntakeSettingsParse.h"  // lexicalAbsolutePath
 
 #include <CoreServices/CoreServices.h>  // the flag values only (static_assert below)
 

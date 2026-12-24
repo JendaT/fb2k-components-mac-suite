@@ -27,7 +27,7 @@
 
 #include <vector>
 
-#include "../Core/IntakeMountAliases.h"
+#include "intake/IntakeMountAliases.h"
 #include "../Core/IntakeNames.h"
 
 namespace intake JL_HIDDEN {

@@ -783,7 +783,7 @@ uint64_t ProcessRunner::start(ProcessSpec spec, dispatch_queue_t callbackQueue, 
                         std::move(onSpawn), std::move(onBudget), std::move(onComplete));
 }
 
-uint64_t ProcessRunner::start(ProcessSpec spec, std::shared_ptr<Lane> callbacks, ProcessSpawnHandler onSpawn,
+uint64_t ProcessRunner::start(ProcessSpec spec, std::shared_ptr<jl::Lane> callbacks, ProcessSpawnHandler onSpawn,
                               ProcessBudgetHandler onBudget, ProcessCompletion onComplete) {
     if (!callbacks) {
         return start(std::move(spec), dispatch_get_main_queue(), std::move(onSpawn), std::move(onBudget),

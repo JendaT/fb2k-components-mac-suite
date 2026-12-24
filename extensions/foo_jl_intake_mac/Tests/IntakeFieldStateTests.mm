@@ -19,19 +19,19 @@
 //  not asserted).
 //  Synthetic paths and ids only.
 //
-// TEST_DEPS: src/Core/IntakeView.mm src/Core/IntakeSnapshot.mm src/Core/IntakeVolumeTable.mm
-// TEST_DEPS: src/Core/IntakeFields.mm src/Core/IntakeStatusModel.mm src/Core/IntakeTargetPath.mm
-// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeEnvelope.mm
-// TEST_DEPS: src/Core/IntakeMountAliases.mm src/Core/IntakeSidecarMembers.mm src/Core/IntakeLibraryIndex.mm
+// TEST_DEPS: src/Core/IntakeView.mm src/Core/IntakeSnapshot.mm
+// TEST_DEPS: src/Core/IntakeFields.mm src/Core/IntakeStatusModel.mm
+// TEST_DEPS: src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm src/Core/IntakeGroupBadge.mm
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeSwapPlanner.mm src/Core/IntakeWatchSet.mm
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
+// TEST_DEPS: src/Core/IntakeSwapPlanner.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeFieldState.h"
-#include "../src/Core/IntakePath.h"
+#include "intake/IntakePath.h"
 #include "../src/Core/IntakeSnapshot.h"
 #include "TestHarness.h"
 

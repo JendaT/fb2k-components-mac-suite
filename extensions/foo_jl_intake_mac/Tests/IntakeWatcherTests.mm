@@ -33,8 +33,7 @@
 //  Every stream is released before the binary exits (liveStreams() == 0).
 //
 // TEST_FRAMEWORKS: CoreServices
-// TEST_DEPS: src/Core/IntakeWatchSet.mm src/Core/IntakePath.mm src/Core/IntakeMountAliases.mm
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeAutoScan.mm
+// TEST_DEPS: src/Core/IntakeAutoScan.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
@@ -44,8 +43,8 @@
 #include "../src/Core/IntakeLinkReader.h"
 #include "../src/Core/IntakeAutoScan.h"
 #include "intake/IntakeLog.h"
-#include "../src/Core/IntakePath.h"
-#include "../src/Core/IntakeWatchSet.h"
+#include "intake/IntakePath.h"
+#include "intake/IntakeWatchSet.h"
 #include "../src/Core/IntakeWatcher.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"

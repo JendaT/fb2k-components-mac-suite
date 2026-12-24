@@ -27,7 +27,7 @@
 #include "../src/Core/IntakeExecuteTracker.h"
 #include "../src/Core/IntakeGcPlan.h"
 #include "../src/Core/IntakeIncome.h"
-#include "../src/Core/IntakePath.h"
+#include "intake/IntakePath.h"
 #include "../src/Core/IntakeSetupModel.h"
 #include "../src/Core/IntakeSidecarMembers.h"
 #include "../src/Core/IntakeStatusModel.h"

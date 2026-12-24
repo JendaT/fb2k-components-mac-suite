@@ -37,12 +37,12 @@
 #include <string_view>
 #include <vector>
 
-#include "IntakeMountAliases.h"
-#include "IntakeNames.h"
+#include "intake/IntakeMountAliases.h"
+#include "common/Base.h"
 #include "intake/IntakePathMap.h"
-#include "IntakePlacedFiles.h"
+#include "intake/IntakePlacedFiles.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 class LibraryIndex {
 public:
@@ -75,4 +75,4 @@ private:
     size_t rootCount_ = 0;
 };
 
-} // namespace intake
+JL_COMPONENT_END

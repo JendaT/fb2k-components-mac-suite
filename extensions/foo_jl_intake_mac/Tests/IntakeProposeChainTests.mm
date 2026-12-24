@@ -24,8 +24,8 @@
 //  and labels only.
 //
 // TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeStatusModel.mm
+// TEST_DEPS: src/Core/IntakeCommandArgs.mm
+// TEST_DEPS: src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakeRootErrors.mm src/Core/IntakeActivity.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //

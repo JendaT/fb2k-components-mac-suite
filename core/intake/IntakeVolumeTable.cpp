@@ -1,13 +1,13 @@
 //
-//  IntakeVolumeTable.mm
+//  IntakeVolumeTable.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeVolumeTable.h"
+#include "intake/IntakeVolumeTable.h"
 
 #include "common/Text.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -36,7 +36,7 @@ const VolumeEntry *findEntry(const std::vector<VolumeEntry> &entries, std::strin
 
 bool splitMacVolumePath(std::string_view path, std::string_view &uuid, std::string_view &rest) {
     if (path.size() <= kMacVolumeScheme.size()) return false;
-    if (!jl::text::startsWithAsciiCase(path, kMacVolumeScheme)) return false;
+    if (!text::startsWithAsciiCase(path, kMacVolumeScheme)) return false;
     const std::string_view after = path.substr(kMacVolumeScheme.size());
     const size_t slash = after.find('/');
     uuid = slash == std::string_view::npos ? after : after.substr(0, slash);
@@ -171,4 +171,4 @@ std::vector<VolumeChange> volumeChanges(const VolumeTable &before, const VolumeT
     return changes;
 }
 
-} // namespace intake
+JL_COMPONENT_END

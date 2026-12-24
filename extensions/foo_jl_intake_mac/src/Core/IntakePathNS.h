@@ -11,7 +11,8 @@
 
 #include <string>
 
-#include "IntakePath.h"
+#include "IntakeNames.h"
+#include "intake/IntakePath.h"
 
 namespace intake JL_HIDDEN {
 

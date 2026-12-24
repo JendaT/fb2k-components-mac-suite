@@ -38,9 +38,9 @@
 #include <string>
 #include <string_view>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // See the top of this file.
 std::string displayTargetPath(std::string_view targetPath, std::string_view collection);
@@ -51,4 +51,4 @@ std::string sanitizedPathComponent(std::string_view name);
 // `text` (UTF-8) in NFC; unchanged when it is ASCII or not valid UTF-8.
 std::string nfcText(std::string_view text);
 
-} // namespace intake
+JL_COMPONENT_END

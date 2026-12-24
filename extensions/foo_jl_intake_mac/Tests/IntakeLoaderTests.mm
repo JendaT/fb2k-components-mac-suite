@@ -54,15 +54,14 @@
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeErrorMap.mm src/Core/IntakeVersionGate.mm
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm src/Core/IntakeSnapshot.mm
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm src/Core/IntakePath.mm
-// TEST_DEPS: src/Core/IntakeMountAliases.mm src/Core/IntakeLoadPolicy.mm src/Core/IntakeView.mm
-// TEST_DEPS: src/Core/IntakeIncome.mm src/Core/IntakeWatchSet.mm
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeAutoScan.mm
+// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
+// TEST_DEPS: src/Core/IntakeLoadPolicy.mm src/Core/IntakeView.mm
+// TEST_DEPS: src/Core/IntakeIncome.mm
+// TEST_DEPS: src/Core/IntakeAutoScan.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm src/Core/IntakeRootErrors.mm
-// TEST_DEPS: src/Core/IntakeLibraryIndex.mm src/Core/IntakeSwapPlanner.mm
-// TEST_DEPS: src/Core/IntakeTargetPath.mm
+// TEST_DEPS: src/Core/IntakeSwapPlanner.mm
 // TEST_DEPS: src/Core/IntakeFields.mm
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>
@@ -72,7 +71,7 @@
 #include "../src/Core/IntakeLoader.h"
 #include "intake/IntakeLog.h"
 #include "../src/Core/IntakeRootErrors.h"
-#include "../src/Core/IntakeWatchSet.h"
+#include "intake/IntakeWatchSet.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 

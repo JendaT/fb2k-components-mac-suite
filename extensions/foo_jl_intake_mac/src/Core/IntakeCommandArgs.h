@@ -123,7 +123,7 @@
 #include "intake/IntakeCliRequest.h"  // CliRequest
 #include "IntakeCliChoice.h"      // CliSource
 #include "IntakeNames.h"
-#include "IntakeSettingsParse.h"  // defaultBunSearchDirs, findBun, isExecutableFile
+#include "intake/IntakeSettingsParse.h"  // defaultBunSearchDirs, findBun, isExecutableFile
 
 namespace intake JL_HIDDEN {
 

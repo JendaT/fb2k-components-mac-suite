@@ -17,7 +17,7 @@
 
 #include "../Core/IntakeActivity.h"
 #include "intake/IntakeLog.h"
-#include "../Core/IntakeSettingsParse.h"
+#include "intake/IntakeSettingsParse.h"
 
 #import "../UI/IntakeSetupSheet.h"
 

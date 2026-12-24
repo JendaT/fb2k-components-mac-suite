@@ -9,12 +9,10 @@
 //  line) and IntakeDecorStats (the hidden decor_stats counters). Synthetic
 //  records only.
 //
-// TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeEnvelope.mm src/Core/IntakePath.mm
+// TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakeSnapshot.mm src/Core/IntakeDecorationMap.mm
-// TEST_DEPS: src/Core/IntakeReviewRule.mm src/Core/IntakeMountAliases.mm
+// TEST_DEPS: src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm
-// TEST_DEPS: src/Core/IntakeWatchSet.mm src/Core/IntakeSettingsParse.mm
-// TEST_DEPS: src/Core/IntakeTargetPath.mm
 // TEST_DEPS: src/Core/IntakeFields.mm src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
@@ -23,7 +21,7 @@
 
 #include "intake/IntakeDecorStats.h"
 #include "../src/Core/IntakeLoadPolicy.h"
-#include "../src/Core/IntakePath.h"
+#include "intake/IntakePath.h"
 #include "TestHarness.h"
 
 #include <string>

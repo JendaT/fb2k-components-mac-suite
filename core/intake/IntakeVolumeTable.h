@@ -54,9 +54,9 @@
 #include <string_view>
 #include <vector>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // "mac-volume://<UUID>/<rest>" (scheme ignoring ASCII case): true, with
 // `uuid` and `rest` viewing `path` (`rest` may be empty; so may the slash
@@ -144,4 +144,4 @@ struct VolumeChange {
 // Every id that came, went or moved from `before` to `after`.
 std::vector<VolumeChange> volumeChanges(const VolumeTable &before, const VolumeTable &after);
 
-} // namespace intake
+JL_COMPONENT_END

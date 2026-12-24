@@ -15,12 +15,12 @@
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeDoctor.mm src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeExecutePlan.mm src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeFields.mm src/Core/IntakeGcPlan.mm src/Core/IntakeGroupBadge.mm src/Core/IntakeIncome.mm
-// TEST_DEPS: src/Core/IntakeMountAliases.mm src/Core/IntakeMutationResult.mm src/Core/IntakePath.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeReviewRule.mm src/Core/IntakeSettingsParse.mm
+// TEST_DEPS: src/Core/IntakeMutationResult.mm
+// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakeSetupModel.mm src/Core/IntakeSetupSpec.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSwapPlanner.mm src/Core/IntakeTagReview.mm
-// TEST_DEPS: src/Core/IntakeTargetPath.mm src/Core/IntakeVersionGate.mm src/Core/IntakeWatchSet.mm
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
+// TEST_DEPS: src/Core/IntakeVersionGate.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>

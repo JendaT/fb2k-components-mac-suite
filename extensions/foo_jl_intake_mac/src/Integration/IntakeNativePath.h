@@ -27,7 +27,7 @@
 #pragma once
 
 #include "../Core/IntakeNames.h"
-#include "../Core/IntakeSlowVolumeGuard.h"
+#include "intake/IntakeSlowVolumeGuard.h"
 #import "../fb2k_sdk.h"
 
 namespace intake JL_HIDDEN {

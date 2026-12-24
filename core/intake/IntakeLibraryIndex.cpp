@@ -1,15 +1,15 @@
 //
-//  IntakeLibraryIndex.mm
+//  IntakeLibraryIndex.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeLibraryIndex.h"
+#include "intake/IntakeLibraryIndex.h"
 
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 std::shared_ptr<const LibraryIndex> LibraryIndex::build(const std::vector<PlacedRootFiles> &roots,
                                                         const MountAliases &aliases) {
@@ -53,4 +53,4 @@ const std::string *LibraryIndex::rootForKey(std::string_view key) const {
     return byPath_.find(key);
 }
 
-} // namespace intake
+JL_COMPONENT_END

@@ -24,7 +24,7 @@
 #include <string>
 
 #include "IntakeNames.h"
-#include "IntakeProcessTypes.h"
+#include "intake/IntakeProcessTypes.h"
 
 namespace intake JL_HIDDEN {
 

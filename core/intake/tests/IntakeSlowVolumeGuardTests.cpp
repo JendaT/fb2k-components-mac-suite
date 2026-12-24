@@ -1,6 +1,6 @@
 //
-//  IntakeSlowVolumeGuardTests.mm
-//  foo_jl_intake_mac
+//  IntakeSlowVolumeGuardTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeSlowVolumeGuard: UUID extraction from mac-volume://
 //  paths, the 20 ms policy, marking only after three slow calls in a row
@@ -10,16 +10,14 @@
 //  while a context menu is built). Synthetic UUIDs.
 //
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeSlowVolumeGuard.h"
-#include "TestHarness.h"
+#include "intake/IntakeSlowVolumeGuard.h"
+#include "intake/tests/Suite.h"
 
 #include <atomic>
 #include <thread>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 static const char *const kUuidA = "00000000-AAAA-4000-8000-000000000001";
 static const char *const kUuidB = "00000000-BBBB-4000-8000-000000000002";
@@ -176,14 +174,11 @@ static void testGuardUnchangedByBudget() {
     CHECK(!g.isSlow(kUuidB), "a fast call breaks the guard's streak");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testUuid();
-        testPolicy();
-        testMarking();
-        testConcurrent();
-        testMenuBudget();
-        testGuardUnchangedByBudget();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testUuid();
+    testPolicy();
+    testMarking();
+    testConcurrent();
+    testMenuBudget();
+    testGuardUnchangedByBudget();
 }

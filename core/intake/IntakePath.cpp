@@ -1,15 +1,15 @@
 //
-//  IntakePath.mm
+//  IntakePath.cpp
 //  foo_jl_intake
 //
 
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 
 #include <functional>
 
 #include "common/Text.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -96,7 +96,7 @@ void normalizeLexically(std::string_view p, std::string &out) {
 // Rewrites `s` (UTF-8) to NFC in place. Leaves it unchanged when it is not
 // valid UTF-8.
 void toNFC(std::string &s) {
-    if (jl::text::isValidUtf8(s)) s = jl::text::normalize(s, jl::text::Form::Composed);
+    if (text::isValidUtf8(s)) s = text::normalize(s, text::Form::Composed);
 }
 
 } // anonymous namespace
@@ -198,4 +198,4 @@ const char *pathStatusName(PathStatus status) {
     return "Unknown";
 }
 
-} // namespace intake
+JL_COMPONENT_END

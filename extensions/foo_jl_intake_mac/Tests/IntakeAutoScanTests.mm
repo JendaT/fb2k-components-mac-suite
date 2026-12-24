@@ -37,8 +37,6 @@
 //  and calls exit() only at the end of a chunked propose (checked in the
 //  app). Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeWatchSet.mm src/Core/IntakeMountAliases.mm
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_FRAMEWORKS: CoreServices
 //
@@ -49,7 +47,7 @@
 
 #include "../src/Core/IntakeLinkReader.h"
 #include "../src/Core/IntakeAutoScan.h"
-#include "../src/Core/IntakePath.h"
+#include "intake/IntakePath.h"
 #include "TestHarness.h"
 
 #include <climits>

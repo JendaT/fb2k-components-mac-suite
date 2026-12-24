@@ -42,7 +42,7 @@
 #include "../Core/IntakeProposeChain.h"
 #include "intake/IntakeRejectReason.h"
 #include "../Core/IntakeSetupModel.h"
-#include "../Core/IntakeSlowVolumeGuard.h"
+#include "intake/IntakeSlowVolumeGuard.h"
 #include "../Core/IntakeTagAddress.h"
 #include "../Core/IntakeView.h"
 

@@ -49,9 +49,9 @@
 #include <string>
 #include <string_view>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 enum class PathStatus {
     Ok,              // The normalised absolute path is in `out`.
@@ -91,6 +91,6 @@ PathStatus normalizePath(std::string_view input, std::string &out);
 bool asciiFolderOf(std::string_view input, std::string_view &head);
 
 // "Ok", "Empty", "Relative" or "UnhandledScheme", for log lines.
-const char *_Nonnull pathStatusName(PathStatus status);
+const char *pathStatusName(PathStatus status);
 
-} // namespace intake
+JL_COMPONENT_END

@@ -6,7 +6,7 @@
 #include "IntakeStatusModel.h"
 
 #include "intake/IntakeLog.h"
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 #include "IntakePathNS.h"
 
 #import <CoreFoundation/CoreFoundation.h>

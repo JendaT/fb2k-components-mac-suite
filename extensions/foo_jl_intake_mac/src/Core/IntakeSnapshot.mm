@@ -6,7 +6,7 @@
 #include "IntakeSnapshot.h"
 
 #include "intake/IntakeLog.h"
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 
 namespace intake JL_HIDDEN {
 

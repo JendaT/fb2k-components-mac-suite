@@ -68,9 +68,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "IntakeMountAliases.h"
+#include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
-#include "IntakePlacedFiles.h"
+#include "intake/IntakePlacedFiles.h"
 
 namespace intake JL_HIDDEN {
 

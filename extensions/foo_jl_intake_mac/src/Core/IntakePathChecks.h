@@ -15,7 +15,8 @@
 #include <string>
 #include <vector>
 
-#include "IntakeSettingsParse.h"
+#include "IntakeNames.h"
+#include "intake/IntakeSettingsParse.h"
 
 namespace intake JL_HIDDEN {
 

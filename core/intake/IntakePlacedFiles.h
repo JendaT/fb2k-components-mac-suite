@@ -15,9 +15,9 @@
 #include <string>
 #include <vector>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // One sidecar files[] entry.
 struct SidecarFile {
@@ -43,4 +43,4 @@ struct PlacedRootFiles {
 // planSwap and the library index. False for a root without a target path.
 bool libraryPathFor(const PlacedRootFiles &root, size_t index, std::string &out);
 
-} // namespace intake
+JL_COMPONENT_END

@@ -114,7 +114,7 @@
 #include <memory>
 
 #include "IntakeNames.h"
-#include "IntakeProcessTypes.h"
+#include "intake/IntakeProcessTypes.h"
 
 namespace intake JL_HIDDEN {
 
@@ -145,7 +145,7 @@ public:
                    ProcessBudgetHandler onBudget, ProcessCompletion onComplete);
 
     // ProcessService: the same on a lane, null for the main queue.
-    uint64_t start(ProcessSpec spec, std::shared_ptr<Lane> callbacks, ProcessSpawnHandler onSpawn,
+    uint64_t start(ProcessSpec spec, std::shared_ptr<jl::Lane> callbacks, ProcessSpawnHandler onSpawn,
                    ProcessBudgetHandler onBudget, ProcessCompletion onComplete) override;
 
     size_t cancelReadLane() override;

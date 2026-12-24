@@ -83,11 +83,11 @@
 #include <string_view>
 #include <vector>
 
-#include "IntakeMountAliases.h"
-#include "IntakeNames.h"
-#include "IntakeSettingsParse.h"  // WatchFolderList, parseWatchFolders, lexicalAbsolutePath
+#include "intake/IntakeMountAliases.h"
+#include "common/Base.h"
+#include "intake/IntakeSettingsParse.h"  // WatchFolderList, parseWatchFolders, lexicalAbsolutePath
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // The parent of a lexically clean absolute path: "/a" for "/a/b", "/" for
 // "/a", "" for "/" or a relative path.
@@ -196,4 +196,4 @@ private:
     std::vector<std::string> streamPaths_;
 };
 
-} // namespace intake
+JL_COMPONENT_END

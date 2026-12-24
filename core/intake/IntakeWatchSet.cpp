@@ -1,17 +1,17 @@
 //
-//  IntakeWatchSet.mm
+//  IntakeWatchSet.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeWatchSet.h"
+#include "intake/IntakeWatchSet.h"
 
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 
 #include <algorithm>
 #include <deque>
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -335,4 +335,4 @@ bool WatchSet::mapEventDirectory(std::string_view directory, const MountAliases 
     return matched;
 }
 
-} // namespace intake
+JL_COMPONENT_END

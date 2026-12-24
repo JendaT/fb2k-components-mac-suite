@@ -1,18 +1,18 @@
 //
-//  IntakeMountAliases.mm
+//  IntakeMountAliases.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeMountAliases.h"
+#include "intake/IntakeMountAliases.h"
 
-#include "IntakePath.h"
-#include "IntakeWatchSet.h"  // ShareLinkRead, mayResolvePath
+#include "intake/IntakePath.h"
+#include "intake/IntakeWatchSet.h"  // ShareLinkRead, mayResolvePath
 
 #include <algorithm>
 #include <map>
 #include <utility>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -374,4 +374,4 @@ ShareLinkSummary summarizeShareLink(const ShareLinkRead &read, const std::vector
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

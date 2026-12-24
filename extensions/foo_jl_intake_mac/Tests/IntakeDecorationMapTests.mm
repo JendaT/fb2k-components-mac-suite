@@ -8,7 +8,7 @@
 //  palette overrides and the mirrored icon enum. Synthetic records only.
 //
 // TEST_DEPS: src/Core/IntakeReviewRule.mm
-// TEST_DEPS: src/Core/IntakeTargetPath.mm src/Core/IntakeGroupBadge.mm
+// TEST_DEPS: src/Core/IntakeGroupBadge.mm
 //
 
 #import <Foundation/Foundation.h>

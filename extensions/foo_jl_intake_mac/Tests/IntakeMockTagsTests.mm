@@ -24,7 +24,7 @@
 //  Every directory is a fresh temp state (MockCliSupport), nothing real is
 //  touched.
 //
-// TEST_DEPS: src/Core/IntakeTagReview.mm src/Core/IntakePath.mm
+// TEST_DEPS: src/Core/IntakeTagReview.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 //
 

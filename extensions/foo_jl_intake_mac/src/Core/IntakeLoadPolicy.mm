@@ -6,7 +6,7 @@
 #include "IntakeLoadPolicy.h"
 
 #include "IntakeErrorMap.h"
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 #include "intake/IntakeWatchFilter.h"
 
 #include <algorithm>

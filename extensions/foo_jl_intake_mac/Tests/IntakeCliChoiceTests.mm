@@ -12,7 +12,6 @@
 //  Hermetic: the "bundle" is a fresh temp directory, removed at the end;
 //  nothing in it is ever run.
 //
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 
 #import <Foundation/Foundation.h>

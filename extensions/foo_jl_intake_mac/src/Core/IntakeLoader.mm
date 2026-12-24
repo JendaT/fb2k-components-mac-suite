@@ -10,7 +10,7 @@
 #include "IntakeIncome.h"
 #include "IntakeLinkReader.h"
 #include "intake/IntakeLog.h"
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 #include "IntakeStatusModel.h"
 #include "IntakeSwapPlanner.h"
 #include "IntakeVersionGate.h"

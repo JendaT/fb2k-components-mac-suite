@@ -6,9 +6,9 @@
 #include "IntakeSwapPlanner.h"
 
 #include "IntakeEnvelope.h"
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 #include "IntakePathNS.h"
-#include "IntakeSettingsParse.h"  // lexicalAbsolutePath
+#include "intake/IntakeSettingsParse.h"  // lexicalAbsolutePath
 #include "IntakeSidecarMembers.h"
 #include "IntakeStatusModel.h"
 

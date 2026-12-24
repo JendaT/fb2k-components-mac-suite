@@ -6,7 +6,7 @@
 #include "IntakeExecutePlan.h"
 
 #include "IntakeDecorationMap.h"
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 
 #include <algorithm>
 #include <unordered_map>

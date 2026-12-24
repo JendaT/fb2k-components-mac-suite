@@ -8,7 +8,7 @@
 #include "IntakeGroupBadge.h"
 #include "IntakeReviewRule.h"
 #include "IntakeStatusModel.h"
-#include "IntakeTargetPath.h"
+#include "intake/IntakeTargetPath.h"
 
 #include <algorithm>
 

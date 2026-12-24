@@ -1,15 +1,15 @@
 //
-//  IntakeTargetPath.mm
+//  IntakeTargetPath.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeTargetPath.h"
+#include "intake/IntakeTargetPath.h"
 
 #include <vector>
 
 #include "common/Text.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -28,8 +28,9 @@ bool isTrimmed(char c) {
 } // anonymous namespace
 
 std::string nfcText(std::string_view text) {
-    if (!hasNonAscii(text) || !jl::text::isValidUtf8(text)) return std::string(text);
-    return jl::text::normalize(text, jl::text::Form::Composed);
+    if (!hasNonAscii(text)) return std::string(text);
+    if (!text::isValidUtf8(text)) return std::string(text);
+    return text::normalize(text, text::Form::Composed);
 }
 
 std::string sanitizedPathComponent(std::string_view name) {
@@ -84,4 +85,4 @@ std::string displayTargetPath(std::string_view targetPath, std::string_view coll
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

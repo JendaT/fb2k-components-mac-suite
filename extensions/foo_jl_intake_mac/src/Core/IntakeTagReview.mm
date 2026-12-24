@@ -5,7 +5,7 @@
 
 #include "IntakeTagReview.h"
 
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 #include "IntakePathNS.h"
 
 #include <algorithm>

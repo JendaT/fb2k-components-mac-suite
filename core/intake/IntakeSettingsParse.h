@@ -32,9 +32,9 @@
 #include <string_view>
 #include <vector>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // `text` without surrounding spaces, tabs, CR and LF.
 std::string trimmedSetting(std::string_view text);
@@ -144,4 +144,4 @@ inline bool autoScanSetting(int64_t stored) {
     return stored != 0;
 }
 
-} // namespace intake
+JL_COMPONENT_END

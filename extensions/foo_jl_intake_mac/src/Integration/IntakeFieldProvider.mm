@@ -18,9 +18,9 @@
 #include "../Core/IntakeFieldState.h"
 #include "../Core/IntakeFields.h"
 #include "intake/IntakeLog.h"
-#include "../Core/IntakeSlowVolumeGuard.h"
+#include "intake/IntakeSlowVolumeGuard.h"
 #include "../Core/IntakeView.h"
-#include "../Core/IntakeVolumeTable.h"
+#include "intake/IntakeVolumeTable.h"
 
 #include <algorithm>
 #include <atomic>

@@ -1,13 +1,13 @@
 //
-//  IntakeSettingsParse.mm
+//  IntakeSettingsParse.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeSettingsParse.h"
+#include "intake/IntakeSettingsParse.h"
 
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -192,4 +192,4 @@ std::vector<std::string> bunCandidates(const std::vector<std::string> &searchDir
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

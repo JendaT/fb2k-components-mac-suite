@@ -8,21 +8,20 @@
 //  collection with or without a target, and the values IntakeSnapshot::build
 //  stores on its records. Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeTargetPath.mm
-// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeStatusModel.mm
+// TEST_DEPS: src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakeSnapshot.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm src/Core/IntakeGroupBadge.mm
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeFields.h"
-#include "../src/Core/IntakePath.h"
+#include "intake/IntakePath.h"
 #include "../src/Core/IntakeSnapshot.h"
 #include "../src/Core/IntakeStatusModel.h"
-#include "../src/Core/IntakeTargetPath.h"
+#include "intake/IntakeTargetPath.h"
 #include "TestHarness.h"
 
 #include <string>

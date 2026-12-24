@@ -10,7 +10,8 @@
 
 #include <string>
 
-#include "IntakeWatchSet.h"
+#include "IntakeNames.h"
+#include "intake/IntakeWatchSet.h"
 
 namespace intake JL_HIDDEN {
 

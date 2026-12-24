@@ -46,9 +46,9 @@
 #include <string_view>
 #include <vector>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 inline constexpr uint64_t kSlowNativePathMicros = 20000;
 inline constexpr int kSlowCallsToMark = 3;
@@ -130,4 +130,4 @@ private:
     std::atomic<uint64_t> generation_{0};
 };
 
-} // namespace intake
+JL_COMPONENT_END

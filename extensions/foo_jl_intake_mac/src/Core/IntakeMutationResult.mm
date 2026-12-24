@@ -6,7 +6,7 @@
 #include "IntakeMutationResult.h"
 
 #include "IntakeErrorMap.h"
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 
 #include <algorithm>
 #include <unordered_set>

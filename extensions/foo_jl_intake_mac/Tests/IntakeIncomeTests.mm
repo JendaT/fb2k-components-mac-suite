@@ -7,7 +7,7 @@
 //  skipped, `exists` false kept, and data that is not an array. Synthetic
 //  paths only.
 //
-// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 //
 

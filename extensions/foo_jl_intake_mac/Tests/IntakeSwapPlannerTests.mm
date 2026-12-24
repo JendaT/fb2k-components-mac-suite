@@ -19,21 +19,19 @@
 //  volume-form rule, a skip, the link form) and the Delete census
 //  decision. Synthetic paths only.
 //
-// TEST_DEPS: src/Core/IntakeSidecarMembers.mm src/Core/IntakeEnvelope.mm src/Core/IntakePath.mm
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeMountAliases.mm
+// TEST_DEPS: src/Core/IntakeSidecarMembers.mm src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakeWatchSet.mm
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeMountAliases.h"
-#include "../src/Core/IntakePath.h"
+#include "intake/IntakeMountAliases.h"
+#include "intake/IntakePath.h"
 #include "../src/Core/IntakeSidecarMembers.h"
 #include "../src/Core/IntakeStatusModel.h"
 #include "../src/Core/IntakeSwapPlanner.h"
-#include "../src/Core/IntakeWatchSet.h"
+#include "intake/IntakeWatchSet.h"
 #include "TestHarness.h"
 
 #include <cerrno>

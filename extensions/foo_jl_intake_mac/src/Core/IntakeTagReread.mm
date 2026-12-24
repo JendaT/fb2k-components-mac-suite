@@ -7,7 +7,7 @@
 
 #include "IntakeTagReread.h"
 
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 #include "IntakeSwapPlanner.h"  // aliasMountPaths, linkFormFor, otherNormalizationForm
 
 #include <algorithm>

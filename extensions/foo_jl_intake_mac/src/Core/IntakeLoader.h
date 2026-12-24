@@ -179,15 +179,15 @@
 
 #include "IntakeCommandArgs.h"
 #include "IntakeDecorationMap.h"
-#include "IntakeLibraryIndex.h"
+#include "intake/IntakeLibraryIndex.h"
 #include "IntakeLoadPolicy.h"
-#include "IntakeMountAliases.h"
+#include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
 #include "IntakeProcess.h"
 #include "IntakeSidecarMembers.h"
 #include "IntakeView.h"
 #include "intake/IntakeWatchFilter.h"
-#include "IntakeWatchSet.h"
+#include "intake/IntakeWatchSet.h"
 
 namespace intake JL_HIDDEN {
 

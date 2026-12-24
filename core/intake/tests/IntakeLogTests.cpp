@@ -4,7 +4,6 @@
 //
 //  Unit tests for IntakeLog (level gating, unfiltered lines, backend swap,
 //  no-op default).
-//  Compiled standalone under ASan+UBSan.
 //
 
 #include "intake/IntakeLog.h"

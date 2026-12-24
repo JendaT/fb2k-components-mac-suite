@@ -5,7 +5,7 @@
 
 #include "IntakeFieldState.h"
 
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 
 #include <atomic>
 

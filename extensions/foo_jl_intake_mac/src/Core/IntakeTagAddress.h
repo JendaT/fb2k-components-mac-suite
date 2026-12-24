@@ -59,7 +59,7 @@
 #include <vector>
 
 #include "IntakeCommandArgs.h"
-#include "IntakeMountAliases.h"
+#include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
 #include "IntakeProcess.h"
 

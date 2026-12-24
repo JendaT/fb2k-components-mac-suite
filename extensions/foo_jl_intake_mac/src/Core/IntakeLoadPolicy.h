@@ -41,7 +41,7 @@
 #include "IntakeCommandArgs.h"
 #include "IntakeEnvelope.h"
 #include "IntakeIncome.h"
-#include "IntakeMountAliases.h"
+#include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
 #include "IntakeSnapshot.h"
 #include "IntakeStatusModel.h"

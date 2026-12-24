@@ -45,7 +45,7 @@
 #include <vector>
 
 #include "IntakeCommandArgs.h"   // isSetupSpecFileName, pathAtOrUnder, isLexicallyCleanAbsolute
-#include "IntakeMountAliases.h"  // MountEntry
+#include "intake/IntakeMountAliases.h"  // MountEntry
 #include "IntakeNames.h"
 
 namespace intake JL_HIDDEN {

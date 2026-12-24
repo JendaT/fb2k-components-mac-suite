@@ -1,40 +1,25 @@
 //
-//  IntakeLibraryIndexTests.mm
-//  foo_jl_intake_mac
+//  IntakeLibraryIndexTests.cpp
+//  foo_jl_intake
 //
-//  Unit tests for IntakeLibraryIndex and the view's library lookup (B9):
+//  Unit tests for IntakeLibraryIndex (B9):
 //  every non-shadow file of a placed root under its library path (the same
 //  rule as Swap), NFC/NFD and smbfs alias keys,
 //  ties (a placed root over a gc_done tombstone, tag plan step 7, then the
-//  lowest id), the reverse lookup through IntakeView (a swapped row maps
-//  to its root; a gc_done root with a placed block too; roots placed
-//  without placed.verified are absent), and that decoration never uses it
-//  (library rows get no visual).
+//  lowest id).
 //  Synthetic paths only.
 //
-// TEST_DEPS: src/Core/IntakeSwapPlanner.mm src/Core/IntakeView.mm src/Core/IntakeSnapshot.mm
-// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeMountAliases.mm src/Core/IntakeSidecarMembers.mm
-// TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeSettingsParse.mm
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm src/Core/IntakeGroupBadge.mm
-// TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeStatusModel.mm
-// TEST_DEPS: src/Core/IntakeWatchSet.mm
-// TEST_DEPS: src/Core/IntakeTargetPath.mm
-// TEST_DEPS: src/Core/IntakeFields.mm
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeLibraryIndex.h"
-#include "../src/Core/IntakePath.h"
-#include "../src/Core/IntakeView.h"
-#include "TestHarness.h"
+#include "intake/IntakeLibraryIndex.h"
+#include "intake/IntakePath.h"
+#include "intake/IntakeMountAliases.h"
+#include "intake/tests/Suite.h"
 
 #include <algorithm>
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 namespace {
 
@@ -55,20 +40,6 @@ PlacedRootFiles placed(const std::string &id, const std::string &rootPath, const
     r.rootKey = key(rootPath);
     r.targetPath = target;
     r.files = std::move(files);
-    return r;
-}
-
-IntakeRecord record(const std::string &id, const std::string &rootPath, IntakeStatus status, bool verified,
-                    const std::string &target) {
-    IntakeRecord r;
-    r.id = id;
-    r.rootPath = rootPath;
-    r.rootKey = key(rootPath);
-    r.status = status;
-    r.statusText = intakeStatusName(status);
-    r.hasPlaced = !target.empty();
-    r.placedVerified = verified;
-    r.placedTargetPath = target;
     return r;
 }
 
@@ -162,61 +133,7 @@ static void testKeys() {
     CHECK(hit && *hit == "itk_00000012", "and one on /Volumes/music");
 }
 
-static void testViewLookup() {
-    g_context = "view-lookup";
-    const std::string income = "/income/dump/Placed Album";
-    const std::string target = "/lib/hq/A/Placed Album";
-    std::vector<IntakeRecord> records = {
-        record("itk_00000012", income, IntakeStatus::Placed, true, target),
-        record("itk_00000020", "/income/dump/Unverified", IntakeStatus::Placed, false, "/lib/hq/A/Unverified"),
-        record("itk_00000013", "/income/dump/Collected", IntakeStatus::GcDone, true, "/lib/hq/C/Collected"),
-        record("itk_00000014", "/income/dump/Approved", IntakeStatus::Approved, false, ""),
-    };
-    // The index as the loader builds it: placed and verified roots and
-    // gc_done tombstones. The unverified and approved roots are given here
-    // anyway, to check that the view still refuses them.
-    std::vector<PlacedRootFiles> files = {
-        placed("itk_00000012", income, target, {{"01.wav", false}, {"02.wav", true}}),
-        placed("itk_00000020", "/income/dump/Unverified", "/lib/hq/A/Unverified", {{"01.wav", false}}),
-        placed("itk_00000013", "/income/dump/Collected", "/lib/hq/C/Collected", {{"01.wav", false}}),
-        placed("itk_00000014", "/income/dump/Approved", "/lib/hq/D/Approved", {{"01.wav", false}}),
-    };
-    files[2].tombstone = true;
-    auto index = LibraryIndex::build(files, *MountAliases::none());
-    auto view = IntakeView::make(IntakeSnapshot::build(records, MemberTable()), MountAliases::none(), std::string(), index);
-    ViewScratch scratch;
-
-    const IntakeRecord *swapped = view->libraryRecordFor(target + "/01.wav", scratch);
-    CHECK(swapped && swapped->id == "itk_00000012", "a row swapped to its library path maps to its root");
-    CHECK(view->libraryRecordFor("file://" + target + "/01.wav", scratch) == swapped, "file:// rows too");
-    CHECK(view->recordFor(target + "/01.wav", scratch) == nullptr, "recordFor (decorate) never uses the library index");
-    CHECK(view->visualFor(target + "/01.wav", scratch) == nullptr, "a library row gets no visual");
-    CHECK(view->libraryRecordFor(target + "/02.wav", scratch) == nullptr, "a shadow's would-be path: nothing");
-    CHECK(view->libraryRecordFor("/lib/hq/A/Unverified/01.wav", scratch) == nullptr,
-          "a placed root without placed.verified is absent");
-    const IntakeRecord *collected = view->libraryRecordFor("/lib/hq/C/Collected/01.wav", scratch);
-    CHECK(collected && collected->id == "itk_00000013", "a gc_done root's library row maps to it (tag plan step 7)");
-    CHECK(view->libraryRecordFor("/lib/hq/D/Approved/01.wav", scratch) == nullptr,
-          "a root neither placed nor gc_done is absent, whatever the index holds");
-    CHECK(view->libraryRecordFor(income + "/01.wav", scratch) == nullptr, "an income row is not a library row");
-    CHECK(view->recordFor(income + "/01.wav", scratch) != nullptr, "while recordFor still finds the income row");
-    CHECK(view->libraryRecordFor("mac-volume://UUID/x.wav", scratch) == nullptr, "other schemes: nothing");
-
-    auto plain = IntakeView::make(IntakeSnapshot::build(records, MemberTable()), MountAliases::none());
-    CHECK(plain->library().isEmpty() && plain->libraryRecordFor(target + "/01.wav", scratch) == nullptr,
-          "a view without an index");
-
-    std::string matched;
-    CHECK(view->matchKey("file:///lib//hq/./A/x.wav", scratch, matched) && matched == "/lib/hq/A/x.wav",
-          "matchKey: the normalized key");
-    CHECK(!view->matchKey("relative/x.wav", scratch, matched) && matched.empty(), "matchKey refuses relative paths");
-}
-
-int main() {
-    @autoreleasepool {
-        testBuild();
-        testKeys();
-        testViewLookup();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testBuild();
+    testKeys();
 }

@@ -3,7 +3,6 @@
 //  foo_jl_intake
 //
 //  Unit tests for IntakeSemver (strict MAJOR.MINOR.PATCH, feature minimums).
-//  Compiled standalone under ASan+UBSan.
 //
 
 #include "intake/IntakeSemver.h"

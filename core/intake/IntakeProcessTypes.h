@@ -17,12 +17,10 @@
 #include <string>
 #include <vector>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 #include "common/Executor.h"
 
-namespace intake JL_HIDDEN {
-
-using jl::Lane;
+JL_COMPONENT_BEGIN(intake)
 
 enum class OutputTarget {
     Pipes,
@@ -161,4 +159,4 @@ public:
     virtual size_t runningCount() const = 0;
 };
 
-} // namespace intake
+JL_COMPONENT_END

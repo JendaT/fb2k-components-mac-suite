@@ -1,6 +1,6 @@
 //
-//  IntakeTargetPathTests.mm
-//  foo_jl_intake_mac
+//  IntakeTargetPathTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeTargetPath (B13): the readable target path, from
 //  the tier folder on. NFC/NFD, brackets, "&" and spaces, the CLI's
@@ -8,14 +8,12 @@
 //  Synthetic paths only (the Logic Bomb example is the user's own).
 //
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeTargetPath.h"
-#include "TestHarness.h"
+#include "intake/IntakeTargetPath.h"
+#include "intake/tests/Suite.h"
 
 #include <string>
 
-using namespace intake;
+using namespace jl::intake;
 
 // "é" composed (NFC) and decomposed (NFD).
 static const std::string kENfc = "\xC3\xA9";
@@ -106,12 +104,9 @@ static void testShortAndMissing() {
           "the first match wins (the collection sits right under the tier root)");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testExample();
-        testUnicode();
-        testSanitized();
-        testShortAndMissing();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testExample();
+    testUnicode();
+    testSanitized();
+    testShortAndMissing();
 }

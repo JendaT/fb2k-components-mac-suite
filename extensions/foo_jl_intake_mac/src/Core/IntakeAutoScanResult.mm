@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <unordered_set>
 
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 
 namespace intake JL_HIDDEN {
 

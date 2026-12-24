@@ -6,7 +6,7 @@
 //  keeps, shows and drops. The loader's and the actions' use of it is in
 //  IntakeLoaderTests and IntakeMutationResultTests.
 //
-// TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeEnvelope.mm src/Core/IntakePath.mm
+// TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 //
 

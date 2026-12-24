@@ -8,7 +8,7 @@
 //  placement_blocker, quality, review_signals) scenarios. Synthetic data
 //  only; the mock runs with INTAKE_MOCK_STATE in a fresh temp directory.
 //
-// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 //
 

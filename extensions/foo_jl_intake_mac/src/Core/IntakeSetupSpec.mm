@@ -7,7 +7,7 @@
 
 #include "IntakeSetupSpec.h"
 
-#include "IntakePath.h"
+#include "intake/IntakePath.h"
 
 #import <Foundation/Foundation.h>
 
