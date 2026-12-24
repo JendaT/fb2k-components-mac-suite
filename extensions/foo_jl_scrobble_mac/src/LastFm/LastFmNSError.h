@@ -9,7 +9,7 @@
 
 #import <Foundation/Foundation.h>
 
-#include "LastFmErrors.h"
+#include "scrobble/LastFmErrors.h"
 
 // Error domain for Last.fm errors
 static NSString* const LastFmErrorDomain = @"com.foobar2000.foo_scrobble.lastfm";

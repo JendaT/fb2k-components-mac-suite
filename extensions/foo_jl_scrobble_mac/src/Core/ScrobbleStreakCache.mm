@@ -9,7 +9,8 @@
 #import "ScrobbleConfig.h"
 #import "CoreBridge.h"
 #import "LocalMidnight.h"
-#import "StreakValidity.h"
+
+#include "scrobble/StreakValidity.h"
 
 using namespace jl::scrobble;
 

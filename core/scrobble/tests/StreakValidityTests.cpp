@@ -5,7 +5,7 @@
 //  Unit tests for the StreakValidity predicate: age, rollover, timezone.
 //
 
-#include "../src/Core/StreakValidity.h"
+#include "scrobble/StreakValidity.h"
 
 #include "common/tests/Check.h"
 

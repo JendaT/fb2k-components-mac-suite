@@ -5,7 +5,7 @@
 //  Unit tests for ScrobblePolicy (error action + backoff).
 //
 
-#include "../src/Services/ScrobblePolicy.h"
+#include "scrobble/ScrobblePolicy.h"
 
 #include "common/tests/Check.h"
 

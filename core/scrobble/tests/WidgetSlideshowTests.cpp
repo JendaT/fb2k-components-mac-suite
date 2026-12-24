@@ -5,7 +5,7 @@
 //  Unit tests for WidgetSlideshow (next screen, screen mask, intervals).
 //
 
-#include "../src/Core/WidgetSlideshow.h"
+#include "scrobble/WidgetSlideshow.h"
 
 #include "common/tests/Check.h"
 

@@ -7,10 +7,10 @@
 //  kind, arguments, "=", results, with tabs between them.
 //
 
-#include "../src/Services/ScrobblePolicy.h"
-#include "../src/Core/StreakValidity.h"
-#include "../src/Core/WidgetLayoutMath.h"
-#include "../src/Core/WidgetSlideshow.h"
+#include "scrobble/ScrobblePolicy.h"
+#include "scrobble/StreakValidity.h"
+#include "scrobble/WidgetLayoutMath.h"
+#include "scrobble/WidgetSlideshow.h"
 #include "common/Collections.h"
 
 #include <fstream>

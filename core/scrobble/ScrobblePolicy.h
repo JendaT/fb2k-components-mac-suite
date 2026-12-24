@@ -11,7 +11,7 @@
 
 #include <algorithm>
 
-#include "../LastFm/LastFmErrors.h"
+#include "scrobble/LastFmErrors.h"
 
 JL_COMPONENT_BEGIN(scrobble)
 

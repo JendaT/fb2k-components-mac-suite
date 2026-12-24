@@ -6,7 +6,7 @@
 //  geometry, aspect-fill crop, scroll clamping, footer text).
 //
 
-#include "../src/Core/WidgetLayoutMath.h"
+#include "scrobble/WidgetLayoutMath.h"
 
 #include "common/tests/Check.h"
 

@@ -8,7 +8,6 @@
 #include "../fb2k_sdk.h"
 #import "ScrobbleService.h"
 #import "ScrobbleCache.h"
-#import "ScrobblePolicy.h"
 #import "../Core/ScrobbleTrack.h"
 #import "../Core/ScrobbleConfig.h"
 #import "../Core/ScrobbleNotifications.h"
@@ -18,6 +17,7 @@
 
 #include "common/Collections.h"
 #include "scrobble/LastFmConstants.h"
+#include "scrobble/ScrobblePolicy.h"
 #include "Services.h"
 
 using namespace jl::scrobble;

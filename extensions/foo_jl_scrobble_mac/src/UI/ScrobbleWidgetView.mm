@@ -11,8 +11,9 @@
 #import <QuartzCore/QuartzCore.h>
 
 #import "../Core/CoreBridge.h"
-#import "../Core/WidgetLayoutMath.h"
-#import "../Core/WidgetSlideshow.h"
+
+#include "scrobble/WidgetLayoutMath.h"
+#include "scrobble/WidgetSlideshow.h"
 
 using namespace jl::scrobble;
 
