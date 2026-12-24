@@ -1,0 +1,6178 @@
+[
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Ash & Ember",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Ash%20%26%20Ember&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Ash & Ember",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Ash%20%26%20Ember%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Ash & Ember",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Ash%20&%20Ember"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Ash & Ember",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Ash%20%26%20Ember&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Salt+Stone",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Salt+Stone&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Salt+Stone",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Salt+Stone%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Salt+Stone",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Salt+Stone"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Salt+Stone",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Salt+Stone&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "50% Moon; again?",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=50%25%20Moon;%20again?&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "50% Moon; again?",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%2250%25%20Moon;%20again?%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "50% Moon; again?",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=50%25%20Moon;%20again?"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "50% Moon; again?",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=50%25%20Moon;%20again?&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Ørjan Sånn",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=%C3%98rjan%20S%C3%A5nn&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Ørjan Sånn",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%C3%98rjan%20S%C3%A5nn%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Ørjan Sånn",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=%C3%98rjan%20S%C3%A5nn"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Ørjan Sånn",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=%C3%98rjan%20S%C3%A5nn&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Örjan Sånn",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=%C3%96rjan%20S%C3%A5nn&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Örjan Sånn",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%C3%96rjan%20S%C3%A5nn%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Örjan Sånn",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=%C3%96rjan%20S%C3%A5nn"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Örjan Sånn",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=%C3%96rjan%20S%C3%A5nn&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "A/B #1 [live] = \"x\" : @y ,z!*'()",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=A/B%20%231%20%5Blive%5D%20%3D%20%22x%22%20:%20@y%20,z!*'()&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "A/B #1 [live] = \"x\" : @y ,z!*'()",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22A/B%20%231%20%5Blive%5D%20%3D%20%5C%22x%5C%22%20:%20@y%20,z!*'()%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "A/B #1 [live] = \"x\" : @y ,z!*'()",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=A/B%20%231%20%5Blive%5D%20=%20%22x%22%20:%20@y%20,z!*'()"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "A/B #1 [live] = \"x\" : @y ,z!*'()",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=A/B%20%231%20%5Blive%5D%20%3D%20%22x%22%20:%20@y%20,z!*'()&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "雨の箱庭",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=%E9%9B%A8%E3%81%AE%E7%AE%B1%E5%BA%AD&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "雨の箱庭",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%E9%9B%A8%E3%81%AE%E7%AE%B1%E5%BA%AD%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "雨の箱庭",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=%E9%9B%A8%E3%81%AE%E7%AE%B1%E5%BA%AD"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "雨の箱庭",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=%E9%9B%A8%E3%81%AE%E7%AE%B1%E5%BA%AD&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Neon 🦊 Choir",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Neon%20%F0%9F%A6%8A%20Choir&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Neon 🦊 Choir",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Neon%20%F0%9F%A6%8A%20Choir%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Neon 🦊 Choir",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Neon%20%F0%9F%A6%8A%20Choir"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Neon 🦊 Choir",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Neon%20%F0%9F%A6%8A%20Choir&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "back\\slash \"Q\"",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=back%5Cslash%20%22Q%22&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "back\\slash \"Q\"",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22back%5C%5Cslash%20%5C%22Q%5C%22%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "back\\slash \"Q\"",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=back%5Cslash%20%22Q%22"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "back\\slash \"Q\"",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=back%5Cslash%20%22Q%22&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "~tilde_under-dash.dot|pipe^{x}`<y>",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=~tilde_under-dash.dot%7Cpipe%5E%7Bx%7D%60%3Cy%3E&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "~tilde_under-dash.dot|pipe^{x}`<y>",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22~tilde_under-dash.dot%7Cpipe%5E%7Bx%7D%60%3Cy%3E%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "~tilde_under-dash.dot|pipe^{x}`<y>",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=~tilde_under-dash.dot%7Cpipe%5E%7Bx%7D%60%3Cy%3E"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "~tilde_under-dash.dot|pipe^{x}`<y>",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=~tilde_under-dash.dot%7Cpipe%5E%7Bx%7D%60%3Cy%3E&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "  spaced  ",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=%20%20spaced%20%20&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "  spaced  ",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%20%20spaced%20%20%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "  spaced  ",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=%20%20spaced%20%20"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "  spaced  ",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=%20%20spaced%20%20&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "tab\there\nline",
+      "replies" : [
+        {
+          "body" : "{\"error\": 6, \"message\": \"The artist you supplied could not be found\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=tab%09here%0Aline&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "The artist you supplied could not be found"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "tab\there\nline",
+      "replies" : [
+        {
+          "body" : "{\"artists\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22tab%09here%0Aline%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "tab\there\nline",
+      "replies" : [
+        {
+          "body" : "{\"artists\": null}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=tab%09here%0Aline"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "tab\there\nline",
+      "replies" : [
+        {
+          "body" : "{\"data\": []}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=tab%09here%0Aline&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "",
+      "replies" : [
+
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist name required"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "",
+      "replies" : [
+
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "",
+      "replies" : [
+
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Artist name required"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"entities\": {\"Q900100\": {\"sitelinks\": {\"enwiki\": {\"title\": \"Quiet Harbour (band)\"}}}}}",
+          "status" : 200
+        },
+        {
+          "body" : "{\"type\": \"standard\", \"extract\": \" An invented band.\\n\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
+        "GET https://en.wikipedia.org/api/rest_v1/page/summary/Quiet_Harbour_(band)"
+      ],
+      "result" : "An invented band.",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"entities\": {\"Q900100\": {\"sitelinks\": {\"enwiki\": {\"title\": \"Ash & Ember/Live?\"}}}}}",
+          "status" : 200
+        },
+        {
+          "body" : "{\"type\": \"standard\", \"extract\": \" An invented band.\\n\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
+        "GET https://en.wikipedia.org/api/rest_v1/page/summary/Ash_&_Ember/Live%3F"
+      ],
+      "result" : "An invented band.",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"entities\": {\"Q900100\": {\"sitelinks\": {\"enwiki\": {\"title\": \"Ørjan Sånn: 100%\"}}}}}",
+          "status" : 200
+        },
+        {
+          "body" : "{\"type\": \"standard\", \"extract\": \" An invented band.\\n\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
+        "GET https://en.wikipedia.org/api/rest_v1/page/summary/%C3%98rjan_S%C3%A5nn%3A_100%25"
+      ],
+      "result" : "An invented band.",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"entities\": {\"Q900100\": {\"sitelinks\": {\"enwiki\": {\"title\": \"雨の箱庭\"}}}}}",
+          "status" : 200
+        },
+        {
+          "body" : "{\"type\": \"standard\", \"extract\": \" An invented band.\\n\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
+        "GET https://en.wikipedia.org/api/rest_v1/page/summary/%E9%9B%A8%E3%81%AE%E7%AE%B1%E5%BA%AD"
+      ],
+      "result" : "An invented band.",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"entities\": {\"Q900100\": {\"sitelinks\": {\"enwiki\": {\"title\": \"a;b+c'd#e[f]\"}}}}}",
+          "status" : 200
+        },
+        {
+          "body" : "{\"type\": \"standard\", \"extract\": \" An invented band.\\n\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
+        "GET https://en.wikipedia.org/api/rest_v1/page/summary/a;b+c'd%23e%5Bf%5D"
+      ],
+      "result" : "An invented band.",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"entities\": {\"Q900100\": {\"sitelinks\": {\"enwiki\": {\"title\": \"Örjan\"}}}}}",
+          "status" : 200
+        },
+        {
+          "body" : "{\"type\": \"standard\", \"extract\": \" An invented band.\\n\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
+        "GET https://en.wikipedia.org/api/rest_v1/page/summary/%C3%96rjan"
+      ],
+      "result" : "An invented band.",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "",
+      "replies" : [
+
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "Wikidata QID required"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"entities\": {\"Q900100\": {\"sitelinks\": {}}}}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "No English Wikipedia article"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"entities\": {\"Q900100\": {\"sitelinks\": {\"enwiki\": {\"title\": \"T\"}}}}}",
+          "status" : 200
+        },
+        {
+          "body" : "{\"type\": \"disambiguation\", \"extract\": \"T may mean\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
+        "GET https://en.wikipedia.org/api/rest_v1/page/summary/T"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "Article has no usable summary"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"entities\": {\"Q900100\": {\"sitelinks\": {\"enwiki\": {\"title\": \"T\"}}}}}",
+          "status" : 200
+        },
+        {
+          "status" : 404
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
+        "GET https://en.wikipedia.org/api/rest_v1/page/summary/T"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "Not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"artistbackground\": [{\"url\": \"https://img.example/b 1.jpg\", \"likes\": \"12abc\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : [
+        {
+          "height" : 0,
+          "likes" : 12,
+          "source" : 4,
+          "thumbnail" : null,
+          "type" : 0,
+          "url" : "https://img.example/b%201.jpg",
+          "width" : 0
+        }
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q900100\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : "Q900100",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "AABBCCDD-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"artistbackground\": [{\"url\": \"https://img.example/b 1.jpg\", \"likes\": \"12abc\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/AABBCCDD-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : [
+        {
+          "height" : 0,
+          "likes" : 12,
+          "source" : 4,
+          "thumbnail" : null,
+          "type" : 0,
+          "url" : "https://img.example/b%201.jpg",
+          "width" : 0
+        }
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "AABBCCDD-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q900100\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/AABBCCDD-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : "Q900100",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666\n",
+      "replies" : [
+        {
+          "body" : "{\"artistbackground\": [{\"url\": \"https://img.example/b 1.jpg\", \"likes\": \"12abc\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666%0A?api_key=KEY"
+      ],
+      "result" : [
+        {
+          "height" : 0,
+          "likes" : 12,
+          "source" : 4,
+          "thumbnail" : null,
+          "type" : 0,
+          "url" : "https://img.example/b%201.jpg",
+          "width" : 0
+        }
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666\n",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q900100\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666%0A?inc=url-rels&fmt=json"
+      ],
+      "result" : "Q900100",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666 ",
+      "replies" : [
+        {
+          "body" : "{\"artistbackground\": [{\"url\": \"https://img.example/b 1.jpg\", \"likes\": \"12abc\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 7,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Malformed MusicBrainz ID"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666 ",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q900100\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Malformed MusicBrainz ID"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "../0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"artistbackground\": [{\"url\": \"https://img.example/b 1.jpg\", \"likes\": \"12abc\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 7,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Malformed MusicBrainz ID"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "../0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q900100\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Malformed MusicBrainz ID"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "",
+      "replies" : [
+        {
+          "body" : "{\"artistbackground\": [{\"url\": \"https://img.example/b 1.jpg\", \"likes\": \"12abc\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 7,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "MusicBrainz ID required"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q900100\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Malformed MusicBrainz ID"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-44445555666",
+      "replies" : [
+        {
+          "body" : "{\"artistbackground\": [{\"url\": \"https://img.example/b 1.jpg\", \"likes\": \"12abc\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 7,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Malformed MusicBrainz ID"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-44445555666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q900100\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Malformed MusicBrainz ID"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "failure" : -1001
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "no luck"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "failure" : -1009
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "no luck"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 404
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "HTTP 404"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 429
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "HTTP 429"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 503
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "HTTP 503"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 500
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "HTTP 500"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 204
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "HTTP 204"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "[]",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "\"text\"",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "Missing artist data"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":NaN}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":1} x",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":\"\\ud800\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "cancelled" : true,
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 5,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "Request cancelled"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "failure" : -1001
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "no luck"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "failure" : -1009
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "no luck"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 404
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 429
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 4,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Rate limited"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 503
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 4,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Rate limited"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 500
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "HTTP 500"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 204
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "HTTP 204"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "[]",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "\"text\"",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":NaN}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":1} x",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":\"\\ud800\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "cancelled" : true,
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 5,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Request cancelled"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "failure" : -1001
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "no luck"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "failure" : -1009
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "no luck"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 404
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 429
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 4,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Rate limited"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 503
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 4,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Rate limited"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 500
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "HTTP 500"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 204
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "HTTP 204"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "[]",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "\"text\"",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"a\":NaN}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"a\":1} x",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"a\":\"\\ud800\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "cancelled" : true,
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 5,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Request cancelled"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "failure" : -1001
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "no luck"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "failure" : -1009
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "no luck"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 404
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "Not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 429
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "HTTP 429"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 503
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "HTTP 503"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 500
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "HTTP 500"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 204
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "HTTP 204"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "[]",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "\"text\"",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "No English Wikipedia article"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"a\":NaN}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"a\":1} x",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{\"a\":\"\\ud800\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "cancelled" : true,
+      "name" : "Q900100",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "wikipedia"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 4,
+        "error" : "com.foobar2000.biography.wikipedia",
+        "message" : "Request cancelled"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "failure" : -1001
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 5,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Request timed out"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "failure" : -1009
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "no luck"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 404
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 429
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 4,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Rate limited"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 503
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "HTTP 503"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 500
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "HTTP 500"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 204
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "HTTP 204"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "[]",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "\"text\"",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"a\":NaN}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"a\":1} x",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"a\":\"\\ud800\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "cancelled" : true,
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 6,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Request cancelled"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "failure" : -1001
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 6,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Request timed out"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "failure" : -1009
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "no luck"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 404
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "HTTP 404"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 429
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 5,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Rate limited"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 503
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "HTTP 503"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 500
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "HTTP 500"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 204
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "HTTP 204"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "[]",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "\"text\"",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist not found"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":NaN}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":1} x",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":\"\\ud800\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Invalid JSON response"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "cancelled" : true,
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+
+      ],
+      "result" : {
+        "code" : 7,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Request cancelled"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "failure" : -1001
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : {
+        "code" : -1001,
+        "error" : "NSURLErrorDomain",
+        "message" : "no luck"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "failure" : -1009
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : {
+        "code" : -1009,
+        "error" : "NSURLErrorDomain",
+        "message" : "no luck"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 404
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 429
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 503
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 500
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 204
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "[]",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "\"text\"",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":NaN}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":1} x",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{\"a\":\"\\ud800\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "cancelled" : true,
+      "name" : "Quiet Harbour",
+      "replies" : [
+        {
+          "body" : "{}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"error\": 29, \"message\": \"Rate Limit Exceeded\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=quiet%20harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 4,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "Rate Limit Exceeded"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"error\": \"6\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=quiet%20harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 3,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "Unknown error"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"error\": 11, \"message\": \"Offline\"}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=quiet%20harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 0,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "Offline"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"error\":6}",
+          "status" : 400
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=quiet%20harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.lastfm",
+        "message" : "HTTP 400"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"artist\": {\"name\": \"Quiet Harbour\", \"mbid\": \"0a1b2c3d-1111-2222-3333-444455556666\", \"bio\": {\"content\": \"Quiet Harbour play <b>slow</b> songs.\\n\\nTwo &amp; three. <a href=\\\"https://www.last.fm/x\\\">Read more on Last.fm</a>. Licence text.\", \"summary\": \"Slow songs.\"}, \"tags\": {\"tag\": [{\"name\": \"slowcore\"}, {\"name\": \"dream pop\"}, {\"nome\": \"x\"}, \"y\"]}, \"image\": [{\"#text\": \"https://img.example/s.png\", \"size\": \"small\"}, {\"#text\": \"https://img.example/ü l.png\", \"size\": \"large\"}, {\"#text\": \"\", \"size\": \"mega\"}], \"stats\": {\"listeners\": \"12345\", \"playcount\": 678901}, \"similar\": {\"artist\": [{\"name\": \"Ash & Ember\", \"mbid\": \"AABBCCDD-1111-2222-3333-444455556666\", \"image\": [{\"#text\": \"https://img.example/m.png\", \"size\": \"medium\"}]}, {\"name\": \"\"}, {\"name\": \"No Picture\"}]}}}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=quiet%20harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "biography" : "Quiet Harbour play slow songs.\n\nTwo & three.",
+        "hasBiography" : true,
+        "image" : "https://img.example/%C3%BC%20l.png",
+        "imageSource" : 1,
+        "imageType" : 0,
+        "language" : "en",
+        "listeners" : 12345,
+        "mbid" : "0a1b2c3d-1111-2222-3333-444455556666",
+        "name" : "Quiet Harbour",
+        "playcount" : 678901,
+        "similar" : [
+          {
+            "mbid" : "AABBCCDD-1111-2222-3333-444455556666",
+            "name" : "Ash & Ember",
+            "thumbnail" : "https://img.example/m.png"
+          },
+          {
+            "mbid" : null,
+            "name" : "No Picture",
+            "thumbnail" : null
+          }
+        ],
+        "source" : 1,
+        "sourceName" : "Last.fm",
+        "summary" : "Slow songs.",
+        "tags" : [
+          "slowcore",
+          "dream pop"
+        ]
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"artist\": {\"name\": \"Quiet Harbour\", \"mbid\": \"0a1b2c3d-1111-2222-3333-444455556666\", \"bio\": {\"content\": \"Quiet Harbour play <b>slow</b> songs.\\n\\nTwo &amp; three. <a href=\\\"https://www.last.fm/x\\\">Read more on Last.fm</a>. Licence text.\", \"summary\": \"Slow songs.\"}, \"tags\": {\"tag\": [{\"name\": \"slowcore\"}, {\"name\": \"dream pop\"}, {\"nome\": \"x\"}, \"y\"]}, \"image\": [{\"#text\": \"https://img.example/s.png\", \"size\": \"small\"}, {\"#text\": \"https://img.example/ü l.png\", \"size\": \"large\"}, {\"#text\": \"\", \"size\": \"mega\"}], \"stats\": {\"listeners\": \"12345\", \"playcount\": 678901}, \"similar\": {\"artist\": [{\"name\": \"Ash & Ember\", \"mbid\": \"AABBCCDD-1111-2222-3333-444455556666\", \"image\": [{\"#text\": \"https://img.example/m.png\", \"size\": \"medium\"}]}, {\"name\": \"\"}, {\"name\": \"No Picture\"}]}}}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=quiet%20harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "biography" : "Quiet Harbour play slow songs.\n\nTwo & three.",
+        "hasBiography" : true,
+        "image" : "https://img.example/%C3%BC%20l.png",
+        "imageSource" : 1,
+        "imageType" : 0,
+        "language" : "en",
+        "listeners" : 12345,
+        "mbid" : "0a1b2c3d-1111-2222-3333-444455556666",
+        "name" : "Quiet Harbour",
+        "playcount" : 678901,
+        "similar" : [
+          {
+            "mbid" : "AABBCCDD-1111-2222-3333-444455556666",
+            "name" : "Ash & Ember",
+            "thumbnail" : "https://img.example/m.png"
+          },
+          {
+            "mbid" : null,
+            "name" : "No Picture",
+            "thumbnail" : null
+          }
+        ],
+        "source" : 1,
+        "sourceName" : "Last.fm",
+        "summary" : "Slow songs.",
+        "tags" : [
+          "slowcore",
+          "dream pop"
+        ]
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"artist\":{\"name\":\"First\",\"name\":\"Second\",\"bio\":{\"content\":\"a\",},\"tags\":{\"tag\":[{\"name\":\"t\"},]},}}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=quiet%20harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "biography" : "a",
+        "hasBiography" : true,
+        "imageSource" : 0,
+        "imageType" : 0,
+        "language" : "en",
+        "listeners" : 0,
+        "name" : "First",
+        "playcount" : 0,
+        "source" : 1,
+        "sourceName" : "Last.fm",
+        "tags" : [
+          "t"
+        ]
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"artist\": {\"name\": \"\", \"tags\": {\"tag\": {\"name\": \"alone\"}}, \"similar\": {\"artist\": {\"name\": \"alone\"}}, \"stats\": {\"listeners\": \"1,234\", \"playcount\": \" 99999999999999999999\"}, \"image\": [{\"#text\": \"https://img.example/2a96cbd8b46e442fc41c2b86b821562f.png\"}]}}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=quiet%20harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "hasBiography" : false,
+        "imageSource" : 0,
+        "imageType" : 0,
+        "language" : "en",
+        "listeners" : 1,
+        "name" : "quiet harbour",
+        "playcount" : 9223372036854775807,
+        "source" : 1,
+        "sourceName" : "Last.fm"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"artist\": {\"name\": \"Only Markup\", \"bio\": {\"content\": \"<a href=\\\"x\\\">Read more on Last.fm</a>\", \"summary\": \"Has a summary\"}}}",
+          "status" : 200
+        }
+      ],
+      "source" : "lastfm"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=quiet%20harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
+      ],
+      "result" : {
+        "biography" : "",
+        "hasBiography" : true,
+        "imageSource" : 0,
+        "imageType" : 0,
+        "language" : "en",
+        "listeners" : 0,
+        "name" : "Only Markup",
+        "playcount" : 0,
+        "source" : 1,
+        "sourceName" : "Last.fm",
+        "summary" : "Has a summary"
+      },
+      "timeout" : 30
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"artists\": [{\"id\": \"AABBCCDD-1111-2222-3333-444455556666\", \"name\": \"Quiet Harbour\", \"score\": 89}, {\"id\": \"AABBCCDD-1111-2222-3333-444455556666\", \"name\": \"Loud Harbour\", \"score\": 100}, {\"id\": \"not-an-id\", \"name\": \"Quiet Harbour\", \"score\": 100}, {\"id\": \"0a1b2c3d-1111-2222-3333-444455556666\", \"name\": \"The Quiet Harbour\", \"score\": \"95\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22quiet%20harbour%22&fmt=json&limit=5"
+      ],
+      "result" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"artists\": [{\"id\": \"0a1b2c3d-1111-2222-3333-444455556666\", \"name\": \"Quiet Harbour\", \"score\": true}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22quiet%20harbour%22&fmt=json&limit=5"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"artists\": [null, {\"id\": \"0a1b2c3d-1111-2222-3333-444455556666\", \"name\": null, \"score\": 100}, {\"id\": \"0a1b2c3d-1111-2222-3333-444455556666\", \"name\": \"Quiet Harbour\", \"score\": 90.9}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22quiet%20harbour%22&fmt=json&limit=5"
+      ],
+      "result" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"official\", \"url\": {\"resource\": \"https://x.example/Q5\"}}, {\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q12\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : "Q12",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"official\", \"url\": {\"resource\": \"https://x.example/Q5\"}}, {\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q12/\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : "Q12",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"official\", \"url\": {\"resource\": \"https://x.example/Q5\"}}, {\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q12?x=1#y\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : "Q12",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"official\", \"url\": {\"resource\": \"https://x.example/Q5\"}}, {\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/q12\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"official\", \"url\": {\"resource\": \"https://x.example/Q5\"}}, {\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q١٢\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : "Q١٢",
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"official\", \"url\": {\"resource\": \"https://x.example/Q5\"}}, {\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"official\", \"url\": {\"resource\": \"https://x.example/Q5\"}}, {\"type\": \"wikidata\", \"url\": {\"resource\": \"https://www.wikidata.org/wiki/Q1a\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"relations\": [{\"type\": \"official\", \"url\": {\"resource\": \"https://x.example/Q5\"}}, {\"type\": \"wikidata\", \"url\": {\"resource\": \"\"}}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "musicbrainz-links"
+    },
+    "out" : {
+      "headers" : {
+        "Accept" : "application/json",
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
+      ],
+      "result" : null,
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"artistbackground\": [{\"url\": \"https://img.example/b1.jpg\", \"likes\": \"3\"}, {\"url\": \"\"}, {\"likes\": \"9\"}, \"x\"], \"artistthumb\": [{\"url\": \"https://img.example/t.jpg\", \"likes\": 7}], \"hdmusiclogo\": [{\"url\": \"https://img.example/hl.png\", \"likes\": true}], \"musiclogo\": [{\"url\": \"https://img.example/l.png\", \"likes\": null}], \"musicbanner\": [{\"url\": \"https://img.example/ba.jpg\", \"likes\": \"1.9\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : [
+        {
+          "height" : 0,
+          "likes" : 3,
+          "source" : 4,
+          "thumbnail" : null,
+          "type" : 0,
+          "url" : "https://img.example/b1.jpg",
+          "width" : 0
+        },
+        {
+          "height" : 0,
+          "likes" : 7,
+          "source" : 4,
+          "thumbnail" : null,
+          "type" : 1,
+          "url" : "https://img.example/t.jpg",
+          "width" : 0
+        },
+        {
+          "height" : 0,
+          "likes" : 1,
+          "source" : 4,
+          "thumbnail" : null,
+          "type" : 2,
+          "url" : "https://img.example/hl.png",
+          "width" : 0
+        },
+        {
+          "height" : 0,
+          "likes" : 0,
+          "source" : 4,
+          "thumbnail" : null,
+          "type" : 2,
+          "url" : "https://img.example/l.png",
+          "width" : 0
+        },
+        {
+          "height" : 0,
+          "likes" : 1,
+          "source" : 4,
+          "thumbnail" : null,
+          "type" : 3,
+          "url" : "https://img.example/ba.jpg",
+          "width" : 0
+        }
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "replies" : [
+        {
+          "body" : "{\"artistbackground\": {\"url\": \"https://img.example/b1.jpg\"}}",
+          "status" : 200
+        }
+      ],
+      "source" : "fanarttv"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"artists\": [{\"strArtist\": \"Quiet Harbour\", \"strArtistFanart\": \"https://img.example/0.jpg\", \"strArtistFanart2\": null, \"strArtistFanart3\": \"\", \"strArtistFanart4\": 5, \"strArtistThumb\": \"https://img.example/4.jpg\", \"strArtistLogo\": \"https://img.example/5.jpg\", \"strArtistWideThumb\": \"https://img.example/6.jpg\", \"strArtistBanner\": \"https://img.example/7.jpg\", \"strArtistCutout\": \"https://img.example/8.jpg\", \"strArtistClearart\": \"https://img.example/9.jpg\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=quiet%20harbour"
+      ],
+      "result" : [
+        {
+          "height" : 0,
+          "likes" : 0,
+          "source" : 3,
+          "thumbnail" : "https://img.example/0.jpg/preview",
+          "type" : 0,
+          "url" : "https://img.example/0.jpg",
+          "width" : 0
+        },
+        {
+          "height" : 0,
+          "likes" : 0,
+          "source" : 3,
+          "thumbnail" : null,
+          "type" : 1,
+          "url" : "https://img.example/4.jpg",
+          "width" : 0
+        },
+        {
+          "height" : 0,
+          "likes" : 0,
+          "source" : 3,
+          "thumbnail" : null,
+          "type" : 2,
+          "url" : "https://img.example/5.jpg",
+          "width" : 0
+        },
+        {
+          "height" : 0,
+          "likes" : 0,
+          "source" : 3,
+          "thumbnail" : null,
+          "type" : 1,
+          "url" : "https://img.example/6.jpg",
+          "width" : 0
+        },
+        {
+          "height" : 0,
+          "likes" : 0,
+          "source" : 3,
+          "thumbnail" : null,
+          "type" : 3,
+          "url" : "https://img.example/7.jpg",
+          "width" : 0
+        },
+        {
+          "height" : 0,
+          "likes" : 0,
+          "source" : 3,
+          "thumbnail" : null,
+          "type" : 1,
+          "url" : "https://img.example/8.jpg",
+          "width" : 0
+        },
+        {
+          "height" : 0,
+          "likes" : 0,
+          "source" : 3,
+          "thumbnail" : null,
+          "type" : 2,
+          "url" : "https://img.example/9.jpg",
+          "width" : 0
+        }
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "Loud Harbour",
+      "replies" : [
+        {
+          "body" : "{\"artists\": [{\"strArtist\": \"Quiet Harbour\", \"strArtistFanart\": \"https://img.example/0.jpg\", \"strArtistFanart2\": null, \"strArtistFanart3\": \"\", \"strArtistFanart4\": 5, \"strArtistThumb\": \"https://img.example/4.jpg\", \"strArtistLogo\": \"https://img.example/5.jpg\", \"strArtistWideThumb\": \"https://img.example/6.jpg\", \"strArtistBanner\": \"https://img.example/7.jpg\", \"strArtistCutout\": \"https://img.example/8.jpg\", \"strArtistClearart\": \"https://img.example/9.jpg\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Loud%20Harbour"
+      ],
+      "result" : {
+        "code" : 4,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Artist name mismatch"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"artists\": [\"x\"]}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=quiet%20harbour"
+      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.audiodb",
+        "message" : "Invalid artist data"
+      },
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"artists\": [{\"strArtistThumb\": \"https://img.example/[1] %.jpg\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "audiodb"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=quiet%20harbour"
+      ],
+      "result" : [
+        {
+          "height" : 0,
+          "likes" : 0,
+          "source" : 3,
+          "thumbnail" : null,
+          "type" : 1,
+          "url" : "https://img.example/%5B1%5D%20%25.jpg",
+          "width" : 0
+        }
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"data\": [{\"name\": \"Loud Harbour\", \"picture_xl\": \"https://img.example/no.jpg\"}, {\"name\": \"QUIET HARBOUR\", \"picture_xl\": \"https://img.example/xl.jpg\", \"picture_big\": \"https://img.example/big.jpg\", \"picture_medium\": \"https://img.example/m.jpg\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=quiet%20harbour&limit=5"
+      ],
+      "result" : [
+        {
+          "height" : 1000,
+          "likes" : 0,
+          "source" : 5,
+          "thumbnail" : "https://img.example/big.jpg",
+          "type" : 1,
+          "url" : "https://img.example/xl.jpg",
+          "width" : 1000
+        }
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet",
+      "replies" : [
+        {
+          "body" : "{\"data\": [{\"name\": \"Quiet Harbour\", \"picture_xl\": \"https://img.example/xl.jpg\", \"picture_big\": \"https://img.example/big.jpg\", \"picture_medium\": \"https://img.example/m.jpg\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=quiet&limit=5"
+      ],
+      "result" : [
+        {
+          "height" : 1000,
+          "likes" : 0,
+          "source" : 5,
+          "thumbnail" : "https://img.example/big.jpg",
+          "type" : 1,
+          "url" : "https://img.example/xl.jpg",
+          "width" : 1000
+        }
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"data\": [{\"name\": \"Quiet Harbour\", \"picture_xl\": \"\", \"picture_big\": \"https://img.example/big.jpg\", \"picture_medium\": \"https://img.example/m.jpg\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=quiet%20harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"data\": [{\"name\": \"Quiet Harbour\", \"picture_xl\": null, \"picture_big\": \"https://img.example/big.jpg\", \"picture_medium\": \"https://img.example/m.jpg\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=quiet%20harbour&limit=5"
+      ],
+      "result" : [
+        {
+          "height" : 1000,
+          "likes" : 0,
+          "source" : 5,
+          "thumbnail" : "https://img.example/big.jpg",
+          "type" : 1,
+          "url" : "https://img.example/big.jpg",
+          "width" : 1000
+        }
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"data\": [{\"name\": \"Quiet Harbour\", \"picture_xl\": \"https://img.example/d41d8cd98f00b204e9800998ecf8427e/1.jpg\"}]}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=quiet%20harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "name" : "quiet harbour",
+      "replies" : [
+        {
+          "body" : "{\"data\": {\"name\": \"Quiet Harbour\"}}",
+          "status" : 200
+        }
+      ],
+      "source" : "deezer"
+    },
+    "out" : {
+      "headers" : {
+        "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
+      },
+      "requests" : [
+        "GET https://api.deezer.com/search/artist?q=quiet%20harbour&limit=5"
+      ],
+      "result" : [
+
+      ],
+      "timeout" : 10
+    },
+    "what" : "ask"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "name" : null
+      }
+    },
+    "out" : "raises",
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "mbid" : null,
+        "name" : "Quiet Harbour"
+      }
+    },
+    "out" : "raises",
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "bio" : null,
+        "name" : "Quiet Harbour"
+      }
+    },
+    "out" : "raises",
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "bio" : {
+          "content" : null
+        },
+        "name" : "Quiet Harbour"
+      }
+    },
+    "out" : "raises",
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "bio" : "text",
+        "name" : "Quiet Harbour"
+      }
+    },
+    "out" : "raises",
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "name" : "Quiet Harbour",
+        "stats" : null
+      }
+    },
+    "out" : "raises",
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "name" : "Quiet Harbour",
+        "stats" : {
+          "listeners" : null
+        }
+      }
+    },
+    "out" : "raises",
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "image" : [
+          "x"
+        ],
+        "name" : "Quiet Harbour"
+      }
+    },
+    "out" : "raises",
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "image" : [
+          {
+            "#text" : null
+          }
+        ],
+        "name" : "Quiet Harbour"
+      }
+    },
+    "out" : "raises",
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "name" : "Quiet Harbour",
+        "similar" : {
+          "artist" : [
+            "x"
+          ]
+        }
+      }
+    },
+    "out" : "raises",
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "name" : "Quiet Harbour",
+        "tags" : {
+          "tag" : [
+            {
+              "name" : null
+            }
+          ]
+        }
+      }
+    },
+    "out" : {
+      "hasBiography" : false,
+      "imageSource" : 0,
+      "imageType" : 0,
+      "language" : "en",
+      "listeners" : 0,
+      "name" : "Quiet Harbour",
+      "playcount" : 0,
+      "source" : 1,
+      "sourceName" : "Last.fm",
+      "tags" : [
+        null
+      ]
+    },
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "name" : "Quiet Harbour",
+        "tags" : null
+      }
+    },
+    "out" : {
+      "hasBiography" : false,
+      "imageSource" : 0,
+      "imageType" : 0,
+      "language" : "en",
+      "listeners" : 0,
+      "name" : "Quiet Harbour",
+      "playcount" : 0,
+      "source" : 1,
+      "sourceName" : "Last.fm"
+    },
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "name" : "Quiet Harbour",
+        "similar" : null
+      }
+    },
+    "out" : {
+      "hasBiography" : false,
+      "imageSource" : 0,
+      "imageType" : 0,
+      "language" : "en",
+      "listeners" : 0,
+      "name" : "Quiet Harbour",
+      "playcount" : 0,
+      "source" : 1,
+      "sourceName" : "Last.fm"
+    },
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+        "image" : null,
+        "name" : "Quiet Harbour"
+      }
+    },
+    "out" : {
+      "hasBiography" : false,
+      "imageSource" : 0,
+      "imageType" : 0,
+      "language" : "en",
+      "listeners" : 0,
+      "name" : "Quiet Harbour",
+      "playcount" : 0,
+      "source" : 1,
+      "sourceName" : "Last.fm"
+    },
+    "what" : "parse"
+  },
+  {
+    "in" : {
+      "artist" : {
+
+      }
+    },
+    "out" : {
+      "hasBiography" : false,
+      "imageSource" : 0,
+      "imageType" : 0,
+      "language" : "en",
+      "listeners" : 0,
+      "name" : "Asked For",
+      "playcount" : 0,
+      "source" : 1,
+      "sourceName" : "Last.fm"
+    },
+    "what" : "parse"
+  }
+]

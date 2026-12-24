@@ -1,0 +1,335 @@
+[
+  {
+    "in" : {
+      "text" : ""
+    },
+    "out" : "",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "  plain \n"
+    },
+    "out" : "plain",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "a &amp; b"
+    },
+    "out" : "a & b",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "&amp;lt;b&amp;gt;bold"
+    },
+    "out" : "bold",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "&amp;amp;lt;x>"
+    },
+    "out" : "&amp;lt;x>",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "&lt;script&gt;x&lt;/script&gt;"
+    },
+    "out" : "x",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "&quot;q&quot; &#39;s&#39; a&nbsp;b"
+    },
+    "out" : "\"q\" 's' a b",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "&copy; &#8217; &apos;"
+    },
+    "out" : "&copy; &#8217; &apos;",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "I <3 this\nand > that"
+    },
+    "out" : "I  that",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "a <> b < c"
+    },
+    "out" : "a <> b < c",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "<b>x</b>"
+    },
+    "out" : "x",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "<b\nclass=\"x\">y</b>"
+    },
+    "out" : "y",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "<<b>>"
+    },
+    "out" : ">",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "x < y"
+    },
+    "out" : "x < y",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "Text Read more on Last.fm tail"
+    },
+    "out" : "Text",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "Text READ MORE ON LAST.FM"
+    },
+    "out" : "Text",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "Read more on Last.fm"
+    },
+    "out" : "",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "Read more on Last.fm one Read more on Last.fm two"
+    },
+    "out" : "Read more on Last.fm one",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "<a href=\"x\">Read more on Last.fm</a>. User-contributed text"
+    },
+    "out" : "",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "​zero​"
+    },
+    "out" : "zero",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : " nb "
+    },
+    "out" : "nb",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "bom"
+    },
+    "out" : "bom",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "&nbsp;edge&nbsp;"
+    },
+    "out" : "edge",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "tab\t"
+    },
+    "out" : "tab",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "a\r\nb"
+    },
+    "out" : "a\r\nb",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "Read more on Last.fm"
+    },
+    "out" : "Read more on Last.fm",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "İ İ Read more on Last.fm x"
+    },
+    "out" : "İ İ",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "Read more on Laſt.fm"
+    },
+    "out" : "",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "🦊 Read more on Last.fm"
+    },
+    "out" : "🦊",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "é &lt;"
+    },
+    "out" : "é <",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "&amp"
+    },
+    "out" : "&amp",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "text" : "&LT;b&GT;"
+    },
+    "out" : "&LT;b&GT;",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "count" : 49999,
+      "unit" : "a"
+    },
+    "out" : {
+      "hasUtf8" : true,
+      "start" : "aaaaaaaaaaaaaaaaaaaa",
+      "utf16Length" : 49999
+    },
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "count" : 50000,
+      "unit" : "a"
+    },
+    "out" : {
+      "hasUtf8" : true,
+      "start" : "aaaaaaaaaaaaaaaaaaaa",
+      "utf16Length" : 50000
+    },
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "count" : 50001,
+      "unit" : "a"
+    },
+    "out" : {
+      "hasUtf8" : true,
+      "start" : "aaaaaaaaaaaaaaaaaaaa",
+      "utf16Length" : 50000
+    },
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "before" : "b",
+      "count" : 30000,
+      "unit" : "🦊"
+    },
+    "out" : {
+      "hasUtf8" : false,
+      "start" : "b🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊",
+      "utf16Length" : 50000
+    },
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "count" : 25001,
+      "unit" : "🦊"
+    },
+    "out" : {
+      "hasUtf8" : true,
+      "start" : "🦊🦊🦊🦊🦊🦊🦊🦊🦊🦊",
+      "utf16Length" : 50000
+    },
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "after" : " <b>cut inside a tag</b>",
+      "count" : 49990,
+      "unit" : "a"
+    },
+    "out" : {
+      "hasUtf8" : true,
+      "start" : "aaaaaaaaaaaaaaaaaaaa",
+      "utf16Length" : 49997
+    },
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "after" : "&amp;",
+      "count" : 49997,
+      "unit" : "a"
+    },
+    "out" : {
+      "hasUtf8" : true,
+      "start" : "aaaaaaaaaaaaaaaaaaaa",
+      "utf16Length" : 50000
+    },
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "after" : "gone",
+      "count" : 60000,
+      "unit" : " "
+    },
+    "out" : "",
+    "what" : "clean"
+  },
+  {
+    "in" : {
+      "after" : " Read more on Last.fm",
+      "count" : 49985,
+      "unit" : "a"
+    },
+    "out" : {
+      "hasUtf8" : true,
+      "start" : "aaaaaaaaaaaaaaaaaaaa",
+      "utf16Length" : 50000
+    },
+    "what" : "clean"
+  }
+]

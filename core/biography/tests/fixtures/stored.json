@@ -1,0 +1,216 @@
+[
+  {
+    "artist" : "Quiet Harbour",
+    "ask" : "QUIET harbour",
+    "fresh" : true,
+    "in" : {
+      "biography" : "Slow songs.\n\nSecond \"paragraph\" with 🦊 and ü.",
+      "image" : "https://img.example/ü 1.png",
+      "imageSource" : 1,
+      "imageType" : 0,
+      "language" : "en",
+      "listeners" : 12345,
+      "mbid" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "name" : "Quiet Harbour",
+      "playcount" : 678901,
+      "similar" : [
+        {
+          "mbid" : "AABBCCDD-1111-2222-3333-444455556666",
+          "name" : "Ash & Ember",
+          "thumbnail" : "https://img.example/m.png"
+        },
+        {
+          "name" : "No Picture"
+        }
+      ],
+      "source" : 1,
+      "summary" : "Slow songs.",
+      "tags" : [
+        "slowcore",
+        "a/b \"c\"",
+        "ü"
+      ]
+    },
+    "out" : {
+      "biography" : "Slow songs.\n\nSecond \"paragraph\" with 🦊 and ü.",
+      "fetchedAt" : 4102444800,
+      "fromCache" : true,
+      "hasBiography" : true,
+      "image" : "https://img.example/%C3%BC%201.png",
+      "imageSource" : 1,
+      "imageType" : 0,
+      "language" : "en",
+      "listeners" : 12345,
+      "mbid" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "name" : "Quiet Harbour",
+      "playcount" : 678901,
+      "similar" : [
+        {
+          "mbid" : "AABBCCDD-1111-2222-3333-444455556666",
+          "name" : "Ash & Ember",
+          "thumbnail" : "https://img.example/m.png"
+        },
+        {
+          "mbid" : null,
+          "name" : "No Picture",
+          "thumbnail" : null
+        }
+      ],
+      "source" : 1,
+      "sourceName" : "Last.fm",
+      "stale" : false,
+      "summary" : "Slow songs.",
+      "tags" : [
+        "slowcore",
+        "a/b \"c\"",
+        "ü"
+      ]
+    }
+  },
+  {
+    "artist" : "ØRJAN SÅNN",
+    "ask" : "ørjan sånn",
+    "in" : {
+      "country" : "Nowhere",
+      "genre" : "folk",
+      "imageSource" : 4,
+      "imageType" : 3,
+      "language" : "en",
+      "listeners" : 0,
+      "name" : "Ørjan Sånn",
+      "playcount" : 9007199254740993,
+      "source" : 2,
+      "summary" : "Only a summary",
+      "tags" : [
+
+      ]
+    },
+    "out" : {
+      "country" : "Nowhere",
+      "fetchedAt" : 1600000000.25,
+      "fromCache" : true,
+      "genre" : "folk",
+      "hasBiography" : true,
+      "imageSource" : 4,
+      "imageType" : 3,
+      "language" : "en",
+      "listeners" : 0,
+      "name" : "Ørjan Sånn",
+      "playcount" : 9007199254740993,
+      "source" : 2,
+      "sourceName" : "Wikipedia",
+      "stale" : true,
+      "summary" : "Only a summary"
+    }
+  },
+  {
+    "artist" : "Empty Texts",
+    "fresh" : true,
+    "in" : {
+      "biography" : "",
+      "name" : "Empty Texts",
+      "source" : 6,
+      "summary" : "Kept"
+    },
+    "out" : {
+      "biography" : "",
+      "fetchedAt" : 4102444800,
+      "fromCache" : true,
+      "hasBiography" : true,
+      "imageSource" : 0,
+      "imageType" : 0,
+      "listeners" : 0,
+      "name" : "Empty Texts",
+      "playcount" : 0,
+      "source" : 6,
+      "sourceName" : "Cache",
+      "stale" : false,
+      "summary" : "Kept"
+    }
+  },
+  {
+    "artist" : "Nothing Known",
+    "in" : {
+      "name" : "Nothing Known"
+    },
+    "out" : {
+      "fetchedAt" : 1600000000.25,
+      "fromCache" : true,
+      "hasBiography" : false,
+      "imageSource" : 0,
+      "imageType" : 0,
+      "listeners" : 0,
+      "name" : "Nothing Known",
+      "playcount" : 0,
+      "source" : 0,
+      "sourceName" : "Unknown",
+      "stale" : true
+    }
+  },
+  {
+    "artist" : "Café Noir",
+    "in" : {
+      "biography" : "Composed",
+      "name" : "Café Noir",
+      "source" : 1
+    },
+    "out" : {
+      "biography" : "Composed",
+      "fetchedAt" : 1600000000.25,
+      "fromCache" : true,
+      "hasBiography" : true,
+      "imageSource" : 0,
+      "imageType" : 0,
+      "listeners" : 0,
+      "name" : "Café Noir",
+      "playcount" : 0,
+      "source" : 1,
+      "sourceName" : "Last.fm",
+      "stale" : true
+    }
+  },
+  {
+    "artist" : "Café Noir",
+    "in" : {
+      "biography" : "Decomposed",
+      "name" : "Café Noir",
+      "source" : 1
+    },
+    "out" : {
+      "biography" : "Decomposed",
+      "fetchedAt" : 1600000000.25,
+      "fromCache" : true,
+      "hasBiography" : true,
+      "imageSource" : 0,
+      "imageType" : 0,
+      "listeners" : 0,
+      "name" : "Café Noir",
+      "playcount" : 0,
+      "source" : 1,
+      "sourceName" : "Last.fm",
+      "stale" : true
+    }
+  },
+  {
+    "artist" : "It's 'quoted'; DROP",
+    "in" : {
+      "biography" : "x",
+      "name" : "It's 'quoted'; DROP",
+      "source" : 1
+    },
+    "out" : {
+      "biography" : "x",
+      "fetchedAt" : 1600000000.25,
+      "fromCache" : true,
+      "hasBiography" : true,
+      "imageSource" : 0,
+      "imageType" : 0,
+      "listeners" : 0,
+      "name" : "It's 'quoted'; DROP",
+      "playcount" : 0,
+      "source" : 1,
+      "sourceName" : "Last.fm",
+      "stale" : true
+    }
+  }
+]

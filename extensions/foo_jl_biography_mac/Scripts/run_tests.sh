@@ -96,6 +96,27 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/empty_message_tests"
 
+# The renamed function keeps the database out of the user's folders; the test defines it.
+echo "==> Compiling unit tests (RecordedBehaviour)..."
+core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
+    -DNSSearchPathForDirectoriesInDomains=BiographyTestFolders \
+    "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+    "$PROJECT_DIR/Tests/RecordedBehaviourTests.mm" \
+    "$PROJECT_DIR"/src/API/*.mm \
+    "$PROJECT_DIR/src/Core/ArtistImage.mm" \
+    "$PROJECT_DIR/src/Core/ArtistNameMatcher.mm" \
+    "$PROJECT_DIR/src/Core/BiographyCache.mm" \
+    "$PROJECT_DIR/src/Core/BiographyData.mm" \
+    "$PROJECT_DIR/src/Core/BiographyRequest.mm" \
+    "$PROJECT_DIR/src/Core/GalleryCacheKeys.mm" \
+    "$PROJECT_DIR/src/Core/GalleryImageParsing.mm" \
+    "$PROJECT_DIR/src/Core/LastFmParsing.mm" \
+    "$PROJECT_DIR/src/Core/MusicBrainzParsing.mm" \
+    "$PROJECT_DIR/src/Core/RateLimiter.mm" \
+    "$PROJECT_DIR/src/Core/WikipediaParsing.mm" \
+    -framework Cocoa -lsqlite3 \
+    -o "$TEST_BUILD_DIR/recorded_behaviour_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/lastfm_parsing_tests"
 "$TEST_BUILD_DIR/name_matcher_tests"
@@ -107,6 +128,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/wikipedia_parsing_tests"
 "$TEST_BUILD_DIR/cache_keys_tests"
 "$TEST_BUILD_DIR/empty_message_tests"
+"$TEST_BUILD_DIR/recorded_behaviour_tests"
 
 core_tests_build
 core_tests_run
