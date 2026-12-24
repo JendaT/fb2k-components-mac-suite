@@ -14,7 +14,8 @@
 #include "../fb2k_sdk.h"
 #import <Foundation/Foundation.h>
 
-#include "../Core/LinkPolicy.h"
+#include "../Core/PlorgCore.h"
+#include "plorg/LinkPolicy.h"
 
 #include <cstdint>
 #include <map>

@@ -1,15 +1,15 @@
 //
-//  LinkPlannerTests.mm
-//  foo_plorg_mac
+//  LinkPlannerTests.cpp
+//  foo_plorg
 //
 //  Unit tests for LinkPlanner (playlist links: the merge, playlist edits, item
-//  ids). Compiled standalone; gating phase of Scripts/build.sh. The random
+//  ids). The random
 //  tests are seeded, so every run does the same; another seed, and how many
 //  times as many rounds, can be given as arguments. A failure prints the lists
 //  that reproduce it.
 //
 
-#include "../src/Core/LinkPlanner.h"
+#include "plorg/LinkPlanner.h"
 
 #include <algorithm>
 #include <chrono>
@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-using namespace plorg_link;
+using namespace jl::plorg;
 
 typedef std::vector<std::string> List;
 typedef std::set<std::string> Ids;
@@ -208,10 +208,10 @@ static Copies referenceWeave(const Copies &primary, const Copies &other, const C
         }
         size_t at = place(anchor) + 1;
         while (at < out.size() && inPrimary.count(out[at]) == 0) at++;
-        out.insert(out.begin() + (long)at, c);
+        out.insert(out.begin() + (std::ptrdiff_t)at, c);
     }
     size_t at = common.empty() ? out.size() : place(common.front());
-    out.insert(out.begin() + (long)at, leading.begin(), leading.end());
+    out.insert(out.begin() + (std::ptrdiff_t)at, leading.begin(), leading.end());
     return out;
 }
 
@@ -799,14 +799,14 @@ static void shuffleABit(Random &rnd, List &list, const List &ids, bool copies, s
     for (size_t n = rnd.below(most + 1); n > 0; n--) {
         size_t what = rnd.below(100);
         if (what < 35) {
-            if (!list.empty()) list.erase(list.begin() + (long)rnd.below(list.size()));
+            if (!list.empty()) list.erase(list.begin() + (std::ptrdiff_t)rnd.below(list.size()));
         } else if (what < 75) {
             const std::string &id = ids[rnd.below(ids.size())];
-            if (copies || !contains(list, id)) list.insert(list.begin() + (long)rnd.below(list.size() + 1), id);
+            if (copies || !contains(list, id)) list.insert(list.begin() + (std::ptrdiff_t)rnd.below(list.size() + 1), id);
         } else if (list.size() > 1) {
             std::string id = list[rnd.below(list.size())];
             list.erase(std::find(list.begin(), list.end(), id));
-            list.insert(list.begin() + (long)rnd.below(list.size() + 1), id);
+            list.insert(list.begin() + (std::ptrdiff_t)rnd.below(list.size() + 1), id);
         }
     }
 }
@@ -1023,17 +1023,17 @@ private:
             if (list.empty()) return;
             size_t at = rnd_.below(list.size());
             removed.insert(list[at]);
-            list.erase(list.begin() + (long)at);
+            list.erase(list.begin() + (std::ptrdiff_t)at);
         } else if (what < 80) {
             const std::string &id = kIds[rnd_.below(kIds.size())];
             if (contains(list, id)) return;
-            list.insert(list.begin() + (long)rnd_.below(list.size() + 1), id);
+            list.insert(list.begin() + (std::ptrdiff_t)rnd_.below(list.size() + 1), id);
             added.insert(id);
         } else if (list.size() > 1) {
             size_t at = rnd_.below(list.size());
             std::string id = list[at];
-            list.erase(list.begin() + (long)at);
-            list.insert(list.begin() + (long)rnd_.below(list.size() + 1), id);
+            list.erase(list.begin() + (std::ptrdiff_t)at);
+            list.insert(list.begin() + (std::ptrdiff_t)rnd_.below(list.size() + 1), id);
         }
     }
 

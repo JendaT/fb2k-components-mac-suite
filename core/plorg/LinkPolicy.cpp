@@ -1,11 +1,11 @@
 //
-//  LinkPolicy.mm
-//  foo_plorg_mac
+//  LinkPolicy.cpp
+//  foo_plorg
 //
 //  Decisions around a playlist link. See LinkPolicy.h.
 //
 
-#include "LinkPolicy.h"
+#include "plorg/LinkPolicy.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -13,7 +13,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace plorg_link {
+JL_COMPONENT_BEGIN(plorg)
 
 namespace {
 
@@ -262,4 +262,4 @@ std::vector<LinkRow> reviewRows(const LinkPlan &plan) {
     return rows;
 }
 
-} // namespace plorg_link
+JL_COMPONENT_END

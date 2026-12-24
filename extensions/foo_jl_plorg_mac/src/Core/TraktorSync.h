@@ -10,9 +10,10 @@
 
 #pragma once
 
-#include "LinkPlanner.h"
+#include "PlorgCore.h"
 #include "TraktorNml.h"
 #include "TraktorPathMap.h"
+#include "plorg/LinkPlanner.h"
 
 #include <cstddef>
 #include <cstdint>

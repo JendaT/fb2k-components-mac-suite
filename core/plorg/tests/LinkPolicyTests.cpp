@@ -1,15 +1,15 @@
 //
-//  LinkPolicyTests.mm
-//  foo_plorg_mac
+//  LinkPolicyTests.cpp
+//  foo_plorg
 //
 //  Unit tests for LinkPolicy (what happens with a playlist link, and the bases
-//  it keeps). Compiled standalone; gating phase of Scripts/build.sh. The last
+//  it keeps). The last
 //  test plays a link through random edits, failed and lost writes and crashes,
 //  and checks that no track is lost. It is seeded; another seed can be given as
 //  an argument.
 //
 
-#include "../src/Core/LinkPolicy.h"
+#include "plorg/LinkPolicy.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-using namespace plorg_link;
+using namespace jl::plorg;
 
 typedef std::vector<std::string> List;
 

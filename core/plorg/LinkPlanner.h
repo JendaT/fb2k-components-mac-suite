@@ -1,14 +1,15 @@
 //
 //  LinkPlanner.h
-//  foo_plorg_mac
+//  foo_plorg
 //
 //  Pure logic behind playlist links: merging the foobar2000 playlist (the hub)
 //  with a linked playlist elsewhere (the remote), turning a new list into
-//  playlist edits, and giving list items their shared ids. C++ standard library
-//  only (no foobar2000 SDK), so Scripts/run_tests.sh compiles it standalone.
+//  playlist edits, and giving list items their shared ids.
 //
 
 #pragma once
+
+#include "common/Base.h"
 
 #include <cstddef>
 #include <functional>
@@ -17,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace plorg_link {
+JL_COMPONENT_BEGIN(plorg)
 
 enum class LinkMode { Merge, TakeRemote, TakeHub };
 enum class LinkOrder { Auto, Hub, Remote };
@@ -90,4 +91,4 @@ std::vector<std::string> assignIds(const std::vector<std::string> &natives,
                                    const std::map<std::string, std::string> &replaced,
                                    const std::function<std::string(const std::string &)> &resolve);
 
-} // namespace plorg_link
+JL_COMPONENT_END

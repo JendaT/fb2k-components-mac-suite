@@ -1,18 +1,18 @@
 //
-//  LinkPlanner.mm
-//  foo_plorg_mac
+//  LinkPlanner.cpp
+//  foo_plorg
 //
 //  Pure logic behind playlist links. See LinkPlanner.h.
 //
 
-#include "LinkPlanner.h"
+#include "plorg/LinkPlanner.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <string_view>
 #include <unordered_map>
 
-namespace plorg_link {
+JL_COMPONENT_BEGIN(plorg)
 
 namespace {
 
@@ -470,4 +470,4 @@ std::vector<std::string> assignIds(const std::vector<std::string> &natives,
     return ids;
 }
 
-} // namespace plorg_link
+JL_COMPONENT_END

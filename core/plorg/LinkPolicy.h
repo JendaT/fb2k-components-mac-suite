@@ -1,17 +1,16 @@
 //
 //  LinkPolicy.h
-//  foo_plorg_mac
+//  foo_plorg
 //
 //  Decisions around a playlist link that need no foobar2000: may a change be
 //  written by itself or must the user look at it first, and which bases a link
-//  keeps after a sync, half a sync, a lost write or a crash. C++ standard
-//  library only, so Scripts/run_tests.sh compiles it standalone.
+//  keeps after a sync, half a sync, a lost write or a crash.
 //
 
 #pragma once
 
-#include "LinkPlanner.h"
-#include "LinkStore.h"
+#include "plorg/LinkPlanner.h"
+#include "plorg/LinkRecord.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace plorg_link {
+JL_COMPONENT_BEGIN(plorg)
 
 typedef std::vector<LinkBaseItem> LinkItems;
 
@@ -118,4 +117,4 @@ struct LinkRow {
 // Hub first; within a side added, removed, order, waiting.
 std::vector<LinkRow> reviewRows(const LinkPlan &plan);
 
-} // namespace plorg_link
+JL_COMPONENT_END
