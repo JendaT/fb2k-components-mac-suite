@@ -5,11 +5,11 @@
 
 #include "RemoteApi.h"
 #include "remote/NetworkPolicy.h"
+#include "common/Numbers.h"
 
-#include <cerrno>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
+#include <string_view>
 
 namespace remote_api {
 
@@ -92,9 +92,9 @@ std::string encodeBase64Url(const unsigned char* data, size_t size) {
     return out;
 }
 
-std::string generateToken() {
+std::string generateToken(const RandomFill& random) {
     unsigned char bytes[kTokenBytes];
-    arc4random_buf(bytes, sizeof(bytes));
+    random(bytes);
     return encodeBase64Url(bytes, sizeof(bytes));
 }
 
@@ -124,15 +124,19 @@ double clampVolumeDb(double db) {
 
 bool parseNumber(const std::string& text, double& out) {
     if (text.empty() || text.size() > 32) return false;
-    // strtod also takes hex, "inf", "nan" and leading spaces; plain decimals only.
+    // No exponent, which parseDouble would take.
     for (char c : text) {
         if (!((c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+')) return false;
     }
-    errno = 0;
-    char* end = nullptr;
-    const double v = std::strtod(text.c_str(), &end);
-    if (end != text.c_str() + text.size() || errno == ERANGE || !std::isfinite(v)) return false;
-    out = v;
+    // The page may send a plus sign, which core's parser refuses. A second sign stays an error.
+    std::string_view number = text;
+    if (number[0] == '+') {
+        number.remove_prefix(1);
+        if (!number.empty() && number[0] == '-') return false;
+    }
+    const auto v = jl::num::parseDouble(number);
+    if (!v) return false;
+    out = *v;
     return true;
 }
 

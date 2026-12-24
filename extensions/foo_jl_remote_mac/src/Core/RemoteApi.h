@@ -43,7 +43,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
+#include <span>
 #include <string>
 
 namespace remote_api {
@@ -86,8 +88,10 @@ constexpr size_t kMaxTokenLength = 64;
 // Base64url (RFC 4648 section 5) without padding.
 std::string encodeBase64Url(const unsigned char* data, size_t size);
 
-// kTokenBytes from arc4random_buf (the system CSPRNG), base64url: 22 characters.
-std::string generateToken();
+// kTokenBytes from random as base64url: 22 characters. The token is a secret, so random has to be the system's
+// secure source (jl::randomBytes) everywhere but in tests.
+using RandomFill = std::function<void(std::span<std::uint8_t>)>;
+std::string generateToken(const RandomFill& random);
 
 // 1...kMaxTokenLength characters of the base64url alphabet. Stored tokens are
 // user-editable; anything else would not survive the URL fragment or header.

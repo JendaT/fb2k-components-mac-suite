@@ -4,8 +4,10 @@
 //
 
 #include "common/tests/Check.h"
+#include "common/Codec.h"
 #include "../src/Core/RemoteApi.h"
 #include <cmath>
+#include <cstdlib>
 
 using namespace remote_api;
 using jl::remote::Request;
@@ -133,7 +135,11 @@ TEST(tokenFormat) {
     CHECK(encodeBase64Url(seq, 16) == kToken);  // 16 bytes
 
     // generateToken
-    const std::string a = generateToken(), b = generateToken();
+    const auto counting = [](std::span<std::uint8_t> out) {
+        for (std::size_t i = 0; i < out.size(); ++i) out[i] = static_cast<std::uint8_t>(i);
+    };
+    CHECK_EQ(generateToken(counting), kToken);
+    const std::string a = generateToken(jl::randomBytes), b = generateToken(jl::randomBytes);
     CHECK_EQ(a.size(), 22);  // 128 bits are 22 characters
     CHECK(isWellFormedToken(a) && isWellFormedToken(b));  // well formed
     CHECK(a != b);  // random
@@ -174,6 +180,29 @@ TEST(parseNumber) {
     CHECK(!parseNumber("1.5.2", v));  // two dots
     CHECK(parseNumber("+" + std::string(31, '9'), v) && v == 1e31);  // 32 characters
     CHECK(!parseNumber(std::string(33, '9'), v));  // 33 characters
+}
+
+// Every text of up to 6 of these characters, against strtod in the C locale.
+TEST(numbersLikeStrtod) {
+    static const char kCharacters[] = {'0', '5', '.', '-', '+'};
+    int wrong = 0, accepted = 0;
+    std::vector<std::string> texts = {""};
+    for (std::size_t i = 0; i < texts.size(); ++i) {
+        const std::string text = texts[i];
+        if (text.size() < 6) {
+            for (const char c : kCharacters) texts.push_back(text + c);
+        }
+        char* end = nullptr;
+        const double want = std::strtod(text.c_str(), &end);
+        const bool ok = !text.empty() && *end == 0;
+        double got = 0;
+        const bool same = parseNumber(text, got) == ok && (!ok || (got == want && std::signbit(got) == std::signbit(want)));
+        accepted += ok;
+        if (!same && ++wrong <= 20) CHECK_EQ(text, "(another answer than strtod)");
+    }
+    CHECK_EQ(wrong, 0);
+    CHECK_EQ(texts.size(), 19531);
+    CHECK_EQ(accepted, 826);
 }
 
 TEST(volume) {

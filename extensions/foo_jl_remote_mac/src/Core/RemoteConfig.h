@@ -10,6 +10,7 @@
 
 #include "../fb2k_sdk.h"
 #include "RemoteApi.h"
+#include "common/Codec.h"
 
 #include <string>
 
@@ -100,7 +101,7 @@ inline void setPort(int value) {
 inline std::string pairingToken() {
     std::string token = getConfigString(kKeyToken, "");
     if (!remote_api::isWellFormedToken(token)) {
-        token = remote_api::generateToken();
+        token = remote_api::generateToken(jl::randomBytes);
         setConfigString(kKeyToken, token);
     }
     return token;
@@ -108,7 +109,7 @@ inline std::string pairingToken() {
 
 // Stores a new random token: every paired phone has to scan the QR code again.
 inline std::string newPairingToken() {
-    const std::string token = remote_api::generateToken();
+    const std::string token = remote_api::generateToken(jl::randomBytes);
     setConfigString(kKeyToken, token);
     return token;
 }
