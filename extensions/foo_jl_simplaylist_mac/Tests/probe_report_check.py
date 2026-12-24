@@ -9722,9 +9722,10 @@ SS_ENTER = "Enter-only waits for Return"
 SS_SINGLE = "A Single source plays one track"
 SS_ALBUM = "A fake's album shows its tracks"
 SS_LIST = "A fake's track row plays its section"
+SS_SOURCE = "A source's own radio, album and artist"
 SS_SECTIONS = "Sections while streaming: each pass's CPU and waits < 16 ms and wall < 33 ms (S41)"
 SS_ALL = [SS_RAN, SS_PAGES, SS_FRAMES, SS_CANCEL, SS_ONCE, SS_ERROR, SS_PARTIAL, SS_ENTER, SS_SINGLE, SS_ALBUM, SS_LIST,
-          SS_SECTIONS]
+          SS_SOURCE, SS_SECTIONS]
 
 
 def ss_case(*changes):
@@ -9898,6 +9899,24 @@ for what, fields, words in (
     change = ss_step("stream_cancel", *fields)
     check("search stream: %s" % what, ss_evidence(SS_CANCEL, change), words)
     check_true("search stream: %s fails" % what, SS_CANCEL in ss_case(change))
+
+# A source's own radio, album and artist (S50, S51).
+for what, step, field, value, words in (
+        ("the provider's id in the origin", "source_radio", "id_absent", "0", "source_radio: id_absent 0, not 1"),
+        ("the radio in the search view's style", "source_radio", "kinds_ok", "0", "source_radio: kinds_ok 0, not 1"),
+        ("the style left after an undo", "source_radio", "undo_kind", "radio", "source_radio: undo_kind radio, not search"),
+        ("a radio item grey while signed in", "source_menu", "enabled", "0", "source_menu: enabled 0, not 1"),
+        ("a failure with no word", "source_failed", "line_ok", "0", "source_failed: line_ok 0, not 1"),
+        ("a failure that wrote the Browser", "source_failed", "kept", "0", "source_failed: kept 0, not 1"),
+        ("an album link to another list", "source_album", "list_ok", "0", "source_album: list_ok 0, not 1"),
+        ("a saved radio with no mark", "source_save", "marked", "0", "source_save: marked 0, not 1"),
+        ("a link to a source signed out", "source_signed_out", "to_local", "0", "source_signed_out: to_local 0, not 1"),
+        ("the probe's own no", "source_artist", "ok", "0", "source_artist: the probe's word is not ok")):
+    change = pf_field("search_stream_source", field, value, "step=%s " % step)
+    check("search stream: %s" % what, ss_evidence(SS_SOURCE, change), words)
+    check("search stream: %s fails" % what, ss_case(change), "fail: " + SS_SOURCE)
+check("search stream: a source step missing", ss_evidence(SS_SOURCE, edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if "step=source_artist " not in l])), "no source_artist step")
 
 # Each search ends once.
 for what, step, fields, words in (

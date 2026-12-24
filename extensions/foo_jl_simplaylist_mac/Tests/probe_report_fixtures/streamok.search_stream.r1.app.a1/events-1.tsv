@@ -69,10 +69,17 @@ t_ns	event	thread	a	b	c
 # search_stream_frames	2580000000	index=0 step=stream_list try=1 refreshes=22 filled=19 show_alls=4 moved=0 id_changed=0 gone=0 source_moved=0 own_moved=0 own_by=none own_stood_ms=0.0 first_move=-
 # search_stream_soft	2590000000	index=0 step=stream_list try=1 placeholders_moved=0 stale_moved=0 cause=none collapsed_by=none show_all_moved=0 return_moved=0 return_most=0.0
 # search_stream_step	2600000000	index=0 step=stream_list try=1 ok=1 playing=0 guard_stops=0 pressed=1 came=1 resolve_ms=15.10 resolves=1 track_refs=8 album_refs=0 refs_ok=1 start=nowplaying:1 start_ok=1 starts_delta=1 plays_delta=1 lock_reached=0 result=0 np_count=8 want=8 list_ok=1 kind_ok=1 label_ok=1 entity_ok=1 item_ok=1 cover_kept=1 settled=1 keys=6 tasks=13 done_once=1 pages_a=9 pages_c=1 last_a=8 last_c=1 refreshes=22 late_offered=0 late_taken=0 violations=none searches_b=0
+# search_stream_source	2601000000	index=0 step=source_radio ok=1 playing=0 guard_stops=0 came=1 undo=1 redo=1 kinds_ok=1 count=6 want=6 list_ok=1 entity_ok=1 label_ok=1 id_absent=1 focus_ok=1 resolves=1 related_refs=1 kind=radio style=1 lit=1 want_style=1 undo_kind=search undo_style=0 undo_lit=0 undo_want_style=0 redo_kind=radio redo_style=1 redo_lit=1 redo_want_style=1
+# search_stream_source	2602000000	index=0 step=source_menu ok=1 playing=0 guard_stops=0 titled=1 enabled=1 pairs=2 sent=1 came=1 kinds_ok=1 count=6 want=6 list_ok=1 entity_ok=1 label_ok=1 id_absent=1 focus_ok=1 resolves=1 related_refs=1 kind=radio style=1 lit=1 want_style=1
+# search_stream_source	2603000000	index=0 step=source_failed ok=1 playing=0 guard_stops=0 began=1 ended=1 line_ok=1 kept=1 resolves=1
+# search_stream_source	2604000000	index=0 step=source_album ok=1 playing=0 guard_stops=0 came=1 kinds_ok=1 asks=1 count=3 want=3 list_ok=1 entity_ok=1 label_ok=1 id_absent=1 focus_ok=1 resolves=1 related_refs=1 kind=search style=0 lit=0 want_style=0
+# search_stream_source	2605000000	index=0 step=source_artist ok=1 playing=0 guard_stops=0 came=1 kinds_ok=1 asks=1 count=9 want=9 list_ok=1 entity_ok=1 label_ok=1 id_absent=1 focus_ok=1 resolves=1 related_refs=1 kind=search style=0 lit=0 want_style=0
+# search_stream_source	2606000000	index=0 step=source_save ok=1 playing=0 guard_stops=0 unmarked=1 marked=1 kinds_ok=1 removed=2
+# search_stream_source	2607000000	index=0 step=source_signed_out ok=1 playing=0 guard_stops=0 grey=1 local_only=1 came=1 to_local=1 resolves=0
 # search_stream_refresh	2610000000	index=0 lines=9 refreshes=4 mean_us=1400.0 max_us=1900.0
 # search_stream_refresh	2620000000	index=0 lines=25 refreshes=60 mean_us=3100.5 max_us=4200.0
 # search_stream_refresh	2630000000	index=0 lines=28 refreshes=96 mean_us=3600.2 max_us=5100.0
-# trial_end	2640000000	index=0 kind=search_flow status=ok elapsed_ms=61000 steps=11 passed=11 guard_stops=0
+# trial_end	2640000000	index=0 kind=search_flow status=ok elapsed_ms=61000 steps=18 passed=18 guard_stops=0
 # trial	quit	loadavg=1.00 1.00 1.00
 # search_idle	2640000001	enumerated=1 providers=4 builds=1 engine=1
 2640000002	quit_wait_b	259	0	0	0

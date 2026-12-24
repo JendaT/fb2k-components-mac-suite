@@ -5576,6 +5576,20 @@ The last three (P4) send Return to the rows view once their searches have ended,
 handle, so each goes through the fake's `resolve()`. The recorder takes the start: nothing plays. A step with no such row
 says `why=no_row`.
 
+**The source steps (S50, S51)** come last and type nothing. Fake A answers `related()` for its own tracks:
+
+| Step | What | Its fields |
+|---|---|---|
+| `source_radio` | The element goes to the radio of Fake A's track 2: its 6 tracks, the entity `{Fake A's GUID}/radio/<location>` with no trace of the id `related()` gave, the seed focused, the panel and the strip's icon in the Radio style. Cmd+Z brings the list before and the search view's style, Cmd+Shift+Z the radio's | `came= undo= redo= kinds_ok=`, what was shown (`count= want= list_ok= entity_ok= label_ok= id_absent= focus_ok= resolves= related_refs=`), and `kind= style= lit= want_style=`, again with `undo_` and `redo_` |
+| `source_menu` | The same radio from the Browser panel's track menu: "Fake A Track Radio", and each of Local's album and artist items with Fake A's under it (`pairs`). The source is asked and the Browser written again | `titled= enabled= pairs= sent= came= kinds_ok=`, then as above |
+| `source_failed` | "No radio for this track" in the strip, the Browser as it was | `began= ended= line_ok= kept= resolves=` |
+| `source_album`, `source_artist` | A link's click in the Browser panel, as the view ends its wait: Fake A's | `came= kinds_ok= asks=`, then as above |
+| `source_save` | Save as Playlist on a radio of Fake A's, unmarked, and on one with TIDAL's GUID, marked `radio:tidal` and of the Radio kind. The mark stays in the overlay; both playlists are removed | `unmarked= marked= kinds_ok= removed=` |
+| `source_signed_out` | Fake A signed out: its radio item grey, no album or artist item of its, an artist link to Local | `grey= local_only= came= to_local= resolves=` |
+
+Each has one line, `# search_stream_source`: `step= ok= playing= guard_stops=` and its fields. A row with no tag for a link says
+`why=no_row`.
+
 `stream_keep` and `stream_collapse` are typed once more when the first try settled, its slots by the rule, and only its two
 events came in the other order or under 300 ms apart. Every line of a step names its try (`try=1`, `try=2`), a step line for
 each: the last one's says how the step went, and the frames, the contract record and the passes of both are judged.

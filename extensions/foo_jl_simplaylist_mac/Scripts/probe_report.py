@@ -12041,6 +12041,19 @@ SEARCH_STREAM_PAGES = ("stream_pages_50", "stream_pages_200", "stream_pages_1000
 SEARCH_STREAM_VERBS = ("stream_single", "stream_album", "stream_list")
 SEARCH_STREAM_STEPS = SEARCH_STREAM_PAGES + ("stream_cancel", "stream_error", "stream_keep", "stream_collapse",
                                             "stream_enter") + SEARCH_STREAM_VERBS
+# Then a source's own radio, album and artist (S50, S51), with nothing typed: a "# search_stream_source" line each, and what
+# each must say beside its ok.
+SEARCH_STREAM_SHOWN = (("came", "1"), ("list_ok", "1"), ("entity_ok", "1"), ("label_ok", "1"), ("id_absent", "1"),
+                       ("focus_ok", "1"), ("resolves", "1"), ("related_refs", "1"), ("kinds_ok", "1"))
+SEARCH_STREAM_SOURCE_WANTS = {
+    "source_radio": SEARCH_STREAM_SHOWN + (("kind", "radio"), ("undo", "1"), ("undo_kind", "search"), ("redo", "1"),
+                                           ("redo_kind", "radio")),
+    "source_menu": SEARCH_STREAM_SHOWN + (("titled", "1"), ("enabled", "1"), ("sent", "1"), ("kind", "radio")),
+    "source_failed": (("began", "1"), ("ended", "1"), ("line_ok", "1"), ("kept", "1")),
+    "source_album": SEARCH_STREAM_SHOWN + (("kind", "search"),),
+    "source_artist": SEARCH_STREAM_SHOWN + (("kind", "search"),),
+    "source_save": (("unmarked", "1"), ("marked", "1"), ("kinds_ok", "1"), ("removed", "2")),
+    "source_signed_out": (("grey", "1"), ("local_only", "1"), ("came", "1"), ("to_local", "1"), ("resolves", "0"))}
 SEARCH_STREAM_ORDER = "Local,Fake_A,Fake_B,Fake_C"
 SEARCH_STREAM_NOTED = "noted"
 SEARCH_STREAM_PARTS = ("typing", "after")
@@ -12064,6 +12077,7 @@ SEARCH_STREAM_ENTER = "Enter-only waits for Return"
 SEARCH_STREAM_SINGLE = "A Single source plays one track"
 SEARCH_STREAM_ALBUM = "A fake's album shows its tracks"
 SEARCH_STREAM_LIST = "A fake's track row plays its section"
+SEARCH_STREAM_SOURCE = "A source's own radio, album and artist"
 SEARCH_STREAM_SECTIONS = ("Sections while streaming: each pass's CPU and waits < %.0f ms and wall < %.0f ms (S41)" % (
     SEARCH_FLOW_PASS_MS, SEARCH_FLOW_WALL_MS))
 
@@ -12383,6 +12397,27 @@ def search_stream_check_list(launch):
                         "tracks; %s ms" % (r.get("track_refs", "-"), r.get("resolve_ms", "-")), ("stream_list",))
 
 
+def search_stream_check_source(launch):
+    """The source steps, one line each, as wanted, with the probe's own word ok."""
+    found = {}
+    for r in search_records(launch, "search_stream_source"):
+        found.setdefault(r.get("step"), []).append(r)
+    problems = []
+    for step, wants in SEARCH_STREAM_SOURCE_WANTS.items():
+        lines = found.get(step, [])
+        if len(lines) != 1:
+            problems.append("%s: %d lines" % (step, len(lines)) if lines else "no %s step" % step)
+            continue
+        reasons = search_stream_reasons(lines[0], *wants) + search_stream_quiet(lines[0])
+        if not reasons and lines[0].get("ok") != "1":
+            reasons = ["the probe's word is not ok"]
+        if reasons:
+            problems.append("%s: %s" % (step, ", ".join(reasons)))
+    return (SEARCH_STREAM_SOURCE, not problems, "; ".join(problems) if problems else
+            "the radio in its own style, undone and redone with it, and again from the track menu; \"No radio for this track\" in "
+            "the strip; album and artist links to Fake A, to Local when it is signed out; a saved radio marked for TIDAL alone")
+
+
 def search_stream_check_sections(launch):
     """Each try's passes, its typing's and those after, by S41's rule (search_flow_pass_problems). Over it on its CPU, its
     waits or the median it is noted, not failed (D561): the product's cost with three more sources, for the user to weigh. A
@@ -12419,7 +12454,8 @@ def search_stream_checks(launch):
     return [search_stream_check_ran(launch, trial), search_stream_check_pages(launch), search_stream_check_frames(launch),
             search_stream_check_cancel(launch), search_stream_check_once(launch), search_stream_check_error(launch),
             search_stream_check_partial(launch), search_stream_check_enter(launch), search_stream_check_single(launch),
-            search_stream_check_album(launch), search_stream_check_list(launch), search_stream_check_sections(launch)]
+            search_stream_check_album(launch), search_stream_check_list(launch), search_stream_check_source(launch),
+            search_stream_check_sections(launch)]
 
 
 def search_stream_summary(launch, fail):
