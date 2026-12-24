@@ -263,7 +263,7 @@ std::optional<ArtStore::Header> ArtStore::header(const std::string &key) {
 }
 
 bool ArtStore::write(const std::string &key, const ArtEntry &entry) {
-    ShutdownGate::Entry place(m_gate);
+    const ShutdownGate::Entry place = m_gate.enter();
     if (!place) return false;
 
     prepareDirectory();
@@ -302,7 +302,7 @@ bool ArtStore::write(const std::string &key, const ArtEntry &entry) {
 }
 
 bool ArtStore::replace(const std::string &key, const ArtEntry &entry) {
-    ShutdownGate::Entry place(m_gate);
+    const ShutdownGate::Entry place = m_gate.enter();
     if (!place) return false;
     if (write(key, entry)) return true;
     // write has a place of its own, and a quit between the two is no refusal.
@@ -311,7 +311,7 @@ bool ArtStore::replace(const std::string &key, const ArtEntry &entry) {
 }
 
 void ArtStore::setNoArtSeen(const std::string &key, bool seen) {
-    ShutdownGate::Entry place(m_gate);
+    const ShutdownGate::Entry place = m_gate.enter();
     if (!place) return;
     const int fd = open(pathFor(key).c_str(), O_WRONLY | O_CLOEXEC);
     if (fd < 0) return;
@@ -325,7 +325,7 @@ void ArtStore::remove(const std::string &key) {
 }
 
 void ArtStore::sweep() {
-    ShutdownGate::Entry place(m_gate);
+    const ShutdownGate::Entry place = m_gate.enter();
     if (!place) return;
 
     // Bulk deletes are off this thread, as this thread's readers mustn't wait for them. A clear's trash stays
@@ -335,7 +335,7 @@ void ArtStore::sweep() {
     const std::string parent = parentOf(m_directory);
     const std::string trashPrefix = baseNameOf(m_directory) + kTrashInfix;
     dispatch_group_async(m_background, deletes, ^{
-        ShutdownGate::Entry deleting(*gate);
+        const ShutdownGate::Entry deleting = gate->enter();
         if (!deleting) return;
         DIR *directory = opendir(parent.c_str());
         if (!directory) return;
@@ -398,7 +398,7 @@ void ArtStore::sweep() {
 
     // A file written again or read while this runs goes all the same, which is one more miss, and a miss costs a fetch.
     dispatch_group_async(m_background, deletes, ^{
-        ShutdownGate::Entry deleting(*gate);
+        const ShutdownGate::Entry deleting = gate->enter();
         if (!deleting) return;
         for (const std::string &path : *oldest) {
             if (gate->isShuttingDown()) return;
@@ -408,7 +408,7 @@ void ArtStore::sweep() {
 }
 
 void ArtStore::clear() {
-    ShutdownGate::Entry place(m_gate);
+    const ShutdownGate::Entry place = m_gate.enter();
     if (!place) return;
 
     std::string trash;
@@ -426,7 +426,7 @@ void ArtStore::clear() {
     // 12k files take about 1.7 s, which this thread's readers mustn't wait for.
     ShutdownGate *gate = &m_gate;
     dispatch_group_async(m_background, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        ShutdownGate::Entry deleting(*gate);
+        const ShutdownGate::Entry deleting = gate->enter();
         if (deleting) removeTree(trash, *gate);
     });
 }

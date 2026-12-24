@@ -43,8 +43,8 @@ void testEntryCountsWhileOpen() {
     CHECK(!gate.isShuttingDown(), "a new gate is open");
     CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "no holders at first");
     {
-        Entry first(gate);
-        Entry second(gate);
+        Entry first = gate.enter();
+        Entry second = gate.enter();
         CHECK(bool(first), "first entry granted");
         CHECK(bool(second), "second entry granted");
         CHECK_EQ(gate.waitForDrain(milliseconds(0)), 2, "both counted");
@@ -58,7 +58,7 @@ void testClosedGateRefuses() {
     gate.beginShutdown();
     CHECK(gate.isShuttingDown(), "flag is on");
     {
-        Entry refused(gate);
+        Entry refused = gate.enter();
         CHECK(!refused, "entry refused");
         CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "a refused entry isn't counted");
     }
@@ -71,7 +71,7 @@ void testHolderFromBeforeShutdownStaysCounted() {
     g_context = "holder from before shutdown";
     ShutdownGate gate;
     {
-        Entry held(gate);
+        Entry held = gate.enter();
         gate.beginShutdown();
         CHECK(bool(held), "the entry stays valid");
         CHECK_EQ(gate.waitForDrain(milliseconds(0)), 1, "still counted");
@@ -82,8 +82,8 @@ void testHolderFromBeforeShutdownStaysCounted() {
 void testWaitWakesOnLastLeave() {
     g_context = "wait wakes on last leave";
     ShutdownGate gate;
-    auto first = std::make_unique<Entry>(gate);
-    auto second = std::make_unique<Entry>(gate);
+    auto first = std::make_unique<Entry>(gate.enter());
+    auto second = std::make_unique<Entry>(gate.enter());
     gate.beginShutdown();
     std::thread leaver([&] {
         std::this_thread::sleep_for(milliseconds(10));
@@ -101,7 +101,7 @@ void testWaitWakesOnLastLeave() {
 void testWaitWithNothingOutPaysNothing() {
     g_context = "wait with nothing out pays nothing";
     ShutdownGate gate;
-    { Entry finished(gate); }
+    { Entry finished = gate.enter(); }
     gate.beginShutdown();
     const auto start = Clock::now();
     CHECK_EQ(gate.waitForDrain(kLongWait), 0, "nobody to wait for");
@@ -112,7 +112,7 @@ void testWaitWithNothingOutPaysNothing() {
 void testWaitIsBounded() {
     g_context = "wait is bounded";
     ShutdownGate gate;
-    auto stuck = std::make_unique<Entry>(gate);
+    auto stuck = std::make_unique<Entry>(gate.enter());
     gate.beginShutdown();
     const auto start = Clock::now();
     CHECK_EQ(gate.waitForDrain(milliseconds(30)), 1, "reports the holder still in");
@@ -129,7 +129,7 @@ void testTimeoutNeedsAClosedGate() {
     g_context = "timeout needs a closed gate";
     ShutdownGate gate;
     {
-        Entry held(gate);
+        Entry held = gate.enter();
         CHECK_EQ(gate.waitForDrain(milliseconds(0)), 1, "a holder is left");
         CHECK(!gate.hasTimedOut(), "looking at an open gate isn't giving up on it");
     }
@@ -146,7 +146,7 @@ void testPauseWakesAtTheClose() {
     std::atomic<bool> closed{false};
     std::atomic<long long> slept{-1};
     std::thread worker([&] {
-        Entry place(gate);
+        Entry place = gate.enter();
         const auto start = Clock::now();
         closed = gate.pauseUnlessClosing(kLongWait);
         slept = elapsedMs(start);
@@ -190,7 +190,7 @@ void testNoWorkerInsideAfterDrain() {
         for (int i = 0; i < 8; i++) {
             workers.emplace_back([&] {
                 for (;;) {
-                    Entry entry(gate);
+                    Entry entry = gate.enter();
                     if (!entry) return;
                     inside.fetch_add(1);
                     started.fetch_add(1);
@@ -212,7 +212,7 @@ void testNoWorkerInsideAfterDrain() {
 struct Ticket {
     Entry entry;
     std::atomic<int> *released;
-    Ticket(ShutdownGate &gate, std::atomic<int> *counter) : entry(gate), released(counter) {}
+    Ticket(ShutdownGate &gate, std::atomic<int> *counter) : entry(gate.enter()), released(counter) {}
     ~Ticket() { released->fetch_add(1); }
 };
 
@@ -328,7 +328,7 @@ void testPlaceFromBeforeTheCloseCoversABlockedTask() {
     QueueState stateStorage;
     QueueState *state = &stateStorage;
     {
-        auto place = std::make_shared<Entry>(state->gate);
+        auto place = std::make_shared<Entry>(state->gate.enter());
         state->gate.beginShutdown();
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             (void)place;
