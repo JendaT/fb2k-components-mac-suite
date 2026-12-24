@@ -51,6 +51,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *packageURL;
 @property (nonatomic, copy) NSString *sumsURL;
 @property (nonatomic) uint64_t packageSize;
+// Set for the suite popover: checked instead of SHA256SUMS (GitHub's own
+// digest of the package, 64 lowercase hex), and the bundle's version must
+// then be exactly `version`
+@property (nonatomic, copy, nullable) NSString *sha256;
 @end
 
 // Progress on the main queue: what is happening, and how far (0..1, or
@@ -77,6 +81,10 @@ typedef void (^JLInstallProgress)(NSString *step, double fraction);
 // component's). `done` on the main queue; cancel stops it (done with nil, nil).
 - (void)lookUp:(void (^)(JLReleaseInfo *_Nullable release, NSString *_Nullable error))done;
 
+// The repository's whole release list (at most 300; `complete` is NO when
+// there are more). `done` on the main queue, with an error or not.
+- (void)listReleases:(void (^)(std::vector<jl_dep::Release> releases, BOOL complete, NSString *_Nullable error))done;
+
 // Download, verify and install `release`. `done` on the main queue with nil
 // on success; `cancelled` when cancel stopped it first (a cancel once the
 // bundle is moving into place no longer stops it). Holds the install lock
@@ -93,6 +101,8 @@ typedef void (^JLInstallProgress)(NSString *step, double fraction);
 // it aside and moving the new one in, removes the other set-aside bundles,
 // and removes work files an interrupted install left behind
 - (void)cleanUpAtLaunch;
+// The same for every suite component's set-aside bundles
++ (void)cleanUpSuiteAtLaunch:(NSString *)userComponents;
 
 + (std::vector<jl_dep::Release>)releasesFromJSON:(nullable NSData *)data;
 + (std::vector<std::string>)refNamesFromJSON:(nullable NSData *)data;

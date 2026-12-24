@@ -70,6 +70,13 @@ static const CGFloat JLPrefsLabelWidth = 120.0;
 static const CGFloat JLPrefsControlWidth = 200.0;
 
 //
+// The suite popover's download button, which every "?" brings along. Compiled
+// into each component from shared/jl_dependency/JLSuitePopover.mm; a component
+// without it does not link (docs/jl-dependency.md).
+//
+extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *container, NSButton *infoButton);
+
+//
 // "?" button at the right end of the title row; its action should call
 // JLShowComponentInfo. Pinned with constraints to the container's trailing
 // edge and the title's center, so it works on frame-based and Auto Layout pages.
@@ -88,6 +95,7 @@ static inline NSButton *JLAddPreferencesInfoButton(NSView *container, NSView *ti
         [button.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-JLPrefsLeftMargin],
         [button.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
     ]];
+    JLSuiteAddButton(container, button);
     return button;
 }
 
