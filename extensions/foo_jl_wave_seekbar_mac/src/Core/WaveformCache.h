@@ -7,13 +7,13 @@
 
 #pragma once
 
-#include "WaveformData.h"
+#include "CoreNames.h"
 #include "../fb2k_sdk.h"
 #include <sqlite3.h>
 #include <mutex>
 #include <string>
 
-class WaveformCache {
+class JL_HIDDEN WaveformCache {
 public:
     WaveformCache();
     ~WaveformCache();

@@ -6,7 +6,7 @@
 //
 
 #include "WaveformCache.h"
-#include "CachePolicy.h"
+#include "CoreNames.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <sys/stat.h>
 #include <algorithm>

@@ -10,7 +10,7 @@
 //
 
 #include "TestSupport.h"
-#include "../src/Core/MaskPaths.h"
+#include "../src/Core/CoreNames.h"
 #include "../src/UI/MaskSink.h"
 
 #include <cmath>

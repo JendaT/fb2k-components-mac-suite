@@ -14,7 +14,7 @@
 
 #include "SyntheticTrack.h"
 #include "TestSupport.h"
-#include "../src/Core/TrackAnalyzer.h"
+#include "../src/Core/CoreNames.h"
 
 #include <cstdlib>
 #include <fstream>

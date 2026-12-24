@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include "../Core/LoopEngine.h"
+#include "../Core/CoreNames.h"
 
 #include <cmath>
 #include <cstdint>
@@ -63,9 +63,9 @@ bool running();
 // track time, then `then` (optional) applies. With `playFrom` later than
 // `target` (a pre-roll) the DSP holds the audio from `target` as history
 // and starts playing at `playFrom` (see LoopArm). Returns the arm's id.
-uint64_t armSeek(double target, const waveseek::LoopAction *then, double playFrom = NAN);
+JL_HIDDEN uint64_t armSeek(double target, const waveseek::LoopAction *then, double playFrom = NAN);
 // A request; returns its id. The status says when it was turned down.
-uint64_t act(waveseek::LoopAction action);
+JL_HIDDEN uint64_t act(waveseek::LoopAction action);
 // The view's measurement for the DSP's seek `epoch` (see LoopEngine::sync)
 void sync(uint64_t epoch, double t0);
 Status status();

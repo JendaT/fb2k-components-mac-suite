@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "WaveformData.h"
+#include "CoreNames.h"
 #include "WaveformScanner.h"
 #include "WaveformCache.h"
 #include "../fb2k_sdk.h"
@@ -23,7 +23,7 @@ using ListenerId = uint64_t;
 static constexpr ListenerId InvalidListenerId = 0;
 
 // Waveform service singleton
-class WaveformService {
+class JL_HIDDEN WaveformService {
 public:
     WaveformService();
     ~WaveformService();

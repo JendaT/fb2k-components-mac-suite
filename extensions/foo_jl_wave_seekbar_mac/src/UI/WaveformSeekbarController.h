@@ -13,8 +13,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-struct WaveformData;
-
 @interface WaveformSeekbarController : NSViewController <WaveformSeekbarViewDelegate>
 
 @property (nonatomic, readonly) WaveformSeekbarView *waveformView;

@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "WaveformData.h"
+#include "CoreNames.h"
 #include "../fb2k_sdk.h"
 #include <functional>
 #include <memory>
@@ -27,7 +27,7 @@ using WaveformScanCallback = std::function<void(std::optional<WaveformData>,
                                                 std::shared_ptr<const WaveformDetail> detail, const char* error)>;
 
 // Scanner for extracting waveform data from audio files
-class WaveformScanner {
+class JL_HIDDEN WaveformScanner {
 public:
     WaveformScanner();
     ~WaveformScanner();

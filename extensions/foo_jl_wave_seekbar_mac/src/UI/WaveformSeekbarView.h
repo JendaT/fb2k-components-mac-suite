@@ -8,13 +8,20 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+#ifdef __cplusplus
+#include "common/Base.h"
+#endif
 
 NS_ASSUME_NONNULL_BEGIN
 
 // Forward declaration for C++ struct
 #ifdef __cplusplus
+JL_COMPONENT_BEGIN(wave_seekbar)
 struct WaveformData;
 struct WaveformDetail;
+JL_COMPONENT_END
+using jl::wave_seekbar::WaveformData;
+using jl::wave_seekbar::WaveformDetail;
 namespace waveseek { struct PhraseGrid; }
 namespace waveseek_host { struct SlotPresentation; }
 #else

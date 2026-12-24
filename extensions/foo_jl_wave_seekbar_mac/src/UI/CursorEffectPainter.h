@@ -12,7 +12,7 @@
 #pragma once
 
 #include <CoreGraphics/CoreGraphics.h>
-#include "../Core/CursorFx.h"
+#include "../Core/CoreNames.h"
 #include <array>
 #include <functional>
 #include <vector>
@@ -42,7 +42,7 @@ struct SparkGeometry {
     std::function<void(CGFloat x, int lane, CGFloat& top, CGFloat& bottom)> edges;
 };
 
-class Painter {
+class JL_HIDDEN Painter {
 public:
     // Colours are in `space` (the view's theme space), the crack tiles too;
     // the fire is sRGB

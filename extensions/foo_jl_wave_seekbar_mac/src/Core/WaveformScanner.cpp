@@ -6,7 +6,7 @@
 //
 
 #include "WaveformScanner.h"
-#include "TrackAnalyzer.h"
+#include "CoreNames.h"
 #include <chrono>
 #include <dispatch/dispatch.h>
 #include <algorithm>
