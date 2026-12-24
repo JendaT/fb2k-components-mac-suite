@@ -2,11 +2,13 @@
 #include "effects_dsp/EchoProcessor.h"
 #include "effects_dsp/IIRFilterProcessor.h"
 #include "effects_dsp/TremoloProcessor.h"
+#include "effects_dsp/WahWahProcessor.h"
 
 JL_COMPONENT_BEGIN(effects_dsp)
 
 template class EffectDsp<EchoProcessor>;
 template class EffectDsp<TremoloProcessor>;
 template class EffectDsp<IIRFilterProcessor>;
+template class EffectDsp<WahWahProcessor>;
 
 JL_COMPONENT_END

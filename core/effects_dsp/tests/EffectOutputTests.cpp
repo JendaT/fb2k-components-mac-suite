@@ -4,6 +4,7 @@
 #include "effects_dsp/EchoProcessor.h"
 #include "effects_dsp/IIRFilterProcessor.h"
 #include "effects_dsp/TremoloProcessor.h"
+#include "effects_dsp/WahWahProcessor.h"
 #include "effects_dsp/PresetCodec.h"
 
 using namespace jl::effects_dsp;
@@ -82,3 +83,4 @@ TEST(input) {
 TEST(echo) { compare<InPlace<EchoProcessor>>("echo", 1e-12); }
 TEST(tremolo) { compare<InPlace<TremoloProcessor>>("tremolo", 1e-7); }
 TEST(iir_filter) { compare<InPlace<IIRFilterProcessor>>("iir_filter", 1e-6); }
+TEST(wahwah) { compare<InPlace<WahWahProcessor>>("wahwah", 1e-6); }
