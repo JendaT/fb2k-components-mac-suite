@@ -11,7 +11,8 @@ using namespace jl;
 // Each test runs on RealFft and on PortableRealFft. On the Mac the first is vDSP, elsewhere both are the same code.
 namespace {
 constexpr double kPi = std::numbers::pi;
-// How far two transforms may differ: in any bin against the RMS of all, and against the loudest.
+// How far two transforms may differ: in any bin against the RMS of all, and against the loudest. The loudest bin of a tone
+// is sqrt(size / 2) times the RMS, so in long transforms its rounding to float alone exceeds the first limit.
 template <class T> constexpr double kTolerance = std::is_same_v<T, float> ? 1e-5 : 1e-12;
 template <class T> constexpr double kPeakTolerance = std::is_same_v<T, float> ? 1e-6 : 1e-14;
 
@@ -43,6 +44,12 @@ template <class T> std::vector<T> music(int size) {
         const double t = 2.0 * kPi * n / size;
         out[n] = static_cast<T>(0.7 * std::sin(3 * t) + 0.2 * std::cos(size / 5.3 * t) + 1e-3 * std::sin(size / 3 * t) + 0.01);
     }
+    return out;
+}
+// A full-scale sine with `cycles` periods; a whole number puts it on a bin.
+template <class T> std::vector<T> tone(int size, double cycles) {
+    std::vector<T> out(static_cast<std::size_t>(size));
+    for (int n = 0; n < size; ++n) out[n] = static_cast<T>(std::sin(2.0 * kPi * std::fmod(cycles * n, size) / size));
     return out;
 }
 
@@ -166,17 +173,25 @@ template <class T> void checkAgreement() {
         RealFft<T> system(log2);
         PortableRealFft<T> own(log2);
         const int size = 1 << log2;
-        for (const std::vector<T>& in : {noise<T>(size, 3), noise<T>(size, 4), music<T>(size)}) {
+        const auto compare = [&](const std::vector<T>& in, bool againstRms) {
             const Bins<T> a = forward<T>(system, in), b = forward<T>(own, in);
             const double error = peakError(b, a);
             CHECK_NEAR(error, 0, kPeakTolerance<T>);
-            // In longer transforms a pure tone is so far above the RMS that rounding it to float alone exceeds this.
-            if (log2 <= 16) CHECK_NEAR(relativeError(b, a), 0, kTolerance<T>);
+            if (againstRms) CHECK_NEAR(relativeError(b, a), 0, kTolerance<T>);
             const std::vector<T> backA = inverse<T>(system, a), backB = inverse<T>(own, a);
             const double back = largestDifference(backB, backA) / rms(backA);
             CHECK_NEAR(back, 0, kTolerance<T>);
             worst = std::max(worst, error);
             worstBack = std::max(worstBack, back);
+        };
+        compare(noise<T>(size, 3), true);
+        compare(noise<T>(size, 4), true);
+        const bool isShort = log2 <= 13;
+        compare(music<T>(size), isShort);
+        for (int bin : {1, size / 16 + 1, size / 7, size / 4, size / 3, size / 2 - 1}) {
+            if (bin < 1) continue;
+            compare(tone<T>(size, bin), isShort);
+            compare(tone<T>(size, bin + 0.37), isShort);
         }
     }
     std::printf("RealFft and PortableRealFft, %s: forward within %.2g of the loudest bin, inverse within %.2g of the RMS\n",

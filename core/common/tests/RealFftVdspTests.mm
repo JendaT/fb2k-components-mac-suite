@@ -3,9 +3,24 @@
 #include <Accelerate/Accelerate.h>
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
+#include <new>
 #include <random>
 
 using namespace jl;
+
+// Ordinary allocations in this program never start on a multiple of 64 bytes. With malloc's own addresses, RealFft
+// without its aligned buffers would fail only on some runs.
+constexpr std::size_t kShift = 16;
+void* operator new(std::size_t size) {
+    void* p = nullptr;
+    if (posix_memalign(&p, 64, size + kShift)) throw std::bad_alloc();
+    return static_cast<char*>(p) + kShift;
+}
+void operator delete(void* p) noexcept {
+    if (p) std::free(static_cast<char*>(p) - kShift);
+}
+void operator delete(void* p, std::size_t) noexcept { operator delete(p); }
 
 // Direct vDSP calls and RealFft have to give the same bits, or a component's output changes when it moves to RealFft.
 // The direct ones get buffers on a multiple of 64 bytes: elsewhere vDSP itself gives other last bits.
@@ -73,5 +88,9 @@ template <class T> void compare() {
 }
 }
 
+TEST(ordinaryAllocationsAreUnaligned) {
+    const std::vector<float> v(256);
+    CHECK_EQ(reinterpret_cast<std::uintptr_t>(v.data()) % 64, kShift);
+}
 TEST(floatMatchesDirectCalls) { compare<float>(); }
 TEST(doubleMatchesDirectCalls) { compare<double>(); }
