@@ -274,6 +274,14 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -framework Foundation -framework Security \
     -o "$TEST_BUILD_DIR/search_service_tests"
 
+echo "==> Compiling unit tests (AlbumArtistStore)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/AlbumArtistStoreTests.mm" \
+    "$PROJECT_DIR/src/Services/TidalAlbumArtistStore.mm" \
+    "${API_CLIENT_SOURCES[@]}" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/album_artist_store_tests"
+
 # C++20 for shared/jl_source_contract.h; the later -std wins.
 echo "==> Compiling unit tests (SourceEngine)..."
 clang++ "${OBJCXX_FLAGS[@]}" -std=c++20 \
@@ -317,4 +325,5 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/source_mapping_tests"
 "$TEST_BUILD_DIR/related_tests"
 "$TEST_BUILD_DIR/search_service_tests"
+"$TEST_BUILD_DIR/album_artist_store_tests"
 "$TEST_BUILD_DIR/source_engine_tests"

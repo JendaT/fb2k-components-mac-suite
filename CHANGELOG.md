@@ -999,6 +999,7 @@ Display P3 colors contributed by @Scannou (#55).
 - **SimPlaylist search**: TIDAL is a source in SimPlaylist's search: counts, tracks, albums and artists as you type; Return shows up to 300 tracks. Needs SimPlaylist 2.1.
 - **Track radio**: Up to 100 tracks like a TIDAL track, for SimPlaylist 2.1.
 - **Artist and album of a track**: SimPlaylist 2.1 can open a TIDAL track's artist or album on TIDAL.
+- **Album artist**: Reload Info fills ALBUM ARTIST on TIDAL tracks; tracks already seen need it to show the album artist.
 
 #### Changed
 - **Device-code sign-in**: Labelled AAC only; an existing session keeps working until you switch.
