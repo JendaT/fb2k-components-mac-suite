@@ -1,0 +1,674 @@
+# Links: URLUtils, DownloadLink, BrowserLogic
+# parseUrl url: type, id, pinned quality
+parseUrl	tidal://track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	tidal://album/123456	=	album\u{1F}123456\u{1F}
+parseUrl	tidal://playlist/0a1b2c3d-1111-2222-3333-444455556666	=	playlist\u{1F}0a1b2c3d-1111-2222-3333-444455556666\u{1F}
+parseUrl	tidal://artist/77	=	artist\u{1F}77\u{1F}
+parseUrl	TIDAL://track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	Tidal://Track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	tidal://TRACK/123456	=	track\u{1F}123456\u{1F}
+parseUrl	tidal://track/123456/	=	track\u{1F}123456\u{1F}
+parseUrl	tidal://track//123456	=	\N
+parseUrl	tidal://track/123456/7	=	\N
+parseUrl	tidal://track/	=	\N
+parseUrl	tidal://track	=	\N
+parseUrl	tidal://mix/123	=	\N
+parseUrl	tidal:///track/123	=	\N
+parseUrl	tidal:track/123	=	\N
+parseUrl	tidal://track/12a	=	\N
+parseUrl	tidal://track/-12	=	\N
+parseUrl	tidal://playlist/xyz	=	\N
+parseUrl	tidal://playlist/ABCDEF-12	=	playlist\u{1F}ABCDEF-12\u{1F}
+parseUrl	tidal://track/123?q=LOW	=	track\u{1F}123\u{1F}LOW
+parseUrl	tidal://track/123?q=HIGH	=	track\u{1F}123\u{1F}HIGH
+parseUrl	tidal://track/123?q=LOSSLESS	=	track\u{1F}123\u{1F}LOSSLESS
+parseUrl	tidal://track/123?q=HI_RES	=	track\u{1F}123\u{1F}HI_RES
+parseUrl	tidal://track/123?q=HI_RES_LOSSLESS	=	track\u{1F}123\u{1F}HI_RES_LOSSLESS
+parseUrl	tidal://track/123?q=lossless	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123?q=	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123?q	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123?	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123?Q=LOW	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123?q=BAD&q=LOW	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123?q=LOW&q=HIGH	=	track\u{1F}123\u{1F}LOW
+parseUrl	tidal://track/123?x=1&q=HIGH	=	track\u{1F}123\u{1F}HIGH
+parseUrl	tidal://track/123?q=LOW#part	=	track\u{1F}123\u{1F}LOW
+parseUrl	tidal://track/123#part	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123#?q=LOW	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123?q=%4COW	=	track\u{1F}123\u{1F}LOW
+parseUrl	tidal://track/123?%71=LOW	=	track\u{1F}123\u{1F}LOW
+parseUrl	tidal://track/123?q=LOW+	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123?q=LOW%20	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123?q=LOW%zz	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123?q=LOW&&x	=	track\u{1F}123\u{1F}LOW
+parseUrl	tidal://track/123?x=a;q=LOW	=	track\u{1F}123\u{1F}
+parseUrl	tidal://album/5?q=HIGH	=	album\u{1F}5\u{1F}HIGH
+parseUrl	tidal://user:pass@track/123	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track:80/123	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/%31%32%33	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/1%2F..%2Fusers	=	\N
+parseUrl	tidal://track/123%2F	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/123%00abc	=	track\u{1F}123\u{1F}
+parseUrl	tidal://track/%FF	=	\N
+parseUrl	tidal://track/%C3%A9	=	\N
+parseUrl	tidal://track/%zz	=	\N
+parseUrl	tidal://track/1%2	=	\N
+parseUrl	tidal://track/12 3	=	\N
+parseUrl	tidal://track/123 	=	\N
+parseUrl	 tidal://track/123	=	\N
+parseUrl	tidal://track/123;v=1	=	\N
+parseUrl	tidal://track/./123	=	\N
+parseUrl	tidal://track/a/../123	=	\N
+parseUrl	tidal://%74rack/123	=	track\u{1F}123\u{1F}
+parseUrl	https://tidal.com/browse/track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	https://tidal.com/track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	https://tidal.com/TRACK/123456	=	track\u{1F}123456\u{1F}
+parseUrl	https://tidal.com/browse/album/123456	=	album\u{1F}123456\u{1F}
+parseUrl	https://tidal.com/browse/playlist/0a1b2c3d-1111-2222-3333-444455556666	=	playlist\u{1F}0a1b2c3d-1111-2222-3333-444455556666\u{1F}
+parseUrl	https://tidal.com/browse/artist/77	=	artist\u{1F}77\u{1F}
+parseUrl	https://tidal.com/browse/mix/abc	=	\N
+parseUrl	https://tidal.com/browse/video/9	=	\N
+parseUrl	https://tidal.com/browse/track/	=	\N
+parseUrl	https://tidal.com/browse/track	=	\N
+parseUrl	https://tidal.com/browse/track/123/	=	track\u{1F}123\u{1F}
+parseUrl	https://tidal.com/browse/track/123?u	=	track\u{1F}123\u{1F}
+parseUrl	https://tidal.com/browse/track/123?q=LOW	=	track\u{1F}123\u{1F}
+parseUrl	https://tidal.com/browse/track/12x	=	\N
+parseUrl	https://tidal.com/browse/track/123%20	=	\N
+parseUrl	https://tidal.com/browse/track/1%2F2	=	track\u{1F}1\u{1F}
+parseUrl	https://tidal.com	=	\N
+parseUrl	https://tidal.com/	=	\N
+parseUrl	https://tidal.com/album/11/track/22	=	album\u{1F}11\u{1F}
+parseUrl	https://listen.tidal.com/album/11/track/22	=	album\u{1F}11\u{1F}
+parseUrl	https://listen.tidal.com/album/11/track/2x	=	album\u{1F}11\u{1F}
+parseUrl	https://listen.tidal.com/album/11/video/22	=	album\u{1F}11\u{1F}
+parseUrl	https://listen.tidal.com/album/11/track/	=	album\u{1F}11\u{1F}
+parseUrl	https://listen.tidal.com/album/11/TRACK/22?u	=	album\u{1F}11\u{1F}
+parseUrl	https://listen.tidal.com/x/album/11/track/22/more	=	album\u{1F}11\u{1F}
+parseUrl	https://listen.tidal.com/track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	https://www.tidal.com/track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	https://WWW.Tidal.COM/track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	HTTPS://tidal.com/track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	http://tidal.com/track/123456	=	\N
+parseUrl	https://audio.tidal.com/track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	https://nottidal.com/track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	https://tidal.com.example.org/track/123456	=	\N
+parseUrl	https://example.org/tidal.com/track/123456	=	\N
+parseUrl	https://tidal.com:443/track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	https://user:pw@tidal.com/track/123456	=	track\u{1F}123456\u{1F}
+parseUrl	https://tidal.com/track/12 3	=	\N
+parseUrl	https://tidal.com./track/123	=	\N
+parseUrl	https://tidal.com//track//123	=	\N
+parseUrl	https://tidal.com/track/track/5	=	\N
+parseUrl	https:/tidal.com/track/5	=	\N
+parseUrl	https://	=	\N
+parseUrl	https	=	\N
+parseUrl	tidal:	=	\N
+parseUrl	tidal://	=	\N
+parseUrl	file:///Volumes/Music/Example Artist/01 - Song.flac	=	\N
+parseUrl	/Volumes/Music/Example Artist/01 - Song.flac	=	\N
+parseUrl	just some words	=	\N
+parseUrl	example: tidal	=	\N
+parseUrl		=	\N
+parseUrl	  https://tidal.com/track/9\u{A}	=	\N
+parseUrl	\u{A0}tidal://track/9\u{2028}	=	\N
+parseUrl	\u{FEFF}tidal://track/9	=	track\u{1F}9\u{1F}
+parseUrl	\u{200B}tidal://track/9	=	\N
+parseUrl	tidal://track/\u{661}\u{662}	=	\N
+parseUrl	https://tidal.com/track/\u{FF11}	=	\N
+parseUrl	https://t\u{EF}dal.com/track/1	=	\N
+parseUrl	tidal://tr\u{E1}ck/1	=	\N
+parseUrl	https://tidal.com/tr\u{C4}ck/1	=	\N
+parseUrl	tidal://track/12\u{301}3	=	\N
+parseUrl	tidal://track/123\u{9}	=	\N
+parseUrl	tidal://track/123\u{A}	=	\N
+parseUrl	tidal://track/1\\2	=	\N
+parseUrl	tidal://track/[1]	=	\N
+parseUrl	tidal://track/123?q=LOW|	=	track\u{1F}123\u{1F}
+parseUrl	t\u{131}dal://track/1	=	\N
+parseUrl	tidal\u{301}://track/1	=	\N
+# isTidalUrl, isPlayable
+isTidalUrl	tidal://track/123456	=	yes
+isTidalUrl	tidal://album/123456	=	yes
+isTidalUrl	tidal://playlist/0a1b2c3d-1111-2222-3333-444455556666	=	yes
+isTidalUrl	tidal://artist/77	=	yes
+isTidalUrl	TIDAL://track/123456	=	no
+isTidalUrl	Tidal://Track/123456	=	no
+isTidalUrl	tidal://TRACK/123456	=	yes
+isTidalUrl	tidal://track/123456/	=	yes
+isTidalUrl	tidal://track//123456	=	yes
+isTidalUrl	tidal://track/123456/7	=	yes
+isTidalUrl	tidal://track/	=	yes
+isTidalUrl	tidal://track	=	yes
+isTidalUrl	tidal://mix/123	=	yes
+isTidalUrl	tidal:///track/123	=	yes
+isTidalUrl	tidal:track/123	=	no
+isTidalUrl	tidal://track/12a	=	yes
+isTidalUrl	tidal://track/-12	=	yes
+isTidalUrl	tidal://playlist/xyz	=	yes
+isTidalUrl	tidal://playlist/ABCDEF-12	=	yes
+isTidalUrl	tidal://track/123?q=LOW	=	yes
+isTidalUrl	tidal://track/123?q=HIGH	=	yes
+isTidalUrl	tidal://track/123?q=LOSSLESS	=	yes
+isTidalUrl	tidal://track/123?q=HI_RES	=	yes
+isTidalUrl	tidal://track/123?q=HI_RES_LOSSLESS	=	yes
+isTidalUrl	tidal://track/123?q=lossless	=	yes
+isTidalUrl	tidal://track/123?q=	=	yes
+isTidalUrl	tidal://track/123?q	=	yes
+isTidalUrl	tidal://track/123?	=	yes
+isTidalUrl	tidal://track/123?Q=LOW	=	yes
+isTidalUrl	tidal://track/123?q=BAD&q=LOW	=	yes
+isTidalUrl	tidal://track/123?q=LOW&q=HIGH	=	yes
+isTidalUrl	tidal://track/123?x=1&q=HIGH	=	yes
+isTidalUrl	tidal://track/123?q=LOW#part	=	yes
+isTidalUrl	tidal://track/123#part	=	yes
+isTidalUrl	tidal://track/123#?q=LOW	=	yes
+isTidalUrl	tidal://track/123?q=%4COW	=	yes
+isTidalUrl	tidal://track/123?%71=LOW	=	yes
+isTidalUrl	tidal://track/123?q=LOW+	=	yes
+isTidalUrl	tidal://track/123?q=LOW%20	=	yes
+isTidalUrl	tidal://track/123?q=LOW%zz	=	yes
+isTidalUrl	tidal://track/123?q=LOW&&x	=	yes
+isTidalUrl	tidal://track/123?x=a;q=LOW	=	yes
+isTidalUrl	tidal://album/5?q=HIGH	=	yes
+isTidalUrl	tidal://user:pass@track/123	=	yes
+isTidalUrl	tidal://track:80/123	=	yes
+isTidalUrl	tidal://track/%31%32%33	=	yes
+isTidalUrl	tidal://track/1%2F..%2Fusers	=	yes
+isTidalUrl	tidal://track/123%2F	=	yes
+isTidalUrl	tidal://track/123%00abc	=	yes
+isTidalUrl	tidal://track/%FF	=	yes
+isTidalUrl	tidal://track/%C3%A9	=	yes
+isTidalUrl	tidal://track/%zz	=	yes
+isTidalUrl	tidal://track/1%2	=	yes
+isTidalUrl	tidal://track/12 3	=	yes
+isTidalUrl	tidal://track/123 	=	yes
+isTidalUrl	 tidal://track/123	=	no
+isTidalUrl	tidal://track/123;v=1	=	yes
+isTidalUrl	tidal://track/./123	=	yes
+isTidalUrl	tidal://track/a/../123	=	yes
+isTidalUrl	tidal://%74rack/123	=	yes
+isTidalUrl	https://tidal.com/browse/track/123456	=	yes
+isTidalUrl	https://tidal.com/track/123456	=	yes
+isTidalUrl	https://tidal.com/TRACK/123456	=	yes
+isTidalUrl	https://tidal.com/browse/album/123456	=	yes
+isTidalUrl	https://tidal.com/browse/playlist/0a1b2c3d-1111-2222-3333-444455556666	=	yes
+isTidalUrl	https://tidal.com/browse/artist/77	=	yes
+isTidalUrl	https://tidal.com/browse/mix/abc	=	yes
+isTidalUrl	https://tidal.com/browse/video/9	=	yes
+isTidalUrl	https://tidal.com/browse/track/	=	yes
+isTidalUrl	https://tidal.com/browse/track	=	yes
+isTidalUrl	https://tidal.com/browse/track/123/	=	yes
+isTidalUrl	https://tidal.com/browse/track/123?u	=	yes
+isTidalUrl	https://tidal.com/browse/track/123?q=LOW	=	yes
+isTidalUrl	https://tidal.com/browse/track/12x	=	yes
+isTidalUrl	https://tidal.com/browse/track/123%20	=	yes
+isTidalUrl	https://tidal.com/browse/track/1%2F2	=	yes
+isTidalUrl	https://tidal.com	=	yes
+isTidalUrl	https://tidal.com/	=	yes
+isTidalUrl	https://tidal.com/album/11/track/22	=	yes
+isTidalUrl	https://listen.tidal.com/album/11/track/22	=	yes
+isTidalUrl	https://listen.tidal.com/album/11/track/2x	=	yes
+isTidalUrl	https://listen.tidal.com/album/11/video/22	=	yes
+isTidalUrl	https://listen.tidal.com/album/11/track/	=	yes
+isTidalUrl	https://listen.tidal.com/album/11/TRACK/22?u	=	yes
+isTidalUrl	https://listen.tidal.com/x/album/11/track/22/more	=	yes
+isTidalUrl	https://listen.tidal.com/track/123456	=	yes
+isTidalUrl	https://www.tidal.com/track/123456	=	yes
+isTidalUrl	https://WWW.Tidal.COM/track/123456	=	yes
+isTidalUrl	HTTPS://tidal.com/track/123456	=	no
+isTidalUrl	http://tidal.com/track/123456	=	no
+isTidalUrl	https://audio.tidal.com/track/123456	=	no
+isTidalUrl	https://nottidal.com/track/123456	=	no
+isTidalUrl	https://tidal.com.example.org/track/123456	=	no
+isTidalUrl	https://example.org/tidal.com/track/123456	=	no
+isTidalUrl	https://tidal.com:443/track/123456	=	yes
+isTidalUrl	https://user:pw@tidal.com/track/123456	=	yes
+isTidalUrl	https://tidal.com/track/12 3	=	yes
+isTidalUrl	https://tidal.com./track/123	=	no
+isTidalUrl	https://tidal.com//track//123	=	yes
+isTidalUrl	https://tidal.com/track/track/5	=	yes
+isTidalUrl	https:/tidal.com/track/5	=	no
+isTidalUrl	https://	=	no
+isTidalUrl	https	=	no
+isTidalUrl	tidal:	=	no
+isTidalUrl	tidal://	=	yes
+isTidalUrl	file:///Volumes/Music/Example Artist/01 - Song.flac	=	no
+isTidalUrl	/Volumes/Music/Example Artist/01 - Song.flac	=	no
+isTidalUrl	just some words	=	no
+isTidalUrl	example: tidal	=	no
+isTidalUrl		=	no
+isTidalUrl	  https://tidal.com/track/9\u{A}	=	no
+isTidalUrl	\u{A0}tidal://track/9\u{2028}	=	no
+isTidalUrl	\u{FEFF}tidal://track/9	=	no
+isTidalUrl	\u{200B}tidal://track/9	=	no
+isTidalUrl	tidal://track/\u{661}\u{662}	=	yes
+isTidalUrl	https://tidal.com/track/\u{FF11}	=	yes
+isTidalUrl	https://t\u{EF}dal.com/track/1	=	no
+isTidalUrl	tidal://tr\u{E1}ck/1	=	yes
+isTidalUrl	https://tidal.com/tr\u{C4}ck/1	=	yes
+isTidalUrl	tidal://track/12\u{301}3	=	yes
+isTidalUrl	tidal://track/123\u{9}	=	yes
+isTidalUrl	tidal://track/123\u{A}	=	yes
+isTidalUrl	tidal://track/1\\2	=	yes
+isTidalUrl	tidal://track/[1]	=	yes
+isTidalUrl	tidal://track/123?q=LOW|	=	yes
+isTidalUrl	t\u{131}dal://track/1	=	no
+isTidalUrl	tidal\u{301}://track/1	=	no
+isPlayable	tidal://track/123456	=	yes
+isPlayable	tidal://album/123456	=	no
+isPlayable	tidal://playlist/0a1b2c3d-1111-2222-3333-444455556666	=	no
+isPlayable	tidal://artist/77	=	no
+isPlayable	TIDAL://track/123456	=	no
+isPlayable	Tidal://Track/123456	=	no
+isPlayable	tidal://TRACK/123456	=	yes
+isPlayable	tidal://track/123456/	=	yes
+isPlayable	tidal://track//123456	=	no
+isPlayable	tidal://track/123456/7	=	no
+isPlayable	tidal://track/	=	no
+isPlayable	tidal://track	=	no
+isPlayable	tidal://mix/123	=	no
+isPlayable	tidal:///track/123	=	no
+isPlayable	tidal:track/123	=	no
+isPlayable	tidal://track/12a	=	no
+isPlayable	tidal://track/-12	=	no
+isPlayable	tidal://playlist/xyz	=	no
+isPlayable	tidal://playlist/ABCDEF-12	=	no
+isPlayable	tidal://track/123?q=LOW	=	yes
+isPlayable	tidal://track/123?q=HIGH	=	yes
+isPlayable	tidal://track/123?q=LOSSLESS	=	yes
+isPlayable	tidal://track/123?q=HI_RES	=	yes
+isPlayable	tidal://track/123?q=HI_RES_LOSSLESS	=	yes
+isPlayable	tidal://track/123?q=lossless	=	yes
+isPlayable	tidal://track/123?q=	=	yes
+isPlayable	tidal://track/123?q	=	yes
+isPlayable	tidal://track/123?	=	yes
+isPlayable	tidal://track/123?Q=LOW	=	yes
+isPlayable	tidal://track/123?q=BAD&q=LOW	=	yes
+isPlayable	tidal://track/123?q=LOW&q=HIGH	=	yes
+isPlayable	tidal://track/123?x=1&q=HIGH	=	yes
+isPlayable	tidal://track/123?q=LOW#part	=	yes
+isPlayable	tidal://track/123#part	=	yes
+isPlayable	tidal://track/123#?q=LOW	=	yes
+isPlayable	tidal://track/123?q=%4COW	=	yes
+isPlayable	tidal://track/123?%71=LOW	=	yes
+isPlayable	tidal://track/123?q=LOW+	=	yes
+isPlayable	tidal://track/123?q=LOW%20	=	yes
+isPlayable	tidal://track/123?q=LOW%zz	=	yes
+isPlayable	tidal://track/123?q=LOW&&x	=	yes
+isPlayable	tidal://track/123?x=a;q=LOW	=	yes
+isPlayable	tidal://album/5?q=HIGH	=	no
+isPlayable	tidal://user:pass@track/123	=	yes
+isPlayable	tidal://track:80/123	=	yes
+isPlayable	tidal://track/%31%32%33	=	yes
+isPlayable	tidal://track/1%2F..%2Fusers	=	no
+isPlayable	tidal://track/123%2F	=	yes
+isPlayable	tidal://track/123%00abc	=	yes
+isPlayable	tidal://track/%FF	=	no
+isPlayable	tidal://track/%C3%A9	=	no
+isPlayable	tidal://track/%zz	=	no
+isPlayable	tidal://track/1%2	=	no
+isPlayable	tidal://track/12 3	=	no
+isPlayable	tidal://track/123 	=	no
+isPlayable	 tidal://track/123	=	no
+isPlayable	tidal://track/123;v=1	=	no
+isPlayable	tidal://track/./123	=	no
+isPlayable	tidal://track/a/../123	=	no
+isPlayable	tidal://%74rack/123	=	yes
+isPlayable	https://tidal.com/browse/track/123456	=	yes
+isPlayable	https://tidal.com/track/123456	=	yes
+isPlayable	https://tidal.com/TRACK/123456	=	yes
+isPlayable	https://tidal.com/browse/album/123456	=	no
+isPlayable	https://tidal.com/browse/playlist/0a1b2c3d-1111-2222-3333-444455556666	=	no
+isPlayable	https://tidal.com/browse/artist/77	=	no
+isPlayable	https://tidal.com/browse/mix/abc	=	no
+isPlayable	https://tidal.com/browse/video/9	=	no
+isPlayable	https://tidal.com/browse/track/	=	no
+isPlayable	https://tidal.com/browse/track	=	no
+isPlayable	https://tidal.com/browse/track/123/	=	yes
+isPlayable	https://tidal.com/browse/track/123?u	=	yes
+isPlayable	https://tidal.com/browse/track/123?q=LOW	=	yes
+isPlayable	https://tidal.com/browse/track/12x	=	no
+isPlayable	https://tidal.com/browse/track/123%20	=	no
+isPlayable	https://tidal.com/browse/track/1%2F2	=	yes
+isPlayable	https://tidal.com	=	no
+isPlayable	https://tidal.com/	=	no
+isPlayable	https://tidal.com/album/11/track/22	=	no
+isPlayable	https://listen.tidal.com/album/11/track/22	=	no
+isPlayable	https://listen.tidal.com/album/11/track/2x	=	no
+isPlayable	https://listen.tidal.com/album/11/video/22	=	no
+isPlayable	https://listen.tidal.com/album/11/track/	=	no
+isPlayable	https://listen.tidal.com/album/11/TRACK/22?u	=	no
+isPlayable	https://listen.tidal.com/x/album/11/track/22/more	=	no
+isPlayable	https://listen.tidal.com/track/123456	=	yes
+isPlayable	https://www.tidal.com/track/123456	=	yes
+isPlayable	https://WWW.Tidal.COM/track/123456	=	yes
+isPlayable	HTTPS://tidal.com/track/123456	=	no
+isPlayable	http://tidal.com/track/123456	=	no
+isPlayable	https://audio.tidal.com/track/123456	=	no
+isPlayable	https://nottidal.com/track/123456	=	no
+isPlayable	https://tidal.com.example.org/track/123456	=	no
+isPlayable	https://example.org/tidal.com/track/123456	=	no
+isPlayable	https://tidal.com:443/track/123456	=	yes
+isPlayable	https://user:pw@tidal.com/track/123456	=	yes
+isPlayable	https://tidal.com/track/12 3	=	no
+isPlayable	https://tidal.com./track/123	=	no
+isPlayable	https://tidal.com//track//123	=	no
+isPlayable	https://tidal.com/track/track/5	=	no
+isPlayable	https:/tidal.com/track/5	=	no
+isPlayable	https://	=	no
+isPlayable	https	=	no
+isPlayable	tidal:	=	no
+isPlayable	tidal://	=	no
+isPlayable	file:///Volumes/Music/Example Artist/01 - Song.flac	=	no
+isPlayable	/Volumes/Music/Example Artist/01 - Song.flac	=	no
+isPlayable	just some words	=	no
+isPlayable	example: tidal	=	no
+isPlayable		=	no
+isPlayable	  https://tidal.com/track/9\u{A}	=	no
+isPlayable	\u{A0}tidal://track/9\u{2028}	=	no
+isPlayable	\u{FEFF}tidal://track/9	=	no
+isPlayable	\u{200B}tidal://track/9	=	no
+isPlayable	tidal://track/\u{661}\u{662}	=	no
+isPlayable	https://tidal.com/track/\u{FF11}	=	no
+isPlayable	https://t\u{EF}dal.com/track/1	=	no
+isPlayable	tidal://tr\u{E1}ck/1	=	no
+isPlayable	https://tidal.com/tr\u{C4}ck/1	=	no
+isPlayable	tidal://track/12\u{301}3	=	no
+isPlayable	tidal://track/123\u{9}	=	no
+isPlayable	tidal://track/123\u{A}	=	no
+isPlayable	tidal://track/1\\2	=	no
+isPlayable	tidal://track/[1]	=	no
+isPlayable	tidal://track/123?q=LOW|	=	yes
+isPlayable	t\u{131}dal://track/1	=	no
+isPlayable	tidal\u{301}://track/1	=	no
+# pastedLink query: kind, track, album
+pastedLink	tidal://track/123456	=	0 123456 -
+pastedLink	tidal://album/123456	=	1 - 123456
+pastedLink	tidal://playlist/0a1b2c3d-1111-2222-3333-444455556666	=	2 - -
+pastedLink	tidal://artist/77	=	2 - -
+pastedLink	TIDAL://track/123456	=	0 123456 -
+pastedLink	Tidal://Track/123456	=	0 123456 -
+pastedLink	tidal://TRACK/123456	=	0 123456 -
+pastedLink	tidal://track/123456/	=	0 123456 -
+pastedLink	tidal://track//123456	=	2 - -
+pastedLink	tidal://track/123456/7	=	2 - -
+pastedLink	tidal://track/	=	2 - -
+pastedLink	tidal://track	=	2 - -
+pastedLink	tidal://mix/123	=	2 - -
+pastedLink	tidal:///track/123	=	2 - -
+pastedLink	tidal:track/123	=	\N
+pastedLink	tidal://track/12a	=	2 - -
+pastedLink	tidal://track/-12	=	2 - -
+pastedLink	tidal://playlist/xyz	=	2 - -
+pastedLink	tidal://playlist/ABCDEF-12	=	2 - -
+pastedLink	tidal://track/123?q=LOW	=	0 123 -
+pastedLink	tidal://track/123?q=HIGH	=	0 123 -
+pastedLink	tidal://track/123?q=LOSSLESS	=	0 123 -
+pastedLink	tidal://track/123?q=HI_RES	=	0 123 -
+pastedLink	tidal://track/123?q=HI_RES_LOSSLESS	=	0 123 -
+pastedLink	tidal://track/123?q=lossless	=	0 123 -
+pastedLink	tidal://track/123?q=	=	0 123 -
+pastedLink	tidal://track/123?q	=	0 123 -
+pastedLink	tidal://track/123?	=	0 123 -
+pastedLink	tidal://track/123?Q=LOW	=	0 123 -
+pastedLink	tidal://track/123?q=BAD&q=LOW	=	0 123 -
+pastedLink	tidal://track/123?q=LOW&q=HIGH	=	0 123 -
+pastedLink	tidal://track/123?x=1&q=HIGH	=	0 123 -
+pastedLink	tidal://track/123?q=LOW#part	=	0 123 -
+pastedLink	tidal://track/123#part	=	0 123 -
+pastedLink	tidal://track/123#?q=LOW	=	0 123 -
+pastedLink	tidal://track/123?q=%4COW	=	0 123 -
+pastedLink	tidal://track/123?%71=LOW	=	0 123 -
+pastedLink	tidal://track/123?q=LOW+	=	0 123 -
+pastedLink	tidal://track/123?q=LOW%20	=	0 123 -
+pastedLink	tidal://track/123?q=LOW%zz	=	0 123 -
+pastedLink	tidal://track/123?q=LOW&&x	=	0 123 -
+pastedLink	tidal://track/123?x=a;q=LOW	=	0 123 -
+pastedLink	tidal://album/5?q=HIGH	=	1 - 5
+pastedLink	tidal://user:pass@track/123	=	0 123 -
+pastedLink	tidal://track:80/123	=	0 123 -
+pastedLink	tidal://track/%31%32%33	=	0 123 -
+pastedLink	tidal://track/1%2F..%2Fusers	=	2 - -
+pastedLink	tidal://track/123%2F	=	0 123 -
+pastedLink	tidal://track/123%00abc	=	0 123 -
+pastedLink	tidal://track/%FF	=	2 - -
+pastedLink	tidal://track/%C3%A9	=	2 - -
+pastedLink	tidal://track/%zz	=	2 - -
+pastedLink	tidal://track/1%2	=	2 - -
+pastedLink	tidal://track/12 3	=	2 - -
+pastedLink	tidal://track/123 	=	0 123 -
+pastedLink	 tidal://track/123	=	0 123 -
+pastedLink	tidal://track/123;v=1	=	2 - -
+pastedLink	tidal://track/./123	=	2 - -
+pastedLink	tidal://track/a/../123	=	2 - -
+pastedLink	tidal://%74rack/123	=	0 123 -
+pastedLink	https://tidal.com/browse/track/123456	=	0 123456 -
+pastedLink	https://tidal.com/track/123456	=	0 123456 -
+pastedLink	https://tidal.com/TRACK/123456	=	0 123456 -
+pastedLink	https://tidal.com/browse/album/123456	=	1 - 123456
+pastedLink	https://tidal.com/browse/playlist/0a1b2c3d-1111-2222-3333-444455556666	=	2 - -
+pastedLink	https://tidal.com/browse/artist/77	=	2 - -
+pastedLink	https://tidal.com/browse/mix/abc	=	2 - -
+pastedLink	https://tidal.com/browse/video/9	=	2 - -
+pastedLink	https://tidal.com/browse/track/	=	2 - -
+pastedLink	https://tidal.com/browse/track	=	2 - -
+pastedLink	https://tidal.com/browse/track/123/	=	0 123 -
+pastedLink	https://tidal.com/browse/track/123?u	=	0 123 -
+pastedLink	https://tidal.com/browse/track/123?q=LOW	=	0 123 -
+pastedLink	https://tidal.com/browse/track/12x	=	2 - -
+pastedLink	https://tidal.com/browse/track/123%20	=	2 - -
+pastedLink	https://tidal.com/browse/track/1%2F2	=	0 1 -
+pastedLink	https://tidal.com	=	2 - -
+pastedLink	https://tidal.com/	=	2 - -
+pastedLink	https://tidal.com/album/11/track/22	=	0 22 11
+pastedLink	https://listen.tidal.com/album/11/track/22	=	0 22 11
+pastedLink	https://listen.tidal.com/album/11/track/2x	=	1 - 11
+pastedLink	https://listen.tidal.com/album/11/video/22	=	1 - 11
+pastedLink	https://listen.tidal.com/album/11/track/	=	1 - 11
+pastedLink	https://listen.tidal.com/album/11/TRACK/22?u	=	0 22 11
+pastedLink	https://listen.tidal.com/x/album/11/track/22/more	=	0 22 11
+pastedLink	https://listen.tidal.com/track/123456	=	0 123456 -
+pastedLink	https://www.tidal.com/track/123456	=	0 123456 -
+pastedLink	https://WWW.Tidal.COM/track/123456	=	0 123456 -
+pastedLink	HTTPS://tidal.com/track/123456	=	0 123456 -
+pastedLink	http://tidal.com/track/123456	=	\N
+pastedLink	https://audio.tidal.com/track/123456	=	0 123456 -
+pastedLink	https://nottidal.com/track/123456	=	0 123456 -
+pastedLink	https://tidal.com.example.org/track/123456	=	\N
+pastedLink	https://example.org/tidal.com/track/123456	=	\N
+pastedLink	https://tidal.com:443/track/123456	=	0 123456 -
+pastedLink	https://user:pw@tidal.com/track/123456	=	0 123456 -
+pastedLink	https://tidal.com/track/12 3	=	2 - -
+pastedLink	https://tidal.com./track/123	=	\N
+pastedLink	https://tidal.com//track//123	=	2 - -
+pastedLink	https://tidal.com/track/track/5	=	2 - -
+pastedLink	https:/tidal.com/track/5	=	\N
+pastedLink	https://	=	\N
+pastedLink	https	=	\N
+pastedLink	tidal:	=	\N
+pastedLink	tidal://	=	2 - -
+pastedLink	file:///Volumes/Music/Example Artist/01 - Song.flac	=	\N
+pastedLink	/Volumes/Music/Example Artist/01 - Song.flac	=	\N
+pastedLink	just some words	=	\N
+pastedLink	example: tidal	=	\N
+pastedLink		=	\N
+pastedLink	  https://tidal.com/track/9\u{A}	=	0 9 -
+pastedLink	\u{A0}tidal://track/9\u{2028}	=	0 9 -
+pastedLink	\u{FEFF}tidal://track/9	=	0 9 -
+pastedLink	\u{200B}tidal://track/9	=	0 9 -
+pastedLink	tidal://track/\u{661}\u{662}	=	2 - -
+pastedLink	https://tidal.com/track/\u{FF11}	=	2 - -
+pastedLink	https://t\u{EF}dal.com/track/1	=	\N
+pastedLink	tidal://tr\u{E1}ck/1	=	2 - -
+pastedLink	https://tidal.com/tr\u{C4}ck/1	=	2 - -
+pastedLink	tidal://track/12\u{301}3	=	2 - -
+pastedLink	tidal://track/123\u{9}	=	0 123 -
+pastedLink	tidal://track/123\u{A}	=	0 123 -
+pastedLink	tidal://track/1\\2	=	2 - -
+pastedLink	tidal://track/[1]	=	2 - -
+pastedLink	tidal://track/123?q=LOW|	=	0 123 -
+pastedLink	t\u{131}dal://track/1	=	\N
+pastedLink	tidal\u{301}://track/1	=	\N
+pastedLink	\N	=	\N
+# saveKey path
+saveKey	tidal://track/123456	=	123456
+saveKey	tidal://album/123456	=	\N
+saveKey	tidal://playlist/0a1b2c3d-1111-2222-3333-444455556666	=	\N
+saveKey	tidal://artist/77	=	\N
+saveKey	TIDAL://track/123456	=	123456
+saveKey	Tidal://Track/123456	=	123456
+saveKey	tidal://TRACK/123456	=	123456
+saveKey	tidal://track/123456/	=	123456
+saveKey	tidal://track//123456	=	\N
+saveKey	tidal://track/123456/7	=	\N
+saveKey	tidal://track/	=	\N
+saveKey	tidal://track	=	\N
+saveKey	tidal://mix/123	=	\N
+saveKey	tidal:///track/123	=	\N
+saveKey	tidal:track/123	=	\N
+saveKey	tidal://track/12a	=	\N
+saveKey	tidal://track/-12	=	\N
+saveKey	tidal://playlist/xyz	=	\N
+saveKey	tidal://playlist/ABCDEF-12	=	\N
+saveKey	tidal://track/123?q=LOW	=	123|LOW
+saveKey	tidal://track/123?q=HIGH	=	123|HIGH
+saveKey	tidal://track/123?q=LOSSLESS	=	123|LOSSLESS
+saveKey	tidal://track/123?q=HI_RES	=	123|HI_RES
+saveKey	tidal://track/123?q=HI_RES_LOSSLESS	=	123|HI_RES_LOSSLESS
+saveKey	tidal://track/123?q=lossless	=	123
+saveKey	tidal://track/123?q=	=	123
+saveKey	tidal://track/123?q	=	123
+saveKey	tidal://track/123?	=	123
+saveKey	tidal://track/123?Q=LOW	=	123
+saveKey	tidal://track/123?q=BAD&q=LOW	=	123
+saveKey	tidal://track/123?q=LOW&q=HIGH	=	123|LOW
+saveKey	tidal://track/123?x=1&q=HIGH	=	123|HIGH
+saveKey	tidal://track/123?q=LOW#part	=	123|LOW
+saveKey	tidal://track/123#part	=	123
+saveKey	tidal://track/123#?q=LOW	=	123
+saveKey	tidal://track/123?q=%4COW	=	123|LOW
+saveKey	tidal://track/123?%71=LOW	=	123|LOW
+saveKey	tidal://track/123?q=LOW+	=	123
+saveKey	tidal://track/123?q=LOW%20	=	123
+saveKey	tidal://track/123?q=LOW%zz	=	123
+saveKey	tidal://track/123?q=LOW&&x	=	123|LOW
+saveKey	tidal://track/123?x=a;q=LOW	=	123
+saveKey	tidal://album/5?q=HIGH	=	\N
+saveKey	tidal://user:pass@track/123	=	123
+saveKey	tidal://track:80/123	=	123
+saveKey	tidal://track/%31%32%33	=	123
+saveKey	tidal://track/1%2F..%2Fusers	=	\N
+saveKey	tidal://track/123%2F	=	123
+saveKey	tidal://track/123%00abc	=	123
+saveKey	tidal://track/%FF	=	\N
+saveKey	tidal://track/%C3%A9	=	\N
+saveKey	tidal://track/%zz	=	\N
+saveKey	tidal://track/1%2	=	\N
+saveKey	tidal://track/12 3	=	\N
+saveKey	tidal://track/123 	=	\N
+saveKey	 tidal://track/123	=	\N
+saveKey	tidal://track/123;v=1	=	\N
+saveKey	tidal://track/./123	=	\N
+saveKey	tidal://track/a/../123	=	\N
+saveKey	tidal://%74rack/123	=	123
+saveKey	https://tidal.com/browse/track/123456	=	123456
+saveKey	https://tidal.com/track/123456	=	123456
+saveKey	https://tidal.com/TRACK/123456	=	123456
+saveKey	https://tidal.com/browse/album/123456	=	\N
+saveKey	https://tidal.com/browse/playlist/0a1b2c3d-1111-2222-3333-444455556666	=	\N
+saveKey	https://tidal.com/browse/artist/77	=	\N
+saveKey	https://tidal.com/browse/mix/abc	=	\N
+saveKey	https://tidal.com/browse/video/9	=	\N
+saveKey	https://tidal.com/browse/track/	=	\N
+saveKey	https://tidal.com/browse/track	=	\N
+saveKey	https://tidal.com/browse/track/123/	=	123
+saveKey	https://tidal.com/browse/track/123?u	=	123
+saveKey	https://tidal.com/browse/track/123?q=LOW	=	123
+saveKey	https://tidal.com/browse/track/12x	=	\N
+saveKey	https://tidal.com/browse/track/123%20	=	\N
+saveKey	https://tidal.com/browse/track/1%2F2	=	1
+saveKey	https://tidal.com	=	\N
+saveKey	https://tidal.com/	=	\N
+saveKey	https://tidal.com/album/11/track/22	=	\N
+saveKey	https://listen.tidal.com/album/11/track/22	=	\N
+saveKey	https://listen.tidal.com/album/11/track/2x	=	\N
+saveKey	https://listen.tidal.com/album/11/video/22	=	\N
+saveKey	https://listen.tidal.com/album/11/track/	=	\N
+saveKey	https://listen.tidal.com/album/11/TRACK/22?u	=	\N
+saveKey	https://listen.tidal.com/x/album/11/track/22/more	=	\N
+saveKey	https://listen.tidal.com/track/123456	=	123456
+saveKey	https://www.tidal.com/track/123456	=	123456
+saveKey	https://WWW.Tidal.COM/track/123456	=	123456
+saveKey	HTTPS://tidal.com/track/123456	=	123456
+saveKey	http://tidal.com/track/123456	=	\N
+saveKey	https://audio.tidal.com/track/123456	=	123456
+saveKey	https://nottidal.com/track/123456	=	123456
+saveKey	https://tidal.com.example.org/track/123456	=	\N
+saveKey	https://example.org/tidal.com/track/123456	=	\N
+saveKey	https://tidal.com:443/track/123456	=	123456
+saveKey	https://user:pw@tidal.com/track/123456	=	123456
+saveKey	https://tidal.com/track/12 3	=	\N
+saveKey	https://tidal.com./track/123	=	\N
+saveKey	https://tidal.com//track//123	=	\N
+saveKey	https://tidal.com/track/track/5	=	\N
+saveKey	https:/tidal.com/track/5	=	\N
+saveKey	https://	=	\N
+saveKey	https	=	\N
+saveKey	tidal:	=	\N
+saveKey	tidal://	=	\N
+saveKey	file:///Volumes/Music/Example Artist/01 - Song.flac	=	\N
+saveKey	/Volumes/Music/Example Artist/01 - Song.flac	=	\N
+saveKey	just some words	=	\N
+saveKey	example: tidal	=	\N
+saveKey		=	\N
+saveKey	  https://tidal.com/track/9\u{A}	=	\N
+saveKey	\u{A0}tidal://track/9\u{2028}	=	\N
+saveKey	\u{FEFF}tidal://track/9	=	9
+saveKey	\u{200B}tidal://track/9	=	\N
+saveKey	tidal://track/\u{661}\u{662}	=	\N
+saveKey	https://tidal.com/track/\u{FF11}	=	\N
+saveKey	https://t\u{EF}dal.com/track/1	=	\N
+saveKey	tidal://tr\u{E1}ck/1	=	\N
+saveKey	https://tidal.com/tr\u{C4}ck/1	=	\N
+saveKey	tidal://track/12\u{301}3	=	\N
+saveKey	tidal://track/123\u{9}	=	\N
+saveKey	tidal://track/123\u{A}	=	\N
+saveKey	tidal://track/1\\2	=	\N
+saveKey	tidal://track/[1]	=	\N
+saveKey	tidal://track/123?q=LOW|	=	123
+saveKey	t\u{131}dal://track/1	=	\N
+saveKey	tidal\u{301}://track/1	=	\N
+saveKey	\N	=	\N
+# trackIdFor path, TIDAL_TRACK_ID tag
+trackIdFor	/Volumes/Music/a.flac	\N	=	\N
+trackIdFor	/Volumes/Music/a.flac		=	\N
+trackIdFor	/Volumes/Music/a.flac	123	=	123
+trackIdFor	/Volumes/Music/a.flac	  123 	=	123
+trackIdFor	/Volumes/Music/a.flac	\u{A0}123\u{2028}	=	123
+trackIdFor	/Volumes/Music/a.flac	12a	=	\N
+trackIdFor	/Volumes/Music/a.flac	12345678901234567890	=	12345678901234567890
+trackIdFor	/Volumes/Music/a.flac	123456789012345678901	=	\N
+trackIdFor	/Volumes/Music/a.flac	\u{661}\u{662}	=	\N
+trackIdFor	/Volumes/Music/a.flac	-1	=	\N
+trackIdFor	/Volumes/Music/a.flac	1 2	=	\N
+trackIdFor	/Volumes/Music/a.flac	\u{200B}5	=	5
+trackIdFor	/Volumes/Music/a.flac	\u{FEFF}5	=	5
+trackIdFor	/Volumes/Music/a.flac	1\u{A}	=	1
+trackIdFor	\N	99	=	99
+trackIdFor	tidal://track/5	99	=	5
+trackIdFor	tidal://album/5	99	=	\N
+trackIdFor	tidal://track/x	99	=	99
+trackIdFor	https://tidal.com/track/5?u	99	=	5
+trackIdFor	https://example.org/5	99	=	99
+trackIdFor	TIDAL:x	99	=	99
+# shareUrls paths
+shareUrls	tidal://track/1\u{1F}tidal://track/1?q=LOW\u{1F}/a.flac\u{1F}https://tidal.com/browse/track/2\u{1F}tidal://album/3\u{1F}https://audio.tidal.com/track/4\u{1F}TIDAL://track/6\u{1F}https://listen.tidal.com/track/1	=	https://tidal.com/browse/track/1\u{1F}https://tidal.com/browse/track/2
+# trackUrl id, quality number
+trackUrl	123	\N	=	tidal://track/123
+trackUrl	123	0	=	tidal://track/123?q=LOW
+trackUrl	123	1	=	tidal://track/123?q=HIGH
+trackUrl	123	2	=	tidal://track/123?q=LOSSLESS
+trackUrl	123	3	=	tidal://track/123?q=HI_RES
+trackUrl	123	4	=	tidal://track/123?q=HI_RES_LOSSLESS
+trackUrl		\N	=	tidal://track/

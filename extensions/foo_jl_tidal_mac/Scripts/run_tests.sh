@@ -304,7 +304,31 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     -framework Foundation -framework Security \
     -o "$TEST_BUILD_DIR/source_engine_tests"
 
+# Compares with the results recorded in core/tidal/tests/fixtures.
+echo "==> Compiling unit tests (RecordedBehaviour)..."
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+    "$PROJECT_DIR/Tests/RecordedBehaviourTests.mm" \
+    "$PROJECT_DIR/src/API/RateLimiter.mm" \
+    "$PROJECT_DIR/src/API/TidalSession.mm" \
+    "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
+    "$PROJECT_DIR/src/Core/DashCachePolicy.mm" \
+    "$PROJECT_DIR/src/Core/DownloadLink.mm" \
+    "$PROJECT_DIR/src/Core/HTTPResponsePolicy.mm" \
+    "$PROJECT_DIR/src/Core/LibraryLayout.mm" \
+    "$PROJECT_DIR/src/Core/ManifestParser.mm" \
+    "$PROJECT_DIR/src/Core/PaginationPolicy.mm" \
+    "$PROJECT_DIR/src/Core/PKCEAuth.mm" \
+    "$PROJECT_DIR/src/Core/StreamResolutionPolicy.mm" \
+    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    "$PROJECT_DIR/src/Core/TidalModels.mm" \
+    "$PROJECT_DIR/src/Core/TrackMatcher.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/recorded_behaviour_tests"
+
 echo "==> Running unit tests..."
+"$TEST_BUILD_DIR/recorded_behaviour_tests"
 "$TEST_BUILD_DIR/manifest_parser_tests"
 "$TEST_BUILD_DIR/stream_resolution_policy_tests"
 "$TEST_BUILD_DIR/http_response_policy_tests"
