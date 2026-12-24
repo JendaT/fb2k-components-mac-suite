@@ -1,6 +1,6 @@
 #import "CloudInputDecoder.h"
 #import "RangedStreamFile.h"
-#import "../Core/URLUtils.h"
+#include "cloud_streamer/URLUtils.h"
 #import "../Core/CloudConfig.h"
 #include "cloud_streamer/CloudErrors.h"
 #import "../Core/MetadataCache.h"

@@ -1,6 +1,7 @@
 #import "MetadataCache.h"
 #import "CloudConfig.h"
-#import "URLUtils.h"
+#include "cloud_streamer/URLUtils.h"
+#include "CoreNamespace.h"
 
 namespace cloud_streamer {
 

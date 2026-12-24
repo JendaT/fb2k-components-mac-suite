@@ -10,7 +10,7 @@
 #include "cloud_streamer/CloudErrors.h"
 #include "../Core/CoreNamespace.h"
 #include "../Core/TrackInfo.h"
-#include "../Core/URLUtils.h"
+#include "cloud_streamer/URLUtils.h"
 #include "../Core/YtDlpParser.h"
 #include <string>
 #include <optional>

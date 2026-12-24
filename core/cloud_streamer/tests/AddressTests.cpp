@@ -1,5 +1,5 @@
+#include "cloud_streamer/URLUtils.h"
 #include "common/tests/Check.h"
-#include "../src/Core/URLUtils.h"
 #include <cstdlib>
 #include <fstream>
 
@@ -7,7 +7,7 @@
 // between the fields: address, service, type, username, slug, internal address, web address, getService,
 // isInternalScheme and isCloudWebURL as two digits, decoded text. "\41" is the byte 0x41.
 
-using namespace cloud_streamer;
+using namespace jl::cloud_streamer;
 
 static std::string unescaped(const std::string& s) {
     std::string out;

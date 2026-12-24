@@ -1,5 +1,6 @@
 #import "CloudAlbumArt.h"
-#import "../Core/URLUtils.h"
+#include "cloud_streamer/URLUtils.h"
+#include "../Core/CoreNamespace.h"
 #import "../Core/MetadataCache.h"
 #import "../Core/ThumbnailCache.h"
 #import "../Core/CloudConfig.h"

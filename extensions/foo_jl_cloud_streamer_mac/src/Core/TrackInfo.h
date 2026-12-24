@@ -11,7 +11,8 @@
 #include <optional>
 #include <chrono>
 #include <vector>
-#include "URLUtils.h"
+#include "cloud_streamer/URLUtils.h"
+#include "CoreNamespace.h"
 
 namespace cloud_streamer {
 

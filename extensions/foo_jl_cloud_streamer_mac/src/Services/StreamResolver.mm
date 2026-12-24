@@ -2,7 +2,8 @@
 #import "YtDlpWrapper.h"
 #import "MixcloudAPI.h"
 #import "../Core/CloudConfig.h"
-#import "../Core/URLUtils.h"
+#include "cloud_streamer/URLUtils.h"
+#include "../Core/CoreNamespace.h"
 #import "../Core/StreamCache.h"
 #import "../Core/MetadataCache.h"
 

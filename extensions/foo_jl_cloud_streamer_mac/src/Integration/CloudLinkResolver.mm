@@ -1,5 +1,6 @@
 #import "CloudLinkResolver.h"
-#import "../Core/URLUtils.h"
+#include "cloud_streamer/URLUtils.h"
+#include "../Core/CoreNamespace.h"
 #import "../Core/CloudConfig.h"
 #import "../Services/StreamResolver.h"
 

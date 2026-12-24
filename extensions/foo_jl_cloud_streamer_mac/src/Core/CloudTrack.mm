@@ -6,7 +6,8 @@
 //
 
 #import "CloudTrack.h"
-#include "URLUtils.h"
+#include "cloud_streamer/URLUtils.h"
+#include "CoreNamespace.h"
 
 @implementation CloudTrack
 
