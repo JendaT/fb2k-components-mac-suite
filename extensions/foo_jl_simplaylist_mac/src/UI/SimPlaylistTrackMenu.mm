@@ -62,24 +62,27 @@
     return menu;
 }
 
-// S43, K6: the clicked track's album and artist, each left out with no title, its year, BPM and genres in one submenu (S48),
-// so that they take one line however many there are, its source's radio (S50) when the menu is for that track alone, and a
-// separator after whichever there is.
+// S43, K6: the clicked track's album and artist, each left out with no title, and under each the same at the track's own
+// source (S51); its year, BPM and genres in one submenu (S48), so that they take one line however many there are; its
+// source's radio (S50) when the menu is for that track alone; and a separator after whichever there is.
 + (void)appendGoToSectionToMenu:(NSMenu *)menu
                          source:(id<SimPlaylistTrackMenuSource>)source
                   selectedCount:(NSUInteger)selectedCount {
     NSString *album = [source trackMenuGoToAlbumTitle];
     NSString *artist = [source trackMenuGoToArtistTitle];
+    NSArray<SimPlaylistSourceItem *> *offered = [source trackMenuSourceItems];
     if (album) {
         NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:album action:@selector(goToAlbumClicked:) keyEquivalent:@""];
         item.target = source;
         [menu addItem:item];
     }
+    [self appendSourceItemsOf:SourceRelations::Relation::Album from:offered toMenu:menu source:source];
     if (artist) {
         NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:artist action:@selector(goToArtistClicked:) keyEquivalent:@""];
         item.target = source;
         [menu addItem:item];
     }
+    [self appendSourceItemsOf:SourceRelations::Relation::Artist from:offered toMenu:menu source:source];
     NSArray<SimPlaylistGoToTag *> *tags = [source trackMenuGoToTags];
     if (tags.count > 0) {
         NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Go to" action:nil keyEquivalent:@""];
@@ -87,7 +90,7 @@
         [menu addItem:item];
     }
     if (selectedCount == 1) {
-        [self appendSourceItemsOf:SourceRelations::Relation::Radio from:[source trackMenuSourceItems] toMenu:menu source:source];
+        [self appendSourceItemsOf:SourceRelations::Relation::Radio from:offered toMenu:menu source:source];
     }
     if (menu.numberOfItems > 0) [menu addItem:[NSMenuItem separatorItem]];  // this section is the menu's first
 }

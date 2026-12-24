@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S49 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S51 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,7 +34,7 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S49)
+## Corrections after 2.0.0 (S15-S51)
 
 Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), S41 the rule for a main-thread pass while typing (D561; P1b's page-in stall, run23, D563), and S43 the user's hands-on of U3-1, approved before its code: back to the results, no removal from the Browser, the search mode (Preview or Instant), the settings' places, and going to an album or artist from any playlist (D564, D567, D569, D570, D571, D572, D574-D576). S42 is reserved for U3-2's exit. **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S43 amend the body, the body has not been rewritten: read these first.
 
@@ -1004,6 +1004,36 @@ right-click menu stays as it is. Choices marked (choice) fill gaps the plan left
 - **Instant:** a step settles as Right and Left do. A source left before its settle came was passed over: nothing is written for
   it. One whose settle came stays in the Browser when the walk goes on there, and the mark put back writes nothing.
 - **VoiceOver** says the newly marked line after Down, Up, Right and Left in the field.
+
+**S50 (2026-12-24, the user's request): a track's radio (`shared/jl_source_api_v2.h`).**
+- **The interface:** `jl_source_provider_v2` adds `related()` to a provider: the radio, album or artist of a track of its own, by the
+  track's location, as a ref for its own `resolve()`. Main thread, no I/O. v1's file is unchanged, and a provider without v2
+  answers nothing.
+- **The menu:** "TIDAL Track Radio" after the Go to items, for one track whose source has a radio, where links are live. The name
+  is the provider's. Grey while the source is signed out; in any other state that isn't ready the click says the state's text.
+- **The Show:** the navigation of S43's links, with a provider in place of Local: one undo point, the seed track focused, or the first
+  row without it. The label is "Radio: <title>". There is no second resolve and no "already held": asking again asks the
+  source and writes again.
+- **`entity` (amends 5.5):** `"{guid}/radio/<location>"`, the seed track's, cut at 1024 bytes or at the first byte that isn't UTF-8.
+  The provider's id goes into no origin and no log.
+- **A failure** is the strip's notice, in the provider's words ("No radio for this track"), beside the beep.
+- **Style:** a kind of its own, Radio (`radio_display_style`, Rows by default), as in the display-profiles design, A.2. The strip's
+  icons light and write it while the Browser holds a radio. A sorted or edited one no longer holds its origin's list, so it is
+  the search view again.
+- **When it changes:** a panel on the Browser asks in the flush that brings it the new tracks, so they aren't drawn in the old style
+  first; the strip hears of it a hop later.
+- **Save as Playlist** marks the new playlist `radio:tidal` in `jl.playlist.kinds`, from the Browser and from Now Playing, while the
+  list is still the origin's. SimPlaylist writes the radio family alone and prunes no mark, so a restored playlist keeps its
+  kind. The mark goes by the provider's GUID, and only TIDAL's has one; another source's saved radio is an ordinary playlist.
+
+**S51 (2026-12-24, the user's request): album and artist links of a source's own track.**
+- **The click (amends S43):** a link on the album or artist of a track whose source answers `related()` for it goes to that source
+  while its state is ready, and to Local otherwise. Year, genre and BPM stay with Local.
+- **The track menu:** Local's item stays, and `Go to Album "X" on TIDAL` or `Go to Artist "Y" on TIDAL` comes under it while the
+  source is ready.
+- **Asked at a click and a menu only,** never for a row drawn or pointed at: the underline and the cursor don't know which of the two
+  a click goes to. A library file costs each provider one look at its location per relation.
+- **`entity`:** `"{guid}/album/<location>"` or `"{guid}/artist/<location>"`, as the radio's.
 
 ## Decisions this design rests on
 

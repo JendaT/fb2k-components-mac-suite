@@ -180,6 +180,20 @@ inline std::string goToTitle(LinkKind kind, std::string_view label) {
     return {};
 }
 
+// What a click on a link of that kind asks the track's own source for first (S51); none for a tag's, which are Local's.
+inline std::optional<SourceRelations::Relation> linkRelation(LinkKind kind) {
+    if (kind == LinkKind::Album) return SourceRelations::Relation::Album;
+    if (kind == LinkKind::Artist) return SourceRelations::Relation::Artist;
+    return std::nullopt;
+}
+
+// The track menu's item for the same album or artist at that source (S51), under Local's: Go to Album "X" on TIDAL. Empty
+// where Local's is, and for a source with no name.
+inline std::string sourceGoToTitle(LinkKind kind, std::string_view label, std::string_view provider) {
+    const std::string title = goToTitle(kind, label);
+    return title.empty() || provider.empty() ? std::string() : title + " on " + std::string(provider);
+}
+
 // --- When a click navigates ---
 
 // NSEventModifierFlags' values.

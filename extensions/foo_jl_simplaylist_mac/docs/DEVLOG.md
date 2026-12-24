@@ -6285,3 +6285,18 @@ and neither the keys nor VoiceOver were tried in foobar2000.
   modifiers from `NSApp.currentEvent`; an arrow's own Function and NumericPad flags aren't modifiers.
 - **The search_flow trial's five Downs:** its sandbox has Local alone, one source, where Down goes to the tracks as before. Four
   stay Down, the empty field's among them; the one before Esc is now Tab. No expected result changes.
+
+## 2026-12-24: Track radio, and a source's own album and artist links (S50, S51)
+
+Design S50 and S51. Rules in `Core/SourceRelations.h`, `Core/KindStyle.h`, `Core/RoleReads.h` and `Core/BrowserLinks.h`. Unit tests
+only: neither was tried in foobar2000, and the search_stream trial's new steps haven't run.
+
+- **A radio is told by its origin, not by a flag.** The origin's entity says radio and its hash says the playlist still holds that
+  list, so undo, redo, a sort and another component's Show each give the right style with nothing to keep in step.
+- **The style has to change in the flush.** A hop after it, the new rows had been drawn once in the old style. So a panel on the
+  Browser asks as its flush ends (`refreshKindForChanges:`). The strip has no flush of its own and gets a notification a hop later.
+- **Before the router's start hop its `origin()` answers nothing.** `browserHoldsRadio` reads the owner key and the property itself, so a
+  radio still in the Browser is in its own style from the first frame of a launch.
+- **A provider's id may hold for one session or one call.** The entity therefore names the seed track by its location, cut to 1024
+  bytes: an origin over 4096 bytes is not written at all.
+- **Links aren't asked about while drawing.** Which source a click goes to is known only at the click, so the underline looks the same for both.

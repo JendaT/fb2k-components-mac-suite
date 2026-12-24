@@ -5,8 +5,8 @@
 //  The track context menu's own items and their order, around the host's commands, which UI/SimPlaylistContextMenu.mm
 //  appends from the SDK where they go:
 //  - where links are live (unified-search design S43, K6), Go to Album "X" and Go to Artist "Y" of the clicked track, and
-//    Go to with a submenu of its year, BPM and genres (S48), the ones it has, its source's radio for a single track of a
-//    source that has one (S50), and a separator first;
+//    Go to with a submenu of its year, BPM and genres (S48), the ones it has; for a track of a source's own, the album and
+//    artist there under Local's (S51) and, for a single track, its radio (S50); and a separator first;
 //  - with Browsing on, outside the Browser, Show in Browser and a separator (p7-design W16, K14);
 //  - Reload Info, Remove but for the Browser's panel with Browsing on (S43, K1), a disabled row for each reload still
 //    running, a separator;
@@ -68,10 +68,11 @@ inline constexpr NSInteger kSortSelectionOnlyFlag = 1 << 16;
 // off, with no jl_search element that can be reached and with no track clicked.
 - (nullable NSString *)trackMenuGoToAlbumTitle;
 - (nullable NSString *)trackMenuGoToArtistTitle;
-// The Go to submenu's, in its order: the year and the BPM, then the genres. Empty leaves the item out, as the two above are.
-- (NSArray<SimPlaylistGoToTag *> *)trackMenuGoToTags;
-// What the clicked track's own source has for it (S50); empty for a library file, and where the above are.
+// What the clicked track's own source has for it (S50, S51), a radio left out of a menu for several tracks; empty for a
+// library file, and with links not live.
 - (NSArray<SimPlaylistSourceItem *> *)trackMenuSourceItems;
+// The Go to submenu's, in its order: the year and the BPM, then the genres. Empty leaves the item out.
+- (NSArray<SimPlaylistGoToTag *> *)trackMenuGoToTags;
 // Show in Browser applies in this panel (PlaylistCommands' -mayShowInBrowser): NO with Browsing off.
 - (BOOL)trackMenuShowsShowInBrowser;
 // Remove is in the menu: NO in a panel showing the router's Browser with Browsing on, where nothing is removed.

@@ -177,6 +177,16 @@ void testTitles() {
     const std::string mark = "\xE2\x80\xA6";
     CHECK(goToTitle(LinkKind::Album, "First Album") == "Go to Album \"First Album\"", "an album");
     CHECK(goToTitle(LinkKind::Artist, "Artist One") == "Go to Artist \"Artist One\"", "an artist");
+    using BrowserLinks::linkRelation;
+    using BrowserLinks::sourceGoToTitle;
+    CHECK(sourceGoToTitle(LinkKind::Album, "First Album", "TIDAL") == "Go to Album \"First Album\" on TIDAL", "a source's album");
+    CHECK(sourceGoToTitle(LinkKind::Artist, "Artist One", "TIDAL") == "Go to Artist \"Artist One\" on TIDAL", "its artist");
+    CHECK(sourceGoToTitle(LinkKind::Album, "", "TIDAL").empty() && sourceGoToTitle(LinkKind::Album, "X", "").empty(),
+          "no album, or a source with no name: no item");
+    CHECK(linkRelation(LinkKind::Album) == SourceRelations::Relation::Album, "an album link asks for the album");
+    CHECK(linkRelation(LinkKind::Artist) == SourceRelations::Relation::Artist, "an artist link for the artist");
+    CHECK(!linkRelation(LinkKind::Year) && !linkRelation(LinkKind::Genre) && !linkRelation(LinkKind::Bpm) &&
+              !linkRelation(LinkKind::None), "a tag's link is Local's");
     CHECK(goToTitle(LinkKind::Album, "The \"Best\"") == "Go to Album \"The \"Best\"\"", "its own quotes kept");
     CHECK(goToTitle(LinkKind::Album, "").empty(), "no name: no item");
     CHECK(goToTitle(LinkKind::None, "First Album").empty(), "no kind: no item");

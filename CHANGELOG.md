@@ -48,6 +48,7 @@ Unified search, first cut; untested in the app.
 - **Search by genre and BPM**: Type genre:house, bpm:128 or bpm:125-130 in the search field.
 - **Track radio**: "TIDAL Track Radio" in a TIDAL track's menu shows similar tracks in the Browser.
 - **Radio style**: Radios get their own display style, Rows by default, also once saved as a playlist.
+- **Album and artist links of TIDAL tracks**: Go to TIDAL while signed in; the track menu has the library's too.
 
 #### Changed
 - **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.
