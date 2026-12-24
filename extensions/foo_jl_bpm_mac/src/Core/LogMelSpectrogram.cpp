@@ -5,9 +5,12 @@
 
 #include "LogMelSpectrogram.h"
 
+#include "common/RealFft.h"
+
 #include <Accelerate/Accelerate.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace bpm {
@@ -59,8 +62,7 @@ std::vector<double> melFilters() {
 struct LogMelSpectrogram::Impl {
     // Double precision: in bands with almost no energy log(1 + 1000 x)
     // magnifies float32 rounding to a few 1e-4, different for every FFT
-    FFTSetupD fft = nullptr;
-    vDSP_Length log2n = 10;
+    jl::RealFft<double> fft{ std::countr_zero(kMelFFT) };
     std::vector<double> window, filters, frame, real, imag, magnitude, bands;
     std::vector<float> head;            // the first kHalfWindow + 1 samples, for the reflection at the start
     std::vector<float> buffer;          // samples from bufferStart on
@@ -71,7 +73,6 @@ struct LogMelSpectrogram::Impl {
     std::vector<float> out;             // completed frames not yet taken
 
     Impl() {
-        fft = vDSP_create_fftsetupD(log2n, kFFTRadix2);
         window.resize(kMelFFT);
         for (size_t n = 0; n < kMelFFT; n++) window[n] = 0.5 - 0.5 * std::cos(2.0 * M_PI * static_cast<double>(n) / kMelFFT);
         filters = melFilters();
@@ -80,10 +81,6 @@ struct LogMelSpectrogram::Impl {
         imag.resize(kHalfWindow);
         magnitude.resize(kSpectrumBins);
         bands.resize(kMelBands);
-    }
-
-    ~Impl() {
-        if (fft) vDSP_destroy_fftsetupD(fft);
     }
 
     // Sample i of the padded piece (i may be negative or past the end):
@@ -100,10 +97,8 @@ struct LogMelSpectrogram::Impl {
         for (size_t n = 0; n < kMelFFT; n++) {
             frame[n] = sample(centre - static_cast<int64_t>(kHalfWindow) + static_cast<int64_t>(n)) * window[n];
         }
-        DSPDoubleSplitComplex split{ real.data(), imag.data() };
-        vDSP_ctozD(reinterpret_cast<const DSPDoubleComplex *>(frame.data()), 2, &split, 1, kHalfWindow);
-        vDSP_fft_zripD(fft, &split, 1, log2n, FFT_FORWARD);
-        // vDSP's forward real FFT is twice the DFT, DC and Nyquist packed in
+        fft.forward(frame.data(), real.data(), imag.data());
+        // The forward transform is twice the DFT, DC and Nyquist packed in
         // bin 0; magnitudes over sqrt(N) ("frame_length" normalisation)
         const double scale = 0.5 / std::sqrt(static_cast<double>(kMelFFT));
         magnitude[0] = std::fabs(real[0]) * scale;

@@ -5,6 +5,8 @@
 
 #include "TempoEstimator.h"
 
+#include "common/RealFft.h"
+
 #include <Accelerate/Accelerate.h>
 
 #include <algorithm>
@@ -39,8 +41,8 @@ size_t hopForRate(double sampleRate) {
     return static_cast<size_t>(1) << exponent;
 }
 
-vDSP_Length log2Of(size_t powerOfTwo) {
-    vDSP_Length bits = 0;
+int log2Of(size_t powerOfTwo) {
+    int bits = 0;
     while ((static_cast<size_t>(1) << bits) < powerOfTwo) bits++;
     return bits;
 }
@@ -87,8 +89,7 @@ struct OnsetEnvelope::Impl {
     size_t half;
     size_t fluxBins;
     size_t lowEnd, highStart;   // band edges in bins: [1, lowEnd), [lowEnd, highStart), [highStart, half)
-    vDSP_Length log2n;
-    FFTSetup fft = nullptr;
+    std::unique_ptr<jl::RealFft<float>> fft;
 
     std::vector<float> window, frame, real, imag, magnitude, logMag, prevLogMag;
     bool havePrevious = false;
@@ -102,8 +103,7 @@ struct OnsetEnvelope::Impl {
         hop = hopForRate(sampleRate);
         frameSize = hop * 4;
         half = frameSize / 2;
-        log2n = log2Of(frameSize);
-        fft = vDSP_create_fftsetup(log2n, kFFTRadix2);
+        fft = std::make_unique<jl::RealFft<float>>(log2Of(frameSize));
 
         const double binHz = sampleRate / static_cast<double>(frameSize);
         fluxBins = std::min(half - 1, static_cast<size_t>(kMaxFluxHz / binHz));
@@ -120,19 +120,15 @@ struct OnsetEnvelope::Impl {
         prevLogMag.resize(fluxBins);
     }
 
-    ~Impl() {
-        if (fft) vDSP_destroy_fftsetup(fft);
-    }
-
     void processFrames() {
         size_t readPos = 0;
         while (pending.size() - readPos >= frameSize) {
             vDSP_vmul(pending.data() + readPos, 1, window.data(), 1, frame.data(), 1, frameSize);
 
+            // Twice the DFT: the band energies and the compression are tuned with it
+            fft->forward(frame.data(), real.data(), imag.data());
+            imag[0] = 0.0f;  // packed Nyquist; bin 0 is not used either
             DSPSplitComplex split{real.data(), imag.data()};
-            vDSP_ctoz(reinterpret_cast<const DSPComplex *>(frame.data()), 2, &split, 1, half);
-            vDSP_fft_zrip(fft, &split, 1, log2n, FFT_FORWARD);
-            split.imagp[0] = 0.0f;  // packed Nyquist; bin 0 is not used either
             vDSP_zvabs(&split, 1, magnitude.data(), 1, half);
 
             // Band energies from the unscaled magnitudes (bin 0 is DC)
@@ -226,10 +222,9 @@ std::vector<double> averageAutocorrelation(const std::vector<float> &novelty, si
     const size_t n = novelty.size();
     size_t fftSize = 1;
     while (fftSize < 2 * win) fftSize <<= 1;
-    const vDSP_Length log2n = log2Of(fftSize);
     const size_t half = fftSize / 2;
 
-    FFTSetup fft = vDSP_create_fftsetup(log2n, kFFTRadix2);
+    jl::RealFft<float> fft(log2Of(fftSize));
     std::vector<float> taper(win), buffer(fftSize), real(half), imag(half), ac(fftSize);
     vDSP_hann_window(taper.data(), win, vDSP_HANN_NORM);
 
@@ -248,11 +243,9 @@ std::vector<double> averageAutocorrelation(const std::vector<float> &novelty, si
         vDSP_vsadd(novelty.data() + start, 1, &negMean, buffer.data(), 1, win);
         vDSP_vmul(buffer.data(), 1, taper.data(), 1, buffer.data(), 1, win);
 
-        DSPSplitComplex split{real.data(), imag.data()};
-        vDSP_ctoz(reinterpret_cast<const DSPComplex *>(buffer.data()), 2, &split, 1, half);
-        vDSP_fft_zrip(fft, &split, 1, log2n, FFT_FORWARD);
+        fft.forward(buffer.data(), real.data(), imag.data());
 
-        // Power spectrum. Bin 0 packs DC in realp and Nyquist in imagp.
+        // Power spectrum. Bin 0 packs DC in real and Nyquist in imag.
         const float dc = real[0] * real[0];
         const float nyquist = imag[0] * imag[0];
         for (size_t k = 1; k < half; k++) {
@@ -262,8 +255,7 @@ std::vector<double> averageAutocorrelation(const std::vector<float> &novelty, si
         real[0] = dc;
         imag[0] = nyquist;
 
-        vDSP_fft_zrip(fft, &split, 1, log2n, FFT_INVERSE);
-        vDSP_ztoc(&split, 1, reinterpret_cast<DSPComplex *>(ac.data()), 2, half);
+        fft.inverse(real.data(), imag.data(), ac.data());
 
         const double zeroLag = ac[0];
         if (!(zeroLag > 1e-12)) continue;  // silent stretch
@@ -271,7 +263,6 @@ std::vector<double> averageAutocorrelation(const std::vector<float> &novelty, si
         used++;
     }
 
-    vDSP_destroy_fftsetup(fft);
     if (used == 0) return {};
     for (double &v : sum) v /= static_cast<double>(used);
     return sum;
