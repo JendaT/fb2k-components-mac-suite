@@ -428,6 +428,18 @@ std::optional<std::string> decodeExcept(std::string_view s, std::string_view kep
     return out;
 }
 
+// A server may send a Location in Latin-1; NSURLSession escapes such bytes and follows it.
+std::string withEscapedStrayBytes(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (std::size_t i = 0; i < s.size();) {
+        const std::size_t start = i;
+        if (nextCodePoint(s, i)) out += s.substr(start, i - start);
+        else appendEscaped(out, s[i++]);
+    }
+    return out;
+}
+
 bool startsWithDrive(std::string_view s) { return s.size() >= 2 && isAlpha(s[0]) && s[1] == ':'; }
 
 }  // namespace
@@ -520,7 +532,7 @@ std::string composeQuery(const Query& q, Allowed valueSet) {
 
 std::optional<std::string> resolve(std::string_view base, std::string_view reference) {
     const std::optional<Parts> b = splitLikeNSURL(base);
-    std::optional<Parts> r = splitLikeNSURL(reference);
+    std::optional<Parts> r = splitLikeNSURL(withEscapedStrayBytes(reference));
     if (!b || b->scheme.empty() || !r) return std::nullopt;
     if (!r->scheme.empty() || r->hasHost) {
         if (r->scheme.empty()) r->scheme = b->scheme;
@@ -543,8 +555,7 @@ std::optional<std::string> resolve(std::string_view base, std::string_view refer
 }
 
 std::string fileUrl(std::string_view absolutePath, path::Style style) {
-    std::string p(absolutePath);
-    const auto encoded = [&p] {
+    const auto encoded = [](std::string_view p) {
         std::string out;
         for (const char c : p) {
             if (isPathChar(c) && c != ';') out += c;                // NSURL escapes the ";" of a file
@@ -552,28 +563,45 @@ std::string fileUrl(std::string_view absolutePath, path::Style style) {
         }
         return out;
     };
-    if (style == path::Style::Posix) return "file://" + encoded();
+    if (style == path::Style::Posix) return "file://" + encoded(absolutePath);
+    std::string p(absolutePath);
     std::ranges::replace(p, '\\', '/');
     if (p.starts_with("//?/UNC/")) p.erase(2, 6);
     else if (p.starts_with("//?/")) p.erase(0, 4);
-    if (p.starts_with("//")) return "file:" + encoded();
-    return "file:///" + encoded();
+    if (!p.starts_with("//")) return "file:///" + encoded(p);
+    const std::string_view rest = std::string_view(p).substr(2);
+    const std::string_view server = rest.substr(0, rest.find('/'));
+    // The "@" of a WebDAV server ("server@SSL") would end a user name.
+    return "file://" + encode(server, Allowed::Host) + encoded(rest.substr(server.size()));
 }
 
 std::optional<std::string> pathOfFileUrl(std::string_view s, path::Style style) {
-    const std::optional<Parts> p = splitLikeNSURL(s);
+    const bool windows = style == path::Style::Windows;
+    std::string text(s);
+    if (windows) std::ranges::replace(text, '\\', '/');             // a raw one separates, an escaped one doesn't
+    const std::optional<Pieces> p = cleanPieces(text);
     if (!p || lowered(p->scheme) != "file" || !p->path.starts_with('/')) return std::nullopt;
     std::string_view encoded = p->path;
     if (encoded.size() > 1 && encoded.ends_with('/')) encoded.remove_suffix(1);
-    std::optional<std::string> out = decodeExcept(encoded, std::string_view("/\0", 2));
-    if (!out || style == path::Style::Posix) return out;
+    std::optional<std::string> out = decodeExcept(encoded, windows ? std::string_view("/\0\\", 3) : std::string_view("/\0", 2));
+    if (!out || !windows) return out;
 
+    if (!p->user.empty() || !p->port.empty()) return std::nullopt;
     const std::optional<std::string> host = decode(p->host);
-    if (!host) return std::nullopt;
-    if (!host->empty() && lowered(*host) != "localhost") *out = "//" + *host + *out;
-    else if (startsWithDrive(std::string_view(*out).substr(1))) out->erase(0, 1);
-    else if (!out->starts_with("//")) return std::nullopt;          // neither a drive nor a server
-    if (out->size() == 2) *out += '/';                              // "C:" alone is the current folder of the drive
+    if (!host || host->find_first_of(std::string_view("/\0\\", 3)) != host->npos) return std::nullopt;
+    if (p->hasPort && host->size() == 1 && isAlpha((*host)[0])) *out = "/" + *host + ":" + (*out == "/" ? "" : *out);   // "file://C:/a"
+    else if (!host->empty() && lowered(*host) != "localhost") *out = "//" + *host + *out;
+
+    if (out->starts_with("//")) {
+        const std::string_view rest = std::string_view(*out).substr(2);
+        const std::string_view server = rest.substr(0, rest.find('/'));
+        // "?" and "." lead to devices.
+        if (server.find_first_not_of('.') == server.npos || server.find_first_of(":?") != server.npos) return std::nullopt;
+    } else {
+        out->erase(0, 1);
+        if (!startsWithDrive(*out) || (out->size() > 2 && (*out)[2] != '/')) return std::nullopt;
+        if (out->size() == 2) *out += '/';                          // "C:" alone is the current folder of the drive
+    }
     std::ranges::replace(*out, '/', '\\');
     return out;
 }

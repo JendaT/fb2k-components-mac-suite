@@ -37,7 +37,7 @@ TEST(decode) {
     CHECK_EQ(url::decode("a%20b%C3%a9+"), Text("a b\xC3\xA9+"));
     CHECK_EQ(url::decode("%00"), Text(std::string(1, '\0')));
     CHECK_EQ(url::decode(""), Text(""));
-    for (const char* bad : {"%", "%4", "%zz", "a%2", "%FF", "%C3", "%C3x", "%ED%A0%80", "%C0%80", "%F4%90%80%80", "\xFF"})
+    for (const char* bad : {"%", "%4", "%zz", "a%2", "%FF", "%C3", "%C3x", "%ED%A0%80", "%C0%80", "%F0%80%80%80", "%F4%90%80%80", "\xFF"})
         CHECK(!url::decode(bad));
 }
 
@@ -84,6 +84,15 @@ TEST(composeKeepsEmptyParts) {
 TEST(hostNames) {
     CHECK_EQ(url::cleanLikeNSURL("http://b\xC3\xBC" "cher.example/"), Text("http://xn--bcher-kva.example/"));
     CHECK_EQ(url::cleanLikeNSURL("tidal://\xC5\x99/"), Text("tidal://%C5%99/"));
+    CHECK_EQ(url::cleanLikeNSURL("http://\xE5\xB5\xB9\xE7\xA2\x95/"), Text("http://xn--bpt861d/"));
+    // A name has at most 63 bytes, the whole host 253.
+    const auto accepted = [](const std::string& host) { return url::cleanLikeNSURL("http://" + host + "/").has_value(); };
+    const std::string label(61, 'a');
+    CHECK(accepted("\xC3\xBC" + std::string(55, 'a')));
+    CHECK(!accepted("\xC3\xBC" + std::string(56, 'a')));
+    const std::string three = label + "." + label + "." + label + ".";    // 186 bytes, "\xC3\xBC" makes 7 more
+    CHECK(accepted(three + "\xC3\xBC." + std::string(59, 'a')));
+    CHECK(!accepted(three + "\xC3\xBC." + std::string(60, 'a')));
     CHECK(!url::cleanLikeNSURL("http://\xD7\x90/"));                       // Hebrew: refused, NSURL has xn--4db
     CHECK(!url::cleanLikeNSURL("http://e\xCC\x81/"));                      // a combining accent: the same
 }
@@ -119,6 +128,15 @@ TEST(resolveExamplesOfTheRfc) {
     CHECK_EQ(url::resolve("s:/a/b", "..//g"), Text("s:/.//g"));            // "g" doesn't become a host
 }
 
+// What NSURLSession requested for these Location headers.
+TEST(resolveRedirects) {
+    const std::pair<const char*, const char*> cases[] = {
+        {"/ok/\xE9?x", "https://a/ok/%E9?x"}, {"/ok/\xC3\xA9\xE9?x=\xFF", "https://a/ok/%C3%A9%E9?x=%FF"},
+        {"/ok/\xC3\xA9 b|c?t=\xC3\xA9", "https://a/ok/%C3%A9%20b%7Cc?t=%C3%A9"}, {"/ok/%zz?\xE9%zz", "https://a/ok/%25zz?%E9%25zz"},
+        {"ok/\xE9#f\xE9", "https://a/ok/%E9#f%E9"}, {"/ok/\xED\xA0\x80\xE9", "https://a/ok/%ED%A0%80%E9"}, {"?ok=\xE9", "https://a/r?ok=%E9"}};
+    for (const auto& [location, expected] : cases) CHECK_EQ(url::resolve("https://a/r", location), Text(expected));
+}
+
 TEST(fileUrls) {
     CHECK_EQ(url::fileUrl("/a b/%41;c#d", Style::Posix), "file:///a%20b/%2541%3Bc%23d");
     CHECK_EQ(url::fileUrl("/\xC3\xA9", Style::Posix), "file:///%C3%A9");   // NSURL decomposes the letter
@@ -129,7 +147,9 @@ TEST(fileUrls) {
 
     const std::pair<const char*, const char*> windows[] = {
         {R"(C:\a b\c;d.flac)", "file:///C:/a%20b/c%3Bd.flac"}, {R"(C:\)", "file:///C:/"}, {R"(\\server\share\a#b)", "file://server/share/a%23b"},
-        {"\\\\\xC3\xBC\\s", "file://%C3%BC/s"}};
+        {"\\\\\xC3\xBC\\s", "file://%C3%BC/s"},
+        {R"(\\server@SSL\DavWWWRoot\a@b.flac)", "file://server%40SSL/DavWWWRoot/a@b.flac"}, {R"(\\server@SSL@8443\d\a)", "file://server%40SSL%408443/d/a"},
+        {R"(\\c\s)", "file://c/s"}};
     for (const auto& [p, u] : windows) {
         CHECK_EQ(url::fileUrl(p, Style::Windows), u);
         CHECK_EQ(url::pathOfFileUrl(u, Style::Windows), Text(p));
@@ -138,8 +158,15 @@ TEST(fileUrls) {
     CHECK_EQ(url::fileUrl(R"(\\?\UNC\server\share)", Style::Windows), "file://server/share");
     CHECK_EQ(url::pathOfFileUrl("file://localhost/C:/a/", Style::Windows), Text(R"(C:\a)"));
     CHECK_EQ(url::pathOfFileUrl("file:////server/share", Style::Windows), Text(R"(\\server\share)"));
-    CHECK(!url::pathOfFileUrl("file:///a/b", Style::Windows));
-    CHECK(!url::pathOfFileUrl("file:///", Style::Windows));
+    for (const char* drive : {"file://C:/a/b", "file:///C:/a/b", "file:///C%3A/a/b", "file:///C:\\a\\b", "file://C:\\a\\b"})
+        CHECK_EQ(url::pathOfFileUrl(drive, Style::Windows), Text(R"(C:\a\b)"));
+    CHECK_EQ(url::pathOfFileUrl("file://C:/", Style::Windows), Text(R"(C:\)"));
+    CHECK_EQ(url::pathOfFileUrl("file:///C:/a%5C..%5Cb%2Fc", Style::Windows), Text(R"(C:\a%5C..%5Cb%2Fc)"));
+    CHECK_EQ(url::pathOfFileUrl("file:///a%5Cb", Style::Posix), Text("/a\\b"));
+    for (const char* bad : {"file:///a/b", "file:///", "file:///C:a", "file:///C:%5Ca", "file://u@h/s", "file://h:80/s", "file://C:80/s",
+                            "file://localhost:80/C:/a", "file://C%3A/a", "file://h%5Cs/a", "file://h%2Fs/a", "file://h%00/a", "file://[::1]/s",
+                            "file://%3F/C:/x", "file://./pipe/x", "file://%2E/pipe/x", "file:////./pipe/x", "file:////%3F/C:/x",
+                            "file://localhost//./pipe/x", "file://///./pipe/x"}) CHECK(!url::pathOfFileUrl(bad, Style::Windows));
 }
 
 TEST(addresses) {

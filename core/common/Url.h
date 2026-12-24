@@ -23,9 +23,11 @@ std::string compose(const Parts& p);
 using Query = std::vector<std::pair<std::string, std::optional<std::string>>>;
 Query parseQuery(std::string_view query);                           // decoded, order and repeats kept; not decoded if a character is invalid
 std::string composeQuery(const Query& q, Allowed valueSet = Allowed::QueryValue);
-std::optional<std::string> resolve(std::string_view base, std::string_view reference);   // redirects
+std::optional<std::string> resolve(std::string_view base, std::string_view reference);   // redirects; bytes of the reference that aren't UTF-8 are escaped
 std::string fileUrl(std::string_view absolutePath, path::Style style = path::kNative);
-std::optional<std::string> pathOfFileUrl(std::string_view s, path::Style style = path::kNative);   // no trailing slash; %2F and %00 stay
+// Without a trailing slash; %2F, %00 and, with Style::Windows, %5C stay escaped. That style refuses a user, a port and
+// device names, and reads "file://C:/a" as a drive.
+std::optional<std::string> pathOfFileUrl(std::string_view s, path::Style style = path::kNative);
 struct IpAddress { bool v6 = false; std::uint8_t bytes[16]{}; };
 std::optional<IpAddress> parseIp(std::string_view s);               // what inet_pton accepts, but no embedded NUL and no "%zone"
 }
