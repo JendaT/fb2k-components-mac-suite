@@ -18,6 +18,10 @@
 #include <string>
 #include <vector>
 
+// Hidden: every component compiles its own copy, and the loader would merge
+// exported inline functions across components, whatever version each was built from
+#pragma GCC visibility push(hidden)
+
 namespace jl_dep {
 
 // ---------------------------------------------------------------------------
@@ -74,10 +78,12 @@ struct Asset {
     std::string name;
     uint64_t size = 0;
     std::string url;                // browser_download_url
+    std::string digest;             // "sha256:<64 hex>", from GitHub; empty when it gave none
 };
 
 struct Release {
     std::string tag;
+    std::string title;              // "BPM Analyzer v0.1.0"
     bool draft = false;
     bool prerelease = false;
     std::vector<Asset> assets;
@@ -348,3 +354,5 @@ inline bool resumeIsFresh(const ResumeNote &n, int64_t now) {
 }
 
 } // namespace jl_dep
+
+#pragma GCC visibility pop

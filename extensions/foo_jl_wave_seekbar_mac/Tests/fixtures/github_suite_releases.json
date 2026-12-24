@@ -1,0 +1,1136 @@
+[
+ {
+  "tag_name": "simplaylist-v2.0.1",
+  "name": "SimPlaylist v2.0.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 2597062,
+    "digest": "sha256:9791b22ab06fbe99fd0f115bbbb7a9d2f654ae0a6c7377e16108a1376879c4bc",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v2.0.1/foo_jl_simplaylist.fb2k-component"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 100,
+    "digest": "sha256:ca3f07756bf23cd115119e66ab350bbf41a79319194056f28de3d8dc31480f57",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v2.0.1/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v2.0.0",
+  "name": "SimPlaylist v2.0.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 2583418,
+    "digest": "sha256:c1b7f51fc2895a540a5add9bf239edd1f735bad4a7f85fe4a11cca7987fccc1d",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v2.0.0/foo_jl_simplaylist.fb2k-component"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 100,
+    "digest": "sha256:0950bc9b24e3fb442158586933650e823192ff4885fa5b26f99e6b698d0dfad4",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v2.0.0/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "shell-v0.2.1",
+  "name": "JL Shell v0.2.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_shell.fb2k-component",
+    "size": 861187,
+    "digest": "sha256:1cf3f6e55555b7eabe19d9dff32dacfef59bb8574f482debd32521bb795cba8a",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/shell-v0.2.1/foo_jl_shell.fb2k-component"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 94,
+    "digest": "sha256:6e60b6a6580f464402140d7a04038560317c85cf29fae2f8d3fdafc7f610371a",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/shell-v0.2.1/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "shell-v0.2.0",
+  "name": "JL Shell v0.2.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_shell.fb2k-component",
+    "size": 838032,
+    "digest": "sha256:dc3f432a1e6997a382d482829bbdfd703acec5c72b6c5808f821c81e22b17ccc",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/shell-v0.2.0/foo_jl_shell.fb2k-component"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 94,
+    "digest": "sha256:ef528ade3adf72667f3548c3f1f0f4d8fd393a4d7f53566005c030f8392f2d96",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/shell-v0.2.0/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "playback-controls-v0.2.0",
+  "name": "Playback Controls v0.2.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_playback_controls.fb2k-component",
+    "size": 672757,
+    "digest": "sha256:ac8c992b77f849e5e40a496e632343a1c6e5c92c11e347b286255632afb469ba",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/playback-controls-v0.2.0/foo_jl_playback_controls.fb2k-component"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 106,
+    "digest": "sha256:44e968317c52bb70a3f25dd158ef4ccafaff5d8908c93fe3c2d90abe5656cffe",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/playback-controls-v0.2.0/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "albumart-v1.2.0",
+  "name": "Album Art v1.2.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_album_art.fb2k-component",
+    "size": 1127264,
+    "digest": "sha256:4783245f3ece6e70e0626dea656a6da417853db755821859352c7cef40689d5a",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/albumart-v1.2.0/foo_jl_album_art.fb2k-component"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 98,
+    "digest": "sha256:7ba61efe8a2b04cb9e9dab468435267ecbf7ef03cbff20bdea2ac3b2831b8c86",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/albumart-v1.2.0/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "waveform-seekbar-v2.1.1",
+  "name": "Waveform Seekbar v2.1.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_wave_seekbar.fb2k-component",
+    "size": 1463865,
+    "digest": "sha256:3581e51bc4bc34f2b39586e41f6a23f93303584fdb9669b43da019f7b3dbc673",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/waveform-seekbar-v2.1.1/foo_jl_wave_seekbar.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "vectorscope-v1.1.2",
+  "name": "Vectorscope v1.1.2",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_vectorscope.fb2k-component",
+    "size": 522537,
+    "digest": "sha256:45d9b599427a2a5855117fadd4296c9c41b567b55743da9912f85eef873e11fd",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/vectorscope-v1.1.2/foo_jl_vectorscope.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "spectrum-v1.1.2",
+  "name": "Spectrum Analyzer v1.1.2",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_spectrum.fb2k-component",
+    "size": 619175,
+    "digest": "sha256:cf6c747bef52948b8f20896b3f52ec67c6f8011ce0414c048ad568b5c91fb694",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/spectrum-v1.1.2/foo_jl_spectrum.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "spectrogram-v0.1.1",
+  "name": "Spectrogram v0.1.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_spectrogram.fb2k-component",
+    "size": 555279,
+    "digest": "sha256:000af774b051b0f8a917d2418f4bd7f1f93113af96985894092ff5676cb582d2",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/spectrogram-v0.1.1/foo_jl_spectrogram.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "levelmeter-v0.1.1",
+  "name": "Level Meter v0.1.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_levelmeter.fb2k-component",
+    "size": 586514,
+    "digest": "sha256:cabebfa6ec2dc942084bdf9966b68853d5f197ea3b79993f2e03a68e286ac988",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/levelmeter-v0.1.1/foo_jl_levelmeter.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "levelmeter-v0.1.0",
+  "name": "Level Meter v0.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_levelmeter.fb2k-component",
+    "size": 581067,
+    "digest": "sha256:78d61941620307fb10e0305782ac0e89c621a055365d31a7831db63cf965de5c",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/levelmeter-v0.1.0/foo_jl_levelmeter.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "tidal-v0.4.1",
+  "name": "Tidal Integration v0.4.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_tidal.fb2k-component",
+    "size": 1437356,
+    "digest": "sha256:d507dbb3cc207492a4380d73292a60486433f64478f37e2611a133293af40233",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/tidal-v0.4.1/foo_jl_tidal.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "plorg-v1.5.2",
+  "name": "Playlist Organizer v1.5.2",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_plorg.fb2k-component",
+    "size": 1177433,
+    "digest": "sha256:0c481b7ca17e1f0369eedfeee5eca16039415bd57c58dd2b4f84c53520d148a3",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/plorg-v1.5.2/foo_jl_plorg.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "waveform-seekbar-v2.1.0",
+  "name": "Waveform Seekbar v2.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_wave_seekbar.fb2k-component",
+    "size": 1456473,
+    "digest": "sha256:3d8e15ab56f2df9cdb0ef0ca156e94d63e6243004a02ee6c9ac5f5bd2cee4bf4",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/waveform-seekbar-v2.1.0/foo_jl_wave_seekbar.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "vectorscope-v1.1.1",
+  "name": "Vectorscope v1.1.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_vectorscope.fb2k-component",
+    "size": 517290,
+    "digest": "sha256:42c3b5c831fdc0cc72c7202be9f23b3324849a08c89168a92880d8b0137e5472",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/vectorscope-v1.1.1/foo_jl_vectorscope.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "spectrum-v1.1.1",
+  "name": "Spectrum Analyzer v1.1.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_spectrum.fb2k-component",
+    "size": 605913,
+    "digest": "sha256:972d46658b480d7c9a4b0eb1dca2efcf6242cc84483dbb489f852abf4f43d0ff",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/spectrum-v1.1.1/foo_jl_spectrum.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "spectrogram-v0.1.0",
+  "name": "Spectrogram v0.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_spectrogram.fb2k-component",
+    "size": 547552,
+    "digest": "sha256:bb4172d8c65bccd7ca1acbeff034da45121599c88e3e993ae29bf4b30ea6c2cf",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/spectrogram-v0.1.0/foo_jl_spectrogram.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "plorg-v1.5.1",
+  "name": "Playlist Organizer v1.5.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_plorg.fb2k-component",
+    "size": 1168388,
+    "digest": "sha256:fe26d7056dc9c3abdb774b2864d9459927292f6bc01c97ead572f982daec2acc",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/plorg-v1.5.1/foo_jl_plorg.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "queuemanager-v1.2.1",
+  "name": "Queue Manager v1.2.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_queue_manager.fb2k-component",
+    "size": 753863,
+    "digest": "sha256:aa778c5f2391ccb5e07f845d3682c9db75374bd8a9e8fafa1f0b412604c4e62a",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/queuemanager-v1.2.1/foo_jl_queue_manager.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "tidal-v0.4.0",
+  "name": "Tidal Integration v0.4.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_tidal.fb2k-component",
+    "size": 1407466,
+    "digest": "sha256:9a05cc273fd3c38d16fc7367525121269f5f4d0c3d2bc7785098f4c09e790dd3",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/tidal-v0.4.0/foo_jl_tidal.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.6.1",
+  "name": "SimPlaylist v1.6.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 1180291,
+    "digest": "sha256:e418ef1aef9b6eb1e90814f8c0c1d4208b59745663d8e5e44a9fe03e115f3a39",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.6.1/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "bpm-v0.1.0",
+  "name": "BPM Analyzer v0.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_bpm.fb2k-component",
+    "size": 8986039,
+    "digest": "sha256:b509f48e957267e8e3a615ea87d0ad722242d78bcdcd3983106d0ea6d34ac712",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/bpm-v0.1.0/foo_jl_bpm.fb2k-component"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 92,
+    "digest": "sha256:bee403b867800911719cd070edc7e9181002a65475c5a97d4f9b8d247790a012",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/bpm-v0.1.0/SHA256SUMS"
+   }
+  ]
+ },
+ {
+  "tag_name": "waveform-seekbar-v2.0.0",
+  "name": "Waveform Seekbar v2.0.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_wave_seekbar.fb2k-component",
+    "size": 985662,
+    "digest": "sha256:ed60f340fc95136744f33dec9981198bc17152009c15bd2f9089e0ffda99b121",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/waveform-seekbar-v2.0.0/foo_jl_wave_seekbar.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "vectorscope-v1.1.0",
+  "name": "Vectorscope v1.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_vectorscope.fb2k-component",
+    "size": 513675,
+    "digest": "sha256:f4e41c4af7ccf6635031016c17dc97652fa00b29a01a4acdb70d273dd9290afe",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/vectorscope-v1.1.0/foo_jl_vectorscope.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "spectrum-v1.1.0",
+  "name": "Spectrum Analyzer v1.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_spectrum.fb2k-component",
+    "size": 605650,
+    "digest": "sha256:0af61f74f4446552c44215dfcb191600b201049308813dd3b8f10649658404f0",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/spectrum-v1.1.0/foo_jl_spectrum.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "vectorscope-v1.0.0",
+  "name": "Vectorscope v1.0.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_vectorscope.fb2k-component",
+    "size": 513574,
+    "digest": "sha256:c1bcef003717a81eb4a1c15cd2ad034a74af780e864a5596b2f324817d618899",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/vectorscope-v1.0.0/foo_jl_vectorscope.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "spectrum-v1.0.0",
+  "name": "Spectrum Analyzer v1.0.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_spectrum.fb2k-component",
+    "size": 601717,
+    "digest": "sha256:846420dbb0929fcee5d6ea6d140f3ca4397502714f99996f0d271947d59501a7",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/spectrum-v1.0.0/foo_jl_spectrum.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "vectorscope-v0.1.0",
+  "name": "Vectorscope v0.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_vectorscope.fb2k-component",
+    "size": 569801,
+    "digest": "sha256:dd6a0782419b5f54403a0885720f15768b828ee41d2bff886ff80e0a161b00ac",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/vectorscope-v0.1.0/foo_jl_vectorscope.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "spectrum-v0.3.0",
+  "name": "Spectrum Analyzer v0.3.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_spectrum.fb2k-component",
+    "size": 582743,
+    "digest": "sha256:a3bc45043701c8a6e378fdfb7888124a532f08b9f45b0ddaac9971ba4d0c915a",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/spectrum-v0.3.0/foo_jl_spectrum.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.6.0",
+  "name": "SimPlaylist v1.6.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 1165955,
+    "digest": "sha256:12f06f894b76be5485dd93624411e62c24f00e9ee07c6ace31c23f1ed149e8d1",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.6.0/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "scrobble-v1.4.1",
+  "name": "Last.fm Scrobbler v1.4.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_scrobble.fb2k-component",
+    "size": 803299,
+    "digest": "sha256:7959fd311c45598d54ec980f6333d231ddb6bffe401c9fb1aca724b867f151fb",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/scrobble-v1.4.1/foo_jl_scrobble.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "spectrum-v0.2.0",
+  "name": "Spectrum Analyzer v0.2.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_spectrum.fb2k-component",
+    "size": 563369,
+    "digest": "sha256:e9e8236d0310fe9322068dc9727172e81b26c863e95987f5ca3667e546adbe4d",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/spectrum-v0.2.0/foo_jl_spectrum.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "spectrum-v0.1.0",
+  "name": "Spectrum Analyzer v0.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_spectrum.fb2k-component",
+    "size": 549033,
+    "digest": "sha256:cf216c456d9993aeda31bbf42c89dac613107867fd6a1e5a5e48cf333d38f27b",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/spectrum-v0.1.0/foo_jl_spectrum.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "queuemanager-v1.2.0",
+  "name": "Queue Manager v1.2.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_queue_manager.fb2k-component",
+    "size": 702788,
+    "digest": "sha256:24d71ba1e2b2c91a9a6895d6bfa57120831c6ce71c4f5650da2e39ce9313242a",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/queuemanager-v1.2.0/foo_jl_queue_manager.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "plorg-v1.5.0",
+  "name": "Playlist Organizer v1.5.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_plorg.fb2k-component",
+    "size": 1115700,
+    "digest": "sha256:ad852a98dd3253f2d55f9eba1b4d17b62bf08dfe94f64e3deae9fd20313d6447",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/plorg-v1.5.0/foo_jl_plorg.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.5.1",
+  "name": "SimPlaylist v1.5.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 1075382,
+    "digest": "sha256:ef6ed365e3bdc7f05650cb0338b097cc2f49a9c297272cf7c309e06ef82075ca",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.5.1/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "waveform-seekbar-v1.2.0",
+  "name": "Waveform Seekbar v1.2.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_wave_seekbar.fb2k-component",
+    "size": 791121,
+    "digest": "sha256:c6f7ed3f96e23eb31d45f9f02102010f32e161ea6687c04a4ffed51f1e794109",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/waveform-seekbar-v1.2.0/foo_jl_wave_seekbar.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.5.0",
+  "name": "SimPlaylist v1.5.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 1067036,
+    "digest": "sha256:f7d4e146075c3c512dcadf61b107e8864c632dd37800a9b229b38ca2847bde93",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.5.0/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "tidal-v0.3.0",
+  "name": "Tidal Integration v0.3.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_tidal.fb2k-component",
+    "size": 1057393,
+    "digest": "sha256:43762e4e1222aba09baae207effda37f07f5648f6af7b33c44511868957ccfd4",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/tidal-v0.3.0/foo_jl_tidal.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.4.6",
+  "name": "SimPlaylist v1.4.6",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 1025563,
+    "digest": "sha256:0f8792e8c94d5b146bc8adf83ad1571063579eccfbfdfb9e01675d65652750a9",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.4.6/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "scrobble-v1.4.0",
+  "name": "Last.fm Scrobbler v1.4.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_scrobble.fb2k-component",
+    "size": 795399,
+    "digest": "sha256:a0ea50f274c1e94a60cd8a9b0f0776ec3261deb6a6db48f4f7faf9088315f465",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/scrobble-v1.4.0/foo_jl_scrobble.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.4.5",
+  "name": "SimPlaylist v1.4.5",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 989651,
+    "digest": "sha256:44d7dc49b3d990e95a14b9200ef1338e28a4856454b37aa9b9185415d2c8c9ef",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.4.5/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.4.4",
+  "name": "SimPlaylist v1.4.4",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 985240,
+    "digest": "sha256:1ab2fd2c8ba02123ad0c7333c65d866fb2d8ff387ec1f0b8d7cc244b8f3c3d64",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.4.4/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.4.3",
+  "name": "SimPlaylist v1.4.3",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 970899,
+    "digest": "sha256:081cc02894d057fc3c767853a75ddaf198aea37857095368ef9c56bd781dfadd",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.4.3/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.4.2",
+  "name": "SimPlaylist v1.4.2",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 954456,
+    "digest": "sha256:1ef3ab3a4fc9944e4f61d3c06d549d4429451cb4536b9369784102f7ef3dd638",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.4.2/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.4.1",
+  "name": "SimPlaylist v1.4.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 949816,
+    "digest": "sha256:7844c1771bb0e66ebb17df30c1d6f2a69a8739aeb1631dca9a8600671b078b56",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.4.1/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "scrobble-v1.3.0",
+  "name": "Last.fm Scrobbler v1.3.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_scrobble.fb2k-component",
+    "size": 773009,
+    "digest": "sha256:7f057bf9b982037cc5c50f29d0593c1e3fc445514758b45c2658adaafd266d51",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/scrobble-v1.3.0/foo_jl_scrobble.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "effects_dsp-v1.0.0",
+  "name": "Effects DSP v1.0.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_effects_dsp.fb2k-component",
+    "size": 663035,
+    "digest": "sha256:7cd6edff6d6484b226d97a7f34074b57eac20f4428aedf166a8c0bda3d36c67e",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/effects_dsp-v1.0.0/foo_jl_effects_dsp.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.4.0",
+  "name": "SimPlaylist v1.4.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 937441,
+    "digest": "sha256:8ea04851cddd59572cf513eac9a183b99ff89213a0f1184d7598e75649f6a523",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.4.0/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "queuemanager-v1.1.2",
+  "name": "Queue Manager v1.1.2",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_queue_manager.fb2k-component",
+    "size": 668870,
+    "digest": "sha256:278673f228cb8d1bbe7d4ee65b364d3cbd50ed7bbec478c54956eec8cfc1ac30",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/queuemanager-v1.1.2/foo_jl_queue_manager.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.3.4",
+  "name": "SimPlaylist v1.3.4",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 929366,
+    "digest": "sha256:000289e0552f723206044dca1d3b8ae19c018b519d8adc358c3023c16c7a6577",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.3.4/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.3.3",
+  "name": "SimPlaylist v1.3.3",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 929140,
+    "digest": "sha256:e5a72d07e3efa2f2a42b39195938e5716c8f6b137508fd422d87d1cf887b8687",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.3.3/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.3.2",
+  "name": "SimPlaylist v1.3.2",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 928627,
+    "digest": "sha256:3a75593d0090ed2eff27c66feb9e95a77740be3abd07d266928f522ed0ae2e0b",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.3.2/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "scrobble-v1.2.0",
+  "name": "Last.fm Scrobbler v1.2.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_scrobble.fb2k-component",
+    "size": 740562,
+    "digest": "sha256:9ba25d75fd373d35be97adb014c30c5545ff652d5258a9145907f8054ab7bd9b",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/scrobble-v1.2.0/foo_jl_scrobble.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.3.1",
+  "name": "SimPlaylist v1.3.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 926094,
+    "digest": "sha256:3d2804b4a53d99244f14d35bea7c9d7afe775cf20d8f010a02969d1ba9e3844a",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.3.1/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.3.0",
+  "name": "SimPlaylist v1.3.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 913458,
+    "digest": "sha256:bc3f423b9efd9b2cdf69273c1f9b1b41f78f498e6ee01aedbf795604f6a6f384",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.3.0/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "queuemanager-v1.1.0",
+  "name": "Queue Manager v1.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_queue_manager.fb2k-component",
+    "size": 665253,
+    "digest": "sha256:5157e85ea489b17947bc7b11c77dada82ae3af14648e5777c6685e854df9d3e3",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/queuemanager-v1.1.0/foo_jl_queue_manager.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.2.1",
+  "name": "SimPlaylist v1.2.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 896716,
+    "digest": "sha256:09e5222a0b3f7f975870735f410873d1e125db7b3e91f46259f9c9adb769546d",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.2.1/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.2.0",
+  "name": "SimPlaylist v1.2.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 899003,
+    "digest": "sha256:9be84e8d98f85972a02c963eb2be59eccc3ffc75d98e4bb5b3379e87b2670b78",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.2.0/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.1.7",
+  "name": "SimPlaylist v1.1.7",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 891146,
+    "digest": "sha256:3d730f3a0d057159e0a91d71d7754cd2acd68de5313df9cbec7481bbc7a9c9f6",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.1.7/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.1.6",
+  "name": "SimPlaylist v1.1.6",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 889153,
+    "digest": "sha256:dd80b5c703e0769a335a525837ea9c473c375c46fe4ba4c5f0f05dd52946c755",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.1.6/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.1.5",
+  "name": "SimPlaylist v1.1.5",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 887835,
+    "digest": "sha256:91cd0f960ee0ecc47858047b45ad0d6306e88a6f05a737368c0dd5fc23523cd8",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.1.5/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "plorg-v1.3.0",
+  "name": "Playlist Organizer v1.3.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_plorg.fb2k-component",
+    "size": 852976,
+    "digest": "sha256:708302d14776b797a55ef7a3e10c678fa6b8a4082f3b8ad4afdd81efb8c133a8",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/plorg-v1.3.0/foo_jl_plorg.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.1.4",
+  "name": "SimPlaylist v1.1.4",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 872543,
+    "digest": "sha256:82e5c3db47e421bf106f5012765ced02ccdab27cda4957ff62e691e32e3572d3",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.1.4/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "waveform-v1.1.0",
+  "name": "Waveform Seekbar v1.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_wave_seekbar.fb2k-component",
+    "size": 781487,
+    "digest": "sha256:844b24838a6d3f3847fafe1e5d52180ee77ae3e9fc7e4db6a592a0d4b26a3ec6",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/waveform-v1.1.0/foo_jl_wave_seekbar.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.1.3",
+  "name": "SimPlaylist v1.1.3",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 415144,
+    "digest": "sha256:fc6cef8e3701f4e308080a85267cf707df4dc5a2826c9810bdb259fb5f71438d",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.1.3/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "foo_jl_biography-v1.0.0",
+  "name": "foo_jl_biography v1.0.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_biography.fb2k-component",
+    "size": 354274,
+    "digest": "sha256:4a4fd71292593a96a0a82044d6d764c47bde66a600e6e04cd7d2506d6beac83a",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/foo_jl_biography-v1.0.0/foo_jl_biography.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.1.2",
+  "name": "SimPlaylist v1.1.2",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 863513,
+    "digest": "sha256:f2cff64ad4d6cd016d65d549e983c21549cd87b2016455b40a0d1ca78a000a4a",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.1.2/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.1.1",
+  "name": "SimPlaylist v1.1.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 863561,
+    "digest": "sha256:05d24b083bf8c4efbac0eed384be4fda7937f7da3d63ff5f58459081afd5631e",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.1.1/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "queuemanager-v1.0.0",
+  "name": "Queue Manager v1.0.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_queue_manager.fb2k-component",
+    "size": 658493,
+    "digest": "sha256:3f7f8a2e671e7570cc78d1363dba9ad2535addd61009620e714c6fabf93137a3",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/queuemanager-v1.0.0/foo_jl_queue_manager.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "albumart-v1.0.1",
+  "name": "Album Art v1.0.1",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_album_art.fb2k-component",
+    "size": 651035,
+    "digest": "sha256:7575aca7ffa259f41b4ab182d85c947f96d4244aab65464efbbb8dcd30d64a8f",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/albumart-v1.0.1/foo_jl_album_art.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.1.0",
+  "name": "SimPlaylist v1.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 862975,
+    "digest": "sha256:4ad2e33619aa001e93f41c6ee946da40ded79722c1247672012bdd25e913e70c",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.1.0/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "plorg-v1.1.0",
+  "name": "Playlist Organizer v1.1.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_plorg.fb2k-component",
+    "size": 403982,
+    "digest": "sha256:0256e6b81db87d953b1c00ad282edd8901302f16dd7b9c17b965659f899f91f9",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/plorg-v1.1.0/foo_jl_plorg.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "waveform-v1.0.0",
+  "name": "Waveform Seekbar v1.0.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_wave_seekbar.fb2k-component",
+    "size": 773972,
+    "digest": "sha256:84920f6aa5bc4ec0041491d877cba77c0fdad2f43b92d6cdcd540726b5daa14f",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/waveform-v1.0.0/foo_jl_wave_seekbar.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "simplaylist-v1.0.0",
+  "name": "SimPlaylist v1.0.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_simplaylist.fb2k-component",
+    "size": 830153,
+    "digest": "sha256:67cb8e4615b6aca31f8a046b2e1ab60e7f2de14a76c437746838e40ebd9ac150",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v1.0.0/foo_jl_simplaylist.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "scrobble-v1.0.0",
+  "name": "Last.fm Scrobbler v1.0.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_scrobble.fb2k-component",
+    "size": 586091,
+    "digest": "sha256:c9b41d9a9ba6645b61e12a6bdf032f78e690ddd384f3753d46065ead0553c3f7",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/scrobble-v1.0.0/foo_jl_scrobble.fb2k-component"
+   }
+  ]
+ },
+ {
+  "tag_name": "plorg-v1.0.0",
+  "name": "Playlist Organizer v1.0.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+   {
+    "name": "foo_jl_plorg.fb2k-component",
+    "size": 399383,
+    "digest": "sha256:e58c39c558ae9fb3ebb527a5ab6922e373a0a41073258134d0a5300db11a59d3",
+    "browser_download_url": "https://github.com/JendaT/fb2k-components-mac-suite/releases/download/plorg-v1.0.0/foo_jl_plorg.fb2k-component"
+   }
+  ]
+ }
+]

@@ -9,6 +9,41 @@ can use it the same way.
 
 Nothing is downloaded without the user's click.
 
+## The suite popover
+
+Every "?" on a preferences page brings a download button along
+(`JLAddPreferencesInfoButton` calls `JLSuiteAddButton`). Its popover lists the
+suite's released components and installs or updates the ticked ones, then
+offers the restart. The code is only in `shared/jl_dependency/`: change it
+there and every component has it at its next build.
+
+A component needs three small files in `src/Integration/` and nothing in its
+pages or `Main.mm` (without them it does not link):
+
+- `JLDependencyPrefix.h` and `JLComponentInstallerUnit.mm`, as below
+- `JLSuitePopoverUnit.mm`:
+
+  ```objc
+  #include "../fb2k_sdk.h"
+  #include "JLDependencyPrefix.h"
+  #include "../../../../shared/jl_dependency/JLSuitePopover.mm"
+  ```
+
+A component whose settings live elsewhere gets its page from
+`JLInfoPreferencesPage.h` (see Biography's `InfoPreferencesPage.mm`). A test
+that lays out a page without the SDK defines an empty `JLSuiteAddButton`.
+
+What it lists comes from the repository's release list, read when the popover
+opens and kept ten minutes: the newest published release of each
+`foo_jl_*.fb2k-component` asset. A component released later appears by itself;
+its name and description come from `knownComponents()` in `jl_suite_core.h`,
+or the release title until it is added there. Packages are checked against
+GitHub's own SHA-256 digest of the asset (older releases have no
+`SHA256SUMS`), and the bundle's version must be the release's.
+
+A bundle is replaced while the old one runs. Until the restart, code that
+opens its resources late reads the new bundle's (BPM Analyzer's model).
+
 ## Files
 
 | File | What it is |
@@ -16,6 +51,10 @@ Nothing is downloaded without the user's click.
 | `jl_dependency_core.h` | Pure C++ (tested): versions, picking a release, the SHA256SUMS line, allowed hosts, the archive listing check, the gate's state, the resume note |
 | `jl_dependency_names.h` | Per-component Objective-C class names (see "Class prefix") |
 | `JLComponentInstaller.h/.mm` | Foundation only: release lookup, download, checks, install, set-aside bundles, the install lock |
+| `jl_suite_core.h` | Pure C++ (tested): the suite popover's list and row states |
+| `JLSuitePopover.h/.mm` | AppKit + SDK: the download button and its popover |
+| `JLInfoPreferencesPage.h` | The preferences page of a component whose settings live elsewhere |
+| `jl_dependency_restart.h` | Quits foobar2000 and opens it again |
 | `JLDependencyGate.h/.mm` | AppKit + SDK: `JLDependencyManager` (the flow, one per dependency) and `JLDependencyGate` (the view under the settings) |
 
 ## Using it in a component
@@ -130,7 +169,8 @@ gate shows "being installed from <dependent>" meanwhile.
 ## Testing notes
 
 - Pure core tests: Waveform Seekbar's `Tests/DependencyCoreTests.cpp`; the
-  release lookup against fixtures: `Tests/DependencyReleaseTests.mm`.
+  release lookup against fixtures: `Tests/DependencyReleaseTests.mm`; the suite
+  popover's list, row states and clean-up: `Tests/SuiteCatalogueTests.mm`.
 - Little Snitch on the development Mac blocks unsigned test binaries'
   connections to `release-assets.githubusercontent.com`, so the download can
   only be tried inside foobar2000 (allow it there once).
