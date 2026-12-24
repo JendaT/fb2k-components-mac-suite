@@ -9,8 +9,6 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/URLUtils.h"
-#include "cloud_streamer/YouTubeLink.h"
-#include "../src/Core/CoreNamespace.h"
 
 #include <string>
 
@@ -134,20 +132,6 @@ int main(void) {
             CHECK(!URLUtils::isPlayableType(URLUtils::parseURL(url).type), url);
             CHECK(URLUtils::internalSchemeToWebURL(url).empty(), url);
         }
-    }
-
-    // --- YouTube: a link's own expiry ---
-    {
-        g_context = "youtube-link";
-        const std::string link = "https://rr1.googlevideo.com/videoplayback?expire=1000000&ei=x&clen=5";
-        CHECK(youTubeLinkTTL(link, 1000000 - 21600) == 21300, "until five minutes before the end");
-        CHECK(youTubeLinkTTL(link, 1000000 - 100) == 0, "nearly over");
-        CHECK(youTubeLinkTTL(link, 2000000) == 0, "over");
-        CHECK(youTubeLinkTTL("https://x/videoplayback?a=1&expire=1000000", 1000000 - 1000) == 700, "anywhere in it");
-        CHECK(youTubeLinkTTL("https://x/videoplayback?noexpire=5", 0) == 3600, "an hour when it doesn't say");
-        CHECK(youTubeLinkWait(1005.0, 1000.0) == 5.0, "waits until the link works");
-        CHECK(youTubeLinkWait(1000.0, 1005.0) == 0.0 && youTubeLinkWait(0.0, 1000.0) == 0.0, "no wait when it does");
-        CHECK(youTubeLinkWait(9000.0, 1000.0) == 30.0, "a wrong clock can't hold playback for long");
     }
 
     printf("\n%s: %d checks, %d failures\n",

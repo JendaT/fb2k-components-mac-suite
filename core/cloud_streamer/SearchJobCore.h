@@ -4,8 +4,6 @@
 //
 //  Pure per-job search state: one abort flag and one delivery claim per job,
 //  plus the main-thread registry that cancels every live job at quit.
-//  C++17, header-only, no Foundation or SDK, so the unit tests compile it
-//  standalone.
 //
 
 #pragma once
