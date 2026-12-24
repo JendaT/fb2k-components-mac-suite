@@ -8,6 +8,7 @@
 #import "LastFmClient.h"
 #import "LastFmClient+Private.h"
 #import "LastFmConstants.h"
+#import "LastFmCredentials.h"
 #import "LastFmRequestBuilder.h"
 #import "LastFmResponseParser.h"
 #import "../Core/ScrobbleTrack.h"

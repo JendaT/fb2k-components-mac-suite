@@ -7,18 +7,11 @@
 
 #pragma once
 
-// Include secret credentials (not committed to git)
-#include "SecretConfig.h"
-
 namespace LastFm {
 
 // API endpoints
 static const char* const kBaseUrl = "https://ws.audioscrobbler.com/2.0/";
 static const char* const kAuthUrl = "https://www.last.fm/api/auth/";
-
-// API credentials from SecretConfig.h
-static const char* const kApiKey = LASTFM_API_KEY;
-static const char* const kApiSecret = LASTFM_API_SECRET;
 
 // API methods
 static const char* const kMethodGetToken = "auth.getToken";

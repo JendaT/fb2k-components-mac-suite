@@ -19,6 +19,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 
 namespace scrobble {
 
@@ -67,20 +68,20 @@ public:
     }
 
     /// Days before today of the day to check next (valid after CheckDay/Retry)
-    long daysBack() const { return m_nextDaysBack; }
+    std::int64_t daysBack() const { return m_nextDaysBack; }
 
     /// Backoff before re-checking after an error: 2s, then 4s
-    double retryDelay() const { return pow(2, m_retryCount); }
+    double retryDelay() const { return std::pow(2, m_retryCount); }
 
-    long currentStreak() const { return m_currentStreak; }
-    long daysChecked() const { return m_daysChecked; }
+    std::int64_t currentStreak() const { return m_currentStreak; }
+    std::int64_t daysChecked() const { return m_daysChecked; }
     bool scrobbledToday() const { return m_scrobbledToday; }
 
 private:
     bool m_scrobbledToday = false;
-    long m_currentStreak = 0;
-    long m_daysChecked = 0;
-    long m_nextDaysBack = 1;
+    std::int64_t m_currentStreak = 0;
+    std::int64_t m_daysChecked = 0;
+    std::int64_t m_nextDaysBack = 1;
     int m_retryCount = 0;
 };
 

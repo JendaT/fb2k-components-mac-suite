@@ -91,10 +91,6 @@ int main(void) {
         CHECK(!isValidTimestamp(kLastFmEpoch - 1, now), "before Last.fm epoch rejected");
         CHECK(!isValidTimestamp(0, now), "zero timestamp rejected");
         CHECK(!isValidTimestamp(-1, now), "negative timestamp rejected");
-
-        // Wall-clock overload sanity: a recent-past timestamp is valid,
-        // prehistoric and far-future are not.
-        CHECK(!isValidTimestamp(kLastFmEpoch - 1), "wall-clock overload rejects pre-epoch");
     }
 
     printf("ScrobbleRulesTests: %d checks, %d failures\n", g_checks, g_failures);

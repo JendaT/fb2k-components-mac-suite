@@ -204,6 +204,8 @@ int main(void) {
         t = [[ScrobbleTrack alloc] initWithArtist:@"A" title:@"T" duration:180];
         t.timestamp = 100;  // 1970 — before Last.fm existed
         CHECK(![t isValid], "pre-epoch timestamp invalid");
+        t.timestamp = (int64_t)time(NULL) + 3600;  // isValid reads the wall clock
+        CHECK(![t isValid], "timestamp an hour ahead invalid");
 
         t = [[ScrobbleTrack alloc] initWithArtist:@"A" title:@"T" duration:180];
         t.timestamp = 1751000000;

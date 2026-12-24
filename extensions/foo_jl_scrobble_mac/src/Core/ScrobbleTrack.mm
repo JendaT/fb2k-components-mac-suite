@@ -8,6 +8,8 @@
 #import "ScrobbleTrack.h"
 #import "ScrobbleRules.h"
 
+#include <ctime>
+
 @implementation ScrobbleTrack
 
 - (instancetype)init {
@@ -51,7 +53,7 @@
     }
 
     // Timestamp must be valid
-    if (!ScrobbleRules::isValidTimestamp(_timestamp)) {
+    if (!ScrobbleRules::isValidTimestamp(_timestamp, static_cast<int64_t>(time(nullptr)))) {
         return NO;
     }
 

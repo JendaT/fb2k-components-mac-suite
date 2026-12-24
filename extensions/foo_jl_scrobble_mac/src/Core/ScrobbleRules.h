@@ -8,8 +8,8 @@
 #pragma once
 
 #include <algorithm>
-#include <cmath>
-#include <ctime>
+#include <cstddef>
+#include <cstdint>
 
 namespace ScrobbleRules {
 
@@ -27,12 +27,12 @@ constexpr double kNowPlayingThreshold = 3.0;
 constexpr double kMaxTrackLength = 86400.0;
 
 // Earliest valid timestamp (Last.fm launch date: 2005-02-16)
-constexpr int64_t kLastFmEpoch = 1108540800;
+constexpr std::int64_t kLastFmEpoch = 1108540800;
 
 // Maximum field lengths for API
-constexpr size_t kMaxArtistLength = 1024;
-constexpr size_t kMaxTitleLength = 1024;
-constexpr size_t kMaxAlbumLength = 1024;
+constexpr std::size_t kMaxArtistLength = 1024;
+constexpr std::size_t kMaxTitleLength = 1024;
+constexpr std::size_t kMaxAlbumLength = 1024;
 
 /// Calculate required playback time for a track to be scrobbled
 inline double requiredPlaytime(double duration) {
@@ -52,14 +52,9 @@ inline bool isEligibleForNowPlaying(double playedTime) {
 }
 
 /// Validate timestamp is within reasonable bounds relative to a given "now"
-inline bool isValidTimestamp(int64_t timestamp, int64_t now) {
+inline bool isValidTimestamp(std::int64_t timestamp, std::int64_t now) {
     // Allow 60 seconds into future (clock skew), not before Last.fm existed
     return timestamp >= kLastFmEpoch && timestamp <= now + 60;
-}
-
-/// Validate timestamp against the current wall clock
-inline bool isValidTimestamp(int64_t timestamp) {
-    return isValidTimestamp(timestamp, static_cast<int64_t>(time(nullptr)));
 }
 
 /// Check if track is long enough to be scrobbled
