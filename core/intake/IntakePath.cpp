@@ -93,13 +93,19 @@ void normalizeLexically(std::string_view p, std::string &out) {
     if (out.empty()) out = "/";
 }
 
-// Rewrites `s` (UTF-8) to NFC in place. Leaves it unchanged when it is not
-// valid UTF-8.
-void toNFC(std::string &s) {
-    if (text::isValidUtf8(s)) s = text::normalize(s, text::Form::Composed);
+size_t replacementCharacters(std::string_view s) {
+    size_t count = 0;
+    for (size_t at = s.find("\uFFFD"); at != std::string_view::npos; at = s.find("\uFFFD", at + 3)) count++;
+    return count;
 }
 
 } // anonymous namespace
+
+std::string composedOrSame(std::string_view s) {
+    if (!text::isValidUtf8(s)) return std::string(s);
+    std::string out = text::normalize(s, text::Form::Composed);
+    return replacementCharacters(out) == replacementCharacters(s) ? out : std::string(s);
+}
 
 PathStatus normalizePath(std::string_view input, std::string &buffer, std::string_view &out) {
     out = std::string_view();
@@ -138,7 +144,7 @@ PathStatus normalizePath(std::string_view input, std::string &buffer, std::strin
     } else {
         normalizeLexically(p, buffer);
     }
-    if (hasNonASCII(buffer)) toNFC(buffer);
+    if (hasNonASCII(buffer)) buffer = composedOrSame(buffer);
     out = buffer;
     return PathStatus::Ok;
 }

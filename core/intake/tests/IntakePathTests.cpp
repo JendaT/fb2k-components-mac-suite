@@ -104,6 +104,8 @@ TEST(suite) {
     checkNormal("file:///x/../income/Cafe\xCC\x81/", "/income/Caf\xC3\xA9");
     // Hangul: conjoining jamo (NFD) compose to one syllable.
     checkNormal("/\xE1\x84\x92\xE1\x85\xA1", "/\xED\x95\x98");
+    // Old Hangul letters that make no syllable: as written, all of it.
+    checkNormal("/\u1113\u116Ae\u0301", "/\u1113\u116Ae\u0301");
     // Invalid UTF-8 cannot be normalized, but the bytes survive.
     checkNormal("/a/\xFF/../b\xFF", "/a/b\xFF");
 

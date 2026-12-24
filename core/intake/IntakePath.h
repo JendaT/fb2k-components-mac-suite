@@ -91,6 +91,11 @@ PathStatus normalizePath(std::string_view input, std::string &out);
 bool asciiFolderOf(std::string_view input, std::string_view &head);
 
 // "Ok", "Empty", "Relative" or "UnhandledScheme", for log lines.
+// `s` in NFC. Unchanged when it is not valid UTF-8, and when it holds old
+// Hangul letters that text::normalize would turn into U+FFFD: a key made of
+// those would match other names too.
+std::string composedOrSame(std::string_view s);
+
 const char *pathStatusName(PathStatus status);
 
 JL_COMPONENT_END
