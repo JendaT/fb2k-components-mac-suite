@@ -5,10 +5,11 @@
 
 #include "SpectrumAnalyzer.h"
 #include "SpectrumSettings.h"
-#include <Accelerate/Accelerate.h>
 #include <cmath>
 #include <algorithm>
+#include <bit>
 #include <chrono>
+#include <numbers>
 #include <utility>
 
 namespace {
@@ -42,6 +43,42 @@ namespace {
             out[i] = v[std::min(old - 1, (size_t)(((double)i + 0.5) * old / n))];
         }
         v.swap(out);
+    }
+
+    // Sum of a[i] * b[i]; `n` is a multiple of 32. Added up in this order the
+    // result has the last bits of vDSP_dotpr on arm64, and the loop over the
+    // partial sums can be vectorised.
+    float dotProduct(const float* a, const float* b, size_t n) {
+        constexpr size_t kLanes = 32;
+        float sum[kLanes] = {};
+        for (size_t i = 0; i < n; i += kLanes) {
+            for (size_t k = 0; k < kLanes; ++k) sum[k] += a[i + k] * b[i + k];
+        }
+        float quad[4];
+        for (size_t k = 0; k < 4; ++k) {
+            quad[k] = ((sum[8 + k] + sum[12 + k]) + (sum[16 + k] + sum[20 + k])) +
+                      ((sum[24 + k] + sum[28 + k]) + (sum[4 + k] + sum[k]));
+        }
+        return (quad[0] + quad[1]) + (quad[2] + quad[3]);
+    }
+
+    // out[i] = f(a[i], b[i]); `out` may be `a` or `b`. Four at a time with the
+    // results stored last: that is vectorised at -Os (the Mac's Release build)
+    // too, where a plain loop over pointers that may overlap is not.
+    template <typename F>
+    void combine(const float* a, const float* b, float* out, size_t n, F f) {
+        size_t i = 0;
+        for (; i + 4 <= n; i += 4) {
+            float result[4];
+            for (size_t k = 0; k < 4; ++k) result[k] = f(a[i + k], b[i + k]);
+            for (size_t k = 0; k < 4; ++k) out[i + k] = result[k];
+        }
+        for (; i < n; ++i) out[i] = f(a[i], b[i]);
+    }
+
+    void raiseTo(std::vector<float>& level, const std::vector<float>& other) {
+        combine(level.data(), other.data(), level.data(), level.size(),
+                [](float x, float y) { return std::max(x, y); });
     }
 
     // Peak history keeps at most one entry per 1/60 s; faster frames merge.
@@ -80,10 +117,6 @@ namespace {
 
 SpectrumAnalyzer::SpectrumAnalyzer(std::unique_ptr<SpectrumReader> reader) : _reader(std::move(reader)) {
     configure(Settings{});
-}
-
-SpectrumAnalyzer::~SpectrumAnalyzer() {
-    if (_fftSetup) vDSP_destroy_fftsetup(_fftSetup);
 }
 
 float SpectrumAnalyzer::barTarget(int i, const std::vector<float>& mag, const std::vector<double>& cumPow,
@@ -178,17 +211,15 @@ void SpectrumAnalyzer::configure(const SpectrumAnalyzer::Settings& settings) {
                                                     spectrum_config::kMaxPeakHoldMs / 1000.0f));
     if (_settings.rangeDb < 10.0f) _settings.rangeDb = 10.0f;
 
-    // FFT setup and analysis window for the current size.
-    if (!_fftSetup || _settings.fftSize != oldFftSize || _settings.window != oldWindow) {
+    // Transform and analysis window for the current size.
+    if (!_fft || _settings.fftSize != oldFftSize || _settings.window != oldWindow) {
         const int n = _settings.fftSize;
-        if (_fftSetup) vDSP_destroy_fftsetup(_fftSetup);
-        _fftLog2 = (int)std::lround(std::log2((double)n));
-        _fftSetup = vDSP_create_fftsetup((vDSP_Length)_fftLog2, kFFTRadix2);   // null on failure: tick() then reads nothing
+        _fft = std::make_unique<jl::RealFft<float>>(std::countr_zero((unsigned)n));   // size 0 on failure: tick() then reads nothing
         _window.resize((size_t)n);
         // Periodic (DFT-even) window. Blackman-Harris (4-term, -92 dB
         // sidelobes) gives a cleaner floor than Hann at the cost of wider peaks.
         for (int k = 0; k < n; ++k) {
-            const double x = 2.0 * M_PI * k / n;
+            const double x = 2.0 * std::numbers::pi * k / n;
             _window[(size_t)k] = (float)(_settings.window == spectrum_config::WindowBlackmanHarris
                 ? 0.35875 - 0.48829 * std::cos(x) + 0.14128 * std::cos(2 * x) - 0.01168 * std::cos(3 * x)
                 : 0.5 - 0.5 * std::cos(x));
@@ -524,29 +555,28 @@ void SpectrumAnalyzer::bandLevels(const filterbank::FilterBank& bank, std::vecto
 }
 
 void SpectrumAnalyzer::computeSpectrum(const std::vector<float>& in, std::vector<float>& mag) {
-    const int n = _settings.fftSize;
-    const int half = n / 2;
+    const size_t n = (size_t)_settings.fftSize;
+    const size_t half = n / 2;
     // Remove DC first. Zeroing bin 0 afterwards is not enough: the window
     // spreads an offset into the lowest bins, where it reads as bass.
     // Subtracting the window-weighted mean makes the windowed frame's DC term
     // exactly zero.
-    float weighted = 0.0f;
-    vDSP_dotpr(in.data(), 1, _window.data(), 1, &weighted, (vDSP_Length)n);
-    const float offset = -weighted / _windowSum;
-    vDSP_vsadd(in.data(), 1, &offset, _windowed.data(), 1, (vDSP_Length)n);
-    vDSP_vmul(_windowed.data(), 1, _window.data(), 1, _windowed.data(), 1, (vDSP_Length)n);
+    const float offset = -dotProduct(in.data(), _window.data(), n) / _windowSum;
+    combine(in.data(), _window.data(), _windowed.data(), n, [offset](float x, float w) { return (x + offset) * w; });
 
-    DSPSplitComplex split{_re.data(), _im.data()};
-    vDSP_ctoz(reinterpret_cast<const DSPComplex*>(_windowed.data()), 2, &split, 1, (vDSP_Length)half);
-    vDSP_fft_zrip(_fftSetup, &split, 1, (vDSP_Length)_fftLog2, kFFTDirection_Forward);
+    _fft->forward(_windowed.data(), _re.data(), _im.data());
 
-    // vDSP's real FFT returns twice the DFT. Amplitude of bin k is
+    // RealFft returns twice the DFT. Amplitude of bin k is
     // 2|X[k]| / sum(window), so a full-scale sine reads 1.0: with the factor
-    // of two from vDSP that is |zrip[k]| / sum(window).
-    mag.resize((size_t)half);
-    vDSP_zvabs(&split, 1, mag.data(), 1, (vDSP_Length)half);
+    // of two from RealFft that is |re, im| / sum(window).
+    mag.resize(half);
     const float scale = 1.0f / _windowSum;
-    vDSP_vsmul(mag.data(), 1, &scale, mag.data(), 1, (vDSP_Length)half);
+    combine(_re.data(), _im.data(), mag.data(), half, [scale](float re, float im) {
+        // Two statements, so that the same one of the squares is rounded first
+        // wherever multiply and add are fused.
+        const float square = re * re;
+        return std::sqrt(im * im + square) * scale;
+    });
     mag[0] = 0.0f;  // packed DC/Nyquist, never displayed
 }
 
@@ -620,8 +650,7 @@ void SpectrumAnalyzer::updatePeaks(double dtSec) {
     // merge into one entry forever, which never ages out of the hold window
     // and pins the peak line at the loudest level since.
     if (!_peakTimes.empty() && _clock - _peakTimes.back() < kPeakHistoryStep) {
-        std::vector<float>& last = _peakRing.back();
-        vDSP_vmax(last.data(), 1, _bars.data(), 1, last.data(), 1, (vDSP_Length)n);
+        raiseTo(_peakRing.back(), _bars);
     } else {
         std::vector<float> entry;
         if (!_peakPool.empty()) { entry.swap(_peakPool.back()); _peakPool.pop_back(); }
@@ -634,24 +663,21 @@ void SpectrumAnalyzer::updatePeaks(double dtSec) {
     if (_peakQ.size() != n) _peakQ.assign(n, 0.0f);
     while (!_peakTimes.empty() && _peakTimes.front() <= _clock - hold) {
         const double s = _peakTimes.front();
-        const float negFall = -(float)(std::max(0.0, s - _peakQTime) * fallPerSec);
-        const std::vector<float>& v = _peakRing.front();
-        vDSP_vsadd(_peakQ.data(), 1, &negFall, _peakQ.data(), 1, (vDSP_Length)n);
-        vDSP_vmax(_peakQ.data(), 1, v.data(), 1, _peakQ.data(), 1, (vDSP_Length)n);
+        const float fall = (float)(std::max(0.0, s - _peakQTime) * fallPerSec);
+        for (float& q : _peakQ) q -= fall;
+        raiseTo(_peakQ, _peakRing.front());
         _peakQTime = s;
         _peakPool.push_back(std::move(_peakRing.front()));
         _peakRing.pop_front();
         _peakTimes.pop_front();
     }
 
-    // Entry by entry across all bars (vectorised) rather than bar by bar
+    // Entry by entry across all bars rather than bar by bar
     // across the ring: up to bars x entries in the hold window per frame.
-    const float negQFall = -(float)(std::max(0.0, (_clock - hold) - _peakQTime) * fallPerSec);
-    vDSP_vsadd(_peakQ.data(), 1, &negQFall, _peaks.data(), 1, (vDSP_Length)n);
-    for (const std::vector<float>& v : _peakRing)
-        vDSP_vmax(_peaks.data(), 1, v.data(), 1, _peaks.data(), 1, (vDSP_Length)n);
-    const float zero = 0.0f;
-    vDSP_vthr(_peaks.data(), 1, &zero, _peaks.data(), 1, (vDSP_Length)n);
+    const float qFall = (float)(std::max(0.0, (_clock - hold) - _peakQTime) * fallPerSec);
+    for (size_t i = 0; i < n; ++i) _peaks[i] = _peakQ[i] - qFall;
+    for (const std::vector<float>& v : _peakRing) raiseTo(_peaks, v);
+    for (float& p : _peaks) p = std::max(p, 0.0f);
 }
 
 void SpectrumAnalyzer::clearPeakHistory() {
@@ -696,7 +722,7 @@ bool SpectrumAnalyzer::tick(double dt) {
         _fbEnd = -1.0;
     }
 
-    if (!filterBank && !_fftSetup) gotData = false;
+    if (!filterBank && _fft->size() == 0) gotData = false;
 
     // Stopped, and everything has fallen off the display: skip the per-frame
     // work until audio returns. The averaged spectrum is below the display

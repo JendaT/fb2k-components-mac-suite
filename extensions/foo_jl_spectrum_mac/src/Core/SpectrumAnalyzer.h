@@ -4,7 +4,7 @@
 //
 //  Reads PCM from the foobar2000 visualisation stream (through
 //  SpectrumReader), runs a windowed FFT
-//  on it (vDSP; Hann or Blackman-Harris) or a fractional-octave filter bank
+//  on it (Hann or Blackman-Harris) or a fractional-octave filter bank
 //  (FilterBank.h), and maps the result into a fixed number of frequency bars,
 //  with temporal smoothing and falling peak caps. Pure C++ (no Cocoa), driven
 //  once per display frame; all dynamics scale with the frame's duration, so
@@ -15,16 +15,17 @@
 
 #include "spectrum/FilterBank.h"
 #include "SpectrumReader.h"
+#include "common/Base.h"
+#include "common/RealFft.h"
 #include <chrono>
 #include <deque>
 #include <memory>
 #include <vector>
 
-struct OpaqueFFTSetup;  // vDSP FFTSetup
-
 namespace filterbank = jl::spectrum::filterbank;
 
-class SpectrumAnalyzer {
+// Hidden: its signatures name types of core, which the component must not export.
+class JL_HIDDEN SpectrumAnalyzer {
 public:
     struct Settings {
         int    analysis   = 0;       // spectrum_config::Analysis
@@ -54,7 +55,6 @@ public:
     };
 
     explicit SpectrumAnalyzer(std::unique_ptr<SpectrumReader> reader);
-    ~SpectrumAnalyzer();
     SpectrumAnalyzer(const SpectrumAnalyzer&) = delete;
     SpectrumAnalyzer& operator=(const SpectrumAnalyzer&) = delete;
 
@@ -138,12 +138,11 @@ private:
     std::chrono::steady_clock::time_point _readyFrom;
 
     // FFT
-    OpaqueFFTSetup* _fftSetup = nullptr;
-    int _fftLog2 = 0;
+    std::unique_ptr<jl::RealFft<float>> _fft;
     std::vector<float> _window;      // analysis window, fftSize
     float _windowSum = 1.0f;
     std::vector<float> _windowed;    // scratch, fftSize
-    std::vector<float> _re, _im;     // split-complex scratch, fftSize/2
+    std::vector<float> _re, _im;     // spectrum scratch, fftSize/2
     std::vector<float> _mid, _side;  // PCM for one FFT frame
 
     // Filter bank. Band i's level goes into bin i + 1 of _binMag, so the bar,

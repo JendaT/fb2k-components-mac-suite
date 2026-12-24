@@ -8,7 +8,6 @@
 //
 //  With an argument, writes what it shows now to that file instead.
 //
-// TEST_LIBS: -framework Accelerate
 
 #include "../src/Core/SpectrumAnalyzer.h"
 #include "AnalyzerScenarios.h"
@@ -16,19 +15,7 @@
 
 #include <cstdlib>
 #include <fstream>
-#include <new>
 #include <sstream>
-
-// The last bits of vDSP's transform depend on whether its buffers start on a
-// multiple of 64 bytes, which malloc leaves to chance for the small sizes. The
-// recorded levels are from buffers that do.
-void* operator new(std::size_t size) {
-    void* p = nullptr;
-    if (posix_memalign(&p, 64, size)) throw std::bad_alloc();
-    return p;
-}
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 namespace {
 
