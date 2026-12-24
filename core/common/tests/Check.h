@@ -1,7 +1,9 @@
 #pragma once
+#include <atomic>
 #include <cmath>
 #include <concepts>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <string>
 #include <string_view>
@@ -13,13 +15,25 @@
 // One test file is one program: this header has its main.
 //
 //   TEST(name) { CHECK(x); CHECK_EQ(actual, expected); CHECK_NEAR(actual, expected, tolerance); }
+//
+// Checks may run on any thread. A program that ends before all tests have run fails, whatever its exit code was.
 
 JL_BEGIN
 namespace test {
 struct Case { const char* name; void (*body)(); };
 inline std::vector<Case> cases;
-inline const char* current = "";
-inline int checks = 0, failures = 0;
+inline std::atomic<const char*> current = "";
+inline std::atomic<int> checks = 0, failures = 0;
+inline std::atomic<bool> finished = false;
+struct AtExit {
+    ~AtExit() {
+        if (finished) return;
+        std::printf("TESTS FAILED: the program ended in [%s]\n", current.load());
+        std::fflush(stdout);
+        std::_Exit(1);
+    }
+};
+inline AtExit atExit;
 struct Add { Add(const char* name, void (*body)()) { cases.push_back({name, body}); } };
 
 template <class T> concept Integer = std::integral<T> && !std::same_as<T, bool> && !std::same_as<T, char>
@@ -39,7 +53,7 @@ inline void report(bool ok, const char* file, int line, const std::string& what)
     ++checks;
     if (ok) return;
     ++failures;
-    std::printf("FAIL %s:%d [%s] %s\n", file, line, current, what.c_str());
+    std::printf("FAIL %s:%d [%s] %s\n", file, line, current.load(), what.c_str());
     std::fflush(stdout);                                           // in case the next line crashes
 }
 template <class A, class B> void equal(const A& a, const B& b, const char* text, const char* file, int line) {
@@ -61,7 +75,8 @@ inline int runAll() {
     }
     if (checks == 0) std::printf("no checks ran\n");
     const bool passed = failures == 0 && checks > 0;
-    std::printf("TESTS %s: %d checks, %d failures\n", passed ? "PASSED" : "FAILED", checks, failures);
+    std::printf("TESTS %s: %d checks, %d failures\n", passed ? "PASSED" : "FAILED", checks.load(), failures.load());
+    finished = true;
     return passed ? 0 : 1;
 }
 }

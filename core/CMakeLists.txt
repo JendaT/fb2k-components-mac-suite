@@ -4,7 +4,8 @@
 #   cmake -S core -B build/core-win -G Ninja --toolchain cmake/win-x64-clang-cl.cmake
 #   cmake --build <tree> && ctest --test-dir <tree> --output-on-failure
 #
-# Every folder here that has a CMakeLists.txt is built. A component's is one line:
+# Every folder here that has a CMakeLists.txt is built. One without may hold services.txt and nothing else.
+# A component's is one line:
 #
 #   jl_component(<folder name> [LIBS jl_sqlite jl_gzip])
 #
@@ -150,6 +151,16 @@ enable_testing()
 if(CMAKE_HOST_UNIX)
   add_test(NAME layers COMMAND "${JL_CORE_DIR}/check_layers.sh")
 endif()
+
+# Without its CMakeLists.txt a component's code and tests would be left out of every build without a word.
+file(GLOB_RECURSE _files RELATIVE "${JL_CORE_DIR}" CONFIGURE_DEPENDS "${JL_CORE_DIR}/*")
+foreach(_file ${_files})
+  string(REGEX MATCH "^[^/]+/" _dir "${_file}")
+  if(_dir AND NOT _dir MATCHES "^(tools|third_party|build)/$" AND NOT _file MATCHES "/services\\.txt$|/\\.DS_Store$"
+      AND NOT EXISTS "${JL_CORE_DIR}/${_dir}CMakeLists.txt")
+    message(FATAL_ERROR "core/${_file} is in no build: core/${_dir}CMakeLists.txt is missing")
+  endif()
+endforeach()
 
 # The components' order doesn't matter, but they need the common targets.
 set(_first common fb2k)

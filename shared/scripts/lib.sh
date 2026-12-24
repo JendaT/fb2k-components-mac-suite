@@ -88,6 +88,13 @@ do_build() {
         ruby Scripts/generate_xcode_project.rb || { print_error "Project generation failed"; return 1; }
     fi
 
+    # A project made before a file was added to core/ would build without it
+    local core_component="${PROJECT_NAME#foo_jl_}"
+    if ! ruby "$SHARED_DIR/core_sources.rb" "$core_component" "$PROJECT_NAME.xcodeproj/project.pbxproj"; then
+        print_error "BUILD FAILED"
+        return 1
+    fi
+
     # Clean if requested
     if [ "$clean_first" = true ]; then
         print_status "Cleaning build directory..."

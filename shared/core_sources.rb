@@ -4,6 +4,9 @@
 #   require_relative '../../../shared/core_sources'
 #   File.write(path, CoreSources.add_to(pbxproj_content, "vectorscope"))
 #
+# From a build script, to find out whether a project made earlier still fits (exit status 1 if not):
+#   ruby shared/core_sources.rb <component> <project.pbxproj>
+#
 # Every project gets core/ and shared/mac on its header search paths. The sources are added once the component has
 # core/<component>/CMakeLists.txt: the .cpp of core/common, core/fb2k, the component's folder with its fb2k and
 # third_party, the .cpp and .mm of shared/mac, and core/common/sqlite or gzip if that CMakeLists.txt names jl_sqlite
@@ -20,7 +23,11 @@ module CoreSources
   DEFINITIONS = { "playback_controls" => ["FOOBAR2000_HAVE_CFG_VAR_LEGACY=1"] }
 
   def self.active?(component)
-    File.file?(File.join(ROOT, "core", component, "CMakeLists.txt"))
+    folder = File.join(ROOT, "core", component)
+    return true if File.file?(File.join(folder, "CMakeLists.txt"))
+    stray = Dir.glob("**/*", base: folder).find { |f| File.file?(File.join(folder, f)) && f != "services.txt" }
+    abort "ERROR: core/#{component}/#{stray} is in no build: core/#{component}/CMakeLists.txt is missing" if stray
+    false
   end
 
   # Relative to the repository.
@@ -41,6 +48,14 @@ module CoreSources
     project = add_files(project, sources(component))
     check_names(project)
     project
+  end
+
+  # What the project lacks of core. A build without a source can succeed: a file that only registers a service leaves
+  # no unresolved symbol.
+  def self.missing(project, component)
+    lacks = sources(component).reject { |f| project.include?(%(path = "../../#{f}";)) }
+    lacks << "JL_OBJC_PREFIX" if active?(component) && !project.include?("JL_OBJC_PREFIX=")
+    lacks
   end
 
   def self.add_settings(project, component)
@@ -104,4 +119,10 @@ module CoreSources
   def self.uuid
     SecureRandom.hex(12).upcase
   end
+end
+
+if __FILE__ == $PROGRAM_NAME
+  abort "Usage: core_sources.rb <component> <project.pbxproj>" unless ARGV.size == 2
+  missing = CoreSources.missing(File.read(ARGV[1]), ARGV[0])
+  abort "ERROR: the Xcode project lacks #{missing.join(', ')}: build with --regenerate" unless missing.empty?
 end

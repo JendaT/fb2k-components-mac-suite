@@ -11,7 +11,8 @@
 #   core_tests_run                      run them
 #
 # Until the component has core/<component>/CMakeLists.txt, core_cxx only adds the include paths and the others do
-# nothing. That file also says which of core/common/sqlite and gzip belong in the library.
+# nothing; a folder that holds more than services.txt without that file is an error. The file also says which of
+# core/common/sqlite and gzip belong in the library.
 #
 # Sets: CORE_ACTIVE           0 or 1
 #       CORE_INCLUDES         include flags, for compiles that don't go through core_cxx
@@ -37,7 +38,15 @@ CORE_TEST_BINARIES=()
 CORE_OWN_TESTS=0
 
 CORE_ACTIVE=0
-[ ! -f "$CORE_DIR/CMakeLists.txt" ] || CORE_ACTIVE=1
+if [ -f "$CORE_DIR/CMakeLists.txt" ]; then
+    CORE_ACTIVE=1
+elif [ -d "$CORE_DIR" ]; then
+    _file="$(find "$CORE_DIR" -type f ! -name services.txt ! -name .DS_Store | head -1)"
+    if [ -n "$_file" ]; then
+        echo "ERROR: $_file is in no build: $CORE_DIR/CMakeLists.txt is missing" >&2
+        exit 1
+    fi
+fi
 
 CORE_INCLUDES=(-I "$CORE_ROOT/core" -I "$CORE_ROOT/shared/mac")
 [ ! -d "$CORE_DIR/third_party" ] || CORE_INCLUDES+=(-isystem "$CORE_DIR/third_party")
