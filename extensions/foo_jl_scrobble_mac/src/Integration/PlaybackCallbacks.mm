@@ -7,12 +7,15 @@
 
 #include "../fb2k_sdk.h"
 #import "../Core/ScrobbleTrack.h"
-#import "../Core/ScrobbleRules.h"
-#import "../Core/PlaybackTracker.h"
 #import "../Core/ScrobbleConfig.h"
 #import "../Services/ScrobbleService.h"
 
 #include <mutex>
+
+#include "scrobble/PlaybackTracker.h"
+#include "scrobble/ScrobbleRules.h"
+
+using namespace jl::scrobble;
 
 namespace {
 
@@ -42,7 +45,7 @@ public:
                 m_currentTrack = extractTrackInfo(track);
 
                 int64_t startTime = (int64_t)[[NSDate date] timeIntervalSince1970];
-                scrobble::PlaybackDecision decision = m_tracker.beginTrack(
+                PlaybackDecision decision = m_tracker.beginTrack(
                     m_currentTrack != nil,
                     m_currentTrack ? (double)m_currentTrack.duration : 0.0,
                     m_currentTrack ? m_currentTrack.isValid : false,
@@ -74,7 +77,7 @@ public:
             try {
                 if (!m_currentTrack) return;
 
-                scrobble::PlaybackDecision decision = m_tracker.onTime(time);
+                PlaybackDecision decision = m_tracker.onTime(time);
 
                 // Note: the scrobble itself is NOT submitted here. Once the track
                 // crosses the eligibility threshold it just stays eligible; the
@@ -108,7 +111,7 @@ public:
                 // on_playback_new_track will scrobble it). Covers manual stop,
                 // end of playlist, and shutdown (stop_reason_shutting_down).
                 bool startingAnother = (reason == play_control::stop_reason_starting_another);
-                scrobble::PlaybackDecision decision = m_tracker.onStop(startingAnother);
+                PlaybackDecision decision = m_tracker.onStop(startingAnother);
 
                 if (decision.scrobble && m_currentTrack) {
                     if (reason == play_control::stop_reason_shutting_down) {
@@ -168,7 +171,7 @@ public:
             std::lock_guard<std::mutex> lock(m_mutex);
             // Pause is a boundary: submit the scrobble if the track already
             // became eligible, so the listen isn't lost if playback never resumes.
-            scrobble::PlaybackDecision decision = m_tracker.onPause(state);
+            PlaybackDecision decision = m_tracker.onPause(state);
 
             if (decision.scrobble && m_currentTrack) {
                 console::info("[Scrobble] Finalizing on pause");
@@ -185,7 +188,7 @@ public:
 private:
     std::mutex m_mutex;
     ScrobbleTrack* m_currentTrack = nil;
-    scrobble::PlaybackTracker m_tracker;
+    PlaybackTracker m_tracker;
 
     /// Stamp the track with its start-of-playback timestamp and hand it to
     /// the service (must hold mutex)

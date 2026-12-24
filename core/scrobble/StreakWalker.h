@@ -19,9 +19,10 @@
 #pragma once
 
 #include <cmath>
-#include <cstdint>
 
-namespace scrobble {
+#include "common/Base.h"
+
+JL_COMPONENT_BEGIN(scrobble)
 
 class StreakWalker {
 public:
@@ -85,4 +86,4 @@ private:
     int m_retryCount = 0;
 };
 
-}  // namespace scrobble
+JL_COMPONENT_END

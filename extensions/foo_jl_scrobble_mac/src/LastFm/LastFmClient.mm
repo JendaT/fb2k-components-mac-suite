@@ -7,7 +7,6 @@
 
 #import "LastFmClient.h"
 #import "LastFmClient+Private.h"
-#import "LastFmConstants.h"
 #import "LastFmCredentials.h"
 #import "LastFmRequestBuilder.h"
 #import "LastFmResponseParser.h"
@@ -15,12 +14,15 @@
 #import "../Core/TopAlbum.h"
 #import "../Core/RecentTrack.h"
 #import "../Core/ScrobbleConfig.h"
-#import "../Core/StreakWalker.h"
+#include "scrobble/LastFmConstants.h"
+#include "scrobble/StreakWalker.h"
+
+using namespace jl::scrobble;
 
 // Discovery state implementation; the pure walk lives in the walker
 @implementation LastFmStreakDiscoveryState {
 @public
-    scrobble::StreakWalker walker;
+    StreakWalker walker;
 }
 @end
 
@@ -879,7 +881,7 @@
 
         if (error) {
             switch (state->walker.onDayError()) {
-                case scrobble::StreakWalker::Action::Exhausted:
+                case StreakWalker::Action::Exhausted:
                     // Max retries reached - complete with partial results
                     [self completeStreakDiscovery:state complete:NO error:error];
                     return;
@@ -897,7 +899,7 @@
         }
 
         switch (state->walker.onDayResult(hasScrobbles)) {
-            case scrobble::StreakWalker::Action::CheckDay: {
+            case StreakWalker::Action::CheckDay: {
                 // Day had scrobbles - streak extended, keep walking
                 dispatch_async(dispatch_get_main_queue(), ^{
                     if (state.progressBlock) {

@@ -13,7 +13,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// Internal state for a streak discovery operation. The walk itself
-/// (streak/day counters, retry backoff) lives in a scrobble::StreakWalker
+/// (streak/day counters, retry backoff) lives in a StreakWalker
 /// ivar declared in the implementation; this object owns the async
 /// context around it.
 @interface LastFmStreakDiscoveryState : NSObject

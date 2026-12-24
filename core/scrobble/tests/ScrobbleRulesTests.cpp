@@ -6,7 +6,7 @@
 //  Compiled standalone (pure C++); gating phase of Scripts/build.sh.
 //
 
-#include "../src/Core/ScrobbleRules.h"
+#include "scrobble/ScrobbleRules.h"
 
 #include <cstdio>
 #include <string>
@@ -35,7 +35,7 @@ static std::string g_context;
     } while (0)
 
 int main(void) {
-    using namespace ScrobbleRules;
+    using namespace jl::scrobble::ScrobbleRules;
 
     // --- requiredPlaytime: 50% of duration capped at 4 minutes ---
     {

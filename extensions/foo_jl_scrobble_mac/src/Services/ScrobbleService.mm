@@ -16,7 +16,10 @@
 #import "../LastFm/LastFmClient.h"
 #import "../LastFm/LastFmAuth.h"
 #import "../LastFm/LastFmErrors.h"
-#import "../LastFm/LastFmConstants.h"
+
+#include "scrobble/LastFmConstants.h"
+
+using namespace jl::scrobble;
 
 @interface ScrobbleService ()
 @property (nonatomic, readwrite) ScrobbleServiceState state;

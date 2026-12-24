@@ -7,11 +7,14 @@
 
 #import "LastFmAuth.h"
 #import "LastFmClient.h"
-#import "LastFmConstants.h"
 #import "LastFmErrors.h"
 #import "../Core/KeychainHelper.h"
 #import "../Core/ScrobbleNotifications.h"
 #import <AppKit/AppKit.h>
+
+#include "scrobble/LastFmConstants.h"
+
+using namespace jl::scrobble;
 
 // Keychain account for session key
 static NSString* const kKeychainSessionAccount = @"lastfm_session";

@@ -6,7 +6,7 @@
 //  Compiled standalone (pure C++); gating phase of Scripts/build.sh.
 //
 
-#include "../src/Core/StreakWalker.h"
+#include "scrobble/StreakWalker.h"
 
 #include <cstdio>
 #include <string>
@@ -24,8 +24,8 @@ static std::string g_context;
         }                                                                       \
     } while (0)
 
-using scrobble::StreakWalker;
-using Action = scrobble::StreakWalker::Action;
+using jl::scrobble::StreakWalker;
+using Action = jl::scrobble::StreakWalker::Action;
 
 int main(void) {
     // --- Scrobbled today, 5-day streak, then a gap ---
@@ -38,7 +38,7 @@ int main(void) {
         CHECK(w.daysBack() == 1, "first check is yesterday");
 
         // Days 1-4 back all have scrobbles
-        for (long day = 1; day <= 4; day++) {
+        for (int day = 1; day <= 4; day++) {
             CHECK(w.daysBack() == day, "walks one day at a time");
             CHECK(w.onDayResult(true) == Action::CheckDay, "confirmed day continues walk");
         }

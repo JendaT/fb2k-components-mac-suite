@@ -8,9 +8,10 @@
 #pragma once
 
 #include <algorithm>
-#include <cstddef>
-#include <cstdint>
 
+#include "common/Base.h"
+
+JL_COMPONENT_BEGIN(scrobble)
 namespace ScrobbleRules {
 
 // Track must be at least 30 seconds
@@ -68,3 +69,4 @@ inline bool canScrobble(double duration, double playedTime) {
 }
 
 } // namespace ScrobbleRules
+JL_COMPONENT_END

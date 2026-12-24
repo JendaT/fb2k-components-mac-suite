@@ -6,9 +6,12 @@
 //
 
 #import "ScrobbleTrack.h"
-#import "ScrobbleRules.h"
 
 #include <ctime>
+
+#include "scrobble/ScrobbleRules.h"
+
+using namespace jl::scrobble;
 
 @implementation ScrobbleTrack
 

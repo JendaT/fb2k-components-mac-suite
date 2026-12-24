@@ -18,16 +18,6 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
-echo "==> Compiling unit tests (ScrobbleRules)..."
-core_cxx -std=gnu++20 -O1 -Wall \
-    "$PROJECT_DIR/Tests/ScrobbleRulesTests.cpp" \
-    -o "$TEST_BUILD_DIR/scrobble_rules_tests"
-
-echo "==> Compiling unit tests (PlaybackTracker)..."
-core_cxx -std=gnu++20 -O1 -Wall \
-    "$PROJECT_DIR/Tests/PlaybackTrackerTests.cpp" \
-    -o "$TEST_BUILD_DIR/playback_tracker_tests"
-
 echo "==> Compiling unit tests (Model parsing)..."
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/ModelParsingTests.mm" \
@@ -36,11 +26,6 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/src/Core/ScrobbleTrack.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/model_parsing_tests"
-
-echo "==> Compiling unit tests (StreakWalker)..."
-core_cxx -std=gnu++20 -O1 -Wall \
-    "$PROJECT_DIR/Tests/StreakWalkerTests.cpp" \
-    -o "$TEST_BUILD_DIR/streak_walker_tests"
 
 echo "==> Compiling unit tests (Queue + Streak)..."
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
@@ -74,9 +59,6 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     -o "$TEST_BUILD_DIR/rate_limiter_tests"
 
 echo "==> Running unit tests..."
-"$TEST_BUILD_DIR/scrobble_rules_tests"
-"$TEST_BUILD_DIR/playback_tracker_tests"
-"$TEST_BUILD_DIR/streak_walker_tests"
 "$TEST_BUILD_DIR/model_parsing_tests"
 "$TEST_BUILD_DIR/queue_streak_tests"
 "$TEST_BUILD_DIR/widget_layout_tests"

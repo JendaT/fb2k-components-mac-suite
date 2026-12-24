@@ -7,6 +7,9 @@
 
 #pragma once
 
+#include "common/Base.h"
+
+JL_COMPONENT_BEGIN(scrobble)
 namespace LastFm {
 
 // API endpoints
@@ -39,3 +42,4 @@ static const int kBurstCapacity = 750;            // 5min * 5tps / 2
 static const int kMaxScrobblesPerBatch = 50;      // Last.fm limit
 
 } // namespace LastFm
+JL_COMPONENT_END

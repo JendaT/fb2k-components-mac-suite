@@ -11,11 +11,10 @@
 
 #pragma once
 
-#include <cstdint>
+#include "common/Base.h"
+#include "scrobble/ScrobbleRules.h"
 
-#include "ScrobbleRules.h"
-
-namespace scrobble {
+JL_COMPONENT_BEGIN(scrobble)
 
 /// What the caller should do after feeding an event to the tracker.
 /// When `scrobble` is set, the track must be stamped with `timestamp`
@@ -151,4 +150,4 @@ private:
     bool m_sentNowPlaying = false;
 };
 
-}  // namespace scrobble
+JL_COMPONENT_END

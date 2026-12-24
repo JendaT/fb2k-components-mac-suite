@@ -6,7 +6,7 @@
 //  Compiled standalone (pure C++); gating phase of Scripts/build.sh.
 //
 
-#include "../src/Core/PlaybackTracker.h"
+#include "scrobble/PlaybackTracker.h"
 
 #include <cstdio>
 #include <string>
@@ -24,8 +24,8 @@ static std::string g_context;
         }                                                                       \
     } while (0)
 
-using scrobble::PlaybackTracker;
-using scrobble::PlaybackDecision;
+using jl::scrobble::PlaybackTracker;
+using jl::scrobble::PlaybackDecision;
 
 // Feed 1-second ticks from `from` (exclusive) to `to` (inclusive), returning
 // the OR of decisions and asserting scrobble fires at most once.
