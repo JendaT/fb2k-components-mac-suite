@@ -26,7 +26,8 @@
 # linked automatically when it exists (header-only modules need nothing).
 # A test file declares anything else with comment lines:
 #   // TEST_DEPS: src/Core/PlaylistLayoutModel.mm    extra sources, project-relative
-#   // TEST_CFLAGS: -DSOME_DEFINE                    extra flags, for all the test's sources
+#   // TEST_CFLAGS: -DSOME_DEFINE                    extra flags, for all the test's sources; @PROJECT@ in one
+#                                                    stands for this component's folder
 #   // TEST_FRAMEWORKS: AppKit                       extra frameworks
 #   // TEST_RUN: alone                               run by itself, after the others (above)
 # Values are whitespace-split, so they can't contain spaces.
@@ -380,7 +381,7 @@ for test_file in ${TEST_FILES[@]+"${TEST_FILES[@]}"}; do
         sources+=("$PROJECT_DIR/$dep")
     done
     for flag in $(directive_values TEST_CFLAGS "$test_file"); do
-        compile_flags+=("$flag")
+        compile_flags+=("${flag//@PROJECT@/$PROJECT_DIR}")
     done
     for framework in $(directive_values TEST_FRAMEWORKS "$test_file"); do
         link_flags+=(-framework "$framework")

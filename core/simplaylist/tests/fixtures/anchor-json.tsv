@@ -1,0 +1,93 @@
+# Scroll anchors: what decodeScrollAnchor reads from a stored row. Recorded by Tests/JsonFixtureTests.mm.
+# stored text<TAB>index, or none<TAB>offset<TAB>written again
+{"index":8000,"offset":0.0}	8000	0	{"index":8000,"offset":0.0}
+{"index":40000,"offset":-132.5}	40000	-132.5	{"index":40000,"offset":-132.5}
+{"offset":1.5,"index":3}	3	1.5	{"index":3,"offset":1.5}
+{"index":7}	7	0	{"index":7,"offset":0.0}
+	none
+  	none
+ {"index" : 1 , "offset" : 2.5 } \n	1	2.5	{"index":1,"offset":2.5}
+{"index":7,"offset":true}	7	0	{"index":7,"offset":0.0}
+{"index":7,"offset":null}	7	0	{"index":7,"offset":0.0}
+{"index":7,"offset":"3"}	7	0	{"index":7,"offset":0.0}
+{"index":true}	none
+{"index":false}	none
+{"index":"5"}	none
+{"index":null}	none
+{"index":[1]}	none
+{"index":-1}	none
+{"index":-0}	0	0	{"index":0,"offset":0.0}
+{"index":-0.0}	0	0	{"index":0,"offset":0.0}
+{"index":1.0}	1	0	{"index":1,"offset":0.0}
+{"index":1.5}	none
+{"index":1e3}	1000	0	{"index":1000,"offset":0.0}
+{"index":1E+3}	1000	0	{"index":1000,"offset":0.0}
+{"index":100e-2}	1	0	{"index":1,"offset":0.0}
+{"index":9007199254740991}	9007199254740991	0	{"index":9007199254740991,"offset":0.0}
+{"index":9007199254740992}	none
+{"index":9007199254740993}	none
+{"index":18446744073709551615}	none
+{"index":18446744073709551616}	none
+{"index":1e300}	none
+{"index":1e400}	none
+{"index":01}	none
+{"index":+1}	none
+{"index":.5}	none
+{"index":1.}	none
+{"index":0x10}	none
+{"index":NaN}	none
+{"index":Infinity}	none
+{"index":1,"offset":999999999.9}	1	999999999.89999998	{"index":1,"offset":999999999.9}
+{"index":1,"offset":1000000000}	1	0	{"index":1,"offset":0.0}
+{"index":1,"offset":-1000000000}	1	0	{"index":1,"offset":0.0}
+{"index":1,"offset":1e400}	none
+{"index":1,"offset":1e-400}	1	0	{"index":1,"offset":0.0}
+{"index":1,"offset":0.1}	1	0.10000000000000001	{"index":1,"offset":0.1}
+{"index":1,"offset":2412.3}	1	2412.3000000000002	{"index":1,"offset":2412.3}
+{"index":1,"offset":123456789.123456789}	1	123456789.12345679	{"index":1,"offset":123456789.1}
+{"index":1,"offset":-0.0}	1	-0	{"index":1,"offset":0.0}
+{"index":1,"index":2}	1	0	{"index":1,"offset":0.0}
+{"index":1,"offset":1,"offset":2}	1	1	{"index":1,"offset":1.0}
+{"index":1,}	1	0	{"index":1,"offset":0.0}
+{"index":1,,}	none
+{,"index":1}	none
+[{"index":1}]	none
+"index"	none
+1	none
+null	none
+true	none
+{"index":1}{"index":2}	none
+{"index":1} x	none
+{"index":1}\n\n	1	0	{"index":1,"offset":0.0}
+{"index":1	none
+{"index"}	none
+{"index":}	none
+{index:1}	none
+{'index':1}	none
+{"\\u0069ndex":1}	1	0	{"index":1,"offset":0.0}
+{"INDEX":1}	none
+{"index ":1}	none
+{"index":1,"later":{"a":[1,2,{"b":null}]}}	1	0	{"index":1,"offset":0.0}
+{"index":1,"s":"\\ud800"}	none
+{"index":1,"s":"\\ud83c\\udfa7"}	1	0	{"index":1,"offset":0.0}
+{"index":1,"s":"\\x"}	none
+{"index":1,"s":"a\tb"}	none
+{"index":1,"s":"a\\/b"}	1	0	{"index":1,"offset":0.0}
+{"index":1} // c	none
+/* c */{"index":1}	none
+\xEF\xBB\xBF{"index":1}	1	0	{"index":1,"offset":0.0}
+{"index":1,"s":"\xFF"}	none
+{"index":1,"\xC3":2}	none
+\xFF\xFE	none
+\xFF\xFE{\x00"\x00i\x00n\x00d\x00e\x00x\x00"\x00:\x001\x00}\x00	1	0	{"index":1,"offset":0.0}
+\xFE\xFF\x00{\x00}	none
+{\x00"\x00i\x00n\x00d\x00e\x00x\x00"\x00:\x001\x00}\x00	1	0	{"index":1,"offset":0.0}
+{"index":1}\x00	none
+\x00{"index":1}	none
+{"index":1,"s":"\xED\xA0\x80"}	none
+{"index":1,"s":"\x01"}	none
+{"index":1,"s":"\x7F"}	1	0	{"index":1,"offset":0.0}
+\x0C{"index":1}	none
+\xC2\xA0{"index":1}	none
+{"index":1,"n":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}	1	0	{"index":1,"offset":0.0}
+{"index":1,"n":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}	none
