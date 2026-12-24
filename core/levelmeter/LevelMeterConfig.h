@@ -56,8 +56,9 @@ constexpr int kMaxPeakFallTenths     = 600;
 constexpr int kDefaultPeakHoldMs     = 1500;
 constexpr int kMaxPeakHoldMs         = 5000;
 constexpr bool kDefaultHoldForever   = false;
-// Clip light after this many samples in a row at full scale; 1 is any peak
-constexpr int kDefaultOverSamples    = 1;
+// Clip light after this many samples in a row at full scale; 1 is any peak.
+// 3 is a real clip: mastered music often touches full scale for one sample.
+constexpr int kDefaultOverSamples    = 3;
 inline constexpr int kOverSampleChoices[] = { 1, 2, 3, 4, 5, 8, 10 };
 constexpr int kDefaultTargetLufs     = -14;
 inline constexpr int kTargetChoices[]    = { -9, -11, -14, -16, -18, -23, -24 };

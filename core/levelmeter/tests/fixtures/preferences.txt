@@ -61,8 +61,8 @@ Peak hold 1.5 s
 slider 0..5000 at 1500
 [ ] Hold peaks until clicked
 Clip light after
-<1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 1 sample
-Samples in a row at full scale. 1 lights on any peak at 0 dBFS (true peak when that is on).
+<1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 3 samples
+Full-scale samples in a row; 3 is the usual test for a real clip. 1 lights on any peak at 0 dBFS (true peak when that is on).
 [x] Reset peaks on track change
 Clears maxima and clip lights; off keeps overs latched until you click the bars.
 Warning from -12 dBFS
@@ -156,8 +156,8 @@ style=-1:
   - slider 0..5000 at 1500
   - [ ] Hold peaks until clicked
   - Clip light after
-  - <1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 1 sample
-  - Samples in a row at full scale. 1 lights on any peak at 0 dBFS (true peak when that is on).
+  - <1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 3 samples
+  - Full-scale samples in a row; 3 is the usual test for a real clip. 1 lights on any peak at 0 dBFS (true peak when that is on).
   - [x] Reset peaks on track change
   - Clears maxima and clip lights; off keeps overs latched until you click the bars.
   - Warning from -12 dBFS
@@ -227,8 +227,8 @@ style=2:
   - slider 0..5000 at 1500
   - [ ] Hold peaks until clicked
   - Clip light after
-  - <1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 1 sample
-  - Samples in a row at full scale. 1 lights on any peak at 0 dBFS (true peak when that is on).
+  - <1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 3 samples
+  - Full-scale samples in a row; 3 is the usual test for a real clip. 1 lights on any peak at 0 dBFS (true peak when that is on).
   - [x] Reset peaks on track change
   - Clears maxima and clip lights; off keeps overs latched until you click the bars.
   - Warning from -12 dBFS
@@ -300,8 +300,8 @@ style=4294967297:
   - slider 0..5000 at 1500
   - [ ] Hold peaks until clicked
   - Clip light after
-  - <1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 1 sample
-  - Samples in a row at full scale. 1 lights on any peak at 0 dBFS (true peak when that is on).
+  - <1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 3 samples
+  - Full-scale samples in a row; 3 is the usual test for a real clip. 1 lights on any peak at 0 dBFS (true peak when that is on).
   - [x] Reset peaks on track change
   - Clears maxima and clip lights; off keeps overs latched until you click the bars.
   - Warning from -12 dBFS
@@ -537,8 +537,11 @@ peak_hold_forever=1:
   + slider 0..5000 at 1500 (off)
   + [x] Hold peaks until clicked
 over_samples=1:
+  - <1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 3 samples
+  + <1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 1 sample
+over_samples=3:
 over_samples=4:
-  - <1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 1 sample
+  - <1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 3 samples
   + <1 sample=1|2 samples=2|3 samples=3|4 samples=4|5 samples=5|8 samples=8|10 samples=10> 4 samples
 over_samples=6:
 over_samples=4294967300:

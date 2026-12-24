@@ -9,7 +9,7 @@ engine.needle=0
 engine.referenceDbfs=-18
 engine.correlationSeconds=0.29999999999999999
 engine.clipDbfs=0
-engine.overSamples=1
+engine.overSamples=3
 light.Background=FFF4F4F4
 light.Text=FF30353B
 light.Level=FF1B8A3A
@@ -57,7 +57,7 @@ foo_jl_levelmeter.peak_fall_tenths=118
 foo_jl_levelmeter.peak_hold_ms=1500
 foo_jl_levelmeter.peak_hold_forever=0
 foo_jl_levelmeter.true_peak=1
-foo_jl_levelmeter.over_samples=1
+foo_jl_levelmeter.over_samples=3
 foo_jl_levelmeter.needle_ballistics=0
 foo_jl_levelmeter.reference_db=-18
 foo_jl_levelmeter.style=0
@@ -214,9 +214,10 @@ peak_hold_ms 5000..9223372036854775807: engine.peakHoldSeconds=5
 peak_hold_forever -9223372036854775808..-1: engine.peakHoldForever=1
 peak_hold_forever 0: nothing
 peak_hold_forever 1..9223372036854775807: engine.peakHoldForever=1
-over_samples -9223372036854775808..1: nothing
+over_samples -9223372036854775808..0: nothing
+over_samples 1: engine.overSamples=1
 over_samples 2: engine.overSamples=2
-over_samples 3: engine.overSamples=3
+over_samples 3: nothing
 over_samples 4: engine.overSamples=4
 over_samples 8: engine.overSamples=8
 over_samples 9: nothing

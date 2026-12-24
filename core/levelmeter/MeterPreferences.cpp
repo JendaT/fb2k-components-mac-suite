@@ -203,7 +203,8 @@ std::vector<SettingRow> preferenceRows() {
         Choices runs;
         for (int n : kOverSampleChoices) runs.emplace_back(n, std::to_string(n) + (n == 1 ? " sample" : " samples"));
         add(when(digital, choice(kKeyOverSamples, kDefaultOverSamples, "Clip light after", std::move(runs),
-                                 "Samples in a row at full scale. 1 lights on any peak at 0 dBFS (true peak when that is on).")))
+                                 "Full-scale samples in a row; 3 is the usual test for a real clip. "
+                                 "1 lights on any peak at 0 dBFS (true peak when that is on).")))
             .read = [](SettingsStore &store) { return (double)getOverSamples(store); };
     }
     add(when(digital, toggle(kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack, "Reset peaks on track change",
