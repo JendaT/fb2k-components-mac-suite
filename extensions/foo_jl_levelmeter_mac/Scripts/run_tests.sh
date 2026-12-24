@@ -58,6 +58,8 @@ fi
 core_begin "$OPT_FLAG" "${INSTRUMENT_FLAGS[@]}"
 
 BINARIES=()
+# Tests/stubs stands in for the SDK.
+TEST_FLAGS=(-I "$PROJECT_DIR/Tests/stubs" "-DJL_FIXTURES=\"$PROJECT_DIR/Tests/fixtures\"")
 
 for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp; do
     [ -e "$test_file" ] || continue
@@ -99,12 +101,12 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
         core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
-            "${sources[@]}" \
+            "${TEST_FLAGS[@]}" "${sources[@]}" \
             -framework Foundation \
             -o "$out"
     else
         core_cxx -std=gnu++20 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
-            "${sources[@]}" \
+            "${TEST_FLAGS[@]}" "${sources[@]}" \
             -o "$out"
     fi
     BINARIES+=("$out")

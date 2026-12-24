@@ -11,6 +11,9 @@
 //  Also: Scripts/preview.sh --stack   (the Static, Live and Overlay layers
 //        composited must match one Pass::All draw)
 //        Scripts/preview.sh --time    (ms per frame of each pass at 2x)
+//        Scripts/preview.sh --check   (every picture must equal its reference
+//        in Tests/fixtures/preview, pixel for pixel)
+//        Scripts/preview.sh --record  (write those references anew)
 //
 
 #import <Cocoa/Cocoa.h>
@@ -63,7 +66,7 @@ Palette lightPalette() {
     return p;
 }
 
-void render(const std::string &path, CGFloat w, CGFloat h, const DisplaySettings &s, const Snapshot &snap) {
+NSBitmapImageRep *render(CGFloat w, CGFloat h, const DisplaySettings &s, const Snapshot &snap) {
     const CGFloat scale = 2.0;
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
         pixelsWide:(NSInteger)(w * scale) pixelsHigh:(NSInteger)(h * scale) bitsPerSample:8 samplesPerPixel:4
@@ -81,10 +84,115 @@ void render(const std::string &path, CGFloat w, CGFloat h, const DisplaySettings
     MeterRenderer r;
     r.draw(ctx, CGRectMake(0, 0, w, h), s, snap);
     [NSGraphicsContext restoreGraphicsState];
-    NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-    [png writeToFile:[NSString stringWithUTF8String:path.c_str()] atomically:YES];
-    printf("wrote %s\n", path.c_str());
+    return rep;
 }
+
+#pragma mark - References
+
+// Size and RGBA bytes, compressed: a quarter of the space of PNG files.
+NSData *packed(NSBitmapImageRep *rep) {
+    const uint32_t size[2] = { (uint32_t)rep.pixelsWide, (uint32_t)rep.pixelsHigh };
+    NSMutableData *d = [NSMutableData dataWithBytes:size length:sizeof(size)];
+    for (uint32_t y = 0; y < size[1]; ++y) [d appendBytes:rep.bitmapData + y * rep.bytesPerRow length:size[0] * 4];
+    return [d compressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZMA error:NULL];
+}
+
+// nil if there is no such file or it is damaged.
+NSBitmapImageRep *unpacked(NSString *path) {
+    NSData *d = [[NSData dataWithContentsOfFile:path] decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZMA error:NULL];
+    uint32_t size[2] = { 0, 0 };
+    if (d.length < sizeof(size)) return nil;
+    [d getBytes:size length:sizeof(size)];
+    if (size[0] == 0 || size[1] == 0 || d.length != sizeof(size) + (size_t)size[0] * size[1] * 4) return nil;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:size[0] pixelsHigh:size[1] bitsPerSample:8 samplesPerPixel:4
+        hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:size[0] * 4 bitsPerPixel:32];
+    std::memcpy(rep.bitmapData, (const uint8_t *)d.bytes + sizeof(size), d.length - sizeof(size));
+    return rep;
+}
+
+// Empty when they are equal.
+std::string difference(NSBitmapImageRep *a, NSBitmapImageRep *b) {
+    if (!b) return "no reference";
+    if (a.pixelsWide != b.pixelsWide || a.pixelsHigh != b.pixelsHigh) return "another size";
+    size_t pixels = 0;
+    int largest = 0;
+    for (NSInteger y = 0; y < a.pixelsHigh; ++y) {
+        const uint8_t *pa = a.bitmapData + y * a.bytesPerRow, *pb = b.bitmapData + y * b.bytesPerRow;
+        for (NSInteger x = 0; x < a.pixelsWide; ++x) {
+            int most = 0;
+            for (int i = 0; i < 4; ++i) most = std::max(most, std::abs((int)pa[4 * x + i] - (int)pb[4 * x + i]));
+            if (most) ++pixels;
+            largest = std::max(largest, most);
+        }
+    }
+    if (!pixels) return "";
+    return std::to_string(pixels) + " pixels differ, by up to " + std::to_string(largest) + " of 255";
+}
+
+// Where the pictures go: files to look at, new references, or a comparison.
+class Gallery {
+public:
+    enum class Mode { Write, Check, Record };
+    Gallery(Mode mode, NSString *folder, NSString *references) : _mode(mode), _folder(folder), _references(references) {}
+
+    void add(const char *name, CGFloat w, CGFloat h, const DisplaySettings &s, const Snapshot &snap) {
+        NSBitmapImageRep *rep = render(w, h, s, snap);
+        NSString *title = [NSString stringWithUTF8String:name];
+        NSString *file = [title stringByAppendingPathExtension:kReferenceType];
+        [_names addObject:file];
+        if (_mode == Mode::Write) {
+            writePng(rep, title);
+        } else if (_mode == Mode::Record) {
+            write(packed(rep), [_references stringByAppendingPathComponent:file]);
+        } else {
+            NSBitmapImageRep *reference = unpacked([_references stringByAppendingPathComponent:file]);
+            const std::string what = difference(rep, reference);
+            if (what.empty()) return;
+            fail(name, what.c_str());
+            writePng(rep, title);
+            if (reference) writePng(reference, [title stringByAppendingString:@".reference"]);
+        }
+    }
+
+    int finish() {
+        NSString *systemFile = [_references stringByAppendingPathComponent:@"system.txt"];
+        NSString *system = [NSProcessInfo.processInfo.operatingSystemVersionString stringByAppendingString:@"\n"];
+        if (_mode == Mode::Record) write([system dataUsingEncoding:NSUTF8StringEncoding], systemFile);
+        if (_mode != Mode::Check) return _failures ? 1 : 0;
+        for (NSString *file in [NSFileManager.defaultManager contentsOfDirectoryAtPath:_references error:NULL]) {
+            if ([file.pathExtension isEqualToString:kReferenceType] && ![_names containsObject:file]) fail(file.UTF8String, "a reference that nothing draws");
+        }
+        // The system draws the text, so another version may differ without a fault here.
+        NSString *recorded = [NSString stringWithContentsOfFile:systemFile encoding:NSUTF8StringEncoding error:NULL];
+        if (_failures && ![recorded isEqualToString:system]) {
+            printf("The references are from macOS %sThis is macOS %s", recorded.UTF8String ?: "?\n", system.UTF8String);
+        }
+        printf("PREVIEW %s: %d pictures, %d failures\n", _failures ? "DIFFERS" : "IDENTICAL", (int)_names.count, _failures);
+        return _failures ? 1 : 0;
+    }
+
+private:
+    static constexpr NSString *kReferenceType = @"rgba";
+
+    void writePng(NSBitmapImageRep *rep, NSString *title) {
+        write([rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}],
+              [_folder stringByAppendingPathComponent:[title stringByAppendingPathExtension:@"png"]]);
+    }
+    void write(NSData *data, NSString *path) {
+        if ([data writeToFile:path atomically:YES]) printf("wrote %s\n", path.UTF8String);
+        else fail(path.UTF8String, "not written");
+    }
+    void fail(const char *name, const char *what) {
+        ++_failures;
+        printf("FAIL %s: %s\n", name, what);
+    }
+
+    Mode _mode;
+    NSString *_folder, *_references;
+    NSMutableArray<NSString *> *_names = [NSMutableArray array];
+    int _failures = 0;
+};
 
 #pragma mark - Layer checks and timing
 
@@ -208,8 +316,13 @@ void timeCase(const char *name, CGFloat w, CGFloat h, const DisplaySettings &s, 
 
 int main(int argc, const char **argv) {
     @autoreleasepool {
-        const std::string out = argc > 1 ? argv[1] : ".";
-        const bool stack = out == "--stack", timing = out == "--time";
+        const std::string mode = argc > 1 ? argv[1] : "";
+        const bool stack = mode == "--stack", timing = mode == "--time";
+        const bool check = mode == "--check", record = mode == "--record";
+        if (!stack && !timing && argc != (check ? 4 : record ? 3 : mode[0] == '-' ? 0 : 2)) {
+            fprintf(stderr, "Usage: MeterPreview <folder> | --check <references> <folder> | --record <references> | --stack | --time\n");
+            return 2;
+        }
         MeterEngine e;
         e.configure(EngineSettings());
         feedMusic(e, 6.0);
@@ -278,6 +391,10 @@ int main(int argc, const char **argv) {
             timeCase("vintage stacked", 260, 380, a, snap);
             return 0;
         }
+        Gallery gallery(check ? Gallery::Mode::Check : record ? Gallery::Mode::Record : Gallery::Mode::Write,
+                        [NSString stringWithUTF8String:check ? argv[3] : record ? "" : argv[1]],
+                        [NSString stringWithUTF8String:check || record ? argv[2] : ""]);
+
         // Show a latched clip on one side so its look gets checked too.
         Snapshot clipped = snap;
         clipped.ch[1].clip = true;
@@ -285,15 +402,15 @@ int main(int argc, const char **argv) {
 
         DisplaySettings d;
         d.palette = darkPalette();
-        render(out + "/digital_vertical_dark.png", 260, 420, d, clipped);
-        render(out + "/digital_horizontal_dark.png", 760, 104, d, snap);
-        render(out + "/digital_small_dark.png", 120, 200, d, snap);
+        gallery.add("digital_vertical_dark", 260, 420, d, clipped);
+        gallery.add("digital_horizontal_dark", 760, 104, d, snap);
+        gallery.add("digital_small_dark", 120, 200, d, snap);
 
         DisplaySettings seg = d;
         seg.segments = true;
         seg.scale = ScaleType::K14;
         seg.barMode = BarMode::PeakAndRms;
-        render(out + "/digital_k14_segments.png", 260, 420, seg, snap);
+        gallery.add("digital_k14_segments", 260, 420, seg, snap);
 
         // A shipped theme, dark colours, as the component would load it.
         DisplaySettings amber = d;
@@ -304,33 +421,85 @@ int main(int argc, const char **argv) {
             amber.palette.warn = c[3]; amber.palette.over = c[4]; amber.palette.loudness = c[5];
         }
         amber.segments = true;
-        render(out + "/digital_p3_amber.png", 260, 420, amber, clipped);
+        gallery.add("digital_p3_amber", 260, 420, amber, clipped);
 
         DisplaySettings big = d;
         big.textScale = 1.4;
-        render(out + "/digital_text_large.png", 260, 420, big, clipped);
-        render(out + "/digital_text_large_horizontal.png", 760, 120, big, snap);
+        gallery.add("digital_text_large", 260, 420, big, clipped);
+        gallery.add("digital_text_large_horizontal", 760, 120, big, snap);
 
         DisplaySettings deep = d;
         deep.floorDb = -120;
-        render(out + "/digital_range_120.png", 260, 420, deep, snap);
+        gallery.add("digital_range_120", 260, 420, deep, snap);
 
         DisplaySettings light = d;
         light.palette = lightPalette();
-        render(out + "/digital_vertical_light.png", 260, 420, light, snap);
-        render(out + "/digital_horizontal_light.png", 760, 104, light, clipped);
+        gallery.add("digital_vertical_light", 260, 420, light, snap);
+        gallery.add("digital_horizontal_light", 760, 104, light, clipped);
 
         DisplaySettings a = d;
         a.style = MeterStyle::Analog;
-        render(out + "/analog_pair_vintage.png", 560, 200, a, snap);
+        gallery.add("analog_pair_vintage", 560, 200, a, snap);
         a.face = FaceStyle::Dark;
-        render(out + "/analog_pair_dark.png", 560, 200, a, snap);
+        gallery.add("analog_pair_dark", 560, 200, a, snap);
         a.face = FaceStyle::Vintage;
         a.needleLayout = NeedleLayout::Single;
-        render(out + "/analog_single_vintage.png", 320, 210, a, snap);
+        gallery.add("analog_single_vintage", 320, 210, a, snap);
         a.face = FaceStyle::Theme;
         a.needleLayout = NeedleLayout::Auto;
-        render(out + "/analog_stacked_theme.png", 260, 380, a, snap);
+        gallery.add("analog_stacked_theme", 260, 380, a, snap);
+
+        // What the pictures above leave out, in small panels.
+        Snapshot mono = snap;
+        mono.channels = 1;
+        mono.ch[1] = mono.ch[0];
+        Snapshot resting;
+        Snapshot inverted = snap;
+        inverted.correlation = -0.6f;
+        inverted.balanceDb = 6.0f;
+        inverted.truePeakMaxDb = -0.4f;
+        DisplaySettings bare = d;
+        bare.showReadouts = bare.showLoudness = bare.showCorrelation = bare.showBalance = false;
+        bare.barMode = BarMode::Peak;
+        bare.spacing = ScaleSpacing::Linear;
+        gallery.add("digital_bare_peak_linear", 120, 220, bare, clipped);
+        DisplaySettings k20 = d;
+        k20.scale = ScaleType::K20;
+        k20.barMode = BarMode::Rms;
+        k20.truePeak = false;
+        gallery.add("digital_k20_rms", 200, 260, k20, inverted);
+        gallery.add("digital_mono", 200, 260, d, mono);
+        gallery.add("digital_resting", 200, 260, d, resting);
+        // Glass: no background colour, in both appearances.
+        DisplaySettings glass = seg;
+        glass.scale = ScaleType::K12;
+        glass.palette.background = 0;
+        gallery.add("digital_glass_segments_dark", 200, 260, glass, snap);
+        glass.palette = lightPalette();
+        glass.palette.background = 0;
+        gallery.add("digital_glass_segments_light", 200, 260, glass, snap);
+
+        Snapshot lit = snap;
+        lit.ch[0].peakDb = lit.ch[1].peakDb = -0.2f;
+        DisplaySettings needle = d;
+        needle.style = MeterStyle::Analog;
+        Snapshot monoLit = lit;
+        monoLit.channels = 1;
+        monoLit.ch[1] = monoLit.ch[0];
+        gallery.add("analog_mono_lit", 150, 100, needle, monoLit);
+        needle.needleLayout = NeedleLayout::Pair;
+        needle.needle = NeedleBallistics::PpmDin;
+        needle.referenceDbfs = -9.0;
+        gallery.add("analog_ppm_lit", 240, 90, needle, lit);
+        needle.peakLed = false;
+        needle.face = FaceStyle::Theme;
+        needle.palette = lightPalette();
+        needle.palette.background = 0;
+        gallery.add("analog_glass_light_no_led", 240, 90, needle, snap);
+        needle.face = FaceStyle::Dark;
+        needle.needleLayout = NeedleLayout::Single;
+        gallery.add("analog_single_dark", 150, 100, needle, snap);
+        gallery.add("analog_too_small", 60, 30, needle, lit);
+        return gallery.finish();
     }
-    return 0;
 }

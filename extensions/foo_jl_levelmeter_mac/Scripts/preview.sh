@@ -8,6 +8,10 @@
 # Usage: ./Scripts/preview.sh [output-dir]   (default: build/preview)
 #        ./Scripts/preview.sh --stack        check the draw layers stack up to the full picture
 #        ./Scripts/preview.sh --time         time each draw pass
+#        ./Scripts/preview.sh --check        compare every picture with Tests/fixtures/preview, pixel for pixel;
+#                                            those that differ are written to build/preview, both as they are
+#                                            and as they were
+#        ./Scripts/preview.sh --record       write those references anew, after a change that is meant to show
 
 set -euo pipefail
 
@@ -24,15 +28,17 @@ mkdir -p "$TEST_BUILD_DIR"
 source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 core_begin -O1
 
-[[ "$MODE" == --* ]] || mkdir -p "$OUT_DIR"
+mkdir -p "$OUT_DIR"
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tools/MeterPreview.mm" \
     "$PROJECT_DIR/src/UI/MeterRenderer.mm" \
     "$PROJECT_DIR"/src/Core/*.cpp \
     -framework Cocoa \
     -o "$BIN"
-if [[ "$MODE" == --* ]]; then
-    "$BIN" "$MODE"
-else
-    "$BIN" "$OUT_DIR"
-fi
+REFERENCES="$PROJECT_DIR/Tests/fixtures/preview"
+case "$MODE" in
+    --check) "$BIN" --check "$REFERENCES" "$OUT_DIR" ;;
+    --record) mkdir -p "$REFERENCES"; "$BIN" --record "$REFERENCES" ;;
+    --*) "$BIN" "$MODE" ;;
+    *) "$BIN" "$OUT_DIR" ;;
+esac
