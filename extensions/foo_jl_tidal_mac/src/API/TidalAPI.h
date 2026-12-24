@@ -217,8 +217,8 @@ typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
                         completion:(JLTidalTracksCompletion)completion;
 
 /// Get ALL favorite tracks, paging until a short page. Fails (nil result)
-/// on any page error, when the pagination ceiling is hit, or when a page has
-/// no items or an entry that can't be read — never returns a partial list as
+/// on any page error, when the pagination ceiling is hit, when a page has no
+/// items or an entry that can't be read, or below the stated total — never returns a partial list as
 /// if complete.
 - (void)getAllFavoriteTracksWithCompletion:(JLTidalTracksCompletion)completion;
 
@@ -243,8 +243,8 @@ typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
 
 /// Get user's playlists. Pages internally until a short page, so the
 /// result is always the complete list (or an error — never truncated). A list
-/// with a playlist twice, or with fewer than its stated total, is read once
-/// more from the start, then it is an error.
+/// with a playlist twice, with fewer than its stated total, or with neither
+/// playlists nor a total is read once more from the start, then it is an error.
 - (void)getUserPlaylistsWithCompletion:(JLTidalPlaylistsCompletion)completion;
 
 /// Get tracks for a playlist (single page). nil for an empty UUID (completion ran).

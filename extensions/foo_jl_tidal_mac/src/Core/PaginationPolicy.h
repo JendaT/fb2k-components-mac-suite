@@ -14,8 +14,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(NSInteger, JLTidalPageAction) {
-    JLTidalPageActionDone,         // Short page: collection is complete
-    JLTidalPageActionContinue,     // Full page: fetch next page at offset == accumulated
+    JLTidalPageActionDone,         // Last page
+    JLTidalPageActionContinue,     // More to come: fetch next page at offset == accumulated
     JLTidalPageActionFailCeiling,  // Too many items: fail the whole fetch
 };
 
@@ -28,6 +28,15 @@ typedef NS_ENUM(NSInteger, JLTidalPageAction) {
 /// the sync engine would plan destructive changes against the missing tail.
 + (JLTidalPageAction)actionAfterPageCount:(NSInteger)pageCount
                               accumulated:(NSInteger)accumulated
+                                    limit:(NSInteger)limit
+                                  ceiling:(NSInteger)ceiling;
+
+/// The same with the total the server states (-1: none). Below it a short page
+/// is not the last one; only an empty page is, and then the collection is
+/// incomplete: Done with accumulated < total.
++ (JLTidalPageAction)actionAfterPageCount:(NSInteger)pageCount
+                              accumulated:(NSInteger)accumulated
+                                    total:(NSInteger)total
                                     limit:(NSInteger)limit
                                   ceiling:(NSInteger)ceiling;
 

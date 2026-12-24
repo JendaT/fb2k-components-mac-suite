@@ -210,7 +210,8 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
 
 #pragma mark - Pagination Driver
 
-// Sequentially fetch pages via pageFetch, accumulating until a short page.
+// Sequentially fetch pages via pageFetch, accumulating until the stated total
+// or, without one, a short page. With `strict`, ending below the total fails.
 // On any page error or on hitting the ceiling the whole fetch fails —
 // a partial list is never returned as if complete.
 //
@@ -219,6 +220,7 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
 // JLTidalErrorCancelled when a cancel came first.
 - (JLTidalOperationHandle *)fetchAllPagesWithLimit:(NSInteger)limit
                                        description:(NSString *)what
+                                            strict:(BOOL)strict
                                          pageFetch:(JLTidalPageFetch)pageFetch
                                         completion:(JLTidalPageCompletion)completion {
     JLTidalOperationHandle *operation = [[JLTidalOperationHandle alloc] init];
@@ -233,8 +235,10 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
     };
     [self fetchPagesWithLimit:limit
                        offset:0
+                        total:-1
                   accumulated:[NSMutableArray array]
                   description:what
+                       strict:strict
                     operation:operation
                     pageFetch:pageFetch
                    completion:ending];
@@ -243,8 +247,10 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
 
 - (void)fetchPagesWithLimit:(NSInteger)limit
                      offset:(NSInteger)offset
+                      total:(NSInteger)statedTotal
                 accumulated:(NSMutableArray *)accumulated
                 description:(NSString *)what
+                     strict:(BOOL)strict
                   operation:(JLTidalOperationHandle *)operation
                   pageFetch:(JLTidalPageFetch)pageFetch
                  completion:(JLTidalPageCompletion)completion {
@@ -262,13 +268,20 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
         // By the entries the server sent: one that was left out must not make
         // a full page look like the last, nor shift the next offset.
         const NSInteger received = offset + page.itemCount;
+        const NSInteger total = page.total >= 0 ? page.total : statedTotal;
         JLTidalPageAction action =
             [JLTidalPaginationPolicy actionAfterPageCount:page.itemCount
                                               accumulated:received
+                                                    total:total
                                                     limit:limit
                                                   ceiling:kTidalPaginationCeiling];
         switch (action) {
             case JLTidalPageActionDone:
+                if (strict && received < total) {
+                    completion(nil, JLTidalError(JLTidalErrorInvalidResponse,
+                        [NSString stringWithFormat:@"The list of %@ ended early", what]));
+                    break;
+                }
                 completion([accumulated copy], nil);
                 break;
             case JLTidalPageActionFailCeiling:
@@ -282,8 +295,10 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
             case JLTidalPageActionContinue:
                 [self fetchPagesWithLimit:limit
                                    offset:received
+                                    total:total
                               accumulated:accumulated
                               description:what
+                                   strict:strict
                                 operation:operation
                                 pageFetch:pageFetch
                                completion:completion];
@@ -291,13 +306,6 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
         }
     });
     [operation addChild:request];
-}
-
-// A strict page that parsed: nil also when an empty first page contradicts
-// the stated total, which would read as a collection that was emptied.
-static JLTidalListingPage *JLTidalCheckedPage(JLTidalListingPage *page, NSInteger offset, BOOL strict) {
-    if (strict && offset == 0 && page.itemCount == 0 && page.total > 0) return nil;
-    return page;
 }
 
 #pragma mark - OAuth Device Authorization
@@ -919,8 +927,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             return;
         }
 
-        JLTidalListingPage *page =
-            JLTidalCheckedPage([JLTidalResponseParser trackPageFromResponse:json strict:strict], offset, strict);
+        JLTidalListingPage *page = [JLTidalResponseParser trackPageFromResponse:json strict:strict];
         tidal::logDebug([[NSString stringWithFormat:@"Album %@ page at %ld: %lu tracks",
                           albumID, (long)offset, (unsigned long)page.entries.count] UTF8String]);
         completion(page, nil);
@@ -958,6 +965,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 
     return [self fetchAllPagesWithLimit:100
                             description:[NSString stringWithFormat:@"album %@ tracks", albumID]
+                                 strict:strict
                               pageFetch:pageFetch
                              completion:^(NSArray *tracks, NSError *error) {
         completion((NSArray<JLTidalTrack *> *)tracks, error);
@@ -1084,8 +1092,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             return;
         }
 
-        JLTidalListingPage *page =
-            JLTidalCheckedPage([JLTidalResponseParser trackPageFromResponse:json strict:strict], offset, strict);
+        JLTidalListingPage *page = [JLTidalResponseParser trackPageFromResponse:json strict:strict];
         tidal::logDebug([[NSString stringWithFormat:@"Got %lu favorite tracks",
                           (unsigned long)page.entries.count] UTF8String]);
         completion(page, nil);
@@ -1101,6 +1108,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 
     [self fetchAllPagesWithLimit:200
                      description:@"favorite tracks"
+                          strict:YES
                        pageFetch:pageFetch
                       completion:^(NSArray *tracks, NSError *error) {
         completion((NSArray<JLTidalTrack *> *)tracks, error);
@@ -1137,8 +1145,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             return;
         }
 
-        JLTidalListingPage *page =
-            JLTidalCheckedPage([JLTidalResponseParser albumPageFromResponse:json strict:strict], offset, strict);
+        JLTidalListingPage *page = [JLTidalResponseParser albumPageFromResponse:json strict:strict];
         [self noteAlbums:page.entries ?: @[]];
         tidal::logDebug([[NSString stringWithFormat:@"Got %lu favorite albums",
                           (unsigned long)page.entries.count] UTF8String]);
@@ -1155,6 +1162,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 
     [self fetchAllPagesWithLimit:100
                      description:@"favorite albums"
+                          strict:YES
                        pageFetch:pageFetch
                       completion:^(NSArray *albums, NSError *error) {
         completion((NSArray<JLTidalAlbum *> *)albums, error);
@@ -1237,16 +1245,18 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             }
             JLTidalListingPage *page = [JLTidalResponseParser playlistPageFromResponse:json strict:YES];
             received = offset + page.itemCount;
-            total = page ? page.total : -1;
+            if (page.total >= 0) total = page.total;
             pageCompletion(page, nil);
         }];
     };
 
     [self fetchAllPagesWithLimit:50
                      description:@"user playlists"
+                          strict:NO
                        pageFetch:pageFetch
                       completion:^(NSArray *playlists, NSError *error) {
-        if (!error && (received < total ||
+        // Also an empty list without a total: nothing says it is complete.
+        if (!error && (received < total || (received == 0 && total < 0) ||
                        [NSSet setWithArray:[playlists valueForKey:@"playlistUUID"]].count != playlists.count)) {
             // A playlist added or removed meanwhile shifts the pages.
             if (!isRetry) {
@@ -1296,8 +1306,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             return;
         }
 
-        JLTidalListingPage *page =
-            JLTidalCheckedPage([JLTidalResponseParser trackPageFromResponse:json strict:strict], offset, strict);
+        JLTidalListingPage *page = [JLTidalResponseParser trackPageFromResponse:json strict:strict];
         tidal::logDebug([[NSString stringWithFormat:@"Playlist %@ page at %ld: %lu tracks",
                           playlistUUID, (long)offset, (unsigned long)page.entries.count] UTF8String]);
         completion(page, nil);
@@ -1332,6 +1341,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 
     return [self fetchAllPagesWithLimit:200
                             description:[NSString stringWithFormat:@"playlist %@ tracks", playlistUUID]
+                                 strict:strict
                               pageFetch:pageFetch
                              completion:^(NSArray *tracks, NSError *error) {
         completion((NSArray<JLTidalTrack *> *)tracks, error);

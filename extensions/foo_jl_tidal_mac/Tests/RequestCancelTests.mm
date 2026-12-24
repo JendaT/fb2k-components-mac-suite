@@ -597,6 +597,27 @@ static void testCompleteTrackFetches(void) {
         NSString *offset = [NSString stringWithFormat:@"offset=%d", limit];
         CHECK([[StubURLProtocol requests].lastObject.query containsString:offset], "tracks %lu: next offset", (unsigned long)k);
 
+        // A short page below the stated total is not the end.
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            return [StubReply status:200 json:@{@"items": i == 0 ? trackEntries(1, 3) : trackEntries(4, 2),
+                                                @"totalNumberOfItems": @5}];
+        });
+        CHECK_EQ([o.value count], (NSUInteger)5, "tracks %lu: paged on to the total", (unsigned long)k);
+        CHECK_EQ([StubURLProtocol requests].count, (NSUInteger)2, "tracks %lu: in two requests", (unsigned long)k);
+        CHECK([[StubURLProtocol requests].lastObject.query containsString:@"offset=3"],
+              "tracks %lu: from what was received", (unsigned long)k);
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            NSArray *none = @[];
+            return [StubReply status:200 json:@{@"items": i == 0 ? trackEntries(1, 3) : none, @"totalNumberOfItems": @5}];
+        });
+        CHECK(o.value == nil, "tracks %lu: ending below the total is no list", (unsigned long)k);
+        CHECK_EQ(o.error.code, JLTidalErrorInvalidResponse, "tracks %lu: but an error", (unsigned long)k);
+        NSArray *oneVideo = @[@{@"id": @1, @"title": @"t"}, @{@"item": @{@"id": @2}, @"type": @"video"}];
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            return [StubReply status:200 json:@{@"items": oneVideo, @"totalNumberOfItems": @2}];
+        });
+        CHECK_EQ([o.value count], (NSUInteger)1, "tracks %lu: a video counts toward the total", (unsigned long)k);
+
         // An unreadable entry fails the fetch.
         NSArray *withGap = [trackEntries(1, 2) arrayByAddingObject:@{@"title": @"no id"}];
         o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
@@ -629,16 +650,31 @@ static void testCompletePlaylistListing(void) {
         return [StubReply status:200 json:@{@"items": @[a, b]}];
     });
     CHECK_EQ([o.value count], (NSUInteger)2, "playlists: no total stated is fine");
-    for (NSDictionary *bad in @[repeated, tooFew]) {
+    // {what the first reading answers, page by page}
+    NSDictionary *end = @{@"items": @[], @"totalNumberOfItems": @2};
+    NSDictionary *silent = @{@"items": @[]};
+    NSArray<NSArray<NSDictionary *> *> *bad = @[@[repeated], @[tooFew, end], @[silent]];
+    for (NSArray<NSDictionary *> *pages in bad) {
+        const NSInteger count = (NSInteger)pages.count;
         o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
-            return [StubReply status:200 json:i == 0 ? bad : good];
+            return [StubReply status:200 json:i < count ? pages[(NSUInteger)i] : good];
         });
         CHECK_EQ([o.value count], (NSUInteger)2, "playlists: good at the second reading");
-        CHECK_EQ([StubURLProtocol requests].count, (NSUInteger)2, "playlists: read twice");
-        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply status:200 json:bad]; });
+        CHECK_EQ([StubURLProtocol requests].count, (NSUInteger)(count + 1), "playlists: read twice");
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            return [StubReply status:200 json:pages[(NSUInteger)(i % count)]];
+        });
         CHECK(o.value == nil && o.error.code == JLTidalErrorInvalidResponse, "playlists: bad twice is an error");
-        CHECK_EQ([StubURLProtocol requests].count, (NSUInteger)2, "playlists: no third reading");
+        CHECK_EQ([StubURLProtocol requests].count, (NSUInteger)(2 * count), "playlists: no third reading");
     }
+    o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:200 json:i == 0 ? tooFew : @{@"items": @[b], @"totalNumberOfItems": @2}];
+    });
+    CHECK_EQ([o.value count], (NSUInteger)2, "playlists: a short page below the total is not the end");
+    o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:200 json:@{@"items": @[], @"totalNumberOfItems": @0}];
+    });
+    CHECK(o.error == nil && o.value != nil && [o.value count] == 0, "playlists: none, and TIDAL says so");
 }
 
 static void testCreatePlaylistAnswer(void) {
