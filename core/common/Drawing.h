@@ -15,10 +15,11 @@ enum class Align { Left, Centre, Right };
 struct Stroke { enum class Cap { Butt, Round }; double width = 1; Cap cap = Cap::Butt; std::vector<double> dash = {}; };
 struct Gradient {
     bool radial = false; Point from, to; double radius = 0;        // radial: from the centre `from` out to `radius`
-    std::vector<std::pair<double, Colour>> stops;
+    std::vector<std::pair<double, Colour>> stops;                  // mixed in the first one's colour space
     bool extendStart = false, extendEnd = false;                   // go on with the first or last colour
 };
 struct Shadow { double dx = 0, dy = 0, blur = 0; Colour colour; };  // the numbers CGContextSetShadowWithColor gets today: it ignores the transform, so they aren't points
+// An empty shape or text draws nothing, an empty clip lets nothing through.
 // Only Level Meter and Vectorscope draw through this. Lists, grids and headers hand the platform a plan instead.
 struct Canvas {
     virtual ~Canvas() = default;
@@ -36,6 +37,4 @@ struct ImageCodec {
     virtual Result<Bytes> encodeJpeg(const Image& image, double quality) = 0;
     virtual Result<Bytes> encodePng(const Image& image) = 0;       // Biography's image cache, covers with transparency
 };
-struct ArtPalette { std::vector<Rgba> colours; Rgba average; };
-ArtPalette paletteOf(const Image& image, int count);
 JL_END

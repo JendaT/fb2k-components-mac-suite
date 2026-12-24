@@ -1,20 +1,22 @@
 #pragma once
 #include "common/Base.h"
 JL_BEGIN
-struct Rgba { float r = 0, g = 0, b = 0, a = 1; bool operator==(const Rgba&) const = default; };   // not premultiplied
+// double, because CGFloat is: with float, some of Level Meter's pictures come out a step of 1/255 off in places.
+struct Rgba { double r = 0, g = 0, b = 0, a = 1; bool operator==(const Rgba&) const = default; };   // not premultiplied
 enum class ColourSpace { Srgb, DisplayP3 };
 struct Colour { Rgba value; ColourSpace space = ColourSpace::Srgb; bool operator==(const Colour&) const = default; };
-Rgba toSrgb(const Colour& c);                                      // unclamped
-Rgba clamped(Rgba c);
-struct Argb { std::uint32_t value = 0; Rgba rgba() const; static Argb from(Rgba c); };   // stored settings
-struct Hsb { float h = 0, s = 0, b = 0; };
-Hsb toHsb(Rgba c); Rgba fromHsb(Hsb c, float alpha = 1);
-Rgba mix(Rgba a, Rgba b, float t);
-double luminance(Rgba c); double contrast(Rgba a, Rgba b);
-Rgba readableOn(Rgba background, Rgba wanted, double minContrast);
+Rgba toSrgb(const Colour& c); Rgba toDisplayP3(const Colour& c);   // unclamped: a P3 colour can lie outside 0..1 in sRGB
+Rgba clamped(Rgba c);                                              // NaN is 0
+struct Argb { std::uint32_t value = 0; Rgba rgba() const; static Argb from(Rgba c); };   // stored settings; from() clamps and rounds
+Colour themeColour(Argb c);                                        // every stored theme colour is Display P3 (shared/ThemeColor.h)
+struct Hsb { double h = 0, s = 0, b = 0; };                        // all 0..1; fromHsb clamps the rest
+Hsb toHsb(Rgba c); Rgba fromHsb(Hsb c, double alpha = 1);
+Rgba mix(Rgba a, Rgba b, double t);                                // of the stored numbers, alpha too
+double luminance(Rgba c); double contrast(Rgba a, Rgba b);         // WCAG 2.x, alpha ignored
+Rgba readableOn(Rgba background, Rgba wanted, double minContrast); // wanted, moved to white or black just as far as it takes; the better of the two if neither reaches it
 
 // What the system or the host theme decides. Core names a role, the platform gives the colour.
-enum class Role { Background, AlternateBackground, Text, SecondaryText, TertiaryText, Highlight, HighlightText, InactiveHighlight, Separator, Accent, Glass, HeaderBackground };
+enum class Role { Background, AlternateBackground, Text, SecondaryText, TertiaryText, Highlight, HighlightText, InactiveHighlight, Separator, Accent, Glass, HeaderBackground, Red, Orange };   // Red, Orange: the system's own, for errors and marks
 struct Paint { std::variant<Role, Colour> source = Role::Text; double alpha = 1; };   // alpha multiplies the colour's own, unrounded
 enum class FontRole { Body, BodyMedium, Small, Header, Title, Monospaced };
 struct Font {
