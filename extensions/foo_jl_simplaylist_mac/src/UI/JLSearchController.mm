@@ -991,15 +991,24 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     ask.provider = navigation.provider;
     ask.relation = navigation.relation;
     __weak JLSearchController *weakSelf = self;
-    ask.wanted = [weakSelf, input] {
+    const auto noInput = [weakSelf, input] {
         JLSearchController *strongSelf = weakSelf;
         return strongSelf && strongSelf->_browserInput == input;
     };
-    ask.browserVisible = [fromBrowser] { return fromBrowser || SimPlaylistVisibleBrowserPanelExists(); };
-    ask.askForPage = [weakSelf] {
-        NSWindow *window = [weakSelf searchFieldOwnerView].window;
-        if (window) [[NSNotificationCenter defaultCenter] postNotificationName:@(kJLSearchPageRequest) object:window];
-    };
+    if (navigation.provider.empty()) {
+        ask.wanted = noInput;
+        ask.browserVisible = [fromBrowser] { return fromBrowser || SimPlaylistVisibleBrowserPanelExists(); };
+    } else {
+        // Another source may take seconds (S50): by then something else may have been shown in the Browser, by any panel or
+        // component, and the clicked panel may be gone or show another playlist.
+        ask.wanted = [noInput, before = simplaylist::browserContent()] {
+            return noInput() && simplaylist::browserContent() == before;
+        };
+        ask.browserVisible = [fromBrowser] {
+            return fromBrowser ? SimPlaylistBrowserOnScreen() : SimPlaylistVisibleBrowserPanelExists();
+        };
+    }
+    ask.askForPage = [weakSelf] { [weakSelf askForPage]; };
     [self session].navigate(std::move(ask), [weakSelf, token](ShowOutcome outcome, std::optional<size_t> place,
                                                                 std::string message) {
         [weakSelf navigationEnded:outcome place:place message:message token:token];
@@ -1009,6 +1018,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 #if SIMPLAYLIST_PROBE
     if (self.probeNavigationRuns) self.probeNavigationRuns();
 #endif
+}
+
+// Ask the shell to show this element's page.
+- (void)askForPage {
+    NSWindow *window = [self searchFieldOwnerView].window;
+    if (window) [[NSNotificationCenter defaultCenter] postNotificationName:@(kJLSearchPageRequest) object:window];
 }
 
 // Dropped in silence: the user went on to something else.
@@ -1033,7 +1048,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 // A navigation's outcome. The Browser's focus and selection go to the track it came from, or the first; the focus on
 // screen to the embedded Browser, but a clicked panel that shows the Browser keeps it. Back goes to the field. Nothing
 // found, no panel to show it in and a failure beep; one the user's own input dropped is silent. message, another source's
-// (S50), is the strip's notice.
+// (S50), is the strip's notice; after a failure the page that has it is asked for when it isn't on screen.
 - (void)navigationEnded:(ShowOutcome)outcome
                   place:(std::optional<size_t>)place
                 message:(const std::string &)message
@@ -1055,6 +1070,8 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     if (!message.empty()) {
         [self setNotice:stringOf(message) action:nil tag:kNoticeTag];
         _noticeOfNavigation = YES;
+        NSView *view = [self searchFieldOwnerView];
+        if (outcome == ShowOutcome::Failed && !simplaylist::searchFieldOwnerShowsIn(view, view.window)) [self askForPage];
     }
     [self refresh];
 }

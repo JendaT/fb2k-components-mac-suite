@@ -55,6 +55,9 @@ jl_router::Instance &instance();
 
 // W18b: the role playlists' lists known held, by the band's label check (Core/RoleListMemo.h). Main only.
 simplaylist::RoleListMemo g_heldLists;
+// S50: the same for a radio, but as of the playlist's set mark (LayoutCache.h's playlistSetMark), which a sort leaves as it
+// is, so a radio that was only sorted is still known (Core/RoleReads.h's heldRadio). Main only.
+simplaylist::RoleListMemo g_radios;
 
 std::optional<simplaylist::PlaylistRef> playlistRefAt(size_t playlist) {
     playlist_manager_v5::ptr manager;
@@ -86,8 +89,13 @@ void noteOriginWritten(size_t playlist) {
     if (!ref) return;
     const std::optional<jl_router::Origin> origin = originProperty(playlist);
     const std::optional<uint64_t> marks = simplaylist::layoutMarkSequenceIfStore();
-    if (!origin || !origin->hasList || !marks ||
-        origin->count != (uint64_t)playlist_manager::get()->playlist_get_item_count(playlist)) {
+    const bool held = origin && origin->hasList &&
+                      origin->count == (uint64_t)playlist_manager::get()->playlist_get_item_count(playlist);
+    // A radio's too, so one sorted before anything asked is still known.
+    if (held && SourceRelations::isRadioEntity(origin->entity)) {
+        g_radios.note(*ref, roleListOf(*origin), simplaylist::playlistSetMark(*ref));
+    }
+    if (!held || !marks) {
         g_heldLists.forget(*ref);
         return;
     }
@@ -240,6 +248,17 @@ struct SdkRoleReads {
         const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist);
         const std::optional<uint64_t> marks = simplaylist::layoutMarkSequenceIfStore();
         if (ref && marks) g_heldLists.note(*ref, roleListOf(origin), *marks);
+    }
+    bool knownRadio(size_t playlist, const jl_router::Origin &origin) {
+        const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist);
+        return ref && g_radios.holds(*ref, roleListOf(origin), [](const simplaylist::PlaylistRef &at, uint64_t mark) {
+                   return simplaylist::playlistSetMark(at) != mark;
+               });
+    }
+    void noteRadio(size_t playlist, const jl_router::Origin &origin) {
+        if (const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist)) {
+            g_radios.note(*ref, roleListOf(origin), simplaylist::playlistSetMark(*ref));
+        }
     }
     // One handle each; a metadb handle is one object per location, so equal pointers are the same track.
     bool sameTrack(size_t a, size_t b, size_t item) {
@@ -432,6 +451,11 @@ bool browserHoldsShow(ShowHold &hold) {
     return holdsShow(hold, reads);
 }
 
+BrowserContent browserContent() {
+    SdkHoldReads reads;
+    return reads.browser ? BrowserContent{reads.generation(), reads.setMark()} : BrowserContent{};
+}
+
 bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set,
                std::optional<ShowHold> &hold) {
     if (!browsingOn() || tracks.get_count() == 0) return false;
@@ -506,6 +530,9 @@ std::string heldOriginLabel(size_t playlist) {
 }
 
 bool browserHoldsRadio() {
+#if SIMPLAYLIST_PROBE
+    notePlaylistKindsOwnerRead();
+#endif
     const std::optional<GUID> owner = simplaylist_config::getSharedConfigGuid(jl_router::kOwnerBrowserKey);
     const size_t playlist = owner ? SdkPlaylistHost().indexOf(PlaylistRef::fromGuid(*owner)) : SIZE_MAX;
     if (playlist == SIZE_MAX) return false;

@@ -87,7 +87,7 @@
 | Search view | a panel bound `role:browser`, and, while Browsing is on, the Browser playlist in any panel | new key `foo_simplaylist_mac.search_display_style` (H6's name) | "Same as Playlists" |
 
 *Addition 2026-12-24 (unified-search S50):* a fourth kind, **Radio**: the two cases of Search view while the Browser holds a
-source's radio (its origin's entity is one, and it still holds that origin's list), and a playlist marked `radio:*`. Its key is
+source's radio (its origin's entity is one, and it still holds that origin's tracks, sorted or not), and a playlist marked `radio:*`. Its key is
 `radio_display_style`, default Rows (1), with a pop-up of its own in Preferences. Linked wins over Radio, and Now Playing stays
 Main. With Browsing off only the marks count and nothing more is read. A `role:browser` panel then reads the mode, the owner
 key and the origin, where it read nothing.

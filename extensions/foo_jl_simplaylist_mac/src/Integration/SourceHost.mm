@@ -535,6 +535,16 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     // A navigation to a source other than Local (S50), its states just read; providerOf.size() for one not listed.
     void navigateToProvider(size_t source, const std::shared_ptr<Navigation> &nav,
                             std::function<void(ShowOutcome, std::string)> landed);
+    void navigateToLocal(const std::shared_ptr<Navigation> &nav, std::function<void(ShowOutcome, std::string)> landed);
+    // The running resolve ended with no answer: the Show fails with the text. A navigation to another source that isn't wanted
+    // any more ends in silence instead, and a link's goes on to Local when that source was out of reach (S51).
+    void resolveFailed(SearchSession::Status status, std::string text);
+    // Local's source: the one, or Library, the first of the split's two; providerOf.size() for none.
+    size_t localSource() const {
+        size_t source = 0;
+        while (source < providerOf.size() && !isLocal(source)) source++;
+        return source;
+    }
 
     bool isLocal(size_t source) const {
         return registry().providers[providerOf[source]].guid == localSourceGuidText();
@@ -750,7 +760,7 @@ public:
             if (text.empty()) text = status == jl_source_timeout ? name + " isn't answering" : impl->showUse.failText;
             // The sign-in went after the search: the source's line says so, as after a search that ended this way.
             if (status == jl_source_signed_out) impl->rereadStates();
-            impl->finishShow(ShowOutcome::Failed, std::move(text));
+            impl->resolveFailed(statusOf(status), std::move(text));
             return;
         }
         // A settle whose moment passed, or that found more than its search counted, writes nothing (S43).
@@ -961,7 +971,7 @@ void HostSession::Impl::startResolve(size_t source, const jl_entity_ref *refs, s
         jl_source_task::ptr running = std::move(live->showTask);
         live->showTask.release();
         if (running.is_valid()) guarded(live->provider(live->showSource), "cancel", [&] { running->cancel(); });
-        live->finishShow(ShowOutcome::Failed, name + " isn't answering");
+        live->resolveFailed(SearchSession::Status::Timeout, name + " isn't answering");
     });
 }
 
@@ -1189,40 +1199,43 @@ void HostSession::navigate(HostNavigation navigation,
     auto nav = std::make_shared<Impl::Navigation>();
     nav->ask = std::move(navigation);
     const bool other = !nav->ask.provider.empty();  // than Local (S50)
-    auto landed = [nav, other, done = std::move(done)](ShowOutcome outcome, std::string text) {
-        if (done) done(outcome, nav->place, other ? std::move(text) : std::string());
+    // The words are another source's alone, and one that went on to Local has none any more.
+    auto landed = [nav, done = std::move(done)](ShowOutcome outcome, std::string text) {
+        if (done) done(outcome, nav->place, nav->ask.provider.empty() ? std::string() : std::move(text));
     };
-    // Local's source: the one, or Library, the first of the split's two; or the other provider's. Its state may never have
-    // been read: a navigation can be what opens the session.
-    size_t source = 0;
-    while (source < impl.providerOf.size() &&
-           !(other ? impl.provider(source).guid == nav->ask.provider : impl.isLocal(source))) {
-        source++;
-    }
+    size_t source = other ? 0 : impl.localSource();
+    while (other && source < impl.providerOf.size() && impl.provider(source).guid != nav->ask.provider) source++;
+    // Its state may never have been read: a navigation can be what opens the session.
     if (source < impl.providerOf.size()) impl.readStates(nowMs());
     // The poll alone, not pump(): no search starts or ends in a navigation's pass.
     if (!impl.text.empty() && impl.notReady) impl.setTimer(nowMs() + kStatePollMs);
     if (other) {
         impl.navigateToProvider(source, nav, std::move(landed));
-        return;
+    } else {
+        impl.navigateToLocal(nav, std::move(landed));
     }
-    if (source == impl.providerOf.size() || (nav->ask.tag ? nav->ask.tag->key : nav->ask.key).empty() ||
-        (impl.provider(source).caps & jl_cap_resolve) == 0 ||
-        impl.provider(source).broken || impl.states[source] != jl_state_ready) {
-        impl.showLater(std::move(landed), ShowOutcome::Failed, std::string());
+}
+
+void HostSession::Impl::navigateToLocal(const std::shared_ptr<Navigation> &nav,
+                                        std::function<void(ShowOutcome, std::string)> landed) {
+    const size_t source = localSource();
+    if (source == providerOf.size() || (nav->ask.tag ? nav->ask.tag->key : nav->ask.key).empty() ||
+        (provider(source).caps & jl_cap_resolve) == 0 ||
+        provider(source).broken || states[source] != jl_state_ready) {
+        showLater(std::move(landed), ShowOutcome::Failed, std::string());
         return;
     }
     nav->findTrack();
-    Provider &p = impl.provider(source);
-    Impl::ResolveUse use;
+    Provider &p = provider(source);
+    ResolveUse use;
     use.show.label = nav->ask.label;
-    use.show.query = impl.text;
+    use.show.query = text;
     use.show.entity = p.guid;
     const std::optional<TagValues::Ref> &tag = nav->ask.tag;
     const std::string &key = tag ? tag->key : nav->ask.key;
     use.show.containerKind = tag ? TagValues::kindName(tag->kind) : jl_kind_name((jl_entity_kind)nav->ask.kind);
     use.show.containerId = key;
-    use.key = impl.showKey(tag ? ShowKey::What::Tag : ShowKey::What::Container, source, 0);
+    use.key = showKey(tag ? ShowKey::What::Tag : ShowKey::What::Container, source, 0);
     use.key.scope = (int)LocalScope::All;
     use.key.kind = tag ? (uint32_t)tag->kind : (uint32_t)nav->ask.kind;
     use.key.id = key;
@@ -1231,7 +1244,27 @@ void HostSession::navigate(HostNavigation navigation,
     nav->corpusStale = localCorpusStale();
     // A tag has no jl_entity_kind, so no ref: startResolve asks Local by the navigation's tag.
     const jl_entity_ref ref{(jl_entity_kind)nav->ask.kind, nav->ask.key.c_str(), "", 0};
-    impl.startResolve(source, &ref, tag ? 0 : 1, std::move(use), std::move(landed));
+    startResolve(source, &ref, tag ? 0 : 1, std::move(use), std::move(landed));
+}
+
+void HostSession::Impl::resolveFailed(SearchSession::Status status, std::string text) {
+    const std::shared_ptr<Navigation> nav = showUse.navigation;
+    if (nav && !nav->ask.provider.empty()) {
+        if (nav->ask.wanted && !nav->ask.wanted()) {
+            finishShow(ShowOutcome::Nothing, std::string());
+            return;
+        }
+        if (SearchNavigation::goesOnToLocal(status, nav->ask.key)) {
+            nav->ask.provider.clear();
+            auto landed = std::move(showDone);
+            showDone = nullptr;
+            showTask.release();
+            showGeneration++;
+            navigateToLocal(nav, std::move(landed));
+            return;
+        }
+    }
+    finishShow(ShowOutcome::Failed, std::move(text));
 }
 
 void HostSession::Impl::navigateToProvider(size_t source, const std::shared_ptr<Navigation> &nav,

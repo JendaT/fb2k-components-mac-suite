@@ -8,6 +8,7 @@
 #import "SimPlaylistController+Binding.h"
 #import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistController+Private.h"
+#import "SimPlaylistController+Styles.h"
 #import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistBehaviorPreferences.h"
 #import "SimPlaylistRoleBand.h"
@@ -193,7 +194,7 @@ static const int64_t kBandNoteSeconds = 3;
 // reads the band), and the band reads again in case the playlist stayed and only the state moved.
 - (void)roleTargetChanged {
     _roleTarget->invalidate();
-    if (_session->openIfDifferent()) [self headerSortNoteOpened];
+    if (_session->openIfDifferent()) [self noteOpened];
     [self refreshBand];
 }
 
@@ -260,7 +261,11 @@ static const int64_t kBandNoteSeconds = 3;
 }
 
 - (BOOL)isVisibleBrowserPanel {
-    if (_hostParams.bind != simplaylist::PanelBindKind::Browser || !self.isViewLoaded) return NO;
+    return _hostParams.bind == simplaylist::PanelBindKind::Browser && [self isOnScreen];
+}
+
+- (BOOL)isOnScreen {
+    if (!self.isViewLoaded) return NO;
     NSView *view = self.view;
     // As SimPlaylistMenuSearch.h's searchFieldOwnerShowsIn: a pane collapsed to no size doesn't count.
     return view.window != nil && view.window.isVisible && !view.isHiddenOrHasHiddenAncestor &&
@@ -272,6 +277,13 @@ static const int64_t kBandNoteSeconds = 3;
 BOOL SimPlaylistVisibleBrowserPanelExists(void) {
     for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
         if ([controller isVisibleBrowserPanel]) return YES;
+    }
+    return NO;
+}
+
+BOOL SimPlaylistBrowserOnScreen(void) {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
+        if ([controller isVisibleBrowserPanel] || ([controller isOnScreen] && [controller showsBrowserPlaylist])) return YES;
     }
     return NO;
 }

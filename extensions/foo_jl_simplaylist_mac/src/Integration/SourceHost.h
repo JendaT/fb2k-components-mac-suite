@@ -40,7 +40,8 @@
 //  - A navigation to another source (S50): what a provider says is related to one of its own tracks, its radio, album or
 //    artist (shared/jl_source_api_v2.h). The provider is asked for that interface once, at the first track asked about
 //    (sourceOfTrack). Its answer is resolved as a container row is; the corpus, the second resolve and Held are Local's
-//    alone, so a repeat asks the source and writes again. The origin names the track, never the provider's id
+//    alone, so a repeat asks the source and writes again. A link's whose resolve ends offline or timed out becomes Local's
+//    navigation (S51); a failure once it isn't wanted any more is silent. The origin names the track, never the provider's id
 //    (Core/SourceRelations.h).
 //  - Deadlines: SearchSession's for searches; a resolve's is its provider's resolve_deadline_ms (default 60 s).
 //  - When the last session closes, Local's corpus goes (LocalSearch.h). At quit every task is cancelled and no sink
@@ -109,7 +110,9 @@ struct HostNavigation {
     std::string label;  // its name, the origin's label
     std::string location;  // the track it comes from
     uint32_t subsong = 0;
-    std::string provider;  // another source's than Local (S50): its GUID text; kind, key and tag are then not read
+    // Another source's than Local (S50): its GUID text. tag is then not read, and kind and key are Local's for a link that
+    // goes on there when that source can't be reached (S51, SearchNavigation.h's goesOnToLocal); no key, and it doesn't.
+    std::string provider;
     SourceRelations::Relation relation = SourceRelations::Relation::Radio;  // and what of the track's
     std::function<bool()> wanted;          // false once the user acted so that it is to be dropped, in silence
     std::function<bool()> browserVisible;  // whether the user can see a Browser panel

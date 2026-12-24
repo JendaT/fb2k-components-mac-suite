@@ -12,9 +12,10 @@
 //    the playlist holds that origin's list (knownHeld: Core/RoleListMemo.h, a list SimPlaylist's router has just written,
 //    or one a hash found held, with no item event since); a hash that finds it held is noted (noteHeld), so the next
 //    check doesn't hash again.
-//  - heldRadio (S50): the entity of the source's radio a playlist holds: its origin's, when that is a radio's and, as
-//    heldLabel reads it, the playlist still holds the list it was written with. The entity first, so another list costs
-//    no hash.
+//  - heldRadio (S50): the entity of the source's radio a playlist holds: its origin's, when that is a radio's and the
+//    playlist holds its tracks. Either it was found to hold the origin's list, as heldLabel reads it, and no track was
+//    added or removed since (knownRadio), so a radio that was only sorted is one still; or that check says so now, and is
+//    noted (noteRadio). A restart forgets, and a sorted radio is then none. The entity first, so another list costs no hash.
 //  - browserEcho (W17, D225): while Now Playing plays a track it was filled with from the Browser's current Show, the
 //    row a panel showing the Browser marks. For a panel showing playlist shown: the playing item, when the playing
 //    playlist is the router's Now Playing and shown is its Browser (each the role's resolved owner, K15), and
@@ -34,9 +35,12 @@
 //    uint64_t orderHash(size_t playlist)                        jl_router::orderHashAdd over every track's trackKey
 //    bool knownHeld(size_t playlist, const jl_router::Origin &) whether it is known to hold that origin's list, no hash
 //    void noteHeld(size_t playlist, const jl_router::Origin &)  a hash found it held: known from now on, until an edit
+//    bool knownRadio(size_t playlist, const jl_router::Origin &) whether it held that origin's list, and no track was added
+//                                                               or removed since
+//    void noteRadio(size_t playlist, const jl_router::Origin &) it holds that list now
 //    bool sameTrack(size_t a, size_t b, size_t item)            the same track at item in both playlists
 //  heldLabel reads only browsingOn, origin, itemCount, knownHeld and orderHash, and calls noteHeld. heldRadio reads the
-//  same but browsingOn, which its caller has asked.
+//  same but browsingOn, which its caller has asked, and knownRadio before them, and calls noteRadio.
 //
 //  Pure C++, as the router's core. Hidden visibility, as that header's body is (D218): nothing here is exported, and an
 //  instantiation with a type of one .mm stays in it.
@@ -81,7 +85,10 @@ template <class Reads>
 std::string heldRadio(Reads &reads, size_t playlist) {
     const std::optional<jl_router::Origin> origin = reads.origin(playlist);
     if (!origin || !SourceRelations::isRadioEntity(origin->entity)) return std::string();
-    return holdsOrigin(reads, playlist, *origin) ? origin->entity : std::string();
+    if (reads.knownRadio(playlist, *origin)) return origin->entity;
+    if (!holdsOrigin(reads, playlist, *origin)) return std::string();
+    reads.noteRadio(playlist, *origin);
+    return origin->entity;
 }
 
 template <class Reads>

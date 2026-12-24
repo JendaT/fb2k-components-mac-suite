@@ -166,14 +166,15 @@ std::string titleOf(const metadb_handle_ptr &track) {
 }
 
 // S51: an album or artist link of a source's own track goes to that source while it is ready. NO for anything else, a
-// library file first, which Local then has. The click alone asks: a link is drawn and pointed at the same either way.
+// library file first, which Local then has. The click alone asks: a link is drawn and pointed at the same either way. A
+// source that turns out to be out of reach leaves it to Local too, so Local's key goes along.
 - (BOOL)goToOwnSource:(LinkKind)kind fromTrack:(const metadb_handle_ptr &)track {
     const std::optional<Relation> relation = BrowserLinks::linkRelation(kind);
     if (!relation || track.is_empty()) return NO;
     const std::optional<simplaylist::search::TrackSource> source =
         simplaylist::search::sourceOfTrack(track->get_path(), track->get_subsong_index(), {*relation});
     if (!source || !source->ready()) return NO;
-    [self goToProvider:source->provider relation:*relation fromTrack:track];
+    [self goToProvider:source->provider relation:*relation fromTrack:track orLocal:YES];
     return YES;
 }
 
@@ -233,19 +234,24 @@ std::string titleOf(const metadb_handle_ptr &track) {
 }
 
 - (void)goToSource:(SimPlaylistSourceItem *)item fromTrack:(const metadb_handle_ptr &)track {
-    [self goToProvider:item.provider.UTF8String ?: "" relation:item.relation fromTrack:track];
+    [self goToProvider:item.provider.UTF8String ?: "" relation:item.relation fromTrack:track orLocal:NO];
 }
 
-// The Browser's label is the album's or artist's, as Local's link has it, or the radio's.
-- (void)goToProvider:(std::string)provider relation:(Relation)relation fromTrack:(const metadb_handle_ptr &)track {
+// The Browser's label is the album's or artist's, as Local's link has it, or the radio's. orLocal: the album or artist is
+// Local's to show when the provider can't be reached; the menu's items name the provider, so theirs isn't.
+- (void)goToProvider:(std::string)provider
+            relation:(Relation)relation
+           fromTrack:(const metadb_handle_ptr &)track
+             orLocal:(BOOL)orLocal {
     BrowserLinks::Navigation go;
     go.provider = std::move(provider);
     go.relation = relation;
     if (relation == Relation::Radio) {
         go.target.label = SourceRelations::radioLabel(titleOf(track));
     } else {
-        const LinkKind kind = relation == Relation::Album ? LinkKind::Album : LinkKind::Artist;
-        go.target.label = BrowserLinks::linkTarget(kind, fieldsOf(track)).label;
+        go.kind = relation == Relation::Album ? LinkKind::Album : LinkKind::Artist;
+        go.target = BrowserLinks::linkTarget(go.kind, fieldsOf(track));
+        if (!orLocal) go.target.key.clear();
     }
     [self navigate:std::move(go) fromTrack:track];
 }

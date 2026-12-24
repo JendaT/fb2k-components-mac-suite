@@ -90,6 +90,20 @@ void testNextStep() {
     }
 }
 
+void testGoesOnToLocal() {
+    g_context = "goesOnToLocal";
+    using SearchNavigation::goesOnToLocal;
+    using SearchSession::Status;
+    for (const Status out : {Status::Offline, Status::Timeout}) {
+        CHECK(goesOnToLocal(out, "key"), "a link whose source is out of reach");
+        CHECK(!goesOnToLocal(out, ""), "never a radio, nor an item that names the source");
+    }
+    for (const Status answer : {Status::Ok, Status::Cancelled, Status::Failed, Status::QueryError, Status::SignedOut,
+                                Status::RateLimited}) {
+        CHECK(!goesOnToLocal(answer, "key"), "any other end is the source's");
+    }
+}
+
 struct TestTrack {
     const char *path;
     uint32_t subsong;
@@ -195,6 +209,7 @@ void testWholeNavigation() {
 
 int main() {
     testNextStep();
+    testGoesOnToLocal();
     testPlaceOf();
     testHoldsTarget();
     testWholeNavigation();

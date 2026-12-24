@@ -189,6 +189,10 @@ void notePlaylistKindsAdopt(bool applied) {
     g_counts.adopts++;
     if (applied) g_counts.adoptsApplied++;
 }
+
+void notePlaylistKindsOwnerRead() {
+    g_counts.ownerReads++;
+}
 #endif
 
 }  // namespace simplaylist

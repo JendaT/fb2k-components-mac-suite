@@ -1016,21 +1016,27 @@ right-click menu stays as it is. Choices marked (choice) fill gaps the plan left
   source and writes again.
 - **`entity` (amends 5.5):** `"{guid}/radio/<location>"`, the seed track's, cut at 1024 bytes or at the first byte that isn't UTF-8.
   The provider's id goes into no origin and no log.
-- **A failure** is the strip's notice, in the provider's words ("No radio for this track"), beside the beep.
+- **A failure** is the strip's notice, in the provider's words ("No radio for this track"), beside the beep. When the element's page
+  isn't on screen, the shell is asked for it, as for a Show.
+- **A late answer** is dropped in silence when the Browser's origin or its tracks have changed since the click, whoever changed them, or
+  when the user acted there. Whether a Browser panel is on screen is read when the answer comes, not at the click.
 - **Style:** a kind of its own, Radio (`radio_display_style`, Rows by default), as in the display-profiles design, A.2. The strip's
-  icons light and write it while the Browser holds a radio. A sorted or edited one no longer holds its origin's list, so it is
-  the search view again.
+  icons light and write it while the Browser holds a radio. A radio that was only sorted is one still, though its label goes as any
+  sorted list's does: the list was found to be its origin's, and neither the origin's generation nor the playlist's set mark has
+  changed since. An added or removed track ends it. Nothing of this is stored, so a sorted radio is the search view after a
+  restart; so it is after a redone sort, which the host makes as a clear and an add.
 - **When it changes:** a panel on the Browser asks in the flush that brings it the new tracks, so they aren't drawn in the old style
   first; the strip hears of it a hop later.
 - **Save as Playlist** marks the new playlist `radio:tidal` in `jl.playlist.kinds`, from the Browser and from Now Playing, while the
-  list is still the origin's. SimPlaylist writes the radio family alone and prunes no mark, so a restored playlist keeps its
-  kind. The mark goes by the provider's GUID, and only TIDAL's has one; another source's saved radio is an ordinary playlist.
+  playlist still holds the radio by the same rule. SimPlaylist writes the radio family alone and prunes no mark, so a restored
+  playlist keeps its kind. The mark goes by the provider's GUID, and only TIDAL's has one; another source's saved radio is an ordinary playlist.
 
 **S51 (2026-12-24, the user's request): album and artist links of a source's own track.**
 - **The click (amends S43):** a link on the album or artist of a track whose source answers `related()` for it goes to that source
-  while its state is ready, and to Local otherwise. Year, genre and BPM stay with Local.
+  while its state is ready, and to Local otherwise. Year, genre and BPM stay with Local. A source that turns out to be offline, or
+  doesn't answer in time, leaves the link to Local too; any other failure is the source's, in the strip.
 - **The track menu:** Local's item stays, and `Go to Album "X" on TIDAL` or `Go to Artist "Y" on TIDAL` comes under it while the
-  source is ready.
+  source is ready. It names the source, so its failure stays the source's.
 - **Asked at a click and a menu only,** never for a row drawn or pointed at: the underline and the cursor don't know which of the two
   a click goes to. A library file costs each provider one look at its location per relation.
 - **`entity`:** `"{guid}/album/<location>"` or `"{guid}/artist/<location>"`, as the radio's.

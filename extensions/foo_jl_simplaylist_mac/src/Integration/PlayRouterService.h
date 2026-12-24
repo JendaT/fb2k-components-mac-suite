@@ -131,6 +131,18 @@ inline constexpr size_t kInlineSetTracks = 10000;
 // with nothing read. Main.
 bool browserHoldsShow(ShowHold &hold);
 
+// Tells whether anything was shown, added or removed in the Browser between two reads (S50): its origin's generation and
+// its set mark (LayoutCache.h). Neither for no Browser, nor for one just made and empty, so its making is no change.
+struct BrowserContent {
+    std::optional<uint64_t> generation;
+    uint64_t setMark = 0;
+
+    bool operator==(const BrowserContent &other) const {
+        return generation == other.generation && setMark == other.setMark;
+    }
+};
+BrowserContent browserContent();
+
 // A track row's Return (U3-1 P4, design 3.3): the tracks, in order, into Now Playing, played from start, through the
 // router's play (an undo point there, Now Playing made if missing); single puts only the track at start in (the
 // provider's natural context). The origin as showFound's. The router_fork span and the probe's fork counts time it, as
@@ -167,7 +179,8 @@ bool roleOwnerRecorded(PanelRole role);
 // event has marked the playlist since. Another component's router's Show isn't heard, so its first check hashes.
 std::string heldOriginLabel(size_t playlist);
 
-// Whether the Browser playlist holds a source's radio (S50): its origin's entity, then as heldOriginLabel checks the list.
+// Whether the Browser playlist holds a source's radio (S50, Core/RoleReads.h's heldRadio): its origin's entity, then as
+// heldOriginLabel checks the list, or that check passed before and no track was added or removed since: a sort alone keeps it.
 // The Browser by its owner key and the origin by its property, not through the router, so a panel opened before the
 // router's start hop has the answer too. The caller has found Browsing on. Main.
 bool browserHoldsRadio();
@@ -178,9 +191,10 @@ bool browserHoldsRadio();
 std::optional<size_t> browserEchoAt(size_t playlist);
 
 // The band's [Save] (W17, D224): the role playlist's tracks into a new playlist at the end named name, untagged and not
-// activated (the router's save). One saved from a radio the playlist still holds is marked as such (S50, R12:
-// SearchSession.h's savedRadioKind), read before the save. Its number; none in mode 0 with nothing read, for a playlist that isn't a role's resolved
-// owner (K15), for an empty name, or when the host makes none. Main, never from inside a playlist_manager call.
+// activated (the router's save). One saved from a radio the playlist still holds, sorted or not, is marked as such (S50,
+// R12: SearchSession.h's savedRadioKind), read before the save. Its number; none in mode 0 with nothing read, for a
+// playlist that isn't a role's resolved owner (K15), for an empty name, or when the host makes none. Main, never from
+// inside a playlist_manager call.
 std::optional<size_t> saveRolePlaylistAt(size_t playlist, const std::string &name);
 
 #if SIMPLAYLIST_PROBE

@@ -107,6 +107,10 @@ typedef NS_ENUM(NSInteger, SimPlaylistStylePinFrom) {
 // the shown playlist's own kind (Browsing turned on with the Browser shown, a mark, a kind style chosen). Whether it ended
 // one.
 - (BOOL)endWelcomeLookIfPinnedAway;
+// The session's openIfDifferent returned true, for a host event or a rebind: every caller says so here. Ends a header
+// sort's mark and asks the Browser's kind again (S50), as an open of the same playlist, the host's undo or redo of the
+// active one (D303), passes neither -adoptStyleForOpen: nor a flush with its changes.
+- (void)noteOpened;
 
 @end
 

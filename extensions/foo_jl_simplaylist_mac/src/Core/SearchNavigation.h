@@ -2,10 +2,11 @@
 //  SearchNavigation.h
 //  foo_simplaylist_mac
 //
-//  Go to the album, artist, year, genre or BPM, or a radio (unified-search design S43, K6, S48, S50), the host's half: what a navigation
-//  does next once its tracks are resolved (nextStep), where the track it came from is among them (placeOf), and whether
-//  the Browser holds the same one already (holdsTarget). Integration/SourceHost.mm reads the facts and does the steps;
-//  the links and clicks that start one are Core/BrowserLinks.h's.
+//  Go to the album, artist, year, genre or BPM, or a radio (unified-search design S43, K6, S48, S50), the host's half: what
+//  a navigation does next once its tracks are resolved (nextStep), where the track it came from is among them (placeOf),
+//  whether the Browser holds the same one already (holdsTarget), and whether one another source didn't answer goes on to
+//  Local (goesOnToLocal). Integration/SourceHost.mm reads the facts and does the steps; the links and clicks that start
+//  one are Core/BrowserLinks.h's.
 //
 //  Header-only, no SDK: CoreFoundation through TrackPathKey.h. Tested by Tests/SearchNavigationTests.mm; compiled as
 //  plain C++ by Scripts/check_sdk_free.sh.
@@ -14,6 +15,7 @@
 #pragma once
 
 #include "SearchElementPolicy.h"
+#include "SearchSession.h"
 #include "ShowHold.h"
 #include "TrackPathKey.h"
 
@@ -55,6 +57,13 @@ inline Step nextStep(const Facts &now) {
     if (now.tracks == 0) return Step::Nothing;
     if (!now.browserVisible) return now.pageAsked ? Step::NoPanel : Step::AskForPage;
     return now.held && !now.provider ? Step::Focus : Step::Show;
+}
+
+// Whether a navigation to another source whose resolve ended so goes on to Local, as a link does while the source isn't
+// ready (S51): it couldn't be reached. localKey: Local's key for the link's album or artist, empty for a radio and for the
+// menu's items that name the source. Any other failure is the source's own answer.
+inline bool goesOnToLocal(SearchSession::Status ended, const std::string &localKey) {
+    return !localKey.empty() && (ended == SearchSession::Status::Offline || ended == SearchSession::Status::Timeout);
 }
 
 // Where the track is among count tracks: isTrack(i), the same handle, else by its path's NFC form and subsong, since a

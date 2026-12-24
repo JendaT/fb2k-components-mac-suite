@@ -449,6 +449,7 @@ public:
 
     void on_playlist_created(t_size p_index, const char* p_name, t_size p_name_len) override {
         SimPlaylistCallbackManager::instance().onPlaylistSetChanged();
+        simplaylist::noteBrowserContent();
     }
 
     void on_playlists_reorder(const t_size* p_order, t_size p_count) override {
@@ -457,6 +458,7 @@ public:
 
     void on_playlists_removed(const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
         SimPlaylistCallbackManager::instance().onPlaylistSetChanged();
+        simplaylist::noteBrowserContent();
     }
 };
 

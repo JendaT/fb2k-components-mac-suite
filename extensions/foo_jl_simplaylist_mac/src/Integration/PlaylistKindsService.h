@@ -16,7 +16,7 @@
 //    hears SimPlaylistSettingsChangedNotification one hop later, never from inside the caller (an open), and re-resolves
 //    its pin (A.4 case a). A0 found that an in-process write notifies a hop later; the reader is correct without it.
 //  - What the Browser holds (S50) decides between the search view and a radio. A panel on it asks again in the flush that
-//    brings it the change (-[SimPlaylistController refreshKindForChanges:]); the search strip, which may have no panel,
+//    brings it the change (-[SimPlaylistController refreshBrowserKind]); the search strip, which may have no panel,
 //    hears SimPlaylistBrowserKindChangedNotification, one hop after the change (noteBrowserContent).
 //  - Reads go through simplaylist_config's shared reads, so a probe's overlay and pins answer them.
 //  - Quit: the notify is released in shutdownCallbacks, after the router stops, and nothing is read or posted after.
@@ -64,7 +64,8 @@ KindPin resolvePanelKindPin(KindRoleBind role, const std::optional<PlaylistRef> 
 // the cached mode with Browsing off.
 PlaylistKind browserKind();
 
-// Some playlist's tracks changed (the item events of every playlist, PlaylistCallbacks.mm). With Browsing on, one hop later
+// Some playlist's tracks changed (the item events of every playlist, PlaylistCallbacks.mm), or a playlist, which may be the
+// Browser, was made or removed. With Browsing on, one hop later
 // and once however many came, browserKind is read, and SimPlaylistBrowserKindChangedNotification posted when it isn't what
 // it was; with it off nothing. Reads only at the hop, so it may be called from inside a playlist callback.
 void noteBrowserContent();
@@ -88,6 +89,8 @@ struct PlaylistKindsCounts {
 PlaylistKindsCounts playlistKindsCounts();
 // The controller's adopt, for the counts: the pin changed, and whether a style was applied.
 void notePlaylistKindsAdopt(bool applied);
+// An owner key read outside the reader: browserHoldsRadio's (PlayRouterService.mm).
+void notePlaylistKindsOwnerRead();
 #endif
 
 }  // namespace simplaylist
