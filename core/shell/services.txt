@@ -1,3 +1,4 @@
+JLSuiteLaunch
 ShellPlaybackCallback
 componentversion_myimpl
 jl_shell_dsp_config_callback

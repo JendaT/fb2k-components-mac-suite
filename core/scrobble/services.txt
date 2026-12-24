@@ -1,3 +1,4 @@
+JLSuiteLaunch
 ScrobbleInitQuit
 ScrobblePlayCallback
 componentversion_myimpl

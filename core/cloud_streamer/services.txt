@@ -2,6 +2,7 @@ CloudAlbumArtExtractor
 CloudInputEntry
 CloudLinkResolver
 CloudStreamerInit
+JLSuiteLaunch
 MixcloudSource
 SoundCloudSource
 cloud_browser_ui_element

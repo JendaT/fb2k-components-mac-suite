@@ -1,3 +1,4 @@
+JLSuiteLaunch
 componentversion_myimpl
 levelmeter_initquit
 levelmeter_play_callback

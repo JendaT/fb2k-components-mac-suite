@@ -1,3 +1,4 @@
+JLSuiteLaunch
 componentversion_myimpl
 vectorscope_initquit
 vectorscope_preferences_page

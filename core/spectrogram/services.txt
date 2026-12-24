@@ -1,3 +1,4 @@
+JLSuiteLaunch
 componentversion_myimpl
 spectrogram_initquit
 spectrogram_preferences_page

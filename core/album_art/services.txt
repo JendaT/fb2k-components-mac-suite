@@ -1,6 +1,8 @@
+JLSuiteLaunch
 album_art_ext_ui_element
 album_art_init
 album_art_metadb_callback
 album_art_play_callback
 album_art_playlist_callback
 componentversion_myimpl
+jl_info_preferences_page

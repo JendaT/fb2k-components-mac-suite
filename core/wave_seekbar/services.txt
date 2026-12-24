@@ -1,3 +1,4 @@
+JLSuiteLaunch
 componentversion_myimpl
 dsp_entry_impl_nopreset_t<dsp_beat_loop, dsp_entry>
 waveform_init

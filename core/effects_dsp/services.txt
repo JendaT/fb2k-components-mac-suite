@@ -1,3 +1,4 @@
+JLSuiteLaunch
 componentversion_myimpl
 implement_dsp_entry<dsp_chorus, dsp_entry_v2>
 implement_dsp_entry<dsp_echo, dsp_entry_v2>
@@ -10,3 +11,4 @@ implement_dsp_entry<dsp_temposhift, dsp_entry_v2>
 implement_dsp_entry<dsp_tremolo, dsp_entry_v2>
 implement_dsp_entry<dsp_vibrato, dsp_entry_v2>
 implement_dsp_entry<dsp_wahwah, dsp_entry_v2>
+jl_info_preferences_page

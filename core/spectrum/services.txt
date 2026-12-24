@@ -1,3 +1,4 @@
+JLSuiteLaunch
 componentversion_myimpl
 spectrum_initquit
 spectrum_preferences_page

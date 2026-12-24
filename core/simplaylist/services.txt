@@ -1,3 +1,4 @@
+JLSuiteLaunch
 LocalSourceProvider
 componentversion_myimpl
 jl_fileinfo_ui_element

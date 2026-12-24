@@ -2,5 +2,7 @@ BeatGridServiceImpl
 BpmMenu
 GridIndexInit
 GridServiceQuit
+JLSuiteLaunch
 componentversion_myimpl
 contextmenu_group_popup_impl
+jl_info_preferences_page

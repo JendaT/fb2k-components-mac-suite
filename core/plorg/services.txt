@@ -1,3 +1,4 @@
+JLSuiteLaunch
 componentversion_myimpl
 playlist_organizer_ui_element
 plorg_init

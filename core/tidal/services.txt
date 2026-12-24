@@ -1,3 +1,4 @@
+JLSuiteLaunch
 TidalAlbumArtExtractor
 TidalInit
 TidalInputEntry
