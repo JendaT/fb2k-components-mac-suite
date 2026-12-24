@@ -2,6 +2,8 @@
 
 A collection of macOS components for foobar2000 v2 – mostly remakes of the components, which I used to love back then on windows.
 
+**[Documentation and demos](https://jendat.github.io/fb2k-components-mac-suite/)** · [Installation guide](https://jendat.github.io/fb2k-components-mac-suite/#install) · [Layout gallery](https://jendat.github.io/fb2k-components-mac-suite/#layout)
+
 DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but WIP nonetheless, it may crash your foobar.
 
 ## Extensions
@@ -18,10 +20,10 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [BPM Analyzer](#bpm-analyzer) | Tempo analysis and BPM tagging, with TIDAL lookup | 0.1.0 | [📖](docs/bpm.md) |
 | [Album Art (Extended)](#album-art-extended) | Multi-type album art viewer with selection support | 1.2.0 | [📖](docs/albumart.md) |
 | [Queue Manager](#queue-manager) | Visual playback queue management | 1.2.1 | [📖](docs/queuemanager.md) |
-| [Last.fm Scrobbler](#lastfm-scrobbler) | Last.fm integration and scrobbling | 1.4.1 | – |
-| [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | – |
-| [Playback Controls](extensions/foo_jl_playback_controls_ext/README.md) | Transport buttons, volume and track info in one panel | 0.2.0 | – |
-| [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.1 | – |
+| [Last.fm Scrobbler](#lastfm-scrobbler) | Last.fm integration and scrobbling | 1.4.1 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#scrobble) |
+| [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#effects_dsp) |
+| [Playback Controls](extensions/foo_jl_playback_controls_ext/README.md) | Transport buttons, volume and track info in one panel | 0.2.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#playback-controls) |
+| [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.1 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#shell) |
 
 ---
 
