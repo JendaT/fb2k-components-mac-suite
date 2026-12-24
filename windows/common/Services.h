@@ -4,4 +4,5 @@ JL_BEGIN
 std::shared_ptr<Clock> makeClock();
 std::shared_ptr<Executor> makeExecutor();                          // call it on the main thread, which has to run a message loop
 std::shared_ptr<Files> makeFiles();
+std::shared_ptr<Processes> makeProcesses();
 JL_END

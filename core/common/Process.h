@@ -12,7 +12,7 @@ struct ProcessSpec {                                               // ends with 
     Millis timeLimit{0}, killAfter{0};                             // 0: no limit. killAfter: grace between asking and killing, 0: killed at once
     std::function<void(std::string_view line)> onLine;             // standard output, line by line without the line ends, on the process's own thread. All before done
 };
-// exitCode: the signal's number if signalled. timedOut, cancelled: it was stopped for that, even if it then ended by itself.
+// signalled: ended by a signal, whose number is the exitCode; on Windows, killed by us. timedOut, cancelled: it was stopped for that, even if it then ended by itself.
 struct ProcessResult { int exitCode = 0; bool signalled = false, timedOut = false, cancelled = false, truncated = false; std::string output, errors; };
 struct RunningProcess {                                            // dropping it doesn't end the process
     virtual ~RunningProcess() = default;
