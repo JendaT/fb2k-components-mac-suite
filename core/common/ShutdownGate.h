@@ -1,6 +1,5 @@
 #pragma once
 #include "common/DateTime.h"
-#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
@@ -43,7 +42,7 @@ public:
         changed_.notify_all();
     }
     // A worker's pause between host calls. True: the gate is closed, and the pause ended with that.
-    bool pauseUnlessClosing(Millis time) {
+    template <class Rep, class Period> bool pauseUnlessClosing(std::chrono::duration<Rep, Period> time) {
         std::unique_lock lock(mutex_);
         return changed_.wait_for(lock, bounded(time), [this] { return closing_.load(std::memory_order_relaxed); });
     }
@@ -56,7 +55,11 @@ public:
     bool hasTimedOut() const { return timedOut_.load(std::memory_order_acquire); }   // a wait on the closed gate gave up: the host may be inside exit() from now on
 private:
     // The library adds the limit to the time now, which the largest ones would overflow.
-    static Millis bounded(Millis t) { return std::clamp<Millis>(t, Millis(0), std::chrono::hours(24 * 365)); }
+    template <class Rep, class Period> static std::chrono::nanoseconds bounded(std::chrono::duration<Rep, Period> t) {
+        constexpr std::chrono::hours most(24 * 365);
+        if (!(t > t.zero())) return {};                            // not a number, too
+        return t < most ? std::chrono::ceil<std::chrono::nanoseconds>(t) : most;
+    }
     // Notifies under the lock: the waiter can't return, and the gate can't go away, until this has finished with both.
     void leave() {
         typename Traits::Lock lock(mutex_);

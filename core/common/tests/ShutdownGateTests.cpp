@@ -1,5 +1,6 @@
 #include "common/ShutdownGate.h"
 #include "common/tests/Check.h"
+#include <limits>
 #include <thread>
 
 // From the tests of the two copies, Album Art's and SimPlaylist's. The gate waits in real time, so a few checks measure
@@ -114,6 +115,19 @@ TEST(timingOutNeedsAClosedGate) {
     gate.beginShutdown();
     CHECK_EQ(gate.waitForDrain(kLong), 0);
     CHECK(!gate.hasTimedOut());
+}
+
+TEST(pauseTakesAnyDuration) {
+    ShutdownGate gate;
+    const Stopwatch watch;
+    CHECK(!gate.pauseUnlessClosing(std::chrono::duration<double>(0.0015)));
+    CHECK(watch.passed() >= 1500us);                               // not cut to a whole millisecond
+    CHECK(!gate.pauseUnlessClosing(std::chrono::duration<double>(-1)));
+    CHECK(!gate.pauseUnlessClosing(std::chrono::duration<double>(std::numeric_limits<double>::quiet_NaN())));
+    CHECK(!gate.pauseUnlessClosing(200us));
+    gate.beginShutdown();
+    CHECK(gate.pauseUnlessClosing(std::chrono::duration<double>(1e300)));
+    CHECK(gate.pauseUnlessClosing(std::chrono::hours::max()));
 }
 
 TEST(largestLimitsDontOverflow) {
