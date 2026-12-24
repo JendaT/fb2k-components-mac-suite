@@ -2,15 +2,15 @@
 //  ShellPagesTests.cpp
 //  foo_jl_shell
 //
-//  Standalone unit tests for Core/ShellPages: the pane's fold per content
+//  Standalone unit tests for core/shell/ShellPages: the pane's fold per content
 //  page (S2) and its stored form, the Browser and Playlist pages (S4, S5),
 //  the Browsing switch, the owner key's GUID text, and which page an
 //  active-playlist change shows, at once or at mouse-up (S5).
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
-#include "../src/Core/ShellPages.h"
-#include "../src/Core/ShellSettings.h"
+#include "shell/ShellPages.h"
+#include "shell/ShellSettings.h"
 
 #include <cstdio>
 #include <string>
@@ -27,7 +27,7 @@ static int g_failures = 0;
         }                                                                        \
     } while (0)
 
-using namespace jlshell;
+using namespace jl::shell;
 using Names = std::vector<std::string>;
 
 // --- S2: the stored form -------------------------------------------------------

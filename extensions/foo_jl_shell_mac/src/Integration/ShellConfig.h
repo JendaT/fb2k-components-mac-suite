@@ -5,12 +5,12 @@
 // foo_jl_shell
 //
 // The shell's settings in foobar2000's configStore, under "foo_jl_shell.".
-// Key names and how values read back live in Core/ShellSettings.h; this
+// Key names and how values read back live in core/shell/ShellSettings.h; this
 // layer only moves them in and out of the store. Reads and writes never
 // throw: a store error reads as the default and drops the write.
 //
 
-#include "../Core/ShellSettings.h"
+#include "shell/ShellSettings.h"
 
 #include <cstdint>
 #include <map>
@@ -36,8 +36,8 @@ inline constexpr const char* kPrefix = "foo_jl_shell.";
 /// was never written is not in the map.
 std::map<std::string, std::string> loadStored();
 
-/// loadStored() read through jlshell::parseSettings.
-jlshell::ShellSettings loadSettings();
+/// loadStored() read through jl::shell::parseSettings.
+jl::shell::ShellSettings loadSettings();
 
 void saveString(const char* key, const char* value);
 void saveBool(const char* key, bool value);
@@ -51,7 +51,7 @@ void saveInt(const char* key, int64_t value);
 /// written or unreadable. Write it with saveString; no notification.
 std::string loadString(const char* key, const char* fallback);
 
-/// A suite key another component writes (Core/ShellPages.h, S5), by its
+/// A suite key another component writes (core/shell/ShellPages.h, S5), by its
 /// full configStore name, no prefix: `fallback` when never written or
 /// unreadable. Read only; the shell never writes one.
 int64_t loadSuiteInt(const char* fullKey, int64_t fallback);

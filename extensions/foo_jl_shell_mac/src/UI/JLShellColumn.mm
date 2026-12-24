@@ -10,7 +10,7 @@
 #import "JLShellPanel.h"
 #import "JLShellSlot.h"
 
-#include "../Core/ShellPages.h"
+#include "shell/ShellPages.h"
 #include "../Integration/ShellConfig.h"
 
 #include <string>
@@ -25,11 +25,11 @@
     JLShellPaneViewController* _pane;
 }
 
-- (instancetype)initWithLook:(const jlshell::EffectiveLook&)look
+- (instancetype)initWithLook:(const jl::shell::EffectiveLook&)look
                 paneElements:(NSArray<NSString*>*)paneElements
                         keep:(NSArray<NSString*>*)keep
                      overlay:(NSString*)overlay {
-    if ((self = [super initWithOpenKey:jlshell::keys::kPaneOpen heightKey:jlshell::keys::kPaneHeight logName:@"pane"])) {
+    if ((self = [super initWithOpenKey:jl::shell::keys::kPaneOpen heightKey:jl::shell::keys::kPaneHeight logName:@"pane"])) {
         _look = look;
         _paneElements = [paneElements copy] ?: @[];
         _paneKeep = [keep copy] ?: @[];
@@ -111,7 +111,7 @@
     if (self.isViewLoaded) [_contentPanel showChild:pages];
 }
 
-- (void)setLook:(jlshell::EffectiveLook)look {
+- (void)setLook:(jl::shell::EffectiveLook)look {
     _look = look;
     _contentPanel.look = look;
     _pane.look = look;
@@ -120,22 +120,22 @@
 #pragma mark - Fold per page (S2)
 
 /// Each page keeps its own fold: only in a layout with a Browser page, and
-/// not while the pane mode covers the pages (Core/ShellPages.h).
+/// not while the pane mode covers the pages (core/shell/ShellPages.h).
 - (BOOL)foldFollowsPage {
     if (!self.hasPane || !_pages) return NO;
     std::vector<std::string> elements;
     for (NSString* element in _pages.elements) elements.emplace_back(element.UTF8String ?: "");
-    return jlshell::foldFollowsPage(jlshell::browserPageIndex(elements) >= 0, _overlayName.length > 0);
+    return jl::shell::foldFollowsPage(jl::shell::browserPageIndex(elements) >= 0, _overlayName.length > 0);
 }
 
 /// The page selected: the pane opens or folds as that page wants, its own
 /// fold or pane_open (the Browser page: folded), without writing either.
 - (void)followPage:(NSString*)element {
     if (![self foldFollowsPage]) return;
-    const bool shared = jlshell_config::loadInt(jlshell::keys::kPaneOpen, 0) != 0;
-    const jlshell::PageFolds folds =
-        jlshell::parsePageFolds(jlshell_config::loadString(jlshell::keys::kPaneOpenPages, ""));
-    const BOOL wanted = jlshell::pageWantsPaneOpen(folds, element.UTF8String ?: "", shared);
+    const bool shared = jlshell_config::loadInt(jl::shell::keys::kPaneOpen, 0) != 0;
+    const jl::shell::PageFolds folds =
+        jl::shell::parsePageFolds(jlshell_config::loadString(jl::shell::keys::kPaneOpenPages, ""));
+    const BOOL wanted = jl::shell::pageWantsPaneOpen(folds, element.UTF8String ?: "", shared);
     [self setOpen:wanted reason:[NSString stringWithFormat:@"page %@", element]];
 }
 
@@ -149,10 +149,10 @@
     if (!element.length) return;
     std::vector<std::string> pages;
     for (NSString* page in _pages.elements) pages.emplace_back(page.UTF8String ?: "");
-    const jlshell::PageFolds folds =
-        jlshell::parsePageFolds(jlshell_config::loadString(jlshell::keys::kPaneOpenPages, ""));
-    const jlshell::PageFolds after = jlshell::foldsAfterToggle(folds, pages, element.UTF8String ?: "", self.open, shared);
-    jlshell_config::saveString(jlshell::keys::kPaneOpenPages, jlshell::pageFoldsToStored(after).c_str());
+    const jl::shell::PageFolds folds =
+        jl::shell::parsePageFolds(jlshell_config::loadString(jl::shell::keys::kPaneOpenPages, ""));
+    const jl::shell::PageFolds after = jl::shell::foldsAfterToggle(folds, pages, element.UTF8String ?: "", self.open, shared);
+    jlshell_config::saveString(jl::shell::keys::kPaneOpenPages, jl::shell::pageFoldsToStored(after).c_str());
 }
 
 #pragma mark - Pane
@@ -236,7 +236,7 @@
         [self syncToggle];
         return;
     }
-    const bool shared = jlshell_config::loadInt(jlshell::keys::kPaneOpen, 0) != 0;  // before the toggle writes it
+    const bool shared = jlshell_config::loadInt(jl::shell::keys::kPaneOpen, 0) != 0;  // before the toggle writes it
     [super toggleFold:sender];
     [self rememberPageFoldWithShared:shared];
 }

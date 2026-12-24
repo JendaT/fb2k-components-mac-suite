@@ -27,6 +27,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <array>
 #include <cstdint>
 #include <map>
@@ -34,7 +36,7 @@
 #include <string>
 #include <vector>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 // --- S2: the pane's fold per content page -----------------------------------
 
@@ -117,4 +119,4 @@ PageSwitch pageForActivePlaylist(const ActivationFacts& facts);
 /// isn't the one that was active before the change.
 bool deferredChangeHolds(const std::optional<GuidBytes>& before, const std::optional<GuidBytes>& now);
 
-}  // namespace jlshell
+JL_COMPONENT_END

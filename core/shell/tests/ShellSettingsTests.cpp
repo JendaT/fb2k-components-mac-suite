@@ -2,11 +2,11 @@
 //  ShellSettingsTests.cpp
 //  foo_jl_shell
 //
-//  Standalone unit tests for jlshell::parseSettings and the stored forms.
+//  Standalone unit tests for jl::shell::parseSettings and the stored forms.
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
-#include "../src/Core/ShellSettings.h"
+#include "shell/ShellSettings.h"
 
 #include <cstdio>
 #include <cstring>
@@ -24,7 +24,7 @@ static int g_failures = 0;
         }                                                                        \
     } while (0)
 
-using namespace jlshell;
+using namespace jl::shell;
 using Stored = std::map<std::string, std::string>;
 using Names = std::vector<std::string>;
 

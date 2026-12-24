@@ -6,7 +6,7 @@
 //  the content column's visualisation pane (UI/JLShellColumn.h) and, from
 //  P12, the sidebar's and inspector's drawers. The two parts sit in a
 //  horizontal NSSplitViewController whose divider is an 8 pt gap that drags
-//  (JLShellGapSplitView). Sizes in Core/ShellGeometry.h: the top at least
+//  (JLShellGapSplitView). Sizes in core/shell/ShellGeometry.h: the top at least
 //  160 tall (holding 250), the bottom at least 120 (holding 251, so window
 //  height changes go to the top).
 //
@@ -51,7 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class JLShellBandViewController;
 
 @interface JLShellFoldViewController : NSViewController
-/// `openKey` and `heightKey` are state keys (Core/ShellSettings.h): the
+/// `openKey` and `heightKey` are state keys (core/shell/ShellSettings.h): the
 /// open state is read here, the height whenever the bottom opens. Log lines
 /// start with `logName` ("pane: open", "pane height remembered: 300").
 - (instancetype)initWithOpenKey:(const char*)openKey
@@ -87,7 +87,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Before a hidden column is shown again (a side uncollapsed), or before
 /// the column changes height (a band or the footer comes or goes): an open
 /// bottom gets the minimums an open would give it in a column `column`
-/// tall, less the footer's 84 pt when `footer` (Core/ShellGeometry.h,
+/// tall, less the footer's 84 pt when `footer` (core/shell/ShellGeometry.h,
 /// foldHeight), lowered under 288 as above; so the change never grows the
 /// window, and AppKit then shares the column out as on a window resize. A
 /// folded or not yet prepared bottom needs nothing (prepareFold sizes it).

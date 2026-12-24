@@ -2,12 +2,12 @@
 //  ShellPlanTests.cpp
 //  foo_jl_shell
 //
-//  Standalone unit tests for jlshell::makePlan, diff and footerKept: the
+//  Standalone unit tests for jl::shell::makePlan, diff and footerKept: the
 //  precedence rules of D347/D348 and what a live change rebuilds.
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
-#include "../src/Core/ShellPlan.h"
+#include "shell/ShellPlan.h"
 
 #include <cstdio>
 #include <cstring>
@@ -26,7 +26,7 @@ static int g_failures = 0;
         }                                                                        \
     } while (0)
 
-using namespace jlshell;
+using namespace jl::shell;
 using Names = std::vector<std::string>;
 
 // Everything the shell knows by name resolves, except the names in `missing`.

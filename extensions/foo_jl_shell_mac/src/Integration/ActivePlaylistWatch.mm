@@ -11,7 +11,7 @@
 #import "../UI/JLShellHost.h"
 #import "../UI/JLShellWindowChrome.h"
 
-#include "../Core/ShellPages.h"
+#include "shell/ShellPages.h"
 #include "ShellConfig.h"
 
 #include <optional>
@@ -33,10 +33,10 @@ ActivePlaylistCallback* g_callback = nullptr;
 NSHashTable* g_followers = nil;
 NSTimer* g_mouseUpTimer = nil;
 bool g_pending = false;                           // a change waits for mouse-up
-std::optional<jlshell::GuidBytes> g_pendingFrom;  // the playlist active before it
+std::optional<jl::shell::GuidBytes> g_pendingFrom;  // the playlist active before it
 
-jlshell::GuidBytes guidBytes(const GUID& guid) {
-    jlshell::GuidBytes bytes{};
+jl::shell::GuidBytes guidBytes(const GUID& guid) {
+    jl::shell::GuidBytes bytes{};
     bytes[0] = (uint8_t)(guid.Data1 >> 24);
     bytes[1] = (uint8_t)(guid.Data1 >> 16);
     bytes[2] = (uint8_t)(guid.Data1 >> 8);
@@ -51,7 +51,7 @@ jlshell::GuidBytes guidBytes(const GUID& guid) {
 
 /// The GUID of playlist `index`; none for pfc_infinite, an index past the
 /// list or a host that can't answer.
-std::optional<jlshell::GuidBytes> guidAt(t_size index) {
+std::optional<jl::shell::GuidBytes> guidAt(t_size index) {
     if (index == pfc_infinite) return std::nullopt;
     try {
         auto manager = playlist_manager_v5::get();
@@ -62,7 +62,7 @@ std::optional<jlshell::GuidBytes> guidAt(t_size index) {
     return std::nullopt;
 }
 
-std::optional<jlshell::GuidBytes> activeGuid() {
+std::optional<jl::shell::GuidBytes> activeGuid() {
     try {
         return guidAt(playlist_manager::get()->get_active_playlist());
     } catch (...) {
@@ -79,12 +79,12 @@ void stopMouseUpTimer() {
 
 /// Passes the change to `now` on to every follower, with Browsing and the
 /// Browser playlist as they are now.
-void passOn(const std::optional<jlshell::GuidBytes>& now) {
+void passOn(const std::optional<jl::shell::GuidBytes>& now) {
     if (!g_followers.count) return;
-    const bool on = jlshell::browsingEnabled(jlshell_config::loadSuiteInt(jlshell::kBrowsingEnabledKey, 0));
+    const bool on = jl::shell::browsingEnabled(jlshell_config::loadSuiteInt(jl::shell::kBrowsingEnabledKey, 0));
     bool toBrowser = false;
     if (on) {
-        const auto owner = jlshell::parseGuidText(jlshell_config::loadSuiteString(jlshell::kBrowserOwnerKey));
+        const auto owner = jl::shell::parseGuidText(jlshell_config::loadSuiteString(jl::shell::kBrowserOwnerKey));
         toBrowser = owner && now && *owner == *now;
     }
     for (id<JLShellActivePlaylistFollower> follower in g_followers.allObjects) {
@@ -94,10 +94,10 @@ void passOn(const std::optional<jlshell::GuidBytes>& now) {
 
 void mouseUpCheck() {
     if (NSEvent.pressedMouseButtons != 0) return;
-    const std::optional<jlshell::GuidBytes> before = g_pendingFrom;
+    const std::optional<jl::shell::GuidBytes> before = g_pendingFrom;
     stopMouseUpTimer();
-    const std::optional<jlshell::GuidBytes> now = activeGuid();
-    if (!jlshell::deferredChangeHolds(before, now)) {
+    const std::optional<jl::shell::GuidBytes> now = activeGuid();
+    if (!jl::shell::deferredChangeHolds(before, now)) {
         JLShellLog(@"active playlist: back to the one before at mouse-up; pages stay");
         return;
     }

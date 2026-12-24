@@ -8,10 +8,12 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <vector>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 // One measured interaction: a window resize or a divider drag.
 //
@@ -46,4 +48,4 @@ private:
     std::vector<double> m_intervals;
 };
 
-} // namespace jlshell
+JL_COMPONENT_END

@@ -36,12 +36,12 @@
 
 #pragma once
 
-#include "ShellPlan.h"
+#include "shell/ShellPlan.h"
 
 #include <optional>
 #include <vector>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 inline constexpr double kGap = 8;             // window edge to panels, between panels, every divider
 inline constexpr double kRadius = 12;         // panels and bands
@@ -369,4 +369,4 @@ PaneMinimums openPaneMinimums(double paneHeight, double column);
 /// never go negative; align the frames to the backing store when placing.
 std::vector<SlotFrame> paneItemFrames(double width, double height, const std::vector<PaneKind>& kinds);
 
-}  // namespace jlshell
+JL_COMPONENT_END

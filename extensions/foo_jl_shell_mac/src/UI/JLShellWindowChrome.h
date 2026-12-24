@@ -4,7 +4,7 @@
 //
 //  The host window's titlebar while a shell is in it (P13c, D402-D404): one
 //  record per window, attached to the NSWindow, holding the requests of the
-//  shells in it (Core/ChromeLedger.h) and the window's originals.
+//  shells in it (core/shell/ChromeLedger.h) and the window's originals.
 //
 //  - Standard: the originals. FullBleed: full-size content, a transparent
 //    titlebar, the title hidden. Compact: FullBleed, and foobar2000's
@@ -35,7 +35,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/ShellSettings.h"
+#include "shell/ShellSettings.h"
 
 #include <cstdint>
 
@@ -71,7 +71,7 @@ void JLShellPerformWindowDrag(NSView* view, NSEvent* event);
 + (nullable instancetype)chromeOfWindow:(NSWindow*)window;
 /// Records `owner`'s request on `window` (creating its record) and applies
 /// what the window should show now. Returns the record.
-+ (instancetype)requestOnWindow:(NSWindow*)window owner:(uint64_t)owner titlebar:(jlshell::Titlebar)titlebar;
++ (instancetype)requestOnWindow:(NSWindow*)window owner:(uint64_t)owner titlebar:(jl::shell::Titlebar)titlebar;
 - (instancetype)init NS_UNAVAILABLE;
 /// Drops `owner`'s request and applies what is left; the last owner
 /// restores the originals and detaches the record from the window.
@@ -79,7 +79,7 @@ void JLShellPerformWindowDrag(NSView* view, NSEvent* event);
 
 /// What the window shows: the latest request, a yielded Compact as
 /// FullBleed; Standard with no owner.
-@property (nonatomic, readonly) jlshell::Titlebar effectiveTitlebar;
+@property (nonatomic, readonly) jl::shell::Titlebar effectiveTitlebar;
 /// effectiveTitlebar is Compact.
 @property (nonatomic, readonly, getter=isCompact) BOOL compact;
 @property (nonatomic, readonly, getter=isYielded) BOOL yielded;

@@ -3,7 +3,7 @@
 //  foo_jl_shell
 //
 //  S5: the active playlist's changes, for the shells that show a Browser page
-//  (Core/ShellPages.h). One playlist callback (flag_on_playlist_activate)
+//  (core/shell/ShellPages.h). One playlist callback (flag_on_playlist_activate)
 //  exists only while a shell in a window has a Browser page; the last one
 //  to stop following, or quitting, releases it. Main thread only.
 //

@@ -8,7 +8,7 @@
 
 #import <QuartzCore/QuartzCore.h>
 
-#include "../Core/FrameStats.h"
+#include "shell/FrameStats.h"
 
 // How long after the last resize step an interaction counts as finished.
 static const CFTimeInterval kIdleTimeout = 0.35;
@@ -17,7 +17,7 @@ static const size_t kMinimumFrames = 3;
 
 @implementation JLShellFrameMeter {
     __weak NSView* _view;
-    jlshell::FrameStats _stats;
+    jl::shell::FrameStats _stats;
     id _ticker;                      // CADisplayLink (macOS 14+) or NSTimer
     CFTimeInterval _lastActivity;
     CFTimeInterval _previousTick;
@@ -88,7 +88,7 @@ static const size_t kMinimumFrames = 3;
     [self invalidateTicker];
     _running = NO;
 
-    const jlshell::FrameSummary s = _stats.summarize(_expectedInterval);
+    const jl::shell::FrameSummary s = _stats.summarize(_expectedInterval);
     if (s.frames < kMinimumFrames) return;
 
     JLShellLog([NSString stringWithFormat:

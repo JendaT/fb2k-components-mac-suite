@@ -6,12 +6,12 @@
 #import "JLShellGapSplitView.h"
 #import "JLShellMenu.h"
 
-#include "../Core/ShellGeometry.h"
+#include "shell/ShellGeometry.h"
 
 @implementation JLShellGapSplitView
 
 - (CGFloat)dividerThickness {
-    return jlshell::kGap;
+    return jl::shell::kGap;
 }
 
 - (void)drawDividerInRect:(NSRect)rect {

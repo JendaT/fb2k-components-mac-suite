@@ -17,7 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// - Overflow (drawer tabs): leading and top == at 999; trailing == at
 ///   kOverflowPinWidthPriority (259) and bottom == at
 ///   kOverflowPinHeightPriority (250.5), just below the side column's
-///   holding priorities (Core/ShellGeometry.h), so the view's own size never
+///   holding priorities (core/shell/ShellGeometry.h), so the view's own size never
 ///   moves a split or the window. The view is the slot's size unless its
 ///   subviews ask otherwise above those priorities: content that resists
 ///   compression overflows rather than truncating, extending past the slot's

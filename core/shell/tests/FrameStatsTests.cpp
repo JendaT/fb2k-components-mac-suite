@@ -2,11 +2,11 @@
 //  FrameStatsTests.cpp
 //  foo_jl_shell
 //
-//  Standalone unit tests for jlshell::FrameStats: no SDK, no Xcode.
+//  Standalone unit tests for jl::shell::FrameStats: no SDK, no Xcode.
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
-#include "../src/Core/FrameStats.h"
+#include "shell/FrameStats.h"
 
 #include <cmath>
 #include <cstdio>
@@ -34,8 +34,8 @@ static int g_failures = 0;
         }                                                                        \
     } while (0)
 
-using jlshell::FrameStats;
-using jlshell::FrameSummary;
+using jl::shell::FrameStats;
+using jl::shell::FrameSummary;
 
 static void testEmpty() {
     FrameStats stats;

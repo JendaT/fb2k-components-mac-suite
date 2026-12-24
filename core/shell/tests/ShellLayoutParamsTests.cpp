@@ -2,11 +2,11 @@
 //  ShellLayoutParamsTests.cpp
 //  foo_jl_shell
 //
-//  Standalone unit tests for jlshell::parseLayoutParams.
+//  Standalone unit tests for jl::shell::parseLayoutParams.
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
-#include "../src/Core/ShellLayoutParams.h"
+#include "shell/ShellLayoutParams.h"
 
 #include <cstdio>
 
@@ -22,7 +22,7 @@ static int g_failures = 0;
         }                                                                        \
     } while (0)
 
-using namespace jlshell;
+using namespace jl::shell;
 using Names = std::vector<std::string>;
 
 static void testEmpty() {

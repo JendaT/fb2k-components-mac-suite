@@ -9,12 +9,14 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <array>
 #include <map>
 #include <string>
 #include <vector>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 enum class Preset { BarBottom, WaveTop, LayoutLine };
 enum class Look { Glass, Solid };
@@ -57,7 +59,7 @@ inline constexpr const char* kControlsPlace = "controls_place";     // string: b
 inline constexpr const char* kSidebarWidth = "sidebar_width";     // int pt, 0 = initial width
 inline constexpr const char* kInspectorWidth = "inspector_width"; // int pt, 0 = initial width
 inline constexpr const char* kPaneOpen = "pane_open";             // int 0/1: the visualisation pane is open
-inline constexpr const char* kPaneOpenPages = "pane_open_pages"; // string: each content page's own fold (Core/ShellPages.h)
+inline constexpr const char* kPaneOpenPages = "pane_open_pages"; // string: each content page's own fold (core/shell/ShellPages.h)
 inline constexpr const char* kPaneHeight = "pane_height";         // int pt, 0 = half the column
 inline constexpr const char* kSidebarDrawerOpen = "sidebar_drawer_open";         // int 0/1
 inline constexpr const char* kSidebarDrawerHeight = "sidebar_drawer_height";     // int pt, 0 = half the column
@@ -162,7 +164,7 @@ struct ShellSettings {
     /// One of sidebarElementChoices() / playlistElementChoices() (P12-9).
     std::string sidebarElement = sidebarElementChoices().front().element;
     std::string playlistElement = playlistElementChoices().front().element;
-    /// Counts only under Preset::WaveTop (Core/ShellPlan.h).
+    /// Counts only under Preset::WaveTop (core/shell/ShellPlan.h).
     ControlsPlace controlsPlace = ControlsPlace::Bar;
 };
 
@@ -202,4 +204,4 @@ std::string trimmed(const std::string& text);
 /// ASCII case-insensitive comparison.
 bool equalsIgnoringCase(const std::string& text, const char* other);
 
-}  // namespace jlshell
+JL_COMPONENT_END

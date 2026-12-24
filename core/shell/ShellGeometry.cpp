@@ -3,12 +3,12 @@
 //  foo_jl_shell
 //
 
-#include "ShellGeometry.h"
+#include "shell/ShellGeometry.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 double bandHeight(Edge edge) {
     switch (edge) {
@@ -328,4 +328,4 @@ std::vector<SlotFrame> paneItemFrames(double width, double height, const std::ve
     return frames;
 }
 
-}  // namespace jlshell
+JL_COMPONENT_END

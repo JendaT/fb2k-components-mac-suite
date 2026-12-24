@@ -2,14 +2,14 @@
 //  ShellLookTests.cpp
 //  foo_jl_shell
 //
-//  Standalone unit tests for Core/ShellLook: the effective look (Reduce
+//  Standalone unit tests for core/shell/ShellLook: the effective look (Reduce
 //  Transparency gives Solid, Glass before macOS 26 has no Liquid Glass),
 //  the look variants (Large corners, Clear glass; P12-6), the band surfaces
 //  and styles in window and tabs mode, and the Preferences notes.
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
-#include "../src/Core/ShellLook.h"
+#include "shell/ShellLook.h"
 
 #include <cstdio>
 #include <string>
@@ -26,7 +26,7 @@ static int g_failures = 0;
         }                                                                        \
     } while (0)
 
-using namespace jlshell;
+using namespace jl::shell;
 
 // Today's look: Standard corners and Frosted glass, without Increase Contrast.
 static EffectiveLook standardLook(Look stored, bool reduceTransparency, bool hasLiquidGlass) {

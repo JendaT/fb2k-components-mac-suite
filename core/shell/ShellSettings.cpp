@@ -3,12 +3,12 @@
 //  foo_jl_shell
 //
 
-#include "ShellSettings.h"
+#include "shell/ShellSettings.h"
 
 #include <algorithm>
 #include <cstring>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 namespace {
 
@@ -369,4 +369,4 @@ std::vector<std::string> readDrawer(const std::map<std::string, std::string>& st
 
 }  // namespace
 
-}  // namespace jlshell
+JL_COMPONENT_END

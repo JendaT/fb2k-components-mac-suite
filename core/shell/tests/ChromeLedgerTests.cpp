@@ -2,13 +2,13 @@
 //  ChromeLedgerTests.cpp
 //  foo_jl_shell
 //
-//  Standalone unit tests for Core/ChromeLedger: who asks a window for which
+//  Standalone unit tests for core/shell/ChromeLedger: who asks a window for which
 //  titlebar, when its originals are saved and restored, and the yield rule
 //  (P13c). Built and run by Scripts/run_tests.sh, which gates
 //  Scripts/build.sh.
 //
 
-#include "../src/Core/ChromeLedger.h"
+#include "shell/ChromeLedger.h"
 
 #include <cstdio>
 
@@ -24,7 +24,7 @@ static int g_failures = 0;
         }                                                                        \
     } while (0)
 
-using namespace jlshell;
+using namespace jl::shell;
 
 static void testEmpty() {
     ChromeLedger ledger;

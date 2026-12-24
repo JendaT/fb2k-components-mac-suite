@@ -19,18 +19,18 @@
 #import "JLShellTransport.h"
 #import "JLShellWindowChrome.h"
 
-#include "../Core/ShellGeometry.h"
-#include "../Core/ShellLayoutParams.h"
-#include "../Core/ShellLook.h"
-#include "../Core/ShellPages.h"
-#include "../Core/ShellPlan.h"
-#include "../Core/ShellSettings.h"
+#include "shell/ShellGeometry.h"
+#include "shell/ShellLayoutParams.h"
+#include "shell/ShellLook.h"
+#include "shell/ShellPages.h"
+#include "shell/ShellPlan.h"
+#include "shell/ShellSettings.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/ShellConfig.h"
 #include "../Integration/ShellGuids.h"
 #include "../../../../shared/jl_search_page.h"
 
-// Sizes live in Core/ShellGeometry.h.
+// Sizes live in core/shell/ShellGeometry.h.
 static const NSTimeInterval kSideAnimation = 0.2;
 static const NSTimeInterval kWidthSaveDelay = 0.3;  // after the last divider drag step
 
@@ -103,7 +103,7 @@ static std::function<bool(const std::string&)> JLShellResolver(void) {
 
 /// The element a name instantiates (its GUID), so the plan's one-of-each
 /// rule sees a component's aliases as one element.
-static jlshell::ElementIdentity JLShellIdentity(void) {
+static jl::shell::ElementIdentity JLShellIdentity(void) {
     return [](const std::string& name) -> std::string {
         NSString* text = [NSString stringWithUTF8String:name.c_str()];
         NSString* identity = text ? JLShellElementIdentity(text) : nil;
@@ -135,31 +135,31 @@ static NSString* JLShellListText(const std::vector<std::string>& names) {
     return names.empty() ? @"none" : [JLShellNames(names) componentsJoinedByString:@","];
 }
 
-static NSString* JLShellRegionText(const std::optional<jlshell::Region>& region) {
+static NSString* JLShellRegionText(const std::optional<jl::shell::Region>& region) {
     return region ? JLShellString(region->element) : @"none";
 }
 
 /// A side's elements in page order: the sidebar's one, or the inspector's
 /// list (B2).
-static NSArray<NSString*>* JLShellRegionNames(const std::vector<jlshell::Region>& regions) {
+static NSArray<NSString*>* JLShellRegionNames(const std::vector<jl::shell::Region>& regions) {
     NSMutableArray<NSString*>* out = [NSMutableArray array];
-    for (const jlshell::Region& region : regions) [out addObject:JLShellString(region.element)];
+    for (const jl::shell::Region& region : regions) [out addObject:JLShellString(region.element)];
     return out;
 }
 
 /// "biography,jl_fileinfo", or "none" for no inspector.
-static NSString* JLShellRegionsText(const std::vector<jlshell::Region>& regions) {
+static NSString* JLShellRegionsText(const std::vector<jl::shell::Region>& regions) {
     return regions.empty() ? @"none" : [JLShellRegionNames(regions) componentsJoinedByString:@","];
 }
 
 /// The side's regions as a list: the sidebar's one region, or none.
-static std::vector<jlshell::Region> JLShellRegionList(const std::optional<jlshell::Region>& region) {
-    return region ? std::vector<jlshell::Region>{*region} : std::vector<jlshell::Region>();
+static std::vector<jl::shell::Region> JLShellRegionList(const std::optional<jl::shell::Region>& region) {
+    return region ? std::vector<jl::shell::Region>{*region} : std::vector<jl::shell::Region>();
 }
 
-static NSString* JLShellBandRegionText(const std::optional<jlshell::Region>& region, jlshell::Edge edge) {
+static NSString* JLShellBandRegionText(const std::optional<jl::shell::Region>& region, jl::shell::Edge edge) {
     if (!region) return @"none";
-    return edge == jlshell::Edge::Top ? [JLShellString(region->element) stringByAppendingString:@" (top)"]
+    return edge == jl::shell::Edge::Top ? [JLShellString(region->element) stringByAppendingString:@" (top)"]
                                       : JLShellString(region->element);
 }
 
@@ -167,16 +167,16 @@ static NSString* JLShellBandRegionText(const std::optional<jlshell::Region>& reg
 /// "(sidebar footer)", "(middle footer)", "(inspector footer)", or under
 /// Waveform on top with a side chosen that has no column, "(bar; sidebar
 /// hidden)" or "(bar; no sidebar)"; "none" without controls.
-static NSString* JLShellControlsText(const jlshell::ShellPlan& plan, jlshell::Preset preset, jlshell::ControlsPlace place) {
+static NSString* JLShellControlsText(const jl::shell::ShellPlan& plan, jl::shell::Preset preset, jl::shell::ControlsPlace place) {
     if (!plan.controls) return @"none";
     NSString* name = JLShellString(plan.controls->element);
-    if (plan.controlsColumn != jlshell::Column::None) {
-        return [NSString stringWithFormat:@"%@ (%s footer)", name, jlshell::columnName(plan.controlsColumn)];
+    if (plan.controlsColumn != jl::shell::Column::None) {
+        return [NSString stringWithFormat:@"%@ (%s footer)", name, jl::shell::columnName(plan.controlsColumn)];
     }
-    if (plan.controlsEdge == jlshell::Edge::Top) return [name stringByAppendingString:@" (top)"];
-    const BOOL side = place == jlshell::ControlsPlace::Sidebar || place == jlshell::ControlsPlace::Inspector;
-    if (!plan.tabs && preset == jlshell::Preset::WaveTop && side) {
-        const BOOL inspector = place == jlshell::ControlsPlace::Inspector;
+    if (plan.controlsEdge == jl::shell::Edge::Top) return [name stringByAppendingString:@" (top)"];
+    const BOOL side = place == jl::shell::ControlsPlace::Sidebar || place == jl::shell::ControlsPlace::Inspector;
+    if (!plan.tabs && preset == jl::shell::Preset::WaveTop && side) {
+        const BOOL inspector = place == jl::shell::ControlsPlace::Inspector;
         const BOOL present = inspector ? !plan.inspector.empty() : plan.sidebar.has_value();
         NSString* sideName = inspector ? @"inspector" : @"sidebar";
         return [NSString stringWithFormat:present ? @"%@ (bar; %@ hidden)" : @"%@ (bar; no %@)", name, sideName];
@@ -185,36 +185,36 @@ static NSString* JLShellControlsText(const jlshell::ShellPlan& plan, jlshell::Pr
 }
 
 /// The layout names `plan` puts in the band on `edge`; nil for none.
-static NSString* JLShellControlsOnEdge(const jlshell::ShellPlan& plan, jlshell::Edge edge) {
+static NSString* JLShellControlsOnEdge(const jl::shell::ShellPlan& plan, jl::shell::Edge edge) {
     return (plan.controls && plan.controlsEdge == edge) ? JLShellString(plan.controls->element) : nil;
 }
 
-static NSString* JLShellSeekbarOnEdge(const jlshell::ShellPlan& plan, jlshell::Edge edge) {
+static NSString* JLShellSeekbarOnEdge(const jl::shell::ShellPlan& plan, jl::shell::Edge edge) {
     return (plan.seekbar && plan.seekbarEdge == edge) ? JLShellString(plan.seekbar->element) : nil;
 }
 
 /// `plan` puts a region in the top band.
-static BOOL JLShellHasTopBand(const jlshell::ShellPlan& plan) {
-    return (plan.seekbar && plan.seekbarEdge == jlshell::Edge::Top) ||
-           (plan.controls && plan.controlsEdge == jlshell::Edge::Top);
+static BOOL JLShellHasTopBand(const jl::shell::ShellPlan& plan) {
+    return (plan.seekbar && plan.seekbarEdge == jl::shell::Edge::Top) ||
+           (plan.controls && plan.controlsEdge == jl::shell::Edge::Top);
 }
 
 /// "glass", "glass (no Liquid Glass)", "solid", "solid (reduce transparency)";
 /// then the variants when set: ", clear", ", frosted (increase contrast)",
 /// ", large corners".
-static NSString* JLShellLookText(const jlshell::ShellPlan& plan, const jlshell::EffectiveLook& look) {
+static NSString* JLShellLookText(const jl::shell::ShellPlan& plan, const jl::shell::EffectiveLook& look) {
     NSMutableString* text = [NSMutableString string];
-    if (look.look == jlshell::Look::Solid) {
-        [text appendString:plan.look == jlshell::Look::Glass ? @"solid (reduce transparency)" : @"solid"];
+    if (look.look == jl::shell::Look::Solid) {
+        [text appendString:plan.look == jl::shell::Look::Glass ? @"solid (reduce transparency)" : @"solid"];
     } else {
         [text appendString:look.liquidGlass ? @"glass" : @"glass (no Liquid Glass)"];
         if (look.clear) {
             [text appendString:@", clear"];
-        } else if (plan.glass == jlshell::GlassStyle::Clear) {
+        } else if (plan.glass == jl::shell::GlassStyle::Clear) {
             [text appendString:@", frosted (increase contrast)"];
         }
     }
-    if (plan.corners == jlshell::Corners::Large) [text appendString:@", large corners"];
+    if (plan.corners == jl::shell::Corners::Large) [text appendString:@", large corners"];
     return text;
 }
 
@@ -256,7 +256,7 @@ static void JLShellShowPreferences(void) {
 @property (nonatomic, weak, nullable) id<JLShellRootViewDelegate> delegate;
 @property (nonatomic, strong, nullable) JLShellFrameMeter* meter;
 /// What this shell asks its window for (window mode); Standard asks nothing.
-@property (nonatomic) jlshell::Titlebar titlebar;
+@property (nonatomic) jl::shell::Titlebar titlebar;
 /// The Compact top row (P13c): the top-row guide's "below the safe area"
 /// rule is off, so the top row starts at kGap (JLShellTopRowGuide).
 @property (nonatomic) BOOL compactRows;
@@ -274,7 +274,7 @@ static void JLShellShowPreferences(void) {
 - (instancetype)initWithFrame:(NSRect)frameRect {
     if ((self = [super initWithFrame:frameRect])) {
         JLShellMakeFlexible(self);
-        _titlebar = jlshell::Titlebar::Standard;
+        _titlebar = jl::shell::Titlebar::Standard;
         _chromeOwner = JLShellNextChromeOwner();
         [self addTopRowGuide];
     }
@@ -287,9 +287,9 @@ static void JLShellShowPreferences(void) {
     NSLayoutGuide* guide = [[NSLayoutGuide alloc] init];
     guide.identifier = JLShellTopRowGuideIdentifier;
     [self addLayoutGuide:guide];
-    NSLayoutConstraint* belowTop = [guide.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:jlshell::kGap];
+    NSLayoutConstraint* belowTop = [guide.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:jl::shell::kGap];
     _belowSafeArea = [guide.topAnchor constraintGreaterThanOrEqualToAnchor:self.safeAreaLayoutGuide.topAnchor];
-    NSLayoutConstraint* atGap = [guide.topAnchor constraintEqualToAnchor:self.topAnchor constant:jlshell::kGap];
+    NSLayoutConstraint* atGap = [guide.topAnchor constraintEqualToAnchor:self.topAnchor constant:jl::shell::kGap];
     belowTop.priority = 999;
     _belowSafeArea.priority = 999;
     atGap.priority = 500;
@@ -334,14 +334,14 @@ static void JLShellShowPreferences(void) {
     [self.delegate shellRootViewDidChangeWindow];
     NSWindow* window = self.window;
     if (!window) return;
-    if (self.titlebar != jlshell::Titlebar::Standard) [self applyChrome];
+    if (self.titlebar != jl::shell::Titlebar::Standard) [self applyChrome];
     [self.delegate shellRootViewDidMoveToWindow:window];
 }
 
 - (void)applyChrome {
     NSWindow* window = self.window;
     if (!window) return;
-    if (_titlebar == jlshell::Titlebar::Standard) {
+    if (_titlebar == jl::shell::Titlebar::Standard) {
         [self restoreChrome];
         return;
     }
@@ -378,7 +378,7 @@ static void JLShellShowPreferences(void) {
     self.view = [[JLShellSlotView alloc] initWithFrame:NSMakeRect(0, 0, 480, 400)];
 }
 
-- (void)setLook:(jlshell::EffectiveLook)look {
+- (void)setLook:(jl::shell::EffectiveLook)look {
     // No panel, no look.
 }
 
@@ -391,11 +391,11 @@ static void JLShellShowPreferences(void) {
 
 @implementation JLShellController {
     NSDictionary<NSString*, NSString*>* _params;
-    jlshell::LayoutParams _layout;
-    jlshell::ShellPlan _plan;     // what is built
-    jlshell::Preset _preset;      // for log lines; the plan holds the result
-    jlshell::PaneMode _paneMode;  // the stored pane mode, for log lines; the plan holds the effective one
-    jlshell::EffectiveLook _look; // what is drawn for _plan's look and variants (window mode)
+    jl::shell::LayoutParams _layout;
+    jl::shell::ShellPlan _plan;     // what is built
+    jl::shell::Preset _preset;      // for log lines; the plan holds the result
+    jl::shell::PaneMode _paneMode;  // the stored pane mode, for log lines; the plan holds the effective one
+    jl::shell::EffectiveLook _look; // what is drawn for _plan's look and variants (window mode)
     JLShellCanvasView* _canvas;   // window mode: the root's first subview
     NSSplitViewController* _split;
     NSSplitViewItem* _sidebarItem;
@@ -408,11 +408,11 @@ static void JLShellShowPreferences(void) {
     // Playback Controls in a column footer (P13b, Waveform on top).
     JLShellBandViewController* _footerBand;       // nil while the controls are in the bar
     __weak JLShellFoldViewController* _footerFold; // the column holding it
-    jlshell::ControlsPlace _controlsPlace;  // the stored place, for log lines; the plan holds the result
+    jl::shell::ControlsPlace _controlsPlace;  // the stored place, for log lines; the plan holds the result
     // The column holding the controls: the built plan's, and during an apply
     // the target's from before the side steps, so a side shown or rebuilt
     // for them gets their width.
-    jlshell::Column _holdingColumn;
+    jl::shell::Column _holdingColumn;
     CGFloat _controlsWidthBefore[2];  // sidebar, inspector: its width before it held the controls; 0 for none
     JLShellFrameMeter* _meter;
     BOOL _windowTurnPassed;   // one turn after the shell reached a window
@@ -436,7 +436,7 @@ static void JLShellShowPreferences(void) {
 - (instancetype)initWithParameters:(NSDictionary<NSString*, NSString*>*)parameters {
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _params = [parameters isKindOfClass:[NSDictionary class]] ? [parameters copy] : @{};
-        _layout = jlshell::parseLayoutParams(JLShellParameterMap(_params));
+        _layout = jl::shell::parseLayoutParams(JLShellParameterMap(_params));
         _bands = [NSMutableArray array];
     }
     return self;
@@ -463,11 +463,11 @@ static void JLShellShowPreferences(void) {
     [super viewDidLoad];
     JLShellRootView* root = (JLShellRootView*)self.view;
 
-    const jlshell::ShellSettings settings = [self settingsForPlan];
+    const jl::shell::ShellSettings settings = [self settingsForPlan];
     _preset = settings.preset;
     _paneMode = settings.paneMode;
     _controlsPlace = settings.controlsPlace;
-    _plan = jlshell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
+    _plan = jl::shell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
     _holdingColumn = _plan.controlsColumn;
     _look = [self currentLookFor:_plan];
     root.titlebar = _plan.titlebar;
@@ -496,8 +496,8 @@ static void JLShellShowPreferences(void) {
     [self buildBandsForPlan:_plan];
     [self attachControlsFooterForPlan:_plan];
     // A side holding the controls from launch gives back its remembered width when they leave.
-    if (_holdingColumn == jlshell::Column::Sidebar) _controlsWidthBefore[0] = [self rememberedWidthForInspector:NO holding:NO];
-    if (_holdingColumn == jlshell::Column::Inspector) _controlsWidthBefore[1] = [self rememberedWidthForInspector:YES holding:NO];
+    if (_holdingColumn == jl::shell::Column::Sidebar) _controlsWidthBefore[0] = [self rememberedWidthForInspector:NO holding:NO];
+    if (_holdingColumn == jl::shell::Column::Inspector) _controlsWidthBefore[1] = [self rememberedWidthForInspector:YES holding:NO];
 
     // --- Frame meter (meter=1) ----------------------------------------------
     if (_plan.meter) {
@@ -547,20 +547,20 @@ static void JLShellShowPreferences(void) {
 /// The settings the plan is made from. Tabs mode reads no Preferences (D347)
 /// but the Playlist page's element (P12-9, D388): the rest stay at their
 /// defaults, so the log lines show no stored pane mode there.
-- (jlshell::ShellSettings)settingsForPlan {
-    const jlshell::ShellSettings stored = jlshell_config::loadSettings();
+- (jl::shell::ShellSettings)settingsForPlan {
+    const jl::shell::ShellSettings stored = jlshell_config::loadSettings();
     if (!_layout.tabs) return stored;
-    jlshell::ShellSettings settings;
+    jl::shell::ShellSettings settings;
     settings.playlistElement = stored.playlistElement;
     return settings;
 }
 
 - (void)logStart {
     NSMutableArray<NSString*>* pages = [NSMutableArray array];
-    for (const jlshell::Region& page : _plan.pages) [pages addObject:JLShellString(page.element)];
+    for (const jl::shell::Region& page : _plan.pages) [pages addObject:JLShellString(page.element)];
     NSString* mode = _plan.tabs ? @"tabs mode"
                                 : [NSString stringWithFormat:@"window mode, preset=%s, look=%@",
-                                   jlshell::presetToStored(_preset), JLShellLookText(_plan, _look)];
+                                   jl::shell::presetToStored(_preset), JLShellLookText(_plan, _look)];
     JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ pane=%@ pane mode=%@ drawers sidebar=%@ inspector=%@ titlebar=%s meter=%@",
                 SHELL_VERSION, mode,
                 JLShellRegionText(_plan.sidebar), (_plan.sidebar && !_plan.sidebarShown) ? @" (hidden)" : @"",
@@ -570,7 +570,7 @@ static void JLShellShowPreferences(void) {
                 JLShellBandRegionText(_plan.seekbar, _plan.seekbarEdge), JLShellListText(_plan.pane),
                 [self paneModeText],
                 JLShellListText(_plan.sidebarDrawer), JLShellListText(_plan.inspectorDrawer),
-                jlshell::titlebarToStored(_plan.titlebar), _plan.meter ? @"on" : @"off"]);
+                jl::shell::titlebarToStored(_plan.titlebar), _plan.meter ? @"on" : @"off"]);
 
     if (_plan.meter) {
         // What the core actually passes (user keys only, or more?).
@@ -588,7 +588,7 @@ static void JLShellShowPreferences(void) {
 
     if (!_plan.tabs) {
         if (_layout.chromeGiven) JLShellLog(@"chrome= is ignored; the titlebar is in Preferences");
-        if (_preset != jlshell::Preset::LayoutLine && jlshell::hasRegionKeys(_layout)) {
+        if (_preset != jl::shell::Preset::LayoutLine && jl::shell::hasRegionKeys(_layout)) {
             JLShellLog(@"layout line region settings ignored: preset is not From the layout line");
         }
     }
@@ -623,7 +623,7 @@ static void JLShellShowPreferences(void) {
     // Tabs mode: the pages bare, as in 0.2.0.
     NSViewController* content = nil;
     if (_plan.tabs) {
-        _content = [[JLShellBareContentViewController alloc] initWithLook:jlshell::EffectiveLook()];
+        _content = [[JLShellBareContentViewController alloc] initWithLook:jl::shell::EffectiveLook()];
         _tabsPages = [self pagesForPlan:_plan];
         [_content showChild:_tabsPages];
         content = _content;
@@ -636,8 +636,8 @@ static void JLShellShowPreferences(void) {
         content = _column;
     }
     NSSplitViewItem* contentItem = [NSSplitViewItem splitViewItemWithViewController:content];
-    contentItem.minimumThickness = jlshell::kContentMin;
-    contentItem.holdingPriority = jlshell::kContentHolding;
+    contentItem.minimumThickness = jl::shell::kContentMin;
+    contentItem.holdingPriority = jl::shell::kContentHolding;
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
     if (@available(macOS 26.0, *)) {
         // Tabs mode, as in 0.2.0: the content extends beneath the floating
@@ -661,7 +661,7 @@ static void JLShellShowPreferences(void) {
     splitView.translatesAutoresizingMaskIntoConstraints = NO;
     [root addSubview:splitView];
     // Top and bottom follow the bands (buildBandsForPlan:).
-    const CGFloat inset = _plan.tabs ? 0 : jlshell::kGap;
+    const CGFloat inset = _plan.tabs ? 0 : jl::shell::kGap;
     NSArray<NSLayoutConstraint*>* edges = @[
         [splitView.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:inset],
         [splitView.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-inset],
@@ -672,7 +672,7 @@ static void JLShellShowPreferences(void) {
 
 /// `regions`: the side's elements, one or more (the inspector's list, B2).
 /// `tabs`: the drawer list of the plan the item is built for (window mode).
-- (NSSplitViewItem*)sideItemFor:(const std::vector<jlshell::Region>&)regions
+- (NSSplitViewItem*)sideItemFor:(const std::vector<jl::shell::Region>&)regions
                       inspector:(BOOL)inspector
                           shown:(BOOL)shown
                          drawer:(const std::vector<std::string>&)tabs {
@@ -722,7 +722,7 @@ static void JLShellShowPreferences(void) {
         // (NSSplitViewItem.h).
         item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
     }
-    const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
+    const jl::shell::SideMetrics& metrics = inspector ? jl::shell::kInspectorMetrics : jl::shell::kSidebarMetrics;
     item.minimumThickness = metrics.minimum;
     item.maximumThickness = metrics.maximum;
     item.holdingPriority = metrics.holding;  // sides keep their width; window resizing goes to the content
@@ -733,9 +733,9 @@ static void JLShellShowPreferences(void) {
     return item;
 }
 
-- (JLShellPagesViewController*)pagesForPlan:(const jlshell::ShellPlan&)plan {
+- (JLShellPagesViewController*)pagesForPlan:(const jl::shell::ShellPlan&)plan {
     NSMutableArray<NSString*>* elements = [NSMutableArray array];
-    for (const jlshell::Region& page : plan.pages) [elements addObject:JLShellString(page.element)];
+    for (const jl::shell::Region& page : plan.pages) [elements addObject:JLShellString(page.element)];
     NSMutableArray<NSString*>* titles = [NSMutableArray array];
     for (const std::string& title : plan.titles) [titles addObject:JLShellString(title)];
     JLShellPagesViewController* pages = [[JLShellPagesViewController alloc] initWithPageElements:elements
@@ -754,7 +754,7 @@ static void JLShellShowPreferences(void) {
 /// root's top-row guide (below a Full-bleed titlebar, at kGap under
 /// Compact), without a bar its bottom sits kGap above the root's. Tabs mode: the split at the root's
 /// edges, as in 0.2.0.
-- (void)buildBandsForPlan:(const jlshell::ShellPlan&)plan {
+- (void)buildBandsForPlan:(const jl::shell::ShellPlan&)plan {
     NSView* root = self.view;
     NSView* splitView = _split.view;
 
@@ -764,7 +764,7 @@ static void JLShellShowPreferences(void) {
     JLShellBandViewController* bottom = nil;
     for (JLShellBandViewController* band in [_bands copy]) {
         if ([band holdsControls:JLShellControlsOnEdge(plan, band.edge) seekbar:JLShellSeekbarOnEdge(plan, band.edge)]) {
-            if (band.edge == jlshell::Edge::Top) {
+            if (band.edge == jl::shell::Edge::Top) {
                 top = band;
             } else {
                 bottom = band;
@@ -776,20 +776,20 @@ static void JLShellShowPreferences(void) {
         [_bands removeObject:band];
     }
 
-    if (!top) top = [self addBandOnEdge:jlshell::Edge::Top plan:plan];
-    if (!bottom) bottom = [self addBandOnEdge:jlshell::Edge::Bottom plan:plan];
+    if (!top) top = [self addBandOnEdge:jl::shell::Edge::Top plan:plan];
+    if (!bottom) bottom = [self addBandOnEdge:jl::shell::Edge::Bottom plan:plan];
 
     NSMutableArray<NSLayoutConstraint*>* rows = [NSMutableArray array];
     if (top) {
-        [rows addObject:[splitView.topAnchor constraintEqualToAnchor:top.view.bottomAnchor constant:jlshell::kGap]];
+        [rows addObject:[splitView.topAnchor constraintEqualToAnchor:top.view.bottomAnchor constant:jl::shell::kGap]];
     } else if (plan.tabs) {
         [rows addObject:[splitView.topAnchor constraintEqualToAnchor:root.topAnchor]];
     }
     if (bottom) {
-        [rows addObject:[splitView.bottomAnchor constraintEqualToAnchor:bottom.view.topAnchor constant:-jlshell::kGap]];
+        [rows addObject:[splitView.bottomAnchor constraintEqualToAnchor:bottom.view.topAnchor constant:-jl::shell::kGap]];
     } else {
         [rows addObject:[splitView.bottomAnchor constraintEqualToAnchor:root.bottomAnchor
-                                                               constant:plan.tabs ? 0 : -jlshell::kGap]];
+                                                               constant:plan.tabs ? 0 : -jl::shell::kGap]];
     }
     for (NSLayoutConstraint* constraint in rows) constraint.priority = 999;
     if (!top && !plan.tabs) [rows addObjectsFromArray:JLShellTopOffsetConstraints(splitView, root)];
@@ -801,7 +801,7 @@ static void JLShellShowPreferences(void) {
 
 /// The band for the regions `plan` puts on `edge`, placed in the root; nil
 /// when none is there.
-- (nullable JLShellBandViewController*)addBandOnEdge:(jlshell::Edge)edge plan:(const jlshell::ShellPlan&)plan {
+- (nullable JLShellBandViewController*)addBandOnEdge:(jl::shell::Edge)edge plan:(const jl::shell::ShellPlan&)plan {
     NSString* controls = JLShellControlsOnEdge(plan, edge);
     NSString* seekbar = JLShellSeekbarOnEdge(plan, edge);
     if (!controls && !seekbar) return nil;
@@ -810,9 +810,9 @@ static void JLShellShowPreferences(void) {
                                                                                      edge:edge
                                                                                     style:[self bandStyleFor:plan]];
     // Created with Compact's current strip and dragging (P13c).
-    band.idleWaveform = _playerStopped && edge == jlshell::Edge::Top;
-    band.compactStrip = edge == jlshell::Edge::Top ? _compactStrip : 0;
-    band.dragsWindow = _compactRows && edge == jlshell::Edge::Top;
+    band.idleWaveform = _playerStopped && edge == jl::shell::Edge::Top;
+    band.compactStrip = edge == jl::shell::Edge::Top ? _compactStrip : 0;
+    band.dragsWindow = _compactRows && edge == jl::shell::Edge::Top;
     [self addChildViewController:band];
     [band placeInView:self.view];
     [_bands addObject:band];
@@ -823,12 +823,12 @@ static void JLShellShowPreferences(void) {
 
 /// The fold for `column`: the sidebar's or inspector's container, or the
 /// content column; nil for None or a column that isn't there.
-- (nullable JLShellFoldViewController*)foldForColumn:(jlshell::Column)column {
+- (nullable JLShellFoldViewController*)foldForColumn:(jl::shell::Column)column {
     switch (column) {
-        case jlshell::Column::Sidebar: return [self sideOfItem:_sidebarItem];
-        case jlshell::Column::Middle: return _column;
-        case jlshell::Column::Inspector: return [self sideOfItem:_inspectorItem];
-        case jlshell::Column::None: break;
+        case jl::shell::Column::Sidebar: return [self sideOfItem:_sidebarItem];
+        case jl::shell::Column::Middle: return _column;
+        case jl::shell::Column::Inspector: return [self sideOfItem:_inspectorItem];
+        case jl::shell::Column::None: break;
     }
     return nil;
 }
@@ -837,7 +837,7 @@ static void JLShellShowPreferences(void) {
 /// nothing when it is already there or `plan` keeps them in the bar. A side
 /// narrower than its new minimum is widened one turn later, once the split
 /// has laid out.
-- (void)attachControlsFooterForPlan:(const jlshell::ShellPlan&)plan {
+- (void)attachControlsFooterForPlan:(const jl::shell::ShellPlan&)plan {
     JLShellFoldViewController* fold = (plan.tabs || !plan.controls) ? nil : [self foldForColumn:plan.controlsColumn];
     if (!fold || (_footerBand && _footerFold == fold)) return;
     if (_footerBand) [self detachControlsFooter];
@@ -850,8 +850,8 @@ static void JLShellShowPreferences(void) {
     [fold setFooterBand:band column:[self columnHeightFor:plan]];
     _footerBand = band;
     _footerFold = fold;
-    if (plan.controlsColumn != jlshell::Column::Middle && _windowTurnPassed) {
-        const BOOL inspector = plan.controlsColumn == jlshell::Column::Inspector;
+    if (plan.controlsColumn != jl::shell::Column::Middle && _windowTurnPassed) {
+        const BOOL inspector = plan.controlsColumn == jl::shell::Column::Inspector;
         __weak JLShellController* weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{
             [weakSelf widenControlsSide:inspector];
@@ -870,7 +870,7 @@ static void JLShellShowPreferences(void) {
 /// (a safety net: raising the minimum normally widens it).
 - (void)widenControlsSide:(BOOL)inspector {
     NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
-    if (_holdingColumn != (inspector ? jlshell::Column::Inspector : jlshell::Column::Sidebar) || !item || item.collapsed) return;
+    if (_holdingColumn != (inspector ? jl::shell::Column::Inspector : jl::shell::Column::Sidebar) || !item || item.collapsed) return;
     NSView* arranged = [self arrangedViewOfItem:item];
     if (!arranged || NSWidth(arranged.frame) >= item.minimumThickness - 0.5) return;
     JLShellLog([NSString stringWithFormat:@"controls: %@ widened %.0f -> %.0f", inspector ? @"inspector" : @"sidebar",
@@ -882,8 +882,8 @@ static void JLShellShowPreferences(void) {
 /// controlsSideMinimum (320 where the window has room, never growing it)
 /// beside the other side if `plan` shows it. Before the split has a width
 /// (launch) its usual minimum; the window point applies the raised one.
-- (CGFloat)controlsMinimumForInspector:(BOOL)inspector plan:(const jlshell::ShellPlan&)plan {
-    const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
+- (CGFloat)controlsMinimumForInspector:(BOOL)inspector plan:(const jl::shell::ShellPlan&)plan {
+    const jl::shell::SideMetrics& metrics = inspector ? jl::shell::kInspectorMetrics : jl::shell::kSidebarMetrics;
     const CGFloat splitWidth = NSWidth(_split.splitView.bounds);
     if (splitWidth <= 0) return metrics.minimum;
     NSSplitViewItem* other = inspector ? _sidebarItem : _inspectorItem;
@@ -895,19 +895,19 @@ static void JLShellShowPreferences(void) {
         NSView* arranged = other.collapsed ? nil : [self arrangedViewOfItem:other];
         if (arranged) otherWidth = MAX(otherWidth, NSWidth(arranged.frame));
     }
-    return jlshell::controlsSideMinimum(splitWidth, otherWidth, otherShown, metrics);
+    return jl::shell::controlsSideMinimum(splitWidth, otherWidth, otherShown, metrics);
 }
 
 /// Each side's minimum for `plan`: a side holding the controls gets
 /// controlsMinimumForInspector:plan:, the other its usual one.
-- (void)applyControlsSideMetrics:(const jlshell::ShellPlan&)plan {
+- (void)applyControlsSideMetrics:(const jl::shell::ShellPlan&)plan {
     if (plan.tabs) return;
     for (int i = 0; i < 2; ++i) {
         const BOOL inspector = i == 1;
         NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
         if (!item) continue;
-        const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
-        const BOOL holds = plan.controlsColumn == (inspector ? jlshell::Column::Inspector : jlshell::Column::Sidebar);
+        const jl::shell::SideMetrics& metrics = inspector ? jl::shell::kInspectorMetrics : jl::shell::kSidebarMetrics;
+        const BOOL holds = plan.controlsColumn == (inspector ? jl::shell::Column::Inspector : jl::shell::Column::Sidebar);
         const CGFloat minimum = holds ? [self controlsMinimumForInspector:inspector plan:plan] : metrics.minimum;
         if (item.minimumThickness != minimum) item.minimumThickness = minimum;
     }
@@ -920,7 +920,7 @@ static void JLShellShowPreferences(void) {
 /// One turn after the resize, never during a divider drag.
 - (void)scheduleControlsSideRefresh {
     if (_controlsSideRefreshPending) return;
-    if (_plan.controlsColumn != jlshell::Column::Sidebar && _plan.controlsColumn != jlshell::Column::Inspector) return;
+    if (_plan.controlsColumn != jl::shell::Column::Sidebar && _plan.controlsColumn != jl::shell::Column::Inspector) return;
     _controlsSideRefreshPending = YES;
     __weak JLShellController* weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -933,8 +933,8 @@ static void JLShellShowPreferences(void) {
 
 - (void)refreshControlsSide {
     if (_plan.tabs || !_windowTurnPassed || !_split) return;
-    const BOOL inspector = _plan.controlsColumn == jlshell::Column::Inspector;
-    if (!inspector && _plan.controlsColumn != jlshell::Column::Sidebar) return;
+    const BOOL inspector = _plan.controlsColumn == jl::shell::Column::Inspector;
+    if (!inspector && _plan.controlsColumn != jl::shell::Column::Sidebar) return;
     NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
     if (!item || item.collapsed) return;
     const CGFloat before = item.minimumThickness;
@@ -961,7 +961,7 @@ static void JLShellShowPreferences(void) {
     const CGFloat before = _controlsWidthBefore[inspector ? 1 : 0];
     _controlsWidthBefore[inspector ? 1 : 0] = 0;
     if (!item) return;
-    const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
+    const jl::shell::SideMetrics& metrics = inspector ? jl::shell::kInspectorMetrics : jl::shell::kSidebarMetrics;
     // What the controls give it in the split now (the built plan still holds
     // them), so a width a resize gave it since its minimum was set isn't
     // taken for a drag.
@@ -980,13 +980,13 @@ static void JLShellShowPreferences(void) {
 /// the same elements; a side that stops holding it gets its metrics and
 /// width back; a side about to hold it gets its raised minimum, so showing
 /// it lands at 320 (or the room the window has).
-- (void)detachControlsFor:(const jlshell::ShellPlan&)target changes:(unsigned)changes {
-    const jlshell::Column built = _plan.controlsColumn;
-    const jlshell::Column next = target.controlsColumn;
-    if (_footerBand && !jlshell::footerKept(_plan, target, changes)) [self detachControlsFooter];
+- (void)detachControlsFor:(const jl::shell::ShellPlan&)target changes:(unsigned)changes {
+    const jl::shell::Column built = _plan.controlsColumn;
+    const jl::shell::Column next = target.controlsColumn;
+    if (_footerBand && !jl::shell::footerKept(_plan, target, changes)) [self detachControlsFooter];
     for (int i = 0; i < 2; ++i) {
         const BOOL inspector = i == 1;
-        const jlshell::Column column = inspector ? jlshell::Column::Inspector : jlshell::Column::Sidebar;
+        const jl::shell::Column column = inspector ? jl::shell::Column::Inspector : jl::shell::Column::Sidebar;
         if (built == column && next != column) [self releaseControlsSide:inspector];
         if (next == column && built != column) {
             NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
@@ -1001,25 +1001,25 @@ static void JLShellShowPreferences(void) {
 /// After the side steps: every fold fitted to the column it is about to have
 /// (the D381 class: the bar coming back costs every column 84 pt), the bands
 /// whose regions change rebuilt, then the footer attached to its column.
-- (void)applyBandsAndControls:(const jlshell::ShellPlan&)target changes:(unsigned)changes {
+- (void)applyBandsAndControls:(const jl::shell::ShellPlan&)target changes:(unsigned)changes {
     const CGFloat column = [self columnHeightFor:target];
     // The fold about to get the footer is fitted when it does (setFooterBand:column:).
     JLShellFoldViewController* receiving = [self foldForColumn:target.controlsColumn];
     if (receiving == _footerFold) receiving = nil;
     const struct {
         JLShellFoldViewController* fold;
-        jlshell::Column column;
+        jl::shell::Column column;
     } folds[] = {
-        {[self sideOfItem:_sidebarItem], jlshell::Column::Sidebar},
-        {_column, jlshell::Column::Middle},
-        {[self sideOfItem:_inspectorItem], jlshell::Column::Inspector},
+        {[self sideOfItem:_sidebarItem], jl::shell::Column::Sidebar},
+        {_column, jl::shell::Column::Middle},
+        {[self sideOfItem:_inspectorItem], jl::shell::Column::Inspector},
     };
     for (const auto& entry : folds) {
         if (entry.fold && entry.fold != receiving) {
             [entry.fold fitOpenFoldToColumn:column footer:target.controlsColumn == entry.column];
         }
     }
-    if (changes & jlshell::Band) [self buildBandsForPlan:target];
+    if (changes & jl::shell::Band) [self buildBandsForPlan:target];
     [self attachControlsFooterForPlan:target];
 }
 
@@ -1039,9 +1039,9 @@ static void JLShellShowPreferences(void) {
     _applyPending = NO;
     if (!_split) return;
 
-    const jlshell::ShellSettings settings = [self settingsForPlan];
-    const jlshell::ShellPlan target = jlshell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
-    const unsigned changes = jlshell::diff(_plan, target);
+    const jl::shell::ShellSettings settings = [self settingsForPlan];
+    const jl::shell::ShellPlan target = jl::shell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
+    const unsigned changes = jl::shell::diff(_plan, target);
     if (_plan.tabs) {
         [self applyTabsPlan:target changes:changes];
         return;
@@ -1050,31 +1050,31 @@ static void JLShellShowPreferences(void) {
 
     // Apply order: Chrome, Restyle, controls detach, Sidebar, Inspector,
     // drawers, Pages, bands and controls, Pane.
-    if (changes & jlshell::Chrome) [self applyTitlebar:target.titlebar];
-    if (changes & jlshell::Restyle) [self applyLook:target];
-    const unsigned controlsDetach = jlshell::Controls | jlshell::Band | jlshell::SidebarShown | jlshell::SidebarElement |
-                                    jlshell::InspectorShown | jlshell::InspectorElement;
+    if (changes & jl::shell::Chrome) [self applyTitlebar:target.titlebar];
+    if (changes & jl::shell::Restyle) [self applyLook:target];
+    const unsigned controlsDetach = jl::shell::Controls | jl::shell::Band | jl::shell::SidebarShown | jl::shell::SidebarElement |
+                                    jl::shell::InspectorShown | jl::shell::InspectorElement;
     if (changes & controlsDetach) [self detachControlsFor:target changes:changes];
-    if (changes & (jlshell::SidebarShown | jlshell::SidebarElement)) {
-        [self applySide:NO target:target elementChanged:(changes & jlshell::SidebarElement) != 0];
+    if (changes & (jl::shell::SidebarShown | jl::shell::SidebarElement)) {
+        [self applySide:NO target:target elementChanged:(changes & jl::shell::SidebarElement) != 0];
     }
-    if (changes & (jlshell::InspectorShown | jlshell::InspectorElement)) {
-        [self applySide:YES target:target elementChanged:(changes & jlshell::InspectorElement) != 0];
+    if (changes & (jl::shell::InspectorShown | jl::shell::InspectorElement)) {
+        [self applySide:YES target:target elementChanged:(changes & jl::shell::InspectorElement) != 0];
     }
     // A side rebuilt above already has the target's list, so this is a no-op there.
-    if (changes & jlshell::SidebarDrawer) [[self sideOfItem:_sidebarItem] setDrawerElements:JLShellNames(target.sidebarDrawer)];
-    if (changes & jlshell::InspectorDrawer) {
+    if (changes & jl::shell::SidebarDrawer) [[self sideOfItem:_sidebarItem] setDrawerElements:JLShellNames(target.sidebarDrawer)];
+    if (changes & jl::shell::InspectorDrawer) {
         [[self sideOfItem:_inspectorItem] setDrawerElements:JLShellNames(target.inspectorDrawer)];
     }
-    if (changes & jlshell::Pages) [_column showPages:[self pagesForPlan:target]];
+    if (changes & jl::shell::Pages) [_column showPages:[self pagesForPlan:target]];
     // A side rebuilt above gets its controls minimum here.
     if (changes & controlsDetach) [self applyControlsSideMetrics:target];
     // Elements or edges: Playback Controls and the seekbar come back in their
     // new slots (a band whose regions stay is kept); the controls' footer
     // goes on its column. The pages and sides are untouched.
-    if (changes & (jlshell::Band | jlshell::Controls)) {
+    if (changes & (jl::shell::Band | jl::shell::Controls)) {
         [self applyBandsAndControls:target changes:changes];
-    } else if (!jlshell::footerKept(_plan, target, changes)) {
+    } else if (!jl::shell::footerKept(_plan, target, changes)) {
         // The side holding the footer was rebuilt above for another element
         // (the sidebar chosen in Preferences): the footer goes on the new one.
         [self attachControlsFooterForPlan:target];
@@ -1082,7 +1082,7 @@ static void JLShellShowPreferences(void) {
     // The pane's panels: kept where the element stays, parked when a mode
     // switch takes a kept one out, the pane item gone with an empty list,
     // created folded from none; the overlay created, shown or hidden.
-    if (changes & jlshell::Pane) {
+    if (changes & jl::shell::Pane) {
         [_column setPaneElements:JLShellNames(target.pane)
                             keep:JLShellNames(target.paneKeep)
                          overlay:JLShellString(target.overlay)];
@@ -1101,8 +1101,8 @@ static void JLShellShowPreferences(void) {
         if (_column.hasPane && !_column.paneOpen) [_column togglePane:nil];
     }
     JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ titlebar=%s controls=%@ pane mode=%@ pane=%@)",
-                jlshell::describeChanges(changes).c_str(), jlshell::presetToStored(settings.preset),
-                JLShellLookText(target, _look), jlshell::titlebarToStored(target.titlebar),
+                jl::shell::describeChanges(changes).c_str(), jl::shell::presetToStored(settings.preset),
+                JLShellLookText(target, _look), jl::shell::titlebarToStored(target.titlebar),
                 JLShellControlsText(target, _preset, _controlsPlace), [self paneModeText], [self paneStateText]]);
     // As on the start line, whenever the list changes ("none" once it empties).
     if (leftOutChanged) JLShellLogLeftOut(target.leftOut);
@@ -1113,8 +1113,8 @@ static void JLShellShowPreferences(void) {
 /// element, P12-9). The old pages' elements leave the window first, as in
 /// window mode's showPages:. A change to a setting tabs mode doesn't read
 /// rebuilds nothing and logs nothing.
-- (void)applyTabsPlan:(const jlshell::ShellPlan&)target changes:(unsigned)changes {
-    if (changes & jlshell::Pages) {
+- (void)applyTabsPlan:(const jl::shell::ShellPlan&)target changes:(unsigned)changes {
+    if (changes & jl::shell::Pages) {
         JLShellPagesViewController* old = _tabsPages;
         _tabsPages = [self pagesForPlan:target];
         [old tearDown];
@@ -1124,8 +1124,8 @@ static void JLShellShowPreferences(void) {
     [self syncActivePlaylistFollowing];
     if (changes) {
         NSMutableArray<NSString*>* pages = [NSMutableArray array];
-        for (const jlshell::Region& page : target.pages) [pages addObject:JLShellString(page.element)];
-        JLShellLog([NSString stringWithFormat:@"apply: %s (tabs mode, pages=%@)", jlshell::describeChanges(changes).c_str(),
+        for (const jl::shell::Region& page : target.pages) [pages addObject:JLShellString(page.element)];
+        JLShellLog([NSString stringWithFormat:@"apply: %s (tabs mode, pages=%@)", jl::shell::describeChanges(changes).c_str(),
                     pages.count ? [pages componentsJoinedByString:@","] : @"none"]);
     }
 }
@@ -1133,9 +1133,9 @@ static void JLShellShowPreferences(void) {
 /// For log lines: the stored pane mode, and what is shown when Spectrogram
 /// is missing ("spectrogram (not installed: vis)").
 - (NSString*)paneModeText {
-    NSString* stored = @(jlshell::paneModeToStored(_paneMode));
+    NSString* stored = @(jl::shell::paneModeToStored(_paneMode));
     if (_paneMode == _plan.paneMode) return stored;
-    return [NSString stringWithFormat:@"%@ (not installed: %s)", stored, jlshell::paneModeToStored(_plan.paneMode)];
+    return [NSString stringWithFormat:@"%@ (not installed: %s)", stored, jl::shell::paneModeToStored(_plan.paneMode)];
 }
 
 /// For log lines: "open", "closed" or "none".
@@ -1146,17 +1146,17 @@ static void JLShellShowPreferences(void) {
 
 /// What `plan`'s look and variants draw on this system right now. Tabs mode
 /// has no panels and keeps today's variants (the plan's defaults there).
-- (jlshell::EffectiveLook)currentLookFor:(const jlshell::ShellPlan&)plan {
+- (jl::shell::EffectiveLook)currentLookFor:(const jl::shell::ShellPlan&)plan {
     return JLShellCurrentLook(plan.look, plan.corners, plan.glass);
 }
 
 /// A band's style for `plan`: tabs mode keeps 0.2.0's bar, at 12 and never
 /// Clear; window mode follows the drawn look.
-- (jlshell::BandStyle)bandStyleFor:(const jlshell::ShellPlan&)plan {
-    return plan.tabs ? jlshell::tabsBandStyle(JLShellHasLiquidGlass()) : jlshell::bandStyle(_look);
+- (jl::shell::BandStyle)bandStyleFor:(const jl::shell::ShellPlan&)plan {
+    return plan.tabs ? jl::shell::tabsBandStyle(JLShellHasLiquidGlass()) : jl::shell::bandStyle(_look);
 }
 
-/// Draws `plan`'s look and variants as this system allows (Core/ShellLook.h).
+/// Draws `plan`'s look and variants as this system allows (core/shell/ShellLook.h).
 /// When the drawn Glass or Solid changes: a new canvas in place of the old
 /// one (Large corners and Clear glass keep the canvas). Each band's style
 /// follows, which swaps its surface when the style differs. Always: every
@@ -1164,8 +1164,8 @@ static void JLShellShowPreferences(void) {
 /// Hosted views never leave the window. `plan` is the target during an
 /// apply (the built plan is replaced after it). Returns whether anything
 /// drawn changed.
-- (BOOL)applyLook:(const jlshell::ShellPlan&)plan {
-    const jlshell::EffectiveLook look = [self currentLookFor:plan];
+- (BOOL)applyLook:(const jl::shell::ShellPlan&)plan {
+    const jl::shell::EffectiveLook look = [self currentLookFor:plan];
     const BOOL changed = !(look == _look);
     const BOOL canvasChanged = look.look != _look.look;
     _look = look;
@@ -1202,7 +1202,7 @@ static void JLShellShowPreferences(void) {
 
 /// The shell's titlebar request: a new one (it becomes the window's latest,
 /// and a Compact one re-arms after a yield), or none for Standard.
-- (void)applyTitlebar:(jlshell::Titlebar)titlebar {
+- (void)applyTitlebar:(jl::shell::Titlebar)titlebar {
     JLShellRootView* root = (JLShellRootView*)self.view;
     root.titlebar = titlebar;
     [root applyChrome];
@@ -1219,22 +1219,22 @@ static void JLShellShowPreferences(void) {
 /// yielded in this shell's window, a new request takes it back (the toolbar
 /// hidden again). Otherwise nothing changes.
 - (void)compactChosenAgain:(NSNotification*)notification {
-    if (_plan.tabs || _plan.titlebar != jlshell::Titlebar::Compact) return;
+    if (_plan.tabs || _plan.titlebar != jl::shell::Titlebar::Compact) return;
     NSWindow* window = self.view.window;
     if (!window || ![JLShellWindowChrome chromeOfWindow:window].yielded) return;
     JLShellLog(@"chrome: compact chosen again in Preferences; the yield ends");
-    [self applyTitlebar:jlshell::Titlebar::Compact];
+    [self applyTitlebar:jl::shell::Titlebar::Compact];
 }
 
 #pragma mark - Compact top row (P13c)
 
 /// A notch as a view takes it: width and depth, NSZeroSize for none.
-static NSSize JLShellNotchSize(const jlshell::Notch& notch) {
+static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
     return notch.empty() ? NSZeroSize : NSMakeSize(notch.width, notch.depth);
 }
 
 /// For log lines: "69x23", or "none".
-static NSString* JLShellNotchText(const jlshell::Notch& notch) {
+static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
     return notch.empty() ? @"none" : [NSString stringWithFormat:@"%.0fx%.0f", notch.width, notch.depth];
 }
 
@@ -1258,21 +1258,21 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
 
 /// The strip `plan`'s top band gets under Compact: compactStrip of the
 /// windowed titlebar height last measured; 0 without Compact or a top band.
-- (CGFloat)compactStripFor:(const jlshell::ShellPlan&)plan compact:(BOOL)compact {
+- (CGFloat)compactStripFor:(const jl::shell::ShellPlan&)plan compact:(BOOL)compact {
     if (!compact || !JLShellHasTopBand(plan)) return 0;
     const CGFloat titlebar = _windowedSafeTop > 0 ? _windowedSafeTop : 32;  // 32: measured on macOS 27, before any measurement
-    return jlshell::compactStrip(titlebar);
+    return jl::shell::compactStrip(titlebar);
 }
 
 /// The height of the outer split (every column) for `plan` in the root
 /// now, with the top row updateTopRowChromeFor: gives it: under Compact at
 /// kGap with the top band's strip (in full screen too), otherwise below the
 /// titlebar.
-- (CGFloat)columnHeightFor:(const jlshell::ShellPlan&)plan {
+- (CGFloat)columnHeightFor:(const jl::shell::ShellPlan&)plan {
     NSView* root = self.view;
     NSWindow* window = root.window;
     const BOOL compact = window && [JLShellWindowChrome chromeOfWindow:window].compact;
-    return jlshell::splitHeightFor(plan, NSHeight(root.bounds), compact ? 0 : [self measuredSafeTop],
+    return jl::shell::splitHeightFor(plan, NSHeight(root.bounds), compact ? 0 : [self measuredSafeTop],
                                    [self compactStripFor:plan compact:compact], _playerStopped);
 }
 
@@ -1285,7 +1285,7 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     for (JLShellBandViewController* band in _bands) band.idleWaveform = stopped;
 }
 
-- (void)fitFoldsForPlan:(const jlshell::ShellPlan&)plan {
+- (void)fitFoldsForPlan:(const jl::shell::ShellPlan&)plan {
     const CGFloat column = [self columnHeightFor:plan];
     JLShellFoldViewController* const folds[] = {[self sideOfItem:_sidebarItem], _column, [self sideOfItem:_inspectorItem]};
     for (JLShellFoldViewController* fold : folds) [fold fitOpenFoldToColumn:column];
@@ -1311,7 +1311,7 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
 ///   page area rounded where a notch's curve reaches it;
 /// - the gaps drag.
 /// Not Compact (or yielded): all of it off, the button dropped.
-- (void)updateTopRowChromeFor:(const jlshell::ShellPlan&)plan {
+- (void)updateTopRowChromeFor:(const jl::shell::ShellPlan&)plan {
     if (plan.tabs || !_split || !self.isViewLoaded) return;
     JLShellRootView* root = (JLShellRootView*)self.view;
     NSWindow* window = root.window;
@@ -1332,19 +1332,19 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
         }
     }
     const CGFloat strip = [self compactStripFor:plan compact:compact];
-    const CGFloat lightsRoom = compact ? jlshell::compactLightsRoom(NSMaxX(zoom), jlshell::kGap, fullScreen,
+    const CGFloat lightsRoom = compact ? jl::shell::compactLightsRoom(NSMaxX(zoom), jl::shell::kGap, fullScreen,
                                                                     chrome.buttonsHidden || NSIsEmptyRect(zoom))
                                        : 0;
     // The notches (P15): from the measured zoom button and constants only,
     // never from a panel's or the button's frame, so they are right before
     // any layout and never go stale on a resize (R2).
-    const jlshell::Notch lightsNotch =
-        compact ? jlshell::compactLeadingNotch(NSMaxX(zoom), NSMaxY(zoom), fullScreen,
+    const jl::shell::Notch lightsNotch =
+        compact ? jl::shell::compactLeadingNotch(NSMaxX(zoom), NSMaxY(zoom), fullScreen,
                                                chrome.buttonsHidden || NSIsEmptyRect(zoom))
-                : jlshell::Notch{};
+                : jl::shell::Notch{};
     // The corner button in a header: 24 tall, centred in it.
-    const jlshell::Notch headerButtonNotch =
-        jlshell::compactTrailingNotch(jlshell::kHeaderHeight / 2, jlshell::kCompactButtonHeight);
+    const jl::shell::Notch headerButtonNotch =
+        jl::shell::compactTrailingNotch(jl::shell::kHeaderHeight / 2, jl::shell::kCompactButtonHeight);
 
     // The split changes height with the top row: an open fold fits first
     // (D381's class: never grow the window).
@@ -1363,7 +1363,7 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
 
     JLShellBandViewController* topBandController = nil;
     for (JLShellBandViewController* band in _bands) {
-        if (band.edge == jlshell::Edge::Top) topBandController = band;
+        if (band.edge == jl::shell::Edge::Top) topBandController = band;
     }
     // The columns: the sides' and the middle column's pages headers.
     JLShellPagesViewController* sidebarPages = [self sideOfItem:_sidebarItem].topPages;
@@ -1392,35 +1392,35 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     JLShellPanelViewController* sidebarPanel = [self sideOfItem:_sidebarItem].topPanel;
     JLShellPanelViewController* middlePanel = _column.contentPanel;
     JLShellPanelViewController* inspectorPanel = [self sideOfItem:_inspectorItem].topPanel;
-    jlshell::Notches firstNotches, lastNotches;  // for the log line
+    jl::shell::Notches firstNotches, lastNotches;  // for the log line
     for (JLShellPagesViewController* pages in allPages) {
-        const jlshell::Notches notches =
-            jlshell::fitNotches(pages == first ? lightsNotch : jlshell::Notch{},
-                                pages == last && button ? headerButtonNotch : jlshell::Notch{}, jlshell::kHeaderHeight);
+        const jl::shell::Notches notches =
+            jl::shell::fitNotches(pages == first ? lightsNotch : jl::shell::Notch{},
+                                pages == last && button ? headerButtonNotch : jl::shell::Notch{}, jl::shell::kHeaderHeight);
         if (pages == first) firstNotches = notches;
         if (pages == last) lastNotches = notches;
         JLShellPanelViewController* panel =
             pages == sidebarPages ? sidebarPanel : pages == inspectorPages ? inspectorPanel : middlePanel;
         [panel setLeadingNotch:JLShellNotchSize(notches.leading) trailingNotch:JLShellNotchSize(notches.trailing)];
-        const jlshell::CornerRadii corners =
-            jlshell::notchedContentCorners(_look.radius, notches.leading, notches.trailing, jlshell::kHeaderHeight);
+        const jl::shell::CornerRadii corners =
+            jl::shell::notchedContentCorners(_look.radius, notches.leading, notches.trailing, jl::shell::kHeaderHeight);
         [pages setPageCornerRadiusLeading:corners.leading trailing:corners.trailing];
         pages.forcesHeader = columnsTop;
         pages.dragsWindow = columnsTop;
         // The switcher and the accessory keep kCompactLightsGap clear of a notch (R5).
-        pages.leadingReserve = !notches.leading.empty() ? notches.leading.width + jlshell::kCompactLightsGap
+        pages.leadingReserve = !notches.leading.empty() ? notches.leading.width + jl::shell::kCompactLightsGap
                                                         : (pages == first ? lightsRoom : 0);
-        pages.trailingReserve = notches.trailing.empty() ? 0 : notches.trailing.width + jlshell::kCompactLightsGap;
+        pages.trailingReserve = notches.trailing.empty() ? 0 : notches.trailing.width + jl::shell::kCompactLightsGap;
         pages.cornerAccessory = pages == last ? button : nil;
     }
     // Level with the window buttons; the strip's middle without a measurement.
-    const CGFloat lightsMid = _windowedLightsMid > 0 ? _windowedLightsMid : jlshell::kGap + strip / 2;
-    const jlshell::Notches bandNotches =
+    const CGFloat lightsMid = _windowedLightsMid > 0 ? _windowedLightsMid : jl::shell::kGap + strip / 2;
+    const jl::shell::Notches bandNotches =
         (compact && topBand && topBandController)
-            ? jlshell::fitNotches(lightsNotch,
-                                  jlshell::compactTrailingNotch(lightsMid - jlshell::kGap, jlshell::kCompactStripButtonHeight),
+            ? jl::shell::fitNotches(lightsNotch,
+                                  jl::shell::compactTrailingNotch(lightsMid - jl::shell::kGap, jl::shell::kCompactStripButtonHeight),
                                   strip)
-            : jlshell::Notches{};
+            : jl::shell::Notches{};
     for (JLShellBandViewController* band in _bands) {
         const BOOL top = band == topBandController;
         band.compactStrip = top ? strip : 0;
@@ -1429,10 +1429,10 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
                 trailingNotch:top ? JLShellNotchSize(bandNotches.trailing) : NSZeroSize];
     }
     if (compact && topBand && topBandController) {
-        button.buttonHeight = jlshell::kCompactStripButtonHeight;
-        [topBandController setStripAccessory:button centerFromTop:lightsMid - jlshell::kGap];
+        button.buttonHeight = jl::shell::kCompactStripButtonHeight;
+        [topBandController setStripAccessory:button centerFromTop:lightsMid - jl::shell::kGap];
     } else if (button) {
-        button.buttonHeight = jlshell::kCompactButtonHeight;
+        button.buttonHeight = jl::shell::kCompactButtonHeight;
     }
     if (!compact && _outputButton) {
         [_outputButton removeFromSuperview];
@@ -1453,7 +1453,7 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
             return pages == sidebarPages ? @"sidebar" : pages == inspectorPages ? @"inspector" : @"middle column";
         };
         text = [NSString stringWithFormat:@"compact top row: columns at %.0f pt, window buttons' room %.0f pt in the %@ header, shell button in the %@ header, notches %@ and %@%@",
-                jlshell::kGap, lightsRoom, first ? name(first) : @"no", last ? name(last) : @"no",
+                jl::shell::kGap, lightsRoom, first ? name(first) : @"no", last ? name(last) : @"no",
                 JLShellNotchText(firstNotches.leading), JLShellNotchText(lastNotches.trailing),
                 fullScreen ? @" (full screen)" : @""];
     }
@@ -1503,8 +1503,8 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
                 _compactStrip, _lightsRoom, button]);
 }
 
-- (void)applySide:(BOOL)inspector target:(const jlshell::ShellPlan&)target elementChanged:(BOOL)elementChanged {
-    const std::vector<jlshell::Region> regions = inspector ? target.inspector : JLShellRegionList(target.sidebar);
+- (void)applySide:(BOOL)inspector target:(const jl::shell::ShellPlan&)target elementChanged:(BOOL)elementChanged {
+    const std::vector<jl::shell::Region> regions = inspector ? target.inspector : JLShellRegionList(target.sidebar);
     const BOOL shown = inspector ? target.inspectorShown : target.sidebarShown;
     NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
 
@@ -1625,15 +1625,15 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
 /// Tabs mode keeps 0.2.0's behaviour: initial widths, nothing remembered.
 - (CGFloat)wantedWidthForInspector:(BOOL)inspector {
     return [self rememberedWidthForInspector:inspector
-                                     holding:_holdingColumn == (inspector ? jlshell::Column::Inspector : jlshell::Column::Sidebar)];
+                                     holding:_holdingColumn == (inspector ? jl::shell::Column::Inspector : jl::shell::Column::Sidebar)];
 }
 
 - (CGFloat)rememberedWidthForInspector:(BOOL)inspector holding:(BOOL)holding {
-    const jlshell::SideMetrics& base = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
+    const jl::shell::SideMetrics& base = inspector ? jl::shell::kInspectorMetrics : jl::shell::kSidebarMetrics;
     if (_plan.tabs) return base.initial;
-    const jlshell::SideMetrics metrics = holding ? jlshell::sideMetricsHoldingControls(base) : base;
-    const char* key = inspector ? jlshell::keys::kInspectorWidth : jlshell::keys::kSidebarWidth;
-    return jlshell::sideWidth(jlshell_config::loadInt(key, 0), metrics);
+    const jl::shell::SideMetrics metrics = holding ? jl::shell::sideMetricsHoldingControls(base) : base;
+    const char* key = inspector ? jl::shell::keys::kInspectorWidth : jl::shell::keys::kSidebarWidth;
+    return jl::shell::sideWidth(jlshell_config::loadInt(key, 0), metrics);
 }
 
 /// The split view's arranged subview that holds `item`'s view.
@@ -1671,16 +1671,16 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     NSView* inspector = (_inspectorItem && !_inspectorItem.collapsed) ? [self arrangedViewOfItem:_inspectorItem] : nil;
     // A side at the minimum the controls gave it keeps its own remembered
     // width (dragging the other divider saves both).
-    if (sidebar && _holdingColumn == jlshell::Column::Sidebar &&
+    if (sidebar && _holdingColumn == jl::shell::Column::Sidebar &&
         NSWidth(sidebar.frame) <= _sidebarItem.minimumThickness + 0.5) {
         sidebar = nil;
     }
-    if (inspector && _holdingColumn == jlshell::Column::Inspector &&
+    if (inspector && _holdingColumn == jl::shell::Column::Inspector &&
         NSWidth(inspector.frame) <= _inspectorItem.minimumThickness + 0.5) {
         inspector = nil;
     }
-    if (sidebar) jlshell_config::saveInt(jlshell::keys::kSidebarWidth, llround(NSWidth(sidebar.frame)));
-    if (inspector) jlshell_config::saveInt(jlshell::keys::kInspectorWidth, llround(NSWidth(inspector.frame)));
+    if (sidebar) jlshell_config::saveInt(jl::shell::keys::kSidebarWidth, llround(NSWidth(sidebar.frame)));
+    if (inspector) jlshell_config::saveInt(jl::shell::keys::kInspectorWidth, llround(NSWidth(inspector.frame)));
     if (sidebar || inspector) {
         JLShellLog([NSString stringWithFormat:@"widths remembered:%@%@",
                     sidebar ? [NSString stringWithFormat:@" sidebar %.0f", NSWidth(sidebar.frame)] : @"",
@@ -1737,8 +1737,8 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
 /// plan has a Browser page (Integration/ActivePlaylistWatch.h).
 - (void)syncActivePlaylistFollowing {
     std::vector<std::string> pages;
-    for (const jlshell::Region& page : _plan.pages) pages.push_back(page.element);
-    const BOOL follow = self.isViewLoaded && self.view.window != nil && jlshell::browserPageIndex(pages) >= 0 &&
+    for (const jl::shell::Region& page : _plan.pages) pages.push_back(page.element);
+    const BOOL follow = self.isViewLoaded && self.view.window != nil && jl::shell::browserPageIndex(pages) >= 0 &&
                         !JLShellIsQuitting();
     JLShellFollowActivePlaylist(self, follow);
 }
@@ -1757,7 +1757,7 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     }
     if (!self.isViewLoaded || !self.view.window || notification.object != self.view.window) return;
     JLShellPagesViewController* pages = [self contentPages];
-    const int index = jlshell::browserPageIndex(JLShellStrings(pages.elements));
+    const int index = jl::shell::browserPageIndex(JLShellStrings(pages.elements));
     if (index < 0 || (pages.selectedIndex == index && !pages.overlayCovers)) return;
     if ([pages showPageAtIndex:index]) {
         JLShellLog(@"Cmd+Shift+F: Browser page");
@@ -1766,37 +1766,37 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     }
 }
 
-/// S5 (Core/ShellPages.h, pageForActivePlaylist): the Browser playlist made
+/// S5 (core/shell/ShellPages.h, pageForActivePlaylist): the Browser playlist made
 /// active shows the Browser page; another one while the Browser page shows
 /// shows the Playlist page.
 - (void)activePlaylistChangedToBrowser:(BOOL)toBrowser browsingOn:(BOOL)browsingOn {
     if (!self.isViewLoaded || !self.view.window) return;
     JLShellPagesViewController* pages = [self contentPages];
     const std::vector<std::string> elements = JLShellStrings(pages.elements);
-    const int browser = jlshell::browserPageIndex(elements);
-    const int playlist = jlshell::playlistPageIndex(elements);
-    jlshell::ActivationFacts facts;
+    const int browser = jl::shell::browserPageIndex(elements);
+    const int playlist = jl::shell::playlistPageIndex(elements);
+    jl::shell::ActivationFacts facts;
     facts.browsingOn = browsingOn;
     facts.toBrowserPlaylist = toBrowser;
     facts.hasBrowserPage = browser >= 0;
     facts.hasPlaylistPage = playlist >= 0;
     facts.browserPageShown = browser >= 0 && pages.selectedIndex == browser && !pages.overlayCovers;
-    switch (jlshell::pageForActivePlaylist(facts)) {
-        case jlshell::PageSwitch::Browser:
+    switch (jl::shell::pageForActivePlaylist(facts)) {
+        case jl::shell::PageSwitch::Browser:
             if ([pages showPageAtIndex:browser]) {
                 JLShellLog(@"active playlist: the Browser playlist; Browser page");
             } else {
                 JLShellLog(@"active playlist: the Browser playlist; Browser page not shown, the pages haven't loaded yet");
             }
             break;
-        case jlshell::PageSwitch::Playlist:
+        case jl::shell::PageSwitch::Playlist:
             if ([pages showPageAtIndex:playlist]) {
                 JLShellLog(@"active playlist: another playlist; Playlist page");
             } else {
                 JLShellLog(@"active playlist: another playlist; Playlist page not shown, the pages haven't loaded yet");
             }
             break;
-        case jlshell::PageSwitch::None:
+        case jl::shell::PageSwitch::None:
             break;
     }
 }
@@ -1843,14 +1843,14 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     const CGFloat width = NSWidth(splitView.bounds);
     const BOOL sidebar = _sidebarItem && !_sidebarItem.collapsed;
     const BOOL inspector = _inspectorItem && !_inspectorItem.collapsed;
-    if (width < jlshell::initialWidthsMinimum(sidebar, inspector)) return;
+    if (width < jl::shell::initialWidthsMinimum(sidebar, inspector)) return;
     _widthsSettled = YES;
     if (!sidebar && !inspector) return;
 
-    jlshell::SideWidths wanted;
+    jl::shell::SideWidths wanted;
     if (sidebar) wanted.sidebar = [self wantedWidthForInspector:NO];
     if (inspector) wanted.inspector = [self wantedWidthForInspector:YES];
-    const jlshell::SideWidths fitted = jlshell::fitSideWidths(width, wanted);
+    const jl::shell::SideWidths fitted = jl::shell::fitSideWidths(width, wanted);
     if (sidebar) [self setWidth:fitted.sidebar ofSideItem:_sidebarItem];
     if (inspector) [self setWidth:fitted.inspector ofSideItem:_inspectorItem];
     JLShellLog([NSString stringWithFormat:@"initial widths applied: sidebar %.0f, inspector %.0f (split width %.0f)",
@@ -1876,23 +1876,23 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     if (_plan.paneVis.empty() && !_plan.spectrogramAvailable) return @[];
     std::vector<std::string> visTitles;
     for (const std::string& name : _plan.paneVis) {
-        for (const jlshell::VisCandidate& candidate : jlshell::visCandidates()) {
+        for (const jl::shell::VisCandidate& candidate : jl::shell::visCandidates()) {
             if (name == candidate.element) visTitles.emplace_back(candidate.title);
         }
     }
     NSString* const notInstalled = @" (not installed)";
     const struct {
-        jlshell::PaneMode mode;
+        jl::shell::PaneMode mode;
         NSString* title;
         BOOL enabled;
     } modes[] = {
-        {jlshell::PaneMode::Vis,
-         visTitles.empty() ? @"Spectrum and Vectorscope (none available)" : JLShellString(jlshell::joinedTitles(visTitles)),
+        {jl::shell::PaneMode::Vis,
+         visTitles.empty() ? @"Spectrum and Vectorscope (none available)" : JLShellString(jl::shell::joinedTitles(visTitles)),
          !visTitles.empty()},
-        {jlshell::PaneMode::Spectrogram,
+        {jl::shell::PaneMode::Spectrogram,
          _plan.spectrogramAvailable ? @"Spectrogram" : [@"Spectrogram" stringByAppendingString:notInstalled],
          _plan.spectrogramAvailable},
-        {jlshell::PaneMode::SpectrogramOverPages,
+        {jl::shell::PaneMode::SpectrogramOverPages,
          _plan.spectrogramAvailable ? @"Spectrogram over the Playlist"
                                     : [@"Spectrogram over the Playlist" stringByAppendingString:notInstalled],
          _plan.spectrogramAvailable},
@@ -1926,10 +1926,10 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
 /// its only writer), applied by every open shell, and this one opens its pane.
 - (void)choosePaneMode:(NSMenuItem*)sender {
     const NSInteger tag = sender.tag;
-    if (tag < (NSInteger)jlshell::PaneMode::Vis || tag > (NSInteger)jlshell::PaneMode::SpectrogramOverPages) return;
-    const jlshell::PaneMode mode = (jlshell::PaneMode)tag;
-    JLShellLog([NSString stringWithFormat:@"pane mode chosen: %s", jlshell::paneModeToStored(mode)]);
-    jlshell_config::saveString(jlshell::keys::kPaneMode, jlshell::paneModeToStored(mode));
+    if (tag < (NSInteger)jl::shell::PaneMode::Vis || tag > (NSInteger)jl::shell::PaneMode::SpectrogramOverPages) return;
+    const jl::shell::PaneMode mode = (jl::shell::PaneMode)tag;
+    JLShellLog([NSString stringWithFormat:@"pane mode chosen: %s", jl::shell::paneModeToStored(mode)]);
+    jlshell_config::saveString(jl::shell::keys::kPaneMode, jl::shell::paneModeToStored(mode));
     _openPaneAfterApply = YES;
     jlshell_config::postSettingsChanged();
 }

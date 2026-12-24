@@ -8,9 +8,9 @@
 #import "JLShellPages.h"
 #import "JLShellTheme.h"
 
-#include "../Core/ShellLook.h"
-#include "../Core/ShellPlan.h"
-#include "../Core/ShellSettings.h"
+#include "shell/ShellLook.h"
+#include "shell/ShellPlan.h"
+#include "shell/ShellSettings.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/ShellConfig.h"
 #include "../Integration/ShellGuids.h"
@@ -50,42 +50,42 @@ constexpr NSInteger kNoTabTag = -1;   // the None item; candidates are tagged wi
 const CGFloat kWideHelperWidth = kPageWidth - 2 * JLPrefsLeftMargin;              // 460
 const CGFloat kControlHelperWidth = kPageWidth - kControlX - JLPrefsLeftMargin;   // under a control
 
-// Popup items in tag order; the tag is the jlshell::Preset value.
+// Popup items in tag order; the tag is the jl::shell::Preset value.
 struct PresetChoice {
-    jlshell::Preset preset;
+    jl::shell::Preset preset;
     NSString* title;
     NSString* help;
 };
 
 const PresetChoice kPresetChoices[] = {
-    {jlshell::Preset::BarBottom, @"Player bar at the bottom",
+    {jl::shell::Preset::BarBottom, @"Player bar at the bottom",
      @"Playback controls and a slim waveform in a bar along the bottom."},
-    {jlshell::Preset::WaveTop, @"Waveform on top",
+    {jl::shell::Preset::WaveTop, @"Waveform on top",
      @"A large waveform with its time ruler across the top. The playback controls go in a bar along the bottom, or at "
      @"the bottom of a column (Playback controls, below)."},
-    {jlshell::Preset::LayoutLine, @"From the layout line",
+    {jl::shell::Preset::LayoutLine, @"From the layout line",
      @"The jl_shell line in the layout editor sets the regions: sidebar=, pages=, titles=, inspector=, controls=, "
      @"seekbar=, sidebar_drawer=, inspector_drawer=. A region it leaves out gets the default; a drawer it leaves out "
      @"gets the tabs chosen under Drawers."},
 };
 
 // Where Playback Controls sits under Waveform on top (P13b), in enum order:
-// the item tag is the jlshell::ControlsPlace value.
+// the item tag is the jl::shell::ControlsPlace value.
 const struct {
-    jlshell::ControlsPlace place;
+    jl::shell::ControlsPlace place;
     NSString* title;
 } kControlsPlaceChoices[] = {
-    {jlshell::ControlsPlace::Bar, @"Bar along the bottom"},
-    {jlshell::ControlsPlace::Sidebar, @"Bottom of the sidebar"},
-    {jlshell::ControlsPlace::Middle, @"Bottom of the middle column"},
-    {jlshell::ControlsPlace::Inspector, @"Bottom of the inspector"},
+    {jl::shell::ControlsPlace::Bar, @"Bar along the bottom"},
+    {jl::shell::ControlsPlace::Sidebar, @"Bottom of the sidebar"},
+    {jl::shell::ControlsPlace::Middle, @"Bottom of the middle column"},
+    {jl::shell::ControlsPlace::Inspector, @"Bottom of the inspector"},
 };
 NSString* const kControlsPlaceHelp =
     @"Waveform on top only. A side column is 320 pt wide while it holds them; if that column is hidden, they go back "
     @"to the bar.";
 
 // The drawer rows, sidebar first; the index is the row's place in _drawerPopups.
-const char* const kDrawerKeys[] = {jlshell::keys::kSidebarDrawer, jlshell::keys::kInspectorDrawer};
+const char* const kDrawerKeys[] = {jl::shell::keys::kSidebarDrawer, jl::shell::keys::kInspectorDrawer};
 NSString* const kDrawerRowNames[] = {@"Sidebar", @"Inspector"};
 
 NSString* const kSidebarTitlePrefix = @"Sidebar: ";  // then the sidebar's element (sidebarElementChoices)
@@ -102,15 +102,15 @@ NSString* const kPaneHelp =
     @"Open or close it with the button at the top right of the playlist; right-click the button to show "
     @"Spectrogram in it or over the playlist. Drag the gap above it to resize.";
 // The titlebar choices (P13c), in enum order: the item tag is the
-// jlshell::Titlebar value; each with the helper shown under the pop-up.
+// jl::shell::Titlebar value; each with the helper shown under the pop-up.
 const struct {
-    jlshell::Titlebar titlebar;
+    jl::shell::Titlebar titlebar;
     NSString* title;
     NSString* help;
 } kTitlebarChoices[] = {
-    {jlshell::Titlebar::Standard, @"Standard", @"The panels start below foobar2000's title bar and toolbar."},
-    {jlshell::Titlebar::FullBleed, @"Full-bleed", @"The background runs under the titlebar; the window title is hidden."},
-    {jlshell::Titlebar::Compact, @"Compact",
+    {jl::shell::Titlebar::Standard, @"Standard", @"The panels start below foobar2000's title bar and toolbar."},
+    {jl::shell::Titlebar::FullBleed, @"Full-bleed", @"The background runs under the titlebar; the window title is hidden."},
+    {jl::shell::Titlebar::Compact, @"Compact",
      @"No titlebar strip: the panels reach the top, the window buttons sit over the top-left corner, and Output device "
      @"and DSP preset move to a button at the top right. foobar2000's toolbar is hidden while Compact is on."},
 };
@@ -121,8 +121,8 @@ NSString* const kIncreaseContrastNote = @"Increase contrast is on in System Sett
 
 /// The title of the choice whose element is `element`; the first choice's
 /// for any other name (parseSettings never gives one).
-NSString* choiceTitle(const std::vector<jlshell::ElementChoice>& choices, const std::string& element) {
-    for (const jlshell::ElementChoice& choice : choices) {
+NSString* choiceTitle(const std::vector<jl::shell::ElementChoice>& choices, const std::string& element) {
+    for (const jl::shell::ElementChoice& choice : choices) {
         if (element == choice.element) return @(choice.title);
     }
     return choices.empty() ? @"" : @(choices.front().title);
@@ -130,7 +130,7 @@ NSString* choiceTitle(const std::vector<jlshell::ElementChoice>& choices, const 
 
 /// The pop-up item tag for a choice: its index in `choices`, 0 (the default)
 /// for any other name.
-NSInteger choiceTagOfElement(const std::vector<jlshell::ElementChoice>& choices, const std::string& element) {
+NSInteger choiceTagOfElement(const std::vector<jl::shell::ElementChoice>& choices, const std::string& element) {
     for (size_t i = 0; i < choices.size(); ++i) {
         if (element == choices[i].element) return (NSInteger)i;
     }
@@ -139,13 +139,13 @@ NSInteger choiceTagOfElement(const std::vector<jlshell::ElementChoice>& choices,
 
 /// The element a drawer pop-up item stands for: "" for None.
 std::string drawerElementOfTag(NSInteger tag) {
-    const auto& candidates = jlshell::drawerCandidates();
+    const auto& candidates = jl::shell::drawerCandidates();
     return tag >= 0 && (size_t)tag < candidates.size() ? candidates[(size_t)tag].element : "";
 }
 
 /// The pop-up item tag for a drawer row entry: its candidate index, kNoTabTag for "".
 NSInteger drawerTagOfElement(const std::string& element) {
-    const auto& candidates = jlshell::drawerCandidates();
+    const auto& candidates = jl::shell::drawerCandidates();
     for (size_t i = 0; i < candidates.size(); ++i) {
         if (element == candidates[i].element) return (NSInteger)i;
     }
@@ -158,7 +158,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     JLShellPrefsFlippedView* _page;  // the rows, in a scroll view (self.view)
     NSPopUpButton* _layoutPopup;
     NSTextField* _layoutHelper;
-    NSPopUpButton* _controlsPopup;  // items tagged with their jlshell::ControlsPlace
+    NSPopUpButton* _controlsPopup;  // items tagged with their jl::shell::ControlsPlace
     NSPopUpButton* _sidebarElementPopup;   // items tagged with their sidebarElementChoices() index
     NSPopUpButton* _playlistElementPopup;  // items tagged with their playlistElementChoices() index
     NSButton* _sidebarCheckbox;
@@ -167,7 +167,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     NSArray<NSArray<NSPopUpButton*>*>* _drawerPopups;  // sidebar row, inspector row; tab positions left to right
     // Each row as last loaded. A pop-up reports only its new selection, so
     // this is the previous value a swap hands to the other pop-up.
-    std::array<jlshell::DrawerRow, 2> _drawerRows;
+    std::array<jl::shell::DrawerRow, 2> _drawerRows;
     NSMutableArray<NSButton*>* _visCheckboxes;  // in visCandidates() order
     NSButton* _glassRadio;
     NSButton* _solidRadio;
@@ -177,7 +177,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     NSTextField* _glassHelper;
     NSButton* _standardCornersRadio;
     NSButton* _largeCornersRadio;
-    NSPopUpButton* _titlebarPopup;  // items tagged with their jlshell::Titlebar
+    NSPopUpButton* _titlebarPopup;  // items tagged with their jl::shell::Titlebar
     NSTextField* _titlebarHelper;
     BOOL _sidebarInstalled;
     BOOL _inspectorInstalled;
@@ -242,9 +242,9 @@ NSInteger drawerTagOfElement(const std::string& element) {
     // Where Playback Controls sits (P13b, D400-D401). Enabled only under
     // Waveform on top; the stored choice is kept under the other presets.
     _y += kPopupRowGap;
-    std::vector<jlshell::ElementChoice> places;
+    std::vector<jl::shell::ElementChoice> places;
     for (const auto& choice : kControlsPlaceChoices) {
-        places.push_back({jlshell::controlsPlaceToStored(choice.place), choice.title.UTF8String});
+        places.push_back({jl::shell::controlsPlaceToStored(choice.place), choice.title.UTF8String});
     }
     _controlsPopup = [self addChoicePopup:@"Playback controls" choices:places action:@selector(controlsPlaceChanged:)];
     [self addHelperBelow:_controlsPopup x:JLPrefsLeftMargin width:kWideHelperWidth texts:@[kControlsPlaceHelp] maxLines:2];
@@ -254,10 +254,10 @@ NSInteger drawerTagOfElement(const std::string& element) {
     // and under From the layout line they fill in what the line leaves out.
     _y += kPopupRowGap;
     _sidebarElementPopup = [self addChoicePopup:@"Sidebar"
-                                        choices:jlshell::sidebarElementChoices()
+                                        choices:jl::shell::sidebarElementChoices()
                                          action:@selector(sidebarElementChanged:)];
     _playlistElementPopup = [self addChoicePopup:@"Playlist page"
-                                         choices:jlshell::playlistElementChoices()
+                                         choices:jl::shell::playlistElementChoices()
                                           action:@selector(playlistElementChanged:)];
     [self addHelperBelow:_playlistElementPopup x:JLPrefsLeftMargin width:kWideHelperWidth texts:@[kChoicesHelp] maxLines:3];
 
@@ -281,7 +281,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     // --- Visualisation pane ------------------------------------------------
     [self addSectionHeader:@"Visualisation pane"];
     _visCheckboxes = [NSMutableArray array];
-    for (const jlshell::VisCandidate& candidate : jlshell::visCandidates()) {
+    for (const jl::shell::VisCandidate& candidate : jl::shell::visCandidates()) {
         [_visCheckboxes addObject:[self addCheckbox:@(candidate.title) action:@selector(visChanged:)]];
     }
     [self addHelperBelow:_visCheckboxes.lastObject x:kControlX width:kControlHelperWidth texts:@[kPaneHelp] maxLines:3];
@@ -323,10 +323,10 @@ NSInteger drawerTagOfElement(const std::string& element) {
 
     // The titlebar (P13c), its helper following the choice.
     _y += kPopupRowGap;
-    std::vector<jlshell::ElementChoice> titlebars;
+    std::vector<jl::shell::ElementChoice> titlebars;
     NSMutableArray<NSString*>* titlebarHelps = [NSMutableArray array];
     for (const auto& choice : kTitlebarChoices) {
-        titlebars.push_back({jlshell::titlebarToStored(choice.titlebar), choice.title.UTF8String});
+        titlebars.push_back({jl::shell::titlebarToStored(choice.titlebar), choice.title.UTF8String});
         [titlebarHelps addObject:choice.help];
     }
     _titlebarPopup = [self addChoicePopup:@"Titlebar" choices:titlebars action:@selector(titlebarChanged:)];
@@ -362,7 +362,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
 /// choice, tagged with its index. Titles and enabled items are set by
 /// loadSettings.
 - (NSPopUpButton*)addChoicePopup:(NSString*)label
-                         choices:(const std::vector<jlshell::ElementChoice>&)choices
+                         choices:(const std::vector<jl::shell::ElementChoice>&)choices
                           action:(SEL)action {
     const CGFloat top = [self takeRow];
     NSPopUpButton* popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, top, kPopupWidth, 25) pullsDown:NO];
@@ -385,9 +385,9 @@ NSInteger drawerTagOfElement(const std::string& element) {
 /// loadSettings.
 - (NSArray<NSPopUpButton*>*)addDrawerRow:(NSUInteger)row {
     const CGFloat top = [self takeRow];
-    const auto& candidates = jlshell::drawerCandidates();
+    const auto& candidates = jl::shell::drawerCandidates();
     NSMutableArray<NSPopUpButton*>* popups = [NSMutableArray array];
-    for (size_t position = 0; position < jlshell::kDrawerTabsMax; ++position) {
+    for (size_t position = 0; position < jl::shell::kDrawerTabsMax; ++position) {
         const CGFloat x = kControlX + position * (kTabPopupWidth + kTabPopupGap);
         NSPopUpButton* popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x, top, kTabPopupWidth, 25)
                                                           pullsDown:NO];
@@ -471,13 +471,13 @@ NSInteger drawerTagOfElement(const std::string& element) {
 #pragma mark - Settings
 
 - (void)loadSettings {
-    const jlshell::ShellSettings s = jlshell_config::loadSettings();
+    const jl::shell::ShellSettings s = jlshell_config::loadSettings();
     _sidebarInstalled = JLShellElementResolves(@(s.sidebarElement.c_str()));
     // The inspector's default pages (B2): it is there when any one is
     // installed, and the checkbox names those, or all of them when none is.
     NSMutableArray<NSString*>* inspectorPages = [NSMutableArray array];
     NSMutableArray<NSString*>* installedPages = [NSMutableArray array];
-    for (const std::string& name : jlshell::defaultInspector()) {
+    for (const std::string& name : jl::shell::defaultInspector()) {
         NSString* element = @(name.c_str());
         [inspectorPages addObject:element];
         if (JLShellElementResolves(element)) [installedPages addObject:element];
@@ -490,34 +490,34 @@ NSInteger drawerTagOfElement(const std::string& element) {
     _inspectorCheckbox.state = s.inspector ? NSControlStateValueOn : NSControlStateValueOff;
     [_titlebarPopup selectItemWithTag:(NSInteger)s.titlebar];
     [self updateTitlebarHelper:s.titlebar];
-    _glassRadio.state = s.look == jlshell::Look::Glass ? NSControlStateValueOn : NSControlStateValueOff;
-    _solidRadio.state = s.look == jlshell::Look::Solid ? NSControlStateValueOn : NSControlStateValueOff;
+    _glassRadio.state = s.look == jl::shell::Look::Glass ? NSControlStateValueOn : NSControlStateValueOff;
+    _solidRadio.state = s.look == jl::shell::Look::Solid ? NSControlStateValueOn : NSControlStateValueOff;
     [self updateStyleHelper];
-    _frostedRadio.state = s.glass == jlshell::GlassStyle::Frosted ? NSControlStateValueOn : NSControlStateValueOff;
-    _clearRadio.state = s.glass == jlshell::GlassStyle::Clear ? NSControlStateValueOn : NSControlStateValueOff;
+    _frostedRadio.state = s.glass == jl::shell::GlassStyle::Frosted ? NSControlStateValueOn : NSControlStateValueOff;
+    _clearRadio.state = s.glass == jl::shell::GlassStyle::Clear ? NSControlStateValueOn : NSControlStateValueOff;
     [self updateGlassRowForLook:s.look];
-    _standardCornersRadio.state = s.corners == jlshell::Corners::Standard ? NSControlStateValueOn : NSControlStateValueOff;
-    _largeCornersRadio.state = s.corners == jlshell::Corners::Large ? NSControlStateValueOn : NSControlStateValueOff;
-    [self updateChoicePopup:_sidebarElementPopup choices:jlshell::sidebarElementChoices() selected:s.sidebarElement];
-    [self updateChoicePopup:_playlistElementPopup choices:jlshell::playlistElementChoices() selected:s.playlistElement];
+    _standardCornersRadio.state = s.corners == jl::shell::Corners::Standard ? NSControlStateValueOn : NSControlStateValueOff;
+    _largeCornersRadio.state = s.corners == jl::shell::Corners::Large ? NSControlStateValueOn : NSControlStateValueOff;
+    [self updateChoicePopup:_sidebarElementPopup choices:jl::shell::sidebarElementChoices() selected:s.sidebarElement];
+    [self updateChoicePopup:_playlistElementPopup choices:jl::shell::playlistElementChoices() selected:s.playlistElement];
     // The checkbox names the sidebar's element chosen above.
     NSString* sidebarTitle =
-        [kSidebarTitlePrefix stringByAppendingString:choiceTitle(jlshell::sidebarElementChoices(), s.sidebarElement)];
+        [kSidebarTitlePrefix stringByAppendingString:choiceTitle(jl::shell::sidebarElementChoices(), s.sidebarElement)];
     _sidebarCheckbox.title = _sidebarInstalled ? sidebarTitle : [sidebarTitle stringByAppendingString:kNotInstalled];
     std::vector<std::string> inspectorTitles;
     for (NSString* title in JLShellPageTitles(_inspectorInstalled ? installedPages : inspectorPages, @[])) {
         inspectorTitles.emplace_back(title.UTF8String ?: "");
     }
-    NSString* inspectorTitle = [kInspectorTitlePrefix stringByAppendingString:@(jlshell::joinedTitles(inspectorTitles).c_str())];
+    NSString* inspectorTitle = [kInspectorTitlePrefix stringByAppendingString:@(jl::shell::joinedTitles(inspectorTitles).c_str())];
     _inspectorCheckbox.title =
         _inspectorInstalled ? inspectorTitle : [inspectorTitle stringByAppendingString:kNotInstalled];
     [self updateForPreset:s.preset];
 
     // The pane counts in every preset. One that isn't installed keeps its
     // stored state, disabled, for when it is.
-    const auto& candidates = jlshell::visCandidates();
+    const auto& candidates = jl::shell::visCandidates();
     for (NSUInteger i = 0; i < _visCheckboxes.count && i < candidates.size(); ++i) {
-        const jlshell::VisCandidate& candidate = candidates[i];
+        const jl::shell::VisCandidate& candidate = candidates[i];
         NSButton* checkbox = _visCheckboxes[i];
         const BOOL installed = JLShellElementResolves(@(candidate.element));
         const BOOL enabled = std::find(s.vis.begin(), s.vis.end(), candidate.element) != s.vis.end();
@@ -526,7 +526,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
         checkbox.enabled = installed;
     }
 
-    _drawerRows = {jlshell::drawerRowFromList(s.sidebarDrawer), jlshell::drawerRowFromList(s.inspectorDrawer)};
+    _drawerRows = {jl::shell::drawerRowFromList(s.sidebarDrawer), jl::shell::drawerRowFromList(s.inspectorDrawer)};
     [self updateDrawerRows];
 }
 
@@ -534,11 +534,11 @@ NSInteger drawerTagOfElement(const std::string& element) {
 /// disabled and marked, as in the drawer rows, but a stored choice of it
 /// still shows selected.
 - (void)updateChoicePopup:(NSPopUpButton*)popup
-                  choices:(const std::vector<jlshell::ElementChoice>&)choices
+                  choices:(const std::vector<jl::shell::ElementChoice>&)choices
                  selected:(const std::string&)selected {
     for (NSMenuItem* item in popup.itemArray) {
         if (item.tag < 0 || (size_t)item.tag >= choices.size()) continue;
-        const jlshell::ElementChoice& choice = choices[(size_t)item.tag];
+        const jl::shell::ElementChoice& choice = choices[(size_t)item.tag];
         const BOOL installed = JLShellElementResolves(@(choice.element));
         item.title = installed ? @(choice.title) : [@(choice.title) stringByAppendingString:kNotInstalled];
         item.enabled = installed;
@@ -550,19 +550,19 @@ NSInteger drawerTagOfElement(const std::string& element) {
 /// installed is disabled and marked, but a stored choice of it still shows
 /// selected; a candidate in the other row is disabled (one instance each).
 - (void)updateDrawerRows {
-    const auto& candidates = jlshell::drawerCandidates();
+    const auto& candidates = jl::shell::drawerCandidates();
     std::vector<BOOL> installed;
-    for (const jlshell::DrawerCandidate& candidate : candidates) {
+    for (const jl::shell::DrawerCandidate& candidate : candidates) {
         installed.push_back(JLShellElementResolves(@(candidate.element)));
     }
     for (NSUInteger row = 0; row < _drawerPopups.count && row < _drawerRows.size(); ++row) {
-        const jlshell::DrawerRow& other = _drawerRows[1 - row];
+        const jl::shell::DrawerRow& other = _drawerRows[1 - row];
         NSArray<NSPopUpButton*>* popups = _drawerPopups[row];
-        for (NSUInteger position = 0; position < popups.count && position < jlshell::kDrawerTabsMax; ++position) {
+        for (NSUInteger position = 0; position < popups.count && position < jl::shell::kDrawerTabsMax; ++position) {
             NSPopUpButton* popup = popups[position];
             for (NSMenuItem* item in popup.itemArray) {
                 if (item.tag < 0 || (size_t)item.tag >= candidates.size()) continue;
-                const jlshell::DrawerCandidate& candidate = candidates[(size_t)item.tag];
+                const jl::shell::DrawerCandidate& candidate = candidates[(size_t)item.tag];
                 const BOOL elsewhere = std::find(other.begin(), other.end(), candidate.element) != other.end();
                 item.title = installed[(size_t)item.tag] ? @(candidate.title)
                                                          : [@(candidate.title) stringByAppendingString:kNotInstalled];
@@ -577,12 +577,12 @@ NSInteger drawerTagOfElement(const std::string& element) {
 
 /// The helper follows the preset; the panel checkboxes count only under the
 /// presets, the controls' place only under Waveform on top.
-- (void)updateForPreset:(jlshell::Preset)preset {
+- (void)updateForPreset:(jl::shell::Preset)preset {
     for (const PresetChoice& choice : kPresetChoices) {
         if (choice.preset == preset) _layoutHelper.stringValue = choice.help;
     }
-    const BOOL fromLine = preset == jlshell::Preset::LayoutLine;
-    _controlsPopup.enabled = preset == jlshell::Preset::WaveTop;
+    const BOOL fromLine = preset == jl::shell::Preset::LayoutLine;
+    _controlsPopup.enabled = preset == jl::shell::Preset::WaveTop;
     _sidebarCheckbox.enabled = !fromLine && _sidebarInstalled;
     _inspectorCheckbox.enabled = !fromLine && _inspectorInstalled;
     _panelsHelper.hidden = !fromLine;
@@ -592,17 +592,17 @@ NSInteger drawerTagOfElement(const std::string& element) {
 /// system without Liquid Glass; none otherwise.
 - (void)updateStyleHelper {
     const bool reduceTransparency = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
-    switch (jlshell::lookNote(reduceTransparency, JLShellHasLiquidGlass())) {
-        case jlshell::LookNote::ReduceTransparency:
+    switch (jl::shell::lookNote(reduceTransparency, JLShellHasLiquidGlass())) {
+        case jl::shell::LookNote::ReduceTransparency:
             _styleHelper.stringValue = kReduceTransparencyNote;
             _styleHelper.hidden = NO;
             break;
-        case jlshell::LookNote::NoLiquidGlass:
+        case jl::shell::LookNote::NoLiquidGlass:
             _styleHelper.stringValue = kNoLiquidGlassNote;
             _styleHelper.hidden = NO;
             break;
-        case jlshell::LookNote::None:
-        case jlshell::LookNote::IncreaseContrast:  // the Glass row's note (glassNote), never lookNote's
+        case jl::shell::LookNote::None:
+        case jl::shell::LookNote::IncreaseContrast:  // the Glass row's note (glassNote), never lookNote's
             _styleHelper.hidden = YES;
             break;
     }
@@ -611,35 +611,35 @@ NSInteger drawerTagOfElement(const std::string& element) {
 /// The glass choice counts only when Glass is drawn: disabled under Solid or
 /// Reduce Transparency (the stored choice is kept). Its note says when
 /// Increase Contrast keeps Frosted.
-- (void)updateGlassRowForLook:(jlshell::Look)look {
+- (void)updateGlassRowForLook:(jl::shell::Look)look {
     const bool reduceTransparency = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
-    const BOOL enabled = look == jlshell::Look::Glass && !reduceTransparency;
+    const BOOL enabled = look == jl::shell::Look::Glass && !reduceTransparency;
     _frostedRadio.enabled = enabled;
     _clearRadio.enabled = enabled;
     _glassHelper.hidden =
-        jlshell::glassNote(look, reduceTransparency, JLShellIncreaseContrast()) != jlshell::LookNote::IncreaseContrast;
+        jl::shell::glassNote(look, reduceTransparency, JLShellIncreaseContrast()) != jl::shell::LookNote::IncreaseContrast;
 }
 
 /// The helper under the Titlebar pop-up names what the choice does.
-- (void)updateTitlebarHelper:(jlshell::Titlebar)titlebar {
+- (void)updateTitlebarHelper:(jl::shell::Titlebar)titlebar {
     for (const auto& choice : kTitlebarChoices) {
         if (choice.titlebar == titlebar) _titlebarHelper.stringValue = choice.help;
     }
 }
 
-- (jlshell::Preset)selectedPreset {
+- (jl::shell::Preset)selectedPreset {
     switch (_layoutPopup.selectedTag) {
-        case (NSInteger)jlshell::Preset::WaveTop: return jlshell::Preset::WaveTop;
-        case (NSInteger)jlshell::Preset::LayoutLine: return jlshell::Preset::LayoutLine;
-        default: return jlshell::Preset::BarBottom;
+        case (NSInteger)jl::shell::Preset::WaveTop: return jl::shell::Preset::WaveTop;
+        case (NSInteger)jl::shell::Preset::LayoutLine: return jl::shell::Preset::LayoutLine;
+        default: return jl::shell::Preset::BarBottom;
     }
 }
 
 #pragma mark - Actions
 
 - (void)layoutChanged:(id)sender {
-    const jlshell::Preset preset = [self selectedPreset];
-    jlshell_config::saveString(jlshell::keys::kLayoutPreset, jlshell::presetToStored(preset));
+    const jl::shell::Preset preset = [self selectedPreset];
+    jlshell_config::saveString(jl::shell::keys::kLayoutPreset, jl::shell::presetToStored(preset));
     [self updateForPreset:preset];
     jlshell_config::postSettingsChanged();
 }
@@ -649,7 +649,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     for (const auto& choice : kControlsPlaceChoices) {
         if ((NSInteger)choice.place != sender.selectedTag) continue;
         if (choice.place != jlshell_config::loadSettings().controlsPlace) {
-            jlshell_config::saveString(jlshell::keys::kControlsPlace, jlshell::controlsPlaceToStored(choice.place));
+            jlshell_config::saveString(jl::shell::keys::kControlsPlace, jl::shell::controlsPlaceToStored(choice.place));
             jlshell_config::postSettingsChanged();
         }
         return;
@@ -657,26 +657,26 @@ NSInteger drawerTagOfElement(const std::string& element) {
 }
 
 - (void)sidebarChanged:(id)sender {
-    jlshell_config::saveBool(jlshell::keys::kShowSidebar, _sidebarCheckbox.state == NSControlStateValueOn);
+    jlshell_config::saveBool(jl::shell::keys::kShowSidebar, _sidebarCheckbox.state == NSControlStateValueOn);
     jlshell_config::postSettingsChanged();
 }
 
 - (void)inspectorChanged:(id)sender {
-    jlshell_config::saveBool(jlshell::keys::kShowInspector, _inspectorCheckbox.state == NSControlStateValueOn);
+    jlshell_config::saveBool(jl::shell::keys::kShowInspector, _inspectorCheckbox.state == NSControlStateValueOn);
     jlshell_config::postSettingsChanged();
 }
 
 - (void)sidebarElementChanged:(NSPopUpButton*)sender {
     [self storeChoiceOf:sender
-                    key:jlshell::keys::kSidebarElement
-                choices:jlshell::sidebarElementChoices()
+                    key:jl::shell::keys::kSidebarElement
+                choices:jl::shell::sidebarElementChoices()
                  stored:jlshell_config::loadSettings().sidebarElement];
 }
 
 - (void)playlistElementChanged:(NSPopUpButton*)sender {
     [self storeChoiceOf:sender
-                    key:jlshell::keys::kPlaylistElement
-                choices:jlshell::playlistElementChoices()
+                    key:jl::shell::keys::kPlaylistElement
+                choices:jl::shell::playlistElementChoices()
                  stored:jlshell_config::loadSettings().playlistElement];
 }
 
@@ -685,7 +685,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
 /// then reloads, so the sidebar checkbox names the new element.
 - (void)storeChoiceOf:(NSPopUpButton*)popup
                   key:(const char*)key
-              choices:(const std::vector<jlshell::ElementChoice>&)choices
+              choices:(const std::vector<jl::shell::ElementChoice>&)choices
                stored:(const std::string&)stored {
     const NSInteger tag = popup.selectedTag;
     if (tag >= 0 && (size_t)tag < choices.size() && stored != choices[(size_t)tag].element) {
@@ -697,11 +697,11 @@ NSInteger drawerTagOfElement(const std::string& element) {
 
 - (void)visChanged:(id)sender {
     std::vector<std::string> vis;
-    const auto& candidates = jlshell::visCandidates();
+    const auto& candidates = jl::shell::visCandidates();
     for (NSUInteger i = 0; i < _visCheckboxes.count && i < candidates.size(); ++i) {
         if (_visCheckboxes[i].state == NSControlStateValueOn) vis.emplace_back(candidates[i].element);
     }
-    jlshell_config::saveString(jlshell::keys::kVisElements, jlshell::visToStored(vis).c_str());
+    jlshell_config::saveString(jl::shell::keys::kVisElements, jl::shell::visToStored(vis).c_str());
     jlshell_config::postSettingsChanged();
 }
 
@@ -712,15 +712,15 @@ NSInteger drawerTagOfElement(const std::string& element) {
     for (NSUInteger row = 0; row < _drawerPopups.count && row < _drawerRows.size(); ++row) {
         const NSUInteger position = [_drawerPopups[row] indexOfObjectIdenticalTo:sender];
         if (position == NSNotFound) continue;
-        const jlshell::DrawerRow& before = _drawerRows[row];
+        const jl::shell::DrawerRow& before = _drawerRows[row];
         const std::vector<std::string> list =
-            jlshell::drawerListAfterChoice(before, position, drawerElementOfTag(sender.selectedTag));
+            jl::shell::drawerListAfterChoice(before, position, drawerElementOfTag(sender.selectedTag));
         std::vector<std::string> current;
         for (const std::string& name : before) {
             if (!name.empty()) current.push_back(name);
         }
         if (list != current) {  // picking the shown value writes nothing
-            jlshell_config::saveString(kDrawerKeys[row], jlshell::visToStored(list).c_str());
+            jlshell_config::saveString(kDrawerKeys[row], jl::shell::visToStored(list).c_str());
             jlshell_config::postSettingsChanged();
         }
         [self loadSettings];
@@ -729,27 +729,27 @@ NSInteger drawerTagOfElement(const std::string& element) {
 }
 
 - (void)styleChanged:(NSButton*)sender {
-    const jlshell::Look look = sender == _solidRadio ? jlshell::Look::Solid : jlshell::Look::Glass;
-    _glassRadio.state = look == jlshell::Look::Glass ? NSControlStateValueOn : NSControlStateValueOff;
-    _solidRadio.state = look == jlshell::Look::Solid ? NSControlStateValueOn : NSControlStateValueOff;
-    jlshell_config::saveString(jlshell::keys::kAppearance, jlshell::lookToStored(look));
+    const jl::shell::Look look = sender == _solidRadio ? jl::shell::Look::Solid : jl::shell::Look::Glass;
+    _glassRadio.state = look == jl::shell::Look::Glass ? NSControlStateValueOn : NSControlStateValueOff;
+    _solidRadio.state = look == jl::shell::Look::Solid ? NSControlStateValueOn : NSControlStateValueOff;
+    jlshell_config::saveString(jl::shell::keys::kAppearance, jl::shell::lookToStored(look));
     [self updateGlassRowForLook:look];
     jlshell_config::postSettingsChanged();
 }
 
 - (void)glassChanged:(NSButton*)sender {
-    const jlshell::GlassStyle glass = sender == _clearRadio ? jlshell::GlassStyle::Clear : jlshell::GlassStyle::Frosted;
-    _frostedRadio.state = glass == jlshell::GlassStyle::Frosted ? NSControlStateValueOn : NSControlStateValueOff;
-    _clearRadio.state = glass == jlshell::GlassStyle::Clear ? NSControlStateValueOn : NSControlStateValueOff;
-    jlshell_config::saveString(jlshell::keys::kGlass, jlshell::glassStyleToStored(glass));
+    const jl::shell::GlassStyle glass = sender == _clearRadio ? jl::shell::GlassStyle::Clear : jl::shell::GlassStyle::Frosted;
+    _frostedRadio.state = glass == jl::shell::GlassStyle::Frosted ? NSControlStateValueOn : NSControlStateValueOff;
+    _clearRadio.state = glass == jl::shell::GlassStyle::Clear ? NSControlStateValueOn : NSControlStateValueOff;
+    jlshell_config::saveString(jl::shell::keys::kGlass, jl::shell::glassStyleToStored(glass));
     jlshell_config::postSettingsChanged();
 }
 
 - (void)cornersChanged:(NSButton*)sender {
-    const jlshell::Corners corners = sender == _largeCornersRadio ? jlshell::Corners::Large : jlshell::Corners::Standard;
-    _standardCornersRadio.state = corners == jlshell::Corners::Standard ? NSControlStateValueOn : NSControlStateValueOff;
-    _largeCornersRadio.state = corners == jlshell::Corners::Large ? NSControlStateValueOn : NSControlStateValueOff;
-    jlshell_config::saveString(jlshell::keys::kCornerRadius, jlshell::cornersToStored(corners));
+    const jl::shell::Corners corners = sender == _largeCornersRadio ? jl::shell::Corners::Large : jl::shell::Corners::Standard;
+    _standardCornersRadio.state = corners == jl::shell::Corners::Standard ? NSControlStateValueOn : NSControlStateValueOff;
+    _largeCornersRadio.state = corners == jl::shell::Corners::Large ? NSControlStateValueOn : NSControlStateValueOff;
+    jlshell_config::saveString(jl::shell::keys::kCornerRadius, jl::shell::cornersToStored(corners));
     jlshell_config::postSettingsChanged();
 }
 
@@ -761,10 +761,10 @@ NSInteger drawerTagOfElement(const std::string& element) {
         if ((NSInteger)choice.titlebar != sender.selectedTag) continue;
         [self updateTitlebarHelper:choice.titlebar];
         if (choice.titlebar != jlshell_config::loadSettings().titlebar) {
-            jlshell_config::saveString(jlshell::keys::kTitlebar, jlshell::titlebarToStored(choice.titlebar));
-            jlshell_config::saveBool(jlshell::keys::kFullBleed, jlshell::fullBleedFlagFor(choice.titlebar));
+            jlshell_config::saveString(jl::shell::keys::kTitlebar, jl::shell::titlebarToStored(choice.titlebar));
+            jlshell_config::saveBool(jl::shell::keys::kFullBleed, jl::shell::fullBleedFlagFor(choice.titlebar));
             jlshell_config::postSettingsChanged();
-        } else if (choice.titlebar == jlshell::Titlebar::Compact) {
+        } else if (choice.titlebar == jl::shell::Titlebar::Compact) {
             [NSNotificationCenter.defaultCenter postNotificationName:JLShellCompactChosenAgainNotification object:nil];
         }
         return;

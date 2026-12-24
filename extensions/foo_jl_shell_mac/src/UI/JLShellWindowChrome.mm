@@ -6,8 +6,8 @@
 #import "JLShellWindowChrome.h"
 #import "JLShellHost.h"
 
-#include "../Core/ChromeLedger.h"
-#include "../Core/ShellGeometry.h"
+#include "shell/ChromeLedger.h"
+#include "shell/ShellGeometry.h"
 
 #import <objc/runtime.h>
 
@@ -42,8 +42,8 @@ static NSRect JLShellButtonFrame(NSWindow* window, NSWindowButton which) {
     return [button convertRect:button.bounds toView:nil];
 }
 
-static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
-    return jlshell::titlebarToStored(titlebar);
+static const char* JLShellTitlebarName(jl::shell::Titlebar titlebar) {
+    return jl::shell::titlebarToStored(titlebar);
 }
 
 @interface JLShellWindowChrome ()
@@ -52,11 +52,11 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
 
 @implementation JLShellWindowChrome {
     __weak NSWindow* _window;
-    jlshell::ChromeLedger _ledger;
+    jl::shell::ChromeLedger _ledger;
     BOOL _observing;
     BOOL _applying;  // the record is changing the window: the layout-rect observer ignores it
     BOOL _closed;    // the window closed with the shell in it; applied again when it is shown again
-    jlshell::Titlebar _applied;
+    jl::shell::Titlebar _applied;
     // Full-bleed's changes, saved when first made.
     BOOL _styled;
     BOOL _addedFullSizeContent;
@@ -68,14 +68,14 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
     BOOL _savedAutosaves;
     // The window buttons as last measured, from the window's top-left
     // (close, miniaturize, zoom): a resize alone doesn't change them.
-    jlshell::SlotFrame _buttonsFromTop[3];
+    jl::shell::SlotFrame _buttonsFromTop[3];
 }
 
 + (instancetype)chromeOfWindow:(NSWindow*)window {
     return window ? objc_getAssociatedObject(window, &kRecordKey) : nil;
 }
 
-+ (instancetype)requestOnWindow:(NSWindow*)window owner:(uint64_t)owner titlebar:(jlshell::Titlebar)titlebar {
++ (instancetype)requestOnWindow:(NSWindow*)window owner:(uint64_t)owner titlebar:(jl::shell::Titlebar)titlebar {
     JLShellWindowChrome* record = [self chromeOfWindow:window];
     if (!record) {
         record = [[self alloc] initWithWindow:window];
@@ -91,7 +91,7 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
 - (instancetype)initWithWindow:(NSWindow*)window {
     if ((self = [super init])) {
         _window = window;
-        _applied = jlshell::Titlebar::Standard;
+        _applied = jl::shell::Titlebar::Standard;
         [self measure];
     }
     return self;
@@ -116,12 +116,12 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
 
 #pragma mark - State
 
-- (jlshell::Titlebar)effectiveTitlebar {
-    return _ledger.effective().value_or(jlshell::Titlebar::Standard);
+- (jl::shell::Titlebar)effectiveTitlebar {
+    return _ledger.effective().value_or(jl::shell::Titlebar::Standard);
 }
 
 - (BOOL)isCompact {
-    return self.effectiveTitlebar == jlshell::Titlebar::Compact;
+    return self.effectiveTitlebar == jl::shell::Titlebar::Compact;
 }
 
 - (BOOL)isYielded {
@@ -135,14 +135,14 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
 - (void)applyEffective {
     NSWindow* window = _window;
     if (!window) return;
-    const jlshell::Titlebar want = self.effectiveTitlebar;
+    const jl::shell::Titlebar want = self.effectiveTitlebar;
     _applying = YES;
-    if (want == jlshell::Titlebar::Standard) {
+    if (want == jl::shell::Titlebar::Standard) {
         [self showToolbar];
         [self unstyle:window];
     } else {
         [self style:window];
-        if (want == jlshell::Titlebar::Compact) {
+        if (want == jl::shell::Titlebar::Compact) {
             // Never hidden again once quitting (the quit restore showed it).
             if (!JLShellIsQuitting()) [self hideToolbar:window];
         } else {
@@ -153,13 +153,13 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
     if (want != _applied) {
         _applied = want;
         switch (want) {
-            case jlshell::Titlebar::Standard:
+            case jl::shell::Titlebar::Standard:
                 JLShellLog(@"chrome: restored");
                 break;
-            case jlshell::Titlebar::FullBleed:
+            case jl::shell::Titlebar::FullBleed:
                 JLShellLog(@"chrome: full-bleed titlebar on");
                 break;
-            case jlshell::Titlebar::Compact:
+            case jl::shell::Titlebar::Compact:
                 JLShellLog(_hiddenByShell ? @"chrome: compact titlebar on, toolbar hidden"
                                           : @"chrome: compact titlebar on (no visible toolbar to hide)");
                 break;
@@ -377,7 +377,7 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
     BOOL changed = NO;
     for (int i = 0; i < 3; ++i) {
         const NSRect r = JLShellButtonFrame(window, which[i]);
-        const jlshell::SlotFrame fromTop = jlshell::frameFromWindowTop({NSMinX(r), NSMinY(r), NSWidth(r), NSHeight(r)}, height);
+        const jl::shell::SlotFrame fromTop = jl::shell::frameFromWindowTop({NSMinX(r), NSMinY(r), NSWidth(r), NSHeight(r)}, height);
         if (!(fromTop == _buttonsFromTop[i])) changed = YES;
         _buttonsFromTop[i] = fromTop;
     }

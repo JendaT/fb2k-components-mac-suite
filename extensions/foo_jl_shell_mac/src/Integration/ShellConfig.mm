@@ -23,7 +23,7 @@ std::string fullKey(const char* key) {
 
 std::map<std::string, std::string> loadStored() {
     std::map<std::string, std::string> stored;
-    for (const jlshell::SettingKey& key : jlshell::settingKeys()) {
+    for (const jl::shell::SettingKey& key : jl::shell::settingKeys()) {
         try {
             auto store = fb2k::configStore::get();
             const std::string name = fullKey(key.name);
@@ -40,8 +40,8 @@ std::map<std::string, std::string> loadStored() {
     return stored;
 }
 
-jlshell::ShellSettings loadSettings() {
-    return jlshell::parseSettings(loadStored());
+jl::shell::ShellSettings loadSettings() {
+    return jl::shell::parseSettings(loadStored());
 }
 
 void saveString(const char* key, const char* value) {

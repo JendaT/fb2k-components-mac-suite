@@ -6,7 +6,7 @@
 #import "JLShellSlot.h"
 #import "JLShellHost.h"
 
-#include "../Core/ShellGeometry.h"
+#include "shell/ShellGeometry.h"
 
 @implementation JLShellSlotView
 
@@ -51,9 +51,9 @@
         // above those, a hugging subview would shrink the slot through it.
         for (NSLayoutConstraint* constraint in edges) constraint.priority = 999;
         NSLayoutConstraint* trailing = [view.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor];
-        trailing.priority = jlshell::kOverflowPinWidthPriority;
+        trailing.priority = jl::shell::kOverflowPinWidthPriority;
         NSLayoutConstraint* bottom = [view.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
-        bottom.priority = jlshell::kOverflowPinHeightPriority;
+        bottom.priority = jl::shell::kOverflowPinHeightPriority;
         [edges addObjectsFromArray:@[ trailing, bottom ]];
     } else {
         [edges addObjectsFromArray:@[

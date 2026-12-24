@@ -54,9 +54,9 @@ BOOL JLShellIncreaseContrast(void) {
     return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
 }
 
-jlshell::EffectiveLook JLShellCurrentLook(jlshell::Look stored, jlshell::Corners corners, jlshell::GlassStyle glass) {
+jl::shell::EffectiveLook JLShellCurrentLook(jl::shell::Look stored, jl::shell::Corners corners, jl::shell::GlassStyle glass) {
     const bool reduceTransparency = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
-    return jlshell::effectiveLook(stored, corners, glass, reduceTransparency, JLShellIncreaseContrast(),
+    return jl::shell::effectiveLook(stored, corners, glass, reduceTransparency, JLShellIncreaseContrast(),
                                   JLShellHasLiquidGlass());
 }
 
@@ -92,11 +92,11 @@ NSColor* JLShellCanvasColor(void) {
     return color;
 }
 
-NSColor* JLShellPanelFillColor(const jlshell::EffectiveLook& look) {
+NSColor* JLShellPanelFillColor(const jl::shell::EffectiveLook& look) {
     // controlBackgroundColor is itself dynamic; it resolves under the current
     // drawing appearance, which is why callers resolve inside
     // performAsCurrentDrawingAppearance.
-    if (look.look == jlshell::Look::Solid) return NSColor.controlBackgroundColor;
+    if (look.look == jl::shell::Look::Solid) return NSColor.controlBackgroundColor;
     static NSColor* glass = [NSColor colorWithName:@"JLShellPanelGlass"
                                    dynamicProvider:^NSColor*(NSAppearance* appearance) {
         return [NSColor.controlBackgroundColor colorWithAlphaComponent:kGlassPanelAlpha];

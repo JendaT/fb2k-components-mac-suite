@@ -3,12 +3,12 @@
 //  foo_jl_shell
 //
 
-#include "ShellPlan.h"
+#include "shell/ShellPlan.h"
 
 #include <algorithm>
 #include <cstddef>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 const std::vector<std::string>& defaultPages() {
     static const std::vector<std::string> pages{"simplaylist", "albumart_ext"};
@@ -328,4 +328,4 @@ std::string describeChanges(unsigned changes) {
     return out.empty() ? "none" : out;
 }
 
-}  // namespace jlshell
+JL_COMPONENT_END

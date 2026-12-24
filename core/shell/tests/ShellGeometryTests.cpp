@@ -2,13 +2,13 @@
 //  ShellGeometryTests.cpp
 //  foo_jl_shell
 //
-//  Standalone unit tests for Core/ShellGeometry: band and slot sizes, what
+//  Standalone unit tests for core/shell/ShellGeometry: band and slot sizes, what
 //  fits in them, the top-offset rule and side widths. The worked example is
 //  the design's (window 1440 x 900, full-bleed titlebar inset 38).
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
-#include "../src/Core/ShellGeometry.h"
+#include "shell/ShellGeometry.h"
 
 #include <cstdio>
 
@@ -24,7 +24,7 @@ static int g_failures = 0;
         }                                                                        \
     } while (0)
 
-using namespace jlshell;
+using namespace jl::shell;
 
 static bool isFrame(const std::optional<SlotFrame>& f, double x, double y, double w, double h) {
     return f && *f == SlotFrame{x, y, w, h};

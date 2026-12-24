@@ -3,10 +3,10 @@
 //  foo_jl_shell
 //
 
-#include "ShellLayoutParams.h"
-#include "ShellSettings.h"
+#include "shell/ShellLayoutParams.h"
+#include "shell/ShellSettings.h"
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 namespace {
 
@@ -93,4 +93,4 @@ bool hasRegionKeys(const LayoutParams& params) {
            params.pages || params.titles || params.sidebarDrawer || params.inspectorDrawer;
 }
 
-}  // namespace jlshell
+JL_COMPONENT_END

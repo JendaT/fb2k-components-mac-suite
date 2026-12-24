@@ -3,13 +3,13 @@
 //  foo_jl_shell
 //
 
-#include "ShellPages.h"
+#include "shell/ShellPages.h"
 
-#include "ShellSettings.h"
+#include "shell/ShellSettings.h"
 
 #include <initializer_list>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 namespace {
 
@@ -126,4 +126,4 @@ bool deferredChangeHolds(const std::optional<GuidBytes>& before, const std::opti
     return before != now;
 }
 
-}  // namespace jlshell
+JL_COMPONENT_END

@@ -4,7 +4,7 @@
 //
 //  The visualisation pane's contents (P11-10): one rounded panel per
 //  visualisation, side by side, kPaneItemGap apart, placed by frame from
-//  jlshell::paneItemFrames (Core/ShellGeometry.h): Spectrum takes what
+//  jl::shell::paneItemFrames (core/shell/ShellGeometry.h): Spectrum takes what
 //  Vectorscope's square leaves. Each panel hosts its element with
 //  jl_slot=pane. The view itself is transparent; right-clicking the gaps
 //  shows the shell menu.
@@ -25,7 +25,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/ShellLook.h"
+#include "shell/ShellLook.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -34,7 +34,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// whose panels are parked rather than torn down when they leave the pane.
 - (instancetype)initWithElements:(NSArray<NSString*>*)elements
                             keep:(NSArray<NSString*>*)keep
-                            look:(const jlshell::EffectiveLook&)look;
+                            look:(const jl::shell::EffectiveLook&)look;
 @property (nonatomic, readonly, copy) NSArray<NSString*>* elements;
 @property (nonatomic, readonly, copy) NSArray<NSString*>* keep;
 /// Another list reuses the panels of the elements that stay or come back
@@ -43,7 +43,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// ones included).
 - (void)setElements:(NSArray<NSString*>*)elements keep:(NSArray<NSString*>*)keep;
 /// Applied to every panel, and kept for panels added later.
-@property (nonatomic) jlshell::EffectiveLook look;
+@property (nonatomic) jl::shell::EffectiveLook look;
 /// The first visualiser's own view (its panel when it couldn't be hosted),
 /// for the first-build check; nil before the view loads or with no element.
 @property (nonatomic, readonly, nullable) NSView* firstVisualiserView;

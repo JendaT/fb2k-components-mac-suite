@@ -8,7 +8,7 @@
 #import "JLShellHost.h"
 #import "JLShellWindowChrome.h"
 
-#include "../Core/ShellGeometry.h"
+#include "shell/ShellGeometry.h"
 
 /// Posted on the main thread when core playback DSP settings change (a
 /// preset chosen here or elsewhere); open buttons update their menu.
@@ -52,7 +52,7 @@ FB2K_SERVICE_FACTORY(jl_shell_dsp_config_callback);
 }
 
 - (instancetype)init {
-    if ((self = [super initWithFrame:NSMakeRect(0, 0, jlshell::kCompactButtonWidth, jlshell::kCompactButtonHeight)])) {
+    if ((self = [super initWithFrame:NSMakeRect(0, 0, jl::shell::kCompactButtonWidth, jl::shell::kCompactButtonHeight)])) {
         self.bordered = NO;
         [self setButtonType:NSButtonTypeMomentaryChange];
         self.title = @"";
@@ -67,12 +67,12 @@ FB2K_SERVICE_FACTORY(jl_shell_dsp_config_callback);
         _menu.delegate = self;
 
         self.translatesAutoresizingMaskIntoConstraints = NO;
-        _height = [self.heightAnchor constraintEqualToConstant:jlshell::kCompactButtonHeight];
+        _height = [self.heightAnchor constraintEqualToConstant:jl::shell::kCompactButtonHeight];
         [NSLayoutConstraint activateConstraints:@[
-            [self.widthAnchor constraintEqualToConstant:jlshell::kCompactButtonWidth],
+            [self.widthAnchor constraintEqualToConstant:jl::shell::kCompactButtonWidth],
             _height,
         ]];
-        _buttonHeight = jlshell::kCompactButtonHeight;
+        _buttonHeight = jl::shell::kCompactButtonHeight;
 
         [self registerCallbacks];
     }

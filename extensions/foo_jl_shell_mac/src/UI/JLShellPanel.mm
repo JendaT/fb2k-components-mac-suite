@@ -13,7 +13,7 @@
 
 #import <QuartzCore/QuartzCore.h>
 
-#include "../Core/ShellGeometry.h"
+#include "shell/ShellGeometry.h"
 
 #include <cmath>
 #include <vector>
@@ -45,11 +45,11 @@
     _tint.needsDisplay = YES;
 }
 
-- (instancetype)initWithFrame:(NSRect)frameRect look:(jlshell::Look)look {
+- (instancetype)initWithFrame:(NSRect)frameRect look:(jl::shell::Look)look {
     if ((self = [super initWithFrame:frameRect])) {
         _look = look;
         self.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        if (look == jlshell::Look::Glass) {
+        if (look == jl::shell::Look::Glass) {
             NSVisualEffectView* blur = [[NSVisualEffectView alloc] initWithFrame:self.bounds];
             blur.material = NSVisualEffectMaterialUnderWindowBackground;
             blur.blendingMode = NSVisualEffectBlendingModeBehindWindow;
@@ -68,7 +68,7 @@
 }
 
 - (BOOL)wantsUpdateLayer {
-    return _look == jlshell::Look::Solid;
+    return _look == jl::shell::Look::Solid;
 }
 
 - (void)updateLayer {
@@ -120,16 +120,16 @@ static const CGFloat kContinuousCurve[3][3][2] = {
     {{0, 0.868407}, {0, 1.088490}, {0, kContinuousExtent}},
 };
 
-/// `outline` (Core/ShellGeometry.h, y down) as a path in a layer `height`
+/// `outline` (core/shell/ShellGeometry.h, y down) as a path in a layer `height`
 /// tall, y up unless `flipped`. Each corner is a circular arc of its radius,
 /// or continuous for the panel's own corners where the edges have room for
 /// that curve's longer run (they always do on a panel of any real size).
-static CGPathRef JLShellCreateOutlinePath(const std::vector<jlshell::OutlineVertex>& outline, CGFloat height, BOOL flipped) {
+static CGPathRef JLShellCreateOutlinePath(const std::vector<jl::shell::OutlineVertex>& outline, CGFloat height, BOOL flipped) {
     CGMutablePathRef path = CGPathCreateMutable();
     const size_t count = outline.size();
     if (count < 3) return path;
     const auto point = [&](CGFloat x, CGFloat y) { return CGPointMake(x, flipped ? y : height - y); };
-    const auto length = [](const jlshell::OutlineVertex& a, const jlshell::OutlineVertex& b) {
+    const auto length = [](const jl::shell::OutlineVertex& a, const jl::shell::OutlineVertex& b) {
         return (CGFloat)(std::abs(b.x - a.x) + std::abs(b.y - a.y));
     };
     // How far each corner reaches along its edges.
@@ -150,16 +150,16 @@ static CGPathRef JLShellCreateOutlinePath(const std::vector<jlshell::OutlineVert
     }
 
     // From where the last corner ends on the closing edge, corner by corner.
-    const jlshell::OutlineVertex& last = outline[count - 1];
-    const jlshell::OutlineVertex& first = outline[0];
+    const jl::shell::OutlineVertex& last = outline[count - 1];
+    const jl::shell::OutlineVertex& first = outline[0];
     const CGFloat towardX = (CGFloat)((first.x > last.x) - (first.x < last.x));
     const CGFloat towardY = (CGFloat)((first.y > last.y) - (first.y < last.y));
     const CGPoint start = point((CGFloat)last.x + reach[count - 1] * towardX, (CGFloat)last.y + reach[count - 1] * towardY);
     CGPathMoveToPoint(path, NULL, start.x, start.y);
     for (size_t i = 0; i < count; ++i) {
-        const jlshell::OutlineVertex& before = outline[(i + count - 1) % count];
-        const jlshell::OutlineVertex& vertex = outline[i];
-        const jlshell::OutlineVertex& after = outline[(i + 1) % count];
+        const jl::shell::OutlineVertex& before = outline[(i + count - 1) % count];
+        const jl::shell::OutlineVertex& vertex = outline[i];
+        const jl::shell::OutlineVertex& after = outline[(i + 1) % count];
         // Unit vectors from the vertex back along the edge it is entered
         // from, and on along the edge it leaves by (y down).
         const CGFloat backX = (CGFloat)((before.x > vertex.x) - (before.x < vertex.x));
@@ -192,8 +192,8 @@ static CGPathRef JLShellCreateOutlinePath(const std::vector<jlshell::OutlineVert
     return path;
 }
 
-static jlshell::Notch JLShellNotchFromSize(NSSize size) {
-    return jlshell::Notch{size.width, size.height};
+static jl::shell::Notch JLShellNotchFromSize(NSSize size) {
+    return jl::shell::Notch{size.width, size.height};
 }
 
 /// A shape layer that never animates a change.
@@ -213,7 +213,7 @@ static CAShapeLayer* JLShellMakeShapeLayer(CGFloat zPosition) {
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
     if ((self = [super initWithFrame:frameRect])) {
-        _look = jlshell::EffectiveLook();
+        _look = jl::shell::EffectiveLook();
         self.wantsLayer = YES;
         self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
         JLShellMakeFlexible(self);
@@ -229,7 +229,7 @@ static CAShapeLayer* JLShellMakeShapeLayer(CGFloat zPosition) {
     return YES;
 }
 
-- (void)setLook:(jlshell::EffectiveLook)look {
+- (void)setLook:(jl::shell::EffectiveLook)look {
     if (_look == look) return;
     _look = look;
     self.needsDisplay = YES;
@@ -260,7 +260,7 @@ static CAShapeLayer* JLShellMakeShapeLayer(CGFloat zPosition) {
     layer.cornerCurve = kCACornerCurveContinuous;
     layer.masksToBounds = YES;  // the hosted slot takes the rounded corners
     const CGFloat scale = self.window.backingScaleFactor > 0 ? self.window.backingScaleFactor : 2;
-    const jlshell::EffectiveLook look = _look;
+    const jl::shell::EffectiveLook look = _look;
     if (![self isNotched]) {
         [_fillLayer removeFromSuperlayer];
         [_hairlineLayer removeFromSuperlayer];
@@ -287,14 +287,14 @@ static CAShapeLayer* JLShellMakeShapeLayer(CGFloat zPosition) {
         [layer addSublayer:_hairlineLayer];
     }
     const NSRect bounds = self.bounds;
-    const std::vector<jlshell::OutlineVertex> outline =
-        jlshell::notchedOutline(NSWidth(bounds), NSHeight(bounds), look.radius, JLShellNotchFromSize(_leadingNotch),
+    const std::vector<jl::shell::OutlineVertex> outline =
+        jl::shell::notchedOutline(NSWidth(bounds), NSHeight(bounds), look.radius, JLShellNotchFromSize(_leadingNotch),
                                 JLShellNotchFromSize(_trailingNotch));
     // One device pixel wide, just inside the outline, like the border.
     const CGFloat hairline = 1.0 / scale;
     CGPathRef fillPath = JLShellCreateOutlinePath(outline, NSHeight(bounds), self.isFlipped);
     CGPathRef hairlinePath =
-        JLShellCreateOutlinePath(jlshell::insetOutline(outline, hairline / 2), NSHeight(bounds), self.isFlipped);
+        JLShellCreateOutlinePath(jl::shell::insetOutline(outline, hairline / 2), NSHeight(bounds), self.isFlipped);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (CAShapeLayer* shape in @[_fillLayer, _hairlineLayer]) {
@@ -327,7 +327,7 @@ static CAShapeLayer* JLShellMakeShapeLayer(CGFloat zPosition) {
 
 @end
 
-void JLShellRestylePanels(NSView* view, const jlshell::EffectiveLook& look) {
+void JLShellRestylePanels(NSView* view, const jl::shell::EffectiveLook& look) {
     if ([view isKindOfClass:[JLShellSlotView class]]) return;
     if ([view isKindOfClass:[JLShellPanelView class]]) {
         JLShellPanelView* panel = (JLShellPanelView*)view;
@@ -346,7 +346,7 @@ void JLShellRestylePanels(NSView* view, const jlshell::EffectiveLook& look) {
     NSSize _trailingNotch;
 }
 
-- (instancetype)initWithLook:(const jlshell::EffectiveLook&)look {
+- (instancetype)initWithLook:(const jl::shell::EffectiveLook&)look {
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _look = look;
     }
@@ -355,7 +355,7 @@ void JLShellRestylePanels(NSView* view, const jlshell::EffectiveLook& look) {
 
 - (instancetype)initWithElementName:(NSString*)elementName
                                slot:(NSString*)slot
-                               look:(const jlshell::EffectiveLook&)look {
+                               look:(const jl::shell::EffectiveLook&)look {
     if ((self = [self initWithLook:look])) {
         _slotController = [[JLShellSlotViewController alloc] initWithElementName:elementName slot:slot];
     }
@@ -380,7 +380,7 @@ void JLShellRestylePanels(NSView* view, const jlshell::EffectiveLook& look) {
     if (_slotController) [self showChild:_slotController];  // instantiates the element
 }
 
-- (void)setLook:(jlshell::EffectiveLook)look {
+- (void)setLook:(jl::shell::EffectiveLook)look {
     _look = look;
     if (self.viewLoaded) ((JLShellPanelView*)self.view).look = look;
     [self updatePageFinish];
@@ -388,7 +388,7 @@ void JLShellRestylePanels(NSView* view, const jlshell::EffectiveLook& look) {
 
 - (void)updatePageFinish {
     if ([_child isKindOfClass:JLShellPagesViewController.class]) {
-        ((JLShellPagesViewController*)_child).glassHeader = _look.look == jlshell::Look::Glass;
+        ((JLShellPagesViewController*)_child).glassHeader = _look.look == jl::shell::Look::Glass;
     }
 }
 

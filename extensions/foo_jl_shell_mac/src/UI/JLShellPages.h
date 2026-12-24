@@ -85,7 +85,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 @property (nonatomic) CGFloat trailingReserve;
 /// Rounds the page area's top-leading and top-trailing corners by these
 /// radii (0: square), so no page shows past the panel's notched outline
-/// (P15 R1, Core/ShellGeometry.h, notchedContentCorners). Kept for when the
+/// (P15 R1, core/shell/ShellGeometry.h, notchedContentCorners). Kept for when the
 /// view loads.
 - (void)setPageCornerRadiusLeading:(CGFloat)leading trailing:(CGFloat)trailing;
 /// A view at the header's trailing edge, kGap in, centred vertically (the

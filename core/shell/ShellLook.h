@@ -24,10 +24,10 @@
 
 #pragma once
 
-#include "ShellGeometry.h"
-#include "ShellSettings.h"
+#include "shell/ShellGeometry.h"
+#include "shell/ShellSettings.h"
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 struct EffectiveLook {
     Look look = Look::Glass;   // what is drawn: Solid under Reduce Transparency
@@ -79,4 +79,4 @@ enum class LookNote { None, ReduceTransparency, NoLiquidGlass, IncreaseContrast 
 LookNote lookNote(bool reduceTransparency, bool hasLiquidGlass);
 LookNote glassNote(Look stored, bool reduceTransparency, bool increaseContrast);
 
-}  // namespace jlshell
+JL_COMPONENT_END

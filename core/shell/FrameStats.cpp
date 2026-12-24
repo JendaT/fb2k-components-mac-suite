@@ -3,12 +3,12 @@
 //  foo_jl_shell
 //
 
-#include "FrameStats.h"
+#include "shell/FrameStats.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 FrameSummary FrameStats::summarize(double expectedIntervalSec, double slowFactor) const {
     FrameSummary s;
@@ -38,4 +38,4 @@ FrameSummary FrameStats::summarize(double expectedIntervalSec, double slowFactor
     return s;
 }
 
-} // namespace jlshell
+JL_COMPONENT_END

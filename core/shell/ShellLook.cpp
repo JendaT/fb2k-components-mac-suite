@@ -3,9 +3,9 @@
 //  foo_jl_shell
 //
 
-#include "ShellLook.h"
+#include "shell/ShellLook.h"
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 EffectiveLook effectiveLook(Look stored, Corners corners, GlassStyle glass, bool reduceTransparency,
                             bool increaseContrast, bool hasLiquidGlass) {
@@ -55,4 +55,4 @@ LookNote glassNote(Look stored, bool reduceTransparency, bool increaseContrast) 
     return increaseContrast ? LookNote::IncreaseContrast : LookNote::None;
 }
 
-}  // namespace jlshell
+JL_COMPONENT_END

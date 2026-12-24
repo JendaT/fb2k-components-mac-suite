@@ -54,15 +54,15 @@
 
 #pragma once
 
-#include "ShellLayoutParams.h"
-#include "ShellSettings.h"
+#include "shell/ShellLayoutParams.h"
+#include "shell/ShellSettings.h"
 
 #include <functional>
 #include <optional>
 #include <string>
 #include <vector>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 /// Defaults under the presets (and for keys the layout line leaves out).
 /// The sidebar's is the first of sidebarElementChoices(); Preferences may
@@ -182,4 +182,4 @@ bool footerKept(const ShellPlan& built, const ShellPlan& target, unsigned change
 /// Comma-separated change names in apply order, "none" for 0.
 std::string describeChanges(unsigned changes);
 
-}  // namespace jlshell
+JL_COMPONENT_END

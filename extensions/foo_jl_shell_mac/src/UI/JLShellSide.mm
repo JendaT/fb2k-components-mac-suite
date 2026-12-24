@@ -16,7 +16,7 @@
 static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
     NSMutableArray<NSString*>* titles = [NSMutableArray array];
     for (NSString* element in tabs) {
-        [titles addObject:@(jlshell::drawerTitle(std::string(element.UTF8String ?: "")))];
+        [titles addObject:@(jl::shell::drawerTitle(std::string(element.UTF8String ?: "")))];
     }
     return titles;
 }
@@ -34,9 +34,9 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
                                 slot:(NSString*)slot
                       drawerElements:(NSArray<NSString*>*)tabs
                            inspector:(BOOL)inspector
-                                look:(const jlshell::EffectiveLook&)look {
-    self = [super initWithOpenKey:inspector ? jlshell::keys::kInspectorDrawerOpen : jlshell::keys::kSidebarDrawerOpen
-                        heightKey:inspector ? jlshell::keys::kInspectorDrawerHeight : jlshell::keys::kSidebarDrawerHeight
+                                look:(const jl::shell::EffectiveLook&)look {
+    self = [super initWithOpenKey:inspector ? jl::shell::keys::kInspectorDrawerOpen : jl::shell::keys::kSidebarDrawerOpen
+                        heightKey:inspector ? jl::shell::keys::kInspectorDrawerHeight : jl::shell::keys::kSidebarDrawerHeight
                           logName:inspector ? @"inspector drawer" : @"sidebar drawer"];
     if (self) {
         _inspector = inspector;
@@ -100,7 +100,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
                                                                                             slot:@"drawer"
                                                                                             lazy:YES
                                                                                      diagnostics:NO];
-    pages.selectionKey = @(_inspector ? jlshell::keys::kInspectorDrawerTab : jlshell::keys::kSidebarDrawerTab);
+    pages.selectionKey = @(_inspector ? jl::shell::keys::kInspectorDrawerTab : jl::shell::keys::kSidebarDrawerTab);
     pages.elementPinning = JLShellSlotPinningOverflow;
     pages.pinsToBounds = YES;  // window mode only (P13c)
     return pages;
@@ -143,7 +143,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
     for (NSString* title in JLShellPageTitles(_drawerElements, JLShellDrawerTabTitles(_drawerElements))) {
         titles.emplace_back(title.UTF8String ?: "");
     }
-    _drawerTitles = @(jlshell::joinedTitles(titles).c_str());
+    _drawerTitles = @(jl::shell::joinedTitles(titles).c_str());
     // A custom drawer may move the queue to the inspector or mix services.
     BOOL library = _drawerElements.count > 0;
     for (NSString* element in _drawerElements) {
@@ -158,7 +158,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
 
 #pragma mark - Look and teardown
 
-- (void)setLook:(jlshell::EffectiveLook)look {
+- (void)setLook:(jl::shell::EffectiveLook)look {
     _look = look;
     _topPanel.look = look;
     _drawerPanel.look = look;

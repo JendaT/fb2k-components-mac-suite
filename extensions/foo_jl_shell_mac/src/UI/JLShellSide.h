@@ -8,7 +8,7 @@
 //  same panel. The fold (split, toggle, sizes, never growing the window) is
 //  JLShellFoldViewController's (UI/JLShellFold.h), under <side>_drawer_open
 //  and <side>_drawer_height; the drawer reuses the pane's metrics
-//  (Core/ShellGeometry.h).
+//  (core/shell/ShellGeometry.h).
 //
 //  - The element's panel gets a 36 pt header with the drawer toggle at its
 //    top right while the drawer has tabs; with none, the element fills the
@@ -31,7 +31,7 @@
 
 #import "JLShellFold.h"
 
-#include "../Core/ShellLook.h"
+#include "shell/ShellLook.h"
 
 @class JLShellPagesViewController;
 @class JLShellPanelViewController;
@@ -47,9 +47,9 @@ NS_ASSUME_NONNULL_BEGIN
                                 slot:(NSString*)slot
                       drawerElements:(NSArray<NSString*>*)tabs
                            inspector:(BOOL)inspector
-                                look:(const jlshell::EffectiveLook&)look;
+                                look:(const jl::shell::EffectiveLook&)look;
 /// Both panels; kept for a side that hasn't loaded yet.
-@property (nonatomic) jlshell::EffectiveLook look;
+@property (nonatomic) jl::shell::EffectiveLook look;
 /// The drawer has tabs, so the toggle is shown.
 @property (nonatomic, readonly) BOOL hasDrawer;
 /// The tab titles joined for a sentence ("Queue and Library"); the toggle's

@@ -13,7 +13,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/ShellLook.h"
+#include "shell/ShellLook.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -25,7 +25,7 @@ BOOL JLShellIncreaseContrast(void);
 
 /// The look to draw for the stored one and its variants on this system
 /// right now (Reduce Transparency, Increase Contrast, Liquid Glass).
-jlshell::EffectiveLook JLShellCurrentLook(jlshell::Look stored, jlshell::Corners corners, jlshell::GlassStyle glass);
+jl::shell::EffectiveLook JLShellCurrentLook(jl::shell::Look stored, jl::shell::Corners corners, jl::shell::GlassStyle glass);
 
 /// Draw a template symbol centered in a square without changing the source image.
 void JLShellDrawSymbol(NSString* name, NSRect box, NSColor* tint);
@@ -39,7 +39,7 @@ NSColor* JLShellCanvasColor(void);
 /// Panel fill: controlBackgroundColor, Album Art Classic's own fill (so its
 /// page is seamless in Solid). Hero draws its own background from the art,
 /// or none without art. At alpha 0.62 for Glass, 0.40 for Clear glass.
-NSColor* JLShellPanelFillColor(const jlshell::EffectiveLook& look);
+NSColor* JLShellPanelFillColor(const jl::shell::EffectiveLook& look);
 
 /// The hairline inside a panel's edge: black 0.07 light, white 0.08 dark;
 /// with Clear glass black 0.10 light, white 0.12 dark; 0.25 under Increase

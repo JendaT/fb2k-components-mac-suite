@@ -14,7 +14,7 @@
 //  the shell (README, versions table) do; an older one drops it at each
 //  hide and waits about 3 s on its next show.
 //
-//  Pane modes (P12-5, Core/ShellPlan.h): the pane shows Spectrum and
+//  Pane modes (P12-5, core/shell/ShellPlan.h): the pane shows Spectrum and
 //  Vectorscope or Spectrogram; in the third mode an overlay (the
 //  Spectrogram, jl_slot=page) covers the pages exactly while the pane is
 //  open, and a click on the page switcher folds the pane and shows the page
@@ -28,14 +28,14 @@
 //  The overlay is kept, hidden, after its mode is left, until the shell
 //  closes; new pages take it out of the window and back (showPages:).
 //
-//  The fold per page (S2, Core/ShellPages.h): in a layout with a Browser
+//  The fold per page (S2, core/shell/ShellPages.h): in a layout with a Browser
 //  page (jl_search) and a pane mode without the overlay, each content page
 //  keeps its own fold under pane_open_pages ("simplaylist=1,jl_search=0"),
 //  written by a toggle on that page; selecting a page opens or folds the
 //  pane as it wants, without writing anything. A page with no fold of its
 //  own uses pane_open, which every toggle still writes; the Browser page
 //  starts folded. A toggle first gives every page of the layout without a
-//  fold the one it showed (Core/ShellPages.h, foldsAfterToggle), so it
+//  fold the one it showed (core/shell/ShellPages.h, foldsAfterToggle), so it
 //  never moves another page. Without a Browser page, or under Spectrogram
 //  over the Playlist, the pane has the one state pane_open, as before.
 //
@@ -44,7 +44,7 @@
 
 #import "JLShellFold.h"
 
-#include "../Core/ShellLook.h"
+#include "shell/ShellLook.h"
 
 @class JLShellPagesViewController;
 @class JLShellPanelViewController;
@@ -56,12 +56,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// elements kept, hidden, when they leave the pane); `overlay`: the plan's
 /// overlay element, nil or empty for none. No pane elements and no overlay
 /// means no pane and no toggle.
-- (instancetype)initWithLook:(const jlshell::EffectiveLook&)look
+- (instancetype)initWithLook:(const jl::shell::EffectiveLook&)look
                 paneElements:(NSArray<NSString*>*)paneElements
                         keep:(NSArray<NSString*>*)keep
                      overlay:(nullable NSString*)overlay;
 /// The content panel and the pane's panels; kept for panels added later.
-@property (nonatomic) jlshell::EffectiveLook look;
+@property (nonatomic) jl::shell::EffectiveLook look;
 /// Shows `pages` in the content panel, replacing the previous pages; the
 /// toggle and the overlay move to the new pages.
 - (void)showPages:(JLShellPagesViewController*)pages;

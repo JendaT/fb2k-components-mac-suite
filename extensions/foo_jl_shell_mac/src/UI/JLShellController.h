@@ -5,13 +5,13 @@
 //  Root of the shell: sidebar | pages | inspector in one NSSplitViewController
 //  with 8 pt gaps for dividers, and fixed-height bands: the bottom bar, and
 //  under "Waveform on top" a waveform band across the top. The shell owns
-//  every size (Core/ShellGeometry.h); hosted components only fill the slot
+//  every size (core/shell/ShellGeometry.h); hosted components only fill the slot
 //  they are given. Side widths are remembered after a divider drag.
 //
 //  Window mode draws a canvas behind everything and each region as a rounded
 //  panel on it (UI/JLShellPanel.h): Glass (a behind-window blur, translucent
 //  panels, Liquid Glass on the bands from macOS 26) or Solid; Reduce
-//  Transparency gives Solid (Core/ShellLook.h).
+//  Transparency gives Solid (core/shell/ShellLook.h).
 //
 //  Window mode's content column holds the pages over a foldable
 //  visualisation pane (UI/JLShellColumn.h): a toggle at the top right of the
@@ -28,7 +28,7 @@
 //  "Waveform on top" the top band gets a strip holding both instead. The
 //  gaps, those headers and the strip drag the window.
 //
-//  What it shows comes from Core/ShellPlan (precedence in ShellPlan.h):
+//  What it shows comes from core/shell/ShellPlan (precedence in ShellPlan.h):
 //  - window mode: the Preferences page (Display > JL Shell) picks the layout
 //    preset, where Playback Controls sits under "Waveform on top" (the bar,
 //    or a footer at the bottom of a column, P13b), the sides, the sidebar's
@@ -41,7 +41,7 @@
 //    the line as 0.2.0 did and, of the Preferences, only the Playlist page's
 //    element (live too).
 //
-//  The Browser page (jl_search, Core/ShellPages.h), in either mode:
+//  The Browser page (jl_search, core/shell/ShellPages.h), in either mode:
 //  SimPlaylist's Cmd+Shift+F request (shared/jl_search_page.h) shows it in
 //  the window it names (S4); while the shell is in a window with one, the
 //  active playlist's changes move between it and the Playlist page (S5,

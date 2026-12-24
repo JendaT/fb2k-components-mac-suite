@@ -24,12 +24,14 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 struct LayoutParams {
     bool tabs = false, meter = false, chromeGiven = false;
@@ -49,4 +51,4 @@ std::vector<std::string> parseNameList(const std::string& list);
 /// inspector=, controls=, seekbar=, sidebar_drawer= or inspector_drawer=.
 bool hasRegionKeys(const LayoutParams& params);
 
-}  // namespace jlshell
+JL_COMPONENT_END

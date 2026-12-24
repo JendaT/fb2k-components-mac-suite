@@ -10,7 +10,7 @@
 #import "JLShellSlot.h"
 #import "JLShellWindowChrome.h"
 
-#include "../Core/ShellGeometry.h"
+#include "shell/ShellGeometry.h"
 #include "../Integration/ShellConfig.h"
 
 #include <sys/resource.h>
@@ -173,7 +173,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     [super viewDidLoad];
     NSView* root = self.view;
 
-    _header = [[JLShellPagesHeaderView alloc] initWithFrame:NSMakeRect(0, 0, 480, jlshell::kHeaderHeight)];
+    _header = [[JLShellPagesHeaderView alloc] initWithFrame:NSMakeRect(0, 0, 480, jl::shell::kHeaderHeight)];
     _header.translatesAutoresizingMaskIntoConstraints = NO;
     _header.dragsWindow = _dragsWindow;
     _header.leadingRoom = _leadingReserve;
@@ -349,7 +349,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 /// and the corner accessory's reserve when there is one; at least the
 /// trailing reserve (a notch).
 - (CGFloat)accessoryInset {
-    return MAX(8 + (_cornerAccessory ? jlshell::kCompactButtonReserve : 0), _trailingReserve);
+    return MAX(8 + (_cornerAccessory ? jl::shell::kCompactButtonReserve : 0), _trailingReserve);
 }
 
 /// Puts the accessory in the header, and the header in or out.
@@ -390,7 +390,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         corner.translatesAutoresizingMaskIntoConstraints = NO;
         [_header addSubview:corner];
         NSMutableArray<NSLayoutConstraint*>* constraints = [NSMutableArray arrayWithArray:@[
-            [corner.trailingAnchor constraintEqualToAnchor:_header.trailingAnchor constant:-jlshell::kGap],
+            [corner.trailingAnchor constraintEqualToAnchor:_header.trailingAnchor constant:-jl::shell::kGap],
             [corner.centerYAnchor constraintEqualToAnchor:_header.centerYAnchor],
         ]];
         if (_switcher) {
@@ -446,7 +446,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     const BOOL shown = _switcher != nil || _trailingAccessory != nil || _cornerAccessory != nil || _forcesHeader;
     [self updateHeaderRoom];
     _header.hidden = !shown;
-    _headerHeight.constant = shown ? jlshell::kHeaderHeight : 0;
+    _headerHeight.constant = shown ? jl::shell::kHeaderHeight : 0;
 }
 
 - (void)setForcesHeader:(BOOL)forcesHeader {

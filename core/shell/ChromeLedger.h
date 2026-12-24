@@ -20,14 +20,14 @@
 
 #pragma once
 
-#include "ShellSettings.h"
+#include "shell/ShellSettings.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <vector>
 
-namespace jlshell {
+JL_COMPONENT_BEGIN(shell)
 
 class ChromeLedger {
 public:
@@ -94,4 +94,4 @@ private:
     bool m_yielded = false;
 };
 
-}  // namespace jlshell
+JL_COMPONENT_END

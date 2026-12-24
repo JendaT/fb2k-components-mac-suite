@@ -10,7 +10,7 @@
 #import "JLShellMenu.h"
 #import "JLShellTransport.h"
 
-#include "../Core/ShellGeometry.h"
+#include "shell/ShellGeometry.h"
 #include "../Integration/ShellConfig.h"
 
 #include <cmath>
@@ -140,8 +140,8 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     (void)_split.view;
 
     NSSplitViewItem* topItem = [NSSplitViewItem splitViewItemWithViewController:[self topController]];
-    topItem.minimumThickness = jlshell::kPagesMinHeight;
-    topItem.holdingPriority = jlshell::kPagesHolding;
+    topItem.minimumThickness = jl::shell::kPagesMinHeight;
+    topItem.holdingPriority = jl::shell::kPagesHolding;
     [_split addSplitViewItem:topItem];
     _topItem = topItem;
 
@@ -250,8 +250,8 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     // no drawer tab (lazy pages wait for foldWillOpen).
     _bottom = bottom;
     NSSplitViewItem* item = [NSSplitViewItem splitViewItemWithViewController:bottom];
-    item.minimumThickness = jlshell::kPaneMinHeight;
-    item.holdingPriority = jlshell::kPaneHolding;
+    item.minimumThickness = jl::shell::kPaneMinHeight;
+    item.holdingPriority = jl::shell::kPaneHolding;
     item.canCollapse = NO;  // a drag never folds it; only the toggle does
     // The top gives way when the bottom unfolds. AppKit drops this
     // preference and grows the window when the height it restores doesn't
@@ -430,10 +430,10 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 /// (openPaneMinimums): the usual ones when they fit, otherwise lowered until
 /// it folds or the window grows enough for them.
 - (void)setOpenMinimumsForHeight:(CGFloat)height column:(CGFloat)column {
-    const jlshell::PaneMinimums minimums = jlshell::openPaneMinimums(height, column);
+    const jl::shell::PaneMinimums minimums = jl::shell::openPaneMinimums(height, column);
     _topItem.minimumThickness = minimums.pages;
     _bottomItem.minimumThickness = minimums.pane;
-    _minimumsLowered = !(minimums == jlshell::PaneMinimums{});
+    _minimumsLowered = !(minimums == jl::shell::PaneMinimums{});
     if (_minimumsLowered) {
         JLShellLog([NSString stringWithFormat:@"%@: a %.0f pt column is short for both minimums; pages %.0f, pane %.0f "
                                               @"while open",
@@ -449,15 +449,15 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     // The split itself still has the height it had when the column was
     // hidden (or before a band or the footer changed), so the column comes
     // from the caller.
-    const CGFloat fold = jlshell::foldHeight(column, footer);
+    const CGFloat fold = jl::shell::foldHeight(column, footer);
     if (!_bottomItem || !_prepared || !_open || _bottomItem.collapsed || fold <= 0) return;
-    [self setOpenMinimumsForHeight:jlshell::paneHeight(jlshell_config::loadInt(_heightKey.c_str(), 0), fold) column:fold];
+    [self setOpenMinimumsForHeight:jl::shell::paneHeight(jlshell_config::loadInt(_heightKey.c_str(), 0), fold) column:fold];
 }
 
 #pragma mark - Footer
 
 - (CGFloat)footerReserve {
-    return _footerBand ? jlshell::kColumnFooterReserve : 0;
+    return _footerBand ? jl::shell::kColumnFooterReserve : 0;
 }
 
 - (void)setFooterBand:(JLShellBandViewController*)band column:(CGFloat)column {
@@ -482,7 +482,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
         _footerBand = band;
         [self addChildViewController:band];
         [band placeInView:root];  // loads it: the controls are hosted now
-        _splitBottom = [splitView.bottomAnchor constraintEqualToAnchor:band.view.topAnchor constant:-jlshell::kGap];
+        _splitBottom = [splitView.bottomAnchor constraintEqualToAnchor:band.view.topAnchor constant:-jl::shell::kGap];
     } else {
         _splitBottom = [splitView.bottomAnchor constraintEqualToAnchor:root.bottomAnchor];
     }
@@ -507,8 +507,8 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     _minimumsRestorePending = NO;
     if (!_minimumsLowered) return;
     _minimumsLowered = NO;
-    _topItem.minimumThickness = jlshell::kPagesMinHeight;
-    _bottomItem.minimumThickness = jlshell::kPaneMinHeight;
+    _topItem.minimumThickness = jl::shell::kPagesMinHeight;
+    _bottomItem.minimumThickness = jl::shell::kPaneMinHeight;
 }
 
 - (void)foldDidEnd:(BOOL)open {
@@ -537,7 +537,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 /// The remembered height, or half the column, fitted to the column.
 - (CGFloat)wantedHeight {
     const CGFloat column = NSHeight(_split.splitView.bounds);
-    return jlshell::paneHeight(jlshell_config::loadInt(_heightKey.c_str(), 0), column);
+    return jl::shell::paneHeight(jlshell_config::loadInt(_heightKey.c_str(), 0), column);
 }
 
 /// The split view's arranged subview that holds the bottom.
@@ -562,7 +562,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 
 - (void)splitDidResize:(NSNotification*)notification {
     if (!_bottomItem || _bottomItem.collapsed || !_prepared) return;
-    if (_minimumsLowered && !_minimumsRestorePending && jlshell::columnHoldsPane(NSHeight(_split.splitView.bounds))) {
+    if (_minimumsLowered && !_minimumsRestorePending && jl::shell::columnHoldsPane(NSHeight(_split.splitView.bounds))) {
         // The window has grown enough for the usual minimums: back to them,
         // one turn later so the split isn't changed from inside its layout.
         _minimumsRestorePending = YES;
@@ -570,7 +570,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
         dispatch_async(dispatch_get_main_queue(), ^{
             JLShellFoldViewController* strongSelf = weakSelf;
             if (!strongSelf || !strongSelf->_minimumsRestorePending) return;
-            if (!jlshell::columnHoldsPane(NSHeight(strongSelf->_split.splitView.bounds))) {
+            if (!jl::shell::columnHoldsPane(NSHeight(strongSelf->_split.splitView.bounds))) {
                 strongSelf->_minimumsRestorePending = NO;  // shorter again meanwhile
                 return;
             }
