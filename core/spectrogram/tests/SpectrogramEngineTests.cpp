@@ -9,6 +9,7 @@
 #include "spectrogram/SpectrogramEngine.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <vector>
 
@@ -245,4 +246,29 @@ TEST(rows) {
                                                            1.0 - (p.row + 0.5) / rows);
         CHECK(std::fabs(hz - 1000.0) < 1000.0 * (rows < 100 ? 0.12 : 0.03));   // peak tracks the tone
     }
+}
+
+// A known defect, recorded as it is: one broken sample makes the levels of
+// every column that hears it NaN. Reassigned mode isn't tried here, since it
+// turns the NaN into a row number, which C++ leaves undefined.
+TEST(brokenAudioReachesTheLevels) {
+    SpectrogramEngine engine;
+    SpectrogramEngine::Settings s;
+    s.mode = SpectrogramEngine::ModeStandard;
+    engine.configure(s);
+    engine.setRows(kRows);
+    std::vector<float> samples = tone(engine.windowLength(), 1000.0, 44100.0, 1.0), column((size_t)kRows);
+    samples[samples.size() / 2] = std::numeric_limits<float>::quiet_NaN();
+    engine.renderColumn(samples.data(), column.data());
+    CHECK(std::all_of(column.begin(), column.end(), [](float v) { return std::isnan(v); }));
+}
+
+// A known defect, recorded as it is: the engine starts its axis at 5 Hz at the
+// least, while the axis functions, and so the labels, take the number as given.
+TEST(lowestFrequencyBelow5Hz) {
+    SpectrogramEngine::Settings low, five;
+    low.minHz = 1.0;
+    five.minHz = 5.0;
+    CHECK(render(low, 1000.0, 0.5) == render(five, 1000.0, 0.5));
+    CHECK_NEAR(SpectrogramEngine::hzForFraction(low.scale, low.minHz, low.maxHz, 0.0), 1.0, 1e-9);
 }

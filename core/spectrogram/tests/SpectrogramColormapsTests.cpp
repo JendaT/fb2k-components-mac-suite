@@ -109,6 +109,9 @@ TEST(badIndex) {
     CHECK_EQ(fallback[100], first[100]);   // negative index falls back to the first map
     buildLut(kMapCount, fallback);
     CHECK_EQ(fallback[200], first[200]);   // index past the end falls back to the first map
+    // A known defect, recorded as it is: that first map is sRGB, but the index counts as a theme ramp's.
+    CHECK(!isDisplayP3Map(0));
+    CHECK(isDisplayP3Map(kMapCount));
 }
 
 // The four custom colors each map gives, as recorded from the system's own conversion to Display P3.
