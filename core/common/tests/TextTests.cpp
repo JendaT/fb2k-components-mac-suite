@@ -83,6 +83,7 @@ TEST(composedCharacters) {
     CHECK_EQ(characters("1\uFE0F\u20E3"), "7 ");
     CHECK_EQ(characters("\u1112\u1161\u11AB\uAC00"), "9 3 ");
     CHECK_EQ(characters("\u0915\u094D\u0937\u0915"), "9 3 ");
+    CHECK_EQ(characters("\uF862abcde"), "7 1 ");
     CHECK_EQ(nextCharacter("", 0), 0);
     CHECK_EQ(nextCharacter("ab", 7), 2);
     CHECK_EQ(previousCharacter("ab", 7), 1);
@@ -138,6 +139,9 @@ TEST(normalizationDefects) {
     CHECK_EQ(normalize("\U00010437\u0308", Form::Composed), "\u04DF");
     CHECK_EQ(normalize("\u1107\u1176", Form::Composed), "\uBE60");
     CHECK_EQ(normalize("\u1100\u1161\u11A7", Form::Composed), "\uAC00");
+    CHECK_EQ(normalize("\u1113\u1161", Form::Composed), "\uD7A4");
+    // Half a surrogate pair in Foundation.
+    CHECK_EQ(normalize("\u1113\u1164\u11AF", Form::Composed), "\uFFFD");
 }
 
 TEST(folding) {
@@ -188,6 +192,24 @@ TEST(findingNumbers) {
     CHECK_EQ(found("Caf\u00E9 1999 \u00E9", "1999"), "6+4");
     CHECK_EQ(found("7 caf\u00E9s", "7 CAFES", FoldCase), "0+8");
     CHECK_EQ(found("7 caf\u00E9s", "7 cafes", FoldDiacritics), "nothing");
+    CHECK_EQ(found("7 caf\u00E9s", "7 cafe", FoldCase), "0+7");
+    CHECK_EQ(found("Caf\u00E9 (90\u2019s Mix)", "90's mix", FoldCase), "7+10");
+    CHECK_EQ(found("Caf\u00E9 (90's Mix)", "90\u2019s Mix", FoldCase), "7+8");
+    CHECK_EQ(found("Caf\u00E9 (90\u2019s Mix)", "90's Mix"), "nothing");
+    CHECK_EQ(found("Caf\u00E9 (7\u201D Mix)", "7\" Mix", FoldCase), "7+8");
+    CHECK_EQ(found("Jos\u00E9 (2011\u00A0Remaster)", "2011 Remaster", FoldCase), "7+14");
+    CHECK_EQ(found("\u00E9 2011\u00ADRemaster", "2011Remaster", FoldCase), "3+14");
+    CHECK_EQ(found("\u00E9 2011\u200BRemaster", "2011Remaster", FoldCase), "3+15");
+    CHECK_EQ(found("\u00E9 1\u2026", "1...", FoldCase), "3+4");
+    CHECK_EQ(found("\u00E9 1\u2026", "1.", FoldCase), "nothing");              // ends inside a character
+    CHECK_EQ(found("\u00E9 1\u00E6 1\u0142 1\u00BA 1\u2122", "1TM", FoldCase), "15+4");
+    CHECK_EQ(found("\u00E9 1\u00E6", "1ae", FoldCase), "3+3");
+    CHECK_EQ(found("\u00E9 1\u0142", "1l", FoldCase), "3+3");
+    CHECK_EQ(found("\u00E9 1\u00BA", "1o", FoldCase), "3+3");
+    CHECK_EQ(found("\u00E9 1\u0439", "1\u0438", FoldCase), "nothing");         // a letter of its own
+    CHECK_EQ(found("\u00E9 1\u0439", "1\u0418\u0306", FoldCase), "3+3");
+    CHECK_EQ(found("\u00E9 90s", "90's", FoldCase), "nothing");
+    CHECK_EQ(found("x\u0903y", "\u0903", FoldCase), "nothing");
 }
 
 TEST(comparing) {
@@ -276,5 +298,22 @@ TEST(sameOnEveryPlatform) {
         for (std::size_t at = 0; at < a.size(); at = nextCharacter(a, at)) random.add(at);
         for (std::size_t at = a.size(); at > 0; at = previousCharacter(a, at)) random.add(at);
     }
-    CHECK_EQ(random.value, 0x16B20D4F8FE9E657);
+    CHECK_EQ(random.value, 0x2CE33C3FCA5FBD8F);
+
+    Digest marksAndNumbers;
+    for (int i = 0; i < 30000; ++i) {
+        TextSamples samples(static_cast<std::uint64_t>(i));
+        const std::u32string s = samples.longClusters();
+        const std::string a = TextSamples::utf8(s), b = TextSamples::utf8(samples.likeClusters(s));
+        for (unsigned flags = 0; flags < 8; ++flags) {
+            marksAndNumbers.add(fold(a, flags));
+            const auto m = text::find(a, b, flags);
+            marksAndNumbers.add(m ? m->at * 1000 + m->length : 999);
+            marksAndNumbers.add(static_cast<std::uint64_t>(compareNumeric(a, b, flags) + 1));
+        }
+        const auto [hay, needle] = TextSamples(static_cast<std::uint64_t>(i)).numbered();
+        const auto m = text::find(TextSamples::utf8(hay), TextSamples::utf8(needle), FoldCase);
+        marksAndNumbers.add(m ? m->at * 1000 + m->length : 999);
+    }
+    CHECK_EQ(marksAndNumbers.value, 0x22631A7064A90EA7);
 }

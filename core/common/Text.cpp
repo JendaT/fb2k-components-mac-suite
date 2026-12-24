@@ -709,14 +709,86 @@ int compareWith(std::string_view first, std::string_view second, unsigned flags,
     return a.at < a.text.size() ? 1 : b.at < b.text.size() ? -1 : 0;
 }
 
+// ---- Searching as ICU's collation does, with only its first level
+
+struct Letter {
+    char32_t value;
+    Index start, end;                            // of the character that it comes from
+};
+
+struct NoText { Char at(Index) const { return {0, 1}; } };
+
+bool isIgnored(char32_t c) {
+    const auto* end = kIgnored.data() + kIgnored.size();
+    const auto* r = std::lower_bound(kIgnored.data(), end, c, [](const CharacterRange& a, char32_t b) { return a.last < b; });
+    return r != end && c >= r->first;
+}
+Characters sameLetters(char32_t c) {
+    if (c >= kSameLettersEnd) return {};
+    const auto* end = kSameLetters.data() + kSameLetters.size();
+    const auto* m = std::lower_bound(kSameLetters.data(), end, c, [](const OddMapping& a, char32_t b) { return a.from < b; });
+    return m != end && m->from == c ? Characters{kSequences + m->at, m->length} : Characters{};
+}
+
+std::vector<Letter> lettersOf(const Utf16& text, Index from) {
+    std::vector<Letter> out;
+    out.reserve(static_cast<std::size_t>(text.size() - from));
+    for (Index i = from; i < text.size();) {
+        Char c = text.at(i);
+        const Index start = i;
+        i += c.length;
+        if (c.value >= ' ' && c.value < 0x7F && text.unit(i) < 0x80) {
+            out.push_back({foldedAscii(c.value), start, i});
+            continue;
+        }
+        if (isIgnored(c.value)) continue;
+        // Some letters are not the same as without their mark, so a mark that follows has to be joined first.
+        if (const Char mark = text.at(i); has(mark.value, NonBase)) {
+            if (const char32_t whole = compose(c.value, mark.value); whole && !sameLetters(whole).empty()) {
+                c.value = whole;
+                i += mark.length;
+            }
+        }
+        char32_t folded[kFoldSize + 4];
+        Characters letters = sameLetters(c.value);
+        if (letters.empty()) {
+            const Folded f = foldCluster(NoText{}, 0, {c.value, 1}, FoldCase | FoldDiacritics | FoldWidth | kEquivalent, folded);
+            if (!f.length) folded[0] = c.value;
+            letters = {folded, static_cast<std::size_t>(std::max(f.length, 1))};
+        }
+        // What a character from kSameLettersEnd on stands for may lie before it.
+        for (const char32_t letter : letters) {
+            const Characters same = c.value >= kSameLettersEnd ? sameLetters(letter) : Characters{};
+            if (same.empty()) out.push_back({letter, start, i});
+            for (const char32_t l : same) out.push_back({l, start, i});
+        }
+    }
+    return out;
+}
+
+std::optional<Range> findLetters(const Utf16& haystack, const Utf16& needle, Index from) {
+    const std::vector<Letter> a = lettersOf(haystack, from), b = lettersOf(needle, 0);
+    if (b.empty()) return std::nullopt;          // Indic signs alone: for these Foundation gives an empty match at 0
+    const auto same = [](const Letter& x, const Letter& y) { return x.value == y.value; };
+    for (auto it = a.begin(); (it = std::search(it, a.end(), b.begin(), b.end(), same)) != a.end(); ++it) {
+        const auto next = it + static_cast<Index>(b.size());
+        if (it != a.begin() && it[-1].start == it->start) continue;
+        Index end = next[-1].end;
+        for (Char m = haystack.at(end); attaches(m.value, NonBase | GraphemeExtend | SpacingMark); m = haystack.at(end)) end += m.length;
+        if (next == a.end() || next->start >= end) return Range{it->start, end};       // else it ends inside a character
+    }
+    return std::nullopt;
+}
+
 class Finder {
 public:
     Finder(std::string_view haystack, std::string_view needle, unsigned flags)
-        : a_(haystack), b_(needle), flags_(flags | kEquivalent), isCollated_(isCollated(b_.text)) {
-        if (isCollated_) flags_ = kEquivalent | (flags & FoldCase ? FoldCase | FoldDiacritics | FoldWidth : 0u);
+        : a_(haystack), b_(needle), flags_(flags | kEquivalent), ignoresCase_(flags & FoldCase), isCollated_(isCollated(b_.text)) {
+        if (isCollated_) flags_ = kEquivalent;
     }
 
     std::optional<Range> find(Index from) {
+        if (isCollated_ && ignoresCase_) return findLetters(a_.text, b_.text, from);
         for (Index start = from; start < a_.text.size(); ++start) {
             // A match can't begin inside a character, but trying there changes what is folded last.
             if (matches(start) && ends(from) && !Utf16::isLow(a_.text.unit(start))) return Range{start, a_.at};
@@ -726,8 +798,8 @@ public:
 
 private:
     // For a needle that begins with a digit or a Devanagari, Bengali or Gujarati letter, characters of no script left
-    // out, Foundation asks ICU's collation. There FoldCase ignores marks and width as well, and the other flags do
-    // nothing. ICU also takes characters for equal that are not here, such as the digits of all scripts.
+    // out, Foundation asks ICU's collation. There FoldCase ignores marks and width as well: see findLetters. The
+    // other flags do nothing. Without FoldCase ICU also takes the digits of all scripts for equal, which is not here.
     static bool isCollated(const Utf16& needle) {
         for (Index i = 0; i < needle.size(); i += needle.at(i).length) {
             const char32_t c = needle.at(i).value;
@@ -739,20 +811,17 @@ private:
         return false;
     }
 
-    // What a side folded last. Foundation goes on inside that cluster when a search starts again in its middle.
+    // What the haystack's side folded last. Foundation goes on inside that cluster when a search starts again in its
+    // middle.
     struct Last { Index at = 0, length = 0, used = 0; };
 
-    static bool resume(Side& s, const Last& last) {
-        const Index index = s.at - last.at + 1;
-        if (last.length <= 0 || s.at < last.at || s.at >= last.at + last.used || index >= last.length) return false;
-        s.index = static_cast<int>(index);
-        s.length = static_cast<int>(last.length);
-        s.c = s.fold[index - 1];
+    bool resume() {
+        const Index index = a_.at - last_.at + 1;
+        if (last_.length <= 0 || a_.at < last_.at || a_.at >= last_.at + last_.used || index >= last_.length) return false;
+        a_.index = static_cast<int>(index);
+        a_.length = static_cast<int>(last_.length);
+        a_.c = a_.fold[index - 1];
         return true;
-    }
-    void foldHere(Side& s, Last& last) {
-        s.foldHere(flags_);
-        last = {s.at, s.length, s.used};
     }
 
     bool matches(Index start) {
@@ -760,7 +829,6 @@ private:
         a_.at = start;
         b_.at = b_.foldAgainAt = 0;
         a_.length = b_.length = 0;
-        lastB_ = {};
         while (b_.at < b_.text.size()) {
             if (a_.length == 0 && a_.at >= a_.text.size()) return onlyMarksLeft();
             a_.read(ignoreCase);
@@ -772,23 +840,19 @@ private:
                 if ((flags_ & FoldDiacritics) && a_.at > start) skipMarks(a_, b_);
                 if (a_.c != b_.c) {
                     if (a_.mayFold()) {
-                        if (resume(a_, lastA_)) a_.foldAgainAt = 0;
+                        if (resume()) a_.foldAgainAt = 0;
                         else {
-                            foldHere(a_, lastA_);
+                            a_.foldHere(flags_);
+                            last_ = {a_.at, a_.length, a_.used};
                             if (a_.length) a_.take();
                         }
                     }
                     if (!a_.length && b_.length) return false;
                     if (!b_.length && (!a_.length || a_.c != b_.c)) {
                         if (!b_.mayFold()) return false;
-                        if (resume(b_, lastB_)) {
-                            b_.foldAgainAt = 0;
-                            if (a_.c != b_.c) return false;
-                        } else {
-                            foldHere(b_, lastB_);
-                            if (!b_.length || a_.c != b_.fold[0]) return false;
-                            b_.index = 1;
-                        }
+                        b_.foldHere(flags_);
+                        if (!b_.length || a_.c != b_.fold[0]) return false;
+                        b_.index = 1;
                     }
                 }
                 if (!passEqual(a_, b_)) return false;
@@ -825,7 +889,7 @@ private:
         if (has(next, GraphemeExtend)) {
             if (!ignoreMarks) return false;
             // The character at the start of the search decides, not the one that has the marks.
-            if (next < 0x10000 && (isCollated_ || a_.text.unit(from) < kBareLetterEnd))
+            if (next < 0x10000 && a_.text.unit(from) < kBareLetterEnd)
                 do ++a_.at; while (a_.at < a_.text.size() && has(a_.text.unit(a_.at), GraphemeExtend));
             return true;
         }
@@ -837,8 +901,8 @@ private:
 
     Side a_, b_;
     unsigned flags_;
-    bool isCollated_;
-    Last lastA_, lastB_;
+    bool ignoresCase_, isCollated_;
+    Last last_;
 };
 
 std::string mapCase(std::string_view s, bool toUpper) {
@@ -1084,7 +1148,8 @@ std::string normalize(std::string_view s, Form form) {
                     whole += tail;
                 }
             }
-            run.push_back(whole);
+            // Past the syllables Foundation gives half a surrogate pair, which is no character.
+            run.push_back(whole < 0xD800 ? whole : kReplacement);
         } else {
             const char32_t joined = joinVowels(c.value, i);
             run.push_back(joined ? joined : c.value);

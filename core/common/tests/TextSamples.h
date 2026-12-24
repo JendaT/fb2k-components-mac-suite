@@ -31,6 +31,61 @@ public:
         return out;
     }
 
+    // Letters with about as many marks as Foundation folds at once, which is 64 characters.
+    std::u32string longClusters() {
+        static constexpr char32_t bases[] = U"aeE\u00E9\u0438\u05D0", marks[] = U"\u0301\u0301\u0323\u0327\u0344\u05B0\u0345";
+        std::u32string out;
+        for (std::uint32_t n = 1 + below(2); n; --n) {
+            out += bases[below(6)];
+            const char32_t usual = marks[below(7)];
+            for (std::uint32_t k = 25 + below(55); k; --k) out += below(8) ? usual : marks[below(7)];
+            if (below(2)) out += U'x';
+        }
+        return out;
+    }
+    // Nearly the same: written in another way, a mark more or less, or cut off.
+    std::u32string likeClusters(std::u32string s) {
+        const std::size_t at = below(static_cast<std::uint32_t>(s.size()));
+        switch (below(6)) {
+        case 0: s.erase(at, 1); break;
+        case 1: s.insert(at, 1, U'\u0301'); break;
+        case 2: s.resize(at + 1); break;
+        case 3: return utf32(text::fold(utf8(s), text::FoldCase));
+        case 4: return utf32(text::normalize(utf8(s), text::Form::Decomposed));
+        default: break;
+        }
+        return s;
+    }
+
+    // A title with digits, and a part of it from a digit on, often typed in another way.
+    struct Numbered { std::u32string hay, needle; };
+    Numbered numbered() {
+        static constexpr char32_t letters[] =
+            U"aeiloxstMR   -.,()/&'\"!#:\u00A0\u2009\u00AD\u200B\u2010\u2011\u2013\u2018\u2019\u201C\u201D\u201E\u2026\u2033\u2122"
+            U"\u00E1\u00E9\u011B\u0161\u00E6\u0153\u00DF\u0142\u0111\u00F8\u00F0\u00FE\u0131\u00AA\u00BA\u00B2\u00BD\u2116\u2163\u246B\u339E"
+            U"\u0438\u0439\u0419\u0451\u03B1\u03AC\u03C2\u0661\u304B\u304C\u30AB\u30AC\u30FC\uFF21\uFF11\u0301\u0306\u0308";
+        static constexpr const char32_t* typed[][2] = {{U"\u2019", U"'"}, {U"\u201D", U"\""}, {U"\u00A0", U" "}, {U"\u2026", U"..."},
+            {U"\u00AD", U""}, {U"\u200B", U""}, {U"\u00E6", U"ae"}, {U"\u0142", U"l"}, {U"\u00BA", U"o"}, {U"\u2122", U"tm"}, {U"\u0439", U"\u0438"}};
+        Numbered r{U"\u00E9", {}};
+        for (std::uint32_t n = 3 + below(12); n; --n) r.hay += below(3) ? letters[below(static_cast<std::uint32_t>(std::size(letters) - 1))] : U'0' + below(10);
+        std::size_t at = 1 + below(static_cast<std::uint32_t>(r.hay.size() - 1));
+        while (at + 1 < r.hay.size() && !(r.hay[at] >= '0' && r.hay[at] <= '9')) ++at;
+        r.needle = r.hay.substr(at, 1 + below(6));
+        std::string u = utf8(r.needle);
+        switch (below(6)) {
+        case 0: u = text::upper(u); break;
+        case 1: u = text::fold(u, 7); break;
+        case 2: u = text::normalize(u, text::Form::Decomposed); break;
+        case 3:
+        case 4:
+            for (const auto& [printed, plain] : typed) u = text::replaceAll(u, utf8(printed), utf8(plain));
+            break;
+        default: break;
+        }
+        r.needle = utf32(u);
+        return r;
+    }
+
     // A part of the text, or a random text; often written in another way.
     std::u32string like(const std::u32string& s) {
         if (s.empty() || below(6) == 0) return text().substr(0, 1 + below(3));

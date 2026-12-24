@@ -30,6 +30,7 @@ struct OddMapping { char32_t from; std::uint16_t at, length; };           // a r
 struct Pair { char16_t mark, base, composed; };
 // Characters that decide how Foundation searches, see Finder::isCollated: digits and three scripts, or those of no script.
 struct SearchRange { char32_t first, last; bool isCollated; };
+struct CharacterRange { char32_t first, last; };
 struct WidePair { char32_t mark, base, composed; };
 
 // Both lookups have two stages: a block number for each run of characters, then the block. Nothing lies between
@@ -46,6 +47,12 @@ extern const std::span<const OddMapping> kOddLower, kOddUpper, kOddFold;       /
 extern const std::span<const Pair> kPairs;                                 // sorted by mark, then base
 extern const std::span<const WidePair> kWidePairs;
 extern const std::span<const SearchRange> kSearchRanges;                   // sorted
+// What ICU's collation compares when Foundation searches with it and ignores case. kIgnored has characters without any
+// weight of their own. kSameLetters has other characters below kSameLettersEnd that stand for something else there
+// than for their folded form, as \u00E6 does for "ae"; or that keep their mark, as \u0439 does.
+constexpr char32_t kSameLettersEnd = 0x3400;
+extern const std::span<const CharacterRange> kIgnored;                     // sorted
+extern const std::span<const OddMapping> kSameLetters;                     // sorted by from
 extern const char16_t kNarrow[0xF0];                                       // for U+FF00 to U+FFEF
 extern const char16_t kWindows1250[0x80];                                  // for the bytes from 0x80
 }

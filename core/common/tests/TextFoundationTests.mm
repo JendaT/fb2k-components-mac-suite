@@ -87,8 +87,8 @@ struct OneText {
     }
 };
 
-// Whether rangeOfString: may hand this needle to ICU, whose rules Text.cpp has only in part: see numbersInTexts and
-// numbersThatDiffer. A letter of another script before the digit rules it out; here only Latin ones are looked for.
+// Whether rangeOfString: may hand this needle to ICU, whose rules Text.cpp has only in part: see numbersThatDiffer.
+// A letter of another script before the digit rules it out; here only Latin ones are looked for.
 bool mayUseICU(const std::u32string& needle) {
     for (const char32_t c : needle) {
         if ((c >= U'A' && c <= U'Z') || (c >= U'a' && c <= U'z') || (c >= 0x100 && c < 0x250)) return false;
@@ -188,6 +188,12 @@ TEST(randomTexts) {
     CHECK(two.splits * 1000 < two.find.seen);
 }
 
+// A hint of Apple's reaches over up to four characters, plain ones too.
+TEST(hintsBeforePlainText) {
+    OneText one;
+    for (char32_t hint = 0xF860; hint < 0xF870; ++hint) one.check({hint, U'a', U'b', U'c', U'd', U'e', U'f'});
+}
+
 TEST(longNumbers) {
     TwoTexts two;
     const std::u32string texts[] = {U"track 7", U"Track 007", U"track 10", U"track 1\u0301", U"18446744073709551615", U"18446744073709551616",
@@ -195,29 +201,81 @@ TEST(longNumbers) {
     for (const auto& a : texts) for (const auto& b : texts) two.check(a, b, 0);
 }
 
-// Titles with numbers in them, which Foundation searches in another way. The letters leave out what is in
-// numbersThatDiffer.
-TEST(numbersInTexts) {
-    const std::u32string letters = U"abcdefgXYZ \u00E1\u00E9\u011B\u0161\u010D\u0159\u017E\u00FD\u00ED\u016F\u00E4\u00F6\u00FC\u00C9\u0160\u017D\u00F1\u00E7 -.,()/&'!#:\u2013\u2019\u201C\u0438\u0416\u03B1";
-    Tally find{"find with numbers"};
-    test::TextSamples samples(7);
-    for (int i = 0; i < 50000; ++i) {
+// Foundation folds a letter with its marks up to 64 characters, and goes on in another way.
+TEST(longClusters) {
+    TwoTexts two;
+    Tally fold{"fold long clusters"};
+    for (int i = 0; i < 30000; ++i) {
         @autoreleasepool {
-            std::u32string hay;
-            const std::size_t length = 3 + samples.below(14);
-            while (hay.size() < length)
-                hay += samples.below(2) ? U'0' + samples.below(10) : letters[samples.below(static_cast<std::uint32_t>(letters.size()))];
-            std::string needle = TextSamples::utf8(hay.substr(samples.below(static_cast<std::uint32_t>(length)), 1 + samples.below(5)));
-            if (samples.below(3) == 0) needle = text::upper(needle);
-            if (samples.below(3) == 0) needle = text::fold(needle, text::FoldDiacritics);
-            const std::string h = TextSamples::utf8(hay);
-            for (const unsigned flags : {0u, 1u, 2u, 3u}) {
-                const NSRange r = [@(h.c_str()) rangeOfString:@(needle.c_str()) options:options(flags)];
-                const auto m = text::find(h, needle, flags);
-                const std::size_t at = m ? text::utf16Length(std::string_view(h).substr(0, m->at)) : 0;
-                const std::size_t size = m ? text::utf16Length(std::string_view(h).substr(m->at, m->length)) : 0;
-                find((r.location != NSNotFound) == m.has_value() && (!m || (at == r.location && size == r.length)),
-                     h + " | " + needle + " flags " + std::to_string(flags));
+            TextSamples samples(static_cast<std::uint64_t>(i));
+            const std::u32string s = samples.longClusters();
+            NSString* const ns = foundation(TextSamples::utf16(s));
+            for (unsigned flags = 1; flags < 8; ++flags)
+                fold(text::fold(TextSamples::utf8(s), flags) == utf8Of([ns stringByFoldingWithOptions:options(flags) locale:nil]),
+                     shown(s) + "flags " + std::to_string(flags));
+            two.check(s, samples.likeClusters(s), 0);
+        }
+    }
+}
+
+// Foundation loses marks when U+0344 makes more than 64 characters; Text.cpp keeps them.
+TEST(normalizationKeepsAllMarks) {
+    const std::string s = "q" + text::join(std::vector<std::string>(32, "\u0344"), "");
+    CHECK_EQ(@(s.c_str()).decomposedStringWithCanonicalMapping.length, 63);
+    CHECK_EQ(text::utf16Length(text::normalize(s, text::Form::Decomposed)), 65);
+    CHECK_EQ(text::utf16Length(text::normalize(s, text::Form::Composed)), 65);
+}
+
+TEST(hangulLettersNextToEachOther) {
+    Tally composed{"composed Hangul"};
+    for (char32_t lead = 0x1100; lead <= 0x1114; ++lead) {
+        @autoreleasepool {
+            for (char32_t vowel = 0x1160; vowel <= 0x1177; ++vowel) for (char32_t tail = 0x11A6; tail <= 0x11C4; ++tail) {
+                const std::u32string s = {lead, vowel, tail};
+                const std::string got = text::normalize(TextSamples::utf8(s), text::Form::Composed);
+                composed(text::isValidUtf8(got) && got == utf8Of(foundation(TextSamples::utf16(s)).precomposedStringWithCanonicalMapping), shown(s));
+            }
+        }
+    }
+}
+
+struct Search {
+    Tally tally{"find with numbers"};
+    void check(const std::u32string& hay, const std::u32string& needle, unsigned flags) {
+        const std::string h = TextSamples::utf8(hay), n = TextSamples::utf8(needle);
+        const NSRange r = [foundation(TextSamples::utf16(hay)) rangeOfString:foundation(TextSamples::utf16(needle)) options:options(flags)];
+        const auto m = text::find(h, n, flags);
+        const std::size_t at = m ? text::utf16Length(std::string_view(h).substr(0, m->at)) : 0;
+        const std::size_t size = m ? text::utf16Length(std::string_view(h).substr(m->at, m->length)) : 0;
+        tally((r.location != NSNotFound) == m.has_value() && (!m || (at == r.location && size == r.length)),
+              shown(hay) + "| " + shown(needle) + "flags " + std::to_string(flags));
+    }
+};
+
+// Titles with numbers in them, which Foundation searches in another way.
+TEST(numbersInTexts) {
+    Search search;
+    for (int i = 0; i < 100000; ++i) {
+        @autoreleasepool {
+            const auto [hay, needle] = TextSamples(static_cast<std::uint64_t>(i)).numbered();
+            search.check(hay, needle, text::FoldCase);
+            search.check(hay, needle, text::FoldCase | text::FoldDiacritics);
+        }
+    }
+}
+
+// Every character after a digit against its folded form, and against what it stands for when typed.
+TEST(everyCharacterAfterANumber) {
+    Search search;
+    for (char32_t c = 0x20; c < 0x3400; ++c) {
+        if ((c >= 0x900 && c < 0xB00) || c == 0xE33 || c == 0xEB3 || c == 0x1C88) continue;      // see numbersThatDiffer
+        @autoreleasepool {
+            NSString* const ns = foundation(TextSamples::utf16({c}));
+            for (NSString* other : {ns.decomposedStringWithCompatibilityMapping, ns.uppercaseString, ns.lowercaseString,
+                                    [ns stringByFoldingWithOptions:NSDiacriticInsensitiveSearch locale:nil]}) {
+                const std::u32string typed = TextSamples::utf32(utf8Of(other));
+                search.check(U"\u00E91" + std::u32string{c} + U"2", U"1" + typed + U"2", text::FoldCase);
+                search.check(U"\u00E91" + typed + U"2", U"1" + std::u32string{c} + U"2", text::FoldCase);
             }
         }
     }
@@ -227,11 +285,12 @@ TEST(numbersInTexts) {
 TEST(numbersThatDiffer) {
     struct Case { const char *hay, *needle; unsigned flags; bool foundation, ours; };
     const Case cases[] = {
-        {"x\u00B2 \u010D", "2", text::FoldCase, true, false},            // superscript
-        {"x\u0662\u010D", "2", 0, true, false},                         // Arabic digit
-        {"x1\u0111", "1d", text::FoldCase, true, false},                 // letters with a stroke
-        {"x1\u00F8", "1o", text::FoldCase, true, false},
-        {"x1\u0439", "1\u0438", text::FoldCase, false, true},           // a letter of its own there
+        {"x\u0662\u010D", "2", 0, true, false},                         // Arabic digit, with respect to case
+        {"x1\U0001D400", "1a", text::FoldCase, true, false},            // letters from U+3400 on, here a mathematical one
+        {"x1\u0E33", "1\u0E4D\u0E32", text::FoldCase, false, true},     // Thai vowel and its two parts, also in Lao
+        {"x1\u1C88", "1\uA64A", text::FoldCase, true, false},           // capital of an old Cyrillic letter
+        {"xy", "\u0903", text::FoldCase, true, false},                   // nothing but a sign without weight: 0 with length 0
+        {"x7\uFFC5", "7\u1164", text::FoldCase, false, true},           // Korean letter of half width
     };
     for (const Case& c : cases) {
         CHECK_EQ([@(c.hay) rangeOfString:@(c.needle) options:options(c.flags)].location != NSNotFound, c.foundation);

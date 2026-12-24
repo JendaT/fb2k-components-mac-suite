@@ -100,6 +100,74 @@ bool staysComposed(char32_t c) {
     return [s.precomposedStringWithCanonicalMapping isEqualToString:s];
 }
 
+// What the collation of ICU takes for equal when only its first level counts, which leaves out case, marks and width.
+class Letters {
+public:
+    explicit Letters(void* icu) {
+        const auto open = reinterpret_cast<void* (*)(const char*, int*)>(dlsym(icu, "ucol_open"));
+        const auto setStrength = reinterpret_cast<void (*)(void*, int)>(dlsym(icu, "ucol_setStrength"));
+        key_ = reinterpret_cast<int32_t (*)(void*, const UTF16Char*, int32_t, uint8_t*, int32_t)>(dlsym(icu, "ucol_getSortKey"));
+        if (!open || !setStrength || !key_) fail("ICU's collation is missing", 0);
+        int error = 0;
+        collator_ = open("root@collation=search", &error);
+        if (error > 0) fail("ICU's collation doesn't open", 0);
+        setStrength(collator_, 0);
+        // The first character of each key, if possible one that has no simpler form. That of a radical is
+        // the ideograph.
+        std::set<std::string> settled;
+        for (char32_t c = 1; c < kLimit; ++c) {
+            if (isSurrogate(c) || (c >= 0xE000 && c < 0xF900) || (c >= kGapStart && c < kGapEnd)) continue;
+            const std::string k = key({c});
+            if (k.empty() || settled.contains(k)) continue;
+            const bool isFolded = folded({c}) == Text32{c} && !(c >= 0x2E80 && c < 0x2FE0) && (isKana(c) || compatible(c) == Text32{c});
+            if (isFolded) settled.insert(k);
+            if (isFolded || !first_.contains(k)) first_[k] = c;
+        }
+        for (char32_t a = 'a'; a <= 'z'; ++a) for (char32_t b = 'a'; b <= 'z'; ++b) two_.emplace(key({a, b}), Text32{a, b});
+    }
+    bool isIgnored(char32_t c) const { return key({c}).empty(); }
+    Text32 of(char32_t c) const {
+        const std::string k = key({c});
+        const char32_t first = first_.at(k);
+        if (const auto it = two_.find(k); it != two_.end()) return it->second;
+        if (first < 0x80) return {first};
+        for (char32_t whole : {first, c}) {
+            Text32 parts;
+            for (char32_t part : folded(compatible(whole))) if (!isIgnored(part)) parts += first_.at(key({part}));
+            if (parts.size() > 1 && key(parts) == k) return parts;
+        }
+        return {first};
+    }
+    static Text32 folded(const Text32& s) {
+        return characters([string(s) stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch
+                                                                   | NSWidthInsensitiveSearch locale:nil]);
+    }
+
+private:
+    static NSString* string(const Text32& s) {
+        const auto in = units(s);
+        return [[NSString alloc] initWithCharacters:in.data() length:in.size()];
+    }
+    static Text32 characters(NSString* s) {
+        std::vector<UTF16Char> out(s.length);
+        [s getCharacters:out.data() range:NSMakeRange(0, s.length)];
+        return ::characters(out.data(), CFIndex(out.size()));
+    }
+    static bool isKana(char32_t c) { return c >= 0x3040 && c < 0x3100; }       // the voiced ones have no simpler one
+    static Text32 compatible(char32_t c) { return characters(string({c}).decomposedStringWithCompatibilityMapping); }
+    std::string key(const Text32& s) const {
+        const auto in = units(s);
+        uint8_t out[512];
+        const int32_t n = key_(collator_, in.data(), int32_t(in.size()), out, sizeof out);
+        if (n < 1 || n > int32_t(sizeof out)) fail("a sort key doesn't fit", s[0]);
+        return {reinterpret_cast<char*>(out), size_t(n - 1)};
+    }
+    void* collator_;
+    int32_t (*key_)(void*, const UTF16Char*, int32_t, uint8_t*, int32_t);
+    std::map<std::string, char32_t> first_;
+    std::map<std::string, Text32> two_;
+};
+
 struct Sequences {
     Text32 all;
     size_t add(const Text32& s) {
@@ -275,6 +343,25 @@ int main() {
             }
         }
 
+        const Letters letters(icu);
+        std::vector<CharacterRange> ignored;
+        std::vector<OddMapping> sameLetters;
+        for (char32_t c = 1; c < kLimit; ++c) {
+            if (isSurrogate(c) || (c >= 0xE000 && c < 0xF900) || (c >= kGapStart && c < kGapEnd)) continue;
+            if (letters.isIgnored(c)) {
+                if (!ignored.empty() && ignored.back().last + 1 == c) ignored.back().last = c;
+                else ignored.push_back({c, c});
+                continue;
+            }
+            if (c >= kSameLettersEnd) continue;
+            const Text32 to = letters.of(c), folded = Letters::folded({c});
+            // Text.cpp takes apart what still has a mark after folding.
+            if (to == folded && !std::any_of(folded.begin(), folded.end(), [](char32_t f) { return CFUniCharIsMemberOf(f, DecomposableSet); })) continue;
+            if (c < 0x80) fail("an ASCII character stands for another", c);
+            sameLetters.push_back({c, uint16_t(sequences.add(to)), uint16_t(to.size())});
+        }
+        if (sequences.all.size() > 0xFFFF) fail("the sequences are too long", 0);
+
         std::array<char16_t, 0xF0> narrow;
         for (unsigned i = 0; i < narrow.size(); ++i) {
             UTF32Char c = 0xFF00 + i;
@@ -322,11 +409,17 @@ int main() {
             std::printf("    {0x%X, 0x%X, %s},\n", unsigned(r.first), unsigned(r.last), r.isCollated ? "true" : "false");
         std::printf("};\nconst std::span<const SearchRange> kSearchRanges = kSearchRangesData;\n");
         total += searchRanges.size() * sizeof(SearchRange);
+        std::printf("static const CharacterRange kIgnoredData[] = {\n");
+        for (const auto& r : ignored) std::printf("    {0x%X, 0x%X},\n", unsigned(r.first), unsigned(r.last));
+        std::printf("};\nconst std::span<const CharacterRange> kIgnored = kIgnoredData;\n");
+        total += ignored.size() * sizeof(CharacterRange);
+        printOdd("kSameLetters", sameLetters);
         print("char16_t", 2, "kNarrow", narrow);
         print("char16_t", 2, "kWindows1250", windows1250);
         std::printf("}\nJL_END\n");
-        std::fprintf(stderr, "%zu bytes of tables: entries %zu (%zu blocks), decompositions %zu, sequences %zu, pairs %zu + %zu, search ranges %zu, odd %zu %zu %zu\n",
+        std::fprintf(stderr, "%zu bytes of tables: entries %zu (%zu blocks), decompositions %zu, sequences %zu, pairs %zu + %zu, search ranges %zu, odd %zu %zu %zu, ignored %zu, same letters %zu\n",
                      total, entries.size(), entry.blocks.size() >> kEntryShift, decomposition.blocks.size() >> kDecompositionShift,
-                     sequences.all.size(), pairs.size(), widePairs.size(), searchRanges.size(), oddLower.size(), oddUpper.size(), oddFold.size());
+                     sequences.all.size(), pairs.size(), widePairs.size(), searchRanges.size(), oddLower.size(), oddUpper.size(), oddFold.size(),
+                     ignored.size(), sameLetters.size());
     }
 }
