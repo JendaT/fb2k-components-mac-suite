@@ -3,7 +3,8 @@
 #import <Foundation/Foundation.h>
 #include <string>
 #include <optional>
-#include "TrackInfo.h"
+#include "cloud_streamer/TrackInfo.h"
+#include "CoreNamespace.h"
 
 namespace cloud_streamer {
 

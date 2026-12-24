@@ -1,6 +1,6 @@
 //
 //  TrackInfo.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
 //  Track metadata structure for cloud content
 //
@@ -13,10 +13,8 @@
 #include <vector>
 #include "cloud_streamer/URLUtils.h"
 #include "common/Numbers.h"
-#include "CoreNamespace.h"
 
-namespace cloud_streamer {
-namespace num = jl::num;
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 // Represents a chapter/track within a mix
 struct Chapter {
@@ -204,4 +202,4 @@ namespace FormatStrings {
     }
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

@@ -1,7 +1,8 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
-#include "../Core/TrackInfo.h"
+#include "cloud_streamer/TrackInfo.h"
+#include "../Core/CoreNamespace.h"
 #include <string>
 
 namespace cloud_streamer {

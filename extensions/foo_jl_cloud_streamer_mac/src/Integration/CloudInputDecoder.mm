@@ -6,7 +6,7 @@
 #import "../Core/MetadataCache.h"
 #include "cloud_streamer/YouTubeLink.h"
 #include "../Core/CoreNamespace.h"
-#import "../Core/TrackTagMapper.h"
+#include "cloud_streamer/TrackTagMapper.h"
 #import "../Services/StreamResolver.h"
 #include <algorithm>
 #include <chrono>

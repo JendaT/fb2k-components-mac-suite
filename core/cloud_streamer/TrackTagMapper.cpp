@@ -1,13 +1,12 @@
 //
-//  TrackTagMapper.mm
-//  foo_jl_cloud_streamer_mac
+//  TrackTagMapper.cpp
+//  cloud_streamer
 //
 
-#import "TrackTagMapper.h"
+#include "cloud_streamer/TrackTagMapper.h"
 #include "cloud_streamer/URLUtils.h"
-#include "CoreNamespace.h"
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 std::vector<FileInfoField> TrackTagMapper::map(const TrackInfo& info) {
     using Op = FileInfoField::Op;
@@ -92,4 +91,4 @@ TrackInfo TrackTagMapper::synthesizeFromURL(const std::string& internalURL) {
     return info;
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

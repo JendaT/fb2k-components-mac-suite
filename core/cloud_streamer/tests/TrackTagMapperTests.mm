@@ -8,11 +8,11 @@
 //
 
 #import <Foundation/Foundation.h>
-#import "../src/Core/TrackTagMapper.h"
+#include "cloud_streamer/TrackTagMapper.h"
 
 #include <string>
 
-using namespace cloud_streamer;
+using namespace jl::cloud_streamer;
 
 static int g_failures = 0;
 static int g_checks = 0;

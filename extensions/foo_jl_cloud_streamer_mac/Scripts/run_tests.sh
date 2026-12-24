@@ -25,17 +25,6 @@ FIXTURES="-DJL_FIXTURES=\"$PROJECT_DIR/Tests/fixtures\""
 # For what includes the SDK: the stand-in from Tests/FakeSDK.
 SDK_FLAGS=("$FIXTURES" -I "$PROJECT_DIR/Tests/FakeSDK")
 
-echo "==> Compiling unit tests (CueSheet / TrackInfo)..."
-core_cxx "${CXXFLAGS[@]}" \
-    "$PROJECT_DIR/Tests/CueSheetTests.mm" \
-    -o "$TEST_BUILD_DIR/cue_tests"
-
-echo "==> Compiling unit tests (TrackTagMapper)..."
-core_cxx "${CXXFLAGS[@]}" \
-    "$PROJECT_DIR/Tests/TrackTagMapperTests.mm" \
-    "$PROJECT_DIR/src/Core/TrackTagMapper.mm" \
-    -o "$TEST_BUILD_DIR/tagmapper_tests"
-
 echo "==> Compiling unit tests (YtDlpParser)..."
 core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/YtDlpParserTests.mm" \
@@ -120,8 +109,6 @@ core_cxx "${CXXFLAGS[@]}" "${SDK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/ytdlp_wrapper_tests"
 
 echo "==> Running unit tests..."
-"$TEST_BUILD_DIR/cue_tests"
-"$TEST_BUILD_DIR/tagmapper_tests"
 "$TEST_BUILD_DIR/ytdlp_parser_tests"
 "$TEST_BUILD_DIR/mixcloud_parser_tests"
 "$TEST_BUILD_DIR/search_dispatcher_tests"

@@ -12,7 +12,7 @@
 
 #include "cloud_streamer/CloudErrors.h"
 #include "CoreNamespace.h"
-#include "TrackInfo.h"
+#include "cloud_streamer/TrackInfo.h"
 #include "cloud_streamer/URLUtils.h"
 #include "../../../../shared/jl_source_api.h"
 #include <cstdint>

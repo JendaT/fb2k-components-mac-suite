@@ -8,12 +8,12 @@
 //
 
 #import <Foundation/Foundation.h>
-#import "../src/Core/TrackInfo.h"
+#include "cloud_streamer/TrackInfo.h"
 
 #include <cmath>
 #include <string>
 
-using namespace cloud_streamer;
+using namespace jl::cloud_streamer;
 
 static int g_failures = 0;
 static int g_checks = 0;

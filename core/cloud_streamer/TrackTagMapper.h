@@ -1,6 +1,6 @@
 //
 //  TrackTagMapper.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
 //  Single source of truth for turning TrackInfo into foobar2000 file_info tags.
 //
@@ -9,7 +9,7 @@
 //  file_info. Previously this mapping was duplicated in both get_info paths and
 //  had drifted (the reader omitted UPLOADER/COMMENT/DATE/GENRE/URL). Centralised
 //  here so the two paths cannot diverge, and so the fallback logic is
-//  unit-testable without instantiating the SDK. See Tests/TrackTagMapperTests.mm.
+//  unit-testable without instantiating the SDK. See tests/TrackTagMapperTests.cpp.
 //
 
 #pragma once
@@ -17,9 +17,9 @@
 #include <string>
 #include <vector>
 
-#include "TrackInfo.h"
+#include "cloud_streamer/TrackInfo.h"
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 // A single operation to apply to a foobar2000 file_info. Kept SDK-free so the
 // mapping is testable standalone; the Integration layer translates each op into
@@ -56,4 +56,4 @@ public:
     static TrackInfo synthesizeFromURL(const std::string& internalURL);
 };
 
-} // namespace cloud_streamer
+JL_COMPONENT_END
