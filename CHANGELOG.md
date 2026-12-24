@@ -46,6 +46,7 @@ Unified search, first cut; untested in the app.
 - **Date, genre and BPM links**: A click shows that year, genre or whole-number BPM in the Browser; also in the track menu under Go to.
 - **Genre column**: In List's and Rows' columns, off by default.
 - **Search by genre and BPM**: Type genre:house, bpm:128 or bpm:125-130 in the search field.
+- **Track radio**: "TIDAL Track Radio" in a TIDAL track's menu shows similar tracks in the Browser.
 
 #### Changed
 - **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.

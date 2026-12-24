@@ -1267,6 +1267,14 @@
     return [self goToTagsForTrack:track];
 }
 
+- (NSArray<SimPlaylistSourceItem *> *)contextMenuSourceItemsForTrack:(const metadb_handle_ptr &)track {
+    return [self sourceItemsForTrack:track];
+}
+
+- (void)contextMenuGoToSource:(SimPlaylistSourceItem *)item fromTrack:(const metadb_handle_ptr &)track {
+    [self goToSource:item fromTrack:track];
+}
+
 - (void)contextMenuGoTo:(BrowserLinks::LinkKind)kind value:(NSString *)value fromTrack:(const metadb_handle_ptr &)track {
     [self goTo:kind value:value fromTrack:track];
 }

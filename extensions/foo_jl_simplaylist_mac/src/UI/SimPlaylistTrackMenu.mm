@@ -21,6 +21,24 @@
 
 @end
 
+@implementation SimPlaylistSourceItem
+
+- (instancetype)initWithTitle:(NSString *)title
+                     provider:(NSString *)provider
+                     relation:(SourceRelations::Relation)relation
+                      enabled:(BOOL)enabled {
+    self = [super init];
+    if (self) {
+        _title = [title copy];
+        _provider = [provider copy];
+        _relation = relation;
+        _enabled = enabled;
+    }
+    return self;
+}
+
+@end
+
 @implementation SimPlaylistTrackMenu
 
 + (NSMenu *)menuWithSource:(id<SimPlaylistTrackMenuSource>)source
@@ -29,7 +47,7 @@
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
     [menu setAutoenablesItems:NO];
 
-    [self appendGoToSectionToMenu:menu source:source];
+    [self appendGoToSectionToMenu:menu source:source selectedCount:selectedCount];
 
     [self appendBrowsingSectionToMenu:menu source:source];
 
@@ -45,8 +63,11 @@
 }
 
 // S43, K6: the clicked track's album and artist, each left out with no title, its year, BPM and genres in one submenu (S48),
-// so that they take one line however many there are, and a separator after whichever there is.
-+ (void)appendGoToSectionToMenu:(NSMenu *)menu source:(id<SimPlaylistTrackMenuSource>)source {
+// so that they take one line however many there are, its source's radio (S50) when the menu is for that track alone, and a
+// separator after whichever there is.
++ (void)appendGoToSectionToMenu:(NSMenu *)menu
+                         source:(id<SimPlaylistTrackMenuSource>)source
+                  selectedCount:(NSUInteger)selectedCount {
     NSString *album = [source trackMenuGoToAlbumTitle];
     NSString *artist = [source trackMenuGoToArtistTitle];
     if (album) {
@@ -65,7 +86,26 @@
         item.submenu = [self goToMenuWithTags:tags source:source];
         [menu addItem:item];
     }
-    if (album || artist || tags.count > 0) [menu addItem:[NSMenuItem separatorItem]];
+    if (selectedCount == 1) {
+        [self appendSourceItemsOf:SourceRelations::Relation::Radio from:[source trackMenuSourceItems] toMenu:menu source:source];
+    }
+    if (menu.numberOfItems > 0) [menu addItem:[NSMenuItem separatorItem]];  // this section is the menu's first
+}
+
++ (void)appendSourceItemsOf:(SourceRelations::Relation)relation
+                       from:(NSArray<SimPlaylistSourceItem *> *)items
+                     toMenu:(NSMenu *)menu
+                     source:(id<SimPlaylistTrackMenuSource>)source {
+    for (SimPlaylistSourceItem *offered in items) {
+        if (offered.relation != relation) continue;
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:offered.title
+                                                      action:@selector(goToSourceClicked:)
+                                               keyEquivalent:@""];
+        item.target = source;
+        item.representedObject = offered;
+        item.enabled = offered.enabled;
+        [menu addItem:item];
+    }
 }
 
 // The year and the BPM, a separator, the genres.

@@ -5,7 +5,8 @@
 //  The track context menu's own items and their order, around the host's commands, which UI/SimPlaylistContextMenu.mm
 //  appends from the SDK where they go:
 //  - where links are live (unified-search design S43, K6), Go to Album "X" and Go to Artist "Y" of the clicked track, and
-//    Go to with a submenu of its year, BPM and genres (S48), the ones it has, and a separator first;
+//    Go to with a submenu of its year, BPM and genres (S48), the ones it has, its source's radio for a single track of a
+//    source that has one (S50), and a separator first;
 //  - with Browsing on, outside the Browser, Show in Browser and a separator (p7-design W16, K14);
 //  - Reload Info, Remove but for the Browser's panel with Browsing on (S43, K1), a disabled row for each reload still
 //    running, a separator;
@@ -48,6 +49,18 @@ inline constexpr NSInteger kSortSelectionOnlyFlag = 1 << 16;
 @property (nonatomic, readonly) NSString *value;  // the genre as the tag has it; "" for the others
 @end
 
+// An item that goes to the clicked track's own source (S50), its representedObject: which provider, and what of the track.
+@interface SimPlaylistSourceItem : NSObject
+- (instancetype)initWithTitle:(NSString *)title
+                     provider:(NSString *)provider
+                     relation:(SourceRelations::Relation)relation
+                      enabled:(BOOL)enabled;
+@property (nonatomic, readonly) NSString *title;
+@property (nonatomic, readonly) NSString *provider;  // its GUID text
+@property (nonatomic, readonly) SourceRelations::Relation relation;
+@property (nonatomic, readonly) BOOL enabled;
+@end
+
 // What the menu is built from, and where its items' actions go.
 @protocol SimPlaylistTrackMenuSource <NSObject>
 // Each read once a build, in this order.
@@ -57,6 +70,8 @@ inline constexpr NSInteger kSortSelectionOnlyFlag = 1 << 16;
 - (nullable NSString *)trackMenuGoToArtistTitle;
 // The Go to submenu's, in its order: the year and the BPM, then the genres. Empty leaves the item out, as the two above are.
 - (NSArray<SimPlaylistGoToTag *> *)trackMenuGoToTags;
+// What the clicked track's own source has for it (S50); empty for a library file, and where the above are.
+- (NSArray<SimPlaylistSourceItem *> *)trackMenuSourceItems;
 // Show in Browser applies in this panel (PlaylistCommands' -mayShowInBrowser): NO with Browsing off.
 - (BOOL)trackMenuShowsShowInBrowser;
 // Remove is in the menu: NO in a panel showing the router's Browser with Browsing on, where nothing is removed.
@@ -74,6 +89,7 @@ inline constexpr NSInteger kSortSelectionOnlyFlag = 1 << 16;
 - (void)goToAlbumClicked:(NSMenuItem *)sender;
 - (void)goToArtistClicked:(NSMenuItem *)sender;
 - (void)goToTagClicked:(NSMenuItem *)sender;  // its representedObject says which
+- (void)goToSourceClicked:(NSMenuItem *)sender;  // likewise
 - (void)showInBrowserClicked:(NSMenuItem *)sender;
 - (void)reloadInfoClicked:(NSMenuItem *)sender;
 - (void)removeSelectedTracksClicked:(NSMenuItem *)sender;
