@@ -4,11 +4,12 @@ JL_BEGIN
 class Database {                                                   // one connection, one thread at a time
 public:
     enum class Mode { ReadWriteCreate, ReadWrite, ReadOnly };
+    // NotFound: no such file, only from ReadWrite and ReadOnly. ReadWriteCreate gives Failed, for a missing folder too.
     static Result<std::unique_ptr<Database>> open(const std::string& path, Mode mode);
     virtual ~Database() = default;
     // Parameters count from 1, columns from 0. A statement may outlive its database, which then closes with it.
     class Statement { public: virtual ~Statement() = default;
-        // Copies the value. A failure shows in the next step().
+        // Copies the value. After a step() it needs reset() first. A failure shows in every step() until reset().
         virtual void bind(int index, std::int64_t v) = 0; virtual void bind(int index, double v) = 0; virtual void bind(int index, std::string_view v) = 0; virtual void bind(int index, ByteView v) = 0; virtual void bindNull(int index) = 0;
         virtual Result<bool> step() = 0;                           // true: a row. After false or an error it gives the same again until reset()
         virtual void reset() = 0;                                  // clears the parameters too

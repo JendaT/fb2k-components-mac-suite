@@ -5,7 +5,7 @@
 JL_BEGIN
 namespace {
 
-ErrorKind kindOf(sqlite3* db, int code) {
+ErrorKind kindOf(int code) {
     switch (code & 0xff) {
         case SQLITE_BUSY:
         case SQLITE_LOCKED: return ErrorKind::Timeout;
@@ -17,20 +17,28 @@ ErrorKind kindOf(sqlite3* db, int code) {
         case SQLITE_FULL: return ErrorKind::NoSpace;
         case SQLITE_TOOBIG: return ErrorKind::TooLarge;
         case SQLITE_INTERRUPT: return ErrorKind::Cancelled;
-        case SQLITE_CANTOPEN: {
-            // ENOENT and ERROR_FILE_NOT_FOUND are both 2; 3 is ERROR_PATH_NOT_FOUND, and no failed open on the Mac.
-            const int system = sqlite3_system_errno(db);
-            return system == 2 || system == 3 ? ErrorKind::NotFound : ErrorKind::Failed;
-        }
         default: return ErrorKind::Failed;
     }
 }
 
+// Only for a database that has to exist. Where SQLite may create one, it ends with a read-only attempt, which finds
+// no file whatever the real cause was.
+bool isMissing(sqlite3* db, const std::string& path) {
+    if (!db || (sqlite3_errcode(db) & 0xff) != SQLITE_CANTOPEN || sqlite3_extended_errcode(db) == SQLITE_CANTOPEN_ISDIR) return false;
+    // ENOENT and ERROR_FILE_NOT_FOUND are both 2; 3 is ERROR_PATH_NOT_FOUND.
+    const int system = sqlite3_system_errno(db);
+    if (system != 2 && system != 3) return false;
+    // The Mac opens a folder for reading, so the refusal comes later, with a system error left from something else.
+    sqlite3_vfs* vfs = sqlite3_vfs_find(nullptr);
+    int exists = 0;
+    return vfs && vfs->xAccess(vfs, path.c_str(), SQLITE_ACCESS_EXISTS, &exists) == SQLITE_OK && !exists;
+}
+
 Error lastError(sqlite3* db, int code) {
     if (!db) return {ErrorKind::Failed, code, sqlite3_errstr(code)};
-    // Misuse, for one, isn't recorded in the connection, which then still has an older error.
-    if (((sqlite3_errcode(db) ^ code) & 0xff) != 0) return {kindOf(db, code), code, sqlite3_errstr(code)};
-    return {kindOf(db, code), sqlite3_extended_errcode(db), sqlite3_errmsg(db)};
+    // SQLite doesn't promise to record misuse in the connection, which may then still have an older error.
+    if (((sqlite3_errcode(db) ^ code) & 0xff) != 0) return {kindOf(code), code, sqlite3_errstr(code)};
+    return {kindOf(code), sqlite3_extended_errcode(db), sqlite3_errmsg(db)};
 }
 
 class SqliteStatement final : public Database::Statement {
@@ -53,9 +61,10 @@ public:
     void bindNull(int index) override { bound(sqlite3_bind_null(statement_, index)); }
 
     Result<bool> step() override {
+        // First, because after the end every bind is refused until reset(), and repeating "done" would hide that.
+        if (bindError_) return *bindError_;
         // SQLite itself would run the statement again or refuse, depending on how it was built.
         if (ended_) return *ended_;
-        if (bindError_) return *(ended_ = Result<bool>(*bindError_));
         const int code = sqlite3_step(statement_);
         if (code == SQLITE_ROW) return true;
         if (code == SQLITE_DONE) return *(ended_ = Result<bool>(false));
@@ -138,6 +147,7 @@ Result<std::unique_ptr<Database>> Database::open(const std::string& path, Mode m
     const int code = sqlite3_open_v2(path.c_str(), &db, flags, nullptr);
     if (code != SQLITE_OK) {
         Error error = lastError(db, code);
+        if (mode != Mode::ReadWriteCreate && isMissing(db, path)) error.kind = ErrorKind::NotFound;
         sqlite3_close_v2(db);
         return error;
     }

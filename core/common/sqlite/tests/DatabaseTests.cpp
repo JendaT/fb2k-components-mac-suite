@@ -153,6 +153,8 @@ TEST(failedBindShowsInStep) {
     insert->bind(1, std::int64_t{1});
     CHECK(isDone(insert->step()));
     insert->bind(1, std::int64_t{2});                              // without reset
+    CHECK(!insert->step());
+    CHECK(!insert->step());
     insert->reset();
     insert->bind(1, std::int64_t{3});
     CHECK(isDone(insert->step()));
@@ -244,7 +246,8 @@ TEST(modes) {
         CHECK_EQ(missing.error().kind, ErrorKind::NotFound);
         CHECK(!missing.error().message.empty());
     }
-    CHECK_EQ(Database::open(file.path + "-folder/x.db", Mode::ReadWriteCreate).error().kind, ErrorKind::NotFound);
+    CHECK_EQ(Database::open(file.path + "-folder/x.db", Mode::ReadOnly).error().kind, ErrorKind::NotFound);
+    CHECK_EQ(Database::open(file.path + "-folder/x.db", Mode::ReadWriteCreate).error().kind, ErrorKind::Failed);
     CHECK(opened(file.path)->execute("CREATE TABLE t(a); INSERT INTO t VALUES(7)"));
     CHECK(opened(file.path, Mode::ReadWrite)->execute("INSERT INTO t VALUES(8)"));
 
@@ -253,6 +256,38 @@ TEST(modes) {
     const Status refused = db->execute("INSERT INTO t VALUES(9)");
     CHECK(!refused);
     CHECK_EQ(refused.error().kind, ErrorKind::Denied);
+}
+
+TEST(folderIsNotMissing) {
+    for (Mode mode : {Mode::ReadOnly, Mode::ReadWrite, Mode::ReadWriteCreate}) {
+        const auto folder = Database::open(JL_FIXTURES, mode);
+        CHECK(!folder);
+        CHECK(!folder && folder.error().kind == ErrorKind::Failed);
+    }
+}
+
+// The database is there; what is missing is another file.
+TEST(onlyOpenGivesNotFound) {
+    const TemporaryPath file;
+    const Status attached = opened(":memory:")->execute("ATTACH '" + file.path + "-folder/x.db' AS other");
+    CHECK(!attached);
+    CHECK(!attached && attached.error().kind == ErrorKind::Failed);
+}
+
+TEST(fullDatabaseIsNoSpace) {
+    const auto db = opened(":memory:");
+    CHECK(db->execute("CREATE TABLE t(a); PRAGMA max_page_count=10"));
+    const Status full = db->execute("INSERT INTO t VALUES(zeroblob(1000000))");
+    CHECK(!full);
+    CHECK(!full && full.error().kind == ErrorKind::NoSpace);
+}
+
+TEST(hugeValueIsTooLarge) {
+    const auto db = opened(":memory:");
+    const auto select = prepared(*db, "SELECT zeroblob(3000000000)");
+    const auto huge = select->step();
+    CHECK(!huge);
+    CHECK(!huge && huge.error().kind == ErrorKind::TooLarge);
 }
 
 TEST(pathWithZeroByteIsRefused) {

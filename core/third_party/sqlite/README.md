@@ -9,3 +9,7 @@
 
 Only the Windows build compiles it, with the options in `core/common/sqlite/CMakeLists.txt`. The Mac uses the
 system's `libsqlite3`.
+
+The Mac's library has more in it, so SQL that passes there can fail on Windows. This build has no FTS3, FTS4 or FTS5
+and no math functions such as `sqrt`, and a value may have 1,000,000,000 bytes at most. If a component needs one of
+them, add its option in `core/common/sqlite/CMakeLists.txt`.
