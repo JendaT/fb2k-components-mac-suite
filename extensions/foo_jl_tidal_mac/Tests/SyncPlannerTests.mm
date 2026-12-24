@@ -743,8 +743,10 @@ static void testOtherRows(void) {
 static void testMayReplace(void) {
     NSArray *requested = @[@"1", @"2", @"3"];
     CHECK([Planner mayReplaceTrackIDs:ids(@[@"1", @"9"]) withDelivered:requested requested:requested], "all arrived");
-    CHECK([Planner mayReplaceTrackIDs:ids(@[@"1", @"9"]) withDelivered:@[@"1", @"2"] requested:requested], "a new one is missing");
-    CHECK(![Planner mayReplaceTrackIDs:ids(@[@"1", @"9"]) withDelivered:@[@"2", @"3"] requested:requested], "one it has is missing");
+    NSArray *withoutNew = @[@"1", @"2"];
+    CHECK([Planner mayReplaceTrackIDs:ids(@[@"1", @"9"]) withDelivered:withoutNew requested:requested], "a new one is missing");
+    NSArray *withoutHeld = @[@"2", @"3"];
+    CHECK(![Planner mayReplaceTrackIDs:ids(@[@"1", @"9"]) withDelivered:withoutHeld requested:requested], "one it has is missing");
     CHECK(![Planner mayReplaceTrackIDs:ids(@[]) withDelivered:@[] requested:requested], "nothing arrived");
 }
 
@@ -831,18 +833,18 @@ static void testPushByGUID(void) {
     // Two entries with one name.
     changes = push(@[localPlaylist(G1, @"TIDAL » Chill", @[])],
                    @{@"u1": @"TIDAL » Chill", @"u2": @"TIDAL » Chill"}, @{}, @[@"u1", @"u2"]);
-    CHECK(changes.count == 1 && [changes.firstObject changeType] == JLTidalSyncChangeTypeSkip, "two entries -> skip");
+    CHECK(changes.count == 1 && ((JLTidalSyncChange *)changes.firstObject).changeType == JLTidalSyncChangeTypeSkip, "two entries -> skip");
 
     // TIDAL has the title, but no entry knows that playlist.
     changes = push(@[localPlaylist(G1, @"TIDAL » On TIDAL", @[])], @{}, @{}, @[@"u1"]);
-    CHECK(changes.count == 1 && [changes.firstObject changeType] == JLTidalSyncChangeTypeSkip, "no second one is created");
+    CHECK(changes.count == 1 && ((JLTidalSyncChange *)changes.firstObject).changeType == JLTidalSyncChangeTypeSkip, "no second one is created");
 
     // Unknown to the map -> create; gone from TIDAL -> create under a TIDAL name only.
     changes = push(@[localPlaylist(G2, @"TIDAL » New", @[@"1"])], names, guids, @[@"u1"]);
-    CHECK([changes.firstObject changeType] == JLTidalSyncChangeTypeCreate, "new playlist -> create");
+    CHECK(((JLTidalSyncChange *)changes.firstObject).changeType == JLTidalSyncChangeTypeCreate, "new playlist -> create");
     CHECK_STREQ([changes.firstObject playlistGUID], G2, "create carries the local GUID");
     changes = push(@[localPlaylist(G1, @"TIDAL » Mine", @[@"1"])], names, guids, @[]);
-    CHECK([changes.firstObject changeType] == JLTidalSyncChangeTypeCreate, "gone from TIDAL -> create");
+    CHECK(((JLTidalSyncChange *)changes.firstObject).changeType == JLTidalSyncChangeTypeCreate, "gone from TIDAL -> create");
     CHECK_EQ(push(@[localPlaylist(G1, @"Mine", @[@"1"])], names, guids, @[]).count, (NSUInteger)0,
              "gone from TIDAL and outside the namespace -> nothing");
 
@@ -943,7 +945,7 @@ static void testSyncMapAccount(void) {
         NSString *refusal = [map refusalForUserID:@"2222" push:isPush.boolValue];
         CHECK(refusal != nil && ![refusal containsString:@"2222"], "another account is refused, without its id");
     }
-    CHECK_STREQ([map copy].userID, @"A", "copied");
+    CHECK_STREQ(((JLTidalSyncMap *)[map copy]).userID, @"A", "copied");
 }
 
 static void testSyncMapLoad(void) {
