@@ -7,7 +7,7 @@
 #include "../../../../shared/PixelSnap.h"
 #include "../Core/ShellHostParams.h"
 #include "../Core/SpectrogramConfig.h"
-#include "../Core/SpectrogramClock.h"
+#include "../Core/SpectrogramCore.h"
 #include "../Core/SpectrogramEngine.h"
 #include "../Integration/SpectrogramSource.h"
 #include <memory>

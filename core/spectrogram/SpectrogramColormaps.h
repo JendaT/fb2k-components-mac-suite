@@ -1,6 +1,5 @@
 //
 //  SpectrogramColormaps.h
-//  foo_jl_spectrogram_mac
 //
 //  Color ramps that map a normalized level (0 = floor, 1 = top) to a color.
 //  Pure C++ (no SDK, no Cocoa) so it can be unit-tested and reused.
@@ -8,9 +7,11 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <cstdint>
 
-namespace spectrogram_colormap {
+JL_COMPONENT_BEGIN(spectrogram)
+namespace colormap {
 
 struct Stop {
     float    pos;   // 0..1, ascending
@@ -246,4 +247,5 @@ inline uint32_t customColorFromMap(int index, int i) {
     return colorAt(kMaps[index], kCustomStops[i]);
 }
 
-} // namespace spectrogram_colormap
+} // namespace colormap
+JL_COMPONENT_END

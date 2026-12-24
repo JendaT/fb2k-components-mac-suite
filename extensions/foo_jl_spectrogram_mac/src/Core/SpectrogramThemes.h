@@ -10,7 +10,7 @@
 #pragma once
 
 #include "SpectrogramConfig.h"
-#include "SpectrogramColormaps.h"
+#include "SpectrogramCore.h"
 #include <CoreGraphics/CoreGraphics.h>
 #include <cmath>
 

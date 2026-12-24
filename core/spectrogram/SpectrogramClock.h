@@ -1,6 +1,5 @@
 //
 //  SpectrogramClock.h
-//  foo_jl_spectrogram_mac
 //
 //  Decides how many columns each display frame renders. Columns sit on a
 //  fixed time grid; a display clock (host time plus an offset that slowly
@@ -11,7 +10,10 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <cmath>
+
+JL_COMPONENT_BEGIN(spectrogram)
 
 class SpectrogramClock {
 public:
@@ -81,3 +83,5 @@ private:
     double _last = 0.0;     // stream time of the newest column
     double _target = 0.0;   // display clock at the last due() call, minus kRenderDelay
 };
+
+JL_COMPONENT_END

@@ -8,7 +8,7 @@
 #import "SpectrogramPreferences.h"
 #include "../fb2k_sdk.h"
 #include "../Core/SpectrogramConfig.h"
-#include "../Core/SpectrogramColormaps.h"
+#include "../Core/SpectrogramCore.h"
 #include "../Core/SpectrogramThemes.h"
 #include "../Core/SpectrogramEngine.h"
 #import "../../../../shared/PreferencesCommon.h"
