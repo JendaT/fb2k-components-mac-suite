@@ -784,6 +784,11 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 
 ## Queue Manager
 
+### [Unreleased]
+
+#### Fixed
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
+
 ### [1.2.1] - 2026-11-07
 
 #### Added
