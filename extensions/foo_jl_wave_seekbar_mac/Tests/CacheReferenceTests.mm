@@ -78,6 +78,13 @@ NSString *referencePath(NSString *name) {
     return [[here stringByAppendingPathComponent:@"fixtures/reference"] stringByAppendingPathComponent:name];
 }
 
+// The analysis of SyntheticTrack.h, recorded beside core's tests
+NSData *analysisFixture(NSString *name) {
+    NSString *here = [@(__FILE__) stringByDeletingLastPathComponent];
+    return [NSData dataWithContentsOfFile:[[here stringByAppendingPathComponent:@"../../../core/wave_seekbar/tests/fixtures"]
+                                              stringByAppendingPathComponent:name]];
+}
+
 // A profile folder for one test, and the database in it
 struct Profile {
     NSString *folder;
@@ -247,8 +254,8 @@ void testCache(const WaveformData &w, const WaveformDetail &d) {
 int main() {
     @autoreleasepool {
         fakehost::start();
-        NSData *data = [NSData dataWithContentsOfFile:referencePath(@"waveform.bin")];
-        NSData *detail = [NSData dataWithContentsOfFile:referencePath(@"detail.bin")];
+        NSData *data = analysisFixture(@"waveform.bin");
+        NSData *detail = analysisFixture(@"detail.bin");
         const auto w = WaveformData::decompress((const uint8_t *)data.bytes, data.length);
         const auto d = WaveformDetail::decompress((const uint8_t *)detail.bytes, detail.length);
         CHECK(w && d, "the recorded analysis reads");

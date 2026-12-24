@@ -6,7 +6,7 @@
 //  Tests/fixtures/reference was recorded: an image of every style in every
 //  channel mode, every cursor effect, the overlays, scales and zoom, and the
 //  state each stored setting value gives. The track is a recorded analysis
-//  (SyntheticTrack.h), the clock stands still, foobar2000 is FakeHost.h.
+//  (core's SyntheticTrack.h), the clock stands still, foobar2000 is FakeHost.h.
 //
 //  On the macOS the images were recorded on (system.txt) every pixel must be
 //  equal. On another one text and antialiasing may differ a little, so the
@@ -94,6 +94,13 @@ bool g_sameSystem = false;
 NSString *referencePath(NSString *name) {
     NSString *here = [@(__FILE__) stringByDeletingLastPathComponent];
     return [[here stringByAppendingPathComponent:@"fixtures/reference"] stringByAppendingPathComponent:name];
+}
+
+// The analysis of SyntheticTrack.h, recorded beside core's tests
+NSData *analysisFixture(NSString *name) {
+    NSString *here = [@(__FILE__) stringByDeletingLastPathComponent];
+    return [NSData dataWithContentsOfFile:[[here stringByAppendingPathComponent:@"../../../core/wave_seekbar/tests/fixtures"]
+                                              stringByAppendingPathComponent:name]];
 }
 
 std::string readText(NSString *name) {
@@ -547,8 +554,8 @@ void testImages(const Track &track) {
 // The recorded analysis; recorded with the analyzer when asked to
 Track loadTrack() {
     Track t;
-    NSData *data = [NSData dataWithContentsOfFile:referencePath(@"waveform.bin")];
-    NSData *detail = [NSData dataWithContentsOfFile:referencePath(@"detail.bin")];
+    NSData *data = analysisFixture(@"waveform.bin");
+    NSData *detail = analysisFixture(@"detail.bin");
     const auto w = WaveformData::decompress((const uint8_t *)data.bytes, data.length);
     const auto d = WaveformDetail::decompress((const uint8_t *)detail.bytes, detail.length);
     CHECK(w && d, "the recorded analysis reads");

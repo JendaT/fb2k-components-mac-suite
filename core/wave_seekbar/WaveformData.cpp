@@ -6,7 +6,6 @@
 #include "wave_seekbar/WaveformData.h"
 #include "common/gzip/Gzip.h"
 #include <algorithm>
-#include <climits>
 #include <cstring>
 #include <utility>
 
@@ -248,12 +247,8 @@ std::optional<WaveformData> WaveformData::decompress(const uint8_t* data, size_t
     return w;
 }
 
-namespace {
-
 // Its own format and version: the detail is stored beside the waveform, not in it
-const uint32_t kDetailVersion = 1;
-
-} // namespace
+static const uint32_t kDetailVersion = 1;
 
 int16_t WaveformDetail::encodeSample(float v) {
     return wave_seekbar::encodeSample(std::isfinite(v) ? v : 0.0f);

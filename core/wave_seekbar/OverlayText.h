@@ -9,11 +9,9 @@
 
 #pragma once
 
-#include "common/Base.h"
+#include "common/Numbers.h"
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <string>
 
 JL_COMPONENT_BEGIN(wave_seekbar)
@@ -30,12 +28,22 @@ constexpr double kReadoutFlipMargin = 24.0; // past the box: it goes left this c
 inline std::string formatNumber(double v, int decimals, bool plus = false) {
     if (std::isnan(v)) return "—";
     if (std::isinf(v)) return v < 0 ? "−∞" : "+∞";
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.*f", decimals, std::fabs(v));
-    const double rounded = std::atof(buf);
-    if (rounded == 0.0) return buf;
-    if (v < 0) return std::string("−") + buf;
-    return plus ? std::string("+") + buf : std::string(buf);
+    const std::string digits = jl::num::fixed(std::fabs(v), decimals);
+    if (digits.find_first_not_of("0.") == std::string::npos) return digits;
+    if (v < 0) return "−" + digits;
+    return plus ? "+" + digits : digits;
+}
+
+// At least two digits in front of the decimal point
+inline std::string twoDigits(std::string number) {
+    return number.size() < 2 || number[1] == '.' ? "0" + number : number;
+}
+
+// m:, or h:mm: from an hour on
+inline std::string clockMinutes(std::int64_t wholeSeconds) {
+    const std::int64_t minutes = wholeSeconds / 60;
+    if (minutes < 60) return std::to_string(minutes) + ":";
+    return std::to_string(minutes / 60) + ":" + twoDigits(std::to_string(minutes % 60)) + ":";
 }
 
 // m:ss, or m:ss.s with `tenths` (tenths truncate, so 59.96 is 0:59.9);
@@ -43,30 +51,18 @@ inline std::string formatNumber(double v, int decimals, bool plus = false) {
 inline std::string formatClock(double seconds, bool tenths = false) {
     if (!(seconds > 0.0)) seconds = 0.0;
     const double t = tenths ? std::floor(seconds * 10.0 + 1e-9) / 10.0 : std::floor(seconds);
-    const long long whole = (long long)t;
-    const long long h = whole / 3600, m = (whole / 60) % 60;
+    const std::int64_t whole = jl::num::toInt64(t);
     const double s = t - (double)(whole - whole % 60);
-    char buf[32];
-    if (h > 0) {
-        if (tenths) std::snprintf(buf, sizeof buf, "%lld:%02lld:%04.1f", h, m, s);
-        else std::snprintf(buf, sizeof buf, "%lld:%02lld:%02lld", h, m, whole % 60);
-    } else {
-        if (tenths) std::snprintf(buf, sizeof buf, "%lld:%04.1f", whole / 60, s);
-        else std::snprintf(buf, sizeof buf, "%lld:%02lld", whole / 60, whole % 60);
-    }
-    return buf;
+    return clockMinutes(whole) + twoDigits(jl::num::fixed(s, tenths ? 1 : 0));
 }
 
 // m:ss.cc, a point in time to the nearest hundredth (a beat's time; 59.996
 // is 1:00.00); h:mm:ss.cc from an hour on
 inline std::string formatClockCentis(double seconds) {
     if (!(seconds > 0.0)) seconds = 0.0;
-    const long long centis = std::llround(seconds * 100.0);
-    const long long whole = centis / 100, h = whole / 3600, m = (whole / 60) % 60, s = whole % 60, c = centis % 100;
-    char buf[40];
-    if (h > 0) std::snprintf(buf, sizeof buf, "%lld:%02lld:%02lld.%02lld", h, m, s, c);
-    else std::snprintf(buf, sizeof buf, "%lld:%02lld.%02lld", whole / 60, s, c);
-    return buf;
+    const std::int64_t centis = jl::num::toInt64(std::round(seconds * 100.0));
+    return clockMinutes(centis / 100) + twoDigits(std::to_string(centis / 100 % 60)) + "."
+         + twoDigits(std::to_string(centis % 100));
 }
 
 // Time ruler: the smallest major interval (seconds) that keeps labels at

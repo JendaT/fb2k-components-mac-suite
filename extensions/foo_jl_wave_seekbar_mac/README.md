@@ -115,14 +115,7 @@ Settings sit on four cards, plus the cache. Keys and values carried over from be
 ```
 foo_jl_wave_seekbar_mac/
 ├── src/
-│   ├── Core/                        # Platform-agnostic logic
-│   │   ├── WaveformData.h/cpp       # Cached per-track analysis (blocks, hops, summary)
-│   │   ├── TrackAnalyzer.h/cpp      # Analysis pass: loudness, LRA, true peak, bands, clips
-│   │   ├── ColumnAggregator.h/cpp   # Per-column values for a view width
-│   │   ├── LayeredShape.h           # Layered style geometry
-│   │   ├── SimpleShape.h            # Simple styles' lane geometry
-│   │   ├── ThemeTokens.h/cpp        # OKLCH colour tokens
-│   │   ├── OverlayText.h            # Overlay / scale formatting
+│   ├── Core/                        # Settings, cache, scanning, playback logic
 │   │   ├── WaveformThemes.h         # Theme presets
 │   │   ├── WaveformScanner.h/cpp    # Async decode through the analyser
 │   │   ├── WaveformCache.h/cpp      # SQLite persistence (WAL mode)
@@ -141,7 +134,7 @@ foo_jl_wave_seekbar_mac/
 │   └── Prefix.pch                   # Precompiled header
 ├── Resources/
 │   └── Info.plist                   # Bundle metadata
-├── Tests/                           # Standalone unit tests for src/Core
+├── Tests/                           # Unit tests, and the view and cache against recorded references
 ├── Scripts/
 │   ├── generate_xcode_project.rb    # Project generator
 │   ├── build.sh                     # Build script (runs the unit tests first)
@@ -153,6 +146,9 @@ foo_jl_wave_seekbar_mac/
 │   └── ARCHITECTURE.md              # Technical documentation
 └── README.md
 ```
+
+The analysis, its cache format, geometry, colours, effects and the loop engine
+are in `core/wave_seekbar/` at the repository's root, with their tests.
 
 ## Technical Details
 

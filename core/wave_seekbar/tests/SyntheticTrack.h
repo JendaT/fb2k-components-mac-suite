@@ -3,7 +3,7 @@
 //  foo_wave_seekbar_mac
 //
 //  A track made of integers alone, so every compiler and platform makes the
-//  same samples: the recorded analysis in Tests/fixtures/reference is of
+//  same samples: the recorded analysis in tests/fixtures is of
 //  this one. Silence, a fade in, a beat with bass and noise that differs
 //  between the channels, a passage over full scale, a quiet one, a fade out.
 //

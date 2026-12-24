@@ -1,6 +1,7 @@
 # Testing
 
-Unit tests cover the SDK-free logic in `src/Core/`. They gate the build:
+Unit tests cover the SDK-free logic in `src/Core/` and `core/wave_seekbar/`
+(repository root; its tests are in its own `tests/`). They gate the build:
 `Scripts/build.sh` runs `Scripts/run_tests.sh` first and aborts if anything
 fails.
 
@@ -16,7 +17,7 @@ There is no test framework and no Xcode test target. Each test is a plain
 That is what keeps the suite fast enough to run on every build, and it only
 works because the modules under test have no foobar2000 SDK and no AppKit
 dependency. Anything needing `metadb_handle`, `configStore`, or a `CGContext`
-cannot be tested this way — which is the point: it is pressure to keep logic
+cannot be tested this way (the reference tests below are the exception) — which is the point: it is pressure to keep logic
 out of the SDK and UI layers.
 
 Tests run under ASan and UBSan. UBSan findings abort rather than warn, so
@@ -30,10 +31,13 @@ automatic. Conventions:
 
 - `Tests/FooTests.cpp` links `src/Core/Foo.cpp` when that file exists.
   Header-only modules need nothing.
-- Extra sources: `// TEST_DEPS: src/Core/WaveformData.cpp` (project-relative,
+- Extra sources: `// TEST_DEPS: src/Core/Foo.cpp` (project-relative,
   no spaces in paths).
 - Extra link flags: `// TEST_LIBS: -lz`.
-- Both markers need exactly one space after `//`, or they are silently
+- `// TEST_SDK: yes` adds the foobar2000 SDK, for `ViewReferenceTests` and
+  `CacheReferenceTests`: they run the real view and cache against images and a
+  database in `Tests/fixtures/reference`, with `FakeHost.h` as foobar2000.
+- The markers need exactly one space after `//`, or they are silently
   ignored and you get a link error instead.
 - `.cpp` compiles as plain C++, `.mm` as Objective-C++ with Foundation.
 

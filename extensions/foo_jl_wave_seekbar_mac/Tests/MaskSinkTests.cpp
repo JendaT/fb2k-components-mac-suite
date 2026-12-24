@@ -1,8 +1,8 @@
 //
-//  MaskPathsTests.cpp
+//  MaskSinkTests.cpp
 //  foo_wave_seekbar_mac
 //
-//  The mask shapes, filled a run of columns at a time, against the exact
+//  The mask shapes in CoreGraphics, filled a run of columns at a time, against the exact
 //  pixel coverage of the outline they stand for: no seams where runs meet
 //  or along a lane's centre line, and the ends as the whole-path outline.
 //
@@ -189,5 +189,5 @@ int main() {
     testHalvesMatchOutline();
     testBandsMatchOutline();
     testNoSeamsBetweenRuns();
-    return testsupport::summarize("MaskPathsTests");
+    return testsupport::summarize("MaskSinkTests");
 }

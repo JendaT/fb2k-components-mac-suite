@@ -3,30 +3,32 @@
 //  foo_wave_seekbar_mac
 //
 //  The analysis of SyntheticTrack.h, and the two cache blobs of it, against
-//  the ones recorded in Tests/fixtures/reference. Values may differ by one
+//  the ones recorded in tests/fixtures. Values may differ by one
 //  step of the stored format, since processors round differently.
 //
-//  WAVESEEK_RECORD=1 build/tests/AnalysisReferenceTests records anew.
-//
-// TEST_DEPS: src/Core/WaveformData.cpp src/Core/ColumnAggregator.cpp src/Core/TrackAnalyzer.cpp
-// TEST_LIBS: -lz
+//  With the argument "record" it records anew.
 //
 
 #include "SyntheticTrack.h"
 #include "TestSupport.h"
-#include "../src/Core/CoreNames.h"
+#include "wave_seekbar/TrackAnalyzer.h"
 
-#include <cstdlib>
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iterator>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
-using namespace waveseek::analysis;
+using namespace jl::wave_seekbar;
+using namespace jl::wave_seekbar::analysis;
 
 namespace {
 
 std::string fixture(const char *name) {
-    const std::string here = __FILE__;
-    return here.substr(0, here.find_last_of('/') + 1) + "fixtures/reference/" + name;
+    return std::string(JL_FIXTURES "/") + name;
 }
 
 std::vector<uint8_t> readFile(const char *name) {
@@ -63,7 +65,7 @@ const double kSample = 1.01 * 2.0 / 32767.0, kRms = 1.01 * 2.0 / 65535.0, kDb = 
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
     const std::vector<float> samples = synthetic::samples();
     TrackAnalyzer analyzer(synthetic::kSampleRate, 2, synthetic::kFrames, true);
     analyzer.process(samples.data(), synthetic::kFrames, 2);
@@ -72,7 +74,7 @@ int main() {
     TEST_CASE("analysis");
     CHECK(fresh.isValid() && freshDetail && freshDetail->isValid(), "the track analyses");
     if (!freshDetail) return testsupport::summarize("AnalysisReferenceTests");
-    if (std::getenv("WAVESEEK_RECORD")) {
+    if (argc > 1 && std::string_view(argv[1]) == "record") {
         writeFile("waveform.bin", fresh.compress());
         writeFile("detail.bin", freshDetail->compress());
     }

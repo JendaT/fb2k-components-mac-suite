@@ -9,7 +9,7 @@
 // TEST_LIBS: -lz
 //
 
-#include "SyntheticTrack.h"
+#include "../../../core/wave_seekbar/tests/SyntheticTrack.h"
 #include "TestSupport.h"
 #include "../src/Core/CoreNames.h"
 
