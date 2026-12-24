@@ -39,7 +39,7 @@ bool IntakeView::mayHaveRecord(std::string_view path, ViewScratch &scratch) cons
     if (snapshot_->isEmpty() || path.empty()) return false;
     std::string_view head;
     if (!asciiFolderOf(path, head)) return true;
-    // ASCII: normalizePath makes no CoreFoundation call, and copies only
+    // ASCII: normalizePath composes nothing, and copies only
     // a folder that is not already normal.
     std::string_view headKey;
     if (normalizePath(head, scratch.normalized, headKey) != PathStatus::Ok) return true;

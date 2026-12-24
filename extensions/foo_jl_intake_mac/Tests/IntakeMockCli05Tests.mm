@@ -26,6 +26,7 @@
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeAutoScan.mm src/Core/IntakeAutoScanResult.mm
 // TEST_DEPS: src/Core/IntakeActivity.mm src/Core/IntakeEnvelope.mm src/Core/IntakeMountAliases.mm
 // TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeWatchSet.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_FRAMEWORKS: CoreServices
 //
 

@@ -13,6 +13,7 @@
 // TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeSwapPlanner.mm src/Core/IntakeMountAliases.mm
 // TEST_DEPS: src/Core/IntakeSidecarMembers.mm src/Core/IntakeEnvelope.mm src/Core/IntakeSettingsParse.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeWatchSet.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
 //
 
 #import <Foundation/Foundation.h>

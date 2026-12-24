@@ -40,7 +40,7 @@
 #include "IntakeMountAliases.h"
 #include "IntakeNames.h"
 #include "intake/IntakePathMap.h"
-#include "IntakeSwapPlanner.h"
+#include "IntakePlacedFiles.h"
 
 namespace intake JL_HIDDEN {
 

@@ -30,8 +30,7 @@
 //  Empty components ("//", a trailing "/") are skipped; the result is NFC,
 //  joined with "/", without a leading "/". Empty for an empty path.
 //
-//  Thread-safety: pure functions; CoreFoundation only for non-ASCII input,
-//  nothing autoreleased.
+//  Thread-safety: pure functions.
 //
 
 #pragma once

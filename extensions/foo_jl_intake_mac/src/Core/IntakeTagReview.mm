@@ -6,6 +6,7 @@
 #include "IntakeTagReview.h"
 
 #include "IntakePath.h"
+#include "IntakePathNS.h"
 
 #include <algorithm>
 #include <cstdio>

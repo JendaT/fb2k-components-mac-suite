@@ -20,10 +20,12 @@
 // TEST_DEPS: src/Core/IntakeSetupModel.mm src/Core/IntakeSetupSpec.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSwapPlanner.mm src/Core/IntakeTagReview.mm
 // TEST_DEPS: src/Core/IntakeTargetPath.mm src/Core/IntakeVersionGate.mm src/Core/IntakeWatchSet.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
 //
 
 #import <Foundation/Foundation.h>
 
+#include "../src/Core/IntakePathNS.h"
 #include "IntakeReplyDumps.h"
 #include "TestHarness.h"
 #include "intake/tests/RecordedCases.h"

@@ -5,9 +5,9 @@
 
 #include "IntakeTargetPath.h"
 
-#include <CoreFoundation/CoreFoundation.h>
-
 #include <vector>
+
+#include "common/Text.h"
 
 namespace intake JL_HIDDEN {
 
@@ -28,26 +28,8 @@ bool isTrimmed(char c) {
 } // anonymous namespace
 
 std::string nfcText(std::string_view text) {
-    std::string s(text);
-    if (!hasNonAscii(s)) return s;
-    CFStringRef str = CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8 *>(s.data()),
-                                              static_cast<CFIndex>(s.size()), kCFStringEncodingUTF8, false);
-    if (!str) return s;  // invalid UTF-8
-    CFMutableStringRef mut = CFStringCreateMutableCopy(kCFAllocatorDefault, 0, str);
-    CFRelease(str);
-    if (!mut) return s;
-    CFStringNormalize(mut, kCFStringNormalizationFormC);
-    const CFRange range = CFRangeMake(0, CFStringGetLength(mut));
-    CFIndex needed = 0;
-    CFStringGetBytes(mut, range, kCFStringEncodingUTF8, 0, false, nullptr, 0, &needed);
-    std::string result(static_cast<size_t>(needed), '\0');
-    CFIndex used = 0;
-    const CFIndex converted = CFStringGetBytes(mut, range, kCFStringEncodingUTF8, 0, false,
-                                               reinterpret_cast<UInt8 *>(result.data()), needed, &used);
-    CFRelease(mut);
-    if (converted != range.length) return s;
-    result.resize(static_cast<size_t>(used));
-    return result;
+    if (!hasNonAscii(text) || !jl::text::isValidUtf8(text)) return std::string(text);
+    return jl::text::normalize(text, jl::text::Form::Composed);
 }
 
 std::string sanitizedPathComponent(std::string_view name) {

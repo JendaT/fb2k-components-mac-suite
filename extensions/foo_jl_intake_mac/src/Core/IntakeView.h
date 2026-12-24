@@ -19,7 +19,7 @@
 //  is not under an smbfs mount.
 //
 //  A path with a non-ASCII byte (names stored decomposed on an SMB share)
-//  would go through CoreFoundation for NFC in step 1, whether or not it is
+//  would go through Unicode normalization in step 1, whether or not it is
 //  near a root. mayHaveRecord() runs first and rules most such rows out by
 //  their ASCII folder (IntakePath asciiFolderOf): normalized, aliased, and
 //  neither under a root nor an ancestor of one

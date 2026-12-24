@@ -16,6 +16,7 @@
 // TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeTagAddress.mm src/Core/IntakeMountAliases.mm
 // TEST_DEPS: src/Core/IntakeWatchSet.mm src/Core/IntakeSwapPlanner.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeTagReview.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
 //
 
 #include "../src/Core/IntakeTagAddress.h"

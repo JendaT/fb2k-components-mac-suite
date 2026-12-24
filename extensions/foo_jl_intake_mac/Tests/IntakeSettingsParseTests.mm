@@ -10,9 +10,11 @@
 //  confirm_reject, confirm_gc and auto_scan (B12).
 //  Hermetic: every file lives in a fresh temp directory, removed at the end.
 //
+// TEST_DEPS: src/Core/IntakePathChecks.mm
 
 #import <Foundation/Foundation.h>
 
+#include "../src/Core/IntakePathChecks.h"
 #include "../src/Core/IntakeSettingsParse.h"
 #include "TestHarness.h"
 

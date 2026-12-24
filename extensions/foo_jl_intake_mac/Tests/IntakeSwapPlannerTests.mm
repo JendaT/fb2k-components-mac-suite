@@ -23,6 +23,7 @@
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeMountAliases.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeWatchSet.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
 //
 
 #import <Foundation/Foundation.h>

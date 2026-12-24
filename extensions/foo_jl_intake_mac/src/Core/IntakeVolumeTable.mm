@@ -5,7 +5,7 @@
 
 #include "IntakeVolumeTable.h"
 
-#include <strings.h>
+#include "common/Text.h"
 
 namespace intake JL_HIDDEN {
 
@@ -36,7 +36,7 @@ const VolumeEntry *findEntry(const std::vector<VolumeEntry> &entries, std::strin
 
 bool splitMacVolumePath(std::string_view path, std::string_view &uuid, std::string_view &rest) {
     if (path.size() <= kMacVolumeScheme.size()) return false;
-    if (strncasecmp(path.data(), kMacVolumeScheme.data(), kMacVolumeScheme.size()) != 0) return false;
+    if (!jl::text::startsWithAsciiCase(path, kMacVolumeScheme)) return false;
     const std::string_view after = path.substr(kMacVolumeScheme.size());
     const size_t slash = after.find('/');
     uuid = slash == std::string_view::npos ? after : after.substr(0, slash);

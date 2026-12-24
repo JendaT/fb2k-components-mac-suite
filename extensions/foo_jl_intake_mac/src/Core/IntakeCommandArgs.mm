@@ -5,6 +5,7 @@
 
 #include "IntakeCommandArgs.h"
 
+#include "IntakePathChecks.h"
 #include "intake/IntakeSemver.h"
 
 #include <algorithm>

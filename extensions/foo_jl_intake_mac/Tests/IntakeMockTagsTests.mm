@@ -25,6 +25,7 @@
 //  touched.
 //
 // TEST_DEPS: src/Core/IntakeTagReview.mm src/Core/IntakePath.mm
+// TEST_DEPS: src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>

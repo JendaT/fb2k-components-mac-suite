@@ -6,6 +6,7 @@
 #import "IntakeRootIndex.h"
 
 #include "IntakePath.h"
+#include "IntakePathNS.h"
 #include "intake/IntakePathMap.h"
 
 #include <string>

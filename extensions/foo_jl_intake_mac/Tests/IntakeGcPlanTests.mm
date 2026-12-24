@@ -17,6 +17,7 @@
 // TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeDecorationMap.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakeTargetPath.mm src/Core/IntakeMutationResult.mm
+// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>

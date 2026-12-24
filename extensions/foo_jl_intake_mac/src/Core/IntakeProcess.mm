@@ -215,7 +215,7 @@ std::vector<char *> cStringArray(std::vector<std::string> &strings) {
 struct Proc {
     uint64_t token = 0;
     ProcessSpec spec;
-    dispatch_queue_t callbackQueue = nil;
+    std::function<void(dispatch_block_t)> post;  // onto the caller's queue or lane
     ProcessSpawnHandler onSpawn;
     ProcessBudgetHandler onBudget;
     ProcessCompletion onComplete;
@@ -260,6 +260,8 @@ struct ProcessRunner::Impl : std::enable_shared_from_this<ProcessRunner::Impl> {
     std::unordered_set<std::string> sweptDirectories; // output directories swept once
     bool readLaneClosed = false; // closeReadLane(): KillAtBudget specs are no longer spawned
 
+    uint64_t start(ProcessSpec spec, std::function<void(dispatch_block_t)> post, ProcessSpawnHandler onSpawn,
+                   ProcessBudgetHandler onBudget, ProcessCompletion onComplete);
     void spawn(ProcPtr p);
     void failSpawn(ProcPtr p, const char *stage, int err);
     void startSources(ProcPtr p);
@@ -482,7 +484,7 @@ void Impl::spawn(ProcPtr p) {
         info->stderrPath = p->errPath;
         ProcessSpawnHandler handler = std::move(p->onSpawn);
         p->onSpawn = nullptr;
-        dispatch_async(p->callbackQueue, ^{
+        p->post(^{
             handler(*info);
         });
     }
@@ -616,7 +618,7 @@ void Impl::budgetElapsed(ProcPtr p) {
     if (p->onBudget) {
         ProcessBudgetHandler handler = p->onBudget;
         pid_t pid = p->pid;
-        dispatch_async(p->callbackQueue, ^{ handler(pid); });
+        p->post(^{ handler(pid); });
     }
     if (p->spec.policy == BudgetPolicy::KillAtBudget) {
         p->result.killedForTimeout = true;
@@ -744,7 +746,7 @@ void Impl::deliver(ProcPtr p, ProcessEnd end) {
     p->onComplete = nullptr;
     p->onBudget = nullptr;
     p->onSpawn = nullptr;
-    dispatch_async(p->callbackQueue, ^{
+    p->post(^{
         if (completion) completion(std::move(*result));
     });
 }
@@ -776,15 +778,32 @@ uint64_t ProcessRunner::start(ProcessSpec spec, dispatch_queue_t callbackQueue,
 
 uint64_t ProcessRunner::start(ProcessSpec spec, dispatch_queue_t callbackQueue, ProcessSpawnHandler onSpawn,
                               ProcessBudgetHandler onBudget, ProcessCompletion onComplete) {
+    dispatch_queue_t queue = callbackQueue ? callbackQueue : dispatch_get_main_queue();
+    return impl_->start(std::move(spec), [queue](dispatch_block_t block) { dispatch_async(queue, block); },
+                        std::move(onSpawn), std::move(onBudget), std::move(onComplete));
+}
+
+uint64_t ProcessRunner::start(ProcessSpec spec, std::shared_ptr<Lane> callbacks, ProcessSpawnHandler onSpawn,
+                              ProcessBudgetHandler onBudget, ProcessCompletion onComplete) {
+    if (!callbacks) {
+        return start(std::move(spec), dispatch_get_main_queue(), std::move(onSpawn), std::move(onBudget),
+                     std::move(onComplete));
+    }
+    return impl_->start(std::move(spec), [callbacks](dispatch_block_t block) { callbacks->post([block] { block(); }); },
+                        std::move(onSpawn), std::move(onBudget), std::move(onComplete));
+}
+
+uint64_t Impl::start(ProcessSpec spec, std::function<void(dispatch_block_t)> post, ProcessSpawnHandler onSpawn,
+                     ProcessBudgetHandler onBudget, ProcessCompletion onComplete) {
     auto p = std::make_shared<Proc>();
-    p->token = ++impl_->lastToken;
+    p->token = ++lastToken;
     p->spec = std::move(spec);
-    p->callbackQueue = callbackQueue ? callbackQueue : dispatch_get_main_queue();
+    p->post = std::move(post);
     p->onSpawn = std::move(onSpawn);
     p->onBudget = std::move(onBudget);
     p->onComplete = std::move(onComplete);
-    auto impl = impl_;
-    dispatch_async(impl->queue, ^{ impl->spawn(p); });
+    auto self = shared_from_this();
+    dispatch_async(queue, ^{ self->spawn(p); });
     return p->token;
 }
 

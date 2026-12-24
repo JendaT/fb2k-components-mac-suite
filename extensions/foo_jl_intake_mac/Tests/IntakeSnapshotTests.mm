@@ -17,6 +17,7 @@
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakeTargetPath.mm
 // TEST_DEPS: src/Core/IntakeFields.mm
+// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>

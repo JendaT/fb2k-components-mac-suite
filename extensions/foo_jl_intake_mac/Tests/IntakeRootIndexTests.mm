@@ -10,6 +10,7 @@
 //  folder contents appear in this repo (see CLAUDE.local.md).
 //
 // TEST_DEPS: src/Core/IntakePath.mm
+// TEST_DEPS: src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>

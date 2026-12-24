@@ -7,7 +7,7 @@
 
 #include "IntakeEnvelope.h"
 #include "intake/IntakeLog.h"
-#include "IntakePath.h"
+#include "IntakePathNS.h"
 #include "IntakeStatusModel.h"
 
 #import <Foundation/Foundation.h>

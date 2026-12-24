@@ -35,11 +35,13 @@
 // TEST_FRAMEWORKS: CoreServices
 // TEST_DEPS: src/Core/IntakeWatchSet.mm src/Core/IntakePath.mm src/Core/IntakeMountAliases.mm
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeAutoScan.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>
 #include <CoreServices/CoreServices.h>
 
+#include "../src/Core/IntakeLinkReader.h"
 #include "../src/Core/IntakeAutoScan.h"
 #include "intake/IntakeLog.h"
 #include "../src/Core/IntakePath.h"

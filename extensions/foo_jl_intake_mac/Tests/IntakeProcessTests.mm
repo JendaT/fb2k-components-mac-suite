@@ -957,6 +957,74 @@ void testSweepKeepsRunFiles() {
           "execute run files are never swept by the runner");
 }
 
+// A lane over a queue, as far as the runner uses one.
+class QueueLane final : public jl::Lane {
+public:
+    explicit QueueLane(dispatch_queue_t queue) : queue_(queue) {}
+    void post(jl::Task t) override {
+        posted++;
+        dispatch_async(queue_, ^{ t(); });
+    }
+    void runAndWait(jl::Task) override { abort(); }
+    jl::TimerToken after(jl::Millis, jl::Task) override { abort(); }
+    void dropPending() override { abort(); }
+    void suspend() override { abort(); }
+    void resume() override { abort(); }
+    bool waitIdle(jl::Millis) override { abort(); }
+    std::atomic<int> posted{0};
+
+private:
+    dispatch_queue_t queue_;
+};
+
+// ProcessService::start: the reports run on the lane, in order; without one
+// on the main thread.
+void testLane(ProcessRunner &runner, const std::string &scripts) {
+    g_context = "lane";
+    static char key;
+    dispatch_queue_t queue = dispatch_queue_create("intake.tests.lane", DISPATCH_QUEUE_SERIAL);
+    dispatch_queue_set_specific(queue, &key, &key, nullptr);
+    struct Reports {
+        std::string order;
+        bool allThere = true;
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        ProcessResult result;
+    };
+    intake::ProcessService &service = runner;
+    const std::string script = writeScript(scripts, "lane", "sleep 1\necho out\n");
+    const auto start = [&](std::shared_ptr<jl::Lane> lane, bool (*there)()) {
+        auto reports = std::make_shared<Reports>();
+        ProcessSpec spec = scriptSpec(script, BudgetPolicy::ReportAtBudget);
+        spec.limits.budgetSeconds = 0.2;
+        const auto note = [reports, there](char c) {
+            reports->order += c;
+            reports->allThere = reports->allThere && there();
+        };
+        CHECK(service.start(
+                  spec, std::move(lane), [note](const intake::ProcessSpawnInfo &) { note('s'); },
+                  [note](std::int64_t) { note('b'); },
+                  [note, reports](ProcessResult &&r) {
+                      note('c');
+                      reports->result = std::move(r);
+                      dispatch_semaphore_signal(reports->done);
+                  }) != 0,
+              "a token");
+        return reports;
+    };
+    auto lane = std::make_shared<QueueLane>(queue);
+    auto onLane = start(lane, [] { return dispatch_get_specific(&key) != nullptr; });
+    CHECK(dispatch_semaphore_wait(onLane->done, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) == 0, "completes");
+    CHECK(onLane->order == "sbc" && onLane->allThere && lane->posted == 3, "three reports on the lane, in order");
+    CHECK(onLane->result.exitCode == 0 && onLane->result.stdoutData == "out\n", "with the result");
+
+    auto onMain = start(nullptr, [] { return [NSThread isMainThread] == YES; });
+    const Clock::time_point begin = Clock::now();
+    while (onMain->order.find('c') == std::string::npos && mock::secondsSince(begin) < 20) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
+    }
+    CHECK(onMain->order == "sbc" && onMain->allThere, "without a lane on the main thread");
+}
+
 void testFdsMode(ProcessRunner &runner) {
     g_context = "fds";
     // Descriptors this process leaves inheritable on purpose.
@@ -1049,6 +1117,7 @@ int main(void) {
         testDetachedSurvivesRunner(scripts);
         testCallerNamedRefusals(runner);
         testSweepKeepsRunFiles();
+        testLane(runner, scripts);
         testFdsMode(runner);
         testConcurrent(runner);
 

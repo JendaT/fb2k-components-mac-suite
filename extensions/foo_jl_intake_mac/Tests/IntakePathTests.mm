@@ -10,8 +10,10 @@
 //
 // TEST_FRAMEWORKS: CoreFoundation
 //
+// TEST_DEPS: src/Core/IntakePathNS.mm
 
 #import <Foundation/Foundation.h>
+#include "../src/Core/IntakePathNS.h"
 #include "../src/Core/IntakePath.h"
 #include "TestHarness.h"
 

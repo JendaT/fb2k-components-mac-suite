@@ -25,6 +25,7 @@
 // TEST_DEPS: src/Core/IntakeMountAliases.mm src/Core/IntakeSidecarMembers.mm src/Core/IntakeLibraryIndex.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeSwapPlanner.mm src/Core/IntakeWatchSet.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
 //
 
 #import <Foundation/Foundation.h>

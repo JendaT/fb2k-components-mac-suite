@@ -5,7 +5,7 @@
 
 #include "IntakeIncome.h"
 
-#include "IntakePath.h"
+#include "IntakePathNS.h"
 
 namespace intake JL_HIDDEN {
 

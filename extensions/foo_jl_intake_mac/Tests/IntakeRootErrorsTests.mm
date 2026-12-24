@@ -7,6 +7,7 @@
 //  IntakeLoaderTests and IntakeMutationResultTests.
 //
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeEnvelope.mm src/Core/IntakePath.mm
+// TEST_DEPS: src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>

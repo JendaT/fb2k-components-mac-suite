@@ -75,6 +75,7 @@
 #pragma once
 
 #include "../Core/IntakeNames.h"
+#include "../Core/IntakeSlowVolumeGuard.h"
 #import "../fb2k_sdk.h"
 
 #include "../Core/IntakeSwapPlanner.h"
@@ -88,7 +89,6 @@
 namespace intake JL_HIDDEN {
 
 class IntakeView;
-class NativePathMenuBudget;
 struct IntakeRecord;
 
 // One playlist row to swap, captured on the main thread.

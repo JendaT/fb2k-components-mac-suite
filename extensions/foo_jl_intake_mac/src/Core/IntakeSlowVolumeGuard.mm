@@ -6,7 +6,8 @@
 #include "IntakeSlowVolumeGuard.h"
 
 #include <algorithm>
-#include <strings.h>
+
+#include "common/Text.h"
 
 namespace intake JL_HIDDEN {
 
@@ -18,7 +19,7 @@ constexpr std::string_view kMacVolumeScheme = "mac-volume://";
 
 std::string_view macVolumeUuid(std::string_view path) {
     if (path.size() <= kMacVolumeScheme.size()) return std::string_view();
-    if (strncasecmp(path.data(), kMacVolumeScheme.data(), kMacVolumeScheme.size()) != 0) return std::string_view();
+    if (!jl::text::startsWithAsciiCase(path, kMacVolumeScheme)) return std::string_view();
     const std::string_view rest = path.substr(kMacVolumeScheme.size());
     const size_t slash = rest.find('/');
     return slash == std::string_view::npos ? rest : rest.substr(0, slash);

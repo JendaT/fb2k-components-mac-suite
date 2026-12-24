@@ -16,6 +16,7 @@
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
 // TEST_DEPS: src/UI/IntakeSetupSheet.mm src/Core/IntakeSetupModel.mm src/Core/IntakeSetupSpec.mm src/Core/IntakeDoctor.mm src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSettingsParse.mm src/Core/IntakeErrorMap.mm src/Core/IntakeEnvelope.mm src/Core/IntakePath.mm
+// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_FRAMEWORKS: AppKit
 //
 

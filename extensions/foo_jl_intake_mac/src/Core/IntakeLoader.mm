@@ -8,6 +8,7 @@
 #include "IntakeCapabilities.h"
 #include "IntakeCliRunner.h"
 #include "IntakeIncome.h"
+#include "IntakeLinkReader.h"
 #include "intake/IntakeLog.h"
 #include "IntakePath.h"
 #include "IntakeStatusModel.h"

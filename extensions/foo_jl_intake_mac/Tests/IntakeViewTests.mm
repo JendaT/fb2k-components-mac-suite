@@ -13,6 +13,7 @@
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeStatusModel.mm src/Core/IntakeTargetPath.mm
 // TEST_DEPS: src/Core/IntakeFields.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
 //
 
 #import <Foundation/Foundation.h>

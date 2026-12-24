@@ -19,6 +19,7 @@
 //
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeReviewRule.mm
+// TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 
 #import <Foundation/Foundation.h>

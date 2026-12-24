@@ -10,6 +10,7 @@
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm
 // TEST_DEPS: src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 
 #import <Foundation/Foundation.h>

@@ -38,6 +38,7 @@
 //     runs, only the picks it doesn't include are asked about.
 //
 // TEST_DEPS: src/UI/IntakeTagReviewWindow.mm src/Core/IntakeTagReview.mm src/Core/IntakePath.mm
+// TEST_DEPS: src/Core/IntakePathNS.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>

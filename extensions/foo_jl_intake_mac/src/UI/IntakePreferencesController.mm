@@ -133,9 +133,11 @@
 #include "../Integration/IntakeSetupFlow.h"
 
 #include "../Core/IntakeCommandArgs.h"
+#include "../Core/IntakeLinkReader.h"
 #include "../Core/IntakeLoadPolicy.h"
 #include "../Core/IntakeMountAliases.h"
 #include "intake/IntakeLog.h"
+#include "../Core/IntakePathChecks.h"
 #include "../Core/IntakeSettingsParse.h"
 #include "../Core/IntakeSetupModel.h"
 #include "../Core/IntakeSetupState.h"

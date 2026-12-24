@@ -21,10 +21,12 @@
 //  symlink read through posixLinkReader. Synthetic names only.
 //
 // TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeMountAliases.mm src/Core/IntakeSettingsParse.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
+#include "../src/Core/IntakeLinkReader.h"
 #include "../src/Core/IntakeMountAliases.h"
 #include "../src/Core/IntakePath.h"
 #include "../src/Core/IntakeWatchSet.h"

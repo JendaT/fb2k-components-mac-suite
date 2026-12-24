@@ -5,9 +5,6 @@
 
 #include "IntakeSettingsParse.h"
 
-#include <sys/stat.h>
-#include <unistd.h>
-
 #include <unordered_set>
 
 namespace intake JL_HIDDEN {
@@ -23,16 +20,6 @@ std::string_view trimmed(std::string_view s, const char *chars) {
     if (first == std::string_view::npos) return std::string_view();
     const size_t last = s.find_last_not_of(chars);
     return s.substr(first, last - first + 1);
-}
-
-// The common start of every check: Empty, NotAbsolute, Missing, or Ok with
-// `st` filled.
-PathCheck statPath(const std::string &path, struct stat &st) {
-    if (path.empty()) return PathCheck::Empty;
-    if (path[0] != '/') return PathCheck::NotAbsolute;
-    if (hasNul(path)) return PathCheck::Missing;
-    if (stat(path.c_str(), &st) != 0) return PathCheck::Missing;
-    return PathCheck::Ok;
 }
 
 } // anonymous namespace
@@ -164,47 +151,9 @@ const char *pathCheckText(PathCheck check) {
     return "unknown";
 }
 
-bool isExecutableFile(const std::string &path) {
-    return checkExecutable(path) == PathCheck::Ok;
-}
-
-bool isReadableFile(const std::string &path) {
-    return checkReadableFile(path) == PathCheck::Ok;
-}
-
-PathCheck checkExecutable(const std::string &path) {
-    struct stat st;
-    const PathCheck base = statPath(path, st);
-    if (base != PathCheck::Ok) return base;
-    if (!S_ISREG(st.st_mode)) return PathCheck::NotFile;
-    if (access(path.c_str(), X_OK) != 0) return PathCheck::NotExecutable;
-    return PathCheck::Ok;
-}
-
-PathCheck checkReadableFile(const std::string &path) {
-    struct stat st;
-    const PathCheck base = statPath(path, st);
-    if (base != PathCheck::Ok) return base;
-    if (!S_ISREG(st.st_mode)) return PathCheck::NotFile;
-    if (access(path.c_str(), R_OK) != 0) return PathCheck::NotReadable;
-    return PathCheck::Ok;
-}
-
-PathCheck checkDirectory(const std::string &path) {
-    struct stat st;
-    const PathCheck base = statPath(path, st);
-    if (base != PathCheck::Ok) return base;
-    if (!S_ISDIR(st.st_mode)) return PathCheck::NotDirectory;
-    return PathCheck::Ok;
-}
-
 bool isScriptCliPath(std::string_view path) {
     static constexpr std::string_view kSuffix = ".ts";
     return path.size() >= kSuffix.size() && path.substr(path.size() - kSuffix.size()) == kSuffix;
-}
-
-PathCheck checkCliPath(const std::string &path) {
-    return isScriptCliPath(path) ? checkReadableFile(path) : checkExecutable(path);
 }
 
 // --- bun ---
@@ -241,13 +190,6 @@ std::vector<std::string> bunCandidates(const std::vector<std::string> &searchDir
         if (seen.insert(candidate).second) out.push_back(std::move(candidate));
     }
     return out;
-}
-
-std::string findBun(const std::vector<std::string> &searchDirs) {
-    for (const std::string &candidate : bunCandidates(searchDirs)) {
-        if (isExecutableFile(candidate)) return candidate;
-    }
-    return std::string();
 }
 
 } // namespace intake

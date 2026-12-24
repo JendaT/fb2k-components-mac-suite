@@ -11,9 +11,8 @@
 //     number and what is wrong with it, for the page's inline flags;
 //     parseWatchFolders (IntakeConfig, IntakeWatchSet) keeps the usable
 //     folders, parseShareLinks (IntakeConfig, B11) the usable links.
-//   - Executables and folders: the CLI path, the bun path and the rules
-//     folder. IntakeCommandArgs uses isExecutableFile, isReadableFile and
-//     the bun search below when it builds a call.
+//   - Executables and folders: the verdicts on the CLI path, the bun path
+//     and the rules folder. IntakePathChecks reaches them on the disk.
 //   - bun: the search directories and the candidates in them, in the order
 //     IntakeCommandArgs probes them (PLAN.md 3.4).
 //   - Confirmations (confirm_reject B6, confirm_gc B9): ints, 0 off,
@@ -21,9 +20,7 @@
 //   - auto_scan (B12): an int read the same way, 0 off, anything else on,
 //     default on (autoScanSetting).
 //
-//  Thread-safety: reentrant. The path checks and findBun read the
-//  filesystem (stat, access), so never call them on the decorate path or,
-//  for a path that may lie on a network share, on the main thread.
+//  Thread-safety: pure functions; nothing here reads the filesystem.
 //
 
 #pragma once
@@ -108,21 +105,8 @@ enum class PathCheck {
 // "not found", "not executable", ... ; "ok" for Ok.
 const char *pathCheckText(PathCheck check);
 
-// stat() says a regular file (symlinks followed) and access(X_OK) passes.
-bool isExecutableFile(const std::string &path);
-// stat() says a regular file and access(R_OK) passes.
-bool isReadableFile(const std::string &path);
-
-PathCheck checkExecutable(const std::string &path);
-PathCheck checkReadableFile(const std::string &path);
-PathCheck checkDirectory(const std::string &path);
-
 // A CLI path ending in ".ts" runs as `<bun> <path>` (PLAN.md 3.4).
 bool isScriptCliPath(std::string_view path);
-// The CLI path: a .ts script must be a readable file, anything else an
-// executable one.
-PathCheck checkCliPath(const std::string &path);
-
 // --- bun ---
 
 // The value of NAME in a "NAME=value" list (the first match, like getenv),
@@ -137,9 +121,6 @@ std::vector<std::string> defaultBunSearchDirs(const std::vector<std::string> &en
 // trailing slashes dropped ("/bun" for "/"), each once, in order. No
 // filesystem access.
 std::vector<std::string> bunCandidates(const std::vector<std::string> &searchDirs);
-
-// The first candidate that is an executable file, or "".
-std::string findBun(const std::vector<std::string> &searchDirs);
 
 // --- confirmations ---
 

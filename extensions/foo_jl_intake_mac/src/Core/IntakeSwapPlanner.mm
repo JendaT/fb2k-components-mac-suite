@@ -7,6 +7,7 @@
 
 #include "IntakeEnvelope.h"
 #include "IntakePath.h"
+#include "IntakePathNS.h"
 #include "IntakeSettingsParse.h"  // lexicalAbsolutePath
 #include "IntakeSidecarMembers.h"
 #include "IntakeStatusModel.h"
@@ -214,15 +215,6 @@ long matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey) {
         if (normalized == normalizedItem) return static_cast<long>(i);
     }
     return -1;
-}
-
-bool libraryPathFor(const PlacedRootFiles &root, size_t index, std::string &out) {
-    out.clear();
-    if (index >= root.files.size()) return false;
-    const std::string target = lexicalAbsolutePath(root.targetPath);
-    if (target.empty()) return false;
-    out = lexicalAbsolutePath(joinPath(target, root.files[index].path));
-    return !out.empty();
 }
 
 SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey) {

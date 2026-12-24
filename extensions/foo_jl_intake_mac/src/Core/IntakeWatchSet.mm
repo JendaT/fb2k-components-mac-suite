@@ -8,10 +8,7 @@
 #include "IntakePath.h"
 
 #include <algorithm>
-#include <climits>
 #include <deque>
-#include <sys/stat.h>
-#include <unistd.h>
 #include <unordered_set>
 
 namespace intake JL_HIDDEN {
@@ -125,18 +122,6 @@ const MountEntry *mountHolding(std::string_view path, const std::vector<MountEnt
 bool mayResolvePath(std::string_view path, const std::vector<MountEntry> &mounts) {
     const MountEntry *m = mountHolding(path, mounts);
     return m != nullptr && !isNetworkMount(*m);
-}
-
-LinkCheck posixLinkReader(const std::string &path, std::string &target) {
-    target.clear();
-    struct stat st;
-    if (::lstat(path.c_str(), &st) != 0) return LinkCheck::Missing;
-    if (!S_ISLNK(st.st_mode)) return LinkCheck::NotLink;
-    char buffer[PATH_MAX];
-    const ssize_t n = ::readlink(path.c_str(), buffer, sizeof buffer);
-    if (n <= 0 || static_cast<size_t>(n) >= sizeof buffer) return LinkCheck::Missing;
-    target.assign(buffer, static_cast<size_t>(n));
-    return LinkCheck::Link;
 }
 
 std::string resolveLocalPath(const std::string &path, const std::vector<MountEntry> &mounts,

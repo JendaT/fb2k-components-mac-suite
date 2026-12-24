@@ -7,7 +7,7 @@
 
 #include "intake/IntakeLog.h"
 #include "IntakeProcess.h"
-#include "IntakeSettingsParse.h"
+#include "IntakePathChecks.h"
 
 #include <cerrno>
 #include <csignal>

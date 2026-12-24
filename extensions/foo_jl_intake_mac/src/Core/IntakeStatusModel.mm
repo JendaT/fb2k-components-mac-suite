@@ -7,6 +7,7 @@
 
 #include "intake/IntakeLog.h"
 #include "IntakePath.h"
+#include "IntakePathNS.h"
 
 #import <CoreFoundation/CoreFoundation.h>
 

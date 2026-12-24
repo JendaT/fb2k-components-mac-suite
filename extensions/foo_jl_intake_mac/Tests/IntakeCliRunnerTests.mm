@@ -18,6 +18,7 @@
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeSettingsParse.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
+// TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 
 #import <Foundation/Foundation.h>

@@ -5,9 +5,9 @@
 
 #include "IntakePath.h"
 
-#import <CoreFoundation/CoreFoundation.h>
-
 #include <functional>
+
+#include "common/Text.h"
 
 namespace intake JL_HIDDEN {
 
@@ -94,31 +94,9 @@ void normalizeLexically(std::string_view p, std::string &out) {
 }
 
 // Rewrites `s` (UTF-8) to NFC in place. Leaves it unchanged when it is not
-// valid UTF-8. Uses CoreFoundation directly, so nothing is autoreleased on
-// the caller's thread.
+// valid UTF-8.
 void toNFC(std::string &s) {
-    CFStringRef str = CFStringCreateWithBytes(kCFAllocatorDefault,
-                                              reinterpret_cast<const UInt8 *>(s.data()),
-                                              static_cast<CFIndex>(s.size()),
-                                              kCFStringEncodingUTF8, false);
-    if (!str) return;  // invalid UTF-8
-    CFMutableStringRef mut = CFStringCreateMutableCopy(kCFAllocatorDefault, 0, str);
-    CFRelease(str);
-    if (!mut) return;
-    CFStringNormalize(mut, kCFStringNormalizationFormC);
-
-    const CFRange range = CFRangeMake(0, CFStringGetLength(mut));
-    CFIndex needed = 0;
-    CFStringGetBytes(mut, range, kCFStringEncodingUTF8, 0, false, nullptr, 0, &needed);
-    std::string result(static_cast<size_t>(needed), '\0');
-    CFIndex used = 0;
-    const CFIndex converted = CFStringGetBytes(mut, range, kCFStringEncodingUTF8, 0, false,
-                                               reinterpret_cast<UInt8 *>(result.data()),
-                                               needed, &used);
-    CFRelease(mut);
-    if (converted != range.length) return;
-    result.resize(static_cast<size_t>(used));
-    s.swap(result);
+    if (jl::text::isValidUtf8(s)) s = jl::text::normalize(s, jl::text::Form::Composed);
 }
 
 } // anonymous namespace
@@ -220,36 +198,4 @@ const char *pathStatusName(PathStatus status) {
     return "Unknown";
 }
 
-void copyUTF8(NSString *string, std::string &out) {
-    out.clear();
-    if (string == nil) return;
-    CFStringRef cf = (__bridge CFStringRef)string;
-    if (const char *fast = CFStringGetCStringPtr(cf, kCFStringEncodingUTF8)) {
-        out.assign(fast);
-        return;
-    }
-    const CFRange range = CFRangeMake(0, CFStringGetLength(cf));
-    CFIndex needed = 0;
-    CFStringGetBytes(cf, range, kCFStringEncodingUTF8, 0, false, nullptr, 0, &needed);
-    out.resize(static_cast<size_t>(needed));
-    CFIndex used = 0;
-    CFStringGetBytes(cf, range, kCFStringEncodingUTF8, 0, false,
-                     reinterpret_cast<UInt8 *>(out.data()), needed, &used);
-    out.resize(static_cast<size_t>(used));
-}
-
 } // namespace intake
-
-NSString *IntakeNormalizedPath(NSString *path, intake::PathStatus *status) {
-    std::string raw;
-    intake::copyUTF8(path, raw);
-    std::string buffer;
-    std::string_view out;
-    const intake::PathStatus result = intake::normalizePath(raw, buffer, out);
-    if (status) *status = result;
-    if (result != intake::PathStatus::Ok) return nil;
-    if (out.data() == raw.data() && out.size() == raw.size()) return [path copy];
-    return [[NSString alloc] initWithBytes:out.data()
-                                    length:out.size()
-                                  encoding:NSUTF8StringEncoding];
-}

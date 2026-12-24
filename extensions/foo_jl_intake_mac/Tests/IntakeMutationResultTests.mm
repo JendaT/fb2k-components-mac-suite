@@ -26,6 +26,7 @@
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeRootErrors.mm src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakeActivity.mm
+// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>

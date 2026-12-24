@@ -112,7 +112,6 @@ enum class LinkCheck {
     Missing, // does not exist, or cannot be examined
 };
 using LinkReader = std::function<LinkCheck(const std::string &path, std::string &target)>;
-LinkCheck posixLinkReader(const std::string &path, std::string &target);
 
 // How resolveLocalPath ended.
 enum class ResolveEnd {

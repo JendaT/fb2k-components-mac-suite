@@ -8,6 +8,7 @@
 //  paths only.
 //
 // TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>

@@ -37,9 +37,9 @@
 //  the index normalise again: the second pass returns the same bytes.
 //
 //  Cost: the common case (already-normal ASCII, with or without file://)
-//  is one scan of the input with no allocation and no Foundation call. Other
+//  is one scan of the input with no allocation. Other
 //  ASCII input costs one copy into the caller's buffer. Only non-ASCII input
-//  goes through CoreFoundation for NFC.
+//  goes through Unicode normalization.
 //
 //  Thread-safety: all functions are reentrant; there is no shared state.
 //
@@ -77,7 +77,7 @@ PathStatus normalizePath(std::string_view input, std::string &buffer, std::strin
 PathStatus normalizePath(std::string_view input, std::string &out);
 
 // The ASCII folder of a path that normalizePath() would send through NFC,
-// so a lookup can rule the path out before paying for CoreFoundation
+// so a lookup can rule the path out before paying for normalization
 // (IntakeView::mayHaveRecord). For `input` (a native path or file://) with
 // a non-ASCII byte: true, with `head` viewing the native part of `input` up
 // to the last '/' before the first non-ASCII byte. The match key of `input`
@@ -94,26 +94,3 @@ bool asciiFolderOf(std::string_view input, std::string_view &head);
 const char *_Nonnull pathStatusName(PathStatus status);
 
 } // namespace intake
-
-#ifdef __OBJC__
-#import <Foundation/Foundation.h>
-
-namespace intake JL_HIDDEN {
-
-// Copies the UTF-8 bytes of `string` into `out` without autoreleasing
-// anything. A nil string yields an empty `out`.
-void copyUTF8(NSString *_Nullable string, std::string &out);
-
-} // namespace intake
-
-NS_ASSUME_NONNULL_BEGIN
-
-/// Foundation convenience for callers holding NSStrings (e.g. root paths from
-/// parsed status JSON): the normalised match key, or nil unless the status is
-/// Ok. A lookup key only: never use it for filesystem access (see the top of
-/// this file). `status` (optional) receives the status either way.
-NSString *_Nullable IntakeNormalizedPath(NSString *_Nullable path,
-                                         intake::PathStatus *_Nullable status);
-
-NS_ASSUME_NONNULL_END
-#endif

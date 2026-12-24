@@ -27,11 +27,11 @@
 #pragma once
 
 #include "../Core/IntakeNames.h"
+#include "../Core/IntakeSlowVolumeGuard.h"
 #import "../fb2k_sdk.h"
 
 namespace intake JL_HIDDEN {
 
-class NativePathMenuBudget;
 
 // The path to match, or nullptr for no match. The result points into `path`
 // or `scratch` and is valid until either changes. `menuBudget` (the context

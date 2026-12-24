@@ -16,6 +16,7 @@
 // TEST_DEPS: src/Core/IntakeWatchSet.mm src/Core/IntakeSettingsParse.mm
 // TEST_DEPS: src/Core/IntakeTargetPath.mm
 // TEST_DEPS: src/Core/IntakeFields.mm src/Core/IntakeStatusModel.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>

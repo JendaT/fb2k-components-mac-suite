@@ -44,6 +44,7 @@
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeMountAliases.mm src/Core/IntakeWatchSet.mm
 // TEST_DEPS: src/Core/IntakeSwapPlanner.mm src/Core/IntakeSidecarMembers.mm
+// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm src/Core/IntakePlacedFiles.mm
 // TEST_FRAMEWORKS: AppKit
 //
 

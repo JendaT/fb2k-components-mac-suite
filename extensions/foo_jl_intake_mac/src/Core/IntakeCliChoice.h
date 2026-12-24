@@ -24,10 +24,10 @@
 #include <string>
 
 #include "IntakeNames.h"
+#include "IntakeProcessTypes.h"
 
 namespace intake JL_HIDDEN {
 
-struct ProcessResult;
 
 // The labels of the preferences page's Command-line tool card, which the
 // texts below name.
