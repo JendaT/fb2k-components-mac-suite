@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shared branding and about page utilities
 - Shared preferences UI utilities for consistent styling
 - Distribution packaging scripts
+- **Suite popover**: The download button beside "?" on every component's preferences page lists the suite's released components, installs or updates the ticked ones from GitHub and restarts foobar2000.
+- **Preferences pages**: Album Art, Biography, BPM Analyzer, Effects DSP and Playback Controls have one, saying where their settings are.
 
 ### Changed
 - **SDK**: Built against foobar2000 SDK 2026-10-01; components now compile as C++20 and link the renamed `libpfc.a`.
