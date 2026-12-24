@@ -15,32 +15,36 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
+source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
+
+core_begin -O1
+
 echo "==> Compiling unit tests (QueueReorderPlanner)..."
-clang++ -std=gnu++20 -O1 -Wall \
+core_cxx -std=gnu++20 -O1 -Wall \
     "$PROJECT_DIR/Tests/QueueReorderPlannerTests.cpp" \
     "$PROJECT_DIR/src/Core/QueueReorderPlanner.cpp" \
     -o "$TEST_BUILD_DIR/reorder_tests"
 
 echo "==> Compiling unit tests (QueueFormatting)..."
-clang++ -std=gnu++20 -O1 -Wall \
+core_cxx -std=gnu++20 -O1 -Wall \
     "$PROJECT_DIR/Tests/QueueFormattingTests.cpp" \
     "$PROJECT_DIR/src/Core/QueueFormatting.cpp" \
     -o "$TEST_BUILD_DIR/formatting_tests"
 
 echo "==> Compiling unit tests (QueuePersistence)..."
-clang++ -std=gnu++20 -O1 -Wall \
+core_cxx -std=gnu++20 -O1 -Wall \
     "$PROJECT_DIR/Tests/QueuePersistenceTests.cpp" \
     "$PROJECT_DIR/src/Core/QueuePersistence.cpp" \
     -o "$TEST_BUILD_DIR/persistence_tests"
 
 echo "==> Compiling unit tests (StopAfterQueuePolicy)..."
-clang++ -std=gnu++20 -O1 -Wall \
+core_cxx -std=gnu++20 -O1 -Wall \
     "$PROJECT_DIR/Tests/StopAfterQueuePolicyTests.cpp" \
     "$PROJECT_DIR/src/Core/StopAfterQueuePolicy.cpp" \
     -o "$TEST_BUILD_DIR/stopafterqueue_tests"
 
 echo "==> Compiling unit tests (QueueDropParser)..."
-clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
+core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/QueueDropParserTests.mm" \
     "$PROJECT_DIR/src/Core/QueueDropParser.mm" \
     -framework Foundation \
@@ -52,3 +56,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/persistence_tests"
 "$TEST_BUILD_DIR/stopafterqueue_tests"
 "$TEST_BUILD_DIR/dropparser_tests"
+
+core_tests_build
+core_tests_run

@@ -4,6 +4,7 @@
 require 'fileutils'
 require 'securerandom'
 require_relative '../../../shared/sdk_config'
+require_relative '../../../shared/core_sources'
 
 # Generate UUID for Xcode (24 character hex string)
 def generate_uuid
@@ -652,7 +653,7 @@ pbxproj_content += <<~PBXPROJ
 PBXPROJ
 
 # Write the project file
-File.write("#{PROJECT_NAME}.xcodeproj/project.pbxproj", pbxproj_content)
+File.write("#{PROJECT_NAME}.xcodeproj/project.pbxproj", CoreSources.add_to(pbxproj_content, "cloud_streamer"))
 
 puts ""
 puts "Xcode project generated successfully!"

@@ -61,6 +61,9 @@
 # code; the script stays as the record of that guard and runs by hand. List's golden checksums
 # (Tests/SimPlaylistViewListGoldenTests.mm) stay here as an ordinary suite.
 #
+# core/common and core/<component>, the shared C++ core, are the suite core_tests once the component has a folder there
+# (shared/scripts/core_tests.sh); a module or a TEST_DEPS file that has moved there comes from libcore.a.
+#
 # Usage: run_tests.sh [--coverage]
 #   --coverage  Recompile with llvm source coverage instead of sanitizers and
 #               print a per-Core-file line coverage report after the run, then
@@ -75,6 +78,8 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 LOG_DIR="$TEST_BUILD_DIR/logs"
 
 mkdir -p "$TEST_BUILD_DIR"
+
+source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 COVERAGE=0
 while [ $# -gt 0 ]; do
@@ -107,6 +112,8 @@ else
     INSTRUMENT_FLAGS=(-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
     OPT_FLAG=-O1
 fi
+
+core_begin "$OPT_FLAG" "${INSTRUMENT_FLAGS[@]}"
 
 # The values of a test file's "// <name>: <value> [<value>...]" lines.
 directive_values() {
@@ -292,14 +299,18 @@ compile_suite() {
     if [ "$COVERAGE" = "1" ]; then
         # For the report: a file with no code can't show up in llvm-cov, compiled or not.
         for source in "${sources[@]}"; do
-            clang++ "${compile_flags[@]}" -MM "$source" >> "$LOG_DIR/compile.$name.deps" 2>/dev/null || true
+            clang++ "${CORE_INCLUDES[@]}" "${compile_flags[@]}" -MM "$source" >> "$LOG_DIR/compile.$name.deps" 2>/dev/null || true
         done
     fi
     rm -f "$out.profraw"
     echo "==> Compiling unit tests ($module)..."
     # link_flags is empty for most .cpp tests; expanding an empty array trips
     # set -u on bash 3.2 (macOS), hence the +-form.
-    clang++ "${compile_flags[@]}" "${sources[@]}" ${link_flags[@]+"${link_flags[@]}"} -o "$out"
+    core_cxx "${compile_flags[@]}" "${sources[@]}" ${link_flags[@]+"${link_flags[@]}"} -o "$out"
+}
+
+core_suite() {
+    core_tests_build && core_tests_run
 }
 
 run_binary() {
@@ -311,7 +322,7 @@ TEST_FILES=()
 for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp; do
     [ -e "$test_file" ] && TEST_FILES+=("$test_file")
 done
-if [ "${#TEST_FILES[@]}" -eq 0 ]; then
+if [ "${#TEST_FILES[@]}" -eq 0 ] && [ "$CORE_ACTIVE" = 0 ]; then
     echo "ERROR: no tests discovered in $PROJECT_DIR/Tests" >&2
     exit 1
 fi
@@ -322,7 +333,9 @@ start_job script.check_sdk_free "$SCRIPT_DIR/check_sdk_free.sh"
 start_job script.shared_versions "$SCRIPT_DIR/check_shared_versions.sh"
 start_job script.block_captures python3 -I -B "$SCRIPT_DIR/check_block_captures.py"
 
-for test_file in "${TEST_FILES[@]}"; do
+[ "$CORE_ACTIVE" = 0 ] || start_job script.core_tests core_suite
+
+for test_file in ${TEST_FILES[@]+"${TEST_FILES[@]}"}; do
     base="$(basename "$test_file")"
     name="${base%.*}"          # FooTests
     module="${base%Tests.*}"   # Foo
@@ -360,6 +373,7 @@ for test_file in "${TEST_FILES[@]}"; do
     set -f
     for dep in $(directive_values TEST_DEPS "$test_file"); do
         if [ ! -f "$PROJECT_DIR/$dep" ]; then
+            ! core_has "$(basename "$dep")" || continue
             SUITE_REFUSAL[$i]="$base declares missing TEST_DEPS file: $dep"
             break
         fi
@@ -427,6 +441,12 @@ print_script_suite() {
         fail_suite "$2"
     fi
 }
+if [ "$CORE_ACTIVE" = 1 ]; then
+    print_script_suite script.core_tests core_tests "Testing core/common and core/$CORE_COMPONENT..."
+    for profile in "$CORE_BUILD_DIR"/*.profraw; do
+        [ ! -f "$profile" ] || BINARIES+=("${profile%.profraw}")
+    done
+fi
 print_script_suite script.probe_report_check probe_report_check "Checking the probe report against its fixtures..."
 print_script_suite script.check_sdk_free check_sdk_free "Checking the view compiles with no SDK..."
 print_script_suite script.shared_versions shared_versions \
@@ -434,7 +454,7 @@ print_script_suite script.shared_versions shared_versions \
 print_script_suite script.block_captures block_captures "Checking no block holds a reference parameter..."
 
 if [ "$COVERAGE" = "1" ] && [ "${#BINARIES[@]}" -gt 0 ]; then
-    echo "==> Coverage report (src/Core)..."
+    echo "==> Coverage report (src/Core, core/$CORE_COMPONENT)..."
     profdata="$TEST_BUILD_DIR/tests.profdata"
     # A binary that crashed may have written no profile.
     profiles=()
@@ -452,7 +472,7 @@ if [ "$COVERAGE" = "1" ] && [ "${#BINARIES[@]}" -gt 0 ]; then
         done
     fi
     xcrun llvm-cov report "${object_args[@]}" -instr-profile="$profdata" \
-        "$PROJECT_DIR"/src/Core/*.h "$PROJECT_DIR"/src/Core/*.mm "$PROJECT_DIR"/src/Core/*.cpp
+        "${CORE_COVERAGE_SOURCES[@]}"
 
     # The table above leaves out what no binary compiled, and a check count says
     # little (most checks come from one randomized suite). Report modules and lines.

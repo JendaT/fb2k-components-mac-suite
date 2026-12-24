@@ -1,0 +1,167 @@
+# The shared C++ core: core/common and one folder per component. See docs/cpp-core/PLAN.md, section 2.
+#
+#   cmake -S core -B build/core-mac -G Ninja
+#   cmake -S core -B build/core-win -G Ninja --toolchain cmake/win-x64-clang-cl.cmake
+#   cmake --build <tree> && ctest --test-dir <tree> --output-on-failure
+#
+# Every folder here that has a CMakeLists.txt is built. A component's is one line:
+#
+#   jl_component(<folder name> [LIBS jl_sqlite jl_gzip])
+#
+# Folders are flat. *.cpp in a component's folder is its core, fb2k/ its SDK layer, third_party/ the code it brings
+# along, tests/ its tests. shared/core_sources.rb and shared/scripts/core_tests.sh follow the same rules.
+
+cmake_minimum_required(VERSION 3.24)
+set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "Oldest macOS, as in the components")
+if(NOT CMAKE_BUILD_TYPE)
+  # Before project(), which would choose Debug for Windows.
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+project(jl_core LANGUAGES C CXX)
+if(APPLE)
+  enable_language(OBJCXX)
+endif()
+
+foreach(l CXX OBJCXX)
+  set(CMAKE_${l}_STANDARD 20)
+  set(CMAKE_${l}_STANDARD_REQUIRED ON)
+  set(CMAKE_${l}_EXTENSIONS OFF)
+endforeach()
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+# assert stays on: no Mac component defines NDEBUG either.
+foreach(l C CXX OBJCXX)
+  foreach(c RELEASE RELWITHDEBINFO MINSIZEREL)
+    string(REGEX REPLACE "[-/]DNDEBUG" "" CMAKE_${l}_FLAGS_${c} "${CMAKE_${l}_FLAGS_${c}}")
+  endforeach()
+endforeach()
+
+set(JL_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+
+if(WIN32)
+  if(PROJECT_IS_TOP_LEVEL)
+    # Tests bring Microsoft's C and C++ runtime along: under Wine the DLLs are Wine's own versions.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+  endif()
+  if(NOT TARGET fb2k_sdk)
+    include("${JL_CORE_DIR}/../cmake/fb2k_sdk.cmake")
+  endif()
+endif()
+
+add_library(jl_options INTERFACE)
+if(MSVC)
+  target_compile_options(jl_options INTERFACE /W4 /WX /utf-8 /fp:precise /permissive- /Zc:__cplusplus)
+  target_compile_definitions(jl_options INTERFACE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+else()
+  target_compile_options(jl_options INTERFACE -Wall -Wextra -Werror)
+endif()
+# Error{ErrorKind::Cancelled} and the like leave members out on purpose; they are value-initialized.
+target_compile_options(jl_options INTERFACE -Wno-missing-field-initializers)
+
+# jl_library(<target> [LIBS <target>...]): the .cpp files of the current folder. Without any, headers alone.
+# Each header is also compiled by itself, so it can't lean on what its users include.
+function(jl_library target)
+  cmake_parse_arguments(A "" "" "LIBS" ${ARGN})
+  file(GLOB sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+  file(GLOB headers CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
+  if(sources)
+    add_library(${target} STATIC ${sources})
+    target_link_libraries(${target} PRIVATE jl_options PUBLIC ${A_LIBS})
+    target_include_directories(${target} PUBLIC "${JL_CORE_DIR}")
+  else()
+    add_library(${target} INTERFACE)
+    target_link_libraries(${target} INTERFACE ${A_LIBS})
+    target_include_directories(${target} INTERFACE "${JL_CORE_DIR}")
+  endif()
+  if(headers)
+    set(checks "")
+    foreach(h ${headers})
+      file(RELATIVE_PATH name "${JL_CORE_DIR}" "${h}")
+      set(check "${CMAKE_CURRENT_BINARY_DIR}/${target}_headers/${name}.cpp")
+      file(CONFIGURE OUTPUT "${check}" CONTENT "#include \"${name}\"\n" @ONLY)
+      list(APPEND checks "${check}")
+    endforeach()
+    add_library(${target}_headers OBJECT ${checks})
+    target_link_libraries(${target}_headers PRIVATE jl_options ${target})
+  endif()
+endfunction()
+
+# jl_tests(<target>): each tests/*Tests.cpp is a program, on the Mac each tests/*Tests.mm too.
+function(jl_tests target)
+  file(GLOB tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*Tests.cpp")
+  if(APPLE)
+    file(GLOB mac CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*Tests.mm")
+    list(APPEND tests ${mac})
+  endif()
+  set(fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+  if(WIN32 AND NOT CMAKE_HOST_WIN32)
+    set(fixtures "Z:${fixtures}")
+  endif()
+  foreach(t ${tests})
+    get_filename_component(name "${t}" NAME_WE)
+    set(program ${target}_${name})
+    add_executable(${program} "${t}")
+    target_link_libraries(${program} PRIVATE jl_options ${target})
+    target_compile_definitions(${program} PRIVATE "JL_FIXTURES=\"${fixtures}\"")
+    if(t MATCHES "\\.mm$")
+      target_compile_options(${program} PRIVATE -fobjc-arc)
+      target_link_libraries(${program} PRIVATE "-framework Foundation")
+    endif()
+    add_test(NAME ${program} COMMAND ${program})
+  endforeach()
+endfunction()
+
+function(jl_component name)
+  cmake_parse_arguments(A "" "" "LIBS" ${ARGN})
+  set(target jl_${name})
+  set(libs jl_common ${A_LIBS})
+
+  if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+    file(GLOB_RECURSE vendored CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/*.cpp"
+      "${CMAKE_CURRENT_SOURCE_DIR}/third_party/*.c")
+    set(scope INTERFACE)
+    if(vendored)
+      add_library(${target}_third_party STATIC ${vendored})
+      target_compile_options(${target}_third_party PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
+      set(scope PUBLIC)
+    else()
+      add_library(${target}_third_party INTERFACE)
+    endif()
+    target_include_directories(${target}_third_party SYSTEM ${scope} "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+    list(APPEND libs ${target}_third_party)
+  endif()
+
+  jl_library(${target} LIBS ${libs})
+  jl_tests(${target})
+
+  # An OBJECT library: a linker leaves out objects of a static one that nothing refers to, and service factories
+  # are such objects. On the Mac the component build compiles this layer.
+  file(GLOB sdk_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/fb2k/*.cpp")
+  if(TARGET fb2k_sdk AND sdk_sources)
+    add_library(${target}_fb2k OBJECT ${sdk_sources})
+    target_link_libraries(${target}_fb2k PRIVATE jl_options PUBLIC ${target} fb2k_sdk fb2k_pfc)
+    if(TARGET jl_fb2k)
+      target_link_libraries(${target}_fb2k PUBLIC jl_fb2k)
+    endif()
+  endif()
+endfunction()
+
+enable_testing()
+if(CMAKE_HOST_UNIX)
+  add_test(NAME layers COMMAND "${JL_CORE_DIR}/check_layers.sh")
+endif()
+
+# The components' order doesn't matter, but they need the common targets.
+set(_first common fb2k)
+file(GLOB _lists RELATIVE "${JL_CORE_DIR}" CONFIGURE_DEPENDS "${JL_CORE_DIR}/*/CMakeLists.txt")
+foreach(_list ${_lists})
+  get_filename_component(_dir "${_list}" DIRECTORY)
+  if(NOT _dir IN_LIST _first)
+    list(APPEND _first ${_dir})
+  endif()
+endforeach()
+foreach(_dir ${_first})
+  if(EXISTS "${JL_CORE_DIR}/${_dir}/CMakeLists.txt")
+    add_subdirectory(${_dir})
+  endif()
+endforeach()

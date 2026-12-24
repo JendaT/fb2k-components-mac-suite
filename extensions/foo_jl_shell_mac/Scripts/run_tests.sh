@@ -16,13 +16,23 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
-CORE_SOURCES=("$PROJECT_DIR"/src/Core/*.cpp)
+source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
+
+core_begin -O1
+
+CORE_SOURCES=()
+for source in "$PROJECT_DIR"/src/Core/*.cpp; do
+    [ ! -f "$source" ] || CORE_SOURCES+=("$source")
+done
 FAILED=0
+FOUND=0
 
 for test_file in "$PROJECT_DIR"/Tests/*Tests.cpp; do
+    [ -f "$test_file" ] || continue
+    FOUND=1
     name="$(basename "$test_file" .cpp)"
     echo "==> Compiling $name..."
-    clang++ -std=gnu++20 -O1 -Wall -Wextra \
+    core_cxx -std=gnu++20 -O1 -Wall -Wextra \
         "$test_file" "${CORE_SOURCES[@]}" \
         -o "$TEST_BUILD_DIR/$name"
     echo "==> Running $name..."
@@ -30,6 +40,13 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.cpp; do
         FAILED=1
     fi
 done
+
+core_tests_build
+core_tests_run || FAILED=1
+if [ "$FOUND" -eq 0 ] && [ "$CORE_OWN_TESTS" -eq 0 ]; then
+    echo "ERROR: no tests discovered in $PROJECT_DIR/Tests or $CORE_DIR/tests" >&2
+    exit 1
+fi
 
 if [ "$FAILED" -ne 0 ]; then
     echo "==> Unit tests FAILED"

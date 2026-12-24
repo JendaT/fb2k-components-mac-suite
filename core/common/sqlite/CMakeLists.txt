@@ -1,0 +1,5 @@
+jl_library(jl_sqlite LIBS jl_common)
+if(APPLE)
+  target_link_libraries(jl_sqlite INTERFACE sqlite3)
+endif()
+jl_tests(jl_sqlite)

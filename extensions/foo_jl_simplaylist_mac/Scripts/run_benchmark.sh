@@ -19,10 +19,14 @@ BENCH_BUILD_DIR="$PROJECT_DIR/build/benchmarks"
 
 mkdir -p "$BENCH_BUILD_DIR"
 
+TEST_BUILD_DIR="$BENCH_BUILD_DIR"
+source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
+core_begin -O2
+
 OUT_FILE="${1:-$BENCH_BUILD_DIR/scroll-fill-$(date +%Y%m%d-%H%M%S).txt}"
 
 echo "==> Compiling scroll-fill benchmark (-O2)..."
-clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O2 -Wall \
+core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O2 -Wall \
     "$PROJECT_DIR/Tests/ScrollFillBenchmark.mm" \
     "$PROJECT_DIR/src/Core/PlaylistLayoutModel.mm" \
     "$PROJECT_DIR/src/Core/DecorationStore.mm" \

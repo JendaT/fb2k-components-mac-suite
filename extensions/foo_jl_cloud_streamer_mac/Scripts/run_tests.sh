@@ -16,47 +16,51 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
+source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
+
+core_begin -O1
+
 CXXFLAGS=(-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -framework Foundation)
 
 echo "==> Compiling unit tests (URLUtils)..."
-clang++ "${CXXFLAGS[@]}" \
+core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/URLUtilsTests.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     -o "$TEST_BUILD_DIR/url_tests"
 
 echo "==> Compiling unit tests (CueSheet / TrackInfo)..."
-clang++ "${CXXFLAGS[@]}" \
+core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/CueSheetTests.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     -o "$TEST_BUILD_DIR/cue_tests"
 
 echo "==> Compiling unit tests (TrackTagMapper)..."
-clang++ "${CXXFLAGS[@]}" \
+core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/TrackTagMapperTests.mm" \
     "$PROJECT_DIR/src/Core/TrackTagMapper.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     -o "$TEST_BUILD_DIR/tagmapper_tests"
 
 echo "==> Compiling unit tests (YtDlpParser)..."
-clang++ "${CXXFLAGS[@]}" \
+core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/YtDlpParserTests.mm" \
     "$PROJECT_DIR/src/Core/YtDlpParser.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     -o "$TEST_BUILD_DIR/ytdlp_parser_tests"
 
 echo "==> Compiling unit tests (MixcloudParser)..."
-clang++ "${CXXFLAGS[@]}" \
+core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/MixcloudParserTests.mm" \
     "$PROJECT_DIR/src/Core/MixcloudParser.mm" \
     -o "$TEST_BUILD_DIR/mixcloud_parser_tests"
 
 echo "==> Compiling unit tests (SearchJobCore)..."
-clang++ "${CXXFLAGS[@]}" \
+core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/SearchJobCoreTests.mm" \
     -o "$TEST_BUILD_DIR/search_job_core_tests"
 
 echo "==> Compiling unit tests (CloudSearchDispatcher)..."
-clang++ "${CXXFLAGS[@]}" \
+core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/CloudSearchDispatcherTests.mm" \
     "$PROJECT_DIR/src/Services/CloudSearchDispatcher.mm" \
     "$PROJECT_DIR/src/Core/CloudTrack.mm" \
@@ -64,25 +68,25 @@ clang++ "${CXXFLAGS[@]}" \
     -o "$TEST_BUILD_DIR/search_dispatcher_tests"
 
 echo "==> Compiling unit tests (CloudSourcePolicy)..."
-clang++ "${CXXFLAGS[@]}" -I "$PROJECT_DIR/Tests/FakeSDK" \
+core_cxx "${CXXFLAGS[@]}" -I "$PROJECT_DIR/Tests/FakeSDK" \
     "$PROJECT_DIR/Tests/CloudSourcePolicyTests.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     -o "$TEST_BUILD_DIR/source_policy_tests"
 
 echo "==> Compiling unit tests (YtDlpProcess)..."
-clang++ "${CXXFLAGS[@]}" \
+core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/YtDlpProcessTests.mm" \
     "$PROJECT_DIR/src/Services/YtDlpProcess.mm" \
     -o "$TEST_BUILD_DIR/ytdlp_process_tests"
 
 echo "==> Compiling unit tests (RangeReader)..."
-clang++ "${CXXFLAGS[@]}" \
+core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/RangeReaderTests.mm" \
     "$PROJECT_DIR/src/Core/RangeReader.mm" \
     -o "$TEST_BUILD_DIR/range_reader_tests"
 
 echo "==> Compiling unit tests (CloudSourceEngine)..."
-clang++ "${CXXFLAGS[@]}" -I "$PROJECT_DIR/Tests/FakeSDK" \
+core_cxx "${CXXFLAGS[@]}" -I "$PROJECT_DIR/Tests/FakeSDK" \
     "$PROJECT_DIR/Tests/CloudSourceEngineTests.mm" \
     "$PROJECT_DIR/src/Services/CloudSourceEngine.mm" \
     "$PROJECT_DIR/src/Services/CloudSearchDispatcher.mm" \
@@ -103,5 +107,8 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/ytdlp_process_tests"
 "$TEST_BUILD_DIR/range_reader_tests"
 "$TEST_BUILD_DIR/source_engine_tests"
+
+core_tests_build
+core_tests_run
 
 echo "==> All unit tests passed."

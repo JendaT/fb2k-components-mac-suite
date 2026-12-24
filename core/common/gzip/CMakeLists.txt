@@ -1,0 +1,5 @@
+jl_library(jl_gzip LIBS jl_common)
+if(APPLE)
+  target_link_libraries(jl_gzip INTERFACE z)
+endif()
+jl_tests(jl_gzip)

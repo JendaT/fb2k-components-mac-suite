@@ -1,0 +1,78 @@
+#!/bin/bash
+#
+# build_slot.sh - Run a command while holding one of the machine's 4 build slots.
+#
+# Usage: build_slot.sh <command> [arguments...]
+#
+# Waits until a slot is free. Refuses to start the command, with exit status 75, if less than 8 GB of disk is free.
+# Otherwise the exit status is the command's. Within a slot, a command that calls build_slot.sh again just runs.
+#
+# A slot is a lock on an open file (lockf), which the system drops when this process ends, however it ends. Nothing
+# has to be cleaned up after a kill. The command doesn't inherit the file: a server it leaves behind holds no slot.
+
+set -uo pipefail
+
+readonly SLOTS=4
+readonly MIN_FREE_GB=8
+readonly NOT_STARTED=75
+SLOT_DIR="${JL_BUILD_SLOT_DIR:-$HOME/Library/Caches/jl-build-slots}"
+
+if [ $# -eq 0 ]; then
+    echo "Usage: build_slot.sh <command> [arguments...]" >&2
+    exit 2
+fi
+
+check_disk() {
+    local free_kb
+    free_kb="$(df -k "$PWD" | awk 'NR == 2 { print $4 }')"
+    if [ -z "$free_kb" ]; then
+        echo "build_slot: can't read the free space of $PWD" >&2
+        exit $NOT_STARTED
+    fi
+    if [ "$free_kb" -lt $((MIN_FREE_GB * 1024 * 1024)) ]; then
+        echo "build_slot: not started: $((free_kb / 1024 / 1024)) GB of disk free, $MIN_FREE_GB GB needed. Delete build folders first." >&2
+        exit $NOT_STARTED
+    fi
+}
+
+check_disk
+if [ -n "${JL_BUILD_SLOT:-}" ]; then
+    exec "$@"
+fi
+
+mkdir -p "$SLOT_DIR" || exit $NOT_STARTED
+slot=0
+waiting=0
+while [ "$slot" = 0 ]; do
+    for n in $(seq 1 $SLOTS); do
+        exec 9>>"$SLOT_DIR/slot$n" || exit $NOT_STARTED
+        if lockf -s -t 0 9; then
+            slot=$n
+            break
+        fi
+        exec 9>&-
+    done
+    if [ "$slot" = 0 ]; then
+        if [ "$waiting" = 0 ]; then
+            echo "build_slot: all $SLOTS slots are taken, waiting" >&2
+            waiting=1
+        fi
+        sleep 2
+    fi
+done
+# The wait may have been long.
+check_disk
+
+export JL_BUILD_SLOT=$slot
+"$@" 9>&- <&0 &
+child=$!
+# TERM for an interrupt too: a script's background command ignores INT.
+trap 'kill -TERM $child 2>/dev/null' TERM HUP INT
+status=0
+while :; do
+    wait "$child"
+    status=$?
+    # A signal ends wait early; go on until the command itself has ended.
+    kill -0 "$child" 2>/dev/null || break
+done
+exit $status

@@ -9,6 +9,8 @@
 # Tests are auto-discovered: every Tests/*Tests.cpp and Tests/*Tests.mm
 # becomes one binary. For FooTests.*, src/Core/Foo.cpp or src/Core/Foo.mm is
 # linked automatically when it exists (header-only modules need nothing).
+# A module that has moved to core/ comes from libcore.a instead, and the tests of
+# core/common and core/<component> run too (shared/scripts/core_tests.sh).
 # Extra sources and link flags are declared in the test file itself:
 #   // TEST_DEPS: src/Core/Foo.cpp
 #   // TEST_LIBS: -lz
@@ -32,6 +34,8 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
+source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
+
 COVERAGE=0
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -54,6 +58,8 @@ else
     INSTRUMENT_FLAGS=(-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
     OPT_FLAG=-O1
 fi
+
+core_begin "$OPT_FLAG" "${INSTRUMENT_FLAGS[@]}"
 
 BINARIES=()
 
@@ -84,6 +90,7 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.cpp "$PROJECT_DIR"/Tests/*Tests.mm;
     set -f
     for dep in $deps; do
         if [ ! -f "$PROJECT_DIR/$dep" ]; then
+            ! core_has "$(basename "$dep")" || continue
             set +f
             echo "ERROR: $base declares missing TEST_DEPS file: $dep" >&2
             exit 1
@@ -104,12 +111,12 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.cpp "$PROJECT_DIR"/Tests/*Tests.mm;
     out="$TEST_BUILD_DIR/$name"
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
-        clang++ -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
             "${sources[@]}" \
             -framework Foundation "${link_flags[@]+"${link_flags[@]}"}" \
             -o "$out"
     else
-        clang++ -std=gnu++20 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        core_cxx -std=gnu++20 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
             "${sources[@]}" \
             "${link_flags[@]+"${link_flags[@]}"}" \
             -o "$out"
@@ -117,10 +124,12 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.cpp "$PROJECT_DIR"/Tests/*Tests.mm;
     BINARIES+=("$out")
 done
 
-if [ "${#BINARIES[@]}" -eq 0 ]; then
-    echo "ERROR: no tests discovered in $PROJECT_DIR/Tests" >&2
+core_tests_build
+if [ "${#BINARIES[@]}" -eq 0 ] && [ "$CORE_OWN_TESTS" -eq 0 ]; then
+    echo "ERROR: no tests discovered in $PROJECT_DIR/Tests or $CORE_DIR/tests" >&2
     exit 1
 fi
+BINARIES+=(${CORE_TEST_BINARIES[@]+"${CORE_TEST_BINARIES[@]}"})
 
 echo "==> Running unit tests..."
 for bin in "${BINARIES[@]}"; do
@@ -132,7 +141,7 @@ for bin in "${BINARIES[@]}"; do
 done
 
 if [ "$COVERAGE" = "1" ]; then
-    echo "==> Coverage report (src/Core)..."
+    echo "==> Coverage report (src/Core, core/$CORE_COMPONENT)..."
     profdata="$TEST_BUILD_DIR/tests.profdata"
     xcrun llvm-profdata merge -sparse "${BINARIES[@]/%/.profraw}" -o "$profdata"
     # First binary positional, the rest as -object; trailing source paths
@@ -144,12 +153,6 @@ if [ "$COVERAGE" = "1" ]; then
             object_args+=(-object "$bin")
         done
     fi
-    # Only the files that exist: Core may have no .cpp at all, and an
-    # unmatched glob would reach llvm-cov as a literal path.
-    core_sources=()
-    for f in "$PROJECT_DIR"/src/Core/*.h "$PROJECT_DIR"/src/Core/*.cpp; do
-        [ -f "$f" ] && core_sources+=("$f")
-    done
     xcrun llvm-cov report "${object_args[@]}" -instr-profile="$profdata" \
-        "${core_sources[@]+"${core_sources[@]}"}"
+        "${CORE_COVERAGE_SOURCES[@]}"
 fi

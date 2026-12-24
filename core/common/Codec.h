@@ -1,0 +1,39 @@
+#pragma once
+#include "common/Base.h"
+#include <array>
+JL_BEGIN
+using Sha256 = std::array<std::uint8_t, 32>;
+using Md5 = std::array<std::uint8_t, 16>;
+Sha256 sha256(ByteView data);
+Md5 md5(ByteView data);                                // Last.fm signatures and cache names only
+std::string hexLower(ByteView data);
+std::string base64(ByteView data);
+std::string base64Url(ByteView data);                  // no padding
+std::optional<Bytes> decodeBase64(std::string_view s); // strict
+std::optional<Bytes> decodeBase64Url(std::string_view s);
+struct Fnv1a64 {                                       // low byte first for integers; stored in the group cache
+    std::uint64_t state = 14695981039346656037ull;
+    void add(ByteView data);
+    void add(std::uint64_t value);
+};
+struct Uuid {
+    std::array<std::uint8_t, 16> bytes{};              // text order, not the Windows GUID struct's
+    static std::optional<Uuid> parse(std::string_view s);   // braces and either case accepted
+    static Uuid random();
+    std::string text(bool upper) const;
+    auto operator<=>(const Uuid&) const = default;
+};
+void randomBytes(std::span<std::uint8_t> out);         // std::random_device: the OS source on both platforms
+struct RandomSource { virtual ~RandomSource() = default; virtual std::uint64_t below(std::uint64_t bound) = 0; };   // shuffle, play router
+RandomSource& systemRandom();
+class LittleEndianReader {                             // bounds-checked; ok() turns false and stays so
+public:
+    explicit LittleEndianReader(ByteView data) : data_(data) {}
+    std::uint8_t u8(); std::uint16_t u16(); std::uint32_t u32(); std::uint64_t u64(); float f32();
+    ByteView take(std::size_t n);
+    bool ok() const { return ok_; }
+    std::size_t left() const { return data_.size(); }
+private:
+    ByteView data_; bool ok_ = true;
+};
+JL_END

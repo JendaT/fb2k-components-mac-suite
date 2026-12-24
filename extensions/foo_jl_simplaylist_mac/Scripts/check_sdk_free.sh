@@ -22,7 +22,7 @@
 # as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation
 # and AppKit alone.
 #
-# Each file below is compiled -fsyntax-only with no -I and no prefix header, so an include that reaches
+# Each file below is compiled -fsyntax-only with no -I but the shared core's and no prefix header, so an include that reaches
 # src/fb2k_sdk.h or the SDK fails it. Twice per file: plain, and with -DSIMPLAYLIST_PROBE=1, because the probe
 # build's #if blocks include more.
 #
@@ -160,7 +160,7 @@ FILES=(
     "$FILEINFO_CONTROLLER_HEADER"
 )
 
-FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsyntax-only -Wall)
+FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsyntax-only -Wall -I ../../core -I ../../shared/mac)
 
 # Plain C++, project-relative, the same way.
 CXX_FILES=(
@@ -188,7 +188,7 @@ CXX_FILES=(
     src/Core/PlaylistFind.cpp
     src/Core/FileInfoModel.cpp
 )
-CXX_FLAGS=(-x c++ -std=gnu++20 -mmacosx-version-min=12.0 -fsyntax-only -Wall)
+CXX_FLAGS=(-x c++ -std=gnu++20 -mmacosx-version-min=12.0 -fsyntax-only -Wall -I ../../core -I ../../shared/mac)
 
 # Two lists side by side: bash 3.2 (macOS) has no associative arrays.
 VARIANT_NAMES=(plain SIMPLAYLIST_PROBE=1)

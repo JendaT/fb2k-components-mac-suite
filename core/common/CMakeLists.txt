@@ -1,0 +1,7 @@
+jl_library(jl_common)
+if(APPLE)
+  target_link_libraries(jl_common INTERFACE "-framework Accelerate")
+endif()
+add_subdirectory(sqlite)
+add_subdirectory(gzip)
+jl_tests(jl_common)

@@ -18,9 +18,14 @@ OUT_DIR="$PROJECT_DIR/build/preview"
 [[ -n "$MODE" && "$MODE" != --* ]] && OUT_DIR="$MODE"
 BIN="$PROJECT_DIR/build/tests/MeterPreview"
 
-mkdir -p "$(dirname "$BIN")"
+TEST_BUILD_DIR="$(dirname "$BIN")"
+
+mkdir -p "$TEST_BUILD_DIR"
+source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
+core_begin -O1
+
 [[ "$MODE" == --* ]] || mkdir -p "$OUT_DIR"
-clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
+core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tools/MeterPreview.mm" \
     "$PROJECT_DIR/src/UI/MeterRenderer.mm" \
     "$PROJECT_DIR"/src/Core/*.cpp \

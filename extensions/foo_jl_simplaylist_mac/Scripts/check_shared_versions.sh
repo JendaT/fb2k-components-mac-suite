@@ -50,7 +50,8 @@ fail() {
     failures=$((failures + 1))
 }
 
-CXX_FLAGS=(-std=gnu++20 -mmacosx-version-min=12.0 -O0 -Wall)
+CXX_FLAGS=(-std=gnu++20 -mmacosx-version-min=12.0 -O0 -Wall
+           -I "$PROJECT_DIR/../../core" -I "$PROJECT_DIR/../../shared/mac")
 OBJCXX_FLAGS=(-x objective-c++ -fobjc-arc "${CXX_FLAGS[@]}")
 
 mkdir -p "$OUT_ROOT"

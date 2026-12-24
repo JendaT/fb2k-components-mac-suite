@@ -20,13 +20,17 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
+source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
+
+core_begin -O1
+
 CXXFLAGS="-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall"
 FRAMEWORKS="-framework Foundation -framework CoreGraphics -framework ImageIO -framework Network"
 
 if [ "$1" = "--renders" ]; then
     RENDER_BINARY="$TEST_BUILD_DIR/herorendertests"
     echo "==> Compiling Hero renders..."
-    clang++ $CXXFLAGS \
+    core_cxx $CXXFLAGS \
         "$PROJECT_DIR/Tests/Render/HeroRenderTests.mm" \
         "$PROJECT_DIR/src/UI/AlbumArtHeroView.mm" \
         -framework Foundation -framework AppKit -framework QuartzCore -framework CoreGraphics \
@@ -49,6 +53,7 @@ SDK_DEPENDENT_SOURCES=(
 
 CORE_SOURCES=()
 for src in "$PROJECT_DIR"/src/Core/*.mm; do
+    [ -f "$src" ] || continue
     base="$(basename "$src")"
     excluded=0
     for skipped in "${SDK_DEPENDENT_SOURCES[@]}"; do
@@ -69,11 +74,12 @@ CORE_SOURCES+=(
 # Every Tests/*.mm file is its own binary with its own main()
 TEST_BINARIES=()
 for test_src in "$PROJECT_DIR"/Tests/*.mm; do
+    [ -f "$test_src" ] || continue
     test_name="$(basename "$test_src" .mm)"
     test_binary="$TEST_BUILD_DIR/$(echo "$test_name" | tr '[:upper:]' '[:lower:]')"
 
     echo "==> Compiling unit tests ($test_name)..."
-    clang++ $CXXFLAGS \
+    core_cxx $CXXFLAGS \
         "$test_src" \
         "${CORE_SOURCES[@]}" \
         $FRAMEWORKS \
@@ -86,5 +92,8 @@ echo "==> Running unit tests..."
 for test_binary in "${TEST_BINARIES[@]}"; do
     "$test_binary"
 done
+
+core_tests_build
+core_tests_run
 
 echo "==> All unit tests passed"

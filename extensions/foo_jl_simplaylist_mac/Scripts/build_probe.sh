@@ -58,7 +58,7 @@ export XCODE_XCCONFIG_FILE="$SCRIPT_DIR/probe.xcconfig"
 # Everything the binary is built from. Docs, scripts and the backlog can differ.
 sources_differ_from_commit() {
     [ -n "$(git -C "$PROJECT_DIR" status --porcelain -- src Resources Scripts/probe.xcconfig \
-        Scripts/generate_xcode_project.rb "$REPO_ROOT/shared")" ]
+        Scripts/generate_xcode_project.rb "$REPO_ROOT/shared" "$REPO_ROOT/core")" ]
 }
 
 archive_build() {

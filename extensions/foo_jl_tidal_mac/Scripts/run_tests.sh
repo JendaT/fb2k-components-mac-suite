@@ -17,11 +17,15 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
+source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
+
+core_begin -O1 -fsanitize=address,undefined -fno-omit-frame-pointer
+
 OBJCXX_FLAGS=(-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall
               -fsanitize=address,undefined -fno-omit-frame-pointer)
 
 echo "==> Compiling unit tests (ManifestParser)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/ManifestParserTests.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/Core/TidalLog.mm" \
@@ -29,7 +33,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/manifest_parser_tests"
 
 echo "==> Compiling unit tests (StreamResolutionPolicy)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/StreamResolutionPolicyTests.mm" \
     "$PROJECT_DIR/src/Core/StreamResolutionPolicy.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
@@ -37,7 +41,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/stream_resolution_policy_tests"
 
 echo "==> Compiling unit tests (HTTPResponsePolicy)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/HTTPResponsePolicyTests.mm" \
     "$PROJECT_DIR/src/Core/HTTPResponsePolicy.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
@@ -45,7 +49,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/http_response_policy_tests"
 
 echo "==> Compiling unit tests (URLUtils)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/URLUtilsTests.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     "$PROJECT_DIR/src/Core/TidalLog.mm" \
@@ -54,14 +58,14 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/url_utils_tests"
 
 echo "==> Compiling unit tests (TidalSession)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/TidalSessionTests.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/tidal_session_tests"
 
 echo "==> Compiling unit tests (ResponseParser)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/ResponseParserTests.mm" \
     "$PROJECT_DIR/src/Core/ResponseParser.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
@@ -72,14 +76,14 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/response_parser_tests"
 
 echo "==> Compiling unit tests (DashCachePolicy)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/DashCachePolicyTests.mm" \
     "$PROJECT_DIR/src/Core/DashCachePolicy.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/dash_cache_policy_tests"
 
 echo "==> Compiling unit tests (BrowserLogic)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BrowserLogicTests.mm" \
     "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
@@ -89,7 +93,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/browser_logic_tests"
 
 echo "==> Compiling unit tests (SyncPlanner)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SyncPlannerTests.mm" \
     "$PROJECT_DIR/src/Core/SyncPlanner.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
@@ -99,7 +103,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/sync_planner_tests"
 
 echo "==> Compiling unit tests (FolderTreeWalker)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/FolderTreeWalkerTests.mm" \
     "$PROJECT_DIR/src/Core/FolderTreeWalker.mm" \
     "$PROJECT_DIR/src/Core/ResponseParser.mm" \
@@ -113,21 +117,21 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/folder_tree_walker_tests"
 
 echo "==> Compiling unit tests (LibraryLayout)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/LibraryLayoutTests.mm" \
     "$PROJECT_DIR/src/Core/LibraryLayout.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/library_layout_tests"
 
 echo "==> Compiling unit tests (PaginationPolicy)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/PaginationPolicyTests.mm" \
     "$PROJECT_DIR/src/Core/PaginationPolicy.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/pagination_policy_tests"
 
 echo "==> Compiling unit tests (StreamCache)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/StreamCacheTests.mm" \
     "$PROJECT_DIR/src/Core/StreamCache.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
@@ -137,7 +141,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/stream_cache_tests"
 
 echo "==> Compiling unit tests (MetadataSeed)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/MetadataSeedTests.mm" \
     "$PROJECT_DIR/src/Core/MetadataSeed.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
@@ -147,13 +151,13 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/metadata_seed_tests"
 
 echo "==> Compiling unit tests (FlacFromFmp4)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/FlacFromFmp4Tests.mm" \
     "$PROJECT_DIR/src/Core/FlacFromFmp4.mm" \
     -o "$TEST_BUILD_DIR/flac_from_fmp4_tests"
 
 echo "==> Compiling unit tests (TrackMatcher)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/TrackMatcherTests.mm" \
     "$PROJECT_DIR/src/Core/TrackMatcher.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
@@ -163,7 +167,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/track_matcher_tests"
 
 echo "==> Compiling unit tests (DownloadLink)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/DownloadLinkTests.mm" \
     "$PROJECT_DIR/src/Core/DownloadLink.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
@@ -173,7 +177,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/download_link_tests"
 
 echo "==> Compiling unit tests (PKCEAuth)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/PKCEAuthTests.mm" \
     "$PROJECT_DIR/src/Core/PKCEAuth.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
@@ -182,7 +186,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
 
 # Codec only: the test never calls the Keychain functions linked alongside.
 echo "==> Compiling unit tests (KeychainCodec)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/KeychainCodecTests.mm" \
     "$PROJECT_DIR/src/Core/KeychainHelper.mm" \
     "$PROJECT_DIR/src/Core/TidalLog.mm" \
@@ -190,19 +194,19 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/keychain_codec_tests"
 
 echo "==> Compiling unit tests (SaveCancelState)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SaveCancelStateTests.mm" \
     -o "$TEST_BUILD_DIR/save_cancel_state_tests"
 
 echo "==> Compiling unit tests (RequestHandle)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/RequestHandleTests.mm" \
     "$PROJECT_DIR/src/API/TidalRequestHandle.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/request_handle_tests"
 
 echo "==> Compiling unit tests (SearchResults)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SearchResultsTests.mm" \
     "$PROJECT_DIR/src/Core/TidalSearchResults.mm" \
     "$PROJECT_DIR/src/Core/ResponseParser.mm" \
@@ -232,14 +236,14 @@ API_CLIENT_SOURCES=(
 )
 
 echo "==> Compiling unit tests (RequestCancel)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/RequestCancelTests.mm" \
     "${API_CLIENT_SOURCES[@]}" \
     -framework Foundation -framework Security \
     -o "$TEST_BUILD_DIR/request_cancel_tests"
 
 echo "==> Compiling unit tests (SourceMapping)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SourceMappingTests.mm" \
     "$PROJECT_DIR/src/Core/TidalSourceMapping.mm" \
     "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
@@ -252,7 +256,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/source_mapping_tests"
 
 echo "==> Compiling unit tests (SearchService)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SearchServiceTests.mm" \
     "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
     "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
@@ -262,7 +266,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/search_service_tests"
 
 echo "==> Compiling unit tests (SourceEngine)..."
-clang++ "${OBJCXX_FLAGS[@]}" \
+core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SourceEngineTests.mm" \
     "$PROJECT_DIR/src/Services/TidalSourceEngine.mm" \
     "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
@@ -302,3 +306,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/source_mapping_tests"
 "$TEST_BUILD_DIR/search_service_tests"
 "$TEST_BUILD_DIR/source_engine_tests"
+
+core_tests_build
+core_tests_run
