@@ -70,8 +70,8 @@
 #define INTAKE_VERSION_INT 010
 
 // JL Shell
-#define SHELL_VERSION "0.2.1"
-#define SHELL_VERSION_INT 021
+#define SHELL_VERSION "0.2.2"
+#define SHELL_VERSION_INT 022
 
 // BPM Analyzer
 #define BPM_VERSION "0.1.0"

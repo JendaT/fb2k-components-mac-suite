@@ -3,9 +3,10 @@
 //  foo_jl_shell
 //
 //  One hosted component per page, a segmented control to switch: the
-//  content area, a side's element (one page) and a drawer's tabs. Pages are
-//  hidden, never destroyed, so they keep their state and well-behaved
-//  components pause while hidden (readiness contract, section 3).
+//  content area, a side's elements (one page, or the inspector's list, B2)
+//  and a drawer's tabs. Pages are hidden, never destroyed, so they keep
+//  their state and well-behaved components pause while hidden (readiness
+//  contract, section 3).
 //
 //  A 36 pt header holds the switcher, centred, and an optional trailing
 //  accessory. It is there when there are two or more pages or an accessory
@@ -69,6 +70,8 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 @property (nonatomic) BOOL pinsToBounds;
 /// The header shows even with one page and no accessory (Compact's top row).
 @property (nonatomic) BOOL forcesHeader;
+/// The owning panel passes its effective finish, including accessibility overrides.
+@property (nonatomic) BOOL glassHeader;
 /// A mouse-down on the header's empty space drags the window (Compact's top
 /// row); a double-click follows the system's titlebar setting.
 @property (nonatomic) BOOL dragsWindow;
@@ -102,6 +105,23 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 @property (nonatomic) JLShellSlotPinning elementPinning;
 /// The resolved labels, in page order.
 @property (nonatomic, readonly) NSArray<NSString*>* titles;
+/// The pages' elements, in page order, as given.
+@property (nonatomic, readonly) NSArray<NSString*>* elements;
+/// The selected page, -1 before the view loads (or with no pages).
+@property (nonatomic, readonly) NSInteger selectedIndex;
+/// The selected page's element; nil with none selected.
+@property (nonatomic, readonly, nullable) NSString* selectedElement;
+/// The overlay covers the pages now, so the selected page isn't showing.
+@property (nonatomic, readonly) BOOL overlayCovers;
+/// Shows page `index` as a click on its segment would, without remembering
+/// it: an overlay that covers the pages is dismissed first (the owner's
+/// handler), then the page is selected. Returns NO for an index out of range
+/// or before the view loads.
+- (BOOL)showPageAtIndex:(NSInteger)index;
+/// Called after the selection moves to another page, the first selection
+/// included (when the view loads), with that page's element. The content
+/// column follows it with the pane's fold (S2).
+@property (nonatomic, copy, nullable) void (^pageSelectionHandler)(NSString* element);
 /// The slot created for page `index`, or nil (before the view loads, or out of range).
 - (nullable JLShellSlotViewController*)slotAtIndex:(NSUInteger)index;
 /// A slot covering the page area, above every page and below the header.

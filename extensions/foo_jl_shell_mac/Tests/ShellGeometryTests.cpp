@@ -499,8 +499,8 @@ static void testCompactStrip() {
 }
 
 static void testCompactButton() {
-    CHECK(kCompactButtonWidth == 28 && kCompactButtonHeight == 24);  // the fold toggle's size
-    CHECK(kCompactButtonReserve == 36);
+    CHECK(kCompactButtonWidth == 42 && kCompactButtonHeight == 24);
+    CHECK(kCompactButtonReserve == 50);
     CHECK(kCompactStripButtonHeight == 20);
     CHECK(kCompactStripButtonHeight <= compactStrip(28));  // it fits the smallest strip
 }
@@ -508,6 +508,15 @@ static void testCompactButton() {
 static void testBandWithStrip() {
     // The band grows by the strip; None stays 0.
     CHECK(bandHeight(Edge::Top, 24) == 160);
+    CHECK(bandHeight(Edge::Top, 24, true) == 46);
+    CHECK(bandHeight(Edge::Top, 0, true) == 46);
+    CHECK(bandHeight(Edge::Top, 50, true) == 72);
+    CHECK(bandHeight(Edge::Bottom, 0, true) == 76);
+    ShellPlan wave;
+    wave.seekbar = Region{kDefaultSeekbar, false};
+    wave.seekbarEdge = Edge::Top;
+    CHECK(splitHeightFor(wave, 800, 0, 24, true) - splitHeightFor(wave, 800, 0, 24) == 114);
+    CHECK(splitHeightFor(wave, 800, 32, 0, true) - splitHeightFor(wave, 800, 32) == 90);
     CHECK(bandHeight(Edge::Top, 0) == 136);
     CHECK(bandHeight(Edge::Bottom, 20) == 96);
     CHECK(bandHeight(Edge::None, 20) == 0);
@@ -592,13 +601,13 @@ static void testCompactLeadingNotch() {
 }
 
 static void testCompactTrailingNotch() {
-    // In a header: the button 28 x 24 centred at 18, kGap from the edge.
-    CHECK(compactTrailingNotch(kHeaderHeight / 2, kCompactButtonHeight) == (Notch{44, 38}));
+    // In a header: the button 42 x 24 centred at 18, kGap from the edge.
+    CHECK(compactTrailingNotch(kHeaderHeight / 2, kCompactButtonHeight) == (Notch{58, 38}));
     CHECK(compactTrailingNotch(18, 24).width == kGap + kCompactButtonWidth + kCompactLightsGap);
     // In the top band's strip: level with the window buttons (mid 16 from
     // the root's top, so 8 below the band's top), 20 tall.
-    CHECK(compactTrailingNotch(16 - kGap, kCompactStripButtonHeight) == (Notch{44, 26}));
-    CHECK(compactTrailingNotch(7.5, 20) == (Notch{44, 26}));  // whole points, rounded up
+    CHECK(compactTrailingNotch(16 - kGap, kCompactStripButtonHeight) == (Notch{58, 26}));
+    CHECK(compactTrailingNotch(7.5, 20) == (Notch{58, 26}));  // whole points, rounded up
     // No button.
     CHECK(compactTrailingNotch(18, 0).empty());
     CHECK(compactTrailingNotch(-40, 20).empty());
@@ -805,8 +814,8 @@ static void testNotchesWorkedExample() {
 
     // Waveform on top: the band gets both, as deep as the strip.
     const Notches band = fitNotches(lights, compactTrailingNotch(16 - kGap, kCompactStripButtonHeight), strip);
-    CHECK(band == (Notches{Notch{69, 24}, Notch{44, 24}}));
-    // The corner button (28 x 20, kGap from the edge, centred 8 down) lies in
+    CHECK(band == (Notches{Notch{69, 24}, Notch{58, 24}}));
+    // The corner button (42 x 20, kGap from the edge, centred 8 down) lies in
     // its notch: kCompactLightsGap clear on the leading side.
     CHECK(kGap + kCompactButtonWidth + kCompactLightsGap <= band.trailing.width);
     // The slots (kBandPaddingX in, kBandPaddingY below the strip) stay inside
@@ -825,10 +834,10 @@ static void testNotchesWorkedExample() {
     // The columns (Player bar at the bottom): the first column's notch fits
     // its header, the last column's reaches the page area.
     CHECK(fitNotches(lights, Notch{}, kHeaderHeight) == (Notches{Notch{69, 23}, Notch{}}));
-    CHECK(fitNotches(Notch{}, compactTrailingNotch(18, 24), kHeaderHeight) == (Notches{Notch{}, Notch{44, 36}}));
+    CHECK(fitNotches(Notch{}, compactTrailingNotch(18, 24), kHeaderHeight) == (Notches{Notch{}, Notch{58, 36}}));
     // In full screen only the trailing notch stays (the buttons are in the hidden titlebar).
     CHECK(fitNotches(compactLeadingNotch(0, 0, true, false), compactTrailingNotch(18, 24), kHeaderHeight) ==
-          (Notches{Notch{}, Notch{44, 36}}));
+          (Notches{Notch{}, Notch{58, 36}}));
 }
 
 int main() {

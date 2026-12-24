@@ -4,6 +4,7 @@
 //
 
 #import "JLShellFold.h"
+#import "JLShellTheme.h"
 #import "JLShellGapSplitView.h"
 #import "JLShellHost.h"
 #import "JLShellMenu.h"
@@ -53,6 +54,23 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 /// the image's alignment rect doesn't help; the frame is the alignment rect
 /// here.
 @implementation JLShellFoldToggle
+
+- (void)useSymbol:(NSString*)name {
+    NSImage* image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil]
+                     ?: [NSImage imageWithSystemSymbolName:@"rectangle.bottomhalf.inset.filled" accessibilityDescription:nil];
+    NSImageSymbolConfiguration* config =
+        [NSImageSymbolConfiguration configurationWithPointSize:kToggleSymbolSize weight:NSFontWeightMedium];
+    self.image = [image imageWithSymbolConfiguration:config] ?: image;
+    self.imagePosition = NSImageOnly;
+    self.title = @"";
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+    if (self.state == NSControlStateValueOn || self.highlighted) {
+        JLShellDrawButtonWell(self.bounds, NSColor.controlAccentColor, 7, YES);
+    }
+    [super drawRect:dirtyRect];
+}
 
 - (NSEdgeInsets)alignmentRectInsets {
     return NSEdgeInsetsZero;
@@ -173,17 +191,9 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     JLShellFoldToggle* toggle = [[JLShellFoldToggle alloc] initWithFrame:NSMakeRect(0, 0, kToggleWidth, kToggleHeight)];
     [toggle setButtonType:NSButtonTypePushOnPushOff];
     toggle.bordered = NO;
-    NSImage* symbol = [NSImage imageWithSystemSymbolName:@"rectangle.bottomhalf.inset.filled" accessibilityDescription:nil]
-                          ?: [NSImage imageWithSystemSymbolName:@"chart.bar" accessibilityDescription:nil];
-    if (symbol) {
-        NSImageSymbolConfiguration* config =
-            [NSImageSymbolConfiguration configurationWithPointSize:kToggleSymbolSize weight:NSFontWeightRegular];
-        toggle.image = [symbol imageWithSymbolConfiguration:config] ?: symbol;
-        toggle.imagePosition = NSImageOnly;
-        toggle.title = @"";
-    } else {
-        toggle.title = @"Vis";
-    }
+    [toggle useSymbol:@"waveform"];
+    // The well and tint show the state. Keep native button tracking and AX.
+    ((NSButtonCell*)toggle.cell).showsStateBy = NSNoCellMask;
     toggle.target = self;
     toggle.action = @selector(toggleFold:);
     // A push-on-push-off button is a toggle to accessibility, with its
@@ -200,6 +210,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     _toggle.state = _open ? NSControlStateValueOn : NSControlStateValueOff;
     _toggle.contentTintColor = _open ? NSColor.controlAccentColor : NSColor.secondaryLabelColor;
     _toggle.toolTip = _open ? _hideTip : _showTip;
+    _toggle.needsDisplay = YES;
 }
 
 - (void)setShowTip:(NSString*)showTip {
@@ -289,15 +300,36 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 }
 
 - (IBAction)toggleFold:(id)sender {
+    [self flipRemembering:YES reason:nil];
+}
+
+- (void)setOpen:(BOOL)open reason:(NSString*)reason {
+    if (open == _open) return;
+    if (_bottomItem && !_prepared) {
+        // Not sized yet: prepareFold opens it or leaves it folded, as wanted.
+        if (open && [self respondsToSelector:@selector(foldWillOpen)]) [self foldWillOpen];
+        _open = open;
+        [self syncToggle];
+        JLShellLog([NSString stringWithFormat:@"%@: %@ (%@)", _logName, open ? @"open" : @"folded", reason ?: @"set"]);
+        [self notifyDidChange];
+        return;
+    }
+    [self flipRemembering:NO reason:reason];
+}
+
+/// The toggle's flip; `remember` writes the open key (a toggle), otherwise
+/// the log line names `reason`.
+- (void)flipRemembering:(BOOL)remember reason:(nullable NSString*)reason {
+    NSString* logSuffix = remember ? @"" : [NSString stringWithFormat:@" (%@)", reason ?: @"set"];
     if (!_bottomItem) {
         // Nothing to unfold (the column's overlay with no pane elements):
         // the wanted state flips, and the subclass shows what it means.
         const BOOL open = !_open;
         if (open && [self respondsToSelector:@selector(foldWillOpen)]) [self foldWillOpen];
         _open = open;
-        jlshell_config::saveInt(_openKey.c_str(), open ? 1 : 0);
+        if (remember) jlshell_config::saveInt(_openKey.c_str(), open ? 1 : 0);
         [self syncToggle];
-        JLShellLog([NSString stringWithFormat:@"%@: %@", _logName, open ? @"open" : @"folded"]);
+        JLShellLog([NSString stringWithFormat:@"%@: %@%@", _logName, open ? @"open" : @"folded", logSuffix]);
         [self notifyDidChange];
         return;
     }
@@ -356,8 +388,8 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
         [_split.splitView layoutSubtreeIfNeeded];
         [self foldDidEnd:NO];
     }
-    jlshell_config::saveInt(_openKey.c_str(), open ? 1 : 0);
-    JLShellLog([NSString stringWithFormat:@"%@: %@", _logName, open ? @"open" : @"folded"]);
+    if (remember) jlshell_config::saveInt(_openKey.c_str(), open ? 1 : 0);
+    JLShellLog([NSString stringWithFormat:@"%@: %@%@", _logName, open ? @"open" : @"folded", logSuffix]);
     [self notifyDidChange];
 }
 

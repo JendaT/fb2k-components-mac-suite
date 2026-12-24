@@ -28,6 +28,17 @@
 //  The overlay is kept, hidden, after its mode is left, until the shell
 //  closes; new pages take it out of the window and back (showPages:).
 //
+//  The fold per page (S2, Core/ShellPages.h): in a layout with a Browser
+//  page (jl_search) and a pane mode without the overlay, each content page
+//  keeps its own fold under pane_open_pages ("simplaylist=1,jl_search=0"),
+//  written by a toggle on that page; selecting a page opens or folds the
+//  pane as it wants, without writing anything. A page with no fold of its
+//  own uses pane_open, which every toggle still writes; the Browser page
+//  starts folded. A toggle first gives every page of the layout without a
+//  fold the one it showed (Core/ShellPages.h, foldsAfterToggle), so it
+//  never moves another page. Without a Browser page, or under Spectrogram
+//  over the Playlist, the pane has the one state pane_open, as before.
+//
 
 #pragma once
 

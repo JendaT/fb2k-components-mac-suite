@@ -4,6 +4,7 @@
 //
 
 #import "JLShellPages.h"
+#import "JLShellTheme.h"
 #import "JLShellHost.h"
 #import "JLShellMenu.h"
 #import "JLShellSlot.h"
@@ -30,12 +31,15 @@ static NSString* JLShellPageTitle(NSString* element) {
     static NSDictionary<NSString*, NSString*>* titles = @{
         @"simplaylist": @"Playlist",
         @"playlist": @"Playlist",  // foobar2000's playlist view, a Preferences choice for the Playlist page
+        @"jl_search": @"Browser",  // SimPlaylist's search element, the "SimPlaylist with Browser" choice's page
         @"albumart_ext": @"Now Playing",
         @"spectrum": @"Spectrum",
         @"vectorscope": @"Vectorscope",
         @"biography": @"Biography",
+        @"jl_fileinfo": @"File Info",  // SimPlaylist's File Info panel, the inspector's second page (B2)
         @"queue_manager": @"Queue",
         @"plorg": @"Playlists",
+        @"playlist-picker": @"Playlists",
     };
     return titles[element] ?: JLShellElementDisplayName(element) ?: element;
 }
@@ -53,9 +57,47 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 /// under Compact (dragsWindow).
 @interface JLShellPagesHeaderView : NSView
 @property (nonatomic) BOOL dragsWindow;
+@property (nonatomic) BOOL glass;
+@property (nonatomic, copy) NSString* title;
+@property (nonatomic, copy) NSString* symbol;
+@property (nonatomic) CGFloat leadingRoom;
+@property (nonatomic) CGFloat trailingRoom;
+@property (nonatomic) CGFloat buttonRoom;
 @end
 
 @implementation JLShellPagesHeaderView
+
+// Draw the label directly so the entire title remains a window drag and menu
+// target. Compact's cutouts have no fill, so keep the sheen within the panel.
+- (void)drawRect:(NSRect)dirtyRect {
+    const NSRect b = self.bounds;
+    const CGFloat scale = MAX(self.window.backingScaleFactor, 1);
+    const CGFloat left = MAX(12, self.leadingRoom);
+    const CGFloat right = NSWidth(b) - MAX(10, self.buttonRoom);
+    if (!self.leadingRoom && !self.trailingRoom && !JLShellIncreaseContrast()) {
+        NSColor* white = NSColor.whiteColor;
+        NSGradient* glow = [[NSGradient alloc] initWithStartingColor:[white colorWithAlphaComponent:self.glass ? 0.095 : 0.042]
+                                                        endingColor:[white colorWithAlphaComponent:0]];
+        [glow drawInRect:b angle:self.glass ? -105 : -90];
+    }
+    [NSColor.separatorColor setFill];
+    NSRectFillUsingOperation(NSMakeRect(self.leadingRoom, 0, MAX(0, NSWidth(b) - self.leadingRoom - self.trailingRoom),
+                                       1 / scale), NSCompositingOperationSourceOver);
+    if (!self.title.length || right - left < 18) return;
+    CGFloat x = left;
+    if (self.symbol.length) {
+        JLShellDrawSymbol(self.symbol, NSMakeRect(x, NSMidY(b) - 7.5, 15, 15), NSColor.secondaryLabelColor);
+        x += 21;
+    }
+    if (right - x < 42) return;
+    NSMutableParagraphStyle* paragraph = [NSMutableParagraphStyle new];
+    paragraph.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSDictionary* attrs = @{NSFontAttributeName: [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold],
+                            NSForegroundColorAttributeName: NSColor.secondaryLabelColor,
+                            NSParagraphStyleAttributeName: paragraph};
+    CGFloat height = ceil([self.title sizeWithAttributes:attrs].height);
+    [self.title drawInRect:NSMakeRect(x, floor(NSMidY(b) - height / 2), right - x, height) withAttributes:attrs];
+}
 
 - (NSSize)intrinsicContentSize {
     return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
@@ -134,6 +176,18 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     _header = [[JLShellPagesHeaderView alloc] initWithFrame:NSMakeRect(0, 0, 480, jlshell::kHeaderHeight)];
     _header.translatesAutoresizingMaskIntoConstraints = NO;
     _header.dragsWindow = _dragsWindow;
+    _header.leadingRoom = _leadingReserve;
+    _header.trailingRoom = _trailingReserve;
+    _header.glass = _glassHeader;
+    const BOOL singleSide = [_slot isEqualToString:@"sidebar"] || [_slot isEqualToString:@"inspector"];
+    if (_titles.count == 1 && (singleSide || [_slot isEqualToString:@"drawer"])) {
+        _header.title = _titles.firstObject;
+        NSString* name = _elements.firstObject;
+        if ([name isEqualToString:@"biography"]) _header.symbol = @"person";
+        else if ([name isEqualToString:@"jl_fileinfo"]) _header.symbol = @"info.circle";
+        else if ([name isEqualToString:@"plorg"] || [name isEqualToString:@"playlist-picker"]) _header.symbol = @"music.note.list";
+        _header.accessibilityLabel = _header.title;
+    }
     JLShellMakeFlexible(_header);
     [root addSubview:_header];
 
@@ -141,7 +195,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     // clip unless told, and AppKit gives a drawing view a content layer wider
     // than the view, so one that fills its dirtyRect (Album Art, Last.fm)
     // paints outside its edges (docs/TROUBLESHOOTING.md, "Stale Pixels", on
-    // dev/simplaylist). The header has no background of its own: the page
+    // dev/simplaylist). The header is translucent. The page
     // area clips, and sits below the header, so the switcher and the
     // accessory stay visible on every page.
     JLShellSlotView* pageArea = [[JLShellSlotView alloc] initWithFrame:root.bounds];
@@ -177,13 +231,18 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
                                                       trackingMode:NSSegmentSwitchTrackingSelectOne
                                                             target:self
                                                             action:@selector(switchPage:)];
-        _switcher.controlSize = NSControlSizeRegular;  // draws its own glass on macOS 26 and later
+        _switcher.controlSize = NSControlSizeRegular;
+        _switcher.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        _switcher.segmentStyle = _glassHeader ? NSSegmentStyleCapsule : NSSegmentStyleRounded;
+        for (NSInteger i = 0; i < _switcher.segmentCount; ++i) {
+            [_switcher setToolTip:_titles[(NSUInteger)i] forSegment:i];
+        }
         _switcher.translatesAutoresizingMaskIntoConstraints = NO;
         [_header addSubview:_switcher];
         // Centred, and never past 8 pt from the edges; unconstrained in
         // width, so it never pushes the content area.
         NSLayoutConstraint* centred = [_switcher.centerXAnchor constraintEqualToAnchor:_header.centerXAnchor];
-        centred.priority = NSLayoutPriorityDefaultHigh;
+        centred.priority = NSLayoutPriorityDefaultHigh - 1;  // shift before compressing the labels
         // Past the window buttons' room under Compact (leadingReserve), and
         // clear of a trailing notch (trailingReserve).
         _switcherLeading = [_switcher.leadingAnchor constraintGreaterThanOrEqualToAnchor:_header.leadingAnchor
@@ -228,6 +287,18 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     if (saved.empty()) return 0;
     const NSUInteger index = [_elements indexOfObject:[NSString stringWithUTF8String:saved.c_str()] ?: @""];
     return index == NSNotFound ? 0 : (NSInteger)index;
+}
+
+- (NSArray<NSString*>*)elements {
+    return _elements;
+}
+
+- (NSInteger)selectedIndex {
+    return _selected;
+}
+
+- (nullable NSString*)selectedElement {
+    return (_selected >= 0 && _selected < (NSInteger)_elements.count) ? _elements[(NSUInteger)_selected] : nil;
 }
 
 - (BOOL)isPageLoaded:(NSInteger)index {
@@ -333,9 +404,47 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     [self syncHeader];
 }
 
-/// The header is there with a switcher, an accessory, or when forced.
+- (void)setGlassHeader:(BOOL)glass {
+    _glassHeader = glass;
+    _header.glass = glass;
+    _header.needsDisplay = YES;
+    _switcher.segmentStyle = glass ? NSSegmentStyleCapsule : NSSegmentStyleRounded;
+}
+
+// Keep the native segmented control for keyboard navigation and VoiceOver.
+// Only add symbols to the familiar two-page switcher when both labels fit.
+- (void)viewDidLayout {
+    [super viewDidLayout];
+    if (!_switcher || _elements.count != 2 || ![_slot isEqualToString:@"page"] ||
+        ![_elements[1] isEqualToString:@"albumart_ext"] ||
+        !([_elements[0] isEqualToString:@"simplaylist"] || [_elements[0] isEqualToString:@"playlist"])) return;
+    const CGFloat room = NSWidth(_header.bounds) - MAX(8, _leadingReserve) - _header.buttonRoom;
+    const CGFloat text = [_titles[0] sizeWithAttributes:@{NSFontAttributeName:_switcher.font}].width +
+                         [_titles[1] sizeWithAttributes:@{NSFontAttributeName:_switcher.font}].width;
+    const BOOL icons = room >= text + 110;
+    if (icons == ([_switcher imageForSegment:0] != nil)) return;
+    NSImageSymbolConfiguration* config = [NSImageSymbolConfiguration configurationWithPointSize:11 weight:NSFontWeightMedium];
+    for (NSInteger i = 0; i < 2; ++i) {
+        NSImage* image = icons ? [NSImage imageWithSystemSymbolName:i ? @"opticaldisc" : @"music.note.list"
+                                           accessibilityDescription:nil] : nil;
+        [_switcher setImage:[image imageWithSymbolConfiguration:config] forSegment:i];
+    }
+}
+
+- (void)updateHeaderRoom {
+    const CGFloat buttons = [self accessoryInset] + (_trailingAccessory ? NSWidth(_trailingAccessory.frame) + 8 : 0);
+    if (_header.leadingRoom == _leadingReserve && _header.trailingRoom == _trailingReserve &&
+        _header.buttonRoom == buttons) return;
+    _header.leadingRoom = _leadingReserve;
+    _header.trailingRoom = _trailingReserve;
+    _header.buttonRoom = buttons;
+    _header.needsDisplay = YES;
+}
+
+/// A single drawer tab gets a label when a header is otherwise needed.
 - (void)syncHeader {
     const BOOL shown = _switcher != nil || _trailingAccessory != nil || _cornerAccessory != nil || _forcesHeader;
+    [self updateHeaderRoom];
     _header.hidden = !shown;
     _headerHeight.constant = shown ? jlshell::kHeaderHeight : 0;
 }
@@ -354,11 +463,13 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 - (void)setLeadingReserve:(CGFloat)leadingReserve {
     _leadingReserve = MAX(0, leadingReserve);
     _switcherLeading.constant = MAX(8, _leadingReserve);
+    [self updateHeaderRoom];
 }
 
 - (void)setTrailingReserve:(CGFloat)trailingReserve {
     _trailingReserve = MAX(0, trailingReserve);
     _switcherTrailing.constant = -MAX(8, _trailingReserve);
+    [self updateHeaderRoom];
     _accessoryTrailing.constant = -[self accessoryInset];
 }
 
@@ -488,6 +599,14 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     }
 }
 
+/// As switchPage: does for a click, without remembering the page.
+- (BOOL)showPageAtIndex:(NSInteger)index {
+    if (!self.isViewLoaded || index < 0 || index >= (NSInteger)_pages.count) return NO;
+    if ([self overlayCovers] && _overlayDismissHandler) _overlayDismissHandler();
+    [self selectPage:index];
+    return YES;
+}
+
 - (void)selectPage:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)_pages.count || index == _selected) return;
     if (_lazy && _active) [self loadPageAtIndex:index];  // its first selection while active
@@ -502,6 +621,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         JLShellLog([NSString stringWithFormat:@"%@: %@", _slot, _titles[(NSUInteger)index]]);
     }
     if (_diagnostics) [self startCPUSampling];
+    if (_pageSelectionHandler) _pageSelectionHandler(_elements[(NSUInteger)index]);
 }
 
 - (void)startCPUSampling {

@@ -137,6 +137,36 @@ static void testDrawers() {
     CHECK(parseLayoutParams({{"mode", "tabs"}, {"sidebar_drawer", "none"}}).sidebarDrawer->empty());
 }
 
+static void testInspectorList() {
+    // B2: inspector= is a list like pages=; a single value stays one page.
+    CHECK((*parseLayoutParams({{"inspector", "biography"}}).inspector == Names{"biography"}));
+    CHECK((*parseLayoutParams({{"inspector", " biography , jl_fileinfo "}}).inspector ==
+           Names{"biography", "jl_fileinfo"}));
+    CHECK((*parseLayoutParams({{"inspector", "jl_fileinfo,biography"}}).inspector == Names{"jl_fileinfo", "biography"}));
+    // Empty and none items dropped; the parser keeps repeats (the plan drops them).
+    CHECK((*parseLayoutParams({{"inspector", "biography,,NONE, jl_fileinfo,biography"}}).inspector ==
+           Names{"biography", "jl_fileinfo", "biography"}));
+    // "" and none mean none in window mode.
+    for (const char* value : {"", " ", "none", "None", ",", "none, none"}) {
+        const LayoutParams p = parseLayoutParams({{"inspector", value}});
+        CHECK(p.inspector && p.inspector->empty());
+        CHECK(hasRegionKeys(p));
+    }
+    // Tabs mode: empty is not given, as for every key there.
+    CHECK(!parseLayoutParams({{"mode", "tabs"}, {"inspector", ""}}).inspector);
+    CHECK(parseLayoutParams({{"mode", "tabs"}, {"inspector", "none"}}).inspector->empty());
+    CHECK((*parseLayoutParams({{"mode", "tabs"}, {"inspector", "biography,jl_fileinfo"}}).inspector ==
+           Names{"biography", "jl_fileinfo"}));
+}
+
+static void testParseNameList() {
+    CHECK(parseNameList("").empty());
+    CHECK(parseNameList("none").empty());
+    CHECK(parseNameList(" , ,NONE").empty());
+    CHECK((parseNameList("biography,jl_fileinfo") == Names{"biography", "jl_fileinfo"}));
+    CHECK((parseNameList(" a ,\tb\t, none ,c") == Names{"a", "b", "c"}));
+}
+
 static void testRegionKeysEach() {
     for (const char* key : {"sidebar", "pages", "titles", "inspector", "controls", "seekbar", "sidebar_drawer",
                             "inspector_drawer"}) {
@@ -155,6 +185,8 @@ int main() {
     testLists();
     testTitles();
     testDrawers();
+    testInspectorList();
+    testParseNameList();
     testRegionKeysEach();
     std::printf("ShellLayoutParams: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

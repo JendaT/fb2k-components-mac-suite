@@ -32,6 +32,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithFrame:(NSRect)frameRect NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder*)coder NS_UNAVAILABLE;
 @property (nonatomic, readonly) jlshell::Look look;
+/// Recheck Increase Contrast on the existing Glass canvas.
+- (void)refreshTint;
 /// A mouse-down in the gaps drags the window (the Compact titlebar, P13c).
 @property (nonatomic) BOOL dragsWindow;
 @end

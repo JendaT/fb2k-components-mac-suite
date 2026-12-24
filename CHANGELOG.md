@@ -1255,6 +1255,26 @@ First release, contributed by @Scannou (#56).
 - **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
 ## JL Shell
 
+### [Unreleased]
+
+#### Added
+- **SimPlaylist with Browser**: a third Playlist page choice adds a Browser page (SimPlaylist's search and Browser) after the Playlist page (needs SimPlaylist 2.1).
+- **Cmd+Shift+F**: SimPlaylist's shortcut shows the Browser page in that window.
+- **Choosing a playlist**: while Browsing is on, the Browser playlist shows the Browser page and another one, from the Browser page, the Playlist page; nothing moves while a mouse button is down.
+- **Visualisation pane per page**: with a Browser page, each page keeps its own open or folded state; the Browser page starts folded.
+- **Inspector pages**: Biography and File Info share the inspector, switched at its top (File Info needs SimPlaylist 2.1; without it the inspector stays Biography alone); `inspector=` takes a comma list.
+
+### [0.2.2] - 2026-12-17
+
+#### Changed
+- **Default style**: Refined replaces Glass for anyone who never picked a Style; a chosen Glass stays Glass and a chosen Solid shows as Refined.
+- **Side headers**: name the panel below them.
+- **Page switcher**: the Playlist and Now Playing tabs add icons when space allows.
+- **Drawer buttons**: show what they open and highlight while open.
+- **Output button**: Compact adds a disclosure arrow; the button highlights while its menu is open.
+- **Glass**: a subtle tint over the window blur and a brighter header highlight.
+- **Waveform on top**: shrinks to a slim strip when playback stops; pausing keeps the full waveform and time ruler.
+
 ### [0.2.1] - 2026-12-08
 
 #### Changed

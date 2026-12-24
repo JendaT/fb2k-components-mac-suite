@@ -39,7 +39,7 @@ static bool sameSettings(const ShellSettings& a, const ShellSettings& b) {
 static void testDefaults() {
     const ShellSettings s = parseSettings({});
     CHECK(s.preset == Preset::BarBottom);
-    CHECK(s.look == Look::Glass);
+    CHECK(s.look == Look::Solid);
     CHECK(s.sidebar);
     CHECK(s.inspector);
     // Existing installs keep the full-bleed titlebar (D402: default unchanged).
@@ -247,7 +247,7 @@ static void testTitlebarRoundTrip() {
     CHECK(fullBleedFlagFor(Titlebar::Compact));
     // One key never moves another.
     const ShellSettings s = parseSettings({{keys::kTitlebar, "compact"}});
-    CHECK(s.preset == Preset::BarBottom && s.look == Look::Glass && s.sidebar && s.inspector);
+    CHECK(s.preset == Preset::BarBottom && s.look == Look::Solid && s.sidebar && s.inspector);
 }
 
 static void testCandidates() {
@@ -500,7 +500,7 @@ static void testCornersParse() {
     }
     // One key never moves another.
     const ShellSettings s = parseSettings({{keys::kCornerRadius, "large"}});
-    CHECK(s.glass == GlassStyle::Frosted && s.look == Look::Glass);
+    CHECK(s.glass == GlassStyle::Frosted && s.look == Look::Solid);
 }
 
 static void testGlassParse() {
@@ -554,11 +554,15 @@ static void testElementChoices() {
     CHECK(sidebar.size() == 2 && std::strcmp(sidebar[1].element, "playlist-picker") == 0 &&
           std::strcmp(sidebar[1].title, "Playlists (foobar2000)") == 0);
     const auto& playlist = playlistElementChoices();
-    CHECK(playlist.size() == 2);
-    CHECK(playlist.size() == 2 && std::strcmp(playlist[0].element, "simplaylist") == 0 &&
+    CHECK(playlist.size() == 3);
+    CHECK(playlist.size() == 3 && std::strcmp(playlist[0].element, "simplaylist") == 0 &&
           std::strcmp(playlist[0].title, "SimPlaylist") == 0);
-    CHECK(playlist.size() == 2 && std::strcmp(playlist[1].element, "playlist") == 0 &&
+    CHECK(playlist.size() == 3 && std::strcmp(playlist[1].element, "playlist") == 0 &&
           std::strcmp(playlist[1].title, "Playlist (foobar2000)") == 0);
+    // SimPlaylist 2.1's search element, its page (Browser) after the Playlist page (unified search, item 13).
+    CHECK(playlist.size() == 3 && std::strcmp(playlist[2].element, "jl_search") == 0 &&
+          std::strcmp(playlist[2].element, kSearchPageElement) == 0 &&
+          std::strcmp(playlist[2].title, "SimPlaylist with Browser") == 0);
     // The defaults are the first choices.
     CHECK(ShellSettings().sidebarElement == sidebar[0].element);
     CHECK(ShellSettings().playlistElement == playlist[0].element);
@@ -571,6 +575,8 @@ static void testElementChoiceParse() {
     CHECK(parseSettings({{keys::kPlaylistElement, "simplaylist"}}).playlistElement == "simplaylist");
     CHECK(parseSettings({{keys::kPlaylistElement, "playlist"}}).playlistElement == "playlist");
     CHECK(parseSettings({{keys::kPlaylistElement, "\tplaylist "}}).playlistElement == "playlist");  // trimmed
+    CHECK(parseSettings({{keys::kPlaylistElement, "jl_search"}}).playlistElement == "jl_search");
+    CHECK(parseSettings({{keys::kPlaylistElement, "JL_Search"}}).playlistElement == "simplaylist");  // exact, as the others
     // Absent, unknown, empty and wrong-case values read as the default; so do
     // hostable names that aren't choices, and the other key's choices.
     for (const char* value : {"", "Playlist-Picker", "PLORG", "playlist_picker", "playlist-picker,plorg", "queue_manager",

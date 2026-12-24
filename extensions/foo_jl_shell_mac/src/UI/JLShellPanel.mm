@@ -4,6 +4,7 @@
 //
 
 #import "JLShellPanel.h"
+#import "JLShellPages.h"
 #import "JLShellHost.h"
 #import "JLShellMenu.h"
 #import "JLShellSlot.h"
@@ -19,7 +20,30 @@
 
 #pragma mark - Canvas
 
-@implementation JLShellCanvasView
+// One window-wide tint over the native blur. Hosted components keep their
+// own surfaces and an opaque panel never picks up this colour.
+@interface JLShellGlassTint : NSView
+@end
+
+@implementation JLShellGlassTint
+- (void)drawRect:(NSRect)dirtyRect {
+    if (JLShellIncreaseContrast()) return;
+    NSGradient* gradient = [[NSGradient alloc] initWithColors:@[
+        [NSColor colorWithSRGBRed:0.23 green:0.52 blue:0.89 alpha:0.21],
+        [NSColor colorWithSRGBRed:0.39 green:0.37 blue:0.76 alpha:0.09],
+        [NSColor colorWithSRGBRed:0.86 green:0.49 blue:0.29 alpha:0.17]
+    ]];
+    [gradient drawInRect:self.bounds angle:-32];
+}
+@end
+
+@implementation JLShellCanvasView {
+    JLShellGlassTint* _tint;
+}
+
+- (void)refreshTint {
+    _tint.needsDisplay = YES;
+}
 
 - (instancetype)initWithFrame:(NSRect)frameRect look:(jlshell::Look)look {
     if ((self = [super initWithFrame:frameRect])) {
@@ -32,6 +56,9 @@
             blur.state = NSVisualEffectStateFollowsWindowActiveState;
             blur.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
             [self addSubview:blur];
+            _tint = [[JLShellGlassTint alloc] initWithFrame:self.bounds];
+            _tint.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            [self addSubview:_tint];
         } else {
             self.wantsLayer = YES;
             self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
@@ -356,6 +383,13 @@ void JLShellRestylePanels(NSView* view, const jlshell::EffectiveLook& look) {
 - (void)setLook:(jlshell::EffectiveLook)look {
     _look = look;
     if (self.viewLoaded) ((JLShellPanelView*)self.view).look = look;
+    [self updatePageFinish];
+}
+
+- (void)updatePageFinish {
+    if ([_child isKindOfClass:JLShellPagesViewController.class]) {
+        ((JLShellPagesViewController*)_child).glassHeader = _look.look == jlshell::Look::Glass;
+    }
 }
 
 - (void)showChild:(NSViewController*)child {
@@ -366,6 +400,7 @@ void JLShellRestylePanels(NSView* view, const jlshell::EffectiveLook& look) {
         [old removeFromParentViewController];
     }
     if (child) {
+        [self updatePageFinish];
         [self addChildViewController:child];
         JLShellPinView(child.view, self.view);
     }

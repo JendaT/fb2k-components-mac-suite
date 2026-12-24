@@ -4,6 +4,7 @@
 //
 
 #import "JLShellController.h"
+#import "../Integration/ActivePlaylistWatch.h"
 #import "JLShellColumn.h"
 #import "JLShellFrameMeter.h"
 #import "JLShellGapSplitView.h"
@@ -21,15 +22,56 @@
 #include "../Core/ShellGeometry.h"
 #include "../Core/ShellLayoutParams.h"
 #include "../Core/ShellLook.h"
+#include "../Core/ShellPages.h"
 #include "../Core/ShellPlan.h"
 #include "../Core/ShellSettings.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/ShellConfig.h"
 #include "../Integration/ShellGuids.h"
+#include "../../../../shared/jl_search_page.h"
 
 // Sizes live in Core/ShellGeometry.h.
 static const NSTimeInterval kSideAnimation = 0.2;
 static const NSTimeInterval kWidthSaveDelay = 0.3;  // after the last divider drag step
+
+// Observe track boundaries only. Read the actual player state once the
+// callback has returned, so a track change never collapses the waveform.
+static NSString* const JLShellPlaybackChanged = @"JLShellPlaybackChanged";
+
+namespace {
+class ShellPlaybackCallback : public play_callback_static {
+    static void changed() {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!JLShellIsQuitting()) {
+                [NSNotificationCenter.defaultCenter postNotificationName:JLShellPlaybackChanged object:nil];
+            }
+        });
+    }
+public:
+    unsigned get_flags() override { return flag_on_playback_new_track | flag_on_playback_stop; }
+    void on_playback_new_track(metadb_handle_ptr) override { changed(); }
+    void on_playback_stop(play_control::t_stop_reason reason) override {
+        if (reason != play_control::stop_reason_starting_another && reason != play_control::stop_reason_shutting_down) changed();
+    }
+    void on_playback_starting(play_control::t_track_command, bool) override {}
+    void on_playback_seek(double) override {}
+    void on_playback_pause(bool) override {}
+    void on_playback_edited(metadb_handle_ptr) override {}
+    void on_playback_dynamic_info(const file_info&) override {}
+    void on_playback_dynamic_info_track(const file_info&) override {}
+    void on_playback_time(double) override {}
+    void on_volume_change(float) override {}
+};
+FB2K_SERVICE_FACTORY(ShellPlaybackCallback);
+
+bool playerStopped() {
+    try {
+        return !playback_control::get()->is_playing();
+    } catch (...) {
+        return false;  // leave the seekbar visible if playback is unavailable
+    }
+}
+}  // namespace
 
 #pragma mark - Helpers
 
@@ -69,6 +111,13 @@ static jlshell::ElementIdentity JLShellIdentity(void) {
     };
 }
 
+/// The element names of `names`, for Core.
+static std::vector<std::string> JLShellStrings(NSArray<NSString*>* names) {
+    std::vector<std::string> out;
+    for (NSString* name in names) out.emplace_back(name.UTF8String ?: "");
+    return out;
+}
+
 static NSArray<NSString*>* JLShellNames(const std::vector<std::string>& names) {
     NSMutableArray<NSString*>* out = [NSMutableArray array];
     for (const std::string& name : names) [out addObject:JLShellString(name)];
@@ -77,7 +126,7 @@ static NSArray<NSString*>* JLShellNames(const std::vector<std::string>& names) {
 
 /// The plan's left-out names, "none" for an empty list.
 static void JLShellLogLeftOut(const std::vector<std::string>& names) {
-    JLShellLog([NSString stringWithFormat:@"left out (not installed, or a drawer tab shown elsewhere): %@",
+    JLShellLog([NSString stringWithFormat:@"left out (not installed, or shown elsewhere): %@",
                 names.empty() ? @"none" : [JLShellNames(names) componentsJoinedByString:@", "]]);
 }
 
@@ -88,6 +137,24 @@ static NSString* JLShellListText(const std::vector<std::string>& names) {
 
 static NSString* JLShellRegionText(const std::optional<jlshell::Region>& region) {
     return region ? JLShellString(region->element) : @"none";
+}
+
+/// A side's elements in page order: the sidebar's one, or the inspector's
+/// list (B2).
+static NSArray<NSString*>* JLShellRegionNames(const std::vector<jlshell::Region>& regions) {
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const jlshell::Region& region : regions) [out addObject:JLShellString(region.element)];
+    return out;
+}
+
+/// "biography,jl_fileinfo", or "none" for no inspector.
+static NSString* JLShellRegionsText(const std::vector<jlshell::Region>& regions) {
+    return regions.empty() ? @"none" : [JLShellRegionNames(regions) componentsJoinedByString:@","];
+}
+
+/// The side's regions as a list: the sidebar's one region, or none.
+static std::vector<jlshell::Region> JLShellRegionList(const std::optional<jlshell::Region>& region) {
+    return region ? std::vector<jlshell::Region>{*region} : std::vector<jlshell::Region>();
 }
 
 static NSString* JLShellBandRegionText(const std::optional<jlshell::Region>& region, jlshell::Edge edge) {
@@ -110,7 +177,7 @@ static NSString* JLShellControlsText(const jlshell::ShellPlan& plan, jlshell::Pr
     const BOOL side = place == jlshell::ControlsPlace::Sidebar || place == jlshell::ControlsPlace::Inspector;
     if (!plan.tabs && preset == jlshell::Preset::WaveTop && side) {
         const BOOL inspector = place == jlshell::ControlsPlace::Inspector;
-        const BOOL present = inspector ? plan.inspector.has_value() : plan.sidebar.has_value();
+        const BOOL present = inspector ? !plan.inspector.empty() : plan.sidebar.has_value();
         NSString* sideName = inspector ? @"inspector" : @"sidebar";
         return [NSString stringWithFormat:present ? @"%@ (bar; %@ hidden)" : @"%@ (bar; no %@)", name, sideName];
     }
@@ -176,6 +243,8 @@ static void JLShellShowPreferences(void) {
 
 @protocol JLShellRootViewDelegate <NSObject>
 - (void)shellRootViewDidMoveToWindow:(NSWindow*)window;
+/// Into a window, out of one, or to another.
+- (void)shellRootViewDidChangeWindow;
 @end
 
 /// Root view: reports window resizes to the frame meter, offers the shell
@@ -262,6 +331,7 @@ static void JLShellShowPreferences(void) {
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    [self.delegate shellRootViewDidChangeWindow];
     NSWindow* window = self.window;
     if (!window) return;
     if (self.titlebar != jlshell::Titlebar::Standard) [self applyChrome];
@@ -316,7 +386,7 @@ static void JLShellShowPreferences(void) {
 
 #pragma mark - Controller
 
-@interface JLShellController () <JLShellRootViewDelegate, JLShellMenuProvider>
+@interface JLShellController () <JLShellRootViewDelegate, JLShellMenuProvider, JLShellActivePlaylistFollower>
 @end
 
 @implementation JLShellController {
@@ -354,6 +424,7 @@ static void JLShellShowPreferences(void) {
     BOOL _chromeLogPending;   // meter=1: a measurement line is scheduled
     // The Compact titlebar's top row (P13c), as updateTopRowChromeFor: last set it.
     JLShellOutputButton* _outputButton;  // the corner button, Compact only
+    BOOL _playerStopped;
     BOOL _compactRows;
     CGFloat _compactStrip;       // the top band's strip, 0 without one
     CGFloat _lightsRoom;         // the first column's room for the window buttons
@@ -372,6 +443,7 @@ static void JLShellShowPreferences(void) {
 }
 
 - (void)dealloc {
+    JLShellFollowActivePlaylist(self, NO);
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
     [_outputButton tearDown];
@@ -415,6 +487,11 @@ static void JLShellShowPreferences(void) {
         _canvas.dragsWindow = _compactRows;
         [root addSubview:_canvas positioned:NSWindowBelow relativeTo:nil];
     }
+    if (!_plan.tabs) {
+        _playerStopped = playerStopped();
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(playbackChanged:)
+                                                  name:JLShellPlaybackChanged object:nil];
+    }
     [self buildSplit];
     [self buildBandsForPlan:_plan];
     [self attachControlsFooterForPlan:_plan];
@@ -437,6 +514,11 @@ static void JLShellShowPreferences(void) {
     [NSNotificationCenter.defaultCenter addObserver:self
                                            selector:@selector(settingsChanged:)
                                                name:JLShellSettingsChangedNotification
+                                             object:nil];
+    // Tabs mode too: SimPlaylist's Cmd+Shift+F asks for the Browser page (S4).
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(browserPageRequested:)
+                                               name:@(kJLSearchPageRequest)
                                              object:nil];
     if (!_plan.tabs) {
         // The window's titlebar (Compact's toolbar, a yield) and its buttons.
@@ -483,7 +565,7 @@ static void JLShellShowPreferences(void) {
                 SHELL_VERSION, mode,
                 JLShellRegionText(_plan.sidebar), (_plan.sidebar && !_plan.sidebarShown) ? @" (hidden)" : @"",
                 pages.count ? [pages componentsJoinedByString:@","] : @"none",
-                JLShellRegionText(_plan.inspector), (_plan.inspector && !_plan.inspectorShown) ? @" (hidden)" : @"",
+                JLShellRegionsText(_plan.inspector), (!_plan.inspector.empty() && !_plan.inspectorShown) ? @" (hidden)" : @"",
                 JLShellControlsText(_plan, _preset, _controlsPlace),
                 JLShellBandRegionText(_plan.seekbar, _plan.seekbarEdge), JLShellListText(_plan.pane),
                 [self paneModeText],
@@ -530,7 +612,10 @@ static void JLShellShowPreferences(void) {
     (void)_split.view;
 
     if (_plan.sidebar) {
-        _sidebarItem = [self sideItemFor:*_plan.sidebar inspector:NO shown:_plan.sidebarShown drawer:_plan.sidebarDrawer];
+        _sidebarItem = [self sideItemFor:JLShellRegionList(_plan.sidebar)
+                               inspector:NO
+                                   shown:_plan.sidebarShown
+                                  drawer:_plan.sidebarDrawer];
         [_split addSplitViewItem:_sidebarItem];
     }
 
@@ -563,8 +648,8 @@ static void JLShellShowPreferences(void) {
 #endif
     [_split addSplitViewItem:contentItem];
 
-    if (_plan.inspector) {
-        _inspectorItem = [self sideItemFor:*_plan.inspector
+    if (!_plan.inspector.empty()) {
+        _inspectorItem = [self sideItemFor:_plan.inspector
                                  inspector:YES
                                      shown:_plan.inspectorShown
                                     drawer:_plan.inspectorDrawer];
@@ -585,24 +670,34 @@ static void JLShellShowPreferences(void) {
     [NSLayoutConstraint activateConstraints:edges];
 }
 
+/// `regions`: the side's elements, one or more (the inspector's list, B2).
 /// `tabs`: the drawer list of the plan the item is built for (window mode).
-- (NSSplitViewItem*)sideItemFor:(const jlshell::Region&)region
+- (NSSplitViewItem*)sideItemFor:(const std::vector<jlshell::Region>&)regions
                       inspector:(BOOL)inspector
                           shown:(BOOL)shown
                          drawer:(const std::vector<std::string>&)tabs {
-    NSString* element = JLShellString(region.element);
+    NSArray<NSString*>* elements = JLShellRegionNames(regions);
     NSString* slotName = inspector ? @"inspector" : @"sidebar";
-    // Window mode: the element in a panel over its drawer. Tabs mode: the
-    // slot alone, as in 0.2.0.
+    // Window mode: the elements in a panel over its drawer. Tabs mode: the
+    // slot alone, as in 0.2.0; an inspector= list of two or more is pages
+    // with a switcher there, kept in the safe area as tabs mode's pages are.
     NSViewController* controller = nil;
     if (_plan.tabs) {
-        controller = [[JLShellSlotViewController alloc] initWithElementName:element slot:slotName];
+        if (elements.count == 1) {
+            controller = [[JLShellSlotViewController alloc] initWithElementName:elements.firstObject slot:slotName];
+        } else {
+            controller = [[JLShellPagesViewController alloc] initWithPageElements:elements
+                                                                           titles:@[]
+                                                                             slot:slotName
+                                                                             lazy:NO
+                                                                      diagnostics:NO];
+        }
     } else {
-        JLShellSideViewController* side = [[JLShellSideViewController alloc] initWithElementName:element
-                                                                                            slot:slotName
-                                                                                  drawerElements:JLShellNames(tabs)
-                                                                                       inspector:inspector
-                                                                                            look:_look];
+        JLShellSideViewController* side = [[JLShellSideViewController alloc] initWithElementNames:elements
+                                                                                             slot:slotName
+                                                                                   drawerElements:JLShellNames(tabs)
+                                                                                        inspector:inspector
+                                                                                             look:_look];
         side.sideShown = shown;  // its drawer creates a tab only while shown
         controller = side;
     }
@@ -715,6 +810,7 @@ static void JLShellShowPreferences(void) {
                                                                                      edge:edge
                                                                                     style:[self bandStyleFor:plan]];
     // Created with Compact's current strip and dragging (P13c).
+    band.idleWaveform = _playerStopped && edge == jlshell::Edge::Top;
     band.compactStrip = edge == jlshell::Edge::Top ? _compactStrip : 0;
     band.dragsWindow = _compactRows && edge == jlshell::Edge::Top;
     [self addChildViewController:band];
@@ -1010,6 +1106,7 @@ static void JLShellShowPreferences(void) {
                 JLShellControlsText(target, _preset, _controlsPlace), [self paneModeText], [self paneStateText]]);
     // As on the start line, whenever the list changes ("none" once it empties).
     if (leftOutChanged) JLShellLogLeftOut(target.leftOut);
+    [self syncActivePlaylistFollowing];
 }
 
 /// Tabs mode's live apply: only the pages can change (the Playlist page's
@@ -1024,6 +1121,7 @@ static void JLShellShowPreferences(void) {
         [_content showChild:_tabsPages];
     }
     _plan = target;
+    [self syncActivePlaylistFollowing];
     if (changes) {
         NSMutableArray<NSString*>* pages = [NSMutableArray array];
         for (const jlshell::Region& page : target.pages) [pages addObject:JLShellString(page.element)];
@@ -1096,6 +1194,7 @@ static void JLShellShowPreferences(void) {
 
 - (void)accessibilityDisplayOptionsChanged:(NSNotification*)notification {
     if (_plan.tabs || !_split) return;
+    [_canvas refreshTint];
     if ([self applyLook:_plan]) {
         JLShellLog([NSString stringWithFormat:@"accessibility: look=%@", JLShellLookText(_plan, _look)]);
     }
@@ -1174,7 +1273,22 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     NSWindow* window = root.window;
     const BOOL compact = window && [JLShellWindowChrome chromeOfWindow:window].compact;
     return jlshell::splitHeightFor(plan, NSHeight(root.bounds), compact ? 0 : [self measuredSafeTop],
-                                   [self compactStripFor:plan compact:compact]);
+                                   [self compactStripFor:plan compact:compact], _playerStopped);
+}
+
+- (void)playbackChanged:(NSNotification*)notification {
+    const BOOL stopped = playerStopped();
+    if (_playerStopped == stopped) return;
+    _playerStopped = stopped;
+    if (!JLShellHasTopBand(_plan)) return;
+    [self fitFoldsForPlan:_plan];
+    for (JLShellBandViewController* band in _bands) band.idleWaveform = stopped;
+}
+
+- (void)fitFoldsForPlan:(const jlshell::ShellPlan&)plan {
+    const CGFloat column = [self columnHeightFor:plan];
+    JLShellFoldViewController* const folds[] = {[self sideOfItem:_sidebarItem], _column, [self sideOfItem:_inspectorItem]};
+    for (JLShellFoldViewController* fold : folds) [fold fitOpenFoldToColumn:column];
 }
 
 - (void)updateTopRowChrome {
@@ -1235,9 +1349,7 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     // The split changes height with the top row: an open fold fits first
     // (D381's class: never grow the window).
     if (compact != _compactRows || strip != _compactStrip) {
-        const CGFloat column = [self columnHeightFor:plan];
-        JLShellFoldViewController* const folds[] = {[self sideOfItem:_sidebarItem], _column, [self sideOfItem:_inspectorItem]};
-        for (JLShellFoldViewController* fold : folds) [fold fitOpenFoldToColumn:column];
+        [self fitFoldsForPlan:plan];
     }
     _compactRows = compact;
     _compactStrip = strip;
@@ -1392,7 +1504,7 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
 }
 
 - (void)applySide:(BOOL)inspector target:(const jlshell::ShellPlan&)target elementChanged:(BOOL)elementChanged {
-    const std::optional<jlshell::Region>& region = inspector ? target.inspector : target.sidebar;
+    const std::vector<jlshell::Region> regions = inspector ? target.inspector : JLShellRegionList(target.sidebar);
     const BOOL shown = inspector ? target.inspectorShown : target.sidebarShown;
     NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
 
@@ -1402,8 +1514,8 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     }
 
     // Another element (between a preset and the layout line, or the sidebar's
-    // element chosen in Preferences): a new item in the same place, collapsed
-    // per `shown`, at the old width.
+    // element chosen in Preferences), or another inspector list: a new item
+    // in the same place, collapsed per `shown`, at the old width.
     CGFloat width = [self wantedWidthForInspector:inspector];
     if (item) {
         if (!item.collapsed && item.viewController.viewLoaded) width = NSWidth(item.viewController.view.frame);
@@ -1425,10 +1537,10 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
         [_split removeSplitViewItem:item];
         item = nil;
     }
-    if (region) {
+    if (!regions.empty()) {
         // The target's drawer list: the drawer step after this one finds it
         // already there (the drawer's own state survives in its keys).
-        item = [self sideItemFor:*region
+        item = [self sideItemFor:regions
                        inspector:inspector
                            shown:shown
                           drawer:inspector ? target.inspectorDrawer : target.sidebarDrawer];
@@ -1614,7 +1726,86 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     if (!drag && _windowTurnPassed && !_plan.tabs) [self scheduleControlsSideRefresh];
 }
 
+#pragma mark - The Browser page (S4, S5)
+
+/// The content pages: the column's in window mode, the bare ones in tabs mode.
+- (nullable JLShellPagesViewController*)contentPages {
+    return _plan.tabs ? _tabsPages : _column.pages;
+}
+
+/// Follows the active playlist while this shell is in a window and its
+/// plan has a Browser page (Integration/ActivePlaylistWatch.h).
+- (void)syncActivePlaylistFollowing {
+    std::vector<std::string> pages;
+    for (const jlshell::Region& page : _plan.pages) pages.push_back(page.element);
+    const BOOL follow = self.isViewLoaded && self.view.window != nil && jlshell::browserPageIndex(pages) >= 0 &&
+                        !JLShellIsQuitting();
+    JLShellFollowActivePlaylist(self, follow);
+}
+
+/// SimPlaylist's Cmd+Shift+F (shared/jl_search_page.h): in this shell's
+/// window, the Browser page at once, as a click on its segment shows it
+/// (an overlay over the pages folds away). Nothing without one.
+- (void)browserPageRequested:(NSNotification*)notification {
+    if (!NSThread.isMainThread) {
+        // The contract posts on the main thread; anything else comes over.
+        __weak JLShellController* weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf browserPageRequested:notification];
+        });
+        return;
+    }
+    if (!self.isViewLoaded || !self.view.window || notification.object != self.view.window) return;
+    JLShellPagesViewController* pages = [self contentPages];
+    const int index = jlshell::browserPageIndex(JLShellStrings(pages.elements));
+    if (index < 0 || (pages.selectedIndex == index && !pages.overlayCovers)) return;
+    if ([pages showPageAtIndex:index]) {
+        JLShellLog(@"Cmd+Shift+F: Browser page");
+    } else {
+        JLShellLog(@"Cmd+Shift+F: Browser page not shown; the pages haven't loaded yet");
+    }
+}
+
+/// S5 (Core/ShellPages.h, pageForActivePlaylist): the Browser playlist made
+/// active shows the Browser page; another one while the Browser page shows
+/// shows the Playlist page.
+- (void)activePlaylistChangedToBrowser:(BOOL)toBrowser browsingOn:(BOOL)browsingOn {
+    if (!self.isViewLoaded || !self.view.window) return;
+    JLShellPagesViewController* pages = [self contentPages];
+    const std::vector<std::string> elements = JLShellStrings(pages.elements);
+    const int browser = jlshell::browserPageIndex(elements);
+    const int playlist = jlshell::playlistPageIndex(elements);
+    jlshell::ActivationFacts facts;
+    facts.browsingOn = browsingOn;
+    facts.toBrowserPlaylist = toBrowser;
+    facts.hasBrowserPage = browser >= 0;
+    facts.hasPlaylistPage = playlist >= 0;
+    facts.browserPageShown = browser >= 0 && pages.selectedIndex == browser && !pages.overlayCovers;
+    switch (jlshell::pageForActivePlaylist(facts)) {
+        case jlshell::PageSwitch::Browser:
+            if ([pages showPageAtIndex:browser]) {
+                JLShellLog(@"active playlist: the Browser playlist; Browser page");
+            } else {
+                JLShellLog(@"active playlist: the Browser playlist; Browser page not shown, the pages haven't loaded yet");
+            }
+            break;
+        case jlshell::PageSwitch::Playlist:
+            if ([pages showPageAtIndex:playlist]) {
+                JLShellLog(@"active playlist: another playlist; Playlist page");
+            } else {
+                JLShellLog(@"active playlist: another playlist; Playlist page not shown, the pages haven't loaded yet");
+            }
+            break;
+        case jlshell::PageSwitch::None:
+            break;
+    }
+}
+
 #pragma mark - JLShellRootViewDelegate
+
+- (void)shellRootViewDidChangeWindow {
+    [self syncActivePlaylistFollowing];
+}
 
 - (void)shellRootViewDidMoveToWindow:(NSWindow*)window {
     if (_windowTurnPassed) return;

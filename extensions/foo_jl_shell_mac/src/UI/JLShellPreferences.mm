@@ -5,6 +5,7 @@
 
 #import "JLShellPreferences.h"
 #import "JLShellHost.h"
+#import "JLShellPages.h"
 #import "JLShellTheme.h"
 
 #include "../Core/ShellLook.h"
@@ -37,10 +38,10 @@ constexpr CGFloat kHelperGap = 4;     // control bottom to its helper
 constexpr CGFloat kHelperLine = 13;
 constexpr CGFloat kBottomMargin = 20;
 constexpr CGFloat kPopupWidth = 260;
-// The second radio of the Style, Glass and Corners rows (Solid, Clear, Large):
+// The second radio of the Style, Glass and Corners rows (Glass, Clear, Large):
 // "Standard" needs all of its 78 pt, so this leaves it a 14 pt gap.
 constexpr CGFloat kSecondRadioX = 236;
-constexpr CGFloat kRadioWidth = 72;
+constexpr CGFloat kRadioWidth = 80;
 constexpr CGFloat kVariantRadioWidth = 78;  // Frosted, Clear, Standard, Large
 constexpr CGFloat kTabPopupWidth = 106;
 constexpr CGFloat kTabPopupGap = 9;   // three pop-ups end at the page's right margin (480)
@@ -88,10 +89,11 @@ const char* const kDrawerKeys[] = {jlshell::keys::kSidebarDrawer, jlshell::keys:
 NSString* const kDrawerRowNames[] = {@"Sidebar", @"Inspector"};
 
 NSString* const kSidebarTitlePrefix = @"Sidebar: ";  // then the sidebar's element (sidebarElementChoices)
-NSString* const kInspectorTitle = @"Inspector: Biography";
+NSString* const kInspectorTitlePrefix = @"Inspector: ";  // then its default pages' titles (B2)
 NSString* const kNotInstalled = @" (not installed)";
 NSString* const kNoTab = @"None";
-NSString* const kChoicesHelp = @"Under From the layout line, the line's sidebar= and pages= come first.";
+NSString* const kChoicesHelp = @"SimPlaylist with Browser adds a Browser page after the Playlist page (SimPlaylist 2.1 or "
+                                @"later). Under From the layout line, the line's sidebar= and pages= come first.";
 NSString* const kDrawersHelp =
     @"Tabs from left to right; the button at the top right of the sidebar or inspector opens its drawer. "
     @"Library is foobar2000's Album List. Under From the layout line, the line's sidebar_drawer= and "
@@ -114,7 +116,7 @@ const struct {
 };
 
 NSString* const kNoLiquidGlassNote = @"Before macOS 26, Glass is a translucent window without Liquid Glass.";
-NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System Settings, so Solid is used.";
+NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System Settings, so Refined is used.";
 NSString* const kIncreaseContrastNote = @"Increase contrast is on in System Settings, so Frosted is used.";
 
 /// The title of the choice whose element is `element`; the first choice's
@@ -257,12 +259,12 @@ NSInteger drawerTagOfElement(const std::string& element) {
     _playlistElementPopup = [self addChoicePopup:@"Playlist page"
                                          choices:jlshell::playlistElementChoices()
                                           action:@selector(playlistElementChanged:)];
-    [self addHelperBelow:_playlistElementPopup x:JLPrefsLeftMargin width:kWideHelperWidth texts:@[kChoicesHelp] maxLines:2];
+    [self addHelperBelow:_playlistElementPopup x:JLPrefsLeftMargin width:kWideHelperWidth texts:@[kChoicesHelp] maxLines:3];
 
     // --- Panels -------------------------------------------------------------
     [self addSectionHeader:@"Panels"];
     _sidebarCheckbox = [self addCheckbox:kSidebarTitlePrefix action:@selector(sidebarChanged:)];
-    _inspectorCheckbox = [self addCheckbox:kInspectorTitle action:@selector(inspectorChanged:)];
+    _inspectorCheckbox = [self addCheckbox:kInspectorTitlePrefix action:@selector(inspectorChanged:)];
     _panelsHelper = [self addHelperBelow:_inspectorCheckbox x:kControlX width:kControlHelperWidth
                                    texts:@[@"Set by the layout line."] maxLines:1];
 
@@ -287,20 +289,20 @@ NSInteger drawerTagOfElement(const std::string& element) {
     // --- Appearance ---------------------------------------------------------
     [self addSectionHeader:@"Appearance"];
     const CGFloat styleRow = [self takeRow];
-    _glassRadio = [NSButton radioButtonWithTitle:@"Glass" target:self action:@selector(styleChanged:)];
-    _glassRadio.frame = NSMakeRect(kControlX, styleRow + 2, kRadioWidth, 18);
-    [page addSubview:_glassRadio];
-    _solidRadio = [NSButton radioButtonWithTitle:@"Solid" target:self action:@selector(styleChanged:)];
-    _solidRadio.frame = NSMakeRect(kSecondRadioX, styleRow + 2, kRadioWidth, 18);
+    _solidRadio = [NSButton radioButtonWithTitle:@"Refined" target:self action:@selector(styleChanged:)];
+    _solidRadio.frame = NSMakeRect(kControlX, styleRow + 2, kRadioWidth, 18);
     [page addSubview:_solidRadio];
-    [self addLabel:@"Style:" beside:_glassRadio];
+    _glassRadio = [NSButton radioButtonWithTitle:@"Glass" target:self action:@selector(styleChanged:)];
+    _glassRadio.frame = NSMakeRect(kSecondRadioX, styleRow + 2, kRadioWidth, 18);
+    [page addSubview:_glassRadio];
+    [self addLabel:@"Style:" beside:_solidRadio];
     // Shown only when something overrides or limits Glass. The space for the
     // notes this system can show is kept either way, so the rows below never
     // move; the macOS version can't change while running, Reduce
     // Transparency can.
     NSArray<NSString*>* styleNotes = JLShellHasLiquidGlass() ? @[kReduceTransparencyNote]
                                                              : @[kNoLiquidGlassNote, kReduceTransparencyNote];
-    _styleHelper = [self addHelperBelow:_glassRadio x:kControlX width:kControlHelperWidth texts:styleNotes maxLines:2];
+    _styleHelper = [self addHelperBelow:_solidRadio x:kControlX width:kControlHelperWidth texts:styleNotes maxLines:2];
 
     // The look variants (P12-6): each radio writes one key and applies live.
     // Clear changes the panels and the bar's glass; the window's blurred
@@ -408,7 +410,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     return popups;
 }
 
-/// A labelled row of two radios at the Glass and Solid positions, kVariantRadioWidth
+/// A labelled row of two radios at the Refined and Glass positions, kVariantRadioWidth
 /// wide. The radios of one row share `action`, which groups them.
 - (NSArray<NSButton*>*)addRadioRow:(NSString*)label titles:(NSArray<NSString*>*)titles action:(SEL)action {
     const CGFloat row = [self takeRow];
@@ -471,7 +473,16 @@ NSInteger drawerTagOfElement(const std::string& element) {
 - (void)loadSettings {
     const jlshell::ShellSettings s = jlshell_config::loadSettings();
     _sidebarInstalled = JLShellElementResolves(@(s.sidebarElement.c_str()));
-    _inspectorInstalled = JLShellElementResolves(@(jlshell::kDefaultInspector));
+    // The inspector's default pages (B2): it is there when any one is
+    // installed, and the checkbox names those, or all of them when none is.
+    NSMutableArray<NSString*>* inspectorPages = [NSMutableArray array];
+    NSMutableArray<NSString*>* installedPages = [NSMutableArray array];
+    for (const std::string& name : jlshell::defaultInspector()) {
+        NSString* element = @(name.c_str());
+        [inspectorPages addObject:element];
+        if (JLShellElementResolves(element)) [installedPages addObject:element];
+    }
+    _inspectorInstalled = installedPages.count > 0;
 
     [_layoutPopup selectItemWithTag:(NSInteger)s.preset];
     [_controlsPopup selectItemWithTag:(NSInteger)s.controlsPlace];
@@ -493,8 +504,13 @@ NSInteger drawerTagOfElement(const std::string& element) {
     NSString* sidebarTitle =
         [kSidebarTitlePrefix stringByAppendingString:choiceTitle(jlshell::sidebarElementChoices(), s.sidebarElement)];
     _sidebarCheckbox.title = _sidebarInstalled ? sidebarTitle : [sidebarTitle stringByAppendingString:kNotInstalled];
+    std::vector<std::string> inspectorTitles;
+    for (NSString* title in JLShellPageTitles(_inspectorInstalled ? installedPages : inspectorPages, @[])) {
+        inspectorTitles.emplace_back(title.UTF8String ?: "");
+    }
+    NSString* inspectorTitle = [kInspectorTitlePrefix stringByAppendingString:@(jlshell::joinedTitles(inspectorTitles).c_str())];
     _inspectorCheckbox.title =
-        _inspectorInstalled ? kInspectorTitle : [kInspectorTitle stringByAppendingString:kNotInstalled];
+        _inspectorInstalled ? inspectorTitle : [inspectorTitle stringByAppendingString:kNotInstalled];
     [self updateForPreset:s.preset];
 
     // The pane counts in every preset. One that isn't installed keeps its

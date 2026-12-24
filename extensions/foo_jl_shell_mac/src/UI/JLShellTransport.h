@@ -73,6 +73,8 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 /// slots stay below it (Core/ShellGeometry.h, bandHeight). Set it before
 /// placeInView: to start with it; 0 for none. Ignored by other bands.
 @property (nonatomic) CGFloat compactStrip;
+/// Stop only. Keep the waveform controller loaded for the next track.
+@property (nonatomic) BOOL idleWaveform;
 /// A mouse-down on the band's empty space (its strip and padding) drags the
 /// window (Compact).
 @property (nonatomic) BOOL dragsWindow;

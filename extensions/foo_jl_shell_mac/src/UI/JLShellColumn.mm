@@ -10,6 +10,12 @@
 #import "JLShellPanel.h"
 #import "JLShellSlot.h"
 
+#include "../Core/ShellPages.h"
+#include "../Integration/ShellConfig.h"
+
+#include <string>
+#include <vector>
+
 @implementation JLShellColumnViewController {
     NSArray<NSString*>* _paneElements;
     NSArray<NSString*>* _paneKeep;
@@ -88,6 +94,7 @@
         // and comes back with them, so its next show waits for a new stream.
         old.overlay = nil;
         old.overlayDismissHandler = nil;
+        old.pageSelectionHandler = nil;
     }
     pages.trailingAccessory = self.hasPane ? self.toggle : nil;
     __weak JLShellColumnViewController* weakSelf = self;
@@ -95,6 +102,9 @@
         // A page clicked over the overlay: the pane folds, which hides it.
         JLShellColumnViewController* strongSelf = weakSelf;
         if (strongSelf.open) [strongSelf toggleFold:nil];
+    };
+    pages.pageSelectionHandler = ^(NSString* element) {
+        [weakSelf followPage:element];
     };
     pages.overlay = _overlay;
     [self syncOverlay];
@@ -105,6 +115,44 @@
     _look = look;
     _contentPanel.look = look;
     _pane.look = look;
+}
+
+#pragma mark - Fold per page (S2)
+
+/// Each page keeps its own fold: only in a layout with a Browser page, and
+/// not while the pane mode covers the pages (Core/ShellPages.h).
+- (BOOL)foldFollowsPage {
+    if (!self.hasPane || !_pages) return NO;
+    std::vector<std::string> elements;
+    for (NSString* element in _pages.elements) elements.emplace_back(element.UTF8String ?: "");
+    return jlshell::foldFollowsPage(jlshell::browserPageIndex(elements) >= 0, _overlayName.length > 0);
+}
+
+/// The page selected: the pane opens or folds as that page wants, its own
+/// fold or pane_open (the Browser page: folded), without writing either.
+- (void)followPage:(NSString*)element {
+    if (![self foldFollowsPage]) return;
+    const bool shared = jlshell_config::loadInt(jlshell::keys::kPaneOpen, 0) != 0;
+    const jlshell::PageFolds folds =
+        jlshell::parsePageFolds(jlshell_config::loadString(jlshell::keys::kPaneOpenPages, ""));
+    const BOOL wanted = jlshell::pageWantsPaneOpen(folds, element.UTF8String ?: "", shared);
+    [self setOpen:wanted reason:[NSString stringWithFormat:@"page %@", element]];
+}
+
+/// After a toggle: the selected page's own fold is the new state, and every
+/// other page of the layout without one gets the one it showed before
+/// (`shared`: pane_open before the toggle, which the toggle itself has
+/// written since), so the toggle moves no other page.
+- (void)rememberPageFoldWithShared:(bool)shared {
+    if (![self foldFollowsPage]) return;
+    NSString* element = _pages.selectedElement;
+    if (!element.length) return;
+    std::vector<std::string> pages;
+    for (NSString* page in _pages.elements) pages.emplace_back(page.UTF8String ?: "");
+    const jlshell::PageFolds folds =
+        jlshell::parsePageFolds(jlshell_config::loadString(jlshell::keys::kPaneOpenPages, ""));
+    const jlshell::PageFolds after = jlshell::foldsAfterToggle(folds, pages, element.UTF8String ?: "", self.open, shared);
+    jlshell_config::saveString(jlshell::keys::kPaneOpenPages, jlshell::pageFoldsToStored(after).c_str());
 }
 
 #pragma mark - Pane
@@ -188,7 +236,9 @@
         [self syncToggle];
         return;
     }
+    const bool shared = jlshell_config::loadInt(jlshell::keys::kPaneOpen, 0) != 0;  // before the toggle writes it
     [super toggleFold:sender];
+    [self rememberPageFoldWithShared:shared];
 }
 
 @end

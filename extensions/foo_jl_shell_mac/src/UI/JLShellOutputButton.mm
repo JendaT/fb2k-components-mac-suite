@@ -4,6 +4,7 @@
 //
 
 #import "JLShellOutputButton.h"
+#import "JLShellTheme.h"
 #import "JLShellHost.h"
 #import "JLShellWindowChrome.h"
 
@@ -13,7 +14,6 @@
 /// preset chosen here or elsewhere); open buttons update their menu.
 static NSString* const JLShellDspSettingsChangedNotification = @"JLShellDspSettingsChanged";
 
-static const CGFloat kSymbolSize = 15;  // the fold toggle's (kToggleSymbolSize)
 static NSString* const kNotAvailable = @"Not available";
 
 namespace {
@@ -55,16 +55,7 @@ FB2K_SERVICE_FACTORY(jl_shell_dsp_config_callback);
     if ((self = [super initWithFrame:NSMakeRect(0, 0, jlshell::kCompactButtonWidth, jlshell::kCompactButtonHeight)])) {
         self.bordered = NO;
         [self setButtonType:NSButtonTypeMomentaryChange];
-        NSImage* symbol = [NSImage imageWithSystemSymbolName:@"hifispeaker" accessibilityDescription:nil];
-        if (symbol) {
-            NSImageSymbolConfiguration* config = [NSImageSymbolConfiguration configurationWithPointSize:kSymbolSize
-                                                                                                weight:NSFontWeightRegular];
-            self.image = [symbol imageWithSymbolConfiguration:config] ?: symbol;
-            self.imagePosition = NSImageOnly;
-            self.title = @"";
-        } else {
-            self.title = @"Audio";
-        }
+        self.title = @"";
         self.contentTintColor = NSColor.secondaryLabelColor;
         self.toolTip = @"Output device and DSP preset";
         self.accessibilityLabel = @"Output device and DSP preset";
@@ -96,6 +87,16 @@ FB2K_SERVICE_FACTORY(jl_shell_dsp_config_callback);
 /// the fold toggle found); the frame is the alignment rect here.
 - (NSEdgeInsets)alignmentRectInsets {
     return NSEdgeInsetsZero;
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+    const NSRect b = self.bounds;
+    // Open while its menu shows: mouseDown opens the menu without tracking,
+    // so highlighted alone never says so.
+    JLShellDrawButtonWell(b, NSColor.labelColor, NSHeight(b) / 2, _menuOpen || self.highlighted);
+    NSColor* tint = self.contentTintColor ?: NSColor.secondaryLabelColor;
+    JLShellDrawSymbol(@"hifispeaker", NSMakeRect(6, NSMidY(b) - 8, 16, 16), tint);
+    JLShellDrawSymbol(@"chevron.down", NSMakeRect(24, NSMidY(b) - 4.5, 9, 9), tint);
 }
 
 - (void)setButtonHeight:(CGFloat)buttonHeight {
@@ -181,11 +182,13 @@ FB2K_SERVICE_FACTORY(jl_shell_dsp_config_callback);
 - (void)menuWillOpen:(NSMenu*)menu {
     _menuOpen = YES;
     self.contentTintColor = NSColor.labelColor;
+    self.needsDisplay = YES;
 }
 
 - (void)menuDidClose:(NSMenu*)menu {
     _menuOpen = NO;
     self.contentTintColor = NSColor.secondaryLabelColor;
+    self.needsDisplay = YES;
 }
 
 static NSMenuItem* JLShellSectionHeader(NSString* title) {
