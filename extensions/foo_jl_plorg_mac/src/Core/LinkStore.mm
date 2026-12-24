@@ -17,7 +17,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace plorg_link {
+namespace plorg_link JL_HIDDEN {
 
 namespace {
 

@@ -1,11 +1,11 @@
 //
-//  MirrorIndex.mm
-//  foo_plorg_mac
+//  MirrorIndex.cpp
+//  foo_plorg
 //
 //  Pure logic behind %plorg_mirror_status%. See MirrorIndex.h.
 //
 
-#include "MirrorIndex.h"
+#include "plorg/MirrorIndex.h"
 
 #include "common/Codec.h"
 #include "plorg/Folding.h"
@@ -13,9 +13,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace plorg_mirror {
-
-using namespace jl;
+JL_COMPONENT_BEGIN(plorg)
 
 namespace {
 
@@ -234,4 +232,4 @@ bool mirrorSnapshotsEquivalent(const MirrorSnapshot *a, const MirrorSnapshot *b)
     return *a->index == *b->index;
 }
 
-} // namespace plorg_mirror
+JL_COMPONENT_END

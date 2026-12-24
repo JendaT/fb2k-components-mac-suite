@@ -1,18 +1,18 @@
 //
-//  TraktorPathMap.mm
-//  foo_plorg_mac
+//  TraktorPathMap.cpp
+//  foo_plorg
 //
 //  Traktor locations <-> foobar2000 paths. See TraktorPathMap.h.
 //
 
-#include "TraktorPathMap.h"
+#include "plorg/TraktorPathMap.h"
 
 #include "plorg/Folding.h"
 
 #include <algorithm>
 #include <utility>
 
-namespace plorg_link {
+JL_COMPONENT_BEGIN(plorg)
 
 namespace {
 
@@ -267,4 +267,4 @@ std::vector<FolderRule> suggestRules(const std::vector<FolderStat> &stats, const
     return out;
 }
 
-} // namespace plorg_link
+JL_COMPONENT_END

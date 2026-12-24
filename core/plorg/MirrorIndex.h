@@ -1,6 +1,6 @@
 //
 //  MirrorIndex.h
-//  foo_plorg_mac
+//  foo_plorg
 //
 //  Pure logic behind %plorg_mirror_status%: which share paths map onto the
 //  mirror SSD, the per-path key, what the SSD walk leaves out and the field
@@ -9,7 +9,7 @@
 
 #pragma once
 
-#include "PlorgCore.h"
+#include "common/Base.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace plorg_mirror {
+JL_COMPONENT_BEGIN(plorg)
 
 // A folder whose foobar2000 paths map onto the SSD. Built from an absolute
 // path as "file://" + path + "/": tilde expanded, symlinks not resolved, never
@@ -100,4 +100,4 @@ const char *mirrorValueText(MirrorValue value);
 // prefixes and index alone (null counts as Off).
 bool mirrorSnapshotsEquivalent(const MirrorSnapshot *a, const MirrorSnapshot *b);
 
-} // namespace plorg_mirror
+JL_COMPONENT_END

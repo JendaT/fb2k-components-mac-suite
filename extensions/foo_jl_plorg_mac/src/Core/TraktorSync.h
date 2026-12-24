@@ -12,8 +12,8 @@
 
 #include "PlorgCore.h"
 #include "TraktorNml.h"
-#include "TraktorPathMap.h"
 #include "plorg/LinkPlanner.h"
+#include "plorg/TraktorPathMap.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -23,7 +23,9 @@
 #include <string>
 #include <vector>
 
-namespace plorg_link {
+// Hidden, here and around the definitions: a bundle must not export a function
+// that has a type of core in its name.
+namespace plorg_link JL_HIDDEN {
 
 // --- foobar2000 locations ---------------------------------------------------
 

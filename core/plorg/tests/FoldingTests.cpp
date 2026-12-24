@@ -13,6 +13,7 @@
 #include "common/Codec.h"
 #include "common/tests/Check.h"
 #include "plorg/Folding.h"
+#include "plorg/MirrorIndex.h"
 #include "plorg/tests/FoldCases.h"
 
 #include <cstdint>
@@ -46,11 +47,7 @@ std::string fromHex(const std::string &hex) {
     return out;
 }
 
-uint64_t keyOf(const std::string &s) {
-    Fnv1a64 hash;
-    hash.add(bytesOf(foldPath(s)));
-    return hash.state;
-}
+uint64_t keyOf(const std::string &s) { return keyForRelativePath(s.data(), s.size()); }
 
 void checkGroup(const std::string &name, const std::vector<std::string> &cases, const std::string &paths,
                 const std::string &keys, const std::string &tags) {

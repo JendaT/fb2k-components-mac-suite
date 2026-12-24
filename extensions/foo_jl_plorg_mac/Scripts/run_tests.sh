@@ -19,7 +19,7 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
-echo "==> Compiling unit tests (PlorgPathCodec, PlorgTreeYamlCodec, TreeNode format, PlorgTreeOps, PlorgVolumeSyncLogic, MirrorIndex, TraktorNml, TraktorCollectionFile, TraktorPathMap, LinkStore, LocalTrackIndex, TraktorSync)..."
+echo "==> Compiling unit tests (PlorgPathCodec, PlorgTreeYamlCodec, TreeNode format, PlorgTreeOps, PlorgVolumeSyncLogic, MirrorWalk, TraktorNml, TraktorCollectionFile, LinkStore, TraktorSync)..."
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/PathCodecTests.mm" \
@@ -89,12 +89,11 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
 VOLUMESYNC_PID=$!
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/MirrorIndexTests.mm" \
-    "$PROJECT_DIR/src/Core/MirrorIndex.mm" \
+    "$PROJECT_DIR/Tests/MirrorWalkTests.mm" \
     "$PROJECT_DIR/src/Core/MirrorWalk.mm" \
     -framework Foundation \
-    -o "$TEST_BUILD_DIR/mirrorindex_tests" &
-MIRRORINDEX_PID=$!
+    -o "$TEST_BUILD_DIR/mirrorwalk_tests" &
+MIRRORWALK_PID=$!
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/TraktorNmlTests.mm" \
@@ -112,14 +111,6 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
 TRAKTORFILE_PID=$!
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/TraktorPathMapTests.mm" \
-    "$PROJECT_DIR/src/Core/TraktorPathMap.mm" \
-    "$PROJECT_DIR/src/Core/TraktorNml.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/traktorpath_tests" &
-TRAKTORPATH_PID=$!
-
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/LinkStoreTests.mm" \
     "$PROJECT_DIR/src/Core/LinkStore.mm" \
     -framework Foundation \
@@ -127,16 +118,8 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
 LINKSTORE_PID=$!
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/LocalTrackIndexTests.mm" \
-    "$PROJECT_DIR/src/Core/LocalTrackIndex.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/localtrackindex_tests" &
-LOCALTRACKINDEX_PID=$!
-
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/TraktorSyncTests.mm" \
     "$PROJECT_DIR/src/Core/TraktorSync.mm" \
-    "$PROJECT_DIR/src/Core/TraktorPathMap.mm" \
     "$PROJECT_DIR/src/Core/TraktorNml.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/traktorsync_tests" &
@@ -150,12 +133,10 @@ wait "$TREEOPS_PID"    || { echo "ERROR: PlorgTreeOps tests failed to compile" >
 wait "$LINKPATHS_PID"  || { echo "ERROR: link paths core tests failed to compile" >&2;     COMPILE_FAILED=1; }
 wait "$LINKPATHS_HEADER_PID" || { echo "ERROR: jl_link_paths.h check failed" >&2;        COMPILE_FAILED=1; }
 wait "$VOLUMESYNC_PID" || { echo "ERROR: PlorgVolumeSyncLogic tests failed to compile" >&2; COMPILE_FAILED=1; }
-wait "$MIRRORINDEX_PID" || { echo "ERROR: MirrorIndex tests failed to compile" >&2;        COMPILE_FAILED=1; }
+wait "$MIRRORWALK_PID" || { echo "ERROR: MirrorWalk tests failed to compile" >&2;        COMPILE_FAILED=1; }
 wait "$TRAKTORNML_PID"  || { echo "ERROR: TraktorNml tests failed to compile" >&2;            COMPILE_FAILED=1; }
 wait "$TRAKTORFILE_PID" || { echo "ERROR: TraktorCollectionFile tests failed to compile" >&2; COMPILE_FAILED=1; }
-wait "$TRAKTORPATH_PID" || { echo "ERROR: TraktorPathMap tests failed to compile" >&2;        COMPILE_FAILED=1; }
 wait "$LINKSTORE_PID"   || { echo "ERROR: LinkStore tests failed to compile" >&2;             COMPILE_FAILED=1; }
-wait "$LOCALTRACKINDEX_PID" || { echo "ERROR: LocalTrackIndex tests failed to compile" >&2;   COMPILE_FAILED=1; }
 wait "$TRAKTORSYNC_PID" || { echo "ERROR: TraktorSync tests failed to compile" >&2;           COMPILE_FAILED=1; }
 
 if [ "$COMPILE_FAILED" -ne 0 ]; then
@@ -170,12 +151,10 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/treeops_tests"
 "$TEST_BUILD_DIR/linkpaths_tests"
 "$TEST_BUILD_DIR/volumesync_tests"
-"$TEST_BUILD_DIR/mirrorindex_tests"
+"$TEST_BUILD_DIR/mirrorwalk_tests"
 "$TEST_BUILD_DIR/traktornml_tests"
 "$TEST_BUILD_DIR/traktorfile_tests"
-"$TEST_BUILD_DIR/traktorpath_tests"
 "$TEST_BUILD_DIR/linkstore_tests"
-"$TEST_BUILD_DIR/localtrackindex_tests"
 "$TEST_BUILD_DIR/traktorsync_tests"
 
 core_tests_build

@@ -1,14 +1,13 @@
 //
-//  LocalTrackIndex.mm
-//  foo_plorg_mac
+//  LocalTrackIndex.cpp
+//  foo_plorg
 //
 //  Local file for a TIDAL track. See LocalTrackIndex.h.
 //
 
-#include "LocalTrackIndex.h"
+#include "plorg/LocalTrackIndex.h"
 
 #include "common/Numbers.h"
-#include "PlorgCore.h"
 #include "plorg/Folding.h"
 
 #include <algorithm>
@@ -16,9 +15,7 @@
 #include <cstring>
 #include <limits>
 
-namespace plorg_link {
-
-using namespace jl;
+JL_COMPONENT_BEGIN(plorg)
 
 namespace {
 
@@ -203,4 +200,4 @@ TrackMatchKind LocalTrackIndex::find(const TrackFacts &facts, std::string &locat
     return closest(candidates, facts.seconds, location) ? TrackMatchKind::Search : TrackMatchKind::None;
 }
 
-} // namespace plorg_link
+JL_COMPONENT_END

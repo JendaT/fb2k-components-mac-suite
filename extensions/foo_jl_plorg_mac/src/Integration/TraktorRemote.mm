@@ -10,11 +10,11 @@
 #import "TraktorWatcher.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/MirrorStatusService.h"
-#include "../Core/LocalTrackIndex.h"
-#include "../Core/MirrorIndex.h"
 #include "../Core/MirrorWalk.h"
 #include "../Core/TraktorCollectionFile.h"
 #include "../Core/TraktorSync.h"
+#include "plorg/LocalTrackIndex.h"
+#include "plorg/MirrorIndex.h"
 
 #import <Cocoa/Cocoa.h>
 

@@ -10,7 +10,7 @@
 
 #import "LinkTypes.h"
 
-#include "../Core/TraktorPathMap.h"
+#include "plorg/TraktorPathMap.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

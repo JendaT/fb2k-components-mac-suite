@@ -1,6 +1,6 @@
 //
 //  TraktorPathMap.h
-//  foo_plorg_mac
+//  foo_plorg
 //
 //  Translates between Traktor's file locations (volume name + "/:" path) and
 //  the POSIX paths foobar2000 uses, by the user's folder rules. Touches no
@@ -9,7 +9,7 @@
 
 #pragma once
 
-#include "PlorgCore.h"
+#include "common/Base.h"
 #include "plorg/Folding.h"
 #include "plorg/NmlLocation.h"
 
@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace plorg_link {
+JL_COMPONENT_BEGIN(plorg)
 
 // Files on a Traktor volume, below `prefix`, are foobar2000's `folder`.
 struct FolderRule {
@@ -85,4 +85,4 @@ std::vector<FolderStat> folderStats(size_t count, const std::function<NmlLocatio
 std::vector<FolderRule> suggestRules(const std::vector<FolderStat> &stats, const std::string &shareFolder,
                                      const std::set<std::string> &shareTopFolders, size_t minEntries = 20);
 
-} // namespace plorg_link
+JL_COMPONENT_END

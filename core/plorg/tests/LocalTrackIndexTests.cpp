@@ -1,19 +1,18 @@
 //
-//  LocalTrackIndexTests.mm
-//  foo_plorg_mac
+//  LocalTrackIndexTests.cpp
+//  foo_plorg
 //
-//  Unit tests for LocalTrackIndex (the local file for a TIDAL track). Compiled
-//  standalone; gating phase of Scripts/build.sh.
+//  Unit tests for LocalTrackIndex (the local file for a TIDAL track).
 //
 
-#import <Foundation/Foundation.h>
-#include "../src/Core/LocalTrackIndex.h"
+#include "plorg/LocalTrackIndex.h"
 
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <vector>
 
-using namespace plorg_link;
+using namespace jl::plorg;
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -214,7 +213,8 @@ static void testLarge(void) {
     g_context = "large library";
     const int count = 140000;
     LocalTrackIndex index;
-    NSDate *start = [NSDate date];
+    auto start = std::chrono::steady_clock::now();
+    auto sinceStart = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); };
     for (int i = 0; i < count; i++) {
         // Every fourth one has the same title.
         std::string n = std::to_string(i);
@@ -225,10 +225,10 @@ static void testLarge(void) {
         if (i % 3 == 0) f.tidalId = std::to_string(1000000 + i);
         index.add(f);
     }
-    double adding = -start.timeIntervalSinceNow;
+    double adding = sinceStart();
     CHECK(index.size() == (size_t)count, "size");
 
-    start = [NSDate date];
+    start = std::chrono::steady_clock::now();
     const int finds = 1000;
     for (int k = 0; k < finds; k++) {
         int i = k * 137 + 1;
@@ -238,19 +238,17 @@ static void testLarge(void) {
         f.title = i % 4 == 0 ? "Intro" : i % 4 == 1 ? "T\u00EFtle " + n : "Title " + n + " (Original Mix)";
         expect(index, f, Search, location.c_str(), "found");
     }
-    double finding = -start.timeIntervalSinceNow;
+    double finding = sinceStart();
     printf("LocalTrackIndex: %d tracks added in %.0f ms, %.3f ms per find\n", count, adding * 1000,
            finding * 1000 / finds);
 }
 
 int main(void) {
-    @autoreleasepool {
-        testIds();
-        testArtists();
-        testTitles();
-        testLengths();
-        testLarge();
-        printf("LocalTrackIndex tests: %d checks, %d failures\n", g_checks, g_failures);
-        return g_failures > 0 ? 1 : 0;
-    }
+    testIds();
+    testArtists();
+    testTitles();
+    testLengths();
+    testLarge();
+    printf("LocalTrackIndex tests: %d checks, %d failures\n", g_checks, g_failures);
+    return g_failures > 0 ? 1 : 0;
 }

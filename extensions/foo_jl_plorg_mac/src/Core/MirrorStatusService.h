@@ -15,7 +15,8 @@
 
 #include <memory>
 
-#include "MirrorIndex.h"
+#include "PlorgCore.h"
+#include "plorg/MirrorIndex.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

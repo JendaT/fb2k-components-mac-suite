@@ -14,7 +14,9 @@
 
 #include <string>
 
-namespace plorg_link {
+// Hidden, here and around the definitions: a bundle must not export a function
+// that has a type of core in its name.
+namespace plorg_link JL_HIDDEN {
 
 enum class LinkLoad {
     Ok,

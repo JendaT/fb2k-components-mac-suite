@@ -1,14 +1,15 @@
 //
 //  LocalTrackIndex.h
-//  foo_plorg_mac
+//  foo_plorg
 //
 //  Finds the local file that is the same recording as a TIDAL track, among the
 //  Media Library's tracks. The rules are those of the TIDAL component's
-//  Core/TrackMatcher. Foundation only (no foobar2000 SDK), so
-//  Scripts/run_tests.sh compiles it standalone.
+//  Core/TrackMatcher.
 //
 
 #pragma once
+
+#include "common/Base.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -16,7 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace plorg_link {
+JL_COMPONENT_BEGIN(plorg)
 
 struct TrackFacts {
     std::string location;
@@ -58,4 +59,4 @@ private:
     Lookup byTitle_;  // folded title + length, see titleKey()
 };
 
-} // namespace plorg_link
+JL_COMPONENT_END

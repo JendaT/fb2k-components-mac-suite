@@ -7,7 +7,8 @@
 
 #include "MirrorWalk.h"
 
-#include "MirrorIndex.h"
+#include "PlorgCore.h"
+#include "plorg/MirrorIndex.h"
 
 #include <fcntl.h>
 #include <fts.h>

@@ -1,21 +1,19 @@
 //
-//  TraktorPathMapTests.mm
-//  foo_plorg_mac
+//  TraktorPathMapTests.cpp
+//  foo_plorg
 //
 //  Unit tests for TraktorPathMap (Traktor locations <-> foobar2000 paths,
-//  folder statistics, suggested rules). Compiled standalone (Foundation only).
-//  Made-up names only.
+//  folder statistics, suggested rules). Made-up names only.
 //
 
-#import <Foundation/Foundation.h>
-#include "../src/Core/TraktorNml.h"
-#include "../src/Core/TraktorPathMap.h"
+#include "plorg/TraktorPathMap.h"
 
 #include <cstdio>
+#include <map>
 #include <string>
 #include <vector>
 
-using namespace plorg_link;
+using namespace jl::plorg;
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -77,31 +75,11 @@ static std::string traktor(const TraktorPathMap &map, const std::string &posix,
     return t.loc.key() + " | " + t.relPath + " | " + t.volumeUUID;
 }
 
-static std::unique_ptr<NmlDocument> collection(const std::vector<NmlLocation> &locations) {
-    std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\" ?>\n<NML VERSION=\"20\">"
-                      "<COLLECTION ENTRIES=\"" + std::to_string(locations.size()) + "\">";
-    for (const NmlLocation &l : locations) {
-        xml += "<ENTRY><LOCATION DIR=\"" + l.dir + "\" FILE=\"" + l.file + "\" VOLUME=\"" + l.volume +
-               "\" VOLUMEID=\"" + l.volumeId + "\"></LOCATION>\n</ENTRY>\n";
-    }
-    xml += "</COLLECTION>\n<PLAYLISTS><NODE TYPE=\"FOLDER\" NAME=\"$ROOT\"><SUBNODES COUNT=\"0\"></SUBNODES>\n"
-           "</NODE>\n</PLAYLISTS>\n</NML>\n";
-    std::string err;
-    auto doc = NmlDocument::parse(NmlBytes::fromString(xml), err);
-    if (!doc) {
-        printf("FATAL: test collection does not parse: %s\n", err.c_str());
-        exit(1);
-    }
-    return doc;
-}
-
-static std::vector<FolderStat> statsOf(const NmlDocument &doc) {
-    return folderStats(doc.entryCount(), [&](size_t i) { return doc.entryLocation(i); });
+static std::vector<FolderStat> statsOf(const std::vector<NmlLocation> &locations) {
+    return folderStats(locations.size(), [&](size_t i) { return locations[i]; });
 }
 
 int main(void) {
-    @autoreleasepool {
-
     // --- Folding ---
     {
         g_context = "fold";
@@ -232,8 +210,7 @@ int main(void) {
         add(50, "", "/:hq/:");
         add(1, "boot", "/:Volumes/:");
         add(1, "bad", "nonsense");
-        auto doc = collection(all);
-        std::vector<FolderStat> stats = statsOf(*doc);
+        std::vector<FolderStat> stats = statsOf(all);
 
         auto count = [&](const char *volume, const char *prefix, const char *top) -> size_t {
             for (const FolderStat &s : stats) {
@@ -268,11 +245,9 @@ int main(void) {
         }
         CHECK(suggestRules(stats, kShare, {"hq", "sets"}, 15).size() == 5, "a lower limit");
         CHECK(suggestRules(stats, kShare, {}).empty() && suggestRules({}, kShare, {"hq"}).empty(), "nothing to go by");
-        CHECK(statsOf(*collection({})).empty(), "an empty collection");
+        CHECK(statsOf({}).empty(), "an empty collection");
     }
 
     printf("TraktorPathMap tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures > 0 ? 1 : 0;
-
-    } // @autoreleasepool
 }
