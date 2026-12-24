@@ -12,7 +12,7 @@
 
 #pragma once
 
-#include "DisplaySettings.h"
+#include "CoreNames.h"
 
 namespace meter {
 

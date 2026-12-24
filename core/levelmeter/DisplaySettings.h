@@ -9,12 +9,13 @@
 
 #pragma once
 
-#include "Detectors.h"
+#include "common/Base.h"
+#include "levelmeter/Detectors.h"
 #include <algorithm>
 #include <cstdint>
 #include <limits>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 enum class MeterStyle : int {
     Digital = 0,   // bars, readouts, loudness and stereo figures
@@ -118,4 +119,4 @@ struct DisplaySettings {
     }
 };
 
-} // namespace meter
+JL_COMPONENT_END

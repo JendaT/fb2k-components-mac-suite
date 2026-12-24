@@ -3,13 +3,13 @@
 //  foo_jl_levelmeter_mac
 //
 
-#include "MeterEngine.h"
-#include "MeterScale.h"
+#include "levelmeter/MeterEngine.h"
+#include "levelmeter/MeterScale.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 namespace {
 const double kNegInf = -std::numeric_limits<double>::infinity();
@@ -239,4 +239,4 @@ void MeterEngine::resetLoudness() {
     _snap.measuredSeconds = 0.0;
 }
 
-} // namespace meter
+JL_COMPONENT_END

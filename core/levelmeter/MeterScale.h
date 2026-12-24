@@ -8,10 +8,11 @@
 
 #pragma once
 
-#include "DisplaySettings.h"
+#include "common/Base.h"
+#include "levelmeter/DisplaySettings.h"
 #include <vector>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 class BarScale {
 public:
@@ -64,4 +65,4 @@ namespace vu_face {
     const std::vector<double> &minorMarks();
 }
 
-} // namespace meter
+JL_COMPONENT_END

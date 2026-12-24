@@ -6,12 +6,12 @@
 //
 
 #include "TestHarness.h"
-#include "../src/Core/TruePeak.h"
+#include "levelmeter/TruePeak.h"
 
 #include <cmath>
 #include <vector>
 
-using namespace meter;
+using namespace jl::levelmeter;
 
 namespace {
 

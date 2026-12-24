@@ -6,7 +6,6 @@
 #import "LevelMeterController.h"
 #include "../../../../shared/PixelSnap.h"
 #include "../Core/LevelMeterConfig.h"
-#include "../Core/MeterEngine.h"
 #include "../Integration/MeterSource.h"
 #include <memory>
 #include <vector>

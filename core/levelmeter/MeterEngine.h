@@ -10,15 +10,16 @@
 
 #pragma once
 
-#include "Detectors.h"
-#include "Loudness.h"
-#include "StereoStats.h"
-#include "TruePeak.h"
+#include "common/Base.h"
+#include "levelmeter/Detectors.h"
+#include "levelmeter/Loudness.h"
+#include "levelmeter/StereoStats.h"
+#include "levelmeter/TruePeak.h"
 
 #include <cstddef>
 #include <vector>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 struct EngineSettings {
     double rmsWindowSeconds = 0.3;
@@ -129,4 +130,4 @@ private:
     Snapshot _snap;
 };
 
-} // namespace meter
+JL_COMPONENT_END

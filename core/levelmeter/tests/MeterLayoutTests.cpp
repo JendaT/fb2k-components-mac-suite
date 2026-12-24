@@ -6,12 +6,13 @@
 //
 
 #include "TestHarness.h"
-#include "../src/Core/MeterLayout.h"
+#include "levelmeter/MeterLayout.h"
 
 #include <string>
 #include <vector>
 
-using namespace meter_layout;
+using namespace jl::levelmeter;
+using namespace jl::levelmeter::meter_layout;
 
 namespace {
 
@@ -24,7 +25,7 @@ bool overlaps(const Rect &a, const Rect &b) {
     return a.x < b.maxX() - 0.5 && b.x < a.maxX() - 0.5 && a.y < b.maxY() - 0.5 && b.y < a.maxY() - 0.5;
 }
 
-Input input(double w, double h, meter::Orientation o = meter::Orientation::Auto) {
+Input input(double w, double h, Orientation o = Orientation::Auto) {
     Input in;
     in.width = w;
     in.height = h;
@@ -62,8 +63,8 @@ void testSizes() {
                                 {300, 300}, {180, 600}, {900, 220} };
     for (double text : { 0.9, 1.0, 1.4 }) {
         for (const auto &s : sizes) {
-            Input a = input(s[0], s[1]), v = input(s[0], s[1], meter::Orientation::Vertical),
-                  h = input(s[0], s[1], meter::Orientation::Horizontal);
+            Input a = input(s[0], s[1]), v = input(s[0], s[1], Orientation::Vertical),
+                  h = input(s[0], s[1], Orientation::Horizontal);
             a.text = v.text = h.text = text;
             checkSane(a, "auto");
             checkSane(v, "vertical");
@@ -74,9 +75,9 @@ void testSizes() {
 
 void testTextSize() {
     g_context = "text size";
-    Input small = input(260, 420), large = input(260, 420);
+    Input standard = input(260, 420), large = input(260, 420);
     large.text = 1.4;
-    const Result a = layout(small), b = layout(large);
+    const Result a = layout(standard), b = layout(large);
     CHECK(b.m.readoutHeight > a.m.readoutHeight, "readouts grow with the text");
     CHECK(b.scale.w > a.scale.w, "scale column grows with the text");
     CHECK(b.bar[BarL].h < a.bar[BarL].h, "bigger text leaves the bars less height");
@@ -91,7 +92,7 @@ void testOrientation() {
     CHECK(layout(input(200, 400)).vertical, "tall panel is vertical");
     CHECK(!layout(input(800, 100)).vertical, "wide panel is horizontal");
     CHECK(layout(input(300, 300)).vertical, "square panel stays upright");
-    CHECK(!layout(input(300, 300, meter::Orientation::Horizontal)).vertical, "forced horizontal");
+    CHECK(!layout(input(300, 300, Orientation::Horizontal)).vertical, "forced horizontal");
 }
 
 void testDegrade() {
@@ -103,17 +104,17 @@ void testDegrade() {
     CHECK(full.statsTwoColumns, "two stat columns");
 
     g_context = "short vertical";
-    Result shortV = layout(input(260, 150, meter::Orientation::Vertical));
+    Result shortV = layout(input(260, 150, Orientation::Vertical));
     CHECK(shortV.correlation.empty(), "stereo dropped first");
     CHECK(shortV.bar[BarL].h >= 60.0, "bars keep their minimum length");
 
     g_context = "narrow vertical";
-    Result narrow = layout(input(50, 300, meter::Orientation::Vertical));
+    Result narrow = layout(input(50, 300, Orientation::Vertical));
     CHECK(narrow.bar[BarM].empty(), "loudness bars dropped when too narrow");
 
     g_context = "horizontal stats";
     CHECK(!layout(input(760, 104)).stats.empty(), "wide horizontal shows stats");
-    CHECK(layout(input(300, 104, meter::Orientation::Horizontal)).stats.empty(), "short horizontal drops stats");
+    CHECK(layout(input(300, 104, Orientation::Horizontal)).stats.empty(), "short horizontal drops stats");
 
     g_context = "switches";
     Input off = input(260, 420);
@@ -141,7 +142,7 @@ void testDegrade() {
 
     g_context = "stereo drop order";
     // Just tall enough for one stereo row: balance goes first.
-    Result tight = layout(input(260, 60 + 14 + 9 + 16 + 32 + 15 + 12, meter::Orientation::Vertical));
+    Result tight = layout(input(260, 60 + 14 + 9 + 16 + 32 + 15 + 12, Orientation::Vertical));
     CHECK(!tight.correlation.empty() && tight.balance.empty(), "balance dropped before correlation");
 
     g_context = "empty panel";

@@ -6,11 +6,11 @@
 //
 
 #include "TestHarness.h"
-#include "../src/Core/MeterScale.h"
+#include "levelmeter/MeterScale.h"
 
 #include <cmath>
 
-using namespace meter;
+using namespace jl::levelmeter;
 
 namespace {
 

@@ -3,11 +3,11 @@
 //  foo_jl_levelmeter_mac
 //
 
-#include "TruePeak.h"
+#include "levelmeter/TruePeak.h"
 #include <cmath>
 #include <cstring>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 namespace {
 
@@ -93,4 +93,4 @@ float TruePeakDetector::process(const float *x, size_t frames, size_t stride) {
     return peak;
 }
 
-} // namespace meter
+JL_COMPONENT_END

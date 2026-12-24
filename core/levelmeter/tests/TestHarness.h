@@ -3,8 +3,7 @@
 //  foo_jl_levelmeter_mac
 //
 //  Shared check macros, counters and pass/fail epilogue for the standalone
-//  Core unit tests. Plain C++ except the NSArray helper, so the same header
-//  works for both the Objective-C++ suites and ReorderPlannerTests.cpp.
+//  Core unit tests.
 //
 
 #pragma once
@@ -50,26 +49,6 @@ inline std::string g_context;
                    __FILE__, __LINE__, g_context.c_str(), what, chk_a, chk_e);   \
         }                                                                        \
     } while (0)
-
-#ifdef __OBJC__
-#import <Foundation/Foundation.h>
-
-static inline void checkArrayImpl(NSArray *got, NSArray *want, const char *what,
-                                  const char *file, int line) {
-    g_checks++;
-    if (![got isEqualToArray:want]) {
-        g_failures++;
-        printf("FAIL %s:%d [%s] %s: got %s, expected %s\n", file, line,
-               g_context.c_str(), what,
-               got.description.UTF8String, want.description.UTF8String);
-    }
-}
-
-// Function-like macro so failures report the call site like the CHECK_* macros.
-// Variadic because array literal arguments (@[@0, @1]) contain bare commas
-// that the preprocessor would otherwise split into separate arguments.
-#define checkArray(...) checkArrayImpl(__VA_ARGS__, __FILE__, __LINE__)
-#endif
 
 // Prints the pass/fail summary and returns the process exit code
 // (non-zero aborts the build via run_tests.sh / build.sh).

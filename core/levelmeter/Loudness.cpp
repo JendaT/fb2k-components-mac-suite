@@ -3,12 +3,12 @@
 //  foo_jl_levelmeter_mac
 //
 
-#include "Loudness.h"
+#include "levelmeter/Loudness.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 namespace {
 const double kPi = 3.14159265358979323846;
@@ -251,4 +251,4 @@ double LoudnessMeter::measuredSeconds() const {
     return _sampleRate > 0 ? (double)_measuredSamples / _sampleRate : 0.0;
 }
 
-} // namespace meter
+JL_COMPONENT_END

@@ -9,8 +9,7 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-#include "../Core/DisplaySettings.h"
-#include "../Core/MeterEngine.h"
+#include "../Core/CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

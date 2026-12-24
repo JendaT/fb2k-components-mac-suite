@@ -3,11 +3,11 @@
 //  foo_jl_levelmeter_mac
 //
 
-#include "MeterScale.h"
+#include "levelmeter/MeterScale.h"
 #include <algorithm>
 #include <cmath>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 namespace {
 
@@ -119,4 +119,4 @@ const std::vector<double> &minorMarks() {
 
 } // namespace vu_face
 
-} // namespace meter
+JL_COMPONENT_END

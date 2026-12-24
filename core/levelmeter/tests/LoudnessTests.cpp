@@ -7,12 +7,12 @@
 //
 
 #include "TestHarness.h"
-#include "../src/Core/Loudness.h"
+#include "levelmeter/Loudness.h"
 
 #include <cmath>
 #include <vector>
 
-using namespace meter;
+using namespace jl::levelmeter;
 
 namespace {
 
@@ -64,14 +64,14 @@ void testCoefficients() {
     g_context = "K-weighting 48k";
     Biquad shelf, hp;
     kWeightingFilters(48000.0, shelf, hp);
-    auto near = [](double a, double b) { return std::fabs(a - b) < 1e-7; };
-    CHECK(near(shelf.b0, 1.53512485958697), "shelf b0");
-    CHECK(near(shelf.b1, -2.69169618940638), "shelf b1");
-    CHECK(near(shelf.b2, 1.19839281085285), "shelf b2");
-    CHECK(near(shelf.a1, -1.69065929318241), "shelf a1");
-    CHECK(near(shelf.a2, 0.73248077421585), "shelf a2");
-    CHECK(near(hp.a1, -1.99004745483398), "high pass a1");
-    CHECK(near(hp.a2, 0.99007225036621), "high pass a2");
+    auto closeTo = [](double a, double b) { return std::fabs(a - b) < 1e-7; };
+    CHECK(closeTo(shelf.b0, 1.53512485958697), "shelf b0");
+    CHECK(closeTo(shelf.b1, -2.69169618940638), "shelf b1");
+    CHECK(closeTo(shelf.b2, 1.19839281085285), "shelf b2");
+    CHECK(closeTo(shelf.a1, -1.69065929318241), "shelf a1");
+    CHECK(closeTo(shelf.a2, 0.73248077421585), "shelf a2");
+    CHECK(closeTo(hp.a1, -1.99004745483398), "high pass a1");
+    CHECK(closeTo(hp.a2, 0.99007225036621), "high pass a2");
 }
 
 void testSteadySine() {

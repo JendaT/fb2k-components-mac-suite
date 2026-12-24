@@ -3,18 +3,17 @@
 //  foo_jl_levelmeter_mac
 //
 //  Display ballistics, maxima, clip latching and the combined snapshot.
-//
-// TEST_DEPS: src/Core/Detectors.cpp src/Core/Loudness.cpp src/Core/TruePeak.cpp
+
 
 #include "TestHarness.h"
-#include "../src/Core/DisplaySettings.h"
-#include "../src/Core/MeterEngine.h"
+#include "levelmeter/DisplaySettings.h"
+#include "levelmeter/MeterEngine.h"
 
 #include <cmath>
 #include <limits>
 #include <vector>
 
-using namespace meter;
+using namespace jl::levelmeter;
 
 namespace {
 

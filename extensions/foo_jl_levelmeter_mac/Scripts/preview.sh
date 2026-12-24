@@ -32,7 +32,6 @@ mkdir -p "$OUT_DIR"
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tools/MeterPreview.mm" \
     "$PROJECT_DIR/src/UI/MeterRenderer.mm" \
-    "$PROJECT_DIR"/src/Core/*.cpp \
     -framework Cocoa \
     -o "$BIN"
 REFERENCES="$PROJECT_DIR/Tests/fixtures/preview"

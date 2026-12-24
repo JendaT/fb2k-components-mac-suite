@@ -8,10 +8,11 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <algorithm>
 #include <cmath>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 class StereoStats {
 public:
@@ -55,4 +56,4 @@ private:
     double _ll = 0.0, _rr = 0.0, _lr = 0.0;
 };
 
-} // namespace meter
+JL_COMPONENT_END

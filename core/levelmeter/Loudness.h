@@ -14,11 +14,12 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 struct Biquad {
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
@@ -134,4 +135,4 @@ private:
     size_t _measuredSamples = 0;
 };
 
-} // namespace meter
+JL_COMPONENT_END

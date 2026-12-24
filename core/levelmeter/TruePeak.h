@@ -10,9 +10,10 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <cstddef>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 class TruePeakDetector {
 public:
@@ -37,4 +38,4 @@ private:
     int _pos;
 };
 
-} // namespace meter
+JL_COMPONENT_END

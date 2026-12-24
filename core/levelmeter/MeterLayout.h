@@ -10,8 +10,10 @@
 
 #pragma once
 
-#include "DisplaySettings.h"
+#include "common/Base.h"
+#include "levelmeter/DisplaySettings.h"
 
+JL_COMPONENT_BEGIN(levelmeter)
 namespace meter_layout {
 
 struct Rect {
@@ -26,7 +28,7 @@ enum BarIndex { BarL = 0, BarR = 1, BarM = 2, BarS = 3, BarCount = 4 };
 struct Input {
     double width = 0;
     double height = 0;
-    meter::Orientation orientation = meter::Orientation::Auto;
+    Orientation orientation = Orientation::Auto;
     bool readouts = true;
     bool loudness = true;
     bool correlation = true;
@@ -81,3 +83,4 @@ constexpr double kMaxBarHeight = 18.0;    // horizontal bars
 Result layout(const Input &in);
 
 } // namespace meter_layout
+JL_COMPONENT_END

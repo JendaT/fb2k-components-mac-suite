@@ -11,9 +11,8 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
-#include "DisplaySettings.h"
+#include "CoreNames.h"
 #include "LevelMeterThemes.h"
-#include "MeterEngine.h"
 
 namespace levelmeter_config {
 

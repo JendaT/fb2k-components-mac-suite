@@ -3,10 +3,11 @@
 //  foo_jl_levelmeter_mac
 //
 
-#include "MeterLayout.h"
+#include "levelmeter/MeterLayout.h"
 #include <algorithm>
 #include <cmath>
 
+JL_COMPONENT_BEGIN(levelmeter)
 namespace meter_layout {
 
 namespace {
@@ -187,8 +188,8 @@ Result horizontal(const Input &in) {
 Result layout(const Input &in) {
     bool vert;
     switch (in.orientation) {
-        case meter::Orientation::Vertical:   vert = true; break;
-        case meter::Orientation::Horizontal: vert = false; break;
+        case Orientation::Vertical:   vert = true; break;
+        case Orientation::Horizontal: vert = false; break;
         default:
             // Bars run along the longer side; square-ish panels stay upright.
             vert = in.height * 1.4 >= in.width;
@@ -198,3 +199,4 @@ Result layout(const Input &in) {
 }
 
 } // namespace meter_layout
+JL_COMPONENT_END

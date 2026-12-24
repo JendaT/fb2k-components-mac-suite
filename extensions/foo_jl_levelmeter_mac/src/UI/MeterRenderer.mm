@@ -4,7 +4,6 @@
 //
 
 #import "MeterRenderer.h"
-#include "../Core/MeterScale.h"
 #include "../../../../shared/ThemeColor.h"
 #include <algorithm>
 #include <cmath>

@@ -3,10 +3,10 @@
 //  foo_jl_levelmeter_mac
 //
 
-#include "Detectors.h"
+#include "levelmeter/Detectors.h"
 #include <algorithm>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 void RmsWindow::configure(double sampleRate, double seconds) {
     if (sampleRate == _sampleRate && seconds == _seconds && !_buf.empty()) return;
@@ -59,4 +59,4 @@ void QuasiPeak::configure(double sampleRate, double attackSeconds, double fallDb
     _v = 0.0;
 }
 
-} // namespace meter
+JL_COMPONENT_END

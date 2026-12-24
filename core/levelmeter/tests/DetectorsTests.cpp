@@ -6,11 +6,11 @@
 //
 
 #include "TestHarness.h"
-#include "../src/Core/Detectors.h"
+#include "levelmeter/Detectors.h"
 
 #include <cmath>
 
-using namespace meter;
+using namespace jl::levelmeter;
 
 namespace {
 

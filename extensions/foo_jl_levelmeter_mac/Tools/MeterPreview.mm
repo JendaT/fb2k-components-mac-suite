@@ -17,7 +17,6 @@
 //
 
 #import <Cocoa/Cocoa.h>
-#include "../src/Core/MeterEngine.h"
 #include "../src/Core/LevelMeterThemes.h"
 #include "../src/UI/MeterRenderer.h"
 #include <chrono>

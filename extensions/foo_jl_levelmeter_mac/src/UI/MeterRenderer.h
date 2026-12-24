@@ -10,9 +10,7 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-#include "../Core/DisplaySettings.h"
-#include "../Core/MeterEngine.h"
-#include "../Core/MeterLayout.h"
+#include "../Core/CoreNames.h"
 
 namespace meter {
 
@@ -35,7 +33,9 @@ enum class Pass {
     Overlay,
 };
 
-class MeterRenderer {
+// Hidden, as everything with core types in its signature: the loader merges
+// exported names of different components.
+class JL_HIDDEN MeterRenderer {
 public:
     // Draw `pass` inside `bounds`.
     void draw(CGContextRef ctx, CGRect bounds, const DisplaySettings &s, const Snapshot &snap,

@@ -12,11 +12,12 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <cmath>
 #include <cstddef>
 #include <vector>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 // Silence in dB. Kept finite so arithmetic on readings stays well defined.
 constexpr float kFloorDb = -200.0f;
@@ -148,4 +149,4 @@ inline PpmTiming ppmTiming(NeedleBallistics b) {
     }
 }
 
-} // namespace meter
+JL_COMPONENT_END
