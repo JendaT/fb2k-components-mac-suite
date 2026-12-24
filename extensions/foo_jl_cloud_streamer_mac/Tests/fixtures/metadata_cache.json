@@ -1,0 +1,61 @@
+{
+  "version" : 1,
+  "entries" : {
+    "mixcloud:\/\/dj-one\/summer-mix" : {
+      "lastAccess" : 1764000000.123456,
+      "internalURL" : "mixcloud:\/\/dj-one\/summer-mix",
+      "webURL" : "https:\/\/www.mixcloud.com\/dj-one\/summer-mix\/",
+      "service" : 1,
+      "title" : "Summer Mix",
+      "artist" : "DJ One",
+      "album" : "",
+      "uploader" : "DJ One",
+      "description" : "Line one\nline \"two\"",
+      "duration" : 3723.5,
+      "thumbnailURL" : "https:\/\/img.example\/one.jpg",
+      "uploadDate" : "20260115",
+      "tags" : [
+        "House",
+        "Příklad"
+      ],
+      "chapters" : [
+        {
+          "start" : 0,
+          "title" : "Opener",
+          "end" : 90.5,
+          "artist" : "Artist A"
+        },
+        {
+          "start" : 90.5,
+          "title" : "Second",
+          "end" : 3723.5,
+          "artist" : ""
+        }
+      ]
+    },
+    "soundcloud:\/\/dj-two\/řeka" : {
+      "tags" : [
+
+      ],
+      "duration" : 0,
+      "fromLaterVersion" : {
+        "kept" : true
+      },
+      "lastAccess" : 1763000000,
+      "service" : 2,
+      "title" : "Řeka",
+      "uploadDate" : "",
+      "webURL" : "https:\/\/soundcloud.com\/dj-two\/řeka",
+      "internalURL" : "soundcloud:\/\/dj-two\/řeka",
+      "artist" : "DJ Two",
+      "album" : "",
+      "uploader" : "DJ Two",
+      "description" : "",
+      "thumbnailURL" : ""
+    },
+    "youtube:\/\/-bC_dE3fGh4" : {
+      "service" : 3,
+      "title" : "Only a title"
+    }
+  }
+}

@@ -1,0 +1,513 @@
+	0	0					0	00	
+\20	0	0					0	00	\20
+a	0	0					0	00	a
+/	0	0					0	00	/
+//	0	0					0	00	//
+://	0	0					0	00	://
+https:	0	0					0	00	https:
+https://	0	0					0	00	https://
+www.mixcloud.com/dj/mix	0	0					0	00	www.mixcloud.com/dj/mix
+soundcloud.com/dj/track	0	0					0	00	soundcloud.com/dj/track
+//soundcloud.com/dj/track	2	1	dj	track	soundcloud://dj/track	https://soundcloud.com/dj/track	2	01	//soundcloud.com/dj/track
+https://mixcloud.com	1	0					1	01	https://mixcloud.com
+https://mixcloud.com/	1	0					1	01	https://mixcloud.com/
+https://mixcloud.com/dj-one/set-one	1	1	dj-one	set-one	mixcloud://dj-one/set-one	https://www.mixcloud.com/dj-one/set-one/	1	01	https://mixcloud.com/dj-one/set-one
+http://mixcloud.com/dj-one/	1	2	dj-one				1	01	http://mixcloud.com/dj-one/
+https://mixcloud.com/watch?v=-bC_dE3fGh4	1	2	watch				1	01	https://mixcloud.com/watch?v=-bC_dE3fGh4
+https://www.mixcloud.com	1	0					1	01	https://www.mixcloud.com
+https://www.mixcloud.com/	1	0					1	01	https://www.mixcloud.com/
+https://www.mixcloud.com/dj-one/set-one	1	1	dj-one	set-one	mixcloud://dj-one/set-one	https://www.mixcloud.com/dj-one/set-one/	1	01	https://www.mixcloud.com/dj-one/set-one
+http://www.mixcloud.com/dj-one/	1	2	dj-one				1	01	http://www.mixcloud.com/dj-one/
+https://www.mixcloud.com/watch?v=-bC_dE3fGh4	1	2	watch				1	01	https://www.mixcloud.com/watch?v=-bC_dE3fGh4
+https://m.mixcloud.com	0	0					0	00	https://m.mixcloud.com
+https://m.mixcloud.com/	0	0					0	00	https://m.mixcloud.com/
+https://m.mixcloud.com/dj-one/set-one	0	0					0	00	https://m.mixcloud.com/dj-one/set-one
+http://m.mixcloud.com/dj-one/	0	0					0	00	http://m.mixcloud.com/dj-one/
+https://m.mixcloud.com/watch?v=-bC_dE3fGh4	0	0					0	00	https://m.mixcloud.com/watch?v=-bC_dE3fGh4
+https://soundcloud.com	2	0					2	01	https://soundcloud.com
+https://soundcloud.com/	2	0					2	01	https://soundcloud.com/
+https://soundcloud.com/dj-one/set-one	2	1	dj-one	set-one	soundcloud://dj-one/set-one	https://soundcloud.com/dj-one/set-one	2	01	https://soundcloud.com/dj-one/set-one
+http://soundcloud.com/dj-one/	2	2	dj-one				2	01	http://soundcloud.com/dj-one/
+https://soundcloud.com/watch?v=-bC_dE3fGh4	2	2	watch				2	01	https://soundcloud.com/watch?v=-bC_dE3fGh4
+https://www.soundcloud.com	2	0					2	01	https://www.soundcloud.com
+https://www.soundcloud.com/	2	0					2	01	https://www.soundcloud.com/
+https://www.soundcloud.com/dj-one/set-one	2	1	dj-one	set-one	soundcloud://dj-one/set-one	https://soundcloud.com/dj-one/set-one	2	01	https://www.soundcloud.com/dj-one/set-one
+http://www.soundcloud.com/dj-one/	2	2	dj-one				2	01	http://www.soundcloud.com/dj-one/
+https://www.soundcloud.com/watch?v=-bC_dE3fGh4	2	2	watch				2	01	https://www.soundcloud.com/watch?v=-bC_dE3fGh4
+https://m.soundcloud.com	0	0					0	00	https://m.soundcloud.com
+https://m.soundcloud.com/	0	0					0	00	https://m.soundcloud.com/
+https://m.soundcloud.com/dj-one/set-one	0	0					0	00	https://m.soundcloud.com/dj-one/set-one
+http://m.soundcloud.com/dj-one/	0	0					0	00	http://m.soundcloud.com/dj-one/
+https://m.soundcloud.com/watch?v=-bC_dE3fGh4	0	0					0	00	https://m.soundcloud.com/watch?v=-bC_dE3fGh4
+https://on.soundcloud.com	0	0					0	00	https://on.soundcloud.com
+https://on.soundcloud.com/	0	0					0	00	https://on.soundcloud.com/
+https://on.soundcloud.com/dj-one/set-one	0	0					0	00	https://on.soundcloud.com/dj-one/set-one
+http://on.soundcloud.com/dj-one/	0	0					0	00	http://on.soundcloud.com/dj-one/
+https://on.soundcloud.com/watch?v=-bC_dE3fGh4	0	0					0	00	https://on.soundcloud.com/watch?v=-bC_dE3fGh4
+https://youtube.com	3	0					3	01	https://youtube.com
+https://youtube.com/	3	0					3	01	https://youtube.com/
+https://youtube.com/dj-one/set-one	3	0					3	01	https://youtube.com/dj-one/set-one
+http://youtube.com/dj-one/	3	0					3	01	http://youtube.com/dj-one/
+https://youtube.com/watch?v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://youtube.com/watch?v=-bC_dE3fGh4
+https://www.youtube.com	3	0					3	01	https://www.youtube.com
+https://www.youtube.com/	3	0					3	01	https://www.youtube.com/
+https://www.youtube.com/dj-one/set-one	3	0					3	01	https://www.youtube.com/dj-one/set-one
+http://www.youtube.com/dj-one/	3	0					3	01	http://www.youtube.com/dj-one/
+https://www.youtube.com/watch?v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4
+https://m.youtube.com	3	0					3	01	https://m.youtube.com
+https://m.youtube.com/	3	0					3	01	https://m.youtube.com/
+https://m.youtube.com/dj-one/set-one	3	0					3	01	https://m.youtube.com/dj-one/set-one
+http://m.youtube.com/dj-one/	3	0					3	01	http://m.youtube.com/dj-one/
+https://m.youtube.com/watch?v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://m.youtube.com/watch?v=-bC_dE3fGh4
+https://music.youtube.com	3	0					3	01	https://music.youtube.com
+https://music.youtube.com/	3	0					3	01	https://music.youtube.com/
+https://music.youtube.com/dj-one/set-one	3	0					3	01	https://music.youtube.com/dj-one/set-one
+http://music.youtube.com/dj-one/	3	0					3	01	http://music.youtube.com/dj-one/
+https://music.youtube.com/watch?v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://music.youtube.com/watch?v=-bC_dE3fGh4
+https://youtu.be	3	0					3	01	https://youtu.be
+https://youtu.be/	3	0					3	01	https://youtu.be/
+https://youtu.be/dj-one/set-one	3	0					3	01	https://youtu.be/dj-one/set-one
+http://youtu.be/dj-one/	3	0					3	01	http://youtu.be/dj-one/
+https://youtu.be/watch?v=-bC_dE3fGh4	3	0					3	01	https://youtu.be/watch?v=-bC_dE3fGh4
+https://www.youtu.be	0	0					0	00	https://www.youtu.be
+https://www.youtu.be/	0	0					0	00	https://www.youtu.be/
+https://www.youtu.be/dj-one/set-one	0	0					0	00	https://www.youtu.be/dj-one/set-one
+http://www.youtu.be/dj-one/	0	0					0	00	http://www.youtu.be/dj-one/
+https://www.youtu.be/watch?v=-bC_dE3fGh4	0	0					0	00	https://www.youtu.be/watch?v=-bC_dE3fGh4
+https://youtube-nocookie.com	3	0					3	01	https://youtube-nocookie.com
+https://youtube-nocookie.com/	3	0					3	01	https://youtube-nocookie.com/
+https://youtube-nocookie.com/dj-one/set-one	3	0					3	01	https://youtube-nocookie.com/dj-one/set-one
+http://youtube-nocookie.com/dj-one/	3	0					3	01	http://youtube-nocookie.com/dj-one/
+https://youtube-nocookie.com/watch?v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://youtube-nocookie.com/watch?v=-bC_dE3fGh4
+https://www.youtube-nocookie.com	3	0					3	01	https://www.youtube-nocookie.com
+https://www.youtube-nocookie.com/	3	0					3	01	https://www.youtube-nocookie.com/
+https://www.youtube-nocookie.com/dj-one/set-one	3	0					3	01	https://www.youtube-nocookie.com/dj-one/set-one
+http://www.youtube-nocookie.com/dj-one/	3	0					3	01	http://www.youtube-nocookie.com/dj-one/
+https://www.youtube-nocookie.com/watch?v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube-nocookie.com/watch?v=-bC_dE3fGh4
+https://example.com	0	0					0	00	https://example.com
+https://example.com/	0	0					0	00	https://example.com/
+https://example.com/dj-one/set-one	0	0					0	00	https://example.com/dj-one/set-one
+http://example.com/dj-one/	0	0					0	00	http://example.com/dj-one/
+https://example.com/watch?v=-bC_dE3fGh4	0	0					0	00	https://example.com/watch?v=-bC_dE3fGh4
+https://www.mixcloud.com/dj-one/set-one/	1	1	dj-one	set-one	mixcloud://dj-one/set-one	https://www.mixcloud.com/dj-one/set-one/	1	01	https://www.mixcloud.com/dj-one/set-one/
+https://www.mixcloud.com/dj-one//set-one	1	1	dj-one	set-one	mixcloud://dj-one/set-one	https://www.mixcloud.com/dj-one/set-one/	1	01	https://www.mixcloud.com/dj-one//set-one
+https://www.mixcloud.com//dj-one/set-one	1	1	dj-one	set-one	mixcloud://dj-one/set-one	https://www.mixcloud.com/dj-one/set-one/	1	01	https://www.mixcloud.com//dj-one/set-one
+https://www.mixcloud.com/dj-one/set-one/listeners/more	1	1	dj-one	set-one	mixcloud://dj-one/set-one	https://www.mixcloud.com/dj-one/set-one/	1	01	https://www.mixcloud.com/dj-one/set-one/listeners/more
+https://www.mixcloud.com/dj-one/set-one?x=1#t	1	1	dj-one	set-one	mixcloud://dj-one/set-one	https://www.mixcloud.com/dj-one/set-one/	1	01	https://www.mixcloud.com/dj-one/set-one?x=1#t
+https://www.mixcloud.com/dj-one/set-one#a?b	1	1	dj-one	set-one	mixcloud://dj-one/set-one	https://www.mixcloud.com/dj-one/set-one/	1	01	https://www.mixcloud.com/dj-one/set-one#a?b
+https://www.mixcloud.com/dj-one/set-one;v=1	1	1	dj-one	set-one;v=1	mixcloud://dj-one/set-one;v=1	https://www.mixcloud.com/dj-one/set-one;v=1/	1	01	https://www.mixcloud.com/dj-one/set-one;v=1
+https://www.mixcloud.com/dj-one/sets	1	1	dj-one	sets	mixcloud://dj-one/sets	https://www.mixcloud.com/dj-one/sets/	1	01	https://www.mixcloud.com/dj-one/sets
+https://www.mixcloud.com/dj-one/sets/	1	1	dj-one	sets	mixcloud://dj-one/sets	https://www.mixcloud.com/dj-one/sets/	1	01	https://www.mixcloud.com/dj-one/sets/
+https://www.mixcloud.com/dj-one/sets/summer	1	1	dj-one	sets	mixcloud://dj-one/sets	https://www.mixcloud.com/dj-one/sets/	1	01	https://www.mixcloud.com/dj-one/sets/summer
+https://www.mixcloud.com/dj-one/sets/summer/more	1	1	dj-one	sets	mixcloud://dj-one/sets	https://www.mixcloud.com/dj-one/sets/	1	01	https://www.mixcloud.com/dj-one/sets/summer/more
+https://www.mixcloud.com/dj-one/playlists	1	3	dj-one				1	01	https://www.mixcloud.com/dj-one/playlists
+https://www.mixcloud.com/dj-one/playlists/summer	1	3	dj-one	summer		https://www.mixcloud.com/dj-one/summer/	1	01	https://www.mixcloud.com/dj-one/playlists/summer
+https://www.mixcloud.com/dj-one/playlists/summer/more	1	3	dj-one	summer		https://www.mixcloud.com/dj-one/summer/	1	01	https://www.mixcloud.com/dj-one/playlists/summer/more
+https://www.mixcloud.com/discover	1	2	discover				1	01	https://www.mixcloud.com/discover
+https://www.mixcloud.com/discover/set-one	1	0					1	01	https://www.mixcloud.com/discover/set-one
+https://www.mixcloud.com/search/set-one	1	0					1	01	https://www.mixcloud.com/search/set-one
+https://www.mixcloud.com/categories/house	1	0					1	01	https://www.mixcloud.com/categories/house
+https://www.mixcloud.com/upload/x	1	1	upload	x	mixcloud://upload/x	https://www.mixcloud.com/upload/x/	1	01	https://www.mixcloud.com/upload/x
+https://www.mixcloud.com/stream/x	1	1	stream	x	mixcloud://stream/x	https://www.mixcloud.com/stream/x/	1	01	https://www.mixcloud.com/stream/x
+https://www.mixcloud.com/charts/x	1	1	charts	x	mixcloud://charts/x	https://www.mixcloud.com/charts/x/	1	01	https://www.mixcloud.com/charts/x
+https://www.mixcloud.com/discover/sets/x	1	0					1	01	https://www.mixcloud.com/discover/sets/x
+https://www.mixcloud.com/discover/playlists/x	1	0					1	01	https://www.mixcloud.com/discover/playlists/x
+https://www.mixcloud.com/Discover/x	1	1	Discover	x	mixcloud://Discover/x	https://www.mixcloud.com/Discover/x/	1	01	https://www.mixcloud.com/Discover/x
+https://www.mixcloud.com/p%C5%99iklad/%C5%99eka-%C5%AF	1	1	p\c5\99iklad	\c5\99eka-\c5\af	mixcloud://p\c5\99iklad/\c5\99eka-\c5\af	https://www.mixcloud.com/p\c5\99iklad/\c5\99eka-\c5\af/	1	01	https://www.mixcloud.com/p\c5\99iklad/\c5\99eka-\c5\af
+https://www.mixcloud.com/p\c5\99\c3\adklad/\c5\99eka-\c5\af	1	1	p\c5\99\c3\adklad	\c5\99eka-\c5\af	mixcloud://p\c5\99\c3\adklad/\c5\99eka-\c5\af	https://www.mixcloud.com/p\c5\99\c3\adklad/\c5\99eka-\c5\af/	1	01	https://www.mixcloud.com/p\c5\99\c3\adklad/\c5\99eka-\c5\af
+https://www.mixcloud.com/pr\cc\8ci/e\cc\81	1	1	pr\cc\8ci	e\cc\81	mixcloud://pr\cc\8ci/e\cc\81	https://www.mixcloud.com/pr\cc\8ci/e\cc\81/	1	01	https://www.mixcloud.com/pr\cc\8ci/e\cc\81
+https://www.mixcloud.com/dj/a%2Fb	1	1	dj	a	mixcloud://dj/a	https://www.mixcloud.com/dj/a/	1	01	https://www.mixcloud.com/dj/a/b
+https://www.mixcloud.com/dj%2Fset	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	https://www.mixcloud.com/dj/set
+https://www.mixcloud.com/dj/a%23b	1	1	dj	a#b	mixcloud://dj/a#b	https://www.mixcloud.com/dj/a#b/	1	01	https://www.mixcloud.com/dj/a#b
+https://www.mixcloud.com/dj/a%3Fb	1	1	dj	a?b	mixcloud://dj/a?b	https://www.mixcloud.com/dj/a?b/	1	01	https://www.mixcloud.com/dj/a?b
+https://www.mixcloud.com/dj/a%2541	1	1	dj	a%41	mixcloud://dj/a%41	https://www.mixcloud.com/dj/a%41/	1	01	https://www.mixcloud.com/dj/a%41
+https://www.mixcloud.com/dj/a%41	1	1	dj	aA	mixcloud://dj/aA	https://www.mixcloud.com/dj/aA/	1	01	https://www.mixcloud.com/dj/aA
+https://www.mixcloud.com/dj/a%zz	1	1	dj	a%zz	mixcloud://dj/a%zz	https://www.mixcloud.com/dj/a%zz/	1	01	https://www.mixcloud.com/dj/a%zz
+https://www.mixcloud.com/dj/a%zz%41	1	1	dj	a%zzA	mixcloud://dj/a%zzA	https://www.mixcloud.com/dj/a%zzA/	1	01	https://www.mixcloud.com/dj/a%zz%41
+https://www.mixcloud.com/dj/a%	1	1	dj	a%	mixcloud://dj/a%	https://www.mixcloud.com/dj/a%/	1	01	https://www.mixcloud.com/dj/a%
+https://www.mixcloud.com/dj/a%4	1	1	dj	a%4	mixcloud://dj/a%4	https://www.mixcloud.com/dj/a%4/	1	01	https://www.mixcloud.com/dj/a%4
+https://www.mixcloud.com/dj/a%FFb	1	0					1	01	https://www.mixcloud.com/dj/a%FFb
+https://www.mixcloud.com/dj/a%C5	1	0					1	01	https://www.mixcloud.com/dj/a%C5
+https://www.mixcloud.com/dj/a%00b	1	1	dj	a	mixcloud://dj/a	https://www.mixcloud.com/dj/a/	1	01	https://www.mixcloud.com/dj/a
+https://www.mixcloud.com/dj/%00b	1	2	dj				1	01	https://www.mixcloud.com/dj/
+https://www.mixcloud.com/dj/a\20b	1	1	dj	a\20b	mixcloud://dj/a\20b	https://www.mixcloud.com/dj/a\20b/	1	01	https://www.mixcloud.com/dj/a\20b
+https://www.mixcloud.com/dj/a%20b	1	1	dj	a\20b	mixcloud://dj/a\20b	https://www.mixcloud.com/dj/a\20b/	1	01	https://www.mixcloud.com/dj/a\20b
+https://www.mixcloud.com/dj/a+b	1	1	dj	a+b	mixcloud://dj/a+b	https://www.mixcloud.com/dj/a+b/	1	01	https://www.mixcloud.com/dj/a+b
+https://www.mixcloud.com/dj/a"b	1	1	dj	a"b	mixcloud://dj/a"b	https://www.mixcloud.com/dj/a"b/	1	01	https://www.mixcloud.com/dj/a"b
+https://www.mixcloud.com/dj/a\5cb	1	1	dj	a\5cb	mixcloud://dj/a\5cb	https://www.mixcloud.com/dj/a\5cb/	1	01	https://www.mixcloud.com/dj/a\5cb
+https://www.mixcloud.com/dj/a[1]	1	1	dj	a[1]	mixcloud://dj/a[1]	https://www.mixcloud.com/dj/a[1]/	1	01	https://www.mixcloud.com/dj/a[1]
+https://www.mixcloud.com/dj/a|b{c}^`<d>	1	1	dj	a|b{c}^`<d>	mixcloud://dj/a|b{c}^`<d>	https://www.mixcloud.com/dj/a|b{c}^`<d>/	1	01	https://www.mixcloud.com/dj/a|b{c}^`<d>
+https://www.mixcloud.com/dj/\f0\9f\8e\a7set	1	1	dj	\f0\9f\8e\a7set	mixcloud://dj/\f0\9f\8e\a7set	https://www.mixcloud.com/dj/\f0\9f\8e\a7set/	1	01	https://www.mixcloud.com/dj/\f0\9f\8e\a7set
+https://www.mixcloud.com/dj/a\09b	1	1	dj	a\09b	mixcloud://dj/a\09b	https://www.mixcloud.com/dj/a\09b/	1	01	https://www.mixcloud.com/dj/a\09b
+https://www.mixcloud.com/dj/a\0ab	1	1	dj	a\0ab	mixcloud://dj/a\0ab	https://www.mixcloud.com/dj/a\0ab/	1	01	https://www.mixcloud.com/dj/a\0ab
+https://www.mixcloud.com/dj/a:b	1	1	dj	a:b	mixcloud://dj/a:b	https://www.mixcloud.com/dj/a:b/	1	01	https://www.mixcloud.com/dj/a:b
+https://www.mixcloud.com/dj:one/a	1	1	dj:one	a	mixcloud://dj:one/a	https://www.mixcloud.com/dj:one/a/	1	01	https://www.mixcloud.com/dj:one/a
+https://www.mixcloud.com/dj/a@b	1	1	dj	a@b	mixcloud://dj/a@b	https://www.mixcloud.com/dj/a@b/	1	01	https://www.mixcloud.com/dj/a@b
+https://www.mixcloud.com/..	1	2	..				1	01	https://www.mixcloud.com/..
+https://www.mixcloud.com/../dj/set	1	1	..	dj	mixcloud://../dj	https://www.mixcloud.com/../dj/	1	01	https://www.mixcloud.com/../dj/set
+https://www.mixcloud.com/dj/../set	1	1	dj	..	mixcloud://dj/..	https://www.mixcloud.com/dj/../	1	01	https://www.mixcloud.com/dj/../set
+https://www.mixcloud.com/dj/./set	1	1	dj	.	mixcloud://dj/.	https://www.mixcloud.com/dj/./	1	01	https://www.mixcloud.com/dj/./set
+https://www.mixcloud.com/dj/..	1	1	dj	..	mixcloud://dj/..	https://www.mixcloud.com/dj/../	1	01	https://www.mixcloud.com/dj/..
+https://www.mixcloud.com?dj/set	1	0					1	01	https://www.mixcloud.com?dj/set
+https://www.mixcloud.com#dj/set	1	0					1	01	https://www.mixcloud.com#dj/set
+\20https://www.mixcloud.com/dj/set	0	0					0	00	\20https://www.mixcloud.com/dj/set
+https://www.mixcloud.com/dj/set\20	1	1	dj	set\20	mixcloud://dj/set\20	https://www.mixcloud.com/dj/set\20/	1	01	https://www.mixcloud.com/dj/set\20
+\09https://www.mixcloud.com/dj/set	0	0					0	00	\09https://www.mixcloud.com/dj/set
+https://www.mixcloud.com/dj/set\0a	1	1	dj	set\0a	mixcloud://dj/set\0a	https://www.mixcloud.com/dj/set\0a/	1	01	https://www.mixcloud.com/dj/set\0a
+https://www.mixcloud.com:443/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	https://www.mixcloud.com:443/dj/set
+https://www.mixcloud.com:/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	https://www.mixcloud.com:/dj/set
+https://www.mixcloud.com:x/dj/set	0	0					0	00	https://www.mixcloud.com:x/dj/set
+https://www.mixcloud.com:99999999999/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	https://www.mixcloud.com:99999999999/dj/set
+https://user@www.mixcloud.com/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	https://user@www.mixcloud.com/dj/set
+https://user:word@www.mixcloud.com/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	https://user:word@www.mixcloud.com/dj/set
+https://www.mixcloud.com@example.com/dj/set	0	0					0	00	https://www.mixcloud.com@example.com/dj/set
+https://example.com@www.mixcloud.com/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	https://example.com@www.mixcloud.com/dj/set
+https://www.mixcloud.com./dj/set	0	0					0	00	https://www.mixcloud.com./dj/set
+https://www.mixcloud.com\5cdj\5cset	0	0					0	00	https://www.mixcloud.com\5cdj\5cset
+https:\5c\5cwww.mixcloud.com\5cdj\5cset	0	0					0	00	https:\5c\5cwww.mixcloud.com\5cdj\5cset
+HTTPS://www.mixcloud.com/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	HTTPS://www.mixcloud.com/dj/set
+ftp://www.mixcloud.com/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	ftp://www.mixcloud.com/dj/set
+x://www.mixcloud.com/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	x://www.mixcloud.com/dj/set
+file://www.mixcloud.com/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	file://www.mixcloud.com/dj/set
+1x://www.mixcloud.com/dj/set	0	0					0	00	1x://www.mixcloud.com/dj/set
+https://WWW.MIXCLOUD.COM/dj/set	0	0					0	00	https://WWW.MIXCLOUD.COM/dj/set
+https://www.mixcloud%2Ecom/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	https://www.mixcloud.com/dj/set
+https://www.mixcloud%zzcom/dj/set	0	0					0	00	https://www.mixcloud%zzcom/dj/set
+https://www\e3\80\82mixcloud\e3\80\82com/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	https://www\e3\80\82mixcloud\e3\80\82com/dj/set
+https://[www.mixcloud.com]/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	https://[www.mixcloud.com]/dj/set
+https:/www.mixcloud.com/dj/set	0	0					0	00	https:/www.mixcloud.com/dj/set
+https:www.mixcloud.com/dj/set	0	0					0	00	https:www.mixcloud.com/dj/set
+https:///www.mixcloud.com/dj/set	0	0					0	00	https:///www.mixcloud.com/dj/set
+https://www.mixcloud.com\20/dj/set	0	0					0	00	https://www.mixcloud.com\20/dj/set
+https://a.www.mixcloud.com/dj/set	0	0					0	00	https://a.www.mixcloud.com/dj/set
+https://www.mixcloud.com/dj/\ff\fe	0	0					0	00	https://www.mixcloud.com/dj/\ff\fe
+https://www.mixcloud.com/dj/a\c5	0	0					0	00	https://www.mixcloud.com/dj/a\c5
+https://www.mixcloud.com/dj/set\00tail	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	01	https://www.mixcloud.com/dj/set
+https://www.mixcloud.com/dj/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	1	1	dj	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	mixcloud://dj/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	https://www.mixcloud.com/dj/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/	1	01	https://www.mixcloud.com/dj/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+https://soundcloud.com/dj-one/set-one/	2	1	dj-one	set-one	soundcloud://dj-one/set-one	https://soundcloud.com/dj-one/set-one	2	01	https://soundcloud.com/dj-one/set-one/
+https://soundcloud.com/dj-one//set-one	2	1	dj-one	set-one	soundcloud://dj-one/set-one	https://soundcloud.com/dj-one/set-one	2	01	https://soundcloud.com/dj-one//set-one
+https://soundcloud.com//dj-one/set-one	2	1	dj-one	set-one	soundcloud://dj-one/set-one	https://soundcloud.com/dj-one/set-one	2	01	https://soundcloud.com//dj-one/set-one
+https://soundcloud.com/dj-one/set-one/listeners/more	2	1	dj-one	set-one	soundcloud://dj-one/set-one	https://soundcloud.com/dj-one/set-one	2	01	https://soundcloud.com/dj-one/set-one/listeners/more
+https://soundcloud.com/dj-one/set-one?x=1#t	2	1	dj-one	set-one	soundcloud://dj-one/set-one	https://soundcloud.com/dj-one/set-one	2	01	https://soundcloud.com/dj-one/set-one?x=1#t
+https://soundcloud.com/dj-one/set-one#a?b	2	1	dj-one	set-one	soundcloud://dj-one/set-one	https://soundcloud.com/dj-one/set-one	2	01	https://soundcloud.com/dj-one/set-one#a?b
+https://soundcloud.com/dj-one/set-one;v=1	2	1	dj-one	set-one;v=1	soundcloud://dj-one/set-one;v=1	https://soundcloud.com/dj-one/set-one;v=1	2	01	https://soundcloud.com/dj-one/set-one;v=1
+https://soundcloud.com/dj-one/sets	2	3	dj-one				2	01	https://soundcloud.com/dj-one/sets
+https://soundcloud.com/dj-one/sets/	2	3	dj-one				2	01	https://soundcloud.com/dj-one/sets/
+https://soundcloud.com/dj-one/sets/summer	2	3	dj-one	summer		https://soundcloud.com/dj-one/summer	2	01	https://soundcloud.com/dj-one/sets/summer
+https://soundcloud.com/dj-one/sets/summer/more	2	3	dj-one	summer		https://soundcloud.com/dj-one/summer	2	01	https://soundcloud.com/dj-one/sets/summer/more
+https://soundcloud.com/dj-one/playlists	2	1	dj-one	playlists	soundcloud://dj-one/playlists	https://soundcloud.com/dj-one/playlists	2	01	https://soundcloud.com/dj-one/playlists
+https://soundcloud.com/dj-one/playlists/summer	2	1	dj-one	playlists	soundcloud://dj-one/playlists	https://soundcloud.com/dj-one/playlists	2	01	https://soundcloud.com/dj-one/playlists/summer
+https://soundcloud.com/dj-one/playlists/summer/more	2	1	dj-one	playlists	soundcloud://dj-one/playlists	https://soundcloud.com/dj-one/playlists	2	01	https://soundcloud.com/dj-one/playlists/summer/more
+https://soundcloud.com/discover	2	2	discover				2	01	https://soundcloud.com/discover
+https://soundcloud.com/discover/set-one	2	0					2	01	https://soundcloud.com/discover/set-one
+https://soundcloud.com/search/set-one	2	0					2	01	https://soundcloud.com/search/set-one
+https://soundcloud.com/categories/house	2	1	categories	house	soundcloud://categories/house	https://soundcloud.com/categories/house	2	01	https://soundcloud.com/categories/house
+https://soundcloud.com/upload/x	2	0					2	01	https://soundcloud.com/upload/x
+https://soundcloud.com/stream/x	2	0					2	01	https://soundcloud.com/stream/x
+https://soundcloud.com/charts/x	2	0					2	01	https://soundcloud.com/charts/x
+https://soundcloud.com/discover/sets/x	2	3	discover	x		https://soundcloud.com/discover/x	2	01	https://soundcloud.com/discover/sets/x
+https://soundcloud.com/discover/playlists/x	2	0					2	01	https://soundcloud.com/discover/playlists/x
+https://soundcloud.com/Discover/x	2	1	Discover	x	soundcloud://Discover/x	https://soundcloud.com/Discover/x	2	01	https://soundcloud.com/Discover/x
+https://soundcloud.com/p%C5%99iklad/%C5%99eka-%C5%AF	2	1	p\c5\99iklad	\c5\99eka-\c5\af	soundcloud://p\c5\99iklad/\c5\99eka-\c5\af	https://soundcloud.com/p\c5\99iklad/\c5\99eka-\c5\af	2	01	https://soundcloud.com/p\c5\99iklad/\c5\99eka-\c5\af
+https://soundcloud.com/p\c5\99\c3\adklad/\c5\99eka-\c5\af	2	1	p\c5\99\c3\adklad	\c5\99eka-\c5\af	soundcloud://p\c5\99\c3\adklad/\c5\99eka-\c5\af	https://soundcloud.com/p\c5\99\c3\adklad/\c5\99eka-\c5\af	2	01	https://soundcloud.com/p\c5\99\c3\adklad/\c5\99eka-\c5\af
+https://soundcloud.com/pr\cc\8ci/e\cc\81	2	1	pr\cc\8ci	e\cc\81	soundcloud://pr\cc\8ci/e\cc\81	https://soundcloud.com/pr\cc\8ci/e\cc\81	2	01	https://soundcloud.com/pr\cc\8ci/e\cc\81
+https://soundcloud.com/dj/a%2Fb	2	1	dj	a	soundcloud://dj/a	https://soundcloud.com/dj/a	2	01	https://soundcloud.com/dj/a/b
+https://soundcloud.com/dj%2Fset	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	https://soundcloud.com/dj/set
+https://soundcloud.com/dj/a%23b	2	1	dj	a#b	soundcloud://dj/a#b	https://soundcloud.com/dj/a#b	2	01	https://soundcloud.com/dj/a#b
+https://soundcloud.com/dj/a%3Fb	2	1	dj	a?b	soundcloud://dj/a?b	https://soundcloud.com/dj/a?b	2	01	https://soundcloud.com/dj/a?b
+https://soundcloud.com/dj/a%2541	2	1	dj	a%41	soundcloud://dj/a%41	https://soundcloud.com/dj/a%41	2	01	https://soundcloud.com/dj/a%41
+https://soundcloud.com/dj/a%41	2	1	dj	aA	soundcloud://dj/aA	https://soundcloud.com/dj/aA	2	01	https://soundcloud.com/dj/aA
+https://soundcloud.com/dj/a%zz	2	1	dj	a%zz	soundcloud://dj/a%zz	https://soundcloud.com/dj/a%zz	2	01	https://soundcloud.com/dj/a%zz
+https://soundcloud.com/dj/a%zz%41	2	1	dj	a%zzA	soundcloud://dj/a%zzA	https://soundcloud.com/dj/a%zzA	2	01	https://soundcloud.com/dj/a%zz%41
+https://soundcloud.com/dj/a%	2	1	dj	a%	soundcloud://dj/a%	https://soundcloud.com/dj/a%	2	01	https://soundcloud.com/dj/a%
+https://soundcloud.com/dj/a%4	2	1	dj	a%4	soundcloud://dj/a%4	https://soundcloud.com/dj/a%4	2	01	https://soundcloud.com/dj/a%4
+https://soundcloud.com/dj/a%FFb	2	0					2	01	https://soundcloud.com/dj/a%FFb
+https://soundcloud.com/dj/a%C5	2	0					2	01	https://soundcloud.com/dj/a%C5
+https://soundcloud.com/dj/a%00b	2	1	dj	a	soundcloud://dj/a	https://soundcloud.com/dj/a	2	01	https://soundcloud.com/dj/a
+https://soundcloud.com/dj/%00b	2	2	dj				2	01	https://soundcloud.com/dj/
+https://soundcloud.com/dj/a\20b	2	1	dj	a\20b	soundcloud://dj/a\20b	https://soundcloud.com/dj/a\20b	2	01	https://soundcloud.com/dj/a\20b
+https://soundcloud.com/dj/a%20b	2	1	dj	a\20b	soundcloud://dj/a\20b	https://soundcloud.com/dj/a\20b	2	01	https://soundcloud.com/dj/a\20b
+https://soundcloud.com/dj/a+b	2	1	dj	a+b	soundcloud://dj/a+b	https://soundcloud.com/dj/a+b	2	01	https://soundcloud.com/dj/a+b
+https://soundcloud.com/dj/a"b	2	1	dj	a"b	soundcloud://dj/a"b	https://soundcloud.com/dj/a"b	2	01	https://soundcloud.com/dj/a"b
+https://soundcloud.com/dj/a\5cb	2	1	dj	a\5cb	soundcloud://dj/a\5cb	https://soundcloud.com/dj/a\5cb	2	01	https://soundcloud.com/dj/a\5cb
+https://soundcloud.com/dj/a[1]	2	1	dj	a[1]	soundcloud://dj/a[1]	https://soundcloud.com/dj/a[1]	2	01	https://soundcloud.com/dj/a[1]
+https://soundcloud.com/dj/a|b{c}^`<d>	2	1	dj	a|b{c}^`<d>	soundcloud://dj/a|b{c}^`<d>	https://soundcloud.com/dj/a|b{c}^`<d>	2	01	https://soundcloud.com/dj/a|b{c}^`<d>
+https://soundcloud.com/dj/\f0\9f\8e\a7set	2	1	dj	\f0\9f\8e\a7set	soundcloud://dj/\f0\9f\8e\a7set	https://soundcloud.com/dj/\f0\9f\8e\a7set	2	01	https://soundcloud.com/dj/\f0\9f\8e\a7set
+https://soundcloud.com/dj/a\09b	2	1	dj	a\09b	soundcloud://dj/a\09b	https://soundcloud.com/dj/a\09b	2	01	https://soundcloud.com/dj/a\09b
+https://soundcloud.com/dj/a\0ab	2	1	dj	a\0ab	soundcloud://dj/a\0ab	https://soundcloud.com/dj/a\0ab	2	01	https://soundcloud.com/dj/a\0ab
+https://soundcloud.com/dj/a:b	2	1	dj	a:b	soundcloud://dj/a:b	https://soundcloud.com/dj/a:b	2	01	https://soundcloud.com/dj/a:b
+https://soundcloud.com/dj:one/a	2	1	dj:one	a	soundcloud://dj:one/a	https://soundcloud.com/dj:one/a	2	01	https://soundcloud.com/dj:one/a
+https://soundcloud.com/dj/a@b	2	1	dj	a@b	soundcloud://dj/a@b	https://soundcloud.com/dj/a@b	2	01	https://soundcloud.com/dj/a@b
+https://soundcloud.com/..	2	2	..				2	01	https://soundcloud.com/..
+https://soundcloud.com/../dj/set	2	1	..	dj	soundcloud://../dj	https://soundcloud.com/../dj	2	01	https://soundcloud.com/../dj/set
+https://soundcloud.com/dj/../set	2	1	dj	..	soundcloud://dj/..	https://soundcloud.com/dj/..	2	01	https://soundcloud.com/dj/../set
+https://soundcloud.com/dj/./set	2	1	dj	.	soundcloud://dj/.	https://soundcloud.com/dj/.	2	01	https://soundcloud.com/dj/./set
+https://soundcloud.com/dj/..	2	1	dj	..	soundcloud://dj/..	https://soundcloud.com/dj/..	2	01	https://soundcloud.com/dj/..
+https://soundcloud.com?dj/set	2	0					2	01	https://soundcloud.com?dj/set
+https://soundcloud.com#dj/set	2	0					2	01	https://soundcloud.com#dj/set
+\20https://soundcloud.com/dj/set	0	0					0	00	\20https://soundcloud.com/dj/set
+https://soundcloud.com/dj/set\20	2	1	dj	set\20	soundcloud://dj/set\20	https://soundcloud.com/dj/set\20	2	01	https://soundcloud.com/dj/set\20
+\09https://soundcloud.com/dj/set	0	0					0	00	\09https://soundcloud.com/dj/set
+https://soundcloud.com/dj/set\0a	2	1	dj	set\0a	soundcloud://dj/set\0a	https://soundcloud.com/dj/set\0a	2	01	https://soundcloud.com/dj/set\0a
+https://soundcloud.com:443/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	https://soundcloud.com:443/dj/set
+https://soundcloud.com:/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	https://soundcloud.com:/dj/set
+https://soundcloud.com:x/dj/set	0	0					0	00	https://soundcloud.com:x/dj/set
+https://soundcloud.com:99999999999/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	https://soundcloud.com:99999999999/dj/set
+https://user@soundcloud.com/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	https://user@soundcloud.com/dj/set
+https://user:word@soundcloud.com/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	https://user:word@soundcloud.com/dj/set
+https://soundcloud.com@example.com/dj/set	0	0					0	00	https://soundcloud.com@example.com/dj/set
+https://example.com@soundcloud.com/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	https://example.com@soundcloud.com/dj/set
+https://soundcloud.com./dj/set	0	0					0	00	https://soundcloud.com./dj/set
+https://soundcloud.com\5cdj\5cset	0	0					0	00	https://soundcloud.com\5cdj\5cset
+https:\5c\5csoundcloud.com\5cdj\5cset	0	0					0	00	https:\5c\5csoundcloud.com\5cdj\5cset
+HTTPS://soundcloud.com/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	HTTPS://soundcloud.com/dj/set
+ftp://soundcloud.com/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	ftp://soundcloud.com/dj/set
+x://soundcloud.com/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	x://soundcloud.com/dj/set
+file://soundcloud.com/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	file://soundcloud.com/dj/set
+1x://soundcloud.com/dj/set	0	0					0	00	1x://soundcloud.com/dj/set
+https://SOUNDCLOUD.COM/dj/set	0	0					0	00	https://SOUNDCLOUD.COM/dj/set
+https://soundcloud%2Ecom/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	https://soundcloud.com/dj/set
+https://soundcloud%zzcom/dj/set	0	0					0	00	https://soundcloud%zzcom/dj/set
+https://soundcloud\e3\80\82com/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	https://soundcloud\e3\80\82com/dj/set
+https://[soundcloud.com]/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	https://[soundcloud.com]/dj/set
+https:/soundcloud.com/dj/set	0	0					0	00	https:/soundcloud.com/dj/set
+https:soundcloud.com/dj/set	0	0					0	00	https:soundcloud.com/dj/set
+https:///soundcloud.com/dj/set	0	0					0	00	https:///soundcloud.com/dj/set
+https://soundcloud.com\20/dj/set	0	0					0	00	https://soundcloud.com\20/dj/set
+https://a.soundcloud.com/dj/set	0	0					0	00	https://a.soundcloud.com/dj/set
+https://soundcloud.com/dj/\ff\fe	0	0					0	00	https://soundcloud.com/dj/\ff\fe
+https://soundcloud.com/dj/a\c5	0	0					0	00	https://soundcloud.com/dj/a\c5
+https://soundcloud.com/dj/set\00tail	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	01	https://soundcloud.com/dj/set
+https://soundcloud.com/dj/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	2	1	dj	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	soundcloud://dj/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	https://soundcloud.com/dj/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	2	01	https://soundcloud.com/dj/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+mixcloud://	1	0			mixcloud://		1	10	mixcloud://
+mixcloud:///	1	0			mixcloud:///		1	10	mixcloud:///
+mixcloud://dj	1	2	dj		mixcloud://dj		1	10	mixcloud://dj
+mixcloud://dj/	1	2	dj		mixcloud://dj/		1	10	mixcloud://dj/
+mixcloud://dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	10	mixcloud://dj/set
+mixcloud://dj/set/	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	10	mixcloud://dj/set/
+mixcloud:///dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	10	mixcloud:///dj/set
+mixcloud://dj//set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	10	mixcloud://dj//set
+mixcloud://dj/set/more	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	10	mixcloud://dj/set/more
+mixcloud://dj/set?x=1	1	1	dj	set?x=1	mixcloud://dj/set?x=1	https://www.mixcloud.com/dj/set?x=1/	1	10	mixcloud://dj/set?x=1
+mixcloud://dj/set#t	1	1	dj	set#t	mixcloud://dj/set#t	https://www.mixcloud.com/dj/set#t/	1	10	mixcloud://dj/set#t
+mixcloud://dj/a%41	1	1	dj	aA	mixcloud://dj/aA	https://www.mixcloud.com/dj/aA/	1	10	mixcloud://dj/aA
+mixcloud://dj/a%2541	1	1	dj	a%41	mixcloud://dj/a%41	https://www.mixcloud.com/dj/a%41/	1	10	mixcloud://dj/a%41
+mixcloud://dj/a%2Fb	1	1	dj	a	mixcloud://dj/a	https://www.mixcloud.com/dj/a/	1	10	mixcloud://dj/a/b
+mixcloud://dj/a%zz%41	1	1	dj	a%zz%41	mixcloud://dj/a%zz%41	https://www.mixcloud.com/dj/a%zz%41/	1	10	mixcloud://dj/a%zz%41
+mixcloud://dj/a%FF%41	1	1	dj	a%FF%41	mixcloud://dj/a%FF%41	https://www.mixcloud.com/dj/a%FF%41/	1	10	mixcloud://dj/a%FF%41
+mixcloud://dj/a%C5%99	1	1	dj	a\c5\99	mixcloud://dj/a\c5\99	https://www.mixcloud.com/dj/a\c5\99/	1	10	mixcloud://dj/a\c5\99
+mixcloud://dj/a%C5	1	1	dj	a%C5	mixcloud://dj/a%C5	https://www.mixcloud.com/dj/a%C5/	1	10	mixcloud://dj/a%C5
+mixcloud://dj/\c5\99\20\c5\af	1	1	dj	\c5\99\20\c5\af	mixcloud://dj/\c5\99\20\c5\af	https://www.mixcloud.com/dj/\c5\99\20\c5\af/	1	10	mixcloud://dj/\c5\99\20\c5\af
+mixcloud://dj/a+b	1	1	dj	a+b	mixcloud://dj/a+b	https://www.mixcloud.com/dj/a+b/	1	10	mixcloud://dj/a+b
+mixcloud://dj/a%00b	1	1	dj	a	mixcloud://dj/a	https://www.mixcloud.com/dj/a/	1	10	mixcloud://dj/a
+mixcloud://dj/\f0\9f\8e\a7	1	1	dj	\f0\9f\8e\a7	mixcloud://dj/\f0\9f\8e\a7	https://www.mixcloud.com/dj/\f0\9f\8e\a7/	1	10	mixcloud://dj/\f0\9f\8e\a7
+mixcloud://mixcloud.com/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	11	mixcloud://mixcloud.com/dj/set
+mixcloud://www.mixcloud.com/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	11	mixcloud://www.mixcloud.com/dj/set
+mixcloud://www.mixcloud.com	1	2	www.mixcloud.com		mixcloud://www.mixcloud.com		1	11	mixcloud://www.mixcloud.com
+mixcloud://mixcloud.com/	1	0			mixcloud://mixcloud.com/		1	11	mixcloud://mixcloud.com/
+mixcloud://www.mixcloud.com/dj	1	2	dj		mixcloud://www.mixcloud.com/dj		1	11	mixcloud://www.mixcloud.com/dj
+mixcloud://WWW.mixcloud.com/dj/set	1	1	WWW.mixcloud.com	dj	mixcloud://WWW.mixcloud.com/dj	https://www.mixcloud.com/WWW.mixcloud.com/dj/	1	10	mixcloud://WWW.mixcloud.com/dj/set
+mixcloud://https://www.mixcloud.com/dj/set	1	1	https:	www.mixcloud.com	mixcloud://https:/www.mixcloud.com	https://www.mixcloud.com/https:/www.mixcloud.com/	1	10	mixcloud://https://www.mixcloud.com/dj/set
+mixcloud://www.mixcloud.com/www.mixcloud.com/dj/set	1	1	www.mixcloud.com	dj	mixcloud://www.mixcloud.com/dj	https://www.mixcloud.com/www.mixcloud.com/dj/	1	11	mixcloud://www.mixcloud.com/www.mixcloud.com/dj/set
+mixcloud://www%2Emixcloud.com/dj/set	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	11	mixcloud://www.mixcloud.com/dj/set
+mixcloud://dj/sets/x	1	1	dj	sets	mixcloud://dj/sets	https://www.mixcloud.com/dj/sets/	1	10	mixcloud://dj/sets/x
+mixcloud://dj/sets	1	1	dj	sets	mixcloud://dj/sets	https://www.mixcloud.com/dj/sets/	1	10	mixcloud://dj/sets
+mixcloud://dj/playlists/x	1	3	dj	x	mixcloud://dj/x	https://www.mixcloud.com/dj/x/	1	10	mixcloud://dj/playlists/x
+mixcloud://dj/playlists	1	3	dj		mixcloud://dj/playlists		1	10	mixcloud://dj/playlists
+mixcloud://discover/x	1	0			mixcloud://discover/x		1	10	mixcloud://discover/x
+mixcloud://search/x	1	0			mixcloud://search/x		1	10	mixcloud://search/x
+mixcloud://categories/x	1	0			mixcloud://categories/x		1	10	mixcloud://categories/x
+mixcloud://upload/x	1	1	upload	x	mixcloud://upload/x	https://www.mixcloud.com/upload/x/	1	10	mixcloud://upload/x
+mixcloud://stream/x	1	1	stream	x	mixcloud://stream/x	https://www.mixcloud.com/stream/x/	1	10	mixcloud://stream/x
+mixcloud://charts/x	1	1	charts	x	mixcloud://charts/x	https://www.mixcloud.com/charts/x/	1	10	mixcloud://charts/x
+mixcloud://discover/sets/x	1	0			mixcloud://discover/sets/x		1	10	mixcloud://discover/sets/x
+MIXCLOUD://dj/set	0	0					0	00	MIXCLOUD://dj/set
+\20mixcloud://dj/set	0	0					0	00	\20mixcloud://dj/set
+mixcloud://\20dj/set\20	1	1	\20dj	set\20	mixcloud://\20dj/set\20	https://www.mixcloud.com/\20dj/set\20/	1	10	mixcloud://\20dj/set\20
+mixcloud://dj/set\0a	1	1	dj	set\0a	mixcloud://dj/set\0a	https://www.mixcloud.com/dj/set\0a/	1	10	mixcloud://dj/set\0a
+mixcloud:/dj/set	0	0					0	00	mixcloud:/dj/set
+mixcloud://dj/\ff%41	1	1	dj	\ff%41	mixcloud://dj/\ff%41	https://www.mixcloud.com/dj/\ff%41/	1	10	mixcloud://dj/\ff%41
+mixcloud://dj/set\00%41	1	1	dj	set	mixcloud://dj/set	https://www.mixcloud.com/dj/set/	1	10	mixcloud://dj/set
+soundcloud://	2	0			soundcloud://		2	10	soundcloud://
+soundcloud:///	2	0			soundcloud:///		2	10	soundcloud:///
+soundcloud://dj	2	2	dj		soundcloud://dj		2	10	soundcloud://dj
+soundcloud://dj/	2	2	dj		soundcloud://dj/		2	10	soundcloud://dj/
+soundcloud://dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	10	soundcloud://dj/set
+soundcloud://dj/set/	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	10	soundcloud://dj/set/
+soundcloud:///dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	10	soundcloud:///dj/set
+soundcloud://dj//set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	10	soundcloud://dj//set
+soundcloud://dj/set/more	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	10	soundcloud://dj/set/more
+soundcloud://dj/set?x=1	2	1	dj	set?x=1	soundcloud://dj/set?x=1	https://soundcloud.com/dj/set?x=1	2	10	soundcloud://dj/set?x=1
+soundcloud://dj/set#t	2	1	dj	set#t	soundcloud://dj/set#t	https://soundcloud.com/dj/set#t	2	10	soundcloud://dj/set#t
+soundcloud://dj/a%41	2	1	dj	aA	soundcloud://dj/aA	https://soundcloud.com/dj/aA	2	10	soundcloud://dj/aA
+soundcloud://dj/a%2541	2	1	dj	a%41	soundcloud://dj/a%41	https://soundcloud.com/dj/a%41	2	10	soundcloud://dj/a%41
+soundcloud://dj/a%2Fb	2	1	dj	a	soundcloud://dj/a	https://soundcloud.com/dj/a	2	10	soundcloud://dj/a/b
+soundcloud://dj/a%zz%41	2	1	dj	a%zz%41	soundcloud://dj/a%zz%41	https://soundcloud.com/dj/a%zz%41	2	10	soundcloud://dj/a%zz%41
+soundcloud://dj/a%FF%41	2	1	dj	a%FF%41	soundcloud://dj/a%FF%41	https://soundcloud.com/dj/a%FF%41	2	10	soundcloud://dj/a%FF%41
+soundcloud://dj/a%C5%99	2	1	dj	a\c5\99	soundcloud://dj/a\c5\99	https://soundcloud.com/dj/a\c5\99	2	10	soundcloud://dj/a\c5\99
+soundcloud://dj/a%C5	2	1	dj	a%C5	soundcloud://dj/a%C5	https://soundcloud.com/dj/a%C5	2	10	soundcloud://dj/a%C5
+soundcloud://dj/\c5\99\20\c5\af	2	1	dj	\c5\99\20\c5\af	soundcloud://dj/\c5\99\20\c5\af	https://soundcloud.com/dj/\c5\99\20\c5\af	2	10	soundcloud://dj/\c5\99\20\c5\af
+soundcloud://dj/a+b	2	1	dj	a+b	soundcloud://dj/a+b	https://soundcloud.com/dj/a+b	2	10	soundcloud://dj/a+b
+soundcloud://dj/a%00b	2	1	dj	a	soundcloud://dj/a	https://soundcloud.com/dj/a	2	10	soundcloud://dj/a
+soundcloud://dj/\f0\9f\8e\a7	2	1	dj	\f0\9f\8e\a7	soundcloud://dj/\f0\9f\8e\a7	https://soundcloud.com/dj/\f0\9f\8e\a7	2	10	soundcloud://dj/\f0\9f\8e\a7
+soundcloud://soundcloud.com/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	11	soundcloud://soundcloud.com/dj/set
+soundcloud://www.soundcloud.com/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	11	soundcloud://www.soundcloud.com/dj/set
+soundcloud://www.soundcloud.com	2	2	www.soundcloud.com		soundcloud://www.soundcloud.com		2	11	soundcloud://www.soundcloud.com
+soundcloud://soundcloud.com/	2	0			soundcloud://soundcloud.com/		2	11	soundcloud://soundcloud.com/
+soundcloud://www.soundcloud.com/dj	2	2	dj		soundcloud://www.soundcloud.com/dj		2	11	soundcloud://www.soundcloud.com/dj
+soundcloud://WWW.soundcloud.com/dj/set	2	1	WWW.soundcloud.com	dj	soundcloud://WWW.soundcloud.com/dj	https://soundcloud.com/WWW.soundcloud.com/dj	2	10	soundcloud://WWW.soundcloud.com/dj/set
+soundcloud://https://www.soundcloud.com/dj/set	2	1	https:	www.soundcloud.com	soundcloud://https:/www.soundcloud.com	https://soundcloud.com/https:/www.soundcloud.com	2	10	soundcloud://https://www.soundcloud.com/dj/set
+soundcloud://www.soundcloud.com/www.soundcloud.com/dj/set	2	1	www.soundcloud.com	dj	soundcloud://www.soundcloud.com/dj	https://soundcloud.com/www.soundcloud.com/dj	2	11	soundcloud://www.soundcloud.com/www.soundcloud.com/dj/set
+soundcloud://www%2Esoundcloud.com/dj/set	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	11	soundcloud://www.soundcloud.com/dj/set
+soundcloud://dj/sets/x	2	3	dj	x	soundcloud://dj/x	https://soundcloud.com/dj/x	2	10	soundcloud://dj/sets/x
+soundcloud://dj/sets	2	3	dj		soundcloud://dj/sets		2	10	soundcloud://dj/sets
+soundcloud://dj/playlists/x	2	1	dj	playlists	soundcloud://dj/playlists	https://soundcloud.com/dj/playlists	2	10	soundcloud://dj/playlists/x
+soundcloud://dj/playlists	2	1	dj	playlists	soundcloud://dj/playlists	https://soundcloud.com/dj/playlists	2	10	soundcloud://dj/playlists
+soundcloud://discover/x	2	0			soundcloud://discover/x		2	10	soundcloud://discover/x
+soundcloud://search/x	2	0			soundcloud://search/x		2	10	soundcloud://search/x
+soundcloud://categories/x	2	1	categories	x	soundcloud://categories/x	https://soundcloud.com/categories/x	2	10	soundcloud://categories/x
+soundcloud://upload/x	2	0			soundcloud://upload/x		2	10	soundcloud://upload/x
+soundcloud://stream/x	2	0			soundcloud://stream/x		2	10	soundcloud://stream/x
+soundcloud://charts/x	2	0			soundcloud://charts/x		2	10	soundcloud://charts/x
+soundcloud://discover/sets/x	2	3	discover	x	soundcloud://discover/x	https://soundcloud.com/discover/x	2	10	soundcloud://discover/sets/x
+SOUNDCLOUD://dj/set	0	0					0	00	SOUNDCLOUD://dj/set
+\20soundcloud://dj/set	0	0					0	00	\20soundcloud://dj/set
+soundcloud://\20dj/set\20	2	1	\20dj	set\20	soundcloud://\20dj/set\20	https://soundcloud.com/\20dj/set\20	2	10	soundcloud://\20dj/set\20
+soundcloud://dj/set\0a	2	1	dj	set\0a	soundcloud://dj/set\0a	https://soundcloud.com/dj/set\0a	2	10	soundcloud://dj/set\0a
+soundcloud:/dj/set	0	0					0	00	soundcloud:/dj/set
+soundcloud://dj/\ff%41	2	1	dj	\ff%41	soundcloud://dj/\ff%41	https://soundcloud.com/dj/\ff%41	2	10	soundcloud://dj/\ff%41
+soundcloud://dj/set\00%41	2	1	dj	set	soundcloud://dj/set	https://soundcloud.com/dj/set	2	10	soundcloud://dj/set
+youtube://	3	0			youtube://		3	10	youtube://
+youtube://-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	10	youtube://-bC_dE3fGh4
+youtube://-bC_dE3fGh4/	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4/	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	10	youtube://-bC_dE3fGh4/
+youtube:///-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube:///-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	10	youtube:///-bC_dE3fGh4
+youtube://-bC_dE3fGh4/x	3	0			youtube://-bC_dE3fGh4/x		3	10	youtube://-bC_dE3fGh4/x
+youtube://-bC_dE3fGh4?t=1	3	0			youtube://-bC_dE3fGh4?t=1		3	10	youtube://-bC_dE3fGh4?t=1
+youtube://%2DbC_dE3fGh4	3	0			youtube://%2DbC_dE3fGh4		3	10	youtube://-bC_dE3fGh4
+youtube://videoseries	3	0			youtube://videoseries		3	10	youtube://videoseries
+youtube://live_stream	3	0			youtube://live_stream		3	10	youtube://live_stream
+youtube://-bC_dE3fGh	3	0			youtube://-bC_dE3fGh		3	10	youtube://-bC_dE3fGh
+youtube://-bC_dE3fGh45	3	0			youtube://-bC_dE3fGh45		3	10	youtube://-bC_dE3fGh45
+YOUTUBE://-bC_dE3fGh4	0	0					0	00	YOUTUBE://-bC_dE3fGh4
+youtube://www.youtube.com/watch?v=-bC_dE3fGh4	3	0			youtube://www.youtube.com/watch?v=-bC_dE3fGh4		3	11	youtube://www.youtube.com/watch?v=-bC_dE3fGh4
+youtube://-bC_dE3fGh4\0a	3	0			youtube://-bC_dE3fGh4\0a		3	10	youtube://-bC_dE3fGh4\0a
+youtube://-bC_dE3fG\c5\99	3	0			youtube://-bC_dE3fG\c5\99		3	10	youtube://-bC_dE3fG\c5\99
+https://www.youtube.com/watch?v=-bC_dE3fGh4&t=90s	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4&t=90s
+https://www.youtube.com/watch?t=90s&v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?t=90s&v=-bC_dE3fGh4
+https://www.youtube.com/watch?v=short&v=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch?v=short&v=-bC_dE3fGh4
+https://www.youtube.com/watch?v=-bC_dE3fGh4&v=short	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4&v=short
+https://www.youtube.com/watch?v&v=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch?v&v=-bC_dE3fGh4
+https://www.youtube.com/watch?v=&v=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch?v=&v=-bC_dE3fGh4
+https://www.youtube.com/watch?V=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch?V=-bC_dE3fGh4
+https://www.youtube.com/watch?%76=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4
+https://www.youtube.com/watch?v=-bC_dE3fGh4%20	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4\20
+https://www.youtube.com/watch?v=-bC_dE3fGh4\20	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4\20
+https://www.youtube.com/watch?v=\20-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch?v=\20-bC_dE3fGh4
+https://www.youtube.com/watch?v=-bC_dE3fGh%34	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4
+https://www.youtube.com/watch?v=-bC_dE3fGh%34&t=a\20b	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4&t=a\20b
+https://www.youtube.com/watch?v=-bC_dE3fGh%34&t="	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4&t="
+https://www.youtube.com/watch?v=-bC_dE3fGh%34&t=\c5\99	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4&t=\c5\99
+https://www.youtube.com/watch?v=-bC_dE3fGh%34&t=%zz	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh%34&t=%zz
+https://www.youtube.com/watch?v=%FF&v=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch?v=%FF&v=-bC_dE3fGh4
+https://www.youtube.com/watch?v=-bC_dE3fGh4%00x	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4
+https://www.youtube.com/watch?v%00=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch?v
+https://www.youtube.com/watch?v=-bC_dE3fGh4&t=%FF	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4&t=%FF
+https://www.youtube.com/watch?v=+bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch?v=+bC_dE3fGh4
+https://www.youtube.com/watch?v=-bC_dE3fGh+	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh+
+https://www.youtube.com/watch?v=-bC_dE3fGh4=	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4=
+https://www.youtube.com/watch?v=-bC_dE3fGh4;t=1	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4;t=1
+https://www.youtube.com/watch?&&v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?&&v=-bC_dE3fGh4
+https://www.youtube.com/watch??v=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch??v=-bC_dE3fGh4
+https://www.youtube.com/watch?x?v=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch?x?v=-bC_dE3fGh4
+https://www.youtube.com/watch?v=-bC_dE3fGh4#v=short	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4#v=short
+https://www.youtube.com/watch?	3	0					3	01	https://www.youtube.com/watch?
+https://www.youtube.com/watch?=	3	0					3	01	https://www.youtube.com/watch?=
+https://www.youtube.com/watch?&	3	0					3	01	https://www.youtube.com/watch?&
+https://www.youtube.com/watch?v	3	0					3	01	https://www.youtube.com/watch?v
+https://www.youtube.com/watch?list=PL123&index=4&v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?list=PL123&index=4&v=-bC_dE3fGh4
+https://www.youtube.com/watch?v=-bC_dE3fGh4&t=[1]	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4&t=[1]
+https://www.youtube.com/watch?v=-bC_dE3fGh%34&t=[1]	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4&t=[1]
+https://www.youtube.com/watch?v=-bC_dE3fGh%34&t=a|b	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4&t=a|b
+https://www.youtube.com/watch?v=-bC_dE3fGh%34&t=a\5cb	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4&t=a\5cb
+https://www.youtube.com/watch?v=-bC_dE3fGh%34#a\20b	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4#a\20b
+https://www.youtube.com/watch?v=-bC_dE3fGh%34&t=a^b	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4&t=a^b
+https://www.youtube.com/watch/?v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch/?v=-bC_dE3fGh4
+https://www.youtube.com/watch/x?v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch/x?v=-bC_dE3fGh4
+https://www.youtube.com/watch#?v=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch#?v=-bC_dE3fGh4
+https://www.youtube.com/watch%20?v=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch\20?v=-bC_dE3fGh4
+https://www.youtube.com/Watch?v=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/Watch?v=-bC_dE3fGh4
+https://www.youtube.com/x/watch?v=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/x/watch?v=-bC_dE3fGh4
+https://www.youtube.com/watch%3Fv=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4
+https://www.youtube.com/watch\20a?v=-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/watch\20a?v=-bC_dE3fGh4
+https://www.youtube.com/%77atch?v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/watch?v=-bC_dE3fGh4
+https://www.youtube.com//watch?v=-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com//watch?v=-bC_dE3fGh4
+https://www.youtube.com/shorts	3	0					3	01	https://www.youtube.com/shorts
+https://www.youtube.com/shorts/	3	0					3	01	https://www.youtube.com/shorts/
+https://www.youtube.com/shorts/-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/shorts/-bC_dE3fGh4
+https://www.youtube.com/shorts/-bC_dE3fGh4/x?y=1	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/shorts/-bC_dE3fGh4/x?y=1
+https://www.youtube.com/shorts/short	3	0					3	01	https://www.youtube.com/shorts/short
+https://www.youtube.com/live	3	0					3	01	https://www.youtube.com/live
+https://www.youtube.com/live/	3	0					3	01	https://www.youtube.com/live/
+https://www.youtube.com/live/-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/live/-bC_dE3fGh4
+https://www.youtube.com/live/-bC_dE3fGh4/x?y=1	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/live/-bC_dE3fGh4/x?y=1
+https://www.youtube.com/live/short	3	0					3	01	https://www.youtube.com/live/short
+https://www.youtube.com/embed	3	0					3	01	https://www.youtube.com/embed
+https://www.youtube.com/embed/	3	0					3	01	https://www.youtube.com/embed/
+https://www.youtube.com/embed/-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/embed/-bC_dE3fGh4
+https://www.youtube.com/embed/-bC_dE3fGh4/x?y=1	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/embed/-bC_dE3fGh4/x?y=1
+https://www.youtube.com/embed/short	3	0					3	01	https://www.youtube.com/embed/short
+https://www.youtube.com/v	3	0					3	01	https://www.youtube.com/v
+https://www.youtube.com/v/	3	0					3	01	https://www.youtube.com/v/
+https://www.youtube.com/v/-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/v/-bC_dE3fGh4
+https://www.youtube.com/v/-bC_dE3fGh4/x?y=1	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://www.youtube.com/v/-bC_dE3fGh4/x?y=1
+https://www.youtube.com/v/short	3	0					3	01	https://www.youtube.com/v/short
+https://www.youtube.com/e	3	0					3	01	https://www.youtube.com/e
+https://www.youtube.com/e/	3	0					3	01	https://www.youtube.com/e/
+https://www.youtube.com/e/-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/e/-bC_dE3fGh4
+https://www.youtube.com/e/-bC_dE3fGh4/x?y=1	3	0					3	01	https://www.youtube.com/e/-bC_dE3fGh4/x?y=1
+https://www.youtube.com/e/short	3	0					3	01	https://www.youtube.com/e/short
+https://www.youtube.com/clip	3	0					3	01	https://www.youtube.com/clip
+https://www.youtube.com/clip/	3	0					3	01	https://www.youtube.com/clip/
+https://www.youtube.com/clip/-bC_dE3fGh4	3	0					3	01	https://www.youtube.com/clip/-bC_dE3fGh4
+https://www.youtube.com/clip/-bC_dE3fGh4/x?y=1	3	0					3	01	https://www.youtube.com/clip/-bC_dE3fGh4/x?y=1
+https://www.youtube.com/clip/short	3	0					3	01	https://www.youtube.com/clip/short
+https://www.youtube.com/embed/videoseries?list=PL1	3	0					3	01	https://www.youtube.com/embed/videoseries?list=PL1
+https://www.youtube.com/embed/live_stream?channel=UC1	3	0					3	01	https://www.youtube.com/embed/live_stream?channel=UC1
+https://www.youtube.com/playlist?list=PL1	3	3					3	01	https://www.youtube.com/playlist?list=PL1
+https://www.youtube.com/playlist/x	3	3					3	01	https://www.youtube.com/playlist/x
+https://www.youtube.com/playlist?v=-bC_dE3fGh4	3	3					3	01	https://www.youtube.com/playlist?v=-bC_dE3fGh4
+https://www.youtube.com/@dj-one	3	2					3	01	https://www.youtube.com/@dj-one
+https://www.youtube.com/@dj-one/videos	3	2					3	01	https://www.youtube.com/@dj-one/videos
+https://www.youtube.com/@	3	2					3	01	https://www.youtube.com/@
+https://www.youtube.com/channel/UC1	3	2					3	01	https://www.youtube.com/channel/UC1
+https://www.youtube.com/channel	3	2					3	01	https://www.youtube.com/channel
+https://www.youtube.com/c/dj	3	2					3	01	https://www.youtube.com/c/dj
+https://www.youtube.com/user/dj	3	2					3	01	https://www.youtube.com/user/dj
+https://www.youtube.com/users/dj	3	0					3	01	https://www.youtube.com/users/dj
+https://www.youtube.com/results?search_query=x	3	0					3	01	https://www.youtube.com/results?search_query=x
+https://www.youtube.com/feed/library	3	0					3	01	https://www.youtube.com/feed/library
+https://www.youtube.com/%40dj	3	2					3	01	https://www.youtube.com/@dj
+https://youtu.be/-bC_dE3fGh4?si=abc	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://youtu.be/-bC_dE3fGh4?si=abc
+https://youtu.be/-bC_dE3fGh4/	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://youtu.be/-bC_dE3fGh4/
+https://youtu.be/-bC_dE3fGh4/more	3	0					3	01	https://youtu.be/-bC_dE3fGh4/more
+https://youtu.be//-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://youtu.be//-bC_dE3fGh4
+https://youtu.be/%2DbC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://youtu.be/-bC_dE3fGh4
+https://youtu.be/videoseries	3	0					3	01	https://youtu.be/videoseries
+https://youtu.be/?v=-bC_dE3fGh4	3	0					3	01	https://youtu.be/?v=-bC_dE3fGh4
+https://youtu.be:443/-bC_dE3fGh4	3	1		-bC_dE3fGh4	youtube://-bC_dE3fGh4	https://www.youtube.com/watch?v=-bC_dE3fGh4	3	01	https://youtu.be:443/-bC_dE3fGh4
+https://YOUTU.BE/-bC_dE3fGh4	0	0					0	00	https://YOUTU.BE/-bC_dE3fGh4
+https://notyoutube.com/watch?v=-bC_dE3fGh4	0	0					0	00	https://notyoutube.com/watch?v=-bC_dE3fGh4
+https://www.youtube.com.example.com/watch?v=-bC_dE3fGh4	0	0					0	00	https://www.youtube.com.example.com/watch?v=-bC_dE3fGh4
+https://soundcloud.com/%41%20%C5%99	2	2	A\20\c5\99				2	01	https://soundcloud.com/A\20\c5\99
+%41	0	0					0	00	A
+%41%zz	0	0					0	00	%41%zz
+a%2	0	0					0	00	a%2
+a%2G	0	0					0	00	a%2G
+%E2%82%AC	0	0					0	00	\e2\82\ac
+%ED%A0%80	0	0					0	00	%ED%A0%80
+%C0%80	0	0					0	00	%C0%80
+%F4%90%80%80	0	0					0	00	%F4%90%80%80
+%00a	0	0					0	00	
+plain\20\c5\99	0	0					0	00	plain\20\c5\99
+\ff%41	0	0					0	00	\ff%41
++%2B	0	0					0	00	++

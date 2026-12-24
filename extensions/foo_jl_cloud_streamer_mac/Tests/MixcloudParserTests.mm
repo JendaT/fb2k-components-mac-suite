@@ -51,6 +51,11 @@ static std::string decodedOnce(const std::string& encoded) {
     return text.UTF8String ?: "";
 }
 
+template <class F> static bool raises(F body) {
+    @try { body(); } @catch (NSException*) { return true; }
+    return false;
+}
+
 int main(void) {
     @autoreleasepool {
 
@@ -196,6 +201,16 @@ int main(void) {
         }
         g_context = "search-text";
         CHECK(MixcloudParser::buildSearchQuery("bad \xff", 50).empty(), "not UTF-8 -> empty");
+    }
+
+    // --- Defects, kept as they are ---
+    {
+        g_context = "defects";
+        CHECK(raises([] { MixcloudParser::parseSearchResponse(toData(R"({"data": null})")); }), "null data raises");
+        CHECK(raises([] { MixcloudParser::parseTracklistResponse(toData(R"({"data": null})")); }), "null data raises");
+        std::string body = MixcloudParser::buildTracklistQuery("dj\"1", "a\\b");
+        CHECK(contains(body, "username:\\\"dj\"1\\\""), "a quote in the name isn't escaped");
+        CHECK(contains(body, "slug:\\\"a\\b\\\""), "nor a backslash");
     }
 
     printf("\n%s: %d checks, %d failures\n",

@@ -3,8 +3,8 @@
 //  foobar2000.h (stand-in)
 //  foo_jl_cloud_streamer_mac
 //
-//  Just enough of the SDK for shared/jl_source_api.h and CloudSourceEngine to
-//  compile in the unit tests, which link no SDK. Only the tests find it, with
+//  Just enough of the SDK for shared/jl_source_api.h, CloudSourceEngine and
+//  CloudConfig.h to compile in the unit tests, which link no SDK. Only the tests find it, with
 //  -I Tests/FakeSDK; the component always includes the real header.
 //
 
@@ -43,6 +43,10 @@ private:
 };
 
 } // namespace pfc
+
+namespace console {
+inline void info(const char*) {}
+} // namespace console
 
 // Counts its references itself; in the SDK fb2k::service_new adds that.
 class service_base {

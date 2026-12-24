@@ -38,6 +38,11 @@ static std::string g_context;
         }                                                                        \
     } while (0)
 
+template <class F> static bool raises(F body) {
+    @try { body(); } @catch (NSException*) { return true; }
+    return false;
+}
+
 int main(void) {
     @autoreleasepool {
 
@@ -298,6 +303,14 @@ int main(void) {
               JLCloudError::FormatNotFound, "live stream: no such format");
         CHECK(YtDlpParser::parseErrorOutput("ERROR: [youtube] geo403login: something inexplicable") ==
               JLCloudError::YtDlpFailed, "an id holding the words");
+    }
+
+    // --- Defect, kept as it is ---
+    {
+        g_context = "defects";
+        CHECK(raises([] {
+            YtDlpParser::parseMetadataJSON(R"({"title": "T", "formats": [{"format_id": 1}]})", "soundcloud://u/t");
+        }), "a format_id that is a number raises");
     }
 
     printf("\n%s: %d checks, %d failures\n",
