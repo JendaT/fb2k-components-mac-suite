@@ -1,21 +1,32 @@
 #pragma once
 #include "common/Base.h"
+#include "common/Path.h"
 JL_BEGIN
 namespace url {
-enum class Allowed { Unreserved, Query, QueryValue, Path, PathSegment, Host, User, Fragment, FormValue };   // the NSCharacterSet URL sets, plus RFC 3986 unreserved
-std::string encode(std::string_view s, Allowed allowed);
+// The NSCharacterSet URL sets as stringByAddingPercentEncoding applies them, plus RFC 3986 unreserved. Path
+// encodes a ":" before the first "/"; Host keeps the brackets of an address. QueryValue is what NSURLQueryItem uses and
+// keeps "+"; FormValue encodes it too.
+enum class Allowed { Unreserved, Query, QueryValue, Path, PathSegment, Host, User, Fragment, FormValue };
+std::string encode(std::string_view s, Allowed allowed, std::string_view alsoEncode = {});   // alsoEncode: ASCII taken out of the set
 std::optional<std::string> decode(std::string_view s);              // nullopt: bad escape or not UTF-8 (stringByRemovingPercentEncoding)
-struct Parts { std::string scheme, user, host, path, query, fragment; std::optional<int> port; bool hasQuery = false; };   // still encoded
+// Still encoded. user is all before the "@", a password included; host keeps the brackets of an IPv6 address. The flags
+// tell an empty part from none ("file:///a" has an empty host); compose also writes a part that isn't empty without its flag.
+struct Parts {
+    std::string scheme, user, host, path, query, fragment;
+    std::optional<int> port;
+    bool hasQuery = false, hasHost = false, hasFragment = false;
+};
 std::optional<Parts> split(std::string_view s);                     // RFC 3986
 std::optional<Parts> splitLikeNSURL(std::string_view s);            // also encodes what NSURL has encoded since macOS 14
+std::optional<std::string> cleanLikeNSURL(std::string_view s);      // the absoluteString of that NSURL, byte for byte: for stored keys
 std::string compose(const Parts& p);
 using Query = std::vector<std::pair<std::string, std::optional<std::string>>>;
-Query parseQuery(std::string_view query);                           // decoded, order and repeats kept
+Query parseQuery(std::string_view query);                           // decoded, order and repeats kept; not decoded if a character is invalid
 std::string composeQuery(const Query& q, Allowed valueSet = Allowed::QueryValue);
 std::optional<std::string> resolve(std::string_view base, std::string_view reference);   // redirects
-std::string fileUrl(std::string_view absolutePath);
-std::optional<std::string> pathOfFileUrl(std::string_view s);
+std::string fileUrl(std::string_view absolutePath, path::Style style = path::kNative);
+std::optional<std::string> pathOfFileUrl(std::string_view s, path::Style style = path::kNative);   // no trailing slash; %2F and %00 stay
 struct IpAddress { bool v6 = false; std::uint8_t bytes[16]{}; };
-std::optional<IpAddress> parseIp(std::string_view s);               // what inet_pton accepts, embedded NUL refused
+std::optional<IpAddress> parseIp(std::string_view s);               // what inet_pton accepts, but no embedded NUL and no "%zone"
 }
 JL_END
