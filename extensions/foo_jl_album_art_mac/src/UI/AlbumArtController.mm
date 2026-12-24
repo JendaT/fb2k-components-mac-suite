@@ -34,7 +34,7 @@
 #include "../Core/HeroImage.h"
 #include "../Core/HeroSlots.h"
 #include "../Core/ShellHostParams.h"
-#include "../Core/ShutdownGate.h"
+#include "album_art/HostGate.h"
 
 #include <atomic>
 #include <climits>
@@ -117,7 +117,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     // The latest fetch out for this panel, for its abort when a newer one
     // starts (each fetch aborts the one before it). Weak: only the fetch's
     // block owns its ticket.
-    std::weak_ptr<albumart::GateHeld<AlbumArtFetchWork>> _runningJob;
+    std::weak_ptr<jl::GateHeld<AlbumArtFetchWork>> _runningJob;
     // Hero decodes: no host calls, so no place in the gate.
     dispatch_queue_t _decodeQueue;
 
@@ -327,7 +327,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     __weak AlbumArtController *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         AlbumArtController *strongSelf = weakSelf;
-        if (!strongSelf || albumart::hostIsShuttingDown()) return;
+        if (!strongSelf || jl::album_art::hostIsShuttingDown()) return;
         [strongSelf switchToView:view];
     });
 }
@@ -418,7 +418,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 }
 
 - (void)handleNewTrack:(metadb_handle_ptr)track {
-    if (albumart::hostIsShuttingDown()) return;
+    if (jl::album_art::hostIsShuttingDown()) return;
 
     // Refresh and saves land here too: the Hero refetches, keeping its image
     if (_heroView) {
@@ -448,7 +448,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 // lives only in the ticket, which the worker's block owns, so it is released
 // before the place is given up. The hop back to main captures plain data.
 - (void)startFetchForTrack:(const metadb_handle_ptr&)track {
-    if (albumart::hostIsShuttingDown()) return;
+    if (jl::album_art::hostIsShuttingDown()) return;
     AlbumArtFetchTicket ticket = albumArtFetchTicket(track);
     if (!*ticket) return;
 
@@ -462,17 +462,17 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     dispatch_async(AlbumArtFetchQueue(), ^{
         AlbumArtFetchWork &work = ticket->value();
         // Queued work that a newer fetch or the quit overtook makes no host call
-        if (work.abort.is_aborting() || albumart::hostIsShuttingDown()) return;
+        if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown()) return;
 
         NSArray<NSNumber*>* available = [AlbumArtFetcher availableTypesForTrack:work.track abort:work.abort];
-        if (work.abort.is_aborting() || albumart::hostIsShuttingDown()) return;
+        if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown()) return;
 
         NSImage* image = [AlbumArtFetcher fetchArtworkForTrack:work.track type:type abort:work.abort];
-        if (work.abort.is_aborting() || albumart::hostIsShuttingDown()) return;
+        if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown()) return;
 
         dispatch_async(dispatch_get_main_queue(), ^{
             AlbumArtController *strongSelf = weakSelf;
-            if (!strongSelf || albumart::hostIsShuttingDown() || generation != strongSelf->_generation) return;
+            if (!strongSelf || jl::album_art::hostIsShuttingDown() || generation != strongSelf->_generation) return;
             strongSelf.availableTypes = available;
             [strongSelf updateNavigationArrows];
             strongSelf.artView.image = image;
@@ -542,7 +542,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 // and the cover follows when its image lands; from another track, text and
 // cover change together.
 - (void)heroShowTrack:(const metadb_handle_ptr &)track forced:(BOOL)forced keepType:(BOOL)keepType {
-    if (albumart::hostIsShuttingDown()) return;
+    if (jl::album_art::hostIsShuttingDown()) return;
     const BOOL isChange = !self.currentTrack.is_valid() || self.currentTrack != track;
     if (!isChange && !forced) return;
     if (isChange) {
@@ -569,7 +569,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 }
 
 - (void)heroStartFetchKeepingType:(BOOL)keep {
-    if (albumart::hostIsShuttingDown() || !self.currentTrack.is_valid()) return;
+    if (jl::album_art::hostIsShuttingDown() || !self.currentTrack.is_valid()) return;
     AlbumArtFetchTicket ticket = albumArtFetchTicket(self.currentTrack);
     if (!*ticket) return;
 
@@ -596,7 +596,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     dispatch_async(AlbumArtFetchQueue(), ^{
         AlbumArtFetchWork &work = ticket->value();
         // Queued work that a newer fetch or the quit overtook makes no host call
-        if (work.abort.is_aborting() || albumart::hostIsShuttingDown() || latest->load() != generation) return;
+        if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown() || latest->load() != generation) return;
 
         // Captures the generation, the latest one, the decode queue and a weak
         // self: never the ticket or a track handle.
@@ -607,19 +607,19 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
                                          abort:work.abort
                                        onImage:^(NSArray<NSNumber *> *available, ArtworkType type, NSData *bytes,
                                                  BOOL first, NSData *paletteBytes) {
-            if (albumart::hostIsShuttingDown() || latest->load() != generation) return;
+            if (jl::album_art::hostIsShuttingDown() || latest->load() != generation) return;
             const NSInteger typeValue = static_cast<NSInteger>(type);
             if (!first) {
                 // The other images' bytes go to main as they are; decoded on demand.
                 dispatch_async(dispatch_get_main_queue(), ^{
                     AlbumArtController *strongSelf = weakSelf;
-                    if (!strongSelf || albumart::hostIsShuttingDown() || generation != strongSelf->_generation) return;
+                    if (!strongSelf || jl::album_art::hostIsShuttingDown() || generation != strongSelf->_generation) return;
                     [strongSelf heroReceivedBytes:bytes type:typeValue available:available];
                 });
                 return;
             }
             dispatch_async(decodeQueue, ^{
-                if (albumart::hostIsShuttingDown() || latest->load() != generation) return;
+                if (jl::album_art::hostIsShuttingDown() || latest->load() != generation) return;
                 AlbumArtHeroArt *art = nil;
                 AlbumArtHeroImage *image = nil;
                 if (bytes) {
@@ -648,7 +648,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
                 }
                 dispatch_async(dispatch_get_main_queue(), ^{
                     AlbumArtController *strongSelf = weakSelf;
-                    if (!strongSelf || albumart::hostIsShuttingDown() || generation != strongSelf->_generation) return;
+                    if (!strongSelf || jl::album_art::hostIsShuttingDown() || generation != strongSelf->_generation) return;
                     [strongSelf heroApplyArt:art image:image bytes:bytes type:typeValue available:available];
                 });
             });
@@ -787,14 +787,14 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     std::shared_ptr<std::atomic<uint64_t>> latest = _latestGeneration;
     __weak AlbumArtController *weakSelf = self;
     dispatch_async(_decodeQueue, ^{
-        if (albumart::hostIsShuttingDown() || latest->load() != asked.generation) return;
+        if (jl::album_art::hostIsShuttingDown() || latest->load() != asked.generation) return;
         CGImageRef decoded =
             albumart_hero::createHeroImage((__bridge CFDataRef)bytes, albumart_hero::kHeroDisplayPixels);
         AlbumArtHeroImage *image = decoded ? [[AlbumArtHeroImage alloc] initWithImage:decoded] : nil;
         if (decoded) CGImageRelease(decoded);
         dispatch_async(dispatch_get_main_queue(), ^{
             AlbumArtController *strongSelf = weakSelf;
-            if (!strongSelf || albumart::hostIsShuttingDown() ||
+            if (!strongSelf || jl::album_art::hostIsShuttingDown() ||
                 !jl::album_art::heroDecodeLands(asked, strongSelf->_generation, strongSelf->_heroArtSet)) {
                 return;
             }
@@ -901,7 +901,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 
 - (void)heroViewVisibilityChanged {
     if (!_heroPending || !_heroView.showable || !self.currentTrack.is_valid()) return;
-    if (albumart::hostIsShuttingDown()) return;
+    if (jl::album_art::hostIsShuttingDown()) return;
     [self heroStartFetchKeepingType:_heroPendingKeepType];
 }
 
@@ -971,7 +971,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 }
 
 - (void)refreshArtwork {
-    if (albumart::hostIsShuttingDown()) return;
+    if (jl::album_art::hostIsShuttingDown()) return;
     if (!self.currentTrack.is_valid()) {
         if (!_heroView) self.artView.image = nil;
         return;

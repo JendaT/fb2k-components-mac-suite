@@ -69,7 +69,7 @@ void AlbumArtCallbackManager::postNotify() {
 }
 
 void AlbumArtCallbackManager::notifyControllers() {
-    if (albumart::hostIsShuttingDown()) return;
+    if (jl::album_art::hostIsShuttingDown()) return;
     for (AlbumArtController* controller in copyControllers()) {
         [controller trackSourceChanged];
     }
@@ -77,7 +77,7 @@ void AlbumArtCallbackManager::notifyControllers() {
 
 void AlbumArtCallbackManager::onPlaybackNewTrack(metadb_handle_ptr track) {
     // A handle stored after the quit would be released at exit
-    if (albumart::hostIsShuttingDown()) return;
+    if (jl::album_art::hostIsShuttingDown()) return;
     {
         std::lock_guard<std::mutex> lock(m_trackMutex);
         m_playingTrack = track;
@@ -103,24 +103,24 @@ void AlbumArtCallbackManager::onPlaybackStop(play_control::t_stop_reason reason)
         std::lock_guard<std::mutex> lock(m_trackMutex);
         m_playingTrack.release();
     }
-    if (albumart::hostIsShuttingDown()) return;
+    if (jl::album_art::hostIsShuttingDown()) return;
     postNotify();
 }
 
 void AlbumArtCallbackManager::onSelectionChanged() {
-    if (albumart::hostIsShuttingDown()) return;
+    if (jl::album_art::hostIsShuttingDown()) return;
     postNotify();
 }
 
 void AlbumArtCallbackManager::onPlayingTrackInfoChanged() {
-    if (albumart::hostIsShuttingDown()) return;
+    if (jl::album_art::hostIsShuttingDown()) return;
     for (AlbumArtController* controller in copyControllers()) {
         [controller playingTrackInfoChanged];
     }
 }
 
 void AlbumArtCallbackManager::onTracksChanged(metadb_handle_list_cref items) {
-    if (albumart::hostIsShuttingDown()) return;
+    if (jl::album_art::hostIsShuttingDown()) return;
     for (AlbumArtController* controller in copyControllers()) {
         [controller tracksDidChange:items];
     }
@@ -182,7 +182,7 @@ namespace {
 // an abort to every one still alive. Never destroyed, like the gate.
 struct FetchTickets {
     std::mutex mutex;
-    std::vector<std::weak_ptr<albumart::GateHeld<AlbumArtFetchWork>>> live;
+    std::vector<std::weak_ptr<jl::GateHeld<AlbumArtFetchWork>>> live;
 };
 
 FetchTickets& fetchTickets() {
@@ -193,14 +193,14 @@ FetchTickets& fetchTickets() {
 }  // namespace
 
 AlbumArtFetchTicket albumArtFetchTicket(const metadb_handle_ptr& track) {
-    auto ticket = std::make_shared<albumart::GateHeld<AlbumArtFetchWork>>(albumart::hostShutdownGate(), track);
+    auto ticket = std::make_shared<jl::GateHeld<AlbumArtFetchWork>>(jl::album_art::hostShutdownGate(), track);
     if (!*ticket) return ticket;
 
     FetchTickets& tickets = fetchTickets();
     std::lock_guard<std::mutex> lock(tickets.mutex);
     tickets.live.erase(
         std::remove_if(tickets.live.begin(), tickets.live.end(),
-            [](const std::weak_ptr<albumart::GateHeld<AlbumArtFetchWork>>& weak) { return weak.expired(); }),
+            [](const std::weak_ptr<jl::GateHeld<AlbumArtFetchWork>>& weak) { return weak.expired(); }),
         tickets.live.end()
     );
     tickets.live.push_back(ticket);
@@ -242,7 +242,7 @@ void albumArtAbortFetchesForQuit() {
 // Console lines from a fetch stop once shutdown begins: the console may be
 // going away, and an error then says nothing about the art.
 static bool shouldLogFetchErrors() {
-    return !albumart::hostIsShuttingDown();
+    return !jl::album_art::hostIsShuttingDown();
 }
 
 + (NSImage*)fetchArtworkForTrack:(const metadb_handle_ptr&)track

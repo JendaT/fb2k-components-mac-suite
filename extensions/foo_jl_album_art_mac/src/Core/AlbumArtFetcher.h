@@ -10,7 +10,7 @@
 #include "../fb2k_sdk.h"
 #include "AlbumArtConfig.h"
 #include "album_art/HeroSettings.h"
-#include "ShutdownGate.h"
+#include "album_art/HostGate.h"
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -82,7 +82,7 @@ struct AlbumArtFetchWork {
     abort_callback_impl abort;
 };
 
-using AlbumArtFetchTicket = std::shared_ptr<albumart::GateHeld<AlbumArtFetchWork>>;
+using AlbumArtFetchTicket = std::shared_ptr<jl::GateHeld<AlbumArtFetchWork>>;
 
 // A place for one fetch, made on main. Test *ticket: false when the gate
 // refused the place (shutdown has begun), and then nothing may be fetched.

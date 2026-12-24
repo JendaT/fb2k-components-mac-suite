@@ -12,7 +12,7 @@
 
 #import "../UI/AlbumArtController.h"
 #import "../Core/AlbumArtFetcher.h"
-#include "../Core/ShutdownGate.h"
+#include "album_art/HostGate.h"
 
 #include <chrono>
 
@@ -124,7 +124,7 @@ FB2K_SERVICE_FACTORY(album_art_play_callback);
 class album_art_metadb_callback : public metadb_io_callback {
 public:
     void on_changed_sorted(metadb_handle_list_cref p_items_sorted, bool p_fromhook) override {
-        if (albumart::hostIsShuttingDown()) return;
+        if (jl::album_art::hostIsShuttingDown()) return;
         AlbumArtCallbackManager::instance().onTracksChanged(p_items_sorted);
     }
 };
@@ -188,7 +188,7 @@ public:
     // second to leave. A wait with nothing out returns at once. A fetch that
     // outlasts it leaks its track (GateHeld) instead of releasing it into exit().
     void on_quit() override {
-        auto& gate = albumart::hostShutdownGate();
+        auto& gate = jl::album_art::hostShutdownGate();
         gate.beginShutdown();
         AlbumArtCallbackManager::instance().shutdownForQuit();
         albumArtAbortFetchesForQuit();

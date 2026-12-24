@@ -2,17 +2,16 @@
 //  ShutdownGateTests.mm
 //  foo_jl_album_art_mac
 //
-//  Unit tests for ShutdownGate (src/Core/ShutdownGate.h), ported from
-//  SimPlaylist's Tests/ShutdownGateTests.mm onto this component's harness.
-//  SimPlaylist's NSOperationQueue cases are left out: Album Art's fetches run
-//  side by side on a global dispatch queue, and the cases at the end model that
-//  shape (a ticket per fetch owned by its block, each newer fetch aborting the
-//  one before it, aborts sent from a global queue at quit). Compiled
-//  standalone (no SDK); gating phase of build.sh.
+//  Unit tests for ShutdownGate (common/ShutdownGate.h) and the process's gate
+//  (album_art/HostGate.h). SimPlaylist's NSOperationQueue cases are left out:
+//  Album Art's fetches run side by side on a global dispatch queue, and the
+//  cases at the end model that shape (a ticket per fetch owned by its block,
+//  each newer fetch aborting the one before it, aborts sent from a global queue
+//  at quit). Compiled standalone (no SDK); gating phase of build.sh.
 //
 
 #import "TestHarness.h"
-#include "../src/Core/ShutdownGate.h"
+#include "album_art/HostGate.h"
 
 #import <Foundation/Foundation.h>
 
@@ -23,8 +22,8 @@
 #include <thread>
 #include <vector>
 
-using albumart::ShutdownGate;
-using Entry = albumart::ShutdownGate::Entry;
+using jl::ShutdownGate;
+using Entry = ShutdownGate::Entry;
 using Clock = std::chrono::steady_clock;
 using std::chrono::milliseconds;
 
@@ -44,8 +43,8 @@ void testEntryCountsWhileOpen() {
     CHECK_FALSE(gate.isShuttingDown(), "a new gate is open");
     CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "no holders at first");
     {
-        Entry first(gate);
-        Entry second(gate);
+        const Entry first = gate.enter();
+        const Entry second = gate.enter();
         CHECK_TRUE(bool(first), "first entry granted");
         CHECK_TRUE(bool(second), "second entry granted");
         CHECK_EQ(gate.waitForDrain(milliseconds(0)), 2, "both counted");
@@ -59,7 +58,7 @@ void testClosedGateRefuses() {
     gate.beginShutdown();
     CHECK_TRUE(gate.isShuttingDown(), "flag is on");
     {
-        Entry refused(gate);
+        const Entry refused = gate.enter();
         CHECK_FALSE(bool(refused), "entry refused");
         CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "a refused entry isn't counted");
     }
@@ -72,7 +71,7 @@ void testHolderFromBeforeShutdownStaysCounted() {
     TEST_CONTEXT("holder from before shutdown");
     ShutdownGate gate;
     {
-        Entry held(gate);
+        const Entry held = gate.enter();
         gate.beginShutdown();
         CHECK_TRUE(bool(held), "the entry stays valid");
         CHECK_EQ(gate.waitForDrain(milliseconds(0)), 1, "still counted");
@@ -83,8 +82,8 @@ void testHolderFromBeforeShutdownStaysCounted() {
 void testWaitWakesOnLastLeave() {
     TEST_CONTEXT("wait wakes on last leave");
     ShutdownGate gate;
-    auto first = std::make_unique<Entry>(gate);
-    auto second = std::make_unique<Entry>(gate);
+    auto first = std::make_unique<Entry>(gate.enter());
+    auto second = std::make_unique<Entry>(gate.enter());
     gate.beginShutdown();
     std::thread leaver([&] {
         std::this_thread::sleep_for(milliseconds(10));
@@ -102,7 +101,7 @@ void testWaitWakesOnLastLeave() {
 void testWaitWithNothingOutPaysNothing() {
     TEST_CONTEXT("wait with nothing out pays nothing");
     ShutdownGate gate;
-    { Entry finished(gate); }
+    { const Entry finished = gate.enter(); }
     gate.beginShutdown();
     const auto start = Clock::now();
     CHECK_EQ(gate.waitForDrain(kLongWait), 0, "nobody to wait for");
@@ -113,7 +112,7 @@ void testWaitWithNothingOutPaysNothing() {
 void testWaitIsBounded() {
     TEST_CONTEXT("wait is bounded");
     ShutdownGate gate;
-    auto stuck = std::make_unique<Entry>(gate);
+    auto stuck = std::make_unique<Entry>(gate.enter());
     gate.beginShutdown();
     const auto start = Clock::now();
     CHECK_EQ(gate.waitForDrain(milliseconds(30)), 1, "reports the holder still in");
@@ -130,7 +129,7 @@ void testTimeoutNeedsAClosedGate() {
     TEST_CONTEXT("timeout needs a closed gate");
     ShutdownGate gate;
     {
-        Entry held(gate);
+        const Entry held = gate.enter();
         CHECK_EQ(gate.waitForDrain(milliseconds(0)), 1, "a holder is left");
         CHECK_FALSE(gate.hasTimedOut(), "looking at an open gate isn't giving up on it");
     }
@@ -147,7 +146,7 @@ void testPauseWakesAtTheClose() {
     std::atomic<bool> closed{false};
     std::atomic<long long> slept{-1};
     std::thread worker([&] {
-        Entry place(gate);
+        const Entry place = gate.enter();
         const auto start = Clock::now();
         closed = gate.pauseUnlessClosing(kLongWait);
         slept = elapsedMs(start);
@@ -191,7 +190,7 @@ void testNoWorkerInsideAfterDrain() {
         for (int i = 0; i < 8; i++) {
             workers.emplace_back([&] {
                 for (;;) {
-                    Entry entry(gate);
+                    const Entry entry = gate.enter();
                     if (!entry) return;
                     inside.fetch_add(1);
                     started.fetch_add(1);
@@ -239,7 +238,7 @@ void testHeldValueGoesBeforeThePlace() {
     std::atomic<int> released{0};
     std::atomic<long> countAtRelease{-1};
     {
-        albumart::GateHeld<GateProbe> held(gate, &gate, &released, &countAtRelease);
+        jl::GateHeld<GateProbe> held(gate, &gate, &released, &countAtRelease);
         CHECK_TRUE(bool(held), "place granted");
         CHECK_EQ(gate.waitForDrain(milliseconds(0)), 1, "counted while held");
     }
@@ -252,7 +251,7 @@ void testHeldValueReleasedBeforeTheWaitGivesUp() {
     TEST_CONTEXT("held value before the wait gives up");
     ShutdownGate gate;
     std::atomic<int> released{0};
-    auto held = std::make_unique<albumart::GateHeld<GateProbe>>(gate, nullptr, &released, nullptr);
+    auto held = std::make_unique<jl::GateHeld<GateProbe>>(gate, nullptr, &released, nullptr);
     gate.beginShutdown();
     held.reset();
     CHECK_EQ(released.load(), 1, "released as usual");
@@ -266,7 +265,7 @@ void testHeldValueLeakedAfterTheWaitGivesUp() {
     TEST_CONTEXT("held value after the wait gives up");
     ShutdownGate gate;
     std::atomic<int> released{0};
-    auto held = std::make_unique<albumart::GateHeld<GateProbe>>(gate, nullptr, &released, nullptr);
+    auto held = std::make_unique<jl::GateHeld<GateProbe>>(gate, nullptr, &released, nullptr);
     gate.beginShutdown();
     CHECK_EQ(gate.waitForDrain(milliseconds(5)), 1, "the wait gives up");
     CHECK_TRUE(gate.hasTimedOut(), "and says so");
@@ -281,7 +280,7 @@ void testHeldValueRefused() {
     gate.beginShutdown();
     std::atomic<int> released{0};
     {
-        albumart::GateHeld<GateProbe> held(gate, nullptr, &released, nullptr);
+        jl::GateHeld<GateProbe> held(gate, nullptr, &released, nullptr);
         CHECK_FALSE(bool(held), "refused");
         CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "not counted");
     }
@@ -298,7 +297,7 @@ void testQueuedBlocksHoldTheirPlace() {
     QueueState *state = &stateStorage;
     dispatch_queue_t queue = dispatch_queue_create("shutdown-gate-tests", DISPATCH_QUEUE_SERIAL);
     for (int i = 0; i < kQueued; i++) {
-        auto captures = std::make_shared<albumart::GateHeld<GateProbe>>(state->gate, nullptr, &state->released, nullptr);
+        auto captures = std::make_shared<jl::GateHeld<GateProbe>>(state->gate, nullptr, &state->released, nullptr);
         dispatch_async(queue, ^{
             (void)captures;
             while (!state->unstick.load()) std::this_thread::yield();
@@ -322,7 +321,7 @@ void testPlaceFromBeforeTheCloseCoversABlockedTask() {
     QueueState stateStorage;
     QueueState *state = &stateStorage;
     {
-        auto place = std::make_shared<Entry>(state->gate);
+        auto place = std::make_shared<Entry>(state->gate.enter());
         state->gate.beginShutdown();
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             (void)place;
@@ -344,16 +343,16 @@ void testPlaceFromBeforeTheCloseCoversABlockedTask() {
 // closes it: that would be a quit.
 void testHostGateIsOneObject() {
     TEST_CONTEXT("host gate");
-    ShutdownGate *first = &albumart::hostShutdownGate();
-    ShutdownGate *second = &albumart::hostShutdownGate();
+    ShutdownGate *first = &jl::album_art::hostShutdownGate();
+    ShutdownGate *second = &jl::album_art::hostShutdownGate();
     CHECK_TRUE(first == second, "the same object every time");
-    CHECK_FALSE(albumart::hostIsShuttingDown(), "open until a quit");
+    CHECK_FALSE(jl::album_art::hostIsShuttingDown(), "open until a quit");
     {
-        Entry place(albumart::hostShutdownGate());
+        const Entry place = jl::album_art::hostShutdownGate().enter();
         CHECK_TRUE(bool(place), "it grants places");
-        CHECK_EQ(albumart::hostShutdownGate().waitForDrain(milliseconds(0)), 1, "and counts them");
+        CHECK_EQ(jl::album_art::hostShutdownGate().waitForDrain(milliseconds(0)), 1, "and counts them");
     }
-    CHECK_EQ(albumart::hostShutdownGate().waitForDrain(milliseconds(0)), 0, "given back");
+    CHECK_EQ(jl::album_art::hostShutdownGate().waitForDrain(milliseconds(0)), 0, "given back");
 }
 
 // Album Art's fetch, as a model: the work a ticket holds (the track there, a
@@ -364,7 +363,7 @@ struct FakeFetch {
     explicit FakeFetch(std::atomic<int> *r) : released(r) {}
     ~FakeFetch() { released->fetch_add(1); }
 };
-using FakeTicket = std::shared_ptr<albumart::GateHeld<FakeFetch>>;
+using FakeTicket = std::shared_ptr<jl::GateHeld<FakeFetch>>;
 
 // A host call that honours its abort, as the art manager's do between reads.
 void fakeHostCall(QueueState *state, FakeFetch &fetch) {
@@ -386,9 +385,9 @@ void testFetchesDrainAtQuit() {
     std::atomic<int> *skippedPtr = &skipped;
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
 
-    std::vector<std::weak_ptr<albumart::GateHeld<FakeFetch>>> live;
+    std::vector<std::weak_ptr<jl::GateHeld<FakeFetch>>> live;
     for (int i = 0; i < kFetches; i++) {
-        FakeTicket ticket = std::make_shared<albumart::GateHeld<FakeFetch>>(state->gate, &state->released);
+        FakeTicket ticket = std::make_shared<jl::GateHeld<FakeFetch>>(state->gate, &state->released);
         CHECK_TRUE(bool(*ticket), "place granted");
         live.push_back(ticket);
         dispatch_async(queue, ^{
@@ -447,9 +446,9 @@ void testNewerFetchRunsBesideAStuckOne() {
 
     // Each fetch in a scope of its own, as each is a method call in the panel:
     // a block literal's captured C++ copies last until its scope ends.
-    std::weak_ptr<albumart::GateHeld<FakeFetch>> firstWeak;
+    std::weak_ptr<jl::GateHeld<FakeFetch>> firstWeak;
     {
-        FakeTicket first = std::make_shared<albumart::GateHeld<FakeFetch>>(state->gate, &state->released);
+        FakeTicket first = std::make_shared<jl::GateHeld<FakeFetch>>(state->gate, &state->released);
         firstWeak = first;
         dispatch_async(queue, ^{
             FakeFetch &fetch = first->value();
@@ -465,7 +464,7 @@ void testNewerFetchRunsBesideAStuckOne() {
     CHECK_EQ(state->hostCalls.load(), 1, "the older fetch is stuck in its read");
 
     {
-        FakeTicket second = std::make_shared<albumart::GateHeld<FakeFetch>>(state->gate, &state->released);
+        FakeTicket second = std::make_shared<jl::GateHeld<FakeFetch>>(state->gate, &state->released);
         if (FakeTicket out = firstWeak.lock()) out->value().aborting.store(true);
         dispatch_async(queue, ^{
             FakeFetch &fetch = second->value();
