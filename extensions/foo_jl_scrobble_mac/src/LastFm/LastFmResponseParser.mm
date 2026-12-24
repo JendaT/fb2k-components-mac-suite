@@ -6,9 +6,29 @@
 //
 
 #import "LastFmResponseParser.h"
+#import "LastFmErrors.h"
 #import "../Core/TopAlbum.h"
 
 @implementation LastFmResponseParser
+
++ (NSError *)apiErrorFromResponse:(NSDictionary *)response {
+    id error = response[@"error"];
+    if (!error) return nil;
+
+    id code = error, message = response[@"message"];
+    if ([error isKindOfClass:[NSDictionary class]]) {
+        code = error[@"code"];
+        message = error[@"#text"];
+    }
+    // An error without a readable code says nothing about the track: retriable
+    NSInteger number = LastFmErrorOperationFailed;
+    if (([code isKindOfClass:[NSNumber class]] || [code isKindOfClass:[NSString class]]) &&
+        [code integerValue] > 0) {
+        number = [code integerValue];
+    }
+    return LastFmMakeError((LastFmErrorCode)number,
+                           [message isKindOfClass:[NSString class]] ? message : @"Unknown error");
+}
 
 + (BOOL)scrobbleResponse:(NSDictionary *)response
                 accepted:(NSInteger *)accepted

@@ -1,0 +1,51 @@
+//
+//  ListenBrainzProtocol.h
+//  foo_jl_scrobble_mac
+//
+//  Pure ListenBrainz requests and replies. Also spoken by Rocksky, Maloja,
+//  Koito and others, which differ in the details noted here.
+//
+
+#pragma once
+
+#import <Foundation/Foundation.h>
+#import "ScrobbleBackend.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, ListenBrainzTokenCheck) {
+    ListenBrainzTokenValid,
+    ListenBrainzTokenInvalid,
+    ListenBrainzTokenUnknown,  // The reply didn't say (listenbrainz.org may answer with a web page)
+};
+
+@interface ListenBrainzProtocol : NSObject
+
+/// "single" for one track, "import" for more
++ (NSDictionary *)submissionForTracks:(NSArray<ScrobbleTrack *> *)tracks
+                        clientVersion:(NSString *)version;
++ (NSDictionary *)nowPlayingForTrack:(ScrobbleTrack *)track
+                       clientVersion:(NSString *)version;
+
+/// What a reply to submit-listens means. A 2xx status alone is not success:
+/// a proxy or bot check can answer 200 with a web page.
++ (ScrobbleSubmitResult *)resultForStatus:(NSInteger)status
+                                     body:(nullable NSData *)body
+                                  headers:(nullable NSDictionary *)headers
+                               trackCount:(NSUInteger)count;
+
++ (ListenBrainzTokenCheck)tokenCheckForStatus:(NSInteger)status
+                                         body:(nullable NSData *)body
+                                     username:(NSString *_Nullable *_Nullable)username;
+
+@end
+
+/// Tidy a server address typed by the user: scheme required, http or https,
+/// no trailing slash. `suffix` ("/apis/listenbrainz") is appended unless
+/// already there; a trailing "/1" is removed. Nil when it isn't an address.
+NSString *_Nullable ScrobbleNormalizedServer(NSString *input, NSString *_Nullable suffix);
+
+/// Whether sending a token to this address would cross the internet unencrypted
+BOOL ScrobbleServerIsInsecure(NSString *server);
+
+NS_ASSUME_NONNULL_END

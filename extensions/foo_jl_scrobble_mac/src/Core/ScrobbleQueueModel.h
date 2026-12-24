@@ -32,7 +32,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)markSubmitted:(NSArray<ScrobbleTrack *> *)tracks now:(NSTimeInterval)now;
 
 /// Submission failed but is retriable: remove from in-flight and put
-/// back at the FRONT of pending so order is preserved
+/// back at the FRONT of pending so order is preserved. Tracks no longer
+/// in-flight (the queue was discarded meanwhile) stay gone.
 - (void)requeueTracks:(NSArray<ScrobbleTrack *> *)tracks;
 
 /// Remove pending tracks by submission id (user deleted them in the UI)
@@ -41,6 +42,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Same artist+title with a timestamp within 60s of a recently-scrobbled
 /// or pending track counts as a duplicate
 - (BOOL)isDuplicateTrack:(ScrobbleTrack *)track now:(NSTimeInterval)now;
+
+/// Forget pending and in-flight tracks
+- (void)discardAll;
 
 /// Replace the pending queue wholesale (loading persisted state)
 - (void)replacePendingTracks:(NSArray<ScrobbleTrack *> *)tracks;

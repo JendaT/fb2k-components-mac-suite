@@ -35,14 +35,15 @@
     static LastFmClient* instance = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        instance = [[LastFmClient alloc] init];
+        instance = [[LastFmClient alloc] initWithEndpoint:[LastFmEndpoint lastFm]];
     });
     return instance;
 }
 
-- (instancetype)init {
+- (instancetype)initWithEndpoint:(LastFmEndpoint*)endpoint {
     self = [super init];
     if (self) {
+        _endpoint = endpoint;
         NSURLSessionConfiguration* config = [NSURLSessionConfiguration defaultSessionConfiguration];
         config.timeoutIntervalForRequest = LastFm::kRequestTimeout;
         config.timeoutIntervalForResource = LastFm::kRequestTimeout * 2;
@@ -61,16 +62,16 @@
 
     // Add common parameters
     NSMutableDictionary* params = [baseParams mutableCopy];
-    params[@"api_key"] = @(LastFm::kApiKey);
+    params[@"api_key"] = _endpoint.apiKey;
     params[@"format"] = @"json";
 
     // Add signature
     NSString* signature = [LastFmRequestBuilder signatureForParameters:params
-                                                                secret:@(LastFm::kApiSecret)];
+                                                                secret:_endpoint.apiSecret];
     params[@"api_sig"] = signature;
 
     // Build POST request
-    NSURL* url = [NSURL URLWithString:@(LastFm::kBaseUrl)];
+    NSURL* url = [NSURL URLWithString:_endpoint.apiURL];
     NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
     request.HTTPMethod = @"POST";
     request.HTTPBody = [[LastFmRequestBuilder postBodyFromParameters:params]
@@ -103,10 +104,8 @@
         }
 
         // Check for API error
-        if (json[@"error"]) {
-            NSInteger errorCode = [json[@"error"] integerValue];
-            NSString* message = json[@"message"] ?: @"Unknown error";
-            NSError* apiError = LastFmMakeError((LastFmErrorCode)errorCode, message);
+        NSError* apiError = [LastFmResponseParser apiErrorFromResponse:json];
+        if (apiError) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 completion(nil, apiError);
             });
@@ -135,10 +134,10 @@
                        completion:(void(^)(NSDictionary* _Nullable response, NSError* _Nullable error))completion {
     // Build URL with query parameters (no signing needed for public API methods)
     NSMutableDictionary* params = [baseParams mutableCopy];
-    params[@"api_key"] = @(LastFm::kApiKey);
+    params[@"api_key"] = _endpoint.apiKey;
     params[@"format"] = @"json";
 
-    NSURLComponents* components = [NSURLComponents componentsWithString:@(LastFm::kBaseUrl)];
+    NSURLComponents* components = [NSURLComponents componentsWithString:_endpoint.apiURL];
     NSMutableArray* queryItems = [NSMutableArray array];
     for (NSString* key in params) {
         [queryItems addObject:[NSURLQueryItem queryItemWithName:key value:params[key]]];
@@ -171,10 +170,8 @@
             return;
         }
 
-        if (json[@"error"]) {
-            NSInteger errorCode = [json[@"error"] integerValue];
-            NSString* message = json[@"message"] ?: @"Unknown error";
-            NSError* apiError = LastFmMakeError((LastFmErrorCode)errorCode, message);
+        NSError* apiError = [LastFmResponseParser apiErrorFromResponse:json];
+        if (apiError) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 completion(nil, apiError);
             });
@@ -232,9 +229,9 @@
 }
 
 - (NSURL*)authorizationURLWithToken:(NSString*)token {
-    NSString* urlString = [NSString stringWithFormat:@"%s?api_key=%s&token=%@",
-                           LastFm::kAuthUrl,
-                           LastFm::kApiKey,
+    NSString* urlString = [NSString stringWithFormat:@"%@?api_key=%@&token=%@",
+                           _endpoint.authURL,
+                           _endpoint.apiKey,
                            [LastFmRequestBuilder urlEncode:token]];
     return [NSURL URLWithString:urlString];
 }

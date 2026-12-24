@@ -18,8 +18,9 @@ extern NSNotificationName const ScrobbleCacheDidChangeNotification;
 
 @interface ScrobbleCache : NSObject
 
-/// Shared cache instance
-+ (instancetype)shared;
+/// Queue saved in `fileURL`. Each service has its own.
+- (instancetype)initWithFileURL:(NSURL*)fileURL NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
 
 #pragma mark - Queue Operations
 
@@ -47,6 +48,9 @@ extern NSNotificationName const ScrobbleCacheDidChangeNotification;
 
 /// Remove specific tracks from the pending queue by submissionId
 - (void)removeTracksWithSubmissionIds:(NSSet<NSString*>*)submissionIds;
+
+/// Forget pending and in-flight tracks
+- (void)discardAll;
 
 #pragma mark - Persistence
 

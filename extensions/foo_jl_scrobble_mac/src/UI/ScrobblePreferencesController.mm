@@ -9,22 +9,36 @@
 #import "../Core/ScrobbleConfig.h"
 #import "../Core/ScrobbleNotifications.h"
 #import "../Core/ScrobbleTrack.h"
-#import "../LastFm/LastFmAuth.h"
-#import "../Services/ScrobbleService.h"
+#import "../Services/ScrobbleAccount.h"
 #import "../Services/ScrobbleCache.h"
+#import "../Services/ScrobbleService.h"
+#import "ScrobbleConnectPrompt.h"
 #import "ScrobbleColorUtils.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
 
 @class ScrobbleTrack;
 
+/// One line of the services list
+@interface ScrobbleServiceRow : NSObject
+@property (nonatomic, strong) ScrobbleAccount *account;
+@property (nonatomic, strong) NSButton *checkbox;
+@property (nonatomic, strong) NSTextField *status;
+@property (nonatomic, strong) NSButton *button;
+@end
+@implementation ScrobbleServiceRow
+@end
+
+/// One line of the queue table
+@interface ScrobbleQueueRow : NSObject
+@property (nonatomic, strong) ScrobbleAccount *account;
+@property (nonatomic, strong) ScrobbleTrack *track;
+@end
+@implementation ScrobbleQueueRow
+@end
+
 @interface ScrobblePreferencesController () <NSTableViewDataSource, NSTableViewDelegate>
-// Authentication UI
-@property (nonatomic, strong) NSImageView *profileImageView;
-@property (nonatomic, strong) NSTextField *authStatusLabel;
-@property (nonatomic, strong) NSTextField *usernameLabel;
-@property (nonatomic, strong) NSButton *authButton;
-@property (nonatomic, strong) NSProgressIndicator *authSpinner;
+@property (nonatomic, copy) NSArray<ScrobbleServiceRow *> *serviceRows;
 
 // Settings checkboxes
 @property (nonatomic, strong) NSButton *enableScrobblingCheckbox;
@@ -39,15 +53,11 @@
 @property (nonatomic, strong) NSButton *glassBackgroundCheckbox;
 @property (nonatomic, strong) NSColorWell *backgroundColorWell;
 
-// Status labels
-@property (nonatomic, strong) NSTextField *queueStatusLabel;
-@property (nonatomic, strong) NSTextField *sessionStatsLabel;
-
 // Cache table
 @property (nonatomic, strong) NSTableView *cacheTableView;
 @property (nonatomic, strong) NSScrollView *cacheScrollView;
 @property (nonatomic, strong) NSButton *deleteButton;
-@property (nonatomic, strong) NSArray<ScrobbleTrack*> *cachedTracks;
+@property (nonatomic, strong) NSArray<ScrobbleQueueRow *> *queueRows;
 @property (nonatomic, strong) NSDateFormatter *dateFormatter;
 @end
 
@@ -56,18 +66,13 @@
 - (instancetype)init {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        // Observe auth state changes
-        [[NSNotificationCenter defaultCenter] addObserver:self
-                                                 selector:@selector(authStateChanged:)
-                                                     name:LastFmAuthStateDidChangeNotification
-                                                   object:nil];
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(cacheChanged:)
                                                      name:ScrobbleCacheDidChangeNotification
                                                    object:nil];
         [[NSNotificationCenter defaultCenter] addObserver:self
-                                                 selector:@selector(serviceStateChanged:)
-                                                     name:ScrobbleServiceStateDidChangeNotification
+                                                 selector:@selector(accountChanged:)
+                                                     name:ScrobbleAccountDidChangeNotification
                                                    object:nil];
     }
     return self;
@@ -109,74 +114,29 @@
     };
 
     // ===== Title (non-bold, matches foobar2000 style) =====
-    NSTextField *title = JLCreatePreferencesTitle(@"Last.fm Scrobbler");
+    NSTextField *title = JLCreatePreferencesTitle(@"Scrobbler");
     addRow(title, 30);
     JLAddPreferencesInfoButton(container, title, self, @selector(showComponentInfo:));
 
-    // ===== Account Section =====
-    NSTextField *accountLabel = [NSTextField labelWithString:@"Account"];
-    accountLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
-    accountLabel.textColor = [NSColor secondaryLabelColor];
-    addRow(accountLabel, rowHeight);
+    // ===== Services =====
+    NSTextField *servicesLabel = [NSTextField labelWithString:@"Services"];
+    servicesLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
+    servicesLabel.textColor = [NSColor secondaryLabelColor];
+    addRow(servicesLabel, rowHeight);
 
-    // Profile image and auth status row
-    NSStackView *profileRow = [[NSStackView alloc] init];
-    profileRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    profileRow.spacing = 12;
-    profileRow.alignment = NSLayoutAttributeCenterY;
+    NSMutableArray<ScrobbleServiceRow *> *rows = [NSMutableArray array];
+    for (ScrobbleAccount *account in [ScrobbleService shared].accounts) {
+        ScrobbleServiceRow *row = [self createRowForAccount:account];
+        [rows addObject:row];
 
-    // Profile image (rounded, 48x48)
-    self.profileImageView = [[NSImageView alloc] init];
-    self.profileImageView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.profileImageView.imageScaling = NSImageScaleProportionallyUpOrDown;
-    self.profileImageView.wantsLayer = YES;
-    self.profileImageView.layer.cornerRadius = 24;
-    self.profileImageView.layer.masksToBounds = YES;
-    self.profileImageView.layer.borderWidth = 1;
-    self.profileImageView.layer.borderColor = [[NSColor separatorColor] CGColor];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.profileImageView.widthAnchor constraintEqualToConstant:48],
-        [self.profileImageView.heightAnchor constraintEqualToConstant:48]
-    ]];
-    // Default placeholder icon
-    if (@available(macOS 11.0, *)) {
-        self.profileImageView.image = [NSImage imageWithSystemSymbolName:@"person.circle.fill"
-                                                accessibilityDescription:@"Profile"];
-        self.profileImageView.contentTintColor = [NSColor tertiaryLabelColor];
+        NSStackView *line = [NSStackView stackViewWithViews:@[row.checkbox, row.button, row.status]];
+        line.spacing = 8;
+        [row.checkbox.widthAnchor constraintEqualToConstant:170].active = YES;
+        [row.button.widthAnchor constraintEqualToConstant:96].active = YES;
+        addIndentedRow(line, 26);
     }
-    [profileRow addArrangedSubview:self.profileImageView];
-
-    // Vertical stack for username and status
-    NSStackView *infoStack = [[NSStackView alloc] init];
-    infoStack.orientation = NSUserInterfaceLayoutOrientationVertical;
-    infoStack.spacing = 2;
-    infoStack.alignment = NSLayoutAttributeLeading;
-
-    self.usernameLabel = [NSTextField labelWithString:@""];
-    self.usernameLabel.font = [NSFont boldSystemFontOfSize:13];
-    self.usernameLabel.textColor = [NSColor labelColor];
-    [infoStack addArrangedSubview:self.usernameLabel];
-
-    self.authStatusLabel = [NSTextField labelWithString:@"Not signed in"];
-    self.authStatusLabel.font = [NSFont systemFontOfSize:11];
-    self.authStatusLabel.textColor = [NSColor secondaryLabelColor];
-    [infoStack addArrangedSubview:self.authStatusLabel];
-
-    [profileRow addArrangedSubview:infoStack];
-
-    self.authSpinner = [[NSProgressIndicator alloc] init];
-    self.authSpinner.style = NSProgressIndicatorStyleSpinning;
-    self.authSpinner.controlSize = NSControlSizeSmall;
-    [self.authSpinner setHidden:YES];
-    [profileRow addArrangedSubview:self.authSpinner];
-
-    addIndentedRow(profileRow, 56);
-
-    // Auth button
-    self.authButton = [NSButton buttonWithTitle:@"Sign In with Last.fm"
-                                         target:self
-                                         action:@selector(authButtonClicked:)];
-    addIndentedRow(self.authButton, 32 + sectionGap);
+    self.serviceRows = rows;
+    currentY += sectionGap;
 
     // ===== Scrobbling Options =====
     NSTextField *optionsLabel = [NSTextField labelWithString:@"Scrobbling Options"];
@@ -296,22 +256,6 @@
 
     addIndentedRow(bgColorRow, rowHeight + sectionGap);
 
-    // ===== Status Section =====
-    NSTextField *statusLabel = [NSTextField labelWithString:@"Status"];
-    statusLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
-    statusLabel.textColor = [NSColor secondaryLabelColor];
-    addRow(statusLabel, rowHeight);
-
-    self.queueStatusLabel = [NSTextField labelWithString:@"Queue: 0 pending"];
-    self.queueStatusLabel.font = [NSFont systemFontOfSize:11];
-    self.queueStatusLabel.textColor = [NSColor secondaryLabelColor];
-    addIndentedRow(self.queueStatusLabel, rowHeight);
-
-    self.sessionStatsLabel = [NSTextField labelWithString:@"Session: 0 scrobbled"];
-    self.sessionStatsLabel.font = [NSFont systemFontOfSize:11];
-    self.sessionStatsLabel.textColor = [NSColor secondaryLabelColor];
-    addIndentedRow(self.sessionStatsLabel, rowHeight + sectionGap);
-
     // ===== Scrobble Queue Section =====
     NSTextField *queueLabel = [NSTextField labelWithString:@"Scrobble Queue"];
     queueLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
@@ -333,6 +277,12 @@
     self.cacheTableView.headerView.frame = NSMakeRect(0, 0, 0, 20);
     self.cacheTableView.style = NSTableViewStylePlain;
     self.cacheTableView.font = [NSFont systemFontOfSize:11];
+
+    NSTableColumn *serviceCol = [[NSTableColumn alloc] initWithIdentifier:@"service"];
+    serviceCol.title = @"Service";
+    serviceCol.width = 80;
+    serviceCol.minWidth = 50;
+    [self.cacheTableView addTableColumn:serviceCol];
 
     NSTableColumn *artistCol = [[NSTableColumn alloc] initWithIdentifier:@"artist"];
     artistCol.title = @"Artist";
@@ -394,8 +344,7 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self loadSettings];
-    [self updateAuthUI];
-    [self updateStatusLabels];
+    [self updateServiceRows];
     [self reloadCacheTable];
 }
 
@@ -554,139 +503,102 @@
     return ScrobbleARGBFromColor(color);
 }
 
-#pragma mark - Authentication
+#pragma mark - Services
 
-- (void)updateAuthUI {
-    LastFmAuth *auth = [LastFmAuth shared];
-    LastFmAuthState state = auth.state;
+- (ScrobbleServiceRow *)createRowForAccount:(ScrobbleAccount *)account {
+    ScrobbleServiceRow *row = [[ScrobbleServiceRow alloc] init];
+    row.account = account;
+    NSInteger tag = (NSInteger)[[ScrobbleService shared].accounts indexOfObject:account];
 
-    // Update profile image
-    if (auth.profileImage) {
-        self.profileImageView.image = auth.profileImage;
-        self.profileImageView.contentTintColor = nil;  // Use actual image colors
+    row.checkbox = [NSButton checkboxWithTitle:account.name target:self action:@selector(serviceToggled:)];
+    row.checkbox.tag = tag;
+
+    row.button = [NSButton buttonWithTitle:@"Connect..." target:self action:@selector(serviceButtonClicked:)];
+    row.button.controlSize = NSControlSizeSmall;
+    row.button.font = [NSFont systemFontOfSize:11];
+    row.button.tag = tag;
+
+    row.status = [NSTextField labelWithString:@""];
+    row.status.font = [NSFont systemFontOfSize:11];
+    row.status.textColor = [NSColor secondaryLabelColor];
+    row.status.lineBreakMode = NSLineBreakByTruncatingTail;
+    [row.status setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                         forOrientation:NSLayoutConstraintOrientationHorizontal];
+    return row;
+}
+
+- (void)updateServiceRows {
+    for (ScrobbleServiceRow *row in self.serviceRows) {
+        ScrobbleAccount *account = row.account;
+        BOOL connected = account.isConnected || account.needsSignIn;
+        row.checkbox.state = connected && account.enabled ? NSControlStateValueOn : NSControlStateValueOff;
+        row.checkbox.enabled = connected;
+        row.status.stringValue = account.statusText;
+        row.status.toolTip = account.statusText;
+        row.button.title = account.isSigningIn ? @"Cancel"
+                         : account.needsSignIn ? @"Reconnect..."
+                         : account.isConnected ? @"Disconnect" : @"Connect...";
+    }
+}
+
+- (void)serviceToggled:(NSButton *)sender {
+    self.serviceRows[sender.tag].account.enabled = sender.state == NSControlStateValueOn;
+}
+
+- (void)serviceButtonClicked:(NSButton *)sender {
+    ScrobbleAccount *account = self.serviceRows[sender.tag].account;
+    if (account.isSigningIn) {
+        [account cancelSignIn];
+    } else if (account.isConnected) {
+        [self disconnect:account];
     } else {
-        // Show placeholder
-        if (@available(macOS 11.0, *)) {
-            self.profileImageView.image = [NSImage imageWithSystemSymbolName:@"person.circle.fill"
-                                                    accessibilityDescription:@"Profile"];
-            self.profileImageView.contentTintColor = [NSColor tertiaryLabelColor];
-        }
-    }
-
-    switch (state) {
-        case LastFmAuthStateNotAuthenticated:
-            self.usernameLabel.stringValue = @"Not signed in";
-            self.authStatusLabel.stringValue = @"Sign in to scrobble";
-            [self.authButton setTitle:@"Sign In with Last.fm"];
-            self.authButton.enabled = YES;
-            [self.authSpinner setHidden:YES];
-            [self.authSpinner stopAnimation:nil];
-            break;
-
-        case LastFmAuthStateRequestingToken:
-        case LastFmAuthStateExchangingToken:
-            self.usernameLabel.stringValue = @"Connecting...";
-            self.authStatusLabel.stringValue = @"";
-            self.authButton.enabled = NO;
-            [self.authSpinner setHidden:NO];
-            [self.authSpinner startAnimation:nil];
-            break;
-
-        case LastFmAuthStateWaitingForApproval:
-            self.usernameLabel.stringValue = @"Waiting...";
-            self.authStatusLabel.stringValue = @"Approve in browser";
-            [self.authButton setTitle:@"Cancel"];
-            self.authButton.enabled = YES;
-            [self.authSpinner setHidden:NO];
-            [self.authSpinner startAnimation:nil];
-            break;
-
-        case LastFmAuthStateAuthenticated:
-            self.usernameLabel.stringValue = auth.username ?: @"";
-            self.authStatusLabel.stringValue = @"Signed in";
-            [self.authButton setTitle:@"Sign Out"];
-            self.authButton.enabled = YES;
-            [self.authSpinner setHidden:YES];
-            [self.authSpinner stopAnimation:nil];
-            break;
-
-        case LastFmAuthStateError:
-            self.usernameLabel.stringValue = @"Error";
-            self.authStatusLabel.stringValue = auth.errorMessage ?: @"Authentication failed";
-            [self.authButton setTitle:@"Try Again"];
-            self.authButton.enabled = YES;
-            [self.authSpinner setHidden:YES];
-            [self.authSpinner stopAnimation:nil];
-            break;
+        [ScrobbleConnectPrompt connect:account];
     }
 }
 
-- (void)authButtonClicked:(id)sender {
-    LastFmAuth *auth = [LastFmAuth shared];
-
-    if (auth.state == LastFmAuthStateAuthenticated) {
-        // Sign out
-        [auth signOut];
-    } else if (auth.state == LastFmAuthStateWaitingForApproval) {
-        // Cancel
-        [auth cancelAuthentication];
-    } else {
-        // Sign in
-        [auth startAuthenticationWithCompletion:^(BOOL success, NSError *error) {
-            if (success) {
-                // Authentication successful
-            } else if (error) {
-                // Show error (already handled by updateAuthUI)
-            }
-        }];
+- (void)disconnect:(ScrobbleAccount *)account {
+    NSUInteger queued = account.queuedCount;
+    if (queued == 0) {
+        [account disconnectDiscardingQueue:NO];
+        return;
     }
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithFormat:@"%lu scrobbles have not been sent to %@ yet.",
+                         (unsigned long)queued, account.name];
+    alert.informativeText = @"Keep them until you connect again, or delete them?";
+    [alert addButtonWithTitle:@"Disconnect and Keep"];
+    [alert addButtonWithTitle:@"Disconnect and Delete"];
+    [alert addButtonWithTitle:@"Cancel"];
+    NSModalResponse response = [alert runModal];
+    if (response == NSAlertThirdButtonReturn) return;
+    [account disconnectDiscardingQueue:response == NSAlertSecondButtonReturn];
 }
 
-- (void)authStateChanged:(NSNotification *)notification {
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [weakSelf updateAuthUI];
-    });
-}
-
-#pragma mark - Status Updates
-
-- (void)updateStatusLabels {
-    NSUInteger pending = [[ScrobbleCache shared] pendingCount];
-    NSUInteger inFlight = [[ScrobbleCache shared] inFlightCount];
-    NSUInteger sessionCount = [[ScrobbleService shared] sessionScrobbleCount];
-
-    if (inFlight > 0) {
-        self.queueStatusLabel.stringValue = [NSString stringWithFormat:@"Queue: %lu pending, %lu submitting",
-                                             (unsigned long)pending, (unsigned long)inFlight];
-    } else {
-        self.queueStatusLabel.stringValue = [NSString stringWithFormat:@"Queue: %lu pending",
-                                             (unsigned long)pending];
-    }
-
-    self.sessionStatsLabel.stringValue = [NSString stringWithFormat:@"Session: %lu scrobbled",
-                                          (unsigned long)sessionCount];
-}
-
-- (void)cacheChanged:(NSNotification *)notification {
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [weakSelf updateStatusLabels];
-        [weakSelf reloadCacheTable];
-    });
-}
-
-- (void)serviceStateChanged:(NSNotification *)notification {
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [weakSelf updateStatusLabels];
-    });
+- (void)accountChanged:(NSNotification *)notification {
+    [self updateServiceRows];
 }
 
 #pragma mark - Cache Table
 
+- (void)cacheChanged:(NSNotification *)notification {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf updateServiceRows];
+        [weakSelf reloadCacheTable];
+    });
+}
+
 - (void)reloadCacheTable {
-    self.cachedTracks = [[ScrobbleCache shared] pendingTracks];
+    NSMutableArray<ScrobbleQueueRow *> *rows = [NSMutableArray array];
+    for (ScrobbleAccount *account in [ScrobbleService shared].accounts) {
+        for (ScrobbleTrack *track in account.submitter.cache.pendingTracks) {
+            ScrobbleQueueRow *row = [[ScrobbleQueueRow alloc] init];
+            row.account = account;
+            row.track = track;
+            [rows addObject:row];
+        }
+    }
+    self.queueRows = rows;
     [self.cacheTableView reloadData];
     [self updateDeleteButton];
 }
@@ -698,10 +610,11 @@
 - (void)deleteSelectedTracks:(id)sender {
     NSIndexSet *selected = self.cacheTableView.selectedRowIndexes;
     if (selected.count == 0) return;
+    NSArray<ScrobbleQueueRow *> *rows = [self.queueRows objectsAtIndexes:selected];
 
     NSString *message;
     if (selected.count == 1) {
-        ScrobbleTrack *track = self.cachedTracks[selected.firstIndex];
+        ScrobbleTrack *track = self.queueRows[selected.firstIndex].track;
         message = [NSString stringWithFormat:@"Delete \"%@\" from the scrobble queue?",
                    track.displayDescription];
     } else {
@@ -711,35 +624,31 @@
 
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = message;
-    alert.informativeText = @"These tracks will not be scrobbled to Last.fm.";
+    alert.informativeText = @"They will not be sent to the service they are queued for.";
     [alert addButtonWithTitle:@"Delete"];
     [alert addButtonWithTitle:@"Cancel"];
     alert.alertStyle = NSAlertStyleWarning;
 
     if ([alert runModal] != NSAlertFirstButtonReturn) return;
 
-    NSMutableSet<NSString*> *idsToRemove = [NSMutableSet set];
-    [selected enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        if (idx < self.cachedTracks.count) {
-            [idsToRemove addObject:self.cachedTracks[idx].submissionId];
-        }
-    }];
-
-    [[ScrobbleCache shared] removeTracksWithSubmissionIds:idsToRemove];
+    // The rows may have been reloaded while the alert was open
+    for (ScrobbleQueueRow *row in rows) {
+        [row.account.submitter.cache removeTracksWithSubmissionIds:[NSSet setWithObject:row.track.submissionId]];
+    }
 }
 
 #pragma mark - NSTableViewDataSource
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-    return (NSInteger)self.cachedTracks.count;
+    return (NSInteger)self.queueRows.count;
 }
 
 #pragma mark - NSTableViewDelegate
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)row {
-    if (row < 0 || row >= (NSInteger)self.cachedTracks.count) return nil;
+    if (row < 0 || row >= (NSInteger)self.queueRows.count) return nil;
 
-    ScrobbleTrack *track = self.cachedTracks[row];
+    ScrobbleTrack *track = self.queueRows[row].track;
     NSString *identifier = tableColumn.identifier;
 
     NSTextField *cell = [tableView makeViewWithIdentifier:identifier owner:self];
@@ -750,7 +659,9 @@
         cell.lineBreakMode = NSLineBreakByTruncatingTail;
     }
 
-    if ([identifier isEqualToString:@"artist"]) {
+    if ([identifier isEqualToString:@"service"]) {
+        cell.stringValue = self.queueRows[row].account.name;
+    } else if ([identifier isEqualToString:@"artist"]) {
         cell.stringValue = track.artist ?: @"";
     } else if ([identifier isEqualToString:@"title"]) {
         cell.stringValue = track.title ?: @"";

@@ -15,9 +15,7 @@ extern NSNotificationName const LastFmAuthDidSignInNotification;
 extern NSNotificationName const LastFmAuthDidSignOutNotification;
 
 // Scrobbling
-extern NSNotificationName const ScrobbleServiceStateDidChangeNotification;
 extern NSNotificationName const ScrobbleServiceDidScrobbleNotification;
-extern NSNotificationName const ScrobbleServiceDidFailNotification;
 extern NSNotificationName const ScrobbleServiceNowPlayingDidChangeNotification;
 
 // Cache

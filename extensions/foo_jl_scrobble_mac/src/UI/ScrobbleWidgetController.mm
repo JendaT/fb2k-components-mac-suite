@@ -15,6 +15,7 @@
 #import "../Core/ScrobbleTrack.h"
 #import "../LastFm/LastFmClient.h"
 #import "../LastFm/LastFmAuth.h"
+#import "../Services/ScrobbleAccount.h"
 #import "../Services/ScrobbleService.h"
 #import "../Core/StreakValidity.h"
 #import "../Core/WidgetSlideshow.h"
@@ -234,12 +235,12 @@
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(authStateDidChange:)
                                                  name:LastFmAuthStateDidChangeNotification
-                                               object:nil];
+                                               object:[LastFmAuth shared]];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(scrobbleServiceDidUpdate:)
-                                                 name:ScrobbleServiceStateDidChangeNotification
-                                               object:nil];
+                                                 name:ScrobbleAccountDidChangeNotification
+                                               object:[ScrobbleService shared].lastFmAccount];
 
     // Scrobble event: streak update, count increment, queue status
     [[NSNotificationCenter defaultCenter] addObserver:self

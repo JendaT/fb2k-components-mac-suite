@@ -15,7 +15,7 @@
 @property (nonatomic, strong) dispatch_queue_t syncQueue;
 // Serial, so an older snapshot can never be written over a newer one
 @property (nonatomic, strong) dispatch_queue_t writeQueue;
-@property (nonatomic, copy) NSString* cachedFilePath;
+@property (nonatomic, copy) NSString* filePath;
 @property (nonatomic, strong, nullable) NSTimer* saveDebouncTimer;
 @end
 
@@ -41,20 +41,12 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     }
 }
 
-#pragma mark - Singleton
+#pragma mark - Lifecycle
 
-+ (instancetype)shared {
-    static ScrobbleCache* instance = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        instance = [[ScrobbleCache alloc] init];
-    });
-    return instance;
-}
-
-- (instancetype)init {
+- (instancetype)initWithFileURL:(NSURL*)fileURL {
     self = [super init];
     if (self) {
+        _filePath = [fileURL.path copy];
         _queueModel = [[ScrobbleQueueModel alloc] init];
         _syncQueue = dispatch_queue_create("com.foobar2000.foo_scrobble.cache", DISPATCH_QUEUE_SERIAL);
         _writeQueue = dispatch_queue_create("com.foobar2000.foo_scrobble.cache.write", DISPATCH_QUEUE_SERIAL);
@@ -142,6 +134,15 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     [self debouncedSave];
 }
 
+- (void)discardAll {
+    dispatch_sync(_syncQueue, ^{
+        [self.queueModel discardAll];
+    });
+
+    [self notifyChange];
+    [self debouncedSave];
+}
+
 #pragma mark - Duplicate Detection
 
 - (BOOL)isDuplicateTrack:(ScrobbleTrack*)track {
@@ -159,25 +160,9 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
 
 #pragma mark - Persistence
 
-- (NSString*)cacheFilePath {
-    if (_cachedFilePath) return _cachedFilePath;
-
-    NSArray* paths = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES);
-    NSString* libraryDir = paths.firstObject;
-    NSString* fb2kDir = [libraryDir stringByAppendingPathComponent:@"foobar2000-v2"];
-
-    [[NSFileManager defaultManager] createDirectoryAtPath:fb2kDir
-                              withIntermediateDirectories:YES
-                                               attributes:nil
-                                                    error:nil];
-
-    _cachedFilePath = [fb2kDir stringByAppendingPathComponent:@"scrobble_cache.plist"];
-    return _cachedFilePath;
-}
-
 - (void)loadFromDisk {
     dispatch_sync(_syncQueue, ^{
-        NSString* path = [self cacheFilePath];
+        NSString* path = self.filePath;
 
         if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
             return;
@@ -221,7 +206,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     // from inside the snapshot block, so writes run in snapshot order.
     dispatch_async(_syncQueue, ^{
         NSArray* toSave = self.queueModel.tracksToPersist;
-        NSString* path = [self cacheFilePath];
+        NSString* path = self.filePath;
 
         dispatch_async(self.writeQueue, ^{
             WritePendingTracks(toSave, path);
@@ -234,7 +219,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     __block NSString* path = nil;
     dispatch_sync(_syncQueue, ^{
         toSave = self.queueModel.tracksToPersist;
-        path = [self cacheFilePath];
+        path = self.filePath;
     });
 
     // Behind any write already queued, which holds an older snapshot

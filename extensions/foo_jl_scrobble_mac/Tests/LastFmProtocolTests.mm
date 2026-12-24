@@ -155,6 +155,20 @@ int main(void) {
         CHECK(accepted == 0 && ignored == 0, "malformed shape yields zeros");
     }
 
+    // --- API errors: Last.fm's number, GNU FM's object ---
+    {
+        g_context = "apiError";
+        CHECK([LastFmResponseParser apiErrorFromResponse:@{@"token": @"x"}] == nil, "no error");
+        NSError *e = [LastFmResponseParser apiErrorFromResponse:@{@"error": @9, @"message": @"Invalid session"}];
+        CHECK(e.code == 9 && [e.domain isEqual:LastFmErrorDomain], "number");
+        CHECK_EQSTR(e.localizedDescription, @"Invalid session", "message");
+        e = [LastFmResponseParser apiErrorFromResponse:@{@"error": @{@"code": @"16", @"#text": @"Try again"}}];
+        CHECK(e.code == 16, "GNU FM object");
+        CHECK_EQSTR(e.localizedDescription, @"Try again", "GNU FM text");
+        e = [LastFmResponseParser apiErrorFromResponse:@{@"error": @[]}];
+        CHECK(ScrobbleActionForError(e) == ScrobbleErrorActionRetry, "unreadable error is retried");
+    }
+
     // --- Token / now-playing confirmation ---
     {
         g_context = "token-nowplaying";

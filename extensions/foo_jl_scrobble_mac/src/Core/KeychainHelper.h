@@ -2,28 +2,16 @@
 //  KeychainHelper.h
 //  foo_scrobble_mac
 //
-//  Secure storage for Last.fm session key using macOS Keychain
+//  Secure storage for session keys and tokens in the macOS Keychain
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface KeychainHelper : NSObject
-
-/// Store session key securely in Keychain
-+ (BOOL)setSessionKey:(NSString *)sessionKey forUsername:(NSString *)username;
-
-/// Retrieve session key from Keychain
-+ (nullable NSString *)sessionKeyForUsername:(NSString *)username;
-
-/// Get the stored username (if any)
-+ (nullable NSString *)storedUsername;
-
-/// Delete all stored credentials
-+ (BOOL)deleteCredentials;
-
-#pragma mark - Generic Password API
 
 /// Save a password for an account
 + (BOOL)savePassword:(NSString *)password forAccount:(NSString *)account;
@@ -35,3 +23,5 @@
 + (BOOL)deletePassword:(NSString *)account;
 
 @end
+
+NS_ASSUME_NONNULL_END
