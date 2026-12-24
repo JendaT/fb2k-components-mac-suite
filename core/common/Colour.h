@@ -8,8 +8,12 @@ struct Colour { Rgba value; ColourSpace space = ColourSpace::Srgb; bool operator
 Rgba toSrgb(const Colour& c); Rgba toDisplayP3(const Colour& c);   // unclamped: a P3 colour can lie outside 0..1 in sRGB
 Rgba clamped(Rgba c);                                              // NaN is 0
 struct Argb { std::uint32_t value = 0; Rgba rgba() const; static Argb from(Rgba c); };   // stored settings; from() clamps and rounds
-Colour themeColour(Argb c);                                        // every stored theme colour is Display P3 (shared/ThemeColor.h)
-struct Hsb { double h = 0, s = 0, b = 0; };                        // all 0..1; fromHsb clamps the rest
+// For colours stored through shared/ThemeColor.h, which are Display P3. Scrobble's ARGB is sRGB: {c.rgba(), ColourSpace::Srgb}.
+// Intake's tints and SimPlaylist's decoration colours are sRGB too, but 0xRRGGBBAA.
+Colour themeColour(Argb c);
+// 0..1 for a colour within 0..1; outside it s and b can pass 1, and fromHsb clamps.
+// Pass a P3 colour's own numbers, not toSrgb of them: getHue: does the same.
+struct Hsb { double h = 0, s = 0, b = 0; };
 Hsb toHsb(Rgba c); Rgba fromHsb(Hsb c, double alpha = 1);
 Rgba mix(Rgba a, Rgba b, double t);                                // of the stored numbers, alpha too
 double luminance(Rgba c); double contrast(Rgba a, Rgba b);         // WCAG 2.x, alpha ignored

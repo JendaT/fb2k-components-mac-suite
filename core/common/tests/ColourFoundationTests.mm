@@ -54,6 +54,14 @@ TEST(storedColoursAsAppKit) {
     }
 }
 
+// Scrobble reads its stored ARGB with colorWithRed:, which is sRGB; as a theme colour it would come out too strong.
+TEST(scrobbleColoursAsAppKit) {
+    const Argb orange{0xFFFF3300};
+    NSColor* theirs = [[NSColor colorWithRed:1 green:0.2 blue:0 alpha:1] colorUsingColorSpace:NSColorSpace.displayP3ColorSpace];
+    CHECK(difference(toDisplayP3({orange.rgba(), ColourSpace::Srgb}), theirs) < 0.002);
+    CHECK(difference(themeColour(orange).value, theirs) > 0.1);
+}
+
 TEST(hueAsAppKit) {
     Random random;
     double there = 0, back = 0;
@@ -72,4 +80,14 @@ TEST(hueAsAppKit) {
     std::printf("largest difference from AppKit: to HSB %.2g, from HSB %.2g\n", there, back);
     CHECK(there < 1e-12);
     CHECK(back < 1e-12);
+}
+
+// getHue: on a P3 colour reads the P3 numbers.
+TEST(hueOfThemeColourAsAppKit) {
+    const Colour c = themeColour({0xFFFF3300});
+    CGFloat h, s, b, a;
+    [colourIn(NSColorSpace.displayP3ColorSpace, c.value) getHue:&h saturation:&s brightness:&b alpha:&a];
+    const Hsb own = toHsb(c.value);
+    CHECK(std::max({std::fabs(own.h - h), std::fabs(own.s - s), std::fabs(own.b - b)}) < 1e-6);
+    CHECK(std::fabs(toHsb(toSrgb(c)).h - h) > 0.01);
 }

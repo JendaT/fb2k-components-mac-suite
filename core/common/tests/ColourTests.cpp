@@ -58,6 +58,13 @@ TEST(hueSaturationBrightness) {
     is({0.75, 0.5, 0.25, 1}, 1 / 12.0, 2 / 3.0, 0.75);
     checkRgba(fromHsb({1, 1, 1}), {1, 0, 0, 1}, 1e-6);             // hue 1 is red again
     checkRgba(fromHsb({0, 2, 3}), {1, 0, 0, 1}, 1e-6);
+
+    // Outside 0..1 the way back clamps, so a P3 colour goes there and back in its own numbers
+    const Colour red{{1, 0, 0, 1}, ColourSpace::DisplayP3};
+    const Hsb outside = toHsb(toSrgb(red));
+    CHECK(outside.s > 1.1 && outside.b > 1.05);
+    CHECK(clamped(fromHsb(outside)) == fromHsb(outside));
+    CHECK(fromHsb(toHsb(red.value)) == red.value);
 }
 
 TEST(mixing) {
@@ -89,6 +96,16 @@ TEST(readableText) {
     CHECK_NEAR(contrast(white, pale), 4.5, 0.01);
     CHECK(pale.b > pale.r);
     CHECK_EQ(pale.a, 0.5);
+
+    // On this grey both sides reach 4.5, so wanted decides; its alpha is kept both ways
+    const Rgba middle{0.46, 0.46, 0.46, 1};
+    CHECK(contrast(middle, white) >= 4.5 && contrast(middle, black) >= 4.5);
+    const Rgba darker = readableOn(middle, {0.40, 0.40, 0.40, 0.5}, 4.5);
+    const Rgba lighter = readableOn(middle, {0.52, 0.52, 0.52, 0.5}, 4.5);
+    CHECK(luminance(darker) < luminance(middle) && contrast(middle, darker) >= 4.5);
+    CHECK(luminance(lighter) > luminance(middle) && contrast(middle, lighter) >= 4.5);
+    CHECK_EQ(darker.a, 0.5);
+    CHECK_EQ(lighter.a, 0.5);
 
     // On a mid grey, darker text can't reach 7:1, so it goes through to the other side
     const Rgba grey{0.35, 0.35, 0.35, 1};
