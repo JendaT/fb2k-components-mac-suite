@@ -6,7 +6,7 @@
 #include "cloud_streamer/TrackInfo.h"
 #include "CoreNamespace.h"
 
-namespace cloud_streamer {
+namespace cloud_streamer JL_HIDDEN {
 
 // Thread-safe persistent cache for track metadata
 // Stores to JSON file in Application Support directory

@@ -8,7 +8,7 @@
 #include "CoreNamespace.h"
 #include "cloud_streamer/URLUtils.h"
 
-namespace cloud_streamer {
+namespace cloud_streamer JL_HIDDEN {
 
 // Cached stream URL entry
 struct StreamCacheEntry {

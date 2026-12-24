@@ -18,7 +18,7 @@
 #include <functional>
 #include <mutex>
 
-namespace cloud_streamer {
+namespace cloud_streamer JL_HIDDEN {
 
 // Result of yt-dlp execution
 struct YtDlpResult {

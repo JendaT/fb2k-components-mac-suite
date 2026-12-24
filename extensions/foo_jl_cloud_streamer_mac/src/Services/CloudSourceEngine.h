@@ -21,7 +21,7 @@
 
 @class CloudTrack;
 
-namespace cloud_streamer {
+namespace cloud_streamer JL_HIDDEN {
 
 struct CloudSourceHooks {
     // Starts a search; the completion comes on main, later, at most once. nil: it can't start.
