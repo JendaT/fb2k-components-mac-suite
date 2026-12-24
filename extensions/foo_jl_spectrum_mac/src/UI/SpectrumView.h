@@ -54,6 +54,10 @@ NS_ASSUME_NONNULL_BEGIN
 // one bar per kAutoBarPitch points.
 - (NSInteger)autoBarCount;
 
+// The hover readout's held level is still above the live one. The view needs
+// frames (new levels or not) until this turns NO.
+- (BOOL)isReadoutSettling;
+
 // Sample rate of the audio shown. The analyzer stops at half of it, and so do
 // the frequency grid, labels and readout.
 - (void)setSampleRate:(double)rate;

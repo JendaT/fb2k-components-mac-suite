@@ -65,7 +65,7 @@ In **RMS average** an **Averaging time** slider (0-500 ms, in 5 ms steps) takes 
 
 ### Spectral Slope
 
-**Slope** tilts the displayed spectrum around 1 kHz by 0 to 6 dB per octave, so high frequencies read higher and bass lower. Music usually falls off towards the highs; a slope flattens the display so detail there is easier to see. The dB scale then shows sloped levels, not true ones.
+**Slope** tilts the displayed spectrum around 1 kHz by 0 to 6 dB per octave, so high frequencies read higher and bass lower. Music usually falls off towards the highs; a slope flattens the display so detail there is easier to see. The dB scale then shows sloped levels, not true ones; the hover readout leaves the slope out and shows the true level.
 
 ### Level Range
 
@@ -124,7 +124,7 @@ Optional translucent behind-window blur instead of a solid background color (sam
 
 ### Frequency Readout
 
-Hover over the plot to read the spectrum under the mouse: a dashed crosshair through the live curve, a dot on it, and a box with the frequency, the nearest note with its offset in cents, and the level in dB. In Bars mode it reads the bar under the mouse at its centre frequency. In Curve mode the frequency is also marked on the axis.
+Hover over the plot to read the spectrum under the mouse: a dashed crosshair through the live curve, a dot on it, and a box with the frequency, the nearest note with its offset in cents, and the level in dB. The box stays by the mouse, and its level holds for half a second before it falls at 12 dB/s, so it can be read while the music moves; the dot and crosshair follow the live curve. The level is the true one, without the slope. In Bars mode it reads the bar under the mouse at its centre frequency. In Curve mode the frequency is also marked on the axis.
 
 ### Light and Dark
 

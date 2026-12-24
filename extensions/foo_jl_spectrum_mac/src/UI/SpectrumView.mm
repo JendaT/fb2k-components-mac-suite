@@ -4,6 +4,7 @@
 //
 
 #import "SpectrumView.h"
+#import <QuartzCore/QuartzCore.h>
 #include "../Core/SpectrumConfig.h"
 #include "../../../../shared/UIStyles.h"
 #include "../../../../shared/ThemeColor.h"
@@ -42,6 +43,7 @@
     bool     _showDbGuides;
     int      _topDb;       // level at the top of the plot
     int      _rangeDb;     // dB from the top of the plot to the bottom
+    double   _slopeDbPerOct;  // the drawing's tilt around 1 kHz; the readout takes it out
     bool     _showFreqAxis;
     bool     _showLegend;   // Live / Peak hold legend in Curve mode
     int      _gridOpacity;
@@ -68,6 +70,16 @@
     // Readout under the mouse while it is over the plot.
     BOOL     _hovering;
     NSPoint  _hoverPoint;
+    // Its level holds still: it rises at once, stays, then glides down
+    // (kReadoutHoldSeconds, kReadoutFallDbPerSec), so it can be read while
+    // the music moves. Starts again when the mouse goes to another frequency.
+    BOOL     _readoutHeld;      // the values below are valid
+    CGFloat  _readoutT;         // frequency fraction it holds for
+    CGFloat  _readoutLevel;     // level shown, 0..1
+    CGFloat  _readoutLive;      // live level at the last draw, 0..1
+    double   _readoutPeakTime;  // when the level last rose (CACurrentMediaTime)
+    double   _readoutDrawn;     // when it was last drawn
+    CGFloat  _readoutWidth;     // the box only grows at one frequency, so it does not twitch
     NSTrackingArea *_tracking;
 }
 
@@ -104,6 +116,7 @@
     _showDbGuides  = getConfigBool(kKeyShowDbGuides, kDefaultShowDbGuides);
     _topDb         = getTopDb();
     _rangeDb       = getRangeDb();
+    _slopeDbPerOct = getConfigInt(kKeySlopeTenths, kDefaultSlopeTenths) / 10.0;
     _showFreqAxis  = getConfigBool(kKeyShowFreqAxis, kDefaultShowFreqAxis);
     _showLegend    = getConfigBool(kKeyShowLegend, kDefaultShowLegend);
     _gridOpacity   = (int)getConfigInt(kKeyGridOpacity, kDefaultGridOpacity);
@@ -116,6 +129,7 @@
     _gridColorLight = (uint32_t)getConfigInt(kKeyGridColorLight, kDefaultGridColorLight);
     _gridColorDark  = (uint32_t)getConfigInt(kKeyGridColorDark, kDefaultGridColorDark);
     _barLabels = nil;  // frequency range or scale may have changed
+    [self resetReadout];  // its level was held on the old dB scale
     [self setNeedsDisplay:YES];
 }
 
@@ -1096,13 +1110,56 @@ static NSString *noteName(double f) {
     return std::clamp<CGFloat>(v, 0.0, 1.0);
 }
 
+// The readout's level hold: how long a level stays, and how fast it then falls.
+static constexpr double kReadoutHoldSeconds = 0.5;
+static constexpr double kReadoutFallDbPerSec = 12.0;
+
+// The level the readout shows for live level `live` at fraction `t`: held,
+// then falling, and taken afresh when the mouse moves to another frequency.
+- (CGFloat)heldReadoutLevel:(CGFloat)live at:(CGFloat)t {
+    const double now = CACurrentMediaTime();
+    const CGFloat halfPixel = 0.5 / std::max<CGFloat>(_pFreq, 1.0);
+    if (!_readoutHeld || std::fabs(t - _readoutT) > halfPixel) {
+        _readoutHeld = YES;
+        _readoutT = t;
+        _readoutWidth = 0;   // fit the new text
+        _readoutLevel = live;
+        _readoutPeakTime = now;
+    } else if (live >= _readoutLevel) {
+        _readoutLevel = live;
+        _readoutPeakTime = now;
+    } else if (now - _readoutPeakTime > kReadoutHoldSeconds) {
+        const double dt = std::clamp(now - _readoutDrawn, 0.0, 0.1);
+        const double fall = kReadoutFallDbPerSec * dt / std::max(_rangeDb, 1);
+        _readoutLevel = std::max<CGFloat>(live, _readoutLevel - fall);
+    }
+    _readoutLive = live;
+    _readoutDrawn = now;
+    return _readoutLevel;
+}
+
+// Forget the held level and the box width.
+- (void)resetReadout {
+    _readoutHeld = NO;
+    _readoutWidth = 0;
+}
+
+- (BOOL)isReadoutSettling {
+    return _hovering && _readoutHeld && _readoutLevel > _readoutLive;
+}
+
 // Under the mouse: dashed crosshair through the live curve, a dot on it, a
-// box with frequency, note and level, and the frequency on the axis.
+// box with frequency, note and level, and the frequency on the axis. The
+// crosshair and the dot follow the curve; the box sits by the mouse and its
+// level is held (heldReadoutLevel:at:), so it can be read while the music moves.
 - (void)drawReadoutInContext:(CGContextRef)ctx {
     if (_pFreq <= 1.0 || _pMag <= 1.0) return;
     const CGFloat along = _vertical ? _hoverPoint.y - _pOy : _hoverPoint.x - _pOx;
     const CGFloat across = _vertical ? _hoverPoint.x - _pOx : _hoverPoint.y - _pOy;
-    if (along < 0 || along > _pFreq || across < 0 || across > _pMag) return;   // over the labels
+    if (along < 0 || along > _pFreq || across < 0 || across > _pMag) {   // over the labels
+        _readoutHeld = NO;
+        return;
+    }
     CGFloat t = along / _pFreq;
     CGFloat m;
     if (_drawMode == spectrum_config::DrawModeBars) {
@@ -1115,7 +1172,13 @@ static NSString *noteName(double f) {
         m = [self levelAtFraction:t];
     }
     const double hz = [self hzForFraction:t];
-    const double db = (_topDb - _rangeDb) + m * _rangeDb;
+    const CGFloat held = [self heldReadoutLevel:m at:t];
+    // The true level: the slope tilts the drawing around 1 kHz as a viewing
+    // aid, the number leaves it out. A bar is tilted at its centre frequency,
+    // which is `hz` for a bar.
+    const double tilt = hz > 0.0 ? _slopeDbPerOct * std::log2(hz / 1000.0) : 0.0;
+    const double floorDb = (_topDb - _rangeDb) - tilt;
+    const double db = floorDb + held * _rangeDb;
 
     NSColor *base = [self barColor];
     NSColor *ink = [self inkColor];
@@ -1156,17 +1219,19 @@ static NSString *noteName(double f) {
         initWithString:[readoutHz(hz) stringByAppendingString:@"   "] attributes:inkAttrs];
     [text appendAttributedString:[[NSAttributedString alloc]
         initWithString:[noteName(hz) stringByAppendingString:@"   "] attributes:noteAttrs]];
-    NSString *level = m <= 0.0 ? [NSString stringWithFormat:@"< %.0f dB", (double)(_topDb - _rangeDb)]
-                               : [NSString stringWithFormat:@"%.1f dB", db];
+    NSString *level = held <= 0.0 ? [NSString stringWithFormat:@"< %.0f dB", floorDb]
+                                  : [NSString stringWithFormat:@"%.1f dB", db];
     [text appendAttributedString:[[NSAttributedString alloc] initWithString:level attributes:inkAttrs]];
 
     const NSSize sz = text.size;
-    const CGFloat padX = 10.0, padY = 6.0, off = 12.0;
-    const CGFloat bw = std::ceil(sz.width) + 2 * padX, bh = std::ceil(sz.height) + 2 * padY;
+    const CGFloat padX = 10.0, padY = 6.0, off = 14.0;
+    _readoutWidth = std::max<CGFloat>(_readoutWidth, std::ceil(sz.width) + 2 * padX);
+    const CGFloat bw = _readoutWidth, bh = std::ceil(sz.height) + 2 * padY;
     const CGRect plot = _vertical ? CGRectMake(_pOx, _pOy, _pMag, _pFreq) : CGRectMake(_pOx, _pOy, _pFreq, _pMag);
-    CGFloat x = p.x + off, y = p.y + off;
-    if (x + bw > CGRectGetMaxX(plot)) x = p.x - off - bw;
-    if (y + bh > CGRectGetMaxY(plot)) y = p.y - off - bh;
+    // By the mouse, not by the curve, so it holds still.
+    CGFloat x = _hoverPoint.x + off, y = _hoverPoint.y + off;
+    if (x + bw > CGRectGetMaxX(plot)) x = _hoverPoint.x - off - bw;
+    if (y + bh > CGRectGetMaxY(plot)) y = _hoverPoint.y - off - bh;
     x = std::clamp<CGFloat>(x, CGRectGetMinX(plot), std::max(CGRectGetMinX(plot), CGRectGetMaxX(plot) - bw));
     y = std::clamp<CGFloat>(y, CGRectGetMinY(plot), std::max(CGRectGetMinY(plot), CGRectGetMaxY(plot) - bh));
     NSBezierPath *box = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x, y, bw, bh) xRadius:6 yRadius:6];
@@ -1275,6 +1340,7 @@ static NSString *noteName(double f) {
 
 - (void)mouseEntered:(NSEvent *)event {
     _hovering = YES;
+    [self resetReadout];
     _hoverPoint = [self convertPoint:event.locationInWindow fromView:nil];
     [self setNeedsDisplay:YES];
     [super mouseEntered:event];
