@@ -17,6 +17,7 @@ namespace player_bridge {
 // Runs the route and returns the response: playlist data for the playlist
 // reads, otherwise the player state after the command, or a 4xx for bad
 // arguments (409 when play_item's playlist changed under the client).
-jl::remote::Response execute(jl::remote::Route route, const jl::remote::Request& request);
+// Hidden, since its name holds core types, which no component may export.
+JL_HIDDEN jl::remote::Response execute(jl::remote::Route route, const jl::remote::Request& request);
 
 } // namespace player_bridge
