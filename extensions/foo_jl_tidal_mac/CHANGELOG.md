@@ -21,8 +21,13 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Missing titles**: Tracks from searches and lists no longer miss their titles when the track cache is full.
 - **Renamed playlists**: Pull and Push find a synced playlist after you rename it; it keeps your name, and stays when its TIDAL playlist is deleted.*
 - **Pull removals**: Only playlists the sync knows are removed, and only when TIDAL's listing was read completely; a "TIDAL » ..." playlist of your own stays.*
+- **Pull safety**: A playlist keeps its tracks until the new ones have arrived, and an incomplete answer from TIDAL no longer empties it.*
+- **Pull preview**: Local files that an update would remove are counted.*
+- **Playlists with one name**: Pull and Push skip a playlist when it isn't clear which one is synced, and the preview says so.*
+- **Account check**: Pull and Push refuse when the synced playlists belong to another TIDAL account.*
+- **Push duplicates**: A Push that fails halfway or an unreadable sync file no longer makes the next Push create playlists again.*
 
-\* Tested in unit tests only, not against a TIDAL account.
+\* Not tested against a TIDAL account; only the planning and the reading of TIDAL's answers have unit tests.
 
 ### Technical
 - **Cancellable requests**: Every API request returns a handle; a cancel drops a queued request without sending it, aborts one in flight, stops retries and token-refresh replays, and reports error 901. Cancelled tasks are never retried.

@@ -3,9 +3,9 @@
 //  foo_jl_tidal_mac
 //
 //  The playlist sync map: which local playlist each TIDAL playlist is synced
-//  with, and its file format. Foundation-only, so it compiles standalone for
-//  unit tests (Tests/SyncPlannerTests.mm). Reading and writing the file stays
-//  in JLTidalPlaylistSync.
+//  with, and its file. Foundation-only, so it compiles standalone for unit
+//  tests (Tests/SyncPlannerTests.mm). Where the file is and when it is written
+//  is up to JLTidalPlaylistSync.
 //
 //  A local playlist is identified by its GUID. The names stay in the file for
 //  older builds, for hosts without playlist GUIDs, and because the name sync
@@ -32,6 +32,20 @@ NS_ASSUME_NONNULL_BEGIN
 /// has been matched by name once; no two UUIDs have the same GUID.
 @property (nonatomic, copy, readonly) NSDictionary<NSString *, NSString *> *uuidToGUID;
 
+/// The TIDAL account the entries belong to; nil in files from before it was
+/// recorded. Never log it.
+@property (nonatomic, copy, readonly, nullable) NSString *userID;
+/// The file could not be read and the entries are lost. A Push would create
+/// every playlist again on TIDAL, so it waits for a Pull preview to link them.
+@property (nonatomic) BOOL needsPull;
+
+/// Record the account when none is recorded yet.
+- (void)takeUserID:(nullable NSString *)userID;
+
+/// Why a sync with this account must not run, as a message for the user, or
+/// nil when it may.
+- (nullable NSString *)refusalForUserID:(nullable NSString *)userID push:(BOOL)push;
+
 /// UUID -> given name for every entry of the map. Usually uuidToName; a UUID
 /// that only nameToUUID knows counts when exactly one name leads to it.
 + (NSDictionary<NSString *, NSString *> *)namesForUUIDToName:(NSDictionary<NSString *, NSString *> *)uuidToName
@@ -49,8 +63,10 @@ NS_ASSUME_NONNULL_BEGIN
         forUUID:(NSString *)uuid;
 
 /// Add GUIDs found by name (see JLTidalSyncPlanner). An entry that has one
-/// keeps it.
-- (void)adoptPlaylistGUIDs:(NSDictionary<NSString *, NSString *> *)guidByUUID;
+/// keeps it. A UUID without an entry gets one with its name in `names`.
+/// Returns whether anything was added.
+- (BOOL)adoptPlaylistGUIDs:(NSDictionary<NSString *, NSString *> *)guidByUUID
+                     names:(NSDictionary<NSString *, NSString *> *)names;
 
 - (void)removeUUID:(NSString *)uuid;
 
@@ -58,10 +74,18 @@ NS_ASSUME_NONNULL_BEGIN
 /// GUIDs.
 - (nullable NSData *)archivedDataWithError:(NSError **)error;
 
-/// nil when the data can't be read. Values of the wrong kind, GUIDs of
+/// nil when the data can't be read or holds no sync map. Values of the wrong kind, GUIDs of
 /// unknown UUIDs and a GUID claimed by two UUIDs are left out; such an entry
 /// goes by name again.
 + (nullable instancetype)mapWithArchivedData:(NSData *)data error:(NSError **)error;
+
+/// The map in the file, or an empty one when there is no file. A file that
+/// can't be read is renamed to "<name>.unreadable-<date>" beside it, `message`
+/// says so for the log, and the empty map has needsPull set; when it can't be
+/// renamed either, the map is never written over it.
++ (instancetype)mapFromFile:(NSString *)path date:(NSDate *)date message:(NSString * _Nullable * _Nullable)message;
+
+- (BOOL)writeToFile:(NSString *)path error:(NSError **)error;
 
 @end
 

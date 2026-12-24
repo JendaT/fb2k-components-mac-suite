@@ -37,13 +37,17 @@ typedef NS_ENUM(NSInteger, JLTidalSyncChangeType) {
                                       // playlist previousName is renamed in place
     JLTidalSyncChangeTypeUnlink,      // Gone from TIDAL, but the user renamed the
                                       // local playlist: it stays, no longer synced
+    JLTidalSyncChangeTypeSkip,        // Left alone: the name fits several playlists,
+                                      // so it isn't clear which one is meant
 };
 @property (nonatomic, readonly) JLTidalSyncChangeType changeType;
 /// The playlist's name after the change (the new name for a Rename).
 @property (nonatomic, copy, readonly) NSString *playlistName;
 /// Rename only: the local name before the change.
 @property (nonatomic, copy, readonly, nullable) NSString *previousName;
-/// Track-set differences. For a Rename both are 0 when the tracks already
+/// Track-set differences. An Update or Rename that replaces the tracks also
+/// counts the local rows that are no TIDAL track as removed, because they go
+/// with the rest. For a Rename both are 0 when the tracks already
 /// match, which makes it a pure rename with no clear and re-add.
 @property (nonatomic, readonly) NSInteger tracksAdded;
 @property (nonatomic, readonly) NSInteger tracksRemoved;
@@ -75,6 +79,7 @@ typedef NS_ENUM(NSInteger, JLTidalSyncChangeType) {
 @property (nonatomic, readonly) NSInteger totalUpdated;
 @property (nonatomic, readonly) NSInteger totalDeleted;
 @property (nonatomic, readonly) NSInteger totalUnlinked;
+@property (nonatomic, readonly) NSInteger totalSkipped;
 @property (nonatomic, readonly) NSInteger totalUnchanged;
 
 - (instancetype)initWithChanges:(NSArray<JLTidalSyncChange *> *)changes;

@@ -45,8 +45,8 @@ static NSString *entryTrackID(const metadb_handle_ptr &handle) {
     return [JLTidalDownloadLink trackIDForPath:path tagValue:tag];
 }
 
-/// Downloaded files in a synced playlist, captured before Update or Move
-/// clears it, so the re-added TIDAL tracks can be swapped back to them.
+/// Downloaded files in a synced playlist, collected before Update or Move
+/// replaces its rows, so the re-added TIDAL tracks can be swapped back to them.
 struct LocalRows {
     metadb_handle_list handles;
     NSArray<NSString *> *trackIDs = @[];  // one per handle
@@ -163,6 +163,8 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
 
 // Cached data from preview (used during apply)
 @property (nonatomic, strong) NSDictionary<NSString *, NSArray<JLTidalTrack *> *> *cachedPlaylistTracks;
+// The account the last preview was made for; its apply must be the same.
+@property (atomic, copy) NSString *previewUserID;
 @end
 
 @implementation JLTidalPlaylistSync
@@ -206,6 +208,11 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
 
 - (void)previewPullFromTidalWithCompletion:(JLTidalSyncPreviewCompletion)completion {
     tidal::logInfo("PlaylistSync: previewing pull from Tidal");
+    self.previewUserID = [JLTidalAPI shared].session.userId;
+    if (NSError *refusal = [self refusalForPush:NO]) {
+        completion(nil, refusal);
+        return;
+    }
 
     dispatch_group_t group = dispatch_group_create();
     __block NSArray<JLTidalPlaylist *> *playlists = nil;
@@ -295,8 +302,8 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
         for (JLTidalPlaylist *playlist in playlists) {
             dispatch_semaphore_wait(fetchSlots, DISPATCH_TIME_FOREVER);
             dispatch_group_enter(tracksGroup);
-            [[JLTidalAPI shared] getAllPlaylistTracksForPlaylistID:playlist.playlistUUID
-                                                        completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
+            [[JLTidalAPI shared] getCompletePlaylistTracksForPlaylistID:playlist.playlistUUID
+                                                             completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
                 dispatch_sync(writeQueue, ^{
                     if (error) {
                         [failedUUIDs addObject:playlist.playlistUUID];
@@ -360,8 +367,12 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
     fb2k::inMainThread([self, playlists, allTracks, failedUUIDs,
                         favTracks, favTracksError, favAlbums, favAlbumsError,
                         nameByUUID, completion]() {
+        // The account may have changed while TIDAL answered.
+        if (NSError *refusal = [self refusalForPush:NO]) {
+            completion(nil, refusal);
+            return;
+        }
         NSArray<JLTidalLocalPlaylist *> *localPlaylists = readLocalPlaylists();
-        JLTidalSyncMap *map = [self syncMapAdoptingPlaylistGUIDsFrom:localPlaylists];
 
         JLTidalPullSnapshot *snapshot = [[JLTidalPullSnapshot alloc] init];
         snapshot.playlists = playlists;
@@ -373,12 +384,15 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
         snapshot.favoriteAlbums = favAlbums ?: @[];
         snapshot.favoriteAlbumsFailed = favAlbumsError != nil;
         snapshot.localPlaylists = localPlaylists;
+        JLTidalSyncMap *map = [self syncMapLinkingLocalPlaylists:localPlaylists
+                                                     wantedNames:[JLTidalSyncPlanner wantedNamesForSnapshot:snapshot]
+                                                          isPull:YES];
         snapshot.nameToUUID = map.nameToUUID;
         snapshot.uuidToName = map.uuidToName;
         snapshot.uuidToGUID = map.uuidToGUID;
 
         for (JLTidalLocalPlaylist *local in [JLTidalSyncPlanner localPlaylistsToDiffForSnapshot:snapshot]) {
-            local.trackIDs = [self trackIDSetFromPlaylist:local.index count:(t_size)local.itemCount];
+            [self readTracksOfLocalPlaylist:local];
         }
 
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -412,6 +426,7 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
     JLTidalSyncReport *report = [[JLTidalSyncReport alloc] initWithChanges:changes];
     tidal::logInfo([[NSString stringWithFormat:@"PlaylistSync: preview complete - %@",
                      [report summary]] UTF8String]);
+    [self logSkippedIn:report];
     completion(report, nil);
 }
 
@@ -420,6 +435,11 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
 - (void)applyPullWithReport:(JLTidalSyncReport *)report
                  completion:(void (^)(BOOL, NSError *))completion {
     tidal::logInfo("PlaylistSync: applying pull from Tidal");
+    if (NSError *refusal = [self refusalForPush:NO]) {
+        completion(NO, refusal);
+        return;
+    }
+    [self recordUserID];
 
     // Imports are asynchronous; the group keeps the completion honest by
     // holding it until every one of them has landed. The counter turns a
@@ -455,15 +475,13 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
                     case JLTidalSyncChangeTypeUpdate: {
                         t_size idx = findPlaylist(change.playlistGUID, change.playlistName);
                         if (idx != SIZE_MAX) {
-                            // Clear and re-add all tracks (simple full sync).
-                            // Downloaded files go back in place of theirs.
-                            LocalRows downloaded = collectDownloadedRows(idx);
-                            pm->playlist_clear(idx);
-                            NSArray<JLTidalTrack *> *tracks = self.cachedPlaylistTracks[change.tidalUUID];
-                            if (tracks.count > 0) {
-                                [self addTracks:tracks toPlaylistIndex:idx
-                                    importGroup:importGroup failureCount:failureCount.get()
-                                   keepingLocal:&downloaded];
+                            [self replaceTracksOfPlaylist:idx uuid:change.tidalUUID
+                                              importGroup:importGroup failureCount:failureCount.get()];
+                            // Found by name until now.
+                            if (change.tidalUUID && ![self mappedPlaylistGUIDForUUID:change.tidalUUID]) {
+                                [self recordName:playlistName(idx)
+                                    playlistGUID:playlistGUIDString(idx)
+                                         forUUID:change.tidalUUID];
                             }
                         }
                         break;
@@ -513,6 +531,7 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
                         [self applyMove:change importGroup:importGroup failureCount:failureCount.get()];
                         break;
 
+                    case JLTidalSyncChangeTypeSkip:
                     case JLTidalSyncChangeTypeUnchanged:
                         break;
                 }
@@ -545,6 +564,11 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
 
 - (void)previewPushToTidalWithCompletion:(JLTidalSyncPreviewCompletion)completion {
     tidal::logInfo("PlaylistSync: previewing push to Tidal");
+    self.previewUserID = [JLTidalAPI shared].session.userId;
+    if (NSError *refusal = [self refusalForPush:YES]) {
+        completion(nil, refusal);
+        return;
+    }
 
     // First, get current Tidal state (paginated - full list or error)
     [[JLTidalAPI shared] getUserPlaylistsWithCompletion:^(NSArray<JLTidalPlaylist *> *tidalPlaylists, NSError *error) {
@@ -558,20 +582,25 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
         // off-main on the snapshot.
         fb2k::inMainThread([self, tidalPlaylists, completion]() {
             NSArray<JLTidalLocalPlaylist *> *localPlaylists = readLocalPlaylists();
-            JLTidalSyncMap *map = [self syncMapAdoptingPlaylistGUIDsFrom:localPlaylists];
+            if (NSError *refusal = [self refusalForPush:YES]) {
+                completion(nil, refusal);
+                return;
+            }
+            // Only a Pull knows the folders, so only it links by wanted name.
+            JLTidalSyncMap *map = [self syncMapLinkingLocalPlaylists:localPlaylists wantedNames:@{} isPull:NO];
 
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                NSSet<NSString *> *tidalUUIDs = [NSSet setWithArray:[tidalPlaylists valueForKey:@"playlistUUID"]];
                 NSArray<JLTidalSyncChange *> *changes =
                     [JLTidalSyncPlanner pushChangesForLocalPlaylists:localPlaylists
                                                           uuidToName:map.uuidToName
                                                           nameToUUID:map.nameToUUID
                                                           uuidToGUID:map.uuidToGUID
-                                                     knownTidalUUIDs:tidalUUIDs];
+                                                      tidalPlaylists:tidalPlaylists];
 
                 JLTidalSyncReport *report = [[JLTidalSyncReport alloc] initWithChanges:changes];
                 tidal::logInfo([[NSString stringWithFormat:@"PlaylistSync: push preview - %@",
                                  [report summary]] UTF8String]);
+                [self logSkippedIn:report];
                 completion(report, nil);
             });
         });
@@ -583,6 +612,11 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
 - (void)applyPushWithReport:(JLTidalSyncReport *)report
                  completion:(void (^)(BOOL, NSError *))completion {
     tidal::logInfo("PlaylistSync: applying push to Tidal");
+    if (NSError *refusal = [self refusalForPush:YES]) {
+        completion(NO, refusal);
+        return;
+    }
+    [self recordUserID];
 
     dispatch_group_t group = dispatch_group_create();
     // firstError and the sync map are only touched on stateQueue -
@@ -605,7 +639,8 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
                     return;
                 }
 
-                // Record the mapping as soon as the remote playlist exists.
+                // Record and save the mapping as soon as the remote playlist
+                // exists, whatever becomes of the rest of this push.
                 // Deferring it until after the tracks were added meant that any
                 // failure in between -- most realistically a 429 on the ETag
                 // probe -- left an empty playlist on the TIDAL account with no
@@ -613,6 +648,9 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
                 [self recordName:change.playlistName
                     playlistGUID:change.playlistGUID
                          forUUID:playlist.playlistUUID];
+                dispatch_sync(self.stateQueue, ^{
+                    [self saveMappings];
+                });
 
                 // Add tracks from foobar playlist (with ISRC resolution)
                 [self resolveTidalTrackIDsForChange:change
@@ -629,7 +667,6 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
                                     dispatch_sync(self.stateQueue, ^{
                                         if (addError && !firstError) firstError = addError;
                                     });
-                                    // Mappings are persisted once, after the group completes
                                     dispatch_group_leave(group);
                                 }];
                             } else {
@@ -739,19 +776,36 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
 
     // Tracks differ: full re-sync, as Update does. Identical tracks: done.
     if (change.tracksAdded > 0 || change.tracksRemoved > 0) {
-        LocalRows downloaded = collectDownloadedRows(idx);
-        pm->playlist_clear(idx);
-        NSArray<JLTidalTrack *> *tracks = self.cachedPlaylistTracks[change.tidalUUID];
-        if (tracks.count > 0) {
-            [self addTracks:tracks toPlaylistIndex:idx
-                importGroup:importGroup failureCount:failureCount
-               keepingLocal:&downloaded];
-        }
+        [self replaceTracksOfPlaylist:idx uuid:change.tidalUUID
+                          importGroup:importGroup failureCount:failureCount];
     }
 
     [self recordName:newName playlistGUID:playlistGUIDString(idx) forUUID:change.tidalUUID];
     tidal::logInfo([[NSString stringWithFormat:@"Move: \"%@\" -> \"%@\"%@", oldName, newName,
                      (change.tracksAdded > 0 || change.tracksRemoved > 0) ? @" (tracks re-synced)" : @""] UTF8String]);
+}
+
+/// Update and Move, main thread: give the playlist TIDAL's tracks. Its rows go
+/// only when the import has delivered the new ones; a failed import leaves it
+/// as it is, and the next pull plans it again.
+- (void)replaceTracksOfPlaylist:(t_size)playlistIdx
+                           uuid:(NSString *)uuid
+                    importGroup:(dispatch_group_t)importGroup
+                   failureCount:(std::atomic<int> *)failureCount {
+    NSArray<JLTidalTrack *> *tracks = uuid ? self.cachedPlaylistTracks[uuid] : nil;
+    if (!tracks) {
+        tidal::logError("Sync: no tracks fetched for a planned update; playlist left as it is");
+        if (failureCount) failureCount->fetch_add(1);
+        return;
+    }
+    if (tracks.count == 0) {
+        auto pm = playlist_manager::get();
+        pm->playlist_undo_backup(playlistIdx);
+        pm->playlist_clear(playlistIdx);
+        return;
+    }
+    [self addTracks:tracks toPlaylistIndex:playlistIdx replacing:YES
+        importGroup:importGroup failureCount:failureCount];
 }
 
 /// Notify class for async track import during sync.
@@ -768,25 +822,23 @@ public:
     pfc::string_list_impl m_paths;
     dispatch_group_t m_group;
     std::atomic<int> *m_failureCount;
-    LocalRows m_localRows;  // downloaded files that take their track's place
+    bool m_replace;  // the items take the place of the rows the playlist has
 
-    TidalSyncImportNotify(GUID playlistGUID, t_size playlistIndex,
+    TidalSyncImportNotify(GUID playlistGUID, t_size playlistIndex, bool replace,
                           dispatch_group_t group, std::atomic<int> *failureCount)
         : m_playlistGUID(playlistGUID), m_playlistIndex(playlistIndex),
-          m_group(group), m_failureCount(failureCount) {}
+          m_group(group), m_failureCount(failureCount), m_replace(replace) {}
 
     void on_completion(metadb_handle_list_cref items) override {
         if (items.get_count() > 0) {
             auto pm = playlist_manager::get();
             t_size idx = resolvePlaylistIndex(m_playlistGUID, m_playlistIndex);
             if (idx < pm->get_playlist_count()) {
-                pm->playlist_undo_backup(idx);
-                pfc::bit_array_false noSelect;
-                if (m_localRows.trackIDs.count > 0) {
-                    metadb_handle_list merged = keepDownloadedFiles(items);
-                    pm->playlist_insert_items(idx, SIZE_MAX, merged, noSelect);
+                if (m_replace) {
+                    replaceRows(idx, items);
                 } else {
-                    pm->playlist_insert_items(idx, SIZE_MAX, items, noSelect);
+                    pm->playlist_undo_backup(idx);
+                    pm->playlist_insert_items(idx, SIZE_MAX, items, pfc::bit_array_false());
                 }
             } else {
                 tidal::logError("Sync import: target playlist no longer exists, tracks dropped");
@@ -808,22 +860,65 @@ public:
 private:
     std::atomic<bool> m_finished{false};
 
-    // TIDAL's order, with each downloaded file in place of its track.
-    metadb_handle_list keepDownloadedFiles(metadb_handle_list_cref items) {
-        NSMutableArray<NSString *> *importedIDs = [NSMutableArray arrayWithCapacity:items.get_count()];
+    static NSArray<NSString *> *trackIDsOfItems(metadb_handle_list_cref items) {
+        NSMutableArray<NSString *> *ids = [NSMutableArray arrayWithCapacity:items.get_count()];
         for (t_size i = 0; i < items.get_count(); i++) {
             NSString *trackID = [JLTidalDownloadLink trackIDForPath:
                                  [NSString stringWithUTF8String:items[i]->get_path()] tagValue:nil];
-            [importedIDs addObject:trackID ?: @""];
+            [ids addObject:trackID ?: @""];
         }
+        return ids;
+    }
+
+    void replaceRows(t_size idx, metadb_handle_list_cref items) {
+        auto pm = playlist_manager::get();
+        NSMutableArray<NSString *> *requested = [NSMutableArray array];
+        for (t_size i = 0; i < m_paths.get_count(); i++) {
+            NSString *trackID = [JLTidalDownloadLink trackIDForPath:
+                                 [NSString stringWithUTF8String:m_paths[i]] tagValue:nil];
+            if (trackID) [requested addObject:trackID];
+        }
+        NSMutableSet<NSString *> *current = [NSMutableSet set];
+        const t_size count = pm->playlist_get_item_count(idx);
+        for (t_size i = 0; i < count; i++) {
+            @autoreleasepool {
+                metadb_handle_ptr handle = pm->playlist_get_item_handle(idx, i);
+                NSString *trackID = handle.is_valid() ? entryTrackID(handle) : nil;
+                if (trackID) [current addObject:trackID];
+            }
+        }
+        NSArray<NSString *> *imported = trackIDsOfItems(items);
+        if (![JLTidalSyncPlanner mayReplaceTrackIDs:current withDelivered:imported requested:requested]) {
+            tidal::logError([[NSString stringWithFormat:
+                @"Sync import: %zu of %zu tracks arrived, not all the playlist has; left as it is",
+                (size_t)items.get_count(), (size_t)m_paths.get_count()] UTF8String]);
+            if (m_failureCount) m_failureCount->fetch_add(1);
+            return;
+        }
+        metadb_handle_list rows = keepDownloadedFiles(items, imported, collectDownloadedRows(idx));
+        pm->playlist_undo_backup(idx);
+        pm->playlist_clear(idx);
+        if (pm->playlist_get_item_count(idx) > 0) {
+            // Another component's lock: inserting would double the tracks.
+            tidal::logError("Sync import: the playlist is locked against removing tracks; left as it is");
+            if (m_failureCount) m_failureCount->fetch_add(1);
+            return;
+        }
+        pm->playlist_insert_items(idx, SIZE_MAX, rows, pfc::bit_array_false());
+    }
+
+    // TIDAL's order, with each downloaded file in place of its track.
+    static metadb_handle_list keepDownloadedFiles(metadb_handle_list_cref items,
+                                                  NSArray<NSString *> *importedIDs,
+                                                  const LocalRows &localRows) {
         NSArray<NSNumber *> *subst =
-            [JLTidalDownloadLink substitutionIndicesForImportedIDs:importedIDs localIDs:m_localRows.trackIDs];
+            [JLTidalDownloadLink substitutionIndicesForImportedIDs:importedIDs localIDs:localRows.trackIDs];
         metadb_handle_list merged;
         size_t kept = 0;
         for (t_size i = 0; i < items.get_count(); i++) {
             NSUInteger k = i < subst.count ? subst[i].unsignedIntegerValue : NSNotFound;
-            if (k != NSNotFound && k < m_localRows.handles.get_count()) {
-                merged.add_item(m_localRows.handles[k]);
+            if (k != NSNotFound && k < localRows.handles.get_count()) {
+                merged.add_item(localRows.handles[k]);
                 kept++;
             } else {
                 merged.add_item(items[i]);
@@ -845,17 +940,17 @@ private:
   toPlaylistIndex:(t_size)playlistIdx
      importGroup:(dispatch_group_t)importGroup
     failureCount:(std::atomic<int> *)failureCount {
-    [self addTracks:tracks toPlaylistIndex:playlistIdx importGroup:importGroup
-       failureCount:failureCount keepingLocal:nullptr];
+    [self addTracks:tracks toPlaylistIndex:playlistIdx replacing:NO
+        importGroup:importGroup failureCount:failureCount];
 }
 
-/// `localRows`: downloaded files that replace their track as it is added
-/// (Update and Move); nullptr for none.
+/// `replacing`: the tracks take the place of the playlist's rows, and a
+/// downloaded file stays in place of its track (Update and Move).
 - (void)addTracks:(NSArray<JLTidalTrack *> *)tracks
   toPlaylistIndex:(t_size)playlistIdx
+        replacing:(BOOL)replacing
      importGroup:(dispatch_group_t)importGroup
-    failureCount:(std::atomic<int> *)failureCount
-    keepingLocal:(const LocalRows *)localRows {
+    failureCount:(std::atomic<int> *)failureCount {
     if (tracks.count == 0) return;
 
     // fb2k opens an info reader per imported location. Without this, a pull of
@@ -865,8 +960,7 @@ private:
 
     if (importGroup) dispatch_group_enter(importGroup);
     auto notify = new service_impl_t<TidalSyncImportNotify>(
-        capturePlaylistGUID(playlistIdx), playlistIdx, importGroup, failureCount);
-    if (localRows) notify->m_localRows = *localRows;
+        capturePlaylistGUID(playlistIdx), playlistIdx, replacing ? true : false, importGroup, failureCount);
     for (JLTidalTrack *track in tracks) {
         NSString *url = [NSString stringWithFormat:@"tidal://track/%@", track.trackID];
         notify->m_paths.add_item([url UTF8String]);
@@ -886,20 +980,61 @@ private:
     );
 }
 
-/// Main thread. Give the map entries without a GUID that of the playlist with
-/// their name, and return a copy of the map to plan with. This changes the map
-/// in memory only; the next applied Pull or Push writes it.
-- (JLTidalSyncMap *)syncMapAdoptingPlaylistGUIDsFrom:(NSArray<JLTidalLocalPlaylist *> *)localPlaylists {
+/// Main thread. Link the map's entries, and on a Pull what TIDAL has without an
+/// entry, to the local playlists with their names. A change is saved at once: a
+/// playlist renamed after a preview that had nothing to apply would lose its
+/// link otherwise. Returns a copy of the map to plan with.
+- (JLTidalSyncMap *)syncMapLinkingLocalPlaylists:(NSArray<JLTidalLocalPlaylist *> *)localPlaylists
+                                     wantedNames:(NSDictionary<NSString *, NSString *> *)wantedNames
+                                          isPull:(BOOL)isPull {
     __block JLTidalSyncMap *copy = nil;
+    NSString *userID = self.previewUserID;
     dispatch_sync(self.stateQueue, ^{
-        [self.syncMap adoptPlaylistGUIDs:
-            [JLTidalSyncPlanner playlistGUIDsToAdoptFrom:localPlaylists
-                                              uuidToName:self.syncMap.uuidToName
-                                              nameToUUID:self.syncMap.nameToUUID
-                                              uuidToGUID:self.syncMap.uuidToGUID]];
+        BOOL changed = [JLTidalSyncPlanner linkLocalPlaylists:localPlaylists
+                                                  wantedNames:wantedNames
+                                                        inMap:self.syncMap];
+        if (isPull && self.syncMap.needsPull) {
+            self.syncMap.needsPull = NO;
+            changed = YES;
+        }
+        if (changed) {
+            [self.syncMap takeUserID:userID];
+            [self saveMappings];
+        }
         copy = [self.syncMap copy];
     });
     return copy;
+}
+
+/// Why this sync must not go on, or nil. Checked again after every wait: the
+/// account can change while TIDAL answers or the preview is open.
+- (NSError *)refusalForPush:(BOOL)push {
+    NSString *userID = [JLTidalAPI shared].session.userId;
+    __block NSString *reason = nil;
+    dispatch_sync(self.stateQueue, ^{
+        reason = [self.syncMap refusalForUserID:userID push:push];
+    });
+    if (!reason && ![userID isEqualToString:self.previewUserID]) {
+        reason = @"The TIDAL account changed during the sync; nothing was changed. Start it again.";
+    }
+    return reason ? JLTidalError(JLTidalErrorInternal, reason) : nil;
+}
+
+- (void)recordUserID {
+    NSString *userID = self.previewUserID;
+    dispatch_sync(self.stateQueue, ^{
+        [self.syncMap takeUserID:userID];
+    });
+}
+
+- (void)logSkippedIn:(JLTidalSyncReport *)report {
+    for (JLTidalSyncChange *change in report.changes) {
+        if (change.changeType != JLTidalSyncChangeTypeSkip) continue;
+        tidal::logInfo([[NSString stringWithFormat:
+            @"PlaylistSync: \"%@\" skipped: several playlists here or on TIDAL have this name, so it isn't clear "
+            @"which one is synced. Pull first; if it is still skipped, rename the others.",
+            change.playlistName] UTF8String]);
+    }
 }
 
 - (void)recordName:(NSString *)name playlistGUID:(NSString *)guid forUUID:(NSString *)uuid {
@@ -925,8 +1060,11 @@ private:
 }
 
 // Main-thread-only: reads playlist items via playlist_manager.
-- (NSSet<NSString *> *)trackIDSetFromPlaylist:(t_size)playlistIdx count:(t_size)count {
+- (void)readTracksOfLocalPlaylist:(JLTidalLocalPlaylist *)playlist {
+    const t_size playlistIdx = playlist.index;
+    const t_size count = (t_size)playlist.itemCount;
     NSMutableSet *set = [NSMutableSet setWithCapacity:count];
+    NSInteger otherRows = 0;
     auto pm = playlist_manager::get();
 
     for (t_size i = 0; i < count; i++) {
@@ -937,11 +1075,16 @@ private:
                 // that track, so a playlist whose entries were swapped to
                 // the saved files is not flagged for Update.
                 NSString *trackID = entryTrackID(handle);
-                if (trackID) [set addObject:trackID];
+                if (trackID) {
+                    [set addObject:trackID];
+                } else {
+                    otherRows++;
+                }
             }
         }
     }
-    return set;
+    playlist.trackIDs = set;
+    playlist.otherRowCount = otherRows;
 }
 
 /// Resolve track IDs with ISRC fallback for non-tidal tracks.
@@ -1094,20 +1237,32 @@ private:
         NSString *albumID = [JLTidalSyncPlanner albumIDFromFavoriteAlbumKey:change.tidalUUID];
 
         dispatch_group_enter(group);
-        [[JLTidalAPI shared] getAlbumTracksForAlbumID:albumID completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
-            if (tracks.count > 0) {
-                fb2k::inMainThread([self, change, tracks, importGroup, failureCount]() {
-                    // The playlist Create made: two albums can share a title.
-                    // Without a GUID on a host that has them, Create failed.
-                    NSString *guid = [self mappedPlaylistGUIDForUUID:change.tidalUUID];
-                    t_size idx = findPlaylist(guid, change.playlistName);
-                    if (idx != SIZE_MAX && (guid || !playlistGUIDString(idx))) {
-                        [self addTracks:tracks toPlaylistIndex:idx
-                            importGroup:importGroup failureCount:failureCount];
-                    }
-                });
+        [[JLTidalAPI shared] getCompleteAlbumTracksForAlbumID:albumID
+                                                   completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
+            if (error) {
+                tidal::logError([[NSString stringWithFormat:@"Could not fetch the tracks of \"%@\": %@",
+                                  change.playlistName, error.localizedDescription] UTF8String]);
+                if (failureCount) failureCount->fetch_add(1);
+                dispatch_group_leave(group);
+                return;
             }
-            dispatch_group_leave(group);
+            fb2k::inMainThread([self, change, tracks, importGroup, failureCount, group]() {
+                // The playlist Create made: two albums can share a title.
+                // Without a GUID on a host that has them, Create failed.
+                NSString *guid = [self mappedPlaylistGUIDForUUID:change.tidalUUID];
+                t_size idx = findPlaylist(guid, change.playlistName);
+                if (idx != SIZE_MAX && (guid || !playlistGUIDString(idx))) {
+                    [self addTracks:tracks toPlaylistIndex:idx
+                        importGroup:importGroup failureCount:failureCount];
+                } else {
+                    tidal::logError([[NSString stringWithFormat:@"No playlist for the tracks of \"%@\"",
+                                      change.playlistName] UTF8String]);
+                    if (failureCount) failureCount->fetch_add(1);
+                }
+                // Only now: the import must be in its group before the caller
+                // waits for that one.
+                dispatch_group_leave(group);
+            });
         }];
     }
 
@@ -1123,8 +1278,8 @@ private:
                        completion:(void (^)(NSError *))completion {
     NSString *uuid = change.tidalUUID;
     // Get Tidal's current tracks (all pages, so the diff sees tracks 201+)
-    [[JLTidalAPI shared] getAllPlaylistTracksForPlaylistID:uuid
-                                                completion:^(NSArray<JLTidalTrack *> *tidalTracks, NSError *error) {
+    [[JLTidalAPI shared] getCompletePlaylistTracksForPlaylistID:uuid
+                                                     completion:^(NSArray<JLTidalTrack *> *tidalTracks, NSError *error) {
         if (error) {
             completion(error);
             return;
@@ -1163,37 +1318,22 @@ private:
 // Call only from stateQueue (or during single-threaded init) so map reads
 // and the file write never race concurrent mutations.
 - (void)saveMappings {
-    NSError *archiveError = nil;
-    NSData *data = [self.syncMap archivedDataWithError:&archiveError];
-    if (!data) {
-        tidal::logError([[NSString stringWithFormat:@"PlaylistSync: failed to archive mappings: %@",
-                          archiveError.localizedDescription] UTF8String]);
-    }
-    if (data) {
-        NSString *path = [self mappingFilePath];
-        NSError *writeError = nil;
-        if (![data writeToURL:[NSURL fileURLWithPath:path]
-                      options:NSDataWritingAtomic
-                        error:&writeError]) {
-            tidal::logError([[NSString stringWithFormat:@"PlaylistSync: failed to write mappings: %@",
-                              writeError.localizedDescription] UTF8String]);
-        }
+    NSError *error = nil;
+    if (![self.syncMap writeToFile:[self mappingFilePath] error:&error]) {
+        tidal::logError([[NSString stringWithFormat:@"PlaylistSync: failed to write mappings: %@",
+                          error.localizedDescription] UTF8String]);
     }
 }
 
 - (void)loadMappings {
-    NSString *path = [self mappingFilePath];
-    NSData *data = [NSData dataWithContentsOfFile:path];
-    if (!data) return;
-
-    NSError *unarchiveError = nil;
-    JLTidalSyncMap *map = [JLTidalSyncMap mapWithArchivedData:data error:&unarchiveError];
-    if (!map) {
-        tidal::logError([[NSString stringWithFormat:@"PlaylistSync: failed to load mappings: %@",
-                          unarchiveError.localizedDescription ?: @"not a sync map"] UTF8String]);
-        return;
+    NSString *message = nil;
+    self.syncMap = [JLTidalSyncMap mapFromFile:[self mappingFilePath] date:[NSDate date] message:&message];
+    if (message) {
+        tidal::logError([[NSString stringWithFormat:@"PlaylistSync: %@", message] UTF8String]);
+        // Written at once: after a restart the missing file would read as a
+        // first sync, and a push would create every playlist again.
+        [self saveMappings];
     }
-    self.syncMap = map;
 }
 
 - (NSString *)mappingFilePath {

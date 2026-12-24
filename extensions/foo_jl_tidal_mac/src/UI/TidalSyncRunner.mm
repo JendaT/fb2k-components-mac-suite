@@ -121,7 +121,11 @@ typedef void (^JLTidalSyncApplyBlock)(JLTidalSyncReport *report, void (^completi
             // folders still has to show its preview.
             if (report.totalCreated == 0 && report.totalUpdated == 0 && report.totalRenamed == 0 &&
                 (!includesDeletions || (report.totalDeleted == 0 && report.totalUnlinked == 0))) {
-                [self finishWithMessage:emptyMessage showAlert:YES];
+                NSString *message = report.totalSkipped > 0
+                    ? [NSString stringWithFormat:@"%@. Skipped %ld playlist(s) with a name that several have; see the console",
+                       emptyMessage, (long)report.totalSkipped]
+                    : emptyMessage;
+                [self finishWithMessage:message showAlert:YES];
                 return;
             }
 
@@ -159,6 +163,7 @@ typedef void (^JLTidalSyncApplyBlock)(JLTidalSyncReport *report, void (^completi
             case JLTidalSyncChangeTypeUpdate: action = @"Update"; break;
             case JLTidalSyncChangeTypeDelete: action = @"Remove"; break;
             case JLTidalSyncChangeTypeUnlink: action = @"Keep, gone from TIDAL"; break;
+            case JLTidalSyncChangeTypeSkip: action = @"Skip, several have this name"; break;
             default: continue;
         }
         if (change.changeType == JLTidalSyncChangeTypeRename) {

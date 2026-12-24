@@ -1007,6 +1007,7 @@ Display P3 colors contributed by @Scannou (#55).
 #### Fixed
 - **Missing titles**: Tracks from searches and lists no longer miss their titles when the track cache is full.
 - **Renamed playlists**: Pull and Push find a synced playlist after you rename it, and Pull never renames it back or removes it.
+- **Playlist sync safety**: Pull no longer empties a playlist after an incomplete answer, unclear names are skipped, and another TIDAL account is refused.
 
 ### [0.4.1] - 2026-11-15
 

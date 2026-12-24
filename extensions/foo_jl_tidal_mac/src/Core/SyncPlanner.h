@@ -17,6 +17,8 @@
 #import "TidalModels.h"
 #import "TidalPlaylistSync.h"
 
+@class JLTidalSyncMap;
+
 NS_ASSUME_NONNULL_BEGIN
 
 /// One local playlist, read from playlist_manager on the main thread.
@@ -28,6 +30,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSInteger itemCount;
 /// TIDAL track IDs, read only for the playlists a Pull diffs.
 @property (nonatomic, copy, nullable) NSSet<NSString *> *trackIDs;
+/// Rows that are no TIDAL track (read with trackIDs).
+@property (nonatomic) NSInteger otherRowCount;
 
 - (instancetype)initWithIndex:(NSUInteger)index
                  playlistGUID:(nullable NSString *)playlistGUID
@@ -105,10 +109,26 @@ NS_ASSUME_NONNULL_BEGIN
 /// playlist or several, is shared with another entry without a GUID, or whose
 /// playlist already belongs to another entry, nor for a regular playlist under
 /// a favorites name; it stays by name.
+///
+/// `wantedNames` (see wantedNamesForSnapshot:) also links what TIDAL has and
+/// the map doesn't: a UUID without an entry gets the one local playlist with
+/// the name it would have, when no entry and no other such UUID has that name.
 + (NSDictionary<NSString *, NSString *> *)playlistGUIDsToAdoptFrom:(NSArray<JLTidalLocalPlaylist *> *)localPlaylists
                                                         uuidToName:(NSDictionary<NSString *, NSString *> *)uuidToName
                                                         nameToUUID:(NSDictionary<NSString *, NSString *> *)nameToUUID
-                                                        uuidToGUID:(NSDictionary<NSString *, NSString *> *)uuidToGUID;
+                                                        uuidToGUID:(NSDictionary<NSString *, NSString *> *)uuidToGUID
+                                                       wantedNames:(NSDictionary<NSString *, NSString *> *)wantedNames;
+
+/// Playlist UUID or favorites key -> target name, for everything TIDAL has.
++ (NSDictionary<NSString *, NSString *> *)wantedNamesForSnapshot:(JLTidalPullSnapshot *)snapshot;
+
+/// Adopts those GUIDs into the map. An entry whose playlist already has the
+/// wanted name, but not the one the map says sync gave it, gets that name as
+/// the given one: a Move was made and its save lost. Returns whether the map
+/// changed.
++ (BOOL)linkLocalPlaylists:(NSArray<JLTidalLocalPlaylist *> *)localPlaylists
+               wantedNames:(NSDictionary<NSString *, NSString *> *)wantedNames
+                     inMap:(JLTidalSyncMap *)map;
 
 #pragma mark - Pull planning
 
@@ -164,11 +184,13 @@ NS_ASSUME_NONNULL_BEGIN
 ///   missing playlist. Another playlist with the name is not touched.
 ///
 /// Without a GUID the name decides, among the playlists no other entry owns.
-/// A Rename is then planned only when all of these hold, otherwise Create,
+/// A name that fits several local playlists, or that several playlists on
+/// TIDAL have in the map or as their target, is Skip: nothing is cleared by
+/// guess. A Rename is planned only when all of these hold, otherwise Create,
 /// Update or Unchanged:
 /// - no local playlist has the target name, and no other remote playlist
 ///   has the same target;
-/// - a local playlist has the move candidate's name;
+/// - exactly one local playlist has the move candidate's name;
 /// - the sync map maps that name to no UUID or to this one;
 /// - no other remote playlist claims that name, as candidate or as target;
 /// - it is not a favorites name.
@@ -199,12 +221,25 @@ NS_ASSUME_NONNULL_BEGIN
 /// playlist under any name; the favorites' playlists never push, renamed or
 /// not. One without an entry whose name belongs to another entry still on
 /// TIDAL is left out: it is neither that playlist nor a reason to create a
-/// second one there.
+/// second one there. Skip instead of an Update or Create by guess:
+/// - the name fits several local playlists or several entries still on TIDAL;
+/// - it would be created, but TIDAL has a playlist with that title which no
+///   entry knows. A Pull tells whether they are the same.
 + (NSArray<JLTidalSyncChange *> *)pushChangesForLocalPlaylists:(NSArray<JLTidalLocalPlaylist *> *)localPlaylists
                                                     uuidToName:(NSDictionary<NSString *, NSString *> *)uuidToName
                                                     nameToUUID:(NSDictionary<NSString *, NSString *> *)nameToUUID
                                                     uuidToGUID:(NSDictionary<NSString *, NSString *> *)uuidToGUID
-                                               knownTidalUUIDs:(NSSet<NSString *> *)knownTidalUUIDs;
+                                               tidalPlaylists:(NSArray<JLTidalPlaylist *> *)tidalPlaylists;
+
+#pragma mark - Replacing tracks
+
+/// Whether an import may take the place of a playlist's rows: it delivered
+/// something, and every requested track the playlist has now.
++ (BOOL)mayReplaceTrackIDs:(NSSet<NSString *> *)currentIDs
+             withDelivered:(NSArray<NSString *> *)deliveredIDs
+                 requested:(NSArray<NSString *> *)requestedIDs;
+
+#pragma mark - Track diff
 
 /// Local track IDs not yet present on Tidal (order not preserved).
 + (NSArray<NSString *> *)trackIDsToAddFromLocalIDs:(NSArray<NSString *> *)localIDs
