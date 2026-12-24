@@ -192,6 +192,11 @@ typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
 - (JLTidalOperationHandle *)getAlbumTracksForAlbumID:(NSString *)albumID
                                           completion:(JLTidalTracksCompletion)completion;
 
+/// The same for sync: a page without its items, or with an entry that can't be
+/// read, fails the fetch instead of giving fewer tracks.
+- (JLTidalOperationHandle *)getCompleteAlbumTracksForAlbumID:(NSString *)albumID
+                                                  completion:(JLTidalTracksCompletion)completion;
+
 #pragma mark - Artist API
 
 /// Get top tracks for an artist. nil for an empty artist ID (completion ran).
@@ -212,8 +217,9 @@ typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
                         completion:(JLTidalTracksCompletion)completion;
 
 /// Get ALL favorite tracks, paging until a short page. Fails (nil result)
-/// on any page error or when the pagination ceiling is hit — never returns
-/// a partial list as if complete.
+/// on any page error, when the pagination ceiling is hit, or when a page has
+/// no items or an entry that can't be read — never returns a partial list as
+/// if complete.
 - (void)getAllFavoriteTracksWithCompletion:(JLTidalTracksCompletion)completion;
 
 /// Get user's favorite albums
@@ -236,7 +242,9 @@ typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
 #pragma mark - Playlists API
 
 /// Get user's playlists. Pages internally until a short page, so the
-/// result is always the complete list (or an error — never truncated).
+/// result is always the complete list (or an error — never truncated). A list
+/// with a playlist twice, or with fewer than its stated total, is read once
+/// more from the start, then it is an error.
 - (void)getUserPlaylistsWithCompletion:(JLTidalPlaylistsCompletion)completion;
 
 /// Get tracks for a playlist (single page). nil for an empty UUID (completion ran).
@@ -245,13 +253,17 @@ typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
                                                            offset:(NSInteger)offset
                                                        completion:(JLTidalTracksCompletion)completion;
 
-/// Get ALL tracks for a playlist, paging until a short page (same failure
-/// semantics as getAllFavoriteTracksWithCompletion:). Cancels like
-/// getAlbumTracksForAlbumID:completion:.
+/// Get ALL tracks for a playlist, paging until a short page. Entries that
+/// can't be read are left out. Cancels like getAlbumTracksForAlbumID:completion:.
 - (JLTidalOperationHandle *)getAllPlaylistTracksForPlaylistID:(NSString *)playlistUUID
                                                    completion:(JLTidalTracksCompletion)completion;
 
-/// Create a new playlist
+/// The same for sync, with the failure semantics of
+/// getAllFavoriteTracksWithCompletion:.
+- (JLTidalOperationHandle *)getCompletePlaylistTracksForPlaylistID:(NSString *)playlistUUID
+                                                        completion:(JLTidalTracksCompletion)completion;
+
+/// Create a new playlist. An answer without the playlist's id is an error.
 - (void)createPlaylistWithTitle:(NSString *)title
                     description:(nullable NSString *)description
                      completion:(JLTidalPlaylistCompletion)completion;

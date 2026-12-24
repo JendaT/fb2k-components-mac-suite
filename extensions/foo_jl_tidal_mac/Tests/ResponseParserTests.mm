@@ -241,14 +241,34 @@ static void testWrappedItemLists(void) {
     CHECK_STREQ(albums[0].title, @"FavLP", "wrapped album title");
 }
 
-static void testCompleteListing(void) {
-    NSArray *good = @[@{@"uuid": @"pl-1", @"title": @"Mix"}, @{@"uuid": @"pl-2", @"title": @"Mix"}];
-    CHECK([Parser isEveryItemOf:good parsedInto:[Parser playlistsFromItems:good]], "every entry read");
-    CHECK([Parser isEveryItemOf:@[] parsedInto:@[]], "an empty listing is complete");
-    NSArray *bad = @[@{@"uuid": @"pl-1", @"title": @"Mix"}, @{@"title": @"No id"}];
-    CHECK(![Parser isEveryItemOf:bad parsedInto:[Parser playlistsFromItems:bad]], "an entry without an id");
-    CHECK(![Parser isEveryItemOf:nil parsedInto:[Parser playlistsFromItems:nil]], "no items is not empty");
-    CHECK(![Parser isEveryItemOf:[NSNull null] parsedInto:@[]], "null items is not empty");
+static void testListingPages(void) {
+    NSDictionary *good = @{@"items": @[@{@"uuid": @"pl-1", @"title": @"Mix"}, @{@"uuid": @"pl-2", @"title": @"Mix"}],
+                           @"totalNumberOfItems": @7};
+    JLTidalListingPage *page = [Parser playlistPageFromResponse:good strict:YES];
+    CHECK(page.entries.count == 2 && page.itemCount == 2 && page.total == 7, "every entry read");
+    page = [Parser playlistPageFromResponse:@{@"items": @[]} strict:YES];
+    CHECK(page != nil && page.itemCount == 0 && page.total == -1, "an empty listing is a listing");
+
+    NSDictionary *bad = @{@"items": @[@{@"uuid": @"pl-1", @"title": @"Mix"}, @{@"title": @"No id"}]};
+    CHECK([Parser playlistPageFromResponse:bad strict:YES] == nil, "strict: an entry without an id");
+    page = [Parser playlistPageFromResponse:bad strict:NO];
+    CHECK(page.entries.count == 1 && page.itemCount == 2, "lenient: left out, but counted");
+
+    for (id json in @[@{}, @{@"items": [NSNull null]}, @[], [NSNull null]]) {
+        CHECK([Parser trackPageFromResponse:json strict:YES] == nil, "strict: no items is not empty");
+        CHECK_EQ([Parser trackPageFromResponse:json strict:NO].itemCount, (NSInteger)0, "lenient: no items is empty");
+    }
+
+    // A video is no track; a withdrawn track is one; a null entry is a gap.
+    NSDictionary *withdrawn = @{@"id": @3, @"title": @"Gone", @"streamReady": @NO, @"allowStreaming": @NO};
+    NSArray *mixed = @[@{@"item": trackDict(@"1", @"A", nil), @"type": @"track"},
+                       @{@"item": @{@"id": @2, @"title": @"Clip"}, @"type": @"video"},
+                       @{@"id": @4, @"title": @"Clip", @"type": @"Music Video"}, withdrawn];
+    page = [Parser trackPageFromResponse:@{@"items": mixed} strict:YES];
+    CHECK(page.itemCount == 4 && page.entries.count == 2, "videos are counted, not read");
+    CHECK_STREQ([page.entries.lastObject trackID], @"3", "a withdrawn track reads as a track");
+    NSArray *gap = [mixed arrayByAddingObject:@{@"item": [NSNull null], @"type": @"track"}];
+    CHECK([Parser trackPageFromResponse:@{@"items": gap} strict:YES] == nil, "strict: a null track");
 }
 
 // GET /v1/albums/<id>: the saver files and tags downloads by this artist,
@@ -402,7 +422,7 @@ int main(void) {
         testArtistID();
         testDisplayTitle();
         testWrappedItemLists();
-        testCompleteListing();
+        testListingPages();
         testSingleAlbumResponse();
         testFolderItems();
         testFolderListing();

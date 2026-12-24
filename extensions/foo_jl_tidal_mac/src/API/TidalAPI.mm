@@ -56,10 +56,11 @@ static NSError *JLTidalTransportError(NSError *transportError) {
 static const NSInteger kTidalPaginationCeiling = 10000;
 
 typedef void (^JLTidalPageCompletion)(NSArray * _Nullable items, NSError * _Nullable error);
+typedef void (^JLTidalListingPageCompletion)(JLTidalListingPage * _Nullable page, NSError * _Nullable error);
 // Returns the page request's handle (nil when it cannot be cancelled), so a
 // cancelled paged fetch can abort the page in flight.
 typedef id<JLTidalCancellable> _Nullable (^JLTidalPageFetch)(NSInteger limit, NSInteger offset,
-                                                             JLTidalPageCompletion pageCompletion);
+                                                             JLTidalListingPageCompletion pageCompletion);
 
 @implementation JLTidalDeviceCode
 
@@ -251,17 +252,19 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
         completion(nil, JLTidalCancelledError());
         return;
     }
-    id<JLTidalCancellable> page = pageFetch(limit, offset, ^(NSArray *items, NSError *error) {
-        if (error) {
-            completion(nil, error);
+    id<JLTidalCancellable> request = pageFetch(limit, offset, ^(JLTidalListingPage *page, NSError *error) {
+        if (error || !page) {
+            completion(nil, error ?: JLTidalError(JLTidalErrorInvalidResponse,
+                [NSString stringWithFormat:@"The list of %@ could not be read completely", what]));
             return;
         }
-        if (items.count > 0) {
-            [accumulated addObjectsFromArray:items];
-        }
+        [accumulated addObjectsFromArray:page.entries];
+        // By the entries the server sent: one that was left out must not make
+        // a full page look like the last, nor shift the next offset.
+        const NSInteger received = offset + page.itemCount;
         JLTidalPageAction action =
-            [JLTidalPaginationPolicy actionAfterPageCount:(NSInteger)items.count
-                                              accumulated:(NSInteger)accumulated.count
+            [JLTidalPaginationPolicy actionAfterPageCount:page.itemCount
+                                              accumulated:received
                                                     limit:limit
                                                   ceiling:kTidalPaginationCeiling];
         switch (action) {
@@ -278,7 +281,7 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
                 break;
             case JLTidalPageActionContinue:
                 [self fetchPagesWithLimit:limit
-                                   offset:(NSInteger)accumulated.count
+                                   offset:received
                               accumulated:accumulated
                               description:what
                                 operation:operation
@@ -287,7 +290,14 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
                 break;
         }
     });
-    [operation addChild:page];
+    [operation addChild:request];
+}
+
+// A strict page that parsed: nil also when an empty first page contradicts
+// the stated total, which would read as a collection that was emptied.
+static JLTidalListingPage *JLTidalCheckedPage(JLTidalListingPage *page, NSInteger offset, BOOL strict) {
+    if (strict && offset == 0 && page.itemCount == 0 && page.total > 0) return nil;
+    return page;
 }
 
 #pragma mark - OAuth Device Authorization
@@ -887,7 +897,17 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
         completion(@[], nil);
         return nil;
     }
+    return [self getAlbumTrackPageForAlbumID:albumID limit:limit offset:offset strict:NO
+                                  completion:^(JLTidalListingPage *page, NSError *error) {
+        completion(page.entries, error);
+    }];
+}
 
+- (JLTidalRequestHandle *)getAlbumTrackPageForAlbumID:(NSString *)albumID
+                                                limit:(NSInteger)limit
+                                               offset:(NSInteger)offset
+                                               strict:(BOOL)strict
+                                           completion:(JLTidalListingPageCompletion)completion {
     NSString *urlStr = [NSString stringWithFormat:@"%@/v1/albums/%@/tracks?limit=%ld&offset=%ld",
                         kTidalAPIBaseURL, albumID, (long)limit, (long)offset];
 
@@ -899,11 +919,11 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             return;
         }
 
-        NSArray<JLTidalTrack *> *tracks =
-            [JLTidalResponseParser tracksFromItems:json[@"items"]];
+        JLTidalListingPage *page =
+            JLTidalCheckedPage([JLTidalResponseParser trackPageFromResponse:json strict:strict], offset, strict);
         tidal::logDebug([[NSString stringWithFormat:@"Album %@ page at %ld: %lu tracks",
-                          albumID, (long)offset, (unsigned long)tracks.count] UTF8String]);
-        completion(tracks, nil);
+                          albumID, (long)offset, (unsigned long)page.entries.count] UTF8String]);
+        completion(page, nil);
     }];
 }
 
@@ -912,6 +932,17 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 // the album's true numberOfTracks. Paginate like every other collection.
 - (JLTidalOperationHandle *)getAlbumTracksForAlbumID:(NSString *)albumID
                                           completion:(JLTidalTracksCompletion)completion {
+    return [self getAllAlbumTracksForAlbumID:albumID strict:NO completion:completion];
+}
+
+- (JLTidalOperationHandle *)getCompleteAlbumTracksForAlbumID:(NSString *)albumID
+                                                  completion:(JLTidalTracksCompletion)completion {
+    return [self getAllAlbumTracksForAlbumID:albumID strict:YES completion:completion];
+}
+
+- (JLTidalOperationHandle *)getAllAlbumTracksForAlbumID:(NSString *)albumID
+                                                 strict:(BOOL)strict
+                                             completion:(JLTidalTracksCompletion)completion {
     if (!albumID.length) {
         completion(@[], nil);
         JLTidalOperationHandle *done = [[JLTidalOperationHandle alloc] init];
@@ -920,11 +951,9 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
     }
 
     JLTidalPageFetch pageFetch = ^id<JLTidalCancellable>(NSInteger limit, NSInteger offset,
-                                                        JLTidalPageCompletion pageCompletion) {
-        return [self getAlbumTracksForAlbumID:albumID limit:limit offset:offset
-                                   completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
-            pageCompletion(tracks, error);
-        }];
+                                                        JLTidalListingPageCompletion pageCompletion) {
+        return [self getAlbumTrackPageForAlbumID:albumID limit:limit offset:offset strict:strict
+                                      completion:pageCompletion];
     };
 
     return [self fetchAllPagesWithLimit:100
@@ -1028,6 +1057,16 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 - (void)getFavoriteTracksWithLimit:(NSInteger)limit
                             offset:(NSInteger)offset
                         completion:(JLTidalTracksCompletion)completion {
+    [self getFavoriteTrackPageWithLimit:limit offset:offset strict:NO
+                             completion:^(JLTidalListingPage *page, NSError *error) {
+        completion(page.entries, error);
+    }];
+}
+
+- (void)getFavoriteTrackPageWithLimit:(NSInteger)limit
+                               offset:(NSInteger)offset
+                               strict:(BOOL)strict
+                           completion:(JLTidalListingPageCompletion)completion {
     NSString *userId = self.session.userId;
     if (!userId.length) {
         completion(nil, JLTidalError(JLTidalErrorNotAuthenticated, @"No user ID available"));
@@ -1045,22 +1084,18 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             return;
         }
 
-        // Favorites API wraps each track in an "item" key
-        NSArray<JLTidalTrack *> *tracks =
-            [JLTidalResponseParser tracksFromWrappedItems:json[@"items"]];
+        JLTidalListingPage *page =
+            JLTidalCheckedPage([JLTidalResponseParser trackPageFromResponse:json strict:strict], offset, strict);
         tidal::logDebug([[NSString stringWithFormat:@"Got %lu favorite tracks",
-                          (unsigned long)tracks.count] UTF8String]);
-        completion(tracks, nil);
+                          (unsigned long)page.entries.count] UTF8String]);
+        completion(page, nil);
     }];
 }
 
 - (void)getAllFavoriteTracksWithCompletion:(JLTidalTracksCompletion)completion {
     JLTidalPageFetch pageFetch = ^id<JLTidalCancellable>(NSInteger limit, NSInteger offset,
-                                                        JLTidalPageCompletion pageCompletion) {
-        [self getFavoriteTracksWithLimit:limit offset:offset
-                              completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
-            pageCompletion(tracks, error);
-        }];
+                                                        JLTidalListingPageCompletion pageCompletion) {
+        [self getFavoriteTrackPageWithLimit:limit offset:offset strict:YES completion:pageCompletion];
         return nil;
     };
 
@@ -1075,14 +1110,16 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 - (void)getFavoriteAlbumsWithLimit:(NSInteger)limit
                             offset:(NSInteger)offset
                         completion:(JLTidalAlbumsCompletion)completion {
-    [self getFavoriteAlbumsWithLimit:limit offset:offset requireEveryItem:NO completion:completion];
+    [self getFavoriteAlbumPageWithLimit:limit offset:offset strict:NO
+                             completion:^(JLTidalListingPage *page, NSError *error) {
+        completion(page.entries, error);
+    }];
 }
 
-// `requireEveryItem`: a page with an entry that can't be read is an error.
-- (void)getFavoriteAlbumsWithLimit:(NSInteger)limit
-                            offset:(NSInteger)offset
-                  requireEveryItem:(BOOL)requireEveryItem
-                        completion:(JLTidalAlbumsCompletion)completion {
+- (void)getFavoriteAlbumPageWithLimit:(NSInteger)limit
+                               offset:(NSInteger)offset
+                               strict:(BOOL)strict
+                           completion:(JLTidalListingPageCompletion)completion {
     NSString *userId = self.session.userId;
     if (!userId.length) {
         completion(nil, JLTidalError(JLTidalErrorNotAuthenticated, @"No user ID available"));
@@ -1100,28 +1137,19 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             return;
         }
 
-        NSArray<JLTidalAlbum *> *albums =
-            [JLTidalResponseParser albumsFromWrappedItems:json[@"items"]];
-        if (requireEveryItem &&
-            ![JLTidalResponseParser isEveryItemOf:json[@"items"] parsedInto:albums]) {
-            completion(nil, JLTidalError(JLTidalErrorInvalidResponse,
-                @"The favorite album listing could not be read completely"));
-            return;
-        }
-        [self noteAlbums:albums];
+        JLTidalListingPage *page =
+            JLTidalCheckedPage([JLTidalResponseParser albumPageFromResponse:json strict:strict], offset, strict);
+        [self noteAlbums:page.entries ?: @[]];
         tidal::logDebug([[NSString stringWithFormat:@"Got %lu favorite albums",
-                          (unsigned long)albums.count] UTF8String]);
-        completion(albums, nil);
+                          (unsigned long)page.entries.count] UTF8String]);
+        completion(page, nil);
     }];
 }
 
 - (void)getAllFavoriteAlbumsWithCompletion:(JLTidalAlbumsCompletion)completion {
     JLTidalPageFetch pageFetch = ^id<JLTidalCancellable>(NSInteger limit, NSInteger offset,
-                                                        JLTidalPageCompletion pageCompletion) {
-        [self getFavoriteAlbumsWithLimit:limit offset:offset requireEveryItem:YES
-                              completion:^(NSArray<JLTidalAlbum *> *albums, NSError *error) {
-            pageCompletion(albums, error);
-        }];
+                                                        JLTidalListingPageCompletion pageCompletion) {
+        [self getFavoriteAlbumPageWithLimit:limit offset:offset strict:YES completion:pageCompletion];
         return nil;
     };
 
@@ -1184,14 +1212,21 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 #pragma mark - Playlists API
 
 - (void)getUserPlaylistsWithCompletion:(JLTidalPlaylistsCompletion)completion {
+    [self getUserPlaylistsIsRetry:NO completion:completion];
+}
+
+- (void)getUserPlaylistsIsRetry:(BOOL)isRetry completion:(JLTidalPlaylistsCompletion)completion {
     NSString *userId = self.session.userId;
     if (!userId.length) {
         completion(nil, JLTidalError(JLTidalErrorNotAuthenticated, @"No user ID available"));
         return;
     }
 
+    // Set by one page after another, read when the last one is in.
+    __block NSInteger received = 0;
+    __block NSInteger total = -1;
     JLTidalPageFetch pageFetch = ^id<JLTidalCancellable>(NSInteger limit, NSInteger offset,
-                                                        JLTidalPageCompletion pageCompletion) {
+                                                        JLTidalListingPageCompletion pageCompletion) {
         NSString *urlStr = [NSString stringWithFormat:@"%@/v1/users/%@/playlists?limit=%ld&offset=%ld",
                             kTidalAPIBaseURL, userId, (long)limit, (long)offset];
         return [self requestWithURL:[NSURL URLWithString:urlStr] method:@"GET" body:nil
@@ -1200,13 +1235,10 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
                 pageCompletion(nil, error);
                 return;
             }
-            NSArray<JLTidalPlaylist *> *playlists = [JLTidalResponseParser playlistsFromItems:json[@"items"]];
-            if (![JLTidalResponseParser isEveryItemOf:json[@"items"] parsedInto:playlists]) {
-                pageCompletion(nil, JLTidalError(JLTidalErrorInvalidResponse,
-                    @"The playlist listing could not be read completely"));
-                return;
-            }
-            pageCompletion(playlists, nil);
+            JLTidalListingPage *page = [JLTidalResponseParser playlistPageFromResponse:json strict:YES];
+            received = offset + page.itemCount;
+            total = page ? page.total : -1;
+            pageCompletion(page, nil);
         }];
     };
 
@@ -1214,6 +1246,18 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
                      description:@"user playlists"
                        pageFetch:pageFetch
                       completion:^(NSArray *playlists, NSError *error) {
+        if (!error && (received < total ||
+                       [NSSet setWithArray:[playlists valueForKey:@"playlistUUID"]].count != playlists.count)) {
+            // A playlist added or removed meanwhile shifts the pages.
+            if (!isRetry) {
+                tidal::logInfo("The playlist listing changed while it was read; reading it again");
+                [self getUserPlaylistsIsRetry:YES completion:completion];
+                return;
+            }
+            completion(nil, JLTidalError(JLTidalErrorInvalidResponse,
+                @"TIDAL's playlist listing is incomplete; try again"));
+            return;
+        }
         if (!error) {
             tidal::logDebug([[NSString stringWithFormat:@"Got %lu playlists",
                               (unsigned long)playlists.count] UTF8String]);
@@ -1230,7 +1274,17 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
         completion(@[], nil);
         return nil;
     }
+    return [self getPlaylistTrackPageForPlaylistID:playlistUUID limit:limit offset:offset strict:NO
+                                        completion:^(JLTidalListingPage *page, NSError *error) {
+        completion(page.entries, error);
+    }];
+}
 
+- (JLTidalRequestHandle *)getPlaylistTrackPageForPlaylistID:(NSString *)playlistUUID
+                                                      limit:(NSInteger)limit
+                                                     offset:(NSInteger)offset
+                                                     strict:(BOOL)strict
+                                                 completion:(JLTidalListingPageCompletion)completion {
     NSString *urlStr = [NSString stringWithFormat:@"%@/v1/playlists/%@/tracks?limit=%ld&offset=%ld",
                         kTidalAPIBaseURL, playlistUUID, (long)limit, (long)offset];
 
@@ -1242,16 +1296,26 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             return;
         }
 
-        // Playlist tracks API wraps each track in an "item" key
-        NSArray<JLTidalTrack *> *tracks =
-            [JLTidalResponseParser tracksFromWrappedItems:json[@"items"]];
-        tidal::logDebug([[NSString stringWithFormat:@"Playlist %@ has %lu tracks",
-                          playlistUUID, (unsigned long)tracks.count] UTF8String]);
-        completion(tracks, nil);
+        JLTidalListingPage *page =
+            JLTidalCheckedPage([JLTidalResponseParser trackPageFromResponse:json strict:strict], offset, strict);
+        tidal::logDebug([[NSString stringWithFormat:@"Playlist %@ page at %ld: %lu tracks",
+                          playlistUUID, (long)offset, (unsigned long)page.entries.count] UTF8String]);
+        completion(page, nil);
     }];
 }
 
 - (JLTidalOperationHandle *)getAllPlaylistTracksForPlaylistID:(NSString *)playlistUUID
+                                                   completion:(JLTidalTracksCompletion)completion {
+    return [self getAllPlaylistTracksForPlaylistID:playlistUUID strict:NO completion:completion];
+}
+
+- (JLTidalOperationHandle *)getCompletePlaylistTracksForPlaylistID:(NSString *)playlistUUID
+                                                        completion:(JLTidalTracksCompletion)completion {
+    return [self getAllPlaylistTracksForPlaylistID:playlistUUID strict:YES completion:completion];
+}
+
+- (JLTidalOperationHandle *)getAllPlaylistTracksForPlaylistID:(NSString *)playlistUUID
+                                                       strict:(BOOL)strict
                                                    completion:(JLTidalTracksCompletion)completion {
     if (!playlistUUID.length) {
         completion(@[], nil);
@@ -1261,11 +1325,9 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
     }
 
     JLTidalPageFetch pageFetch = ^id<JLTidalCancellable>(NSInteger limit, NSInteger offset,
-                                                        JLTidalPageCompletion pageCompletion) {
-        return [self getPlaylistTracksForPlaylistID:playlistUUID limit:limit offset:offset
-                                         completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
-            pageCompletion(tracks, error);
-        }];
+                                                        JLTidalListingPageCompletion pageCompletion) {
+        return [self getPlaylistTrackPageForPlaylistID:playlistUUID limit:limit offset:offset strict:strict
+                                            completion:pageCompletion];
     };
 
     return [self fetchAllPagesWithLimit:200
@@ -1303,6 +1365,11 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
         }
 
         JLTidalPlaylist *playlist = [[JLTidalPlaylist alloc] initWithDictionary:json];
+        if (!playlist) {
+            completion(nil, JLTidalError(JLTidalErrorInvalidResponse,
+                @"TIDAL's answer does not name the new playlist; check on TIDAL whether it was created"));
+            return;
+        }
         tidal::logDebug([[NSString stringWithFormat:@"Created playlist: %@ (%@)",
                           playlist.title, playlist.playlistUUID] UTF8String]);
         completion(playlist, nil);
