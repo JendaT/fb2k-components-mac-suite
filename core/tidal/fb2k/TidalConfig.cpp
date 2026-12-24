@@ -1,14 +1,12 @@
 //
-//  TidalConfig.mm
-//  foo_jl_tidal_mac
+//  TidalConfig.cpp
 //
 //  Configuration storage using fb2k::configStore (persists on macOS)
 //
 
-#import <Foundation/Foundation.h>
-#include "TidalConfig.h"
+#include "tidal/fb2k/TidalConfig.h"
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
 pfc::string8 TidalConfig::getFullKey(const char* key) {
     pfc::string8 fullKey;
@@ -93,17 +91,11 @@ void TidalConfig::setConfigString(const char* key, const std::string& value) {
 
 // Convenience accessors
 
-JLTidalQuality TidalConfig::getPreferredQuality() {
-    // A profile that still stores HI_RES (MQA) is migrated to LOSSLESS, the
-    // same move Lyrion's TIDAL plugin makes: the tier no longer exists, so
-    // requesting it just spends a round trip. See kDefaultPreferredQuality.
-    JLTidalQuality stored =
-        static_cast<JLTidalQuality>(getConfigInt(kPreferredQuality, kDefaultPreferredQuality));
-    if (stored == JLTidalQualityHiRes) return JLTidalQualityLossless;
-    return stored;
+Quality TidalConfig::getPreferredQuality() {
+    return preferredQualityFromStored(getConfigInt(kPreferredQuality, kDefaultPreferredQuality));
 }
 
-void TidalConfig::setPreferredQuality(JLTidalQuality quality) {
+void TidalConfig::setPreferredQuality(Quality quality) {
     setConfigInt(kPreferredQuality, static_cast<int>(quality));
 }
 
@@ -181,11 +173,7 @@ void TidalConfig::setGenreMapJSON(const std::string& json) {
 }
 
 int TidalConfig::getSignInDisplay() {
-    int mode = getConfigInt(kSignInDisplay, kDefaultSignInDisplay);
-    if (mode < SignInDisplayHidden || mode > SignInDisplayUsername) {
-        return kDefaultSignInDisplay;
-    }
-    return mode;
+    return signInDisplayFromStored(getConfigInt(kSignInDisplay, kDefaultSignInDisplay));
 }
 
 void TidalConfig::setSignInDisplay(int mode) {
@@ -196,4 +184,4 @@ bool TidalConfig::isDownloadFeatureEnabled() {
     return getConfigBool(kDownloadEnabled, kDefaultDownloadEnabled);
 }
 
-} // namespace tidal
+JL_COMPONENT_END

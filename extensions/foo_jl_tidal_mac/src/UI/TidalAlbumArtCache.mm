@@ -6,7 +6,9 @@
 //
 
 #import "TidalAlbumArtCache.h"
-#import "../Core/TidalConfig.h"
+#include "../fb2k_sdk.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/fb2k/TidalConfig.h"
 
 static NSString * const kTidalImageBaseURL = @"https://resources.tidal.com/images";
 

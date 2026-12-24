@@ -7,7 +7,9 @@
 
 #import "TidalPreferencesController.h"
 #import "../Services/TidalAuthService.h"
-#import "../Core/TidalConfig.h"
+#include "../fb2k_sdk.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/fb2k/TidalConfig.h"
 #import "../Core/StreamCache.h"
 #import "../Integration/TidalInputDecoder.h"
 #import "../API/TidalConstants.h"
@@ -490,7 +492,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
 
 - (void)loadSettings {
     // Quality
-    JLTidalQuality quality = tidal::TidalConfig::getPreferredQuality();
+    JLTidalQuality quality = JLTidalQualityFromCore(tidal::TidalConfig::getPreferredQuality());
     [self.qualityPopup selectItemAtIndex:popupIndexForQuality(quality)];
 
     // Debug
@@ -903,7 +905,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
 
 - (void)qualityChanged:(id)sender {
     NSInteger index = [self.qualityPopup indexOfSelectedItem];
-    tidal::TidalConfig::setPreferredQuality(qualityForPopupIndex(index));
+    tidal::TidalConfig::setPreferredQuality(JLTidalCoreQuality(qualityForPopupIndex(index)));
 }
 
 - (void)debugChanged:(id)sender {

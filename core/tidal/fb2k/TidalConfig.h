@@ -1,62 +1,17 @@
 //
 //  TidalConfig.h
-//  foo_jl_tidal_mac
 //
 //  Configuration storage using fb2k::configStore (persists on macOS)
 //
 
 #pragma once
 
-#include "../fb2k_sdk.h"
-#include "../API/TidalConstants.h"
-#include "TidalNamespace.h"
+#include <SDK/foobar2000.h>
+#include "tidal/TidalSettings.h"
 #include "tidal/TidalLog.h"
 #include <string>
 
-namespace tidal {
-
-// Configuration key prefix
-static const char* const kConfigPrefix = "tidal.";
-
-// Configuration keys
-static const char* const kPreferredQuality = "preferred_quality";
-static const char* const kDebugLogging = "debug_logging";
-static const char* const kCacheStreamUrls = "cache_stream_urls";
-static const char* const kDASHEnabled = "dash_enabled";
-static const char* const kLibraryRoot = "library_root";
-static const char* const kLastSaveFolder = "last_save_folder";
-static const char* const kIncomeFolder = "income_folder";
-static const char* const kSaveFlat = "save_flat";
-static const char* const kGenreMap = "genre_map";
-static const char* const kSignInDisplay = "signin_display";
-static const char* const kUseReplayGain = "use_replaygain";
-// Hidden gate for the personal library-download feature. Deliberately absent
-// from the preferences UI: toggled by writing the config store directly, see
-// docs/hidden-options.md. Full key: "tidal.TI_download_on".
-static const char* const kDownloadEnabled = "TI_download_on";
-
-// Default values
-constexpr int kDefaultPreferredQuality = static_cast<int>(JLTidalQualityHiResLossless);
-#ifdef DEBUG
-constexpr bool kDefaultDebugLogging = true;
-#else
-constexpr bool kDefaultDebugLogging = false;
-#endif
-constexpr bool kDefaultCacheStreamUrls = true;
-constexpr bool kDefaultDASHEnabled = true;
-constexpr bool kDefaultDownloadEnabled = false;
-// On: Tidal's ReplayGain is the right data for anyone whose library is tagged.
-// The setting exists for libraries that are not, where applying it leaves
-// Tidal tracks several dB quieter than everything around them.
-constexpr bool kDefaultUseReplayGain = true;
-
-// What the browser panel shows in its idle status line.
-enum SignInDisplay {
-    SignInDisplayHidden = 0,
-    SignInDisplayEmail = 1,
-    SignInDisplayUsername = 2,
-};
-constexpr int kDefaultSignInDisplay = SignInDisplayEmail;
+JL_COMPONENT_BEGIN(tidal)
 
 class TidalConfig {
 public:
@@ -76,8 +31,8 @@ public:
     // Convenience accessors
 
     // Preferred audio quality
-    static JLTidalQuality getPreferredQuality();
-    static void setPreferredQuality(JLTidalQuality quality);
+    static Quality getPreferredQuality();
+    static void setPreferredQuality(Quality quality);
 
     // Debug logging enabled
     static bool isDebugLoggingEnabled();
@@ -140,4 +95,4 @@ inline void refreshDebugLoggingCache() {
     debugLoggingCacheRef() = TidalConfig::isDebugLoggingEnabled();
 }
 
-} // namespace tidal
+JL_COMPONENT_END

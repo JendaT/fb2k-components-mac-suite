@@ -9,7 +9,7 @@
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
 #include "../../../../shared/version.h"
-#include "../Core/TidalConfig.h"
+#include "tidal/fb2k/TidalConfig.h"
 #include "../Core/KeychainHelper.h"
 #include "../Core/StreamCache.h"
 #include "../Core/TidalNamespace.h"

@@ -9,7 +9,9 @@
 #import "TidalAlbumArtCache.h"
 #import "TidalSyncRunner.h"
 #import "../Core/BrowserLogic.h"
-#import "../Core/TidalConfig.h"
+#include "../fb2k_sdk.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/fb2k/TidalConfig.h"
 #import "../Core/TidalModels.h"
 #import "../Core/TidalPlaylistSync.h"
 #import "../Core/URLUtils.h"
@@ -18,7 +20,6 @@
 #import "../Services/TidalAuthService.h"
 #import "../Services/TidalSearchService.h"
 #import "../Services/TidalStreamResolver.h"
-#include "../fb2k_sdk.h"
 #import "../../../../shared/UIStyles.h"
 
 // Column identifiers - tracks

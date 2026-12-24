@@ -7,7 +7,9 @@
 //
 
 #include "TidalPlaylistLock.h"
-#include "../Core/TidalConfig.h"
+#include "../fb2k_sdk.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/fb2k/TidalConfig.h"
 #include <map>
 #include <mutex>
 

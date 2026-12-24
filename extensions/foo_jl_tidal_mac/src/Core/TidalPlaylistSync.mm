@@ -10,7 +10,9 @@
 #include <atomic>
 #include <memory>
 #import "../Services/TidalStreamResolver.h"
-#import "TidalConfig.h"
+#include "../fb2k_sdk.h"
+#include "TidalNamespace.h"
+#include "tidal/fb2k/TidalConfig.h"
 #import "TidalModels.h"
 #import "SyncPlanner.h"
 #import "SyncMap.h"
@@ -19,7 +21,6 @@
 #import "DownloadLink.h"
 #import "../API/TidalAPI.h"
 #import "../Integration/TidalPlaylistLock.h"
-#include "../fb2k_sdk.h"
 
 // JLTidalSyncChange / JLTidalSyncReport implementations live in
 // SyncPlanner.mm so the pure planner and its tests link without this

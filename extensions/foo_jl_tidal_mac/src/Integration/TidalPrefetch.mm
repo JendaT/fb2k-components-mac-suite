@@ -10,7 +10,8 @@
 
 #include "../fb2k_sdk.h"
 #import "../Core/URLUtils.h"
-#import "../Core/TidalConfig.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/fb2k/TidalConfig.h"
 #import "../Core/TidalModels.h"
 #import "../Services/TidalStreamResolver.h"
 #import "TidalDashCache.h"
@@ -107,7 +108,7 @@ private:
         // decoder will later ask for.
         JLTidalQuality requested = parsed->quality
             ? *parsed->quality
-            : tidal::TidalConfig::getPreferredQuality();
+            : JLTidalQualityFromCore(tidal::TidalConfig::getPreferredQuality());
 
         // Resolve (cached playback info is fast) then warm the blob.
         [[JLTidalStreamResolver shared] resolveStreamForTrackID:trackID

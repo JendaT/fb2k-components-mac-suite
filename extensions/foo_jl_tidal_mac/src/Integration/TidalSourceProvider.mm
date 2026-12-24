@@ -17,7 +17,7 @@
 #include "tidal/TidalLog.h"
 #include "tidal/TidalQuit.h"
 #import "../Core/TidalRelated.h"
-#include "../Core/TidalSourceGuid.h"
+#include "tidal/fb2k/TidalSourceGuid.h"
 #include "../Core/URLUtils.h"
 #import "../Services/TidalAuthService.h"
 #import "../Services/TidalSourceEngine.h"

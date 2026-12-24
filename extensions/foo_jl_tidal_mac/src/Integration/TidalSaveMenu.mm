@@ -22,7 +22,9 @@
 #include <map>
 #include <string>
 #import "../Core/DownloadLink.h"
-#import "../Core/TidalConfig.h"
+#include "../fb2k_sdk.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/fb2k/TidalConfig.h"
 
 // The folder picker's "no album folders" checkbox: keeps the panel's
 // message in step with it.

@@ -12,7 +12,8 @@
 #include <vector>
 #import "../API/TidalAPI.h"
 #import "../Core/LibraryLayout.h"
-#import "../Core/TidalConfig.h"
+#include "../fb2k_sdk.h"
+#include "tidal/fb2k/TidalConfig.h"
 #import "../Core/TidalModels.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/SaveCancelState.h"

@@ -21,4 +21,4 @@
 //
 // IMPORTANT: For macOS components, prefer fb2k::configStore over cfg_var_legacy
 // as cfg_var_legacy may not persist properly on macOS.
-// See TidalConfig.h for the recommended pattern.
+// See tidal/fb2k/TidalConfig.h for the recommended pattern.

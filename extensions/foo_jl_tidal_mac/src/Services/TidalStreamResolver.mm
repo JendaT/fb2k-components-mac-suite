@@ -8,7 +8,9 @@
 #import "TidalStreamResolver.h"
 #import "TidalAuthService.h"
 #import "../API/TidalAPI.h"
-#import "../Core/TidalConfig.h"
+#include "../fb2k_sdk.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/fb2k/TidalConfig.h"
 #import "../Core/TidalErrors.h"
 #import "../Core/MetadataSeed.h"
 #import "../Core/StreamCache.h"
@@ -75,7 +77,7 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
 - (void)resolveStreamForTrackID:(NSString *)trackID
                      completion:(JLTidalStreamResolverCompletion)completion {
     [self resolveStreamForTrackID:trackID
-                          quality:tidal::TidalConfig::getPreferredQuality()
+                          quality:JLTidalQualityFromCore(tidal::TidalConfig::getPreferredQuality())
                        completion:completion];
 }
 

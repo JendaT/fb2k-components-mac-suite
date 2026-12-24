@@ -9,7 +9,8 @@
 
 #include "../fb2k_sdk.h"
 #include "../Core/URLUtils.h"
-#include "../Core/TidalConfig.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/fb2k/TidalConfig.h"
 #import "../Services/TidalStreamResolver.h"
 #import "../UI/TidalAlbumArtCache.h"
 #import <dispatch/dispatch.h>
