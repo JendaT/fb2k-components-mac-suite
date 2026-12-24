@@ -18,6 +18,7 @@
 #import "../Core/PlorgPathCodec.h"
 #import "../Core/PlorgTreeOps.h"
 #import "../Core/TreeModel.h"
+#include "../Core/LinkStore.h"
 #include "../Core/TraktorSync.h"
 #include "../../../../shared/jl_playlist_kinds.h"
 
