@@ -507,7 +507,7 @@ int main(int argc, const char **argv) {
         across.segments = true;
         across.loudnessTarget = -23.0;   // below M and S
         across.showCorrelation = across.showBalance = false;
-        gallery.add("digital_forced_horizontal_target_23", 200, 190, across, snap);
+        gallery.add("digital_forced_horizontal_target_23", 440, 320, across, snap);   // wide enough for the side column
         DisplaySettings upright = d;
         upright.orientation = Orientation::Vertical;
         upright.showLoudness = upright.showBalance = false;
