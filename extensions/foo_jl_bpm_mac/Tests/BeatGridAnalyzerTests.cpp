@@ -50,7 +50,7 @@ std::vector<float> render(const Track &t) {
     Rng rng{ 4242 };
     for (auto &v : mono) v = static_cast<float>(0.01 * rng.next());
     for (double c : t.clicks) {
-        const auto start = static_cast<size_t>(std::lround(c * kRate));
+        const auto start = static_cast<size_t>(std::llround(c * kRate));
         for (size_t i = 0; i < static_cast<size_t>(0.12 * kRate) && start + i < frames; i++) {
             mono[start + i] += static_cast<float>(0.8 * std::exp(-static_cast<double>(i) / kRate / 0.02) * rng.next());
         }
@@ -78,29 +78,29 @@ BeatGrid analyse(const Track &t, const BeatGridHints &hints = {}) {
     return analyseBeatGrid(env.values(), env.bands(), env.framesPerSecond(), env.firstFrameSeconds(), t.seconds, hints);
 }
 
-std::vector<jl_phrase_state> phrases(const BeatGrid &g, size_t barsPerPhrase = 8) {
-    std::vector<jl_phrase_state> out;
+std::vector<PhraseState> phrases(const BeatGrid &g, size_t barsPerPhrase = 8) {
+    std::vector<PhraseState> out;
     for (size_t b = 0; b < g.bars.size(); b += barsPerPhrase) {
-        out.push_back(jl_classify_phrase(g.bars.data() + b, std::min(barsPerPhrase, g.bars.size() - b),
+        out.push_back(classifyPhrase(g.bars.data() + b, std::min(barsPerPhrase, g.bars.size() - b),
                                          static_cast<uint8_t>(g.source)));
     }
     return out;
 }
 
-const char *name(jl_phrase_state s) {
+const char *name(PhraseState s) {
     switch (s) {
-        case jl_phrase_locked: return "L";
-        case jl_phrase_drifting: return "D";
-        case jl_phrase_broken: return "B";
-        case jl_phrase_no_pulse: return "-";
-        case jl_phrase_reanchor: return "R";
+        case PhraseState::Locked: return "L";
+        case PhraseState::Drifting: return "D";
+        case PhraseState::Broken: return "B";
+        case PhraseState::NoPulse: return "-";
+        case PhraseState::Reanchor: return "R";
     }
     return "?";
 }
 
-void printPhrases(const std::vector<jl_phrase_state> &p) {
+void printPhrases(const std::vector<PhraseState> &p) {
     printf("    phrases: ");
-    for (jl_phrase_state s : p) printf("%s", name(s));
+    for (PhraseState s : p) printf("%s", name(s));
     printf("\n");
 }
 
@@ -108,24 +108,24 @@ void printPhrases(const std::vector<jl_phrase_state> &p) {
 std::vector<double> phaseErrors(const BeatGrid &g, const std::vector<double> &clicks) {
     std::vector<double> out;
     const double beat = g.beatSeconds();
-    for (double c : clicks) out.push_back(g.beatTime(std::lround((c - g.anchorSeconds) / beat)) - c);
+    for (double c : clicks) out.push_back(g.beatTime(std::llround((c - g.anchorSeconds) / beat)) - c);
     return out;
 }
 
 // A section's phrases from its bar 0, as the tests count them
-std::vector<jl_phrase_state> sectionPhrases(const GridSection &s, BeatSource source, size_t barsPerPhrase = 8) {
-    std::vector<jl_phrase_state> out;
+std::vector<PhraseState> sectionPhrases(const GridSection &s, BeatSource source, size_t barsPerPhrase = 8) {
+    std::vector<PhraseState> out;
     for (size_t b = 0; b < s.bars.size(); b += barsPerPhrase) {
-        out.push_back(jl_classify_phrase(s.bars.data() + b, std::min(barsPerPhrase, s.bars.size() - b),
+        out.push_back(classifyPhrase(s.bars.data() + b, std::min(barsPerPhrase, s.bars.size() - b),
                                          static_cast<uint8_t>(source)));
     }
     return out;
 }
 
 // Phrases that are not Locked, the section's last (partial) one aside
-size_t unlockedBeforeLast(const std::vector<jl_phrase_state> &p) {
+size_t unlockedBeforeLast(const std::vector<PhraseState> &p) {
     size_t n = 0;
-    for (size_t i = 0; i + 1 < p.size(); i++) n += p[i] != jl_phrase_locked;
+    for (size_t i = 0; i + 1 < p.size(); i++) n += p[i] != PhraseState::Locked;
     return n;
 }
 
@@ -278,7 +278,7 @@ void testClickTracks() {
         }
         CHECK_EQ(g.regions.size(), 1, "one region");
         bool locked = true;
-        for (jl_phrase_state s : phrases(g)) locked &= s == jl_phrase_locked;
+        for (PhraseState s : phrases(g)) locked &= s == PhraseState::Locked;
         if (!locked) printPhrases(phrases(g));
         CHECK(locked, "every phrase Locked");
         CHECK(!g.uncertain, "a steady beat is certain");
@@ -301,7 +301,7 @@ void testJitter() {
     printf("    jitter: bpm %.3f, %zu regions (%zu stable)\n", g.bpm, g.regions.size(), stableCount(g));
     CHECK(std::fabs(g.bpm - 128.0) <= 0.01, "BPM within 0.01");
     bool locked = true;
-    for (jl_phrase_state s : phrases(g)) locked &= s == jl_phrase_locked;
+    for (PhraseState s : phrases(g)) locked &= s == PhraseState::Locked;
     if (!locked) printPhrases(phrases(g));
     CHECK(locked, "every phrase Locked");
 }
@@ -314,7 +314,7 @@ void testPhaseJump() {
     CHECK(g.valid, "valid grid");
     if (!g.valid) return;
     CHECK_EQ(stableCount(g), 2, "two stable regions");
-    const std::vector<jl_phrase_state> p = phrases(g);
+    const std::vector<PhraseState> p = phrases(g);
     printPhrases(p);
 
     // The region start is flagged in the bar that holds the jump: the first shifted click
@@ -322,7 +322,7 @@ void testPhaseJump() {
     for (double c : t.clicks) {
         if (c >= 60.0) { firstShifted = c; break; }
     }
-    const size_t jumpBar = static_cast<size_t>(std::lround((firstShifted - g.anchorSeconds) / g.beatSeconds())) / 4;
+    const size_t jumpBar = static_cast<size_t>(std::llround((firstShifted - g.anchorSeconds) / g.beatSeconds())) / 4;
     bool flagged = false;
     for (size_t b = 0; b < g.bars.size(); b++) {
         if (g.bars[b].flags & kBarRegionStart) flagged |= b + 1 >= jumpBar && b <= jumpBar + 1;
@@ -334,10 +334,10 @@ void testPhaseJump() {
     const size_t jumpPhrase = jumpBar / 8;
     bool before = true, after = true;
     for (size_t i = 0; i < p.size(); i++) {
-        if (i < jumpPhrase) before &= p[i] == jl_phrase_broken;
-        if (i > jumpPhrase) after &= p[i] == jl_phrase_locked;
+        if (i < jumpPhrase) before &= p[i] == PhraseState::Broken;
+        if (i > jumpPhrase) after &= p[i] == PhraseState::Locked;
     }
-    CHECK(p.size() > jumpPhrase && p[jumpPhrase] == jl_phrase_reanchor, "the phrase with the jump re-anchors");
+    CHECK(p.size() > jumpPhrase && p[jumpPhrase] == PhraseState::Reanchor, "the phrase with the jump re-anchors");
     CHECK(before, "phrases off the master grid are Broken");
     CHECK(after, "phrases on it are Locked");
 
@@ -350,7 +350,7 @@ void testPhaseJump() {
     CHECK(std::fabs(b.anchorSeconds - firstShifted) <= 0.005, "its beat 0 is the first shifted click");
     CHECK(worstSectionError(a, t.clicks, 0.0, b.startSeconds - kBeatTolerance) < 0.005, "clicks before the jump on the first grid");
     CHECK(worstSectionError(b, t.clicks, b.startSeconds, t.seconds) < 0.005, "clicks after it on the second");
-    const std::vector<jl_phrase_state> pa = sectionPhrases(a, g.source), pb = sectionPhrases(b, g.source);
+    const std::vector<PhraseState> pa = sectionPhrases(a, g.source), pb = sectionPhrases(b, g.source);
     printPhrases(pa);
     printPhrases(pb);
     CHECK_EQ(unlockedBeforeLast(pa), 0, "first section Locked");
@@ -372,13 +372,13 @@ void testRamp() {
     const BeatGrid g = analyse(t);
     CHECK(g.valid, "valid grid");
     if (!g.valid) return;
-    const std::vector<jl_phrase_state> p = phrases(g);
+    const std::vector<PhraseState> p = phrases(g);
     printPhrases(p);
     size_t locked = 0, drifting = 0;
-    for (jl_phrase_state s : p) { locked += s == jl_phrase_locked; drifting += s == jl_phrase_drifting; }
+    for (PhraseState s : p) { locked += s == PhraseState::Locked; drifting += s == PhraseState::Drifting; }
     CHECK(locked > 0, "Locked near the anchor");
     CHECK(drifting > 0, "Drifting away from it");
-    CHECK(p.front() == jl_phrase_broken || p.back() == jl_phrase_broken, "Broken towards an end");
+    CHECK(p.front() == PhraseState::Broken || p.back() == PhraseState::Broken, "Broken towards an end");
 }
 
 void testSilence() {
@@ -397,16 +397,16 @@ void testSilence() {
         CHECK(g.valid, "valid grid");
         if (!g.valid) continue;
         CHECK(std::fabs(g.bpm - 128.0) <= 0.01, "BPM within 0.01");
-        const std::vector<jl_phrase_state> p = phrases(g, 4);
+        const std::vector<PhraseState> p = phrases(g, 4);
         printPhrases(p);
         const double phraseLength = 16 * g.beatSeconds();
         bool silentNoPulse = true, noBroken = true, afterLocked = true, noReanchor = true;
         for (size_t i = 0; i < p.size(); i++) {
             const double t0 = g.anchorSeconds + i * phraseLength, t1 = t0 + phraseLength;
-            if (t0 >= from && t1 <= from + length) silentNoPulse &= p[i] == jl_phrase_no_pulse;
-            if (t0 >= from + length) afterLocked &= p[i] == jl_phrase_locked;
-            noBroken &= p[i] != jl_phrase_broken;
-            noReanchor &= p[i] != jl_phrase_reanchor;
+            if (t0 >= from && t1 <= from + length) silentNoPulse &= p[i] == PhraseState::NoPulse;
+            if (t0 >= from + length) afterLocked &= p[i] == PhraseState::Locked;
+            noBroken &= p[i] != PhraseState::Broken;
+            noReanchor &= p[i] != PhraseState::Reanchor;
         }
         CHECK(silentNoPulse, "No pulse in the silence");
         CHECK(noBroken, "never Broken");
@@ -426,16 +426,16 @@ void testOffbeatSection() {
     CHECK(g.valid, "valid grid");
     if (!g.valid) return;
     CHECK(std::fabs(g.bpm - 128.0) <= 0.01, "BPM within 0.01");
-    const std::vector<jl_phrase_state> p = phrases(g, 4);
+    const std::vector<PhraseState> p = phrases(g, 4);
     printPhrases(p);
     const double phraseLength = 16 * g.beatSeconds();
     const double barsFrom = g.beatTime(g.firstBarBeat());
     bool noBroken = true, inside = true, afterLocked = true;
     for (size_t i = 0; i < p.size(); i++) {
         const double t0 = barsFrom + i * phraseLength, t1 = t0 + phraseLength;
-        noBroken &= p[i] != jl_phrase_broken && p[i] != jl_phrase_reanchor;
-        if (t0 >= 61.0 && t1 <= 99.0) inside &= p[i] == jl_phrase_no_pulse;
-        if (t0 >= 101.0) afterLocked &= p[i] == jl_phrase_locked;
+        noBroken &= p[i] != PhraseState::Broken && p[i] != PhraseState::Reanchor;
+        if (t0 >= 61.0 && t1 <= 99.0) inside &= p[i] == PhraseState::NoPulse;
+        if (t0 >= 101.0) afterLocked &= p[i] == PhraseState::Locked;
     }
     CHECK(noBroken, "never Broken, no new grid (the tracker's jump to the off-beats is not one)");
     CHECK(inside, "the off-beat stretch reads as no pulse");
@@ -458,14 +458,14 @@ void testBarAndPhrasePhase() {
             mono[start + i] += static_cast<float>(sample(static_cast<double>(i) / kRate));
         }
     };
-    long beats = 0;
-    for (long j = 0; first + j * beat < seconds - 0.2; j++, beats++) {
+    std::int64_t beats = 0;
+    for (std::int64_t j = 0; first + j * beat < seconds - 0.2; j++, beats++) {
         const double t = first + j * beat;
         add(t, 0.06, [&](double s) { return 0.3 * std::exp(-s / 0.01) * rng.next(); });                         // hat
         if (j % 2 == 0) add(t, 0.4, [&](double s) { return 0.7 * std::exp(-s / 0.12) * std::sin(2 * kPi * 60 * s); });  // kick
     }
     // The part: bars k = 3..10, 19..26, ... (bar k starts on beat 2 + 4k)
-    for (long k = 3; 2 + 4 * (k + 1) <= beats; k++) {
+    for (std::int64_t k = 3; 2 + 4 * (k + 1) <= beats; k++) {
         if (((k - 3) / 8) % 2 != 0) continue;
         const double t = first + (2 + 4 * k) * beat;
         add(t, 4 * beat, [&](double s) { return 0.15 * std::sin(2 * kPi * 1000 * s); });
@@ -480,9 +480,9 @@ void testBarAndPhrasePhase() {
            g.phrasePhaseBars, g.phraseConfidence);
     CHECK(std::fabs(g.bpm - bpm) <= 0.01, "BPM within 0.01");
     CHECK_EQ(g.barPhase, 2, "bars start on beat 2");
-    CHECK(g.barConfidence > jl_phrase_min_confidence, "bar phase confidence over 0.15");
+    CHECK(g.barConfidence > kMinPhraseConfidence, "bar phase confidence over 0.15");
     CHECK_EQ(g.phrasePhaseBars, 3, "phrases start on bar 3");
-    CHECK(g.phraseConfidence > jl_phrase_min_confidence, "phrase phase confidence over 0.15");
+    CHECK(g.phraseConfidence > kMinPhraseConfidence, "phrase phase confidence over 0.15");
     CHECK_EQ(g.firstBarBeat(), 2, "bar statistics start on the bar phase");
     CHECK(!g.bars.empty() && g.bars[1].matched == 4, "a bar holds its four beats");
 }
@@ -508,7 +508,7 @@ void testNetworkGrid() {
     Track t;
     RawBeats net;
     Rng rng{ 99 };
-    for (long j = 0; 0.05 + j * beat < t.seconds - 0.2; j++) {
+    for (std::int64_t j = 0; 0.05 + j * beat < t.seconds - 0.2; j++) {
         const double c = 0.05 + j * beat;
         if (c < 30.0) {   // intro: texture, no clicks; unsure beats a little off
             net.beats.push_back(c + 0.040);
@@ -531,14 +531,14 @@ void testNetworkGrid() {
     CHECK(worst < 0.002, "on the onsets within 2 ms, not on the network's timing");
     CHECK_EQ(g.barPhase, 1, "bars from the downbeats");
     CHECK(g.barConfidence > 0.99f, "every downbeat agrees");
-    const std::vector<jl_phrase_state> p = phrases(g, 4);
+    const std::vector<PhraseState> p = phrases(g, 4);
     printPhrases(p);
     const double phraseLength = 16 * beat, barsFrom = g.beatTime(g.firstBarBeat());
     bool intro = true, rest = true;
     for (size_t i = 0; i < p.size(); i++) {
         const double t0 = barsFrom + i * phraseLength, t1 = t0 + phraseLength;
-        if (t1 <= 30.0) intro &= p[i] == jl_phrase_no_pulse;
-        if (t0 >= 30.5 && t1 <= t.seconds - 1.0) rest &= p[i] == jl_phrase_locked;
+        if (t1 <= 30.0) intro &= p[i] == PhraseState::NoPulse;
+        if (t0 >= 30.5 && t1 <= t.seconds - 1.0) rest &= p[i] == PhraseState::Locked;
     }
     CHECK(intro, "unsure beats in the intro: no pulse");
     CHECK(rest, "Locked where the clicks are");
@@ -555,7 +555,7 @@ void testNetworkSubdivisions() {
     const double bpm = 128.0, beat = 60.0 / bpm;
     Track t;
     RawBeats net;
-    for (long j = 0; 0.05 + j * beat < t.seconds - 0.2; j++) {
+    for (std::int64_t j = 0; 0.05 + j * beat < t.seconds - 0.2; j++) {
         double c = 0.05 + j * beat;
         if (c >= 60.0 && c < 100.0) c += beat / 4;
         t.clicks.push_back(c);
@@ -565,14 +565,14 @@ void testNetworkSubdivisions() {
     const BeatGrid g = analyseWithNetwork(t, net);
     CHECK(g.valid, "valid grid");
     if (!g.valid) return;
-    const std::vector<jl_phrase_state> p = phrases(g, 4);
+    const std::vector<PhraseState> p = phrases(g, 4);
     printPhrases(p);
     const double phraseLength = 16 * beat, barsFrom = g.beatTime(g.firstBarBeat());
     bool noBroken = true, inside = true;
     for (size_t i = 0; i < p.size(); i++) {
         const double t0 = barsFrom + i * phraseLength, t1 = t0 + phraseLength;
-        noBroken &= p[i] != jl_phrase_broken && p[i] != jl_phrase_reanchor;
-        if (t0 >= 61.0 && t1 <= 99.0) inside &= p[i] == jl_phrase_no_pulse;
+        noBroken &= p[i] != PhraseState::Broken && p[i] != PhraseState::Reanchor;
+        if (t0 >= 61.0 && t1 <= 99.0) inside &= p[i] == PhraseState::NoPulse;
     }
     CHECK(noBroken, "never Broken, no new grid");
     CHECK(inside, "the 16th stretch reads as no pulse");
@@ -587,7 +587,7 @@ void testNetworkKickOut() {
     const double bpm = 138.0, beat = 60.0 / bpm;
     Track t;
     RawBeats net;
-    for (long j = 0; 0.05 + j * beat < t.seconds - 0.2; j++) {
+    for (std::int64_t j = 0; 0.05 + j * beat < t.seconds - 0.2; j++) {
         const double c = 0.05 + j * beat;
         if (c >= 60.0 && c < 100.0) {
             for (int s = 0; s < 4; s++) t.clicks.push_back(c + s * beat / 4 + 0.030);
@@ -618,15 +618,15 @@ void testNetworkKickOut() {
     }
     CHECK(fourTimes, "the unsure 16ths form a region at four times the tempo");
     CHECK(unsureFlagged, "which is flagged unsure");
-    const std::vector<jl_phrase_state> p = phrases(g, 4);
+    const std::vector<PhraseState> p = phrases(g, 4);
     printPhrases(p);
     const double phraseLength = 16 * beat, barsFrom = g.beatTime(g.firstBarBeat());
     bool clean = true, inside = true, outside = true;
     for (size_t i = 0; i < p.size(); i++) {
         const double t0 = barsFrom + i * phraseLength, t1 = t0 + phraseLength;
-        clean &= p[i] != jl_phrase_broken && p[i] != jl_phrase_reanchor;
-        if (t0 >= 60.5 && t1 <= 99.5) inside &= p[i] == jl_phrase_no_pulse;
-        if ((t1 <= 59.5 || t0 >= 100.5) && t1 <= t.seconds - 1.0) outside &= p[i] == jl_phrase_locked;
+        clean &= p[i] != PhraseState::Broken && p[i] != PhraseState::Reanchor;
+        if (t0 >= 60.5 && t1 <= 99.5) inside &= p[i] == PhraseState::NoPulse;
+        if ((t1 <= 59.5 || t0 >= 100.5) && t1 <= t.seconds - 1.0) outside &= p[i] == PhraseState::Locked;
     }
     CHECK(clean, "never Broken, no new grid");
     CHECK(inside, "the kickless stretch reads as no pulse");
@@ -640,7 +640,7 @@ void testNetworkSureOffGrid() {
     const double bpm = 138.0, beat = 60.0 / bpm;
     Track t;
     RawBeats net;
-    for (long j = 0; 0.05 + j * beat < t.seconds - 0.2; j++) {
+    for (std::int64_t j = 0; 0.05 + j * beat < t.seconds - 0.2; j++) {
         double c = 0.05 + j * beat;
         if (c >= 60.0 && c < 100.0) c -= 0.37 * beat;
         t.clicks.push_back(c);
@@ -650,13 +650,13 @@ void testNetworkSureOffGrid() {
     const BeatGrid g = analyseWithNetwork(t, net);
     CHECK(g.valid, "valid grid");
     if (!g.valid) return;
-    const std::vector<jl_phrase_state> p = phrases(g, 4);
+    const std::vector<PhraseState> p = phrases(g, 4);
     printPhrases(p);
     const double phraseLength = 16 * beat, barsFrom = g.beatTime(g.firstBarBeat());
     bool flagged = true;
     for (size_t i = 0; i < p.size(); i++) {
         const double t0 = barsFrom + i * phraseLength, t1 = t0 + phraseLength;
-        if (t0 >= 60.5 && t1 <= 99.5) flagged &= p[i] == jl_phrase_broken || p[i] == jl_phrase_reanchor;
+        if (t0 >= 60.5 && t1 <= 99.5) flagged &= p[i] == PhraseState::Broken || p[i] == PhraseState::Reanchor;
     }
     CHECK(flagged, "the shifted stretch reads as Broken or a new grid, not no pulse");
 }
@@ -669,7 +669,7 @@ void testSectionsTempoChange() {
     Track t;
     RawBeats net;
     const double change = 90.0;
-    long j = 0;
+    std::int64_t j = 0;
     for (double c = 0.05; c < t.seconds - 0.2; c += 60.0 / (c < change ? 126.0 : 140.0), j++) {
         t.clicks.push_back(c);
         net.beats.push_back(c);
@@ -679,12 +679,12 @@ void testSectionsTempoChange() {
     const BeatGrid g = analyseWithNetwork(t, net);
     CHECK(g.valid, "valid grid");
     if (!g.valid) return;
-    const std::vector<jl_phrase_state> master = phrases(g);
+    const std::vector<PhraseState> master = phrases(g);
     printPhrases(master);
     // (No pulse rather than Broken there: beats at another tempo land on the
     // master grid's subdivisions often enough to read as off-beat bars)
     size_t offMaster = 0;
-    for (jl_phrase_state s : master) offMaster += s != jl_phrase_locked;
+    for (PhraseState s : master) offMaster += s != PhraseState::Locked;
     CHECK(offMaster > 4, "the master grid holds one tempo: the other half is not Locked on it");
 
     CHECK_EQ(g.sections.size(), 2, "two sections");
@@ -698,7 +698,7 @@ void testSectionsTempoChange() {
     CHECK(worstSectionError(a, t.clicks, 0.0, b.startSeconds - kBeatTolerance) < 0.005, "clicks before the change on the first grid");
     CHECK(worstSectionError(b, t.clicks, b.startSeconds, t.seconds) < 0.005, "clicks after it on the second");
     CHECK(a.barPhase == 0 && b.barPhase >= 0, "bars from each section's downbeats");
-    const std::vector<jl_phrase_state> pa = sectionPhrases(a, g.source), pb = sectionPhrases(b, g.source);
+    const std::vector<PhraseState> pa = sectionPhrases(a, g.source), pb = sectionPhrases(b, g.source);
     printPhrases(pa);
     printPhrases(pb);
     CHECK_EQ(unlockedBeforeLast(pa), 0, "first section Locked");
@@ -712,7 +712,7 @@ void testNetworkDoubleTime() {
     const double bpm = 128.0, beat = 60.0 / bpm;
     Track t;
     RawBeats net;
-    for (long j = 0; 0.05 + j * beat < t.seconds - 0.2; j++) {
+    for (std::int64_t j = 0; 0.05 + j * beat < t.seconds - 0.2; j++) {
         const double c = 0.05 + j * beat;
         t.clicks.push_back(c);
         net.beats.push_back(c);
@@ -743,7 +743,7 @@ void testInvalid() {
     const BandEnergies none;
     CHECK(!analyseBeatGrid({}, none, 172.0, 0.0, 0.0).valid, "no envelope");
     CHECK(!analyseBeatGrid(std::vector<float>(2000, 0.0f), none, 172.0, 0.0, 11.6).valid, "silence");
-    CHECK(jl_classify_phrase(nullptr, 0, jl_beatgrid_source_classic) == jl_phrase_no_pulse, "no bars");
+    CHECK(classifyPhrase(nullptr, 0, static_cast<uint8_t>(BeatSource::Classic)) == PhraseState::NoPulse, "no bars");
 }
 
 // Hour-long mixes have ~8000 beats; the region search must stay fast

@@ -10,51 +10,52 @@
 
 namespace bpm {
 
-std::vector<long> networkChunkStarts(long frames) {
-    std::vector<long> starts;
+std::vector<std::int64_t> networkChunkStarts(std::int64_t frames) {
+    std::vector<std::int64_t> starts;
     if (frames <= 0) return starts;
-    const long step = kNetworkChunk - 2 * kNetworkBorder;
-    for (long s = -kNetworkBorder; s < frames - kNetworkBorder; s += step) starts.push_back(s);
+    const std::int64_t step = kNetworkChunk - 2 * kNetworkBorder;
+    for (std::int64_t s = -kNetworkBorder; s < frames - kNetworkBorder; s += step) starts.push_back(s);
     // The last chunk ends on the piece's end rather than running short
     if (frames > step) starts.back() = frames - (kNetworkChunk - kNetworkBorder);
     return starts;
 }
 
-long chunkInput(const std::vector<float> &spectrogram, long frames, long bins, long start, std::vector<float> &out) {
-    const long from = std::max(start, 0L), to = std::min(start + kNetworkChunk, frames);
-    const long left = std::max(0L, -start);
-    const long right = std::max(0L, std::min(kNetworkBorder, start + kNetworkChunk - frames));
-    const long rows = left + std::max(0L, to - from) + right;
+std::int64_t chunkInput(const std::vector<float> &spectrogram, std::int64_t frames, std::int64_t bins, std::int64_t start,
+                        std::vector<float> &out) {
+    const std::int64_t from = std::max(start, std::int64_t{0}), to = std::min(start + kNetworkChunk, frames);
+    const std::int64_t left = std::max(std::int64_t{0}, -start);
+    const std::int64_t right = std::max(std::int64_t{0}, std::min(kNetworkBorder, start + kNetworkChunk - frames));
+    const std::int64_t rows = left + std::max(std::int64_t{0}, to - from) + right;
     out.assign(static_cast<size_t>(rows * bins), 0.0f);
-    for (long r = from; r < to; r++) {
+    for (std::int64_t r = from; r < to; r++) {
         std::copy_n(spectrogram.begin() + r * bins, bins, out.begin() + (left + r - from) * bins);
     }
     return rows;
 }
 
-void mergeChunk(const std::vector<float> &chunk, long rows, long start, std::vector<float> &piece,
+void mergeChunk(const std::vector<float> &chunk, std::int64_t rows, std::int64_t start, std::vector<float> &piece,
                 std::vector<bool> &filled) {
-    const long frames = static_cast<long>(piece.size());
-    for (long i = kNetworkBorder; i < rows - kNetworkBorder; i++) {
-        const long f = start + i;
+    const std::int64_t frames = static_cast<std::int64_t>(piece.size());
+    for (std::int64_t i = kNetworkBorder; i < rows - kNetworkBorder; i++) {
+        const std::int64_t f = start + i;
         if (f < 0 || f >= frames || filled[static_cast<size_t>(f)]) continue;
         piece[static_cast<size_t>(f)] = chunk[static_cast<size_t>(i)];
         filled[static_cast<size_t>(f)] = true;
     }
 }
 
-NetworkChunker::NetworkChunker(long bins, Runner run) : bins_(bins), run_(std::move(run)) {}
+NetworkChunker::NetworkChunker(std::int64_t bins, Runner run) : bins_(bins), run_(std::move(run)) {}
 
-bool NetworkChunker::runChunk(long start) {
+bool NetworkChunker::runChunk(std::int64_t start) {
     // The rows upstream gives this chunk: zero rows before the piece, the
     // piece's frames, up to the border's worth of zero rows past its end
-    const long end = received_;
-    const long from = std::max(start, 0L), to = std::min(start + kNetworkChunk, end);
-    const long left = std::max(0L, -start);
-    const long right = std::max(0L, std::min(kNetworkBorder, start + kNetworkChunk - end));
-    const long rows = left + std::max(0L, to - from) + right;
+    const std::int64_t end = received_;
+    const std::int64_t from = std::max(start, std::int64_t{0}), to = std::min(start + kNetworkChunk, end);
+    const std::int64_t left = std::max(std::int64_t{0}, -start);
+    const std::int64_t right = std::max(std::int64_t{0}, std::min(kNetworkBorder, start + kNetworkChunk - end));
+    const std::int64_t rows = left + std::max(std::int64_t{0}, to - from) + right;
     input_.assign(static_cast<size_t>(rows * bins_), 0.0f);
-    for (long r = from; r < to; r++) {
+    for (std::int64_t r = from; r < to; r++) {
         std::copy_n(stored_.begin() + (r - base_) * bins_, bins_, input_.begin() + (left + r - from) * bins_);
     }
     chunkBeat_.assign(static_cast<size_t>(rows), 0.0f);
@@ -73,7 +74,7 @@ bool NetworkChunker::runChunk(long start) {
     return true;
 }
 
-bool NetworkChunker::add(const float *frames, long count) {
+bool NetworkChunker::add(const float *frames, std::int64_t count) {
     if (failed_ || count <= 0) return !failed_;
     stored_.insert(stored_.end(), frames, frames + count * bins_);
     received_ += count;
@@ -85,7 +86,7 @@ bool NetworkChunker::add(const float *frames, long count) {
     }
     // Later chunks start at nextStart_, or for the last one at most a chunk
     // before the end
-    const long keepFrom = std::max(0L, std::min(nextStart_, received_ - kNetworkChunk));
+    const std::int64_t keepFrom = std::max(std::int64_t{0}, std::min(nextStart_, received_ - kNetworkChunk));
     if (keepFrom > base_) {
         stored_.erase(stored_.begin(), stored_.begin() + (keepFrom - base_) * bins_);
         base_ = keepFrom;
@@ -95,21 +96,21 @@ bool NetworkChunker::add(const float *frames, long count) {
 
 bool NetworkChunker::finish() {
     if (failed_) return false;
-    for (long start : networkChunkStarts(received_)) {
+    for (std::int64_t start : networkChunkStarts(received_)) {
         if (start > lastRun_ && !runChunk(start)) return false;
     }
     return true;
 }
 
 std::vector<double> pickPeaks(const std::vector<float> &logits) {
-    constexpr long kReach = 3;   // +-70 ms at 50 fps
-    const long n = static_cast<long>(logits.size());
-    std::vector<long> frames;
-    for (long k = 0; k < n; k++) {
+    constexpr std::int64_t kReach = 3;   // +-70 ms at 50 fps
+    const std::int64_t n = static_cast<std::int64_t>(logits.size());
+    std::vector<std::int64_t> frames;
+    for (std::int64_t k = 0; k < n; k++) {
         const float v = logits[static_cast<size_t>(k)];
         if (!(v > 0.0f)) continue;
         bool peak = true;
-        for (long j = std::max(0L, k - kReach); j <= std::min(n - 1, k + kReach) && peak; j++) {
+        for (std::int64_t j = std::max(std::int64_t{0}, k - kReach); j <= std::min(n - 1, k + kReach) && peak; j++) {
             peak = logits[static_cast<size_t>(j)] <= v;
         }
         if (peak) frames.push_back(k);
@@ -119,7 +120,7 @@ std::vector<double> pickPeaks(const std::vector<float> &logits) {
     std::vector<double> out;
     auto finish = [&](double mean, int count) {
         if (count == 1) {
-            const long k = static_cast<long>(mean);
+            const std::int64_t k = static_cast<std::int64_t>(mean);
             if (k > 0 && k + 1 < n) {
                 const double l = logits[static_cast<size_t>(k - 1)], c = logits[static_cast<size_t>(k)],
                              r = logits[static_cast<size_t>(k + 1)];
@@ -161,11 +162,11 @@ RawBeats networkBeats(const std::vector<float> &beatLogits, const std::vector<fl
         }
     }
     // How sure the network is of each beat: its probability at the peak
-    const long n = static_cast<long>(beatLogits.size());
+    const std::int64_t n = static_cast<std::int64_t>(beatLogits.size());
     for (double t : raw.beats) {
-        const long k = std::lround(t * kNetworkFps);
+        const std::int64_t k = std::llround(t * kNetworkFps);
         float best = -1e9f;
-        for (long i = std::max(0L, k - 1); i <= std::min(n - 1, k + 1); i++) best = std::max(best, beatLogits[static_cast<size_t>(i)]);
+        for (std::int64_t i = std::max(std::int64_t{0}, k - 1); i <= std::min(n - 1, k + 1); i++) best = std::max(best, beatLogits[static_cast<size_t>(i)]);
         raw.confidence.push_back(1.0f / (1.0f + std::exp(-best)));
     }
     return raw;

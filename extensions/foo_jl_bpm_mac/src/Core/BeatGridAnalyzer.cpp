@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 
@@ -27,7 +28,7 @@ constexpr double kLastBeatShare = 0.5;
 // smoothed beat scores are trimmed
 constexpr double kTrimShare = 0.5;
 // Sub-frame refinement looks for the envelope peak this many frames around
-constexpr long kRefineFrames = 2;
+constexpr size_t kRefineFrames = 2;
 
 double median(std::vector<double> v) {
     if (v.empty()) return 0.0;
@@ -63,7 +64,7 @@ double applyHints(double bpm, const BeatGridHints &hints) {
 std::vector<double> trackBeats(const std::vector<float> &envelope, double fps, double bpm) {
     const size_t n = envelope.size();
     if (n < 4 || !(fps > 0.0) || !(bpm > 0.0)) return {};
-    const long period = std::max(1L, std::lround(fps * 60.0 / bpm));
+    const std::int64_t period = std::max<std::int64_t>(1, std::llround(fps * 60.0 / bpm));
 
     // 1. The envelope over its standard deviation
     double mean = 0.0;
@@ -78,16 +79,16 @@ std::vector<double> trackBeats(const std::vector<float> &envelope, double fps, d
 
     // 2. Local score: the onsets under a Gaussian a beat wide on each side
     std::vector<double> window(static_cast<size_t>(2 * period + 1));
-    for (long t = -period; t <= period; t++) {
+    for (std::int64_t t = -period; t <= period; t++) {
         const double x = static_cast<double>(t) * kLocalScoreWidth / static_cast<double>(period);
         window[static_cast<size_t>(t + period)] = std::exp(-0.5 * x * x);
     }
     std::vector<double> local(n, 0.0);
     for (size_t i = 0; i < n; i++) {
         double sum = 0.0;
-        const long lo = std::max(-period, static_cast<long>(i) - static_cast<long>(n) + 1);
-        const long hi = std::min(period, static_cast<long>(i));
-        for (long t = lo; t <= hi; t++) sum += onset[i - static_cast<size_t>(t)] * window[static_cast<size_t>(t + period)];
+        const std::int64_t lo = std::max(-period, static_cast<std::int64_t>(i) - static_cast<std::int64_t>(n) + 1);
+        const std::int64_t hi = std::min(period, static_cast<std::int64_t>(i));
+        for (std::int64_t t = lo; t <= hi; t++) sum += onset[i - static_cast<size_t>(t)] * window[static_cast<size_t>(t + period)];
         local[i] = sum;
     }
     const double localMax = *std::max_element(local.begin(), local.end());
@@ -96,20 +97,20 @@ std::vector<double> trackBeats(const std::vector<float> &envelope, double fps, d
     // beat between half and two periods back, penalised by how far that
     // interval is from the period (log ratio). Back-links rebuild the chain;
     // -1 starts one.
-    const long minGap = std::max(1L, std::lround(period / 2.0)), maxGap = 2 * period;
+    const std::int64_t minGap = std::max<std::int64_t>(1, std::llround(period / 2.0)), maxGap = 2 * period;
     std::vector<double> penalty(static_cast<size_t>(maxGap + 1), 0.0);
-    for (long gap = minGap; gap <= maxGap; gap++) {
+    for (std::int64_t gap = minGap; gap <= maxGap; gap++) {
         const double r = std::log(static_cast<double>(gap) / static_cast<double>(period));
         penalty[static_cast<size_t>(gap)] = -kTightness * r * r;
     }
     std::vector<double> cumulative(n);
-    std::vector<long> back(n, -1);
+    std::vector<std::int64_t> back(n, -1);
     bool started = false;
     for (size_t i = 0; i < n; i++) {
         double best = -std::numeric_limits<double>::infinity();
-        long bestFrame = -1;
-        for (long gap = minGap; gap <= maxGap; gap++) {
-            const long j = static_cast<long>(i) - gap;
+        std::int64_t bestFrame = -1;
+        for (std::int64_t gap = minGap; gap <= maxGap; gap++) {
+            const std::int64_t j = static_cast<std::int64_t>(i) - gap;
             const double candidate = penalty[static_cast<size_t>(gap)] + (j >= 0 ? cumulative[static_cast<size_t>(j)] : 0.0);
             if (candidate > best) {
                 best = candidate;
@@ -134,16 +135,16 @@ std::vector<double> trackBeats(const std::vector<float> &envelope, double fps, d
     std::vector<double> peakScores;
     for (size_t i : maxima) peakScores.push_back(cumulative[i]);
     const double lastThreshold = kLastBeatShare * median(peakScores);
-    long last = -1;
+    std::int64_t last = -1;
     for (size_t k = maxima.size(); k-- > 0;) {
         if (cumulative[maxima[k]] >= lastThreshold) {
-            last = static_cast<long>(maxima[k]);
+            last = static_cast<std::int64_t>(maxima[k]);
             break;
         }
     }
     if (last < 0) return {};
     std::vector<size_t> beats;
-    for (long b = last; b >= 0; b = back[static_cast<size_t>(b)]) beats.push_back(static_cast<size_t>(b));
+    for (std::int64_t b = last; b >= 0; b = back[static_cast<size_t>(b)]) beats.push_back(static_cast<size_t>(b));
     std::reverse(beats.begin(), beats.end());
 
     // 5. Trim weak beats at both ends: beat scores smoothed by a 5-point Hann
@@ -152,8 +153,8 @@ std::vector<double> trackBeats(const std::vector<float> &envelope, double fps, d
         std::vector<double> smooth(beats.size(), 0.0);
         for (size_t k = 0; k < beats.size(); k++) {
             for (int t = -2; t <= 2; t++) {
-                const long idx = static_cast<long>(k) + t;
-                if (idx >= 0 && idx < static_cast<long>(beats.size())) smooth[k] += local[beats[static_cast<size_t>(idx)]] * hann[t + 2];
+                const std::int64_t idx = static_cast<std::int64_t>(k) + t;
+                if (idx >= 0 && idx < static_cast<std::int64_t>(beats.size())) smooth[k] += local[beats[static_cast<size_t>(idx)]] * hann[t + 2];
             }
         }
         double meanSquare = 0.0;
@@ -170,7 +171,7 @@ std::vector<double> trackBeats(const std::vector<float> &envelope, double fps, d
     std::vector<double> refined;
     refined.reserve(beats.size());
     for (size_t b : beats) {
-        const size_t lo = b >= static_cast<size_t>(kRefineFrames) ? b - kRefineFrames : 0;
+        const size_t lo = b >= kRefineFrames ? b - kRefineFrames : 0;
         const size_t hi = std::min(n - 1, b + kRefineFrames);
         size_t peak = b;
         for (size_t i = lo; i <= hi; i++) {
@@ -300,7 +301,7 @@ MasterGrid masterGrid(const std::vector<BeatRegion> &regions, const std::vector<
         const double hi = std::min(length + tolerance(count), g.beatSeconds + tolerance(g.beatCount));
         if (!(lo < hi) || !(lo > 0.0)) return false;
         const double span = newEnd - newStart;
-        const long most = std::lround(span / lo), fewest = std::lround(span / hi);
+        const std::int64_t most = std::llround(span / lo), fewest = std::llround(span / hi);
         if (most != fewest || most <= 0) return false;
         const double joined = span / static_cast<double>(most);
         if (std::fabs(joined - length) > tolerance(count)) return false;
@@ -327,15 +328,15 @@ MasterGrid masterGrid(const std::vector<BeatRegion> &regions, const std::vector<
 
     // Phase: the mean offset of the raw beats near the snapped grid
     double offsetSum = 0.0;
-    size_t near = 0;
+    size_t nearby = 0;
     for (double t : beats) {
         const double offset = t - (start + std::round((t - start) / beat) * beat);
         if (std::fabs(offset) <= kBeatTolerance) {
             offsetSum += offset;
-            near++;
+            nearby++;
         }
     }
-    const double phase = start + (near ? offsetSum / static_cast<double>(near) : 0.0);
+    const double phase = start + (nearby ? offsetSum / static_cast<double>(nearby) : 0.0);
     out.anchorSeconds = phase - std::floor(phase / beat) * beat;
     out.valid = true;
 
@@ -383,9 +384,9 @@ Phases barAndPhrasePhase(const BeatGrid &grid, const BandEnergies &bands, const 
     if (fixedBars) out.barPhase = barPhase;
     const double beat = grid.beatSeconds();
     if (!(beat > 0.0) || !(fps > 0.0) || bands[0].empty()) return out;
-    const long beats = static_cast<long>(std::floor((durationSeconds - grid.anchorSeconds) / beat));
-    constexpr long kCycle = kBeatsPerBar * 8;          // a 32-beat phrase
-    constexpr long kHalfKernel = 4 * kBeatsPerBar;     // 4 bars each side
+    const std::int64_t beats = static_cast<std::int64_t>(std::floor((durationSeconds - grid.anchorSeconds) / beat));
+    constexpr std::int64_t kCycle = kBeatsPerBar * 8;          // a 32-beat phrase
+    constexpr std::int64_t kHalfKernel = 4 * kBeatsPerBar;     // 4 bars each side
     if (beats < 2 * kCycle) return out;
 
     // Per beat: low / mid / high band energy and onset strength
@@ -396,7 +397,7 @@ Phases barAndPhrasePhase(const BeatGrid &grid, const BandEnergies &bands, const 
         return static_cast<size_t>(std::clamp(k, 0.0, static_cast<double>(frames)));
     };
     std::vector<std::array<double, kFeatures>> v(static_cast<size_t>(beats));
-    for (long b = 0; b < beats; b++) {
+    for (std::int64_t b = 0; b < beats; b++) {
         const size_t k0 = frameAt(grid.beatTime(b)), k1 = frameAt(grid.beatTime(b + 1));
         std::array<double, kFeatures> sum{};
         for (size_t k = k0; k < k1; k++) {
@@ -420,7 +421,7 @@ Phases barAndPhrasePhase(const BeatGrid &grid, const BandEnergies &bands, const 
     // the distances between the beats `half` either side, as the mean
     // distance across the beat minus the mean within each side. A clean step
     // of d units in one feature scores d / 2
-    auto distance = [&](long a, long b) {
+    auto distance = [&](std::int64_t a, std::int64_t b) {
         double d = 0.0;
         for (int f = 0; f < kFeatures; f++) {
             const double x = v[static_cast<size_t>(a)][f] - v[static_cast<size_t>(b)][f];
@@ -428,11 +429,11 @@ Phases barAndPhrasePhase(const BeatGrid &grid, const BandEnergies &bands, const 
         }
         return std::sqrt(d);
     };
-    auto noveltyAt = [&](long b, long half) {
+    auto noveltyAt = [&](std::int64_t b, std::int64_t half) {
         double n = 0.0, weights = 0.0;
-        for (long x = -half; x < half; x++) {
+        for (std::int64_t x = -half; x < half; x++) {
             const double tx = (x + 0.5) / (0.5 * half);
-            for (long y = -half; y < half; y++) {
+            for (std::int64_t y = -half; y < half; y++) {
                 const double ty = (y + 0.5) / (0.5 * half);
                 const double w = std::exp(-0.5 * (tx * tx + ty * ty));
                 n += ((x < 0) == (y < 0) ? -w : w) * distance(b + x, b + y);
@@ -442,26 +443,26 @@ Phases barAndPhrasePhase(const BeatGrid &grid, const BandEnergies &bands, const 
         return std::max(0.0, 2.0 * n / weights);
     };
     std::vector<double> novelty(static_cast<size_t>(beats), 0.0);
-    for (long b = kHalfKernel; b + kHalfKernel <= beats; b++) novelty[static_cast<size_t>(b)] = noveltyAt(b, kHalfKernel);
+    for (std::int64_t b = kHalfKernel; b + kHalfKernel <= beats; b++) novelty[static_cast<size_t>(b)] = noveltyAt(b, kHalfKernel);
 
     // The clear changes vote for their place in the 32-beat cycle: local
     // peaks of at least kMinChange and over the mean plus one spread. Sections
     // that build up or sweep in put the 4-bar peak a few beats off, so each is
     // pinned to the beat where a 1-bar kernel peaks within half a bar of it
     constexpr double kMinChange = 0.25;   // a 3 dB step
-    constexpr long kFineHalf = kBeatsPerBar, kSearch = kBeatsPerBar / 2;
+    constexpr std::int64_t kFineHalf = kBeatsPerBar, kSearch = kBeatsPerBar / 2;
     double mean = 0.0, var = 0.0;
     for (double n : novelty) mean += n;
     mean /= static_cast<double>(beats);
     for (double n : novelty) var += (n - mean) * (n - mean);
     const double threshold = std::max(kMinChange, mean + std::sqrt(var / static_cast<double>(beats)));
     std::vector<double> votes(kCycle, 0.0);
-    for (long b = 1; b + 1 < beats; b++) {
+    for (std::int64_t b = 1; b + 1 < beats; b++) {
         const double n = novelty[static_cast<size_t>(b)];
         if (!(n > threshold && n >= novelty[static_cast<size_t>(b - 1)] && n > novelty[static_cast<size_t>(b + 1)])) continue;
-        long at = b;
+        std::int64_t at = b;
         double best = -1.0;
-        for (long c = std::max(kFineHalf, b - kSearch); c <= std::min(beats - kFineHalf, b + kSearch); c++) {
+        for (std::int64_t c = std::max(kFineHalf, b - kSearch); c <= std::min(beats - kFineHalf, b + kSearch); c++) {
             const double fine = noveltyAt(c, kFineHalf);
             if (fine > best) {
                 best = fine;
@@ -477,32 +478,32 @@ Phases barAndPhrasePhase(const BeatGrid &grid, const BandEnergies &bands, const 
     // votes are smoothed over a bar each way. A phrase starts on a bar, so
     // the bar phase follows. Confidence: how much the best position beats the
     // best one at least 2 bars away (another cluster, e.g. 4-bar phrases)
-    auto circular = [](long a, long b) {
-        const long d = std::labs(a - b) % kCycle;
+    auto circular = [](std::int64_t a, std::int64_t b) {
+        const std::int64_t d = std::abs(a - b) % kCycle;
         return std::min(d, kCycle - d);
     };
     std::vector<double> score(kCycle, 0.0);
-    for (long c = 0; c < kCycle; c++) {
-        for (long o = 0; o < kCycle; o++) {
-            const long d = circular(o, c);
+    for (std::int64_t c = 0; c < kCycle; c++) {
+        for (std::int64_t o = 0; o < kCycle; o++) {
+            const std::int64_t d = circular(o, c);
             if (d <= kBeatsPerBar) score[static_cast<size_t>(c)] += votes[static_cast<size_t>(o)] * (1.0 - d / (kBeatsPerBar + 1.0));
         }
     }
     // With the bar phase known (downbeats), only starts on it compete
-    auto allowed = [&](long c) { return !fixedBars || c % kBeatsPerBar == barPhase; };
-    long start = -1;
-    for (long c = 0; c < kCycle; c++) {
+    auto allowed = [&](std::int64_t c) { return !fixedBars || c % kBeatsPerBar == barPhase; };
+    std::int64_t start = -1;
+    for (std::int64_t c = 0; c < kCycle; c++) {
         if (allowed(c) && (start < 0 || score[static_cast<size_t>(c)] > score[static_cast<size_t>(start)])) start = c;
     }
     double rival = 0.0;
-    for (long c = 0; c < kCycle; c++) {
+    for (std::int64_t c = 0; c < kCycle; c++) {
         if (allowed(c) && circular(c, start) >= 2 * kBeatsPerBar) rival = std::max(rival, score[static_cast<size_t>(c)]);
     }
     const double best = score[static_cast<size_t>(start)];
     const double confidence = best > 1e-12 ? (best - rival) / best : 0.0;
     if (!fixedBars) out.barConfidence = confidence;
     out.phraseConfidence = confidence;
-    if (confidence < jl_phrase_min_confidence) return out;
+    if (confidence < kMinPhraseConfidence) return out;
     out.barPhase = static_cast<int>(start % kBeatsPerBar);
     out.phraseBars = static_cast<int>(start / kBeatsPerBar);
     return out;
@@ -515,7 +516,7 @@ BarVote barPhaseFromDownbeats(const BeatGrid &grid, const std::vector<double> &d
     std::array<double, kBeatsPerBar> votes{};
     size_t onGrid = 0;
     for (double d : downbeats) {
-        const long j = std::lround((d - grid.anchorSeconds) / beat);
+        const std::int64_t j = std::llround((d - grid.anchorSeconds) / beat);
         if (std::fabs(d - grid.beatTime(j)) > kBeatTolerance) continue;   // off the master grid: says nothing about its bars
         votes[static_cast<size_t>(((j % kBeatsPerBar) + kBeatsPerBar) % kBeatsPerBar)] += 1.0;
         onGrid++;
@@ -527,7 +528,7 @@ BarVote barPhaseFromDownbeats(const BeatGrid &grid, const std::vector<double> &d
         if (i != best) second = std::max(second, votes[i]);
     }
     out.confidence = (votes[best] - second) / votes[best];
-    if (out.confidence >= jl_phrase_min_confidence) out.phase = static_cast<int>(best);
+    if (out.confidence >= kMinPhraseConfidence) out.phase = static_cast<int>(best);
     return out;
 }
 
@@ -554,7 +555,7 @@ void summariseBars(BarEvidence &e, const std::vector<uint8_t> &matchedMask) {
     for (size_t i = 0; i < e.bars.size(); i++) {
         const double ms = std::clamp(std::round(median(e.offsets[i]) * 1000.0), -127.0, 127.0);
         e.bars[i].offset_ms = static_cast<int8_t>(ms);
-        e.bars[i].matched = static_cast<uint8_t>(__builtin_popcount(matchedMask[i]));
+        e.bars[i].matched = static_cast<uint8_t>(std::popcount(matchedMask[i]));
     }
 }
 
@@ -567,19 +568,19 @@ struct Onset {
 // The onset peak nearest grid beat j within half a beat, among those at
 // least half as strong as the strongest there, to sub-frame precision
 Onset onsetNear(const BeatGrid &grid, const std::vector<float> &envelope, double fps, double firstFrameSeconds,
-                long j) {
+                std::int64_t j) {
     Onset out;
-    const long frames = static_cast<long>(envelope.size());
+    const std::int64_t frames = static_cast<std::int64_t>(envelope.size());
     const double halfBeat = 0.5 * grid.beatSeconds() * fps;
     const double centre = (grid.beatTime(j) - kOnsetCorrection - firstFrameSeconds) * fps;
-    const long lo = std::max(1L, static_cast<long>(std::ceil(centre - halfBeat)));
-    const long hi = std::min(frames - 2, static_cast<long>(std::floor(centre + halfBeat)));
+    const std::int64_t lo = std::max<std::int64_t>(1, static_cast<std::int64_t>(std::ceil(centre - halfBeat)));
+    const std::int64_t hi = std::min(frames - 2, static_cast<std::int64_t>(std::floor(centre + halfBeat)));
     if (lo > hi) return out;
     float strongest = 0.0f;
-    for (long k = lo; k <= hi; k++) strongest = std::max(strongest, envelope[static_cast<size_t>(k)]);
+    for (std::int64_t k = lo; k <= hi; k++) strongest = std::max(strongest, envelope[static_cast<size_t>(k)]);
     if (!(strongest > 0.0f)) return out;
     double nearest = halfBeat + 1.0;
-    for (long k = lo; k <= hi; k++) {
+    for (std::int64_t k = lo; k <= hi; k++) {
         const float e = envelope[static_cast<size_t>(k)];
         if (e < 0.5f * strongest || e < envelope[static_cast<size_t>(k - 1)] || e < envelope[static_cast<size_t>(k + 1)]) continue;
         const double left = envelope[static_cast<size_t>(k - 1)], right = envelope[static_cast<size_t>(k + 1)];
@@ -599,7 +600,7 @@ Onset onsetNear(const BeatGrid &grid, const std::vector<float> &envelope, double
 // beatless section's own median would read as pulse
 struct OnsetLevels {
     double quietBeat = -1.0;        // a grid beat's onset under this says nothing
-    double typicalBar = -1.0;       // jl_pulse_unit
+    double typicalBar = -1.0;       // kPulseUnit
 };
 
 // From the audio: the onsets at each grid beat, the bar's onset energy.
@@ -609,7 +610,7 @@ BarEvidence onsetEvidence(const BeatGrid &grid, const std::vector<float> &envelo
                           double firstFrameSeconds, double durationSeconds, OnsetLevels &levels) {
     BarEvidence e;
     const double beat = grid.beatSeconds(), barLength = beat * kBeatsPerBar;
-    const long first = grid.firstBarBeat();
+    const std::int64_t first = grid.firstBarBeat();
     const double barsFrom = grid.beatTime(first);
     const size_t barCount = barCountOf(grid, durationSeconds);
     if (barCount == 0) return e;
@@ -625,9 +626,9 @@ BarEvidence onsetEvidence(const BeatGrid &grid, const std::vector<float> &envelo
     std::vector<uint8_t> matchedMask(barCount, 0);
     std::vector<int> offbeats(barCount, 0);
     std::vector<double> beatStrength;
-    const long lastBeat = first + static_cast<long>(barCount) * kBeatsPerBar;
+    const std::int64_t lastBeat = first + static_cast<std::int64_t>(barCount) * kBeatsPerBar;
     std::vector<Onset> onsets;
-    for (long j = first; j < lastBeat; j++) {
+    for (std::int64_t j = first; j < lastBeat; j++) {
         onsets.push_back(grid.beatTime(j) < durationSeconds ? onsetNear(grid, envelope, fps, firstFrameSeconds, j)
                                                             : Onset());
         if (onsets.back().found) beatStrength.push_back(onsets.back().strength);
@@ -635,7 +636,7 @@ BarEvidence onsetEvidence(const BeatGrid &grid, const std::vector<float> &envelo
     // Beats in near-silence say nothing about the grid
     if (levels.quietBeat < 0.0) levels.quietBeat = kNoPulseLevel * median(beatStrength);
     const double quietBeat = levels.quietBeat;
-    for (long j = first; j < lastBeat; j++) {
+    for (std::int64_t j = first; j < lastBeat; j++) {
         const Onset &o = onsets[static_cast<size_t>(j - first)];
         if (!o.found || o.strength < quietBeat) continue;
         const size_t bar = static_cast<size_t>(j - first) / kBeatsPerBar;
@@ -649,7 +650,7 @@ BarEvidence onsetEvidence(const BeatGrid &grid, const std::vector<float> &envelo
     summariseBars(e, matchedMask);
     for (size_t i = 0; i < barCount; i++) {
         // Onsets only on the off-beats: nothing on the beats to judge by
-        if (bars[i].matched <= 1 && offbeats[i] >= 3) bars[i].flags |= jl_bar_offbeat;
+        if (bars[i].matched <= 1 && offbeats[i] >= 3) bars[i].flags |= kBarOffbeat;
     }
 
     // Pulse: mean envelope over the bar against the median bar. (Tried and
@@ -693,20 +694,20 @@ RefinedBeats refineOnOnsets(const RawBeats &raw, const std::vector<float> &envel
     out.times = beats;
     out.measured.assign(beats.size(), false);
     if (raw.confidence.size() == beats.size()) out.confidence = raw.confidence;
-    const long frames = static_cast<long>(envelope.size());
+    const std::int64_t frames = static_cast<std::int64_t>(envelope.size());
     const double reach = kOnsetSearch * fps;
     std::vector<double> peakTime(beats.size(), 0.0), peakStrength(beats.size(), 0.0);
     std::vector<double> strengths;
     for (size_t i = 0; i < beats.size(); i++) {
         const double centre = (beats[i] - kOnsetCorrection - firstFrameSeconds) * fps;
-        const long lo = std::max(1L, static_cast<long>(std::ceil(centre - reach)));
-        const long hi = std::min(frames - 2, static_cast<long>(std::floor(centre + reach)));
+        const std::int64_t lo = std::max<std::int64_t>(1, static_cast<std::int64_t>(std::ceil(centre - reach)));
+        const std::int64_t hi = std::min(frames - 2, static_cast<std::int64_t>(std::floor(centre + reach)));
         if (lo > hi) continue;
         float strongest = 0.0f;
-        for (long k = lo; k <= hi; k++) strongest = std::max(strongest, envelope[static_cast<size_t>(k)]);
+        for (std::int64_t k = lo; k <= hi; k++) strongest = std::max(strongest, envelope[static_cast<size_t>(k)]);
         if (!(strongest > 0.0f)) continue;
         double nearest = reach + 1.0;
-        for (long k = lo; k <= hi; k++) {
+        for (std::int64_t k = lo; k <= hi; k++) {
             const float e = envelope[static_cast<size_t>(k)];
             if (e < 0.5f * strongest || e < envelope[static_cast<size_t>(k - 1)] || e < envelope[static_cast<size_t>(k + 1)]) continue;
             const double left = envelope[static_cast<size_t>(k - 1)], right = envelope[static_cast<size_t>(k + 1)];
@@ -737,7 +738,7 @@ RefinedBeats refineOnOnsets(const RawBeats &raw, const std::vector<float> &envel
 BarEvidence measuredEvidence(const BeatGrid &grid, const RefinedBeats &refined, double durationSeconds) {
     BarEvidence e;
     const double beat = grid.beatSeconds();
-    const long first = grid.firstBarBeat();
+    const std::int64_t first = grid.firstBarBeat();
     const size_t barCount = barCountOf(grid, durationSeconds);
     if (barCount == 0) return e;
     e.bars.resize(barCount);
@@ -746,7 +747,7 @@ BarEvidence measuredEvidence(const BeatGrid &grid, const RefinedBeats &refined, 
     std::vector<int> subdivisions(barCount, 0);
     const double halfBeat = 0.5 * beat;
     const std::vector<double> &times = refined.times;
-    for (long j = first; j < first + static_cast<long>(barCount) * kBeatsPerBar; j++) {
+    for (std::int64_t j = first; j < first + static_cast<std::int64_t>(barCount) * kBeatsPerBar; j++) {
         const double t = grid.beatTime(j);
         if (t >= durationSeconds) break;
         const size_t bar = static_cast<size_t>(j - first) / kBeatsPerBar;
@@ -779,7 +780,7 @@ BarEvidence measuredEvidence(const BeatGrid &grid, const RefinedBeats &refined, 
         const int measured = static_cast<int>(e.offsets[i].size());
         e.bars[i].pulse = static_cast<uint8_t>(measured >= 2 ? kPulseUnit * measured / kBeatsPerBar : 0);
         // Beats only between the grid beats: nothing on the beats to judge by
-        if (e.bars[i].matched <= 1 && subdivisions[i] >= 2) e.bars[i].flags |= jl_bar_offbeat;
+        if (e.bars[i].matched <= 1 && subdivisions[i] >= 2) e.bars[i].flags |= kBarOffbeat;
     }
     return e;
 }
@@ -793,7 +794,7 @@ std::vector<double> flagRegionStarts(const BeatGrid &grid, BarEvidence &e) {
     const size_t barCount = bars.size();
     if (barCount == 0) return starts;
     const double beat = grid.beatSeconds();
-    const long first = grid.firstBarBeat();
+    const std::int64_t first = grid.firstBarBeat();
     // Where one grid gives way to another: a stable region whose tempo steps
     // from the previous stable region's, or whose first beat is off that
     // region's grid - a phase jump, confirmed by the audio: the onsets of the
@@ -802,7 +803,7 @@ std::vector<double> flagRegionStarts(const BeatGrid &grid, BarEvidence &e) {
     // stays put. Splits within one grid (jitter) and gradual ramps meet on a
     // shared beat with small steps and are not flagged.
     auto evidence = [&](size_t i) {
-        return !offsets[i].empty() && !(bars[i].flags & jl_bar_offbeat) && bars[i].pulse >= kNoPulseLevel * kPulseUnit;
+        return !offsets[i].empty() && !(bars[i].flags & kBarOffbeat) && bars[i].pulse >= kNoPulseLevel * kPulseUnit;
     };
     auto onsetOffset = [&](size_t from, size_t to) {   // median over up to 8 bars with evidence, [from, to)
         std::vector<double> v;
@@ -822,7 +823,7 @@ std::vector<double> flagRegionStarts(const BeatGrid &grid, BarEvidence &e) {
     for (const BeatRegion &g : grid.regions) {
         if (!g.stable() || g.unsure) continue;
         if (previous) {
-            const long j = std::max(first, std::lround((g.startSeconds - grid.anchorSeconds) / beat));
+            const std::int64_t j = std::max(first, std::llround((g.startSeconds - grid.anchorSeconds) / beat));
             const size_t bar = std::min(barCount - 1, static_cast<size_t>(j - first) / kBeatsPerBar);
             const double gap = g.startSeconds - previous->endSeconds();
             // Double or half the tempo on the same beats is the same grid
@@ -855,10 +856,10 @@ void markQuietRegions(std::vector<BeatRegion> &regions, const std::vector<double
     if (envelope.empty() || beats.empty()) return;
     const bool byMeasure = measured && measured->size() == beats.size();
     auto strength = [&](double t) {
-        const long k = std::lround((t - kOnsetCorrection - firstFrameSeconds) * fps);
+        const std::int64_t k = std::llround((t - kOnsetCorrection - firstFrameSeconds) * fps);
         float best = 0.0f;
-        for (long i = k - 2; i <= k + 2; i++) {
-            if (i >= 0 && i < static_cast<long>(envelope.size())) best = std::max(best, envelope[static_cast<size_t>(i)]);
+        for (std::int64_t i = k - 2; i <= k + 2; i++) {
+            if (i >= 0 && i < static_cast<std::int64_t>(envelope.size())) best = std::max(best, envelope[static_cast<size_t>(i)]);
         }
         return static_cast<double>(best);
     };

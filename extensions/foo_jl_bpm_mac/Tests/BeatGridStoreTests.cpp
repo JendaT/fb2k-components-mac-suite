@@ -33,7 +33,7 @@ BeatGrid sampleGrid() {
     g.regions = { a, b };
     for (int i = 0; i < 90; i++) {
         g.bars.push_back({ static_cast<int8_t>(i % 7 - 3), static_cast<uint8_t>(i % 5), static_cast<uint8_t>(i * 3),
-                           static_cast<uint8_t>(i == 40 ? jl_bar_region_start : 0) });
+                           static_cast<uint8_t>(i == 40 ? kBarRegionStart : 0) });
     }
     return g;
 }
@@ -44,10 +44,10 @@ BeatGrid sampleWithSections() {
     GridSection a;
     a.startSeconds = 0.0; a.bpm = 128.0; a.anchorSeconds = 0.0937; a.barPhase = 2; a.phrasePhaseBars = 5;
     a.phraseConfidence = 0.4f;
-    a.bars.assign(40, jl_bar_stat{ 1, 4, 64, 0 });
+    a.bars.assign(40, BarStat{ 1, 4, 64, 0 });
     GridSection b;
     b.startSeconds = 75.2; b.bpm = 141.5; b.anchorSeconds = 75.21; b.barPhase = -1; b.phrasePhaseBars = -1;
-    b.bars.assign(50, jl_bar_stat{ -2, 3, 48, jl_bar_offbeat });
+    b.bars.assign(50, BarStat{ -2, 3, 48, kBarOffbeat });
     g.sections = { a, b };
     return g;
 }
@@ -57,7 +57,7 @@ void testRoundTrip() {
     const StoredGrid stored = toStored(sampleGrid());
     CHECK(stored.available, "a valid grid is available");
     CHECK_EQ(stored.regions.size(), 2, "regions");
-    CHECK_EQ(stored.regions[1].flags, jl_region_quiet, "a quiet region keeps its flag");
+    CHECK_EQ(stored.regions[1].flags, kRegionQuiet, "a quiet region keeps its flag");
     const std::vector<uint8_t> blob = encodeStoredGrid(stored);
     CHECK_EQ(blob.size(), 4 + 4 + 1 + 8 + 8 + 4 + 1 + 1 + 4 + 1 + 4 * 4 + 2 * 24 + 90 * 4, "blob size");
     const std::optional<StoredGrid> back = decodeStoredGrid(blob.data(), blob.size());
@@ -69,12 +69,12 @@ void testRoundTrip() {
     CHECK(back->summary.bar_phase == 2 && back->summary.phrase_phase_bars == 5, "phases");
     bool regions = back->regions.size() == 2;
     for (size_t i = 0; regions && i < 2; i++) {
-        regions = std::memcmp(&back->regions[i], &stored.regions[i], sizeof(jl_beat_region)) == 0;
+        regions = std::memcmp(&back->regions[i], &stored.regions[i], sizeof(GridRegion)) == 0;
     }
     CHECK(regions, "regions identical");
     bool bars = back->bars.size() == stored.bars.size();
     for (size_t i = 0; bars && i < stored.bars.size(); i++) {
-        bars = std::memcmp(&back->bars[i], &stored.bars[i], sizeof(jl_bar_stat)) == 0;
+        bars = std::memcmp(&back->bars[i], &stored.bars[i], sizeof(BarStat)) == 0;
     }
     CHECK(bars, "bars identical");
     CHECK(back->sections.empty() && back->sectionBars.empty(), "one grid throughout: no sections stored");
@@ -94,17 +94,17 @@ void testSectionsRoundTrip() {
     if (!back) return;
     bool sections = back->sections.size() == 2;
     for (size_t i = 0; sections && i < 2; i++) {
-        sections = std::memcmp(&back->sections[i], &stored.sections[i], sizeof(jl_grid_section)) == 0;
+        sections = std::memcmp(&back->sections[i], &stored.sections[i], sizeof(SectionRecord)) == 0;
     }
     CHECK(sections, "sections identical");
     bool bars = back->sectionBars.size() == stored.sectionBars.size();
     for (size_t i = 0; bars && i < stored.sectionBars.size(); i++) {
-        bars = std::memcmp(&back->sectionBars[i], &stored.sectionBars[i], sizeof(jl_bar_stat)) == 0;
+        bars = std::memcmp(&back->sectionBars[i], &stored.sectionBars[i], sizeof(BarStat)) == 0;
     }
     CHECK(bars, "section bars identical");
 
-    std::vector<jl_grid_section> served;
-    std::vector<jl_bar_stat> servedBars;
+    std::vector<SectionRecord> served;
+    std::vector<BarStat> servedBars;
     CHECK(sectionsOf(*back, served, servedBars) && served.size() == 2 && servedBars.size() == 90, "served as stored");
 
     // A section whose bars do not follow on from the one before
@@ -118,12 +118,12 @@ void testSectionsRoundTrip() {
 void testMasterAsSection() {
     g_context = "master as section";
     const StoredGrid stored = toStored(sampleGrid());
-    std::vector<jl_grid_section> sections;
-    std::vector<jl_bar_stat> bars;
+    std::vector<SectionRecord> sections;
+    std::vector<BarStat> bars;
     CHECK(sectionsOf(stored, sections, bars), "a grid on one tempo has sections");
     CHECK_EQ(sections.size(), 1, "one: the master");
     if (sections.size() != 1) return;
-    const jl_grid_section &s = sections[0];
+    const SectionRecord &s = sections[0];
     CHECK(s.start_seconds == 0.0 && s.bpm == 128.0 && s.anchor_seconds == 0.0937, "the master's grid");
     CHECK(s.bar_phase == 2 && s.phrase_phase_bars == 5 && s.phrase_confidence == 0.4f, "the master's phases");
     CHECK(s.first_bar == 0 && s.bar_count == 90 && bars.size() == 90, "the master's bars");
@@ -160,15 +160,15 @@ void testRejects() {
 
 void testLockedShare() {
     g_context = "locked share";
-    std::vector<jl_bar_stat> bars(4, jl_bar_stat{ 0, 4, 64, 0 });
+    std::vector<BarStat> bars(4, BarStat{ 0, 4, 64, 0 });
     bars[3] = { 40, 0, 64, 0 };
-    CHECK_FLOAT_EQ(lockedShare(bars, jl_beatgrid_source_classic), 0.75, "three of four bars");
-    CHECK_FLOAT_EQ(lockedShare({}, jl_beatgrid_source_classic), 0.0, "no bars");
+    CHECK_FLOAT_EQ(lockedShare(bars, static_cast<uint8_t>(BeatSource::Classic)), 0.75, "three of four bars");
+    CHECK_FLOAT_EQ(lockedShare({}, static_cast<uint8_t>(BeatSource::Classic)), 0.0, "no bars");
     // Beat This!: two beats heard and both matched is a Locked bar; classic
     // looks for all four
-    const std::vector<jl_bar_stat> sparse(2, jl_bar_stat{ 0, 2, 32, 0 });
-    CHECK_FLOAT_EQ(lockedShare(sparse, jl_beatgrid_source_beat_this), 1.0, "Beat This!: the beats heard");
-    CHECK_FLOAT_EQ(lockedShare(sparse, jl_beatgrid_source_classic), 0.0, "classic: half missing");
+    const std::vector<BarStat> sparse(2, BarStat{ 0, 2, 32, 0 });
+    CHECK_FLOAT_EQ(lockedShare(sparse, static_cast<uint8_t>(BeatSource::BeatThis)), 1.0, "Beat This!: the beats heard");
+    CHECK_FLOAT_EQ(lockedShare(sparse, static_cast<uint8_t>(BeatSource::Classic)), 0.0, "classic: half missing");
 }
 
 } // namespace

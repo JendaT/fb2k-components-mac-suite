@@ -5,11 +5,11 @@
 
 #include "BpmValue.h"
 
+#include "common/Numbers.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 
 namespace bpm {
 
@@ -47,29 +47,23 @@ std::optional<double> parseBpm(std::string_view text) {
     }
     if (std::count(number.begin(), number.end(), '.') > 1 || number == ".") return std::nullopt;
 
-    char *end = nullptr;
-    const double value = std::strtod(number.c_str(), &end);
-    if (end != number.c_str() + number.size()) return std::nullopt;
-    if (!(value > 0.0) || !(value < 1000.0)) return std::nullopt;
+    const std::optional<double> value = jl::num::parseDouble(number);
+    if (!value || !(*value > 0.0) || !(*value < 1000.0)) return std::nullopt;
     return value;
 }
 
 std::string formatBpmTag(double bpm) {
-    return std::to_string(static_cast<long>(std::lround(bpm)));
+    return std::to_string(jl::num::toInt64(std::round(bpm)));
 }
 
 std::string formatBpmExact(double bpm) {
     const double tenths = std::round(bpm * 10.0);
-    if (std::fmod(tenths, 10.0) == 0.0) return std::to_string(static_cast<long>(tenths / 10.0));
-    char buf[32];
-    std::snprintf(buf, sizeof(buf), "%.1f", tenths / 10.0);
-    return buf;
+    if (std::fmod(tenths, 10.0) == 0.0) return std::to_string(jl::num::toInt64(tenths / 10.0));
+    return jl::num::fixed(tenths / 10.0, 1);
 }
 
 std::string formatBpmDisplay(double bpm) {
-    char buf[32];
-    std::snprintf(buf, sizeof(buf), "%.1f", bpm);
-    return buf;
+    return jl::num::fixed(bpm, 1);
 }
 
 Agreement compareBpm(double existing, double estimate) {

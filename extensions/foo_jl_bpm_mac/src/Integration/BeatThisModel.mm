@@ -105,7 +105,7 @@ bool beatThisAvailable() {
     return s.model != nil;
 }
 
-bool runBeatThis(const float *input, long rows, float *beat, float *downbeat) {
+bool runBeatThis(const float *input, std::int64_t rows, float *beat, float *downbeat) {
     if (!beatThisAvailable() || rows <= 0 || rows > kNetworkChunk) return false;
     ModelState &s = state();
     std::lock_guard<std::mutex> lock(s.mutex);

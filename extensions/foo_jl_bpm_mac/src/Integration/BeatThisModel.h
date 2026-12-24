@@ -10,6 +10,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace bpm {
 
 // Loads the model on first call (seconds on the first run: Core ML compiles
@@ -19,6 +21,6 @@ bool beatThisAvailable();
 // One chunk: `rows` (<= kNetworkChunk) frames of kMelBands log-mel values,
 // zero-padded to the model's kNetworkChunk; `rows` beat and downbeat logits
 // out. Any thread. False on failure (logged once).
-bool runBeatThis(const float *input, long rows, float *beat, float *downbeat);
+bool runBeatThis(const float *input, std::int64_t rows, float *beat, float *downbeat);
 
 } // namespace bpm

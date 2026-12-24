@@ -59,11 +59,11 @@ StoredGrid toStored(const BeatGrid &grid) {
     out.summary.phrase_confidence = grid.phraseConfidence;
     out.summary.source = static_cast<uint8_t>(grid.source);
     for (const BeatRegion &r : grid.regions) {
-        out.regions.push_back({ r.startSeconds, r.beatSeconds, r.beatCount, r.quiet || r.unsure ? jl_region_quiet : 0u });
+        out.regions.push_back({ r.startSeconds, r.beatSeconds, r.beatCount, r.quiet || r.unsure ? kRegionQuiet : 0u });
     }
     out.bars = grid.bars;
     for (const GridSection &g : grid.sections) {
-        jl_grid_section s{};
+        SectionRecord s{};
         s.start_seconds = g.startSeconds;
         s.bpm = g.bpm;
         s.anchor_seconds = g.anchorSeconds;
@@ -84,7 +84,7 @@ std::vector<uint8_t> encodeStoredGrid(const StoredGrid &grid) {
     w.put(kStoredGridVersion);
     w.put(static_cast<uint8_t>(grid.available ? 1 : 0));
     if (!grid.available) return w.bytes;
-    const jl_beatgrid_summary &s = grid.summary;
+    const GridSummary &s = grid.summary;
     w.put(s.bpm);
     w.put(s.anchor_seconds);
     w.put(s.tempo_strength);
@@ -96,20 +96,20 @@ std::vector<uint8_t> encodeStoredGrid(const StoredGrid &grid) {
     w.put(static_cast<uint32_t>(grid.bars.size()));
     w.put(static_cast<uint32_t>(grid.sections.size()));
     w.put(static_cast<uint32_t>(grid.sectionBars.size()));
-    for (const jl_beat_region &r : grid.regions) {
+    for (const GridRegion &r : grid.regions) {
         w.put(r.start_seconds);
         w.put(r.beat_seconds);
         w.put(r.beat_count);
         w.put(r.flags);
     }
-    auto putBar = [&](const jl_bar_stat &b) {
+    auto putBar = [&](const BarStat &b) {
         w.put(b.offset_ms);
         w.put(b.matched);
         w.put(b.pulse);
         w.put(b.flags);
     };
-    for (const jl_bar_stat &b : grid.bars) putBar(b);
-    for (const jl_grid_section &g : grid.sections) {
+    for (const BarStat &b : grid.bars) putBar(b);
+    for (const SectionRecord &g : grid.sections) {
         w.put(g.start_seconds);
         w.put(g.bpm);
         w.put(g.anchor_seconds);
@@ -119,7 +119,7 @@ std::vector<uint8_t> encodeStoredGrid(const StoredGrid &grid) {
         w.put(g.first_bar);
         w.put(g.bar_count);
     }
-    for (const jl_bar_stat &b : grid.sectionBars) putBar(b);
+    for (const BarStat &b : grid.sectionBars) putBar(b);
     return w.bytes;
 }
 
@@ -133,7 +133,7 @@ std::optional<StoredGrid> decodeStoredGrid(const uint8_t *data, size_t size) {
     out.available = available == 1;
     if (!out.available) return r.remaining() == 0 ? std::optional<StoredGrid>(out) : std::nullopt;
 
-    jl_beatgrid_summary &s = out.summary;
+    GridSummary &s = out.summary;
     uint32_t regions = 0, bars = 0, sections = 0, sectionBars = 0;
     if (!r.get(s.bpm) || !r.get(s.anchor_seconds) || !r.get(s.tempo_strength) || !r.get(s.bar_phase) ||
         !r.get(s.phrase_phase_bars) || !r.get(s.phrase_confidence) || !r.get(s.source) || !r.get(regions) ||
@@ -147,24 +147,24 @@ std::optional<StoredGrid> decodeStoredGrid(const uint8_t *data, size_t size) {
         return std::nullopt;
     }
     out.regions.resize(regions);
-    for (jl_beat_region &g : out.regions) {
+    for (GridRegion &g : out.regions) {
         r.get(g.start_seconds);
         r.get(g.beat_seconds);
         r.get(g.beat_count);
         r.get(g.flags);
     }
-    auto getBar = [&](jl_bar_stat &b) {
+    auto getBar = [&](BarStat &b) {
         r.get(b.offset_ms);
         r.get(b.matched);
         r.get(b.pulse);
         r.get(b.flags);
     };
     out.bars.resize(bars);
-    for (jl_bar_stat &b : out.bars) getBar(b);
+    for (BarStat &b : out.bars) getBar(b);
     out.sections.resize(sections);
     uint32_t nextBar = 0;
-    for (jl_grid_section &g : out.sections) {
-        g = jl_grid_section{};
+    for (SectionRecord &g : out.sections) {
+        g = SectionRecord{};
         r.get(g.start_seconds);
         r.get(g.bpm);
         r.get(g.anchor_seconds);
@@ -182,16 +182,16 @@ std::optional<StoredGrid> decodeStoredGrid(const uint8_t *data, size_t size) {
     }
     if (nextBar != sectionBars) return std::nullopt;
     out.sectionBars.resize(sectionBars);
-    for (jl_bar_stat &b : out.sectionBars) getBar(b);
+    for (BarStat &b : out.sectionBars) getBar(b);
     return out;
 }
 
-bool sectionsOf(const StoredGrid &grid, std::vector<jl_grid_section> &sections, std::vector<jl_bar_stat> &bars) {
+bool sectionsOf(const StoredGrid &grid, std::vector<SectionRecord> &sections, std::vector<BarStat> &bars) {
     sections.clear();
     bars.clear();
     if (!grid.available) return false;
     if (grid.sections.empty()) {
-        sections.push_back(jl_master_section(grid.summary, grid.bars.size()));
+        sections.push_back(masterSection(grid.summary, grid.bars.size()));
         bars = grid.bars;
     } else {
         sections = grid.sections;
@@ -200,10 +200,10 @@ bool sectionsOf(const StoredGrid &grid, std::vector<jl_grid_section> &sections, 
     return true;
 }
 
-double lockedShare(const std::vector<jl_bar_stat> &bars, uint8_t source) {
+double lockedShare(const std::vector<BarStat> &bars, uint8_t source) {
     if (bars.empty()) return 0.0;
     size_t locked = 0;
-    for (const jl_bar_stat &b : bars) locked += jl_classify_phrase(&b, 1, source) == jl_phrase_locked;
+    for (const BarStat &b : bars) locked += classifyPhrase(&b, 1, source) == PhraseState::Locked;
     return static_cast<double>(locked) / static_cast<double>(bars.size());
 }
 

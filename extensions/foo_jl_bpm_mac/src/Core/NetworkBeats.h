@@ -23,30 +23,32 @@
 
 #include "BeatGridAnalyzer.h"
 
+#include <cstdint>
 #include <functional>
 #include <vector>
 
 namespace bpm {
 
 constexpr double kNetworkFps = 50.0;
-constexpr long kNetworkChunk = 1500;
-constexpr long kNetworkBorder = 6;
+constexpr std::int64_t kNetworkChunk = 1500;
+constexpr std::int64_t kNetworkBorder = 6;
 
 // Where each chunk starts, in frames, for a piece `frames` long. A start can
 // be negative (the first chunk is padded by the border) and the last chunk
 // can run past the end (padded by up to the border); see chunkInput.
-std::vector<long> networkChunkStarts(long frames);
+std::vector<std::int64_t> networkChunkStarts(std::int64_t frames);
 
 // The rows [start, start + kNetworkChunk) of a frames x bins spectrogram as
 // the network's input: rows outside the piece are zero, and the chunk is cut
 // short at the piece's end plus the border, as upstream does. Returns the
 // chunk's row count; `out` gets rows * bins values.
-long chunkInput(const std::vector<float> &spectrogram, long frames, long bins, long start, std::vector<float> &out);
+std::int64_t chunkInput(const std::vector<float> &spectrogram, std::int64_t frames, std::int64_t bins, std::int64_t start,
+                        std::vector<float> &out);
 
 // Writes a chunk's predictions (`rows` frames from `start`) into the piece's,
 // border frames dropped. Call in chunk order: earlier chunks keep their
 // frames where chunks overlap. `filled` tracks which frames are taken.
-void mergeChunk(const std::vector<float> &chunk, long rows, long start, std::vector<float> &piece,
+void mergeChunk(const std::vector<float> &chunk, std::int64_t rows, std::int64_t start, std::vector<float> &piece,
                 std::vector<bool> &filled);
 
 // Peak frames (fractional) of a logit curve: local maxima within +-3 frames
@@ -63,28 +65,28 @@ std::vector<double> pickPeaks(const std::vector<float> &logits);
 // false when the network failed, which stops the chunker.
 class NetworkChunker {
 public:
-    using Runner = std::function<bool(const float *input, long rows, float *beat, float *downbeat)>;
-    NetworkChunker(long bins, Runner run);
+    using Runner = std::function<bool(const float *input, std::int64_t rows, float *beat, float *downbeat)>;
+    NetworkChunker(std::int64_t bins, Runner run);
 
     // Frames, bins values each, oldest first
-    bool add(const float *frames, long count);
+    bool add(const float *frames, std::int64_t count);
     bool finish();
 
-    long frames() const { return received_; }
+    std::int64_t frames() const { return received_; }
     // Per frame, after finish()
     const std::vector<float> &beatLogits() const { return beat_; }
     const std::vector<float> &downbeatLogits() const { return downbeat_; }
 
 private:
-    bool runChunk(long start);
+    bool runChunk(std::int64_t start);
 
-    long bins_;
+    std::int64_t bins_;
     Runner run_;
     std::vector<float> stored_;     // frames from base_ on
-    long base_ = 0;
-    long received_ = 0;
-    long nextStart_ = -kNetworkBorder;
-    long lastRun_ = -kNetworkBorder - 1;
+    std::int64_t base_ = 0;
+    std::int64_t received_ = 0;
+    std::int64_t nextStart_ = -kNetworkBorder;
+    std::int64_t lastRun_ = -kNetworkBorder - 1;
     bool failed_ = false;
     std::vector<float> input_, chunkBeat_, chunkDownbeat_, beat_, downbeat_;
     std::vector<bool> filled_;

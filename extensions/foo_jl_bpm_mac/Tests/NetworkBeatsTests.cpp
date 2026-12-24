@@ -21,12 +21,12 @@ namespace {
 void testChunkStarts() {
     g_context = "chunk starts";
     // upstream split_piece(spect, 1500, 6, avoid_short_end=True)
-    CHECK(networkChunkStarts(100) == std::vector<long>({ -6 }), "short piece: one chunk");
-    CHECK(networkChunkStarts(1488) == std::vector<long>({ -6 }), "exactly one step");
-    CHECK(networkChunkStarts(1489) == std::vector<long>({ -6, -5 }), "one frame more: the last moves back");
-    CHECK(networkChunkStarts(1500) == std::vector<long>({ -6, 6 }), "1500 frames");
-    CHECK(networkChunkStarts(3000) == std::vector<long>({ -6, 1482, 1506 }), "3000 frames");
-    const std::vector<long> ten = networkChunkStarts(30000);
+    CHECK(networkChunkStarts(100) == std::vector<std::int64_t>({ -6 }), "short piece: one chunk");
+    CHECK(networkChunkStarts(1488) == std::vector<std::int64_t>({ -6 }), "exactly one step");
+    CHECK(networkChunkStarts(1489) == std::vector<std::int64_t>({ -6, -5 }), "one frame more: the last moves back");
+    CHECK(networkChunkStarts(1500) == std::vector<std::int64_t>({ -6, 6 }), "1500 frames");
+    CHECK(networkChunkStarts(3000) == std::vector<std::int64_t>({ -6, 1482, 1506 }), "3000 frames");
+    const std::vector<std::int64_t> ten = networkChunkStarts(30000);
     CHECK_EQ(ten.size(), 21, "10 minutes: 21 chunks");
     CHECK_EQ(ten[1], 1482, "step 1488");
     CHECK_EQ(ten.back(), 28506, "the last ends on the piece's end");
@@ -35,11 +35,11 @@ void testChunkStarts() {
 
 void testChunkInputAndMerge() {
     g_context = "chunk input";
-    const long frames = 100, bins = 2;
+    const std::int64_t frames = 100, bins = 2;
     std::vector<float> spect(frames * bins);
-    for (long i = 0; i < frames * bins; i++) spect[static_cast<size_t>(i)] = static_cast<float>(i);
+    for (std::int64_t i = 0; i < frames * bins; i++) spect[static_cast<size_t>(i)] = static_cast<float>(i);
     std::vector<float> chunk;
-    const long rows = chunkInput(spect, frames, bins, -6, chunk);
+    const std::int64_t rows = chunkInput(spect, frames, bins, -6, chunk);
     CHECK_EQ(rows, 112, "6 padded + 100 + 6 padded, as upstream");
     CHECK(chunk[0] == 0.0f && chunk[5 * bins] == 0.0f, "left padding is zero");
     CHECK(chunk[6 * bins] == 0.0f && chunk[6 * bins + 1] == 1.0f, "row 6 is frame 0");
@@ -48,7 +48,7 @@ void testChunkInputAndMerge() {
     g_context = "merge";
     std::vector<float> piece(3000, -1000.0f);
     std::vector<bool> filled(3000, false);
-    for (long start : networkChunkStarts(3000)) {
+    for (std::int64_t start : networkChunkStarts(3000)) {
         std::vector<float> pred(kNetworkChunk, static_cast<float>(start));
         mergeChunk(pred, kNetworkChunk, start, piece, filled);
     }
@@ -99,39 +99,39 @@ void testNetworkBeats() {
 // network that writes, per row, the chunk's start plus the row's first value
 void testChunkerMatchesWholePiece() {
     g_context = "chunker";
-    const long bins = 3;
-    auto fake = [](const float *input, long rows, float *beat, float *downbeat) {
-        for (long r = 0; r < rows; r++) {
+    const std::int64_t bins = 3;
+    auto fake = [](const float *input, std::int64_t rows, float *beat, float *downbeat) {
+        for (std::int64_t r = 0; r < rows; r++) {
             beat[r] = input[r * 3] + 0.25f * static_cast<float>(rows);   // depends on the chunk's rows and content
             downbeat[r] = -input[r * 3 + 1];
         }
         return true;
     };
-    for (long frames : { 50L, 1488L, 1489L, 1500L, 1505L, 2982L, 2983L, 3000L, 4470L, 30001L }) {
+    for (std::int64_t frames : { 50, 1488, 1489, 1500, 1505, 2982, 2983, 3000, 4470, 30001 }) {
         std::vector<float> spect(static_cast<size_t>(frames * bins));
-        for (long i = 0; i < frames * bins; i++) spect[static_cast<size_t>(i)] = static_cast<float>((i * 7919) % 1000) / 10.0f;
+        for (std::int64_t i = 0; i < frames * bins; i++) spect[static_cast<size_t>(i)] = static_cast<float>((i * 7919) % 1000) / 10.0f;
         // Whole piece, as upstream
         std::vector<float> wholeBeat(static_cast<size_t>(frames), -1000.0f), wholeDown = wholeBeat;
         std::vector<bool> filledB(static_cast<size_t>(frames), false), filledD = filledB;
-        for (long start : networkChunkStarts(frames)) {
+        for (std::int64_t start : networkChunkStarts(frames)) {
             std::vector<float> in, b, d;
-            const long rows = chunkInput(spect, frames, bins, start, in);
+            const std::int64_t rows = chunkInput(spect, frames, bins, start, in);
             b.resize(static_cast<size_t>(rows)); d.resize(static_cast<size_t>(rows));
             fake(in.data(), rows, b.data(), d.data());
             mergeChunk(b, rows, start, wholeBeat, filledB);
             mergeChunk(d, rows, start, wholeDown, filledD);
         }
         // Streamed in uneven pieces
-        for (long step : { 1L, 37L, 1500L }) {
+        for (std::int64_t step : { 1, 37, 1500 }) {
             NetworkChunker chunker(bins, fake);
-            for (long f = 0; f < frames; f += step) chunker.add(spect.data() + f * bins, std::min(step, frames - f));
+            for (std::int64_t f = 0; f < frames; f += step) chunker.add(spect.data() + f * bins, std::min(step, frames - f));
             CHECK(chunker.finish(), "finishes");
             const bool same = chunker.beatLogits() == wholeBeat && chunker.downbeatLogits() == wholeDown;
-            if (!same) printf("    differs: %ld frames in steps of %ld\n", frames, step);
+            if (!same) printf("    differs: %lld frames in steps of %lld\n", static_cast<long long>(frames), static_cast<long long>(step));
             CHECK(same, "identical to the whole-piece run");
         }
     }
-    NetworkChunker failing(bins, [](const float *, long, float *, float *) { return false; });
+    NetworkChunker failing(bins, [](const float *, std::int64_t, float *, float *) { return false; });
     std::vector<float> two(static_cast<size_t>(2000 * bins), 0.0f);
     CHECK(!failing.add(two.data(), 2000), "a failing network stops it");
     CHECK(!failing.finish(), "and finish reports it");

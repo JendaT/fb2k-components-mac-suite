@@ -5,6 +5,7 @@
 
 #include "BeatGridService.h"
 
+#include "BeatGridApi.h"
 #include "TrackDecode.h"
 #include "../Core/BeatGridStore.h"
 #include "../../../../shared/jl_beatgrid_api.h"
@@ -95,7 +96,7 @@ void logGrid(const metadb_handle_ptr &item, const StoredGrid &stored, double sec
                    << stored.summary.phrase_phase_bars << " (confidence "
                    << pfc::format_float(stored.summary.phrase_confidence, 0, 2) << ")";
         }
-        const char *source = stored.summary.source == jl_beatgrid_source_beat_this ? "Beat This!" : "classic";
+        const char *source = stored.summary.source == static_cast<uint8_t>(BeatSource::BeatThis) ? "Beat This!" : "classic";
         FB2K_console_formatter() << "[BPM] Beat grid (" << source << "): " << pfc::format_float(stored.summary.bpm, 0, 2) << " BPM, "
             << stored.regions.size() << (stored.regions.size() == 1 ? " region, " : " regions, ")
             << (stored.sections.empty() ? 1 : stored.sections.size())
@@ -135,24 +136,24 @@ public:
              pfc::array_t<jl_bar_stat> &bars) override {
         const std::optional<StoredGrid> stored = loadGrid(item);
         if (!stored || !stored->available) return false;
-        out = stored->summary;
+        out = apiOf(stored->summary);
         regions.set_size(stored->regions.size());
-        for (size_t i = 0; i < stored->regions.size(); i++) regions[i] = stored->regions[i];
+        for (size_t i = 0; i < stored->regions.size(); i++) regions[i] = apiOf(stored->regions[i]);
         bars.set_size(stored->bars.size());
-        for (size_t i = 0; i < stored->bars.size(); i++) bars[i] = stored->bars[i];
+        for (size_t i = 0; i < stored->bars.size(); i++) bars[i] = apiOf(stored->bars[i]);
         return true;
     }
 
     bool get_sections(const metadb_handle_ptr &item, pfc::array_t<jl_grid_section> &sections,
                       pfc::array_t<jl_bar_stat> &bars) override {
         const std::optional<StoredGrid> stored = loadGrid(item);
-        std::vector<jl_grid_section> s;
-        std::vector<jl_bar_stat> b;
+        std::vector<SectionRecord> s;
+        std::vector<BarStat> b;
         if (!stored || !sectionsOf(*stored, s, b)) return false;
         sections.set_size(s.size());
-        for (size_t i = 0; i < s.size(); i++) sections[i] = s[i];
+        for (size_t i = 0; i < s.size(); i++) sections[i] = apiOf(s[i]);
         bars.set_size(b.size());
-        for (size_t i = 0; i < b.size(); i++) bars[i] = b[i];
+        for (size_t i = 0; i < b.size(); i++) bars[i] = apiOf(b[i]);
         return true;
     }
 

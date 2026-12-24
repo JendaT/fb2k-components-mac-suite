@@ -35,8 +35,8 @@
 
 #pragma once
 
+#include "GridTypes.h"
 #include "TempoEstimator.h"
-#include "../../../../shared/jl_beatgrid_types.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -79,15 +79,6 @@ struct BeatRegion {
     double endSeconds() const { return startSeconds + beatCount * beatSeconds; }
 };
 
-// One bar (4 beats) of the master grid, as the API carries it
-// (jl_beatgrid_types.h). kBarRegionStart: a stable region with another
-// phase or tempo than the one before it begins here, its first beat off that
-// region's grid (an edit, a re-recorded section) or its tempo stepping by
-// more than kTempoStep.
-using BarStat = jl_bar_stat;
-constexpr uint8_t kBarRegionStart = jl_bar_region_start;
-constexpr int kPulseUnit = jl_pulse_unit;
-
 // Tempo references that settle half or double tempo: the estimate times
 // 0.5, 1 or 2 within kHintTolerance of one is taken. 0 = none.
 struct BeatGridHints {
@@ -95,8 +86,6 @@ struct BeatGridHints {
     double tidalBpm = 0.0;          // ISRC-matched only
 };
 constexpr double kHintTolerance = 0.04;
-
-enum class BeatSource : uint8_t { Classic = 0, BeatThis = 1 };
 
 // What a beat source hands to stages 4-6: the classic tracker, or a network
 // that also predicts downbeats and how sure it is of each beat
@@ -129,7 +118,7 @@ constexpr double kOnsetSearch = 0.050;
 // Downbeats need this many votes on the grid to set the bar phase
 constexpr size_t kMinDownbeatVotes = 8;
 
-// One stretch of the track on one straight grid (jl_grid_section): cut where
+// One stretch of the track on one straight grid (SectionRecord): cut where
 // a new grid is confirmed (a bar flagged kBarRegionStart), with its own
 // tempo, phases and bar statistics measured against its own grid
 struct GridSection {
@@ -161,8 +150,8 @@ struct BeatGrid {
     std::vector<double> beats;      // the raw beats (diagnostics; not stored)
 
     double beatSeconds() const { return bpm > 0.0 ? 60.0 / bpm : 0.0; }
-    double beatTime(long j) const { return anchorSeconds + static_cast<double>(j) * beatSeconds(); }
-    long firstBarBeat() const { return barPhase > 0 ? barPhase : 0; }
+    double beatTime(std::int64_t j) const { return anchorSeconds + static_cast<double>(j) * beatSeconds(); }
+    std::int64_t firstBarBeat() const { return barPhase > 0 ? barPhase : 0; }
 };
 
 // The whole pipeline over an envelope from OnsetEnvelope. `bands` are for
@@ -192,10 +181,6 @@ TempoResult networkTempo(const BeatGrid &grid);
 BeatGrid buildBeatGrid(const RawBeats &raw, const std::vector<float> &envelope, double framesPerSecond,
                        double firstFrameSeconds, double durationSeconds, const BandEnergies *bands = nullptr);
 
-// How a phrase marker is drawn, from its bars: the shared rule
-// (jl_classify_phrase), so the seekbar colours phrases the same way
-constexpr double kNoPulseLevel = jl_phrase_no_pulse_level;
-
 namespace detail {
 
 double applyHints(double bpm, const BeatGridHints &hints);
@@ -214,7 +199,7 @@ MasterGrid masterGrid(const std::vector<BeatRegion> &regions, const std::vector<
 double snapBpm(double minBpm, double centerBpm, double maxBpm);
 // Stage 6 over the grid's beats
 struct Phases {
-    int barPhase = -1;              // under jl_phrase_min_confidence: -1
+    int barPhase = -1;              // under kMinPhraseConfidence: -1
     double barConfidence = 0.0;
     int phraseBars = -1;            // bar (from the bar phase) mod 8 starting a 32-beat phrase
     double phraseConfidence = 0.0;
@@ -225,7 +210,7 @@ Phases barAndPhrasePhase(const BeatGrid &grid, const BandEnergies &bands, const 
                          double framesPerSecond, double firstFrameSeconds, double durationSeconds,
                          int barPhase = -1);
 // The beat index mod 4 most downbeats on the grid fall on; confidence
-// (best - second) / best, -1 under jl_phrase_min_confidence or with fewer
+// (best - second) / best, -1 under kMinPhraseConfidence or with fewer
 // than kMinDownbeatVotes on the grid
 struct BarVote {
     int phase = -1;

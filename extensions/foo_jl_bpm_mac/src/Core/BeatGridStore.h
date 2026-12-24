@@ -14,7 +14,7 @@
 #pragma once
 
 #include "BeatGridAnalyzer.h"
-#include "../../../../shared/jl_beatgrid_types.h"
+#include "GridTypes.h"
 
 #include <cstdint>
 #include <optional>
@@ -33,13 +33,13 @@ constexpr uint32_t kStoredGridVersion = 6;
 
 struct StoredGrid {
     bool available = false;         // false: analysed, but no grid (no pulse, too short)
-    jl_beatgrid_summary summary{};
-    std::vector<jl_beat_region> regions;
-    std::vector<jl_bar_stat> bars;
+    GridSummary summary{};
+    std::vector<GridRegion> regions;
+    std::vector<BarStat> bars;
     // Where a new grid is confirmed: one section per grid and their bars;
     // empty when the master grid holds throughout
-    std::vector<jl_grid_section> sections;
-    std::vector<jl_bar_stat> sectionBars;
+    std::vector<SectionRecord> sections;
+    std::vector<BarStat> sectionBars;
 };
 
 // The analysis result in API form; an invalid grid is stored as unavailable
@@ -51,9 +51,9 @@ std::optional<StoredGrid> decodeStoredGrid(const uint8_t *data, size_t size);
 // The grid section by section as jl_beatgrid::get_sections serves it: the
 // stored sections, or the master grid as the only one. False when the grid
 // is unavailable.
-bool sectionsOf(const StoredGrid &grid, std::vector<jl_grid_section> &sections, std::vector<jl_bar_stat> &bars);
+bool sectionsOf(const StoredGrid &grid, std::vector<SectionRecord> &sections, std::vector<BarStat> &bars);
 
 // Share of bars that are Locked on their own, for the console line
-double lockedShare(const std::vector<jl_bar_stat> &bars, uint8_t source);
+double lockedShare(const std::vector<BarStat> &bars, uint8_t source);
 
 } // namespace bpm

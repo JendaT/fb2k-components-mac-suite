@@ -73,7 +73,7 @@ private:
         mel_.add(audio_.data(), audio_.size());
         if (end) mel_.finish();
         const std::vector<float> frames = mel_.take();
-        if (!frames.empty() && !chunker_.add(frames.data(), static_cast<long>(frames.size() / kMelBands))) failed_ = true;
+        if (!frames.empty() && !chunker_.add(frames.data(), static_cast<std::int64_t>(frames.size() / kMelBands))) failed_ = true;
     }
 
     MonoResampler resampler_;
