@@ -4,9 +4,11 @@
 //  Unit tests for the color ramps and their lookup tables.
 //
 
+#include "common/Colour.h"
 #include "common/tests/Check.h"
 #include "spectrogram/SpectrogramColormaps.h"
 #include <cstdlib>
+#include <fstream>
 #include <string>
 
 using namespace jl::spectrogram::colormap;
@@ -107,4 +109,21 @@ TEST(badIndex) {
     CHECK_EQ(fallback[100], first[100]);   // negative index falls back to the first map
     buildLut(kMapCount, fallback);
     CHECK_EQ(fallback[200], first[200]);   // index past the end falls back to the first map
+}
+
+// The four custom colors each map gives, as recorded from the system's own conversion to Display P3.
+TEST(seededCustomColors) {
+    std::ifstream file(JL_FIXTURES "/custom_colors.txt", std::ios::binary);
+    int maps = 0, index = 0;
+    while (file >> index) {
+        CHECK_EQ(index, maps++);
+        for (int i = 0; i < kCustomColorCount; ++i) {
+            uint32_t want = 0;
+            file >> std::hex >> want >> std::dec;
+            const jl::Argb color{0xFF000000u | customColorFromMap(index, i)};
+            const jl::Colour stored{color.rgba(), isDisplayP3Map(index) ? jl::ColourSpace::DisplayP3 : jl::ColourSpace::Srgb};
+            CHECK_EQ(jl::Argb::from(jl::toDisplayP3(stored)).value, want);
+        }
+    }
+    CHECK_EQ(maps, kMapCount);
 }

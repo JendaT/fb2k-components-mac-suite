@@ -3,7 +3,8 @@
 //  foo_jl_spectrogram_mac
 //
 //  The colors a preset puts into the custom ramp's four wells, against the
-//  recorded ones (fixtures/custom_colors.txt), and what else it stores.
+//  recorded ones (core/spectrogram/tests/fixtures/custom_colors.txt), and
+//  what else it stores.
 //  Run with JL_RECORD=1 to write the file again.
 //
 
@@ -21,7 +22,7 @@ using namespace spectrogram_config;
 namespace {
 std::string fixture() {
     const std::string here = __FILE__;
-    return here.substr(0, here.rfind('/')) + "/fixtures/custom_colors.txt";
+    return here.substr(0, here.rfind('/')) + "/../../../core/spectrogram/tests/fixtures/custom_colors.txt";
 }
 std::map<std::string, int64_t>& stored() { return fb2k::configStore::get()->values; }
 }
