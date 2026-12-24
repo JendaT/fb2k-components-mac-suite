@@ -2,9 +2,10 @@
 #import "RangedStreamFile.h"
 #import "../Core/URLUtils.h"
 #import "../Core/CloudConfig.h"
-#import "../Core/CloudErrors.h"
+#include "cloud_streamer/CloudErrors.h"
 #import "../Core/MetadataCache.h"
-#include "../Core/YouTubeLink.h"
+#include "cloud_streamer/YouTubeLink.h"
+#include "../Core/CoreNamespace.h"
 #import "../Core/TrackTagMapper.h"
 #import "../Services/StreamResolver.h"
 #include <algorithm>

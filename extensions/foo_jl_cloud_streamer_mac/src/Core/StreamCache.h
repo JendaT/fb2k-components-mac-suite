@@ -4,7 +4,8 @@
 #include <string>
 #include <optional>
 #include <chrono>
-#include "CloudErrors.h"
+#include "cloud_streamer/CloudErrors.h"
+#include "CoreNamespace.h"
 #include "URLUtils.h"
 
 namespace cloud_streamer {

@@ -1,15 +1,16 @@
 //
 //  CloudErrors.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
 //  Error codes for cloud streaming operations
 //
 
 #pragma once
 
+#include "common/Base.h"
 #include <cstdint>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 // Error codes for cloud streaming operations
 enum class JLCloudError : uint32_t {
@@ -83,4 +84,4 @@ inline const char* errorToString(JLCloudError error) {
 // Metadata field name for storing error in track info
 constexpr const char* kCloudErrorField = "CLOUD_ERROR";
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

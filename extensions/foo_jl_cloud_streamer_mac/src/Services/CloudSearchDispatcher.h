@@ -10,7 +10,8 @@
 #pragma once
 
 #import <Foundation/Foundation.h>
-#include "../Core/CloudErrors.h"
+#include "cloud_streamer/CloudErrors.h"
+#include "../Core/CoreNamespace.h"
 #include <atomic>
 #include <cstdint>
 

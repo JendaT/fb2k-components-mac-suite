@@ -57,11 +57,6 @@ core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/src/Core/MixcloudParser.mm" \
     -o "$TEST_BUILD_DIR/mixcloud_parser_tests"
 
-echo "==> Compiling unit tests (SearchJobCore)..."
-core_cxx "${CXXFLAGS[@]}" \
-    "$PROJECT_DIR/Tests/SearchJobCoreTests.mm" \
-    -o "$TEST_BUILD_DIR/search_job_core_tests"
-
 echo "==> Compiling unit tests (CloudSearchDispatcher)..."
 core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/CloudSearchDispatcherTests.mm" \
@@ -153,7 +148,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/tagmapper_tests"
 "$TEST_BUILD_DIR/ytdlp_parser_tests"
 "$TEST_BUILD_DIR/mixcloud_parser_tests"
-"$TEST_BUILD_DIR/search_job_core_tests"
 "$TEST_BUILD_DIR/search_dispatcher_tests"
 "$TEST_BUILD_DIR/source_policy_tests"
 "$TEST_BUILD_DIR/ytdlp_process_tests"

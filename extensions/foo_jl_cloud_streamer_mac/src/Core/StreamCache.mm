@@ -1,6 +1,7 @@
 #import "StreamCache.h"
 #import "CloudConfig.h"
-#include "YouTubeLink.h"
+#include "cloud_streamer/YouTubeLink.h"
+#include "CoreNamespace.h"
 #include <ctime>
 
 // Internal wrapper to store entry data in NSDictionary

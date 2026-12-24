@@ -9,7 +9,8 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/URLUtils.h"
-#include "../src/Core/YouTubeLink.h"
+#include "cloud_streamer/YouTubeLink.h"
+#include "../src/Core/CoreNamespace.h"
 
 #include <string>
 

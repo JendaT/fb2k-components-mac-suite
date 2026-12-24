@@ -5,7 +5,8 @@
 #include <optional>
 #include <functional>
 #include <atomic>
-#include "../Core/CloudErrors.h"
+#include "cloud_streamer/CloudErrors.h"
+#include "../Core/CoreNamespace.h"
 #include "../Core/TrackInfo.h"
 
 namespace cloud_streamer {

@@ -1,18 +1,19 @@
 //
 //  YouTubeLink.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
 //  What a resolved YouTube audio link says about itself. Header-only, no SDK.
 //
 
 #pragma once
 
+#include "common/Base.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 // How long the link may be cached, in seconds: until five minutes before the
 // time in its own expire= parameter (about six hours in all), an hour when it
@@ -37,4 +38,4 @@ inline double youTubeLinkWait(double availableAt, double nowUnix) {
     return std::clamp(availableAt - nowUnix, 0.0, 30.0);
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

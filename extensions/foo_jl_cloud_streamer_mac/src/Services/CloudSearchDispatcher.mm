@@ -6,7 +6,8 @@
 //
 
 #import "CloudSearchDispatcher.h"
-#include "../Core/SearchJobCore.h"
+#include "cloud_streamer/SearchJobCore.h"
+#include "../Core/CoreNamespace.h"
 
 using cloud_streamer::JLCloudError;
 using cloud_streamer::SearchJobPtr;

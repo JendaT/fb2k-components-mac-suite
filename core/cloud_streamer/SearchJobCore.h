@@ -1,6 +1,6 @@
 //
 //  SearchJobCore.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
 //  Pure per-job search state: one abort flag and one delivery claim per job,
 //  plus the main-thread registry that cancels every live job at quit.
@@ -10,12 +10,13 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <atomic>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 // Held only through SearchJobPtr: blocks capture the pointer by value, since
 // the atomics can't be copied and the worker needs them alive while it runs.
@@ -79,4 +80,4 @@ private:
     bool m_quitting = false;
 };
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

@@ -10,7 +10,8 @@
 
 #import <Foundation/Foundation.h>
 #include "../Core/MixcloudParser.h"
-#include "../Core/CloudErrors.h"
+#include "cloud_streamer/CloudErrors.h"
+#include "../Core/CoreNamespace.h"
 #include <string>
 #include <vector>
 #include <atomic>
