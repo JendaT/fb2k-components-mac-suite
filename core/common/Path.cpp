@@ -15,6 +15,7 @@ struct Root {
 };
 
 bool isAsciiLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+bool startsWithDrive(std::string_view s) { return s.size() >= 2 && isAsciiLetter(s[0]) && s[1] == ':'; }
 char upperAscii(char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; }
 bool equalsAnyCase(std::string_view a, std::string_view b) {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) { return upperAscii(x) == upperAscii(y); });
@@ -47,7 +48,6 @@ void takeShare(std::string_view p, std::size_t at, Separators isSeparator, Root&
 Root windowsRoot(std::string_view p) {
     Root root;
     Separators isSeparator = separatorsOf(Style::Windows);
-    const auto isDrive = [&](std::size_t at) { return p.size() >= at + 2 && isAsciiLetter(p[at]) && p[at + 1] == ':'; };
     const bool twoSeparators = p.size() >= 2 && isSeparator(p[0]) && isSeparator(p[1]);
 
     if (twoSeparators && p.size() >= 4 && (p[2] == '?' || p[2] == '.') && isSeparator(p[3])) {
@@ -67,7 +67,7 @@ Root windowsRoot(std::string_view p) {
         root.absolute = root.hasFolder = true;
         root.text = "\\\\";
         takeShare(p, 2, isSeparator, root);
-    } else if (isDrive(0)) {
+    } else if (startsWithDrive(p)) {
         root.length = 2;
         root.text = p.substr(0, 2);
         if (p.size() > 2 && isSeparator(p[2])) {
@@ -113,6 +113,12 @@ void resolveDots(Parts& parts) {
         else if (!parts.root.hasFolder) kept.push_back(name);
     }
     parts.names = std::move(kept);
+}
+
+// How many ".." the names begin with.
+std::size_t stepsUp(const Parts& parts) {
+    const auto& names = parts.names;
+    return static_cast<std::size_t>(std::find_if(names.begin(), names.end(), [](std::string_view n) { return n != ".."; }) - names.begin());
 }
 
 std::string written(const Parts& parts, Style s) {
@@ -183,6 +189,9 @@ bool isAbsolute(std::string_view p, Style s) { return rootOf(p, s).absolute; }
 std::string normalize(std::string_view p, Style s) {
     Parts parts = partsOf(p, s);
     resolveDots(parts);
+    // "a\..\C:\x" is inside the current folder, and "C:\x" isn't.
+    if (s == Style::Windows && parts.root.text.empty() && !parts.names.empty() && startsWithDrive(parts.names[0]))
+        parts.names.insert(parts.names.begin(), ".");
     std::string out = written(parts, s);
     return out.empty() && !p.empty() ? "." : out;
 }
@@ -233,8 +242,10 @@ bool isWithin(std::string_view p, std::string_view folder, Style s) {
     // Drive letters, servers and shares never differ by case alone.
     if (s == Style::Windows ? !equalsAnyCase(inner.root.text, outer.root.text) : inner.root.text != outer.root.text) return false;
     const std::size_t depth = outer.names.size();
+    // Everything that climbs no higher than "../.." is in it. In "\\?\" the dots are a name.
+    if (!outer.root.hasFolder && stepsUp(outer) == depth) return stepsUp(inner) <= depth;
     if (inner.names.size() < depth || !std::equal(outer.names.begin(), outer.names.end(), inner.names.begin())) return false;
-    // "../.." begins with ".." and is still outside it.
+    // Only "\\?\" still has a ".." here. Some calls resolve it all the same, so it counts as outside.
     return inner.names.size() == depth || inner.names[depth] != "..";
 }
 
