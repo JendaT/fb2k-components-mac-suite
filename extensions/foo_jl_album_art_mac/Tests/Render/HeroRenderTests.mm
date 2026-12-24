@@ -26,7 +26,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #import "../../src/UI/AlbumArtHeroView.h"
-#include "../../src/Core/ArtPalette.h"
+#include "../../src/Core/ArtPaletteImage.h"
 #include "../../src/Core/HeroBackdrop.h"
 #include "../../src/Core/HeroImage.h"
 
@@ -36,7 +36,7 @@
 #include <vector>
 
 using namespace albumart_hero;
-namespace pal = albumart::palette;
+namespace pal = jl::palette;
 
 namespace {
 
@@ -165,7 +165,7 @@ Decoded decode(CGImageRef source, bool withArt) {
     d.cover = [[AlbumArtHeroImage alloc] initWithImage:display];
     if (withArt) {
         CGImageRef thumb = createHeroImage(bytes, kHeroThumbPixels);
-        const pal::Palette p = pal::paletteFromImage(thumb);
+        const pal::Palette p = albumart::paletteFromImage(thumb);
         CGImageRef dark = createHeroBackdrop(thumb, p.dark);
         CGImageRef light = createHeroBackdrop(thumb, p.light);
         d.art = [[AlbumArtHeroArt alloc] initWithPalette:p backdropDark:dark backdropLight:light];

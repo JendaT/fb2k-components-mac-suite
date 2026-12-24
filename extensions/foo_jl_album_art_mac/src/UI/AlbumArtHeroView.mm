@@ -22,7 +22,7 @@
 #include <cmath>
 
 using namespace jl::album_art;
-namespace pal = albumart::palette;
+namespace pal = jl::palette;
 
 static const NSTimeInterval kTrackFade = 0.30;
 static const NSTimeInterval kStepFade = 0.25;
@@ -58,7 +58,7 @@ static NSFont *FontOf(const HeroFont &f) {
     return [NSFont systemFontOfSize:f.size weight:WeightOf(f.weight)];
 }
 
-static NSColor *ColorOf(const pal::RGB &c, CGFloat alpha = 1.0) {
+static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
     return [NSColor colorWithSRGBRed:c.r green:c.g blue:c.b alpha:alpha];
 }
 

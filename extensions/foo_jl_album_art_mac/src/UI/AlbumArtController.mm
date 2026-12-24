@@ -29,7 +29,7 @@
 #import "../Core/RemoteArtworkTypes.h"
 #import "../../../../shared/NetworkReachability.h"
 #include "album_art/HeroArtSet.h"
-#include "../Core/ArtPalette.h"
+#include "../Core/ArtPaletteImage.h"
 #include "../Core/HeroBackdrop.h"
 #include "../Core/HeroImage.h"
 #include "../Core/HeroSlots.h"
@@ -635,7 +635,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
                                                         : NULL;
                         if (!thumb) thumb = albumart_hero::createHeroImage(data, albumart_hero::kHeroThumbPixels);
                         CGImageRef sample = thumb ? thumb : display;
-                        const albumart::palette::Palette palette = albumart::palette::paletteFromImage(sample);
+                        const jl::palette::Palette palette = albumart::paletteFromImage(sample);
                         CGImageRef dark = albumart_hero::createHeroBackdrop(sample, palette.dark);
                         CGImageRef light = albumart_hero::createHeroBackdrop(sample, palette.light);
                         art = [[AlbumArtHeroArt alloc] initWithPalette:palette backdropDark:dark backdropLight:light];

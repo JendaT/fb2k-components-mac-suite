@@ -16,6 +16,7 @@
 //
 
 #import "TestHarness.h"
+#include "../src/Core/ArtPaletteImage.h"
 #include "../src/Core/HeroBackdrop.h"
 
 #include <cmath>
@@ -24,7 +25,7 @@
 #include <vector>
 
 using namespace albumart_hero;
-namespace pal = albumart::palette;
+namespace pal = jl::palette;
 
 namespace {
 
@@ -94,7 +95,7 @@ std::vector<uint8_t> bytesOf(CGImageRef image) {
 double radiusOf(int x, int y) { return std::hypot(x + 0.5 - 32, y + 0.5 - 32) / 32; }
 
 pal::Scheme schemeFor(CGImageRef image, bool dark) {
-    const pal::Palette p = pal::paletteFromImage(image);
+    const pal::Palette p = albumart::paletteFromImage(image);
     return dark ? p.dark : p.light;
 }
 
@@ -134,7 +135,7 @@ void checkBand(CGImageRef src, bool dark, const char* what) {
             if (p[3] < 32) continue;
             const double a = p[3];
             double L = 0, C = 0;
-            pal::toOKLCh(pal::RGB{p[0] / a, p[1] / a, p[2] / a}, &L, &C, nullptr);
+            pal::toOKLCh(jl::Rgba{p[0] / a, p[1] / a, p[2] / a}, &L, &C, nullptr);
             const double tol = p[3] == 255 ? 0.005 : 0.005 * 255.0 / a;
             const double dL = std::max(s.bandLMin - L, L - s.bandLMax);
             const double dC = C - s.bandChromaMax;
@@ -193,7 +194,7 @@ void testNoHalo() {
             const uint8_t* p = &px[size_t(i) * 4];
             if (p[3] != 255) continue;
             double L = 0;
-            pal::toOKLCh(pal::RGB{p[0] / 255.0, p[1] / 255.0, p[2] / 255.0}, &L, nullptr, nullptr);
+            pal::toOKLCh(jl::Rgba{p[0] / 255.0, p[1] / 255.0, p[2] / 255.0}, &L, nullptr, nullptr);
             if (L < baseL - 0.005) ++below;
         }
         CHECK_EQ(below, 0, "a dark cover gives no pixel darker than the base");

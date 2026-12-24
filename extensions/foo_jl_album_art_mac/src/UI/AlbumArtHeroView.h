@@ -28,7 +28,7 @@
 #import <Cocoa/Cocoa.h>
 
 #ifdef __cplusplus
-#include "../Core/ArtPalette.h"
+#include "common/ArtPalette.h"
 #endif
 
 NS_ASSUME_NONNULL_BEGIN
@@ -45,10 +45,10 @@ NS_ASSUME_NONNULL_BEGIN
 // and the two backdrops (dark and light). Immutable; releases them in dealloc.
 @interface AlbumArtHeroArt : NSObject
 #ifdef __cplusplus
-- (instancetype)initWithPalette:(const albumart::palette::Palette &)palette
+- (instancetype)initWithPalette:(const jl::palette::Palette &)palette
                    backdropDark:(nullable CGImageRef)dark
                   backdropLight:(nullable CGImageRef)light NS_DESIGNATED_INITIALIZER;  // retains them
-- (const albumart::palette::Palette &)palette;
+- (const jl::palette::Palette &)palette;
 #endif
 - (instancetype)init NS_UNAVAILABLE;
 @property (nonatomic, readonly, nullable) CGImageRef backdropDark;

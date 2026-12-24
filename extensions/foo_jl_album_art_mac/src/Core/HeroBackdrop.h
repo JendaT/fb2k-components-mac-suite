@@ -22,14 +22,14 @@
 //  The fade lives in the image, so the view needs no mask and an offscreen
 //  render shows exactly what the screen does.
 //
-//  Core Graphics and ArtPalette.h only; no state, safe on any thread,
+//  Core Graphics and common/ArtPalette.h only; no state, safe on any thread,
 //  deterministic for the same input and binary. Returns +1, or NULL for a null
 //  image. Tested by Tests/HeroBackdropTests.mm.
 //
 
 #pragma once
 
-#include "ArtPalette.h"
+#include "common/ArtPalette.h"
 
 #include <CoreGraphics/CoreGraphics.h>
 
@@ -85,8 +85,8 @@ inline uint8_t toByte(double v) { return static_cast<uint8_t>(std::lround(std::m
 
 }  // namespace backdrop_detail
 
-inline CGImageRef createHeroBackdrop(CGImageRef image, const albumart::palette::Scheme& s) {
-    namespace pal = albumart::palette;
+inline CGImageRef createHeroBackdrop(CGImageRef image, const jl::palette::Scheme& s) {
+    namespace pal = jl::palette;
     if (!image) return nullptr;
     const size_t iw = CGImageGetWidth(image), ih = CGImageGetHeight(image);
     if (iw == 0 || ih == 0) return nullptr;
@@ -136,9 +136,9 @@ inline CGImageRef createHeroBackdrop(CGImageRef image, const albumart::palette::
         for (int x = 0; x < n; ++x) {
             const float* q = &rgb[size_t(y * n + x) * 3];
             double L = 0, C = 0, h = 0;
-            pal::toOKLCh(pal::RGB{q[0], q[1], q[2]}, &L, &C, &h);
+            pal::toOKLCh(jl::Rgba{q[0], q[1], q[2]}, &L, &C, &h);
             L = std::min(1.0, std::max(0.0, L));
-            const pal::RGB mapped =
+            const jl::Rgba mapped =
                 pal::fromOKLCh(s.bandLMin + span * L, std::min(kBackdropChromaGain * C, s.bandChromaMax), h);
             const double r = std::hypot(x + 0.5 - half, y + 0.5 - half) / half;
             const uint8_t a8 = backdrop_detail::toByte(backdropFadeAlpha(r) * 255.0);

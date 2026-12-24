@@ -2,8 +2,8 @@
 //  ArtPaletteTests.mm
 //  foo_jl_album_art_mac
 //
-//  ArtPalette (Core/ArtPalette.h) on synthetic images, drawn in code: solid
-//  colours, two-colour splits, greys, near-black and near-white, small colour
+//  The palette (common/ArtPalette.h, and Core/ArtPaletteImage.h for a CGImage)
+//  on synthetic images, drawn in code: solid colours, two-colour splits, greys, near-black and near-white, small colour
 //  areas, borders, transparency, straight against premultiplied input, a 1x1,
 //  wide and large images that are box-averaged, a null image. Then the colour
 //  maths, the scheme constants, both contrast rules across a sweep of inputs,
@@ -14,16 +14,15 @@
 //  edge, opposite-hue mixes from every hue, all of them over the base), so it
 //  checks the header's own shortcut rather than repeating it.
 //
-//  SimPlaylist ports this file with its copy of the header (P13 S1). Paste the
-//  drift table there unchanged: it is what shows the two copies still agree.
-//  Its inputs are raw pixel buffers, so Core Graphics' resampling, which may
+//  SimPlaylist's test of its own copy of the palette carries the same drift
+//  table: it is what shows the two still agree. Its inputs are raw pixel buffers, so Core Graphics' resampling, which may
 //  change between macOS versions, can't move it.
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 
 #import "TestHarness.h"
-#include "../src/Core/ArtPalette.h"
+#include "../src/Core/ArtPaletteImage.h"
 
 #include <chrono>
 #include <cmath>
@@ -31,7 +30,9 @@
 #include <cstring>
 #include <vector>
 
-using namespace albumart::palette;
+using namespace jl::palette;
+using albumart::paletteFromImage;
+using RGB = jl::Rgba;
 
 namespace {
 
@@ -207,13 +208,13 @@ void checkNeutral(const Palette &p, const char *what) {
 void testColourMath() {
     TEST_CONTEXT("colour maths");
     const RGB black{0, 0, 0}, white{1, 1, 1};
-    CHECK_TRUE(near(relativeLuminance(white), 1.0, 1e-12), "white luminance 1");
-    CHECK_TRUE(relativeLuminance(black) == 0.0, "black luminance 0");
-    CHECK_TRUE(near(relativeLuminance(RGB{0.5, 0.5, 0.5}), 0.21404, 1e-4), "mid grey luminance (sRGB curve)");
-    CHECK_TRUE(near(relativeLuminance(RGB{1, 0, 0}), 0.2126, 1e-12), "red luminance is its weight");
-    CHECK_TRUE(near(contrastRatio(black, white), 21.0, 1e-9), "black on white 21:1");
-    CHECK_TRUE(contrastRatio(white, black) == contrastRatio(black, white), "contrast either order");
-    CHECK_TRUE(contrastRatio(RGB{0.3, 0.6, 0.2}, RGB{0.3, 0.6, 0.2}) == 1.0, "a colour on itself 1:1");
+    CHECK_TRUE(near(jl::luminance(white), 1.0, 1e-12), "white luminance 1");
+    CHECK_TRUE(jl::luminance(black) == 0.0, "black luminance 0");
+    CHECK_TRUE(near(jl::luminance(RGB{0.5, 0.5, 0.5}), 0.21404, 1e-4), "mid grey luminance (sRGB curve)");
+    CHECK_TRUE(near(jl::luminance(RGB{1, 0, 0}), 0.2126, 1e-12), "red luminance is its weight");
+    CHECK_TRUE(near(jl::contrast(black, white), 21.0, 1e-9), "black on white 21:1");
+    CHECK_TRUE(jl::contrast(white, black) == jl::contrast(black, white), "contrast either order");
+    CHECK_TRUE(jl::contrast(RGB{0.3, 0.6, 0.2}, RGB{0.3, 0.6, 0.2}) == 1.0, "a colour on itself 1:1");
 
     CHECK_TRUE(sameRGB(over(white, 1.0, black), white), "over at 1 is the top");
     CHECK_TRUE(sameRGB(over(white, 0.0, black), black), "over at 0 is the bottom");
@@ -552,7 +553,7 @@ void testSchemes() {
     CHECK_TRUE(hueDistance(hueOf(vivid.dark.base), h) < 0.5 && hueDistance(hueOf(vivid.light.wash), h) < 0.5,
                "vivid: schemes at the dominant's hue");
     // Blue's dark wash stops where the wash rule does, under its cap of 0.45; the light one reaches its cap of 0.30
-    CHECK_TRUE(vivid.dark.washTopAlpha == 0.40 && !detail::washReadable(vivid.dark.wash, 0.41, false) &&
+    CHECK_TRUE(vivid.dark.washTopAlpha == 0.40 && !washReadable(vivid.dark.wash, 0.41, false) &&
                    vivid.light.washTopAlpha == 0.30,
                "vivid: dark wash where the rule stops it, light at its cap");
     CHECK_TRUE(grey.dark.washTopAlpha == 0.19 && grey.light.washTopAlpha == 0.15, "neutral: wash halved");
@@ -572,11 +573,11 @@ void testSchemes() {
 
 struct Lumas {
     std::vector<double> y;
-    void add(RGB c) { y.push_back(relativeLuminance(c)); }
+    void add(RGB c) { y.push_back(jl::luminance(c)); }
 };
 
 double worstAgainst(RGB text, const std::vector<double> &backgrounds) {
-    const double yt = relativeLuminance(text);
+    const double yt = jl::luminance(text);
     double worst = 99;
     for (double yb : backgrounds) worst = std::min(worst, (std::max(yt, yb) + 0.05) / (std::min(yt, yb) + 0.05));
     return worst;
@@ -612,9 +613,9 @@ bool washHolds(const Scheme &s, double alpha, bool light) {
     const RGB refs[2] = {light ? rgb8(255, 255, 255) : rgb8(30, 30, 30), light ? rgb8(240, 240, 240) : rgb8(42, 42, 42)};
     for (const RGB &ref : refs) {
         const RGB bg = over(s.wash, alpha, ref);
-        if (contrastRatio(over(ink, 0.85, bg), bg) < 7.0) return false;
+        if (jl::contrast(over(ink, 0.85, bg), bg) < 7.0) return false;
         const double secondaryAlpha = light ? 0.50 : 0.55;
-        if (contrastRatio(over(ink, secondaryAlpha, bg), bg) < 0.85 * contrastRatio(over(ink, secondaryAlpha, ref), ref))
+        if (jl::contrast(over(ink, secondaryAlpha, bg), bg) < 0.85 * jl::contrast(over(ink, secondaryAlpha, ref), ref))
             return false;
     }
     return true;
@@ -659,7 +660,7 @@ void testContrastSweep() {
 }
 
 // ---------------------------------------------------------------------------
-// Drift table: SimPlaylist's port carries the same rows (see the header comment).
+// Drift table: SimPlaylist's test carries the same rows (see the header comment).
 
 struct DriftRow {
     const char *name;
