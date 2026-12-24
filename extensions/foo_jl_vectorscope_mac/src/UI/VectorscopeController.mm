@@ -5,7 +5,7 @@
 
 #import "VectorscopeController.h"
 #include "../../../../shared/PixelSnap.h"
-#include "../Core/StereoAnalysis.h"
+#include "vectorscope/StereoAnalysis.h"
 #include "../Core/VectorscopeConfig.h"
 #include "../Integration/ScopeSource.h"
 #include <memory>
@@ -14,6 +14,8 @@
 #include <atomic>
 #include <algorithm>
 #include <cmath>
+
+using namespace jl::vectorscope;
 
 @interface VectorscopeController () {
     std::unique_ptr<ScopeSource> _source;

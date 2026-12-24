@@ -4,7 +4,7 @@
 //
 //  Pulls the raw stereo samples currently being played from the foobar2000
 //  visualisation stream. The SDK boundary for the scope: everything it feeds
-//  (src/Core/StereoAnalysis, PhosphorBuffer) is SDK-free.
+//  (core/vectorscope: StereoAnalysis, PhosphorBuffer) is SDK-free.
 //
 
 #pragma once

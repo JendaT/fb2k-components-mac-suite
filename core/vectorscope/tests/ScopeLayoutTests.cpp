@@ -1,15 +1,15 @@
 //
 //  ScopeLayoutTests.cpp
-//  foo_jl_vectorscope_mac
+//  core/vectorscope/tests
 //
 //  Unit tests for the panel geometry (scope square, correlation meter
-//  placement, bar tracks). Standalone: no SDK, no Xcode.
+//  placement, bar tracks).
 //
 
-#include "TestHarness.h"
-#include "../src/Core/ScopeLayout.h"
+#include "Checks.h"
+#include "vectorscope/ScopeLayout.h"
 
-using namespace scope_layout;
+using namespace jl::vectorscope::scope_layout;
 
 namespace {
 
@@ -33,8 +33,7 @@ bool inside(const Rect& r, double w, double h) {
 }
 
 // The meter below the scope, checked against hand-computed numbers.
-void testBottom() {
-    g_context = "bottom";
+TEST(bottom) {
     const Result r = layout(panel(400, 400, MeterBottom));
     CHECK_EQ(r.position, MeterBottom, "position is kept");
     CHECK(!r.vertical, "bars are horizontal");
@@ -70,8 +69,7 @@ void testBottom() {
     CHECK(bare.track[0].w > bands.track[0].w, "bars take the label space");
 }
 
-void testTop() {
-    g_context = "top";
+TEST(top) {
     const Result below = layout(panel(400, 300, MeterBottom, 3));
     const Result above = layout(panel(400, 300, MeterTop, 3));
     CHECK(!above.vertical, "bars are horizontal");
@@ -82,8 +80,7 @@ void testTop() {
     CHECK_FLOAT_EQ(above.track[0].y - above.meter.y, below.track[0].y - below.meter.y, "rows keep their order");
 }
 
-void testBeside() {
-    g_context = "beside";
+TEST(beside) {
     const Result right = layout(panel(600, 400, MeterRight, 3));
     CHECK(right.vertical, "bars are vertical");
     CHECK_FLOAT_EQ(right.meter.x + right.meter.w, 600.0, "strip touches the right edge");
@@ -127,8 +124,7 @@ void testBeside() {
     CHECK_FLOAT_EQ(thick.track[1].x - thick.track[0].x, 29.0, "and move one pitch apart");
 }
 
-void testAuto() {
-    g_context = "auto";
+TEST(auto) {
     CHECK_EQ(layout(panel(800, 300, MeterAuto)).position, MeterRight, "wide panel: meter beside the scope");
     CHECK_EQ(layout(panel(300, 800, MeterAuto)).position, MeterBottom, "tall panel: meter below the scope");
     CHECK_EQ(layout(panel(400, 400, MeterAuto)).position, MeterBottom, "square panel: meter below the scope");
@@ -159,8 +155,7 @@ void testAuto() {
     }
 }
 
-void testSmallPanels() {
-    g_context = "small";
+TEST(smallPanels) {
     const Result low = layout(panel(300, 80, MeterBottom));
     CHECK(low.meter.empty(), "meter hides in a short panel");
     CHECK_EQ(low.bars, 0, "no tracks");
@@ -185,8 +180,7 @@ void testSmallPanels() {
     CHECK(layout(panel(92, 300, MeterBottom, 3)).meter.empty(), "no room for bars between name and readout");
 }
 
-void testBadInput() {
-    g_context = "bad input";
+TEST(badInput) {
     const Result bottom = layout(panel(400, 400, MeterBottom));
     const Result unknown = layout(panel(400, 400, 99));
     CHECK_EQ(unknown.position, MeterBottom, "unknown position falls back to bottom");
@@ -198,8 +192,7 @@ void testBadInput() {
     CHECK(layout(panel(0, 0, MeterAuto)).meter.empty(), "empty panel has no meter");
 }
 
-void testDotSize() {
-    g_context = "dot size";
+TEST(dotSize) {
     CHECK_FLOAT_EQ(dotSize(3.5, 100.0), 3.5, "a set size is used as is");
     CHECK_FLOAT_EQ(dotSize(3.5, 2000.0), 3.5, "whatever the scope size");
     CHECK_FLOAT_EQ(dotSize(0.0, 100.0), 1.0, "auto: small scopes get one-point dots");
@@ -210,8 +203,7 @@ void testDotSize() {
 }
 
 // Nothing overlaps or leaves the panel, whatever the size and settings.
-void testInvariants() {
-    g_context = "invariants";
+TEST(invariants) {
     const int positions[] = { MeterAuto, MeterBottom, MeterTop, MeterLeft, MeterRight };
     const double thicknesses[] = { 4.0, 6.0, 13.0, 24.0 };
     for (double w = 40; w <= 1000; w += 37) {
@@ -267,15 +259,3 @@ void testInvariants() {
 }
 
 } // namespace
-
-int main() {
-    testBottom();
-    testTop();
-    testBeside();
-    testAuto();
-    testSmallPanels();
-    testBadInput();
-    testDotSize();
-    testInvariants();
-    TEST_MAIN_END();
-}

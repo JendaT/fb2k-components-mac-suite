@@ -70,9 +70,6 @@ See [docs/vectorscope.md](../../docs/vectorscope.md) for the full settings refer
 foo_jl_vectorscope_mac/
 ├── src/
 │   ├── Core/
-│   │   ├── StereoAnalysis.h/cpp       # Goniometer mapping, correlation, band split, auto gain (pure C++)
-│   │   ├── PhosphorBuffer.h/cpp       # Afterglow intensity buffer and color table (pure C++)
-│   │   ├── ScopeLayout.h              # Scope and correlation meter geometry (pure C++)
 │   │   ├── VectorscopeConfig.h        # Config keys, enums, defaults, configStore accessors
 │   │   └── VectorscopeThemes.h        # Color theme presets
 │   ├── UI/
@@ -85,9 +82,6 @@ foo_jl_vectorscope_mac/
 │   ├── fb2k_sdk.h                     # SDK configuration
 │   └── Prefix.pch                     # Precompiled header
 ├── Tests/
-│   ├── StereoAnalysisTests.cpp
-│   ├── PhosphorBufferTests.cpp
-│   ├── ScopeLayoutTests.cpp
 │   ├── ScopeReferenceTests.mm         # The whole panel against fixtures/, on a fake SDK
 │   ├── ScopeSignal.h                  # The audio behind fixtures/
 │   ├── FakeSdk/                       # Settings store and stream for ScopeReferenceTests
@@ -97,12 +91,18 @@ foo_jl_vectorscope_mac/
 │   └── Info.plist
 ├── Scripts/
 └── README.md
+
+core/vectorscope/                      # From the repository's root
+├── StereoAnalysis.h/cpp               # Goniometer mapping, correlation, band split, auto gain
+├── PhosphorBuffer.h/cpp               # Afterglow intensity buffer and color table
+├── ScopeLayout.h                      # Scope and correlation meter geometry
+└── tests/
 ```
 
 ## Technical Details
 
 - Samples come from `visualisation_stream_v2::get_chunk_absolute`; each frame reads the audio played since the previous frame.
-- `StereoAnalysis`, `PhosphorBuffer`, and `ScopeLayout` have no SDK or Cocoa dependency and are unit-tested standalone; the tests gate the build.
+- `StereoAnalysis`, `PhosphorBuffer`, and `ScopeLayout` in `core/vectorscope` have no SDK or Cocoa dependency and are unit-tested standalone; the tests gate the build.
 - The trace is a CPU intensity buffer (faded and added to each frame), color-mapped and shown as a layer image above the Core Graphics grid.
 - A 60 fps `NSTimer` drives the view; it pauses when the view is hidden. The stream is kept while the view is in a window, because a new stream has no audio for the first seconds, and released when it leaves the window so the core can stop the visualisation backend.
 - An `initquit` service releases all live streams before service teardown; holding a stream through shutdown aborts the app.

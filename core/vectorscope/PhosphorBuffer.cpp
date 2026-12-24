@@ -1,12 +1,14 @@
 //
 //  PhosphorBuffer.cpp
-//  foo_jl_vectorscope_mac
+//  core/vectorscope
 //
 
-#include "PhosphorBuffer.h"
+#include "vectorscope/PhosphorBuffer.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+
+JL_COMPONENT_BEGIN(vectorscope)
 
 namespace {
     // Below this a pixel maps to table entry 0 anyway; snapping it to zero
@@ -258,3 +260,5 @@ void renderPhosphorBands(const PhosphorBuffer bands[kPhosphorBands], const uint3
         writePixel(colour, hotCore ? hotCoreAmount(t) : 0.0f, t * weight / sum, out);
     }
 }
+
+JL_COMPONENT_END

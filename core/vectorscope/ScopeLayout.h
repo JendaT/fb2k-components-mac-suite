@@ -1,6 +1,6 @@
 //
 //  ScopeLayout.h
-//  foo_jl_vectorscope_mac
+//  core/vectorscope
 //
 //  Panel geometry: where the scope square and the correlation meter sit for
 //  each meter position, and the track of every correlation bar. Pure C++
@@ -10,8 +10,11 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <algorithm>
 #include <cmath>
+
+JL_COMPONENT_BEGIN(vectorscope)
 
 namespace scope_layout {
 
@@ -200,3 +203,5 @@ inline Result layout(const Input& in) {
 }
 
 } // namespace scope_layout
+
+JL_COMPONENT_END

@@ -1,6 +1,6 @@
 //
 //  PhosphorBuffer.h
-//  foo_jl_vectorscope_mac
+//  core/vectorscope
 //
 //  Square intensity buffer that imitates an oscilloscope tube: every frame
 //  the old image fades a little and the new trace is added on top, so the
@@ -11,9 +11,12 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+JL_COMPONENT_BEGIN(vectorscope)
 
 class PhosphorBuffer {
 public:
@@ -75,3 +78,5 @@ constexpr int kPhosphorBands = 3;
 // would draw it through that colour's table.
 void renderPhosphorBands(const PhosphorBuffer bands[kPhosphorBands], const uint32_t argb[kPhosphorBands],
                          bool hotCore, uint8_t* rgba);
+
+JL_COMPONENT_END

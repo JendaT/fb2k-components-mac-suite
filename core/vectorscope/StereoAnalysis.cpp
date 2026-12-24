@@ -1,11 +1,13 @@
 //
 //  StereoAnalysis.cpp
-//  foo_jl_vectorscope_mac
+//  core/vectorscope
 //
 
-#include "StereoAnalysis.h"
+#include "vectorscope/StereoAnalysis.h"
 #include <algorithm>
 #include <cmath>
+
+JL_COMPONENT_BEGIN(vectorscope)
 
 namespace stereo {
 
@@ -306,3 +308,5 @@ void StereoAnalyzer::idle(double seconds) {
 }
 
 } // namespace stereo
+
+JL_COMPONENT_END

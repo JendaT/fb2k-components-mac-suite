@@ -1,13 +1,13 @@
 //
 //  StereoAnalysisTests.cpp
-//  foo_jl_vectorscope_mac
+//  core/vectorscope/tests
 //
 //  Unit tests for the stereo-field maths (goniometer mapping, correlation,
-//  band splitting, auto-gain). Standalone: no SDK, no Xcode.
+//  band splitting, auto-gain).
 //
 
-#include "TestHarness.h"
-#include "../src/Core/StereoAnalysis.h"
+#include "Checks.h"
+#include "vectorscope/StereoAnalysis.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +15,7 @@
 #include <limits>
 #include <vector>
 
-using namespace stereo;
+using namespace jl::vectorscope::stereo;
 
 namespace {
 
@@ -59,8 +59,7 @@ float correlationOf(const std::vector<float>& lr, double integration = 0.3) {
     return m.value();
 }
 
-void testGoniometer() {
-    g_context = "goniometer";
+TEST(goniometer) {
     const float lr[] = { 1, 1,   1, 0,   0, 1,   1, -1,   0, 0 };
     float xy[10];
     goniometerPoints(lr, 5, 1.0f, xy);
@@ -126,8 +125,7 @@ void testGoniometer() {
     CHECK_FLOAT_EQ(blockPeak(pk, 2), 0.7, "blockPeak takes the absolute maximum");
 }
 
-void testCorrelation() {
-    g_context = "correlation";
+TEST(correlation) {
     CHECK_FLOAT_EQ(correlationOf(sinePair(440, 2.0, 1.0f)), 1.0, "identical channels");
     CHECK_FLOAT_EQ(correlationOf(sinePair(440, 2.0, 0.25f)), 1.0, "same signal at different levels");
     CHECK_FLOAT_EQ(correlationOf(sinePair(440, 2.0, -1.0f)), -1.0, "inverted channel");
@@ -179,8 +177,7 @@ void testCorrelation() {
     CHECK_FLOAT_EQ(bad.value(), 1.0, "meter recovers after a NaN sample");
 }
 
-void testSplitter() {
-    g_context = "splitter";
+TEST(splitter) {
     const struct { double hz; int band; } cases[] = { {60, 0}, {800, 1}, {8000, 2} };
     for (const auto& c : cases) {
         ThreeBandSplitter sp;
@@ -215,8 +212,7 @@ void testSplitter() {
     CHECK(finite, "out-of-range crossover stays finite");
 }
 
-void testAutoGain() {
-    g_context = "autogain";
+TEST(autoGain) {
     AutoGain ag;
     ag.configure(0.9f, 0.5f, 31.6f, 3.0);
     const double block = 1.0 / 60.0;
@@ -258,8 +254,7 @@ void testAutoGain() {
     CHECK(std::fabs(cap.gain() - 31.6f) < 0.1f, "gain is capped");
 }
 
-void testHeldRange() {
-    g_context = "held range";
+TEST(heldRange) {
     const double frame = 1.0 / 60.0;
     HeldRange r;
     r.configure(1.0, 0.25);
@@ -322,8 +317,7 @@ void testHeldRange() {
     CHECK_FLOAT_EQ(r.high(), 0.3, "bad input does not move the high end");
 }
 
-void testAnalyzer() {
-    g_context = "analyzer";
+TEST(analyzer) {
     // 60 Hz in phase plus 8 kHz out of phase, at equal level.
     const size_t frames = (size_t)(kSR * 3.0);
     std::vector<float> lr(frames * 2);
@@ -466,13 +460,3 @@ void testAnalyzer() {
 }
 
 } // namespace
-
-int main() {
-    testGoniometer();
-    testCorrelation();
-    testSplitter();
-    testAutoGain();
-    testHeldRange();
-    testAnalyzer();
-    TEST_MAIN_END();
-}

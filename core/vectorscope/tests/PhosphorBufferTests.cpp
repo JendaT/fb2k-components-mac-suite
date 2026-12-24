@@ -1,12 +1,12 @@
 //
 //  PhosphorBufferTests.cpp
-//  foo_jl_vectorscope_mac
+//  core/vectorscope/tests
 //
 //  Unit tests for the afterglow intensity buffer and its colour table.
 //
 
-#include "TestHarness.h"
-#include "../src/Core/PhosphorBuffer.h"
+#include "Checks.h"
+#include "vectorscope/PhosphorBuffer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +14,8 @@
 #include <cstring>
 #include <limits>
 #include <vector>
+
+using namespace jl::vectorscope;
 
 namespace {
 
@@ -43,8 +45,7 @@ void centroid(const PhosphorBuffer& b, double& cx, double& cy) {
     cy = sum > 0 ? sy / sum : -1;
 }
 
-void testGeometry() {
-    g_context = "geometry";
+TEST(geometry) {
     PhosphorBuffer b;
     b.resize(101);
     CHECK_EQ(b.side(), 101, "side");
@@ -72,8 +73,7 @@ void testGeometry() {
     CHECK_FLOAT_EQ(cx, 90.0, "positive x is towards the right");
 }
 
-void testLines() {
-    g_context = "lines";
+TEST(lines) {
     PhosphorBuffer b;
     b.resize(201);
 
@@ -117,8 +117,7 @@ void testLines() {
     CHECK_FLOAT_EQ(total(b), 2.0, "dots conserve energy");
 }
 
-void testBadInput() {
-    g_context = "bad input";
+TEST(badInput) {
     PhosphorBuffer b;
     b.resize(64);
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -134,8 +133,8 @@ void testBadInput() {
     CHECK(finite, "out-of-range and non-finite points leave the buffer finite");
 
     b.clear();
-    const float far[] = { 3.0f, 3.0f };
-    b.addTrace(far, 1, 1.0f, false);
+    const float outside[] = { 3.0f, 3.0f };
+    b.addTrace(outside, 1, 1.0f, false);
     CHECK_FLOAT_EQ(total(b), 0.0, "points outside the buffer are dropped");
 
     const float ok[] = { 0.0f, 0.0f };
@@ -154,8 +153,7 @@ void testBadInput() {
     CHECK_FLOAT_EQ(unsized.decay(0.5f), 0.0, "an unsized buffer is inert");
 }
 
-void testDecay() {
-    g_context = "decay";
+TEST(decay) {
     PhosphorBuffer b;
     b.resize(33);
     const float centre[] = { 0.0f, 0.0f };
@@ -188,8 +186,7 @@ void testDecay() {
     CHECK_FLOAT_EQ(total(b), 0.0, "a new size starts empty");
 }
 
-void testRender() {
-    g_context = "render";
+TEST(render) {
     uint32_t lut[256];
     buildPhosphorLUT(0xFF33FF66, true, lut);
 
@@ -242,8 +239,7 @@ void testRender() {
 }
 
 // Unconnected points drawn as discs of a set diameter.
-void testDotSize() {
-    g_context = "dot size";
+TEST(dotSize) {
     const float centre[] = { 0.0f, 0.0f };
     auto lit = [](const PhosphorBuffer& b) {
         int count = 0;
@@ -324,8 +320,7 @@ void testDotSize() {
 }
 
 // Three band buffers drawn as one band-coloured image.
-void testBands() {
-    g_context = "bands";
+TEST(bands) {
     const uint32_t colours[kPhosphorBands] = { 0xFFFFB000, 0xFF33FF66, 0x804DA3F0 };
     const int side = 9;
     const size_t n = (size_t)side * side;
@@ -400,20 +395,9 @@ void testBands() {
 
     // Mismatched sizes (mid-resize) must not read out of bounds.
     bands[1].resize(5);
-    std::vector<uint8_t> small(n * 4, 0);
-    renderPhosphorBands(bands, colours, true, small.data());
+    std::vector<uint8_t> mixed(n * 4, 0);
+    renderPhosphorBands(bands, colours, true, mixed.data());
     CHECK(true, "mismatched band sizes are tolerated");
 }
 
 } // namespace
-
-int main() {
-    testGeometry();
-    testLines();
-    testBadInput();
-    testDecay();
-    testRender();
-    testDotSize();
-    testBands();
-    TEST_MAIN_END();
-}

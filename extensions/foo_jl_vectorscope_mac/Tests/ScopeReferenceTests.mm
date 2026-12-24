@@ -15,21 +15,22 @@
 //  Then look at the pictures.
 //
 // TEST_DEPS: src/UI/VectorscopeView.mm src/UI/VectorscopeController.mm src/Integration/ScopeSource.cpp
-// TEST_DEPS: src/Core/PhosphorBuffer.cpp src/Core/StereoAnalysis.cpp
 //
 
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #include "TestHarness.h"
-#include "../src/Core/PhosphorBuffer.h"
-#include "../src/Core/StereoAnalysis.h"
 #include "../src/Core/VectorscopeThemes.h"
 #import "../src/UI/VectorscopeController.h"
+#include "vectorscope/PhosphorBuffer.h"
+#include "vectorscope/StereoAnalysis.h"
 #include <cstdlib>
 #include <initializer_list>
 #include <memory>
 #include <sstream>
+
+using namespace jl::vectorscope;
 
 @interface VectorscopeController (Test)
 - (void)tick;

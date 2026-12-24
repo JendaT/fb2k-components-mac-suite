@@ -1,6 +1,6 @@
 //
 //  StereoAnalysis.h
-//  foo_jl_vectorscope_mac
+//  core/vectorscope
 //
 //  Stereo-field maths for the vectorscope: goniometer mapping, phase
 //  correlation (broadband and three-band) and auto-gain. Pure C++ with no
@@ -9,8 +9,11 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <cstddef>
 #include <vector>
+
+JL_COMPONENT_BEGIN(vectorscope)
 
 namespace stereo {
 
@@ -177,3 +180,5 @@ private:
 };
 
 } // namespace stereo
+
+JL_COMPONENT_END

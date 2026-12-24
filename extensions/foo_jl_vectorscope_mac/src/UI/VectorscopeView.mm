@@ -5,14 +5,16 @@
 
 #import "VectorscopeView.h"
 #include "../Core/VectorscopeConfig.h"
-#include "../Core/PhosphorBuffer.h"
-#include "../Core/ScopeLayout.h"
-#include "../Core/StereoAnalysis.h"
+#include "vectorscope/PhosphorBuffer.h"
+#include "vectorscope/ScopeLayout.h"
+#include "vectorscope/StereoAnalysis.h"
 #include "../../../../shared/UIStyles.h"
 #include "../../../../shared/ThemeColor.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
+
+using namespace jl::vectorscope;
 
 namespace {
     // Trace image resolution: device pixels, in steps so a live resize does
