@@ -4,7 +4,8 @@
 //
 
 #import "ManifestParser.h"
-#include "TidalLog.h"
+#include "TidalNamespace.h"
+#include "tidal/TidalLog.h"
 
 static NSRegularExpression *sharedDASHBaseURLRegex(void) {
     static NSRegularExpression *regex = nil;

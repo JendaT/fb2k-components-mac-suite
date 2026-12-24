@@ -4,8 +4,9 @@
 //
 
 #import "TidalSourceEngine.h"
-#include "../Core/TidalLog.h"
-#include "../Core/TidalQuit.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/TidalLog.h"
+#include "tidal/TidalQuit.h"
 #include <algorithm>
 #include <atomic>
 #include <deque>

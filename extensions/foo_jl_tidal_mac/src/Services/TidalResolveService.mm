@@ -7,8 +7,9 @@
 #import "TidalAlbumArtistStore.h"
 #import "../API/TidalAPI.h"
 #import "../Core/TidalErrors.h"
-#include "../Core/TidalLog.h"
-#include "../Core/TidalQuit.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/TidalLog.h"
+#include "tidal/TidalQuit.h"
 #import "../Core/TidalRelated.h"
 #include "../Core/URLUtils.h"
 

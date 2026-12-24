@@ -14,7 +14,8 @@
 #import "../API/TidalAPI.h"
 #import "../Services/TidalAuthService.h"
 #import "../Core/TidalErrors.h"
-#import "../Core/TidalLog.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/TidalLog.h"
 #import "../Core/TrackMatcher.h"
 #import "../Core/URLUtils.h"
 

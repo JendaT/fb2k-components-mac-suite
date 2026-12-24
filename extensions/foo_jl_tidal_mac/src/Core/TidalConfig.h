@@ -9,7 +9,8 @@
 
 #include "../fb2k_sdk.h"
 #include "../API/TidalConstants.h"
-#include "TidalLog.h"
+#include "TidalNamespace.h"
+#include "tidal/TidalLog.h"
 #include <string>
 
 namespace tidal {

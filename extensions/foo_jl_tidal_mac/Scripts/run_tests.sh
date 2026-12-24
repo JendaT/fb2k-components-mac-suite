@@ -28,7 +28,6 @@ echo "==> Compiling unit tests (ManifestParser)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/ManifestParserTests.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/manifest_parser_tests"
 
@@ -52,7 +51,6 @@ echo "==> Compiling unit tests (URLUtils)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/URLUtilsTests.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/url_utils_tests"
@@ -71,7 +69,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/response_parser_tests"
 
@@ -87,7 +84,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BrowserLogicTests.mm" \
     "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/browser_logic_tests"
@@ -99,7 +95,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/SyncMap.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/sync_planner_tests"
 
@@ -114,7 +109,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/folder_tree_walker_tests"
 
@@ -138,7 +132,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/StreamCache.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/stream_cache_tests"
 
@@ -148,15 +141,8 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/MetadataSeed.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/metadata_seed_tests"
-
-echo "==> Compiling unit tests (FlacFromFmp4)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/FlacFromFmp4Tests.mm" \
-    "$PROJECT_DIR/src/Core/FlacFromFmp4.mm" \
-    -o "$TEST_BUILD_DIR/flac_from_fmp4_tests"
 
 echo "==> Compiling unit tests (TrackMatcher)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
@@ -164,7 +150,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/TrackMatcher.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/track_matcher_tests"
 
@@ -173,7 +158,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/DownloadLinkTests.mm" \
     "$PROJECT_DIR/src/Core/DownloadLink.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/download_link_tests"
@@ -191,14 +175,8 @@ echo "==> Compiling unit tests (KeychainCodec)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/KeychainCodecTests.mm" \
     "$PROJECT_DIR/src/Core/KeychainHelper.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation -framework Security \
     -o "$TEST_BUILD_DIR/keychain_codec_tests"
-
-echo "==> Compiling unit tests (SaveCancelState)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/SaveCancelStateTests.mm" \
-    -o "$TEST_BUILD_DIR/save_cancel_state_tests"
 
 echo "==> Compiling unit tests (RequestHandle)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
@@ -215,7 +193,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/search_results_tests"
 
@@ -234,7 +211,6 @@ API_CLIENT_SOURCES=(
     "$PROJECT_DIR/src/Core/FolderTreeWalker.mm"
     "$PROJECT_DIR/src/Core/PKCEAuth.mm"
     "$PROJECT_DIR/src/Core/TidalErrors.mm"
-    "$PROJECT_DIR/src/Core/TidalLog.mm"
 )
 
 echo "==> Compiling unit tests (RequestCancel)..."
@@ -253,7 +229,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/source_mapping_tests"
 
@@ -265,7 +240,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/related_tests"
 
@@ -320,7 +294,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/src/Core/PKCEAuth.mm" \
     "$PROJECT_DIR/src/Core/StreamResolutionPolicy.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    "$PROJECT_DIR/src/Core/TidalLog.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/TrackMatcher.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
@@ -343,10 +316,8 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/pagination_policy_tests"
 "$TEST_BUILD_DIR/stream_cache_tests"
 "$TEST_BUILD_DIR/metadata_seed_tests"
-"$TEST_BUILD_DIR/flac_from_fmp4_tests"
 "$TEST_BUILD_DIR/track_matcher_tests"
 "$TEST_BUILD_DIR/download_link_tests"
-"$TEST_BUILD_DIR/save_cancel_state_tests"
 "$TEST_BUILD_DIR/pkce_auth_tests"
 "$TEST_BUILD_DIR/keychain_codec_tests"
 "$TEST_BUILD_DIR/request_handle_tests"

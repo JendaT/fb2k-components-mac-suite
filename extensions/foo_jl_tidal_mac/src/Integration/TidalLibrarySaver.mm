@@ -14,7 +14,8 @@
 #import "../Core/LibraryLayout.h"
 #import "../Core/TidalConfig.h"
 #import "../Core/TidalModels.h"
-#include "../Core/SaveCancelState.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/SaveCancelState.h"
 #import "../Services/TidalStreamResolver.h"
 #import "TidalDashCache.h"
 

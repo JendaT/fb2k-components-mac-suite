@@ -10,7 +10,8 @@
 #import <Foundation/Foundation.h>
 #import "../src/Services/TidalAlbumArtistStore.h"
 #import "../src/Core/TidalModels.h"
-#include "../src/Core/TidalQuit.h"
+#include "../src/Core/TidalNamespace.h"
+#include "tidal/TidalQuit.h"
 #import "StubURLProtocol.h"
 #include "TestHarness.h"
 

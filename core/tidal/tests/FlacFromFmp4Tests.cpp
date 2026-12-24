@@ -1,19 +1,18 @@
 //
-//  FlacFromFmp4Tests.mm
-//  foo_jl_tidal_mac
+//  FlacFromFmp4Tests.cpp
 //
 //  Unit tests for the incremental fMP4 -> FLAC remux: header extraction from
 //  dfLa, STREAMINFO length patching, payload copying across arbitrary input
 //  growth, and rejection of malformed streams.
 //
 
-#include "../src/Core/FlacFromFmp4.h"
-#include "TestHarness.h"
+#include "tidal/FlacFromFmp4.h"
+#include "common/tests/Check.h"
 
 #include <string>
 #include <vector>
 
-using tidal::FlacFromFmp4;
+using jl::tidal::FlacFromFmp4;
 typedef std::vector<uint8_t> Bytes;
 
 static void putBE32(Bytes &b, uint32_t v) {
@@ -104,7 +103,7 @@ static Bytes expectedHeader(const Bytes &si) {
     return h;
 }
 
-static void testWholeStream(void) {
+TEST(wholeStream) {
     Bytes frames1(500, 0xA1), frames2(300, 0xB2);
     Bytes src = initSegment(metadataBlock(0, true, streamInfo(96000, 0)));
     append(src, mediaSegment(frames1));
@@ -117,11 +116,11 @@ static void testWholeStream(void) {
     Bytes want = expectedHeader(streamInfo(96000, 1234567));
     append(want, frames1);
     append(want, frames2);
-    CHECK(st == FlacFromFmp4::Status::End, "complete input ends cleanly (%s)", r.error().c_str());
-    CHECK(out == want, "fLaC + STREAMINFO with the manifest length + both payloads, in order");
+    CHECK(st == FlacFromFmp4::Status::End);  // complete input ends cleanly
+    CHECK(out == want);  // fLaC + STREAMINFO with the manifest length + both payloads, in order
 }
 
-static void testGrowingInput(void) {
+TEST(growingInput) {
     Bytes frames1(700, 0x11), frames2(900, 0x22);
     Bytes full = initSegment(metadataBlock(0, true, streamInfo(44100, 0)));
     append(full, mediaSegment(frames1));
@@ -143,7 +142,7 @@ static void testGrowingInput(void) {
             out.insert(out.end(), buf.begin(), buf.begin() + w);
             if (st == FlacFromFmp4::Status::NeedMoreInput) { sawNeedMore = true; break; }
             if (st != FlacFromFmp4::Status::Progress) {
-                CHECK(st == FlacFromFmp4::Status::End, "growing input ends cleanly (%s)", r.error().c_str());
+                CHECK(st == FlacFromFmp4::Status::End);  // growing input ends cleanly
                 break;
             }
         }
@@ -159,11 +158,11 @@ static void testGrowingInput(void) {
     Bytes want = expectedHeader(streamInfo(44100, 5000));
     append(want, frames1);
     append(want, frames2);
-    CHECK(sawNeedMore, "waits for input rather than failing while the source grows");
-    CHECK(out == want, "byte-at-a-time growth produces the same stream as all-at-once");
+    CHECK(sawNeedMore);  // waits for input rather than failing while the source grows
+    CHECK(out == want);  // byte-at-a-time growth produces the same stream as all-at-once
 }
 
-static void testLengthPatching(void) {
+TEST(lengthPatching) {
     // A length already present is kept.
     Bytes src = initSegment(metadataBlock(0, true, streamInfo(48000, 777)));
     append(src, mediaSegment(Bytes(10, 1)));
@@ -171,7 +170,7 @@ static void testLengthPatching(void) {
     FlacFromFmp4::Status st;
     Bytes out = drain(keep, src, true, 4096, &st);
     Bytes want = expectedHeader(streamInfo(48000, 777));
-    CHECK(Bytes(out.begin(), out.begin() + want.size()) == want, "non-zero total samples left alone");
+    CHECK(Bytes(out.begin(), out.begin() + want.size()) == want);  // non-zero total samples left alone
 
     // A manifest in another timescale is rescaled to the stream's rate.
     src = initSegment(metadataBlock(0, true, streamInfo(96000, 0)));
@@ -179,7 +178,7 @@ static void testLengthPatching(void) {
     FlacFromFmp4 rescale(1000, 1000);  // one second
     out = drain(rescale, src, true, 4096, &st);
     want = expectedHeader(streamInfo(96000, 96000));
-    CHECK(Bytes(out.begin(), out.begin() + want.size()) == want, "1000 ticks at 1 kHz = 96000 samples at 96 kHz");
+    CHECK(Bytes(out.begin(), out.begin() + want.size()) == want);  // 1000 ticks at 1 kHz = 96000 samples at 96 kHz
 
     // No manifest length: stays 0 (unknown) instead of a guess.
     src = initSegment(metadataBlock(0, true, streamInfo(44100, 0)));
@@ -187,10 +186,10 @@ static void testLengthPatching(void) {
     FlacFromFmp4 unknown;
     out = drain(unknown, src, true, 4096, &st);
     want = expectedHeader(streamInfo(44100, 0));
-    CHECK(Bytes(out.begin(), out.begin() + want.size()) == want, "no manifest length -> left at 0");
+    CHECK(Bytes(out.begin(), out.begin() + want.size()) == want);  // no manifest length -> left at 0
 }
 
-static void testMetadataBlocks(void) {
+TEST(metadataBlocks) {
     // STREAMINFO, a VORBIS_COMMENT kept, and a trailing SEEKTABLE dropped:
     // the last-block flag must move to the comment block.
     Bytes comment = {1, 2, 3, 4, 5};
@@ -208,44 +207,83 @@ static void testMetadataBlocks(void) {
     append(want, metadataBlock(0, false, streamInfo(44100, 10)));
     append(want, metadataBlock(4, true, comment));
     append(want, Bytes(4, 9));
-    CHECK(st == FlacFromFmp4::Status::End, "multi-block header ends cleanly");
-    CHECK(out == want, "SEEKTABLE dropped, last-block flag moved to the new last block");
+    CHECK(st == FlacFromFmp4::Status::End);  // multi-block header ends cleanly
+    CHECK(out == want);  // SEEKTABLE dropped, last-block flag moved to the new last block
 }
 
-static void testMalformed(void) {
+TEST(malformed) {
     FlacFromFmp4::Status st;
 
     Bytes noInit = mediaSegment(Bytes(10, 1));
     FlacFromFmp4 a;
     drain(a, noInit, true, 4096, &st);
-    CHECK(st == FlacFromFmp4::Status::Error, "media before any moov is rejected");
+    CHECK(st == FlacFromFmp4::Status::Error);  // media before any moov is rejected
 
     Bytes noDfla = box("moov", box("mvhd", Bytes(100, 0)));
     append(noDfla, mediaSegment(Bytes(10, 1)));
     FlacFromFmp4 b;
     drain(b, noDfla, true, 4096, &st);
-    CHECK(st == FlacFromFmp4::Status::Error, "moov without dfLa is rejected (not FLAC)");
+    CHECK(st == FlacFromFmp4::Status::Error);  // moov without dfLa is rejected (not FLAC)
 
     Bytes truncated = initSegment(metadataBlock(0, true, streamInfo(44100, 0)));
     append(truncated, mediaSegment(Bytes(100, 1)));
     truncated.resize(truncated.size() - 10);
     FlacFromFmp4 c;
     drain(c, truncated, true, 4096, &st);
-    CHECK(st == FlacFromFmp4::Status::Error, "an mdat cut short at end of input is an error");
+    CHECK(st == FlacFromFmp4::Status::Error);  // an mdat cut short at end of input is an error
     drain(c, truncated, true, 4096, &st);
-    CHECK(st == FlacFromFmp4::Status::Error, "and stays an error on later calls");
+    CHECK(st == FlacFromFmp4::Status::Error);  // and stays an error on later calls
 
     Bytes empty;
     FlacFromFmp4 d;
     drain(d, empty, false, 4096, &st);
-    CHECK(st == FlacFromFmp4::Status::NeedMoreInput, "no input yet -> wait, not fail");
+    CHECK(st == FlacFromFmp4::Status::NeedMoreInput);  // no input yet -> wait, not fail
 }
 
-int main(void) {
-    testWholeStream();
-    testGrowingInput();
-    testLengthPatching();
-    testMetadataBlocks();
-    testMalformed();
-    return testHarnessFinish("FlacFromFmp4");
+static uint64_t patchedLength(uint32_t sampleRate, uint64_t duration, uint64_t timescale) {
+    const Bytes src = initSegment(metadataBlock(0, true, streamInfo(sampleRate, 0)));
+    FlacFromFmp4 r(duration, timescale);
+    FlacFromFmp4::Status st;
+    const Bytes out = drain(r, src, true, 4096, &st);
+    if (out.size() < 26) return ~uint64_t(0);
+    const uint8_t *p = out.data() + 8 + 13;
+    return (uint64_t(p[0] & 0x0F) << 32) | (uint64_t(p[1]) << 24) | (uint64_t(p[2]) << 16) | (uint64_t(p[3]) << 8) | p[4];
+}
+
+TEST(rescaledLengthIsExact) {
+    // Up to 2^53 the result is the whole number below duration * rate / timescale.
+    for (uint32_t rate : {44100u, 48000u, 88200u, 96000u, 176400u, 192000u}) {
+        for (uint64_t timescale : {uint64_t(1), uint64_t(1000), uint64_t(44100), uint64_t(48000), uint64_t(90000), uint64_t(10000000)}) {
+            for (uint64_t secondsOfAudio : {uint64_t(1), uint64_t(247), uint64_t(3599), uint64_t(86400)}) {
+                for (uint64_t extra = 0; extra < 3; ++extra) {
+                    const uint64_t duration = secondsOfAudio * timescale + extra;
+                    if (duration * rate >= (uint64_t(1) << 53)) continue;
+                    CHECK_EQ(patchedLength(rate, duration, timescale), duration * rate / timescale);
+                }
+            }
+        }
+    }
+    CHECK_EQ(patchedLength(44100, (uint64_t(1) << 36) - 1, 44100), (uint64_t(1) << 36) - 1);
+    CHECK_EQ(patchedLength(44100, uint64_t(1) << 36, 44100), 0);          // more than the field holds
+    CHECK_EQ(patchedLength(48000, ~uint64_t(0), 1), 0);
+}
+
+TEST(boxLengthThatWrapsGoesBackwards) {
+    // A defect: the end of a box isn't checked for overflow. The box at 24 "ends" at 8, inside the box before it, where
+    // the test has put a box that covers the rest. Were the overflow found, the error would be about the box itself.
+    Bytes src;
+    putBE32(src, 24);
+    append(src, {'f', 'r', 'e', 'e'});
+    putBE32(src, 32);
+    append(src, {'f', 'r', 'e', 'e', 0, 0, 0, 0, 0, 0, 0, 0});
+    putBE32(src, 1);
+    append(src, {'f', 'r', 'e', 'e'});
+    putBE32(src, 0xFFFFFFFF);
+    putBE32(src, 0xFFFFFFF0);
+    CHECK_EQ(src.size(), 40);
+    FlacFromFmp4 r;
+    FlacFromFmp4::Status st;
+    drain(r, src, true, 64, &st);
+    CHECK(st == FlacFromFmp4::Status::Error);
+    CHECK_EQ(r.error(), "stream ended before the FLAC header (no moov/dfLa)");
 }

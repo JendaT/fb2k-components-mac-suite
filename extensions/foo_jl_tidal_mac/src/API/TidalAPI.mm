@@ -15,7 +15,8 @@
 // the fb2k SDK -- keeping 1200 lines of transport logic (401 retry, retry
 // ladder, countryCode injection, pagination) out of a Foundation-only test
 // harness. See docs/design for the planned NSURLProtocol mock tier.
-#include "../Core/TidalLog.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/TidalLog.h"
 #import "../Core/TidalModels.h"
 #import "../Core/HTTPResponsePolicy.h"
 #import "../Core/PaginationPolicy.h"

@@ -16,7 +16,8 @@
 #import "../src/Services/TidalResolveService.h"
 #import "../src/Services/TidalAlbumArtistStore.h"
 #import "../src/Core/TidalErrors.h"
-#include "../src/Core/TidalQuit.h"
+#include "../src/Core/TidalNamespace.h"
+#include "tidal/TidalQuit.h"
 #import "StubURLProtocol.h"
 #include "TestHarness.h"
 

@@ -6,7 +6,8 @@
 //
 
 #import "KeychainHelper.h"
-#import "TidalLog.h"
+#include "TidalNamespace.h"
+#include "tidal/TidalLog.h"
 #import "../API/TidalConstants.h"
 #import <Security/Security.h>
 

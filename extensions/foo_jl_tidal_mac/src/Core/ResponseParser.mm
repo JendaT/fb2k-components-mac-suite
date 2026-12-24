@@ -4,7 +4,8 @@
 //
 
 #import "ResponseParser.h"
-#include "TidalLog.h"
+#include "TidalNamespace.h"
+#include "tidal/TidalLog.h"
 
 // Server-controlled "items" payloads are consumed by fast enumeration that
 // immediately subscripts elements; a non-array container or non-dictionary

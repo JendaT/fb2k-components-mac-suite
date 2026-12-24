@@ -1,6 +1,5 @@
 //
 //  TidalQuit.h
-//  foo_jl_tidal_mac
 //
 //  Process-wide "foobar2000 is quitting" flag. Header-only and SDK-free.
 //  TidalInit::on_quit sets it first; every main-queue hop of the search and
@@ -10,9 +9,10 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <atomic>
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
 inline std::atomic<bool> &quittingFlag() {
     static std::atomic<bool> flag{false};
@@ -27,4 +27,4 @@ inline void setQuitting() {
     quittingFlag().store(true);
 }
 
-} // namespace tidal
+JL_COMPONENT_END

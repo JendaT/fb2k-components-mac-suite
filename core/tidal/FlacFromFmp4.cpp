@@ -1,14 +1,14 @@
 //
-//  FlacFromFmp4.mm
-//  foo_jl_tidal_mac
+//  FlacFromFmp4.cpp
 //
 
-#include "FlacFromFmp4.h"
+#include "tidal/FlacFromFmp4.h"
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
 namespace {
 
@@ -90,9 +90,11 @@ bool FlacFromFmp4::buildHeader(const uint8_t *moov, size_t len) {
     uint32_t sampleRate = (uint32_t(si[10]) << 12) | (uint32_t(si[11]) << 4) | (si[12] >> 4);
     uint64_t total = (uint64_t(si[13] & 0x0F) << 32) | be32(si + 14);
     if (total == 0 && m_duration > 0 && m_timescale > 0 && sampleRate > 0) {
-        uint64_t samples = (m_timescale == sampleRate)
-            ? m_duration
-            : (uint64_t)((long double)m_duration * sampleRate / m_timescale);
+        uint64_t samples = m_duration;
+        if (m_timescale != sampleRate) {
+            const double rescaled = double(m_duration) * sampleRate / double(m_timescale);
+            samples = rescaled < double(kMaxTotalSamples + 1) ? uint64_t(rescaled) : kMaxTotalSamples + 1;
+        }
         if (samples <= kMaxTotalSamples) {
             si[13] = (si[13] & 0xF0) | uint8_t((samples >> 32) & 0x0F);
             si[14] = uint8_t(samples >> 24);
@@ -211,4 +213,4 @@ FlacFromFmp4::Status FlacFromFmp4::produce(const uint8_t *src, size_t avail, boo
     }
 }
 
-} // namespace tidal
+JL_COMPONENT_END

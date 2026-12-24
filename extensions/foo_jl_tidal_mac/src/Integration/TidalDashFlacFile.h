@@ -15,7 +15,8 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
-#include "../Core/FlacFromFmp4.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/FlacFromFmp4.h"
 #import "TidalDashCache.h"
 #include <memory>
 

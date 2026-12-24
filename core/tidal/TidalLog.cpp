@@ -1,11 +1,10 @@
 //
-//  TidalLog.mm
-//  foo_jl_tidal_mac
+//  TidalLog.cpp
 //
 
-#include "TidalLog.h"
+#include "tidal/TidalLog.h"
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
 namespace {
 
@@ -34,4 +33,4 @@ void logMessage(LogLevel level, const char* message) {
     g_backend(level, msg.c_str());
 }
 
-} // namespace tidal
+JL_COMPONENT_END

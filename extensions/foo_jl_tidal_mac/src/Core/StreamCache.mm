@@ -6,7 +6,8 @@
 //
 
 #import "StreamCache.h"
-#include "TidalLog.h"
+#include "TidalNamespace.h"
+#include "tidal/TidalLog.h"
 #import "../API/TidalConstants.h"
 
 namespace tidal {

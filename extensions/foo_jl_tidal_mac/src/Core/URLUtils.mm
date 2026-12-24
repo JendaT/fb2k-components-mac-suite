@@ -7,7 +7,8 @@
 
 #import "URLUtils.h"
 #import "TidalErrors.h"
-#include "TidalLog.h"
+#include "TidalNamespace.h"
+#include "tidal/TidalLog.h"
 #import <Foundation/Foundation.h>
 #include <cctype>
 #include <unordered_set>

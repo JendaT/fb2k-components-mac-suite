@@ -6,7 +6,8 @@
 #import "TidalAlbumTrackStore.h"
 #import "TidalStreamResolver.h"
 #import "../API/TidalAPI.h"
-#include "../Core/TidalLog.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/TidalLog.h"
 
 // Lists are small (an album is ~100 bytes a track); this only bounds a long
 // session of browsing.

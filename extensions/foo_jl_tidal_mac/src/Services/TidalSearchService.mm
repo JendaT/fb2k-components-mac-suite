@@ -6,8 +6,9 @@
 #import "TidalSearchService.h"
 #import "../API/TidalAPI.h"
 #import "../Core/TidalErrors.h"
-#include "../Core/TidalLog.h"
-#include "../Core/TidalQuit.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/TidalLog.h"
+#include "tidal/TidalQuit.h"
 
 typedef void (^JLTidalSearchFinish)(JLTidalSearchResults * _Nullable results, NSError * _Nullable error);
 

@@ -1,18 +1,18 @@
 //
 //  TidalLog.h
-//  foo_jl_tidal_mac
 //
-//  Logging funnel with a pluggable backend. Foundation-only — no foobar2000
-//  SDK dependency — so modules that log (ManifestParser, URLUtils, StreamCache)
+//  Logging funnel with a pluggable backend. No foobar2000
+//  SDK dependency, so modules that log (ManifestParser, URLUtils, StreamCache)
 //  compile standalone for unit tests. The default backend is a no-op; Main.mm
 //  installs the fb2k console backend at component init.
 //
 
 #pragma once
 
+#include "common/Base.h"
 #include <string>
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
 enum class LogLevel { Debug, Info, Error };
 
@@ -52,4 +52,4 @@ inline void logError(const char* message) {
     logMessage(LogLevel::Error, message);
 }
 
-} // namespace tidal
+JL_COMPONENT_END

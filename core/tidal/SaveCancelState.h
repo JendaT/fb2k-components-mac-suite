@@ -1,6 +1,5 @@
 //
 //  SaveCancelState.h
-//  foo_jl_tidal_mac
 //
 //  Which download batches a Cancel applies to. Every batch gets a sequence
 //  number when it is queued; Cancel covers every batch queued so far (the
@@ -13,15 +12,16 @@
 //  Quitting is a separate flag in the saver and never resets.
 //
 //  Header-only, no SDK, no Foundation: unit-tested standalone
-//  (Tests/SaveCancelStateTests.mm). Safe to call from any thread.
+//  (tests/SaveCancelStateTests.cpp). Safe to call from any thread.
 //
 
 #pragma once
 
+#include "common/Base.h"
 #include <atomic>
 #include <cstdint>
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
 class SaveCancelState {
 public:
@@ -44,4 +44,4 @@ private:
     std::atomic<uint64_t> m_cancelledThrough{0};
 };
 
-} // namespace tidal
+JL_COMPONENT_END

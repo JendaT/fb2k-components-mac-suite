@@ -1,6 +1,5 @@
 //
 //  FlacFromFmp4.h
-//  foo_jl_tidal_mac
 //
 //  Incremental remux of Tidal's DASH FLAC into a plain FLAC stream.
 //
@@ -18,12 +17,13 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
 class FlacFromFmp4 {
 public:
@@ -66,4 +66,4 @@ private:
     std::string m_error;
 };
 
-} // namespace tidal
+JL_COMPONENT_END

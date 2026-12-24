@@ -7,8 +7,9 @@
 #import "../API/TidalAPI.h"
 #import "../Core/TidalErrors.h"
 #import "../Core/TidalModels.h"
-#include "../Core/TidalLog.h"
-#include "../Core/TidalQuit.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/TidalLog.h"
+#include "tidal/TidalQuit.h"
 
 // Two short strings an album; this only bounds a long session.
 static const NSUInteger kMaxAlbumArtists = 2000;

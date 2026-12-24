@@ -6,7 +6,8 @@
 #import "FolderTreeWalker.h"
 #import "ResponseParser.h"
 #import "TidalErrors.h"
-#include "TidalLog.h"
+#include "TidalNamespace.h"
+#include "tidal/TidalLog.h"
 
 NSString * const JLTidalRootFolderID = @"root";
 

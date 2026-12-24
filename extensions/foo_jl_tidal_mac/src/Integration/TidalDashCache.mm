@@ -5,7 +5,8 @@
 
 #import "TidalDashCache.h"
 #import "../Core/DashCachePolicy.h"
-#include "../Core/TidalLog.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/TidalLog.h"
 
 // Total blob budget. Hi-res tracks run ~50-75 MB each, so this keeps a
 // handful resident — the currently playing track plus a prefetched next

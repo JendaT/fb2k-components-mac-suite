@@ -7,7 +7,8 @@
 
 #import "TidalModels.h"
 #import "ManifestParser.h"
-#include "TidalLog.h"
+#include "TidalNamespace.h"
+#include "tidal/TidalLog.h"
 
 // JSON values arrive untrusted; NSNull and numbers must never reach -isEqual:
 // as if they were strings.
