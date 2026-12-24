@@ -33,6 +33,25 @@ static const char* const kAutoVolumeSync = "auto_volume_sync";                  
 static const char* const kAutoRestartAfterVolumeSync = "auto_restart_after_volume_sync"; // Prompt for restart after a UUID repair (opt-in)
 static const char* const kVolumeSelfHeal = "volume_self_heal";                   // Self-register mounted volumes that have no working bookmark
 
+// Mirror SSD (%plorg_mirror_status%). Setup, not taste: "Reset to Defaults"
+// leaves these alone. The strings default to "" (feature off).
+static const char* const kMirrorEnabled = "mirror_enabled";            // int: 1 on, 0 off; absent: see mirrorEnabled()
+static const char* const kMirrorVolumeUUID = "mirror_volume_uuid";     // DiskArbitration volume UUID, uppercase
+static const char* const kMirrorVolumeName = "mirror_volume_name";     // last seen volume name, for display
+static const char* const kMirrorSubfolder = "mirror_subfolder";        // folder on the SSD, relative; "" = disk root
+static const char* const kMirrorShareFolder = "mirror_share_folder";   // folder foobar2000's share paths start with
+
+// Playlist links with Traktor. Setup, not taste, like Mirror SSD.
+static const char* const kTraktorEnabled = "traktor_enabled";          // off: nothing runs, nothing is read
+static const char* const kTraktorCollection = "traktor_collection";    // path of collection.nml; "" = found automatically
+static const char* const kTraktorWrite = "traktor_write";              // plorg may change the collection
+static const char* const kTraktorSuggest = "traktor_suggest";          // open the review when Traktor was closed
+static const char* const kTraktorRules = "traktor_rules";              // JSON, see rulesToJSON(); "" = suggested ones
+
+// SimPlaylist's Browser and Now Playing (PlorgPlaylistRoles): GUIDs, space-separated, of the playlists plorg has put
+// at the top of the tree once. A playlist on the list stays where the user puts it.
+static const char* const kRolesPlaced = "roles_placed";
+
 // Default values.
 //
 // The Network Volumes group defaults to OFF: automatic volume-UUID repair
@@ -52,6 +71,9 @@ static const bool kDefaultCheckCorruptedOnStartup = false;
 static const bool kDefaultAutoVolumeSync = false;
 static const bool kDefaultAutoRestartAfterVolumeSync = false;
 static const bool kDefaultVolumeSelfHeal = false;
+static const bool kDefaultTraktorEnabled = false;
+static const bool kDefaultTraktorWrite = false;
+static const bool kDefaultTraktorSuggest = true;
 
 // Integer config
 inline int64_t getConfigInt(const char* key, int64_t defaultVal) {
@@ -116,6 +138,15 @@ inline void setConfigString(const char* key, NSString* value) {
     } catch (...) {
         FB2K_console_formatter() << "[Plorg] setConfigString exception for key: " << key;
     }
+}
+
+// The Mirror SSD checkbox. Unset (a setup from before the checkbox) counts
+// as on when an SSD is saved; the service's start writes that value once,
+// so later picking "None" in the SSD popup does not untick it.
+inline bool mirrorEnabled() {
+    const int64_t stored = getConfigInt(kMirrorEnabled, -1);
+    if (stored < 0) return getConfigString(kMirrorVolumeUUID, "").length > 0;
+    return stored != 0;
 }
 
 // File-based config helpers

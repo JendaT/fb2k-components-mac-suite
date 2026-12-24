@@ -23,4 +23,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+// Files and folders dropped from the Finder (POSIX paths): through the link when "Store share tracks through the
+// link" is on (PlorgLinkPaths.h), then foobar2000's import, appended to the playlist named foobarName when it
+// completes. NO when there is nothing to import. Main thread.
+FOUNDATION_EXTERN BOOL PlorgImportDroppedPaths(NSArray<NSString *> *paths, NSString *foobarName);
+
 NS_ASSUME_NONNULL_END

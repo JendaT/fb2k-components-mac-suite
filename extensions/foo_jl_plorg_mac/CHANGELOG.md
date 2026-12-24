@@ -5,7 +5,23 @@ All notable changes to Playlist Organizer will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Active playlist**: The tree selects and reveals the active playlist whenever it changes (for example from Playback Controls' title click), like foobar2000's own playlist list.
 - **Shadow link migration tool**: `Scripts/shadow_link_migrate.py` moves playlists, track cache, play statistics, BPM grids and the Media Library root from volume-ID paths to a fixed link path, with dry run, backup, drift check and rollback.
+- **Mirror status field**: `%plorg_mirror_status%` shows per track whether its file is on a mirror SSD (`on SSD`, `not on SSD`, `SSD not connected`, `SSD indexing`); turn it on and set it up under Preferences > Mirror SSD, rescans on connect, every 15 min and on "Rescan now".
+- **Store share tracks through the link**: New option under Preferences > Adding files (off by default); Finder drops, the Strawberry / DeaDBeeF / Vox imports and Import from Old foo_plorg store share files through the link folder instead of under a volume ID; can sync with other JL components.
+- **Linked playlists in SimPlaylist**: plorg marks the playlists it links to Traktor in the shared `jl.playlist.kinds` key, so SimPlaylist can show them in its Linked display style; the marks are cleared when links are turned off and kept across a quit.
+- **Browser and Now Playing badges**: While SimPlaylist's Browsing is on, its Browser and Now Playing playlists get a badge in the tree (a link's badge wins), with a tooltip that says what each is for.
+- **Browser and Now Playing at the top**: plorg puts SimPlaylist's Browser, then Now Playing, at the top of the tree the first time it sees each of them (also the two already in the tree); after that they stay where you move them.
+- **Track lists from JL components**: Tracks dragged from SimPlaylist's search results append to a playlist, and hovering over a playlist switches to it; plorg reads the shared track list (location and subsong), so no file on a share is read, and only falls back to the file URL without one.
+
+### Changed
+- **Preferences page**: Cards in two columns like Waveform Seekbar; Mirror SSD stays hidden behind a checkbox until turned on; Choose... picks the folder on the SSD; the page scrolls when it is taller than the window.
+- **Script backups**: `shadow_link_migrate.py`, `metadb_cleanup.sh` and `volume_registry_prune.sh` need `--backup-dir` and keep one backup there, outside the profile and replaced each run, instead of piling full copies up inside it; copies are APFS clones where possible.
+
+### Fixed
+- **New playlist / folder name**: The new item opens with its name selected for typing; Return or a click elsewhere keeps what was typed, an untouched name stays "New Playlist".
+- **First drag from SimPlaylist**: The first track drag onto a playlist after launch no longer fails; it used to work only from the second drag on.
+- **Metadb repair**: only one quit-time repair runs at a time, so two foobar2000 instances quitting close together can no longer swap in a half-written copy.
 
 ## [1.5.2] - 2026-11-15
 

@@ -5,6 +5,12 @@
 
 #include "PlaylistCallbacks.h"
 #import "../Core/TreeModel.h"
+#import "LinkService.h"
+#import "PlorgPlaylistRoles.h"
+#import "../UI/LinkReviewController.h"
+// [plorg traktor selftest] begin (temporary, revert before merge)
+void PlorgTraktorSelfTestStart();
+// [plorg traktor selftest] end
 
 #include <map>
 #include <string>
@@ -51,6 +57,20 @@ CachedName rememberPlaylistName(t_size index, const char *name, std::string &pre
     previousName = it->second;
     it->second = name;
     return CachedName::known;
+}
+
+GUID playlistGuidAt(t_size index) {
+    auto pm = playlist_manager_v5::tryGet();
+    if (pm.is_empty() || index >= pm->get_playlist_count()) return pfc::guid_null;
+    return pm->playlist_get_guid(index);
+}
+
+// By GUID, so a playlist renamed in the meantime still counts. False when the
+// GUID is not known (no playlist_manager_v5).
+bool playlistIsGone(const GUID &guid) {
+    if (guid == pfc::guid_null) return false;
+    auto pm = playlist_manager_v5::tryGet();
+    return pm.is_valid() && pm->find_playlist_by_guid(guid) == pfc_infinite;
 }
 
 // Tells the tree which playlist is playing so it can mark that row.
@@ -117,9 +137,33 @@ FB2K_SERVICE_FACTORY(plorg_play_callback);
 class plorg_playlist_callback : public playlist_callback_static {
 public:
     unsigned get_flags() override {
-        return flag_on_playlist_created |
+        return flag_on_playlist_activate |
+               flag_on_playlist_created |
                flag_on_playlist_renamed |
-               flag_on_playlists_removed;
+               flag_on_playlists_removed |
+               flag_on_items_added |
+               flag_on_items_reordered |
+               flag_on_items_removed |
+               flag_on_items_replaced;
+    }
+
+    // Any activation, whatever its source (foobar2000's playlist list, Playback
+    // Controls, this tree): the tree selects and reveals the active playlist.
+    // The index is only informational; by the time the block runs it can be
+    // stale, so the tree reads the active playlist itself.
+    void on_playlist_activate(t_size p_old, t_size p_new) override {
+        (void)p_old;
+        if (p_new == pfc_infinite) return;
+        @try {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [[NSNotificationCenter defaultCenter]
+                    postNotificationName:@"PlorgActivePlaylistChanged"
+                                  object:nil
+                                userInfo:@{@"index": @(p_new)}];
+            });
+        } @catch (...) {
+            FB2K_console_formatter() << "[Plorg] Exception in on_playlist_activate";
+        }
     }
 
     void on_playlist_created(t_size p_index, const char* p_name, t_size p_name_len) override {
@@ -132,10 +176,14 @@ public:
             std::string unusedPreviousName;
             rememberPlaylistName(p_index, name.UTF8String, unusedPreviousName);
 
+            const GUID guid = playlistGuidAt(p_index);
             NSUInteger generation = [TreeModel shared].migrationGeneration;
             dispatch_async(dispatch_get_main_queue(), ^{
+                // Created and removed before this ran: a row for it would stay for good
+                if (playlistIsGone(guid)) return;
                 if ([TreeModel shared].migrationGeneration != generation) return;
                 [[TreeModel shared] handlePlaylistCreated:name];
+                PlorgPlaceRolePlaylists();
             });
         } @catch (...) {
             FB2K_console_formatter() << "[Plorg] Exception in on_playlist_created";
@@ -148,6 +196,7 @@ public:
                                                          length:p_new_name_len
                                                        encoding:NSUTF8StringEncoding];
             if (!newName) return;
+            PlorgLinksPlaylistRenamed(p_index, p_new_name, p_new_name_len);
 
             // Read the previous name and store the new one now. A deferred block
             // cannot do it: p_index can point at another playlist by then (a sync
@@ -184,6 +233,7 @@ public:
 
     void on_playlists_removed(const pfc::bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
         @try {
+            PlorgLinksPlaylistsRemoved();
             dispatch_async(dispatch_get_main_queue(), ^{
                 FB2K_console_formatter() << "[Plorg] Playlists removed, count changed from "
                     << p_old_count << " to " << p_new_count;
@@ -193,17 +243,26 @@ public:
         }
     }
 
+    // Playlist links follow the playlist's content
+    void on_items_added(t_size p_playlist, t_size, const pfc::list_base_const_t<metadb_handle_ptr>&, const pfc::bit_array&) override {
+        PlorgLinksPlaylistEdited(p_playlist);
+    }
+    void on_items_reordered(t_size p_playlist, const t_size*, t_size) override {
+        PlorgLinksPlaylistEdited(p_playlist);
+    }
+    void on_items_removed(t_size p_playlist, const pfc::bit_array&, t_size, t_size) override {
+        PlorgLinksPlaylistEdited(p_playlist);
+    }
+    void on_items_replaced(t_size p_playlist, const pfc::bit_array&, const pfc::list_base_const_t<t_on_items_replaced_entry>& p_data) override {
+        PlorgLinksItemsReplaced(p_playlist, p_data);
+    }
+
     // Unused callbacks - required by interface
-    void on_playlist_activate(t_size, t_size) override {}
-    void on_items_added(t_size, t_size, const pfc::list_base_const_t<metadb_handle_ptr>&, const pfc::bit_array&) override {}
-    void on_items_reordered(t_size, const t_size*, t_size) override {}
     void on_items_removing(t_size, const pfc::bit_array&, t_size, t_size) override {}
-    void on_items_removed(t_size, const pfc::bit_array&, t_size, t_size) override {}
     void on_items_selection_change(t_size, const pfc::bit_array&, const pfc::bit_array&) override {}
     void on_item_focus_change(t_size, t_size, t_size) override {}
     void on_items_modified(t_size, const pfc::bit_array&) override {}
     void on_items_modified_fromplayback(t_size, const pfc::bit_array&, play_control::t_display_level) override {}
-    void on_items_replaced(t_size, const pfc::bit_array&, const pfc::list_base_const_t<t_on_items_replaced_entry>&) override {}
     void on_item_ensure_visible(t_size, t_size) override {}
     void on_playlist_locked(t_size, bool) override {}
     void on_default_format_changed() override {}
@@ -223,10 +282,18 @@ public:
         // Here rather than on first use: inside a rename callback fb2k already
         // reports the new name, so the old one would be lost
         rebuildPlaylistNameCache();
+        [PlorgLinkReviewController start];
+        [[PlorgLinkService shared] start];
+        PlorgPlaylistRolesStart();
+        // [plorg traktor selftest] begin (temporary, revert before merge)
+        PlorgTraktorSelfTestStart();
+        // [plorg traktor selftest] end
         console::info("[Plorg] Playlist Organizer initialized");
     }
 
     void on_quit() override {
+        [[PlorgLinkService shared] stop];
+        PlorgPlaylistRolesStop();
         [[TreeModel shared] saveToConfig];
     }
 };

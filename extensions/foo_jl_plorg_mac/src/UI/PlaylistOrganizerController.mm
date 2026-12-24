@@ -4,6 +4,9 @@
 //
 
 #import "PlaylistOrganizerController.h"
+#import "LinkPickerController.h"
+#import "LinkReviewController.h"
+#import "PlorgNameCellView.h"
 #import "PlorgOutlineView.h"
 #import "PathMappingWindowController.h"
 #import "StrawberryImportPreviewController.h"
@@ -13,12 +16,15 @@
 #import "../Core/PlorgPathCodec.h"
 #import "../Core/PlorgVolumeSyncLogic.h"
 #import "../Core/ConfigHelper.h"
+#import "../Integration/LinkService.h"
+#import "../Integration/PlorgLinkPaths.h"
 #import <objc/runtime.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <sqlite3.h>
 
 // For playlist_manager access
 #include "../fb2k_sdk.h"
+#include "../../../../shared/jl_pasteboard.h"
 
 static const char *kTreeNodeKey = "treeNode";
 
@@ -28,6 +34,24 @@ static NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simpl
 
 // Hover delay for drag-expand (matches Finder behavior)
 static const NSTimeInterval kHoverExpandDelay = 1.0;
+
+// [plorg drop log] begin (temporary, revert before merge)
+// What a drag brings, to find out why SimPlaylist's search results don't drop. Types only, no data and no
+// location: reading types runs no file promise. In foobar2000's console and the system log.
+static BOOL g_dropLogValidated = NO;
+static void PlorgDropLog(NSString *line) {
+    FB2K_console_formatter() << "[Plorg drop log] " << line.UTF8String;
+    NSLog(@"[Plorg drop log] %@", line);
+}
+static NSString *PlorgDropLogTypes(id<NSDraggingInfo> info) {
+    NSPasteboard *pb = info.draggingPasteboard;
+    NSMutableArray<NSString *> *items = [NSMutableArray array];
+    for (NSPasteboardItem *item in pb.pasteboardItems) [items addObject:[item.types componentsJoinedByString:@","]];
+    return [NSString stringWithFormat:@"mask=%lu types=[%@] items=%lu [%@]", (unsigned long)info.draggingSourceOperationMask,
+                                      [pb.types componentsJoinedByString:@","], (unsigned long)items.count,
+                                      [items componentsJoinedByString:@" | "]];
+}
+// [plorg drop log] end
 
 #pragma mark - Tree Lines Row View
 
@@ -261,9 +285,14 @@ static void addTracksToPlaylistFiltered(t_size playlistIndex, const char* playli
     metadb_handle_list handles;
     auto mdb = metadb::get();
 
-    for (NSString *path in paths) {
+    // Share paths through the link when that option is on. A changed path comes back as POSIX, and handle_create
+    // takes foobar2000 paths, so it gets "file://" in front.
+    NSArray<NSString *> *linked = PlorgLinkPathsTranslate(paths);
+    for (NSUInteger i = 0; i < paths.count; i++) {
+        NSString *path = linked[i];
+        NSString *location = [path isEqualToString:paths[i]] ? path : [@"file://" stringByAppendingString:path];
         metadb_handle_ptr handle;
-        mdb->handle_create(handle, make_playable_location([path UTF8String], 0));
+        mdb->handle_create(handle, make_playable_location([location UTF8String], 0));
 
         if (handle.is_valid()) {
             handles.add_item(handle);
@@ -407,11 +436,25 @@ static void addTracksToPlaylistAsync(t_size playlistIndex, const char* playlistN
 
     auto notify = fb2k::service_new<PlorgSimpleImportNotify>(playlistIndex, playlistName);
 
-    for (NSString* path in paths) {
+    // Share paths through the link when that option is on
+    for (NSString* path in PlorgLinkPathsTranslate(paths)) {
         notify->m_paths.add_item([path UTF8String]);
     }
 
     notify->startImport();
+}
+
+BOOL PlorgImportDroppedPaths(NSArray<NSString *> *paths, NSString *foobarName) {
+    if (paths.count == 0 || foobarName.length == 0) return NO;
+    auto notify = fb2k::service_new<PlorgFileDropNotify>([foobarName UTF8String]);
+    for (NSString *path in PlorgLinkPathsTranslate(paths)) {
+        const char *utf8 = path.UTF8String;
+        if (utf8 && *utf8) notify->m_paths.add_item(utf8);
+    }
+    if (notify->m_paths.get_count() == 0) return NO;
+    // Import runs asynchronously; tracks are appended in on_completion
+    notify->startImport();
+    return YES;
 }
 
 // Helper to create unique playlist name - appends [1], [2], etc. if name exists
@@ -438,7 +481,7 @@ static NSString* makeUniquePlaylistName(NSString* baseName) {
 }
 
 
-@interface PlaylistOrganizerController () <NSTextFieldDelegate, NSMenuItemValidation, PathMappingWindowDelegate, StrawberryImportPreviewDelegate, UUIDRemappingWindowDelegate>
+@interface PlaylistOrganizerController () <NSTextFieldDelegate, NSMenuDelegate, NSMenuItemValidation, PathMappingWindowDelegate, StrawberryImportPreviewDelegate, UUIDRemappingWindowDelegate>
 @property (nonatomic, strong) NSOutlineView *outlineView;
 @property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, strong) TreeModel *treeModel;
@@ -459,7 +502,10 @@ static NSString* makeUniquePlaylistName(NSString* baseName) {
 - (void)reloadTree;
 - (void)expandAll;
 - (void)collapseAll;
-- (void)revealPlaylist:(NSString *)playlistName;
+- (void)revealNode:(TreeNode *)node;
+- (void)selectActivePlaylist;
+- (BOOL)isRenamingInTree;
+- (BOOL)isDragInProgress;
 
 // Context menu actions
 - (IBAction)createFolder:(id)sender;
@@ -491,6 +537,23 @@ static NSString* makeUniquePlaylistName(NSString* baseName) {
 
     // Save selection before drag to restore after drag ends
     NSIndexSet *_preDragSelection;
+
+    // YES while the tree selects a node because foobar2000's active playlist changed.
+    // outlineViewSelectionDidChange: then must not activate it back: that resolves by
+    // name, so with two playlists of the same name it would switch to the other one.
+    BOOL _followingActivePlaylist;
+
+    // The linked playlists, by foobar2000's name; nil when there are none.
+    NSDictionary<NSString *, PlorgLinkInfo *> *_links;
+
+    // SimPlaylist's Browser and Now Playing, by foobar2000's name (nil = none).
+    // Read again at most once per main-queue turn: names change in many places.
+    NSDictionary<NSString *, NSNumber *> *_roles;
+    BOOL _rolesFresh;
+
+    // Context menu items for playlist links, and the row the menu is for (nil = empty area)
+    NSMenuItem *_newFromTraktorItem, *_linkItem, *_linkSeparator, *_pickTraktorItem;
+    __weak TreeNode *_menuNode;
 }
 
 #pragma mark - Helpers
@@ -517,6 +580,10 @@ static NSString *leafNameForNode(TreeNode *node) {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _treeModel = [TreeModel shared];
+        // ivars start at 0, which is a valid playlist index. validateDrop: captures the
+        // drag source and row indices only while this is pfc_infinite, so without this
+        // the first SimPlaylist drag after launch cached nothing and the drop failed.
+        _dragSourcePlaylistIndex = pfc_infinite;
         console::info("[Plorg] Controller init completed");
     }
     return self;
@@ -551,6 +618,7 @@ static NSString *leafNameForNode(TreeNode *node) {
     [self.outlineView registerForDraggedTypes:@[
         PlorgNodePasteboardType,       // Internal drag
         SimPlaylistPasteboardType,     // SimPlaylist tracks
+        jl_pb::kEntities,              // JL components' track lists (SimPlaylist's search results)
         NSPasteboardTypeFileURL        // Finder files (append to a playlist)
     ]];
     self.outlineView.draggingDestinationFeedbackStyle = NSTableViewDraggingDestinationFeedbackStyleSourceList;
@@ -601,6 +669,7 @@ static NSString *leafNameForNode(TreeNode *node) {
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [weakSelf.treeModel syncWithFoobarPlaylists];
+        PlorgPlaceRolePlaylists();
     });
 
     // Register for tree changes
@@ -621,6 +690,12 @@ static NSString *leafNameForNode(TreeNode *node) {
                                                  name:@"PlorgPlayingPlaylistChanged"
                                                object:nil];
 
+    // Follow foobar2000's active playlist, whoever activated it
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(activePlaylistDidChange:)
+                                                 name:@"PlorgActivePlaylistChanged"
+                                               object:nil];
+
     // Register for corruption check requests from preferences
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(handleCheckCorruptedRequest:)
@@ -631,6 +706,19 @@ static NSString *leafNameForNode(TreeNode *node) {
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(playlistContentsDidChange:)
                                                  name:@"PlorgPlaylistContentsChanged"
+                                               object:nil];
+
+    // Badges of linked playlists
+    _links = [self currentLinks];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(linksDidChange:)
+                                                 name:PlorgLinksChangedNotification
+                                               object:nil];
+
+    // Badges of SimPlaylist's Browser and Now Playing
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(rolesDidChange:)
+                                                 name:PlorgPlaylistRolesChangedNotification
                                                object:nil];
 
     // Check for corrupted playlists on startup if enabled
@@ -661,9 +749,53 @@ static NSString *leafNameForNode(TreeNode *node) {
     });
 }
 
+- (void)activePlaylistDidChange:(NSNotification *)notification {
+    [self refreshActivePlaylist];
+    [self selectActivePlaylist];
+}
+
+/// Selects and reveals the node of foobar2000's active playlist, like foobar2000's
+/// own playlist list. Starts from the active index (refreshActivePlaylist) and never
+/// calls set_active_playlist, so a duplicate name cannot switch to another playlist.
+/// Leaves first responder and window focus alone.
 - (void)selectActivePlaylist {
-    if (!self.activePlaylistName) return;
-    [self revealPlaylist:self.activePlaylistName];
+    NSString *activeName = self.activePlaylistName;
+    if (activeName.length == 0) return;
+
+    // Selecting another row would end a rename (committing it) or fight a drag,
+    // whose hover activates playlists on purpose; the tree is rebuilt during imports
+    if (self.isImporting || [self isRenamingInTree] || [self isDragInProgress]) return;
+
+    TreeNode *node = [self.treeModel findPlaylistForFoobarName:activeName];
+
+    // A selected row that already stands for this playlist stays: keeps a
+    // multi-selection, and of two nodes with the same foobar2000 name, the one picked
+    __block BOOL alreadySelected = NO;
+    [self.outlineView.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL *stop) {
+        TreeNode *item = [self.outlineView itemAtRow:(NSInteger)row];
+        if (!item || item.isFolder) return;
+        if (item == node || [[self.treeModel foobarNameForNode:item] isEqualToString:activeName]) {
+            alreadySelected = YES;
+            *stop = YES;
+        }
+    }];
+    if (alreadySelected || !node) return;
+
+    [self revealNode:node];
+}
+
+- (BOOL)isRenamingInTree {
+    if (self.outlineView.editedRow >= 0) return YES;
+    NSResponder *responder = self.outlineView.window.firstResponder;
+    if (![responder isKindOfClass:[NSText class]] || !((NSText *)responder).isFieldEditor) return NO;
+    // The field editor sits inside the text field it edits, and has it as delegate
+    if ([(NSView *)responder isDescendantOf:self.outlineView]) return YES;
+    id delegate = ((NSText *)responder).delegate;
+    return [delegate isKindOfClass:[NSView class]] && [(NSView *)delegate isDescendantOf:self.outlineView];
+}
+
+- (BOOL)isDragInProgress {
+    return _hasDragSource || _dragHoveredNode != nil || _hoverTimer != nil;
 }
 
 - (void)refreshActivePlaylist {
@@ -739,6 +871,67 @@ static NSString *leafNameForNode(TreeNode *node) {
     }
 }
 
+- (NSDictionary<NSString *, PlorgLinkInfo *> *)currentLinks {
+    NSArray<PlorgLinkInfo *> *links = [PlorgLinkService shared].links;
+    if (links.count == 0) return nil;
+    NSMutableDictionary<NSString *, PlorgLinkInfo *> *byName = [NSMutableDictionary dictionary];
+    for (PlorgLinkInfo *link in links) byName[link.playlistName] = link;
+    return byName;
+}
+
+static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
+    if (!a || !b) return a == b;
+    return a.state == b.state && [a.sentence isEqualToString:b.sentence] && [a.remotePath isEqualToString:b.remotePath];
+}
+
+// Changes only the badges: a row that is being renamed must not be reloaded.
+- (void)linksDidChange:(NSNotification *)notification {
+    NSDictionary<NSString *, PlorgLinkInfo *> *before = _links;
+    _links = [self currentLinks];
+    if ((!before && !_links) || self.isImporting) return;
+
+    NSInteger column = [self.outlineView columnWithIdentifier:@"NameColumn"];
+    [self.outlineView enumerateAvailableRowViewsUsingBlock:^(NSTableRowView *rowView, NSInteger row) {
+        TreeNode *node = row >= 0 ? [self.outlineView itemAtRow:row] : nil;
+        if (!node || node.isFolder) return;
+        NSString *name = [self.treeModel foobarNameForNode:node];
+        if (!name || sameBadge(before[name], self->_links[name])) return;
+        PlorgNameCellView *cell = [rowView viewAtColumn:column];
+        if ([cell isKindOfClass:[PlorgNameCellView class]]) cell.link = self->_links[name];
+    }];
+}
+
+- (NSDictionary<NSString *, NSNumber *> *)playlistRoles {
+    if (!_rolesFresh) {
+        _roles = PlorgPlaylistRolesByName();
+        _rolesFresh = YES;
+        __weak PlaylistOrganizerController *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PlaylistOrganizerController *strongSelf = weakSelf;
+            if (strongSelf) strongSelf->_rolesFresh = NO;
+        });
+    }
+    return _roles;
+}
+
+// Changes only the badges, as linksDidChange: does.
+- (void)rolesDidChange:(NSNotification *)notification {
+    NSDictionary<NSString *, NSNumber *> *before = _roles;
+    _rolesFresh = NO;
+    NSDictionary<NSString *, NSNumber *> *roles = [self playlistRoles];
+    if ((!before && !roles) || [before isEqualToDictionary:roles] || self.isImporting) return;
+
+    NSInteger column = [self.outlineView columnWithIdentifier:@"NameColumn"];
+    [self.outlineView enumerateAvailableRowViewsUsingBlock:^(NSTableRowView *rowView, NSInteger row) {
+        TreeNode *node = row >= 0 ? [self.outlineView itemAtRow:row] : nil;
+        if (!node || node.isFolder) return;
+        NSString *name = [self.treeModel foobarNameForNode:node];
+        if (!name) return;
+        PlorgNameCellView *cell = [rowView viewAtColumn:column];
+        if ([cell isKindOfClass:[PlorgNameCellView class]]) cell.role = (PlorgPlaylistRole)[roles[name] integerValue];
+    }];
+}
+
 - (void)dealloc {
     [self cancelHoverTimer];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
@@ -757,10 +950,25 @@ static NSString *leafNameForNode(TreeNode *node) {
 
     [menu addItemWithTitle:@"New Folder" action:@selector(createFolder:) keyEquivalent:@""];
     [menu addItemWithTitle:@"New Playlist" action:@selector(createPlaylist:) keyEquivalent:@""];
+    _newFromTraktorItem = [menu addItemWithTitle:@"New Playlist from Traktor..." action:@selector(importFromTraktor:) keyEquivalent:@""];
+    _newFromTraktorItem.target = self;
     [menu addItem:[NSMenuItem separatorItem]];
     [menu addItemWithTitle:@"Rename" action:@selector(renameItem:) keyEquivalent:@""];
     [menu addItemWithTitle:@"Delete" action:@selector(deleteItem:) keyEquivalent:@""];
     [menu addItem:[NSMenuItem separatorItem]];
+
+    // Link submenu (see menuNeedsUpdate:)
+    _linkItem = [menu addItemWithTitle:@"Link" action:nil keyEquivalent:@""];
+    NSMenu *linkMenu = [[NSMenu alloc] initWithTitle:@"Link"];
+    _pickTraktorItem = [linkMenu addItemWithTitle:@"Link to Traktor Playlist..." action:@selector(linkToTraktor:) keyEquivalent:@""];
+    [linkMenu addItem:[NSMenuItem separatorItem]];
+    [linkMenu addItemWithTitle:@"Review Changes..." action:@selector(reviewLink:) keyEquivalent:@""];
+    [linkMenu addItemWithTitle:@"Unlink from Traktor" action:@selector(unlinkFromTraktor:) keyEquivalent:@""];
+    for (NSMenuItem *item in linkMenu.itemArray) item.target = self;
+    _linkItem.submenu = linkMenu;
+    _linkSeparator = [NSMenuItem separatorItem];
+    [menu addItem:_linkSeparator];
+
     [menu addItemWithTitle:@"Sort A-Z" action:@selector(sortAscending:) keyEquivalent:@""];
     [menu addItemWithTitle:@"Sort Z-A" action:@selector(sortDescending:) keyEquivalent:@""];
     [menu addItem:[NSMenuItem separatorItem]];
@@ -790,7 +998,45 @@ static NSString *leafNameForNode(TreeNode *node) {
     toolsItem.submenu = toolsMenu;
     [menu addItem:toolsItem];
 
+    menu.delegate = self;
     self.outlineView.menu = menu;
+}
+
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    NSInteger row = self.outlineView.clickedRow;
+    TreeNode *node = row >= 0 ? [self.outlineView itemAtRow:row] : nil;
+    _menuNode = node;
+
+    BOOL on = plorg_config::getConfigBool(plorg_config::kTraktorEnabled, plorg_config::kDefaultTraktorEnabled);
+    BOOL isPlaylist = node && !node.isFolder;
+    _newFromTraktorItem.hidden = !on || isPlaylist;
+    _linkItem.hidden = _linkSeparator.hidden = !on || !isPlaylist;
+    if (!on) return;
+    BOOL broken = [self menuLink].state == PlorgLinkStateBroken;
+    _pickTraktorItem.title = broken ? @"Relink..." : @"Link to Traktor Playlist...";
+}
+
+// The link of the playlist the context menu is for
+- (PlorgLinkInfo *)menuLink {
+    TreeNode *node = _menuNode;
+    if (!node || node.isFolder) return nil;
+    return [[PlorgLinkService shared] linkForPlaylist:[self.treeModel foobarNameForNode:node] ?: @""];
+}
+
+// Why a menu item for playlist links can't be used; nil = it can
+- (NSString *)whyNotLinkAction:(SEL)action {
+    PlorgLinkService *service = [PlorgLinkService shared];
+    if (!service.active) return service.problem ?: @"Linking with Traktor is off in the preferences.";
+    if (action == @selector(importFromTraktor:)) return nil;
+    PlorgLinkInfo *link = [self menuLink];
+    if (action == @selector(linkToTraktor:)) {
+        if (link.state == PlorgLinkStateBroken) return nil;
+        TreeNode *node = _menuNode;
+        return [service whyNotLinkable:(node ? [self.treeModel foobarNameForNode:node] : nil) ?: @""];
+    }
+    if (!link) return @"The playlist is not linked.";
+    if (action == @selector(reviewLink:) && link.state == PlorgLinkStateBroken) return link.sentence;
+    return nil;
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)menuItem {
@@ -803,7 +1049,56 @@ static NSString *leafNameForNode(TreeNode *node) {
         return self.outlineView.selectedRow >= 0;
     }
 
+    if (action == @selector(importFromTraktor:) || action == @selector(linkToTraktor:) ||
+        action == @selector(reviewLink:) || action == @selector(unlinkFromTraktor:)) {
+        NSString *why = [self whyNotLinkAction:action];
+        menuItem.toolTip = why;
+        return why == nil;
+    }
+
     return YES;
+}
+
+#pragma mark - Playlist Links
+
+- (IBAction)linkToTraktor:(id)sender {
+    TreeNode *node = _menuNode;
+    if (!node || node.isFolder || !self.view.window) return;
+    NSString *name = [self.treeModel foobarNameForNode:node];
+    if (!name) return;
+    [PlorgLinkPickerController linkPlaylist:name title:leafNameForNode(node) relinking:[self menuLink].linkId
+                                   inWindow:self.view.window];
+}
+
+- (IBAction)reviewLink:(id)sender {
+    [PlorgLinkReviewController showForLink:[self menuLink].linkId];
+}
+
+- (IBAction)unlinkFromTraktor:(id)sender {
+    PlorgLinkInfo *link = [self menuLink];
+    TreeNode *node = _menuNode;
+    if (!link || !node || !self.view.window) return;
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithFormat:@"Unlink \u201C%@\u201D from Traktor?", leafNameForNode(node)];
+    alert.informativeText = @"Neither playlist is changed.";
+    [alert addButtonWithTitle:@"Unlink"];
+    [alert addButtonWithTitle:@"Cancel"];
+    NSString *linkId = link.linkId;
+    [alert beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse response) {
+        if (response == NSAlertFirstButtonReturn) [[PlorgLinkService shared] unlink:linkId];
+    }];
+}
+
+// A new playlist in the right-clicked folder, or at the top
+- (IBAction)importFromTraktor:(id)sender {
+    if (!self.view.window) return;
+    NSMutableArray<NSString *> *folder = [NSMutableArray array];
+    for (TreeNode *node = _menuNode; node; node = node.parent) [folder insertObject:node.name atIndex:0];
+    __weak typeof(self) weakSelf = self;
+    [PlorgLinkPickerController importToFolder:folder inWindow:self.view.window completion:^(NSString *newName) {
+        TreeNode *node = [weakSelf.treeModel findPlaylistForFoobarName:newName];
+        if (node) [weakSelf revealNode:node];
+    }];
 }
 
 #pragma mark - Actions
@@ -836,24 +1131,26 @@ static NSString *leafNameForNode(TreeNode *node) {
     [self.outlineView collapseItem:nil collapseChildren:YES];
 }
 
-- (void)revealPlaylist:(NSString *)playlistName {
-    TreeNode *node = [self.treeModel findPlaylistForFoobarName:playlistName];
-    if (!node) return;
-
-    // Expand all parent folders
-    TreeNode *parent = node.parent;
-    while (parent) {
+// Selects the node of the active playlist without activating it again
+- (void)revealNode:(TreeNode *)node {
+    // Expand the parent folders, outermost first: a folder inside a collapsed one has no row
+    NSMutableArray<TreeNode *> *ancestors = [NSMutableArray array];
+    for (TreeNode *parent = node.parent; parent; parent = parent.parent) {
+        [ancestors insertObject:parent atIndex:0];
+    }
+    for (TreeNode *parent in ancestors) {
         parent.isExpanded = YES;
         [self.outlineView expandItem:parent];
-        parent = parent.parent;
     }
 
     // Select and scroll to the playlist
     NSInteger row = [self.outlineView rowForItem:node];
-    if (row >= 0) {
-        [self.outlineView selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
-        [self.outlineView scrollRowToVisible:row];
-    }
+    if (row < 0) return;
+    BOOL wasFollowing = _followingActivePlaylist;
+    _followingActivePlaylist = YES;
+    [self.outlineView selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+    _followingActivePlaylist = wasFollowing;
+    [self.outlineView scrollRowToVisible:row];
 }
 
 #pragma mark - Context Menu Actions
@@ -1292,10 +1589,10 @@ static NSString *leafNameForNode(TreeNode *node) {
     // Name column
     BOOL showIcons = plorg_config::getConfigBool(plorg_config::kShowIcons, plorg_config::kDefaultShowIcons);
     NSString *cellId = showIcons ? @"IconCell" : @"TextCell";
-    NSTableCellView *cellView = [outlineView makeViewWithIdentifier:cellId owner:self];
+    PlorgNameCellView *cellView = [outlineView makeViewWithIdentifier:cellId owner:self];
 
     if (!cellView) {
-        cellView = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, 200, 17)];
+        cellView = [[PlorgNameCellView alloc] initWithFrame:NSMakeRect(0, 0, 200, 17)];
         cellView.identifier = cellId;
 
         CGFloat textLeading = showIcons ? 17 : 0;  // Icon 13px + 4px gap
@@ -1329,9 +1626,10 @@ static NSString *leafNameForNode(TreeNode *node) {
         cellView.textField = textField;
 
         // Auto Layout - center text vertically, fill width
+        cellView.textTrailing = [textField.trailingAnchor constraintEqualToAnchor:cellView.trailingAnchor];
         [NSLayoutConstraint activateConstraints:@[
             [textField.leadingAnchor constraintEqualToAnchor:cellView.leadingAnchor constant:textLeading],
-            [textField.trailingAnchor constraintEqualToAnchor:cellView.trailingAnchor],
+            cellView.textTrailing,
             [textField.centerYAnchor constraintEqualToAnchor:cellView.centerYAnchor]
         ]];
     }
@@ -1364,6 +1662,11 @@ static NSString *leafNameForNode(TreeNode *node) {
     } else {
         cellView.textField.font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
     }
+
+    cellView.link = _links && !node.isFolder ? _links[[self.treeModel foobarNameForNode:node] ?: @""] : nil;
+    NSDictionary<NSString *, NSNumber *> *roles = node.isFolder ? nil : [self playlistRoles];
+    cellView.role = roles ? (PlorgPlaylistRole)[roles[[self.treeModel foobarNameForNode:node] ?: @""] integerValue]
+                          : PlorgPlaylistRoleNone;
 
     return cellView;
 }
@@ -1490,6 +1793,9 @@ static NSString *leafNameForNode(TreeNode *node) {
 }
 
 - (void)outlineViewSelectionDidChange:(NSNotification *)notification {
+    // The tree is following foobar2000's active playlist (revealNode:)
+    if (_followingActivePlaylist) return;
+
     // If selection changed during a drag operation, revert to pre-drag selection
     if (_hasDragSource && _preDragSelection) {
         // Use dispatch_async to avoid recursion since we're in a selection change notification
@@ -1555,6 +1861,10 @@ static NSString *leafNameForNode(TreeNode *node) {
 }
 
 - (void)handleHoverTimeoutForNode:(TreeNode *)node {
+    // [plorg drop log] begin (temporary, revert before merge)
+    PlorgDropLog([NSString stringWithFormat:@"hover fired: %@ current=%d", !node ? @"gone" : (node.nodeType == TreeNodeTypePlaylist ? @"playlist" : @"folder"),
+                  node && node == _dragHoveredNode ? 1 : 0]);
+    // [plorg drop log] end
     if (!node || node != _dragHoveredNode) return;
 
     _hoverTimer = nil;  // Clear reference to fired timer
@@ -1598,6 +1908,14 @@ static NSString *leafNameForNode(TreeNode *node) {
 - (NSDragOperation)outlineView:(NSOutlineView *)outlineView validateDrop:(id<NSDraggingInfo>)info proposedItem:(id)item proposedChildIndex:(NSInteger)index {
     NSPasteboard *pb = info.draggingPasteboard;
     TreeNode *targetNode = (TreeNode *)item;
+    // [plorg drop log] begin (temporary, revert before merge)
+    if (!g_dropLogValidated) {
+        g_dropLogValidated = YES;
+        PlorgDropLog([NSString stringWithFormat:@"validate first: target=%@ index=%ld %@",
+                      !targetNode ? @"root" : (targetNode.nodeType == TreeNodeTypePlaylist ? @"playlist" : @"folder"),
+                      (long)index, PlorgDropLogTypes(info)]);
+    }
+    // [plorg drop log] end
 
     // Handle external SimPlaylist drops (checked first - highest priority)
     if ([pb.types containsObject:SimPlaylistPasteboardType]) {
@@ -1654,8 +1972,9 @@ static NSString *leafNameForNode(TreeNode *node) {
         return NSDragOperationNone;
     }
 
-    // Handle file drops from Finder
-    if ([pb.types containsObject:NSPasteboardTypeFileURL]) {
+    // A JL component's track list, or files from Finder: both append to a playlist. Only the types are looked at
+    // here, so no file promise is read while the drag moves.
+    if ([pb.types containsObject:jl_pb::kEntities] || [pb.types containsObject:NSPasteboardTypeFileURL]) {
         // Fallback: set drag flag if draggingEntered wasn't called
         if (!_hasDragSource) {
             _hasDragSource = YES;
@@ -1665,7 +1984,7 @@ static NSString *leafNameForNode(TreeNode *node) {
             [self startHoverTimerForNode:targetNode];
         }
 
-        // Files append to the end of a playlist; folders only hover-expand
+        // Tracks append to the end of a playlist; folders only hover-expand
         if (targetNode && targetNode.nodeType == TreeNodeTypePlaylist) {
             return NSDragOperationCopy;
         }
@@ -1688,6 +2007,11 @@ static NSString *leafNameForNode(TreeNode *node) {
 
 - (BOOL)outlineView:(NSOutlineView *)outlineView acceptDrop:(id<NSDraggingInfo>)info item:(id)item childIndex:(NSInteger)index {
     [self cancelHoverTimer];
+    // [plorg drop log] begin (temporary, revert before merge)
+    PlorgDropLog([NSString stringWithFormat:@"accept: target=%@ %@",
+                  !item ? @"root" : (((TreeNode *)item).nodeType == TreeNodeTypePlaylist ? @"playlist" : @"folder"),
+                  PlorgDropLogTypes(info)]);
+    // [plorg drop log] end
     // Note: flushPendingExpansionSave handled by draggingEnded: (called after every drag)
 
     NSPasteboard *pb = info.draggingPasteboard;
@@ -1701,11 +2025,87 @@ static NSString *leafNameForNode(TreeNode *node) {
         return [self handleInternalDrop:info targetNode:targetNode index:index];
     }
 
+    // The entities first: they name each track's location and subsong, so no file promise is read. With no
+    // location among them, the drop goes on to the file URL.
+    if ([pb.types containsObject:jl_pb::kEntities]) {
+        const std::optional<jl_pb::OrderedDrop> drop = jl_pb::readEntities(pb);
+        // [plorg drop log] begin (temporary, revert before merge)
+        if (drop) {
+            PlorgDropLog([NSString stringWithFormat:@"entities read: locations=%lu allLocal=%d rejected=%lu",
+                          (unsigned long)drop->locations.count, drop->allLocal ? 1 : 0, (unsigned long)drop->rejected]);
+        } else {
+            PlorgDropLog(@"entities read: none declared");
+        }
+        // [plorg drop log] end
+        if (drop && drop->locations.count > 0) {
+            return [self handleDroppedLocations:drop->locations
+                                       subsongs:drop->subsongs
+                                       allLocal:drop->allLocal
+                                     targetNode:targetNode];
+        }
+    }
+
     if ([pb.types containsObject:NSPasteboardTypeFileURL]) {
         return [self handleFileDrop:info targetNode:targetNode];
     }
 
     return NO;
+}
+
+// A JL component's track list (jl_pasteboard.h), appended to the target playlist in the drag's order. Local tracks
+// are added as they are, location and subsong, so nothing on a share is read; a list with anything else is imported
+// as URLs, as the header says. Share tracks go through the link when that option is on.
+- (BOOL)handleDroppedLocations:(NSArray<NSString *> *)locations
+                      subsongs:(NSArray<NSNumber *> *)subsongs
+                      allLocal:(BOOL)allLocal
+                    targetNode:(TreeNode *)targetNode {
+    if (!targetNode || targetNode.nodeType != TreeNodeTypePlaylist) return NO;
+    if (locations.count == 0 || subsongs.count != locations.count) return NO;
+
+    NSString *targetFoobarName = [self.treeModel foobarNameForNode:targetNode];
+    if (targetFoobarName.length == 0) return NO;
+
+    @try {
+        auto pm = playlist_manager::get();
+        const t_size target = pm->find_playlist([targetFoobarName UTF8String], pfc_infinite);
+        if (target == pfc_infinite) {
+            FB2K_console_formatter() << "[Plorg] Drop target has no foobar2000 playlist: "
+                                      << [targetFoobarName UTF8String];
+            return NO;
+        }
+
+        if (!allLocal) return PlorgImportDroppedPaths(locations, targetFoobarName);
+
+        // A changed location comes back as a POSIX path, and handle_create takes foobar2000 paths
+        NSArray<NSString *> *linked = PlorgLinkPathsTranslate(locations);
+        metadb_handle_list handles;
+        auto mdb = metadb::get();
+        for (NSUInteger i = 0; i < locations.count; i++) {
+            NSString *path = linked[i];
+            NSString *location = [path isEqualToString:locations[i]] ? path : [@"file://" stringByAppendingString:path];
+            const char *utf8 = location.UTF8String;
+            if (!utf8 || !*utf8) continue;
+            metadb_handle_ptr handle;
+            mdb->handle_create(handle, make_playable_location(utf8, subsongs[i].unsignedIntValue));
+            if (handle.is_valid()) handles.add_item(handle);
+        }
+        if (handles.get_count() == 0) return NO;
+
+        // Append to the end, selecting the added tracks, as the other drops do
+        pm->playlist_insert_items(target, pm->playlist_get_item_count(target), handles, pfc::bit_array_true());
+        FB2K_console_formatter() << "[Plorg] Added " << handles.get_count()
+                                  << " dropped tracks to playlist: " << [targetFoobarName UTF8String];
+
+        NSInteger row = [self.outlineView rowForItem:targetNode];
+        if (row >= 0) {
+            [self.outlineView reloadDataForRowIndexes:[NSIndexSet indexSetWithIndex:row]
+                                        columnIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.outlineView.numberOfColumns)]];
+        }
+        return YES;
+    } @catch (...) {
+        FB2K_console_formatter() << "[Plorg] Failed to handle a dropped track list";
+        return NO;
+    }
 }
 
 - (BOOL)handleFileDrop:(id<NSDraggingInfo>)info targetNode:(TreeNode *)targetNode {
@@ -1716,6 +2116,14 @@ static NSString *leafNameForNode(TreeNode *node) {
     NSPasteboard *pasteboard = info.draggingPasteboard;
     NSArray<NSURL *> *urls = [pasteboard readObjectsForClasses:@[[NSURL class]]
                                                        options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    // [plorg drop log] begin (temporary, revert before merge)
+    {
+        NSUInteger fileURLs = 0;
+        for (NSURL *url in urls) if (url.isFileURL && url.path.length > 0) fileURLs++;
+        PlorgDropLog([NSString stringWithFormat:@"file read: urls=%lu file urls with a path=%lu", (unsigned long)urls.count,
+                      (unsigned long)fileURLs]);
+    }
+    // [plorg drop log] end
     if (urls.count == 0) {
         return NO;
     }
@@ -1734,20 +2142,11 @@ static NSString *leafNameForNode(TreeNode *node) {
             return NO;
         }
 
-        auto notify = fb2k::service_new<PlorgFileDropNotify>([targetFoobarName UTF8String]);
+        NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithCapacity:urls.count];
         for (NSURL *url in urls) {
-            if (url.isFileURL && url.path.length > 0) {
-                notify->m_paths.add_item([url.path UTF8String]);
-            }
+            if (url.isFileURL && url.path.length > 0) [paths addObject:url.path];
         }
-
-        if (notify->m_paths.get_count() == 0) {
-            return NO;
-        }
-
-        // Import runs asynchronously; tracks are appended in on_completion
-        notify->startImport();
-        return YES;
+        return PlorgImportDroppedPaths(paths, targetFoobarName);
     } @catch (...) {
         FB2K_console_formatter() << "[Plorg] Failed to handle file drop";
         return NO;
@@ -1903,6 +2302,9 @@ static NSString *leafNameForNode(TreeNode *node) {
 - (void)outlineView:(NSOutlineView *)outlineView draggingEntered:(id<NSDraggingInfo>)sender {
     // Set flag to block selection changes via selectionShouldChangeInOutlineView:
     _hasDragSource = YES;
+    // [plorg drop log] begin (temporary, revert before merge)
+    PlorgDropLog([@"entered: " stringByAppendingString:PlorgDropLogTypes(sender)]);
+    // [plorg drop log] end
 }
 
 - (void)outlineView:(NSOutlineView *)outlineView draggingExited:(id<NSDraggingInfo>)sender {
@@ -1931,6 +2333,10 @@ static NSString *leafNameForNode(TreeNode *node) {
 }
 
 - (void)outlineView:(NSOutlineView *)outlineView draggingEnded:(id<NSDraggingInfo>)sender {
+    // [plorg drop log] begin (temporary, revert before merge)
+    if (g_dropLogValidated) PlorgDropLog(@"ended");
+    g_dropLogValidated = NO;
+    // [plorg drop log] end
     [self performDragCleanup];
 }
 
@@ -1955,16 +2361,24 @@ static NSString *leafNameForNode(TreeNode *node) {
 
 - (void)startEditingNode:(TreeNode *)node {
     NSInteger row = [self.outlineView rowForItem:node];
-    if (row < 0) return;
+    NSInteger column = [self.outlineView columnWithIdentifier:@"NameColumn"];
+    if (row < 0 || column < 0) return;
+
+    // New Playlist / New Folder call this right after reloadData, before the table
+    // has made the new row's view. Lay out first so the row is on screen, then let
+    // the table make the view instead of giving up on a nil one.
+    [self.outlineView scrollRowToVisible:row];
+    [self.outlineView layoutSubtreeIfNeeded];
+    NSTableCellView *cellView = [self.outlineView viewAtColumn:column row:row makeIfNecessary:YES];
+    NSTextField *textField = cellView.textField;
+    if (!textField.editable || !textField.window) return;
 
     self.editingNode = node;
-    NSTableCellView *cellView = [self.outlineView viewAtColumn:0 row:row makeIfNecessary:NO];
-    if (cellView && cellView.textField) {
-        cellView.textField.stringValue = leafNameForNode(node);
-        [cellView.textField becomeFirstResponder];
-        // Select all text for easy replacement
-        [cellView.textField selectText:nil];
-    }
+    textField.stringValue = leafNameForNode(node);
+    // selectText: makes the field first responder through its window and selects the
+    // whole name, so typing replaces it. Return or a click elsewhere commits the text
+    // (controlTextDidEndEditing:); committing it unchanged keeps the default name.
+    [textField selectText:nil];
 }
 
 #pragma mark - NSTextFieldDelegate

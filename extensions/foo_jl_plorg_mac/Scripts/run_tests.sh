@@ -15,7 +15,7 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
-echo "==> Compiling unit tests (PlorgPathCodec, PlorgTreeYamlCodec, TreeNode format, PlorgTreeOps, PlorgVolumeSyncLogic)..."
+echo "==> Compiling unit tests (PlorgPathCodec, PlorgTreeYamlCodec, TreeNode format, PlorgTreeOps, PlorgVolumeSyncLogic, MirrorIndex, TraktorNml, TraktorCollectionFile, TraktorPathMap, LinkPlanner, LinkStore, LocalTrackIndex, LinkPolicy, TraktorSync)..."
 
 clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/PathCodecTests.mm" \
@@ -84,6 +84,75 @@ clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
     -o "$TEST_BUILD_DIR/volumesync_tests" &
 VOLUMESYNC_PID=$!
 
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/MirrorIndexTests.mm" \
+    "$PROJECT_DIR/src/Core/MirrorIndex.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/mirrorindex_tests" &
+MIRRORINDEX_PID=$!
+
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/TraktorNmlTests.mm" \
+    "$PROJECT_DIR/src/Core/TraktorNml.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/traktornml_tests" &
+TRAKTORNML_PID=$!
+
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/TraktorCollectionFileTests.mm" \
+    "$PROJECT_DIR/src/Core/TraktorCollectionFile.mm" \
+    "$PROJECT_DIR/src/Core/TraktorNml.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/traktorfile_tests" &
+TRAKTORFILE_PID=$!
+
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/TraktorPathMapTests.mm" \
+    "$PROJECT_DIR/src/Core/TraktorPathMap.mm" \
+    "$PROJECT_DIR/src/Core/TraktorNml.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/traktorpath_tests" &
+TRAKTORPATH_PID=$!
+
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/LinkPlannerTests.mm" \
+    "$PROJECT_DIR/src/Core/LinkPlanner.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/linkplanner_tests" &
+LINKPLANNER_PID=$!
+
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/LinkStoreTests.mm" \
+    "$PROJECT_DIR/src/Core/LinkStore.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/linkstore_tests" &
+LINKSTORE_PID=$!
+
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/LocalTrackIndexTests.mm" \
+    "$PROJECT_DIR/src/Core/LocalTrackIndex.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/localtrackindex_tests" &
+LOCALTRACKINDEX_PID=$!
+
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/LinkPolicyTests.mm" \
+    "$PROJECT_DIR/src/Core/LinkPolicy.mm" \
+    "$PROJECT_DIR/src/Core/LinkPlanner.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/linkpolicy_tests" &
+LINKPOLICY_PID=$!
+
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/TraktorSyncTests.mm" \
+    "$PROJECT_DIR/src/Core/TraktorSync.mm" \
+    "$PROJECT_DIR/src/Core/TraktorPathMap.mm" \
+    "$PROJECT_DIR/src/Core/TraktorNml.mm" \
+    "$PROJECT_DIR/src/Core/LinkPlanner.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/traktorsync_tests" &
+TRAKTORSYNC_PID=$!
+
 COMPILE_FAILED=0
 wait "$PATHCODEC_PID"  || { echo "ERROR: PlorgPathCodec tests failed to compile" >&2;      COMPILE_FAILED=1; }
 wait "$TREEYAML_PID"   || { echo "ERROR: PlorgTreeYamlCodec tests failed to compile" >&2;  COMPILE_FAILED=1; }
@@ -92,6 +161,15 @@ wait "$TREEOPS_PID"    || { echo "ERROR: PlorgTreeOps tests failed to compile" >
 wait "$LINKPATHS_PID"  || { echo "ERROR: link paths core tests failed to compile" >&2;     COMPILE_FAILED=1; }
 wait "$LINKPATHS_HEADER_PID" || { echo "ERROR: jl_link_paths.h check failed" >&2;        COMPILE_FAILED=1; }
 wait "$VOLUMESYNC_PID" || { echo "ERROR: PlorgVolumeSyncLogic tests failed to compile" >&2; COMPILE_FAILED=1; }
+wait "$MIRRORINDEX_PID" || { echo "ERROR: MirrorIndex tests failed to compile" >&2;        COMPILE_FAILED=1; }
+wait "$TRAKTORNML_PID"  || { echo "ERROR: TraktorNml tests failed to compile" >&2;            COMPILE_FAILED=1; }
+wait "$TRAKTORFILE_PID" || { echo "ERROR: TraktorCollectionFile tests failed to compile" >&2; COMPILE_FAILED=1; }
+wait "$TRAKTORPATH_PID" || { echo "ERROR: TraktorPathMap tests failed to compile" >&2;        COMPILE_FAILED=1; }
+wait "$LINKPLANNER_PID" || { echo "ERROR: LinkPlanner tests failed to compile" >&2;           COMPILE_FAILED=1; }
+wait "$LINKSTORE_PID"   || { echo "ERROR: LinkStore tests failed to compile" >&2;             COMPILE_FAILED=1; }
+wait "$LOCALTRACKINDEX_PID" || { echo "ERROR: LocalTrackIndex tests failed to compile" >&2;   COMPILE_FAILED=1; }
+wait "$LINKPOLICY_PID"  || { echo "ERROR: LinkPolicy tests failed to compile" >&2;            COMPILE_FAILED=1; }
+wait "$TRAKTORSYNC_PID" || { echo "ERROR: TraktorSync tests failed to compile" >&2;           COMPILE_FAILED=1; }
 
 if [ "$COMPILE_FAILED" -ne 0 ]; then
     echo "ERROR: unit test compilation failed" >&2
@@ -105,7 +183,24 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/treeops_tests"
 "$TEST_BUILD_DIR/linkpaths_tests"
 "$TEST_BUILD_DIR/volumesync_tests"
+"$TEST_BUILD_DIR/mirrorindex_tests"
+"$TEST_BUILD_DIR/traktornml_tests"
+"$TEST_BUILD_DIR/traktorfile_tests"
+"$TEST_BUILD_DIR/traktorpath_tests"
+"$TEST_BUILD_DIR/linkplanner_tests"
+"$TEST_BUILD_DIR/linkstore_tests"
+"$TEST_BUILD_DIR/localtrackindex_tests"
+"$TEST_BUILD_DIR/linkpolicy_tests"
+"$TEST_BUILD_DIR/traktorsync_tests"
 
-# Offline profile tool (Python, stdlib only): runs against synthetic profiles.
+# Offline profile tools: each runs against synthetic profiles in a temp folder.
 echo "==> Running shadow link migration tool tests..."
 "$SCRIPT_DIR/tests/test_shadow_link_migrate.sh"
+echo "==> Running metadb cleanup tool tests..."
+"$SCRIPT_DIR/tests/test_metadb_cleanup.sh"
+echo "==> Running volume registry prune tool tests..."
+"$SCRIPT_DIR/tests/test_volume_registry_prune.sh"
+# The quit-time metadb migrator script, rendered from source and run the way
+# NSTask runs it (/bin/sh -c), against synthetic databases. About 50 s.
+echo "==> Running quit-time metadb migrator tests..."
+"$SCRIPT_DIR/tests/test_migrator.sh" "$SCRIPT_DIR/../src/Core/VolumeSyncService.mm"

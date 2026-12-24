@@ -903,6 +903,44 @@ foobar2000 components are bundles, not apps. Need to embed Yams correctly.
 
 ---
 
+## Playlist links
+
+A link ties a foobar2000 playlist (the **hub**) to a playlist of another program (the **remote**; so far Traktor). Links are stored in `plorg_links.json` in the profile.
+
+| File | Does |
+|------|------|
+| `Core/LinkPlanner` | Merges the two lists, given what each held after the last sync (the **bases**) |
+| `Core/LinkPolicy` | Writes by itself, asks, or waits; the bases after each outcome |
+| `Core/LinkStore` | `plorg_links.json` |
+| `Core/TraktorNml`, `TraktorCollectionFile` | Reads, edits, checks and replaces `collection.nml` |
+| `Core/TraktorPathMap`, `TraktorSync` | Which track is which, where a track can go on the other side, the edit for a playlist |
+| `Integration/LinkService` | Runs it all on the main thread; what the UI talks to |
+| `Integration/TraktorRemote`, `TraktorWatcher` | Traktor's side, on one background queue; whether Traktor runs |
+
+**One run**
+
+1. Main thread: snapshot of every linked playlist and of the Media Library's handles.
+2. Background: parse the collection, give both lists shared ids, look up where tracks only one side has could go.
+3. Main thread, one turn: if a playlist is no longer what was compared, leave its link for the next run. Otherwise plan, decide, and change the foobar2000 playlist if the user chose that.
+4. Background: one write for all links that wait (edit, verify, save the links, swap the file), then read it back.
+5. Main thread: the new bases, from what was read back.
+
+Only jobs that wait for each other run, one at a time, so two collections are never in memory at once.
+
+**Rules that keep tracks from being lost**
+
+- A change of the remote is never applied without the user. Only changes made in foobar2000 are written by themselves, and not when they remove a lot.
+- A side that can't be read, or a playlist that is locked, makes a link wait. A playlist that is gone breaks it. Neither removes anything.
+- A track that can't be placed on the other side only waits; the reason is for people. Not found, not connected and not checkable all end there.
+- An item keeps the id it has in the base, whatever rules and tags say now. A track whose file seems to have moved to an unknown place pauses the link (`looksMoved`).
+- The bases change only after a side really holds what was planned.
+- `preWrite*` in a link remembers what the remote held before plorg's last write. If it reads like that again, or Traktor was open during the write, the write was lost: the old bases are used and the user is asked.
+- `sessionRunning` in the file is cleared at a clean quit. Found set, foobar2000 may have come back with older playlists: nothing that is missing counts as removed, and the user is asked.
+
+**A second remote** implements `PlorgLinkRemote` (`Integration/LinkTypes.h`). `LinkService` has only one so far.
+
+---
+
 ## References
 
 ### Documentation

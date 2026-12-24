@@ -37,6 +37,36 @@ static NSString *stagedMigrationSQLPathForPID(pid_t pid) {
     return [NSString stringWithFormat:@"/tmp/plorg_metadb_migration_%d.sql", pid];
 }
 
+// Only one migrator works at a time. Every foobar2000 instance with a pending
+// repair spawns its own helper, and all of them use the same fixed work file
+// ($DB.plorg-work). On 2026-11-27 two instances quit seconds apart: each helper
+// deleted and re-copied the work file while the other's sqlite3 was writing it,
+// and both gave up on "attempt to write a readonly database". A worse
+// interleaving swaps the other helper's half-migrated copy into place.
+// So a helper takes this lock once its own fb2k has exited (not earlier, or a
+// helper spawned at startup would hold it for that instance's whole session)
+// and keeps it until it exits. Primary: flock(2) through /usr/bin/lockf, which
+// the kernel releases when the helper dies. Where lockf is missing (older macOS):
+// an mkdir lock holding the helper's pid, taken over once that pid is gone.
+// A helper that finds the lock taken waits for it and then runs the whole
+// sequence itself; the migration SQL is idempotent, so on a database the other
+// helper already migrated it is a no-op. One lock for every profile: overlaps
+// are rare and waiting is cheap.
+static NSString * const kMigratorLockPath = @"/tmp/plorg_metadb_migration.lock";
+// How long a helper waits for the lock before it gives up (the live database is
+// untouched then). The holder's own worst case is the relaunch wait above plus
+// copy, migration and VACUUM of the copy.
+static const int kMigratorLockWaitSeconds = 900;
+
+// Compact the staged copy when this share of its pages are free. Done on the COPY,
+// never the live database: VACUUM on the live file is what held an EXCLUSIVE lock
+// for minutes and crashed foobar2000 on 2026-08-27. Here it costs only time, and a
+// failure is non-fatal - the uncompacted copy is still correct.
+// Needed because renaming rows in place no longer frees pages as a side effect, so
+// space already lost to the old copy-then-delete scheme would otherwise be
+// permanent (measured 2026-08-28: 4.68 GB file, 49.6%% of it free pages).
+static const int kMigratorVacuumFreePagePercent = 20;
+
 // "Reopen foobar2000 when the migration is finished" request. Written by
 // relaunchApp when a migration is staged; the migrator consumes it as its very
 // last act. Ordering is guaranteed because one process does both - the app can
@@ -47,16 +77,8 @@ static NSString *stagedMigrationSQLPathForPID(pid_t pid) {
 // migrator aborts, when a second migrator finishes first (leaving the first
 // still writing), and the poll had a 15-minute bound after which it reopened
 // foobar2000 regardless - all of which surfaced as "metadb is corrupted" on
-// restart, because fb2k opened the database mid-write.
-// Compact the staged copy when this share of its pages are free. Done on the COPY,
-// never the live database: VACUUM on the live file is what held an EXCLUSIVE lock
-// for minutes and crashed foobar2000 on 2026-08-27. Here it costs only time, and a
-// failure is non-fatal - the uncompacted copy is still correct.
-// Needed because renaming rows in place no longer frees pages as a side effect, so
-// space already lost to the old copy-then-delete scheme would otherwise be
-// permanent (measured 2026-08-28: 4.68 GB file, 49.6%% of it free pages).
-static const int kMigratorVacuumFreePagePercent = 20;
-
+// restart, because fb2k opened the database mid-write. (Migrators no longer
+// overlap at all since kMigratorLockPath.)
 static NSString *relaunchMarkerPathForPID(pid_t pid) {
     return [NSString stringWithFormat:@"/tmp/plorg_metadb_relaunch_%d.marker", pid];
 }
@@ -1243,18 +1265,24 @@ public:
     // on a staged copy, and the result is put in place with a rename.
     //
     //  1. waits for this fb2k process to exit;
-    //  2. aborts if another foobar2000 is already running;
-    //  3. fingerprints the live DB and stages a working copy of it - an APFS
+    //  2. takes the migrator lock (kMigratorLockPath), waiting up to
+    //     kMigratorLockWaitSeconds while another helper holds it, then gives up
+    //     with the live DB untouched; held until the script exits, so no other
+    //     helper touches the work file meanwhile;
+    //  3. aborts if another foobar2000 is already running;
+    //  4. fingerprints the live DB and stages a working copy of it - an APFS
     //     clone, which is instant and shares blocks until the migration writes
     //     (a plain copy of a 4.5 GB DB took ~7s of the restart delay);
-    //  4. migrates and verifies THE COPY - from here until step 6 foobar2000 may
-    //     be reopened at any moment with no effect on it whatsoever;
-    //  5. re-checks that no fb2k is running and that the live DB is byte-for-byte
-    //     as fingerprinted, else abandons the copy and reschedules;
-    //  6. compacts the copy if it is mostly free pages, then swaps by rename
-    //     (original kept aside until the new file opens; the full quick_check
-    //     already ran on these exact bytes, and a rename cannot change them);
-    //  7. reopens foobar2000 if relaunchApp asked for it, and only then deletes
+    //  5. migrates THE COPY, compacts it if it is mostly free pages, then
+    //     verifies and fingerprints it - from step 4 until step 7 foobar2000
+    //     may be reopened at any moment with no effect on it whatsoever;
+    //  6. re-checks that no fb2k is running, that the live DB is byte-for-byte
+    //     as fingerprinted and that the copy has no leftover rollback journal,
+    //     else abandons the copy and reschedules;
+    //  7. swaps by rename (original kept aside until the new file opens; the
+    //     copy's fingerprint is compared once more right before it is renamed
+    //     in, so these are the exact bytes the full quick_check passed);
+    //  8. reopens foobar2000 if relaunchApp asked for it, and only then deletes
     //     the set-aside original, so that unlink is not on the restart path.
     //
     // Why: on 2026-08-27 foobar2000 was relaunched ~4s before the migration
@@ -1268,15 +1296,64 @@ public:
     // case a process that opened the old inode keeps reading it.
     NSString *script = [NSString stringWithFormat:
         @"export PATH=/usr/bin:/bin:/usr/sbin:/sbin\n"
-        @"DB='%@'; SQL='%@'; LOG='%@'; MARK='%@'\n"
+        @"DB='%@'; SQL='%@'; LOG='%@'; MARK='%@'; LOCK='%@'\n"
         @"WORK=\"$DB.plorg-work\"; PREV=\"$DB.plorg-prev\"\n"
         @"note() { echo \"[Plorg VolumeSync] $1\" >> \"$LOG\"; }\n"
         @"relaunch() { [ -e \"$MARK\" ] || return 0; rm -f \"$MARK\"; if [ -n '%@' ]; then /usr/bin/open '%@'; fi; return 0; }\n"
-        @"give_up() { note \"$1\"; rm -f \"$WORK\" \"$WORK-wal\" \"$WORK-shm\" \"$SQL\"; relaunch; exit 0; }\n"
+        @"give_up() { note \"$1\"; rm -f \"$WORK\" \"$WORK-wal\" \"$WORK-shm\" \"$WORK-journal\" \"$SQL\"; relaunch; exit 0; }\n"
+        @"put_back() { /bin/mv -f \"$PREV\" \"$DB\"; for ext in -wal -shm; do if [ -f \"$PREV$ext\" ]; then /bin/mv -f \"$PREV$ext\" \"$DB$ext\"; fi; done; }\n"
         @"fingerprint() { /usr/bin/stat -f'%%z:%%m' \"$DB\" 2>/dev/null || echo none; }\n"
+        @"work_fingerprint() { /usr/bin/stat -f'%%i:%%z:%%m' \"$WORK\" 2>/dev/null || echo none; }\n"
+        @"lock_timeout() { note \"Migration SKIPPED: another plorg migrator still held the lock after $LOCKWAIT s. The live database is untouched and the repair reruns on next launch.\"; rm -f \"$SQL\"; relaunch; exit 0; }\n"
+        // Fallback lock for systems without /usr/bin/lockf. A holder whose pid is
+        // gone (or that never wrote one, after 10 s) is stale: the directory is
+        // renamed away first, so of two helpers taking it over only one gets it,
+        // and one that grabbed a freshly re-made lock by mistake puts it back.
+        @"lock_dir() {\n"
+        @"  n=0; e=0; waited=\n"
+        @"  until mkdir \"$LOCK.d\" 2>/dev/null; do\n"
+        @"    p=$(cat \"$LOCK.d/pid\" 2>/dev/null)\n"
+        @"    if [ -n \"$p\" ]; then e=0; else e=$((e+1)); fi\n"
+        @"    if { [ -n \"$p\" ] && ! kill -0 \"$p\" 2>/dev/null; } || [ \"$e\" -ge 20 ]; then\n"
+        @"      if /bin/mv \"$LOCK.d\" \"$LOCK.d.stale.$$\" 2>/dev/null; then\n"
+        @"        if [ \"$(cat \"$LOCK.d.stale.$$/pid\" 2>/dev/null)\" = \"$p\" ]; then\n"
+        @"          note \"Took over a stale plorg migrator lock (pid ${p:-unknown} is gone).\"\n"
+        @"          rm -rf \"$LOCK.d.stale.$$\"\n"
+        @"        elif [ ! -e \"$LOCK.d\" ]; then\n"
+        @"          /bin/mv \"$LOCK.d.stale.$$\" \"$LOCK.d\"\n"
+        @"        fi\n"
+        @"      fi\n"
+        @"      e=0\n"
+        @"    elif [ -z \"$waited\" ]; then\n"
+        @"      note \"Waiting for another plorg migrator to finish (up to $LOCKWAIT s).\"; waited=1\n"
+        @"    fi\n"
+        @"    n=$((n+1)); if [ \"$n\" -gt \"$((LOCKWAIT * 2))\" ]; then lock_timeout; fi\n"
+        @"    sleep 0.5\n"
+        @"  done\n"
+        @"  echo $$ > \"$LOCK.d/pid\"\n"
+        @"  trap 'if [ \"$(cat \"$LOCK.d/pid\" 2>/dev/null)\" = \"$$\" ]; then rm -rf \"$LOCK.d\"; fi' EXIT\n"
+        @"}\n"
         @": > \"$LOG\"\n"
         @"while kill -0 %d 2>/dev/null; do sleep 0.5; done\n"
         @"sleep 1\n"
+        // The lock, taken only now that our own fb2k is gone. 75 is lockf's
+        // EX_TEMPFAIL (held elsewhere); any other failure means lockf cannot lock
+        // an fd here, so the mkdir lock is used instead. A failed `exec`
+        // redirection ends a POSIX shell, so a subshell tries the open first.
+        // Never `command exec` here: under `/bin/sh -c` (bash 3.2, how NSTask
+        // runs this) it makes the script's later `exit` spin at 100% CPU
+        // forever, still holding the lock (2026-12-02).
+        @"LOCKWAIT=%d\n"
+        @"rc=1\n"
+        @"if [ -x /usr/bin/lockf ] && ( exec 9>>\"$LOCK\" ) 2>/dev/null && { exec 9>>\"$LOCK\"; } 2>/dev/null; then\n"
+        @"  /usr/bin/lockf -s -t 0 9; rc=$?\n"
+        @"  if [ \"$rc\" -eq 75 ]; then\n"
+        @"    note \"Waiting for another plorg migrator to finish (up to $LOCKWAIT s).\"\n"
+        @"    /usr/bin/lockf -s -t \"$LOCKWAIT\" 9; rc=$?\n"
+        @"    if [ \"$rc\" -eq 75 ]; then lock_timeout; fi\n"
+        @"  fi\n"
+        @"fi\n"
+        @"if [ \"$rc\" -ne 0 ]; then lock_dir; fi\n"
         @"t=0\n"
         @"while /usr/bin/pgrep -x foobar2000 >/dev/null 2>&1; do\n"
         @"  t=$((t+1))\n"
@@ -1295,7 +1372,7 @@ public:
         @"  rm -f \"$SQL\" \"$MARK\"\n"
         @"  exit 0\n"
         @"fi\n"
-        @"rm -f \"$WORK\" \"$WORK-wal\" \"$WORK-shm\"\n"
+        @"rm -f \"$WORK\" \"$WORK-wal\" \"$WORK-shm\" \"$WORK-journal\"\n"
         @"/bin/cp -c -f \"$DB\" \"$WORK\" 2>/dev/null || /bin/cp -f \"$DB\" \"$WORK\" || give_up \"Migration SKIPPED: could not stage a working copy.\"\n"
         @"for ext in -wal -shm; do\n"
         @"  if [ -f \"$DB$ext\" ]; then /bin/cp -f \"$DB$ext\" \"$WORK$ext\"; fi\n"
@@ -1335,11 +1412,18 @@ public:
         @"if [ \"$chk\" != \"ok\" ]; then\n"
         @"  give_up \"Integrity check FAILED on the working copy. The live database was never modified.\"\n"
         @"fi\n"
+        @"WFP=$(work_fingerprint)\n"
         @"if /usr/bin/pgrep -x foobar2000 >/dev/null 2>&1; then\n"
         @"  give_up \"Swap SKIPPED: foobar2000 was reopened while the copy was migrating. The live database is untouched and the repair reruns on next launch.\"\n"
         @"fi\n"
         @"if [ \"$(fingerprint)\" != \"$FP0\" ]; then\n"
         @"  give_up \"Swap SKIPPED: the live database changed while the copy was migrating. It is untouched and the repair reruns on next launch.\"\n"
+        @"fi\n"
+        // A rollback journal means a write to the copy never finished: after the
+        // swap it would sit orphaned next to the new database. The post-swap
+        // schema_version read cannot see that.
+        @"if [ -e \"$WORK-journal\" ]; then\n"
+        @"  give_up \"Swap SKIPPED: the working copy has a leftover rollback journal, so a write to it did not finish. The live database is untouched and the repair reruns on next launch.\"\n"
         @"fi\n"
         @"if ! /bin/mv -f \"$DB\" \"$PREV\"; then\n"
         @"  give_up \"Swap FAILED: could not set the original aside. It is untouched.\"\n"
@@ -1347,11 +1431,12 @@ public:
         @"for ext in -wal -shm; do\n"
         @"  if [ -f \"$DB$ext\" ]; then /bin/mv -f \"$DB$ext\" \"$PREV$ext\"; fi\n"
         @"done\n"
+        @"if [ \"$(work_fingerprint)\" != \"$WFP\" ]; then\n"
+        @"  put_back\n"
+        @"  give_up \"Swap SKIPPED: the working copy changed after its integrity check. The original database has been put back and the repair reruns on next launch.\"\n"
+        @"fi\n"
         @"if ! /bin/mv -f \"$WORK\" \"$DB\"; then\n"
-        @"  /bin/mv -f \"$PREV\" \"$DB\"\n"
-        @"  for ext in -wal -shm; do\n"
-        @"    if [ -f \"$PREV$ext\" ]; then /bin/mv -f \"$PREV$ext\" \"$DB$ext\"; fi\n"
-        @"  done\n"
+        @"  put_back\n"
         @"  give_up \"Swap FAILED: the original database has been put back.\"\n"
         @"fi\n"
         @"chk=$(/usr/bin/sqlite3 \"$DB\" 'PRAGMA schema_version;' >/dev/null 2>&1 && echo ok || echo unreadable)\n"
@@ -1363,16 +1448,13 @@ public:
         @"  rm -f \"$PREV\" \"$PREV-wal\" \"$PREV-shm\"\n"
         @"  exit 0\n"
         @"else\n"
-        @"  /bin/mv -f \"$PREV\" \"$DB\"\n"
-        @"  for ext in -wal -shm; do\n"
-        @"    if [ -f \"$PREV$ext\" ]; then /bin/mv -f \"$PREV$ext\" \"$DB$ext\"; fi\n"
-        @"  done\n"
+        @"  put_back\n"
         @"  note \"Post-swap integrity check FAILED ($chk). Restored the original database.\"\n"
         @"fi\n"
         @"rm -f \"$SQL\"\n"
         @"relaunch\n",
-        dbPath, sqlPath, logPath, markerPath, appPath, appPath,
-        pid, kMigratorRelaunchAbortWaitSeconds, kMigratorVacuumFreePagePercent];
+        dbPath, sqlPath, logPath, markerPath, kMigratorLockPath, appPath, appPath,
+        pid, kMigratorLockWaitSeconds, kMigratorRelaunchAbortWaitSeconds, kMigratorVacuumFreePagePercent];
 
     NSTask *task = [[NSTask alloc] init];
     task.launchPath = @"/bin/sh";

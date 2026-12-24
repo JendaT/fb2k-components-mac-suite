@@ -22,22 +22,33 @@
 # Dry run by default. --apply writes, and only while foobar2000 is not running;
 # config.sqlite is backed up first and the deletion is one transaction.
 #
+# The backup goes to --backup-dir DIR as DIR/config.sqlite, replacing the
+# previous one: only the latest run's backup is kept. DIR must be outside the
+# foobar2000 profile and on its volume. The copy is an APFS clone where the
+# volume can clone (cp -c), written to config.sqlite.new, checked (size,
+# PRAGMA quick_check) and renamed over the previous backup.
+#
 # Exit: 0 ok (or nothing to do)  1 usage  2 foobar2000 running  3 failed
 
 set -u
 
-FB2K_DIR="${FB2K_DIR:-$HOME/Library/foobar2000-v2}"
+FB2K_LIVE_DIR="$HOME/Library/foobar2000-v2"
+FB2K_DIR="${FB2K_DIR:-$FB2K_LIVE_DIR}"
 SHARE="music"
 APPLY=0
+BACKUP_DIR=""
 FB2K_PROCESS="${FB2K_PROCESS:-foobar2000}"   # test seam
 
 usage() {
     cat <<USAGE
-volume_registry_prune.sh [--apply] [--share NAME]
+volume_registry_prune.sh [--apply --backup-dir DIR] [--share NAME]
 
-  (no args)     dry run: list what would be removed and why, change nothing
-  --apply       remove the entries (foobar2000 must not be running)
-  --share NAME  mountpoint name of the share (default: music)
+  (no args)         dry run: list what would be removed and why, change nothing
+  --apply           remove the entries (foobar2000 must not be running)
+  --backup-dir DIR  with --apply (required): back config.sqlite up to
+                    DIR/config.sqlite, replacing the previous backup. Outside
+                    the foobar2000 profile, on its volume; created if missing
+  --share NAME      mountpoint name of the share (default: music)
 USAGE
 }
 
@@ -45,11 +56,21 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --apply) APPLY=1 ;;
         --share) shift; SHARE="${1:-}"; [ -n "$SHARE" ] || { usage; exit 1; } ;;
+        --backup-dir) shift; BACKUP_DIR="${1:-}"; [ -n "$BACKUP_DIR" ] || { usage; exit 1; } ;;
         -h|--help) usage; exit 0 ;;
         *) echo "unknown option: $1" >&2; usage; exit 1 ;;
     esac
     shift
 done
+if [ "$APPLY" -eq 1 ] && [ -z "$BACKUP_DIR" ]; then
+    echo "--apply needs --backup-dir DIR (outside the foobar2000 profile, on the same volume)" >&2
+    exit 1
+fi
+case "$BACKUP_DIR" in
+    ''|/*) ;;
+    *) BACKUP_DIR="$PWD/$BACKUP_DIR" ;;
+esac
+while [ "${#BACKUP_DIR}" -gt 1 ] && [ "${BACKUP_DIR%/}" != "$BACKUP_DIR" ]; do BACKUP_DIR="${BACKUP_DIR%/}"; done
 
 CONFIG="$FB2K_DIR/config.sqlite"
 METADB="$FB2K_DIR/metadb.sqlite"
@@ -58,6 +79,64 @@ LIBRARY="$FB2K_DIR/library-v2.0"
 UUID_RE='[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}'
 
 [ -f "$CONFIG" ] || { echo "no config.sqlite at $CONFIG" >&2; exit 3; }
+
+# True when both arguments name the same directory: device+inode, which also
+# folds APFS firmlink aliases; canonical paths when a stat fails.
+same_dir() {
+    local a b
+    a="$(/usr/bin/stat -f '%d:%i' "$1" 2>/dev/null)" || a=""
+    b="$(/usr/bin/stat -f '%d:%i' "$2" 2>/dev/null)" || b=""
+    if [ -n "$a" ] && [ -n "$b" ]; then
+        [ "$a" = "$b" ]
+    else
+        [ "$(/usr/bin/readlink -f "$1" 2>/dev/null || echo "$1")" = \
+          "$(/usr/bin/readlink -f "$2" 2>/dev/null || echo "$2")" ]
+    fi
+}
+
+# backup_dir_problem DIR: says why DIR cannot hold the backup, silent when it
+# can. DIR must not be, or lie inside, this profile or the live one (device+
+# inode for every folder above DIR, through symlinks too), and must be on this
+# profile's volume: the clone and the final rename need that.
+backup_dir_problem() {
+    local dir="$1" base rest resolved start p prof
+    base="$dir"
+    while [ ! -e "$base" ] && [ "$base" != "/" ]; do base="$(/usr/bin/dirname "$base")"; done
+    rest="${dir#"$base"}"
+    resolved="$(cd "$base" 2>/dev/null && pwd -P || printf '%s' "$base")$rest"
+    for start in "$dir" "$resolved"; do
+        p="$start"
+        while :; do
+            for prof in "$FB2K_DIR" "$FB2K_LIVE_DIR"; do
+                if same_dir "$p" "$prof"; then
+                    echo "$dir is inside the foobar2000 profile $prof; keep backups outside it"
+                    return
+                fi
+            done
+            case "$p" in /|.|'') break ;; esac
+            p="$(/usr/bin/dirname "$p")"
+        done
+    done
+    if [ "$(/usr/bin/stat -f %d "$base")" != "$(/usr/bin/stat -f %d "$FB2K_DIR")" ]; then
+        echo "$dir is on another volume than $FB2K_DIR; it must be on the same volume"
+    fi
+}
+
+# True when PATH is on an APFS volume, so cp -c clones instead of copying.
+is_apfs() {
+    local dev
+    dev="$(/usr/bin/stat -f %Sd "$1" 2>/dev/null)" || return 1
+    case "$dev" in ''|*[!A-Za-z0-9]*) return 1 ;; esac
+    /sbin/mount | /usr/bin/grep -q "^/dev/$dev on .* (apfs[,)]"
+}
+
+if [ -n "$BACKUP_DIR" ]; then
+    problem="$(backup_dir_problem "$BACKUP_DIR")"
+    if [ -n "$problem" ]; then
+        echo "--backup-dir refused: $problem" >&2
+        exit 1
+    fi
+fi
 
 if [ "$APPLY" -eq 1 ] && /usr/bin/pgrep -x "$FB2K_PROCESS" >/dev/null 2>&1; then
     echo "foobar2000 is running. It keeps this registry in memory and writes it"
@@ -150,13 +229,27 @@ if [ "$remove" -eq 0 ]; then
     exit 0
 fi
 if [ "$APPLY" -eq 0 ]; then
-    echo "Dry run - nothing changed. Re-run with --apply while foobar2000 is quit."
+    echo "Dry run - nothing changed. Re-run with --apply --backup-dir DIR while foobar2000 is quit."
     exit 0
 fi
 
-backup="$CONFIG.plorg-prune-$(/bin/date +%Y%m%d-%H%M%S)"
-/bin/cp -f "$CONFIG" "$backup" || { echo "backup failed; nothing changed" >&2; exit 3; }
-echo "backed up config.sqlite to $backup"
+# Fill config.sqlite.new, check it, then rename it over the previous backup.
+backup="$BACKUP_DIR/config.sqlite"
+backup_failed() {
+    /bin/rm -f "$backup.new"
+    echo "backup failed: $1. Nothing changed; $backup is as it was." >&2
+    exit 3
+}
+/bin/mkdir -p "$BACKUP_DIR" || backup_failed "cannot create $BACKUP_DIR"
+if is_apfs "$BACKUP_DIR"; then cp_cmd=(/bin/cp -c); how="APFS clone"; else cp_cmd=(/bin/cp); how="copy"; fi
+/bin/rm -f "$backup.new"
+"${cp_cmd[@]}" "$CONFIG" "$backup.new" || backup_failed "could not copy $CONFIG"
+[ "$(/usr/bin/stat -f%z "$CONFIG")" = "$(/usr/bin/stat -f%z "$backup.new")" ] \
+    || backup_failed "$backup.new is not the size of $CONFIG"
+bk_chk="$(/usr/bin/sqlite3 "file:$backup.new?immutable=1" 'PRAGMA quick_check;' 2>&1 | /usr/bin/head -1)"
+[ "$bk_chk" = "ok" ] || backup_failed "quick_check of the copy: $bk_chk"
+/bin/mv -f "$backup.new" "$backup" || backup_failed "could not rename $backup.new"
+echo "backed up config.sqlite to $backup ($how; replaces the previous backup)"
 
 {
     echo ".bail on"

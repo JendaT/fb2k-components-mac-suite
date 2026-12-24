@@ -169,6 +169,16 @@ git stash pop
 
 Incident 2026-01-13: Automated rebase with `-X theirs` destroyed uncommitted work in simplaylist worktree. User had to recover from another commit. Conflicts require human judgment, not automation.
 
+## Copies of foobar2000 Databases
+
+metadb.sqlite is several GB and the disk is nearly full. In November 2026, timestamped copies piled up to about 14 GB. Every script and session that copies a profile's databases follows these rules:
+- **One backup per location, at a fixed name, replaced each run.** No timestamped copies. If history is really needed, keep at most 2 and delete the older one in the same step.
+- **Replace it safely:** clone or copy to `<name>.new`, check it (same size, `PRAGMA quick_check` = ok), then `mv -f` it over `<name>`. `cp -c` refuses an existing destination.
+- **Never write into `~/Library/foobar2000-v2/`**, the live profile. plorg's backup scripts take `--backup-dir`. For the daily profile use `~/Projects/Foobar2000-backups/daily`. Use one folder per profile and never share one between profiles.
+- **Working copies are APFS clones:** `cp -c src dst` on the same APFS volume, and only while foobar2000 is closed or the DB is quiescent. Otherwise use `sqlite3 src ".backup dst"`. A clone stays cheap only until either side changes.
+- **Probe sandbox (`probe_sandbox.sh`):** the run copy is removed at the end of each gate batch. base is kept only while comparisons still need it.
+- **Check:** `find ~/Projects/Foobar2000* ~/Library/foobar2000-v2 -name 'metadb.sqlite*' -size +500M`. It lists clones at full size too.
+
 ## Working with Sub-agents
 
 The main session orchestrates and sub-agents do the multi-file work. If this section disagrees with another section, the other section wins. `feature/intake-*` worktrees follow their `CLAUDE.local.md` first: they merge main in and never rebase.

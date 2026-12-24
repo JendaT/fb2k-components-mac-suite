@@ -382,7 +382,23 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 ### [Unreleased]
 
 #### Added
+- **Active playlist**: the tree selects and reveals the active playlist whenever it changes (for example from Playback Controls' title click), like foobar2000's own playlist list
 - **Shadow link migration tool**: moves a profile from volume-ID paths to a fixed link path, with backup and rollback
+- **Mirror status field**: `%plorg_mirror_status%` shows whether a track is on a mirror SSD; off until turned on in the preferences
+- **Store share tracks through the link**: new option (off by default); plorg's drops and imports store share files through the link folder instead of under a volume ID
+- **Linked playlists in SimPlaylist**: plorg marks its Traktor-linked playlists in the shared `jl.playlist.kinds` key, so SimPlaylist can show them in its Linked style
+- **Browser and Now Playing badges**: while SimPlaylist's Browsing is on, its two playlists get a badge in the tree
+- **Browser and Now Playing at the top**: SimPlaylist's two playlists go to the top of the tree the first time plorg sees them, then stay where you move them
+- **Track lists from JL components**: tracks dragged from SimPlaylist's search results append to a playlist, read by location and subsong instead of the file URL
+
+#### Changed
+- **Preferences page**: cards like Waveform Seekbar; Mirror SSD hidden behind a checkbox; Choose... for the SSD folder; scrolls when taller than the window
+- **Script backups**: the shadow link, metadb cleanup and registry prune scripts need `--backup-dir` and keep one backup outside the profile, replaced each run
+
+#### Fixed
+- **New playlist / folder name**: the new item opens with its name selected for typing
+- **First drag from SimPlaylist**: the first track drag onto a playlist after launch no longer fails
+- **Metadb repair**: only one quit-time repair runs at a time, so two foobar2000 instances quitting close together can no longer swap in a half-written copy.
 
 ### [1.5.2] - 2026-11-15
 
