@@ -10,16 +10,16 @@
 #import "JLShellSlot.h"
 #import "JLShellWindowChrome.h"
 
+#include "Bridge.h"
+#include "shell/PageHeader.h"
+#include "shell/PageSwitcher.h"
 #include "shell/ShellGeometry.h"
+#include "shell/ShellPalette.h"
 #include "shell/fb2k/ShellContext.h"
 
 #include <sys/resource.h>
 
-// Diagnostics (meter=1): process CPU over three 5-second windows after each
-// page switch. Comparing pages while a track plays shows what hidden pages cost.
-static const NSTimeInterval kCPUWindow = 5.0;
-static const NSInteger kCPUWindows = 3;
-
+/// For the diagnostics' CPU samples (jl::shell::PageCpuSampler).
 static double JLShellProcessCPUSeconds(void) {
     struct rusage usage;
     if (getrusage(RUSAGE_SELF, &usage) != 0) return 0;
@@ -27,30 +27,20 @@ static double JLShellProcessCPUSeconds(void) {
          + (double)usage.ru_stime.tv_sec + usage.ru_stime.tv_usec / 1e6;
 }
 
-static NSString* JLShellPageTitle(NSString* element) {
-    static NSDictionary<NSString*, NSString*>* titles = @{
-        @"simplaylist": @"Playlist",
-        @"playlist": @"Playlist",  // foobar2000's playlist view, a Preferences choice for the Playlist page
-        @"jl_search": @"Browser",  // SimPlaylist's search element, the "SimPlaylist with Browser" choice's page
-        @"albumart_ext": @"Now Playing",
-        @"spectrum": @"Spectrum",
-        @"vectorscope": @"Vectorscope",
-        @"biography": @"Biography",
-        @"jl_fileinfo": @"File Info",  // SimPlaylist's File Info panel, the inspector's second page (B2)
-        @"queue_manager": @"Queue",
-        @"plorg": @"Playlists",
-        @"playlist-picker": @"Playlists",
-    };
-    return titles[element] ?: JLShellElementDisplayName(element) ?: element;
+NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSString*>* titles) {
+    return jl::ns(jl::shell::pageTitles(jl::strs(elements), jl::strs(titles), [](const std::string& element) {
+        return jl::str(JLShellElementDisplayName(jl::ns(element)));
+    }));
 }
 
-NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSString*>* titles) {
-    NSMutableArray<NSString*>* resolved = [NSMutableArray array];
-    for (NSUInteger i = 0; i < elements.count; ++i) {
-        NSString* given = i < titles.count ? titles[i] : nil;
-        [resolved addObject:given.length ? given : JLShellPageTitle(elements[i])];
+static NSString* JLShellPageSymbol(jl::shell::PageIcon icon) {
+    switch (icon) {
+        case jl::shell::PageIcon::None: return nil;
+        case jl::shell::PageIcon::Person: return @"person";
+        case jl::shell::PageIcon::Info: return @"info.circle";
+        case jl::shell::PageIcon::Playlists: return @"music.note.list";
     }
-    return [resolved copy];
+    return nil;
 }
 
 /// The header's empty space shows the shell menu, and drags the window
@@ -60,9 +50,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 @property (nonatomic) BOOL glass;
 @property (nonatomic, copy) NSString* title;
 @property (nonatomic, copy) NSString* symbol;
-@property (nonatomic) CGFloat leadingRoom;
-@property (nonatomic) CGFloat trailingRoom;
-@property (nonatomic) CGFloat buttonRoom;
+@property (nonatomic) jl::shell::HeaderRooms rooms;
 @end
 
 @implementation JLShellPagesHeaderView
@@ -72,31 +60,30 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 - (void)drawRect:(NSRect)dirtyRect {
     const NSRect b = self.bounds;
     const CGFloat scale = MAX(self.window.backingScaleFactor, 1);
-    const CGFloat left = MAX(12, self.leadingRoom);
-    const CGFloat right = NSWidth(b) - MAX(10, self.buttonRoom);
-    if (!self.leadingRoom && !self.trailingRoom && !JLShellIncreaseContrast()) {
+    const jl::shell::HeaderDrawing drawing =
+        jl::shell::headerDrawing(NSWidth(b), self.rooms, self.title.length > 0, self.symbol.length > 0, JLShellIncreaseContrast());
+    if (drawing.sheen) {
+        const jl::shell::HeaderSheen sheen = jl::shell::headerSheen(self.glass);
         NSColor* white = NSColor.whiteColor;
-        NSGradient* glow = [[NSGradient alloc] initWithStartingColor:[white colorWithAlphaComponent:self.glass ? 0.095 : 0.042]
+        NSGradient* glow = [[NSGradient alloc] initWithStartingColor:[white colorWithAlphaComponent:sheen.alpha]
                                                         endingColor:[white colorWithAlphaComponent:0]];
-        [glow drawInRect:b angle:self.glass ? -105 : -90];
+        [glow drawInRect:b angle:sheen.angle];
     }
     [NSColor.separatorColor setFill];
-    NSRectFillUsingOperation(NSMakeRect(self.leadingRoom, 0, MAX(0, NSWidth(b) - self.leadingRoom - self.trailingRoom),
-                                       1 / scale), NSCompositingOperationSourceOver);
-    if (!self.title.length || right - left < 18) return;
-    CGFloat x = left;
-    if (self.symbol.length) {
-        JLShellDrawSymbol(self.symbol, NSMakeRect(x, NSMidY(b) - 7.5, 15, 15), NSColor.secondaryLabelColor);
-        x += 21;
+    NSRectFillUsingOperation(NSMakeRect(drawing.separator.x, 0, drawing.separator.width, 1 / scale), NSCompositingOperationSourceOver);
+    if (drawing.icon) {
+        const CGFloat size = drawing.icon->width;
+        JLShellDrawSymbol(self.symbol, NSMakeRect(drawing.icon->x, NSMidY(b) - size / 2, size, size), NSColor.secondaryLabelColor);
     }
-    if (right - x < 42) return;
+    if (!drawing.title) return;
     NSMutableParagraphStyle* paragraph = [NSMutableParagraphStyle new];
     paragraph.lineBreakMode = NSLineBreakByTruncatingTail;
     NSDictionary* attrs = @{NSFontAttributeName: [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold],
                             NSForegroundColorAttributeName: NSColor.secondaryLabelColor,
                             NSParagraphStyleAttributeName: paragraph};
     CGFloat height = ceil([self.title sizeWithAttributes:attrs].height);
-    [self.title drawInRect:NSMakeRect(x, floor(NSMidY(b) - height / 2), right - x, height) withAttributes:attrs];
+    [self.title drawInRect:NSMakeRect(drawing.title->x, jl::shell::headerTitleStart(NSHeight(b), height), drawing.title->width, height)
+            withAttributes:attrs];
 }
 
 - (NSSize)intrinsicContentSize {
@@ -117,10 +104,48 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 
 @end
 
+@interface JLShellPagesViewController ()
+- (void)createPage:(NSString*)element;
+- (void)loadPageAtIndex:(NSUInteger)index belowOverlay:(BOOL)below;
+- (void)pinOverlay;
+- (void)showSegment:(NSInteger)segment;
+- (void)startCPUSampling;
+@end
+
+namespace {
+
+/// What jl::shell::PageSwitcher asks of the view.
+class PagesHost final : public jl::shell::PageSwitcher::Host {
+public:
+    explicit PagesHost(JLShellPagesViewController* owner) : _owner(owner) {}
+
+    void createPage(const std::string& element) override { [_owner createPage:jl::ns(element)]; }
+    void loadPage(std::size_t index, bool belowOverlay) override { [_owner loadPageAtIndex:index belowOverlay:belowOverlay]; }
+    void setPageHidden(std::size_t index, bool hidden) override { [_owner slotAtIndex:index].view.hidden = hidden; }
+    void tearDownPage(std::size_t index) override { [[_owner slotAtIndex:index] tearDown]; }
+    void pinOverlay() override { [_owner pinOverlay]; }
+    void setOverlayHidden(bool hidden) override { _owner.overlay.view.hidden = hidden; }
+    void dismissOverlay() override {
+        JLShellPagesViewController* owner = _owner;
+        if (owner.overlayDismissHandler) owner.overlayDismissHandler();
+    }
+    void showSegment(int index) override { [_owner showSegment:index]; }
+    void startCpuSampling() override { [_owner startCPUSampling]; }
+    void pageSelected(const std::string& element) override {
+        JLShellPagesViewController* owner = _owner;
+        if (owner.pageSelectionHandler) owner.pageSelectionHandler(jl::ns(element));
+    }
+
+private:
+    __weak JLShellPagesViewController* _owner;
+};
+
+}  // namespace
+
 @implementation JLShellPagesViewController {
-    NSArray<NSString*>* _elements;
+    std::unique_ptr<PagesHost> _host;
+    std::unique_ptr<jl::shell::PageSwitcher> _model;
     NSString* _slot;
-    BOOL _lazy;
     NSMutableArray<JLShellSlotViewController*>* _pages;  // one per element once the view loads
     JLShellPagesHeaderView* _header;
     JLShellSlotView* _pageArea;
@@ -129,15 +154,10 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     NSLayoutConstraint* _switcherTrailing;   // at least max(8, trailingReserve) from the header's trailing edge
     NSLayoutConstraint* _accessoryTrailing;  // the trailing accessory, left of the corner accessory
     NSSegmentedControl* _switcher;
-    NSInteger _selected;
-    BOOL _overlayPinned;    // the overlay's view is in the page area
-    BOOL _overlayVisible;   // what applyOverlayShown last did, for the log line
     BOOL _diagnostics;
     BOOL _loggedSafeArea;
     NSTimer* _cpuTimer;
-    double _cpuStart;
-    CFTimeInterval _wallStart;
-    NSInteger _cpuSamples;
+    jl::shell::PageCpuSampler _cpuSampler;
     CGFloat _pageCornerLeading;   // the page area's top corners (P15 R1), 0 for square
     CGFloat _pageCornerTrailing;
 }
@@ -154,13 +174,19 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
                                 lazy:(BOOL)lazy
                          diagnostics:(BOOL)diagnostics {
     if ((self = [super initWithNibName:nil bundle:nil])) {
-        _elements = [elements copy] ?: @[];
         _slot = [slot copy] ?: @"page";
-        _lazy = lazy;
         _diagnostics = diagnostics;
-        _titles = JLShellPageTitles(_elements, titles);
+        _titles = JLShellPageTitles(elements ?: @[], titles);
         _pages = [NSMutableArray array];
-        _selected = -1;
+        _host = std::make_unique<PagesHost>(self);
+        _model = std::make_unique<jl::shell::PageSwitcher>(*_host, jl::shell::config(), jl::shell::shellLog(),
+                                                           jl::shell::PageSwitcher::Setup{
+                                                               .elements = jl::strs(elements),
+                                                               .titles = jl::strs(_titles),
+                                                               .slot = jl::str(_slot),
+                                                               .lazy = lazy == YES,
+                                                               .diagnostics = diagnostics == YES,
+                                                           });
     }
     return self;
 }
@@ -176,16 +202,11 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     _header = [[JLShellPagesHeaderView alloc] initWithFrame:NSMakeRect(0, 0, 480, jl::shell::kHeaderHeight)];
     _header.translatesAutoresizingMaskIntoConstraints = NO;
     _header.dragsWindow = _dragsWindow;
-    _header.leadingRoom = _leadingReserve;
-    _header.trailingRoom = _trailingReserve;
+    _header.rooms = {.leading = _leadingReserve, .trailing = _trailingReserve};
     _header.glass = _glassHeader;
-    const BOOL singleSide = [_slot isEqualToString:@"sidebar"] || [_slot isEqualToString:@"inspector"];
-    if (_titles.count == 1 && (singleSide || [_slot isEqualToString:@"drawer"])) {
-        _header.title = _titles.firstObject;
-        NSString* name = _elements.firstObject;
-        if ([name isEqualToString:@"biography"]) _header.symbol = @"person";
-        else if ([name isEqualToString:@"jl_fileinfo"]) _header.symbol = @"info.circle";
-        else if ([name isEqualToString:@"plorg"] || [name isEqualToString:@"playlist-picker"]) _header.symbol = @"music.note.list";
+    if (const auto label = jl::shell::singlePageLabel(jl::str(_slot), _model->elements(), _model->titles())) {
+        _header.title = jl::ns(label->title);
+        _header.symbol = JLShellPageSymbol(label->icon);
         _header.accessibilityLabel = _header.title;
     }
     JLShellMakeFlexible(_header);
@@ -226,7 +247,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         [pageArea.bottomAnchor constraintEqualToAnchor:bottom],
     ]];
 
-    if (_elements.count > 1) {
+    if (_titles.count > 1) {
         _switcher = [NSSegmentedControl segmentedControlWithLabels:_titles
                                                       trackingMode:NSSegmentSwitchTrackingSelectOne
                                                             target:self
@@ -246,9 +267,9 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         // Past the window buttons' room under Compact (leadingReserve), and
         // clear of a trailing notch (trailingReserve).
         _switcherLeading = [_switcher.leadingAnchor constraintGreaterThanOrEqualToAnchor:_header.leadingAnchor
-                                                                                constant:MAX(8, _leadingReserve)];
+                                                                                constant:jl::shell::switcherMargin(_leadingReserve)];
         _switcherTrailing = [_switcher.trailingAnchor constraintLessThanOrEqualToAnchor:_header.trailingAnchor
-                                                                               constant:-MAX(8, _trailingReserve)];
+                                                                               constant:-jl::shell::switcherMargin(_trailingReserve)];
         [constraints addObjectsFromArray:@[
             [_switcher.centerYAnchor constraintEqualToAnchor:_header.centerYAnchor],
             centred,
@@ -264,76 +285,55 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     [self installCornerAccessory];
     [self applyPageCorners];
 
-    if (_elements.count == 0) {
-        [pageArea showPlaceholder:@"No pages configured"];
-    } else {
-        for (NSString* element in _elements) {
-            JLShellSlotViewController* page = [[JLShellSlotViewController alloc] initWithElementName:element slot:_slot];
-            page.pinning = _elementPinning;
-            [_pages addObject:page];
-            if (!_lazy) [self loadPageAtIndex:(NSInteger)_pages.count - 1];  // instantiates the component
-        }
-        [self selectPage:[self initialSelection]];
-    }
-
-    // Last, over the pages or the placeholder: an overlay set before the view loaded.
-    if (_overlay) [self pinOverlay];
-}
-
-/// The remembered page, or the first.
-- (NSInteger)initialSelection {
-    if (!_selectionKey.length) return 0;
-    const std::string saved = jl::shell::config().loadString(_selectionKey.UTF8String, "");
-    if (saved.empty()) return 0;
-    const NSUInteger index = [_elements indexOfObject:[NSString stringWithUTF8String:saved.c_str()] ?: @""];
-    return index == NSNotFound ? 0 : (NSInteger)index;
+    if (_titles.count == 0) [pageArea showPlaceholder:@"No pages configured"];
+    _model->start();  // an overlay set before the view loaded goes over the pages or the placeholder
 }
 
 - (NSArray<NSString*>*)elements {
-    return _elements;
+    return jl::ns(_model->elements());
 }
 
 - (NSInteger)selectedIndex {
-    return _selected;
+    return _model->selected();
 }
 
 - (nullable NSString*)selectedElement {
-    return (_selected >= 0 && _selected < (NSInteger)_elements.count) ? _elements[(NSUInteger)_selected] : nil;
+    return _model->selected() < 0 ? nil : jl::ns(_model->selectedElement());
 }
 
-- (BOOL)isPageLoaded:(NSInteger)index {
-    return index >= 0 && index < (NSInteger)_pages.count && _pages[(NSUInteger)index].parentViewController == self;
+- (void)setSelectionKey:(NSString*)selectionKey {
+    _selectionKey = [selectionKey copy];
+    _model->setSelectionKey(jl::str(_selectionKey));
 }
 
-/// Adds page `index` as a child, hidden, and pins it into the page area:
-/// loading its view instantiates the element.
-- (void)loadPageAtIndex:(NSInteger)index {
-    if (index < 0 || index >= (NSInteger)_pages.count || [self isPageLoaded:index]) return;
-    JLShellSlotViewController* page = _pages[(NSUInteger)index];
-    [self addChildViewController:page];
-    page.view.hidden = YES;  // loads the view and instantiates the component
-    // Below an overlay, should a page load after it (content pages are eager,
-    // so today none does).
-    if (_overlayPinned) [_pageArea addSubview:page.view positioned:NSWindowBelow relativeTo:_overlay.view];
-    JLShellPinView(page.view, _pageArea);
+- (BOOL)isActive {
+    return _model->active();
 }
 
 - (void)setActive:(BOOL)active {
-    if (_active == active) return;
-    _active = active;
-    if (!active || !_lazy || !self.isViewLoaded || _selected < 0) return;
-    [self loadPageAtIndex:_selected];
-    _pages[(NSUInteger)_selected].view.hidden = [self overlayCovers];
+    _model->setActive(active == YES);
 }
 
 - (JLShellSlotViewController*)slotAtIndex:(NSUInteger)index {
     return index < _pages.count ? _pages[index] : nil;
 }
 
+- (void)createPage:(NSString*)element {
+    JLShellSlotViewController* page = [[JLShellSlotViewController alloc] initWithElementName:element slot:_slot];
+    page.pinning = _elementPinning;
+    [_pages addObject:page];
+}
+
+- (void)loadPageAtIndex:(NSUInteger)index belowOverlay:(BOOL)below {
+    JLShellSlotViewController* page = _pages[index];
+    [self addChildViewController:page];
+    page.view.hidden = YES;  // loads the view and instantiates the component
+    if (below) [_pageArea addSubview:page.view positioned:NSWindowBelow relativeTo:_overlay.view];
+    JLShellPinView(page.view, _pageArea);
+}
+
 - (void)tearDown {
-    for (NSInteger i = 0; i < (NSInteger)_pages.count; ++i) {
-        if ([self isPageLoaded:i]) [_pages[(NSUInteger)i] tearDown];
-    }
+    _model->tearDown();
 }
 
 - (void)setTrailingAccessory:(NSView*)accessory {
@@ -345,11 +345,8 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     if (self.isViewLoaded) [self installAccessory];
 }
 
-/// The trailing accessory's distance from the header's trailing edge: 8,
-/// and the corner accessory's reserve when there is one; at least the
-/// trailing reserve (a notch).
 - (CGFloat)accessoryInset {
-    return MAX(8 + (_cornerAccessory ? jl::shell::kCompactButtonReserve : 0), _trailingReserve);
+    return jl::shell::accessoryInset(_cornerAccessory != nil, _trailingReserve);
 }
 
 /// Puts the accessory in the header, and the header in or out.
@@ -366,7 +363,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         ]];
         if (_switcher) {
             [constraints addObject:[_switcher.trailingAnchor constraintLessThanOrEqualToAnchor:accessory.leadingAnchor
-                                                                                      constant:-8]];
+                                                                                      constant:-jl::shell::kHeaderSpacing]];
         }
         for (NSLayoutConstraint* constraint in constraints) constraint.priority = 999;
         [NSLayoutConstraint activateConstraints:constraints];
@@ -395,7 +392,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         ]];
         if (_switcher) {
             [constraints addObject:[_switcher.trailingAnchor constraintLessThanOrEqualToAnchor:corner.leadingAnchor
-                                                                                      constant:-8]];
+                                                                                      constant:-jl::shell::kHeaderSpacing]];
         }
         for (NSLayoutConstraint* constraint in constraints) constraint.priority = 999;
         [NSLayoutConstraint activateConstraints:constraints];
@@ -415,13 +412,10 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 // Only add symbols to the familiar two-page switcher when both labels fit.
 - (void)viewDidLayout {
     [super viewDidLayout];
-    if (!_switcher || _elements.count != 2 || ![_slot isEqualToString:@"page"] ||
-        ![_elements[1] isEqualToString:@"albumart_ext"] ||
-        !([_elements[0] isEqualToString:@"simplaylist"] || [_elements[0] isEqualToString:@"playlist"])) return;
-    const CGFloat room = NSWidth(_header.bounds) - MAX(8, _leadingReserve) - _header.buttonRoom;
+    if (!_switcher || !jl::shell::switcherMayHaveIcons(jl::str(_slot), _model->elements())) return;
     const CGFloat text = [_titles[0] sizeWithAttributes:@{NSFontAttributeName:_switcher.font}].width +
                          [_titles[1] sizeWithAttributes:@{NSFontAttributeName:_switcher.font}].width;
-    const BOOL icons = room >= text + 110;
+    const BOOL icons = jl::shell::switcherIconsFit(NSWidth(_header.bounds), _leadingReserve, _header.rooms.buttons, text);
     if (icons == ([_switcher imageForSegment:0] != nil)) return;
     NSImageSymbolConfiguration* config = [NSImageSymbolConfiguration configurationWithPointSize:11 weight:NSFontWeightMedium];
     for (NSInteger i = 0; i < 2; ++i) {
@@ -432,18 +426,17 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 }
 
 - (void)updateHeaderRoom {
-    const CGFloat buttons = [self accessoryInset] + (_trailingAccessory ? NSWidth(_trailingAccessory.frame) + 8 : 0);
-    if (_header.leadingRoom == _leadingReserve && _header.trailingRoom == _trailingReserve &&
-        _header.buttonRoom == buttons) return;
-    _header.leadingRoom = _leadingReserve;
-    _header.trailingRoom = _trailingReserve;
-    _header.buttonRoom = buttons;
+    const std::optional<double> accessory =
+        _trailingAccessory ? std::optional<double>(NSWidth(_trailingAccessory.frame)) : std::nullopt;
+    const jl::shell::HeaderRooms rooms{_leadingReserve, _trailingReserve, jl::shell::accessoryRoom([self accessoryInset], accessory)};
+    if (_header.rooms == rooms) return;
+    _header.rooms = rooms;
     _header.needsDisplay = YES;
 }
 
 /// A single drawer tab gets a label when a header is otherwise needed.
 - (void)syncHeader {
-    const BOOL shown = _switcher != nil || _trailingAccessory != nil || _cornerAccessory != nil || _forcesHeader;
+    const BOOL shown = jl::shell::headerShown(_titles.count, _trailingAccessory != nil, _cornerAccessory != nil, _forcesHeader == YES);
     [self updateHeaderRoom];
     _header.hidden = !shown;
     _headerHeight.constant = shown ? jl::shell::kHeaderHeight : 0;
@@ -462,13 +455,13 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 
 - (void)setLeadingReserve:(CGFloat)leadingReserve {
     _leadingReserve = MAX(0, leadingReserve);
-    _switcherLeading.constant = MAX(8, _leadingReserve);
+    _switcherLeading.constant = jl::shell::switcherMargin(_leadingReserve);
     [self updateHeaderRoom];
 }
 
 - (void)setTrailingReserve:(CGFloat)trailingReserve {
     _trailingReserve = MAX(0, trailingReserve);
-    _switcherTrailing.constant = -MAX(8, _trailingReserve);
+    _switcherTrailing.constant = -jl::shell::switcherMargin(_trailingReserve);
     [self updateHeaderRoom];
     _accessoryTrailing.constant = -[self accessoryInset];
 }
@@ -529,55 +522,30 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         [old removeFromParentViewController];
     }
     _overlay = overlay;
-    _overlayPinned = NO;
-    if (overlay) {
-        [self addChildViewController:overlay];
-        if (self.isViewLoaded) [self pinOverlay];
-    }
-    if (self.isViewLoaded) [self applyOverlayShown];
+    if (overlay) [self addChildViewController:overlay];
+    _model->setOverlay(overlay ? std::optional<std::string>(jl::str(overlay.elementName)) : std::nullopt);
 }
 
-/// Pins the overlay over every page, hidden until applyOverlayShown shows it.
 - (void)pinOverlay {
     NSView* view = _overlay.view;  // loads the slot, which instantiates its element
     view.hidden = YES;
     [_pageArea addSubview:view];   // last: above the pages and the placeholder
     JLShellPinView(view, _pageArea);
-    _overlayPinned = YES;
-    [self applyOverlayShown];
+}
+
+- (BOOL)overlayShown {
+    return _model->overlayShown();
 }
 
 - (void)setOverlayShown:(BOOL)overlayShown {
-    _overlayShown = overlayShown;
-    if (self.isViewLoaded) [self applyOverlayShown];
+    _model->setOverlayShown(overlayShown == YES);
 }
 
-/// The overlay is wanted and in the page area.
 - (BOOL)overlayCovers {
-    return _overlayShown && _overlay && _overlayPinned;
+    return _model->overlayCovers();
 }
 
-/// The overlay over the page area, or the selected page with its segment.
-- (void)applyOverlayShown {
-    const BOOL covers = [self overlayCovers];
-    if (_overlayPinned) _overlay.view.hidden = !covers;
-    if ([self isPageLoaded:_selected]) _pages[(NSUInteger)_selected].view.hidden = covers;
-    [self syncSegment];
-    if (covers != _overlayVisible) {
-        _overlayVisible = covers;
-        // Hidden, not removed (a removed overlay is moving to other pages).
-        if (covers) {
-            JLShellLog([NSString stringWithFormat:@"%@: %@ over the pages", _slot, _overlay.elementName]);
-        } else if (_overlay && _selected >= 0) {
-            JLShellLog([NSString stringWithFormat:@"%@: %@", _slot, _titles[(NSUInteger)_selected]]);
-        }
-    }
-}
-
-/// The selected page's segment; none while the overlay covers the pages.
-- (void)syncSegment {
-    if (!_switcher) return;
-    const NSInteger segment = [self overlayCovers] ? -1 : _selected;
+- (void)showSegment:(NSInteger)segment {
     _switcher.selectedSegment = segment;
     // -1 may not take on every system's control: deselect explicitly too.
     if (segment < 0) {
@@ -587,70 +555,27 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 
 #pragma mark - Switching
 
-/// A click on the switcher: the only selection that is remembered. While
-/// the overlay is shown, the owner hides it first (the playlist is one
-/// click away), then the clicked page is selected, even the one that was.
 - (void)switchPage:(NSSegmentedControl*)sender {
-    const NSInteger index = sender.selectedSegment;
-    if ([self overlayCovers] && _overlayDismissHandler) _overlayDismissHandler();
-    [self selectPage:index];
-    if (_selectionKey.length && _selected >= 0) {
-        jl::shell::config().saveString(_selectionKey.UTF8String, _elements[(NSUInteger)_selected].UTF8String);
-    }
+    _model->click(static_cast<int>(sender.selectedSegment));
 }
 
-/// As switchPage: does for a click, without remembering the page.
 - (BOOL)showPageAtIndex:(NSInteger)index {
-    if (!self.isViewLoaded || index < 0 || index >= (NSInteger)_pages.count) return NO;
-    if ([self overlayCovers] && _overlayDismissHandler) _overlayDismissHandler();
-    [self selectPage:index];
-    return YES;
-}
-
-- (void)selectPage:(NSInteger)index {
-    if (index < 0 || index >= (NSInteger)_pages.count || index == _selected) return;
-    if (_lazy && _active) [self loadPageAtIndex:index];  // its first selection while active
-    const BOOL covered = [self overlayCovers];
-    for (NSInteger i = 0; i < (NSInteger)_pages.count; ++i) {
-        if ([self isPageLoaded:i]) _pages[(NSUInteger)i].view.hidden = (i != index) || covered;
-    }
-    _selected = index;
-    [self syncSegment];
-    // Content pages, and tabs with a switcher; a side's single page needs no line.
-    if (_switcher || [_slot isEqualToString:@"page"]) {
-        JLShellLog([NSString stringWithFormat:@"%@: %@", _slot, _titles[(NSUInteger)index]]);
-    }
-    if (_diagnostics) [self startCPUSampling];
-    if (_pageSelectionHandler) _pageSelectionHandler(_elements[(NSUInteger)index]);
+    return index <= INT_MAX && index >= 0 && _model->showPage(static_cast<int>(index));
 }
 
 - (void)startCPUSampling {
     [_cpuTimer invalidate];
-    _cpuSamples = 0;
-    _cpuStart = JLShellProcessCPUSeconds();
-    _wallStart = CACurrentMediaTime();
+    _cpuSampler.start(JLShellProcessCPUSeconds(), CACurrentMediaTime());
     __weak JLShellPagesViewController* weakSelf = self;
-    _cpuTimer = [NSTimer scheduledTimerWithTimeInterval:kCPUWindow repeats:YES block:^(NSTimer* timer) {
+    _cpuTimer = [NSTimer scheduledTimerWithTimeInterval:jl::shell::PageCpuSampler::kWindow repeats:YES block:^(NSTimer* timer) {
         [weakSelf sampleCPU];
     }];
 }
 
 - (void)sampleCPU {
-    const double cpu = JLShellProcessCPUSeconds();
-    const CFTimeInterval now = CACurrentMediaTime();
-    const double elapsed = now - _wallStart;
-    const double percent = elapsed > 0 ? 100.0 * (cpu - _cpuStart) / elapsed : 0;
-    _cpuStart = cpu;
-    _wallStart = now;
-    bool playing = false;
-    try {
-        playing = playback_control::get()->is_playing();
-    } catch (...) {
-    }
-    JLShellLog([NSString stringWithFormat:@"cpu on page %@: %.1f%% of one core over %.1f s (%@)",
-                _titles[(NSUInteger)_selected], percent, elapsed,
-                playing ? @"playing" : @"stopped"]);
-    if (++_cpuSamples >= kCPUWindows) {
+    jl::shell::shellLog().line(_cpuSampler.sample(JLShellProcessCPUSeconds(), CACurrentMediaTime(), _model->selectedTitle(),
+                                                  jl::shell::playing().value_or(false)));
+    if (_cpuSampler.finished()) {
         [_cpuTimer invalidate];
         _cpuTimer = nil;
     }

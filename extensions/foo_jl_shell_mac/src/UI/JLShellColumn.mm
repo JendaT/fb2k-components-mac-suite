@@ -10,16 +10,14 @@
 #import "JLShellPanel.h"
 #import "JLShellSlot.h"
 
-#include "shell/ShellPages.h"
+#include "Bridge.h"
+#include "shell/ColumnContents.h"
 #include "shell/fb2k/ShellContext.h"
 
-#include <string>
-#include <vector>
+#include <memory>
 
 @implementation JLShellColumnViewController {
-    NSArray<NSString*>* _paneElements;
-    NSArray<NSString*>* _paneKeep;
-    NSString* _overlayName;                // "" for none
+    std::unique_ptr<jl::shell::ColumnContents> _contents;
     JLShellSlotViewController* _overlay;   // created with the first overlay name, kept until the column goes
     JLShellPanelViewController* _contentPanel;
     JLShellPaneViewController* _pane;
@@ -31,14 +29,13 @@
                      overlay:(NSString*)overlay {
     if ((self = [super initWithOpenKey:jl::shell::keys::kPaneOpen heightKey:jl::shell::keys::kPaneHeight logName:@"pane"])) {
         _look = look;
-        _paneElements = [paneElements copy] ?: @[];
-        _paneKeep = [keep copy] ?: @[];
-        _overlayName = @"";
-        [self takeOverlayName:overlay];
-        self.toggle.accessibilityLabel = @"Visualisations";
+        _contents = std::make_unique<jl::shell::ColumnContents>(jl::shell::config(), jl::strs(paneElements), jl::strs(keep),
+                                                                jl::str(overlay));
+        [self takeOverlay];
+        self.toggle.accessibilityLabel = jl::ns(jl::shell::ColumnContents::kToggleName);
         self.toggle.offersPaneMenu = YES;
-        self.showTip = @"Show Visualisations (right-click for modes)";
-        self.hideTip = @"Hide Visualisations (right-click for modes)";
+        self.showTip = jl::ns(jl::shell::ColumnContents::kShowTip);
+        self.hideTip = jl::ns(jl::shell::ColumnContents::kHideTip);
     }
     return self;
 }
@@ -46,7 +43,7 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     if (_pages) [_contentPanel showChild:_pages];
-    if (_paneElements.count) [self addPane];
+    if (!_contents->elements().empty()) [self addPane];
 }
 
 #pragma mark - JLShellFoldViewController
@@ -58,7 +55,7 @@
 
 /// The overlay shows with the pane, at once; the pane keeps its animation.
 - (void)foldWillOpen {
-    _pages.overlayShown = _overlayName.length > 0;
+    _pages.overlayShown = _contents->overlayShown(true);
 }
 
 - (void)foldDidChange {
@@ -66,7 +63,7 @@
 }
 
 - (NSString*)foldLogDetail {
-    return [_paneElements componentsJoinedByString:@", "];
+    return [jl::ns(_contents->elements()) componentsJoinedByString:@", "];
 }
 
 /// The first-build check: a folded pane must keep its visualisers in the
@@ -119,62 +116,33 @@
 
 #pragma mark - Fold per page (S2)
 
-/// Each page keeps its own fold: only in a layout with a Browser page, and
-/// not while the pane mode covers the pages (core/shell/ShellPages.h).
-- (BOOL)foldFollowsPage {
-    if (!self.hasPane || !_pages) return NO;
-    std::vector<std::string> elements;
-    for (NSString* element in _pages.elements) elements.emplace_back(element.UTF8String ?: "");
-    return jl::shell::foldFollowsPage(jl::shell::browserPageIndex(elements) >= 0, _overlayName.length > 0);
+- (std::vector<std::string>)pageElements {
+    return jl::strs(_pages.elements);
 }
 
-/// The page selected: the pane opens or folds as that page wants, its own
-/// fold or pane_open (the Browser page: folded), without writing either.
+/// The page selected: the pane opens or folds as that page wants, without
+/// writing its fold.
 - (void)followPage:(NSString*)element {
-    if (![self foldFollowsPage]) return;
-    const bool shared = jl::shell::config().loadInt(jl::shell::keys::kPaneOpen, 0) != 0;
-    const jl::shell::PageFolds folds =
-        jl::shell::parsePageFolds(jl::shell::config().loadString(jl::shell::keys::kPaneOpenPages, ""));
-    const BOOL wanted = jl::shell::pageWantsPaneOpen(folds, element.UTF8String ?: "", shared);
-    [self setOpen:wanted reason:[NSString stringWithFormat:@"page %@", element]];
-}
-
-/// After a toggle: the selected page's own fold is the new state, and every
-/// other page of the layout without one gets the one it showed before
-/// (`shared`: pane_open before the toggle, which the toggle itself has
-/// written since), so the toggle moves no other page.
-- (void)rememberPageFoldWithShared:(bool)shared {
-    if (![self foldFollowsPage]) return;
-    NSString* element = _pages.selectedElement;
-    if (!element.length) return;
-    std::vector<std::string> pages;
-    for (NSString* page in _pages.elements) pages.emplace_back(page.UTF8String ?: "");
-    const jl::shell::PageFolds folds =
-        jl::shell::parsePageFolds(jl::shell::config().loadString(jl::shell::keys::kPaneOpenPages, ""));
-    const jl::shell::PageFolds after = jl::shell::foldsAfterToggle(folds, pages, element.UTF8String ?: "", self.open, shared);
-    jl::shell::config().saveString(jl::shell::keys::kPaneOpenPages, jl::shell::pageFoldsToStored(after).c_str());
+    if (const auto wanted = _contents->foldForPage([self pageElements], jl::str(element))) {
+        [self setOpen:*wanted reason:[NSString stringWithFormat:@"page %@", element]];
+    }
 }
 
 #pragma mark - Pane
 
 - (BOOL)hasPane {
-    return _paneElements.count > 0 || _overlayName.length > 0;
+    return _contents->hasPane();
 }
 
 - (void)setPaneElements:(NSArray<NSString*>*)paneElements keep:(NSArray<NSString*>*)keep overlay:(NSString*)overlay {
-    NSArray<NSString*>* elements = [paneElements copy] ?: @[];
-    NSArray<NSString*>* kept = [keep copy] ?: @[];
-    const BOOL paneChanged = ![elements isEqualToArray:_paneElements] || ![kept isEqualToArray:_paneKeep];
-    const BOOL overlayChanged = ![(overlay ?: @"") isEqualToString:_overlayName];
-    if (!paneChanged && !overlayChanged) return;
-    _paneElements = elements;
-    _paneKeep = kept;
-    if (overlayChanged) [self takeOverlayName:overlay];
-    if (paneChanged && self.isViewLoaded) {
-        if (elements.count == 0) {
+    const auto change = _contents->set(jl::strs(paneElements), jl::strs(keep), jl::str(overlay));
+    if (!change.any()) return;
+    if (change.overlay) [self takeOverlay];
+    if (change.pane && self.isViewLoaded) {
+        if (_contents->elements().empty()) {
             [self removePane];
         } else if (_pane) {
-            [_pane setElements:elements keep:kept];
+            [_pane setElements:paneElements keep:keep];
         } else {
             [self addPane];
         }
@@ -184,29 +152,28 @@
     [self syncToggle];
 }
 
-/// Records the overlay element. The first name creates the overlay slot;
-/// leaving the mode keeps it, hidden, so coming back is instant (with a
-/// Spectrogram that keeps its stream while hidden, see the header).
-- (void)takeOverlayName:(NSString*)overlay {
-    _overlayName = [overlay copy] ?: @"";
-    if (!_overlayName.length || [_overlay.elementName isEqualToString:_overlayName]) return;
-    if (_overlay) {
-        // Another element (no mode asks for one today): the old one goes,
-        // its element leaving the window first while still a child.
-        [_overlay tearDown];
+/// The slot for the overlay's element, created or replaced as needed.
+- (void)takeOverlay {
+    using Slot = jl::shell::ColumnContents::OverlaySlot;
+    const auto current = _overlay ? std::optional<std::string>(jl::str(_overlay.elementName)) : std::nullopt;
+    const Slot slot = _contents->overlaySlot(current);
+    if (slot == Slot::Keep) return;
+    if (slot == Slot::Replace) {
+        [_overlay tearDown];  // its element leaves the window first, while still a child
         _pages.overlay = nil;
     }
-    _overlay = [[JLShellSlotViewController alloc] initWithElementName:_overlayName slot:@"page"];
+    _overlay = [[JLShellSlotViewController alloc] initWithElementName:jl::ns(_contents->overlay()) slot:@"page"];
     _pages.overlay = _overlay;  // pinned now, or when the pages load
 }
 
-/// The overlay covers the pages exactly while the pane is open in its mode.
 - (void)syncOverlay {
-    _pages.overlayShown = self.open && _overlayName.length > 0;
+    _pages.overlayShown = _contents->overlayShown(self.open);
 }
 
 - (void)addPane {
-    _pane = [[JLShellPaneViewController alloc] initWithElements:_paneElements keep:_paneKeep look:_look];
+    _pane = [[JLShellPaneViewController alloc] initWithElements:jl::ns(_contents->elements())
+                                                              keep:jl::ns(_contents->keep())
+                                                              look:_look];
     [self setBottomController:_pane];
 }
 
@@ -236,9 +203,9 @@
         [self syncToggle];
         return;
     }
-    const bool shared = jl::shell::config().loadInt(jl::shell::keys::kPaneOpen, 0) != 0;  // before the toggle writes it
+    const bool shared = _contents->sharedOpen();  // before the toggle writes it
     [super toggleFold:sender];
-    [self rememberPageFoldWithShared:shared];
+    _contents->rememberFold([self pageElements], jl::str(_pages.selectedElement), self.open, shared);
 }
 
 @end

@@ -9,9 +9,10 @@
 #import "JLShellPanel.h"
 #import "JLShellSlot.h"
 
+#include "Bridge.h"
+#include "shell/ColumnContents.h"
 #include "shell/ShellGeometry.h"
 
-#include <string>
 #include <vector>
 
 #pragma mark - View
@@ -122,46 +123,31 @@
     return panel.slotController.hostedController.view ?: panel.view;
 }
 
-/// Keeps the panels of elements that stay (their visualisers keep running
-/// state and streams), unparks those that come back, adds what is new,
-/// parks what leaves but is kept, and removes the rest.
+/// Does what jl::shell::planPane says.
 - (void)rebuildPanels {
-    NSMutableDictionary<NSString*, JLShellPanelViewController*>* existing = [NSMutableDictionary dictionary];
-    for (JLShellPanelViewController* panel in [_panels arrayByAddingObjectsFromArray:_parked]) {
-        NSString* element = panel.slotController.elementName;
-        if (element && !existing[element] && ([_elements containsObject:element] || [_keep containsObject:element])) {
-            existing[element] = panel;
-        } else {
-            [self removePanel:panel];
-        }
-    }
+    NSArray<JLShellPanelViewController*>* existing = [_panels arrayByAddingObjectsFromArray:_parked];
+    std::vector<std::string> names;
+    for (JLShellPanelViewController* panel in existing) names.push_back(jl::str(panel.slotController.elementName));
+    const jl::shell::PanePlan plan = jl::shell::planPane(names, jl::strs(_elements), jl::strs(_keep));
+
+    for (const std::size_t index : plan.remove) [self removePanel:existing[index]];
 
     NSMutableArray<JLShellPanelViewController*>* panels = [NSMutableArray array];
     NSMutableArray<NSView*>* views = [NSMutableArray array];
     std::vector<jl::shell::PaneKind> kinds;
-    for (NSString* element in _elements) {
-        JLShellPanelViewController* panel = existing[element];
-        if (panel) {
-            [existing removeObjectForKey:element];
-            panel.view.hidden = NO;  // back from parking: its visualiser resumes
-        } else {
-            panel = [self addPanelForElement:element];
-        }
+    for (const jl::shell::PanePlan::Panel& planned : plan.panels) {
+        JLShellPanelViewController* panel = planned.existing ? existing[*planned.existing]
+                                                             : [self addPanelForElement:jl::ns(planned.element)];
+        if (planned.existing) panel.view.hidden = NO;  // back from parking: its visualiser resumes
         [panels addObject:panel];
         [views addObject:panel.view];
-        kinds.push_back(jl::shell::paneKindOf(std::string(element.UTF8String ?: "")));
+        kinds.push_back(planned.kind);
     }
 
-    // What is left is in _keep and out of the pane: hidden, in the window,
-    // out of the frame layout, so its visualiser pauses and keeps its stream
-    // (a recent enough version; an older one drops it at each hide).
     NSMutableArray<JLShellPanelViewController*>* parked = [NSMutableArray array];
-    for (NSString* element in _keep) {
-        JLShellPanelViewController* panel = existing[element];
-        if (!panel) continue;
-        [existing removeObjectForKey:element];
-        panel.view.hidden = YES;
-        [parked addObject:panel];
+    for (const std::size_t index : plan.park) {
+        existing[index].view.hidden = YES;
+        [parked addObject:existing[index]];
     }
     _panels = panels;
     _parked = parked;
