@@ -119,10 +119,43 @@ void testDot() {
     CHECK(exact, "every length from 0 to 69");
 }
 
+// The order of adding is fixed, so the last bits are too: sixteen running sums,
+// their halves added until one is left, then the rest of the values
+void testDotOrder() {
+    g_context = "dot order";
+    uint32_t state = 77;
+    auto next = [&] {
+        state = state * 1664525u + 1013904223u;
+        return static_cast<float>(static_cast<double>(state >> 8) / 8388608.0 - 1.0);
+    };
+    std::vector<float> a(403), b(403);
+    for (float &v : a) v = next();
+    for (float &v : b) v = next();
+    int different = 0;
+    for (size_t from = 0; from < 4; from++) {   // starts off a 16-byte border as well
+        for (size_t n = 0; n < 400; n++) {
+            const float *x = a.data() + from, *y = b.data() + 3 - from;
+            float sums[16] = {};
+            size_t i = 0;
+            for (; i + 16 <= n; i += 16) {
+                for (size_t k = 0; k < 16; k++) sums[k] += x[i + k] * y[i + k];
+            }
+            for (size_t width = 8; width > 0; width /= 2) {
+                for (size_t k = 0; k < width; k++) sums[k] += sums[k + width];
+            }
+            float sum = sums[0];
+            for (; i < n; i++) sum += x[i] * y[i];
+            if (dot(x, y, n) != sum) different++;
+        }
+    }
+    CHECK_EQ(different, 0, "the same bits at every length from 0 to 399");
+}
+
 } // namespace
 
 int main() {
     testDot();
+    testDotOrder();
     testResponse();
     testAlignmentAndStreaming();
     testDecimation();
