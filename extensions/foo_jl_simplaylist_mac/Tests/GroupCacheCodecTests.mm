@@ -329,13 +329,27 @@ int main() {
 
         {
             g_context = "a header with anything in it";
-            GroupLayout layout = makeGroupLayout(
-                4, 4, {0, 1, 2, 3}, {"", std::string("\0x", 2), "\U0001F3B5 \\ \t", "\xEF\xBB\xBFz"}, {}, {});
-            layout.groupDurations = {0, 0, 0, 0};
+            GroupLayout layout =
+                makeGroupLayout(3, 3, {0, 1, 2}, {"", std::string("\0x", 2), "\U0001F3B5 \\ \t"}, {}, {});
+            layout.groupDurations = {0, 0, 0};
             layout.specKey = "x";
             GroupLayoutPtr back = decodeGroupCache(encodeGroupCache(layout));
             CHECK(back != nullptr, "decodes");
             if (back) CHECK(back->groupHeaders == layout.groupHeaders, "unchanged");
+        }
+
+        {
+            // The file has the mark, but NSJSONSerialization leaves it out of a string it reads.
+            g_context = "a header with a byte order mark in front";
+            GroupLayout layout = makeGroupLayout(1, 1, {0}, {"\xEF\xBB\xBFz"}, {}, {});
+            layout.groupDurations = {0};
+            layout.specKey = "x";
+            NSData *file = encodeGroupCache(layout);
+            const std::string written((const char *)file.bytes, file.length);
+            CHECK(written.find("\"gh\":[\"\xEF\xBB\xBFz\"]") != std::string::npos, "written with it");
+            GroupLayoutPtr back = decodeGroupCache(file);
+            CHECK(back != nullptr, "decodes");
+            if (back) CHECK(back->groupHeaders == SharedList<std::string>({"z"}), "read without it");
         }
 
         {
