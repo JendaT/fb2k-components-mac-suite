@@ -378,6 +378,31 @@ TEST(theCover) {
     CHECK_EQ(s.take(), "items;volume;items;cover;");
 }
 
+TEST(theCoverChangesWhileHidden) {
+    ModelSetup s;
+    const SharedBytes one = std::make_shared<const Bytes>(Bytes{1}), two = std::make_shared<const Bytes>(Bytes{2});
+    const auto panel = s.panel(kBar);
+    CHECK(static_cast<bool>(s.store.choose(panel->key(), "builtin.artwork")));
+    for (const SharedBytes& next : {two, SharedBytes()}) {     // the second track has another one, or none
+        plays(s, "A");
+        s.player->coverNow = one;
+        panel->shown();
+        CHECK(panel->cover() == one);
+        panel->hidden();
+        s.take();
+        plays(s, "B");
+        s.player->coverNow = next;
+        s.updates.trackStarted();
+        s.updates.coverChanged();
+        s.executor->runMain();
+        CHECK_EQ(s.take(), "");
+        panel->shown();
+        CHECK(panel->cover() == next);
+        CHECK_EQ(s.take(), "items;volume;items;cover;");
+        panel->hidden();
+    }
+}
+
 TEST(theWheel) {
     ModelSetup s;
     const auto panel = s.panel(kBar);

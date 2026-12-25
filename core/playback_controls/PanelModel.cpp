@@ -76,7 +76,7 @@ void PanelModel::takeArrangement() {
 void PanelModel::refresh() {
     readSelectors();
     playbackChanged();
-    trackChanged();
+    showTrack(true);                                           // nobody told a hidden panel of another cover
 }
 
 void PanelModel::shown() {
@@ -169,10 +169,12 @@ void PanelModel::playbackChanged() {
     if (display("update playback state", [&] { display_.showItems(); })) volumeChanged();
 }
 
-void PanelModel::trackChanged() {
+void PanelModel::trackChanged() { showTrack(false); }
+
+void PanelModel::showTrack(bool coverAgain) {
     if (!readTrack()) return;
     display("update track info", [&] { display_.showItems(); });
-    if (readCover(false)) display("show the cover", [&] { display_.showCover(); });
+    if (readCover(coverAgain)) display("show the cover", [&] { display_.showCover(); });
 }
 
 void PanelModel::coverChanged() {

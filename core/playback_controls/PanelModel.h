@@ -92,6 +92,7 @@ private:
     void takeArrangement();                                    // after a change of arrangement_
     bool readState();                                          // both false if the player failed
     bool readTrack();
+    void showTrack(bool coverAgain);
     bool readCover(bool again);                                // true if it is another one
     void readSelectors();
     void readCommands();
