@@ -1,6 +1,6 @@
 // Event Display: hits are collisions in a bubble chamber, every track is a closed-form logarithmic spiral.
 struct Cell { float x, strength, reach, bal, loud, rank, frame, valid; };
-struct Trk { float x0, y0, kap, th0, L, n, band, z, amp, hash, B, kind; };   // kind 0 hit, 1 section pair, 2 neutral line
+struct Trk { float x0, y0, kap, th0, L, n, band, z, amp, hash, rest, kind; };   // rest: kap without the field; kind 0 hit, 1 section pair, 2 neutral line
 // state: 0 envelope gain, 1 play ease, 2 event count, 8.. events (frame, strength, loud, balance) x 12
 constant float LOSS = 0.85;          // share of the momentum lost along a track
 constant int BANDS = 7;
@@ -51,7 +51,7 @@ kernel void condense(constant U& u [[buffer(0)]], device float4* body [[buffer(8
     }
     s /= ws; float3 v = s.xyz * 2.1 * st[0]; v *= v; body[i] = float4(pow(sqrt(v / sqrt(1 + v * v)), 1.3), s.w);
 }
-kernel void follow(constant U& u [[buffer(0)]], const device float4* ff [[buffer(4)]], const device float* bins [[buffer(8)]], device float* st [[buffer(9)]],
+kernel void follow(constant U& u [[buffer(0)]], const device float4* ff [[buffer(4)]], const device float* bins [[buffer(8)]], device float* st [[buffer(9)]], device uint* showers [[buffer(10)]],
                    texture2d<float> track [[texture(0)]], uint i [[thread_position_in_grid]]) {
     float s = 0; for (int k = 0; k < 64; ++k) s += pow(bins[k], 3.0);
     st[0] = 1.0 / max(pow(s / 64, 1 / 3.0), 0.02);
@@ -65,7 +65,7 @@ kernel void follow(constant U& u [[buffer(0)]], const device float4* ff [[buffer
         st[8 + n * 4] = f; st[9 + n * 4] = o; st[10 + n * 4] = env(track, x, 6 / u.w, st[0]); st[11 + n * 4] = (l - r) / (l + r + 1e-4);
         ++n;
     }
-    st[2] = n;
+    st[2] = n; showers[0] = 128; showers[1] = n * 16;
 }
 kernel void findHits(constant U& u [[buffer(0)]], const device float4* ff [[buffer(4)]], device Cell* cells [[buffer(8)]], const device float* st [[buffer(9)]],
                      texture2d<float> track [[texture(0)]], uint i [[thread_position_in_grid]]) {
@@ -83,7 +83,8 @@ kernel void findHits(constant U& u [[buffer(0)]], const device float4* ff [[buff
     }
     cells[i] = c;
 }
-kernel void shapeTracks(constant U& u [[buffer(0)]], const device uchar* fs [[buffer(3)]], const device float4* ff [[buffer(4)]], constant float4* segs [[buffer(5)]],
+// The tracks as they lie without the field: once per change
+kernel void shapeTracks(constant U& u [[buffer(0)]], const device uchar* fs [[buffer(3)]], constant float4* segs [[buffer(5)]],
                         const device Cell* cells [[buffer(8)]], const device float* st [[buffer(9)]], device Trk* out [[buffer(10)]],
                         texture2d<float> track [[texture(0)]], uint i [[thread_position_in_grid]]) {
     Trk t = {}; float H = u.h * 0.5, reach = 0;
@@ -123,14 +124,25 @@ kernel void shapeTracks(constant U& u [[buffer(0)]], const device uchar* fs [[bu
         float k0 = t.kap * u.p0, ym = 1e-3, xm = 1e-3;
         for (int s = 1; s <= 24; ++s) { float2 p = spiral(1, t.th0, k0, s / 24.0); ym = max(ym, abs(p.y)); xm = max(xm, abs(p.x)); }
         t.L = min(reach / ym, max(reach, 14 * u.scale) * (t.kind > 0 ? 1.7 : 2.3) / xm);
-        // the field: a follower of the bass, arriving from the cursor at 1400 pt/s
-        float te = u.t - abs(t.x0 - u.pos * u.w) / (1400 * u.scale), acc = 0, ws = 0;
-        for (int s = 0; s < 24; ++s) { float w = exp(-s * 0.13) * (1 - exp(-(s + 1) * 0.5)); acc += w * feat(ff, u, te - s / 60.0, 0); ws += w; }
-        t.B = 1 + u.p1 * (acc / ws) * st[1]; t.kap = k0 * t.B;
+        t.rest = k0;
         float sp = mix(4.6, 2.9, t.band) * u.scale / 2 * (t.kind > 0 ? 1.0 : mix(1.35, 0.9, t.amp));
         t.n = clamp(t.L / max(sp, 1.0), 5.0, 128.0);
     }
     out[i] = t;
+}
+
+// The tracks that can be drawn, in their order, and the longest one's bubbles
+kernel void listTracks(const device Trk* trk [[buffer(8)]], device ushort* live [[buffer(9)]], device uint* count [[buffer(10)]]) {
+    uint n = 0; float most = 0;
+    for (uint i = 0; i < 512u * BANDS + 128u; ++i) if (trk[i].n > 0) { live[n++] = ushort(i); most = max(most, trk[i].n); }
+    count[0] = uint(ceil(most)); count[1] = n;
+}
+// The field: a follower of the bass, arriving from the cursor at 1400 pt/s
+kernel void bendTracks(constant U& u [[buffer(0)]], const device float4* ff [[buffer(4)]], const device float* st [[buffer(8)]], device Trk* trk [[buffer(9)]], uint i [[thread_position_in_grid]]) {
+    if (!(trk[i].n > 0)) return;
+    float te = u.t - abs(trk[i].x0 - u.pos * u.w) / (1400 * u.scale), acc = 0, ws = 0;
+    for (int s = 0; s < 24; ++s) { float w = exp(-s * 0.13) * (1 - exp(-(s + 1) * 0.5)); acc += w * feat(ff, u, te - s / 60.0, 0); ws += w; }
+    trk[i].kap = trk[i].rest * (1 + u.p1 * (acc / ws) * st[1]);
 }
 
 struct Bub { float4 position [[position]]; float size [[point_size]]; float span [[flat]]; float3 col [[flat]]; float soft [[flat]]; };
@@ -176,8 +188,8 @@ vertex Bub beamV(constant U& u [[buffer(0)]], const device float4* ff [[buffer(4
     return bub(u, float2(x, u.h * 0.5 + y), (core ? 1.5 : 0.8 + 0.5 * h.z) * u.scale * u.p5 * dv.y, c * a * light * (1 + dv.z * 1.5), 0);
 }
 vertex Bub trackV(constant U& u [[buffer(0)]], const device float4* ff [[buffer(4)]], const device Trk* trk [[buffer(8)]], const device float* st [[buffer(9)]],
-                  uint i [[vertex_id]], uint j [[instance_id]]) {
-    Trk t = trk[j]; if (i >= t.n) return cull();
+                  const device ushort* live [[buffer(10)]], uint i [[vertex_id]], uint j [[instance_id]]) {
+    Trk t = trk[live[j]]; if (i >= t.n) return cull();
     float s = (i + 0.5) / t.n; if (s > 1) return cull();
     float f = 1 - pow(1 - s, 1.3);                                             // slower particles boil denser
     float2 p = spiral(t.L, t.th0, t.kap, f); p.x += t.x0; p.y += u.h * 0.5 + t.y0;

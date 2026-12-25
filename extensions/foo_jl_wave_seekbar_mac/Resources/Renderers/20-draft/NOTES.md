@@ -43,13 +43,13 @@ A function of x, pos, seekFrom and sinceSeek only.
 - Setup, only when track, size or a shape parameter changes: `profile` (4096x1), `layers` (blurred spectrogram),
   `fracture` (one thread walks along the track and places up to 1022 crack lines).
 - Neighbouring blocks share their crack curves, so at rest they tile the sheet without a seam. The swap between sheet
-  and blocks is therefore invisible. A block is one instanced quad; its fragment shader tests the crack lines and the
+  and blocks is therefore invisible. A block is one instanced quad, and `fracture` leaves their number (`counts`); its fragment shader tests the crack lines and the
   sheet profile in rest space, so any rotation is allowed. This replaces the per-pixel search over 81 Voronoi seeds.
 - Blocks and sheet go to an `ice` layer (milkiness, edge light, spark, coverage), with mipmaps.
 - `sunlight`, half resolution: 22 steps from each pixel towards the sun through the coverage of that layer. The shafts
   are the shadows of the actual blocks in that frame, and the same value lights the ice.
 - `grain`: the blocks drawn a second time with only the crystal colour. The sheet computes the same function of rest space in
-  `compose`. The light march averages this texture along each ray, which stains the shafts.
+  `compose`. The light march averages this texture along each ray, which stains the shafts; under the unbroken sheet it is empty and not read.
 - Blocks are up to 1.4 times larger, relative to the strip height, on low strips.
 - GPU at 4000x260: median about 1.4 ms.
 

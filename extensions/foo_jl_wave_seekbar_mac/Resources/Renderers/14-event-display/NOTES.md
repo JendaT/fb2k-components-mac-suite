@@ -15,7 +15,7 @@
 
 **Seek.** Bubbles are recompressed to a third for 0.1 s, which leaves the bare vapour body, then a flash front runs out from the new position at 3.2 strip widths a second and regrows them. Done in about 0.6 s.
 
-**Technique.** Each track is a logarithmic spiral in closed form (radius falls linearly with arc length), so any bubble is placed directly: no simulation, no integration, state is only the pause ease. Collisions and track shapes are recomputed each frame by small compute passes. Bubbles are point sprites, added up as scattered light (dark) or absorption (light, Beer-Lambert), with mip levels as halo. Some tracks are out of focus.
+**Technique.** Each track is a logarithmic spiral in closed form (radius falls linearly with arc length), so any bubble is placed directly: no simulation, no integration, state is only the pause ease. Collisions and track shapes are worked out once per change (`findHits`, `shapeTracks`), and `listTracks` lists the tracks that exist, so only those are drawn (`counts`); each frame `bendTracks` puts the field's present strength on them. Bubbles are point sprites, added up as scattered light (dark) or absorption (light, Beer-Lambert), with mip levels as halo. Some tracks are out of focus.
 
 The vapour body is averaged once per frame over all track columns under a 5 pt bell (`condense`), so it does not comb or shimmer at any width.
 

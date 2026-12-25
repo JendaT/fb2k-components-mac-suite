@@ -82,7 +82,7 @@ kernel void profile(constant U& u [[buffer(0)]], const device State& s [[buffer(
 }
 // Walk along the track once and decide where the sheet will break: short blocks where it is percussive, long slabs where it is sustained
 kernel void fracture(constant U& u [[buffer(0)]], device State& s [[buffer(8)]], device Col* cols [[buffer(9)]], device float* cidx [[buffer(10)]],
-                     texture2d<float> track [[texture(0)]], texture2d<float> prof [[texture(8)]]) {
+                     device uint* count [[buffer(11)]], texture2d<float> track [[texture(0)]], texture2d<float> prof [[texture(8)]]) {
     if (!isDirty(s)) return;
     float W = ptW(u), k = unit(u), x = -3, big = u.p0 * mix(1.4, 1.0, smoothstep(0.5, 0.9, k)); int n = 0, w0 = 0;   // low strips get relatively larger blocks
     while (x < W + 60 && n < 1022) {
@@ -99,7 +99,7 @@ kernel void fracture(constant U& u [[buffer(0)]], device State& s [[buffer(8)]],
     }
     for (; w0 < 4096; ++w0) cidx[w0] = max(0, n - 1);
     cols[n].a = float4(x, 0, 1, 0); cols[n].b = float4(1, 0, 0, 0);
-    s.a.z = n;
+    s.a.z = n; count[0] = 4; count[1] = n * 5;
 }
 kernel void layers(constant U& u [[buffer(0)]], const device State& s [[buffer(8)]], texture2d<float> spec [[texture(1)]],
                    texture2d<float, access::write> o [[texture(8)]], uint2 id [[thread_position_in_grid]]) {
@@ -237,7 +237,6 @@ vertex BV blockV(constant U& u [[buffer(0)]], const device State& s [[buffer(8)]
                  uint vi [[vertex_id]], uint ii [[instance_id]]) {
     BV o; o.position = float4(-3, -3, 0, 1); o.q = 0; o.rot = float2(1, 0); o.rel = 0; o.id = int(ii);
     int row = int(ii) % 5, c = int(ii) / 5; float W = ptW(u), k = unit(u);
-    if (c >= int(s.a.z)) return o;
     const device Col& A = cols[c]; const device Col& B = cols[c + 1];
     if (row >= int(A.a.z) || A.a.x - 9 * k > sheetEdge(u)) return o;
     float P = u.pos * W, w = B.a.x - A.a.x, mid = 0.5 * (A.a.x + B.a.x), rh = A.b.x;
@@ -309,8 +308,9 @@ fragment float4 sunlight(VOut in [[stage_in]], constant U& u [[buffer(0)]], cons
     float2 res = float2(u.w, u.h) / u.scale, p = in.uv * res; float k = unit(u), wy = waterY(u), P = u.pos * res.x, top = wy - 0.16 * res.y;
     if (p.y < top) return float4(1);
     float sl = slantAt(u, p.x - P); const int N = 22; float dy = (p.y - top) / N, ds = dy * sqrt(1 + sl * sl), od = 0; float4 stain = float4(0.33, 0.33, 0.33, 1) * 0.25;
+    const bool stained = p.x - max(sl, 0.0) * (p.y - top) < sheetEdge(u) + 40 * k;     // no crystals under the unbroken sheet, only near the cut
     for (int i = 0; i < N; ++i) { float yy = (i + 0.6) * dy, w = smoothstep(0.0, 5 * k, yy); float2 at = (p - float2(sl, 1) * yy) / res;
-        od += ice.sample(smpMip, at, level(1.2)).a * w; stain += grain.sample(smp, at) * w; }     // light keeps the colour of the crystals it came through
+        od += ice.sample(smpMip, at, level(1.2)).a * w; if (stained) stain += grain.sample(smp, at) * w; }     // light keeps the colour of the crystals it came through
     od *= ds / k; const float day = daylight(u, p.x); od += 46 * (1 - day) * smoothstep(-2.0, 8.0, abs(p.x - P)) * smoothstep(0.0, 9 * k, p.y - wy + 4 * k);   // snow on the unbroken sheet keeps light out
     float xs = p.x - sl * (p.y - wy);                                               // where this ray crossed the surface
     float ca = 2.6 * (noise(float2(xs * 0.16 / k, u.time * 0.55)) + 0.7 * noise(float2(xs * 0.41 / k + 40, u.time * 0.9)) - 0.85);

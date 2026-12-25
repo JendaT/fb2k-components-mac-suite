@@ -20,16 +20,17 @@
   "buffers": [
     {"name": "state", "count": 1, "stride": 144},
     {"name": "cols", "count": 1024, "stride": 32},
-    {"name": "cidx", "count": 4096, "stride": 4}
+    {"name": "cidx", "count": 4096, "stride": 4},
+    {"name": "blockCount", "count": 2, "stride": 4}
   ],
   "passes": [
     {"type": "compute", "fn": "prepare", "threads": "buffer:state", "buf": ["state"]},
     {"type": "compute", "fn": "profile", "threads": "tex:prof", "tex": ["prof"], "buf": ["state"], "settles": 2},
-    {"type": "compute", "fn": "fracture", "threads": [1, 1], "tex": ["prof"], "buf": ["state", "cols", "cidx"], "settles": 2},
+    {"type": "compute", "fn": "fracture", "threads": [1, 1], "tex": ["prof"], "buf": ["state", "cols", "cidx", "blockCount"], "settles": 2},
     {"type": "compute", "fn": "layers", "threads": "tex:strata", "tex": ["strata"], "buf": ["state"], "settles": 2},
     {"type": "fragment", "fn": "sheet", "target": "ice", "tex": ["prof", "strata"], "buf": ["state", "cols", "cidx"]},
-    {"type": "draw", "vs": "blockV", "fs": "blockF", "prim": "triangleStrip", "count": 4, "instances": 5120, "target": "ice", "blend": "premul", "tex": ["prof", "strata"], "buf": ["state", "cols"]},
-    {"type": "draw", "vs": "blockV", "fs": "crystalF", "prim": "triangleStrip", "count": 4, "instances": 5120, "target": "grain", "clear": true, "blend": "premul", "tex": ["prof"], "buf": ["state", "cols"]},
+    {"type": "draw", "vs": "blockV", "fs": "blockF", "prim": "triangleStrip", "count": 4, "instances": 5120, "counts": "blockCount", "target": "ice", "blend": "premul", "tex": ["prof", "strata"], "buf": ["state", "cols"]},
+    {"type": "draw", "vs": "blockV", "fs": "crystalF", "prim": "triangleStrip", "count": 4, "instances": 5120, "counts": "blockCount", "target": "grain", "clear": true, "blend": "premul", "tex": ["prof"], "buf": ["state", "cols"]},
     {"type": "mipmaps", "tex": "ice"},
     {"type": "fragment", "fn": "sunlight", "target": "light", "tex": ["ice", "grain"], "buf": ["state"]},
     {"type": "fragment", "fn": "compose", "target": "screen", "tex": ["ice", "light", "prof", "grain"], "buf": ["state"]},

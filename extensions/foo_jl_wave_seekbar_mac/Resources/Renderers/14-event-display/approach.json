@@ -16,17 +16,22 @@
     {"name": "state", "count": 80, "stride": 4},
     {"name": "cells", "count": 512, "stride": 32},
     {"name": "tracks", "count": 3712, "stride": 48},
+    {"name": "live", "count": 3712, "stride": 2},
+    {"name": "trackCount", "count": 2, "stride": 4},
+    {"name": "showerCount", "count": 2, "stride": 4},
     {"name": "body", "count": 4096, "stride": 16}
   ],
   "passes": [
     {"type": "compute", "fn": "peakBins", "threads": "buffer:bins", "buf": ["bins"], "settles": 1},
-    {"type": "compute", "fn": "follow", "threads": [1, 1], "buf": ["bins", "state"]},
+    {"type": "compute", "fn": "follow", "threads": [1, 1], "buf": ["bins", "state", "showerCount"]},
     {"type": "compute", "fn": "condense", "threads": "buffer:body", "buf": ["body", "state"], "settles": 1},
     {"type": "compute", "fn": "findHits", "threads": "buffer:cells", "buf": ["cells", "state"], "settles": 1},
-    {"type": "compute", "fn": "shapeTracks", "threads": "buffer:tracks", "buf": ["cells", "state", "tracks"]},
+    {"type": "compute", "fn": "shapeTracks", "threads": "buffer:tracks", "buf": ["cells", "state", "tracks"], "settles": 1},
+    {"type": "compute", "fn": "listTracks", "threads": [1, 1], "buf": ["tracks", "live", "trackCount"], "settles": 1},
+    {"type": "compute", "fn": "bendTracks", "threads": "buffer:tracks", "buf": ["state", "tracks"]},
     {"type": "draw", "vs": "beamV", "fs": "bubbleF", "prim": "point", "count": 32768, "target": "plate", "blend": "add", "clear": true, "buf": ["state"]},
-    {"type": "draw", "vs": "trackV", "fs": "bubbleF", "prim": "point", "count": 128, "instances": 3712, "target": "plate", "blend": "add", "buf": ["tracks", "state"]},
-    {"type": "draw", "vs": "showerV", "fs": "bubbleF", "prim": "point", "count": 128, "instances": 192, "target": "plate", "blend": "add", "buf": ["state"]},
+    {"type": "draw", "vs": "trackV", "fs": "bubbleF", "prim": "point", "count": 128, "instances": 3712, "counts": "trackCount", "target": "plate", "blend": "add", "buf": ["tracks", "state", "live"]},
+    {"type": "draw", "vs": "showerV", "fs": "bubbleF", "prim": "point", "count": 128, "instances": 192, "counts": "showerCount", "target": "plate", "blend": "add", "buf": ["state"]},
     {"type": "mipmaps", "tex": "plate"},
     {"type": "fragment", "fn": "compose", "target": "screen", "tex": ["plate"], "buf": ["state", "body"]}
   ] }
