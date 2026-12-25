@@ -230,7 +230,8 @@ struct Fixture {
         [session open:t];
     }
 
-    bool idle(double timeout = 20) {
+    // Only against a hang: on a busy machine a write with its re-read has taken 50 s.
+    bool idle(double timeout = 150) {
         return spinUntil([this] { return !session.readRunning && !session.writeRunning; }, timeout);
     }
 
