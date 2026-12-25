@@ -3,8 +3,8 @@
 //  foo_jl_shell
 //
 //  Rules for the content pages that come from SimPlaylist 2.1's Browser page
-//  (jl_search, the "SimPlaylist with Browser" choice). SDK-free;
-//  Tests/ShellPagesTests.cpp covers them. UI/JLShellColumn,
+//  (jl_search, the "SimPlaylist with Browser" choice).
+//  tests/ShellPagesTests.cpp covers them. ColumnContents,
 //  UI/JLShellController and Integration/ActivePlaylistWatch apply them.
 //
 //  - S2: in a layout with a Browser page, the visualisation pane's fold is
