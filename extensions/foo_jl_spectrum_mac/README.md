@@ -71,7 +71,7 @@ foo_jl_spectrum_mac/
 │   ├── UI/
 │   │   ├── SpectrumView.h/mm        # Core Graphics rendering (bars, curve, grids)
 │   │   ├── SpectrumController.h/mm  # View controller, display link / timer, glass background, quit handling
-│   │   └── SpectrumPreferences.h/mm # Preferences page
+│   │   └── SpectrumPreferences.h/mm # Preferences page: the controls
 │   ├── Integration/
 │   │   ├── SpectrumServices.h/cpp   # The settings store and the "settings changed" list the panels share
 │   │   └── Main.mm                  # UI element and component registration
@@ -90,6 +90,7 @@ The part without Cocoa is in `core/spectrum`, with its tests:
 - `SpectrumEngine`: FFT, band mapping, smoothing, dynamics
 - `SpectrumReader.h`: where the engine gets its audio from; `fb2k/SpectrumSource` reads foobar2000's visualisation stream
 - `SpectrumSettings`: keys, enums, limits, defaults, and what the panel makes of the stored values
+- `SettingsPage`: the preferences page's rows, texts, rules and presets
 - `SpectrumThemes.h`: color themes
 - `HostPresentation.h`: the panel's look in a JL Shell slot
 
