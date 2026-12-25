@@ -27,7 +27,7 @@
 #include "intake/IntakePath.h"
 #include "intake/IntakeSidecarMembers.h"
 #include "intake/IntakeStatusModel.h"
-#include "../src/Core/IntakeSwapPlanner.h"
+#include "intake/IntakeSwapPlanner.h"
 #include "intake/IntakeVersionGate.h"
 
 namespace reply_dumps {

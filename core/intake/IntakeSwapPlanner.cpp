@@ -1,9 +1,9 @@
 //
-//  IntakeSwapPlanner.mm
+//  IntakeSwapPlanner.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeSwapPlanner.h"
+#include "intake/IntakeSwapPlanner.h"
 
 #include "common/Text.h"
 #include "intake/IntakeJson.h"
@@ -15,7 +15,7 @@
 
 #include <algorithm>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -454,4 +454,4 @@ std::string swapResultLine(const SwapTally &tally) {
     return line;
 }
 
-} // namespace intake
+JL_COMPONENT_END

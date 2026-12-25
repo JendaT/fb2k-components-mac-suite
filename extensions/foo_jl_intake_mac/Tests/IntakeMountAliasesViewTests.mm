@@ -9,7 +9,6 @@
 //
 // TEST_DEPS: src/Core/IntakeView.mm src/Core/IntakeSnapshot.mm
 // TEST_DEPS: src/Core/IntakeLoadPolicy.mm
-// TEST_DEPS: src/Core/IntakeSwapPlanner.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
@@ -19,7 +18,7 @@
 #include "../src/Core/IntakeLoadPolicy.h"
 #include "intake/IntakeMountAliases.h"
 #include "intake/IntakePath.h"
-#include "../src/Core/IntakeSwapPlanner.h"
+#include "intake/IntakeSwapPlanner.h"
 #include "../src/Core/IntakeView.h"
 #include "intake/IntakeWatchSet.h"
 #include "TestHarness.h"

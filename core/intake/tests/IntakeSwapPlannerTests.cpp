@@ -1,6 +1,6 @@
 //
-//  IntakeSwapPlannerTests.mm
-//  foo_jl_intake_mac
+//  IntakeSwapPlannerTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeSwapPlanner (B9): the sidecar files[] parse
 //  (quality_shadow, unsafe paths), the sidecar read (named first, then
@@ -19,25 +19,20 @@
 //  volume-form rule, a skip, the link form) and the Delete census
 //  decision. Synthetic paths only.
 //
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
-
-#import <Foundation/Foundation.h>
 
 #include "intake/IntakeMountAliases.h"
 #include "intake/IntakePath.h"
 #include "intake/IntakeSidecarMembers.h"
 #include "intake/IntakeStatusModel.h"
-#include "../src/Core/IntakeSwapPlanner.h"
+#include "intake/IntakeSwapPlanner.h"
 #include "intake/IntakeWatchSet.h"
-#include "TestHarness.h"
+#include "intake/tests/Suite.h"
 
 #include <map>
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 namespace {
 
@@ -666,22 +661,19 @@ static void testCensusEntry() {
     CHECK(censusEntry(true, true, true) == CensusEntry::Unchecked, "both: unchecked");
 }
 
-int main() {
-    @autoreleasepool {
-        testParse();
-        testRead();
-        testLibraryPath();
-        testPlanWholeFolder();
-        testPlanVirtualAndKeys();
-        testAliasPaths();
-        testForms();
-        testChooseMount();
-        testLine();
-        testLinkForms();
-        testLinkForm();
-        testLinkSpelling();
-        testLinkDecision();
-        testCensusEntry();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testParse();
+    testRead();
+    testLibraryPath();
+    testPlanWholeFolder();
+    testPlanVirtualAndKeys();
+    testAliasPaths();
+    testForms();
+    testChooseMount();
+    testLine();
+    testLinkForms();
+    testLinkForm();
+    testLinkSpelling();
+    testLinkDecision();
+    testCensusEntry();
 }

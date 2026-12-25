@@ -61,6 +61,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -70,12 +72,11 @@
 #include <vector>
 
 #include "intake/IntakeMountAliases.h"
-#include "IntakeNames.h"
 #include "intake/IntakeSidecarMembers.h"
 #include "intake/IntakeStatusModel.h"
 #include "intake/IntakePlacedFiles.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // Parses a sidecar document: `files` must be an array of objects with a
 // safe relative `path` (the CLI's isSafeRelPath, IntakeSidecarMembers), as
@@ -295,4 +296,4 @@ struct SwapTally {
 // missing, 1 shadow)"; "..., 0 skipped" with no reasons.
 std::string swapResultLine(const SwapTally &tally);
 
-} // namespace intake
+JL_COMPONENT_END

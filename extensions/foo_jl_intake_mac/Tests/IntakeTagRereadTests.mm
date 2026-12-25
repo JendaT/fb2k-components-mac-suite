@@ -10,7 +10,6 @@
 //  share and through a share link, and nothing outside the release does;
 //  a file's paths through the share links.
 //
-// TEST_DEPS: src/Core/IntakeSwapPlanner.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //

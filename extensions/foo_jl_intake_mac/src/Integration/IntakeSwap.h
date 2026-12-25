@@ -78,7 +78,7 @@
 #include "intake/IntakeSlowVolumeGuard.h"
 #import "../fb2k_sdk.h"
 
-#include "../Core/IntakeSwapPlanner.h"
+#include "intake/IntakeSwapPlanner.h"
 
 #include <functional>
 #include <memory>
