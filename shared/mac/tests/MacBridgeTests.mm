@@ -1,4 +1,5 @@
 #include "Bridge.h"
+#import <objc/runtime.h>
 #include "common/tests/Check.h"
 using namespace jl;
 
@@ -101,6 +102,14 @@ TEST(fonts) {
     CHECK((font({.weight = 700, .italic = true}).fontDescriptor.symbolicTraits & (NSFontDescriptorTraitItalic | NSFontDescriptorTraitBold)) == (NSFontDescriptorTraitItalic | NSFontDescriptorTraitBold));
     NSFont* shrunk = font({.size = 7, .shrunkFrom = 11});
     CHECK([shrunk isEqual:[NSFont fontWithDescriptor:[NSFont systemFontOfSize:11 weight:NSFontWeightRegular].fontDescriptor size:7]]);
+}
+TEST(aMissingMonospacedFontIsReplaced) {
+    const Method method = class_getClassMethod(NSFont.class, @selector(monospacedSystemFontOfSize:weight:));
+    const IMP old = method_setImplementation(method, imp_implementationWithBlock(^NSFont*(id, CGFloat, NSFontWeight) { return nil; }));
+    NSFont* replaced = font({.role = FontRole::Monospaced, .size = 10.625});   // a size nobody asked for before
+    method_setImplementation(method, old);
+    CHECK([replaced isEqual:[NSFont systemFontOfSize:10.625 weight:NSFontWeightRegular]]);
+    CHECK([font({.role = FontRole::Monospaced, .size = 10.625}) isEqual:[NSFont monospacedSystemFontOfSize:10.625 weight:NSFontWeightRegular]]);
 }
 
 TEST(events) {
