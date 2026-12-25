@@ -322,6 +322,22 @@ void testTicks() {
     p.click(@"cancelButton");
 }
 
+// Not as it should be: a result without the large picture's link isn't even the same as itself.
+void testNoFullLink() {
+    reset("only the small link");
+    Panel p;
+    p.find({"small only", "back"});
+    p.open(0);
+    p.arrives(41);
+    p.save();
+    p.click(@"selectCheckbox");
+    p.click(@"nextButton");
+    p.arrives(42);
+    p.click(@"prevButton");
+    answers.push_back({.button = 1});
+    p.save();
+}
+
 void testLoading() {
     reset("loading");
     Panel p;
@@ -371,10 +387,14 @@ void testClosing() {
     p.open(0);
     act("its window is closed");
     ArtworkLightboxController *box = p.lightbox();
-    [(NSWindow *)[box valueForKey:@"lightboxWindow"] close];
-    p.after();
-    box = nil;
-    p.arrives(41);
+    __weak ArtworkLightboxController *weak = box;
+    @autoreleasepool {
+        [(NSWindow *)[box valueForKey:@"lightboxWindow"] close];
+        p.after();
+        box = nil;
+        p.arrives(41);
+    }
+    note(weak ? "it is still there" : "it is gone");                // not as it should be: for ever
 
     act("the panel is in no window");
     [p.controller.view removeFromSuperview];
@@ -718,7 +738,7 @@ int main(void) {
         dialogs::home = jl::str(homePath);
         dialogs::install();
         downloads::install();
-        void (*const tests[])() = {testBrowsing, testTicks, testLoading, testClosing, testOne, testRemembered, testFailures, testTracks, testSeveral, testSeveralInTags};
+        void (*const tests[])() = {testBrowsing, testTicks, testNoFullLink, testLoading, testClosing, testOne, testRemembered, testFailures, testTracks, testSeveral, testSeveralInTags};
         for (const auto test : tests) @autoreleasepool { test(); }
         [NSFileManager.defaultManager removeItemAtPath:homePath error:nil];
         ::story::lines = fakes::story;

@@ -239,6 +239,49 @@
 - a click: cancelButton
   the sheet ends
   hero: slideshow stopped
+== only the small link
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: small only back
+  footer: thumbnails 10 of 
+  footer: thumbnails 10 of  10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/small/only
+  lightbox: picture none, loading, '1 of 2 - Artist from Service A', [ ] (off), [Save Selected] (off)
+- picture 41 arrives
+  lightbox: picture 41, '1 of 2 - Artist from Service A', [ ], [Save Selected (1)]
+- a click: confirmButton
+  lightbox: picture 41, '1 of 2 - Artist from Service A', [ ], [Save Selected] (off)
+- a click: selectCheckbox
+  lightbox: picture 41, '1 of 2 - Artist from Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+- picture 42 arrives
+  lightbox: picture 42, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+- a click: prevButton
+  lightbox: picture 41, '1 of 2 - Artist from Service A', [ ], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save Artwork / Save Artist artwork as "artist.jpg"? / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Cancel
+  hero: slideshow stopped
 == loading
   view: type Front Cover
   hero: made
@@ -370,6 +413,7 @@
   lightbox: picture none, loading, '1 of 1 - Front - 1200x1200 from Service A', no arrows, [x] (off), [Save Selected] (off)
 - its window is closed
 - picture 41 arrives
+  it is still there
 - the panel is in no window
 - a click on small picture 0
   window: Select Artwork
