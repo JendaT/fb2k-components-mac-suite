@@ -15,11 +15,12 @@
 #include "BpmAnalysis.h"
 
 #include "BeatGridService.h"
-#include "BpmJob.h"
+#include "BpmTagWriter.h"
 #include "TrackDecode.h"
 #include "CoreNamespace.h"
 #include "bpm/BpmValue.h"
 #include "bpm/TempoEstimator.h"
+#include "bpm/fb2k/BpmJob.h"
 #include "../../../../shared/jl_tidal_api.h"
 #import "../UI/BpmResultsWindowController.h"
 
@@ -46,7 +47,6 @@ constexpr auto kPollInterval = std::chrono::milliseconds(100);
 
 TrackRow makeRow(const metadb_handle_ptr &handle) {
     TrackRow row;
-    row.handle = handle;
     const char *path = handle->get_path();
     row.isTidalStream = strncmp(path, "tidal://", 8) == 0;
     row.isLocalFile = !row.isTidalStream && !filesystem::g_is_remote_or_unrecognized(path);
@@ -128,8 +128,8 @@ bool askTidal(const std::shared_ptr<AnalysisJob> &job, const jl_tidal_lookup::pt
     for (size_t i = 0; i < job->rows.size(); i++) {
         const TrackRow &row = job->rows[i];
         if (!row.hasIsrc && !row.isTidalStream) continue;
-        items.add_item(row.handle);
-        index[row.handle.get_ptr()] = i;
+        items.add_item(job->tracks[i]);
+        index[job->tracks[i].get_ptr()] = i;
     }
     if (items.get_count() == 0) return true;
 
@@ -154,17 +154,17 @@ bool askTidal(const std::shared_ptr<AnalysisJob> &job, const jl_tidal_lookup::pt
 // ---------------------------------------------------------------------------
 
 // `progress` receives the decoded share of the track (0..1) for the dialog.
-void analyzeRow(TrackRow &row, abort_callback &abort, std::atomic<double> &progress) {
+void analyzeRow(TrackRow &row, const metadb_handle_ptr &handle, abort_callback &abort, std::atomic<double> &progress) {
     const auto started = std::chrono::steady_clock::now();
-    const DecodedTrack track = decodeTrack(row.handle, abort, &progress);
+    const DecodedTrack track = decodeTrack(handle, abort, &progress);
     if (!track.problem.empty()) {
         row.problem = track.problem;
         return;
     }
 
     // The beat grid from the same decode, for the seekbar's phrase markers
-    const BeatGrid grid = analyseDecodedTrack(track, hintsFor(row.handle));
-    storeAnalysedGrid(row.handle, grid,
+    const BeatGrid grid = analyseDecodedTrack(track, hintsFor(handle));
+    storeAnalysedGrid(handle, grid,
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
 
     // The network grid's tempo; no grid means no steady beat anywhere, where
@@ -217,7 +217,7 @@ bool analyzeLocally(const std::shared_ptr<AnalysisJob> &job, threaded_process_st
             bool aborted = false;
             @autoreleasepool {  // decoders may autorelease; std::thread has no pool
                 try {
-                    analyzeRow(job->rows[todo[k]], abort, inFlight[slot]);
+                    analyzeRow(job->rows[todo[k]], job->tracks[todo[k]], abort, inFlight[slot]);
                 } catch (...) {
                     aborted = true;
                 }
@@ -241,7 +241,7 @@ bool analyzeLocally(const std::shared_ptr<AnalysisJob> &job, threaded_process_st
         double done = static_cast<double>(finished.load());
         for (const auto &share : inFlight) done += share.load();
         status.set_progress_float(std::min(1.0, done / static_cast<double>(todo.size())));
-        status.set_item_path(job->rows[current.load()].handle->get_path());
+        status.set_item_path(job->tracks[current.load()]->get_path());
     }
     for (auto &t : threads) t.join();
     return !abort.is_aborting();
@@ -259,6 +259,20 @@ void run(const std::shared_ptr<AnalysisJob> &job, const jl_tidal_lookup::ptr &ti
     }
 }
 
+void showReview(const std::shared_ptr<AnalysisJob> &job) {
+    if (job->rows.empty()) return;
+    [BpmResultsWindowController showModel:std::make_shared<ReviewModel>(reviewOf(*job))
+                                    write:[job](const std::vector<ReviewModel::Tag> &tags) {
+                                        metadb_handle_list items;
+                                        std::vector<std::string> values;
+                                        for (const ReviewModel::Tag &tag : tags) {
+                                            items.add_item(job->tracks[tag.track]);
+                                            values.push_back(tag.value);
+                                        }
+                                        writeBpmTags(items, values);
+                                    }];
+}
+
 } // namespace
 
 void startAnalysis(metadb_handle_list_cref items) {
@@ -269,6 +283,7 @@ void startAnalysis(metadb_handle_list_cref items) {
     for (size_t i = 0; i < items.get_count(); i++) {
         const metadb_handle_ptr &item = items[i];
         if (item.is_empty() || !seen.insert(item.get_ptr()).second) continue;
+        job->tracks.push_back(item);
         job->rows.push_back(makeRow(item));
     }
 
@@ -280,7 +295,7 @@ void startAnalysis(metadb_handle_list_cref items) {
         [](threaded_process_callback::ctx_t) {},
         [job, tidal](threaded_process_status &status, abort_callback &abort) { run(job, tidal, status, abort); },
         [job](threaded_process_callback::ctx_t, bool aborted) {
-            if (!aborted) [BpmResultsWindowController showResultsForJob:job];
+            if (!aborted) showReview(job);
         });
 
     threaded_process::get()->run_modeless(

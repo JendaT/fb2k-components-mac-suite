@@ -1,0 +1,320 @@
+track	Ana Orlová - Zátiší	/Music/Ana Orlová/Zátiší.flac	128	file	analysis	127.96	0.8	
+track	Ana Orlová - Loď	/Music/Ana Orlová/Loď.flac	127.5	file	analysis	174.02	0.9	
+track	Cloud Harbour - One	/Music/Cloud Harbour/One.flac	64	file	tidal	128	0	
+track	Cloud Harbour - Two	/Music/Cloud Harbour/Two.flac	174 BPM	file	tidal	87	0	
+track	Cloud Harbour - Three	/Music/Cloud Harbour/Three.flac		file	analysis	92.5	0.3	
+track	Dim Lights - Drift	/Music/Dim Lights/Drift.flac	100	file	analysis	71.23	0.29	
+track	Dim Lights - Still	/Music/Dim Lights/Still.flac		file	none	181	0.1	No beat found
+track	Dim Lights - Blip	/Music/Dim Lights/Blip.flac	90	file	none	0	0	Too short to analyze
+track	Echo Valley - Stream	tidal://track/123		stream	tidal	124.5	0	
+track	Echo Valley - Lost	tidal://track/124		stream	none	0	0	TIDAL has no BPM for this track
+track	Echo Valley - Radio	https://example.com/radio	120	remote	none	0	0	Not a local file
+track		/Music/untitled.wav	fast	file	analysis	110.5	0.5	
+track	zebra line	/Music/zebra.flac	110	file	analysis	110.49	0.5	
+track	Bad \xff title	/Music/badtitle.flac	12\xff8	file	analysis	600.2	0.6	
+track	Bad problem	/Music/bad\xff.flac		file	none	0	0	Could not decode: \xff
+track	Élan Vert	/Music/elan.flac	128.4	file	analysis	127.9	0.6	
+track	Élan Vert	/Music/elan2.flac	127.4	file	analysis	128	0.31	
+open
+> BPM Analysis: 17 tracks
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	87|87.0|right	half||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	93|92.5|right	||left grey	Analysis|Analysis|left
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	125|124.5|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> -	zebra line|/Music/zebra.flac|left	110||right	110|110.5|right	same||left grey	Analysis|Analysis|left
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 4 same, 2 half or double, 2 different.
+> [Write 7 Tags]
+sort	compare+
+> BPM Analysis: 17 tracks
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	93|92.5|right	||left grey	Analysis|Analysis|left
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	125|124.5|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	87|87.0|right	half||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> -	zebra line|/Music/zebra.flac|left	110||right	110|110.5|right	same||left grey	Analysis|Analysis|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 4 same, 2 half or double, 2 different.
+> [Write 7 Tags]
+sort	new- compare+
+> BPM Analysis: 17 tracks
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	125|124.5|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> -	zebra line|/Music/zebra.flac|left	110||right	110|110.5|right	same||left grey	Analysis|Analysis|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	93|92.5|right	||left grey	Analysis|Analysis|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	87|87.0|right	half||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 4 same, 2 half or double, 2 different.
+> [Write 7 Tags]
+sort	track+
+> BPM Analysis: 17 tracks
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	93|92.5|right	||left grey	Analysis|Analysis|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	87|87.0|right	half||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	125|124.5|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> -	zebra line|/Music/zebra.flac|left	110||right	110|110.5|right	same||left grey	Analysis|Analysis|left
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 4 same, 2 half or double, 2 different.
+> [Write 7 Tags]
+sort	tag- source+
+> BPM Analysis: 17 tracks
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	87|87.0|right	half||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> -	zebra line|/Music/zebra.flac|left	110||right	110|110.5|right	same||left grey	Analysis|Analysis|left
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	93|92.5|right	||left grey	Analysis|Analysis|left
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	125|124.5|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 4 same, 2 half or double, 2 different.
+> [Write 7 Tags]
+sort	source- new+
+> BPM Analysis: 17 tracks
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	125|124.5|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	87|87.0|right	half||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	93|92.5|right	||left grey	Analysis|Analysis|left
+> -	zebra line|/Music/zebra.flac|left	110||right	110|110.5|right	same||left grey	Analysis|Analysis|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 4 same, 2 half or double, 2 different.
+> [Write 7 Tags]
+uncheck	0
+> BPM Analysis: 17 tracks
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	125|124.5|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	87|87.0|right	half||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	93|92.5|right	||left grey	Analysis|Analysis|left
+> -	zebra line|/Music/zebra.flac|left	110||right	110|110.5|right	same||left grey	Analysis|Analysis|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 4 same, 2 half or double, 2 different.
+> [Write 7 Tags]
+check	3
+> BPM Analysis: 17 tracks
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	125|124.5|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	87|87.0|right	half||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	93|92.5|right	||left grey	Analysis|Analysis|left
+> -	zebra line|/Music/zebra.flac|left	110||right	110|110.5|right	same||left grey	Analysis|Analysis|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 4 same, 2 half or double, 2 different.
+> [Write 7 Tags]
+scale	2	1 4 5 8 9
+> BPM Analysis: 17 tracks
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	125|124.5|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	87|87.0|right	half||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	256|256.0|right	different||left red	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	185|185.0|right	||left grey	Analysis|Analysis|left
+> x	zebra line|/Music/zebra.flac|left	110||right	221|221.0|right	double||left orange	Analysis|Analysis|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 3 same, 2 half or double, 3 different.
+> [Write 8 Tags]
+scale	0.5	0 2 4 13
+> BPM Analysis: 17 tracks
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	62|62.2|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	87|87.0|right	half||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	185|185.0|right	||left grey	Analysis|Analysis|left
+> x	zebra line|/Music/zebra.flac|left	110||right	221|221.0|right	double||left orange	Analysis|Analysis|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	64|64.0|right	half||left orange	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 2 same, 4 half or double, 2 different.
+> [Write 8 Tags]
+scale	2	3
+> BPM Analysis: 17 tracks
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	62|62.2|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> -	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	174|174.0|right	same||left grey	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	185|185.0|right	||left grey	Analysis|Analysis|left
+> x	zebra line|/Music/zebra.flac|left	110||right	221|221.0|right	double||left orange	Analysis|Analysis|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	64|64.0|right	half||left orange	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 3 same, 3 half or double, 2 different.
+> [Write 7 Tags]
+scale	2	3
+> BPM Analysis: 17 tracks
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	62|62.2|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	348|348.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	185|185.0|right	||left grey	Analysis|Analysis|left
+> x	zebra line|/Music/zebra.flac|left	110||right	221|221.0|right	double||left orange	Analysis|Analysis|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	64|64.0|right	half||left orange	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 2 same, 4 half or double, 2 different.
+> [Write 8 Tags]
+sort	new-
+> BPM Analysis: 17 tracks
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	348|348.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	zebra line|/Music/zebra.flac|left	110||right	221|221.0|right	double||left orange	Analysis|Analysis|left
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	185|185.0|right	||left grey	Analysis|Analysis|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	64|64.0|right	half||left orange	Analysis|Analysis|left
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	62|62.2|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 2 same, 4 half or double, 2 different.
+> [Write 8 Tags]
+sort	compare- track-
+> BPM Analysis: 17 tracks
+> -	Élan Vert|/Music/elan.flac|left	128.4||right	128|127.9|right	same||left grey	Analysis|Analysis|left
+> -	Ana Orlová - Zátiší|/Music/Ana Orlová/Zátiší.flac|left	128||right	128|128.0|right	same||left grey	Analysis|Analysis|left
+> x	Élan Vert|/Music/elan2.flac|left	127.4||right	64|64.0|right	half||left orange	Analysis|Analysis|left
+> x	zebra line|/Music/zebra.flac|left	110||right	221|221.0|right	double||left orange	Analysis|Analysis|left
+> x	Cloud Harbour - Two|/Music/Cloud Harbour/Two.flac|left	174 BPM||right	348|348.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> x	Cloud Harbour - One|/Music/Cloud Harbour/One.flac|left	64||right	128|128.0|right	double||left orange	TIDAL (ISRC match)|TIDAL (ISRC match)|left
+> -	Dim Lights - Drift|/Music/Dim Lights/Drift.flac|left	100||right	71|71.2|right	different||left red	Analysis (uncertain)|Analysis (uncertain)|left
+> x	Ana Orlová - Loď|/Music/Ana Orlová/Loď.flac|left	127.5||right	174|174.0|right	different||left red	Analysis|Analysis|left
+> - off	Echo Valley - Stream|tidal://track/123|left	||right	62|62.2|right	||left grey	TIDAL (stream, tag not writable)|TIDAL (stream, tag not writable)|left
+> - off	Echo Valley - Radio|https://example.com/radio|left	120||right	||right	||left grey	Not a local file|Not a local file|left grey
+> - off	Echo Valley - Lost|tidal://track/124|left	||right	||right	||left grey	TIDAL has no BPM for this track|TIDAL has no BPM for this track|left grey
+> - off	Dim Lights - Still|/Music/Dim Lights/Still.flac|left	||right	||right	||left grey	No beat found|No beat found|left grey
+> - off	Dim Lights - Blip|/Music/Dim Lights/Blip.flac|left	90||right	||right	||left grey	Too short to analyze|Too short to analyze|left grey
+> x	Cloud Harbour - Three|/Music/Cloud Harbour/Three.flac|left	||right	185|185.0|right	||left grey	Analysis|Analysis|left
+> - off	Bad problem||left	||right	||right	||left grey	||left grey
+> x	|/Music/badtitle.flac|left	||right	600|600.2|right	||left grey	Analysis|Analysis|left
+> x	|/Music/untitled.wav|left	fast||right	111|110.5|right	||left grey	Analysis|Analysis|left
+> 3 from TIDAL, 9 analyzed, 5 without result. Against existing tags: 2 same, 4 half or double, 2 different.
+> [Write 8 Tags]
+write
+> /Music/elan2.flac	64
+> /Music/zebra.flac	221
+> /Music/Cloud Harbour/Two.flac	348
+> /Music/Cloud Harbour/One.flac	128
+> /Music/Ana Orlová/Loď.flac	174
+> /Music/Cloud Harbour/Three.flac	185
+> /Music/badtitle.flac	600
+> /Music/untitled.wav	111

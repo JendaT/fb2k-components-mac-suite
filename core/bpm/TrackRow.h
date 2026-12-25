@@ -1,30 +1,28 @@
 //
-//  BpmJob.h
-//  foo_jl_bpm_mac
+//  TrackRow.h
+//  core/bpm
 //
-//  One "Analyze BPM" run: the selected tracks and what was found for each.
-//  Filled by the analysis (BpmAnalysis.mm), then handed to the review
-//  window, which is the only reader once the analysis has finished.
+//  One track of an "Analyze BPM" run and what was found for it. Filled by the
+//  analysis, then handed to the review window, which is the only reader once
+//  the analysis has finished.
 //
 
 #pragma once
 
-#include "../fb2k_sdk.h"
+#include "common/Base.h"
 
 #include <optional>
 #include <string>
-#include <vector>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 enum class ResultSource {
     None,
     Tidal,     // TIDAL catalogue, matched by track ID or ISRC
-    Analysis,  // decoded and analysed on this Mac
+    Analysis,  // decoded and analysed on this computer
 };
 
 struct TrackRow {
-    metadb_handle_ptr handle;
     std::string currentTag;            // existing BPM tag text, may be empty
     std::optional<double> currentBpm;  // currentTag parsed
     bool hasIsrc = false;
@@ -37,8 +35,4 @@ struct TrackRow {
     std::string problem;               // why there is no result
 };
 
-struct AnalysisJob {
-    std::vector<TrackRow> rows;
-};
-
-} // namespace bpm
+JL_COMPONENT_END

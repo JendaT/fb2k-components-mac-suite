@@ -13,7 +13,7 @@
 # core/common and core/<component> run too (shared/scripts/core_tests.sh).
 # Extra sources are declared in the test file itself with a comment line:
 #   // TEST_DEPS: src/Core/PlaylistLayoutModel.mm
-# .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++.
+# .mm tests compile as Objective-C++ with Cocoa; .cpp tests as plain C++.
 #
 # Tests link Accelerate (vDSP) because the tempo estimator uses its FFT.
 #
@@ -100,9 +100,9 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     out="$TEST_BUILD_DIR/$name"
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
-        core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -DJL_OBJC_PREFIX=foo_jl_bpm "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
             "${sources[@]}" \
-            -framework Foundation -framework Accelerate \
+            -framework Cocoa -framework Accelerate \
             -o "$out"
     else
         core_cxx -std=gnu++20 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \

@@ -1,12 +1,13 @@
 //
 //  SortOrderTests.mm
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  The order of the review window's rows for each sorted column, as recorded
 //  in fixtures/sort_order.txt: text by NSString's compare:, letters with
 //  accents in one or two characters alike, equal rows in the order they had,
 //  columns clicked earlier as secondary keys. This checks the recording against
-//  Foundation; it doesn't run the window's own rows and columns.
+//  Foundation, and the review model against Foundation on many invented titles;
+//  ReviewModelTests has the model against the recording.
 //
 //  Lines, tab-separated: "row", title, tag, new, vs. tag, source; and "order",
 //  the keys with + or -, the row numbers. A number that is missing is "-".
@@ -16,6 +17,7 @@
 
 #import <Foundation/Foundation.h>
 
+#include "bpm/ReviewModel.h"
 #include "bpm/tests/TestHarness.h"
 
 @interface Row : NSObject
@@ -35,6 +37,53 @@ static NSString *orderOf(NSArray<Row *> *rows, NSString *keys) {
         [descriptors addObject:[NSSortDescriptor sortDescriptorWithKey:[key substringToIndex:key.length - 1] ascending:[key hasSuffix:@"+"]]];
     }
     return [[[rows sortedArrayUsingDescriptors:descriptors] valueForKeyPath:@"number.stringValue"] componentsJoinedByString:@" "];
+}
+
+static bool comesFirst(const char *a, const char *b) {
+    jl::bpm::ReviewModel model({ { {}, b, "b" }, { {}, a, "a" } });
+    const jl::bpm::ReviewSort key[] = { { jl::bpm::ReviewColumn::Track } };
+    model.sort(key);
+    return model.cell(0, jl::bpm::ReviewColumn::Track).help == "a";
+}
+
+// Titles of a few characters from groups that Foundation might treat in its
+// own way. Left out: pairs that compare: puts in another order when they are
+// swapped ("a\u00E1" and "\u00E1", each after the other), and a mark below
+// after a letter that has one above already, which it doesn't reorder.
+static void testModelAgainstFoundation() {
+    g_context = "model";
+    NSArray<NSString *> *pieces = @[
+        @"a", @"A", @"b", @"z", @" ", @"-", @"1", @"10", @"\u0301", @"\u0302", @"\u00E1", @"\u1EAD", @"\u00C5", @"\u212B", @"\u00DF",
+        @"\u0130", @"\u0131", @"\uFF21", @"\uFB01", @"\u00AD", @"\u200B", @"\u200D", @"\uFEFF", @"\u3042", @"\u304C", @"\u304B\u3099", @"\uAC01",
+        @"\u1100\u1161\u11A8", @"\u0416", @"\u0439", @"\u0438\u0306", @"\u0E40\u0E01", @"\u0915\u093C", @"\uFF5E", @"\U0001D504", @"\U0001F319",
+        @"\U0001F468\u200D\U0001F469", @"\u2126", @"\u03A9", @"\n", @"\t"
+    ];
+    uint32_t seed = 20261225;
+    auto next = [&seed](NSUInteger below) {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<NSUInteger>((seed >> 8) % below);
+    };
+    auto title = [&] {
+        NSMutableString *text = [NSMutableString string];
+        for (NSUInteger n = next(5); n > 0; n--) [text appendString:pieces[next(pieces.count)]];
+        return text;
+    };
+    int different = 0, swapped = 0;
+    for (int i = 0; i < 40000; i++) {
+        @autoreleasepool {
+            const char *a = title().UTF8String, *b = title().UTF8String;
+            const NSComparisonResult there = [@(a) compare:@(b)], back = [@(b) compare:@(a)];
+            if (there != -back) {
+                swapped++;
+                continue;
+            }
+            const bool before = comesFirst(a, b), after = comesFirst(b, a);
+            if (before == (there == NSOrderedAscending) && after == (there == NSOrderedDescending)) continue;
+            if (different++ < 5) printf("    %s and %s: Foundation %ld\n", a, b, static_cast<long>(there));
+        }
+    }
+    CHECK_EQ(different, 0, "Foundation's order");
+    CHECK(swapped < 400, "few pairs left out");
 }
 
 int main(int argc, char **argv) {
@@ -76,6 +125,7 @@ int main(int argc, char **argv) {
                 writeToFile:@(argv[2]) atomically:YES encoding:NSUTF8StringEncoding error:nil];
             return 0;
         }
+        testModelAgainstFoundation();
         g_context = "fixture";
         CHECK(rows.count == 36 && orders == 12, "all rows and orders were there");
         TEST_MAIN_END();
