@@ -12,13 +12,16 @@
 //  WAVESEEK_RECORD=1 build/tests/WaveformPreferencesTests records anew.
 //
 // TEST_SDK: yes
-// TEST_DEPS: ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacBridge.mm
+// TEST_DEPS: ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacPrompts.mm
 // TEST_LIBS: -framework Cocoa
 //
 
 #include "FakeHost.h"
 #include "FakeServices.h"
 #include "ReferenceLines.h"
+#include "wave_seekbar/fb2k/MissingFiles.cpp"
+#include "../src/Core/SdkNames.h"
+#include "../src/Core/WaveformConfig.h"
 #include "../src/UI/WaveformPreferences.mm"
 
 #import <objc/runtime.h>

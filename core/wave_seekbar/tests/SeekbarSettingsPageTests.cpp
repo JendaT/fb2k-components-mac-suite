@@ -1,0 +1,169 @@
+//
+//  SeekbarSettingsPageTests.cpp
+//  foo_wave_seekbar_mac
+//
+//  The preferences as data: what each row shows for what is stored, what it
+//  stores, what can be changed when, and the cache's texts. The page with its
+//  controls is in the Mac's WaveformPreferencesTests.
+//
+
+#include "TestSupport.h"
+#include "wave_seekbar/SeekbarSettings.h"
+#include "wave_seekbar/SeekbarSettingsPage.h"
+
+#include <algorithm>
+#include <set>
+
+using namespace jl;
+using namespace jl::wave_seekbar;
+using namespace jl::wave_seekbar::settings;
+
+namespace {
+
+struct Page {
+    std::unique_ptr<SettingsStore> store = makeMemorySettings();
+    std::vector<SettingRow> rows;
+    explicit Page(bool grids = true) : rows(settingsPage(grids)) {}
+
+    const SettingRow &row(std::string_view id) {
+        const auto it = std::ranges::find(rows, id, &SettingRow::id);
+        CHECK(it != rows.end(), std::string(id).c_str());
+        return it == rows.end() ? rows.front() : *it;
+    }
+    void set(const char *key, std::int64_t value) { store->setInt(key, value); }
+    std::int64_t stored(const char *key) { return store->getInt(key, -99); }
+    std::int64_t shown(std::string_view id) { return static_cast<std::int64_t>(settingValue(row(id), *store)); }
+    bool can(std::string_view id) {
+        const SettingRow &r = row(id);
+        return !r.enabled || r.enabled(*store);
+    }
+    bool change(std::string_view id, double value) { return changeSetting(row(id), *store, value); }
+};
+
+void testRows() {
+    TEST_CASE("the rows");
+    Page p;
+    std::set<std::string> ids, keys, cards;
+    for (const SettingRow &r : p.rows) {
+        CHECK(r.id.empty() || ids.insert(r.id).second, ("one of each: " + r.id).c_str());
+        if (!r.key.empty()) {
+            keys.insert(r.key);
+            CHECK(r.key == "foo_wave_seekbar." + r.id, r.key.c_str());
+        }
+        if (r.kind == SettingRow::Kind::Heading) cards.insert(r.id);
+        if (r.kind == SettingRow::Kind::Choice) CHECK(offersChoice(r, *p.store, static_cast<std::int64_t>(settingValue(r, *p.store))), r.id.c_str());
+    }
+    CHECK(keys.size() == 35, "all but the locks, what the cog stores and the kept buffer");
+    for (const int columns : { 2, 3 }) {
+        std::set<std::string> placed = { rowid::kCache };
+        for (const auto &column : cardColumns(columns)) placed.insert(column.begin(), column.end());
+        CHECK(placed == cards && static_cast<int>(cardColumns(columns).size()) == columns, "every card has a place");
+    }
+}
+
+void testUnknown() {
+    TEST_CASE("stored numbers that aren't on offer");
+    Page p;
+    p.set(kKeyWaveformStyle, 7);
+    CHECK(p.shown("waveform_style") == StyleTwoTone, "style: the default");
+    p.set(kKeyBodyTint, 9);
+    CHECK(p.shown("body_tint") == BodyTintStrong, "tint: the nearest");
+    p.set(kKeyDisplayMode, 3);
+    CHECK(p.shown("display_mode") == ChannelsStereo, "channels: the default");
+    p.set(kKeyMixerOutputBufferMs, 75);
+    CHECK(p.shown("mixer_output_buffer_ms") == 100, "buffer: the default");
+    p.set(kKeyPhraseLength, 64);
+    CHECK(p.shown("phrase_length") == 32, "phrases: the default");
+    p.set(kKeyCursorEffect, CursorEffectTrail);
+    CHECK(p.shown("cursor_effect") == CursorEffectGradient, "a retired effect");
+    p.set(kKeyClipMarkerOpacity, 5);
+    CHECK(settingText(p.row("clip_marker_opacity"), *p.store) == "20%", "brightness: the nearest");
+    // The page shows the first choice for these two, the seekbar draws the default
+    p.set(kKeyGradientBands, 5);
+    p.set(kKeyTextSize, 11);
+    const SeekbarSettings drawn = SeekbarSettings::read(*p.store);
+    CHECK(p.shown("gradient_bands") == 0 && drawn.gradientBands == 8, "gradient bands");
+    CHECK(p.shown("overlay_text_size") == 10 && drawn.textSize == 14, "text size");
+    p.set(kKeyCacheSizeMB, 99999);
+    CHECK(storedSetting(p.row("cache_size_mb"), *p.store) == 99999, "a field has what is stored");
+}
+
+void testEnabled() {
+    TEST_CASE("what can be changed");
+    Page p;
+    CHECK(!p.can("body_tint") && !p.can("gradient_bands"), "Two-tone has neither");
+    p.set(kKeyWaveformStyle, StyleLayered);
+    CHECK(p.can("body_tint") && !p.can("gradient_bands"), "Layered");
+    p.set(kKeyWaveformStyle, StyleSolid);
+    CHECK(!p.can("body_tint") && p.can("gradient_bands"), "Solid");
+    CHECK(p.can("readout_position") && p.can("clip_marker_opacity") && p.can("zoom_detail") && p.can("zoom_follow"), "under what is on");
+    p.set(kKeyHoverReadout, 0);
+    CHECK(!p.can("readout_position") && p.can("clip_marker_opacity") && p.can("zoom_detail"), "no readout");
+    p.set(kKeyClipMarkers, 0);
+    CHECK(!p.can("clip_marker_opacity") && p.can("zoom_detail") && p.can("zoom_follow"), "no clip markers");
+    p.set(kKeyZoomEnabled, 0);
+    CHECK(!p.can("zoom_detail") && !p.can("zoom_follow"), "no zoom");
+    CHECK(p.can("played_dimming") && p.can("cursor_effect") && !p.can("bpm_sync"), "no effect to sync");
+    p.set(kKeyCursorEffect, CursorEffectGlow);
+    CHECK(p.can("bpm_sync"), "Glow pulses");
+    p.set(kKeyCursorEffect, CursorEffectParticles);
+    CHECK(!p.can("bpm_sync"), "Particles go by the level");
+    p.set(kKeyCursorEffect, CursorEffectGlow);
+    p.set(kKeyShadePlayedPortion, 0);
+    CHECK(!p.can("played_dimming") && !p.can("cursor_effect") && !p.can("bpm_sync"), "nothing shaded");
+    CHECK(p.can("phrase_markers") && p.can("phrase_follow_grid") && !p.can("phrase_length") && !p.can("phrase_break_colours"), "markers off");
+    p.set(kKeyPhraseMarkers, 1);
+    CHECK(p.can("phrase_length") && p.can("phrase_break_colours"), "on");
+    Page without(false);
+    without.set(kKeyPhraseMarkers, 1);
+    CHECK(!without.can("phrase_markers") && !without.can("phrase_follow_grid") && !without.can("phrase_length") && !without.can("phrase_break_colours"),
+          "without BPM Analyzer");
+}
+
+void testChanges() {
+    TEST_CASE("changes");
+    Page p;
+    CHECK(p.change("played_dimming", 28.6) && p.stored(kKeyPlayedDimming) == 28, "a slider is cut to a whole number");
+    CHECK(settingText(p.row("played_dimming"), *p.store) == "28%", "its text");
+    CHECK(p.change("cache_size_mb", 0) && p.stored(kKeyCacheSizeMB) == 0, "an emptied field: no limit");
+    CHECK(!showsInSeekbars(p.row("cache_size_mb")) && !showsInSeekbars(p.row("cache_retention_days")) && showsInSeekbars(p.row("time_ruler")),
+          "whom it concerns");
+    CHECK(alsoChanged(p.row("time_ruler")).empty(), "alone");
+
+    CHECK(p.shown("theme") == 13, "P4 white at first");
+    CHECK(p.change("theme", 3) && p.stored(kKeyWaveColorLight) == 0xFF5E81AC && p.shown("theme") == 3, "Nord");
+    CHECK(alsoChanged(p.row("theme")) ==
+              (std::vector<std::string>{ "theme", "wave_color_light", "bg_color_light", "wave_color_dark", "bg_color_dark" }), "sets four colours");
+    CHECK(p.change("theme", 0) && p.shown("theme") == 3, "Custom sets none");
+    CHECK(p.change("bg_color_dark", 0xC0102030) && p.stored(kKeyBgColorDark) == 0xC0102030 && p.shown("theme") == 0, "a colour of one's own");
+    CHECK(alsoChanged(p.row("bg_color_dark")) == std::vector<std::string>{ "theme" }, "shows as Custom");
+}
+
+void testTexts() {
+    TEST_CASE("texts");
+    Page p;
+    std::set<std::string> hints;
+    for (const auto &[style, name] : p.row("waveform_style").choices) {
+        p.set(kKeyWaveformStyle, style);
+        hints.insert(styleHint(*p.store));
+    }
+    CHECK(hints.size() == StyleCount && !hints.contains(""), "each style has its own");
+    CHECK(cacheStatus(0, 0, 0) == "Cache: 0 KB, 0 tracks", "empty");
+    CHECK(cacheStatus(1048575, 7, 2) == "Cache: 1024 KB, 7 tracks (2 with fine detail)", "just below a megabyte");
+    CHECK(cacheStatus(1310720, 7, 0) == "Cache: 1.2 MB, 7 tracks", "half to even, as printf");
+    CHECK(clearCachePrompt().buttons == (std::vector<std::string>{ "Clear", "Cancel" }) && clearCachePrompt().cancel == 1, "asks first");
+    CHECK(missingFilesPrompt(0, 0).message == "No missing files found.", "none");
+    CHECK(missingFilesPrompt(1, 2048).message == "Removed 1 track whose files are gone, freeing 2 KB.", "one");
+    CHECK(missingFilesPrompt(12, 3000000).message == "Removed 12 tracks whose files are gone, freeing 2.9 MB.", "more");
+}
+
+}  // namespace
+
+int main() {
+    testRows();
+    testUnknown();
+    testEnabled();
+    testChanges();
+    testTexts();
+    return testsupport::summarize("SeekbarSettingsPageTests");
+}

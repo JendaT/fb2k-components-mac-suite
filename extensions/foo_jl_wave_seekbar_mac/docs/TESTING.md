@@ -72,6 +72,8 @@ with `CHECK` / `CHECK_EQ` / `CHECK_FLOAT_EQ` and `TEST_MAIN_END()`; both work):
 | `BeatJump` | beat numbers, jumps, the nearest beat, loops and what they ask of playback |
 | `MixerController` | clicks, drags, jumps and loops through the real `LoopEngine` on a player of the test's own (`MixerBench.h`): what is asked of the DSP and the player, what is heard and where the cursor is, against the log recorded from the view |
 | `SeekbarScene` | a frame, clicks, drags, the wheel, the bar, its menus and the settings, with a canvas and a painter that only take notes (`PictureFakes.h`) |
+| `SeekbarSession` | tracks, waveforms, details and grids that come or are late, position checks, the watchdog, locked sizes, the look, the context menu; the Mac's `SeekbarControllerTests` runs the same through the real controller against a recorded log |
+| `SeekbarSettingsPage` | what each preference shows, stores and allows, and the cache's texts; the Mac's `WaveformPreferencesTests` has the page with its controls |
 | `RenderPlan` | when the masks and the picture are made again, how wide, what each style paints; live resize |
 | `OverlayModel` | texts and places of the scales, chip, markers, badges, readout and bar; the menus; the spoken position |
 | `CursorEffectModel` | what each cursor effect asks the painter for, its tempo, sparks, fire and cracks |
