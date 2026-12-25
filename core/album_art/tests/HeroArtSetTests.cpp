@@ -12,6 +12,7 @@
 #include "album_art/HeroArtSet.h"
 #include "common/tests/Check.h"
 
+#include <functional>
 #include <algorithm>
 #include <optional>
 #include <string>
@@ -21,7 +22,7 @@ using namespace jl::album_art;
 
 namespace {
 
-// AlbumArtConfig.h's ArtworkType values, without the SDK.
+// ArtworkType.h's values, as numbers.
 enum { Front = 0, Back = 1, Disc = 2, Icon = 3, Artist = 4 };
 
 TEST(start) {
@@ -277,6 +278,50 @@ TEST(fetchKeepsShownImage) {
         CHECK_EQ(r.calls.size(), 1);  // without others only the first
         CHECK(r.calls[0].type == Icon && r.calls[0].palette == imageOf(Front));  // kept, palette from start
     }
+}
+
+// What reached the panel: "type bytes/palette [available]", with "!" for the first.
+struct Told {
+    std::string text;
+    void operator()(const std::vector<int>& available, int type, std::string bytes, bool first, std::string palette) {
+        text += (first ? "!" : "") + std::to_string(type) + " " + bytes + "/" + palette + " [";
+        for (int t : available) text += std::to_string(t);
+        text += "] ";
+    }
+};
+
+std::string told(const std::vector<std::pair<int, std::vector<int>>>& sent, bool includeOthers) {
+    Told out;
+    HeroReport<std::string, std::reference_wrapper<Told>> report(std::ref(out));
+    bool first = true;
+    for (const auto& [type, available] : sent) {
+        report(available, type, "b", first, "");
+        first = false;
+    }
+    report.finish(Disc, includeOthers);
+    return out.text;
+}
+
+TEST(reportOfAFetchThatEndedEarly) {
+    CHECK_EQ(told({}, true), "!2 / [] ");  // an error before the first image: one call with nothing
+    CHECK_EQ(told({}, false), "!2 / [] ");
+    // an error after two of four: the others are missing, each gone from the list
+    CHECK_EQ(told({{Front, {0, 1, 2, 4}}, {Back, {0, 1, 2, 4}}}, true),
+             "!0 b/ [0124] 1 b/ [0124] 2 / [014] 4 / [01] ");
+    CHECK_EQ(told({{Front, {0, 1, 2, 4}}}, false), "!0 b/ [0124] ");  // nobody waits for the others
+    CHECK_EQ(told({{Front, {0, 1}}, {Back, {0, 1}}}, true), "!0 b/ [01] 1 b/ [01] ");  // complete: nothing to add
+    CHECK_EQ(told({{Front, {0, 1, 2}}, {Back, {0, 2}}, {Disc, {0, 2}}}, true),
+             "!0 b/ [012] 1 b/ [02] 2 b/ [02] ");  // one that failed was told already
+}
+
+TEST(reportKnowsAnEmptyTrack) {
+    Told out;
+    HeroReport<std::string, std::reference_wrapper<Told>> report(std::ref(out));
+    CHECK(report.nothingAvailable());
+    report({Front}, Front, "b", true, "");
+    CHECK(!report.nothingAvailable());
+    report({}, Front, "", false, "");
+    CHECK(report.nothingAvailable());
 }
 
 }  // namespace

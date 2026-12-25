@@ -4,8 +4,8 @@
 //  The Hero view's images for one track: which one it starts on, how a step
 //  moves, and which decoded images it keeps.
 //
-//  - available holds the artwork types the track has (AlbumArtConfig.h's
-//    ArtworkType values) in enum order: Front, Back, Disc, Icon, Artist.
+//  - available holds the artwork types the track has (ArtworkType.h's
+//    values) in enum order: Front, Back, Disc, Icon, Artist.
 //  - The start is the layout's type= if the track has it, else Front, else
 //    the first available.
 //  - A step moves by delta and wraps both ways; the slideshow steps +1, which
@@ -15,6 +15,7 @@
 //  - A decode lands only in the art set whose bytes it read (HeroDecodeTicket).
 //  - One fetch's order (heroFetchInOrder): which image comes first, which one
 //    the palette comes from, and that one broken type never hides the others.
+//    HeroReport passes on what it emits, and tells the rest if it ends early.
 //
 //  Tested by tests/HeroArtSetTests.cpp.
 //
@@ -26,6 +27,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 JL_COMPONENT_BEGIN(album_art)
@@ -72,7 +74,7 @@ inline bool heroDecodeLands(const HeroDecodeTicket& asked, uint64_t generation, 
     return asked.generation == generation && asked.artSet == artSet;
 }
 
-// One Hero fetch, in order, with the host calls passed in (AlbumArtFetcher.mm
+// One Hero fetch, in order, with the host calls passed in (fb2k/ArtFetch.cpp
 // gives the SDK's; the tests give fakes). Types are 0 ..< typeCount.
 // - has(type) -> bool: the track has that type. The caller maps a check that
 //   fails (anything but an abort) to false, so that type is missing and the
@@ -154,5 +156,44 @@ void heroFetchInOrder(int typeCount, int layoutType, int keepType, bool includeO
         emit(available, type, bytes, false, B{});
     }
 }
+
+// What a Hero fetch emits, on its way to the panel. A fetch that an error ends still answers for every type: a step that
+// waits for one would wait for ever. After an abort nothing more is told: the panel has moved on.
+template <typename B, typename Emit> class HeroReport {
+public:
+    explicit HeroReport(Emit emit) : emit_(std::move(emit)) {}
+
+    void operator()(const std::vector<int>& available, int type, B bytes, bool first, B paletteBytes) {
+        available_ = available;
+        sent_.push_back(type);
+        if (first) firstSent_ = true;
+        emit_(available, type, std::move(bytes), first, std::move(paletteBytes));
+    }
+    // Nothing was sent, or what was sent last lists no type.
+    bool nothingAvailable() const { return available_.empty(); }
+
+    // Once the fetch has ended, but not by an abort. Without a first image: one call with nothing, on the layout's type.
+    // Else the types that are still missing follow as missing.
+    void finish(int layoutType, bool includeOthers) {
+        if (!firstSent_) {
+            emit_(std::vector<int>{}, layoutType, B{}, true, B{});
+            return;
+        }
+        if (!includeOthers) return;
+        std::vector<int> rest;
+        for (int type : available_) {
+            if (std::find(sent_.begin(), sent_.end(), type) == sent_.end()) rest.push_back(type);
+        }
+        for (int type : rest) {
+            std::erase(available_, type);
+            emit_(available_, type, B{}, false, B{});
+        }
+    }
+
+private:
+    Emit emit_;
+    bool firstSent_ = false;
+    std::vector<int> available_, sent_;                            // the list sent last, and the types told so far
+};
 
 JL_COMPONENT_END

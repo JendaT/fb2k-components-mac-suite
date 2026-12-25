@@ -2,9 +2,8 @@
 //  HeroSettings.h
 //
 //  Which view a panel shows (Hero or Classic), which track it follows, and the
-//  Hero view's Slideshow settings: the rules, with no storage. The controller
-//  reads the stored strings and numbers through AlbumArtConfig.h (configStore,
-//  prefix "foo_jl_album_art.") and hands them here.
+//  Hero view's Slideshow settings: the rules, with no storage. ArtSettings.h
+//  reads and writes the stored strings and numbers.
 //
 //  View
 //  - Keys: "view.layout" outside JL Shell, "view.shell.<slot>" inside it
@@ -117,6 +116,17 @@ inline TrackSource trackSourceFor(HostSlot slot, ViewChoice view, bool pageFollo
         return TrackSource::PlayingFirst;
     }
     return TrackSource::SelectionFirst;
+}
+
+// The track itself. playing and selected each give one, or an empty one (false in a bool test); the second is asked only if
+// the first has none.
+template <class Playing, class Selected> auto trackFor(TrackSource source, Playing&& playing, Selected&& selected) {
+    if (source == TrackSource::PlayingFirst) {
+        auto track = playing();
+        return track ? track : selected();
+    }
+    auto track = selected();
+    return track ? track : playing();
 }
 
 inline bool slideshowOn(std::optional<long long> stored) { return !stored || *stored != 0; }

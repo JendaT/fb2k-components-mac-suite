@@ -15,8 +15,7 @@
 #import "../Core/ArtworkSaveController.h"
 
 #ifdef __cplusplus
-#include "../Core/AlbumArtConfig.h"
-#include <foobar2000/SDK/foobar2000.h>
+#include "../fb2k_sdk.h"
 #endif
 
 NS_ASSUME_NONNULL_BEGIN
@@ -36,21 +35,12 @@ extern NSNotificationName const JLAlbumArtSettingsChangedNotification;
                          bundle:(nullable NSBundle *)nibBundleOrNil NS_UNAVAILABLE;
 - (instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 
-// From AlbumArtCallbackManager, on main: the track to show may have changed.
-// The panel reads it from the manager and shows it, or clears.
+// From jl::album_art::ArtPanels (its ArtPanel says when), on main.
 - (void)trackSourceChanged;
-
-// From AlbumArtCallbackManager at quit, on main, after the shutdown gate closed:
-// let go of every track handle this panel holds.
 - (void)releaseTracksForQuit;
-
-// From AlbumArtCallbackManager, on main: the playing track's title or tags may
-// have changed. A Hero panel formats its text again (no refetch).
 - (void)playingTrackInfoChanged;
 
 #ifdef __cplusplus
-// From AlbumArtCallbackManager (metadb_io_callback), on main: these tracks
-// changed. A Hero panel showing one of them formats its text again.
 - (void)tracksDidChange:(metadb_handle_list_cref)items;
 
 // Shows a track. Classic fetches as it always has; Hero refetches, keeping the

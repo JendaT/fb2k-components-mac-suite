@@ -45,7 +45,6 @@ fi
 # script, matching generate_xcode_project.rb. Files that pull in the
 # foobar2000 SDK or AppKit cannot compile standalone and are excluded.
 SDK_DEPENDENT_SOURCES=(
-    "AlbumArtFetcher.mm"
     "ArtworkEmbedController.mm"
     "ArtworkSaveController.mm"
     "TrackMetadataFB2K.mm"

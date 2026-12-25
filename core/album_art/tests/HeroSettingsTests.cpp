@@ -83,6 +83,20 @@ TEST(trackSource) {
     CHECK(trackSourceFor(HostSlot::Page, ViewChoice::Hero) == TrackSource::PlayingFirst);  // which is the default
 }
 
+TEST(track) {
+    using Track = std::optional<int>;
+    const auto show = [](TrackSource source, Track playing, Track selected) {
+        std::string asked;
+        const Track got = trackFor(source, [&] { asked += 'p'; return playing; }, [&] { asked += 's'; return selected; });
+        return asked + ":" + (got ? std::to_string(*got) : "none");
+    };
+    CHECK_EQ(show(TrackSource::SelectionFirst, 1, 2), "s:2");
+    CHECK_EQ(show(TrackSource::SelectionFirst, 1, {}), "sp:1");
+    CHECK_EQ(show(TrackSource::PlayingFirst, 1, 2), "p:1");
+    CHECK_EQ(show(TrackSource::PlayingFirst, {}, 2), "ps:2");
+    CHECK_EQ(show(TrackSource::PlayingFirst, {}, {}), "ps:none");
+}
+
 TEST(slideshow) {
     CHECK(slideshowOn(std::nullopt));  // absent is on
     CHECK(!slideshowOn(0LL));  // 0 is off

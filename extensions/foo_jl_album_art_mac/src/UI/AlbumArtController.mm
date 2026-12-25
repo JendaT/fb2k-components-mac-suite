@@ -20,14 +20,13 @@
 //
 
 #import "AlbumArtController.h"
-#import "../Core/AlbumArtFetcher.h"
-#import "../Core/AlbumArtConfig.h"
 #import "../Core/TrackMetadata.h"
 #import "../Core/TrackMetadata+FB2K.h"
 #import "../Core/ArtworkResult.h"
 #import "../Core/ArtworkEmbedController.h"
 #import "../Core/RemoteArtworkTypes.h"
 #import "../../../../shared/NetworkReachability.h"
+#include "album_art/ArtSettings.h"
 #include "album_art/HeroArtSet.h"
 #include "album_art/HeroImageSizes.h"
 #include "../Core/ArtPaletteImage.h"
@@ -35,15 +34,22 @@
 #include "../Core/HeroImage.h"
 #include "album_art/HeroSettings.h"
 #include "album_art/HostGate.h"
+#include "album_art/fb2k/ArtFetch.h"
+#include "album_art/fb2k/ArtPanels.h"
+#include "fb2k/SdkServices.h"
 #include "Bridge.h"
 
 #include <atomic>
-#include <climits>
 #include <memory>
 #include <optional>
 #include <string>
 
-using namespace albumart_config;
+using jl::album_art::ArtFetchWork;
+using jl::album_art::ArtPanels;
+using jl::album_art::ArtTickets;
+using jl::album_art::artTickets;
+using jl::album_art::ArtworkType;
+using jl::album_art::artworkTypeName;
 using jl::album_art::ViewChoice;
 
 NSNotificationName const JLAlbumArtSettingsChangedNotification = @"JLAlbumArtSettingsChangedNotification";
@@ -57,6 +63,37 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 static dispatch_queue_t AlbumArtFetchQueue() {
     return dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
 }
+
+static jl::SettingsStore &Settings() {
+    static auto *const store = new std::shared_ptr<jl::SettingsStore>(jl::fb2kx::makeSettingsStore());
+    return **store;
+}
+
+static NSData *_Nullable DataOrNil(const jl::SharedBytes &bytes) { return bytes ? jl::data(bytes) : nil; }
+
+static NSArray<NSNumber *> *TypeNumbers(const std::vector<int> &types) {
+    NSMutableArray<NSNumber *> *numbers = [NSMutableArray arrayWithCapacity:types.size()];
+    for (int type : types) [numbers addObject:@(type)];
+    return numbers;
+}
+
+// Between the callbacks and the panel, which it doesn't keep alive.
+namespace {
+class PanelLink : public jl::album_art::ArtPanel {
+public:
+    explicit PanelLink(AlbumArtController *controller) : _controller(controller) {}
+    void trackSourceChanged() override { [_controller trackSourceChanged]; }
+    void playingTrackInfoChanged() override { [_controller playingTrackInfoChanged]; }
+    void tracksChanged(metadb_handle_list_cref tracks) override {
+        AlbumArtController *controller = _controller;  // a message to nil would still make the reference
+        if (controller) [controller tracksDidChange:tracks];
+    }
+    void releaseTracksForQuit() override { [_controller releaseTracksForQuit]; }
+
+private:
+    __weak AlbumArtController *_controller;
+};
+}  // namespace
 
 // What one Hero fetch has delivered so far, on main. The start image comes
 // through the decode queue, so the other types' bytes usually arrive first;
@@ -118,7 +155,8 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     // The latest fetch out for this panel, for its abort when a newer one
     // starts (each fetch aborts the one before it). Weak: only the fetch's
     // block owns its ticket.
-    std::weak_ptr<jl::GateHeld<AlbumArtFetchWork>> _runningJob;
+    ArtTickets::Ticket::weak_type _runningJob;
+    std::shared_ptr<PanelLink> _panelLink;
     // Hero decodes: no host calls, so no place in the gate.
     dispatch_queue_t _decodeQueue;
 
@@ -207,7 +245,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
             // Parse type parameter (only a string: the host builds this dictionary)
             id typeStr = params[@"type"];
             if ([typeStr isKindOfClass:[NSString class]]) {
-                _defaultType = parseTypeFromString([(NSString *)typeStr UTF8String]);
+                _defaultType = jl::album_art::parseArtworkType(jl::str((NSString *)typeStr));
                 _typeGiven = [(NSString *)typeStr length] > 0;
             }
 
@@ -256,7 +294,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    AlbumArtCallbackManager::instance().unregisterController(self);
+    ArtPanels::instance().remove(_panelLink.get());
     [_heroView stopSlideshow];
     [self abortRunningJob];
 }
@@ -277,7 +315,8 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     [super viewDidLoad];
 
     // Register for playback callbacks
-    AlbumArtCallbackManager::instance().registerController(self);
+    if (!_panelLink) _panelLink = std::make_shared<PanelLink>(self);
+    ArtPanels::instance().add(_panelLink);
 
     // Check if there's a currently playing track
     metadb_handle_ptr currentTrack = [self trackToShow];
@@ -293,18 +332,13 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 #pragma mark - Settings
 
 - (std::optional<std::string>)storedView {
-    pfc::string8 stored = getConfigString(jl::album_art::viewKey(_hostSlot).c_str(), "");
-    if (stored.is_empty()) return std::nullopt;
-    return std::string(stored.c_str());
+    return jl::album_art::storedView(Settings(), _hostSlot);
 }
 
 - (void)readSlideshowSettings {
-    const int64_t absent = INT64_MIN;
-    const int64_t on = getConfigInt(jl::album_art::kSlideshowKey, absent);
-    const int64_t seconds = getConfigInt(jl::album_art::kSlideshowSecondsKey, absent);
-    _slideshowOn = jl::album_art::slideshowOn(on == absent ? std::nullopt : std::optional<long long>(on));
-    _slideshowSeconds =
-        jl::album_art::slideshowSeconds(seconds == absent ? std::nullopt : std::optional<long long>(seconds));
+    const jl::album_art::Slideshow slideshow = jl::album_art::storedSlideshow(Settings());
+    _slideshowOn = slideshow.on;
+    _slideshowSeconds = slideshow.seconds;
 }
 
 - (void)postSettingsChanged {
@@ -385,7 +419,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 #pragma mark - Playback Callbacks
 
 - (metadb_handle_ptr)trackToShow {
-    return AlbumArtCallbackManager::instance().trackFor(jl::album_art::trackSourceFor(_hostSlot, _viewChoice));
+    return ArtPanels::instance().trackFor(jl::album_art::trackSourceFor(_hostSlot, _viewChoice));
 }
 
 - (void)trackSourceChanged {
@@ -450,7 +484,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 // before the place is given up. The hop back to main captures plain data.
 - (void)startFetchForTrack:(const metadb_handle_ptr&)track {
     if (jl::album_art::hostIsShuttingDown()) return;
-    AlbumArtFetchTicket ticket = albumArtFetchTicket(track);
+    const ArtTickets::Ticket ticket = artTickets().make(track);
     if (!*ticket) return;
 
     [self abortRunningJob];
@@ -461,14 +495,18 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     __weak AlbumArtController *weakSelf = self;
 
     dispatch_async(AlbumArtFetchQueue(), ^{
-        AlbumArtFetchWork &work = ticket->value();
+        ArtFetchWork &work = ticket->value();
         // Queued work that a newer fetch or the quit overtook makes no host call
         if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown()) return;
 
-        NSArray<NSNumber*>* available = [AlbumArtFetcher availableTypesForTrack:work.track abort:work.abort];
+        NSArray<NSNumber *> *available = TypeNumbers(jl::album_art::availableTypes(work.track, work.abort));
         if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown()) return;
 
-        NSImage* image = [AlbumArtFetcher fetchArtworkForTrack:work.track type:type abort:work.abort];
+        NSImage *image = nil;
+        @autoreleasepool {
+            NSData *bytes = DataOrNil(jl::album_art::fetchArtwork(work.track, type, work.abort));
+            if (bytes) image = [[NSImage alloc] initWithData:bytes];
+        }
         if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown()) return;
 
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -483,13 +521,10 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     // Freeing the block frees the ticket: the track goes, then the place.
 }
 
-// Off main, like the quit's aborts (albumArtSendAborts says why).
 - (void)abortRunningJob {
-    AlbumArtFetchTicket running = _runningJob.lock();
+    ArtTickets::Ticket running = _runningJob.lock();
     _runningJob.reset();
-    if (running) {
-        albumArtSendAborts({running});
-    }
+    if (running) artTickets().stop({std::move(running)});
 }
 
 - (void)handlePlaybackStop {
@@ -571,7 +606,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 
 - (void)heroStartFetchKeepingType:(BOOL)keep {
     if (jl::album_art::hostIsShuttingDown() || !self.currentTrack.is_valid()) return;
-    AlbumArtFetchTicket ticket = albumArtFetchTicket(self.currentTrack);
+    const ArtTickets::Ticket ticket = artTickets().make(self.currentTrack);
     if (!*ticket) return;
 
     [self abortRunningJob];
@@ -595,21 +630,19 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     __weak AlbumArtController *weakSelf = self;
 
     dispatch_async(AlbumArtFetchQueue(), ^{
-        AlbumArtFetchWork &work = ticket->value();
+        ArtFetchWork &work = ticket->value();
         // Queued work that a newer fetch or the quit overtook makes no host call
         if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown() || latest->load() != generation) return;
 
         // Captures the generation, the latest one, the decode queue and a weak
         // self: never the ticket or a track handle.
-        [AlbumArtFetcher fetchHeroDataForTrack:work.track
-                                     startType:startType
-                                      keepType:keepType
-                                 includeOthers:YES
-                                         abort:work.abort
-                                       onImage:^(NSArray<NSNumber *> *available, ArtworkType type, NSData *bytes,
-                                                 BOOL first, NSData *paletteBytes) {
+        const jl::album_art::OnHeroImage onImage = [=](const std::vector<int> &availableTypes, int typeValue,
+                                                       jl::SharedBytes imageBytes, bool first,
+                                                       jl::SharedBytes sampleBytes) {
             if (jl::album_art::hostIsShuttingDown() || latest->load() != generation) return;
-            const NSInteger typeValue = static_cast<NSInteger>(type);
+            NSArray<NSNumber *> *available = TypeNumbers(availableTypes);
+            NSData *bytes = DataOrNil(imageBytes);
+            NSData *paletteBytes = DataOrNil(sampleBytes);
             if (!first) {
                 // The other images' bytes go to main as they are; decoded on demand.
                 dispatch_async(dispatch_get_main_queue(), ^{
@@ -653,7 +686,10 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
                     [strongSelf heroApplyArt:art image:image bytes:bytes type:typeValue available:available];
                 });
             });
-        }];
+        };
+        @autoreleasepool {
+            jl::album_art::fetchHeroArt(work.track, startType, static_cast<int>(keepType), true, work.abort, onImage);
+        }
     });
     // Freeing the block frees the ticket: the track goes, then the place.
 }
@@ -1186,17 +1222,17 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
         [self requestView:view];
         return;
     }
-    setConfigString(jl::album_art::viewKey(_hostSlot).c_str(), jl::album_art::viewStoredName(view));
+    jl::album_art::storeView(Settings(), _hostSlot, view);
     [self postSettingsChanged];
 }
 
 - (void)menuToggleSlideshow:(NSMenuItem*)sender {
-    setConfigInt(jl::album_art::kSlideshowKey, _slideshowOn ? 0 : 1);
+    jl::album_art::storeSlideshowOn(Settings(), !_slideshowOn);
     [self postSettingsChanged];
 }
 
 - (void)menuSlideshowInterval:(NSMenuItem*)sender {
-    setConfigInt(jl::album_art::kSlideshowSecondsKey, sender.tag);
+    jl::album_art::storeSlideshowSeconds(Settings(), static_cast<int>(sender.tag));
     [self postSettingsChanged];
 }
 
