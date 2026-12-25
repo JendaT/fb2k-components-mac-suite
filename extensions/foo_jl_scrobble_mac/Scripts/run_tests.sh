@@ -53,7 +53,7 @@ TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test widget_controller_tests Widget
 
 echo "==> Compiling unit tests (Preferences page)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test preferences_page_tests PreferencesPageTests.mm \
-    UI/ScrobblePreferencesController.mm ../../../shared/mac/{MacPrompts,MacCalendar}.mm
+    UI/{ScrobblePreferencesController,ScrobbleConnectPrompt}.mm ../../../shared/mac/{MacPrompts,MacCalendar}.mm
 
 echo "==> Compiling unit tests (Colours)..."
 mac_test color_utils_tests ColorUtilsTests.mm

@@ -20,6 +20,19 @@ static constexpr Millis kIdleTimeout{static_cast<std::int64_t>(LastFm::kRequestT
 static constexpr std::int64_t kNotJsonCode = 3840;
 static constexpr std::int64_t kTimedOutCode = -1001;
 
+// NSURLErrorNetworkConnectionLost, ERROR_WINHTTP_CONNECTION_ERROR
+static constexpr int kConnectionLost[] = {-1005, 12030};
+
+bool mayHaveArrived(const Error& e) {
+    return e.kind == ErrorKind::Timeout || (e.kind == ErrorKind::Unreachable && std::ranges::find(kConnectionLost, e.code) != std::end(kConnectionLost));
+}
+
+std::optional<std::string> redirectMessage(const HttpResponse& response) {
+    if (response.status < 300 || response.status > 399) return std::nullopt;
+    const std::string_view to = header(response.headers, "Location");
+    return "The server redirects to " + std::string(to.empty() ? "another address" : to) + ". Reconnect with that address.";
+}
+
 ApiError networkError(const Error& e) {
     if (e.kind == ErrorKind::Timeout) return {ApiError::Source::Network, kTimedOutCode, "The request timed out."};
     // "address: reason"; a reason may be all there is
@@ -29,59 +42,76 @@ ApiError networkError(const Error& e) {
     return {ApiError::Source::Network, e.code, std::move(reason)};
 }
 
-LastFmApi::LastFmApi(std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, ApiKeys keys)
-    : http_(std::move(http)), executor_(std::move(executor)), keys_(std::move(keys)) {}
+LastFmApi::LastFmApi(std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, LastFmEndpoint endpoint)
+    : http_(std::move(http)), executor_(std::move(executor)), endpoint_(std::move(endpoint)) {}
 
 // Requests
 
 void LastFmApi::post(LastFmRequest::Params params, JsonDone done) {
-    params["api_key"] = keys_.key;
+    params["api_key"] = endpoint_.keys.key;
     params["format"] = "json";
-    params["api_sig"] = LastFmRequest::signature(params, keys_.secret);
+    params["api_sig"] = LastFmRequest::signature(params, endpoint_.keys.secret);
     const std::string body = LastFmRequest::formBody(params);
 
     HttpRequest request;
     request.method = "POST";
-    request.url = LastFm::kBaseUrl;
+    request.url = endpoint_.apiUrl;
     request.headers.emplace_back("Content-Type", "application/x-www-form-urlencoded");
     request.body.assign(body.begin(), body.end());
-    send(std::move(request), std::move(done));
+    send(std::move(request), readPosted, std::move(done));
 }
 
 void LastFmApi::get(LastFmRequest::Params params, JsonDone done) {
-    params["api_key"] = keys_.key;
+    params["api_key"] = endpoint_.keys.key;
     params["format"] = "json";
 
     HttpRequest request;
     // Leaves "+" as it is, which Last.fm reads as a space
-    request.url = std::string(LastFm::kBaseUrl) + "?" + url::composeQuery(url::Query(params.begin(), params.end()));
-    send(std::move(request), std::move(done));
+    request.url = endpoint_.apiUrl + "?" + url::composeQuery(url::Query(params.begin(), params.end()));
+    send(std::move(request), readFetched, std::move(done));
 }
 
-void LastFmApi::send(HttpRequest request, JsonDone done) {
+void LastFmApi::send(HttpRequest request, Answer (*read)(const HttpResponse& response), JsonDone done) {
     request.headers.emplace_back("User-Agent", kUserAgent);
     request.idleTimeout = kIdleTimeout;
     request.totalTimeout = 2 * kIdleTimeout;
-    http_->send(std::move(request), {}, [executor = executor_, deliver = life_.guard(std::move(done))](Result<HttpResponse> result) mutable {
-        Json json;
-        std::optional<ApiError> error;
-        if (!result) {
-            error = networkError(result.error());
-        } else {
-            // Whatever the HTTP status was: Last.fm's error code is in the body
-            const Bytes& body = result.value().body;
-            LastFmReply::Reply reply = LastFmReply::decode({reinterpret_cast<const char*>(body.data()), body.size()});
-            switch (reply.kind) {
-                case LastFmReply::Reply::Kind::Answer: json = std::move(reply.json); break;
-                case LastFmReply::Reply::Kind::ApiError: error = lastFmError(static_cast<LastFmErrorCode>(reply.errorCode), reply.message); break;
-                case LastFmReply::Reply::Kind::NotJson:
-                    error = {ApiError::Source::Reply, kNotJsonCode, "The data couldn\u2019t be read because it isn\u2019t in the correct format."};
-                    break;
-                case LastFmReply::Reply::Kind::NotAnObject: error = lastFmError(LastFmErrorOperationFailed, "Invalid response"); break;
-            }
-        }
-        executor->postMain([deliver = std::move(deliver), json = std::move(json), error = std::move(error)]() mutable { deliver(json, error); });
+    // Another server's address is typed by the user; a redirect would lose the
+    // request body or carry the session key elsewhere
+    if (!endpoint_.isLastFm()) request.onRedirect = [](Redirect& next) { next.follow = false; };
+    http_->send(std::move(request), {}, [executor = executor_, read, deliver = life_.guard(std::move(done))](Result<HttpResponse> result) mutable {
+        Answer answer = result ? read(result.value()) : Answer{{}, networkError(result.error())};
+        executor->postMain([deliver = std::move(deliver), answer = std::move(answer)]() mutable { deliver(answer.json, answer.error); });
     });
+}
+
+static LastFmReply::Reply decoded(const HttpResponse& response) {
+    return LastFmReply::decode({reinterpret_cast<const char*>(response.body.data()), response.body.size()});
+}
+
+LastFmApi::Answer LastFmApi::readPosted(const HttpResponse& response) {
+    using Kind = LastFmReply::Reply::Kind;
+    LastFmReply::Reply reply = decoded(response);
+    const std::string status = "HTTP " + std::to_string(response.status);
+    if (reply.kind == Kind::NotJson || reply.kind == Kind::NotAnObject) {
+        return {{}, lastFmError(LastFmErrorOperationFailed,
+                                redirectMessage(response).value_or(response.status == 200 ? "Unexpected reply from the server" : status))};
+    }
+    if (reply.kind == Kind::ApiError) return {{}, lastFmError(static_cast<LastFmErrorCode>(reply.errorCode), reply.message)};
+    // An HTTP failure without an API error code is a server problem
+    if (response.status < 200 || response.status > 299) return {{}, lastFmError(LastFmErrorOperationFailed, status)};
+    return {std::move(reply.json), {}};
+}
+
+LastFmApi::Answer LastFmApi::readFetched(const HttpResponse& response) {
+    using Kind = LastFmReply::Reply::Kind;
+    LastFmReply::Reply reply = decoded(response);
+    switch (reply.kind) {
+        case Kind::Answer: return {std::move(reply.json), {}};
+        case Kind::ApiError: return {{}, lastFmError(static_cast<LastFmErrorCode>(reply.errorCode), reply.message)};
+        case Kind::NotAnObject: return {{}, lastFmError(LastFmErrorOperationFailed, "Invalid response")};
+        case Kind::NotJson: break;
+    }
+    return {{}, ApiError{ApiError::Source::Reply, kNotJsonCode, "The data couldn\u2019t be read because it isn\u2019t in the correct format."}};
 }
 
 /// Fails, or gives what `read` finds in the reply
@@ -109,7 +139,7 @@ void LastFmApi::requestSession(const std::string& token, ApiDone<Session> done) 
 }
 
 std::string LastFmApi::authorizationUrl(const std::string& token) const {
-    return std::string(LastFm::kAuthUrl) + "?api_key=" + keys_.key + "&token=" + LastFmRequest::encode(token);
+    return endpoint_.authUrl + "?api_key=" + endpoint_.keys.key + "&token=" + LastFmRequest::encode(token);
 }
 
 // With the account
@@ -165,7 +195,8 @@ void LastFmApi::scrobble(std::span<const Track> tracks, ApiDone<LastFmReply::Scr
     }
     const std::span<const Track> batch = tracks.first(std::min<std::size_t>(tracks.size(), LastFm::kMaxScrobblesPerBatch));
     post(LastFmRequest::scrobble(batch, session_->key), answer<LastFmReply::ScrobbleCounts>(std::move(done), [](const Json& reply) -> ApiReply<LastFmReply::ScrobbleCounts> {
-        return {LastFmReply::scrobbleCounts(reply), {}};
+        if (const auto counts = LastFmReply::scrobbleCounts(reply)) return {*counts, {}};
+        return {{}, lastFmError(LastFmErrorOperationFailed, "Unexpected scrobble response")};
     }));
 }
 

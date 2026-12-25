@@ -38,22 +38,41 @@ TEST(changes_are_told_later_on_the_main_thread) {
     CHECK_EQ(f.changes, 1);
 }
 
-TEST(saved_two_seconds_after_the_last_change) {
+// Later changes don't put it off: while a long queue drains, they come every second
+TEST(saved_two_seconds_after_the_first_change) {
     Fixture f;
     f.queue.enqueue(f.play("One", 900));
-    f.queue.enqueue(f.play("Two", 600));
-    f.w.advance(10);
-    CHECK_EQ(f.w.file->saves, 0);                   // the submission saves
-    f.queue.requeue(f.queue.dequeue(1));
     f.w.advance(1.5);
-    f.queue.remove({f.queue.pending().back().submissionId});
-    f.w.advance(1.9);
+    f.queue.enqueue(f.play("Two", 600));
+    f.queue.enqueue(f.play("Three", 300));
+    f.w.advance(0.4);
     CHECK_EQ(f.w.file->saves, 0);
     f.w.advance(0.1);
     CHECK_EQ(f.w.file->saves, 1);
-    CHECK_EQ(f.saved(), "One ");
+    CHECK_EQ(f.saved(), "One Two Three ");
     f.w.advance(60);
     CHECK_EQ(f.w.file->saves, 1);
+    f.queue.remove({f.queue.pending().back().submissionId});
+    f.w.advance(2);
+    CHECK_EQ(f.w.file->saves, 2);
+    CHECK_EQ(f.saved(), "One Two ");
+}
+
+// Taking a batch saves nothing by itself, but whatever is saved has it
+TEST(the_batch_being_sent_is_saved) {
+    Fixture f;
+    f.queue.enqueue(f.play("One", 900));
+    f.queue.enqueue(f.play("Two", 600));
+    const std::vector<Track> batch = f.queue.dequeue(1);
+    f.queue.saveNow();
+    CHECK_EQ(f.saved(), "One Two ");
+    f.queue.markSubmitted(batch);
+    f.queue.saveNow();
+    CHECK_EQ(f.saved(), "Two ");
+    f.queue.dequeue(1);
+    f.queue.discardAll();
+    f.w.advance(2);
+    CHECK(!f.w.file->held);
 }
 
 // The timer was one of the default run loop mode

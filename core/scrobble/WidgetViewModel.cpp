@@ -190,11 +190,11 @@ WidgetChoices WidgetViewModel::choices() const {
     return {.mode = mode_, .period = period_, .kind = kind_, .trackCount = info.trackCount, .interval = info.slideshowInterval, .screens = info.slideshowScreens};
 }
 
-std::optional<WidgetAction> WidgetViewModel::press(Point at) const {
+std::optional<WidgetAction> WidgetViewModel::press(Point at, bool asSecondary) const {
     using Do = WidgetAction::Do;
     const bool charts = mode_ == WidgetMode::Charts;
     if (places_.link.contains(at)) return WidgetAction{Do::OpenProfile};
-    if (places_.slideshow.contains(at)) return WidgetAction{Do::ToggleSlideshow};
+    if (places_.slideshow.contains(at)) return asSecondary ? showMenu(WidgetMenu::Slideshow) : WidgetAction{Do::ToggleSlideshow};
     if (places_.reload.contains(at)) return WidgetAction{Do::Refresh};
 
     if (hover_.mode) return showMenu(WidgetMenu::Mode);

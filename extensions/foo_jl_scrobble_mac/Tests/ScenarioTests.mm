@@ -2,10 +2,10 @@
 //  ScenarioTests.mm
 //  foo_jl_scrobble_mac
 //
-//  core/scrobble/tests/fixtures/scenarios.txt with what the Mac adds: the
-//  queue's file, and addresses that go through NSURL. Playback comes in through
+//  core/scrobble/tests/fixtures/{scenarios,service_scenarios}.txt with what the
+//  Mac adds: the queues' files, and addresses that go through NSURL. Playback comes in through
 //  the SDK's callback, over the stub of the SDK in stub/. ScenarioTests.cpp runs
-//  the file with the core alone.
+//  the files with the core alone.
 //
 
 #import <Foundation/Foundation.h>
@@ -29,21 +29,22 @@ struct Folder {
     NSString* const path = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     Folder() { [NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil]; }
     ~Folder() { [NSFileManager.defaultManager removeItemAtPath:path error:nil]; }
-    NSString* queueFile() const { return [path stringByAppendingPathComponent:@"queue.plist"]; }
+    std::shared_ptr<jl::scrobble::QueueFile> queueFile(const std::string& name) const { return std::make_shared<ScrobbleQueueFile>(at(name)); }
+    NSString* at(const std::string& name) const { return [[path stringByAppendingPathComponent:jl::ns(name)] stringByAppendingPathExtension:@"plist"]; }
 };
 
 class MacRig final : Folder, public fake::ScrobblerRig {
 public:
-    MacRig() : ScrobblerRig(std::make_shared<ScrobbleQueueFile>(queueFile())) { current = &s; }
+    MacRig() : ScrobblerRig([this](const std::string& name) { return queueFile(name); }) { current = &s; }
     ~MacRig() override { current = nullptr; }
 
-    void saved(const std::vector<Play>& plays) override {
+    void saved(const std::string& service, const std::vector<Play>& plays) override {
         NSMutableArray* tracks = [NSMutableArray array];
         for (const Play& p : plays) [tracks addObject:[ScrobbleTrack trackWithCoreTrack:fake::track(p, w.clock->wall())]];
-        [[NSKeyedArchiver archivedDataWithRootObject:tracks requiringSecureCoding:YES error:nil] writeToFile:queueFile() atomically:YES];
+        [[NSKeyedArchiver archivedDataWithRootObject:tracks requiringSecureCoding:YES error:nil] writeToFile:pathOf(service) atomically:YES];
     }
-    std::string file() override {
-        NSData* data = [NSData dataWithContentsOfFile:queueFile()];
+    std::string file(const std::string& service) override {
+        NSData* data = [NSData dataWithContentsOfFile:pathOf(service)];
         if (!data) return "no file";
         NSSet* classes = [NSSet setWithObjects:NSArray.class, ScrobbleTrack.class, nil];
         NSArray<ScrobbleTrack*>* tracks = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:data error:nil];
@@ -63,6 +64,7 @@ public:
 
 private:
     using Callback = play_callback_static;
+    NSString* pathOf(const std::string& service) { return at(fake::named(s, service).info().queueName()); }
     std::unique_ptr<Callback> callback_ = stub::makeCallback();
 
     std::string sentUrl(const std::string& u) const override { return jl::str([NSURL URLWithString:jl::ns(u)].absoluteString); }
@@ -104,5 +106,11 @@ bool jl::fb2kx::guarded(const char* where, const std::function<void()>& f) noexc
 TEST(scenarios) {
     @autoreleasepool {
         scenarios::runAll([] { return std::make_unique<MacRig>(); });
+    }
+}
+
+TEST(service_scenarios) {
+    @autoreleasepool {
+        scenarios::runFile("service_scenarios.txt", [] { return std::make_unique<MacRig>(); }, scenarios::run);
     }
 }

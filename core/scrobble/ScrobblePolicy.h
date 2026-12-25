@@ -11,7 +11,7 @@
 
 #include <algorithm>
 
-#include "scrobble/LastFmErrors.h"
+#include "scrobble/ApiReply.h"
 
 JL_COMPONENT_BEGIN(scrobble)
 
@@ -33,6 +33,13 @@ inline ScrobbleErrorAction ScrobbleActionForErrorCode(LastFmErrorCode code) {
     if (LastFmErrorShouldSuspend(code)) return ScrobbleErrorActionSuspend;
     if (LastFmErrorIsRetriable(code)) return ScrobbleErrorActionRetry;
     return ScrobbleErrorActionDrop;
+}
+
+/// Only an answer from Last.fm itself can reject a scrobble. Everything else
+/// (offline, timeout, a reply that isn't JSON) says nothing about the track.
+inline ScrobbleErrorAction ScrobbleActionForError(const ApiError& error) {
+    if (error.source != ApiError::Source::LastFm) return ScrobbleErrorActionRetry;
+    return ScrobbleActionForErrorCode(static_cast<LastFmErrorCode>(error.code));
 }
 
 /// Next delay after a retriable failure: doubles, capped at 5 minutes

@@ -11,6 +11,8 @@ JL_COMPONENT_BEGIN(scrobble)
 
 // Last.fm needs a moment before it lists what was just scrobbled
 static constexpr Millis kPlaysDelay{15000};
+// Seconds that a chart is kept at least while the slideshow is on: it comes back to a chart every few seconds
+static constexpr std::int64_t kSlideshowCache = 300;
 static constexpr std::int64_t kLongestInterval = 1'000'000'000;         // seconds; more would overflow
 
 /// As the platform's URL type writes it; "" for what it refuses, which then counts as none
@@ -42,11 +44,11 @@ WidgetModel::WidgetModel(Scrobbler& scrobbler, std::shared_ptr<WidgetViewModel> 
     // Not at once: whoever tells is in the middle of something
     const auto later = [this](auto f) { return [this, f] { s_.executor->postMain(life_.guard(f)); }; };
     account_ = s_.auth.changed.add(later([this] { accountChanged(); }));
-    queue_ = s_.submitter.stateChanged.add(later([this] { updateQueue(); }));
-    scrobbled_ = s_.submitter.scrobbled.add([this](const LastFmReply::ScrobbleCounts& counts) {
+    queue_ = s_.accounts.lastFm().changed.add(later([this] { updateQueue(); }));
+    scrobbled_ = s_.accounts.lastFm().scrobbled.add([this](const LastFmReply::ScrobbleCounts& counts) {
         s_.executor->postMain(life_.guard([this, accepted = counts.accepted] { scrobbled(accepted); }));
     });
-    nowPlaying_ = s_.submitter.nowPlayingChanged.add([this](const Track* track) {
+    nowPlaying_ = s_.accounts.nowPlayingChanged.add([this](const Track* track) {
         s_.executor->postMain(life_.guard([this, track = track ? std::optional(*track) : std::nullopt] { nowPlaying(track); }));
     });
     settings_ = s_.settingChanged.add([this](std::string_view key) {
@@ -105,7 +107,7 @@ void WidgetModel::updateAccount() {
 }
 
 void WidgetModel::updateQueue() {
-    view_->info.queued = static_cast<std::int64_t>(s_.queue.pendingCount() + s_.queue.inFlightCount());
+    view_->info.queued = static_cast<std::int64_t>(s_.accounts.lastFm().queuedCount());
     host_.redraw();
 }
 
@@ -189,12 +191,11 @@ void WidgetModel::perform(const WidgetAction& action) {
 
         case Do::SelectPeriod: selectPeriod(static_cast<ChartPeriod>(action.value)); restartCountdown(); break;
         case Do::SelectKind: selectKind(static_cast<ChartKind>(action.value)); restartCountdown(); break;
-        case Do::SelectMode: selectMode(static_cast<WidgetMode>(action.value)); restartCountdown(); break;
+        case Do::SelectMode: chooseMode(static_cast<WidgetMode>(action.value)); break;
         case Do::SelectTrackCount: selectTrackCount(action.value); restartCountdown(); break;
         case Do::PreviousMode:
         case Do::NextMode:                                              // there are two
-            selectMode(view_->mode() == WidgetMode::Charts ? WidgetMode::Tracks : WidgetMode::Charts);
-            restartCountdown();
+            chooseMode(view_->mode() == WidgetMode::Charts ? WidgetMode::Tracks : WidgetMode::Charts);
             break;
 
         case Do::SelectStyle: {
@@ -246,9 +247,14 @@ void WidgetModel::selectKind(ChartKind kind) {
 void WidgetModel::selectMode(WidgetMode mode) {
     if (view_->mode() == mode) return;
     view_->setMode(mode);
-    s_.settings.set(Settings::kViewMode, mode == WidgetMode::Tracks ? "tracks" : "charts");
     showRefreshing();
     refresh(Until::Kept);
+}
+
+void WidgetModel::chooseMode(WidgetMode mode) {
+    s_.settings.set(Settings::kViewMode, mode == WidgetMode::Tracks ? "tracks" : "charts");
+    selectMode(mode);
+    restartCountdown();
 }
 
 void WidgetModel::selectTrackCount(std::int64_t count) {
@@ -277,6 +283,7 @@ void WidgetModel::refresh(Until content, bool evenIfCached) {
     }
     if (const Entry* const entry = evenIfCached ? nullptr : cached(screen())) {
         info.refreshing = false;
+        info.message.reset();
         info.scrobbledToday = entry->scrobbledToday;
         pictures_ = entry->pictures;
         showChart(entry->chart, entry->updated);
@@ -295,6 +302,7 @@ void WidgetModel::refresh(Until content, bool evenIfCached) {
 
 void WidgetModel::showChart(ChartPtr chart, WallTime updated) {
     chart_ = std::move(chart);
+    loaded_ = screen();
     view_->setChart(*chart_);
     view_->info.updated = updated;
     view_->info.state = stateFor(chart_->empty());
@@ -316,7 +324,11 @@ void WidgetModel::chartCame(const Screen& s, const ApiReply<std::vector<ChartIte
     WidgetInfo& info = view_->info;
     info.refreshing = false;
     if (reply.error) {
-        // Over the whole widget only if it has nothing else to show, else in the footer
+        // Over the whole widget only if it has nothing of this chart to show, else in the footer
+        if (loaded_ != s) {
+            chart_ = std::make_shared<std::vector<ChartItem>>();
+            view_->setChart({});
+        }
         info.state = chart_->empty() ? WidgetState::Error : WidgetState::Ready;
         info.message = (chart_->empty() ? "" : "Refresh failed: ") + reply.error->message;
         host_.redraw();
@@ -341,7 +353,8 @@ void WidgetModel::fetchToday(const std::string& user) {
 WidgetModel::Entry* WidgetModel::cached(const Screen& s) {
     const auto found = cache_.find(s);
     if (found == cache_.end()) return nullptr;
-    const std::chrono::duration<double> longest(static_cast<double>(s_.settings.get(Settings::kCacheDuration)));
+    const std::int64_t stored = s_.settings.get(Settings::kCacheDuration);
+    const std::chrono::duration<double> longest(static_cast<double>(view_->info.slideshowActive ? std::max(stored, kSlideshowCache) : stored));
     if (s_.clock->wall() - found->second.updated > longest) {
         cache_.erase(found);
         return nullptr;
@@ -433,10 +446,8 @@ void WidgetModel::playsCame(const ApiReply<std::vector<RecentPlay>>& reply) {
     WidgetInfo& info = view_->info;
     info.refreshing = false;
     if (reply.error) {
-        if (plays_.empty()) {
-            info.state = WidgetState::Error;
-            info.message = reply.error->message;
-        }
+        info.state = plays_.empty() ? WidgetState::Error : WidgetState::Ready;
+        info.message = (plays_.empty() ? "" : "Refresh failed: ") + reply.error->message;
         host_.redraw();
         return;
     }
@@ -475,7 +486,7 @@ void WidgetModel::startCountdown() {
     countdown_ = s_.executor->after(std::chrono::seconds(view_->info.slideshowInterval), [this] {
         countdown_.reset();
         if (!slideshowRuns()) return;
-        nextSlide();
+        if (host_.isSeen()) nextSlide();
         startCountdown();
     }, WhileTracking::Wait);
 }

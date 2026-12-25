@@ -39,7 +39,7 @@ inline void describe(Lines& out, std::string_view body) {
 
     const Json& json = r.json;
     const auto counts = LastFmReply::scrobbleCounts(json);
-    out.add("scrobble", {number(counts.accepted), number(counts.ignored)});
+    out.add("scrobble", counts ? Fields{number(counts->accepted), number(counts->ignored)} : Fields{"-"});
     out.add("nowplaying", {number(LastFmReply::confirmsNowPlaying(json))});
     out.add("token", {shown(LastFmReply::token(json))});
     out.add("username", {shown(LastFmReply::username(json))});

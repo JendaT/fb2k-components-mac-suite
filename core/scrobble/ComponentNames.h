@@ -20,11 +20,12 @@
     "jl_scrobble", "scrobbler"
 #define JL_LAYOUT_PARAMETERS ""
 #define JL_PREFERENCES_PATH "Tools > " JL_COMPONENT_TITLE
-#define JL_COMPONENT_SUMMARY "Scrobbles to Last.fm and shows your stats in a layout widget."
+#define JL_COMPONENT_SUMMARY "Scrobbles to Last.fm and other services, and shows your Last.fm stats in a layout widget."
 #define JL_COMPONENT_FEATURES \
     "Features:\n" \
     "- Automatic scrobbling after 50% or 4 minutes played\n" \
     "- Now Playing notifications\n" \
+    "- Last.fm, Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, Pleroma and compatible servers\n" \
     "- Browser-based Last.fm authentication\n" \
     "- Offline queue with automatic retry\n" \
     "- Scrobble queue viewer in preferences\n" \

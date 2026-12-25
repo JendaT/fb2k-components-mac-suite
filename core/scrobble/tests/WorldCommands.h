@@ -44,12 +44,12 @@ inline bool run(World& w, Scrobbler& s, const std::function<void(std::string)>& 
     else if (command == "accept") answer(R"({"scrobbles":{"@attr":{"accepted":)" + a.at(1) + R"(,"ignored":0}}})");
     else if (command == "refuse") answer(R"({"error":)" + a.at(1) + R"(,"message":")" + a.at(2) + "\"}");
     else if (command == "fail") finish(fake::failure(w.network->sent.at(index()).request, whole(1), a.at(2)));
-    else if (command == "start") s.submitter.start();
+    else if (command == "start") s.accounts.start();
     else if (command == "sign-out") s.auth.signOut();
     else if (command == "sign-in") s.auth.start(nullptr);
-    else if (command == "queue") s.submitter.submit(play());
-    else if (command == "now-playing") s.submitter.sendNowPlaying(play());
-    else if (command == "clear-now-playing") s.submitter.clearNowPlaying();
+    else if (command == "queue") s.accounts.submit(play());
+    else if (command == "now-playing") s.accounts.sendNowPlaying(play());
+    else if (command == "clear-now-playing") s.accounts.clearNowPlaying();
     else return false;
     return true;
 }

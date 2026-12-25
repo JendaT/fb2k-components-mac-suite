@@ -11,3 +11,7 @@
 TEST(scenarios) {
     scenarios::runAll([] { return std::make_unique<fake::ScrobblerRig>(); });
 }
+
+TEST(service_scenarios) {
+    scenarios::runFile("service_scenarios.txt", [] { return std::make_unique<fake::ScrobblerRig>(); }, scenarios::run);
+}

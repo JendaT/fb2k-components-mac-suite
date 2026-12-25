@@ -1,52 +1,61 @@
 # What the preferences page shows and does. See tests/PreferencesWorld.h.
-# Recorded once from the running code. Never changed to make a test pass.
+# Recorded once from the running code of 1.5.0. Never changed to make a test pass.
 
 # The page as it opens
+
 == a page without an account
 > open
 Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > layout
-page 450x350
+page 450x350, all of it 886
 20,20 title Last.fm Scrobbler
-20,50 heading Account
-36,74 account
-36,130 button Sign In with Last.fm
-20,178 heading Scrobbling Options
-36,202 switch Enable scrobbling
-36,226 switch Send Now Playing notifications
-36,250 switch Only scrobble tracks in Media Library
-36,274 switch Scrobble from dynamic sources (radio, etc.)
-20,314 heading Widget Settings
-36,338 Cache chart data for: [No caching, 1 minute, 2 minutes, 5 minutes, 10 minutes, 30 minutes, 1 hour, 4 hours, 12 hours, 1 day, 2 days, 7 days, 30 days, 180 days]
-36,362 Display style: [Default (Grid), Playback 2025 (Bubbles)]
-36,386 switch Show listening streak in footer
-36,410 switch Use glass background effect
-36,434 Background color: [colour] (disabled when glass is on)
-20,474 heading Status
-36,498 line Queue: 0 pending
-36,522 line Session: 0 scrobbled
-20,562 heading Scrobble Queue
-36,586 394x140 table, Artist 120 or 60, Title 120 or 60, Album 100 or 40, Date 80 or 80
-36,734 button Delete Selected
-36,778 hint Scrobbles tracks after 50% or 4 minutes of playback.
+20,50 heading Services
+36,74 service Last.fm, parts 0+170 178+96 282
+36,100 service Libre.fm, parts 0+170 178+96 282
+36,126 service ListenBrainz, parts 0+170 178+96 282
+36,152 service Rocksky, parts 0+170 178+96 282
+36,178 service teal.fm, parts 0+170 178+96 282
+36,204 service Maloja, parts 0+170 178+96 282
+36,230 service Koito, parts 0+170 178+96 282
+36,256 service Pleroma, parts 0+170 178+96 282
+36,282 service Other ListenBrainz server, parts 0+170 178+96 282
+36,308 service Other GNU FM server, parts 0+170 178+96 282
+20,350 heading Scrobbling Options
+36,374 switch Enable scrobbling
+36,398 switch Send Now Playing notifications
+36,422 switch Only scrobble tracks in Media Library
+36,446 switch Scrobble from dynamic sources (radio, etc.)
+20,486 heading Widget Settings
+36,510 Cache chart data for: [No caching, 1 minute, 2 minutes, 5 minutes, 10 minutes, 30 minutes, 1 hour, 4 hours, 12 hours, 1 day, 2 days, 7 days, 30 days, 180 days]
+36,534 Display style: [Default (Grid), Playback 2025 (Bubbles)]
+36,558 switch Show listening streak in footer
+36,582 switch Use glass background effect
+36,606 Background color: [colour] (disabled when glass is on)
+20,646 heading Scrobble Queue
+36,670 394x140 table, Service 80 or 50, Artist 120 or 60, Title 120 or 60, Album 100 or 40, Date 80 or 80
+36,818 button Delete Selected
+36,862 hint Scrobbles tracks after 50% or 4 minutes of playback.
 > switch Enable scrobbling
 stored foo_scrobble.enable_now_playing: 1
 stored foo_scrobble.enable_scrobbling: 0
@@ -71,20 +80,23 @@ Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: on
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): off
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > set enable_now_playing | 0
 stored foo_scrobble.enable_now_playing: 0
@@ -103,20 +115,23 @@ Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > pick Cache chart data for: | No caching
 stored foo_scrobble.widget_cache_duration: 0
@@ -163,6 +178,7 @@ Cache chart data for: 180 days
 > pick Cache chart data for: | 180 days
 
 # A stored duration that isn't on offer shows as the next longer one, and stays stored
+
 == durations between those on offer
 > set widget_cache_duration | -5
 stored foo_scrobble.widget_cache_duration: -5
@@ -171,20 +187,23 @@ Background color: window
 Cache chart data for: No caching
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > set widget_cache_duration | 0
 stored foo_scrobble.widget_cache_duration: 0
@@ -290,20 +309,23 @@ Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > pick Display style: | Playback 2025 (Bubbles)
 widgets told of foo_scrobble.widget_display_style
@@ -362,20 +384,23 @@ Background color: FF336699 (disabled)
 Cache chart data for: 5 minutes
 Display style: Playback 2025 (Bubbles)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: off
 Use glass background effect: on
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > switch Use glass background effect
 widgets told of foo_scrobble.widget_glass_bg
@@ -393,20 +418,23 @@ Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > set widget_bg_color | 8589934591
 stored foo_scrobble.widget_bg_color: 8589934591
@@ -414,26 +442,30 @@ stored foo_scrobble.widget_bg_color: 8589934591
 Background color: FFFFFFFF
 
 # The page reads the settings once
+
 == a setting changed elsewhere
 > open
 Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > set-text widget_display_style | playback2025
 stored foo_scrobble.widget_display_style: playback2025
@@ -447,133 +479,144 @@ Use glass background effect: on
 
 == signing in
 > start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
 > open
 Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
-> account-button
+> service-button lastfm
 1 sent POST method=auth.getToken
-account: Connecting...
-account button: Sign In with Last.fm (disabled)
-account status: 
-spinner: on
-> account-button
+Last.fm: off (disabled) [Cancel] Connecting...
+> service-button lastfm
+Last.fm: off (disabled) [Connect...] Not connected
+> answer 1 | {"token":"t0"}
+> service-button lastfm
 2 sent POST method=auth.getToken
-> answer 1 | {"token":"t1"}
+Last.fm: off (disabled) [Cancel] Connecting...
+> answer 2 | {"token":"t1"}
 browser https://www.last.fm/api/auth/?api_key=testkey&token=t1
-account: Waiting...
-account button: Cancel
-account status: Approve in browser
+Last.fm: off (disabled) [Cancel] Approve in the browser
 > advance 5
 3 sent POST method=auth.getSession&token=t1
-account: Connecting...
-account button: Cancel (disabled)
-account status: 
 > answer 3 | {"error":14,"message":"Not yet"}
-account: Waiting...
-account button: Cancel
-account status: Approve in browser
 > advance 5
 4 sent POST method=auth.getSession&token=t1
-account: Connecting...
-account button: Cancel (disabled)
-account status: 
 > answer 4 | {"session":{"name":"quietfox","key":"k2"}}
 5 sent POST method=user.getInfo&sk=k2
-account: quietfox
-account button: Sign Out
-account status: Signed in
-spinner: off
+stored foo_scrobble.service_lastfm_connection: 2
+stored foo_scrobble.service_lastfm_queue_owner: quietfox@https://www.last.fm
+stored foo_scrobble.service_lastfm_queue_secret: 
+stored foo_scrobble.service_lastfm_username: quietfox
+Last.fm: on [Disconnect] Connected as quietfox
 > answer 5 | {"user":{"name":"quietfox","image":[{"size":"large","#text":"https://img.example/me.png"}]}}
 6 sent GET https://img.example/me.png
 > picture 6
-picture: on
-> account-button
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
-picture: off
+Last.fm: on [Disconnect] Connected as quietfox, picture
+> service-switch lastfm
+stored foo_scrobble.service_lastfm_enabled: 0
+Last.fm: off [Disconnect] Off, picture
+> service-switch lastfm
+stored foo_scrobble.service_lastfm_enabled: 1
+Last.fm: on [Disconnect] Connected as quietfox, picture
+> service-button lastfm
+stored foo_scrobble.service_lastfm_connection: 0
+Last.fm: off (disabled) [Connect...] Not connected
 > open
 
 == giving up
 > start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
 > open
 Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
-> account-button
+> service-button lastfm
 1 sent POST method=auth.getToken
-account: Connecting...
-account button: Sign In with Last.fm (disabled)
-account status: 
-spinner: on
+Last.fm: off (disabled) [Cancel] Connecting...
 > answer 1 | {"token":"t1"}
 browser https://www.last.fm/api/auth/?api_key=testkey&token=t1
-account: Waiting...
-account button: Cancel
-account status: Approve in browser
-> account-button
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
-spinner: off
-> account-button
+Last.fm: off (disabled) [Cancel] Approve in the browser
+> service-button lastfm
+Last.fm: off (disabled) [Connect...] Not connected
+> service-button lastfm
 2 sent POST method=auth.getToken
-account: Connecting...
-account button: Sign In with Last.fm (disabled)
-account status: 
-spinner: on
+Last.fm: off (disabled) [Cancel] Connecting...
 > refuse 2 | 8 | Try later
-account: Error
-account button: Try Again
-account status: Try later
-spinner: off
-> account-button
+Last.fm: off (disabled) [Connect...] Try later
+> service-button lastfm
 3 sent POST method=auth.getToken
-account: Connecting...
-account button: Try Again (disabled)
-account status: 
-spinner: on
+Last.fm: off (disabled) [Cancel] Connecting...
 > fail 3 | -1009 | The Internet connection appears to be offline.
-account: Error
-account button: Try Again
-account status: The Internet connection appears to be offline.
-spinner: off
+Last.fm: off (disabled) [Connect...] The Internet connection appears to be offline.
 
 == opened while it connects
 > start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
 > sign-in
 1 sent POST method=auth.getToken
 > open
@@ -581,31 +624,42 @@ Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Cancel] Connecting...
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Connecting...
-account button: Sign In with Last.fm (disabled)
-account status: 
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: on
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > answer 1 | {"token":"t1"}
 browser https://www.last.fm/api/auth/?api_key=testkey&token=t1
-account: Waiting...
-account button: Cancel
-account status: Approve in browser
+Last.fm: off (disabled) [Cancel] Approve in the browser
 > close
 > open
 
 == an error before the page opens
 > start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
 > sign-in
 1 sent POST method=auth.getToken
 > refuse 1 | 10 | Invalid API key
@@ -614,20 +668,23 @@ Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Invalid API key
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Error
-account button: Try Again
-account status: Invalid API key
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 
 == an account of the last run
@@ -635,87 +692,116 @@ tracks:
 > start
 1 sent POST method=user.getInfo&sk=k1
 2 sent POST method=user.getInfo&sk=k1
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 2
+stored foo_scrobble.service_lastfm_queue_owner: quietfox@https://www.last.fm
+stored foo_scrobble.service_lastfm_queue_secret: 
+stored foo_scrobble.service_lastfm_username: quietfox
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
 > open
 Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: on [Disconnect] Connected as quietfox
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: quietfox
-account button: Sign Out
-account status: Signed in
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > answer 1 | {"user":{"name":"quietfox","image":[{"size":"large","#text":"https://img.example/me.png"}]}}
 3 sent GET https://img.example/me.png
 > picture 3
-picture: on
+Last.fm: on [Disconnect] Connected as quietfox, picture
 > close
 > open
 > sign-out
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
-picture: off
+stored foo_scrobble.service_lastfm_connection: 1
+Last.fm: on [Reconnect...] Sign-in needed
 
 == the queue
+> set service_lastfm_connection | 1
+stored foo_scrobble.service_lastfm_connection: 1
 > open
 Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+Last.fm: on [Reconnect...] Sign-in needed
 > queue Vela Norn | Glass Tide | 222 | 4000
-queue line: Queue: 1 pending
-tracks: Vela Norn / Glass Tide /  / short date, short time -4000
+Last.fm: on [Reconnect...] Sign-in needed, 1 queued
+tracks: Last.fm / Vela Norn / Glass Tide /  / short date, short time -4000
 > queue Ada Rook | Low Water | 180 | 3000
-queue line: Queue: 2 pending
-tracks: Vela Norn / Glass Tide /  / short date, short time -4000; Ada Rook / Low Water /  / short date, short time -3000
+Last.fm: on [Reconnect...] Sign-in needed, 2 queued
+tracks: Last.fm / Vela Norn / Glass Tide /  / short date, short time -4000; Last.fm / Ada Rook / Low Water /  / short date, short time -3000
 > queue Kožich | Břehy | 180 | 2000
-queue line: Queue: 3 pending
-tracks: Vela Norn / Glass Tide /  / short date, short time -4000; Ada Rook / Low Water /  / short date, short time -3000; Kožich / Břehy /  / short date, short time -2000
+Last.fm: on [Reconnect...] Sign-in needed, 3 queued
+tracks: Last.fm / Vela Norn / Glass Tide /  / short date, short time -4000; Last.fm / Ada Rook / Low Water /  / short date, short time -3000; Last.fm / Kožich / Břehy /  / short date, short time -2000
 > select 1
 delete button: on
 selected: 1
 > delete no
-warns: Delete "Ada Rook - Low Water" from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+warns: Delete "Ada Rook - Low Water" from the scrobble queue? / They will not be sent to the service they are queued for. [Delete] [Cancel]
 > delete yes
-warns: Delete "Ada Rook - Low Water" from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+warns: Delete "Ada Rook - Low Water" from the scrobble queue? / They will not be sent to the service they are queued for. [Delete] [Cancel]
+Last.fm: on [Reconnect...] Sign-in needed, 2 queued
 delete button: off
-queue line: Queue: 2 pending
 selected: 
-tracks: Vela Norn / Glass Tide /  / short date, short time -4000; Kožich / Břehy /  / short date, short time -2000
+tracks: Last.fm / Vela Norn / Glass Tide /  / short date, short time -4000; Last.fm / Kožich / Břehy /  / short date, short time -2000
 > select 0 1
 delete button: on
 selected: 0 1
 > delete yes
-warns: Delete 2 tracks from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+warns: Delete 2 tracks from the scrobble queue? / They will not be sent to the service they are queued for. [Delete] [Cancel]
+Last.fm: on [Reconnect...] Sign-in needed
 delete button: off
-queue line: Queue: 0 pending
 selected: 
 tracks: 
 > delete yes
@@ -726,35 +812,48 @@ tracks:
 > saved Sleet | Undated | - | 0
 > saved Sleet | Early | - | -5
 > start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 1
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
 > open
 Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: on [Reconnect...] Sign-in needed, 4 queued
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 4 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
-tracks: Vela Norn / Slow Tide / Low Water / short date, short time -102400; Ada Rook / A "Quoted" % Name /  / short date, short time -102100; Sleet / Undated /  / ; Sleet / Early /  / 
+teal.fm: off (disabled) [Connect...] Not connected
+tracks: Last.fm / Vela Norn / Slow Tide / Low Water / short date, short time -102400; Last.fm / Ada Rook / A "Quoted" % Name /  / short date, short time -102100; Last.fm / Sleet / Undated /  / ; Last.fm / Sleet / Early /  / 
 > select 1
 delete button: on
 selected: 1
 > delete no
-warns: Delete "Ada Rook - A "Quoted" % Name" from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+warns: Delete "Ada Rook - A "Quoted" % Name" from the scrobble queue? / They will not be sent to the service they are queued for. [Delete] [Cancel]
 > select 0 2
 selected: 0 2
 > delete no
-warns: Delete 2 tracks from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+warns: Delete 2 tracks from the scrobble queue? / They will not be sent to the service they are queued for. [Delete] [Cancel]
 > select
 delete button: off
 selected: 
@@ -767,106 +866,129 @@ Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > start
 1 sent POST method=user.getInfo&sk=k1
 2 sent POST method=user.getInfo&sk=k1
-account: quietfox
-account button: Sign Out
-account status: Signed in
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 2
+stored foo_scrobble.service_lastfm_queue_owner: quietfox@https://www.last.fm
+stored foo_scrobble.service_lastfm_queue_secret: 
+stored foo_scrobble.service_lastfm_username: quietfox
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+Last.fm: on [Disconnect] Connected as quietfox
 > queue Vela Norn | Glass Tide | 222 | 4000
 3 sent scrobbles Glass%20Tide
-queue line: Queue: 0 pending, 1 submitting
+Last.fm: on [Disconnect] Connected as quietfox, 1 queued
 > queue Ada Rook | Low Water | 180 | 3000
-queue line: Queue: 1 pending, 1 submitting
-tracks: Ada Rook / Low Water /  / short date, short time -3000
+Last.fm: on [Disconnect] Connected as quietfox, 2 queued
+tracks: Last.fm / Ada Rook / Low Water /  / short date, short time -3000
 > queue Sleet | Glass | 180 | 2000
-queue line: Queue: 2 pending, 1 submitting
-tracks: Ada Rook / Low Water /  / short date, short time -3000; Sleet / Glass /  / short date, short time -2000
+Last.fm: on [Disconnect] Connected as quietfox, 3 queued
+tracks: Last.fm / Ada Rook / Low Water /  / short date, short time -3000; Last.fm / Sleet / Glass /  / short date, short time -2000
 > accept 2 | 1
 > advance 5
 > accept 3 | 2
 4 sent scrobbles Low%20Water, Glass
-queue line: Queue: 0 pending, 2 submitting
-session line: Session: 2 scrobbled
+Last.fm: on [Disconnect] Connected as quietfox, 2 sent, 2 queued
 tracks: 
 > advance 5
 > accept 4 | 1
-queue line: Queue: 0 pending
-session line: Session: 3 scrobbled
+Last.fm: on [Disconnect] Connected as quietfox, 3 sent
 > advance 5
 
 == a list that changes under the question
+> set service_lastfm_connection | 1
+stored foo_scrobble.service_lastfm_connection: 1
 > open
 Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+Last.fm: on [Reconnect...] Sign-in needed
 > queue Vela Norn | One | 200 | 4000
-queue line: Queue: 1 pending
-tracks: Vela Norn / One /  / short date, short time -4000
+Last.fm: on [Reconnect...] Sign-in needed, 1 queued
+tracks: Last.fm / Vela Norn / One /  / short date, short time -4000
 > queue Vela Norn | Two | 200 | 3000
-queue line: Queue: 2 pending
-tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Two /  / short date, short time -3000
+Last.fm: on [Reconnect...] Sign-in needed, 2 queued
+tracks: Last.fm / Vela Norn / One /  / short date, short time -4000; Last.fm / Vela Norn / Two /  / short date, short time -3000
 > queue Vela Norn | Three | 200 | 2000
-queue line: Queue: 3 pending
-tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000
+Last.fm: on [Reconnect...] Sign-in needed, 3 queued
+tracks: Last.fm / Vela Norn / One /  / short date, short time -4000; Last.fm / Vela Norn / Two /  / short date, short time -3000; Last.fm / Vela Norn / Three /  / short date, short time -2000
 > queue Vela Norn | Four | 200 | 1000
-queue line: Queue: 4 pending
-tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000; Vela Norn / Four /  / short date, short time -1000
+Last.fm: on [Reconnect...] Sign-in needed, 4 queued
+tracks: Last.fm / Vela Norn / One /  / short date, short time -4000; Last.fm / Vela Norn / Two /  / short date, short time -3000; Last.fm / Vela Norn / Three /  / short date, short time -2000; Last.fm / Vela Norn / Four /  / short date, short time -1000
 > select 1
 delete button: on
 selected: 1
 > meanwhile queue | Vela Norn | Five | 200 | 500
 > delete yes
-warns: Delete "Vela Norn - Two" from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+warns: Delete "Vela Norn - Two" from the scrobble queue? / They will not be sent to the service they are queued for. [Delete] [Cancel]
+Last.fm: on [Reconnect...] Sign-in needed, 5 queued
+tracks: Last.fm / Vela Norn / One /  / short date, short time -4000; Last.fm / Vela Norn / Two /  / short date, short time -3000; Last.fm / Vela Norn / Three /  / short date, short time -2000; Last.fm / Vela Norn / Four /  / short date, short time -1000; Last.fm / Vela Norn / Five /  / short date, short time -500
+Last.fm: on [Reconnect...] Sign-in needed, 4 queued
 delete button: off
-queue line: Queue: 5 pending
 selected: 
-tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000; Vela Norn / Four /  / short date, short time -1000; Vela Norn / Five /  / short date, short time -500
-queue line: Queue: 4 pending
-tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Three /  / short date, short time -2000; Vela Norn / Four /  / short date, short time -1000; Vela Norn / Five /  / short date, short time -500
+tracks: Last.fm / Vela Norn / One /  / short date, short time -4000; Last.fm / Vela Norn / Three /  / short date, short time -2000; Last.fm / Vela Norn / Four /  / short date, short time -1000; Last.fm / Vela Norn / Five /  / short date, short time -500
 > select 0 1 2 3
 delete button: on
 selected: 0 1 2 3
-> meanwhile account-button
+> meanwhile service-button | lastfm
 > delete no
-warns: Delete 4 tracks from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
-1 sent POST method=auth.getToken
-account: Connecting...
-account button: Sign In with Last.fm (disabled)
-account status: 
-spinner: on
+warns: Delete 4 tracks from the scrobble queue? / They will not be sent to the service they are queued for. [Delete] [Cancel]
+warns: Connect to Last.fm /  [Connect] [Cancel] [Disconnect]
 
 == a list that gets shorter under the question
 > account k1 | quietfox
@@ -875,50 +997,63 @@ Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > start
 1 sent POST method=user.getInfo&sk=k1
 2 sent POST method=user.getInfo&sk=k1
-account: quietfox
-account button: Sign Out
-account status: Signed in
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 2
+stored foo_scrobble.service_lastfm_queue_owner: quietfox@https://www.last.fm
+stored foo_scrobble.service_lastfm_queue_secret: 
+stored foo_scrobble.service_lastfm_username: quietfox
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+Last.fm: on [Disconnect] Connected as quietfox
 > queue Vela Norn | One | 200 | 4000
 3 sent scrobbles One
-queue line: Queue: 0 pending, 1 submitting
+Last.fm: on [Disconnect] Connected as quietfox, 1 queued
 > queue Vela Norn | Two | 200 | 3000
-queue line: Queue: 1 pending, 1 submitting
-tracks: Vela Norn / Two /  / short date, short time -3000
+Last.fm: on [Disconnect] Connected as quietfox, 2 queued
+tracks: Last.fm / Vela Norn / Two /  / short date, short time -3000
 > queue Vela Norn | Three | 200 | 2000
-queue line: Queue: 2 pending, 1 submitting
-tracks: Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000
+Last.fm: on [Disconnect] Connected as quietfox, 3 queued
+tracks: Last.fm / Vela Norn / Two /  / short date, short time -3000; Last.fm / Vela Norn / Three /  / short date, short time -2000
 > select 0 1
 delete button: on
 selected: 0 1
 > meanwhile accept | 3 | 1
 > delete yes
-warns: Delete 2 tracks from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+warns: Delete 2 tracks from the scrobble queue? / They will not be sent to the service they are queued for. [Delete] [Cancel]
 4 sent scrobbles Two, Three
+Last.fm: on [Disconnect] Connected as quietfox, 1 sent, 2 queued
 delete button: off
-queue line: Queue: 0 pending, 2 submitting
 selected: 
-session line: Session: 1 scrobbled
 tracks: 
+Last.fm: on [Disconnect] Connected as quietfox, 1 sent
 
-# A defect: the rows are looked up after the answer, so it is not the play that was asked about that goes
 == a play that comes back under the question
 > account k1 | quietfox
 > open
@@ -926,48 +1061,62 @@ Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > start
 1 sent POST method=user.getInfo&sk=k1
 2 sent POST method=user.getInfo&sk=k1
-account: quietfox
-account button: Sign Out
-account status: Signed in
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 2
+stored foo_scrobble.service_lastfm_queue_owner: quietfox@https://www.last.fm
+stored foo_scrobble.service_lastfm_queue_secret: 
+stored foo_scrobble.service_lastfm_username: quietfox
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+Last.fm: on [Disconnect] Connected as quietfox
 > queue Vela Norn | One | 200 | 4000
 3 sent scrobbles One
-queue line: Queue: 0 pending, 1 submitting
+Last.fm: on [Disconnect] Connected as quietfox, 1 queued
 > queue Vela Norn | Two | 200 | 3000
-queue line: Queue: 1 pending, 1 submitting
-tracks: Vela Norn / Two /  / short date, short time -3000
+Last.fm: on [Disconnect] Connected as quietfox, 2 queued
+tracks: Last.fm / Vela Norn / Two /  / short date, short time -3000
 > queue Vela Norn | Three | 200 | 2000
-queue line: Queue: 2 pending, 1 submitting
-tracks: Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000
+Last.fm: on [Disconnect] Connected as quietfox, 3 queued
+tracks: Last.fm / Vela Norn / Two /  / short date, short time -3000; Last.fm / Vela Norn / Three /  / short date, short time -2000
 > select 0
 delete button: on
 selected: 0
 > meanwhile refuse | 3 | 11 | Service Offline
 > delete yes
-warns: Delete "Vela Norn - Two" from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+warns: Delete "Vela Norn - Two" from the scrobble queue? / They will not be sent to the service they are queued for. [Delete] [Cancel]
+Last.fm: on [Disconnect] Service Offline, 3 queued
+tracks: Last.fm / Vela Norn / Two /  / short date, short time -3000; Last.fm / Vela Norn / Three /  / short date, short time -2000; Last.fm / Vela Norn / One /  / short date, short time -4000
+Last.fm: on [Disconnect] Service Offline, 2 queued
 delete button: off
-queue line: Queue: 3 pending
 selected: 
-tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000
-queue line: Queue: 2 pending
-tracks: Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000
+tracks: Last.fm / Vela Norn / Three /  / short date, short time -2000; Last.fm / Vela Norn / One /  / short date, short time -4000
 
 == a page that is closed
 > open
@@ -975,25 +1124,638 @@ Background color: window
 Cache chart data for: 5 minutes
 Display style: Default (Grid)
 Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
 Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
 Scrobble from dynamic sources (radio, etc.): on
 Send Now Playing notifications: on
 Show listening streak in footer: on
 Use glass background effect: off
-account: Not signed in
-account button: Sign In with Last.fm
-account status: Sign in to scrobble
 delete button: off
-picture: off
-queue line: Queue: 0 pending
 selected: 
-session line: Session: 0 scrobbled
-spinner: off
+teal.fm: off (disabled) [Connect...] Not connected
 tracks: 
 > start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
 > close
 > queue Vela Norn | Glass Tide | 222 | 4000
 > sign-in
 1 sent POST method=auth.getToken
 > answer 1 | {"token":"t1"}
 browser https://www.last.fm/api/auth/?api_key=testkey&token=t1
+
+# Every service asks for something else
+== the dialogs of the services
+> start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
+Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+delete button: off
+selected: 
+teal.fm: off (disabled) [Connect...] Not connected
+tracks: 
+> service-button listenbrainz
+browser https://listenbrainz.org/settings/
+warns: Connect to ListenBrainz / The token is on your ListenBrainz settings page. [Connect] [Cancel]
+  User token (hidden): 
+  help Get the user token...
+> service-button rocksky
+browser https://rocksky.app/apikeys
+warns: Connect to Rocksky / Create an API key on Rocksky's API Applications page. [Connect] [Cancel]
+  API key (hidden): 
+  help Get the API key...
+> service-button tealfm
+browser https://bsky.app/settings/app-passwords
+warns: Connect to teal.fm / Plays are stored publicly in your Bluesky (AT Protocol) account. Use an app password, not your account password. [Connect] [Cancel]
+  Handle:  (name.bsky.social)
+  App password (hidden): 
+  help Get the app password...
+> service-button maloja
+warns: Connect to Maloja / The address of your Maloja server and one of its API keys. [Connect] [Cancel]
+  Server address:  (https://)
+  API key (hidden): 
+> service-button koito
+warns: Connect to Koito / The address of your Koito server and an API key from its settings. [Connect] [Cancel]
+  Server address:  (https://)
+  API key (hidden): 
+> service-button pleroma
+warns: Connect to Pleroma / Pleroma takes no play time, so plays that can't be sent within 10 minutes are dropped. [Connect] [Cancel]
+  Server address:  (https://)
+  Access token (hidden): 
+> service-button customlb
+warns: Connect to Other ListenBrainz server / The ListenBrainz API address of the server, without the final /1. [Connect] [Cancel]
+  Server address:  (https://)
+  Token (hidden): 
+> service-button customgnufm
+warns: Connect to Other GNU FM server / The address of a server running GNU FM. [Connect] [Cancel]
+  Server address:  (https://)
+
+== the dialogs of the services when they need the user again
+> set service_lastfm_connection | 1
+stored foo_scrobble.service_lastfm_connection: 1
+> set service_librefm_connection | 1
+stored foo_scrobble.service_librefm_connection: 1
+> set service_listenbrainz_connection | 1
+stored foo_scrobble.service_listenbrainz_connection: 1
+> set-text service_listenbrainz_username | quietfox
+stored foo_scrobble.service_listenbrainz_username: quietfox
+> set service_tealfm_connection | 1
+stored foo_scrobble.service_tealfm_connection: 1
+> set-text service_tealfm_username | quietfox.example
+stored foo_scrobble.service_tealfm_username: quietfox.example
+> set service_koito_connection | 1
+stored foo_scrobble.service_koito_connection: 1
+> set-text service_koito_server | https://koito.example/apis/listenbrainz
+stored foo_scrobble.service_koito_server: https://koito.example/apis/listenbrainz
+> set service_customgnufm_connection | 1
+stored foo_scrobble.service_customgnufm_connection: 1
+> set-text service_customgnufm_server | https://fm.example
+stored foo_scrobble.service_customgnufm_server: https://fm.example
+> start
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Koito: on [Reconnect...] Sign-in needed
+Last.fm: on [Reconnect...] Sign-in needed
+Libre.fm: on [Reconnect...] Sign-in needed
+ListenBrainz: on [Reconnect...] Sign-in needed
+Maloja: off (disabled) [Connect...] Not connected
+Only scrobble tracks in Media Library: off
+Other GNU FM server: on [Reconnect...] Sign-in needed
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+delete button: off
+selected: 
+teal.fm: on [Reconnect...] Sign-in needed
+tracks: 
+> service-button lastfm
+warns: Connect to Last.fm /  [Connect] [Cancel] [Disconnect]
+> service-button librefm
+warns: Connect to Libre.fm /  [Connect] [Cancel] [Disconnect]
+> service-button listenbrainz
+browser https://listenbrainz.org/settings/
+warns: Connect to ListenBrainz / The token is on your ListenBrainz settings page. [Connect] [Cancel] [Disconnect]
+  User token (hidden): 
+  help Get the user token...
+> service-button tealfm
+browser https://bsky.app/settings/app-passwords
+warns: Connect to teal.fm / Plays are stored publicly in your Bluesky (AT Protocol) account. Use an app password, not your account password. [Connect] [Cancel] [Disconnect]
+  Handle: quietfox.example (name.bsky.social)
+  App password (hidden): 
+  help Get the app password...
+> service-button koito
+warns: Connect to Koito / The address of your Koito server and an API key from its settings. [Connect] [Cancel] [Disconnect]
+  Server address: https://koito.example/apis/listenbrainz (https://)
+  API key (hidden): 
+> service-button customgnufm
+warns: Connect to Other GNU FM server / The address of a server running GNU FM. [Connect] [Cancel] [Disconnect]
+  Server address: https://fm.example (https://)
+> reply Disconnect
+> service-button koito
+warns: Connect to Koito / The address of your Koito server and an API key from its settings. [Connect] [Cancel] [Disconnect]
+  Server address: https://koito.example/apis/listenbrainz (https://)
+  API key (hidden): 
+stored foo_scrobble.service_koito_connection: 0
+Koito: off (disabled) [Connect...] Not connected
+> service-switch tealfm
+stored foo_scrobble.service_tealfm_enabled: 0
+teal.fm: off [Reconnect...] Sign-in needed
+> service-switch tealfm
+stored foo_scrobble.service_tealfm_enabled: 1
+teal.fm: on [Reconnect...] Sign-in needed
+
+== a token, wrong at first
+> start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
+Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+delete button: off
+selected: 
+teal.fm: off (disabled) [Connect...] Not connected
+tracks: 
+> reply Connect
+> service-button listenbrainz
+browser https://listenbrainz.org/settings/
+warns: Connect to ListenBrainz / The token is on your ListenBrainz settings page. [Connect] [Cancel]
+  User token (hidden): 
+  help Get the user token...
+browser https://listenbrainz.org/settings/
+warns: Connect to ListenBrainz / Enter the user token. [Connect] [Cancel]
+  User token (hidden): 
+  help Get the user token...
+> reply Connect | bad
+> service-button listenbrainz
+browser https://listenbrainz.org/settings/
+warns: Connect to ListenBrainz / The token is on your ListenBrainz settings page. [Connect] [Cancel]
+  User token (hidden): 
+  help Get the user token...
+1 sent GET https://api.listenbrainz.org/1/validate-token
+ListenBrainz: off (disabled) [Cancel] Connecting...
+> reply Connect | good
+> answer 1 | {"code":200,"valid":false}
+browser https://listenbrainz.org/settings/
+warns: Connect to ListenBrainz / The server rejected this token. [Connect] [Cancel]
+  User token (hidden): bad
+  help Get the user token...
+2 sent GET https://api.listenbrainz.org/1/validate-token
+> service-button listenbrainz
+ListenBrainz: off (disabled) [Connect...] Not connected
+> service-button listenbrainz
+browser https://listenbrainz.org/settings/
+warns: Connect to ListenBrainz / The token is on your ListenBrainz settings page. [Connect] [Cancel]
+  User token (hidden): 
+  help Get the user token...
+> reply Connect | good
+> service-button listenbrainz
+browser https://listenbrainz.org/settings/
+warns: Connect to ListenBrainz / The token is on your ListenBrainz settings page. [Connect] [Cancel]
+  User token (hidden): 
+  help Get the user token...
+3 sent GET https://api.listenbrainz.org/1/validate-token
+ListenBrainz: off (disabled) [Cancel] Connecting...
+> answer 3 | {"code":200,"valid":true,"user_name":"quietfox"}
+stored foo_scrobble.service_listenbrainz_account_id: 
+stored foo_scrobble.service_listenbrainz_connection: 2
+stored foo_scrobble.service_listenbrainz_queue_owner: quietfox@https://api.listenbrainz.org
+stored foo_scrobble.service_listenbrainz_queue_secret: 770e607624d6
+stored foo_scrobble.service_listenbrainz_server: https://api.listenbrainz.org
+stored foo_scrobble.service_listenbrainz_username: quietfox
+ListenBrainz: on [Disconnect] Connected as quietfox
+> service-switch listenbrainz
+stored foo_scrobble.service_listenbrainz_enabled: 0
+ListenBrainz: off [Disconnect] Off
+> service-switch listenbrainz
+stored foo_scrobble.service_listenbrainz_enabled: 1
+ListenBrainz: on [Disconnect] Connected as quietfox
+> service-button listenbrainz
+stored foo_scrobble.service_listenbrainz_connection: 0
+ListenBrainz: off (disabled) [Connect...] Not connected
+
+== an address, wrong at first
+> start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
+Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+delete button: off
+selected: 
+teal.fm: off (disabled) [Connect...] Not connected
+tracks: 
+> reply Connect | koito.example | key
+> reply Connect | http://koito.example | key
+> reply Connect | https://koito.example | key
+> service-button koito
+warns: Connect to Koito / The address of your Koito server and an API key from its settings. [Connect] [Cancel]
+  Server address:  (https://)
+  API key (hidden): 
+warns: Connect to Koito / Enter the full address, starting with https:// or http://. [Connect] [Cancel]
+  Server address: koito.example (https://)
+  API key (hidden): key
+warns: Connect to Koito / macOS allows unencrypted http:// only on the local network. Use https:// for this address. [Connect] [Cancel]
+  Server address: http://koito.example (https://)
+  API key (hidden): key
+1 sent GET https://koito.example/apis/listenbrainz/1/validate-token
+Koito: off (disabled) [Cancel] Connecting...
+> reply Connect | https://koito.example | key
+> fail 1 | -1003 | A server with the specified hostname could not be found.
+warns: Connect to Koito / A server with the specified hostname could not be found. [Connect] [Cancel]
+  Server address: https://koito.example (https://)
+  API key (hidden): key
+2 sent GET https://koito.example/apis/listenbrainz/1/validate-token
+> answer 2 | {"code":200,"valid":true,"user_name":"quietfox"}
+stored foo_scrobble.service_koito_account_id: 
+stored foo_scrobble.service_koito_connection: 2
+stored foo_scrobble.service_koito_queue_owner: quietfox@https://koito.example/apis/listenbrainz
+stored foo_scrobble.service_koito_queue_secret: 2c70e12b7a06
+stored foo_scrobble.service_koito_server: https://koito.example/apis/listenbrainz
+stored foo_scrobble.service_koito_username: quietfox
+Koito: on [Disconnect] Connected as quietfox
+> close
+> open
+
+== a handle
+> start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
+Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+delete button: off
+selected: 
+teal.fm: off (disabled) [Connect...] Not connected
+tracks: 
+> reply Connect | nobody | pass
+> reply Connect | quietfox.example | pass
+> service-button tealfm
+browser https://bsky.app/settings/app-passwords
+warns: Connect to teal.fm / Plays are stored publicly in your Bluesky (AT Protocol) account. Use an app password, not your account password. [Connect] [Cancel]
+  Handle:  (name.bsky.social)
+  App password (hidden): 
+  help Get the app password...
+browser https://bsky.app/settings/app-passwords
+warns: Connect to teal.fm / Enter the full handle, such as name.bsky.social. [Connect] [Cancel]
+  Handle: nobody (name.bsky.social)
+  App password (hidden): pass
+  help Get the app password...
+1 sent GET https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=quietfox.example
+teal.fm: off (disabled) [Cancel] Connecting...
+> service-button tealfm
+teal.fm: off (disabled) [Connect...] Not connected
+
+== a server without a token
+> start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
+Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+delete button: off
+selected: 
+teal.fm: off (disabled) [Connect...] Not connected
+tracks: 
+> reply Connect | https://fm.example
+> service-button customgnufm
+warns: Connect to Other GNU FM server / The address of a server running GNU FM. [Connect] [Cancel]
+  Server address:  (https://)
+1 sent POST https://fm.example/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=5b4143c43a18e121274bf6dd63bc445e&format=json&method=auth.getToken
+Other GNU FM server: off (disabled) [Cancel] Connecting...
+> answer 1 | {"token":"t1"}
+browser https://fm.example/api/auth/?api_key=foo0jl0scrobble0foobar20000mac00&token=t1
+Other GNU FM server: off (disabled) [Cancel] Approve in the browser
+> advance 10
+2 sent POST https://fm.example/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=ff41df717a7eaec599aaef15e22031fb&format=json&method=auth.getSession&token=t1
+> answer 2 | {"session":{"name":"quietfox","key":"k2"}}
+stored foo_scrobble.service_customgnufm_connection: 2
+stored foo_scrobble.service_customgnufm_queue_owner: quietfox@https://fm.example
+stored foo_scrobble.service_customgnufm_queue_secret: 
+stored foo_scrobble.service_customgnufm_server: https://fm.example
+stored foo_scrobble.service_customgnufm_username: quietfox
+Other GNU FM server: on [Disconnect] Connected as quietfox
+> service-button customgnufm
+stored foo_scrobble.service_customgnufm_connection: 0
+Other GNU FM server: off (disabled) [Connect...] Not connected
+> service-button librefm
+3 sent POST https://libre.fm/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=5b4143c43a18e121274bf6dd63bc445e&format=json&method=auth.getToken
+Libre.fm: off (disabled) [Cancel] Connecting...
+> service-button librefm
+Libre.fm: off (disabled) [Connect...] Not connected
+
+== disconnecting with plays that wait
+> set service_listenbrainz_connection | 2
+stored foo_scrobble.service_listenbrainz_connection: 2
+> set-text service_listenbrainz_username | quietfox
+stored foo_scrobble.service_listenbrainz_username: quietfox
+> set service_librefm_connection | 1
+stored foo_scrobble.service_librefm_connection: 1
+> saved Vela Norn | One | - | 1803800000 | librefm
+> start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_koito_connection: 0
+stored foo_scrobble.service_lastfm_connection: 0
+stored foo_scrobble.service_listenbrainz_connection: 1
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: on [Reconnect...] Sign-in needed, 1 queued
+ListenBrainz: on [Reconnect...] Sign-in needed
+Maloja: off (disabled) [Connect...] Not connected
+Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+delete button: off
+selected: 
+teal.fm: off (disabled) [Connect...] Not connected
+tracks: Libre.fm / Vela Norn / One /  / short date, short time -102400
+> service-button listenbrainz
+browser https://listenbrainz.org/settings/
+warns: Connect to ListenBrainz / The token is on your ListenBrainz settings page. [Connect] [Cancel] [Disconnect]
+  User token (hidden): 
+  help Get the user token...
+> reply Connect | tok
+> service-button listenbrainz
+browser https://listenbrainz.org/settings/
+warns: Connect to ListenBrainz / The token is on your ListenBrainz settings page. [Connect] [Cancel] [Disconnect]
+  User token (hidden): 
+  help Get the user token...
+1 sent GET https://api.listenbrainz.org/1/validate-token
+ListenBrainz: on [Cancel] Connecting...
+> answer 1 | {"code":200,"valid":true,"user_name":"quietfox"}
+stored foo_scrobble.service_listenbrainz_account_id: 
+stored foo_scrobble.service_listenbrainz_connection: 2
+stored foo_scrobble.service_listenbrainz_queue_owner: quietfox@https://api.listenbrainz.org
+stored foo_scrobble.service_listenbrainz_queue_secret: 1a7674eb4ee7
+stored foo_scrobble.service_listenbrainz_server: https://api.listenbrainz.org
+ListenBrainz: on [Disconnect] Connected as quietfox
+> queue Vela Norn | One | 200 | 4000
+2 sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803898400,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"One"}}]}
+Libre.fm: on [Reconnect...] Sign-in needed, 2 queued
+ListenBrainz: on [Disconnect] Connected as quietfox, 1 queued
+tracks: Libre.fm / Vela Norn / One /  / short date, short time -102400; Libre.fm / Vela Norn / One /  / short date, short time -4000
+> queue Vela Norn | Two | 200 | 3000
+Libre.fm: on [Reconnect...] Sign-in needed, 3 queued
+ListenBrainz: on [Disconnect] Connected as quietfox, 2 queued
+tracks: Libre.fm / Vela Norn / One /  / short date, short time -102400; Libre.fm / Vela Norn / One /  / short date, short time -4000; Libre.fm / Vela Norn / Two /  / short date, short time -3000; ListenBrainz / Vela Norn / Two /  / short date, short time -3000
+> service-button listenbrainz
+warns: 2 scrobbles have not been sent to ListenBrainz yet. / Keep them until you connect again, or delete them? [Disconnect and Keep] [Disconnect and Delete] [Cancel]
+> reply Disconnect and Keep
+> service-button listenbrainz
+warns: 2 scrobbles have not been sent to ListenBrainz yet. / Keep them until you connect again, or delete them? [Disconnect and Keep] [Disconnect and Delete] [Cancel]
+stored foo_scrobble.service_listenbrainz_connection: 0
+ListenBrainz: off (disabled) [Connect...] Not connected
+> fail 2 | -1009 | The Internet connection appears to be offline.
+tracks: Libre.fm / Vela Norn / One /  / short date, short time -102400; Libre.fm / Vela Norn / One /  / short date, short time -4000; Libre.fm / Vela Norn / Two /  / short date, short time -3000; ListenBrainz / Vela Norn / One /  / short date, short time -4000; ListenBrainz / Vela Norn / Two /  / short date, short time -3000
+> reply Disconnect
+> reply Cancel
+> service-button librefm
+warns: Connect to Libre.fm /  [Connect] [Cancel] [Disconnect]
+warns: 3 scrobbles have not been sent to Libre.fm yet. / Keep them until you connect again, or delete them? [Disconnect and Keep] [Disconnect and Delete] [Cancel]
+> reply Disconnect
+> reply Disconnect and Delete
+> service-button librefm
+warns: Connect to Libre.fm /  [Connect] [Cancel] [Disconnect]
+warns: 3 scrobbles have not been sent to Libre.fm yet. / Keep them until you connect again, or delete them? [Disconnect and Keep] [Disconnect and Delete] [Cancel]
+stored foo_scrobble.service_librefm_connection: 0
+Libre.fm: off (disabled) [Connect...] Not connected
+tracks: ListenBrainz / Vela Norn / One /  / short date, short time -4000; ListenBrainz / Vela Norn / Two /  / short date, short time -3000
+
+== the queues of several services
+> set service_lastfm_connection | 1
+stored foo_scrobble.service_lastfm_connection: 1
+> set service_listenbrainz_connection | 1
+stored foo_scrobble.service_listenbrainz_connection: 1
+> set service_koito_connection | 1
+stored foo_scrobble.service_koito_connection: 1
+> saved Vela Norn | Slow Tide | Low Water | 1803800000 | listenbrainz
+> saved Ada Rook | Glass | - | 1803800300 | listenbrainz
+> saved Vela Norn | Slow Tide | Low Water | 1803800000 | lastfm
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Koito: off (disabled) [Connect...] Not connected
+Last.fm: off (disabled) [Connect...] Not connected
+Libre.fm: off (disabled) [Connect...] Not connected
+ListenBrainz: off (disabled) [Connect...] Not connected
+Maloja: off (disabled) [Connect...] Not connected
+Only scrobble tracks in Media Library: off
+Other GNU FM server: off (disabled) [Connect...] Not connected
+Other ListenBrainz server: off (disabled) [Connect...] Not connected
+Pleroma: off (disabled) [Connect...] Not connected
+Rocksky: off (disabled) [Connect...] Not connected
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+delete button: off
+selected: 
+teal.fm: off (disabled) [Connect...] Not connected
+tracks: 
+> start
+stored foo_scrobble.service_customgnufm_connection: 0
+stored foo_scrobble.service_customlb_connection: 0
+stored foo_scrobble.service_librefm_connection: 0
+stored foo_scrobble.service_maloja_connection: 0
+stored foo_scrobble.service_pleroma_connection: 0
+stored foo_scrobble.service_rocksky_connection: 0
+stored foo_scrobble.service_tealfm_connection: 0
+Koito: on [Reconnect...] Sign-in needed
+Last.fm: on [Reconnect...] Sign-in needed, 1 queued
+ListenBrainz: on [Reconnect...] Sign-in needed, 2 queued
+> close
+> open
+tracks: Last.fm / Vela Norn / Slow Tide / Low Water / short date, short time -102400; ListenBrainz / Vela Norn / Slow Tide / Low Water / short date, short time -102400; ListenBrainz / Ada Rook / Glass /  / short date, short time -102100
+> select 0 2
+delete button: on
+selected: 0 2
+> queue Sleet | New | 200 | 500
+Koito: on [Reconnect...] Sign-in needed, 1 queued
+Last.fm: on [Reconnect...] Sign-in needed, 2 queued
+ListenBrainz: on [Reconnect...] Sign-in needed, 3 queued
+selected: 0 3
+tracks: Last.fm / Vela Norn / Slow Tide / Low Water / short date, short time -102400; Last.fm / Sleet / New /  / short date, short time -500; ListenBrainz / Vela Norn / Slow Tide / Low Water / short date, short time -102400; ListenBrainz / Ada Rook / Glass /  / short date, short time -102100; ListenBrainz / Sleet / New /  / short date, short time -500; Koito / Sleet / New /  / short date, short time -500
+> select 1
+selected: 1
+> delete yes
+warns: Delete "Sleet - New" from the scrobble queue? / They will not be sent to the service they are queued for. [Delete] [Cancel]
+Last.fm: on [Reconnect...] Sign-in needed, 1 queued
+delete button: off
+selected: 
+tracks: Last.fm / Vela Norn / Slow Tide / Low Water / short date, short time -102400; ListenBrainz / Vela Norn / Slow Tide / Low Water / short date, short time -102400; ListenBrainz / Ada Rook / Glass /  / short date, short time -102100; ListenBrainz / Sleet / New /  / short date, short time -500; Koito / Sleet / New /  / short date, short time -500
+> select 0 2 3
+delete button: on
+selected: 0 2 3
+> delete yes
+warns: Delete 3 tracks from the scrobble queue? / They will not be sent to the service they are queued for. [Delete] [Cancel]
+Last.fm: on [Reconnect...] Sign-in needed
+ListenBrainz: on [Reconnect...] Sign-in needed, 1 queued
+delete button: off
+selected: 
+tracks: ListenBrainz / Vela Norn / Slow Tide / Low Water / short date, short time -102400; Koito / Sleet / New /  / short date, short time -500
