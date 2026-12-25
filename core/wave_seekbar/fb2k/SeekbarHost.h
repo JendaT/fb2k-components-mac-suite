@@ -17,8 +17,8 @@ JL_COMPONENT_BEGIN(wave_seekbar)
 
 class SeekbarHost final : private SessionSource {
 public:
-    // The scene and the window have to outlive it
-    SeekbarHost(SeekbarScene &scene, SessionWindow &window, HostSlot slot);
+    // The scene, the window and the designs have to outlive it
+    SeekbarHost(SeekbarScene &scene, SessionWindow &window, HostSlot slot, DesignPanel *designs = nullptr);
     ~SeekbarHost() override;
 
     SeekbarSession &session() { return _session; }
@@ -27,7 +27,7 @@ public:
 
     // The player, for the scene
     void seek(double seconds);
-    double playbackTime();              // NAN when not known
+    double playbackTime() override;     // NAN when not known
 
 private:
     class Ears;
@@ -41,6 +41,8 @@ private:
     GridState gridState() override;
     bool readGrid(PhraseGrid &grid) override;
     void requestGrid() override { _grids->request(_track, true); }      // urgent: it is playing
+    void wantFeatures(bool wanted) override { WaveformService::featuresWanted(wanted); }
+    void requestFeatures() override { getWaveformService().requestFeatures(_track); }
     std::optional<double> playingAt() override;
     void setMixerAudio(bool on, int outputBufferMs) override;
     void showPreferences() override;
@@ -51,8 +53,8 @@ private:
     metadb_handle_ptr _track;
     jl_beatgrid::ptr _grids;            // null without BPM Analyzer
     service_ptr_t<GridEars> _gridEars;
-    ListenerId _waveformListener = InvalidListenerId, _detailListener = InvalidListenerId;
-    SettingsChanged::Token _settings;
+    ListenerId _waveformListener = InvalidListenerId, _detailListener = InvalidListenerId, _featuresListener = InvalidListenerId;
+    SettingsChanged::Token _settings, _designParams;
     SeekbarSession _session;
     LifeToken _life;                    // the service tells a copy of its list
 };

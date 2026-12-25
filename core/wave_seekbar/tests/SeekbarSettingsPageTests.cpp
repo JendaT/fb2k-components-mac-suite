@@ -147,6 +147,81 @@ void testChanges() {
     CHECK(alsoChanged(p.row("bg_color_dark")) == std::vector<std::string>{ "theme" }, "shows as Custom");
 }
 
+DesignChoice someDesigns(int category) {
+    DesignChoice d;
+    d.categories = { "Classic", "Light", "Cosmos" };
+    d.category = category;
+    if (category == 0) return d;
+    d.designs = { { .slug = "moon", .number = 21, .title = "Moon", .tagline = "A moon.",
+                    .params = { { "tilt", "Tilt", -90, 90, 12.5f }, { "glow", "Glow", 0, 1, 0.1f }, { "grain", "Grain", 0, 0.125f, 0.0625f },
+                                { "speed", "Speed", 0, 5, 1 } } },
+                  { .slug = "sun", .number = 24, .title = "Sun", .tagline = "A sun.", .readsWaveColour = true } };
+    d.design = 0;
+    return d;
+}
+
+void testDesigns() {
+    TEST_CASE("categories");
+    Page p;
+    const auto has = [&](std::string_view id) { return std::ranges::find(p.rows, id, &SettingRow::id) != p.rows.end(); };
+    CHECK(!has(rowid::kCategory), "no designs, nothing to choose");
+    p.rows = settingsPage(true, someDesigns(0));
+    CHECK(p.rows[1].id == rowid::kCategory && p.rows[1].choices.size() == 3 && p.shown(rowid::kCategory) == 0, "Classic");
+    CHECK(has("waveform_style") && has("zoom") && has("played") && !has(rowid::kDesign), "with all that is its");
+    CHECK(p.change(rowid::kCategory, 2) && p.stored("foo_wave_seekbar.render_category") == 2, "another");
+    p.set("foo_wave_seekbar.render_category", 77);
+    CHECK(p.shown(rowid::kCategory) == 0, "an unknown one is Classic");
+
+    TEST_CASE("a design");
+    p.rows = settingsPage(true, someDesigns(2));
+    for (const char *gone : { "waveform_style", "body_tint", "gradient_bands", "display_mode", "glass_background", "played", "zoom", "level_scale" }) {
+        CHECK(!has(gone), gone);
+    }
+    CHECK(has("scales") && has("time_ruler") && has("theme") && has("lock_relative"), "what goes for all");
+    std::set<std::string> cards, placed;
+    for (const SettingRow &r : p.rows) if (r.kind == SettingRow::Kind::Heading) cards.insert(r.id);
+    cards.erase(rowid::kCache);
+    for (const int columns : { 2, 3 }) {
+        placed.clear();
+        for (const auto &column : cardColumns(columns, false)) placed.insert(column.begin(), column.end());
+        CHECK(placed == cards && static_cast<int>(cardColumns(columns, false).size()) == columns, "every card has a place");
+    }
+    CHECK(p.shown(rowid::kDesign) == 21 && p.row(rowid::kDesign).help == "A moon.", "the first");
+    CHECK(p.change(rowid::kDesign, 24) && p.stored("foo_wave_seekbar.render_design_Cosmos") == 24, "by its number");
+    CHECK(rebuildsPage(p.row(rowid::kDesign)) && rebuildsPage(p.row(rowid::kCategory)) && !rebuildsPage(p.row("render_quality")), "other rows");
+    CHECK(p.shown("render_quality") == 0 && p.change("render_quality", 1) && p.stored("foo_wave_seekbar.render_quality") == 1, "quality");
+    p.set("foo_wave_seekbar.render_quality", 2);
+    CHECK(p.shown("render_quality") == 0, "anything else is High");
+
+    TEST_CASE("its params");
+    const auto text = [&](const char *name) { return settingText(p.row(std::string("render_param.moon.") + name), *p.store); };
+    CHECK(text("tilt") == "12" && text("glow") == "0.10" && text("grain") == "0.0625" && text("speed") == "1.0", "decimals by the span");
+    const SettingRow &tilt = p.row("render_param.moon.tilt");
+    CHECK(isDesignParam(tilt) && !isDesignParam(p.row("render_quality")), "theirs");
+    CHECK(changeSetting(tilt, *p.store, 33.25) && p.stored("foo_wave_seekbar.render_param.moon.tilt") == 33250000, "in millionths");
+    CHECK(p.change("render_param.moon.glow", 0.3f) && p.stored("foo_wave_seekbar.render_param.moon.glow") == 300000, "rounded");
+    p.set("foo_wave_seekbar.render_param.moon.tilt", 500000000);
+    CHECK(settingValue(tilt, *p.store) == 90, "within its range");
+    p.set("foo_wave_seekbar.render_param.sun.tilt", 5);
+    resetDesign(p.rows, *p.store);
+    CHECK(p.stored("foo_wave_seekbar.render_param.moon.tilt") == 12500000 && p.stored("foo_wave_seekbar.render_param.moon.glow") == 100000 &&
+              p.stored("foo_wave_seekbar.render_param.sun.tilt") == 5, "back to its own defaults, and no other's");
+
+    TEST_CASE("which colours it uses");
+    std::set<std::string> hints;
+    for (const bool wave : { false, true }) {
+        for (const bool background : { false, true }) {
+            DesignChoice d = someDesigns(1);
+            d.designs[0].readsWaveColour = wave;
+            d.designs[0].readsBackground = background;
+            const std::vector<SettingRow> rows = settingsPage(true, d);
+            const auto use = std::ranges::find(rows, "Use", &SettingRow::label);
+            hints.insert((use - 1)->help);
+        }
+    }
+    CHECK(hints.size() == 4 && !hints.contains(""), "each says so");
+}
+
 void testTexts() {
     TEST_CASE("texts");
     Page p;
@@ -172,6 +247,7 @@ int main() {
     testUnknown();
     testEnabled();
     testChanges();
+    testDesigns();
     testTexts();
     return testsupport::summarize("SeekbarSettingsPageTests");
 }

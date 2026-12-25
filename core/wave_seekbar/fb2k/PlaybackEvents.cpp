@@ -59,9 +59,9 @@ void PlaybackEvents::newTrack(const metadb_handle_ptr& track) {
     tell([track, duration, bpm](PlaybackListener& to) { to.onNewTrack(track, duration, bpm); });
 }
 
-void PlaybackEvents::stop() {
+void PlaybackEvents::stop(bool startingAnother) {
     getWaveformService().cancelAllRequests();
-    tell([](PlaybackListener& to) { to.onStop(); });
+    tell([startingAnother](PlaybackListener& to) { to.onStop(startingAnother); });
 }
 
 void PlaybackEvents::seek(double time) {
@@ -70,6 +70,11 @@ void PlaybackEvents::seek(double time) {
 
 void PlaybackEvents::pause(bool paused) {
     tell([paused](PlaybackListener& to) { to.onPause(paused); });
+}
+
+void PlaybackEvents::quit() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (const auto& entry : m_listeners) entry.second->onQuit();
 }
 
 // No position: the seekbar asks for it while it draws
@@ -83,7 +88,9 @@ public:
     }
 
     void on_playback_new_track(metadb_handle_ptr p_track) override { PlaybackEvents::instance().newTrack(p_track); }
-    void on_playback_stop(play_control::t_stop_reason) override { PlaybackEvents::instance().stop(); }
+    void on_playback_stop(play_control::t_stop_reason reason) override {
+        PlaybackEvents::instance().stop(reason == play_control::stop_reason_starting_another);
+    }
     void on_playback_seek(double p_time) override { PlaybackEvents::instance().seek(p_time); }
     void on_playback_pause(bool p_state) override { PlaybackEvents::instance().pause(p_state); }
 
@@ -107,6 +114,7 @@ public:
 
     void on_quit() override {
         beatloop::shutdown();
+        PlaybackEvents::instance().quit();
         getWaveformService().shutdown();
     }
 };

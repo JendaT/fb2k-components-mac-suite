@@ -142,24 +142,24 @@ a check: 60.00 s at 0.21667, tag 128.00, playing, waveform 60.0, detail no, grid
 the next second: 60.00 s at 0.23333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 3, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
 hidden: the checks stop: 60.00 s at 0.23333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
 hidden: 60.00 s at 0.23333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-its parent hidden: 60.00 s at 0.23333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-shown again: 60.00 s at 0.26667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+its parent hidden: 60.00 s at 0.25000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+shown again: 60.00 s at 0.26667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
 the picture at 0.200 0.300 400.000 80.000
 after layout at 0 0 300 60
 taken out of the window: 60.00 s at 0.26667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 4, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-without a window: 60.00 s at 0.26667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-paused, not said yet: 60.00 s at 0.26667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-paused: 60.00 s at 0.26667, tag 128.00, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-goes on: 60.00 s at 0.26667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-a check: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+without a window: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+paused, not said yet: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+paused: 60.00 s at 0.28333, tag 128.00, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+goes on: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+a check: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
 the player fails: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
 the player fails: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
 not playing: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
 disappears: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
 once more: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-and is back: no checks: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-paused: 60.00 s at 0.28333, tag 128.00, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-goes on: checks: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+and is back: no checks: 60.00 s at 0.36667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+paused: 60.00 s at 0.36667, tag 128.00, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+goes on: checks: 60.00 s at 0.36667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
   service: all cancelled
 stop: 0.00 s at 0.00000, tag 128.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
 nothing to check: 0.00 s at 0.00000, tag 128.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
@@ -167,9 +167,9 @@ nothing to check: 0.00 s at 0.00000, tag 128.00, waveform 0.0, detail no, grid 0
   loop DSP out of the chain
   output buffer: mixer off, 100 ms
   service: waveform of One.flac
-loaded: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 9, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-paused when it came: the checks run idle: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
-goes on: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+loaded: 60.00 s at 0.10000, tag 128.00, analyzing, waveform 0.0, detail no, grid 0.00, checks off, watchdog on, redraws 9, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+paused when it came: the checks run idle: 60.00 s at 0.10000, tag 128.00, analyzing, waveform 0.0, detail no, grid 0.00, checks off, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+goes on: 60.00 s at 0.11667, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
   loop DSP out of the chain
   output buffer: mixer off, 100 ms
 loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1

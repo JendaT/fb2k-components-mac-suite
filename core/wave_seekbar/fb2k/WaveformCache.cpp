@@ -5,6 +5,8 @@
 
 #include "wave_seekbar/fb2k/WaveformCache.h"
 #include "common/Path.h"
+#include "wave_seekbar/CachePolicy.h"
+#include "wave_seekbar/TrackFeatureCodec.h"
 #include "wave_seekbar/fb2k/SeekbarServices.h"
 
 JL_COMPONENT_BEGIN(wave_seekbar)
@@ -39,11 +41,12 @@ TrackIdentity identityOf(const metadb_handle_ptr& track) {
 }  // namespace
 
 WaveformStore& waveformStore() {
-    static WaveformCache cache;
+    static WaveformCache& cache = *new WaveformCache;
     return cache;
 }
 
-WaveformCache::WaveformCache() : m_database(services().clock, services().files, std::make_shared<Errors>()) {}
+WaveformCache::WaveformCache()
+    : m_database(services().clock, services().files, std::make_shared<Errors>(), [] { fb2k::noAbort.sleep(0.002); }) {}
 
 bool WaveformCache::initialize() { return m_database.initialize(databasePath()); }
 
@@ -58,8 +61,8 @@ std::optional<WaveformData> WaveformCache::getWaveform(const metadb_handle_ptr& 
     return m_database.getWaveform(identityOf(track));
 }
 
-bool WaveformCache::storeWaveform(const metadb_handle_ptr& track, const WaveformData& waveform) {
-    return track.is_valid() && m_database.storeWaveform(identityOf(track), waveform);
+bool WaveformCache::storeWaveform(const metadb_handle_ptr& track, const WaveformData& waveform, bool wait) {
+    return track.is_valid() && m_database.storeWaveform(identityOf(track), waveform, wait);
 }
 
 std::optional<WaveformDetail> WaveformCache::getDetail(const metadb_handle_ptr& track) const {
@@ -69,6 +72,17 @@ std::optional<WaveformDetail> WaveformCache::getDetail(const metadb_handle_ptr& 
 
 bool WaveformCache::storeDetail(const metadb_handle_ptr& track, const WaveformDetail& detail) {
     return track.is_valid() && m_database.storeDetail(identityOf(track), detail);
+}
+
+FeaturesPtr WaveformCache::getFeatures(const metadb_handle_ptr& track) const {
+    if (!track.is_valid()) return nullptr;
+    const Bytes packed = m_database.getFeatures(identityOf(track));
+    std::optional<TrackFeatures> features = decodeFeatures(packed.data(), packed.size());
+    return features ? std::make_shared<const TrackFeatures>(std::move(*features)) : nullptr;
+}
+
+bool WaveformCache::storeFeatures(const metadb_handle_ptr& track, const TrackFeatures& features) {
+    return track.is_valid() && m_database.storeFeatures(identityOf(track), encodeFeatures(features));
 }
 
 bool WaveformCache::removeWaveform(const metadb_handle_ptr& track) {
@@ -87,7 +101,12 @@ WaveformStore::MissingFilesResult WaveformCache::removeMissingFiles() {
 
 size_t WaveformCache::pruneOldEntries(int maxAgeDays) { return m_database.pruneOldEntries(maxAgeDays); }
 
-size_t WaveformCache::enforceSizeLimit(size_t maxSizeMB) { return m_database.enforceSizeLimit(maxSizeMB); }
+size_t WaveformCache::enforceSizeLimit(size_t maxSizeMB, const metadb_handle_ptr& keep) {
+    return m_database.enforceSizeLimit(bytesFromMegabytes(static_cast<int64_t>(maxSizeMB)),
+                                       keep.is_valid() ? std::optional(identityOf(keep)) : std::nullopt);
+}
+
+void WaveformCache::upgradeIndexes() { m_database.upgradeIndexes(); }
 
 WaveformStore::CacheStats WaveformCache::getStats() const { return m_database.getStats(); }
 

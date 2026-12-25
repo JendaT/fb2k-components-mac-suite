@@ -66,6 +66,7 @@ struct Scales {
     double textScale = 1.0;
     bool ruler = false, gutter = false;
     SlotPresentation host;
+    bool design = false;        // no gutter, whatever the host says: no design has a dB axis
 };
 
 // Of the time ruler, 0 when it's off or doesn't fit
@@ -73,6 +74,8 @@ double rulerHeight(const Rect &bounds, const Scales &scales);
 // The waveform's part of the view, after the scales that are on and fit; not
 // yet on whole pixels
 Rect waveformRect(const Rect &bounds, const Scales &scales);
+// A GPU design's: the waveform's from side to side, from the ruler to the top
+Rect designRect(const Rect &bounds, const Rect &wave, double ruler);
 // The waveform's rect grown back over its top and bottom margins: the cursor
 // and the marks run through them too
 Rect cursorRect(const Rect &bounds, const Rect &wave);

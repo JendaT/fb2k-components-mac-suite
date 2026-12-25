@@ -32,6 +32,8 @@ void jl::wave_seekbar::afterStart() { g_now += "dependency;"; }
 namespace {
 template <class T> T &unused() { alignas(T) static char room[sizeof(T)]; return *reinterpret_cast<T *>(room); }
 }
+jl::wave_seekbar::WaveformScanner::WaveformScanner() = default;
+jl::wave_seekbar::WaveformScanner::~WaveformScanner() {}
 WaveformService::WaveformService() : m_scanner(unused<jl::wave_seekbar::WaveformScanner>()), m_cache(unused<WaveformStore>()) {}
 WaveformService::~WaveformService() {}
 WaveformService &jl::wave_seekbar::getWaveformService() {
@@ -85,7 +87,8 @@ private:
         void onNewTrack(const metadb_handle_ptr &track, double duration, double bpm) override {
             heard("track %s %.1f s %.2f bpm", track.is_valid() ? track->get_path() : "none", duration, bpm);
         }
-        void onStop() override { heard("%s", "stop"); }
+        void onStop(bool startingAnother) override { heard("%s", startingAnother ? "stop, another starts" : "stop"); }
+        void onQuit() override { g_now += name + " quits;"; }
         void onSeek(double time) override { heard("seek %.2f", time); }
         void onPause(bool paused) override { heard("%s", paused ? "paused" : "goes on"); }
         const std::string name;
@@ -152,6 +155,11 @@ void testEvents() {
     CHECK(heard() == (Lines{ "one seek 12.25", "two seek 12.25", "one paused", "two paused", "one goes on", "two goes on", "one stop", "two stop" }),
           "in the order it happened");
 
+    events.on_playback_stop(play_control::stop_reason_starting_another);
+    CHECK(heard() == (Lines{ "one stop, another starts", "two stop, another starts" }), "the next track is being opened");
+    events.on_playback_stop(play_control::stop_reason_eof);
+    CHECK(heard() == (Lines{ "one stop", "two stop" }), "the last one ended");
+
     TEST_CASE("who hears");
     one.leave();
     events.on_playback_seek(1.0);
@@ -190,9 +198,11 @@ void testLifetime() {
     life.on_init();
     CHECK(g_now == "service on;dependency;", "start");
     CHECK(fakehost::consoleLines.lines == (Lines{ "[WaveSeek] Waveform Seekbar initialized" }), "says so");
+    Seekbar one("one");
+    one.join();
     g_now.clear();
     life.on_quit();
-    CHECK(g_now == "loop off;service off;", "the DSP lets go first");
+    CHECK(g_now == "loop off;one quits;service off;", "the DSP lets go first, then the seekbars, at once");
 }
 
 }  // namespace

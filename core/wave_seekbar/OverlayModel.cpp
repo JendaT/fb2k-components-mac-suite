@@ -257,29 +257,32 @@ void drawLoop(const Frame &f, const BeatLoop &loop) {
 
 // MARK: - Cursor
 
-std::optional<double> cursorX(const Frame &f, double position) {
-    const double across = f.zoom.acrossOf(std::clamp(position, 0.0, 1.0));
+std::optional<double> cursorX(const ZoomRange &zoom, double scale, const Rect &cursor, double position) {
+    const double across = zoom.acrossOf(std::clamp(position, 0.0, 1.0));
     if (across < 0.0 || across > 1.0) return std::nullopt;
-    return std::min(onPixel(f.cursor.x + f.cursor.w * across, f.scale), f.cursor.right() - 0.5 / f.scale);
+    return std::min(onPixel(cursor.x + cursor.w * across, scale), cursor.right() - 0.5 / scale);
 }
 
 void drawCursorLine(const Frame &f, double x) {
     strokeLine(f, { x, f.cursor.y }, { x, f.cursor.bottom() }, ink(f.tokens.cursor), { 1.0 });
 }
 
-void drawChip(const Frame &f, const std::string &text, double x) {
-    const Rect &rect = f.cursor;
-    const Font font = f.sizes.bold();
-    const Size size = f.sizes.of(text, font);
-    const double w = std::ceil(size.w + 2 * f.text(kChipPadX));
-    const double h = std::ceil(size.h + 2 * f.text(kChipPadY));
-    if (h + 2 * kChipOffset > rect.h) return;
+std::optional<Rect> chipRect(TextSizes &sizes, const Rect &rect, const std::string &text, double x) {
+    const Size size = sizes.of(text, sizes.bold());
+    const double w = std::ceil(size.w + 2 * kChipPadX * sizes.scale());
+    const double h = std::ceil(size.h + 2 * kChipPadY * sizes.scale());
+    if (h + 2 * kChipOffset > rect.h) return std::nullopt;
 
     double left = x + kChipOffset;
     if (left + w > rect.right()) left = x - kChipOffset - w;
-    const Rect chip{ std::round(left), rect.bottom() - kChipOffset - h, w, h };
-    f.canvas.fill(Shape::rounded(chip, kChipRadius), ink(f.tokens.cursor));
-    f.canvas.text(text, { chip.x + f.text(kChipPadX), chip.y + f.text(kChipPadY) }, font, ink(f.tokens.cursorText));
+    return Rect{ std::round(left), rect.bottom() - kChipOffset - h, w, h };
+}
+
+void drawChip(const Frame &f, const std::string &text, double x) {
+    const std::optional<Rect> chip = chipRect(f.sizes, f.cursor, text, x);
+    if (!chip) return;
+    f.canvas.fill(Shape::rounded(*chip, kChipRadius), ink(f.tokens.cursor));
+    f.canvas.text(text, { chip->x + f.text(kChipPadX), chip->y + f.text(kChipPadY) }, f.sizes.bold(), ink(f.tokens.cursorText));
 }
 
 void drawSnapLine(const Frame &f, double beat) {

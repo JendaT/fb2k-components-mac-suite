@@ -159,7 +159,7 @@ function showShot(c, index) {
   $('#caption').textContent = (c.sample ? 'Sample data · ' : '') + description;
   if (c.id==='waveform' && file===demo.key+'/bpm-phrase.webp') $('#caption').insertAdjacentHTML('beforeend',' <a href="#bpm">BPM Analyzer guide →</a>');
   if (shell) $('#caption').insertAdjacentHTML('beforeend',' <a href="#shell">JL Shell guide →</a>');
-  document.querySelectorAll('.choices button').forEach((b,i)=>b.setAttribute('aria-pressed',index===i));
+  document.querySelectorAll('.gallery .choices button').forEach((b,i)=>b.setAttribute('aria-pressed',index===i));
 }
 
 function preview(event) {
@@ -189,6 +189,37 @@ function spectrumHistory() {
   }).join('')}</div></section>`;
 }
 
+function designSection() {
+  return `<section class="section designs"><h2>Animated designs</h2>
+    <p class="lead">24 designs draw the waveform, the cursor and the background as one picture, computed from the track itself. Choose a category in the component’s settings.</p>
+    <div class="choices" role="group" aria-label="Design category">${waveDesigns.map(g=>`<button>${g.name} <span>${g.designs.length}</span></button>`).join('')}</div>
+    <div id="designs"></div>
+    <p class="note">Silent clips · ${musicSets.ultimae.track}</p>
+  </section>`;
+}
+
+// A clip loads and plays only while its strip is in view.
+const designClips = new IntersectionObserver(entries => {
+  for (const {target,isIntersecting} of entries) {
+    if (!isIntersecting) target.pause();
+    else if (!reducedMotion.matches) target.play().catch(() => { /* The still stays. */ });
+  }
+}, {rootMargin:'80px'});
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+function showDesigns(index) {
+  const group = waveDesigns[index];
+  designClips.disconnect();
+  detail.querySelectorAll('.designs .choices button').forEach((b,i)=>b.setAttribute('aria-pressed',index===i));
+  $('#designs').innerHTML = `<p>${group.intro}</p>` + group.designs.map(([file,name,text]) => `<article>
+    <video muted loop playsinline preload="none" width="1800" height="198" poster="img/waveform/${file}.webp" src="img/waveform/${file}.mp4" aria-label="${name} design"></video>
+    <h3>${name}</h3><p>${text}</p></article>`).join('');
+  detail.querySelectorAll('#designs video').forEach(v => {
+    v.muted = true;
+    designClips.observe(v);
+  });
+}
+
 function renderDetail(c, selected = 0) {
   const download = `${github}/releases/download/${release(c)}/${stub(c)}.fb2k-component`;
   const notes = `${github}/releases/tag/${release(c)}`;
@@ -207,6 +238,7 @@ function renderDetail(c, selected = 0) {
     </div>
     ${c.id==='shell' ? '<shell-demo></shell-demo>' : gallery(c)}
     </div>
+    ${c.id==='waveform' ? designSection() : ''}
     <section class="section"><h2>${c.id==='simplaylist'?'What’s new in 2.0':'Features'}</h2>
       <dl class="features">${c.features.map(([title,body])=>`<div><dt>${title}</dt><dd>${body}</dd></div>`).join('')}</dl>
     </section>
@@ -221,11 +253,16 @@ function renderDetail(c, selected = 0) {
     ${c.id==='spectrum' ? spectrumHistory() : ''}
     <a class="back" href="#components">${icon('arrow')} All components</a>`;
   if (c.shots) {
-    document.querySelectorAll('.choices button').forEach((el,i)=>el.onclick = () => showShot(c,i));
+    document.querySelectorAll('.gallery .choices button').forEach((el,i)=>el.onclick = () => showShot(c,i));
     const picker = $('.effect-picker select');
     if (picker) picker.onchange = () => showShot(c,picker.selectedIndex);
     if (picker) picker.selectedIndex = selected;
     showShot(c,selected);
+  }
+  designClips.disconnect();
+  if (c.id==='waveform') {
+    detail.querySelectorAll('.designs .choices button').forEach((el,i)=>el.onclick = () => showDesigns(i));
+    showDesigns(0);
   }
 }
 
@@ -297,7 +334,7 @@ for (const button of musicButtons) button.onclick = () => {
   const id = location.hash.slice(1);
   const old = catalog.find(c => c.id === id);
   const index = $('.effect-picker select')?.selectedIndex ??
-    [...detail.querySelectorAll('.choices button')].findIndex(b => b.getAttribute('aria-pressed') === 'true');
+    [...detail.querySelectorAll('.gallery .choices button')].findIndex(b => b.getAttribute('aria-pressed') === 'true');
   const current = old?.shots?.[index];
   const shell = detail.querySelector('shell-demo');
   const expanded = [...detail.querySelectorAll('details')].map(d => d.open);

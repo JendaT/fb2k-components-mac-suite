@@ -2,16 +2,18 @@
 //  CacheReferenceTests.mm
 //  foo_wave_seekbar_mac
 //
-//  The cache against a database recorded in Tests/fixtures/reference, as a
-//  released version leaves it: every track in it hits, and what is stored now
-//  gives the same rows. Then what goes and what stays when it is cleaned.
+//  The cache against two databases recorded in Tests/fixtures/reference, as
+//  released versions leave them: waveforms.db by 2.2.0, waveforms-2.3.0.db
+//  with the GPU designs' features and other indexes. Every track in them hits,
+//  what is stored now gives the same rows, and the older one is brought up to
+//  date. Then what goes and what stays when the cache is cleaned.
 //  Tracks and paths are invented; the clock stands still.
 //
-//  WAVESEEK_RECORD=1 build/tests/CacheReferenceTests records anew.
+//  WAVESEEK_RECORD=1 build/tests/CacheReferenceTests records the newer anew.
 //
 // TEST_SDK: yes
 // TEST_DEPS: src/Core/WaveformData.cpp ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacFiles.cpp
-// TEST_LIBS: -lsqlite3 -lz
+// TEST_LIBS: -framework Accelerate -lsqlite3 -lz
 //
 
 #include "FakeHost.h"
@@ -23,12 +25,11 @@
 #include <sqlite3.h>
 #include <sys/stat.h>
 #include <zlib.h>
-#include <atomic>
 #include <chrono>
-#include <thread>
 
 #include "wave_seekbar/fb2k/WaveformCache.cpp"
 #include "../src/Core/SdkNames.h"
+#include "wave_seekbar/TrackFeatures.h"
 
 using jl::wave_seekbar::WaveformCache;
 
@@ -115,6 +116,29 @@ const char *const kWaveforms = "SELECT cache_key, path, subsong, channels, sampl
                                "created_at, accessed_at FROM waveforms ORDER BY cache_key";
 const char *const kDetails = "SELECT cache_key, data, size_bytes = length(data), accessed_at FROM waveform_detail ORDER BY cache_key";
 
+// Whatever the spaces in it
+const char *const kShape = "SELECT type, name, tbl_name, replace(sql, ' ', '') FROM sqlite_master ORDER BY name";
+const char *const kFeatures = "SELECT cache_key, data, size_bytes = length(data), accessed_at FROM waveform_features ORDER BY cache_key";
+
+jl::wave_seekbar::TrackFeatures features() {
+    using namespace jl::wave_seekbar;
+    TrackFeatures f;
+    f.duration = 61.5;
+    f.bpm = 127.5;
+    f.beatOffset = 0.25;
+    f.fineCount = 40;
+    f.segmentCount = 1;
+    f.track.assign(kTrackRows * kTrackColumns * 4, 0.5f);
+    f.spec.assign(kSpecBands * kTrackColumns, 0.25f);
+    f.chroma.assign(kChromaBands * kTrackColumns, 1.0f);
+    f.ssm.assign(kSsmSize * kSsmSize, 0.75f);
+    f.fineFeat.assign(f.fineCount * 4, 0.125f);
+    f.fineSpec.assign(f.fineCount * kFineBands, 200);
+    f.segments.assign(kMaxSegments * 4, 0.0f);
+    f.segments[1] = 1.0f;
+    return f;
+}
+
 struct Tracks {
     metadb_handle_ptr first = track("file:///Example/Music/First Artist/01 One.flac", 0, 31234567, 133500000000000000);
     metadb_handle_ptr subsong = track("file:///Example/Music/First Artist/Album.cue", 3, 4711, 133500000010000000);
@@ -129,11 +153,12 @@ void storeAll(WaveformCache &cache, const Tracks &t, const WaveformData &w, cons
         g_now += 86400;
     }
     CHECK(cache.storeDetail(t.first, d), "detail stored");
+    CHECK(cache.storeFeatures(t.subsong, features()), "features stored");
 }
 
 void testCache(const WaveformData &w, const WaveformDetail &d) {
     const Tracks t;
-    NSString *recorded = referencePath(@"waveforms.db");
+    NSString *older = referencePath(@"waveforms.db"), *recorded = referencePath(@"waveforms-2.3.0.db");
     if (getenv("WAVESEEK_RECORD")) {
         const Profile p;
         {
@@ -145,10 +170,10 @@ void testCache(const WaveformData &w, const WaveformDetail &d) {
         [NSFileManager.defaultManager copyItemAtPath:p.database() toPath:recorded error:nil];
     }
 
-    {
+    for (NSString *file in @[ older, recorded ]) {
         TEST_CASE("the recorded cache hits");
         const Profile p;
-        CHECK([NSFileManager.defaultManager copyItemAtPath:recorded toPath:p.database() error:nil], "copied");
+        CHECK([NSFileManager.defaultManager copyItemAtPath:file toPath:p.database() error:nil], "copied");
         WaveformCache cache;
         CHECK(cache.initialize(), "it opens");
         g_now = 1770000000;
@@ -162,6 +187,14 @@ void testCache(const WaveformData &w, const WaveformDetail &d) {
         const auto detail = cache.getDetail(t.first);
         CHECK(detail && detail->blockRms[1] == d.blockRms[1] && detail->frames == d.frames, "and the detail");
         CHECK(!cache.getDetail(t.subsong), "none for a track without");
+        const auto known = cache.getFeatures(t.subsong);
+        CHECK(!cache.getFeatures(t.first), "no features for a track without");
+        if (file == recorded) {
+            CHECK(known && known->isValid() && known->bpm == 127.5 && known->fineSpec == features().fineSpec && known->chroma == features().chroma && known->track[0] == 0.5f, "the features");
+        } else {
+            CHECK(!known && cache.storeFeatures(t.subsong, features()) && cache.getFeatures(t.subsong), "a place for features too");
+            cache.upgradeIndexes();
+        }
         CHECK(!cache.hasWaveform(track("file:///Example/Music/First Artist/Album.cue", 4, 4711, 133500000010000000)),
               "another subsong misses");
         CHECK(!cache.hasWaveform(track("file:///Example/Music/First Artist/01 One.flac", 0, 31234568, 133500000000000000)),
@@ -169,12 +202,13 @@ void testCache(const WaveformData &w, const WaveformDetail &d) {
         CHECK(!cache.hasWaveform(track("file:///Example/Music/First Artist/01 One.flac", 0, 31234567, 133500000000000001)),
               "another time misses");
         const WaveformCache::CacheStats stats = cache.getStats();
-        CHECK(stats.entryCount == 4 && stats.detailCount == 1, "counted");
+        CHECK(stats.entryCount == 4 && stats.detailCount == 1 && stats.featureCount == 1, "counted");
         CHECK(stats.oldestAccessDays == 0.0, "all read just now");
         cache.close();
         for (const std::string &row : rows(p.database(), "SELECT created_at, accessed_at FROM waveforms")) {
             CHECK(row.size() == 21 && row.substr(row.find('|')) == "|1770000000", "reading notes the time");
         }
+        CHECK(rows(p.database(), kShape) == rows(recorded, kShape), "the same tables and indexes");
     }
     {
         TEST_CASE("storing gives the recorded rows");
@@ -184,10 +218,12 @@ void testCache(const WaveformData &w, const WaveformDetail &d) {
             CHECK(cache.initialize(), "a new cache opens");
             storeAll(cache, t, w, d);
         }
-        CHECK(rows(recorded, kSchema).size() >= 5 && rows(p.database(), kSchema) == rows(recorded, kSchema), "schema");
+        CHECK(rows(recorded, kSchema).size() >= 7 && rows(p.database(), kSchema) == rows(recorded, kSchema), "schema");
         CHECK(rows(recorded, kWaveforms).size() == 4 && rows(p.database(), kWaveforms) == rows(recorded, kWaveforms),
               "waveforms");
+        CHECK(rows(p.database(), kWaveforms) == rows(older, kWaveforms) && rows(p.database(), kDetails) == rows(older, kDetails), "as ever");
         CHECK(rows(recorded, kDetails).size() == 1 && rows(p.database(), kDetails) == rows(recorded, kDetails), "detail");
+        CHECK(rows(recorded, kFeatures).size() == 1 && rows(p.database(), kFeatures) == rows(recorded, kFeatures), "features");
         CHECK(rows(p.database(), "PRAGMA journal_mode") == std::vector<std::string>{ "wal" }, "write-ahead log");
     }
     {
@@ -204,7 +240,7 @@ void testCache(const WaveformData &w, const WaveformDetail &d) {
         CHECK(!cache.hasWaveform(t.first) && cache.hasWaveform(t.subsong), "the oldest one");
         CHECK(!cache.getDetail(t.first), "its detail with it");
         CHECK(cache.enforceSizeLimit(0) == 0 && cache.enforceSizeLimit(1) == 0, "within the limit nothing goes");
-        CHECK(cache.removeWaveform(t.subsong) && !cache.hasWaveform(t.subsong), "removed by hand");
+        CHECK(cache.removeWaveform(t.subsong) && !cache.hasWaveform(t.subsong) && !cache.getFeatures(t.subsong), "removed by hand");
 
         // One file that is gone, one that exists; what isn't local stays
         NSString *here = [p.folder stringByAppendingPathComponent:@"here.flac"];
@@ -242,7 +278,7 @@ void testSizeLimit(const WaveformData &w, const WaveformDetail &d) {
         cache.close();
     }
     // Three quarters of a megabyte each: 3 MB of waveforms and 1.5 MB of detail
-    change(p.database(), "UPDATE waveforms SET size_bytes = 786432; UPDATE waveform_detail SET size_bytes = 786432;");
+    change(p.database(), "UPDATE waveforms SET size_bytes = 786432; UPDATE waveform_detail SET size_bytes = 786432; DELETE FROM waveform_features;");
     WaveformCache cache;
     CHECK(cache.initialize(), "it opens again");
     CHECK(cache.getStats().totalSizeBytes == 6 * 786432, "waveforms and detail count");
@@ -250,6 +286,8 @@ void testSizeLimit(const WaveformData &w, const WaveformDetail &d) {
     CHECK(cache.enforceSizeLimit(4) == 1, "too large by half a megabyte: one goes");
     CHECK(!cache.getDetail(t.first) && cache.getDetail(t.remote), "the older detail");
     CHECK(cache.getStats().entryCount == 4, "before any waveform");
+    const auto counts = [&] { return std::pair(cache.getStats().entryCount, cache.getStats().detailCount); };
+    CHECK(cache.enforceSizeLimit(3, t.remote) == 0 && counts() == std::pair(size_t(4), size_t(1)) && cache.getDetail(t.remote), "what was just stored stays");
     CHECK(cache.enforceSizeLimit(2) == 3, "then the rest of the detail and the oldest waveforms");
     CHECK(cache.getStats().detailCount == 0 && !cache.hasWaveform(t.first) && !cache.hasWaveform(t.subsong) &&
               cache.hasWaveform(t.unicode) && cache.hasWaveform(t.remote), "by when they were read");
@@ -308,25 +346,33 @@ void testUnusable(const WaveformData &w) {
         cache.close();
     }
     {
-        // A defect: initialize() waits for itself when the tables can't be
-        // made. The thread stays until the program ends, and all it uses too.
         TEST_CASE("a file that isn't a database");
-        const auto *p = new Profile;
+        const Profile p;
         [[@"no database, but long enough for SQLite to look at what it is: " stringByPaddingToLength:4096 withString:@"x" startingAtIndex:0]
-            writeToFile:p->database() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            writeToFile:p.database() atomically:YES encoding:NSUTF8StringEncoding error:nil];
         fakehost::consoleLines.lines.clear();
-        fakehost::consoleLines.lines.reserve(8);
-        auto *cache = new WaveformCache;
-        auto *returned = new std::atomic<bool>(false);
-        std::thread([=] {
-            cache->initialize();
-            *returned = true;
-        }).detach();
-        for (int i = 0; i < 20 && !*returned; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        CHECK(!*returned, "initialize doesn't return");
+        WaveformCache cache;
+        CHECK(!cache.initialize(), "it doesn't open");
         CHECK(fakehost::consoleLines.lines == std::vector<std::string>{ "Error: [WaveSeek] Failed to create tables: file is not a database" },
-              "it said why");
-        [NSFileManager.defaultManager removeItemAtPath:p->folder error:nil];
+              "the console says why");
+        CHECK(!cache.storeWaveform(t.first, w) && !cache.getWaveform(t.first), "it is as if closed");
+    }
+    {
+        TEST_CASE("a file that may not be written");
+        const Profile p;
+        [NSFileManager.defaultManager copyItemAtPath:referencePath(@"waveforms.db") toPath:p.database() error:nil];
+        NSData *before = [NSData dataWithContentsOfFile:p.database()];
+        chmod(p.database().fileSystemRepresentation, 0444);
+        {
+            WaveformCache cache;
+            const bool opened = cache.initialize();
+            CHECK(!opened || cache.getStats().entryCount == 4, "read, or refused");
+            CHECK(!cache.storeWaveform(track("file:///Example/New.flac", 0, 1, 1), w), "nothing new");
+            cache.upgradeIndexes();
+            cache.clearCache();
+        }
+        chmod(p.database().fileSystemRepresentation, 0644);
+        CHECK([before isEqualToData:[NSData dataWithContentsOfFile:p.database()]], "left as it is");
     }
 }
 

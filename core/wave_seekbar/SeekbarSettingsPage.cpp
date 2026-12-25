@@ -4,6 +4,7 @@
 #include "wave_seekbar/WaveformThemes.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 
 JL_COMPONENT_BEGIN(wave_seekbar)
@@ -127,8 +128,44 @@ auto whileStyle(int style) {
 }
 int effectOf(SettingsStore &store) { return cursorEffectFromStored(store.getInt(kKeyCursorEffect, kDefaultCursorEffect)); }
 
-void addAppearance(std::vector<SettingRow> &rows) {
-    rows.push_back(card("appearance", "Appearance"));
+SettingRow paramRow(const DesignInfo &design, const DesignParamInfo &param) {
+    const std::string key = paramKey(design, param);
+    SettingRow row = stored(Kind::Slider, key.c_str(), param.fallback, param.label.c_str(), "");
+    row.low = param.low;
+    row.high = param.high;
+    row.step = 1 / kParamUnit;
+    const double span = row.high - row.low;
+    row.decimals = span >= 50 ? 0 : span >= 5 ? 1 : span >= 0.2 ? 2 : 4;
+    row.format = [decimals = row.decimals](double v) { return num::fixed(v, decimals); };
+    row.read = [key, fallback = param.fallback](SettingsStore &store) { return static_cast<double>(storedParam(store, key, fallback)); };
+    row.write = [key](SettingsStore &store, double v) { store.setInt(key, std::llround(v * kParamUnit)); };
+    return row;
+}
+
+void addDesign(std::vector<SettingRow> &rows, const DesignChoice &all, const DesignInfo &design) {
+    Choices titles;
+    for (const DesignInfo &d : all.designs) titles.emplace_back(d.number, d.title);
+    const std::string key = designKey(all.categories[static_cast<std::size_t>(all.category)]);
+    SettingRow row = choice(key.c_str(), 0, "Design", std::move(titles), design.tagline.c_str());
+    row.id = rowid::kDesign;
+    rows.push_back(row);
+    rows.push_back(choice(kKeyRenderQuality, 0, "Quality", { { 0, "High" }, { 1, "Normal" } },
+        "Normal draws fewer frames at a slightly lower resolution, to save energy."));
+    for (const DesignParamInfo &param : design.params) rows.push_back(paramRow(design, param));
+    SettingRow reset = button(rowid::kResetDesign, "Reset to Defaults");
+    reset.sameLine = false;
+    rows.push_back(reset);
+}
+
+const char *colourHint(const DesignInfo &design) {
+    if (design.readsWaveColour && design.readsBackground) return "This design uses both colours, with some of its own.";
+    if (design.readsWaveColour) return "This design uses the wave colour and its own background.";
+    if (design.readsBackground) return "This design has its own colours over the background colour.";
+    return "This design has its own colours; a light or dark background picks which.";
+}
+
+// Classic's style, tint, bands and channels
+void addClassicStyle(std::vector<SettingRow> &rows) {
     rows.push_back(choiceOrDefault(kKeyWaveformStyle, kDefaultStyle, "Style",
         { { StyleLayered, "Layered — peak + loudness (dBFS)" }, { StyleTwoTone, "Simple — Two-tone" }, { StyleGlow, "Simple — Glow" },
           { StyleHeat, "Simple — Heat" }, { StyleSolid, "Classic — Solid" }, { StyleHeatMap, "Classic — Heat map" },
@@ -151,6 +188,21 @@ void addAppearance(std::vector<SettingRow> &rows) {
         { { ChannelsStereo, "Stereo (L / R)" }, { ChannelsMono, "Mono (mixed)" }, { ChannelsSplit, "Split (L up, R down)" } },
         "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height."));
 
+}
+
+void addAppearance(std::vector<SettingRow> &rows, const DesignChoice &designs) {
+    rows.push_back(card("appearance", "Appearance"));
+    const DesignInfo *design = designs.chosen();
+    if (!designs.categories.empty()) {
+        Choices names;
+        for (const std::string &name : designs.categories) names.emplace_back(static_cast<std::int64_t>(names.size()), name);
+        rows.push_back(choice(kKeyRenderCategory, 0, "Category", std::move(names),
+            !designs.classic() ? "Animated designs drawn by the GPU. They show the whole track; zoom is Classic's."
+                               : "The seekbar's own styles. The other categories are animated designs drawn by the GPU."));
+    }
+    if (design) addDesign(rows, designs, *design);
+    else addClassicStyle(rows);
+
     // A preset sets the four colours below; it shows while they are its own
     SettingRow theme;
     theme.kind = Kind::Choice;
@@ -166,6 +218,7 @@ void addAppearance(std::vector<SettingRow> &rows) {
     rows.push_back(caption("Dark mode"));
     rows.push_back(colour(kKeyWaveColorDark, kDefaultWaveColorDark, "Wave"));
     rows.push_back(colour(kKeyBgColorDark, kDefaultBgColorDark, "Background"));
+    if (design) rows.push_back(hint(colourHint(*design)));
     rows.push_back(caption("Use"));
     SettingRow use = choiceWithin(kKeyColorMode, kDefaultColorMode, "",
         { { ColorModeSystem, "System" }, { ColorModeLight, "Light mode" }, { ColorModeDark, "Dark mode" } },
@@ -173,8 +226,10 @@ void addAppearance(std::vector<SettingRow> &rows) {
     use.sameLine = true;
     rows.push_back(use);
 
-    rows.push_back(toggle(kKeyGlassBackground, kDefaultGlassBackground, "Glass background",
-        "Translucent blur behind the waveform instead of the background colour."));
+    if (designs.classic()) {
+        rows.push_back(toggle(kKeyGlassBackground, kDefaultGlassBackground, "Glass background",
+            "Translucent blur behind the waveform instead of the background colour."));
+    }
     rows.push_back(toggle(kKeyLockRelative, kDefaultLockRelative, "Locked size follows the screen",
         "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution."));
 }
@@ -257,10 +312,11 @@ void addPlayed(std::vector<SettingRow> &rows) {
     rows.push_back(sync);
 }
 
-void addScales(std::vector<SettingRow> &rows) {
+void addScales(std::vector<SettingRow> &rows, bool classic) {
     rows.push_back(card("scales", "Scales"));
     rows.push_back(toggle(kKeyTimeRuler, kDefaultTimeRuler, "Time ruler below the waveform",
         "Ticks and m:ss labels; off gives the waveform full height."));
+    if (!classic) return;
     rows.push_back(toggle(kKeyLevelScale, kDefaultLevelScale, "Level scale on the right",
         "dB labels in a gutter; off gives the waveform full width."));
 }
@@ -305,20 +361,35 @@ std::string sizeText(std::uint64_t bytes) {
 
 }  // namespace
 
-std::vector<SettingRow> settingsPage(bool haveBeatGrids) {
+std::vector<SettingRow> settingsPage(bool haveBeatGrids, const DesignChoice &designs) {
+    const bool classic = designs.classic();
     std::vector<SettingRow> rows;
-    addAppearance(rows);
+    addAppearance(rows, designs);
     addOverlays(rows, haveBeatGrids);
-    addPlayed(rows);
-    addScales(rows);
-    addZoom(rows);
+    if (classic) addPlayed(rows);
+    addScales(rows, classic);
+    if (classic) addZoom(rows);
     addCache(rows);
     return rows;
 }
 
-std::vector<std::vector<std::string>> cardColumns(int columns) {
+std::vector<std::vector<std::string>> cardColumns(int columns, bool classic) {
+    if (!classic) {
+        if (columns >= 3) return { { "appearance" }, { "overlays" }, { "scales" } };
+        return { { "appearance", "scales" }, { "overlays" } };
+    }
     if (columns >= 3) return { { "appearance" }, { "overlays" }, { "played", "scales", "zoom" } };
     return { { "appearance", "scales", "zoom" }, { "overlays", "played" } };
+}
+
+bool rebuildsPage(const SettingRow &row) { return row.id == rowid::kCategory || row.id == rowid::kDesign; }
+
+bool isDesignParam(const SettingRow &row) { return row.key.starts_with(kKeyRenderParams); }
+
+void resetDesign(const std::vector<SettingRow> &rows, SettingsStore &store) {
+    for (const SettingRow &row : rows) {
+        if (isDesignParam(row)) changeSetting(row, store, row.fallback);
+    }
 }
 
 bool isUnder(const SettingRow &row) {

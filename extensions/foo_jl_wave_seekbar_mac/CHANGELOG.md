@@ -2,6 +2,29 @@
 
 All notable changes to Waveform Seekbar will be documented in this file.
 
+## [Unreleased]
+
+## [2.3.0] - 2026-12-25
+
+### Added
+- **Cosmos**: A seventh category with four designs built from 3D fractals: Basilica, Hollow Moon, Shipyard and Daybreak.
+
+## [2.2.0] - 2026-12-25
+
+### Added
+- **Render categories**: Settings start with a category: Classic (everything so far, the default) or Light, Signal, Matter, Structure, Arcade and Craft, with 20 animated GPU designs that draw waveform and cursor as one.
+- **Design settings**: Each design has its own sliders and Reset to Defaults; overlays, markers and seeking work on all of them, zoom, glass and the level scale only in Classic.
+- **Quality**: High (the default) or Normal, which draws half the frames at a slightly lower resolution to save energy.
+- **Suite popover**: A button beside "?" in the settings lists the suite's other components and installs or updates them.
+
+### Fixed
+- **Full cache**: Making room in a cache at its size limit no longer freezes the window.
+- **Quitting**: Analysis still running at quit can no longer crash foobar2000.
+
+### Technical
+- **Track features**: Spectrogram, similarity, sections and onsets per track for the designs, analysed only while one is chosen and cached beside the waveform (about 1-2 MB a track).
+- **GPU engine**: Shaders are embedded as source and checked by `Scripts/render_designs.sh`; see `docs/GPU-RENDERERS.md`.
+
 ## [2.1.1] - 2026-12-04
 
 ### Added

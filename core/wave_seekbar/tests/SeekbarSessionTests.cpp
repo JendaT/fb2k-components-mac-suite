@@ -8,133 +8,16 @@
 //  foobar2000's terms is in the Mac's SeekbarControllerTests.
 //
 
-#include "SceneFakes.h"
-#include "wave_seekbar/SeekbarSession.h"
+#include "SessionFakes.h"
 
 using namespace jl;
 using namespace jl::wave_seekbar;
 using namespace jl::wave_seekbar::settings;
 using namespace picturefakes;
 using namespace scenefakes;
+using namespace sessionfakes;
 
 namespace {
-
-using Said = std::vector<std::string>;
-
-struct FakeSource final : SessionSource {
-    Said said;
-    bool track = false, scans = false, broken = false, gives = true;
-    GridState grid = GridState::None;
-    std::optional<double> position;
-    std::function<void()> whenJoined = [] {}, whenAsked = [] {};
-
-    void join() override { said.push_back("join"); whenJoined(); }
-    bool hasTrack() override { return track; }
-    void requestWaveform() override { said.push_back("waveform"); whenAsked(); }
-    void requestDetail() override { said.push_back("detail"); }
-    bool scanning() override { return scans; }
-    GridState gridState() override { return grid; }
-    bool readGrid(PhraseGrid &out) override {
-        out.summary.bpm = 128.005;
-        out.bars.assign(3, {});
-        return gives;
-    }
-    void requestGrid() override { said.push_back("grid"); }
-    std::optional<double> playingAt() override {
-        if (broken) throw 1;
-        return position;
-    }
-    void setMixerAudio(bool on, int ms) override { said.push_back((on ? "mixer " : "no mixer ") + std::to_string(ms)); }
-    void showPreferences() override { said.push_back("preferences"); }
-};
-
-// A loop DSP that takes nothing it is sent, and notes it
-struct Deck final : MixerDeck {
-    bool runs = false;
-    int letGo = 0;
-    std::vector<LoopAction::Kind> actions;
-    std::vector<double> armed;
-    bool running() override { return runs; }
-    uint64_t armSeek(double target, const LoopAction *, double) override { armed.push_back(target); return armed.size(); }
-    uint64_t act(const LoopAction &action) override { actions.push_back(action.kind); return actions.size(); }
-    void sync(uint64_t, double) override {}
-    LoopStatus status() override { return {}; }
-    double playedSinceSeek() override { return NAN; }
-    void releaseClock() override {}
-    void setLowLatency(const void *, bool) override {}
-    void setReserve(const void *, double, double) override {}
-    void clearReserve(const void *) override { ++letGo; }
-    int outputBufferMs() override { return 100; }
-};
-
-struct FakeWindow final : SessionWindow {
-    int redraws = 0, starts = 0, snaps = 0, raised = 0;
-    bool checks = false, sight = true, blur = false;
-    Size size{ 500, 90 }, screen{ 1600, 1000 };
-    double heldWidth = 0, heldHeight = 0;
-    ColorMode mode = ColorModeSystem;
-
-    void redraw() override { ++redraws; }
-    double length(Side side) override { return side == Side::Width ? size.w : size.h; }
-    double screenLength(Side side) override { return side == Side::Width ? screen.w : screen.h; }
-    void holdLength(Side side, double points) override { (side == Side::Width ? heldWidth : heldHeight) = points; }
-    void freeLength(Side side) override { holdLength(side, 0); }
-    void pinAppearance(ColorMode to) override { mode = to; }
-    void showBlur(bool on) override { blur = on; }
-    bool inSight() override { return sight; }
-    void keepOnPixels() override { ++snaps; }
-    void startChecks() override { checks = true; ++starts; }
-    void stopChecks() override { checks = false; }
-    void raisePreferences() override { ++raised; }
-};
-
-struct Stage {
-    const WaveformData data = track();
-    FakeHost view;
-    FakePainter painter;
-    Deck deck;
-    std::shared_ptr<Lines> log = std::make_shared<Lines>();
-    std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>();
-    std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
-    Services services;
-    std::unique_ptr<SeekbarScene> scene;
-    FakeSource source;
-    FakeWindow window;
-    std::unique_ptr<SeekbarSession> session;
-
-    explicit Stage(const std::vector<std::pair<const char *, int>> &stored = {}, HostSlot slot = HostSlot::Classic) {
-        services.clock = clock;
-        services.executor = executor;
-        services.settings = makeMemorySettings();
-        services.text = std::make_shared<FixedTextMeasurer>(6, 12);
-        services.log = log;
-        for (const auto &[key, value] : stored) set(key, value);
-        scene = std::make_unique<SeekbarScene>(view, painter, deck, services);
-        session = std::make_unique<SeekbarSession>(*scene, source, window, slot, services);
-        session->applyLook();
-        session->begin();
-    }
-    void set(const char *key, int value) { services.settings->setInt(key, value); }
-    int stored(const char *key) { return static_cast<int>(services.settings->getInt(key, -1)); }
-    void change(const char *key, int value) {
-        set(key, value);
-        session->settingsChanged();
-    }
-    void play() {
-        source.track = true;
-        session->newTrack(60.0, 128.0);
-    }
-    // The mixer's beat loop, from where the cursor is
-    void loopAt(double seconds) {
-        source.grid = GridState::Ready;
-        play();
-        session->waveform(&data);
-        session->seeked(seconds);
-        scene->mixer().toggleLoop();
-    }
-    Said said() { return std::exchange(source.said, {}); }
-    Said lines() { return std::exchange(log->lines, {}); }
-};
 
 void testTrack() {
     TEST_CASE("a track");
@@ -244,6 +127,13 @@ void testGrid() {
     s.source.gives = false;
     s.session->gridReady();
     CHECK(!s.scene->phraseGrid() && s.lines().empty(), "not given after all");
+    s.source.grid = GridState::Unavailable;
+    s.session->gridReady();
+    CHECK(s.lines().size() == 1, "said again after another answer");
+    s.session->settingsChanged();
+    s.session->settingsChanged();
+    CHECK(s.lines().empty(), "but each answer once");
+    s.source.grid = GridState::Ready;
     s.source.gives = true;
     s.session->gridReady();
     CHECK(s.scene->phraseGrid() && s.lines() == Said{ "Beat grid: 128.01 BPM, 3 bars, 1 grid(s)" }, "there");
@@ -288,6 +178,30 @@ void testChecks() {
     CHECK(s.scene->position() == 0.75, "goes on");
     s.session->disappeared();
     CHECK(!s.window.checks, "hidden");
+    s.source.position = 30.0;
+    s.session->appeared();
+    CHECK(s.window.checks && s.scene->position() == 0.5, "shown again: they go on, from where it is");
+    const int starts = s.window.starts;
+    s.session->appeared();
+    CHECK(s.window.starts == starts, "once");
+    s.session->paused(true);
+    s.session->disappeared();
+    s.session->appeared();
+    CHECK(!s.window.checks, "not while paused");
+    s.source.now = 33.0;
+    s.session->paused(true);
+    CHECK(s.scene->position() == 0.55, "a pause shows where it is now, not where the last check found it");
+
+    // Its window comes out from under others
+    s.source.position = 36.0;
+    s.session->paused(false);
+    s.window.redraws = 0;
+    s.window.sight = false;
+    s.session->uncovered();
+    CHECK(s.window.redraws == 0 && s.scene->position() == 0.55, "covered");
+    s.window.sight = true;
+    s.session->uncovered();
+    CHECK(s.window.redraws > 0 && s.scene->position() == 0.6, "in sight again");
 }
 
 void testLoopChecks() {
@@ -330,15 +244,14 @@ void testJoining() {
     s.source.whenJoined = [&] {
         s.play();
         s.session->playbackTime(15.0);
-        s.session->joined(true);
+        s.session->paused(true);
     };
     s.said();
     s.session->appeared();
     CHECK(s.said() == (Said{ "join", "waveform" }) && s.scene->position() == 0.25, "what plays already");
-    // It joined while paused: shown as playing, with checks that do nothing
     s.source.position = 30.0;
     s.session->checkPosition();
-    CHECK(s.scene->isPlaying() && s.window.checks && s.scene->position() == 0.25, "paused");
+    CHECK(!s.scene->isPlaying() && !s.window.checks && s.scene->position() == 0.25, "paused");
     s.session->appeared();
     CHECK(s.said() == Said{ "waveform" }, "asks again while it has none");
     s.session->waveform(&s.data);

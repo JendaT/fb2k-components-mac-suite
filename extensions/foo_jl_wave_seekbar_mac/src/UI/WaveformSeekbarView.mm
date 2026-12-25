@@ -18,6 +18,7 @@
 #include "wave_seekbar/fb2k/BeatLoopDeck.h"
 #include "../../../../shared/jl_beatgrid_api.h"
 #include <memory>
+#include <optional>
 
 @interface WaveformSeekbarView ()
 - (CGFloat)backingScale;
@@ -44,6 +45,7 @@ struct ViewSceneHost final : jl::wave_seekbar::SceneHost {
     }
     double now() override { return CFAbsoluteTimeGetCurrent(); }
     void redraw() override { [view setNeedsDisplay:YES]; }
+    void redrawPart(const jl::Rect &rect) override { [view setNeedsDisplayInRect:jl::cg(rect)]; }
     double playbackTime() override {
         if (![view.delegate respondsToSelector:@selector(waveformSeekbarViewPlaybackTime:)]) return NAN;
         return [view.delegate waveformSeekbarViewPlaybackTime:view];
@@ -60,6 +62,21 @@ struct ViewSceneHost final : jl::wave_seekbar::SceneHost {
         else [NSCursor pop];
     }
     bool altHeld() override { return (NSEvent.modifierFlags & NSEventModifierFlagOption) != 0; }
+    void willSeek(double seconds) override {
+        if ([view.delegate respondsToSelector:@selector(waveformSeekbarView:willSeekToTime:)]) {
+            [view.delegate waveformSeekbarView:view willSeekToTime:seconds];
+        }
+    }
+    void mouseAt(std::optional<jl::Point> at) override {
+        if ([view.delegate respondsToSelector:@selector(waveformSeekbarView:mouseAt:inside:)]) {
+            [view.delegate waveformSeekbarView:view mouseAt:at ? jl::cg(*at) : NSZeroPoint inside:at.has_value()];
+        }
+    }
+    void coloursChanged() override {
+        if ([view.delegate respondsToSelector:@selector(waveformSeekbarViewColorsChanged:)]) {
+            [view.delegate waveformSeekbarViewColorsChanged:view];
+        }
+    }
 
     __unsafe_unretained WaveformSeekbarView *view;
 };

@@ -25,9 +25,12 @@ class PlaybackListener {
 public:
     virtual ~PlaybackListener() = default;
     virtual void onNewTrack(const metadb_handle_ptr& track, double duration, double bpm) = 0;
-    virtual void onStop() = 0;
+    // `startingAnother`: the next track follows at once
+    virtual void onStop(bool startingAnother) = 0;
     virtual void onSeek(double time) = 0;
     virtual void onPause(bool paused) = 0;
+    // At once, before anything is torn down: what draws by itself stops
+    virtual void onQuit() {}
 };
 
 class PlaybackEvents {
@@ -41,9 +44,11 @@ public:
     void remove(const void* owner);
 
     void newTrack(const metadb_handle_ptr& track);
-    void stop();                    // cancels the scans at once
+    void stop(bool startingAnother);    // cancels the scans at once
     void seek(double time);
     void pause(bool paused);
+    // From initquit::on_quit, before the service shuts down
+    void quit();
 
 private:
     template <class Event> void tell(Event event);

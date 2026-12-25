@@ -10,7 +10,8 @@
 #import "BpmDependency.h"
 
 const jl::Services& jl::wave_seekbar::services() {
-    static const std::shared_ptr<Services> made = makeServices({ .logPrefix = "[WaveSeek]" });
+    // The queues' blocks still use it while the app exits
+    static const std::shared_ptr<Services> &made = *new std::shared_ptr<Services>(makeServices({ .logPrefix = "[WaveSeek]" }));
     return *made;
 }
 
