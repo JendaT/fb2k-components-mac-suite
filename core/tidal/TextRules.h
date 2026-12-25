@@ -24,7 +24,9 @@ std::vector<std::string_view> splitText(std::string_view s, std::string_view sep
 std::string replaceText(std::string_view s, std::string_view from, std::string_view to);
 
 /// compare: as a negative number, 0 or a positive one. Accents count as the
-/// characters they are made of; only Hangul in single letters sorts otherwise.
+/// characters they are made of. A few unequal pairs sort the other way round
+/// than in Foundation: a letter before an accented one against that letter with
+/// an accent ("e\u00EB" and "\u00E9"), loose accents, Hangul in single letters.
 int compareText(std::string_view a, std::string_view b);
 
 /// The words between whitespace and line breaks, with one space between them.

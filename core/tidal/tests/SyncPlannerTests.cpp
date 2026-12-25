@@ -675,6 +675,7 @@ TEST(emptyOnTidal) {
 TEST(filesByIsrc) {
     CHECK_EQ(comparableIsrc(" us-abc-12-34567 "), "USABC1234567");
     CHECK(!comparableIsrc(" - ") && !comparableIsrc(""));
+    CHECK(!comparableIsrc("USABC12\xFF" "34567"));   // not UTF-8
     const ListOf<Track> remoteTracks = {track("1", "USABC1234567"), track("2", "us-abc-12-34567"), track("3")};
     CHECK(trackIdsByIsrc(remoteTracks) == TextMap({{"USABC1234567", "1"}}));
 

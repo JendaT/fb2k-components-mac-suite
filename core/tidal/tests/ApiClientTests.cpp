@@ -280,6 +280,74 @@ TEST(rateLimitHoldsTheNextRequest) {
     CHECK(p.slotsBack());
 }
 
+// Only a request that succeeded starts the backoff at one second again.
+TEST(successEndsTheBackoff) {
+    Pipeline p;
+    p.http->setAnswer(inTurn({FakeHttp::text(429, ""), FakeHttp::text(429, ""), FakeHttp::text(200, "{}"), FakeHttp::text(429, "")}));
+    ApiCall post = get("/v1/post");
+    post.method = "POST";
+    const auto answered = [&] {
+        Answered o;
+        p.api.request(post, o.done());
+        p.answerAll();
+        p.pass(5000);   // longer than any wait so far
+        p.answerAll();
+        CHECK_EQ(o.calls, 1);
+        return o.failure ? o.failure->message : std::string("ok");
+    };
+    CHECK_EQ(answered(), "Rate limited, retry after 1 seconds");
+    CHECK_EQ(answered(), "Rate limited, retry after 2 seconds");
+    CHECK_EQ(answered(), "ok");
+    CHECK_EQ(answered(), "Rate limited, retry after 1 seconds");
+    CHECK_EQ(p.sent(), 4u);
+    CHECK(p.slotsBack());
+}
+
+// A sign-in or a token refresh that succeeded does so too.
+TEST(newTokensEndTheBackoff) {
+    using Request = std::function<void(ApiClient &, Done<Session>)>;
+    const Request requests[] = {
+        [](ApiClient &api, Done<Session> done) { api.pollForToken("device", std::move(done)); },
+        [](ApiClient &api, Done<Session> done) { api.refreshToken(std::move(done)); },
+        [](ApiClient &api, Done<Session> done) {
+            api.exchangeCode("code", PkceState("invented-verifier", "0123456789abcdef", WallTime()), std::move(done));
+        },
+    };
+    for (const Request &request : requests) {
+        Pipeline p;
+        p.http->setAnswer(inTurn({FakeHttp::text(429, ""),
+                                  FakeHttp::text(200, R"({"access_token":"a","refresh_token":"r","expires_in":3600,"user":{"userId":1,"countryCode":"US"}})"),
+                                  FakeHttp::text(429, "")}));
+        ApiCall post = get("/v1/post");
+        post.method = "POST";
+        Answered before, after;
+        p.api.request(post, before.done());
+        p.answerAll();
+        p.pass(5000);
+        Outcome<Session> tokens;
+        request(p.api, tokens.done());
+        p.answerAll();
+        CHECK(tokens.succeeded());
+        p.api.request(post, after.done());
+        p.answerAll();
+        CHECK(after.failedWith(ErrorCode::RateLimited));
+        CHECK_EQ(after.failure->message, "Rate limited, retry after 1 seconds");
+    }
+}
+
+// The poll of the device sign-in: a 400 whose "error" is no text is a failure like any other.
+TEST(pollWithAnUnreadableError) {
+    for (const char *body : {R"({"error":5})", R"({"error":null})", R"({"error":{"code":"expired_token"}})", "[]", ""}) {
+        Pipeline p;
+        p.http->setAnswer(always(400, body));
+        Outcome<Session> o;
+        p.api.pollForToken("device", o.done());
+        p.answerAll();
+        CHECK(o.failedWith(ErrorCode::ServerError));
+        CHECK_EQ(o.failure->message, "HTTP 400");
+    }
+}
+
 // Cancelled while the forced refresh after a 401 runs: not replayed, although the refresh then succeeds.
 TEST(cancelDuringARefresh) {
     Pipeline p;

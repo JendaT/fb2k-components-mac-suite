@@ -524,6 +524,7 @@ bool linkLocalPlaylists(const std::vector<LocalPlaylist> &localPlaylists, const 
 // MARK: Pull planning
 
 std::optional<std::string> comparableIsrc(std::string_view value) {
+    if (!text::isValidUtf8(value)) return std::nullopt;
     std::string kept;
     for (std::size_t at = 0; at < value.size();) {
         const std::size_t start = at;

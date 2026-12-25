@@ -113,7 +113,8 @@ bool linkLocalPlaylists(const std::vector<LocalPlaylist> &localPlaylists, const 
 
 // MARK: Pull planning
 
-/// Upper case without separators; missing when nothing is left.
+/// Upper case without separators; missing when nothing is left or the text is no
+/// UTF-8, so that a damaged tag never stands for a track.
 std::optional<std::string> comparableIsrc(std::string_view value);
 
 /// Normalized ISRC -> ID of the first track with it. A file of the user's own

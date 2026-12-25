@@ -111,6 +111,16 @@ TEST(changes) {
           map.entries().nameToUuid == TextMap({{"TIDAL » C", "u3"}}));
 }
 
+// The name leads to the playlist that got it last. Renaming the other one leaves that alone.
+TEST(renameOfASharedName) {
+    SyncMap map;
+    map.setName("TIDAL » A", G1, "u1");
+    map.setName("TIDAL » A", G2, "u2");
+    map.setName("TIDAL » B", G1, "u1");
+    CHECK(map.entries().nameToUuid == TextMap({{"TIDAL » A", "u2"}, {"TIDAL » B", "u1"}}));
+    CHECK(map.entries().uuidToName == TextMap({{"u1", "TIDAL » B"}, {"u2", "TIDAL » A"}}));
+}
+
 TEST(keptPlaylist) {
     SyncMap map;
     map.setName("TIDAL » Chill", G1, "u1");

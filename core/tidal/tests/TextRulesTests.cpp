@@ -50,4 +50,6 @@ TEST(order) {
     CHECK(compareText("caf\u00E9", "cafe\u0301") == 0);
     CHECK(compareText("\u00E9", "f") < 0);
     CHECK(compareText("a", "ab") < 0);
+    CHECK(compareText("\u1EC7", "e\u0302\u0323") == 0);   // in any order of the accents
+    CHECK(compareText("e\u00EB", "\u00E9") < 0);   // compare: says greater
 }
