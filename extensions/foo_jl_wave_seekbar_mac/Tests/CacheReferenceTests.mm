@@ -10,31 +10,36 @@
 //  WAVESEEK_RECORD=1 build/tests/CacheReferenceTests records anew.
 //
 // TEST_SDK: yes
-// TEST_DEPS: src/Core/WaveformData.cpp
+// TEST_DEPS: src/Core/WaveformData.cpp ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacFiles.cpp
 // TEST_LIBS: -lsqlite3 -lz
 //
 
 #include "FakeHost.h"
+#include "FakeServices.h"
 #include "TestSupport.h"
 
 #import <Foundation/Foundation.h>
 #include <CommonCrypto/CommonDigest.h>
+#include <sqlite3.h>
 #include <sys/stat.h>
 #include <zlib.h>
-#include <algorithm>
 #include <atomic>
-#include <cerrno>
 #include <chrono>
-#include <ctime>
-#include <mutex>
-#include <optional>
 #include <thread>
 
-static time_t g_now = 1760000000;
-namespace std { static time_t standingTime(time_t *) { return g_now; } }
-#define time standingTime
-#include "../src/Core/WaveformCache.cpp"
-#undef time
+#include "wave_seekbar/fb2k/WaveformCache.cpp"
+#include "../src/Core/SdkNames.h"
+
+using jl::wave_seekbar::WaveformCache;
+
+static int64_t g_now = 1760000000;
+struct StandingClock final : jl::Clock {
+    // Late in the second: it is cut off, not rounded
+    jl::WallTime wall() const override { return jl::WallTime(std::chrono::seconds(g_now) + std::chrono::milliseconds(900)); }
+    jl::MonoTime awake() const override { return {}; }
+    jl::MonoTime continuous() const override { return {}; }
+};
+std::string jl::wave_seekbar::temporaryFolder() { return NSTemporaryDirectory().UTF8String; }
 
 namespace {
 
@@ -330,6 +335,8 @@ void testUnusable(const WaveformData &w) {
 int main() {
     @autoreleasepool {
         fakehost::start();
+        fakeservices::clock = std::make_shared<StandingClock>();
+        fakeservices::files = jl::makeFiles();
         NSData *data = analysisFixture(@"waveform.bin");
         NSData *detail = analysisFixture(@"detail.bin");
         const auto w = WaveformData::decompress((const uint8_t *)data.bytes, data.length);

@@ -15,7 +15,7 @@ foobar2000 macOS component displaying audio waveform as interactive seekbar.
 | Preferences | `src/UI/WaveformPreferences.mm` | Programmatic UI (FlippedView) |
 | Config | `core/wave_seekbar/SeekbarSettings.h` | Keys, defaults, how stored values are read |
 | Service | `core/wave_seekbar/fb2k/WaveformService.cpp` | Coordination, listener pattern |
-| Cache | `src/Core/WaveformCache.cpp` | SQLite WAL, SHA-256 keys |
+| Cache | `core/wave_seekbar/WaveformDatabase.cpp`, `fb2k/WaveformCache.cpp` | SQLite WAL, SHA-256 keys; the tracks and the profile folder |
 | Scanner | `core/wave_seekbar/fb2k/WaveformScanner.cpp` | input_helper on a worker thread |
 
 ## Build Commands

@@ -7,6 +7,8 @@
 #include "wave_seekbar/CachePolicy.h"
 
 using namespace jl::wave_seekbar;
+using jl::ErrorKind;
+using jl::path::Style;
 
 namespace {
 
@@ -116,14 +118,14 @@ void testLocalFilePath() {
 void testErrorMeansMissing() {
     TEST_CASE("error means missing");
 
-    CHECK(errorMeansMissing(ENOENT), "no such file is missing");
-    CHECK(errorMeansMissing(ENOTDIR), "a path through a non-folder is missing");
-    CHECK(!errorMeansMissing(0), "a file that exists is kept");
-    CHECK(!errorMeansMissing(EIO), "an I/O error is kept");
-    CHECK(!errorMeansMissing(ETIMEDOUT), "a timeout is kept");
-    CHECK(!errorMeansMissing(EACCES), "a permission error is kept");
-    CHECK(!errorMeansMissing(EPERM), "an operation not permitted is kept");
-    CHECK(!errorMeansMissing(ENAMETOOLONG), "a too long name is kept");
+    CHECK(errorMeansMissing(ErrorKind::NotFound), "no such file, or a path through a non-folder, is missing");
+    CHECK(!errorMeansMissing(ErrorKind::Unreachable), "a share that has gone is kept");
+    CHECK(!errorMeansMissing(ErrorKind::Failed), "an I/O error is kept");
+    CHECK(!errorMeansMissing(ErrorKind::Timeout), "a timeout is kept");
+    CHECK(!errorMeansMissing(ErrorKind::Denied), "a permission error is kept");
+    CHECK(!errorMeansMissing(ErrorKind::Cancelled), "a check that was stopped is kept");
+    CHECK(!errorMeansMissing(ErrorKind::Malformed), "a name the system can't take is kept");
+    CHECK(!errorMeansMissing(ErrorKind::TooLarge), "a too long name is kept");
 }
 
 void testVolumeRoot() {
@@ -139,38 +141,52 @@ void testVolumeRoot() {
     CHECK(volumeRootOf("/VolumesX/music/a.flac").empty(), "a lookalike folder has no volume");
 }
 
-// A file system where the listed paths stat with the given errno (else they
-// exist) and the listed folders sit on the given devices (else stat fails)
-struct FakeFileSystem {
-    std::map<std::string, int> errors;
+// A disk where the listed paths fail (else they exist) and the listed
+// folders sit on the given volumes (else they fail)
+struct FakeDisk final : jl::Files {
+    std::map<std::string, ErrorKind> errors;
     std::map<std::string, uint64_t> devices;
-    std::map<std::string, int> deviceLookups;
+    std::map<std::string, int> lookups;
 
-    MissingFileCheck::FileSystem bind() {
-        return {
-            [this](const std::string& path) {
-                const auto it = errors.find(path);
-                return it == errors.end() ? 0 : it->second;
-            },
-            [this](const std::string& path) -> std::optional<uint64_t> {
-                deviceLookups[path]++;
-                const auto it = devices.find(path);
-                if (it == devices.end()) return std::nullopt;
-                return it->second;
-            },
-        };
+    jl::Result<jl::FileInfo> stat(const std::string& path, bool followLink) override {
+        CHECK(followLink, "links are followed");
+        lookups[path]++;
+        if (const auto it = errors.find(path); it != errors.end()) return jl::Error{ it->second };
+        jl::FileInfo info;
+        const auto it = devices.find(path);
+        if (it != devices.end()) info.volume = it->second;
+        else if (path == "/Volumes" || path == volumeRootOf(path + "/x")) return jl::Error{ ErrorKind::NotFound };
+        return info;
     }
+
+    // Nothing else is asked for
+    static jl::Error none() { CHECK(false, "only stat"); return {}; }
+    jl::Result<jl::Bytes> read(const std::string&, uint64_t) override { return none(); }
+    jl::Result<jl::Bytes> readRange(const std::string&, uint64_t, size_t) override { return none(); }
+    jl::Status write(const std::string&, jl::ByteView, const jl::WriteOptions&) override { return none(); }
+    jl::Status append(const std::string&, jl::ByteView) override { return none(); }
+    jl::Status writeAt(const std::string&, uint64_t, jl::ByteView) override { return none(); }
+    jl::Result<std::string> linkTarget(const std::string&) override { return none(); }
+    jl::Result<std::vector<jl::FolderEntry>> list(const std::string&) override { return none(); }
+    jl::Status makeFolder(const std::string&, bool, bool) override { return none(); }
+    jl::Status rename(const std::string&, const std::string&, bool) override { return none(); }
+    jl::Status copy(const std::string&, const std::string&) override { return none(); }
+    jl::Status remove(const std::string&) override { return none(); }
+    jl::Status removeTree(const std::string&) override { return none(); }
+    jl::Status setModified(const std::string&, jl::WallTime) override { return none(); }
+    jl::Result<uint64_t> freeSpace(const std::string&) override { return none(); }
+    jl::Result<std::string> realPath(const std::string&) override { return none(); }
 };
 
 void testMissingOutsideVolumes() {
     TEST_CASE("missing outside /Volumes");
 
-    FakeFileSystem fs;
-    fs.errors["/Users/me/Music/gone.flac"] = ENOENT;
-    fs.errors["/Users/me/Music/file.flac/x.flac"] = ENOTDIR;
-    fs.errors["/Users/me/Music/locked.flac"] = EACCES;
-    fs.errors["/Users/me/Music/broken.flac"] = EIO;
-    MissingFileCheck check(fs.bind());
+    FakeDisk fs;
+    fs.errors["/Users/me/Music/gone.flac"] = ErrorKind::NotFound;
+    fs.errors["/Users/me/Music/file.flac/x.flac"] = ErrorKind::NotFound;
+    fs.errors["/Users/me/Music/locked.flac"] = ErrorKind::Denied;
+    fs.errors["/Users/me/Music/broken.flac"] = ErrorKind::Failed;
+    MissingFileCheck check(fs, Style::Posix);
 
     CHECK(check.isMissing("/Users/me/Music/gone.flac"), "a deleted local file is missing");
     CHECK(check.isMissing("/Users/me/Music/file.flac/x.flac"), "a path through a file is missing");
@@ -179,40 +195,53 @@ void testMissingOutsideVolumes() {
     CHECK(!check.isMissing("/Users/me/Music/broken.flac"), "a file with an I/O error is kept");
     CHECK(!check.isMissing(""), "an empty path is kept");
     CHECK(!check.isMissing("relative/gone.flac"), "a relative path is kept");
-    CHECK(fs.deviceLookups.empty(), "no volume is looked at outside /Volumes");
+    CHECK(fs.lookups.size() == 5, "no volume is looked at outside /Volumes");
 }
 
 void testMissingWithDriveLetters() {
     TEST_CASE("missing with drive letters");
 
-    // Only paths from "/" are looked at, so a file that is certainly gone from
-    // a drive or a share of Windows is kept, and "Clear Missing Files" never
-    // removes it
-    FakeFileSystem fs;
+    FakeDisk fs;
     const char* const gone[] = { "C:\\Music\\gone.flac", "C:/Music/gone.flac", "\\\\server\\music\\gone.flac" };
-    for (const char* path : gone) fs.errors[path] = ENOENT;
-    MissingFileCheck check(fs.bind());
-
-    CHECK(!check.isMissing(gone[0]), "a deleted file on a drive is kept");
-    CHECK(!check.isMissing(gone[1]), "a deleted file on a drive is kept with forward slashes too");
-    CHECK(!check.isMissing(gone[2]), "a deleted file on a share is kept");
+    for (const char* path : gone) fs.errors[path] = ErrorKind::NotFound;
+    {
+        // The Mac looks only at paths from "/"
+        MissingFileCheck check(fs, Style::Posix);
+        CHECK(!check.isMissing(gone[0]), "a file on a drive is kept on the Mac");
+        CHECK(!check.isMissing(gone[1]), "with forward slashes too");
+        CHECK(!check.isMissing(gone[2]), "a file on a share is kept on the Mac");
+    }
+    fs.errors["X:\\Music\\a.flac"] = ErrorKind::Unreachable;
+    fs.errors["\\\\off\\music\\a.flac"] = ErrorKind::Unreachable;
+    fs.errors["C:\\Music\\locked.flac"] = ErrorKind::Denied;
+    fs.errors["gone.flac"] = fs.errors["C:gone.flac"] = fs.errors["\\gone.flac"] = fs.errors["/Volumes/off/a.flac"] = ErrorKind::NotFound;
+    fs.lookups.clear();
+    MissingFileCheck check(fs, Style::Windows);
+    for (const char* path : gone) CHECK(check.isMissing(path), "gone on Windows");
+    CHECK(!check.isMissing("C:\\Music\\here.flac"), "a file that exists is kept");
+    CHECK(!check.isMissing("X:\\Music\\a.flac"), "a drive that isn't there keeps its files");
+    CHECK(!check.isMissing("\\\\off\\music\\a.flac"), "so does a share");
+    CHECK(!check.isMissing("C:\\Music\\locked.flac"), "an unreadable file is kept");
+    CHECK(!check.isMissing("gone.flac") && !check.isMissing("C:gone.flac") && !check.isMissing("\\gone.flac") && !check.isMissing(""),
+          "a path that depends on the current folder is kept");
+    CHECK(fs.lookups.size() == 7, "no volume is looked at");
 }
 
 void testMissingOnVolumes() {
     TEST_CASE("missing on volumes");
 
-    FakeFileSystem fs;
+    FakeDisk fs;
     fs.devices["/Volumes"] = 1;
     fs.devices["/Volumes/music"] = 7;       // a mounted share
     fs.devices["/Volumes/stale"] = 1;       // a bare folder left by an unmount
     // "/Volumes/gone" has no folder at all
-    fs.errors["/Volumes/music/deleted.flac"] = ENOENT;
-    fs.errors["/Volumes/music/deleted2.flac"] = ENOENT;
-    fs.errors["/Volumes/music/slow.flac"] = ETIMEDOUT;
-    fs.errors["/Volumes/stale/a.flac"] = ENOENT;
-    fs.errors["/Volumes/gone/a.flac"] = ENOENT;
-    fs.errors["/Volumes/gone/b.flac"] = ENOTDIR;
-    MissingFileCheck check(fs.bind());
+    fs.errors["/Volumes/music/deleted.flac"] = ErrorKind::NotFound;
+    fs.errors["/Volumes/music/deleted2.flac"] = ErrorKind::NotFound;
+    fs.errors["/Volumes/music/slow.flac"] = ErrorKind::Unreachable;
+    fs.errors["/Volumes/stale/a.flac"] = ErrorKind::NotFound;
+    fs.errors["/Volumes/gone/a.flac"] = ErrorKind::NotFound;
+    fs.errors["/Volumes/gone/b.flac"] = ErrorKind::NotFound;
+    MissingFileCheck check(fs, Style::Posix);
 
     CHECK(check.isMissing("/Volumes/music/deleted.flac"), "a deleted file on a mounted volume is missing");
     CHECK(check.isMissing("/Volumes/music/deleted2.flac"), "a second deleted file on it is missing too");
@@ -222,20 +251,20 @@ void testMissingOnVolumes() {
     CHECK(!check.isMissing("/Volumes/gone/a.flac"), "a volume without a folder is not mounted");
     CHECK(!check.isMissing("/Volumes/gone/b.flac"), "every file on an unmounted volume is kept");
 
-    CHECK(fs.deviceLookups["/Volumes/music"] == 1, "a volume is looked at once");
-    CHECK(fs.deviceLookups["/Volumes/gone"] == 1, "an unmounted volume is looked at once");
-    CHECK(fs.deviceLookups["/Volumes"] == 1, "/Volumes itself is looked at once");
+    CHECK(fs.lookups["/Volumes/music"] == 1, "a volume is looked at once");
+    CHECK(fs.lookups["/Volumes/gone"] == 1, "an unmounted volume is looked at once");
+    CHECK(fs.lookups["/Volumes"] == 1, "/Volumes itself is looked at once");
 }
 
 void testMissingWithoutVolumesDevice() {
     TEST_CASE("missing without /Volumes device");
 
     // When /Volumes cannot be looked at, no volume can be told mounted
-    FakeFileSystem fs;
+    FakeDisk fs;
     fs.devices["/Volumes/music"] = 7;
-    fs.errors["/Volumes/music/deleted.flac"] = ENOENT;
-    fs.errors["/Users/me/gone.flac"] = ENOENT;
-    MissingFileCheck check(fs.bind());
+    fs.errors["/Volumes/music/deleted.flac"] = ErrorKind::NotFound;
+    fs.errors["/Users/me/gone.flac"] = ErrorKind::NotFound;
+    MissingFileCheck check(fs, Style::Posix);
 
     CHECK(!check.isMissing("/Volumes/music/deleted.flac"), "a volume file is kept when /Volumes fails");
     CHECK(check.isMissing("/Users/me/gone.flac"), "a file outside /Volumes is still checked");

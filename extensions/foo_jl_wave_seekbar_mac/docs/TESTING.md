@@ -64,7 +64,8 @@ with `CHECK` / `CHECK_EQ` / `CHECK_FLOAT_EQ` and `TEST_MAIN_END()`; both work):
 | `WaveformGeometry` | channel layouts, bucket-to-pixel mapping, band ranges and alpha, pointer-to-seek clamping, redraw threshold |
 | `WaveformColorMap` | heat map and rainbow ramps, gamut bounds, exact ARGB round trip, BPM sync, oscillator bounds |
 | `GradientBandTable` | index/value round trip, out-of-range and unknown stored values |
-| `CachePolicy` | eviction count and bounds, prune cutoff, age, cache key identity |
+| `CachePolicy` | eviction count and bounds, prune cutoff, age, cache key identity, which files count as missing |
+| `WaveformDatabase` | the cache in a real database file: round trips, damaged rows, expiry, size limit, missing files, clearing |
 | `SeekbarSettings`, `WaveformThemes` | defaults, values outside their range, colours by appearance, locked sizes, themes |
 | `SlotPresentation` | how the seekbar looks in each JL Shell slot |
 | `LoopDeck` | what passes between the seekbars and the "Beat loop" DSP, what lapses, the mixer's output buffer |

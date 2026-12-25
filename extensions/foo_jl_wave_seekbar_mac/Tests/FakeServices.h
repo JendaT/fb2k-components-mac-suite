@@ -16,6 +16,8 @@
 namespace fakeservices {
 // Set before the first use: a clock of the test's own
 inline std::shared_ptr<jl::Clock> clock;
+// The same: none unless the test sets it
+inline std::shared_ptr<jl::Files> files;
 }
 
 const jl::Services& jl::wave_seekbar::services() {
@@ -23,6 +25,7 @@ const jl::Services& jl::wave_seekbar::services() {
         Services s;
         s.clock = fakeservices::clock ? fakeservices::clock : makeClock();
         s.executor = makeExecutor();
+        s.files = fakeservices::files;
         s.settings = fb2kx::makeSettingsStore();
         s.log = fb2kx::makeConsoleLog("[WaveSeek]");
         return s;

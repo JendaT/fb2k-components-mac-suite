@@ -7,7 +7,6 @@
 
 #include "wave_seekbar/fb2k/SeekbarServices.h"
 #include "Services.h"
-#include "../Core/WaveformCache.h"
 #import "BpmDependency.h"
 
 const jl::Services& jl::wave_seekbar::services() {
@@ -15,8 +14,9 @@ const jl::Services& jl::wave_seekbar::services() {
     return *made;
 }
 
-jl::wave_seekbar::WaveformStore& jl::wave_seekbar::waveformStore() {
-    return getWaveformCache();
+std::string jl::wave_seekbar::temporaryFolder() {
+    const char* folder = getenv("TMPDIR");
+    return folder ? folder : "/tmp";
 }
 
 // After BPM Analyzer was installed from the preferences: say how it went

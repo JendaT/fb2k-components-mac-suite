@@ -5,23 +5,21 @@
 //  Cache retention arithmetic, separated from the SQLite statements that
 //  execute it.
 //
-//  Extracted from WaveformCache so the eviction and expiry rules can be
-//  unit-tested without a database file. Header-only and SDK-free; the cache
-//  keeps the queries, this decides what to ask for.
+//  Apart from WaveformDatabase so the eviction and expiry rules can be
+//  unit-tested without a database file. Header-only; the database keeps the
+//  queries, this decides what to ask for.
 //
 
 #pragma once
 
-#include "common/Base.h"
+#include "common/Files.h"
+#include "common/Path.h"
 #include <algorithm>
 #include <cctype>
-#include <cerrno>
 #include <cstdint>
-#include <functional>
 #include <map>
 #include <optional>
 #include <string>
-#include <utility>
 
 JL_COMPONENT_BEGIN(wave_seekbar)
 
@@ -79,10 +77,10 @@ inline bool isLocalFilePath(const std::string& fb2kPath) {
     return fb2kPath.compare(0, 7, "file://") == 0;
 }
 
-// stat's errno that proves the file is gone. EIO, a timeout or a permission
-// error may pass, so they keep the entry.
-inline bool errorMeansMissing(int error) {
-    return error == ENOENT || error == ENOTDIR;
+// The only failure that proves the file is gone. An I/O error, a timeout or a
+// permission error may pass, so they keep the entry.
+inline bool errorMeansMissing(ErrorKind error) {
+    return error == ErrorKind::NotFound;
 }
 
 // "/Volumes/<name>" for a path inside a volume, else empty
@@ -100,25 +98,21 @@ inline std::string volumeRootOf(const std::string& nativePath) {
     return nativePath.substr(0, slash);
 }
 
-// The verdict on native paths of local files, with the file system injected.
-// A file under /Volumes/<name>/ counts as missing only while that volume is
-// mounted: an unmounted share leaves no folder, or a bare folder on the
-// same device as /Volumes, and every file on it would look deleted.
-// Each volume is looked at once per MissingFileCheck.
+// The verdict on native paths of local files. On the Mac a file under
+// /Volumes/<name>/ counts as missing only while that volume is mounted: an
+// unmounted share leaves no folder, or a bare folder on the same device as
+// /Volumes, and every file on it would look deleted. Each volume is looked
+// at once per MissingFileCheck. On Windows a drive or share that has gone
+// says so itself (ErrorKind::Unreachable).
 class MissingFileCheck {
 public:
-    struct FileSystem {
-        // errno of stat(path), 0 when it succeeds
-        std::function<int(const std::string&)> statError;
-        // st_dev of stat(path), nullopt when it fails
-        std::function<std::optional<uint64_t>(const std::string&)> device;
-    };
-
-    explicit MissingFileCheck(FileSystem fs) : m_fs(std::move(fs)) {}
+    explicit MissingFileCheck(Files& files, path::Style style = path::kNative) : m_files(files), m_style(style) {}
 
     bool isMissing(const std::string& nativePath) {
-        if (nativePath.empty() || nativePath[0] != '/') return false;
-        if (!errorMeansMissing(m_fs.statError(nativePath))) return false;
+        if (!path::isAbsolute(nativePath, m_style)) return false;
+        const auto found = m_files.stat(nativePath);
+        if (found || !errorMeansMissing(found.error().kind)) return false;
+        if (m_style == path::Style::Windows) return true;
         const std::string root = volumeRootOf(nativePath);
         return root.empty() || volumeMounted(root);
     }
@@ -127,14 +121,20 @@ private:
     bool volumeMounted(const std::string& root) {
         const auto known = m_mounted.find(root);
         if (known != m_mounted.end()) return known->second;
-        if (!m_volumesDevice) m_volumesDevice = m_fs.device("/Volumes");
-        const auto device = m_fs.device(root);
-        const bool mounted = device && *m_volumesDevice && **m_volumesDevice != *device;
+        if (!m_volumesDevice) m_volumesDevice = device("/Volumes");
+        const auto its = device(root);
+        const bool mounted = its && *m_volumesDevice && **m_volumesDevice != *its;
         m_mounted.emplace(root, mounted);
         return mounted;
     }
+    std::optional<uint64_t> device(const std::string& folder) {
+        const auto found = m_files.stat(folder);
+        if (!found) return std::nullopt;
+        return found.value().volume;
+    }
 
-    FileSystem m_fs;
+    Files& m_files;
+    const path::Style m_style;
     std::optional<std::optional<uint64_t>> m_volumesDevice;   // looked up once
     std::map<std::string, bool> m_mounted;                    // by volume root
 };
