@@ -15,4 +15,5 @@
 #define SPL_END(ev, ...)           ((void)0)
 #define SPL_SCOPE(ev)              ((void)0)
 #define SPL_DETECTED_UPTO(n)       ((void)0)
+#define SPL_CONSOLE_ASIDE()        ((void)0)
 #endif
