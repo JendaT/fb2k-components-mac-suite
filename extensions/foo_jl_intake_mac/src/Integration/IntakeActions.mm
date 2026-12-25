@@ -31,7 +31,7 @@
 #include "../Core/IntakeCliRunner.h"
 #include "../Core/IntakeCollectionSearch.h"
 #include "../Core/IntakeCollections.h"
-#include "../Core/IntakeErrorMap.h"
+#include "intake/IntakeErrorMap.h"
 #include "../Core/IntakeExecuteFollowUp.h"
 #include "../Core/IntakeExecutePlan.h"
 #include "../Core/IntakeExecuteTracker.h"

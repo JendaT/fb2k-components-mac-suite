@@ -11,7 +11,7 @@
 //
 // TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeErrorMap.mm
+// TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeTagAddress.mm
 // TEST_DEPS: src/Core/IntakeSwapPlanner.mm src/Core/IntakeSidecarMembers.mm

@@ -6,7 +6,6 @@
 //  change in its state.
 //
 // TEST_DEPS: src/Core/IntakeMutationResult.mm
-// TEST_DEPS: src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeRootErrors.mm
 // TEST_DEPS: src/Core/IntakeActivity.mm
@@ -19,7 +18,7 @@
 
 #include "../src/Core/IntakeActivity.h"
 #include "../src/Core/IntakeCommandArgs.h"
-#include "../src/Core/IntakeErrorMap.h"
+#include "intake/IntakeErrorMap.h"
 #include "../src/Core/IntakeMutationResult.h"
 #include "../src/Core/IntakeRootErrors.h"
 #include "intake/IntakeStatusModel.h"

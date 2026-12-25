@@ -16,7 +16,7 @@
 //  fresh state directory, every wait bounded, leftovers swept.
 //
 // TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeMutationResult.mm
-// TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeCommandArgs.mm
+// TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //

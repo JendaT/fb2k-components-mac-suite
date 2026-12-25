@@ -7,7 +7,7 @@
 
 #include "IntakeProposeChain.h"
 
-#include "IntakeErrorMap.h"
+#include "intake/IntakeErrorMap.h"
 
 #include <algorithm>
 #include <climits>

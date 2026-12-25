@@ -5,7 +5,7 @@
 
 #include "IntakeMutationResult.h"
 
-#include "IntakeErrorMap.h"
+#include "intake/IntakeErrorMap.h"
 #include "intake/IntakePath.h"
 
 #include <algorithm>

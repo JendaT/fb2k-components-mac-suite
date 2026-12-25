@@ -5,7 +5,7 @@
 //  The execute dry run of the mock CLI through CliRunner and its parser.
 //
 // TEST_DEPS: src/Core/IntakeExecutePlan.mm
-// TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeErrorMap.mm
+// TEST_DEPS: src/Core/IntakeMutationResult.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeActionTable.mm
 // TEST_DEPS: src/Core/IntakeCliRunner.mm

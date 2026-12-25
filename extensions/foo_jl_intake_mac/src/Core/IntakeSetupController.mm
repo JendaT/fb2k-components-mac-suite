@@ -8,7 +8,7 @@
 #include "IntakeSetupController.h"
 
 #include "IntakeCliChoice.h"
-#include "IntakeErrorMap.h"
+#include "intake/IntakeErrorMap.h"
 #include "intake/IntakeSettingsParse.h"
 #include "intake/IntakeVersionGate.h"
 

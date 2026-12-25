@@ -7,7 +7,7 @@
 
 #include "IntakeTagFlowRules.h"
 
-#include "IntakeErrorMap.h"
+#include "intake/IntakeErrorMap.h"
 
 #import <Foundation/Foundation.h>
 

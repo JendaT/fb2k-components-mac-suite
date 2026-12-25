@@ -29,15 +29,16 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "IntakeCommandArgs.h"
+#include "intake/IntakeCliRequest.h"
 #include "intake/IntakeEnvelope.h"
-#include "IntakeNames.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 enum class ErrorScope {
     PerCommand,
@@ -57,4 +58,4 @@ const char *knownErrorText(std::string_view code);
 // One line for a tooltip or the console (see the top of this file).
 std::string renderError(const CliError &error);
 
-} // namespace intake
+JL_COMPONENT_END

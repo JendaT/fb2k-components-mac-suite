@@ -5,7 +5,7 @@
 
 #include "IntakeCollections.h"
 
-#include "IntakeErrorMap.h"
+#include "intake/IntakeErrorMap.h"
 #include "intake/IntakeJson.h"
 #include "intake/IntakeTargetPath.h"  // nfcText
 

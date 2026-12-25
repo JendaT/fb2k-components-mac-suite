@@ -8,7 +8,7 @@
 //  reads only. The table by itself is in the IntakeMountAliases tests of core.
 //
 // TEST_DEPS: src/Core/IntakeView.mm src/Core/IntakeSnapshot.mm
-// TEST_DEPS: src/Core/IntakeLoadPolicy.mm src/Core/IntakeErrorMap.mm
+// TEST_DEPS: src/Core/IntakeLoadPolicy.mm
 // TEST_DEPS: src/Core/IntakeSwapPlanner.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm

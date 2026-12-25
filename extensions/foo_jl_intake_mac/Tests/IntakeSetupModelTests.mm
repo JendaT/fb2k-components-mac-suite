@@ -10,7 +10,7 @@
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm src/Core/IntakeErrorMap.mm src/Core/IntakeSetupSpec.mm
+// TEST_DEPS: src/Core/IntakeCommandArgs.mm src/Core/IntakeSetupSpec.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //

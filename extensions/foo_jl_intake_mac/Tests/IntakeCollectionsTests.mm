@@ -9,7 +9,6 @@
 //  first, else one canonically equivalent name), and the one-line failure
 //  text. Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 

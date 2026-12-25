@@ -1,11 +1,11 @@
 //
-//  IntakeErrorMap.mm
+//  IntakeErrorMap.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeErrorMap.h"
+#include "intake/IntakeErrorMap.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -92,4 +92,4 @@ std::string renderError(const CliError &error) {
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

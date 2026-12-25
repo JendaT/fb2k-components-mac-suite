@@ -25,7 +25,7 @@
 #include "../Core/IntakeCliRunner.h"
 #include "../Core/IntakeCommandArgs.h"
 #include "intake/IntakeDoctor.h"
-#include "../Core/IntakeErrorMap.h"
+#include "intake/IntakeErrorMap.h"
 #include "../Core/IntakeLoader.h"
 #include "intake/IntakeLog.h"
 #include "../Core/IntakeSetupModel.h"
