@@ -56,7 +56,7 @@ CliInvocation build(const CliRequest &r) {
     config.baseEnvironment = std::vector<std::string>{"HOME=/Users/x"};
     config.cliVersion = "0.4.0";
     config.cliListsCommands = true;
-    return buildInvocation(config, r, filesOf({"/usr/bin/true"}));
+    return buildInvocation(config, r, filesOf({"/usr/bin/true"}), kPosix);
 }
 
 EnvelopeResult failed(const std::string &code, const std::string &msg = "fixture message") {

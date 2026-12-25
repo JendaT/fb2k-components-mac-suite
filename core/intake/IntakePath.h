@@ -23,6 +23,13 @@
 //  converts them to native paths first (IntakeNativePath, PLAN.md B3), which
 //  keeps this module free of the foobar2000 SDK.
 //
+//  With path::Style::Windows, steps 2 and 3 are the same for drive and share
+//  paths ("D:\Music", "\\nas\music", with "file://" before them or not).
+//  The key is written with '/' and an upper-case drive letter: "D:/Music",
+//  "//nas/music/Album". So whoever takes a key apart cuts it at '/' in either
+//  style; only the root of a drive or a share ends in one ("D:/",
+//  "//nas/music/"). A path without a drive or share is Relative.
+//
 //  Matching after normalisation stays byte-exact and case-sensitive.
 //
 //  The result is a match key, never a path for filesystem access. NFC
@@ -53,6 +60,7 @@
 #include <string_view>
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 JL_COMPONENT_BEGIN(intake)
 
@@ -73,11 +81,19 @@ enum class PathStatus {
 // Invalid UTF-8 cannot be normalised to NFC; such input is still lexically
 // normalised and returned as Ok with its bytes otherwise unchanged, so an
 // exact byte match remains possible. For the byte A9 see composed().
-PathStatus normalizePath(std::string_view input, std::string &buffer, std::string_view &out);
+//
+// The style is Posix unless the caller names another, because most callers
+// know only paths from "/".
+PathStatus normalizePath(std::string_view input, std::string &buffer, std::string_view &out,
+                         path::Style style = path::Style::Posix);
 
 // Convenience overload that always copies the result into `out` (cleared on
 // any status other than Ok).
-PathStatus normalizePath(std::string_view input, std::string &out);
+PathStatus normalizePath(std::string_view input, std::string &out, path::Style style = path::Style::Posix);
+
+// A key of normalizePath() written as the style writes paths: with "\" on
+// Windows, unchanged otherwise.
+std::string pathOfKey(std::string_view key, path::Style style);
 
 // The ASCII folder of a path that normalizePath() would send through NFC,
 // so a lookup can rule the path out before paying for normalization

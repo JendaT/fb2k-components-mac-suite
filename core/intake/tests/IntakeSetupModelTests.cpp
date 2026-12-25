@@ -34,6 +34,7 @@ CliVersionInfo cli(bool doctor, bool bootstrapSafe, bool init = true) {
 
 SetupModel fullModel(bool doctor = true, bool bootstrapSafe = true) {
     SetupModel m;
+    m.style = kPosix;
     m.mode = SetupMode::Full;
     m.cliInfo = cli(doctor, bootstrapSafe);
     m.spec.income = {{"fixture-income", "/Users/x/Music/fixture-income", "web"}};
@@ -45,6 +46,7 @@ SetupModel fullModel(bool doctor = true, bool bootstrapSafe = true) {
 
 SetupModel mapsOnlyModel() {
     SetupModel m;
+    m.style = kPosix;
     m.mode = SetupMode::MapsOnly;
     m.cliInfo = cli(true, true);
     m.spec.library = "/Volumes/music/fixture-library/music.hq";
@@ -225,7 +227,7 @@ static void testDryRunFreshness() {
     SetupModel m = fullModel();
     m.page = SetupPage::Rules;
     CHECK(!canCreate(m), "no dry run yet");
-    m.dryRun.resultKey = dryRunKey(m.spec, m.rulesDir);
+    m.dryRun.resultKey = dryRunKey(m.spec, m.rulesDir, kPosix);
     m.dryRun.resultOk = true;
     CHECK(canCreate(m), "an Ok dry run for the current key");
     m.dryRun.running = true;
@@ -251,13 +253,13 @@ static void testDryRunFreshness() {
     m.create.phase = CreatePhase::Failed;
     CHECK(canCreate(m), "after a failure, with a current Ok dry run");
     m.rulesDir = "/";
-    m.dryRun.resultKey = dryRunKey(m.spec, m.rulesDir);
+    m.dryRun.resultKey = dryRunKey(m.spec, m.rulesDir, kPosix);
     CHECK(!canCreate(m), "a lexical problem on the page");
 
-    CHECK(dryRunKey(m.spec, "/a") != dryRunKey(m.spec, "/b"), "the key holds the rules folder");
+    CHECK(dryRunKey(m.spec, "/a", kPosix) != dryRunKey(m.spec, "/b", kPosix), "the key holds the rules folder");
     SetupSpec other = m.spec;
     other.hiresLibrary = "/Volumes/music/fixture-library/music.uhq";
-    CHECK(dryRunKey(m.spec, "/a") != dryRunKey(other, "/a"), "and the spec");
+    CHECK(dryRunKey(m.spec, "/a", kPosix) != dryRunKey(other, "/a", kPosix), "and the spec");
 }
 
 static void testInitTexts() {
@@ -266,7 +268,7 @@ static void testInitTexts() {
     std::vector<std::string> lines = initErrorTexts(
         failed({err("E_BAD_ARGS", "income[0].path: not an existing folder: /Users/x/Music/fixture-income"),
                 err("E_BAD_ARGS", "journal_path: must not be inside income[0].path")}),
-        dir);
+        dir, kPosix);
     CHECK(lines == std::vector<std::string>({"income[0].path: not an existing folder: /Users/x/Music/fixture-income",
                                              "journal_path: must not be inside income[0].path",
                                              "Change them here or go Back."}),
@@ -274,48 +276,48 @@ static void testInitTexts() {
     lines = initErrorTexts(failed({err("E_NOT_FOUND", "this volume is not mounted", "/Volumes/music"),
                                    err("E_NOT_FOUND", "this volume is not mounted", "/Volumes/music"),
                                    err("E_NOT_FOUND", "this volume is not mounted", "/Volumes/other")}),
-                           dir);
+                           dir, kPosix);
     CHECK(lines == std::vector<std::string>({"The volume music is not mounted. Mount it, then click Check Again.",
                                              "The volume other is not mounted. Mount it, then click Check Again."}),
           "one line per volume");
     lines = initErrorTexts(
-        failed({err("E_NOT_FOUND", "cannot read the spec file: ENOENT", "/Users/x/cache/setupspec-1-2.json")}), dir);
+        failed({err("E_NOT_FOUND", "cannot read the spec file: ENOENT", "/Users/x/cache/setupspec-1-2.json")}), dir, kPosix);
     CHECK(lines == std::vector<std::string>(
                        {"The CLI could not read the setup file: cannot read the spec file: ENOENT. Click Check Again."}),
           "another E_NOT_FOUND");
-    lines = initErrorTexts(failed({err("E_NOT_FOUND", "x", "/Volumes/music/rules")}), dir);
+    lines = initErrorTexts(failed({err("E_NOT_FOUND", "x", "/Volumes/music/rules")}), dir, kPosix);
     CHECK(lines.size() == 1 && lines[0].find("could not read the setup file") != std::string::npos,
           "a path below a volume is not a volume");
     lines = initErrorTexts(failed({err("E_EXISTS", "already exists", dir + "/structure.yaml"),
                                    err("E_EXISTS", "already exists", dir + "/styles.yaml"),
                                    err("E_EXISTS", "already exists", dir + "/income.yaml")}),
-                           dir + "/");
+                           dir + "/", kPosix);
     CHECK(lines == std::vector<std::string>({"Rules already exist in " + dir +
                                              ": structure.yaml, styles.yaml, income.yaml. Intake never overwrites "
                                              "rules. Choose another folder, or click Cancel and choose this folder "
                                              "under Rules folder."}),
           "one E_EXISTS line for the files");
-    lines = initErrorTexts(failed({err("E_IO", "EACCES: permission denied", dir + "/structure.yaml")}), dir);
+    lines = initErrorTexts(failed({err("E_IO", "EACCES: permission denied", dir + "/structure.yaml")}), dir, kPosix);
     CHECK(lines == std::vector<std::string>({"Could not write structure.yaml: EACCES: permission denied. No rules file "
                                              "was written. Check that you can write to " +
                                              dir + "."}),
           "E_IO");
-    lines = initErrorTexts(failed({err("E_INTERNAL", "boom")}), dir);
+    lines = initErrorTexts(failed({err("E_INTERNAL", "boom")}), dir, kPosix);
     CHECK(lines == std::vector<std::string>({"Internal error: boom"}) || lines.size() == 1, "anything else rendered");
     CHECK(lines.size() == 1 && lines[0].find("boom") != std::string::npos, "renderError keeps the message");
     EnvelopeResult timeout;
     timeout.outcome = CliOutcome::Timeout;
-    CHECK(initErrorTexts(timeout, dir) ==
+    CHECK(initErrorTexts(timeout, dir, kPosix) ==
               std::vector<std::string>({"The CLI did not answer within 15 minutes. Click Check Again."}),
           "the cap");
-    CHECK(initErrorTexts(okWith(jsonText("{}")), dir).empty(), "Ok: no lines");
+    CHECK(initErrorTexts(okWith(jsonText("{}")), dir, kPosix).empty(), "Ok: no lines");
 
     InitData data;
     data.files = {dir + "/structure.yaml", dir + "/styles.yaml", dir + "/income.yaml"};
-    CHECK(dryRunOkText(data, dir) == "Intake will write structure.yaml, styles.yaml, income.yaml in " + dir + ".",
+    CHECK(dryRunOkText(data, dir, kPosix) == "Intake will write structure.yaml, styles.yaml, income.yaml in " + dir + ".",
           "the Ok line");
     data.found = {"label-map.yaml"};
-    CHECK(dryRunOkText(data, dir) == "Intake will write structure.yaml, styles.yaml, income.yaml in " + dir +
+    CHECK(dryRunOkText(data, dir, kPosix) == "Intake will write structure.yaml, styles.yaml, income.yaml in " + dir +
                                          ". The collection maps already there are kept.",
           "maps kept");
 
@@ -545,6 +547,35 @@ static void testTexts() {
     CHECK(topLevelLine("/l", listing) == "/l: Could not be read: Permission denied", "unreadable");
 }
 
+static void testWindowsPaths() {
+    g_context = "windows";
+    SetupModel m;
+    m.style = kWindows;
+    m.cliInfo = cli(true, true);
+    m.spec.income = {{"web", "D:/Income/", "web"}};
+    m.spec.library = "\\\\nas\\music";
+    m.spec.journalPath = "\\\\nas\\music\\music.meta\\intake-journal.ndjson";
+    m.rulesDir = "C:\\Users\\Test\\.config\\intake\\rules\\";
+    m.page = SetupPage::Rules;
+    CHECK(pageProblems(m).empty(), "drive and share paths");
+    CHECK_EQ(buildOut(m), "C:\\Users\\Test\\.config\\intake\\rules", "the maps go to the cleaned rules folder");
+    CHECK(buildTrees(m) == std::vector<std::string>{"\\\\nas\\music"}, "a whole share is a tree");
+    m.dryRun.resultOk = true;
+    m.dryRun.resultKey = dryRunKey(m.spec, "C:/Users/Test/.config/intake/rules", kWindows);
+    CHECK(canCreate(m), "the same folder in the other spelling has the same key");
+    InitData data;
+    data.files = {"C:\\rules\\structure.yaml", "C:/rules/styles.yaml"};
+    CHECK_EQ(dryRunOkText(data, "C:/rules/", kWindows), "Intake will write structure.yaml, styles.yaml in C:\\rules.",
+             "the files by name");
+    CHECK(initErrorTexts(failed({err("E_EXISTS", "already exists", "C:\\rules\\income.yaml")}), "C:\\rules", kWindows)[0].find(
+              "Rules already exist in C:\\rules: income.yaml.") == 0,
+          "E_EXISTS names the file");
+    m.mode = SetupMode::MapsOnly;
+    m.page = SetupPage::Library;
+    m.savedRulesDir = "\\\\nas\\music\\rules";
+    CHECK(!pageProblems(m).empty(), "the saved rules lie in the library");
+}
+
 TEST(suite) {
     testPageOrder();
     testCanContinue();
@@ -553,4 +584,5 @@ TEST(suite) {
     testBootstrapTexts();
     testDecisions();
     testTexts();
+    testWindowsPaths();
 }

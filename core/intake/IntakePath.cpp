@@ -94,6 +94,23 @@ void normalizeLexically(std::string_view p, std::string &out) {
     if (out.empty()) out = "/";
 }
 
+// The key of a drive or share path (the header says how it is written).
+PathStatus windowsKey(std::string_view p, std::string &out) {
+    if (!path::isAbsolute(p, path::Style::Windows)) return PathStatus::Relative;
+    std::string key = path::normalize(p, path::Style::Windows);
+    for (char &c : key) {
+        if (c == '\\') c = '/';
+    }
+    if (key.size() > 1 && key[1] == ':' && key[0] >= 'a' && key[0] <= 'z') {
+        key[0] = static_cast<char>(key[0] - 'a' + 'A');
+    }
+    if (hasNonASCII(key)) {
+        if (std::optional<std::string> composedKey = composed(key)) key = std::move(*composedKey);
+    }
+    out = std::move(key);
+    return PathStatus::Ok;
+}
+
 size_t replacementCharacters(std::string_view s) {
     size_t count = 0;
     for (size_t at = s.find("\uFFFD"); at != std::string_view::npos; at = s.find("\uFFFD", at + 3)) count++;
@@ -131,9 +148,22 @@ std::optional<std::string> composed(std::string_view s) {
     return out;
 }
 
-PathStatus normalizePath(std::string_view input, std::string &buffer, std::string_view &out) {
+PathStatus normalizePath(std::string_view input, std::string &buffer, std::string_view &out, path::Style style) {
     out = std::string_view();
     if (input.empty()) return PathStatus::Empty;
+
+    if (style == path::Style::Windows) {
+        const size_t sep = input.find("://");
+        const bool hasScheme = sep != std::string_view::npos && isScheme(input.substr(0, sep)) && sep > 1;
+        if (hasScheme) {
+            if (!equalsIgnoringASCIICase(input.substr(0, sep + 3), kFileScheme)) return PathStatus::UnhandledScheme;
+            input.remove_prefix(kFileScheme.size());
+            if (input.empty()) return PathStatus::Empty;
+        }
+        const PathStatus status = windowsKey(input, buffer);
+        if (status == PathStatus::Ok) out = buffer;
+        return status;
+    }
 
     std::string_view p = input;
     if (p[0] != '/') {
@@ -206,10 +236,20 @@ bool asciiFolderOf(std::string_view input, std::string_view &head) {
     return true;
 }
 
-PathStatus normalizePath(std::string_view input, std::string &out) {
+std::string pathOfKey(std::string_view key, path::Style style) {
+    std::string out(key);
+    if (style == path::Style::Windows) {
+        for (char &c : out) {
+            if (c == '/') c = '\\';
+        }
+    }
+    return out;
+}
+
+PathStatus normalizePath(std::string_view input, std::string &out, path::Style style) {
     std::string buffer;
     std::string_view view;
-    const PathStatus status = normalizePath(input, buffer, view);
+    const PathStatus status = normalizePath(input, buffer, view, style);
     if (status != PathStatus::Ok) {
         out.clear();
     } else if (view.data() == buffer.data()) {

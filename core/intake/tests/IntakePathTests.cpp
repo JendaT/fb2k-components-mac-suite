@@ -270,3 +270,29 @@ TEST(suite) {
     CHECK(std::string(jl::intake::pathStatusName(PathStatus::UnhandledScheme)) == "UnhandledScheme",
           "UnhandledScheme name");
 }
+
+TEST(windows) {
+    using namespace jl::intake;
+    g_context = "windows";
+    std::string key;
+    const auto keyOf = [&](std::string_view path) { return normalizePath(path, key, kWindows) == PathStatus::Ok ? key : "-"; };
+    CHECK_EQ(keyOf("D:\\Music\\A"), "D:/Music/A", "a drive");
+    CHECK_EQ(keyOf("file://d:/Music/./x/..//A/"), "D:/Music/A", "file://, dots and the case of the drive");
+    CHECK_EQ(keyOf("\\\\nas\\music\\A"), "//nas/music/A", "a share");
+    CHECK_EQ(keyOf("FILE://\\\\nas\\music\\A"), "//nas/music/A", "file:// before a share");
+    CHECK_EQ(keyOf("D:\\Bjo\xCC\x88rk"), "D:/Bj\xC3\xB6rk", "NFC");
+    CHECK_EQ(keyOf("D:\\"), "D:/", "a whole drive");
+    CHECK_EQ(keyOf("\\\\nas\\music"), "//nas/music/", "a whole share");
+    for (const std::string path : {"D:/Music/A", "//nas/music/A", "D:/", "//nas/music/"}) CHECK_EQ(keyOf(path), path, "a key is its own key");
+    for (const std::string path : {"/Music", "Music", "D:Music", "\\Music"}) {
+        CHECK(normalizePath(path, key, kWindows) == PathStatus::Relative && key.empty(), "no drive or share");
+    }
+    CHECK(normalizePath("http://x/y", key, kWindows) == PathStatus::UnhandledScheme, "another scheme");
+    CHECK(normalizePath("file://", key, kWindows) == PathStatus::Empty && normalizePath("", key, kWindows) == PathStatus::Empty,
+          "nothing");
+    std::string buffer = "D:\\a\\..\\b";
+    std::string_view view;
+    CHECK(normalizePath(buffer, buffer, view, kWindows) == PathStatus::Ok && view == "D:/b", "in place");
+    CHECK(pathOfKey("D:/Music/A", kWindows) == "D:\\Music\\A" && pathOfKey("/a/b", kPosix) == "/a/b", "a key as a path");
+    CHECK(normalizePath("D:\\Music", key) == PathStatus::Relative, "Posix knows no drive");
+}

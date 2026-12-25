@@ -144,13 +144,13 @@ static std::string oddSetup() {
         spec.library = "/library/" + text + "/";
         spec.journalPath = text;
         out += "# setup spec: problems of <" + escaped(text) + ">\n";
-        for (const SetupProblem &p : lexicalSetupProblems(spec, "/library/" + text + "/rules")) {
+        for (const SetupProblem &p : lexicalSetupProblems(spec, "/library/" + text + "/rules", kPosix)) {
             out += std::to_string((int)p.field) + " " + escaped(setupProblemLine(p)) + "\n";
         }
         spec.income.resize(1);
-        out += written("setup spec: <" + escaped(text) + ">", setupSpecJson(cleanedSetupSpec(spec)));
-        out += "# setup spec: defaults of <" + escaped(text) + ">\n" + escaped(defaultIncomeName("/a/" + text)) + "\n" +
-               escaped(defaultJournalPath("/a/" + text + "/b")) + "\n" + escaped(defaultRulesDir(text)) + "\n";
+        out += written("setup spec: <" + escaped(text) + ">", setupSpecJson(cleanedSetupSpec(spec, kPosix)));
+        out += "# setup spec: defaults of <" + escaped(text) + ">\n" + escaped(defaultIncomeName("/a/" + text, kPosix)) + "\n" +
+               escaped(defaultJournalPath("/a/" + text + "/b", kPosix)) + "\n" + escaped(defaultRulesDir(text, kPosix)) + "\n";
     }
     return out;
 }

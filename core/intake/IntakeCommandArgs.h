@@ -106,10 +106,14 @@
 //   - NoCli: the configuration cannot run (no CLI path, bun missing, ...).
 //     IntakeCliRunner reports it as host-synthesized E_NO_CLI (doc 03).
 //
-//  Every path here is one the CLI reads. Only the form with a leading "/" is
-//  absolute; whether the CLI takes drive and share paths ("D:\Music") is not
-//  decided, and until then they are refused. The PATH list (":"), the match
-//  of environment names by exact case and the name "bun" are Unix's too.
+//  On Windows (path::Style::Windows) the CLI runs natively, so every path is
+//  a drive or share path with "\" ("D:\Music", "\\nas\music"). There is no
+//  "/" to refuse: a whole drive or share may be a library or rules folder, as
+//  a volume may on the Mac. bun is bun.exe, found in %USERPROFILE%\.bun\bin,
+//  the PATH list is cut at ";", names of variables match in any case, and PATH
+//  keeps the spelling the environment has ("Path"). It gets the bun directory
+//  first and no others: Windows has no folders that a program started from the
+//  desktop would miss.
 //
 //  Thread-safety: buildInvocation is reentrant. It asks the disk (CliFiles,
 //  for the bun candidates and a .ts CLI path), so never call it on the
@@ -209,11 +213,13 @@ struct CliFiles {
 };
 
 // The first bun in `searchDirs` that is an executable file, or "".
-std::string findBun(const std::vector<std::string> &searchDirs, const CliFiles &files);
+std::string findBun(const std::vector<std::string> &searchDirs, const CliFiles &files,
+                    path::Style style = path::kNative);
 
 // Request checks first (Refused, including Resume on a CLI older than
 // 0.2.1), then the configuration (NoCli).
-CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request, const CliFiles &files);
+CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request, const CliFiles &files,
+                              path::Style style = path::kNative);
 
 // True for ^itk_[0-9a-f]{8}$.
 bool isSidecarId(std::string_view text);
@@ -224,12 +230,14 @@ bool isDiscogsReleaseId(std::string_view text); // ^[1-9][0-9]{0,15}$
 bool isUndoId(std::string_view text);           // ^u_[0-9a-f]{12}$
 
 // `dir` is `folder` or lies under it, whole components, byte for byte
-// (both lexically clean absolute paths; "/" holds every path).
-bool pathAtOrUnder(std::string_view dir, std::string_view folder);
+// (both lexically clean absolute paths; "/" holds every path). On Windows the
+// letter of a drive matches in any case, and a key (IntakePath) will do too.
+bool pathAtOrUnder(std::string_view dir, std::string_view folder, path::Style style = path::kNative);
 
 // `path` as lexicalAbsolutePath would write it: absolute, no "//", "." or
-// ".." segment, no trailing "/" (except "/" itself).
-bool isLexicallyCleanAbsolute(std::string_view path);
+// ".." segment, no trailing "/" (except "/" itself). On Windows only with "\";
+// a drive's root ends in one ("D:\"), a share's may.
+bool isLexicallyCleanAbsolute(std::string_view path, path::Style style = path::kNative);
 
 // A setup spec file name, setupspec-<pid>-<serial>.json: both decimal, no
 // leading zero, pid and serial above 0 (IntakeSetupSpec setupSpecFileName).
