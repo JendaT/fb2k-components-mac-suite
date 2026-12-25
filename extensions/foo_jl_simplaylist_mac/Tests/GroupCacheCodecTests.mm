@@ -231,6 +231,16 @@ int main() {
             GroupLayout badSpec = sampleLayout();
             badSpec.specKey = "\xff\xfe";
             CHECK(encodeGroupCache(badSpec) == nil, "a pattern that isn't UTF-8");
+            const std::string lone = "a\xED\xA0\xBD" "b";
+            GroupLayout broken = sampleLayout();
+            broken.groupHeaders = {"one", lone, "three"};
+            CHECK(encodeGroupCache(broken) == nil, "a header with half an emoji, which UTF-8 can't have");
+            broken = sampleLayout();
+            broken.subgroupHeaders = {"Disc 1", lone};
+            CHECK(encodeGroupCache(broken) == nil, "a subgroup's");
+            broken.subgroupHeaders = {"Disc 1", "\xEF\xBF\xBD \U0001F3B5"};
+            const GroupLayoutPtr whole = decodeGroupCache(encodeGroupCache(broken));
+            CHECK(whole && whole->subgroupHeaders == broken.subgroupHeaders, "a real U+FFFD and a whole emoji can be");
         }
 
         {

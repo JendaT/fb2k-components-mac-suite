@@ -48,10 +48,36 @@ void perform(const Words &words) {
     }
 }
 
+// Half an emoji, which UTF-8 can't have. A save says no, and what's stored stays.
+void checkLoneSurrogates() {
+    g_context = "a text that can't be stored";
+    NSString *lone = [NSString stringWithFormat:@"a%Cb", (unichar)0xD83D];
+    auto preset = [] {
+        GroupPreset *made = [GroupPreset presetWithName:@"A"];
+        made.subgroups = @[[SubgroupDefinition subgroupWithPattern:@"%disc%" displayType:GroupDisplayTypeText]];
+        return made;
+    };
+    const char *const fields[] = {"name", "sortingPattern", "headerPattern", "groupingPattern", "groupColumnPattern", "subgroup"};
+    for (const char *field : fields) {
+        host() = Host();
+        GroupPreset *broken = preset();
+        if (strcmp(field, "subgroup") == 0) broken.subgroups[0].pattern = lone;
+        else [broken setValue:lone forKey:@(field)];
+        CHECK(([GroupPreset presetsToJSON:@[preset(), broken] activeIndex:0] == nil), field);
+        CHECK((![GroupPreset savePresets:@[preset(), broken] activeIndex:0]), field);
+        CHECK(host().texts.empty() && host().trace.empty(), field);
+    }
+    GroupPreset *whole = preset();
+    whole.name = @"a\uFFFD\U0001F3B5";
+    CHECK([GroupPreset savePresets:@[whole] activeIndex:0], "a real U+FFFD and a whole emoji can");
+    CHECK([[GroupPreset defaultPresets].firstObject.name isEqualToString:whole.name], "and read as they were");
+}
+
 }  // namespace
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
+        if (argc == 1) checkLoneSurrogates();
         host().shown = sorted;
         return runLaunches("preset-store.txt", argc, argv, perform);
     }

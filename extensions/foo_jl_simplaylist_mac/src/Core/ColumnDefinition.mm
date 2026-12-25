@@ -6,6 +6,7 @@
 #import "ColumnDefinition.h"
 
 #include "Bridge.h"
+#include "StorableText.h"
 
 using columns::Alignment;
 using columns::ColumnPtr;
@@ -226,7 +227,7 @@ NSArray<ColumnDefinition *> *columnDefinitions(const Columns &columns, NSArray<C
 bool canBeStored(NSArray<ColumnDefinition *> *columns) {
     for (ColumnDefinition *column in columns) {
         for (NSString *text : {column.identifier, column.name, column.pattern}) {
-            if (text && ![text canBeConvertedToEncoding:NSUTF8StringEncoding]) return false;
+            if (!simplaylist::storableText(text)) return false;
         }
     }
     return true;

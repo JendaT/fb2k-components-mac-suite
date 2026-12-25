@@ -30,7 +30,8 @@ static columns::Store &columnStore() {
                  ofSet:(ColumnSet)set
                 reason:(const char *)reason {
     if (!canBeStored(columns)) {
-        FB2K_console_formatter() << "[SimPlaylist] Columns not saved (" << reason << "): a name or pattern isn't Unicode text";
+        FB2K_console_formatter() << "[SimPlaylist] " << (set == ColumnSetRows ? "Rows column" : "Column") << " layout not saved ("
+                                 << reason << "): " << columns::describe(columns::Outcome::StoppedLayoutWrite);
         return NO;
     }
     return columnStore().save(coreColumns(columns), (columns::Set)set, reason);
@@ -74,7 +75,8 @@ static columns::Store &columnStore() {
 
 + (BOOL)saveCustomColumnEdit:(ColumnCatalogueEdit *)edit {
     if (!canBeStored(edit.columns)) {
-        FB2K_console_formatter() << "[SimPlaylist] Custom columns not saved: a name or pattern isn't Unicode text";
+        FB2K_console_formatter() << "[SimPlaylist] Custom columns not saved: "
+                                 << columns::describe(columns::Outcome::StoppedCatalogueWrite);
         return NO;
     }
     return [edit saveWith:^(columns::CatalogueEdit &core) {

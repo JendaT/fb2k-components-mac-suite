@@ -8,6 +8,7 @@
 #import "GroupPreset.h"
 
 #include "Bridge.h"
+#include "StorableText.h"
 
 using namespace presets;
 
@@ -77,15 +78,11 @@ NSArray<GroupPreset *> *groupPresets(const std::vector<Preset> &presets) {
 std::optional<std::vector<Preset>> corePresets(NSArray<GroupPreset *> *presets) {
     std::vector<Preset> out;
     for (GroupPreset *preset in presets) {
-        NSMutableArray<NSString *> *texts = [NSMutableArray array];
         for (NSString *text : {preset.name, preset.sortingPattern, preset.headerPattern, preset.groupingPattern, preset.groupColumnPattern}) {
-            if (text) [texts addObject:text];
+            if (!simplaylist::storableText(text)) return std::nullopt;
         }
         for (SubgroupDefinition *each in preset.subgroups) {
-            if (each.pattern) [texts addObject:each.pattern];
-        }
-        for (NSString *text in texts) {
-            if (![text canBeConvertedToEncoding:NSUTF8StringEncoding]) return std::nullopt;
+            if (!simplaylist::storableText(each.pattern)) return std::nullopt;
         }
         out.push_back(corePreset(preset));
     }

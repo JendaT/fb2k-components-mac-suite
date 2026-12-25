@@ -611,6 +611,22 @@ int main() {
         }
 
         {
+            g_context = "files with no permissions";
+            Sandbox box;
+            box.store()->put(a, layoutOf(50), 0, 0);
+            chmod(box.path(a).c_str(), 0);
+            auto store = box.store();
+            CHECK(!store->lookup(a, kSpec, 50, 0).has_value(), "one that can't be read is a miss");
+            CHECK_EQ(store->counts().fileReads, 1, "after a try");
+            chmod(box.path(a).c_str(), 0444);
+            store->put(a, layoutOf(50, 2), 0, store->markSequence());
+            store->waitForQueueForTesting();
+            CHECK(!store->diskRefused(), "one that can't be written is replaced");
+            const auto hit = box.store()->lookup(a, kSpec, 50, 0);
+            CHECK(hit && hit->layout->fingerprint == 2, "by the new one");
+        }
+
+        {
             g_context = "a directory that can't be made";
             Sandbox box;
             box.makeDirectory();

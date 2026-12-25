@@ -72,10 +72,42 @@ void perform(const Words &words) {
     }
 }
 
+// Half an emoji, which UTF-8 can't have. A save says no, and what's stored stays.
+void checkLoneSurrogates() {
+    g_context = "a text that can't be stored";
+    NSString *lone = [NSString stringWithFormat:@"a%Cb", (unichar)0xD83D];
+    const auto column = [](NSString *name, NSString *pattern) {
+        return [ColumnDefinition columnWithName:name pattern:pattern width:100 alignment:ColumnAlignmentLeft];
+    };
+    using Trace = std::vector<std::string>;
+    for (ColumnDefinition *broken in @[column(lone, @"%a%"), column(@"A", lone)]) {
+        host() = Host();
+        CHECK((![ColumnDefinition persistColumns:@[column(@"B", @"%b%"), broken] ofSet:ColumnSetList reason:"test"]), "List's layout");
+        CHECK(![ColumnDefinition persistColumns:@[broken] ofSet:ColumnSetRows reason:"test"], "Rows'");
+        CHECK(host().texts.empty(), "nothing written");
+        CHECK(host().trace == Trace({"    console: [SimPlaylist] Column layout not saved (test): stopped: the layout wasn't saved",
+                                     "    console: [SimPlaylist] Rows column layout not saved (test): stopped: the layout wasn't saved"}),
+              "and it's said");
+
+        host() = Host();
+        ColumnCatalogueEdit *edit = [ColumnDefinition customColumnEdit];
+        [edit.columns addObject:broken];
+        host().trace.clear();
+        CHECK(![ColumnDefinition saveCustomColumnEdit:edit], "the custom columns");
+        CHECK(host().texts.empty(), "nothing written of them");
+        CHECK(host().trace == Trace({"    console: [SimPlaylist] Custom columns not saved: stopped: the custom column catalogue wasn't saved"}),
+              "and it's said too");
+    }
+    host() = Host();
+    CHECK(([ColumnDefinition persistColumns:@[column(@"a\uFFFD\U0001F3B5", @"%a%")] ofSet:ColumnSetList reason:"test"]),
+          "a real U+FFFD and a whole emoji can be");
+}
+
 }  // namespace
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
+        if (argc == 1) checkLoneSurrogates();
         return runLaunches("column-store.txt", argc, argv, perform);
     }
 }
