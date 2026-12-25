@@ -21,6 +21,7 @@
 #include "Bridge.h"
 #include "shell/ApplySteps.h"
 #include "shell/BandModel.h"
+#include "shell/ShellLogText.h"
 #include "shell/ControlsColumn.h"
 #include "shell/ShellGeometry.h"
 #include "shell/ShellLayoutParams.h"
@@ -89,83 +90,9 @@ static NSArray<NSString*>* JLShellNames(const std::vector<std::string>& names) {
     return out;
 }
 
-/// The plan's left-out names, "none" for an empty list.
-static void JLShellLogLeftOut(const std::vector<std::string>& names) {
-    JLShellLog([NSString stringWithFormat:@"left out (not installed, or shown elsewhere): %@",
-                names.empty() ? @"none" : [JLShellNames(names) componentsJoinedByString:@", "]]);
-}
-
-/// "a,b" or "none".
-static NSString* JLShellListText(const std::vector<std::string>& names) {
-    return names.empty() ? @"none" : [JLShellNames(names) componentsJoinedByString:@","];
-}
-
-static NSString* JLShellRegionText(const std::optional<jl::shell::Region>& region) {
-    return region ? JLShellString(region->element) : @"none";
-}
-
-/// A side's elements in page order: the sidebar's one, or the inspector's
-/// list (B2).
-static NSArray<NSString*>* JLShellRegionNames(const std::vector<jl::shell::Region>& regions) {
-    NSMutableArray<NSString*>* out = [NSMutableArray array];
-    for (const jl::shell::Region& region : regions) [out addObject:JLShellString(region.element)];
-    return out;
-}
-
-/// "biography,jl_fileinfo", or "none" for no inspector.
-static NSString* JLShellRegionsText(const std::vector<jl::shell::Region>& regions) {
-    return regions.empty() ? @"none" : [JLShellRegionNames(regions) componentsJoinedByString:@","];
-}
-
 /// The side's regions as a list: the sidebar's one region, or none.
 static std::vector<jl::shell::Region> JLShellRegionList(const std::optional<jl::shell::Region>& region) {
     return region ? std::vector<jl::shell::Region>{*region} : std::vector<jl::shell::Region>();
-}
-
-static NSString* JLShellBandRegionText(const std::optional<jl::shell::Region>& region, jl::shell::Edge edge) {
-    if (!region) return @"none";
-    return edge == jl::shell::Edge::Top ? [JLShellString(region->element) stringByAppendingString:@" (top)"]
-                                      : JLShellString(region->element);
-}
-
-/// Where the controls are, for log lines (P13b): "playback_controls (bar)",
-/// "(sidebar footer)", "(middle footer)", "(inspector footer)", or under
-/// Waveform on top with a side chosen that has no column, "(bar; sidebar
-/// hidden)" or "(bar; no sidebar)"; "none" without controls.
-static NSString* JLShellControlsText(const jl::shell::ShellPlan& plan, jl::shell::Preset preset, jl::shell::ControlsPlace place) {
-    if (!plan.controls) return @"none";
-    NSString* name = JLShellString(plan.controls->element);
-    if (plan.controlsColumn != jl::shell::Column::None) {
-        return [NSString stringWithFormat:@"%@ (%s footer)", name, jl::shell::columnName(plan.controlsColumn)];
-    }
-    if (plan.controlsEdge == jl::shell::Edge::Top) return [name stringByAppendingString:@" (top)"];
-    const BOOL side = place == jl::shell::ControlsPlace::Sidebar || place == jl::shell::ControlsPlace::Inspector;
-    if (!plan.tabs && preset == jl::shell::Preset::WaveTop && side) {
-        const BOOL inspector = place == jl::shell::ControlsPlace::Inspector;
-        const BOOL present = inspector ? !plan.inspector.empty() : plan.sidebar.has_value();
-        NSString* sideName = inspector ? @"inspector" : @"sidebar";
-        return [NSString stringWithFormat:present ? @"%@ (bar; %@ hidden)" : @"%@ (bar; no %@)", name, sideName];
-    }
-    return [name stringByAppendingString:@" (bar)"];
-}
-
-/// "glass", "glass (no Liquid Glass)", "solid", "solid (reduce transparency)";
-/// then the variants when set: ", clear", ", frosted (increase contrast)",
-/// ", large corners".
-static NSString* JLShellLookText(const jl::shell::ShellPlan& plan, const jl::shell::EffectiveLook& look) {
-    NSMutableString* text = [NSMutableString string];
-    if (look.look == jl::shell::Look::Solid) {
-        [text appendString:plan.look == jl::shell::Look::Glass ? @"solid (reduce transparency)" : @"solid"];
-    } else {
-        [text appendString:look.liquidGlass ? @"glass" : @"glass (no Liquid Glass)"];
-        if (look.clear) {
-            [text appendString:@", clear"];
-        } else if (plan.glass == jl::shell::GlassStyle::Clear) {
-            [text appendString:@", frosted (increase contrast)"];
-        }
-    }
-    if (plan.corners == jl::shell::Corners::Large) [text appendString:@", large corners"];
-    return text;
 }
 
 static void JLShellShowPreferences(void) {
@@ -398,9 +325,7 @@ private:
     NSDictionary<NSString*, NSString*>* _params;
     jl::shell::LayoutParams _layout;
     jl::shell::ShellPlan _plan;     // what is built
-    jl::shell::Preset _preset;      // for log lines; the plan holds the result
-    jl::shell::PaneMode _paneMode;  // the stored pane mode, for log lines; the plan holds the effective one
-    jl::shell::EffectiveLook _look; // what is drawn for _plan's look and variants (window mode)
+    jl::shell::ShellState _state;  // the settings the log lines name, and the look drawn for _plan (window mode)
     JLShellCanvasView* _canvas;   // window mode: the root's first subview
     NSSplitViewController* _split;
     NSSplitViewItem* _sidebarItem;
@@ -411,7 +336,6 @@ private:
     NSMutableArray<JLShellBandViewController*>* _bands;
     NSArray<NSLayoutConstraint*>* _rowConstraints;  // the split's top and bottom, rebuilt with the bands
     JLShellBandViewController* _footerBand;  // Playback Controls in a column footer (P13b); nil while they are in the bar
-    jl::shell::ControlsPlace _controlsPlace;  // the stored place, for log lines; the plan holds the result
     std::unique_ptr<ControllerColumns> _columns;
     std::unique_ptr<jl::shell::SideWidthState> _widths;
     std::unique_ptr<jl::shell::ControlsColumn> _controls;
@@ -461,16 +385,14 @@ private:
     JLShellRootView* root = (JLShellRootView*)self.view;
 
     const jl::shell::ShellSettings settings = [self settingsForPlan];
-    _preset = settings.preset;
-    _paneMode = settings.paneMode;
-    _controlsPlace = settings.controlsPlace;
+    [self noteSettings:settings];
     _plan = jl::shell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
     _columns = std::make_unique<ControllerColumns>(self);
     _widths = std::make_unique<jl::shell::SideWidthState>(*_columns, jl::shell::config(), jl::shell::shellLog(),
                                                           *jl::shell::platform().executor, _plan.tabs);
     _controls = std::make_unique<jl::shell::ControlsColumn>(*_columns, *_widths, _plan, jl::shell::shellLog(),
                                                             *jl::shell::platform().executor);
-    _look = [self currentLookFor:_plan];
+    _state.look = [self currentLookFor:_plan];
     root.titlebar = _plan.titlebar;
 
     if (_plan.meter) {
@@ -484,7 +406,7 @@ private:
 
     // Window mode: the canvas behind everything (tabs mode has none).
     if (!_plan.tabs) {
-        _canvas = [[JLShellCanvasView alloc] initWithFrame:root.bounds look:_look.look];
+        _canvas = [[JLShellCanvasView alloc] initWithFrame:root.bounds look:_state.look.look];
         _canvas.dragsWindow = _topRow.compact();
         [root addSubview:_canvas positioned:NSWindowBelow relativeTo:nil];
     }
@@ -547,45 +469,30 @@ private:
     return settings;
 }
 
-- (void)logStart {
-    NSMutableArray<NSString*>* pages = [NSMutableArray array];
-    for (const jl::shell::Region& page : _plan.pages) [pages addObject:JLShellString(page.element)];
-    NSString* mode = _plan.tabs ? @"tabs mode"
-                                : [NSString stringWithFormat:@"window mode, preset=%s, look=%@",
-                                   jl::shell::presetToStored(_preset), JLShellLookText(_plan, _look)];
-    JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ pane=%@ pane mode=%@ drawers sidebar=%@ inspector=%@ titlebar=%s meter=%@",
-                SHELL_VERSION, mode,
-                JLShellRegionText(_plan.sidebar), (_plan.sidebar && !_plan.sidebarShown) ? @" (hidden)" : @"",
-                pages.count ? [pages componentsJoinedByString:@","] : @"none",
-                JLShellRegionsText(_plan.inspector), (!_plan.inspector.empty() && !_plan.inspectorShown) ? @" (hidden)" : @"",
-                JLShellControlsText(_plan, _preset, _controlsPlace),
-                JLShellBandRegionText(_plan.seekbar, _plan.seekbarEdge), JLShellListText(_plan.pane),
-                [self paneModeText],
-                JLShellListText(_plan.sidebarDrawer), JLShellListText(_plan.inspectorDrawer),
-                jl::shell::titlebarToStored(_plan.titlebar), _plan.meter ? @"on" : @"off"]);
+/// For the log lines; the plan holds what became of them.
+- (void)noteSettings:(const jl::shell::ShellSettings&)settings {
+    _state.preset = settings.preset;
+    _state.paneMode = settings.paneMode;
+    _state.controlsPlace = settings.controlsPlace;
+}
 
+- (void)logStart {
+    jl::Log& log = jl::shell::shellLog();
+    log.line(jl::shell::startText(SHELL_VERSION, _plan, _state));
     if (_plan.meter) {
-        // What the core actually passes (user keys only, or more?).
+        // What foobar2000 passes: the user's keys only, or more.
         NSMutableArray<NSString*>* keys = [NSMutableArray array];
         for (id key in _params) {
             if ([key isKindOfClass:[NSString class]]) [keys addObject:key];
         }
-        NSMutableArray<NSString*>* pairs = [NSMutableArray array];
+        std::vector<std::string> pairs;
         for (NSString* key in [keys sortedArrayUsingSelector:@selector(compare:)]) {
-            [pairs addObject:[NSString stringWithFormat:@"%@=%@", key, _params[key]]];
+            pairs.push_back(jl::str([NSString stringWithFormat:@"%@=%@", key, _params[key]]));
         }
-        JLShellLog([NSString stringWithFormat:@"layout parameters received: %@",
-                    pairs.count ? [pairs componentsJoinedByString:@" "] : @"none"]);
+        log.line(jl::shell::layoutParametersText(pairs));
     }
-
-    if (!_plan.tabs) {
-        if (_layout.chromeGiven) JLShellLog(@"chrome= is ignored; the titlebar is in Preferences");
-        if (_preset != jl::shell::Preset::LayoutLine && jl::shell::hasRegionKeys(_layout)) {
-            JLShellLog(@"layout line region settings ignored: preset is not From the layout line");
-        }
-    }
-
-    if (!_plan.leftOut.empty()) JLShellLogLeftOut(_plan.leftOut);
+    for (const std::string& text : jl::shell::ignoredLayoutTexts(_layout, _state.preset)) log.line(text);
+    if (!_plan.leftOut.empty()) log.line(jl::shell::leftOutText(_plan.leftOut));
 }
 
 #pragma mark - Building
@@ -620,7 +527,7 @@ private:
         [_content showChild:_tabsPages];
         content = _content;
     } else {
-        _column = [[JLShellColumnViewController alloc] initWithLook:_look
+        _column = [[JLShellColumnViewController alloc] initWithLook:_state.look
                                                        paneElements:JLShellNames(_plan.pane)
                                                                keep:JLShellNames(_plan.paneKeep)
                                                             overlay:JLShellString(_plan.overlay)];
@@ -668,7 +575,7 @@ private:
                       inspector:(BOOL)inspector
                           shown:(BOOL)shown
                          drawer:(const std::vector<std::string>&)tabs {
-    NSArray<NSString*>* elements = JLShellRegionNames(regions);
+    NSArray<NSString*>* elements = JLShellNames(jl::shell::elementsOf(regions));
     NSString* slotName = inspector ? @"inspector" : @"sidebar";
     // Window mode: the elements in a panel over its drawer. Tabs mode: the
     // slot alone, as in 0.2.0; an inspector= list of two or more is pages
@@ -689,7 +596,7 @@ private:
                                                                                              slot:slotName
                                                                                    drawerElements:JLShellNames(tabs)
                                                                                         inspector:inspector
-                                                                                             look:_look];
+                                                                                             look:_state.look];
         side.sideShown = shown;  // its drawer creates a tab only while shown
         controller = side;
     }
@@ -858,12 +765,10 @@ private:
     _plan = target;
     if (_plan.tabs) {
         [self syncActivePlaylistFollowing];
-        [self logTabsApply:changes];
+        if (const auto text = jl::shell::tabsApplyText(changes, _plan)) jl::shell::shellLog().line(*text);
         return;
     }
-    _preset = settings.preset;
-    _paneMode = settings.paneMode;
-    _controlsPlace = settings.controlsPlace;
+    [self noteSettings:settings];
     // New pages, sides or bands get Compact's top row; a titlebar change sets it.
     [self updateTopRowChromeFor:_plan];
     // A mode chosen from a menu: the pane opens in it (choosing the current
@@ -872,12 +777,10 @@ private:
         _openPaneAfterApply = NO;
         if (_column.hasPane && !_column.paneOpen) [_column togglePane:nil];
     }
-    JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ titlebar=%s controls=%@ pane mode=%@ pane=%@)",
-                jl::shell::describeChanges(changes).c_str(), jl::shell::presetToStored(settings.preset),
-                JLShellLookText(target, _look), jl::shell::titlebarToStored(target.titlebar),
-                JLShellControlsText(target, _preset, _controlsPlace), [self paneModeText], [self paneStateText]]);
+    const std::optional<bool> paneOpen = _column.hasPane ? std::optional<bool>(_column.paneOpen) : std::nullopt;
+    jl::shell::shellLog().line(jl::shell::applyText(changes, target, _state, paneOpen));
     // As on the start line, whenever the list changes ("none" once it empties).
-    if (leftOutChanged) JLShellLogLeftOut(target.leftOut);
+    if (leftOutChanged) jl::shell::shellLog().line(jl::shell::leftOutText(target.leftOut));
     [self syncActivePlaylistFollowing];
 }
 
@@ -919,29 +822,6 @@ private:
     }
 }
 
-/// Tabs mode: a change to a setting that it doesn't read logs nothing.
-- (void)logTabsApply:(unsigned)changes {
-    if (changes) {
-        NSMutableArray<NSString*>* pages = [NSMutableArray array];
-        for (const jl::shell::Region& page : _plan.pages) [pages addObject:JLShellString(page.element)];
-        JLShellLog([NSString stringWithFormat:@"apply: %s (tabs mode, pages=%@)", jl::shell::describeChanges(changes).c_str(),
-                    pages.count ? [pages componentsJoinedByString:@","] : @"none"]);
-    }
-}
-
-/// For log lines: the stored pane mode, and what is shown when Spectrogram
-/// is missing ("spectrogram (not installed: vis)").
-- (NSString*)paneModeText {
-    NSString* stored = @(jl::shell::paneModeToStored(_paneMode));
-    if (_paneMode == _plan.paneMode) return stored;
-    return [NSString stringWithFormat:@"%@ (not installed: %s)", stored, jl::shell::paneModeToStored(_plan.paneMode)];
-}
-
-/// For log lines: "open", "closed" or "none".
-- (NSString*)paneStateText {
-    if (!_column.hasPane) return @"none";
-    return _column.paneOpen ? @"open" : @"closed";
-}
 
 /// What `plan`'s look and variants draw on this system right now. Tabs mode
 /// has no panels and keeps today's variants (the plan's defaults there).
@@ -952,7 +832,7 @@ private:
 /// A band's style for `plan`: tabs mode keeps 0.2.0's bar, at 12 and never
 /// Clear; window mode follows the drawn look.
 - (jl::shell::BandStyle)bandStyleFor:(const jl::shell::ShellPlan&)plan {
-    return plan.tabs ? jl::shell::tabsBandStyle(JLShellHasLiquidGlass()) : jl::shell::bandStyle(_look);
+    return plan.tabs ? jl::shell::tabsBandStyle(JLShellHasLiquidGlass()) : jl::shell::bandStyle(_state.look);
 }
 
 /// Draws `plan`'s look and variants as this system allows (core/shell/ShellLook.h).
@@ -965,9 +845,9 @@ private:
 /// drawn changed.
 - (BOOL)applyLook:(const jl::shell::ShellPlan&)plan {
     const jl::shell::EffectiveLook look = [self currentLookFor:plan];
-    const BOOL changed = !(look == _look);
-    const BOOL canvasChanged = look.look != _look.look;
-    _look = look;
+    const BOOL changed = !(look == _state.look);
+    const BOOL canvasChanged = look.look != _state.look.look;
+    _state.look = look;
     if (canvasChanged) {
         JLShellCanvasView* canvas = [[JLShellCanvasView alloc] initWithFrame:self.view.bounds look:look.look];
         canvas.dragsWindow = _topRow.compact();  // a new canvas keeps Compact's gap dragging
@@ -994,9 +874,7 @@ private:
 - (void)accessibilityDisplayOptionsChanged:(NSNotification*)notification {
     if (_plan.tabs || !_split) return;
     [_canvas refreshTint];
-    if ([self applyLook:_plan]) {
-        JLShellLog([NSString stringWithFormat:@"accessibility: look=%@", JLShellLookText(_plan, _look)]);
-    }
+    if ([self applyLook:_plan]) jl::shell::shellLog().line(jl::shell::accessibilityText(_plan, _state.look));
 }
 
 /// The shell's titlebar request: a new one (it becomes the window's latest,
@@ -1107,7 +985,7 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
     facts.middlePages = _column.pages != nil;
     facts.inspectorPages = inspector.topPages != nil;
     facts.bandBuilt = topBand != nil;
-    facts.radius = _look.radius;
+    facts.radius = _state.look.radius;
     const jl::shell::TopRowLayout row = _topRow.update(plan, facts);
     if (row.heightChanges) [self fitFoldsForPlan:plan];
 
@@ -1381,10 +1259,8 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
 /// Follows the active playlist while this shell is in a window and its
 /// plan has a Browser page (core/shell/ActivePlaylistWatch.h).
 - (void)syncActivePlaylistFollowing {
-    std::vector<std::string> pages;
-    for (const jl::shell::Region& page : _plan.pages) pages.push_back(page.element);
-    const BOOL follow = self.isViewLoaded && self.view.window != nil && jl::shell::browserPageIndex(pages) >= 0 &&
-                        !jl::shell::quitState().quitting();
+    const BOOL inWindow = self.isViewLoaded && self.view.window != nil;
+    const BOOL follow = jl::shell::followsActivePlaylist(jl::shell::elementsOf(_plan.pages), inWindow, jl::shell::quitState().quitting());
     [self followActivePlaylist:follow];
 }
 

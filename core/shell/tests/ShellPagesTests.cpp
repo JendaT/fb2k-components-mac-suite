@@ -276,3 +276,10 @@ TEST(ActivePlaylistPage) {
              "active playlist: another playlist; Playlist page not shown, the pages haven't loaded yet");
     CHECK_EQ(pageChoiceText(PageSwitch::None, true), "");
 }
+
+TEST(whenTheActivePlaylistIsFollowed) {
+    CHECK(followsActivePlaylist({"simplaylist", "jl_search"}, true, false));
+    CHECK(!followsActivePlaylist({"simplaylist"}, true, false));
+    CHECK(!followsActivePlaylist({"simplaylist", "jl_search"}, false, false));
+    CHECK(!followsActivePlaylist({"simplaylist", "jl_search"}, true, true));
+}

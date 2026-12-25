@@ -144,6 +144,10 @@ PageChoice activePlaylistPage(const ShownPages& pages, bool toBrowser, bool brow
     return {page, page == PageSwitch::Browser ? browser : page == PageSwitch::Playlist ? playlist : -1};
 }
 
+bool followsActivePlaylist(const std::vector<std::string>& pages, bool inWindow, bool quitting) {
+    return inWindow && !quitting && browserPageIndex(pages) >= 0;
+}
+
 std::string browserRequestText(bool shown) {
     return shown ? "Cmd+Shift+F: Browser page" : "Cmd+Shift+F: Browser page not shown; the pages haven't loaded yet";
 }
