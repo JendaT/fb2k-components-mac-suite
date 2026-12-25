@@ -1280,3 +1280,17 @@ First release, contributed by @Scannou (#56).
 
 #### Notes
 - **Hosted components**: The full preview needs Playback Controls 0.2.0, Album Art 1.2.0, Waveform Seekbar 2.1.1, Spectrum 1.1.2, Vectorscope 1.1.2, Spectrogram 0.1.1 and the SimPlaylist release after 1.6.1.
+
+## LAN Remote
+
+### [0.1.0] - Unreleased
+
+First release, contributed by @Scannou (#50).
+
+#### Added
+- **Web remote**: Control foobar2000 from a phone's browser on the local network; scan the QR code in Preferences > Tools > LAN Remote.
+- **Pairing**: Off until enabled; phones pair with a code in the QR link.
+- **Playback and volume**: Now playing with tap-to-seek, transport buttons, fine dB volume with a ceiling, mute.
+- **Current List**: The whole playing playlist, opened at the playing track, with a drag handle for long lists.
+- **Playlists**: Playlist browser with Playlist Organizer folders and the playing playlist; a tap plays only the track the phone showed.
+- **Themes**: System, Dark, Light, High contrast, Dim and Red.
