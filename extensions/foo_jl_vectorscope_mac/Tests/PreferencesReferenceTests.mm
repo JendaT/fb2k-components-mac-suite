@@ -24,6 +24,7 @@
 
 // The suite's download button isn't part of the page's own code.
 extern "C" void JLSuiteAddButton(NSView *, NSButton *) {}
+extern "C" NSButton *JLSuiteGuideButton(NSButton *) { return [[NSButton alloc] init]; }
 
 namespace {
 

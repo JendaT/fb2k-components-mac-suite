@@ -15,6 +15,7 @@
 #import "../src/UI/ScrobblePreferencesController.h"
 
 extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *, NSButton *) {}
+extern "C" __attribute__((visibility("hidden"))) NSButton *JLSuiteGuideButton(NSButton *) { return [[NSButton alloc] init]; }
 
 namespace {
 

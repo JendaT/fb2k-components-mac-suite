@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shared preferences UI utilities for consistent styling
 - Distribution packaging scripts
 - **Suite popover**: The download button beside "?" on every component's preferences page lists the suite's released components, installs or updates the ticked ones from GitHub and restarts foobar2000.
+- **Suite popover, component pages**: A click on a component opens its guide with pictures and what is new since the installed version, before installing or updating it. "Open Guide" under "?" goes to the component's own page.
 - **Preferences pages**: Album Art, Biography, BPM Analyzer, Effects DSP and Playback Controls have one, saying where their settings are.
 
 ### Changed
@@ -1453,3 +1454,18 @@ First release, contributed by @Scannou (#56).
 
 #### Notes
 - **Hosted components**: The full preview needs Playback Controls 0.2.0, Album Art 1.2.0, Waveform Seekbar 2.1.1, Spectrum 1.1.2, Vectorscope 1.1.2, Spectrogram 0.1.1 and the SimPlaylist release after 1.6.1.
+
+## LAN Remote
+
+### [0.1.0] - 2026-12-25
+
+First release, contributed by @Scannou (#50).
+
+#### Added
+- **Web remote**: Control foobar2000 from a phone's browser on the local network; scan the QR code in Preferences > Tools > LAN Remote.
+- **Pairing**: Off until enabled; phones pair with a code in the QR link.
+- **Playback and volume**: Now playing with tap-to-seek, transport buttons, fine dB volume with a ceiling, mute.
+- **Current List**: The whole playing playlist, opened at the playing track, with a drag handle for long lists.
+- **Playlists**: Playlist browser with Playlist Organizer folders and the playing playlist; a tap plays only the track the phone showed.
+- **Themes**: System, Dark, Light, High contrast, Dim and Red.
+- **Suite popover**: The download button beside "?" installs or updates the suite's other components.

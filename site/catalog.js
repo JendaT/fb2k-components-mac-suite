@@ -104,21 +104,25 @@ function demoCatalog(demo) {
       ]
     },
     {
-      id:'scrobble', category:3, name:'Last.fm Scrobbler', version:'1.4.1', date:'12 Oct 2026',
-      layout:'lastfm_scrobbler', doc:'extensions/foo_jl_scrobble_mac/README.md', icon:'M4 20v-6m5 6V4m5 16V9m5 11V6',
-      summary:'See your charts, listening streak, and recent tracks in a Last.fm widget.',
-      lead:'The Last.fm widget puts your listening history next to your playlist. Switch from the track playing now to the albums you’ve had on repeat this month.',
-      setup:'Connect your account in <b>Preferences › Tools › Last.fm Scrobbler</b>. Scrobbling works with or without the widget.',
+      id:'scrobble', category:3, name:'Last.fm Scrobbler', version:'1.5.0', date:'25 Dec 2026',
+      layout:'lastfm_scrobbler', doc:'docs/scrobbler.md', icon:'M4 20v-6m5 6V4m5 16V9m5 11V6',
+      summary:'Scrobble to Last.fm, ListenBrainz, Libre.fm, and more, and see your Last.fm charts in a widget.',
+      lead:'Send every play to one service or several at once: Last.fm, Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, or Pleroma. The optional widget puts your Last.fm history next to your playlist.',
+      setup:'Click <b>Connect</b> beside a service in <b>Preferences › Tools › Last.fm Scrobbler</b>. Scrobbling works with or without the widget, which shows Last.fm data only. Libre.fm, ListenBrainz, Rocksky, and Pleroma are new and not yet tested with real accounts.',
       shots:[
         [scene('history.webp'),'Recent tracks','Now Playing sits above your listening history. The footer shows your streak and today’s scrobbles.'],
         [scene('charts.webp'),'Charts','Compare your most played albums, artists, or tracks by week, month, or all time.'],
-        [scene('bubbles.webp'),'Bubbles','The Playback 2025 view arranges your top albums as bubbles.']
+        [scene('bubbles.webp'),'Bubbles','The Playback 2025 view arranges your top albums as bubbles.'],
+        ['scrobble-services.webp','Services','Connect services in Preferences, switch each one on or off, and see how many plays were sent.']
       ],
       sample:true, featured:true,
       features:[
+        ['Many services','Connect any number of services. Each has its own queue, so an outage at one doesn’t hold up the others.'],
+        ['Your own server','Scrobble to Maloja, Koito, or another server that speaks the ListenBrainz or GNU FM protocol.'],
         ['Recent tracks','See the last 10, 30, or 50 tracks with cover art and timestamps. The current track appears as soon as playback starts.'],
         ['Personal charts','Switch between albums, artists, and tracks. Choose a weekly, monthly, or all-time chart and open an entry on Last.fm.'],
         ['Daily listening','See today’s scrobble count and your current listening streak at the bottom of the widget.'],
+        ['Slideshow','Cycle through recent tracks and your top albums, artists, and tracks. Right-click the button to set the interval and screens.'],
         ['Two chart styles','Browse a ranked grid of covers or switch to bubbles and hover to see each item’s rank.'],
         ['Offline listening','Scrobbles wait in a local queue when you’re offline. Open Preferences to inspect the queue or remove a pending entry.'],
         ['Now Playing','The widget updates immediately from local playback. The scrobbler submits eligible listens when you change tracks, pause, stop, or quit.']
@@ -381,6 +385,7 @@ const waveDesigns = [
 ];
 
 const updates = [
+  ['scrobble','Scrobble to Last.fm, ListenBrainz, Libre.fm, and other services at the same time.'],
   ['waveform','Four new animated designs build cosmic architecture from 3D fractals.'],
   ['waveform','Twenty animated designs in six categories draw the waveform and the cursor as one picture.','2.2.0','25 Dec 2026'],
   ['simplaylist','List adds space above and below each album. A pointer in Grid shows which album is open.'],

@@ -20,11 +20,11 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [BPM Analyzer](#bpm-analyzer) | Tempo analysis and BPM tagging, with TIDAL lookup | 0.1.0 | [📖](docs/bpm.md) |
 | [Album Art (Extended)](#album-art-extended) | Multi-type album art viewer with selection support | 1.2.0 | [📖](docs/albumart.md) |
 | [Queue Manager](#queue-manager) | Visual playback queue management | 1.2.1 | [📖](docs/queuemanager.md) |
-| [Last.fm Scrobbler](#lastfm-scrobbler) | Scrobbles to Last.fm, ListenBrainz, Libre.fm and more, with a Last.fm stats widget | 1.4.1 | [📖](docs/scrobbler.md) |
+| [Last.fm Scrobbler](#lastfm-scrobbler) | Scrobbles to Last.fm, ListenBrainz, Libre.fm and more, with a Last.fm stats widget | 1.5.0 | [📖](docs/scrobbler.md) |
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#effects_dsp) |
 | [Playback Controls](extensions/foo_jl_playback_controls_ext/README.md) | Transport buttons, volume and track info in one panel | 0.2.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#playback-controls) |
+| [LAN Remote](#lan-remote) | Phone web remote: playback, playlists and fine dB volume over your local network | 0.1.0 | [Guide](docs/remote.md) |
 | [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.2 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#shell) |
-| [LAN Remote](#lan-remote) | Phone web remote: playback, playlists and fine dB volume over your local network | 0.1.0 | [📖](docs/remote.md) |
 
 ---
 
@@ -280,9 +280,10 @@ Control foobar2000 from your phone's browser. The component runs a small web ser
 **Features:**
 - Now playing (title, artist, album) with a progress bar; tap it to seek
 - Play/pause, stop, previous and next
-- Fine volume control in dB: a slider over an adjustable range, and −/+ buttons with a selectable step (0.1 to 2 dB) that repeat when held
+- Fine volume control in dB: a slider that follows perceived loudness over an adjustable range, and −/+ buttons with a selectable step (0.1 to 2 dB) that repeat when held
 - Volume ceiling: + never goes above the slider's top, so a quiet setting can't jump loud by accident
 - The playing playlist under the controls: tap a track to play it
+- Current List: the whole playing playlist, opened at the playing track, with a drag handle for long lists
 - Playlist browser: all playlists, their tracks, tap to play; the playing one is highlighted
 - Playlist Organizer folders, from its path-encoded playlist names
 - Themes: System, Dark, Light, High contrast, plus Dim and Red for use at night

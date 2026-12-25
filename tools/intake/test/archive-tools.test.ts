@@ -367,6 +367,11 @@ test("RAR 7 algorithm version: 7zz extracts it; p7zip alone fails with Unsupport
   expect(both.envelope.data[0].archives[0].action).toBe("unpacked");
   expect(new Uint8Array(readFileSync(join(`${rar.stem}.unpacked`, "Album", "01 - Track.txt")))).toEqual(payload);
 
+  // Since sevenzip 26.x Homebrew installs the modern 7-Zip as `7z` too. The rest of this test
+  // needs the old p7zip, which prints "p7zip" in its banner.
+  const banner = Bun.spawnSync(["7z"]).stdout.toString();
+  if (!banner.includes("p7zip")) return;
+
   rmSync(`${rar.stem}.unpacked`, { recursive: true });
   const p7zip = scan(`${binDir("real-7z", [], ["7z"])}:${SYS_PATH}`);
   expect(p7zip.envelope.errors.map((e) => [e.code, e.path])).toEqual([["E_ARCHIVE", rar.path]]);

@@ -76,6 +76,9 @@ static const CGFloat JLPrefsControlWidth = 200.0;
 //
 extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *container, NSButton *infoButton);
 
+// "Open Guide" for the "?" popover: this component's page in the suite popover
+extern "C" __attribute__((visibility("hidden"))) NSButton *JLSuiteGuideButton(NSButton *infoButton);
+
 //
 // "?" button at the right end of the title row; its action should call
 // JLShowComponentInfo. Pinned with constraints to the container's trailing
@@ -100,9 +103,10 @@ static inline NSButton *JLAddPreferencesInfoButton(NSView *container, NSView *ti
 }
 
 //
-// Label/value grid for the info popover. Values are selectable so names can be copied.
+// Label/value grid for the info popover, with the guide's button below it.
+// Values are selectable so names can be copied.
 //
-static inline NSView *JLCreateComponentInfoView(NSArray<NSArray<NSString *> *> *rows) {
+static inline NSView *JLCreateComponentInfoView(NSArray<NSArray<NSString *> *> *rows, NSButton *guide) {
     NSMutableArray<NSArray<NSView *> *> *cells = [NSMutableArray array];
     for (NSArray<NSString *> *row in rows) {
         NSTextField *label = [NSTextField labelWithString:row[0]];
@@ -123,9 +127,13 @@ static inline NSView *JLCreateComponentInfoView(NSArray<NSArray<NSString *> *> *
 
     NSView *content = [[NSView alloc] initWithFrame:NSZeroRect];
     [content addSubview:grid];
+    guide.translatesAutoresizingMaskIntoConstraints = NO;
+    [content addSubview:guide];
     [NSLayoutConstraint activateConstraints:@[
         [grid.topAnchor constraintEqualToAnchor:content.topAnchor constant:12],
-        [grid.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-12],
+        [guide.topAnchor constraintEqualToAnchor:grid.bottomAnchor constant:12],
+        [guide.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-12],
+        [guide.trailingAnchor constraintEqualToAnchor:grid.trailingAnchor],
         [grid.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:14],
         [grid.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-14],
     ]];
@@ -146,7 +154,7 @@ static inline void JLShowComponentInfo(NSButton *sender, NSArray<NSArray<NSStrin
     }
 
     NSViewController *controller = [[NSViewController alloc] init];
-    controller.view = JLCreateComponentInfoView(rows);
+    controller.view = JLCreateComponentInfoView(rows, JLSuiteGuideButton(sender));
     NSPopover *popover = [[NSPopover alloc] init];
     popover.behavior = NSPopoverBehaviorTransient;
     popover.contentViewController = controller;

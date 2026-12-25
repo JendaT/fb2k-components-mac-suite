@@ -66,7 +66,7 @@ void HttpServer::apply() {
 void HttpServer::start(int port) {
     listener_ = network_->makeListener(port);
     if (!listener_) {
-        setStatus(ServerStatus::notOpened(port));
+        failed(ServerStatus::notOpened(port));
         return;
     }
     port_ = port;
@@ -91,12 +91,25 @@ void HttpServer::listenerChanged(const ListenerEvent& event) {
         listener_->stop();
         listener_.reset();
         listenerLife_.renew();
+        failed(ServerStatus::after(event, port_));
+        return;
     }
+    if (event.kind == ListenerEvent::Kind::Ready) lastFailure_.clear();
     setStatus(ServerStatus::after(event, port_));
-    if (event.kind != ListenerEvent::Kind::Waiting) log_->line(status_.text);
+    if (event.kind == ListenerEvent::Kind::Ready) log_->line(status_.text);
+}
+
+void HttpServer::failed(ServerStatus status) {
+    setStatus(std::move(status));
+    if (status_.text != lastFailure_) {
+        lastFailure_ = status_.text;
+        log_->line(lastFailure_);
+    }
+    retry_ = shared_->executor->after(std::chrono::seconds(kRetrySeconds), [this] { apply(); });
 }
 
 void HttpServer::halt() {
+    retry_.reset();
     listenerLife_.renew();
     if (listener_) {
         listener_->stop();

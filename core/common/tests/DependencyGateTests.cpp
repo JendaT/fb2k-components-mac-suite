@@ -28,6 +28,9 @@ TEST(releaseFromGitHub) {
     CHECK(!all[2].draft);                                                            // of equal keys the first
     CHECK_EQ(all[0].assets[1].digest, "sha256:x");
     CHECK_EQ(all[0].assets[0].size, 123);
+    CHECK_EQ(all[0].notes, "");
+    CHECK_EQ(releasesFromJson(release("foo-v1.0.0", ",\"body\":\"## A\\r\\n- b\"")).at(0).notes, "## A\r\n- b");
+    CHECK_EQ(releasesFromJson(release("foo-v1.0.0", ",\"body\":null")).at(0).notes, "");
     const Pick pick = pickRelease({all[0], all[1], all[3]}, kRepo, "foo-v", "foo.fb2k-component");
     CHECK(pick.found);
     CHECK_EQ(toString(pick.version), "0.10.0");
@@ -80,7 +83,7 @@ TEST(resuming) {
 
 TEST(whichRelease) {
     const auto made = [](const std::string& tag, bool draft = false, bool prerelease = false) {
-        Release r{tag, "T", draft, prerelease, {}};
+        Release r{tag, "T", "", draft, prerelease, {}};
         for (const char* name : {"foo.fb2k-component", "SHA256SUMS"}) r.assets.push_back({name, 1, releaseAssetURL(kRepo, tag, name), ""});
         return r;
     };
@@ -171,7 +174,7 @@ TEST(resumeNotes) {
 TEST(theSuite) {
     const std::string sha = "sha256:" + std::string(64, 'A'), name = "foo_jl_new.fb2k-component";
     const auto made = [&](const std::string& tag, const std::string& asset, const std::string& digest) {
-        return Release{tag, "Some Name v9.9.9", false, false, {{asset, 1000, releaseAssetURL(kRepo, tag, asset), digest}}};
+        return Release{tag, "Some Name v9.9.9", "", false, false, {{asset, 1000, releaseAssetURL(kRepo, tag, asset), digest}}};
     };
     const auto offered = [](const Release& r) { return suiteItems({r}, kRepo).size(); };
     const std::vector<SuiteItem> one = suiteItems({made("new-v1.0.0", name, sha)}, kRepo);
@@ -202,6 +205,37 @@ TEST(theSuite) {
     const std::string uuid = "-01234567-89AB-CDEF-0123-456789ABCDEF.component";
     CHECK_EQ(componentFromSetAside("foo_jl_bpm" + uuid), "foo_jl_bpm");
     CHECK(componentFromSetAside("foo_jl_bpm.component").empty() && componentFromSetAside("x" + uuid).empty());
+}
+
+TEST(guidesAndNotes) {
+    CHECK_EQ(guideFile("foo_jl_wave_seekbar"), "waveform.md");
+    CHECK_EQ(guideFile("foo_jl_remote"), "remote.md");
+    CHECK_EQ(guideFile("foo_jl_new_one"), "new_one.md");
+    CHECK_EQ(guideFile("../x"), "");
+    CHECK(knownComponent("foo_jl_new_one") == nullptr);
+    CHECK_EQ(std::string(knownComponent("foo_jl_remote")->displayName), "LAN Remote");
+    CHECK_EQ(std::string(knownComponent("foo_jl_playback_controls")->page), "playback-controls");
+
+    const auto made = [](const std::string& tag, const std::string& component) {
+        Release r;
+        r.tag = tag;
+        r.notes = tag;
+        r.assets.push_back({component + ".fb2k-component", 1, "", ""});
+        return r;
+    };
+    std::vector<Release> all = {made("a-v1.0.0", "foo_jl_a"), made("a-v1.2.0", "foo_jl_a"), made("b-v3.0.0", "foo_jl_b"),
+                                made("a-v1.1.0", "foo_jl_a"), made("a-v2.0.0", "foo_jl_a"), made("a-v3.0.0", "foo_jl_a")};
+    all[4].draft = true;
+    all[5].prerelease = true;
+    const auto notes = [&](const char* component, const char* installed) {
+        std::string s;
+        for (const SuiteNotes& n : suiteNotes(all, component, parseVersion(installed))) s += n.markdown + " ";
+        return s;
+    };
+    CHECK_EQ(notes("foo_jl_a", "1.0.0"), "a-v1.2.0 a-v1.1.0 ");
+    CHECK_EQ(notes("foo_jl_a", "1.2.0"), "a-v1.2.0 ");       // current: the newest
+    CHECK_EQ(notes("foo_jl_a", ""), "a-v1.2.0 ");            // not installed
+    CHECK_EQ(notes("foo_jl_c", ""), "");
 }
 
 TEST(suiteRows) {
