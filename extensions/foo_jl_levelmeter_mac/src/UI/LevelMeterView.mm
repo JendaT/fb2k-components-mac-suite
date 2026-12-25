@@ -5,7 +5,7 @@
 
 #import "LevelMeterView.h"
 #import "MeterRenderer.h"
-#include "levelmeter/LevelMeterConfig.h"
+#include "levelmeter/MeterDisplay.h"
 #include "levelmeter/fb2k/MeterHost.h"
 #include "../../../../shared/UIStyles.h"
 
@@ -26,16 +26,6 @@ using namespace jl::levelmeter;
 }
 @end
 
-// Whether to draw the dark colour set: fixed by the Use setting, or
-// foobar2000's appearance for System
-static bool useDarkColors() {
-    switch (getColorMode(settings())) {
-        case ColorModeLight: return false;
-        case ColorModeDark: return true;
-        default: return fb2k_ui::isDarkMode();
-    }
-}
-
 // The view draws the background, scales and names, which only change with
 // the settings or the size; the live view above it draws the readings.
 // Redrawing the scale text every frame cost more main-thread time than the
@@ -44,11 +34,9 @@ static bool useDarkColors() {
 // view does, not every frame.
 @implementation LevelMeterView {
     meter::MeterRenderer _renderer;
-    meter::DisplaySettings _settings;
-    meter::Snapshot _snapshot;
+    MeterDisplay _display;
     LevelMeterLiveView *_liveView;
     LevelMeterLiveView *_overlayView;
-    bool _mono;   // last snapshot's source was mono (analog shows one face)
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -62,17 +50,15 @@ static bool useDarkColors() {
         _liveView.wantsLayer = YES;
         _liveView.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
         __weak typeof(self) weakSelf = self;
-        _liveView.drawHandler = ^{ [weakSelf drawPass:meter::Pass::Live]; };
+        _liveView.drawHandler = ^{ [weakSelf drawPass:Pass::Live]; };
         [self addSubview:_liveView];
 
         _overlayView = [[LevelMeterLiveView alloc] initWithFrame:self.bounds];
         _overlayView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         _overlayView.wantsLayer = YES;
         _overlayView.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
-        _overlayView.drawHandler = ^{ [weakSelf drawPass:meter::Pass::Overlay]; };
+        _overlayView.drawHandler = ^{ [weakSelf drawPass:Pass::Overlay]; };
         [self addSubview:_overlayView];
-
-        _mono = _snapshot.channels == 1;
 
         [self reloadSettings];
     }
@@ -83,39 +69,32 @@ static bool useDarkColors() {
 - (BOOL)isOpaque { return NO; }
 
 - (void)reloadSettings {
-    _settings = loadDisplaySettings(settings(), useDarkColors());
-    [self setNeedsDisplay:YES];
-    [_liveView setNeedsDisplay:YES];
-    [_overlayView setNeedsDisplay:YES];
+    const std::optional<bool> pinned = pinnedDark(settings());
+    [self redraw:_display.load(settings(), pinned ? *pinned : fb2k_ui::isDarkMode())];
 }
 
-- (void)showSnapshot:(const meter::Snapshot &)snapshot {
-    _snapshot = snapshot;
-    // Mono and stereo sources lay the analog faces out differently, so the
-    // still layers follow a change.
-    const bool mono = snapshot.channels == 1;
-    if (mono != _mono) {
-        _mono = mono;
-        [self setNeedsDisplay:YES];
-        [_overlayView setNeedsDisplay:YES];
-    }
-    [_liveView setNeedsDisplay:YES];
+- (void)showSnapshot:(const Snapshot &)snapshot {
+    [self redraw:_display.show(snapshot)];
 }
 
 - (void)setFrameSize:(NSSize)newSize {
     [super setFrameSize:newSize];
-    [self setNeedsDisplay:YES];
-    [_liveView setNeedsDisplay:YES];
-    [_overlayView setNeedsDisplay:YES];
+    [self redraw:{}];
+}
+
+- (void)redraw:(Layers)layers {
+    if (layers.still) [self setNeedsDisplay:YES];
+    if (layers.live) [_liveView setNeedsDisplay:YES];
+    if (layers.overlay) [_overlayView setNeedsDisplay:YES];
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
-    [self drawPass:meter::Pass::Static];
+    [self drawPass:Pass::Static];
 }
 
-- (void)drawPass:(meter::Pass)pass {
+- (void)drawPass:(Pass)pass {
     CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
-    _renderer.draw(ctx, self.bounds, _settings, _snapshot, pass);
+    _renderer.draw(ctx, self.bounds, _display.settings(), _display.snapshot(), pass);
 }
 
 - (void)viewDidChangeEffectiveAppearance {
@@ -134,17 +113,7 @@ static bool useDarkColors() {
         return;
     }
     const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
-    switch (_renderer.hitTest(p)) {
-        case meter::HitArea::Peaks:
-            [self.delegate levelMeterViewResetPeaks:self];
-            break;
-        case meter::HitArea::Loudness:
-            [self.delegate levelMeterViewResetLoudness:self];
-            break;
-        default:
-            [super mouseDown:event];
-            break;
-    }
+    if (![self.delegate levelMeterView:self clicked:_renderer.hitTest(p)]) [super mouseDown:event];
 }
 
 - (void)rightMouseDown:(NSEvent *)event {

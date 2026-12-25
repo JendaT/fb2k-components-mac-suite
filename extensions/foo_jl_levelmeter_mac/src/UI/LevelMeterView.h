@@ -9,7 +9,7 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-#include "../Core/CoreNames.h"
+#include "levelmeter/MeterDisplay.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -17,8 +17,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol LevelMeterViewDelegate <NSObject>
 - (void)levelMeterViewRequestsContextMenu:(LevelMeterView *)view atPoint:(NSPoint)point;
-- (void)levelMeterViewResetPeaks:(LevelMeterView *)view;
-- (void)levelMeterViewResetLoudness:(LevelMeterView *)view;
+// NO: a click there does nothing for the meter.
+- (BOOL)levelMeterView:(LevelMeterView *)view clicked:(jl::levelmeter::HitArea)area;
 @end
 
 @interface LevelMeterView : NSView
@@ -30,7 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)reloadSettings;
 
 // Show a new set of readings.
-- (void)showSnapshot:(const meter::Snapshot &)snapshot;
+- (void)showSnapshot:(const jl::levelmeter::Snapshot &)snapshot;
 
 @end
 

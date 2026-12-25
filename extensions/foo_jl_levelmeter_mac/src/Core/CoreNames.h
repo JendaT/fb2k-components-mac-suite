@@ -8,6 +8,7 @@
 #pragma once
 
 #include "levelmeter/DisplaySettings.h"
+#include "levelmeter/MeterDisplay.h"
 #include "levelmeter/MeterEngine.h"
 #include "levelmeter/MeterLayout.h"
 #include "levelmeter/MeterScale.h"

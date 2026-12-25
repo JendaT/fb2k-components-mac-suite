@@ -5,29 +5,18 @@
 
 #import "LevelMeterController.h"
 #include "../../../../shared/PixelSnap.h"
-#include "levelmeter/LevelMeterConfig.h"
-#include "levelmeter/fb2k/MeterHost.h"
-#include "levelmeter/fb2k/MeterSource.h"
+#include "Bridge.h"
+#include "levelmeter/fb2k/MeterPanel.h"
 #include <memory>
-#include <vector>
-#include <algorithm>
 
 using namespace jl::levelmeter;
 
 @interface LevelMeterController () {
-    std::unique_ptr<MeterSource> _source;
-    std::unique_ptr<meter::MeterEngine> _engine;
-    std::vector<float> _lr;
-    CFTimeInterval _lastTick;
-    BOOL _restShown;   // the settled picture is on screen
-    double _restDb;    // the display shows no level at or below this
+    std::unique_ptr<MeterPanel> _panel;
     NSTimer *_timer;
     NSVisualEffectView *_glassEffectView;
-    jl::SettingsChanged::Token _settingsToken;
-    jl::ObserverList<>::Token _newTrackToken, _quitToken;
 }
 @property (nonatomic, readwrite) LevelMeterView *meterView;
-- (void)shutdownForQuit;
 @end
 
 @implementation LevelMeterController
@@ -35,8 +24,12 @@ using namespace jl::levelmeter;
 - (instancetype)init {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _source = std::make_unique<MeterSource>();
-        _engine = std::make_unique<meter::MeterEngine>();
+        __weak typeof(self) weakSelf = self;
+        _panel = std::make_unique<MeterPanel>(MeterPanel::Window{
+            .settingsChanged = [weakSelf] { [weakSelf settingsChanged]; },
+            .show = [weakSelf](const Snapshot &snapshot) { [weakSelf.meterView showSnapshot:snapshot]; },
+            .stopTimer = [weakSelf] { [weakSelf stopTimer]; },
+        });
     }
     return self;
 }
@@ -73,12 +66,7 @@ using namespace jl::levelmeter;
         [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:30]
     ]];
 
-    [self applySettings];
-
-    __weak typeof(self) weakSelf = self;
-    _settingsToken = settingsChanged().add([weakSelf](const jl::SettingsChange &) { [weakSelf applySettings]; });
-    _newTrackToken = newTrack().add([weakSelf] { [weakSelf handleNewTrack]; });
-    _quitToken = quitting().add([weakSelf] { [weakSelf shutdownForQuit]; });
+    _panel->open();
 
     // Start now as well: appearance callbacks are not guaranteed for a view
     // hosted inside the foobar2000 layout. tick guards on the window.
@@ -93,12 +81,7 @@ using namespace jl::levelmeter;
 - (void)viewDidDisappear {
     [super viewDidDisappear];
     [self stopTimer];
-    _source->hide();
-}
-
-- (void)shutdownForQuit {
-    [self stopTimer];
-    _source->release();
+    _panel->hide();
 }
 
 - (void)dealloc {
@@ -107,37 +90,23 @@ using namespace jl::levelmeter;
 
 #pragma mark - Settings
 
-- (void)applySettings {
-    _engine->configure(loadEngineSettings(settings()));
-    _restDb = loadDisplaySettings(settings(), true).restDb();
+- (void)settingsChanged {
     [self updateColorMode];
     [self.meterView reloadSettings];
     [self updateGlassBackground];
-    [self.meterView showSnapshot:_engine->snapshot()];
-}
-
-- (void)handleNewTrack {
-    if (getConfigBool(settings(), kKeyResetOnTrack, kDefaultResetOnTrack)) _engine->resetLoudness();
-    // Maxima, hold markers and clip lights start fresh for the new track.
-    if (getConfigBool(settings(), kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack)) _engine->resetPeaks();
-    [self.meterView showSnapshot:_engine->snapshot()];
 }
 
 // Light or Dark pins the panel's appearance, so the glass and any system
 // colours match the colour set the meter draws; System leaves foobar2000's
 - (void)updateColorMode {
-    NSAppearanceName name = nil;
-    switch (getColorMode(settings())) {
-        case ColorModeLight: name = NSAppearanceNameAqua; break;
-        case ColorModeDark: name = NSAppearanceNameDarkAqua; break;
-        default: break;
-    }
+    const std::optional<bool> dark = pinnedDark(settings());
+    NSAppearanceName name = !dark ? nil : *dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua;
     if ([self.view.appearance.name isEqualToString:name] || (!name && !self.view.appearance)) return;
     self.view.appearance = name ? [NSAppearance appearanceNamed:name] : nil;
 }
 
 - (void)updateGlassBackground {
-    BOOL glass = getConfigBool(settings(), kKeyGlass, kDefaultGlass);
+    BOOL glass = hasGlass(settings());
     if (glass == (_glassEffectView != nil)) return;
 
     if (glass) {
@@ -157,8 +126,7 @@ using namespace jl::levelmeter;
 
 - (void)startTimer {
     [self stopTimer];
-    if (isQuitting()) return;
-    _lastTick = CACurrentMediaTime();
+    if (!_panel->start(CACurrentMediaTime())) return;
     __weak typeof(self) weakSelf = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 60.0
                                              repeats:YES
@@ -177,88 +145,27 @@ using namespace jl::levelmeter;
 
 - (void)tick {
     @autoreleasepool {
-        if (isQuitting()) { [self stopTimer]; return; }
-        // Measure whenever the view is in a window, even one that is
-        // covered or minimised, so the integrated loudness misses nothing.
-        if (!self.view.window) return;
+        NSWindow *window = self.view.window;
+        if (!window) return;
         JLPixelSnapContent(self.view, self.meterView);
-
-        const CFTimeInterval now = CACurrentMediaTime();
-        const double dt = std::min(std::max(now - _lastTick, 0.0), 0.25);
-        _lastTick = now;
-
-        double sampleRate = 0;
-        int channels = 2;
-        const bool live = _source->pull(_lr, sampleRate, channels);
-        const size_t frames = live ? _lr.size() / 2 : 0;
-        if (frames > 0) {
-            _engine->process(_lr.data(), frames, sampleRate, channels);
-        } else if (_engine->settled(_restDb)) {
-            // Everything has fallen back: nothing left to measure, and
-            // once that picture is on screen, nothing to animate.
-            if (_restShown) return;
-        } else {
-            _engine->idle(dt);
-        }
-        _engine->advance(dt);
-
-        if (self.view.isHiddenOrHasHiddenAncestor) return;
-        if (!(self.view.window.occlusionState & NSWindowOcclusionStateVisible)) return;
-        [self.meterView showSnapshot:_engine->snapshot()];
-        _restShown = _engine->settled(_restDb);
+        const bool visible = !self.view.isHiddenOrHasHiddenAncestor && (window.occlusionState & NSWindowOcclusionStateVisible);
+        _panel->tick(CACurrentMediaTime(), visible);
     }
 }
 
 #pragma mark - LevelMeterViewDelegate
 
-- (void)levelMeterViewResetPeaks:(LevelMeterView *)view {
-    _engine->resetPeaks();
-    [self.meterView showSnapshot:_engine->snapshot()];
-}
-
-- (void)levelMeterViewResetLoudness:(LevelMeterView *)view {
-    _engine->resetLoudness();
-    [self.meterView showSnapshot:_engine->snapshot()];
+- (BOOL)levelMeterView:(LevelMeterView *)view clicked:(HitArea)area {
+    return _panel->click(area);
 }
 
 - (void)levelMeterViewRequestsContextMenu:(LevelMeterView *)view atPoint:(NSPoint)point {
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Level Meter"];
-
-    auto add = [&](NSString *title, SEL action, NSInteger tag, BOOL checked) {
-        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:@""];
-        item.target = self;
-        item.tag = tag;
-        item.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
-        [menu addItem:item];
-        return item;
-    };
-
-    add(@"Reset Peaks", @selector(menuResetPeaks:), 0, NO);
-    add(@"Reset Loudness", @selector(menuResetLoudness:), 0, NO);
-    [menu addItem:[NSMenuItem separatorItem]];
-    const int style = getConfigIntClamped(settings(), kKeyStyle, kDefaultStyle, 0, 1);
-    add(@"Digital", @selector(menuSetStyle:), (NSInteger)meter::MeterStyle::Digital, style == (int)meter::MeterStyle::Digital);
-    add(@"Analog VU", @selector(menuSetStyle:), (NSInteger)meter::MeterStyle::Analog, style == (int)meter::MeterStyle::Analog);
-    [menu addItem:[NSMenuItem separatorItem]];
-    add(@"Preferences...", @selector(menuShowPreferences:), 0, NO);
+    __weak typeof(self) weakSelf = self;
+    NSMenu *menu = jl::menu(_panel->menu(), [weakSelf](int command) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self) self->_panel->choose(command);
+    });
     [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
-}
-
-- (void)menuResetPeaks:(NSMenuItem *)sender {
-    [self levelMeterViewResetPeaks:self.meterView];
-}
-
-- (void)menuResetLoudness:(NSMenuItem *)sender {
-    [self levelMeterViewResetLoudness:self.meterView];
-}
-
-- (void)menuSetStyle:(NSMenuItem *)sender {
-    setConfigInt(settings(), kKeyStyle, sender.tag);
-    settingsChanged().notify({});
-}
-
-- (void)menuShowPreferences:(NSMenuItem *)sender {
-    showPreferences();
 }
 
 @end
