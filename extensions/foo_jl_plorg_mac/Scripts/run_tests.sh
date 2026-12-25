@@ -106,7 +106,8 @@ XMLCHECK_PID=$!
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/TraktorCollectionFileTests.mm" \
-    "$PROJECT_DIR/src/Core/TraktorCollectionFile.mm" \
+    "$PROJECT_DIR/src/Core/MacDisk.mm" \
+    "$PROJECT_DIR/../../shared/mac/MacFiles.cpp" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/traktorfile_tests" &
 TRAKTORFILE_PID=$!

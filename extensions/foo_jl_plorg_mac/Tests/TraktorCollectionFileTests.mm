@@ -2,13 +2,13 @@
 //  TraktorCollectionFileTests.mm
 //  foo_plorg_mac
 //
-//  Unit tests for TraktorCollectionFile (finding and replacing Traktor's
-//  collection.nml). Compiled standalone (Foundation only). Everything happens
-//  in a temporary folder under $TMPDIR, with made-up content.
+//  TraktorCollectionFile (finding and replacing Traktor's collection.nml) on
+//  the real disk, in a temporary folder under $TMPDIR, with made-up content.
 //
 
 #import <Foundation/Foundation.h>
-#include "../src/Core/TraktorCollectionFile.h"
+#include "../src/Core/MacDisk.h"
+#include "plorg/TraktorCollectionFile.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -110,7 +110,7 @@ struct Stage {
     void prepare(const std::string &text) {
         runningCalls = freeCalls = 0;
         request.path = path;
-        request.expectedStamp = fileStamp(path);
+        request.expectedStamp = macDisk().stamp(path);
         request.backupDir = backups;
         request.bytes = NmlBytes::fromString(content(text));
         request.now = [] { return kNow; };
@@ -125,17 +125,17 @@ struct Stage {
         };
     }
 
-    bool run(std::string &stamp, std::string &err) { return swapCollection(request, stamp, err); }
+    bool run(std::string &stamp, std::string &err) { return swapCollection(macFiles(), macDisk(), request, stamp, err); }
 
     // The swap must fail and leave the collection exactly as it is.
     void mustFail(const std::string &reason, const std::string &what) {
-        const std::string beforeStamp = fileStamp(path), before = readFile(path);
+        const std::string beforeStamp = macDisk().stamp(path), before = readFile(path);
         std::string stamp, err;
         CHECK(!run(stamp, err), what + ": refused");
         CHECK(err.find(reason) != std::string::npos, what + ": reason is \"" + err + "\"");
         CHECK(stamp.empty(), what + ": no stamp");
         CHECK_STR(readFile(path), before, what + ": the collection is untouched");
-        CHECK_STR(fileStamp(path), beforeStamp, what + ": the same file");
+        CHECK_STR(macDisk().stamp(path), beforeStamp, what + ": the same file");
         noLeftovers(what);
     }
 
@@ -161,23 +161,23 @@ int main(void) {
     {
         g_context = "stamp";
         const std::string f = tmp + "/stamp.nml";
-        CHECK_STR(fileStamp(f), "", "missing file");
+        CHECK_STR(macDisk().stamp(f), "", "missing file");
         writeFile(f, content("a"));
-        const std::string a = fileStamp(f);
+        const std::string a = macDisk().stamp(f);
         CHECK(!a.empty() && std::count(a.begin(), a.end(), ':') == 4, "five parts");
-        CHECK_STR(fileStamp(f), a, "stable");
+        CHECK_STR(macDisk().stamp(f), a, "stable");
         struct timespec times[2] = {{1700000000, 5}, {1700000000, 5}};
         utimensat(AT_FDCWD, f.c_str(), times, 0);
-        const std::string b = fileStamp(f);
+        const std::string b = macDisk().stamp(f);
         CHECK(b != a && b.find(":1700000000000000005:") != std::string::npos, "the date to the nanosecond");
         writeFile(f, content("ab"));
         utimensat(AT_FDCWD, f.c_str(), times, 0);
-        CHECK(fileStamp(f) != b, "the size");
-        const std::string c = fileStamp(f);
+        CHECK(macDisk().stamp(f) != b, "the size");
+        const std::string c = macDisk().stamp(f);
         unlink(f.c_str());
         writeFile(f, content("ab"));
         utimensat(AT_FDCWD, f.c_str(), times, 0);
-        CHECK(fileStamp(f) != c, "another file with the same date and size");
+        CHECK(macDisk().stamp(f) != c, "another file with the same date and size");
 
         g_context = "complete";
         struct { const char *text; bool complete; } cases[] = {
@@ -186,18 +186,18 @@ int main(void) {
         };
         for (auto &k : cases) {
             writeFile(f, k.text);
-            CHECK(fileLooksComplete(f) == k.complete, k.text);
+            CHECK(fileLooksComplete(macFiles(), f) == k.complete, k.text);
         }
         writeFile(f, std::string(5000, 'x') + "</NML>\n");
-        CHECK(fileLooksComplete(f), "a longer file");
-        CHECK(!fileLooksComplete(tmp + "/none.nml") && !fileLooksComplete(tmp), "no file");
+        CHECK(fileLooksComplete(macFiles(), f), "a longer file");
+        CHECK(!fileLooksComplete(macFiles(), tmp + "/none.nml") && !fileLooksComplete(macFiles(), tmp), "no file");
     }
 
     // --- Finding collections ---
     {
         g_context = "find";
         const std::string docs = tmp + "/Documents";
-        CHECK(findCollections(docs).empty(), "no folder");
+        CHECK(findCollections(macFiles(), docs).empty(), "no folder");
         for (const char *name : {"Traktor 4.5.1", "Traktor 4.10.0", "Traktor 3.11.1", "Traktor 4.5", "Traktor 4.5.1 copy",
                                  "Traktor Pro", "Traktor ", "Traktor 4..5", "Traktor 4.", "traktor 9.0", "Other 5.0",
                                  "Traktor 99999999999"}) {
@@ -208,7 +208,7 @@ int main(void) {
         makeFolder(docs + "/Native Instruments/Traktor 6.0.0/collection.nml");   // a folder by that name
         writeFile(docs + "/Native Instruments/Traktor 7.0.0", "a file");
         const std::string base = docs + "/Native Instruments/Traktor ";
-        CHECK(findCollections(docs) == Names({base + "4.10.0/collection.nml", base + "4.5.1/collection.nml",
+        CHECK(findCollections(macFiles(), docs) == Names({base + "4.10.0/collection.nml", base + "4.5.1/collection.nml",
                                               base + "4.5/collection.nml", base + "3.11.1/collection.nml"}),
               "newest version first, by number");
     }
@@ -222,7 +222,7 @@ int main(void) {
         std::string stamp, err;
         CHECK(s.run(stamp, err), "swapped: " + err);
         CHECK_STR(readFile(s.path), content("new"), "the new content");
-        CHECK_STR(stamp, fileStamp(s.path), "the stamp returned is the file's");
+        CHECK_STR(stamp, macDisk().stamp(s.path), "the stamp returned is the file's");
         CHECK(stamp != s.request.expectedStamp, "and a new one");
         struct stat st;
         CHECK(stat(s.path.c_str(), &st) == 0 && (st.st_mode & 07777) == 0640, "same mode");

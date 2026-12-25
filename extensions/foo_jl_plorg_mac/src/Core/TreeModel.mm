@@ -285,7 +285,7 @@ struct OwnRenameScope {
     hasRunThisSession = YES;
 
     // Persistent one-time guard
-    if (plorg_config::getConfigBool("repair_corrupted_names_v1_done", false)) return;
+    if (plorg_config::getConfigBool(plorg_config::kNamesRepaired, false)) return;
 
     @try {
         auto pm = playlist_manager::get();
@@ -297,7 +297,7 @@ struct OwnRenameScope {
             FB2K_console_formatter() << "[Plorg] Repaired " << (int)repairedCount << " corrupted foobar playlist names";
         }
 
-        plorg_config::setConfigBool("repair_corrupted_names_v1_done", true);
+        plorg_config::setConfigBool(plorg_config::kNamesRepaired, true);
     } @catch (...) {
         FB2K_console_formatter() << "[Plorg] Exception during repairCorruptedFoobarNames";
     }
@@ -644,7 +644,7 @@ struct OwnRenameScope {
         }
 
         // Migration: try loading from old configStore location
-        NSString *oldConfig = plorg_config::getConfigString("tree_structure", "");
+        NSString *oldConfig = plorg_config::getConfigString(plorg_config::kOldTree, "");
         if (oldConfig.length > 0) {
             // Try YAML
             if ([self parseYaml:oldConfig]) {

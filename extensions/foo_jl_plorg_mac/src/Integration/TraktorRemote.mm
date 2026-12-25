@@ -12,10 +12,10 @@
 #import "../Core/MirrorStatusService.h"
 #include "../Core/MacDisk.h"
 #include "../Core/MirrorWalk.h"
-#include "../Core/TraktorCollectionFile.h"
 #include "../Core/XMLCheck.h"
 #include "plorg/LocalTrackIndex.h"
 #include "plorg/MirrorIndex.h"
+#include "plorg/TraktorCollectionFile.h"
 #include "plorg/TraktorSync.h"
 
 #import <Cocoa/Cocoa.h>
@@ -136,7 +136,7 @@ std::string linkTarget(const std::string &folder) {
 std::string collectionPath(const Settings &settings) {
     if (!settings.collection.empty()) return settings.collection;
     NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-    StringList found = findCollections(utf8(documents));
+    StringList found = findCollections(macFiles(), utf8(documents));
     return found.empty() ? std::string() : found.front();
 }
 
@@ -147,7 +147,7 @@ std::unique_ptr<NmlDocument> readCollection(const std::string &path, const std::
         err = "No Traktor collection was found.";
         return nullptr;
     }
-    stamp = fileStamp(path);
+    stamp = macDisk().stamp(path);
     if (stamp.empty()) {
         err = "Traktor's collection is not there.";
         return nullptr;
@@ -159,7 +159,7 @@ std::unique_ptr<NmlDocument> readCollection(const std::string &path, const std::
         err = "Traktor's collection can't be read: " + why + ".";
         return nullptr;
     }
-    if (fileStamp(path) != stamp) {
+    if (macDisk().stamp(path) != stamp) {
         err = "Traktor's collection is just being saved.";
         return nullptr;
     }
@@ -377,10 +377,10 @@ struct TraktorSessionData {
         std::string last;
         int same = 0;
         for (int i = 0; i < 120 && !path.empty() && !cancelled->load(); i++) {
-            const std::string stamp = fileStamp(path);
+            const std::string stamp = macDisk().stamp(path);
             same = stamp == last ? same + 1 : 0;
             last = stamp;
-            if (same >= 4 && fileLooksComplete(path)) break;
+            if (same >= 4 && fileLooksComplete(macFiles(), path)) break;
             usleep(500 * 1000);
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -628,7 +628,7 @@ static std::vector<FolderRule> suggestedRules(const NmlDocument &doc, const Sett
     const std::string path = collectionPath(settings);
     bool toRead = job->force;
     if (!job->force && !path.empty()) {
-        const std::string stamp = fileStamp(path);
+        const std::string stamp = macDisk().stamp(path);
         for (const LinkReadRequest &request : job->requests) {
             const bool same = !stamp.empty() && request.link.remoteStamp == stamp && nothingPending(request.link, request.hub);
             if (same) result->links[request.link.linkId].state = LinkRead::State::Unchanged;
@@ -945,7 +945,7 @@ static std::vector<FolderRule> suggestedRules(const NmlDocument &doc, const Sett
     };
     std::string stamp, err;
     dispatch_group_enter(_swap);
-    const bool swapped = swapCollection(request, stamp, err);
+    const bool swapped = swapCollection(macFiles(), macDisk(), request, stamp, err);
     dispatch_group_leave(_swap);
     after.reset();
     request.bytes.reset();
