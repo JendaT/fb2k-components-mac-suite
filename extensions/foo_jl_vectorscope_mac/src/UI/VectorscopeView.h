@@ -2,14 +2,15 @@
 //  VectorscopeView.h
 //  foo_jl_vectorscope_mac
 //
-//  Goniometer view: grid and correlation bars drawn with Core Graphics, the
-//  afterglow trace composited on top as a layer image.
+//  Shows a ScopeEngine: grid and correlation bars drawn with Core Graphics,
+//  the afterglow trace composited on top as a layer image.
 //
 
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-#include "vectorscope/ScopeSettings.h"
+#include "vectorscope/ScopeEngine.h"
+#include <memory>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -28,30 +29,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, weak, nullable) id<VectorscopeViewDelegate> delegate;
 
-// Display settings: colors, trace style, layout.
-- (void)applySettings:(const jl::vectorscope::ScopeSettings &)settings;
+- (instancetype)initWithFrame:(NSRect)frame engine:(std::shared_ptr<jl::vectorscope::ScopeEngine>)engine NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithFrame:(NSRect)frame NS_UNAVAILABLE;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 
-// Advance the afterglow by `dt` seconds and add `count` goniometer points
-// (interleaved x/y, -1..1, y up; may be 0 with a NULL pointer). `bands`
-// holds the same points split into low / mid / high and is drawn instead of
-// `xy` when the trace is coloured by band.
-// Returns NO once the trace has fully faded and nothing is left to animate.
-- (BOOL)advanceTrace:(nullable const float *)xy
-               bands:(const float * _Nullable const * _Nullable)bands
-               count:(NSInteger)count
-          sampleRate:(double)sampleRate
-           deltaTime:(double)dt;
+// The engine has new settings: colors, trace style, layout.
+- (void)settingsChanged;
 
-// Latest correlation readings (-1..+1). `bands` holds low / mid / high and
-// is only shown in the three-band layout. The bars ease towards the new
-// values on the next advanceTrace:.
-- (void)setCorrelation:(float)wide
-                silent:(BOOL)wideSilent
-                 bands:(const float *)bands
-           bandsSilent:(const BOOL *)bandsSilent;
-
-// Drop the trace and reset the bars (view went off-screen).
-- (void)clearTrace;
+// The engine moved on or was cleared: show what that changed.
+- (void)show:(jl::vectorscope::ScopeEngine::Changed)changed;
 
 @end
 

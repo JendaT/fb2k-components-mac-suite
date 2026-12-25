@@ -150,6 +150,10 @@ struct ScopeSettings {
     ColorMode appearance = static_cast<ColorMode>(kDefaultColorMode);
     ColourSet light = kDefaultLight, dark = kDefaultDark;
 
+    // Whether the dark pair is drawn, and the pair itself. hostDark: foobar2000's appearance, not the panel's own.
+    bool usesDark(bool hostDark) const { return colours == ColorModeDark || (colours != ColorModeLight && hostDark); }
+    const ColourSet& drawn(bool hostDark) const { return usesDark(hostDark) ? dark : light; }
+
     bool operator==(const ScopeSettings&) const = default;
 };
 

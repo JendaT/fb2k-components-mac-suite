@@ -18,8 +18,9 @@
 //  after a system update that is the last commit before the change in question.
 //  Then look at the pictures.
 //
-// TEST_DEPS: src/UI/VectorscopeView.mm src/UI/VectorscopeController.mm ../../core/vectorscope/fb2k/ScopeSource.cpp ../../shared/mac/MacClock.cpp
-// TEST_DEPS: ../../core/vectorscope/fb2k/ScopeHost.cpp ../../core/fb2k/SdkServices.cpp
+// TEST_DEPS: src/UI/VectorscopeView.mm src/UI/VectorscopeController.mm ../../core/fb2k/SdkServices.cpp
+// TEST_DEPS: ../../core/vectorscope/fb2k/ScopePanel.cpp ../../core/vectorscope/fb2k/ScopeSource.cpp ../../core/vectorscope/fb2k/ScopeHost.cpp
+// TEST_DEPS: ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm ../../shared/mac/MacText.mm ../../shared/mac/MacClock.cpp
 //
 
 #import <Cocoa/Cocoa.h>
@@ -27,7 +28,7 @@
 #import <objc/runtime.h>
 #include "Reference.h"
 #import "../src/UI/VectorscopeController.h"
-#include "vectorscope/PhosphorBuffer.h"
+#include "vectorscope/ScopeEngine.h"
 #include "vectorscope/ScopeThemes.h"
 #include "vectorscope/StereoAnalysis.h"
 #include "vectorscope/fb2k/ScopeHost.h"
@@ -38,7 +39,6 @@ using jl::SettingsStore;
 
 @interface VectorscopeController (Test)
 - (void)tick;
-- (void)applySettings;
 @end
 
 // The controller and the view read the time from here instead of QuartzCore.
@@ -105,11 +105,14 @@ template <class T> T& ivar(id object, const char* name) {
 
 id objectIvar(id object, const char* name) { return object_getIvar(object, ivarNamed(object, name)); }
 
-using Settings = stereo::StereoAnalyzer::Settings;
-using SettingsMember = Settings stereo::StereoAnalyzer::*;
-struct SettingsTag { friend SettingsMember member(SettingsTag); };
-template <class Tag, SettingsMember M> struct Expose { friend SettingsMember member(Tag) { return M; } };
+// What the analyzer was set to is nobody's business but its own, and this test's.
+template <class Tag, typename Tag::Member M> struct Expose { friend typename Tag::Member member(Tag) { return M; } };
+struct AnalyzerTag { using Member = stereo::StereoAnalyzer ScopeEngine::*; friend Member member(AnalyzerTag); };
+struct SettingsTag { using Member = stereo::StereoAnalyzer::Settings stereo::StereoAnalyzer::*; friend Member member(SettingsTag); };
+template struct Expose<AnalyzerTag, &ScopeEngine::analyzer_>;
 template struct Expose<SettingsTag, &stereo::StereoAnalyzer::_settings>;
+
+const ScopeEngine& engineOf(VectorscopeController *c) { return *ivar<std::shared_ptr<ScopeEngine>>(c.scopeView, "_engine"); }
 
 struct Difference { int largest = 0; size_t clear = 0; };
 
@@ -275,17 +278,15 @@ public:
         ScopeHost::shared().settingsChanged().notify({});
     }
 
-    int side() { return ivar<PhosphorBuffer>(controller.scopeView, "_phosphor").side(); }
+    int side() { return engineOf(controller).side(); }
 
     // The bars as they stand: reading or "--", then the ends of the recent range.
     std::string readings() {
-        const float* shown = &ivar<float>(controller.scopeView, "_shown");
-        const bool* silent = &ivar<bool>(controller.scopeView, "_shownSilent");
-        const stereo::HeldRange* range = &ivar<stereo::HeldRange>(controller.scopeView, "_range");
         std::string line;
         for (int i = 0; i < 3; ++i) {
+            const ScopeEngine::Bar bar = engineOf(controller).bar(i);
             char text[120];
-            snprintf(text, sizeof text, " | %s%.9g %.9g %.9g", silent[i] ? "-- " : "", shown[i], range[i].low(), range[i].high());
+            snprintf(text, sizeof text, " | %s%.9g %.9g %.9g", bar.silent ? "-- " : "", bar.value, bar.low, bar.high);
             line += text;
         }
         return line;
@@ -339,7 +340,7 @@ std::vector<std::pair<std::string, std::string>> effective(VectorscopeController
         snprintf(text, sizeof text, "%08X", v);
         out.emplace_back(name, text);
     };
-    const ScopeSettings& s = ivar<ScopeSettings>(c.scopeView, "_settings");
+    const ScopeSettings& s = engineOf(c).settings();
     number("lissajous", s.lissajous);
     number("connect", s.connect);
     number("bandTrace", s.bandTrace);
@@ -366,7 +367,7 @@ std::vector<std::pair<std::string, std::string>> effective(VectorscopeController
         colour("bandLight" + std::to_string(b), s.light.bands[b]);
         colour("bandDark" + std::to_string(b), s.dark.bands[b]);
     }
-    const Settings& a = ivar<std::unique_ptr<stereo::StereoAnalyzer>>(c, "_analyzer").get()->*member(SettingsTag{});
+    const stereo::StereoAnalyzer::Settings& a = (engineOf(c).*member(AnalyzerTag{})).*member(SettingsTag{});
     number("analyzer.integration", a.integrationSeconds);
     number("analyzer.multiband", a.multiband);
     number("analyzer.bandTrace", a.bandTrace);

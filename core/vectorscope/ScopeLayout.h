@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "common/Base.h"
+#include "common/Geometry.h"
 #include <algorithm>
 #include <cmath>
 
@@ -63,10 +63,7 @@ inline double dotSize(double configured, double plotSide) {
 }
 
 // Origin bottom-left, y up (the view is not flipped).
-struct Rect {
-    double x = 0.0, y = 0.0, w = 0.0, h = 0.0;
-    bool empty() const { return w <= 0.0 || h <= 0.0; }
-};
+using jl::Rect;
 
 struct Input {
     double width = 0.0, height = 0.0;   // panel size
