@@ -21,7 +21,7 @@
 #include "intake/IntakeSwapPlanner.h"
 #include "../Core/IntakeTagAddress.h"
 #include "../Core/IntakeTagFlowRules.h"
-#include "../Core/IntakeTagReread.h"
+#include "intake/IntakeTagReread.h"
 #include "../Core/IntakeTagWriteRun.h"
 #include "../Core/IntakeView.h"
 #include "../UI/IntakeTagSession.h"

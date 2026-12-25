@@ -1,18 +1,18 @@
 //
-//  IntakeTagReread.mm
+//  IntakeTagReread.cpp
 //  foo_jl_intake
 //
 //  See IntakeTagReread.h.
 //
 
-#include "IntakeTagReread.h"
+#include "intake/IntakeTagReread.h"
 
 #include "intake/IntakePath.h"
 #include "intake/IntakeSwapPlanner.h"  // aliasMountPaths, linkFormFor, otherNormalizationForm
 
 #include <algorithm>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 bool tagRelativePathUsable(std::string_view path) {
     if (path.empty() || path.front() == '/' || path.back() == '/') return false;
@@ -86,4 +86,4 @@ bool tagRereadMatches(const TagRereadTarget &target, std::string_view entryKey) 
     return dir == "/" || entryKey[dir.size()] == '/';
 }
 
-} // namespace intake
+JL_COMPONENT_END

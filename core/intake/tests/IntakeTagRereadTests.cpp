@@ -1,6 +1,6 @@
 //
-//  IntakeTagRereadTests.mm
-//  foo_jl_intake_mac
+//  IntakeTagRereadTests.cpp
+//  foo_jl_intake
 //
 //  Which playlist entries a tag write changed (Core/IntakeTagReread.h, tag
 //  plan Part 1 step 6): the release folder lexically cleaned, the
@@ -10,23 +10,18 @@
 //  share and through a share link, and nothing outside the release does;
 //  a file's paths through the share links.
 //
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
-
-#import <Foundation/Foundation.h>
 
 #include "intake/IntakeMountAliases.h"
 #include "intake/IntakePath.h"
-#include "../src/Core/IntakeTagReread.h"
+#include "intake/IntakeTagReread.h"
 #include "intake/IntakeWatchSet.h"
-#include "TestHarness.h"
+#include "intake/tests/Suite.h"
 
 #include <memory>
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 namespace {
 
@@ -162,11 +157,8 @@ static void testLinkPaths() {
     CHECK(tagLinkPaths(file, mounts(), {}).empty(), "no links: none");
 }
 
-int main() {
-    @autoreleasepool {
-        testRelativePaths();
-        testTarget();
-        testLinkPaths();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testRelativePaths();
+    testTarget();
+    testLinkPaths();
 }

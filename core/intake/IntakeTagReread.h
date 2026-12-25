@@ -41,6 +41,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <functional>
 #include <string>
 #include <string_view>
@@ -48,9 +50,8 @@
 #include <vector>
 
 #include "intake/IntakeMountAliases.h"  // MountEntry, MountAliases::LinkEntry
-#include "IntakeNames.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // A path's match key; false when it has none (another scheme, relative).
 using TagKeyFunction = std::function<bool(std::string_view path, std::string &key)>;
@@ -91,4 +92,4 @@ std::vector<std::string> tagLinkPaths(std::string_view macFile, const std::vecto
 // absolute, no "." or ".." segment, no empty segment.
 bool tagRelativePathUsable(std::string_view path);
 
-} // namespace intake
+JL_COMPONENT_END
