@@ -5,6 +5,7 @@
 
 #include "FileInfoModel.h"
 #include "common/DateTime.h"
+#include "common/Numbers.h"
 #include "common/Text.h"
 
 #include <algorithm>
@@ -73,14 +74,16 @@ std::string withUnit(const std::string &value, const char *unit) {
     return isWholeNumber(value) && unit[0] != '\0' ? value + unit : value;
 }
 
-// A POSIX path's folder and last component; the folder of "/a" is "/".
-std::string folderOf(const std::string &path) {
+// A path's folder and last component; the folder of "/a" is "/", and of "C:\a" it is "C:\".
+std::string folderOf(const std::string &path, jl::path::Style style) {
+    if (style == jl::path::Style::Windows) return jl::path::parent(path, style);
     const size_t slash = path.find_last_of('/');
     if (slash == std::string::npos) return "";
     return slash == 0 ? std::string("/") : path.substr(0, slash);
 }
 
-std::string fileNameOf(const std::string &path) {
+std::string fileNameOf(const std::string &path, jl::path::Style style) {
+    if (style == jl::path::Style::Windows) return std::string(jl::path::fileName(path, style));
     const size_t slash = path.find_last_of('/');
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
@@ -118,13 +121,13 @@ Section technicalSection(const TrackFacts &facts) {
     return section;
 }
 
-Section locationSection(const TrackFacts &facts, const DateFormatter &formatDate) {
+Section locationSection(const TrackFacts &facts, const DateFormatter &formatDate, jl::path::Style style) {
     Section section{kLocationTitle, {}};
     const bool file = !facts.nativePath.empty();
     section.rows.push_back({"Path", {file ? facts.nativePath : facts.path}});
     if (file) {
-        section.rows.push_back({"Folder", {folderOf(facts.nativePath)}});
-        section.rows.push_back({"File name", {fileNameOf(facts.nativePath)}});
+        section.rows.push_back({"Folder", {folderOf(facts.nativePath, style)}});
+        section.rows.push_back({"File name", {fileNameOf(facts.nativePath, style)}});
         if (facts.size) section.rows.push_back({"Size", {sizeText(*facts.size)}});
         if (const auto seconds = unixSecondsOfFiletime(facts.modified)) {
             section.rows.push_back({"Modified", {formatDate ? formatDate(*seconds) : utcDateText(*seconds)}});
@@ -132,6 +135,12 @@ Section locationSection(const TrackFacts &facts, const DateFormatter &formatDate
     }
     if (facts.subsong > 0) section.rows.push_back({"Subsong", {std::to_string(facts.subsong)}});
     return section;
+}
+
+// ReplayGain's texts end after 31 characters, which only a damaged value reaches.
+std::string cutShort(std::string text) {
+    if (text.size() > 31) text.resize(31);
+    return text;
 }
 
 std::string joinedValues(const std::vector<std::string> &values) {
@@ -185,7 +194,7 @@ std::string utcDateText(int64_t unixSeconds) {
 }
 
 FileInfoView buildView(const ShownTrack &shown, size_t selectionCount, const TrackFacts *facts,
-                       const DateFormatter &formatDate) {
+                       const DateFormatter &formatDate, jl::path::Style style) {
     FileInfoView view;
     if (shown.source == ShownSource::None || facts == nullptr) {
         view.emptyText = kEmptyText;
@@ -198,7 +207,7 @@ FileInfoView buildView(const ShownTrack &shown, size_t selectionCount, const Tra
     } else {
         view.notice = kNotLoadedText;
     }
-    view.sections.push_back(locationSection(*facts, formatDate));
+    view.sections.push_back(locationSection(*facts, formatDate, style));
     view.copyPath = facts->nativePath.empty() ? facts->path : facts->nativePath;
     view.finderPath = facts->nativePath;
     return view;
@@ -250,9 +259,7 @@ std::string sizeText(uint64_t bytes) {
         scaled /= 1000.0;
         unit++;
     }
-    char text[32];
-    std::snprintf(text, sizeof text, "%.1f %s", scaled, kUnits[unit]);
-    return std::string(text) + " (" + groupedNumber(bytes) + " bytes)";
+    return jl::num::fixed(scaled, 1) + " " + kUnits[unit] + " (" + groupedNumber(bytes) + " bytes)";
 }
 
 std::string lengthText(double seconds, std::optional<uint64_t> sampleRate) {
@@ -275,15 +282,12 @@ std::string lengthText(double seconds, std::optional<uint64_t> sampleRate) {
 }
 
 std::string gainText(double gain) {
-    char text[32];
-    std::snprintf(text, sizeof text, "%+.2f dB", gain);
-    return text;
+    const char *plus = std::isnan(gain) || std::signbit(gain) ? "" : "+";
+    return cutShort(plus + jl::num::fixed(gain, 2) + " dB");
 }
 
 std::string peakText(double peak) {
-    char text[32];
-    std::snprintf(text, sizeof text, "%.6f", peak);
-    return text;
+    return cutShort(jl::num::fixed(peak, 6));
 }
 
 std::vector<size_t> metaOrder(const std::vector<MetaField> &metas) {

@@ -14,6 +14,7 @@
 using namespace jl::simplaylist;
 
 using namespace jl::simplaylist::art;
+using jl::path::Style;
 
 namespace {
 
@@ -207,6 +208,59 @@ const std::vector<CandidateRow> kCandidateRows = {
     {"Foo", "Bar/", withConventional({"Foo.jpg", "Foo.png", "Foo.jpeg"}), "a slash inside the artist form stays one"},
     {"Cafe\xCC\x81", "", withConventional({"Cafe\xCC\x81.jpg", "Cafe\xCC\x81.png", "Cafe\xCC\x81.jpeg"}), "bytes stay"},
     {"A.B", "", withConventional({"A.B.jpg", "A.B.png", "A.B.jpeg"}), "a dot alone is fine"},
+    {R"(AC\DC)", "", withConventional({R"(AC\DC.jpg)", R"(AC\DC.png)", R"(AC\DC.jpeg)"}), "a backslash is a character like any other"},
+};
+
+// --- Windows paths ---
+
+const std::vector<DirectoryRow> kWindowsDirectoryRows = {
+    {R"(file://C:\Music\Album\01.flac)", {R"(C:\Music\Album)"}, R"(C:\Music\Album)", {R"(C:\Music\Album)"}, "a drive"},
+    {R"(C:\Music\Album\01.flac)", {R"(C:\Music\Album)"}, R"(C:\Music\Album)", {R"(C:\Music\Album)"}, "bare"},
+    {"file://C:/Music/Album/01.flac", {R"(C:\Music\Album)"}, R"(C:\Music\Album)", {R"(C:\Music\Album)"}, "slashes"},
+    {R"(file://C:\01.flac)", {R"(C:\)"}, R"(C:\)", {R"(C:\)"}, "a drive's root keeps its separator"},
+    {R"(file://\\nas\music\Album\01.flac)", {R"(\\nas\music\Album)"}, R"(\\nas\music\Album)", {R"(\\nas\music\Album)"}, "a share"},
+    {R"(file://\\nas\music\01.flac)", {R"(\\nas\music\)"}, R"(\\nas\music\)", {R"(\\nas\music\)"}, "a share's root"},
+    {R"(file://\\?\C:\Music\01.flac)", {R"(\\?\C:\Music)"}, R"(\\?\C:\Music)", {R"(\\?\C:\Music)"}, "a long path"},
+    {R"(file://C:\a%20b\01.flac)", {R"(C:\a b)"}, R"(C:\a b)", {R"(C:\a%20b)", R"(C:\a b)"}, "a path that really is encoded"},
+    {R"(file://C:\Music\Album\01.flac)", {}, "", {R"(C:\Music\Album)"}, "not there"},
+    {"01.flac", {""}, "", {}, "no directory to look at"},
+    {R"(unpack://zip|5|file://C:\a.zip|01.flac)", {R"(C:\)"}, "", {}, "inside an archive"},
+};
+
+const InsideRow kWindowsInsideRows[] = {
+    {R"(C:\Music\Album\cover.jpg)", R"(file://C:\Music\Album\01.flac)", true, "the track's directory"},
+    {R"(C:\Music\Album\scans\cover.jpg)", R"(C:\Music\Album\01.flac)", true, "a subdirectory"},
+    {"C:/Music/Album/cover.jpg", R"(C:\Music\Album\01.flac)", true, "the other separator"},
+    {R"(c:\Music\Album\cover.jpg)", R"(C:\Music\Album\01.flac)", true, "the drive in the other case"},
+    {R"(C:\cover.jpg)", R"(C:\01.flac)", true, "a drive's root"},
+    {R"(\\nas\music\Album\cover.jpg)", R"(file://\\nas\music\Album\01.flac)", true, "a share"},
+    {R"(\\NAS\Music\cover.jpg)", R"(\\nas\music\01.flac)", true, "a share in the other case"},
+    {R"(C:\a b\cover.jpg)", R"(file://C:\a%20b\01.flac)", true, "encoded track, plain art"},
+    {R"(C:\anything\cover.jpg)", "01.flac", true, "a track path with no directory has nothing to compare"},
+
+    {R"(C:\Other\stub.jpg)", R"(C:\Music\Album\01.flac)", false, "a library-wide stub"},
+    {R"(C:\Music\cover.jpg)", R"(C:\Music\Album\01.flac)", false, "the parent directory"},
+    {R"(C:\Music\Album 2\cover.jpg)", R"(C:\Music\Album\01.flac)", false, "a name that only starts the same"},
+    {R"(C:\Music\Album)", R"(C:\Music\Album\01.flac)", false, "the directory's own name"},
+    {R"(D:\Music\Album\cover.jpg)", R"(C:\Music\Album\01.flac)", false, "another drive"},
+    {R"(\\nas\other\cover.jpg)", R"(\\nas\music\01.flac)", false, "another share"},
+    {R"(C:\Music\album\cover.jpg)", R"(C:\Music\Album\01.flac)", false, "case counts in names"},
+    {R"(C:\Music\Album\..\Other\cover.jpg)", R"(C:\Music\Album\01.flac)", false, "a way out through .."},
+    {"", R"(C:\Music\Album\01.flac)", false, "no path"},
+};
+
+const std::vector<CandidateRow> kWindowsCandidateRows = {
+    {"Revolver", "", withConventional({"Revolver.jpg", "Revolver.png", "Revolver.jpeg"}), "an album"},
+    {R"(AC\DC)", "", withConventional({}), "a backslash in the album"},
+    {"AC/DC", "", withConventional({}), "a slash"},
+    {"Back", R"(AC\DC)", withConventional({"Back.jpg", "Back.png", "Back.jpeg"}), "a backslash in the artist takes one form"},
+    {R"(..\..)", "", withConventional({}), "a way out"},
+    {R"(Foo\)", "", withConventional({"Foo.jpg", "Foo.png", "Foo.jpeg"}), "a trailing separator comes off"},
+    {"C:Foo", "", withConventional({}), "a drive, or a stream of another file"},
+    {"What?", "", withConventional({}), "a wildcard"},
+    {"NUL", "", withConventional({}), "a device, with any extension"},
+    {"Nullarbor", "", withConventional({"Nullarbor.jpg", "Nullarbor.png", "Nullarbor.jpeg"}), "which only starts like one"},
+    {"Wait...", "", withConventional({"Wait....jpg", "Wait....png", "Wait....jpeg"}), "dots before the extension are fine"},
 };
 
 }  // namespace
@@ -226,7 +280,7 @@ int main() {
             const std::string found = trackDirectory(row.path, [&](const std::string &directory) {
                 asked.push_back(directory);
                 return row.there.count(directory) > 0;
-            });
+            }, Style::Posix);
             CHECK(found == row.expected, row.what);
             CHECK(asked == row.asked, row.what);
         }
@@ -235,14 +289,14 @@ int main() {
     {
         g_context = "isInsideDirectory";
         for (const InsideRow &row : kInsideRows) {
-            CHECK(isInsideDirectory(row.art, row.track) == row.expected, row.what);
+            CHECK(isInsideDirectory(row.art, row.track, Style::Posix) == row.expected, row.what);
         }
     }
 
     {
         g_context = "candidateNames";
         for (const CandidateRow &row : kCandidateRows) {
-            CHECK(candidateNames(row.album, row.artist) == row.expected, row.what);
+            CHECK(candidateNames(row.album, row.artist, Style::Posix) == row.expected, row.what);
         }
     }
 
@@ -251,12 +305,40 @@ int main() {
         const std::string pieces[] = {"", "/", "..", ".", "a", "../..", "a/b", "/a", "a/", "~", " "};
         for (const std::string &album : pieces) {
             for (const std::string &artist : pieces) {
-                for (const std::string &name : candidateNames(album, artist)) {
+                for (const std::string &name : candidateNames(album, artist, Style::Posix)) {
                     CHECK(name.find('/') == std::string::npos, "no slash");
                     CHECK(name != "." && name != "..", "and not one of the two names that mean a directory");
                 }
             }
         }
+    }
+
+    {
+        g_context = "Windows paths";
+        for (const DirectoryRow &row : kWindowsDirectoryRows) {
+            std::vector<std::string> asked;
+            const std::string found = trackDirectory(row.path, [&](const std::string &directory) {
+                asked.push_back(directory);
+                return row.there.count(directory) > 0;
+            }, Style::Windows);
+            CHECK(found == row.expected, row.what);
+            CHECK(asked == row.asked, row.what);
+        }
+        for (const InsideRow &row : kWindowsInsideRows) {
+            CHECK(isInsideDirectory(row.art, row.track, Style::Windows) == row.expected, row.what);
+        }
+        for (const CandidateRow &row : kWindowsCandidateRows) {
+            CHECK(candidateNames(row.album, row.artist, Style::Windows) == row.expected, row.what);
+        }
+    }
+
+    {
+        g_context = "the style of this system";
+        const bool windows = jl::path::kNative == Style::Windows;
+        CHECK((candidateNames(R"(AC\DC)", "") == withConventional({})) == windows, "candidateNames");
+        CHECK(isInsideDirectory(R"(C:\Other\stub.jpg)", R"(C:\Music\01.flac)") != windows, "isInsideDirectory");
+        const std::string found = trackDirectory(R"(C:\Music\01.flac)", [](const std::string &) { return true; });
+        CHECK(found == (windows ? R"(C:\Music)" : ""), "trackDirectory");
     }
 
     TEST_MAIN_END();

@@ -20,6 +20,7 @@
 using namespace jl::simplaylist;
 
 using namespace jl::simplaylist::fileinfo;
+using jl::path::Style;
 
 namespace {
 
@@ -206,7 +207,7 @@ int main() {
     g_context = "location";
     {
         const TrackFacts facts = fileFacts();
-        const FileInfoView view = buildView({ShownSource::Selection, 0}, 1, &facts);
+        const FileInfoView view = buildView({ShownSource::Selection, 0}, 1, &facts, utcDateText, Style::Posix);
         const Section *loc = sectionTitled(view, kLocationTitle);
         const std::vector<std::string> want = {"Path", "Folder", "File name", "Size", "Modified"};
         CHECK(rowNames(loc) == want, "a file: Path, Folder, File name, Size, Modified; no Subsong at 0");
@@ -234,6 +235,31 @@ int main() {
         });
         CHECK(formatted && firstValue(sectionTitled(own, kLocationTitle), "Modified") == "formatted",
               "the view's formatter gets Unix seconds");
+    }
+    {
+        struct {
+            const char *path, *folder, *name, *what;
+        } const rows[] = {
+            {R"(C:\Music\Album\01.flac)", R"(C:\Music\Album)", "01.flac", "a drive"},
+            {R"(C:\01.flac)", R"(C:\)", "01.flac", "a drive's root"},
+            {R"(\\nas\music\Album\01.flac)", R"(\\nas\music\Album)", "01.flac", "a share"},
+            {R"(\\nas\music\01.flac)", R"(\\nas\music\)", "01.flac", "a share's root"},
+            {"C:/Music/01.flac", R"(C:\Music)", "01.flac", "slashes"},
+        };
+        for (const auto &row : rows) {
+            TrackFacts facts = fileFacts();
+            facts.nativePath = row.path;
+            const FileInfoView view = buildView({ShownSource::Selection, 0}, 1, &facts, utcDateText, Style::Windows);
+            const Section *loc = sectionTitled(view, kLocationTitle);
+            CHECK(firstValue(loc, "Folder") == row.folder && firstValue(loc, "File name") == row.name, row.what);
+            CHECK(firstValue(loc, "Path") == row.path && view.copyPath == row.path, "the path as the host has it");
+        }
+        TrackFacts facts = fileFacts();
+        facts.nativePath = R"(C:\Music\01.flac)";
+        const FileInfoView own = buildView({ShownSource::Selection, 0}, 1, &facts);
+        CHECK(firstValue(sectionTitled(own, kLocationTitle), "File name") ==
+                  (jl::path::kNative == Style::Windows ? "01.flac" : R"(C:\Music\01.flac)"),
+              "the style of this system by default");
     }
     {
         TrackFacts facts;
@@ -270,6 +296,18 @@ int main() {
     CHECK(sizeText(999949) == "999.9 KB (999,949 bytes)", "just under a megabyte");
     CHECK(sizeText(999950) == "1.0 MB (999,950 bytes)", "rounds up a unit rather than 1000.0 KB");
     CHECK(sizeText(3500000000ULL) == "3.5 GB (3,500,000,000 bytes)", "gigabytes");
+    CHECK(sizeText(1250) == "1.2 KB (1,250 bytes)" && sizeText(1750) == "1.8 KB (1,750 bytes)", "a tie goes to the even digit");
+    CHECK(sizeText(31250000) == "31.2 MB (31,250,000 bytes)", "in megabytes too");
+
+    g_context = "ReplayGain texts";
+    CHECK(gainText(0.125) == "+0.12 dB" && gainText(-6.125) == "-6.12 dB" && gainText(0.375) == "+0.38 dB",
+          "a tie goes to the even digit");
+    CHECK(gainText(0) == "+0.00 dB" && gainText(-0.001) == "-0.00 dB", "the sign of what rounds to 0");
+    CHECK(peakText(0.0000005) == "0.000000" && peakText(0.5 + 1.0 / 128) == "0.507812" && peakText(1) == "1.000000", "peaks");
+    CHECK(gainText(1e30) == "+100000000000000001988462483865" && peakText(1e30) == "1000000000000000019884624838656",
+          "a damaged value is cut after 31 characters");
+
+    g_context = "sizes";
     CHECK(groupedNumber(0) == "0" && groupedNumber(12) == "12" && groupedNumber(123) == "123", "short numbers");
     CHECK(groupedNumber(1234) == "1,234" && groupedNumber(12345) == "12,345" && groupedNumber(123456) == "123,456" &&
               groupedNumber(1234567) == "1,234,567",
@@ -309,7 +347,7 @@ int main() {
         facts.infos = {{"codec", "MP3"}};
         facts.path = "file:///a/b.mp3";
         facts.nativePath = "/a/b.mp3";
-        const FileInfoView view = buildView({ShownSource::Selection, 0}, 1, &facts);
+        const FileInfoView view = buildView({ShownSource::Selection, 0}, 1, &facts, utcDateText, Style::Posix);
         const std::string want =
             "Metadata\nTITLE\tSong\nARTIST\tA; B\n\nTechnical\nCodec\tMP3\n\nLocation\nPath\t/a/b.mp3\nFolder\t/a\n"
             "File name\tb.mp3\n";

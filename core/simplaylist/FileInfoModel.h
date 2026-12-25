@@ -19,6 +19,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -92,7 +93,7 @@ struct TrackFacts {
     double length = 0;              // seconds; 0 is unknown
     std::optional<double> trackGain, albumGain, trackPeak, albumPeak;
     std::string path;               // the host's location, verbatim
-    std::string nativePath;         // its POSIX path, "" when it has none (not a local file)
+    std::string nativePath;         // its path on this system, "" when it has none (not a local file)
     uint32_t subsong = 0;
     std::optional<uint64_t> size;   // bytes; nullopt unknown
     uint64_t modified = 0;          // 100 ns since 1601-01-01 UTC; 0 is unknown (filetimestamp_invalid)
@@ -115,7 +116,7 @@ struct FileInfoView {
     std::vector<Section> sections;
     std::string notice;      // kNotLoadedText with no info, else ""
     std::string emptyText;   // kEmptyText when no track is shown, else ""
-    std::string copyPath;    // Copy Path's text: the POSIX path, else the host's; "" with no track
+    std::string copyPath;    // Copy Path's text: the file's path, else the host's; "" with no track
     std::string finderPath;  // the file Show in Finder selects, "" when it has none (a URL, or no track)
 };
 
@@ -127,9 +128,10 @@ using DateFormatter = std::function<std::string(int64_t unixSeconds)>;
 std::string utcDateText(int64_t unixSeconds);
 
 // The view for the track picked, from its facts. facts is ignored for None and may be null then; for Selection or Playing
-// with no facts the view is the empty state.
+// with no facts the view is the empty state. style says whose path nativePath is.
 FileInfoView buildView(const ShownTrack &shown, size_t selectionCount, const TrackFacts *facts,
-                       const DateFormatter &formatDate = utcDateText);
+                       const DateFormatter &formatDate = utcDateText,
+                       jl::path::Style style = jl::path::kNative);
 
 // --- Text helpers, each tested on its own ---
 
