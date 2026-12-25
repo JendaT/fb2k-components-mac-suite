@@ -42,14 +42,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/sync_facade_tests"
 
-# Codec only: the test never calls the Keychain functions linked alongside.
-echo "==> Compiling unit tests (KeychainCodec)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/KeychainCodecTests.mm" \
-    "$PROJECT_DIR/src/Core/KeychainHelper.mm" \
-    "${LINK_FLAGS[@]}" \
-    -o "$TEST_BUILD_DIR/keychain_codec_tests"
-
 echo "==> Compiling unit tests (RequestHandle)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/RequestHandleTests.mm" \
@@ -104,13 +96,15 @@ core_cxx "${OBJCXX_FLAGS[@]}" -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000"
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/stream_resolver_tests"
 
-# The recorded sign-in scenarios. The test stands in for the clock, so MacClock.o stays out.
+# The recorded sign-in scenarios. The test stands in for the clock, so MacClock.o stays out, and
+# puts something of its own between the service and the Keychain's store.
 echo "==> Compiling unit tests (AuthService)..."
-core_cxx "${OBJCXX_FLAGS[@]}" -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+clang++ "$CORE_TARGET" "${CORE_INCLUDES[@]}" "${OBJCXX_FLAGS[@]}" -DmakeSecretStore=makeKeychain \
+    -c "$CORE_ROOT/shared/mac/MacSecrets.cpp" -o "$TEST_BUILD_DIR/MacSecrets.o"
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/AuthServiceTests.mm" \
     "$PROJECT_DIR/src/Services/TidalAuthService.mm" \
-    "$PROJECT_DIR/src/Core/KeychainHelper.mm" \
-    "${API_CLIENT_SOURCES[@]}" -Xlinker "$TEST_BUILD_DIR/MacExecutor.o" \
+    "${API_CLIENT_SOURCES[@]}" -Xlinker "$TEST_BUILD_DIR/MacExecutor.o" -Xlinker "$TEST_BUILD_DIR/MacSecrets.o" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/auth_service_tests"
 
@@ -154,7 +148,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/recorded_behaviour_tests"
 "$TEST_BUILD_DIR/bridge_tests"
 "$TEST_BUILD_DIR/sync_facade_tests"
-"$TEST_BUILD_DIR/keychain_codec_tests"
 "$TEST_BUILD_DIR/request_handle_tests"
 "$TEST_BUILD_DIR/request_cancel_tests"
 "$TEST_BUILD_DIR/recorded_requests_tests"

@@ -2,27 +2,27 @@
 //  TidalAuthService.h
 //  foo_jl_tidal_mac
 //
-//  Sign-in: the OAuth Device Code flow (state machine below) and the browser
-//  sign-in (Authorization Code + PKCE, a separate pending flag so a signed-in
-//  session stays Authenticated while the user switches).
+//  Sign-in for Objective-C: tidal/AuthFlow.h with the Keychain and the user
+//  defaults behind it
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
 #import "../API/TidalSession.h"
+#include "tidal/AuthFlow.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 /// Authentication state
 typedef NS_ENUM(NSInteger, JLTidalAuthState) {
-    JLTidalAuthStateIdle,                   // Not authenticated, not in progress
-    JLTidalAuthStateRequestingDeviceCode,   // Requesting device code from API
-    JLTidalAuthStateWaitingForApproval,     // Showing code to user, polling for approval
-    JLTidalAuthStateExchangingToken,        // User approved, exchanging for token
-    JLTidalAuthStateAuthenticated,          // Successfully authenticated
-    JLTidalAuthStateCancelled,              // Authentication cancelled
-    JLTidalAuthStateError                   // Authentication failed
+    JLTidalAuthStateIdle = (NSInteger)jl::tidal::AuthState::Idle,                                  // Not authenticated, not in progress
+    JLTidalAuthStateRequestingDeviceCode = (NSInteger)jl::tidal::AuthState::RequestingDeviceCode,  // Requesting device code from API
+    JLTidalAuthStateWaitingForApproval = (NSInteger)jl::tidal::AuthState::WaitingForApproval,      // Showing code to user, polling for approval
+    JLTidalAuthStateExchangingToken = (NSInteger)jl::tidal::AuthState::ExchangingToken,            // User approved, exchanging for token
+    JLTidalAuthStateAuthenticated = (NSInteger)jl::tidal::AuthState::Authenticated,                // Successfully authenticated
+    JLTidalAuthStateCancelled = (NSInteger)jl::tidal::AuthState::Cancelled,                        // Authentication cancelled
+    JLTidalAuthStateError = (NSInteger)jl::tidal::AuthState::Error                                 // Authentication failed
 };
 
 /// Notification posted when auth state changes
@@ -43,9 +43,9 @@ typedef void (^JLTidalBrowserSignInCompletion)(BOOL success, NSString * _Nullabl
 /// Current authentication state
 @property (nonatomic, readonly) JLTidalAuthState state;
 
-/// Current session (nil if not authenticated). Atomic: read from network
-/// callback threads while written on refresh.
-@property (atomic, strong, readonly, nullable) JLTidalSession *session;
+/// Current session (nil if not authenticated), a new object each time. Any
+/// thread.
+@property (nonatomic, readonly, nullable) JLTidalSession *session;
 
 /// User code to display during authentication
 @property (nonatomic, copy, readonly, nullable) NSString *userCode;
@@ -67,15 +67,14 @@ typedef void (^JLTidalBrowserSignInCompletion)(BOOL success, NSString * _Nullabl
 
 /// YES when the last refresh failed because the grant itself was rejected, as
 /// opposed to a transient network or server failure. Only a terminal failure
-/// justifies discarding the stored session. Atomic, as is lastRefreshError:
-/// written on a network thread, read on main at every search keystroke.
-@property (atomic, readonly) BOOL lastRefreshWasTerminal;
+/// justifies discarding the stored session. Any thread.
+@property (nonatomic, readonly) BOOL lastRefreshWasTerminal;
 
 /// Last token refresh attempt timestamp (nil if never attempted this session)
 @property (nonatomic, copy, readonly, nullable) NSDate *lastRefreshAttempt;
 
 /// Last token refresh error (nil if last attempt succeeded or never attempted)
-@property (atomic, copy, readonly, nullable) NSString *lastRefreshError;
+@property (nonatomic, copy, readonly, nullable) NSString *lastRefreshError;
 
 #pragma mark - Browser sign-in state (main thread)
 

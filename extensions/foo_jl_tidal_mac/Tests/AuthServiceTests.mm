@@ -21,6 +21,7 @@
 #include "../../../core/tidal/tests/AuthScenarios.h"
 #include "../../../shared/mac/Services.h"
 #include "TestHarness.h"
+#include <dlfcn.h>
 #include <objc/runtime.h>
 #include <thread>
 
@@ -96,10 +97,26 @@ extern "C" OSStatus SecItemDelete(CFDictionaryRef query) {
 
 struct Timer {
     double due = 0, interval = 0;  // 0: once
-    std::function<bool()> isValid;
-    std::function<void()> stop, fire;
+    CFRunLoopTimerRef timer = nullptr;
+    void (^fire)(CFRunLoopTimerRef) = nil;
 };
 static std::vector<Timer> g_timers;
+
+// In place of Core Foundation's: the service's timers are the shared executor's.
+extern "C" CFAbsoluteTime CFAbsoluteTimeGetCurrent(void) { return now() - kCFAbsoluteTimeIntervalSince1970; }
+
+extern "C" CFRunLoopTimerRef CFRunLoopTimerCreateWithHandler(CFAllocatorRef allocator, CFAbsoluteTime due, CFTimeInterval interval,
+                                                             CFOptionFlags flags, CFIndex order, void (^handler)(CFRunLoopTimerRef)) {
+    static const auto create = reinterpret_cast<decltype(&CFRunLoopTimerCreateWithHandler)>(dlsym(RTLD_NEXT, "CFRunLoopTimerCreateWithHandler"));
+    const double seconds = due - CFAbsoluteTimeGetCurrent();
+    g_rig->timerSet(interval > 0 ? interval : seconds, interval > 0);
+    // Never due by itself.
+    CFRunLoopTimerRef timer = create(allocator, 1e10, interval > 0 ? 1e9 : 0, flags, order, ^(CFRunLoopTimerRef) {});
+    g_timers.push_back({now() + seconds, interval, (CFRunLoopTimerRef)CFRetain(timer), [handler copy]});
+    return timer;
+}
+
+static void stop(const Timer &t) { CFRunLoopTimerInvalidate(t.timer); }
 
 static void replace(Class c, SEL selector, BOOL isClassMethod, id block) {
     Method method = isClassMethod ? class_getClassMethod(c, selector) : class_getInstanceMethod(c, selector);
@@ -113,21 +130,32 @@ static void replaceSystem(void) {
     NSLocale *const locale = [NSLocale localeWithLocaleIdentifier:@"en_NZ"];
     replace([NSLocale class], @selector(currentLocale), YES, ^(id) { return locale; });
     replace([NSWorkspace class], @selector(openURL:), NO, ^BOOL(id, NSURL *url) { return g_rig->open(jl::str(url.absoluteString)); });
-    replace([NSDate class], @selector(date), YES, ^(id) { return [NSDate dateWithTimeIntervalSince1970:now()]; });
-    replace([NSDate class], @selector(timeIntervalSinceNow), NO, ^NSTimeInterval(NSDate *date) { return date.timeIntervalSince1970 - now(); });
-    replace([NSTimer class], @selector(scheduledTimerWithTimeInterval:repeats:block:), YES,
-            ^(id, NSTimeInterval seconds, BOOL repeats, void (^block)(NSTimer *)) {
-        g_rig->timerSet(seconds, repeats);
-        // Never due by itself.
-        NSTimer *timer = [NSTimer timerWithTimeInterval:1e9 repeats:repeats block:^(NSTimer *) {}];
-        void (^const kept)(NSTimer *) = [block copy];
-        g_timers.push_back({now() + seconds, repeats ? seconds : 0, [timer] { return (bool)timer.valid; }, [timer] { [timer invalidate]; },
-                            [timer, kept] { kept(timer); }});
-        return timer;
-    });
 }
 
 std::shared_ptr<jl::Clock> jl::makeClock() { return g_rig->clock; }
+
+// The real one, renamed by the build.
+namespace jl { std::shared_ptr<SecretStore> makeKeychain(std::string service); }
+
+// What happens before a secret is saved happens before the store is at it: it
+// does one thing at a time.
+class Secrets final : public jl::SecretStore {
+public:
+    explicit Secrets(std::shared_ptr<jl::SecretStore> keychain) : keychain_(std::move(keychain)) {}
+    jl::Result<std::string> load(const std::string &name) override { return keychain_->load(name); }
+    jl::Status save(const std::string &name, const std::string &secret) override {
+        g_rig->runBeforeSaving(name);
+        return keychain_->save(name, secret);
+    }
+    jl::Status erase(const std::string &name) override { return keychain_->erase(name); }
+
+private:
+    const std::shared_ptr<jl::SecretStore> keychain_;
+};
+
+std::shared_ptr<jl::SecretStore> jl::makeSecretStore(std::string service) {
+    return std::make_shared<Secrets>(makeKeychain(std::move(service)));
+}
 
 #pragma mark - The service
 
@@ -208,14 +236,18 @@ public:
         runMain();
         const double end = now() + seconds;
         for (;;) {
-            std::erase_if(g_timers, [](const Timer &t) { return !t.isValid(); });
+            std::erase_if(g_timers, [](const Timer &t) {
+                if (CFRunLoopTimerIsValid(t.timer)) return false;
+                CFRelease(t.timer);
+                return true;
+            });
             const auto next = std::min_element(g_timers.begin(), g_timers.end(), [](const Timer &a, const Timer &b) { return a.due < b.due; });
             if (next == g_timers.end() || next->due > end) break;
             passTo(next->due);
             const Timer timer = *next;
             if (timer.interval > 0) next->due += timer.interval;
-            else timer.stop();
-            timer.fire();
+            else stop(timer);
+            timer.fire(timer.timer);
             runMain();
         }
         passTo(end);
@@ -228,7 +260,10 @@ public:
 private:
     void passTo(double time) { clock->advance(std::chrono::microseconds(std::llround((time - now()) * 1e6))); }
     void end() {
-        for (const Timer &t : g_timers) t.stop();
+        for (const Timer &t : g_timers) {
+            stop(t);
+            CFRelease(t.timer);
+        }
         g_timers.clear();
         service_ = nil;
     }

@@ -2,8 +2,8 @@
 //  TidalAPIPrivate.h
 //  foo_jl_tidal_mac
 //
-//  Session-writer interface for JLTidalAPI. Import only from
-//  JLTidalAuthService (and TidalAPI.mm itself).
+//  Session-writer interface for JLTidalAPI, for tests: in the program only
+//  tidal::AuthFlow sets the session.
 //
 
 #pragma once
@@ -12,8 +12,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Session ownership: JLTidalAuthService is the sole writer of the API
-/// session. All other code reads JLTidalAPI.session (readonly).
 @interface JLTidalAPI (SessionOwner)
 
 - (void)updateSession:(nullable JLTidalSession *)session;

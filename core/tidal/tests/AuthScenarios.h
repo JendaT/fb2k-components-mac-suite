@@ -70,8 +70,11 @@ public:
     std::map<std::string, std::function<void()>> beforeSaving;  // each once
     bool canOpen = true;
 
-    std::optional<int> save(const std::string &name, const std::string &secret) {
+    void runBeforeSaving(const std::string &name) {
         if (auto hook = beforeSaving.extract(name)) hook.mapped()();
+    }
+    std::optional<int> save(const std::string &name, const std::string &secret) {
+        runBeforeSaving(name);
         if (refused.contains(name)) return kRefusedCode;
         secrets[name] = secret;
         note("keep " + name + " = " + secret);
@@ -100,7 +103,7 @@ public:
     void logged(LogLevel level, std::string line) {
         line = line.substr(std::string("[Tidal] ").size());
         // How a secret that can't be saved is worded is the platform's.
-        if (line.starts_with("Keychain: ")) {
+        if (line.starts_with("AuthService: ") && line.find(" not stored (") != std::string::npos) {
             const std::string name = line.find(kRefresh) != std::string::npos ? kRefresh : kAccess;
             const bool hasCode = line.find(std::to_string(kRefusedCode)) != std::string::npos;
             line = "Keychain: " + name + " not saved" + (hasCode ? "" : ", for an unknown reason");
