@@ -53,11 +53,10 @@
 //  and hidden in rows 1 and 16 (card 2 as tall as without it); card 1's
 //  Requirements in each state (not run, not listed, running, all found,
 //  missing, failed); both buttons in the Tab order in a window when shown,
-//  skipped when hidden; the settings watch re-reads for the flow's
-//  notification object only, at once while shown, once when shown again.
+//  skipped when hidden.
 //
 // TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/UI/IntakePrefsSetup.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: ../../shared/mac/MacBridge.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
@@ -1740,13 +1739,13 @@ std::vector<Row> rows() {
     RulesCardInput notSetUp = base();
     notSetUp.useBundledCli = false;
     notSetUp.rulesFound = FileProbe::Missing;
-    out.push_back({5, notSetUp, @"Set Up…", kSetUpButtonLabel});
-    out.push_back({8, noRules(false, "", false, {}), @"Set Up…", kSetUpButtonLabel});
-    out.push_back({9, noRules(true, kLongRules, false, {}), @"Set Up…", kSetUpButtonLabel});
-    out.push_back({11, noRules(true, kLongRules, true, {"income.yaml"}), @"Show in Finder", kShowRulesButtonLabel});
+    out.push_back({5, notSetUp, @"Set Up…", "Intake Set Up"});
+    out.push_back({8, noRules(false, "", false, {}), @"Set Up…", "Intake Set Up"});
+    out.push_back({9, noRules(true, kLongRules, false, {}), @"Set Up…", "Intake Set Up"});
+    out.push_back({11, noRules(true, kLongRules, true, {"income.yaml"}), @"Show in Finder", "Intake Show rules in Finder"});
     RulesCardInput noMaps = base();
     noMaps.maps = {true, false, false};
-    out.push_back({14, noMaps, @"Build Maps…", kBuildMapsButtonLabel});
+    out.push_back({14, noMaps, @"Build Maps…", "Intake Build Maps"});
     return out;
 }
 
@@ -1777,7 +1776,7 @@ void testRulesSection() {
                                      " column(s)";
             g_context = "rules section: " + what;
             setPane(p, kPanes[k]);
-            [p.rulesSetup show:state];
+            [p.rulesSetup show:rulesSection(state, jl::path::Style::Posix)];
             layOut(p);
             CHECK(!p.rulesSetup.row.hidden, "shown");
             CHECK([p.rulesSetup.text.stringValue isEqualToString:@(state.text.c_str())], "the state's text");
@@ -1815,7 +1814,7 @@ void testRulesSection() {
     for (const RulesCardInput &in : {stopped, base()}) {
         const RulesCardState state = rulesCardState(in);
         CHECK(state.kind == RulesCardKind::Hidden, "hidden state");
-        [p.rulesSetup show:state];
+        [p.rulesSetup show:rulesSection(state, jl::path::Style::Posix)];
         layOut(p);
         CHECK(p.rulesSetup.row.hidden, "the row hidden");
         CHECK(p.rulesSetup.hint.hidden, "the hint hidden");
@@ -1860,16 +1859,16 @@ void testRequirementsSection() {
         NSColor *color;
     };
     const State states[] = {
-        {"not listed", ^{ [r showNotRun:@(kDoctorNotListedText)]; }, @(kDoctorNotListedText), false, true, false,
+        {"not listed", ^{ [r show:requirementsNotRun(kDoctorNotListedText)]; }, @(kDoctorNotListedText), false, true, false,
          [NSColor secondaryLabelColor]},
-        {"running", ^{ [r showRunning]; }, @(kDoctorRunningText), true, false, false, [NSColor secondaryLabelColor]},
-        {"all found", ^{ [r showFindings:allFound]; }, @(doctorSummaryLine(allFound).c_str()), true, true, false,
+        {"running", ^{ [r show:requirementsRunning()]; }, @(kDoctorRunningText), true, false, false, [NSColor secondaryLabelColor]},
+        {"all found", ^{ [r show:requirementsFound(allFound)]; }, @(doctorSummaryLine(allFound).c_str()), true, true, false,
          [NSColor secondaryLabelColor]},
-        {"missing", ^{ [r showFindings:missing]; }, @(doctorSummaryLine(missing).c_str()), true, true, true,
+        {"missing", ^{ [r show:requirementsFound(missing)]; }, @(doctorSummaryLine(missing).c_str()), true, true, true,
          [NSColor systemOrangeColor]},
-        {"failed", ^{ [r showError:error]; }, @(doctorFailedCardText(error).c_str()), true, true, false,
+        {"failed", ^{ [r show:requirementsFailed(error)]; }, @(doctorFailedCardText(error).c_str()), true, true, false,
          [NSColor systemRedColor]},
-        {"no CLI", ^{ [r showNotRun:@(kDoctorNoCliText)]; }, @(kDoctorNoCliText), false, true, false,
+        {"no CLI", ^{ [r show:requirementsNotRun(kDoctorNoCliText)]; }, @(kDoctorNoCliText), false, true, false,
          [NSColor secondaryLabelColor]},
     };
     for (const State &st : states) {
@@ -1907,10 +1906,10 @@ void testSetupButtonsInTheLoop() {
         Page p = buildPage(false);
         Host h = hostWindow(p, kPanes[1], true);
         if (shown) {
-            [p.requirements showFindings:{{"bun", DoctorState::Found, "bun", "1.2.0"}}];
+            [p.requirements show:requirementsFound({{"bun", DoctorState::Found, "bun", "1.2.0"}})];
             RulesCardInput in = base();
             in.maps = {true, false, false};
-            [p.rulesSetup show:rulesCardState(in)];
+            [p.rulesSetup show:rulesSection(rulesCardState(in), jl::path::Style::Posix)];
         }
         [h.window layoutIfNeeded];
         [p.scroll joinWindowKeyViewLoop];
@@ -1934,45 +1933,6 @@ void testSetupButtonsInTheLoop() {
         [p.scroll removeFromSuperview];
         [h.window close];
     }
-}
-
-// The page re-reads for the flow's notification object only: at once while
-// shown, once when shown again after a change while hidden.
-void testSettingsWatch() {
-    g_context = "settings watch";
-    NSString *const name = @"IntakePrefsTestSettingsDidChange";
-    NSObject *flow = [[NSObject alloc] init];
-    __block int rereads = 0;
-    IntakePrefsSettingsWatch *watch = [[IntakePrefsSettingsWatch alloc] initWithName:name
-                                                                              object:flow
-                                                                              reread:^{
-                                                                                  rereads++;
-                                                                              }];
-    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-    CHECK(!watch.pageShown, "starts hidden");
-    watch.pageShown = YES;
-    [center postNotificationName:name object:nil];
-    CHECK_EQ(rereads, 0, "the page's own post (no object): nothing");
-    [center postNotificationName:name object:[[NSObject alloc] init]];
-    CHECK_EQ(rereads, 0, "another object: nothing");
-    [center postNotificationName:name object:flow];
-    CHECK_EQ(rereads, 1, "the flow's: at once while shown");
-    CHECK(!watch.pending, "nothing pending");
-
-    watch.pageShown = NO;
-    [center postNotificationName:name object:flow];
-    [center postNotificationName:name object:flow];
-    CHECK_EQ(rereads, 1, "hidden: not yet");
-    CHECK(watch.pending, "remembered");
-    watch.pageShown = YES;
-    CHECK_EQ(rereads, 2, "shown again: once");
-    CHECK(!watch.pending, "no longer pending");
-    watch.pageShown = NO;
-    watch.pageShown = YES;
-    CHECK_EQ(rereads, 2, "shown again without a change: nothing");
-    watch = nil;
-    [center postNotificationName:name object:flow];
-    CHECK_EQ(rereads, 2, "gone: no observer left");
 }
 
 int main() {
@@ -2003,7 +1963,6 @@ int main() {
         testRulesSection();
         testRequirementsSection();
         testSetupButtonsInTheLoop();
-        testSettingsWatch();
     }
     TEST_MAIN_END();
 }

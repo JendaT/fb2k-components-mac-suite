@@ -51,6 +51,47 @@ inline constexpr double kRowGap = 12.0;        // between two settings in a card
 inline constexpr double kHintIndent = 20.0;    // a hint under a checkbox, under its title
 inline constexpr double kInnerWidth = kColumnWidth - 2 * kCardPad;  // 274: a card's content
 
+// The page's title row, and where the cards start under it.
+inline constexpr double kTitleY = kMargin;
+inline constexpr double kIntroGap = 4;           // the title's bottom to the intro's top
+inline constexpr double kIntroBelow = kCardGap;  // the intro's bottom to the first cards
+constexpr double cardsTop(double titleHeight, double introHeight) {
+    return kTitleY + titleHeight + kIntroGap + introHeight + kIntroBelow;
+}
+
+// A card's box and its texts.
+inline constexpr double kCornerRadius = 8.0;
+inline constexpr double kBorderWidth = 1.0;
+inline constexpr double kFillAlpha = 0.035;  // of the text colour
+inline constexpr double kTitleKern = 0.6;
+inline constexpr double kTitleFontSize = 11;  // medium, in capitals; hints and values have it too
+inline constexpr double kHintFontSize = 11;
+inline constexpr double kSubsectionFontSize = 12;  // semibold
+inline constexpr double kLabelFontSize = 13;       // a setting's name, a checkbox
+
+// The gaps in a card, below what they name unless they say above.
+inline constexpr double kAfterTitle = 10.0;
+inline constexpr double kAboveSubsection = 4.0;
+inline constexpr double kAfterSubsection = 6.0;
+inline constexpr double kAfterHeading = 4.0;
+inline constexpr double kAfterControl = 4.0;   // a row of controls or a value
+inline constexpr double kAfterCheckbox = 3.0;
+inline constexpr double kNilHintGap = 8.0;     // what a checkbox with no hint adds instead of the hint and row gap
+inline constexpr double kFieldGap = 4.0;       // a field, a box or a pop-up, above its hint
+inline constexpr double kButtonsGap = 4.0;     // more above a row of buttons
+inline constexpr double kRowSpacing = 8.0;     // between the views of a row
+inline constexpr double kTriangleSpacing = 2.0;  // between a disclosure's triangle and its title
+
+// The controls whose size isn't their font's.
+inline constexpr double kPathListHeight = 78;    // the watched folders and share links boxes
+inline constexpr double kIncomeTableHeight = 112;
+inline constexpr double kIncomeRowHeight = 18;
+inline constexpr double kIncomeColumnMinWidth = 50;
+inline constexpr double kColourWellWidth = 44;
+inline constexpr double kColourWellHeight = 22;
+inline constexpr double kRulesTextMinWidth = 40;  // beside the setup section's button
+inline constexpr double kMarkAlpha = 0.22;        // of the tone's colour, behind a line of a path list
+
 inline constexpr int kMinColumns = 1;
 inline constexpr int kMaxColumns = 3;
 inline constexpr double kColumnHysteresis = 16.0;  // a column comes only this far past where it fits

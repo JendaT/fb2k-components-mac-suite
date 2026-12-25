@@ -1,0 +1,495 @@
+//
+//  IntakePrefsModelTests.cpp
+//  foo_jl_intake
+//
+//  What the preferences page does, without a page: the settings in its
+//  controls and back, one notice for each round of writes, colours written
+//  after the last change, not while a control is dragged; the disk asked on
+//  the lane and old answers dropped; when doctor runs; the setup section's
+//  buttons; Test CLI and Reload now; the setup sheet's settings, read again;
+//  and answers after the page is gone. Paths in both systems' spelling.
+//
+
+#include "intake/IntakePrefsModel.h"
+#include "common/tests/Fakes.h"
+#include "intake/IntakeSettings.h"
+#include "intake/tests/Suite.h"
+
+#include <map>
+#include <set>
+
+using namespace jl::intake;
+using Texts = std::vector<std::string>;
+
+namespace {
+
+struct View final : PrefsView {
+    std::map<PrefsPart, std::string> fields, prompts, shown;
+    std::map<PrefsPart, bool> on;
+    std::map<PrefsPart, std::size_t> marks;
+    std::size_t level = 99;
+    std::optional<IntakeRgba> wells[kTintSlotCount];
+    bool off[kTintSlotCount] = {};
+    RequirementsState requirements;
+    RulesSection rules;
+    std::vector<PrefsIncomeRow> income;
+    bool testing = false;
+    std::string unfinished;  // what the rules field gets when its edit ends
+    std::string refusal;
+    Texts &events;
+
+    explicit View(Texts &e) : events(e) {}
+    std::string typed(PrefsPart part) override { return fields[part]; }
+    std::optional<IntakeRgba> tint(std::size_t slot) override { return wells[slot]; }
+    void finishEditing() override {
+        events.push_back("finish");
+        if (!unfinished.empty()) fields[PrefsPart::RulesFolder] = std::exchange(unfinished, "");
+    }
+    void setTyped(PrefsPart part, const std::string &value) override { fields[part] = value; }
+    void setPrompt(PrefsPart part, const std::string &prompt) override { prompts[part] = prompt; }
+    void setOn(PrefsPart part, bool value) override { on[part] = value; }
+    void setChoice(PrefsPart, std::size_t index) override { level = index; }
+    void setTint(std::size_t slot, IntakeRgba colour) override { wells[slot] = colour; }
+    void setTintOff(std::size_t slot, bool value) override { off[slot] = value; }
+    void closeColourPicker(std::size_t slot) override { events.push_back("close " + std::to_string(slot)); }
+    void setWords(PrefsPart part, const PrefsWords &words) override { shown[part] = words.all(); }
+    void setMarks(PrefsPart part, const std::vector<PrefsMark> &all) override { marks[part] = all.size(); }
+    void setRequirements(const RequirementsState &state) override { requirements = state; }
+    void setRulesSection(const RulesSection &section) override { rules = section; }
+    void setIncome(const std::vector<PrefsIncomeRow> &rows) override { income = rows; }
+    void setTesting(bool value) override { testing = value; }
+    bool openSetup(SetupMode mode, const SetupDefaults &defaults, std::string &why) override {
+        events.push_back((mode == SetupMode::Full ? "open full " : "open maps ") + defaults.rulesDir);
+        why = refusal;
+        return refusal.empty();
+    }
+    void reveal(const std::string &path) override { events.push_back("reveal " + path); }
+    void beep() override { events.push_back("beep"); }
+};
+
+IntakeRgba first(std::size_t slot) {
+    return tintOf(IntakePalette(), kTintSlots[slot]);
+}
+
+constexpr const char *kLane = "com.foobar2000.intake.prefs-checks";
+
+struct Player {
+    jl::path::Style style;
+    Texts events;
+    std::unique_ptr<jl::SettingsStore> store = jl::makeMemorySettings();
+    std::shared_ptr<jl::ManualExecutor> executor = std::make_shared<jl::ManualExecutor>();
+    LoaderStatus status;
+    std::set<std::string> there;
+    int diskAsked = 0;
+    std::vector<std::function<void(bool, const std::string &)>> tests;
+    std::vector<std::function<void(const LoaderStatus &)>> reloads;
+    std::vector<std::function<void(const DoctorReply &)>> doctors;
+    View view{events};
+    std::unique_ptr<PrefsModel> model;
+
+    explicit Player(jl::path::Style s = kPosix) : style(s) {
+        status.state = LoaderState::Ready;
+        status.cliInfo.cli = "0.6.0";
+        status.cliInfo.hasCommands = true;
+        status.cliInfo.commands = {"init", "doctor", "bootstrap"};
+        status.cliInfo.hasFeatures = true;
+        status.cliInfo.features = {kFeatureBootstrapSafe};
+    }
+    std::string in(const std::string &name) const { return style == kWindows ? "D:\\" + name : "/" + name; }
+    void put(const char *key, const std::string &value) { store->setString(config::storedKey(key), value); }
+    void put(const char *key, int value) { store->setInt(config::storedKey(key), value); }
+    std::string got(const char *key) { return store->getString(config::storedKey(key), "(none)"); }
+    std::int64_t number(const char *key) { return store->getInt(config::storedKey(key), -99); }
+    void open() {
+        PrefsHost h;
+        h.settings = store.get();
+        h.resetSetting = [this](const char *key) { store->erase(config::storedKey(key)); };
+        h.settingsChanged = [this] { events.push_back("changed"); };
+        h.executor = executor;
+        const auto exists = [this](const std::string &p) { return diskAsked++, there.count(p) > 0; };
+        const auto check = [exists](const std::string &p) { return exists(p) ? PathCheck::Ok : PathCheck::Missing; };
+        h.disk = {{exists, exists}, check, check, check, exists, [] { return std::vector<MountEntry>(); },
+                  [](const std::string &, std::string &) { return LinkCheck::NotLink; }};
+        h.home = in("home");
+        h.style = style;
+        h.environment = [] { return Texts(); };
+        h.bundledCli = [this] { return BundledCli{in("bundled"), "0.6.0"}; };
+        h.status = [this] { return status; };
+        h.setupBusy = [] { return false; };
+        h.setupBusyText = [] { return std::string(); };
+        h.testCli = [this](auto done) { tests.push_back(done); };
+        h.reload = [this](auto done) { reloads.push_back(done); };
+        h.doctor = [this](auto done) { doctors.push_back(done); };
+        model = std::make_unique<PrefsModel>(std::move(h), view);
+        model->load();
+    }
+    void settled() { executor->runAll(); }
+    // What happened since the last call.
+    Texts happened() { return std::exchange(events, {}); }
+};
+
+void testSettings(jl::path::Style style) {
+    g_context = style == kWindows ? "settings, Windows" : "settings";
+    Player p(style);
+    p.put(config::kCliPath, " " + p.in("cli") + "\n");
+    p.put(config::kWatchFolders, p.in("w") + "\n");
+    p.put(config::kUseBundledCli, 1);
+    p.put(config::kConfirmGc, 0);
+    p.put(config::kLogLevel, 9);
+    p.put("tint_review", 0);
+    p.open();
+    CHECK_EQ(p.view.fields[PrefsPart::CliPath], p.in("cli"), "a path, trimmed");
+    CHECK_EQ(p.view.fields[PrefsPart::WatchedFolders], p.in("w") + "\n", "a list, as typed");
+    CHECK(p.view.on[PrefsPart::OwnCli], "the user's own CLI shows");
+    CHECK(p.view.on[PrefsPart::UseBundled] && !p.view.on[PrefsPart::ConfirmGc] && p.view.on[PrefsPart::ConfirmReject] &&
+              p.view.on[PrefsPart::AutoScan],
+          "the switches");
+    CHECK_EQ(p.view.level, std::size_t{2}, "the log level");
+    CHECK(p.view.off[1] && !p.view.off[0], "no tint for one");
+    CHECK(p.view.wells[1] == first(1), "which shows its default");
+    p.settled();
+    CHECK(p.happened().empty(), "reading writes nothing");
+    p.model->save();
+    p.settled();
+    CHECK(p.happened().empty(), "nor does saving what was read");
+
+    p.view.fields[PrefsPart::CliPath] = "  ";
+    p.view.fields[PrefsPart::RulesFolder] = "\t" + p.in("rules") + " ";
+    p.view.fields[PrefsPart::ShareLinks] = " x ";
+    p.model->editingEnded(PrefsPart::RulesFolder);
+    CHECK_EQ(p.view.fields[PrefsPart::RulesFolder], p.in("rules"), "the field left shows what is stored");
+    CHECK_EQ(p.view.fields[PrefsPart::CliPath], std::string("  "), "the others stay");
+    CHECK_EQ(p.got(config::kCliPath), std::string(), "cleared");
+    CHECK_EQ(p.got(config::kRulesDir), p.in("rules"), "stored");
+    CHECK_EQ(p.got(config::kShareLinks), std::string(" x "), "a list as typed");
+    CHECK_EQ(p.got(config::kBunPath), std::string("(none)"), "no key for what didn't change");
+    CHECK(p.happened() == Texts({"changed"}), "told once");
+
+    p.view.fields[PrefsPart::WatchedFolders] = " y ";
+    p.model->editingEnded(PrefsPart::WatchedFolders);
+    CHECK_EQ(p.view.fields[PrefsPart::WatchedFolders], std::string(" y "), "a list is not trimmed");
+
+    p.happened();
+    p.model->switched(PrefsPart::ConfirmGc, true);
+    p.model->switched(PrefsPart::AutoScan, false);
+    p.model->picked(PrefsPart::LogLevel, 0);
+    p.model->picked(PrefsPart::LogLevel, 3);
+    p.model->switched(PrefsPart::LogLevel, true);
+    CHECK(p.happened() == Texts({"changed", "changed", "changed"}), "at once, and only what there is");
+    CHECK(p.number(config::kConfirmGc) == 1 && p.number(config::kAutoScan) == 0 && p.number(config::kLogLevel) == 0,
+          "written");
+    p.model->chosen(PrefsPart::BunPath, p.in("bun"));
+    CHECK_EQ(p.got(config::kBunPath), p.in("bun"), "a file from the panel");
+    CHECK_EQ(p.model->chooser(PrefsPart::RulesFolder).start, p.in("rules"), "a panel starts at what is typed");
+}
+
+void testNotUtf8() {
+    g_context = "not UTF-8";
+    Player p;
+    p.put(config::kRulesDir, "/\xff");
+    p.put(config::kBunPath, "\xEF\xBB\xBF/bun");
+    p.open();
+    CHECK_EQ(p.view.fields[PrefsPart::RulesFolder], std::string(), "shows as nothing");
+    CHECK_EQ(p.view.fields[PrefsPart::BunPath], std::string("/bun"), "a byte order mark doesn't show");
+    p.model->save();
+    CHECK(p.happened().empty() && p.got(config::kRulesDir) == "/\xff", "and stays stored until it is changed");
+}
+
+void testDisk() {
+    g_context = "disk";
+    Player p;
+    p.put(config::kCliPath, "/cli");
+    p.open();
+    CHECK_EQ(p.diskAsked, 0, "never on the main thread");
+    CHECK(p.view.shown.count(PrefsPart::CliPath) == 0, "no answer yet");
+    p.settled();
+    CHECK_EQ(p.view.shown[PrefsPart::CliPath], std::string("Cannot run: not found."), "the answer");
+    CHECK_EQ(p.view.prompts[PrefsPart::BunPath], std::string("Automatic: not found"), "bun");
+
+    // An answer to an older question comes after the field has changed.
+    p.there = {"/a", "/bundled"};
+    p.view.fields[PrefsPart::CliPath] = "/a";
+    p.model->save();
+    p.executor->runLane(kLane);
+    p.view.fields[PrefsPart::CliPath] = "/b";
+    p.model->save();
+    p.executor->runMain();
+    CHECK_EQ(p.view.shown[PrefsPart::CliPath], std::string("Cannot run: not found."), "is dropped");
+    p.settled();
+    p.view.fields[PrefsPart::CliPath] = "/a";
+    p.model->save();
+    p.settled();
+    CHECK_EQ(p.view.shown[PrefsPart::CliPath], std::string("An executable file."), "the last one shows");
+    p.view.fields[PrefsPart::CliPath] = "";
+    p.model->save();
+    p.settled();
+    p.model->switched(PrefsPart::UseBundled, true);
+    p.settled();
+    CHECK_EQ(p.view.shown[PrefsPart::UseBundled], std::string("Bundled CLI 0.6.0."), "the switch counts at once");
+
+    p.view.fields[PrefsPart::ShareLinks] = "/one\ntwo";
+    p.model->listEdited(PrefsPart::ShareLinks);
+    p.executor->runLane(kLane);
+    p.view.fields[PrefsPart::ShareLinks] = "/one";
+    p.model->listEdited(PrefsPart::ShareLinks);
+    p.executor->runMain();
+    CHECK_EQ(p.view.marks[PrefsPart::ShareLinks], std::size_t{0}, "flags of lines that have gone are dropped");
+    p.settled();
+    CHECK_EQ(p.view.marks[PrefsPart::ShareLinks], std::size_t{1}, "and the new ones shown");
+    p.view.fields[PrefsPart::WatchedFolders] = "x\ny";
+    p.model->listEdited(PrefsPart::WatchedFolders);
+    CHECK_EQ(p.view.marks[PrefsPart::WatchedFolders], std::size_t{2}, "the folders need no disk");
+}
+
+void testTints() {
+    g_context = "tints";
+    Player p;
+    p.put("tint_rejected", 0);
+    p.open();
+    p.settled();
+    p.happened();
+    const auto pick = [&](std::size_t slot, std::optional<IntakeRgba> colour) {
+        p.view.wells[slot] = colour;
+        p.model->tintPicked(slot);
+    };
+    pick(0, 0x11111111);
+    p.executor->advance(jl::Millis(200));
+    pick(0, 0x22222222);
+    pick(4, 0x33333333);
+    p.executor->advance(jl::Millis(249));
+    CHECK(p.happened().empty(), "not while the colour changes");
+    p.executor->advance(jl::Millis(1));
+    CHECK(p.happened() == Texts({"changed"}), "then all at once");
+    CHECK(p.number("tint_new") == 0x22222222 && p.number("tint_placed") == 0x33333333, "the last colours");
+
+    p.executor->setTracking(true);
+    pick(0, 0x44444444);
+    p.executor->advance(jl::Millis(1000));
+    CHECK(p.happened().empty(), "nor while the mouse is down");
+    p.executor->setTracking(false);
+    p.executor->advance(jl::Millis(0));
+    CHECK(p.happened() == Texts({"changed"}), "but right after");
+
+    pick(0, 0x55555555);
+    p.model->save();
+    CHECK(p.happened() == Texts({"changed"}) && p.number("tint_new") == 0x55555555, "or when the page goes away");
+    p.executor->advance(jl::Millis(1000));
+    CHECK(p.happened().empty(), "once");
+
+    pick(0, std::nullopt);
+    CHECK(p.view.wells[0] == IntakeRgba{0x55555555}, "a colour that can't be stored: the one before shows");
+    pick(0, 0x66666666);
+    pick(0, std::nullopt);
+    CHECK(p.view.wells[0] == IntakeRgba{0x66666666}, "also one not written yet");
+    pick(5, std::nullopt);
+    CHECK(p.view.wells[5] == first(5), "for no tint the default");
+
+    p.model->tintSwitchedOff(1, true);
+    CHECK(p.happened() == Texts({"close 1", "changed"}) && p.view.off[1], "no tint, with what was waiting");
+    CHECK(p.number("tint_review") == 0 && p.number("tint_new") == 0x66666666, "both written");
+    p.model->tintSwitchedOff(1, false);
+    CHECK(p.number("tint_review") == first(1) && !p.view.off[1], "its colour again");
+    p.view.wells[1] = 0;
+    p.model->tintSwitchedOff(1, false);
+    CHECK(p.view.wells[1] == first(1), "black without opacity isn't one");
+    pick(1, 0);
+    p.happened();
+    p.model->tintSwitchedOff(1, true);
+    CHECK_EQ(p.number("tint_review"), 0, "the tick wins over a colour that was waiting");
+    CHECK(p.happened() == Texts({"close 1", "changed"}), "which is not looked at any more");
+
+    p.happened();
+    pick(2, 0);
+    p.executor->advance(jl::Millis(250));
+    CHECK(p.view.off[2] && p.view.wells[2] == first(2), "nothing picked: shown as no tint");
+    CHECK(p.happened() == Texts({"close 2", "changed"}), "and written");
+
+    pick(3, 0x77777777);
+    p.model->pressed(PrefsPart::ResetColours);
+    CHECK(p.happened().back() == "changed", "reset");
+    CHECK(p.number("tint_new") == -99 && p.number("tint_review") == -99, "without keys");
+    CHECK(p.view.wells[3] == first(3) && !p.view.off[2], "the defaults show");
+    p.executor->advance(jl::Millis(1000));
+    CHECK(p.happened().empty(), "what was waiting is gone");
+    p.model->pressed(PrefsPart::ResetColours);
+    CHECK(p.happened().back() != "changed", "a second time changes nothing");
+    p.model->tintPicked(kTintSlotCount);
+    p.model->tintSwitchedOff(kTintSlotCount, true);
+    CHECK(p.happened().empty(), "no such colour");
+}
+
+void testDoctor() {
+    g_context = "doctor";
+    Player p;
+    p.put(config::kUseBundledCli, 1);
+    p.open();
+    CHECK_EQ(p.doctors.size(), std::size_t{1}, "runs when the page is made");
+    CHECK(p.view.requirements == requirementsRunning(), "and shows so");
+    p.model->willAppear();
+    CHECK_EQ(p.doctors.size(), std::size_t{1}, "not again when it first shows");
+    p.doctors[0]({{{"bun", DoctorState::Missing, "bun", "No bun."}}, "", ""});
+    CHECK_EQ(p.view.requirements.details, std::string("No bun."), "what it found");
+    p.model->statusChanged();
+    CHECK_EQ(p.doctors.size(), std::size_t{1}, "the same CLI");
+    p.status.cliInfo.cli = "0.7.0";
+    p.model->statusChanged();
+    CHECK_EQ(p.doctors.size(), std::size_t{2}, "another one");
+    p.model->pressed(PrefsPart::Requirements);
+    CHECK_EQ(p.doctors.size(), std::size_t{3}, "Check Again");
+    p.doctors[1]({{}, "late", ""});
+    CHECK(p.view.requirements == requirementsRunning(), "an old answer is dropped");
+    p.doctors[2]({{}, "no answer", ""});
+    CHECK(p.view.requirements == requirementsFailed("no answer"), "the last shows");
+    p.model->didDisappear();
+    p.model->willAppear();
+    CHECK_EQ(p.doctors.size(), std::size_t{4}, "shown again");
+
+    p.status.cliInfo = {};
+    p.status.state = LoaderState::Loading;
+    p.model->statusChanged();
+    CHECK(p.view.requirements == requirementsRunning() && p.doctors.size() == 4, "a CLI that hasn't answered: wait");
+    p.doctors[3]({{}, "late", ""});
+    CHECK(p.view.requirements == requirementsRunning(), "the old CLI's answer is dropped");
+    p.status.state = LoaderState::Failed;
+    p.model->statusChanged();
+    CHECK(p.view.requirements == requirementsNotRun(kDoctorNoCliText), "one that doesn't");
+    p.put(config::kUseBundledCli, 0);
+    p.model->statusChanged();
+    CHECK_EQ(p.doctors.size(), std::size_t{5}, "without a CLI the host says why not");
+    p.doctors[4]({{}, "", "why not"});
+    CHECK(p.view.requirements == requirementsNotRun("why not"), "and that shows");
+}
+
+void testRulesButton(jl::path::Style style) {
+    g_context = style == kWindows ? "rules button, Windows" : "rules button";
+    Player p(style);
+    p.there = {p.in("bundled")};
+    p.open();
+    p.settled();
+    p.happened();
+    CHECK_EQ(p.view.rules.words, std::string("Intake is not set up."), "not set up");
+    const std::string folder =
+        style == kWindows ? "D:\\home\\.config\\intake\\rules" : "/home/.config/intake/rules";
+    p.model->pressed(PrefsPart::RulesSetup);
+    CHECK(p.happened() == Texts({"finish", "open full " + folder}), "Set Up, after the edit under way");
+    p.view.refusal = "busy";
+    p.model->pressed(PrefsPart::RulesSetup);
+    CHECK_EQ(p.happened().back(), std::string("beep"), "refused");
+    p.view.unfinished = p.in("r");
+    p.model->pressed(PrefsPart::RulesSetup);
+    CHECK(p.happened() == Texts({"finish", "changed"}), "a new folder: saved, and nothing opens");
+    CHECK(p.view.rules.button.empty(), "until the folder has been looked at");
+    p.there.insert(p.in(style == kWindows ? "r\\income.yaml" : "r/income.yaml"));
+    p.model->statusChanged();
+    p.settled();
+    CHECK_EQ(p.view.rules.words, "Rules found in " + p.in("r") + ".", "rules found");
+    p.model->pressed(PrefsPart::RulesSetup);
+    CHECK(p.happened().empty(), "no button, nothing to press");
+    p.put(config::kRulesDir, p.in("other"));
+    p.model->statusChanged();
+    CHECK_EQ(p.view.rules.words, std::string("Intake is not set up."), "what was found counts for its folder alone");
+    p.put(config::kRulesDir, p.in("r"));
+
+    p.model->switched(PrefsPart::UseBundled, true);
+    p.settled();
+    CHECK_EQ(p.view.rules.button, std::string("Build Maps…"), "no maps yet");
+    p.happened();
+    p.view.refusal.clear();
+    p.model->pressed(PrefsPart::RulesSetup);
+    CHECK(p.happened() == Texts({"finish", "open maps "}), "Build Maps");
+
+    CliError e;
+    e.code = "E_NO_RULES";
+    e.hasPath = true;
+    e.path = p.in("r");
+    e.noRules = NoRulesMembers{true, {"income.yaml"}};
+    p.status.rulesError = e;
+    p.model->statusChanged();
+    CHECK_EQ(p.view.rules.button, std::string(style == kWindows ? "Show in Explorer" : "Show in Finder"), "the file");
+    p.model->pressed(PrefsPart::RulesSetup);
+    CHECK(p.happened() == Texts({"reveal " + p.in(style == kWindows ? "r\\income.yaml" : "r/income.yaml")}), "shown");
+}
+
+void testCliButtons() {
+    g_context = "Test CLI, Reload now";
+    Player p;
+    p.open();
+    p.settled();
+    p.happened();
+    p.view.unfinished = "/r";
+    p.model->pressed(PrefsPart::TestCli);
+    CHECK(p.happened() == Texts({"finish", "changed"}) && p.got(config::kRulesDir) == "/r", "what is typed counts");
+    CHECK(p.view.testing && p.view.shown[PrefsPart::Result] == "Running intake version…", "running");
+    p.tests[0](true, "CLI 0.6.0");
+    CHECK(!p.view.testing && p.view.shown[PrefsPart::Result] == "Test CLI: CLI 0.6.0", "its line");
+    p.model->pressed(PrefsPart::Reload);
+    p.model->pressed(PrefsPart::Reload);
+    p.status.roots = 5;
+    p.reloads[0](p.status);
+    CHECK_EQ(p.view.shown[PrefsPart::Result], std::string("Reloading…"), "an earlier click doesn't report");
+    p.reloads[1](p.status);
+    CHECK_EQ(p.view.shown[PrefsPart::Result], std::string("Reload finished."), "the last does");
+    CHECK_EQ(p.view.shown[PrefsPart::Releases], std::string("5"), "with the new status");
+    p.model->pressed(PrefsPart::Reload);
+    LoaderStatus stopped;
+    stopped.state = LoaderState::Stopped;
+    p.reloads[2](stopped);
+    CHECK_EQ(p.view.shown[PrefsPart::Result], std::string("Not running."), "when foobar2000 quits");
+}
+
+void testSetupSettings() {
+    g_context = "the setup sheet's settings";
+    Player p;
+    p.open();
+    p.put(config::kRulesDir, "/one");
+    p.model->settingsWrittenBySetup();
+    CHECK_EQ(p.view.fields[PrefsPart::RulesFolder], std::string(), "hidden: not yet");
+    p.model->willAppear();
+    CHECK_EQ(p.view.fields[PrefsPart::RulesFolder], std::string("/one"), "when it shows");
+    p.view.fields[PrefsPart::RulesFolder] = "/typed";
+    p.model->didDisappear();
+    p.model->willAppear();
+    CHECK_EQ(p.view.fields[PrefsPart::RulesFolder], std::string("/typed"), "once");
+    p.put(config::kRulesDir, "/two");
+    p.model->settingsWrittenBySetup();
+    CHECK_EQ(p.view.fields[PrefsPart::RulesFolder], std::string("/two"), "shown: at once");
+    p.model->save();
+    CHECK_EQ(p.got(config::kRulesDir), std::string("/two"), "and no older text overwrites them");
+}
+
+void testGone() {
+    g_context = "gone";
+    Player p;
+    p.open();
+    p.view.wells[0] = 0x11111111;
+    p.model->tintPicked(0);
+    p.model->pressed(PrefsPart::TestCli);
+    p.model->pressed(PrefsPart::Reload);
+    p.view.wells[1] = 0x22222222;
+    p.model->tintPicked(1);
+    p.happened();
+    p.view.shown.clear();
+    p.model.reset();
+    p.settled();
+    p.executor->advance(jl::Millis(1000));
+    for (const auto &done : p.tests) done(true, "late");
+    for (const auto &done : p.reloads) done(p.status);
+    for (const auto &done : p.doctors) done({});
+    CHECK(p.happened().empty() && p.view.shown.empty(), "nobody is told");
+}
+
+TEST(suite) {
+    for (const auto style : {kPosix, kWindows}) {
+        testSettings(style);
+        testRulesButton(style);
+    }
+    testNotUtf8();
+    testDisk();
+    testTints();
+    testDoctor();
+    testCliButtons();
+    testSetupSettings();
+    testGone();
+}
+
+}  // namespace

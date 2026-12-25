@@ -9,7 +9,7 @@
 //
 //  The page fills RulesCardInput from serviceStatus() (loader state,
 //  noCliReason, cliInfo, rulesError), the saved settings, setupFlowBusy()
-//  and the two lstats of refreshPathHints on the saved rules_dir (rules
+//  and what setupProbes finds in the saved rules_dir (rules
 //  found, maps), and calls rulesCardState again on every status change and
 //  every settings change.
 //
@@ -108,10 +108,9 @@ RulesCardState rulesCardState(const RulesCardInput &input);
 std::string setupRulesFolderDefault(const std::string &savedRulesDir, const std::string &noRulesPath,
                                     const std::string &home, path::Style style = path::kNative);
 
-// Accessibility labels of the card's buttons.
-inline constexpr const char *kSetUpButtonLabel = "Intake Set Up";
-inline constexpr const char *kBuildMapsButtonLabel = "Intake Build Maps";
-inline constexpr const char *kShowRulesButtonLabel = "Intake Show rules in Finder";
+// The button's title ("" for None) and what a screen reader calls it.
+const char *rulesButtonTitle(RulesCardButton button, path::Style style);
+const char *rulesButtonLabel(RulesCardButton button, path::Style style);
 inline constexpr const char *kCheckRequirementsButtonLabel = "Intake Check requirements";
 
 JL_COMPONENT_END

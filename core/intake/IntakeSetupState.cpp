@@ -155,4 +155,26 @@ RulesCardState rulesCardState(const RulesCardInput &in) {
     return card(RulesCardKind::Hidden, "");
 }
 
+const char *rulesButtonTitle(RulesCardButton button, path::Style style) {
+    switch (button) {
+        case RulesCardButton::None: return "";
+        case RulesCardButton::SetUp: return "Set Up…";
+        case RulesCardButton::BuildMaps: return "Build Maps…";
+        case RulesCardButton::ShowInFinder:
+            return style == path::Style::Windows ? "Show in Explorer" : "Show in Finder";
+    }
+    return "";
+}
+
+const char *rulesButtonLabel(RulesCardButton button, path::Style style) {
+    switch (button) {
+        case RulesCardButton::None: return "";
+        case RulesCardButton::SetUp: return "Intake Set Up";
+        case RulesCardButton::BuildMaps: return "Intake Build Maps";
+        case RulesCardButton::ShowInFinder:
+            return style == path::Style::Windows ? "Intake Show rules in Explorer" : "Intake Show rules in Finder";
+    }
+    return "";
+}
+
 JL_COMPONENT_END
