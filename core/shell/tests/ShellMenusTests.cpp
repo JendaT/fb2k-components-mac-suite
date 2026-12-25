@@ -91,3 +91,12 @@ TEST(aChosenModeIsAlwaysStored) {
     CHECK_EQ(log.all, "pane mode chosen: spectrogram_over_pages\npane mode chosen: vis\n");
     CHECK_EQ(told, 0);
 }
+
+TEST(theShellMenuIndentsThePaneModes) {
+    ShellMenuState state;
+    state.hasPane = state.sidebar.there = true;
+    for (const MenuItem& item : shellMenu(plan({"spectrum"}, true), state)) {
+        CHECK_EQ(item.indent, paneModeOf(static_cast<ShellCommand>(item.id)) ? 1 : 0);
+    }
+    for (const MenuItem& item : paneMenu(plan({"spectrum"}, true), state)) CHECK_EQ(item.indent, 0);
+}

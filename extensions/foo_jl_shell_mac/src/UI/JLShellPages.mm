@@ -27,7 +27,7 @@ static double JLShellProcessCPUSeconds(void) {
          + (double)usage.ru_stime.tv_sec + usage.ru_stime.tv_usec / 1e6;
 }
 
-NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSString*>* titles) {
+static NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSString*>* titles) {
     return jl::ns(jl::shell::pageTitles(jl::strs(elements), jl::strs(titles), [](const std::string& element) {
         return jl::str(JLShellElementDisplayName(jl::ns(element)));
     }));

@@ -1386,11 +1386,7 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
 }
 
 - (nullable NSMenu*)shellMenu {
-    NSMenu* menu = [self menuWithTitle:jl::shell::kShellMenuTitle items:jl::shell::shellMenu(_plan, [self menuState])];
-    for (NSMenuItem* item in menu.itemArray) {
-        if (jl::shell::paneModeOf(static_cast<jl::shell::ShellCommand>(item.tag))) item.indentationLevel = 1;
-    }
-    return menu;
+    return [self menuWithTitle:jl::shell::kShellMenuTitle items:jl::shell::shellMenu(_plan, [self menuState])];
 }
 
 @end
