@@ -308,7 +308,7 @@ void testEmptyPlaylistNoFill() {
     for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
         g_context = std::string("empty playlist, no fill, ") + appearanceLabel(appearance);
         HostedView host = hostedView(kVisible, settings(0, true));
-        [host.view applyDisplayLayout:flatLayout(0)];
+        [host.view applyDisplayLayout:fixtures::flatLayout(0)];
         CHECK_EQ(host.view.rowCount, 0, "no rows");
         const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
 
@@ -422,7 +422,7 @@ void testRowsAskedForFitTheRect() {
     // A 300-point rect meets at most ceil(300 / 22) + 1 rows: 15.
     const NSInteger rowsTheRectHolds = (NSInteger)std::ceil(kVisible.height / kRow) + 1;
     HostedView host = hostedView(kVisible);
-    [host.view applyDisplayLayout:flatLayout(100000)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(100000)];
 
     for (CGFloat top : {(CGFloat)0, (CGFloat)10000, (CGFloat)(100000 * 22 - 300)}) {
         g_context = "rows asked, from y " + std::to_string((long)top);
@@ -465,7 +465,7 @@ void testListAsksNoRowsText() {
             g_context = "List asks no Rows text, header style " + std::to_string(headerStyle) +
                         (grouped ? ", grouped" : ", flat");
             HostedView host = hostedView(kVisible, settings(headerStyle));
-            [host.view applyDisplayLayout:(grouped ? groupedLayout(40, 8) : flatLayout(40))];
+            [host.view applyDisplayLayout:(grouped ? groupedLayout(40, 8) : fixtures::flatLayout(40))];
             drawSlice(host.view, kSlice, NSAppearanceNameAqua);
             CHECK(host.source.valuesAsked.count > 0, "the slice's column values are asked for");
             CHECK_EQ(host.source.rowsAsked.count, (NSUInteger)0, "a 300-point slice asks for no Rows text");
@@ -542,13 +542,13 @@ void testFirstDrawSignal() {
     const Bitmap second = drawSlice(host.view, kSlice, NSAppearanceNameAqua);
     CHECK_EQ(host.delegate.firstDraws, 1, "a second draw sends nothing");
     CHECK(first.bytes == second.bytes, "and both draw the same bytes");
-    [host.view applyDisplayLayout:flatLayout(0)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(0)];
     drawSlice(host.view, kSlice, NSAppearanceNameAqua);
     CHECK_EQ(host.delegate.firstDraws, 1, "nor does a later empty one");
 
     g_context = "first draw signal, empty list";
     HostedView empty = hostedView(kVisible);
-    [empty.view applyDisplayLayout:flatLayout(0)];
+    [empty.view applyDisplayLayout:fixtures::flatLayout(0)];
     drawSlice(empty.view, kSlice, NSAppearanceNameAqua);
     CHECK_EQ(empty.delegate.firstDraws, 1, "an empty list's first draw sends it too");
 
@@ -708,7 +708,7 @@ void testHeaderStyle3AsksForItsGroups() {
     }
     {
         g_context = "header style 3, no groups";
-        DecoratedHost d = decoratedHost(3, flatLayout(400), 2200);
+        DecoratedHost d = decoratedHost(3, fixtures::flatLayout(400), 2200);
         d.host.view.decorationsEnabled = YES;
         drawSlice(d.host.view, visibleSlice(d), appearance);
         CHECK_EQ(d.source.groupRanges.count, (NSUInteger)0, "nothing asked");

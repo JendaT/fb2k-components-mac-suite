@@ -119,7 +119,7 @@ NSArray<ColumnDefinition *> *wideColumns() {
 void testReloadFloorsAtVisibleSize() {
     g_context = "reload floors at the visible size";
     HostedView host = hostedView(kVisible);
-    [host.view applyDisplayLayout:flatLayout(3)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(3)];
     // Some other size first, so the floor has somewhere to come from.
     [host.view setFrameSize:NSMakeSize(10, 10)];
     [host.view resetCounts];
@@ -129,7 +129,7 @@ void testReloadFloorsAtVisibleSize() {
     CHECK_EQ(host.view.frameSizes.count, 1, "one frame change");
 
     g_context = "reload sizes to content past the visible size";
-    [host.view applyDisplayLayout:flatLayout(100)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(100)];
     CHECK_SIZE(host.view.frame.size, kVisible.width, 100 * kRow, "100 tracks: taller than the clip, as wide as it");
     host.view.columns = wideColumns();
     [host.view reloadData];
@@ -153,7 +153,7 @@ void testApplyThatShrinksThenGrowsKeepsClipOrigin() {
     CHECK(clipOriginY(host) == 2100, "scrolled near the end");
 
     [host.view resetCounts];
-    [host.view applyDisplayLayout:flatLayout(120)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(120)];
     CHECK_EQ(host.view.frameSizes.count, 1, "one frame change");
     CHECK_SIZE(host.view.frame.size, kVisible.width, 120 * kRow, "to the final size");
     CHECK(clipOriginY(host) == 2100, "the clip is where it was");
@@ -162,13 +162,13 @@ void testApplyThatShrinksThenGrowsKeepsClipOrigin() {
     [host.view resetCounts];
     [host.view applyDisplayLayout:groupedLayout(100, 10)];
     CHECK(clipOriginY(host) == 2100, "a shorter layout that still reaches the clip's bottom keeps the clip");
-    [host.view applyDisplayLayout:flatLayout(120)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(120)];
     CHECK(clipOriginY(host) == 2100, "and so does the taller one after it");
 
     // Control: a document that ends above the clip's bottom does move the clip (AppKit keeps it inside the document),
     // so the origin kept above is the single size's doing.
     g_context = "apply that shrinks past the clip";
-    [host.view applyDisplayLayout:flatLayout(50)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(50)];
     CHECK(clipOriginY(host) <= 50 * kRow - kVisible.height, "a layout ending above the clip's bottom moves the clip up");
 }
 
@@ -183,8 +183,8 @@ void testDocumentNeverBelowVisibleSize() {
     };
     const Step steps[] = {
         {"ten groups of 10", groupedLayout(100, 10), 100 * kRow + 10 * kHeader},
-        {"3 tracks", flatLayout(3), kVisible.height},
-        {"no tracks", flatLayout(0), kVisible.height},
+        {"3 tracks", fixtures::flatLayout(3), kVisible.height},
+        {"no tracks", fixtures::flatLayout(0), kVisible.height},
         {"two groups of 8", groupedLayout(16, 8), 16 * kRow + 2 * kHeader},
         {"one group of 1", groupedLayout(1, 8), kVisible.height},
     };
@@ -199,7 +199,7 @@ void testDocumentNeverBelowVisibleSize() {
     [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 200)];
     CHECK_SIZE(host.scrollView.contentView.frame.size, kVisible.width, 200, "the clip is 200 high");
     CHECK_SIZE(host.view.frame.size, kVisible.width, 200, "one group of 1: the clip's change sizes the document at once");
-    [host.view applyDisplayLayout:flatLayout(3)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(3)];
     CHECK_SIZE(host.view.frame.size, kVisible.width, 200, "3 tracks: the document is the new visible size");
 }
 
@@ -210,7 +210,7 @@ void testDocumentNeverBelowVisibleSize() {
 void testClipHeightChangeSizesDocument() {
     g_context = "a clip change in height only, short list";
     HostedView host = hostedView(kVisible);
-    [host.view applyDisplayLayout:flatLayout(3)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(3)];
     CHECK_SIZE(host.view.frame.size, kVisible.width, kVisible.height, "a short list fills the clip");
     [host.view resetCounts];
     [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 450)];
@@ -222,7 +222,7 @@ void testClipHeightChangeSizesDocument() {
     CHECK_EQ(host.delegate.visibleWidthChanges, 0, "no width change went to the delegate");
 
     g_context = "a clip change in height only, long list";
-    [host.view applyDisplayLayout:flatLayout(100)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(100)];
     scrollTo(host, 1000);
     [host.view resetCounts];
     [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 350)];
@@ -238,7 +238,7 @@ void testClipHeightChangeSizesDocument() {
 void testSizeChangeAloneAsksForRedraw() {
     g_context = "a size change alone asks for a redraw";
     HostedView host = hostedView(kVisible);
-    [host.view applyDisplayLayout:flatLayout(3)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(3)];
     [host.view resetCounts];
     [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 450)];
     CHECK_SIZE(host.view.frame.size, kVisible.width, 450, "the clip's change sized the document");
@@ -251,7 +251,7 @@ void testSizeChangeAloneAsksForRedraw() {
     [host.view updateDocumentSize];
     CHECK_EQ(host.view.frameSizes.count, 0, "no frame change");
     CHECK_EQ(host.view.redrawRequests, 0, "no redraw");
-    [host.view applyDisplayLayout:flatLayout(100)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(100)];
     [host.view resetCounts];
     [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 350)];
     CHECK_EQ(host.view.frameSizes.count, 0, "a long list's clip change leaves the size");
@@ -270,7 +270,7 @@ void testSizeChangeAloneAsksForRedraw() {
 void testWidthSettersSizeDocument() {
     g_context = "the width setters";
     HostedView host = hostedView(kVisible);
-    [host.view applyDisplayLayout:flatLayout(100)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(100)];
     scrollTo(host, 1000);
     [host.view resetCounts];
     host.view.columns = wideColumns();
@@ -298,7 +298,7 @@ void testWidthSettersSizeDocument() {
 void testVisibleWidthDidChangeOncePerWidthChange() {
     g_context = "a new visible width";
     HostedView host = hostedView(kVisible);
-    [host.view applyDisplayLayout:flatLayout(3)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(3)];
     CHECK_EQ(host.delegate.visibleWidthChanges, 0, "nothing at the start");
 
     [host.scrollView setFrameSize:NSMakeSize(500, kVisible.height)];
@@ -326,7 +326,7 @@ void testVisibleWidthDidChangeOncePerWidthChange() {
 void testWatchFollowsTheClip() {
     g_context = "the watch leaves with the view";
     HostedView host = hostedView(kVisible);
-    [host.view applyDisplayLayout:flatLayout(3)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(3)];
     [host.view removeFromSuperview];
     [host.view resetCounts];
     [host.scrollView setFrameSize:NSMakeSize(500, 450)];
@@ -355,7 +355,7 @@ void testWatchFollowsTheClip() {
 void testScrollClampsAtTheEnds() {
     g_context = "scroll clamps at the bottom";
     HostedView host = hostedView(kVisible);
-    [host.view applyDisplayLayout:flatLayout(100)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(100)];
     const CGFloat maxY = 100 * kRow - kVisible.height;  // 1,900
     [host.view scrollViewportToY:5000];
     CHECK_DOUBLE_EQ(clipOriginY(host), maxY, "a y past the end: the end at the clip's bottom");
@@ -372,7 +372,7 @@ void testScrollClampsAtTheEnds() {
     CHECK_DOUBLE_EQ(clipOriginY(host), maxY, "the last track centred: the end at the clip's bottom");
 
     g_context = "scroll in a list shorter than the clip";
-    [host.view applyDisplayLayout:flatLayout(3)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(3)];
     CHECK_DOUBLE_EQ(clipOriginY(host), 0, "the shorter document took the clip to the top");
     [host.view scrollViewportToY:100];
     CHECK_DOUBLE_EQ(clipOriginY(host), 0, "the document is the clip's height: nowhere to go");
@@ -478,7 +478,7 @@ void testAnchorRoundTrip() {
 void testNoAnchor() {
     g_context = "no anchor: no tracks";
     HostedView host = hostedView(kVisible);
-    [host.view applyDisplayLayout:flatLayout(0)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(0)];
     Anchor none = anchorOf(host.view);
     CHECK(!none.found, "an empty list has none");
     CHECK(none.index == -7 && none.offset == 0.25, "and leaves what it was given");
@@ -508,7 +508,7 @@ void testNoAnchor() {
     CHECK_ANCHOR(host.view, 1, kHeader + kRow + 12 * kRow - track1Y, "the 50th row from the top: track 1");
 
     g_context = "no anchor: no clip height";
-    [host.view applyDisplayLayout:flatLayout(100)];
+    [host.view applyDisplayLayout:fixtures::flatLayout(100)];
     [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 0)];
     CHECK_DOUBLE_EQ(host.view.viewportHeight, 0, "the clip has no height");
     CHECK(!anchorOf(host.view).found, "none");

@@ -24,10 +24,12 @@ int main() {
     const size_t fiftyK = 50000;
     std::vector<IndexRange> everyOther;
     for (size_t i = 0; i < fiftyK; i += 2) everyOther.push_back({i, i + 1});
-    PlaylistDelta modify;
-    modify.edits = {{PlaylistEdit::Modify, fiftyK, fiftyK, everyOther}};
-    PlaylistDelta remove;
-    remove.edits = {{PlaylistEdit::Remove, fiftyK, fiftyK / 2, everyOther}};
+    const PlaylistRef list = *PlaylistRef::parse("00000000-0000-0000-0000-000000000001");
+    PlaylistChangeAccumulator accumulator;
+    accumulator.noteModified(list, everyOther, fiftyK);
+    const PlaylistDelta modify = accumulator.take();
+    accumulator.noteRemoved(list, everyOther, fiftyK, fiftyK / 2);
+    const PlaylistDelta remove = accumulator.take();
 
     const auto started = std::chrono::steady_clock::now();
     const std::optional<TrackPatch> modifyPatch = trackPatchFor({&modify}, fiftyK);

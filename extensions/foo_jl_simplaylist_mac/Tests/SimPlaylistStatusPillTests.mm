@@ -172,7 +172,7 @@ PillHost pillHost(NSScrollerStyle style = NSScrollerStyleLegacy, bool flipped = 
     host.list = hostedView(NSMakeSize(kRoot.width, kRoot.height - kHeader), settings(), [WheelRecordingView class]);
     host.list.delegate = [[ListRecorder alloc] init];
     host.list.view.delegate = host.list.delegate;
-    [host.list.view applyDisplayLayout:flatLayout(100)];
+    [host.list.view applyDisplayLayout:fixtures::flatLayout(100)];
     host.list.scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     host.list.scrollView.scrollerStyle = style;
     if (flipped) [host.list.scrollView setFrameOrigin:NSMakePoint(0, kHeader)];
