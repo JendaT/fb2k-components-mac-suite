@@ -64,63 +64,27 @@
 
 #include <foobar2000/SDK/foobar2000.h>
 
+#include "common/SourceTypes.h"
+
 #include <cstddef>
 #include <cstdint>
 
-enum jl_entity_kind : uint32_t {
-    jl_kind_track = 0, jl_kind_album, jl_kind_artist, jl_kind_playlist, jl_kind_mix,
-    jl_kind_query,                       // a container whose id is the search text: Show All
-};
-static inline constexpr uint32_t jl_kind_bit(jl_entity_kind k) { return 1u << (uint32_t)k; }
-static inline const char *jl_kind_name(jl_entity_kind k) {   // the text jl_pasteboard.h and origins use
-    switch (k) {
-        case jl_kind_track: return "track";       case jl_kind_album: return "album";
-        case jl_kind_artist: return "artist";     case jl_kind_playlist: return "playlist";
-        case jl_kind_mix: return "mix";           case jl_kind_query: return "query";
-    }
-    return "";
-}
-
-enum : uint32_t {                        // get_capabilities()
-    jl_cap_resolve      = 1u << 0,       // resolve() works. Without it only rows with a handle play, show or queue
-    jl_cap_enter_only   = 1u << 1,       // search() only on Return (SoundCloud: one yt-dlp per query)
-    jl_cap_query_syntax = 1u << 2,       // takes foobar2000 query syntax as typed (Local)
-    jl_cap_settings     = 1u << 3,       // open_settings() does something; set it if a state or status can be
-                                         // signed_out or needs_setup, whose button calls it
-};
-enum jl_source_state : uint32_t { jl_state_ready = 0, jl_state_signed_out, jl_state_offline, jl_state_needs_setup,
-                                  jl_state_loading };
-enum jl_context : uint32_t { jl_context_list = 0, jl_context_single };       // jl_router::Context
-// jl_source_* rather than jl_status_*: jl_status_api.h already has jl_status_failed, and one file may include both.
-enum jl_source_status : uint32_t { jl_source_ok = 0, jl_source_cancelled, jl_source_failed, jl_source_query_error,
-                                   jl_source_signed_out, jl_source_offline, jl_source_rate_limited, jl_source_timeout };
-enum : uint32_t { jl_entity_explicit = 1u << 0, jl_entity_unavailable = 1u << 1 };   // jl_entity_view::flags
-enum : uint32_t { jl_query_enter = 1u << 0 };                                        // jl_search_query::flags
-inline constexpr uint32_t jl_total_unknown = UINT32_MAX;
-
-struct jl_entity_view {                  // FROZEN v1; borrowed
-    jl_entity_kind kind; uint32_t flags;
-    const char *id;                      // provider id, stable across sessions
-    const char *location;                // tracks and playable mixes: fb2k path, metadata seeded; else ""
-    uint32_t subsong;
-    const char *title, *subtitle, *detail;   // subtitle: artist; detail: album, year or "12 tracks"
-    double duration;                     // seconds, 0 unknown
-    const char *isrc, *badge, *badge_note, *artwork;  // badge "MAX", "HI-RES", "320"; badge_note: the badge's tooltip,
-                                                      // "" = none; artwork: https URL or provider key
-    metadb_handle *handle;               // local tracks; null otherwise
-};
-struct jl_entity_ref { jl_entity_kind kind; const char *id; const char *location; uint32_t subsong; };  // FROZEN v1
-struct jl_search_query {                 // FROZEN v1
-    const char *text;                    // trimmed, non-empty
-    uint32_t kinds;                      // subset of get_kinds()
-    uint32_t limit;                      // rows wanted per kind across this task's pages; 0 = totals only
-    uint32_t flags;                      // jl_query_enter when the user pressed Return
-};
-
-// The frozen layout, on both of foobar2000's Mac architectures (LP64).
-static_assert(sizeof(jl_entity_view) == 104 && offsetof(jl_entity_view, badge_note) == 80 &&
-              offsetof(jl_entity_view, handle) == 96);
-static_assert(sizeof(jl_entity_ref) == 32 && sizeof(jl_search_query) == 24);
+// The value types: kinds, capabilities, states, statuses, and the frozen structs jl_entity_view, jl_entity_ref and
+// jl_search_query, with their layout checks. They are in core/common/SourceTypes.h, for code without the SDK.
+using jl::jl_entity_kind;
+using jl::jl_kind_track, jl::jl_kind_album, jl::jl_kind_artist, jl::jl_kind_playlist, jl::jl_kind_mix, jl::jl_kind_query;
+using jl::jl_kind_bit, jl::jl_kind_name;
+using jl::jl_cap_resolve, jl::jl_cap_enter_only, jl::jl_cap_query_syntax, jl::jl_cap_settings;
+using jl::jl_source_state;
+using jl::jl_state_ready, jl::jl_state_signed_out, jl::jl_state_offline, jl::jl_state_needs_setup, jl::jl_state_loading;
+using jl::jl_context;
+using jl::jl_context_list, jl::jl_context_single;
+using jl::jl_source_status;
+using jl::jl_source_ok, jl::jl_source_cancelled, jl::jl_source_failed, jl::jl_source_query_error,
+    jl::jl_source_signed_out, jl::jl_source_offline, jl::jl_source_rate_limited, jl::jl_source_timeout;
+using jl::jl_entity_explicit, jl::jl_entity_unavailable, jl::jl_query_enter;
+using jl::jl_total_unknown;
+using jl::jl_entity_view, jl::jl_entity_ref, jl::jl_search_query;
 
 class NOVTABLE jl_source_task : public service_base {          // provider-implemented
 public:

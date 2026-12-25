@@ -10,12 +10,9 @@
 
 #include "jl_source_api.h"
 
-// Append-only. A provider answers false for a value it doesn't know.
-enum jl_relation : uint32_t {
-    jl_relation_radio = 0,   // tracks like this one, the track itself first when the source gives it
-    jl_relation_album,       // the album the track is on
-    jl_relation_artist       // the track's main artist
-};
+// In core/common/SourceTypes.h.
+using jl::jl_relation;
+using jl::jl_relation_radio, jl::jl_relation_album, jl::jl_relation_artist;
 
 class NOVTABLE jl_source_provider_v2 : public jl_source_provider {
 public:
