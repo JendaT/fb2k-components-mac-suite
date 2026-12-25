@@ -1,0 +1,311 @@
+== a design from the start
+  design: compile moon
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+appeared, nothing plays: Classic, wanted 1, asked every 0 s
+appeared, nothing plays: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: made
+  design: features none
+  design: draws moon 12.5 0.1 0.0625, high
+  design: is shown
+  design: colours e6edf2 on 0f1113
+  design: at 0 0 100 40
+  design: mouse 40 50
+  design: grid 0 from 0
+  design: duration 60
+  design: position 0.000
+  service: waveform of One.flac
+new track: design, waiting, wanted 1, asked every 0.1 s
+new track: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 6, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: features of One.flac
+its waveform, without features: design, waiting, wanted 1, asked every 0.1 s
+its waveform, without features: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+fine detail: design, waiting, wanted 1, asked every 0.1 s
+fine detail: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail yes, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+another track's features: design, waiting, wanted 1, asked every 0.1 s
+another track's features: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail yes, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: features 128 BPM
+its features: design, wanted 1, asked every 0.1 s
+its features: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+fine detail once more: design, wanted 1, asked every 0.1 s
+fine detail once more: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+a failure afterwards: design, wanted 1, asked every 0.1 s
+a failure afterwards: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: position 10.000
+a check: 60.00 s at 0.16667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: position 10.050
+the next: 60.00 s at 0.16750, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: position 11.000
+covered: 60.00 s at 0.16750, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+still covered: design, wanted 1, asked every 0.1 s
+still covered: 60.00 s at 0.16750, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+uncovered: design, wanted 1, asked every 0.1 s
+uncovered: 60.00 s at 0.18333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+a click: design, wanted 1, asked every 0.1 s
+a click: 60.00 s at 0.18333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: mouse none
+  design: seek 11.500 to 36.000
+a drag and foobar2000's word on it: design, wanted 1, asked every 0.1 s
+a drag and foobar2000's word on it: 60.00 s at 0.60000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: seek 36.000 to 5.000
+a seek by others: design, wanted 1, asked every 0.1 s
+a seek by others: 60.00 s at 0.08333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: mouse 60 70
+  design: mouse none
+the mouse left: design, wanted 1, asked every 0.1 s
+the mouse left: 60.00 s at 0.08333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: position 7.000 still
+paused: design, wanted 1, asked every 0 s
+paused: 60.00 s at 0.11667, tag 128.00, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: seek 7.000 to 8.000
+a seek while paused: design, wanted 1, asked every 0 s
+a seek while paused: 60.00 s at 0.13333, tag 128.00, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: position 7.000
+goes on: design, wanted 1, asked every 0.1 s
+goes on: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: params 33.25 1 0.0625
+params: design, wanted 1, asked every 0.1 s
+params: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: draws moon 33.25 1 0.0625, normal
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+normal quality: design, wanted 1, asked every 0.1 s
+normal quality: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: colours 102030 on 0f1113
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+another colour: design, wanted 1, asked every 0.1 s
+another colour: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+without the ruler: design, wanted 1, asked every 0.1 s
+without the ruler: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: at 0 0 400 80
+  design: at 0 0 100 40
+another size: design, wanted 1, asked every 0.1 s
+another size: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+with the time chip: design, wanted 1, asked every 0.0166667 s
+with the time chip: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP in the chain
+  output buffer: mixer on, 100 ms
+  grids: asked for One.flac, urgent
+with the mixer: design, wanted 1, asked every 0.0166667 s
+  console: [WaveSeek] Beat grid: asked BPM Analyzer for this track
+with the mixer: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: grid 128 from 0
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+a beat grid: design, wanted 1, asked every 0.1 s
+a beat grid: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: grid 64 from 0
+another one: design, wanted 1, asked every 0.1 s
+another one: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+with markers: design, wanted 1, asked every 0.1 s
+  console: [WaveSeek] Beat grid: 64.00 BPM, 3 bars, 1 grid(s)
+with markers: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 64.00, checks on, watchdog off, redraws 2, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: draws dawn, normal
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+another design: design, wanted 1, asked every 0.1 s
+another design: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 64.00, checks on, watchdog off, redraws 1, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: params
+  design: draws ripple 1, normal, audio
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+one that listens: design, wanted 1, asked every 0.1 s
+one that listens: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 64.00, checks on, watchdog off, redraws 1, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+audio 1
+  design: has ended
+  service: detail of One.flac
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  service: detail of One.flac
+Classic: Classic, wanted 0, asked every 0.0166667 s
+Classic: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 64.00, checks on, watchdog off, redraws 3, look foobar2000's, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+audio 0
+features for nobody: Classic, wanted 0, asked every 0.0166667 s
+features for nobody: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 64.00, checks on, watchdog off, redraws 0, look foobar2000's, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: compile moon
+  service: features of One.flac
+  design: made
+  design: features none
+  design: draws moon 33.25 1 0.0625, normal
+  design: is shown
+  design: colours 102030 on 0f1113
+  design: at 0 0 100 40
+  design: grid 64 from 0
+  design: duration 60
+  design: position 7.000
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+the design again: design, waiting, wanted 1, asked every 0.1 s
+the design again: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 64.00, checks on, watchdog off, redraws 4, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: features 130 BPM
+its features: design, wanted 1, asked every 0.1 s
+its features: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 64.00, checks on, watchdog off, redraws 1, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+hidden: design, wanted 1, asked every 0 s
+hidden: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 64.00, checks off, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: position 20.000
+shown again: design, wanted 1, asked every 0.1 s
+shown again: 60.00 s at 0.33333, tag 128.00, playing, waveform 60.0, detail no, grid 64.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: all cancelled
+  design: features none
+the next track is being opened: design, waiting, wanted 1, asked every 0 s
+the next track is being opened: 0.00 s at 0.00000, tag 128.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 3, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: grid 0 from 0
+  design: duration 90.5
+  design: position 0.000
+  service: waveform of Two.flac
+the next track: design, waiting, wanted 1, asked every 0.1 s
+the next track: 90.50 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 2, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: features of Two.flac
+  grids: asked for Two.flac, urgent
+  design: is hidden
+  service: detail of Two.flac
+it has no features: Classic, wanted 1, asked every 0.0166667 s
+  console: [WaveSeek] Beat grid: asked BPM Analyzer for this track
+  console: [WaveSeek] No analysis for the design for this track, drawing Classic
+it has no features: 90.50 s at 0.00000, tag 0.00, playing, waveform 90.5, detail no, grid 0.00, checks on, watchdog on, redraws 4, look foobar2000's, glass above2, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: all cancelled
+  design: is shown
+  design: grid 64 from 0
+  design: duration 60
+  service: waveform of One.flac
+  design: is hidden
+incomplete ones: Classic, wanted 1, asked every 0.0166667 s
+  console: [WaveSeek] No analysis for the design for this track, drawing Classic
+incomplete ones: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 10, look foobar2000's, glass above2, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: is shown
+  service: waveform of One.flac
+  design: is hidden
+a track that can't be read: Classic, wanted 1, asked every 0.0166667 s
+a track that can't be read: 60.00 s at 0.00000, tag 128.00, playing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 9, look foobar2000's, glass above2, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: has ended
+ten seconds later: Classic, wanted 1, asked every 0.0166667 s
+ten seconds later: 60.00 s at 0.00000, tag 128.00, playing, waveform 0.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: made
+  design: features none
+  design: draws moon 33.25 1 0.0625, normal
+  design: is shown
+  design: colours 102030 on 0f1113
+  design: at 0 0 100 40
+  design: grid 64 from 0
+  design: duration 60
+  design: position 0.000
+  service: waveform of One.flac
+  design: features 128 BPM
+only its features came: design, wanted 1, asked every 0.1 s
+only its features came: 60.00 s at 0.00000, tag 128.00, playing, waveform 0.0, detail no, grid 0.00, checks on, watchdog off, redraws 7, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: all cancelled
+  design: features none
+  design: is hidden
+no next track after a second: Classic, wanted 1, asked every 0 s
+no next track after a second: 0.00 s at 0.00000, tag 128.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog on, redraws 6, look foobar2000's, glass above2, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: is shown
+  service: waveform of One.flac
+but later: design, waiting, wanted 1, asked every 0.1 s
+but later: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 5, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: all cancelled
+  design: is hidden
+stop: Classic, wanted 1, asked every 0 s
+stop: 0.00 s at 0.00000, tag 128.00, analyzing, waveform 0.0, detail no, grid 0.00, checks off, watchdog on, redraws 5, look foobar2000's, glass above2, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: has ended
+ten seconds later: Classic, wanted 1, asked every 0 s
+ten seconds later: 0.00 s at 0.00000, tag 128.00, analyzing, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+== a design that can't be drawn
+  design: compile dawn
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: made
+  design: features none
+  design: draws dawn, high
+  design: is shown
+  design: colours e6edf2 on 0f1113
+  design: at 0 0 500 90
+  design: grid 0 from 0
+  design: duration 60
+  design: position 0.000
+  service: waveform of One.flac
+  design: at 0 0 100 40
+  service: waveform of One.flac
+  service: features of One.flac
+  design: features 128 BPM
+drawn: design, wanted 1, asked every 0.1 s
+drawn: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 8, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+the view is below: 1
+  design: has ended
+it fails: Classic, wanted 1, asked every 0.0166667 s
+  console: [WaveSeek] Dawn can't be drawn, drawing Classic: no luck
+it fails: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+settings: Classic, wanted 1, asked every 0.0166667 s
+settings: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  design: compile dawn
+  service: features of One.flac
+  design: made
+  design: features none
+  design: draws dawn, high
+  design: is shown
+  design: colours e6edf2 on 0f1113
+  design: at 0 0 100 40
+  design: grid 0 from 0
+  design: duration 60
+  design: position 0.000
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+chosen anew: design, waiting, wanted 1, asked every 0.1 s
+chosen anew: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 7, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: draws moon 12.5 0.1 0.0625, high
+  service: features of One.flac
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+an unknown number: design, waiting, wanted 1, asked every 0.1 s
+an unknown number: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: has ended
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+without a GPU: Classic, wanted 0, asked every 0.0166667 s
+  console: [WaveSeek] Dawn can't be drawn on this Mac, drawing Classic: too old
+without a GPU: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 5, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+settings: Classic, wanted 0, asked every 0.0166667 s
+settings: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  design: compile ripple
+  service: features of One.flac
+  design: made
+  design: features none
+  design: draws ripple 1, high, audio
+  design: is shown
+  design: colours e6edf2 on 0f1113
+  design: at 0 0 100 40
+  design: grid 0 from 0
+  design: duration 60
+  design: position 0.000
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+one that listens: design, waiting, wanted 1, asked every 0.1 s
+one that listens: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 7, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  design: has ended
+  design: audio shut down
+foobar2000 quits: design, waiting, wanted 1, asked every 0.1 s
+foobar2000 quits: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: all cancelled
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  design: audio released
+  design: is hidden
+stop: Classic, wanted 1, asked every 0 s
+stop: 0.00 s at 0.00000, tag 128.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 7, look foobar2000's, glass above1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+audio 0, listeners: 0

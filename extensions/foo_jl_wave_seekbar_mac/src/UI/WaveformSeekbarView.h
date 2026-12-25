@@ -29,6 +29,12 @@ JL_COMPONENT_END
 - (void)waveformSeekbarView:(WaveformSeekbarView *)view requestsSeekToTime:(double)time;
 // The playback position in seconds, read now (beat jumps and loops start from it)
 - (double)waveformSeekbarViewPlaybackTime:(WaveformSeekbarView *)view;
+// For a GPU design below the view: a click or drag goes to `time`, whatever
+// takes it there; the mouse in the view's coordinates, or that it left; other
+// colours
+- (void)waveformSeekbarView:(WaveformSeekbarView *)view willSeekToTime:(double)time;
+- (void)waveformSeekbarView:(WaveformSeekbarView *)view mouseAt:(NSPoint)point inside:(BOOL)inside;
+- (void)waveformSeekbarViewColorsChanged:(WaveformSeekbarView *)view;
 @end
 
 @interface WaveformSeekbarView : NSView

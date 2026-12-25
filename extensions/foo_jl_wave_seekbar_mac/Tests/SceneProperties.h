@@ -22,6 +22,7 @@
 - (double)displayedTimeFor:(double)seconds;
 - (BOOL)ownSeekPendingFor:(double)time;
 - (void)positionChecksStopped;
+@property (nonatomic, readonly) BOOL designActive, designWaiting;
 @end
 @implementation WaveformSeekbarView (SceneProperties)
 - (const jl::wave_seekbar::WaveformData *)waveformData { return self.scene.waveform(); }
@@ -45,4 +46,6 @@
 - (double)displayedTimeFor:(double)seconds { return self.scene.mixer().displayedTimeFor(seconds); }
 - (BOOL)ownSeekPendingFor:(double)time { return self.scene.mixer().ownSeekPending(time); }
 - (void)positionChecksStopped { self.scene.mixer().checksStopped(); }
+- (BOOL)designActive { return self.scene.designActive(); }
+- (BOOL)designWaiting { return self.scene.designWaiting(); }
 @end

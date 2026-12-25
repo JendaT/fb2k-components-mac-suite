@@ -19,6 +19,12 @@ inline SettingsChanged& settingsChanged() {
     return told;
 }
 
+// The same for a GPU design's own params: nothing else depends on them
+inline SettingsChanged& designParamsChanged() {
+    static SettingsChanged told;
+    return told;
+}
+
 // What only the platform does when foobar2000 starts, after the cache is open. The platform defines it.
 void afterStart();
 

@@ -505,6 +505,23 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 ## Waveform Seekbar
 
+### [2.3.0] - 2026-12-25
+
+#### Added
+- **Cosmos**: A seventh category with four designs built from 3D fractals: Basilica, Hollow Moon, Shipyard and Daybreak.
+
+### [2.2.0] - 2026-12-25
+
+#### Added
+- **Render categories**: Classic (the default) or Light, Signal, Matter, Structure, Arcade and Craft, with 20 animated GPU designs that draw waveform and cursor as one.
+- **Design settings**: Own sliders per design; overlays and seeking work on all, zoom, glass and the level scale only in Classic.
+- **Quality**: High (the default) or Normal, which draws half the frames at a slightly lower resolution to save energy.
+- **Suite popover**: A button beside "?" in the settings lists the suite's other components and installs or updates them.
+
+#### Fixed
+- **Full cache**: Making room in a cache at its size limit no longer freezes the window.
+- **Quitting**: Analysis still running at quit can no longer crash foobar2000.
+
 ### [2.1.1] - 2026-12-04
 
 #### Added

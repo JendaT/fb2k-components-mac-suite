@@ -6,13 +6,14 @@
 //  Tests/fixtures/reference/preferences.txt: each control in two and in three
 //  columns with its place, texts and choices, what it shows for several
 //  stored settings, and what a change of it stores, shows elsewhere and tells
-//  the seekbars; the cache's texts and buttons; BPM Analyzer missing. The size
-//  of text is a fixed rule, so that no font of the system decides it.
+//  the seekbars; the cache's texts and buttons; BPM Analyzer missing. The same
+//  with a GPU design in preferences-designs.txt. The size of text is a fixed
+//  rule, so that no font of the system decides it.
 //
 //  WAVESEEK_RECORD=1 build/tests/WaveformPreferencesTests records anew.
 //
 // TEST_SDK: yes
-// TEST_DEPS: ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacPrompts.mm
+// TEST_DEPS: src/UI/DesignSettings.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacPrompts.mm
 // TEST_LIBS: -framework Cocoa
 //
 
@@ -20,6 +21,7 @@
 #include "FakeServices.h"
 #include "ReferenceLines.h"
 #include "wave_seekbar/fb2k/MissingFiles.cpp"
+#include "FakeDesigns.h"
 #include "../src/Core/SdkNames.h"
 #include "../src/Core/WaveformConfig.h"
 #include "../src/UI/WaveformPreferences.mm"
@@ -35,6 +37,7 @@ namespace {
 
 std::string g_log;
 int g_told = 0;                     // seekbars, of a change
+int g_toldParams = 0;               // only the design
 
 __attribute__((format(printf, 1, 2))) std::string text(const char *format, ...) {
     char line[900];
@@ -50,7 +53,9 @@ std::string plain(NSString *s) { return s ? s.UTF8String : ""; }
 // How the page tells the seekbars
 void listenForSettings() {
     static jl::SettingsChanged::Token token = jl::wave_seekbar::settingsChanged().add([](const jl::SettingsChange &) { ++g_told; });
+    static jl::SettingsChanged::Token params = jl::wave_seekbar::designParamsChanged().add([](const jl::SettingsChange &) { ++g_toldParams; });
     (void)token;
+    (void)params;
 }
 
 }  // namespace
@@ -116,6 +121,8 @@ WaveformStore::MissingFilesResult g_missing{};
 std::atomic<int> g_removals{ 0 };
 std::atomic<bool> g_removalOnMain{ false };
 }  // namespace
+jl::wave_seekbar::WaveformScanner::WaveformScanner() = default;
+jl::wave_seekbar::WaveformScanner::~WaveformScanner() {}
 WaveformService::WaveformService() : m_scanner(unused<jl::wave_seekbar::WaveformScanner>()), m_cache(unused<WaveformStore>()) {}
 WaveformService::~WaveformService() {}
 WaveformService &jl::wave_seekbar::getWaveformService() {
@@ -227,7 +234,7 @@ WaveformPreferences *pageWith(std::vector<std::pair<const char *, int64_t>> sett
 void change(NSViewController *c, NSControl *control, const std::string &what) {
     const auto before = stored();
     const std::vector<std::string> old = shownAll(c);
-    const int told = g_told;
+    const int told = g_told, params = g_toldParams;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
     [control.target performSelector:control.action withObject:control];
@@ -240,6 +247,7 @@ void change(NSViewController *c, NSControl *control, const std::string &what) {
     line += " shown";
     const std::vector<std::string> now = shownAll(c);
     for (size_t i = 0; i < now.size(); ++i) if (now[i] != old[i]) line += text(" #%zu ", i) + now[i];
+    if (g_toldParams != params) line += text(" told the design %d", g_toldParams - params);
     note(line + text(" told %d", g_told - told));
 }
 
@@ -419,6 +427,68 @@ void pages() {
     }
 }
 
+// A choice that gives the page other rows, once it is built again
+void choose(NSViewController *c, NSString *title) {
+    for (NSPopUpButton *p : all<NSPopUpButton>(c)) {
+        if (![p itemWithTitle:title]) continue;
+        [p selectItemWithTitle:title];
+        change(c, p, "choose " + plain(title));
+        break;
+    }
+    __block bool done = false;
+    dispatch_async(dispatch_get_main_queue(), ^{ done = true; });
+    while (!done) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
+}
+
+void designPages() {
+    WaveformPreferences *c = pageWith({ { "render_category", 7 }, { "render_param.moon.tilt", -45500000 }, { "render_param.moon.glow", 9000000 }, { "render_quality", 1 } });
+    note("== two columns");
+    notePage(c);
+    CHECK(stored().size() == 4, "looking stores nothing");
+    c.view.frame = NSMakeRect(0, 0, 978, 600);
+    [c viewDidLayout];
+    note("== three columns");
+    notePage(c);
+    note("== changes");
+    int n = 0;
+    for (NSSlider *s : all<NSSlider>(c)) {
+        const double span = s.maxValue - s.minValue;
+        for (const double part : { 0.0, 0.123456, 0.5, 0.98765, 1.0 }) {
+            s.doubleValue = s.minValue + part * span;
+            change(c, s, text("slider %d at %g", n, part));
+        }
+        ++n;
+    }
+    for (NSButton *b : all<NSButton>(c)) if ([b.title isEqualToString:@"Reset to Defaults"]) change(c, b, "reset");
+    for (NSPopUpButton *p : all<NSPopUpButton>(c)) {
+        if (![p itemWithTitle:@"High"]) continue;
+        for (NSString *quality in @[ @"High", @"Normal" ]) {
+            [p selectItemWithTitle:quality];
+            change(c, p, plain(quality));
+        }
+    }
+    for (NSString *title in @[ @"Dawn", @"Light", @"Signal", @"Classic", @"Cosmos" ]) {
+        choose(c, title);
+        note("then");
+        notePage(c);
+    }
+    note("== stored settings");
+    noteShown("a design of another category", pageWith({ { "render_category", 7 }, { "render_design_Cosmos", 3 } }));
+    noteShown("the second", pageWith({ { "render_category", 7 }, { "render_design_Cosmos", 24 }, { "render_quality", 5 } }));
+    noteShown("no such category", pageWith({ { "render_category", 8 } }));
+    noteShown("nor this", pageWith({ { "render_category", -1 } }));
+    // Built again when nobody shows it any more
+    @autoreleasepool {
+        WaveformPreferences *last = pageWith({});
+        for (NSPopUpButton *p : all<NSPopUpButton>(last)) {
+            if (![p itemWithTitle:@"Cosmos"]) continue;
+            [p selectItemWithTitle:@"Cosmos"];
+            change(last, p, "choose and go");
+        }
+    }
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);
+}
+
 void swap(Class type, SEL a, SEL b) {
     method_exchangeImplementations(class_getInstanceMethod(type, a), class_getInstanceMethod(type, b));
 }
@@ -453,6 +523,12 @@ int main() {
         }
         for (NSButton *b : all<NSButton>(c)) if ([b.title isEqualToString:@"Phrase markers"]) change(c, b, "the markers' switch");
         referencelines::compare("preferences.txt", g_log);
+
+        g_log.clear();
+        g_gate = NO;
+        fakehost::services.emplace_back(jl_beatgrid::class_guid, &g_grids);
+        designPages();
+        referencelines::compare("preferences-designs.txt", g_log);
 
         TEST_CASE("registration");
         service_impl_single_t<waveform_preferences_page> page;

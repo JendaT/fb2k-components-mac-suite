@@ -125,6 +125,15 @@ void WaveformPicture::draw(Canvas &canvas, const Frame &f, const WaveformLook &l
     canvas.pop();
 }
 
+void WaveformPicture::gather(const WaveformData &data, std::size_t pixelWidth, double points) {
+    if (pixelWidth == 0 || (_width == pixelWidth && _columns.count == pixelWidth)) return;
+    drop();
+    _range = {};
+    _columns = analysis::aggregateColumns(data, pixelWidth, 0.0, 1.0, nullptr);
+    _width = pixelWidth;
+    _placement = { 0.0, points, 0, false };
+}
+
 // During a live resize: the picture stretched into the new rect instead of
 // masks rebuilt at every step (coloured again at the masks' size if it was
 // freed). Not when the masks can't stand in (none yet, another style family or

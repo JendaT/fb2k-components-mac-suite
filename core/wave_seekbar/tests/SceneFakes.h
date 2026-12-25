@@ -10,6 +10,7 @@
 
 #include "PictureFakes.h"
 #include "wave_seekbar/SeekbarScene.h"
+#include "wave_seekbar/SeekbarSession.h"
 
 namespace scenefakes {
 
@@ -43,6 +44,8 @@ struct FakeHost final : SceneHost {
     int redraws = 0, stored = 0;
     std::vector<double> seeks;
     std::vector<bool> grabs;
+    std::vector<Rect> parts;
+    SeekbarSession *session = nullptr;          // hears of what matters to a design
     std::vector<MenuItem> menu;
     Point corner;
     std::function<void()> reload = [] {};       // every seekbar reads them again
@@ -59,6 +62,7 @@ struct FakeHost final : SceneHost {
     bool dark() override { return night; }
     double now() override { return time; }
     void redraw() override { ++redraws; }
+    void redrawPart(const Rect &r) override { parts.push_back(r); }
     double playbackTime() override { return NAN; }
     void seek(double seconds) override { seeks.push_back(seconds); }
     void settingsChanged() override { ++stored; reload(); }
@@ -69,6 +73,9 @@ struct FakeHost final : SceneHost {
     }
     void setGrabbing(bool on) override { grabs.push_back(on); }
     bool altHeld() override { return alt; }
+    void willSeek(double seconds) override { if (session) session->willSeek(seconds); }
+    void mouseAt(std::optional<Point> at) override { if (session) session->mouseAt(at); }
+    void coloursChanged() override { if (session) session->coloursChanged(); }
 };
 
 }  // namespace scenefakes

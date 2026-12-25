@@ -121,6 +121,19 @@ void testNothingToDraw() {
     CHECK(!s.picture.built() && s.picture.columns().count == 0, "dropped");
 }
 
+void testOnlyColumns() {
+    TEST_CASE("only the columns");
+    Stage s;
+    s.picture.gather(s.data, 0, 0);
+    CHECK(s.picture.columns().count == 0, "no width");
+    s.picture.gather(s.data, 400, 200);
+    CHECK(s.picture.columns().count == 400 && !s.picture.built() && s.painter.masksMade == 0, "nothing is painted");
+    CHECK(s.picture.columnAt(0, 2.0) == 0 && s.picture.columnAt(100, 2.0) == 200, "one per pixel");
+    CHECK(s.draw().first == 2 && s.picture.built(), "masks once the waveform is drawn again");
+    s.picture.gather(s.data, 300, 150);
+    CHECK(s.picture.columns().count == 300 && !s.picture.built(), "and none after it");
+}
+
 void testMasks() {
     TEST_CASE("masks");
     Stage s;
@@ -183,6 +196,7 @@ int main() {
     testWiderWhileFollowing();
     testLiveResize();
     testNothingToDraw();
+    testOnlyColumns();
     testMasks();
     testColours();
     return testsupport::summarize("RenderPlanTests");

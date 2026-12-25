@@ -5,13 +5,16 @@
 //  A track from the request to the listeners: the cache in front, the decode
 //  behind a fake input, several requests at once, cancelling, the errors and
 //  the fine detail. The order of all that happens is compared line by line
-//  with Tests/fixtures/reference/service.txt as it was recorded.
+//  with Tests/fixtures/reference/service.txt as it was recorded, and what the
+//  GPU designs need to know about a track with features.txt.
 //
 //  WAVESEEK_RECORD=1 build/tests/WaveformServiceReferenceTests records anew.
 //
 // TEST_SDK: yes
 // TEST_DEPS: ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm
-// TEST_DEPS: ../../core/wave_seekbar/fb2k/WaveformService.cpp ../../core/wave_seekbar/fb2k/WaveformScanner.cpp
+// TEST_DEPS: ../../core/wave_seekbar/fb2k/WaveformService.cpp ../../core/wave_seekbar/fb2k/WaveformScanner.cpp ../../core/wave_seekbar/fb2k/FeatureAnalysis.cpp
+// TEST_DEPS: src/Integration/FeatureAnalysisMac.cpp src/Core/TrackFeatureAnalyzer.cpp src/Core/TrackFeatureCodec.cpp
+// TEST_LIBS: -framework Accelerate -lz
 //
 
 #include "FakeHost.h"
@@ -19,8 +22,10 @@
 #include "ReferenceLines.h"
 #include "TestSupport.h"
 #include "../src/Core/SdkNames.h"
+#include "../src/Core/TrackFeatures.h"
 
 #import <Foundation/Foundation.h>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
@@ -35,8 +40,10 @@ std::mutex g_logMutex;
 std::string g_log;
 size_t g_consoleRead = 0;
 
-// "in 0.12 s" is the computer's
+// "in 0.12 s" is the computer's, and so is "sections, 0.12 s"
 std::string withoutTime(std::string text) {
+    const size_t sections = text.find(" sections, "), end = sections == std::string::npos ? sections : text.find(" s (", sections);
+    if (end != std::string::npos) text.replace(sections + 11, end - sections - 9, "in time");
     const size_t in = text.find(" in "), after = in == std::string::npos ? in : text.find(" s (", in);
     if (after != std::string::npos) text.replace(in, after - in + 2, " in time");
     return text;
@@ -91,11 +98,23 @@ std::string describe(const WaveformData &w) {
     return text;
 }
 
+using Features = std::shared_ptr<const waveseek::gpu::TrackFeatures>;
+std::string describe(const Features &f) {
+    if (!f) return "none";
+    char text[160];
+    snprintf(text, sizeof text, "%s, %.2f s, %.2f BPM from %.3f, %zu at %g a second, %zu sections", f->isValid() ? "whole" : "incomplete", f->duration,
+             f->bpm, f->beatOffset, f->fineCount, f->fineRate, f->segmentCount);
+    return text + std::string(", sums") + sums(std::array{ f->track, f->spec, f->chroma, f->ssm, f->fineFeat, f->segments });
+}
+
 // MARK: - The cache
 
 std::mutex g_cacheMutex;
 std::map<std::string, WaveformData> g_waveforms;
 std::map<std::string, WaveformDetail> g_details;
+std::map<std::string, Features> g_features;
+std::atomic<bool> g_cacheBusy{ false };         // refuses whoever doesn't wait
+std::atomic<int> g_featuresStored{ 0 };
 std::atomic<bool> g_cacheOpens{ true };
 std::atomic<int> g_limits{ 0 };
 int g_missesLeft = 0;      // looks at the cache that find nothing, whatever is there
@@ -119,10 +138,27 @@ std::optional<WaveformData> cachedWaveform(const metadb_handle_ptr &track) {
     if (found == g_waveforms.end()) return std::nullopt;
     return found->second;
 }
-bool cacheWaveform(const metadb_handle_ptr &track, const WaveformData &w) {
+bool cacheWaveform(const metadb_handle_ptr &track, const WaveformData &w, bool wait) {
     std::lock_guard<std::mutex> lock(g_cacheMutex);
+    if (g_cacheBusy && !wait) {
+        line("  cache: busy");
+        return false;
+    }
     g_waveforms[nameOf(track)] = w;
-    line("  cache: waveform of " + nameOf(track));
+    lineBackground("  cache: waveform of " + nameOf(track));
+    return true;
+}
+Features cachedFeatures(const metadb_handle_ptr &track) {
+    std::lock_guard<std::mutex> lock(g_cacheMutex);
+    const auto found = g_features.find(nameOf(track));
+    lineBackground("  cache: asked for features of " + nameOf(track) + (found == g_features.end() ? ", none" : ", there"));
+    return found == g_features.end() ? nullptr : std::make_shared<const waveseek::gpu::TrackFeatures>(*found->second);
+}
+bool cacheFeatures(const metadb_handle_ptr &track, const waveseek::gpu::TrackFeatures &f) {
+    std::lock_guard<std::mutex> lock(g_cacheMutex);
+    g_features[nameOf(track)] = std::make_shared<const waveseek::gpu::TrackFeatures>(f);
+    lineBackground("  cache: features of " + nameOf(track));
+    g_featuresStored++;
     return true;
 }
 std::optional<WaveformDetail> cachedDetail(const metadb_handle_ptr &track) {
@@ -138,21 +174,29 @@ bool cacheDetail(const metadb_handle_ptr &track, const WaveformDetail &d) {
     lineBackground("  cache: detail of " + nameOf(track));
     return true;
 }
-size_t cachePrune(int days) { line("  cache: older than " + std::to_string(days) + " days go"); return 0; }
-size_t cacheLimit(size_t mb) { lineBackground("  cache: at most " + std::to_string(mb) + " MB"); g_limits++; return 0; }
+size_t cachePrune(int days) { lineBackground("  cache: older than " + std::to_string(days) + " days go"); return 0; }
+size_t cacheLimit(size_t mb, const metadb_handle_ptr &keep) {
+    lineBackground("  cache: at most " + std::to_string(mb) + " MB" + (keep.is_valid() ? ", but " + nameOf(keep) + " stays" : ""));
+    g_limits++;
+    return 0;
+}
+void cacheUpgrade() { lineBackground("  cache: indexes"); }
 
 class FakeStore : public WaveformStore {
 public:
     bool initialize() override { return cacheOpen(); }
     void close() override { cacheClose(); }
     std::optional<WaveformData> getWaveform(const metadb_handle_ptr &track) const override { return cachedWaveform(track); }
-    bool storeWaveform(const metadb_handle_ptr &track, const WaveformData &w) override { return cacheWaveform(track, w); }
+    bool storeWaveform(const metadb_handle_ptr &track, const WaveformData &w, bool wait) override { return cacheWaveform(track, w, wait); }
     std::optional<WaveformDetail> getDetail(const metadb_handle_ptr &track) const override { return cachedDetail(track); }
     bool storeDetail(const metadb_handle_ptr &track, const WaveformDetail &d) override { return cacheDetail(track, d); }
+    Features getFeatures(const metadb_handle_ptr &track) const override { return cachedFeatures(track); }
+    bool storeFeatures(const metadb_handle_ptr &track, const waveseek::gpu::TrackFeatures &f) override { return cacheFeatures(track, f); }
+    void upgradeIndexes() override { cacheUpgrade(); }
     bool clearCache() override { line("  cache: cleared"); return true; }
     MissingFilesResult removeMissingFiles() override { return { 3, 4000 }; }
     size_t pruneOldEntries(int days) override { return cachePrune(days); }
-    size_t enforceSizeLimit(size_t mb) override { return cacheLimit(mb); }
+    size_t enforceSizeLimit(size_t mb, const metadb_handle_ptr &keep) override { return cacheLimit(mb, keep); }
     CacheStats getStats() const override { return { 5, 6000, 2, 7.5 }; }
 };
 
@@ -357,7 +401,7 @@ void listen(const char *who) {
 
 // Asks, and waits for the answer that every listener gets, and for what the background does then
 void ask(const char *what, const metadb_handle_ptr &t, WaveformReadyCallback callback = nullptr,
-         bool (*done)() = nullptr) {
+         std::function<bool()> done = nullptr) {
     line(std::string("ask for ") + what);
     const int before = g_heard;
     getWaveformService().requestWaveform(t, std::move(callback));
@@ -371,6 +415,7 @@ void scenario() {
     line("# start");
     service.initialize();
     service.initialize();
+    CHECK(until([] { return g_limits == 1; }), "cleaned in the background");
     lineConsole();
 
     line("# one track after the other, then from the cache");
@@ -503,6 +548,8 @@ void scenario() {
     line("# the cache's own");
     setting("cache_retention_days", 0);
     service.pruneCache();
+    CHECK(until([] { return g_limits == 4; }), "cleaned in the background");
+    lineConsole();
     service.clearCache();
     const auto missing = service.removeMissingFiles();
     const auto stats = service.getCacheStats();
@@ -517,8 +564,132 @@ void scenario() {
     service.shutdown();
     g_cacheOpens = false;
     service.initialize();
+    CHECK(until([] { return g_limits == 5; }), "cleaned in the background");
     service.shutdown();
     lineConsole();
+}
+
+// What the GPU designs need to know
+void featuresScenario() {
+    WaveformService &service = getWaveformService();
+    g_cacheOpens = true;
+    setting("cache_retention_days", 0);
+    setting("cache_size_mb", 0);
+    setting("zoom_detail", 0);
+    service.initialize();
+    turn(0.1);
+    { std::lock_guard<std::mutex> lock(g_logMutex); g_background.clear(); }
+    g_log.clear();
+    { std::lock_guard<std::mutex> lock(g_cacheMutex); g_waveforms.clear(); g_details.clear(); }
+    static int heard;
+    static Features held;
+    listen("first");
+    const ListenerId id = service.addFeaturesListener([](const metadb_handle_ptr &t, Features f) {
+        heard++;
+        held = f;
+        line("  features of " + nameOf(t) + ": " + describe(f));
+    });
+    const auto askFeatures = [&](const char *what, const metadb_handle_ptr &t, bool stores = false) {
+        line(std::string("ask for features of ") + what);
+        const int before = heard, stored = g_featuresStored;
+        service.requestFeatures(t);
+        service.requestFeatures(t);
+        CHECK(until([&] { return heard > before && (!stores || g_featuresStored > stored); }), what);
+        turn(0.05);
+        lineConsole();
+    };
+
+    line("# not wanted");
+    service.requestFeatures(track("Short.flac"));
+    ask("a short one", track("Short.flac"));
+    line("# wanted");
+    WaveformService::featuresWanted(true);
+    service.requestFeatures(nullptr);
+    askFeatures("the short one", track("Short.flac"), true);
+    askFeatures("it again, while it is held", track("Short.flac"));
+    held.reset();
+    askFeatures("it again, from the cache", track("Short.flac"));
+    askFeatures("a long one", track("Long.flac"), true);
+    askFeatures("a mono one", track("Mono.flac"), true);
+    askFeatures("six channels", track("Surround.flac"), true);
+    askFeatures("one that can't seek", track("Stream.flac"), true);
+    askFeatures("a damaged one", track("Broken.flac"));
+    askFeatures("one without info", track("NoInfo.flac"));
+
+    line("# with the waveform");
+    const auto askStored = [&](const char *what, const metadb_handle_ptr &t, auto more) {
+        const int stored = g_featuresStored;
+        ask(what, t, nullptr, [&] { return g_featuresStored > stored && more(); });
+    };
+    const auto nothingMore = [] { return true; };
+    askStored("one", track("Short.flac", 1), nothingMore);
+    askStored("a long one", track("Long.flac", 1), nothingMore);
+    ask("a damaged one", track("Broken.flac"));
+    setting("zoom_detail", 1);
+    askStored("one with its detail", track("Mono.flac", 1),
+              [] { std::lock_guard<std::mutex> lock(g_cacheMutex); return g_details.contains("Mono.flac:1"); });
+    setting("zoom_detail", 0);
+    line("the cache is busy");
+    g_cacheBusy = true;
+    askStored("one", track("Short.flac", 2), nothingMore);
+    g_cacheBusy = false;
+
+    line("# while one is decoded");
+    const auto hold = [&](int waiting) { CHECK(until([&] { return g_waiting == waiting; }), "the decoder waits"); };
+    const auto release = [&](int stores) {
+        const int stored = g_featuresStored;
+        openGate();
+        CHECK(until([&] { return g_waiting == 0 && g_featuresStored >= stored + stores; }), "it ends");
+        turn(0.3);
+        lineConsole();
+    };
+    closeGate();
+    service.requestWaveform(track("Held.flac"), nullptr);
+    hold(1);
+    service.requestFeatures(track("Held.flac"));
+    turn(0.1);
+    line("the same track's come with its waveform");
+    release(1);
+    WaveformService::featuresWanted(false);
+    closeGate();
+    service.requestWaveform(track("Held.flac", 1), nullptr);
+    hold(1);
+    WaveformService::featuresWanted(true);
+    service.requestFeatures(track("Held.flac", 1));
+    turn(0.1);
+    line("its scan began without them");
+    release(1);
+    closeGate();
+    service.requestFeatures(track("Held.flac", 2));
+    hold(1);
+    line("another track is asked for");
+    service.requestFeatures(track("HeldToo.flac", 2));
+    hold(2);
+    release(1);
+    closeGate();
+    service.requestFeatures(track("Held.flac", 3));
+    hold(1);
+    line("a waveform takes over");
+    service.requestWaveform(track("HeldToo.flac", 3), nullptr);
+    hold(2);
+    release(1);
+    const auto dropped = [&](const char *what, t_uint32 subsong, auto how) {
+        closeGate();
+        const int before = heard;
+        service.requestFeatures(track("Held.flac", subsong));
+        hold(1);
+        line(what);
+        how(track("Held.flac", subsong));
+        release(0);
+        CHECK(heard == before, "nobody hears of it");
+    };
+    dropped("cancelled", 4, [&](const metadb_handle_ptr &t) { service.cancelRequest(t); });
+    dropped("all cancelled", 5, [&](const metadb_handle_ptr &) { service.cancelAllRequests(); });
+    dropped("not wanted any more", 6, [&](const metadb_handle_ptr &) { WaveformService::featuresWanted(false); });
+    WaveformService::featuresWanted(true);
+    service.removeFeaturesListener(id);
+    dropped("nobody listens, and it quits", 7, [&](const metadb_handle_ptr &) { service.shutdown(); });
+    held.reset();
 }
 
 // A waveform stored between the two looks at the cache is told with the lock
@@ -527,6 +698,7 @@ void scenario() {
 void toldUnderTheLock() {
     TEST_CASE("found at the second look");
     WaveformService &service = getWaveformService();
+    service.initialize();
     { std::lock_guard<std::mutex> lock(g_cacheMutex); g_waveforms["Late.flac"] = WaveformData(); }
     g_missesLeft = 1;
     std::future<bool> scanning;
@@ -555,6 +727,8 @@ int main() {
         TEST_CASE("scenario");
         scenario();
         referencelines::compare("service.txt", g_log);
+        featuresScenario();
+        referencelines::compare("features.txt", g_log);
         toldUnderTheLock();
     }
     return testsupport::summarize("WaveformServiceReferenceTests");

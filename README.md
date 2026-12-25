@@ -12,7 +12,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 |-----------|-------------|---------|------|
 | [SimPlaylist](#simplaylist) | Lightweight playlist viewer with album art and grouping | 2.0.1 | [📖](docs/simplaylist.md) |
 | [Playlist Organizer](#playlist-organizer) | Tree-based playlist management | 1.5.2 | [📖](docs/plorg.md) |
-| [Waveform Seekbar](#waveform-seekbar) | Waveform seekbar with loudness analysis | 2.1.1 | [📖](docs/waveform.md) |
+| [Waveform Seekbar](#waveform-seekbar) | Waveform seekbar with loudness analysis | 2.3.0 | [📖](docs/waveform.md) |
 | [Spectrum Analyzer](#spectrum-analyzer) | Real-time frequency spectrum with bars or curve display | 1.1.2 | [📖](docs/spectrum.md) |
 | [Vectorscope](#vectorscope) | Stereo goniometer with afterglow and phase correlation meter | 1.1.2 | [📖](docs/vectorscope.md) |
 | [Spectrogram](#spectrogram) | Scrolling spectrogram with sharp bass lines and transients | 0.1.1 | [📖](docs/spectrogram.md) |
@@ -74,8 +74,23 @@ Waveform seekbar with per-track loudness analysis. This one was my favorite, a n
 |----------|----------|
 | ![Waveform Seekbar in the Layered style with Split channels, the hover readout and the loudness summary](docs/images/waveform-layered-split.png)<br>![Waveform Seekbar in the Two-tone style (P31 green) with Split channels](docs/images/waveform-twotone-split.png)<br>![Waveform Seekbar in the Glow style with Split channels](docs/images/waveform-glow-split.png)<br>![Waveform Seekbar in the Heat style with Split channels](docs/images/waveform-heat-split.png)<br>![Waveform Seekbar in the Classic Solid style](docs/images/waveform-classic-solid.png) | ![Waveform Settings](docs/images/waveform-settings-v3.png) |
 
+**GPU designs** (7 of 24):
+
+| | |
+|---|---|
+| Canyon Sun<br>(Light) | ![Canyon Sun](docs/images/waveform-designs/canyon-sun.webp) |
+| Towfish<br>(Signal) | ![Towfish](docs/images/waveform-designs/towfish.webp) |
+| Hysteresis<br>(Matter) | ![Hysteresis](docs/images/waveform-designs/hysteresis.webp) |
+| Light Cone<br>(Structure) | ![Light Cone](docs/images/waveform-designs/light-cone.webp) |
+| One Wind<br>(Arcade) | ![One Wind](docs/images/waveform-designs/one-wind.webp) |
+| Raked Ink<br>(Craft) | ![Raked Ink](docs/images/waveform-designs/raked-ink.webp) |
+| Daybreak<br>(Cosmos) | ![Daybreak](docs/images/waveform-designs/daybreak.webp) |
+
+[All 24 designs](docs/waveform.md#gpu-designs)
+
 **Features:**
 - Layered style: peak envelope around a momentary loudness body on a dBFS axis, tinted by the spectral balance
+- 24 animated GPU designs in seven categories, each with its own settings; High or Normal quality
 - Simple (Two-tone, Glow, Heat) and Classic (Heat map, Rainbow, Solid) styles; stereo, mono or split (L up, R down)
 - Hover readout (LUFS-S, peak, crest, correlation, Lo/Mid/Hi) and click-to-seek
 - Loudness summary: integrated, LRA, true peak, PLR, clip count; clip markers

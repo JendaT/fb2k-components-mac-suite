@@ -14,6 +14,7 @@
 #import "../../../../shared/ThemeColor.h"
 #include "../Integration/ComponentInfo.h"
 #include "Bridge.h"
+#include "DesignSettings.h"
 #include "MacPrompts.h"
 #include "wave_seekbar/SeekbarSettingsPage.h"
 #include "wave_seekbar/fb2k/MissingFiles.h"
@@ -49,6 +50,23 @@ const CGFloat kCardGap = 16.0;
 const CGFloat kCardPad = 14.0;
 const CGFloat kRowGap = 12.0;
 const CGFloat kHintIndent = 20.0;   // under a checkbox's title
+
+// The categories, and the designs of the chosen one
+jl::wave_seekbar::DesignChoice storedDesigns() {
+    using namespace waveseek::gpu;
+    jl::wave_seekbar::DesignChoice choice;
+    choice.categories.assign(kCategories, kCategories + kCategoryCount);
+    choice.category = storedCategory();
+    const Design *chosen = storedDesign(choice.category);
+    for (const Design *d : designsIn(choice.category)) {
+        if (d == chosen) choice.design = choice.designs.size();
+        jl::wave_seekbar::DesignInfo info{ .slug = d->slug, .number = d->number, .title = d->title, .tagline = d->tagline,
+                                           .readsWaveColour = readsWaveColour(*d), .readsBackground = readsBackground(*d) };
+        for (const DesignParam &p : d->params) info.params.push_back({ p.name, p.label, p.minValue, p.maxValue, p.defaultValue });
+        choice.designs.push_back(std::move(info));
+    }
+    return choice;
+}
 }
 
 @interface WaveformPreferences () {
@@ -154,11 +172,12 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     return hint;
 }
 
-- (void)addSmallLabel:(const std::string &)text frame:(NSRect)frame {
+- (NSTextField *)addSmallLabel:(const std::string &)text frame:(NSRect)frame {
     NSTextField *label = [NSTextField labelWithString:jl::ns(text)];
     label.font = [NSFont systemFontOfSize:11];
     label.frame = frame;
     [_page addSubview:label];
+    return label;
 }
 
 - (void)addControl:(NSControl *)control forRow:(const SettingRow &)row {
@@ -213,7 +232,8 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
 - (void)buildUIColumns:(int)columns {
     _columns = columns;
     jl_beatgrid::ptr grids;
-    _rows = jl::wave_seekbar::settingsPage(fb2k::std_api_try_get(grids));
+    const jl::wave_seekbar::DesignChoice designs = storedDesigns();
+    _rows = jl::wave_seekbar::settingsPage(fb2k::std_api_try_get(grids), designs);
     _controls = [NSMutableDictionary dictionary];
     _texts = [NSMutableDictionary dictionary];
 
@@ -225,7 +245,7 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     y += 32;
 
     CGFloat x = kMargin, bottom = y;
-    for (const std::vector<std::string> &column : jl::wave_seekbar::cardColumns(columns)) {
+    for (const std::vector<std::string> &column : jl::wave_seekbar::cardColumns(columns, designs.classic())) {
         CGFloat top = y;
         for (const std::string &card : column) top = [self buildCard:[self rowsOfCard:card] atX:x y:top] + kCardGap;
         bottom = std::max(bottom, top);
@@ -279,6 +299,16 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
             return row.id == rowid::kPhraseFollowGrid ? [self addBpmGateAtX:x y:y width:w] : y;
         }
         case Kind::Slider:
+            if (jl::wave_seekbar::isDesignParam(row)) {
+                NSTextField *name = [self addSmallLabel:row.label frame:NSMakeRect(x, y, w - 52, 15)];
+                name.lineBreakMode = NSLineBreakByTruncatingTail;
+                name.toolTip = name.stringValue;
+                [self addValueOf:row size:11 frame:NSMakeRect(x + w - 50, y, 50, 15)];
+                NSSlider *slider = [self addSlider:row frame:NSMakeRect(x, y + 16, w, 20)];
+                slider.controlSize = NSControlSizeSmall;
+                slider.accessibilityLabel = name.stringValue;
+                return y + 41;
+            }
             if (under) {    // small, beside its name, close to its switch
                 y -= kRowGap - 4;
                 [self addSmallLabel:row.label frame:NSMakeRect(x, y + 3, 70, 15)];
@@ -290,6 +320,16 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
             [self addValueOf:row size:13 frame:NSMakeRect(x + w - 60, y, 60, 17)];
             [self addSlider:row frame:NSMakeRect(x, y + 21, w, 22)];
             return y + 47 + kRowGap;
+        case Kind::Button: {
+            NSButton *button = [NSButton buttonWithTitle:jl::ns(row.label) target:nil action:nil];
+            button.controlSize = NSControlSizeSmall;
+            button.font = [NSFont systemFontOfSize:11];
+            [button sizeToFit];
+            button.frameOrigin = NSMakePoint(x, y);
+            [self addControl:button forRow:row];
+            button.action = @selector(resetDesignClicked:);
+            return y + button.frame.size.height + kRowGap + 4;
+        }
         case Kind::Choice: break;
         default: return y;
     }
@@ -312,12 +352,16 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
         return y + kRowGap;
     }
     if (row.help.empty()) return y;
-    [self addHint:row.help x:x y:&y width:w lines:1];
+    [self addHint:row.help x:x y:&y width:w lines:jl::wave_seekbar::rebuildsPage(row) ? 2 : 1];
     return y + kRowGap;
 }
 
 // A name at the left, and a popup or color wells with their names beside it
 - (CGFloat)buildCaptioned:(Rows)line x:(CGFloat)x y:(CGFloat)y width:(CGFloat)w {
+    if (line.size() == 1) {     // a hint of its own
+        [self addHint:line[0].help x:x y:&y width:w lines:1];
+        return y + 6;
+    }
     const bool popup = line[1].kind == Kind::Choice;
     [self addSmallLabel:line[0].label frame:NSMakeRect(x, y + (popup ? 5 : 4), 70, 15)];
     if (popup) {
@@ -401,7 +445,7 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
         case Kind::Colour: ((NSColorWell *)control).color = JLColorFromARGB((uint32_t)value); break;
         case Kind::Integer: control.integerValue = (NSInteger)jl::storedSetting(row, store); break;
         case Kind::Slider:
-            control.integerValue = (NSInteger)value;
+            control.doubleValue = value;
             [self showTextOf:row];
             break;
         default: break;
@@ -437,7 +481,8 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
         case Kind::Toggle: value = ((NSButton *)sender).state == NSControlStateValueOn; break;
         case Kind::Colour: value = JLARGBFromColor(((NSColorWell *)sender).color); break;
         case Kind::Integer: value = (double)sender.integerValue; break;
-        default: value = sender.doubleValue; break;
+        // A design draws with the float that is stored
+        default: value = jl::wave_seekbar::isDesignParam(row) ? (double)sender.floatValue : sender.doubleValue; break;
     }
     jl::changeSetting(row, jl::wave_seekbar::settingsStore(), value);
     // A slider stays where the mouse holds it
@@ -447,7 +492,30 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
         if (!other.id.empty() && std::ranges::find(also, other.id) != also.end()) [self showRow:other];
     }
     [self showWhatCanChange];
-    if (jl::wave_seekbar::showsInSeekbars(row)) jl::wave_seekbar::settingsChanged().notify({ .sender = (__bridge const void *)self });
+    if (jl::wave_seekbar::isDesignParam(row)) jl::wave_seekbar::designParamsChanged().notify({});
+    else if (jl::wave_seekbar::showsInSeekbars(row)) jl::wave_seekbar::settingsChanged().notify({ .sender = (__bridge const void *)self });
+    if (jl::wave_seekbar::rebuildsPage(row)) [self rebuildPage];
+}
+
+// The page has other controls for each category and design: built again once
+// the popup that asked for it is done
+- (void)rebuildPage {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [strongSelf.view.window makeFirstResponder:nil];
+        for (NSView *view in [strongSelf->_page.subviews copy]) [view removeFromSuperview];
+        [strongSelf buildUIColumns:strongSelf->_columns];
+    });
+}
+
+- (void)resetDesignClicked:(id)sender {
+    jl::wave_seekbar::resetDesign(_rows, jl::wave_seekbar::settingsStore());
+    for (const SettingRow &row : _rows) {
+        if (jl::wave_seekbar::isDesignParam(row)) [self showRow:row];
+    }
+    jl::wave_seekbar::designParamsChanged().notify({});
 }
 
 - (void)clearCacheClicked:(id)sender {

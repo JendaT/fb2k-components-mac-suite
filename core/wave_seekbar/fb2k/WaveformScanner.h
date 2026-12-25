@@ -9,6 +9,7 @@
 
 #include <SDK/foobar2000.h>
 #include "wave_seekbar/WaveformData.h"
+#include "wave_seekbar/fb2k/FeatureAnalysis.h"
 #include <functional>
 #include <memory>
 #include <atomic>
@@ -17,10 +18,19 @@
 
 JL_COMPONENT_BEGIN(wave_seekbar)
 
-// Scan result callback: the waveform, and its fine detail when that was
-// asked for and could be gathered (null otherwise)
+// What a scan gathers
+struct ScanParts {
+    bool waveform = true;
+    bool detail = false;        // the fine detail for deep zoom, with the waveform
+    bool features = false;      // what the GPU designs need
+};
+
+// Scan result callback: the waveform, and its fine detail and features when
+// they were asked for and could be gathered (null otherwise)
 using WaveformScanCallback = std::function<void(std::optional<WaveformData>,
-                                                std::shared_ptr<const WaveformDetail> detail, const char* error)>;
+                                                std::shared_ptr<const WaveformDetail> detail,
+                                                FeaturesPtr features,
+                                                const char* error)>;
 
 // Scanner for extracting waveform data from audio files
 class WaveformScanner {
@@ -28,9 +38,9 @@ public:
     WaveformScanner();
     ~WaveformScanner();
 
-    // Start async scan of a track, gathering the fine detail too with `detail`
+    // Start async scan of a track, gathering `parts`
     // Callback is invoked on main thread when complete
-    void scanAsync(const metadb_handle_ptr& track, bool detail, WaveformScanCallback callback);
+    void scanAsync(const metadb_handle_ptr& track, ScanParts parts, WaveformScanCallback callback);
 
     // Cancel any pending scan
     void cancel();
@@ -39,9 +49,12 @@ public:
     bool isScanning() const;
 
 private:
-    // Internal scan implementation; `detail` non-null gathers the fine detail into it
+    // Internal scan implementation; `detail` and `features` non-null gather those into
+    // them. Without `waveform` only the features are gathered and nothing is returned.
     std::optional<WaveformData> performScan(const metadb_handle_ptr& track, abort_callback& abort,
-                                            std::optional<WaveformDetail>* detail = nullptr);
+                                            std::optional<WaveformDetail>* detail = nullptr,
+                                            FeaturesPtr* features = nullptr,
+                                            bool waveform = true);
 
     // Atomic state
     std::atomic<bool> m_scanning{false};

@@ -50,9 +50,13 @@ Rect waveformRect(const Rect &bounds, const Scales &scales) {
     r.y += ruler;
     r.h -= ruler;
     const double gutter = kGutterWidth * scales.textScale;
-    if (resolve(scales.host.gutter, scales.gutter) && r.w >= gutter + kMinWaveformWidth) r.w -= gutter;
+    if (!scales.design && resolve(scales.host.gutter, scales.gutter) && r.w >= gutter + kMinWaveformWidth) r.w -= gutter;
     if (resolve(scales.host.margins, true) && r.h >= kMinWaveformHeight + 2 * kWaveformMargin) r = r.inset(0, kWaveformMargin);
     return r;
+}
+
+Rect designRect(const Rect &bounds, const Rect &wave, double ruler) {
+    return { wave.x, ruler, wave.w, std::max(0.0, bounds.h - ruler) };
 }
 
 Rect cursorRect(const Rect &bounds, const Rect &wave) {

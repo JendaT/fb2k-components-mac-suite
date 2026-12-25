@@ -52,6 +52,8 @@ void testRects() {
     CHECK(layout::waveformRect(view, scales) == view, "a host without any");
 
     CHECK(layout::cursorRect(view, { 0, 30, 552, 82 }) == (Rect{ 0, 22, 552, 98 }), "over the margins");
+    CHECK(layout::designRect(view, { 0, 30, 552, 82 }, 22) == (Rect{ 0, 22, 552, 98 }), "a design's, from the ruler to the top");
+    CHECK(layout::designRect({ 0, 0, 100, 10 }, { 0, 0, 100, 10 }, 22).h == 0.0, "no room above the ruler");
     CHECK(layout::cursorRect(view, { 0, 2, 552, 116 }) == (Rect{ 0, 0, 552, 120 }), "not out of the view");
 }
 

@@ -43,6 +43,7 @@ struct SceneHost {
     virtual bool dark() = 0;                        // the appearance
     virtual double now() = 0;                       // seconds, for what moves: finer than Clock's microseconds
     virtual void redraw() = 0;
+    virtual void redrawPart(const Rect &) { redraw(); }
     virtual double playbackTime() = 0;              // the player's position now, seconds; NAN when not known
     virtual void seek(double seconds) = 0;
     virtual void settingsChanged() = 0;             // stored one that every seekbar and the preferences show
@@ -51,6 +52,11 @@ struct SceneHost {
     virtual void showMenu(const std::vector<MenuItem> &items, Point corner, std::function<void(int)> chosen) = 0;
     virtual void setGrabbing(bool on) = 0;          // the pointer, while it drags the loop
     virtual bool altHeld() = 0;                     // Option on the Mac
+    // For a design under the scene: a click or drag goes to `seconds`,
+    // whatever takes it there; the mouse moved, or left; other colours
+    virtual void willSeek(double) {}
+    virtual void mouseAt(std::optional<Point>) {}
+    virtual void coloursChanged() {}
 };
 
 // The host redraws after the setters and reloads below; only setPhraseGrid, the
@@ -96,6 +102,20 @@ public:
     // effect that moves by itself
     bool changesAt(double seconds);
 
+    // A GPU design below draws the waveform, the played part and the cursor's
+    // line: the scene then draws only what goes on top. No zoom.
+    void setDesignActive(bool on);
+    bool designActive() const { return _designActive; }
+    // It waits for the track's analysis: "Analyzing..." is shown
+    void setDesignWaiting(bool on);
+    bool designWaiting() const { return _designWaiting; }
+    Rect designRect();
+    // The position while a design is active, at every check: only the time
+    // chip moves with it here, so only that is redrawn
+    void moveDesignCursor(double position);
+    // Says where the mouse is once more, for a design just made
+    void tellMouse() { if (_pointer) _host.mouseAt(_pointer); }
+
     void draw(Canvas &canvas);
     bool opaque() const;                                // it fills all of the view
 
@@ -104,7 +124,7 @@ public:
     void pointerMoved(Point at);
     void pointerLeft();
     bool hovering() const { return _pointer.has_value(); }
-    void forgetPointer() { _pointer.reset(); }          // it left without saying so
+    void forgetPointer();                               // it left without saying so
     void press(const PointerInput &input);
     void drag(Point at);
     void release();
@@ -139,7 +159,7 @@ private:
     void seekShown() override { _view.seekShown(); }
 
     bool hasTrack() const;
-    bool seeThrough() const { return _settings.glassBackground || _presentation.transparent; }
+    bool seeThrough() const { return (_settings.glassBackground && !_designActive) || _presentation.transparent; }
     layout::Scales scales() const;
     const WaveformDetail *usableDetail() const;
     double wavePixels() { return _host.pixels({ waveformRect().w, 0 }).w; }
@@ -187,12 +207,14 @@ private:
     std::shared_ptr<const TrustedGrid> _trustedGrid;
     double _duration = 0.0, _tagBpm = 0.0, _position = 0.0;
     bool _playing = false, _analyzing = false;
+    bool _designActive = false, _designWaiting = false;
 
     TextSizes _sizes;
     WaveformPicture _picture;
     CursorEffectModel _effects;
     overlay::PhraseLayer _phrases;
     ViewFollow _view;
+    std::optional<Rect> _chipDrawn;     // the cursor's time, in the last frame
 
     std::optional<Point> _pointer;      // over the view
     bool _seeking = false;              // a click on the waveform, until the mouse is up
