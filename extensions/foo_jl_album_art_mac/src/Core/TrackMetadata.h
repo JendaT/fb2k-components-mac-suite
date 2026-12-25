@@ -2,7 +2,8 @@
 //  TrackMetadata.h
 //  foo_jl_album_art_mac
 //
-//  Immutable metadata snapshot for remote artwork search
+//  A jl::album_art::TrackInfo for the Objective-C code, with its file and
+//  folder as NSURLs. Immutable metadata snapshot for remote artwork search
 //  Captured at search start, holds all data needed to query APIs
 //
 //  Foundation-only: SDK extraction lives in TrackMetadata+FB2K.h so this
@@ -12,6 +13,7 @@
 #pragma once
 
 #import <Foundation/Foundation.h>
+#include "album_art/TrackInfo.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -49,7 +51,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Parent folder URL of the track (for save location); nil for streams
 @property (readonly, strong, nullable) NSURL *folderURL;
 
-/// Designated initializer. fileURL/folderURL are derived from trackPath.
+- (instancetype)initWithInfo:(jl::album_art::TrackInfo)info NS_DESIGNATED_INITIALIZER;
+@property (readonly) const jl::album_art::TrackInfo &info;
+
+/// fileURL/folderURL are derived from trackPath.
 /// @param trackPath Raw foobar2000 path ("file://..." prefixed or plain); may be nil
 - (instancetype)initWithArtist:(NSString *)artist
                    albumArtist:(NSString *)albumArtist
@@ -58,7 +63,7 @@ NS_ASSUME_NONNULL_BEGIN
           musicBrainzReleaseID:(nullable NSString *)mbReleaseID
      musicBrainzReleaseGroupID:(nullable NSString *)mbReleaseGroupID
               discogsReleaseID:(nullable NSString *)discogsReleaseID
-                     trackPath:(nullable NSString *)trackPath NS_DESIGNATED_INITIALIZER;
+                     trackPath:(nullable NSString *)trackPath;
 
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;

@@ -69,8 +69,11 @@ done
 CORE_SOURCES+=(
     "$SHARED_DIR/RateLimiter.mm"
     "$SHARED_DIR/NetworkReachability.mm"
-    "$SHARED_DIR/mac/MacBridge.mm"
 )
+
+# Compiled once for all tests. To the linker by name: -x objective-c++ would take it for a source.
+BRIDGE="$TEST_BUILD_DIR/MacBridge.o"
+core_cxx $CXXFLAGS -c "$SHARED_DIR/mac/MacBridge.mm" -o "$BRIDGE"
 
 # Every Tests/*.mm file is its own binary with its own main()
 TEST_BINARIES=()
@@ -83,7 +86,7 @@ for test_src in "$PROJECT_DIR"/Tests/*.mm; do
     core_cxx $CXXFLAGS \
         "$test_src" \
         "${CORE_SOURCES[@]}" \
-        $FRAMEWORKS \
+        $FRAMEWORKS -Xlinker "$BRIDGE" \
         -o "$test_binary"
 
     TEST_BINARIES+=("$test_binary")

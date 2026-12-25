@@ -10,7 +10,20 @@
 
 NSString *const ArtworkFetchErrorDomain = @"com.foobar2000.albumart.fetch";
 
-@implementation ArtworkResult
+@implementation ArtworkResult {
+    jl::album_art::RemoteArtwork _artwork;
+}
+
+- (instancetype)initWithArtwork:(jl::album_art::RemoteArtwork)artwork {
+    self = [super init];
+    if (self) {
+        _artwork = std::move(artwork);
+        // The links are absolute strings of NSURLs, which come back as they were
+        if (_artwork.thumbnailUrl) _thumbnailURL = [NSURL URLWithString:jl::ns(*_artwork.thumbnailUrl)];
+        if (_artwork.fullUrl) _fullResolutionURL = [NSURL URLWithString:jl::ns(*_artwork.fullUrl)];
+    }
+    return self;
+}
 
 - (instancetype)initWithSourceIdentifier:(NSString *)sourceIdentifier
                               sourceName:(NSString *)sourceName
@@ -20,18 +33,14 @@ NSString *const ArtworkFetchErrorDomain = @"com.foobar2000.albumart.fetch";
                              artworkType:(RemoteArtworkType)artworkType
                                imageHash:(nullable NSString *)imageHash
                                 variants:(nullable NSArray<NSString *> *)variants {
-    self = [super init];
-    if (self) {
-        _sourceIdentifier = [sourceIdentifier copy];
-        _sourceName = [sourceName copy];
-        _thumbnailURL = thumbnailURL;
-        _fullResolutionURL = fullResolutionURL;
-        _resolution = resolution;
-        _artworkType = artworkType;
-        _imageHash = [imageHash copy];
-        _variants = [variants copy];
-    }
-    return self;
+    return [self initWithArtwork:{.sourceId = jl::str(sourceIdentifier),
+                                  .sourceName = jl::str(sourceName),
+                                  .thumbnailUrl = jl::optStr(thumbnailURL.absoluteString),
+                                  .fullUrl = jl::optStr(fullResolutionURL.absoluteString),
+                                  .resolution = jl::size(resolution),
+                                  .type = CoreRemoteType(artworkType),
+                                  .imageHash = jl::optStr(imageHash),
+                                  .variants = jl::strs(variants)}];
 }
 
 - (instancetype)initWithSourceIdentifier:(NSString *)sourceIdentifier
@@ -51,34 +60,20 @@ NSString *const ArtworkFetchErrorDomain = @"com.foobar2000.albumart.fetch";
 }
 
 - (ArtworkResult *)resultWithImageHash:(NSString *)hash {
-    return [[ArtworkResult alloc] initWithSourceIdentifier:self.sourceIdentifier
-                                                sourceName:self.sourceName
-                                              thumbnailURL:self.thumbnailURL
-                                         fullResolutionURL:self.fullResolutionURL
-                                                resolution:self.resolution
-                                               artworkType:self.artworkType
-                                                 imageHash:hash
-                                                  variants:self.variants];
+    jl::album_art::RemoteArtwork copy = _artwork;
+    copy.imageHash = jl::optStr(hash);
+    return [[ArtworkResult alloc] initWithArtwork:std::move(copy)];
 }
 
-- (NSString *)resolutionDescription {
-    if (CGSizeEqualToSize(self.resolution, CGSizeZero)) {
-        return @"Unknown";
-    }
-    return [NSString stringWithFormat:@"%.0fx%.0f",
-            self.resolution.width, self.resolution.height];
-}
-
-- (NSString *)typeDescription {
-    NSString *base = RemoteArtworkTypeDisplayName(self.artworkType);
-
-    if (self.variants.count > 0) {
-        NSString *variantStr = [self.variants componentsJoinedByString:@", "];
-        return [NSString stringWithFormat:@"%@ (%@)", base, variantStr];
-    }
-
-    return base;
-}
+- (const jl::album_art::RemoteArtwork &)artwork { return _artwork; }
+- (NSString *)sourceIdentifier { return jl::ns(_artwork.sourceId); }
+- (NSString *)sourceName { return jl::ns(_artwork.sourceName); }
+- (CGSize)resolution { return jl::cg(_artwork.resolution); }
+- (RemoteArtworkType)artworkType { return (RemoteArtworkType)_artwork.type; }
+- (NSString *)imageHash { return _artwork.imageHash ? jl::ns(*_artwork.imageHash) : nil; }
+- (NSArray<NSString *> *)variants { return _artwork.variants.empty() ? nil : jl::ns(_artwork.variants); }
+- (NSString *)resolutionDescription { return jl::ns(_artwork.resolutionText()); }
+- (NSString *)typeDescription { return jl::ns(_artwork.typeText()); }
 
 - (NSString *)description {
     return [NSString stringWithFormat:@"<ArtworkResult: %@ %@ from %@ [%@]>",
@@ -89,23 +84,11 @@ NSString *const ArtworkFetchErrorDomain = @"com.foobar2000.albumart.fetch";
 }
 
 - (BOOL)isEqual:(id)object {
-    if (![object isKindOfClass:[ArtworkResult class]]) {
-        return NO;
-    }
-
-    ArtworkResult *other = (ArtworkResult *)object;
-
-    // If both have hashes, compare by hash (deduplication)
-    if (self.imageHash && other.imageHash) {
-        return [self.imageHash isEqualToString:other.imageHash];
-    }
-
-    // Otherwise compare by full resolution URL
-    return [self.fullResolutionURL isEqual:other.fullResolutionURL];
+    return [object isKindOfClass:[ArtworkResult class]] && _artwork == ((ArtworkResult *)object)->_artwork;
 }
 
 - (NSUInteger)hash {
-    if (self.imageHash) {
+    if (_artwork.imageHash) {
         return self.imageHash.hash;
     }
     return self.fullResolutionURL.hash;

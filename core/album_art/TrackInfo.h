@@ -1,0 +1,29 @@
+#pragma once
+
+#include "common/Path.h"
+
+JL_COMPONENT_BEGIN(album_art)
+
+// What an online search, the save dialog and the embedding need of a track, read once when they start.
+struct TrackInfo {
+    std::string artist, albumArtist, album, title;                 // albumArtist: the artist if the track names none
+    std::optional<std::string> releaseId, releaseGroupId, discogsReleaseId;
+    std::optional<std::string> file, folder;                       // none for streams, and for volumes that only foobar2000 can name
+
+    bool searchable() const { return !artist.empty() && !album.empty(); }
+    bool hasMusicBrainzIds() const { return (releaseId && !releaseId->empty()) || (releaseGroupId && !releaseGroupId->empty()); }
+};
+
+// The file of a foobar2000 location: "file://" and a plain path, or the path alone. It is no URL: "%" and "#" are part of
+// the name. Nothing for other schemes and for paths that aren't absolute.
+std::optional<std::string> localFile(std::string_view location, path::Style style = path::kNative);
+
+// Works out what follows from the rest: the album artist, the file and its folder.
+TrackInfo completed(TrackInfo info, std::string_view location, path::Style style = path::kNative);
+
+// firstValue gives the first value of a field, or null. Of several names for one field, the first that isn't empty counts,
+// even if its text turns out to be unreadable.
+TrackInfo readTrackInfo(const std::function<const char*(const char* field)>& firstValue, const char* location,
+                        path::Style style = path::kNative);
+
+JL_COMPONENT_END

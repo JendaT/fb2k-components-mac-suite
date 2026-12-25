@@ -2,12 +2,26 @@
 //  TrackMetadata.mm
 //  foo_jl_album_art_mac
 //
-//  Immutable metadata snapshot implementation (Foundation-only)
+//  TrackInfo's Objective-C side (Foundation-only)
 //
 
 #import "TrackMetadata.h"
+#include "Bridge.h"
 
-@implementation TrackMetadata
+@implementation TrackMetadata {
+    jl::album_art::TrackInfo _info;
+}
+
+- (instancetype)initWithInfo:(jl::album_art::TrackInfo)info {
+    self = [super init];
+    if (self) {
+        _info = std::move(info);
+        // Once: NSURL asks the disk whether the path is a folder
+        _fileURL = _info.file ? [NSURL fileURLWithPath:jl::ns(*_info.file)] : nil;
+        _folderURL = [_fileURL URLByDeletingLastPathComponent];
+    }
+    return self;
+}
 
 - (instancetype)initWithArtist:(NSString *)artist
                    albumArtist:(NSString *)albumArtist
@@ -17,56 +31,33 @@
      musicBrainzReleaseGroupID:(nullable NSString *)mbReleaseGroupID
               discogsReleaseID:(nullable NSString *)discogsReleaseID
                      trackPath:(nullable NSString *)trackPath {
-    self = [super init];
-    if (self) {
-        _artist = [artist copy] ?: @"";
-        _albumArtist = albumArtist.length > 0 ? [albumArtist copy] : _artist;
-        _album = [album copy] ?: @"";
-        _title = [title copy] ?: @"";
-        _musicBrainzReleaseID = [mbReleaseID copy];
-        _musicBrainzReleaseGroupID = [mbReleaseGroupID copy];
-        _discogsReleaseID = [discogsReleaseID copy];
-        _fileURL = [TrackMetadata fileURLFromFB2KPath:trackPath];
-        _folderURL = [_fileURL URLByDeletingLastPathComponent];
-    }
-    return self;
+    return [self initWithInfo:jl::album_art::completed({.artist = jl::str(artist),
+                                                        .albumArtist = jl::str(albumArtist),
+                                                        .album = jl::str(album),
+                                                        .title = jl::str(title),
+                                                        .releaseId = jl::optStr(mbReleaseID),
+                                                        .releaseGroupId = jl::optStr(mbReleaseGroupID),
+                                                        .discogsReleaseId = jl::optStr(discogsReleaseID)},
+                                                       jl::str(trackPath))];
 }
 
 + (nullable NSURL *)fileURLFromFB2KPath:(nullable NSString *)path {
-    if (path.length == 0) {
-        return nil;
-    }
-
-    NSString *nativePath = path;
-
-    NSRange schemeRange = [path rangeOfString:@"://"];
-    if (schemeRange.location != NSNotFound) {
-        NSString *scheme = [[path substringToIndex:schemeRange.location] lowercaseString];
-        if (![scheme isEqualToString:@"file"]) {
-            return nil;  // Stream / remote track - no local file
-        }
-        // foobar2000 emits "file://" + unencoded native path, so strip the
-        // prefix and treat the remainder as a plain path. NSURL URLWithString:
-        // would return nil for paths containing spaces.
-        nativePath = [path substringFromIndex:NSMaxRange(schemeRange)];
-    }
-
-    if (nativePath.length == 0 || ![nativePath hasPrefix:@"/"]) {
-        return nil;
-    }
-
-    return [NSURL fileURLWithPath:nativePath];
+    const auto file = jl::album_art::localFile(jl::str(path));
+    return file ? [NSURL fileURLWithPath:jl::ns(*file)] : nil;
 }
 
-- (BOOL)isSearchable {
-    // Need at least artist and album to search
-    return self.artist.length > 0 && self.album.length > 0;
-}
+static NSString *_Nullable OptionalString(const std::optional<std::string> &s) { return s ? jl::ns(*s) : nil; }
 
-- (BOOL)hasMusicBrainzIDs {
-    return self.musicBrainzReleaseID.length > 0 ||
-           self.musicBrainzReleaseGroupID.length > 0;
-}
+- (const jl::album_art::TrackInfo &)info { return _info; }
+- (NSString *)artist { return jl::ns(_info.artist); }
+- (NSString *)albumArtist { return jl::ns(_info.albumArtist); }
+- (NSString *)album { return jl::ns(_info.album); }
+- (NSString *)title { return jl::ns(_info.title); }
+- (NSString *)musicBrainzReleaseID { return OptionalString(_info.releaseId); }
+- (NSString *)musicBrainzReleaseGroupID { return OptionalString(_info.releaseGroupId); }
+- (NSString *)discogsReleaseID { return OptionalString(_info.discogsReleaseId); }
+- (BOOL)isSearchable { return _info.searchable(); }
+- (BOOL)hasMusicBrainzIDs { return _info.hasMusicBrainzIds(); }
 
 - (NSString *)description {
     return [NSString stringWithFormat:@"<TrackMetadata: %@ - %@ [MBID: %@]>",

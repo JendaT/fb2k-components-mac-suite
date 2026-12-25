@@ -2,8 +2,8 @@
 //  ArtworkResult.h
 //  foo_jl_album_art_mac
 //
-//  Model for a single artwork search result
-//  Immutable data object returned from ArtworkSourceProvider
+//  A jl::album_art::RemoteArtwork for the Objective-C code, with its links as
+//  NSURLs. Immutable data object returned from ArtworkSourceProvider
 //
 
 #pragma once
@@ -60,8 +60,12 @@ NS_ASSUME_NONNULL_BEGIN
                               resolution:(CGSize)resolution
                              artworkType:(RemoteArtworkType)artworkType;
 
+- (instancetype)initWithArtwork:(jl::album_art::RemoteArtwork)artwork NS_DESIGNATED_INITIALIZER;
+
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
+
+@property (readonly) const jl::album_art::RemoteArtwork &artwork;
 
 /// Create copy with updated hash (for post-download deduplication)
 - (ArtworkResult *)resultWithImageHash:(NSString *)hash;
