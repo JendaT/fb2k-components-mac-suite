@@ -325,6 +325,106 @@ static void testCancelSilencesDelegate(void) {
     CHECK_NIL(delegate.lastResults, "no results after cancel");
 }
 
+#pragma mark - Order of the callbacks
+
+@interface LoggingDelegate : NSObject <RemoteArtworkSearchDelegate>
+@property (nonatomic, strong) NSMutableArray<NSString *> *log;
+@end
+
+@implementation LoggingDelegate
+- (instancetype)init { if ((self = [super init])) _log = [NSMutableArray array]; return self; }
+- (void)searchDidStart { [self.log addObject:@"start"]; }
+- (void)searchDidUpdateProgress:(NSString *)message { [self.log addObject:message]; }
+- (void)searchDidFindResults:(NSArray<ArtworkResult *> *)results {
+    NSMutableArray *names = [NSMutableArray array];
+    for (ArtworkResult *r in results) [names addObject:r.fullResolutionURL.lastPathComponent];
+    [self.log addObject:[@"found " stringByAppendingString:[names componentsJoinedByString:@" "]]];
+}
+- (void)searchDidFailWithError:(NSError *)error {
+    [self.log addObject:[NSString stringWithFormat:@"failed %ld %@", (long)error.code, error.localizedDescription]];
+}
+- (void)searchDidComplete { [self.log addObject:@"complete"]; }
+- (NSString *)text { return [self.log componentsJoinedByString:@"|"]; }
+@end
+
+@interface RemoteArtworkSearchController (Testing)
+- (void)handleGlobalTimeoutForGeneration:(NSUInteger)generation;
+@property (atomic, assign) NSUInteger searchGeneration;
+@end
+
+static void RunFor(NSTimeInterval seconds) {
+    WaitFor(^{ return NO; }, seconds);
+}
+
+static void testOrderOfCallbacks(void) {
+    TEST_CONTEXT("order");
+
+    MockProvider *a = [[MockProvider alloc] initWithIdentifier:@"alpha"];
+    MockProvider *b = [[MockProvider alloc] initWithIdentifier:@"beta"];
+    __block ArtworkSearchCompletion endA = nil, endB = nil;
+    a.searchHandler = ^(TrackMetadata *m, ArtworkSearchCompletion completion) { endA = completion; };
+    b.searchHandler = ^(TrackMetadata *m, ArtworkSearchCompletion completion) { endB = completion; };
+    RemoteArtworkSearchController *controller = [[RemoteArtworkSearchController alloc] initWithProviders:@[a, b]];
+    LoggingDelegate *delegate = [[LoggingDelegate alloc] init];
+    controller.delegate = delegate;
+
+    // Arrival decides between equals; a link that is none and one that is there already are left out
+    [controller searchForArtworkWithMetadata:TestMetadata()];
+    endB(@[Result(@"beta", @"https://x/b1", RemoteArtworkTypeBooklet, 0), Result(@"beta", @"https://x/b2", RemoteArtworkTypeFront, 10),
+           Result(@"beta", @"http://[", RemoteArtworkTypeFront, 10), Result(@"beta", @"", RemoteArtworkTypeFront, 10)], nil);
+    RunFor(0.05);
+    CHECK_STR_EQ(delegate.text, @"start|Searching Alpha, Beta|found b2 b1|Searching Alpha", "one is done");
+    endA(@[Result(@"alpha", @"https://x/a1", RemoteArtworkTypeFront, 10), Result(@"unknown", @"https://x/a2", RemoteArtworkTypeFront, 10),
+           Result(@"alpha", @"https://x/b1", RemoteArtworkTypeFront, 99), Result(@"alpha", @"https://x/a3", RemoteArtworkTypeFront, 11)], nil);
+    RunFor(0.05);
+    CHECK_STR_EQ(delegate.text, @"start|Searching Alpha, Beta|found b2 b1|Searching Alpha|found a3 a1 b2 a2 b1|5 images found|complete", "both are done");
+
+    // One source's error isn't shown while another has something
+    [delegate.log removeAllObjects];
+    [controller searchForArtworkWithMetadata:TestMetadata()];
+    endA(@[Result(@"alpha", @"https://x/a1", RemoteArtworkTypeFront, 10)], nil);
+    endB(@[], [NSError errorWithDomain:ArtworkFetchErrorDomain code:ArtworkFetchErrorTimeout userInfo:nil]);
+    RunFor(0.05);
+    CHECK_STR_EQ(delegate.text, @"start|Searching Alpha, Beta|found a1|Searching Beta|found a1|1 images found|complete", "an error beside a result");
+
+    [delegate.log removeAllObjects];
+    [controller searchForArtworkWithMetadata:TestMetadata()];
+    endA(@[], [NSError errorWithDomain:ArtworkFetchErrorDomain code:ArtworkFetchErrorTimeout userInfo:nil]);
+    endB(@[], nil);
+    RunFor(0.05);
+    CHECK_STR_EQ(delegate.text, @"start|Searching Alpha, Beta|Searching Beta|0 images found|failed 1005 No artwork found|complete", "nothing");
+
+    // Time is up: the sources are cancelled, and what they still say doesn't count
+    [delegate.log removeAllObjects];
+    const NSInteger cancelled = a.cancelCount;
+    [controller searchForArtworkWithMetadata:TestMetadata()];
+    endA(@[Result(@"alpha", @"https://x/a1", RemoteArtworkTypeFront, 10)], nil);
+    RunFor(0.05);
+    [controller handleGlobalTimeoutForGeneration:controller.searchGeneration - 1];
+    CHECK_TRUE(controller.isSearching, "the time of an older search");
+    [controller handleGlobalTimeoutForGeneration:controller.searchGeneration];
+    endB(@[Result(@"beta", @"https://x/b1", RemoteArtworkTypeFront, 10)], nil);
+    RunFor(0.05);
+    CHECK_STR_EQ(delegate.text, @"start|Searching Alpha, Beta|found a1|Searching Beta|failed 1002 Search timed out|complete", "time is up");
+    CHECK_EQ(a.cancelCount, cancelled + 1, "sources cancelled once");
+    CHECK_FALSE(controller.isSearching, "over");
+
+    // A cancel before the first callback leaves none, and one without a search does nothing
+    [delegate.log removeAllObjects];
+    [controller cancel];
+    CHECK_EQ(a.cancelCount, cancelled + 1, "nothing to cancel");
+    [controller searchForArtworkWithMetadata:TestMetadata()];
+    [controller cancel];
+    RunFor(0.05);
+    CHECK_STR_EQ(delegate.text, @"", "cancelled at once");
+
+    a.configured = b.configured = NO;
+    [controller searchForArtworkWithMetadata:TestMetadata()];
+    RunFor(0.05);
+    CHECK_STR_EQ(delegate.text, @"failed 1003 No artwork sources configured", "no source");
+    CHECK_FALSE(controller.isSearching, "no source");
+}
+
 int main(void) {
     @autoreleasepool {
         testAggregationAndDedup();
@@ -334,6 +434,7 @@ int main(void) {
         testUnconfiguredProviderSkipped();
         testStaleCompletionIgnoredAfterRestart();
         testCancelSilencesDelegate();
+        testOrderOfCallbacks();
     }
     return test_summary("RemoteArtworkSearchControllerTests");
 }
