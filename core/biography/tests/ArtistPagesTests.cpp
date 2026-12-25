@@ -657,6 +657,59 @@ TEST(rules) {
     CHECK_EQ(shown({.picturesFromFanartTv = false}), "Wikipedia long + Last.fm Slow songs. | | tags");
 }
 
+TEST(rules_that_change) {
+    World w;
+    w.famous("Echo");
+    w.services.says("wikidata", R"({"entities": {"Q1": {"sitelinks": {"enwiki": {"title": "It"}, "cswiki": {"title": "To"}}}}})");
+    const std::string both = "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d";
+    Panel p = w.show("Echo");
+    CHECK_EQ(p.line(), both);
+    const auto now = [&](const Rules& rules) {
+        w.forgetAsked();
+        const int before = p.told;
+        w.pages->setRules(rules);
+        CHECK_EQ(p.told, before);                                  // never inside the call
+        w.pass(6000);
+        return p.line() + (p.page.tags.empty() ? "" : " | tags");
+    };
+    CHECK_EQ(now({.textFirst = Rules::TextFirst::LastFm}), "Last.fm Slow songs. + Wikipedia long | http://f http://g http://d | tags");
+    CHECK_EQ(now({.textFromLastFm = false}), "Wikipedia long | http://f http://g http://d");
+    CHECK_EQ(now({.textFromLastFm = false, .pictures = false}), "Wikipedia long |");
+    CHECK_EQ(now({.textFromWikipedia = false, .textFromLastFm = false, .textFromAudioDb = false, .pictures = false}), " |");
+    CHECK_EQ(now({.tags = false}), both);
+    CHECK_EQ(w.asked(), "");                                       // all of it is kept
+    const int before = p.told;
+    CHECK_EQ(now({.tags = false}), both);
+    CHECK_EQ(p.told, before);                                      // nothing has changed
+
+    // Another language is another question.
+    CHECK_EQ(now({.languages = {"cs"}}), both + " | tags");
+    CHECK_EQ(w.asked(), "wikipedia");
+    CHECK_EQ(p.page.texts.front().language, "cs");
+
+    // What was new enough isn't any more.
+    w.clock->sleep(std::chrono::days(2));
+    now({.languages = {"cs"}, .tags = false});
+    CHECK_EQ(w.asked(), "");
+    now({.languages = {"cs"}, .keepFor = std::chrono::hours(24)});
+    CHECK_EQ(w.asked(), "audiodb*2 deezer fanarttv lastfm links wikidata wikipedia");
+}
+
+TEST(a_source_that_was_off) {
+    World w;
+    w.famous("Echo");
+    const auto pages = w.makePages({.textFromWikipedia = false, .textFromLastFm = false, .pictures = false});
+    Panel p(pages, {.artists = {{.name = "Echo"}}});
+    w.pass(6000);
+    CHECK_EQ(p.line(), " |");
+    CHECK_EQ(w.asked(), "audiodb id links");
+    w.forgetAsked();
+    pages->setRules({});
+    w.pass(6000);
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    CHECK_EQ(w.asked(), "audiodb deezer fanarttv lastfm wikidata wikipedia");
+}
+
 // ---- Whose it is
 
 TEST(last_fm_s_page) {

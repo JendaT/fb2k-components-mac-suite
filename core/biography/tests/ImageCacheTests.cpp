@@ -32,6 +32,7 @@ struct TextCodec final : PictureCodec {
     }
 };
 
+constexpr std::uint64_t kLimit = 200 * 1024 * 1024;
 const std::string kLane = "com.foobar2000.biography.imagecache";
 
 struct World {
@@ -46,7 +47,7 @@ struct World {
     std::vector<PictureOutcome> outcomes;
 
     World() { executor->runAll(); }                                // it looks at its folder first
-    std::unique_ptr<ImageCache> open(std::uint64_t limit = kMaxPictureBytes) { return std::make_unique<ImageCache>("/caches/images", limit, codec, http, files, executor, clock, log, path::Style::Posix); }
+    std::unique_ptr<ImageCache> open(std::uint64_t limit = kLimit) { return std::make_unique<ImageCache>("/caches/images", limit, codec, http, files, executor, clock, log, path::Style::Posix); }
     void load(const std::string& url, PictureSize size = PictureSize::Full) {
         cache->load(url, size, [this](const PictureRef& p, PictureOutcome outcome) {
             CHECK(executor->onMain());
@@ -221,12 +222,12 @@ TEST(when_the_folder_is_looked_at) {
 
     // At the start.
     World full;
-    full.files->addFile("/caches/images/a_full", Bytes(kMaxPictureBytes / 2 + 1));
-    full.files->addFile("/caches/images/b_full", Bytes(kMaxPictureBytes / 2));
-    full.cache = full.open(kMaxPictureBytes + 1);
+    full.files->addFile("/caches/images/a_full", Bytes(kLimit / 2 + 1));
+    full.files->addFile("/caches/images/b_full", Bytes(kLimit / 2));
+    full.cache = full.open(kLimit + 1);
     full.executor->runAll();
     CHECK_EQ(full.names().size(), 2);
-    full.cache = full.open(kMaxPictureBytes);
+    full.cache = full.open(kLimit);
     CHECK_EQ(full.names().size(), 2);
     full.executor->runAll();
     CHECK_EQ(full.names().size(), 1);
@@ -253,8 +254,9 @@ TEST(cleared) {
     w.executor->runLane(kLane);                                    // its file isn't written yet
     w.cache->clear();
     CHECK(!w.cache->find(kUrl, PictureSize::Full));
+    CHECK_EQ(w.cache->bytesOnDisk(), 0);                           // it waits until all is gone
     w.executor->runAll();
-    CHECK(w.names().empty() && w.cache->bytesOnDisk() == 0);
+    CHECK(w.names().empty());
     w.download(kUrl);
     CHECK_EQ(w.widths.back(), 2048.0);
     CHECK_EQ(w.http->requests().size(), 3);

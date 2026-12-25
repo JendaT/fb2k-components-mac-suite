@@ -140,6 +140,19 @@ TEST(logos) {
     CHECK(fittedImage({40, 20}, {120, 100}) == Rect(40, 48, 40, 20));   // never enlarged
 }
 
+TEST(groundsOfLogos) {
+    const auto logo = [](std::initializer_list<std::array<std::uint8_t, 4>> pixels) {
+        std::vector<std::uint8_t> all;
+        for (const auto& p : pixels) all.insert(all.end(), p.begin(), p.end());
+        return needsLightGround(all);
+    };
+    const std::array<std::uint8_t, 4> black{0, 0, 0, 255}, white{255, 255, 255, 255}, clear{0, 0, 0, 0}, darkBlue{10, 10, 90, 255}, faintWhite{128, 128, 128, 128}, red{220, 30, 30, 255};
+    CHECK(logo({black}) && logo({darkBlue}) && logo({clear, clear, black}));
+    CHECK(!logo({white}) && !logo({faintWhite}) && !logo({clear}) && !logo({}));
+    CHECK(logo({black, black, white}) && !logo({black, white, white}));
+    CHECK(!logo({red, white}) && logo({red, black}));
+}
+
 TEST(captions) {
     CHECK(captionBand({120, 100}) == Rect(0, 0, 120, 16));
     CHECK(captionText({120, 100}, 12) == Rect(5, 2, 110, 12));

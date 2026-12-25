@@ -26,6 +26,11 @@ NSArray<NSString *> *NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory, 
     return @[g_supportFolder];
 }
 
+jl::SettingsStore &jl::biography::settings() {
+    static jl::SettingsStore &store = *jl::makeMemorySettings().release();
+    return store;
+}
+
 static void check(BOOL ok, NSString *what) {
     g_checks++;
     if (ok) return;

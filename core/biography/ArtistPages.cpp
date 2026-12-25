@@ -83,7 +83,7 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
     const std::shared_ptr<Executor> executor;
     const std::shared_ptr<Clock> clock;
     const std::shared_ptr<Log> log;
-    const Rules rules;
+    Rules rules;
     ArtistFinder finder;
     const std::shared_ptr<Lane> reading;                           // the database may keep one waiting
     std::map<std::string, Ref> entries;
@@ -389,6 +389,23 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         tell(e);
     }
 
+    void setRules(const Rules& now) {
+        if (now == rules) return;
+        rules = now;
+        for (const auto& [id, e] : entries) {
+            if (isNobody(e->who.name)) continue;
+            for (std::size_t p = 0; p < kParts; ++p) {
+                Entry::Answer& a = e->answers[p];
+                if (a.step == Step::Unused) continue;
+                if (!isWanted(static_cast<Part>(p)) || a.key != keyOf(static_cast<Part>(p), a.key.artist, rules)) a = {};
+                else if (a.step == Step::Done && a.fact) a.step = stepAfterReading(a);
+            }
+            readByName(e);
+            if (e->who.mbid) read(e, kById, e->who.key());
+            later<int>(e, [](State& s, const Ref& entry, int) { s.tell(entry); })(0);
+        }
+    }
+
     // ---- Once more
 
     void refresh(const std::string& artistKey) {
@@ -623,5 +640,6 @@ ArtistPages::~ArtistPages() {
 }
 
 TimerToken ArtistPages::show(const ArtistQuery& query, Told told) { return state_->show(query, std::move(told)); }
+void ArtistPages::setRules(const Rules& rules) { state_->setRules(rules); }
 void ArtistPages::refresh(const std::string& artistKey) { state_->refresh(artistKey); }
 JL_COMPONENT_END

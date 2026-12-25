@@ -231,6 +231,17 @@ inline id unwrapNSObject(service_ptr wrapped) {
 #endif
 }
 
+class preferences_page {
+public:
+    static constexpr GUID guid_display = {1, 2, 3, {4}};           // made up
+    preferences_page() { fake::services<preferences_page>().push_back(this); }
+    virtual ~preferences_page() = default;
+    virtual service_ptr instantiate() = 0;
+    virtual const char *get_name() = 0;
+    virtual GUID get_guid() = 0;
+    virtual GUID get_parent_guid() = 0;
+};
+
 class ui_element_mac {
 public:
     ui_element_mac() { fake::services<ui_element_mac>().push_back(this); }

@@ -14,12 +14,18 @@
 #import "../src/UI/BiographyContentView.h"
 #import "../src/UI/LightboxWindowController.h"
 #import "FakeServer.h"
+#import "../src/Core/BiographyServices.h"
+#import "../src/UI/BiographyPreferences.h"
+#include "biography/BiographySettings.h"
 #include "fb2k/SdkServices.h"
+
+extern "C" void JLSuiteAddButton(NSView *, NSButton *) {}
 
 #pragma mark - Pictures and lightbox
 
 static NSMutableArray<NSString *> *g_boxes;                        // "images from index", for each lightbox opened
 static void (^g_dismiss)(void);
+static std::atomic<unsigned long long> g_saved = 51ull << 20;       // of the pictures
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
@@ -29,6 +35,8 @@ static void (^g_dismiss)(void);
     return cache;
 }
 - (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *, ArtistImageOutcome))completion {}
+- (void)clear { g_saved = 0; }
+- (unsigned long long)bytesOnDisk { return g_saved; }
 @end
 
 @implementation LightboxWindowController
@@ -49,6 +57,8 @@ bool jl::fb2kx::guarded(const char *where, const std::function<void()> &f) noexc
     try { f(); return true; }
     catch (const std::exception &) { fake::console.push_back(where); return false; }
 }
+
+std::shared_ptr<jl::SettingsStore> jl::fb2kx::makeSettingsStore() { return jl::makeMemorySettings(); }
 
 /// A track that lives as long as the program.
 static metadb_handle *track(const std::map<std::string, std::string> &tags) {
@@ -73,9 +83,9 @@ static void changed(const metadb_handle_list &tracks, bool fromHook = false) {
 static void streamSays(const std::map<std::string, std::string> &tags) { player()->on_playback_dynamic_info_track(track(tags)->known.tags); }
 static void stop() { player()->on_playback_stop(play_control::stop_reason_user); }
 
-static NSViewController *newPanel() {
+static NSViewController *newPanel(NSDictionary *parameters = @{@"mode": @"full"}) {
     ui_element_mac *element = fake::services<ui_element_mac>().at(0);
-    NSViewController *panel = fb2k::unwrapNSObject(element->instantiate(fb2k::wrapNSObject(@{@"mode": @"full"})));
+    NSViewController *panel = fb2k::unwrapNSObject(element->instantiate(fb2k::wrapNSObject(parameters)));
     panel.view.frame = NSMakeRect(0, 0, 320, 400);
     return panel;
 }
@@ -532,6 +542,130 @@ static void testClosedPanel() {
     pause_(0.05);
 }
 
+#pragma mark - Preferences
+
+struct Answers final : jl::Prompts {
+    int button = 1;
+    std::vector<std::string> asked;
+    void ask(jl::Prompt p, std::function<void(int)> onMain) override { asked.push_back(p.title); onMain(button); }
+};
+
+static BiographyPreferences *newPage() {
+    BiographyPreferences *page = fb2k::unwrapNSObject(fake::services<preferences_page>().at(0)->instantiate());
+    (void)page.view;
+    [page viewWillAppear];
+    return page;
+}
+
+/// The control of this name for VoiceOver.
+static NSControl *control(BiographyPreferences *page, NSString *name) {
+    for (NSView *view in page.view.subviews) if ([view isKindOfClass:NSControl.class] && [view.accessibilityLabel isEqual:name] && [(NSControl *)view action]) return (NSControl *)view;
+    check(NO, [@"no control: " stringByAppendingString:name]);
+    return nil;
+}
+static void click(BiographyPreferences *page, NSString *name) {
+    NSButton *button = (NSButton *)control(page, name);
+    if (!button.enabled) { check(NO, [@"disabled: " stringByAppendingString:name]); return; }
+    [button performClick:nil];
+}
+static void choose(BiographyPreferences *page, NSString *name, NSString *choice) {
+    NSPopUpButton *popup = (NSPopUpButton *)control(page, name);
+    [popup selectItemWithTitle:choice];
+    [popup sendAction:popup.action to:popup.target];
+}
+
+static void testPage() {
+    preferences_page *service = fake::services<preferences_page>().at(0);
+    const GUID id = service->get_guid(), known = {0x9226d907, 0x5c35, 0x4388, {0xa1, 0x31, 0xdd, 0x22, 0x54, 0x1f, 0xf7, 0xbb}}, parent = service->get_parent_guid();
+    check(memcmp(&id, &known, sizeof id) == 0 && memcmp(&parent, &preferences_page::guid_display, sizeof parent) == 0, @"the page is where it was");
+    same(@(service->get_name()), @"Biography", @"its name");
+
+    BiographyPreferences *page = newPage();
+    [page.view layoutSubtreeIfNeeded];
+    NSArray<NSView *> *all = page.view.subviews;
+    check(all.count > 35 && page.view.frame.size.width == 460, @"the page");
+    const NSRect inside = NSInsetRect(page.view.bounds, 15, 15);
+    for (NSUInteger i = 0; i < all.count; i++) {
+        const NSRect frame = [all[i] alignmentRectForFrame:all[i].frame];
+        check(NSContainsRect(inside, frame), [NSString stringWithFormat:@"inside the page: %@ %@", all[i].accessibilityLabel ?: all[i], NSStringFromRect(frame)]);
+        for (NSUInteger j = 0; j < i; j++) {
+            const NSRect other = [all[j] alignmentRectForFrame:all[j].frame];
+            check(!NSIntersectsRect(frame, other), [NSString stringWithFormat:@"%@ over %@", all[i], all[j]]);
+        }
+        if (NSTextField *text = [all[i] isKindOfClass:NSTextField.class] ? (NSTextField *)all[i] : nil) {
+            const NSSize needed = [text.cell cellSizeForBounds:NSMakeRect(0, 0, text.frame.size.width, CGFLOAT_MAX)];
+            check(needed.width <= text.frame.size.width + 1 && needed.height <= text.frame.size.height + 1, [@"not cut: " stringByAppendingString:text.stringValue]);
+        }
+    }
+    check(control(page, @"Show pictures").enabled && !control(page, @"Forget My Corrections...").enabled, @"nothing to forget");
+}
+
+/// What is changed on the page shows in the panels at once.
+static void testSettings() {
+    jl::SettingsStore &store = jl::biography::settings();
+    BiographyPreferences *page = newPage();
+    NSViewController *panel = newPanel(), *fixed = newPanel(@{@"follow": @"playing"}), *odd = newPanel(@{@"follow": @"sideways"});
+    NSString *nothing = @"empty: Nothing found for ";
+    serve(@{});
+    player()->on_playback_new_track(by("Played"));
+    select({by("Clicked")});
+    shows(panel, [nothing stringByAppendingString:@"Clicked"], @"the newer one");
+    shows(odd, [nothing stringByAppendingString:@"Clicked"], @"a word that nobody knows counts as none");
+    shows(fixed, [nothing stringByAppendingString:@"Played"], @"what the layout says");
+    choose(page, @"Follow:", @"Playing track");
+    shows(panel, [nothing stringByAppendingString:@"Played"], @"the playing track");
+    choose(page, @"Follow:", @"Selected track, else playing");
+    shows(panel, [nothing stringByAppendingString:@"Clicked"], @"the selection");
+    player()->on_playback_new_track(by("Played next"));
+    staysAt(panel, [nothing stringByAppendingString:@"Clicked"], @"also while the next one plays");
+    shows(fixed, [nothing stringByAppendingString:@"Played next"], @"the layout still counts");
+    choose(page, @"Follow:", @"Whichever changed last");
+    shows(panel, [nothing stringByAppendingString:@"Played next"], @"as at first");
+    select({});
+
+    serve(services(@"Quiet Setting", @"Slow songs."));
+    player()->on_playback_new_track(by("Quiet Setting"));
+    NSString *whole = @"Quiet Setting | Slow songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Quiet Setting.jpg";
+    shows(panel, whole, @"text and pictures");
+    click(page, @"Show pictures");
+    shows(panel, [whole stringByReplacingOccurrencesOfString:@"strip Quiet Setting.jpg" withString:@"no strip"], @"no pictures");
+    check(!control(page, @"Pictures from Deezer").enabled && !control(page, @"Include logos and banners").enabled, @"the rest of the section is off");
+    click(page, @"Text from Last.fm");
+    shows(panel, @"empty: Nothing found for Quiet Setting", @"nor Last.fm");
+    check(!control(page, @"Show tags").enabled, @"which has the tags");
+    check(!store.getBool(jl::biography::kKeyPictures, true) && !store.getBool(jl::biography::kKeyTextLastFm, true), @"both are stored");
+    BiographyPreferences *next = newPage();
+    check([(NSButton *)control(next, @"Show pictures") state] == NSControlStateValueOff && [(NSButton *)control(next, @"Text from Wikipedia") state] == NSControlStateValueOn,
+          @"another page shows them");
+    click(page, @"Text from Last.fm");
+    click(page, @"Show pictures");
+    shows(panel, whole, @"all of it again");
+
+    // The buttons ask first.
+    const auto answers = std::make_shared<Answers>();
+    [page setPrompts:answers];
+    NSTextField *used = [page valueForKey:@"_used"];
+    waitUntil(^BOOL { return [used.stringValue isEqual:@"51 MB used"]; }, @"how much is used");
+    const auto kept = jl::biography::artistStore();
+    check(!kept->facts("name:quietsetting").empty(), @"the texts are kept");
+    click(page, @"Clear Saved Texts and Pictures...");
+    pause_(0.1);
+    check(g_saved > 0 && !kept->facts("name:quietsetting").empty(), @"Cancel");
+    answers->button = 0;
+    store.setString(jl::biography::kKeyChoices, "{}");
+    click(page, @"Clear Saved Texts and Pictures...");
+    waitUntil(^BOOL { return [used.stringValue isEqual:@"Less than 1 MB used"]; }, @"the size after it");
+    check(g_saved == 0 && kept->facts("name:quietsetting").empty(), @"all is cleared");
+    same(shown(panel), whole, @"what shows stays");
+    [page viewWillAppear];
+    check(store.getString(jl::biography::kKeyChoices, "") == "{}", @"the corrections stay");
+    click(page, @"Forget My Corrections...");
+    check(store.getString(jl::biography::kKeyChoices, "").empty() && !control(page, @"Forget My Corrections...").enabled, @"until they are forgotten");
+    check(answers->asked == std::vector<std::string>({"Clear the saved texts and pictures?", "Clear the saved texts and pictures?", "Forget your corrections?"}), @"each question");
+    stop();
+    shows(panel, kNothing, @"stopped");
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -546,6 +680,8 @@ int main() {
         @autoreleasepool { testChanges(); }
         @autoreleasepool { testTwoPanels(); }
         @autoreleasepool { testClosedPanel(); }
+        @autoreleasepool { testPage(); }
+        @autoreleasepool { testSettings(); }
         [NSFileManager.defaultManager removeItemAtPath:g_folder error:nil];
         printf("%s: %d checks, %d failures\n", g_failures == 0 ? "TESTS PASSED" : "TESTS FAILED", g_checks, g_failures);
         return g_failures == 0 ? 0 : 1;

@@ -29,6 +29,7 @@ public:
 
     // Resetting the token ends the interest, and the lookup with the last one. The token may outlive this.
     [[nodiscard]] TimerToken show(const ArtistQuery& query, Told told);
+    void setRules(const Rules& rules);                             // for the pages that are shown, too: asks only for what is new
     void refresh(const std::string& artistKey);                    // asks everybody again about an artist that is shown: ArtistPage::who.key()
 
 private:

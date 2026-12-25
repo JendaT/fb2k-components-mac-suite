@@ -7,7 +7,7 @@
 #import "Bridge.h"
 #import "../API/BiographySources.h"
 #include "Services.h"
-#include "biography/TextChoice.h"
+#include "biography/BiographySettings.h"
 
 JL_COMPONENT_BEGIN(biography)
 namespace {
@@ -31,6 +31,11 @@ std::string cacheFolder(std::string_view name) {
     return path::join(str([caches URLByAppendingPathComponent:@"foo_jl_biography"].path), name);
 }
 
+SettingsChanged& settingsChanged() {
+    static auto& shared = *new SettingsChanged;
+    return shared;
+}
+
 std::shared_ptr<ArtistStore> makeArtistStore() {
     // Not the profile's folder but always this one, whatever the profile is.
     NSString *support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
@@ -43,13 +48,19 @@ std::shared_ptr<ArtistStore> makeArtistStore() {
 static Rules rules() {
     std::vector<std::string> languages;
     for (NSString *language in NSLocale.preferredLanguages) languages.push_back(str(language));
-    return {.languages = wikipediaLanguages(languages)};
+    return readRules(settings(), languages);
+}
+
+std::shared_ptr<ArtistStore> artistStore() {
+    static const auto& shared = *new std::shared_ptr<ArtistStore>(makeArtistStore());
+    return shared;
 }
 
 std::shared_ptr<ArtistPages> artistPages() {
     const Services& s = services();
     static const auto& shared = *new std::shared_ptr<ArtistPages>(
-        std::make_shared<ArtistPages>(artistSources(), makeArtistStore(), s.reachability, s.executor, s.clock, s.log, rules()));
+        std::make_shared<ArtistPages>(artistSources(), artistStore(), s.reachability, s.executor, s.clock, s.log, rules()));
+    [[maybe_unused]] static const auto& changes = *new SettingsChanged::Token(settingsChanged().add([](const SettingsChange&) { shared->setRules(rules()); }));
     return shared;
 }
 JL_COMPONENT_END

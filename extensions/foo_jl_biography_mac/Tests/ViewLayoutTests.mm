@@ -449,6 +449,20 @@ static jl::biography::ArtistImage photo(std::string author) {
             .credit = {.author = std::move(author), .licence = "CC BY-SA 4.0", .licenceUrl = "https://licence.example/", .pageUrl = "https://commons.example/"}};
 }
 
+/// A logo: this grey in its upper half, nothing below.
+static NSImage *bar(uint8_t grey) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:64 pixelsHigh:64 bitsPerSample:8 samplesPerPixel:4
+        hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:256 bitsPerPixel:32];
+    memset(rep.bitmapData, 0, 256 * 64);
+    for (int i = 0; i < 64 * 32; i++) {
+        memset(rep.bitmapData + i * 4, grey ? 255 : 0, 3);
+        rep.bitmapData[i * 4 + 3] = 255;
+    }
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(64, 64)];
+    [image addRepresentation:rep];
+    return image;
+}
+
 static void testTileCredits() {
     ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
     strip.images = @[[[ArtistImage alloc] initWithCore:photo("Itokyl")],
@@ -472,6 +486,30 @@ static void testTileCredits() {
     draw(items[0]);
     check(NSEqualRects(g_imageFrom, NSZeroRect) && NSEqualRects(g_imageTo, NSMakeRect(8, 45, 104, 26)), @"a logo isn't cropped");
     check([g_captions isEqual:@[@"Fanart.tv"]], @"and has its caption");
+
+    // On a ground that it stands out from, also in the lightbox.
+    const auto ground = [](NSView *view, NSPoint at) {
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:static_cast<NSInteger>(view.bounds.size.width)
+            pixelsHigh:static_cast<NSInteger>(view.bounds.size.height) bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+            colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+        [view drawRect:view.bounds];
+        [NSGraphicsContext restoreGraphicsState];
+        return [rep colorAtX:static_cast<NSInteger>(at.x) y:rep.pixelsHigh - 1 - static_cast<NSInteger>(at.y)].redComponent;
+    };
+    for (const BOOL dark : {YES, NO}) {
+        [items[0] setValue:bar(dark ? 0 : 1) forKey:@"image"];
+        check((ground(items[0], {60, 40}) > 0.6) == dark, @"a dark logo has a light tile, a light one a dark tile");
+        g_waiting = [NSMutableArray array];
+        LightboxWindowController *box = [[LightboxWindowController alloc] initWithImages:strip.images initialIndex:0];
+        NSView *view = [box valueForKey:@"lightboxView"];
+        [box.window setFrame:NSMakeRect(0, 0, 400, 300) display:NO];
+        g_waiting[0](bar(dark ? 0 : 1), ArtistImageOutcomeThere);
+        [view layoutSubtreeIfNeeded];
+        const NSRect credit = frameOf(view, @"creditView");
+        check((ground(view, {200, NSMaxY(credit) + 8 + 2}) > 0.6) == dark, @"and stands out in the lightbox");
+    }
 
     // The same picture whose credit was renewed.
     BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];

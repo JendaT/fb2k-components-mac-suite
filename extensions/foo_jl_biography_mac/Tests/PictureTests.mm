@@ -9,7 +9,14 @@
 #import "../src/Core/ArtistImageCache.h"
 #import "Bridge.h"
 #import "FakeServer.h"
+#include "../src/Core/BiographyServices.h"
+#include "biography/BiographySettings.h"
 #include "biography/CacheKeys.h"
+
+jl::SettingsStore &jl::biography::settings() {
+    static jl::SettingsStore &store = *jl::makeMemorySettings().release();
+    return store;
+}
 
 static NSString *kept(NSString *folder, const std::string &name) {
     return [NSString stringWithFormat:@"%@/Caches/foo_jl_biography/%@/%@", g_folder, folder, jl::ns(name)];
@@ -112,10 +119,35 @@ static void testPictures() {
     same(asked(), @"ahead.png plain.png", @"only what isn't there");
 }
 
+/// The setting is the folder's limit, from the start and as it changes.
+static void testLimit() {
+    NSString *(^file)(NSString *) = ^(NSString *name) { return kept(@"images", jl::str(name)); };
+    void (^make)(NSString *, int, off_t) = ^(NSString *name, int age, off_t megabytes) {
+        [NSData.data writeToFile:file(name) atomically:YES];
+        truncate(file(name).fileSystemRepresentation, megabytes << 20);   // takes no room
+        [NSFileManager.defaultManager setAttributes:@{NSFileModificationDate: [NSDate dateWithTimeIntervalSinceNow:-age]} ofItemAtPath:file(name) error:nil];
+    };
+    [NSFileManager.defaultManager removeItemAtPath:kept(@"images", "") error:nil];
+    [NSFileManager.defaultManager createDirectoryAtPath:kept(@"images", "") withIntermediateDirectories:YES attributes:nil error:nil];
+    pause_(0.2);                                                   // the pictures of before may still be written
+    make(@"oldest_full", 300, 150);
+    make(@"older_full", 200, 150);
+    make(@"new_full", 100, 90);
+    jl::biography::settings().setInt(jl::biography::kKeyPictureLimit, 500);
+    ArtistImageCache *cache = [[ArtistImageCache alloc] init];
+    check(cache.bytesOnDisk >> 20 == 390 && exists(file(@"oldest_full")), @"more than the usual limit");
+    jl::biography::settings().setInt(jl::biography::kKeyPictureLimit, 100);
+    jl::biography::settingsChanged().notify({nullptr, {jl::biography::kKeyPictureLimit}});
+    check(cache.bytesOnDisk >> 20 == 90 && exists(file(@"new_full")), @"a smaller one holds at once");
+    [cache clear];
+    check(cache.bytesOnDisk == 0 && !exists(file(@"new_full")), @"cleared");
+}
+
 int main() {
     @autoreleasepool {
         startServer();
         testPictures();
+        testLimit();
         [NSFileManager.defaultManager removeItemAtPath:g_folder error:nil];
         printf("%s: %d checks, %d failures\n", g_failures == 0 ? "TESTS PASSED" : "TESTS FAILED", g_checks, g_failures);
         return g_failures == 0 ? 0 : 1;

@@ -16,6 +16,7 @@
 #import "LightboxWindowController.h"
 #import <QuartzCore/QuartzCore.h>
 #include "biography/BiographyPanel.h"
+#include "biography/BiographySettings.h"
 #include "biography/fb2k/ArtistWatch.h"
 
 using jl::biography::BiographyPanel;
@@ -70,7 +71,9 @@ struct Views final : jl::biography::PanelView {
 @implementation BiographyController {
     Views _views;
     std::unique_ptr<BiographyPanel> _panel;                        // from loadView on
+    std::optional<jl::biography::Follow> _follow;                  // what the layout says
     jl::biography::ArtistWatch::Observers::Token _artist;
+    jl::SettingsChanged::Token _settings;
 }
 
 - (instancetype)init {
@@ -81,6 +84,7 @@ struct Views final : jl::biography::PanelView {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _displayMode = params[@"mode"] ?: @"full";
+        if ([params[@"follow"] isKindOfClass:NSString.class]) _follow = jl::biography::followNamed(jl::str(params[@"follow"]));
     }
     return self;
 }
@@ -125,9 +129,12 @@ struct Views final : jl::biography::PanelView {
     __weak typeof(self) weakSelf = self;
     const auto look = [weakSelf] {
         typeof(self) strongSelf = weakSelf;                        // through the whole call
-        if (strongSelf) strongSelf->_panel->setTrack(jl::biography::artistWatch().artist());
+        if (!strongSelf) return;
+        const auto follow = strongSelf->_follow.value_or(jl::biography::readFollow(jl::biography::settings()));
+        strongSelf->_panel->setTrack(jl::biography::artistWatch().artist(follow));
     };
     _artist = jl::biography::artistWatch().add(look);
+    _settings = jl::biography::settingsChanged().add([look](const jl::SettingsChange &) { look(); });
     jl::biography::services().executor->postMain(look);
 }
 

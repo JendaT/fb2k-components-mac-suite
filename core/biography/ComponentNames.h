@@ -6,11 +6,9 @@
 // Other names match_name accepts. Never drop one: saved layouts refer to them.
 #define JL_LAYOUT_ALIASES "Artist Biography", "Biography", "artist_biography", \
     "foo_jl_biography", "jl_biography"
-#define JL_LAYOUT_PARAMETERS ""
+#define JL_LAYOUT_PARAMETERS "follow=last|playing|selection"
 #define JL_PREFERENCES_TITLE "Biography"
 #define JL_PREFERENCES_PATH "Display > " JL_PREFERENCES_TITLE
-#define JL_PREFERENCES_TEXT \
-    "The panel has no settings. It follows the playing track or the selected one, whichever changed last."
 #define JL_COMPONENT_FEATURES \
     "Features:\n" \
     "- Artist biography from Last.fm, Wikipedia as fallback\n" \

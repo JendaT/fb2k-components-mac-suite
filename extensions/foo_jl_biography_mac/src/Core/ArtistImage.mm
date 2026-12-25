@@ -7,6 +7,7 @@
 
 #import "ArtistImage.h"
 #import "Bridge.h"
+#include "biography/GalleryStrip.h"
 
 using CoreImage = jl::biography::ArtistImage;
 
@@ -40,3 +41,16 @@ using CoreImage = jl::biography::ArtistImage;
 }
 
 @end
+
+BOOL BiographyNeedsLightGround(NSImage *logo) {
+    constexpr std::size_t kSide = 32;
+    std::array<std::uint8_t, kSide * kSide * 4> pixels{};
+    CGImageRef image = [logo CGImageForProposedRect:NULL context:nil hints:nil];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(pixels.data(), kSide, kSide, 8, kSide * 4, space, static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast));
+    CGColorSpaceRelease(space);
+    if (!context) return NO;
+    CGContextDrawImage(context, CGRectMake(0, 0, kSide, kSide), image);
+    CGContextRelease(context);
+    return jl::biography::needsLightGround(pixels);
+}

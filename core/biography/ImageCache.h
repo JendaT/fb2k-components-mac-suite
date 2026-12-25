@@ -43,7 +43,7 @@ public:
 
     void setLimit(std::uint64_t bytes);                            // of the folder
     void clear();                                                  // in memory at once, on the disk soon
-    std::uint64_t bytesOnDisk();                                   // waits for the disk: not on the main thread
+    std::uint64_t bytesOnDisk();                                   // after what was to be written and cleared, so not on the main thread
 
 private:
     struct State;

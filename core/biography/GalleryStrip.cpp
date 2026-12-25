@@ -37,6 +37,19 @@ Rect fittedImage(Size image, Size item) {
     return {fitted.x + (fitted.w - image.w) / 2, fitted.y + (fitted.h - image.h) / 2, image.w, image.h};
 }
 
+bool needsLightGround(std::span<const std::uint8_t> pixels) {
+    constexpr double kLeastContrast = 0.25;
+    double lostOnDark = 0, lostOnLight = 0;
+    for (std::size_t i = 0; i + 3 < pixels.size(); i += 4) {
+        const double alpha = pixels[i + 3];
+        if (alpha == 0) continue;
+        const double grey = (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]) / alpha;
+        if (std::abs(grey - kDarkGround) < kLeastContrast) lostOnDark += alpha;
+        if (std::abs(grey - kLightGround) < kLeastContrast) lostOnLight += alpha;
+    }
+    return lostOnDark > lostOnLight;
+}
+
 Rect placeholderIcon(Size item) { return {(item.w - kIconSide) / 2, (item.h - kIconSide) / 2, kIconSide, kIconSide}; }
 
 Rect captionBand(Size item) { return {0, 0, item.w, std::min(kCaptionHeight, item.h)}; }

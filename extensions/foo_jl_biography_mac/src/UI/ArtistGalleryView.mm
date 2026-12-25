@@ -19,7 +19,7 @@
 
 @property (nonatomic, strong, nullable) NSImage *image;
 @property (nonatomic, copy, nullable) NSString *caption;           // whose the image is, at its lower edge
-@property (nonatomic, assign) BOOL isLogo;                         // shown whole on a dark ground
+@property (nonatomic, assign) BOOL isLogo;                         // shown whole, on a ground that it stands out from
 @property (nonatomic, assign) BOOL isLoading;
 @property (nonatomic, assign) NSUInteger index;
 @property (nonatomic, copy, nullable) NSURL *address;              // of the thumbnail; nil for a placeholder
@@ -32,6 +32,7 @@
     BOOL _isHovered;
     NSPoint _mouseDownLocation;
     BOOL _isTracking;
+    BOOL _isOnLight;                                               // a logo that is dark itself
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -59,6 +60,7 @@
 
 - (void)setImage:(NSImage *)image {
     _image = image;
+    _isOnLight = self.isLogo && image && BiographyNeedsLightGround(image);
     [self setNeedsDisplay:YES];
 
     if (image) {
@@ -121,7 +123,7 @@
     if (imageSize.width == 0 || imageSize.height == 0) return;
 
     if (self.isLogo) {
-        [[NSColor colorWithWhite:0.15 alpha:1.0] setFill];
+        [[NSColor colorWithWhite:_isOnLight ? jl::biography::kLightGround : jl::biography::kDarkGround alpha:1.0] setFill];
         NSRectFill(rect);
         [image drawInRect:jl::cg(jl::biography::fittedImage(jl::size(imageSize), jl::size(rect.size)))
                  fromRect:NSZeroRect
