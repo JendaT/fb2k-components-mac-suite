@@ -33,7 +33,9 @@ inline std::map<std::string, int64_t> store;   // full key -> value
 inline bool playing = false;
 inline double playTime = 0.0;                  // seconds
 inline bool rightInverted = false;
+inline bool sound = true;                      // off: the stream has no audio for the time yet
 inline int openStreams = 0;
+inline std::vector<std::string> console;
 }
 
 class exception_aborted : public std::exception {};
@@ -153,6 +155,7 @@ public:
         return fake::playing;
     }
     bool get_chunk_absolute(audio_chunk& chunk, double from, double length) {
+        if (!fake::sound) return false;
         const int64_t first = std::llround(from * kSignalRate);
         const int64_t count = std::llround(length * kSignalRate);
         chunk.data.resize((size_t)count * 2);
@@ -208,7 +211,9 @@ public:
 
 class initquit {
 public:
+    initquit() { all().push_back(this); }
     virtual ~initquit() {}
+    static std::vector<initquit*>& all() { static std::vector<initquit*> v; return v; }
     virtual void on_init() {}
     virtual void on_quit() {}
 };
@@ -216,9 +221,12 @@ public:
 
 class FB2K_console_formatter {
 public:
-    template <class T> FB2K_console_formatter& operator<<(const T&) { return *this; }
+    ~FB2K_console_formatter() { fake::console.push_back(_line.str()); }
+    template <class T> FB2K_console_formatter& operator<<(const T& v) { _line << v; return *this; }
+private:
+    std::ostringstream _line;
 };
 namespace console {
-inline void error(const char*) {}
-inline void print(const char*) {}
+inline void error(const char* line) { fake::console.push_back(line); }
+inline void print(const char* line) { fake::console.push_back(line); }
 }

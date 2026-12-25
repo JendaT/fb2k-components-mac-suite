@@ -4,9 +4,10 @@
 //
 //  Compares the panel with what it did when fixtures/ was recorded: what each
 //  stored setting turns into, the theme presets, the bar readings and trace
-//  pixels for a fixed signal, and pictures of the grid, labels and bars. The
-//  real controller, view and stream reader run here on a fake SDK, a clock
-//  that the test moves and a window that is never shown.
+//  pixels for a fixed signal, and pictures of the grid, labels and bars. Also:
+//  when the panel holds a stream, and what it says on the console. The real
+//  controller, view and stream reader run here on a fake SDK, a clock that the
+//  test moves and a window that is never shown.
 //
 //  On the system in fixtures/recorded-on.txt everything has to be equal.
 //  Elsewhere the last digits may differ, and so may the text's edges. That room
@@ -217,6 +218,7 @@ public:
         fake::playTime = 1.0;
         fake::playing = true;
         fake::rightInverted = false;
+        fake::sound = true;
         _window = [[ReferenceWindow alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
                                                      styleMask:NSWindowStyleMaskBorderless
                                                        backing:NSBackingStoreBuffered
@@ -229,7 +231,9 @@ public:
         [_window.contentView addSubview:controller.view];
         controller.scopeView.frame = controller.view.bounds;
     }
-    ~Panel() { [controller.view removeFromSuperview]; }
+    ~Panel() { leave(); }
+    void enter() { [_window.contentView addSubview:controller.view]; }
+    void leave() { [controller.view removeFromSuperview]; }
 
     // `clockRuns` off: paused, the stream keeps reporting the same time.
     void tick(double step = kStep, bool clockRuns = true) {
@@ -562,6 +566,90 @@ void testSystemAppearance() {
     NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
 }
 
+#pragma mark - The stream and the console
+
+bool isReadyLine(const std::string& line) {
+    const std::string start = "[Vectorscope] stream ready after ", end = " ms";
+    return line.starts_with(start) && line.ends_with(end) &&
+           line.find_first_not_of("0123456789", start.size()) == line.size() - end.size();
+}
+
+// A panel keeps its stream while it is hidden, and lets go of it when it leaves the window.
+void testStream() {
+    g_context = "stream";
+    store({});
+    CHECK_EQ(fake::openStreams, 0, "no stream without a panel");
+    Panel panel(200, 200, 1);
+    CHECK_EQ(fake::openStreams, 1, "a stream as soon as the panel is in a window");
+    fake::console.clear();
+    fake::sound = false;
+    for (int i = 0; i < 19; ++i) panel.tick();
+    CHECK_EQ(fake::console.size(), 0, "nothing to say before there is audio");
+    fake::sound = true;
+    for (int i = 0; i < 3; ++i) panel.tick();
+    CHECK_EQ(fake::console.size(), 2, "two lines, once");
+    CHECK(isReadyLine(fake::console.at(0)), "the stream's line");
+    CHECK(fake::console.at(1) == "[Vectorscope] first live frame 312 ms after shown", "the panel's line");
+    CHECK(panel.trace().length > 0, "a trace");
+
+    fake::console.clear();
+    panel.controller.view.hidden = YES;
+    [panel.controller viewDidDisappear];
+    CHECK_EQ(fake::openStreams, 1, "a hidden panel keeps its stream");
+    CHECK_EQ(panel.trace().length, 0, "but not its trace");
+    panel.tick();
+    CHECK_EQ(panel.trace().length, 0, "and draws nothing");
+    panel.controller.view.hidden = NO;
+    [panel.controller viewDidAppear];
+    panel.tick();
+    CHECK(panel.trace().length > 0, "shown again, it draws at once");
+    CHECK_EQ(fake::console.size(), 0, "and has nothing to say");
+
+    panel.leave();
+    CHECK_EQ(fake::openStreams, 0, "out of the window, no stream");
+    panel.controller.view.hidden = YES;
+    panel.enter();
+    CHECK_EQ(fake::openStreams, 1, "a panel that enters hidden has one");
+    panel.controller.view.hidden = NO;
+    panel.tick();
+    CHECK_EQ(fake::console.size(), 1, "a new stream is timed again");
+    CHECK(isReadyLine(fake::console.at(0)), "the new stream's line");
+
+    // Not playing: the stream isn't timed, and the panel wasn't shown during playback.
+    panel.leave();
+    fake::console.clear();
+    fake::playing = false;
+    panel.enter();
+    for (int i = 0; i < 20; ++i) panel.tick();
+    fake::playing = true;
+    panel.tick();
+    CHECK_EQ(fake::console.size(), 1, "only the stream's line");
+}
+
+// The last test: nothing starts again after this.
+void testQuit() {
+    g_context = "quit";
+    store({});
+    Panel shown(100, 100, 1), hidden(100, 100, 1), away(100, 100, 1);
+    {
+        Panel gone(100, 100, 1);
+    }
+    shown.tick();
+    hidden.controller.view.hidden = YES;
+    away.leave();
+    CHECK_EQ(fake::openStreams, 2, "two panels in a window");
+    for (initquit* q : initquit::all()) q->on_quit();
+    CHECK_EQ(fake::openStreams, 0, "all streams are gone when the quit handler returns");
+    shown.tick();
+    hidden.controller.view.hidden = NO;
+    hidden.tick();
+    away.enter();
+    away.tick();
+    [away.controller viewDidAppear];
+    away.tick();
+    CHECK_EQ(fake::openStreams, 0, "none is made after that");
+}
+
 } // namespace
 
 int main() {
@@ -589,6 +677,8 @@ int main() {
         testPictures();
         testSystemAppearance();
         CHECK_EQ(fake::openStreams, 0, "a panel that left its window keeps no stream");
+        testStream();
+        testQuit();
     }
     TEST_MAIN_END();
 }
