@@ -1,6 +1,6 @@
 #include "album_art/LightboxModel.h"
 #include "common/tests/Check.h"
-#include "common/tests/Fakes.h"
+#include "PictureSamples.h"
 
 using namespace jl;
 using namespace jl::album_art;
@@ -13,16 +13,16 @@ RemoteArtwork artwork(const std::string& name, RemoteType type = RemoteType::Fro
 
 struct Window final : LightboxModel::Client {
     LightboxModel::Decoded decode(SharedBytes bytes) override {
-        const std::string text(bytes->begin(), bytes->end());
-        if (text == "broken" || text.empty()) return {};
-        return {std::make_shared<const std::string>(text), bytesEach};
+        const std::string name = samples::nameOf(*bytes);
+        if (name == "undecodable") return {};
+        return {std::make_shared<const std::string>(name), bytesEach};
     }
     void changed() override { ++changes; }
     void filtersChanged() override { events += "filters "; }
     void close() override { events += "close "; }
     void cancelled() override { events += "cancelled "; }
     void chosen(std::vector<ChosenPicture> pictures) override {
-        for (const ChosenPicture& c : pictures) events += c.artwork.fullUrl.value_or("no link") + "=" + *static_cast<const std::string*>(c.picture.get()) + " ";
+        for (const ChosenPicture& c : pictures) events += c.artwork.fullUrl.value_or("no link") + "=" + *static_cast<const std::string*>(c.shown.get()) + (samples::nameOf(*c.picture.bytes) == *static_cast<const std::string*>(c.shown.get()) ? " " : "? ");
     }
     std::string look() { return std::exchange(events, {}); }
     std::string events;
@@ -31,13 +31,13 @@ struct Window final : LightboxModel::Client {
 };
 
 struct Box {
-    explicit Box(std::vector<RemoteArtwork> results, std::size_t first = 0) : model(LightboxModel::create(std::move(results), first, http, executor, window)) { model->start(); }
+    explicit Box(std::vector<RemoteArtwork> results, std::size_t first = 0) : model(LightboxModel::create(std::move(results), first, std::make_shared<PictureLoader>(http, executor, std::make_shared<samples::FakeCodec>()), window)) { model->start(); }
 
-    // What the last request brings; others that were cancelled come back first. "": it fails.
+    // The picture of this name that the last request brings; others that were cancelled come back first. "": it fails. "broken": no picture.
     void arrives(const std::string& body, int status = 200) {
         http->setAnswer([body, status](const HttpRequest&) -> Result<HttpResponse> {
             if (body.empty()) return Error{ErrorKind::Timeout, 0, ""};
-            return FakeHttp::text(status, body);
+            return FakeHttp::text(status, body == "broken" ? "<html>" : samples::jpeg(body));
         });
         const std::size_t n = http->waiting();
         for (std::size_t i = 0; i < n; ++i) {
@@ -76,9 +76,10 @@ TEST(theFirstPicture) {
     CHECK_EQ(b.window->look(), "filters ");
     CHECK_EQ(b.last(), "full/b");
     CHECK_EQ(b.says(), "none loading [x]off Save Selected off");
-    CHECK_EQ(b.model->view().info, "2 of 2 - Back from S");
+    CHECK_EQ(b.model->view().info, "2 of 2 \xC2\xB7 Back \xC2\xB7 S");
     CHECK(b.model->view().canStep);
-    b.arrives("B", 404);                                           // what the server says of it doesn't count
+    b.arrives("B");
+    CHECK_EQ(b.model->view().info, "2 of 2 \xC2\xB7 Back \xC2\xB7 100 x 80 \xC2\xB7 S");
     CHECK_EQ(b.says(), "B [x] Save Selected (1)");
     b.model->confirm();
     CHECK_EQ(b.window->look(), "close full/b=B ");
@@ -94,9 +95,11 @@ TEST(theLineAboutIt) {
     RemoteArtwork narrow = artwork("b", RemoteType::Other);
     narrow.resolution = {0, 700};
     Box b({a, narrow});
-    CHECK_EQ(b.model->view().info, "1 of 2 - Front (Vinyl, Limited Edition) - 600x600 from S");
+    CHECK_EQ(b.model->view().info, "1 of 2 \xC2\xB7 Front (Vinyl, Limited Edition) \xC2\xB7 S");
+    b.arrives("A");                                                // its true size, not the service's
+    CHECK_EQ(b.model->view().info, "1 of 2 \xC2\xB7 Front (Vinyl, Limited Edition) \xC2\xB7 100 x 80 \xC2\xB7 S");
     b.model->step(1);
-    CHECK_EQ(b.model->view().info, "2 of 2 - Other from S");
+    CHECK_EQ(b.model->view().info, "2 of 2 \xC2\xB7 Other \xC2\xB7 S");
     b.model->step(1);
     CHECK_EQ(b.model->view().info.substr(0, 6), "1 of 2");
     b.model->step(-1);
@@ -116,16 +119,16 @@ TEST(filters) {
     b.model->showFilter(3);
     CHECK_EQ(labels(), "[All (5)][Front (1)][Booklet (1)]<Artist (2)>");
     CHECK_EQ(b.window->look(), "filters ");
-    CHECK_EQ(b.model->view().info, "1 of 2 - Artist from S");
+    CHECK_EQ(b.model->view().info, "1 of 2 \xC2\xB7 Artist \xC2\xB7 S");
     CHECK_EQ(b.last(), "full/c");
     b.model->step(-1);
     CHECK_EQ(b.last(), "full/d");
     b.model->showFilter(2);
     CHECK(!b.model->view().canStep);
     b.model->showFilter(4);                                        // there is none
-    CHECK_EQ(b.model->view().info, "1 of 1 - Booklet from S");
+    CHECK_EQ(b.model->view().info, "1 of 1 \xC2\xB7 Booklet \xC2\xB7 S");
     b.model->showFilter(0);
-    CHECK_EQ(b.model->view().info, "1 of 5 - Front from S");
+    CHECK_EQ(b.model->view().info, "1 of 5 \xC2\xB7 Front \xC2\xB7 S");
 }
 
 TEST(keys) {
@@ -142,9 +145,9 @@ TEST(keys) {
     CHECK(b.model->key(Box::key(Key::Left)));
     CHECK_EQ(b.model->view().info.substr(0, 1), "1");
     CHECK(b.model->key(Box::key(Key::Character, "3")));
-    CHECK_EQ(b.model->view().info, "1 of 1 - Back from S");
+    CHECK_EQ(b.model->view().info, "1 of 1 \xC2\xB7 Back \xC2\xB7 S");
     CHECK(b.model->key(Box::key(Key::Character, "9")));            // no such filter, but not passed on
-    CHECK_EQ(b.model->view().info, "1 of 1 - Back from S");
+    CHECK_EQ(b.model->view().info, "1 of 1 \xC2\xB7 Back \xC2\xB7 S");
     for (const KeyInput& other : {Box::key(Key::Character, "0"), Box::key(Key::Character, "a"), Box::key(Key::Character, "\xC3\xA9"), Box::key(Key::Up), Box::key(Key::Return)}) CHECK(!b.model->key(other));
 }
 
@@ -291,7 +294,8 @@ TEST(missingLinks) {
     Box b({thumb, full, none});
     CHECK_EQ(b.last(), "small/a");
     b.arrives("");
-    CHECK_EQ(b.asked(), 2u);                                       // the same once more
+    CHECK_EQ(b.asked(), 1u);                                       // not the same once more by itself
+    b.model->retry();
     CHECK_EQ(b.last(), "small/a");
     b.arrives("A");
     CHECK_EQ(b.says(), "A [x] Save Selected (1)");                 // though it isn't equal to itself
@@ -308,6 +312,50 @@ TEST(missingLinks) {
     CHECK_EQ(b.says(), "none 'No image URL available' [ ]off Save Selected (1)");
     b.model->setTicked(true);
     CHECK_EQ(b.chosen(), "no link=A ");
+}
+
+// Largest first, and the small one last.
+TEST(aSmallOneStandsIn) {
+    RemoteArtwork a = artwork("a");
+    a.largerUrls = {"huge/a"};
+    Box b({a, artwork("b", RemoteType::Back)});
+    CHECK_EQ(b.last(), "huge/a");
+    b.arrives("A", 403);
+    CHECK_EQ(b.last(), "full/a");
+    b.arrives("A", 404);
+    CHECK_EQ(b.last(), "small/a");
+    b.arrives("a");
+    CHECK_EQ(b.model->view().info, "Only a small preview could be loaded (100 x 80)");
+    CHECK_EQ(b.says(), "a [x] Save Selected (1)");
+    b.model->step(1);
+    b.model->step(1);                                              // the whole one may come this time
+    CHECK_EQ(b.last(), "huge/a");
+    CHECK_EQ(b.model->view().info, "1 of 2 \xC2\xB7 Front \xC2\xB7 S");
+    b.arrives("A", 403);
+    b.arrives("A");
+    CHECK_EQ(b.model->view().info, "1 of 2 \xC2\xB7 Front \xC2\xB7 100 x 80 \xC2\xB7 S");
+    CHECK_EQ(b.chosen(), "full/a=A ");
+    const std::size_t asked = b.asked();
+    b.model->step(1);
+    b.model->step(1);                                              // and is kept, though the largest wasn't there
+    CHECK_EQ(b.asked(), asked + 1);
+    CHECK_EQ(b.says(), "A [x] Save Selected (1)");
+}
+
+TEST(whatThePlatformCannotDecode) {
+    Box b({artwork("a")});
+    b.arrives("undecodable");
+    CHECK_EQ(b.says(), "none 'Invalid image data' [x]off Save Selected off");
+}
+
+// The files count too.
+TEST(largeFilesAreNotKept) {
+    Box b({artwork("a"), artwork("b", RemoteType::Back)});
+    b.window->bytesEach = LightboxModel::kMostBytes - 10;
+    b.arrives("A");
+    b.model->step(1);
+    b.model->step(1);
+    CHECK_EQ(b.last(), "full/a");
 }
 
 TEST(quickSteps) {

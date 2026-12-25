@@ -74,15 +74,14 @@ struct LightboxClient final : LightboxModel::Client {
 
 - (instancetype)initWithResults:(std::vector<jl::album_art::RemoteArtwork>)results
                           first:(std::size_t)first
-                           http:(std::shared_ptr<jl::HttpClient>)http
-                       executor:(std::shared_ptr<jl::Executor>)executor
+                         loader:(std::shared_ptr<jl::album_art::PictureLoader>)loader
                             end:(AlbumArtLightboxEnd)end {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         const auto client = std::make_shared<LightboxClient>();
         client->controller = self;
         client->end = std::move(end);
-        _model = LightboxModel::create(std::move(results), first, std::move(http), std::move(executor), client);
+        _model = LightboxModel::create(std::move(results), first, std::move(loader), client);
     }
     return self;
 }

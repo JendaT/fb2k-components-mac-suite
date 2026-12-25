@@ -6,14 +6,13 @@
 
 JL_COMPONENT_BEGIN(album_art)
 
-std::shared_ptr<LightboxModel> LightboxModel::create(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<HttpClient> http,
-                                                     std::shared_ptr<Executor> executor, std::shared_ptr<Client> client) {
-    return std::shared_ptr<LightboxModel>(new LightboxModel(std::move(results), first, std::move(http), std::move(executor), std::move(client)));
+std::shared_ptr<LightboxModel> LightboxModel::create(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<PictureLoader> loader,
+                                                     std::shared_ptr<Client> client) {
+    return std::shared_ptr<LightboxModel>(new LightboxModel(std::move(results), first, std::move(loader), std::move(client)));
 }
 
-LightboxModel::LightboxModel(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor,
-                             std::shared_ptr<Client> client)
-    : results_(std::move(results)), http_(std::move(http)), executor_(std::move(executor)), client_(std::move(client)), at_(std::min(first, results_.size() - 1)) {
+LightboxModel::LightboxModel(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<PictureLoader> loader, std::shared_ptr<Client> client)
+    : results_(std::move(results)), loader_(std::move(loader)), client_(std::move(client)), at_(std::min(first, results_.size() - 1)) {
     for (std::size_t i = 0; i < results_.size(); ++i) shown_.push_back(i);
 }
 
@@ -52,76 +51,83 @@ void LightboxModel::step(int by) {
 void LightboxModel::show() {
     const RemoteArtwork& a = shown();
     view_.canStep = shown_.size() > 1;
-    view_.info = std::to_string(at_ + 1) + " of " + std::to_string(shown_.size()) + " - " + remoteTypeName(a.type);
-    if (!a.variants.empty()) view_.info += " (" + text::join(a.variants, ", ") + ")";
-    if (a.resolution.w > 0) view_.info += " - " + num::fixed(a.resolution.w, 0) + "x" + num::fixed(a.resolution.h, 0);
-    view_.info += " from " + a.sourceName;
     if (following_ == a.type && !shownIsTicked()) {
         ticked_[a.type] = shown_[at_];
         pictures_.erase(a.type);
     }
-    load(false);
+    load();
+}
+
+void LightboxModel::updateInfo() {
+    const RemoteArtwork& a = shown();
+    const auto size = [](Size s) { return num::fixed(s.w, 0) + " x " + num::fixed(s.h, 0); };
+    if (loaded_ && loaded_->file.thumbnail) {
+        view_.info = "Only a small preview could be loaded (" + size(loaded_->file.pixels) + ")";
+        return;
+    }
+    std::vector<std::string> parts{std::to_string(at_ + 1) + " of " + std::to_string(shown_.size()), remoteTypeName(a.type)};
+    if (!a.variants.empty()) parts.back() += " (" + text::join(a.variants, ", ") + ")";
+    if (loaded_) parts.push_back(size(loaded_->file.pixels));      // what the service says of it isn't always true
+    parts.push_back(a.sourceName);
+    view_.info = text::join(parts, " \xC2\xB7 ");
 }
 
 // Loading
 
-void LightboxModel::load(bool thumbnail) {
+void LightboxModel::load() {
     stopDownload();
-    view_.picture = nullptr;                                       // it may be another result's
+    loaded_.reset();                                               // it may be another result's
+    view_.picture = nullptr;
     view_.loading = false;
     view_.error.reset();
-    const RemoteArtwork& a = shown();
-    std::optional<std::string> url = thumbnail ? a.thumbnailUrl : a.fullUrl;
-    if (!url) url = a.thumbnailUrl ? a.thumbnailUrl : a.fullUrl;
-    if (!url) {
+    updateInfo();
+    const std::vector<PictureAddress> addresses = pictureAddresses(shown());
+    if (addresses.empty()) {
         fail("No image URL available");
         return;
     }
-    if (const AnyPicture* known = cache_.get(*url)) {
-        take(AnyPicture(*known));
+    if (const Loaded* known = cache_.get(addresses.front().url)) {
+        take(*known);
         return;
     }
-
-    download_ = std::make_shared<Download>(Download{.url = *url, .thumbnail = thumbnail});
+    download_ = std::make_shared<CancelToken>();
     view_.loading = true;
     updateTick();
     updateConfirm();
-    HttpRequest request;
-    request.url = *url;
-    http_->send(std::move(request), download_->token, [self = shared_from_this(), download = download_](jl::Result<HttpResponse> r) mutable {
-        SharedBytes bytes = r ? std::make_shared<const Bytes>(std::move(r.value().body)) : nullptr;   // whatever the status is
-        const auto executor = self->executor_;                     // self goes along, to end on the main thread
-        executor->postMain([self = std::move(self), download, bytes = std::move(bytes)] { self->landed(download, bytes); });
-    });
+    loader_->load(shown(), *download_, [self = shared_from_this(), download = download_](const Result<Picture>& r) { self->landed(download, r); });
     client_->changed();
 }
 
-// The HttpClient tells of its end all the same, maybe late: landed() goes by download_.
+// The loader tells of its end all the same, maybe late: landed() goes by download_.
 void LightboxModel::stopDownload() {
-    if (const auto download = std::exchange(download_, nullptr)) download->token.cancel();
+    if (const auto download = std::exchange(download_, nullptr)) download->cancel();
 }
 
-void LightboxModel::landed(const std::shared_ptr<Download>& download, SharedBytes bytes) {
+void LightboxModel::landed(const std::shared_ptr<CancelToken>& download, const Result<Picture>& picture) {
     if (download != download_) return;
     download_ = nullptr;
     view_.loading = false;
-    const char* failure = "Failed to load image";
-    if (bytes) {
-        const Decoded decoded = client_->decode(std::move(bytes));
-        if (decoded.picture) {
-            cache_.put(download->url, decoded.picture, decoded.bytes);
-            take(decoded.picture);
-            return;
-        }
-        failure = "Invalid image data";
+    if (!picture) {
+        fail(picture.error().kind == ErrorKind::Malformed ? "Invalid image data" : "Failed to load image");
+        return;
     }
-    if (!download->thumbnail && shown().thumbnailUrl) load(true);
-    else fail(failure);
+    const Decoded decoded = client_->decode(picture.value().bytes);
+    if (!decoded.picture) {
+        fail("Invalid image data");
+        return;
+    }
+    Loaded loaded{picture.value(), decoded.picture};
+    const std::vector<PictureAddress> addresses = pictureAddresses(shown());
+    // A small one that only stands in isn't kept: the whole one may come the next time.
+    if (!loaded.file.thumbnail || addresses.size() == 1) cache_.put(addresses.front().url, loaded, decoded.bytes + loaded.file.bytes->size());
+    take(std::move(loaded));
 }
 
-void LightboxModel::take(const AnyPicture& picture) {
-    view_.picture = picture;
-    if (shownIsTicked()) pictures_[shown().type] = picture;
+void LightboxModel::take(Loaded picture) {
+    loaded_ = std::move(picture);
+    view_.picture = loaded_->shown;
+    if (shownIsTicked()) pictures_.insert_or_assign(shown().type, *loaded_);
+    updateInfo();
     updateTick();
     updateConfirm();
     client_->changed();
@@ -143,7 +149,7 @@ bool LightboxModel::shownIsTicked() const {
 
 void LightboxModel::updateTick() {
     view_.ticked = shownIsTicked();
-    view_.canTick = view_.picture != nullptr;
+    view_.canTick = loaded_.has_value();
 }
 
 void LightboxModel::updateConfirm() {
@@ -152,12 +158,12 @@ void LightboxModel::updateConfirm() {
 }
 
 void LightboxModel::setTicked(bool on) {
-    if (!view_.picture) return;
+    if (!loaded_) return;
     const RemoteType type = shown().type;
     if (following_ == type) following_.reset();
     if (on) {
         ticked_[type] = shown_[at_];
-        pictures_[type] = view_.picture;
+        pictures_.insert_or_assign(type, *loaded_);
     } else {
         ticked_.erase(type);
         pictures_.erase(type);
@@ -197,7 +203,7 @@ void LightboxModel::confirm() {
     stopDownload();
     client_->close();
     std::vector<ChosenPicture> chosen;
-    for (const auto& [type, picture] : pictures_) chosen.push_back({results_[ticked_.at(type)], picture});
+    for (const auto& [type, picture] : pictures_) chosen.push_back({results_[ticked_.at(type)], picture.file, picture.shown});
     client_->chosen(std::move(chosen));
 }
 

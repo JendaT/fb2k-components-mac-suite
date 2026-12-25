@@ -41,8 +41,9 @@ struct ThumbnailHttp final : jl::HttpClient {
 static const auto http = std::make_shared<ThumbnailHttp>();
 
 bool AlbumArtOnline(void) { return fakes::online; }
-std::shared_ptr<jl::Executor> AlbumArtSharedExecutor(void) { return {std::shared_ptr<void>(), &fakes::executor()}; }
-std::shared_ptr<jl::HttpClient> AlbumArtOnlineHttp(void) { return http; }
+std::shared_ptr<jl::album_art::PictureLoader> AlbumArtPictureLoader(void) {
+    return std::make_shared<jl::album_art::PictureLoader>(http, std::shared_ptr<jl::Executor>(std::shared_ptr<void>(), &fakes::executor()), jl::makeImageCodec());
+}
 struct PanelLog final : jl::Log {
     void line(std::string_view text) override { CHECK_TRUE(text.find('/') == text.npos, "no path in the system's log"); }
 };

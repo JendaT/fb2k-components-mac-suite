@@ -8,7 +8,7 @@
 #include <iterator>
 
 // sources.json was recorded from the Mac component when it still asked with NSURLSession: requests, replies and what
-// became of them. All names in it are invented.
+// became of them. The larger addresses were added by hand. All names in it are invented.
 namespace fixtures {
 using namespace jl;
 using namespace jl::album_art;
@@ -29,9 +29,15 @@ inline Json described(const std::vector<RemoteArtwork>& artwork) {
     for (const RemoteArtwork& a : artwork) {
         Json variants = Json::array();
         for (const std::string& v : a.variants) variants.push(Json::string(v));
-        out.push(Json::object({{"source", Json::string(a.sourceId)}, {"name", Json::string(a.sourceName)}, {"thumbnail", link(a.thumbnailUrl)},
+        Json one = Json::object({{"source", Json::string(a.sourceId)}, {"name", Json::string(a.sourceName)}, {"thumbnail", link(a.thumbnailUrl)},
                                {"full", link(a.fullUrl)}, {"width", Json::number(a.resolution.w)}, {"height", Json::number(a.resolution.h)},
-                               {"type", Json::integer(static_cast<int>(a.type))}, {"variants", variants}}));
+                               {"type", Json::integer(static_cast<int>(a.type))}, {"variants", variants}});
+        if (!a.largerUrls.empty()) {
+            Json larger = Json::array();
+            for (const std::string& url : a.largerUrls) larger.push(Json::string(url));
+            one.set("larger", larger);
+        }
+        out.push(one);
     }
     return out;
 }

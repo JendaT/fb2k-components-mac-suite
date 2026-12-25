@@ -410,7 +410,6 @@ struct SaveHost final : jl::album_art::SaveHost {
     int askAndWait(const jl::Prompt &) override { return 0; }
     bool exists(const std::string &) override { return false; }
     bool writable(const std::string &) override { return true; }
-    jl::Bytes jpeg(const jl::album_art::AnyPicture &, double) override { return {1}; }
     std::optional<std::string> write(const std::string &, jl::ByteView) override { return "No"; }
     jl::album_art::EmbedReport embed(const std::string &, jl::album_art::RemoteType, jl::ByteView) override { return {jl::album_art::EmbedOutcome::SdkError, "No"}; }
     static inline std::uint64_t options = 0;
@@ -425,8 +424,7 @@ struct SaveChoice final : jl::album_art::SaveChoice {
 }  // namespace fakes
 
 @implementation ArtworkLightboxController
-- (instancetype)initWithResults:(std::vector<jl::album_art::RemoteArtwork>)results first:(std::size_t)first http:(std::shared_ptr<jl::HttpClient>)http
-                       executor:(std::shared_ptr<jl::Executor>)executor end:(AlbumArtLightboxEnd)end {
+- (instancetype)initWithResults:(std::vector<jl::album_art::RemoteArtwork>)results first:(std::size_t)first loader:(std::shared_ptr<jl::album_art::PictureLoader>)loader end:(AlbumArtLightboxEnd)end {
     self = [super initWithNibName:nil bundle:nil];
     fakes::lightbox = std::move(end);
     fakes::note("lightbox: " + std::to_string(results.size()) + " results, from " + results[first].fullUrl->substr(results[first].fullUrl->rfind('/') + 1) + ", for " + fakes::playing->title);

@@ -24,8 +24,7 @@ struct AlbumArtLightboxEnd {
 /// first: the place of the result it begins with
 - (instancetype)initWithResults:(std::vector<jl::album_art::RemoteArtwork>)results
                           first:(std::size_t)first
-                           http:(std::shared_ptr<jl::HttpClient>)http
-                       executor:(std::shared_ptr<jl::Executor>)executor
+                         loader:(std::shared_ptr<jl::album_art::PictureLoader>)loader
                             end:(AlbumArtLightboxEnd)end NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithNibName:(nullable NSNibName)nibNameOrNil bundle:(nullable NSBundle *)nibBundleOrNil NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;

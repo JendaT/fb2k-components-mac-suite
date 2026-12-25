@@ -93,5 +93,7 @@ std::optional<std::string> textIn(const Json& object, std::string_view key);   /
 
 // stringByReplacingOccurrencesOfString: leaves a character alone if a combining mark follows it.
 std::string replacedText(std::string_view s, std::string_view from, std::string_view to);
+// For RemoteArtwork::largerUrls: larger, if it differs from given, whose name then has the size in it.
+std::vector<std::string> largerLink(std::string_view given, std::string_view larger);
 
 JL_COMPONENT_END

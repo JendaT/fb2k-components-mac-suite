@@ -227,7 +227,7 @@ PanelOptions Options(NSDictionary *parameters) {
     self.artView.isSquare = _options.square;
     self.artView.isZoomable = _options.zoomable;
     self.view = self.artView;
-    _search = std::make_unique<PanelSearch>(AlbumArtNewOnlineSearch, AlbumArtOnlineHttp(), AlbumArtSharedExecutor(), self.artView.footer, std::make_shared<Thumbnails>());
+    _search = std::make_unique<PanelSearch>(AlbumArtNewOnlineSearch, AlbumArtPictureLoader(), self.artView.footer, std::make_shared<Thumbnails>());
     _model->viewMade();
 }
 
@@ -343,8 +343,7 @@ PanelOptions Options(NSDictionary *parameters) {
     __weak AlbumArtController *weakSelf = self;
     self.lightboxController = [[ArtworkLightboxController alloc] initWithResults:_search->results()
                                                                            first:*place
-                                                                            http:AlbumArtOnlineHttp()
-                                                                        executor:AlbumArtSharedExecutor()
+                                                                          loader:AlbumArtPictureLoader()
                                                                              end:{
         .cancelled = [weakSelf] { weakSelf.lightboxController = nil; },
         .chosen = [weakSelf, track = _search->track()](std::vector<ChosenPicture> pictures) { [weakSelf save:std::move(pictures) forTrack:track]; }}];

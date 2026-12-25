@@ -16,33 +16,6 @@ namespace {
 NSURL *FileURL(const std::string &path) { return [NSURL fileURLWithPath:jl::ns(path)]; }
 std::optional<std::string> PathOf(NSURL *url) { return jl::optStr(url.path); }
 
-// Its first bitmap as it is, or else drawn once
-NSBitmapImageRep *BitmapOf(NSImage *image) {
-    for (NSImageRep *rep in image.representations) {
-        if ([rep isKindOfClass:[NSBitmapImageRep class]]) return (NSBitmapImageRep *)rep;
-    }
-    const NSSize size = image.size;
-    if (size.width <= 0 || size.height <= 0) return nil;
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-                                                                    pixelsWide:(NSInteger)size.width
-                                                                    pixelsHigh:(NSInteger)size.height
-                                                                 bitsPerSample:8
-                                                               samplesPerPixel:4
-                                                                      hasAlpha:YES
-                                                                      isPlanar:NO
-                                                                colorSpaceName:NSCalibratedRGBColorSpace
-                                                                   bytesPerRow:0
-                                                                  bitsPerPixel:0];
-    [NSGraphicsContext saveGraphicsState];
-    [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
-    [image drawInRect:NSMakeRect(0, 0, size.width, size.height)
-             fromRect:NSZeroRect
-            operation:NSCompositingOperationCopy
-             fraction:1.0];
-    [NSGraphicsContext restoreGraphicsState];
-    return rep;
-}
-
 NSView *TicksView(const std::vector<SaveQuestion::Tick> &ticks) {
     NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, SaveQuestion::kTicksSize.w, SaveQuestion::kTicksSize.h)];
     for (const auto &tick : ticks) {
@@ -81,7 +54,7 @@ public:
         NSSavePanel *panel = [NSSavePanel savePanel];
         panel.title = jl::ns(place.title);
         panel.nameFieldStringValue = jl::ns(place.name);
-        panel.allowedContentTypes = @[ [UTType typeWithFilenameExtension:@"jpg"] ];
+        panel.allowedContentTypes = @[ [UTType typeWithFilenameExtension:jl::ns(place.name).pathExtension] ];
         if (place.folder) panel.directoryURL = FileURL(*place.folder);
         const auto ended = [panel, answered = std::move(answered)](NSModalResponse response) {
             answered(response == NSModalResponseOK ? PathOf(panel.URL) : std::nullopt);
@@ -105,11 +78,6 @@ public:
     bool exists(const std::string &file) override { return [NSFileManager.defaultManager fileExistsAtPath:jl::ns(file)]; }
     bool writable(const std::string &file) override { return [NSFileManager.defaultManager isWritableFileAtPath:jl::ns(file)]; }
 
-    jl::Bytes jpeg(const AnyPicture &picture, double quality) override {
-        NSBitmapImageRep *rep = BitmapOf((__bridge NSImage *)picture.get());
-        return jl::bytes([rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor : @(quality)}]);
-    }
-
     std::optional<std::string> write(const std::string &file, jl::ByteView data) override {
         NSError *error = nil;
         NSData *whole = [NSData dataWithBytesNoCopy:(void *)data.data() length:data.size() freeWhenDone:NO];
@@ -117,7 +85,7 @@ public:
         return jl::str(error.localizedDescription);
     }
 
-    EmbedReport embed(const std::string &location, RemoteType type, jl::ByteView jpeg) override { return embedArtwork(location, type, jpeg); }
+    EmbedReport embed(const std::string &location, RemoteType type, jl::ByteView picture) override { return embedArtwork(location, type, picture); }
 
 private:
     NSWindow *const _window;

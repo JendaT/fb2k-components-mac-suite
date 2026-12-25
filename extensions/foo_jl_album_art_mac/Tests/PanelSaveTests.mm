@@ -35,15 +35,17 @@ namespace {
 
 NSString *homePath;
 std::deque<EmbedReport> embedAnswers;                              // none left: it works
+jl::Bytes embedded;                                                // the last one
 
-NSData *jpegOf(int width, double quality) {
-    NSImage *image = [[NSImage alloc] initWithData:jl::data(picture(width))];
-    return [(NSBitmapImageRep *)image.representations.firstObject representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor : @(quality)}];
+// What a service sends. It is told by its width.
+jl::SharedBytes jpegOf(int width) {
+    NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:jl::data(picture(width))];
+    return std::make_shared<const jl::Bytes>(jl::bytes([rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor : @0.8}]));
 }
-// A picture is told by its width; it must be just what the system makes of the download.
-std::string written(NSData *jpeg, double quality) {
-    NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:jpeg];
-    return std::to_string(rep.pixelsWide) + ([jpeg isEqual:jpegOf((int)rep.pixelsWide, quality)] ? "" : ", but with other bytes");
+// It must be just what was downloaded.
+std::string written(NSData *file) {
+    const int width = (int)[NSBitmapImageRep imageRepWithData:file].pixelsWide;
+    return std::to_string(width) + ([file isEqual:jl::data(jpegOf(width))] ? "" : ", but with other bytes");
 }
 
 NSString *at(NSString *name) { return [homePath stringByAppendingPathComponent:name]; }
@@ -58,7 +60,7 @@ void writeFiles() {
         NSData *data = [NSData dataWithContentsOfFile:at(name)];
         if (![name hasSuffix:@".jpg"] || !data || [known[name] isEqual:data]) continue;
         known[name] = data;
-        note("file " + jl::str(name) + ": " + (data.length == 1 ? "x" : written(data, 0.9)));
+        note("file " + jl::str(name) + ": " + (data.length == 1 ? "x" : written(data)));
     }
 }
 
@@ -157,7 +159,7 @@ public:
     }
     void arrives(int width, int status = 200) const {
         act(width ? "picture " + std::to_string(width) + " arrives" : "rubbish arrives");
-        downloads::answer(width ? picture(width) : rubbish(), status);
+        downloads::answer(width ? jpegOf(width) : rubbish(), status);
         if (lightbox()) writeLightbox();
     }
     void fails() const {
@@ -246,7 +248,8 @@ void testBrowsing() {
     p.arrives(42);
     act("one that is known, the last, and on to the first");
     p.key(NSLeftArrowFunctionKey);
-    p.arrives(43, 404);                                            // what the server says of it doesn't count
+    p.arrives(43, 404);
+    p.arrives(43);                                                 // the small one, which isn't kept
     p.key(NSRightArrowFunctionKey);
     p.key(NSRightArrowFunctionKey);
     p.click(@"nextButton");
@@ -354,6 +357,7 @@ void testLoading() {
     p.arrives(51);
     p.click(@"nextButton");
     p.fails();
+    p.click(@"retryButton");
     p.arrives(52);
     p.click(@"nextButton");
     p.fails();
@@ -538,8 +542,8 @@ void testFailures() {
     saveOne(p);
     setWritable(@"Album", true);
     act("the tags fail");
-    for (const EmbedOutcome outcome : {EmbedOutcome::FileNotWritable, EmbedOutcome::FormatNotSupported, EmbedOutcome::SdkError}) {
-        embedAnswers.push_back({outcome, "Reason " + std::to_string((int)outcome)});
+    for (const EmbedReport &report : {EmbedReport{EmbedOutcome::FileNotWritable, "Reason 1"}, {EmbedOutcome::FormatNotSupported, "Reason 2"}, {EmbedOutcome::SdkError, "Reason 4"}}) {
+        embedAnswers.push_back(report);
         answers.push_back({.clicks = {"Embed in audio file"}});
         saveOne(p, "back", 64);
     }
@@ -747,12 +751,36 @@ void testOnAVolume() {
     CHECK_EQ(std::ranges::count(fakes::story, "  into the tags of mac-volume://ABC/song.mp3: Back 60"), 1, "by foobar2000's name");
 }
 
+// A PNG stays one, in the folder and in the tags.
+void testPng() {
+    reset("a PNG");
+    Panel p;
+    const jl::SharedBytes png = picture(60);
+    const auto save = [&] {
+        p.find({"back"});
+        p.open(0);
+        downloads::answer(png);
+        p.save();
+    };
+    answers.push_back({.clicks = {"Embed in audio file"}});
+    save();
+    CHECK_TRUE([[NSData dataWithContentsOfFile:at(@"Album/back.png")] isEqual:jl::data(png)], "as it came");
+    CHECK_TRUE(embedded == *png, "into the tags too");
+    setWritable(@"Album", false);
+    answers.push_back({});
+    places.push_back(nil);
+    save();
+    setWritable(@"Album", true);
+    CHECK_EQ(std::ranges::count(fakes::story, "  save panel on the window: Save Artwork, in ~/Album, as back.png, public.png"), 1, "the file panel knows");
+}
+
 }  // namespace
 
 JL_COMPONENT_BEGIN(album_art)
-EmbedReport embedArtwork(const std::string &location, RemoteType type, ByteView jpeg) {
-    NSData *data = [NSData dataWithBytes:jpeg.data() length:jpeg.size()];
-    note("into the tags of " + dialogs::told(jl::ns(location)) + ": " + remoteTypeName(type) + " " + written(data, kEmbedJpegQuality));
+EmbedReport embedArtwork(const std::string &location, RemoteType type, ByteView picture) {
+    embedded.assign(picture.begin(), picture.end());
+    NSData *data = [NSData dataWithBytes:picture.data() length:picture.size()];
+    note("into the tags of " + dialogs::told(jl::ns(location)) + ": " + remoteTypeName(type) + " " + written(data));
     if (embedAnswers.empty()) return {};
     const EmbedReport answer = embedAnswers.front();
     embedAnswers.pop_front();
@@ -773,6 +801,7 @@ int main(void) {
         const std::vector<std::string> recorded(fakes::story.begin(), fakes::story.end());
         @autoreleasepool { testDigitsWithOption(); }
         @autoreleasepool { testOnAVolume(); }
+        @autoreleasepool { testPng(); }
         [NSFileManager.defaultManager removeItemAtPath:homePath error:nil];
         ::story::lines = recorded;
         ::story::compare(__FILE__, @"save.txt");

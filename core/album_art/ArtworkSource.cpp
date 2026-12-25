@@ -1,5 +1,6 @@
 #include "album_art/ArtworkSource.h"
 #include "common/Text.h"
+#include "common/Url.h"
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -81,6 +82,11 @@ std::string replacedText(std::string_view s, std::string_view from, std::string_
         start = match->at + match->length;
     }
     return out.append(s, start);
+}
+
+std::vector<std::string> largerLink(std::string_view given, std::string_view larger) {
+    std::optional<std::string> link = larger == given ? std::nullopt : url::cleanLikeNSURL(larger);
+    return link ? std::vector{std::move(*link)} : std::vector<std::string>{};
 }
 
 JL_COMPONENT_END

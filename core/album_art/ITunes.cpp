@@ -24,6 +24,7 @@ std::vector<RemoteArtwork> iTunesArtwork(std::string_view reply) {
         const double size = full == *given ? 100 : 1200;
         out.push_back({.sourceId = kITunes.id, .sourceName = kITunes.name,
                        .thumbnailUrl = url::cleanLikeNSURL(sized("500x500bb")), .fullUrl = url::cleanLikeNSURL(full),
+                       .largerUrls = largerLink(*given, sized("3000x3000bb")),
                        .resolution = {size, size}, .imageHash = {}, .variants = {}});
     }
     return out;

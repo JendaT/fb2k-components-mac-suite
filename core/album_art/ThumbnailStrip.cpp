@@ -22,14 +22,7 @@ void ThumbnailStrip::setResults(std::vector<RemoteArtwork> results) {
 void ThumbnailStrip::fetch(const Found& result) {
     const std::optional<std::string> key = keyOf(*result);
     if (!key || pictures_.contains(*key) || !asked_.insert(*key).second) return;
-    HttpRequest request;
-    request.url = result->thumbnailUrl ? *result->thumbnailUrl : *result->fullUrl;
-    request.idleTimeout = kIdleTimeout;
-    const auto done = std::make_shared<std::function<void(SharedBytes)>>(life_.guard([this, result, key = *key](SharedBytes bytes) { landed(result, key, std::move(bytes)); }));
-    http_->send(std::move(request), cancel_, [done, executor = executor_](jl::Result<HttpResponse> r) {
-        SharedBytes bytes = r ? std::make_shared<const Bytes>(std::move(r.value().body)) : nullptr;   // whatever the status is
-        executor->postMain([done, bytes = std::move(bytes)] { (*done)(bytes); });
-    });
+    loader_->loadSmall(*result, cancel_, life_.guard([this, result, key = *key](const Result<Picture>& r) { landed(result, key, r ? r.value().bytes : nullptr); }));
 }
 
 // Of a cancelled one too, which then counts as failed.

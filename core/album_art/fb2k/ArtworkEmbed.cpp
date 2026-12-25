@@ -7,9 +7,9 @@
 
 JL_COMPONENT_BEGIN(album_art)
 
-EmbedReport embedArtwork(const std::string& location, RemoteType type, ByteView jpeg) {
+EmbedReport embedArtwork(const std::string& location, RemoteType type, ByteView picture) {
     try {
-        const album_art_data_ptr data = album_art_data_impl::g_create(jpeg.data(), jpeg.size());
+        const album_art_data_ptr data = album_art_data_impl::g_create(picture.data(), picture.size());
         abort_callback_dummy abort;
         auto editor = album_art_editor::g_open(nullptr, location.c_str(), abort);
         editor->set(artworkGuid(embeddedAs(type)), data, abort);

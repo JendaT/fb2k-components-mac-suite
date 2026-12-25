@@ -1,14 +1,13 @@
 #pragma once
 
 #include "album_art/HeroImageSet.h"
-#include "album_art/RemoteArtwork.h"
+#include "album_art/PictureLoader.h"
 #include "common/Collections.h"
-#include "common/Http.h"
 #include "common/Input.h"
 
 JL_COMPONENT_BEGIN(album_art)
 
-struct ChosenPicture { RemoteArtwork artwork; AnyPicture picture; };
+struct ChosenPicture { RemoteArtwork artwork; Picture picture; AnyPicture shown; };   // shown: the same, decoded
 
 // The window over the panel that shows what a search has found in full size, one at a time, and lets the user tick one of each
 // type to save. The window, its controls and the pictures are the platform's. Main thread.
@@ -32,12 +31,12 @@ public:
     static constexpr const char *kTitle = "Select Artwork", *kTick = "Include this image", *kCancel = "Cancel", *kRetry = "Retry", *kConfirm = "Save Selected";
     // Escape is Cancel, and Return is Save Selected, while it is on. The platform's buttons see to both, key() doesn't know them.
 
-    static constexpr std::size_t kMostPictures = 10, kMostBytes = 96 * 1024 * 1024;   // kept, so that going back doesn't load them again
+    static constexpr std::size_t kMostPictures = 10, kMostBytes = 96 * 1024 * 1024;   // kept, files and decoded ones, so that going back doesn't load them again
 
     struct Decoded { AnyPicture picture; std::size_t bytes = 0; };   // null if it is broken
     struct Client {                                                // at the end: one of cancelled and chosen, once
         virtual ~Client() = default;
-        virtual Decoded decode(SharedBytes bytes) = 0;             // of the kind of PanelPictures::whole: Classic shows it after a save
+        virtual Decoded decode(SharedBytes bytes) = 0;             // a JPEG or a PNG. Of the kind of PanelPictures::whole: Classic shows it after a save
         virtual void changed() = 0;                                // view()
         virtual void filtersChanged() = 0;                         // filters()
         virtual void close() = 0;
@@ -57,8 +56,8 @@ public:
     struct Filter { std::optional<RemoteType> type; std::string label; bool selected = false; };   // no type: all
 
     // results isn't empty.
-    static std::shared_ptr<LightboxModel> create(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<HttpClient> http,
-                                                 std::shared_ptr<Executor> executor, std::shared_ptr<Client> client);
+    static std::shared_ptr<LightboxModel> create(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<PictureLoader> loader,
+                                                 std::shared_ptr<Client> client);
     void start();                                                  // once, when the controls are there
 
     const View& view() const { return view_; }
@@ -67,46 +66,42 @@ public:
     void step(int by);
     void showFilter(std::size_t which);                            // of filters()
     void setTicked(bool on);                                       // nothing without a picture
-    void retry() { load(false); }
+    void retry() { load(); }
     bool key(const KeyInput& key);                                 // false: not one of its own
     void cancel();
     void confirm();
     void windowClosed();                                           // by its title bar, or because of close()
 
 private:
-    struct Download {
-        std::string url;
-        bool thumbnail = false;
-        CancelToken token;
-    };
+    struct Loaded { Picture file; AnyPicture shown; };
 
-    LightboxModel(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor,
-                  std::shared_ptr<Client> client);
+    LightboxModel(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<PictureLoader> loader, std::shared_ptr<Client> client);
 
     const RemoteArtwork& shown() const { return results_[shown_[at_]]; }
     void show();
-    void load(bool thumbnail);
+    void load();
     void stopDownload();
-    void landed(const std::shared_ptr<Download>& download, SharedBytes bytes);
-    void take(const AnyPicture& picture);
+    void landed(const std::shared_ptr<CancelToken>& download, const Result<Picture>& picture);
+    void take(Loaded picture);
     void fail(const char* message);
     bool shownIsTicked() const;
+    void updateInfo();
     void updateTick();
     void updateConfirm();
 
     const std::vector<RemoteArtwork> results_;
-    const std::shared_ptr<HttpClient> http_;
-    const std::shared_ptr<Executor> executor_;
+    const std::shared_ptr<PictureLoader> loader_;
     const std::shared_ptr<Client> client_;
 
     std::optional<RemoteType> filter_;
     std::vector<std::size_t> shown_;                               // places in results_
     std::size_t at_;                                               // in shown_
     std::map<RemoteType, std::size_t> ticked_;                     // places in results_
-    std::map<RemoteType, AnyPicture> pictures_;                    // of the ticked, those that have come: what is saved
+    std::map<RemoteType, Loaded> pictures_;                        // of the ticked, those that have come: what is saved
     std::optional<RemoteType> following_;                          // the type whose tick follows the screen
-    BoundedCache<std::string, AnyPicture> cache_{kMostPictures, kMostBytes};
-    std::shared_ptr<Download> download_;                           // under way for what is shown, or none
+    BoundedCache<std::string, Loaded> cache_{kMostPictures, kMostBytes};   // by the first address of the result
+    std::shared_ptr<CancelToken> download_;                        // under way for what is shown, or none
+    std::optional<Loaded> loaded_;                                 // what is shown
     View view_;
     bool told_ = false;                                            // the client knows how it ended
 };

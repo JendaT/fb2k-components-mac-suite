@@ -145,6 +145,9 @@ Save options:
 - **Embed in audio file** - writes the image into the file's tags (MP3, FLAC,
   M4A, ...; not available for WAV/AIFF)
 
+Pictures are saved as the service sent them, without recompression; a PNG is
+saved as `front.png`. Other formats are converted to JPEG.
+
 #### TIDAL (optional)
 
 TIDAL requires free developer credentials from

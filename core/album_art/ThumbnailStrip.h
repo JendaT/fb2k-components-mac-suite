@@ -1,8 +1,7 @@
 #pragma once
 
 #include "album_art/HeroImageSet.h"
-#include "album_art/RemoteArtwork.h"
-#include "common/Http.h"
+#include "album_art/PictureLoader.h"
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -11,7 +10,6 @@ JL_COMPONENT_BEGIN(album_art)
 class ThumbnailStrip {
 public:
     static constexpr std::size_t kMost = 10;
-    static constexpr Millis kIdleTimeout{15000};
 
     struct Item { AnyPicture picture; std::size_t result; };          // result: its place in the results
     struct Client {
@@ -19,8 +17,7 @@ public:
         virtual AnyPicture thumbnail(SharedBytes bytes) = 0;          // of a download, or for none or a broken one the sign for that
         virtual void showThumbnails(const std::vector<Item>& items) = 0;   // never empty
     };
-    ThumbnailStrip(std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, Client& client)
-        : http_(std::move(http)), executor_(std::move(executor)), client_(client) {}
+    ThumbnailStrip(std::shared_ptr<PictureLoader> loader, Client& client) : loader_(std::move(loader)), client_(client) {}
     ~ThumbnailStrip() { cancel(); }
     ThumbnailStrip(const ThumbnailStrip&) = delete;
     ThumbnailStrip& operator=(const ThumbnailStrip&) = delete;
@@ -40,8 +37,7 @@ private:
     void show();
     std::optional<std::size_t> placeOf(const Found& result) const;
 
-    const std::shared_ptr<HttpClient> http_;
-    const std::shared_ptr<Executor> executor_;
+    const std::shared_ptr<PictureLoader> loader_;
     Client& client_;
     LifeToken life_;
     std::vector<Found> results_, shown_;

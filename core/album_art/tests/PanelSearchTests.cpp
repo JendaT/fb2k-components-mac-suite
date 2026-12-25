@@ -1,6 +1,6 @@
 #include "album_art/PanelSearch.h"
 #include "common/tests/Check.h"
-#include "common/tests/Fakes.h"
+#include "PictureSamples.h"
 
 using namespace jl;
 using namespace jl::album_art;
@@ -40,15 +40,15 @@ struct Footer final : PanelFooter {
 };
 struct Pictures final : PanelSearch::Client {
     FooterThumbnail thumbnail(SharedBytes bytes) override {
-        const std::string text = bytes ? std::string(bytes->begin(), bytes->end()) : "-";
+        const std::string text = bytes ? samples::nameOf(*bytes) : "-";
         return {.picture = std::make_shared<const std::string>(text), .size = {static_cast<double>(text.size()), 1}, .label = {}};
     }
 };
 
 struct Panel {
     Panel() {
-        http->setAnswer([](const HttpRequest& r) -> Result<HttpResponse> { return FakeHttp::text(200, r.url.substr(r.url.rfind('/') + 1)); });
-        search = std::make_unique<PanelSearch>([this](SearchEvents e) { events = std::move(e); return std::make_shared<Search>(story); }, http, executor, footer, std::make_shared<Pictures>());
+        http->setAnswer([](const HttpRequest& r) -> Result<HttpResponse> { return FakeHttp::text(200, samples::jpeg(r.url.substr(r.url.rfind('/') + 1))); });
+        search = std::make_unique<PanelSearch>([this](SearchEvents e) { events = std::move(e); return std::make_shared<Search>(story); }, std::make_shared<PictureLoader>(http, executor, std::make_shared<samples::FakeCodec>()), footer, std::make_shared<Pictures>());
     }
     std::string look() { return std::exchange(story, {}); }
     void deliverAll() {

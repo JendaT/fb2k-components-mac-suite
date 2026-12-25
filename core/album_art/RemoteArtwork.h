@@ -22,6 +22,7 @@ enum class ArtworkError : int {
 struct RemoteArtwork {
     std::string sourceId, sourceName;                              // "caa", "Cover Art Archive"
     std::optional<std::string> thumbnailUrl, fullUrl;              // none: the service's link was no URL
+    std::vector<std::string> largerUrls;                           // than fullUrl, the largest first. The service may not have them
     Size resolution;                                               // 0 x 0 if the service doesn't say
     RemoteType type = RemoteType::Front;
     std::optional<std::string> imageHash;                          // SHA-256 of the thumbnail, lower-case hex

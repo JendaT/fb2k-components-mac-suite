@@ -2,8 +2,8 @@
 
 JL_COMPONENT_BEGIN(album_art)
 
-PanelSearch::PanelSearch(const MakeSearch& make, std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, PanelFooter& footer, std::shared_ptr<Client> client)
-    : footer_(footer), client_(std::move(client)), strip_(std::move(http), std::move(executor), *this),
+PanelSearch::PanelSearch(const MakeSearch& make, std::shared_ptr<PictureLoader> loader, PanelFooter& footer, std::shared_ptr<Client> client)
+    : footer_(footer), client_(std::move(client)), strip_(std::move(loader), *this),
       search_(make({.started = life_.guard([this] { footer_.searchStarted(); }),
                     .progress = life_.guard([this](const std::string& text) { if (!strip_.showing()) footer_.searching(text); }),
                     .found = life_.guard([this](const std::vector<RemoteArtwork>& artwork) { strip_.setResults(artwork); }),

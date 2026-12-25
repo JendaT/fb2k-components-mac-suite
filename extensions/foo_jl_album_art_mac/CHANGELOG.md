@@ -14,6 +14,12 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Viewer**: closing it by its window button ends it like Cancel, and ends its download.
 - **Search**: a save ends it; results already shown stay while it goes on.
 - **Cover Art Archive**: pictures with `http://` links load.
+- **Original pictures**: saved and embedded as the service sent them, no longer recompressed; a PNG is saved as `.png`.
+- **Error pages and broken downloads**: no longer taken for a picture; the next smaller size is tried.
+
+### Changed
+- **Larger covers**: up to 3000 px from iTunes and 1400 px from Deezer, where they have them.
+- **Viewer**: shows the picture's true size, and says so when only a small preview could be loaded.
 
 ## [1.2.0] - 2026-12-05
 

@@ -14,7 +14,7 @@ public:
         virtual FooterThumbnail thumbnail(SharedBytes bytes) = 0;     // of a download, or for none or a broken one the sign for that. Without a label
     };
     using MakeSearch = std::function<std::shared_ptr<OnlineSearch>(SearchEvents events)>;
-    PanelSearch(const MakeSearch& make, std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, PanelFooter& footer, std::shared_ptr<Client> client);
+    PanelSearch(const MakeSearch& make, std::shared_ptr<PictureLoader> loader, PanelFooter& footer, std::shared_ptr<Client> client);
     PanelSearch(const PanelSearch&) = delete;
     PanelSearch& operator=(const PanelSearch&) = delete;
 

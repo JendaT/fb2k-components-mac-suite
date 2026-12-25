@@ -24,9 +24,6 @@ TEST(refusals) {
     CHECK(wave && wave->outcome == EmbedOutcome::FormatNotSupported);
     CHECK_EQ(wave ? wave->message : "", "WAV files do not support embedded artwork");
     CHECK(!embedRefusal("/a/x.flac", Style::Posix));
-    CHECK_EQ(embedNotEncoded().outcome, EmbedOutcome::EncodeFailed);
-    CHECK_EQ(embedNotEncoded().message, "Failed to encode image as JPEG");
-    CHECK_EQ(kEmbedJpegQuality, 0.92);
 }
 
 // A booklet page chosen beside a front cover therefore overwrites it: a known defect, kept.

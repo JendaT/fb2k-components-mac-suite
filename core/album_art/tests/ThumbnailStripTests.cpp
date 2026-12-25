@@ -1,6 +1,6 @@
 #include "album_art/ThumbnailStrip.h"
 #include "common/tests/Check.h"
-#include "common/tests/Fakes.h"
+#include "PictureSamples.h"
 
 using namespace jl;
 using namespace jl::album_art;
@@ -19,12 +19,12 @@ struct Footer final : ThumbnailStrip::Client {
     Footer() {
         http->setAnswer([](const HttpRequest& r) -> Result<HttpResponse> {
             if (r.url.ends_with("fails")) return Error{ErrorKind::Timeout, 0, ""};
-            return FakeHttp::text(r.url.ends_with("404") ? 404 : 200, r.url.substr(r.url.rfind('/') + 1));
+            return FakeHttp::text(r.url.ends_with("404") ? 404 : 200, r.url.ends_with("page") ? "<html>" : samples::jpeg(r.url.substr(r.url.rfind('/') + 1)));
         });
     }
     AnyPicture thumbnail(SharedBytes bytes) override {
         CHECK(executor->onMain());
-        return std::make_shared<const std::string>(bytes && !bytes->empty() ? std::string(bytes->begin(), bytes->end()) : "-");
+        return std::make_shared<const std::string>(bytes ? samples::nameOf(*bytes) : "-");
     }
     void showThumbnails(const std::vector<ThumbnailStrip::Item>& items) override {
         shown.clear();
@@ -39,7 +39,7 @@ struct Footer final : ThumbnailStrip::Client {
     std::shared_ptr<FakeHttp> http = std::make_shared<FakeHttp>();
     std::string shown;
     int times = 0;
-    std::unique_ptr<ThumbnailStrip> strip = std::make_unique<ThumbnailStrip>(http, executor, *this);
+    std::unique_ptr<ThumbnailStrip> strip = std::make_unique<ThumbnailStrip>(std::make_shared<PictureLoader>(http, executor, std::make_shared<samples::FakeCodec>()), *this);
 };
 
 }  // namespace
@@ -83,9 +83,9 @@ TEST(whatIsAskedFor) {
 
 TEST(aFailedOneGetsTheSign) {
     Footer f;
-    f.strip->setResults({result("fails"), result("404")});
+    f.strip->setResults({result("fails"), result("404"), result("page")});
     f.deliverAll();
-    CHECK_EQ(f.shown, "-@0 404@1 ");                               // the status doesn't count
+    CHECK_EQ(f.shown, "-@0 -@1 -@2 ");
 }
 
 TEST(clicks) {

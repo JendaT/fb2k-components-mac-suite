@@ -8,10 +8,12 @@ using namespace jl::album_art;
 namespace {
 
 std::string name(const AnyPicture& p) { return *static_cast<const std::string*>(p.get()); }
-ChosenPicture chosen(RemoteType type, std::string picture) {
+ChosenPicture chosen(RemoteType type, std::string picture, PictureFormat format = PictureFormat::Jpeg) {
     ChosenPicture c;
     c.artwork.type = type;
-    c.picture = std::make_shared<const std::string>(std::move(picture));
+    c.picture.bytes = std::make_shared<const Bytes>(picture.begin(), picture.end());   // whatever it is, it is written as it is
+    c.picture.format = format;
+    c.shown = std::make_shared<const std::string>(std::move(picture));
     return c;
 }
 
@@ -50,10 +52,6 @@ struct Story final : SavePanel, SaveHost, SaveChoice, Log {
     }
     bool exists(const std::string& f) override { return files.contains(f); }
     bool writable(const std::string&) override { return songWritable; }
-    Bytes jpeg(const AnyPicture& p, double quality) override {
-        const std::string text = name(p) == "broken" ? "" : name(p) + (quality == 0.9 ? "@90" : quality == 0.92 ? "@92" : "@?");
-        return Bytes(text.begin(), text.end());
-    }
     std::optional<std::string> write(const std::string& f, ByteView data) override {
         if (refused.contains(f)) return "Reason";
         files[f] = std::string(data.begin(), data.end());
@@ -104,7 +102,7 @@ TEST(one) {
     s.save({chosen(RemoteType::Back, "B")});
     CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"back.jpg\"?\n" + kTicks);
     s.answers(kSaveToFolder);
-    CHECK_EQ(s.look(), "file /Music/Album/back.jpg = B@90\nlog: Saved artwork to back.jpg\n" + kEnd + "shows B\nlog: Saved artwork to: back.jpg\nrefresh\n");
+    CHECK_EQ(s.look(), "file /Music/Album/back.jpg = B\nlog: Saved artwork to back.jpg\n" + kEnd + "shows B\nlog: Saved artwork to: back.jpg\nrefresh\n");
 
     s.save({chosen(RemoteType::Back, "B")});
     CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"back.jpg\"?\n\nA file with this name already exists and will be replaced.\n" + kTicks);
@@ -115,12 +113,12 @@ TEST(one) {
     s.save({chosen(RemoteType::Other, "O")});
     s.look();
     s.answers(kSaveToFolder | kSaveToTags);
-    CHECK_EQ(s.look(), "file /Music/Album/artwork.jpg = O@90\nlog: Saved artwork to artwork.jpg\ntags of /Music/Album/song.mp3: Other O@92\n"
+    CHECK_EQ(s.look(), "file /Music/Album/artwork.jpg = O\nlog: Saved artwork to artwork.jpg\ntags of /Music/Album/song.mp3: Other O\n"
                        "log: Embedded Other artwork in song.mp3\n" + kEnd + "shows O\nlog: Saved artwork to: artwork.jpg\nrefresh\n");
     s.save({chosen(RemoteType::Front, "F")});
     s.look();
     s.answers(kSaveToTags);
-    CHECK_EQ(s.look(), "tags of /Music/Album/song.mp3: Front F@92\nlog: Embedded Front Cover artwork in song.mp3\n" + kEnd + "shows F\nlog: Saved artwork to: front.jpg\nrefresh\n");
+    CHECK_EQ(s.look(), "tags of /Music/Album/song.mp3: Front F\nlog: Embedded Front Cover artwork in song.mp3\n" + kEnd + "shows F\nlog: Saved artwork to: front.jpg\nrefresh\n");
     s.save({chosen(RemoteType::Front, "F")});
     s.look();
     s.answers(0);
@@ -149,7 +147,6 @@ TEST(theTicksLieInTheirBox) {
         int askAndWait(const Prompt&) override { return 0; }
         bool exists(const std::string&) override { return false; }
         bool writable(const std::string&) override { return true; }
-        Bytes jpeg(const AnyPicture&, double) override { return {}; }
         std::optional<std::string> write(const std::string&, ByteView) override { return std::nullopt; }
         EmbedReport embed(const std::string&, RemoteType, ByteView) override { return {}; }
         SaveQuestion asked;
@@ -214,7 +211,7 @@ TEST(replacingAlwaysAsks) {
     CHECK_EQ(s.files["/Music/Album/back.jpg"], "old");
     s.save({chosen(RemoteType::Back, "B")});
     s.answers(kSaveToFolder);
-    CHECK_EQ(s.files["/Music/Album/back.jpg"], "B@90");
+    CHECK_EQ(s.files["/Music/Album/back.jpg"], "B");
 
     s.look();
     s.stored = kSaveToTags;                                        // replaces no file
@@ -235,10 +232,10 @@ TEST(anotherPlace) {
     };
     begin(kSaveToFolder);
     s.gives("/Else/b.jpg");
-    CHECK_EQ(s.look(), "file /Else/b.jpg = B@90\nlog: Saved artwork to b.jpg\n" + kEnd + "shows B\nlog: Saved artwork to: back.jpg\nrefresh\n");
+    CHECK_EQ(s.look(), "file /Else/b.jpg = B\nlog: Saved artwork to b.jpg\n" + kEnd + "shows B\nlog: Saved artwork to: back.jpg\nrefresh\n");
     begin(kSaveToFolder | kSaveToTags);
     s.gives("/Else/b.jpg");
-    CHECK(s.look().find("tags of /Music/Album/song.mp3: Back B@92\n") != std::string::npos);
+    CHECK(s.look().find("tags of /Music/Album/song.mp3: Back B\n") != std::string::npos);
     begin(kSaveToFolder | kSaveToTags);
     s.gives(std::nullopt);
     CHECK_EQ(s.look(), kEnd);                                      // the tags neither
@@ -252,17 +249,30 @@ TEST(theTagsFail) {
     s.embedAnswers = {{EmbedOutcome::SdkError, "Reason"}};
     s.save({chosen(RemoteType::Back, "B")});
     s.answers(kSaveToFolder | kSaveToTags);
-    CHECK(s.look().ends_with("tags of /Music/Album/song.mp3: Back B@92\n" + kEnd + "passing error: Reason\n"));
-    s.save({chosen(RemoteType::Back, "broken")});
-    s.answers(kSaveToTags);
-    CHECK(s.look().ends_with(kEnd + "passing error: Failed to encode image as JPEG\n"));
-    s.save({chosen(RemoteType::Back, "broken")});
-    s.look();
-    s.answers(kSaveToFolder);
-    CHECK_EQ(s.look(), "log: Failed to convert image to JPEG\nlog: Direct save not possible, using save panel\nSave Artwork on the window: back.jpg in /Music/Album\n");
+    CHECK(s.look().ends_with("tags of /Music/Album/song.mp3: Back B\n" + kEnd + "passing error: Reason\n"));
 }
 
 const std::string kElsewhere = "! Save Artwork: This track isn't in a folder on a disk, so its cover can only be saved elsewhere.\n";
+
+// The name follows the picture, for the question too.
+TEST(aPngStaysOne) {
+    Story s;
+    s.files["/Music/Album/back.jpg"] = "old";
+    s.save({chosen(RemoteType::Back, "B", PictureFormat::Png)});
+    CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"back.png\"?\n" + kTicks);
+    s.answers(kSaveToFolder | kSaveToTags);
+    CHECK_EQ(s.look(), "file /Music/Album/back.png = B\nlog: Saved artwork to back.png\ntags of /Music/Album/song.mp3: Back B\n"
+                       "log: Embedded Back Cover artwork in song.mp3\n" + kEnd + "shows B\nlog: Saved artwork to: back.png\nrefresh\n");
+    s.save({chosen(RemoteType::Back, "B", PictureFormat::Png)});
+    CHECK(s.look().find("already exists") != std::string::npos);
+    s.save({chosen(RemoteType::Front, "F"), chosen(RemoteType::Back, "B", PictureFormat::Png)});
+    CHECK(s.look().starts_with("! Save 2 images?: front.jpg, back.png (replaces the existing file)\nfile /Music/Album/front.jpg = F\n"));
+
+    s.playing = s.info("http://radio.example/x");
+    s.save({chosen(RemoteType::Back, "B", PictureFormat::Png)});
+    s.answers(0);
+    CHECK(s.look().ends_with("Save Artwork on the window: cover.png in -\n"));
+}
 
 TEST(aTrackWithoutAFolder) {
     Story s;
@@ -276,7 +286,7 @@ TEST(aTrackWithoutAFolder) {
     s.answers(0);
     CHECK_EQ(s.look(), "log: Direct save not possible, using save panel\nSave Artwork on the window: cover.jpg in -\n");
     s.gives("/Else/mine.jpg");
-    CHECK_EQ(s.look(), "file /Else/mine.jpg = B@90\nlog: Saved artwork to mine.jpg\n" + kEnd + "shows B\nlog: Saved artwork to: mine.jpg\nrefresh\n");
+    CHECK_EQ(s.look(), "file /Else/mine.jpg = B\nlog: Saved artwork to mine.jpg\n" + kEnd + "shows B\nlog: Saved artwork to: mine.jpg\nrefresh\n");
     s.asking = false;                                              // to the album folder: there is none
     s.stored = kSaveToFolder;
     s.save({chosen(RemoteType::Back, "B")});
@@ -293,7 +303,7 @@ TEST(onAVolumeThatTheHostNames) {
     s.save({chosen(RemoteType::Back, "B")});
     CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"back.jpg\"?\n" + kTicks);
     s.answers(kSaveToFolder | kSaveToTags);
-    CHECK_EQ(s.look(), "file /Volumes/music/Album/back.jpg = B@90\nlog: Saved artwork to back.jpg\ntags of mac-volume://ABC/Album/song.mp3: Back B@92\n"
+    CHECK_EQ(s.look(), "file /Volumes/music/Album/back.jpg = B\nlog: Saved artwork to back.jpg\ntags of mac-volume://ABC/Album/song.mp3: Back B\n"
                        "log: Embedded Back Cover artwork in song.mp3\n" + kEnd + "shows B\nlog: Saved artwork to: back.jpg\nrefresh\n");
 }
 
@@ -311,13 +321,13 @@ TEST(intoTheAlbumThatWasSearchedFor) {
     s.save({chosen(RemoteType::Back, "B")});
     s.look();
     s.answers(kSaveToFolder | kSaveToTags);
-    CHECK_EQ(s.look(), "file /Music/Album/back.jpg = B@90\nlog: Saved artwork to back.jpg\ntags of /Music/Album/song.mp3: Back B@92\n"
+    CHECK_EQ(s.look(), "file /Music/Album/back.jpg = B\nlog: Saved artwork to back.jpg\ntags of /Music/Album/song.mp3: Back B\n"
                        "log: Embedded Back Cover artwork in song.mp3\n" + kEnd + "log: Saved artwork to: back.jpg\nrefresh\n");   // the picture isn't the other one's
     s.playing.reset();
     s.save({chosen(RemoteType::Disc, "D")});
     s.look();
     s.answers(kSaveToFolder);
-    CHECK_EQ(s.look(), "file /Music/Album/disc.jpg = D@90\nlog: Saved artwork to disc.jpg\n" + kEnd + "log: Saved artwork to: disc.jpg\nrefresh\n");
+    CHECK_EQ(s.look(), "file /Music/Album/disc.jpg = D\nlog: Saved artwork to disc.jpg\n" + kEnd + "log: Saved artwork to: disc.jpg\nrefresh\n");
 }
 
 const std::vector<ChosenPicture> kTwo{chosen(RemoteType::Front, "F"), chosen(RemoteType::Back, "B")};
@@ -332,7 +342,7 @@ TEST(several) {
     s.answer = 0;
     s.save(kTwo);
     CHECK_EQ(s.searchesStopped, 1);
-    CHECK_EQ(s.look(), kAskTwo + "file /Music/Album/front.jpg = F@90\nlog: Saved artwork to front.jpg\nfile /Music/Album/back.jpg = B@90\nlog: Saved artwork to back.jpg\n"
+    CHECK_EQ(s.look(), kAskTwo + "file /Music/Album/front.jpg = F\nlog: Saved artwork to front.jpg\nfile /Music/Album/back.jpg = B\nlog: Saved artwork to back.jpg\n"
                                  "Artwork Saved: Saved 2 images: front.jpg, back.jpg\nrefresh\nhide\n");
 }
 
@@ -347,8 +357,8 @@ TEST(severalReplaceOnlyWhenAsked) {
     CHECK_EQ(s.files.size(), 1u);
     s.answer = 0;
     s.save(kTwo);
-    CHECK(s.look().find("tags of /Music/Album/song.mp3: Back B@92\n") != std::string::npos);   // the choice still counts
-    CHECK_EQ(s.files["/Music/Album/back.jpg"], "B@90");
+    CHECK(s.look().find("tags of /Music/Album/song.mp3: Back B\n") != std::string::npos);   // the choice still counts
+    CHECK_EQ(s.files["/Music/Album/back.jpg"], "B");
     s.stored = kSaveToTags;
     s.save(kTwo);
     CHECK_EQ(s.look().substr(0, 8), "tags of ");                   // replaces no file
@@ -357,10 +367,10 @@ TEST(severalReplaceOnlyWhenAsked) {
 TEST(severalOfWhichSomeFail) {
     Story s;
     s.refused = {"/Music/Album/back.jpg", "/Else/back.jpg"};
-    const std::string wrote = "file /Music/Album/front.jpg = F@90\nlog: Saved artwork to front.jpg\nlog: Failed to save artwork to back.jpg: Reason\n",
+    const std::string wrote = "file /Music/Album/front.jpg = F\nlog: Saved artwork to front.jpg\nlog: Failed to save artwork to back.jpg: Reason\n",
                       begin = "! Save 2 images?: front.jpg (replaces the existing file), back.jpg\n" + wrote,
                       choose = "Choose folder for 1 remaining images in /Music/Album\n", partly = "! Artwork Partially Saved: Saved 1 images, 1 failed.\nSaved: front.jpg\nrefresh\nhide\n",
-                      all = "file /Other/back.jpg = B@90\nlog: Saved artwork to back.jpg\nArtwork Saved: Saved 2 images: front.jpg, back.jpg\nrefresh\nhide\n";
+                      all = "file /Other/back.jpg = B\nlog: Saved artwork to back.jpg\nArtwork Saved: Saved 2 images: front.jpg, back.jpg\nrefresh\nhide\n";
     s.save(kTwo);
     CHECK_EQ(s.look(), kAskTwo + wrote + choose + partly);
     s.folder = "/Else";
@@ -395,7 +405,7 @@ TEST(severalIntoTheTags) {
     Story s;
     s.asking = false;
     s.stored = kSaveToTags;
-    const std::string tags = "tags of /Music/Album/song.mp3: Front F@92\n", back = "tags of /Music/Album/song.mp3: Back B@92\n", done = "log: Embedded Front Cover artwork in song.mp3\n";
+    const std::string tags = "tags of /Music/Album/song.mp3: Front F\n", back = "tags of /Music/Album/song.mp3: Back B\n", done = "log: Embedded Front Cover artwork in song.mp3\n";
     s.save(kTwo);
     CHECK_EQ(s.look(), tags + done + back + "log: Embedded Back Cover artwork in song.mp3\nArtwork Saved: Embedded 2 images in \"song.mp3\".\nrefresh\nhide\n");
     s.playing->title = "Song";
@@ -419,7 +429,7 @@ TEST(windowsPaths) {
     s.save({chosen(RemoteType::Back, "B")});
     CHECK(s.look().starts_with("! Save Artwork: Save Back artwork as \"back.jpg\"?\n"));
     s.answers(kSaveToFolder | kSaveToTags);
-    CHECK_EQ(s.look(), "file C:\\Music\\Album\\back.jpg = B@90\nlog: Saved artwork to back.jpg\ntags of C:\\Music\\Album\\song.mp3: Back B@92\n"
+    CHECK_EQ(s.look(), "file C:\\Music\\Album\\back.jpg = B\nlog: Saved artwork to back.jpg\ntags of C:\\Music\\Album\\song.mp3: Back B\n"
                        "log: Embedded Back Cover artwork in song.mp3\n" + kEnd + "shows B\nlog: Saved artwork to: back.jpg\nrefresh\n");
     s.refused = {"C:\\Music\\Album\\front.jpg", "C:\\Music\\Album\\back.jpg"};
     s.folder = "D:\\";

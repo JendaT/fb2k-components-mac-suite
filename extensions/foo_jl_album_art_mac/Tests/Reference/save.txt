@@ -23,10 +23,10 @@
 - a click on small picture 1
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front2
-  lightbox: picture none, loading, '2 of 6 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '2 of 6 · Front (Vinyl, Limited Edition) · Service B', [x] (off), [Save Selected] (off)
   filters: <All (6)> [Front (2)] [Back (1)] [Booklet (1)] [Other (1)]
 - picture 41 arrives
-  lightbox: picture 41, '2 of 6 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x], [Save Selected (1)]
+  lightbox: picture 41, '2 of 6 · Front (Vinyl, Limited Edition) · 41 x 20 · Service B', [x], [Save Selected (1)]
 - where things are
   imageView: x 50, width 600
   prevButton: x 8, width 36
@@ -38,63 +38,68 @@
   selectCheckbox: Include this image
 - a click: prevButton
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 6 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 6 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 42 arrives
-  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 42, '1 of 6 · Front · 42 x 20 · Service A', [x], [Save Selected (1)]
 - one that is known, the last, and on to the first
 - key 63234
   asks for https://a.example/full/other
-  lightbox: picture none, loading, '6 of 6 - Other - 1x1 from Service B', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '6 of 6 · Other · Service B', [ ] (off), [Save Selected (1)]
 - picture 43 arrives
-  lightbox: picture 43, '6 of 6 - Other - 1x1 from Service B', [ ], [Save Selected (1)]
+  asks for https://a.example/small/other
+  lightbox: picture none, loading, '6 of 6 · Other · Service B', [ ] (off), [Save Selected (1)]
+- picture 43 arrives
+  lightbox: picture 43, 'Only a small preview could be loaded (43 x 20)', [ ], [Save Selected (1)]
 - key 63235
-  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 42, '1 of 6 · Front · 42 x 20 · Service A', [x], [Save Selected (1)]
 - key 63235
-  lightbox: picture 41, '2 of 6 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x], [Save Selected (1)]
+  lightbox: picture 41, '2 of 6 · Front (Vinyl, Limited Edition) · 41 x 20 · Service B', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '3 of 6 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '3 of 6 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 44 arrives
-  lightbox: picture 44, '3 of 6 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 44, '3 of 6 · Back · 44 x 20 · Service A', [ ], [Save Selected (1)]
 - key 50
-  lightbox: picture 42, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 42, '1 of 2 · Front · 42 x 20 · Service A', [x], [Save Selected (1)]
 - key 51
-  lightbox: picture 44, '1 of 1 - Back from Service A', no arrows, [ ], [Save Selected (1)]
+  lightbox: picture 44, '1 of 1 · Back · 44 x 20 · Service A', no arrows, [ ], [Save Selected (1)]
 - key 49
-  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 42, '1 of 6 · Front · 42 x 20 · Service A', [x], [Save Selected (1)]
 - filter 3
   asks for https://a.example/full/booklet
-  lightbox: picture none, loading, '1 of 1 - Booklet from Service A', no arrows, [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '1 of 1 · Booklet · Service A', no arrows, [ ] (off), [Save Selected (1)]
   filters: [All (6)] [Front (2)] [Back (1)] <Booklet (1)> [Other (1)]
 - picture 45 arrives
-  lightbox: picture 45, '1 of 1 - Booklet from Service A', no arrows, [ ], [Save Selected (1)]
+  lightbox: picture 45, '1 of 1 · Booklet · 45 x 20 · Service A', no arrows, [ ], [Save Selected (1)]
 - key 53
-  lightbox: picture 43, '1 of 1 - Other - 1x1 from Service B', no arrows, [ ], [Save Selected (1)]
+  asks for https://a.example/full/other
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
 - key 54
-  lightbox: picture 43, '1 of 1 - Other - 1x1 from Service B', no arrows, [ ], [Save Selected (1)]
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
 - key 57
-  lightbox: picture 43, '1 of 1 - Other - 1x1 from Service B', no arrows, [ ], [Save Selected (1)]
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
 - key 48
   passed on: a key
-  lightbox: picture 43, '1 of 1 - Other - 1x1 from Service B', no arrows, [ ], [Save Selected (1)]
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
 - key 97
   passed on: a key
-  lightbox: picture 43, '1 of 1 - Other - 1x1 from Service B', no arrows, [ ], [Save Selected (1)]
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
 - key 63232
   passed on: a key
-  lightbox: picture 43, '1 of 1 - Other - 1x1 from Service B', no arrows, [ ], [Save Selected (1)]
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
 - key 0
   passed on: a key
-  lightbox: picture 43, '1 of 1 - Other - 1x1 from Service B', no arrows, [ ], [Save Selected (1)]
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
 - filter 0
-  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  ended: https://a.example/full/other
+  lightbox: picture 42, '1 of 6 · Front · 42 x 20 · Service A', [x], [Save Selected (1)]
   filters: <All (6)> [Front (2)] [Back (1)] [Booklet (1)] [Other (1)]
 - a click: cancelButton
   the sheet ends
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 6 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 6 · Front · Service A', [x] (off), [Save Selected] (off)
 - a click: cancelButton
   the sheet ends
   ended: https://a.example/full/front
@@ -121,73 +126,73 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - space while there is nothing to tick
 - key 32
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 41 arrives
-  lightbox: picture 41, '1 of 3 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [x], [Save Selected (1)]
 - key 32
-  lightbox: picture 41, '1 of 3 - Front - 1200x1200 from Service A', [ ], [Save Selected] (off)
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [ ], [Save Selected] (off)
 - key 32
-  lightbox: picture 41, '1 of 3 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [x], [Save Selected (1)]
 - another front takes the first one's place
 - a click: nextButton
   asks for https://a.example/full/front2
-  lightbox: picture none, loading, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 3 · Front (Vinyl, Limited Edition) · Service B', [ ] (off), [Save Selected (1)]
 - picture 42 arrives
-  lightbox: picture 42, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [ ], [Save Selected (1)]
+  lightbox: picture 42, '2 of 3 · Front (Vinyl, Limited Edition) · 42 x 20 · Service B', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 42, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x], [Save Selected (1)]
+  lightbox: picture 42, '2 of 3 · Front (Vinyl, Limited Edition) · 42 x 20 · Service B', [x], [Save Selected (1)]
 - a click: prevButton
-  lightbox: picture 41, '1 of 3 - Front - 1200x1200 from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 41, '1 of 3 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [x], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 41, '1 of 3 - Front - 1200x1200 from Service A', [ ], [Save Selected] (off)
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [ ], [Save Selected] (off)
 - a click: cancelButton
   the sheet ends
 == a tick while it loads
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 41 arrives
-  lightbox: picture 41, '1 of 3 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/front2
-  lightbox: picture none, loading, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '2 of 3 · Front (Vinyl, Limited Edition) · Service B', [x] (off), [Save Selected] (off)
 - key 63235
   ended: https://a.example/full/front2
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '3 of 3 - Back from Service A', [ ] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '3 of 3 · Back · Service A', [ ] (off), [Save Selected] (off)
 - key 32
-  lightbox: picture none, loading, '3 of 3 - Back from Service A', [ ] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '3 of 3 · Back · Service A', [ ] (off), [Save Selected] (off)
 - picture 43 arrives
-  lightbox: picture 43, '3 of 3 - Back from Service A', [ ], [Save Selected] (off)
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [ ], [Save Selected] (off)
 - a click: selectCheckbox
-  lightbox: picture 43, '3 of 3 - Back from Service A', [x], [Save Selected (1)]
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [x], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 43, '3 of 3 - Back from Service A', [ ], [Save Selected] (off)
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [ ], [Save Selected] (off)
 - key 63234
   asks for https://a.example/full/front2
-  lightbox: picture none, loading, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '2 of 3 · Front (Vinyl, Limited Edition) · Service B', [x] (off), [Save Selected] (off)
 - key 63235
   ended: https://a.example/full/front2
-  lightbox: picture 43, '3 of 3 - Back from Service A', [ ], [Save Selected] (off)
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [ ], [Save Selected] (off)
 - a click: cancelButton
   the sheet ends
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 41 arrives
-  lightbox: picture 41, '1 of 3 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [x], [Save Selected (1)]
 - key 63234
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '3 of 3 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '3 of 3 · Back · Service A', [ ] (off), [Save Selected (1)]
 - key 32
-  lightbox: picture none, loading, '3 of 3 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '3 of 3 · Back · Service A', [ ] (off), [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
@@ -208,15 +213,15 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - a click: prevButton
   ended: https://a.example/full/front
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '3 of 3 - Back from Service A', [ ] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '3 of 3 · Back · Service A', [ ] (off), [Save Selected] (off)
 - picture 43 arrives
-  lightbox: picture 43, '3 of 3 - Back from Service A', [ ], [Save Selected] (off)
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [ ], [Save Selected] (off)
 - a click: selectCheckbox
-  lightbox: picture 43, '3 of 3 - Back from Service A', [x], [Save Selected (1)]
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -228,13 +233,13 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - a click: nextButton
   ended: https://a.example/full/front
   asks for https://a.example/full/front2
-  lightbox: picture none, loading, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '2 of 3 · Front (Vinyl, Limited Edition) · Service B', [x] (off), [Save Selected] (off)
 - picture 42 arrives
-  lightbox: picture 42, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x], [Save Selected (1)]
+  lightbox: picture 42, '2 of 3 · Front (Vinyl, Limited Edition) · 42 x 20 · Service B', [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
@@ -264,20 +269,20 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/small/only
-  lightbox: picture none, loading, '1 of 2 - Artist from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Artist · Service A', [x] (off), [Save Selected] (off)
 - picture 41 arrives
-  lightbox: picture 41, '1 of 2 - Artist from Service A', [x], [Save Selected (1)]
+  lightbox: picture 41, 'Only a small preview could be loaded (41 x 20)', [x], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 41, '1 of 2 - Artist from Service A', [ ], [Save Selected] (off)
+  lightbox: picture 41, 'Only a small preview could be loaded (41 x 20)', [ ], [Save Selected] (off)
 - a click: selectCheckbox
-  lightbox: picture 41, '1 of 2 - Artist from Service A', [x], [Save Selected (1)]
+  lightbox: picture 41, 'Only a small preview could be loaded (41 x 20)', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 42 arrives
-  lightbox: picture 42, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 42, '2 of 2 · Back · 42 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: prevButton
-  lightbox: picture 41, '1 of 2 - Artist from Service A', [x], [Save Selected (1)]
+  lightbox: picture 41, 'Only a small preview could be loaded (41 x 20)', [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Artist artwork as "artist.jpg"? / [Save] [Cancel]
@@ -308,60 +313,62 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - the download fails
   asks for https://a.example/small/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - the download fails
-  lightbox: picture none, error 'Failed to load image' [Retry], '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, error 'Failed to load image' [Retry], '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - a click: retryButton
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - rubbish arrives
   asks for https://a.example/small/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - rubbish arrives
-  lightbox: picture none, error 'Invalid image data' [Retry], '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, error 'Invalid image data' [Retry], '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - a click: retryButton
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - the download fails
   asks for https://a.example/small/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 51 arrives
-  lightbox: picture 51, '1 of 3 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 51, 'Only a small preview could be loaded (51 x 20)', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/small/only
-  lightbox: picture none, loading, '2 of 3 - Artist from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
 - the download fails
+  lightbox: picture none, error 'Failed to load image' [Retry], '2 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
+- a click: retryButton
   asks for https://a.example/small/only
-  lightbox: picture none, loading, '2 of 3 - Artist from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
 - picture 52 arrives
-  lightbox: picture 52, '2 of 3 - Artist from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 52, 'Only a small preview could be loaded (52 x 20)', [ ], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/full%20only
-  lightbox: picture none, loading, '3 of 3 - Artist from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '3 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
 - the download fails
-  lightbox: picture none, error 'Failed to load image' [Retry], '3 of 3 - Artist from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, error 'Failed to load image' [Retry], '3 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
 - quick steps
 - a click: nextButton
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected (1)]
 - a click: nextButton
   ended: https://a.example/full/front
-  lightbox: picture 52, '2 of 3 - Artist from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 52, 'Only a small preview could be loaded (52 x 20)', [ ], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/full%20only
-  lightbox: picture none, loading, '3 of 3 - Artist from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '3 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
 - a click: nextButton
   ended: https://a.example/full/full%20only
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected (1)]
 - a click: nextButton
   ended: https://a.example/full/front
-  lightbox: picture 52, '2 of 3 - Artist from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 52, 'Only a small preview could be loaded (52 x 20)', [ ], [Save Selected (1)]
 - a click: retryButton
-  lightbox: picture 52, '2 of 3 - Artist from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 52, 'Only a small preview could be loaded (52 x 20)', [ ], [Save Selected (1)]
 - a click: cancelButton
   the sheet ends
 - without a link
@@ -370,15 +377,15 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 53 arrives
-  lightbox: picture 53, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 53, '1 of 2 · Front · 53 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
-  lightbox: picture none, error 'No image URL available' [Retry], '2 of 2 - Artist from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, error 'No image URL available' [Retry], '2 of 2 · Artist · Service A', [ ] (off), [Save Selected (1)]
 - a click: retryButton
-  lightbox: picture none, error 'No image URL available' [Retry], '2 of 2 - Artist from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, error 'No image URL available' [Retry], '2 of 2 · Artist · Service A', [ ] (off), [Save Selected (1)]
 - a click: prevButton
-  lightbox: picture 53, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 53, '1 of 2 · Front · 53 x 20 · Service A', [x], [Save Selected (1)]
 - a click: cancelButton
   the sheet ends
 - and again, in the first picture
@@ -387,7 +394,7 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 1 - Front - 1200x1200 from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
 - a click: cancelButton
   the sheet ends
   ended: https://a.example/full/front
@@ -412,7 +419,7 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 1 - Front - 1200x1200 from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
 - its window is closed
   the sheet ends
   ended: https://a.example/full/front
@@ -422,7 +429,7 @@
   window: Select Artwork
   modal
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 1 - Front - 1200x1200 from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
 - a click: cancelButton
   no longer modal
   ended: https://a.example/full/front
@@ -430,9 +437,9 @@
   window: Select Artwork
   modal
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 1 - Front - 1200x1200 from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 41 arrives
-  lightbox: picture 41, '1 of 1 - Front - 1200x1200 from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 41, '1 of 1 · Front · 41 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   no longer modal
   question by itself: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
@@ -449,7 +456,7 @@
   window: Select Artwork
   modal
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 1 - Front - 1200x1200 from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
 - its window is closed
   no longer modal
   ended: https://a.example/full/front
@@ -474,9 +481,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -494,9 +501,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"?||A file with this name already exists and will be replaced. / [Save] [Cancel]
@@ -507,7 +514,7 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - a click: cancelButton
   the sheet ends
   ended: https://a.example/full/back
@@ -516,9 +523,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 1 - Front - 1200x1200 from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 61 arrives
-  lightbox: picture 61, '1 of 1 - Front - 1200x1200 from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 61, '1 of 1 · Front · 61 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
@@ -536,9 +543,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/booklet
-  lightbox: picture none, loading, '1 of 1 - Booklet from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Booklet · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 62 arrives
-  lightbox: picture 62, '1 of 1 - Booklet from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 62, '1 of 1 · Booklet · 62 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Booklet artwork as "booklet.jpg"? / [Save] [Cancel]
@@ -555,9 +562,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"?||A file with this name already exists and will be replaced. / [Save] [Cancel]
@@ -584,9 +591,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -623,9 +630,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -657,9 +664,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -688,9 +695,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -725,9 +732,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / This track isn't in a folder on a disk, so its cover can only be saved elsewhere. / [Save As...] [Cancel]
@@ -743,9 +750,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / This track isn't in a folder on a disk, so its cover can only be saved elsewhere. / [Save As...] [Cancel]
@@ -771,9 +778,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -790,9 +797,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/disc
-  lightbox: picture none, loading, '1 of 1 - Disc - 500x500 from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Disc · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 61 arrives
-  lightbox: picture 61, '1 of 1 - Disc - 500x500 from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 61, '1 of 1 · Disc · 61 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   search: cancelled
@@ -805,9 +812,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/icon
-  lightbox: picture none, loading, '1 of 1 - Icon - 32x32 from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Icon · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 62 arrives
-  lightbox: picture 62, '1 of 1 - Icon - 32x32 from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 62, '1 of 1 · Icon · 62 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   search: cancelled
@@ -820,9 +827,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/icon
-  lightbox: picture none, loading, '1 of 1 - Icon - 32x32 from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Icon · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 62 arrives
-  lightbox: picture 62, '1 of 1 - Icon - 32x32 from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 62, '1 of 1 · Icon · 62 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   search: cancelled
@@ -836,9 +843,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/icon
-  lightbox: picture none, loading, '1 of 1 - Icon - 32x32 from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Icon · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 62 arrives
-  lightbox: picture 62, '1 of 1 - Icon - 32x32 from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 62, '1 of 1 · Icon · 62 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   search: cancelled
@@ -851,9 +858,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -869,9 +876,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -885,16 +892,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 71 arrives
-  lightbox: picture 71, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 71, '1 of 2 · Front · 71 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 72 arrives
-  lightbox: picture 72, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 72, '2 of 2 · Back · 72 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 72, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 72, '2 of 2 · Back · 72 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
@@ -927,9 +934,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -947,9 +954,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -966,9 +973,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -987,9 +994,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 63 arrives
-  lightbox: picture 63, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 63, '1 of 1 · Back · 63 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -1009,9 +1016,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -1029,9 +1036,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 64 arrives
-  lightbox: picture 64, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 64, '1 of 1 · Back · 64 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -1049,9 +1056,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 64 arrives
-  lightbox: picture 64, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 64, '1 of 1 · Back · 64 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"?||A file with this name already exists and will be replaced. / [Save] [Cancel]
@@ -1068,9 +1075,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 64 arrives
-  lightbox: picture 64, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 64, '1 of 1 · Back · 64 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"?||A file with this name already exists and will be replaced. / [Save] [Cancel]
@@ -1103,13 +1110,13 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - another track plays
   search: cancelled
   footer: hidden
   hero fetch of B, start Front Cover, keep -1
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -1145,9 +1152,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 65 arrives
-  lightbox: picture 65, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 65, '1 of 1 · Back · 65 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - nothing plays
   search: cancelled
   footer: hidden
@@ -1173,9 +1180,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 65 arrives
-  lightbox: picture 65, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 65, '1 of 2 · Front · 65 x 20 · Service A', [x], [Save Selected (1)]
 - nothing plays
   search: cancelled
   footer: hidden
@@ -1211,9 +1218,9 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
 - picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - save, and gone
   the sheet ends
   hero: slideshow stopped
@@ -1245,16 +1252,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 80 arrives
-  lightbox: picture 80, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 80, '1 of 2 · Front · 80 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 81 arrives
-  lightbox: picture 81, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 81, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
@@ -1262,7 +1269,7 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - a click: cancelButton
   the sheet ends
   ended: https://a.example/full/front
@@ -1271,16 +1278,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 80 arrives
-  lightbox: picture 80, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 80, '1 of 2 · Front · 80 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 81 arrives
-  lightbox: picture 81, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 81, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
@@ -1295,7 +1302,7 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - a click: cancelButton
   the sheet ends
   ended: https://a.example/full/front
@@ -1305,16 +1312,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 82 arrives
-  lightbox: picture 82, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 82, '1 of 2 · Front · 82 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 83 arrives
-  lightbox: picture 83, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 83, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
@@ -1333,16 +1340,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 82 arrives
-  lightbox: picture 82, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 82, '1 of 2 · Front · 82 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 83 arrives
-  lightbox: picture 83, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 83, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
@@ -1359,16 +1366,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 82 arrives
-  lightbox: picture 82, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 82, '1 of 2 · Front · 82 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 83 arrives
-  lightbox: picture 83, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 83, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
@@ -1384,16 +1391,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 84 arrives
-  lightbox: picture 84, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 84, '1 of 2 · Front · 84 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 85 arrives
-  lightbox: picture 85, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 85, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg, back.jpg (replaces the existing file) / [Save] [Cancel]
@@ -1412,16 +1419,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 84 arrives
-  lightbox: picture 84, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 84, '1 of 2 · Front · 84 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 85 arrives
-  lightbox: picture 85, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 85, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
@@ -1440,16 +1447,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 84 arrives
-  lightbox: picture 84, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 84, '1 of 2 · Front · 84 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 85 arrives
-  lightbox: picture 85, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 85, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
@@ -1467,16 +1474,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 86 arrives
-  lightbox: picture 86, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 86, '1 of 2 · Front · 86 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 87 arrives
-  lightbox: picture 87, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 87, '2 of 2 · Back · 87 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 87, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 87, '2 of 2 · Back · 87 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
@@ -1502,16 +1509,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 88 arrives
-  lightbox: picture 88, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 88, '1 of 2 · Front · 88 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 89 arrives
-  lightbox: picture 89, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 89, '2 of 2 · Back · 89 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 89, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 89, '2 of 2 · Back · 89 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
@@ -1536,16 +1543,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 90 arrives
-  lightbox: picture 90, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 90, '1 of 2 · Front · 90 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 91 arrives
-  lightbox: picture 91, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 91, '2 of 2 · Back · 91 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 91, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 91, '2 of 2 · Back · 91 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
@@ -1583,16 +1590,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 80 arrives
-  lightbox: picture 80, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 80, '1 of 2 · Front · 80 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 81 arrives
-  lightbox: picture 81, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 81, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   search: cancelled
@@ -1610,16 +1617,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 82 arrives
-  lightbox: picture 82, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 82, '1 of 2 · Front · 82 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 83 arrives
-  lightbox: picture 83, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 83, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   search: cancelled
@@ -1635,16 +1642,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 84 arrives
-  lightbox: picture 84, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 84, '1 of 2 · Front · 84 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/booklet
-  lightbox: picture none, loading, '2 of 2 - Booklet from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Booklet · Service A', [ ] (off), [Save Selected (1)]
 - picture 85 arrives
-  lightbox: picture 85, '2 of 2 - Booklet from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 85, '2 of 2 · Booklet · 85 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 85, '2 of 2 - Booklet from Service A', [x], [Save Selected (2)]
+  lightbox: picture 85, '2 of 2 · Booklet · 85 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   search: cancelled
@@ -1659,16 +1666,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 86 arrives
-  lightbox: picture 86, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 86, '1 of 2 · Front · 86 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 87 arrives
-  lightbox: picture 87, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 87, '2 of 2 · Back · 87 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 87, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 87, '2 of 2 · Back · 87 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   search: cancelled
@@ -1683,16 +1690,16 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
 - picture 88 arrives
-  lightbox: picture 88, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+  lightbox: picture 88, '1 of 2 · Front · 88 x 20 · Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
 - picture 89 arrives
-  lightbox: picture 89, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 89, '2 of 2 · Back · 89 x 20 · Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 89, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 89, '2 of 2 · Back · 89 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
   search: cancelled

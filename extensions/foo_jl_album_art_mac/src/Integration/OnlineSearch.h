@@ -7,6 +7,7 @@
 
 #import <Foundation/Foundation.h>
 #include "album_art/ArtworkSearch.h"
+#include "album_art/PictureLoader.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -16,11 +17,8 @@ JL_HIDDEN std::shared_ptr<jl::album_art::OnlineSearch> AlbumArtNewOnlineSearch(j
 /// Whether there is a network, as far as the system has said
 bool AlbumArtOnline(void);
 
-/// What the sources download with, for their pictures
-JL_HIDDEN std::shared_ptr<jl::HttpClient> AlbumArtOnlineHttp(void);
-
-/// hostExecutor() for what wants to share it
-JL_HIDDEN std::shared_ptr<jl::Executor> AlbumArtSharedExecutor(void);
+/// Loads the pictures that the sources have found
+JL_HIDDEN std::shared_ptr<jl::album_art::PictureLoader> AlbumArtPictureLoader(void);
 
 /// The system's log: names of files, but no paths
 JL_HIDDEN std::shared_ptr<jl::Log> AlbumArtLog(void);

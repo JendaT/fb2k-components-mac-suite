@@ -2,8 +2,8 @@
 //  SaveDialogs.h
 //  foo_jl_album_art_mac
 //
-//  What album_art/PanelSave.h needs of this Mac: alerts, file panels, JPEGs,
-//  the files, the tags and the remembered choice
+//  What album_art/PanelSave.h needs of this Mac: alerts, file panels, the
+//  files, the tags and the remembered choice
 //
 
 #pragma once

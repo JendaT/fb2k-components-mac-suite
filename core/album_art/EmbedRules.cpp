@@ -19,8 +19,6 @@ std::optional<EmbedReport> embedRefusal(const std::optional<std::string>& file, 
                        text::upper(path::extension(*file, style)) + " files do not support embedded artwork"};
 }
 
-EmbedReport embedNotEncoded() { return {EmbedOutcome::EncodeFailed, "Failed to encode image as JPEG"}; }
-
 ArtworkType embeddedAs(RemoteType type) {
     switch (type) {
         case RemoteType::Front:   return ArtworkType::Front;

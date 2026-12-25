@@ -41,7 +41,7 @@ struct Panel {
         answerAll();
         [(id<AlbumArtViewDelegate>)controller albumArtView:view didSelectThumbnailAtIndex:0];
         fakes::SaveHost::options = intoTags ? jl::album_art::kSaveToTags : 0;
-        fakes::lightbox.chosen({{.artwork = {}, .picture = std::make_shared<int>(1)}});
+        fakes::lightbox.chosen({{.artwork = {}, .picture = {.bytes = fakes::rubbish()}, .shown = std::make_shared<int>(1)}});
     }
     void finds(int count) const {
         std::vector<jl::album_art::RemoteArtwork> results;

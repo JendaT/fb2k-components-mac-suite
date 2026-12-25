@@ -8,8 +8,8 @@
 
 JL_COMPONENT_BEGIN(album_art)
 
-// Saving what was chosen in the lightbox: which questions come, where the pictures go, and what the panel says after it.
-inline constexpr double kFileJpegQuality = 0.9;                    // the tags' is kEmbedJpegQuality
+// Saving what was chosen in the lightbox: which questions come, where the pictures go, and what the panel says after it. The pictures are
+// written as they came.
 
 // Where to, as bits: so the choice is stored.
 enum SaveOption : std::uint64_t { kSaveToFolder = 1, kSaveToTags = 2, kSaveRemember = 4 };
@@ -30,21 +30,20 @@ struct SaveQuestion {
     Prompt prompt;
     std::vector<Tick> ticks;                                       // maybe none
 };
-struct SavePlace { std::string title, name; std::optional<std::string> folder; };   // to begin with; none: the system's
+struct SavePlace { std::string title, name; std::optional<std::string> folder; };   // to begin with; none: the system's. The name's extension is the kind of file
 
 // The dialogs and the files. Main thread. An answer may come inside the call.
 struct SaveHost {
     virtual ~SaveHost() = default;
     virtual void ask(SaveQuestion question, std::function<void(std::optional<std::uint64_t> options)> answered) = 0;   // on the panel's window; none: cancelled
-    virtual void askFile(SavePlace place, bool onWindow, std::function<void(std::optional<std::string> file)> answered) = 0;   // for a .jpg
+    virtual void askFile(SavePlace place, bool onWindow, std::function<void(std::optional<std::string> file)> answered) = 0;
     virtual std::optional<std::string> askFolder(SavePlace place) = 0;   // waits. It may be made there
     virtual int askAndWait(const Prompt& prompt) = 0;
 
     virtual bool exists(const std::string& file) = 0;
     virtual bool writable(const std::string& file) = 0;            // an existing one. A hint: the write itself tells
-    virtual Bytes jpeg(const AnyPicture& picture, double quality) = 0;   // empty: it can't be made
     virtual std::optional<std::string> write(const std::string& file, ByteView data) = 0;   // whole or not at all. Why not, if it failed
-    virtual EmbedReport embed(const std::string& location, RemoteType type, ByteView jpeg) = 0;   // TrackInfo::location
+    virtual EmbedReport embed(const std::string& location, RemoteType type, ByteView picture) = 0;   // TrackInfo::location
 };
 
 // The panel. After it has gone, a save that is under way goes on without it: then none of these does anything.

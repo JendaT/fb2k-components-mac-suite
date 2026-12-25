@@ -7,36 +7,28 @@ JL_COMPONENT_BEGIN(album_art)
 
 namespace {
 
-
-std::string fileNameOf(RemoteType type) { return std::string(remoteTypeFileName(type)) + ".jpg"; }
+std::string fileNameOf(const ChosenPicture& c) { return std::string(remoteTypeFileName(c.artwork.type)) + "." + pictureExtension(c.picture.format); }
 
 class Saver {
 public:
     Saver(SaveParts parts, TrackInfo track, path::Style style) : p_(std::move(parts)), track_(std::move(track)), style_(style) {}
 
 protected:
-    std::optional<std::string> target(RemoteType type) const {
-        return track_.folder ? std::optional(path::join(*track_.folder, fileNameOf(type), style_)) : std::nullopt;
+    std::optional<std::string> target(const ChosenPicture& c) const {
+        return track_.folder ? std::optional(path::join(*track_.folder, fileNameOf(c), style_)) : std::nullopt;
     }
     bool replaces(const std::optional<std::string>& file) const { return file && p_.host->exists(*file); }
     std::string nameOf(const std::string& file) const { return std::string(path::fileName(file, style_)); }
 
     // The log is the system's, so it gets names and no paths.
-    bool write(const AnyPicture& picture, const std::string& file) const {
-        const Bytes jpeg = p_.host->jpeg(picture, kFileJpegQuality);
-        if (jpeg.empty()) {
-            p_.log->line("Failed to convert image to JPEG");
-            return false;
-        }
-        const std::optional<std::string> failure = p_.host->write(file, jpeg);
+    bool write(const Picture& picture, const std::string& file) const {
+        const std::optional<std::string> failure = p_.host->write(file, *picture.bytes);
         p_.log->line(failure ? "Failed to save artwork to " + nameOf(file) + ": " + *failure : "Saved artwork to " + nameOf(file));
         return !failure;
     }
     EmbedReport embed(const ChosenPicture& chosen) const {
         if (auto refusal = embedRefusal(track_.file, style_)) return *refusal;
-        const Bytes jpeg = p_.host->jpeg(chosen.picture, kEmbedJpegQuality);
-        if (jpeg.empty()) return embedNotEncoded();
-        const EmbedReport report = p_.host->embed(track_.location, chosen.artwork.type, jpeg);
+        const EmbedReport report = p_.host->embed(track_.location, chosen.artwork.type, *chosen.picture.bytes);
         if (report.outcome == EmbedOutcome::Embedded) {
             p_.log->line(std::string("Embedded ") + remoteTypeDisplayName(chosen.artwork.type) + " artwork in " + nameOf(*track_.file));
         }
@@ -52,7 +44,7 @@ protected:
 class OneSaver final : public Saver, public std::enable_shared_from_this<OneSaver> {
 public:
     OneSaver(SaveParts parts, TrackInfo track, path::Style style, ChosenPicture chosen)
-        : Saver(std::move(parts), std::move(track), style), chosen_(std::move(chosen)), target_(target(chosen_.artwork.type)) {}
+        : Saver(std::move(parts), std::move(track), style), chosen_(std::move(chosen)), target_(target(chosen_)) {}
 
     void run() {
         const std::uint64_t remembered = p_.choice->asks() ? 0 : p_.choice->options();
@@ -96,7 +88,7 @@ private:
         // Whether the folder can be written isn't looked at first: the write tells
         if ((options & kSaveToFolder) && !(target_ && write(chosen_.picture, *target_))) {
             p_.log->line("Direct save not possible, using save panel");
-            p_.host->askFile({.title = "Save Artwork", .name = target_ ? nameOf(*target_) : "cover.jpg", .folder = track_.folder}, onWindow,
+            p_.host->askFile({.title = "Save Artwork", .name = target_ ? nameOf(*target_) : std::string("cover.") + pictureExtension(chosen_.picture.format), .folder = track_.folder}, onWindow,
                              [self = shared_from_this(), intoTags](std::optional<std::string> file) {
                                  if (!file) self->end();
                                  else if (!self->write(self->chosen_.picture, *file)) self->fail("Failed to write image file");
@@ -117,7 +109,7 @@ private:
             }
         }
         end();
-        if (const auto now = p_.panel->track(); now && now->location == track_.location) p_.panel->showSaved(chosen_.picture);
+        if (const auto now = p_.panel->track(); now && now->location == track_.location) p_.panel->showSaved(chosen_.shown);
         p_.log->line("Saved artwork to: " + nameOf(target_.value_or(file)));
         p_.panel->refresh();
     }
@@ -152,7 +144,7 @@ public:
                 if (report.outcome != EmbedOutcome::Embedded) p_.log->line(std::string("Embed failed for ") + remoteTypeName(c.artwork.type) + ": " + report.message);
             }
             if (!(*options & kSaveToFolder)) continue;
-            const std::optional<std::string> file = target(c.artwork.type);
+            const std::optional<std::string> file = target(c);
             if (file && write(c.picture, *file)) saved_.push_back(nameOf(*file));
             else left.push_back(c);
         }
@@ -175,7 +167,7 @@ private:
         if (remembered != 0 && !replacesAny(chosen, folder)) return options;
         return ask(chosen, folder) ? std::optional(options) : std::nullopt;
     }
-    std::string fileIn(const std::string& folder, const ChosenPicture& c) const { return path::join(folder, fileNameOf(c.artwork.type), style_); }
+    std::string fileIn(const std::string& folder, const ChosenPicture& c) const { return path::join(folder, fileNameOf(c), style_); }
     bool replacesAny(const std::vector<ChosenPicture>& chosen, const std::optional<std::string>& folder) const {
         return folder && std::ranges::any_of(chosen, [&](const ChosenPicture& c) { return replaces(fileIn(*folder, c)); });
     }
@@ -183,7 +175,7 @@ private:
         std::vector<std::string> names;
         for (const ChosenPicture& c : chosen) {
             const bool there = folder && replaces(fileIn(*folder, c));
-            names.push_back(fileNameOf(c.artwork.type) + (there ? " (replaces the existing file)" : ""));
+            names.push_back(fileNameOf(c) + (there ? " (replaces the existing file)" : ""));
         }
         return p_.host->askAndWait({.title = "Save " + std::to_string(chosen.size()) + " images?", .message = text::join(names, ", "),
                                     .buttons = {"Save", "Cancel"}, .cancel = 1, .warning = true}) == 0;
@@ -196,7 +188,7 @@ private:
         std::size_t failed = folder ? 0 : left.size();
         if (folder) {
             for (const ChosenPicture& c : left) {
-                if (write(c.picture, fileIn(*folder, c))) saved_.push_back(fileNameOf(c.artwork.type));
+                if (write(c.picture, fileIn(*folder, c))) saved_.push_back(fileNameOf(c));
                 else ++failed;
             }
         }
