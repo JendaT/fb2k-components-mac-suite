@@ -33,6 +33,7 @@ CloudStreamer::CloudStreamer(CloudPlatform p)
       files(p.files),
       reachability(p.reachability),
       console(p.console),
+      ytDlpPlaces(p.ytDlp),
       config(std::make_shared<CloudConfig>(p.settings, p.files, p.ytDlp)),
       debug(std::make_shared<DebugLog>(config, console)),
       streams(std::make_shared<StreamCache>(clock, debug)),

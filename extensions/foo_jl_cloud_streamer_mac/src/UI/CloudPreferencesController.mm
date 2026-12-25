@@ -6,228 +6,168 @@
 //
 
 #import "CloudPreferencesController.h"
+#include "Bridge.h"
 #include "../fb2k_sdk.h"
-#include "../Integration/CloudParts.h"
+#include "cloud_streamer/CloudPreferences.h"
 #include "cloud_streamer/fb2k/CloudHost.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
 
-using namespace cloud_streamer;
+using namespace jl::cloud_streamer;
+using Page = CloudPreferences;
 
+// The controls. The rows, their texts and what they do are in core/cloud_streamer/CloudPreferences.h.
 @interface CloudPreferencesController ()
-// yt-dlp configuration
 @property (nonatomic, strong) NSTextField *ytdlpPathField;
-@property (nonatomic, strong) NSButton *browseButton;
 @property (nonatomic, strong) NSTextField *ytdlpStatusLabel;
-
-// Format preferences
 @property (nonatomic, strong) NSPopUpButton *mixcloudFormatPopup;
 @property (nonatomic, strong) NSPopUpButton *soundcloudFormatPopup;
-
-// Cache info
 @property (nonatomic, strong) NSTextField *streamCacheLabel;
 @property (nonatomic, strong) NSTextField *metadataCacheLabel;
 @property (nonatomic, strong) NSTextField *thumbnailCacheLabel;
-@property (nonatomic, strong) NSButton *clearCacheButton;
-
-// Debug
 @property (nonatomic, strong) NSButton *debugLoggingCheckbox;
+- (void)showStatus:(const Page::PathStatus &)status;
 @end
 
-@implementation CloudPreferencesController
+@implementation CloudPreferencesController {
+    std::unique_ptr<Page> _page;
+}
 
 - (instancetype)init {
     self = [super initWithNibName:nil bundle:nil];
+    if (self) {
+        __weak CloudPreferencesController *weakSelf = self;
+        _page = std::make_unique<Page>(cloud(), [weakSelf](const Page::PathStatus &status) { [weakSelf showStatus:status]; });
+    }
     return self;
 }
 
-- (void)loadView {
-    NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 500, 400)];
+#pragma mark - Building the page
 
-    CGFloat leftMargin = JLPrefsLeftMargin;
-    __block CGFloat currentY = 20;
-    CGFloat rowHeight = JLPrefsRowHeight;
-    CGFloat sectionGap = JLPrefsSectionGap;
+// A label of a fixed width and the controls beside it.
+- (NSStackView *)rowWithLabel:(NSString *)text width:(CGFloat)width controls:(NSArray<NSView *> *)controls {
+    NSStackView *row = [[NSStackView alloc] init];
+    row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    row.spacing = Page::kGap;
+    row.alignment = NSLayoutAttributeCenterY;
 
-    // Helper to add a view with Auto Layout
-    void (^addRow)(NSView *, CGFloat) = ^(NSView *view, CGFloat height) {
-        view.translatesAutoresizingMaskIntoConstraints = NO;
-        [container addSubview:view];
-        [NSLayoutConstraint activateConstraints:@[
-            [view.topAnchor constraintEqualToAnchor:container.topAnchor constant:currentY],
-            [view.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:leftMargin],
-            [view.trailingAnchor constraintLessThanOrEqualToAnchor:container.trailingAnchor constant:-leftMargin],
-        ]];
-        currentY += height;
-    };
+    NSTextField *label = JLCreateLabel(text);
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    [label.widthAnchor constraintEqualToConstant:width].active = YES;
+    [row addArrangedSubview:label];
+    for (NSView *control in controls) [row addArrangedSubview:control];
+    return row;
+}
 
-    void (^addIndentedRow)(NSView *, CGFloat) = ^(NSView *view, CGFloat height) {
-        view.translatesAutoresizingMaskIntoConstraints = NO;
-        [container addSubview:view];
-        [NSLayoutConstraint activateConstraints:@[
-            [view.topAnchor constraintEqualToAnchor:container.topAnchor constant:currentY],
-            [view.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:leftMargin + JLPrefsIndent],
-            [view.trailingAnchor constraintLessThanOrEqualToAnchor:container.trailingAnchor constant:-leftMargin],
-        ]];
-        currentY += height;
-    };
-
-    // ===== Title =====
-    NSTextField *title = JLCreatePreferencesTitle(@"Cloud Streamer");
-    addRow(title, 30);
-    JLAddPreferencesInfoButton(container, title, self, @selector(showComponentInfo:));
-
-    // ===== yt-dlp Section =====
-    NSTextField *ytdlpSectionLabel = JLCreateSectionHeader(@"yt-dlp Configuration");
-    addRow(ytdlpSectionLabel, rowHeight);
-
-    // Path field row
-    NSStackView *pathRow = [[NSStackView alloc] init];
-    pathRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    pathRow.spacing = 8;
-    pathRow.alignment = NSLayoutAttributeCenterY;
-
-    NSTextField *pathLabel = JLCreateLabel(@"Path:");
-    pathLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    [NSLayoutConstraint activateConstraints:@[
-        [pathLabel.widthAnchor constraintEqualToConstant:40]
-    ]];
-    [pathRow addArrangedSubview:pathLabel];
-
+- (NSView *)pathRow:(NSString *)label {
     self.ytdlpPathField = [[NSTextField alloc] init];
     self.ytdlpPathField.translatesAutoresizingMaskIntoConstraints = NO;
     self.ytdlpPathField.font = [NSFont systemFontOfSize:11];
-    self.ytdlpPathField.placeholderString = @"/opt/homebrew/bin/yt-dlp";
-    [NSLayoutConstraint activateConstraints:@[
-        [self.ytdlpPathField.widthAnchor constraintEqualToConstant:250]
-    ]];
-    [self.ytdlpPathField setTarget:self];
-    [self.ytdlpPathField setAction:@selector(ytdlpPathChanged:)];
-    [pathRow addArrangedSubview:self.ytdlpPathField];
+    self.ytdlpPathField.placeholderString = jl::ns(_page->examplePath());
+    [self.ytdlpPathField.widthAnchor constraintEqualToConstant:Page::kPathWidth].active = YES;
+    self.ytdlpPathField.target = self;
+    self.ytdlpPathField.action = @selector(ytdlpPathChanged:);
 
-    self.browseButton = [NSButton buttonWithTitle:@"Browse..."
-                                           target:self
-                                           action:@selector(browseForYtdlp:)];
-    [pathRow addArrangedSubview:self.browseButton];
+    NSButton *browse = [NSButton buttonWithTitle:@(Page::kBrowse) target:self action:@selector(browseForYtdlp:)];
+    return [self rowWithLabel:label width:Page::kPathLabelWidth controls:@[self.ytdlpPathField, browse]];
+}
 
-    addIndentedRow(pathRow, 28);
+- (NSPopUpButton *)popupFor:(const jl::SettingRow &)row {
+    NSPopUpButton *popup = [[NSPopUpButton alloc] init];
+    for (const auto &[number, title] : row.choices) [popup addItemWithTitle:jl::ns(title)];   // the number is the place in the list
+    popup.target = self;
+    popup.action = @selector(settingChanged:);
+    return popup;
+}
 
-    // Status label
-    self.ytdlpStatusLabel = JLCreateHelperText(@"Checking...");
-    addIndentedRow(self.ytdlpStatusLabel, rowHeight + sectionGap);
+- (NSView *)viewFor:(const jl::SettingRow &)row {
+    using Kind = jl::SettingRow::Kind;
+    NSString *label = jl::ns(row.label);
+    switch (row.kind) {
+        case Kind::Heading:
+            return JLCreateSectionHeader(label);
+        case Kind::Text:
+            return [self pathRow:label];
+        case Kind::Choice: {
+            NSPopUpButton *popup = [self popupFor:row];
+            if (row.id == kMixcloudRow) self.mixcloudFormatPopup = popup;
+            else self.soundcloudFormatPopup = popup;
+            return [self rowWithLabel:label width:Page::kFormatLabelWidth controls:@[popup]];
+        }
+        case Kind::Toggle:
+            return self.debugLoggingCheckbox = [NSButton checkboxWithTitle:label target:self action:@selector(settingChanged:)];
+        case Kind::Button:
+            return [NSButton buttonWithTitle:label target:self action:@selector(clearCaches:)];
+        default:
+            break;
+    }
+    if (row.id == kPathStatusRow) return self.ytdlpStatusLabel = JLCreateHelperText(label);
+    if (row.id == kStreamsRow) return self.streamCacheLabel = JLCreateLabel(label);
+    if (row.id == kMetadataRow) return self.metadataCacheLabel = JLCreateLabel(label);
+    if (row.id == kThumbnailsRow) return self.thumbnailCacheLabel = JLCreateLabel(label);
+    return JLCreateHelperText(label);
+}
 
-    // ===== Format Preferences Section =====
-    NSTextField *formatSectionLabel = JLCreateSectionHeader(@"Audio Format Preferences");
-    addRow(formatSectionLabel, rowHeight);
+- (void)loadView {
+    NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, Page::kWidth, Page::kHeight)];
+    __block CGFloat top = Page::kTop;
+    void (^add)(NSView *, CGFloat, CGFloat) = ^(NSView *view, CGFloat left, CGFloat height) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        [container addSubview:view];
+        [NSLayoutConstraint activateConstraints:@[
+            [view.topAnchor constraintEqualToAnchor:container.topAnchor constant:top],
+            [view.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:left],
+            [view.trailingAnchor constraintLessThanOrEqualToAnchor:container.trailingAnchor constant:-JLPrefsLeftMargin],
+        ]];
+        top += height;
+    };
 
-    // Mixcloud format
-    NSStackView *mixcloudRow = [[NSStackView alloc] init];
-    mixcloudRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    mixcloudRow.spacing = 8;
-    mixcloudRow.alignment = NSLayoutAttributeCenterY;
+    NSTextField *title = JLCreatePreferencesTitle(@(Page::kTitle));
+    add(title, JLPrefsLeftMargin, Page::kTitleHeight);
+    JLAddPreferencesInfoButton(container, title, self, @selector(showComponentInfo:));
 
-    NSTextField *mixcloudLabel = JLCreateLabel(@"Mixcloud:");
-    mixcloudLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    [NSLayoutConstraint activateConstraints:@[
-        [mixcloudLabel.widthAnchor constraintEqualToConstant:80]
-    ]];
-    [mixcloudRow addArrangedSubview:mixcloudLabel];
-
-    self.mixcloudFormatPopup = [[NSPopUpButton alloc] init];
-    [self.mixcloudFormatPopup addItemsWithTitles:@[@"Best Quality", @"128 kbps AAC", @"64 kbps AAC"]];
-    [self.mixcloudFormatPopup setTarget:self];
-    [self.mixcloudFormatPopup setAction:@selector(formatChanged:)];
-    [mixcloudRow addArrangedSubview:self.mixcloudFormatPopup];
-
-    addIndentedRow(mixcloudRow, rowHeight + 4);
-
-    // SoundCloud format
-    NSStackView *soundcloudRow = [[NSStackView alloc] init];
-    soundcloudRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    soundcloudRow.spacing = 8;
-    soundcloudRow.alignment = NSLayoutAttributeCenterY;
-
-    NSTextField *soundcloudLabel = JLCreateLabel(@"SoundCloud:");
-    soundcloudLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    [NSLayoutConstraint activateConstraints:@[
-        [soundcloudLabel.widthAnchor constraintEqualToConstant:80]
-    ]];
-    [soundcloudRow addArrangedSubview:soundcloudLabel];
-
-    self.soundcloudFormatPopup = [[NSPopUpButton alloc] init];
-    [self.soundcloudFormatPopup addItemsWithTitles:@[@"Best Quality", @"256 kbps MP3", @"128 kbps MP3"]];
-    [self.soundcloudFormatPopup setTarget:self];
-    [self.soundcloudFormatPopup setAction:@selector(formatChanged:)];
-    [soundcloudRow addArrangedSubview:self.soundcloudFormatPopup];
-
-    addIndentedRow(soundcloudRow, rowHeight + 4 + sectionGap);
-
-    // ===== Cache Section =====
-    NSTextField *cacheSectionLabel = JLCreateSectionHeader(@"Cache");
-    addRow(cacheSectionLabel, rowHeight);
-
-    self.streamCacheLabel = JLCreateLabel(@"Stream URLs: 0 entries");
-    addIndentedRow(self.streamCacheLabel, rowHeight);
-
-    self.metadataCacheLabel = JLCreateLabel(@"Metadata: 0 entries");
-    addIndentedRow(self.metadataCacheLabel, rowHeight);
-
-    self.thumbnailCacheLabel = JLCreateLabel(@"Thumbnails: 0 entries, 0 MB");
-    addIndentedRow(self.thumbnailCacheLabel, rowHeight + 8);
-
-    self.clearCacheButton = [NSButton buttonWithTitle:@"Clear All Caches"
-                                               target:self
-                                               action:@selector(clearCaches:)];
-    addIndentedRow(self.clearCacheButton, 32 + sectionGap);
-
-    // ===== Debug Section =====
-    NSTextField *debugSectionLabel = JLCreateSectionHeader(@"Troubleshooting");
-    addRow(debugSectionLabel, rowHeight);
-
-    self.debugLoggingCheckbox = [NSButton checkboxWithTitle:@"Enable debug logging"
-                                                     target:self
-                                                     action:@selector(debugLoggingChanged:)];
-    addIndentedRow(self.debugLoggingCheckbox, rowHeight);
-
-    NSTextField *debugHelperText = JLCreateHelperText(@"Debug messages appear in View > Console");
-    addIndentedRow(debugHelperText, rowHeight);
-
+    for (const PlacedPreference &placed : Page::rows()) {
+        const bool heading = placed.row.kind == jl::SettingRow::Kind::Heading;
+        add([self viewFor:placed.row], JLPrefsLeftMargin + (heading ? 0 : JLPrefsIndent), placed.height);
+    }
     self.view = container;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self loadSettings];
-    [self updateCacheStats];
-    [self validateYtdlp];
+    [self showCaches];
+    [self checkPath];
 }
 
 #pragma mark - Settings
 
 - (void)loadSettings {
-    std::string ytdlpPath = cloud().config->getYtDlpPath();
-    if (!ytdlpPath.empty()) {
-        self.ytdlpPathField.stringValue = [NSString stringWithUTF8String:ytdlpPath.c_str()];
-    }
-
-    [self.mixcloudFormatPopup selectItemAtIndex:(NSInteger)cloud().config->getMixcloudFormat()];
-    [self.soundcloudFormatPopup selectItemAtIndex:(NSInteger)cloud().config->getSoundCloudFormat()];
-    self.debugLoggingCheckbox.state = cloud().config->isDebugLoggingEnabled() ? NSControlStateValueOn : NSControlStateValueOff;
+    const Page::Values values = _page->load();
+    self.ytdlpPathField.stringValue = jl::ns(values.path);
+    [self.mixcloudFormatPopup selectItemAtIndex:(NSInteger)values.mixcloud];
+    [self.soundcloudFormatPopup selectItemAtIndex:(NSInteger)values.soundcloud];
+    self.debugLoggingCheckbox.state = values.debug ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 - (void)saveSettings {
-    std::string path = std::string([self.ytdlpPathField.stringValue UTF8String]);
-    cloud().config->setYtDlpPath(path);
-    cloud().config->setMixcloudFormat((MixcloudFormat)self.mixcloudFormatPopup.indexOfSelectedItem);
-    cloud().config->setSoundCloudFormat((SoundCloudFormat)self.soundcloudFormatPopup.indexOfSelectedItem);
-    cloud().config->setDebugLoggingEnabled(self.debugLoggingCheckbox.state == NSControlStateValueOn);
+    _page->save({
+        .path = jl::str(self.ytdlpPathField.stringValue),
+        .mixcloud = self.mixcloudFormatPopup.indexOfSelectedItem,
+        .soundcloud = self.soundcloudFormatPopup.indexOfSelectedItem,
+        .debug = self.debugLoggingCheckbox.state == NSControlStateValueOn,
+    });
+}
+
+- (void)checkPath {
+    _page->check(jl::str(self.ytdlpPathField.stringValue));
 }
 
 #pragma mark - Actions
 
 - (void)ytdlpPathChanged:(id)sender {
     [self saveSettings];
-    [self validateYtdlp];
+    [self checkPath];
 }
 
 - (void)browseForYtdlp:(id)sender {
@@ -235,84 +175,52 @@ using namespace cloud_streamer;
     panel.canChooseFiles = YES;
     panel.canChooseDirectories = NO;
     panel.allowsMultipleSelection = NO;
-    panel.directoryURL = [NSURL fileURLWithPath:@"/opt/homebrew/bin"];
-    panel.message = @"Select yt-dlp executable";
+    panel.directoryURL = [NSURL fileURLWithPath:jl::ns(_page->browseFolder())];
+    panel.message = @(Page::kBrowseMessage);
 
     __weak typeof(self) weakSelf = self;
     [panel beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse result) {
         if (result == NSModalResponseOK && panel.URL) {
             weakSelf.ytdlpPathField.stringValue = panel.URL.path;
-            [weakSelf saveSettings];
-            [weakSelf validateYtdlp];
+            [weakSelf ytdlpPathChanged:nil];
         }
     }];
 }
 
-- (void)formatChanged:(id)sender {
-    [self saveSettings];
-}
-
-- (void)debugLoggingChanged:(id)sender {
+- (void)settingChanged:(id)sender {
     [self saveSettings];
 }
 
 - (void)clearCaches:(id)sender {
-    cloud().streams->clear();
-    cloud().metadata->clear();
-    cloud().thumbnails->clear();
+    _page->clearCaches();
+    [self showCaches];
 
-    [self updateCacheStats];
-
-    // Show confirmation
+    const jl::Prompt said = Page::cachesCleared();
     NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = @"Caches Cleared";
-    alert.informativeText = @"All cached stream URLs, metadata, and thumbnails have been removed.";
+    alert.messageText = jl::ns(said.title);
+    alert.informativeText = jl::ns(said.message);
     alert.alertStyle = NSAlertStyleInformational;
-    [alert addButtonWithTitle:@"OK"];
+    for (const std::string &button : said.buttons) [alert addButtonWithTitle:jl::ns(button)];
     [alert runModal];
 }
 
 #pragma mark - Updates
 
-- (void)validateYtdlp {
-    NSString *path = self.ytdlpPathField.stringValue;
-    if (path.length == 0) {
-        self.ytdlpStatusLabel.stringValue = @"No path specified - auto-detection failed";
-        self.ytdlpStatusLabel.textColor = [NSColor systemOrangeColor];
-        return;
+- (void)showStatus:(const Page::PathStatus &)status {
+    self.ytdlpStatusLabel.stringValue = jl::ns(status.text);
+    switch (status.kind) {
+        case Page::PathStatus::Kind::Checking: self.ytdlpStatusLabel.textColor = NSColor.secondaryLabelColor; break;
+        case Page::PathStatus::Kind::Valid: self.ytdlpStatusLabel.textColor = NSColor.systemGreenColor; break;
+        case Page::PathStatus::Kind::Invalid: self.ytdlpStatusLabel.textColor = NSColor.systemRedColor; break;
+        case Page::PathStatus::Kind::Missing: self.ytdlpStatusLabel.textColor = NSColor.systemOrangeColor; break;
     }
-
-    self.ytdlpStatusLabel.stringValue = @"Validating...";
-    self.ytdlpStatusLabel.textColor = [NSColor secondaryLabelColor];
-
-    std::string pathStr = std::string([path UTF8String]);
-    __weak typeof(self) weakSelf = self;
-
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        bool valid = cloud().ytDlp.validateBinary(pathStr);
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (valid) {
-                weakSelf.ytdlpStatusLabel.stringValue = @"Valid yt-dlp installation";
-                weakSelf.ytdlpStatusLabel.textColor = [NSColor systemGreenColor];
-            } else {
-                weakSelf.ytdlpStatusLabel.stringValue = @"Invalid or not executable";
-                weakSelf.ytdlpStatusLabel.textColor = [NSColor systemRedColor];
-            }
-        });
-    });
 }
 
-- (void)updateCacheStats {
-    size_t streamCount = cloud().streams->size();
-    size_t metadataCount = cloud().metadata->size();
-    size_t thumbnailCount = cloud().thumbnails->entryCount();
-    uint64_t thumbnailBytes = cloud().thumbnails->diskUsage();
-
-    self.streamCacheLabel.stringValue = [NSString stringWithFormat:@"Stream URLs: %zu entries", streamCount];
-    self.metadataCacheLabel.stringValue = [NSString stringWithFormat:@"Metadata: %zu entries", metadataCount];
-    self.thumbnailCacheLabel.stringValue = [NSString stringWithFormat:@"Thumbnails: %zu entries, %.1f MB",
-                                            thumbnailCount, (double)thumbnailBytes / (1024.0 * 1024.0)];
+- (void)showCaches {
+    const Page::CacheTexts texts = _page->cacheTexts();
+    self.streamCacheLabel.stringValue = jl::ns(texts.streams);
+    self.metadataCacheLabel.stringValue = jl::ns(texts.metadata);
+    self.thumbnailCacheLabel.stringValue = jl::ns(texts.thumbnails);
 }
 
 - (void)showComponentInfo:(NSButton *)sender {

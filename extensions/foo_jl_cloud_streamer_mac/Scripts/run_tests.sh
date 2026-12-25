@@ -40,6 +40,7 @@ for view in CloudBrowser CloudPreferences; do
     core_cxx "${CXXFLAGS[@]}" -I "$PROJECT_DIR/Tests/SdkStandIn" "$MAC_DIR/MacBridge.mm" \
         "$PROJECT_DIR/Tests/${view}Tests.mm" \
         "$PROJECT_DIR/src/UI/${view}Controller.mm" \
+        "$CORE_DIR/fb2k/AddToPlaylist.cpp" \
         -o "$TEST_BUILD_DIR/${view}_tests"
 done
 

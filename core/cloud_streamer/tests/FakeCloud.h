@@ -12,7 +12,9 @@ struct FakeCloud {
         };
         jl::Result<std::shared_ptr<jl::RunningProcess>> start(jl::ProcessSpec spec, std::function<void(jl::ProcessResult)> done) override {
             { std::lock_guard lock(mutex); specs.push_back(spec); }
-            done(spec.arguments.back() == "--version" ? jl::ProcessResult{.exitCode = 0, .output = version} : jl::ProcessResult{.exitCode = 0, .output = answer});
+            if (spec.arguments.back() == "--version") done({.output = version});
+            else if (!failure.empty()) done({.exitCode = 1, .errors = failure});
+            else done({.output = answer});
             return std::shared_ptr<jl::RunningProcess>(std::make_shared<Ended>());
         }
         bool isAlive(jl::ProcessId) override { return false; }
@@ -26,7 +28,7 @@ struct FakeCloud {
         }
         std::mutex mutex;
         std::vector<jl::ProcessSpec> specs;
-        std::string version = "2026.12.01\n", answer = R"({"entries": []})";
+        std::string version = "2026.12.01\n", answer = R"({"entries": []})", failure;   // failure: said in place of an answer
     };
     struct Online final : jl::Reachability {
         bool online() const override { return true; }

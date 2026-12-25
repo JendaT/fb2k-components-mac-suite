@@ -110,10 +110,7 @@ struct Panel {
 };
 
 void run() { world->executor->runAll(); }
-void pass(Millis time) {
-    CFRunLoopRunInMode(kCFRunLoopDefaultMode, std::chrono::duration<double>(time).count(), false);
-    world->executor->advance(time);
-}
+void pass(Millis time) { world->executor->advance(time); }
 const Texts kRows = {"Alpha - DJ One | 3:45", "Beta | --:--"};
 }
 

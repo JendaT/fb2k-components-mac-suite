@@ -50,6 +50,7 @@ public:
     const std::shared_ptr<Files> files;
     const std::shared_ptr<Reachability> reachability;
     const std::shared_ptr<Log> console;
+    const YtDlpPlaces ytDlpPlaces;
     const std::shared_ptr<CloudConfig> config;
     const std::shared_ptr<Log> debug;              // the console, while debug logging is on
     const std::shared_ptr<StreamCache> streams;
