@@ -123,11 +123,14 @@ inline double seekTimeForPosition(double normalizedPosition, double duration) {
     return normalizedPosition * duration;
 }
 
-// Position step for an accessibility increment/decrement, clamped to the
-// track. Returns the current position unchanged when there is no duration.
+// Position step for an accessibility increment/decrement. It stops at the end
+// it goes towards; a position past the other one (playback beyond the stored
+// length) isn't pulled in. Returns the current position unchanged when there
+// is no duration.
 inline double nudgedPosition(double position, double duration, double seconds) {
     if (duration <= 0.0) return position;
-    return std::max(0.0, std::min(1.0, position + (seconds / duration)));
+    const double stepped = position + (seconds / duration);
+    return seconds > 0.0 ? std::min(1.0, stepped) : std::max(0.0, stepped);
 }
 
 // The 60fps timer only repaints once the cursor would actually move: a
