@@ -226,15 +226,16 @@ void hop() {
 }
 // What the host tells its callbacks.
 void itemsAdded(size_t playlist) {
-    for (auto *callback : std::vector(fake_host::callbacks<playlist_callback_impl_base>)) callback->on_items_added(playlist, 0, metadb_handle_list(), pfc::bit_array_true());
+    fake_host::tell<playlist_callback>(playlist_callback::flag_on_items_added,
+                                       [&](playlist_callback &callback) { callback.on_items_added(playlist, 0, metadb_handle_list(), pfc::bit_array_true()); });
 }
 void libraryAdded() {
-    for (auto *callback : std::vector(fake_host::callbacks<library_callback_v2_dynamic_impl_base>)) callback->on_items_added(metadb_handle_list());
+    fake_host::tell<library_callback_v2_dynamic>(~0u, [](library_callback_v2_dynamic &callback) { callback.on_items_added(metadb_handle_list()); });
 }
 void tagsChanged(const metadb_handle_ptr &track, bool fromHook = false) {
     metadb_handle_list list;
     list.add_item(track);
-    for (auto *callback : std::vector(fake_host::callbacks<metadb_io_callback_dynamic_impl_base>)) callback->on_changed_sorted(list, fromHook);
+    fake_host::tell<metadb_io_callback_dynamic>(~0u, [&](metadb_io_callback_dynamic &callback) { callback.on_changed_sorted(list, fromHook); });
 }
 std::string stateText() {
     pfc::string8 reason;
@@ -251,12 +252,15 @@ std::optional<size_t> findRole(PanelRole role) {
     return *std::next(g_roles.begin(), (ptrdiff_t)at);
 }
 PlaylistRole playlistRoleOfIndex(size_t playlist) { return g_roles.count(playlist) ? PlaylistRole::Browser : PlaylistRole::None; }
+}  // namespace simplaylist
+
+JL_COMPONENT_BEGIN(simplaylist)
 TrackSet trackSetOf(metadb_handle_list_cref tracks) {
     TrackSet out;
     for (size_t i = 0; i < tracks.get_count(); i++) out.add(std::hash<std::string>()(tracks[i]->get_path()));
     return out;
 }
-}  // namespace simplaylist
+JL_COMPONENT_END
 
 namespace {
 
@@ -270,7 +274,7 @@ void testOwn() {
     CHECK(std::string(name.c_str()) == "Local" && local().get_capabilities() == (jl_cap_resolve | jl_cap_query_syntax | jl_cap_settings) &&
               local().get_kinds() == kAll && local().natural_context(jl_kind_track) == jl_context_list && local().debounce_ms() == 0 &&
               local().search_deadline_ms() == 0 && local().resolve_deadline_ms() == 0, "what it says it is");
-    CHECK(fake_host::callbacks<playlist_callback_impl_base>.empty() && localCorpusId() == 0, "nothing before a search");
+    CHECK(fake_host::callbacks<playlist_callback>.empty() && localCorpusId() == 0, "nothing before a search");
     search("blue", kAll);
     expect({"blue tracks 4 /b|Locomotion|Coltrane|Blue Train /a|Blue Train|Coltrane|Blue Train /c|Blue Monday|New Order|Single /d|A Blue Guitar|Someone|",
             "blue albums 2 Coltrane|Blue Train|Blue Train|Coltrane|1957 New Order|Single|Single|New Order|1983",
@@ -278,8 +282,8 @@ void testOwn() {
     CHECK_EQ(g_calls["get_all_items"], 1, "the library is read once");
     CHECK_EQ(g_calls["get_info_ref"], 4, "a track in both once");
     CHECK_EQ(g_calls["create_index"], 0, "and the core's index isn't made");
-    CHECK(fake_host::callbacks<playlist_callback_impl_base>.size() == 1 && fake_host::callbacks<library_callback_v2_dynamic_impl_base>.size() == 1 &&
-              fake_host::callbacks<metadb_io_callback_dynamic_impl_base>.size() == 1, "it listens from now on");
+    CHECK(fake_host::callbacks<playlist_callback>.size() == 1 && fake_host::callbacks<library_callback_v2_dynamic>.size() == 1 &&
+              fake_host::callbacks<metadb_io_callback_dynamic>.size() == 1, "it listens from now on");
     CHECK(localCorpusId() != 0 && !localCorpusStale(), "there is a corpus");
     search("BLUE m");
     search("blue tr", 1u << jl_kind_album);
@@ -589,7 +593,7 @@ void testRelease() {
     stop.wait();
     releaseLocalCorpus();
     CHECK(localCorpusId() == 0 && !localCorpusStale(), "nothing is left");
-    CHECK(fake_host::callbacks<playlist_callback_impl_base>.empty() && fake_host::callbacks<metadb_io_callback_dynamic_impl_base>.empty(), "nor listens");
+    CHECK(fake_host::callbacks<playlist_callback>.empty() && fake_host::callbacks<metadb_io_callback_dynamic>.empty(), "nor listens");
     stop.letGo();
     CHECK(waitFor([&] { return waiting.done(); }), "what waited ends");
     expect({"waiting 2 'Local search couldn't read the library and playlists'"}, "failed");
@@ -608,7 +612,7 @@ void testQuit() {
     const Search waiting = start("monday", kAll);
     hostShutdownGate().beginShutdown();
     stopLocalSearchForQuit();
-    CHECK(localCorpusId() == 0 && fake_host::callbacks<library_callback_v2_dynamic_impl_base>.empty(), "all let go of");
+    CHECK(localCorpusId() == 0 && fake_host::callbacks<library_callback_v2_dynamic>.empty(), "all let go of");
     stop.letGo();
     CHECK(hostShutdownGate().waitForDrain(jl::Millis(20000)) == 0, "the workers leave");
     start("after", kAll);

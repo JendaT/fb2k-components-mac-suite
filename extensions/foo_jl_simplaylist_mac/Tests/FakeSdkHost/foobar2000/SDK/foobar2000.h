@@ -890,6 +890,7 @@ struct play_control {
     enum t_stop_reason { stop_reason_user, stop_reason_eof, stop_reason_starting_another, stop_reason_shutting_down };
 };
 struct play_callback_static : service_base {
+    using FakeEntryPoint = play_callback_static;
     enum : unsigned {
         flag_on_playback_starting = 1 << 0,
         flag_on_playback_new_track = 1 << 1,
@@ -909,22 +910,10 @@ struct play_callback_static : service_base {
     virtual void on_volume_change(float) = 0;
 };
 struct playback_queue_callback : service_base {
+    using FakeEntryPoint = playback_queue_callback;
     enum t_change_origin { changed_user_added, changed_user_removed, changed_playback_advance };
     virtual void on_changed(t_change_origin) = 0;
 };
-namespace fake_host {
-template <class Interface, class T>
-bool addService(FakeServicePtr<T> service) {
-    services<Interface>.push_back(service);
-    return true;
-}
-inline play_callback_static *interfaceOf(play_callback_static *);
-inline playback_queue_callback *interfaceOf(playback_queue_callback *);
-template <class T>
-using InterfaceOf = std::remove_pointer_t<decltype(interfaceOf((T *)nullptr))>;
-}  // namespace fake_host
-#define FB2K_SERVICE_FACTORY(T) \
-    [[maybe_unused]] static const bool registered_##T = fake_host::addService<fake_host::InterfaceOf<T>>(FakeServicePtr<T>(std::make_shared<T>()))
 
 // --- The profile, the config and imports ---
 
@@ -1135,38 +1124,13 @@ struct search_index_manager : service_base {
     }
 };
 
-struct playlist_callback {
-    struct t_on_items_replaced_entry {};
-    enum : uint32_t { flag_on_items_added = 1, flag_on_items_removed = 2, flag_on_items_replaced = 4, flag_on_playlists_removed = 8 };
-};
-namespace fake_host {
-template <class T>
-inline std::vector<T *> callbacks;   // registered now
-template <class T>
-struct Registered {
-    Registered() { callbacks<T>.push_back(static_cast<T *>(this)); }
-    ~Registered() { std::erase(callbacks<T>, static_cast<T *>(this)); }
-    Registered(const Registered &) = delete;
-    Registered &operator=(const Registered &) = delete;
-};
-}  // namespace fake_host
-struct playlist_callback_impl_base : playlist_callback, fake_host::Registered<playlist_callback_impl_base> {
-    const uint32_t flags;
-    explicit playlist_callback_impl_base(uint32_t f) : flags(f) {}
-    virtual ~playlist_callback_impl_base() = default;
-    virtual void on_items_added(t_size, t_size, metadb_handle_list_cref, const bit_array &) {}
-    virtual void on_items_removed(t_size, const bit_array &, t_size, t_size) {}
-    virtual void on_items_replaced(t_size, const bit_array &, const pfc::list_base_const_t<t_on_items_replaced_entry> &) {}
-    virtual void on_playlists_removed(const bit_array &, t_size, t_size) {}
-};
-struct library_callback_v2_dynamic_impl_base : fake_host::Registered<library_callback_v2_dynamic_impl_base> {
-    virtual ~library_callback_v2_dynamic_impl_base() = default;
+struct library_callback_v2_dynamic {
+    virtual ~library_callback_v2_dynamic() = default;
     virtual void on_items_added(metadb_handle_list_cref) {}
     virtual void on_items_removed(metadb_handle_list_cref) {}
     virtual void on_items_modified_v2(metadb_handle_list_cref, metadb_io_callback_v2_data &) {}
     virtual void on_library_initialized() {}
 };
-struct metadb_io_callback_dynamic_impl_base : fake_host::Registered<metadb_io_callback_dynamic_impl_base> {
-    virtual ~metadb_io_callback_dynamic_impl_base() = default;
-    virtual void on_changed_sorted(metadb_handle_list_cref, bool) {}
+struct library_callback_v2_dynamic_impl_base : fake_host::Registration<library_callback_v2_dynamic> {
+    library_callback_v2_dynamic_impl_base() : Registration(~0u) {}
 };
