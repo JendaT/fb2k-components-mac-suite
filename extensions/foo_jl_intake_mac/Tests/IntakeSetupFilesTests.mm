@@ -6,7 +6,6 @@
 //  a path, the spec files (O_EXCL, mode 0600, the dead-pid sweep), and the
 //  folders of a library. Files go to temp folders only.
 //
-// TEST_DEPS: src/Core/IntakeSetupSpec.mm
 //
 
 #import <Foundation/Foundation.h>

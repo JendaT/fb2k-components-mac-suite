@@ -12,6 +12,8 @@
 //     Paths go to the spec exactly as chosen or typed after that: never
 //     NFC'd, never resolved. Only the comparisons below use NFC match keys
 //     (IntakePath normalizePath).
+//   - Every path here is one the CLI reads, so absolute means a leading "/"
+//     on every system.
 //   - An empty hiresLibrary means "same as library" and is written as null.
 //
 //  Lexical checks (no disk): lexicalSetupProblems for the full sheet,
@@ -36,6 +38,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -43,9 +47,8 @@
 
 #include "intake/IntakeCommandArgs.h"   // isSetupSpecFileName, pathAtOrUnder, isLexicallyCleanAbsolute
 #include "intake/IntakeMountAliases.h"  // MountEntry
-#include "IntakeNames.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct SetupIncome {
     std::string name;
@@ -115,15 +118,15 @@ struct SetupProblem {
 std::string setupProblemLine(const SetupProblem &problem);
 
 // The texts (doc 04 "Input checks").
-inline constexpr const char *_Nonnull kSetupNoIncomeText = "Add at least one income folder.";
-inline constexpr const char *_Nonnull kSetupNameEmptyText = "Give this folder a name.";
-inline constexpr const char *_Nonnull kSetupNameLongText = "Names are at most 64 characters.";
-inline constexpr const char *_Nonnull kSetupNameCharsText = "Names cannot contain \"/\" or control characters.";
-inline constexpr const char *_Nonnull kSetupNameDashText = "Names cannot start with \"-\".";
-inline constexpr const char *_Nonnull kSetupPathText = "Use a full path starting with \"/\", without \".\" or \"..\".";
-inline constexpr const char *_Nonnull kSetupRulesInsideText =
+inline constexpr const char *kSetupNoIncomeText = "Add at least one income folder.";
+inline constexpr const char *kSetupNameEmptyText = "Give this folder a name.";
+inline constexpr const char *kSetupNameLongText = "Names are at most 64 characters.";
+inline constexpr const char *kSetupNameCharsText = "Names cannot contain \"/\" or control characters.";
+inline constexpr const char *kSetupNameDashText = "Names cannot start with \"-\".";
+inline constexpr const char *kSetupPathText = "Use a full path starting with \"/\", without \".\" or \"..\".";
+inline constexpr const char *kSetupRulesInsideText =
     "The rules folder cannot be an income or library folder, or inside one.";
-inline constexpr const char *_Nonnull kSetupTreeIncomeText = "A library folder cannot be an income folder or hold one.";
+inline constexpr const char *kSetupTreeIncomeText = "A library folder cannot be an income folder or hold one.";
 
 // Every lexical problem of the full sheet, in page order (Income, Library,
 // Journal, Rules); `rulesDir` as typed. Names: empty, over 64 code points,
@@ -204,4 +207,4 @@ std::int64_t setupSpecFilePid(const std::string &name);
 bool isLeftoverSetupSpecFile(const std::string &name, std::int64_t ownPid,
                              const std::function<bool(std::int64_t pid)> &isAlive);
 
-} // namespace intake
+JL_COMPONENT_END

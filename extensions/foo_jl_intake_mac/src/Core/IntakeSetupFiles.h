@@ -20,7 +20,7 @@
 #include <string>
 
 #include "IntakeNames.h"
-#include "IntakeSetupSpec.h"
+#include "intake/IntakeSetupSpec.h"
 
 namespace intake JL_HIDDEN {
 

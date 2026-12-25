@@ -17,7 +17,7 @@
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
-// TEST_DEPS: src/Core/IntakeSetupController.mm src/Core/IntakeSetupModel.mm src/Core/IntakeSetupSpec.mm
+// TEST_DEPS: src/Core/IntakeSetupController.mm src/Core/IntakeSetupModel.mm
 // TEST_DEPS: src/Core/IntakeSetupState.mm
 // TEST_DEPS: src/Core/IntakeSetupFiles.mm src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm

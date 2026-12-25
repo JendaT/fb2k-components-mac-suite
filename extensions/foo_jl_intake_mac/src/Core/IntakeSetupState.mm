@@ -8,7 +8,7 @@
 #include "IntakeSetupState.h"
 
 #include "intake/IntakeErrorMap.h"
-#include "IntakeSetupSpec.h"
+#include "intake/IntakeSetupSpec.h"
 
 #include <algorithm>
 

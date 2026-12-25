@@ -1,23 +1,19 @@
 //
-//  IntakeSetupSpecTests.mm
-//  foo_jl_intake_mac
+//  IntakeSetupSpecTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeSetupSpec (doc 04 "Setup"): the spec JSON byte for
 //  byte, every lexical check of the sheet and of maps-only mode, the disk
 //  facts against a synthetic mount table, the defaults, cleanTypedPath, the
 //  spec files' names and which are left over, and the names the layout skips.
 //
-//  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
-//
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-//
 
-#import <Foundation/Foundation.h>
+#include "common/Json.h"
+#include "intake/IntakeSetupSpec.h"
+#include "intake/tests/Suite.h"
 
-#include "../src/Core/IntakeSetupSpec.h"
-#include "TestHarness.h"
-
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 
 namespace {
 
@@ -42,9 +38,10 @@ std::string onlyText(const std::vector<SetupProblem> &problems) {
     return problems.size() == 1 ? problems[0].text : std::string("<") + std::to_string(problems.size()) + ">";
 }
 
-id parseJson(const std::string &text) {
-    NSData *data = [NSData dataWithBytes:text.data() length:text.size()];
-    return [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+// Null when it is not JSON.
+Json parsed(const std::string &text) {
+    const auto json = jl::parseJson(text);
+    return json ? json.value() : Json();
 }
 
 } // anonymous namespace
@@ -63,25 +60,23 @@ static void testJson() {
           "the contract's keys in order, paths byte for byte, hires null, \"/\" not escaped");
     CHECK(json.find("Cafe\xCC\x81") != std::string::npos, "the NFD name is kept as written");
 
-    NSDictionary *round = parseJson(json);
-    CHECK([round isKindOfClass:[NSDictionary class]], "valid JSON");
-    CHECK(round[@"hires_library"] == [NSNull null], "hires_library null");
-    NSArray *income = round[@"income"];
-    CHECK(income.count == 2 && [income[1][@"path"] isEqualToString:@"/Users/x/Music/a \"quoted\" dir"],
+    const Json round = parsed(json);
+    CHECK(round.asObject() != nullptr, "valid JSON");
+    CHECK(round.find("hires_library") && round.find("hires_library")->isNull(), "hires_library null");
+    const Json::Array income = round.find("income") ? *round.find("income")->asArray() : Json::Array();
+    CHECK(income.size() == 2 && income[1].stringOr("path") == "/Users/x/Music/a \"quoted\" dir",
           "a quote survives the round trip");
-    NSData *nameBytes = [income[1][@"name"] dataUsingEncoding:NSUTF8StringEncoding];
-    CHECK(nameBytes.length == strlen("Cafe\xCC\x81 drop") &&
-              memcmp(nameBytes.bytes, "Cafe\xCC\x81 drop", nameBytes.length) == 0,
-          "and the NFD bytes too");
+    CHECK(income.size() == 2 && income[1].stringOr("name") == "Cafe\xCC\x81 drop", "and the NFD bytes too");
 
     s.hiresLibrary = "/Volumes/music/fixture-library/music.uhq";
-    NSDictionary *withHires = parseJson(setupSpecJson(s));
-    CHECK([withHires[@"hires_library"] isEqualToString:@"/Volumes/music/fixture-library/music.uhq"], "hires set");
+    CHECK(parsed(setupSpecJson(s)).stringOr("hires_library") == "/Volumes/music/fixture-library/music.uhq", "hires set");
 
     SetupSpec ctl = goodSpec();
     ctl.income[0].name = std::string("a\x01" "b");
     CHECK(setupSpecJson(ctl).find("a\\u0001b") != std::string::npos, "control characters escaped");
-    CHECK(parseJson(setupSpecJson(ctl)) != nil, "and still JSON");
+    CHECK(parsed(setupSpecJson(ctl)).asObject() != nullptr, "and still JSON");
+    ctl.income[0].name = "\x1f\x10\x0f";
+    CHECK(setupSpecJson(ctl).find("\"\\u001f\\u0010\\u000f\"") != std::string::npos, "as four hex digits");
 
     SetupSpec typed = goodSpec();
     typed.library += "/";
@@ -324,14 +319,11 @@ static void testTopLevelNames() {
     }
 }
 
-int main(void) {
-    @autoreleasepool {
-        testJson();
-        testLexical();
-        testDiskFacts();
-        testDefaults();
-        testSpecFileNames();
-        testTopLevelNames();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testJson();
+    testLexical();
+    testDiskFacts();
+    testDefaults();
+    testSpecFileNames();
+    testTopLevelNames();
 }

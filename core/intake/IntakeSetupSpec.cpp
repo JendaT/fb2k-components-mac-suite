@@ -1,22 +1,20 @@
 //
-//  IntakeSetupSpec.mm
+//  IntakeSetupSpec.cpp
 //  foo_jl_intake
 //
 //  See IntakeSetupSpec.h.
 //
 
-#include "IntakeSetupSpec.h"
+#include "intake/IntakeSetupSpec.h"
 
+#include "common/Text.h"
 #include "intake/IntakePath.h"
+#include "intake/IntakeTargetPath.h"  // nfcText
 
-#import <Foundation/Foundation.h>
-
-
-#include <cstring>
 #include <set>
 #include <string_view>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -35,9 +33,8 @@ void appendJsonString(std::string &out, const std::string &value) {
             case '\f': out += "\\f"; break;
             default:
                 if (c < 0x20) {
-                    char buf[8];
-                    snprintf(buf, sizeof buf, "\\u%04x", c);
-                    out += buf;
+                    out += c < 0x10 ? "\\u000" : "\\u001";
+                    out += "0123456789abcdef"[c & 0xF];
                 } else {
                     out += static_cast<char>(c);
                 }
@@ -68,15 +65,6 @@ bool hasSlashOrControl(const std::string &name) {
     return false;
 }
 
-std::string nfc(const std::string &text) {
-    @autoreleasepool {
-        NSString *s = [[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding];
-        if (s == nil) return text;  // not UTF-8: compared as bytes
-        const char *bytes = s.precomposedStringWithCanonicalMapping.UTF8String;
-        return bytes ? std::string(bytes) : text;
-    }
-}
-
 // The NFC match key of a clean absolute path; "" when it is not one.
 std::string matchKey(const std::string &path) {
     if (!isLexicallyCleanAbsolute(path)) return std::string();
@@ -92,18 +80,6 @@ std::string parentOf(const std::string &path) {
     const size_t slash = path.rfind('/');
     if (slash == std::string::npos) return std::string();
     return slash == 0 ? std::string("/") : path.substr(0, slash);
-}
-
-bool equalsIgnoringAsciiCase(const std::string &a, const char *b) {
-    const size_t n = strlen(b);
-    if (a.size() != n) return false;
-    for (size_t i = 0; i < n; i++) {
-        char x = a[i], y = b[i];
-        if (x >= 'A' && x <= 'Z') x = static_cast<char>(x - 'A' + 'a');
-        if (y >= 'A' && y <= 'Z') y = static_cast<char>(y - 'A' + 'a');
-        if (x != y) return false;
-    }
-    return true;
 }
 
 void add(std::vector<SetupProblem> &out, SetupField field, int row, std::string text) {
@@ -162,8 +138,8 @@ std::string defaultJournalPath(const std::string &library) {
     const std::string lib = cleanTypedPath(library);
     if (!cleanAbsolute(lib) || lib == "/") return std::string();
     const std::string parent = parentOf(lib);
-    const bool shareRoot = parent == "/" || equalsIgnoringAsciiCase(parent, "/Volumes") ||
-                           equalsIgnoringAsciiCase(parent, "/System/Volumes/Data/Volumes");
+    const bool shareRoot = parent == "/" || text::equalsAsciiCase(parent, "/Volumes") ||
+                           text::equalsAsciiCase(parent, "/System/Volumes/Data/Volumes");
     return (shareRoot ? lib : parent) + "/music.meta/intake-journal.ndjson";
 }
 
@@ -215,7 +191,7 @@ std::vector<SetupProblem> lexicalSetupProblems(const SetupSpec &spec, const std:
             problem = kSetupNameCharsText;
         } else if (name[0] == '-') {
             problem = kSetupNameDashText;
-        } else if (!names.insert(nfc(name)).second) {
+        } else if (!names.insert(nfcText(name)).second) {
             problem = "Two folders are named \"" + name + "\".";
         } else if (!cleanAbsolute(income.path)) {
             problem = kSetupPathText;
@@ -294,9 +270,9 @@ std::vector<SetupProblem> problemsFor(const std::vector<SetupProblem> &problems,
 std::string unmountedVolumeOf(const std::string &path, const std::vector<MountEntry> &mounts) {
     // The component after the volumes folder, in either spelling.
     std::string name;
-    for (const char *root : {"/Volumes", "/System/Volumes/Data/Volumes"}) {
-        const size_t n = strlen(root);
-        if (path.size() <= n + 1 || path[n] != '/' || !equalsIgnoringAsciiCase(path.substr(0, n), root)) continue;
+    for (const std::string_view root : {"/Volumes", "/System/Volumes/Data/Volumes"}) {
+        const size_t n = root.size();
+        if (path.size() <= n + 1 || path[n] != '/' || !text::equalsAsciiCase(path.substr(0, n), root)) continue;
         const size_t end = path.find('/', n + 1);
         name = path.substr(n + 1, end == std::string::npos ? std::string::npos : end - n - 1);
         break;
@@ -355,4 +331,4 @@ bool isLeftoverSetupSpecFile(const std::string &name, std::int64_t ownPid,
     return owner > 0 && owner != ownPid && !isAlive(owner);
 }
 
-} // namespace intake
+JL_COMPONENT_END

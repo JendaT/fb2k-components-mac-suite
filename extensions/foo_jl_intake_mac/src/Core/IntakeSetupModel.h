@@ -36,7 +36,7 @@
 #include "intake/IntakeMutationLane.h"
 #include "IntakeNames.h"
 #include "common/Json.h"
-#include "IntakeSetupSpec.h"
+#include "intake/IntakeSetupSpec.h"
 
 namespace intake JL_HIDDEN {
 
