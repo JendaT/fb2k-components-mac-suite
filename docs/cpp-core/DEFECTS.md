@@ -8,7 +8,6 @@ Each one is moved as it is, with a test that records it where the last column na
 
 | Component | Where | What happens | Recorded by |
 |---|---|---|---|
-| * Scrobble | `ScrobblePolicy.h`, called by `ScrobbleService` `handleScrobbleError` | An error that isn't Last.fm's own, such as no connection or a reply that isn't JSON, gives Drop: scrobbles made offline are marked as sent and lost | `core/scrobble/tests/ScrobblePolicyTests.cpp` (the rule) |
 | * Effects DSP | stretch effects, SoundTouch's asserts | They end the player: exactly 16 channels; rate below -100 %; stereo tempo shift in chunks of 1 or 31 frames (arm64) | `StretchStopTests` |
 | * Effects DSP | phaser | Each stage amplifies: at the default settings the output grows without limit and becomes NaN after about 50 frames | reference output |
 | Effects DSP | stretch effects | The first chunk throws above 192 kHz or at 17 or more channels, even at amount 0 | recorded |
@@ -74,8 +73,7 @@ Each one is moved as it is, with a test that records it where the last column na
 | Plorg | `foo_plorg.yaml` | A tree file that is unreadable, not UTF-8 or without nodes is overwritten with a default tree, without a backup | `unusableFileIsReplaced`, `fileThatIsNotUtf8` |
 | Plorg | tree | Moving a node into a playlist drops it from the tree | `movingIntoAPlaylistLosesTheNode` |
 | Plorg | tree file | A line break in a name cuts the name off when the file is read back | `TreeTextTests` |
-| Scrobble | `ScrobbleCache.mm` `loadFromDisk` | A queue file that can't be decoded is deleted without a backup, and the unsent plays with it | `damaged_file` |
-| Scrobble | `ScrobbleCache.mm` `saveToDiskNow` | A batch being sent when the app quits is lost if it doesn't arrive. Saving it could send it twice | `batch_in_flight_is_not_saved` |
+| Scrobble | `ScrobbleQueueFile::load` | A queue file that can't be decoded is deleted without a backup, and the unsent plays with it | `damaged_file` |
 | Waveform Seekbar | playback listener list | Stays locked while the seekbars are told; a controller that dies inside its own event would deadlock | reading; `PlaybackCallbackTests` in part |
 | Intake | `findOutputWriter` | Asks the system with no time limit: one process stuck in the kernel blocks it, and the scan for leftover runs with it | - |
 | Intake | `IntakeLoader` `applyReconfigure` / `armParseRetry` | New settings within the second before an E_PARSE retry leave `parseRetryArmed` set: the next unreadable sidecar logs "retrying in 1 s", but no retry comes | core `IntakeLoaderTests`, `theRetryLostToNewSettings` |
@@ -112,14 +110,11 @@ Each one is moved as it is, with a test that records it where the last column na
 | Queue Manager | `removeSelectedItems`, `moveRows` | No check that the list is current, unlike Play: a change within 50 ms or during the drag hits other tracks | none |
 | Queue Manager | `trackLinks` / `TidalBrowserController` `pasteboardWriterForRow` | Each dragged row carries the links of all rows and the Mac joins the items: 3 rows queue 9 tracks | none; `QueueDropTests` records only that repeated links are kept |
 | Scrobble | `ScrobbleStreakCache.mm` `isValidForDuration:` | A change of time zone is noticed only if local midnight differs, though the code was meant to compare names | `Tests/StreakCacheFacadeTests.mm` `time_zone_change` |
-| Scrobble | `LastFmClient.mm` `executeUnsignedGETRequest` | `NSURLQueryItem` leaves `+` unescaped (tried): artist `A+B` goes out as `artist=A+B`, which form decoding reads as `A B`. How Last.fm reads it is unknown | no test; still Mac code, record it in step 6 |
-| Scrobble | `Submitter` start | With a saved queue, a second batch goes out beside the first | - |
-| Scrobble | `Submitter` replies | A reply after stop or sign-out sets Idle and may send again | - |
-| Scrobble | `Submitter` retry | Signing out and in during a retry wait leaves the old timer running; it cuts the next wait short and can send after shutdown | - |
-| Scrobble | `AuthFlow` | With two overlapping sign-ins, the first one's timeout puts a signed-in user into Error after 600 s | - |
-| Scrobble | `AuthFlow` | Starting a sign-in while signed in signs the user out until restart, although the session is still stored | - |
-| Scrobble | `AuthFlow` | A token reply after cancel still opens the browser | - |
+| Scrobble | `LastFmClient.mm` `executeUnsignedGETRequest` | `NSURLQueryItem` leaves `+` unescaped (tried): artist `A+B` goes out as `artist=A+B`, which form decoding reads as `A B`. How Last.fm reads it is unknown | `LastFmApiTests` `plus_in_a_name` |
+| Scrobble | `AuthFlow` | Starting a sign-in while signed in signs the user out until restart, although the session is still stored | `service_scenarios.txt`, "signing in again while signed in" |
 | Scrobble | `ArtistImages` | Quotes in `url('...')` stay in the address; a blank `og:image` stops the search | - |
+| Scrobble | `Account::start`, `ownsQueue` | If foobar2000 ends while it asks whose queue it is, after a token service was signed in again as another account, the next start sends the old account's plays with the new token, without asking | `service_scenarios.txt`, "ended while asking whose queue it is, after signing in as another" |
+| Scrobble | `mayHaveArrived`, Pleroma | A reply cut inside its headers, or a cut chunked body, is retried although the server has the play, so it can be posted twice | `BrokenConnectionTests` `answers_cut_elsewhere_are_retried` |
 | Spectrogram | `SpectrogramSettingsPage.cpp`, `setFrequencyRange` | An emptied lowest-frequency field stores 0, below the field's minimum of 10. The engine raises it to 5, but on the logarithmic scale every axis position becomes NaN: grid lines, labels and readout | `SpectrogramSettingsPageTests.cpp`, `SpectrogramEngineTests.cpp`, `preferences.txt` |
 | Shell | `core/shell/HostElements.cpp` | A registered element that throws while names are compared ends the search. Elements after it count as not installed, and hosting one of them reports "the element threw". | - |
 | Shell | `JLShellFold.mm`, `animateFold` then `animateUnfold:` | Opened again while its 0.2 s fold still runs, the pane counts as open but stays hidden until toggled twice more. Drawers and per-page folds use the same code (not tried) | `FoldStateTests.cpp` (state and calls only); the view by a probe |
