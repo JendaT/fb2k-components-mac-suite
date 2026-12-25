@@ -4,7 +4,7 @@
 //
 //  The playlist a bound panel shows, whichever one is active (p7-design 3.1, D205). A panel without one follows the
 //  active playlist, which is today's code path: PlaylistViewportSession::target() is then the host's activePlaylist(),
-//  and PlaylistCommands with a nil target read the active playlist as they always have. A layout's jl_bind gives a panel
+//  and PanelCommands with no target read the active playlist as they always have. A layout's jl_bind gives a panel
 //  one (W5). tests/PlaylistViewportSessionTests.cpp has a fake.
 //
 //  No SDK here. Main thread only.

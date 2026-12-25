@@ -11,19 +11,19 @@
 //  Where each rule comes from, and what asks it so far:
 //  - planRemoval: the controller's removal focus math, verbatim but for
 //    reading its input as a set (D140: the old code's plan over 40,955
-//    selections), quirks kept. Asked by PlaylistCommands' -removeIndices: (the
+//    selections), quirks kept. Asked by PanelCommands::remove (the
 //    Delete key and the context menu's Remove).
 //  - lockAllows: the mask test each lock check wrote out by hand, the same
-//    expression. Asked by all 11: PlaylistCommands' path, location and URL
+//    expression. Asked by all 11: PanelCommands' path, location and URL
 //    drops, remove, Sort submenu and local drop (its reorder check through
 //    planLocalDrop), and the Finder-open policy (FinderOpenPolicy.mm); and
 //    through planImportInsert, the import's completion.
 //  - decideQueueReplay: the double click's replay condition, verbatim. Asked
-//    by SdkPlaylistHost's queue snapshot, which PlaylistCommands'
-//    -activateIndex:preserveQueue: replays.
+//    by SdkPlaylistHost's queue snapshot, which
+//    PanelCommands::activate replays.
 //  - planLocalDrop: the choice the controller's local drop made before any
 //    write, and the Browser's rule (S43, K1): nothing is moved out of it or
-//    into it. Asked by PlaylistCommands' -receiveCapture:atInsertionIndex:move:
+//    into it. Asked by PanelCommands::receive
 //    (a drop of a drag from this process).
 //  - resolveInsertion: the local drop's clamp, for its reorder and its insert,
 //    with nullopt for the view's negative row. Asked by that drop, by the

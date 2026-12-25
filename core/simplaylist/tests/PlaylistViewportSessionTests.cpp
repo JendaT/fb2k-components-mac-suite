@@ -4289,7 +4289,7 @@ void tableSortMark() {
         for (size_t i = 0; i < tracks->count(); i++) paths.push_back(tracks->track(i).path);
         return paths;
     };
-    // A header sort as the controller makes it on the host: one undo point and one reorder (PlaylistCommands), the
+    // A header sort as the controller makes it on the host: one undo point and one reorder (PanelCommands), the
     // flush at once (-headerSortEnded:), then the mark, if the panel still shows the playlist. The move of the first
     // 902 tracks to before to (counted after they're taken out, so at most kTracks - 902) stands for the order. True
     // when the flush left no mark before the new one was set.

@@ -158,8 +158,8 @@ static void checkReverseImpl(size_t n, const std::vector<size_t> &positions, con
 // --- allStillInPlace, and the drop logic it guards ---
 //
 // allStillInPlace and planReorder below are the real code. The model around them
-// is not: the drop branches live in PlaylistCommands, and these are copies of
-// their logic. They show the reasoning holds; Tests/PlaylistCommandsTests.mm
+// is not: the drop branches live in PanelCommands, and these are copies of
+// their logic. They show the reasoning holds; Tests/PanelCommandsTests.mm
 // holds the real branches to it against the fake host.
 
 // Position -> track identity. The real sameAt compares metadb handles. Indexing

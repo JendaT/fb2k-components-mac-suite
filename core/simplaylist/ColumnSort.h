@@ -167,7 +167,7 @@ inline std::string sortDescendingTitle(const std::string &columnName) {
 
 inline const char *undoSortTitle() { return "Undo Sort"; }
 
-// What the commands say about a header sort in the panel's playlist now (PlaylistCommands -columnSortState).
+// What the commands say about a header sort in the panel's playlist now (PanelCommands::columnSortState).
 enum class ColumnSortState {
     Hidden,    // no playlist past the gate, or fewer than two tracks: nothing to order
     Disabled,  // its lock refuses reordering

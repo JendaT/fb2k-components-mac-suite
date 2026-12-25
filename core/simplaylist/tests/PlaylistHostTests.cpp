@@ -196,7 +196,7 @@ int main(void) {
     g_context = "focus as p4-base measured";
     {
         // Step 5, delete: the Delete key on the active A of 40, [2,9) selected and focus on 8, the last of them,
-        // through -removeIndices:'s writes in the order PlaylistCommandsTests' "remove: the call-log order" pins.
+        // through remove's writes in the order PanelCommandsTests' "remove: the call-log order" pins.
         FakePlaylistHost deleting;
         const PlaylistRef a = deleting.createPlaylist("A", fakeAlbumTracks(40, 5, "a"));
         deleting.activate(a);

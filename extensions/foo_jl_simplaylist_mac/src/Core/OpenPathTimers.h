@@ -88,7 +88,7 @@
 //   finder_exit        applyFinderOpenOverride returned, a hop after a detect. a = FinderExit, b = the mode (1 append,
 //                      2 send to a playlist), c = 1 for finder_locked when it was the target playlist's lock
 //   move_readback      a Move to another playlist read its insert back, before anything is taken out of the source
-//                      (PlaylistCommands.mm's local drop, from B4a; removeMovedItems in SimPlaylistController.mm
+//                      (PanelCommands.cpp's local drop, from B4a; removeMovedItems in SimPlaylistController.mm
 //                      at BT3f). a = 1 if the tracks were where playlist_insert_items said it put them, 0 if not
 //                      (then they're copied, not moved); b = the tracks; c = the first index the insert gave
 //   worker_held        the estimated trial's hold has a detection worker, before its first query
@@ -248,7 +248,7 @@
 //                      around forkFromBrowser, the start hook's recorder included. a = jl_router::Result (0 done, 1 refused,
 //                      2 no role, 3 locked), b = the item
 //   sort_snapshot      a column header's sort (P9-7, P9-D11): the playlist's tracks taken on main before the order goes off
-//                      main (PlaylistCommands). a = tracks, 0 for a gone playlist
+//                      main (PanelCommands). a = tracks, 0 for a gone playlist
 //   sort_order         its order worked out off main, on the sort's serial queue (SdkPlaylistHost::startSortOrder): the
 //                      formatting and the stable sort of sort_by_format_get_order_v2. a = tracks, b = SortOrderOutcome
 //   sort_apply         back on main: the tracks taken again and held to the snapshot by identity, the lock read again, the
