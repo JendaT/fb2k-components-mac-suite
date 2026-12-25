@@ -42,6 +42,10 @@ PlaylistNode *PlaylistImports::folderFor(const NodePtr &selected) {
     return !selected || selected->isFolder() ? selected.get() : selected->parent();
 }
 
+NodePtr PlaylistImports::selectedFolder(const NodePtr &selected) {
+    return selected && selected->isFolder() ? selected : nullptr;
+}
+
 // --- An exported tree
 
 bool PlaylistImports::importTree(const std::string &file, const NodePtr &selected) {
@@ -252,6 +256,17 @@ std::map<std::string, std::string> PlaylistImports::idsByName(const std::string 
     }
     o_.note("Loaded " + number(out.size()) + " playlists from index.txt");
     return out;
+}
+
+std::string PlaylistImports::oldPlaylists(const std::string &theme) const {
+    const std::string folder = o_.in(path::parent(theme, o_.style), "playlists-v2.0");
+    o_.note("Selected theme file: " + theme);
+    o_.note("Playlists directory: " + folder);
+    return folder;
+}
+
+void PlaylistImports::oldOrganizerCancelled() const {
+    o_.note("Path mapping cancelled");
 }
 
 void PlaylistImports::importOldOrganizer(const std::string &theme, const std::string &playlists, const FolderMapping &mapping, PlaylistNode *folder) {

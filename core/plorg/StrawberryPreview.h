@@ -26,12 +26,17 @@ JL_COMPONENT_BEGIN(plorg)
 namespace strawberry_sheet {
 
 inline constexpr Size kSize = {500, 450}, kMinSize = {400, 350};
+// In a window of kSize, from its top left. The list grows with the window, what is below it stays at the bottom, and
+// the last two at the right.
+inline constexpr Rect kToggleFrame = {20, 16, 100, 24}, kListFrame = {20, 50, 460, 340}, kStatusFrame = {20, 400, 300, 20};
+inline constexpr Rect kCancelFrame = {310, 403, 90, 32}, kImportFrame = {405, 403, 90, 32};
 inline constexpr const char *kTitle = "Import from Strawberry";
 inline constexpr const char *kSelectAll = "Select All", *kDeselectAll = "Deselect All";
 inline constexpr const char *kCancel = "Cancel", *kImport = "Import";
 inline constexpr const char *kFolder = "Folder", *kPlaylist = "Playlist";  // of the icons, for a screen reader
 // The list: a tick, the name in the tree, the number of tracks
 inline constexpr double kTickWidth = 24, kCountWidth = 50, kCountMaxWidth = 80, kIndent = 16, kRowHeight = 20;
+inline constexpr double kIconSize = 16, kIconGap = 4;  // before the name
 
 } // namespace strawberry_sheet
 
@@ -74,6 +79,7 @@ public:
     void click(StrawberryItem &item);  // its tick. A folder with only some ticked gets all
     void toggleAll();
     std::vector<FoundPlaylist> chosen() const;
+    void cancelled() const;
 
 private:
     std::set<std::string> existing() const;

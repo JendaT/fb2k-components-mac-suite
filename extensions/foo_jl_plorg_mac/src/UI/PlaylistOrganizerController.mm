@@ -1226,8 +1226,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 
 - (void)importFromStrawberry {
     // Capture selected folder before any operations
-    TreeNode *selectedNode = [self chosenNode];
-    TreeNode *targetFolder = selectedNode.isFolder ? selectedNode : nil;
+    TreeNode *targetFolder = treeNodeOf(PlaylistImports::selectedFolder(nodeOf([self chosenNode])).get());
 
     const std::string database = jl::str([@"~/Library/Application Support/Strawberry/Strawberry/strawberry.db" stringByExpandingTildeInPath]);
     if (!self.panel.imports.hasStrawberry(database)) return;
@@ -1258,10 +1257,6 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     [self reloadTree];
 }
 
-- (void)strawberryImportDidCancel {
-    FB2K_console_formatter() << "[Plorg] Strawberry import cancelled";
-}
-
 - (void)importFromDeaDBeeF {
     NSString *folder = @"~/Library/Preferences/deadbeef";
     if (self.panel.imports.importDeadbeef(jl::str([folder stringByExpandingTildeInPath]), jl::str(folder),
@@ -1276,8 +1271,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 
 - (void)importFromOldPlorg {
     // Check if a folder is selected/clicked - import into that folder
-    TreeNode *chosen = [self chosenNode];
-    TreeNode *targetFolder = chosen.isFolder ? chosen : nil;
+    TreeNode *targetFolder = treeNodeOf(PlaylistImports::selectedFolder(nodeOf([self chosenNode])).get());
 
     NSOpenPanel *openPanel = [NSOpenPanel openPanel];
     openPanel.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"fth"]];
@@ -1295,11 +1289,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf || result != NSModalResponseOK) return;
 
-        NSString *foobarDir = [[openPanel.URL path] stringByDeletingLastPathComponent];
-        NSString *playlistsDir = [foobarDir stringByAppendingPathComponent:@"playlists-v2.0"];
-
-        FB2K_console_formatter() << "[Plorg] Selected theme file: " << [[openPanel.URL path] UTF8String];
-        FB2K_console_formatter() << "[Plorg] Playlists directory: " << [playlistsDir UTF8String];
+        NSString *playlistsDir = jl::ns([strongSelf panel].imports.oldPlaylists(jl::str(openPanel.URL.path)));
 
         // Store paths and target folder for after mapping completes
         strongSelf.pendingThemePath = [openPanel.URL path];
@@ -1326,7 +1316,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 }
 
 - (void)pathMappingDidCancel:(PathMappingWindowController *)controller {
-    FB2K_console_formatter() << "[Plorg] Path mapping cancelled";
+    self.panel.imports.oldOrganizerCancelled();
     [self forgetPendingImport];
 }
 

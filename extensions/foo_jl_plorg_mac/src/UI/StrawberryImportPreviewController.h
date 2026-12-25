@@ -19,7 +19,6 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol StrawberryImportPreviewDelegate <NSObject>
 - (void)strawberryImportDidComplete:(const std::vector<jl::plorg::FoundPlaylist> &)selectedPlaylists
                        targetFolder:(nullable TreeNode *)targetFolder;
-- (void)strawberryImportDidCancel;
 @end
 
 @interface StrawberryImportPreviewController : NSWindowController <NSOutlineViewDataSource, NSOutlineViewDelegate>

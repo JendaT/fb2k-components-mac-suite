@@ -148,4 +148,8 @@ std::vector<FoundPlaylist> StrawberryPreview::chosen() const {
     return out;
 }
 
+void StrawberryPreview::cancelled() const {
+    services_.log->line("Strawberry import cancelled");
+}
+
 JL_COMPONENT_END

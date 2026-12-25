@@ -28,6 +28,11 @@ static StrawberryItem &itemOf(id object) {
     return *((PlorgStrawberryItem *)object)->_item;
 }
 
+// In the window's content, whose origin is at the bottom.
+static NSRect frameOf(const jl::Rect &r) {
+    return NSMakeRect(r.x, sheet::kSize.h - r.bottom(), r.w, r.h);
+}
+
 @interface StrawberryImportPreviewController ()
 @property (nonatomic, strong) NSOutlineView *outlineView;
 @property (nonatomic, strong) NSScrollView *scrollView;
@@ -61,7 +66,7 @@ static StrawberryItem &itemOf(id object) {
     NSView *contentView = self.window.contentView;
 
     // Create scroll view for outline view
-    self.scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 60, 460, 340)];
+    self.scrollView = [[NSScrollView alloc] initWithFrame:frameOf(sheet::kListFrame)];
     self.scrollView.hasVerticalScroller = YES;
     self.scrollView.hasHorizontalScroller = NO;
     self.scrollView.autohidesScrollers = YES;
@@ -103,7 +108,7 @@ static StrawberryItem &itemOf(id object) {
     [contentView addSubview:self.scrollView];
 
     // Status label
-    self.statusLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(20, 30, 300, 20)];
+    self.statusLabel = [[NSTextField alloc] initWithFrame:frameOf(sheet::kStatusFrame)];
     self.statusLabel.bordered = NO;
     self.statusLabel.drawsBackground = NO;
     self.statusLabel.editable = NO;
@@ -114,7 +119,7 @@ static StrawberryItem &itemOf(id object) {
     [contentView addSubview:self.statusLabel];
 
     // Select All / Deselect All button
-    self.selectAllButton = [[NSButton alloc] initWithFrame:NSMakeRect(20, 410, 100, 24)];
+    self.selectAllButton = [[NSButton alloc] initWithFrame:frameOf(sheet::kToggleFrame)];
     self.selectAllButton.bezelStyle = NSBezelStyleRounded;
     self.selectAllButton.target = self;
     self.selectAllButton.action = @selector(toggleSelectAll:);
@@ -122,7 +127,7 @@ static StrawberryItem &itemOf(id object) {
     [contentView addSubview:self.selectAllButton];
 
     // Cancel button
-    NSButton *cancelButton = [[NSButton alloc] initWithFrame:NSMakeRect(310, 15, 90, 32)];
+    NSButton *cancelButton = [[NSButton alloc] initWithFrame:frameOf(sheet::kCancelFrame)];
     cancelButton.title = @(sheet::kCancel);
     cancelButton.bezelStyle = NSBezelStyleRounded;
     cancelButton.target = self;
@@ -131,7 +136,7 @@ static StrawberryItem &itemOf(id object) {
     [contentView addSubview:cancelButton];
 
     // Import button
-    self.importButton = [[NSButton alloc] initWithFrame:NSMakeRect(405, 15, 90, 32)];
+    self.importButton = [[NSButton alloc] initWithFrame:frameOf(sheet::kImportFrame)];
     self.importButton.title = @(sheet::kImport);
     self.importButton.bezelStyle = NSBezelStyleRounded;
     self.importButton.keyEquivalent = @"\r";  // Default button
@@ -173,8 +178,8 @@ static StrawberryItem &itemOf(id object) {
 }
 
 - (void)cancelImport:(id)sender {
+    _preview->cancelled();
     [self.window.sheetParent endSheet:self.window returnCode:NSModalResponseCancel];
-    [self.delegate strawberryImportDidCancel];
 }
 
 - (void)performImport:(id)sender {
@@ -266,9 +271,9 @@ static StrawberryItem &itemOf(id object) {
             [NSLayoutConstraint activateConstraints:@[
                 [imageView.leadingAnchor constraintEqualToAnchor:cellView.leadingAnchor],
                 [imageView.centerYAnchor constraintEqualToAnchor:cellView.centerYAnchor],
-                [imageView.widthAnchor constraintEqualToConstant:16],
-                [imageView.heightAnchor constraintEqualToConstant:16],
-                [textField.leadingAnchor constraintEqualToAnchor:imageView.trailingAnchor constant:4],
+                [imageView.widthAnchor constraintEqualToConstant:sheet::kIconSize],
+                [imageView.heightAnchor constraintEqualToConstant:sheet::kIconSize],
+                [textField.leadingAnchor constraintEqualToAnchor:imageView.trailingAnchor constant:sheet::kIconGap],
                 [textField.trailingAnchor constraintEqualToAnchor:cellView.trailingAnchor],
                 [textField.centerYAnchor constraintEqualToAnchor:cellView.centerYAnchor]
             ]];

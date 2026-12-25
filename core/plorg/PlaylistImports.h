@@ -26,8 +26,11 @@ class PlaylistImports {
 public:
     explicit PlaylistImports(Organizer &o) : o_(o) {}
 
-    // A folder takes them itself; a playlist hands them to the folder it is in.
+    // Where they go, null for the top of the tree. Those of an exported tree, DeaDBeeF and Vox: into the selected
+    // folder, or the one that the selected playlist is in.
     static PlaylistNode *folderFor(const NodePtr &selected);
+    // Those of Strawberry and the old foo_plorg: only into a folder that is selected itself.
+    static NodePtr selectedFolder(const NodePtr &selected);
 
     // Into the selected folder, behind the selected playlist, or at the end. The
     // tracks aren't in the file. False: nothing changed.
@@ -46,9 +49,11 @@ public:
     // False: nothing was imported. That the file isn't there is told to the user, other reasons only to the log.
     bool importVox(const std::string &database, PlaylistNode *into);
 
-    // theme: the file. playlists: the playlists-v2.0 folder beside it. The user is
-    // told at the end how many tracks were missing.
+    // The folder with the playlists of a theme file that the user chose.
+    std::string oldPlaylists(const std::string &theme) const;
+    // playlists: that folder. The user is told at the end how many tracks were missing.
     void importOldOrganizer(const std::string &theme, const std::string &playlists, const FolderMapping &mapping, PlaylistNode *folder);
+    void oldOrganizerCancelled() const;  // in the window for the folders
 
 private:
     struct Summary {

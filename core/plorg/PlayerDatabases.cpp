@@ -32,7 +32,11 @@ std::optional<std::string> strawberryTrack(const std::string &column, path::Styl
     const auto address = decoded(column);
     if (!address) return std::nullopt;
     if (style == path::Style::Windows) {
-        if (address->starts_with(kFileUrl)) return url::pathOfFileUrl(*address, style);
+        if (address->starts_with(kFileUrl)) {
+            // As on the Mac: a raw "#" or "?" is part of the name, and a broken escape makes it no address.
+            if (!url::decode(*address)) return std::nullopt;
+            return url::pathOfFileUrl(text::replaceAll(text::replaceAll(*address, "#", "%23"), "?", "%3F"), style);
+        }
         return path::isAbsolute(*address, style) ? address : std::nullopt;
     }
     if (address->starts_with(kFileUrl)) return url::decode(std::string_view(*address).substr(kFileUrl.size()));
