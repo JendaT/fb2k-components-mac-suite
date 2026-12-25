@@ -18,11 +18,13 @@ NSString* decoded(std::string_view s) {
 
 std::string foldedKey(const std::string& s) {
     CFStringRef made = CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(s.data()), static_cast<CFIndex>(s.size()), kCFStringEncodingUTF8, false);
-    if (!made) return s;
-    CFMutableStringRef text = CFStringCreateMutableCopy(nullptr, 0, made);
-    CFRelease(made);
-    CFStringFold(text, kCFCompareCaseInsensitive | kCFCompareDiacriticInsensitive | kCFCompareWidthInsensitive, nullptr);
-    std::string key = utf8(CFBridgingRelease(text));
+    std::string key = s;
+    if (made) {
+        CFMutableStringRef text = CFStringCreateMutableCopy(nullptr, 0, made);
+        CFRelease(made);
+        CFStringFold(text, kCFCompareCaseInsensitive | kCFCompareDiacriticInsensitive | kCFCompareWidthInsensitive, nullptr);
+        key = utf8(CFBridgingRelease(text));
+    }
     std::erase_if(key, [](char c) { return c == '[' || c == ']'; });
     return key;
 }
@@ -67,6 +69,8 @@ bool same(const char* what, const std::string& s, const std::string& got, const 
     return got == want;
 }
 bool sameSearch(const std::string& s) { return same("the search", s, jl::intake::searchKey("a" + s + "a"), foldedKey("a" + s + "a")); }
+// With the text first, where a byte order mark counts as one. Keys are trimmed, so not for texts with spaces around.
+bool sameStart(const std::string& s) { return same("the search, first", s, jl::intake::searchKey(s + "a"), foldedKey(s + "a")); }
 bool sameForm(const std::string& s) { return same("the other form", s, jl::intake::otherNormalizationForm("/a" + s), otherForm("/a" + s)); }
 }
 
@@ -99,6 +103,18 @@ TEST(randomTexts) {
     CHECK_EQ(search, 0);
     CHECK_EQ(form, 0);
     CHECK_EQ(cuts, 0);
+}
+
+TEST(byteOrderMarkFirst) {
+    const char* parts[] = {"\uFEFF", "\uFEFF", "a", "E", "\u00E9", "\u0301", "\u200D", "\uFF21", "\U0001F468", "\xA9", "\xFF", "["};
+    std::mt19937 random(6);
+    int search = 0;
+    for (int i = 0; i < 20000; ++i) @autoreleasepool {
+        std::string s = "\uFEFF";
+        for (auto n = random() % 6; n > 0; --n) s += parts[random() % std::size(parts)];
+        if (!sameStart(s)) ++search;
+    }
+    CHECK_EQ(search, 0);
 }
 
 TEST(notUtf8) {

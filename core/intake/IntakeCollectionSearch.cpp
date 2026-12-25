@@ -27,10 +27,11 @@ bool isWordByte(unsigned char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0x80;
 }
 
-// Text that is not UTF-8 is compared as it is.
+// Text that is not UTF-8 is compared as it is. A byte order mark in front, as pasted text can have, doesn't count.
 std::string foldText(std::string_view s) {
-    const std::string whole = withStrayA9Replaced(s);
+    std::string whole = withStrayA9Replaced(s);
     if (!jl::text::isValidUtf8(whole)) return std::string(s);
+    if (whole.starts_with("\uFEFF")) whole.erase(0, 3);
     return jl::text::fold(whole, jl::text::FoldCase | jl::text::FoldDiacritics | jl::text::FoldWidth);
 }
 

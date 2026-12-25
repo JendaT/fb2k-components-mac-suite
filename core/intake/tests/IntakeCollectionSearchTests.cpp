@@ -52,6 +52,11 @@ static void testKey() {
     CHECK(searchKey("Caf\xC3\xA9") == "cafe", "a composed diacritic is ignored");
     CHECK(searchKey("Cafe\xCC\x81") == "cafe", "a decomposed one too");
     CHECK(searchKey("\xC3\x89LAN") == "elan", "an uppercase letter with a diacritic");
+    CHECK(searchKey("\uFF21mbi\uFF45nt") == "ambient", "fullwidth letters are the plain ones");
+    CHECK(searchKey("\xA9 \u00C9") == "\uFFFD e", "a stray byte A9 is a replacement character");
+    CHECK(searchKey("\uFEFF") == "", "a byte order mark alone is nothing");
+    CHECK(searchKey("\uFEFF\uFEFF[Folk]") == "\uFEFFfolk", "only the first mark goes");
+    CHECK(searchKey("\uFEFF\xFF") == "\uFEFF\xFF", "text that isn't UTF-8 keeps it");
     CHECK(searchKey("[]").empty() && searchKey("   ").empty(), "nothing left");
 }
 
@@ -75,6 +80,8 @@ static void testMatch() {
     CHECK(are(pick(kNames, matchCollections(kNames, "chill")), {"[Psychill & Chillout & Psydub]"}),
           "inside a word and at a word start in one name: listed once");
     CHECK(are(pick(kNames, matchCollections(kNames, "& goa")), {"[Psytrance & Goa]"}), "spaces and & count");
+    CHECK(are(pick(kNames, matchCollections(kNames, "\uFEFF" "folk")), {"[Folktronica & Ezo techno]"}),
+          "a pasted byte order mark in front is ignored");
     CHECK(matchCollections(kNames, "zzz").empty(), "no match");
     const std::vector<size_t> all = matchCollections(kNames, "  ");
     CHECK(all.size() == kNames.size() && all.front() == 0 && all.back() == kNames.size() - 1,
