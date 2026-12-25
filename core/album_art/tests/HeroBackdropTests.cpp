@@ -51,11 +51,16 @@ TEST(shortBitmapStaysAsItIs) {
     CHECK(pixels == Bytes(kBackdropBytes - 1, 7));
 }
 
-// Every pixel is opaque once the platform has filled the bitmap, but alpha 0 must not divide by zero.
+// Every pixel is opaque once the platform has filled the bitmap, but alpha 0 must not divide by zero: 0/0 would count
+// as white. A clear bitmap gives what an opaque black one gives.
 TEST(clearBitmap) {
-    Bytes pixels(kBackdropBytes, 0);
-    makeBackdrop(pixels, palette::paletteFromPixels(nullptr, 0, 0, 0, true).dark);
-    CHECK_EQ(pixels[3], 0);
-    CHECK_EQ(pixels[0], 0);
-    CHECK_EQ(pixels[(32 * 64 + 32) * 4 + 3], 255);
+    const palette::Scheme scheme = palette::paletteFromPixels(nullptr, 0, 0, 0, true).dark;
+    Bytes clear(kBackdropBytes, 0), black(kBackdropBytes, 0);
+    for (std::size_t i = 3; i < black.size(); i += 4) black[i] = 255;
+    makeBackdrop(clear, scheme);
+    makeBackdrop(black, scheme);
+    CHECK(clear == black);
+    CHECK_EQ(clear[3], 0);
+    CHECK_EQ(clear[0], 0);
+    CHECK_EQ(clear[(32 * 64 + 32) * 4 + 3], 255);
 }
