@@ -23,6 +23,21 @@ std::string str(NSString* s) {
     [s getCharacters:reinterpret_cast<unichar*>(units.data()) range:NSMakeRange(0, n)];
     return text::fromUtf16(units);
 }
+std::optional<std::string> strictStr(NSString* s) {
+    if (!s) return std::nullopt;
+    const NSUInteger n = s.length;
+    for (NSUInteger i = 0; i < n; ++i) {
+        const unichar c = [s characterAtIndex:i];
+        if (!CFStringIsSurrogateHighCharacter(c) && !CFStringIsSurrogateLowCharacter(c)) continue;
+        if (CFStringIsSurrogateLowCharacter(c) || i + 1 == n || !CFStringIsSurrogateLowCharacter([s characterAtIndex:i + 1])) return std::nullopt;
+        ++i;
+    }
+    return str(s);
+}
+NSString* nsWhole(std::string_view s) {
+    constexpr std::string_view kMark = "\xEF\xBB\xBF";
+    return nsOrNil(s.starts_with(kMark) ? std::string(kMark) + std::string(s) : std::string(s));   // one of two is dropped
+}
 NSData* data(SharedBytes b) {
     if (!b || b->empty()) return NSData.data;
     // The block holds b until the NSData goes.
@@ -195,6 +210,7 @@ static void fill(NSMenu* menu, std::span<const MenuItem> items, JL_OBJC_NAME(Men
             made.submenu = [[NSMenu alloc] initWithTitle:title];
             fill(made.submenu, i.children, target);
         }
+        if (i.indent > 0) made.indentationLevel = std::min(i.indent, 15);   // AppKit throws above that
         [menu addItem:made];
     }
 }

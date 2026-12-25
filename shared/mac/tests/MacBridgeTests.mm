@@ -29,6 +29,28 @@ TEST(strings) {
     CHECK(NSEqualRanges(utf16Range(s, {2, 5}), NSMakeRange(1, 3)));
 }
 
+TEST(textAsItIs) {
+    CHECK_EQ(ns(std::string_view("\uFEFFa")).length, 1u);
+    CHECK_EQ(nsWhole("\uFEFFa").length, 2u);
+    CHECK_EQ(nsWhole("\uFEFF\uFEFF").length, 2u);
+    CHECK([nsWhole("a\uFEFF") isEqualToString:@"a\uFEFF"] && nsWhole("").length == 0 && nsWhole("\xFF") == nil);
+    for (const char* s : {"", "a", "\uFEFFé🎵"}) CHECK_EQ(strictStr(nsWhole(s)).value_or("(nothing)"), s);
+    CHECK(!strictStr(nil));
+    const unichar high = 0xD83C, low = 0xDFB5;
+    for (NSString* bad in @[[NSString stringWithFormat:@"a%C", high], [NSString stringWithFormat:@"%Ca", high], [NSString stringWithFormat:@"%Ca", low], [NSString stringWithFormat:@"%C%C", low, high],
+             [NSString stringWithFormat:@"%C%C%C", high, high, low]]) {
+        CHECK(!strictStr(bad));
+        CHECK([bad dataUsingEncoding:NSUTF8StringEncoding] == nil);
+    }
+}
+
+TEST(dates) {
+    const WallTime t = fromUtc({{2026, 12, 25}, 7, 8, 9}) + std::chrono::microseconds(123456);
+    CHECK(wallTime(ns(t)) == t);
+    CHECK_EQ(ns(WallTime{}).timeIntervalSince1970, 0.0);
+    CHECK(!wallTime(nil) && nsOrNil(std::optional<WallTime>()) == nil && [nsOrNil(std::optional(t)) isEqualToDate:ns(t)]);
+}
+
 TEST(dataIsSharedNotCopied) {
     auto b = std::make_shared<const Bytes>(Bytes{1, 2, 3});
     const std::weak_ptr<const Bytes> watch = b;
@@ -110,7 +132,7 @@ TEST(menus) {
     NSMenu* m = nil;
     @autoreleasepool {
         const std::vector<MenuItem> items{{.id = 7, .title = "One", .checked = true}, {.kind = MenuItem::Kind::Separator}, {.kind = MenuItem::Kind::Heading, .title = "Head"},
-            {.kind = MenuItem::Kind::Submenu, .title = "More", .children = {{.id = 9, .title = "Two", .mixed = true}, {.id = 10, .title = "Off", .enabled = false}}}};
+            {.kind = MenuItem::Kind::Submenu, .title = "More", .children = {{.id = 9, .title = "Two", .mixed = true}, {.id = 10, .title = "Off", .enabled = false, .indent = 1}, {.title = "Deep", .indent = 99}}}};
         m = menu(items, [&](int id) { chosen.push_back(id); });
     }
     CHECK_EQ(m.numberOfItems, 4);
@@ -118,7 +140,8 @@ TEST(menus) {
     CHECK(m.itemArray[1].separatorItem);
     CHECK(m.itemArray[2].action == nil && [m.itemArray[2].title isEqualToString:@"Head"]);
     NSMenu* more = m.itemArray[3].submenu;
-    CHECK(more.numberOfItems == 2 && more.itemArray[0].state == NSControlStateValueMixed && !more.itemArray[1].enabled);
+    CHECK(more.itemArray[0].indentationLevel == 0 && more.itemArray[1].indentationLevel == 1 && more.itemArray[2].indentationLevel == 15);
+    CHECK(more.numberOfItems == 3 && more.itemArray[0].state == NSControlStateValueMixed && !more.itemArray[1].enabled);
     for (NSMenuItem* i in @[m.itemArray[0], more.itemArray[0]]) {   // as AppKit does; asking it needs an application
         CHECK(i.target != nil);
         ((void (*)(id, SEL, id))[i.target methodForSelector:i.action])(i.target, i.action, i);

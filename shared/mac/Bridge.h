@@ -2,6 +2,7 @@
 #import <AppKit/AppKit.h>
 #include "ObjcName.h"
 #include "common/Collections.h"
+#include "common/DateTime.h"
 #include "common/Drawing.h"
 #include "common/Host.h"
 #include "common/Input.h"
@@ -9,16 +10,23 @@
 // Between the core's types and Apple's, for .mm files. After "using namespace jl" the names Rect and Point are also
 // those of MacTypes.h: write jl::Rect.
 JL_BEGIN
+// Both ns and nsOrNil drop a U+FEFF at the start, one of them, and make U+FFFD of a byte A9 on its own, as Foundation does.
 inline NSString* _Nullable nsOrNil(std::string_view s) {           // invalid UTF-8 gives nil: use it where the old code relied on nil
     return [[NSString alloc] initWithBytes:s.empty() ? "" : s.data() length:s.size() encoding:NSUTF8StringEncoding];
 }
 inline NSString* _Nonnull ns(std::string_view s) { return nsOrNil(s) ?: @""; }   // invalid UTF-8 gives @"", never nil
+NSString* _Nullable nsWhole(std::string_view s);                   // nsOrNil, but a U+FEFF at the start stays: for names and tags that go back to where they came from
 std::string str(NSString* _Nullable s);                            // nil gives ""; a lone surrogate becomes U+FFFD
+std::optional<std::string> strictStr(NSString* _Nullable s);       // nothing for nil and for a lone surrogate, which no file could hold
 inline std::optional<std::string> optStr(NSString* _Nullable s) { return s ? std::optional(str(s)) : std::nullopt; }
 NSData* _Nonnull data(SharedBytes b);                              // no copy, keeps b alive
 Bytes bytes(NSData* _Nullable d);
 NSArray<NSString*>* _Nonnull ns(std::span<const std::string> v);
 std::vector<std::string> strs(NSArray<NSString*>* _Nullable a);
+
+inline NSDate* _Nonnull ns(WallTime t) { return [NSDate dateWithTimeIntervalSince1970:unixSeconds(t)]; }
+inline NSDate* _Nullable nsOrNil(std::optional<WallTime> t) { return t ? ns(*t) : nil; }
+inline std::optional<WallTime> wallTime(NSDate* _Nullable d) { return d ? std::optional(fromUnixSeconds(d.timeIntervalSince1970)) : std::nullopt; }
 
 inline CGRect cg(const Rect& r) { return CGRectMake(r.x, r.y, r.w, r.h); }
 inline Rect rect(CGRect r) { return {r.origin.x, r.origin.y, r.size.width, r.size.height}; }
