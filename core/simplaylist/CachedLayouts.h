@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include "GroupLayout.h"
+#include "LayoutHit.h"
 #include "PlaylistRef.h"
 #include "common/Executor.h"
 #include "common/Files.h"
@@ -40,28 +42,8 @@
 
 JL_COMPONENT_BEGIN(simplaylist)
 
-// What the store needs of a layout, which it never looks into. Immutable, and read on any thread.
-struct CachedLayout {
-    virtual ~CachedLayout() = default;
-    virtual const std::string &spec() const = 0;
-    virtual std::size_t itemCount() const = 0;
-    virtual std::size_t groupCount() const = 0;
-    virtual bool isFull() const = 0;  // of the whole list, with groups
-    // About what it holds in memory.
-    virtual std::size_t memoryBytes() const = 0;
-    // Whether memoryBytes says the same of the other without working it out, because they share what it goes by.
-    virtual bool sameMemoryAs(const CachedLayout &other) const = 0;
-    virtual bool sameContentsAs(const CachedLayout &other) const = 0;
-    virtual std::optional<std::string> file() const = 0;  // LayoutFile.h; nothing if it can't be written
-};
-using CachedLayoutPtr = std::shared_ptr<const CachedLayout>;
-
 class CachedLayouts {
 public:
-    // An epoch no entry is ever clean at: the process's metadb epoch starts at 1. A put at it says the layout isn't
-    // known to be right at any epoch, such as one built on a hit still to be validated.
-    static constexpr std::uint64_t kNoEpoch = 0;
-
     // The date a built file gets (N1), in seconds since 1970: older than any file a save writes, so the sweep's
     // directory cap, which takes the oldest first, takes built files before any a panel's open wrote. A lookup that reads
     // a file with this date saves it again at its next save, with today's.
@@ -74,19 +56,6 @@ public:
         std::size_t fileCap = 32u << 20;      // Above this, no file: that playlist always detects.
         std::size_t syncDecodeCap = 8u << 20; // About 95k groups, 50 ms on main. Above this, a file is a miss when opened.
         std::size_t dirCap = 128u << 20;      // The sweep takes the oldest files down to this.
-    };
-
-    // How an entry stands against the epoch a lookup asks at (speed design 8.5, S21). Clean: put at that
-    // epoch, and not marked since the tracks its put went by were read, so a switch back to it needs no
-    // snapshot, fingerprint or validation. Otherwise, why not: read from its file this session and not put
-    // since, whatever else holds, as a file never says what it was validated at; marked by an item event
-    // after that read, which wins when the epoch has moved too; or put at another epoch.
-    enum class Freshness : std::uint8_t { Clean = 1, FromFile = 2, Marked = 3, OtherEpoch = 4 };
-
-    struct Hit {
-        CachedLayoutPtr layout;
-        Freshness freshness = Freshness::FromFile;
-        bool clean() const { return freshness == Freshness::Clean; }
     };
 
     // What became of a built layout on the lane.
@@ -108,8 +77,6 @@ public:
         std::shared_ptr<Executor> executor;
         std::shared_ptr<Clock> clock;
         EnterGate enter;
-        // Null for a file that isn't a whole, valid one.
-        std::function<CachedLayoutPtr(std::string_view file)> decode;
         // Gets at most one line per launch, on the main thread, when the disk refuses a write. After that the store goes on
         // in memory.
         std::function<void(const std::string &)> log;
@@ -133,7 +100,11 @@ public:
     // What's cached for this playlist, if it was made for this spec and item count, and how it stands at
     // this epoch. The fingerprint is the caller's to check, since it needs the track list, and a clean hit
     // has no need of it.
-    std::optional<Hit> lookup(const PlaylistRef &ref, const std::string &specKey, std::size_t itemCount, std::uint64_t epoch);
+    std::optional<LayoutHit> lookup(const PlaylistRef &ref, const std::string &specKey, std::size_t itemCount, std::uint64_t epoch);
+
+    // About what a layout holds in memory, which lruBytes goes by. The figures are from when its numbers were boxed and
+    // its headers were objects, and stay, so that as many layouts are kept as ever.
+    static std::size_t memoryBytes(const GroupLayout &layout);
 
     // Tracks per group in whatever is cached for this playlist, any spec. For estimating until
     // detection has run.
@@ -146,7 +117,7 @@ public:
     // but a full layout is ignored. The first one for a playlist with no file known goes to disk at once, so a
     // crash keeps a cache. After that one that differs waits for saveIfNeeded, an eviction or flush. One that
     // doesn't differ costs no write, and only stamps the epoch and the read.
-    void put(const PlaylistRef &ref, CachedLayoutPtr full, std::uint64_t validatedEpoch, std::uint64_t readMarks);
+    void put(const PlaylistRef &ref, GroupLayoutPtr full, std::uint64_t validatedEpoch, std::uint64_t readMarks);
 
     // An item event on the playlist: what's held, or put from a read before now, may not be its layout.
     // Kept by playlist whether or not anything's held, as a job out can put the first entry with what it
@@ -201,7 +172,7 @@ public:
     // playlist, the layout isn't full, or the gate is closing. On the lane it isn't written if a file is there by then, if
     // it's over the sync decode cap, as a file over that is a miss when opened, or if the folder has reached
     // directoryBudget (builtBudgetReached).
-    bool writeBuilt(const PlaylistRef &ref, CachedLayoutPtr full, std::size_t directoryBudget);
+    bool writeBuilt(const PlaylistRef &ref, GroupLayoutPtr full, std::size_t directoryBudget);
 
     // For tests.
     struct Counts {
@@ -225,7 +196,7 @@ private:
     std::string pathFor(const PlaylistRef &ref) const;
     EntryPtr find(const PlaylistRef &ref) const;
     void touch(const EntryPtr &entry);
-    EntryPtr insert(const PlaylistRef &ref, CachedLayoutPtr layout);
+    EntryPtr insert(const PlaylistRef &ref, GroupLayoutPtr layout);
     void evictOverBudget();
     void enqueueWrite(const EntryPtr &entry);
     void performWrite(const WriteJob &job);
@@ -236,7 +207,7 @@ private:
     void removeFile(const std::string &path);
     void refused(std::string why);
     // built: whether the file has kBuiltFileTime's date.
-    CachedLayoutPtr readFile(const PlaylistRef &ref, bool countRead, bool *built = nullptr);
+    GroupLayoutPtr readFile(const PlaylistRef &ref, bool countRead, bool *built = nullptr);
     void reportWriteFailure();
     // A task of the lane with a place in the gate for its job. False once the gate is closing.
     template <class Job>

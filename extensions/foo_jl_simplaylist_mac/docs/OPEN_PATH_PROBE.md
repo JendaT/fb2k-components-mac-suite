@@ -4089,7 +4089,7 @@ untouched in both launches (below).
 The unit side: `GroupPresetTests` (reading, writing, N5's clear and untick, the default presets byte for byte),
 `GroupBuilderTests` (PR #26's group-key case on v2's signature, a key equal to the header), `DetectionCoreTests` and
 `PlaylistDeltaTests` (full, window and span with keys, against a whole-list oracle), `GroupLayoutTests` (the key's golden
-bytes), `GroupCacheCodecTests`, `GroupCacheStoreTests`, `BackgroundBuildPolicyTests`, `SimPlaylistSettingsTests`, and
+bytes), `LayoutFileTests`, `GroupCacheStoreTests`, `BackgroundBuildPolicyTests`, `SimPlaylistSettingsTests`, and
 `OpenPathProbeCoreTests` (the gate, the hashes, the sampled groups, the string pin).
 
 **In the host** (D301, 9d9ef06d's archive, `p9t-gp`): every check passed. foobar2000 on macOS expands the cue sheets

@@ -26,7 +26,7 @@ Elsewhere:
 | `UI/SimPlaylistPanelSide.{h,mm}` | `SimPlaylistPanelSide`, the session's `ViewportProbe`, `LayoutSink` and `PanelHooks` (the viewport through the view's scroll and anchor methods, the layout pushes, rows, the host's selection, focus and playing row); `SimPlaylistKnobWatcher`, the live scroll and whether the knob is held. Moved from the controller in BX1 |
 | `UI/SimPlaylistRowProvider.{h,mm}` | What the rows show that the view doesn't hold: covers and the art plan, decorations, column values. The view's data source (`SimPlaylistViewDataSource`); the controller is its delegate |
 | `Core/DetectionCore.{h,mm}`, `Integration/GroupDetectionService.{h,mm}` | Detection, as `LayoutDetector`, reading through `metadb_v2` |
-| `Core/GroupCacheStore.{h,mm}`, `Core/GroupCacheCodec.{h,mm}`, `Integration/LayoutCache.{h,mm}` | Layout files, the in-memory LRU over them, the metadb epoch and the dirty marks |
+| `Core/GroupCacheStore.{h,mm}` over `core/simplaylist/CachedLayouts` and `LayoutFile`, `Integration/LayoutCache.{h,mm}` | Layout files, the in-memory LRU over them, the metadb epoch and the dirty marks |
 | `Core/PlaylistChangeFlush.h`, `Core/PlaylistDelta.{h,mm}`, `Integration/PlaylistCallbacks.mm` | The host's callbacks, coalesced into one flush a turn, and what a flush does to a layout |
 | `Integration/SdkPlaylistHost.{h,mm}` | `PlaylistHost` on `playlist_manager_v5`: GUIDs, track lists taken whole or patched |
 | `Integration/BackgroundLayoutBuilder.{h,mm}`, `Core/BackgroundBuildPolicy.h` | Layout files for playlists that have none, after launch |
@@ -231,7 +231,7 @@ release whose end never comes. Edits, switches, settings changes and Focus Playi
 
 ## The layout file store
 
-`<profile>/simplaylist_layout/<GUID>.json`, one per playlist (`GroupCacheCodec.h`): JSON version 2 with the spec key, item
+`<profile>/simplaylist_layout/<GUID>.json`, one per playlist (`LayoutFile.h`): JSON version 2 with the spec key, item
 count, fingerprint, group starts, headers and durations, subgroup starts and headers. Raw arrays only: no padding, no
 hideSingle, no positions, so a display setting never makes a file stale. Anything wrong with a file is a miss, and the codec is
 fuzzed under the sanitizers.

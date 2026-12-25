@@ -7,6 +7,9 @@
 
 #include "CachedLayouts.h"
 
+#include "LayoutFile.h"
+#include "common/Text.h"
+
 #include <algorithm>
 #include <unordered_set>
 
@@ -28,11 +31,23 @@ std::optional<FileInfo> fileAt(Files &files, const std::string &path) {
     return info.value();
 }
 
+// Whether memoryBytes says the same of both without working it out: the same lists of headers, and as many starts. A
+// one-track edit's layout keeps the headers it didn't change (E1), so its put doesn't read every header's length again, a
+// cache miss apiece.
+bool sameMemory(const GroupLayout &a, const GroupLayout &b) {
+    return a.groupHeaders.same(b.groupHeaders) && a.subgroupHeaders.same(b.subgroupHeaders) &&
+           a.groupStarts.size() == b.groupStarts.size() && a.subgroupStarts.size() == b.subgroupStarts.size();
+}
+
+bool sameContents(const GroupLayout &a, const GroupLayout &b) {
+    return a.fingerprint == b.fingerprint && a.specKey == b.specKey && equalRaw(a, b) && a.groupDurations == b.groupDurations;
+}
+
 }  // namespace
 
 struct CachedLayouts::Entry {
     PlaylistRef ref;
-    CachedLayoutPtr layout;
+    GroupLayoutPtr layout;
     std::size_t bytes = 0;
     std::optional<std::uint64_t> validatedEpoch;
     std::uint64_t readMarks = 0;  // the mark sequence when the tracks its last put went by were read
@@ -50,7 +65,7 @@ struct CachedLayouts::Entry {
 
 struct CachedLayouts::WriteJob {
     EntryPtr entry;
-    CachedLayoutPtr layout;
+    GroupLayoutPtr layout;
     std::uint64_t generation = 0;
     bool queued = false;
 };
@@ -62,7 +77,7 @@ struct CachedLayouts::SweepJob {
 
 struct CachedLayouts::BuiltJob {
     PlaylistRef ref;
-    CachedLayoutPtr layout;
+    GroupLayoutPtr layout;
     std::size_t directoryBudget = 0;
 };
 
@@ -74,6 +89,13 @@ CachedLayouts::CachedLayouts(std::string directory, Limits limits, Host host, Wa
       m_lane(m_host.executor->makeLane("simplaylist.layoutcache", Priority::Utility)) {}
 
 CachedLayouts::~CachedLayouts() { waitForLane(); }
+
+std::size_t CachedLayouts::memoryBytes(const GroupLayout &layout) {
+    std::size_t bytes = 256 + layout.groupStarts.size() * 80 + layout.subgroupStarts.size() * 64;
+    for (const std::string &header : layout.groupHeaders) bytes += text::utf16Length(header);
+    for (const std::string &header : layout.subgroupHeaders) bytes += text::utf16Length(header);
+    return bytes;
+}
 
 void CachedLayouts::waitForLane() {
     while (!m_lane->waitIdle(std::chrono::hours(1))) {}
@@ -93,10 +115,10 @@ void CachedLayouts::touch(const EntryPtr &entry) {
     if (at != m_lru.begin() && at != m_lru.end()) m_lru.splice(m_lru.begin(), m_lru, at);
 }
 
-CachedLayouts::EntryPtr CachedLayouts::insert(const PlaylistRef &ref, CachedLayoutPtr layout) {
+CachedLayouts::EntryPtr CachedLayouts::insert(const PlaylistRef &ref, GroupLayoutPtr layout) {
     EntryPtr entry = std::make_shared<Entry>();
     entry->ref = ref;
-    entry->bytes = layout->memoryBytes();
+    entry->bytes = memoryBytes(*layout);
     entry->layout = std::move(layout);
     m_lruBytes += entry->bytes;
     m_lru.push_front(entry);
@@ -197,7 +219,7 @@ void CachedLayouts::refused(std::string why) {
 
 void CachedLayouts::performWrite(const WriteJob &job) {
     if (m_watch.beforeWrite) m_watch.beforeWrite();
-    const std::optional<std::string> text = job.layout->file();
+    const std::optional<std::string> text = layoutfile::encode(*job.layout);
     std::optional<std::string> refusal;
     if (!text || text->size() > m_limits.fileCap) {
         // Can't be cached. A file left from before could never be refreshed, and would be
@@ -227,7 +249,7 @@ void CachedLayouts::reportWriteFailure() {
     if (m_host.log) m_host.log("layout cache isn't saving to disk: " + *why);
 }
 
-CachedLayoutPtr CachedLayouts::readFile(const PlaylistRef &ref, bool countRead, bool *built) {
+GroupLayoutPtr CachedLayouts::readFile(const PlaylistRef &ref, bool countRead, bool *built) {
     const std::string path = pathFor(ref);
     const std::optional<FileInfo> info = fileAt(*m_host.files, path);
     if (!info || info->size > m_limits.syncDecodeCap || info->size > m_limits.fileCap) return nullptr;
@@ -242,31 +264,31 @@ CachedLayoutPtr CachedLayouts::readFile(const PlaylistRef &ref, bool countRead, 
     if (countRead) m_fileReads.fetch_add(1, std::memory_order_relaxed);
 
     if (m_watch.parseBegins) m_watch.parseBegins();
-    CachedLayoutPtr layout = m_host.decode(text);
+    GroupLayoutPtr layout = layoutfile::decode(text);
     if (m_watch.parseEnds) m_watch.parseEnds();
     return layout;
 }
 
-std::optional<CachedLayouts::Hit> CachedLayouts::lookup(const PlaylistRef &ref, const std::string &specKey,
+std::optional<LayoutHit> CachedLayouts::lookup(const PlaylistRef &ref, const std::string &specKey,
                                                         std::size_t itemCount, std::uint64_t epoch) {
     reportWriteFailure();
     if (const EntryPtr entry = find(ref)) {
         touch(entry);
-        if (entry->layout->spec() != specKey || entry->layout->itemCount() != itemCount) return std::nullopt;
-        Hit hit;
+        if (entry->layout->specKey != specKey || entry->layout->itemCount != itemCount) return std::nullopt;
+        LayoutHit hit;
         hit.layout = entry->layout;
         if (!entry->validatedEpoch) {
-            hit.freshness = Freshness::FromFile;  // read this session, and not put since
+            hit.freshness = LayoutFreshness::FromFile;  // read this session, and not put since
         } else if (markedSince(ref, entry->readMarks)) {
-            hit.freshness = Freshness::Marked;
+            hit.freshness = LayoutFreshness::Marked;
         } else {
-            hit.freshness = *entry->validatedEpoch == epoch ? Freshness::Clean : Freshness::OtherEpoch;
+            hit.freshness = *entry->validatedEpoch == epoch ? LayoutFreshness::Clean : LayoutFreshness::OtherEpoch;
         }
         return hit;
     }
 
     bool built = false;
-    CachedLayoutPtr layout = readFile(ref, true, &built);
+    GroupLayoutPtr layout = readFile(ref, true, &built);
     if (!layout) return std::nullopt;
 
     // Kept even if it doesn't fit: a window asks for its average straight after, and a second decode is
@@ -277,33 +299,31 @@ std::optional<CachedLayouts::Hit> CachedLayouts::lookup(const PlaylistRef &ref, 
     entry->savedGeneration.store(built ? 0 : entry->generation, std::memory_order_release);
     entry->fileKnown = true;
     evictOverBudget();
-    if (layout->spec() != specKey || layout->itemCount() != itemCount) return std::nullopt;
+    if (layout->specKey != specKey || layout->itemCount != itemCount) return std::nullopt;
 
-    Hit hit;
+    LayoutHit hit;
     hit.layout = std::move(layout);
-    hit.freshness = Freshness::FromFile;
+    hit.freshness = LayoutFreshness::FromFile;
     return hit;
 }
 
 std::optional<double> CachedLayouts::staleAverageGroupSize(const PlaylistRef &ref) {
     const EntryPtr entry = find(ref);
-    const CachedLayoutPtr layout = entry ? entry->layout : readFile(ref, false);
-    if (!layout || layout->groupCount() == 0) return std::nullopt;
-    return (double)layout->itemCount() / (double)layout->groupCount();
+    const GroupLayoutPtr layout = entry ? entry->layout : readFile(ref, false);
+    if (!layout || layout->groupStarts.size() == 0) return std::nullopt;
+    return (double)layout->itemCount / (double)layout->groupStarts.size();
 }
 
-void CachedLayouts::put(const PlaylistRef &ref, CachedLayoutPtr full, std::uint64_t validatedEpoch, std::uint64_t readMarks) {
+void CachedLayouts::put(const PlaylistRef &ref, GroupLayoutPtr full, std::uint64_t validatedEpoch, std::uint64_t readMarks) {
     reportWriteFailure();
     if (!full || !full->isFull()) return;
 
     EntryPtr entry = find(ref);
     if (entry) {
         touch(entry);
-        if (!entry->layout->sameContentsAs(*full)) {
+        if (!sameContents(*entry->layout, *full)) {
             m_lruBytes -= entry->bytes;
-            // A one-track edit's layout keeps the headers it didn't change (E1), so its put doesn't read every header's
-            // length again, a cache miss apiece.
-            if (!entry->layout->sameMemoryAs(*full)) entry->bytes = full->memoryBytes();
+            if (!sameMemory(*entry->layout, *full)) entry->bytes = memoryBytes(*full);
             m_lruBytes += entry->bytes;
             entry->layout = std::move(full);
             entry->generation++;
@@ -422,7 +442,7 @@ std::size_t CachedLayouts::layoutBytes(Files &files, const std::string &director
     return total;
 }
 
-bool CachedLayouts::writeBuilt(const PlaylistRef &ref, CachedLayoutPtr full, std::size_t directoryBudget) {
+bool CachedLayouts::writeBuilt(const PlaylistRef &ref, GroupLayoutPtr full, std::size_t directoryBudget) {
     reportWriteFailure();
     if (!full || !full->isFull() || find(ref)) return false;
     BuiltJob job;
@@ -441,7 +461,7 @@ void CachedLayouts::performBuiltWrite(const BuiltJob &job) {
         // A panel's save got here first, or another launch's file: either is at least as new.
         outcome = BuiltWrite::HadFile;
     } else {
-        text = job.layout->file();
+        text = layoutfile::encode(*job.layout);
         if (!text || text->size() > m_limits.syncDecodeCap || text->size() > m_limits.fileCap) {
             outcome = BuiltWrite::TooBig;
         } else if (builtBudgetReached(layoutBytes(*m_host.files, m_directory), job.directoryBudget)) {

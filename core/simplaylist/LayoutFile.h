@@ -15,46 +15,34 @@
 //  - n: the item count. fp: the fingerprint, in hex because JSON loses precision above 2^53.
 //  - gs, gh, gd: group starts, headers and durations, one each per group. Durations go to 0.1 s.
 //  - ss, sh: subgroup starts and headers, one each per subgroup, including a group's only one.
+//  - A header with a byte order mark in front is written with it and read without it, as the files have been read all
+//    along.
 //
 //  Nothing a file holds may crash anything: a crash on bad cache data would come back at every
-//  start. Tests/GroupCacheCodecTests.mm and tests/LayoutFileTests.cpp fuzz this under ASan and UBSan.
+//  start. tests/LayoutFileTests.cpp fuzzes this under ASan and UBSan.
 //
 //  Any thread.
 //
 
 #pragma once
 
+#include "GroupLayout.h"
 #include "common/Base.h"
 
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 JL_COMPONENT_BEGIN(simplaylist)
 namespace layoutfile {
 
-struct Document {
-    std::string spec;
-    std::uint64_t itemCount = 0;
-    std::uint64_t fingerprint = 0;
-    std::vector<std::uint64_t> groupStarts;
-    std::vector<std::string> groupHeaders;
-    std::vector<double> groupDurations;
-    std::vector<std::uint64_t> subgroupStarts;
-    std::vector<std::string> subgroupHeaders;
-
-    friend bool operator==(const Document &, const Document &) = default;
-};
-
-// Nothing without a group, if the arrays aren't parallel, or if a text isn't UTF-8. The file is smaller than it would be
+// Nothing if the layout isn't full, its lists aren't parallel, or a text in it isn't UTF-8. The file is smaller than it would be
 // pretty, and keys are sorted, so equal layouts are equal bytes.
-std::optional<std::string> encode(const Document &document);
+std::optional<std::string> encode(const GroupLayout &layout);
 
-// Nothing for anything but a whole, valid version 2 document, which then meets every precondition of the row arithmetic
-// (PlaylistLayoutModel): gs starts at 0, gs and ss rise strictly and stay below n, and the parallel arrays match.
-std::optional<Document> decode(std::string_view text);
+// Null for anything but a whole, valid version 2 document, which then meets every precondition of the row arithmetic
+// (LayoutModel.h): gs starts at 0, gs and ss rise strictly and stay below n, and the parallel arrays match.
+GroupLayoutPtr decode(std::string_view text);
 
 }  // namespace layoutfile
 JL_COMPONENT_END

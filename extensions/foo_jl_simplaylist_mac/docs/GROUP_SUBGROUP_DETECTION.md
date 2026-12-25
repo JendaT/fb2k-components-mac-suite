@@ -206,7 +206,7 @@ need nothing: there are only fewer groups, each named and covered by its first t
 pattern only when one is in effect. So with the option off the key is byte for byte the one from before P9, and every layout file
 written before still hits: the sandbox's hit rows read `cache=hit` on files that predate P9 (D301, D306). With it on, the key is
 longer, so each playlist misses once and writes a file under the new key; the background builder skips a playlist that has a file
-for any spec, as after a header edit. Patterns can't hold a NUL, so no key can be read as two specs. `GroupCacheCodec` stays
+for any spec, as after a header edit. Patterns can't hold a NUL, so no key can be read as two specs. `LayoutFile` stays
 version 2: an old key can never equal a new one.
 
 **How it's stored.** `grouping_pattern` and `grouping_pattern_enabled` sit in the preset's JSON only alongside a non-empty
@@ -225,7 +225,7 @@ Measured in the sandbox (`--group-pattern`, D301): the cue fixture's split album
 and Grid, with the next album keeping its own; on the 10k and 50k fixtures a spec whose header adds `%title%` with the default
 header as its group pattern gives exactly the default's starts, after the window and in full, and the shadow check reads no key
 mismatch ("Group pattern" in `docs/OPEN_PATH_PROBE.md`). Tests: `GroupPresetTests`, `GroupBuilderTests`, `DetectionCoreTests`,
-`PlaylistDeltaTests`, `GroupLayoutTests` (the key's golden bytes), `GroupCacheCodecTests`, `GroupCacheStoreTests`,
+`PlaylistDeltaTests`, `GroupLayoutTests` (the key's golden bytes), `LayoutFileTests`, `GroupCacheStoreTests`,
 `BackgroundBuildPolicyTests`, `SimPlaylistSettingsTests`.
 
 ## Background Builder

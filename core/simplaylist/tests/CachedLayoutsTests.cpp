@@ -13,7 +13,7 @@
 
 using namespace jl;
 using namespace jl::simplaylist;
-using Freshness = CachedLayouts::Freshness;
+using Freshness = LayoutFreshness;
 using BuiltWrite = CachedLayouts::BuiltWrite;
 
 namespace {
@@ -22,37 +22,29 @@ const char kLane[] = "simplaylist.layoutcache";
 const std::string kFolder = "/profile/simplaylist_layout";
 const std::string kSpec = std::string("H\0S\0" "1", 5);
 
-struct Held final : CachedLayout {
-    layoutfile::Document document;
-    bool full = true;
-    const std::string &spec() const override { return document.spec; }
-    std::size_t itemCount() const override { return (std::size_t)document.itemCount; }
-    std::size_t groupCount() const override { return document.groupStarts.size(); }
-    bool isFull() const override { return full; }
-    std::size_t memoryBytes() const override { return 1000; }
-    bool sameMemoryAs(const CachedLayout &) const override { return false; }
-    bool sameContentsAs(const CachedLayout &other) const override { return static_cast<const Held &>(other).document == document; }
-    std::optional<std::string> file() const override { return layoutfile::encode(document); }
-};
-
 PlaylistRef refNumbered(int n) {
     PlaylistRef ref;
     ref.bytes[0] = ref.bytes[15] = (std::uint8_t)(n + 1);
     return ref;
 }
 
-std::shared_ptr<Held> layoutOf(std::size_t itemCount, std::uint64_t fingerprint = 1, const std::string &spec = kSpec) {
-    auto held = std::make_shared<Held>();
-    held->document.spec = spec;
-    held->document.itemCount = itemCount;
-    held->document.fingerprint = fingerprint;
+GroupLayoutPtr layoutOf(std::size_t itemCount, std::uint64_t fingerprint = 1, const std::string &spec = kSpec) {
+    std::vector<std::int64_t> starts;
+    std::vector<std::string> headers;
+    std::vector<double> durations;
     for (std::size_t i = 0; i < itemCount; i += 5) {
-        held->document.groupStarts.push_back(i);
-        held->document.groupHeaders.push_back("Album " + std::to_string(i));
-        held->document.groupDurations.push_back(120.5);
+        starts.push_back((std::int64_t)i);
+        headers.push_back("Album " + std::to_string(i));
+        durations.push_back(120.5);
     }
-    return held;
+    GroupLayout layout = makeGroupLayout(itemCount, itemCount, starts, headers);
+    layout.groupDurations = durations;
+    layout.specKey = spec;
+    layout.fingerprint = fingerprint;
+    return std::make_shared<const GroupLayout>(std::move(layout));
 }
+
+std::string fileOf(std::size_t itemCount) { return *layoutfile::encode(*layoutOf(itemCount)); }
 
 struct Box {
     std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>();
@@ -71,13 +63,6 @@ struct Box {
         host.executor = executor;
         host.clock = clock;
         host.enter = CachedLayouts::entering(gate);
-        host.decode = [](std::string_view file) -> CachedLayoutPtr {
-            auto held = std::make_shared<Held>();
-            const std::optional<layoutfile::Document> document = layoutfile::decode(file);
-            if (!document) return nullptr;
-            held->document = *document;
-            return held;
-        };
         host.log = [this](const std::string &line) { logged.push_back(line); };
         CachedLayouts::Watch watch;
         watch.beforeWrite = [this] { if (beforeWrite) beforeWrite(); };
@@ -89,9 +74,7 @@ struct Box {
     bool has(const PlaylistRef &ref) const { return files->exists(path(ref)); }
 };
 
-std::uint64_t fingerprintOf(const std::optional<CachedLayouts::Hit> &hit) {
-    return hit ? static_cast<const Held &>(*hit->layout).document.fingerprint : 0;
-}
+std::uint64_t fingerprintOf(const std::optional<LayoutHit> &hit) { return hit ? hit->layout->fingerprint : 0; }
 
 }  // namespace
 
@@ -108,14 +91,15 @@ int main() {
             CHECK(!box.has(a), "main doesn't write");
             box.run();
             CHECK(box.has(a), "the first full layout goes to disk, its folder made for it");
-            CHECK(box.files->textAt(Box::path(a)) == layoutOf(50)->file(), "as it encodes");
+            CHECK(box.files->textAt(Box::path(a)) == fileOf(50), "as it encodes");
             CHECK(!box.files->exists(kFolder + "/" + a.toString() + ".json.tmp"), "with no temp file left");
             CHECK(store->lookup(a, kSpec, 50, 7)->clean(), "clean at its epoch");
             CHECK(store->lookup(a, kSpec, 50, 8)->freshness == Freshness::OtherEpoch, "not at another");
         }
         auto store = box.store();
         const auto hit = store->lookup(a, kSpec, 50, 7);
-        CHECK(hit && hit->layout->sameContentsAs(*layoutOf(50)), "a later launch reads the same layout");
+        CHECK(hit && equalRaw(*hit->layout, *layoutOf(50)) && hit->layout->groupDurations == layoutOf(50)->groupDurations &&
+                  hit->layout->specKey == kSpec && hit->layout->fingerprint == 1, "a later launch reads the same layout");
         CHECK(hit && hit->freshness == Freshness::FromFile, "never clean");
         CHECK(!store->lookup(a, "other", 50, 7), "another spec misses");
         CHECK(!store->lookup(a, kSpec, 51, 7), "another count misses");
@@ -128,7 +112,7 @@ int main() {
         Box box;
         box.files->addFile(Box::path(a), "{");
         box.files->addFolder(Box::path(b));
-        const std::string whole = *layoutOf(70)->file();
+        const std::string whole = fileOf(70);
         box.files->addFile(Box::path(c), whole);
         box.limits.syncDecodeCap = whole.size() - 1;
         auto store = box.store();
@@ -142,7 +126,7 @@ int main() {
     {
         g_context = "a read the disk refuses";
         Box box;
-        box.files->addFile(Box::path(a), *layoutOf(50)->file());
+        box.files->addFile(Box::path(a), fileOf(50));
         auto store = box.store();
         box.files->failCall(2, {ErrorKind::Denied, 13, "no"});  // after the look at its size
         CHECK(!store->lookup(a, kSpec, 50, 1), "a miss");
@@ -154,7 +138,7 @@ int main() {
     {
         g_context = "a file marked read-only";
         Box box;
-        box.files->addFile(Box::path(a), *layoutOf(50)->file());
+        box.files->addFile(Box::path(a), fileOf(50));
         auto store = box.store();
         store->put(a, layoutOf(50, 2), 1, 0);
         box.files->failCall(2, {ErrorKind::Denied, 13, "no"});  // the rename onto it
@@ -184,9 +168,9 @@ int main() {
         store->saveIfNeeded(a);
         box.run();
         CHECK_EQ(store->counts().fileWrites, 2, "which writes it once");
-        auto part = layoutOf(50, 3);
-        part->full = false;
-        store->put(a, part, 3, 0);
+        GroupLayout part = *layoutOf(50, 3);
+        part.detectedEnd = 40;
+        store->put(a, std::make_shared<const GroupLayout>(part), 3, 0);
         store->put(a, nullptr, 3, 0);
         CHECK_EQ(fingerprintOf(store->lookup(a, kSpec, 50, 2)), 2, "only full layouts");
     }
@@ -202,7 +186,7 @@ int main() {
         CHECK(store->lookup(a, kSpec, 50, 6)->freshness == Freshness::Marked, "over another epoch too");
         store->put(a, layoutOf(50), 5, store->markSequence());
         CHECK(store->lookup(a, kSpec, 50, 5)->clean(), "one that read after it clears it");
-        store->put(b, layoutOf(50), CachedLayouts::kNoEpoch, store->markSequence());
+        store->put(b, layoutOf(50), kNoMetadbEpoch, store->markSequence());
         CHECK(store->lookup(b, kSpec, 50, 1)->freshness == Freshness::OtherEpoch, "clean at no epoch");
         store->markDirty(c);
         store->sweep({a, b});
@@ -229,6 +213,11 @@ int main() {
         box.run();
         CHECK_EQ(fingerprintOf(box.store()->lookup(b, kSpec, 50, 1)), 2, "then it is");
 
+        // 10 groups, whose headers have 78 characters in all.
+        CHECK_EQ(CachedLayouts::memoryBytes(*layoutOf(50)), 256 + 10 * 80 + 78, "about what one takes");
+        GroupLayout discs = makeGroupLayout(4, 4, {0, 2}, {"M\xC3\xA1j", "\xF0\x9F\x8E\xB5"}, {0, 1, 2}, {"1", "2", ""});
+        CHECK_EQ(CachedLayouts::memoryBytes(discs), 256 + 2 * 80 + 3 * 64 + 5 + 2, "a header's text by its UTF-16 length");
+
         Box tiny;
         tiny.limits.lruBytes = 1500;
         auto tight = tiny.store();
@@ -237,6 +226,25 @@ int main() {
         tiny.run();
         tight->put(b, layoutOf(50), 1, 0);
         CHECK(!tight->holds(a) && tight->holds(b), "by bytes too");
+
+        // The bytes follow what an entry holds, whether its next layout keeps the last one's headers or not.
+        Box changing;
+        changing.limits.lruBytes = 2 * CachedLayouts::memoryBytes(*layoutOf(50));
+        auto both = changing.store();
+        const GroupLayoutPtr first = layoutOf(50);
+        both->put(a, first, 1, 0);
+        both->put(b, layoutOf(50), 1, 0);
+        GroupLayout edited = *first;
+        edited.fingerprint = 2;
+        both->put(a, std::make_shared<const GroupLayout>(edited), 1, 0);
+        both->saveIfNeeded(a);
+        changing.run();
+        both->saveIfNeeded(a);
+        CHECK_EQ(both->entryCount(), 2, "two at the limit, one of them an edit with the same headers");
+        edited.groupHeaders = std::vector<std::string>(10, "A longer one");
+        edited.fingerprint = 3;
+        both->put(a, std::make_shared<const GroupLayout>(edited), 1, 0);
+        CHECK(both->holds(a) && !both->holds(b), "new, longer headers are over it");
     }
     {
         g_context = "the disk refuses";
@@ -271,7 +279,7 @@ int main() {
     {
         g_context = "too big for a file";
         Box box;
-        box.files->addFile(Box::path(a), *layoutOf(50)->file());
+        box.files->addFile(Box::path(a), fileOf(50));
         box.limits.fileCap = 100;
         auto store = box.store();
         store->put(a, layoutOf(50, 2), 1, 0);
@@ -285,7 +293,7 @@ int main() {
     {
         g_context = "the sweep";
         Box box;
-        for (const PlaylistRef &ref : {a, b, c}) box.files->addFile(Box::path(ref), *layoutOf(50)->file());
+        for (const PlaylistRef &ref : {a, b, c}) box.files->addFile(Box::path(ref), fileOf(50));
         box.files->addFile(kFolder + "/" + a.toString() + ".json.tmp", "part");
         box.files->addFile(kFolder + "/notes.json", "not ours");
         box.files->addFile(kFolder + "/art/x", "x");
@@ -302,7 +310,7 @@ int main() {
         CHECK(box.has(refNumbered(9)), "and no folder");
         CHECK_EQ(store->counts().filesRemoved, 2, "counted");
 
-        const std::size_t one = layoutOf(50)->file()->size();
+        const std::size_t one = fileOf(50).size();
         CHECK_EQ(CachedLayouts::layoutBytes(*box.files, kFolder), 2 * one, "what the layouts take up");
         CHECK_EQ(CachedLayouts::layoutBytes(*box.files, "/none"), 0, "no folder");
         box.files->setInfo(Box::path(a), [](FileInfo &info) { info.modified = WallTime(std::chrono::seconds(500)); });

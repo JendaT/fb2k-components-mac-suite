@@ -2,47 +2,20 @@
 //  StoredGroupsTests.mm
 //  foo_simplaylist_mac
 //
-//  What the text of a cached layout and of a preset list reads as, damaged and unusual text included, and what each is
-//  written back as: core/simplaylist/tests/fixtures/layout-files.tsv and presets-json.tsv. GroupCacheCodecTests.mm and
-//  GroupPresetTests.mm hold the rules; this holds every answer to what was recorded.
+//  What the text of a preset list reads as, damaged and unusual text included, and what it's written back as:
+//  core/simplaylist/tests/fixtures/presets-json.tsv. GroupPresetTests.mm has the rules; this holds every answer to what was
+//  recorded. Of a cached layout's file, core's LayoutFileTests does the same.
 //
-// TEST_DEPS: src/Core/GroupCacheCodec.mm src/Core/GroupPreset.mm
+// TEST_DEPS: src/Core/GroupPreset.mm
 
-#import "../src/Core/GroupCacheCodec.h"
 #import "../src/Core/GroupPreset.h"
 #include "TestHarness.h"
 #include "simplaylist/tests/FixtureFile.h"
 
 namespace {
 
-std::string number(double value) {
-    char text[40];
-    std::snprintf(text, sizeof(text), "%.17g", value);
-    return text;
-}
-
 std::string bytes(NSData *data) { return std::string((const char *)data.bytes, data.length); }
 std::string utf8(NSString *text) { return bytes([text dataUsingEncoding:NSUTF8StringEncoding]); }
-
-// A list of numbers or of texts, each text in quotes.
-template <class T>
-std::string listed(const SharedList<T> &values) {
-    std::string out;
-    for (const T &value : values) {
-        if (!out.empty()) out += ",";
-        if constexpr (std::is_same_v<T, std::string>) out += "\"" + value + "\"";
-        else out += number((double)value);
-    }
-    return out;
-}
-
-std::string describe(const simplaylist::GroupLayout &layout) {
-    char fingerprint[17];
-    std::snprintf(fingerprint, sizeof(fingerprint), "%016llx", (unsigned long long)layout.fingerprint);
-    return std::to_string(layout.itemCount) + "|" + fingerprint + "|" + layout.specKey + "|" + listed(layout.groupStarts) + "|" +
-           listed(layout.groupHeaders) + "|" + listed(layout.groupDurations) + "|" + listed(layout.subgroupStarts) + "|" +
-           listed(layout.subgroupHeaders);
-}
 
 std::string describe(NSArray<GroupPreset *> *presets) {
     std::string out;
@@ -69,15 +42,6 @@ std::string keysSorted(NSString *json) {
 
 int main() {
     @autoreleasepool {
-        g_context = "layout files";
-        fixture::checkTable("layout-files.tsv", 1, [](const fixture::Fields &in) {
-            NSData *file = [NSData dataWithBytes:in[0].data() length:in[0].size()];
-            const simplaylist::GroupLayoutPtr layout = simplaylist::decodeGroupCache(file);
-            if (!layout) return fixture::Fields{"none"};
-            const std::string again = bytes(simplaylist::encodeGroupCache(*layout));
-            return fixture::Fields{describe(*layout), again == in[0] ? "the same" : again};
-        });
-
         g_context = "presets";
         fixture::checkTable("presets-json.tsv", 1, [](const fixture::Fields &in) {
             // As the store hands it over: stringWithUTF8String:, so nil for what isn't UTF-8.

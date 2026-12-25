@@ -2,7 +2,8 @@
 //  GroupCacheStore.h
 //  foo_simplaylist_mac
 //
-//  The store of cached layouts, core/simplaylist/CachedLayouts.h, for a GroupLayout: see there for its rules.
+//  The store of cached layouts, core/simplaylist/CachedLayouts.h, over the Mac's files and queues and with the probe's
+//  marks: see there for its rules.
 //
 //  The API is main thread only, but for layoutBytes. Tested by Tests/GroupCacheStoreTests.mm with a temporary directory.
 //
@@ -11,15 +12,12 @@
 
 #include "ShutdownGate.h"
 #include "simplaylist/CachedLayouts.h"
-#include "simplaylist/GroupLayout.h"
-#include "simplaylist/LayoutHit.h"
 #include "CoreNames.h"
 
 #include <ctime>
 
 namespace simplaylist {
 
-static_assert(kNoMetadbEpoch == CachedLayouts::kNoEpoch);
 constexpr time_t kBuiltFileTime = CachedLayouts::kBuiltFileTime;
 
 class JL_HIDDEN GroupCacheStore {
@@ -32,9 +30,13 @@ public:
 
     GroupCacheStore(std::string directory, Limits limits, ShutdownGate &gate, std::function<void(const std::string &)> log);
 
-    std::optional<Hit> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount, uint64_t epoch);
+    std::optional<Hit> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount, uint64_t epoch) {
+        return m_layouts.lookup(ref, specKey, itemCount, epoch);
+    }
     std::optional<double> staleAverageGroupSize(const PlaylistRef &ref) { return m_layouts.staleAverageGroupSize(ref); }
-    void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks);
+    void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks) {
+        m_layouts.put(ref, std::move(full), validatedEpoch, readMarks);
+    }
     void markDirty(const PlaylistRef &ref) { m_layouts.markDirty(ref); }
     uint64_t markSequence() const { return m_layouts.markSequence(); }
     bool markedSince(const PlaylistRef &ref, uint64_t sequence) const { return m_layouts.markedSince(ref, sequence); }
@@ -50,7 +52,9 @@ public:
     static bool builtBudgetReached(size_t folderBytes, size_t directoryBudget) {
         return CachedLayouts::builtBudgetReached(folderBytes, directoryBudget);
     }
-    bool writeBuilt(const PlaylistRef &ref, GroupLayoutPtr full, size_t directoryBudget);
+    bool writeBuilt(const PlaylistRef &ref, GroupLayoutPtr full, size_t directoryBudget) {
+        return m_layouts.writeBuilt(ref, std::move(full), directoryBudget);
+    }
 
     Counts counts() const { return m_layouts.counts(); }
     size_t entryCount() const { return m_layouts.entryCount(); }

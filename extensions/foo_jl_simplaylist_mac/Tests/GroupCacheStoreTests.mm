@@ -5,17 +5,13 @@
 //  The LRU and the files, in a temporary directory, with a real queue. A hook holds the queue
 //  still where a test needs a write to be on its way.
 //
-// TEST_DEPS: src/Core/GroupCacheCodec.mm
-// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
-// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
-// TEST_FRAMEWORKS: AppKit
 
 #import <Foundation/Foundation.h>
-#import "../src/Core/GroupCacheCodec.h"
 #import "../src/Core/GroupCacheStore.h"
 #import "TestHarness.h"
 
 #include "../src/Core/AtomicFile.h"
+#include "simplaylist/LayoutFile.h"
 
 #include <chrono>
 #include <fstream>
@@ -737,7 +733,7 @@ int main() {
 
             // A's file is the oldest, but A is in memory, and can write it again.
             GroupCacheStore::Limits limits;
-            const size_t aSize = encodeGroupCache(*layoutOf(50)).length;
+            const size_t aSize = layoutfile::encode(*layoutOf(50))->size();
             limits.dirCap = aSize + 200;
             auto store = box.store(limits);
             store->put(a, layoutOf(50), 0, store->markSequence());
@@ -1021,7 +1017,7 @@ int main() {
             store->writeBuilt(a, layoutOf(50), 1u << 30);
             store->waitForQueueForTesting();
             const size_t aBytes = GroupCacheStore::layoutBytes(box.directory);
-            CHECK_EQ(aBytes, encodeGroupCache(*layoutOf(50)).length, "what A's file takes");
+            CHECK_EQ(aBytes, layoutfile::encode(*layoutOf(50))->size(), "what A's file takes");
             store->writeBuilt(b, layoutOf(60), aBytes);
             store->waitForQueueForTesting();
             CHECK(!fileExists(box.path(b)), "the folder at the budget: not written");
@@ -1036,7 +1032,7 @@ int main() {
                   "so the builder's next look ends its pass, by the same rule");
 
             GroupCacheStore::Limits limits;
-            limits.syncDecodeCap = encodeGroupCache(*layoutOf(70)).length - 1;
+            limits.syncDecodeCap = layoutfile::encode(*layoutOf(70))->size() - 1;
             auto small = box.store(limits);
             small->writeBuilt(c, layoutOf(70), 1u << 30);
             small->waitForQueueForTesting();
@@ -1072,8 +1068,8 @@ int main() {
             writeText(box.path(b), std::string(100, 'b'));
             setModified(box.path(b), 2000);
             GroupCacheStore::Limits limits;
-            const size_t cBytes = encodeGroupCache(*layoutOf(50)).length;
-            const size_t dBytes = encodeGroupCache(*layoutOf(60)).length;
+            const size_t cBytes = layoutfile::encode(*layoutOf(50))->size();
+            const size_t dBytes = layoutfile::encode(*layoutOf(60))->size();
             limits.dirCap = 200 + dBytes;
             auto store = box.store(limits);
             store->writeBuilt(c, layoutOf(50), 1u << 30);
