@@ -13,24 +13,13 @@
 
 #import "../../../../shared/jl_decorator_api.h"
 
+#include "simplaylist/DecorationRequests.h"
 #include "../Core/ShutdownGate.h"
 #include "SDKGuard.h"
 
 #include <exception>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
-
-// Handle-cache safety valve: decorations for at most this many distinct
-// handles are kept; beyond it the cache resets (next draw re-warms the
-// visible screen). Prevents unbounded growth across huge playlists.
-static const NSUInteger kMaxHandleEntries = 20000;
-
-// decorate_group() receives at most this many member handles: members are
-// resolved on the main thread before dispatch, so huge groups (degenerate
-// grouping schemes) must not stall the draw path. Truncation is part of the
-// API contract (see jl_decorator_api.h); first_member is always included.
-static const t_size kMaxGroupMembersQueried = 64;
 
 @interface DecorationCoordinator ()
 - (void)providerInvalidatedHandles:(const metadb_handle_list &)affected;
@@ -39,7 +28,7 @@ static const t_size kMaxGroupMembersQueried = 64;
 namespace {
 
 // Provider -> host invalidation bridge. May be called on any thread.
-class InvalidateAdapter : public jl_decoration_invalidate_callback {
+class InvalidateAdapter final : public jl_decoration_invalidate_callback {
 public:
     __weak DecorationCoordinator *owner = nil;
 
@@ -54,22 +43,18 @@ public:
     }
 };
 
-// Converts one provider decoration to the view-layer value object.
-RowDecoration *rowDecorationFromApi(const jl_row_decoration &src) {
-    RowDecoration *dec = [[RowDecoration alloc] init];
-    dec.tintRGBA = src.bg_tint;
-    dec.iconId = src.icon;
-    dec.iconRGBA = src.icon_color;
-    dec.strikethrough = src.strikethrough;
-    if (!src.tooltip.is_empty()) {
-        dec.tooltip = [NSString stringWithUTF8String:src.tooltip.c_str()];
-    }
-    return dec;
+RowDecorationData dataOf(const jl_row_decoration &row) {
+    return {row.bg_tint, row.icon, row.icon_color, row.tooltip.c_str(), row.strikethrough};
 }
 
-bool apiDecorationIsEmpty(const jl_row_decoration &d) {
-    return d.bg_tint == 0 && d.icon == jl_icon_none && !d.strikethrough &&
-           d.tooltip.is_empty();
+RowDecoration *rowDecorationOf(const RowDecorationData &row) {
+    RowDecoration *decoration = [[RowDecoration alloc] init];
+    decoration.tintRGBA = row.tintRGBA;
+    decoration.iconId = row.iconId;
+    decoration.iconRGBA = row.iconRGBA;
+    decoration.strikethrough = row.strikethrough;
+    if (!row.tooltip.empty()) decoration.tooltip = [NSString stringWithUTF8String:row.tooltip.c_str()];
+    return decoration;
 }
 
 // What a batch's block has from the host, and it goes with the batch's place in the
@@ -94,15 +79,7 @@ struct DecorationCaptures {
     // Handles are cache keys by raw pointer; retain them so pointer identity
     // stays valid for the cache lifetime.
     std::unordered_map<uintptr_t, metadb_handle_ptr> _retainedHandles;
-    std::unordered_set<uintptr_t> _inflightHandles;
-    std::unordered_set<NSInteger> _inflightGroups;
-
-    // Bumped on every invalidation; in-flight batches capture the value at
-    // dispatch and drop their commit on mismatch. Without this, a batch racing
-    // an invalidation would commit pre-invalidation answers as resolved (never
-    // re-queried) and could key them by handles whose retention was dropped
-    // (pointer-reuse aliasing onto unrelated tracks). Main thread only.
-    uint64_t _generation;
+    DecorationRequests _requests;
 
     // Selection retained while a provider context menu is open.
     metadb_handle_list _menuHandles;
@@ -169,11 +146,11 @@ struct DecorationCaptures {
     if (_providers.empty() || indices.count == 0) return;
 
     // Safety valve before growing the cache further
-    if (_store.handleEntryCount > kMaxHandleEntries) {
+    if (_store.handleEntryCount > kMaxDecoratedHandles) {
         [_store invalidateAllHandles];
         [_store clearIndexBindings];
         _retainedHandles.clear();
-        _generation++;  // Drop in-flight commits against the wiped cache
+        _requests.answersChanged();
         // The owner tracks the prepared range; without this reset the rows on
         // screen would stay undecorated until the next scroll.
         if (_invalidationHandler) _invalidationHandler();
@@ -197,10 +174,9 @@ struct DecorationCaptures {
             [self->_store bindIndex:(NSInteger)idx toHandleKey:key];
         }
 
-        if (![self->_store hasEntryForHandleKey:key] && !self->_inflightHandles.count(key)) {
+        if (![self->_store hasEntryForHandleKey:key]) {
             auto retained = self->_retainedHandles.find(key);
-            if (retained == self->_retainedHandles.end()) return;
-            self->_inflightHandles.insert(key);
+            if (retained == self->_retainedHandles.end() || !self->_requests.ask(key)) return;
             batch.add_item(retained->second);
             batchKeys.push_back(key);
         }
@@ -211,7 +187,7 @@ struct DecorationCaptures {
     auto captures = std::make_shared<simplaylist::GateHeld<DecorationCaptures>>(
         simplaylist::hostShutdownGate(), _providers, std::move(batch));
     std::vector<uintptr_t> keys = std::move(batchKeys);
-    const uint64_t generation = _generation;
+    const uint64_t generation = _requests.generation();
     __weak DecorationCoordinator *weakSelf = self;
 
     dispatch_async(_queryQueue, ^{
@@ -222,8 +198,7 @@ struct DecorationCaptures {
         auto &items = captures->value().handles;
         const t_size count = items.get_count();
         NSMutableArray<RowDecoration *> *resolved = [NSMutableArray arrayWithCapacity:count];
-        std::vector<bool> taken(count, false);
-        std::vector<jl_row_decoration> merged(count);
+        FirstAnswers answers(count);
 
         for (auto &provider : providers) {
             if (simplaylist::hostIsShuttingDown()) return;
@@ -244,36 +219,21 @@ struct DecorationCaptures {
                     << " decorations for " << (unsigned)count << " items; batch skipped";
                 continue;
             }
-            for (t_size i = 0; i < count; i++) {
-                // First provider with a non-empty, non-pending answer wins
-                if (!taken[i] && !out[i].pending && !apiDecorationIsEmpty(out[i])) {
-                    merged[i] = out[i];
-                    taken[i] = true;
-                }
-            }
+            for (t_size i = 0; i < count; i++) answers.add(i, out[i].pending, dataOf(out[i]));
         }
 
-        for (t_size i = 0; i < count; i++) {
-            [resolved addObject:rowDecorationFromApi(merged[i])];
-        }
+        for (const RowDecorationData &row : answers.merged()) [resolved addObject:rowDecorationOf(row)];
 
         dispatch_async(dispatch_get_main_queue(), ^{
             // A hop queued before on_quit runs after it. The panels are on their way out.
             if (simplaylist::hostIsShuttingDown()) return;
             DecorationCoordinator *strongSelf = weakSelf;
             if (!strongSelf) return;
-            if (strongSelf->_generation != generation) {
-                // Invalidated while in flight: the answers are stale and the
-                // keys may no longer be retained. Drop the commit; releasing
-                // the in-flight markers plus the redraw makes the next draw
-                // re-query these rows.
-                for (uintptr_t key : keys) strongSelf->_inflightHandles.erase(key);
-                if (strongSelf->_invalidationHandler) strongSelf->_invalidationHandler();
-                return;
-            }
-            for (size_t i = 0; i < keys.size(); i++) {
-                [strongSelf->_store setDecoration:resolved[i] forHandleKey:keys[i]];
-                strongSelf->_inflightHandles.erase(keys[i]);
+            // A stale answer is dropped, as its keys may no longer be retained; the redraw asks for these rows again.
+            if (strongSelf->_requests.answered(keys, generation)) {
+                for (size_t i = 0; i < keys.size(); i++) {
+                    [strongSelf->_store setDecoration:resolved[i] forHandleKey:keys[i]];
+                }
             }
             if (strongSelf->_invalidationHandler) strongSelf->_invalidationHandler();
         });
@@ -286,7 +246,7 @@ struct DecorationCaptures {
           inPlaylist:(t_size)playlist {
     if (simplaylist::hostIsShuttingDown()) return;
     if (_providers.empty()) return;
-    if ([_store isGroupResolved:groupIndex] || _inflightGroups.count(groupIndex)) return;
+    if ([_store isGroupResolved:groupIndex] || _requests.isAskingGroup(groupIndex)) return;
 
     auto pm = playlist_manager::get();
     t_size playlistItemCount = pm->playlist_get_item_count(playlist);
@@ -294,7 +254,7 @@ struct DecorationCaptures {
     metadb_handle_list members;
     for (NSUInteger idx = indexRange.location; idx < NSMaxRange(indexRange); idx++) {
         if (idx >= playlistItemCount) break;
-        if (members.get_count() >= kMaxGroupMembersQueried) break;
+        if (members.get_count() >= kMaxGroupMembersAsked) break;
         metadb_handle_ptr handle;
         if (pm->playlist_get_item_handle(handle, playlist, (t_size)idx)) {
             members.add_item(handle);
@@ -302,12 +262,12 @@ struct DecorationCaptures {
     }
     if (members.get_count() == 0) return;
 
-    _inflightGroups.insert(groupIndex);
+    _requests.askGroup(groupIndex);
 
     auto captures = std::make_shared<simplaylist::GateHeld<DecorationCaptures>>(
         simplaylist::hostShutdownGate(), _providers, std::move(members));
     pfc::string8 headerText([header UTF8String] ?: "");
-    const uint64_t generation = _generation;
+    const uint64_t generation = _requests.generation();
     __weak DecorationCoordinator *weakSelf = self;
 
     dispatch_async(_queryQueue, ^{
@@ -349,10 +309,8 @@ struct DecorationCaptures {
             if (simplaylist::hostIsShuttingDown()) return;
             DecorationCoordinator *strongSelf = weakSelf;
             if (!strongSelf) return;
-            strongSelf->_inflightGroups.erase(groupIndex);
-            if (strongSelf->_generation != generation) {
-                // Grouping/content changed in flight: groupIndex may identify
-                // a different group now. Drop; the next draw re-queries.
+            if (!strongSelf->_requests.groupAnswered(groupIndex, generation)) {
+                // groupIndex may be a different group now. The next draw asks again.
                 if (strongSelf->_invalidationHandler) strongSelf->_invalidationHandler();
                 return;
             }
@@ -368,17 +326,12 @@ struct DecorationCaptures {
     [_store clearIndexBindings];
     [_store invalidateAllHandles];
     _retainedHandles.clear();
-    _inflightGroups.clear();
-    // In-flight batches see the bump, drop their commits and clear their own
-    // in-flight markers -- nothing stale (or keyed by unretained handles)
-    // enters the store.
-    _generation++;
+    _requests.groupsChanged();
 }
 
 - (void)noteGroupsChanged {
     [_store clearGroupDecorations];
-    _inflightGroups.clear();
-    _generation++;
+    _requests.groupsChanged();
 }
 
 - (void)handleMetadbChanged:(metadb_handle_list_cref)changed {
@@ -390,7 +343,7 @@ struct DecorationCaptures {
     }
     [_store invalidateHandleKeys:keys.data() count:keys.size()];
     [_store clearGroupDecorations];
-    _generation++;
+    _requests.answersChanged();
     if (_invalidationHandler) _invalidationHandler();
 }
 
@@ -406,7 +359,7 @@ struct DecorationCaptures {
         [_store invalidateHandleKeys:keys.data() count:keys.size()];
     }
     [_store clearGroupDecorations];
-    _generation++;
+    _requests.answersChanged();
     if (_invalidationHandler) _invalidationHandler();
 }
 
