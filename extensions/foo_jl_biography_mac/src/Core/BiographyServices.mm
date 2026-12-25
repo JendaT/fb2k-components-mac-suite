@@ -6,6 +6,7 @@
 #import "BiographyServices.h"
 #import "Bridge.h"
 #import "GalleryArchive.h"
+#import "../API/BiographySources.h"
 #include "Services.h"
 
 JL_COMPONENT_BEGIN(biography)
@@ -16,7 +17,7 @@ struct SystemLog final : Log {
 }
 
 const Services& services() {
-    // Never destroyed, like the two below: an answer may still come while the program ends.
+    // Never destroyed, like the others below: an answer may still come while the program ends.
     static const auto& shared = *new Services{.clock = makeClock(), .executor = makeExecutor(), .files = makeFiles(), .log = std::make_shared<SystemLog>()};
     return shared;
 }
@@ -33,6 +34,12 @@ std::shared_ptr<BiographyStore> makeBiographyStore() {
     const Services& s = services();
     if (const auto made = s.files->makeFolder(folder, true); !made) s.log->line("[Biography] Failed to create cache directory: " + made.error().message);
     return std::make_shared<BiographyStore>(path::join(folder, "biography.db"), *s.executor, s.clock, s.log);
+}
+
+std::shared_ptr<BiographyLookup> biographyLookup() {
+    const Services& s = services();
+    static const auto& shared = *new std::shared_ptr<BiographyLookup>(std::make_shared<BiographyLookup>(artistSources(), makeBiographyStore(), s.executor, s.log));
+    return shared;
 }
 
 std::shared_ptr<GalleryCache> galleryCache() {

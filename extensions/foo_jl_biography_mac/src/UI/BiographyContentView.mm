@@ -6,7 +6,6 @@
 //
 
 #import "BiographyContentView.h"
-#import "../Core/BiographyData.h"
 #import "../Core/ArtistImage.h"
 #import "ArtistGalleryView.h"
 #import "Bridge.h"
@@ -166,9 +165,7 @@
 
 #pragma mark - Content
 
-- (void)updateWithBiographyData:(BiographyData *)data {
-    const jl::biography::Biography &biography = data.core;
-
+- (void)updateWithBiography:(const jl::biography::Biography &)biography {
     NSMutableAttributedString *content = [[NSMutableAttributedString alloc] init];
     for (const auto &run : jl::biography::articleText(biography)) {
         NSDictionary *attributes = run.font ? @{

@@ -14,8 +14,6 @@
 #import <sqlite3.h>
 #import "../src/API/BiographySources.h"
 #import "../src/API/SecretConfig.h"
-#import "../src/Core/BiographyData.h"
-#import "../src/Core/BiographyFetcher.h"
 #import "../src/Core/BiographyServices.h"
 #import "Bridge.h"
 #import "LocalNetwork.h"
@@ -52,10 +50,10 @@ static NSString *text(const std::optional<std::string> &value) { return value ? 
 
 static NSMutableArray<NSDictionary *> *g_replies;    // what the server says, in order
 static NSMutableArray<NSDictionary *> *g_requests;   // what was asked
-static NSString *g_cancelAt;                         // the fetcher's request is cancelled when an address with this is asked
+static NSString *g_cancelAt;                         // the lookup is cancelled when an address with this is asked
 
 static NSDictionary *replyTo(NSURLRequest *request) {
-    if (g_cancelAt && [request.URL.absoluteString containsString:g_cancelAt]) [[BiographyFetcher shared] cancelCurrentRequest];
+    if (g_cancelAt && [request.URL.absoluteString containsString:g_cancelAt]) jl::biography::biographyLookup()->cancel();
     @synchronized (LocalProtocol.class) {
         [g_requests addObject:@{@"url": request.URL.absoluteString, @"method": request.HTTPMethod,
                                 @"accept": [request valueForHTTPHeaderField:@"Accept"] ?: @""}];
@@ -316,24 +314,24 @@ static void testDatabase(BOOL record) {
     for (NSString *folder in @[first, g_supportFolder]) [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
 }
 
-#pragma mark - Fetcher
+#pragma mark - Lookup
 
 /// The biography, and the number of requests it took.
-static BiographyData *fetched(NSString *artist, NSArray<NSDictionary *> *replies, NSUInteger *requests) {
+static std::optional<jl::biography::Biography> fetched(NSString *artist, NSArray<NSDictionary *> *replies, NSUInteger *requests) {
     @synchronized (LocalProtocol.class) {
         g_replies = [replies mutableCopy];
         g_requests = [NSMutableArray array];
     }
     __block BOOL done = NO;
-    __block BiographyData *result = nil;
-    [[BiographyFetcher shared] fetchBiographyForArtist:artist force:NO completion:^(BiographyData *data, NSError *) {
-        result = data;
+    __block std::optional<jl::biography::Biography> result;
+    jl::biography::biographyLookup()->start(jl::str(artist), false, ^(jl::Result<jl::biography::Biography> found) {
+        if (found) result = found.value();
         done = YES;
-    }];
+    });
     NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:60];
     while (!done && limit.timeIntervalSinceNow > 0) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
     if (!done) {
-        printf("FAIL no answer from the fetcher\n");
+        printf("FAIL no answer from the lookup\n");
         exit(1);
     }
     @synchronized (LocalProtocol.class) { *requests = g_requests.count; }
@@ -342,7 +340,7 @@ static BiographyData *fetched(NSString *artist, NSArray<NSDictionary *> *replies
 
 /// A known defect: what was found before the cancelling is stored as if it were all, so the rest isn't asked for until the row is stale.
 static void testCancelledLookupIsStored() {
-    g_supportFolder = newFolder();                                 // the shared fetcher opens its database here
+    g_supportFolder = newFolder();                                 // the shared lookup opens its database here
     NSString *known = @"0a1b2c3d-1111-2222-3333-444455556666";
     NSDictionary *without = @{@"body": @R"({"artist": {"name": "Quiet Harbour"}})"};
     NSDictionary *with = @{@"body": [NSString stringWithFormat:@R"({"artist": {"name": "Quiet Harbour", "mbid": "%@"}})", known]};
@@ -354,12 +352,12 @@ static void testCancelledLookupIsStored() {
     for (const auto &c : cases) {
         NSUInteger requests = 0;
         g_cancelAt = c.cancelAt;
-        BiographyData *first = fetched(c.artist, c.replies, &requests);
+        const auto first = fetched(c.artist, c.replies, &requests);
         g_cancelAt = nil;
-        check(first != nil && requests == c.replies.count + 1, [c.artist stringByAppendingString:@": what there is comes without an error"]);
-        BiographyData *again = fetched(c.artist, @[], &requests);
-        check(again != nil && !again.isStale && requests == 0, [c.artist stringByAppendingString:@": the next time nothing is asked"]);
-        check(!again.hasBiography && (again.musicBrainzId == c.mbid || [again.musicBrainzId isEqual:c.mbid]),
+        check(first && requests == c.replies.count + 1, [c.artist stringByAppendingString:@": what there is comes without an error"]);
+        const auto again = fetched(c.artist, @[], &requests);
+        check(again && !again->stale && requests == 0, [c.artist stringByAppendingString:@": the next time nothing is asked"]);
+        check(again && !again->hasBiography() && again->mbid == jl::optStr(c.mbid),
               [c.artist stringByAppendingString:@": and the rest is missing"]);
     }
     [NSFileManager.defaultManager removeItemAtPath:g_supportFolder error:nil];

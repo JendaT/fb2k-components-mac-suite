@@ -14,7 +14,6 @@
 #import <objc/runtime.h>
 #import "../src/Core/ArtistImage.h"
 #import "../src/Core/ArtistImageCache.h"
-#import "../src/Core/BiographyData.h"
 #import "../src/UI/ArtistGalleryView.h"
 #import "../src/UI/BiographyContentView.h"
 #import "../src/UI/BiographyEmptyView.h"
@@ -23,6 +22,7 @@
 #import "../src/UI/LightboxWindowController.h"
 #import "Bridge.h"
 
+#include "biography/BiographyText.h"
 #include <string>
 #include <vector>
 
@@ -225,7 +225,7 @@ static void observeStatusViews() {
         }
         for (NSString *artist in @[@"", @"Quiet Harbour"]) {
             BiographyLoadingView *loading = [[BiographyLoadingView alloc] initWithFrame:frame];
-            [loading setArtistName:artist];
+            [loading setMessage:jl::ns(jl::biography::loadingMessage(jl::str(artist)))];
             [loading layout];
             const NSRect label = frameOf(loading, @"messageLabel");
             note(@"loading", numbers(area, label.size), numbers(frameOf(loading, @"spinner"), label));
@@ -264,9 +264,9 @@ static void testTexts() {
     [empty setMessage:nil];
     check([shown(empty, @"messageLabel") isEqual:@"No track playing"], @"empty view without a message");
     check([shown(loading, @"messageLabel") isEqual:@"Loading biography..."], @"loading view at first");
-    [loading setArtistName:@"Ørjan 🦊"];
+    [loading setMessage:jl::ns(jl::biography::loadingMessage("Ørjan 🦊"))];
     check([shown(loading, @"messageLabel") isEqual:@"Loading biography for Ørjan 🦊..."], @"loading view with a name");
-    [loading setArtistName:nil];
+    [loading setMessage:jl::ns(jl::biography::loadingMessage({}))];
     check([shown(loading, @"messageLabel") isEqual:@"Loading biography..."], @"loading view without a name");
     check([shown(error, @"titleLabel") isEqual:@"No biography available"], @"error view at first");
     [error setErrorMessage:@"Artist not found"];
@@ -286,7 +286,7 @@ static void observeContent() {
             data.tags.emplace();
             for (int i = 0; parts & 2 && i < 12; i++) data.tags->push_back("tag " + std::to_string(i));
             BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:{NSZeroPoint, area}];
-            [view updateWithBiographyData:[[BiographyData alloc] initWithCore:data]];
+            [view updateWithBiography:data];
             [view updateGalleryImages:parts & 4 ? imagesNamed(@"a", 2) : @[]];
             [view layout];
 
@@ -322,7 +322,7 @@ static void observeArticle() {
         jl::biography::Biography data{.artistName = jl::str(c.name), .biography = jl::optStr(c.biography), .summary = jl::optStr(c.summary)};
         data.source = c.source;
         BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
-        [view updateWithBiographyData:[[BiographyData alloc] initWithCore:data]];
+        [view updateWithBiography:data];
         NSTextStorage *text = [[view valueForKey:@"textView"] textStorage];
         check([text.string isEqual:[NSString stringWithFormat:@"%@\n\n%@", c.name, c.shown]], @"the article's text");
         const NSUInteger gap = c.name.length, body = gap + 2;

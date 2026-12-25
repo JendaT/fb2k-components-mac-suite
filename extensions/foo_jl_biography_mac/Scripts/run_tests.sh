@@ -40,20 +40,19 @@ compile() {
 CORE_FIXTURES="$CORE_DIR/tests/fixtures"
 CORE_MAC=("$CORE_ROOT"/shared/mac/{MacHttp,MacExecutor}.mm "$CORE_ROOT"/shared/mac/{MacClock,MacFiles}.cpp)
 GALLERY=(Core/ArtistGalleryData.mm Core/ArtistImage.mm Core/GalleryArchive.mm)
-LOOKUP=(API/BiographySources.mm Core/BiographyData.mm Core/BiographyFetcher.mm Core/BiographyServices.mm
-    "${GALLERY[@]}" "${CORE_MAC[@]}")
+LOOKUP=(API/BiographySources.mm Core/BiographyServices.mm "${GALLERY[@]}" "${CORE_MAC[@]}")
 
 compile ArtistGalleryData "$PROJECT_DIR/Tests/fixtures" "${GALLERY[@]}"
 compile RecordedBehaviour "$CORE_FIXTURES" "${LOOKUP[@]}"
-compile Lookup "$CORE_FIXTURES" Core/ArtistGalleryCoordinator.mm Core/ArtistImageCache.mm "${LOOKUP[@]}"
+compile Lookup "$CORE_FIXTURES" Core/ArtistImageCache.mm "${LOOKUP[@]}"
 # Without ArtistImageCache: the test has one that downloads nothing.
 VIEWS=(UI/ArtistGalleryView.mm UI/BiographyContentView.mm UI/BiographyEmptyView.mm UI/BiographyErrorView.mm
     UI/BiographyLoadingView.mm)
-compile ViewLayout "$CORE_FIXTURES" "${VIEWS[@]}" UI/LightboxWindowController.mm Core/ArtistImage.mm Core/BiographyData.mm
+compile ViewLayout "$CORE_FIXTURES" "${VIEWS[@]}" UI/LightboxWindowController.mm Core/ArtistImage.mm
 # The whole panel, with a foobar2000 of its own: Tests/FakeSdk.
 FLAGS=(-I "$PROJECT_DIR/Tests/FakeSdk")
-compile Panel "$CORE_FIXTURES" Integration/Main.mm UI/BiographyController.mm "${VIEWS[@]}" Core/ArtistGalleryCoordinator.mm \
-    Core/BiographyCallbackManager.mm Core/BiographyRequest.mm "${LOOKUP[@]}"
+compile Panel "$CORE_FIXTURES" Integration/Main.mm UI/BiographyController.mm "${VIEWS[@]}" \
+    Core/BiographyCallbackManager.mm "${LOOKUP[@]}"
 
 echo "==> Running unit tests..."
 for test in "${TESTS[@]}"; do

@@ -62,8 +62,8 @@
     self.messageLabel.frame = jl::cg(layout.text);
 }
 
-- (void)setArtistName:(NSString *)name {
-    self.messageLabel.stringValue = jl::ns(jl::biography::loadingMessage(jl::str(name)));
+- (void)setMessage:(NSString *)message {
+    self.messageLabel.stringValue = message;
     [self setNeedsLayout:YES];
 }
 

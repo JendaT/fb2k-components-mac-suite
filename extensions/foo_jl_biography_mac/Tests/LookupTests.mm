@@ -7,15 +7,15 @@
 //
 
 #import <Cocoa/Cocoa.h>
-#import "../src/Core/ArtistGalleryCoordinator.h"
-#import "../src/Core/ArtistGalleryData.h"
-#import "../src/Core/ArtistImage.h"
 #import "../src/Core/ArtistImageCache.h"
-#import "../src/Core/BiographyData.h"
-#import "../src/Core/BiographyFetcher.h"
+#import "../src/API/BiographySources.h"
+#import "../src/Core/BiographyServices.h"
 #import "Bridge.h"
 #import "FakeServer.h"
 #include "biography/CacheKeys.h"
+#include "biography/GalleryLookup.h"
+
+using jl::ErrorKind, jl::biography::GalleryLookup;
 
 static NSString *kept(NSString *folder, const std::string &name) {
     return [NSString stringWithFormat:@"%@/Caches/foo_jl_biography/%@/%@", g_folder, folder, jl::ns(name)];
@@ -25,21 +25,23 @@ static BOOL exists(NSString *path) { return [NSFileManager.defaultManager fileEx
 
 #pragma mark - Biographies
 
-/// "artist | id | text | source | flags", or the error's number and message, for each answer in the order they came.
+/// "artist | id | text | source | flags", or the error's kind and message, for each answer in the order they came.
 static NSMutableArray<NSString *> *g_answers;
 
 static void lookUp(NSString *artist, BOOL force) {
-    [[BiographyFetcher shared] fetchBiographyForArtist:artist force:force completion:^(BiographyData *data, NSError *error) {
+    jl::biography::biographyLookup()->start(jl::str(artist), force, [](const jl::Result<jl::biography::Biography> &answer) {
         check(NSThread.isMainThread, @"answers come on the main thread");
-        if (error) {
-            check([error.domain isEqual:BiographyFetcherErrorDomain], @"the fetcher's errors");
-            [g_answers addObject:[NSString stringWithFormat:@"%ld: %@", (long)error.code, error.localizedDescription]];
+        if (!answer) {
+            const ErrorKind kind = answer.error().kind;
+            check(kind == ErrorKind::Cancelled || kind == ErrorKind::NotFound || kind == ErrorKind::Unreachable, @"the errors a panel knows");
+            [g_answers addObject:[NSString stringWithFormat:@"%d: %@", kind == ErrorKind::Cancelled ? 1 : kind == ErrorKind::NotFound ? 2 : 3,
+                                  jl::ns(answer.error().message)]];
             return;
         }
-        const auto &b = data.core;
-        [g_answers addObject:[NSString stringWithFormat:@"%@ | %@ | %@ | %d%@%@", data.artistName, data.musicBrainzId ?: @"-",
+        const auto &b = answer.value();
+        [g_answers addObject:[NSString stringWithFormat:@"%@ | %@ | %@ | %d%@%@", jl::ns(b.artistName), b.mbid ? jl::ns(*b.mbid) : @"-",
                               b.biography ? jl::ns(*b.biography) : @"-", (int)b.source, b.fromCache ? @" kept" : @"", b.stale ? @" stale" : @""]];
-    }];
+    });
 }
 
 static NSString *found(NSString *artist, BOOL force) {
@@ -113,8 +115,8 @@ static void testNextLookupCancels() {
     waitUntil(^BOOL { return g_answers.count == 1 && asked().length > 0; }, @"the one without a name");
     pause_(0.2);
     same(g_answers, @[@"2: Artist name is required"], @"the one before goes on");
-    [[BiographyFetcher shared] cancelCurrentRequest];
-    [[BiographyFetcher shared] cancelCurrentRequest];
+    jl::biography::biographyLookup()->cancel();
+    jl::biography::biographyLookup()->cancel();
     waitUntil(^BOOL { return g_answers.count == 2; }, @"the cancelled one");
     same(g_answers[1], @"1: Request cancelled", @"cancelled by hand");
 }
@@ -216,64 +218,64 @@ static void testPictures() {
 
 #pragma mark - Galleries
 
-@interface Listener : NSObject <ArtistGalleryCoordinatorDelegate>
-@property (nonatomic, readonly) NSMutableArray<NSString *> *events;
-@end
+/// A panel's lookup and what it is told.
+struct Gallery final : jl::biography::GalleryListener {
+    NSMutableArray<NSString *> *events = [NSMutableArray array];
+    std::unique_ptr<GalleryLookup> lookup;
 
-@implementation Listener
-- (instancetype)init {
-    self = [super init];
-    _events = [NSMutableArray array];
-    return self;
-}
-- (void)coordinatorDidStartLoading:(ArtistGalleryCoordinator *)coordinator { [self.events addObject:@"started"]; }
-- (void)coordinatorDidFinishLoading:(ArtistGalleryCoordinator *)coordinator { [self.events addObject:@"finished"]; }
-- (void)coordinator:(ArtistGalleryCoordinator *)coordinator didUpdateImages:(NSArray<ArtistImage *> *)images {
-    check(NSThread.isMainThread, @"galleries come on the main thread");
-    check([images isEqual:coordinator.galleryData.images], @"what comes is what the panel can ask for later");
-    [self.events addObject:[@"images " stringByAppendingString:[[images valueForKeyPath:@"url.lastPathComponent"] componentsJoinedByString:@","]]];
-}
-- (void)coordinator:(ArtistGalleryCoordinator *)coordinator didFailWithError:(NSError *)error {
-    check(coordinator.galleryData.isEmpty, @"after a failure there are no images");
-    [self.events addObject:[NSString stringWithFormat:@"failed %@: %@", error.domain, error.localizedDescription]];
-}
-@end
+    Gallery() {
+        const jl::Services &s = jl::biography::services();
+        lookup = std::make_unique<GalleryLookup>(*this, jl::biography::artistSources(), jl::biography::galleryCache(), s.executor, s.clock, s.log);
+    }
+    void start(NSString *artist, NSString *mbid, NSURL *fallback) { lookup->start(jl::str(artist), jl::optStr(mbid), jl::optStr(fallback.absoluteString)); }
+    std::size_t images() const { return lookup->gallery() ? lookup->gallery()->images.size() : 0; }
 
-static NSArray<NSString *> *eventsOf(ArtistGalleryCoordinator *coordinator, NSString *artist, NSString *mbid, NSURL *fallback) {
-    Listener *listener = (Listener *)coordinator.delegate;
-    [listener.events removeAllObjects];
-    [coordinator fetchImagesForArtist:artist mbid:mbid fallbackImageURL:fallback];
-    check(listener.events.count == 0, @"never told inside the call");
-    waitUntil(^BOOL { return [listener.events.lastObject hasPrefix:@"images"] || [listener.events.lastObject hasPrefix:@"failed"]; }, artist);
-    check(!coordinator.isLoading, @"and then it is over");
-    return [listener.events copy];
+    void galleryStarted() override { [events addObject:@"started"]; }
+    void galleryFinished() override { [events addObject:@"finished"]; }
+    void galleryChanged(const std::vector<jl::biography::ArtistImage> &images) override {
+        check(NSThread.isMainThread, @"galleries come on the main thread");
+        check(images == lookup->gallery()->images, @"what comes is what the panel can ask for later");
+        NSMutableArray<NSString *> *names = [NSMutableArray array];
+        for (const auto &image : images) [names addObject:[NSURL URLWithString:jl::ns(image.url)].lastPathComponent];
+        [events addObject:[@"images " stringByAppendingString:[names componentsJoinedByString:@","]]];
+    }
+    void galleryFailed(const jl::Error &why) override {
+        check(images() == 0, @"after a failure there are no images");
+        [events addObject:[@"failed: " stringByAppendingString:jl::ns(why.message)]];
+    }
+};
+
+static NSArray<NSString *> *eventsOf(Gallery &gallery, NSString *artist, NSString *mbid, NSURL *fallback) {
+    NSMutableArray<NSString *> *events = gallery.events;
+    [events removeAllObjects];
+    gallery.start(artist, mbid, fallback);
+    check(events.count == 0, @"never told inside the call");
+    waitUntil(^BOOL { return [events.lastObject hasPrefix:@"images"] || [events.lastObject hasPrefix:@"failed"]; }, artist);
+    check(!gallery.lookup->loading(), @"and then it is over");
+    return [events copy];
 }
 
 static NSString *galleryFile(const std::string &artist) { return kept(@"gallery", jl::biography::galleryFileName(artist)); }
 
 static void testGalleries() {
-    Listener *listener = [[Listener alloc] init];
-    ArtistGalleryCoordinator *coordinator = [[ArtistGalleryCoordinator alloc] init];
-    coordinator.delegate = listener;
+    Gallery gallery;
     NSURL *fallback = picture(@"lastfm.jpg");
 
-    [coordinator fetchImagesForArtist:@"" mbid:nil fallbackImageURL:fallback];
-    check(!coordinator.isLoading && coordinator.currentArtistName == nil, @"without a name nothing happens");
+    gallery.start(@"", nil, fallback);
+    check(!gallery.lookup->loading() && gallery.lookup->artist().empty(), @"without a name nothing happens");
 
     serve(@{@"fanarttv": fanart(@"f.jpg"), @"audiodb": audioDb(@"Quiet Harbour", @"a.jpg"), @"deezer": deezer(@"Quiet Harbour", @"d.jpg")});
-    NSArray *events = eventsOf(coordinator, @"Quiet Harbour", kId, fallback);
+    NSArray *events = eventsOf(gallery, @"Quiet Harbour", kId, fallback);
     check([events.lastObject hasPrefix:@"images f.jpg,"] && [events.lastObject length] == @"images f.jpg,a.jpg,d.jpg".length, @"all three sources, Fanart.tv first");
     same([events subarrayWithRange:NSMakeRange(0, 2)], (@[@"started", @"finished"]), @"the order of what is told");
-    check(events.count == 3 && [coordinator.currentArtistName isEqual:@"Quiet Harbour"], @"nothing else");
+    check(events.count == 3 && gallery.lookup->artist() == "Quiet Harbour", @"nothing else");
     same(asked(), @"audiodb deezer fanarttv", @"each is asked once");
     waitUntil(^BOOL { return exists(galleryFile("quiet harbour")); }, @"the gallery's file");
     pause_(0.1);
 
     serve(@{});
-    same(eventsOf(coordinator, @" quiet HARBOUR", nil, nil), @[events.lastObject], @"a kept gallery comes without start and end");
-    ArtistGalleryCoordinator *other = [[ArtistGalleryCoordinator alloc] init];
-    Listener *otherListener = [[Listener alloc] init];
-    other.delegate = otherListener;
+    same(eventsOf(gallery, @" quiet HARBOUR", nil, nil), @[events.lastObject], @"a kept gallery comes without start and end");
+    Gallery other;
     same(eventsOf(other, @"Quiet Harbour", kId, nil), @[events.lastObject], @"for another panel too");
     same(asked(), @"", @"and nobody is asked");
 
@@ -281,71 +283,67 @@ static void testGalleries() {
     serve(@{@"deezer": deezer(@"Quiet Harbour", @"new.jpg")});
     [NSFileManager.defaultManager setAttributes:@{NSFileModificationDate: [NSDate dateWithTimeIntervalSinceNow:-24 * 3600 + 60]}
                                    ofItemAtPath:galleryFile("quiet harbour") error:nil];
-    same(eventsOf(coordinator, @"Quiet Harbour", nil, nil), @[events.lastObject], @"just under a day old");
+    same(eventsOf(gallery, @"Quiet Harbour", nil, nil), @[events.lastObject], @"just under a day old");
     [NSFileManager.defaultManager setAttributes:@{NSFileModificationDate: [NSDate dateWithTimeIntervalSinceNow:-24 * 3600 - 1]}
                                    ofItemAtPath:galleryFile("quiet harbour") error:nil];
-    same(eventsOf(coordinator, @"Quiet Harbour", nil, nil), (@[@"started", @"finished", @"images new.jpg"]), @"over a day old");
+    same(eventsOf(gallery, @"Quiet Harbour", nil, nil), (@[@"started", @"finished", @"images new.jpg"]), @"over a day old");
     same(asked(), @"audiodb deezer", @"without an id Fanart.tv isn't asked");
     pause_(0.3);
     [@"damaged" writeToFile:galleryFile("quiet harbour") atomically:YES encoding:NSUTF8StringEncoding error:nil];
-    same(eventsOf(coordinator, @"Quiet Harbour", nil, nil), (@[@"started", @"finished", @"images new.jpg"]), @"a damaged file");
+    same(eventsOf(gallery, @"Quiet Harbour", nil, nil), (@[@"started", @"finished", @"images new.jpg"]), @"a damaged file");
 
     // Nobody has anything.
     serve(@{@"deezer": @{@"body": @R"({"data": []})"}});
-    same(eventsOf(coordinator, @"Nobody", nil, nil), (@[@"started", @"finished", @"images "]), @"none found is no failure");
+    same(eventsOf(gallery, @"Nobody", nil, nil), (@[@"started", @"finished", @"images "]), @"none found is no failure");
     serve(@{@"deezer": @{@"failure": @(-1004)}, @"audiodb": @{@"failure": @(-1004)}});
-    same(eventsOf(coordinator, @"Nobody", nil, nil), (@[@"started", @"finished", @"failed com.foobar2000.biography.gallery: no luck"]), @"no connection");
+    same(eventsOf(gallery, @"Nobody", nil, nil), (@[@"started", @"finished", @"failed: no luck"]), @"no connection");
     pause_(0.2);
     check(!exists(galleryFile("nobody")), @"an empty gallery isn't kept");
-    same(eventsOf(coordinator, @"Nobody", nil, fallback), (@[@"started", @"finished", @"images lastfm.jpg"]), @"Last.fm's picture steps in");
+    same(eventsOf(gallery, @"Nobody", nil, fallback), (@[@"started", @"finished", @"images lastfm.jpg"]), @"Last.fm's picture steps in");
     waitUntil(^BOOL { return exists(galleryFile("nobody")); }, @"the file with Last.fm's picture");
 }
 
 static void testGalleryChanges() {
-    Listener *listener = [[Listener alloc] init];
-    ArtistGalleryCoordinator *coordinator = [[ArtistGalleryCoordinator alloc] init];
-    coordinator.delegate = listener;
+    Gallery gallery;
+    NSMutableArray<NSString *> *events = gallery.events;
 
     // The same artist again while loading, then another one.
     serve(@{@"audiodb": @{@"hold": @YES}, @"deezer": deezer(@"Slow River", @"slow.jpg")});
-    [coordinator fetchImagesForArtist:@"Slow River" mbid:nil fallbackImageURL:nil];
-    check(coordinator.isLoading, @"it loads at once");
-    [coordinator fetchImagesForArtist:@"Slow River" mbid:kId fallbackImageURL:nil];
+    gallery.start(@"Slow River", nil, nil);
+    check(gallery.lookup->loading(), @"it loads at once");
+    gallery.start(@"Slow River", kId, nil);
     waitUntil(^BOOL { return [asked() isEqual:@"audiodb deezer"]; }, @"the first artist's requests");
     pause_(0.2);
-    same(listener.events, @[@"started"], @"the second call changes nothing");
+    same(events, @[@"started"], @"the second call changes nothing");
     same(asked(), @"audiodb deezer", @"not even with an id for Fanart.tv");
 
     serve(@{@"audiodb": kFailed, @"deezer": deezer(@"Other One", @"other.jpg")});
-    [coordinator fetchImagesForArtist:@"Other One" mbid:nil fallbackImageURL:nil];
-    waitUntil(^BOOL { return [listener.events.lastObject hasPrefix:@"images"]; }, @"the other artist");
+    gallery.start(@"Other One", nil, nil);
+    waitUntil(^BOOL { return [events.lastObject hasPrefix:@"images"]; }, @"the other artist");
     pause_(0.3);
-    same(listener.events, (@[@"started", @"finished", @"started", @"finished", @"images other.jpg"]), @"the first artist's images don't come");
+    same(events, (@[@"started", @"finished", @"started", @"finished", @"images other.jpg"]), @"the first artist's images don't come");
     check(!exists(galleryFile("slow river")), @"nor are they kept");
 
     // Cancelled: over, and what was there stays.
-    [listener.events removeAllObjects];
+    [events removeAllObjects];
     serve(@{@"audiodb": @{@"hold": @YES}, @"deezer": @{@"hold": @YES}});
-    [coordinator fetchImagesForArtist:@"Slow River" mbid:nil fallbackImageURL:nil];
-    [coordinator cancelCurrentFetch];
-    [coordinator cancelCurrentFetch];
-    check(!coordinator.isLoading, @"cancelled at once");
+    gallery.start(@"Slow River", nil, nil);
+    gallery.lookup->cancel();
+    gallery.lookup->cancel();
+    check(!gallery.lookup->loading(), @"cancelled at once");
     pause_(0.5);
-    same(listener.events, (@[@"started", @"finished"]), @"the end is told once");
-    check(coordinator.galleryData.imageCount == 1 && [coordinator.currentArtistName isEqual:@"Slow River"], @"the last gallery stays");
+    same(events, (@[@"started", @"finished"]), @"the end is told once");
+    check(gallery.images() == 1 && gallery.lookup->artist() == "Slow River", @"the last gallery stays");
 
     // A panel that is closed while loading.
-    [listener.events removeAllObjects];
-    @autoreleasepool {
-        ArtistGalleryCoordinator *closed = [[ArtistGalleryCoordinator alloc] init];
-        closed.delegate = listener;
-        [closed fetchImagesForArtist:@"Slow River" mbid:nil fallbackImageURL:nil];
-        waitUntil(^BOOL { return listener.events.count == 1; }, @"the start");
-        closed = nil;
-    }
+    auto closed = std::make_unique<Gallery>();
+    NSMutableArray<NSString *> *last = closed->events;
+    closed->start(@"Slow River", nil, nil);
+    waitUntil(^BOOL { return last.count == 1; }, @"the start");
+    closed.reset();
     answerHeld();
     pause_(0.3);
-    same(listener.events, @[@"started"], @"nothing comes after it");
+    same(last, @[@"started"], @"nothing comes after it");
 }
 
 int main() {
