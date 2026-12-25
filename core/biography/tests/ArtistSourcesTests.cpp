@@ -237,6 +237,40 @@ TEST(the_right_one_of_four_at_deezer) {
     CHECK(found.size() == 3 && found[2].images.empty());
 }
 
+// Deezer and MediaWiki send their errors with status 200.
+TEST(errors_in_a_reply) {
+    using Ask = std::function<void(World&, std::function<void(std::string)>)>;
+    const auto end = [](const std::function<void(std::string)>& done) {
+        return [done](const auto& r) { done(r ? "found" : std::to_string(r.error().code)); };
+    };
+    const Ask byId = [&](World& w, auto done) { w.sources.deezer({"5"}, "Biosphere", {}, end(done)); };
+    const Ask byName = [&](World& w, auto done) { w.sources.deezer({}, "Biosphere", {}, end(done)); };
+    const Ask wikidata = [&](World& w, auto done) { w.sources.wikidata("Q1", {}, end(done)); };
+    const Ask wikipedia = [&](World& w, auto done) { w.sources.wikipediaIntro("en", "A", "Q1", {}, end(done)); };
+    const Ask category = [&](World& w, auto done) { w.sources.commonsImages({.id = "Q1", .category = "A"}, {}, end(done)); };
+    const Ask image = [&](World& w, auto done) { w.sources.commonsImages({.id = "Q1", .image = "A.jpg"}, {}, end(done)); };
+    const auto ends = [](const Ask& ask, const std::string& code) {
+        World w;
+        w.http->setAnswer([&](const HttpRequest&) { return FakeHttp::text(200, R"({"error": {"code": )" + code + R"(, "message": "m"}})"); });
+        std::string out;
+        ask(w, [&](const std::string& s) { out += s; });
+        for (int i = 0; i < 300; ++i) { w.settle(); w.executor.advance(Millis(100)); }
+        return out + " " + std::to_string(w.http->requests().size());
+    };
+    const auto after = [](Problem p, int requests) { return std::to_string(static_cast<int>(p)) + " " + std::to_string(requests); };
+    for (const Ask& ask : {byId, byName}) {
+        CHECK_EQ(ends(ask, "800"), "found 1");                     // nobody
+        for (const char* code : {"4", "700"}) CHECK_EQ(ends(ask, code), after(Problem::Busy, 3));
+        CHECK_EQ(ends(ask, "500"), after(Problem::Other, 1));
+    }
+    for (const Ask& ask : {wikidata, wikipedia, category, image}) {
+        for (const char* code : {"\"ratelimited\"", "\"readonly\"", "\"maxlag\""}) CHECK_EQ(ends(ask, code), after(Problem::Busy, 3));
+        CHECK_EQ(ends(ask, "\"internal_api_error_DBQueryError\""), after(Problem::Other, 1));
+    }
+    CHECK_EQ(ends(wikidata, "\"no-such-entity\""), after(Problem::NotFound, 1));
+    CHECK_EQ(ends(category, "\"invalidcategory\""), "found 1");    // no pictures
+}
+
 TEST(audiodb_by_the_id) {
     World w;
     std::string mbid = "0A1B2C3D-1111-2222-3333-444455556666";

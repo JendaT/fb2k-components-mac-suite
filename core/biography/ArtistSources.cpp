@@ -12,6 +12,18 @@ constexpr Millis kShortTimeout{10000};
 constexpr std::string_view kCancelled = "Request cancelled", kNotJson = "Invalid JSON response";
 constexpr std::string_view kMostNamesakes = "25";
 
+// What an error means that comes with status 200, as {"error": {"code": ...}}.
+Problem deezerProblem(const Json& error) {
+    constexpr std::int64_t kQuota = 4, kServiceBusy = 700, kNoData = 800;
+    const std::int64_t code = countIn(error, "code").value_or(0);
+    return code == kNoData ? Problem::NotFound : code == kQuota || code == kServiceBusy ? Problem::Busy : Problem::Other;
+}
+Problem mediaWikiProblem(const Json& error) {
+    const std::string code = error.stringOr("code");
+    if (code == "no-such-entity" || code == "invalidtitle" || code == "invalidcategory") return Problem::NotFound;
+    return code == "ratelimited" || code == "readonly" || code == "maxlag" ? Problem::Busy : Problem::Other;
+}
+
 struct Service {
     std::string_view lane, log;                                    // the log's prefix, empty: it keeps quiet
     RateLimit rate;
@@ -20,18 +32,20 @@ struct Service {
     std::string_view notFound = {};                                // what 404 means, empty: nothing special
     std::string_view timedOut = {};                                // empty: a timeout is like any other network error
     RetryRule retry = {};
+    Problem (*problemOf)(const Json& error) = nullptr;             // null: its errors have a status of their own, or are read elsewhere
 };
 constexpr Service kLastFm{.lane = "com.foobar2000.biography.lastfm", .log = "[Biography] ", .rate = kLastFmRate, .timeout = kDefaultRequestTimeout,
                           .notFound = "Artist not found"};
 constexpr Service kMusicBrainz{.lane = "com.foobar2000.biography.musicbrainz", .log = "", .rate = kMusicBrainzRate, .asksForJson = true,
                                .notFound = "Not found"};
 constexpr Service kWikipedia{.lane = "com.foobar2000.biography.wikipedia", .log = "", .rate = kWikipediaRate, .asksForJson = true,
-                             .notFound = "Not found", .retry = {.leastIfBusy = kWikimediaBusy}};
+                             .notFound = "Not found", .retry = {.leastIfBusy = kWikimediaBusy}, .problemOf = mediaWikiProblem};
 constexpr Service kFanartTv{.lane = "com.foobar2000.biography.fanarttv", .log = "[Gallery/FanartTV] ", .rate = kFanartTvRate,
                             .notFound = "Artist not found", .timedOut = "Request timed out"};
 constexpr Service kAudioDb{.lane = "com.foobar2000.biography.audiodb", .log = "[Gallery/AudioDB] ", .rate = kAudioDbRate,
                            .timedOut = "Request timed out"};
-constexpr Service kDeezer{.lane = "com.foobar2000.biography.deezer", .log = "[Gallery/Deezer] ", .rate = kDeezerRate};
+constexpr Service kDeezer{.lane = "com.foobar2000.biography.deezer", .log = "[Gallery/Deezer] ", .rate = kDeezerRate,
+                          .problemOf = deezerProblem};
 
 Error problem(Problem p, std::string_view message) {
     using enum ErrorKind;
@@ -68,6 +82,14 @@ Result<Json> objectIn(const HttpResponse& response) {
     if (!json || !json.value().asObject()) return problem(Problem::InvalidReply, kNotJson);
     return json;
 }
+
+// A service that says only in its reply that it is busy gets the status for it, so that it is asked again like the others.
+void markBusy(const Service& service, HttpResponse& response) {
+    if (!service.problemOf || response.status != 200 || textOf(response).find("\"error\"") == std::string_view::npos) return;
+    const auto json = parseJson(textOf(response));
+    const Json* error = json ? json.value().find("error") : nullptr;
+    if (error && service.problemOf(*error) == Problem::Busy) response.status = 429;
+}
 }
 
 struct ArtistSources::State {
@@ -96,6 +118,7 @@ struct ArtistSources::State {
             const MonoTime start = state->clock->awake();
             state->http->send(std::move(request), cancel, [weak, weakQueue, service, url, cancel, tries, done, start, clock = state->clock,
                                                            log = state->log](Result<HttpResponse> response) {
+                if (response) markBusy(service, response.value());
                 const Retry next = retry(service.retry, tries, response, clock->wall());
                 const auto queue = weakQueue.lock();
                 if (queue && next.hold > Millis(0)) queue->hold(next.hold);
@@ -144,7 +167,12 @@ struct ArtistSources::State {
             return problem(Problem::Network, what);
         }
         auto json = objectIn(response.value());
-        if (!json) say(std::string(kNotJson));
+        if (!json) { say(std::string(kNotJson)); return json; }
+        if (const Json* error = service.problemOf ? json.value().find("error") : nullptr) {
+            const Problem what = service.problemOf(*error);
+            say("Error in the reply: " + writeJson(*error));
+            return problem(what, what == Problem::NotFound ? "Not found" : "The service reported an error");
+        }
         return json;
     }
 };
@@ -285,6 +313,7 @@ void ArtistSources::commonsImages(const WikidataEntry& entry, const CancelToken&
     const url::Query members{{"generator", "categorymembers"}, {"gcmtype", "file"}, {"gcmlimit", "50"}, {"gcmtitle", "Category:" + entry.category}};
     State::ask(state_, state_->log, kWikipedia, state_->wikipedia, commonsUrl(members), cancel, [withOwnImage, done](Result<Json> reply, MonoTime) {
         if (reply) withOwnImage(commonsFiles(reply.value()));
+        else if (reply.error().kind == ErrorKind::NotFound) withOwnImage({});
         else done(reply.error());
     });
 }
@@ -354,7 +383,8 @@ void ArtistSources::deezer(const std::vector<std::string>& ids, const std::strin
     const auto say = [log = state_->log](const std::string& what) { State::say(*log, kDeezer, what); };
     say((ids.empty() ? "Searching: " : "Asking: ") + url);
     State::ask(state_, state_->log, kDeezer, state_->deezer, url, cancel, [say, name, byId = !ids.empty(), done = std::move(done)](Result<Json> reply, MonoTime) {
-        if (reply) done(byId ? deezerArtist(reply.value()) : readDeezer(reply.value(), name, say));   // of an unknown ID it says {"error": ...}
+        if (reply) done(byId ? deezerArtist(reply.value()) : readDeezer(reply.value(), name, say));
+        else if (reply.error().kind == ErrorKind::NotFound) done(DeezerArtist());
         else done(reply.error());
     });
 }

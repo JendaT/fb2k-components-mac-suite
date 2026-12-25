@@ -246,6 +246,21 @@ TEST(after_a_failure) {
     CHECK_EQ(w.asked(), "lastfm");
 }
 
+// As many of them say it: with status 200.
+TEST(an_error_in_a_reply_is_not_kept) {
+    World w;
+    w.famous("Quiet Harbour");
+    w.show("Quiet Harbour");
+    w.clock->sleep(std::chrono::days(8));
+    w.services.says("deezer", R"({"error": {"type": "Exception", "message": "Quota limit exceeded", "code": 4}})");
+    w.services.says("wikidata", R"({"error": {"code": "readonly", "info": "The wiki is currently in read-only mode."}})");
+    CHECK_EQ(w.show("Quiet Harbour", 40'000).line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d | busy | saved");
+    w.clock->sleep(std::chrono::minutes(11));
+    w.famous("Quiet Harbour");
+    CHECK_EQ(w.show("Quiet Harbour").line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    CHECK_EQ(w.asked(), "deezer wikidata wikipedia");
+}
+
 TEST(one_source_is_slow) {
     World w;
     w.pages = w.makePages({.textFromAudioDb = false, .picturesFromAudioDb = false});
