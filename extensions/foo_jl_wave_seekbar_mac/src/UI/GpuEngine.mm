@@ -95,6 +95,7 @@ const NSUInteger kMaxOwnSlots = 16;
 const NSUInteger kMaxTextureSide = 16384;
 const NSUInteger kMaxBufferBytes = 64u << 20;
 const int kMaxSettles = 600;
+const double kMaxBeats = 1 << 22;       // from the anchor; up to there a float still counts half beats one by one
 
 struct FormatName { const char* name; MTLPixelFormat format; };
 const FormatName kFormats[] = {
@@ -638,10 +639,15 @@ Uniforms Renderer::Impl::uniforms(const FrameInput& in) const {
     // Where the owner's cursor is, also when the file's stated length is off
     const double length = std::isfinite(in.duration) && in.duration > 0 ? in.duration : f.duration;
     const double pos = std::clamp(finite(in.position, 0) / length, 0.0, 1.0);
-    const bool ownGrid = in.bpm > 0 && std::isfinite(in.bpm) && std::isfinite(in.beatAnchor);
+    // A grid from far outside the track is damaged, and its beats too large to be counted in floats
+    const auto countable = [&](double tempo, double from) {
+        return std::max(std::fabs(from), std::fabs(f.duration - from)) * std::clamp(tempo, 20.0, 1000.0) / 60 <= kMaxBeats;
+    };
+    const bool ownGrid = in.bpm > 0 && std::isfinite(in.bpm) && std::isfinite(in.beatAnchor) && countable(in.bpm, in.beatAnchor);
     double bpm = ownGrid ? in.bpm : f.bpm;
-    const double anchor = ownGrid ? in.beatAnchor : finite(f.beatOffset, 0);
+    double anchor = ownGrid ? in.beatAnchor : finite(f.beatOffset, 0);
     if (!(bpm >= 20 && bpm <= 1000)) bpm = 120;
+    if (!countable(bpm, anchor)) anchor = 0;
     const float playing = in.playing ? 1.0f : 0.0f;
 
     Uniforms u = {};
@@ -821,6 +827,34 @@ bool Renderer::encode(id<MTLCommandBuffer> commands, id<MTLTexture> target, cons
         error = e.what();
         return false;
     }
+}
+
+// ---------- errors ----------
+
+uint64_t ErrorLimit::start() const {
+    std::lock_guard<std::mutex> lock(_mutex);
+    return _start;
+}
+
+void ErrorLimit::succeeded(uint64_t start) {
+    std::lock_guard<std::mutex> lock(_mutex);
+    if (start == _start && ++_good >= kGoodFrames) _errors = 0;
+}
+
+bool ErrorLimit::failed(uint64_t start, bool certain) {
+    std::lock_guard<std::mutex> lock(_mutex);
+    if (start == _start) {          // the frames behind the first bad one fail with it
+        ++_start;
+        ++_errors;
+        _good = 0;
+    }
+    return certain || _errors >= kMaxErrors;
+}
+
+void ErrorLimit::clear() {
+    std::lock_guard<std::mutex> lock(_mutex);
+    ++_start;
+    _errors = _good = 0;
 }
 
 }  // namespace waveseek::gpu

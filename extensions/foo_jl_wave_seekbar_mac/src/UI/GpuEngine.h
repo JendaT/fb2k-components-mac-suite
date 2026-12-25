@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -114,6 +115,28 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> _impl;
+};
+
+// When to give a design up over GPU errors. After an error the renderer starts
+// again from zero; three starts that end so, without a good while between them,
+// are enough. Any thread.
+class ErrorLimit {
+public:
+    // The start a frame belongs to: remember it with the frame, and reset the
+    // renderer when it is another than the last frame's.
+    uint64_t start() const;
+    void succeeded(uint64_t start);
+    // True to give up. `certain`: the same frame would fail again.
+    bool failed(uint64_t start, bool certain);
+    // Another design: its errors are its own.
+    void clear();
+
+private:
+    static constexpr int kMaxErrors = 3;        // one can be another app's doing
+    static constexpr int kGoodFrames = 150;     // more than any design needs to build itself up, and fail again
+    mutable std::mutex _mutex;
+    uint64_t _start = 0;
+    int _errors = 0, _good = 0;
 };
 
 }  // namespace waveseek::gpu

@@ -17,14 +17,15 @@ using namespace waveseek::gpu;
 
 namespace {
 
-constexpr CFTimeInterval kMinFrameInterval = 1.0 / 60.0 - 0.0025;   // 60 a second at most
+constexpr double kFrameRate = 60;                // a second, or as near as the screen's own rate divides
+constexpr double kReducedScale = 1.5;            // drawable pixels a point at reduced quality
+constexpr int kWarmUpFrames = 90;                // what the slowest designs need to build themselves up
 constexpr CFTimeInterval kSettleTime = 3.0;      // frames after the last change while paused
 constexpr CFTimeInterval kResizeQuiet = 0.1;     // a new size is taken once it stands still
 constexpr double kMaxStep = 0.05;                // seconds a design moves on in one frame
 constexpr double kMaxDrift = 0.15;               // seconds the clock smooths out
 constexpr CFTimeInterval kSeekGuard = 1.0;       // positions from before a seek may still arrive
 constexpr int kMaxUnfinishedFrames = 2;
-constexpr int kMaxErrors = 3;                    // GPU errors in a row; one can be another app's doing
 constexpr CGFloat kMinWidth = 64, kMinHeight = 16;   // pixels; below that only the background
 
 using Color = std::array<float, 3>;
@@ -48,6 +49,19 @@ Color linearColor(NSColor *color, Color fallback) {
     CGFloat v[4];
     [c getComponents:v];
     return {{(float)std::clamp(v[0], 0.0, 1.0), (float)std::clamp(v[1], 0.0, 1.0), (float)std::clamp(v[2], 0.0, 1.0)}};
+}
+
+// Errors that the same frame would bring again: the design hangs or reads
+// where it must not, or this process may not use the GPU any more
+bool isCertain(NSError *error) {
+    if (![error.domain isEqualToString:MTLCommandBufferErrorDomain]) return false;
+    switch ((MTLCommandBufferError)error.code) {
+        case MTLCommandBufferErrorTimeout:
+        case MTLCommandBufferErrorPageFault:
+        case MTLCommandBufferErrorAccessRevoked:
+        case MTLCommandBufferErrorNotPermitted: return true;
+        default: return false;
+    }
 }
 
 float luminance(const Color& c) { return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]; }
@@ -80,6 +94,8 @@ public:
     bool usable() const { return commandQueue != nil; }
     bool behind() const { return busy.load() || unfinished.load() >= kMaxUnfinishedFrames; }
     void close() { closed = true; }
+    // The next frame is the first of a new size, and should look as if the design had been running
+    void warmUp() { warm = true; }
 
     // Main thread. No program or features: only the background.
     void submit(std::shared_ptr<const FrameInput> input, ProgramPtr program,
@@ -103,12 +119,15 @@ private:
     void render(const FrameInput& input, const ProgramPtr& program,
                 const std::shared_ptr<const TrackFeatures>& features, uint64_t generation) {
         if (closed || failedGeneration == generation) return;
-        if (startOver.exchange(false)) renderer.reset();
+        if (generation != drawnGeneration) { drawnGeneration = generation; errors.clear(); }
+        const uint64_t start = errors.start();
+        if (start != drawnStart) { drawnStart = start; renderer.reset(); }     // what a failed frame left behind cannot be trusted
         id<CAMetalDrawable> drawable = [layer nextDrawable];
         id<MTLCommandBuffer> commands = [commandQueue commandBuffer];
         if (!drawable || !commands) return;         // a later frame will do
         if (program && features) {
             std::string error;
+            if (warm.exchange(false) && !build(drawable.texture, input, program, features, generation, start)) return;
             if (!renderer.encode(commands, drawable.texture, program, features, input, error)) {
                 report(error, generation);
                 return;
@@ -121,16 +140,38 @@ private:
             pass.colorAttachments[0].clearColor = MTLClearColorMake(input.background[0], input.background[1], input.background[2], 1);
             [[commands renderCommandEncoderWithDescriptor:pass] endEncoding];
         }
+        [commands presentDrawable:drawable];
+        commit(commands, generation, start);
+    }
+
+    // Frames nobody sees, so that a design does not begin again before the
+    // user's eyes: the last picture stays up meanwhile, a few tenths of a second.
+    // False when one of them failed.
+    bool build(id<MTLTexture> target, FrameInput input, const ProgramPtr& program,
+               const std::shared_ptr<const TrackFeatures>& features, uint64_t generation, uint64_t start) {
+        input.dt = 1.0 / 60.0;
+        for (int i = 1; i <= kWarmUpFrames; ++i) @autoreleasepool {
+            id<MTLCommandBuffer> commands = [commandQueue commandBuffer];
+            std::string error;
+            if (closed || !commands) return false;
+            if (!renderer.encode(commands, target, program, features, input, error)) { report(error, generation); return false; }
+            commit(commands, generation, start);
+            if (i % kMaxUnfinishedFrames) continue;
+            [commands waitUntilCompleted];
+            if (errors.start() != start) return false;
+        }
+        return true;
+    }
+
+    void commit(id<MTLCommandBuffer> commands, uint64_t generation, uint64_t start) {
         ++unfinished;
         auto self = shared_from_this();
         [commands addCompletedHandler:^(id<MTLCommandBuffer> done) {
             --self->unfinished;
-            if (done.status != MTLCommandBufferStatusError) { self->errors = 0; return; }
-            self->startOver = true;         // what the frame left behind cannot be trusted
-            if (++self->errors >= kMaxErrors)
+            if (done.status != MTLCommandBufferStatusError) self->errors.succeeded(start);
+            else if (self->errors.failed(start, isCertain(done.error)))
                 self->report(std::string("GPU error: ") + (done.error.localizedDescription.UTF8String ?: "unknown"), generation);
         }];
-        [commands presentDrawable:drawable];
         [commands commit];
     }
 
@@ -139,8 +180,10 @@ private:
     id<MTLCommandQueue> commandQueue;
     Renderer renderer;
     dispatch_queue_t queue;
-    std::atomic<bool> busy{false}, closed{false}, startOver{false};
-    std::atomic<int> unfinished{0}, errors{0};
+    uint64_t drawnGeneration = 0, drawnStart = 0;   // of the last frame
+    ErrorLimit errors;
+    std::atomic<bool> busy{false}, closed{false}, warm{false};
+    std::atomic<int> unfinished{0};
     std::atomic<uint64_t> failedGeneration{0};      // its error is reported; it draws no more
 };
 
@@ -186,10 +229,13 @@ private:
     double _sinceSeek, _seekFrom, _seekTo;     // seconds
     BOOL _playing;
     CFTimeInterval _lastTick, _lastFrame, _activeUntil;
+    double _frameRate;                  // frames a second to draw
 
     CGSize _drawnSize;                  // of the drawable, pixels
     CGFloat _drawnScale;                // drawable pixels per point
     CFTimeInterval _resizedAt;
+    BOOL _nativeResolution;             // the drawn design's
+    BOOL _qualityChanged;               // and the drawable has not followed yet
 
     BOOL _mouseInside;
     NSPoint _mouse;
@@ -222,6 +268,7 @@ private:
     _samples = {};
     _sinceSeek = 1000;
     _seekAt = -1000;
+    _frameRate = kFrameRate;
     _wanted = std::make_shared<std::atomic<uint64_t>>(0);
     _link = std::make_shared<OwnerLink>();
     _link->view = self;
@@ -272,19 +319,25 @@ private:
 
 - (void)viewWillMoveToWindow:(NSWindow *)window {
     [super viewWillMoveToWindow:window];
-    [NSNotificationCenter.defaultCenter removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
-    if (window)
-        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(occlusionChanged:)
-                                                   name:NSWindowDidChangeOcclusionStateNotification object:window];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
+    [center removeObserver:self name:NSWindowDidChangeScreenNotification object:nil];
+    [center removeObserver:self name:NSApplicationDidChangeScreenParametersNotification object:nil];
+    if (!window) return;
+    [center addObserver:self selector:@selector(occlusionChanged:) name:NSWindowDidChangeOcclusionStateNotification object:window];
+    [center addObserver:self selector:@selector(screenChanged:) name:NSWindowDidChangeScreenNotification object:window];
+    [center addObserver:self selector:@selector(screenChanged:) name:NSApplicationDidChangeScreenParametersNotification object:nil];
 }
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     [self stopTicking];                 // the link belongs to the old window's screen
+    [self updateFrameRate];
     [self sizeChanged];
 }
 
 - (void)occlusionChanged:(NSNotification *)note { [self touch]; }
+- (void)screenChanged:(NSNotification *)note { [self updateFrameRate]; }
 - (void)viewDidHide { [super viewDidHide]; [self updateTicking]; }
 - (void)viewDidUnhide { [super viewDidUnhide]; [self touch]; }
 
@@ -311,19 +364,30 @@ private:
 // size is drawn and the layer stretches it. NO when the view is too small.
 - (BOOL)fitDrawableAt:(CFTimeInterval)now {
     const CGFloat backing = self.window.backingScaleFactor > 0 ? self.window.backingScaleFactor : 1;
+    const CGFloat density = _reducedQuality && !_nativeResolution ? std::min(backing, (CGFloat)kReducedScale) : backing;
     const NSSize points = self.bounds.size;
-    CGFloat w = points.width * backing, h = points.height * backing;
-    if (!(w >= kMinWidth && h >= kMinHeight)) return NO;
+    CGFloat w = points.width * density, h = points.height * density;
+    if (!(points.width * backing >= kMinWidth && points.height * backing >= kMinHeight)) return NO;
     // Very large panels are drawn coarser
     const CGFloat shrink = std::min({(CGFloat)1, (CGFloat)kMaxTargetWidth / w, (CGFloat)kMaxTargetWidth / h,
                                      std::sqrt((CGFloat)kMaxTargetPixels / (w * h))});
     const CGSize size = CGSizeMake(std::max(kMinHeight, std::floor(w * shrink + 0.01)), std::max(kMinHeight, std::floor(h * shrink + 0.01)));
-    if (CGSizeEqualToSize(size, _drawnSize) && _drawnScale == backing * shrink) return YES;
+    if (CGSizeEqualToSize(size, _drawnSize) && _drawnScale == density * shrink) { _qualityChanged = NO; return YES; }
     if (_drawnSize.width > 0 && (self.inLiveResize || now - _resizedAt < kResizeQuiet)) return YES;
+    if (_qualityChanged && _program && _features) _core->warmUp();
+    _qualityChanged = NO;
     _drawnSize = size;
-    _drawnScale = backing * shrink;
+    _drawnScale = density * shrink;
     _metalLayer.drawableSize = size;
     return YES;
+}
+
+- (void)setReducedQuality:(BOOL)reduced {
+    if (reduced == _reducedQuality) return;
+    _reducedQuality = reduced;
+    _qualityChanged = YES;
+    [self updateFrameRate];
+    [self touch];
 }
 
 #pragma mark - Input
@@ -361,6 +425,9 @@ private:
         return;
     }
     _program = program;
+    const Design *design = findDesign(_slug);
+    _nativeResolution = design && design->nativeResolution;
+    _qualityChanged = NO;               // it starts from zero anyway
     _programGeneration = generation;
     _params = {};
     [self setParams:_slugParams];
@@ -497,6 +564,33 @@ private:
     [self updateTicking];
 }
 
+// A whole share of the screen's rate, so that the frames are evenly spaced: 60
+// on a 60 or 120 Hz screen, 75 on a 75 Hz one, 72 on 144. Half of it at reduced quality.
+- (void)updateFrameRate {
+    const NSInteger screen = self.window.screen.maximumFramesPerSecond;
+    const double hz = screen > 0 ? (double)screen : kFrameRate;
+    double rate = hz / std::max(1.0, std::round(hz / kFrameRate));
+    if (_reducedQuality && rate >= 48) rate /= 2;       // a slow screen is spared the half
+    if (rate == _frameRate) return;
+    _frameRate = rate;
+    if (@available(macOS 14.0, *)) [self setLinkRate:_displayLink];
+    if (_timer) { [_timer invalidate]; [self startTimer]; }
+}
+
+- (void)setLinkRate:(CADisplayLink *)link API_AVAILABLE(macos(14.0)) {
+    link.preferredFrameRateRange = CAFrameRateRangeMake((float)std::min(30.0, _frameRate), (float)_frameRate, (float)_frameRate);
+}
+
+- (void)startTimer {
+    __weak GpuWaveView *weakSelf = self;
+    _timer = [NSTimer timerWithTimeInterval:1.0 / _frameRate repeats:YES block:^(NSTimer *timer) {
+        GpuWaveView *view = weakSelf;
+        if (view) [view tickAt:CACurrentMediaTime()];
+        else [timer invalidate];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+}
+
 - (void)updateTicking {
     if (![self shouldTickAt:CACurrentMediaTime()]) { [self stopTicking]; return; }
     if ([self isTicking]) return;
@@ -506,18 +600,12 @@ private:
         GpuWaveDisplayLinkTarget *target = [[GpuWaveDisplayLinkTarget alloc] init];
         target.view = self;
         CADisplayLink *link = [self displayLinkWithTarget:target selector:@selector(displayLinkFired:)];
-        link.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, 60);
+        [self setLinkRate:link];
         [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
         _displayLink = link;
         return;
     }
-    __weak GpuWaveView *weakSelf = self;
-    _timer = [NSTimer timerWithTimeInterval:1.0 / 60.0 repeats:YES block:^(NSTimer *timer) {
-        GpuWaveView *view = weakSelf;
-        if (view) [view tickAt:CACurrentMediaTime()];
-        else [timer invalidate];
-    }];
-    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+    [self startTimer];
 }
 
 - (void)stopTicking {
@@ -541,7 +629,7 @@ private:
 
 - (void)tickAt:(CFTimeInterval)now {
     if (![self shouldTickAt:now]) { [self stopTicking]; return; }
-    if (_lastFrame > 0 && now - _lastFrame < kMinFrameInterval) return;
+    if (_lastFrame > 0 && now - _lastFrame < 0.85 / _frameRate) return;
     [self advanceClockTo:now];
     if (_core->behind()) return;
     const BOOL fits = [self fitDrawableAt:now];
