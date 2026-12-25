@@ -6,88 +6,64 @@
 //
 
 #import "SimPlaylistColumnsPage.h"
-#import "../Core/ColumnMigration.h"
+
+#include "Bridge.h"
 #include "simplaylist/PrefsText.h"
-#include "simplaylist/RowsBand.h"
 #include "../Core/CoreNames.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "SimPlaylistPrefsPage.h"
 
-#include <algorithm>
-#include <cmath>
+#include <memory>
+#include <optional>
 
-namespace prefs_text = simplaylist::prefs_text;
+using columns::Set;
+namespace prefs_text = jl::simplaylist::prefs_text;
 
-// A drag of a shown row, in its own table only. What's dragged is the list's dragged column: the row can move meanwhile.
+// A drag of a shown row, in its own table only. What's dragged is the page's to know: the row can move meanwhile.
 static NSPasteboardType const kColumnRowType = @"com.jl.simplaylist.column-row";
 
-static NSString *ns(const char *text) {
-    return [NSString stringWithUTF8String:text];
+// A name or pattern as its field shows it, whole, so that a field left as it was reads as unchanged.
+static NSString *shownText(const std::string &text) {
+    return jl::nsWhole(text) ?: @"";
 }
 
-// A row of List's table or Rows': one of the set's shown columns, one its chooser offers, or one Rows always shows.
-@interface SimPlaylistColumnListRow : NSObject
-@property (nonatomic, strong) ColumnDefinition *column;
-@property (nonatomic) BOOL shown;
-@property (nonatomic) BOOL always;
-@end
-
-@implementation SimPlaylistColumnListRow
-@end
-
-// One of the two tables, as last read. Its rows change only with the table's own reload.
-@interface SimPlaylistColumnList : NSObject
-@property (nonatomic) ColumnSet set;
-@property (nonatomic, strong) SimPlaylistColumnListControls *controls;
-@property (nonatomic, copy) NSString *hint;
-@property (nonatomic, copy) NSArray<SimPlaylistColumnListRow *> *rows;
-@property (nonatomic) BOOL editable;
-@property (nonatomic) BOOL refused;  // its last save was: see _customRefused
-@property (nonatomic) BOOL sizesToText;
-@property (nonatomic, strong, nullable) ColumnDefinition *dragged;
-@end
-
-@implementation SimPlaylistColumnList
-
-// The shown columns' rows, which come after those Rows always shows.
-- (NSRange)shownRows {
-    NSUInteger first = 0, count = 0;
-    for (SimPlaylistColumnListRow *row in _rows) {
-        if (row.always) first++;
-        if (row.shown) count++;
-    }
-    return NSMakeRange(first, count);
+// What a field holds. Half a character, which the documents can't have, goes on as bytes that aren't UTF-8: the save is refused.
+static std::string typedText(NSTextField *field) {
+    return jl::strictStr(field.stringValue).value_or("\xFF");
 }
 
-@end
+static void showLine(NSTextField *label, ColumnsPage::Line line) {
+    label.stringValue = @(line.text);
+    label.textColor = line.warning ? [NSColor systemOrangeColor] : [NSColor secondaryLabelColor];
+}
 
 @interface SimPlaylistColumnsPage () <NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate,
                                       SimPlaylistCustomColumnsPageActions>
 @end
 
 @implementation SimPlaylistColumnsPage {
-    id<SimPlaylistColumnsPageStore> _store;
+    std::unique_ptr<ColumnsPage> _page;
+    void (^_showInfo)(NSButton *sender);
     BOOL _showsLists;
-    NSString *_customHint;
-    // The custom columns the table shows, as last read. They change only with its reload, but for an edited entry, which
-    // the one saved takes the place of.
-    NSMutableArray<ColumnDefinition *> *_custom;
-    BOOL _customEditable;
-    // The last save of them was refused, which a read alone doesn't foresee (a malformed document whose copy can't be made):
-    // the table stays disabled until something else changes or the page is opened again.
-    BOOL _customRefused;
-    NSArray<SimPlaylistColumnList *> *_lists;
-    // What's stored changed, and the tables wait for the end of an edit or for this turn's.
-    BOOL _reloadOwed;
+    BOOL _showing;  // the table's selection is being set, not chosen
 }
 
-- (instancetype)initWithStore:(id<SimPlaylistColumnsPageStore>)store showsLists:(BOOL)showsLists {
+- (instancetype)initWithStore:(ColumnsPageStore)store
+                     executor:(jl::Executor &)executor
+                   showsLists:(BOOL)showsLists
+                     showInfo:(void (^)(NSButton *sender))showInfo {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _store = store;
         _showsLists = showsLists;
-        _custom = [NSMutableArray array];
-        _lists = @[];
+        _showInfo = [showInfo copy];
+        __weak SimPlaylistColumnsPage *weakSelf = self;
+        _page = std::make_unique<ColumnsPage>(std::move(store), executor, (bool)showsLists, ColumnsPage::Host{
+            .changed = [weakSelf](std::optional<Set> set) { [weakSelf tellOf:set]; },
+            .show = [weakSelf] { [weakSelf show]; },
+            .reveal = [weakSelf](std::size_t row) { [weakSelf.controls.tableView scrollRowToVisible:(NSInteger)row]; },
+            .editing = [weakSelf] { return [weakSelf editedField] != nil; },
+            .endEditing = [weakSelf] { [weakSelf endEdit]; },
+        });
     }
     return self;
 }
@@ -98,31 +74,19 @@ static NSString *ns(const char *text) {
     self.view = [SimPlaylistPrefsPage scrollViewForPage:page];
     _controls = _showsLists ? [SimPlaylistPrefsPage buildColumnsInto:page target:self]
                             : [SimPlaylistPrefsPage buildCustomColumnsInto:page target:self];
-    _customHint = _controls.hintLabel.stringValue;
     _controls.tableView.dataSource = self;
     _controls.tableView.delegate = self;
-    if (_showsLists) {
-        _lists = @[[self listOfSet:ColumnSetList controls:_controls.listColumns],
-                   [self listOfSet:ColumnSetRows controls:_controls.rowsColumns]];
+    for (SimPlaylistColumnListControls *list in [self lists]) {
+        list.tableView.dataSource = self;
+        list.tableView.delegate = self;
+        [list.tableView registerForDraggedTypes:@[kColumnRowType]];
     }
-    [self reload];
+    _page->open();
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(handleColumnsChanged:)
                                                  name:SimPlaylistColumnsChangedNotification
                                                object:nil];
-}
-
-- (SimPlaylistColumnList *)listOfSet:(ColumnSet)set controls:(SimPlaylistColumnListControls *)controls {
-    SimPlaylistColumnList *list = [[SimPlaylistColumnList alloc] init];
-    list.set = set;
-    list.controls = controls;
-    list.hint = controls.hintLabel.stringValue;
-    list.rows = @[];
-    controls.tableView.dataSource = self;
-    controls.tableView.delegate = self;
-    [controls.tableView registerForDraggedTypes:@[kColumnRowType]];
-    return list;
 }
 
 - (void)dealloc {
@@ -132,47 +96,31 @@ static NSString *ns(const char *text) {
 - (void)viewWillAppear {
     [super viewWillAppear];
     // A page not on screen doesn't follow the posts.
-    [self readAgain];
+    _page->open();
 }
-
-#pragma mark - Reading
 
 // A panel's header edit, the other page's change, or a catalogue edit by anything else.
 - (void)handleColumnsChanged:(NSNotification *)notification {
-    if (notification.object == self || !self.view.window) return;
-    if ([self editedField]) {
-        _reloadOwed = YES;
-    } else {
-        [self readAgain];
+    if (notification.object != self && self.view.window) _page->changedElsewhere();
+}
+
+- (void)tellOf:(std::optional<Set>)set {
+    NSDictionary *about = nil;
+    if (set) {
+        about = @{SimPlaylistColumnsChangedSetKey: *set == Set::Rows ? SimPlaylistColumnsChangedRows : SimPlaylistColumnsChangedList};
     }
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:self userInfo:about];
 }
 
-- (void)readAgain {
-    _customRefused = NO;
-    for (SimPlaylistColumnList *list in _lists) list.refused = NO;
-    [self reload];
-}
-
-// For a change made from a field's own action: the edit may be moving on to another field, whose editor a reload would take.
-- (void)reloadAfterThisTurn {
-    _reloadOwed = YES;
-    __weak SimPlaylistColumnsPage *weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [weakSelf reloadIfOwed];
-    });
-}
-
-- (void)reloadIfOwed {
-    if (_reloadOwed && ![self editedField]) [self reload];
-}
+#pragma mark - Editing
 
 - (void)controlTextDidEndEditing:(NSNotification *)notification {
-    if (_reloadOwed) [self reloadAfterThisTurn];
+    _page->editingEnded();
 }
 
 // Escape: the table takes the edit back, and -controlTextDidEndEditing: doesn't come.
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
-    if (command == @selector(cancelOperation:) && _reloadOwed) [self reloadAfterThisTurn];
+    if (command == @selector(cancelOperation:)) _page->editingEnded();
     return NO;
 }
 
@@ -184,286 +132,116 @@ static NSString *ns(const char *text) {
     return [owner isKindOfClass:[NSTextField class]] && [owner isDescendantOf:self.view] ? owner : nil;
 }
 
-// A click on a checkbox or on + leaves a field's editor where it is, and the change it makes reads the tables again: the
-// edit is ended first, which saves it.
+// A click on a checkbox or on + leaves a field's editor where it is.
 - (void)endEdit {
     NSTextField *field = [self editedField];
     if (field) [field.window makeFirstResponder:nil];
 }
 
-// The one way anything here comes to be shown.
-- (void)reload {
-    _reloadOwed = NO;
-    ColumnCatalogueEdit *edit = [_store customColumnEdit];
-    [self showCustomColumns:edit];
-    if (_lists.count == 0) return;
-    NSArray<ColumnDefinition *> *components = [_store componentColumns];
-    for (SimPlaylistColumnList *list in _lists) {
-        [self showList:list
-                  load:[_store loadColumnsOfSet:list.set]
-                 items:[ColumnDefinition chooserItemsOfSet:list.set components:components custom:edit.columns]];
-    }
+#pragma mark - Showing
+
+- (NSArray<SimPlaylistColumnListControls *> *)lists {
+    return _showsLists ? @[_controls.listColumns, _controls.rowsColumns] : @[];
 }
 
-// A table's line: its hint, or why it can't be used.
-static void showLine(NSTextField *label, NSString *hint, BOOL editable) {
-    label.stringValue = editable ? hint : ns(prefs_text::kColumnsUnavailable);
-    label.textColor = editable ? [NSColor secondaryLabelColor] : [NSColor systemOrangeColor];
-}
-
-- (void)showCustomColumns:(ColumnCatalogueEdit *)edit {
+- (void)show {
     NSTableView *table = _controls.tableView;
-    ColumnDefinition *selected = [self selectedCustomColumn];
-    _custom = edit.columns;
-    _customEditable = edit.saveable && !_customRefused;
-    showLine(_controls.hintLabel, _customHint, _customEditable);
-    table.enabled = _customEditable;
+    showLine(_controls.hintLabel, _page->customLine());
+    table.enabled = _page->customEditable();
+    const std::optional<std::size_t> selected = _page->selected();
+    _showing = YES;
     [table reloadData];
-    const NSUInteger row = selected ? [ColumnDefinition indexOfColumn:selected inColumns:_custom] : NSNotFound;
-    [self selectCustomRow:row];
-}
-
-- (void)showList:(SimPlaylistColumnList *)list load:(ColumnLayoutLoad *)load items:(NSArray<ColumnDefinition *> *)items {
-    NSArray<ColumnDefinition *> *shown = [ColumnDefinition shownColumns:load.columns];
-    NSMutableArray<SimPlaylistColumnListRow *> *rows = [NSMutableArray array];
-    const auto add = [&](ColumnDefinition *column, BOOL isShown, BOOL always) {
-        SimPlaylistColumnListRow *row = [[SimPlaylistColumnListRow alloc] init];
-        row.column = column;
-        row.shown = isShown;
-        row.always = always;
-        [rows addObject:row];
-    };
-    if (list.set == ColumnSetRows) {
-        for (ColumnDefinition *column in [ColumnDefinition rowsAlwaysShownColumns]) add(column, NO, YES);
-    }
-    for (ColumnDefinition *column in shown) add(column, YES, NO);
-    for (ColumnDefinition *item in items) {
-        if ([ColumnDefinition indexOfColumnForChooserItem:item inColumns:shown allItems:items] == NSNotFound) add(item, NO, NO);
-    }
-    list.rows = rows;
-    list.editable = load.persistable && !list.refused;
-    list.sizesToText = list.set == ColumnSetRows && [ColumnDefinition rowsSizesToText:shown];
-    showLine(list.controls.hintLabel, list.hint, list.editable);
-    list.controls.tableView.enabled = list.editable;
-    [list.controls.tableView reloadData];
-}
-
-#pragma mark - Custom columns
-
-- (ColumnDefinition *)selectedCustomColumn {
-    const NSInteger row = _controls.tableView.selectedRow;
-    return row >= 0 && row < (NSInteger)_custom.count ? _custom[(NSUInteger)row] : nil;
-}
-
-- (void)selectCustomRow:(NSUInteger)row {
-    NSTableView *table = _controls.tableView;
-    if (row < _custom.count) {
-        [table selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+    if (selected) {
+        [table selectRowIndexes:[NSIndexSet indexSetWithIndex:*selected] byExtendingSelection:NO];
     } else {
         [table deselectAll:nil];
     }
+    _showing = NO;
     [self updateButtonStates];
+    for (SimPlaylistColumnListControls *list in [self lists]) {
+        const Set set = *[self setOfTable:list.tableView];
+        showLine(list.hintLabel, _page->line(set));
+        list.tableView.enabled = _page->editable(set);
+        [list.tableView reloadData];
+    }
 }
 
 - (void)updateButtonStates {
-    [_controls.addRemoveControl setEnabled:_customEditable forSegment:0];
-    [_controls.addRemoveControl setEnabled:(_customEditable && _controls.tableView.selectedRow >= 0) forSegment:1];
+    [_controls.addRemoveControl setEnabled:_page->customEditable() forSegment:0];
+    [_controls.addRemoveControl setEnabled:_page->canRemove() forSegment:1];
 }
 
-// One change of the stored custom columns, given them and where the column is among them now, NSNotFound for none to find.
-// The saved column, or nil when nothing was: then the tables are read again, and say so if they can't be changed.
-- (ColumnDefinition *)changeCustomColumn:(ColumnDefinition *)column
-                                    with:(ColumnDefinition * (^)(NSMutableArray<ColumnDefinition *> *columns,
-                                                                 NSUInteger at))change {
-    ColumnCatalogueEdit *edit = [_store customColumnEdit];
-    const NSUInteger at = column ? [ColumnDefinition indexOfColumn:column inColumns:edit.columns] : NSNotFound;
-    if (edit.saveable && (!column || at != NSNotFound)) {
-        ColumnDefinition *changed = change(edit.columns, at);
-        if ([_store saveCustomColumnEdit:edit]) {
-            // About both sets: a custom column can be in either.
-            [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:self];
-            return changed;
-        }
-        _customRefused = YES;
-    }
-    [self reloadAfterThisTurn];
-    return nil;
+// Whose columns the table has, none for the custom ones.
+- (std::optional<Set>)setOfTable:(NSTableView *)table {
+    if (!_showsLists || table == _controls.tableView) return std::nullopt;
+    return table == _controls.rowsColumns.tableView ? Set::Rows : Set::List;
 }
+
+#pragma mark - Changes
 
 - (void)addRemoveClicked:(NSSegmentedControl *)sender {
-    const BOOL adds = sender.selectedSegment == 0;
-    [self endEdit];
-    ColumnDefinition *selected = [self selectedCustomColumn];
-    if (!adds && !selected) return;
-
-    ColumnDefinition *saved = [self changeCustomColumn:(adds ? nil : selected)
-                                                  with:^(NSMutableArray<ColumnDefinition *> *columns, NSUInteger at) {
-        if (!adds) {
-            [columns removeObjectAtIndex:at];
-            return selected;
-        }
-        ColumnDefinition *made = [ColumnDefinition columnWithName:@"New Column"
-                                                          pattern:@"%field%"
-                                                            width:100
-                                                        alignment:ColumnAlignmentLeft];
-        made.identifier = [ColumnIdPrefixCustom stringByAppendingString:[NSUUID UUID].UUIDString];
-        [columns addObject:made];
-        return made;
-    }];
-    if (!saved) return;
-    [self reload];
-    if (!adds) return;
-    const NSUInteger row = [ColumnDefinition indexOfColumn:saved inColumns:_custom];
-    [self selectCustomRow:row];
-    if (row != NSNotFound) [_controls.tableView scrollRowToVisible:(NSInteger)row];
+    if (sender.selectedSegment == 0) {
+        _page->add();
+    } else {
+        _page->remove();
+    }
 }
 
 - (void)textFieldChanged:(NSTextField *)sender {
     // Resolve row/column at action time; columnForView: returns -1 for a detached view.
     NSTableView *table = _controls.tableView;
     const NSInteger row = [table rowForView:sender], at = [table columnForView:sender];
-    if (row < 0 || row >= (NSInteger)_custom.count || at < 0) return;
-
-    const BOOL names = [table.tableColumns[(NSUInteger)at].identifier isEqualToString:@"name"];
-    NSString *text = [sender.stringValue copy];
-    ColumnDefinition *edited = _custom[(NSUInteger)row];
-    // The end of an edit sends this whether or not it changed anything.
-    if ([text isEqualToString:names ? edited.name : edited.pattern]) return;
-    [self replaceCustomRow:row with:^(ColumnDefinition *column) {
-        // The layouts link to this entry by id, so a rename needs nothing else.
-        if (names) {
-            column.name = text;
-        } else {
-            column.pattern = text;
-        }
-    }];
+    if (row < 0 || at < 0) return;
+    if ([table.tableColumns[(NSUInteger)at].identifier isEqualToString:@(columns_page::kName)]) {
+        _page->rename((std::size_t)row, typedText(sender));
+    } else {
+        _page->setPattern((std::size_t)row, typedText(sender));
+    }
 }
 
 - (void)alignmentChanged:(NSPopUpButton *)sender {
-    const NSInteger row = [_controls.tableView rowForView:sender];
-    if (row < 0 || row >= (NSInteger)_custom.count) return;
-    const ColumnAlignment alignment = (ColumnAlignment)sender.indexOfSelectedItem;
-    if (_custom[(NSUInteger)row].alignment == alignment) return;
-    [self replaceCustomRow:row with:^(ColumnDefinition *column) {
-        column.alignment = alignment;
-    }];
-}
-
-// A change within one entry. The saved one takes the row's place at once, so the next edit names it as it is now.
-- (void)replaceCustomRow:(NSInteger)row with:(void (^)(ColumnDefinition *column))change {
-    ColumnDefinition *saved = [self changeCustomColumn:_custom[(NSUInteger)row]
-                                                  with:^(NSMutableArray<ColumnDefinition *> *columns, NSUInteger at) {
-        change(columns[at]);
-        return columns[at];
-    }];
-    if (!saved) return;
-    _custom[(NSUInteger)row] = saved;
-    [self reloadAfterThisTurn];
+    const NSInteger row = [_controls.tableView rowForView:sender], item = sender.indexOfSelectedItem;
+    if (row >= 0 && item >= 0) _page->setAlignment((std::size_t)row, (columns::Alignment)item);
 }
 
 - (void)showComponentInfo:(NSButton *)sender {
-    [_store showComponentInfo:sender];
+    _showInfo(sender);
 }
-
-#pragma mark - List's columns and Rows'
 
 // The list whose table this view is in, and the row it's in there.
-- (SimPlaylistColumnList *)listOfView:(NSView *)view row:(SimPlaylistColumnListRow **)outRow {
-    for (SimPlaylistColumnList *list in _lists) {
-        if (![view isDescendantOf:list.controls.tableView]) continue;
-        const NSInteger row = [list.controls.tableView rowForView:view];
-        if (row < 0 || row >= (NSInteger)list.rows.count) return nil;
-        *outRow = list.rows[(NSUInteger)row];
-        return list;
+- (std::optional<Set>)setOfView:(NSView *)view row:(std::size_t *)outRow {
+    for (SimPlaylistColumnListControls *list in [self lists]) {
+        if (![view isDescendantOf:list.tableView]) continue;
+        const NSInteger row = [list.tableView rowForView:view];
+        if (row < 0) return std::nullopt;
+        *outRow = (std::size_t)row;
+        return [self setOfTable:list.tableView];
     }
-    return nil;
-}
-
-- (SimPlaylistColumnList *)listOfTable:(NSTableView *)table {
-    for (SimPlaylistColumnList *list in _lists) {
-        if (list.controls.tableView == table) return list;
-    }
-    return nil;
-}
-
-// One change of a set's stored layout, given it as it is now. nil, or the same columns in the same order, changes nothing.
-// The tables are read again either way.
-- (void)changeList:(SimPlaylistColumnList *)list
-              with:(NSArray<ColumnDefinition *> * (^)(NSArray<ColumnDefinition *> *layout))change {
-    ColumnLayoutLoad *load = [_store loadColumnsOfSet:list.set];
-    NSArray<ColumnDefinition *> *changed = load.persistable ? change(load.columns) : nil;
-    if (changed && ![changed isEqualToArray:load.columns]) {
-        if ([_store saveColumns:changed ofSet:list.set]) {
-            NSString *set = list.set == ColumnSetRows ? SimPlaylistColumnsChangedRows : SimPlaylistColumnsChangedList;
-            [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification
-                                                                object:self
-                                                              userInfo:@{SimPlaylistColumnsChangedSetKey: set}];
-        } else {
-            list.refused = YES;
-        }
-    }
-    [self reloadAfterThisTurn];
+    return std::nullopt;
 }
 
 - (void)columnCheckClicked:(NSButton *)sender {
-    SimPlaylistColumnListRow *row = nil;
-    SimPlaylistColumnList *list = [self listOfView:sender row:&row];
-    if (!list || row.always) return;
-    const BOOL show = sender.state == NSControlStateValueOn;
-    [self endEdit];
-    [self changeList:list with:^NSArray<ColumnDefinition *> *(NSArray<ColumnDefinition *> *layout) {
-        NSArray<ColumnDefinition *> *items =
-            [ColumnDefinition chooserItemsOfSet:list.set
-                                     components:[self->_store componentColumns]
-                                         custom:[self->_store customColumnEdit].columns];
-        NSArray<ColumnDefinition *> *shown = [ColumnDefinition shownColumns:layout];
-        const NSUInteger at = [ColumnDefinition indexOfColumn:row.column inColumns:shown];
-        if ((at != NSNotFound) == show) return nil;  // another panel or page did it first
-        if (show) {
-            const NSUInteger offered = [ColumnDefinition indexOfColumn:row.column inColumns:items];
-            if (offered == NSNotFound) return nil;
-            return [ColumnDefinition layout:layout togglingItem:items[offered] allItems:items ofSet:list.set];
-        }
-        return [ColumnDefinition layout:layout togglingItem:shown[at] allItems:items ofSet:list.set];
-    }];
-}
-
-// What a row's width field shows. A stored width outside the limits shows as it is until it's edited.
-static NSString *widthText(ColumnDefinition *column) {
-    return [NSString stringWithFormat:@"%.0f", column.width];
+    std::size_t row = 0;
+    if (const auto set = [self setOfView:sender row:&row]) _page->check(*set, row, sender.state == NSControlStateValueOn);
 }
 
 - (void)columnWidthChanged:(NSTextField *)sender {
-    SimPlaylistColumnListRow *row = nil;
-    SimPlaylistColumnList *list = [self listOfView:sender row:&row];
-    // The end of an edit sends this whether or not it changed anything.
-    if (!list || !row.shown || [sender.stringValue isEqualToString:widthText(row.column)]) return;
-
+    std::size_t row = 0;
+    const auto set = [self setOfView:sender row:&row];
+    if (!set) return;
     NSScanner *scanner = [NSScanner localizedScannerWithString:sender.stringValue];
-    double typed = 0;
-    if (![scanner scanDouble:&typed] || !scanner.atEnd || !std::isfinite(typed)) {
-        sender.stringValue = widthText(row.column);
-        return;
+    double number = 0;
+    const bool reads = [scanner scanDouble:&number] && scanner.atEnd;
+    if (!_page->changeWidth(*set, row, jl::str(sender.stringValue), reads ? std::optional(number) : std::nullopt)) {
+        sender.stringValue = jl::ns(_page->look(*set, row).width);
     }
-    const double width = std::round(std::clamp(typed, simplaylist::rows::kMinColumnWidth, simplaylist::rows::kMaxColumnWidth));
-    [self changeList:list with:^NSArray<ColumnDefinition *> *(NSArray<ColumnDefinition *> *layout) {
-        NSArray<ColumnDefinition *> *shown = [ColumnDefinition shownColumns:layout];
-        const NSUInteger at = [ColumnDefinition indexOfColumn:row.column inColumns:shown];
-        if (at == NSNotFound) return nil;
-        ColumnDefinition *resized = [shown[at] copy];
-        resized.width = width;
-        NSMutableArray<ColumnDefinition *> *changed = [layout mutableCopy];
-        changed[[layout indexOfObjectIdenticalTo:shown[at]]] = resized;
-        return changed;
-    }];
 }
 
 #pragma mark - Dragging a shown row
 
 - (id<NSPasteboardWriting>)tableView:(NSTableView *)tableView pasteboardWriterForRow:(NSInteger)row {
-    SimPlaylistColumnList *list = [self listOfTable:tableView];
-    if (!list.editable || row < 0 || !NSLocationInRange((NSUInteger)row, [list shownRows])) return nil;
-    list.dragged = list.rows[(NSUInteger)row].column;
+    const auto set = [self setOfTable:tableView];
+    if (!set || row < 0 || !_page->beginDrag(*set, (std::size_t)row)) return nil;
     NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
     [item setString:@"" forType:kColumnRowType];
     return item;
@@ -473,12 +251,11 @@ static NSString *widthText(ColumnDefinition *column) {
                 validateDrop:(id<NSDraggingInfo>)info
                  proposedRow:(NSInteger)row
        proposedDropOperation:(NSTableViewDropOperation)operation {
-    SimPlaylistColumnList *list = [self listOfTable:tableView];
-    if (!list.editable || !list.dragged || info.draggingSource != tableView) return NSDragOperationNone;
-    // Among the shown ones, whatever row the pointer is over.
-    const NSRange shown = [list shownRows];
-    [tableView setDropRow:std::clamp(row, (NSInteger)shown.location, (NSInteger)NSMaxRange(shown))
-            dropOperation:NSTableViewDropAbove];
+    const auto set = [self setOfTable:tableView];
+    if (!set || info.draggingSource != tableView) return NSDragOperationNone;
+    const std::optional<std::size_t> above = _page->dropRow(*set, row);
+    if (!above) return NSDragOperationNone;
+    [tableView setDropRow:(NSInteger)*above dropOperation:NSTableViewDropAbove];
     return NSDragOperationMove;
 }
 
@@ -486,97 +263,74 @@ static NSString *widthText(ColumnDefinition *column) {
        acceptDrop:(id<NSDraggingInfo>)info
               row:(NSInteger)row
     dropOperation:(NSTableViewDropOperation)operation {
-    SimPlaylistColumnList *list = [self listOfTable:tableView];
-    ColumnDefinition *moved = list.dragged;
-    list.dragged = nil;
-    const NSRange range = [list shownRows];
-    if (!moved || info.draggingSource != tableView || row < (NSInteger)range.location || row > (NSInteger)NSMaxRange(range)) {
-        return NO;
-    }
-    ColumnDefinition *next = row < (NSInteger)NSMaxRange(range) ? list.rows[(NSUInteger)row].column : nil;
-    [self endEdit];
-    [self changeList:list with:^NSArray<ColumnDefinition *> *(NSArray<ColumnDefinition *> *layout) {
-        NSArray<ColumnDefinition *> *shown = [ColumnDefinition shownColumns:layout];
-        const NSUInteger at = [ColumnDefinition indexOfColumn:moved inColumns:shown];
-        const NSUInteger before = next ? [ColumnDefinition indexOfColumn:next inColumns:shown] : NSNotFound;
-        if (at == NSNotFound || (next && before == NSNotFound)) return nil;
-        return [ColumnDefinition columns:layout movingColumn:shown[at] before:next ? shown[before] : nil];
-    }];
-    return YES;
+    const auto set = [self setOfTable:tableView];
+    if (!set) return NO;
+    if (info.draggingSource == tableView) return _page->drop(*set, row);
+    _page->endDrag(*set);
+    return NO;
 }
 
 #pragma mark - The tables
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-    SimPlaylistColumnList *list = [self listOfTable:tableView];
-    return (NSInteger)(list ? list.rows.count : _custom.count);
+    const auto set = [self setOfTable:tableView];
+    return (NSInteger)(set ? _page->rows(*set).size() : _page->custom().size());
 }
 
 - (void)tableViewSelectionDidChange:(NSNotification *)notification {
-    if (notification.object == _controls.tableView) [self updateButtonStates];
+    NSTableView *table = _controls.tableView;
+    if (_showing || notification.object != table) return;
+    _page->select(table.selectedRow < 0 ? std::nullopt : std::optional((std::size_t)table.selectedRow));
+    [self updateButtonStates];
 }
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)row {
     if (row < 0 || row >= [self numberOfRowsInTableView:tableView]) return nil;
-    SimPlaylistColumnList *list = [self listOfTable:tableView];
-    if (list) return [self cellInList:list column:tableColumn row:list.rows[(NSUInteger)row]];
+    if (const auto set = [self setOfTable:tableView]) {
+        return [self cellInTable:tableView ofSet:*set column:tableColumn row:(std::size_t)row];
+    }
 
-    ColumnDefinition *column = _custom[(NSUInteger)row];
+    const columns::Column &column = *_page->custom()[(std::size_t)row];
+    const BOOL editable = _page->customEditable();
     NSTableCellView *cell = nil;
-    if ([tableColumn.identifier isEqualToString:@"align"]) {
+    if ([tableColumn.identifier isEqualToString:@(columns_page::kAlign)]) {
         cell = [self popupCellInTable:tableView column:tableColumn];
         NSPopUpButton *popup = cell.subviews.firstObject;
-        const NSInteger item = (NSInteger)column.alignment;
-        if (item >= 0 && item < popup.numberOfItems) [popup selectItemAtIndex:item];
-        popup.enabled = _customEditable;
+        [popup selectItemAtIndex:(NSInteger)column.alignment];
+        popup.enabled = editable;
     } else {
         cell = [self fieldCellInTable:tableView column:tableColumn action:@selector(textFieldChanged:)];
-        cell.textField.stringValue = [tableColumn.identifier isEqualToString:@"name"] ? column.name : column.pattern;
-        cell.textField.editable = _customEditable;
-        cell.textField.textColor = _customEditable ? [NSColor controlTextColor] : [NSColor disabledControlTextColor];
+        const BOOL name = [tableColumn.identifier isEqualToString:@(columns_page::kName)];
+        cell.textField.stringValue = shownText(name ? column.name : column.pattern());
+        cell.textField.editable = editable;
+        cell.textField.textColor = editable ? [NSColor controlTextColor] : [NSColor disabledControlTextColor];
     }
     return cell;
 }
 
-- (NSTableCellView *)cellInList:(SimPlaylistColumnList *)list
-                         column:(NSTableColumn *)tableColumn
-                            row:(SimPlaylistColumnListRow *)row {
-    NSTableView *table = list.controls.tableView;
-    if ([tableColumn.identifier isEqualToString:@"shown"]) {
+- (NSTableCellView *)cellInTable:(NSTableView *)table ofSet:(Set)set column:(NSTableColumn *)tableColumn row:(std::size_t)row {
+    const ColumnsPage::Look look = _page->look(set, row);
+    NSString *name = shownText(_page->rows(set)[row].column->name);
+    if ([tableColumn.identifier isEqualToString:@(columns_page::kShown)]) {
         NSTableCellView *cell = [self checkCellInTable:table column:tableColumn];
         NSButton *check = cell.subviews.firstObject;
-        check.state = row.shown || row.always ? NSControlStateValueOn : NSControlStateValueOff;
-        // As the header's menu: not the last column List shows.
-        const BOOL last = list.set == ColumnSetList && row.shown && [list shownRows].length == 1;
-        check.enabled = list.editable && !row.always && !last;
-        check.accessibilityLabel = row.column.name;
+        check.state = look.checked ? NSControlStateValueOn : NSControlStateValueOff;
+        check.enabled = look.checkEnabled;
+        check.accessibilityLabel = name;
         return cell;
     }
 
-    const BOOL width = [tableColumn.identifier isEqualToString:@"width"];
+    const BOOL width = [tableColumn.identifier isEqualToString:@(columns_page::kWidth)];
     NSTableCellView *cell = [self fieldCellInTable:table
                                             column:tableColumn
                                             action:(width ? @selector(columnWidthChanged:) : nil)];
     NSTextField *field = cell.textField;
-    const BOOL dims = !list.editable || row.always;
-    field.textColor = dims ? [NSColor disabledControlTextColor] : [NSColor controlTextColor];
-    if (!width) {
-        field.editable = NO;
-        field.stringValue = row.column.name;
-        return cell;
-    }
-    field.editable = list.editable && row.shown && !list.sizesToText;
-    field.alignment = NSTextAlignmentRight;
-    field.accessibilityLabel = [row.column.name stringByAppendingString:@" width"];
-    if (row.always) {
-        field.stringValue = ns(prefs_text::kAlwaysShown);
-    } else if (!row.shown) {
-        field.stringValue = @"";
-    } else if (list.sizesToText) {
-        field.stringValue = ns(prefs_text::kAutoWidth);
-        field.textColor = [NSColor disabledControlTextColor];
-    } else {
-        field.stringValue = widthText(row.column);
+    field.textColor = (width ? look.widthDim : look.nameDim) ? [NSColor disabledControlTextColor] : [NSColor controlTextColor];
+    field.editable = width && look.widthEditable;
+    field.stringValue = width ? jl::ns(look.width) : name;
+    if (width) {
+        field.alignment = NSTextAlignmentRight;
+        field.accessibilityLabel = jl::ns(look.widthLabel);
     }
     return cell;
 }
@@ -617,7 +371,7 @@ static NSString *widthText(ColumnDefinition *column) {
         NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, -1, NSWidth(bounds), 22) pullsDown:NO];
         popup.bordered = NO;
         popup.font = [NSFont systemFontOfSize:13];
-        [popup addItemsWithTitles:@[@"Left", @"Center", @"Right"]];
+        for (const char *item : prefs_text::kColumnAlignmentItems) [popup addItemWithTitle:@(item)];
         popup.autoresizingMask = NSViewWidthSizable;
         popup.target = self;
         popup.action = @selector(alignmentChanged:);

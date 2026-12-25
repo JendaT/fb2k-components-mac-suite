@@ -12,6 +12,7 @@
 #import "../../../../shared/PreferencesCommon.h"
 
 #include "Bridge.h"
+#include "simplaylist/ColumnsPage.h"
 #include "simplaylist/ConfigDefaults.h"
 #include "simplaylist/DisplayStyleOptions.h"
 #include "simplaylist/KindStyle.h"
@@ -23,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <span>
 
 using namespace simplaylist::prefs_cards;
 using Kind = jl::SettingRow::Kind;
@@ -63,9 +65,6 @@ constexpr CGFloat kSliderHeight = 21;
 constexpr int kPatternLineLines = 2;         // a pattern's line at least: its preview or typo warning
 constexpr CGFloat kHintLineHeight = 14;      // a line of an 11 pt hint, as addHint: reserves them
 constexpr CGFloat kValueLabelReserve = 64;   // a heading's width left to the value label right of it
-constexpr CGFloat kCustomColumnsTableHeight = 300;
-constexpr CGFloat kColumnsPageCustomTableHeight = 140;  // the same table on the Columns page, above the two lists
-constexpr CGFloat kColumnListTableHeight = 280;
 constexpr CGFloat kAddRemoveGap = 6;  // between the table and the +/- under it
 constexpr CGFloat kBadgeGap = 1;            // between Try JL Shell's title and its badge: with the labels' insets, a space
 constexpr CGFloat kGateHintGap = 2;         // between the gate and its hint
@@ -1250,13 +1249,23 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 // it on the page, in a bordered scroll view.
 static NSTableView *newTable(CGFloat width, CGFloat height, NSString *identifier) {
     NSTableView *table = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
-    table.rowHeight = 20;
+    table.rowHeight = columns_page::kRowHeight;
     table.intercellSpacing = NSMakeSize(0, 0);
     table.usesAlternatingRowBackgroundColors = NO;
     table.allowsColumnReordering = NO;
     table.allowsMultipleSelection = NO;
     table.identifier = identifier;
     return table;
+}
+
+static NSTableColumn *addTableColumn(NSTableView *table, const columns_page::TableColumn &each) {
+    NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@(each.id)];
+    column.title = @(each.title);
+    column.width = each.width;
+    column.minWidth = each.minWidth;
+    if (each.fixed) column.maxWidth = each.width;
+    [table addTableColumn:column];
+    return column;
 }
 
 - (NSScrollView *)addTable:(NSTableView *)table inFrame:(NSRect)frame {
@@ -1276,7 +1285,7 @@ static NSTableView *newTable(CGFloat width, CGFloat height, NSString *identifier
     const CGFloat bottom = [self addCustomColumnsCardTo:c
                                               pageTitle:prefs_text::kCustomColumnsPageTitle
                                                    hint:prefs_text::kCustomColumnsHint
-                                            tableHeight:kCustomColumnsTableHeight];
+                                            tableHeight:columns_page::kCustomTableHeight];
     return [self finishColumnsPage:c bottom:bottom];
 }
 
@@ -1286,7 +1295,7 @@ static NSTableView *newTable(CGFloat width, CGFloat height, NSString *identifier
     const CGFloat top = [self addCustomColumnsCardTo:c
                                            pageTitle:prefs_text::kColumnsPageTitle
                                                 hint:prefs_text::kColumnsPageCustomHint
-                                         tableHeight:kColumnsPageCustomTableHeight] + kCardGap;
+                                         tableHeight:columns_page::kCustomTableHeightOverLists] + kCardGap;
     CGFloat listBottom = 0, rowsBottom = 0;
     c.listColumns = [self addColumnListAtX:kMargin
                                        top:top
@@ -1327,26 +1336,19 @@ static NSTableView *newTable(CGFloat width, CGFloat height, NSString *identifier
     c.hintLabel = [_cards addHint:ns(hint) x:x y:&y width:kInnerWidth lines:2];
     y += kRowGap - 4;
 
-    NSTableView *table = newTable(kInnerWidth, kColumnListTableHeight, identifier);
+    NSTableView *table = newTable(kInnerWidth, columns_page::kListTableHeight, identifier);
     // The name takes what the others, of a fixed width, leave.
     table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
-    const auto add = [&](NSString *key, NSString *columnTitle, CGFloat width, BOOL fixed) {
-        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:key];
-        column.title = columnTitle;
-        column.width = width;
-        column.minWidth = fixed ? width : 60;
-        if (fixed) column.maxWidth = width;
-        column.resizingMask = fixed ? NSTableColumnNoResizing : NSTableColumnAutoresizingMask;
-        [table addTableColumn:column];
-        return column;
-    };
-    add(@"shown", @"", 24, YES);
-    add(@"name", @"Column", widths ? 144 : 240, NO);
-    if (widths) add(@"width", @"Width", 100, YES).headerToolTip = ns(prefs_text::kRowsWidthTooltip);
-    [self addTable:table inFrame:NSMakeRect(x, y, kInnerWidth, kColumnListTableHeight)];
+    for (const columns_page::TableColumn &each :
+         widths ? std::span<const columns_page::TableColumn>(columns_page::kRowsTable) : columns_page::kListTable) {
+        NSTableColumn *column = addTableColumn(table, each);
+        column.resizingMask = each.fixed ? NSTableColumnNoResizing : NSTableColumnAutoresizingMask;
+        if ([column.identifier isEqualToString:@(columns_page::kWidth)]) column.headerToolTip = ns(prefs_text::kRowsWidthTooltip);
+    }
+    [self addTable:table inFrame:NSMakeRect(x, y, kInnerWidth, columns_page::kListTableHeight)];
     [table sizeToFit];
     c.tableView = table;
-    *bottom = [self closeCardAtX:cardX top:top bottom:y + kColumnListTableHeight width:kColumnWidth];
+    *bottom = [self closeCardAtX:cardX top:top bottom:y + columns_page::kListTableHeight width:kColumnWidth];
     return c;
 }
 
@@ -1374,25 +1376,7 @@ static NSTableView *newTable(CGFloat width, CGFloat height, NSString *identifier
     table.gridStyleMask = NSTableViewSolidVerticalGridLineMask;
     table.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
 
-    NSTableColumn *nameColumn = [[NSTableColumn alloc] initWithIdentifier:@"name"];
-    nameColumn.title = @"Name";
-    nameColumn.width = 120;
-    nameColumn.minWidth = 60;
-    [table addTableColumn:nameColumn];
-
-    NSTableColumn *alignColumn = [[NSTableColumn alloc] initWithIdentifier:@"align"];
-    alignColumn.title = @"Align";
-    alignColumn.width = 65;
-    alignColumn.minWidth = 65;
-    alignColumn.maxWidth = 65;
-    [table addTableColumn:alignColumn];
-
-    // Takes the rest of the width
-    NSTableColumn *patternColumn = [[NSTableColumn alloc] initWithIdentifier:@"pattern"];
-    patternColumn.title = @"Pattern";
-    patternColumn.width = 273;
-    patternColumn.minWidth = 100;
-    [table addTableColumn:patternColumn];
+    for (const columns_page::TableColumn &each : columns_page::kCustomTable) addTableColumn(table, each);
 
     c.tableScrollView = [self addTable:table inFrame:NSMakeRect(x, y, w, tableHeight)];
     c.tableView = table;

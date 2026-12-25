@@ -27,6 +27,9 @@
 
 #import <AppKit/AppKit.h>
 #import "ColumnsOverCore.h"
+#include "Services.h"
+#include "common/Codec.h"
+#include "common/Text.h"
 #include "simplaylist/PrefsText.h"
 #include "../src/Core/CoreNames.h"
 #import "../src/Core/SimPlaylistNotifications.h"
@@ -76,46 +79,39 @@ struct Documents {
     }
 };
 
-// What the Preferences' store does, over those.
-@interface DocumentStore : NSObject <SimPlaylistColumnsPageStore>
-@property (nonatomic) Documents *documents;
-@property (nonatomic, copy) NSArray<ColumnDefinition *> *components;
-@end
-
 static ColumnDefinition *made(NSString *identifier, NSString *name, NSString *pattern, CGFloat width = 100) {
     ColumnDefinition *column = [ColumnDefinition columnWithName:name pattern:pattern width:width alignment:ColumnAlignmentLeft];
     column.identifier = identifier;
     return column;
 }
 
-@implementation DocumentStore
-- (ColumnLayoutLoad *)loadColumnsOfSet:(ColumnSet)set {
-    return [ColumnMigration loadLayout:set
-                                withIO:_documents->io()
-                              builtins:[ColumnDefinition availableColumnTemplates]
-                                   sdk:_components ?: @[]
-                              defaults:(set == ColumnSetRows
-                                            ? [ColumnDefinition defaultRowsColumns]
-                                            : @[made(@"builtin.title", @"Title", @"%title%", 250),
-                                                made(@"builtin.duration", @"Duration", @"%length%", 50)])
-                              readOnly:NO];
+// What the Preferences' store does, over those, but with other defaults for List and without the launch's move to ids.
+static ColumnsPageStore storeOver(Documents &documents, NSArray<ColumnDefinition *> *components) {
+    return {
+        .load = [&documents, components](columns::Set set) {
+            return columns::loadLayout(set, documents.io().core(), columns::templates(), coreColumns(components),
+                                       set == columns::Set::Rows
+                                           ? columns::defaultRowsColumns()
+                                           : coreColumns(@[made(@"builtin.title", @"Title", @"%title%", 250),
+                                                           made(@"builtin.duration", @"Duration", @"%length%", 50)]),
+                                       false);
+        },
+        .save = [&documents](const columns::Columns &columns, columns::Set set) {
+            return columns::saveLayout(columns, set, documents.io().core()) == columns::Outcome::Saved;
+        },
+        .customColumns = [&documents] { return columns::catalogueForEditing(documents.io().core()); },
+        .saveCustomColumns = [&documents](columns::CatalogueEdit &edit) {
+            for (const columns::ColumnPtr &column : edit.columns) {
+                // As the product's store, before it writes
+                if (!jl::text::isValidUtf8(column->name) || !jl::text::isValidUtf8(column->pattern())) return false;
+            }
+            columns::DocumentState prior{};
+            return columns::saveCatalogueEdit(edit, documents.io().core(), prior) == columns::Outcome::Saved;
+        },
+        .provided = [components] { return coreColumns(components); },
+        .newId = [] { return columns::kCustomPrefix + jl::Uuid::random().text(true); },
+    };
 }
-- (BOOL)saveColumns:(NSArray<ColumnDefinition *> *)columns ofSet:(ColumnSet)set {
-    return [ColumnMigration saveLayout:columns ofSet:set withIO:_documents->io()] == ColumnMigrationSaved;
-}
-- (ColumnCatalogueEdit *)customColumnEdit {
-    return [ColumnMigration catalogueForEditingWithIO:_documents->io()];
-}
-- (BOOL)saveCustomColumnEdit:(ColumnCatalogueEdit *)edit {
-    if (!canBeStored(edit.columns)) return NO;  // as the product's store, before it writes
-    return [ColumnMigration saveCatalogueEdit:edit withIO:_documents->io() priorState:NULL] == ColumnMigrationSaved;
-}
-- (NSArray<ColumnDefinition *> *)componentColumns {
-    return _components ?: @[];
-}
-- (void)showComponentInfo:(NSButton *)sender {
-}
-@end
 
 // Counts the posts by who and about which set, as "list", "rows" and "both".
 @interface PostLog : NSObject
@@ -180,15 +176,15 @@ void drainMain() {
 }
 
 struct Page {
-    DocumentStore *store = nil;
+    std::shared_ptr<jl::Executor> executor = jl::makeExecutor();
     SimPlaylistColumnsPage *page = nil;
     NSWindow *window = nil;
 
     Page(Documents &documents, bool lists, NSArray<ColumnDefinition *> *components = nil) {
-        store = [[DocumentStore alloc] init];
-        store.documents = &documents;
-        store.components = components;
-        page = [[SimPlaylistColumnsPage alloc] initWithStore:store showsLists:lists];
+        page = [[SimPlaylistColumnsPage alloc] initWithStore:storeOver(documents, components)
+                                                    executor:*executor
+                                                  showsLists:lists
+                                                    showInfo:^(NSButton *) {}];
         window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 700, 900)
                                              styleMask:NSWindowStyleMaskBorderless
                                                backing:NSBackingStoreBuffered
