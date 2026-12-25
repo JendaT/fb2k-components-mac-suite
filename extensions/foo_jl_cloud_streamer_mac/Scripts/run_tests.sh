@@ -25,25 +25,6 @@ FIXTURES="-DJL_FIXTURES=\"$PROJECT_DIR/Tests/fixtures\""
 # For what includes the SDK: the stand-in from Tests/FakeSDK.
 SDK_FLAGS=("$FIXTURES" -I "$PROJECT_DIR/Tests/FakeSDK")
 
-echo "==> Compiling unit tests (YtDlpParser)..."
-core_cxx "${CXXFLAGS[@]}" \
-    "$PROJECT_DIR/Tests/YtDlpParserTests.mm" \
-    "$PROJECT_DIR/src/Core/YtDlpParser.mm" \
-    -o "$TEST_BUILD_DIR/ytdlp_parser_tests"
-
-echo "==> Compiling unit tests (MixcloudParser)..."
-core_cxx "${CXXFLAGS[@]}" \
-    "$PROJECT_DIR/Tests/MixcloudParserTests.mm" \
-    "$PROJECT_DIR/src/Core/MixcloudParser.mm" \
-    -o "$TEST_BUILD_DIR/mixcloud_parser_tests"
-
-echo "==> Compiling unit tests (parsers beside those in core)..."
-core_cxx "${CXXFLAGS[@]}" \
-    "$PROJECT_DIR/Tests/ParserCompareTests.mm" \
-    "$PROJECT_DIR/src/Core/YtDlpParser.mm" \
-    "$PROJECT_DIR/src/Core/MixcloudParser.mm" \
-    -o "$TEST_BUILD_DIR/parser_compare_tests"
-
 echo "==> Compiling unit tests (CloudSearchDispatcher)..."
 core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/CloudSearchDispatcherTests.mm" \
@@ -112,13 +93,9 @@ echo "==> Compiling unit tests (YtDlpWrapper)..."
 core_cxx "${CXXFLAGS[@]}" "${SDK_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/YtDlpWrapperTests.mm" \
     "$PROJECT_DIR/src/Services/YtDlpWrapper.mm" \
-    "$PROJECT_DIR/src/Core/YtDlpParser.mm" \
     -o "$TEST_BUILD_DIR/ytdlp_wrapper_tests"
 
 echo "==> Running unit tests..."
-"$TEST_BUILD_DIR/ytdlp_parser_tests"
-"$TEST_BUILD_DIR/mixcloud_parser_tests"
-"$TEST_BUILD_DIR/parser_compare_tests"
 "$TEST_BUILD_DIR/search_dispatcher_tests"
 "$TEST_BUILD_DIR/source_policy_tests"
 "$TEST_BUILD_DIR/ytdlp_process_tests"

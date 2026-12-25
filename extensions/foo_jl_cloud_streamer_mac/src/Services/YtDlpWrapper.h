@@ -8,10 +8,10 @@
 #pragma once
 
 #include "cloud_streamer/CloudErrors.h"
-#include "../Core/CoreNamespace.h"
 #include "cloud_streamer/TrackInfo.h"
 #include "cloud_streamer/URLUtils.h"
-#include "../Core/YtDlpParser.h"
+#include "cloud_streamer/YtDlpParser.h"
+#include "../Core/CoreNamespace.h"
 #include <string>
 #include <optional>
 #include <atomic>
@@ -33,7 +33,7 @@ struct YtDlpResult {
     std::optional<TrackInfo> trackInfo;
 };
 
-// YtDlpTrackInfo (search entry) is defined in Core/YtDlpParser.h
+// YtDlpTrackInfo (search entry) is defined in cloud_streamer/YtDlpParser.h
 
 // Result of search operation
 struct YtDlpSearchResult {

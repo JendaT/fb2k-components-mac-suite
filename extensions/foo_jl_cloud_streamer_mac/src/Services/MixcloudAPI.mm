@@ -9,11 +9,17 @@
 #import <dispatch/dispatch.h>
 #include <chrono>
 
-namespace cloud_streamer {
+namespace cloud_streamer JL_HIDDEN {
 
 MixcloudAPI& MixcloudAPI::shared() {
     static MixcloudAPI instance;
     return instance;
+}
+
+// Good for as long as the data is there.
+static std::optional<std::string_view> bodyOf(NSData* data) {
+    if (!data) return std::nullopt;
+    return std::string_view((const char*)data.bytes, data.length);
 }
 
 // Transport errors that mean the network itself is down, not the service.
@@ -138,7 +144,7 @@ MixcloudSearchResult MixcloudAPI::search(
     }
 
     // Parse response
-    auto tracks = MixcloudParser::parseSearchResponse(responseData);
+    auto tracks = MixcloudParser::parseSearchResponse(bodyOf(responseData));
     if (!tracks.has_value()) {
         result.errorMessage = "Failed to parse search response";
         return result;
@@ -234,7 +240,7 @@ MixcloudTracklistResult MixcloudAPI::fetchTracklist(
     }
 
     // Parse response
-    return MixcloudParser::parseTracklistResponse(responseData);
+    return MixcloudParser::parseTracklistResponse(bodyOf(responseData));
 }
 
 } // namespace cloud_streamer

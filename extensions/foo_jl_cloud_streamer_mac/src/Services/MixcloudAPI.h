@@ -9,7 +9,7 @@
 #pragma once
 
 #import <Foundation/Foundation.h>
-#include "../Core/MixcloudParser.h"
+#include "cloud_streamer/MixcloudParser.h"
 #include "cloud_streamer/CloudErrors.h"
 #include "../Core/CoreNamespace.h"
 #include <string>
@@ -17,10 +17,10 @@
 #include <atomic>
 #include <optional>
 
-namespace cloud_streamer {
+namespace cloud_streamer JL_HIDDEN {
 
 // MixcloudTrackInfo, MixcloudSection, and MixcloudTracklistResult are
-// defined in Core/MixcloudParser.h
+// defined in cloud_streamer/MixcloudParser.h
 
 // Search result
 struct MixcloudSearchResult {
