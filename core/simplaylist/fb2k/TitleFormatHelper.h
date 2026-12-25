@@ -7,12 +7,15 @@
 //
 
 #pragma once
-#include "../fb2k_sdk.h"
+#include "common/Base.h"
+
+#include <SDK/foobar2000.h>
+
+#include <mutex>
 #include <string>
 #include <unordered_map>
-#include <mutex>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 class TitleFormatHelper {
 public:
@@ -96,4 +99,4 @@ private:
     static std::mutex s_cacheMutex;
 };
 
-} // namespace simplaylist
+JL_COMPONENT_END

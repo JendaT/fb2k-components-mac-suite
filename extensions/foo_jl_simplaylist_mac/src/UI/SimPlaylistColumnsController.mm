@@ -19,7 +19,7 @@
 #include "simplaylist/StylePreview.h"
 #include "../Core/CoreNames.h"
 #import "../Core/SimPlaylistNotifications.h"
-#import "../Core/TitleFormatHelper.h"
+#include "simplaylist/fb2k/TitleFormatHelper.h"
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"

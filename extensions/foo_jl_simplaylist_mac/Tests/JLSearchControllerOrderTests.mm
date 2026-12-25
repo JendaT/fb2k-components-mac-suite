@@ -171,6 +171,11 @@ NSView *g_browserView = nil;
 }  // namespace
 
 void fakeSdkCall(const std::string &call) { note(call); }
+
+bool jl::simplaylist::runGuarded(const char *, const std::function<void()> &body) noexcept {
+    body();
+    return true;
+}
 size_t fakeBrowserItemCount() { return g_world.browserItems; }
 size_t fakeBrowserFocusItem() { return g_world.browserFocus; }
 void fakeSetBrowserFocusItem(size_t item) { g_world.browserFocus = item; }

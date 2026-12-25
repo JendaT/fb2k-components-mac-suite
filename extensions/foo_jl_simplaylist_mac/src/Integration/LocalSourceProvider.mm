@@ -68,7 +68,7 @@
 #include "simplaylist/SearchFold.h"
 #include "../Core/ShutdownGate.h"
 #include "simplaylist/TextIndex.h"
-#include "../Core/TitleFormatHelper.h"
+#include "simplaylist/fb2k/TitleFormatHelper.h"
 #include "simplaylist/TrackFacets.h"
 #include "../Core/CoreNames.h"
 #include "PlayRouterService.h"

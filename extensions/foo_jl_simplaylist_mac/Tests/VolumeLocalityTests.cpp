@@ -2,10 +2,9 @@
 //  VolumeLocalityTests.cpp
 //  foo_simplaylist_mac
 //
-//  Unit tests for VolumeLocality: which paths count as local against a made-up mount table, the real
-//  table, and on a real tree with symlinks in it the existence check and what a drag start does with
-//  each path. And whether a file is the one the host last saw for a track, by its stats, as rows and
-//  on real files. Run by Scripts/build.sh.
+//  Unit tests for the Mac's part of VolumeLocality: the real mount table, and on a real tree with symlinks in it the
+//  existence check and what a drag start does with each path. And whether a file is the one the host last saw for a
+//  track, by its stats. The rules alone are in core/simplaylist/tests/VolumeLocalityTests.cpp. Run by Scripts/build.sh.
 //
 
 #include "../src/Core/VolumeLocality.h"
@@ -22,7 +21,6 @@ using simplaylist::DragOffer;
 using simplaylist::dragOffer;
 using simplaylist::dragOfferForTrack;
 using simplaylist::fileAtPathMatchesHostStats;
-using simplaylist::fileMatchesHostStats;
 using simplaylist::HostFileStats;
 using simplaylist::kHostTimeAtUnixEpoch;
 using simplaylist::kHostTimeSecond;
@@ -34,78 +32,6 @@ using simplaylist::mountedVolumes;
 using simplaylist::MountedVolume;
 
 namespace {
-
-const std::vector<MountedVolume> kVolumes = {
-    {"/", true},
-    {"/System/Volumes/Data", true},
-    {"/System/Volumes/Preboot", true},
-    {"/Volumes/music", false},
-    {"/Volumes/usb", true},
-    {"/Users/me/share", false},
-    {"/Users/me/share/disk", true},
-    {"/Users/me/sha\xCC\x81re", false},
-    {"/Volumes/usb/sha\xCC\x81re", false},
-    {"/stacked", true},
-    {"/stacked", false},
-};
-
-struct Row {
-    const char *path;
-    bool local;
-    const char *what;
-};
-
-const Row kRows[] = {
-    {"/Users/me/Music/a.flac", true, "on the boot volume"},
-    {"/System/Volumes/Preboot/a.flac", true, "on another local mount"},
-    {"/System/Volumes/Data/Volumes/music/a.flac", false, "a share by the data volume's name for /Volumes"},
-    {"/System/Volumes/Data/Users/me/share/a.flac", false, "or for /Users"},
-    {"/System/volumes/data/Users/me/a.flac", false, "in another case too, and even for a local file"},
-    {"/System/Volumes/Data", false, "that volume's own mount point"},
-    {"/System/Volumes/Data2/a.flac", true, "a name that only starts like it"},
-    {"/Volumes/usb/a.flac", true, "on a local disk under /Volumes"},
-    {"/Volumes/usb", true, "the mount point itself"},
-    {"/Volumes/music/a.flac", false, "on a share"},
-    {"/Volumes/music", false, "a share's mount point"},
-    {"/VOLUMES/Music/a.flac", false, "a share in another case"},
-    {"/Volumes/music2/a.flac", false, "a name that only starts like a mount, under /Volumes"},
-    {"/Volumes/usb2/a.flac", false, "not the local disk either"},
-    {"/Volumes/gone/a.flac", false, "a mount that's gone"},
-    {"/Volumes/Hudba\xC3\xA1/a.flac", false, "a mount under /Volumes whose name is in another form"},
-    {"/Users/me/share/a.flac", false, "a share mounted under a local folder"},
-    {"/Users/me/share2/a.flac", true, "a local folder that only starts like it"},
-    {"/Users/me/share/disk/a.flac", true, "a local mount under a share: the deepest decides"},
-    {"/stacked/a.flac", false, "two mounts on one point, one of them not local"},
-    {"/Users/../Volumes/music/a.flac", false, "dot dot could lead anywhere"},
-    {"/Users/./a.flac", false, "a dot too"},
-    {"/Users/me/..", false, "dot dot at the end"},
-    {"/Users/me/a..flac", true, "dots in a name are a name"},
-    {"/Users/me/.hidden/a.flac", true, "and so is a dot at the start of one"},
-    {"//Volumes/music/a.flac", false, "a doubled slash, which the kernel reads as one"},
-    {"//Volumes/usb/a.flac", false, "and the same for a local disk"},
-    {"//Users/me/a.flac", false, "and a local folder: it's no answer, whatever's there"},
-    {"/Users/me//share/a.flac", false, "a doubled slash on the way to a share mounted under a local folder"},
-    {"/Users//me/share/a.flac", false, "earlier on the way"},
-    {"/Users/me/share//a.flac", false, "after the mount point"},
-    {"/System/Volumes//Data/Users/me/share/a.flac", false, "in the data volume's own name"},
-    {"/Users/me/a.flac/", false, "a slash at the end"},
-    {"/", false, "the root: nothing after its slash"},
-    {"/Users/me/sha\xCC\x81re/a.flac", false, "a share under a local folder, with a name in one form"},
-    {"/Users/me/sh\xC3\xA1re/a.flac", true, "in the other form it gets past the text: what's left, says the header"},
-    {"/Volumes/usb/sha\xCC\x81re/a.flac", false, "a share under a local disk in /Volumes, with a name in one form"},
-    {"/Volumes/usb/sh\xC3\xA1re/a.flac", true, "in the other form it gets past the text there too"},
-    {"Users/me/a.flac", false, "not absolute"},
-    {"", false, "empty"},
-};
-
-void testTable() {
-    g_context = "by the table";
-    for (const Row &row : kRows) {
-        CHECK_EQ(isOnLocalVolume(row.path, kVolumes), row.local, row.what);
-    }
-    CHECK(!isOnLocalVolume("/Users/me/a.flac", {}), "no table says no");
-    CHECK(!isOnLocalVolume("/Users/me/a.flac", {{"/Users", false}, {"/", true}}), "a share higher up");
-}
 
 void testRealTable() {
     g_context = "the real table";
@@ -231,40 +157,6 @@ uint64_t hostTime(int64_t seconds, long nanoseconds) {
     return kHostTimeAtUnixEpoch + (uint64_t)seconds * kHostTimeSecond + (uint64_t)nanoseconds / 100;
 }
 
-void testHostStatsRule() {
-    g_context = "a file against the host's stats for the track";
-    const int64_t at = 1700000000;  // 2023
-    const HostFileStats host{4096, hostTime(at, 250000000)};
-    const struct {
-        uint64_t size;
-        int64_t seconds;
-        long nanoseconds;
-        bool match;
-        const char *what;
-    } rows[] = {
-        {4096, at, 250000000, true, "the same size and time, to 100 ns"},
-        {4096, at, 250000099, true, "under 100 ns apart is the same in the host's units"},
-        {4096, at, 0, true, "a time kept to the second on one side, a quarter second off"},
-        {4096, at, 999999999, true, "and just under a second after the host's"},
-        {4096, at + 1, 249999999, true, "just under a second either way"},
-        {4096, at + 1, 250000000, false, "a second apart is another time"},
-        {4096, at - 1, 250000000, false, "either way"},
-        {4096, at - 3600, 250000000, false, "an hour before"},
-        {4095, at, 250000000, false, "a byte shorter is another file"},
-        {8192, at, 250000000, false, "and longer"},
-        {0, at, 250000000, false, "and empty"},
-    };
-    for (const auto &row : rows) {
-        const struct timespec modified = {(time_t)row.seconds, row.nanoseconds};
-        CHECK(fileMatchesHostStats(row.size, modified, host) == row.match, row.what);
-    }
-    const struct timespec same = {(time_t)at, 250000000};
-    CHECK(!fileMatchesHostStats(4096, same, HostFileStats{}), "with no stats from the host, no file is the track's");
-    CHECK(!fileMatchesHostStats(4096, same, HostFileStats{4096, 0}), "nor with no time");
-    CHECK(!fileMatchesHostStats(UINT64_MAX, same, HostFileStats{UINT64_MAX, host.timestamp}), "nor with no size");
-    CHECK(!HostFileStats{}.known(), "the defaults are the host's none");
-}
-
 // A file of size bytes at path, last modified at seconds and nanoseconds since 1970.
 void writeFile(const std::string &path, size_t size, int64_t seconds, long nanoseconds) {
     FILE *f = fopen(path.c_str(), "w");
@@ -309,10 +201,8 @@ void testHostStatsOnFiles() {
 }  // namespace
 
 int main() {
-    testTable();
     testRealTable();
     testErrors();
-    testHostStatsRule();
 
     char temp[] = "/tmp/volume-locality.XXXXXX";
     char *made = mkdtemp(temp);

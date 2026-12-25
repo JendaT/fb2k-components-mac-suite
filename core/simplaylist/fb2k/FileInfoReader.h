@@ -2,11 +2,11 @@
 //  FileInfoReader.h
 //  foo_simplaylist_mac
 //
-//  The File Info element's SDK side (display-profiles design B.2, B.3, B.5): a track's facts for core/simplaylist/FileInfoModel.h,
+//  The File Info element's SDK side (display-profiles design B.2, B.3, B.5): a track's facts for FileInfoModel.h,
 //  and the callbacks a panel listens to.
 //
 //  readTrackFacts reads cached info only, never the file (B.3): get_browse_info_merged, which adds browse info to the
-//  primary info for streams and is false when neither is known; the location; the POSIX path as a drag takes it
+//  primary info for streams and is false when neither is known; the location; the native path as a drag takes it
 //  (DragNativePath.h: file:// off, or a mac-volume path's display text, with no resolve that could wait on a volume); the
 //  size and modified time the metadb last saw (get_stats2_), timestamp 0 meaning unknown. get_full_info_ref, which reads
 //  the file, is never called.
@@ -22,14 +22,14 @@
 
 #pragma once
 
-#include "../fb2k_sdk.h"
 #include "simplaylist/FileInfoModel.h"
-#include "../Core/CoreNames.h"
+
+#include <SDK/foobar2000.h>
 
 #include <functional>
 #include <memory>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // Cached info only: no file is opened. An invalid handle gives empty facts.
 fileinfo::TrackFacts readTrackFacts(const metadb_handle_ptr &track);
@@ -70,4 +70,4 @@ void fileInfoQuit();
 size_t fileInfoWatchCount();
 size_t fileInfoWatchesMade();
 
-}  // namespace simplaylist
+JL_COMPONENT_END

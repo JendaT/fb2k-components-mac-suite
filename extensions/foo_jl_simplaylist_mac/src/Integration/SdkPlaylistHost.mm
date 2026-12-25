@@ -17,7 +17,7 @@
 #include "../Core/CoreNames.h"
 #include "simplaylist/PlaylistDelta.h"
 #include "../Core/ShutdownGate.h"
-#include "../Core/TitleFormatHelper.h"
+#include "simplaylist/fb2k/TitleFormatHelper.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif

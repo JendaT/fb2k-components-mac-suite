@@ -15,7 +15,7 @@
 #include "simplaylist/PanelHostParams.h"
 #include "../Core/VolumeLocality.h"
 #include "../Integration/DragNativePath.h"
-#include "../Integration/FileInfoReader.h"
+#include "simplaylist/fb2k/FileInfoReader.h"
 #include "../Integration/SDKGuard.h"
 #include "Bridge.h"
 

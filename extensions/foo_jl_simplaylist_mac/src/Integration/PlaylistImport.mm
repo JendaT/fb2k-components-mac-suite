@@ -9,7 +9,7 @@
 #import "simplaylist/ImportSorter.h"
 #import "simplaylist/PlaylistActionPlan.h"
 #include "../Core/CoreNames.h"
-#import "../Core/TitleFormatHelper.h"
+#include "simplaylist/fb2k/TitleFormatHelper.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
 

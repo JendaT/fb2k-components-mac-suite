@@ -15,7 +15,7 @@
 #import "../Core/GroupPresetStore.h"
 #import "../Core/ColumnDefinition.h"
 #include "simplaylist/DisplayStyleOptions.h"
-#import "../Core/TitleFormatHelper.h"
+#include "simplaylist/fb2k/TitleFormatHelper.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "simplaylist/KindStyle.h"

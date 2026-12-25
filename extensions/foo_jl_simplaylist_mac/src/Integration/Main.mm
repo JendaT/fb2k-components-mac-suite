@@ -14,7 +14,7 @@
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistController.h"
 #import "PlaylistCallbacks.h"
-#include "FileInfoReader.h"
+#include "simplaylist/fb2k/FileInfoReader.h"
 #import "SearchPageShortcut.h"
 #import "ShellDependency.h"
 #import "../Core/GroupPresetStore.h"

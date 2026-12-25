@@ -2,8 +2,8 @@
 //  DragNativePath.h
 //  foo_simplaylist_mac
 //
-//  A track's POSIX path for a drag: at the start, on main, with nothing that can reach its volume,
-//  and for a promised URL, when something reads it.
+//  A track's POSIX path for a drag: at the start, on main, with nothing that can reach its volume (dragNativePath,
+//  core/simplaylist/fb2k/DragNativePath.h), and for a promised URL, when something reads it.
 //
 //  filesystem::g_get_native_path is what knows where a track is, but for a mac-volume:// path it goes
 //  through the host's bookmark resolver, where a call on main can wait 1 s on a volume that's not
@@ -20,24 +20,11 @@
 #include "../fb2k_sdk.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/VolumeLocality.h"
+#include "simplaylist/fb2k/DragNativePath.h"
 #import "../UI/SimPlaylistDragItem.h"
 #include "SDKGuard.h"
 
 namespace simplaylist {
-
-// False for any other scheme, as with g_get_native_path: a cloud track has no file to offer.
-inline bool dragNativePath(const char *path, pfc::string_base &out, foobar2000_io::filesystem::ptr &reuse) {
-    // A string operation: file:// off, or a bare path as it is.
-    if (foobar2000_io::extract_native_path(path, out)) return true;
-    if (!isMacVolumePath(path)) return false;
-    try {
-        foobar2000_io::filesystem::g_get_display_path(path, out, reuse);
-    } catch (...) {
-        // With no row for the volume the host throws, and this track has no file to offer.
-        return false;
-    }
-    return out.get_ptr()[0] == '/';
-}
 
 // What a promise's URL really is, when something reads it. nil leaves the text standing: the resolver
 // has no answer, or the host is on its way out and can't be asked. For a drag the read is on main. It's
@@ -48,9 +35,8 @@ inline NSString *dragPathAtRead(NSString *hostPath) {
     if (hostIsShuttingDown()) return nil;
     __block NSString *answer = nil;
     runGuarded("Drag path read", ^{
-        pfc::string8 native;
-        if (foobar2000_io::filesystem::g_get_native_path(hostPath.UTF8String, native) && native.get_ptr()[0] == '/') {
-            answer = [NSString stringWithUTF8String:native.c_str()];
+        if (const std::optional<std::string> native = resolvedNativePath(hostPath.UTF8String)) {
+            answer = [NSString stringWithUTF8String:native->c_str()];
         }
     });
     return answer;

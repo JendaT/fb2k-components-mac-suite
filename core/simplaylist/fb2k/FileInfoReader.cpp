@@ -1,16 +1,17 @@
 //
-//  FileInfoReader.mm
+//  FileInfoReader.cpp
 //  foo_simplaylist_mac
 //
 
 #include "FileInfoReader.h"
 
 #include "DragNativePath.h"
+#include "SDKGuard.h"
 
 #include <algorithm>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 namespace {
 
@@ -24,23 +25,6 @@ size_t g_made = 0;
 
 std::string textOf(const char *text) {
     return text ? std::string(text) : std::string();
-}
-
-// runGuarded's two catches around a C++ callable: a block would capture the callbacks' reference parameters as
-// references (knowledge_base/16_BLOCKS_AND_CPP_REFERENCES.md). Nothing may escape into the host's frames.
-template <typename F>
-void guarded(const char *what, F &&body) {
-    try {
-        @try {
-            body();
-        } @catch (NSException *exception) {
-            FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: " << (exception.reason.UTF8String ?: "unknown");
-        }
-    } catch (const std::exception &e) {
-        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: " << e.what();
-    } catch (...) {
-        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: unknown exception";
-    }
 }
 
 }  // namespace
@@ -76,7 +60,7 @@ fileinfo::TrackFacts readTrackFacts(const metadb_handle_ptr &track) {
     facts.subsong = track->get_subsong_index();
     pfc::string8 native;
     foobar2000_io::filesystem::ptr reuse;
-    if (dragNativePath(facts.path.c_str(), native, reuse) && native.get_ptr()[0] == '/') facts.nativePath = native.c_str();
+    if (dragNativePath(facts.path.c_str(), native, reuse) && path::isAbsolute(native.c_str())) facts.nativePath = native.c_str();
     // What the metadb last saw of the file: no stat here.
     const t_filestats2 stats = track->get_stats2_();
     if (stats.m_size != filesize_invalid) facts.size = stats.m_size;
@@ -97,7 +81,7 @@ public:
     explicit FileInfoSelectionCallback(const FileInfoEvents &events) : m_events(events) {}
     void on_selection_changed(metadb_handle_list_cref selection) override {
         if (!m_events.selection) return;
-        guarded("File Info selection", [&] { m_events.selection(selection); });
+        runGuarded("File Info selection", [&] { m_events.selection(selection); });
     }
 
 private:
@@ -114,7 +98,7 @@ public:
 private:
     void notify() {
         if (!m_events.focus) return;
-        guarded("File Info focus", [&] { m_events.focus(); });
+        runGuarded("File Info focus", [&] { m_events.focus(); });
     }
     const FileInfoEvents &m_events;
 };
@@ -132,7 +116,7 @@ public:
 private:
     void notify() {
         if (!m_events.playback) return;
-        guarded("File Info playback", [&] { m_events.playback(); });
+        runGuarded("File Info playback", [&] { m_events.playback(); });
     }
     const FileInfoEvents &m_events;
 };
@@ -143,7 +127,7 @@ public:
     void on_changed_sorted(metadb_handle_list_cref items, bool fromhook) override {
         // A display hook's: the file's info is as it was, only what titles format to changed (B.5).
         if (fromhook || !m_events.changed) return;
-        guarded("File Info metadb", [&] { m_events.changed(items); });
+        runGuarded("File Info metadb", [&] { m_events.changed(items); });
     }
 
 private:
@@ -198,4 +182,4 @@ size_t fileInfoWatchesMade() {
     return g_made;
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

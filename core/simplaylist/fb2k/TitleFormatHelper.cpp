@@ -5,9 +5,9 @@
 
 #include "TitleFormatHelper.h"
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 std::unordered_map<std::string, titleformat_object::ptr> TitleFormatHelper::s_cache;
 std::mutex TitleFormatHelper::s_cacheMutex;
 
-} // namespace simplaylist
+JL_COMPONENT_END

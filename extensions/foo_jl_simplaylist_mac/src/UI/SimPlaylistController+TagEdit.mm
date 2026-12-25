@@ -15,7 +15,7 @@
 #include "../Core/ShutdownGate.h"
 #include "simplaylist/TagEditRules.h"
 #include "../Core/CoreNames.h"
-#include "../Core/TitleFormatHelper.h"
+#include "simplaylist/fb2k/TitleFormatHelper.h"
 #include "../Core/VolumeLocality.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/SDKGuard.h"
