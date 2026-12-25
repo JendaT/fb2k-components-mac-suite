@@ -332,6 +332,12 @@ void testOpening() {
     v.model.toggle(v, 9);
     CHECK_DOUBLE_EQ(v.top, 546, "the tile's row stays, as a block of 154 closes above it");
 
+    v.model.otherPlaylist();
+    v.resizeDocument();
+    v.scroll(100);
+    v.model.toggle(v, 0);
+    CHECK_DOUBLE_EQ(v.top, 100, "the first row's tile stays too");
+
     // A block longer than the view: no further than to the tile's row.
     FakeView w(caseOf(0));
     w.model.toggle(w, 4);
@@ -377,6 +383,16 @@ void testClicks() {
         v.press(p, 0, 1);
         v.release({p.x + 3, p.y + 3.9}, 1);
         CHECK(v.chosen() == "5-10" && v.model.openStart() == 5 && v.told == 1, "less is a click");
+        v.selected.selectAll();
+        v.scroll(0);
+        v.press(v.on(0), 0, 1);
+        CHECK(v.chosen() == "0-160", "on the first album too");
+        v.selected.replace({});
+        v.selected.add({15, 20});
+        v.selected.add({30, 31});
+        v.scroll(436);
+        v.press(v.on(3), 0, 1);
+        CHECK(v.chosen() == "15-20,30-31", "whatever else is selected, and not above the first tracks alone");
     }
     {
         Albums v;
@@ -417,6 +433,14 @@ void testClicks() {
         v.model.release(v, 1, {}, false);
         CHECK_EQ(v.model.openStart(), 0, "and leaves it open");
         CHECK_EQ(v.selected.pressed(), -1, "with nothing to play");
+        v.press(v.on(1), jl::ModPrimary, 1);
+        v.model.press(v, {.at = {40, tracks - 5}});
+        CHECK_EQ(v.selected.pressed(), -1, "nor from the press before it");
+        const int redrawn = v.redrawn;
+        v.model.press(v, {.at = v.on(1), .modifiers = jl::ModPrimary});
+        CHECK_EQ(v.redrawn, redrawn + 1, "a press draws again");
+        v.model.toggle(v, 1);
+        CHECK_EQ(v.redrawn, redrawn + 2, "and so does an album that opens");
     }
 }
 
@@ -440,6 +464,19 @@ void testDoubleClicks() {
     v.model.toggle(v, 4);
     v.scroll(0);
     CHECK_EQ(twice(3), 15, "wherever its tile is by then");
+
+    v.scroll(0);
+    CHECK_EQ(twice(0), 0, "the first album plays");
+    v.scroll(0);
+    CHECK_EQ(twice(0), 0, "open too");
+    CHECK_EQ(v.model.openStart(), 0, "and is opened again");
+    v.model.toggle(v, 0);
+    v.height = 100;
+    v.click(4);
+    v.press(v.on(0), 0, 2);
+    CHECK_EQ(v.selected.pressed(), 20, "a second click that is elsewhere: the first one's tile");
+    v.release(v.pressedAt, 2);
+    v.height = 300;
 
     v.model.otherPlaylist();
     v.resizeDocument();
@@ -470,6 +507,13 @@ void testMenu() {
     v.selected.add({5, 9});
     v.model.menuPress(v, v.on(1));
     CHECK(v.chosen() == "5-10", "a part of the album isn't it");
+    v.model.toggle(v, 1);
+    v.model.press(v, {.at = {40, v.grid().openTracksTop() - 5}});
+    CHECK(!v.model.focusOnTile(v.grid(), 5), "the focus on its first row");
+    v.selected.replace({});
+    const int redrawn = v.redrawn;
+    v.model.menuPress(v, v.on(1));
+    CHECK(v.model.focusOnTile(v.grid(), 5) && v.redrawn == redrawn + 1, "goes to its tile");
     CHECK(!v.model.menuPress(v, {4, 4}), "a gap is List's");
     FakeView flat(caseOf(2));
     CHECK(!flat.model.menuPress(flat, {40, 40}), "and tracks without albums");
@@ -484,7 +528,7 @@ void testKeys() {
     CHECK(key(Key::Escape) && key(Key::Up, jl::ModPrimary), "nothing to close, but no one else's");
     CHECK(v.told == 0 && v.chosen() == "0-5", "and nothing happens");
     key(Key::Right);
-    CHECK(v.chosen() == "5-10" && v.selected.focus == 5 && v.told == 1, "right");
+    CHECK(v.chosen() == "5-10" && v.selected.focus == 5 && v.told == 1 && v.redrawn == 1, "right");
     key(Key::Down);
     CHECK(v.selected.focus == 20 && v.top == 136, "down, and its whole tile in view");
     key(Key::Down, jl::ModPrimary);
@@ -510,6 +554,10 @@ void testKeys() {
     CHECK_EQ(v.selected.focus, 155, "the last");
     key(Key::Home);
     CHECK_EQ(v.selected.focus, 0, "the first");
+    v.selected.anchor = 160;
+    key(Key::Right, jl::ModShift);
+    CHECK(v.chosen() == "5-10", "an anchor past the end");
+    v.selected.clickGroup({0, 5}, false, false);
     const int told = v.told;
     CHECK(key(Key::Left) && v.told == told, "nowhere to go");
     FakeView flat(caseOf(2));
@@ -535,6 +583,13 @@ void testEstimated() {
     v.selected.focus = v.grid().groupStart(detected);
     v.model.key(v, {.key = Key::Right, .modifiers = jl::ModShift});
     CHECK(v.chosen() == "40-" + std::to_string(v.grid().groupEnd(detected + 1)), "from an estimated one: from the nearest that isn't");
+    const int64_t last = v.grid().detectedEnd() - 1;
+    v.selected.anchor = 159;
+    v.selected.focus = v.grid().groupStart(last);
+    v.model.key(v, {.key = Key::Left, .modifiers = jl::ModShift});
+    CHECK(last < v.grid().groupCount() - 1 &&
+              v.chosen() == std::to_string(v.grid().groupStart(last - 1)) + "-" + std::to_string(v.grid().groupEnd(last)),
+          "after them too");
 }
 
 void testFocus() {
@@ -553,6 +608,11 @@ void testRowsChange() {
     v.click(1);
     v.push(grid_cases::display(v.styled, 3), 0);
     CHECK_EQ(v.model.openStart(), 5, "the same: stays open");
+    v.scroll(0);
+    v.model.toggle(v, 0);
+    v.push(grid_cases::display(v.styled, 3), 0);
+    CHECK_EQ(v.model.openStart(), 0, "the first album too");
+    v.model.toggle(v, 1);
     v.push(grid_cases::display(v.styled, 0), 0);
     CHECK_EQ(v.model.openStart(), -1, "no album at its track");
     v.push(grid_cases::display(v.styled, 3), 0);
@@ -596,6 +656,9 @@ void testAnchor() {
         return a ? std::to_string(a->index) + " " + text(a->offset) : std::string("none");
     };
     CHECK(anchor() == "0 0", "the top");
+    v.scrollToItem(0, 30);
+    CHECK(anchor() == "0 30", "the first item");
+    v.model.letGoOfTracks();
     v.scroll(100);
     CHECK(anchor() == "15 -118", "the first item that starts in view");
     v.scrollToItem(37, 30);
@@ -650,6 +713,22 @@ void testWidth() {
     same.resize(610);
     CHECK_DOUBLE_EQ(same.top, 466, "the same columns: no scroll");
     CHECK_EQ(same.model.anchor(same)->index, 37, "and the anchor holds");
+
+    same.scroll(0);
+    same.resize(605);
+    same.scroll(466);
+    CHECK(same.model.anchor(same)->index != 37, "but not one of another place");
+
+    Albums first;
+    first.scrollToItem(0, 30);
+    first.resize(420);
+    CHECK_DOUBLE_EQ(first.model.anchor(first)->offset, 30, "at the first item");
+
+    Albums unbuilt;
+    unbuilt.scroll(450);
+    unbuilt.generationNumber++;
+    unbuilt.resize(420);
+    CHECK_DOUBLE_EQ(unbuilt.top, 450, "with other rows by then there is nothing to go by");
 
     // A scroll bar that comes changes the width inside the change.
     Albums nested;

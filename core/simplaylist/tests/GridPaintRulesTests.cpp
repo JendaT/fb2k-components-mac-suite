@@ -115,6 +115,9 @@ void testTiles() {
     CHECK(tiles({0, 180, 600, 1}, {.selected = selected, .anyMatch = {}})[0].selection.has_value(), "the ring's last point below the cover");
     CHECK(!tiles({0, 181, 600, 1}, {.selected = selected, .anyMatch = {}})[0].selection, "and past it");
 
+    CHECK(tiles({178, 0, 3, 218}, {.selected = selected, .anyMatch = {}})[0].selection.has_value(), "its last points beside it");
+    CHECK(!tiles({181, 0, 3, 218}, {.selected = selected, .anyMatch = {}})[0].selection, "and past them");
+
     g_context = "find";
     const auto third = [](IndexRange tracks) { return tracks.begin <= 7 && 7 < tracks.end; };
     const auto found = tiles({0, 0, 600, 218}, {.selected = kNone, .anyMatch = third, .currentMatch = 7});
@@ -184,6 +187,8 @@ void testAhead() {
     CHECK_TEXT(ahead(albums(-1, 5, 8), 436, 218), "5-8", "detected ones");
     CHECK(GridDraw(albums(-1, 30, 32), 1, {0, 0, 600, 100}).albumsAhead().empty(), "or none");
 
+    CHECK_TEXT(ahead(albums(0, 0, 32, 600, 500), 218 + 250, 10), "0-3", "the first too");
+    CHECK_TEXT(ahead(albums(4, 0, 32, 600, 500), 0, 100), "0-6", "not with its heading out of the draw");
     CHECK_TEXT(ahead(albums(4, 0, 32, 600, 500), 436 + 250, 10), "4-6", "from the open one with its heading, however high that is");
 }
 
@@ -195,6 +200,7 @@ void testFocus() {
     CHECK(tile.tile && !tile.row, "a tile");
     CHECK_RECT(tile.tile->line, {425, 17, 158, 158});
     CHECK(!focus(12, true, 380, 100).tile, "out of the draw");
+    CHECK(focus(0, true, 0, 100).tile && !focus(15, true, 0, 218).tile, "the first of the draw's, and the first past them");
     const auto row = focus(6, false, 0, 600);
     CHECK(row.row && !row.tile, "a track");
     CHECK_RECT(*row.row, {0, 272, 600, 22});
@@ -224,6 +230,7 @@ void testArt() {
 
     CHECK_RECT(gridArtRedraw(grid, visible, 1), {0, 1000, 600, 301});
     CHECK_RECT(gridArtRedraw(grid, visible, 2), {0, 1000, 600, 300.5});
+    CHECK_RECT(gridArtRedraw(grid, {10.4, 0, 100.4, 50}, 1), {10, 0, 101, 50});
     CHECK(gridArtRedraw(flat, visible, 1).empty(), "no covers");
     const auto outside = gridArtOutside(grid, visible, {620, 2552}, 1);
     CHECK_EQ(outside.size(), 2, "above and below");
@@ -243,6 +250,10 @@ void testTracksBetween() {
     CHECK_TEXT(between(0, 300), "0-14", "both");
     CHECK_TEXT(between(300, 400), "7-29", "from one into the next row's tiles");
     CHECK_TEXT(between(225, 240), "5-5", "in the heading: the next item");
+    CHECK_TEXT(between(340, 365), "9-9", "the last track and what is under it");
+    CHECK_TEXT(between(230, 250), "5-5", "as far as the first track");
+    CHECK_TEXT(rows(gridTracksBetween(albums(0), 255, 300)), "0-2", "of the first album");
+    CHECK_TEXT(rows(gridTracksBetween(albums(31), 10 * 218 + 250 + 5 * 22, 5000)), "159-159", "past the last track");
 }
 
 }  // namespace

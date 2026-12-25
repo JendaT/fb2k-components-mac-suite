@@ -156,6 +156,7 @@ void testMarks() {
     CHECK(rowMark(7, 4, 7) == RowMark::Echo, "its echo");
     CHECK(rowMark(4, 4, 4) == RowMark::Playing, "playing wins");
     CHECK(rowMark(5, 4, 7) == RowMark::None, "another");
+    CHECK(rowMark(0, 0, -1) == RowMark::Playing, "the first track");
     CHECK(rowMark(-1, -1, -1) == RowMark::None, "no row and nothing playing");
     CHECK(markText(RowMark::Playing) == std::string("\xE2\x96\xB6 "), "a full triangle and a space");
     CHECK(markText(RowMark::Echo) == std::string("\xE2\x96\xB7 "), "an outlined one");
@@ -315,6 +316,8 @@ void testFirstCovers() {
     CHECK(covers(m, {0, 30, 400, 60}) == "0(6 32 40 40)1(6 108 40 40)", "a row half out of view");
     CHECK(covers(m, {0, 150, 400, 20}) == "1(6 156 40 40)", "a cover that has gone: the next row's");
     CHECK(covers(m, {0, 245, 400, 20}) == "1(6 204 40 40)2(6 280 40 40)", "but none of the next album");
+    const double end = album.layout.totalContentHeight();
+    CHECK(covers(m, {0, end - 20, 400, 20}).size() > 0 || covers(m, {0, end - 30, 400, 30}).size() > 0, "the last row");
     CHECK(covers(m, {0, 0, 0, 0}).empty() && covers(Album(true, flatLayout(9)).model(), {0, 0, 400, 90}).empty(), "none");
     const Album window(true, list_cases::groups(300, 100, 160), 8);
     CHECK(covers(window.model(), {0, 0, 400, 300}).empty(), "nor of estimated ones");
