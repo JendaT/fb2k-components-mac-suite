@@ -13,6 +13,20 @@
 #import "../src/Core/ColumnDefinitionStore.h"
 #import "../src/Core/ColumnMigration.h"
 #include "StoreScriptRunner.h"
+#include "simplaylist/fb2k/SDKGuard.h"
+
+#include <SDK/foobar2000.h>
+
+// The guard over the stand-ins, whose SDK has no more than a store needs: a failure is said in the console.
+bool jl::simplaylist::runGuarded(const char *what, const std::function<void()> &body) noexcept {
+    try {
+        body();
+        return true;
+    } catch (const std::exception &e) {
+        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: " << e.what();
+    }
+    return false;
+}
 
 using namespace store_script;
 

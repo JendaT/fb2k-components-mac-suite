@@ -7,9 +7,8 @@
 //  mount and a change of tags do, and what's left of it all when foobar2000 quits. The cases of a quit close the process's
 //  gate, so each runs in a process of its own: this binary again, with the case's name.
 //
-// TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkArt -DJL_OBJC_PREFIX=ArtTest
+// TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkArt
 // TEST_DEPS: src/Core/ArtPlatform.mm src/Core/ArtImage.mm ../../core/simplaylist/fb2k/ArtHostTracks.cpp src/Core/SimPlaylistNotifications.mm src/UI/AlbumArtPlaceholder.mm
-// TEST_DEPS: ../../shared/mac/MacFiles.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp ../../shared/mac/MacBridge.mm
 // TEST_FRAMEWORKS: AppKit CoreGraphics
 
 #import <Cocoa/Cocoa.h>

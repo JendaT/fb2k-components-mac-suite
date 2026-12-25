@@ -7,6 +7,7 @@
 //  are for; this says that none of them moved.
 //
 
+#define _CRT_SECURE_NO_WARNINGS  // getenv
 #include "simplaylist/SearchFold.h"
 #include "simplaylist/SubgroupDetector.h"
 #include "simplaylist/TrackPathKey.h"

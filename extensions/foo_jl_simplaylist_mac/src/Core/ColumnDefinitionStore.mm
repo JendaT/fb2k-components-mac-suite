@@ -6,19 +6,15 @@
 #import "ColumnDefinitionStore.h"
 #import "ColumnMigration.h"
 #import "ConfigHelper.h"
-#include "../Integration/SDKGuard.h"
 #include "Bridge.h"
 #include "common/Codec.h"
 #include "simplaylist/ColumnStore.h"
 #include "simplaylist/fb2k/ColumnProviders.h"
-
-static bool guarded(const char *what, const std::function<void()> &body) {
-    return simplaylist::runGuarded(what, ^{ body(); });
-}
+#include "simplaylist/fb2k/SDKGuard.h"
 
 static columns::Store &columnStore() {
-    static columns::Store store({simplaylist_config::configIO(), [] { return columns::providedColumns(guarded); }, guarded,
-                                 [] { return jl::Uuid::random().text(true); }});
+    static columns::Store store({simplaylist_config::configIO(), [] { return columns::providedColumns(simplaylist::runGuarded); },
+                                 simplaylist::runGuarded, [] { return jl::Uuid::random().text(true); }});
     return store;
 }
 
@@ -48,7 +44,7 @@ static columns::Store &columnStore() {
 }
 
 + (NSArray<ColumnDefinition *> *)columnsFromSDKProvidersComplete:(nullable BOOL *)outComplete {
-    const columns::Provided provided = columns::providedColumns(guarded);
+    const columns::Provided provided = columns::providedColumns(simplaylist::runGuarded);
     if (outComplete) *outComplete = provided.complete;
     return columnDefinitions(provided.columns);
 }
@@ -56,7 +52,7 @@ static columns::Store &columnStore() {
 + (BOOL)providerSortInfoForColumnID:(NSString *)identifier
                          sortScript:(NSString **)outScript
                   positionDependent:(BOOL *)outPositionDependent {
-    const std::optional<columns::ProvidedSort> sort = columns::providedSort(jl::str(identifier), guarded);
+    const std::optional<columns::ProvidedSort> sort = columns::providedSort(jl::str(identifier), simplaylist::runGuarded);
     if (!sort) return NO;
     *outScript = sort->script ? jl::ns(*sort->script) : nil;
     *outPositionDependent = sort->positionDependent;

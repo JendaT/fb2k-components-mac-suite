@@ -10,8 +10,6 @@
 //  per turn on.
 //
 // TEST_FRAMEWORKS: CoreGraphics
-// TEST_DEPS: ../../shared/mac/MacFiles.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp ../../shared/mac/MacBridge.mm
-// TEST_CFLAGS: -DJL_OBJC_PREFIX=ArtTest
 // TEST_FRAMEWORKS: AppKit
 
 #import <Cocoa/Cocoa.h>

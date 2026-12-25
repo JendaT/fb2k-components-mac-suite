@@ -6,6 +6,7 @@
 //  ScrollAnchorCodecTests.cpp holds the rules; this holds every answer to what was recorded.
 //
 
+#define _CRT_SECURE_NO_WARNINGS  // getenv
 #include "simplaylist/ScrollAnchorCodec.h"
 #include "FixtureFile.h"
 
