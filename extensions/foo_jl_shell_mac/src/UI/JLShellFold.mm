@@ -10,17 +10,12 @@
 #import "JLShellMenu.h"
 #import "JLShellTransport.h"
 
+#include "Bridge.h"
+#include "shell/FoldState.h"
 #include "shell/ShellGeometry.h"
 #include "shell/fb2k/ShellContext.h"
 
-#include <cmath>
-#include <string>
-
-static const NSTimeInterval kFoldAnimation = 0.2;
-static const NSTimeInterval kHeightSaveDelay = 0.3;  // after the last divider drag step
-static const CGFloat kToggleWidth = 28;
-static const CGFloat kToggleHeight = 24;
-static const CGFloat kToggleSymbolSize = 15;
+#include <memory>
 
 /// Only a drag counts as the user sizing the bottom: the window isn't being
 /// resized and the mouse button is down in this app (as the controller's
@@ -59,7 +54,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     NSImage* image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil]
                      ?: [NSImage imageWithSystemSymbolName:@"rectangle.bottomhalf.inset.filled" accessibilityDescription:nil];
     NSImageSymbolConfiguration* config =
-        [NSImageSymbolConfiguration configurationWithPointSize:kToggleSymbolSize weight:NSFontWeightMedium];
+        [NSImageSymbolConfiguration configurationWithPointSize:jl::shell::kFoldToggleSymbolSize weight:NSFontWeightMedium];
     self.image = [image imageWithSymbolConfiguration:config] ?: image;
     self.imagePosition = NSImageOnly;
     self.title = @"";
@@ -94,31 +89,98 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 
 @end
 
+@interface JLShellFoldViewController ()
+- (void)insertBottom;
+- (void)takeOutBottom;
+- (double)layOutColumn;
+- (CGFloat)currentHeight;
+- (void)setMinimums:(const jl::shell::PaneMinimums&)minimums;
+- (void)setBottomHeight:(CGFloat)height;
+- (void)unfoldAt:(CGFloat)height;
+- (void)foldAtOnce;
+- (void)animateUnfold:(unsigned)flip;
+- (void)animateFold;
+@property (nonatomic, readonly) NSSplitView* columnView;
+@property (nonatomic, readonly) NSSplitViewItem* bottomItem;
+@end
+
+namespace {
+
+/// What jl::shell::FoldState asks of the view.
+class FoldHost final : public jl::shell::FoldState::Host {
+public:
+    explicit FoldHost(JLShellFoldViewController* owner) : _owner(owner) {}
+
+    void insertBottom() override { [_owner insertBottom]; }
+    void removeBottom() override { [_owner takeOutBottom]; }
+    double layOutColumn() override { return [_owner layOutColumn]; }
+    double columnHeight() override { return NSHeight(_owner.columnView.bounds); }
+    double bottomHeight() override { return [_owner currentHeight]; }
+    bool bottomFolded() override { return _owner.bottomItem.collapsed; }
+    void setMinimums(const jl::shell::PaneMinimums& minimums) override { [_owner setMinimums:minimums]; }
+    void setBottomHeight(double height) override { [_owner setBottomHeight:height]; }
+    void unfold(std::optional<double> height) override {
+        if (height) {
+            [_owner unfoldAt:*height];
+        } else {
+            _owner.bottomItem.collapsed = NO;
+        }
+    }
+    void fold() override { [_owner foldAtOnce]; }
+    bool animates() override {
+        JLShellFoldViewController* owner = _owner;
+        return owner.view.window && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    }
+    void animateUnfold(unsigned flip) override { [_owner animateUnfold:flip]; }
+    void animateFold() override { [_owner animateFold]; }
+    void syncToggle() override { [_owner syncToggle]; }
+    void willOpen() override {
+        JLShellFoldViewController* owner = _owner;
+        if ([owner respondsToSelector:@selector(foldWillOpen)]) [owner foldWillOpen];
+    }
+    void didChange() override {
+        JLShellFoldViewController* owner = _owner;
+        if ([owner respondsToSelector:@selector(foldDidChange)]) [owner foldDidChange];
+    }
+    void didFirstFold() override {
+        JLShellFoldViewController* owner = _owner;
+        if ([owner respondsToSelector:@selector(foldDidFirstCollapse)]) [owner foldDidFirstCollapse];
+    }
+    std::optional<std::string> detail() override {
+        JLShellFoldViewController* owner = _owner;
+        return [owner respondsToSelector:@selector(foldLogDetail)] ? jl::optStr([owner foldLogDetail]) : std::nullopt;
+    }
+    std::shared_ptr<void> keepAlive() override { return std::make_shared<Strong>(Strong{_owner}); }
+
+private:
+    struct Strong {
+        JLShellFoldViewController* owner;
+    };
+    __weak JLShellFoldViewController* _owner;
+};
+
+}  // namespace
+
 @implementation JLShellFoldViewController {
-    std::string _openKey;
-    std::string _heightKey;
-    NSString* _logName;
+    std::unique_ptr<FoldHost> _host;
+    std::unique_ptr<jl::shell::FoldState> _fold;
     JLShellGapSplitViewController* _split;  // top over bottom
     NSViewController* _bottom;
     NSSplitViewItem* _topItem;
     NSSplitViewItem* _bottomItem;
-    BOOL _prepareRequested;      // the shell's window point has passed
-    BOOL _prepared;              // the bottom item has been sized
-    BOOL _prepareRetryPending;
-    BOOL _loggedCollapse;        // the first-fold hook, once per controller
-    BOOL _minimumsLowered;       // open in a column too short for the usual minimums
-    BOOL _minimumsRestorePending;
-    CGFloat _knownHeight;        // the open bottom's height before a drag
-    NSUInteger _toggleCount;     // which toggle an animation's completion belongs to
     NSLayoutConstraint* _splitBottom;  // to the root's bottom, or kGap above the footer
 }
 
 - (instancetype)initWithOpenKey:(const char*)openKey heightKey:(const char*)heightKey logName:(NSString*)logName {
     if ((self = [super initWithNibName:nil bundle:nil])) {
-        _openKey = openKey ? openKey : "";
-        _heightKey = heightKey ? heightKey : "";
-        _logName = [logName copy] ?: @"fold";
-        _open = jl::shell::config().loadInt(_openKey.c_str(), 0) != 0;
+        _host = std::make_unique<FoldHost>(self);
+        _fold = std::make_unique<jl::shell::FoldState>(*_host, jl::shell::config(), jl::shell::shellLog(),
+                                                       *jl::shell::platform().executor,
+                                                       jl::shell::FoldState::Setup{
+                                                           .openKey = openKey ?: "",
+                                                           .heightKey = heightKey ?: "",
+                                                           .name = jl::str(logName ?: @"fold"),
+                                                       });
         _toggle = [self makeToggle];
         [self syncToggle];
     }
@@ -171,24 +233,13 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 
 - (void)viewDidLayout {
     [super viewDidLayout];
-    // The window point came before the column had a height: size the bottom
-    // now, one turn later so the split isn't changed from inside its layout.
-    if (!_prepareRequested || _prepared || !_bottomItem || _prepareRetryPending) return;
-    if (NSHeight(self.view.bounds) <= 0) return;
-    _prepareRetryPending = YES;
-    __weak JLShellFoldViewController* weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        JLShellFoldViewController* strongSelf = weakSelf;
-        if (!strongSelf) return;
-        strongSelf->_prepareRetryPending = NO;
-        [strongSelf prepareFold];
-    });
+    _fold->laidOut(NSHeight(self.view.bounds));
 }
 
 #pragma mark - Toggle
 
 - (JLShellFoldToggle*)makeToggle {
-    JLShellFoldToggle* toggle = [[JLShellFoldToggle alloc] initWithFrame:NSMakeRect(0, 0, kToggleWidth, kToggleHeight)];
+    JLShellFoldToggle* toggle = [[JLShellFoldToggle alloc] initWithFrame:NSMakeRect(0, 0, jl::shell::kFoldToggleWidth, jl::shell::kFoldToggleHeight)];
     [toggle setButtonType:NSButtonTypePushOnPushOff];
     toggle.bordered = NO;
     [toggle useSymbol:@"waveform"];
@@ -200,16 +251,21 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     // on/off state as the value. The subclass sets the label.
     toggle.translatesAutoresizingMaskIntoConstraints = NO;
     [NSLayoutConstraint activateConstraints:@[
-        [toggle.widthAnchor constraintEqualToConstant:kToggleWidth],
-        [toggle.heightAnchor constraintEqualToConstant:kToggleHeight],
+        [toggle.widthAnchor constraintEqualToConstant:jl::shell::kFoldToggleWidth],
+        [toggle.heightAnchor constraintEqualToConstant:jl::shell::kFoldToggleHeight],
     ]];
     return toggle;
 }
 
+- (BOOL)isOpen {
+    return _fold->isOpen();
+}
+
 - (void)syncToggle {
-    _toggle.state = _open ? NSControlStateValueOn : NSControlStateValueOff;
-    _toggle.contentTintColor = _open ? NSColor.controlAccentColor : NSColor.secondaryLabelColor;
-    _toggle.toolTip = _open ? _hideTip : _showTip;
+    const BOOL open = self.open;
+    _toggle.state = open ? NSControlStateValueOn : NSControlStateValueOff;
+    _toggle.contentTintColor = open ? NSColor.controlAccentColor : NSColor.secondaryLabelColor;
+    _toggle.toolTip = open ? _hideTip : _showTip;
     _toggle.needsDisplay = YES;
 }
 
@@ -226,30 +282,35 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 #pragma mark - Bottom
 
 - (BOOL)hasBottom {
-    return _bottomItem != nil;
+    return _fold->hasBottom();
+}
+
+- (NSSplitView*)columnView {
+    return _split.splitView;
+}
+
+- (NSSplitViewItem*)bottomItem {
+    return _bottomItem;
 }
 
 - (void)setBottomController:(NSViewController*)bottom {
     if (!self.isViewLoaded) return;
     if (!bottom) {
-        if (!_bottomItem) return;
-        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveFoldHeight) object:nil];
-        [_split removeSplitViewItem:_bottomItem];
-        _bottomItem = nil;
-        _bottom = nil;
-        _prepared = NO;
-        [self notifyDidChange];
+        _fold->removeBottom();
         return;
     }
     if (_bottomItem) return;  // replacing isn't supported (see the header)
-
-    // The item goes in uncollapsed, so its view loads, then folds at once,
-    // with nothing drawn in between; prepareFold sizes it. Loading creates
-    // what the bottom creates up front: the pane's visualisers (so its first
-    // open is instant with versions that keep their stream while hidden), but
-    // no drawer tab (lazy pages wait for foldWillOpen).
     _bottom = bottom;
-    NSSplitViewItem* item = [NSSplitViewItem splitViewItemWithViewController:bottom];
+    _fold->addBottom();
+}
+
+/// The item goes in uncollapsed, so its view loads, then folds at once, with
+/// nothing drawn in between; prepareFold sizes it. Loading creates what the
+/// bottom creates up front: the pane's visualisers (so its first open is
+/// instant with versions that keep their stream while hidden), but no drawer
+/// tab (lazy pages wait for foldWillOpen).
+- (void)insertBottom {
+    NSSplitViewItem* item = [NSSplitViewItem splitViewItemWithViewController:_bottom];
     item.minimumThickness = jl::shell::kPaneMinHeight;
     item.holdingPriority = jl::shell::kPaneHolding;
     item.canCollapse = NO;  // a drag never folds it; only the toggle does
@@ -260,164 +321,88 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     [_split addSplitViewItem:item];
     item.collapsed = YES;
     _bottomItem = item;
-    _prepared = NO;
-    if (_prepareRequested) [self prepareFold];
-    [self notifyDidChange];
+}
+
+- (void)takeOutBottom {
+    [_split removeSplitViewItem:_bottomItem];
+    _bottomItem = nil;
+    _bottom = nil;
 }
 
 - (void)prepareFold {
-    _prepareRequested = YES;
-    if (!_bottomItem || _prepared || !self.isViewLoaded) return;
-    NSWindow* window = self.view.window;
-    if (!window) return;
-    // Measure at the real height: the turn after reaching the window can
-    // come before the window's first layout pass.
-    [window layoutIfNeeded];
-    const CGFloat column = NSHeight(_split.splitView.bounds);
-    if (column <= 0) return;  // viewDidLayout tries again
-    _prepared = YES;
+    _fold->prepare();
+}
 
-    // One synchronous block, nothing drawn in between: unfold at the wanted
-    // height, then fold again unless it was left open. AppKit restores this
-    // height on the next unfold.
-    const CGFloat height = [self wantedHeight];
-    if (_open && [self respondsToSelector:@selector(foldWillOpen)]) [self foldWillOpen];
-    [self unfoldAt:height];
-    if (!_open) {
-        _bottomItem.collapsed = YES;
-        [_split.splitView layoutSubtreeIfNeeded];
-        [self restoreUsualMinimums];
-    } else {
-        _knownHeight = [self currentHeight];
-    }
-    [self syncToggle];
-    NSString* detail = [self respondsToSelector:@selector(foldLogDetail)] ? [self foldLogDetail] : nil;
-    JLShellLog([NSString stringWithFormat:@"%@: %@ at %.0f pt of a %.0f pt column%@", _logName,
-                _open ? @"open" : @"folded, opens", height, column,
-                detail ? [NSString stringWithFormat:@" (%@)", detail] : @""]);
-    if (!_open) [self noteCollapsed];
-    [self notifyDidChange];
+/// Measured at the real height: the turn after reaching the window can come
+/// before the window's first layout pass.
+- (double)layOutColumn {
+    if (!self.isViewLoaded || !self.view.window) return 0;
+    [self.view.window layoutIfNeeded];
+    return NSHeight(_split.splitView.bounds);
 }
 
 - (IBAction)toggleFold:(id)sender {
-    [self flipRemembering:YES reason:nil];
+    _fold->toggle();
 }
 
 - (void)setOpen:(BOOL)open reason:(NSString*)reason {
-    if (open == _open) return;
-    if (_bottomItem && !_prepared) {
-        // Not sized yet: prepareFold opens it or leaves it folded, as wanted.
-        if (open && [self respondsToSelector:@selector(foldWillOpen)]) [self foldWillOpen];
-        _open = open;
-        [self syncToggle];
-        JLShellLog([NSString stringWithFormat:@"%@: %@ (%@)", _logName, open ? @"open" : @"folded", reason ?: @"set"]);
-        [self notifyDidChange];
-        return;
-    }
-    [self flipRemembering:NO reason:reason];
+    _fold->setOpen(open == YES, jl::optStr(reason));
 }
 
-/// The toggle's flip; `remember` writes the open key (a toggle), otherwise
-/// the log line names `reason`.
-- (void)flipRemembering:(BOOL)remember reason:(nullable NSString*)reason {
-    NSString* logSuffix = remember ? @"" : [NSString stringWithFormat:@" (%@)", reason ?: @"set"];
-    if (!_bottomItem) {
-        // Nothing to unfold (the column's overlay with no pane elements):
-        // the wanted state flips, and the subclass shows what it means.
-        const BOOL open = !_open;
-        if (open && [self respondsToSelector:@selector(foldWillOpen)]) [self foldWillOpen];
-        _open = open;
-        if (remember) jl::shell::config().saveInt(_openKey.c_str(), open ? 1 : 0);
-        [self syncToggle];
-        JLShellLog([NSString stringWithFormat:@"%@: %@%@", _logName, open ? @"open" : @"folded", logSuffix]);
-        [self notifyDidChange];
-        return;
-    }
-    if (!_prepared) [self prepareFold];
-    const BOOL open = !_open;
-    if (open && [self respondsToSelector:@selector(foldWillOpen)]) [self foldWillOpen];
-    _open = open;
-    [self syncToggle];
-
+/// Animated under constraints, like unfoldAt:. AppKit's own animated unfold
+/// (PreferResizingSiblingsWithFixedSplitView) judges the fit against the
+/// tallest minimum anywhere in the window, not this column's: with another
+/// column's fold open (its minimum 160 + 8 + 120), it grows the window by the
+/// whole height plus the gap even when this column holds it (found
+/// offscreen, P12: sidebar drawer open, pane opened in a 600 pt window:
+/// +242 pt). The constraint animation never moves the window and still
+/// animates.
+- (void)animateUnfold:(unsigned)flip {
     NSSplitViewItem* item = _bottomItem;
-    const NSUInteger toggle = ++_toggleCount;
-    const BOOL animate = self.view.window && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-    if (open) {
-        // The height comes from the column as it is now, before anything
-        // unfolds (design, toggle step 1).
-        const CGFloat height = [self wantedHeight];
-        if (animate) {
-            [self fitFoldedAt:height];
-            // Animated under constraints too, like unfoldAt:. AppKit's own
-            // animated unfold (PreferResizingSiblingsWithFixedSplitView)
-            // judges the fit against the tallest minimum anywhere in the
-            // window, not this column's: with another column's fold open
-            // (its minimum 160 + 8 + 120), it grows the window by the whole
-            // height plus the gap even when this column holds it (found
-            // offscreen, P12: sidebar drawer open, pane opened in a 600 pt
-            // window: +242 pt). The constraint animation never moves the
-            // window and still animates.
-            item.collapseBehavior = NSSplitViewItemCollapseBehaviorUseConstraints;
-            __weak JLShellFoldViewController* weakSelf = self;
-            [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
-                context.duration = kFoldAnimation;
-                item.animator.collapsed = NO;
-            } completionHandler:^{
-                JLShellFoldViewController* strongSelf = weakSelf;
-                if (!strongSelf || strongSelf->_toggleCount != toggle) return;  // toggled again meanwhile
-                item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
-                [strongSelf foldDidEnd:YES];
-            }];
-        } else {
-            [self unfoldAt:height];
-            [self foldDidEnd:YES];
-        }
-    } else if (animate) {
-        // A fold may start before an animated open's completion has run.
+    item.collapseBehavior = NSSplitViewItemCollapseBehaviorUseConstraints;
+    __weak JLShellFoldViewController* weakSelf = self;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
+        context.duration = jl::shell::kFoldAnimation;
+        item.animator.collapsed = NO;
+    } completionHandler:^{
+        JLShellFoldViewController* strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf->_fold->isLatest(flip)) return;  // toggled again meanwhile
         item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
-        __weak JLShellFoldViewController* weakSelf = self;
-        [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
-            context.duration = kFoldAnimation;
-            item.animator.collapsed = YES;
-        } completionHandler:^{
-            [weakSelf foldDidEnd:NO];
-        }];
-    } else {
-        item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
-        item.collapsed = YES;
-        [_split.splitView layoutSubtreeIfNeeded];
-        [self foldDidEnd:NO];
-    }
-    if (remember) jl::shell::config().saveInt(_openKey.c_str(), open ? 1 : 0);
-    JLShellLog([NSString stringWithFormat:@"%@: %@%@", _logName, open ? @"open" : @"folded", logSuffix]);
-    [self notifyDidChange];
+        strongSelf->_fold->animationEnded(true);
+    }];
 }
 
-- (void)notifyDidChange {
-    if ([self respondsToSelector:@selector(foldDidChange)]) [self foldDidChange];
+- (void)animateFold {
+    NSSplitViewItem* item = _bottomItem;
+    // A fold may start before an animated open's completion has run.
+    item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
+    __weak JLShellFoldViewController* weakSelf = self;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
+        context.duration = jl::shell::kFoldAnimation;
+        item.animator.collapsed = YES;
+    } completionHandler:^{
+        JLShellFoldViewController* strongSelf = weakSelf;
+        if (strongSelf) strongSelf->_fold->animationEnded(false);
+    }];
+}
+
+- (void)foldAtOnce {
+    _bottomItem.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
+    _bottomItem.collapsed = YES;
+    [_split.splitView layoutSubtreeIfNeeded];
 }
 
 /// Unfolds the bottom `height` tall in one synchronous block, and the window
-/// keeps its size (D358):
-/// - The minimums are set for this height first (openPaneMinimums). In a
-///   column too short for the usual 160 + 8 + 120 they are lowered while the
-///   bottom is open, since AppKit grows the window to honour minimums.
-/// - AppKit's own unfold restores the height the bottom folded at. When that
-///   height and the top's minimum don't fit the column, it grows the window
-///   by the whole height plus the gap, and a maximumThickness cap on the
-///   bottom doesn't change that (found offscreen: folded at 384, opened in a
-///   356 pt column: +392 pt). A constraint unfold, at the bottom's holding
-///   priority, can't move the window, which holds its size at a higher
-///   priority: the bottom gets what the column gives (found offscreen: no
-///   growth in any case), then the divider sets the height.
+/// keeps its size (D358). AppKit's own unfold restores the height the bottom
+/// folded at. When that height and the top's minimum don't fit the column,
+/// it grows the window by the whole height plus the gap, and a
+/// maximumThickness cap on the bottom doesn't change that (found offscreen:
+/// folded at 384, opened in a 356 pt column: +392 pt). A constraint unfold,
+/// at the bottom's holding priority, can't move the window, which holds its
+/// size at a higher priority: the bottom gets what the column gives (found
+/// offscreen: no growth in any case), then the divider sets the height.
 - (void)unfoldAt:(CGFloat)height {
     NSSplitView* splitView = _split.splitView;
-    const CGFloat column = NSHeight(splitView.bounds);
-    if (column <= 0) {  // no layout yet, so no window to grow
-        _bottomItem.collapsed = NO;
-        return;
-    }
-    [self setOpenMinimumsForHeight:height column:column];
     _bottomItem.collapseBehavior = NSSplitViewItemCollapseBehaviorUseConstraints;
     _bottomItem.collapsed = NO;
     [splitView layoutSubtreeIfNeeded];
@@ -426,19 +411,9 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     [splitView layoutSubtreeIfNeeded];
 }
 
-/// The minimums for a bottom open `height` tall in a column `column` tall
-/// (openPaneMinimums): the usual ones when they fit, otherwise lowered until
-/// it folds or the window grows enough for them.
-- (void)setOpenMinimumsForHeight:(CGFloat)height column:(CGFloat)column {
-    const jl::shell::PaneMinimums minimums = jl::shell::openPaneMinimums(height, column);
+- (void)setMinimums:(const jl::shell::PaneMinimums&)minimums {
     _topItem.minimumThickness = minimums.pages;
     _bottomItem.minimumThickness = minimums.pane;
-    _minimumsLowered = !(minimums == jl::shell::PaneMinimums{});
-    if (_minimumsLowered) {
-        JLShellLog([NSString stringWithFormat:@"%@: a %.0f pt column is short for both minimums; pages %.0f, pane %.0f "
-                                              @"while open",
-                    _logName, column, minimums.pages, minimums.pane]);
-    }
 }
 
 - (void)fitOpenFoldToColumn:(CGFloat)column {
@@ -446,12 +421,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 }
 
 - (void)fitOpenFoldToColumn:(CGFloat)column footer:(BOOL)footer {
-    // The split itself still has the height it had when the column was
-    // hidden (or before a band or the footer changed), so the column comes
-    // from the caller.
-    const CGFloat fold = jl::shell::foldHeight(column, footer);
-    if (!_bottomItem || !_prepared || !_open || _bottomItem.collapsed || fold <= 0) return;
-    [self setOpenMinimumsForHeight:jl::shell::paneHeight(jl::shell::config().loadInt(_heightKey.c_str(), 0), fold) column:fold];
+    _fold->fitOpen(column, footer == YES);
 }
 
 #pragma mark - Footer
@@ -490,55 +460,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     _splitBottom.active = YES;
 }
 
-/// Before the animated open: AppKit animates to the height the bottom
-/// folded at, which a window resize, a preset switch or leaving full screen
-/// may have left too tall for the column. So the folded bottom is set to
-/// `height` first, unfolded and folded again with nothing drawn, and keeps
-/// the minimums for it; the animated unfold then restores this height.
-- (void)fitFoldedAt:(CGFloat)height {
-    [self unfoldAt:height];
-    _bottomItem.collapsed = YES;
-    [_split.splitView layoutSubtreeIfNeeded];
-}
-
-/// The usual minimums. A folded bottom doesn't count, so the top's 160 is
-/// all the column must hold.
-- (void)restoreUsualMinimums {
-    _minimumsRestorePending = NO;
-    if (!_minimumsLowered) return;
-    _minimumsLowered = NO;
-    _topItem.minimumThickness = jl::shell::kPagesMinHeight;
-    _bottomItem.minimumThickness = jl::shell::kPaneMinHeight;
-}
-
-- (void)foldDidEnd:(BOOL)open {
-    if (open != _open || !_bottomItem) return;  // toggled again meanwhile, or removed
-    if (open) {
-        // Safety net only: the bottom was fitted to the column before it
-        // opened, but the column may have changed during the animation.
-        const CGFloat wanted = [self wantedHeight];
-        if (fabs([self currentHeight] - wanted) > 1) [self setBottomHeight:wanted];
-        _knownHeight = [self currentHeight];
-    } else {
-        [self restoreUsualMinimums];
-        [self noteCollapsed];
-    }
-}
-
-/// The first fold, once per controller.
-- (void)noteCollapsed {
-    if (_loggedCollapse || !_bottomItem) return;
-    _loggedCollapse = YES;
-    if ([self respondsToSelector:@selector(foldDidFirstCollapse)]) [self foldDidFirstCollapse];
-}
-
 #pragma mark - Height
-
-/// The remembered height, or half the column, fitted to the column.
-- (CGFloat)wantedHeight {
-    const CGFloat column = NSHeight(_split.splitView.bounds);
-    return jl::shell::paneHeight(jl::shell::config().loadInt(_heightKey.c_str(), 0), column);
-}
 
 /// The split view's arranged subview that holds the bottom.
 - (nullable NSView*)bottomArrangedView {
@@ -561,42 +483,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 }
 
 - (void)splitDidResize:(NSNotification*)notification {
-    if (!_bottomItem || _bottomItem.collapsed || !_prepared) return;
-    if (_minimumsLowered && !_minimumsRestorePending && jl::shell::columnHoldsPane(NSHeight(_split.splitView.bounds))) {
-        // The window has grown enough for the usual minimums: back to them,
-        // one turn later so the split isn't changed from inside its layout.
-        _minimumsRestorePending = YES;
-        __weak JLShellFoldViewController* weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            JLShellFoldViewController* strongSelf = weakSelf;
-            if (!strongSelf || !strongSelf->_minimumsRestorePending) return;
-            if (!jl::shell::columnHoldsPane(NSHeight(strongSelf->_split.splitView.bounds))) {
-                strongSelf->_minimumsRestorePending = NO;  // shorter again meanwhile
-                return;
-            }
-            [strongSelf restoreUsualMinimums];
-        });
-    }
-    const CGFloat height = [self currentHeight];
-    if (!JLShellIsDividerDrag(self.view.window)) {
-        _knownHeight = height;  // the window, an animation or setPosition
-        return;
-    }
-    // A side's divider drag changes the column's width, not the bottom's height.
-    if (fabs(height - _knownHeight) < 0.5) return;
-    // Default run loop mode: fires once the drag has ended.
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveFoldHeight) object:nil];
-    [self performSelector:@selector(saveFoldHeight) withObject:nil afterDelay:kHeightSaveDelay];
-}
-
-- (void)saveFoldHeight {
-    if (!_bottomItem || _bottomItem.collapsed) return;
-    const CGFloat height = [self currentHeight];
-    _knownHeight = height;
-    const long long stored = llround(height);
-    if (stored <= 0 || stored == jl::shell::config().loadInt(_heightKey.c_str(), 0)) return;
-    jl::shell::config().saveInt(_heightKey.c_str(), stored);
-    JLShellLog([NSString stringWithFormat:@"%@ height remembered: %lld", _logName, stored]);
+    _fold->resized(JLShellIsDividerDrag(self.view.window));
 }
 
 @end
