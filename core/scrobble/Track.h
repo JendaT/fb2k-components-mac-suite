@@ -11,6 +11,9 @@
 
 JL_COMPONENT_BEGIN(scrobble)
 
+/// Unix time without the fraction, as Last.fm wants it
+inline std::int64_t wholeSeconds(WallTime t) { return std::chrono::duration_cast<std::chrono::seconds>(t.time_since_epoch()).count(); }
+
 struct Track {
     enum class Status : std::int64_t {              // the numbers are stored
         Queued = 0,

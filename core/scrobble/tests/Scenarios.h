@@ -7,13 +7,11 @@
 //
 //  "== name" starts a scenario on a new Rig. "> command a | b" is something
 //  that happens, the lines after it are all that came of it. "#" is a comment.
-//  With SCENARIOS_RECORD set to a path, the file is written there again with
-//  the lines that the rig gave.
+//  The file was recorded once from the running code. It is never changed to
+//  make a test pass.
 //
 
 #pragma once
-
-#include <cstdlib>
 
 #include "common/tests/Check.h"
 #include "Fixtures.h"
@@ -41,6 +39,10 @@ inline constexpr std::int64_t kUtcOffset = 3600;
 inline constexpr const char* kKey = "testkey";
 inline constexpr const char* kSecret = "testsecret";
 inline constexpr const char* kPicture = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+/// In the order of the states' numbers
+inline constexpr const char* kServiceStates[] = {"unauthenticated", "idle", "processing", "sleeping", "suspended", "shutting down", "shut down"};
+inline constexpr const char* kAccountStates[] = {"signed out", "requesting token", "waiting for approval", "exchanging token", "signed in", "error"};
 
 class Rig {
 public:
@@ -180,7 +182,7 @@ inline std::string trimmed(std::string_view s) {
 
 template <class MakeRig> void runAll(MakeRig makeRig) {
     std::ifstream file(std::string(JL_FIXTURES) + "/scenarios.txt", std::ios::binary);
-    std::vector<std::string> lines, out;
+    std::vector<std::string> lines;
     for (std::string line; std::getline(file, line);) lines.push_back(line);
     CHECK(lines.size() > 100);
 
@@ -189,7 +191,6 @@ template <class MakeRig> void runAll(MakeRig makeRig) {
     std::vector<std::string> wanted;
     const auto compare = [&] {
         if (!rig) return;
-        for (std::string& n : rig->notes) out.push_back(n);
         if (wanted == rig->notes) CHECK(true);
         else jl::test::report(false, __FILE__, __LINE__, scenario + ", " + last + "\n  got:\n" + joined(rig->notes, "\n") + "\n  expected:\n" + joined(wanted, "\n"));
         rig->notes.clear();
@@ -201,11 +202,9 @@ template <class MakeRig> void runAll(MakeRig makeRig) {
             rig.reset();
             rig = makeRig();
             scenario = line;
-            out.push_back(line);
         } else if (line.starts_with("> ")) {
             compare();
             last = line;
-            out.push_back(line);
             const std::size_t space = line.find(' ', 2);
             Arguments a;
             const std::string rest = space == std::string::npos ? "" : line.substr(space) + " ";
@@ -214,17 +213,12 @@ template <class MakeRig> void runAll(MakeRig makeRig) {
             run(*rig, line.substr(2, space == std::string::npos ? space : space - 2), a);
         } else if (line.empty() || line.starts_with("#")) {
             compare();
-            out.push_back(line);
         } else {
             wanted.push_back(line);
         }
     }
     compare();
     rig.reset();
-    if (const char* path = std::getenv("SCENARIOS_RECORD")) {
-        std::ofstream record(path, std::ios::binary);
-        for (const std::string& line : out) record << line << "\n";
-    }
 }
 
 }  // namespace scenarios

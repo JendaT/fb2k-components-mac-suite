@@ -26,7 +26,7 @@ Track makeTrack(std::string artist, std::string title, std::int64_t duration, Wa
     track.artist = std::move(artist);
     track.title = std::move(title);
     track.duration = duration;
-    track.timestamp = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
+    track.timestamp = wholeSeconds(now);
     track.submissionId = Uuid::random().text(true);
     return track;
 }
