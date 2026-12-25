@@ -8,11 +8,13 @@ inline float2 cardioid(float t) { return 0.5 * cis(t) - 0.25 * cis(2 * t); }
 
 // Depth of a cell = iteration at which its points come closest to the trap. Depth is pitch: shallow, large cells are bass, filigree is treble
 inline float depthOf(int n) { return log2(n + 1.0) * 0.26; }
-kernel void stepState(constant U& u [[buffer(0)]], constant float* spec [[buffer(1)]], device State& s [[buffer(8)]], device float* glow [[buffer(9)]]) {
-    for (int n = 0; n < 65; ++n) {
-        int b = int(saturate(depthOf(n) / 1.35) * 440); float v = 0; for (int j = 0; j < 72; ++j) v = max(v, spec[min(b + j, 511)]);
+// One thread per depth; the first also keeps the state
+kernel void stepState(constant U& u [[buffer(0)]], constant float* spec [[buffer(1)]], device State& s [[buffer(8)]], device float* glow [[buffer(9)]], uint i [[thread_position_in_grid]]) {
+    {
+        int n = int(i), b = int(saturate(depthOf(n) / 1.35) * 440); float v = 0; for (int j = 0; j < 72; ++j) v = max(v, spec[min(b + j, 511)]);
         v *= u.playing; glow[n] += (v - glow[n]) * (1 - exp(-u.dt * (v > glow[n] ? 50 : 6)));
     }
+    if (i) return;
     float4 key = float4(u.dur + u.bpm * 7, u.p0 * 10 + u.p2, u.p1, u.p7 + 3);
     s.misc.x = any(key != s.key) ? 1 : 0; s.key = key;
     float up = 1 - exp(-u.dt * 45), dn = 1 - exp(-u.dt * 7);
@@ -73,18 +75,29 @@ kernel void bakePath(constant U& u [[buffer(0)]], device State& s [[buffer(8)]],
     p.delta = ext; o[i] = p;
 }
 
-struct Hit { float f1, f2; float2 g1, g2; int n; float pot, dist, it; float2 gp; };
-// Iterates z^2+c with the derivatives along both screen axes, so every line and slope below is known in pixels
-inline Hit iterate(float2 z, float2 zx, float2 zy, float2 c, float2 cx, float2 trap, int N) {
-    Hit h; h.f1 = 1e9; h.f2 = 1e9; h.g1 = h.g2 = 0; h.n = 0; h.pot = 0; h.dist = 1e3; h.it = N; h.gp = 0; float k = 1;
-    for (int n = 0; n < N; ++n) {
-        float2 d = z - trap; float f = length(d), late = 1 + 0.018 * n;   // later visits count as farther: near a fixed point the orbit almost stands still, and ties there would flicker
-        float2 g = float2(dot(d, zx), dot(d, zy)) / max(f, 1e-6) * late; f *= late;
-        if (f < h.f1) { h.f2 = h.f1; h.g2 = h.g1; h.f1 = f; h.g1 = g; h.n = n; } else if (f < h.f2) { h.f2 = f; h.g2 = g; }
-        zx = 2 * cmul(z, zx) + cx; zy = 2 * cmul(z, zy); z = cmul(z, z) + c; k *= 0.5;
-        float m = dot(z, z);
-        if (m > 400) { float a = sqrt(m), l = log(a); float2 gg = float2(dot(z, zx), dot(z, zy)) / a; h.pot = l * k; h.dist = a * l / max(length(gg), 1e-9); h.gp = -gg / max(length(gg), 1e-9); h.it = n + 1 - log2(l / 3.0); break; }
+struct Hit { float f1, f2; float2 g1, g2; int n; float pot, dist; };
+// Iterates z^2+c for the two visits closest to the trap (f1, f2, the first at n), with the derivatives along both screen axes, so every
+// line and slope below is known in pixels. field: also the potential outside the set and the distance to it.
+// The derivatives cost more than the orbit and count only at those visits, so the orbit runs alone first and once more up to the later one.
+inline Hit iterate(float2 z, float2 zx, float2 zy, float2 c, float2 cx, float2 trap, int N, bool field) {
+    Hit h; h.pot = 0; h.dist = 1e3; h.g1 = h.g2 = 0;
+    float F1 = 1e9, F2 = 1e9, k = 1, m = 0; int n1 = 0, n2 = -1, last = 0; float2 w = z; bool out = false;
+    for (int n = 0; n < N && !out; ++n) {
+        float2 d = w - trap; float late = 1 + 0.018 * n, F = length(d) * late;   // later visits count as farther: near a fixed point the orbit almost stands still, and ties there would flicker
+        if (F < F1) { F2 = F1; n2 = n > 0 ? n1 : -1; F1 = F; n1 = n; } else if (F < F2) { F2 = F; n2 = n; }
+        w = cmul(w, w) + c; k *= 0.5; m = dot(w, w); out = m > 400; last = n + 1;
     }
+    h.n = n1; h.f1 = F1; h.f2 = F2;
+    bool rim = field && out; if (!rim) last = max(n1, n2);
+    for (int n = 0; n <= last; ++n) {
+        if (n == n1 || n == n2) {
+            float2 d = z - trap; float late = 1 + 0.018 * n; float2 g = float2(dot(d, zx), dot(d, zy)) / max(length(d), 1e-6) * late;
+            if (n == n1) h.g1 = g; else h.g2 = g;
+        }
+        if (n == last) break;
+        zx = 2 * cmul(z, zx) + cx; zy = 2 * cmul(z, zy); z = cmul(z, z) + c;
+    }
+    if (rim) { float a = sqrt(m), l = log(a); h.pot = l * k; h.dist = a * l / max(length(float2(dot(z, zx), dot(z, zy)) / a), 1e-9); }
     return h;
 }
 inline Col colAt(const device Col* p, float x) {
@@ -182,10 +195,10 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], texture
     for (int i = 0; i < 4; ++i) {
         float2 o = off[i]; float y = yy - o.y; float2 dir = cis(a.phi + px1 * o.x), z, zx, zy;
         float over = (abs(y) - env - slope * o.x) / sqrt(1 + slope * slope);
-        if (inLens <= 0 && over > 2 * sc) { col += k.bg * 0.25; continue; }   // outside the body: nothing to iterate
+        if (inLens <= 0 && over > 0.4 * sc + 0.5) { col += k.bg * 0.25; continue; }   // outside the body: nothing to iterate
         if (inLens > 0) { z = cmul(dir, float2(y, lx + o.x) * lq); zx = cmul(dir, float2(0, lq)); zy = -dir * lq; }
         else { z = dir * y * q[0] * (1 + kq[0] * o.x); zx = cmul(z, float2(kq[0], px1)); zy = -dir * q[0]; }
-        Hit h = iterate(z, zx, zy, a.c + cx * o.x, cx, trap, N);
+        Hit h = iterate(z, zx, zy, a.c + cx * o.x, cx, trap, N, inLens > 0);
         float body = inLens > 0 ? (h.pot < LEVEL ? 1 : 0) : saturate(0.5 - over);
         float skin = inLens > 0 ? line(abs(h.pot - LEVEL) * h.dist / max(h.pot, 1e-6), 1.1 * sc) : line(abs(over), 0.8 * sc);
         float ring = 0; inside += body * 0.25;
@@ -194,10 +207,15 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], texture
             ring = line(f, 0.5 * sc) * 0.26 * exp(-g * 0.22);
         }
         float bright = mix(0.62, 0.95, inLens) + 0.5 * near + 0.8 * pulse * (1 - inLens) + (1 - u.dark) * (0.55 + 0.35 * small);
-        float cover = saturate(max(max(engraving(h, L, sc, fade, u.p6) * body, skin), ring) * bright);
-        float3 un = mix(k.bg, k.ink, u.dark > 0.5 ? cover : pow(cover, 0.72));
-        float3 p = mix(mix(k.bg, k.gold, ring * 0.6), enamel(h, a.band, glow[h.n] * live, k, L, lit, sc, fade, inLens > 0 ? 0.0 : pulse), body);
-        p = mix(p, k.gold * (lit + 1.2 * pulse * (1 - inLens)), skin);
+        float3 un = 0, p = 0;                                                 // only the front's own columns show both
+        if (played < 1) {
+            float cover = saturate(max(max(engraving(h, L, sc, fade, u.p6) * body, skin), ring) * bright);
+            un = mix(k.bg, k.ink, u.dark > 0.5 ? cover : pow(cover, 0.72));
+        }
+        if (played > 0) {
+            p = mix(mix(k.bg, k.gold, ring * 0.6), enamel(h, a.band, glow[h.n] * live, k, L, lit, sc, fade, inLens > 0 ? 0.0 : pulse), body);
+            p = mix(p, k.gold * (lit + 1.2 * pulse * (1 - inLens)), skin);
+        }
         col += mix(un, p, played) * 0.25;
     }
     if (inLens <= 0) {
