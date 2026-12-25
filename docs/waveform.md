@@ -44,7 +44,7 @@ Every style can show **Stereo** (L and R apart) or **Mono** (both mixed into one
 
 ### GPU Designs
 
-Settings start with a **Category**. Classic, the default, holds the styles above. The other six hold 20 animated designs that draw the waveform, the cursor and the background as one picture, computed from the track's own spectrum, harmony, repeats and hits. Every picture below is the same track at the same moment.
+Settings start with a **Category**. Classic, the default, holds the styles above. The other seven hold 24 animated designs that draw the waveform, the cursor and the background as one picture, computed from the track's own spectrum, harmony, repeats and hits. Every picture below is the same track at the same moment.
 
 Seeking works the same in all of them, as do the hover readout, loudness summary, clip and phrase markers, time ruler and mixer. Zoom, the glass background, the level scale and the played-part settings belong to Classic.
 
@@ -151,6 +151,26 @@ Ink on water and thread on a loom.
 **Bar Loom**: The track is folded at its bar length and woven: across is the whole track, down is one bar. A steady kick makes even bands, and a fill shows as a flaw in the cloth.
 
 ![Bar Loom](images/waveform-designs/bar-loom.webp)
+
+#### Cosmos
+
+Cosmic architecture made of 3D fractals: the Mandelbulb and its relatives.
+
+**Basilica**: One long temple in open space, grown from Mandelbulbs. Its domes stand on the loudest passages, and lamps on slender spires mark the peaks. Moonlit stone waits ahead; behind the cursor, a star inside a living bulb, warm light burns in every window.
+
+![Basilica](images/waveform-designs/basilica.webp)
+
+**Hollow Moon**: A moon hollowed out by the track: rows of ribbed vaults hung with fractal rosettes, and the opening they leave is the waveform. The cursor ignites a nebula in the colours of the harmony, and kicks run away from you through the arches.
+
+![Hollow Moon](images/waveform-designs/hollow-moon.webp)
+
+**Shipyard**: A ship as long as the song, still in its dock: bare steel truss ahead of the cursor, a plated and lit hull behind it. Welders at the cursor throw sparks on every hit, and the windows show the spectrum.
+
+![Shipyard](images/waveform-designs/shipyard.webp)
+
+**Daybreak**: A city of fractal towers on a planet, seen from low orbit; its skyline is the loudness. The cursor is the sunrise: behind it daylight and long shadows, ahead a night lit by windows in step with the spectrum.
+
+![Daybreak](images/waveform-designs/daybreak.webp)
 
 #### Settings of a design
 

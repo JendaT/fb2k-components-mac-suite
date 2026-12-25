@@ -23,7 +23,7 @@ JL_COMPONENT_ABOUT(
     "Features:\n"
     "- Full-track waveform with per-track loudness analysis (BS.1770)\n"
     "- Layered, Simple (two-tone, glow, heat) and Classic (solid, heat map, rainbow) styles\n"
-    "- 20 animated GPU designs in six categories, each with its own settings\n"
+    "- 24 animated GPU designs in seven categories, each with its own settings\n"
     "- Stereo, mono or split (L up, R down) channels\n"
     "- Hover readout, loudness summary and clip markers\n"
     "- Time ruler and dB level scale\n"

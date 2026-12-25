@@ -4,6 +4,9 @@ All notable changes to Waveform Seekbar will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Cosmos**: A seventh category with four designs built from 3D fractals: Basilica, Hollow Moon, Shipyard and Daybreak.
+
 ## [2.2.0] - 2026-12-25
 
 ### Added

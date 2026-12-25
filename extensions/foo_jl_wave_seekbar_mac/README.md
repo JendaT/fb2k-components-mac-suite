@@ -20,7 +20,7 @@ An interactive waveform display and seekbar for foobar2000 macOS.
 
 ![Waveform Seekbar in the Classic Solid style](../../docs/images/waveform-classic-solid.png)
 
-GPU designs, 6 of 20 ([all of them](../../docs/waveform.md#gpu-designs)):
+GPU designs, 7 of 24 ([all of them](../../docs/waveform.md#gpu-designs)):
 
 Canyon Sun (Light)
 
@@ -45,6 +45,10 @@ One Wind (Arcade)
 Raked Ink (Craft)
 
 ![Raked Ink](../../docs/images/waveform-designs/raked-ink.webp)
+
+Daybreak (Cosmos)
+
+![Daybreak](../../docs/images/waveform-designs/daybreak.webp)
 
 ## Requirements
 

@@ -26,6 +26,7 @@
 #import <mach/mach.h>
 
 #include <algorithm>
+#include <numeric>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -792,6 +793,20 @@ int timing(const std::string& only) {
             printf("    %5.2f (%5.2f)", median, high);
         }
         printf("\n");
+        // What a design builds when it starts: its slowest frame among the first 90, the lowest of three starts
+        for (const Size& size : {Size{2000, 130, "2000x130"}, Size{4096, 366, "4096x366"}}) {
+            double slowest = 1e9, sum = 1e9;
+            for (int start = 0; start < 3; ++start) {
+                Player player(device, queue, program, size, true, track, design.slug);
+                player.setDesign(design);
+                player.in.position = 100;
+                player.run(90, true);
+                if (player.gpuMs.empty()) break;
+                slowest = std::min(slowest, *std::max_element(player.gpuMs.begin(), player.gpuMs.end()));
+                sum = std::min(sum, std::accumulate(player.gpuMs.begin(), player.gpuMs.end(), 0.0));
+            }
+            printf("   start at %s: slowest frame %.1f, first 90 together %.0f\n", size.name, slowest, sum);
+        }
         fflush(stdout);
     }
     return g_failures ? 1 : 0;

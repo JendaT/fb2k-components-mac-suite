@@ -71,7 +71,7 @@ A design must:
 - `check`: every design, size, theme and kind of track, a tall panel and very wide, low ones, with Metal validation; errors, NaN, blank or still pictures.
 - `settle`: the picture with `settles` against the one with all passes run; every setting changed while running against a start with it.
 - `view`: pausing, hiding, resizing, quality, quick switches, leaks.
-- `time`: GPU time a frame.
+- `time`: GPU time a frame, and the slowest frame while a design builds its picture, also at 8192x732 pixels.
 - `frames FOLDER`, then `compare FOLDER`: a fixed sequence of pictures before and after a change that must not be seen. All designs repeat to the bit but Rhyme Vault, which is only compared roughly. About 1 GB.
 - `quality FOLDER`: PNGs at high and reduced quality.
 
