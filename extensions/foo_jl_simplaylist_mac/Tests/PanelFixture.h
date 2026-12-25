@@ -33,6 +33,7 @@
 #import "../src/UI/SimPlaylistView.h"
 
 #import "HostFakes.h"
+#include "simplaylist/LocalGroups.h"
 
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -255,6 +256,7 @@ inline size_t addPlaylist(const std::string &name, size_t tracks, size_t album =
         for (const char *pattern : {"%title%"}) track.texts[pattern] = name + " track " + n;
         track.texts["%artist%"] = track.texts["[%artist%]"] = name;
         track.texts[""] = "";
+        track.texts[LocalGroups::kScript] = name + "\x1f" + group + "\x1f" + name + "\x1f" "2001";
         const auto settings = simplaylist::loadSettings();
         track.texts[settings.headerPattern] = group;
         track.texts[settings.subgroupPattern] = "";

@@ -1,0 +1,632 @@
+//
+//  SimPlaylistPanelTests.mm
+//  foo_simplaylist_mac
+//
+//  A whole panel over the test's own foobar2000 (PanelFixture.h): in what order a settings change and an adopted style reach
+//  its parts, what follows the selection, what a role panel says and makes, its menus, the tag field, Find, the links, and
+//  its end.
+//
+// TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
+// TEST_DEPS: src/UI/SimPlaylistController.mm src/UI/SimPlaylistController+Binding.mm src/UI/SimPlaylistController+Find.mm
+// TEST_DEPS: src/UI/SimPlaylistController+HeaderSort.mm src/UI/SimPlaylistController+Links.mm src/UI/SimPlaylistController+Status.mm
+// TEST_DEPS: src/UI/SimPlaylistController+Styles.mm src/UI/SimPlaylistController+TagEdit.mm
+// TEST_DEPS: src/UI/SimPlaylistColumnsController.mm src/UI/SimPlaylistContextMenu.mm src/UI/SimPlaylistFindBar.mm
+// TEST_DEPS: src/UI/SimPlaylistHeaderBar.mm src/UI/SimPlaylistHeaderSortMenu.mm src/UI/SimPlaylistPanelSide.mm
+// TEST_DEPS: src/UI/SimPlaylistRoleBand.mm src/UI/SimPlaylistRowProvider.mm src/UI/SimPlaylistStatusPill.mm
+// TEST_DEPS: src/UI/SimPlaylistStatusPopover.mm src/UI/SimPlaylistStyleMenu.mm src/UI/SimPlaylistTrackMenu.mm
+// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
+// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm src/UI/AlbumArtPlaceholder.mm
+// TEST_DEPS: src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm src/Core/DecorationStore.mm
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/SimPlaylistNotifications.mm src/Core/ColumnFitter.mm src/Core/ColumnMigration.mm
+// TEST_DEPS: src/Core/ColumnDefinition.mm src/Core/ColumnDefinitionStore.mm src/Core/GroupPreset.mm src/Core/GroupPresetStore.mm
+// TEST_DEPS: src/Core/PlaylistCommands.mm src/Integration/HostServices.mm src/Integration/SimPlaylistSettingsLoader.mm
+// TEST_DEPS: src/Integration/DragSourceBuilder.mm src/Integration/GroupDetectionService.mm src/Integration/LayoutCache.mm
+// TEST_DEPS: src/Integration/PlayRouterService.mm src/Integration/PlaylistCallbacks.mm src/Integration/PlaylistFindIndex.mm
+// TEST_DEPS: src/Integration/PlaylistKindsService.mm src/Integration/SdkPlaylistHost.mm
+// TEST_DEPS: ../../core/simplaylist/fb2k/BrowsingVerbs.cpp ../../core/simplaylist/fb2k/ColumnProviders.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/ConfigAnchorStore.cpp ../../core/simplaylist/fb2k/ConfigStore.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/FindIndex.cpp ../../core/simplaylist/fb2k/LayoutDetection.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/PanelCallbacks.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkKindsHost.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TagRead.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/TagWriter.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/LocalCorpus.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
+// TEST_FRAMEWORKS: AppKit QuartzCore
+//
+
+#import "PanelFixture.h"
+#import "../src/Core/ColumnDefinition.h"
+#include "../src/Integration/PlaylistKindsService.h"
+#import "../src/UI/SimPlaylistController+Binding.h"
+#import "../src/UI/SimPlaylistController+Find.h"
+#import "../src/UI/SimPlaylistController+Links.h"
+#import "../src/UI/SimPlaylistController+Styles.h"
+#import "../src/UI/SimPlaylistFindBar.h"
+#import "../src/UI/SimPlaylistMenuSearch.h"
+#import "../src/UI/SimPlaylistRoleBand.h"
+#import "../src/UI/SimPlaylistStyleMenu.h"
+#import "../src/UI/SimPlaylistView+Edit.h"
+
+@interface SimPlaylistView (PanelTest)
+- (void)edit_open:(SimPlaylistTagEdit *)edit at:(jl::simplaylist::TextPlace)place;
+@end
+
+using namespace panel_fixture;
+using simplaylist::PlaylistRef;
+using jl::simplaylist::PanelRole;
+
+// --- What reaches a panel's parts, in order ---
+
+static bool g_tracing = false;
+static void trace(const std::string &line) { if (g_tracing) note(line); }
+template <class Block>
+static IMP replace(Class cls, SEL name, Block (^with)(IMP before)) {
+    Method method = class_getInstanceMethod(cls, name);
+    IMP before = method_getImplementation(method);
+    return method_setImplementation(method, imp_implementationWithBlock(with(before)));
+}
+static void traceParts() {
+    Class columns = [SimPlaylistColumnsController class], view = [SimPlaylistView class], header = [SimPlaylistHeaderBar class];
+    typedef void (^OnBool)(id, BOOL);
+    replace<OnBool>(columns, @selector(setGroupColumnHidden:), ^OnBool(IMP before) {
+        return ^(id self, BOOL on) {
+            trace(on ? "group column hidden" : "group column shown");
+            ((void (*)(id, SEL, BOOL))before)(self, @selector(setGroupColumnHidden:), on);
+        };
+    });
+    replace<OnBool>(columns, @selector(setGroupColumnHiddenDeferringPost:), ^OnBool(IMP before) {
+        return ^(id self, BOOL on) {
+            trace(on ? "group column hidden, told later" : "group column shown, told later");
+            ((void (*)(id, SEL, BOOL))before)(self, @selector(setGroupColumnHiddenDeferringPost:), on);
+        };
+    });
+    replace<OnBool>(columns, @selector(loadRowsColumnsReadOnly:), ^OnBool(IMP before) {
+        return ^(id self, BOOL on) {
+            trace(on ? "Rows columns read" : "Rows columns loaded");
+            ((void (*)(id, SEL, BOOL))before)(self, @selector(loadRowsColumnsReadOnly:), on);
+        };
+    });
+    replace<OnBool>(header, @selector(setHidden:), ^OnBool(IMP before) {
+        return ^(id self, BOOL on) {
+            trace(on ? "header hidden" : "header shown");
+            ((void (*)(id, SEL, BOOL))before)(self, @selector(setHidden:), on);
+        };
+    });
+    typedef BOOL (^OnAnchor)(id, NSInteger *, double *);
+    replace<OnAnchor>(view, @selector(anchorIndex:offset:), ^OnAnchor(IMP before) {
+        return ^BOOL(id self, NSInteger *index, double *offset) {
+            trace("anchor read");
+            return ((BOOL (*)(id, SEL, NSInteger *, double *))before)(self, @selector(anchorIndex:offset:), index, offset);
+        };
+    });
+    typedef void (^OnScroll)(id, NSInteger, CGFloat);
+    replace<OnScroll>(view, @selector(scrollToPlaylistIndex:pixelOffset:), ^OnScroll(IMP before) {
+        return ^(id self, NSInteger index, CGFloat offset) {
+            trace("scroll to " + std::to_string(index) + " at " + std::to_string((int)offset));
+            ((void (*)(id, SEL, NSInteger, CGFloat))before)(self, @selector(scrollToPlaylistIndex:pixelOffset:), index, offset);
+        };
+    });
+    typedef void (^OnReload)(id);
+    replace<OnReload>(view, @selector(reloadData), ^OnReload(IMP before) {
+        return ^(id self) {
+            trace("reload");
+            ((void (*)(id, SEL))before)(self, @selector(reloadData));
+        };
+    });
+}
+static void settingsChanged() {
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+}
+static void showStyle(int64_t style) {
+    storeNumber("display_style", style);
+    settingsChanged();
+}
+static double topOf(const Panel &p) { return NSMinY(p.scroll().contentView.bounds); }
+static void scrollTo(const Panel &p, double y) {
+    NSClipView *clip = p.scroll().contentView;
+    [clip scrollToPoint:NSMakePoint(0, y)];
+    [p.scroll() reflectScrolledClipView:clip];
+}
+
+static void testSettings() {
+    addPlaylist("A", 300);
+    traceParts();
+    g_tracing = true;
+    Panel p;
+    std::erase_if(g_log, [](const std::string &line) { return line.starts_with("art "); });
+    EXPECT("a panel made",
+           {"header shown", "group column shown", "header hidden", "reload", "header shown", "reload", "reload",
+            "header hidden", "reload", "anchor read", "reload", "scroll to 0 at -34", "anchor read", "reload"});
+    settingsChanged();
+    EXPECT("a change of nothing", {});
+    storeNumber("column_header_size", 2);
+    settingsChanged();
+    EXPECT("a taller header", {"anchor read", "header shown", "reload", "scroll to 0 at -34"});
+    showStyle(1);
+    EXPECT("Rows",
+           {"anchor read", "Rows columns loaded", "group column hidden", "reload", "header hidden", "reload",
+            "scroll to 0 at -68", "Rows columns loaded"});
+    showStyle(2);
+    EXPECT("Grid", {"anchor read", "group column hidden", "header hidden", "reload", "scroll to 0 at -68"});
+    showStyle(0);
+    EXPECT("List again", {"anchor read", "group column shown", "reload", "header shown", "reload", "scroll to 0 at -34"});
+}
+
+static void testAdopt() {
+    addPlaylist("A", 60);
+    addPlaylist("B", 60);
+    const std::string linked = PlaylistRef::fromGuid(state().playlists[1].guid).toString();
+    state().config["jl.playlist.kinds"] = linked + " linked:traktor\n";
+    simplaylist::startPlaylistKinds();
+    settle(0.05);
+    storeNumber("linked_display_style", 1);
+    Panel p;
+    Panel own(@{@"jl_style": @"grid"});
+    CHECK_EQ(p.controller.appliedSettings.displayStyle, 0, "List, as playlists are");
+    CHECK_EQ(own.controller.appliedSettings.displayStyle, 2, "the layout's own style");
+    traceParts();
+    g_tracing = true;
+    g_log.clear();
+    state().active = 1;
+    [p.controller handlePlaylistSwitched];
+    EXPECT("a linked playlist's style is there before its rows",
+           {"anchor read", "anchor read", "art 1:", "Rows columns loaded", "group column hidden, told later", "reload",
+            "header hidden", "reload", "reload"});
+    CHECK_EQ(p.controller.appliedSettings.displayStyle, 1, "Rows");
+    CHECK(p.header().hidden, "with no header");
+    p.settled();
+    state().active = 0;
+    g_log.clear();
+    [p.controller handlePlaylistSwitched];
+    EXPECT("and goes with it",
+           {"anchor read", "anchor read", "art 1:", "group column shown, told later", "reload", "header shown", "reload",
+            "scroll to 0 at -34", "reload"});
+    p.settled();
+    g_tracing = false;
+    state().active = 1;
+    [own.controller handlePlaylistSwitched];
+    CHECK_EQ(own.controller.appliedSettings.displayStyle, 2, "a panel whose layout has a style keeps it");
+}
+
+static void testPin() {
+    addPlaylist("A", 300);
+    Panel p;
+    scrollTo(p, 2010);
+    showStyle(1);
+    const double rows = topOf(p);
+    showStyle(2);
+    showStyle(0);
+    CHECK_DOUBLE_EQ(topOf(p), 2010, "round the styles and back at the same place");
+    showStyle(1);
+    CHECK_DOUBLE_EQ(topOf(p), rows, "and in Rows too");
+    scrollTo(p, rows + 500);
+    showStyle(0);
+    CHECK(fabs(topOf(p) - 2010) > 100, "a scroll in between counts");
+
+    scrollTo(p, 2010);
+    showStyle(1);
+    storeNumber("show_first_subgroup_header", simplaylist::loadSettings().showFirstSubgroup ? 0 : 1);
+    settingsChanged();
+    p.settled();
+    showStyle(0);
+    CHECK_DOUBLE_EQ(topOf(p), 1998, "and so does another grouping");
+}
+
+static void holderLines(const char *what, Lines want, int line) {
+    Lines got;
+    for (std::string &one : std::exchange(state().log, {})) if (one.starts_with("holder")) got.push_back(std::move(one));
+    g_log = got;
+    expectLines(want, what, __FILE__, line);
+}
+#define EXPECT_HOLDERS(what, ...) holderLines(what, Lines __VA_ARGS__, __LINE__)
+static NSString *guidOf(size_t playlist) {
+    return @(("guid:{" + PlaylistRef::fromGuid(state().playlists[playlist].guid).toString() + "}").c_str());
+}
+
+static void testHolder() {
+    addPlaylist("A", 6);
+    addPlaylist("B", 6);
+    Panel a;
+    EXPECT_HOLDERS("a panel on the active playlist tracks", {"holder 1 tracks"});
+    [a.controller handlePlaybackNewTrack];
+    EXPECT_HOLDERS("a new track", {"holder 1 tracks again"});
+    [a.window makeFirstResponder:a.view()];
+    EXPECT_HOLDERS("its focus", {});
+    Panel b(@{@"jl_bind": guidOf(1)});
+    EXPECT_HOLDERS("a panel of its own playlist takes none", {});
+    [b.window makeFirstResponder:b.view()];
+    EXPECT_HOLDERS("until it has the focus: its own tracks, and the other lets go",
+                   {"holder 2 sets nothing", "holder 1 goes"});
+    state().playlists[1].selected[2] = true;
+    [b.controller handleSelectionChangedInPlaylist:PlaylistRef::fromGuid(state().playlists[1].guid) bound:YES];
+    EXPECT_HOLDERS("its selection", {"holder 2 sets /music/B/2"});
+    [b.controller handlePlaybackNewTrack];
+    EXPECT_HOLDERS("a new track", {"holder 2 sets /music/B/2"});
+    [a.window makeFirstResponder:nil];
+    [a.window makeFirstResponder:a.view()];
+    EXPECT_HOLDERS("the other's focus takes it back anew", {"holder 4 tracks", "holder 3 goes"});
+}
+
+// --- Role panels ---
+
+static SimPlaylistRoleBand *bandOf(const Panel &p) { return p.part<SimPlaylistRoleBand>("_band"); }
+static std::string said(const Panel &p) {
+    SimPlaylistRoleBand *band = bandOf(p);
+    return std::string(band.text.UTF8String ?: "") + (band.button.hidden ? "" : std::string(" [") + band.button.title.UTF8String + "]");
+}
+static void browsingOn() {
+    state().numbers["jl.browsing.enabled"] = 1;
+    simplaylist::startPlayRouter();
+    settle(0.05);
+    CHECK(simplaylist::browsingOn(), "Browsing is on");
+}
+static size_t indexNamed(const std::string &name) {
+    for (size_t i = 0; i < state().playlists.size(); i++) if (state().playlists[i].name == name) return i;
+    return SIZE_MAX;
+}
+
+static void testRole() {
+    addPlaylist("A", 6);
+    Panel early(@{@"jl_bind": @"role:browser"});
+    CHECK_STR(said(early), "", "before Browsing is applied");
+    simplaylist::startPlayRouter();
+    settle(0.05);
+    CHECK_STR(said(early), "Browsing is off [Turn On…]", "Browsing off");
+    CHECK_EQ(indexNamed("Browser"), SIZE_MAX, "none made");
+    CHECK(simplaylist::storeBrowsingMode(1), "turned on");
+    settle(0.05);
+    const size_t browser = indexNamed("Browser");
+    CHECK(browser != SIZE_MAX, "the Browser is made");
+    CHECK_STR(said(early), "Browser", "the Browser");
+    CHECK([early.view().delegate playlistViewTakesMovesAsCopies:early.view()], "a drop there copies");
+    CHECK(simplaylist::showTracksAt(0, {1, 2}), "a Show");
+    settle(0.05);
+    [early.controller handlePlaylistSetChanged];
+    [early.controller refreshBand];
+    CHECK_STR(said(early), "Browser · A [Save as Playlist]", "with its list");
+    [bandOf(early).button performClick:nil];
+    CHECK_STR(said(early), "Saved as A", "saved");
+    CHECK(indexNamed("A") == 0 && state().playlists.size() == 3, "a playlist of its own");
+    CHECK(waitFor([&] { return said(early).find("Saved") == std::string::npos; }), "for a moment");
+
+    state().playlists.erase(state().playlists.begin() + (long)browser);
+    [early.controller handlePlaylistSetChanged];
+    [early.controller refreshBand];
+    CHECK_STR(said(early), "Browser was removed [Create]", "removed");
+    Panel late(@{@"jl_bind": @"role:browser"});
+    settle(0.05);
+    CHECK_EQ(indexNamed("Browser"), SIZE_MAX, "another panel doesn't make it again");
+    [bandOf(early).button performClick:nil];
+    CHECK(indexNamed("Browser") != SIZE_MAX, "Create does");
+    CHECK_STR(said(early), "Browser", "there again");
+
+    Panel ensuring(@{@"jl_bind": @"role:nowplaying"});
+    CHECK(indexNamed("Now Playing") == SIZE_MAX, "Now Playing isn't made while a panel loads");
+    CHECK_STR(said(ensuring), "", "it says so");
+    settle(0.05);
+    CHECK_STR(said(ensuring), "Now Playing", "a turn later it is there or not");
+    CHECK(![ensuring.view().delegate playlistViewTakesMovesAsCopies:ensuring.view()], "a drop there moves");
+
+    Panel plain;
+    CHECK(![plain.view().delegate playlistViewTakesMovesAsCopies:plain.view()], "and in a panel on the active playlist");
+    Panel lost(@{@"jl_bind": @"guid:{11111111-2222-3333-4444-555555555555}"});
+    CHECK_STR(said(lost), "Playlist not found", "a playlist that is gone");
+    Panel own(@{@"jl_bind": guidOf(0)});
+    CHECK_STR(said(own), "A", "a playlist by its name");
+}
+
+// --- Menus ---
+
+static void listMenu(NSMenu *menu, const std::string &indent, Lines &out) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.isSeparatorItem) {
+            out.push_back(indent + "-");
+            continue;
+        }
+        std::string line = indent + (item.title.UTF8String ?: "");
+        if (item.state == NSControlStateValueOn) line += " (on)";
+        if (!item.enabled) line += " (off)";
+        if (item.keyEquivalent.length) line += " <key>";
+        out.push_back(line);
+        if (item.submenu && item.submenu.itemArray.count < 12) listMenu(item.submenu, indent + "  ", out);
+    }
+}
+static Lines linesOf(NSMenu *menu) {
+    Lines out;
+    listMenu(menu, "", out);
+    return out;
+}
+static NSMenuItem *itemNamed(NSMenu *menu, NSString *title) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if ([item.title isEqualToString:title]) return item;
+        if (NSMenuItem *found = item.submenu ? itemNamed(item.submenu, title) : nil) return found;
+    }
+    return nil;
+}
+static void choose(NSMenuItem *item) { [NSApp sendAction:item.action to:item.target from:item]; }
+
+static void testMenus() {
+    addPlaylist("A", 6);
+    Panel p;
+    state().log.clear();
+    g_onMenu = [](NSMenu *) { note("open"); };
+    [p.view().delegate playlistView:p.view() contextMenuForIndices:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(1, 2)] clickedIndex:1 atPoint:NSMakePoint(5, 60)];
+    EXPECT("the covers planned at the panel's first layout, then the menu",
+           {"art 1: o:/music/A/0#0#128 o:/music/A/3#0#128", "open"});
+    g_log = linesOf(g_menu);
+    EXPECT("the track menu",
+           {"Reload Info", "Remove", "-", "Sort Selection", "  Sort by disc and track number", "  Sort by...",
+            "  Randomize", "  Reverse", "  Sort by album", "  Sort by artist", "  Sort by file path", "  Sort by title",
+            "  Sort by track number", "Display Style", "-", "-", "Focus Playing Now (off)"});
+    EXPECT_HOST("made for the selection", {"track menu for /music/A/1 /music/A/2"});
+    choose(itemNamed(g_menu, @"Focus Playing Now"));
+    EXPECT_HOST("nothing plays", {});
+    state().playingPlaylist = 0;
+    state().playingItem = 4;
+    g_menu = nil;
+    g_onCall = [](const std::string &call) {
+        if (call == "get_playing_item_location") state().log.push_back(call);
+    };
+    [p.view().delegate playlistView:p.view() contextMenuForIndices:[NSIndexSet indexSetWithIndex:1] clickedIndex:1 atPoint:NSMakePoint(5, 60)];
+    g_onCall = nullptr;
+    EXPECT_HOST("where the playing track is comes after the host's own commands",
+                {"track menu for /music/A/1", "get_playing_item_location"});
+    CHECK(itemNamed(g_menu, @"Focus Playing Now").enabled, "one plays");
+    state().log.clear();
+    choose(itemNamed(g_menu, @"Focus Playing Now"));
+    EXPECT_HOST("focus, then selection", {"focus 4", "select 000010"});
+    [p.view() selectAndFocusPlaylistIndex:1];
+    state().log.clear();
+    choose(itemNamed(g_menu, @"Remove"));
+    EXPECT_HOST("Remove", {"select 010000", "undo point", "remove 1", "focus 1", "select 01000"});
+
+    g_log = linesOf([p.part<SimPlaylistStyleMenu>("_styleMenu") standaloneMenu]);
+    EXPECT("the style menu",
+           {"List (Classic SimPlaylist) (off)", "Above tracks (on)", "Album art aligned", "Inline (no header row)",
+            "Under album art", "-", "Rows (Experimental) (off)", "With Group Headers", "Without Group Headers", "-",
+            "Grid (Prototype) (off)", "Small Tiles", "Medium Tiles", "Large Tiles", "-", "Album Colors (Experimental)"});
+    g_menu = nil;
+    [p.view().delegate playlistView:p.view() contextMenuForIndices:[NSIndexSet indexSet] clickedIndex:-1 atPoint:NSMakePoint(5, 390)];
+    CHECK(g_menu == nil, "no menu for no tracks in List");
+    showStyle(2);
+    [p.view().delegate playlistView:p.view() contextMenuForIndices:[NSIndexSet indexSet] clickedIndex:-1 atPoint:NSMakePoint(5, 390)];
+    CHECK(g_menu != nil, "the style menu where there is no header");
+}
+
+// --- The tag field ---
+
+static SimPlaylistTagField *fieldOf(const Panel &p) {
+    for (NSView *one in p.view().subviews) if ([one isKindOfClass:[SimPlaylistTagField class]]) return (SimPlaylistTagField *)one;
+    return nil;
+}
+// The track number of track 1, whose file is there to write to.
+static SimPlaylistTagField *openField(const Panel &p) {
+    [p.window makeFirstResponder:p.view()];
+    __block SimPlaylistTagEdit *edit = nil;
+    static bool answered;
+    answered = false;
+    [p.view().delegate playlistView:p.view() prepareTagEditOfColumnId:@"builtin.tracknumber" pattern:@"%tracknumber%" atPlaylistIndex:1 completion:^(SimPlaylistTagEdit *given) {
+        edit = given;
+        answered = true;
+    }];
+    CHECK(waitFor([] { return answered; }) && edit, "the tag comes");
+    if (!edit) return nil;
+    simplaylist::TextPlace place;
+    place.index = 1;
+    for (NSUInteger i = 0; i < p.columns().columns.count; i++) {
+        if ([p.columns().columns[i].identifier isEqualToString:@"builtin.tracknumber"]) place.place = (int)i;
+    }
+    [p.view() edit_open:edit at:place];
+    return fieldOf(p);
+}
+static void typeIn(SimPlaylistTagField *field, NSString *typed) { field.currentEditor.string = typed; }
+static BOOL command(const Panel &p, SimPlaylistTagField *field, SEL what) {
+    return [(id<NSTextFieldDelegate>)p.view() control:field textView:(NSTextView *)field.currentEditor doCommandBySelector:what];
+}
+static Lines writes() {
+    Lines out;
+    for (std::string &one : std::exchange(state().log, {})) if (one.starts_with("write tags")) out.push_back(one.substr(0, 13));
+    return out;
+}
+#define EXPECT_WRITES(what, ...) (g_log = writes(), EXPECT(what, __VA_ARGS__))
+
+static void testTagField() {
+    addPlaylist("A", 6);
+    const std::string path = state().profile + "/one";
+    fclose(fopen(path.c_str() + strlen("file://"), "w"));
+    fake_host::Track track = state().playlists[0].items[1]->track;
+    track.path = path;
+    track.texts["%tracknumber%"] = "3";
+    fake_host::tags[path] = {{"tracknumber", {"3"}}};
+    state().playlists[0].items[1] = std::make_shared<metadb_handle>(track);
+    Panel p;
+    p.draw();
+
+    SimPlaylistTagField *field = openField(p);
+    CHECK(field && field.hasFocus && [field.stringValue isEqualToString:@"3"], "the field holds the tag and has the focus");
+    if (!field) return;
+    typeIn(field, @"4");
+    CHECK(command(p, field, @selector(cancelOperation:)), "Escape");
+    CHECK(fieldOf(p) == nil && p.window.firstResponder == p.view(), "closes to the list");
+    settle(0.05);
+    EXPECT_WRITES("and saves nothing", {});
+
+    field = openField(p);
+    typeIn(field, @"4");
+    CHECK(command(p, field, @selector(insertNewline:)), "Return");
+    CHECK(fieldOf(p) == nil && p.window.firstResponder == p.view(), "closes to the list");
+    settle(0.05);
+    EXPECT_WRITES("and saves", {"write tags of"});
+
+    field = openField(p);
+    CHECK(command(p, field, @selector(insertNewline:)), "Return with nothing changed");
+    settle(0.05);
+    EXPECT_WRITES("writes nothing", {});
+
+    field = openField(p);
+    typeIn(field, @"4/12");
+    g_beeps = 0;
+    CHECK(command(p, field, @selector(insertNewline:)), "Return on what can't be saved");
+    CHECK(g_beeps == 1 && fieldOf(p) == field && field.hasFocus, "beeps, and the field stays");
+    EXPECT_WRITES("unsaved", {});
+    CHECK(command(p, field, @selector(insertTab:)) && fieldOf(p) == field, "Tab does nothing");
+    typeIn(field, @"5");
+    [p.window makeFirstResponder:p.view()];
+    EXPECT_WRITES("the focus gone: not in that turn", {});
+    settle(0.05);
+    CHECK(fieldOf(p) == nil, "the field closes");
+    EXPECT_WRITES("and saves", {"write tags of"});
+
+    field = openField(p);
+    typeIn(field, @"6");
+    [p.view() closeTagEdit];
+    settle(0.05);
+    CHECK(fieldOf(p) == nil, "closed from outside, as at quit");
+    EXPECT_WRITES("saves nothing", {});
+}
+
+// --- Find ---
+
+static void testFind() {
+    addPlaylist("A", 60);
+    for (const auto &item : state().playlists[0].items) fake_host::tags[item->get_path()] = {{"title", {item->track.texts.at("%title%")}}};
+    Panel p;
+    [p.controller findOpen];
+    SimPlaylistFindBar *bar = p.part<SimPlaylistFindBar>("_findBar");
+    CHECK(bar && bar.hasFocus, "the bar, with the focus");
+    bar.text = @"track 4";
+    bar.onTextChanged(@"track 4");
+    CHECK(waitFor([&] { return (bool)bar.canStep; }), "found");
+    CHECK_STR(std::string(bar.status.UTF8String), "1 of 15", "its place");
+    bar.onStep(NO);
+    CHECK_STR(std::string(bar.status.UTF8String), "2 of 15", "the next");
+    bar.onStep(YES);
+    bar.onStep(YES);
+    CHECK_STR(std::string(bar.status.UTF8String), "15 of 15", "back round the start");
+    const size_t selected = p.view().selectedIndices.count;
+    bar.onDone();
+    CHECK(p.part<SimPlaylistFindBar>("_findBar") == nil && p.window.firstResponder == p.view(), "Done closes");
+    CHECK_EQ(p.view().selectedIndices.count, selected, "and selects nothing");
+    [p.controller findOpen];
+    bar = p.part<SimPlaylistFindBar>("_findBar");
+    CHECK_STR(std::string(bar.text.UTF8String), "track 4", "the words stay");
+    CHECK(waitFor([&] { return (bool)bar.canStep; }), "found again");
+    state().log.clear();
+    bar.onEscape();
+    CHECK(p.part<SimPlaylistFindBar>("_findBar") == nil && p.window.firstResponder == p.view(), "Escape closes");
+    settle(0.05);
+    EXPECT_HOST("and selects the one it is on",
+                {"focus 4", "select 000010000000000000000000000000000000000000000000000000000000"});
+    g_beeps = 0;
+    CHECK(![p.controller findStepBackward:NO] && g_beeps == 0, "no step with no bar");
+    [p.controller findOpen];
+    bar = p.part<SimPlaylistFindBar>("_findBar");
+    bar.onTextChanged(@"nothing like it");
+    bar.onStep(NO);
+    CHECK_EQ(g_beeps, 1, "a step with none beeps");
+}
+
+// --- Links ---
+
+@interface FakeSearch : NSView <SimPlaylistSearchFieldOwner>
+@property (nonatomic) std::string label;
+@property (nonatomic) BOOL back;
+@end
+@implementation FakeSearch
+- (NSView *)searchFieldOwnerView { return self; }
+- (void)focusField {}
+- (BOOL)canGoBackFromBrowser { return self.back; }
+- (void)navigateTo:(const BrowserLinks::Navigation &)go {
+    note(self.label + " goes to " + go.target.label + " key " + go.target.key + " from " + go.location + (go.fromBrowserPanel ? " in the Browser" : "") +
+         (go.provider.empty() ? "" : " of " + go.provider));
+}
+@end
+
+static void testLinks() {
+    addPlaylist("A", 6);
+    Panel p;
+    g_beeps = 0;
+    [p.controller goTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:state().playlists[0].items[1]];
+    CHECK_EQ(g_beeps, 1, "no search: a beep");
+    browsingOn();
+    CHECK(simplaylist::ensureRole(PanelRole::Browser, simplaylist::RoleEnsure::UserAsked).has_value(), "a Browser");
+    Panel browser(@{@"jl_bind": @"role:browser"});
+    settle(0.05);
+    CHECK(![p.view().delegate playlistViewLinksLive:p.view()], "no links with no search");
+    FakeSearch *here = [[FakeSearch alloc] initWithFrame:NSMakeRect(0, 0, 50, 20)], *there = [[FakeSearch alloc] initWithFrame:NSMakeRect(0, 0, 50, 20)];
+    here.label = "here";
+    there.label = "there";
+    [browser.window.contentView addSubview:there];
+    simplaylist::registerSearchFieldOwner(there);
+    CHECK([p.view().delegate playlistViewLinksLive:p.view()], "links with one");
+    g_log.clear();
+    [p.controller goTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:state().playlists[0].items[1]];
+    EXPECT("any search in a window", {"there goes to A key A from /music/A/1"});
+    [p.window.contentView addSubview:here];
+    simplaylist::registerSearchFieldOwner(here);
+    [p.controller goTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:state().playlists[0].items[1]];
+    EXPECT("the one in its window first", {"here goes to A key A from /music/A/1"});
+    there.back = YES;
+    [p.controller goTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:state().playlists[0].items[1]];
+    EXPECT("which another's Show doesn't change", {"here goes to A key A from /music/A/1"});
+    g_beeps = 0;
+    [p.controller goTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:metadb_handle_ptr()];
+    CHECK_EQ(g_beeps, 1, "no track: a beep");
+    EXPECT("and nothing goes", {});
+    jl::simplaylist::search::TrackSource source;
+    source.provider = "{P}";
+    source.name = "Tide";
+    source.has = {SourceRelations::Relation::Album, SourceRelations::Relation::Artist, SourceRelations::Relation::Radio};
+    g_sourceOfTrack = [&] { return source; };
+    [p.controller goToLink:BrowserLinks::LinkKind::Artist value:@"" atIndex:1];
+    EXPECT("a source that has it is asked, with the library's key", {"here goes to A key A from /music/A/1 of {P}"});
+    source.state = SearchSession::SourceState::SignedOut;
+    [p.controller goToLink:BrowserLinks::LinkKind::Artist value:@"" atIndex:1];
+    EXPECT("not one that isn't ready", {"here goes to A key A from /music/A/1"});
+}
+
+// --- The end ---
+
+static void testEnd() {
+    addPlaylist("A", 60);
+    SimPlaylistCallbackManager::instance().initCallbacks();
+    settle(0.05);
+    Panel p;
+    Panel gone;
+    scrollTo(p, 400);
+    g_log.clear();
+    state().log.clear();
+    @autoreleasepool {
+        [gone.controller.view removeFromSuperview];
+        gone.controller = nil;
+    }
+    settle(0.05);
+    CHECK_EQ(SimPlaylistCallbackManager_controllers().count, 1, "a closed panel is told nothing more");
+    SimPlaylistCallbackManager::instance().shutdownCallbacks();
+    EXPECT("the quit", {"search: stop", "welcome: stop", "status: stop", "art: stop", "background builder: stop"});
+    CHECK(simplaylist::hostIsShuttingDown(), "the gate is closed");
+    const std::map<std::string, std::string> kept = state().config;
+    SimPlaylistCallbackManager::instance().shutdownCallbacks();
+    EXPECT("a second one", {"search: stop", "welcome: stop", "status: stop", "art: stop", "background builder: stop"});
+    CHECK(kept == state().config, "writes nothing new");
+    settingsChanged();
+    p.draw();
+    settle(0.05);
+    CHECK(true, "and a panel that outlives it does no harm");
+}
+
+int main(int argc, char **argv) {
+    begin();
+    return runCases(argc, argv,
+                    {{"settings", testSettings},
+                     {"adopt", testAdopt},
+                     {"pin", testPin},
+                     {"holder", testHolder},
+                     {"role", testRole},
+                     {"menus", testMenus},
+                     {"tag field", testTagField},
+                     {"find", testFind},
+                     {"links", testLinks},
+                     {"end", testEnd}});
+}

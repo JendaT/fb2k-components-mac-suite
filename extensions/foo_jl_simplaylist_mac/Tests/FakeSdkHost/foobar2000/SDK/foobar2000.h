@@ -581,6 +581,7 @@ struct State {
     std::vector<std::string> log;  // what changed something, in order
     std::map<std::string, std::string> config;  // texts by full key
     std::map<std::string, int64_t> numbers;
+    uint32_t made = 0;  // playlists ever created, each with an identity of its own
     bool playing = false, paused = false;
     std::string profile;  // a file:// URL, as the host's
     std::vector<std::string> imported;  // the last import's paths, in order
@@ -741,7 +742,7 @@ struct playlist_manager {
     t_size create_playlist(const char *name, t_size, t_size) {
         auto &all = in("create_playlist").playlists;
         fake_host::Playlist made;
-        made.guid = GUID{(uint32_t)all.size() + 1, 9, 9, {1, 2, 3, 4, 5, 6, 7, 8}};
+        made.guid = GUID{++fake_host::state().made, 9, 9, {1, 2, 3, 4, 5, 6, 7, 8}};
         made.name = name;
         all.push_back(std::move(made));
         log(std::string("create ") + name);
