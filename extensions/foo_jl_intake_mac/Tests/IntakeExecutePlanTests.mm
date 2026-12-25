@@ -15,6 +15,7 @@
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
@@ -23,6 +24,7 @@
 #include "../src/Core/IntakeExecutePlan.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
+#include "intake/IntakeJson.h"
 
 #include <string>
 #include <vector>
@@ -38,10 +40,8 @@ std::vector<std::string> v(std::initializer_list<std::string> items) {
     return std::vector<std::string>(items);
 }
 
-id json(const char *text) {
-    return [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:text length:strlen(text)]
-                                           options:NSJSONReadingFragmentsAllowed
-                                             error:nil];
+Json json(const char *text) {
+    return parseJsonValue(text);
 }
 
 ActionRoot root(const char *id, const char *artist, const char *album, const char *path = "") {
@@ -90,7 +90,7 @@ static void testParseRows() {
               !odd.rows[0].hasShadows,
           "a null target, a string count, a negative count and a boolean count are missing");
     CHECK(!odd.rows[1].hasFiles, "a fractional count is missing");
-    CHECK(!parseDryRunRows(json(R"({"id":"itk_00000010"})")).isArray && !parseDryRunRows(nil).isArray,
+    CHECK(!parseDryRunRows(json(R"({"id":"itk_00000010"})")).isArray && !parseDryRunRows(Json()).isArray,
           "data that is not an array: nothing");
     CHECK(parseDryRunRows(json("[]")).isArray && parseDryRunRows(json("[]")).rows.empty(), "empty data: no rows");
 }

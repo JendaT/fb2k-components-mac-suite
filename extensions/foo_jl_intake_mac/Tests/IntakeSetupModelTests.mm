@@ -12,11 +12,13 @@
 //
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeErrorMap.mm src/Core/IntakeEnvelope.mm src/Core/IntakeSetupSpec.mm src/Core/IntakeDoctor.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeSetupModel.h"
+#include "JsonTestSupport.h"
 #include "TestHarness.h"
 
 using namespace intake;
@@ -78,7 +80,7 @@ EnvelopeResult failed(std::vector<CliError> errors) {
 EnvelopeResult okWith(id data) {
     EnvelopeResult r;
     r.outcome = CliOutcome::Ok;
-    r.data = data;
+    r.data = jsonOf(data);
     return r;
 }
 
@@ -330,17 +332,17 @@ static void testInitTexts() {
 
     InitData parsed;
     std::string why;
-    CHECK(parseInitData(@{@"rules_dir" : @"/r", @"dry_run" : @YES, @"files" : @[ @"/r/structure.yaml" ],
-                          @"found" : @[]},
+    CHECK(parseInitData(jsonOf(@{@"rules_dir" : @"/r", @"dry_run" : @YES, @"files" : @[ @"/r/structure.yaml" ],
+                          @"found" : @[]}),
                         parsed, why) &&
               parsed.dryRun && parsed.files.size() == 1 && parsed.rulesDir == "/r",
           "init data parsed");
-    CHECK(!parseInitData(@{@"rules_dir" : @"/r", @"dry_run" : @1, @"files" : @[], @"found" : @[]}, parsed, why) &&
+    CHECK(!parseInitData(jsonOf(@{@"rules_dir" : @"/r", @"dry_run" : @1, @"files" : @[], @"found" : @[]}), parsed, why) &&
               why == "init data: dry_run is not a boolean",
           "dry_run must be a boolean");
-    CHECK(!parseInitData(@{@"rules_dir" : @"/r", @"dry_run" : @NO, @"files" : @[ @1 ], @"found" : @[]}, parsed, why),
+    CHECK(!parseInitData(jsonOf(@{@"rules_dir" : @"/r", @"dry_run" : @NO, @"files" : @[ @1 ], @"found" : @[]}), parsed, why),
           "files must be strings");
-    CHECK(!parseInitData(@[], parsed, why), "not an object");
+    CHECK(!parseInitData(jsonOf(@[]), parsed, why), "not an object");
 }
 
 static void testBootstrapTexts() {
@@ -444,12 +446,12 @@ static void testBootstrapTexts() {
 
     BootstrapData d;
     std::string why;
-    CHECK(!parseBootstrapData(@{@"out" : @"/x", @"collections" : @1.5}, d, why) &&
+    CHECK(!parseBootstrapData(jsonOf(@{@"out" : @"/x", @"collections" : @1.5}), d, why) &&
               why == "bootstrap data: collections is not an integer",
           "a float count");
     NSMutableDictionary *boolCount = [bootstrapData(0, 0, [NSNull null]) mutableCopy];
     boolCount[@"artists"] = @YES;
-    CHECK(!parseBootstrapData(boolCount, d, why), "a boolean count");
+    CHECK(!parseBootstrapData(jsonOf(boolCount), d, why), "a boolean count");
 }
 
 static void testDecisions() {

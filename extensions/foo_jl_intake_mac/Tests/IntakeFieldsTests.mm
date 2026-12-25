@@ -13,6 +13,7 @@
 // TEST_DEPS: src/Core/IntakeSnapshot.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>

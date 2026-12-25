@@ -68,6 +68,7 @@
 #include "IntakeEnvelope.h"
 #include "IntakeMutationResult.h"
 #include "IntakeNames.h"
+#include "common/Json.h"
 
 namespace intake JL_HIDDEN {
 
@@ -89,7 +90,7 @@ struct DryRunParse {
     size_t skipped = 0;            // rows without a usable id, and repeats
 };
 
-DryRunParse parseDryRunRows(id _Nullable data);
+DryRunParse parseDryRunRows(const Json &data);
 
 // The name the dry run goes by in texts and log lines.
 extern const char *_Nonnull const kExecuteDryRunName;  // "execute dry run"

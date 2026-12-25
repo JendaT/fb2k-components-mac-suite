@@ -5,6 +5,8 @@
 
 #include "IntakeIncome.h"
 
+#include "IntakeJsonNS.h"
+
 #include "IntakePathNS.h"
 
 namespace intake JL_HIDDEN {
@@ -17,7 +19,8 @@ bool isJsonBool(id value) {
 
 } // anonymous namespace
 
-IncomeParseResult parseIncomeFolders(id data) {
+IncomeParseResult parseIncomeFolders(const Json &json) {
+    const id data = foundationValue(json);
     IncomeParseResult out;
     @autoreleasepool {
         if (![data isKindOfClass:[NSArray class]]) {

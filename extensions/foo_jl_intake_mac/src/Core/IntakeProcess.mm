@@ -281,6 +281,7 @@ using Impl = ProcessRunner::Impl;
 void Impl::failSpawn(ProcPtr p, const char *stage, int err) {
     p->onSpawn = nullptr;  // nothing was spawned: no report
     p->result.spawnErrno = err;
+    p->result.spawnErrorText = strerror(err);
     p->result.spawnStage = stage;
     p->reaped = true; // nothing to reap
     deliver(p, ProcessEnd::SpawnFailed);

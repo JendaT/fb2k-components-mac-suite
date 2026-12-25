@@ -10,12 +10,14 @@
 //  text. Synthetic names only.
 //
 // TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
+// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeCollections.h"
 #include "TestHarness.h"
+#include "intake/IntakeJson.h"
 
 #include <string>
 #include <vector>
@@ -24,7 +26,7 @@ using namespace intake;
 
 namespace {
 
-id json(const char *text) {
+Json json(const char *text) {
     return parseJsonValue(text);
 }
 
@@ -111,16 +113,16 @@ static void testNotArray() {
     g_context = "not-array";
     CollectionsParseResult obj = parseCollections(json("{\"collection\":\"Test Collection A\"}"));
     CHECK(!obj.ok && obj.error == "data is not an array" && obj.collections.empty(), "an object is not a list");
-    CollectionsParseResult str = parseCollections(@"Test Collection A");
+    CollectionsParseResult str = parseCollections(Json::string("Test Collection A"));
     CHECK(!str.ok && str.error == "data is not an array", "a string is not a list");
-    CollectionsParseResult num = parseCollections(@3);
+    CollectionsParseResult num = parseCollections(Json::integer(3));
     CHECK(!num.ok && num.error == "data is not an array", "a number is not a list");
     EnvelopeResult env = parseEnvelope("{\"ok\":true,\"data\":{\"collections\":[]},\"errors\":[]}", 0);
     CHECK(env.outcome == CliOutcome::Ok && !parseCollections(env.data).ok, "an object as data: not usable");
-    CollectionsParseResult none = parseCollections(nil);
+    CollectionsParseResult none = parseCollections(Json());
     CHECK(!none.ok && none.error == "data is null", "null data");
-    CollectionsParseResult nsnull = parseCollections([NSNull null]);
-    CHECK(!nsnull.ok && nsnull.error == "data is null", "NSNull data");
+    CollectionsParseResult inReply = parseCollections(json("[null]").asArray()->front());
+    CHECK(!inReply.ok && inReply.error == "data is null", "a null that was read");
 }
 
 static void testDuplicates() {
@@ -205,12 +207,10 @@ static void testEntryCap() {
     CollectionsParseResult over = parseCollections(json(three), 2);
     CHECK(!over.ok && over.error == "more than 2 entries" && over.collections.empty(),
           "one entry over the cap: not usable");
-    NSMutableArray *big = [NSMutableArray arrayWithCapacity:kMaxCollectionEntries + 1];
-    for (size_t i = 0; i <= kMaxCollectionEntries; i++) [big addObject:@{@"collection" : @"Same Name"}];
-    CollectionsParseResult huge = parseCollections(big);
+    const Json entry = Json::object({{"collection", Json::string("Same Name")}});
+    CollectionsParseResult huge = parseCollections(Json::array(Json::Array(kMaxCollectionEntries + 1, entry)));
     CHECK(!huge.ok && huge.error == "more than 10000 entries", "10001 entries: not usable by default");
-    [big removeLastObject];
-    CollectionsParseResult full = parseCollections(big);
+    CollectionsParseResult full = parseCollections(Json::array(Json::Array(kMaxCollectionEntries, entry)));
     CHECK(full.ok && full.collections.size() == 1 && full.duplicates == kMaxCollectionEntries - 1,
           "10000 entries: parsed");
 }

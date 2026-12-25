@@ -4,8 +4,7 @@
 //
 //  What each parser of the CLI's replies and of the component's own JSON
 //  files made of a text, as "name=value" lines: IntakeReplyFixtureTests
-//  compares them with the recorded ones. Plain C++ apart from the type that
-//  parseJsonValue returns.
+//  compares them with the recorded ones.
 //
 
 #pragma once
@@ -27,6 +26,7 @@
 #include "../src/Core/IntakeExecuteTracker.h"
 #include "../src/Core/IntakeGcPlan.h"
 #include "../src/Core/IntakeIncome.h"
+#include "intake/IntakeJson.h"
 #include "intake/IntakePath.h"
 #include "../src/Core/IntakeSetupModel.h"
 #include "../src/Core/IntakeSidecarMembers.h"
@@ -497,7 +497,7 @@ inline Lines envelope(const EnvelopeResult &r) {
     Dump d;
     d.put("outcome", cliOutcomeName(r.outcome));
     d.put("detail", r.detail);
-    d.put("hasData", r.data != nullptr);
+    d.put("hasData", !r.data.isNull());
     d.put("ids", idsInData(r.data));
     d.each("errors", r.errors, [&](const CliError &e) {
         d.put("code", e.code);

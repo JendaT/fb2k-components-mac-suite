@@ -14,6 +14,7 @@
 // TEST_DEPS: src/Core/IntakeSwapPlanner.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeFields.mm src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>

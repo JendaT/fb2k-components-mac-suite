@@ -12,11 +12,13 @@
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
 // TEST_DEPS: src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeTagReview.h"
+#include "JsonTestSupport.h"
 #include "TestHarness.h"
 
 #include <string>
@@ -115,7 +117,7 @@ NSMutableDictionary *entry(NSMutableArray *data) {
 }
 
 TagRelease parsed(NSMutableArray *data, const char *id = "itk_000a0003") {
-    TagsParseResult r = parseTagsReply(data, TagReleaseRef{id, ""});
+    TagsParseResult r = parseTagsReply(jsonOf(data), TagReleaseRef{id, ""});
     if (!r.ok) printf("  parse failed: %s\n", r.error.c_str());
     return r.release;
 }
@@ -144,7 +146,7 @@ const std::string kT1 = "01 one.flac", kT2 = "02 Two.flac", kT3 = "03 Three.m4a"
 
 static void testParse() {
     g_context = "parse";
-    TagsParseResult r = parseTagsReply(fixture(), TagReleaseRef{"itk_000a0003", ""});
+    TagsParseResult r = parseTagsReply(jsonOf(fixture()), TagReleaseRef{"itk_000a0003", ""});
     CHECK(r.ok && r.skipped == 0, "the fixture parses whole");
     const TagRelease &t = r.release;
     CHECK(t.id == "itk_000a0003" && t.status == "proposed" && t.releaseDir.empty() &&
@@ -189,39 +191,39 @@ static void testParse() {
     };
     int refused = 0;
     for (const Bad &b : bad) {
-        TagsParseResult x = parseTagsReply(b.data, b.ref);
+        TagsParseResult x = parseTagsReply(jsonOf(b.data), b.ref);
         if (!x.ok && !x.error.empty()) refused++;
         else printf("  not refused: %s\n", b.what);
     }
     CHECK_EQ(refused, 4, "unusable data and a missing entry are errors");
     NSMutableArray *twice = fixture();
     [twice addObject:[entry(fixture()) mutableCopy]];
-    TagsParseResult dup = parseTagsReply(twice, TagReleaseRef{"itk_000a0003", ""});
+    TagsParseResult dup = parseTagsReply(jsonOf(twice), TagReleaseRef{"itk_000a0003", ""});
     CHECK(!dup.ok && dup.error.find("2 entries") != std::string::npos, "two entries for one id: an error");
     NSMutableArray *noFrom = fixture();
     [entry(noFrom) removeObjectForKey:@"files_from"];
-    CHECK(!parseTagsReply(noFrom, TagReleaseRef{"itk_000a0003", ""}).ok, "an entry without files_from: an error");
+    CHECK(!parseTagsReply(jsonOf(noFrom), TagReleaseRef{"itk_000a0003", ""}).ok, "an entry without files_from: an error");
     NSMutableArray *noTracks = fixture();
     entry(noTracks)[@"tracks"] = [NSNull null];
-    CHECK(!parseTagsReply(noTracks, TagReleaseRef{"itk_000a0003", ""}).ok, "an entry without tracks: an error");
+    CHECK(!parseTagsReply(jsonOf(noTracks), TagReleaseRef{"itk_000a0003", ""}).ok, "an entry without tracks: an error");
 
     NSMutableArray *placed = fixture();
     entry(placed)[@"release_dir"] = @"/volume1/music/music.hq/Fixture Artist/Fixture Album";
     entry(placed)[@"id"] = [NSNull null];
     [placed addObject:[entry(fixture()) mutableCopy]];
     TagsParseResult byDir =
-        parseTagsReply(placed, TagReleaseRef{"", "/volume1/music/music.hq/Fixture Artist/./Fixture Album/"});
+        parseTagsReply(jsonOf(placed), TagReleaseRef{"", "/volume1/music/music.hq/Fixture Artist/./Fixture Album/"});
     CHECK(byDir.ok && byDir.release.id.empty() && !byDir.release.releaseDir.empty(),
           "by release dir: the entry whose release_dir matches, compared lexically");
     NSMutableArray *single = fixture();
-    TagsParseResult fallback = parseTagsReply(single, TagReleaseRef{"", "/volume1/music/elsewhere"});
+    TagsParseResult fallback = parseTagsReply(jsonOf(single), TagReleaseRef{"", "/volume1/music/elsewhere"});
     CHECK(fallback.ok, "by release dir with no match: the only entry");
 
     // Malformed parts are skipped and counted, never fatal.
     NSMutableArray *rough = fixture();
     [albumField(rough, @"DATE")[@"candidates"] addObject:@{@"source" : @"mb", @"value" : @"not a list"}];
     [entry(rough)[@"tracks"] addObject:@{@"path" : @"01 one.flac", @"fields" : @[]}];
-    TagsParseResult skipped = parseTagsReply(rough, TagReleaseRef{"itk_000a0003", ""});
+    TagsParseResult skipped = parseTagsReply(jsonOf(rough), TagReleaseRef{"itk_000a0003", ""});
     CHECK(skipped.ok && skipped.skipped == 2 && skipped.release.tracks.size() == 3,
           "a malformed candidate and a duplicate track path: skipped and counted");
 }
@@ -525,7 +527,7 @@ static void testAllBetter() {
         {"path": null, "field": "DATE", "scope": "album", "reason": "weak_match"},
         {"path": "03 Three.m4a", "field": "TITLE", "scope": "track", "reason": "not_writable"}],
       "target_path": null, "replaced_spellings": [], "undo_id": null, "issues": []})JSON");
-    TagApplyReply dry = parseTagApplyReply(reply);
+    TagApplyReply dry = parseTagApplyReply(jsonOf(reply));
     CHECK(dry.ok && dry.applied.size() == 9 && dry.skipped.size() == 3 && dry.skipped[1].pathNull, "the dry run parses");
     TagAllBetterResult r = m.applyAllBetter(dry);
     CHECK(r.added == 4 && r.alreadyPicked == 1 && r.notFolded == 1, "4 added, DATE kept, LABEL not folded (rows disagree)");
@@ -703,10 +705,10 @@ static void testStoredChoices() {
 
     // Store: applied rows mark the picks; then the re-read holds them.
     m.pickCandidate(kT2, "TITLE", TagSource::Mb);
-    TagApplyReply stored = parseTagApplyReply(json(R"JSON({"mode": "stored", "applied": [
+    TagApplyReply stored = parseTagApplyReply(jsonOf(json(R"JSON({"mode": "stored", "applied": [
         {"path": "02 Two.flac", "field": "TITLE", "scope": "track", "before": ["Two"], "after": ["Two (Remix)"], "source": "mb"},
         {"path": "01 one.flac", "field": "ALBUM", "scope": "album", "before": ["Fixture Album"], "after": ["Fixture Album"], "source": "user"}],
-      "skipped": []})JSON"));
+      "skipped": []})JSON")));
     m.markApplied(stored);
     CHECK(!m.hasUnappliedPicks(), "after the store nothing is unapplied");
     NSMutableArray *after = fixture();
@@ -747,15 +749,15 @@ static void testStoredChoices() {
     lw.open(parsed(lib));
     lw.pickCandidate(kT1, "TITLE", TagSource::Mb);
     lw.pickCandidate(kT2, "TITLE", TagSource::Mb);
-    TagApplyReply wrote = parseTagApplyReply(json(R"JSON({"mode": "written", "applied": [
+    TagApplyReply wrote = parseTagApplyReply(jsonOf(json(R"JSON({"mode": "written", "applied": [
         {"path": "01 one.flac", "field": "TITLE", "scope": "track", "before": ["one"], "after": ["One"], "source": "mb"}],
-      "skipped": [{"path": "02 Two.flac", "field": "TITLE", "scope": "track", "reason": "conflict"}]})JSON"));
+      "skipped": [{"path": "02 Two.flac", "field": "TITLE", "scope": "track", "reason": "conflict"}]})JSON")));
     lw.markApplied(wrote);
     TagMergeSummary rd = lw.merge(parsed(lib));
     CHECK(rd.dropped == 1 && !lw.pick(kT1, "TITLE") && lw.pick(kT2, "TITLE") && !lw.pick(kT2, "TITLE")->applied,
           "after a partial write: the written pick goes, the skipped one stays");
-    TagApplyReply undone = parseTagApplyReply(json(R"JSON({"mode": "undone", "applied": [
-        {"path": "02 Two.flac", "field": "TITLE", "scope": "track", "before": ["x"], "after": ["Two"], "source": "undo"}], "skipped": []})JSON"));
+    TagApplyReply undone = parseTagApplyReply(jsonOf(json(R"JSON({"mode": "undone", "applied": [
+        {"path": "02 Two.flac", "field": "TITLE", "scope": "track", "before": ["x"], "after": ["Two"], "source": "undo"}], "skipped": []})JSON")));
     lw.markApplied(undone);
     CHECK(!lw.pick(kT2, "TITLE")->applied, "an undo's rows mark no pick");
 }
@@ -888,13 +890,13 @@ static void testApplyStateAndUndo() {
 
 static void testTagApplyReply() {
     g_context = "tag-apply-reply";
-    TagApplyReply r = parseTagApplyReply(json(R"JSON({"id": "itk_000a0003", "root_path": "/r/a", "release_dir": null,
+    TagApplyReply r = parseTagApplyReply(jsonOf(json(R"JSON({"id": "itk_000a0003", "root_path": "/r/a", "release_dir": null,
       "mode": "stored", "recovered": null,
       "applied": [{"path": "01 one.flac", "field": "TITLE", "scope": "track", "before": ["one"], "after": ["One"], "source": "mb"}],
       "skipped": [{"path": null, "field": "ALBUM", "scope": "album", "reason": "bad_expect"},
                   {"path": "02 Two.flac", "field": "TITLE", "scope": "track", "reason": "future_reason"}],
       "target_path": {"before": "/lib/A/Old", "after": "/lib/A/New"},
-      "replaced_spellings": ["Fixture Artist"], "undo_id": null, "issues": []})JSON"));
+      "replaced_spellings": ["Fixture Artist"], "undo_id": null, "issues": []})JSON")));
     CHECK(r.ok && r.mode == "stored" && r.id == "itk_000a0003" && r.releaseDir.empty() && r.undoId.empty() &&
               r.recovered.empty(),
           "the reply's scalars; nulls empty");
@@ -906,8 +908,8 @@ static void testTagApplyReply() {
           "skipped rows: a whole album change has path null; reasons in words, unknown as given");
     CHECK(r.hasTargetPath && r.targetBefore == "/lib/A/Old" && r.targetAfter == "/lib/A/New", "target_path");
     CHECK(r.replacedSpellings == std::vector<std::string>{"Fixture Artist"}, "replaced_spellings, the array");
-    CHECK(!parseTagApplyReply(nil).ok && !parseTagApplyReply([NSNull null]).ok && !parseTagApplyReply(@[]).ok &&
-              !parseTagApplyReply(@{@"applied" : @[]}).ok,
+    CHECK(!parseTagApplyReply(Json()).ok && !parseTagApplyReply(jsonOf([NSNull null])).ok && !parseTagApplyReply(jsonOf(@[])).ok &&
+              !parseTagApplyReply(jsonOf(@{@"applied" : @[]})).ok,
           "null data (every exit 2), not an object, no mode: errors");
 }
 
@@ -989,7 +991,7 @@ static void testWindowHelpers() {
                   "Writing tags\xE2\x80\xA6 1:12 (a library write takes a few minutes)",
           "progress lines");
 
-    TagApplyReply dry = parseTagApplyReply(json(R"JSON({"id": "itk_000a0003", "mode": "stored",
+    TagApplyReply dry = parseTagApplyReply(jsonOf(json(R"JSON({"id": "itk_000a0003", "mode": "stored",
       "applied": [
         {"path": "01 one.flac", "field": "ALBUM", "scope": "album", "before": ["Fixture Album"], "after": ["Fixture Album!"], "source": "user"},
         {"path": "01 one.flac", "field": "TITLE", "scope": "track", "before": ["one"], "after": ["One"], "source": "mb"},
@@ -1000,7 +1002,7 @@ static void testWindowHelpers() {
         {"path": "gone.flac", "field": "TITLE", "scope": "track", "before": ["x"], "after": ["y"], "source": "mb"}],
       "skipped": [{"path": "02 Two.flac", "field": "TITLE", "scope": "track", "reason": "conflict"},
                   {"path": null, "field": "DATE", "scope": "album", "reason": "bad_expect"}],
-      "target_path": {"before": "/lib/A/Old", "after": "/lib/A/New"}})JSON"));
+      "target_path": {"before": "/lib/A/Old", "after": "/lib/A/New"}})JSON")));
     const TagPreview p = tagPreview(dry, t);
     CHECK(p.changes == 5 && p.title == "Preview: 5 changes", "album fields count once, track rows each");
     CHECK(p.lines == std::vector<std::string>({
@@ -1016,8 +1018,8 @@ static void testWindowHelpers() {
                      }),
           "the target folder, album changes folded per value, track changes with their track, skipped rows");
     CHECK(p.info.find("stores these with the album") != std::string::npos, "a stored dry run: where they go");
-    TagApplyReply nothing = parseTagApplyReply(json(R"JSON({"mode": "written", "applied": [], "skipped": [],
-      "target_path": {"before": "/lib/A/Same", "after": "/lib/A/Same"}})JSON"));
+    TagApplyReply nothing = parseTagApplyReply(jsonOf(json(R"JSON({"mode": "written", "applied": [], "skipped": [],
+      "target_path": {"before": "/lib/A/Same", "after": "/lib/A/Same"}})JSON")));
     const TagPreview none = tagPreview(nothing, t);
     CHECK(none.changes == 0 && none.title == "Preview: nothing would change" && none.lines.empty(),
           "nothing to change; an unchanged target folder is not a line");

@@ -18,13 +18,19 @@
 #include "../src/Core/IntakeVersionGate.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
+#include "intake/IntakeJson.h"
 
 #include <string>
 
 using namespace intake;
 
-static id json(const char *text) {
+static Json json(const char *text) {
     return parseJsonValue(text);
+}
+
+// A value that no whole text may be.
+static Json element(const char *text) {
+    return parseJsonValue(std::string("[") + text + "]").asArray()->front();
 }
 
 static VersionGateResult gate(const char *text) {
@@ -66,7 +72,7 @@ static void testSchemaVariants() {
         CHECK(!f.passed() && f.verdict == c.verdict, c.what);
         CHECK(!f.detail.empty(), "a failure carries a detail for the log");
     }
-    VersionGateResult nilData = checkVersionGate(nil);
+    VersionGateResult nilData = checkVersionGate(Json());
     CHECK(nilData.verdict == GateVerdict::DataNotObject, "nil data (JSON null) fails");
     CHECK(gate(R"({"schema":2})").detail == "schema 2, supported 1", "unsupported detail names both values");
     CHECK(gate(R"({"schema":"1"})").detail == "schema is a string, not an integer", "string detail");
@@ -102,13 +108,13 @@ static void testInfoSurfaced() {
 static void testIsJsonInteger() {
     g_context = "isJsonInteger";
     long long v = 0;
-    CHECK(isJsonInteger(@1, &v) && v == 1, "@1");
-    CHECK(isJsonInteger(@(-7LL), &v) && v == -7, "@-7");
-    CHECK(!isJsonInteger(@1.0, nullptr), "@1.0 is a double");
-    CHECK(!isJsonInteger(@YES, nullptr), "@YES is a boolean");
-    CHECK(!isJsonInteger(@"1", nullptr), "a string");
-    CHECK(!isJsonInteger(nil, nullptr), "nil");
-    CHECK(!isJsonInteger([NSNull null], nullptr), "NSNull");
+    CHECK(isJsonInteger(Json::integer(1), &v) && v == 1, "1");
+    CHECK(isJsonInteger(Json::integer(-7), &v) && v == -7, "-7");
+    CHECK(!isJsonInteger(element("1.0"), nullptr), "1.0 is a double");
+    CHECK(!isJsonInteger(Json::boolean(true), nullptr), "true is a boolean");
+    CHECK(!isJsonInteger(Json::string("1"), nullptr), "a string");
+    CHECK(!isJsonInteger(Json(), nullptr), "nil");
+    CHECK(!isJsonInteger(element("null"), nullptr), "null");
 }
 
 // The gate over the mock's real `version --json` output.

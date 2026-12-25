@@ -35,6 +35,7 @@
 #include "IntakeEnvelope.h"
 #include "intake/IntakeMutationLane.h"
 #include "IntakeNames.h"
+#include "common/Json.h"
 #include "IntakeSetupSpec.h"
 
 namespace intake JL_HIDDEN {
@@ -67,7 +68,7 @@ struct InitData {
     std::vector<std::string> files;  // absolute, in publish order
     std::vector<std::string> found;  // rules files already in the folder
 };
-bool parseInitData(id _Nullable data, InitData &out, std::string &why);
+bool parseInitData(const Json &data, InitData &out, std::string &why);
 
 // `bootstrap --json` data (doc 03 v1.4).
 struct BootstrapData {
@@ -81,7 +82,7 @@ struct BootstrapData {
     std::vector<std::string> readErrorPaths;
     std::string report;  // empty when null
 };
-bool parseBootstrapData(id _Nullable data, BootstrapData &out, std::string &why);
+bool parseBootstrapData(const Json &data, BootstrapData &out, std::string &why);
 
 // --- the model ---
 

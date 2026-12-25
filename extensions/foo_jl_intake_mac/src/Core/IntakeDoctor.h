@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "IntakeNames.h"
+#include "common/Json.h"
 
 namespace intake JL_HIDDEN {
 
@@ -64,7 +65,7 @@ struct DoctorData {
 };
 
 // False with `why` set when `data` does not have the contract's shape.
-bool parseDoctorData(id _Nullable data, DoctorData &out, std::string &why);
+bool parseDoctorData(const Json &data, DoctorData &out, std::string &why);
 
 enum class DoctorState {
     Found,

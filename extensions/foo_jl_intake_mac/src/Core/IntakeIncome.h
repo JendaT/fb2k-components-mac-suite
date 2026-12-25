@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "IntakeNames.h"
+#include "common/Json.h"
 
 namespace intake JL_HIDDEN {
 
@@ -43,6 +44,6 @@ struct IncomeParseResult {
     size_t skipped = 0;   // unusable entries
 };
 
-IncomeParseResult parseIncomeFolders(id _Nullable data);
+IncomeParseResult parseIncomeFolders(const Json &data);
 
 } // namespace intake

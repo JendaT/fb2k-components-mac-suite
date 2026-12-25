@@ -17,18 +17,16 @@
 //  What a failure means is the caller's business (PLAN.md 3.4): provider-wide
 //  inert, one log line, the reason in the preferences status line.
 //
-//  Thread-safety: pure functions, no shared state. checkVersionGate reads
-//  Foundation objects and adds its own autorelease pool.
+//  Thread-safety: pure functions, no shared state.
 //
 
 #pragma once
-
-#import <Foundation/Foundation.h>
 
 #include <string>
 
 #include "IntakeCapabilities.h"
 #include "IntakeNames.h"
+#include "common/Json.h"
 
 namespace intake JL_HIDDEN {
 
@@ -38,13 +36,13 @@ inline constexpr long long kSupportedSchema = 1;
 
 enum class GateVerdict {
     Pass,
-    DataNotObject,     // `data` is nil, null, an array, ...
+    DataNotObject,     // `data` is null, an array, ...
     SchemaMissing,     // no `schema` member, or JSON null
     SchemaNotInteger,  // a string, a boolean, a float (1.0), an object, ...
     SchemaUnsupported, // an integer other than kSupportedSchema
 };
 
-const char *_Nonnull gateVerdictName(GateVerdict verdict);
+const char *gateVerdictName(GateVerdict verdict);
 
 struct VersionGateResult {
     GateVerdict verdict = GateVerdict::DataNotObject;
@@ -57,12 +55,11 @@ struct VersionGateResult {
 };
 
 // The gate over the `data` member of a version envelope.
-VersionGateResult checkVersionGate(id _Nullable data);
+VersionGateResult checkVersionGate(const Json &data);
 
-// True when `value` is a JSON integer as NSJSONSerialization returns it: a
-// CFNumber of an integer type. Booleans (CFBoolean), floats (1.0 parses as
-// a double) and NSDecimalNumber (integers beyond 64 bits) are not. `out`
-// (optional) receives the value.
-bool isJsonInteger(id _Nullable value, long long *_Nullable out);
+// True when `value` is a JSON integer that fits 64 bits. Booleans, floats
+// (1.0) and longer integers are not. `out` (optional) receives the value;
+// 2^63 to 2^64-1 wrap to negative ones.
+bool isJsonInteger(const Json &value, long long *out);
 
 } // namespace intake

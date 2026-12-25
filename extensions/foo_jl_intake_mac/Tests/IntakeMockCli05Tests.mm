@@ -26,6 +26,7 @@
 // TEST_DEPS: src/Core/IntakeAutoScan.mm src/Core/IntakeAutoScanResult.mm
 // TEST_DEPS: src/Core/IntakeActivity.mm src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_FRAMEWORKS: CoreServices
 //
 
@@ -35,6 +36,7 @@
 #include "../src/Core/IntakeAutoScanResult.h"
 #include "../src/Core/IntakeCapabilities.h"
 #include "MockCliSupport.h"
+#include "JsonTestSupport.h"
 #include "TestHarness.h"
 
 #include <chrono>
@@ -113,7 +115,7 @@ static void testVersion() {
     CHECK(!state.empty(), "cli-0.5 set up");
     std::string out;
     CHECK_EQ(runMock(state, {"version", "--json"}, out), 0, "version: exit 0");
-    const intake::CliVersionInfo v = intake::parseCliVersionInfo(parse(out)[@"data"]);
+    const intake::CliVersionInfo v = intake::parseCliVersionInfo(jsonOf(parse(out)[@"data"]));
     CHECK(v.cli == "0.5.0" && v.hasCommands, "0.5.0, with commands");
     CHECK(intake::cliListsGcPaths(v) && intake::cliReportsBlockers(v) && intake::cliDefersScans(v) &&
               intake::cliRebuildsGrownRoots(v),
@@ -122,7 +124,7 @@ static void testVersion() {
           "scan and the tag commands are listed");
     const std::string old = mock::setupState("tags");
     CHECK_EQ(runMock(old, {"version", "--json"}, out), 0, "tags: version: exit 0");
-    const intake::CliVersionInfo v04 = intake::parseCliVersionInfo(parse(out)[@"data"]);
+    const intake::CliVersionInfo v04 = intake::parseCliVersionInfo(jsonOf(parse(out)[@"data"]));
     CHECK(v04.commands == v.commands && !intake::cliListsGcPaths(v04), "the same commands as 0.4.0, whose checks are off");
 }
 
@@ -308,7 +310,7 @@ static void testScanGrownAndReject() {
 static intake::AutoScanContext contextBefore(const std::string &state) {
     std::string out;
     runMock(state, {"version", "--json"}, out);
-    const intake::CliVersionInfo cli = intake::parseCliVersionInfo(parse(out)[@"data"]);
+    const intake::CliVersionInfo cli = intake::parseCliVersionInfo(jsonOf(parse(out)[@"data"]));
     intake::AutoScanContext context;
     context.defersScans = intake::cliDefersScans(cli);
     if (intake::cliRebuildsGrownRoots(cli)) {

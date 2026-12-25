@@ -5,6 +5,8 @@
 
 #include "IntakeExecutePlan.h"
 
+#include "IntakeJsonNS.h"
+
 #include "IntakeDecorationMap.h"
 #include "intake/IntakePath.h"
 
@@ -58,7 +60,8 @@ std::string labelFor(const ActionRoot &root, const DryRunRow *row) {
 
 } // anonymous namespace
 
-DryRunParse parseDryRunRows(id data) {
+DryRunParse parseDryRunRows(const Json &json) {
+    const id data = foundationValue(json);
     DryRunParse out;
     if (![data isKindOfClass:[NSArray class]]) return out;
     out.isArray = true;

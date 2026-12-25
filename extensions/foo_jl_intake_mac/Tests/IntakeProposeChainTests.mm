@@ -148,17 +148,17 @@ CliError err(const char *code, const char *msg, const std::string &path = std::s
     return e;
 }
 
-EnvelopeResult env(CliOutcome outcome, NSArray *data, std::vector<CliError> errors = {}) {
+EnvelopeResult env(CliOutcome outcome, Json data, std::vector<CliError> errors = {}) {
     EnvelopeResult r;
     r.outcome = outcome;
-    r.data = data;
+    r.data = std::move(data);
     r.errors = std::move(errors);
     return r;
 }
 
-NSArray *rows(const std::vector<std::string> &list) {
-    NSMutableArray *out = [NSMutableArray array];
-    for (const std::string &id : list) [out addObject:@{@"id" : @(id.c_str())}];
+Json rows(const std::vector<std::string> &list) {
+    Json out = Json::array();
+    for (const std::string &id : list) out.push(Json::object({{"id", Json::string(id)}}));
     return out;
 }
 
@@ -432,7 +432,7 @@ static void testStop() {
     };
     for (const Row &row : table) {
         g_context = std::string("stop/") + row.what;
-        const ProposeChainStop s = proposeChainStopFor(env(row.outcome, nil, row.errors));
+        const ProposeChainStop s = proposeChainStopFor(env(row.outcome, Json(), row.errors));
         CHECK(s.stop == row.stop, "stop or go on");
         CHECK(s.reason == row.reason, "reason");
         CHECK(s.hardCap == (row.outcome == CliOutcome::Timeout), "the hard cap only for the cap kill");
@@ -459,6 +459,7 @@ static void testStop() {
     spawn.end = ProcessEnd::SpawnFailed;
     spawn.spawnStage = "spawn";
     spawn.spawnErrno = 2;
+    spawn.spawnErrorText = "No such file or directory";
     CHECK(proposeChainStopFor(interpretProcessResult(spawn)).stop, "a failed spawn (E_NO_CLI) stops it");
 }
 
@@ -587,7 +588,7 @@ static void testResult() {
     ProposeChain w;
     w.add(range(1, 6));
     chunk = w.nextChunk(kAllResolved);
-    w.record(chunk.roots, summarizeMutation(CliCommand::Propose, chunk.roots, env(CliOutcome::Cancelled, nil)));
+    w.record(chunk.roots, summarizeMutation(CliCommand::Propose, chunk.roots, env(CliOutcome::Cancelled, Json())));
     r = w.result();
     CHECK(!r.succeeded && !r.reason.empty() && r.reason.find("failed:") == std::string::npos,
           "the first failing chunk's reason, not the summary's list");
@@ -622,7 +623,7 @@ static void testStopLine() {
                 {err("E_NO_TARGET", "no collection matched", "/income/fixture/" + idFor(3))});
         c.record(chunk.roots, summarizeMutation(CliCommand::Propose, chunk.roots, partial));
         chunk = c.nextChunk(kAllResolved);
-        const EnvelopeResult stopped = env(row.outcome, nil, row.errors);
+        const EnvelopeResult stopped = env(row.outcome, Json(), row.errors);
         const MutationOutcome o = summarizeMutation(CliCommand::Propose, chunk.roots, stopped);
         CHECK(o.succeeded.empty() && o.rootErrors.size() == kProposeChunkSize,
               "every root of the chunk failed, with the error");
@@ -683,7 +684,7 @@ static void testStopLine() {
 static void testCapStop() {
     const std::string full = "the chunk was terminated at the 15-minute cap";
     const EnvelopeResult capped =
-        env(CliOutcome::Timeout, nil, {err("E_CLI_TIMEOUT", "still running at the hard cap; terminated")});
+        env(CliOutcome::Timeout, Json(), {err("E_CLI_TIMEOUT", "still running at the hard cap; terminated")});
     for (int k : {1, 3}) {
         g_context = "cap-stop/chunk " + std::to_string(k);
         // k + 1 full chunks: chunks 1..k-1 succeed, chunk k is killed, one
@@ -725,7 +726,7 @@ static void testCapStop() {
     g_context = "cap-stop/other";
     ProposeChain none;
     none.add(range(1, K + 1));
-    const ProposeChainStop noCli = proposeChainStopFor(env(CliOutcome::NoCli, nil, {err("E_NO_CLI", "exit code 127")}));
+    const ProposeChainStop noCli = proposeChainStopFor(env(CliOutcome::NoCli, Json(), {err("E_NO_CLI", "exit code 127")}));
     CHECK(!noCli.hardCap && none.stopShortReason(noCli) == noCli.reason, "other stops: one text for both");
     ProposeChainStop capBefore;
     capBefore.stop = capBefore.hardCap = true;

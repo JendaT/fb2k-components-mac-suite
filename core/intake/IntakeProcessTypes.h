@@ -95,6 +95,7 @@ struct ProcessResult {
     int exitCode = -1;
     int termSignal = 0;
     int spawnErrno = 0;
+    std::string spawnErrorText;   // the system's words for spawnErrno
     std::string spawnStage;       // SpawnFailed: "output directory", "pipe", "spawn", ...
     std::int64_t pid = 0;         // also the process group id; 0 when nothing ran
 

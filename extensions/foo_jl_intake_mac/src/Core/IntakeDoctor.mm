@@ -7,6 +7,8 @@
 
 #include "IntakeDoctor.h"
 
+#include "IntakeJsonNS.h"
+
 #include <algorithm>
 
 namespace intake JL_HIDDEN {
@@ -129,7 +131,8 @@ DoctorFinding tokenFinding(const DoctorData &d) {
 
 } // anonymous namespace
 
-bool parseDoctorData(id data, DoctorData &out, std::string &why) {
+bool parseDoctorData(const Json &json, DoctorData &out, std::string &why) {
+    const id data = foundationValue(json);
     @autoreleasepool {
         out = DoctorData();
         why.clear();

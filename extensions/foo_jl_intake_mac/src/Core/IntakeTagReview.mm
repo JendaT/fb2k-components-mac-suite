@@ -5,6 +5,8 @@
 
 #include "IntakeTagReview.h"
 
+#include "IntakeJsonNS.h"
+
 #include "intake/IntakePath.h"
 #include "IntakePathNS.h"
 
@@ -593,7 +595,8 @@ const TagTrack *TagRelease::trackAt(std::string_view path) const {
     return nullptr;
 }
 
-TagsParseResult parseTagsReply(id data, const TagReleaseRef &want) {
+TagsParseResult parseTagsReply(const Json &json, const TagReleaseRef &want) {
+    const id data = foundationValue(json);
     TagsParseResult out;
     @autoreleasepool {
         if (![data isKindOfClass:[NSArray class]]) {
@@ -634,7 +637,8 @@ TagsParseResult parseTagsReply(id data, const TagReleaseRef &want) {
     return out;
 }
 
-TagApplyReply parseTagApplyReply(id data) {
+TagApplyReply parseTagApplyReply(const Json &json) {
+    const id data = foundationValue(json);
     TagApplyReply out;
     @autoreleasepool {
         if (![data isKindOfClass:[NSDictionary class]]) {

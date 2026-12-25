@@ -7,6 +7,7 @@
 
 #include "IntakeEnvelope.h"
 #include "intake/IntakeLog.h"
+#include "IntakeJsonNS.h"
 #include "IntakePathNS.h"
 #include "IntakeStatusModel.h"
 
@@ -200,7 +201,7 @@ bool parseSidecarMemberPaths(std::string_view json, std::vector<std::string> &pa
     if (text.empty()) return false;
     bool ok = true;
     @autoreleasepool {
-        id root = parseJsonValue(text);
+        id root = foundationValue(parseJsonValue(text));
         id files = [root isKindOfClass:[NSDictionary class]] ? ((NSDictionary *)root)[@"files"] : nil;
         if (singles && [root isKindOfClass:[NSDictionary class]]) {
             id flag = ((NSDictionary *)root)[@"singles"];

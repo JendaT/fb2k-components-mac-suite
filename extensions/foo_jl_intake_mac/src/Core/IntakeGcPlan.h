@@ -64,6 +64,7 @@
 #include "IntakeEnvelope.h"
 #include "IntakeMutationResult.h"
 #include "IntakeNames.h"
+#include "common/Json.h"
 #include "IntakeSwapPlanner.h"
 
 namespace intake JL_HIDDEN {

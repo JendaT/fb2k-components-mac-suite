@@ -18,6 +18,7 @@
 #include <csignal>
 #include <cerrno>
 
+using jl::Json;
 using intake::CliOutcome;
 using intake::EnvelopeResult;
 using intake::ProcessEnd;
@@ -27,7 +28,7 @@ namespace {
 
 bool isNoCli(const EnvelopeResult &r) {
     return r.outcome == CliOutcome::NoCli && r.errors.size() == 1 && r.errors[0].code == "E_NO_CLI" &&
-           !r.detail.empty() && r.data == nil;
+           !r.detail.empty() && r.data.isNull();
 }
 
 ProcessResult exited(int code, std::string out) {
@@ -52,13 +53,13 @@ int main(void) {
         EnvelopeResult r = intake::parseEnvelope(kOkStatus, 0);
         CHECK(r.outcome == CliOutcome::Ok, "exit 0 + ok true: Ok");
         CHECK(r.errors.empty(), "Ok has no errors");
-        CHECK([r.data isKindOfClass:[NSArray class]] && [r.data count] == 2, "data kept");
+        CHECK(r.data.asArray() && r.data.asArray()->size() == 2, "data kept");
         std::vector<std::string> ids = intake::idsInData(r.data);
         CHECK(ids.size() == 2 && ids[0] == "itk_0000000a" && ids[1] == "itk_0000000b",
               "rule 7: ids in data, in order");
 
         r = intake::parseEnvelope(R"({"ok":true,"data":{"cli":"0.2.1","schema":1,"engine":null},"errors":[]})", 0);
-        CHECK(r.outcome == CliOutcome::Ok && [r.data isKindOfClass:[NSDictionary class]],
+        CHECK(r.outcome == CliOutcome::Ok && r.data.asObject(),
               "object data (version) is fine");
         CHECK(intake::idsInData(r.data).empty(), "object data has no ids");
 
@@ -66,7 +67,7 @@ int main(void) {
         CHECK(r.outcome == CliOutcome::Ok && intake::idsInData(r.data).empty(),
               "rule 7: empty data with exit 0 means nothing was done");
         r = intake::parseEnvelope(R"({"ok":true,"data":null,"errors":[]})", 0);
-        CHECK(r.outcome == CliOutcome::Ok && r.data == nil, "null data reads as nil");
+        CHECK(r.outcome == CliOutcome::Ok && r.data.isNull(), "null data reads as null");
 
         r = intake::parseEnvelope("\n\n  " + std::string(kOkStatus) + "  \r\n\t", 0);
         CHECK(r.outcome == CliOutcome::Ok, "rule 1: surrounding whitespace is trimmed (noise mode)");
@@ -85,7 +86,7 @@ int main(void) {
                   r.errors[0].hasPath && r.errors[0].path == "/r/x",
               "rule 6: code, msg and path kept");
         r = intake::parseEnvelope(R"({"ok":false,"data":null,"errors":[{"code":"E_PARSE","msg":"m","path":null}]})", 1);
-        CHECK(r.outcome == CliOutcome::Partial && r.data == nil, "partial with null data is tolerated");
+        CHECK(r.outcome == CliOutcome::Partial && r.data.isNull(), "partial with null data is tolerated");
         CHECK(!r.errors[0].hasPath, "a null path is no path");
         CHECK(isNoCli(intake::parseEnvelope(R"({"ok":false,"data":[],"errors":[]})", 1)),
               "exit 1 without errors: E_NO_CLI");
@@ -95,10 +96,10 @@ int main(void) {
         // --- rule 4: Failed ---
         g_context = "failed";
         r = intake::parseEnvelope(R"({"ok":false,"data":null,"errors":[{"code":"E_NO_RULES","msg":"no rules","path":null}]})", 2);
-        CHECK(r.outcome == CliOutcome::Failed && r.data == nil, "exit 2 + data null: Failed");
+        CHECK(r.outcome == CliOutcome::Failed && r.data.isNull(), "exit 2 + data null: Failed");
         CHECK(r.errors.size() == 1 && r.errors[0].code == "E_NO_RULES", "the CLI error is kept");
         r = intake::parseEnvelope(R"({"ok":false,"data":[],"errors":[{"code":"E_BAD_ARGS","msg":"m","path":null}]})", 2);
-        CHECK(r.outcome == CliOutcome::Failed && r.data == nil, "exit 2 + data [] (older CLI) is tolerated");
+        CHECK(r.outcome == CliOutcome::Failed && r.data.isNull(), "exit 2 + data [] (older CLI) is tolerated");
         r = intake::parseEnvelope(R"({"ok":false,"data":null,"errors":[{"code":"E_INTERNAL","msg":"boom","path":null}]})", 2);
         CHECK(r.outcome == CliOutcome::Failed && r.errors[0].code == "E_INTERNAL",
               "E_INTERNAL (uncaught throw, CLI 0.2.1) is an ordinary Failed result, not E_NO_CLI");
@@ -159,23 +160,25 @@ int main(void) {
         CHECK(r.outcome == CliOutcome::Ok, "a placed release with a lone high surrogate in an issue is Ok, not E_NO_CLI");
         ids = intake::idsInData(r.data);
         CHECK(ids.size() == 1 && ids[0] == "itk_00000010", "its id is in data");
-        NSString *issueText = r.outcome == CliOutcome::Ok ? r.data[0][@"issues"][0] : nil;
-        CHECK(issueText.length == 120 && [issueText hasSuffix:@"x\uFFFD"], "the lone half reads as U+FFFD");
+        const Json::Array *rows = r.data.asArray();
+        const Json *issues = rows ? rows->front().find("issues") : nullptr;
+        const std::string issueText = issues ? *issues->asArray()->front().asString() : std::string();
+        CHECK(issueText == issue.substr(0, 119) + "\uFFFD", "the lone half reads as U+FFFD");
 
-        auto stringField = [](const EnvelopeResult &e, NSString *key) -> NSString * {
-            if (e.outcome != CliOutcome::Ok || ![e.data isKindOfClass:[NSArray class]]) return nil;
-            return e.data[0][key];
+        auto stringField = [](const EnvelopeResult &e, const char *key) -> std::string {
+            const Json::Array *list = e.data.asArray();
+            return e.outcome == CliOutcome::Ok && list ? list->front().stringOr(key) : std::string();
         };
         r = intake::parseEnvelope(R"({"ok":true,"data":[{"id":"itk_0000000a","m":"\udc00y"}],"errors":[]})", 0);
-        CHECK([stringField(r, @"m") isEqualToString:@"\uFFFDy"], "a lone low surrogate reads as U+FFFD");
+        CHECK(stringField(r, "m") == "\uFFFDy", "a lone low surrogate reads as U+FFFD");
         r = intake::parseEnvelope(R"({"ok":true,"data":[{"id":"itk_0000000a","m":"\uD835\u0041"}],"errors":[]})", 0);
-        CHECK([stringField(r, @"m") isEqualToString:@"\uFFFDA"],
+        CHECK(stringField(r, "m") == "\uFFFDA",
               "a high surrogate followed by a non-surrogate escape (uppercase hex) reads as U+FFFD");
         r = intake::parseEnvelope(
             R"({"ok":true,"data":[{"id":"itk_0000000a","p":"\ud835\udd82","a":"\\ud835","b":"\ud835"}],"errors":[]})", 0);
-        CHECK([stringField(r, @"p") isEqualToString:@"\U0001D582"], "a proper pair is kept");
-        CHECK([stringField(r, @"a") isEqualToString:@"\\ud835"], "an escaped backslash before 'ud835' is no escape");
-        CHECK([stringField(r, @"b") isEqualToString:@"\uFFFD"], "while a real lone surrogate beside it is replaced");
+        CHECK(stringField(r, "p") == "\U0001D582", "a proper pair is kept");
+        CHECK(stringField(r, "a") == "\\ud835", "an escaped backslash before 'ud835' is no escape");
+        CHECK(stringField(r, "b") == "\uFFFD", "while a real lone surrogate beside it is replaced");
         CHECK(isNoCli(intake::parseEnvelope(R"({"ok":true,"data":["\ud835)", 0)),
               "a truncated document with a lone surrogate is still E_NO_CLI");
         CHECK(isNoCli(intake::parseEnvelope(R"({"ok":true,"data":[],"errors":[]} \ud835)", 0)),
@@ -189,6 +192,7 @@ int main(void) {
         ProcessResult spawn;
         spawn.end = ProcessEnd::SpawnFailed;
         spawn.spawnErrno = ENOENT;
+        spawn.spawnErrorText = "No such file or directory";
         spawn.spawnStage = "spawn";
         r = intake::interpretProcessResult(spawn);
         CHECK(isNoCli(r) && r.detail.find("No such file") != std::string::npos,
@@ -258,7 +262,7 @@ int main(void) {
         r = intake::parseEnvelope(R"({"ok":true,"data":[{"id":"itk_0000000a"},{"id":5},"x",{"noid":1},{"id":"itk_0000000c"}],"errors":[]})", 0);
         CHECK(intake::idsInData(r.data) == std::vector<std::string>({"itk_0000000a", "itk_0000000c"}),
               "rows without a string id contribute nothing");
-        CHECK(intake::idsInData(nil).empty(), "nil data: no ids");
+        CHECK(intake::idsInData(Json()).empty(), "null data: no ids");
 
         // --- rule 6: E_NO_RULES members (CLI 0.6.0, doc 03 v1.4) ---
         g_context = "no-rules";

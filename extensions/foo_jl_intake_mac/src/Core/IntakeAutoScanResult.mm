@@ -5,6 +5,8 @@
 
 #include "IntakeAutoScanResult.h"
 
+#include "IntakeJsonNS.h"
+
 #include <cstdio>
 #include <unordered_set>
 
@@ -63,7 +65,8 @@ ActivityResult failedWith(std::string reason, const std::string &line) {
 
 } // anonymous namespace
 
-ScanReply readScanReply(id data) {
+ScanReply readScanReply(const Json &json) {
+    const id data = foundationValue(json);
     ScanReply reply;
     if (![data isKindOfClass:[NSArray class]]) return reply;
     for (id block in (NSArray *)data) {

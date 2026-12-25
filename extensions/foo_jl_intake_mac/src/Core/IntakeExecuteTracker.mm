@@ -5,6 +5,8 @@
 
 #include "IntakeExecuteTracker.h"
 
+#include "IntakeJsonNS.h"
+
 #import <Foundation/Foundation.h>
 
 #include <algorithm>
@@ -277,7 +279,7 @@ std::string formatRunFile(const RunFile &file) {
 
 bool parseRunFile(std::string_view text, RunFile &out, std::string &error) {
     @autoreleasepool {
-        id value = parseJsonValue(text);
+        id value = foundationValue(parseJsonValue(text));
         if (![value isKindOfClass:[NSDictionary class]]) {
             error = "not a JSON object";
             return false;
@@ -615,22 +617,13 @@ EnvelopeResult parseDetachedOutput(std::string_view text, const std::string &rea
     }
     if (blank) return hostNoCli("the run left no result (empty output; it may have been stopped)");
     int exitCode = 0;
-    @autoreleasepool {
-        id value = parseJsonValue(text);
-        if ([value isKindOfClass:[NSDictionary class]]) {
-            id ok = ((NSDictionary *)value)[@"ok"];
-            id data = ((NSDictionary *)value)[@"data"];
-            if ([ok isKindOfClass:[NSNumber class]] && CFGetTypeID((__bridge CFTypeRef)ok) == CFBooleanGetTypeID()) {
-                if ([ok boolValue]) {
-                    exitCode = 0;
-                } else {
-                    // As parseEnvelope's exit 2: data null, or an empty array.
-                    const bool noData = data == nil || data == [NSNull null] ||
-                                        ([data isKindOfClass:[NSArray class]] && [(NSArray *)data count] == 0);
-                    exitCode = noData ? 2 : 1;
-                }
-            }
-        }
+    const Json value = parseJsonValue(text);
+    const Json *ok = value.find("ok");
+    if (ok && ok->asBool() == false) {
+        // As parseEnvelope's exit 2: data null, or an empty array.
+        const Json *data = value.find("data");
+        const bool noData = !data || data->isNull() || (data->asArray() && data->asArray()->empty());
+        exitCode = noData ? 2 : 1;
     }
     return parseEnvelope(text, exitCode);
 }
@@ -639,20 +632,20 @@ RunSummary summarizeRun(CliCommand command, const std::vector<MutationRoot> &roo
     RunSummary summary;
     if (command != CliCommand::Resume ||
         (envelope.outcome != CliOutcome::Ok && envelope.outcome != CliOutcome::Partial) ||
-        ![envelope.data isKindOfClass:[NSArray class]]) {
+        !envelope.data.asArray()) {
         summary.outcome = summarizeMutation(command, roots, envelope);
         return summary;
     }
     std::unordered_set<std::string> named;
     for (const MutationRoot &r : roots) named.insert(r.id);
     EnvelopeResult adjusted = envelope;
-    NSMutableArray *kept = [NSMutableArray array];
-    for (id row in (NSArray *)envelope.data) {
-        if ([row isKindOfClass:[NSDictionary class]]) {
-            id rid = ((NSDictionary *)row)[@"id"];
-            id resumed = ((NSDictionary *)row)[@"resumed"];
-            if ([rid isKindOfClass:[NSString class]] && [resumed isEqual:@"reverted_to_approved"]) {
-                const std::string sid = fromNS(rid);
+    Json::Array kept;
+    for (const Json &row : *envelope.data.asArray()) {
+        if (row.asObject()) {
+            const std::string *rid = stringOf(row.find("id"));
+            const std::string *resumed = stringOf(row.find("resumed"));
+            if (rid && resumed && *resumed == "reverted_to_approved") {
+                const std::string sid = untilNul(*rid);
                 // Not one of ours: dropped, never broadcast.
                 if (named.count(sid) &&
                     std::find(summary.reverted.begin(), summary.reverted.end(), sid) == summary.reverted.end()) {
@@ -667,11 +660,11 @@ RunSummary summarizeRun(CliCommand command, const std::vector<MutationRoot> &roo
                 continue;
             }
         }
-        [kept addObject:row];
+        kept.push_back(row);
     }
     if (!summary.reverted.empty()) {
-        adjusted.data = kept;
-        adjusted.outcome = kept.count > 0 ? CliOutcome::Partial : CliOutcome::Failed;
+        adjusted.outcome = kept.empty() ? CliOutcome::Failed : CliOutcome::Partial;
+        adjusted.data = Json::array(std::move(kept));
     }
     summary.outcome = summarizeMutation(command, roots, adjusted);
     return summary;

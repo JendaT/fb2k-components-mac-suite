@@ -101,6 +101,7 @@
 #include "IntakeEnvelope.h"         // CliError, CliOutcome
 #include "IntakeMutationResult.h"   // MutationRoot
 #include "IntakeNames.h"
+#include "common/Json.h"
 
 namespace intake JL_HIDDEN {
 
@@ -122,7 +123,7 @@ struct ScanReply {
 
 // See the top of this file. nil, or any other shape, is a reply with no
 // counts.
-ScanReply readScanReply(id _Nullable data);
+ScanReply readScanReply(const Json &data);
 
 struct AutoScanOutcome {
     AutoScanExit exit = AutoScanExit::Finished;

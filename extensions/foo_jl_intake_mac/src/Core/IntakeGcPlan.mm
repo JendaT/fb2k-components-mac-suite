@@ -5,6 +5,8 @@
 
 #include "IntakeGcPlan.h"
 
+#include "IntakeJsonNS.h"
+
 #include <algorithm>
 #include <unordered_map>
 
@@ -27,7 +29,8 @@ struct GcDryRunRow {
 
 // The rows by id, the first of each. A `paths` with an entry that has no
 // path is no list at all: a list with holes must not pass for gc's own.
-std::unordered_map<std::string, GcDryRunRow> parseGcDryRun(id data) {
+std::unordered_map<std::string, GcDryRunRow> parseGcDryRun(const Json &json) {
+    const id data = foundationValue(json);
     std::unordered_map<std::string, GcDryRunRow> out;
     if (![data isKindOfClass:[NSArray class]]) return out;
     for (id entry in (NSArray *)data) {

@@ -44,13 +44,10 @@
 //  (B3 mount aliases: "/smbfs:<share>/<relative>"); member keys are derived
 //  from it, so they follow.
 //
-//  Thread-safety: parseStatusRows is reentrant and adds its own autorelease
-//  pool. IntakeRecord is a plain value.
+//  Thread-safety: parseStatusRows is reentrant. IntakeRecord is a plain value.
 //
 
 #pragma once
-
-#import <Foundation/Foundation.h>
 
 #include <cstddef>
 #include <string>
@@ -60,6 +57,7 @@
 #include "IntakeFields.h"
 #include "IntakeGroupBadge.h"
 #include "IntakeNames.h"
+#include "common/Json.h"
 
 namespace intake JL_HIDDEN {
 
@@ -76,7 +74,7 @@ enum class IntakeStatus {
 };
 
 // "new", "resolved", ..., "gc_done", "rejected"; "unknown" for Unknown.
-const char *_Nonnull intakeStatusName(IntakeStatus status);
+const char *intakeStatusName(IntakeStatus status);
 // The doc 03 status word to IntakeStatus (exact, case-sensitive); Unknown
 // for anything else.
 IntakeStatus intakeStatusFromString(const std::string &text);
@@ -121,11 +119,11 @@ struct IntakeProposal {
 };
 
 // The `placement_blocker` values the component knows (doc 03 v1.3).
-inline constexpr const char *_Nonnull kBlockerNoCollection = "no_collection";
-inline constexpr const char *_Nonnull kBlockerSinglesSlot = "singles_slot";
-inline constexpr const char *_Nonnull kBlockerTierReject = "tier_reject";
-inline constexpr const char *_Nonnull kBlockerTierUnconfigured = "tier_unconfigured";
-inline constexpr const char *_Nonnull kBlockerNamingFailed = "naming_failed";
+inline constexpr const char *kBlockerNoCollection = "no_collection";
+inline constexpr const char *kBlockerSinglesSlot = "singles_slot";
+inline constexpr const char *kBlockerTierReject = "tier_reject";
+inline constexpr const char *kBlockerTierUnconfigured = "tier_unconfigured";
+inline constexpr const char *kBlockerNamingFailed = "naming_failed";
 
 struct IntakeRecord {
     std::string id;
@@ -173,6 +171,6 @@ struct StatusParseResult {
 // Parses the `data` member of a status envelope (Ok or Partial). Dropped
 // rows are logged through IntakeLog: one Info line each for the first 10,
 // then one summary line.
-StatusParseResult parseStatusRows(id _Nullable data);
+StatusParseResult parseStatusRows(const Json &data);
 
 } // namespace intake

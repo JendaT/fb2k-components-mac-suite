@@ -7,6 +7,7 @@
 
 #include "IntakeEnvelope.h"
 #include "intake/IntakePath.h"
+#include "IntakeJsonNS.h"
 #include "IntakePathNS.h"
 #include "intake/IntakeSettingsParse.h"  // lexicalAbsolutePath
 #include "IntakeSidecarMembers.h"
@@ -102,7 +103,7 @@ bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, s
     if (text.empty()) return false;
     bool ok = true;
     @autoreleasepool {
-        id root = parseJsonValue(text);
+        id root = foundationValue(parseJsonValue(text));
         if (![root isKindOfClass:[NSDictionary class]]) return false;
         NSDictionary *doc = (NSDictionary *)root;
         id list = doc[@"files"];

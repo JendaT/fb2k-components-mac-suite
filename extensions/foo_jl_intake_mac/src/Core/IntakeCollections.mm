@@ -5,6 +5,8 @@
 
 #include "IntakeCollections.h"
 
+#include "IntakeJsonNS.h"
+
 #include "IntakeErrorMap.h"
 
 #import <CoreFoundation/CoreFoundation.h>
@@ -61,7 +63,8 @@ NSString *precomposed(const std::string &s) {
 
 } // anonymous namespace
 
-CollectionsParseResult parseCollections(id data, size_t maxEntries) {
+CollectionsParseResult parseCollections(const Json &json, size_t maxEntries) {
+    const id data = foundationValue(json);
     CollectionsParseResult result;
     @autoreleasepool {
         if (![data isKindOfClass:[NSArray class]]) {

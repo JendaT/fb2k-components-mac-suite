@@ -75,6 +75,7 @@
 #include <vector>
 
 #include "IntakeNames.h"
+#include "common/Json.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -225,7 +226,7 @@ struct TagsParseResult {
     size_t skipped = 0;  // malformed candidates, rows or records left out
 };
 
-TagsParseResult parseTagsReply(id _Nullable data, const TagReleaseRef &want);
+TagsParseResult parseTagsReply(const Json &data, const TagReleaseRef &want);
 
 // --- the `tag-apply` reply ---
 
@@ -247,7 +248,7 @@ struct TagApplyReply {
     std::vector<std::string> issues;
 };
 
-TagApplyReply parseTagApplyReply(id _Nullable data);
+TagApplyReply parseTagApplyReply(const Json &data);
 
 // --- layout and cells ---
 

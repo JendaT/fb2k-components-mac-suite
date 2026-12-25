@@ -18,15 +18,18 @@
 
 #include "../src/Core/IntakeCapabilities.h"
 #include "TestHarness.h"
+#include "intake/IntakeJson.h"
 
+using jl::Json;
+using jl::intake::parseJsonValue;
 using intake::CliCommand;
 using intake::CliVersionInfo;
 
 namespace {
 
-id json(const char *text) {
-    NSData *bytes = [NSData dataWithBytes:text length:strlen(text)];
-    return [NSJSONSerialization JSONObjectWithData:bytes options:NSJSONReadingFragmentsAllowed error:nil];
+Json json(const char *text) {
+    // In an array: the reader refuses a value that is no object or array.
+    return parseJsonValue(std::string("[") + text + "]").asArray()->front();
 }
 
 bool supports(const char *versionData, CliCommand command) {
@@ -69,7 +72,7 @@ int main(void) {
 
         info = intake::parseCliVersionInfo(json(R"(["income"])"));
         CHECK(info.cli.empty() && !info.hasCommands, "an array is not version data");
-        info = intake::parseCliVersionInfo(nil);
+        info = intake::parseCliVersionInfo(Json());
         CHECK(info.cli.empty() && !info.hasCommands, "nil is not version data");
 
         // --- contract v1.2: the commands array decides ---

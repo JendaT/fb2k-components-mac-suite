@@ -185,6 +185,7 @@ void testSpawnFailures(ProcessRunner &runner, const std::string &scripts) {
     auto run = runToEnd(runner, scriptSpec("/nonexistent/intake-cli"));
     CHECK(run->result.end == ProcessEnd::SpawnFailed, "missing binary: spawn failed");
     CHECK_EQ(run->result.spawnErrno, ENOENT, "missing binary: ENOENT");
+    CHECK(run->result.spawnErrorText == strerror(ENOENT), "missing binary: the system's words");
     CHECK(run->result.pid == 0, "missing binary: no pid");
     intake::EnvelopeResult env = parsed(*run);
     CHECK(env.outcome == CliOutcome::NoCli && env.errors.size() == 1 &&
@@ -1042,12 +1043,13 @@ void testFdsMode(ProcessRunner &runner) {
         if (target == OutputTarget::Files) spec.outputDirectory = mock::newDir("out");
         auto run = runToEnd(runner, spec);
         intake::EnvelopeResult env = parsed(*run);
-        NSArray *fds = [env.data isKindOfClass:[NSDictionary class]] ? env.data[@"fds"] : nil;
-        bool only012 = [fds isEqual:(@[@0, @1, @2])];
+        const jl::Json *fds = env.data.find("fds");
+        const std::string shown = fds ? jl::writeJson(*fds) : "none";
+        const bool only012 = shown == "[0,1,2]";
         CHECK(env.outcome == CliOutcome::Ok && only012,
               target == OutputTarget::Pipes ? "pipes: the child has only 0, 1, 2 open"
                                             : "files: the child has only 0, 1, 2 open");
-        if (!only012) printf("  child fds: %s\n", fds.description.UTF8String);
+        if (!only012) printf("  child fds: %s\n", shown.c_str());
     }
     for (int fd : extra) ::close(fd);
 }

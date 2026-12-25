@@ -22,6 +22,7 @@
 
 #include <cerrno>
 #include <chrono>
+#include <dispatch/dispatch.h>
 #include <strings.h>
 #include <sys/stat.h>
 #include <unordered_map>

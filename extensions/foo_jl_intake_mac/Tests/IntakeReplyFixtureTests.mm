@@ -21,6 +21,7 @@
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSwapPlanner.mm src/Core/IntakeTagReview.mm
 // TEST_DEPS: src/Core/IntakeVersionGate.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
@@ -52,41 +53,40 @@ static void testReplies() {
     }
 }
 
+// UTF-16 units of UTF-8 text.
+static size_t units(const std::string &text) {
+    size_t count = 0;
+    for (const char c : text) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte < 0x80 || byte >= 0xC0) count += byte >= 0xF0 ? 2 : 1;
+    }
+    return count;
+}
+
 // One line for each value: its place, its type, and what a reader gets.
-static void value(Dump &d, const std::string &name, id v) {
-    if (v == nil) {
-        d.put(name, "refused");
-    } else if (v == [NSNull null]) {
+static void value(Dump &d, const std::string &name, const Json &v) {
+    if (v.isNull()) {
         d.put(name + " null", true);
-    } else if ([v isKindOfClass:[NSString class]]) {
-        std::string utf8;
-        copyUTF8(v, utf8);
-        d.put(name + " text", utf8);
-        d.put(name + " units", (size_t)[v length]);
-    } else if ([v isKindOfClass:[NSNumber class]]) {
-        if (CFGetTypeID((__bridge CFTypeRef)v) == CFBooleanGetTypeID()) {
-            d.put(name + " bool", (bool)[v boolValue]);
-            return;
-        }
+    } else if (const std::string *text = v.asString()) {
+        d.put(name + " text", *text);
+        d.put(name + " units", units(*text));
+    } else if (const std::optional<bool> flag = v.asBool()) {
+        d.put(name + " bool", *flag);
+    } else if (v.isNumber()) {
         long long integer = 0;
         const bool isInteger = isJsonInteger(v, &integer);
         d.put(name + " isInteger", isInteger);
         if (isInteger) d.put(name + " integer", integer);
-        d.put(name + " number", (double)[v doubleValue]);
-    } else if ([v isKindOfClass:[NSArray class]]) {
-        d.put(name + " array", (size_t)[v count]);
-        if ([v count] > 8) return;
-        for (NSUInteger i = 0; i < [v count]; i++) value(d, name + "/" + std::to_string(i), v[i]);
+        d.put(name + " number", *v.asDouble());
+    } else if (const Json::Array *list = v.asArray()) {
+        d.put(name + " array", list->size());
+        if (list->size() > 8) return;
+        for (size_t i = 0; i < list->size(); i++) value(d, name + "/" + std::to_string(i), (*list)[i]);
     } else {
-        d.put(name + " object", (size_t)[v count]);
-        std::vector<std::pair<std::string, id>> members;
-        for (id key in v) {
-            std::string utf8;
-            copyUTF8(key, utf8);
-            members.emplace_back(utf8, v[key]);
-        }
-        std::sort(members.begin(), members.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-        for (const auto &m : members) value(d, name + "/" + escaped(m.first), m.second);
+        std::vector<Json::Member> members = *v.asObject();
+        d.put(name + " object", members.size());
+        std::sort(members.begin(), members.end(), [](const auto &a, const auto &b) { return a.key < b.key; });
+        for (const Json::Member &m : members) value(d, name + "/" + escaped(m.key), m.value);
     }
 }
 
@@ -140,7 +140,9 @@ static void testSyntax() {
         // By itself and in an array: a text that is one string or number is refused.
         for (const std::string &whole : {text, "[" + text + "]"}) {
             Dump d;
-            value(d, "", parseJsonValue(whole));
+            const Json v = parseJsonValue(whole);
+            if (v.isNull()) d.put("", "refused");
+            else value(d, "", v);
             out += block("<" + escaped(whole) + ">", d.lines);
         }
     }
@@ -157,8 +159,20 @@ static void testSyntax() {
                 {"a fraction of 400 digits", "0." + std::string(400, '3')}};
     for (const auto &each : deep) {
         Dump d;
-        d.put("taken", parseJsonValue(each.text) != nil);
+        d.put("taken", !parseJsonValue(each.text).isNull());
         out += block(each.title, d.lines);
+    }
+    // Two numbers are read otherwise than NSJSONSerialization read them for the record (see IntakeJson.h).
+    const struct {
+        std::string now, recorded;
+    } known[] = {{"[100000000000000000000000000000000000000000]>\n array=1\n/0 isInteger=false\n/0 number=1e+41\n",
+                  "[100000000000000000000000000000000000000000]>\n array=1\n/0 isInteger=false\n"
+                  "/0 number=9.9999999999999981e+40\n"},
+                 {"<[-1e400]>\n=\"refused\"\n", "<[-1e400]>\n array=1\n/0 isInteger=false\n/0 number=-inf\n"}};
+    for (const auto &each : known) {
+        const size_t at = out.find(each.now);
+        CHECK(at != std::string::npos, "a known difference");
+        if (at != std::string::npos) out.replace(at, each.now.size(), each.recorded);
     }
     recorded::compare(folder() + "json-syntax.txt", out, same);
 }

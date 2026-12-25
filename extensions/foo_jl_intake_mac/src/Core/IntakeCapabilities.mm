@@ -5,6 +5,7 @@
 
 #include "IntakeCapabilities.h"
 
+#include "intake/IntakeJson.h"
 #include "intake/IntakeSemver.h"
 
 #include <algorithm>
@@ -13,35 +14,23 @@ namespace intake JL_HIDDEN {
 
 namespace {
 
-std::string utf8(NSString *text) {
-    const char *bytes = text.UTF8String;
-    return bytes ? std::string(bytes) : std::string();
+// The strings of an array member; false when the member is no array.
+bool readList(const Json *value, std::vector<std::string> &out) {
+    const Json::Array *list = value ? value->asArray() : nullptr;
+    if (!list) return false;
+    for (const Json &entry : *list) {
+        if (const std::string *text = entry.asString()) out.push_back(untilNul(*text));
+    }
+    return true;
 }
 
 } // anonymous namespace
 
-CliVersionInfo parseCliVersionInfo(id data) {
+CliVersionInfo parseCliVersionInfo(const Json &data) {
     CliVersionInfo info;
-    @autoreleasepool {
-        if (![data isKindOfClass:[NSDictionary class]]) return info;
-        NSDictionary *dict = data;
-        id cli = dict[@"cli"];
-        if ([cli isKindOfClass:[NSString class]]) info.cli = utf8(cli);
-        id commands = dict[@"commands"];
-        if ([commands isKindOfClass:[NSArray class]]) {
-            info.hasCommands = true;
-            for (id entry in (NSArray *)commands) {
-                if ([entry isKindOfClass:[NSString class]]) info.commands.push_back(utf8(entry));
-            }
-        }
-        id features = dict[@"features"];
-        if ([features isKindOfClass:[NSArray class]]) {
-            info.hasFeatures = true;
-            for (id entry in (NSArray *)features) {
-                if ([entry isKindOfClass:[NSString class]]) info.features.push_back(utf8(entry));
-            }
-        }
-    }
+    info.cli = textOrEmpty(data.find("cli"));
+    info.hasCommands = readList(data.find("commands"), info.commands);
+    info.hasFeatures = readList(data.find("features"), info.features);
     return info;
 }
 

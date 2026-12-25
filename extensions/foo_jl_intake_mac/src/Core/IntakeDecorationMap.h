@@ -134,15 +134,15 @@ struct IntakeRowVisual {
 };
 
 // Tooltip texts (UTF-8), exposed for tests and for B6's badge wording.
-extern const char *_Nonnull const kTooltipNeedsReview;   // "needs review"
-extern const char *_Nonnull const kTooltipPlacing;       // "placing \u2014 see intake status"
-extern const char *_Nonnull const kTooltipSlotPending;   // "slot pending"
-extern const char *_Nonnull const kTooltipStatusPrefix;  // "Intake: "
-extern const char *_Nonnull const kTooltipTargetPrefix;  // "Target: "
+extern const char *const kTooltipNeedsReview;   // "needs review"
+extern const char *const kTooltipPlacing;       // "placing \u2014 see intake status"
+extern const char *const kTooltipSlotPending;   // "slot pending"
+extern const char *const kTooltipStatusPrefix;  // "Intake: "
+extern const char *const kTooltipTargetPrefix;  // "Target: "
 // "No target yet: Propose (or Assign to a collection first)"
-extern const char *_Nonnull const kTooltipNoTarget;
+extern const char *const kTooltipNoTarget;
 // "Target: none, cannot be placed (see intake status)"
-extern const char *_Nonnull const kTooltipCannotBePlaced;
+extern const char *const kTooltipCannotBePlaced;
 
 // Why a root whose CLI gives a placement_blocker cannot be placed, in
 // words, for "Target: none, …" and the Execute recheck:
@@ -166,7 +166,7 @@ enum class IntakeStatus;
 // The status in words for the tooltip: "New", "Resolved", "Proposed",
 // "Approved", "Placing", "Placed", "Local copy deleted" (gc_done),
 // "Rejected", "Unknown".
-const char *_Nonnull intakeStatusLabel(IntakeStatus status);
+const char *intakeStatusLabel(IntakeStatus status);
 
 // The visual for `record` (status, needs_review, proposal, placed, lastError).
 IntakeRowVisual rowVisualFor(const IntakeRecord &record, const IntakePalette &palette = IntakePalette());

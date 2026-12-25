@@ -23,12 +23,14 @@
 // TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeActivity.mm
 // TEST_DEPS: src/Core/IntakeAutoScan.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_FRAMEWORKS: CoreServices
 //
 
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeAutoScanResult.h"
+#include "JsonTestSupport.h"
 #include "TestHarness.h"
 
 #include <initializer_list>
@@ -118,21 +120,21 @@ ScanReply replyOf(std::vector<ScanWrittenRoot> rows) {
 
 void testReply() {
     g_context = "reply";
-    ScanReply r = readScanReply(nil);
+    ScanReply r = readScanReply(Json());
     CHECK(!r.counted && r.writtenCount == 0 && r.keptCount == 0 && r.written.empty(), "nil: nothing known");
-    r = readScanReply(@{@"written" : @[]});
+    r = readScanReply(jsonOf(@{@"written" : @[]}));
     CHECK(!r.counted, "an object instead of an array of blocks: nothing known");
-    r = readScanReply(@[ @"x", @3, [NSNull null] ]);
+    r = readScanReply(jsonOf(@[ @"x", @3, [NSNull null] ]));
     CHECK(!r.counted, "blocks that are no objects add nothing");
-    r = readScanReply(@[ @{@"income" : @"local"} ]);
+    r = readScanReply(jsonOf(@[ @{@"income" : @"local"} ]));
     CHECK(!r.counted, "a block with neither member: nothing known");
-    r = readScanReply(@[ @{@"written" : @"x", @"kept" : @{}} ]);
+    r = readScanReply(jsonOf(@[ @{@"written" : @"x", @"kept" : @{}} ]));
     CHECK(!r.counted, "mistyped members add nothing");
 
-    r = readScanReply(@[ @{@"written" : @[], @"kept" : @[]} ]);
+    r = readScanReply(jsonOf(@[ @{@"written" : @[], @"kept" : @[]} ]));
     CHECK(r.counted && r.writtenCount == 0 && r.keptCount == 0, "empty arrays: known, zero");
 
-    r = readScanReply(@[
+    r = readScanReply(jsonOf(@[
         @{
             @"written" : @[
                 @{@"id" : @"itk_00000001", @"root_path" : @"/Users/x/Music/fixture-income/A", @"status" : @"resolved"},
@@ -145,7 +147,7 @@ void testReply() {
         },
         @{@"written" : @[ @{@"id" : @"itk_00000006", @"status" : @"new"} ]},
         @{@"kept" : @[ @"/Volumes/music/fixture-income/Kept" ]},
-    ]);
+    ]));
     CHECK(r.counted, "known");
     CHECK_EQ(r.writtenCount, 6, "every row of every block's written counts, with or without an id");
     CHECK_EQ(r.keptCount, 3, "every block's kept");
@@ -500,16 +502,16 @@ const std::string kTwoZips = "[\"" + kOne + "\",\"" + kTwo + "\"]";
 
 void testDeferredReply() {
     g_context = "deferred-reply";
-    CHECK(readScanReply(@[ @{@"written" : @[], @"kept" : @[]} ]).deferred.empty(), "absent: none");
-    CHECK(readScanReply(@[ @{@"deferred" : @"x"}, @{@"deferred" : @{}}, @{@"deferred" : [NSNull null]} ]).deferred.empty(),
+    CHECK(readScanReply(jsonOf(@[ @{@"written" : @[], @"kept" : @[]} ])).deferred.empty(), "absent: none");
+    CHECK(readScanReply(jsonOf(@[ @{@"deferred" : @"x"}, @{@"deferred" : @{}}, @{@"deferred" : [NSNull null]} ])).deferred.empty(),
           "mistyped: none");
-    ScanReply r = readScanReply(@[
+    ScanReply r = readScanReply(jsonOf(@[
         @{@"deferred" : @[ @"/Users/x/Music/fixture-income/One.zip", @3, @"" ]},
         @{@"written" : @[], @"deferred" : @[ @"/Volumes/music/fixture-income/Two.zip" ]},
-    ]);
+    ]));
     CHECK(idsAre(r.deferred, {"/Users/x/Music/fixture-income/One.zip", "/Volumes/music/fixture-income/Two.zip"}),
           "the strings of every block, in order");
-    CHECK(r.counted && readScanReply(@[ @{@"deferred" : @[ @"/x.zip" ]} ]).counted == false,
+    CHECK(r.counted && readScanReply(jsonOf(@[ @{@"deferred" : @[ @"/x.zip" ]} ])).counted == false,
           "the counts are still written's and kept's");
 }
 

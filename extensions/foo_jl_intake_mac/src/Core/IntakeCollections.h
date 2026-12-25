@@ -45,6 +45,7 @@
 
 #include "IntakeEnvelope.h"
 #include "IntakeNames.h"
+#include "common/Json.h"
 
 namespace intake JL_HIDDEN {
 
@@ -66,7 +67,7 @@ struct CollectionsParseResult {
 
 inline constexpr size_t kMaxCollectionEntries = 10000;
 
-CollectionsParseResult parseCollections(id _Nullable data, size_t maxEntries = kMaxCollectionEntries);
+CollectionsParseResult parseCollections(const Json &data, size_t maxEntries = kMaxCollectionEntries);
 
 // The names, in order.
 std::vector<std::string> collectionNames(const std::vector<CollectionInfo> &collections);

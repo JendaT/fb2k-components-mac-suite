@@ -5,8 +5,6 @@
 
 #include "IntakeVersionGate.h"
 
-#import <CoreFoundation/CoreFoundation.h>
-
 namespace intake JL_HIDDEN {
 
 const char *gateVerdictName(GateVerdict verdict) {
@@ -20,30 +18,24 @@ const char *gateVerdictName(GateVerdict verdict) {
     return "?";
 }
 
-bool isJsonInteger(id value, long long *out) {
-    if (value == nil) return false;
-    CFTypeRef cf = (__bridge CFTypeRef)value;
-    // CFBoolean and NSDecimalNumber have their own type ids.
-    if (CFGetTypeID(cf) != CFNumberGetTypeID()) return false;
-    CFNumberRef number = (CFNumberRef)cf;
-    if (CFNumberIsFloatType(number)) return false;
-    long long v = 0;
-    if (!CFNumberGetValue(number, kCFNumberLongLongType, &v)) return false;
-    if (out) *out = v;
+bool isJsonInteger(const Json &value, long long *out) {
+    if (value.type() != Json::Type::Int && value.type() != Json::Type::UInt) return false;
+    if (out) *out = *value.numberAsInt();  // from 2^63 on a negative one
     return true;
 }
 
 namespace {
 
-const char *jsonKind(id value) {
-    if (value == nil || value == [NSNull null]) return "null";
-    if ([value isKindOfClass:[NSString class]]) return "a string";
-    if ([value isKindOfClass:[NSArray class]]) return "an array";
-    if ([value isKindOfClass:[NSDictionary class]]) return "an object";
-    if ([value isKindOfClass:[NSNumber class]]) {
-        CFTypeRef cf = (__bridge CFTypeRef)value;
-        if (CFGetTypeID(cf) == CFBooleanGetTypeID()) return "a boolean";
-        return "a non-integer number";
+const char *jsonKind(const Json &value) {
+    switch (value.type()) {
+        case Json::Type::Null: return "null";
+        case Json::Type::String: return "a string";
+        case Json::Type::Array: return "an array";
+        case Json::Type::Object: return "an object";
+        case Json::Type::Bool: return "a boolean";
+        case Json::Type::Int:
+        case Json::Type::UInt:
+        case Json::Type::Double: return "a non-integer number";
     }
     return "an unknown value";
 }
@@ -56,30 +48,27 @@ VersionGateResult fail(VersionGateResult r, GateVerdict verdict, std::string det
 
 } // anonymous namespace
 
-VersionGateResult checkVersionGate(id data) {
+VersionGateResult checkVersionGate(const Json &data) {
     VersionGateResult r;
-    @autoreleasepool {
-        r.info = parseCliVersionInfo(data);
-        if (![data isKindOfClass:[NSDictionary class]]) {
-            return fail(std::move(r), GateVerdict::DataNotObject,
-                        std::string("version data is ") + jsonKind(data) + ", not an object");
-        }
-        id schema = ((NSDictionary *)data)[@"schema"];
-        if (schema == nil || schema == [NSNull null]) {
-            return fail(std::move(r), GateVerdict::SchemaMissing, "version data has no schema");
-        }
-        long long value = 0;
-        if (!isJsonInteger(schema, &value)) {
-            return fail(std::move(r), GateVerdict::SchemaNotInteger,
-                        std::string("schema is ") + jsonKind(schema) + ", not an integer");
-        }
-        if (value != kSupportedSchema) {
-            return fail(std::move(r), GateVerdict::SchemaUnsupported,
-                        "schema " + std::to_string(value) + ", supported " +
-                            std::to_string(kSupportedSchema));
-        }
-        r.verdict = GateVerdict::Pass;
+    r.info = parseCliVersionInfo(data);
+    if (!data.asObject()) {
+        return fail(std::move(r), GateVerdict::DataNotObject,
+                    std::string("version data is ") + jsonKind(data) + ", not an object");
     }
+    const Json *schema = data.find("schema");
+    if (!schema || schema->isNull()) {
+        return fail(std::move(r), GateVerdict::SchemaMissing, "version data has no schema");
+    }
+    long long value = 0;
+    if (!isJsonInteger(*schema, &value)) {
+        return fail(std::move(r), GateVerdict::SchemaNotInteger,
+                    std::string("schema is ") + jsonKind(*schema) + ", not an integer");
+    }
+    if (value != kSupportedSchema) {
+        return fail(std::move(r), GateVerdict::SchemaUnsupported,
+                    "schema " + std::to_string(value) + ", supported " + std::to_string(kSupportedSchema));
+    }
+    r.verdict = GateVerdict::Pass;
     return r;
 }
 

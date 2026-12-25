@@ -47,32 +47,31 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "IntakeNames.h"
-#include "IntakeProcess.h"
+#include "common/Json.h"
+#include "intake/IntakeProcessTypes.h"
 
 namespace intake JL_HIDDEN {
 
 // Host-synthesized codes (doc 03): the CLI never emits these.
-extern const char *_Nonnull const kErrorNoCli;      // "E_NO_CLI"
-extern const char *_Nonnull const kErrorCliTimeout; // "E_CLI_TIMEOUT"
+extern const char *const kErrorNoCli;      // "E_NO_CLI"
+extern const char *const kErrorCliTimeout; // "E_CLI_TIMEOUT"
 
 enum class CliOutcome {
     Ok,        // exit 0
     Partial,   // exit 1: data is the successful subset, errors say what failed
-    Failed,    // exit 2: CLI-emitted errors, data nil
+    Failed,    // exit 2: CLI-emitted errors, data null
     NoCli,     // host E_NO_CLI
     Timeout,   // host E_CLI_TIMEOUT
     Cancelled, // the read lane was cancelled (quit); no error to show
 };
 
-const char *_Nonnull cliOutcomeName(CliOutcome outcome);
+const char *cliOutcomeName(CliOutcome outcome);
 
 // The members CLI 0.6.0 adds to E_NO_RULES (doc 03 v1.4): whether the
 // rules folder (`path`; null when none is configured) is a folder, and
@@ -93,9 +92,8 @@ struct CliError {
 
 struct EnvelopeResult {
     CliOutcome outcome = CliOutcome::NoCli;
-    // The `data` member: NSArray, NSDictionary, ... ; nil for JSON null and
-    // for every outcome other than Ok and Partial.
-    id _Nullable data = nil;
+    // The `data` member; null for every outcome other than Ok and Partial.
+    Json data;
     // CLI errors (Partial, Failed), or one host-synthesized entry (NoCli,
     // Timeout). Empty for Ok and Cancelled.
     std::vector<CliError> errors;
@@ -106,13 +104,6 @@ struct EnvelopeResult {
 // Rules 1 to 7 for a process that exited with `exitCode`.
 EnvelopeResult parseEnvelope(std::string_view stdoutText, int exitCode);
 
-// Exactly one JSON value (trailing text or a second value fails), with
-// unpaired \u surrogate escapes read as U+FFFD (rule 1), or nil. The text is
-// copied, so the result never points into the caller's buffer. Also used for
-// sidecars (IntakeSidecarMembers), which the same bun JSON.stringify writes.
-// Call inside an autorelease pool; the result is autoreleased.
-id _Nullable parseJsonValue(std::string_view text);
-
 // The runner's verdict first (timeout, cancel, spawn failure, signal,
 // truncation, unreadable output), then parseEnvelope.
 EnvelopeResult interpretProcessResult(const ProcessResult &result);
@@ -122,8 +113,8 @@ EnvelopeResult hostNoCli(std::string detail);
 EnvelopeResult hostTimeout(std::string detail);
 
 // Rule 7: the `id` strings of the objects in a `data` array, in order.
-// Anything else (nil, an object, rows without a string id) contributes
+// Anything else (null, an object, rows without a string id) contributes
 // nothing.
-std::vector<std::string> idsInData(id _Nullable data);
+std::vector<std::string> idsInData(const Json &data);
 
 } // namespace intake

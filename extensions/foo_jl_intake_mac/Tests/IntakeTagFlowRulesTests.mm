@@ -24,6 +24,7 @@
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm src/Core/IntakeEnvelope.mm src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
@@ -31,6 +32,7 @@
 #include "intake/IntakeMutationLane.h"
 #include "../src/Core/IntakeErrorMap.h"
 #include "../src/Core/IntakeTagFlowRules.h"
+#include "JsonTestSupport.h"
 #include "TestHarness.h"
 
 #include <sys/stat.h>
@@ -79,7 +81,7 @@ EnvelopeResult failed(const std::string &code, const std::string &msg = "fixture
 EnvelopeResult ok(id data) {
     EnvelopeResult e;
     e.outcome = CliOutcome::Ok;
-    e.data = data;
+    e.data = jsonOf(data);
     return e;
 }
 
@@ -480,12 +482,12 @@ static void testWriteEnd() {
 
 static void testAppliedPlan() {
     g_context = "applied";
-    TagErrorPlan p = tagAppliedPlan(TagWriteForm::Write, parseTagApplyReply(json(kWritten)));
+    TagErrorPlan p = tagAppliedPlan(TagWriteForm::Write, parseTagApplyReply(jsonOf(json(kWritten))));
     CHECK(p.line == "Wrote 3 tag changes. 2 changes were skipped:" && !p.error, "the write's line");
     CHECK(p.lines.size() == 3 && p.lines[0].find("TITLE on 03 Three.m4a: ") == 0 &&
               p.lines[1].find("DATE on the album: ") == 0 && p.lines[2] == "Replaced in your spelling list: Fixture Artist",
           "skipped rows in words, then the replaced spellings");
-    p = tagAppliedPlan(TagWriteForm::Store, parseTagApplyReply(json(kStored)));
+    p = tagAppliedPlan(TagWriteForm::Store, parseTagApplyReply(jsonOf(json(kStored))));
     CHECK(p.line.find("Stored 1 tag pick: intake writes them") == 0 &&
               p.lines == std::vector<std::string>({"The target folder changes from /lib/A/a to /lib/A/A"}),
           "a store: written at Execute, the target folder change");

@@ -19,6 +19,7 @@
 #include "../src/Core/IntakeStatusModel.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
+#include "intake/IntakeJson.h"
 
 #include <map>
 #include <string>
@@ -190,7 +191,7 @@ static void testDataShapes() {
     CHECK(empty.ok && empty.records.empty(), "[] is an empty inventory");
     StatusParseResult object = parse(R"({"id":"itk_00000001"})");
     CHECK(!object.ok && !object.error.empty(), "an object is not a status array");
-    StatusParseResult none = parseStatusRows(nil);
+    StatusParseResult none = parseStatusRows(Json());
     CHECK(!none.ok, "nil data is not a status array");
 }
 

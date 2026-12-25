@@ -5,11 +5,9 @@
 
 #include "IntakeStatusModel.h"
 
+#include "intake/IntakeJson.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakePath.h"
-#include "IntakePathNS.h"
-
-#import <CoreFoundation/CoreFoundation.h>
 
 #include <unordered_set>
 
@@ -19,47 +17,40 @@ namespace {
 
 constexpr size_t kDropLogLimit = 10;
 
-bool isString(id value) {
-    return [value isKindOfClass:[NSString class]];
-}
-
-bool isBoolean(id value) {
-    return [value isKindOfClass:[NSNumber class]] &&
-           CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
-}
-
-// A JSON number that is not a boolean.
-bool numberValue(id value, double &out) {
-    if (![value isKindOfClass:[NSNumber class]] || isBoolean(value)) return false;
-    out = [value doubleValue];
+// A JSON number (not a boolean).
+bool numberValue(const Json *value, double &out) {
+    if (!value || !value->isNumber()) return false;
+    out = *value->numberAsDouble();
     return true;
 }
 
-std::string stringValue(id value) {
-    std::string out;
-    if (isString(value)) copyUTF8(value, out);
-    return out;
+const Json *objectOf(const Json *value) {
+    return value && value->asObject() ? value : nullptr;
 }
 
-void parseProposal(NSDictionary *dict, IntakeProposal &p) {
-    p.targetCollection = stringValue(dict[@"target_collection"]);
-    p.hasConfidence = numberValue(dict[@"confidence"], p.confidence);
+// The whole string, a NUL in it included.
+std::string stringValue(const Json *value) {
+    const std::string *text = stringOf(value);
+    return text ? *text : std::string();
+}
 
-    id ranked = dict[@"ranked"];
-    if ([ranked isKindOfClass:[NSArray class]]) {
-        NSArray *list = ranked;
-        for (id entry in list) {
-            if (![entry isKindOfClass:[NSDictionary class]]) continue;
-            id collection = ((NSDictionary *)entry)[@"collection"];
-            if (!isString(collection)) continue;
+void parseProposal(const Json &dict, IntakeProposal &p) {
+    p.targetCollection = stringValue(dict.find("target_collection"));
+    p.hasConfidence = numberValue(dict.find("confidence"), p.confidence);
+
+    const Json *ranked = dict.find("ranked");
+    if (const Json::Array *list = ranked ? ranked->asArray() : nullptr) {
+        for (const Json &entry : *list) {
+            const std::string *collection = stringOf(entry.find("collection"));
+            if (!collection) continue;
             RankedCandidate c;
-            copyUTF8(collection, c.collection);
-            c.hasConfidence = numberValue(((NSDictionary *)entry)[@"confidence"], c.confidence);
+            c.collection = *collection;
+            c.hasConfidence = numberValue(entry.find("confidence"), c.confidence);
             p.ranked.push_back(std::move(c));
         }
         // Decided after the filter: Present promises ranked[0]. An array with
         // no usable entry says nothing, like a ranked that is not an array.
-        if (list.count == 0) {
+        if (list->empty()) {
             p.rankedState = RankedState::Empty;
         } else if (!p.ranked.empty()) {
             p.rankedState = RankedState::Present;
@@ -68,9 +59,8 @@ void parseProposal(NSDictionary *dict, IntakeProposal &p) {
         }
     }
 
-    id assignedBy = dict[@"assigned_by"];
-    if (isString(assignedBy)) {
-        copyUTF8(assignedBy, p.assignedByText);
+    if (const std::string *assignedBy = stringOf(dict.find("assigned_by"))) {
+        p.assignedByText = *assignedBy;
         if (p.assignedByText == "engine") {
             p.assignedBy = AssignedBy::Engine;
         } else if (p.assignedByText == "user") {
@@ -80,11 +70,11 @@ void parseProposal(NSDictionary *dict, IntakeProposal &p) {
         }
     }
 
-    id targetPath = dict[@"target_path"];
-    if (targetPath == [NSNull null]) {
+    const Json *targetPath = dict.find("target_path");
+    if (targetPath && targetPath->isNull()) {
         p.targetPathState = TargetPathState::Null;
-    } else if (isString(targetPath)) {
-        copyUTF8(targetPath, p.targetPath);
+    } else if (const std::string *path = stringOf(targetPath)) {
+        p.targetPath = *path;
         p.targetPathState = p.targetPath.empty() ? TargetPathState::Null : TargetPathState::Set;
     }
 }
@@ -139,101 +129,92 @@ IntakeStatus intakeStatusFromString(const std::string &text) {
     return IntakeStatus::Unknown;
 }
 
-StatusParseResult parseStatusRows(id data) {
+StatusParseResult parseStatusRows(const Json &data) {
     StatusParseResult result;
-    @autoreleasepool {
-        if (![data isKindOfClass:[NSArray class]]) {
-            result.error = "status data is not an array";
-            return result;
-        }
-        result.ok = true;
-        NSArray *rows = data;
-        result.records.reserve(rows.count);
-        std::unordered_set<std::string> seen;
-        seen.reserve(rows.count);
-        DropLog drops;
-
-        size_t index = 0;
-        for (id row in rows) {
-            const size_t i = index++;
-            if (![row isKindOfClass:[NSDictionary class]]) {
-                drops.drop(i, std::string(), "not an object");
-                continue;
-            }
-            NSDictionary *dict = row;
-            IntakeRecord r;
-            r.id = stringValue(dict[@"id"]);
-            if (r.id.empty()) {
-                drops.drop(i, std::string(), "no id");
-                continue;
-            }
-            r.rootPath = stringValue(dict[@"root_path"]);
-            if (r.rootPath.empty()) {
-                drops.drop(i, r.id, "no root_path");
-                continue;
-            }
-            const PathStatus pathStatus = normalizePath(r.rootPath, r.rootKey);
-            if (pathStatus != PathStatus::Ok) {
-                drops.drop(i, r.id, (std::string("root_path is ") + pathStatusName(pathStatus)).c_str());
-                continue;
-            }
-            r.statusText = stringValue(dict[@"status"]);
-            if (r.statusText.empty()) {
-                drops.drop(i, r.id, "no status");
-                continue;
-            }
-            if (!seen.insert(r.id).second) {
-                drops.drop(i, r.id, "repeated id");
-                continue;
-            }
-            r.status = intakeStatusFromString(r.statusText);
-            if (r.status == IntakeStatus::Unknown) {
-                logDebug("status row " + std::to_string(i) + " (" + r.id + "): unknown status \"" +
-                         r.statusText + "\", renders nothing");
-            }
-
-            id needsReview = dict[@"needs_review"];
-            r.needsReview = isBoolean(needsReview) && [needsReview boolValue];
-
-            id cluster = dict[@"cluster"];
-            if ([cluster isKindOfClass:[NSDictionary class]]) {
-                r.albumartist = stringValue(((NSDictionary *)cluster)[@"albumartist"]);
-                r.album = stringValue(((NSDictionary *)cluster)[@"album"]);
-            }
-
-            id proposal = dict[@"proposal"];
-            if ([proposal isKindOfClass:[NSDictionary class]]) {
-                r.hasProposal = true;
-                parseProposal(proposal, r.proposal);
-            }
-
-            id placed = dict[@"placed"];
-            if ([placed isKindOfClass:[NSDictionary class]]) {
-                r.hasPlaced = true;
-                id verified = ((NSDictionary *)placed)[@"verified"];
-                r.placedVerified = isBoolean(verified) && [verified boolValue];
-                r.placedTargetPath = stringValue(((NSDictionary *)placed)[@"target_path"]);
-            }
-
-            r.placementBlocker = stringValue(dict[@"placement_blocker"]);
-            id quality = dict[@"quality"];
-            if ([quality isKindOfClass:[NSDictionary class]]) {
-                r.tierEligible = stringValue(((NSDictionary *)quality)[@"tier_eligible"]);
-                r.qualitySummary = stringValue(((NSDictionary *)quality)[@"summary"]);
-            }
-            id signals = dict[@"review_signals"];
-            if ([signals isKindOfClass:[NSArray class]]) {
-                for (id signal in (NSArray *)signals) {
-                    std::string word = stringValue(signal);
-                    if (!word.empty()) r.reviewSignals.push_back(std::move(word));
-                }
-            }
-
-            result.records.push_back(std::move(r));
-        }
-        drops.summary();
-        result.dropped = drops.count;
+    const Json::Array *rows = data.asArray();
+    if (!rows) {
+        result.error = "status data is not an array";
+        return result;
     }
+    result.ok = true;
+    result.records.reserve(rows->size());
+    std::unordered_set<std::string> seen;
+    seen.reserve(rows->size());
+    DropLog drops;
+
+    size_t index = 0;
+    for (const Json &row : *rows) {
+        const size_t i = index++;
+        if (!row.asObject()) {
+            drops.drop(i, std::string(), "not an object");
+            continue;
+        }
+        IntakeRecord r;
+        r.id = stringValue(row.find("id"));
+        if (r.id.empty()) {
+            drops.drop(i, std::string(), "no id");
+            continue;
+        }
+        r.rootPath = stringValue(row.find("root_path"));
+        if (r.rootPath.empty()) {
+            drops.drop(i, r.id, "no root_path");
+            continue;
+        }
+        const PathStatus pathStatus = normalizePath(r.rootPath, r.rootKey);
+        if (pathStatus != PathStatus::Ok) {
+            drops.drop(i, r.id, (std::string("root_path is ") + pathStatusName(pathStatus)).c_str());
+            continue;
+        }
+        r.statusText = stringValue(row.find("status"));
+        if (r.statusText.empty()) {
+            drops.drop(i, r.id, "no status");
+            continue;
+        }
+        if (!seen.insert(r.id).second) {
+            drops.drop(i, r.id, "repeated id");
+            continue;
+        }
+        r.status = intakeStatusFromString(r.statusText);
+        if (r.status == IntakeStatus::Unknown) {
+            logDebug("status row " + std::to_string(i) + " (" + r.id + "): unknown status \"" +
+                     r.statusText + "\", renders nothing");
+        }
+
+        r.needsReview = isTrue(row.find("needs_review"));
+
+        if (const Json *cluster = objectOf(row.find("cluster"))) {
+            r.albumartist = stringValue(cluster->find("albumartist"));
+            r.album = stringValue(cluster->find("album"));
+        }
+
+        if (const Json *proposal = objectOf(row.find("proposal"))) {
+            r.hasProposal = true;
+            parseProposal(*proposal, r.proposal);
+        }
+
+        if (const Json *placed = objectOf(row.find("placed"))) {
+            r.hasPlaced = true;
+            r.placedVerified = isTrue(placed->find("verified"));
+            r.placedTargetPath = stringValue(placed->find("target_path"));
+        }
+
+        r.placementBlocker = stringValue(row.find("placement_blocker"));
+        if (const Json *quality = objectOf(row.find("quality"))) {
+            r.tierEligible = stringValue(quality->find("tier_eligible"));
+            r.qualitySummary = stringValue(quality->find("summary"));
+        }
+        const Json *signals = row.find("review_signals");
+        if (signals && signals->asArray()) {
+            for (const Json &signal : *signals->asArray()) {
+                std::string word = stringValue(&signal);
+                if (!word.empty()) r.reviewSignals.push_back(std::move(word));
+            }
+        }
+
+        result.records.push_back(std::move(r));
+    }
+    drops.summary();
+    result.dropped = drops.count;
     return result;
 }
 

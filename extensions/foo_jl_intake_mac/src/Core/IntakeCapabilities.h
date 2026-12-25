@@ -37,19 +37,17 @@
 //  The version gate (`schema == 1`) is a separate check (B2); this module
 //  reads only `cli`, `commands` and `features`.
 //
-//  Thread-safety: pure functions, no shared state. parseCliVersionInfo
-//  reads Foundation objects and adds its own autorelease pool.
+//  Thread-safety: pure functions, no shared state.
 //
 
 #pragma once
-
-#import <Foundation/Foundation.h>
 
 #include <string>
 #include <vector>
 
 #include "IntakeCommandArgs.h"
 #include "IntakeNames.h"
+#include "common/Json.h"
 
 namespace intake JL_HIDDEN {
 
@@ -62,11 +60,11 @@ struct CliVersionInfo {
 };
 
 // The feature that lets a consumer run `bootstrap` (doc 03 v1.4).
-inline constexpr const char *_Nonnull kFeatureBootstrapSafe = "bootstrap-safe";
+inline constexpr const char *kFeatureBootstrapSafe = "bootstrap-safe";
 
 // Reads `cli`, `commands` and `features` from the `data` of a version
-// envelope. Anything but a dictionary gives an empty info.
-CliVersionInfo parseCliVersionInfo(id _Nullable data);
+// envelope. Anything but an object gives an empty info.
+CliVersionInfo parseCliVersionInfo(const Json &data);
 
 // `features` lists `name`.
 bool cliHasFeature(const CliVersionInfo &info, const std::string &name);

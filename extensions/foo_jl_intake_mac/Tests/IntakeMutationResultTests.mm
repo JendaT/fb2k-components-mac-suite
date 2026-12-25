@@ -64,17 +64,17 @@ CliError err(const char *code, const char *msg, const std::string &path = std::s
     return e;
 }
 
-EnvelopeResult env(CliOutcome outcome, NSArray *data, std::vector<CliError> errors = {}) {
+EnvelopeResult env(CliOutcome outcome, Json data, std::vector<CliError> errors = {}) {
     EnvelopeResult r;
     r.outcome = outcome;
-    r.data = data;
+    r.data = std::move(data);
     r.errors = std::move(errors);
     return r;
 }
 
-NSArray *rows(std::initializer_list<const char *> ids) {
-    NSMutableArray *out = [NSMutableArray array];
-    for (const char *id : ids) [out addObject:@{@"id" : @(id)}];
+Json rows(std::initializer_list<const char *> ids) {
+    Json out = Json::array();
+    for (const char *id : ids) out.push(Json::object({{"id", Json::string(id)}}));
     return out;
 }
 
@@ -131,7 +131,7 @@ static void testFailedGeneral() {
     g_context = "failed";
     const std::vector<MutationRoot> roots = {root("itk_0000000b", kDump + "B"), root("itk_0000000c", kDump + "C")};
     MutationOutcome o =
-        summarizeMutation(CliCommand::Propose, roots, env(CliOutcome::Failed, nil, {err("E_NO_RULES", "no rules dir")}));
+        summarizeMutation(CliCommand::Propose, roots, env(CliOutcome::Failed, Json(), {err("E_NO_RULES", "no rules dir")}));
     CHECK(o.succeeded.empty() && o.rootErrors.size() == 2, "exit 2: every root failed");
     CHECK(errorFor(o, "itk_0000000c") == "propose: Intake rules not configured: no rules dir",
           "a command-level error goes to every root");
@@ -139,16 +139,16 @@ static void testFailedGeneral() {
           "console: failed");
 
     MutationOutcome unknown = summarizeMutation(
-        CliCommand::Reject, {roots[0]}, env(CliOutcome::Failed, nil, {err("E_MOCK_UNKNOWN_CODE", "something new")}));
+        CliCommand::Reject, {roots[0]}, env(CliOutcome::Failed, Json(), {err("E_MOCK_UNKNOWN_CODE", "something new")}));
     CHECK(errorFor(unknown, "itk_0000000b") == "reject: something new", "unknown code: rendered from msg");
     MutationOutcome bare =
-        summarizeMutation(CliCommand::Reject, {roots[0]}, env(CliOutcome::Failed, nil, {err("E_MOCK_BARE", "")}));
+        summarizeMutation(CliCommand::Reject, {roots[0]}, env(CliOutcome::Failed, Json(), {err("E_MOCK_BARE", "")}));
     CHECK(errorFor(bare, "itk_0000000b") == "reject: E_MOCK_BARE", "unknown code without msg: the code");
     MutationOutcome elsewhere = summarizeMutation(
-        CliCommand::Reject, {roots[0]}, env(CliOutcome::Failed, nil, {err("E_MOCK_PATH", "", "/elsewhere/x")}));
+        CliCommand::Reject, {roots[0]}, env(CliOutcome::Failed, Json(), {err("E_MOCK_PATH", "", "/elsewhere/x")}));
     CHECK(errorFor(elsewhere, "itk_0000000b") == "reject: E_MOCK_PATH (/elsewhere/x)", "a foreign path is kept");
     MutationOutcome internal = summarizeMutation(
-        CliCommand::Approve, {roots[0]}, env(CliOutcome::Failed, nil, {err("E_INTERNAL", "boom")}));
+        CliCommand::Approve, {roots[0]}, env(CliOutcome::Failed, Json(), {err("E_INTERNAL", "boom")}));
     CHECK(errorFor(internal, "itk_0000000b") == "approve: Intake CLI internal error: boom", "E_INTERNAL is per command");
 }
 
@@ -168,7 +168,7 @@ static void testSharedFolder() {
     const std::vector<MutationRoot> both = {root("itk_00000016", kLoose), root("itk_00000017", kLoose)};
     MutationOutcome ordered = summarizeMutation(
         CliCommand::Approve, both,
-        env(CliOutcome::Failed, nil,
+        env(CliOutcome::Failed, Json(),
             {err("E_BAD_STATUS", "cannot approve from status new", kLoose),
              err("E_BAD_STATUS", "cannot approve from status resolved", kLoose)}));
     CHECK(contains(errorFor(ordered, "itk_00000016"), "from status new") &&
@@ -178,7 +178,7 @@ static void testSharedFolder() {
 
     MutationOutcome surplus = summarizeMutation(
         CliCommand::Approve, {root("itk_00000016", kLoose)},
-        env(CliOutcome::Failed, nil, {err("E_A", "first", kLoose), err("E_B", "second", kLoose)}));
+        env(CliOutcome::Failed, Json(), {err("E_A", "first", kLoose), err("E_B", "second", kLoose)}));
     CHECK(errorFor(surplus, "itk_00000016") == "approve: first \xC2\xB7 second", "surplus errors join the last root");
 
     MutationOutcome byId = summarizeMutation(
@@ -206,7 +206,7 @@ static void testHostAndNfd() {
     const std::string nfc = kDump + "Caf\xC3\xA9";
     const std::string nfd = kDump + "Cafe\xCC\x81";
     MutationOutcome n = summarizeMutation(CliCommand::Approve, {root("itk_0000000b", nfc)},
-                                          env(CliOutcome::Failed, nil, {err("E_BAD_STATUS", "cannot approve", nfd)}));
+                                          env(CliOutcome::Failed, Json(), {err("E_BAD_STATUS", "cannot approve", nfd)}));
     CHECK(errorFor(n, "itk_0000000b") == "approve: Not allowed in the current state: cannot approve",
           "folders compare as normalized keys");
 
@@ -254,7 +254,7 @@ static void testLocked() {
         CHECK(resultScope(c.command, partial) == ErrorScope::PerCommand, "not inert");
 
         // Exit 2: the call named only the busy root.
-        const EnvelopeResult failed = env(CliOutcome::Failed, nil, {err("E_LOCKED", lockMsg.c_str(), busyDir)});
+        const EnvelopeResult failed = env(CliOutcome::Failed, Json(), {err("E_LOCKED", lockMsg.c_str(), busyDir)});
         MutationOutcome alone = summarizeMutation(c.command, {roots[1]}, failed);
         CHECK(alone.succeeded.empty() &&
                   errorFor(alone, "itk_0000000c") == std::string(c.name) + ": Album busy: " + lockMsg,
@@ -288,7 +288,7 @@ static void testHardCapReason() {
     const EnvelopeResult others[] = {
         env(CliOutcome::Ok, rows({"itk_0000002d", "itk_0000002e"})),
         env(CliOutcome::Partial, rows({"itk_0000002d"}), {err("E_BAD_STATUS", "cannot propose", kDump + "Fixture Artist - Second")}),
-        env(CliOutcome::Failed, nil, {err("E_INTERNAL", "boom")}),
+        env(CliOutcome::Failed, Json(), {err("E_INTERNAL", "boom")}),
         hostNoCli("exit code 127"),
         cancelled,
     };
@@ -300,7 +300,7 @@ static void testHardCapReason() {
     // The text alone decides nothing: an E_CLI_TIMEOUT error inside a
     // failed CLI envelope is no cap kill.
     const EnvelopeResult lookalike =
-        env(CliOutcome::Failed, nil, {err("E_CLI_TIMEOUT", "still running at the hard cap; terminated")});
+        env(CliOutcome::Failed, Json(), {err("E_CLI_TIMEOUT", "still running at the hard cap; terminated")});
     const MutationOutcome look = summarizeMutation(CliCommand::Propose, roots, lookalike);
     CHECK(!look.hardCap && activityResultFor(look, roots.size(), "propose").reason ==
                                "Intake CLI timed out: still running at the hard cap; terminated",
@@ -600,7 +600,7 @@ static void testPathlessIds() {
     const std::vector<MutationRoot> virt = {root("itk_00000019", kLoose), root("itk_00000017", kLoose)};
     MutationOutcome v = summarizeMutation(
         CliCommand::Approve, virt,
-        env(CliOutcome::Failed, nil,
+        env(CliOutcome::Failed, Json(),
             {err("E_NOT_FOUND", "no sidecar with id itk_00000019"),
              err("E_BAD_STATUS", "cannot approve from status resolved", kLoose)}));
     CHECK(errorFor(v, "itk_00000019") == "approve: Release not found: no sidecar with id itk_00000019",
@@ -609,7 +609,7 @@ static void testPathlessIds() {
           "the folder's E_BAD_STATUS goes to the other root, not the named one");
     MutationOutcome reordered = summarizeMutation(
         CliCommand::Approve, virt,
-        env(CliOutcome::Failed, nil,
+        env(CliOutcome::Failed, Json(),
             {err("E_BAD_STATUS", "cannot approve from status resolved", kLoose),
              err("E_NOT_FOUND", "no sidecar with id itk_00000019")}));
     CHECK(errorFor(reordered, "itk_00000017") == errorFor(v, "itk_00000017") &&
@@ -617,7 +617,7 @@ static void testPathlessIds() {
           "the same whatever the order of the errors");
 
     MutationOutcome word = summarizeMutation(CliCommand::Approve, {root("itk_0000000a", kDump + "A")},
-                                             env(CliOutcome::Failed, nil, {err("E_MOCK_X", "about itk_0000000ab")}));
+                                             env(CliOutcome::Failed, Json(), {err("E_MOCK_X", "about itk_0000000ab")}));
     CHECK(errorFor(word, "itk_0000000a") == "approve: about itk_0000000ab",
           "an id matches as a whole word only (this one names no root: the command's own)");
     MutationOutcome succeededNamed = summarizeMutation(
@@ -627,7 +627,7 @@ static void testPathlessIds() {
               succeededNamed.failedWithoutError == std::vector<std::string>({"itk_0000000b"}),
           "an error naming a root that succeeded is not broadcast to the others");
     MutationOutcome general = summarizeMutation(CliCommand::Approve, roots,
-                                                env(CliOutcome::Failed, nil, {err("E_INTERNAL", "boom")}));
+                                                env(CliOutcome::Failed, Json(), {err("E_INTERNAL", "boom")}));
     CHECK(general.rootErrors.size() == 3, "an error naming no root still goes to every failed root");
 }
 
@@ -661,7 +661,7 @@ static void testTargetPaths() {
     shared[1].targetPath = "/lib/18";
     MutationOutcome s = summarizeMutation(
         CliCommand::Execute, shared,
-        env(CliOutcome::Failed, nil,
+        env(CliOutcome::Failed, Json(),
             {err("E_BAD_STATUS", "cannot execute from status proposed", kDump + "mixed"),
              err("E_TARGET_EXISTS", "target path already exists", "/lib/17")}));
     CHECK(contains(errorFor(s, "itk_00000017"), "(/lib/17)") && !contains(errorFor(s, "itk_00000017"), "proposed"),
@@ -691,7 +691,7 @@ static void testTargetPaths() {
     // Without target paths (CLI before 0.3.0) it stays the command's own.
     MutationOutcome old = summarizeMutation(
         CliCommand::Execute, {root("itk_0000000a", kDump + "A")},
-        env(CliOutcome::Failed, nil, {err("E_TARGET_EXISTS", "target path already exists", "/lib/A")}));
+        env(CliOutcome::Failed, Json(), {err("E_TARGET_EXISTS", "target path already exists", "/lib/A")}));
     CHECK(contains(errorFor(old, "itk_0000000a"), "(/lib/A)"), "no target known: rule 3 as before");
 }
 
@@ -704,7 +704,7 @@ static void testBaseline() {
         five.push_back(root(id, kDump + id, IntakeStatus::Resolved));
     }
     MutationOutcome o =
-        summarizeMutation(CliCommand::Propose, five, env(CliOutcome::Failed, nil, {err("E_INTERNAL", "boom")}));
+        summarizeMutation(CliCommand::Propose, five, env(CliOutcome::Failed, Json(), {err("E_INTERNAL", "boom")}));
     CHECK(o.rootErrors.size() == 5, "a whole-call failure names every root");
     RootErrorStore store;
     for (const auto &e : o.rootErrors) store.set(e.first, e.second, IntakeStatus::Resolved);
@@ -842,7 +842,7 @@ static void testGc() {
 
     MutationOutcome journal = summarizeMutation(
         CliCommand::Gc, roots,
-        env(CliOutcome::Failed, nil, {err("E_NO_JOURNAL", "journal record missing or mismatched", otherDir)}));
+        env(CliOutcome::Failed, Json(), {err("E_NO_JOURNAL", "journal record missing or mismatched", otherDir)}));
     CHECK(errorFor(journal, "itk_00000020") == "gc: Intake journal unavailable: journal record missing or mismatched",
           "E_NO_JOURNAL names the root folder: that root, without repeating it");
     CHECK(errorFor(journal, "itk_00000012") == "<none>",
@@ -854,7 +854,7 @@ static void testGc() {
 
     MutationOutcome mismatch = summarizeMutation(
         CliCommand::Gc, {MutationRoot{"itk_00000012", placedDir, IntakeStatus::Placed, std::string()}},
-        env(CliOutcome::Failed, nil, {err("E_VERIFY", "placed target_path is outside all configured tier roots", "/elsewhere")}));
+        env(CliOutcome::Failed, Json(), {err("E_VERIFY", "placed target_path is outside all configured tier roots", "/elsewhere")}));
     CHECK(errorFor(mismatch, "itk_00000012") ==
               "gc: Verification failed: placed target_path is outside all configured tier roots (/elsewhere)",
           "an E_VERIFY path that is no known target: the command's own error, still on its root");

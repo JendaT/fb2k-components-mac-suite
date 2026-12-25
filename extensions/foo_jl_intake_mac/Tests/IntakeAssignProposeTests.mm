@@ -47,17 +47,17 @@ CliError err(const char *code, const char *msg, const std::string &path = std::s
     return e;
 }
 
-EnvelopeResult env(CliOutcome outcome, NSArray *data, std::vector<CliError> errors = {}) {
+EnvelopeResult env(CliOutcome outcome, Json data, std::vector<CliError> errors = {}) {
     EnvelopeResult r;
     r.outcome = outcome;
-    r.data = data;
+    r.data = std::move(data);
     r.errors = std::move(errors);
     return r;
 }
 
-NSArray *rows(std::initializer_list<const char *> ids) {
-    NSMutableArray *out = [NSMutableArray array];
-    for (const char *id : ids) [out addObject:@{@"id" : @(id)}];
+Json rows(std::initializer_list<const char *> ids) {
+    Json out = Json::array();
+    for (const char *id : ids) out.push(Json::object({{"id", Json::string(id)}}));
     return out;
 }
 
@@ -194,7 +194,7 @@ static void testThroughSummary() {
                                                 partial.errors);
     CHECK(idsAre(b.propose, {"itk_00000005"}), "exit 1: the root whose folder the error names is left out");
 
-    const EnvelopeResult failed = env(CliOutcome::Failed, nil, {err("E_NO_RULES", "rules folder missing")});
+    const EnvelopeResult failed = env(CliOutcome::Failed, Json(), {err("E_NO_RULES", "rules folder missing")});
     const AssignFollowUp c =
         proposeAfterAssign(assigned, failed.outcome, summarizeMutation(CliCommand::Assign, assigned, failed),
                            failed.errors);

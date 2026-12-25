@@ -5,8 +5,7 @@
 
 #include "IntakeEnvelope.h"
 
-#include <cstring>
-#include <signal.h>
+#include "intake/IntakeJson.h"
 
 namespace intake JL_HIDDEN {
 
@@ -26,89 +25,16 @@ std::string_view trimmed(std::string_view s) {
     return s.substr(begin, end - begin);
 }
 
-bool isBoolean(id value) {
-    return [value isKindOfClass:[NSNumber class]] &&
-           CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
-}
-
-std::string utf8(NSString *s) {
-    const char *c = s.UTF8String;
-    return c ? std::string(c) : std::string();
-}
-
-int hexDigit(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-// The UTF-16 unit of the 4 hex digits at s[i], or -1.
-int hexUnit(std::string_view s, size_t i) {
-    if (i + 4 > s.size()) return -1;
-    int unit = 0;
-    for (size_t k = i; k < i + 4; k++) {
-        int digit = hexDigit(s[k]);
-        if (digit < 0) return -1;
-        unit = unit * 16 + digit;
-    }
-    return unit;
-}
-
-// `json` with every \uXXXX escape of an unpaired UTF-16 surrogate, inside
-// a string, replaced by \ufffd. False when there was none to replace.
-// Everything else is copied as is; malformed text stays malformed.
-bool replaceLoneSurrogates(std::string_view json, std::string &out) {
-    out.clear();
-    out.reserve(json.size());
-    bool inString = false, changed = false;
-    size_t i = 0;
-    while (i < json.size()) {
-        const char c = json[i];
-        if (c == '"') {
-            inString = !inString;
-        } else if (inString && c == '\\' && i + 1 < json.size()) {
-            const int unit = json[i + 1] == 'u' ? hexUnit(json, i + 2) : -1;
-            if (unit < 0) {
-                out.append(json.substr(i, 2)); // a two-character escape, or malformed
-                i += 2;
-                continue;
-            }
-            const bool high = unit >= 0xD800 && unit <= 0xDBFF;
-            const bool low = unit >= 0xDC00 && unit <= 0xDFFF;
-            if (high && i + 7 < json.size() && json[i + 6] == '\\' && json[i + 7] == 'u') {
-                const int next = hexUnit(json, i + 8);
-                if (next >= 0xDC00 && next <= 0xDFFF) {
-                    out.append(json.substr(i, 12)); // a proper pair
-                    i += 12;
-                    continue;
-                }
-            }
-            if (high || low) {
-                out += "\\ufffd";
-                changed = true;
-            } else {
-                out.append(json.substr(i, 6));
-            }
-            i += 6;
-            continue;
-        }
-        out += c;
-        i++;
-    }
-    return changed;
-}
-
 // Rule 6: CLI 0.6.0's E_NO_RULES members, only when both have their types.
-std::optional<NoRulesMembers> noRulesMembers(NSDictionary *entry) {
-    id exists = entry[@"path_exists"];
-    id found = entry[@"found"];
-    if (!isBoolean(exists) || ![found isKindOfClass:[NSArray class]]) return std::nullopt;
+std::optional<NoRulesMembers> noRulesMembers(const Json &entry) {
+    const Json *exists = entry.find("path_exists");
+    const Json *found = entry.find("found");
+    if (!exists || !exists->asBool() || !found || !found->asArray()) return std::nullopt;
     NoRulesMembers members;
-    members.pathExists = [exists boolValue];
-    for (id name in (NSArray *)found) {
-        if (![name isKindOfClass:[NSString class]]) return std::nullopt;
-        members.found.push_back(utf8(name));
+    members.pathExists = *exists->asBool();
+    for (const Json &name : *found->asArray()) {
+        if (!name.asString()) return std::nullopt;
+        members.found.push_back(textOrEmpty(&name));
     }
     return members;
 }
@@ -146,21 +72,6 @@ EnvelopeResult hostTimeout(std::string detail) {
     return host(CliOutcome::Timeout, kErrorCliTimeout, std::move(detail));
 }
 
-id parseJsonValue(std::string_view text) {
-    // A copy, so nothing the parser hands back can point into the caller's
-    // buffer.
-    NSData *bytes = [NSData dataWithBytes:text.data() length:text.size()];
-    // A second value or trailing text makes this fail: exactly one value.
-    id root = [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil];
-    std::string repaired;
-    if (!root && replaceLoneSurrogates(text, repaired)) {
-        // Once more with the unpaired surrogates as U+FFFD (rule 1).
-        NSData *again = [NSData dataWithBytes:repaired.data() length:repaired.size()];
-        root = [NSJSONSerialization JSONObjectWithData:again options:0 error:nil];
-    }
-    return root;
-}
-
 EnvelopeResult parseEnvelope(std::string_view stdoutText, int exitCode) {
     // Rule 5 first: other exit codes say nothing usable, whatever stdout holds.
     if (exitCode != 0 && exitCode != 1 && exitCode != 2) {
@@ -170,66 +81,58 @@ EnvelopeResult parseEnvelope(std::string_view stdoutText, int exitCode) {
     std::string_view text = trimmed(stdoutText);
     if (text.empty()) return hostNoCli("empty stdout (exit " + std::to_string(exitCode) + ")");
 
-    @autoreleasepool {
-        id root = parseJsonValue(text);
-        if (!root) return hostNoCli("stdout is not one JSON value");
-        if (![root isKindOfClass:[NSDictionary class]]) return hostNoCli("stdout is not a JSON object");
-        NSDictionary *envelope = root;
+    const Json envelope = parseJsonValue(text);
+    if (envelope.isNull()) return hostNoCli("stdout is not one JSON value");
+    if (!envelope.asObject()) return hostNoCli("stdout is not a JSON object");
 
-        id ok = envelope[@"ok"];
-        if (!isBoolean(ok)) return hostNoCli("envelope has no boolean ok");
-        id errors = envelope[@"errors"];
-        if (![errors isKindOfClass:[NSArray class]]) return hostNoCli("envelope has no errors array");
-        id data = envelope[@"data"];
-        if (!data) return hostNoCli("envelope has no data member");
-        if (data == [NSNull null]) data = nil;
+    const Json *ok = envelope.find("ok");
+    if (!ok || !ok->asBool()) return hostNoCli("envelope has no boolean ok");
+    const Json *errors = envelope.find("errors");
+    if (!errors || !errors->asArray()) return hostNoCli("envelope has no errors array");
+    const Json *data = envelope.find("data");
+    if (!data) return hostNoCli("envelope has no data member");
 
-        std::vector<CliError> parsed;
-        for (id entry in (NSArray *)errors) {
-            if (![entry isKindOfClass:[NSDictionary class]]) return hostNoCli("malformed error entry");
-            id code = entry[@"code"];
-            if (![code isKindOfClass:[NSString class]] || [code length] == 0) {
-                return hostNoCli("error entry without a code");
-            }
-            CliError e;
-            e.code = utf8(code);
-            id msg = entry[@"msg"];
-            if ([msg isKindOfClass:[NSString class]]) e.msg = utf8(msg);
-            id path = entry[@"path"];
-            if ([path isKindOfClass:[NSString class]]) {
-                e.path = utf8(path);
-                e.hasPath = true;
-            }
-            if (e.code == "E_NO_RULES") e.noRules = noRulesMembers(entry);
-            parsed.push_back(std::move(e));
+    std::vector<CliError> parsed;
+    for (const Json &entry : *errors->asArray()) {
+        if (!entry.asObject()) return hostNoCli("malformed error entry");
+        const std::string *code = stringOf(entry.find("code"));
+        if (!code || code->empty()) return hostNoCli("error entry without a code");
+        CliError e;
+        e.code = untilNul(*code);
+        e.msg = textOrEmpty(entry.find("msg"));
+        if (const std::string *path = stringOf(entry.find("path"))) {
+            e.path = untilNul(*path);
+            e.hasPath = true;
         }
+        if (e.code == "E_NO_RULES") e.noRules = noRulesMembers(entry);
+        parsed.push_back(std::move(e));
+    }
 
-        const bool okValue = [ok boolValue];
-        EnvelopeResult r;
-        switch (exitCode) {
-            case 0:
-                if (!okValue) return hostNoCli("exit 0 with ok false");
-                if (!parsed.empty()) return hostNoCli("exit 0 with errors");
-                r.outcome = CliOutcome::Ok;
-                r.data = data;
-                return r;
-            case 1:
-                if (okValue) return hostNoCli("exit 1 with ok true");
-                if (parsed.empty()) return hostNoCli("exit 1 without errors");
-                r.outcome = CliOutcome::Partial;
-                r.data = data;
-                r.errors = std::move(parsed);
-                return r;
-            default: // 2
-                if (okValue) return hostNoCli("exit 2 with ok true");
-                if (parsed.empty()) return hostNoCli("exit 2 without errors");
-                if (data && !([data isKindOfClass:[NSArray class]] && [data count] == 0)) {
-                    return hostNoCli("exit 2 with data");
-                }
-                r.outcome = CliOutcome::Failed;
-                r.errors = std::move(parsed);
-                return r;
-        }
+    const bool okValue = *ok->asBool();
+    EnvelopeResult r;
+    switch (exitCode) {
+        case 0:
+            if (!okValue) return hostNoCli("exit 0 with ok false");
+            if (!parsed.empty()) return hostNoCli("exit 0 with errors");
+            r.outcome = CliOutcome::Ok;
+            r.data = *data;
+            return r;
+        case 1:
+            if (okValue) return hostNoCli("exit 1 with ok true");
+            if (parsed.empty()) return hostNoCli("exit 1 without errors");
+            r.outcome = CliOutcome::Partial;
+            r.data = *data;
+            r.errors = std::move(parsed);
+            return r;
+        default: // 2
+            if (okValue) return hostNoCli("exit 2 with ok true");
+            if (parsed.empty()) return hostNoCli("exit 2 without errors");
+            if (!data->isNull() && !(data->asArray() && data->asArray()->empty())) {
+                return hostNoCli("exit 2 with data");
+            }
+            r.outcome = CliOutcome::Failed;
+            r.errors = std::move(parsed);
+            return r;
     }
 }
 
@@ -249,7 +152,7 @@ EnvelopeResult interpretProcessResult(const ProcessResult &result) {
     switch (result.end) {
         case ProcessEnd::SpawnFailed:
             return hostNoCli("cannot start the intake CLI (" + result.spawnStage + "): " +
-                             strerror(result.spawnErrno));
+                             result.spawnErrorText);
         case ProcessEnd::Abandoned:
             // Only a signalled process is abandoned, so killedForTimeout or
             // cancelled is set; kept for completeness.
@@ -267,13 +170,12 @@ EnvelopeResult interpretProcessResult(const ProcessResult &result) {
     return parseEnvelope(result.stdoutData, result.exitCode);
 }
 
-std::vector<std::string> idsInData(id data) {
+std::vector<std::string> idsInData(const Json &data) {
     std::vector<std::string> ids;
-    if (![data isKindOfClass:[NSArray class]]) return ids;
-    for (id row in (NSArray *)data) {
-        if (![row isKindOfClass:[NSDictionary class]]) continue;
-        id identifier = row[@"id"];
-        if ([identifier isKindOfClass:[NSString class]]) ids.push_back(utf8(identifier));
+    const Json::Array *rows = data.asArray();
+    if (!rows) return ids;
+    for (const Json &row : *rows) {
+        if (const std::string *id = stringOf(row.find("id"))) ids.push_back(untilNul(*id));
     }
     return ids;
 }

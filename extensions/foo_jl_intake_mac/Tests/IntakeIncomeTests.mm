@@ -9,6 +9,7 @@
 //
 // TEST_DEPS: src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
@@ -16,6 +17,7 @@
 #include "../src/Core/IntakeEnvelope.h"
 #include "../src/Core/IntakeIncome.h"
 #include "TestHarness.h"
+#include "intake/IntakeJson.h"
 
 #include <string>
 
@@ -69,9 +71,9 @@ static void testNotArray() {
     g_context = "not-array";
     IncomeParseResult obj = parse(R"({"path":"/fixture/income/dump"})");
     CHECK(!obj.ok && obj.error == "income data is not an array" && obj.folders.empty(), "an object fails");
-    IncomeParseResult null = parseIncomeFolders([NSNull null]);
+    IncomeParseResult null = parseIncomeFolders(parseJsonValue("[null]").asArray()->front());
     CHECK(!null.ok && null.error == "income data is null", "JSON null (exit 2's data) fails");
-    IncomeParseResult none = parseIncomeFolders(nil);
+    IncomeParseResult none = parseIncomeFolders(Json());
     CHECK(!none.ok && !none.error.empty(), "nil fails");
 }
 

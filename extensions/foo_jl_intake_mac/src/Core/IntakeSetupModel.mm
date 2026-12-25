@@ -7,6 +7,8 @@
 
 #include "IntakeSetupModel.h"
 
+#include "IntakeJsonNS.h"
+
 #include "IntakeErrorMap.h"
 
 #include <algorithm>
@@ -134,7 +136,8 @@ const char *setupPageName(SetupPage page) {
     return "Checking";
 }
 
-bool parseInitData(id data, InitData &out, std::string &why) {
+bool parseInitData(const Json &json, InitData &out, std::string &why) {
+    const id data = foundationValue(json);
     @autoreleasepool {
         out = InitData();
         if (![data isKindOfClass:[NSDictionary class]]) {
@@ -164,7 +167,8 @@ bool parseInitData(id data, InitData &out, std::string &why) {
     }
 }
 
-bool parseBootstrapData(id data, BootstrapData &out, std::string &why) {
+bool parseBootstrapData(const Json &json, BootstrapData &out, std::string &why) {
+    const id data = foundationValue(json);
     @autoreleasepool {
         out = BootstrapData();
         if (![data isKindOfClass:[NSDictionary class]]) {
