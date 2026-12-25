@@ -2,7 +2,9 @@
 //  ArtStoreTests.mm
 //  foo_simplaylist_mac
 //
-//  The local art store, in a temporary directory, and the table of what an answer does to it.
+//  The local art store, in a temporary directory, and the table of what an answer does to it. The files of
+//  core/simplaylist/tests/fixtures/art-store are what users' disks
+//  hold already: never record them again.
 //
 
 #import <Foundation/Foundation.h>
@@ -23,6 +25,7 @@
 #include <functional>
 #include <mutex>
 #include <set>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -733,6 +736,90 @@ void testGateClosed() {
     CHECK(box.store->read(key).has_value(), "no clear, and a read still works");
 }
 
+// What a user's disk holds already: read as it was meant, and written again to the byte.
+void testOldStore() {
+    g_context = "a store from an earlier version";
+    const std::string here(__FILE__);
+    const std::string fixture = here.substr(0, here.rfind('/')) + "/../../../core/simplaylist/tests/fixtures/art-store";
+    Box box;
+    CHECK([[NSFileManager defaultManager] copyItemAtPath:@(fixture.c_str()) toPath:@(box.directory.c_str()) error:nil], "copied");
+    Box fresh;
+    std::ifstream index(fixture + "/index.tsv");
+    std::string line;
+    int rows = 0;
+    while (std::getline(index, line)) {
+        rows++;
+        std::vector<std::string> f;
+        std::istringstream fields(line);
+        for (std::string field; std::getline(fields, field, '\t');) f.push_back(field);
+        CHECK_EQ(f.size(), 8, "the fixture's columns");
+        const std::string key = artStoreKey(f[0].c_str(), (uint32_t)std::stoul(f[1]));
+        CHECK(key == f[2], "the key");
+        const std::string path = box.store->pathForTesting(key);
+        CHECK(path == box.directory + "/" + f[3], "the file's name");
+        const std::vector<uint8_t> before = readBytes(path);
+        bool corrupt = false;
+        const auto entry = box.store->read(key, &corrupt);
+        CHECK(entry && !corrupt, "it reads");
+        if (!entry) continue;
+        CHECK_EQ((int)entry->kind, std::stoi(f[4]), "its kind");
+        CHECK_EQ(entry->noArtSeen, f[5] == "1", "its flag");
+        CHECK(entry->sourceHash == std::stoull(f[6], nullptr, 16), "its source");
+        const auto header = box.store->header(key);
+        CHECK(header && header->kind == entry->kind && header->noArtSeen == entry->noArtSeen && header->sourceHash == entry->sourceHash,
+              "the header says the same");
+        CHECK(readBytes(path) == before, "a read changes nothing in it");
+        CHECK(fresh.store->write(key, *entry), "written");
+        CHECK(readBytes(fresh.store->pathForTesting(key)) == before, "to the byte");
+    }
+    CHECK_EQ(rows, 4, "a JPEG, a PNG, one with the flag, and no art");
+    box.store->sweep();
+    box.store->waitForBackgroundForTesting();
+    CHECK(box.store->read(artStoreKey("tidal://track/1001", 0)).has_value(), "a sweep keeps them");
+}
+
+// What the panel says about it in the console, and in the preferences.
+void testWords() {
+    g_context = "what it logs";
+    const std::string key = artStoreKey("mac-volume://A/w.flac", 0);
+    ArtStore::Limits limits = openLimits();
+    limits.minFreeBytes = 5000000ull << 30;
+    Box full(limits);
+    CHECK(!full.store->write(key, ArtEntry{}), "refused");
+    CHECK(full.lines == std::vector<std::string>{"album art cache isn't saving: under 5000000 GiB free on the disk"}, "too little free");
+    Box silent;
+    g_statfsFails = true;
+    CHECK(!silent.store->write(key, ArtEntry{}), "refused");
+    g_statfsFails = false;
+    CHECK(silent.lines == std::vector<std::string>{"album art cache isn't saving: can't read the disk's free space"}, "none to be read");
+    Box closed;
+    CHECK(closed.store->write(key, ArtEntry{}), "written");
+    chmod(closed.directory.c_str(), 0555);
+    CHECK(!closed.store->write(key, ArtEntry{}), "refused");
+    CHECK(closed.lines == std::vector<std::string>{"album art cache isn't saving to disk: Permission denied"}, "the system's words");
+}
+
+void testBytes() {
+    g_context = "bytes on the disk";
+    Box box;
+    uint64_t blocks = 0;
+    const auto add = [&](const std::string &path) {
+        struct stat info;
+        CHECK(stat(path.c_str(), &info) == 0, "there");
+        blocks += (uint64_t)info.st_blocks * 512;
+    };
+    int i = 0;
+    for (const size_t length : {(size_t)1, (size_t)4072, (size_t)4073, (size_t)70000, (size_t)300001}) {
+        const std::string key = artStoreKey(("mac-volume://A/" + std::to_string(i++)).c_str(), 0);
+        CHECK(box.store->write(key, imageEntry(payloadOf(length))), "written");
+        add(box.store->pathForTesting(key));
+    }
+    writeBytes(box.directory + "/left.tmp", std::vector<uint8_t>(5000, 1));
+    add(box.directory + "/left.tmp");
+    writeBytes(box.directory + "/notes.txt", std::vector<uint8_t>(5000, 1));
+    CHECK_EQ(box.store->bytesOnDisk(), blocks, "by blocks: entries and temp files, and nothing else");
+}
+
 void testDecisionTable() {
     g_context = "what an answer does";
     const uint64_t kHash = 42;
@@ -815,6 +902,9 @@ int main() {
         testBackupExclusion();
         testClear();
         testGateClosed();
+        testOldStore();
+        testWords();
+        testBytes();
         testDecisionTable();
     }
     TEST_MAIN_END();
