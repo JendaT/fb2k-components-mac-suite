@@ -5,7 +5,7 @@
 
 #include "IntakeCollectionSearch.h"
 
-#include "IntakeCollections.h"
+#include "intake/IntakeCollections.h"
 
 #include "common/Text.h"
 #include "intake/IntakePath.h"

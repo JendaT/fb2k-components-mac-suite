@@ -1,6 +1,6 @@
 //
-//  IntakeCollectionsTests.mm
-//  foo_jl_intake_mac
+//  IntakeCollectionsTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeCollections: tolerant parsing of the
 //  `collections --json` data (doc 03 v1.2: [{collection, artists,
@@ -9,19 +9,16 @@
 //  first, else one canonically equivalent name), and the one-line failure
 //  text. Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeCollections.h"
-#include "TestHarness.h"
+#include "intake/IntakeCollections.h"
+#include "intake/tests/Suite.h"
 #include "intake/IntakeJson.h"
 
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 
 namespace {
 
@@ -245,17 +242,14 @@ static void testFailureText() {
     CHECK(collectionsFailureText(cancelled) == "cancelled", "no error: the outcome name");
 }
 
-int main() {
-    @autoreleasepool {
-        testValid();
-        testFields();
-        testBadEntries();
-        testNotArray();
-        testDuplicates();
-        testNames();
-        testEquivalent();
-        testEntryCap();
-        testFailureText();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testValid();
+    testFields();
+    testBadEntries();
+    testNotArray();
+    testDuplicates();
+    testNames();
+    testEquivalent();
+    testEntryCap();
+    testFailureText();
 }

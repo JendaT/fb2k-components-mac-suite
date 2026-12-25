@@ -1,9 +1,9 @@
 //
-//  IntakeCollections.mm
+//  IntakeCollections.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeCollections.h"
+#include "intake/IntakeCollections.h"
 
 #include "intake/IntakeErrorMap.h"
 #include "intake/IntakeJson.h"
@@ -13,7 +13,7 @@
 #include <cmath>
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -92,4 +92,4 @@ std::string collectionsFailureText(const EnvelopeResult &result) {
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

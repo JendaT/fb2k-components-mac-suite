@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "intake/IntakeCapabilities.h"
-#include "../src/Core/IntakeCollections.h"
+#include "intake/IntakeCollections.h"
 #include "intake/IntakeDoctor.h"
 #include "intake/IntakeEnvelope.h"
 #include "../src/Core/IntakeExecutePlan.h"

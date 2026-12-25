@@ -30,7 +30,7 @@
 #include "../Core/IntakeAutoScanResult.h"
 #include "../Core/IntakeCliRunner.h"
 #include "../Core/IntakeCollectionSearch.h"
-#include "../Core/IntakeCollections.h"
+#include "intake/IntakeCollections.h"
 #include "intake/IntakeErrorMap.h"
 #include "../Core/IntakeExecuteFollowUp.h"
 #include "../Core/IntakeExecutePlan.h"

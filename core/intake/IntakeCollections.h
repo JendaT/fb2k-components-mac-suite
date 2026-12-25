@@ -37,17 +37,16 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "common/Base.h"
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
 #include "intake/IntakeEnvelope.h"
-#include "IntakeNames.h"
 #include "common/Json.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct CollectionInfo {
     std::string name;  // `collection`, UTF-8, as written
@@ -78,7 +77,7 @@ std::vector<std::string> collectionNames(const std::vector<CollectionInfo> &coll
 // be NFD). Case-sensitive, no trimming; empty text, or two equivalent names
 // and no exact one, stand for none. The caller passes the returned name
 // (into `names`) to --collection.
-const std::string *_Nullable listedCollectionFor(const std::vector<std::string> &names, const std::string &text);
+const std::string *listedCollectionFor(const std::vector<std::string> &names, const std::string &text);
 
 // listedCollectionFor finds a name.
 bool isListedCollection(const std::vector<std::string> &names, const std::string &text);
@@ -90,4 +89,4 @@ bool isListedCollection(const std::vector<std::string> &names, const std::string
 // partial listing could hide the collection the user is looking for.
 std::string collectionsFailureText(const EnvelopeResult &result);
 
-} // namespace intake
+JL_COMPONENT_END
