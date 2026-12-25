@@ -1,0 +1,67 @@
+#!/bin/bash
+#
+# render_designs.sh - Render every GPU design through the shipped engine and
+# exercise its view. Not part of run_tests.sh: it needs a GPU and a screen,
+# opens a small window for half a minute and takes about two minutes.
+#
+#   check  every design, sizes, themes, short, long and silent tracks, with
+#          Metal API and shader validation: errors, NaN, blank or still pictures
+#   view   GpuWaveView: pausing, hiding, resizing, quick switches, going away
+#          with frames in flight, and `leaks` at the end
+#   time   GPU time a frame, without validation
+#
+# Usage: render_designs.sh [--png FOLDER] [--only SLUG] [--build-dir FOLDER] [check|view|time ...]
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+BUILD_DIR="$PROJECT_DIR/build/render"
+OPTIONS=()
+MODES=()
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --png|--only|--build-dir)
+            [ $# -ge 2 ] || { echo "ERROR: $1 needs a value" >&2; exit 1; }
+            if [ "$1" = "--build-dir" ]; then BUILD_DIR="$2"; else OPTIONS+=("$1" "$2"); fi
+            shift ;;
+        check|view|time) MODES+=("$1") ;;
+        *) sed -n 's/^# \(Usage: .*\)/\1/p' "$0" >&2; exit 1 ;;
+    esac
+    shift
+done
+[ "${#MODES[@]}" -gt 0 ] || MODES=(check view time)
+
+mkdir -p "$BUILD_DIR"
+BINARY="$BUILD_DIR/GpuEngineRender"
+/usr/bin/python3 "$SCRIPT_DIR/embed_renderers.py"
+echo "==> Compiling..."
+xcrun clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -g -Wall -mmacosx-version-min=12.0 -I"$PROJECT_DIR/src" \
+    "$PROJECT_DIR/Tests/GpuEngineRender.mm" "$PROJECT_DIR/src/UI/GpuEngine.mm" \
+    "$PROJECT_DIR/src/UI/GpuWaveView.mm" "$PROJECT_DIR/src/UI/GpuRendererSources.cpp" \
+    -framework Cocoa -framework Metal -framework QuartzCore -framework Accelerate -framework ImageIO \
+    -o "$BINARY"
+
+FAILED=0
+for mode in "${MODES[@]}"; do
+    echo "==> $mode"
+    case "$mode" in
+        check)
+            MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_VALIDATE_LOAD_ACTIONS=1 MTL_SHADER_VALIDATION=1 \
+                nice "$BINARY" check "${OPTIONS[@]+"${OPTIONS[@]}"}" || FAILED=1 ;;
+        view)
+            MTL_DEBUG_LAYER=1 "$BINARY" view || FAILED=1
+            leaks --quiet --atExit -- "$BINARY" view > "$BUILD_DIR/leaks.txt" 2>&1 || true
+            if grep -q " 0 leaks for " "$BUILD_DIR/leaks.txt"; then
+                echo "ok   no leaks"
+            else
+                echo "FAIL leaks, see $BUILD_DIR/leaks.txt"; FAILED=1
+            fi ;;
+        time)
+            "$BINARY" time "${OPTIONS[@]+"${OPTIONS[@]}"}" || FAILED=1 ;;
+    esac
+done
+
+[ "$FAILED" = 0 ] && echo "==> Passed" || echo "==> FAILED"
+exit "$FAILED"

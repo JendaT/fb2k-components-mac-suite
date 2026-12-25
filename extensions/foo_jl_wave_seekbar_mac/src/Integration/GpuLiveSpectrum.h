@@ -1,0 +1,112 @@
+//
+//  GpuLiveSpectrum.h
+//  foo_wave_seekbar_mac
+//
+//  The live data of the GPU designs, worked out from plain samples: 512 log
+//  bands from 30 Hz to 16 kHz, 0..1 (-85 to -5 dB, +3 dB per octave), and the
+//  2048 stereo samples around now. No foobar2000 SDK.
+//
+
+#pragma once
+
+#include <Accelerate/Accelerate.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <vector>
+
+namespace waveseek::gpu {
+
+class LiveSpectrum {
+public:
+    static constexpr size_t kBands = 512, kSamples = 2048, kBaseSize = 4096;
+
+    LiveSpectrum() = default;
+    ~LiveSpectrum() { if (_setup) vDSP_destroy_fftsetup(_setup); }
+    LiveSpectrum(const LiveSpectrum&) = delete;
+    LiveSpectrum& operator=(const LiveSpectrum&) = delete;
+
+    // Frames wanted at a sample rate: 4096 at 44.1 and 48 kHz, and the same
+    // stretch of time at the multiples of those.
+    static size_t frameCount(double rate) {
+        return rate > 280000 ? kBaseSize * 8 : rate > 140000 ? kBaseSize * 4 : rate > 70000 ? kBaseSize * 2 : kBaseSize;
+    }
+
+    // Interleaved samples, `frames` of them (missing ones count as silence).
+    // Writes kBands values and kSamples left and right pairs.
+    template <class Sample>
+    bool compute(const Sample* data, size_t frames, size_t channels, double rate, float* bands, float* stereo) {
+        const size_t n = frameCount(rate);
+        if (!data || !frames || !channels || !(rate > 0) || !prepare(n)) return false;
+        frames = std::min(frames, n);
+        const size_t right = channels > 1 ? 1 : 0;
+        for (size_t i = 0; i < n; ++i) {
+            const bool there = i < frames;
+            _left[i] = there ? clean((float)data[i * channels]) : 0;
+            _right[i] = there ? clean((float)data[i * channels + right]) : 0;
+            _in[i] = (_left[i] + _right[i]) * 0.5f * _window[i];
+        }
+        DSPSplitComplex split = {_re.data(), _im.data()};
+        vDSP_ctoz((const DSPComplex*)_in.data(), 2, &split, 1, n / 2);
+        vDSP_fft_zrip(_setup, &split, 1, _log2, FFT_FORWARD);
+        split.imagp[0] = 0;             // the Nyquist bin is packed there
+        vDSP_zvabs(&split, 1, _mag.data(), 1, n / 2);
+        const float scale = 1.0f / (float)n;
+        vDSP_vsmul(_mag.data(), 1, &scale, _mag.data(), 1, n / 2);
+        writeBands(n, rate, bands);
+
+        // The middle of the frame, averaged down at the higher rates
+        const size_t step = n / kBaseSize, start = n / 2 - kSamples * step / 2;
+        for (size_t i = 0; i < kSamples; ++i) {
+            float l = 0, r = 0;
+            for (size_t k = 0; k < step; ++k) { l += _left[start + i * step + k]; r += _right[start + i * step + k]; }
+            stereo[2 * i] = l / (float)step;
+            stereo[2 * i + 1] = r / (float)step;
+        }
+        return true;
+    }
+
+private:
+    static float clean(float v) { return std::isfinite(v) ? std::clamp(v, -8.0f, 8.0f) : 0.0f; }
+
+    bool prepare(size_t n) {
+        if (_n == n && _setup) return true;
+        if (_setup) vDSP_destroy_fftsetup(_setup);
+        _log2 = (vDSP_Length)std::lround(std::log2((double)n));
+        _setup = vDSP_create_fftsetup(_log2, kFFTRadix2);
+        _n = n;
+        for (auto* v : {&_window, &_in, &_left, &_right}) v->assign(n, 0);
+        for (auto* v : {&_re, &_im, &_mag}) v->assign(n / 2, 0);
+        vDSP_hann_window(_window.data(), n, vDSP_HANN_NORM);
+        return _setup != nullptr;
+    }
+
+    void writeBands(size_t n, double rate, float* bands) const {
+        const size_t last = n / 2 - 1;
+        for (size_t b = 0; b < kBands; ++b) {
+            const double f0 = 30 * std::pow(16000.0 / 30, (double)b / kBands), f1 = 30 * std::pow(16000.0 / 30, (double)(b + 1) / kBands);
+            const double k0 = f0 * (double)n / rate, k1 = f1 * (double)n / rate;
+            float m = 0;
+            if (k0 > (double)last) {
+                m = 0;                  // above what a low sample rate holds
+            } else if (k1 - k0 < 1.5) {
+                const double k = std::min((k0 + k1) / 2, (double)last);
+                const size_t i = (size_t)k;
+                const float f = (float)(k - (double)i);
+                m = _mag[i] * (1 - f) + _mag[std::min(i + 1, last)] * f;
+            } else {
+                for (size_t i = (size_t)k0; i <= std::min((size_t)k1, last); ++i) m = std::max(m, _mag[i]);
+            }
+            const float db = 20 * std::log10(std::max(m, 1e-9f)) + 3 * (float)std::log2(f0 / 1000);
+            bands[b] = std::clamp((db + 85) / 80, 0.0f, 1.0f);
+        }
+    }
+
+    FFTSetup _setup = nullptr;
+    vDSP_Length _log2 = 0;
+    size_t _n = 0;
+    std::vector<float> _window, _in, _left, _right, _re, _im, _mag;
+};
+
+}  // namespace waveseek::gpu

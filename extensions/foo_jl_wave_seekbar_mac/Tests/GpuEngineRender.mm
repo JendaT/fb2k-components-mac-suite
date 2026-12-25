@@ -1,0 +1,654 @@
+//
+//  GpuEngineRender.mm
+//  foo_wave_seekbar_mac
+//
+//  Renders every GPU design through the shipped engine on synthetic tracks,
+//  and exercises GpuWaveView. Built and run by Scripts/render_designs.sh, not
+//  by run_tests.sh: it needs a GPU and opens a small window.
+//
+//    GpuEngineRender check [--png folder] [--only slug]
+//    GpuEngineRender time  [--only slug]
+//    GpuEngineRender view
+//
+
+#import <Cocoa/Cocoa.h>
+#import <ImageIO/ImageIO.h>
+#import <mach/mach.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "UI/GpuEngine.h"
+#import "UI/GpuWaveView.h"
+
+using namespace waveseek::gpu;
+
+@interface GpuWaveView (Test)
+- (BOOL)isTicking;
+@end
+
+namespace {
+
+int g_failures = 0;
+void fail(const std::string& what) {
+    ++g_failures;
+    printf("FAIL %s\n", what.c_str());
+    fflush(stdout);
+}
+
+// ---------- a track made up from its length: 120 bpm, eight parts of different loudness ----------
+
+struct TrackKind {
+    double seconds = 240;
+    double rate = 60;
+    bool mono = false;          // both channels the same
+    bool quiet = false;         // barely above silence, no hits, silent right channel
+};
+
+float noise(uint32_t x) {
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+    return (float)(x >> 8) / 16777216.0f;
+}
+
+const float kPartLoud[8] = {0.25f, 0.6f, 0.95f, 0.35f, 0.7f, 1.0f, 0.85f, 0.2f};
+const float kPartKind[8] = {0, 1, 2, 3, 1, 2, 2, 0};
+
+std::shared_ptr<const TrackFeatures> makeTrack(const TrackKind& kind) {
+    auto f = std::make_shared<TrackFeatures>();
+    f->duration = kind.seconds;
+    f->bpm = 120;
+    f->beatOffset = 0.1;
+    f->fineRate = kind.rate;
+    f->fineCount = (size_t)(kind.seconds * kind.rate) + 1;
+    f->segmentCount = 8;
+    const float gain = kind.quiet ? 0.004f : 1.0f;
+    const auto part = [&](double pos) { return (size_t)std::clamp(pos * 8, 0.0, 7.0); };
+
+    // Frames at 60 a second, pooled by maximum to the track's own rate
+    f->fineFeat.assign(f->fineCount * 4, 0);
+    f->fineSpec.assign(f->fineCount * kFineBands, 0);
+    const size_t all = (size_t)(kind.seconds * 60) + 1;
+    for (size_t i = 0; i < all; ++i) {
+        const size_t out = std::min((size_t)((double)i * kind.rate / 60.0), f->fineCount - 1);
+        const double t = (double)i / 60.0, beat = (t - 0.1) * 2, phase = beat - std::floor(beat), eighth = beat * 2 - std::floor(beat * 2);
+        const float loud = kPartLoud[part(t / kind.seconds)];
+        const bool drums = !kind.quiet && loud > 0.5f;
+        const float v[4] = {
+            (drums ? std::exp((float)-phase * 5) : 0.25f) * loud,
+            (0.3f + 0.3f * (float)std::sin(t * 1.7)) * loud,
+            (drums ? 0.8f * std::exp((float)-eighth * 7) : 0.1f) * loud,
+            drums ? (phase < 0.034 ? 0.95f : eighth < 0.068 ? 0.35f : 0.0f) : (!kind.quiet && i % 97 == 0 ? 0.4f : 0.0f)};
+        for (size_t k = 0; k < 4; ++k) f->fineFeat[out * 4 + k] = std::max(f->fineFeat[out * 4 + k], v[k]);
+        for (size_t b = 0; b < kFineBands; ++b) {
+            const float x = (float)b / kFineBands, s = (x < 0.2f ? v[0] : x < 0.65f ? v[1] : v[2]) * (0.6f + 0.4f * noise((uint32_t)(i / 8 * 64 + b)));
+            uint8_t& to = f->fineSpec[out * kFineBands + b];
+            to = std::max(to, (uint8_t)std::lround(std::clamp(s, 0.0f, 1.0f) * 255));
+        }
+    }
+
+    f->track.assign(kTrackRows * kTrackColumns * 4, 0);
+    f->spec.assign(kSpecBands * kTrackColumns, 0);
+    f->chroma.assign(kChromaBands * kTrackColumns, 0);
+    const auto set = [&](size_t row, size_t c, float a, float b, float d, float e) {
+        float* p = &f->track[(row * kTrackColumns + c) * 4];
+        p[0] = a; p[1] = b; p[2] = d; p[3] = e;
+    };
+    float energy = 0, total = 0;
+    for (size_t c = 0; c < kTrackColumns; ++c) total += kPartLoud[part((double)c / kTrackColumns)];
+    for (size_t c = 0; c < kTrackColumns; ++c) {
+        const double pos = ((double)c + 0.5) / kTrackColumns;
+        const size_t p = part(pos);
+        const float loud = kPartLoud[p], n = noise((uint32_t)c), m = noise((uint32_t)c + 9999);
+        const float peak = std::min(1.0f, loud * (0.7f + 0.35f * n)) * gain, right = kind.mono ? peak : kind.quiet ? 0 : std::min(1.0f, loud * (0.7f + 0.35f * m));
+        set(0, c, -peak, peak * 0.95f, peak * 0.35f, 0.24f);
+        set(1, c, -right, right * 0.95f, right * 0.35f, kind.quiet ? 0.0f : kind.mono ? 1.0f : 0.4f + 0.3f * m);
+        const size_t from = std::min((size_t)(pos * (double)f->fineCount), f->fineCount - 1);
+        float feat[4] = {0, 0, 0, 0};
+        for (size_t i = from; i < std::min(f->fineCount, from + std::max<size_t>(1, f->fineCount / kTrackColumns)); ++i)
+            for (size_t k = 0; k < 4; ++k) feat[k] = std::max(feat[k], f->fineFeat[i * 4 + k]);
+        set(2, c, feat[0], feat[1], feat[2], loud * (0.9f + 0.1f * n));
+        const double inPart = pos * 8 - (double)p;
+        set(3, c, feat[3], 0.35f + 0.3f * loud, 0.1f + 0.3f * loud, p > 0 && inPart < 0.01 ? 0.9f : 0.02f);
+        const float key = (float)(kPartKind[p] * 1.3);
+        set(4, c, std::cos(key) * 0.6f, std::sin(key) * 0.6f, kind.quiet ? 0.0f : 0.6f, kPartKind[p] / 64);
+        energy += loud;
+        set(5, c, loud, loud, loud * 0.8f + 0.1f, energy / total);
+        for (size_t b = 0; b < kSpecBands; ++b) {
+            const float x = (float)b / kSpecBands, partial = b % 11 == (size_t)(kPartKind[p]) * 2 ? 1.0f : 0.5f;
+            f->spec[b * kTrackColumns + c] = gain < 1 ? 0.02f * noise((uint32_t)(b * 4096 + c)) : std::clamp(loud * (1.0f - 0.6f * x) * partial * (0.7f + 0.3f * noise((uint32_t)(b * 4096 + c))), 0.0f, 1.0f);
+        }
+        for (size_t b = 0; b < kChromaBands; ++b)
+            f->chroma[b * kTrackColumns + c] = kind.quiet ? 0 : (b * 7 + (size_t)kPartKind[p] * 2) % 12 < 3 ? 1.0f : 0.2f;
+    }
+    f->ssm.assign(kSsmSize * kSsmSize, 0);
+    for (size_t y = 0; y < kSsmSize; ++y)
+        for (size_t x = 0; x < kSsmSize; ++x) {
+            const bool same = kPartKind[y / 64] == kPartKind[x / 64];
+            const bool repeat = (x + 512 - y) % 16 == 0;
+            f->ssm[y * kSsmSize + x] = std::clamp((same ? 0.72f : 0.45f) + (repeat ? 0.2f : 0.0f) + 0.05f * noise((uint32_t)(std::min(x, y) * 512 + std::max(x, y))), 0.0f, 1.0f);
+        }
+    f->segments.assign(kMaxSegments * 4, 0);
+    for (size_t p = 0; p < 8; ++p) {
+        f->segments[p * 4] = (float)p / 8;
+        f->segments[p * 4 + 1] = (float)(p + 1) / 8;
+        f->segments[p * 4 + 2] = kPartKind[p];
+        f->segments[p * 4 + 3] = kPartLoud[p];
+    }
+    return f;
+}
+
+void fillLive(const TrackFeatures& f, double t, float* bands, float* stereo) {
+    const size_t i = std::min((size_t)(t * f.fineRate), f.fineCount - 1);
+    for (size_t b = 0; b < kLiveBands; ++b) bands[b] = f.fineSpec[i * kFineBands + b / 8] / 255.0f;
+    for (size_t k = 0; k < kLiveSamples; ++k) {
+        const float s = f.fineFeat[i * 4] * std::sin((float)k * 0.05f);
+        stereo[2 * k] = s;
+        stereo[2 * k + 1] = s * 0.8f;
+    }
+}
+
+// ---------- rendering ----------
+
+struct Size { int w, h; const char* name; };     // points, drawn at 2x
+const Size kSizes[] = {{2000, 130, "2000x130"}, {900, 60, "900x60"}, {300, 40, "300x40"}};
+constexpr float kScale = 2;
+
+struct Picture {
+    size_t w = 0, h = 0;
+    std::vector<uint8_t> rgba;      // sRGB
+    size_t bad = 0;                 // NaN or inf values
+    double spread = 0;              // standard deviation of the brightness, 0..255
+};
+
+uint8_t encoded(float v) {
+    v = std::clamp(v, 0.0f, 1.0f);
+    return (uint8_t)std::lround((v <= 0.0031308f ? 12.92f * v : 1.055f * std::pow(v, 1 / 2.4f) - 0.055f) * 255);
+}
+
+Picture read(id<MTLTexture> texture) {
+    static const std::vector<uint8_t> table = [] {
+        std::vector<uint8_t> t(65536);
+        for (size_t i = 0; i < t.size(); ++i) {
+            const uint16_t bits = (uint16_t)i;
+            __fp16 half;
+            memcpy(&half, &bits, 2);
+            t[i] = std::isfinite((float)half) ? encoded(half) : 0;
+        }
+        return t;
+    }();
+    Picture p;
+    p.w = texture.width;
+    p.h = texture.height;
+    std::vector<uint16_t> half(p.w * p.h * 4);
+    [texture getBytes:half.data() bytesPerRow:p.w * 8 fromRegion:MTLRegionMake2D(0, 0, p.w, p.h) mipmapLevel:0];
+    p.rgba.resize(half.size());
+    double sum = 0, squares = 0;
+    for (size_t i = 0; i < half.size(); i += 4) {
+        for (size_t c = 0; c < 4; ++c) if ((half[i + c] & 0x7c00) == 0x7c00) ++p.bad;
+        for (size_t c = 0; c < 3; ++c) p.rgba[i + c] = table[half[i + c]];
+        p.rgba[i + 3] = 255;
+        const double y = 0.3 * p.rgba[i] + 0.6 * p.rgba[i + 1] + 0.1 * p.rgba[i + 2];
+        sum += y;
+        squares += y * y;
+    }
+    const double n = (double)(p.w * p.h);
+    p.spread = std::sqrt(std::max(0.0, squares / n - sum / n * sum / n));
+    return p;
+}
+
+// Share of the pixels that clearly differ
+double changed(const Picture& a, const Picture& b) {
+    size_t n = 0;
+    for (size_t i = 0; i < a.rgba.size() && i < b.rgba.size(); i += 4) {
+        int d = 0;
+        for (size_t c = 0; c < 3; ++c) d = std::max(d, std::abs((int)a.rgba[i + c] - (int)b.rgba[i + c]));
+        n += d > 12;
+    }
+    return (double)n / (double)(a.w * a.h);
+}
+
+// Pictures under each other
+void savePng(const std::vector<Picture>& pictures, NSString* path) {
+    if (pictures.empty()) return;
+    const size_t w = pictures[0].w, gap = 8;
+    size_t h = 0;
+    for (const Picture& p : pictures) h += p.h + gap;
+    std::vector<uint8_t> all(w * h * 4, 128);
+    size_t y = 0;
+    for (const Picture& p : pictures) {
+        if (p.w == w) memcpy(&all[y * w * 4], p.rgba.data(), p.rgba.size());
+        y += p.h + gap;
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(all.data(), w, h, 8, w * 4, space, (CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    CGImageDestinationRef out = CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], CFSTR("public.png"), 1, nullptr);
+    if (out) {
+        CGImageDestinationAddImage(out, image, nullptr);
+        if (!CGImageDestinationFinalize(out)) printf("cannot write %s\n", path.UTF8String);
+        CFRelease(out);
+    }
+    CGImageRelease(image);
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+}
+
+// One design playing one track into one texture
+class Player {
+public:
+    Player(id<MTLDevice> device, id<MTLCommandQueue> queue, ProgramPtr program, const Size& size, bool dark,
+           std::shared_ptr<const TrackFeatures> track, std::string label)
+        : _queue(queue), _program(std::move(program)), _track(std::move(track)), _renderer(device), _label(std::move(label)) {
+        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kScreenFormat
+            width:(NSUInteger)((float)size.w * kScale) height:(NSUInteger)((float)size.h * kScale) mipmapped:NO];
+        d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        d.storageMode = MTLStorageModeShared;
+        _target = [device newTextureWithDescriptor:d];
+        in.dark = dark;
+        in.scale = kScale;
+        if (!dark) {
+            in.background = {{0.86f, 0.87f, 0.89f}};
+            in.accent = {{0.03f, 0.18f, 0.62f}};
+            in.hot = {{0.85f, 0.18f, 0.02f}};
+        }
+    }
+    void setDesign(const Design& design) {
+        for (size_t i = 0; i < design.params.size(); ++i) in.params[i] = design.params[i].defaultValue;
+    }
+    void seek(double to) {
+        in.seekFrom = in.position / _track->duration;
+        in.sinceSeek = 0;
+        in.position = to;
+    }
+    bool run(int frames, bool playing, double fps = 60) {
+        in.playing = playing;
+        for (int i = 0; i < frames && !_broken; ++i) @autoreleasepool {
+            in.dt = 1 / fps;
+            in.sinceSeek += in.dt;
+            if (playing) in.position = std::min(in.position + in.dt, _track->duration);
+            if (playing) fillLive(*_track, in.position, in.liveSpec.data(), in.liveWave.data());
+            id<MTLCommandBuffer> commands = [_queue commandBuffer];
+            std::string error;
+            if (!_renderer.encode(commands, _target, _program, _track, in, error)) {
+                fail(_label + ": " + error);
+                _broken = true;
+                break;
+            }
+            [commands commit];
+            [commands waitUntilCompleted];
+            for (id<MTLFunctionLog> log in commands.logs) {
+                if (!_broken) fail(_label + ": shader validation: " + (log.description.UTF8String ?: ""));
+                _broken = true;
+            }
+            if (commands.error) { fail(_label + ", frame " + std::to_string(gpuMs.size() + 1) + ": " + commands.error.localizedDescription.UTF8String); _broken = true; }
+            gpuMs.push_back((commands.GPUEndTime - commands.GPUStartTime) * 1000);
+            if (slowest) *slowest = std::max(*slowest, gpuMs.back());
+        }
+        return !_broken;
+    }
+    // The picture now, checked by itself
+    Picture look(const char* moment) {
+        Picture p = read(_target);
+        if (_broken) return p;
+        if (p.bad) fail(_label + ", " + moment + ": " + std::to_string(p.bad) + " values are NaN or inf");
+        if (p.spread < 2.0) fail(_label + ", " + moment + ": the picture is blank");
+        return p;
+    }
+    FrameInput in;
+    std::vector<double> gpuMs;
+    double* slowest = nullptr;      // longest frame so far
+
+private:
+    id<MTLCommandQueue> _queue;
+    ProgramPtr _program;
+    std::shared_ptr<const TrackFeatures> _track;
+    Renderer _renderer;
+    std::string _label;
+    id<MTLTexture> _target;
+    bool _broken = false;
+};
+
+void mustDiffer(const Picture& early, const Picture& late, const std::string& label) {
+    const double share = changed(early, late);
+    if (share < 0.02) fail(label + ": early and late look the same (" + std::to_string(share * 100) + "% of the pixels differ)");
+}
+
+int check(NSString* pngFolder, const std::string& only) {
+    std::string reason;
+    id<MTLDevice> device = sharedDevice(&reason);
+    if (!device) { printf("no GPU: %s\n", reason.c_str()); return 1; }
+    id<MTLCommandQueue> queue = [device newCommandQueue];
+    if (pngFolder) [NSFileManager.defaultManager createDirectoryAtPath:pngFolder withIntermediateDirectories:YES attributes:nil error:nil];
+
+    const auto usual = makeTrack({240, 60}), pooled = makeTrack({240, 15}), tiny = makeTrack({5, 60, true}),
+               longOne = makeTrack({7200, 15}), quiet = makeTrack({60, 60, false, true});
+    for (const auto& track : {usual, pooled, tiny, longOne, quiet})
+        if (!track->isValid()) { fail("a test track is not valid"); return 1; }
+
+    for (const Design& design : designs()) {
+        if (!only.empty() && design.slug != only) continue;
+        const CFTimeInterval began = CACurrentMediaTime();
+        std::string error;
+        ProgramPtr program = compileProgram(design.slug, error);
+        if (!program) { fail(design.slug + ": " + error); continue; }
+        std::map<std::string, std::vector<Picture>> sheets;     // by size
+        double slowest = 0;
+        const auto play = [&](const Size& size, bool dark, const std::shared_ptr<const TrackFeatures>& track, const std::string& what) {
+            auto player = std::make_unique<Player>(device, queue, program, size, dark, track, design.slug + " " + size.name + (dark ? " dark " : " light ") + what);
+            player->setDesign(design);
+            player->slowest = &slowest;
+            return player;
+        };
+        for (const Size& size : kSizes) {
+            for (const bool dark : {true, false}) {
+                // Playing early, just after a seek, playing late, paused, back at the start
+                const std::string label = design.slug + " " + size.name + (dark ? " dark" : " light");
+                auto player = play(size, dark, usual, "240 s");
+                player->in.position = 60;
+                player->run(size.w > 300 ? 16 : 40, true);     // long enough once for designs that open slowly
+                const Picture early = player->look("early");
+                player->seek(190);
+                player->run(4, true);
+                const Picture seeking = player->look("just after a seek");
+                player->run(24, true, 30);
+                const Picture late = player->look("late");
+                player->in.mouseX = (float)size.w * kScale * 0.4f;
+                player->in.mouseY = (float)size.h * kScale * 0.5f;
+                player->in.hover = 1;
+                player->run(8, false);
+                const Picture paused = player->look("paused");
+                player->in.hover = 0;
+                player->seek(20);
+                player->run(2, false);
+                player->look("after a seek back");
+                mustDiffer(early, late, label);
+                for (const Picture* p : {&early, &seeking, &late, &paused}) sheets[size.name].push_back(*p);
+            }
+        }
+        // Other tracks: 5 s mono up to its end, 2 hours, few frames a second, near silence
+        {
+            auto player = play(kSizes[2], true, tiny, "5 s");
+            player->run(40, true);
+            const Picture early = player->look("early");
+            player->in.position = 4.7;
+            player->run(12, true, 40);
+            mustDiffer(early, player->look("at the end"), design.slug + " 5 s");
+        }
+        {
+            auto player = play(kSizes[0], false, tiny, "5 s");
+            player->in.position = 2;
+            player->run(20, true);
+            sheets["2000x130"].push_back(player->look("middle"));
+        }
+        {
+            auto player = play(kSizes[0], true, longOne, "2 h");
+            player->in.position = 1800;
+            player->run(16, true);
+            const Picture early = player->look("early");
+            player->in.position = 6000;
+            player->run(20, true, 40);
+            const Picture late = player->look("late");
+            mustDiffer(early, late, design.slug + " 2 h");
+            sheets["2000x130"].push_back(late);
+        }
+        {
+            auto player = play(kSizes[1], true, pooled, "15 frames a second");
+            player->in.position = 60;
+            player->run(24, true);
+            sheets["900x60"].push_back(player->look("early"));
+        }
+        {
+            auto player = play(kSizes[1], true, quiet, "near silence");
+            player->in.position = 0;
+            player->run(20, true);
+            Picture p = player->look("start");
+            sheets["900x60"].push_back(p);
+        }
+        for (const auto& [size, pictures] : sheets)
+            if (pngFolder) savePng(pictures, [pngFolder stringByAppendingFormat:@"/%02d-%s-%s.png", design.number, design.slug.c_str(), size.c_str()]);
+        printf("%02d %-16s %.1f s, slowest frame %.0f ms on the GPU with validation\n", design.number, design.slug.c_str(), CACurrentMediaTime() - began, slowest);
+        fflush(stdout);
+    }
+    return g_failures ? 1 : 0;
+}
+
+// GPU time a frame, without validation. The lowest of three medians: other work on the GPU only adds.
+int timing(const std::string& only) {
+    id<MTLDevice> device = sharedDevice();
+    if (!device) { printf("no GPU\n"); return 1; }
+    id<MTLCommandQueue> queue = [device newCommandQueue];
+    const auto track = makeTrack({240, 60});
+    printf("GPU ms a frame, playing, at 2x: median (95th percentile)\n%-19s", "");
+    for (const Size& size : kSizes) printf("%16s", size.name);
+    printf("\n");
+    for (const Design& design : designs()) {
+        if (!only.empty() && design.slug != only) continue;
+        std::string error;
+        ProgramPtr program = compileProgram(design.slug, error);
+        if (!program) { fail(design.slug + ": " + error); continue; }
+        printf("%02d %-16s", design.number, design.slug.c_str());
+        for (const Size& size : kSizes) {
+            Player player(device, queue, program, size, true, track, design.slug);
+            player.setDesign(design);
+            player.in.position = 100;
+            player.run(30, true);
+            double median = 1e9, high = 1e9;
+            for (int round = 0; round < 3; ++round) {
+                player.gpuMs.clear();
+                player.run(60, true);
+                std::vector<double> ms = player.gpuMs;
+                if (ms.empty()) break;
+                std::sort(ms.begin(), ms.end());
+                median = std::min(median, ms[ms.size() / 2]);
+                high = std::min(high, ms[ms.size() * 95 / 100]);
+            }
+            printf("    %5.2f (%5.2f)", median, high);
+        }
+        printf("\n");
+        fflush(stdout);
+    }
+    return g_failures ? 1 : 0;
+}
+
+// ---------- the view ----------
+
+void spin(double seconds) {
+    NSDate* end = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    while (end.timeIntervalSinceNow > 0) @autoreleasepool {
+        NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:end inMode:NSDefaultRunLoopMode dequeue:YES];
+        if (event) [NSApp sendEvent:event];
+    }
+}
+
+double footprintMB() {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return 0;
+    return (double)info.phys_footprint / 1048576.0;
+}
+
+void expect(bool ok, const char* what) {
+    if (ok) printf("ok   %s\n", what);
+    else fail(what);
+    fflush(stdout);
+}
+
+int viewCheck() {
+    [NSApplication sharedApplication];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    const NSRect screen = NSScreen.mainScreen.visibleFrame;
+    NSWindow* window = [[NSWindow alloc] initWithContentRect:NSMakeRect(NSMinX(screen) + 20, NSMinY(screen) + 20, 600, 80)
+                                                   styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.level = NSFloatingWindowLevel;
+    [window orderFrontRegardless];
+    spin(0.3);
+    if (!(window.occlusionState & NSWindowOcclusionStateVisible)) { printf("SKIP the window is not visible (locked screen?)\n"); return 2; }
+
+    const auto track = makeTrack({240, 60}), other = makeTrack({30, 60});
+    __block int frames = 0, failures = 0;
+    __block NSString* message = nil;
+    GpuWaveView* (^make)(NSRect) = ^(NSRect frame) {
+        GpuWaveView* view = [[GpuWaveView alloc] initWithFrame:frame];
+        view.liveData = ^BOOL(float* bands, float* stereo) {
+            ++frames;
+            fillLive(*track, 60, bands, stereo);
+            return YES;
+        };
+        view.onFailure = ^(NSString* text) { ++failures; message = text; };
+        [view setBackgroundColor:NSColor.blackColor waveColor:NSColor.systemBlueColor highlightColor:nil];
+        return view;
+    };
+
+    @autoreleasepool {
+        GpuWaveView* view = make(window.contentView.bounds);
+        view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [window.contentView addSubview:view];
+        spin(0.3);
+        expect(!view.isTicking, "without design and track it shows the background and stops");
+        expect([view hitTest:NSMakePoint(10, 10)] == nil, "the mouse goes through");
+
+        [view setPosition:60 playing:YES];
+        [view setFeatures:track];
+        for (const Design& design : designs()) {        // every design draws
+            [view setDesign:design.slug params:{}];
+            spin(0.1);
+            for (int i = 0; i < 40 && frames == 0; ++i) spin(0.05);
+            frames = 0;
+            spin(0.15);
+            if (frames < 3) fail("view: " + design.slug + " drew " + std::to_string(frames) + " frames in 0.15 s");
+        }
+        frames = 0;
+        spin(1.0);
+        printf("     %d frames in a second\n", frames);
+        expect(frames >= 40 && frames <= 62, "about 60 frames a second, not more");
+
+        [view seekFrom:60 to:200];
+        [view seekFrom:60 to:200];
+        spin(0.1);
+        [view jumpTo:10];
+        [view setMousePoint:NSMakePoint(100, 20)];
+        spin(0.2);
+        [view clearMouse];
+
+        [view setPosition:12 playing:NO];
+        spin(1.0);
+        expect(view.isTicking, "paused: still settling after 1 s");
+        spin(2.6);
+        expect(!view.isTicking, "paused: at rest after 3 s");
+        [view setMousePoint:NSMakePoint(200, 20)];
+        expect(view.isTicking, "paused: the mouse wakes it");
+        [view setPosition:12 playing:YES];
+        spin(0.2);
+
+        view.hidden = YES;
+        expect(!view.isTicking, "hidden: stopped");
+        view.hidden = NO;
+        frames = 0;
+        spin(0.3);
+        expect(frames > 5, "shown again: draws");
+        [window orderOut:nil];
+        spin(0.3);
+        expect(!view.isTicking, "window out: stopped");
+        [window orderFrontRegardless];
+        frames = 0;
+        spin(0.4);
+        expect(frames > 5, "window back: draws");
+
+        const std::vector<Design>& all = designs();
+        for (size_t i = 0; i < 120; ++i) {
+            [view setDesign:all[(i * 7) % all.size()].slug params:{1, 1, 1}];
+            [view setFeatures:i % 3 ? track : other];
+            spin(i % 5 ? 0.004 : 0.03);
+        }
+        [view setFeatures:track];
+        frames = 0;
+        spin(0.5);
+        expect(frames > 5 && failures == 0, "quick switches of design and track");
+        for (int i = 0; i < 60; ++i) {
+            [window setContentSize:NSMakeSize(100 + i * 37 % 1100, 20 + i * 23 % 180)];
+            spin(i % 6 ? 0.008 : 0.13);
+        }
+        [window setContentSize:NSMakeSize(1, 1)];
+        spin(0.2);
+        [window setContentSize:NSMakeSize(600, 80)];
+        frames = 0;
+        spin(0.5);
+        expect(frames > 5 && failures == 0, "resizing");
+
+        [view setDesign:"no-such-design" params:{}];
+        spin(0.3);
+        expect(failures == 1 && message.length > 0 && !view.isTicking, "an unknown design is reported once and the view stops");
+        [view setDesign:all[0].slug params:{}];
+        frames = 0;
+        spin(0.4);
+        expect(frames > 5, "and the next design draws again");
+        [view setFeatures:nullptr];
+        spin(0.2);
+        expect(!view.isTicking, "no track: background, stopped");
+        [view setFeatures:track];
+        spin(0.1);
+        [view shutdown];
+        frames = 0;
+        spin(0.2);
+        expect(frames == 0 && !view.isTicking, "shut down: stopped");
+        [view removeFromSuperview];
+    }
+
+    // Views that go away with frames in flight
+    static int alive = 0;
+    const auto cycle = [&](int i) {
+        @autoreleasepool {
+            GpuWaveView* view = make(NSMakeRect(0, 0, 600, 80));
+            [view setPosition:60 playing:YES];
+            [view setFeatures:track];
+            [view setDesign:designs()[(size_t)i % designs().size()].slug params:{}];
+            [window.contentView addSubview:view];
+            spin(0.02 + 0.007 * (i % 6));
+            __weak GpuWaveView* weak = view;
+            [view removeFromSuperview];
+            view = nil;
+            dispatch_async(dispatch_get_main_queue(), ^{ alive += weak != nil; });
+        }
+        spin(0.005);
+    };
+    failures = 0;
+    for (int i = 0; i < 60; ++i) cycle(i);
+    spin(1.0);
+    const double before = footprintMB();
+    for (int i = 0; i < 120; ++i) cycle(i);
+    spin(1.0);
+    const double after = footprintMB();
+    printf("     memory %.0f MB after 60 views, %.0f MB after 180; %d alive\n", before, after, alive);
+    expect(alive == 0, "every view was deallocated");
+    expect(after - before < 40, "memory stays level");
+    expect(failures == 0, "no failure on the way");
+    [window close];
+    return g_failures ? 1 : 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        const std::string mode = argc > 1 ? argv[1] : "check";
+        NSString* png = nil;
+        std::string only;
+        for (int i = 2; i + 1 < argc; i += 2) {
+            const std::string option = argv[i];
+            if (option == "--png") png = @(argv[i + 1]);
+            else if (option == "--only") only = argv[i + 1];
+        }
+        int result = 1;
+        if (mode == "check") result = check(png, only);
+        else if (mode == "time") result = timing(only);
+        else if (mode == "view") result = viewCheck();
+        else printf("usage: GpuEngineRender check|time|view [--png folder] [--only slug]\n");
+        if (g_failures) printf("%d failures\n", g_failures);
+        return result;
+    }
+}
