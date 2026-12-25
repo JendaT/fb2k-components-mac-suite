@@ -52,6 +52,14 @@ static void testRelativePaths() {
               !tagRelativePathUsable("CD1/../x.wav") && !tagRelativePathUsable("./x.wav") &&
               !tagRelativePathUsable("a//b.wav") && !tagRelativePathUsable("dir/"),
           "absolute, dot segments, empty segments refused");
+    constexpr auto kPosix = jl::path::Style::Posix, kWindows = jl::path::Style::Windows;
+    CHECK(tagRelativePathUsable("CD1/01 One.wav", kWindows) && tagRelativePathUsable("CD1\\01 One.wav", kWindows),
+          "Windows: both separators");
+    for (const char *p : {"C:x.wav", "C:\\x.wav", "\\\\nas\\music\\x.wav", "\\x.wav", "..\\x.wav", "CD1\\..\\x.wav",
+                          "a.wav:stream", "dir\\"}) {
+        CHECK(!tagRelativePathUsable(p, kWindows), "Windows: a drive, a share, a stream or a way out");
+        CHECK(tagRelativePathUsable(p, kPosix), "the same is a plain name elsewhere");
+    }
 }
 
 static void testTarget() {

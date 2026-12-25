@@ -42,6 +42,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <functional>
 #include <string>
@@ -89,7 +90,8 @@ std::vector<std::string> tagLinkPaths(std::string_view macFile, const std::vecto
                                       const std::vector<MountAliases::LinkEntry> &links);
 
 // `path` is a usable path relative to the release: not empty, not
-// absolute, no "." or ".." segment, no empty segment.
-bool tagRelativePathUsable(std::string_view path);
+// absolute, no "." or ".." segment, no empty segment. On Windows '\'
+// separates segments too, and a ':' (a drive or a stream) is refused.
+bool tagRelativePathUsable(std::string_view path, path::Style style = path::kNative);
 
 JL_COMPONENT_END

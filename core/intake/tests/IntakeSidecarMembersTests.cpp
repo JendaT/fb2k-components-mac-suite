@@ -122,6 +122,15 @@ static void testNamesAndPaths() {
     CHECK(!isSafeRelativePath("a//b.wav") && !isSafeRelativePath("a/"), "an empty segment");
     CHECK(!isSafeRelativePath("a\\b.wav"), "a backslash");
     CHECK(!isSafeRelativePath(std::string_view("a\0b", 3)), "a NUL");
+    constexpr auto kPosix = jl::path::Style::Posix, kWindows = jl::path::Style::Windows;
+    CHECK(isSafeRelativePath("CD1/01 One.wav", kWindows), "Windows: a disc subdirectory");
+    for (const char *p : {"C:x.wav", "C:/x.wav", "CD1/C:x.wav", "a.wav:stream"}) {
+        CHECK(!isSafeRelativePath(p, kWindows), "Windows: a drive or a stream");
+        CHECK(isSafeRelativePath(p, kPosix), "a colon is part of a name elsewhere");
+    }
+    for (const char *p : {"C:\\x.wav", "\\\\nas\\music\\x.wav", "//nas/music/x.wav", "..\\x.wav"}) {
+        CHECK(!isSafeRelativePath(p, kWindows) && !isSafeRelativePath(p, kPosix), "drive and share paths");
+    }
 }
 
 static void testParse() {

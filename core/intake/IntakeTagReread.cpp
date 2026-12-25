@@ -14,12 +14,14 @@
 
 JL_COMPONENT_BEGIN(intake)
 
-bool tagRelativePathUsable(std::string_view path) {
-    if (path.empty() || path.front() == '/' || path.back() == '/') return false;
+bool tagRelativePathUsable(std::string_view path, path::Style style) {
+    const bool windows = style == path::Style::Windows;
+    if (path.empty()) return false;
+    if (windows && path.find(':') != std::string_view::npos) return false;
     if (path.find('\0') != std::string_view::npos) return false;
     size_t start = 0;
     while (start <= path.size()) {
-        size_t slash = path.find('/', start);
+        size_t slash = path.find_first_of(windows ? "/\\" : "/", start);
         if (slash == std::string_view::npos) slash = path.size();
         const std::string_view segment = path.substr(start, slash - start);
         if (segment.empty() || segment == "." || segment == "..") return false;

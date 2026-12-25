@@ -81,11 +81,12 @@ std::string namedSidecarName(std::string_view id) {
     return name;
 }
 
-bool isSafeRelativePath(std::string_view path) {
+bool isSafeRelativePath(std::string_view path, path::Style style) {
     if (path.empty() || path.front() == '/') return false;
     if (path.find('\0') != std::string_view::npos || path.find('\\') != std::string_view::npos) {
         return false;
     }
+    if (style == path::Style::Windows && path.find(':') != std::string_view::npos) return false;
     size_t start = 0;
     while (true) {
         const size_t slash = path.find('/', start);

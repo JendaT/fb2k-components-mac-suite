@@ -83,6 +83,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <atomic>
 #include <chrono>
@@ -186,8 +187,9 @@ struct MemberReuse {
 // ".intake.<id>.json".
 std::string namedSidecarName(std::string_view id);
 
-// The CLI's isSafeRelPath (util.ts).
-bool isSafeRelativePath(std::string_view path);
+// The CLI's isSafeRelPath (util.ts). On Windows a ':' is refused too: "C:x"
+// leaves the folder, and "a:b" is a stream of the file "a".
+bool isSafeRelativePath(std::string_view path, path::Style style = path::kNative);
 
 // The `files[].path` list of a sidecar document; false when the document is
 // not acceptable (see above). Unknown fields are ignored. `singles`
