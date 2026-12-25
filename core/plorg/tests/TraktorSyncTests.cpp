@@ -1,22 +1,21 @@
 //
-//  TraktorSyncTests.mm
-//  foo_plorg_mac
+//  TraktorSyncTests.cpp
+//  foo_plorg
 //
 //  Unit tests for TraktorSync (a playlist link and Traktor's collection).
-//  Compiled standalone (Foundation only). Made-up names only.
+//  Made-up names only.
 //
 
-#import <Foundation/Foundation.h>
-#include "../src/Core/TraktorSync.h"
-#include "../src/Core/XMLCheck.h"
+#include "plorg/TraktorSync.h"
 
 #include <cstdio>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
-using namespace plorg_link;
+using namespace jl::plorg;
 
 typedef std::vector<std::string> List;
 
@@ -103,7 +102,7 @@ static std::unique_ptr<NmlDocument> collection(const std::vector<Entry> &entries
     auto doc = NmlDocument::parse(NmlBytes::fromString(xml.str()), err);
     if (!doc) {
         printf("FAIL the test collection does not parse: %s\n", err.c_str());
-        exit(1);
+        throw std::runtime_error("no collection to go on with");
     }
     return doc;
 }
@@ -332,16 +331,16 @@ static void testPlace(void) {
     CHECK_STR(reason(twin.newKeys, base + "t.mp3"), "SSD/:A/:t.mp3", "wins");
 
     g_context = "place in foobar2000";
-    auto far = collection({{"OldDisk", "/:A/:", "one.mp3", "Art", "One"}, {"OldDisk", "/:A/:", "two.mp3", "", ""},
+    auto remote = collection({{"OldDisk", "/:A/:", "one.mp3", "Art", "One"}, {"OldDisk", "/:A/:", "two.mp3", "", ""},
                            {"Boot", "/:Users/:me/:", "three.mp3", "", ""}, {"Elsewhere", "/:", "far.mp3", "", ""},
                            {"OldDisk", "/:A/:", "unsure.mp3", "", ""}},
                           {{"", "List", "u1", {kOne, kTwo, kThree, kFar, "OldDisk/:A/:unsure.mp3"}}});
-    TraktorSync farSync(*far, map);
+    TraktorSync remoteSync(*remote, map);
     TraktorLink in;
     in.uuid = "u1";
-    farSync.readPlaylist(in);
-    farSync.assignLinkIds(in);
-    farSync.placeTracks({&in}, usualPlaces({{share("A/one.mp3"), FileState::Exists},
+    remoteSync.readPlaylist(in);
+    remoteSync.assignLinkIds(in);
+    remoteSync.placeTracks({&in}, usualPlaces({{share("A/one.mp3"), FileState::Exists},
                                            {share("A/unsure.mp3"), FileState::Unknown}}));
     CHECK_STR(reason(in.hubLocations, base + "one.mp3"), "file://" + share("A/one.mp3"), "the file");
     CHECK_STR(reason(in.hubLocations, "/users/me/three.mp3"), "file:///Users/me/Three.MP3", "the library's spelling");
@@ -355,7 +354,7 @@ static void testPlace(void) {
     g_context = "nothing known about files";
     TraktorPlaces none;
     in.notInHub.clear();
-    farSync.placeTracks({&in}, none);
+    remoteSync.placeTracks({&in}, none);
     CHECK(in.hubLocations.empty() && in.notInHub.size() == 5, "nothing is placed");
     sync.placeTracks({&link}, none);
     CHECK(link.newEntries.empty() && link.newKeys.size() == 1, "only what Traktor has already is placed");
@@ -378,7 +377,7 @@ static std::unique_ptr<NmlDocument> written(const NmlDocument &doc, const NmlEdi
         return nullptr;
     }
     auto bytes = NmlBytes::fromString(out);
-    CHECK(verifyEdit(doc, edit, bytes, acceptedByXMLParser, err), "verify: " + err);
+    CHECK(verifyEdit(doc, edit, bytes, [](std::string_view) { return true; }, err), "verify: " + err);
     return NmlDocument::parse(bytes, err);
 }
 
@@ -522,26 +521,13 @@ static void testRules(void) {
     CHECK_STR(rulesText(defaultRules(*doc, hints)), "Boot:>/+ SSD:music>/s+* OldDisk:>/s ", "as good as the top level");
 }
 
-static void testProcess(void) {
-    g_context = "process";
-    CHECK(isTraktorExecutable("/Applications/Traktor Pro 4/Traktor Pro 4.app/Contents/MacOS/Traktor Pro 4"), "Traktor");
-    CHECK(isTraktorExecutable("/Applications/Traktor Pro 3.app/Contents/MacOS/Traktor Pro 3"), "an older one");
-    CHECK(!isTraktorExecutable("/Applications/Traktor Pro 4/Traktor Pro 4.app/Contents/MacOS/crashpad_handler"), "its crash reporter");
-    CHECK(!isTraktorExecutable("/Applications/Other.app/Contents/MacOS/Traktor"), "another application");
-    CHECK(!isTraktorExecutable("/usr/bin/vim"), "a tool");
-    CHECK(!isTraktorExecutable(""), "nothing");
-}
-
 int main() {
-    @autoreleasepool {
-        testNatives();
-        testRead();
-        testIds();
-        testPlace();
-        testEdit();
-        testRules();
-        testProcess();
-    }
+    testNatives();
+    testRead();
+    testIds();
+    testPlace();
+    testEdit();
+    testRules();
     printf("TraktorSync tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures > 0 ? 1 : 0;
 }

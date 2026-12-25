@@ -13,10 +13,10 @@
 #include "../Core/MacDisk.h"
 #include "../Core/MirrorWalk.h"
 #include "../Core/TraktorCollectionFile.h"
-#include "../Core/TraktorSync.h"
 #include "../Core/XMLCheck.h"
 #include "plorg/LocalTrackIndex.h"
 #include "plorg/MirrorIndex.h"
+#include "plorg/TraktorSync.h"
 
 #import <Cocoa/Cocoa.h>
 

@@ -22,26 +22,6 @@ size_t characterLength(unsigned char lead) {
     return lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
 }
 
-// The text that is folded, nullopt when it is not UTF-8. Stored ids rely on two
-// exceptions: a byte order mark in front of non-ASCII text is no part of the
-// result, and a lone 0xA9 (the Latin-1 copyright sign) counts as U+FFFD.
-std::optional<std::string> decoded(std::string_view s) {
-    const std::string_view mark = "\xEF\xBB\xBF";
-    std::string out(s);
-    if (!text::isValidUtf8(out)) {
-        out.clear();
-        for (size_t i = 0; i < s.size();) {
-            const unsigned char lead = static_cast<unsigned char>(s[i]);
-            const size_t length = lead == 0xA9 ? 1 : characterLength(lead);
-            out += lead == 0xA9 ? std::string_view("\xEF\xBF\xBD") : s.substr(i, length);
-            i += length;
-        }
-        if (!text::isValidUtf8(out)) return std::nullopt;
-    }
-    if (out.starts_with(mark)) out.erase(0, mark.size());
-    return out;
-}
-
 std::string foldedASCII(std::string_view s) {
     std::string out = text::lowerAscii(s);
     std::replace(out.begin(), out.end(), '[', '(');
@@ -88,15 +68,32 @@ bool isASCII(std::string_view s) {
     return std::all_of(s.begin(), s.end(), [](char c) { return static_cast<unsigned char>(c) < 0x80; });
 }
 
+std::optional<std::string> decodedText(std::string_view s) {
+    const std::string_view mark = "\xEF\xBB\xBF";
+    std::string out(s);
+    if (!text::isValidUtf8(out)) {
+        out.clear();
+        for (size_t i = 0; i < s.size();) {
+            const unsigned char lead = static_cast<unsigned char>(s[i]);
+            const size_t length = lead == 0xA9 ? 1 : characterLength(lead);
+            out += lead == 0xA9 ? std::string_view("\xEF\xBF\xBD") : s.substr(i, length);
+            i += length;
+        }
+        if (!text::isValidUtf8(out)) return std::nullopt;
+    }
+    if (out.starts_with(mark)) out.erase(0, mark.size());
+    return out;
+}
+
 std::string composedPath(std::string_view path) {
     if (isASCII(path)) return std::string(path);
-    const auto valid = decoded(path);
+    const auto valid = decodedText(path);
     return valid ? text::normalize(*valid, text::Form::Composed) : std::string(path);
 }
 
 std::string foldPath(std::string_view path) {
     if (isASCII(path)) return text::lowerAscii(path);
-    const auto valid = decoded(path);
+    const auto valid = decodedText(path);
     if (!valid) return text::lowerAscii(path);
     // Decompose, fold case, compose: NFD and NFC input meet in one form.
     const std::string decomposed = text::normalize(*valid, text::Form::Decomposed);
@@ -116,7 +113,7 @@ std::string collapsedSpaces(std::string_view s) {
 
 std::string foldTag(std::string_view tag) {
     if (isASCII(tag)) return collapsedSpaces(foldedASCII(tag));
-    const auto valid = decoded(tag);
+    const auto valid = decodedText(tag);
     if (!valid) return collapsedSpaces(foldedASCII(tag));
     std::string folded = text::fold(*valid, text::FoldCase | text::FoldDiacritics | text::FoldWidth);
     unifyQuotes(folded);

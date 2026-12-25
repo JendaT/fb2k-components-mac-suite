@@ -1,13 +1,14 @@
 //
-//  TraktorSync.mm
-//  foo_plorg_mac
+//  TraktorSync.cpp
+//  foo_plorg
 //
 //  Playlist links and Traktor's collection. See TraktorSync.h.
 //
 
-#include "TraktorSync.h"
+#include "plorg/TraktorSync.h"
 
-#import <Foundation/Foundation.h>
+#include "common/Json.h"
+#include "plorg/Folding.h"
 
 #include <algorithm>
 #include <cstring>
@@ -15,7 +16,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace plorg_link JL_HIDDEN {
+JL_COMPONENT_BEGIN(plorg)
 
 namespace {
 
@@ -63,9 +64,7 @@ bool isWritable(const std::string &s) {
         if ((unsigned char)c < 0x20) return false;
     }
     if (s.find("\xEF\xBF\xBE") != std::string::npos || s.find("\xEF\xBF\xBF") != std::string::npos) return false;
-    @autoreleasepool {
-        return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] != nil;
-    }
+    return decodedText(s).has_value();
 }
 
 // A tag as Traktor can store it.
@@ -479,61 +478,59 @@ std::string traktorNameProblem(const std::string &name) {
 
 namespace {
 
-bool readString(NSDictionary *object, NSString *key, std::string &out) {
-    id value = object[key];
+// Up to a NUL, as the settings have always been read.
+bool readString(const Json &object, const char *key, std::string &out) {
+    const Json *value = object.find(key);
     if (!value) return true;
-    if (![value isKindOfClass:[NSString class]]) return false;
-    const char *utf8 = [(NSString *)value UTF8String];
-    if (!utf8) return false;
-    out = utf8;
+    const std::string *s = value->asString();
+    if (!s) return false;
+    out = decodedText(*s).value_or(*s);
+    out.resize(std::min(out.size(), out.find('\0')));
     return true;
 }
 
-NSString *jsonString(const std::string &s) {
-    return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"";
+Json jsonString(const std::string &s) {
+    return Json::string(decodedText(s).value_or(std::string()));
 }
 
 } // namespace
 
 bool rulesFromJSON(const std::string &json, std::vector<FolderRule> &rules) {
-    @autoreleasepool {
-        rules.clear();
-        NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
-        id parsed = data.length > 0 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-        if (![parsed isKindOfClass:[NSArray class]]) return false;
-        std::vector<FolderRule> out;
-        for (id value in (NSArray *)parsed) {
-            if (![value isKindOfClass:[NSDictionary class]]) return false;
-            FolderRule rule;
-            id newTracks = value[@"newTracks"];
-            if (newTracks && ![newTracks isKindOfClass:[NSNumber class]]) return false;
-            rule.newTracks = [newTracks boolValue];
-            if (!readString(value, @"volume", rule.volume) || !readString(value, @"prefix", rule.prefix) ||
-                !readString(value, @"folder", rule.folder) ||
-                !readString(value, @"volumeUUID", rule.volumeUUID)) return false;
-            out.push_back(std::move(rule));
+    rules.clear();
+    const Result<Json> parsed = parseJson(decodedText(json).value_or(json));
+    const Json::Array *list = parsed ? parsed.value().asArray() : nullptr;
+    if (!list) return false;
+    std::vector<FolderRule> out;
+    for (const Json &value : *list) {
+        if (!value.asObject()) return false;
+        FolderRule rule;
+        if (const Json *newTracks = value.find("newTracks")) {
+            const auto number = newTracks->numberAsDouble();
+            if (!number) return false;
+            rule.newTracks = *number != 0;
         }
-        rules = std::move(out);
-        return true;
+        if (!readString(value, "volume", rule.volume) || !readString(value, "prefix", rule.prefix) ||
+            !readString(value, "folder", rule.folder) || !readString(value, "volumeUUID", rule.volumeUUID)) return false;
+        out.push_back(std::move(rule));
     }
+    rules = std::move(out);
+    return true;
 }
 
 std::string rulesToJSON(const std::vector<FolderRule> &rules) {
-    @autoreleasepool {
-        NSMutableArray *list = [NSMutableArray array];
-        for (const FolderRule &rule : rules) {
-            [list addObject:@{
-                @"volume": jsonString(rule.volume),
-                @"prefix": jsonString(rule.prefix),
-                @"folder": jsonString(rule.folder),
-                @"volumeUUID": jsonString(rule.volumeUUID),
-                @"newTracks": @(rule.newTracks),
-            }];
-        }
-        NSData *data = [NSJSONSerialization dataWithJSONObject:list options:NSJSONWritingWithoutEscapingSlashes
-                                                         error:nil];
-        return std::string((const char *)data.bytes, data.length);
+    Json list = Json::array();
+    for (const FolderRule &rule : rules) {
+        Json object = Json::object();
+        object.set("volume", jsonString(rule.volume));
+        object.set("prefix", jsonString(rule.prefix));
+        object.set("folder", jsonString(rule.folder));
+        object.set("volumeUUID", jsonString(rule.volumeUUID));
+        object.set("newTracks", Json::boolean(rule.newTracks));
+        list.push(std::move(object));
     }
+    JsonWriteOptions options;
+    options.escapeSlashes = false;
+    return writeJson(list, options);
 }
 
 std::set<std::string> topFoldersBelow(const std::string &folder, const std::vector<std::string> &paths) {
@@ -598,17 +595,4 @@ std::vector<FolderRule> defaultRules(const NmlDocument &doc, const RuleHints &hi
     return rules;
 }
 
-// --- Processes ------------------------------------------------------------------
-
-bool isTraktorExecutable(const std::string &path) {
-    static const char kInside[] = ".app/Contents/MacOS/";
-    size_t inside = path.rfind(kInside);
-    if (inside == std::string::npos || inside == 0) return false;
-    size_t slash = path.rfind('/', inside);
-    if (slash == std::string::npos) return false;
-    // Not the crash reporter beside it: it can outlive Traktor.
-    return path.compare(slash + 1, 8, "Traktor ") == 0 &&
-           path.compare(inside + sizeof(kInside) - 1, 7, "Traktor") == 0;
-}
-
-} // namespace plorg_link
+JL_COMPONENT_END

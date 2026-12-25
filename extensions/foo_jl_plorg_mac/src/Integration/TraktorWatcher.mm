@@ -7,7 +7,7 @@
 
 #import "TraktorWatcher.h"
 
-#include "../Core/TraktorSync.h"
+#include "../Core/TraktorProcess.h"
 
 #import <Cocoa/Cocoa.h>
 

@@ -18,8 +18,9 @@
 #import "../Core/PlorgPathCodec.h"
 #import "../Core/PlorgTreeOps.h"
 #import "../Core/TreeModel.h"
-#include "../Core/LinkStore.h"
-#include "../Core/TraktorSync.h"
+#include "../Core/MacDisk.h"
+#include "plorg/LinkStore.h"
+#include "plorg/TraktorSync.h"
 #include "../../../../shared/jl_playlist_kinds.h"
 
 #include <atomic>
@@ -456,7 +457,7 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     // What was saved when links were switched off must be there first.
     dispatch_sync(_storeQueue, ^{});
     std::string err;
-    switch (loadLinks(_storePath, _profile, _store, err)) {
+    switch (loadLinks(macFiles(), _storePath, _profile, _store, err)) {
         case LinkLoad::Ok:
         case LinkLoad::Empty:
             break;
@@ -540,7 +541,7 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     std::shared_ptr<std::atomic<bool>> stored = _stored;
     dispatch_async(_storeQueue, ^{
         std::string err;
-        const bool ok = saveLinks(path, profile, *copy, err);
+        const bool ok = saveLinks(macFiles(), macDisk(), path, profile, *copy, err);
         stored->store(ok);
         if (!ok) FB2K_console_formatter() << "[Plorg] Can't save the playlist links: " << err.c_str();
     });

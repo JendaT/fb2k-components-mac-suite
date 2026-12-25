@@ -1,16 +1,15 @@
 //
 //  TraktorSync.h
-//  foo_plorg_mac
+//  foo_plorg
 //
 //  The logic between a playlist link and Traktor's collection: which track is
 //  which on both sides, where a track of one side can go on the other, and the
-//  collection edit that writes a playlist. Foundation only (no foobar2000 SDK);
-//  everything about disks and the Media Library is passed in.
+//  collection edit that writes a playlist. Everything about disks and the
+//  Media Library is passed in.
 //
 
 #pragma once
 
-#include "PlorgCore.h"
 #include "plorg/LinkPlanner.h"
 #include "plorg/TraktorNml.h"
 #include "plorg/TraktorPathMap.h"
@@ -23,9 +22,7 @@
 #include <string>
 #include <vector>
 
-// Hidden, here and around the definitions: a bundle must not export a function
-// that has a type of core in its name.
-namespace plorg_link JL_HIDDEN {
+JL_COMPONENT_BEGIN(plorg)
 
 // --- foobar2000 locations ---------------------------------------------------
 
@@ -159,9 +156,4 @@ std::vector<FolderRule> withPresentNames(const std::vector<FolderRule> &rules,
 // The rules to use until the user saves some.
 std::vector<FolderRule> defaultRules(const NmlDocument &doc, const RuleHints &hints);
 
-// --- Processes ------------------------------------------------------------------
-
-// The executable of a Traktor application.
-bool isTraktorExecutable(const std::string &path);
-
-} // namespace plorg_link
+JL_COMPONENT_END

@@ -18,7 +18,7 @@
 #import "LinkService.h"
 #include "../Core/MacDisk.h"
 #include "plorg/TraktorNml.h"
-#include "../Core/TraktorSync.h"
+#include "plorg/TraktorSync.h"
 
 #include <cstdio>
 #include <fstream>

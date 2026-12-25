@@ -2,12 +2,13 @@
 //  LinkStoreTests.mm
 //  foo_plorg_mac
 //
-//  Unit tests for LinkStore (plorg_links.json). Compiled standalone; gating
-//  phase of Scripts/build.sh. Files go to a temporary folder under $TMPDIR.
+//  LinkStore (plorg_links.json) on the real disk, in a temporary folder under
+//  $TMPDIR.
 //
 
 #import <Foundation/Foundation.h>
-#include "../src/Core/LinkStore.h"
+#include "../src/Core/MacDisk.h"
+#include "plorg/LinkStore.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -163,12 +164,12 @@ static void testRoundTrip(void) {
     const std::string path = newPath();
     const LinkStoreData data = fullData();
     std::string err = "left over";
-    CHECK(saveLinks(path, kProfile, data, err), "saved");
+    CHECK(saveLinks(macFiles(), macDisk(), path, kProfile, data, err), "saved");
     CHECK_STR(err, "", "no error");
     CHECK(!exists(path + ".tmp"), "no temporary file left");
 
     LinkStoreData loaded;
-    CHECK(loadLinks(path, kProfile, loaded, err) == LinkLoad::Ok, "loaded");
+    CHECK(loadLinks(macFiles(), path, kProfile, loaded, err) == LinkLoad::Ok, "loaded");
     CHECK_STR(err, "", "no error");
     CHECK(loaded.sessionRunning, "session mark");
     CHECK(loaded.links.size() == 2, "both links");
@@ -189,8 +190,8 @@ static void testRoundTrip(void) {
     // Saved over an earlier file, with less in it.
     LinkStoreData less;
     less.links = {data.links[1]};
-    CHECK(saveLinks(path, kProfile, less, err), "saved again");
-    CHECK(loadLinks(path, kProfile, loaded, err) == LinkLoad::Ok, "loaded again");
+    CHECK(saveLinks(macFiles(), macDisk(), path, kProfile, less, err), "saved again");
+    CHECK(loadLinks(macFiles(), path, kProfile, loaded, err) == LinkLoad::Ok, "loaded again");
     CHECK(!loaded.sessionRunning && loaded.links.size() == 1 && loaded.matches.empty(), "nothing of before is left");
     CHECK(loaded.links.size() == 1 && sameLink(loaded.links[0], data.links[1]), "the right link");
 }
@@ -200,7 +201,7 @@ static void testMissing(void) {
     const std::string path = newPath();
     LinkStoreData data = fullData();
     std::string err;
-    CHECK(loadLinks(path, kProfile, data, err) == LinkLoad::Empty, "empty");
+    CHECK(loadLinks(macFiles(), path, kProfile, data, err) == LinkLoad::Empty, "empty");
     CHECK(data.links.empty() && data.matches.empty() && !data.sessionRunning, "no links");
     CHECK_STR(err, "", "not an error");
     CHECK(!exists(path), "nothing created");
@@ -239,20 +240,20 @@ static void testDamaged(void) {
         LinkStoreData data = fullData();
         std::string err;
 
-        CHECK(!saveLinks(path, kProfile, fullData(), err), "not replaced before it was loaded");
+        CHECK(!saveLinks(macFiles(), macDisk(), path, kProfile, fullData(), err), "not replaced before it was loaded");
         CHECK_STR(contents(path), c.text, "still there");
 
-        CHECK(loadLinks(path, kProfile, data, err) == LinkLoad::Damaged, "damaged");
+        CHECK(loadLinks(macFiles(), path, kProfile, data, err) == LinkLoad::Damaged, "damaged");
         CHECK(data.links.empty() && data.matches.empty() && !data.sessionRunning, "no links");
         CHECK(err.find("plorg_links.json.bad") != std::string::npos, "the message says where it is");
         CHECK(!exists(path), "moved aside");
         CHECK_STR(contents(path + ".bad"), c.text, "kept as it was");
 
         // The next start begins anew, and a second damaged file is kept too.
-        CHECK(loadLinks(path, kProfile, data, err) == LinkLoad::Empty, "then empty");
-        CHECK(saveLinks(path, kProfile, fullData(), err), "and can be saved");
+        CHECK(loadLinks(macFiles(), path, kProfile, data, err) == LinkLoad::Empty, "then empty");
+        CHECK(saveLinks(macFiles(), macDisk(), path, kProfile, fullData(), err), "and can be saved");
         put(path, "broken again");
-        CHECK(loadLinks(path, kProfile, data, err) == LinkLoad::Damaged, "damaged again");
+        CHECK(loadLinks(macFiles(), path, kProfile, data, err) == LinkLoad::Damaged, "damaged again");
         CHECK_STR(contents(path + ".bad"), c.text, "the first one is still there");
         CHECK_STR(contents(path + ".bad2"), "broken again", "beside the second one");
     }
@@ -263,7 +264,7 @@ static void testDamaged(void) {
     put(path, head + "\"links\":[{" + link + bases + ",\"lastSync\":5}],\"matches\":{}}");
     LinkStoreData data;
     std::string err;
-    CHECK(loadLinks(path, kProfile, data, err) == LinkLoad::Ok, "loads");
+    CHECK(loadLinks(macFiles(), path, kProfile, data, err) == LinkLoad::Ok, "loads");
     CHECK(data.links.size() == 1 && data.links[0].lastSync == 5, "link");
 }
 
@@ -271,14 +272,14 @@ static void testOtherProfile(void) {
     g_context = "other profile";
     const std::string path = newPath();
     std::string err;
-    CHECK(saveLinks(path, "/Users/test/Other Profile", fullData(), err), "saved by another profile");
+    CHECK(saveLinks(macFiles(), macDisk(), path, "/Users/test/Other Profile", fullData(), err), "saved by another profile");
     const std::string before = contents(path);
 
     LinkStoreData data = fullData();
-    CHECK(loadLinks(path, kProfile, data, err) == LinkLoad::OtherProfile, "recognized");
+    CHECK(loadLinks(macFiles(), path, kProfile, data, err) == LinkLoad::OtherProfile, "recognized");
     CHECK(data.links.empty() && data.matches.empty(), "no links");
     CHECK(err.find("/Users/test/Other Profile") != std::string::npos, "the message names it");
-    CHECK(!saveLinks(path, kProfile, fullData(), err), "not replaced");
+    CHECK(!saveLinks(macFiles(), macDisk(), path, kProfile, fullData(), err), "not replaced");
     CHECK(!err.empty(), "with a message");
     CHECK_STR(contents(path), before, "file not touched");
     CHECK(!exists(path + ".bad") && !exists(path + ".tmp"), "nothing beside it");
@@ -294,7 +295,7 @@ static void testNewerVersion(void) {
               "\"colour\":\"blue\"}]}");
     LinkStoreData data;
     std::string err;
-    CHECK(loadLinks(path, kProfile, data, err) == LinkLoad::Ok, "loads");
+    CHECK(loadLinks(macFiles(), path, kProfile, data, err) == LinkLoad::Ok, "loads");
     CHECK(data.links.size() == 2, "both links");
     if (data.links.size() != 2) return;
     CHECK_STR(data.links[0].state, "resting", "unknown state kept");
@@ -304,13 +305,13 @@ static void testNewerVersion(void) {
     // Unknown fields survive a save, at the link they belong to.
     data.links[1].hubName = "Renamed";
     data.links.erase(data.links.begin());
-    CHECK(saveLinks(path, kProfile, data, err), "saved");
+    CHECK(saveLinks(macFiles(), macDisk(), path, kProfile, data, err), "saved");
     const std::string text = contents(path);
     CHECK(text.find("\"mood\"") != std::string::npos, "unknown field of the file");
     CHECK(text.find("\"blue\"") != std::string::npos, "unknown field of the link");
     CHECK(text.find("\"red\"") == std::string::npos, "not the one of the link that was removed");
     CHECK(text.find("\"version\":2") != std::string::npos, "the version it had");
-    CHECK(loadLinks(path, kProfile, data, err) == LinkLoad::Ok, "loads again");
+    CHECK(loadLinks(macFiles(), path, kProfile, data, err) == LinkLoad::Ok, "loads again");
     CHECK(data.links.size() == 1 && data.links[0].hubName == "Renamed", "with the change");
 }
 
@@ -321,27 +322,27 @@ static void testFailedWrite(void) {
     {
         g_context = "failed write: temporary file in the way";
         const std::string path = newPath();
-        CHECK(saveLinks(path, kProfile, data, err), "saved");
+        CHECK(saveLinks(macFiles(), macDisk(), path, kProfile, data, err), "saved");
         const std::string before = contents(path);
         mkdir((path + ".tmp").c_str(), 0755);
-        CHECK(!saveLinks(path, kProfile, LinkStoreData(), err), "fails");
+        CHECK(!saveLinks(macFiles(), macDisk(), path, kProfile, LinkStoreData(), err), "fails");
         CHECK(!err.empty(), "with a message");
         CHECK_STR(contents(path), before, "the file is as it was");
     }
     {
         g_context = "failed write: folder missing";
         const std::string path = newPath() + "/nowhere/plorg_links.json";
-        CHECK(!saveLinks(path, kProfile, data, err), "fails");
+        CHECK(!saveLinks(macFiles(), macDisk(), path, kProfile, data, err), "fails");
         CHECK(!err.empty(), "with a message");
         CHECK(!exists(path), "nothing created");
     }
     if (geteuid() != 0) {
         g_context = "failed write: folder not writable";
         const std::string path = newPath();
-        CHECK(saveLinks(path, kProfile, data, err), "saved");
+        CHECK(saveLinks(macFiles(), macDisk(), path, kProfile, data, err), "saved");
         const std::string before = contents(path);
         chmod(folderOf(path).c_str(), 0555);
-        CHECK(!saveLinks(path, kProfile, LinkStoreData(), err), "fails");
+        CHECK(!saveLinks(macFiles(), macDisk(), path, kProfile, LinkStoreData(), err), "fails");
         chmod(folderOf(path).c_str(), 0755);
         CHECK(!err.empty(), "with a message");
         CHECK_STR(contents(path), before, "the file is as it was");
@@ -349,9 +350,9 @@ static void testFailedWrite(void) {
 
         g_context = "unreadable file";
         chmod(path.c_str(), 0);
-        CHECK(loadLinks(path, kProfile, loaded, err) == LinkLoad::Damaged, "not usable");
+        CHECK(loadLinks(macFiles(), path, kProfile, loaded, err) == LinkLoad::Damaged, "not usable");
         CHECK(!err.empty() && loaded.links.empty(), "with a message, no links");
-        CHECK(!saveLinks(path, kProfile, data, err), "not replaced");
+        CHECK(!saveLinks(macFiles(), macDisk(), path, kProfile, data, err), "not replaced");
         chmod(path.c_str(), 0644);
         CHECK_STR(contents(path), before, "left where it is");
     }
@@ -359,17 +360,17 @@ static void testFailedWrite(void) {
         g_context = "failed write: a folder of that name";
         const std::string path = newPath();
         mkdir(path.c_str(), 0755);
-        CHECK(!saveLinks(path, kProfile, data, err), "fails");
+        CHECK(!saveLinks(macFiles(), macDisk(), path, kProfile, data, err), "fails");
         CHECK(exists(path) && !exists(path + ".tmp"), "nothing changed");
     }
     {
         g_context = "failed write: not valid UTF-8";
         const std::string path = newPath();
-        CHECK(saveLinks(path, kProfile, data, err), "saved");
+        CHECK(saveLinks(macFiles(), macDisk(), path, kProfile, data, err), "saved");
         const std::string before = contents(path);
         LinkStoreData bad = data;
         bad.links[0].baseHub.push_back({"x", "file:///bad\xFFname"});
-        CHECK(!saveLinks(path, kProfile, bad, err), "fails");
+        CHECK(!saveLinks(macFiles(), macDisk(), path, kProfile, bad, err), "fails");
         CHECK(err.find("UTF-8") != std::string::npos, "the message says why");
         CHECK_STR(contents(path), before, "the file is as it was");
     }
@@ -394,9 +395,9 @@ static void testLarge(void) {
     std::string err;
     LinkStoreData loaded;
     NSDate *start = [NSDate date];
-    CHECK(saveLinks(path, kProfile, data, err), "saved");
+    CHECK(saveLinks(macFiles(), macDisk(), path, kProfile, data, err), "saved");
     double saving = -start.timeIntervalSinceNow;
-    CHECK(loadLinks(path, kProfile, loaded, err) == LinkLoad::Ok, "loaded");
+    CHECK(loadLinks(macFiles(), path, kProfile, loaded, err) == LinkLoad::Ok, "loaded");
     double both = -start.timeIntervalSinceNow;
     CHECK(loaded.links.size() == 10 && sameLink(loaded.links[9], data.links[9]), "all there");
     printf("LinkStore: 10 links of 10,000 tracks (%zu KB) saved in %.0f ms, loaded in %.0f ms\n",

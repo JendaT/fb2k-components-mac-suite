@@ -8,10 +8,14 @@
 #pragma once
 
 #include "PlorgCore.h"
-#include "common/Files.h"
+#include "plorg/PlorgDisk.h"
 
 namespace plorg_link JL_HIDDEN {
 
 jl::Files &macFiles();
+
+// Stamps are "dev:ino:size:mtimeNs:birthNs". plorg_links.json holds them, so
+// the format stays.
+PlorgDisk &macDisk();
 
 } // namespace plorg_link

@@ -19,7 +19,7 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
-echo "==> Compiling unit tests (PlorgPathCodec, PlorgTreeYamlCodec, TreeNode format, PlorgTreeOps, PlorgVolumeSyncLogic, MirrorWalk, XMLCheck, TraktorCollectionFile, LinkStore, TraktorSync)..."
+echo "==> Compiling unit tests (PlorgPathCodec, PlorgTreeYamlCodec, TreeNode format, PlorgTreeOps, PlorgVolumeSyncLogic, MirrorWalk, XMLCheck, TraktorCollectionFile, LinkStore, TraktorProcess)..."
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/PathCodecTests.mm" \
@@ -113,18 +113,18 @@ TRAKTORFILE_PID=$!
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/LinkStoreTests.mm" \
-    "$PROJECT_DIR/src/Core/LinkStore.mm" \
+    "$PROJECT_DIR/src/Core/MacDisk.mm" \
+    "$PROJECT_DIR/../../shared/mac/MacFiles.cpp" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/linkstore_tests" &
 LINKSTORE_PID=$!
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/TraktorSyncTests.mm" \
-    "$PROJECT_DIR/src/Core/TraktorSync.mm" \
-    "$PROJECT_DIR/src/Core/XMLCheck.mm" \
+    "$PROJECT_DIR/Tests/TraktorProcessTests.mm" \
+    "$PROJECT_DIR/src/Core/TraktorProcess.mm" \
     -framework Foundation \
-    -o "$TEST_BUILD_DIR/traktorsync_tests" &
-TRAKTORSYNC_PID=$!
+    -o "$TEST_BUILD_DIR/traktorprocess_tests" &
+TRAKTORPROCESS_PID=$!
 
 COMPILE_FAILED=0
 wait "$PATHCODEC_PID"  || { echo "ERROR: PlorgPathCodec tests failed to compile" >&2;      COMPILE_FAILED=1; }
@@ -138,7 +138,7 @@ wait "$MIRRORWALK_PID" || { echo "ERROR: MirrorWalk tests failed to compile" >&2
 wait "$XMLCHECK_PID"    || { echo "ERROR: XMLCheck tests failed to compile" >&2;              COMPILE_FAILED=1; }
 wait "$TRAKTORFILE_PID" || { echo "ERROR: TraktorCollectionFile tests failed to compile" >&2; COMPILE_FAILED=1; }
 wait "$LINKSTORE_PID"   || { echo "ERROR: LinkStore tests failed to compile" >&2;             COMPILE_FAILED=1; }
-wait "$TRAKTORSYNC_PID" || { echo "ERROR: TraktorSync tests failed to compile" >&2;           COMPILE_FAILED=1; }
+wait "$TRAKTORPROCESS_PID" || { echo "ERROR: TraktorProcess tests failed to compile" >&2;           COMPILE_FAILED=1; }
 
 if [ "$COMPILE_FAILED" -ne 0 ]; then
     echo "ERROR: unit test compilation failed" >&2
@@ -156,7 +156,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/xmlcheck_tests"
 "$TEST_BUILD_DIR/traktorfile_tests"
 "$TEST_BUILD_DIR/linkstore_tests"
-"$TEST_BUILD_DIR/traktorsync_tests"
+"$TEST_BUILD_DIR/traktorprocess_tests"
 
 core_tests_build
 core_tests_run

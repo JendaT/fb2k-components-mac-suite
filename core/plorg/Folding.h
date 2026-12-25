@@ -10,12 +10,18 @@
 
 #include "common/Base.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 
 JL_COMPONENT_BEGIN(plorg)
 
 bool isASCII(std::string_view s);
+
+// What a text is stored and folded as, nullopt when it is not UTF-8. Stored ids
+// rely on two exceptions: a byte order mark at the start is no part of the
+// result, and a lone 0xA9 (the Latin-1 copyright sign) counts as U+FFFD.
+std::optional<std::string> decodedText(std::string_view s);
 
 // NFC; the bytes unchanged when they are not valid UTF-8.
 std::string composedPath(std::string_view path);
