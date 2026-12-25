@@ -440,17 +440,17 @@
 
 - (void)reloadColorWells {
     using namespace vectorscope_config;
-    _traceColorLightWell.color = [self colorFromARGB:(uint32_t)getConfigInt(kKeyTraceColorLight, kDefaultTraceColorLight)];
-    _bgColorLightWell.color    = [self colorFromARGB:(uint32_t)getConfigInt(kKeyBgColorLight, kDefaultBgColorLight)];
-    _gridColorLightWell.color  = [self colorFromARGB:(uint32_t)getConfigInt(kKeyGridColorLight, kDefaultGridColorLight)];
-    _traceColorDarkWell.color  = [self colorFromARGB:(uint32_t)getConfigInt(kKeyTraceColorDark, kDefaultTraceColorDark)];
-    _bgColorDarkWell.color     = [self colorFromARGB:(uint32_t)getConfigInt(kKeyBgColorDark, kDefaultBgColorDark)];
-    _gridColorDarkWell.color   = [self colorFromARGB:(uint32_t)getConfigInt(kKeyGridColorDark, kDefaultGridColorDark)];
+    _traceColorLightWell.color = [self colorFromARGB:(uint32_t)getConfigInt(kKeysLight.trace, kDefaultLight.trace)];
+    _bgColorLightWell.color    = [self colorFromARGB:(uint32_t)getConfigInt(kKeysLight.background, kDefaultLight.background)];
+    _gridColorLightWell.color  = [self colorFromARGB:(uint32_t)getConfigInt(kKeysLight.grid, kDefaultLight.grid)];
+    _traceColorDarkWell.color  = [self colorFromARGB:(uint32_t)getConfigInt(kKeysDark.trace, kDefaultDark.trace)];
+    _bgColorDarkWell.color     = [self colorFromARGB:(uint32_t)getConfigInt(kKeysDark.background, kDefaultDark.background)];
+    _gridColorDarkWell.color   = [self colorFromARGB:(uint32_t)getConfigInt(kKeysDark.grid, kDefaultDark.grid)];
     for (int b = 0; b < kBandCount; ++b) {
-        _bandColorLightWells[b].color = [self colorFromARGB:(uint32_t)getConfigInt(kKeyBandColorLight[b], kDefaultBandColorLight[b])];
-        _bandColorDarkWells[b].color  = [self colorFromARGB:(uint32_t)getConfigInt(kKeyBandColorDark[b], kDefaultBandColorDark[b])];
+        _bandColorLightWells[b].color = [self colorFromARGB:(uint32_t)getConfigInt(kKeysLight.bands[b], kDefaultLight.bands[b])];
+        _bandColorDarkWells[b].color  = [self colorFromARGB:(uint32_t)getConfigInt(kKeysDark.bands[b], kDefaultDark.bands[b])];
     }
-    [_themePopup selectItemWithTag:themeMatchingConfig()];
+    [_themePopup selectItemWithTag:matchingTheme(ScopeHost::shared().settings())];
 }
 
 // Grey out controls that have no effect in the current setup.
@@ -496,7 +496,7 @@
 }
 
 - (void)notifyChanged {
-    [[NSNotificationCenter defaultCenter] postNotificationName:vectorscope_config::kSettingsChangedNotification object:nil];
+    vectorscope_config::ScopeHost::shared().settingsChanged().notify({ (__bridge const void*)self, {} });
 }
 
 #pragma mark - Actions
@@ -609,7 +609,7 @@
 
 - (void)themeChanged:(id)sender {
     using namespace vectorscope_config;
-    applyThemeToConfig((int)_themePopup.selectedTag);   // no-op for Custom
+    applyTheme(ScopeHost::shared().settings(), (int)_themePopup.selectedTag);   // no-op for Custom
     [self reloadColorWells];
     [self notifyChanged];
 }
@@ -628,23 +628,23 @@
 
 - (void)colorChanged:(id)sender {
     using namespace vectorscope_config;
-    if (sender == _traceColorLightWell)      setConfigInt(kKeyTraceColorLight, [self argbFromColor:_traceColorLightWell.color]);
-    else if (sender == _bgColorLightWell)    setConfigInt(kKeyBgColorLight, [self argbFromColor:_bgColorLightWell.color]);
-    else if (sender == _gridColorLightWell)  setConfigInt(kKeyGridColorLight, [self argbFromColor:_gridColorLightWell.color]);
-    else if (sender == _traceColorDarkWell)  setConfigInt(kKeyTraceColorDark, [self argbFromColor:_traceColorDarkWell.color]);
-    else if (sender == _bgColorDarkWell)     setConfigInt(kKeyBgColorDark, [self argbFromColor:_bgColorDarkWell.color]);
-    else if (sender == _gridColorDarkWell)   setConfigInt(kKeyGridColorDark, [self argbFromColor:_gridColorDarkWell.color]);
-    [_themePopup selectItemWithTag:themeMatchingConfig()];
+    if (sender == _traceColorLightWell)      setConfigInt(kKeysLight.trace, [self argbFromColor:_traceColorLightWell.color]);
+    else if (sender == _bgColorLightWell)    setConfigInt(kKeysLight.background, [self argbFromColor:_bgColorLightWell.color]);
+    else if (sender == _gridColorLightWell)  setConfigInt(kKeysLight.grid, [self argbFromColor:_gridColorLightWell.color]);
+    else if (sender == _traceColorDarkWell)  setConfigInt(kKeysDark.trace, [self argbFromColor:_traceColorDarkWell.color]);
+    else if (sender == _bgColorDarkWell)     setConfigInt(kKeysDark.background, [self argbFromColor:_bgColorDarkWell.color]);
+    else if (sender == _gridColorDarkWell)   setConfigInt(kKeysDark.grid, [self argbFromColor:_gridColorDarkWell.color]);
+    [_themePopup selectItemWithTag:matchingTheme(ScopeHost::shared().settings())];
     [self notifyChanged];
 }
 
 - (void)bandColorChanged:(id)sender {
     using namespace vectorscope_config;
     for (int b = 0; b < kBandCount; ++b) {
-        if (sender == _bandColorLightWells[b])     setConfigInt(kKeyBandColorLight[b], [self argbFromColor:_bandColorLightWells[b].color]);
-        else if (sender == _bandColorDarkWells[b]) setConfigInt(kKeyBandColorDark[b], [self argbFromColor:_bandColorDarkWells[b].color]);
+        if (sender == _bandColorLightWells[b])     setConfigInt(kKeysLight.bands[b], [self argbFromColor:_bandColorLightWells[b].color]);
+        else if (sender == _bandColorDarkWells[b]) setConfigInt(kKeysDark.bands[b], [self argbFromColor:_bandColorDarkWells[b].color]);
     }
-    [_themePopup selectItemWithTag:themeMatchingConfig()];
+    [_themePopup selectItemWithTag:matchingTheme(ScopeHost::shared().settings())];
     [self notifyChanged];
 }
 

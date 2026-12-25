@@ -12,11 +12,12 @@
 //  They depend on the user's system settings, so none are kept.
 //
 // TEST_DEPS: src/UI/VectorscopePreferences.mm
+// TEST_DEPS: ../../core/vectorscope/fb2k/ScopeHost.cpp ../../core/fb2k/SdkServices.cpp
 //
 
 #import <Cocoa/Cocoa.h>
 #include "Reference.h"
-#include "../src/Core/VectorscopeConfig.h"
+#include "vectorscope/fb2k/ScopeHost.h"
 #import "../src/UI/VectorscopePreferences.h"
 #import "../../../shared/ThemeColor.h"
 #include <vector>
@@ -333,13 +334,11 @@ int main() {
         g_sameSystem = readText("recorded-on.txt") == systemName();
         [NSApplication sharedApplication];
         NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
-        id observer = [NSNotificationCenter.defaultCenter addObserverForName:vectorscope_config::kSettingsChangedNotification object:nil queue:nil
-                                                                  usingBlock:^(NSNotification *) { ++g_announced; }];
+        const auto token = jl::vectorscope::ScopeHost::shared().settingsChanged().add([](const jl::SettingsChange&) { ++g_announced; });
         testPage();
         testStoredValues();
         testActions();
         if (const char* folder = getenv("JL_PICTURES")) savePictures([NSString stringWithUTF8String:folder]);
-        [NSNotificationCenter.defaultCenter removeObserver:observer];
     }
     TEST_MAIN_END();
 }

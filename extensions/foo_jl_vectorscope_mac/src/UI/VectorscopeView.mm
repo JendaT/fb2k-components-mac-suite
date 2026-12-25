@@ -4,7 +4,6 @@
 //
 
 #import "VectorscopeView.h"
-#include "../Core/VectorscopeConfig.h"
 #include "vectorscope/PhosphorBuffer.h"
 #include "vectorscope/ScopeLayout.h"
 #include "vectorscope/StereoAnalysis.h"
@@ -47,25 +46,7 @@ namespace {
     CGColorSpaceRef _colorSpace;       // theme colours': Display P3
     CGColorSpaceRef _imageColorSpace;  // the window's, or _colorSpace without a window
 
-    // Cached settings (refreshed via reloadSettings)
-    bool     _lissajous;     // square L/R picture instead of the M/S diamond
-    bool     _connect;
-    bool     _bandTrace;     // trace coloured by band
-    double   _dotSize;       // points; 0 = auto
-    double   _persistence;   // seconds
-    float    _brightness;    // energy multiplier
-    bool     _showCorrelation;
-    bool     _bandMode;
-    int      _meterPosition; // scope_layout::MeterPosition
-    int      _barThickness;  // points
-    bool     _showGrid;
-    bool     _showLabels;
-    int      _gridOpacity;
-    bool     _glass;
-    int      _colorMode;     // vectorscope_config::ColorMode
-    uint32_t _traceColorLight, _bgColorLight, _gridColorLight;
-    uint32_t _traceColorDark,  _bgColorDark,  _gridColorDark;
-    uint32_t _bandColorLight[kPhosphorBands], _bandColorDark[kPhosphorBands];
+    ScopeSettings _settings;
 
     // Layout (recomputed on resize / settings change)
     scope_layout::Result _layout;
@@ -79,7 +60,6 @@ namespace {
     float    _shown[kMaxRows];
     bool     _shownSilent[kMaxRows];
     // How far each shown reading has swung recently; off when the hold is 0.
-    double   _rangeHold;     // seconds
     stereo::HeldRange _range[kMaxRows];
 }
 
@@ -105,7 +85,7 @@ namespace {
                                  @"position": [NSNull null], @"hidden": [NSNull null] };
         [self.layer addSublayer:_traceLayer];
 
-        [self reloadSettings];
+        [self applySettings:ScopeSettings()];
     }
     return self;
 }
@@ -117,46 +97,15 @@ namespace {
 
 - (BOOL)isFlipped { return NO; }  // origin bottom-left: y grows upward like the scope
 
-- (void)reloadSettings {
-    using namespace vectorscope_config;
-    _lissajous    = getConfigInt(kKeyScopeStyle, kDefaultScopeStyle) == ScopeStyleLissajous;
-    _connect      = getConfigInt(kKeyDrawMode, kDefaultDrawMode) != DrawModeDots;
-    const bool bandTrace = getConfigInt(kKeyTraceColorMode, kDefaultTraceColorMode) == TraceColorBands;
-    if (bandTrace != _bandTrace) {
+- (void)applySettings:(const ScopeSettings &)settings {
+    if (settings.bandTrace != _settings.bandTrace) {
         // The layers mean something else now; drop them (and their memory).
         for (PhosphorBuffer &layer : _phosphor) layer = PhosphorBuffer();
-        _bandTrace = bandTrace;
         _traceEmpty = true;
         _traceLayer.contents = nil;
     }
-    _persistence  = getConfigIntClamped(kKeyPersistenceMs, kDefaultPersistenceMs,
-                                        kMinPersistenceMs, kMaxPersistenceMs) / 1000.0;
-    // 0-100 slider -> 0.1x .. 4x, exponential so each step looks even.
-    _brightness   = 0.1f * std::pow(40.0f, getConfigIntClamped(kKeyBrightness, kDefaultBrightness, 0, 100) / 100.0f);
-    _showCorrelation = getConfigBool(kKeyShowCorrelation, kDefaultShowCorrelation);
-    _bandMode     = getConfigInt(kKeyCorrelationMode, kDefaultCorrelationMode) == CorrelationBands;
-    _meterPosition = (int)getConfigInt(kKeyMeterPosition, kDefaultMeterPosition);
-    _rangeHold    = getConfigIntClamped(kKeyRangeHoldMs, kDefaultRangeHoldMs, 0, kMaxRangeHoldMs) / 1000.0;
-    for (int i = 0; i < kMaxRows; ++i) _range[i].configure(_rangeHold, kRangeRelease);
-    _barThickness = getConfigIntClamped(kKeyBarThickness, kDefaultBarThickness, kMinBarThickness, kMaxBarThickness);
-    _showGrid     = getConfigBool(kKeyShowGrid, kDefaultShowGrid);
-    _showLabels   = getConfigBool(kKeyShowLabels, kDefaultShowLabels);
-    _gridOpacity  = getConfigIntClamped(kKeyGridOpacity, kDefaultGridOpacity, 0, 100);
-    _glass        = getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
-    _colorMode    = getConfigIntClamped(kKeyColorMode, kDefaultColorMode, ColorModeSystem, ColorModeDark);
-    _traceColorLight = (uint32_t)getConfigInt(kKeyTraceColorLight, kDefaultTraceColorLight);
-    _bgColorLight    = (uint32_t)getConfigInt(kKeyBgColorLight, kDefaultBgColorLight);
-    _gridColorLight  = (uint32_t)getConfigInt(kKeyGridColorLight, kDefaultGridColorLight);
-    _traceColorDark  = (uint32_t)getConfigInt(kKeyTraceColorDark, kDefaultTraceColorDark);
-    _bgColorDark     = (uint32_t)getConfigInt(kKeyBgColorDark, kDefaultBgColorDark);
-    _gridColorDark   = (uint32_t)getConfigInt(kKeyGridColorDark, kDefaultGridColorDark);
-    // Anything under the smallest size the slider offers is auto.
-    const int dotSize = getConfigIntClamped(kKeyDotSize, kDefaultDotSize, 0, kMaxDotSize);
-    _dotSize      = dotSize < kMinDotSize ? 0.0 : dotSize / 10.0;
-    for (int b = 0; b < kPhosphorBands; ++b) {
-        _bandColorLight[b] = (uint32_t)getConfigInt(kKeyBandColorLight[b], kDefaultBandColorLight[b]);
-        _bandColorDark[b]  = (uint32_t)getConfigInt(kKeyBandColorDark[b], kDefaultBandColorDark[b]);
-    }
+    _settings = settings;
+    for (int i = 0; i < kMaxRows; ++i) _range[i].configure(_settings.rangeHold, kRangeRelease);
     _lutDirty = true;
     [self updateLayout];
     [self setNeedsDisplay:YES];
@@ -164,9 +113,9 @@ namespace {
 
 #pragma mark - Layout
 
-- (NSInteger)rowCount { return _bandMode ? 3 : 1; }
+- (NSInteger)rowCount { return _settings.bandMeters ? 3 : 1; }
 
-- (int)layerCount { return _bandTrace ? kPhosphorBands : 1; }
+- (int)layerCount { return _settings.bandTrace ? kPhosphorBands : 1; }
 
 - (void)updateLayout {
     const NSRect b = self.bounds;
@@ -174,11 +123,11 @@ namespace {
     scope_layout::Input in;
     in.width = b.size.width;
     in.height = b.size.height;
-    in.position = _meterPosition;
-    in.showMeter = _showCorrelation;
+    in.position = _settings.meterPosition;
+    in.showMeter = _settings.showCorrelation;
     in.bars = (int)[self rowCount];
-    in.barThickness = _barThickness;
-    in.labels = _showLabels;
+    in.barThickness = _settings.barThickness;
+    in.labels = _settings.showLabels;
     _layout = scope_layout::layout(in);
 
     _plotRect = NSMakeRect(_layout.plot.x, _layout.plot.y, _layout.plot.w, _layout.plot.h);
@@ -202,7 +151,7 @@ namespace {
         }
         // Dot size is set in points; the buffer works in its own pixels.
         const double pixelsPerPoint = _phosphor[0].side() / _plotRect.size.width;
-        const float dot = (float)(scope_layout::dotSize(_dotSize, _plotRect.size.width) * pixelsPerPoint);
+        const float dot = (float)(scope_layout::dotSize(_settings.dotSize, _plotRect.size.width) * pixelsPerPoint);
         for (int i = 0; i < [self layerCount]; ++i) _phosphor[i].setDotSize(dot);
     }
 }
@@ -297,39 +246,29 @@ static NSColor *colorFromARGB(uint32_t argb) {
 // foobar2000's appearance. The controller pins the panel's appearance to
 // match, so system colours drawn here agree with the pair.
 - (BOOL)usesDarkColours {
-    switch (_colorMode) {
-        case vectorscope_config::ColorModeLight: return NO;
-        case vectorscope_config::ColorModeDark:  return YES;
-        default:                                 return fb2k_ui::isDarkMode();
+    switch (_settings.colours) {
+        case ColorModeLight: return NO;
+        case ColorModeDark:  return YES;
+        default:             return fb2k_ui::isDarkMode();
     }
 }
 
-- (uint32_t)traceARGB {
-    return [self usesDarkColours] ? _traceColorDark : _traceColorLight;
-}
+- (const ColourSet &)colours { return [self usesDarkColours] ? _settings.dark : _settings.light; }
 
-- (const uint32_t *)bandARGB {
-    return [self usesDarkColours] ? _bandColorDark : _bandColorLight;
-}
+- (NSColor *)traceColor { return colorFromARGB([self colours].trace); }
 
-- (NSColor *)traceColor { return colorFromARGB([self traceARGB]); }
+- (NSColor *)bgColor { return colorFromARGB([self colours].background); }
 
-- (NSColor *)bgColor {
-    return colorFromARGB([self usesDarkColours] ? _bgColorDark : _bgColorLight);
-}
-
-- (NSColor *)gridColor {
-    return colorFromARGB([self usesDarkColours] ? _gridColorDark : _gridColorLight);
-}
+- (NSColor *)gridColor { return colorFromARGB([self colours].grid); }
 
 - (NSColor *)gridLineColor {
-    return [[self gridColor] colorWithAlphaComponent:_gridOpacity / 100.0];
+    return [[self gridColor] colorWithAlphaComponent:_settings.gridOpacity / 100.0];
 }
 
 - (NSColor *)gridLabelColor {
     // Labels track opacity directly so 0% hides the grid entirely. A gentle
     // boost keeps them a touch more legible than the lines at low settings.
-    CGFloat a = _gridOpacity / 100.0;
+    CGFloat a = _settings.gridOpacity / 100.0;
     if (a > 0.0) a = MIN(1.0, a * 1.4);
     return [[self gridColor] colorWithAlphaComponent:a];
 }
@@ -353,23 +292,23 @@ static NSColor *colorFromARGB(uint32_t argb) {
     if (NSIsEmptyRect(_plotRect) || _phosphor[0].side() < kTraceMinSide) return NO;
     const int layers = [self layerCount];
     const float *points[kPhosphorBands] = { xy, NULL, NULL };
-    if (_bandTrace) {
+    if (_settings.bandTrace) {
         for (int i = 0; i < layers; ++i) points[i] = bands ? bands[i] : NULL;
     }
     for (int i = 0; i < layers; ++i) if (!points[i]) count = 0;
     if (sampleRate <= 0) count = 0;
     if (count <= 0 && _traceEmpty) return NO;
 
-    const float keep = (float)std::exp(-std::max(dt, 0.0) / _persistence);
+    const float keep = (float)std::exp(-std::max(dt, 0.0) / _settings.persistence);
     // Energy per sample, normalised so brightness does not depend on the
     // sample rate or the afterglow time, and only mildly on panel size.
     const double side = _phosphor[0].side();
     const float energy = count > 0
-        ? (float)(_brightness * 2.0 * side * std::sqrt(side) / (sampleRate * _persistence)) : 0.0f;
+        ? (float)(_settings.brightness * 2.0 * side * std::sqrt(side) / (sampleRate * _settings.persistence)) : 0.0f;
     float remaining = 0.0f;
     for (int i = 0; i < layers; ++i) {
         remaining = std::max(remaining, _phosphor[i].decay(keep));
-        if (count > 0) _phosphor[i].addTrace(points[i], (size_t)count, energy, _connect);
+        if (count > 0) _phosphor[i].addTrace(points[i], (size_t)count, energy, _settings.connect);
         else _phosphor[i].breakTrace();
     }
     _traceEmpty = (count <= 0 && remaining <= 0.0f);
@@ -386,16 +325,16 @@ static NSColor *colorFromARGB(uint32_t argb) {
     // The white-hot core only reads as "brighter" on a dark background.
     const bool hotCore = [self usesDarkColours];
     if (_lutDirty) {
-        buildPhosphorLUT([self traceARGB], hotCore, _lut);
+        buildPhosphorLUT([self colours].trace, hotCore, _lut);
         [self matchPixels:_lut count:256];
-        [self matchBandColours:[self bandARGB]];
+        [self matchBandColours:[self colours].bands.data()];
         _lutDirty = false;
     }
 
     const size_t side = (size_t)_phosphor[0].side();
     NSMutableData *pixels = [NSMutableData dataWithLength:side * side * 4];
     if (!pixels) return;
-    if (_bandTrace) {
+    if (_settings.bandTrace) {
         renderPhosphorBands(_phosphor, _bandMatched, hotCore, (uint8_t *)pixels.mutableBytes);
     } else {
         _phosphor[0].render((uint8_t *)pixels.mutableBytes, _lut);
@@ -430,8 +369,8 @@ static NSColor *colorFromARGB(uint32_t argb) {
                  bands:(const float *)bands
            bandsSilent:(const BOOL *)bandsSilent {
     for (int i = 0; i < kMaxRows; ++i) {
-        const bool silent = _bandMode ? bandsSilent[i] : (i == 0 ? wideSilent : true);
-        const float v = _bandMode ? bands[i] : (i == 0 ? wide : 0.0f);
+        const bool silent = _settings.bandMeters ? bandsSilent[i] : (i == 0 ? wideSilent : true);
+        const float v = _settings.bandMeters ? bands[i] : (i == 0 ? wide : 0.0f);
         _targetSilent[i] = silent;
         _target[i] = silent ? 0.0f : std::max(-1.0f, std::min(1.0f, v));
     }
@@ -464,13 +403,13 @@ static NSColor *colorFromARGB(uint32_t argb) {
     [super drawRect:dirtyRect];
 
     CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
-    if (!_glass) {
+    if (!_settings.glass) {
         CGContextSetFillColorWithColor(ctx, [self bgColor].CGColor);
         CGContextFillRect(ctx, self.bounds);
     }
 
     if (!NSIsEmptyRect(_plotRect) && NSIntersectsRect(dirtyRect, NSInsetRect(_plotRect, -scope_layout::kLabelInset, -scope_layout::kLabelInset))) {
-        if (_showGrid) [self drawGridInContext:ctx];
+        if (_settings.showGrid) [self drawGridInContext:ctx];
         if (_labelsVisible) [self drawAxisLabels];
     }
     if (!NSIsEmptyRect(_corrRect) && NSIntersectsRect(dirtyRect, _corrRect)) {
@@ -485,7 +424,7 @@ static NSColor *colorFromARGB(uint32_t argb) {
 - (void)drawGridInContext:(CGContextRef)ctx {
     const CGFloat cx = NSMidX(_plotRect), cy = NSMidY(_plotRect);
     const CGFloat r = _plotRect.size.width / 2.0;
-    const bool square = _lissajous;
+    const bool square = _settings.lissajous;
 
     // The full-scale outline shrunk to `scale`.
     auto addOutline = [&](CGFloat scale) {
@@ -541,7 +480,7 @@ static NSColor *colorFromARGB(uint32_t argb) {
         [s drawAtPoint:NSMakePoint(x - sz.width / 2, y - sz.height / 2) withAttributes:attrs];
     };
     const CGFloat off = scope_layout::kLabelInset / 2.0;
-    if (_lissajous) {
+    if (_settings.lissajous) {
         // Just outside the square, at the positive end of each axis: L on
         // the right, R on top, M and S off the upper corners.
         drawCentered(@"L", cx + r + off, cy);
@@ -569,7 +508,7 @@ static NSColor *colorFromARGB(uint32_t argb) {
     NSColor *track = [[self gridColor] colorWithAlphaComponent:0.30];
     // Band bars take the band colours of a band-coloured trace, so the meter
     // doubles as its legend.
-    const bool bandColors = _bandTrace && _bandMode;
+    const bool bandColors = _settings.bandTrace && _settings.bandMeters;
     NSColor *positive = [self traceColor];
     NSColor *negative = [NSColor systemRedColor];
     NSColor *tick = [[self gridColor] colorWithAlphaComponent:0.9];
@@ -601,8 +540,8 @@ static NSColor *colorFromARGB(uint32_t argb) {
         const float v = _shown[i];
         if (!_shownSilent[i]) {
             const CGFloat p = mid + v * half;
-            if (bandColors) positive = colorFromARGB([self bandARGB][i]);
-            if (_rangeHold > 0.0) {
+            if (bandColors) positive = colorFromARGB([self colours].bands[i]);
+            if (_settings.rangeHold > 0.0) {
                 // Recent range, dim behind the bar: where the reading has just been.
                 const CGFloat from = mid + _range[i].low() * half;
                 const CGFloat to = mid + _range[i].high() * half;
@@ -623,12 +562,12 @@ static NSColor *colorFromARGB(uint32_t argb) {
         CGContextSetFillColorWithColor(ctx, tick.CGColor);
         CGContextFillRect(ctx, slice(mid - 0.5, 1.0, 1.0));
 
-        if (_showLabels) {
+        if (_settings.showLabels) {
             NSString *readout = _shownSilent[i] ? @"--" : [NSString stringWithFormat:@"%+.2f", v];
             if (vertical) {
                 const scope_layout::Rect &line = _layout.legend[i];
                 const CGFloat textY = line.y + line.h / 2.0;
-                if (_bandMode) {
+                if (_settings.bandMeters) {
                     const NSSize ns = [kBandNames[i] sizeWithAttributes:attrs];
                     [kBandNames[i] drawAtPoint:NSMakePoint(line.x, textY - ns.height / 2) withAttributes:attrs];
                     const NSSize sz = [readout sizeWithAttributes:attrs];
@@ -638,7 +577,7 @@ static NSColor *colorFromARGB(uint32_t argb) {
                 }
             } else {
                 const CGFloat textY = t.y + t.h / 2.0;
-                if (_bandMode) {
+                if (_settings.bandMeters) {
                     const NSSize sz = [kBandNames[i] sizeWithAttributes:attrs];
                     [kBandNames[i] drawAtPoint:NSMakePoint(t.x - kRowLabelWidth, textY - sz.height / 2) withAttributes:attrs];
                 }
@@ -648,7 +587,7 @@ static NSColor *colorFromARGB(uint32_t argb) {
         }
     }
 
-    if (_showLabels) {
+    if (_settings.showLabels) {
         NSString *lo = @"-1", *zero = @"0", *hi = @"+1";
         const NSSize ls = [lo sizeWithAttributes:attrs];
         const NSSize zs = [zero sizeWithAttributes:attrs];

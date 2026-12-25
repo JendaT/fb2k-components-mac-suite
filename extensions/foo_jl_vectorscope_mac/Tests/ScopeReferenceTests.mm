@@ -18,19 +18,22 @@
 //  Then look at the pictures.
 //
 // TEST_DEPS: src/UI/VectorscopeView.mm src/UI/VectorscopeController.mm src/Integration/ScopeSource.cpp
+// TEST_DEPS: ../../core/vectorscope/fb2k/ScopeHost.cpp ../../core/fb2k/SdkServices.cpp
 //
 
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #include "Reference.h"
-#include "../src/Core/VectorscopeConfig.h"
 #import "../src/UI/VectorscopeController.h"
 #include "vectorscope/PhosphorBuffer.h"
+#include "vectorscope/ScopeThemes.h"
 #include "vectorscope/StereoAnalysis.h"
+#include "vectorscope/fb2k/ScopeHost.h"
 #include <memory>
 
 using namespace jl::vectorscope;
+using jl::SettingsStore;
 
 @interface VectorscopeController (Test)
 - (void)tick;
@@ -238,7 +241,7 @@ public:
     // As the preferences page does it.
     void change(const char* key, int64_t value) {
         fake::store[std::string("foo_jl_vectorscope.") + key] = value;
-        [NSNotificationCenter.defaultCenter postNotificationName:vectorscope_config::kSettingsChangedNotification object:nil];
+        ScopeHost::shared().settingsChanged().notify({});
     }
 
     int side() { return ivar<PhosphorBuffer>(controller.scopeView, "_phosphor").side(); }
@@ -284,17 +287,32 @@ std::vector<std::pair<std::string, std::string>> effective(VectorscopeController
         snprintf(text, sizeof text, "%08X", v);
         out.emplace_back(name, text);
     };
-    VectorscopeView *v = c.scopeView;
-    for (const char* name : { "_lissajous", "_connect", "_bandTrace", "_showCorrelation", "_bandMode", "_showGrid", "_showLabels", "_glass" })
-        number(name + 1, ivar<bool>(v, name));
-    for (const char* name : { "_meterPosition", "_barThickness", "_gridOpacity", "_colorMode" }) number(name + 1, ivar<int>(v, name));
-    for (const char* name : { "_dotSize", "_persistence", "_rangeHold" }) number(name + 1, ivar<double>(v, name));
-    number("brightness", ivar<float>(v, "_brightness"));
-    for (const char* name : { "_traceColorLight", "_bgColorLight", "_gridColorLight", "_traceColorDark", "_bgColorDark", "_gridColorDark" })
-        colour(name + 1, ivar<uint32_t>(v, name));
-    for (int b = 0; b < 3; ++b) {
-        colour("bandLight" + std::to_string(b), (&ivar<uint32_t>(v, "_bandColorLight"))[b]);
-        colour("bandDark" + std::to_string(b), (&ivar<uint32_t>(v, "_bandColorDark"))[b]);
+    const ScopeSettings& s = ivar<ScopeSettings>(c.scopeView, "_settings");
+    number("lissajous", s.lissajous);
+    number("connect", s.connect);
+    number("bandTrace", s.bandTrace);
+    number("showCorrelation", s.showCorrelation);
+    number("bandMode", s.bandMeters);
+    number("showGrid", s.showGrid);
+    number("showLabels", s.showLabels);
+    number("glass", s.glass);
+    number("meterPosition", s.meterPosition);
+    number("barThickness", s.barThickness);
+    number("gridOpacity", s.gridOpacity);
+    number("colorMode", s.colours);
+    number("dotSize", s.dotSize);
+    number("persistence", s.persistence);
+    number("rangeHold", s.rangeHold);
+    number("brightness", s.brightness);
+    colour("traceColorLight", s.light.trace);
+    colour("bgColorLight", s.light.background);
+    colour("gridColorLight", s.light.grid);
+    colour("traceColorDark", s.dark.trace);
+    colour("bgColorDark", s.dark.background);
+    colour("gridColorDark", s.dark.grid);
+    for (size_t b = 0; b < 3; ++b) {
+        colour("bandLight" + std::to_string(b), s.light.bands[b]);
+        colour("bandDark" + std::to_string(b), s.dark.bands[b]);
     }
     const Settings& a = ivar<std::unique_ptr<stereo::StereoAnalyzer>>(c, "_analyzer").get()->*member(SettingsTag{});
     number("analyzer.integration", a.integrationSeconds);
@@ -333,15 +351,15 @@ void testSettings() {
 
 void testThemes() {
     g_context = "themes";
-    using namespace vectorscope_config;
+    SettingsStore& settings = ScopeHost::shared().settings();
     std::string text = "count " + std::to_string(kThemeCount) + "\nmenu";
     for (int i : kThemeMenuOrder) text += " " + std::to_string(i);
     text += "\n";
     for (int i = -1; i <= kThemeCount; ++i) {
         store({});
-        applyThemeToConfig(i);
+        applyTheme(settings, i);
         text += "theme " + std::to_string(i) + " " + (i >= 0 && i < kThemeCount ? kThemes[i].name : "(none)") +
-                " : matches " + std::to_string(themeMatchingConfig()) + "\n";
+                " : matches " + std::to_string(matchingTheme(settings)) + "\n";
         for (const auto& s : fake::store) {
             char value[32];
             snprintf(value, sizeof value, " %08llX\n", (unsigned long long)s.second);
@@ -350,7 +368,7 @@ void testThemes() {
         // One colour off is a colour of the user's own.
         if (!fake::store.empty()) {
             fake::store["foo_jl_vectorscope.band_high_color_dark"] ^= 1;
-            CHECK_EQ(themeMatchingConfig(), 0, "a changed colour reads as Custom");
+            CHECK_EQ(matchingTheme(settings), 0, "a changed colour reads as Custom");
         }
     }
     compareText(text, "themes.txt");

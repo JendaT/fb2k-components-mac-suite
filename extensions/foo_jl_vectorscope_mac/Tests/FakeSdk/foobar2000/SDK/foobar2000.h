@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -35,47 +36,110 @@ inline bool rightInverted = false;
 inline int openStreams = 0;
 }
 
+class exception_aborted : public std::exception {};
+
 namespace pfc {
-class string8 {
+class string_base {
 public:
-    string8& operator<<(const char* s) { _s += s; return *this; }
+    virtual ~string_base() {}
+    string_base& operator<<(const char* s) { _s += s; return *this; }
     const char* c_str() const { return _s.c_str(); }
+    const char* get_ptr() const { return _s.c_str(); }
+    size_t length() const { return _s.size(); }
 private:
     std::string _s;
 };
-}
-
-namespace fb2k {
-class configStore {
-public:
-    static configStore* get() { static configStore one; return &one; }
-    int64_t getConfigInt(const char* key, int64_t def) {
-        const auto it = fake::store.find(key);
-        return it == fake::store.end() ? def : it->second;
-    }
-    void setConfigInt(const char* key, int64_t value) { fake::store[key] = value; }
-};
+class string8 : public string_base {};
 }
 
 template <class T> class service_ptr_t {
 public:
+    service_ptr_t(T* p = nullptr) : _p(p) {}
     bool is_valid() const { return (bool)_p; }
     bool is_empty() const { return !_p; }
     void release() { _p.reset(); }
     void reset(T* p) { _p.reset(p); }
     T* operator->() const { return _p.get(); }
+    T& operator*() const { return *_p; }
 private:
     std::shared_ptr<T> _p;
 };
 
-class audio_chunk_impl {
+// Of the store only whole numbers work, since the component keeps no others. The rest is what SdkServices.cpp names.
+namespace fb2k {
+class string {
+public:
+    typedef service_ptr_t<string> ptr;
+    const char* c_str() const { return ""; }
+};
+typedef string::ptr stringRef;
+class memBlock {
+public:
+    typedef service_ptr_t<memBlock> ptr;
+    static ptr empty() { return {}; }
+    static ptr blockWithData(const void*, size_t) { return {}; }
+    const uint8_t* data() const { return nullptr; }
+    const uint8_t* begin() const { return nullptr; }
+    const uint8_t* end() const { return nullptr; }
+    size_t size() const { return 0; }
+};
+typedef memBlock::ptr memBlockRef;
+class object {
+public:
+    bool service_query_t(string::ptr&) const { return false; }
+};
+typedef service_ptr_t<object> objRef;
+class array {
+public:
+    size_t count() const { return 0; }
+    objRef itemAt(size_t) const { return {}; }
+};
+typedef service_ptr_t<array> arrayRef;
+
+class configStore {
+public:
+    static service_ptr_t<configStore> get() { static const service_ptr_t<configStore> one(new configStore); return one; }
+    int64_t getConfigInt(const char* key, int64_t def) {
+        const auto it = fake::store.find(key);
+        return it == fake::store.end() ? def : it->second;
+    }
+    void setConfigInt(const char* key, int64_t value) { fake::store[key] = value; }
+    void deleteConfigInt(const char* key) { fake::store.erase(key); }
+    double getConfigFloat(const char*, double def) { return def; }
+    void setConfigFloat(const char*, double) {}
+    void deleteConfigFloat(const char*) {}
+    stringRef getConfigString(const char*, stringRef def) { return def; }
+    void setConfigString(const char*, const char*) {}
+    void deleteConfigString(const char*) {}
+    memBlockRef getConfigBlob(const char*, memBlockRef def) { return def; }
+    void setConfigBlob(const char*, const void*, size_t) {}
+    void deleteConfigBlob(const char*) {}
+    arrayRef listDomainValues(const char*, bool) { return {}; }
+    objRef acquireTransactionScope() { return {}; }
+    void commitBlocking() {}
+};
+}
+
+class titleformat_object {
+public:
+    typedef service_ptr_t<titleformat_object> ptr;
+};
+class metadb_handle {
+public:
+    bool format_title(void*, pfc::string_base&, const titleformat_object::ptr&, void*) { return false; }
+};
+typedef service_ptr_t<metadb_handle> metadb_handle_ptr;
+
+class audio_chunk {
 public:
     std::vector<audio_sample> data;   // stereo
     unsigned get_channel_count() const { return 2; }
     t_size get_sample_count() const { return data.size() / 2; }
     const audio_sample* get_data() const { return data.data(); }
     unsigned get_sample_rate() const { return kSignalRate; }
+    bool is_empty() const { return data.empty(); }
 };
+class audio_chunk_impl : public audio_chunk {};
 
 class visualisation_stream_v2 {
 public:
@@ -88,7 +152,7 @@ public:
         time = fake::playTime;
         return fake::playing;
     }
-    bool get_chunk_absolute(audio_chunk_impl& chunk, double from, double length) {
+    bool get_chunk_absolute(audio_chunk& chunk, double from, double length) {
         const int64_t first = std::llround(from * kSignalRate);
         const int64_t count = std::llround(length * kSignalRate);
         chunk.data.resize((size_t)count * 2);
@@ -156,4 +220,5 @@ public:
 };
 namespace console {
 inline void error(const char*) {}
+inline void print(const char*) {}
 }

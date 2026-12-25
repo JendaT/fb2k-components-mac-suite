@@ -105,7 +105,7 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
         core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
-            -I "$PROJECT_DIR/Tests/FakeSdk" -include "$PROJECT_DIR/src/Prefix.pch" \
+            -I "$PROJECT_DIR/Tests/FakeSdk" -I "$PROJECT_DIR/Tests/FakeSdk/foobar2000" -include "$PROJECT_DIR/src/Prefix.pch" \
             "-DJL_FIXTURES=\"$PROJECT_DIR/Tests/fixtures\"" \
             "${sources[@]}" \
             -framework Cocoa -framework QuartzCore \

@@ -2,12 +2,15 @@
 //  ScopeSettings.h
 //  core/vectorscope
 //
-//  Configuration enums, defaults and keys.
+//  What the user can set: the stored keys, their ranges and defaults, and the
+//  settings that the panel works with.
 //
 
 #pragma once
 
-#include "common/Base.h"
+#include "common/Settings.h"
+#include "vectorscope/StereoAnalysis.h"
+#include <array>
 
 JL_COMPONENT_BEGIN(vectorscope)
 
@@ -80,50 +83,81 @@ constexpr int      kDefaultGridOpacity    = 32;      // Grid line opacity 0-100
 constexpr bool     kDefaultGlassBackground = false;
 constexpr int      kDefaultColorMode      = ColorModeSystem;
 
-// Default colors (ARGB): the P4 white theme
-constexpr std::uint32_t kDefaultTraceColorLight = 0xFF3C434B;  // Slate
-constexpr std::uint32_t kDefaultBgColorLight    = 0xFFF4F5F6;  // Off-white
-constexpr std::uint32_t kDefaultGridColorLight  = 0xFF6E767E;  // Gray
-constexpr std::uint32_t kDefaultTraceColorDark  = 0xFFE6EDF2;  // P4 phosphor white
-constexpr std::uint32_t kDefaultBgColorDark     = 0xFF0F1113;  // Near-black
-constexpr std::uint32_t kDefaultGridColorDark   = 0xFFD5DCE2;  // Pale gray
+// One appearance's colours (ARGB, Display P3).
+constexpr int kBandCount = 3;
+struct ColourSet {
+    std::uint32_t trace = 0, background = 0, grid = 0;
+    std::array<std::uint32_t, kBandCount> bands{};   // low, mid, high of the band-coloured trace
+    bool operator==(const ColourSet&) const = default;
+};
+// The P4 white theme. Red is left to the correlation meter's out-of-phase reading.
+constexpr ColourSet kDefaultLight{ 0xFF3C434B, 0xFFF4F5F6, 0xFF6E767E, { 0xFFB86A00, 0xFF3C434B, 0xFF2D6CC0 } };  // Slate, off-white, gray; amber, white, blue
+constexpr ColourSet kDefaultDark{ 0xFFE6EDF2, 0xFF0F1113, 0xFFD5DCE2, { 0xFFFFB000, 0xFFE6EDF2, 0xFF6FB7FF } };   // P4 phosphor white, near-black, pale gray
 
-// Band colours for the band-coloured trace: low, mid, high (the P4 white
-// theme's). Red is left to the correlation meter's out-of-phase reading.
-constexpr int      kBandCount = 3;
-constexpr std::uint32_t kDefaultBandColorLight[kBandCount] = { 0xFFB86A00, 0xFF3C434B, 0xFF2D6CC0 };  // Amber, white, blue
-constexpr std::uint32_t kDefaultBandColorDark[kBandCount]  = { 0xFFFFB000, 0xFFE6EDF2, 0xFF6FB7FF };
+// --- Stored keys ---
+inline constexpr const char* kKeyScopeStyle       = "foo_jl_vectorscope.scope_style";
+inline constexpr const char* kKeyDrawMode         = "foo_jl_vectorscope.draw_mode";
+inline constexpr const char* kKeyTraceColorMode   = "foo_jl_vectorscope.trace_color_mode";
+inline constexpr const char* kKeyDotSize          = "foo_jl_vectorscope.dot_size";
+inline constexpr const char* kKeyPersistenceMs    = "foo_jl_vectorscope.persistence_ms";
+inline constexpr const char* kKeyBrightness       = "foo_jl_vectorscope.brightness";
+inline constexpr const char* kKeyAutoGain         = "foo_jl_vectorscope.auto_gain";
+inline constexpr const char* kKeyGainDb           = "foo_jl_vectorscope.gain_db";
+inline constexpr const char* kKeyShowCorrelation  = "foo_jl_vectorscope.show_correlation";
+inline constexpr const char* kKeyCorrelationMode  = "foo_jl_vectorscope.correlation_mode";
+inline constexpr const char* kKeyMeterPosition    = "foo_jl_vectorscope.correlation_position";
+inline constexpr const char* kKeyBarThickness     = "foo_jl_vectorscope.correlation_bar_thickness";
+inline constexpr const char* kKeyIntegrationMs    = "foo_jl_vectorscope.integration_ms";
+inline constexpr const char* kKeyRangeHoldMs      = "foo_jl_vectorscope.correlation_range_hold_ms";
+inline constexpr const char* kKeyLowHz            = "foo_jl_vectorscope.xover_low_hz";
+inline constexpr const char* kKeyHighHz           = "foo_jl_vectorscope.xover_high_hz";
+inline constexpr const char* kKeyShowGrid         = "foo_jl_vectorscope.show_grid";
+inline constexpr const char* kKeyShowLabels       = "foo_jl_vectorscope.show_labels";
+inline constexpr const char* kKeyGridOpacity      = "foo_jl_vectorscope.grid_opacity";
+inline constexpr const char* kKeyGlassBackground  = "foo_jl_vectorscope.glass_background";
+inline constexpr const char* kKeyColorMode        = "foo_jl_vectorscope.color_mode";    // ColorMode: which colour pair is drawn
+struct ColourKeys { const char *trace, *background, *grid; std::array<const char*, kBandCount> bands; };
+inline constexpr ColourKeys kKeysLight{ "foo_jl_vectorscope.trace_color_light", "foo_jl_vectorscope.bg_color_light", "foo_jl_vectorscope.grid_color_light",
+    { "foo_jl_vectorscope.band_low_color_light", "foo_jl_vectorscope.band_mid_color_light", "foo_jl_vectorscope.band_high_color_light" } };
+inline constexpr ColourKeys kKeysDark{ "foo_jl_vectorscope.trace_color_dark", "foo_jl_vectorscope.bg_color_dark", "foo_jl_vectorscope.grid_color_dark",
+    { "foo_jl_vectorscope.band_low_color_dark", "foo_jl_vectorscope.band_mid_color_dark", "foo_jl_vectorscope.band_high_color_dark" } };
 
-// --- Config keys (stored under kConfigPrefix) ---
-static const char* const kConfigPrefix        = "foo_jl_vectorscope.";
-static const char* const kKeyScopeStyle       = "scope_style";
-static const char* const kKeyDrawMode         = "draw_mode";
-static const char* const kKeyTraceColorMode   = "trace_color_mode";
-static const char* const kKeyDotSize          = "dot_size";
-static const char* const kKeyPersistenceMs    = "persistence_ms";
-static const char* const kKeyBrightness       = "brightness";
-static const char* const kKeyAutoGain         = "auto_gain";
-static const char* const kKeyGainDb           = "gain_db";
-static const char* const kKeyShowCorrelation  = "show_correlation";
-static const char* const kKeyCorrelationMode  = "correlation_mode";
-static const char* const kKeyMeterPosition    = "correlation_position";
-static const char* const kKeyBarThickness     = "correlation_bar_thickness";
-static const char* const kKeyIntegrationMs    = "integration_ms";
-static const char* const kKeyRangeHoldMs      = "correlation_range_hold_ms";
-static const char* const kKeyLowHz            = "xover_low_hz";
-static const char* const kKeyHighHz           = "xover_high_hz";
-static const char* const kKeyShowGrid         = "show_grid";
-static const char* const kKeyShowLabels       = "show_labels";
-static const char* const kKeyGridOpacity      = "grid_opacity";
-static const char* const kKeyGlassBackground  = "glass_background";
-static const char* const kKeyColorMode        = "color_mode";    // ColorMode: which colour pair is drawn
-static const char* const kKeyTraceColorLight  = "trace_color_light";
-static const char* const kKeyBgColorLight     = "bg_color_light";
-static const char* const kKeyGridColorLight   = "grid_color_light";
-static const char* const kKeyTraceColorDark   = "trace_color_dark";
-static const char* const kKeyBgColorDark      = "bg_color_dark";
-static const char* const kKeyGridColorDark    = "grid_color_dark";
-static const char* const kKeyBandColorLight[kBandCount] = { "band_low_color_light", "band_mid_color_light", "band_high_color_light" };
-static const char* const kKeyBandColorDark[kBandCount]  = { "band_low_color_dark", "band_mid_color_dark", "band_high_color_dark" };
+// 0-100 slider -> 0.1x .. 4x, exponential so each step looks even.
+float brightnessFactor(int percent);
+
+// The settings as the panel uses them. By default those of an empty store.
+struct ScopeSettings {
+    bool lissajous = kDefaultScopeStyle == ScopeStyleLissajous;    // square L/R picture instead of the M/S diamond
+    bool connect = kDefaultDrawMode != DrawModeDots;               // samples joined by lines
+    bool bandTrace = kDefaultTraceColorMode == TraceColorBands;    // trace coloured by band
+    double dotSize = kDefaultDotSize / 10.0;                       // points; 0 = auto
+    double persistence = kDefaultPersistenceMs / 1000.0;           // seconds
+    float brightness = brightnessFactor(kDefaultBrightness);       // energy multiplier
+    bool autoGain = kDefaultAutoGain;
+    int gainDb = kDefaultGainDb;
+    bool showCorrelation = kDefaultShowCorrelation;
+    bool bandMeters = kDefaultCorrelationMode == CorrelationBands;
+    int meterPosition = kDefaultMeterPosition;                     // scope_layout::MeterPosition, or a number it doesn't know
+    int barThickness = kDefaultBarThickness;                       // points
+    double integration = kDefaultIntegrationMs / 1000.0;           // seconds
+    double rangeHold = kDefaultRangeHoldMs / 1000.0;               // seconds; 0 = off
+    int lowHz = kDefaultLowHz, highHz = kDefaultHighHz;
+    bool showGrid = kDefaultShowGrid, showLabels = kDefaultShowLabels;
+    int gridOpacity = kDefaultGridOpacity;
+    bool glass = kDefaultGlassBackground;
+    // Two readings of one key. A number above 2 draws the dark colours, but leaves the panel's appearance to the system.
+    ColorMode colours = static_cast<ColorMode>(kDefaultColorMode);
+    ColorMode appearance = static_cast<ColorMode>(kDefaultColorMode);
+    ColourSet light = kDefaultLight, dark = kDefaultDark;
+
+    bool operator==(const ScopeSettings&) const = default;
+};
+
+// Stored values are user-editable: ranges are kept, and nothing is written back.
+ScopeSettings loadSettings(SettingsStore& store);
+ColourSet loadColours(SettingsStore& store, const ColourKeys& keys, const ColourSet& fallback);
+void storeColours(SettingsStore& store, const ColourKeys& keys, const ColourSet& colours);
+
+stereo::StereoAnalyzer::Settings analyzerSettings(const ScopeSettings& settings);
 
 JL_COMPONENT_END

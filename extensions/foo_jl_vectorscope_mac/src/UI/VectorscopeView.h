@@ -9,6 +9,7 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+#include "vectorscope/ScopeSettings.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -27,8 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, weak, nullable) id<VectorscopeViewDelegate> delegate;
 
-// Re-read display settings (colors, trace style, layout) from config.
-- (void)reloadSettings;
+// Display settings: colors, trace style, layout.
+- (void)applySettings:(const jl::vectorscope::ScopeSettings &)settings;
 
 // Advance the afterglow by `dt` seconds and add `count` goniometer points
 // (interleaved x/y, -1..1, y up; may be 0 with a NULL pointer). `bands`

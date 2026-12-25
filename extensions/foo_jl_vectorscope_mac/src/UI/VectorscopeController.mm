@@ -6,6 +6,7 @@
 #import "VectorscopeController.h"
 #include "../../../../shared/PixelSnap.h"
 #include "vectorscope/StereoAnalysis.h"
+#include "vectorscope/fb2k/ScopeHost.h"
 #include "../Core/VectorscopeConfig.h"
 #include "../Integration/ScopeSource.h"
 #include <memory>
@@ -20,6 +21,8 @@ using namespace jl::vectorscope;
 @interface VectorscopeController () {
     std::unique_ptr<ScopeSource> _source;
     std::unique_ptr<stereo::StereoAnalyzer> _analyzer;
+    ScopeSettings _settings;
+    jl::SettingsChanged::Token _settingsToken;
     std::vector<float> _lr;   // interleaved L/R pulled this frame
     std::vector<float> _xy;   // its goniometer points
     CFTimeInterval _lastTick;
@@ -125,10 +128,8 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
 
     [self applySettings];
 
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleSettingsChanged:)
-                                                 name:vectorscope_config::kSettingsChangedNotification
-                                               object:nil];
+    __weak typeof(self) weakSelf = self;
+    _settingsToken = ScopeHost::shared().settingsChanged().add([weakSelf](const jl::SettingsChange &) { [weakSelf applySettings]; });
 
     registerController(self);
 
@@ -161,44 +162,24 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
 - (void)dealloc {
     [self stopTimer];
     unregisterController(self);
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 #pragma mark - Settings
 
 - (void)applySettings {
-    using namespace vectorscope_config;
-    [self.scopeView reloadSettings];
-
-    stereo::StereoAnalyzer::Settings s;
-    s.integrationSeconds = getConfigIntClamped(kKeyIntegrationMs, kDefaultIntegrationMs,
-                                               kMinIntegrationMs, kMaxIntegrationMs) / 1000.0;
-    // The band meters only run while their bars are on screen.
-    s.multiband  = getConfigBool(kKeyShowCorrelation, kDefaultShowCorrelation) &&
-                   getConfigInt(kKeyCorrelationMode, kDefaultCorrelationMode) == CorrelationBands;
-    s.lissajous  = getConfigInt(kKeyScopeStyle, kDefaultScopeStyle) == ScopeStyleLissajous;
-    s.bandTrace  = getConfigInt(kKeyTraceColorMode, kDefaultTraceColorMode) == TraceColorBands;
-    s.lowHz      = getConfigIntClamped(kKeyLowHz, kDefaultLowHz, kMinLowHz, kMaxLowHz);
-    s.highHz     = getConfigIntClamped(kKeyHighHz, kDefaultHighHz, kMinHighHz, kMaxHighHz);
-    s.autoGain   = getConfigBool(kKeyAutoGain, kDefaultAutoGain);
-    s.manualGain = (float)std::pow(10.0, getConfigIntClamped(kKeyGainDb, kDefaultGainDb, 0, kMaxGainDb) / 20.0);
-    _analyzer->configure(s);
-
+    _settings = loadSettings(ScopeHost::shared().settings());
+    [self.scopeView applySettings:_settings];
+    _analyzer->configure(analyzerSettings(_settings));
     [self updateColorMode];
     [self updateGlassBackground];
-}
-
-- (void)handleSettingsChanged:(NSNotification *)note {
-    [self applySettings];
 }
 
 // Light mode or Dark mode pins the panel's appearance, so the system colours
 // the view draws (the meter's red) and the glass follow the chosen colour
 // pair; System leaves foobar2000's appearance.
 - (void)updateColorMode {
-    using namespace vectorscope_config;
     NSAppearanceName name = nil;
-    switch (getConfigInt(kKeyColorMode, kDefaultColorMode)) {
+    switch (_settings.appearance) {
         case ColorModeLight: name = NSAppearanceNameAqua; break;
         case ColorModeDark:  name = NSAppearanceNameDarkAqua; break;
         default: break;
@@ -208,8 +189,7 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
 }
 
 - (void)updateGlassBackground {
-    using namespace vectorscope_config;
-    BOOL glass = getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
+    const BOOL glass = _settings.glass;
     if (glass == (_glassEffectView != nil)) return;
 
     if (glass) {
