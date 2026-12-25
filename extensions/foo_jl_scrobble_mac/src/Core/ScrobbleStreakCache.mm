@@ -7,7 +7,6 @@
 
 #import "ScrobbleStreakCache.h"
 #import "CoreBridge.h"
-#import "LocalMidnight.h"
 
 #include "scrobble/StreakCache.h"
 
@@ -40,7 +39,7 @@
 }
 
 - (NSDate *)currentMidnight {
-    return ScrobbleLocalMidnight([NSDate date], [NSCalendar currentCalendar]);
+    return ScrobbleLocalMidnight();
 }
 
 #pragma mark - Streak Data
@@ -64,9 +63,9 @@
     _cache.streakDays = streakDays;
     _cache.scrobbledToday = scrobbledToday;
     _cache.isDiscoveryComplete = complete;
-    _cache.calculatedAt = ScrobbleWallTime(calculatedAt);
+    _cache.calculatedAt = jl::wallTime(calculatedAt);
     _cache.timezoneName = jl::str([NSTimeZone localTimeZone].name);
-    _cache.todayMidnight = ScrobbleWallTime([self currentMidnight]);
+    _cache.todayMidnight = jl::wallTime([self currentMidnight]);
 }
 
 #pragma mark - Cache Validity
@@ -75,8 +74,8 @@
     // As in the releases, the name of the time zone is never found changed: a
     // new zone ends the cache only when its midnight is a different one.
     return _cache.isValid(std::chrono::duration<double>(duration),
-                          *ScrobbleWallTime([NSDate date]),
-                          *ScrobbleWallTime([self currentMidnight]),
+                          *jl::wallTime([NSDate date]),
+                          *jl::wallTime([self currentMidnight]),
                           _cache.timezoneName.value_or(""));
 }
 

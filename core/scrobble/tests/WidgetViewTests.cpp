@@ -295,6 +295,37 @@ TEST(symbols) {
     CHECK_EQ(shownPaint(symbols[1].layers.at(1)), std::string("accent"));
 }
 
+// Where the mouse was counts until it moves, though nothing is drawn there any more
+TEST(arrows_outlive_the_content) {
+    for (const bool left : {true, false}) {
+        Bench bench;
+        bench.size = {420, 360};
+        bench.model.info.state = WidgetState::Ready;
+        bench.draw();
+        const Point at{left ? 20.0 : 400.0, 200};
+        bench.model.hover(at);
+        bench.model.info.state = WidgetState::Loading;
+        bench.draw();
+        CHECK(bench.model.press(at) == WidgetAction{left ? WidgetAction::Do::PreviousMode : WidgetAction::Do::NextMode});
+        bench.model.hover(at);
+        CHECK(!bench.model.press(at));
+    }
+}
+
+// At narrow widths the pills run under the buttons
+TEST(button_over_a_pill) {
+    Bench bench;
+    bench.size = {260, 300};
+    bench.model.info.state = WidgetState::Ready;
+    const Rect button = all<Plan::Symbol>(bench.draw()).at(1).box;
+    int over = 0;
+    for (const Plan::Fill& f : all<Plan::Fill>(bench.draw())) over += f.shape.kind == Shape::Kind::Rounded && f.shape.rect.contains(button.centre());
+    CHECK_EQ(over, 1);
+    bench.model.hover(button.centre());
+    for (const Plan::Fill& f : all<Plan::Fill>(bench.draw()))
+        if (f.shape.kind == Shape::Kind::Rounded) CHECK_EQ(shownPaint(f.paint), widget::grey(0.5, 0.12));
+}
+
 TEST(picture_without_a_size) {
     Bench bench;
     bench.size = {420, 360};

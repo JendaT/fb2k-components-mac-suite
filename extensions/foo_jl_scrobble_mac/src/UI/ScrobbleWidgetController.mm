@@ -16,7 +16,7 @@
 #import "../LastFm/LastFmClient.h"
 #import "../LastFm/LastFmAuth.h"
 #import "../Services/ScrobbleService.h"
-#import "../Core/LocalMidnight.h"
+#import "../Core/CoreBridge.h"
 #import "ScrobbleColorUtils.h"
 
 #include "scrobble/WidgetSlideshow.h"
@@ -758,7 +758,7 @@ using namespace jl::scrobble;
 
 - (void)fetchScrobbledTodayCount:(NSString *)username forPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
     // Get midnight today (local time)
-    NSDate *midnight = ScrobbleLocalMidnight([NSDate date], [NSCalendar currentCalendar]);
+    NSDate *midnight = ScrobbleLocalMidnight();
     NSTimeInterval fromTimestamp = [midnight timeIntervalSince1970];
 
     [[LastFmClient shared] fetchRecentTracksCount:username

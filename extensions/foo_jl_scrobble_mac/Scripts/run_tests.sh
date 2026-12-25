@@ -33,11 +33,8 @@ echo "==> Compiling unit tests (Models)..."
 mac_test model_facade_tests ModelFacadeTests.mm \
     Core/RecentTrack.mm Core/TopAlbum.mm Core/ScrobbleTrack.mm
 
-echo "==> Compiling unit tests (Local midnight)..."
-mac_test local_midnight_tests LocalMidnightTests.mm
-
 echo "==> Compiling unit tests (Calendar)..."
-mac_test system_calendar_tests SystemCalendarTests.mm
+mac_test system_calendar_tests SystemCalendarTests.mm ../../../shared/mac/MacCalendar.mm
 
 echo "==> Compiling unit tests (Track archive)..."
 mac_test track_archive_tests ScrobbleTrackArchiveTests.mm Core/ScrobbleTrack.mm
@@ -47,7 +44,7 @@ mac_test scrobble_cache_tests ScrobbleCacheTests.mm \
     Services/ScrobbleQueueFile.mm Core/ScrobbleTrack.mm
 
 echo "==> Compiling unit tests (Streak cache)..."
-mac_test streak_cache_tests StreakCacheFacadeTests.mm Core/ScrobbleStreakCache.mm
+mac_test streak_cache_tests StreakCacheFacadeTests.mm Core/ScrobbleStreakCache.mm ../../../shared/mac/MacCalendar.mm
 
 echo "==> Compiling unit tests (Scenarios)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test scenario_tests ScenarioTests.mm \
@@ -66,7 +63,6 @@ mac_test color_utils_tests ColorUtilsTests.mm
 
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/model_facade_tests"
-"$TEST_BUILD_DIR/local_midnight_tests"
 "$TEST_BUILD_DIR/system_calendar_tests"
 "$TEST_BUILD_DIR/track_archive_tests"
 "$TEST_BUILD_DIR/scrobble_cache_tests"

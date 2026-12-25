@@ -18,7 +18,7 @@
     track.albumName = play.albumName ? jl::ns(*play.albumName) : nil;
     track.imageURL = ScrobbleURL(play.imageUrl);
     track.lastfmURL = ScrobbleURL(play.pageUrl);
-    track.scrobbleDate = ScrobbleDate(play.playedAt);
+    track.scrobbleDate = jl::nsOrNil(play.playedAt);
     track.isNowPlaying = play.isNowPlaying;
     return track;
 }
@@ -34,7 +34,7 @@
     play.albumName = jl::optStr(self.albumName);
     play.imageUrl = jl::str(self.imageURL.absoluteString);
     play.pageUrl = jl::str(self.lastfmURL.absoluteString);
-    play.playedAt = ScrobbleWallTime(self.scrobbleDate);
+    play.playedAt = jl::wallTime(self.scrobbleDate);
     play.isNowPlaying = self.isNowPlaying;
     return play;
 }

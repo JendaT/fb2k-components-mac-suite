@@ -123,7 +123,7 @@ static void FetchChart(ChartKind kind, NSString* username, NSString* period, NSI
         if (progress) progress((NSInteger)streak, complete, (NSInteger)daysChecked);
     }, [self, token, completion](const StreakDiscovery::Outcome& o) {
         [self->_discoveries removeObjectForKey:token];
-        completion((NSInteger)o.days, o.scrobbledToday, o.complete, ScrobbleDate(o.calculatedAt), LastFmNSError(o.error));
+        completion((NSInteger)o.days, o.scrobbledToday, o.complete, jl::nsOrNil(o.calculatedAt), LastFmNSError(o.error));
     });
     _discoveries[token] = @(number);
     return token;

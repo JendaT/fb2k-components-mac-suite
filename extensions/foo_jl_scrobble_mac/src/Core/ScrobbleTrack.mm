@@ -13,7 +13,7 @@
 - (instancetype)init {
     self = [super init];
     if (self) {
-        const jl::scrobble::Track fresh = jl::scrobble::makeTrack("", "", 0, *ScrobbleWallTime([NSDate date]));
+        const jl::scrobble::Track fresh = jl::scrobble::makeTrack("", "", 0, *jl::wallTime([NSDate date]));
         _submissionId = jl::ns(fresh.submissionId);
         _status = ScrobbleTrackStatusQueued;
         _retryCount = 0;

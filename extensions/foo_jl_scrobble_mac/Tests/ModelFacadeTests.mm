@@ -19,11 +19,11 @@ using namespace jl::scrobble;
 
 TEST(dates) {
     @autoreleasepool {
-        CHECK(!ScrobbleWallTime(nil));
-        CHECK(ScrobbleDate(std::nullopt) == nil);
+        CHECK(!jl::wallTime(nil));
+        CHECK(jl::nsOrNil(std::nullopt) == nil);
         const jl::WallTime t{std::chrono::microseconds(1751000000250000)};
-        CHECK(ScrobbleWallTime(ScrobbleDate(t)) == t);
-        CHECK_EQ(ScrobbleDate(t).timeIntervalSince1970, 1751000000.25);
+        CHECK(jl::wallTime(jl::nsOrNil(t)) == t);
+        CHECK_EQ(jl::nsOrNil(t).timeIntervalSince1970, 1751000000.25);
     }
 }
 
@@ -69,7 +69,7 @@ TEST(recent_track) {
         play.albumName = "";
         play.imageUrl = "https://img.example/x.png";
         play.pageUrl = "https://www.last.fm/music/x";
-        play.playedAt = ScrobbleWallTime([NSDate dateWithTimeIntervalSinceNow:-7250]);
+        play.playedAt = jl::wallTime([NSDate dateWithTimeIntervalSinceNow:-7250]);
         RecentTrack *t = [RecentTrack trackWithPlay:play];
         CHECK([t.name isEqualToString:@"Glass Tide"]);
         CHECK([t.artist isEqualToString:@"Vela Norn"]);
@@ -77,9 +77,9 @@ TEST(recent_track) {
         CHECK([t.imageURL.absoluteString isEqualToString:@"https://img.example/x.png"]);
         CHECK([t.lastfmURL.absoluteString isEqualToString:@"https://www.last.fm/music/x"]);
         CHECK(!t.isNowPlaying);
-        CHECK(relativeTimeText(t.play, *ScrobbleWallTime([NSDate date])) == "2h ago");
+        CHECK(relativeTimeText(t.play, *jl::wallTime([NSDate date])) == "2h ago");
         t.isNowPlaying = YES;
-        CHECK(relativeTimeText(t.play, *ScrobbleWallTime([NSDate date])) == "Now Playing");
+        CHECK(relativeTimeText(t.play, *jl::wallTime([NSDate date])) == "Now Playing");
         CHECK([RecentTrack trackWithPlay:RecentPlay()].scrobbleDate == nil);
     }
 }

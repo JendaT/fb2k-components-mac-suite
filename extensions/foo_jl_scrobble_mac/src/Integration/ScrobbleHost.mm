@@ -8,10 +8,10 @@
 #import <AppKit/AppKit.h>
 
 #import "ScrobbleEvents.h"
-#import "../Core/SystemCalendar.h"
 #import "../LastFm/LastFmCredentials.h"
 #import "../Services/ScrobbleQueueFile.h"
 
+#include "Bridge.h"
 #include "Services.h"
 
 using namespace jl::scrobble;
@@ -22,7 +22,6 @@ static Scrobbler *makeScrobbler() {
     options.http = jl::HttpClientOptions{.userAgent = {}, .cookies = true, .diskCache = true};
     options.secretService = "com.foobar2000.foo_scrobble_mac";      // the releases' Keychain items
     const std::shared_ptr<jl::Services> services = jl::makeServices(options);
-    services->calendar = std::make_shared<ScrobbleSystemCalendar>();
 
     AuthFlow::Host host;
     host.openUrl = [](const std::string &url) { [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:jl::ns(url)]]; };

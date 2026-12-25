@@ -293,8 +293,8 @@ struct Painter {
 - (void)setScrobbledToday:(NSInteger)count { _model->info.scrobbledToday = count; }
 - (NSInteger)queueCount { return _model->info.queued; }
 - (void)setQueueCount:(NSInteger)count { _model->info.queued = count; }
-- (NSDate *)lastUpdated { return ScrobbleDate(_model->info.updated); }
-- (void)setLastUpdated:(NSDate *)date { _model->info.updated = ScrobbleWallTime(date); }
+- (NSDate *)lastUpdated { return jl::nsOrNil(_model->info.updated); }
+- (void)setLastUpdated:(NSDate *)date { _model->info.updated = jl::wallTime(date); }
 
 - (BOOL)streakEnabled { return _model->info.streakEnabled; }
 - (void)setStreakEnabled:(BOOL)enabled { _model->info.streakEnabled = enabled; }
