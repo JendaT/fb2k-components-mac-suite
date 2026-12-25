@@ -88,13 +88,24 @@ void HeaderBarModel::drag(const PointerInput& p) {
         events_.redraw();
     }
 }
-void HeaderBarModel::release(const PointerInput& p) {
-    // The gesture is over before the host hears of it: it may set other columns at once.
+// A gesture is over before the host hears of it: it may set other columns at once.
+void HeaderBarModel::endResize(Cursor c) {
+    const int column = std::exchange(resizing_, kNoColumn);
+    show(c);
+    if (column == kGroupColumn) events_.groupResizeEnded(state_.groupWidth);
+    else events_.columnResizeEnded(column);
+}
+void HeaderBarModel::cancel() {
     if (resizing_ != kNoColumn) {
-        const int column = std::exchange(resizing_, kNoColumn);
-        show(handleAt(p.at.x) != kNoColumn ? Cursor::ResizeColumn : Cursor::Arrow);
-        if (column == kGroupColumn) events_.groupResizeEnded(state_.groupWidth);
-        else events_.columnResizeEnded(column);
+        endResize(Cursor::Arrow);
+    } else if (dragging_ != kNoColumn) {
+        dragging_ = target_ = kNoColumn;
+        events_.redraw();
+    }
+}
+void HeaderBarModel::release(const PointerInput& p) {
+    if (resizing_ != kNoColumn) {
+        endResize(handleAt(p.at.x) != kNoColumn ? Cursor::ResizeColumn : Cursor::Arrow);
     } else if (dragging_ != kNoColumn) {
         track(p.at);
         const int column = std::exchange(dragging_, kNoColumn), target = std::exchange(target_, kNoColumn);

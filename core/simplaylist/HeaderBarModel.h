@@ -51,6 +51,9 @@ public:
     int handleAt(double x) const;                                  // closed interval; kGroupColumn first
     Rect rectOf(int column) const;
     void press(const PointerInput& p); void drag(const PointerInput& p); void release(const PointerInput& p);
+    // The press ends without a release, as when the window loses the pointer's capture. A resize ends where it is, and
+    // the host hears of its end: it has the widths already and stores them now. A column stays where it was.
+    void cancel();
     void hover(std::optional<Point> at);                           // nothing: the pointer left
     void cursorWanted(Point at);                                   // the system asks anew: answers even if it's the same cursor
     HeaderPlan plan(Size bounds, double scale, const Rect& dirty, TextMeasurer& text) const;
@@ -58,6 +61,7 @@ private:
     int count() const { return static_cast<int>(state_.columns.size()); }
     double left(int column) const;                                 // count() gives the end of the last one
     void show(Cursor c);
+    void endResize(Cursor c);
     void track(Point at);
     HeaderCell cell(int column, double x, bool highlighted, TextMeasurer& text) const;
 

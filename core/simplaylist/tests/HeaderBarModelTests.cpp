@@ -143,6 +143,33 @@ TEST(otherColumnsEndTheGesture) {
     CHECK((b.heard.take() == Log{"resize", "widthEnd 0 0"}));
 }
 
+TEST(aPressWithoutARelease) {
+    Bar b;
+    const auto cancelled = [&](double from, double to) {
+        b.press(from);
+        b.drag(to);
+        b.heard.take();
+        b.model.cancel();
+        const Log log = b.heard.take();
+        b.drag(to + 20);                                           // nothing goes on after it
+        b.release(to + 20);
+        b.model.cancel();
+        CHECK(b.heard.take().empty());
+        return log;
+    };
+    CHECK((cancelled(180, 200) == Log{"arrow", "widthEnd 0 0"}));
+    CHECK((cancelled(80, 120) == Log{"arrow", "groupEnd 0 80"}));
+    b.press(100);
+    b.drag(300);
+    const int before = b.heard.redraws;
+    b.model.cancel();
+    CHECK(b.heard.redraws == before + 1 && !b.plan().dragged && !b.plan().dropMark);
+    CHECK(cancelled(100, 300).empty());                            // not moved
+    CHECK(cancelled(100, 100).empty());                            // nor clicked
+    b.model.hover(Point{180, 10});
+    CHECK((b.heard.take() == Log{"resize", "tip Bitrate"}));       // the pointer is followed again
+}
+
 TEST(theSameColumnsSetAnew) {
     for (double from : {180.0, 100.0, 80.0}) {                     // a column's edge, a column, the group column's edge
         Bar b;
