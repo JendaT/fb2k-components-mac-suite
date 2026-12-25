@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -415,14 +416,15 @@ struct LibraryIo : metadb_io_v2 {
     void remove_info_async(metadb_handle_list_cref, fb2k::hwnd_t, t_uint32, completion_notify_ptr) override {}
 };
 
-struct Playlists : playlist_manager {
+/// On any version of the service.
+template <class Manager> struct PlaylistsOn : Manager {
     void use() const {
         if (!world().playlistFailure.empty()) throw std::runtime_error(world().playlistFailure);
     }
     t_size get_playlist_count() override { return world().playlists.size(); }
     t_size get_playing_playlist() override { return world().playing; }
     t_size playlist_get_item_count(t_size i) override { return world().playlists.at(i).size(); }
-    void playlist_enum_items(t_size i, enum_items_callback &callback, const bit_array &mask) override {
+    void playlist_enum_items(t_size i, playlist_manager::enum_items_callback &callback, const bit_array &mask) override {
         for (std::size_t row = 0; row < world().playlists.at(i).size(); ++row) {
             if (mask.get(row) && !callback.on_item(row, handleOf(world().playlists[i][row]), false)) return;
         }
@@ -496,6 +498,7 @@ struct Playlists : playlist_manager {
     void modify_callback(playlist_callback_single *, unsigned) override {}
     bool playlist_execute_default_action(t_size, t_size) override { return false; }
 };
+using Playlists = PlaylistsOn<playlist_manager>;
 
 // MARK: The program
 
@@ -638,6 +641,39 @@ inline void startProgram(foobar2000_client &component) {
     p.add(input_entry::class_guid, input("FLAC by type", {}, {"audio/flac", "audio/x-flac"}, true));
     p.add(input_entry::class_guid, input("EAC3 Decoder", {}, {"audio/eac3"}, false));
     for (const auto &own : registered<input_entry>(component)) p.add(input_entry::class_guid, own);
+}
+
+// MARK: Recorded text
+
+/// By scenario.
+inline std::map<std::string, std::vector<std::string>> readRecorded(const std::string &path) {
+    std::map<std::string, std::vector<std::string>> out;
+    std::ifstream in(path, std::ios::binary);
+    std::string line, name;
+    while (std::getline(in, line)) {
+        if (line.starts_with("== ")) name = line.substr(3);
+        else if (!line.starts_with("#")) out[name].push_back(line);
+        if (line.starts_with("== ")) out[name];
+    }
+    return out;
+}
+inline std::vector<std::string> writtenLines(const std::string &written) {
+    std::vector<std::string> out;
+    for (std::size_t at = 0; at < written.size();) {
+        const std::size_t end = written.find('\n', at);
+        out.push_back(written.substr(at, end - at));
+        at = end + 1;
+    }
+    return out;
+}
+/// Where what is written differs from the recorded lines, or nothing.
+inline std::string firstDifference(const std::string &scenario, const std::string &written, const std::vector<std::string> &recorded) {
+    const std::vector<std::string> lines = writtenLines(written);
+    for (std::size_t i = 0; i < std::max(lines.size(), recorded.size()); ++i) {
+        const std::string is = i < lines.size() ? lines[i] : "(nothing)", was = i < recorded.size() ? recorded[i] : "(nothing)";
+        if (is != was) return scenario + ", line " + std::to_string(i + 1) + ":\n    " + is + "\n    not\n    " + was;
+    }
+    return "";
 }
 
 }

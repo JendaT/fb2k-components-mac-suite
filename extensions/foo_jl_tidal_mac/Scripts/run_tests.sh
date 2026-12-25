@@ -128,6 +128,20 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/player_tests"
 
+# What a pull and a push do with the playlists, on one thread that the test drives.
+echo "==> Compiling unit tests (Sync)..."
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" -include "$PROJECT_DIR/Tests/SyncGcd.h" \
+    "$PROJECT_DIR/Tests/SyncTests.mm" \
+    "$PROJECT_DIR/src/Core/TidalPlaylistSync.mm" \
+    "$PROJECT_DIR/src/Core/TidalSyncPlanner.mm" \
+    "$PROJECT_DIR/src/Core/TidalSyncMap.mm" \
+    "$PROJECT_DIR/src/UI/TidalSyncRunner.mm" \
+    "$PROJECT_DIR/src/API/"{TidalAPI,TidalRequestHandle,TidalSession}.mm \
+    "$PROJECT_DIR/src/Core/"{TidalSearchResults,TidalModels,TidalErrors}.mm \
+    "$CORE_DIR"/fb2k/{TidalConfig,TidalPlaylistLock}.cpp \
+    "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
+    -o "$TEST_BUILD_DIR/sync_tests"
+
 echo "==> Compiling unit tests (Bridge)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BridgeTests.mm" \
@@ -176,6 +190,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/stream_resolver_tests"
 "$TEST_BUILD_DIR/auth_service_tests"
 "$TEST_BUILD_DIR/player_tests"
+"$TEST_BUILD_DIR/sync_tests"
 
 core_tests_build
 core_tests_run

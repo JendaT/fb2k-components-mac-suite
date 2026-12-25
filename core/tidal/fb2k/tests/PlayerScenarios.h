@@ -17,7 +17,6 @@
 #include "tidal/Models.h"
 #include "tidal/fb2k/TidalConfig.h"
 #include "tidal/tests/Fmp4Flac.h"
-#include <fstream>
 
 JL_COMPONENT_BEGIN(tidal)
 namespace player {
@@ -437,26 +436,6 @@ struct Scenario {
 
 // MARK: The recorded text
 
-inline std::map<std::string, std::vector<std::string>> readRecorded(const std::string &path) {
-    std::map<std::string, std::vector<std::string>> out;
-    std::ifstream in(path, std::ios::binary);
-    std::string line, name;
-    while (std::getline(in, line)) {
-        if (line.starts_with("== ")) name = line.substr(3);
-        else if (!line.starts_with("#")) out[name].push_back(line);
-        if (line.starts_with("== ")) out[name];
-    }
-    return out;
-}
-inline std::vector<std::string> writtenLines(const std::string &written) {
-    std::vector<std::string> out;
-    for (std::size_t at = 0; at < written.size();) {
-        const std::size_t end = written.find('\n', at);
-        out.push_back(written.substr(at, end - at));
-        at = end + 1;
-    }
-    return out;
-}
 /// The scenarios with the name of this one and more, which only one platform's test has, start with it.
 inline constexpr std::string_view kSource = "source: ";
 
@@ -467,12 +446,7 @@ inline std::string difference(Rig &rig, const Scenario &scenario, const std::vec
         scenario.run(host);
         host.asked();
     }
-    const std::vector<std::string> lines = writtenLines(world().written);
-    for (std::size_t i = 0; i < std::max(lines.size(), recorded.size()); ++i) {
-        const std::string is = i < lines.size() ? lines[i] : "(nothing)", was = i < recorded.size() ? recorded[i] : "(nothing)";
-        if (is != was) return std::string(scenario.name) + ", line " + std::to_string(i + 1) + ":\n    " + is + "\n    not\n    " + was;
-    }
-    return "";
+    return firstDifference(scenario.name, world().written, recorded);
 }
 
 // MARK: The scenarios
