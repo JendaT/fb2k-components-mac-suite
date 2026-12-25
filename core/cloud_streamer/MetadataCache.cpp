@@ -1,7 +1,6 @@
 #include "cloud_streamer/MetadataCache.h"
 #include "cloud_streamer/TextRules.h"
 #include "common/Numbers.h"
-#include "common/Path.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -104,11 +103,13 @@ double lastAccessOf(const Json& entry) {
 } // anonymous namespace
 
 MetadataCache::MetadataCache(std::shared_ptr<Files> files, const std::shared_ptr<Executor>& executor,
-                             std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, std::string folder)
+                             std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, std::string folder,
+                             path::Style style)
     : m_files(std::move(files))
     , m_clock(std::move(clock))
     , m_log(std::move(log))
     , m_folder(std::move(folder))
+    , m_style(style)
     , m_lane(executor->makeLane(kLaneName, Priority::Default)) {
 }
 
@@ -143,7 +144,7 @@ void MetadataCache::shutdown() {
 
 std::string MetadataCache::filePath() {
     m_files->makeFolder(m_folder, true);
-    return path::join(m_folder, "metadata_cache.json");
+    return path::join(m_folder, "metadata_cache.json", m_style);
 }
 
 void MetadataCache::loadFromDisk() {

@@ -47,7 +47,7 @@ struct Setup {
     std::shared_ptr<jl::MemoryFiles> files = std::make_shared<jl::MemoryFiles>(clock);
     std::shared_ptr<jl::FakeHttp> http = std::make_shared<jl::FakeHttp>();
     std::shared_ptr<Lines> log = std::make_shared<Lines>();
-    std::shared_ptr<ThumbnailCache> cache = std::make_shared<ThumbnailCache>(files, http, executor, clock, log, kFolder);
+    std::shared_ptr<ThumbnailCache> cache = std::make_shared<ThumbnailCache>(files, http, executor, clock, log, kFolder, jl::path::Style::Posix);
 };
 
 TEST(fileNames) {

@@ -5,6 +5,7 @@
 #include "common/Files.h"
 #include "common/Json.h"
 #include "common/Log.h"
+#include "common/Path.h"
 #include <map>
 
 JL_COMPONENT_BEGIN(cloud_streamer)
@@ -17,7 +18,8 @@ class MetadataCache {
 public:
     // The file is metadata_cache.json in this folder, which is made when needed.
     MetadataCache(std::shared_ptr<Files> files, const std::shared_ptr<Executor>& executor, std::shared_ptr<Clock> clock,
-                  std::shared_ptr<Log> log, std::string folder);
+                  std::shared_ptr<Log> log, std::string folder,
+                  path::Style style = path::kNative);
     ~MetadataCache();  // not on the cache's own lane
     MetadataCache(const MetadataCache&) = delete;
     MetadataCache& operator=(const MetadataCache&) = delete;
@@ -79,6 +81,7 @@ private:
     const std::shared_ptr<Clock> m_clock;
     const std::shared_ptr<Log> m_log;
     const std::string m_folder;
+    const path::Style m_style;
     const std::shared_ptr<Lane> m_lane;
     Entries m_cache;      // these four on the lane
     bool m_dirty = false;

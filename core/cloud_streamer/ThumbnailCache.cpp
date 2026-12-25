@@ -1,7 +1,6 @@
 #include "cloud_streamer/ThumbnailCache.h"
 #include "cloud_streamer/TextRules.h"
 #include "common/Codec.h"
-#include "common/Path.h"
 #include "common/Url.h"
 #include <algorithm>
 
@@ -22,13 +21,15 @@ std::string reasonOf(const Error& error, const std::string& url) {
 
 ThumbnailCache::ThumbnailCache(std::shared_ptr<Files> files, std::shared_ptr<HttpClient> http,
                                std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock,
-                               std::shared_ptr<Log> log, std::string folder)
+                               std::shared_ptr<Log> log, std::string folder,
+                               path::Style style)
     : m_files(std::move(files))
     , m_http(std::move(http))
     , m_executor(std::move(executor))
     , m_clock(std::move(clock))
     , m_log(std::move(log))
     , m_folder(std::move(folder))
+    , m_style(style)
     , m_lane(m_executor->makeLane(kLaneName, Priority::Default)) {
 }
 
@@ -75,7 +76,7 @@ std::string ThumbnailCache::fileNameFor(const std::string& thumbnailURL) {
 }
 
 std::string ThumbnailCache::pathFor(const std::string& thumbnailURL) {
-    return path::join(folder(), fileNameFor(thumbnailURL));
+    return path::join(folder(), fileNameFor(thumbnailURL), m_style);
 }
 
 std::optional<std::string> ThumbnailCache::getCachedPath(const std::string& thumbnailURL) {
@@ -211,7 +212,7 @@ void ThumbnailCache::clear() {
     if (m_shutdown) return;
 
     m_lane->post([self = shared_from_this()] {
-        for (const FolderEntry& entry : self->entries()) self->m_files->removeTree(path::join(self->m_folder, entry.name));
+        for (const FolderEntry& entry : self->entries()) self->m_files->removeTree(path::join(self->m_folder, entry.name, self->m_style));
     });
 
     m_log->line("ThumbnailCache cleared");
@@ -223,7 +224,7 @@ void ThumbnailCache::prune() {
     m_lane->post([self = shared_from_this()] {
         std::vector<FolderEntry> files = self->entries();
         if (files.empty()) return;
-        const auto remove = [&](const FolderEntry& entry) { self->m_files->removeTree(path::join(self->m_folder, entry.name)); };
+        const auto remove = [&](const FolderEntry& entry) { self->m_files->removeTree(path::join(self->m_folder, entry.name, self->m_style)); };
 
         // Remove files older than max age
         const WallTime cutoff = self->m_clock->wall() - kMaxAge;

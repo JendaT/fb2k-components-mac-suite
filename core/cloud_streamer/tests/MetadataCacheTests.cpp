@@ -16,7 +16,7 @@ static std::string fixture() {
 
 struct Setup {
     explicit Setup(std::optional<std::string> file = std::nullopt) { if (file) files->addFile(kFile, *file); }
-    std::unique_ptr<MetadataCache> made() const { return std::make_unique<MetadataCache>(files, executor, clock, log, kFolder); }
+    std::unique_ptr<MetadataCache> made() const { return std::make_unique<MetadataCache>(files, executor, clock, log, kFolder, jl::path::Style::Posix); }
     std::unique_ptr<MetadataCache> opened() const { auto cache = made(); cache->initialize(); return cache; }
     std::string text() const { return files->textAt(kFile).value_or(""); }
     Json saved() const { auto json = jl::parseJson(text()); return json ? json.value() : Json(); }

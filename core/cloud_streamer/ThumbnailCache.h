@@ -3,6 +3,7 @@
 #include "common/Files.h"
 #include "common/Http.h"
 #include "common/Log.h"
+#include "common/Path.h"
 #include <map>
 
 JL_COMPONENT_BEGIN(cloud_streamer)
@@ -25,7 +26,8 @@ class ThumbnailCache : public std::enable_shared_from_this<ThumbnailCache> {
 public:
     // Hold it in a shared_ptr. The folder is made when needed.
     ThumbnailCache(std::shared_ptr<Files> files, std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor,
-                   std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, std::string folder);
+                   std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, std::string folder,
+                   path::Style style = path::kNative);
     ~ThumbnailCache();
     ThumbnailCache(const ThumbnailCache&) = delete;
     ThumbnailCache& operator=(const ThumbnailCache&) = delete;
@@ -97,6 +99,7 @@ private:
     const std::shared_ptr<Clock> m_clock;
     const std::shared_ptr<Log> m_log;
     const std::string m_folder;
+    const path::Style m_style;
     const std::shared_ptr<Lane> m_lane;
     const CancelToken m_cancel;
     std::map<std::string, std::vector<Waiting>> m_pending;  // on the lane
