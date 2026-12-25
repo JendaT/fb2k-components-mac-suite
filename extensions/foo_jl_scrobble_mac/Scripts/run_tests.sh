@@ -56,6 +56,11 @@ echo "==> Compiling unit tests (Widget controller)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test widget_controller_tests WidgetControllerTests.mm \
     UI/{ScrobbleWidgetController,ScrobbleWidgetView}.mm ../../../shared/mac/{MacText.mm,MacCalendar.mm,MacClock.cpp}
 
+echo "==> Compiling unit tests (Preferences page)..."
+TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test preferences_page_tests PreferencesPageTests.mm \
+    UI/ScrobblePreferencesController.mm Core/{ScrobbleTrack,ScrobbleNotifications}.mm LastFm/LastFmAuth.mm \
+    Services/{ScrobbleCache,ScrobbleService}.mm Integration/ScrobbleEvents.mm
+
 echo "==> Compiling unit tests (Colours)..."
 mac_test color_utils_tests ColorUtilsTests.mm
 
@@ -67,6 +72,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/scenario_tests"
 "$TEST_BUILD_DIR/widget_view_tests"
 "$TEST_BUILD_DIR/widget_controller_tests"
+"$TEST_BUILD_DIR/preferences_page_tests"
 "$TEST_BUILD_DIR/color_utils_tests"
 
 core_tests_build

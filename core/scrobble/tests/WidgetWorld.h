@@ -12,7 +12,7 @@
 
 #pragma once
 
-#include "FakeWorld.h"
+#include "WorldCommands.h"
 #include "scrobble/WidgetModel.h"
 
 namespace widgetworld {
@@ -224,51 +224,16 @@ inline std::string recentReply(const std::string& list, WallTime now) {
 
 inline void run(Rig& rig, const std::string& command, const Arguments& a) {
     fake::World& w = rig.w;
-    Scrobbler& s = *rig.made;
     const int n = rig.current;
     const auto whole = [&](std::size_t i) { return num::parseInt(a.at(i)).value(); };
-    const auto index = [&] { return static_cast<std::size_t>(whole(0) - 1); };
-    const auto finish = [&](Result<HttpResponse> result) { if (!w.network->finish(index(), std::move(result))) rig.note("nothing waits for that"); };
-    const auto answer = [&](const std::string& body) { finish(FakeHttp::text(200, body)); };
-    const auto play = [&] { return fake::track({a.at(0), a.at(1), whole(2), whole(3)}, w.clock->wall()); };
+    const auto answer = [&](const std::string& body) { if (!w.network->finish(static_cast<std::size_t>(whole(0) - 1), FakeHttp::text(200, body))) rig.note("nothing waits for that"); };
     const auto among = [&](const auto& names, const std::string& name) { return std::ranges::find(names, name) - std::begin(names); };
     using Do = WidgetAction::Do;
 
-    // The world
-    if (command == "set") w.settings->setInt("foo_scrobble." + a.at(0), whole(1));
-    else if (command == "set-text") w.settings->setString("foo_scrobble." + a.at(0), a.at(1));
-    else if (command == "stored") {                         // "-": nothing, as it reads through two fallbacks
-        const std::string key = "foo_scrobble." + a.at(0);
-        const std::string words = w.settings->getString(key, "-");
-        const std::int64_t one = w.settings->getInt(key, -7), other = w.settings->getInt(key, -8);
-        rig.note(words != "-" ? words : one == other ? std::to_string(one) : "-");
-    }
-    else if (command == "account") w.secrets->held = {{"lastfm_session", a.at(0)}, {"lastfm_username", a.at(1)}};
-    else if (command == "advance") {
-        for (std::int64_t i = 0; i < whole(0) * 10; ++i) {
-            w.executor->advance(Millis(100));
-            rig.settle();
-        }
-    }
-    else if (command == "asleep") w.executor->sleep(std::chrono::seconds(whole(0)));
+    if (fake::run(rig.w, *rig.made, [&](std::string line) { rig.note(std::move(line)); }, [&] { rig.settle(); }, command, a)) {}
     else if (command == "chart") answer(chartReply(a.at(1), a.at(2)));
     else if (command == "recent") answer(recentReply(a.at(1), w.clock->wall()));
     else if (command == "total") answer(R"({"recenttracks":{"track":[],"@attr":{"total":")" + a.at(1) + "\"}}}");
-    else if (command == "answer") answer(a.at(1));
-    else if (command == "picture") {
-        const Bytes gif = decodeBase64(scenarios::kPicture).value();
-        answer(std::string(gif.begin(), gif.end()));
-    }
-    else if (command == "accept") answer(R"({"scrobbles":{"@attr":{"accepted":)" + a.at(1) + R"(,"ignored":0}}})");
-    else if (command == "refuse") answer(R"({"error":)" + a.at(1) + R"(,"message":")" + a.at(2) + "\"}");
-    else if (command == "fail") finish(fake::failure(w.network->sent.at(index()).request, whole(1), a.at(2)));
-    // The scrobbler
-    else if (command == "start") s.submitter.start();
-    else if (command == "sign-out") s.auth.signOut();
-    else if (command == "sign-in") s.auth.start(nullptr);
-    else if (command == "queue") s.submitter.submit(play());
-    else if (command == "now-playing") s.submitter.sendNowPlaying(play());
-    else if (command == "clear-now-playing") s.submitter.clearNowPlaying();
     // The widgets
     else if (command == "widget") rig.current = static_cast<int>(whole(0));
     else if (command == "open") {

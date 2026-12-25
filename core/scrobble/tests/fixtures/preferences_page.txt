@@ -1,0 +1,999 @@
+# What the preferences page shows and does. See tests/PreferencesWorld.h.
+# Recorded once from the running code. Never changed to make a test pass.
+
+# The page as it opens
+== a page without an account
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> layout
+page 450x350
+20,20 title Last.fm Scrobbler
+20,50 heading Account
+36,74 account
+36,130 button Sign In with Last.fm
+20,178 heading Scrobbling Options
+36,202 switch Enable scrobbling
+36,226 switch Send Now Playing notifications
+36,250 switch Only scrobble tracks in Media Library
+36,274 switch Scrobble from dynamic sources (radio, etc.)
+20,314 heading Widget Settings
+36,338 Cache chart data for: [No caching, 1 minute, 2 minutes, 5 minutes, 10 minutes, 30 minutes, 1 hour, 4 hours, 12 hours, 1 day, 2 days, 7 days, 30 days, 180 days]
+36,362 Display style: [Default (Grid), Playback 2025 (Bubbles)]
+36,386 switch Show listening streak in footer
+36,410 switch Use glass background effect
+36,434 Background color: [colour] (disabled when glass is on)
+20,474 heading Status
+36,498 line Queue: 0 pending
+36,522 line Session: 0 scrobbled
+20,562 heading Scrobble Queue
+36,586 394x140 table, Artist 120 or 60, Title 120 or 60, Album 100 or 40, Date 80 or 80
+36,734 button Delete Selected
+36,778 hint Scrobbles tracks after 50% or 4 minutes of playback.
+> switch Enable scrobbling
+stored foo_scrobble.enable_now_playing: 1
+stored foo_scrobble.enable_scrobbling: 0
+stored foo_scrobble.submit_dynamic: 1
+stored foo_scrobble.submit_only_library: 0
+Enable scrobbling: off
+> switch Enable scrobbling
+stored foo_scrobble.enable_scrobbling: 1
+Enable scrobbling: on
+> switch Only scrobble tracks in Media Library
+stored foo_scrobble.submit_only_library: 1
+Only scrobble tracks in Media Library: on
+> close
+
+== one switch stores all four
+> set submit_only_library | 1
+stored foo_scrobble.submit_only_library: 1
+> set submit_dynamic | 0
+stored foo_scrobble.submit_dynamic: 0
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: on
+Scrobble from dynamic sources (radio, etc.): off
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> set enable_now_playing | 0
+stored foo_scrobble.enable_now_playing: 0
+> switch Scrobble from dynamic sources (radio, etc.)
+stored foo_scrobble.enable_now_playing: 1
+stored foo_scrobble.enable_scrobbling: 1
+stored foo_scrobble.submit_dynamic: 1
+Scrobble from dynamic sources (radio, etc.): on
+> switch Send Now Playing notifications
+stored foo_scrobble.enable_now_playing: 0
+Send Now Playing notifications: off
+
+== every duration
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> pick Cache chart data for: | No caching
+stored foo_scrobble.widget_cache_duration: 0
+Cache chart data for: No caching
+> pick Cache chart data for: | 1 minute
+stored foo_scrobble.widget_cache_duration: 60
+Cache chart data for: 1 minute
+> pick Cache chart data for: | 2 minutes
+stored foo_scrobble.widget_cache_duration: 120
+Cache chart data for: 2 minutes
+> pick Cache chart data for: | 5 minutes
+stored foo_scrobble.widget_cache_duration: 300
+Cache chart data for: 5 minutes
+> pick Cache chart data for: | 10 minutes
+stored foo_scrobble.widget_cache_duration: 600
+Cache chart data for: 10 minutes
+> pick Cache chart data for: | 30 minutes
+stored foo_scrobble.widget_cache_duration: 1800
+Cache chart data for: 30 minutes
+> pick Cache chart data for: | 1 hour
+stored foo_scrobble.widget_cache_duration: 3600
+Cache chart data for: 1 hour
+> pick Cache chart data for: | 4 hours
+stored foo_scrobble.widget_cache_duration: 14400
+Cache chart data for: 4 hours
+> pick Cache chart data for: | 12 hours
+stored foo_scrobble.widget_cache_duration: 43200
+Cache chart data for: 12 hours
+> pick Cache chart data for: | 1 day
+stored foo_scrobble.widget_cache_duration: 86400
+Cache chart data for: 1 day
+> pick Cache chart data for: | 2 days
+stored foo_scrobble.widget_cache_duration: 172800
+Cache chart data for: 2 days
+> pick Cache chart data for: | 7 days
+stored foo_scrobble.widget_cache_duration: 604800
+Cache chart data for: 7 days
+> pick Cache chart data for: | 30 days
+stored foo_scrobble.widget_cache_duration: 2592000
+Cache chart data for: 30 days
+> pick Cache chart data for: | 180 days
+stored foo_scrobble.widget_cache_duration: 15552000
+Cache chart data for: 180 days
+> pick Cache chart data for: | 180 days
+
+# A stored duration that isn't on offer shows as the next longer one, and stays stored
+== durations between those on offer
+> set widget_cache_duration | -5
+stored foo_scrobble.widget_cache_duration: -5
+> open
+Background color: window
+Cache chart data for: No caching
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> set widget_cache_duration | 0
+stored foo_scrobble.widget_cache_duration: 0
+> open
+> set widget_cache_duration | 1
+stored foo_scrobble.widget_cache_duration: 1
+> open
+Cache chart data for: 1 minute
+> set widget_cache_duration | 60
+stored foo_scrobble.widget_cache_duration: 60
+> open
+> set widget_cache_duration | 61
+stored foo_scrobble.widget_cache_duration: 61
+> open
+Cache chart data for: 2 minutes
+> set widget_cache_duration | 120
+stored foo_scrobble.widget_cache_duration: 120
+> open
+> set widget_cache_duration | 121
+stored foo_scrobble.widget_cache_duration: 121
+> open
+Cache chart data for: 5 minutes
+> set widget_cache_duration | 300
+stored foo_scrobble.widget_cache_duration: 300
+> open
+> set widget_cache_duration | 301
+stored foo_scrobble.widget_cache_duration: 301
+> open
+Cache chart data for: 10 minutes
+> set widget_cache_duration | 600
+stored foo_scrobble.widget_cache_duration: 600
+> open
+> set widget_cache_duration | 601
+stored foo_scrobble.widget_cache_duration: 601
+> open
+Cache chart data for: 30 minutes
+> set widget_cache_duration | 1800
+stored foo_scrobble.widget_cache_duration: 1800
+> open
+> set widget_cache_duration | 1801
+stored foo_scrobble.widget_cache_duration: 1801
+> open
+Cache chart data for: 1 hour
+> set widget_cache_duration | 3600
+stored foo_scrobble.widget_cache_duration: 3600
+> open
+> set widget_cache_duration | 3601
+stored foo_scrobble.widget_cache_duration: 3601
+> open
+Cache chart data for: 4 hours
+> set widget_cache_duration | 14400
+stored foo_scrobble.widget_cache_duration: 14400
+> open
+> set widget_cache_duration | 14401
+stored foo_scrobble.widget_cache_duration: 14401
+> open
+Cache chart data for: 12 hours
+> set widget_cache_duration | 43200
+stored foo_scrobble.widget_cache_duration: 43200
+> open
+> set widget_cache_duration | 43201
+stored foo_scrobble.widget_cache_duration: 43201
+> open
+Cache chart data for: 1 day
+> set widget_cache_duration | 86400
+stored foo_scrobble.widget_cache_duration: 86400
+> open
+> set widget_cache_duration | 86401
+stored foo_scrobble.widget_cache_duration: 86401
+> open
+Cache chart data for: 2 days
+> set widget_cache_duration | 172800
+stored foo_scrobble.widget_cache_duration: 172800
+> open
+> set widget_cache_duration | 172801
+stored foo_scrobble.widget_cache_duration: 172801
+> open
+Cache chart data for: 7 days
+> set widget_cache_duration | 604800
+stored foo_scrobble.widget_cache_duration: 604800
+> open
+> set widget_cache_duration | 604801
+stored foo_scrobble.widget_cache_duration: 604801
+> open
+Cache chart data for: 30 days
+> set widget_cache_duration | 2592000
+stored foo_scrobble.widget_cache_duration: 2592000
+> open
+> set widget_cache_duration | 2592001
+stored foo_scrobble.widget_cache_duration: 2592001
+> open
+Cache chart data for: 180 days
+> set widget_cache_duration | 15552000
+stored foo_scrobble.widget_cache_duration: 15552000
+> open
+> set widget_cache_duration | 99999999999
+stored foo_scrobble.widget_cache_duration: 99999999999
+> open
+
+== the widget's settings
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> pick Display style: | Playback 2025 (Bubbles)
+widgets told of foo_scrobble.widget_display_style
+stored foo_scrobble.widget_display_style: playback2025
+Display style: Playback 2025 (Bubbles)
+> pick Display style: | Playback 2025 (Bubbles)
+widgets told of foo_scrobble.widget_display_style
+> pick Display style: | Default (Grid)
+widgets told of foo_scrobble.widget_display_style
+stored foo_scrobble.widget_display_style: default
+Display style: Default (Grid)
+> switch Show listening streak in footer
+widgets told of foo_scrobble.streak_display_enabled
+stored foo_scrobble.streak_display_enabled: 0
+Show listening streak in footer: off
+> switch Show listening streak in footer
+widgets told of foo_scrobble.streak_display_enabled
+stored foo_scrobble.streak_display_enabled: 1
+Show listening streak in footer: on
+> switch Use glass background effect
+widgets told of foo_scrobble.widget_glass_bg
+stored foo_scrobble.widget_glass_bg: 1
+Background color: window (disabled)
+Use glass background effect: on
+> colour FF336699
+widgets told of foo_scrobble.widget_bg_color
+stored foo_scrobble.widget_bg_color: 4281558681
+Background color: FF336699 (disabled)
+> switch Use glass background effect
+widgets told of foo_scrobble.widget_glass_bg
+stored foo_scrobble.widget_glass_bg: 0
+Background color: FF336699
+Use glass background effect: off
+> colour 80FF4001
+widgets told of foo_scrobble.widget_bg_color
+stored foo_scrobble.widget_bg_color: 2164211713
+Background color: 80FF4001
+> colour 00123456
+widgets told of foo_scrobble.widget_bg_color
+stored foo_scrobble.widget_bg_color: 1193046
+Background color: 00123456
+> open
+Background color: window
+
+== stored for the widget
+> set-text widget_display_style | playback2025
+stored foo_scrobble.widget_display_style: playback2025
+> set widget_glass_bg | 1
+stored foo_scrobble.widget_glass_bg: 1
+> set streak_display_enabled | 0
+stored foo_scrobble.streak_display_enabled: 0
+> set widget_bg_color | 4281558681
+stored foo_scrobble.widget_bg_color: 4281558681
+> open
+Background color: FF336699 (disabled)
+Cache chart data for: 5 minutes
+Display style: Playback 2025 (Bubbles)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: off
+Use glass background effect: on
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> switch Use glass background effect
+widgets told of foo_scrobble.widget_glass_bg
+stored foo_scrobble.widget_glass_bg: 0
+Background color: FF336699
+Use glass background effect: off
+
+== an unknown style and a colour that can't be seen
+> set-text widget_display_style | bubbles
+stored foo_scrobble.widget_display_style: bubbles
+> set widget_bg_color | 1193046
+stored foo_scrobble.widget_bg_color: 1193046
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> set widget_bg_color | 8589934591
+stored foo_scrobble.widget_bg_color: 8589934591
+> open
+Background color: FFFFFFFF
+
+# The page reads the settings once
+== a setting changed elsewhere
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> set-text widget_display_style | playback2025
+stored foo_scrobble.widget_display_style: playback2025
+> set widget_glass_bg | 1
+stored foo_scrobble.widget_glass_bg: 1
+> advance 1
+> open
+Background color: window (disabled)
+Display style: Playback 2025 (Bubbles)
+Use glass background effect: on
+
+== signing in
+> start
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> account-button
+1 sent POST method=auth.getToken
+account: Connecting...
+account button: Sign In with Last.fm (disabled)
+account status: 
+spinner: on
+> account-button
+2 sent POST method=auth.getToken
+> answer 1 | {"token":"t1"}
+browser https://www.last.fm/api/auth/?api_key=testkey&token=t1
+account: Waiting...
+account button: Cancel
+account status: Approve in browser
+> advance 5
+3 sent POST method=auth.getSession&token=t1
+account: Connecting...
+account button: Cancel (disabled)
+account status: 
+> answer 3 | {"error":14,"message":"Not yet"}
+account: Waiting...
+account button: Cancel
+account status: Approve in browser
+> advance 5
+4 sent POST method=auth.getSession&token=t1
+account: Connecting...
+account button: Cancel (disabled)
+account status: 
+> answer 4 | {"session":{"name":"quietfox","key":"k2"}}
+5 sent POST method=user.getInfo&sk=k2
+account: quietfox
+account button: Sign Out
+account status: Signed in
+spinner: off
+> answer 5 | {"user":{"name":"quietfox","image":[{"size":"large","#text":"https://img.example/me.png"}]}}
+6 sent GET https://img.example/me.png
+> picture 6
+picture: on
+> account-button
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+picture: off
+> open
+
+== giving up
+> start
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> account-button
+1 sent POST method=auth.getToken
+account: Connecting...
+account button: Sign In with Last.fm (disabled)
+account status: 
+spinner: on
+> answer 1 | {"token":"t1"}
+browser https://www.last.fm/api/auth/?api_key=testkey&token=t1
+account: Waiting...
+account button: Cancel
+account status: Approve in browser
+> account-button
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+spinner: off
+> account-button
+2 sent POST method=auth.getToken
+account: Connecting...
+account button: Sign In with Last.fm (disabled)
+account status: 
+spinner: on
+> refuse 2 | 8 | Try later
+account: Error
+account button: Try Again
+account status: Try later
+spinner: off
+> account-button
+3 sent POST method=auth.getToken
+account: Connecting...
+account button: Try Again (disabled)
+account status: 
+spinner: on
+> fail 3 | -1009 | The Internet connection appears to be offline.
+account: Error
+account button: Try Again
+account status: The Internet connection appears to be offline.
+spinner: off
+
+== opened while it connects
+> start
+> sign-in
+1 sent POST method=auth.getToken
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Connecting...
+account button: Sign In with Last.fm (disabled)
+account status: 
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: on
+tracks: 
+> answer 1 | {"token":"t1"}
+browser https://www.last.fm/api/auth/?api_key=testkey&token=t1
+account: Waiting...
+account button: Cancel
+account status: Approve in browser
+> close
+> open
+
+== an error before the page opens
+> start
+> sign-in
+1 sent POST method=auth.getToken
+> refuse 1 | 10 | Invalid API key
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Error
+account button: Try Again
+account status: Invalid API key
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+
+== an account of the last run
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: quietfox
+account button: Sign Out
+account status: Signed in
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> answer 1 | {"user":{"name":"quietfox","image":[{"size":"large","#text":"https://img.example/me.png"}]}}
+3 sent GET https://img.example/me.png
+> picture 3
+picture: on
+> close
+> open
+> sign-out
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+picture: off
+
+== the queue
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> start
+> queue Vela Norn | Glass Tide | 222 | 4000
+queue line: Queue: 1 pending
+tracks: Vela Norn / Glass Tide /  / short date, short time -4000
+> queue Ada Rook | Low Water | 180 | 3000
+queue line: Queue: 2 pending
+tracks: Vela Norn / Glass Tide /  / short date, short time -4000; Ada Rook / Low Water /  / short date, short time -3000
+> queue Kožich | Břehy | 180 | 2000
+queue line: Queue: 3 pending
+tracks: Vela Norn / Glass Tide /  / short date, short time -4000; Ada Rook / Low Water /  / short date, short time -3000; Kožich / Břehy /  / short date, short time -2000
+> select 1
+delete button: on
+selected: 1
+> delete no
+warns: Delete "Ada Rook - Low Water" from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+> delete yes
+warns: Delete "Ada Rook - Low Water" from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+delete button: off
+queue line: Queue: 2 pending
+selected: 
+tracks: Vela Norn / Glass Tide /  / short date, short time -4000; Kožich / Břehy /  / short date, short time -2000
+> select 0 1
+delete button: on
+selected: 0 1
+> delete yes
+warns: Delete 2 tracks from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+delete button: off
+queue line: Queue: 0 pending
+selected: 
+tracks: 
+> delete yes
+
+== plays of the last run
+> saved Vela Norn | Slow Tide | Low Water | 1803800000
+> saved Ada Rook | A "Quoted" % Name | - | 1803800300
+> saved Sleet | Undated | - | 0
+> saved Sleet | Early | - | -5
+> start
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 4 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: Vela Norn / Slow Tide / Low Water / short date, short time -102400; Ada Rook / A "Quoted" % Name /  / short date, short time -102100; Sleet / Undated /  / ; Sleet / Early /  / 
+> select 1
+delete button: on
+selected: 1
+> delete no
+warns: Delete "Ada Rook - A "Quoted" % Name" from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+> select 0 2
+selected: 0 2
+> delete no
+warns: Delete 2 tracks from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+> select
+delete button: off
+selected: 
+> delete yes
+
+== plays that are being sent
+> account k1 | quietfox
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+account: quietfox
+account button: Sign Out
+account status: Signed in
+> queue Vela Norn | Glass Tide | 222 | 4000
+3 sent scrobbles Glass%20Tide
+queue line: Queue: 0 pending, 1 submitting
+> queue Ada Rook | Low Water | 180 | 3000
+queue line: Queue: 1 pending, 1 submitting
+tracks: Ada Rook / Low Water /  / short date, short time -3000
+> queue Sleet | Glass | 180 | 2000
+queue line: Queue: 2 pending, 1 submitting
+tracks: Ada Rook / Low Water /  / short date, short time -3000; Sleet / Glass /  / short date, short time -2000
+> accept 2 | 1
+> advance 5
+> accept 3 | 2
+4 sent scrobbles Low%20Water, Glass
+queue line: Queue: 0 pending, 2 submitting
+session line: Session: 2 scrobbled
+tracks: 
+> advance 5
+> accept 4 | 1
+queue line: Queue: 0 pending
+session line: Session: 3 scrobbled
+> advance 5
+
+== a list that changes under the question
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> start
+> queue Vela Norn | One | 200 | 4000
+queue line: Queue: 1 pending
+tracks: Vela Norn / One /  / short date, short time -4000
+> queue Vela Norn | Two | 200 | 3000
+queue line: Queue: 2 pending
+tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Two /  / short date, short time -3000
+> queue Vela Norn | Three | 200 | 2000
+queue line: Queue: 3 pending
+tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000
+> queue Vela Norn | Four | 200 | 1000
+queue line: Queue: 4 pending
+tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000; Vela Norn / Four /  / short date, short time -1000
+> select 1
+delete button: on
+selected: 1
+> meanwhile queue | Vela Norn | Five | 200 | 500
+> delete yes
+warns: Delete "Vela Norn - Two" from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+delete button: off
+queue line: Queue: 5 pending
+selected: 
+tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000; Vela Norn / Four /  / short date, short time -1000; Vela Norn / Five /  / short date, short time -500
+queue line: Queue: 4 pending
+tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Three /  / short date, short time -2000; Vela Norn / Four /  / short date, short time -1000; Vela Norn / Five /  / short date, short time -500
+> select 0 1 2 3
+delete button: on
+selected: 0 1 2 3
+> meanwhile account-button
+> delete no
+warns: Delete 4 tracks from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+1 sent POST method=auth.getToken
+account: Connecting...
+account button: Sign In with Last.fm (disabled)
+account status: 
+spinner: on
+
+== a list that gets shorter under the question
+> account k1 | quietfox
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+account: quietfox
+account button: Sign Out
+account status: Signed in
+> queue Vela Norn | One | 200 | 4000
+3 sent scrobbles One
+queue line: Queue: 0 pending, 1 submitting
+> queue Vela Norn | Two | 200 | 3000
+queue line: Queue: 1 pending, 1 submitting
+tracks: Vela Norn / Two /  / short date, short time -3000
+> queue Vela Norn | Three | 200 | 2000
+queue line: Queue: 2 pending, 1 submitting
+tracks: Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000
+> select 0 1
+delete button: on
+selected: 0 1
+> meanwhile accept | 3 | 1
+> delete yes
+warns: Delete 2 tracks from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+4 sent scrobbles Two, Three
+delete button: off
+queue line: Queue: 0 pending, 2 submitting
+selected: 
+session line: Session: 1 scrobbled
+tracks: 
+
+# A defect: the rows are looked up after the answer, so it is not the play that was asked about that goes
+== a play that comes back under the question
+> account k1 | quietfox
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+account: quietfox
+account button: Sign Out
+account status: Signed in
+> queue Vela Norn | One | 200 | 4000
+3 sent scrobbles One
+queue line: Queue: 0 pending, 1 submitting
+> queue Vela Norn | Two | 200 | 3000
+queue line: Queue: 1 pending, 1 submitting
+tracks: Vela Norn / Two /  / short date, short time -3000
+> queue Vela Norn | Three | 200 | 2000
+queue line: Queue: 2 pending, 1 submitting
+tracks: Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000
+> select 0
+delete button: on
+selected: 0
+> meanwhile refuse | 3 | 11 | Service Offline
+> delete yes
+warns: Delete "Vela Norn - Two" from the scrobble queue? / These tracks will not be scrobbled to Last.fm. [Delete] [Cancel]
+delete button: off
+queue line: Queue: 3 pending
+selected: 
+tracks: Vela Norn / One /  / short date, short time -4000; Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000
+queue line: Queue: 2 pending
+tracks: Vela Norn / Two /  / short date, short time -3000; Vela Norn / Three /  / short date, short time -2000
+
+== a page that is closed
+> open
+Background color: window
+Cache chart data for: 5 minutes
+Display style: Default (Grid)
+Enable scrobbling: on
+Only scrobble tracks in Media Library: off
+Scrobble from dynamic sources (radio, etc.): on
+Send Now Playing notifications: on
+Show listening streak in footer: on
+Use glass background effect: off
+account: Not signed in
+account button: Sign In with Last.fm
+account status: Sign in to scrobble
+delete button: off
+picture: off
+queue line: Queue: 0 pending
+selected: 
+session line: Session: 0 scrobbled
+spinner: off
+tracks: 
+> start
+> close
+> queue Vela Norn | Glass Tide | 222 | 4000
+> sign-in
+1 sent POST method=auth.getToken
+> answer 1 | {"token":"t1"}
+browser https://www.last.fm/api/auth/?api_key=testkey&token=t1
