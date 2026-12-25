@@ -33,7 +33,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Effects DSP | IIR, WahWah | Unstable above half the sample rate | recorded |
 | Effects DSP | tag overrides `pitch_amt`, `tempo_amt`, `pbrate_amt` | Never apply: nothing calls `on_new_track` | reading only |
 | Effects DSP | stretch effects | The tail of a stream isn't played at the end | the map |
-| Playback Controls | `VolumeModel::toggleMute` | The button knows only the volume of its own last mute. If the player was silenced another way, unmuting sends 0 dB (full volume) or an old value | `VolumeModelTests.cpp` |
 | Playback Controls | `ButtonOrder::move` | A drop in the compact view saves the order without Stop and track info; both are then missing in the full view | `ButtonOrderTests.cpp` |
 | Playback Controls | `ClassicLayout` | Edit mode mixes view and row coordinates: drop line and presses are 8 points off | `ClassicLayoutTests.cpp` |
 | Queue Manager | `StopAfterQueuePolicy::onQueueAdvancedToEmpty` | Doesn't know whether Stop After Current was already set, so a later refill or skip can clear a flag the user had set | in part; needs a look in the app |
@@ -114,7 +113,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Level Meter | `MeterSession::tick` | If the panel was at rest and sound comes and goes while its window is covered, the old maxima and loudness stay on screen after uncovering, until something else redraws them | `MeterSessionTests.cpp` |
 | Level Meter | preferences page | A stored style other than 0 or 1 can show the other style's page than the meter draws (-1: Analog page, digital meter) | `MeterPreferencesTests.cpp` |
 | Level Meter | preferences page | Numbers are cut to 32 bits and shown unclamped, e.g. "RMS window -2147483648 ms" | `preferences.txt` |
-| Playback Controls | `PlayerUpdates` | Only the panel shown last follows the player; when it goes, no other panel takes over until one is shown again | `PlayerUpdatesTests.cpp` |
 | Playback Controls | stacked view narrower than 238 points | Which edge was cut off depended on earlier sizes. Settled by step 4: the right edge always stays | `StackedLayoutTests.cpp` |
 | Plorg | - | A quote followed by a combining mark is written unescaped; a real YAML parser may refuse it | `TreeTextTests`, lost names |
 | Plorg | - | The model doesn't stop a folder from being moved into itself; only the drop code checks | none |
