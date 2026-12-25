@@ -38,14 +38,15 @@ static bool isShownHiRes(const OptionalText &audioQuality, const MediaTags &medi
     return shown == "HI_RES_LOSSLESS" || shown == "HI_RES";
 }
 
-std::string artworkUrl(const OptionalText &imageId) {
+std::string artworkUrl(const OptionalText &imageId, int size) {
     if (!imageId || imageId->empty() ||
         imageId->find_first_not_of("0123456789abcdefABCDEF-") != std::string::npos) {
         return {};
     }
     std::string path = *imageId;
     std::ranges::replace(path, '-', '/');
-    return "https://resources.tidal.com/images/" + path + "/320x320.jpg";
+    const std::string side = std::to_string(size);
+    return "https://resources.tidal.com/images/" + path + "/" + side + "x" + side + ".jpg";
 }
 
 std::string qualityBadge(const OptionalText &audioQuality, const MediaTags &mediaTags) {

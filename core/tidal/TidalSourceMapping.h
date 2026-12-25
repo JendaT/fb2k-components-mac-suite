@@ -96,9 +96,10 @@ std::string qualityBadge(const OptionalText &audioQuality, const std::optional<s
 std::string qualityBadgeNote(const OptionalText &audioQuality,
                              const std::optional<std::vector<std::string>> &mediaTags);
 
-// 320x320 rendition of a TIDAL image id (album cover, artist picture, square
-// playlist image); empty for an id that is not hex digits and hyphens.
-std::string artworkUrl(const OptionalText &imageId);
+// Square rendition of a TIDAL image id (album cover, artist picture, square
+// playlist image); empty for an id that is not hex digits and hyphens. The
+// sizes there are depend on the kind; all have 320.
+std::string artworkUrl(const OptionalText &imageId, int size = 320);
 
 // signed_out without a session or after a rejected refresh, decided without
 // any request; else ready.

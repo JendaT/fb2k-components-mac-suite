@@ -1,149 +1,101 @@
 //
-//  TidalPrefetch.mm
-//  foo_jl_tidal_mac
+//  TidalPrefetch.cpp
 //
-//  Warms the DASH cache ahead of playback. When a track starts, resolve
-//  and pre-assemble the track that plays after it (the queue head, else the
-//  next entry in the playing playlist) so that when fb2k opens it, its DASH
-//  blob is already in memory.
+//  When a track starts, resolves and downloads the one that plays after it, so
+//  that it opens without a gap
 //
 
-#include "../fb2k_sdk.h"
+#include "tidal/PlaybackPolicy.h"
 #include "tidal/URLUtils.h"
-#include "../Core/TidalNamespace.h"
 #include "tidal/fb2k/TidalConfig.h"
-#import "../Core/TidalModels.h"
-#import "../Services/TidalStreamResolver.h"
-#import "SharedDashCache.h"
+#include "tidal/fb2k/TidalHost.h"
 
+JL_COMPONENT_BEGIN(tidal)
 namespace {
 
-// Every reason the prefetch can decline is logged (debug). It used to return
-// silently from each of them, so a prefetch that never ran looked exactly like
-// one that ran and missed, and the only symptom was a gap before the next track.
-static void logSkip(const char *reason) {
-    tidal::logDebug((std::string("Prefetch skipped: ") + reason).c_str());
-}
+// Every reason not to is logged: a prefetch that never ran would look exactly
+// like one that ran and missed, and show only as a gap before the next track.
+void logSkip(const char *reason) { logDebug(std::string("Prefetch skipped: ") + reason); }
 
-// The track fb2k will play after `current`, or an empty handle.
-//
-// The playback queue wins: whatever is queued plays next regardless of the
-// playlist. Otherwise it is the playlist entry after the playing one. The
-// SDK's own lookup for that position gives up whenever the playing item has
-// left the playlist it started from, so fall back to finding the handle in
-// the playing playlist (first occurrence; a duplicate entry may pick the
-// wrong neighbour, which only costs a cache miss).
-static metadb_handle_ptr nextTrackAfter(const metadb_handle_ptr &current) {
-    auto pm = playlist_manager::get();
+/// The track foobar2000 will play after `current`, or an empty handle.
+///
+/// The queue wins: what is in it plays next whatever the playlist has. Else it
+/// is the entry after the playing one. The SDK's own lookup for that position
+/// gives up when the playing item has left the playlist it started from, so
+/// then look for the handle in the playing playlist (the first one; with
+/// duplicates it may be the wrong neighbour, which only costs a cache miss).
+metadb_handle_ptr nextTrackAfter(const metadb_handle_ptr &current) {
+    const auto playlists = playlist_manager::get();
 
-    if (pm->queue_get_count() > 0) {
+    if (playlists->queue_get_count() > 0) {
         pfc::list_t<t_playback_queue_item> queue;
-        pm->queue_get_contents(queue);
+        playlists->queue_get_contents(queue);
         if (queue.get_count() > 0) return queue[0].m_handle;
     }
 
-    t_size playlistIdx = pfc_infinite, itemIdx = pfc_infinite;
-    if (!pm->get_playing_item_location(&playlistIdx, &itemIdx)) {
-        playlistIdx = pm->get_playing_playlist();
-        if (playlistIdx == pfc_infinite || playlistIdx >= pm->get_playlist_count()) {
+    constexpr t_size none = ~static_cast<t_size>(0);
+    t_size playlist = none, item = none;
+    if (!playlists->get_playing_item_location(&playlist, &item)) {
+        playlist = playlists->get_playing_playlist();
+        if (playlist == none || playlist >= playlists->get_playlist_count()) {
             logSkip("no playing playlist");
-            return metadb_handle_ptr();
+            return {};
         }
-        if (current.is_empty() || !pm->playlist_find_item(playlistIdx, current, itemIdx)) {
+        if (current.is_empty() || !playlists->playlist_find_item(playlist, current, item)) {
             logSkip("playing track not found in the playing playlist");
-            return metadb_handle_ptr();
+            return {};
         }
     }
-
-    t_size nextIdx = itemIdx + 1;
-    if (nextIdx >= pm->playlist_get_item_count(playlistIdx)) {
+    if (item + 1 >= playlists->playlist_get_item_count(playlist)) {
         logSkip("playing track is the last in its playlist");
-        return metadb_handle_ptr();
+        return {};
     }
-    return pm->playlist_get_item_handle(playlistIdx, nextIdx);
+    return playlists->playlist_get_item_handle(playlist, item + 1);
+}
+
+void prefetch(const char *path) {
+    const auto parsed = parseUrl(path);
+    if (!parsed || parsed->type != ContentType::Track) return logSkip("next track is not a Tidal track");
+
+    // The entry's own quality, if it has one: what the decoder will ask for.
+    const Quality wanted = parsed->quality.value_or(TidalConfig::getPreferredQuality());
+    TidalComponent &tidal = component();
+    tidal.platform.services.streams.resolveStream(
+        parsed->id, wanted, [&tidal, id = parsed->id, wanted](const Shared<PlaybackInfo> &info, const std::optional<Failure> &failure) {
+            if (!info) {
+                return logInfo(("Prefetch of next track " + id + " failed: " + (failure ? failure->message : "no playback info")).c_str());
+            }
+            // The decoder waits for the tags, too.
+            tidal.platform.services.streams.fetchTrack(id, [](const Shared<Track> &, const std::optional<Failure> &) {});
+
+            if (!isInSegments(*info, true)) return;
+            // At the resolved quality, which is what the decoder looks for, and
+            // may be lower than the one asked for.
+            logDebug("Prefetching next track " + id + " at " + std::string(qualityName(info->quality)) + " (requested " +
+                     std::string(qualityName(wanted)) + ", " + std::to_string(info->dashSegmentCount) + " segments)");
+            tidal.platform.dash.prefetch(dashTrack(id, *info));
+        });
 }
 
 class TidalPrefetch : public play_callback_static {
 public:
-    unsigned get_flags() override {
-        return flag_on_playback_new_track;
-    }
+    unsigned get_flags() override { return flag_on_playback_new_track; }
 
     void on_playback_new_track(metadb_handle_ptr track) override {
-        @autoreleasepool {
-            // Proves the hook fires at all: no line here after a track starts
-            // means fb2k never delivered the callback.
-            tidal::logDebug("Prefetch: track started, looking up the next one");
-            if (!tidal::TidalConfig::isDASHEnabled()) {
-                logSkip("DASH disabled");
-                return;
-            }
+        logDebug("Prefetch: track started, looking up the next one");
+        if (!TidalConfig::isDASHEnabled()) return logSkip("DASH disabled");
 
-            // Playlist calls can throw; this runs inside fb2k's callback
-            // dispatch, where an escaping exception takes the host down.
-            metadb_handle_ptr next;
-            try {
-                next = nextTrackAfter(track);
-            } catch (const std::exception &e) {
-                logSkip(e.what());
-                return;
-            }
-            if (next.is_empty()) return;
-            warm(next);
+        // Playlist calls can throw, and an exception that leaves this callback
+        // ends foobar2000.
+        metadb_handle_ptr next;
+        try {
+            next = nextTrackAfter(track);
+        } catch (const std::exception &e) {
+            return logSkip(e.what());
         }
+        if (next.is_valid()) prefetch(next->get_path());
     }
 
-private:
-    void warm(const metadb_handle_ptr &next) {
-        auto parsed = tidal::parseUrl(next->get_path());
-        if (!parsed.has_value() || parsed->type != tidal::ContentType::Track) {
-            logSkip("next track is not a Tidal track");
-            return;
-        }
-
-        NSString *trackID = [NSString stringWithUTF8String:parsed->id.c_str()];
-
-        // Resolve at the tier the ENTRY asks for, not the global
-        // preference: a "?q=" pin must resolve the same stream the
-        // decoder will later ask for.
-        JLTidalQuality requested = parsed->quality
-            ? JLTidalQualityFromCore(*parsed->quality)
-            : JLTidalQualityFromCore(tidal::TidalConfig::getPreferredQuality());
-
-        // Resolve (cached playback info is fast) then warm the blob.
-        [[JLTidalStreamResolver shared] resolveStreamForTrackID:trackID
-                                                        quality:requested
-                                                     completion:^(JLTidalPlaybackInfo *info, NSError *error) {
-            if (!info) {
-                tidal::logInfo([[NSString stringWithFormat:@"Prefetch of next track %@ failed: %@",
-                                 trackID, error.localizedDescription ?: @"no playback info"] UTF8String]);
-                return;
-            }
-
-            // Warm metadata too: the decoder blocks on this for up to
-            // 8s before it can open the stream, so a cold metadata
-            // cache stalls the very track-change the prefetch exists
-            // to make seamless.
-            [[JLTidalStreamResolver shared] getMetadataForTrackID:trackID
-                                                       completion:^(JLTidalTrack *t, NSError *e) {}];
-
-            if (info.dashSegmentCount > 0 && info.dashMediaTemplate.length > 0) {
-                // Key on the RESOLVED quality, which is what the
-                // decoder looks up. Keying on the requested tier made
-                // the prefetch miss for every track Tidal answers at a
-                // lower tier than asked.
-                tidal::logDebug([[NSString stringWithFormat:
-                                 @"Prefetching next track %@ at %@ (requested %@, %ld segments)",
-                                 trackID, JLTidalQualityToString(info.quality),
-                                 JLTidalQualityToString(requested),
-                                 (long)info.dashSegmentCount] UTF8String]);
-                tidal::sharedDashCache().prefetch(tidal::dashTrack(jl::str(trackID), *info.core));
-            }
-        }];
-    }
-
-public:
-    // Unused callbacks
     void on_playback_starting(play_control::t_track_command, bool) override {}
     void on_playback_stop(play_control::t_stop_reason) override {}
     void on_playback_seek(double) override {}
@@ -157,4 +109,5 @@ public:
 
 FB2K_SERVICE_FACTORY(TidalPrefetch);
 
-} // anonymous namespace
+}
+JL_COMPONENT_END

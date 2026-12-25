@@ -9,16 +9,19 @@
 #include "common/tests/Check.h"
 #include "common/tests/Fakes.h"
 #include "tidal/fb2k/TidalDashFlacFile.h"
+#include "tidal/fb2k/TidalHost.h"
 #include "tidal/fb2k/TidalMenuActions.h"
 #include "tidal/tests/Fmp4Flac.h"
+#include <stdexcept>
 #include <thread>
 
-// The menus are linked into this program, too, and nothing here opens one.
+// The whole component is linked into this program, and nothing here uses the rest of it.
 JL_COMPONENT_BEGIN(tidal)
 void copyTextToClipboard(const std::string &) {}
 bool canStartSync() { return false; }
 std::optional<std::string> startSync(SyncDirection) { return std::nullopt; }
 void showMessage(std::string_view, const std::string &) {}
+TidalPlatform tidalPlatform() { throw std::logic_error("not here"); }
 JL_COMPONENT_END
 
 using namespace jl;

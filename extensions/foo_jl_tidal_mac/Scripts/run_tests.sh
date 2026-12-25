@@ -108,8 +108,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/auth_service_tests"
 
-# What foobar2000 calls to play a track, over the real SDK. The program checks the waits' time limits with a clock of
-# its own, so the wait has another name in the sources.
+# What foobar2000 calls to play a track, over the real SDK.
 SDK_FLAGS=(-DFOOBAR2000_HAVE_CFG_VAR_LEGACY=1 -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" -isystem "$SDK_DIR/pfc"
     -Xlinker "$SDK_DIR/foobar2000/foobar2000_component_client/build/Release/libfoobar2000_component_client.a"
     -Xlinker "$SDK_DIR/foobar2000/helpers/build/Release/libfoobar2000_SDK_helpers.a"
@@ -117,18 +116,14 @@ SDK_FLAGS=(-DFOOBAR2000_HAVE_CFG_VAR_LEGACY=1 -isystem "$SDK_DIR" -isystem "$SDK
     -Xlinker "$SDK_DIR/foobar2000/shared/build/Release/libshared.a"
     -Xlinker "$SDK_DIR/pfc/build/Release/libpfc.a" -framework Cocoa)
 echo "==> Compiling unit tests (Player)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" -Ddispatch_semaphore_wait=playerTestWait \
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/PlayerTests.mm" \
     "$PROJECT_DIR/src/Integration/Main.mm" \
     "$PROJECT_DIR/src/Integration/SharedDashCache.mm" \
-    "$PROJECT_DIR/src/Integration/TidalAlbumArtExtractor.mm" \
-    "$PROJECT_DIR/src/Integration/TidalInputDecoder.mm" \
-    "$PROJECT_DIR/src/Integration/TidalPrefetch.mm" \
     "$PROJECT_DIR/src/Integration/TidalSourceProvider.mm" \
     "$PROJECT_DIR/src/Services/TidalSharedServices.mm" \
-    "$PROJECT_DIR/src/Services/TidalStreamResolver.mm" \
-    "$PROJECT_DIR/src/UI/TidalAlbumArtCache.mm" \
-    "$CORE_DIR/fb2k/TidalConfig.cpp" "$CORE_DIR/fb2k/TidalDashFlacFile.cpp" "$CORE_DIR/fb2k/TidalMemoryFile.cpp" \
+    "$CORE_DIR"/fb2k/{TidalAlbumArtExtractor,TidalConfig,TidalDashFlacFile,TidalHost,TidalInputDecoder}.cpp \
+    "$CORE_DIR"/fb2k/{TidalMemoryFile,TidalPrefetch,TidalSources,TidalTrackInfo}.cpp \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/player_tests"

@@ -10,8 +10,8 @@
 #include "../fb2k_sdk.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/fb2k/TidalConfig.h"
+#include "tidal/fb2k/TidalTrackInfo.h"
 #import "../Core/SharedStreamCache.h"
-#import "../Integration/TidalInputDecoder.h"
 #import "../API/TidalConstants.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
@@ -973,7 +973,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     // Stored info carries the values the info reader wrote; clear them now
     // rather than waiting for each track to be read again.
     try {
-        size_t changed = tidal::stripStoredTidalReplayGain();
+        size_t changed = tidal::stripStoredReplayGain();
         tidal::logInfo([[NSString stringWithFormat:@"TIDAL ReplayGain off: cleared stored values on %zu track(s)",
                          changed] UTF8String]);
     } catch (const std::exception &e) {

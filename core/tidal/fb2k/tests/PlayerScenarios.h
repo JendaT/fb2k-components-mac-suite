@@ -192,8 +192,13 @@ public:
     }
     static ByteView bytesOf(const std::string &s) { return {reinterpret_cast<const std::uint8_t *>(s.data()), s.size()}; }
 
+    /// A segment once: one of a download that is given up for another may or may not have been sent before.
     void asked() {
-        for (const std::string &key : rig.net.takeAsked()) w.line("asked " + key);
+        std::string last;
+        for (const std::string &key : rig.net.takeAsked()) {
+            if (key != last || key.find("/dash/") == std::string::npos) w.line("asked " + key);
+            last = key;
+        }
         std::vector<std::string> lines = w.takeElsewhere();
         std::ranges::sort(lines);
         for (const std::string &line : lines) w.line(line);
@@ -236,6 +241,20 @@ public:
                   abort.abort();
               }) {}
         ~AbortWhenAsked() { thread.join(); }
+        std::thread thread;
+    };
+
+    /// Lets time fly once TIDAL has been asked this, and not before: what is
+    /// answered on the way there may take its time on a busy machine.
+    struct HurryWhenAsked {
+        HurryWhenAsked(Rig &rig, std::string key)
+            : thread([&rig, key = std::move(key)] {
+                  waitFor([&] { return rig.net.wasAsked(key); });
+                  rig.setTick(Millis(1));
+              }) {
+            rig.setTick(Millis(100));
+        }
+        ~HurryWhenAsked() { thread.join(); }
         std::thread thread;
     };
 
@@ -492,8 +511,10 @@ inline const std::vector<Scenario> &scenarios() {
              file_info_impl moving;
              double delta = 0;
              h.say("dynamic info");
-             h.w.line(std::string(d->get_dynamic_info(moving, delta) ? "yes " : "no ") + num::fixed(delta, 2));
-             h.w.line(std::string(d->get_dynamic_info_track(moving, delta) ? "yes " : "no ") + num::fixed(delta, 2));
+             const bool moves = d->get_dynamic_info(moving, delta);
+             h.w.line((moves ? "yes " : "no ") + num::fixed(delta, 2));
+             const bool movesTrack = d->get_dynamic_info_track(moving, delta);
+             h.w.line((movesTrack ? "yes " : "no ") + num::fixed(delta, 2));
              h.show(moving);
              d->on_idle(abort);
              const t_filestats stats = d->get_file_stats(abort);
@@ -654,7 +675,10 @@ inline const std::vector<Scenario> &scenarios() {
              h.track("1101", 1);
              h.direct("1101", "HI_RES_LOSSLESS", "AAC", "12345678");
              h.rig.net.hold(Host::trackPath("1101"), true);
-             h.info(h.open("tidal://track/1101"));
+             {
+                 const Host::HurryWhenAsked watcher(h.rig, Host::trackPath("1101"));
+                 h.info(h.open("tidal://track/1101"));
+             }
              h.awaitAsked(Host::streamPath("1100", "HI_RES_LOSSLESS"));
              h.awaitAsked(Host::trackPath("1101"));
          }},
@@ -1123,11 +1147,13 @@ inline const std::vector<Scenario> &scenarios() {
                  h.art("tidal://track/1511", two);
              }
              abort_callback_impl never;
-             h.rig.setTick(Millis(1));
              const std::string late = "https://resources.tidal.com/images/ab12/cd34/1512/640x640.jpg";
              h.track("1512", 1, Host::onAlbum("1512"));
              h.rig.net.hold(late, true);
-             h.art("tidal://track/1512", never, late);
+             {
+                 const Host::HurryWhenAsked watcher(h.rig, late);
+                 h.art("tidal://track/1512", never, late);
+             }
              h.rig.net.hold(Host::trackPath("1513"), true);
              h.art("tidal://track/1513", never, Host::trackPath("1513"));
          }},

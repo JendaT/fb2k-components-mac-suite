@@ -15,7 +15,6 @@
 #import "../src/API/TidalAPIPrivate.h"
 #import "../src/API/TidalAPITesting.h"
 #import "../src/Integration/SharedDashCache.h"
-#import "../src/Integration/TidalInputDecoder.h"
 #import "../src/Integration/TidalLibrarySaver.h"
 #import "../src/Integration/TidalLookupService.h"
 #import "../src/Services/TidalAuthService.h"
@@ -24,7 +23,9 @@
 #import "../src/UI/TidalDownloadPanel.h"
 #import "../src/UI/TidalPreferencesController.h"
 #include "../../../shared/jl_source_api_v2.h"
+#include "tidal/Arrival.h"
 #include "tidal/TidalQuit.h"
+#include "tidal/fb2k/TidalTrackInfo.h"
 #include "TestHarness.h"
 #include <objc/runtime.h>
 
@@ -124,15 +125,6 @@ static void replaceNetwork(void) {
     }
 }
 
-#pragma mark - The clock of the waits
-
-// The sources under test are compiled with dispatch_semaphore_wait renamed to this.
-static std::atomic<int> g_tick{100};
-extern "C" intptr_t realSemaphoreWait(dispatch_semaphore_t semaphore, dispatch_time_t until) __asm("_dispatch_semaphore_wait");
-extern "C" intptr_t playerTestWait(dispatch_semaphore_t semaphore, dispatch_time_t) {
-    return realSemaphoreWait(semaphore, dispatch_time(DISPATCH_TIME_NOW, g_tick * (int64_t)NSEC_PER_MSEC));
-}
-
 #pragma mark - foobar2000's window
 
 struct Window : ui_control {
@@ -150,10 +142,10 @@ extern "C" foobar2000_client *foobar2000_get_interface(foobar2000_api *, void *)
 struct MacRig final : Rig {
     foobar2000_client &client = *foobar2000_get_interface(&program(), nullptr);
     foobar2000_client &component() override { return client; }
-    void setTick(jl::Millis tick) override { g_tick = static_cast<int>(tick.count()); }
+    void setTick(jl::Millis tick) override { lookInterval = tick; }
     bool isDownloaded(const std::string &trackId, Quality quality) override { return sharedDashCache().cached(trackId, quality) != nullptr; }
     bool isKnown(const std::string &trackId) override { return sharedServices().streams.cachedTrack(trackId) != nullptr; }
-    std::size_t stripReplayGain() override { return stripStoredTidalReplayGain(); }
+    std::size_t stripReplayGain() override { return stripStoredReplayGain(); }
 };
 
 static service_ptr_t<initquit> startAndQuit(MacRig &rig) {

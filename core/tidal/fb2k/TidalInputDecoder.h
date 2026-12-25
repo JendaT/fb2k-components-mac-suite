@@ -1,160 +1,101 @@
 //
 //  TidalInputDecoder.h
-//  foo_jl_tidal_mac
 //
-//  Input decoder for tidal:// URLs
+//  Input for tidal:// URLs: resolves the stream, hands it to foobar2000's own
+//  decoder for it and passes that one's audio on
 //
 
 #pragma once
 
-#include "../fb2k_sdk.h"
-#include "../Core/TidalModels.h"
-#import "../Services/TidalStreamResolver.h"
-#include "../Core/TidalNamespace.h"
+#include <SDK/foobar2000.h>
 #include "tidal/DashCache.h"
+#include "tidal/StreamResolver.h"
 #include <atomic>
-#include <optional>
-#include <string>
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
-// Input decoder for Tidal streaming URLs
-// Wraps underlying HTTP decoder after resolving stream URL
 class TidalInputDecoder : public input_decoder_v2 {
 public:
-    TidalInputDecoder();
     ~TidalInputDecoder();
 
-    // input_info_reader interface
-    t_uint32 get_subsong_count() override;
-    t_uint32 get_subsong(t_uint32 p_index) override;
-    void get_info(t_uint32 p_subsong, file_info& p_info, abort_callback& p_abort) override;
-    t_filestats get_file_stats(abort_callback& p_abort) override;
-
-    // input_decoder interface
-    void initialize(t_uint32 p_subsong, unsigned p_flags, abort_callback& p_abort) override;
-    bool run(audio_chunk& p_chunk, abort_callback& p_abort) override;
-    void seek(double p_seconds, abort_callback& p_abort) override;
-    bool can_seek() override;
-    bool get_dynamic_info(file_info& p_out, double& p_timestamp_delta) override;
-    bool get_dynamic_info_track(file_info& p_out, double& p_timestamp_delta) override;
-    void on_idle(abort_callback& p_abort) override;
-
-    // input_decoder_v2 interface
-    bool run_raw(audio_chunk& out, mem_block_container& outRaw, abort_callback& abort) override;
-    void set_logger(event_logger::ptr ptr) override;
-
-    // Opening
-    void open(const char* p_path, abort_callback& p_abort);
-
-private:
-    // Resolve stream and open underlying decoder
-    void openStream(abort_callback& p_abort);
-
-    // Try to reopen on 403 error
-    bool tryReopen(abort_callback& p_abort);
-
-    // Start a DASH FLAC track before its download finishes: open fb2k's FLAC
-    // decoder on the remuxed stream. False when the track cannot be served
-    // that way, leaving the caller to wait for the whole blob instead.
-    bool openProgressive(const DashTrack& dash, JLTidalPlaybackInfo* info, abort_callback& p_abort);
-
-    // Seek while still progressive: wait for the whole blob, then hand over
-    // to the MP4 demuxer, which can seek anywhere in it.
-    void seekProgressive(double p_seconds, abort_callback& p_abort);
-
-    // Ask the resolver for this entry's stream, honouring its quality pin.
-    void resolveStream(NSString* trackIDStr, JLTidalStreamResolverCompletion completion);
-
-    // Seconds of audio delivered so far (reset by seek).
-    double decodedSeconds() const { return m_decodedSeconds; }
-
-    std::string m_path;  // as the playlist entry has it
-    std::string m_trackID;
-    // Quality pinned on the playlist entry ("?q="); empty = global preference.
-    std::optional<JLTidalQuality> m_pinnedQuality;
-    std::string m_streamURL;
-    __strong JLTidalPlaybackInfo* m_playbackInfo;
-    __strong JLTidalTrack* m_trackInfo;
-    service_ptr_t<input_decoder> m_decoder;
-    // Set while m_decoder reads a download still in flight (openProgressive).
-    std::shared_ptr<DashStream> m_dashStream;
-    event_logger::ptr m_logger;
-    std::atomic<bool> m_abortFlag;
-    // Decoded position, so a mid-track re-resolve can seek back to where
-    // playback actually was instead of restarting the track.
-    double m_decodedSeconds = 0.0;
-    bool m_initialized;
-    unsigned m_flags;
-    t_uint32 m_subsong;
-    bool m_403Retry;
-    uint64_t m_samplesDelivered;
-};
-
-// Info reader that fetches metadata from Tidal API
-class TidalInfoReader : public input_info_reader {
-public:
-    TidalInfoReader();
-
-    // Open and fetch metadata
-    void open(const char* p_path, abort_callback& p_abort);
+    void open(const char *path, abort_callback &abort);
 
     // input_info_reader interface
     t_uint32 get_subsong_count() override { return 1; }
-    t_uint32 get_subsong(t_uint32 p_index) override { return 0; }
-    void get_info(t_uint32 p_subsong, file_info& p_info, abort_callback& p_abort) override;
-    t_filestats get_file_stats(abort_callback& p_abort) override;
+    t_uint32 get_subsong(t_uint32) override { return 0; }
+    void get_info(t_uint32 subsong, file_info &info, abort_callback &abort) override;
+    t_filestats get_file_stats(abort_callback &abort) override;
+
+    // input_decoder interface
+    void initialize(t_uint32 subsong, unsigned flags, abort_callback &abort) override;
+    bool run(audio_chunk &chunk, abort_callback &abort) override;
+    void seek(double seconds, abort_callback &abort) override;
+    bool can_seek() override;
+    bool get_dynamic_info(file_info &out, double &timestampDelta) override;
+    bool get_dynamic_info_track(file_info &out, double &timestampDelta) override;
+    void on_idle(abort_callback &abort) override;
+
+    // input_decoder_v2 interface
+    bool run_raw(audio_chunk &out, mem_block_container &outRaw, abort_callback &abort) override;
+    void set_logger(event_logger::ptr) override {}
+
+private:
+    using Aborted = std::function<bool()>;
+    Aborted abortedBy(abort_callback &abort);
+
+    void openStream(abort_callback &abort);
+
+    /// Asks for this entry's stream, honouring its quality pin.
+    void resolveStream(StreamDone done);
+    Shared<Track> awaitTrack(abort_callback &abort);
+
+    service_ptr_t<file> openAssembled(const DashTrack &dash, abort_callback &abort);
+    service_ptr_t<file> openAddress(abort_callback &abort);
+
+    /// Starts a FLAC track before its download finishes: opens foobar2000's FLAC
+    /// decoder on the remuxed stream. False when the track cannot be served
+    /// that way, and the whole of it has to be waited for.
+    bool openProgressive(const DashTrack &dash, abort_callback &abort);
+
+    /// Seeks while still progressive: waits for the whole track, then hands over
+    /// to the MP4 demuxer, which can seek anywhere in it.
+    void seekProgressive(double seconds, abort_callback &abort);
+
+    /// After the signed address has run out: resolves the stream again and goes
+    /// on where playback was. Once per open.
+    bool tryReopen(abort_callback &abort);
+
+    std::string m_path;  // as the playlist entry has it
+    std::string m_trackId;
+    std::optional<Quality> m_pinnedQuality;  // "?q=" of the entry; none: the preference
+    std::string m_streamUrl;
+    Shared<PlaybackInfo> m_playbackInfo;
+    Shared<Track> m_track;
+    service_ptr_t<input_decoder> m_decoder;
+    std::shared_ptr<DashStream> m_dashStream;  // while m_decoder reads a download still on its way
+    std::atomic<bool> m_isClosing{false};
+    /// Where playback is, so that a stream resolved again can go on there.
+    double m_decodedSeconds = 0;
+    std::uint64_t m_samplesDelivered = 0;  // since the start or the last seek
+    unsigned m_flags = 0;
+    t_uint32 m_subsong = 0;
+    bool m_hasReopened = false;
+};
+
+/// Track info for an entry that is not playing, from TIDAL's API.
+class TidalInfoReader : public input_info_reader {
+public:
+    void open(const char *path, abort_callback &abort);
+
+    t_uint32 get_subsong_count() override { return 1; }
+    t_uint32 get_subsong(t_uint32) override { return 0; }
+    void get_info(t_uint32 subsong, file_info &info, abort_callback &abort) override;
+    t_filestats get_file_stats(abort_callback &abort) override;
 
 private:
     std::string m_path;
-    std::string m_trackID;
-    __strong JLTidalTrack* m_trackInfo;
+    std::string m_trackId;
+    Shared<Track> m_track;
 };
 
-// Input entry for registering the decoder
-class TidalInputEntry : public input_entry_v2 {
-public:
-    bool is_our_content_type(const char* p_type) override;
-    bool is_our_path(const char* p_full_path, const char* p_extension) override;
-
-    void open_for_decoding(service_ptr_t<input_decoder>& p_instance,
-                           service_ptr_t<file> p_filehint,
-                           const char* p_path,
-                           abort_callback& p_abort) override;
-
-    void open_for_info_read(service_ptr_t<input_info_reader>& p_instance,
-                            service_ptr_t<file> p_filehint,
-                            const char* p_path,
-                            abort_callback& p_abort) override;
-
-    void open_for_info_write(service_ptr_t<input_info_writer>& p_instance,
-                             service_ptr_t<file> p_filehint,
-                             const char* p_path,
-                             abort_callback& p_abort) override;
-
-    void get_extended_data(service_ptr_t<file> p_filehint,
-                           const playable_location& p_location,
-                           const GUID& p_guid,
-                           mem_block_container& p_out,
-                           abort_callback& p_abort) override;
-
-    unsigned get_flags() override;
-
-    // input_entry_v2 interface
-    GUID get_guid() override;
-    const char* get_name() override;
-    GUID get_preferences_guid() override;
-    bool is_low_merit() override;
-};
-
-// Writes a track's catalogue metadata as TidalInfoReader::get_info does, so
-// info stored from a list entry equals what reading the track would store.
-void fillTidalTrackInfo(file_info &info, JLTidalTrack *track);
-
-// Removes ReplayGain from the library's stored info for every Tidal track in
-// any playlist, without touching the network. The info reader stores what it
-// read, so switching "Use TIDAL ReplayGain" off would otherwise only reach
-// tracks whose info is read again. Main thread only. Returns tracks changed.
-size_t stripStoredTidalReplayGain();
-
-} // namespace tidal
+JL_COMPONENT_END
