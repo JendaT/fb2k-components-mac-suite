@@ -97,6 +97,8 @@ public:
         return widgetworld::valuesOf(shown, model, v.useGlassBackground, own ? std::to_string(ScrobbleARGBFromColor(own)) : "system");
     }
 
+    NSImage* profilePicture(int n) { return [view(n).delegate profilePictureOfWidgetView:view(n)]; }
+
     // From the replaced methods
     void refreshed(ScrobbleWidgetView* v) { if (const int n = numberOf(v)) redrawn(n); }
     void asked(ScrobbleWidgetView* v) { if (const int n = numberOf(v)) redrawAtTheEnd(n); }
@@ -166,5 +168,44 @@ TEST(scenarios) {
         // Each command with a pool of its own, so that no widget outlives its scenario
         scenarios::runFile("widget_model.txt", [] { return std::make_unique<MacRig>(); },
                            [](MacRig& on, const std::string& command, const widgetworld::Arguments& a) { @autoreleasepool { widgetworld::run(on, command, a); } });
+    }
+}
+
+static std::string gifOfWidth(int width) {
+    NSBitmapImageRep* bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:width pixelsHigh:1 bitsPerSample:8 samplesPerPixel:3
+                                                                         hasAlpha:NO isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    NSData* file = [bitmap representationUsingType:NSBitmapImageFileTypeGIF properties:@{}];
+    return {static_cast<const char*>(file.bytes), file.length};
+}
+
+// Drawn before and after, but not in between
+TEST(picture_of_another_account) {
+    @autoreleasepool {
+        MacRig on;
+        const auto signIn = [&](const std::string& name, int width) {
+            on.w.secrets->held = {{"lastfm_session", "k" + name}, {"lastfm_username", name}};
+            on.w.network->sent.clear();
+            on.made->auth.loadStoredSession();
+            const std::string address = "https://img.example/" + name + ".gif";
+            CHECK(on.w.network->finish(0, jl::FakeHttp::text(200, R"({"user":{"name":")" + name + R"(","image":[{"size":"large","#text":")" + address + "\"}]}}")));
+            on.settle();
+            bool came = false;
+            for (std::size_t i = 0; i < on.w.network->sent.size(); ++i)
+                if (on.w.network->sent[i].request.url == address) came = on.w.network->finish(i, jl::FakeHttp::text(200, gifOfWidth(width)));
+            CHECK(came);
+            on.settle();
+        };
+        on.open(1);
+        on.show(1);
+        signIn("quietfox", 2);
+        NSImage* first = on.profilePicture(1);
+        CHECK_EQ(first.size.width, 2.0);
+        CHECK(on.profilePicture(1) == first);                   // made once
+        on.made->auth.signOut();
+        signIn("greyowl", 3);
+        CHECK_EQ(on.profilePicture(1).size.width, 3.0);
+        on.made->auth.signOut();
+        on.settle();
+        CHECK(on.profilePicture(1) == nil);
     }
 }

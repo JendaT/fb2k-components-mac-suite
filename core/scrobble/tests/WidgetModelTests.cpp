@@ -178,6 +178,21 @@ TEST(timers_wait_for_menus) {
     CHECK(f.view().kind() == ChartKind::Artists);
 }
 
+// Out of sight the slideshow stands still, and its interval starts anew
+TEST(slideshow_of_a_hidden_widget) {
+    Fixture f;
+    f.w.settings->setInt("foo_scrobble.widget_slideshow_enabled", 1);
+    f.w.settings->setInt("foo_scrobble.widget_slideshow_interval", 5);
+    f.open();
+    f.w.advance(3);
+    f.rig.hide(1);
+    f.rig.show(1);
+    f.w.advance(4);
+    CHECK(f.view().kind() == ChartKind::Albums);
+    f.w.advance(2);
+    CHECK(f.view().kind() == ChartKind::Artists);
+}
+
 TEST(plays_wait_for_menus) {
     Fixture f;
     f.w.settings->setString("foo_scrobble.widget_view_mode", "tracks");
