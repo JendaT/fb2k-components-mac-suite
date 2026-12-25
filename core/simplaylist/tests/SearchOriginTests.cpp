@@ -54,8 +54,8 @@ void testRadioOrigin() {
     const std::string seed = SourceRelations::relationSeed("file:///" + std::string(5000, '"'));  // every byte escaped
     const jl::router::Origin origin = searchOrigin(
         "foo_jl_simplaylist", std::string(200, 'l'), std::string(3000, 'q'), "{B6E66EAA-FCB1-4F35-A213-AA11EF80FA2A}", SourceRelations::relationKind(SourceRelations::Relation::Radio), seed);
-    const auto text = jl::router::encodeOrigin(origin);
-    CHECK((bool)text, "the longest seed, a label and a long query still make an origin");
+    const auto written = jl::router::encodeOrigin(origin);
+    CHECK((bool)written, "the longest seed, a label and a long query still make an origin");
     CHECK(origin.query.empty(), "without the query, which is what gives way");
     CHECK(SourceRelations::isRadioEntity(origin.entity), "and the entity is a radio's");
 }

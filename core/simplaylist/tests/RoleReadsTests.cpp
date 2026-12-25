@@ -96,9 +96,9 @@ struct FakeReads {
 };
 
 std::string joined(const std::vector<std::string> &log) {
-    std::string text;
-    for (const std::string &entry : log) text += (text.empty() ? "" : " ") + entry;
-    return text;
+    std::string said;
+    for (const std::string &entry : log) said += (said.empty() ? "" : " ") + entry;
+    return said;
 }
 
 #define CHECK_LOG(reads, expected, what)                                                                              \

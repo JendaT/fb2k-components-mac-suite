@@ -6,15 +6,16 @@
 //  (Tests/FakeSdkHost): what they do with Browsing off, what each verb leaves in the Browser and in Now Playing, what a band
 //  says of them and when it has to look at every track for that, and who is told of a change, and how often.
 //
-// TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost -include foobar2000/SDK/foobar2000.h
+// TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
 // TEST_DEPS: src/Integration/PlayRouterService.mm src/Integration/PlaylistKindsService.mm src/Integration/HostServices.mm src/Integration/SdkPlaylistHost.mm src/Core/SimPlaylistNotifications.mm
-// TEST_DEPS: ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/BrowsingVerbs.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkKindsHost.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #include "../src/Integration/PlayRouterService.h"
 #include "../src/Integration/PlaylistKindsService.h"
 
 #import "../src/Core/SimPlaylistNotifications.h"
+#include "../src/Core/ConfigHelper.h"
 #include "../src/Core/ShutdownGate.h"
 #include "../src/Integration/LayoutCache.h"
 #import "../src/Integration/PlaylistCallbacks.h"
@@ -106,13 +107,6 @@ ProfileLayouts &profileLayouts() {
     static auto *layouts = new ProfileLayouts({hostQuitGate(), jl::makeFiles(), jl::makeExecutor(), jl::makeClock(),
                                                [](const PlaylistRef &) {}, [] {}});
     return *layouts;
-}
-std::map<PlaylistKind, int64_t> g_kindStyles;
-int g_styleReads = 0;
-int64_t loadKindStyle(PlaylistKind kind) {
-    g_styleReads++;
-    const auto found = g_kindStyles.find(kind);
-    return found == g_kindStyles.end() ? kKindStyleSameAsPlaylists : found->second;
 }
 }  // namespace simplaylist
 
@@ -389,13 +383,13 @@ void testKinds(size_t a, size_t b) {
     settle();
     CHECK_EQ(keyReads(), 1, "once for both");
     EXPECT("the panels are told", {"settings changed"});
-    g_kindStyles[PlaylistKind::Linked] = 2;
+    simplaylist_config::setConfigInt(simplaylist_config::kLinkedDisplayStyle, 2);
     const KindPin linked = resolvePanelKindPin(KindRoleBind::None, refAt(a), std::nullopt);
     CHECK(linked.kind == PlaylistKind::Linked && linked.style == kDisplayStyleGrid && linked.from == StylePinFrom::Kind, "a linked playlist");
-    g_styleReads = 0;
+    g_calls.clear();
     CHECK(resolvePanelKindPin(KindRoleBind::None, refAt(a), kDisplayStyleList).from == StylePinFrom::Layout, "the layout's style first");
     CHECK(resolvePanelKindPin(KindRoleBind::None, refAt(b), std::nullopt) == KindPin(), "one with no mark");
-    CHECK(resolvePanelKindPin(KindRoleBind::NowPlaying, refAt(a), std::nullopt) == KindPin() && g_styleReads == 0, "and Now Playing: no style is read");
+    CHECK(resolvePanelKindPin(KindRoleBind::NowPlaying, refAt(a), std::nullopt) == KindPin() && calls("getConfigInt") == 0, "and Now Playing: no style is read");
     CHECK(resolvePanelKindPin(KindRoleBind::None, refAt(*findRole(PanelRole::Browser)), std::nullopt).kind == PlaylistKind::Search, "the Browser");
     CHECK(resolvePanelKindPin(KindRoleBind::None, std::nullopt, std::nullopt) == KindPin(), "no playlist");
 

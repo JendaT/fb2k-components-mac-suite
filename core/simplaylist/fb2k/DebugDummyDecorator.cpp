@@ -86,7 +86,7 @@ public:
         }
     }
 
-    bool decorate_group(const jl_group_key &key,
+    bool decorate_group(const jl_group_key &,
                         metadb_handle_list_cref members,
                         jl_group_decoration &out) override {
         if (!g_dummyActive.load(std::memory_order_relaxed)) return false;
@@ -169,7 +169,11 @@ private:
 // zero-provider behavior.
 struct DummyDecoratorRegistrar {
     DummyDecoratorRegistrar() {
+// Windows' runtime would rather have a function of its own called.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         const char *enabled = std::getenv("SIMPLAYLIST_DECOR_DUMMY");
+#pragma clang diagnostic pop
         if (enabled && enabled[0] == '1' && enabled[1] == '\0') {
             static service_factory_single_t<debug_dummy_decorator> g_factory;
         }

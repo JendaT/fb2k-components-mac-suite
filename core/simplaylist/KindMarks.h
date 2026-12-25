@@ -31,9 +31,9 @@ struct MarkedPlaylists {
 
     bool operator==(const MarkedPlaylists &) const = default;
 };
-inline MarkedPlaylists markedPlaylists(std::string_view text) {
+inline MarkedPlaylists markedPlaylists(std::string_view marks) {
     MarkedPlaylists marked;
-    for (const kinds::Mark &mark : kinds::parse(text)) {
+    for (const kinds::Mark &mark : kinds::parse(marks)) {
         const std::string family = kinds::family(mark.kind);
         if (family != kinds::kLinkedFamily && family != kinds::kRadioFamily) continue;
         const std::optional<PlaylistRef> ref = PlaylistRef::parse(mark.guid);
@@ -45,13 +45,13 @@ inline MarkedPlaylists markedPlaylists(std::string_view text) {
 // The key's text once saved is marked kind, of the radio family (S50): SimPlaylist is that family's one writer. Its other
 // radios keep their marks, a playlist's that is gone too, as the host may bring it back (R12); the
 // other families' are kept by replaceFamily.
-inline std::string withRadioMark(std::string_view text, const PlaylistRef &saved, std::string_view kind) {
+inline std::string withRadioMark(std::string_view marks, const PlaylistRef &saved, std::string_view kind) {
     std::vector<kinds::Mark> radios;
-    for (kinds::Mark &mark : kinds::parse(text)) {
+    for (kinds::Mark &mark : kinds::parse(marks)) {
         if (kinds::family(mark.kind) == kinds::kRadioFamily) radios.push_back(std::move(mark));
     }
     radios.push_back({saved.toString(), std::string(kind)});
-    return kinds::replaceFamily(text, kinds::kRadioFamily, radios);
+    return kinds::replaceFamily(marks, kinds::kRadioFamily, radios);
 }
 
 // The reader's map (A.6): the key's text as last read and the marked playlists it gives. A text equal to the last is not
@@ -65,13 +65,13 @@ public:
         Changed,    // the marked playlists changed
     };
 
-    Take take(std::string_view text) {
-        if (m_read && text == m_text) return Take::Same;
-        MarkedPlaylists marked = markedPlaylists(text);
+    Take take(std::string_view marks) {
+        if (m_read && marks == m_text) return Take::Same;
+        MarkedPlaylists marked = markedPlaylists(marks);
         const bool first = !m_read;
         const bool changed = !(marked == m_marked);
         m_read = true;
-        m_text.assign(text);
+        m_text.assign(marks);
         m_marked = std::move(marked);
         if (first) return Take::First;
         return changed ? Take::Changed : Take::Unchanged;
