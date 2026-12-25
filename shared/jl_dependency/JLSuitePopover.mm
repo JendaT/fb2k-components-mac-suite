@@ -184,6 +184,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
 - (JLComponentInstaller *)reader;
 - (void)cancel;
 - (BOOL)restartPending;
+- (std::vector<std::string>)changedNames;
 - (void)restart;
 @end
 
@@ -403,6 +404,14 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     return NO;
 }
 
+- (std::vector<std::string>)changedNames {
+    std::vector<std::string> names;
+    for (JLSuiteRow *row in _rows) {
+        if (row->state == SuiteState::RestartPending) names.push_back(row->item.displayName);
+    }
+    return names;
+}
+
 - (void)restart {
     // Not while any component's install may be moving a bundle
     [self readStates];
@@ -611,7 +620,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     if (flow.listing) message = @"Looking up the releases on GitHub";
     else if (flow.problem) message = flow.problem;
     else if (flow.lockHolder) message = [NSString stringWithFormat:@"%@ is installing a component", flow.lockHolder];
-    else if (!flow.working && flow.restartPending) message = @"Restart to load what was installed.";
+    else if (!flow.working && flow.restartPending) message = suiteString(suiteRestartNote([flow changedNames]));
     else if (shown && !flow.working) message = [shown status];
     else if (flow.incomplete) message = @"The list may be incomplete; see GitHub.";
 
@@ -635,6 +644,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
                        (!flow.listing && !flow.lockHolder && installs + updates > 0);
     _install.hidden = (!flow.working && !flow.rows.count && !flow.problem) || (shown && !flow.working && !suiteOffers(shown->state));
     _restart.hidden = !flow.restartPending;
+    _restart.toolTip = suiteString(suiteRestartReason([flow changedNames]));
     _restart.enabled = !flow.working && !flow.lockHolder;
     CGFloat right = width - kSuiteMargin;              // of the bezels, which may sit inside their frames
     const CGFloat top = kSuiteHeader + listHeight + 9;

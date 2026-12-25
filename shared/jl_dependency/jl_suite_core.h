@@ -245,6 +245,19 @@ inline SuiteState suiteState(const SuiteFacts &f, const Version &released) {
     return f.loaded ? SuiteState::Installed : SuiteState::NotLoaded;
 }
 
+// What a restart is for. Something other than the popover may have put the
+// components in place, so it says which.
+inline std::string suiteRestartNote(const std::vector<std::string> &names) {
+    if (names.empty()) return "";
+    if (names.size() == 1) return "Restart to load the new " + names[0];
+    return "Restart to load " + std::to_string(names.size()) + " new components";
+}
+inline std::string suiteRestartReason(const std::vector<std::string> &names) {
+    std::string all;
+    for (const std::string &n : names) all += (all.empty() ? "" : ", ") + n;
+    return all.empty() ? "" : "Installed since foobar2000 started: " + all;
+}
+
 inline bool suiteOffers(SuiteState s) {
     return s == SuiteState::Missing || s == SuiteState::UpdateAvailable;
 }
