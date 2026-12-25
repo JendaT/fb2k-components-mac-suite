@@ -41,7 +41,7 @@ public:
     }
 
     jl::Status replace(const std::string &from, const std::string &to) override {
-        const jl::Status renamed = _files.rename(from, to, true);
+        const jl::Status renamed = _files.replaceFile(from, to);
         if (renamed) done.push_back("replace " + to);
         return renamed;
     }

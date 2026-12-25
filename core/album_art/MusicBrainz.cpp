@@ -109,7 +109,7 @@ void MusicBrainz::send(Lookup lookup) {
     http_->send(std::move(request), request_, [weak = weak_from_this(), lookup = std::move(lookup)](Result<HttpResponse> response) {
         const auto self = weak.lock();
         if (!self || self->cancelled_) return;
-        const SourceReply reply = sourceReply(std::move(response), lookup.url);
+        const SourceReply reply = sourceReply(std::move(response));
         std::optional<std::string> id;
         std::optional<SourceError> error = reply.error;
         if (!error && reply.status == 503) error = SourceError{ArtworkError::RateLimited, "Rate limited by MusicBrainz"};

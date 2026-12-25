@@ -37,7 +37,7 @@ struct SourceReply {
 
     std::string_view text() const { return {reinterpret_cast<const char*>(body.data()), body.size()}; }
 };
-SourceReply sourceReply(Result<HttpResponse> response, std::string_view url);
+SourceReply sourceReply(Result<HttpResponse> response);
 
 inline constexpr Millis kSourceTimeout{30000};                     // without a sign of the server
 SourceError missingNames();                                        // the track has no artist or no album

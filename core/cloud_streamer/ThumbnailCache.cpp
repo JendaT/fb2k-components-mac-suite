@@ -11,9 +11,8 @@ namespace {
 constexpr auto kMaxAge = std::chrono::days(ThumbnailCache::kMaxAgeDays);
 
 // The client's messages begin with the address.
-std::string reasonOf(const Error& error, const std::string& url) {
-    const std::string prefix = url + ": ";
-    if (error.message.starts_with(prefix)) return error.message.substr(prefix.size());
+std::string reasonOf(const Error& error) {
+    if (const std::string_view reason = failureReason(error); !reason.empty()) return std::string(reason);
     return error.kind == ErrorKind::Timeout ? "The request timed out." : error.message;
 }
 
@@ -165,7 +164,7 @@ void ThumbnailCache::start(const std::string& thumbnailURL, Waiting waiting) {
 ThumbnailResult ThumbnailCache::keep(const std::string& thumbnailURL, Result<HttpResponse> answer) {
     ThumbnailResult result;
     if (!answer) {
-        result.errorMessage = reasonOf(answer.error(), url::cleanLikeNSURL(thumbnailURL).value_or(thumbnailURL));
+        result.errorMessage = reasonOf(answer.error());
         return result;
     }
 

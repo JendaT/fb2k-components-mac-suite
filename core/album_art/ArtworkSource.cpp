@@ -5,7 +5,7 @@ JL_COMPONENT_BEGIN(album_art)
 
 SourceError missingNames() { return {ArtworkError::InvalidMetadata, "Missing artist or album"}; }
 
-SourceReply sourceReply(Result<HttpResponse> response, std::string_view url) {
+SourceReply sourceReply(Result<HttpResponse> response) {
     if (response) return {.error = std::nullopt, .status = response.value().status, .body = std::move(response.value().body)};
     const Error& e = response.error();
     if (e.kind == ErrorKind::Timeout) return {.error = SourceError{ArtworkError::Timeout, "Request timed out"}, .body = {}};
@@ -13,10 +13,7 @@ SourceReply sourceReply(Result<HttpResponse> response, std::string_view url) {
     // Another panel's cancel; the client gives no reason with it.
     if (e.kind == ErrorKind::Cancelled) return {.error = SourceError{ArtworkError::ApiError, "cancelled"}, .body = {}};
     // The message goes to the log, where the address doesn't belong: it has the names of what the user listens to.
-    std::string_view message = e.message;
-    if (message.starts_with(url)) message.remove_prefix(url.size());
-    if (message.starts_with(": ")) message.remove_prefix(2);
-    return {.error = SourceError{ArtworkError::ApiError, std::string(message)}, .body = {}};
+    return {.error = SourceError{ArtworkError::ApiError, std::string(failureReason(e))}, .body = {}};
 }
 
 void HttpSource::cancel() {
@@ -27,11 +24,10 @@ void HttpSource::cancel() {
 void HttpSource::send(HttpRequest request, CancelToken& slot, std::function<void(const SourceReply&)> answer) {
     slot = CancelToken();
     request.idleTimeout = kSourceTimeout;
-    const std::string url = request.url;
-    http_->send(std::move(request), slot, [weak = weak_from_this(), url, answer = std::move(answer)](Result<HttpResponse> response) {
+    http_->send(std::move(request), slot, [weak = weak_from_this(), answer = std::move(answer)](Result<HttpResponse> response) {
         const auto self = weak.lock();
         if (!self || self->cancelled_) return;
-        self->executor_->postMain([self, answer, reply = sourceReply(std::move(response), url)] { answer(reply); });
+        self->executor_->postMain([self, answer, reply = sourceReply(std::move(response))] { answer(reply); });
     });
 }
 
