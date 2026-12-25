@@ -37,14 +37,15 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstdint>
 #include <string>
 
 #include "intake/IntakeActivity.h"
 #include "intake/IntakeDecorationMap.h"  // IntakeIcon
-#include "IntakeNames.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // jl_status_state's values (append-only ABI); the provider static_asserts
 // them.
@@ -82,4 +83,4 @@ IntakeIcon statusFieldIconFor(ActivityIcon icon);
 StatusLineFields statusLineFieldsFor(const ActivityLine &line);
 StatusItemFields statusItemFieldsFor(const ActivityItem &item);
 
-} // namespace intake
+JL_COMPONENT_END

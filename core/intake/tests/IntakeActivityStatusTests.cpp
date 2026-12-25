@@ -1,6 +1,6 @@
 //
-//  IntakeActivityStatusTests.mm
-//  foo_jl_intake_mac
+//  IntakeActivityStatusTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeActivityStatus (the status bar's line and items as
 //  jl_status_line / jl_status_item fields, B14): the state and icon values
@@ -11,16 +11,13 @@
 //  (ended 0 while running, a time before the epoch sent as 0).
 //
 
-
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeActivityStatus.h"
-#include "TestHarness.h"
+#include "intake/IntakeActivityStatus.h"
+#include "intake/tests/Suite.h"
 
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 static const std::string kDots = "\xE2\x80\xA6";  // U+2026
 static const std::string kDash = "\xE2\x80\x93";  // U+2013
@@ -185,14 +182,11 @@ static void testTimes() {
     CHECK(f.startedMs == 1732460000000LL && f.endedMs == 1732460010000LL, "Unix epoch ms kept in 64 bits");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testStateAndIconValues();
-        testRunningLine();
-        testResultLines();
-        testProgressRules();
-        testItems();
-        testTimes();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testStateAndIconValues();
+    testRunningLine();
+    testResultLines();
+    testProgressRules();
+    testItems();
+    testTimes();
 }

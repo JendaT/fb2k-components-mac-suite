@@ -1,13 +1,13 @@
 //
-//  IntakeActivityStatus.mm
+//  IntakeActivityStatus.cpp
 //  foo_jl_intake
 //
 //  See IntakeActivityStatus.h.
 //
 
-#include "IntakeActivityStatus.h"
+#include "intake/IntakeActivityStatus.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -62,4 +62,4 @@ StatusItemFields statusItemFieldsFor(const ActivityItem &item) {
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END
