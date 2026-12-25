@@ -18,7 +18,7 @@
 //     first-write switch;
 //   - the note after an exit 0 (skipped rows, replaced spellings, the
 //     target folder change);
-//   - Apply blocked by status, the choices file name, write and sweep.
+//   - Apply blocked by status, the choices file name.
 //
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
@@ -33,9 +33,6 @@
 #include "JsonTestSupport.h"
 #include "../src/Core/IntakePathChecks.h"
 #include "TestHarness.h"
-
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <string>
@@ -494,7 +491,7 @@ static void testAppliedPlan() {
     CHECK(p.line == "Cleared the stored picks.", "clear");
 }
 
-static void testStatusAndFiles() {
+static void testStatus() {
     g_context = "status";
     CHECK(!tagApplyBlockedByStatus("placing").empty() && !tagApplyBlockedByStatus("new").empty() &&
               !tagApplyBlockedByStatus("rejected").empty(),
@@ -509,27 +506,6 @@ static void testStatusAndFiles() {
               !isTagChoicesFileName("execute-1.json") && !isTagChoicesFileName("tagwrite-1.json") &&
               !isTagChoicesFileName("intake-1-2-3.out"),
           "no other pattern matches");
-    char tmpl[] = "/tmp/intake-tagflow-XXXXXX";
-    const std::string root = mkdtemp(tmpl) ? std::string(tmpl) : std::string();
-    CHECK(!root.empty(), "temp dir");
-    const std::string dir = root + "/cache";
-    std::string error;
-    CHECK(writeTagChoicesFile(dir, tagChoicesFileName(1), "{\"changes\":[]}", error), "written, dir created");
-    struct stat st;
-    CHECK(stat((dir + "/tagchoices-1.json").c_str(), &st) == 0 && (st.st_mode & 0777) == 0600, "mode 0600");
-    CHECK(stat(dir.c_str(), &st) == 0 && (st.st_mode & 0777) == 0700, "the dir 0700");
-    CHECK(!writeTagChoicesFile(dir, "other.json", "{}", error), "only its own names");
-    CHECK(writeTagChoicesFile(dir, tagChoicesFileName(2), "{}", error), "a second one");
-    FILE *f = fopen((dir + "/execute-1.json").c_str(), "w");
-    if (f) fclose(f);
-    mkdir((dir + "/tagchoices-3.json").c_str(), 0700);  // not a regular file
-    CHECK_EQ(sweepTagChoicesFiles(dir), 2, "the sweep deletes the two choices files");
-    CHECK(stat((dir + "/execute-1.json").c_str(), &st) == 0 && stat((dir + "/tagchoices-3.json").c_str(), &st) == 0,
-          "and nothing else");
-    rmdir((dir + "/tagchoices-3.json").c_str());
-    unlink((dir + "/execute-1.json").c_str());
-    rmdir(dir.c_str());
-    rmdir(root.c_str());
 }
 
 int main() {
@@ -540,7 +516,7 @@ int main() {
         testBadStatus();
         testWriteEnd();
         testAppliedPlan();
-        testStatusAndFiles();
+        testStatus();
     }
     TEST_MAIN_END();
 }

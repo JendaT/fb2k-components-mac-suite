@@ -20,6 +20,7 @@
 #include "intake/IntakeStatusModel.h"
 #include "intake/IntakeSwapPlanner.h"
 #include "intake/IntakeTagAddress.h"
+#include "../Core/IntakeTagChoicesFiles.h"
 #include "../Core/IntakeTagFlowRules.h"
 #include "intake/IntakeTagReread.h"
 #include "../Core/IntakeTagWriteRun.h"

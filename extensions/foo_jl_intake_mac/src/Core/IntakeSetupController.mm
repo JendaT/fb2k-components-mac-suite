@@ -8,6 +8,7 @@
 #include "IntakeSetupController.h"
 
 #include "IntakeCliChoice.h"
+#include "IntakeSetupFiles.h"
 #include "intake/IntakeErrorMap.h"
 #include "intake/IntakeSettingsParse.h"
 #include "intake/IntakeVersionGate.h"
@@ -386,7 +387,7 @@ void SetupController::startDiskCheck() {
     dispatch_async(utilityQueue(), ^{
         auto problems = std::make_shared<std::vector<SetupProblem>>();
         for (const Item &item : *items) {
-            const std::string text = diskProblemText(item.field, diskFactFor(item.path, *mounts));
+            const std::string text = diskProblemText(item.field, diskFactFor(item.path, *mounts, diskKindOf));
             if (!text.empty()) problems->push_back({item.field, item.row, text});
         }
         dispatch_async(dispatch_get_main_queue(), ^{

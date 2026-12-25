@@ -21,26 +21,23 @@
 //  nested, a journal inside an income folder, real paths) is left to the
 //  dry run, which shows the CLI's own messages.
 //
-//  Disk facts: diskFactFor makes at most one stat, and none for a path under
+//  Disk facts: diskFactFor asks for at most one stat, and none for a path under
 //  a /Volumes/<name> that is not a mount point in the given mount table (a
 //  leftover folder where a share should be mounted, or nothing at all), so a
 //  check never waits on a share that is not there. Call it on a utility
 //  queue: a stat on a mounted share can stall.
 //
 //  Spec files: setupspec-<pid>-<serial>.json in the output directory
-//  (doc 04 "Setup", "Spec file"), written new (O_EXCL, 0600; the folder
-//  0700 when it has to be made). sweepSetupSpecFiles deletes only such
-//  files whose pid is not alive (kill(pid, 0) gives ESRCH), so another
-//  foobar2000 running at the same time keeps its files.
+//  (doc 04 "Setup", "Spec file"). Only the name and whose file it is are
+//  decided here; the disk's part is IntakeSetupFiles.
 //
 //  Thread-safety: reentrant; no shared state.
 //
 
 #pragma once
 
-#include <sys/types.h>
-
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -171,9 +168,10 @@ struct DiskFact {
 // /Volumes, as with the CLI.
 std::string unmountedVolumeOf(const std::string &path, const std::vector<MountEntry> &mounts);
 
-// One stat (following symlinks), unless the path lies in an unmounted
-// volume.
-DiskFact diskFactFor(const std::string &path, const std::vector<MountEntry> &mounts);
+// `kindOf` makes one stat (following symlinks). It isn't asked about a path
+// in an unmounted volume.
+DiskFact diskFactFor(const std::string &path, const std::vector<MountEntry> &mounts,
+                     const std::function<DiskKind(const std::string &path)> &kindOf);
 
 // The page's text for a fact (doc 04 "Disk check at Continue"), "" when the
 // fact is fine for the field: "The volume <name> is not mounted.", "Not
@@ -185,37 +183,25 @@ std::string diskProblemText(SetupField field, const DiskFact &fact);
 
 struct TopLevelListing {
     bool ok = false;
-    std::string error;               // !ok: strerror of the opendir
+    std::string error;               // !ok: why, in the system's words
     std::vector<std::string> names;  // folders, sorted
 };
 
-// One readdir of `root`: the folders in it, skipping names that start with
-// "." and @eaDir, #recycle and #snapshot (as bootstrap does). d_type is
-// trusted; only DT_UNKNOWN entries are lstat'ed. Symlinks are not folders.
-// Call it on a utility queue.
-TopLevelListing listTopLevelFolders(const std::string &root);
+// Folders that the page leaves out, as bootstrap does: names that start with
+// ".", and @eaDir, #recycle and #snapshot of a NAS.
+bool isTopLevelNameSkipped(const std::string &name);
 
 // --- spec files ---
 
 // setupspec-<pid>-<serial>.json
-std::string setupSpecFileName(pid_t pid, uint64_t serial);
-
-// Creates `dir` (0700) when missing, then `dir`/`name` new (O_EXCL,
-// O_NOFOLLOW, 0600) with `json`. False with `error` set when it cannot; a
-// file it started is removed again.
-bool writeSetupSpecFile(const std::string &dir, const std::string &name, const std::string &json,
-                        std::string &error);
-
-// Deletes `dir`/`name` when it is a setup spec file name (anything else is
-// left). True when a file was removed.
-bool removeSetupSpecFile(const std::string &dir, const std::string &name);
-
-// Deletes the setup spec files in `dir` whose pid is not alive and not this
-// process's (regular files only). Returns how many it deleted.
-size_t sweepSetupSpecFiles(const std::string &dir);
+std::string setupSpecFileName(std::int64_t pid, std::uint64_t serial);
 
 // The pid in a setup spec file name, or 0 when `name` is not one or its pid
-// does not fit a pid_t.
-pid_t setupSpecFilePid(const std::string &name);
+// is above INT32_MAX.
+std::int64_t setupSpecFilePid(const std::string &name);
+
+// A setup spec file of a process other than `ownPid` that is not alive.
+bool isLeftoverSetupSpecFile(const std::string &name, std::int64_t ownPid,
+                             const std::function<bool(std::int64_t pid)> &isAlive);
 
 } // namespace intake

@@ -19,7 +19,7 @@
 //
 // TEST_DEPS: src/Core/IntakeSetupController.mm src/Core/IntakeSetupModel.mm src/Core/IntakeSetupSpec.mm
 // TEST_DEPS: src/Core/IntakeSetupState.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm
+// TEST_DEPS: src/Core/IntakeSetupFiles.mm src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeCliRunner.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
@@ -30,6 +30,7 @@
 
 #include "../src/Core/IntakeCliRunner.h"
 #include "../src/Core/IntakeSetupController.h"
+#include "../src/Core/IntakeSetupFiles.h"
 #include "../src/Core/IntakeSetupState.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"

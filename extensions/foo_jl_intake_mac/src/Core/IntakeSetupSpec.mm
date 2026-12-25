@@ -11,17 +11,10 @@
 
 #import <Foundation/Foundation.h>
 
-#include <dirent.h>
-#include <fcntl.h>
-#include <signal.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
-#include <cerrno>
-#include <climits>
 #include <cstring>
-#include <algorithm>
 #include <set>
+#include <string_view>
 
 namespace intake JL_HIDDEN {
 
@@ -316,16 +309,11 @@ std::string unmountedVolumeOf(const std::string &path, const std::vector<MountEn
     return name;
 }
 
-DiskFact diskFactFor(const std::string &path, const std::vector<MountEntry> &mounts) {
+DiskFact diskFactFor(const std::string &path, const std::vector<MountEntry> &mounts,
+                     const std::function<DiskKind(const std::string &)> &kindOf) {
     DiskFact fact;
     fact.unmountedVolume = unmountedVolumeOf(path, mounts);
-    if (!fact.unmountedVolume.empty()) return fact;
-    struct stat st;
-    if (stat(path.c_str(), &st) == 0) {
-        fact.kind = S_ISDIR(st.st_mode) ? DiskKind::Folder : DiskKind::Other;
-    } else {
-        fact.kind = errno == ENOENT || errno == ENOTDIR ? DiskKind::Missing : DiskKind::Other;
-    }
+    if (fact.unmountedVolume.empty()) fact.kind = kindOf(path);
     return fact;
 }
 
@@ -343,104 +331,28 @@ std::string diskProblemText(SetupField field, const DiskFact &fact) {
     return std::string();
 }
 
-TopLevelListing listTopLevelFolders(const std::string &root) {
-    TopLevelListing listing;
-    DIR *d = opendir(root.c_str());
-    if (!d) {
-        listing.error = strerror(errno);
-        return listing;
-    }
-    listing.ok = true;
-    while (struct dirent *entry = readdir(d)) {
-        const std::string name = entry->d_name;
-        if (name.empty() || name[0] == '.' || name == "@eaDir" || name == "#recycle" || name == "#snapshot") continue;
-        bool folder = entry->d_type == DT_DIR;
-        if (entry->d_type == DT_UNKNOWN) {
-            struct stat st;
-            folder = lstat((root + "/" + name).c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-        }
-        if (folder) listing.names.push_back(name);
-    }
-    closedir(d);
-    std::sort(listing.names.begin(), listing.names.end());
-    return listing;
+bool isTopLevelNameSkipped(const std::string &name) {
+    return name.empty() || name[0] == '.' || name == "@eaDir" || name == "#recycle" || name == "#snapshot";
 }
 
-std::string setupSpecFileName(pid_t pid, uint64_t serial) {
-    return "setupspec-" + std::to_string(static_cast<long long>(pid)) + "-" + std::to_string(serial) + ".json";
+std::string setupSpecFileName(std::int64_t pid, std::uint64_t serial) {
+    return "setupspec-" + std::to_string(pid) + "-" + std::to_string(serial) + ".json";
 }
 
-pid_t setupSpecFilePid(const std::string &name) {
+std::int64_t setupSpecFilePid(const std::string &name) {
     if (!isSetupSpecFileName(name)) return 0;
-    const size_t start = strlen("setupspec-");
+    const size_t start = std::string_view("setupspec-").size();
     const size_t dash = name.find('-', start);
     const std::string digits = name.substr(start, dash - start);
     if (digits.size() > 10) return 0;
     const long long pid = std::stoll(digits);
-    return pid > 0 && pid <= INT32_MAX ? static_cast<pid_t>(pid) : 0;
+    return pid > 0 && pid <= INT32_MAX ? pid : 0;
 }
 
-bool writeSetupSpecFile(const std::string &dir, const std::string &name, const std::string &json,
-                        std::string &error) {
-    if (dir.empty() || dir[0] != '/') {
-        error = "no output folder for the setup file";
-        return false;
-    }
-    if (!isSetupSpecFileName(name)) {
-        error = "not a setup file name: " + name;
-        return false;
-    }
-    if (mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST) {
-        error = "cannot create " + dir + ": " + strerror(errno);
-        return false;
-    }
-    const std::string path = dir + "/" + name;
-    const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (fd < 0) {
-        error = "cannot create " + path + ": " + strerror(errno);
-        return false;
-    }
-    size_t written = 0;
-    while (written < json.size()) {
-        const ssize_t n = write(fd, json.data() + written, json.size() - written);
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            error = "cannot write " + path + ": " + strerror(errno);
-            close(fd);
-            unlink(path.c_str());
-            return false;
-        }
-        written += static_cast<size_t>(n);
-    }
-    if (close(fd) != 0) {
-        error = "cannot write " + path + ": " + strerror(errno);
-        unlink(path.c_str());
-        return false;
-    }
-    return true;
-}
-
-bool removeSetupSpecFile(const std::string &dir, const std::string &name) {
-    if (dir.empty() || !isSetupSpecFileName(name)) return false;
-    return unlink((dir + "/" + name).c_str()) == 0;
-}
-
-size_t sweepSetupSpecFiles(const std::string &dir) {
-    if (dir.empty()) return 0;
-    DIR *d = opendir(dir.c_str());
-    if (!d) return 0;
-    const pid_t self = getpid();
-    size_t removed = 0;
-    while (struct dirent *entry = readdir(d)) {
-        const pid_t owner = setupSpecFilePid(entry->d_name);
-        if (owner <= 0 || owner == self) continue;
-        if (::kill(owner, 0) == 0 || errno != ESRCH) continue;  // alive (EPERM: someone else's)
-        const std::string path = dir + "/" + entry->d_name;
-        struct stat st;
-        if (lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && unlink(path.c_str()) == 0) removed++;
-    }
-    closedir(d);
-    return removed;
+bool isLeftoverSetupSpecFile(const std::string &name, std::int64_t ownPid,
+                             const std::function<bool(std::int64_t)> &isAlive) {
+    const std::int64_t owner = setupSpecFilePid(name);
+    return owner > 0 && owner != ownPid && !isAlive(owner);
 }
 
 } // namespace intake

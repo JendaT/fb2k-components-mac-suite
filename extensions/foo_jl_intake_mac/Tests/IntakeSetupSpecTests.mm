@@ -4,9 +4,8 @@
 //
 //  Unit tests for IntakeSetupSpec (doc 04 "Setup"): the spec JSON byte for
 //  byte, every lexical check of the sheet and of maps-only mode, the disk
-//  facts against a synthetic mount table, the defaults, cleanTypedPath, and
-//  the spec files (name, O_EXCL, mode 0600, the dead-pid sweep). Files go to
-//  temp folders only.
+//  facts against a synthetic mount table, the defaults, cleanTypedPath, the
+//  spec files' names and which are left over, and the names the layout skips.
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
@@ -16,10 +15,7 @@
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeSetupSpec.h"
-#include "MockCliSupport.h"
 #include "TestHarness.h"
-
-#include <spawn.h>
 
 using namespace intake;
 
@@ -49,17 +45,6 @@ std::string onlyText(const std::vector<SetupProblem> &problems) {
 id parseJson(const std::string &text) {
     NSData *data = [NSData dataWithBytes:text.data() length:text.size()];
     return [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-}
-
-// A pid that existed and has been reaped.
-pid_t deadPid() {
-    pid_t pid = 0;
-    char *argv[] = {(char *)"/usr/bin/true", nullptr};
-    char *envp[] = {nullptr};
-    if (posix_spawn(&pid, "/usr/bin/true", nullptr, nullptr, argv, envp) != 0) return 0;
-    int status = 0;
-    waitpid(pid, &status, 0);
-    return pid;
 }
 
 } // anonymous namespace
@@ -222,33 +207,20 @@ static void testLexical() {
 
 static void testDiskFacts() {
     g_context = "disk";
-    const std::string dir = mock::newDir("disk");
-    const std::string file = dir + "/journal.ndjson";
-    mock::writeFile(file, "x");
     const std::vector<MountEntry> none;
-    CHECK(diskFactFor(dir, none).kind == DiskKind::Folder && diskFactFor(dir, none).unmountedVolume.empty(), "a folder");
-    CHECK(diskFactFor(file, none).kind == DiskKind::Other, "a file");
-    CHECK(diskFactFor(dir + "/missing", none).kind == DiskKind::Missing, "missing");
-    CHECK(diskFactFor(file + "/below", none).kind == DiskKind::Missing, "below a file: missing (ENOTDIR)");
-
-    // An entry that exists in /Volumes (the boot volume's link, usually):
-    // without it in the mount table nothing is stat'ed.
-    std::string present;
-    for (const std::string &name : mock::listDir("/Volumes")) {
-        if (!name.empty() && name[0] != '.') {
-            present = name;
-            break;
-        }
-    }
-    if (!present.empty()) {
-        DiskFact fact = diskFactFor("/Volumes/" + present, none);
-        CHECK(fact.unmountedVolume == present && fact.kind == DiskKind::Missing,
-              "a volume missing from the mount table: not stat'ed, though the entry exists");
-    }
-    DiskFact fact = diskFactFor("/Volumes/fixture-share-not-here/music/fixture-library", none);
+    std::vector<std::string> asked;
+    const auto missing = [&](const std::string &path) {
+        asked.push_back(path);
+        return DiskKind::Missing;
+    };
+    const auto kind = [](DiskKind k) { return [k](const std::string &) { return k; }; };
+    CHECK(diskFactFor("/Users/x/a", none, kind(DiskKind::Folder)).kind == DiskKind::Folder, "a folder");
+    CHECK(diskFactFor("/Users/x/a", none, kind(DiskKind::Other)).kind == DiskKind::Other, "a file");
+    DiskFact fact = diskFactFor("/Volumes/fixture-share-not-here/music/fixture-library", none, missing);
     CHECK(fact.unmountedVolume == "fixture-share-not-here" && fact.kind == DiskKind::Missing, "an unmounted share");
     CHECK(diskProblemText(SetupField::Library, fact) == "The volume fixture-share-not-here is not mounted.",
           "its text");
+    CHECK(asked.empty(), "and nobody looks at the disk");
     CHECK(unmountedVolumeOf("/volumes/Share/x", none) == "Share", "/Volumes in any case");
     CHECK(unmountedVolumeOf("/System/Volumes/Data/Volumes/Share/x", none) == "Share", "the Data volume's spelling");
     MountEntry share;
@@ -258,23 +230,24 @@ static void testDiskFacts() {
     CHECK(unmountedVolumeOf("/Volumes/Share-1/x", {share}) == "Share-1", "another name is another volume");
     CHECK(unmountedVolumeOf("/Users/x/Volumes/Share", none).empty(), "only at the top");
     CHECK(unmountedVolumeOf("/Volumes", none).empty(), "/Volumes itself is no volume");
-    DiskFact mounted = diskFactFor("/Volumes/Share/fixture-library", {share});
-    CHECK(mounted.unmountedVolume.empty() && mounted.kind == DiskKind::Missing, "mounted: stat'ed (and missing here)");
+    DiskFact mounted = diskFactFor("/Volumes/Share/fixture-library", {share}, missing);
+    CHECK(mounted.unmountedVolume.empty() && mounted.kind == DiskKind::Missing, "mounted: looked at (and missing here)");
+    CHECK(asked == std::vector<std::string>({"/Volumes/Share/fixture-library"}), "once");
 
     DiskFact folder;
     folder.kind = DiskKind::Folder;
     DiskFact other;
     other.kind = DiskKind::Other;
-    DiskFact missing;
+    DiskFact nothing;
     CHECK(diskProblemText(SetupField::Income, folder).empty() && diskProblemText(SetupField::Library, folder).empty() &&
               diskProblemText(SetupField::HiresLibrary, folder).empty(),
           "folders are fine for income and library");
-    CHECK(diskProblemText(SetupField::Income, missing) == "Not found, or not a folder." &&
+    CHECK(diskProblemText(SetupField::Income, nothing) == "Not found, or not a folder." &&
               diskProblemText(SetupField::Library, other) == "Not found, or not a folder.",
           "anything else is not");
     CHECK(diskProblemText(SetupField::Journal, folder) == "This is a folder; the journal is a file.",
           "a journal that is a folder");
-    CHECK(diskProblemText(SetupField::Journal, missing).empty() && diskProblemText(SetupField::Journal, other).empty(),
+    CHECK(diskProblemText(SetupField::Journal, nothing).empty() && diskProblemText(SetupField::Journal, other).empty(),
           "a missing journal is made at the first placement");
 }
 
@@ -316,71 +289,39 @@ static void testDefaults() {
           "the types, new rows get web");
 }
 
-static void testSpecFiles() {
+static void testSpecFileNames() {
     g_context = "spec-files";
-    const pid_t self = getpid();
     CHECK(setupSpecFileName(4242, 7) == "setupspec-4242-7.json", "the name");
-    CHECK(isSetupSpecFileName(setupSpecFileName(self, 1)), "a name it makes is one");
+    CHECK(isSetupSpecFileName(setupSpecFileName(1, 1)), "a name it makes is one");
     CHECK(setupSpecFilePid("setupspec-4242-7.json") == 4242, "its pid");
     CHECK(setupSpecFilePid("setupspec-99999999999-7.json") == 0, "a pid too large");
     CHECK(setupSpecFilePid("intake-4242-1-1.out") == 0, "not a spec file");
+    CHECK(setupSpecFilePid("setupspec-2147483647-7.json") == 2147483647 && setupSpecFilePid("setupspec-2147483648-7.json") == 0,
+          "the largest pid");
 
-    const std::string base = mock::newDir("spec");
-    const std::string dir = base + "/cache";  // made by the first write
-    std::string error;
-    const std::string name = setupSpecFileName(self, 1);
-    CHECK(writeSetupSpecFile(dir, name, "{\"a\":1}", error) && error.empty(), "written");
-    struct stat st;
-    CHECK(stat(dir.c_str(), &st) == 0 && (st.st_mode & 0777) == 0700, "the folder is made 0700");
-    CHECK(stat((dir + "/" + name).c_str(), &st) == 0 && (st.st_mode & 0777) == 0600, "the file is 0600");
-    CHECK(mock::readFile(dir + "/" + name) == "{\"a\":1}", "its content");
-    CHECK(!writeSetupSpecFile(dir, name, "{\"b\":2}", error) && !error.empty(), "O_EXCL: never over a file");
-    CHECK(mock::readFile(dir + "/" + name) == "{\"a\":1}", "the first content stays");
-    CHECK(!writeSetupSpecFile(dir, "spec.json", "{}", error), "only setup spec file names");
-    CHECK(!writeSetupSpecFile("", setupSpecFileName(self, 2), "{}", error), "no folder");
-    symlink((dir + "/target").c_str(), (dir + "/" + setupSpecFileName(self, 3)).c_str());
-    CHECK(!writeSetupSpecFile(dir, setupSpecFileName(self, 3), "{}", error) && !mock::fileExists(dir + "/target"),
-          "never through a symlink");
-    unlink((dir + "/" + setupSpecFileName(self, 3)).c_str());
-
-    const pid_t dead = deadPid();
-    CHECK(dead > 0 && mock::pidGone(dead), "a dead pid for the sweep");
-    const std::string deadName = setupSpecFileName(dead, 99);
-    mock::writeFile(dir + "/" + deadName, "{}", 0600);
-    mock::writeFile(dir + "/" + setupSpecFileName(1, 5), "{}", 0600);  // launchd: alive (EPERM)
-    mock::writeFile(dir + "/" + deadName + ".bak", "{}", 0600);
-    mock::writeFile(dir + "/intake-" + std::to_string(dead) + "-1-1.out", "", 0600);
-    mkdir((dir + "/" + setupSpecFileName(dead, 100)).c_str(), 0700);
-    CHECK_EQ(sweepSetupSpecFiles(dir), 1, "one file swept");
-    CHECK(!mock::fileExists(dir + "/" + deadName), "the dead pid's file is gone");
-    CHECK(mock::fileExists(dir + "/" + name), "this process's file stays");
-    CHECK(mock::fileExists(dir + "/" + setupSpecFileName(1, 5)), "a live pid's file stays");
-    CHECK(mock::fileExists(dir + "/" + deadName + ".bak") &&
-              mock::fileExists(dir + "/intake-" + std::to_string(dead) + "-1-1.out"),
-          "other names stay");
-    CHECK(mock::fileExists(dir + "/" + setupSpecFileName(dead, 100)), "a folder with the name stays");
-    CHECK_EQ(sweepSetupSpecFiles(base + "/missing"), 0, "a missing folder: nothing");
-
-    CHECK(removeSetupSpecFile(dir, name) && !mock::fileExists(dir + "/" + name), "removed");
-    CHECK(!removeSetupSpecFile(dir, name), "twice: nothing");
-    CHECK(!removeSetupSpecFile(dir, deadName + ".bak") && mock::fileExists(dir + "/" + deadName + ".bak"),
-          "only spec file names are removed");
+    std::vector<std::int64_t> asked;
+    const auto alive = [&](std::int64_t pid) {
+        asked.push_back(pid);
+        return pid == 1;
+    };
+    CHECK(isLeftoverSetupSpecFile("setupspec-4242-7.json", 77, alive), "a dead pid's file is left over");
+    CHECK(!isLeftoverSetupSpecFile("setupspec-1-5.json", 77, alive), "a live pid's file is not");
+    CHECK(asked == std::vector<std::int64_t>({4242, 1}), "by its pid");
+    CHECK(!isLeftoverSetupSpecFile("setupspec-4242-7.json", 4242, alive), "nor this process's own");
+    CHECK(!isLeftoverSetupSpecFile("setupspec-4242-7.json.bak", 77, alive) &&
+              !isLeftoverSetupSpecFile("intake-4242-1-1.out", 77, alive),
+          "nor any other name");
+    CHECK_EQ(asked.size(), 2, "and nobody asks about those");
 }
 
-static void testTopLevelListing() {
+static void testTopLevelNames() {
     g_context = "listing";
-    const std::string root = mock::newDir("listing");
-    for (const char *name : {"[Ambient]", "[Jazz]", ".hidden", "@eaDir", "#recycle", "#snapshot", "Artist"}) {
-        mkdir((root + "/" + name).c_str(), 0700);
+    for (const char *name : {"", ".hidden", "@eaDir", "#recycle", "#snapshot"}) {
+        CHECK(isTopLevelNameSkipped(name), "hidden and NAS names are skipped");
     }
-    mock::writeFile(root + "/notes.txt", "x");
-    symlink((root + "/[Jazz]").c_str(), (root + "/link").c_str());
-    TopLevelListing listing = listTopLevelFolders(root);
-    CHECK(listing.ok && listing.error.empty(), "read");
-    CHECK(listing.names == std::vector<std::string>({"Artist", "[Ambient]", "[Jazz]"}),
-          "folders only, sorted, skipping hidden and NAS names, files and symlinks");
-    listing = listTopLevelFolders(root + "/missing");
-    CHECK(!listing.ok && !listing.error.empty() && listing.names.empty(), "a missing root");
+    for (const char *name : {"Artist", "[Jazz]", "@eadir", "#recycle 2", "a.b"}) {
+        CHECK(!isTopLevelNameSkipped(name), "no others");
+    }
 }
 
 int main(void) {
@@ -389,9 +330,8 @@ int main(void) {
         testLexical();
         testDiskFacts();
         testDefaults();
-        testSpecFiles();
-        testTopLevelListing();
-        mock::removeTempRoot();
+        testSpecFileNames();
+        testTopLevelNames();
     }
     TEST_MAIN_END();
 }
