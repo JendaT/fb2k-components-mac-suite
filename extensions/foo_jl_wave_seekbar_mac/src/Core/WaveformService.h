@@ -91,7 +91,7 @@ public:
     void removeFeaturesListener(ListenerId id);
     void removeAllListeners();
 
-    // Cache management
+    // Cache management. Pruning runs in the background
     void pruneCache();
     void clearCache();
     // Entries of local files that no longer exist; off the main thread
@@ -111,12 +111,14 @@ private:
     // Notify all listeners
     void notifyListeners(const metadb_handle_ptr& track, const WaveformData* waveform);
     void notifyDetail(const metadb_handle_ptr& track, std::shared_ptr<const WaveformDetail> detail);
-    // Stores a scan's detail and keeps the cache within its limit, in the background
-    void storeDetail(const metadb_handle_ptr& track, std::shared_ptr<const WaveformDetail> detail);
+    // Stores what a scan gathered (any may be null), then keeps the cache within
+    // its limit, once for all of it
+    void storeInBackground(const metadb_handle_ptr& track, std::shared_ptr<const WaveformData> waveform,
+                           std::shared_ptr<const WaveformDetail> detail,
+                           std::shared_ptr<const waveseek::gpu::TrackFeatures> features);
 
     // Ends the request for the track's features: tells the listeners
     void deliverFeatures(const metadb_handle_ptr& track, std::shared_ptr<const waveseek::gpu::TrackFeatures> features);
-    void storeFeatures(const metadb_handle_ptr& track, std::shared_ptr<const waveseek::gpu::TrackFeatures> features);
     // Scans for m_featuresTrack, or leaves it to the scan running for that track
     void startFeaturesScan();
     // A scan of `track` is about to start: one for features alone stops, and

@@ -48,7 +48,7 @@ void WaveformService::initialize() {
         console::error("[WaveSeek] Failed to initialize waveform cache");
     }
 
-    // Prune old entries on startup
+    // Prune old entries on startup, in the background
     pruneCache();
 
     m_initialized = true;
@@ -127,16 +127,17 @@ void WaveformService::requestWaveform(const metadb_handle_ptr& track, WaveformRe
         }
 
         if (result) {
-            // Store in cache
-            m_cache.storeWaveform(track, *result);
+            // Store in cache; later, in the background, when it is busy
+            std::shared_ptr<const WaveformData> unsaved;
+            if (!m_cache.storeWaveform(track, *result)) {
+                unsaved = std::make_shared<const WaveformData>(*result);
+            }
 
             // The detail and features first, so a listener that asks for them
             // on the waveform already holds them instead of starting a rescan
-            if (detail) {
-                notifyDetail(track, detail);
-                storeDetail(track, detail);
-            }
+            if (detail) notifyDetail(track, detail);
             scanEnded(track, withFeatures, features);
+            storeInBackground(track, unsaved, detail, features);
 
             // Invoke callback
             if (callback) {
@@ -202,25 +203,28 @@ void WaveformService::requestDetail(const metadb_handle_ptr& track) {
                     }
                 }
                 // The waveform is cached and shown already; only the detail is new
-                if (result && scanned) {
-                    notifyDetail(handle, scanned);
-                    storeDetail(handle, scanned);
-                }
+                const std::shared_ptr<const WaveformDetail> detail = result ? scanned : nullptr;
+                if (detail) notifyDetail(handle, detail);
                 scanEnded(handle, withFeatures, features);
+                storeInBackground(handle, nullptr, detail, features);
             });
         });
     });
 }
 
-void WaveformService::storeDetail(const metadb_handle_ptr& track, std::shared_ptr<const WaveformDetail> detail) {
+void WaveformService::storeInBackground(const metadb_handle_ptr& track, std::shared_ptr<const WaveformData> waveform,
+                                        std::shared_ptr<const WaveformDetail> detail,
+                                        std::shared_ptr<const TrackFeatures> features) {
     using namespace waveform_config;
-    if (!detail) return;
-    // Compressing a few MB and writing it takes 30-150 ms: off the main thread
+    if (!waveform && !detail && !features) return;
+    // Packing a few MB and writing it takes 30-150 ms: off the main thread
     const int maxSizeMB = static_cast<int>(getConfigInt(kKeyCacheSizeMB, kDefaultCacheSizeMB));
     metadb_handle_ptr handle = track;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
-        m_cache.storeDetail(handle, *detail);
-        if (maxSizeMB > 0) m_cache.enforceSizeLimit(static_cast<size_t>(maxSizeMB));
+        if (waveform) m_cache.storeWaveform(handle, *waveform, true);
+        if (features) m_cache.storeFeatures(handle, *features);
+        if (detail) m_cache.storeDetail(handle, *detail);
+        if (maxSizeMB > 0) m_cache.enforceSizeLimit(static_cast<size_t>(maxSizeMB), handle);
     });
 }
 
@@ -304,7 +308,7 @@ void WaveformService::startFeaturesScan() {
                                     std::optional<WaveformData>, std::shared_ptr<const WaveformDetail>,
                                     std::shared_ptr<const TrackFeatures> features, const char*) {
         deliverFeatures(handle, features);
-        storeFeatures(handle, features);
+        storeInBackground(handle, nullptr, nullptr, features);
     });
 }
 
@@ -317,7 +321,6 @@ void WaveformService::scanEnded(const metadb_handle_ptr& track, bool gathered,
                                 std::shared_ptr<const TrackFeatures> features) {
     if (gathered) {
         deliverFeatures(track, features);
-        storeFeatures(track, features);
     } else if (sameTrack(m_featuresTrack, track)) {
         startFeaturesScan();
     }
@@ -342,18 +345,6 @@ void WaveformService::deliverFeatures(const metadb_handle_ptr& track, std::share
     for (const auto& entry : snapshot) {
         if (entry.callback) entry.callback(track, features);
     }
-}
-
-void WaveformService::storeFeatures(const metadb_handle_ptr& track, std::shared_ptr<const TrackFeatures> features) {
-    using namespace waveform_config;
-    if (!features) return;
-    // Packing takes 30-100 ms: off the main thread
-    const int maxSizeMB = static_cast<int>(getConfigInt(kKeyCacheSizeMB, kDefaultCacheSizeMB));
-    metadb_handle_ptr handle = track;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
-        m_cache.storeFeatures(handle, *features);
-        if (maxSizeMB > 0) m_cache.enforceSizeLimit(static_cast<size_t>(maxSizeMB));
-    });
 }
 
 ListenerId WaveformService::addFeaturesListener(FeaturesListener listener) {
@@ -450,15 +441,12 @@ void WaveformService::pruneCache() {
     int retentionDays = static_cast<int>(getConfigInt(kKeyCacheRetentionDays, kDefaultCacheRetentionDays));
     int maxSizeMB = static_cast<int>(getConfigInt(kKeyCacheSizeMB, kDefaultCacheSizeMB));
 
-    // Prune old entries
-    if (retentionDays > 0) {
-        m_cache.pruneOldEntries(retentionDays);
-    }
-
-    // Enforce size limit
-    if (maxSizeMB > 0) {
-        m_cache.enforceSizeLimit(static_cast<size_t>(maxSizeMB));
-    }
+    // Together over a second on a big cache, the first time: off the main thread
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+        m_cache.upgradeIndexes();
+        if (retentionDays > 0) m_cache.pruneOldEntries(retentionDays);
+        if (maxSizeMB > 0) m_cache.enforceSizeLimit(static_cast<size_t>(maxSizeMB));
+    });
 }
 
 void WaveformService::clearCache() {
