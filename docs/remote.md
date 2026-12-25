@@ -25,13 +25,18 @@ Give your Mac a fixed address on your router (a DHCP reservation). The link and 
 ### Now Playing
 - Title, artist and album with a progress bar; tap the bar to seek.
 - Play/pause, stop, previous and next.
-- Volume in dB: a slider over an adjustable range (default -70 to 0 dB), and − / + buttons with a selectable step (0.1 to 2 dB) that repeat while held. + never raises the volume above the slider's top, so a quiet setting can't jump loud by accident.
+- Volume in dB: a slider over an adjustable range (default -70 to 0 dB) that follows perceived loudness, so half way sounds about half as loud as the top (about -10 dB), and − / + buttons with a selectable step (0.1 to 2 dB) that repeat while held. + never raises the volume above the slider's top, so a quiet setting can't jump loud by accident.
 - Mute.
 - When the output device controls the volume, the buttons send volume steps instead of dB values.
-- The playing playlist under the controls, around the playing track: tap a track to play it. **All tracks** opens the whole playlist.
+- The playing playlist under the controls, around the playing track: tap a track to play it. **All tracks** opens the Current List.
+
+### Current List
+- The whole playing playlist, opened at the playing track. Scroll up or down from there; tracks load where you scroll, so long playlists open just as fast.
+- In long playlists, drag the handle on the right edge to reach any part of the list. It shows the track number while you drag.
+- The target button, or the tab itself, returns to the playing track.
 
 ### Playlists
-- All playlists, with their tracks loaded while you scroll. The playing playlist and track are highlighted, and a button jumps to the playing track.
+- All playlists and their tracks, in the same kind of list. The playing playlist and track are highlighted, and a button jumps to the playing track.
 - Tap a track to play it. If the playlist changed on the Mac since the phone loaded it (sorted, shuffled, tracks moved), the remote reloads the list instead of playing a different track.
 - **Playlist Organizer folders:** when [Playlist Organizer](plorg.md) encodes folder paths in playlist names (its default, "Encode folder path in playlist names"), the remote shows the same folders. Folders and playlists appear in foobar2000's playlist order, which can differ from the order in Playlist Organizer, and empty folders don't appear.
 - Back (on Android, or the ‹ button) goes up one level.

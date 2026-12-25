@@ -155,13 +155,13 @@
   /* Bottom tab bar */
   .tabs {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
-    display: grid; grid-template-columns: 1fr 1fr;
+    display: grid; grid-template-columns: 1fr 1fr 1fr;
     background: var(--bg); border-top: 1px solid var(--line);
     padding-bottom: env(safe-area-inset-bottom);
   }
   .tabs button {
     height: 60px; border: 0; border-radius: 0; background: transparent;
-    color: var(--muted); font-size: 16px; gap: 8px;
+    color: var(--muted); font-size: 13px; gap: 3px; flex-direction: column;
   }
   .tabs button svg { width: 22px; height: 22px; }
   .tabs button.on { color: var(--accent); }
@@ -189,6 +189,31 @@
   .row .row-chevron { flex: none; width: 22px; height: 22px; color: var(--muted); }
   .row.playing .row-icon { color: var(--accent); }
   .list-status { padding: 18px 4px; text-align: center; font-size: 14px; color: var(--muted); min-height: 1px; }
+
+  /* Track list of any length: the box has the full height, but only the rows
+     near the screen exist. Row height must match ROW_H in the script. */
+  .tracks { position: relative; margin-top: -12px; }
+  .tracks.long { margin-right: 28px; }    /* Room for the scroll handle */
+  .tracks .row { position: absolute; left: 0; height: 64px; }
+  .list-count { flex: none; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* Scroll handle for long lists: drag it to reach any part of the list */
+  .scrub {
+    position: fixed; z-index: 2; right: max(0px, calc(50vw - 260px)); top: 0;
+    width: 40px; height: 56px; touch-action: none; cursor: grab;
+  }
+  .scrub::before {
+    content: ""; position: absolute; right: 8px; top: 4px; width: 10px; height: 48px;
+    border-radius: 5px; background: var(--muted);
+  }
+  .scrub.drag::before { background: var(--accent); }
+  .scrub-bubble {
+    position: absolute; right: 48px; top: 4px; height: 48px; padding: 0 14px;
+    display: none; align-items: center; white-space: nowrap;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    font-size: 16px; font-variant-numeric: tabular-nums;
+  }
+  .scrub.drag .scrub-bubble { display: flex; }
 
   dialog {
     background: var(--panel); color: var(--text); border: 1px solid var(--line);
@@ -263,7 +288,7 @@
         <svg viewBox="0 0 24 24" id="muteIcon"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
       </button>
     </div>
-    <input type="range" id="slider" min="-70" max="0" step="0.05" aria-label="Volume in dB">
+    <input type="range" id="slider" min="0" max="1" step="0.0005" aria-label="Volume">
     <div class="range-labels"><span id="rangeMinLabel"></span><span id="rangeMaxLabel"></span></div>
   </section>
 
@@ -276,24 +301,43 @@
   </section>
   </div>
 
+  <section class="view" id="viewCurrent" hidden aria-label="Current list">
+    <div class="list-head">
+      <div class="list-title" id="currentTitle">Current List</div>
+      <div class="list-count" id="currentCount"></div>
+      <button class="icon-btn" id="currentJump" aria-label="Show the playing track" hidden>
+        <svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1a7 7 0 0 0 5.9 5.9V21h2v-2.1a7 7 0 0 0 5.9-5.9H21zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg>
+      </button>
+    </div>
+    <div class="tracks" id="currentTracks"></div>
+    <div class="list-status" id="currentStatus"></div>
+  </section>
+
   <section class="view" id="viewLists" hidden aria-label="Playlists">
     <div class="list-head">
       <button class="icon-btn" id="backBtn" aria-label="Back" hidden>
         <svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z"/></svg>
       </button>
       <div class="list-title" id="listTitle">Playlists</div>
+      <div class="list-count" id="listCount"></div>
       <button class="icon-btn" id="jumpBtn" aria-label="Show the playing track" hidden>
         <svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1a7 7 0 0 0 5.9 5.9V21h2v-2.1a7 7 0 0 0 5.9-5.9H21zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg>
       </button>
     </div>
     <div class="list" id="list"></div>
+    <div class="tracks" id="listTracks" hidden></div>
     <div class="list-status" id="listStatus"></div>
   </section>
 </main>
 
+<div class="scrub" id="scrub" hidden aria-hidden="true"><div class="scrub-bubble" id="scrubBubble"></div></div>
+
 <nav class="tabs" id="tabs">
   <button id="tabNow" class="on">
     <svg viewBox="0 0 24 24"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></svg>Now Playing
+  </button>
+  <button id="tabCurrent">
+    <svg viewBox="0 0 24 24"><path d="M3 5h18v2H3zm0 12h18v2H3zm0-6h10v2H3zm13-2.5v7l5.5-3.5z"/></svg>Current List
   </button>
   <button id="tabLists">
     <svg viewBox="0 0 24 24"><path d="M3 6h12v2H3zm0 4h12v2H3zm0 4h8v2H3zm14-4v6.2A3 3 0 1 0 19 19v-7h3v-2z"/></svg>Playlists
@@ -313,7 +357,7 @@
   </div>
   <div class="field"><label for="setMin">Slider bottom (dB)</label><input id="setMin" type="number" inputmode="decimal" step="1" min="-100" max="-1"></div>
   <div class="field"><label for="setMax">Slider top (dB)</label><input id="setMax" type="number" inputmode="decimal" step="1" min="-99" max="0"></div>
-  <p class="hint">The slider spans only this range, so small finger movements make small changes. + never raises the volume above the slider top.</p>
+  <p class="hint">The slider spans only this range and follows perceived loudness: half way sounds about half as loud as the top. A smaller range gives finer control. + never raises the volume above the slider top.</p>
   <div class="field"><label for="setTheme">Colors</label>
     <span class="select"><select id="setTheme">
       <option value="system">System</option>
@@ -410,7 +454,9 @@ function showUnpaired() {
   stopPolling();
   $("banner").classList.remove("show");
   $("viewNow").hidden = true;
+  $("viewCurrent").hidden = true;
   $("viewLists").hidden = true;
+  $("scrub").hidden = true;
   $("tabs").hidden = true;
   $("pairingStandalone").hidden = !isStandalone();
   $("pairing").hidden = false;
@@ -457,6 +503,7 @@ function applyState(s) {
   setConnected(true);
   render();
   updatePlayingRow();
+  syncCurrent();
   loadUpNext(false);
 }
 
@@ -498,6 +545,20 @@ function setLocalVolume(db) {
   sendVolume(state.volumeDb);
 }
 
+// The slider is even in perceived loudness, which doubles about every 10 dB:
+// with the top at 0 dB, half way is about -10 dB. Even steps in dB would put
+// nearly all audible change in the slider's top quarter.
+function loudness(db) { return Math.pow(2, db / 10); }
+function sliderPosOf(db) {
+  const lo = loudness(settings.min), hi = loudness(settings.max);
+  return clamp((loudness(db) - lo) / (hi - lo), 0, 1);
+}
+function dbAtSlider(pos) {
+  const lo = loudness(settings.min), hi = loudness(settings.max);
+  const db = 10 * Math.log2(lo + clamp(pos, 0, 1) * (hi - lo));
+  return clamp(Math.round(db * 10) / 10, settings.min, settings.max);
+}
+
 // ---------- Rendering ----------
 function render() {
   if (!state) return;
@@ -531,14 +592,13 @@ function renderProgress() {
 function renderVolume() {
   if (!state) return;
   const slider = $("slider");
-  slider.min = settings.min;
-  slider.max = settings.max;
   $("rangeMinLabel").textContent = fmtDb(settings.min);
   $("rangeMaxLabel").textContent = fmtDb(settings.max);
 
   const custom = state.customVolume;
   slider.disabled = custom;
-  if (!sliderDragging) slider.value = clamp(state.volumeDb, settings.min, settings.max);
+  if (!sliderDragging) slider.value = sliderPosOf(state.volumeDb);
+  slider.setAttribute("aria-valuetext", state.muted ? "Muted" : fmtDb(state.volumeDb) + " dB");
 
   $("db").textContent = custom ? "–" : state.muted ? "Muted" : fmtDb(state.volumeDb);
   let note = "";
@@ -572,11 +632,11 @@ $("bar").onclick = (e) => {
 let sliderDragging = false;
 const slider = $("slider");
 slider.addEventListener("pointerdown", () => { sliderDragging = true; });
-slider.addEventListener("input", () => setLocalVolume(Number(slider.value)));
+slider.addEventListener("input", () => setLocalVolume(dbAtSlider(Number(slider.value))));
 const endDrag = () => { sliderDragging = false; };
 slider.addEventListener("pointerup", endDrag);
 slider.addEventListener("pointercancel", endDrag);
-slider.addEventListener("change", () => { endDrag(); setLocalVolume(Number(slider.value)); });
+slider.addEventListener("change", () => { endDrag(); setLocalVolume(dbAtSlider(Number(slider.value))); });
 
 // +/- step from the current value; hold to repeat. + stops at the slider top.
 function step(dir) {
@@ -635,16 +695,24 @@ $("settingsDone").onclick = () => {
 
 // ---------- Views ----------
 let view = "now";
+const viewScroll = { now: 0, current: 0, lists: 0 };   // Scroll position per tab
 function showView(v) {
+  if (v !== view) viewScroll[view] = window.scrollY;
+  const changed = v !== view;
   view = v;
   $("viewNow").hidden = unpaired || v !== "now";
+  $("viewCurrent").hidden = unpaired || v !== "current";
   $("viewLists").hidden = unpaired || v !== "lists";
   $("tabNow").classList.toggle("on", v === "now");
+  $("tabCurrent").classList.toggle("on", v === "current");
   $("tabLists").classList.toggle("on", v === "lists");
-  if (v === "lists" && !browser.playlist) loadPlaylists();
-  if (v === "lists" && browser.playlist && statusVisible()) loadMore();
+  if (changed) window.scrollTo(0, viewScroll[v]);
+  if (v === "current") showCurrent();
+  if (v === "lists" && browser.playlist === null) loadPlaylists();
+  drawTracks();
 }
 $("tabNow").onclick = () => showView("now");
+$("tabCurrent").onclick = () => showView("current");
 $("tabLists").onclick = () => showView("lists");
 
 // ---------- Playlist Organizer folders ----------
@@ -717,7 +785,6 @@ function findFolder(root, path) {
 function isPrefix(prefix, path) {
   return prefix.length <= path.length && prefix.every((n, i) => n === path[i]);
 }
-function samePath(a, b) { return a.length === b.length && isPrefix(a, b); }
 
 // A browser location as history.state keeps it: { folder: [names], playlist:
 // index or null }. Anything else reads as the root.
@@ -727,39 +794,294 @@ function readNav(st) {
   return { folder, playlist };
 }
 
-// History entries stack up as root, each folder level, the open playlist, so
-// Back goes up one level. These are the entries down to a location.
-function navChain(nav) {
-  const chain = [];
-  for (let i = 0; i <= nav.folder.length; i++) chain.push({ folder: nav.folder.slice(0, i), playlist: null });
-  if (nav.playlist !== null) chain.push({ folder: nav.folder, playlist: nav.playlist });
-  return chain;
+// ---------- Track list of any length ----------
+// Only the rows near the screen exist, and pages load where the list is
+// scrolled to, so a playlist opens at the playing track and scrolls both ways
+// however long it is.
+const ROW_H = 64;           // Matches .tracks .row
+const PAGE_SIZE = 100;
+const OVERSCAN = 8;         // Rows kept beyond each screen edge
+const MAX_LOADS = 2;        // Page requests at once per list
+const AT_PLAYING = -2;      // Open at the playing track, looked up when the list is first on screen
+
+class TrackList {
+  // onInfo() runs when the name or total changes, onGone() when the playlist
+  // no longer exists.
+  constructor(box, status, onInfo, onGone) {
+    Object.assign(this, { box, status, onInfo, onGone });
+    this.gen = 0;
+    this.close();
+  }
+
+  close() {
+    this.gen++;             // Answers still under way are for the old playlist
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.playlist = -1;
+    this.name = "";
+    this.total = 0;
+    this.known = false;     // The server confirmed the total
+    this.pages = new Map(); // Page number -> items
+    this.stale = new Set(); // Pages to load again; their rows stay meanwhile
+    this.loading = new Set();
+    this.rows = new Map();  // Item -> { row, data, playing }
+    this.center = -1;       // Item to scroll to once the list is on screen
+    this.box.replaceChildren();
+    this.box.style.height = "0";
+    this.setStatus("");
+  }
+
+  open(playlist, name, total, center) {
+    this.close();
+    this.playlist = playlist;
+    this.name = name;
+    this.center = center;
+    this.setTotal(total);
+    this.setStatus("Loading\u2026");
+    this.onInfo();
+    this.draw();
+    this.load();
+  }
+
+  // Loads the shown tracks again, for example after a sort on the Mac.
+  reload() {
+    this.stale = new Set(this.pages.keys());
+    this.load();
+  }
+
+  setStatus(text) { this.status.textContent = text; }
+  setTotal(total) {
+    this.total = total;
+    this.box.style.height = total * ROW_H + "px";
+    this.box.classList.toggle("long", total * ROW_H > 3 * window.innerHeight);
+  }
+  visible() { return this.playlist >= 0 && this.box.offsetParent !== null; }
+  top() { return this.box.getBoundingClientRect().top + window.scrollY; }
+  itemAt(i) {
+    const page = this.pages.get(Math.floor(i / PAGE_SIZE));
+    return page ? page[i % PAGE_SIZE] : undefined;
+  }
+  playingItem() {
+    const p = state && state.playing;
+    return p && p.playlist === this.playlist ? p.item : -1;
+  }
+
+  // First and last item to draw (last exclusive).
+  range() {
+    const top = this.box.getBoundingClientRect().top;
+    const first = Math.floor(-top / ROW_H) - OVERSCAN;
+    const last = Math.ceil((window.innerHeight - top) / ROW_H) + OVERSCAN;
+    return { first: clamp(first, 0, this.total), last: clamp(last, 0, this.total) };
+  }
+
+  resolveCenter() {
+    if (this.center === AT_PLAYING) this.center = this.playingItem();
+  }
+
+  scrollToItem(i) {
+    this.center = i;
+    this.draw();
+    this.load();
+  }
+
+  draw() {
+    if (!this.visible()) return;
+    this.resolveCenter();
+    if (this.center >= 0 && this.center < this.total) {
+      window.scrollTo(0, this.top() + (this.center + 0.5) * ROW_H - window.innerHeight / 2);
+      this.center = -1;
+    }
+    const { first, last } = this.range();
+    for (const [i, r] of this.rows) {
+      if (i < first || i >= last) { r.row.remove(); this.rows.delete(i); }
+    }
+    const playing = this.playingItem();
+    for (let i = first; i < last; i++) {
+      const data = this.itemAt(i);
+      let r = this.rows.get(i);
+      if (!r || r.data !== data) {
+        const row = this.makeRow(i, data);
+        if (r) r.row.replaceWith(row); else this.box.append(row);
+        r = { row, data, playing: false };
+        this.rows.set(i, r);
+      }
+      if (r.playing !== (i === playing)) {
+        r.playing = i === playing;
+        r.row.classList.toggle("playing", r.playing);
+      }
+    }
+  }
+
+  makeRow(i, data) {
+    const row = data
+      ? makeRow(data.title || "Untitled", [data.artist, data.album].filter(Boolean).join(" \u2014 "),
+                data.length > 0 ? fmtTime(data.length) : "")
+      : makeRow("\u2026", "", "");
+    row.style.top = i * ROW_H + "px";
+    if (data) row.onclick = () => this.play(i, data.key);
+    return row;
+  }
+
+  async play(i, key) {
+    const gen = this.gen;
+    if (!(await playAt(this.playlist, i, key)) && gen === this.gen) this.reload();
+  }
+
+  // Requests the pages on screen shortly after the last scroll step, so
+  // dragging through a long list skips the pages in between.
+  loadSoon(delay) {
+    if (this.timer) return;
+    this.timer = setTimeout(() => { this.timer = null; this.load(); }, delay);
+  }
+
+  load() {
+    if (!this.visible() || unpaired) return;
+    this.resolveCenter();
+    let first = 0, last = 1;
+    if (this.known || this.total > 0) ({ first, last } = this.range());
+    if (!this.known && this.center >= 0) { first = this.center; last = first + 1; }
+    for (let page = Math.floor(first / PAGE_SIZE); page * PAGE_SIZE < last; page++) {
+      if (this.loading.size >= MAX_LOADS) return;     // Continues when one arrives
+      if (this.loading.has(page) || (this.pages.has(page) && !this.stale.has(page))) continue;
+      this.loadPage(page);
+    }
+  }
+
+  async loadPage(page) {
+    const gen = this.gen;
+    this.loading.add(page);
+    this.stale.delete(page);
+    let retry = 0;
+    try {
+      const r = await api(`/api/playlist_items?playlist=${this.playlist}&offset=${page * PAGE_SIZE}&limit=${PAGE_SIZE}`);
+      if (gen !== this.gen) return;
+      const changed = this.known && (r.total !== this.total || r.name !== this.name);
+      this.known = true;
+      this.name = r.name || "";
+      this.setTotal(r.total);
+      if (changed) {        // Edited on the Mac: the other pages may have moved
+        for (const p of [...this.pages.keys()]) {
+          if (p * PAGE_SIZE >= r.total) this.pages.delete(p); else this.stale.add(p);
+        }
+      }
+      if (r.items.length) this.pages.set(page, r.items);
+      this.setStatus(r.total === 0 ? "Empty playlist" : "");
+      this.onInfo();
+      this.draw();
+    } catch (e) {
+      onError(e);
+      if (gen !== this.gen) return;
+      if (e.status === 404) { this.onGone(); return; }
+      if (this.pages.has(page)) this.stale.add(page);
+      if (!this.known) this.setStatus("Could not load tracks. Retrying\u2026");
+      retry = 1500;
+    } finally {
+      if (gen === this.gen) this.loading.delete(page);
+    }
+    updateScrub();
+    if (retry) this.loadSoon(retry);
+    else if (scrubGrab !== null) this.loadSoon(80);
+    else this.load();
+  }
 }
 
-// How to jump from one location to another without waiting for history.go:
-// keep the current entry when the target is below it; else replace it with
-// the target's level at the same depth when only that level differs, or with
-// the root; then push the levels below. Returns { replace (entry or null), push }.
-function planNav(from, to) {
-  const cur = navChain(from), target = navChain(to);
-  const depth = cur.length - 1;
-  let same = 0;
-  while (same < cur.length && same < target.length
-         && cur[same].playlist === target[same].playlist
-         && samePath(cur[same].folder, target[same].folder)) same++;
-  if (same > depth) return { replace: null, push: target.slice(depth + 1) };
-  const at = same === depth ? depth : 0;
-  return { replace: target[at], push: target.slice(at + 1) };
+let scrubGrab = null;       // Finger offset inside the scroll handle while dragging
+
+const currentTracks = new TrackList($("currentTracks"), $("currentStatus"), () => {
+  $("currentTitle").textContent = currentTracks.name || "Current List";
+  $("currentCount").textContent = fmtCount(currentTracks);
+}, () => currentTracks.close());
+
+const listTracks = new TrackList($("listTracks"), $("listStatus"), () => {
+  $("listTitle").textContent = leafNameOf(listTracks.name) || "Playlist";
+  $("listCount").textContent = fmtCount(listTracks);
+}, () => history.back());
+
+function fmtCount(list) {
+  return list.total ? list.total.toLocaleString("en-US") + (list.total === 1 ? " track" : " tracks") : "";
 }
+
+// The track list on screen, or null.
+function shownTracks() {
+  return [currentTracks, listTracks].find((t) => t.visible()) || null;
+}
+
+// Draws the list on screen for the current scroll position.
+function drawTracks() {
+  const t = shownTracks();
+  if (t) { t.draw(); t.loadSoon(80); }
+  updateScrub();
+}
+let drawQueued = false;
+function queueDraw() {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; drawTracks(); });
+}
+window.addEventListener("scroll", queueDraw, { passive: true });
+window.addEventListener("resize", queueDraw);
+
+// Scroll handle: its travel covers the whole page scroll.
+const SCRUB_H = 56;
+function scrubTravel() { return { top: 64, len: window.innerHeight - 64 - $("tabs").offsetHeight - SCRUB_H }; }
+function maxScroll() { return Math.max(1, document.documentElement.scrollHeight - window.innerHeight); }
+function updateScrub() {
+  const t = shownTracks();
+  const show = !!t && t.box.classList.contains("long");
+  $("scrub").hidden = !show;
+  if (!show) return;
+  const travel = scrubTravel();
+  const frac = clamp(window.scrollY / maxScroll(), 0, 1);
+  $("scrub").style.transform = `translateY(${travel.top + frac * travel.len}px)`;
+  const mid = Math.floor((window.innerHeight / 2 - t.box.getBoundingClientRect().top) / ROW_H);
+  const item = frac <= 0 ? 0 : frac >= 1 ? t.total - 1 : clamp(mid, 0, t.total - 1);
+  $("scrubBubble").textContent = (item + 1).toLocaleString("en-US") + " / " + t.total.toLocaleString("en-US");
+}
+$("scrub").addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  scrubGrab = e.clientY - $("scrub").getBoundingClientRect().top;
+  $("scrub").setPointerCapture(e.pointerId);
+  $("scrub").classList.add("drag");
+});
+$("scrub").addEventListener("pointermove", (e) => {
+  if (scrubGrab === null) return;
+  const travel = scrubTravel();
+  window.scrollTo(0, clamp((e.clientY - scrubGrab - travel.top) / travel.len, 0, 1) * maxScroll());
+});
+["pointerup", "pointercancel"].forEach((ev) => $("scrub").addEventListener(ev, () => {
+  scrubGrab = null;
+  $("scrub").classList.remove("drag");
+}));
+
+// ---------- Current List tab ----------
+// The whole playing playlist, opened at the playing track. After playback
+// stops it keeps showing the last one.
+function showCurrent() {
+  const p = state && state.playing;
+  if (p && p.playlist !== currentTracks.playlist) {
+    currentTracks.open(p.playlist, "", 0, p.item);
+  } else if (p) {
+    currentTracks.reload();
+    if (p.item >= 0) currentTracks.scrollToItem(p.item);
+  } else if (currentTracks.playlist < 0) {
+    currentTracks.setStatus("Nothing is playing from a playlist");
+  }
+}
+
+// After each state answer: follows a change of the playing playlist.
+function syncCurrent() {
+  const p = state && state.playing;
+  $("currentJump").hidden = !p || p.item < 0;
+  if (view === "current" && p && p.playlist !== currentTracks.playlist) showCurrent();
+}
+$("currentJump").onclick = showCurrent;
 
 // ---------- Playlist browser ----------
-const PAGE_SIZE = 200;
-const JUMP_LIMIT = 5000;    // Load at most this far to reach the playing track
 const browser = {
   playlists: null,          // Last /api/playlists answer
   tree: null,               // Its folder tree
   folder: [],               // Shown folder; with a playlist open, the folder it is in
-  playlist: null,           // Open playlist: { index, name, total, items, loading, done }
+  playlist: null,           // Index of the open playlist; listTracks shows it
   scroll: new Map(),        // Scroll position per folder, restored on Back
 };
 let playingRow = null;
@@ -816,7 +1138,7 @@ async function loadPlaylists() {
     const r = await api("/api/playlists");
     browser.playlists = r;
     browser.tree = buildFolderTree(r.playlists.map((p) => p.name || ""));
-    if (!browser.playlist) renderFolder();
+    if (browser.playlist === null) renderFolder();
   } catch (e) {
     onError(e);
     if (!browser.playlists) setListStatus("Could not load playlists");
@@ -829,6 +1151,11 @@ function renderFolder() {
   const node = browser.tree ? findFolder(browser.tree, path) : null;
   showBack(path.length ? path.slice(0, -1) : null);
   $("jumpBtn").hidden = true;
+  listTracks.close();
+  $("listTracks").hidden = true;
+  $("list").hidden = false;
+  $("listCount").textContent = "";
+  updateScrub();
   $("listTitle").textContent = path.length ? path[path.length - 1] : "Playlists";
   const list = $("list");
   list.replaceChildren();
@@ -857,7 +1184,7 @@ function renderFolder() {
 
 // Only a folder list's own scroll position is worth restoring on Back.
 function saveScroll() {
-  if (view === "lists" && !browser.playlist) browser.scroll.set(scrollKey(browser.folder), window.scrollY);
+  if (view === "lists" && browser.playlist === null) browser.scroll.set(scrollKey(browser.folder), window.scrollY);
 }
 
 function openFolder(path) {
@@ -874,18 +1201,6 @@ function openPlaylist(index) {
   showPlaylist(index);
 }
 
-// Opens a playlist from outside the browser ("All tracks") inside its
-// folders, so Back goes up through them.
-function openPlaylistInFolder(index, folder) {
-  const plan = planNav(readNav(history.state), { folder, playlist: index });
-  const fresh = plan.replace ? [plan.replace].concat(plan.push) : plan.push;
-  fresh.forEach((st) => { if (st.playlist === null) browser.scroll.delete(scrollKey(st.folder)); });
-  if (plan.replace) history.replaceState(plan.replace, "");
-  plan.push.forEach((st) => history.pushState(st, ""));
-  browser.folder = folder;
-  showPlaylist(index);
-}
-
 // Shows a location from history (Back, Forward, a reload) without adding entries.
 function showNav(nav) {
   browser.folder = nav.folder;
@@ -895,77 +1210,18 @@ function showNav(nav) {
   loadPlaylists();          // Counts may have changed while a playlist was open
 }
 
-async function showPlaylist(index) {
+function showPlaylist(index) {
   const known = browser.playlists && browser.playlists.playlists[index];
-  const pl = { index, name: known ? known.name : "", total: known ? known.count : 0, items: [], loading: false, done: false };
-  browser.playlist = pl;
+  browser.playlist = index;
   showBack(browser.folder);
-  $("jumpBtn").hidden = true;
-  $("listTitle").textContent = leafNameOf(pl.name) || "Playlist";
   $("list").replaceChildren();
+  $("list").hidden = true;
+  $("listTracks").hidden = false;
   playingRow = null;
   levelRows = null;
-  window.scrollTo(0, 0);
-
-  await loadMore();
-  const p = state && state.playing;
-  if (p && p.playlist === index && p.item >= 0) jumpTo(p.item, "center");
-}
-
-async function loadMore() {
-  const pl = browser.playlist;
-  if (!pl || pl.loading || pl.done) return;
-  pl.loading = true;
-  setListStatus("Loading\u2026");
-  try {
-    const r = await api(`/api/playlist_items?playlist=${pl.index}&offset=${pl.items.length}&limit=${PAGE_SIZE}`);
-    if (pl !== browser.playlist) return;    // Navigated away meanwhile
-    pl.name = r.name;
-    pl.total = r.total;
-    $("listTitle").textContent = leafNameOf(pl.name) || "Playlist";
-
-    const list = $("list");
-    const start = pl.items.length;
-    r.items.forEach((it, k) => {
-      const i = start + k;
-      pl.items.push(it);
-      const sub = [it.artist, it.album].filter(Boolean).join(" \u2014 ");
-      const row = makeRow(it.title || "Untitled", sub, it.length > 0 ? fmtTime(it.length) : "");
-      row.onclick = () => playItem(i);
-      list.append(row);
-    });
-    pl.done = pl.items.length >= pl.total || r.items.length === 0;
-    setListStatus(pl.total === 0 ? "Empty playlist" : "");
-    updatePlayingRow();
-  } catch (e) {
-    onError(e);
-    if (pl === browser.playlist) {
-      if (e.status === 404) { history.back(); return; }   // Playlist was deleted
-      setListStatus("Could not load tracks");
-    }
-  } finally {
-    pl.loading = false;
-  }
-  // A short page can leave the end of the list on screen: keep loading.
-  if (pl === browser.playlist && !pl.done && statusVisible()) loadMore();
-}
-
-function statusVisible() {
-  if (view !== "lists") return false;     // Hidden: its rects are all zero
-  const r = $("listStatus").getBoundingClientRect();
-  return r.top < window.innerHeight + 400;
-}
-
-// Loads pages until the item is present, then scrolls it into view.
-async function jumpTo(item, block) {
-  const pl = browser.playlist;
-  if (!pl || item >= JUMP_LIMIT) return;
-  while (pl === browser.playlist && pl.items.length <= item && !pl.done) {
-    if (pl.loading) { await new Promise((res) => setTimeout(res, 50)); continue; }
-    await loadMore();
-  }
-  const row = pl === browser.playlist ? $("list").children[item] : null;
-  if (row) row.scrollIntoView({ block: block || "center" });
+  if (view === "lists") window.scrollTo(0, 0);
+  listTracks.open(index, known ? known.name : "", known ? known.count : 0, AT_PLAYING);
+  updatePlayingRow();
 }
 
 // Plays an item; key is the item's key from playlist_items. Returns false
@@ -981,24 +1237,15 @@ async function playAt(playlist, item, key) {
   return true;
 }
 
-async function playItem(item) {
-  const pl = browser.playlist;
-  if (!pl) return;
-  const it = pl.items[item];
-  if (!it) return;
-  if (!(await playAt(pl.index, item, it.key)) && pl === browser.playlist) showPlaylist(pl.index);
-}
-
 // Highlights the playing track (playlist view), or in a folder the playing
 // playlist or the subfolder it is in.
 function updatePlayingRow() {
   const p = state && state.playing;
-  const pl = browser.playlist;
   let target = null;
-  if (pl) {
-    const here = !!p && p.playlist === pl.index && p.item >= 0;
-    $("jumpBtn").hidden = !here || p.item >= JUMP_LIMIT;
-    if (here) target = $("list").children[p.item] || null;
+  const tracks = shownTracks();
+  if (tracks) tracks.draw();
+  if (browser.playlist !== null) {
+    $("jumpBtn").hidden = listTracks.playingItem() < 0;
   } else if (levelRows && browser.playlists && p) {
     const known = browser.playlists.playlists[p.playlist];
     const path = known ? folderPathOf(known.name || "") : null;
@@ -1017,14 +1264,13 @@ function updatePlayingRow() {
 
 $("backBtn").onclick = () => history.back();
 $("jumpBtn").onclick = () => {
-  const p = state && state.playing;
-  if (p && browser.playlist && p.playlist === browser.playlist.index) jumpTo(p.item, "center");
+  const item = listTracks.playingItem();
+  if (item >= 0) listTracks.scrollToItem(item);
 };
 // Android's Back button goes up a level instead of leaving the page.
 window.addEventListener("popstate", () => showNav(readNav(history.state)));
-window.addEventListener("scroll", () => {
-  if (view === "lists" && browser.playlist && statusVisible()) loadMore();
-}, { passive: true });
+// This page restores its own scroll positions.
+history.scrollRestoration = "manual";
 
 // ---------- Playing playlist (Now Playing tab) ----------
 // Shows a few tracks before the playing one and more after it.
@@ -1046,6 +1292,10 @@ async function loadUpNext(force) {
     const r = await api(`/api/playlist_items?playlist=${p.playlist}&offset=${offset}&limit=${UPNEXT_COUNT}`);
     if (gen !== upNext.gen) return;     // A newer track started meanwhile
     Object.assign(upNext, { playlist: p.playlist, name: r.name || "", offset: r.offset });
+    // A different name or length: the list was edited, so load its tracks again.
+    for (const t of [currentTracks, listTracks]) {
+      if (t.known && t.playlist === p.playlist && (t.name !== upNext.name || t.total !== r.total)) t.reload();
+    }
     $("upNextTitle").textContent = r.name || "Playlist";
     const list = $("upNextList");
     list.replaceChildren();
@@ -1066,11 +1316,7 @@ async function loadUpNext(force) {
   }
 }
 
-$("upNextAll").onclick = () => {
-  if (upNext.playlist < 0) return;
-  openPlaylistInFolder(upNext.playlist, folderPathOf(upNext.name));
-  showView("lists");
-};
+$("upNextAll").onclick = () => showView("current");
 
 // ---------- Polling ----------
 let pollTimer = null;

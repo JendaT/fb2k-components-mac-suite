@@ -280,9 +280,10 @@ Control foobar2000 from your phone's browser. The component runs a small web ser
 **Features:**
 - Now playing (title, artist, album) with a progress bar; tap it to seek
 - Play/pause, stop, previous and next
-- Fine volume control in dB: a slider over an adjustable range, and −/+ buttons with a selectable step (0.1 to 2 dB) that repeat when held
+- Fine volume control in dB: a slider that follows perceived loudness over an adjustable range, and −/+ buttons with a selectable step (0.1 to 2 dB) that repeat when held
 - Volume ceiling: + never goes above the slider's top, so a quiet setting can't jump loud by accident
 - The playing playlist under the controls: tap a track to play it
+- Current List: the whole playing playlist, opened at the playing track, with a drag handle for long lists
 - Playlist browser: all playlists, their tracks, tap to play; the playing one is highlighted
 - Playlist Organizer folders, from its path-encoded playlist names
 - Themes: System, Dark, Light, High contrast, plus Dim and Red for use at night
