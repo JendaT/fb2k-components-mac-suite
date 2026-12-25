@@ -11,7 +11,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | * Scrobble | `ScrobblePolicy.h`, called by `ScrobbleService` `handleScrobbleError` | An error that isn't Last.fm's own, such as no connection or a reply that isn't JSON, gives Drop: scrobbles made offline are marked as sent and lost | `core/scrobble/tests/ScrobblePolicyTests.cpp` (the rule) |
 | * Effects DSP | stretch effects, SoundTouch's asserts | They end the player: exactly 16 channels; rate below -100 %; stereo tempo shift in chunks of 1 or 31 frames (arm64) | `StretchStopTests` |
 | * Effects DSP | phaser | Each stage amplifies: at the default settings the output grows without limit and becomes NaN after about 50 frames | reference output |
-| * Waveform Seekbar | `WaveformCache::initialize` | Calls `close()` with `m_mutex` held, which `close()` locks again: a deadlock if creating the tables fails | reading only |
 | Effects DSP | stretch effects | The first chunk throws above 192 kHz or at 17 or more channels, even at amount 0 | recorded |
 | Effects DSP | stretch effects | After a refused rate that comes with another channel count, the library keeps the old count and reads past the input | recorded in part |
 | Effects DSP | SoundTouch `FIFOSampleBuffer::setChannels` | Keeps the read position: a switch to more channels can read past the buffer | recorded |
@@ -22,7 +21,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Cloud Streamer | `MixcloudParser`, `YtDlpParser` formats, `MetadataCache` | `"data": null`, a `format_id` that isn't text, wrong types in the cache file, or a tag that isn't UTF-8 raise an exception | `Tests/` of the component |
 | Biography | `LastFmParsing.mm` | `null` or a wrong type in several fields raises an exception | `requests.json` |
 | Waveform Seekbar | `requestWaveform` | Calls listeners with `m_pendingMutex` held in its second cache check | reading only |
-| Waveform Seekbar | cache open | When `sqlite3_open_v2` fails, the handle is dropped without `sqlite3_close` | reading only |
 
 ## Wrong sound, picture or behaviour
 
@@ -52,7 +50,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Cloud Streamer | `buildTracklistQuery` | `"` and `\` in user or slug aren't escaped | `MixcloudParserTests.mm` |
 | Cloud Streamer | `isValidYtDlpBinary` | The allowed folders are a text prefix: `/opt/homebrew/bin/../../../usr/bin/true` passes | `YtDlpWrapperTests.mm` |
 | Cloud Streamer | CUE sheet | A negative start time gives `0-1:0-1:0-37` | `CueSheetTests.cpp` |
-| Waveform Seekbar | position timer | A view that disappears and returns during playback may not restart it | the map |
 | Waveform Seekbar | `getDatabasePath` | Cuts `file://` without decoding percent escapes | reading only |
 
 ## Odd input, small effect
@@ -151,3 +148,5 @@ Each one is moved as it is, with a test that records it where the last column na
 | Waveform Seekbar | `gradient_bands` | The stored value is cut to 32 bits before it is looked up | reading only |
 | Waveform Seekbar | `loopStep` (`BeatJump.h`), `MixerController::check` | A seek from elsewhere, from inside a loop to less than 0.5 s past its end, counts as an overrun and goes back into the loop; with the DSP it is a real seek to the loop's start | `mixer.txt`, "seeks from elsewhere past a loop's end" (two scenarios) |
 | Waveform Seekbar | `MixerController::beginLoopDrag` | Tests the loop before `ready()`, which can end it: after a change of the grid setting an Option-drag with the bar hidden drags an empty loop and the click does nothing | `mixer.txt`, "an Option-drag just after the grid's setting changed" |
+| Waveform Seekbar | `RenderGate::begin` | Request 0 counts as failed from the start, so a view without any design never draws its background. The session always sets a design with the view, so it doesn't show | `DesignFrameTests`, "without any design" |
+| Waveform Seekbar | `findBeat` in `TrackFeatureAnalyzer.cpp` | With hardly any onsets, rounding decides the beat's phase | Surround.flac in `features.txt` |
