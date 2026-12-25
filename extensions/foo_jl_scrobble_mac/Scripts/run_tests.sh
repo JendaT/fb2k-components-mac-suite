@@ -23,7 +23,7 @@ mac_test() {
     local program="$1" test_file="$2"
     shift 2
     core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-        -DJL_OBJC_PREFIX=foo_jl_scrobble "-DJL_FIXTURES=\"${TEST_FIXTURES:-$PROJECT_DIR/Tests/fixtures}\"" \
+        -I "$PROJECT_DIR/Tests/stub/foobar2000" -DJL_OBJC_PREFIX=foo_jl_scrobble "-DJL_FIXTURES=\"${TEST_FIXTURES:-$PROJECT_DIR/Tests/fixtures}\"" \
         "$PROJECT_DIR/Tests/$test_file" "${@/#/$PROJECT_DIR/src/}" "$CORE_ROOT/shared/mac/MacBridge.mm" \
         -framework AppKit \
         -o "$TEST_BUILD_DIR/$program"
@@ -53,7 +53,8 @@ echo "==> Compiling unit tests (Scenarios)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test scenario_tests ScenarioTests.mm \
     Core/{RecentTrack,TopAlbum,ScrobbleTrack,ScrobbleNotifications}.mm \
     LastFm/{LastFmAuth,LastFmClient}.mm \
-    Services/{ScrobbleCache,ScrobbleQueueFile,ScrobbleService}.mm Integration/ScrobbleEvents.mm
+    Services/{ScrobbleCache,ScrobbleQueueFile,ScrobbleService}.mm Integration/ScrobbleEvents.mm \
+    ../../../core/scrobble/fb2k/PlaybackCallbacks.cpp
 
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/model_facade_tests"

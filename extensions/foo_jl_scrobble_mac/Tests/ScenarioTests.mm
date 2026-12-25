@@ -3,12 +3,14 @@
 //  foo_jl_scrobble_mac
 //
 //  core/scrobble/tests/fixtures/scenarios.txt through what the views use: the
-//  Objective-C classes, the notifications and the queue's file. ScenarioTests.cpp
+//  Objective-C classes, the notifications and the queue's file. Playback comes in
+//  through the SDK's callback, over the stub of the SDK in stub/. ScenarioTests.cpp
 //  runs it with the core alone.
 //
 
 #import <AppKit/AppKit.h>
 
+#include "fb2k/SdkServices.h"
 #include "scrobble/tests/FakeWorld.h"
 
 #import "../src/Core/CoreBridge.h"
@@ -163,21 +165,21 @@ public:
     }
     void cancelStreak() override { [client_ cancelStreakDiscovery:streak_]; drain(); }
 
-    void newTrack(const Tags& t) override { made_->playback.newTrack(tags(t)); drain(); }
-    void editedTrack(const Tags& t) override { made_->playback.edited(tags(t)); drain(); }
-    void time(double s) override { made_->playback.time(s); drain(); }
-    void seek(double s) override { made_->playback.seek(s); drain(); }
-    void pause(bool on) override { made_->playback.pause(on); drain(); }
+    void newTrack(const Tags& t) override { tell(Callback::flag_on_playback_new_track, [&] { callback_->on_playback_new_track(handle(t)); }); }
+    void editedTrack(const Tags& t) override { tell(Callback::flag_on_playback_edited, [&] { callback_->on_playback_edited(handle(t)); }); }
+    void time(double s) override { tell(Callback::flag_on_playback_time, [&] { callback_->on_playback_time(s); }); }
+    void seek(double s) override { tell(Callback::flag_on_playback_seek, [&] { callback_->on_playback_seek(s); }); }
+    void pause(bool on) override { tell(Callback::flag_on_playback_pause, [&] { callback_->on_playback_pause(on); }); }
     void stopped(int reason) override {
-        using Stop = jl::scrobble::PlaybackWatcher::Stop;
-        made_->playback.stop(reason == 2 ? Stop::StartingAnother : reason == 3 ? Stop::ShuttingDown : Stop::Ended);
-        drain();
+        tell(Callback::flag_on_playback_stop, [&] { callback_->on_playback_stop(static_cast<play_control::t_stop_reason>(reason)); });
     }
 
 private:
+    using Callback = play_callback_static;
     fake::World w;
     std::unique_ptr<jl::scrobble::Scrobbler> made_;
     std::shared_ptr<void> events_;
+    std::unique_ptr<Callback> callback_ = stub::makeCallback();
     LastFmClient* client_ = [LastFmClient shared];
     LastFmAuth* auth_ = [LastFmAuth shared];
     ScrobbleService* service_ = [ScrobbleService shared];
@@ -213,8 +215,22 @@ private:
     }
 
     ScrobbleTrack* track(const Play& p) { return [ScrobbleTrack trackWithCoreTrack:fake::track(p, w.clock->wall())]; }
-    static std::optional<jl::scrobble::TrackTags> tags(const Tags& t) {
-        return jl::scrobble::TrackTags{t.artist, t.title, t.album, t.albumArtist, t.trackNumber, t.length};
+    static metadb_handle_ptr handle(const Tags& t) {
+        const auto info = std::make_shared<metadb_info_container>();
+        const auto tag = [&](const char* name, const std::optional<std::string>& value) { if (value) info->held.tags[name] = *value; };
+        tag("artist", t.artist);
+        tag("title", t.title);
+        tag("album", t.album);
+        tag("album artist", t.albumArtist);
+        tag("tracknumber", t.trackNumber);
+        info->held.length = t.length;
+        return {info};
+    }
+    /// foobar2000 calls only what the flags ask for
+    void tell(unsigned flag, const std::function<void()>& call) {
+        if (callback_->get_flags() & flag) call();
+        else note("not asked for");
+        drain();
     }
     void drain() { w.executor->runAll(); }
     void finish(std::size_t index, jl::Result<jl::HttpResponse> result) {
@@ -226,6 +242,17 @@ private:
 }  // namespace
 
 jl::scrobble::Scrobbler& jl::scrobble::scrobbler() { return *current; }
+
+// Of SdkServices.cpp, which needs the whole SDK
+bool jl::fb2kx::guarded(const char* where, const std::function<void()>& f) noexcept {
+    try {
+        f();
+        return true;
+    } catch (...) {
+        jl::test::report(false, __FILE__, __LINE__, where);
+        return false;
+    }
+}
 
 TEST(scenarios) {
     @autoreleasepool {
