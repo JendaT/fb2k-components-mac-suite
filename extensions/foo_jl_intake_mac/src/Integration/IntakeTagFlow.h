@@ -3,7 +3,7 @@
 //  foo_jl_intake
 //
 //  The tag review flow in foobar2000 (tag plan Part 1 step 5): the three
-//  menu items open a tag review window (UI/IntakeTagSession), and this
+//  menu items open a tag review window (core IntakeTagSession), and this
 //  file is its host, the part that needs the SDK or the action state:
 //   - one window at a time: another album asked for while the window is
 //     busy (unapplied picks, a call running) gets the window's line "Another

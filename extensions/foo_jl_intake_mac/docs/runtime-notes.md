@@ -197,7 +197,7 @@ or `[]` is 2; otherwise 1. A truncated or empty output is `E_NO_CLI`.
 ### Tag reads and tag writes
 
 [`core/intake/IntakeTagFlowRules.h`, `core/intake/IntakeTagWriteRun.h`,
-`core/intake/IntakeTagReread.h`, `core/intake/IntakeTagAddress.h`, `src/UI/IntakeTagSession.h`,
+`core/intake/IntakeTagReread.h`, `core/intake/IntakeTagAddress.h`, `core/intake/IntakeTagSession.h`,
 `src/Integration/IntakeTagFlow.h`; doc 04 "Tag review"]
 
 - **Two runners.** The window has one for lookups and one for offline reads

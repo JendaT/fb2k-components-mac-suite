@@ -5,7 +5,7 @@
 //  The tag review flow's decisions, without the window, the runner or the
 //  SDK (tag plan Part 1 step 5: "CLI calls", "After Apply", "Errors",
 //  "Status bar", "Status changes while the window is open"). The session
-//  (UI/IntakeTagSession) and the adoption of a write left by an earlier
+//  (IntakeTagSession) and the adoption of a write left by an earlier
 //  session (Integration/IntakeTagFlow) both act on what these return.
 //
 //  Calls (tagRequest): every call names one release. By its sidecar id as

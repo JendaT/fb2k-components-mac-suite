@@ -28,7 +28,9 @@
 #include "../Core/IntakeRunProcesses.h"
 #include "intake/IntakeTagWriteRun.h"
 #include "intake/IntakeView.h"
-#include "../UI/IntakeTagSession.h"
+#include "intake/IntakeTagSession.h"
+#include "intake/fb2k/IntakePlatform.h"
+#import "../UI/IntakeTagReviewWindow.h"
 
 #include <unistd.h>
 
@@ -74,7 +76,7 @@ struct RunningWrite {
 
 struct FlowState {
     bool stopped = false;
-    IntakeTagSession *session = nil;
+    std::shared_ptr<TagSession> session;
     std::unique_ptr<RunningWrite> write;
     uint64_t writeSerial = 0;
     // Re-reads waiting for the first view: a write an earlier session left
@@ -442,6 +444,21 @@ TagSessionHost makeHost() {
     return host;
 }
 
+TagSessionServices sessionServices() {
+    TagSessionServices s;
+    s.executor = intakeExecutor();
+    s.lane = s.executor->makeLane("intake tags", jl::Priority::UserInitiated);
+    s.reads = std::make_shared<ProcessRunner>();
+    s.lookups = std::make_shared<ProcessRunner>();
+    s.cli = cliHostOnMac();
+    s.now = [clock = intakeClock()] { return std::chrono::duration<double>(clock->awake()).count(); };
+    s.choices.write = writeTagChoicesFile;
+    s.choices.remove = [](const std::string &path) { ::unlink(path.c_str()); };
+    s.choices.processId = static_cast<std::uint64_t>(getpid());
+    s.makeWindow = [executor = s.executor, now = s.now] { return makeTagReviewWindow(executor, now); };
+    return s;
+}
+
 void watchAdopted(RunningWrite &w, const RunFile &file) {
     const uint64_t serial = w.serial;
     const std::string dir = actionsOutputDirectory();
@@ -503,23 +520,23 @@ std::string tagFlowOpen(const ActionEntry &entry) {
     } else {
         return "not run: not a tag review item";
     }
-    if (f.session && !f.session.closed) {
-        if ([f.session shows:target]) {
-            [f.session.window showAndFocus];
+    if (f.session && !f.session->closed()) {
+        if (f.session->shows(target)) {
+            f.session->window().bringToFront();
             return "the window is open already";
         }
-        if (f.session.busy) {
-            [f.session anotherAlbumAsked];
+        if (f.session->busy()) {
+            f.session->anotherAlbumAsked();
             return "not run: the tag window is busy with another album";
         }
-        [f.session.window closeWithoutAsking];
+        f.session->window().closeWithoutAsking();
     }
-    IntakeTagSession *session = [[IntakeTagSession alloc] initWithHost:makeHost()];
-    session.onClosed = ^(IntakeTagSession *closed) {
-        if (flow().session == closed) flow().session = nil;
+    const std::shared_ptr<TagSession> session = TagSession::create(sessionServices(), makeHost());
+    session->onClosed = [](TagSession &closed) {
+        if (flow().session.get() == &closed) flow().session.reset();
     };
     f.session = session;
-    [session open:target];
+    session->open(target);
     return target.id.empty() ? "looking up " + target.releaseDir : "opened " + target.id;
 }
 
@@ -566,11 +583,11 @@ void tagFlowViewPublished(std::shared_ptr<const IntakeView> view) {
         std::vector<std::function<void()>> waiting = std::move(f.afterFirstView);
         f.afterFirstView.clear();
         for (const std::function<void()> &fn : waiting) fn();
-        if (!f.session || f.session.closed) return;
-        const std::string id = f.session.address.id;
+        if (!f.session || f.session->closed()) return;
+        const std::string id = f.session->address().id;
         if (id.empty()) return;
         const IntakeRecord *r = view->snapshot().recordForId(id);
-        if (r) [f.session statusChanged:intakeStatusName(r->status)];
+        if (r) f.session->statusChanged(intakeStatusName(r->status));
     });
 }
 
@@ -587,8 +604,8 @@ void tagFlowShutdown() {
     if (f.stopped) return;
     f.stopped = true;
     if (f.session) {
-        [f.session closeForQuit];
-        f.session = nil;
+        f.session->closeForQuit();
+        f.session.reset();
     }
     if (f.write) {
         // The write goes on; its run file stays for the next session, which

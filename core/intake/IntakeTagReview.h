@@ -438,7 +438,7 @@ private:
     std::set<Key> dismissedStored_;  // stored changes the user un-picked; not re-added while stored
 };
 
-// --- the window (UI/IntakeTagReviewWindow.h) ---
+// --- the window (IntakeTagWindow.h) ---
 
 enum class TagColumn { Field, Current, Mb, Discogs, Canonical, NewValue };
 

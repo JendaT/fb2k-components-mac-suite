@@ -3,12 +3,12 @@
 //  foo_jl_intake
 //
 //  One tag review window's flow (tag plan Part 1 step 5): it opens the
-//  window, runs the reads, feeds the replies into the model, shows the
-//  lines, and asks its host for every write. No SDK: the host
-//  (Integration/IntakeTagFlow) does what needs foobar2000 (the mutation
-//  lane, the run file, the status bar, the root tooltips, the refresh, the
-//  re-read of the written files, playback), so the unit tests drive a
-//  session against the mock CLI with a host of their own.
+//  window (IntakeTagWindow), runs the reads, feeds the replies into the
+//  model, shows the lines, and asks its host for every write. No SDK: the
+//  host (fb2k/IntakeTagFlow) does what needs foobar2000 (the mutation lane,
+//  the run file, the status bar, the root tooltips, the refresh, the
+//  re-read of the written files, playback), so the tests drive a session
+//  with a host of their own.
 //
 //  Reads (IntakeTagFlowRules tagRequest; IntakeTagAddress budgets):
 //   - open: `tags --offline` (a folder: `tags --release-dir --offline`),
@@ -57,7 +57,7 @@
 //  re-reads first and stops: you click again. A reply from the library
 //  files after one from the download files marks every unapplied pick.
 //  Apply is off while the status is placing, new or rejected (from a
-//  reply, a read's E_BAD_STATUS or the flow's statusChanged:). When the
+//  reply, a read's E_BAD_STATUS or the flow's statusChanged). When the
 //  flow says the status left it, the session reads again by itself; the
 //  reply lifts it. While Apply waits for a read, every line under the
 //  table carries Reopen the comparison, so the way out is never hidden.
@@ -67,21 +67,22 @@
 
 #pragma once
 
-#import <Cocoa/Cocoa.h>
-
+#include <atomic>
+#include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
-#include "../Core/IntakeCliMac.h"
-#include "../Core/IntakeNames.h"
+#include "common/Base.h"
+#include "common/Executor.h"
+#include "intake/IntakeCliRunner.h"
+#include "intake/IntakeTagAddress.h"
 #include "intake/IntakeTagFlowRules.h"
 #include "intake/IntakeTagReview.h"
-#include "IntakeTagReviewWindow.h"
+#include "intake/IntakeTagWindow.h"
 
-NS_ASSUME_NONNULL_BEGIN
-
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // What the menu asked for.
 struct TagSessionTarget {
@@ -135,52 +136,169 @@ struct TagSessionHost {
     std::function<void(const std::string &id, const std::string &text)> rootError;
 };
 
-} // namespace intake
+// The choices files (Preview, Apply) on the disk.
+struct TagChoicesStore {
+    // <directory>/<name> with `json`, for the user alone. False with `error`.
+    std::function<bool(const std::string &directory, const std::string &name, const std::string &json,
+                       std::string &error)>
+        write;
+    std::function<void(const std::string &path)> remove;
+    // Of this process: the names of two instances must differ.
+    std::uint64_t processId = 0;
+};
 
-@interface IntakeTagSession : NSObject <IntakeTagReviewWindowDelegate>
+// What a session asks of the system it runs on.
+struct TagSessionServices {
+    std::shared_ptr<Executor> executor;
+    std::shared_ptr<Lane> lane;  // the calls start and their replies are parsed here
+    std::shared_ptr<ProcessService> reads;    // offline reads and dry runs; the session's own, it closes it
+    std::shared_ptr<ProcessService> lookups;  // Stop cancels this one only
+    CliHost cli;
+    std::function<double()> now;  // seconds, for the progress line
+    TagChoicesStore choices;
+    std::function<std::shared_ptr<TagWindow>()> makeWindow;  // with its view, nothing shown yet
+};
 
-- (instancetype)initWithHost:(intake::TagSessionHost)host NS_DESIGNATED_INITIALIZER;
-- (instancetype)init NS_UNAVAILABLE;
+class TagSession : public std::enable_shared_from_this<TagSession> {
+public:
+    static std::shared_ptr<TagSession> create(TagSessionServices services, TagSessionHost host);
 
-@property (nonatomic, readonly) IntakeTagReviewWindow *window;
-// Runs once when the window has closed (after any prompt).
-@property (nonatomic, copy, nullable) void (^onClosed)(IntakeTagSession *session);
+    // Runs once when the window has closed (after any prompt). It may drop
+    // the last reference to the session.
+    std::function<void(TagSession &session)> onClosed;
 
-// Opens the window for `target` and starts the first read.
-- (void)open:(const intake::TagSessionTarget &)target;
-@property (nonatomic, readonly) const intake::TagSessionTarget &target;
-// The address the next call uses.
-@property (nonatomic, readonly) const intake::TagAddress &address;
+    TagWindow &window() { return *window_; }
+    const TagWindow &window() const { return *window_; }
 
-// Unapplied picks, or a call running (another album asked for waits).
-@property (nonatomic, readonly) BOOL busy;
-@property (nonatomic, readonly) BOOL readRunning;
-@property (nonatomic, readonly) BOOL writeRunning;
-@property (nonatomic, readonly) BOOL closed;
-// `id` or `releaseDir` names this session's release.
-- (BOOL)shows:(const intake::TagSessionTarget &)target;
+    // Opens the window for `target` and starts the first read.
+    void open(const TagSessionTarget &target);
+    const TagSessionTarget &target() const { return target_; }
+    // The address the next call uses.
+    const TagAddress &address() const { return addr_; }
 
-// The flow: the root's status after a reload (the header says so when it
-// changed; Apply off on placing, new, rejected; a re-read when it leaves
-// those).
-- (void)statusChanged:(const std::string &)status;
-// The flow: another album was asked for while this one is busy.
-- (void)anotherAlbumAsked;
-// Quit: closes without asking, the read lanes closed for good.
-- (void)closeForQuit;
+    // Unapplied picks, or a call running (another album asked for waits).
+    bool busy() const;
+    bool readRunning() const { return !running_.empty(); }
+    bool writeRunning() const { return writeRunning_; }
+    bool closed() const { return closed_; }
+    // `id` or `releaseDir` names this session's release.
+    bool shows(const TagSessionTarget &target) const;
 
-#pragma mark Tests
+    // The flow: the root's status after a reload (the header says so when it
+    // changed; Apply off on placing, new, rejected; a re-read when it leaves
+    // those).
+    void statusChanged(const std::string &status);
+    // The flow: another album was asked for while this one is busy.
+    void anotherAlbumAsked();
+    // Quit: closes without asking, the read lanes closed for good.
+    void closeForQuit();
 
-// The window is never put on screen (open:, another album asked for).
-@property (nonatomic) BOOL keepsWindowHidden;
-// The read budget and the 60 s report (defaults: IntakeTagAddress).
-@property (nonatomic) double readBudgetSeconds;
-@property (nonatomic) double reportSeconds;
-// Process limits for every read (the budget is replaced by readBudgetSeconds).
-@property (nonatomic) intake::ProcessLimits readLimits;
-// Every request the session started, in order (the tests read them).
-@property (nonatomic, readonly) const std::vector<intake::CliRequest> &requests;
+    // --- tests ---
 
-@end
+    // The window is never put on screen (open, another album asked for).
+    bool keepsWindowHidden = false;
+    // The read budget and the 60 s report (defaults: IntakeTagAddress).
+    double readBudgetSeconds = kTagReadBudgetSeconds;
+    double reportSeconds = kTagReportSeconds;
+    // For every read (the budget is replaced by readBudgetSeconds).
+    ProcessLimits readLimits;
+    // Every request the session started, in order.
+    const std::vector<CliRequest> &requests() const { return requests_; }
 
-NS_ASSUME_NONNULL_END
+private:
+    struct RunningRead {
+        std::uint64_t serial = 0;
+        TagCall call = TagCall::OfflineRead;
+        double start = 0;
+        bool slow = false;                          // past its 60 s report
+        TagFilesFrom sent = TagFilesFrom::Unknown;  // the files_from the call stated (dry runs)
+        std::string file;                           // Preview: its choices file, deleted when it ends
+        // Set by Stop and Close: a call still waiting on the lane never
+        // starts (cancelReadLane reaches only the ones already running).
+        std::shared_ptr<std::atomic<bool>> dropped = std::make_shared<std::atomic<bool>>(false);
+        TimerToken report;
+    };
+    // A finished read, parsed on the lane.
+    struct ReadReply {
+        CliResult result;
+        TagsParseResult tags;  // tags calls with an Ok envelope
+        TagApplyReply apply;   // dry runs with an Ok envelope
+    };
+    struct PendingBadStatus {
+        bool active = false;
+        TagCall call = TagCall::Apply;
+        TagFilesFrom sent = TagFilesFrom::Unknown;
+        EnvelopeResult original;
+    };
+
+    TagSession(TagSessionServices services, TagSessionHost host);
+
+    TagFilesFrom filesFrom() const;  // Unknown before a release
+    TagCallParams callParams() const;
+    std::string choicesName();
+    void startRead(TagCall call, const std::string &choices = {});
+    std::vector<RunningRead>::iterator findRunning(std::uint64_t serial);
+    void readPassedReport(std::uint64_t serial);
+    void readRefused(std::uint64_t serial, const std::string &why);
+    void readEnded(std::uint64_t serial, const ReadReply &reply);
+    void readFailed(const RunningRead &run, const EnvelopeResult &envelope);
+    void startLookup();
+    void takeRelease(TagRelease release, TagCall call);
+    void tookAllBetter(const TagApplyReply &reply);
+
+    bool waitsForARead() const;
+    void present(TagNotice notice, bool placing);
+    void clearNotice();
+    void showLine(const std::string &line, bool error);
+    void showPlan(const TagErrorPlan &plan);
+    void showBadStatus(const TagBadStatusPlan &plan, TagCall call);
+    void updateProgress();
+    void updateBlocks();
+
+    std::vector<std::string> trackPaths() const;
+    std::vector<std::string> pickedPaths() const;
+    void startWrite(TagCall call, const std::string &undoId = {});
+    void runWrite(TagWriteJob job, TagCallParams params, const std::string &json);
+    void writeEnded(const TagWriteOutcome &outcome, TagCall call, TagWriteForm form, TagFilesFrom sent);
+    void readAfterWrite();
+
+    void rereadIfOwed();
+    TagCall rereadCall() const;
+    void stopLookups();
+    void dropFileReads();
+
+    void request(TagRequest request);
+    void preview();
+    void switchSource(TagSource source, const std::string &releaseId);
+    void windowClosed();
+
+    TagSessionServices services_;
+    TagSessionHost host_;
+    std::shared_ptr<TagWindow> window_;
+    TagSessionTarget target_;
+    TagAddress addr_;
+    std::vector<RunningRead> running_;
+    std::uint64_t serial_ = 0;
+    std::vector<CliRequest> requests_;
+    // The releases the user switched to under Other release (--mb and
+    // --discogs of every tags call and of Pick all better), "" for none.
+    // Never filled from a reply.
+    std::string mbChosen_, discogsChosen_;
+    bool lookupDone_ = true;  // the lookup replied or ended since the last one started
+    bool closed_ = false;
+    bool writeRunning_ = false;
+    TagCall writeCall_ = TagCall::Apply;
+    TagWriteForm writeForm_ = TagWriteForm::Store;
+    double writeStart_ = 0;
+    std::string flowStatus_;    // the root's status from the flow's last reload ("" unknown)
+    std::string statusBlock_;   // Apply off: the status is one tag-apply refuses
+    bool placing_ = false;      // Apply off: a read was refused, the album is being placed
+    bool rereadOwed_ = false;   // read again once no read or write is in the way: the status left those
+    bool lookupOwed_ = false;   // a write dropped the lookup: run it again when no re-read follows the write
+    bool reopenOwed_ = false;   // Apply, Preview, Pick all better off: placed since, Reopen has not read it yet
+    bool reopening_ = false;    // Reopen or Read again asked: the next offline reply settles reopenOwed_
+    PendingBadStatus pendingBadStatus_;
+    bool placingShown_ = false; // the notice shown is a placing line
+};
+
+JL_COMPONENT_END

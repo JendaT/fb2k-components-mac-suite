@@ -38,13 +38,15 @@
 //     runs, only the picks it doesn't include are asked about.
 //
 // TEST_DEPS: src/UI/IntakeTagReviewWindow.mm
-// TEST_DEPS: src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakePathNS.mm src/Core/IntakePathChecks.mm src/Core/IntakeLinkReader.mm
+// TEST_DEPS: src/Core/IntakeCliMac.mm src/Core/IntakeProcess.mm src/Core/IntakeTagChoicesFiles.mm
+// TEST_DEPS: ../../shared/mac/MacBridge.mm ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
 
-#import "../src/UI/IntakeTagReviewWindow.h"
 #include "JsonTestSupport.h"
+#include "TagWindowSupport.h"
 #include "TestHarness.h"
 
 #include <string>
@@ -107,7 +109,7 @@ NSMutableArray<IntakeTagPrompt *> *g_prompts;
     return self;
 }
 - (void)tagReviewWindow:(IntakeTagReviewWindow *)window request:(IntakeTagRequest)request {
-    [_requests addObject:@(request)];
+    [_requests addObject:@((NSInteger)request)];
 }
 - (void)tagReviewWindow:(IntakeTagReviewWindow *)window undo:(NSString *)undoId {
     [_undos addObject:undoId];
@@ -126,9 +128,8 @@ NSMutableArray<IntakeTagPrompt *> *g_prompts;
 namespace {
 
 IntakeTagReviewWindow *makeWindow(TagWindowTestDelegate *delegate) {
-    IntakeTagReviewWindow *w = [[IntakeTagReviewWindow alloc] init];
-    w.delegate = delegate;
-    w.prompter = ^(IntakeTagPrompt *prompt, void (^done)(NSInteger)) {
+    IntakeTagReviewWindow *w = makeTagWindowFor(delegate);
+    w.testPrompter = ^(IntakeTagPrompt *prompt, void (^done)(NSInteger)) {
         [g_prompts addObject:prompt];
         done(g_answer);
     };
@@ -474,7 +475,7 @@ static void testTyping() {
     editorOf(w, [w rowForPath:"" field:"CATALOGNUMBER"]).string = @"FX-005";
     [w.applyButton performClick:nil];
     CHECK(w.model->pick("", "CATALOGNUMBER") && d.requests.count == 1 &&
-              d.requests.lastObject.integerValue == IntakeTagRequestApply,
+              d.requests.lastObject.integerValue == (NSInteger)IntakeTagRequestApply,
           "Apply commits the typing, then asks the delegate");
     [w closeWithoutAsking];
 }
@@ -595,7 +596,7 @@ static void testHeaderStates() {
               !w.applyButton.enabled,
           "picks, Pick all better and Apply off while a write is owed");
     [w.finishButton performClick:nil];
-    CHECK(d.requests.lastObject.integerValue == IntakeTagRequestFinish, "Finish asks the delegate");
+    CHECK(d.requests.lastObject.integerValue == (NSInteger)IntakeTagRequestFinish, "Finish asks the delegate");
 
     entry[@"issues"] = [@[ @"write_in_progress" ] mutableCopy];
     [w mergeRelease:releaseFrom(entry) kind:TagReviewModel::MergeKind::Reread];
@@ -604,7 +605,7 @@ static void testHeaderStates() {
     CHECK([w pickAtRow:[w rowForPath:"" field:"ALBUMARTIST"] column:TagColumn::Mb] && !w.applyButton.enabled,
           "picks kept and allowed, Apply off");
     [w.readAgainButton performClick:nil];
-    CHECK(d.requests.lastObject.integerValue == IntakeTagRequestReadAgain, "Read again asks the delegate");
+    CHECK(d.requests.lastObject.integerValue == (NSInteger)IntakeTagRequestReadAgain, "Read again asks the delegate");
 
     entry[@"issues"] = [@[] mutableCopy];
     entry[@"choices"] = [@{
@@ -616,7 +617,7 @@ static void testHeaderStates() {
     CHECK(hasLine(w.headerLines, @"Stored picks were made for another release; check them"), "the stale line");
     CHECK(shown(w.clearButton), "stored picks: Clear shown");
     [w.clearButton performClick:nil];
-    CHECK(d.requests.lastObject.integerValue == IntakeTagRequestClear, "Clear asks the delegate");
+    CHECK(d.requests.lastObject.integerValue == (NSInteger)IntakeTagRequestClear, "Clear asks the delegate");
 
     w.liveStatus = @"placing";
     CHECK(hasLine(w.headerLines, @"The status changed from proposed to placing since this window opened"),
@@ -669,7 +670,7 @@ static void testRequestsAndBlocks() {
     [w pickAtRow:[w rowForPath:"" field:"ALBUMARTIST"] column:TagColumn::Mb];
     [w.previewButton performClick:nil];
     [w.applyButton performClick:nil];
-    CHECK([d.requests isEqualToArray:(@[ @(IntakeTagRequestAllBetter), @(IntakeTagRequestPreview), @(IntakeTagRequestApply) ])],
+    CHECK([d.requests isEqualToArray:(@[ @((NSInteger)IntakeTagRequestAllBetter), @((NSInteger)IntakeTagRequestPreview), @((NSInteger)IntakeTagRequestApply) ])],
           "Pick all better, Preview, Apply");
     [w blockControls:IntakeTagControlApply | IntakeTagControlPreview reason:@"Another intake command is running"];
     CHECK(!w.applyButton.enabled && [w.applyButton.toolTip isEqualToString:@"Another intake command is running"] &&
@@ -679,7 +680,7 @@ static void testRequestsAndBlocks() {
     CHECK(w.applyButton.enabled && !w.previewButton.enabled, "unblocked one by one");
     [w blockControls:IntakeTagControlAll reason:nil];
     CHECK(w.previewButton.enabled, "all unblocked");
-    w.rememberBox.state = NSControlStateValueOn;
+    [w.rememberBox performClick:nil];
     CHECK(w.rememberArtist, "the spelling checkbox read for --remember-artist");
     [w pickAtRow:[w rowForPath:"" field:"ALBUMARTIST"] column:TagColumn::Current];
     CHECK(!w.rememberArtist && !w.rememberBox.enabled, "no artist pick: off");
@@ -703,7 +704,7 @@ static void testProgressAndNotice() {
     [w setProgressNote:@"Reading the files is taking longer than usual; still waiting (up to 5 min)"];
     CHECK([w.progressNoteLine hasPrefix:@"Reading the files is taking longer"], "the 60 s line");
     [w.stopButton performClick:nil];
-    CHECK(d.requests.lastObject.integerValue == IntakeTagRequestStop, "Stop asks the delegate");
+    CHECK(d.requests.lastObject.integerValue == (NSInteger)IntakeTagRequestStop, "Stop asks the delegate");
     [w showProgress:@"Writing tags…" detail:@"(a library write takes a few minutes)" startedAt:100 stoppable:NO];
     CHECK([w.progressLine isEqualToString:@"Writing tags… 1:12 (a library write takes a few minutes)"] &&
               !shown(w.stopButton),
@@ -727,7 +728,7 @@ static void testProgressAndNotice() {
     CHECK([w.noticeDetailText isEqualToString:@"E_BAD_STATUS: placed"], "opened");
     CHECK(shown(w.noticeButton) && [w.noticeButton.title isEqualToString:@"Reopen the comparison"], "its button");
     [w.noticeButton performClick:nil];
-    CHECK(d.requests.lastObject.integerValue == IntakeTagRequestReopen, "which asks the delegate");
+    CHECK(d.requests.lastObject.integerValue == (NSInteger)IntakeTagRequestReopen, "which asks the delegate");
     [w showNotice:[IntakeTagNotice noticeWithText:@"No better values to pick" error:NO]];
     CHECK([w.noticeLine isEqualToString:@"No better values to pick"] && w.noticeLinesText == nil &&
               !shown(w.detailToggle) && !shown(w.noticeButton),

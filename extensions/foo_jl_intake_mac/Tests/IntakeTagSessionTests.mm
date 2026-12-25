@@ -2,7 +2,7 @@
 //  IntakeTagSessionTests.mm
 //  foo_jl_intake_mac
 //
-//  The tag review session (UI/IntakeTagSession.h, tag plan Part 1 step 5)
+//  The tag review session (core IntakeTagSession, tag plan Part 1 step 5)
 //  against the mock CLI (scenario `tags`), with the window hidden and a
 //  host of the test's own: writes run through IntakeTagWriteRun with a run
 //  file in a temp folder, and the host records what the flow would do
@@ -36,13 +36,14 @@
 //     Preview and Pick all better by --release-dir without --offline, and
 //     the id with --offline after a write.
 //
-// TEST_DEPS: src/UI/IntakeTagSession.mm src/UI/IntakeTagReviewWindow.mm
+// TEST_DEPS: src/UI/IntakeTagReviewWindow.mm
 // TEST_DEPS: src/Core/IntakeTagChoicesFiles.mm
 // TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeRunFiles.mm src/Core/IntakeRunProcesses.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: ../../shared/mac/MacCalendar.mm ../../shared/mac/MacBridge.mm
+// TEST_DEPS: ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp
 // TEST_FRAMEWORKS: AppKit
 //
 
@@ -52,8 +53,8 @@
 #include "../src/Core/IntakeCliMac.h"
 #include "../src/Core/IntakeRunFiles.h"
 #include "intake/IntakeTagWriteRun.h"
-#include "../src/UI/IntakeTagSession.h"
 #include "MockCliSupport.h"
+#include "TagWindowSupport.h"
 #include "TestHarness.h"
 
 #include <functional>
@@ -205,7 +206,7 @@ struct Fixture {
             l.killGraceSeconds = 1;
             return l;
         }();
-        session.window.prompter = ^(IntakeTagPrompt *prompt, void (^done)(NSInteger)) {
+        session.window.testPrompter = ^(IntakeTagPrompt *prompt, void (^done)(NSInteger)) {
             g_prompts.push_back(str(prompt.message));
             g_promptLines = str([prompt.lines componentsJoinedByString:@"\n"]);
             done(g_answer);
@@ -306,22 +307,24 @@ static void testOpen() {
     // still runs.
     g_context = "quit drops the last reference";
     {
-        static IntakeTagSession *s_only = nil;  // like the flow's FlowState.session
+        static std::shared_ptr<TagSession> s_only;  // like the flow's
         Fixture d;
         mock::writeFile(d.host->state + "/tags.offline.mode", "hang\n");
         d.open(kResolved, "resolved");
         CHECK(spinUntil([&] { return !calls(d.host->state, "tags").empty(); }, 10), "a read running");
-        s_only = d.session;
+        s_only = d.session->core;
         d.session = nil;
-        __weak IntakeTagSession *weak = s_only;
-        __block bool aliveAfterDrop = false;
-        s_only.onClosed = ^(IntakeTagSession *closed) {
-            if (s_only == closed) s_only = nil;
-            aliveAfterDrop = weak != nil;
+        const std::weak_ptr<TagSession> weak = s_only;
+        bool aliveAfterDrop = false;
+        CHECK(weak.use_count() == 1, "the only reference");
+        s_only->onClosed = [&](TagSession &closed) {
+            if (s_only.get() == &closed) s_only.reset();
+            aliveAfterDrop = !weak.expired();
         };
-        [s_only closeForQuit];
-        CHECK(s_only == nil, "onClosed dropped the reference");
+        s_only->closeForQuit();
+        CHECK(!s_only, "onClosed dropped the reference");
         CHECK(aliveAfterDrop, "the session outlives its onClosed inside closeForQuit");
+        CHECK(weak.expired(), "and ends after it");
         mock::killLeftovers();
     }
 
