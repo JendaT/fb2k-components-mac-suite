@@ -7,41 +7,50 @@
 
 #import "../../../../shared/UIStyles.h"
 
-#include <algorithm>
-#include <string>
+#include "Bridge.h"
+#include "Services.h"
+#include "simplaylist/FileInfoText.h"
 
-NSAttributedStringKey const JLFileInfoWholeValueAttribute = @"JLFileInfoWholeValue";
+#include <string>
+#include <vector>
 
 namespace {
 
-using simplaylist::fileinfo::FileInfoView;
-using simplaylist::fileinfo::Row;
-using simplaylist::fileinfo::Section;
+namespace fi = simplaylist::fileinfo;
+using fi::FileInfoView;
 
-constexpr CGFloat kSidePad = 10;
-constexpr CGFloat kButtonSide = 22;
-constexpr CGFloat kButtonGap = 4;
-constexpr CGFloat kNameMin = 48;
-constexpr CGFloat kNameMax = 160;
-constexpr CGFloat kNameGap = 12;
-// A value's own line break, and the break between several values: a line separator keeps the line in the row's
-// paragraph, so it starts under the value column (headIndent) rather than at the name's.
-NSString *const kLineSeparator = @"\u2028";
-
-NSString *stringOf(const std::string &text) {
-    return [[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding] ?: @"";
+jl::TextMeasurer &measurer() {
+    static const auto *made = new std::shared_ptr<jl::TextMeasurer>(jl::makeTextMeasurer());
+    return **made;
 }
 
-fb2k_ui::SizeVariant variantOf(NSInteger size) {
-    return static_cast<fb2k_ui::SizeVariant>(std::clamp<NSInteger>(size, 0, 2));
+NSParagraphStyle *paragraphStyle(const fi::ParagraphLook &look) {
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    style.paragraphSpacingBefore = look.before;
+    style.paragraphSpacing = look.after;
+    if (look.indent > 0) {
+        style.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:look.indent options:@{}]];
+        style.defaultTabInterval = look.indent;
+        style.headIndent = look.indent;
+    }
+    return style;
 }
 
-// A value as one line run: line breaks as line separators, a tab as a space so it can't jump past the tab stop.
-NSString *shownText(NSString *value) {
-    NSString *text = [value stringByReplacingOccurrencesOfString:@"\r\n" withString:kLineSeparator];
-    text = [text stringByReplacingOccurrencesOfString:@"\n" withString:kLineSeparator];
-    text = [text stringByReplacingOccurrencesOfString:@"\r" withString:kLineSeparator];
-    return [text stringByReplacingOccurrencesOfString:@"\t" withString:@" "];
+NSAttributedString *attributed(const fi::FileInfoText &text, jl::ui::SizeVariant size) {
+    NSMutableAttributedString *out = [[NSMutableAttributedString alloc] initWithString:jl::ns(text.text)];
+    [out beginEditing];
+    NSParagraphStyle *style = nil;
+    const fi::ParagraphLook *look = nullptr;
+    for (const fi::TextRun &run : text.runs) {
+        if (!look || !(*look == run.paragraph)) style = paragraphStyle(run.paragraph);
+        look = &run.paragraph;
+        [out setAttributes:@{NSFontAttributeName : jl::font(fi::fontOf(run.kind, size)),
+                             NSForegroundColorAttributeName : jl::colour({fi::colourOf(run.kind)}, nil),
+                             NSParagraphStyleAttributeName : style}
+                     range:NSMakeRange(run.range.at, run.range.length)];
+    }
+    [out endEditing];
+    return out;
 }
 
 NSButton *symbolButton(NSString *symbol, NSString *label) {
@@ -58,35 +67,23 @@ NSButton *symbolButton(NSString *symbol, NSString *label) {
 
 }  // namespace
 
-@implementation JLFileInfoTextView
+@interface JLFileInfoTextView ()
+- (void)setText:(fi::FileInfoText)text size:(jl::ui::SizeVariant)size;
+@end
+
+@implementation JLFileInfoTextView {
+    fi::FileInfoText _text;
+}
+
+- (void)setText:(fi::FileInfoText)text size:(jl::ui::SizeVariant)size {
+    _text = std::move(text);
+    [self.textStorage setAttributedString:attributed(_text, size)];
+}
 
 - (NSString *)copyTextForSelection {
-    NSMutableString *out = [NSMutableString string];
-    NSTextStorage *storage = self.textStorage;
-    NSString *whole = storage.string;
-    bool first = true;
-    for (NSValue *value in self.selectedRanges) {
-        const NSRange range = NSIntersectionRange(value.rangeValue, NSMakeRange(0, whole.length));
-        if (range.length == 0) continue;
-        if (!first) [out appendString:@"\n"];
-        first = false;
-        __block id lastWhole = nil;
-        [storage enumerateAttribute:JLFileInfoWholeValueAttribute
-                            inRange:range
-                            options:0
-                         usingBlock:^(id attribute, NSRange run, BOOL *stop) {
-                             if ([attribute isKindOfClass:[NSString class]]) {
-                                 // A cut value, whole, once however much of it the selection takes.
-                                 if (attribute != lastWhole) [out appendString:attribute];
-                                 lastWhole = attribute;
-                                 return;
-                             }
-                             lastWhole = nil;
-                             [out appendString:[[whole substringWithRange:run] stringByReplacingOccurrencesOfString:kLineSeparator
-                                                                                                         withString:@"\n"]];
-                         }];
-    }
-    return out;
+    std::vector<fi::TextRange> selected;
+    for (NSValue *value in self.selectedRanges) selected.push_back({value.rangeValue.location, value.rangeValue.length});
+    return jl::ns(_text.copied(selected));
 }
 
 - (void)copy:(id)sender {
@@ -97,36 +94,28 @@ NSButton *symbolButton(NSString *symbol, NSString *label) {
     [pasteboard setString:text forType:NSPasteboardTypeString];
 }
 
-- (void)copyAllAction:(id)sender {
-    if (self.onCopyAll) self.onCopyAll();
-}
-
-- (void)copyPathAction:(id)sender {
-    if (self.onCopyPath) self.onCopyPath();
-}
-
-- (void)showInFinderAction:(id)sender {
-    if (self.onShowInFinder && self.showInFinderEnabled) self.onShowInFinder();
+- (void)perform:(fi::Action)action {
+    switch (action) {
+        case fi::Action::Copy:
+            [self copy:nil];
+            break;
+        case fi::Action::CopyAll:
+            if (self.onCopyAll) self.onCopyAll();
+            break;
+        case fi::Action::CopyPath:
+            if (self.onCopyPath) self.onCopyPath();
+            break;
+        case fi::Action::ShowFile:
+            if (self.onShowInFinder && self.showInFinderEnabled) self.onShowInFinder();
+            break;
+    }
 }
 
 - (NSMenu *)contextMenu {
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"File Info"];
-    menu.autoenablesItems = NO;
-    NSMenuItem *copy = [menu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""];
-    copy.target = self;
-    copy.enabled = self.selectedRange.length > 0;
-    if (self.onCopyAll) {
-        [menu addItemWithTitle:@"Copy All" action:@selector(copyAllAction:) keyEquivalent:@""].target = self;
-    }
-    if (self.onCopyPath) {
-        [menu addItemWithTitle:@"Copy Path" action:@selector(copyPathAction:) keyEquivalent:@""].target = self;
-    }
-    if (self.onShowInFinder) {
-        [menu addItem:[NSMenuItem separatorItem]];
-        NSMenuItem *finder = [menu addItemWithTitle:@"Show in Finder" action:@selector(showInFinderAction:) keyEquivalent:@""];
-        finder.target = self;
-        finder.enabled = self.showInFinderEnabled;
-    }
+    __weak JLFileInfoTextView *weakSelf = self;
+    NSMenu *menu = jl::menu(fi::contextMenu(self.selectedRange.length > 0, self.showInFinderEnabled),
+                            [weakSelf](int id) { [weakSelf perform:static_cast<fi::Action>(id)]; });
+    menu.title = @"File Info";
     return menu;
 }
 
@@ -140,7 +129,7 @@ NSButton *symbolButton(NSString *symbol, NSString *label) {
     NSView *_bar;
     NSBox *_separator;
     NSVisualEffectView *_glass;
-    BOOL _empty;
+    fi::PartsShown _shown;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -155,7 +144,7 @@ NSButton *symbolButton(NSString *symbol, NSString *label) {
         _fill = YES;
         _showsTopRow = YES;
         [self buildParts];
-        [self showEmptyText:@(simplaylist::fileinfo::kEmptyText)];
+        [self showInfo:FileInfoView{.emptyText = fi::kEmptyText}];
     }
     return self;
 }
@@ -175,15 +164,15 @@ NSButton *symbolButton(NSString *symbol, NSString *label) {
     _captionLabel = [NSTextField labelWithString:@""];
     _captionLabel.textColor = fb2k_ui::secondaryTextColor();
     _captionLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    _captionLabel.font = fb2k_ui::headerFont(variantOf(_sizeVariant));
+    _captionLabel.font = fb2k_ui::headerFont(fi::sizeVariantOf(_sizeVariant));
     [_bar addSubview:_captionLabel];
 
-    _clipboardButton = symbolButton(@"doc.on.doc", @"Copy All");
+    _clipboardButton = symbolButton(@"doc.on.doc", @(fi::kCopyAllTitle));
     _clipboardButton.target = self;
     _clipboardButton.action = @selector(copyAllClicked:);
     [_bar addSubview:_clipboardButton];
 
-    _finderButton = symbolButton(@"folder", @"Show in Finder");
+    _finderButton = symbolButton(@"folder", @(fi::kShowInFinderTitle));
     _finderButton.target = self;
     _finderButton.action = @selector(finderClicked:);
     _finderButton.enabled = NO;
@@ -199,7 +188,7 @@ NSButton *symbolButton(NSString *symbol, NSString *label) {
     _textView.richText = NO;
     _textView.drawsBackground = NO;
     _textView.backgroundColor = [NSColor clearColor];
-    _textView.textContainerInset = NSMakeSize(kSidePad - 5, 8);
+    _textView.textContainerInset = NSMakeSize(fi::kSidePad - _textView.textContainer.lineFragmentPadding, fi::kTextTopPad);
     _textView.autoresizingMask = NSViewWidthSizable;
     _textView.horizontallyResizable = NO;
     _textView.verticallyResizable = YES;
@@ -251,34 +240,25 @@ NSButton *symbolButton(NSString *symbol, NSString *label) {
 }
 
 - (void)layoutParts {
-    const NSRect bounds = self.bounds;
-    const CGFloat width = NSWidth(bounds);
-    const bool bar = !_empty && _showsTopRow;
-    const CGFloat barHeight = bar ? fb2k_ui::headerHeight(variantOf(_sizeVariant)) : 0;
-    _glass.frame = bounds;
-    _bar.frame = NSMakeRect(0, 0, width, barHeight);
-    CGFloat right = width - kSidePad + 3;
-    for (NSButton *button in @[_clipboardButton, _finderButton]) {
-        button.frame = NSMakeRect(right - kButtonSide, (barHeight - kButtonSide) / 2, kButtonSide, kButtonSide);
-        right -= kButtonSide + kButtonGap;
-    }
-    const CGFloat captionHeight = std::ceil(_captionLabel.intrinsicContentSize.height);
-    _captionLabel.frame = NSMakeRect(kSidePad, (barHeight - captionHeight) / 2, std::max<CGFloat>(0, right - kSidePad),
-                                     captionHeight);
-    _separator.frame = NSMakeRect(0, barHeight, width, bar ? 1 : 0);
-    const CGFloat top = bar ? barHeight + 1 : 0;
-    _scrollView.frame = NSMakeRect(0, top, width, std::max<CGFloat>(0, NSHeight(bounds) - top));
-    const CGFloat labelWidth = std::max<CGFloat>(0, width - 2 * kSidePad);
-    const NSSize label = [_emptyLabel.cell cellSizeForBounds:NSMakeRect(0, 0, labelWidth, CGFLOAT_MAX)];
-    _emptyLabel.frame = NSMakeRect(kSidePad, std::max<CGFloat>(0, (NSHeight(bounds) - label.height) / 2), labelWidth,
-                                   std::ceil(label.height));
+    const NSSize size = self.bounds.size;
+    const NSSize empty = [_emptyLabel.cell cellSizeForBounds:NSMakeRect(0, 0, fi::emptyTextWidth(size.width), CGFLOAT_MAX)];
+    const fi::PartPlaces at = fi::placeParts(jl::size(size), fi::sizeVariantOf(_sizeVariant), _shown.topRow,
+                                             _captionLabel.intrinsicContentSize.height, empty.height);
+    _glass.frame = self.bounds;
+    _bar.frame = jl::cg(at.topRow);
+    _clipboardButton.frame = jl::cg(at.copyAll);
+    _finderButton.frame = jl::cg(at.showFile);
+    _captionLabel.frame = jl::cg(at.caption);
+    _separator.frame = jl::cg(at.separator);
+    _scrollView.frame = jl::cg(at.text);
+    _emptyLabel.frame = jl::cg(at.emptyText);
 }
 
 - (void)setShowsTopRow:(BOOL)showsTopRow {
     if (showsTopRow == _showsTopRow) return;
     _showsTopRow = showsTopRow;
-    _bar.hidden = _empty || !showsTopRow;
-    _separator.hidden = _bar.hidden;
+    _shown.topRow = _shown.text && showsTopRow;
+    _bar.hidden = _separator.hidden = !_shown.topRow;
     [self layoutParts];
 }
 
@@ -332,122 +312,29 @@ NSButton *symbolButton(NSString *symbol, NSString *label) {
     _captionLabel.stringValue = caption ?: @"";
 }
 
-- (void)showEmptyText:(NSString *)text {
-    _empty = YES;
-    _emptyLabel.stringValue = text;
-    _emptyLabel.hidden = NO;
-    _bar.hidden = YES;
-    _separator.hidden = YES;
-    _scrollView.hidden = YES;
-    [_textView.textStorage setAttributedString:[[NSAttributedString alloc] initWithString:@""]];
-    _textView.showInFinderEnabled = NO;
-    _finderButton.enabled = NO;
-    [self layoutParts];
-}
-
 - (void)showInfo:(const FileInfoView &)info {
-    if (!info.emptyText.empty()) {
-        [self setCaption:@""];
-        [self showEmptyText:stringOf(info.emptyText)];
-        return;
+    const jl::ui::SizeVariant size = fi::sizeVariantOf(_sizeVariant);
+    _shown = fi::partsShown(info, _showsTopRow);
+    _bar.hidden = _separator.hidden = !_shown.topRow;
+    _scrollView.hidden = !_shown.text;
+    _emptyLabel.hidden = !_shown.emptyText;
+    _clipboardButton.enabled = _shown.copyAll;
+    _finderButton.enabled = _shown.showFile;
+    _textView.showInFinderEnabled = _shown.showFile;
+    if (_shown.text) _captionLabel.font = fb2k_ui::headerFont(size);
+    [self setCaption:jl::ns(info.caption)];
+    if (_shown.emptyText) _emptyLabel.stringValue = jl::ns(info.emptyText);
+    [_textView setText:fi::fileInfoText(info, size, measurer()) size:size];
+    if (_shown.text) {
+        [_textView setSelectedRange:NSMakeRange(0, 0)];
+        [_textView scrollRangeToVisible:NSMakeRange(0, 0)];
     }
-    _empty = NO;
-    _emptyLabel.hidden = YES;
-    _bar.hidden = !_showsTopRow;
-    _separator.hidden = !_showsTopRow;
-    _scrollView.hidden = NO;
-    _captionLabel.font = fb2k_ui::headerFont(variantOf(_sizeVariant));
-    [self setCaption:stringOf(info.caption)];
-    const bool finder = !info.finderPath.empty();
-    _finderButton.enabled = finder;
-    _textView.showInFinderEnabled = finder;
-    _clipboardButton.enabled = !info.sections.empty();
-    [_textView.textStorage setAttributedString:[JLFileInfoView attributedTextFor:info sizeVariant:_sizeVariant]];
-    [_textView setSelectedRange:NSMakeRange(0, 0)];
-    [_textView scrollRangeToVisible:NSMakeRange(0, 0)];
     [self layoutParts];
 }
 
 + (NSAttributedString *)attributedTextFor:(const FileInfoView &)info sizeVariant:(NSInteger)sizeVariant {
-    const fb2k_ui::SizeVariant variant = variantOf(sizeVariant);
-    NSFont *rowFont = fb2k_ui::rowFont(variant);
-    NSFont *titleFont = [NSFont systemFontOfSize:fb2k_ui::headerFontSize(variant) weight:NSFontWeightSemibold];
-    NSColor *nameColor = fb2k_ui::secondaryTextColor();
-    NSColor *valueColor = fb2k_ui::textColor();
-
-    // The name column: the widest name, within limits, so values line up through every section.
-    CGFloat widest = kNameMin;
-    NSDictionary *nameMeasure = @{NSFontAttributeName : rowFont};
-    for (const Section &section : info.sections) {
-        for (const Row &row : section.rows) {
-            widest = std::max(widest, std::ceil([stringOf(row.name) sizeWithAttributes:nameMeasure].width));
-        }
-    }
-    const CGFloat column = std::min(widest, kNameMax) + kNameGap;
-
-    NSMutableParagraphStyle *rowStyle = [[NSMutableParagraphStyle alloc] init];
-    rowStyle.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:column options:@{}]];
-    rowStyle.defaultTabInterval = column;
-    rowStyle.headIndent = column;
-    rowStyle.paragraphSpacing = 3;
-    rowStyle.lineBreakMode = NSLineBreakByWordWrapping;
-
-    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] init];
-    NSDictionary *nameAttributes = @{NSFontAttributeName : rowFont, NSForegroundColorAttributeName : nameColor,
-                                     NSParagraphStyleAttributeName : rowStyle};
-    NSDictionary *valueAttributes = @{NSFontAttributeName : rowFont, NSForegroundColorAttributeName : valueColor,
-                                      NSParagraphStyleAttributeName : rowStyle};
-    NSDictionary *moreAttributes = @{NSFontAttributeName : rowFont, NSForegroundColorAttributeName : nameColor,
-                                     NSParagraphStyleAttributeName : rowStyle};
-
-    if (!info.notice.empty()) {
-        NSMutableParagraphStyle *noticeStyle = [[NSMutableParagraphStyle alloc] init];
-        noticeStyle.paragraphSpacing = 6;
-        NSFont *italic = [[NSFontManager sharedFontManager] convertFont:rowFont toHaveTrait:NSItalicFontMask];
-        [text appendAttributedString:[[NSAttributedString alloc]
-                                         initWithString:[stringOf(info.notice) stringByAppendingString:@"\n"]
-                                             attributes:@{NSFontAttributeName : italic ?: rowFont,
-                                                          NSForegroundColorAttributeName : nameColor,
-                                                          NSParagraphStyleAttributeName : noticeStyle}]];
-    }
-    for (size_t s = 0; s < info.sections.size(); s++) {
-        const Section &section = info.sections[s];
-        NSMutableParagraphStyle *titleStyle = [[NSMutableParagraphStyle alloc] init];
-        titleStyle.paragraphSpacingBefore = text.length > 0 ? 10 : 0;
-        titleStyle.paragraphSpacing = 4;
-        [text appendAttributedString:[[NSAttributedString alloc]
-                                         initWithString:[stringOf(section.title) stringByAppendingString:@"\n"]
-                                             attributes:@{NSFontAttributeName : titleFont,
-                                                          NSForegroundColorAttributeName : valueColor,
-                                                          NSParagraphStyleAttributeName : titleStyle}]];
-        for (const Row &row : section.rows) {
-            [text appendAttributedString:[[NSAttributedString alloc]
-                                             initWithString:[stringOf(row.name) stringByAppendingString:@"\t"]
-                                                 attributes:nameAttributes]];
-            for (size_t v = 0; v < row.values.size(); v++) {
-                if (v > 0) {
-                    [text appendAttributedString:[[NSAttributedString alloc] initWithString:kLineSeparator
-                                                                                 attributes:valueAttributes]];
-                }
-                const simplaylist::fileinfo::ShownValue shown = simplaylist::fileinfo::shownValue(row.values[v]);
-                const NSUInteger start = text.length;
-                [text appendAttributedString:[[NSAttributedString alloc] initWithString:shownText(stringOf(shown.text))
-                                                                             attributes:valueAttributes]];
-                if (shown.more > 0) {
-                    NSString *more = [@" " stringByAppendingString:stringOf(simplaylist::fileinfo::moreText(shown.more))];
-                    [text appendAttributedString:[[NSAttributedString alloc] initWithString:more attributes:moreAttributes]];
-                    // Copy puts the whole value in place of what shows, the more text included.
-                    [text addAttribute:JLFileInfoWholeValueAttribute
-                                 value:stringOf(row.values[v])
-                                 range:NSMakeRange(start, text.length - start)];
-                }
-            }
-            [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n" attributes:valueAttributes]];
-        }
-    }
-    // No trailing line break: the last row ends the text.
-    if (text.length > 0 && [text.string hasSuffix:@"\n"]) [text deleteCharactersInRange:NSMakeRange(text.length - 1, 1)];
-    return text;
+    const jl::ui::SizeVariant size = fi::sizeVariantOf(sizeVariant);
+    return attributed(fi::fileInfoText(info, size, measurer()), size);
 }
 
 @end
