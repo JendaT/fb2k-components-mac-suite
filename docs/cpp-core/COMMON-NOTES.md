@@ -331,3 +331,15 @@ The build folders and generated Xcode projects are deleted, and no job of mine i
 - **Processes:** `Processes` ends all children when it goes. What must outlive the player, such as Intake's runs, isn't for it.
 - **Workers:** end a process only by the PID of one you started, never with `pkill` or `killall`.
 - **`lsof` can hang for good**, also on a local file, when a network share has stopped answering. Plorg's test section 26 runs the real one.
+
+## Added after the second component round
+
+- **Contracts:** `PlaylistKinds.h`, `BeatGridTypes.h`, `DecorationTypes.h`; the headers in `shared/` forward to them. `core/<c>/fb2k` includes the beat grid, Tidal and decorator APIs as `../../../shared/jl_..._api.h`.
+- **Text as Foundation has it:** `text::decodeLikeNSString`, `findAll`, `replaceLikeNSString`, `num::isDecimalDigit`. Use these instead of a component's own copy.
+- **Bridge:** `ns` drops a leading U+FEFF, `nsWhole` keeps it; `strictStr` refuses lone surrogates; `wallTime` and `ns(WallTime)` for dates.
+- **HTTP errors** hold the address without its query. Take the reason with `failureReason`, never by cutting off the request's address.
+- **Settings rows:** `offers`, `separatorsBefore`, `spokenName`, `prompt`; `storedSetting` doesn't clamp; `SettingsStore::onFailedWrite`. `MenuItem::indent`.
+- **Files:** `visit` lists without a stat per entry and can be stopped. `rename` refuses a read-only target, in the fake too; `replaceFile` takes it.
+- **SDK:** `X::get()` ends the process when the service is missing; `tryGet()` doesn't. `core/<c>/fb2k/tests/*Tests.cpp` run against the SDK on Windows.
+- **Tests that must run alone:** `jl_component(x ALONE NameTests)`. A fake that waits must sleep, not spin: a global queue runs only as many busy blocks as there are cores.
+- **Differences:** `NSTextField.floatValue` skips line breaks, so `text::trim` first. `std::fma` on floats is wrong under Wine. `splitLikeNSURL` differs from `componentsWithString:` when an address has both an escape and a stray character.
