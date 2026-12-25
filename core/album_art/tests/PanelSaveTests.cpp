@@ -287,6 +287,11 @@ TEST(severalOfWhichSomeFail) {
     s.meanwhile = [&] { s.playing.reset(); };
     s.save(kTwo);
     CHECK_EQ(s.look(), begin + "! Artwork Partially Saved: Saved 1 images. The track is no longer available, so 1 could not be saved.\nhide\n");
+    s.playing = s.info("/Music/Album/song.mp3");
+    s.folder.reset();
+    s.meanwhile = [&] { s.playing = s.info("/Music/Next/song.mp3"); };   // the panel begins where the track is that plays by now
+    s.save(kTwo);
+    CHECK_EQ(s.look(), begin + "Choose folder for 1 remaining images in /Music/Next\n" + partly);
 }
 
 // Not as it should be: the error is hidden at once.
