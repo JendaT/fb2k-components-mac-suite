@@ -7,8 +7,8 @@
 //  test's own (Tests/FakeSdkHost). First what each does while the player runs, then a quit in the order of
 //  SimPlaylistCallbackManager::shutdownCallbacks with each of them in the middle of a host call: the wait is over at once,
 //  nobody calls the host after it, no answer reaches a panel, and what was unsaved is on the disk. The gate closes once in a
-//  process, and the builder and the sweep wait for their start, so each case runs in a process of its own, all at the same
-//  time: this binary again, with the case's name.
+//  process, so each case runs in a process of its own: this binary again, with the case's name. One at a time, as the test
+//  runner counts this suite as one program.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
 // TEST_DEPS: src/Integration/BackgroundLayoutBuilder.mm src/Integration/GroupDetectionService.mm src/Integration/HostServices.mm src/Integration/LayoutCache.mm src/Integration/SdkPlaylistHost.mm
@@ -888,18 +888,16 @@ int main(int argc, char **argv) {
             CHECK(g_checks > 0, "a case of that name");
             [[NSFileManager defaultManager] removeItemAtPath:@(g_root.c_str()) error:nil];
         } else {
-            NSMutableArray<NSTask *> *tasks = [NSMutableArray array];
             for (const auto &[name, run] : kCases) {
+                g_context = name;
                 NSTask *task = [[NSTask alloc] init];
                 task.executableURL = [NSURL fileURLWithPath:@(argv[0])];
                 task.arguments = @[@(name.c_str())];
-                CHECK([task launchAndReturnError:nil], "starts");
-                [tasks addObject:task];
-            }
-            for (size_t i = 0; i < kCases.size(); i++) {
-                g_context = kCases[i].first;
-                [tasks[i] waitUntilExit];
-                CHECK_EQ(tasks[i].terminationStatus, 0, "passes");
+                const bool started = [task launchAndReturnError:nil];
+                CHECK(started, "starts");
+                if (!started) continue;
+                [task waitUntilExit];
+                CHECK_EQ(task.terminationStatus, 0, "passes");
             }
         }
     }
