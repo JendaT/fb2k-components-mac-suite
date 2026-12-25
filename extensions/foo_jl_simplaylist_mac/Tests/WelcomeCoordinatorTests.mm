@@ -7,8 +7,8 @@
 //  case runs in a process of its own.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Core/GroupPreset.mm src/Core/SimPlaylistNotifications.mm src/Integration/HostServices.mm src/Integration/SimPlaylistSettingsLoader.mm src/Integration/WelcomeCoordinator.mm
-// TEST_DEPS: ../../core/simplaylist/fb2k/SDKGuard.cpp
+// TEST_DEPS: src/Core/SimPlaylistNotifications.mm src/Integration/HostServices.mm src/Integration/WelcomeCoordinator.mm
+// TEST_DEPS: ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/WelcomeTransaction.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #include "../src/Core/ConfigHelper.h"
