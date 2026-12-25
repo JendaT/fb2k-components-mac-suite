@@ -19,9 +19,10 @@
 namespace analysis = waveseek::analysis;
 namespace gpu = waveseek::gpu;
 
-// Construct-on-first-use singleton to avoid static initialization order issues
+// Construct-on-first-use singleton to avoid static initialization order issues.
+// Never destroyed: a cancelled scan may still use it while the app exits.
 WaveformScanner& getWaveformScanner() {
-    static WaveformScanner g_scanner;
+    static WaveformScanner& g_scanner = *new WaveformScanner;
     return g_scanner;
 }
 

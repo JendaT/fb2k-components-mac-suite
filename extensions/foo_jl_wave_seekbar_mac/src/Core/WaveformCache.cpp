@@ -14,9 +14,11 @@
 #include <ctime>
 #include <vector>
 
-// Construct-on-first-use singleton to avoid static initialization order issues
+// Construct-on-first-use singleton to avoid static initialization order issues.
+// Never destroyed: a background write may still use it while the app exits.
+// on_quit closes the database.
 WaveformCache& getWaveformCache() {
-    static WaveformCache g_cache;
+    static WaveformCache& g_cache = *new WaveformCache;
     return g_cache;
 }
 

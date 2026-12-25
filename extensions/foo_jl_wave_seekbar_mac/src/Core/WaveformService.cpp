@@ -24,9 +24,10 @@ bool sameTrack(const metadb_handle_ptr& a, const metadb_handle_ptr& b) {
 
 } // namespace
 
-// Construct-on-first-use singleton to avoid static initialization order issues
+// Construct-on-first-use singleton to avoid static initialization order issues.
+// Never destroyed: scans and cache writes may still use it while the app exits.
 WaveformService& getWaveformService() {
-    static WaveformService g_service;
+    static WaveformService& g_service = *new WaveformService;
     return g_service;
 }
 
@@ -57,6 +58,9 @@ void WaveformService::initialize() {
 
 void WaveformService::shutdown() {
     m_shutDown = true;
+    // No handle may outlive on_quit
+    m_lastFeaturesTrack.release();
+    m_lastFeatures.reset();
     if (!m_initialized) return;
 
     // Cancel any pending scans
@@ -69,6 +73,7 @@ void WaveformService::shutdown() {
 }
 
 void WaveformService::requestWaveform(const metadb_handle_ptr& track, WaveformReadyCallback callback) {
+    if (m_shutDown) return;
     if (!track.is_valid()) {
         if (callback) {
             callback(track, WaveformData());
@@ -115,6 +120,7 @@ void WaveformService::requestWaveform(const metadb_handle_ptr& track, WaveformRe
     m_scanner.scanAsync(track, { true, detailEnabled(), withFeatures }, [this, track, callback, withFeatures](
                             std::optional<WaveformData> result, std::shared_ptr<const WaveformDetail> detail,
                             std::shared_ptr<const TrackFeatures> features, const char* error) {
+        if (m_shutDown) return;
         // Clear the pending slot if this result is the one it was waiting for.
         // The result is delivered either way: listeners filter by track themselves,
         // and dropping it here used to strand the UI in its "analyzing" state
@@ -178,6 +184,7 @@ void WaveformService::requestDetail(const metadb_handle_ptr& track) {
         std::shared_ptr<const WaveformDetail> detail =
             cached ? std::make_shared<const WaveformDetail>(std::move(*cached)) : nullptr;
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (m_shutDown) return;
             if (detail) {
                 notifyDetail(handle, detail);
                 return;
@@ -196,6 +203,7 @@ void WaveformService::requestDetail(const metadb_handle_ptr& track) {
             m_scanner.scanAsync(handle, { true, true, withFeatures }, [this, handle, withFeatures](
                                     std::optional<WaveformData> result, std::shared_ptr<const WaveformDetail> scanned,
                                     std::shared_ptr<const TrackFeatures> features, const char*) {
+                if (m_shutDown) return;
                 {
                     std::lock_guard<std::mutex> lock(m_pendingMutex);
                     if (m_pendingTrack.is_valid() && m_pendingTrack->get_location() == handle->get_location()) {
@@ -216,7 +224,7 @@ void WaveformService::storeInBackground(const metadb_handle_ptr& track, std::sha
                                         std::shared_ptr<const WaveformDetail> detail,
                                         std::shared_ptr<const TrackFeatures> features) {
     using namespace waveform_config;
-    if (!waveform && !detail && !features) return;
+    if (m_shutDown || (!waveform && !detail && !features)) return;
     // Packing a few MB and writing it takes 30-150 ms: off the main thread
     const int maxSizeMB = static_cast<int>(getConfigInt(kKeyCacheSizeMB, kDefaultCacheSizeMB));
     metadb_handle_ptr handle = track;
@@ -332,6 +340,7 @@ void WaveformService::cancelFeatures() {
 }
 
 void WaveformService::deliverFeatures(const metadb_handle_ptr& track, std::shared_ptr<const TrackFeatures> features) {
+    if (m_shutDown) return;
     if (sameTrack(m_featuresTrack, track)) m_featuresTrack.release();
     if (features) {
         m_lastFeaturesTrack = track;
