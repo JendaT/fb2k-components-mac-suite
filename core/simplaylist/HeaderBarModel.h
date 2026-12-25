@@ -22,7 +22,8 @@ struct HeaderCell {
 };
 struct HeaderPlan {                                                // painted in this order
     Rect background; std::optional<Rect> groupDivider;
-    std::vector<HeaderCell> cells; std::vector<Rect> dividers;
+    std::vector<HeaderCell> cells;                                 // without the dragged one
+    int firstDivider = 0; std::vector<Rect> dividers;              // of the columns from firstDivider on, the dragged one too: each right after its cell
     std::optional<Rect> dropMark;
     std::optional<HeaderCell> dragged; double draggedAlpha = 0.9; Rect draggedBorder;   // alpha: of its background only. The border is a line 1 wide along this rectangle
     Rect bottomLine;
@@ -45,11 +46,13 @@ public:
     // end nothing: they are what a resize brings. Every event may call this.
     void setState(HeaderState state);
     void setMetrics(HeaderMetrics metrics);
+    void columnsReplaced();                                        // for a host that ends the gesture even if the new columns look the same
     int columnAt(double x) const;                                  // half-open
     int handleAt(double x) const;                                  // closed interval; kGroupColumn first
     Rect rectOf(int column) const;
     void press(const PointerInput& p); void drag(const PointerInput& p); void release(const PointerInput& p);
     void hover(std::optional<Point> at);                           // nothing: the pointer left
+    void cursorWanted(Point at);                                   // the system asks anew: answers even if it's the same cursor
     HeaderPlan plan(Size bounds, double scale, const Rect& dirty, TextMeasurer& text) const;
 private:
     int count() const { return static_cast<int>(state_.columns.size()); }

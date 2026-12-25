@@ -2,7 +2,8 @@
 //  SimPlaylistHeaderBar.h
 //  foo_simplaylist_mac
 //
-//  Column header bar with resize and reorder support
+//  Column header bar with resize and reorder support: draws what core/simplaylist/HeaderBarModel.h plans, and passes the
+//  mouse to it.
 //
 
 #pragma once
@@ -59,8 +60,7 @@ NS_ASSUME_NONNULL_BEGIN
 // width, here and for the group column.
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeColumn:(NSInteger)columnIndex toWidth:(CGFloat)newWidth;
 
-// Column resize finished. mouseUp: has popped the resize cursor and calls this with the resize still marked, so
-// setting the bar's columns from here would pop it a second time: never swap the array in this call.
+// Column resize finished. The gesture is over by then: the columns may be set from here.
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingColumn:(NSInteger)columnIndex;
 
 // Group column (album art) resize

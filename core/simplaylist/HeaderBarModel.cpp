@@ -7,13 +7,15 @@ void HeaderBarModel::setState(HeaderState state) {
     if (state == state_) return;                                   // vertical scrolling comes here too
     const bool same = std::ranges::equal(state.columns, state_.columns, [](const HeaderColumn& a, const HeaderColumn& b) { return a.id == b.id && a.name == b.name; });
     state_ = std::move(state);
-    if (!same) {
-        const bool resized = resizing_ >= 0, hovered = hovered_ >= 0;
-        if (resized) resizing_ = kNoColumn;
-        dragging_ = target_ = hovered_ = kNoColumn;
-        if (resized) show(Cursor::Arrow);
-        if (hovered) events_.toolTip({});
-    }
+    if (same) events_.redraw();
+    else columnsReplaced();
+}
+void HeaderBarModel::columnsReplaced() {
+    const bool resized = resizing_ >= 0, hovered = hovered_ >= 0;
+    if (resized) resizing_ = kNoColumn;
+    dragging_ = target_ = hovered_ = kNoColumn;
+    if (resized) show(Cursor::Arrow);
+    if (hovered) events_.toolTip({});
     events_.redraw();
 }
 void HeaderBarModel::setMetrics(HeaderMetrics metrics) {
@@ -111,6 +113,11 @@ void HeaderBarModel::hover(std::optional<Point> at) {
     events_.toolTip(column >= 0 ? state_.columns[static_cast<std::size_t>(column)].name : std::string());
     events_.redraw();
 }
+void HeaderBarModel::cursorWanted(Point at) {
+    if (resizing_ != kNoColumn) return;
+    cursor_.reset();
+    show(handleAt(at.x) != kNoColumn ? Cursor::ResizeColumn : Cursor::Arrow);
+}
 
 HeaderCell HeaderBarModel::cell(int column, double x, bool highlighted, TextMeasurer& text) const {
     const HeaderColumn& c = state_.columns[static_cast<std::size_t>(column)];
@@ -152,6 +159,7 @@ HeaderPlan HeaderBarModel::plan(Size bounds, double scale, const Rect& dirty, Te
         const Rect r = rectOf(i);
         if (!(r.right() > from && r.x < to)) continue;
         if (i != dragging_) out.cells.push_back(cell(i, r.x, i == hovered_, text));
+        if (out.dividers.empty()) out.firstDivider = i;
         out.dividers.push_back(divider(r.right()));
     }
     if (dragging_ >= 0) {

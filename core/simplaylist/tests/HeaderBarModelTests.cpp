@@ -116,6 +116,35 @@ TEST(otherColumnsEndTheGesture) {
     CHECK((b.heard.take() == Log{"resize", "widthEnd 0 0"}));
 }
 
+TEST(theSameColumnsSetAnew) {
+    for (double from : {180.0, 100.0, 80.0}) {                     // a column's edge, a column, the group column's edge
+        Bar b;
+        b.model.hover(Point{from, 10});
+        b.press(from);
+        b.heard.take();
+        b.model.setState(three());
+        b.model.columnsReplaced();
+        b.drag(200);
+        b.release(200);
+        const Log log = b.heard.take();
+        if (from == 80) CHECK((log == Log{"tip ", "group 0 200", "arrow", "groupEnd 0 80"}));
+        if (from == 100) CHECK((log == Log{"tip "}));
+        if (from == 180) CHECK((log == Log{"arrow", "tip "}));
+    }
+}
+
+TEST(theCursorAskedFor) {
+    Bar b;
+    for (int i = 0; i < 2; ++i) b.model.cursorWanted({180, 5});
+    b.model.cursorWanted({100, 5});
+    b.model.hover(Point{101, 5});
+    CHECK((b.heard.take() == Log{"resize", "resize", "arrow", "tip Artist"}));
+    b.press(180);
+    b.heard.take();
+    b.model.cursorWanted({100, 5});                                // a resize keeps its own
+    CHECK(b.heard.take().empty());
+}
+
 TEST(clicks) {
     Bar b;
     const auto after = [&](auto f) { b.heard.take(); f(); return b.heard.take(); };
@@ -183,6 +212,7 @@ TEST(thePlan) {
     s.scroll = 180;                                                // the first column touches the edge from outside
     Bar scrolled(s);
     CHECK_EQ(scrolled.plan().cells.size(), 2u);
+    CHECK_EQ(scrolled.plan().firstDivider, 1);
     FixedTextMeasurer text(7, 15);
     CHECK_EQ(b.model.plan({500, 28}, 2, {340, 0, 10, 28}, text).cells.size(), 1u);
 }
