@@ -108,6 +108,7 @@ private:
     void activate();
     void finishActivating();
     void takeConnection();
+    void refuseConnection();
 
     Connection connection_ = Connection::None;      // as saved; the submitter's is None while switched off
     bool enabled_ = false;

@@ -20,8 +20,10 @@ static constexpr Millis kIdleTimeout{static_cast<std::int64_t>(LastFm::kRequestT
 static constexpr std::int64_t kNotJsonCode = 3840;
 static constexpr std::int64_t kTimedOutCode = -1001;
 
-// NSURLErrorNetworkConnectionLost, ERROR_WINHTTP_CONNECTION_ERROR
-static constexpr int kConnectionLost[] = {-1005, 12030};
+// How the clients say that the connection was there and broke: NSURLErrorNetworkConnectionLost on the Mac.
+// On Windows ERROR_WINHTTP_CONNECTION_ERROR, ERROR_WINHTTP_INVALID_SERVER_RESPONSE, which also stands for
+// no response at all, and 0 when the response's body broke off.
+static constexpr int kConnectionLost[] = {-1005, 12030, 12152, 0};
 
 bool mayHaveArrived(const Error& e) {
     return e.kind == ErrorKind::Timeout || (e.kind == ErrorKind::Unreachable && std::ranges::find(kConnectionLost, e.code) != std::end(kConnectionLost));

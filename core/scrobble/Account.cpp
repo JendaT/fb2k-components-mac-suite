@@ -177,9 +177,23 @@ void Account::finishActivating() {
     question.buttons = {"Send", "Discard"};
     question.warning = true;
     shared_.prompts->ask(std::move(question), life_.guard([this](int button) {
-        if (button != 0) submitter.discardQueue();
+        if (button != 0 && button != 1) {
+            refuseConnection();
+            return;
+        }
+        if (button == 1) submitter.discardQueue();
         takeConnection();
     }));
+}
+
+/// The question was closed without an answer. Without the new credentials the
+/// plays stay their owner's, and the next sign-in asks again.
+void Account::refuseConnection() {
+    activating_ = false;
+    if (connection_ == Connection::Active) storeConnection(Connection::NeedsSignIn);
+    applyConnection();
+    dropCredentials();
+    changed.notify();
 }
 
 void Account::takeConnection() {
