@@ -1,7 +1,10 @@
 #include "common/Codec.h"
 #include "common/tests/Check.h"
+#include <atomic>
 #include <cmath>
+#include <random>
 #include <set>
+#include <thread>
 
 using namespace jl;
 
@@ -17,6 +20,29 @@ TEST(sha256Vectors) {
     CHECK_EQ(hexLower(sha256(bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))),
              "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
     CHECK_EQ(hexLower(sha256(bytes(std::string(1000000, 'a')))), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+TEST(sha256IsThePortableOne) {
+    CHECK_EQ(hexLower(portableSha256({})), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    CHECK_EQ(hexLower(portableSha256(bytes("abc"))), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    std::mt19937_64 random(1);
+    Bytes data(300);
+    for (std::uint8_t& b : data) b = static_cast<std::uint8_t>(random());
+    for (std::size_t size = 0; size <= data.size(); ++size) CHECK(sha256(ByteView(data).first(size)) == portableSha256(ByteView(data).first(size)));
+    data.resize(3'000'001);
+    for (std::uint8_t& b : data) b = static_cast<std::uint8_t>(random());
+    CHECK(sha256(data) == portableSha256(data));
+}
+
+TEST(sha256OnManyThreads) {                                // the first calls meet while the system's hash is being opened
+    std::vector<std::thread> threads;
+    std::atomic<int> wrong = 0;
+    for (int i = 0; i < 8; ++i) threads.emplace_back([&, i] {
+        const std::string data(static_cast<std::size_t>(i) * 100, 'a');
+        for (int n = 0; n < 200; ++n) wrong += sha256(bytes(data)) != portableSha256(bytes(data));
+    });
+    for (std::thread& t : threads) t.join();
+    CHECK_EQ(wrong.load(), 0);
 }
 
 TEST(md5Vectors) {

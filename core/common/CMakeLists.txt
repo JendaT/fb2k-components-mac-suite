@@ -1,6 +1,8 @@
 jl_library(jl_common)
 if(APPLE)
   target_link_libraries(jl_common INTERFACE "-framework Accelerate")
+elseif(WIN32)
+  target_link_libraries(jl_common PUBLIC bcrypt)
 endif()
 add_subdirectory(sqlite)
 add_subdirectory(gzip)

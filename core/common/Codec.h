@@ -5,7 +5,8 @@
 JL_BEGIN
 using Sha256 = std::array<std::uint8_t, 32>;
 using Md5 = std::array<std::uint8_t, 16>;
-Sha256 sha256(ByteView data);
+Sha256 sha256(ByteView data);                          // the system's
+Sha256 portableSha256(ByteView data);                  // without the system; use sha256: this one is visible so that tests can compare the two
 Md5 md5(ByteView data);                                // Last.fm signatures and cache names only
 std::string hexLower(ByteView data);
 std::string base64(ByteView data);

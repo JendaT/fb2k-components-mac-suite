@@ -4,6 +4,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#if defined(_WIN32)
+#include <windows.h>
+#include <bcrypt.h>
+#else
+#include <CommonCrypto/CommonDigest.h>
+#endif
 
 JL_BEGIN
 namespace {
@@ -171,7 +177,7 @@ public:
 };
 }
 
-Sha256 sha256(ByteView data) {
+Sha256 portableSha256(ByteView data) {
     std::array<std::uint32_t, 8> state = {
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
     eachBlock(data, true, state, sha256Block);
@@ -179,6 +185,47 @@ Sha256 sha256(ByteView data) {
     for (std::size_t i = 0; i < out.size(); ++i) out[i] = static_cast<std::uint8_t>(state[i / 4] >> (24 - 8 * (i % 4)));
     return out;
 }
+
+// The system's use the processor's instructions for it, which takes a tenth of the time.
+#if defined(_WIN32)
+namespace {
+bool systemSha256(ByteView data, Sha256& out) {
+    // Never closed: other threads may still hash while the process ends. The handle that needs no opening came with Windows 10.
+    static const BCRYPT_ALG_HANDLE algorithm = [] {
+        BCRYPT_ALG_HANDLE h = nullptr;
+        return BCryptOpenAlgorithmProvider(&h, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0 ? h : nullptr;
+    }();
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    if (!algorithm || BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) < 0) return false;
+    bool ok = true;
+    while (ok && !data.empty()) {
+        const std::size_t n = std::min<std::size_t>(data.size(), std::size_t{1} << 30);
+        ok = BCryptHashData(hash, const_cast<PUCHAR>(data.data()), static_cast<ULONG>(n), 0) >= 0;
+        data = data.subspan(n);
+    }
+    ok = ok && BCryptFinishHash(hash, out.data(), static_cast<ULONG>(out.size()), 0) >= 0;
+    BCryptDestroyHash(hash);
+    return ok;
+}
+}
+Sha256 sha256(ByteView data) {
+    Sha256 out;
+    return systemSha256(data, out) ? out : portableSha256(data);
+}
+#else
+Sha256 sha256(ByteView data) {
+    CC_SHA256_CTX state;
+    CC_SHA256_Init(&state);
+    while (!data.empty()) {                                // its length has 32 bits
+        const std::size_t n = std::min<std::size_t>(data.size(), std::size_t{1} << 30);
+        CC_SHA256_Update(&state, data.data(), static_cast<CC_LONG>(n));
+        data = data.subspan(n);
+    }
+    Sha256 out;
+    CC_SHA256_Final(out.data(), &state);
+    return out;
+}
+#endif
 
 Md5 md5(ByteView data) {
     std::array<std::uint32_t, 4> state = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476};

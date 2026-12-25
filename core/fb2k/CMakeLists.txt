@@ -11,7 +11,7 @@ if(TARGET fb2k_sdk)
     get_filename_component(name "${t}" NAME_WE)
     add_executable(jl_fb2k_${name} "${t}" SdkServices.cpp ${common})
     target_include_directories(jl_fb2k_${name} PRIVATE "${JL_CORE_DIR}")
-    target_link_libraries(jl_fb2k_${name} PRIVATE jl_options fb2k_all delayimp)
+    target_link_libraries(jl_fb2k_${name} PRIVATE jl_options fb2k_all delayimp bcrypt)
     target_link_options(jl_fb2k_${name} PRIVATE /delayload:shared.dll)   # comes with foobar2000, and no test needs it
     if(FB2K_SDK_LIBS)
       set_target_properties(jl_fb2k_${name} PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
