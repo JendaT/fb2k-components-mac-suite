@@ -54,8 +54,11 @@ public:
         stereo[0] = static_cast<float>(-_reads);
         return true;
     }
-    void failed(const std::string &message) override { _j.add("  fails: %s", message.c_str()); }
+    void failed(const std::string &message) override { ++failures; _j.add("  fails: %s", message.c_str()); }
+    std::shared_ptr<const DesignFrameJob> last;
+    int failures = 0;
     void draw(std::shared_ptr<const DesignFrameJob> job) override {
+        last = job;
         const FrameInput &i = job->input;
         CHECK((job->design != nullptr) == (job->features != nullptr), "a design with its track, or neither");
         _j.frame({ job->design != nullptr, job->generation, i.position, i.duration, i.dt, i.sinceSeek, i.seekFrom, i.playing, i.scale, i.mouseX, i.mouseY, i.hover,
@@ -119,6 +122,83 @@ void testScenario() {
     }
 }
 
+// A view that plays a design, driven by hand; what is expected follows from the
+// code of 2.3.0's view
+struct Bench {
+    Around around;
+    Journal journal;
+    Core core{ around, journal };
+    Bench() {
+        core.moved();
+        core.duration(180.0);
+        core.features(1);
+        core.design("canyon-sun", {});
+        core.compiled("canyon-sun", true, 1);
+    }
+    void play(double seconds) { designview::play(core, around, journal, seconds); }
+    double shown() const { return core.platform.last ? core.platform.last->input.position : -1; }
+    const DesignFrameJob &last() const { return *core.platform.last; }
+};
+
+void testNewTrackAfterSeek() {
+    TEST_CASE("a new track just after a seek");
+    Bench b;
+    b.core.position(10.0, true);
+    b.core.seek(10.0, 60.0);
+    b.play(0.1);
+    b.core.position(10.1, true);
+    b.play(0.1);
+    CHECK(b.shown() > 60.0 && b.shown() < 60.4, "a position from before the seek is passed over");
+    b.core.features(0);
+    b.core.features(2);
+    b.core.position(3.0, true);
+    b.play(0.1);
+    CHECK(b.shown() > 3.0 && b.shown() < 3.2, "the new track's is not from before it");
+}
+
+void testResumeAfterSeek() {
+    TEST_CASE("goes on just after a seek, still told the old position");
+    Bench b;
+    b.core.position(10.0, false);
+    b.core.seek(10.0, 60.0);
+    b.play(0.5);
+    CHECK(b.shown() == 60.0, "paused where it went");
+    b.core.position(10.0, true);
+    b.play(0.1);
+    CHECK(b.last().input.playing && b.shown() > 60.0 && b.shown() < 60.15, "from there, not half a second on");
+}
+
+void testLateError() {
+    TEST_CASE("an error of a design that is gone");
+    Bench b;
+    b.core.design("changes", {});
+    b.core.compiled("changes", true, 2);
+    b.play(0.05);
+    b.core.design("bar-loom", {});
+    b.core.broke(1);
+    b.play(0.05);
+    CHECK(b.last().design && b.last().generation == 2, "the one that is drawn stays while the next compiles");
+    b.core.broke(2);
+    b.play(0.05);
+    CHECK(!b.last().design && b.core.platform.failures == 0, "its own error takes it down, and the next gets its chance");
+    b.core.compiled("bar-loom", true, 3);
+    b.play(0.05);
+    CHECK(b.last().design && b.last().generation == 3, "which it takes");
+}
+
+void testAfterShutdown() {
+    TEST_CASE("after the end");
+    Bench drawing;
+    drawing.core.shutdown();
+    drawing.core.broke(1);
+    CHECK(drawing.core.platform.failures == 0, "the owner hears of no GPU error");
+    Bench compiling;
+    compiling.core.design("changes", {});
+    compiling.core.shutdown();
+    compiling.core.compiled("changes", false, 2);
+    CHECK(compiling.core.platform.failures == 0, "nor of one of the compiler");
+}
+
 void testNoGpu() {
     TEST_CASE("a computer that can't draw them");
     Around around;
@@ -136,6 +216,10 @@ void testNoGpu() {
 
 int main() {
     testScenario();
+    testNewTrackAfterSeek();
+    testResumeAfterSeek();
+    testLateError();
+    testAfterShutdown();
     testNoGpu();
     return testsupport::summarize("DesignView");
 }

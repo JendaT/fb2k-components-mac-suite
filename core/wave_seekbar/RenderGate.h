@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <optional>
 
@@ -69,6 +70,12 @@ public:
     // Whether kWarmUpFrames nobody sees come first; asked once
     bool takesWarmUp() { return _warm.exchange(false); }
     bool stillGood(const Start &start) const { return _errors.start() == start.number; }
+    // Draws those, so that a design doesn't begin again before the user's eyes:
+    // the last picture stays up meanwhile, a few tenths of a second. `draw`
+    // gives the GPU one frame of warmUpInput() and answers whether it could;
+    // `wait` returns when the GPU has finished them all and completed() was
+    // called. False: closed or failed, and the frame itself is not drawn either.
+    bool drawWarmUp(const Start &start, const std::function<bool()> &draw, const std::function<void()> &wait) const;
     void encoded() { _busy = false; }                   // the frame given by queued() is done with, drawn or not
     void committed() { ++_unfinished; }
 

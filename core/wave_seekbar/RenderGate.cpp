@@ -45,6 +45,16 @@ std::optional<RenderGate::Start> RenderGate::begin(std::uint64_t generation) {
     return Start{ number, reset };
 }
 
+bool RenderGate::drawWarmUp(const Start &start, const std::function<bool()> &draw, const std::function<void()> &wait) const {
+    for (int i = 1; i <= kWarmUpFrames; ++i) {
+        if (_closed || !draw()) return false;
+        if (i % kMaxUnfinishedFrames) continue;
+        wait();
+        if (!stillGood(start)) return false;
+    }
+    return true;
+}
+
 bool RenderGate::completed(const Start &start, bool succeeded, bool certain) {
     --_unfinished;
     if (!succeeded) return _errors.failed(start.number, certain);

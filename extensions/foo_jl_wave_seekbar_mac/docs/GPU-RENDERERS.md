@@ -7,8 +7,8 @@ Every category but Classic draws the whole track, its cursor and its background 
 | Part | Role |
 |------|------|
 | core's `TrackFeatureAnalyzer`, `TrackFeatureCodec` | Tables a design reads (`TrackFeatures.h`), made in the waveform's own scan, or a separate one when the waveform is cached. Cached beside the waveform, about 1-2 MB a track |
-| core's `DesignTable`, `DesignProgram` | The list of the designs and `approach.json` read into textures, buffers and passes, with its errors. `DesignTable.cpp` is written by `Scripts/embed_renderers.py`; unlike the shaders' file it is in git: commit it with a changed `approach.json` or with a changed set of buffers a shader reads |
-| core's `ShaderLayout`, `DesignFrame` | What the shaders are given: `struct U`, the slots, the half floats of the tables; the values of a frame, and which passes have settled |
+| core's `DesignTable`, `DesignProgram` | The list of the designs and `approach.json` read into textures, buffers and passes, with its errors. `DesignTable.cpp` is written by `Scripts/embed_renderers.py`; unlike the shaders' file it is in git: commit it with a changed `approach.json` or with a changed set of buffers and textures a shader reads or writes. A kernel's `device` without `const` and `access::write` mark what a pass writes |
+| core's `ShaderLayout`, `DesignFrame` | What the shaders are given: `struct U`, the slots, the half floats of the tables; the values of a frame, and which passes have settled. Also the registers these slots become in Direct3D 11 |
 | core's `DesignViewModel`, `RenderGate` | When a frame is drawn, at which size and rate, the clock between two positions, and when a design is given up over errors |
 | `UI/GpuEngine` | Compiles a design for Metal (off the main thread) and draws frames. The shaders are embedded as source by `Scripts/embed_renderers.py`, run by `build.sh` |
 | `UI/GpuWaveView` | Metal layer below the seekbar's own view, its display link and its queue |

@@ -22,6 +22,8 @@ SHADERS = os.path.join(PROJECT_DIR, "src", "UI", "GpuRendererSources.cpp")
 TABLE = os.path.join(PROJECT_DIR, "..", "..", "core", "wave_seekbar", "DesignTable.cpp")
 DELIMITER = "JLGPU"
 MAX_SETTLES = 600   # kMaxSettles in DesignProgram.h
+FIRST_OWN_SLOT = 8  # kFirstOwnSlot in ShaderLayout.h
+MAX_WRITTEN = 8     # d3d::kMaxWritten in ShaderLayout.h
 
 
 def fail(message):
@@ -70,6 +72,47 @@ def flags(shader):
     return ", ".join("true" if any(w in shader for w in group) else "false" for group in words)
 
 
+def written(parameters):
+    """The (kind, slot) pairs of a parameter list that the function may write."""
+    found = set()
+    for parameter in parameters.split(","):
+        m = re.search(r"\[\[\s*(buffer|texture)\s*\(\s*(\d+)\s*\)\s*\]\]", parameter)
+        # A template's arguments are cut at the comma too, so its access stands in the part with the slot
+        if m and (re.search(r"\bdevice\b", parameter) and not re.search(r"\bconst\b", parameter) if m.group(1) == "buffer"
+                  else re.search(r"access::(write|read_write)\b", parameter)):
+            found.add((m.group(1), int(m.group(2))))
+    return found
+
+
+def writes(design, shader, path):
+    """The PassWrites of DesignSource: what each pass writes of its own textures and buffers."""
+    code = re.sub(r"//[^\n]*|/\*.*?\*/", " ", shader, flags=re.DOTALL)
+    kernels = {}
+
+    def take(m):
+        kernels[m.group(1)] = written(m.group(2))
+        return ""
+    # Up to the body; a slot's brackets are the only ones in it
+    rest = re.sub(r"\bkernel\s+void\s+(\w+)\s*\(([^{]*)\)\s*\{", take, code)
+    if written(rest):
+        fail("%s: something else than a kernel writes a texture or buffer" % path)
+    masks = []
+    for index, entry in enumerate(design["passes"]):
+        mask = {"texture": 0, "buffer": 0}
+        if entry.get("type") == "compute":
+            if entry.get("fn") not in kernels:
+                fail("%s: pass %d: no kernel %s" % (path, index, entry.get("fn")))
+            own = {"texture": len(entry.get("tex", [])), "buffer": len(entry.get("buf", []))}
+            for kind, slot in kernels[entry["fn"]]:
+                if not 0 <= slot - FIRST_OWN_SLOT < own[kind]:
+                    fail("%s: pass %d writes %s %d, which is not its own" % (path, index, kind, slot))
+                mask[kind] |= 1 << (slot - FIRST_OWN_SLOT)
+            if sum(bin(m).count("1") for m in mask.values()) > MAX_WRITTEN:
+                fail("%s: pass %d writes more than %d textures and buffers" % (path, index, MAX_WRITTEN))
+        masks.append("{ 0x%x, 0x%x }" % (mask["texture"], mask["buffer"]))
+    return ", ".join(masks)
+
+
 def write(path, content):
     if os.path.exists(path) and read(path) == content:
         return False
@@ -87,7 +130,7 @@ def main():
     if not os.path.isdir(RENDERERS):
         fail("no folder " + RENDERERS)
     folders = sorted(d for d in os.listdir(RENDERERS) if os.path.isdir(os.path.join(RENDERERS, d)))
-    shaders, table, seen = [], [], set()
+    shaders, table, masks, seen = [], [], [], set()
     for folder in folders:
         m = re.fullmatch(r"(\d\d)-([a-z0-9-]+)", folder)
         if not m:
@@ -106,7 +149,8 @@ def main():
         text = json.dumps(design, ensure_ascii=False, separators=(",", ":"))
         shader = read(shader_path)
         shaders.append('    {"%s",\n%s},\n' % (slug, literal(shader, shader_path)))
-        table.append('    { %d, "%s",\n      %s,\n      %s },\n' % (number, slug, literal(text, json_path), flags(shader)))
+        masks.append("    static constexpr PassWrites kWrites%d[] = { %s };\n" % (number, writes(design, shader, shader_path)))
+        table.append('    { %d, "%s",\n      %s,\n      %s, kWrites%d },\n' % (number, slug, literal(text, json_path), flags(shader), number))
     if not shaders:
         fail("no designs in " + RENDERERS)
 
@@ -126,6 +170,7 @@ def main():
         '#include "wave_seekbar/DesignTable.h"\n\n'
         "JL_COMPONENT_BEGIN(wave_seekbar)\n\n"
         "std::span<const DesignSource> designSources() {\n"
+        + "".join(masks) +
         "    static constexpr DesignSource kSources[] = {\n" + "".join(table) + "    };\n"
         "    return kSources;\n}\n\n"
         "JL_COMPONENT_END\n")

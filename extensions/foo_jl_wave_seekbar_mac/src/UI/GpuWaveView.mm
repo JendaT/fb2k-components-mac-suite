@@ -128,23 +128,24 @@ private:
         commit(commands, job.generation, *start);
     }
 
-    // Frames nobody sees, so that a design does not begin again before the
-    // user's eyes: the last picture stays up meanwhile, a few tenths of a second.
-    // False when one of them failed.
     bool build(id<MTLTexture> target, const DesignFrameJob& job, const RenderGate::Start& start) {
-        FrameInput input = job.input;
-        input.dt = 1.0 / 60.0;
-        for (int i = 1; i <= RenderGate::kWarmUpFrames; ++i) @autoreleasepool {
-            id<MTLCommandBuffer> commands = [commandQueue commandBuffer];
-            std::string error;
-            if (gate.closed() || !commands) return false;
-            if (!renderer.encode(commands, target, job.design, job.features, input, error)) { report(error, job.generation); return false; }
-            commit(commands, job.generation, start);
-            if (i % RenderGate::kMaxUnfinishedFrames) continue;
-            [commands waitUntilCompleted];
-            if (!gate.stillGood(start)) return false;
-        }
-        return true;
+        const FrameInput input = warmUpInput(job.input);
+        id<MTLCommandBuffer> last = nil;
+        const auto draw = [&] {
+            @autoreleasepool {
+                id<MTLCommandBuffer> commands = [commandQueue commandBuffer];
+                std::string error;
+                if (!commands) return false;
+                if (!renderer.encode(commands, target, job.design, job.features, input, error)) {
+                    report(error, job.generation);
+                    return false;
+                }
+                commit(commands, job.generation, start);
+                last = commands;
+                return true;
+            }
+        };
+        return gate.drawWarmUp(start, draw, [&] { @autoreleasepool { [last waitUntilCompleted]; } });
     }
 
     void commit(id<MTLCommandBuffer> commands, uint64_t generation, RenderGate::Start start) {

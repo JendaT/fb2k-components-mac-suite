@@ -44,6 +44,9 @@ struct FrameInput {
 };
 static_assert(sizeof(FrameInput::liveSpec) == bufferslot::kLiveSpecBytes && sizeof(FrameInput::liveWave) == bufferslot::kLiveWaveBytes);
 
+// For the frames of RenderGate::drawWarmUp, whatever time has passed since the last one
+FrameInput warmUpInput(FrameInput input);
+
 // Whether the designs can be drawn with them. The shaders read a few frames
 // around a time without looking at the ends.
 bool usableFeatures(const TrackFeatures *features);

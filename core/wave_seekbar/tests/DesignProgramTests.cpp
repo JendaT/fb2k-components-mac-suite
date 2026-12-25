@@ -10,6 +10,7 @@
 #include "TestSupport.h"
 #include "wave_seekbar/DesignProgram.h"
 
+#include <bit>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -151,6 +152,51 @@ void testRecorded() {
     }
 }
 
+// What D3D11 has to know of a pass, as nothing may be read and written at once there
+void testWrites() {
+    TEST_CASE("what the passes write");
+    size_t kernels = 0;
+    for (const DesignSource &source : designSources()) {
+        std::string error;
+        const auto program = readDesignProgram(source, error);
+        if (!program) continue;
+        CHECK(source.writes.size() == program->passes.size(), "told for each pass");
+        for (const PassSpec &p : program->passes) {
+            const auto [textures, buffers] = p.writes;
+            const auto writesTexture = [&](size_t k) { return (textures >> k & 1) != 0; };
+            const auto writesBuffer = [&](size_t k) { return (buffers >> k & 1) != 0; };
+            if (p.kind != PassKind::Compute) {
+                CHECK(textures == 0 && buffers == 0, "only kernels do");
+                continue;
+            }
+            ++kernels;
+            const int all = std::popcount(textures) + std::popcount(buffers);
+            CHECK(all > 0 && all <= static_cast<int>(d3d::kMaxWritten), "each at least one, and no more than there are registers");
+            CHECK(textures >> p.textures.size() == 0 && buffers >> p.buffers.size() == 0, "of its own");
+            for (size_t k = 0; k < p.textures.size(); ++k) {
+                CHECK(!p.textures[k].next || writesTexture(k), "the next half of a pair is written");
+                for (size_t m = 0; m < k; ++m) {
+                    CHECK(p.textures[m].index != p.textures[k].index || p.textures[m].next != p.textures[k].next || !(writesTexture(m) || writesTexture(k)), "no texture twice");
+                }
+            }
+            for (size_t k = 0; k < p.buffers.size(); ++k) {
+                for (size_t m = 0; m < k; ++m) CHECK(p.buffers[m] != p.buffers[k] || !(writesBuffer(m) || writesBuffer(k)), "no buffer twice");
+                for (size_t draw : p.limits) CHECK(program->passes[draw].counts != p.buffers[k] || writesBuffer(k), "the counts are written");
+            }
+        }
+    }
+    CHECK(kernels == 119, "all compute passes");
+
+    const DesignSource *ink = sourceOf("raked-ink"), *beam = sourceOf("reference-beam");
+    CHECK(ink && ink->writes[1].textures == 0 && ink->writes[1].buffers == 0xf, "four buffers");
+    CHECK(beam && beam->writes[3].textures == 0xc && beam->writes[3].buffers == 0, "the third and fourth texture");
+    std::string error;
+    const PassWrites one[] = { { 1, 2 } };
+    const auto fewer = readDesignProgram({ 1, "case", R"({"passes":[{"type":"compute","fn":"k"},{"type":"fragment","fn":"f","target":"screen"}]})",
+        false, false, false, false, false, one }, error);
+    CHECK(fewer && fewer->passes[0].writes.buffers == 2 && fewer->passes[1].writes.buffers == 0, "a list that is too short");
+}
+
 void testInfo() {
     TEST_CASE("what a description leaves out");
     const DesignInfo empty = readDesignInfo({ 7, "bare", "{}", true, false, false, true, true });
@@ -190,6 +236,7 @@ void testSizes() {
 
 int main() {
     testRecorded();
+    testWrites();
     testInfo();
     testSizes();
     return testsupport::summarize("DesignProgram");

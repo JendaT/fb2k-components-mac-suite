@@ -378,6 +378,7 @@ std::optional<DesignProgram> readDesignProgram(const DesignSource &source, std::
     for (const Json &entry : arrayAt(json, "passes")) {
         const std::string which = "pass " + std::to_string(passes.size()) + ": ";
         PassSpec pass;
+        if (passes.size() < source.writes.size()) pass.writes = source.writes[passes.size()];
         std::string reason;
         if (!readPass(entry, program, pass, reason)) {
             error = which + reason;

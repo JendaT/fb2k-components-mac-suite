@@ -84,6 +84,24 @@ constexpr size_t kTables = 4;
 constexpr size_t kFirstOwnSlot = 8;
 constexpr size_t kMaxOwnSlots = 16;
 
+// The registers in D3D11, where the slots above can't be kept: textures and
+// buffers that are read share the t registers, and what a kernel writes has
+// only u0 to u7.
+//   b0  Uniforms        b1  the iteration
+//   t   a texture that is read: its slot; a buffer: kBuffers + its slot
+//   u   from u0 on, what the pass writes (PassSpec::writes): its textures in
+//       their order, then its buffers. These take no t register, also when the
+//       kernel reads them too.
+// Nothing may be bound to a t and a u register or a target at once: unbind it
+// between the pass that writes and the one that reads. A buffer whose stride is
+// no multiple of 4 (kFineSpec, ushort) can't be a structured one: give it a typed view.
+namespace d3d {
+constexpr size_t kUniforms = 0, kIteration = 1;
+constexpr size_t kBuffers = 32;
+constexpr size_t kMaxWritten = 8;
+static_assert(kBuffers >= kFirstOwnSlot + kMaxOwnSlots && kBuffers + kFirstOwnSlot + kMaxOwnSlots <= 128);
+}
+
 // What a kernel writes at the start of the buffer named in "counts"
 struct DrawCounts {
     uint32_t vertices, instances;

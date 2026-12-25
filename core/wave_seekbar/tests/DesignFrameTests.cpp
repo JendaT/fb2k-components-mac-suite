@@ -132,6 +132,50 @@ void testGate() {
     CHECK(g.begin(2).has_value(), "of the next design there are");
     g.close();
     CHECK(g.closed() && !g.begin(2) && !g.reports(2), "closed");
+    // As in 2.3.0: what no request asked for counts as failed. The owner sets a design with the view.
+    CHECK(!RenderGate().begin(0), "without any design");
+}
+
+void testWarmUp() {
+    TEST_CASE("the frames nobody sees");
+    FrameInput input;
+    input.position = 12.5;
+    input.dt = 0.05;
+    CHECK(warmUpInput(input).dt == 1.0 / 60.0 && warmUpInput(input).position == 12.5, "a sixtieth each, the rest as it is");
+
+    // As 2.3.0's loop: 90 frames, a wait after every second one
+    struct Run {
+        bool done = false;
+        int drawn = 0, waits = 0;
+    };
+    const auto run = [](RenderGate &g, int fails, int closes, int refused) {
+        Run r;
+        const auto start = g.begin(1);
+        if (!start) return r;
+        bool bad = false;
+        const auto draw = [&] {
+            if (r.drawn + 1 == refused) return false;
+            ++r.drawn;
+            g.committed();
+            if (r.drawn == fails) bad = true;
+            if (r.drawn == closes) g.close();
+            return true;
+        };
+        const auto wait = [&] {
+            CHECK(r.drawn % 2 == 0, "two at once");
+            ++r.waits;
+            for (int i = 0; i < 2; ++i) g.completed(*start, !bad, false);
+        };
+        r.done = g.drawWarmUp(*start, draw, wait);
+        return r;
+    };
+    const auto is = [](const Run &r, bool done, int drawn, int waits) { return r.done == done && r.drawn == drawn && r.waits == waits; };
+    RenderGate g;
+    CHECK(is(run(g, 0, 0, 0), true, 90, 45) && !g.behind(), "all of them");
+    CHECK(is(run(g, 0, 0, 7), false, 6, 3), "one can't be encoded");
+    CHECK(is(run(g, 5, 0, 0), false, 6, 3), "the GPU fails: it stops at the next wait");
+    CHECK(is(run(g, 0, 0, 0), true, 90, 45), "again from zero");
+    CHECK(is(run(g, 0, 3, 0), false, 3, 1), "the view goes away");
 }
 
 }  // namespace
@@ -141,5 +185,6 @@ int main() {
     testHalfFloats();
     testErrors();
     testGate();
+    testWarmUp();
     return testsupport::summarize("DesignFrame");
 }

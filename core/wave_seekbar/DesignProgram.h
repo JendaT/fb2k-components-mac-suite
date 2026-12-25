@@ -71,6 +71,7 @@ struct PassSpec {
     int settles = 0;                // runs this many frames after a change, then its result stands; 0: always
     std::vector<TextureRef> textures;
     std::vector<int> buffers;
+    PassWrites writes;              // which of them it writes; the others it only reads
     std::vector<int> swaps;         // ping-pong pairs written by the pass
     Grid grid = Grid::Target;       // compute: a thread for each pixel or element of it
     PixelSize threads{ 1, 1 };      // of a fixed one

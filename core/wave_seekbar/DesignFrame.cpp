@@ -101,6 +101,11 @@ Uniforms settledPart(Uniforms u) {
 
 float luminance(const LinearColour &colour) { return 0.2126f * colour[0] + 0.7152f * colour[1] + 0.0722f * colour[2]; }
 
+FrameInput warmUpInput(FrameInput input) {
+    input.dt = 1.0 / 60.0;
+    return input;
+}
+
 bool usableFeatures(const TrackFeatures *features) { return features && features->isValid() && features->fineCount >= 16; }
 
 std::vector<std::uint16_t> halfFloats(std::span<const float> values) {
