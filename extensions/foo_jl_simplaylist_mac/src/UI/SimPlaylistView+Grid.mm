@@ -26,7 +26,7 @@
 #import "SimPlaylistViewDrawing.h"
 #import "SimPlaylistViewHost.h"
 #include "simplaylist/GridPaintRules.h"
-#include "simplaylist/ListGeometry.h"
+#include "simplaylist/RowPaintPlan.h"
 #include "../Core/CoreNames.h"
 #import "../Core/GroupLists.h"
 #include "../Core/OpenPathTimers.h"
@@ -45,8 +45,6 @@
 namespace {
 
 namespace drawing = simplaylist::drawing;
-using simplaylist::GridBlock;
-using simplaylist::GridDraw;
 using simplaylist::GridLayout;
 using simplaylist::GridTile;
 
@@ -128,10 +126,6 @@ void drawEchoBadge(const simplaylist::GridBadge &badge) {
     triangle.lineJoinStyle = NSLineJoinStyleRound;
     [[NSColor whiteColor] setStroke];
     [triangle stroke];
-}
-
-NSRange rowRange(const simplaylist::RowSpan &rows) {
-    return NSMakeRange((NSUInteger)rows.first, (NSUInteger)(rows.last - rows.first + 1));
 }
 
 NSRange groupRange(const simplaylist::GridGroupRange &groups) {
@@ -242,39 +236,16 @@ NSRange groupRange(const simplaylist::GridGroupRange &groups) {
 
 #pragma mark - Drawing
 
-- (void)grid_drawModelInRect:(NSRect)dirtyRect {
-    const GridLayout &grid = *[self grid_layout];
-    if (grid.groupCount() == 0) {
-        [self grid_drawRowsInRect:dirtyRect];
-        return;
-    }
-    const GridDraw draw(grid, [self artScale], jl::rect(dirtyRect));
-    if (self.decorationsEnabled) {
-        const simplaylist::GridGroupRange ahead = draw.albumsAhead();
-        if (!ahead.empty()) [self.dataSource playlistView:self prepareDecorationsForGroupRange:groupRange(ahead)];
-    }
-
-    NSIndexSet *findMatches = self.findMatches;
-    simplaylist::GridMarks marks{.selected = self.selection.model.selected(),
-                                 .currentMatch = self.findCurrentIndex,
-                                 .playing = self.playingIndex,
-                                 .echo = self.echoIndex};
-    if (findMatches.count > 0) {
-        marks.anyMatch = [findMatches](simplaylist::IndexRange tracks) {
-            return [findMatches intersectsIndexesInRange:simplaylist::nsRange(tracks)] == YES;
-        };
-    }
-    const std::vector<GridTile> tiles = draw.tiles(marks);
-
+- (void)grid_drawTilesOf:(const simplaylist::RowPaintPlan &)plan inRect:(NSRect)dirtyRect {
     SPL_BEGIN(draw_art);
-    for (const GridTile &tile : tiles) {
-        if (tile.drawsCover) [self grid_drawCoverOf:tile];
+    for (const GridTile &tile : plan.tiles) {
+        if (tile.drawsCover) [self grid_drawCoverOf:tile sheen:plan.tileSheen];
     }
     SPL_END(draw_art);
 
     NSArray<NSString *> *headers = self.groupHeaders;
     NSDictionary *captionAttributes = nil;  // made for the first caption the rect meets
-    for (const GridTile &tile : tiles) {
+    for (const GridTile &tile : plan.tiles) {
         if (tile.selection) {
             [fb2k_ui::accentColor() setStroke];
             [drawing::pathOf(*tile.selection) stroke];
@@ -296,26 +267,10 @@ NSRange groupRange(const simplaylist::GridGroupRange &groups) {
                    context:nil];
     }
 
-    if (const std::optional<GridBlock> block = draw.block()) [self grid_drawOpenBlock:*block inRect:dirtyRect];
-
-    if ([self grid_showsFocus]) {
-        const NSInteger index = self.focusIndex;
-        const GridDraw::Focus focus = draw.focus(index, _grid.focusOnTile(grid, index));
-        if (focus.row) [self drawFocusRingForRect:jl::cg(*focus.row)];
-        if (focus.tile) {
-            [drawing::inkColor(simplaylist::focusInk(false), nil) setStroke];
-            [drawing::pathOf(*focus.tile) stroke];
-        }
-    }
-    [self grid_drawDropCaret];
+    if (plan.block) [self grid_drawOpenAlbumOf:plan inRect:dirtyRect];
 }
 
-// Not while dragging or over a drop.
-- (BOOL)grid_showsFocus {
-    return !self.isDragging && self.dropTargetRow < 0 && !self.suppressFocusRing && self.window.firstResponder == self;
-}
-
-- (void)grid_drawCoverOf:(const GridTile &)tile {
+- (void)grid_drawCoverOf:(const GridTile &)tile sheen:(BOOL)sheen {
     if (tile.estimated) {
         [fb2k_ui::separatorColor() setStroke];
         [drawing::pathOf(simplaylist::gridTileOutline(tile.cover)) stroke];
@@ -326,58 +281,26 @@ NSRange groupRange(const simplaylist::GridGroupRange &groups) {
     SPL_NOTE_ART(image);
     SPL_NOTE_ART_RECT(self, (NSInteger)tile.group, artRect, image);
     if (image) {
-        drawing::drawCover(image, artRect, [self artScale],
-                           simplaylist::gridCoverHasSheen(self.glassFinish, simplaylist::gridCoverSide(self.gridTileSize)));
+        drawing::drawCover(image, artRect, [self artScale], sheen);
     } else {
         [self drawAlbumArtPlaceholderInRect:artRect];
     }
 }
 
-- (void)grid_drawOpenBlock:(const GridBlock &)block inRect:(NSRect)dirtyRect {
-    if (!self.glassBackground) {
+- (void)grid_drawOpenAlbumOf:(const simplaylist::RowPaintPlan &)plan inRect:(NSRect)dirtyRect {
+    if (plan.blockFill) {
         [fb2k_ui::alternateRowColor() setFill];
-        NSRectFill(jl::cg(block.fill));
+        NSRectFill(jl::cg(plan.block->fill));
     }
-    if (self.albumColors) {
-        NSImage *cover = [self.dataSource playlistView:self albumArtForGroupAtIndex:(NSInteger)block.start];
-        [self fillWashOfCover:cover band:jl::cg(block.box) coverRect:NSZeroRect dirtyRect:dirtyRect dark:[self drawsDarkAppearance]];
+    if (plan.blockWash) {
+        NSImage *cover = [self.dataSource playlistView:self albumArtForGroupAtIndex:(NSInteger)plan.blockWash->start];
+        [self drawWash:*plan.blockWash cover:cover inRect:dirtyRect];
     }
-    if (block.pointer) {
+    if (plan.block->pointer) {
         [fb2k_ui::accentColor() setFill];
-        [trianglePath(*block.pointer) fill];
+        [trianglePath(*plan.block->pointer) fill];
     }
-    if (block.heading && block.group < (int64_t)self.groupHeaders.count) {
-        NSDictionary *attrs = @{NSFontAttributeName: drawing::albumFont(self.displaySize),
-                                NSForegroundColorAttributeName: fb2k_ui::textColor()};
-        drawing::drawHeading([self headerAttributedStringForGroup:(NSInteger)block.group titleAttrs:attrs],
-                             jl::cg(*block.heading), simplaylist::gridHeadingLeft(self.decorationGutterWidth), true,
-                             [self artScale]);
-    }
-    if (block.tracks.last >= block.tracks.first) [self grid_drawTracks:block.tracks ahead:block.ahead];
-}
-
-- (void)grid_drawTracks:(simplaylist::RowSpan)tracks ahead:(simplaylist::RowSpan)ahead {
-    if (self.decorationsEnabled) [self.dataSource playlistView:self prepareDecorationsForRowRange:rowRange(ahead)];
-    for (int64_t index = tracks.first; index <= tracks.last; index++) {
-        [self drawSparseRow:(NSInteger)index inRect:[self rectForRow:(NSInteger)index]];
-    }
-}
-
-// No groups: every track as a List row across the width.
-- (void)grid_drawRowsInRect:(NSRect)dirtyRect {
-    const simplaylist::ListGeometry list(self.layout.model, {});
-    const simplaylist::RowSpan rows = list.rowsIn(NSMinY(dirtyRect), NSMaxY(dirtyRect));
-    [self grid_drawTracks:rows ahead:list.withOverscan(rows)];
-    const NSInteger focus = self.focusIndex;
-    if ([self grid_showsFocus] && focus >= rows.first && focus <= rows.last) {
-        [self drawFocusRingForRect:[self rectForRow:focus]];
-    }
-    [self grid_drawDropCaret];
-}
-
-- (void)grid_drawDropCaret {
-    if (self.dropTargetRow < 0 || _grid.caret().empty()) return;
-    drawing::fillMark(jl::cg(_grid.caret()), simplaylist::dropFill());
+    if (plan.blockHeading) [self drawHeading:*plan.blockHeading];
 }
 
 #pragma mark - Drops

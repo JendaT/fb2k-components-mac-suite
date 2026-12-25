@@ -21,6 +21,13 @@
 
 #include <vector>
 
+JL_COMPONENT_BEGIN(simplaylist)
+struct PaintHeading;
+struct PaintRow;
+struct PaintWash;
+JL_COMPONENT_END
+namespace simplaylist { class RowPainter; }
+
 @class PlaylistLayoutModel;
 @class PlaylistSelectionModel;
 
@@ -28,11 +35,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface SimPlaylistView (ListParts)
 
-// Drawing. Each draws from the group column's right edge, which the styles have at 0 (D173), so from x 0.
-- (void)drawTrackBackground:(NSRect)rect row:(NSInteger)row index:(NSInteger)index selected:(BOOL)selected echo:(BOOL)echo;
-- (void)drawSparseRow:(NSInteger)row inRect:(NSRect)rect;
-- (void)drawDropIndicatorAtRow:(NSInteger)row;
-- (void)drawFocusRingForRect:(NSRect)rect;
+// Drawing.
+// A row of the plan. painter: the draw's.
+- (void)drawRow:(const simplaylist::PaintRow &)row with:(simplaylist::RowPainter &)painter;
+- (void)drawWash:(const simplaylist::PaintWash &)wash cover:(nullable NSImage *)cover inRect:(NSRect)dirtyRect;
+- (void)drawHeading:(const simplaylist::PaintHeading &)heading;
 - (void)drawAlbumArtPlaceholderInRect:(NSRect)rect;
 // The group's header text, then its duration if shown and its decoration badge, in titleAttrs' font and paragraph
 // style.
@@ -43,6 +50,11 @@ NS_ASSUME_NONNULL_BEGIN
                                textColor:(NSColor *)textColor
                              dimmedColor:(NSColor *)dimmedColor
                           paragraphStyle:(NSParagraphStyle *)style;
+
+// The hovered part of a text (S48), in what its column holds.
+- (NSRange)hoveredRange;
+// A track's texts as its row draws them, from the cache or else the data source; nil while there are none.
+- (nullable NSArray<NSString *> *)columnValuesForIndex:(NSInteger)playlistIndex;
 
 // A List cell and its text's place (S47), its playing mark included, and what the column holds; the same place alone; where
 // a List group's heading is, in any header style; and the column at an x, -1 for none (K6). Empty rects for no text.

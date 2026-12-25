@@ -26,7 +26,12 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
+
+JL_COMPONENT_BEGIN(simplaylist)
+struct RowPaintPlan;
+JL_COMPONENT_END
 
 namespace simplaylist {
 
@@ -39,17 +44,14 @@ struct TextCell {
     NSTextAlignment alignment = NSTextAlignmentLeft;
 };
 
-// Album colors (P13 S1, experimental): one List or Rows draw's covers, by group, each looked up once. The wash pass fills it
-// before the rows, and the covers pass reads it after them, so a draw with album colors on asks the data source for no
-// cover twice. Only while album colors are on: with them off the covers pass looks each up as it always has.
+// One List or Rows draw's covers, by group, each looked up once; nil for none.
 struct GroupCovers {
-    NSInteger first = 0;           // the first group's index
-    std::vector<NSImage *> images; // one a group from first on; nil for none, or an estimated group
-    bool holds(NSInteger group) const {
-        return group >= first && group - first < (NSInteger)images.size();
-    }
-    NSImage *at(NSInteger group) const {
-        return holds(group) ? images[(size_t)(group - first)] : nil;
+    std::vector<std::pair<int64_t, NSImage *>> images;
+    NSImage *const *find(int64_t group) const {
+        for (size_t i = images.size(); i-- > 0;) {  // the draw goes through the groups in order: the last is the likely one
+            if (images[i].first == group) return &images[i].second;
+        }
+        return nullptr;
     }
 };
 
@@ -94,8 +96,10 @@ struct GroupCovers {
 @interface SimPlaylistView (Rows)
 // core/simplaylist/RowsViewModel.h, for the view as it is now.
 - (simplaylist::RowsViewModel)rows_model;
-// -drawSparseModelInRect:'s draw: the rows the rect meets, each with its group's cover, title over artist and columns.
-- (void)rows_drawModelInRect:(NSRect)dirtyRect;
+// A track's title, artist and column texts, from the view's cache or else the data source, which may answer nil (no text now,
+// asked again at the next draw).
+- (nullable NSArray<NSString *> *)rows_textForIndex:(NSInteger)playlistIndex;
+- (NSAttributedString *)rows_headingForGroup:(NSInteger)groupIndex;
 // -prepareArtForDraw's plan: the groups in view and a screen each way, with no group column to gate it.
 - (void)rows_prepareArtForDraw;
 // -artColumnRectInView and -markArtColumnOutsideView over the covers' cell column: ArtColumnMarks.h's functions with a
@@ -163,7 +167,8 @@ struct GroupCovers {
 // style.
 - (void)grid_tracksMayHaveChanged;
 - (void)grid_rowsChanged;
-- (void)grid_drawModelInRect:(NSRect)dirtyRect;
+// The plan's tiles and its open album, without the album's tracks.
+- (void)grid_drawTilesOf:(const simplaylist::RowPaintPlan &)plan inRect:(NSRect)dirtyRect;
 - (void)grid_prepareArtForDraw;
 - (NSRect)grid_artColumnRectInView;
 - (void)grid_markArtColumnOutsideView;

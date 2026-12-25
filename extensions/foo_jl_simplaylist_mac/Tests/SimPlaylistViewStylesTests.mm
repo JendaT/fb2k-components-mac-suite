@@ -22,14 +22,17 @@
 #include "TestHarness.h"
 #include "simplaylist/tests/FixtureFile.h"
 #include "simplaylist/tests/GridViewCases.h"
+#include "simplaylist/RowPaintPlan.h"
 #include "simplaylist/tests/RowsViewCases.h"
+
+namespace simplaylist { class RowPainter; }
 
 // The view's own, not in its header.
 @interface SimPlaylistView (StylesAccess)
 - (void)prepareArtForDraw;
 - (void)markArtColumnOutsideView;
 - (void)drawAlbumArtPlaceholderInRect:(NSRect)rect;
-- (void)drawSparseRow:(NSInteger)row inRect:(NSRect)rect;
+- (void)drawRow:(const simplaylist::PaintRow &)row with:(simplaylist::RowPainter &)painter;
 - (NSInteger)dropRowForInfo:(id<NSDraggingInfo>)sender;
 - (void)updateDropTargetRow:(NSInteger)row;
 @end
@@ -55,8 +58,8 @@
 - (void)fillWashOfCover:(NSImage *)cover band:(NSRect)band coverRect:(NSRect)coverRect dirtyRect:(NSRect)dirty dark:(BOOL)dark {
     washes.push_back({jl::rect(band), jl::rect(coverRect)});
 }
-- (void)drawSparseRow:(NSInteger)row inRect:(NSRect)rect {
-    rows.push_back(row);
+- (void)drawRow:(const simplaylist::PaintRow &)row with:(simplaylist::RowPainter &)painter {
+    rows.push_back(row.row);
 }
 - (simplaylist::GridMetrics)grid_metrics {
     simplaylist::GridMetrics metrics = [super grid_metrics];

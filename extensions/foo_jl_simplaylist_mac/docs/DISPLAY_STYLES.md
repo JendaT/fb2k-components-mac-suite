@@ -128,7 +128,7 @@ This is what `SimPlaylistView.mm` holds against c624231 (91 lines added, none re
 | new `reloadGeneration` | the layout generation, for the switch pin (Y14) | same |
 | `anchorIndex:offset:` | — | `grid_anchorIndex:offset:`: the hint, else `anchorAt` |
 | `scrollToPlaylistIndex:pixelOffset:` | — | inserted at the end: `grid_noteAppliedIndex:offset:` records the hint |
-| `drawSparseModelInRect:` | `rows_drawModelInRect:` | `grid_drawModelInRect:` |
+| `drawPlanInRect:` paints `core/simplaylist/RowPaintPlan.h` | the same | the same, the tiles and the open album by `grid_drawTilesOf:inRect:` |
 | `prepareArtForDraw` | `rows_prepareArtForDraw` | `grid_prepareArtForDraw` |
 | `configuredArtSize` | `rowsArtSide` | `gridCoverSide` |
 | `artColumnRectInView`, `markArtColumnOutsideView` | `rows_…`: `ArtColumnMarks` with the cell column | `grid_…`: the visible rect; the full width outside it |

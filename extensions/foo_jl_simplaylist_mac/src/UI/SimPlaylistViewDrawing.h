@@ -43,21 +43,12 @@ inline NSColor *findMatchColor(bool current) {
     return [markColor(MarkColour::Find) colorWithAlphaComponent:findAlpha(current)];
 }
 
-inline void fillFindMatch(NSRect rect, bool current) {
-    fillMark(rect, findFill(current));
-}
-
 inline NSBezierPath *pathOf(const Outline &outline) {
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:jl::cg(outline.line)
                                                          xRadius:outline.radius
                                                          yRadius:outline.radius];
     path.lineWidth = outline.width;
     return path;
-}
-
-inline void outlineFindCurrent(NSRect rect) {
-    [markColor(MarkColour::Find) setStroke];
-    [pathOf(findOutline(jl::rect(rect))) stroke];
 }
 
 inline void ringFindMatch(NSRect cover, bool current) {
@@ -106,10 +97,6 @@ inline NSColor *inkColor(const Ink &ink, NSWindow *window) {
 
 inline NSColor *supportingText() {
     return inkColor(kSupportingInk, nil);
-}
-
-inline NSColor *metadataText() {
-    return inkColor(kMetadataInk, nil);
 }
 
 inline jl::Align alignOf(NSTextAlignment alignment) {
@@ -184,24 +171,21 @@ inline std::vector<NSRect> partRects(NSString *text, NSFont *font, const std::ve
     return out;
 }
 
-// Clipping the rounded rectangle gives square joins within a selection. Compute the joins from display neighbours, never the
-// dirty slice (a scroll may split a run).
-inline void drawSelection(NSRect rect, NSColor *fill, bool first, bool last, bool glass) {
-    const std::optional<SelectionShape> shape = selectionShape(jl::rect(rect), first, last, glass);
-    if (!shape) return;
+// Clipping the rounded rectangle gives square joins within a selection.
+inline void drawSelection(const SelectionShape &shape, NSColor *fill) {
     [fill setFill];
-    if (shape->radius == 0) {
-        NSRectFill(jl::cg(shape->box));
+    if (shape.radius == 0) {
+        NSRectFill(jl::cg(shape.box));
         return;
     }
     [NSGraphicsContext saveGraphicsState];
-    NSRectClip(jl::cg(shape->box));
-    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:jl::cg(shape->rounded) xRadius:shape->radius yRadius:shape->radius];
+    NSRectClip(jl::cg(shape.box));
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:jl::cg(shape.rounded) xRadius:shape.radius yRadius:shape.radius];
     [path fill];
-    if (shape->shine) {
+    if (shape.shine) {
         [path addClip];
         [[NSColor colorWithWhite:1 alpha:kShineAlpha] setFill];
-        NSRectFillUsingOperation(jl::cg(*shape->shine), NSCompositingOperationSourceOver);
+        NSRectFillUsingOperation(jl::cg(*shape.shine), NSCompositingOperationSourceOver);
     }
     [NSGraphicsContext restoreGraphicsState];
 }

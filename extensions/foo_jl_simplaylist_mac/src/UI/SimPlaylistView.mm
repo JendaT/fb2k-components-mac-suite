@@ -15,7 +15,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import "SimPlaylistDragItem.h"
 #import "AlbumArtPlaceholder.h"
-#import "IconGlyphs.h"
+#import "SimPlaylistRowPainter.h"
 #import "../Core/ArtWashImage.h"
 #import "../Core/ColumnDefinition.h"
 #include "simplaylist/GroupLayout.h"
@@ -124,6 +124,7 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 - (void)installDragStart:(SimPlaylistDragStart *)start;
 // Where List's things are, for the view as it is now: for one question or one draw.
 - (simplaylist::ListGeometry)listGeometry;
+- (simplaylist::ListMetrics)listMetrics;
 @end
 
 // NSEventPhase, one phase at a time as a scroll event has it, as ListInput takes it.
@@ -661,18 +662,6 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     if (self.drawsRowsColumns ? rows : list) [self setNeedsDisplay:YES];
 }
 
-- (NSRange)playlistIndexRangeForGroup:(NSInteger)groupIndex {
-    return [_layout playlistIndexRangeForGroup:groupIndex];
-}
-
-- (BOOL)isRowSubgroupHeader:(NSInteger)row {
-    return [_layout isRowSubgroupHeader:row];
-}
-
-- (NSString *)subgroupHeaderForRow:(NSInteger)row {
-    return [_layout subgroupHeaderForRow:row];
-}
-
 - (NSSize)intrinsicContentSize {
     // CRITICAL: Return no intrinsic size to allow flexible resizing.
     // Returning actual dimensions causes container limiting - the view
@@ -694,7 +683,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     return widths;
 }
 
-- (simplaylist::ListGeometry)listGeometry {
+- (simplaylist::ListMetrics)listMetrics {
     simplaylist::ListMetrics metrics;
     metrics.groupWidth = _groupColumnWidth;
     metrics.gutter = _decorationGutterWidth;
@@ -703,7 +692,15 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     metrics.artSide = [self configuredArtSize];
     metrics.spacingRows = _inlineAlbumSpacing;
     metrics.albumColors = _albumColors;
-    return simplaylist::ListGeometry(_layout.model, metrics);
+    return metrics;
+}
+
+- (simplaylist::ListGeometry)listGeometry {
+    return simplaylist::ListGeometry(_layout.model, [self listMetrics]);
+}
+
+- (NSRange)hoveredRange {
+    return _links.hoverRange();
 }
 
 // Pixel geometry — forwards to PlaylistLayoutModel (pure, unit-testable).
@@ -728,10 +725,6 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 
 - (CGFloat)totalContentHeightCached {
     return [_layout totalContentHeightCached];
-}
-
-- (CGFloat)pixelHeightForGroup:(NSInteger)groupIndex {
-    return [_layout pixelHeightForGroup:groupIndex];
 }
 
 #pragma mark - The viewport, by playlist index
@@ -835,17 +828,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     // Before any art is looked up, and for an empty list too, which needs no art any more.
     [self prepareArtForDraw];
 
-    NSInteger totalRows = [self rowCount];
-    if (totalRows == 0) {
-        [self drawEmptyStateInRect:dirtyRect];
-        SPL_END(draw);
-        SPL_ON_DRAW(self, dirtyRect);
-        [self noteFirstDraw];
-        return;
-    }
-
-    // Draw using sparse model
-    [self drawSparseModelInRect:dirtyRect];
+    [self drawPlanInRect:dirtyRect];
     SPL_END(draw);
     SPL_ON_DRAW(self, dirtyRect);
     [self noteFirstDraw];
@@ -860,196 +843,110 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     if ([delegate respondsToSelector:@selector(playlistViewDidFirstDraw:)]) [delegate playlistViewDidFirstDraw:self];
 }
 
-#pragma mark - Sparse Model Drawing
+#pragma mark - Drawing by the plan
 
-- (void)drawSparseModelInRect:(NSRect)dirtyRect {
-    if (_displayStyle == simplaylist::kDisplayStyleRows) { [self rows_drawModelInRect:dirtyRect]; return; }
-    if (_displayStyle == simplaylist::kDisplayStyleGrid) { [self grid_drawModelInRect:dirtyRect]; return; }
-    // Derive row range from dirtyRect so we draw exactly what AppKit says needs
-    // drawing. AppKit issues a dirty rect only for the newly exposed strip on
-    // scroll — deriving from dirtyRect ensures those rows are always covered.
-    const simplaylist::ListGeometry geometry = [self listGeometry];
-    const jl::Rect dirty = jl::rect(dirtyRect);
-    const simplaylist::RowSpan rows = geometry.rowsIn(dirty.y, dirty.bottom());
+- (simplaylist::PaintState)paintState {
+    simplaylist::PaintState state;
+    state.style = _displayStyle;
+    state.metrics = [self listMetrics];
+    state.displaySize = _displaySize;
+    state.queueStyle = _queueDisplayStyle;
+    state.gridTile = _gridTileSize;
+    state.glass = _glassBackground;
+    state.glassFinish = _glassFinish;
+    state.shading = _showNowPlayingShading;
+    state.dimBrackets = _dimParentheses;
+    state.diagnostics = _debugRendering;
+    state.decorations = _decorationsEnabled;
+    state.playing = _playingIndex;
+    state.echo = _echoIndex;
+    if (NSIndexSet *matches = _findMatches; matches.count > 0) {
+        state.anyMatch = [matches](simplaylist::IndexRange tracks) {
+            return static_cast<bool>([matches intersectsIndexesInRange:simplaylist::nsRange(tracks)]);
+        };
+    }
+    state.currentMatch = _findCurrentIndex;
+    state.focused = self.window.firstResponder == self && !_suppressFocusRing;
+    state.dragging = _isDragging;
+    state.dropRow = _dropTargetRow;
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) {
+        const simplaylist::GridLayout &grid = *[self grid_layout];
+        state.caret = _grid.caret();
+        state.focusOnTile = grid.groupCount() > 0 && _grid.focusOnTile(grid, _selection.focusIndex);
+    }
+    return state;
+}
 
-    // Decorator providers: let the data source batch-resolve decorations for the
-    // visible range + overscan (off-main; results land via invalidation), and
-    // in header style 3 the groups those rows meet.
-    // Zero providers registered => decorationsEnabled is NO and this whole
-    // block is a single branch.
-    if (_decorationsEnabled) {
-        const simplaylist::RowSpan ahead = geometry.withOverscan(rows);
-        [_dataSource playlistView:self
-            prepareDecorationsForRowRange:NSMakeRange(ahead.first, ahead.last - ahead.first + 1)];
-        if (geometry.headingUnderCover()) [self prepareInlineHeaderDecorationsForRows:ahead geometry:geometry];
+// core/simplaylist/RowPaintPlan.h says what is painted and in which order. The rows come from the dirty rect itself: on a
+// scroll AppKit asks for the newly exposed strip alone, and this way those rows are always covered.
+- (void)drawPlanInRect:(NSRect)dirtyRect {
+    simplaylist::ViewPaintSource source(self);
+    const simplaylist::columns::Columns shown =
+        coreColumns(_displayStyle == simplaylist::kDisplayStyleRows ? [self rows_shownColumns] : _columns);
+    const simplaylist::GridLayout *grid = _displayStyle == simplaylist::kDisplayStyleGrid ? [self grid_layout] : nullptr;
+    const simplaylist::RowPaintPlan plan =
+        simplaylist::rowPaintPlan(_layout.model, grid, _selection.model, _links, shown, [self paintState], source,
+                                  jl::rect([self visibleRect]), jl::rect(dirtyRect));
+    if (plan.noTracks) {
+        [self drawEmptyState];
+        return;
     }
 
-    // STEP 1: Fill group column background FIRST (before any content)
-    // This ensures header text drawn later won't be covered
-    // Not for glass mode, where the effect shows through.
-    if (geometry.hasGroupColumn() && !_glassBackground) {
-        [fb2k_ui::backgroundColor() setFill];
-        for (const jl::Rect &fill : geometry.groupColumnFills(rows, jl::rect([self visibleRect]), dirty)) {
-            NSRectFill(jl::cg(fill));
-        }
-    }
+    if (!plan.columnFills.empty()) [fb2k_ui::backgroundColor() setFill];
+    for (const jl::Rect &fill : plan.columnFills) NSRectFill(jl::cg(fill));
 
-    // STEP 1b: album colors (experimental), over the fills and under the rows: each group's wash across the full width.
-    // Its covers are looked up here, once a group, and Step 3 draws those. With album colors off, nothing here.
+    // Each cover is looked up once: with album colors here, else where it's drawn.
     simplaylist::GroupCovers covers;
-    const BOOL washes = _albumColors && geometry.hasGroupColumn();
-    if (washes) [self drawAlbumWashesInRect:dirtyRect rows:rows geometry:geometry covers:&covers];
-
-    // STEP 2: Draw only visible rows (typically ~30 rows)
-    // Draw every row in the range without a per-row dirtyRect intersection test —
-    // the range comes from dirtyRect itself, and the extra test would re-introduce
-    // the sub-pixel boundary mismatches that left unrendered strips at scroll edges.
-    // A draw that stays in the group column is a different matter: all of a row starts to the right of it
-    // but style 1's header text, and laying out every cell for nothing is most of what a draw costs. It's
-    // what a cover's arrival and a return to rows already drawn ask for, and artColumnRightEdge keeps those
-    // inside this test at any width of a column that holds its cover. A cover wider than its column is marked
-    // past the width, and that draw lays out the rows as a full one does.
-    for (NSInteger row = rows.first; row <= rows.last; row++) {
-        if (geometry.drawsRow(row, dirty)) [self drawSparseRow:row inRect:jl::cg(geometry.rowBox(row))];
+    for (const simplaylist::PaintWash &wash : plan.washes) {
+        [self drawWash:wash cover:[self coverOf:wash.group start:wash.start in:covers] inRect:dirtyRect];
     }
+    if (grid) [self grid_drawTilesOf:plan inRect:dirtyRect];
 
-    // STEP 3: Draw album art on top (after all row content)
-    if (geometry.hasGroupColumn()) {
+    simplaylist::RowPainter painter(self, plan, source);
+    for (const simplaylist::PaintRow &row : plan.rows) [self drawRow:row with:painter];
+
+    if (!plan.covers.empty()) {
         SPL_BEGIN(draw_art);
-        [self drawAlbumArtForRows:rows geometry:geometry covers:washes ? &covers : nullptr];
+        [self drawCovers:plan.covers lookedUp:covers];
         SPL_END(draw_art);
     }
-
-    // Draw focus ring - only on valid track rows, not during drag operations
-    if (!_isDragging && _dropTargetRow < 0 && !_suppressFocusRing &&
-        self.window.firstResponder == self && _selection.focusIndex >= 0 && _selection.focusIndex < _layout.itemCount) {
-        NSInteger focusRow = [self rowForPlaylistIndex:_selection.focusIndex];
-        // Verify this row maps back to a valid track (not header/subgroup/padding)
-        if (focusRow >= 0 && focusRow >= rows.first && focusRow <= rows.last) {
-            NSInteger verifyIndex = [self playlistIndexForRow:focusRow];
-            if (verifyIndex == _selection.focusIndex) {
-                NSRect focusRect = [self rectForRow:focusRow];
-                [self drawFocusRingForRect:focusRect];
-            }
-        }
+    if (plan.focus) {
+        [simplaylist::drawing::inkColor(plan.focusInk, self.window) setStroke];
+        [simplaylist::drawing::pathOf(*plan.focus) stroke];
     }
-
-    // Draw drop indicator
-    if (_dropTargetRow >= 0) {
-        [self drawDropIndicatorAtRow:_dropTargetRow];
-    }
+    if (plan.dropMark) simplaylist::drawing::fillMark(jl::cg(*plan.dropMark), simplaylist::dropFill());
 }
 
-// Header style 3 (p9s-design G2): its badges are under the covers (drawInlineHeaderForGroup:), and with no header rows
-// the row range the draw prepares names no group. So the groups those rows meet, detected ones only, go to the data source
-// for their group decorations, as Grid's captions' do (GridPaintRules.h's albumsAhead). Only where the draw
-// puts the covers and their text: with no group column there's nothing to show a badge in.
-- (void)prepareInlineHeaderDecorationsForRows:(simplaylist::RowSpan)rows geometry:(const simplaylist::ListGeometry &)geometry {
-    const NSRange groups = simplaylist::nsRange(geometry.detectedGroupsOf(rows));
-    if (groups.length > 0) [_dataSource playlistView:self prepareDecorationsForGroupRange:groups];
+- (void)drawRow:(const simplaylist::PaintRow &)row with:(simplaylist::RowPainter &)painter {
+    if (row.trouble == simplaylist::PaintRow::Trouble::Unmapped) {
+        [self drawDiagnostic:simplaylist::unmappedRowText(_layout.model, row.row) color:NSColor.systemRedColor inRow:row.box];
+        return;
+    }
+    painter.fills(row);
+    if (row.heading) [self drawHeading:*row.heading];
+    if (row.trouble == simplaylist::PaintRow::Trouble::NoTexts) {
+        [self drawDiagnostic:simplaylist::missingValuesText(row.index) color:NSColor.systemOrangeColor inRow:row.box];
+    }
+    painter.texts(row);
 }
 
-- (void)drawDiagnostic:(const std::string &)text color:(NSColor *)color inRow:(NSRect)row {
+- (void)drawDiagnostic:(const std::string &)text color:(NSColor *)color inRow:(const jl::Rect &)row {
     NSDictionary *attrs = @{
         NSFontAttributeName: [NSFont monospacedSystemFontOfSize:9 weight:NSFontWeightRegular],
         NSForegroundColorAttributeName: color
     };
-    [jl::ns(text) drawInRect:jl::cg([self listGeometry].diagnosticBox(jl::rect(row))) withAttributes:attrs];
+    [jl::ns(text) drawInRect:jl::cg([self listGeometry].diagnosticBox(row)) withAttributes:attrs];
 }
 
-// Draw a single row using sparse model
-- (void)drawSparseRow:(NSInteger)row inRect:(NSRect)rect {
-    BOOL isHeader = [self isRowGroupHeader:row];
-    BOOL isSubgroupHeader = [self isRowSubgroupHeader:row];
-    BOOL isPadding = [self isRowPaddingRow:row];
-    NSInteger playlistIndex = (isHeader || isSubgroupHeader || isPadding) ? -1 : [self playlistIndexForRow:row];
-
-    // Unmapped row: draw debug diagnostic if enabled, otherwise skip silently
-    if (!isHeader && !isSubgroupHeader && !isPadding && playlistIndex < 0) {
-        if (_debugRendering) {
-            [self drawDiagnostic:simplaylist::unmappedRowText(_layout.model, row) color:[NSColor systemRedColor] inRow:rect];
-        }
+- (void)drawHeading:(const simplaylist::PaintHeading &)heading {
+    if (heading.group >= (int64_t)_groupHeaders.count) return;
+    if (!heading.left) {
+        [[self rows_headingForGroup:(NSInteger)heading.group] drawInRect:jl::cg(heading.row)];
         return;
     }
-
-    // Padding rows are empty - just return (background already drawn)
-    if (isPadding) {
-        return;
-    }
-
-    // Check selection and playing state
-    BOOL isSelected = (playlistIndex >= 0 && [_selectedIndices containsIndex:playlistIndex]);
-    BOOL isPlaying = (playlistIndex >= 0 && playlistIndex == _playingIndex);
-    // The echo (W17, D225): never at -1, and the playing row wins on the same row.
-    const BOOL isEcho = !isPlaying && playlistIndex >= 0 && playlistIndex == _echoIndex;
-
-    // Row decoration (decorator providers): cache-only lookup, tint drawn
-    // UNDER the selection/playing background.
-    RowDecoration *decoration = nil;
-    const NSRect content = NSMakeRect(_groupColumnWidth, NSMinY(rect), NSWidth(rect) - _groupColumnWidth, NSHeight(rect));
-    if (_decorationsEnabled && playlistIndex >= 0) {
-        decoration = [_dataSource playlistView:self rowDecorationForIndex:playlistIndex];
-        NSColor *tint = colorFromRGBA(decoration.tintRGBA);
-        if (tint) {
-            [tint setFill];
-            NSRectFillUsingOperation(content, NSCompositingOperationSourceOver);
-        }
-    }
-
-    // Find's mark (H4), under the selection and the playing row's fills, as a decoration's tint.
-    const BOOL isFindMatch = playlistIndex >= 0 && _findMatches && [_findMatches containsIndex:playlistIndex];
-    if (isFindMatch) simplaylist::drawing::fillFindMatch(content, playlistIndex == _findCurrentIndex);
-
-    if (isSelected || (_showNowPlayingShading && (isPlaying || isEcho))) {
-        [self drawTrackBackground:content row:row index:playlistIndex selected:isSelected echo:isEcho];
-    }
-
-    if (isHeader) {
-        NSInteger groupIndex = [self groupIndexForRow:row];
-        [self drawSparseHeaderRow:groupIndex inRect:rect];
-    } else if (isSubgroupHeader) {
-        NSString *subgroupText = [self subgroupHeaderForRow:row];
-        [self drawSparseSubgroupRow:subgroupText inRect:rect];
-    } else {
-        [self drawSparseTrackRow:playlistIndex inRect:rect selected:isSelected playing:isPlaying
-                      decoration:decoration];
-        // The current match's outline, over the selection, so it shows on a selected row too.
-        if (isFindMatch && playlistIndex == _findCurrentIndex) simplaylist::drawing::outlineFindCurrent(content);
-    }
-}
-
-// List, Rows and the expanded Grid share one selection and playback treatment.
-- (void)drawTrackBackground:(NSRect)rect row:(NSInteger)row index:(NSInteger)index selected:(BOOL)selected echo:(BOOL)echo {
-    using namespace simplaylist::drawing;
-    if (selected) {
-        // In Grid only the open album's tracks can be contiguous.
-        const auto joins = [&](NSInteger delta) {
-            const BOOL neighbour = index + delta >= 0 && [_selectedIndices containsIndex:index + delta];
-            return simplaylist::selectionJoins(_layout.model, row, index, delta, neighbour,
-                                               _displayStyle == simplaylist::kDisplayStyleGrid);
-        };
-        drawSelection(rect, selectionFill(self.window), !joins(-1), !joins(1), _glassFinish);
-    } else {
-        fillMark(rect, simplaylist::playingFill(echo, _albumColors));
-    }
-}
-
-// Draw group header row - text position depends on headerDisplayStyle
-// Style 0: Above tracks (text in content area after album art column)
-// Style 1: Album art aligned (text aligned with album art left edge)
-// Style 2: Header row, but album art starts at same Y (text in content area)
-// Style 3: Only the top inset and divider, with the caption below the cover
-// An estimated group's row is a blank band: no text, time, badge or line.
-- (void)drawSparseHeaderRow:(NSInteger)groupIndex inRect:(NSRect)rect {
-    if (groupIndex < 0 || groupIndex >= (NSInteger)_groupHeaders.count) return;
-    if (![_layout isGroupDetected:groupIndex]) return;
-
-    const simplaylist::ListGeometry geometry = [self listGeometry];
-    const jl::Rect row = jl::rect(rect);
-    if (const std::optional<jl::Rect> line = geometry.divider(groupIndex, row)) simplaylist::drawing::fillLine(*line);
-    if (geometry.headingUnderCover()) return;
-    simplaylist::drawing::drawHeading([self headingForGroup:groupIndex], jl::cg(geometry.headingRow(row)),
-                                      geometry.headingLeft(groupIndex), geometry.headingHasRule(), [self artScale]);
+    NSAttributedString *text = heading.group >= 0 ? [self headingForGroup:(NSInteger)heading.group]
+                                                  : [self headingForSubgroup:(size_t)heading.subgroup];
+    simplaylist::drawing::drawHeading(text, jl::cg(heading.row), *heading.left, heading.rule, [self artScale]);
 }
 
 - (NSAttributedString *)headingForGroup:(NSInteger)groupIndex {
@@ -1079,15 +976,6 @@ static void postRevealedIfShown(SimPlaylistView *view) {
                                                   NSStringDrawingTruncatesLastVisibleLine
                                           context:nil].size;
     return jl::cg(simplaylist::captionTextBox(jl::size(drawn), lines));
-}
-
-// Style 3's heading, wrapped and centred in the group column under the cover, once that's drawn. Nothing with no room.
-- (void)drawInlineHeaderForGroup:(NSInteger)groupIndex inRect:(const jl::Rect &)lines {
-    if (groupIndex < 0 || groupIndex >= (NSInteger)_groupHeaders.count || lines.empty()) return;
-    [[self inlineHeadingForGroup:groupIndex] drawWithRect:jl::cg(lines)
-                                                  options:NSStringDrawingUsesLineFragmentOrigin |
-                                                          NSStringDrawingTruncatesLastVisibleLine
-                                                  context:nil];
 }
 
 - (NSAttributedString *)inlineHeadingForGroup:(NSInteger)groupIndex {
@@ -1145,14 +1033,10 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     return result;
 }
 
-// Draw subgroup header row - indented, smaller text with line
-- (void)drawSparseSubgroupRow:(NSString *)subgroupText inRect:(NSRect)rect {
-    if (!subgroupText || subgroupText.length == 0) return;
-
-    NSFont *font = jl::font(simplaylist::smallFont(_displaySize, 500));
-    NSDictionary *attrs = @{NSFontAttributeName: font, NSForegroundColorAttributeName: simplaylist::drawing::supportingText()};
-    NSAttributedString *text = [[NSAttributedString alloc] initWithString:subgroupText attributes:attrs];
-    simplaylist::drawing::drawHeading(text, rect, [self listGeometry].subgroupLeft(), true, [self artScale]);
+- (NSAttributedString *)headingForSubgroup:(size_t)subgroup {
+    NSDictionary *attrs = @{NSFontAttributeName: jl::font(simplaylist::smallFont(_displaySize, 500)),
+                            NSForegroundColorAttributeName: simplaylist::drawing::supportingText()};
+    return [[NSAttributedString alloc] initWithString:jl::ns(_layout.model.subgroupHeaders[subgroup]) attributes:attrs];
 }
 
 // Helper: Create attributed string with dimmed parentheses
@@ -1183,28 +1067,6 @@ static void postRevealedIfShown(SimPlaylistView *view) {
         [result addAttribute:NSForegroundColorAttributeName value:dimmedColor range:NSMakeRange(begin, end - begin)];
     });
     return result;
-}
-
-// Immutable per-alignment paragraph styles — one allocation for the process
-// lifetime instead of one per cell per frame.
-static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
-    static NSParagraphStyle *left, *center, *right;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSMutableParagraphStyle *s = [[NSMutableParagraphStyle alloc] init];
-        s.lineBreakMode = NSLineBreakByTruncatingTail;
-        s.alignment = NSTextAlignmentLeft;
-        left = [s copy];
-        s.alignment = NSTextAlignmentCenter;
-        center = [s copy];
-        s.alignment = NSTextAlignmentRight;
-        right = [s copy];
-    });
-    switch (alignment) {
-        case ColumnAlignmentCenter: return center;
-        case ColumnAlignmentRight: return right;
-        default: return left;
-    }
 }
 
 // A track's column values, from the cache or else the data source, as its row draws them; nil while there are none.
@@ -1306,117 +1168,6 @@ static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
     return simplaylist::drawing::partRects([mark stringByAppendingString:text], cell.font, drawn, cell.cell, cell.alignment);
 }
 
-// Draw track row with lazy column formatting
-- (void)drawSparseTrackRow:(NSInteger)playlistIndex inRect:(NSRect)rect selected:(BOOL)selected playing:(BOOL)playing
-                decoration:(RowDecoration *)decoration {
-    if (playlistIndex < 0) return;
-    // The echo (W17): its mark before the first column's text, unless the row is the playing one.
-    const BOOL echo = !playing && playlistIndex == _echoIndex;
-
-    NSArray<NSString *> *columnValues = [self columnValuesForIndex:playlistIndex];
-
-    if (!columnValues) {
-        if (_debugRendering) {
-            [self drawDiagnostic:simplaylist::missingValuesText(playlistIndex) color:[NSColor systemOrangeColor] inRow:rect];
-        }
-        return;
-    }
-
-    // Draw columns (shifted right by the decoration gutter when providers exist)
-    const simplaylist::ListGeometry geometry = [self listGeometry];
-    CGFloat x = geometry.columnsLeft();
-    NSWindow *window = self.window;
-    NSColor *tones[4] = {};  // by CellTone, each made for the first cell that has it
-    const auto toneColor = [&](simplaylist::CellTone tone) {
-        NSColor *__strong &color = tones[(size_t)tone];
-        if (!color) color = simplaylist::drawing::inkColor(simplaylist::cellInk(tone, selected), window);
-        return color;
-    };
-    NSColor *dimmedColor = _dimParentheses ? simplaylist::drawing::inkColor(simplaylist::dimmedInk(selected), window) : nil;
-    const CellFonts fonts(_displaySize);
-    const CGFloat textHeight = fonts.textHeight();
-    const int hoveredPlace = [self links_hoveredPlaceAtIndex:playlistIndex];  // -1 but for the link under the mouse (K6)
-    NSRange hoveredPart = _links.hoverRange();  // one genre of several (S48), in the drawn text once a mark is before it
-    if (hoveredPlace == 0 && hoveredPart.location != NSNotFound) {
-        hoveredPart.location += [self firstColumnMarkForIndex:playlistIndex].length;
-    }
-
-    // Decoration status icon in the leading gutter column
-    if (_decorationGutterWidth > 0 && decoration.iconId != 0) {
-        NSString *glyph = glyphForIconId(decoration.iconId);
-        if (glyph) {
-            NSDictionary *iconAttrs = @{
-                NSFontAttributeName: fonts.faces[(size_t)simplaylist::CellFace::Row],
-                NSForegroundColorAttributeName:
-                    simplaylist::drawing::inkColor(simplaylist::iconInk(decoration.iconRGBA, selected), window)
-            };
-            const jl::Rect slot = geometry.iconSlot(jl::rect(rect));
-            [glyph drawAtPoint:jl::cg(simplaylist::iconPoint([glyph sizeWithAttributes:iconAttrs].width, textHeight, slot))
-                withAttributes:iconAttrs];
-        }
-    }
-
-    for (NSUInteger colIndex = 0; colIndex < _columns.count; colIndex++) {
-        ColumnDefinition *col = _columns[colIndex];
-
-        const NSRect colRect = jl::cg(simplaylist::ListGeometry::cellBox(jl::rect(rect), x, col.width, textHeight));
-
-        NSString *value = (colIndex < columnValues.count) ? columnValues[colIndex] : @"";
-
-        if (colIndex == 0 && (playing || echo)) {
-            value = [[self firstColumnMarkForIndex:playlistIndex] stringByAppendingString:value];
-        }
-
-        NSParagraphStyle *style = paragraphStyleForAlignment(col.alignment);
-
-        const bool isQueueAccent = simplaylist::queueAccent((simplaylist::columns::Kind)col.kind, _queueDisplayStyle, value.length > 0);
-        NSFont *cellFont = fonts.of(col);
-        NSColor *cellColor = toneColor(simplaylist::cellTone((simplaylist::columns::Presentation)col.presentation, selected,
-                                                             colIndex == 0 && (playing || echo), isQueueAccent));
-
-        if (_dimParentheses && !isQueueAccent) {
-            // Draw with dimmed parentheses
-            NSAttributedString *attrStr = [self attributedString:value
-                                                            font:cellFont
-                                                       textColor:cellColor
-                                                      dimmedColor:dimmedColor
-                                                  paragraphStyle:style];
-            if (decoration.strikethrough) {
-                NSMutableAttributedString *struck = [attrStr mutableCopy];
-                [struck addAttribute:NSStrikethroughStyleAttributeName
-                               value:@(NSUnderlineStyleSingle)
-                               range:NSMakeRange(0, struck.length)];
-                attrStr = struck;
-            }
-            if (hoveredPlace == (int)colIndex) {
-                attrStr = hoveredPart.location == NSNotFound ? simplaylist::drawing::underlined(attrStr)
-                                                             : simplaylist::drawing::underlined(attrStr, hoveredPart);
-            }
-            [attrStr drawInRect:colRect];
-        } else {
-            // Draw normally (or queue accent)
-            NSDictionary *attrs = @{
-                NSFontAttributeName: cellFont,
-                NSForegroundColorAttributeName: cellColor,
-                NSParagraphStyleAttributeName: style
-            };
-            if (decoration.strikethrough) {
-                NSMutableDictionary *struck = [attrs mutableCopy];
-                struck[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
-                attrs = struck;
-            }
-            if (hoveredPlace == (int)colIndex && hoveredPart.location != NSNotFound) {
-                NSAttributedString *whole = [[NSAttributedString alloc] initWithString:value attributes:attrs];
-                [simplaylist::drawing::underlined(whole, hoveredPart) drawInRect:colRect];
-            } else {
-                if (hoveredPlace == (int)colIndex) attrs = simplaylist::drawing::underlined(attrs);
-                [value drawInRect:colRect withAttributes:attrs];
-            }
-        }
-        x += col.width;
-    }
-}
-
 // The groups from one height to another. Out of the rows on either side means up to that end.
 - (NSRange)groupRangeFromY:(CGFloat)top toY:(CGFloat)bottom {
     return simplaylist::nsRange([self listGeometry].groupsBetween(top, bottom));
@@ -1494,69 +1245,39 @@ static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
     SPL_END(art_mark, outside.count);
 }
 
-// Draw album art for visible groups (called AFTER drawing row content). covers, with album colors on, holds what the wash
-// pass looked up; with them off it's null, and each cover is looked up here.
-- (void)drawAlbumArtForRows:(simplaylist::RowSpan)rows
-                   geometry:(const simplaylist::ListGeometry &)geometry
-                     covers:(const simplaylist::GroupCovers *)covers {
-    const NSInteger firstGroupIndex = [self groupIndexForRow:rows.first];
-    const NSInteger lastGroupIndex = [self groupIndexForRow:rows.last];
+// The cover of the group that starts there, asked for at its first use in a draw.
+- (NSImage *)coverOf:(int64_t)group start:(int64_t)start in:(simplaylist::GroupCovers &)covers {
+    if (const auto *known = covers.find(group)) return *known;
+    NSImage *cover = [_dataSource playlistView:self albumArtForGroupAtIndex:(NSInteger)start];
+    covers.images.push_back({group, cover});
+    return cover;
+}
 
-    for (NSInteger g = firstGroupIndex; g <= lastGroupIndex && g < (NSInteger)_layout.groupStarts.count; g++) {
-        // No art for an estimated group, and in style 3 no text under it either.
-        if (![_layout isGroupDetected:g]) continue;
-
-        NSInteger groupStart = [_layout.groupStarts[g] integerValue];
-        const simplaylist::ArtPlace place = geometry.artPlace(g);
-        const NSRect artRect = jl::cg(place.art);
-
-        // Get album art from the data source
-        NSImage *albumArt = nil;
-        if (covers && covers->holds(g)) {
-            albumArt = covers->at(g);
-        } else if (_dataSource) {
-            albumArt = [_dataSource playlistView:self albumArtForGroupAtIndex:groupStart];
-        }
-        SPL_NOTE_ART(albumArt);
-        SPL_NOTE_ART_RECT(self, g, artRect, albumArt);
-
-        if (albumArt) {
-            simplaylist::drawing::drawCover(albumArt, artRect, [self artScale],
-                                           simplaylist::coverHasSheen(_glassFinish, place.art.w));
+- (void)drawCovers:(const std::vector<simplaylist::PaintCover> &)planned lookedUp:(simplaylist::GroupCovers &)covers {
+    int64_t noted = -1;
+    for (const simplaylist::PaintCover &place : planned) {
+        NSImage *cover = [self coverOf:place.group start:place.start in:covers];
+        if (std::exchange(noted, place.group) != place.group) SPL_NOTE_ART(cover);
+        const NSRect box = jl::cg(place.box);
+        SPL_NOTE_ART_RECT(self, (NSInteger)place.group, box, cover);
+        if (cover) {
+            simplaylist::drawing::drawCover(cover, box, [self artScale], place.sheen);
         } else {
-            [self drawAlbumArtPlaceholderInRect:artRect];
+            [self drawAlbumArtPlaceholderInRect:box];
         }
-
-        if (geometry.headingUnderCover()) [self drawInlineHeaderForGroup:g inRect:geometry.captionBox(place)];
+        if (place.caption.empty() || place.group >= (int64_t)_groupHeaders.count) continue;
+        [[self inlineHeadingForGroup:(NSInteger)place.group] drawWithRect:jl::cg(place.caption)
+                                                                  options:NSStringDrawingUsesLineFragmentOrigin |
+                                                                          NSStringDrawingTruncatesLastVisibleLine
+                                                                  context:nil];
     }
 }
 
 #pragma mark - Album colors (experimental)
 
-// The wash pass (Step 1b): each group the rows meet, its cover looked up once into covers, which Step 3 draws, and its
-// band washed where its cover has a wash, glowing around the cover where Step 3 puts it. Only while album colors are on
-// and the group column shows.
-- (void)drawAlbumWashesInRect:(NSRect)dirtyRect
-                         rows:(simplaylist::RowSpan)rows
-                     geometry:(const simplaylist::ListGeometry &)geometry
-                       covers:(simplaylist::GroupCovers *)covers {
-    const NSInteger firstGroup = [self groupIndexForRow:rows.first];
-    const NSInteger lastGroup = MIN([self groupIndexForRow:rows.last], (NSInteger)_layout.groupStarts.count - 1);
-    if (firstGroup < 0 || lastGroup < firstGroup) return;
-    covers->first = firstGroup;
-    covers->images.assign((size_t)(lastGroup - firstGroup + 1), nil);
-    const BOOL dark = [self drawsDarkAppearance];
-    for (NSInteger g = firstGroup; g <= lastGroup; g++) {
-        // An estimated group has no cover, as in Step 3.
-        if (![_layout isGroupDetected:g] || !_dataSource) continue;
-        NSImage *cover = [_dataSource playlistView:self albumArtForGroupAtIndex:[_layout.groupStarts[g] integerValue]];
-        covers->images[(size_t)(g - firstGroup)] = cover;
-        [self fillWashOfCover:cover
-                         band:jl::cg(geometry.washBand(g))
-                    coverRect:jl::cg(geometry.artPlace(g).art)
-                    dirtyRect:dirtyRect
-                         dark:dark];
-    }
+- (void)drawWash:(const simplaylist::PaintWash &)wash cover:(NSImage *)cover inRect:(NSRect)dirtyRect {
+    [self fillWashOfCover:cover band:jl::cg(wash.band) coverRect:jl::cg(wash.cover) dirtyRect:dirtyRect
+                     dark:[self drawsDarkAppearance]];
 }
 
 - (BOOL)drawsDarkAppearance {
@@ -1641,11 +1362,7 @@ static CGImageRef albumGlowMask() {
     CGContextRestoreGState(context);
 }
 
-- (void)drawDropIndicatorAtRow:(NSInteger)row {
-    simplaylist::drawing::fillMark(jl::cg([self listGeometry].dropMark(row)), simplaylist::dropFill());
-}
-
-- (void)drawEmptyStateInRect:(NSRect)rect {
+- (void)drawEmptyState {
     NSString *text = jl::ns(simplaylist::kEmptyListText);
     NSDictionary *attrs = @{
         NSFontAttributeName: jl::font(simplaylist::emptyListFont()),
@@ -1655,13 +1372,6 @@ static CGImageRef albumGlowMask() {
     // would otherwise shift the message)
     const jl::Point at = simplaylist::centredText(jl::size([text sizeWithAttributes:attrs]), jl::rect([self visibleRect]));
     [text drawAtPoint:jl::cg(at) withAttributes:attrs];
-}
-
-- (void)drawFocusRingForRect:(NSRect)rect {
-    // Only draw focus ring in columns area, not album art column
-    const BOOL selected = _selection.focusIndex >= 0 && [_selectedIndices containsIndex:_selection.focusIndex];
-    [simplaylist::drawing::inkColor(simplaylist::focusInk(selected), self.window) setStroke];
-    [simplaylist::drawing::pathOf(simplaylist::focusRing([self listGeometry].besideGroups(jl::rect(rect)), selected)) stroke];
 }
 
 #pragma mark - Group Column (Album Art)
@@ -2309,7 +2019,7 @@ static std::optional<jl::KeyInput> listKey(NSEvent *event) {
     if (_decorationGutterWidth <= 0 || [self playlistIndexForRow:row] < 0) return NSZeroRect;
     if (_displayStyle == simplaylist::kDisplayStyleRows) return [self rows_spl_probeIconSlotForRow:row];
     if (_displayStyle == simplaylist::kDisplayStyleGrid) return NSZeroRect;
-    // -drawSparseTrackRow:'s gutter column, right of the group column, the row's full height.
+    // The plan's gutter column, right of the group column, the row's full height.
     return jl::cg([self listGeometry].iconSlot(jl::rect([self rectForRow:row])));
 }
 

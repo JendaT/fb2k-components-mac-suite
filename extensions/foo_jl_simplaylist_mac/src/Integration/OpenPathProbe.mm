@@ -16953,7 +16953,7 @@ void writeStatusExit(FILE *file) {
 // is read for its badge, so a List header style 3 step shows whether groups are asked for only where visible.
 constexpr uint64_t kDecoratedStepWaitNs = 15 * NSEC_PER_SEC;
 constexpr CGFloat kDecoratedSlotInsetPt = 3;
-// The rows List's draw prepares decorations for beyond the ones it draws, each way (drawSparseModelInRect:'s overscan).
+// The rows List's draw prepares decorations for beyond the ones it draws, each way (ListGeometry's withOverscan).
 constexpr NSInteger kDecoratedOverscanRows = 32;
 
 // The groups a draw of the trial's view asks to be prepared while the look renders it (S8, G2), from noteGroupPrepared: the

@@ -445,7 +445,7 @@ JL_COMPONENT_END
 // What Integration/OpenPathProbe.mm reads from the view, and the only way it reads
 // it. Compiled out of normal builds. Code that moves keeps this working.
 @interface SimPlaylistView (OpenPathProbe)
-// The rows a draw of this rect covers, derived as -drawSparseModelInRect: does.
+// The rows a draw of this rect covers, derived as the plan (RowPaintPlan.h) does.
 - (void)probeRowsInRect:(NSRect)rect first:(NSInteger *)outFirst last:(NSInteger *)outLast;
 // The groups detection found. Estimated ones aren't groups to anything that reads this.
 - (NSInteger)probeGroupCount;
