@@ -1,5 +1,6 @@
 #pragma once
 #include "biography/BiographySource.h"
+#include "biography/Credit.h"
 #include "common/Geometry.h"
 JL_COMPONENT_BEGIN(biography)
 // The numbers are in the saved galleries.
@@ -12,6 +13,7 @@ struct ArtistImage {
     BiographySource source = BiographySource::Unknown;
     std::int64_t likes = 0;                                        // only Fanart.tv counts them
     Size originalSize;                                             // 0 if the service doesn't say
+    Credit credit{};
     const std::string& bestThumbnailUrl() const { return thumbnailUrl ? *thumbnailUrl : url; }
     bool operator==(const ArtistImage&) const = default;
 };

@@ -18,6 +18,8 @@ std::string_view sourceName(BiographySource source) {
         case BiographySource::FanartTv: return "Fanart.tv";
         case BiographySource::Deezer: return "Deezer";
         case BiographySource::Cache: return "Cache";
+        case BiographySource::WikimediaCommons: return "Wikimedia Commons";
+        case BiographySource::MusicBrainz: return "MusicBrainz";
         case BiographySource::Unknown: break;
     }
     return "Unknown";

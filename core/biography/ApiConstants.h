@@ -20,6 +20,7 @@ inline constexpr std::chrono::seconds kWikimediaBusy{5};           // Wikimedia 
 inline constexpr std::chrono::seconds kDefaultRequestTimeout{30};
 inline constexpr std::chrono::seconds kImageDownloadTimeout{60};
 inline constexpr std::chrono::seconds kBiographyFresh{7 * 24 * 60 * 60};
+inline constexpr std::chrono::hours kLastFmKept{30 * 24};              // its terms allow only temporary storage
 inline constexpr std::int64_t kMaxDatabaseBytes = 100 * 1024 * 1024;
 
 // Pictures that stand for "no picture": Last.fm's star, and Deezer's silhouette, which is served under the MD5 of nothing.
