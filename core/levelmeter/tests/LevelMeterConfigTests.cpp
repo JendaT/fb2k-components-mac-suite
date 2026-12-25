@@ -1,26 +1,24 @@
 //
 //  LevelMeterConfigTests.cpp
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  What each stored setting does to the engine's and the renderer's
 //  settings: keys, defaults, limits and fallbacks, against the table in
-//  fixtures/settings.txt. JL_RECORD=1 in the environment writes the table
-//  anew, after a change that is meant.
+//  fixtures/settings.txt.
 //
 
-#include "common/tests/Check.h"
-#include "../src/Core/LevelMeterConfig.h"
+#include "levelmeter/LevelMeterConfig.h"
+#include "levelmeter/tests/Fixture.h"
 #include "levelmeter/tests/RecordingStore.h"
 
 #include <cstdio>
-#include <cstdlib>
 #include <iterator>
 #include <map>
 #include <string>
 #include <utility>
 #include <vector>
 
-using namespace levelmeter_config;
+using namespace jl::levelmeter;
 
 namespace {
 
@@ -37,7 +35,7 @@ std::string colour(uint32_t c) {
     return b;
 }
 
-jl::levelmeter::RecordingStore store;
+RecordingStore store;
 void put(const std::string &key, int64_t value) { store.values[kConfigPrefix + key] = value; }
 
 // Everything that the loaders make of the store.
@@ -115,9 +113,9 @@ std::vector<std::string> allKeys() {
     return keys;
 }
 
-std::string table() {
-    std::string out;
-    auto line = [&](const std::string &s) { out += s + "\n"; };
+std::vector<std::string> table() {
+    std::vector<std::string> out;
+    auto line = [&](const std::string &s) { out.push_back(s); };
     store.values.clear();
 
     line("[defaults]");
@@ -195,43 +193,9 @@ std::string table() {
     return out;
 }
 
-const char *kTablePath = JL_FIXTURES "/settings.txt";
-
-std::vector<std::string> linesOf(const std::string &text) {
-    std::vector<std::string> out;
-    size_t at = 0;
-    while (at < text.size()) {
-        const size_t end = std::min(text.find('\n', at), text.size());
-        out.push_back(text.substr(at, end - at));
-        at = end + 1;
-    }
-    return out;
-}
-
 } // namespace
 
-TEST(table) {
-    const std::string now = table();
-    if (std::getenv("JL_RECORD")) {
-        FILE *f = std::fopen(kTablePath, "wb");
-        CHECK(f != nullptr);
-        if (!f) return;
-        CHECK_EQ(std::fwrite(now.data(), 1, now.size(), f), now.size());
-        CHECK_EQ(std::fclose(f), 0);
-        return;
-    }
-    std::string recorded;
-    FILE *f = std::fopen(kTablePath, "rb");
-    CHECK(f != nullptr);
-    if (!f) return;
-    char buffer[4096];
-    for (size_t n; (n = std::fread(buffer, 1, sizeof buffer, f)) > 0;) recorded.append(buffer, n);
-    std::fclose(f);
-
-    const std::vector<std::string> a = linesOf(now), b = linesOf(recorded);
-    CHECK_EQ(a.size(), b.size());
-    for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) CHECK_EQ(a[i], b[i]);
-}
+TEST(table) { checkFixture(table(), JL_FIXTURES "/settings.txt"); }
 
 TEST(theme_outside_the_list_changes_nothing) {
     store.values.clear();

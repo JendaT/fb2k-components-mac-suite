@@ -1,6 +1,6 @@
 //
 //  LevelMeterConfig.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Configuration keys, defaults and accessors, plus the loaders that turn
 //  stored settings into the engine's and renderer's structs. Every value is
@@ -9,13 +9,15 @@
 
 #pragma once
 
-#include "CoreNames.h"
 #include "common/Settings.h"
+#include "levelmeter/DisplaySettings.h"
 #include "levelmeter/LevelMeterThemes.h"
+#include "levelmeter/MeterEngine.h"
+#include <algorithm>
+#include <cstdint>
+#include <string>
 
-namespace levelmeter_config {
-
-using namespace meter;
+JL_COMPONENT_BEGIN(levelmeter)
 
 // Which colour set the meter draws: the one for foobar2000's appearance, or
 // always the light or the dark one
@@ -117,24 +119,24 @@ inline constexpr const char* kColorNames[kColorCount] = { "Background", "Text", 
 // --- Accessors ---
 inline std::string settingKey(const char* key) { return std::string(kConfigPrefix) + key; }
 
-inline int64_t getConfigInt(jl::SettingsStore& store, const char* key, int64_t defaultVal) {
+inline int64_t getConfigInt(SettingsStore& store, const char* key, int64_t defaultVal) {
     return store.getInt(settingKey(key), defaultVal);
 }
 
-inline void setConfigInt(jl::SettingsStore& store, const char* key, int64_t value) {
+inline void setConfigInt(SettingsStore& store, const char* key, int64_t value) {
     store.setInt(settingKey(key), value);
 }
 
-inline bool getConfigBool(jl::SettingsStore& store, const char* key, bool defaultVal) {
+inline bool getConfigBool(SettingsStore& store, const char* key, bool defaultVal) {
     return getConfigInt(store, key, defaultVal ? 1 : 0) != 0;
 }
 
-inline void setConfigBool(jl::SettingsStore& store, const char* key, bool value) {
+inline void setConfigBool(SettingsStore& store, const char* key, bool value) {
     setConfigInt(store, key, value ? 1 : 0);
 }
 
 // Stored values are user-editable; keep them inside the range the controls offer.
-inline int getConfigIntClamped(jl::SettingsStore& store, const char* key, int defaultVal, int lo, int hi) {
+inline int getConfigIntClamped(SettingsStore& store, const char* key, int defaultVal, int lo, int hi) {
     const int64_t v = getConfigInt(store, key, defaultVal);
     return (int)(v < lo ? lo : (v > hi ? hi : v));
 }
@@ -144,12 +146,12 @@ inline uint32_t defaultColor(int index, bool dark) {
     return dark ? t.dark[index] : t.light[index];
 }
 
-inline uint32_t getColor(jl::SettingsStore& store, int index, bool dark) {
+inline uint32_t getColor(SettingsStore& store, int index, bool dark) {
     return (uint32_t)getConfigInt(store, dark ? kKeyColorDark[index] : kKeyColorLight[index], defaultColor(index, dark));
 }
 
 // Write a preset's colours into config. No-op for index 0 (Custom) or invalid.
-inline void applyThemeToConfig(jl::SettingsStore& store, int index) {
+inline void applyThemeToConfig(SettingsStore& store, int index) {
     if (index <= 0 || index >= kMeterThemeCount) return;
     const MeterTheme &t = kMeterThemes[index];
     for (int i = 0; i < kColorCount; ++i) {
@@ -159,27 +161,27 @@ inline void applyThemeToConfig(jl::SettingsStore& store, int index) {
 }
 
 // One of kTextSizes; anything else stored reads as the default.
-inline int getTextSize(jl::SettingsStore& store) {
+inline int getTextSize(SettingsStore& store) {
     const int64_t v = getConfigInt(store, kKeyTextSize, kDefaultTextSize);
     for (int size : kTextSizes) if (size == v) return size;
     return kDefaultTextSize;
 }
 
-inline int getColorMode(jl::SettingsStore& store) {
+inline int getColorMode(SettingsStore& store) {
     return getConfigIntClamped(store, kKeyColorMode, kDefaultColorMode, ColorModeSystem, ColorModeDark);
 }
 
-inline bool getShowCorrelation(jl::SettingsStore& store) {
+inline bool getShowCorrelation(SettingsStore& store) {
     return getConfigBool(store, kKeyShowCorrelation, getConfigBool(store, kKeyShowStereoLegacy, kDefaultShowCorrelation));
 }
 
-inline bool getShowBalance(jl::SettingsStore& store) {
+inline bool getShowBalance(SettingsStore& store) {
     return getConfigBool(store, kKeyShowBalance, getConfigBool(store, kKeyShowStereoLegacy, kDefaultShowBalance));
 }
 
 // --- Loaders ---
 
-inline EngineSettings loadEngineSettings(jl::SettingsStore& store) {
+inline EngineSettings loadEngineSettings(SettingsStore& store) {
     EngineSettings s;
     s.rmsWindowSeconds = getConfigIntClamped(store, kKeyRmsMs, kDefaultRmsMs, kMinRmsMs, kMaxRmsMs) / 1000.0;
     s.rmsSineReadsPeak = getConfigBool(store, kKeyRmsSinePeak, kDefaultRmsSinePeak);
@@ -193,7 +195,7 @@ inline EngineSettings loadEngineSettings(jl::SettingsStore& store) {
     return s;
 }
 
-inline DisplaySettings loadDisplaySettings(jl::SettingsStore& store, bool dark) {
+inline DisplaySettings loadDisplaySettings(SettingsStore& store, bool dark) {
     DisplaySettings d;
     d.style = (MeterStyle)getConfigIntClamped(store, kKeyStyle, kDefaultStyle, 0, 1);
     d.orientation = (Orientation)getConfigIntClamped(store, kKeyOrientation, kDefaultOrientation, 0, 2);
@@ -230,4 +232,4 @@ inline DisplaySettings loadDisplaySettings(jl::SettingsStore& store, bool dark) 
     return d;
 }
 
-} // namespace levelmeter_config
+JL_COMPONENT_END

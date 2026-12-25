@@ -6,7 +6,7 @@
 #import "LevelMeterController.h"
 #include "../../../../shared/PixelSnap.h"
 #include "../fb2k_sdk.h"
-#include "../Core/LevelMeterConfig.h"
+#include "levelmeter/LevelMeterConfig.h"
 #include "levelmeter/fb2k/MeterHost.h"
 #include "levelmeter/fb2k/MeterIds.h"
 #include "../Integration/MeterSource.h"
@@ -16,7 +16,7 @@
 #include <atomic>
 #include <algorithm>
 
-using jl::levelmeter::settings;
+using namespace jl::levelmeter;
 
 namespace {
     // Posted on the main thread when playback moves to a new track.
@@ -137,7 +137,7 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
     [self applySettings];
 
     __weak typeof(self) weakSelf = self;
-    _settingsToken = jl::levelmeter::settingsChanged().add([weakSelf](const jl::SettingsChange &) { [weakSelf applySettings]; });
+    _settingsToken = settingsChanged().add([weakSelf](const jl::SettingsChange &) { [weakSelf applySettings]; });
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     [nc addObserver:self selector:@selector(handleNewTrack:) name:kNewTrackNotification object:nil];
 
@@ -173,8 +173,8 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 #pragma mark - Settings
 
 - (void)applySettings {
-    _engine->configure(levelmeter_config::loadEngineSettings(settings()));
-    _restDb = levelmeter_config::loadDisplaySettings(settings(), true).restDb();
+    _engine->configure(loadEngineSettings(settings()));
+    _restDb = loadDisplaySettings(settings(), true).restDb();
     [self updateColorMode];
     [self.meterView reloadSettings];
     [self updateGlassBackground];
@@ -182,7 +182,6 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 }
 
 - (void)handleNewTrack:(NSNotification *)note {
-    using namespace levelmeter_config;
     if (getConfigBool(settings(), kKeyResetOnTrack, kDefaultResetOnTrack)) _engine->resetLoudness();
     // Maxima, hold markers and clip lights start fresh for the new track.
     if (getConfigBool(settings(), kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack)) _engine->resetPeaks();
@@ -192,7 +191,6 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 // Light or Dark pins the panel's appearance, so the glass and any system
 // colours match the colour set the meter draws; System leaves foobar2000's
 - (void)updateColorMode {
-    using namespace levelmeter_config;
     NSAppearanceName name = nil;
     switch (getColorMode(settings())) {
         case ColorModeLight: name = NSAppearanceNameAqua; break;
@@ -204,7 +202,6 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 }
 
 - (void)updateGlassBackground {
-    using namespace levelmeter_config;
     BOOL glass = getConfigBool(settings(), kKeyGlass, kDefaultGlass);
     if (glass == (_glassEffectView != nil)) return;
 
@@ -290,7 +287,6 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 }
 
 - (void)levelMeterViewRequestsContextMenu:(LevelMeterView *)view atPoint:(NSPoint)point {
-    using namespace levelmeter_config;
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Level Meter"];
 
     auto add = [&](NSString *title, SEL action, NSInteger tag, BOOL checked) {
@@ -322,15 +318,15 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 }
 
 - (void)menuSetStyle:(NSMenuItem *)sender {
-    levelmeter_config::setConfigInt(settings(), levelmeter_config::kKeyStyle, sender.tag);
-    jl::levelmeter::settingsChanged().notify({});
+    setConfigInt(settings(), kKeyStyle, sender.tag);
+    settingsChanged().notify({});
 }
 
 - (void)menuShowPreferences:(NSMenuItem *)sender {
     @try {
         auto uiControl = ui_control::get();
         if (uiControl.is_valid()) {
-            uiControl->show_preferences(jl::levelmeter::kPreferencesPageId);
+            uiControl->show_preferences(kPreferencesPageId);
         }
     } @catch (...) {
         console::error("[Level Meter] Failed to open preferences");

@@ -11,7 +11,7 @@
 
 #import "LevelMeterPreferences.h"
 #include "../fb2k_sdk.h"
-#include "../Core/LevelMeterConfig.h"
+#include "levelmeter/LevelMeterConfig.h"
 #include "levelmeter/fb2k/MeterHost.h"
 #include "levelmeter/fb2k/MeterIds.h"
 #import "../../../../shared/PreferencesCommon.h"
@@ -28,9 +28,7 @@
 - (BOOL)isFlipped { return YES; }
 @end
 
-using namespace levelmeter_config;
-using jl::levelmeter::settings;
-
+using namespace jl::levelmeter;
 namespace {
 
 // Same geometry as the Waveform Seekbar's page
