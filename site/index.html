@@ -7,12 +7,12 @@
   <title>JL Components — foobar2000 for Mac</title>
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
-  <script defer src="wave.js"></script>
-  <script defer src="visualizers.js"></script>
-  <script defer src="playback.js"></script>
   <script defer src="images.js"></script>
   <script defer src="catalog.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="wave.js"></script>
+  <script defer src="visualizers.js"></script>
+  <script defer src="playback.js"></script>
   <script defer src="layouts.js"></script>
 </head>
 <body>
@@ -64,6 +64,7 @@
           <div class="actions">
             <a class="button primary" href="#components">Browse components <svg><use href="#down"/></svg></a>
             <a class="button" href="#install"><svg><use href="#book"/></svg> Installation guide</a>
+            <a class="button" href="#about"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg> What &amp; why</a>
           </div>
         </div>
       </div>
@@ -123,6 +124,56 @@
         <li><h3>Install it in foobar2000</h3><p>Open <b>Preferences</b> (⌘ ,), select <b>Components</b>, click <b>+</b> and choose the file. Restart when prompted.</p></li>
         <li><h3>Add the panel to your layout</h3><p>Open <b>View › Layout › Edit Layout</b>. Enter the layout name from the component page, such as <code>spectrum</code>, then click <b>Apply</b>. For effects, use the DSP chain under Playback instead.</p></li>
       </ol>
+    </section>
+  </main>
+  <main class="wrap" id="about" tabindex="-1" hidden>
+    <a class="back" href="#"><svg aria-hidden="true"><use href="#arrow"/></svg> Back to home</a>
+    <div class="story">
+      <div>
+        <h1>Why <span>foobar2000</span> <br>on the Mac?</h1>
+        <p class="lead">JL Components started with the tools I missed from foobar2000 on Windows. I wanted my albums, a waveform and a pair of VU meters together in one window on the Mac.</p>
+        <p class="lead">Today it’s a collection of open-source extensions for macOS. You can install one panel or put together a complete player layout around your music.</p>
+      </div>
+      <a href="#layout">
+        <img alt="Listening room layout with playlists, a waveform and meters" hidden>
+        Explore the layouts <svg aria-hidden="true"><use href="#arrow"/></svg>
+      </a>
+    </div>
+    <section class="section">
+      <h2>The playback engine</h2>
+      <div>
+        <p>For the range of <a href="https://www.foobar2000.org/formats">formats it plays out of the box</a>, I’d put foobar2000 among the very best free players. FLAC, Apple Lossless, WavPack and Musepack are just the start.</p>
+        <p>Add the <a href="https://sourceforge.net/projects/sacddecoder/">Super Audio CD decoder</a> and <a href="https://www.foobar2000.org/components/view/foo_input_gme">Game Music Emu</a> on the Mac and you can put a DSD recording and a Game Boy soundtrack in the same playlist. With an NES <a href="https://www.nesdev.org/wiki/NSF">NSF file</a>, the player runs the game’s music code and emulates the console’s sound chip as you listen.</p>
+        <p>What earns my trust is the work behind that list. The <a href="https://www.foobar2000.org/changelog-mac">Mac change log</a> documents years of fixes for problems like gaps between certain HE-AAC tracks, inaccurate seeking in chained Ogg streams and crashes on damaged WavPack files.</p>
+        <p>Even with AI helping me write a new player, I’d still need real files that trigger those bugs and a way to test each fix after every change. Building on foobar2000 lets me put that time into the tools I missed.</p>
+      </div>
+    </section>
+    <section class="section">
+      <h2>What was missing?</h2>
+      <div>
+        <p>What I loved about foobar2000 on Windows was that I could decide where my metadata belonged. I could put the record label in the window title, the catalog number next to the album name and BPM in its own column. If I’d taken the trouble to tag it, I wanted to see it.</p>
+        <p>I wanted that same freedom on the Mac. Among the alternatives, <a href="https://www.strawberrymusicplayer.org/">Strawberry</a> reserves its official Mac builds for sponsors.</p>
+      </div>
+    </section>
+    <section class="section">
+      <h2>One playlist, three views</h2>
+      <div>
+        <p>With <a href="#simplaylist">SimPlaylist</a> we took that idea a step further. In List, I can use custom columns to compare different pressings. In the experimental Rows view, the album cover appears beside every track. In the Grid prototype, I can browse by cover and click an album to open its tracks right under the artwork.</p>
+        <p>We’re also working on a dedicated Browser view in SimPlaylist. The idea is to let you explore the library while the music you’ve lined up keeps playing in a separate Now Playing list.</p>
+      </div>
+    </section>
+    <section class="section">
+      <h2>Keeping playlists in sync</h2>
+      <div>
+        <p>The <a href="#tidal">TIDAL component</a> already syncs playlists with foobar2000 in both directions. My most ambitious project right now is bringing Traktor and TIDAL playlist sync together in <a href="#plorg">Playlist Organizer</a> (Plorg).</p>
+        <p>Say I reorder a set in Traktor and add a track on TIDAL. Can I tell at a glance which tracks will move and where the new one will land before I hit Sync? That’s the part I want to get right.</p>
+      </div>
+    </section>
+    <section class="section">
+      <h2>What’s open source?</h2>
+      <div>
+        <p>The <a href="https://github.com/JendaT/fb2k-components-mac-suite">JL components</a> are free and open source under the MIT license. You can read the code, change it and share your own versions. The foobar2000 player is free to use under <a href="https://www.foobar2000.org/license">its own license</a>.</p>
+      </div>
     </section>
   </main>
   <main class="wrap" id="detail" tabindex="-1" hidden></main>

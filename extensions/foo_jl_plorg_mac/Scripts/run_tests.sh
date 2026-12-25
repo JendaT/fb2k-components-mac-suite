@@ -48,6 +48,35 @@ clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
     -o "$TEST_BUILD_DIR/treeops_tests" &
 TREEOPS_PID=$!
 
+# shared/jl_link_paths_core.h: header-only, so the test file is the only source.
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/LinkPathsCoreTests.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/linkpaths_tests" &
+LINKPATHS_PID=$!
+
+# shared/jl_link_paths.h needs the SDK: compiled from a file that uses all of it, into an object never linked, so
+# the header is checked while plorg doesn't call it yet. Every jl_link_paths symbol emitted must be hidden (D218).
+SDK_DIR="$(ruby -r "$PROJECT_DIR/../../shared/sdk_config.rb" -e 'print File.expand_path(Fb2kSdk.path, ARGV[0])' "$PROJECT_DIR")"
+LINKPATHS_CHECK_O="$TEST_BUILD_DIR/linkpaths_header_check.o"
+(
+    clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O0 -Wall \
+        -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" -isystem "$SDK_DIR/pfc" \
+        -c "$PROJECT_DIR/Tests/LinkPathsHeaderCheck.mm" \
+        -o "$LINKPATHS_CHECK_O" || exit 1
+    SYMBOLS="$(nm -m "$LINKPATHS_CHECK_O" | grep jl_link_paths || true)"
+    if [ -z "$SYMBOLS" ]; then
+        echo "ERROR: jl_link_paths.h check emitted no jl_link_paths symbol to look at" >&2; exit 1
+    fi
+    # nm -m: "external" and "weak external" would be exported; "private external" and "non-external" are not.
+    if echo "$SYMBOLS" | grep -qE '\) (weak )?external '; then
+        echo "ERROR: jl_link_paths.h emits symbols that are not hidden:" >&2
+        echo "$SYMBOLS" | grep -E '\) (weak )?external ' >&2; exit 1
+    fi
+    echo "jl_link_paths.h check: compiled; $(echo "$SYMBOLS" | wc -l | tr -d ' ') jl_link_paths symbols, none exported"
+) &
+LINKPATHS_HEADER_PID=$!
+
 clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/VolumeSyncLogicTests.mm" \
     "$PROJECT_DIR/src/Core/PlorgVolumeSyncLogic.mm" \
@@ -60,6 +89,8 @@ wait "$PATHCODEC_PID"  || { echo "ERROR: PlorgPathCodec tests failed to compile"
 wait "$TREEYAML_PID"   || { echo "ERROR: PlorgTreeYamlCodec tests failed to compile" >&2;  COMPILE_FAILED=1; }
 wait "$TREENODE_PID"   || { echo "ERROR: TreeNode format tests failed to compile" >&2;     COMPILE_FAILED=1; }
 wait "$TREEOPS_PID"    || { echo "ERROR: PlorgTreeOps tests failed to compile" >&2;        COMPILE_FAILED=1; }
+wait "$LINKPATHS_PID"  || { echo "ERROR: link paths core tests failed to compile" >&2;     COMPILE_FAILED=1; }
+wait "$LINKPATHS_HEADER_PID" || { echo "ERROR: jl_link_paths.h check failed" >&2;        COMPILE_FAILED=1; }
 wait "$VOLUMESYNC_PID" || { echo "ERROR: PlorgVolumeSyncLogic tests failed to compile" >&2; COMPILE_FAILED=1; }
 
 if [ "$COMPILE_FAILED" -ne 0 ]; then
@@ -72,6 +103,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/treeyaml_tests"
 "$TEST_BUILD_DIR/treenode_tests"
 "$TEST_BUILD_DIR/treeops_tests"
+"$TEST_BUILD_DIR/linkpaths_tests"
 "$TEST_BUILD_DIR/volumesync_tests"
 
 # Offline profile tool (Python, stdlib only): runs against synthetic profiles.

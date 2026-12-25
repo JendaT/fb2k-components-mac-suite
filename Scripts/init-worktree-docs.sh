@@ -27,6 +27,7 @@ DISPLAY_NAMES=(
     [spectrogram]="Spectrogram"
     [levelmeter]="Level Meter"
     [shell]="JL Shell"
+    [bpm]="BPM Analyzer"
 )
 
 # Generate BACKLOG.md for a component

@@ -187,7 +187,7 @@
     const file = demo.scenes+'shell-'+name+'.webp';
     const fallback = demo.fallback;
     const hide = hidden ? ' hidden' : '';
-    if (images.has(file)) return `<img src="img/${file}" alt="${alt}"${hide}>`;
+    if (images.has(file)) return `<img src="img/${file}" alt="${alt}"${hidden ? ' loading="lazy"' : ''}${hide}>`;
     if (name==='playlist') return samplePlaylist();
     if (name==='inspector') return sampleHistory();
     return `<div class="shell-fallback"${hide}>${fallback[name] || fallback.biography}</div>`;
