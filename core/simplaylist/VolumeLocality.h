@@ -46,13 +46,15 @@ inline bool isUnderMount(std::string_view p, std::string_view mount, path::Style
 }
 
 // A . or .. can lead out of the mount the path's text says it's in. An empty component, as in a doubled
-// slash, the kernel reads as nothing, and then the text doesn't match the mount it's in. start is behind the root's separator.
+// slash, the kernel reads as nothing, and then the text doesn't match the mount it's in. Windows drops dots and spaces at the
+// end of a name, so nas. there is nas. start is behind the root's separator.
 inline bool hasOddComponent(std::string_view p, size_t start = 1, path::Style style = path::Style::Posix) {
     while (start <= p.size()) {
         size_t end = start;
         while (end < p.size() && !isSeparator(p[end], style)) end++;
         const std::string_view part = p.substr(start, end - start);
         if (part.empty() || part == "." || part == "..") return true;
+        if (style == path::Style::Windows && (part.back() == '.' || part.back() == ' ')) return true;
         if (end == p.size()) break;
         start = end + 1;
     }
@@ -87,7 +89,8 @@ inline const MountedVolume *deepestMount(std::string_view p, const std::vector<M
 // /.nofollow, /.resolve and /.vol. A name directly in /Volumes gets no such yes, by the last check here.
 //
 // On Windows only a path with a drive letter can be local: \\server\share is a share, and what \\?\ and \\.\ lead to the
-// text doesn't say.
+// text doesn't say. What's left there is a mount in a folder, reached by its short name, as NASMUS~1, or in a case beyond
+// ASCII.
 inline bool isOnLocalVolume(std::string_view p, const std::vector<MountedVolume> &volumes,
                             path::Style style = path::kNative) {
     if (style == path::Style::Windows) {
