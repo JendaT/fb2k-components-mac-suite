@@ -326,6 +326,59 @@ TEST(button_over_a_pill) {
         if (f.shape.kind == Shape::Kind::Rounded) CHECK_EQ(shownPaint(f.paint), widget::grey(0.5, 0.12));
 }
 
+// Something else to show starts at the top
+TEST(back_to_the_top) {
+    const auto toTheTop = [](WidgetMode mode, void (*change)(Bench&)) {
+        Bench bench;
+        bench.size = {200, 220};
+        bench.model.info.state = WidgetState::Ready;
+        bench.model.setMode(mode);
+        bench.setAlbums(20);
+        bench.setPlays(30, false);
+        const auto firstText = [&] {                                // the rank of the first tile, or the first row's name
+            for (const Plan::Text& t : all<Plan::Text>(bench.draw()))
+                if (t.font.size == (mode == WidgetMode::Charts ? 9 : 12)) return t.box.y;
+            return -1.0;
+        };
+        const double top = firstText();
+        CHECK(bench.model.wheel({100, 100}, {.dy = -10, .precise = true}) == WidgetViewModel::Wheel::Redraw);
+        CHECK_NEAR(firstText(), top - 10, 1e-9);
+        change(bench);
+        CHECK_NEAR(firstText(), top, 1e-9);
+    };
+    toTheTop(WidgetMode::Charts, [](Bench& b) { b.setAlbums(20); });
+    toTheTop(WidgetMode::Tracks, [](Bench& b) { b.setPlays(30, false); });
+    toTheTop(WidgetMode::Charts, [](Bench& b) { b.model.setPeriod(ChartPeriod::Monthly); });
+    toTheTop(WidgetMode::Charts, [](Bench& b) { b.model.setKind(ChartKind::Artists); });
+    toTheTop(WidgetMode::Tracks, [](Bench& b) { b.model.setMode(WidgetMode::Charts); b.model.setMode(WidgetMode::Tracks); });
+}
+
+TEST(rank_in_a_bubbles_tooltip) {
+    for (const std::int64_t rank : {0, 4}) {
+        Bench bench;
+        bench.size = {420, 360};
+        bench.model.info.state = WidgetState::Ready;
+        ChartItem item;
+        item.playcount = 12, item.rank = rank;
+        bench.model.setChart({item});
+        bench.model.setStyle(DisplayStyle::Bubbles, bench.size, false);
+        bench.model.hover(all<Plan::Line>(bench.draw()).back().shape.rect.centre());
+        CHECK_EQ(all<Plan::Text>(bench.draw()).back().text, std::string(rank ? "#4 - 12 plays" : "12 plays"));
+    }
+}
+
+TEST(empty_message) {
+    Bench bench;
+    bench.size = {420, 360};
+    bench.model.info.state = WidgetState::Ready;
+    const std::string status = all<Plan::Text>(bench.draw()).back().text;
+    CHECK(!status.empty());
+    bench.model.info.message = "";
+    CHECK_EQ(all<Plan::Text>(bench.draw()).back().text, status);     // in the footer it counts as none
+    bench.model.info.state = WidgetState::Error;
+    CHECK_EQ(all<Plan::Text>(bench.draw()).back().text, std::string());
+}
+
 TEST(picture_without_a_size) {
     Bench bench;
     bench.size = {420, 360};
