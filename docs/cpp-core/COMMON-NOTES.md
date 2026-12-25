@@ -2,6 +2,17 @@
 
 From the workers' and reviewers' reports of wave 0, steps 3 to 9 and 11 (24 December 2026). The headers in `core/common` are the reference; the copies in section 3 of PLAN.md are the first drafts.
 
+
+## Tests: at most ten at once on the whole machine
+
+The user asked for this on 25 December 2026 after the Mac ran out of memory. It comes before older instructions that name more.
+
+- ctest puts core's programs into the machine's 4 test slots by itself. Any other test, also a single one or a probe of your own, runs as `core/tools/test_slot.sh <program>`.
+- Component builds and run_tests.sh run as `core/tools/build_slot.sh ./Scripts/...`: 3 at once with 2 tests each. Never raise the numbers in the environment.
+- Changing code on purpose to see a test fail can make it loop or allocate without end: use a time limit of about 30 seconds (`perl -e 'alarm 30; exec @ARGV' <program>`), and change nothing that ends a loop without one. A watchdog ends test programs above 10 GB.
+- Tests make no sound: no key event may end unhandled in a real window.
+- A command may name a scratch folder that is gone since the restart of 25 December: create it again.
+
 ## Numbers, Codec
 
 ### Header changes since `da81c17a`

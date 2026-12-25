@@ -59,7 +59,7 @@ while [ "$slot" = 0 ]; do
             echo "build_slot: all $SLOTS slots are taken, waiting" >&2
             waiting=1
         fi
-        sleep 2
+        sleep "${JL_SLOT_POLL:-2}"
     fi
 done
 # The wait may have been long.

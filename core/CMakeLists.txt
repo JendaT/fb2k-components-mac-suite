@@ -204,6 +204,8 @@ function(jl_component name)
 endfunction()
 
 enable_testing()
+# Every program waits for one of the machine's test slots, so that several ctest don't start too many together.
+set(CMAKE_TEST_LAUNCHER "${JL_CORE_DIR}/tools/test_slot.sh")
 if(CMAKE_HOST_UNIX)
   add_test(NAME layers COMMAND "${JL_CORE_DIR}/check_layers.sh")
 endif()
