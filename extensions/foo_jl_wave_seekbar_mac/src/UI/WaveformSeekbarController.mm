@@ -190,7 +190,8 @@ public:
         }
     }
     _design = chosen && _failedDesign.empty() ? chosen : nullptr;
-    WaveformService::featuresWanted(_design != nullptr);
+    // For all seekbars: one that failed must not stop the others' analysis
+    WaveformService::featuresWanted(chosen && sharedDevice(nullptr));
 
     if (!_design) {
         [_gpuView shutdown];
@@ -234,6 +235,7 @@ public:
     if (active) {
         [self placeDesign];
         [self updateDesignGrid];
+        _gpuView.trackDuration = self.waveformView.trackDuration;
         [_gpuView setPosition:self.waveformView.playbackPosition * self.waveformView.trackDuration
                       playing:self.waveformView.playing];
     }
@@ -250,7 +252,10 @@ public:
 // Where the waveform is, so the design's cursor is where clicks and markers are
 - (void)placeDesign {
     if (!_gpuView) return;
-    const NSRect frame = [self.view convertRect:self.waveformView.designRect fromView:self.waveformView];
+    // On whole pixels: the ruler's height needn't be
+    const NSRect frame = [self.view backingAlignedRect:[self.view convertRect:self.waveformView.designRect
+                                                                     fromView:self.waveformView]
+                                               options:NSAlignAllEdgesNearest];
     if (!NSEqualRects(frame, _gpuView.frame)) _gpuView.frame = frame;
 }
 
@@ -564,10 +569,7 @@ public:
                 [self handlePlaybackTime:position];
 
                 // Check if paused
-                _isPaused = pc->is_paused();
-                if (!_isPaused) {
-                    [self startPositionTimer];
-                }
+                [self handlePlaybackPause:pc->is_paused()];
             }
         }
     } catch (...) {
@@ -630,9 +632,16 @@ public:
 - (void)handleSeekToTime:(double)time {
     // The seekbar's own seek: the cursor shows where it plays from, not an
     // earlier start (a pre-roll)
-    if ([self.waveformView ownSeekPendingFor:time]) return;
+    const double shown = self.waveformView.playbackPosition * self.waveformView.trackDuration;
+    if ([self.waveformView ownSeekPendingFor:time]) {
+        [_gpuView setPosition:shown playing:self.waveformView.playing];
+        return;
+    }
     if (self.waveformView.trackDuration > 0) {
-        [_gpuView seekFrom:self.waveformView.playbackPosition * self.waveformView.trackDuration to:time];
+        // The seekbar's own seek (a beat jump, a loop's wrap) shows already;
+        // a click has told the design itself
+        if (std::fabs(shown - time) < 0.1) [_gpuView jumpTo:time];
+        else [_gpuView seekFrom:shown to:time];
         self.waveformView.playbackPosition = time / self.waveformView.trackDuration;
         [self.waveformView refreshDisplay];
     }

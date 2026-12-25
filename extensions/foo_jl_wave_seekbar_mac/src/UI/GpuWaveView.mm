@@ -397,6 +397,7 @@ private:
     if (features == _features) return;
     _features = std::move(features);
     _sinceSeek = 1000;
+    if (!_features) _seekAt = -1000;   // another track: its positions are not from before a seek
     [self touch];
 }
 
@@ -555,7 +556,8 @@ private:
         input->position = _position;
         input->dt = _lastFrame > 0 ? std::clamp(now - _lastFrame, 0.0, kMaxStep) : 1.0 / 60.0;
         input->sinceSeek = _sinceSeek;
-        input->seekFrom = _seekFrom / _features->duration;
+        input->duration = _trackDuration;
+        input->seekFrom = _seekFrom / (_trackDuration > 0 ? _trackDuration : _features->duration);
         input->playing = _playing;
         input->scale = (float)_drawnScale;
         if (_mouseInside || _hover > 0) {           // stays where it left while the hover fades

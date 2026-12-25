@@ -596,7 +596,10 @@ bool Renderer::Impl::clear(id<MTLCommandBuffer> commands) {
 
 Uniforms Renderer::Impl::uniforms(const FrameInput& in) const {
     const TrackFeatures& f = *track->features;
-    const double t = std::clamp(finite(in.position, 0), 0.0, f.duration), pos = t / f.duration;
+    const double t = std::clamp(finite(in.position, 0), 0.0, f.duration);
+    // Where the owner's cursor is, also when the file's stated length is off
+    const double length = std::isfinite(in.duration) && in.duration > 0 ? in.duration : f.duration;
+    const double pos = std::clamp(finite(in.position, 0) / length, 0.0, 1.0);
     const bool ownGrid = in.bpm > 0 && std::isfinite(in.bpm) && std::isfinite(in.beatAnchor);
     double bpm = ownGrid ? in.bpm : f.bpm;
     const double anchor = ownGrid ? in.beatAnchor : finite(f.beatOffset, 0);

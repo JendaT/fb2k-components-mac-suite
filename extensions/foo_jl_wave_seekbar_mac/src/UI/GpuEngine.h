@@ -71,6 +71,7 @@ void compileProgramAsync(const std::string& slug, std::function<bool()> wanted,
 // What one frame shows. Colours are linear sRGB.
 struct FrameInput {
     double position = 0;                 // seconds
+    double duration = 0;                 // the length clicks and markers use; 0 takes the features' own
     double dt = 1.0 / 60.0;              // since the previous frame
     double sinceSeek = 1000.0;           // seconds
     double seekFrom = 0;                 // 0..1, where the last seek came from

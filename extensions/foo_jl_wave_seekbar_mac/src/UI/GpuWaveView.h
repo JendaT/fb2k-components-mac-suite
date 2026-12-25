@@ -45,6 +45,10 @@ typedef BOOL (^GpuLiveDataBlock)(float *bands, float *stereo);
 // The track's analysis. nullptr, or features that are not valid: background.
 - (void)setFeatures:(std::shared_ptr<const waveseek::gpu::TrackFeatures>)features;
 
+// The track's length as the owner's cursor and clicks use it; 0 takes the
+// features' own (a file's stated length can differ from its audio).
+@property (nonatomic) double trackDuration;
+
 // The playback position as read now, as often as the owner likes; the view
 // runs its own clock in between. A difference it cannot smooth out is taken
 // over at once, without the seek moment.

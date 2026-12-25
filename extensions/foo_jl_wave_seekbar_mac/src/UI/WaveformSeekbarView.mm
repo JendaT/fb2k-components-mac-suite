@@ -3605,7 +3605,9 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
 }
 
 - (void)mouseDragged:(NSEvent *)event {
-    _hoverX = [self convertPoint:event.locationInWindow fromView:nil].x;
+    const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    _hoverX = p.x;
+    [self tellMouseAt:p inside:NSPointInRect(p, self.bounds)];
     if (_loopDragging) {
         const long count = std::lround(waveseek::beatPosition([self beats], [self secondsAtX:_hoverX]) - _loopDragBeat);
         const waveseek::BeatLoop moved = waveseek::movedLoop([self beats], _loopDragOrigin, static_cast<int>(count),
