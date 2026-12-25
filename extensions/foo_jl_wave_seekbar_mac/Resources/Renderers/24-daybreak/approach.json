@@ -1,0 +1,41 @@
+{ "title": "Daybreak", "category": "Cosmos",
+  "tagline": "The track is a city that covers a planet, seen from low orbit, its skyline the loudness. The cursor is the sunrise: long shadows run through the streets behind it, and ahead the night is lit by windows in the colours of the spectrum.",
+  "params": [
+    {"name": "altitude", "label": "Orbit height", "min": 0.15, "max": 0.7, "default": 0.45},
+    {"name": "module", "label": "Fractal size", "min": 0.5, "max": 2, "default": 1},
+    {"name": "fold", "label": "Fractal fold", "min": 0, "max": 1, "default": 0.6},
+    {"name": "lights", "label": "City lights", "min": 0, "max": 2, "default": 1},
+    {"name": "shadows", "label": "Shadow length", "min": 0.3, "max": 2, "default": 1},
+    {"name": "haze", "label": "Haze", "min": 0, "max": 2, "default": 1},
+    {"name": "traffic", "label": "Traffic", "min": 0, "max": 2, "default": 1},
+    {"name": "sun", "label": "Sun", "min": 0.3, "max": 2, "default": 1}
+  ],
+  "textures": [
+    {"name": "gA", "scale": [1, 1], "format": "rgba16f"},
+    {"name": "gB", "scale": [1, 1], "format": "rgba16f"},
+    {"name": "gZ", "scale": [1, 1], "format": "r32f"},
+    {"name": "cA", "scale": [0.125, 0.125], "format": "rgba16f"},
+    {"name": "cB", "scale": [0.125, 0.125], "format": "rgba16f"},
+    {"name": "cZ", "scale": [0.125, 0.125], "format": "r32f"},
+    {"name": "air", "scale": [0.25, 0.25], "format": "rgba16f"}
+  ],
+  "buffers": [
+    {"name": "state", "count": 16, "stride": 4},
+    {"name": "raw", "count": 8192, "stride": 16},
+    {"name": "rows", "count": 24576, "stride": 16},
+    {"name": "pyr", "count": 270336, "stride": 4},
+    {"name": "cells", "count": 1024, "stride": 32},
+    {"name": "ease", "count": 64, "stride": 4}
+  ],
+  "passes": [
+    {"type": "compute", "fn": "ctl", "threads": [1, 1], "buf": ["state"]},
+    {"type": "compute", "fn": "easePass", "threads": [64, 1], "buf": ["ease"]},
+    {"type": "compute", "fn": "cellsPass", "threads": "buffer:cells", "buf": ["state", "cells"], "settles": 2},
+    {"type": "compute", "fn": "rawPass", "threads": "buffer:raw", "buf": ["state", "raw"], "settles": 2},
+    {"type": "compute", "fn": "rowsPass", "threads": [8192, 3], "buf": ["state", "raw", "rows"], "settles": 2},
+    {"type": "compute", "fn": "pyrPass", "threads": [8192, 3], "repeat": 11, "buf": ["state", "rows", "pyr"], "settles": 2},
+    {"type": "compute", "fn": "coarse", "threads": "tex:cA", "tex": ["cA", "cB", "cZ"], "buf": ["state", "rows", "pyr", "cells"], "settles": 300},
+    {"type": "compute", "fn": "bake", "threads": [512, 256], "tex": ["gA", "gB", "gZ"], "buf": ["state", "rows", "pyr", "cells"], "settles": 300},
+    {"type": "fragment", "fn": "airF", "target": "air", "buf": ["state", "raw"]},
+    {"type": "fragment", "fn": "image", "target": "screen", "tex": ["gA", "gB", "gZ", "cA", "cB", "cZ", "air"], "buf": ["state", "raw", "rows", "ease"]}
+  ] }
