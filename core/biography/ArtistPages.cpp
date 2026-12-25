@@ -457,6 +457,7 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         bool failed = e.finding == Finding::Failed;
         for (std::size_t p = 0; p < kParts; ++p)
             failed = failed || (e.answers[p].step == Step::Failed && !(byName == Names::LastResort && (p == AudioDbPart || p == DeezerPart)));
+        page.textFailed = lastFm.step == Step::Failed || wikipedia.step == Step::Failed || (e.finding == Finding::Failed && !e.who.mbid && rules.textFromWikipedia);
         if (failed) page.trouble = network->online() ? ArtistPage::Trouble::Busy : ArtistPage::Trouble::Offline;
         return page;
     }

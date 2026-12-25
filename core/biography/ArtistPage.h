@@ -28,6 +28,7 @@ struct ArtistPage {
     std::vector<ArtistLink> links = {};
     bool textPending = false, imagesPending = false;               // there may be more, or other ones
     enum class Trouble { None, Offline, Busy } trouble = Trouble::None;   // a source that could have had something failed
+    bool textFailed = false;                                       // a source of text is among them
     std::optional<WallTime> savedAt = {};                          // since when what is shown is kept, if it is old and couldn't be renewed
 
     bool hasContent() const { return !texts.empty() || !images.empty(); }

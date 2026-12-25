@@ -70,6 +70,14 @@ TEST(article) {
     page.textPending = false;
     CHECK_EQ(flat(page), "Ørjan\n\nNo biography available.");
     CHECK(articleText(page, Calendar()).back().colour == jl::Role::TertiaryText);
+    page.trouble = ArtistPage::Trouble::Busy;                      // only for pictures
+    CHECK_EQ(flat(page), "Ørjan\n\nNo biography available.");
+    page.textFailed = true;
+    CHECK_EQ(flat(page), "Ørjan\n\nThe services are busy. Trying again soon.");
+    page.trouble = ArtistPage::Trouble::Offline;
+    CHECK_EQ(flat(page), "Ørjan\n\nYou're offline. No biography is saved for Ørjan yet.");
+    page.trouble = ArtistPage::Trouble::None;
+    page.textFailed = false;
     page.who.name.clear();
     CHECK_EQ(flat(page), "No biography available.");
 }

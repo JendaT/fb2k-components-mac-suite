@@ -41,6 +41,12 @@ static std::string notes(const ArtistPage& page, const LocalCalendar& calendar) 
     return out;
 }
 
+static std::string noTextMessage(const ArtistPage& page) {
+    if (!page.textFailed) return "No biography available.";
+    if (page.trouble == ArtistPage::Trouble::Offline) return "You're offline. No biography is saved for " + page.who.name + " yet.";
+    return std::string(kBusyMessage);
+}
+
 std::vector<TextRun> articleText(const ArtistPage& page, const LocalCalendar& calendar) {
     const Font body{.size = 13};
     std::vector<TextRun> runs;
@@ -51,7 +57,7 @@ std::vector<TextRun> articleText(const ArtistPage& page, const LocalCalendar& ca
         runs.push_back({text, Font{.size = 11}, Role::TertiaryText});
     }
     if (!page.texts.empty()) { gap(); runs.push_back({page.texts.front().text, body, Role::SecondaryText}); }
-    else if (!page.textPending) { gap(); runs.push_back({"No biography available.", body, Role::TertiaryText}); }
+    else if (!page.textPending) { gap(); runs.push_back({noTextMessage(page), body, Role::TertiaryText}); }
     return runs;
 }
 JL_COMPONENT_END

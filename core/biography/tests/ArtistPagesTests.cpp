@@ -212,6 +212,25 @@ TEST(a_busy_service_is_asked_now_and_then) {
     CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
 }
 
+TEST(whether_a_text_failed) {
+    const auto failed = [](std::initializer_list<const char*> busy, const std::string& text = "") {
+        World w;
+        w.famous("Echo");
+        w.lastFm("Echo", text);
+        w.services.says("links", R"({"relations": []})");
+        for (const char* service : busy) w.services.says(service, "", 503);
+        const Panel p = w.show("Echo", 9000);
+        CHECK_EQ(p.page.trouble == ArtistPage::Trouble::Busy, busy.size() > 0);
+        CHECK(!p.page.images.empty() && !p.page.textPending);
+        return p.page.textFailed;
+    };
+    CHECK(!failed({}));
+    CHECK(!failed({"deezer"}));
+    CHECK(failed({"lastfm"}));
+    CHECK(failed({"links"}));
+    CHECK(failed({"id"}));                                         // Wikipedia couldn't be asked
+}
+
 // A failure isn't kept, but for ten minutes nobody is asked again at another visit.
 TEST(after_a_failure) {
     World w;
