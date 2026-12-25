@@ -7,6 +7,10 @@ namespace {
 SeekDisplay at(double position, double length = 200, unsigned track = 1) {
     return {.enabled = true, .position = position, .length = length, .track = track};
 }
+double released(SeekModel& m) {
+    const auto to = m.release();
+    return to ? to->second : -1;
+}
 }
 
 TEST(knobAndTimes) {
@@ -33,14 +37,14 @@ TEST(aDrag) {
     CHECK_EQ(m.knob(), 0.5);                                   // the player doesn't move it now
     CHECK_EQ(m.text(), "1:40 of 3:20");
     m.drag(0.75);
-    CHECK_EQ(m.release().value_or(-1), 150.0);
+    CHECK_EQ(released(m), 150.0);
     CHECK_EQ(m.knob(), 0.75);                                  // nor does it go back before the player reports
     CHECK(!m.release());
     m.show(at(151));
     CHECK_EQ(m.knob(), 151.0 / 200);
     m.begin();
     m.drag(7);
-    CHECK_EQ(m.release().value_or(-1), 200.0);
+    CHECK_EQ(released(m), 200.0);
 }
 
 TEST(aPressAlone) {
@@ -66,7 +70,8 @@ TEST(theTrackEndsDuringTheDrag) {
     CHECK(!m.release());
     m.begin();
     m.drag(0.5);
-    CHECK_EQ(m.release().value_or(-1), 100.0);
+    const auto to = m.release();
+    CHECK(to && to->second == 100 && to->track == 2);
 }
 
 TEST(noPlaceToGoTo) {

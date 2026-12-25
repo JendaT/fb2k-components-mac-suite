@@ -287,7 +287,7 @@ TEST(presses) {
     CHECK_EQ(s.take(), "show;show;");
     panel->press(Item(ItemType::StopAfterCurrent));
     CHECK_EQ(s.take(), "run Stop After Current;");
-    panel->seek(61.5);
+    panel->seek({61.5, panel->position().track});
     CHECK_EQ(s.take(), "seek 61;");
 }
 
@@ -324,6 +324,35 @@ TEST(position) {
     s.updates.starting();
     s.executor->advance(PlayerUpdates::kOpeningShows);
     CHECK(!panel->position().enabled && panel->position().length == 0);   // the player still has the numbers of before
+}
+
+TEST(theTrackChangesDuringADrag) {
+    ModelSetup s;
+    const auto panel = s.panel(kBar);
+    s.player->stateNow = Player::State{.playing = true, .canSeek = true, .position = 30, .length = 120};
+    panel->shown();
+    SeekModel slider;
+    const auto drag = [&] { slider.show(panel->position()); slider.begin(); slider.drag(0.5); };
+    const auto release = [&] {
+        s.take();
+        if (const auto to = slider.release()) panel->seek(*to);
+        return s.take();
+    };
+    drag();
+    CHECK_EQ(release(), "seek 60;");
+    drag();
+    s.updates.stopped(true);                                   // the panel isn't told, so the slider doesn't know
+    s.executor->runMain();
+    CHECK_EQ(release(), "");
+    s.updates.starting();
+    s.updates.moved();                                         // now it has the new number, but nothing of the new track
+    s.executor->runMain();
+    drag();
+    CHECK_EQ(release(), "");
+    s.updates.trackStarted();
+    s.executor->runMain();
+    drag();
+    CHECK_EQ(release(), "seek 60;");
 }
 
 TEST(theCover) {

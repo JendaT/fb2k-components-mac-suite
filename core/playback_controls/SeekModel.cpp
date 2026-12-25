@@ -8,13 +8,13 @@ void SeekModel::drag(double knob) {
     if (drag_ && drag_->track == now_.track) drag_->knob = std::clamp(knob, 0.0, 1.0);
 }
 
-std::optional<double> SeekModel::release() {
+std::optional<SeekTo> SeekModel::release() {
     const bool counts = dragged() && now_.enabled && now_.length > 0;
     const double to = knob() * now_.length;
     drag_.reset();
     if (!counts) return std::nullopt;
     now_.position = to;                                        // the knob stays there until the player reports it
-    return to;
+    return SeekTo{to, now_.track};
 }
 
 double SeekModel::knob() const {

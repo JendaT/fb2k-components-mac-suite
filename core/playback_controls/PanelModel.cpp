@@ -323,6 +323,11 @@ void PanelModel::toggleMute() {
     setVolume(VolumeModel(state_.volumeShown).toggleMute(memory_));
 }
 
+// The slider may not know yet: while the next track opens, the panels go on showing the one before.
+void PanelModel::seek(const SeekTo& to) {
+    if (to.track == updates_.track() && !updates_.waiting()) player_->seek(to.second);
+}
+
 void PanelModel::setVolume(float db) {
     // A slider left over from before the output changed: never jump the device's volume, show its steps instead.
     if (!player_->setVolume(db)) volumeChanged();

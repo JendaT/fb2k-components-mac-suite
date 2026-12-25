@@ -39,7 +39,7 @@ NS_ASSUME_NONNULL_BEGIN
 // The place in the track. It tells where to go when the mouse lets go of the knob, and the tooltip has the time under the
 // pointer.
 @interface PlaybackControlsSeekItem : PlaybackControlsSlider <PlaybackControlsItemView>
-- (instancetype)initWithOnSeek:(void (^)(double seconds))onSeek NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithOnSeek:(void (^)(const jl::playback_controls::SeekTo &to))onSeek NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithFrame:(NSRect)frame NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 - (void)showPosition:(const jl::playback_controls::SeekDisplay &)position;
@@ -73,7 +73,7 @@ NS_ASSUME_NONNULL_BEGIN
 NSView *_Nullable PlaybackControlsMakeItemView(const jl::playback_controls::Item &item,
                                                jl::playback_controls::VolumeMemory &memory,
                                                id<VolumeSliderViewDelegate> volumeDelegate,
-                                               void (^onSeek)(double seconds),
+                                               void (^onSeek)(const jl::playback_controls::SeekTo &to),
                                                void (^onClick)(NSView *view));
 
 NS_ASSUME_NONNULL_END

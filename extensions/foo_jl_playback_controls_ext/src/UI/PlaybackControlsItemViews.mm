@@ -209,11 +209,11 @@ using namespace jl::playback_controls;
 
 @implementation PlaybackControlsSeekItem {
     SeekModel _model;
-    void (^_onSeek)(double);
+    void (^_onSeek)(const SeekTo &);
     BOOL _dragging;
 }
 
-- (instancetype)initWithOnSeek:(void (^)(double))onSeek {
+- (instancetype)initWithOnSeek:(void (^)(const SeekTo &))onSeek {
     self = [super initWithFrame:NSZeroRect];
     if (self) {
         _onSeek = [onSeek copy];
@@ -413,7 +413,7 @@ static const CGFloat kPopoverMargin = 12;
 #pragma mark -
 
 NSView *PlaybackControlsMakeItemView(const Item &item, VolumeMemory &memory, id<VolumeSliderViewDelegate> volumeDelegate,
-                                     void (^onSeek)(double), void (^onClick)(NSView *)) {
+                                     void (^onSeek)(const SeekTo &), void (^onClick)(NSView *)) {
     switch (item.type) {
         case ItemType::Space:
         case ItemType::Unknown: return nil;

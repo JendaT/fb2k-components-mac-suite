@@ -64,7 +64,7 @@ struct Shown {
 - (NSView *)viewFor:(const Item &)item {
     __weak PlaybackControlsPanelView *weakSelf = self;
     const Item copy = item;
-    NSView *view = PlaybackControlsMakeItemView(item, *_memory, self, ^(double seconds) { [weakSelf seek:seconds]; },
+    NSView *view = PlaybackControlsMakeItemView(item, *_memory, self, ^(const SeekTo &to) { [weakSelf seek:to]; },
                                                 ^(NSView *clicked) { [weakSelf click:copy from:clicked]; });
     view.translatesAutoresizingMaskIntoConstraints = YES;  // -layout sets the frames
     view.hidden = YES;
@@ -199,8 +199,8 @@ struct Shown {
     }
 }
 
-- (void)seek:(double)seconds {
-    if (_model) _model->seek(seconds);
+- (void)seek:(const SeekTo &)to {
+    if (_model) _model->seek(to);
 }
 
 - (NSMenu *)menuFrom:(const ItemsMenu &)menu {

@@ -81,7 +81,7 @@ public:
     std::string nameForNew() const;                            // to suggest for saveAsNew
     Status saveAsNew(const std::string& name);                 // a copy of what it shows, which the panel uses from then on
     std::string separateLine() const;                          // see ArrangementMenu.h
-    void seek(double seconds) { player_->seek(seconds); }
+    void seek(const SeekTo& to);                               // not if another track is on its way or plays by now
     void setVolume(float db);
     void stepVolume(int direction);
     void turnVolume(int direction);                            // a step of the wheel
