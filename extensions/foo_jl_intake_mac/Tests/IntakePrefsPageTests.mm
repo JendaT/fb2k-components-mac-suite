@@ -58,7 +58,6 @@
 //
 // TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/UI/IntakePrefsSetup.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>

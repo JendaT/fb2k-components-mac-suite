@@ -2,24 +2,26 @@
 //  IntakeReplyFixtureTests.mm
 //  foo_jl_intake_mac
 //
-//  The parsers of the CLI's replies and of the component's own JSON files
-//  against results recorded from them (core/intake/tests/fixtures/replies),
-//  for those of the Mac component; IntakeReplyTests has the others. Then the
-//  output of a detached run, and the run files the component writes.
+//  The output of a detached run, against results recorded from its parser
+//  (core/intake/tests/fixtures/replies); IntakeReplyTests has the other
+//  parsers.
 //
 // TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
+// TEST_DEPS: ../../shared/mac/MacCalendar.mm ../../shared/mac/MacBridge.mm
+// TEST_FRAMEWORKS: Cocoa
 //
 
 #import <Foundation/Foundation.h>
 
-#include "IntakeReplyDumps.h"
+#include "../src/Core/IntakeExecuteTracker.h"
 #include "TestHarness.h"
 #include "intake/tests/RecordedCases.h"
+#include "intake/tests/ReplyDumps.h"
 
+using namespace intake;
 using namespace reply_dumps;
 
 static std::string folder() {
@@ -32,8 +34,6 @@ static void same(const std::string &what, bool ok) {
 }
 
 static const std::vector<Reply> kReplies = {
-    {"run-execute", runFile},
-    {"run-tag-write", runFile},
     {"detached", [](std::string_view text) { return envelope(parseDetachedOutput(text)); }},
 };
 
@@ -69,106 +69,10 @@ static void testDetached() {
     recorded::compare(folder() + "exit-codes.txt", out, same, "# detached ");
 }
 
-static std::string written(const std::string &title, const std::string &text) {
-    return "# " + title + "\n" + escaped(text) + "\n";
-}
-
-static std::string runFiles() {
-    RunFile f;
-    std::string out = written("run file: empty", formatRunFile(f));
-    f.pid = 4321;
-    f.start = {1700000000, 5};
-    f.ids = {"itk_00000001", "itk_00000002"};
-    f.rootPaths = {"/income/\"One\"\\ \x01\x7F\t\n/", "/income/Caf\xC3\xA9 \xF0\x9F\x98\x80 \xE2\x80\xA8"};
-    f.output = "execute-1.json";
-    out += written("run file: execute", formatRunFile(f));
-    f.command = CliCommand::Resume;
-    f.provisional = true;
-    f.rootPaths.pop_back();
-    f.followUps = {true, false, true};
-    out += written("run file: resume, provisional, paths that don't match the ids", formatRunFile(f));
-    f.followUps = {true, true, true};
-    out += written("run file: with follow-ups", formatRunFile(f));
-    f.ids = {"bad \xFF byte"};
-    out += written("run file: an id that isn't UTF-8", formatRunFile(f));
-    f = RunFile();
-    f.command = CliCommand::TagApply;
-    f.ids = {"itk_00000001"};
-    f.undoId = "u_000000000001";
-    f.label = "A / B";
-    f.releaseDir = "/library/One";
-    for (const TagWriteForm form : {TagWriteForm::Store, TagWriteForm::Write, TagWriteForm::Undo, TagWriteForm::Clear,
-                                    TagWriteForm::Recover}) {
-        f.tagForm = form;
-        out += written(std::string("run file: tag write, ") + tagWriteFormWord(form), formatRunFile(f));
-    }
-    return out;
-}
-
-static void testWritten() {
-    g_context = "written";
-    recorded::compare(folder() + "written.txt", runFiles(), same, "# run file: ");
-}
-
-// Every text of a run file, written and read back.
-static void testOdd() {
-    g_context = "odd";
-    std::string out;
-    const auto add = [&](const std::string &title, const std::string &text) {
-        out += "# " + title + "\n" + escaped(text) + "\n";
-        for (const std::string &line : runFile(text)) {
-            if (line.starts_with("error=") || line.starts_with("written=")) out += line + "\n";
-        }
-    };
-    for (const std::string &text : oddTexts()) {
-        const std::string name = "<" + escaped(text) + ">";
-        RunFile f;
-        f.pid = 4321;
-        f.start = {1700000000, 5};
-        f.ids = {"itk_00000001"};
-        f.rootPaths = {text};
-        f.output = "execute-1.json";
-        add("root path " + name, formatRunFile(f));
-        f.rootPaths.clear();
-        f.ids = {text};
-        add("id " + name, formatRunFile(f));
-        f = RunFile();
-        f.command = CliCommand::TagApply;
-        f.provisional = true;
-        f.output = "tagwrite-1.json";
-        f.tagForm = TagWriteForm::Undo;
-        f.releaseDir = "/library/" + text;
-        f.undoId = text;
-        f.label = text;
-        add("tag write " + name, formatRunFile(f));
-        f.releaseDir = text;
-        add("folder " + name, formatRunFile(f));
-    }
-    // Escaped in the file: the texts that no writer of ours leaves there.
-    for (const char *s : {"\\u0000", "a\\u0000b", "\\ufeff", "\\ufeffx", "\\ud83d", "e\\u0301"}) {
-        const std::string text = s;
-        const std::string pid = R"("pid":4321,"start_sec":1700000000,"start_usec":5,)";
-        add("read <" + text + ">",
-            R"({"format":1,"command":"execute",)" + pid + R"("ids":["itk_00000001)" + text + R"("],"root_paths":["/a)" + text +
-                R"("],"output":"execute-1.json)" + text + "\"}");
-        add("read, tag write <" + text + ">",
-            R"({"format":1,"command":"tag-apply",)" + pid + R"("form":"undo)" + text + R"(","ids":[],"release_dir":"/a)" + text +
-                R"(","undo_id":"u)" + text + R"(","label":")" + text + R"(","output":"tagwrite-1.json"})");
-        add("read, command <" + text + ">",
-            R"({"format":1,"command":"execute)" + text + R"(",)" + pid + R"("ids":["itk_00000001"],"output":"execute-1.json"})");
-        add("read, folder <" + text + ">",
-            R"({"format":1,"command":"tag-apply",)" + pid + R"("form":"undo","ids":[],"release_dir":")" + text +
-                R"(/a","output":"tagwrite-1.json"})");
-    }
-    recorded::compare(folder() + "run-odd.txt", out, same);
-}
-
 int main() {
     @autoreleasepool {
         testReplies();
         testDetached();
-        testWritten();
-        testOdd();
     }
     CHECK(!recorded::recording(), "a run that records checks nothing");
     TEST_MAIN_END();

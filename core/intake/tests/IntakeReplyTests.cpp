@@ -36,6 +36,8 @@ static const std::vector<Reply> kReplies = {
     {"bootstrap", bootstrap},
     {"tags", tags},
     {"tag-apply", tagApply},
+    {"run-execute", runFile},
+    {"run-tag-write", runFile},
     {"envelope-0", [](std::string_view text) { return envelope(parseEnvelope(text, 0)); }},
     {"envelope-1", [](std::string_view text) { return envelope(parseEnvelope(text, 1)); }},
     {"envelope-2", [](std::string_view text) { return envelope(parseEnvelope(text, 2)); }},

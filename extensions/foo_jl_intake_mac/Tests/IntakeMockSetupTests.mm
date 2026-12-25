@@ -21,7 +21,6 @@
 // TEST_DEPS: src/Core/IntakeSetupFiles.mm src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>

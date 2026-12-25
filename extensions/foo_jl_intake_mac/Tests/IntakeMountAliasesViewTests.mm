@@ -8,7 +8,6 @@
 //  reads only. The table by itself is in the IntakeMountAliases tests of core.
 //
 // TEST_DEPS: src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>

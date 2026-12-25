@@ -2,16 +2,14 @@
 //  IntakeRunFilesTests.mm
 //  foo_jl_intake_mac
 //
-//  The run tracker (IntakeExecuteTracker, PLAN.md B8): run file names, the
-//  run file format and its atomic write, liveness by pid and start time, the
-//  leftover scan (adopt, finish, sweep, foreign files untouched), detached
+//  The run tracker (IntakeExecuteTracker, PLAN.md B8): a new run's stem, the
+//  run file's atomic write, liveness by pid and start time, the leftover scan (adopt, finish, sweep, foreign files untouched), detached
 //  output parsing without an exit code, the resume "reverted_to_approved"
 //  rule, the tracker states, ProcessExitWatch, and an adopted run of the mock
 //  end to end (a real orphan process, so waitpid gets ECHILD as in
-//  production). Tag writes (tag plan "CLI calls"): the tagwrite- stem, its
-//  run file (form, one id or the release dir, the undo id, the label), the
-//  prefix and the command going together, and the leftover scan of both
-//  stems. IntakeExecuteTrackerTests has the search for a run's writer.
+//  production). Tag writes (tag plan "CLI calls"): the tagwrite- stem and
+//  the leftover scan of both stems. IntakeExecuteTrackerTests has the search
+//  for a run's writer.
 //
 //  Hermetic: temp directories only (MockCliSupport.h), the mock with a
 //  fresh state directory, every wait bounded, leftovers swept.
@@ -19,7 +17,8 @@
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
+// TEST_DEPS: ../../shared/mac/MacCalendar.mm ../../shared/mac/MacBridge.mm
+// TEST_FRAMEWORKS: Cocoa
 //
 
 #import <Foundation/Foundation.h>
@@ -78,53 +77,6 @@ RunFile sampleRun(pid_t pid, ProcessStartTime start, const std::string &stem) {
     return f;
 }
 
-bool parseFails(const std::string &text, const std::string &errorPart) {
-    RunFile f;
-    std::string error;
-    const bool ok = parseRunFile(text, f, error);
-    if (ok || error.find(errorPart) == std::string::npos) {
-        printf("  parse of %s: ok=%d error=%s\n", text.c_str(), ok, error.c_str());
-        return false;
-    }
-    return true;
-}
-
-const char *kGoodRun =
-    R"({"format":1,"command":"execute","pid":4242,"start_sec":1794791491,"start_usec":628172,)"
-    R"("ids":["itk_00000010"],"output":"execute-x.json"})";
-
-std::string withField(const std::string &json, const std::string &key, const std::string &value) {
-    // Replaces "key":<old> in kGoodRun-shaped JSON (no nesting in the value).
-    const std::string needle = "\"" + key + "\":";
-    size_t at = json.find(needle);
-    if (at == std::string::npos) return json;
-    size_t start = at + needle.size();
-    size_t end = start;
-    int depth = 0;
-    bool inString = false;
-    for (; end < json.size(); end++) {
-        char c = json[end];
-        if (inString) {
-            if (c == '"') inString = false;
-            continue;
-        }
-        if (c == '"') inString = true;
-        else if (c == '[' || c == '{') depth++;
-        else if (c == ']' || c == '}') {
-            if (depth == 0) break;
-            depth--;
-        } else if (c == ',' && depth == 0) break;
-    }
-    return json.substr(0, start) + value + json.substr(end);
-}
-
-const char *kNoFormat =
-    R"({"command":"execute","pid":4242,"start_sec":1794791491,"start_usec":628172,"ids":["itk_00000010"],"output":"execute-x.json"})";
-const char *kNoStartSec =
-    R"({"format":1,"command":"execute","pid":4242,"start_usec":628172,"ids":["itk_00000010"],"output":"execute-x.json"})";
-const char *kNoOutput =
-    R"({"format":1,"command":"execute","pid":4242,"start_sec":1794791491,"start_usec":628172,"ids":["itk_00000010"]})";
-
 bool contains(const std::vector<std::string> &list, const std::string &item) {
     return std::find(list.begin(), list.end(), item) != list.end();
 }
@@ -135,25 +87,6 @@ bool contains(const std::vector<std::string> &list, const std::string &item) {
 
 static void testNames() {
     g_context = "names";
-    std::string stem;
-    RunFileKind kind;
-    CHECK(parseRunFileName("execute-20261116-101500-123.run", stem, kind) && kind == RunFileKind::Run &&
-              stem == "execute-20261116-101500-123",
-          "a run file");
-    CHECK(parseRunFileName("execute-20261116-101500-123.json", stem, kind) && kind == RunFileKind::Output,
-          "an output file");
-    CHECK(parseRunFileName("execute-a-2.tmp", stem, kind) && kind == RunFileKind::Temp && stem == "execute-a-2",
-          "a temp file");
-    CHECK(!parseRunFileName("execute-.run", stem, kind), "an empty token is not ours");
-    CHECK(!parseRunFileName("execute-a_b.run", stem, kind), "only [A-Za-z0-9-] in the token");
-    CHECK(!parseRunFileName("execute-x.run.bak", stem, kind), "another extension is not ours");
-    CHECK(!parseRunFileName("intake-123-1-1.out", stem, kind), "the runner's files are not ours");
-    CHECK(!parseRunFileName("execute-" + std::string(65, 'a') + ".run", stem, kind), "a token over 64 is not ours");
-    CHECK(parseRunFileName("execute-" + std::string(64, 'a') + ".run", stem, kind), "64 is the limit");
-    CHECK(runFileName("execute-x") == "execute-x.run" && runOutputName("execute-x") == "execute-x.json" &&
-              runTempName("execute-x") == "execute-x.tmp",
-          "the three names of a stem");
-
     const std::string fresh = newRunStem(std::chrono::system_clock::now());
     CHECK(isRunStem(fresh) && fresh.size() == std::string("execute-YYYYMMDD-HHMMSS-mmm").size(),
           "newRunStem: execute-YYYYMMDD-HHMMSS-mmm");
@@ -171,144 +104,11 @@ static void testNames() {
 
 // --- the run file ---
 
-static void testRunFileRoundTrip() {
-    g_context = "run-file";
-    ProcessStartTime start{1794791491, 628172};
-    RunFile f = sampleRun(4242, start, "execute-20261116-101500-123");
-    const std::string text = formatRunFile(f);
-    CHECK(!text.empty() && text.back() == '\n', "one JSON object and a newline");
-    RunFile back;
-    std::string error;
-    CHECK(parseRunFile(text, back, error), "it parses back");
-    CHECK(back.command == CliCommand::Execute && back.pid == 4242 && back.start == start, "command, pid, start");
-    CHECK(back.ids == f.ids && back.rootPaths == f.rootPaths, "ids and root paths, aligned");
-    CHECK(back.output == "execute-20261116-101500-123.json", "the output name");
-
-    f.command = CliCommand::Resume;
-    f.rootPaths.clear();
-    CHECK(parseRunFile(formatRunFile(f), back, error) && back.command == CliCommand::Resume && back.rootPaths.empty(),
-          "resume, without root paths");
-    f.rootPaths = {"/odd \"quoted\" path/\\ and \xC3\xA9"};
-    f.ids = {"itk_00000011"};
-    CHECK(parseRunFile(formatRunFile(f), back, error) && back.rootPaths == f.rootPaths,
-          "a root path with quotes, a backslash and UTF-8 survives");
-}
-
-static void testRunFileMalformed() {
-    g_context = "run-file-malformed";
-    RunFile f;
-    std::string error;
-    CHECK(parseRunFile(kGoodRun, f, error) && f.pid == 4242 && f.ids == v({"itk_00000010"}), "the base case parses");
-    CHECK(parseFails("", "not a JSON object"), "empty");
-    CHECK(parseFails("{\"format\":1", "not a JSON object"), "truncated");
-    CHECK(parseFails("[1,2]", "not a JSON object"), "an array");
-    CHECK(parseFails(withField(kGoodRun, "format", "2"), "format"), "format 2");
-    CHECK(parseFails(kNoFormat, "format"), "no format");
-    CHECK(parseFails(withField(kGoodRun, "command", "\"gc\""), "command"), "another command");
-    CHECK(parseFails(withField(kGoodRun, "pid", "1"), "pid"), "pid 1 (launchd)");
-    CHECK(parseFails(withField(kGoodRun, "pid", "0"), "pid"), "pid 0");
-    CHECK(parseFails(withField(kGoodRun, "pid", "-5"), "pid"), "a negative pid");
-    CHECK(parseFails(withField(kGoodRun, "pid", "\"4242\""), "pid"), "a pid as a string");
-    CHECK(parseFails(withField(kGoodRun, "pid", "4242.5"), "pid"), "a fractional pid");
-    CHECK(parseFails(withField(kGoodRun, "pid", "true"), "pid"), "a boolean pid");
-    CHECK(parseFails(withField(kGoodRun, "pid", "99999999999"), "pid"), "a pid past int32");
-    CHECK(parseFails(withField(kGoodRun, "start_sec", "0"), "start_sec"), "start_sec 0 (unknown)");
-    CHECK(parseFails(kNoStartSec, "start_sec"), "no start_sec");
-    CHECK(parseFails(withField(kGoodRun, "start_usec", "1000000"), "start_usec"), "start_usec past a second");
-    CHECK(parseFails(withField(kGoodRun, "ids", "[]"), "ids"), "no ids");
-    CHECK(parseFails(withField(kGoodRun, "ids", "\"itk_00000010\""), "ids"), "ids not an array");
-    CHECK(parseFails(withField(kGoodRun, "ids", "[\"itk_00000010\",\"/income/dump\"]"), "sidecar id"),
-          "a path among the ids");
-    CHECK(parseFails(withField(kGoodRun, "output", "\"../x.json\""), "output"), "an output outside the folder");
-    CHECK(parseFails(withField(kGoodRun, "output", "\"execute-x.run\""), "output"), "an output that is a run file");
-    CHECK(parseFails(withField(kGoodRun, "output", "\"notes.json\""), "output"), "an output not of our form");
-    CHECK(parseFails(kNoOutput, "output"), "no output");
-
-    CHECK(parseRunFile(withField(kGoodRun, "ids", "[\"itk_00000010\",\"itk_00000010\",\"itk_0000000b\"]"), f, error) &&
-              f.ids == v({"itk_00000010", "itk_0000000b"}),
-          "repeated ids are kept once");
-    std::string mismatched = std::string(kGoodRun);
-    mismatched.insert(mismatched.size() - 1, R"(,"root_paths":["/a","/b"])");
-    CHECK(parseRunFile(mismatched, f, error) && f.rootPaths.empty(),
-          "root_paths of another length are ignored (optional)");
-    std::string extra = std::string(kGoodRun);
-    extra.insert(extra.size() - 1, R"(,"future":{"x":1})");
-    CHECK(parseRunFile(extra, f, error), "unknown keys are ignored");
-}
-
-// The Execute sheet's follow-ups (swap_after, delete_after): written
-// together when recorded, read back; an older build's file (neither key),
-// one key alone or a key of another type gives no follow-ups and still
-// parses; delete counts only with swap.
+// A leftover run, live or dead, comes back with the Execute sheet's
+// follow-ups.
 static void testRunFileFollowUps() {
     g_context = "run-file-follow-ups";
     ProcessStartTime start{1794791491, 628172};
-    RunFile f = sampleRun(4242, start, "execute-f");
-    std::string text = formatRunFile(f);
-    CHECK(text.find("swap_after") == std::string::npos && text.find("delete_after") == std::string::npos,
-          "not recorded (resume, tests): no keys written");
-    RunFile back;
-    std::string error;
-    CHECK(parseRunFile(text, back, error) && !back.followUps.recorded, "and none read back");
-
-    f.followUps = RunFollowUps{true, true, false};
-    text = formatRunFile(f);
-    CHECK(text.find("\"swap_after\":true") != std::string::npos &&
-              text.find("\"delete_after\":false") != std::string::npos,
-          "swap only: both keys, JSON booleans");
-    CHECK(parseRunFile(text, back, error) && back.followUps.recorded && back.followUps.swap &&
-              !back.followUps.deleteLocal,
-          "swap only reads back");
-    f.followUps = RunFollowUps{true, true, true};
-    CHECK(parseRunFile(formatRunFile(f), back, error) && back.followUps.recorded && back.followUps.swap &&
-              back.followUps.deleteLocal,
-          "swap, then delete reads back");
-    f.followUps = RunFollowUps{true, false, true};
-    text = formatRunFile(f);
-    CHECK(text.find("\"delete_after\":false") != std::string::npos, "delete without swap is written as off");
-    CHECK(parseRunFile(text, back, error) && back.followUps.recorded && !back.followUps.swap &&
-              !back.followUps.deleteLocal,
-          "recorded, nothing to do");
-
-    CHECK(parseRunFile(kGoodRun, back, error) && !back.followUps.recorded, "an older build's file: no follow-ups");
-    auto with = [](const std::string &extra) {
-        std::string json = kGoodRun;
-        json.insert(json.size() - 1, extra);
-        return json;
-    };
-    CHECK(parseRunFile(with(R"(,"swap_after":true)"), back, error) && !back.followUps.recorded,
-          "swap_after alone: no follow-ups, still parses");
-    CHECK(parseRunFile(with(R"(,"delete_after":true)"), back, error) && !back.followUps.recorded,
-          "delete_after alone: no follow-ups");
-    CHECK(parseRunFile(with(R"(,"swap_after":1,"delete_after":0)"), back, error) && !back.followUps.recorded,
-          "numbers are not booleans: no follow-ups, still parses");
-    CHECK(parseRunFile(with(R"(,"swap_after":"true","delete_after":"false")"), back, error) &&
-              !back.followUps.recorded,
-          "strings are not booleans");
-    CHECK(parseRunFile(with(R"(,"swap_after":null,"delete_after":null)"), back, error) && !back.followUps.recorded,
-          "null is not a choice");
-    CHECK(parseRunFile(with(R"(,"swap_after":false,"delete_after":true)"), back, error) && back.followUps.recorded &&
-              !back.followUps.swap && !back.followUps.deleteLocal,
-          "a hand-written delete without swap reads as off");
-
-    // The provisional file carries them, and so does its rewrite with the
-    // pid (startRunOnQueue copies the provisional one).
-    RunFile p;
-    p.provisional = true;
-    p.ids = {"itk_00000010"};
-    p.output = runOutputName("execute-pf");
-    p.followUps = RunFollowUps{true, true, true};
-    CHECK(parseRunFile(formatRunFile(p), back, error) && back.provisional && back.followUps.deleteLocal,
-          "a provisional run file keeps them");
-    RunFile full = p;
-    full.provisional = false;
-    full.pid = 4242;
-    full.start = start;
-    CHECK(parseRunFile(formatRunFile(full), back, error) && !back.provisional && back.followUps.recorded &&
-              back.followUps.swap && back.followUps.deleteLocal,
-          "the full rewrite keeps them");
-
-    // A leftover run, live or dead, comes back with them.
     std::string dir = mock::newDir("follow-ups");
     RunFile live = sampleRun(4242, start, "execute-fl");
     live.followUps = RunFollowUps{true, true, false};
@@ -368,25 +168,6 @@ static void testProvisional() {
     p.ids = {"itk_00000010"};
     p.rootPaths = {"/income/dump/Fixture Artist - Approved Album"};
     p.output = runOutputName("execute-p");
-    const std::string text = formatRunFile(p);
-    CHECK(text.find("\"pid\"") == std::string::npos && text.find("start_sec") == std::string::npos &&
-              text.find("start_usec") == std::string::npos,
-          "no pid and no start time on disk");
-    RunFile back;
-    std::string error;
-    CHECK(parseRunFile(text, back, error) && back.provisional && back.pid == 0 && back.ids == p.ids &&
-              back.rootPaths == p.rootPaths,
-          "it parses back as provisional, with ids and root paths");
-    CHECK(parseRunFile(kGoodRun, back, error) && !back.provisional, "a full run file is not provisional");
-    CHECK(parseFails(R"({"format":1,"command":"execute","start_sec":1794791491,"start_usec":1,"ids":["itk_00000010"],"output":"execute-x.json"})",
-                     "pid"),
-          "a start time without a pid is malformed");
-    CHECK(parseFails(R"({"format":1,"command":"execute","pid":4242,"ids":["itk_00000010"],"output":"execute-x.json"})",
-                     "start_sec"),
-          "a pid without a start time is malformed");
-    CHECK(parseFails(R"({"format":1,"command":"execute","pid":null,"start_sec":null,"start_usec":null,"ids":["itk_00000010"],"output":"execute-x.json"})",
-                     "pid"),
-          "null is not absent");
 
     // The scan, with a stand-in for the writer lookup.
     std::string dir = mock::newDir("provisional");
@@ -832,17 +613,9 @@ static void testAdoptedMockRun() {
     CHECK(log.find("execute\titk_00000010\t--json\n") != std::string::npos, "calls.log: execute itk_00000010 --json");
 }
 
-// Tag writes: the tagwrite- stem and its run file.
+// Tag writes: the tagwrite- stem and the scan.
 static void testTagWriteRuns() {
     g_context = "tagwrite-runs";
-    std::string stem;
-    RunFileKind kind;
-    CHECK(parseRunFileName("tagwrite-20261209-101500-123.run", stem, kind) && kind == RunFileKind::Run &&
-              stem == "tagwrite-20261209-101500-123" && isTagWriteStem(stem) && isRunStem(stem),
-          "a tagwrite run file");
-    CHECK(!isTagWriteStem("execute-x") && isRunStem("execute-x"), "execute stems are not tag stems");
-    CHECK(!parseRunFileName("tagwrite-.json", stem, kind), "an empty token is not ours");
-    CHECK(!parseRunFileName("tagchoices-3.json", stem, kind), "the choices file is not a run file");
     const auto now = std::chrono::system_clock::now();
     const std::string fresh = newRunStem(now, kTagWriteRunPrefix);
     CHECK(isTagWriteStem(fresh) && fresh.size() == std::string("tagwrite-YYYYMMDD-HHMMSS-mmm").size(),
@@ -852,59 +625,12 @@ static void testTagWriteRuns() {
     mock::writeFile(dir + "/" + runFileName(first), "");
     CHECK(uniqueRunStem(dir, now, kTagWriteRunPrefix) == first + "-2", "a taken tag stem gets -2");
 
-    for (TagWriteForm form : {TagWriteForm::Store, TagWriteForm::Write, TagWriteForm::Undo, TagWriteForm::Clear,
-                              TagWriteForm::Recover}) {
-        TagWriteForm back = TagWriteForm::Store;
-        CHECK(parseTagWriteFormWord(tagWriteFormWord(form), back) && back == form, tagWriteFormWord(form));
-    }
-    TagWriteForm ignored;
-    CHECK(!parseTagWriteFormWord("all-better", ignored), "no other form word");
-
     RunFile f;
     f.command = CliCommand::TagApply;
-    f.tagForm = TagWriteForm::Undo;
+    f.tagForm = TagWriteForm::Write;
     f.pid = 4242;
     f.start = ProcessStartTime{1794791491, 5};
     f.ids = {"itk_00000012"};
-    f.undoId = "u_000000120001";
-    f.label = "Fixture Artist â Fixture Album";
-    f.output = runOutputName("tagwrite-a");
-    const std::string text = formatRunFile(f);
-    CHECK(text.find("\"command\":\"tag-apply\"") != std::string::npos && text.find("\"form\":\"undo\"") != std::string::npos,
-          "command and form written");
-    RunFile back;
-    std::string error;
-    CHECK(parseRunFile(text, back, error) && back.command == CliCommand::TagApply && back.tagForm == TagWriteForm::Undo &&
-              back.ids == f.ids && back.undoId == f.undoId && back.label == f.label && back.releaseDir.empty(),
-          "a tag run file parses back");
-
-    f.tagForm = TagWriteForm::Write;
-    f.ids.clear();
-    f.releaseDir = "/Volumes/music/fixture-library/Fixture Artist/Fixture Album";
-    CHECK(parseRunFile(formatRunFile(f), back, error) && back.ids.empty() && back.releaseDir == f.releaseDir &&
-              back.undoId.empty(),
-          "by release dir, no undo id outside the undo form");
-    f.releaseDir.clear();
-    CHECK(!parseRunFile(formatRunFile(f), back, error) && error.find("ids") != std::string::npos,
-          "neither an id nor a release dir");
-    f.ids = {"itk_00000012", "itk_00000013"};
-    CHECK(!parseRunFile(formatRunFile(f), back, error), "two ids: one release only");
-    f.ids = {"itk_00000012"};
-    f.output = runOutputName("execute-a");
-    CHECK(!parseRunFile(formatRunFile(f), back, error) && error.find("execute-") != std::string::npos,
-          "a tag-apply run naming an execute- output");
-    RunFile ex = sampleRun(4242, ProcessStartTime{1794791491, 5}, "tagwrite-b");
-    CHECK(!parseRunFile(formatRunFile(ex), back, error) && error.find("tagwrite-") != std::string::npos,
-          "an execute run naming a tagwrite- output");
-    const char *kTag = R"({"format":1,"command":"tag-apply","form":"write","pid":4242,"start_sec":1794791491,)"
-                       R"("start_usec":5,"ids":["itk_00000012"],"output":"tagwrite-x.json"})";
-    CHECK(parseRunFile(kTag, back, error), "the base tag run parses");
-    CHECK(parseFails(withField(kTag, "form", "\"all-better\""), "form"), "an unknown form");
-    CHECK(parseFails(withField(kTag, "form", "3"), "form"), "a form that is not a string");
-    std::string relative = std::string(kTag);
-    relative.insert(relative.size() - 1, R"(,"release_dir":"music/x")");
-    CHECK(parseFails(relative, "release_dir"), "a relative release dir");
-
     // The scan handles both stems; a tag run is adopted or finished as an
     // execute run is, and keeps its fields.
     std::string scanDir = mock::newDir("tagscan");
@@ -1096,8 +822,6 @@ int main() {
         atexit([] { mock::killLeftovers(); });
         g_queue = dispatch_queue_create("intake.tests.tracker", DISPATCH_QUEUE_SERIAL);
         testNames();
-        testRunFileRoundTrip();
-        testRunFileMalformed();
         testRunFileFollowUps();
         testRunFileWrite();
         testProvisional();

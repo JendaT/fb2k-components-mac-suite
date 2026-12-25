@@ -17,7 +17,6 @@
 //
 // TEST_DEPS: src/UI/IntakeSetupSheet.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_FRAMEWORKS: AppKit
 //
 

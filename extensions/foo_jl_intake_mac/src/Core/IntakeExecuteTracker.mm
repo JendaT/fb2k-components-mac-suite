@@ -5,17 +5,15 @@
 
 #include "IntakeExecuteTracker.h"
 
-#include "IntakeJsonNS.h"
+#include "Services.h"
+#include "intake/IntakeJson.h"
 
 #import <Foundation/Foundation.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
-#include <climits>
-#include <cstdio>
 #include <cstring>
-#include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
 #include <libproc.h>
@@ -106,39 +104,12 @@ std::string fromNS(NSString *s) {
     return c ? std::string(c) : std::string();
 }
 
-// A JSON boolean (true or false), not a number.
-bool jsonBool(id value, bool &out) {
-    if (![value isKindOfClass:[NSNumber class]]) return false;
-    if (CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID()) return false;
-    out = [value boolValue];
-    return true;
-}
-
-// An integral JSON number (not a boolean, not a float) in [min, max].
-bool jsonInteger(id value, long long min, long long max, long long &out) {
-    if (![value isKindOfClass:[NSNumber class]]) return false;
-    NSNumber *n = value;
-    if (CFGetTypeID((__bridge CFTypeRef)n) == CFBooleanGetTypeID()) return false;
-    if (CFNumberIsFloatType((__bridge CFNumberRef)n)) return false;
-    const long long v = n.longLongValue;
-    if (v < min || v > max) return false;
-    out = v;
-    return true;
-}
-
 } // anonymous namespace
 
 // --- names ---
 
 std::string newRunStem(std::chrono::system_clock::time_point now, const char *prefix) {
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
-    const time_t secs = (time_t)(ms / 1000);
-    struct tm local;
-    localtime_r(&secs, &local);
-    char buf[64];
-    snprintf(buf, sizeof buf, "%s%04d%02d%02d-%02d%02d%02d-%03d", prefix, local.tm_year + 1900,
-             local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec, (int)(ms % 1000));
-    return buf;
+    return jl::intake::newRunStem(std::chrono::floor<std::chrono::microseconds>(now), *jl::makeCalendar(), prefix);
 }
 
 std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::time_point now, const char *prefix) {
@@ -156,164 +127,6 @@ std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::tim
 }
 
 // --- the run file ---
-
-std::string formatRunFile(const RunFile &file) {
-    @autoreleasepool {
-        NSMutableArray *ids = [NSMutableArray array];
-        for (const std::string &id : file.ids) [ids addObject:toNS(id)];
-        NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-        dict[@"format"] = @1;
-        const bool tag = file.command == CliCommand::TagApply;
-        dict[@"command"] = tag ? @"tag-apply" : file.command == CliCommand::Resume ? @"resume" : @"execute";
-        if (tag) {
-            dict[@"form"] = toNS(tagWriteFormWord(file.tagForm));
-            if (!file.releaseDir.empty()) dict[@"release_dir"] = toNS(file.releaseDir);
-            if (file.tagForm == TagWriteForm::Undo && !file.undoId.empty()) dict[@"undo_id"] = toNS(file.undoId);
-            if (!file.label.empty()) dict[@"label"] = toNS(file.label);
-        }
-        if (!file.provisional) {
-            dict[@"pid"] = @((long long)file.pid);
-            dict[@"start_sec"] = @((unsigned long long)file.start.seconds);
-            dict[@"start_usec"] = @((unsigned long long)file.start.micros);
-        }
-        dict[@"ids"] = ids;
-        if (!file.rootPaths.empty() && file.rootPaths.size() == file.ids.size()) {
-            NSMutableArray *paths = [NSMutableArray array];
-            for (const std::string &p : file.rootPaths) [paths addObject:toNS(p)];
-            dict[@"root_paths"] = paths;
-        }
-        dict[@"output"] = toNS(file.output);
-        if (file.followUps.recorded) {
-            dict[@"swap_after"] = file.followUps.swap ? @YES : @NO;
-            dict[@"delete_after"] = file.followUps.swap && file.followUps.deleteLocal ? @YES : @NO;
-        }
-        NSData *data = [NSJSONSerialization dataWithJSONObject:dict
-                                                       options:NSJSONWritingSortedKeys |
-                                                               NSJSONWritingWithoutEscapingSlashes
-                                                         error:nil];
-        if (!data) return std::string();
-        std::string out((const char *)data.bytes, data.length);
-        out += "\n";
-        return out;
-    }
-}
-
-bool parseRunFile(std::string_view text, RunFile &out, std::string &error) {
-    @autoreleasepool {
-        id value = foundationValue(parseJsonValue(text));
-        if (![value isKindOfClass:[NSDictionary class]]) {
-            error = "not a JSON object";
-            return false;
-        }
-        NSDictionary *d = value;
-        long long format = 0;
-        if (!jsonInteger(d[@"format"], 1, 1, format)) {
-            error = "format is not 1";
-            return false;
-        }
-        RunFile f;
-        id command = d[@"command"];
-        if ([command isEqual:@"execute"]) {
-            f.command = CliCommand::Execute;
-        } else if ([command isEqual:@"resume"]) {
-            f.command = CliCommand::Resume;
-        } else if ([command isEqual:@"tag-apply"]) {
-            f.command = CliCommand::TagApply;
-        } else {
-            error = "command is not execute, resume or tag-apply";
-            return false;
-        }
-        const bool tag = f.command == CliCommand::TagApply;
-        if (tag) {
-            id form = d[@"form"];
-            if (![form isKindOfClass:[NSString class]] || !parseTagWriteFormWord(fromNS(form), f.tagForm)) {
-                error = "form is not store, write, undo, clear or recover";
-                return false;
-            }
-            id dir = d[@"release_dir"];
-            if (dir != nil && ![dir isKindOfClass:[NSString class]]) {
-                error = "release_dir is not a string";
-                return false;
-            }
-            if (dir != nil) f.releaseDir = fromNS(dir);
-            if (!f.releaseDir.empty() && f.releaseDir.front() != '/') {
-                error = "release_dir is not an absolute path";
-                return false;
-            }
-            id undo = d[@"undo_id"];
-            if ([undo isKindOfClass:[NSString class]]) f.undoId = fromNS(undo);
-            id label = d[@"label"];
-            if ([label isKindOfClass:[NSString class]]) f.label = fromNS(label);
-        }
-        long long pid = 0, sec = 0, usec = 0;
-        const int present = (d[@"pid"] != nil) + (d[@"start_sec"] != nil) + (d[@"start_usec"] != nil);
-        if (present == 0) {
-            f.provisional = true;  // written before the spawn
-        } else if (!jsonInteger(d[@"pid"], 2, INT32_MAX, pid)) {
-            error = "pid is not an integer of 2 or more";
-            return false;
-        } else if (!jsonInteger(d[@"start_sec"], 1, LLONG_MAX, sec)) {
-            error = "start_sec is not a positive integer";
-            return false;
-        } else if (!jsonInteger(d[@"start_usec"], 0, 999999, usec)) {
-            error = "start_usec is not an integer from 0 to 999999";
-            return false;
-        }
-        f.pid = pid;
-        f.start.seconds = (uint64_t)sec;
-        f.start.micros = (uint32_t)usec;
-        NSArray *ids = d[@"ids"];
-        if (tag) {
-            // One release: at most one id, the folder when there is none.
-            if (![ids isKindOfClass:[NSArray class]] || ids.count > 1 || (ids.count == 0 && f.releaseDir.empty())) {
-                error = "ids is not an array of one id (or none, with release_dir)";
-                return false;
-            }
-        } else if (![ids isKindOfClass:[NSArray class]] || ids.count == 0) {
-            error = "ids is not a non-empty array";
-            return false;
-        }
-        NSArray *paths = d[@"root_paths"];
-        const bool usePaths = [paths isKindOfClass:[NSArray class]] && paths.count == ids.count;
-        std::unordered_set<std::string> seen;
-        for (NSUInteger i = 0; i < ids.count; i++) {
-            id entry = ids[i];
-            const std::string sid = [entry isKindOfClass:[NSString class]] ? fromNS(entry) : std::string();
-            if (!isSidecarId(sid)) {
-                error = "ids holds something that is not a sidecar id";
-                return false;
-            }
-            if (!seen.insert(sid).second) continue;
-            f.ids.push_back(sid);
-            if (usePaths) {
-                id path = paths[i];
-                f.rootPaths.push_back([path isKindOfClass:[NSString class]] ? fromNS(path) : std::string());
-            }
-        }
-        id output = d[@"output"];
-        std::string stem;
-        RunFileKind kind;
-        if (![output isKindOfClass:[NSString class]] || !parseRunFileName(fromNS(output), stem, kind) ||
-            kind != RunFileKind::Output) {
-            error = "output is not an execute-<token>.json file name";
-            return false;
-        }
-        if (isTagWriteStem(stem) != tag) {
-            error = tag ? "a tag-apply run names an execute- output" : "an execute run names a tagwrite- output";
-            return false;
-        }
-        f.output = fromNS(output);
-        // Optional: both booleans, or no follow-ups (an older build's file).
-        bool swapAfter = false, deleteAfter = false;
-        if (jsonBool(d[@"swap_after"], swapAfter) && jsonBool(d[@"delete_after"], deleteAfter)) {
-            f.followUps.recorded = true;
-            f.followUps.swap = swapAfter;
-            f.followUps.deleteLocal = swapAfter && deleteAfter;
-        }
-        out = std::move(f);
-        return true;
-    }
-}
 
 bool writeRunFile(const std::string &dir, const std::string &stem, const RunFile &file, std::string &error) {
     if (!isRunStem(stem)) {

@@ -23,7 +23,6 @@
 // TEST_DEPS: src/Core/IntakeLoader.mm src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_DEPS: src/Core/IntakeSidecarFiles.mm
 //
 

@@ -7,7 +7,6 @@
 // TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 // Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //

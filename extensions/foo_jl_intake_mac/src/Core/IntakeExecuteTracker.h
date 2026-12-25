@@ -15,45 +15,16 @@
 //   - <stem>.json: the run's stdout, written by the CLI (the runner's
 //     caller-named output: never unlinked or swept by it). stderr goes to
 //     /dev/null.
-//   - <stem>.run: the run file, one JSON object written atomically (to
-//     <stem>.tmp, fsync, rename):
-//       {"format":1, "command":"execute"|"resume", "pid":<int>,
-//        "start_sec":<int>, "start_usec":<int>, "ids":["itk_..."],
-//        "root_paths":["..."], "output":"<stem>.json",
-//        "swap_after":true|false, "delete_after":true|false}
-//     `root_paths` is optional (aligned with `ids`; used to place errors on
-//     their roots when the run is finished by a later session).
-//     `swap_after` and `delete_after` are optional too: the Execute sheet's
-//     follow-ups (RunFollowUps, IntakeExecuteFollowUp), JSON booleans,
-//     written together when the run starts. Both present as booleans: the
-//     choice is recorded (delete_after counts only with swap_after true);
-//     either missing or of another type: no follow-ups (a file of an older
-//     build, a resume), and the file still parses. Unknown keys are
-//     ignored. Everything else is required: format 1, a pid of 2
-//     or more, start_sec 1 or more, start_usec 0 to 999999, at least one
-//     sidecar id (repeats dropped), and an output name of this module's
-//     form. Except: a provisional run file has none of pid, start_sec and
-//     start_usec (all three absent; some but not all is malformed). It is
-//     written before the spawn, so a run whose foobar2000 is gone before
-//     the pid is known (a crash, a quit, a failed rewrite) is never an
-//     orphan output; once the child exists the full run file replaces it.
-//  Tag writes (tag plan "CLI calls", the run file bullet): a real
-//  `tag-apply` runs under a second stem, "tagwrite-<token>" (newRunStem
-//  and uniqueRunStem with kTagWriteRunPrefix), its run file
-//       {"format":1, "command":"tag-apply", "form":"store"|"write"|"undo"|
-//        "clear"|"recover", "ids":["itk_..."] or [], "release_dir":"...",
-//        "undo_id":"u_...", "label":"Artist – Album", "pid", "start_sec",
-//        "start_usec", "output":"tagwrite-<token>.json"}
-//     `ids` holds at most one id; `release_dir` is required when it holds
-//     none (a release whose reply had id null, a window opened by Look up
-//     by audio) and optional otherwise; `undo_id` only for the undo form;
-//     `label` optional (the album's name for the lines of a later
-//     session). The stem's prefix and the command go together: a tag-apply
-//     run file under an execute- stem, or the reverse, does not parse.
-//     Older builds know only execute- names and leave tagwrite- files
-//     alone, so a downgrade never sweeps a running write. scanLeftoverRuns
-//     treats both stems alike; the caller hands tag-apply runs to the tag
-//     flow (they never enter ExecuteTracker).
+//   - <stem>.run: the run file (IntakeRunFile.h), written atomically (to
+//     <stem>.tmp, fsync, rename). A provisional one is written before the
+//     spawn, so a run whose foobar2000 is gone before the pid is known (a
+//     crash, a quit, a failed rewrite) is never an orphan output; once the
+//     child exists the full run file replaces it.
+//  A real `tag-apply` runs under a second stem, "tagwrite-<token>". Older
+//  builds know only execute- names and leave tagwrite- files alone, so a
+//  downgrade never sweeps a running write. scanLeftoverRuns treats both
+//  stems alike; the caller hands tag-apply runs to the tag flow (they never
+//  enter ExecuteTracker).
 //  Nothing else in the directory is ever touched: the runner's
 //  intake-<pid>-... files, names of other forms, and anything that is not a
 //  regular file (directories, symlinks) are left alone.
@@ -134,8 +105,7 @@ namespace intake JL_HIDDEN {
 
 // --- names (IntakeRunFile.h has the rest) ---
 
-// "execute-YYYYMMDD-HHMMSS-mmm" for `now`, in local time (`prefix`
-// kTagWriteRunPrefix: "tagwrite-...").
+// IntakeRunFile's, in the system's local time.
 std::string newRunStem(std::chrono::system_clock::time_point now, const char *prefix = kRunFilePrefix);
 // newRunStem(now), with "-2", "-3"... appended while a file of that stem
 // exists in `dir` (at most 99 tries; the last one is returned anyway: the
@@ -145,10 +115,6 @@ std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::tim
 
 // --- the run file ---
 
-// One JSON object (see the top of this file), with a trailing newline.
-std::string formatRunFile(const RunFile &file);
-// False, with `error`, when `text` is not a valid run file.
-bool parseRunFile(std::string_view text, RunFile &out, std::string &error);
 // Atomically writes <dir>/<stem>.run (through <stem>.tmp, fsync, rename),
 // replacing one that is there; creates `dir` (0700) when it is missing.
 // False, with `error`, when it could not.
