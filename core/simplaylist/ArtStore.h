@@ -6,30 +6,32 @@
 //  network: one file per cover in a flat directory given to it. A disposable cache: anything wrong
 //  with a file is a miss, and a miss costs a fetch. See docs/ART_STORE.md.
 //
-//  Every method of ArtStore runs on one thread at a time, the store lane in AlbumArtCache.mm. Writes,
-//  flags, sweeps and clears hold a place in the gate, and do nothing once it has closed. A write cut
-//  off at quit leaves a temp file, which the next sweep removes. There's no fsync: the hash in a
-//  file's header catches a torn one.
+//  Every method of ArtStore runs on one thread at a time, the art cache's store lane. Writes, flags,
+//  sweeps and clears hold a place in the gate, and do nothing once it has closed. A write cut off at
+//  quit leaves a temp file, which the next sweep removes. There's no fsync: the hash in a file's
+//  header catches a torn one.
 //
 //  The layout cache's sweep leaves this directory alone: its name isn't a GUID.
 //
-//  No SDK. Tested by Tests/ArtStoreTests.mm with a temporary directory.
+//  No SDK.
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-
-#include "simplaylist/ArtNegatives.h"
-#include "CoreNames.h"
-#include "ShutdownGate.h"
+#include "common/Executor.h"
+#include "common/Files.h"
+#include "common/Log.h"
+#include "ArtNegatives.h"
+#include "QuitGate.h"
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 
-namespace simplaylist::art {
+JL_COMPONENT_BEGIN(simplaylist)
+namespace art {
 
 enum class ArtKind : uint8_t { NoArt = 0, Jpeg = 1, Png = 2 };
 
@@ -37,7 +39,7 @@ struct ArtEntry {
     ArtKind kind = ArtKind::NoArt;
     bool noArtSeen = false;     // The host said no art for this image, in the launch that set this.
     uint64_t sourceHash = 0;    // artSourceHash of the host's bytes. 0 for NoArt.
-    NSData *payload = nil;      // The encoded image. nil for NoArt.
+    SharedBytes payload;        // The encoded image. None for NoArt.
 };
 
 // Which cover: the track's path without the volume's UUID, and its subsong. The host hands out
@@ -61,9 +63,20 @@ public:
         size_t maxEntries = 100000;
     };
 
-    // log gets at most one line per launch, when the disk refuses a write. It's called on the lane.
-    // After that the panel goes on in memory.
-    ArtStore(std::string directory, Limits limits, ShutdownGate &gate, std::function<void(const std::string &)> log);
+    struct Platform {
+        std::shared_ptr<Files> files;
+        std::shared_ptr<Executor> executor;
+        std::shared_ptr<Clock> clock;
+        // Gets at most one line per launch, when the disk refuses a write. It's called on the lane. After that the
+        // panel goes on in memory. May be null.
+        std::shared_ptr<Log> log;
+        // This process's, in the name of what a clear leaves behind.
+        uint64_t processId = 0;
+        // The directory was just made: on the Mac it's to stay out of backups. May be empty.
+        std::function<void(const std::string &directory)> directoryMade;
+    };
+
+    ArtStore(std::string directory, Limits limits, QuitGate &gate, Platform platform);
     ArtStore(const ArtStore &) = delete;
     ArtStore &operator=(const ArtStore &) = delete;
 
@@ -94,7 +107,7 @@ public:
     void remove(const std::string &key);
 
     // Removes temp files and what a clear left behind, then the oldest entries down to 90% of the
-    // cap, if over it, and to maxEntries. Sizes go by blocks on the disk. Evicts nothing if the disk
+    // cap, if over it, and to maxEntries. Sizes go by blocks of 4 KiB, as disks have them. Evicts nothing if the disk
     // can't say what's free. Stops if the gate closes. What's left behind and what's evicted are
     // deleted off this thread, so the readers on it don't wait, and those may still be going when this returns.
     void sweep();
@@ -115,9 +128,9 @@ private:
 
     const std::string m_directory;
     const Limits m_limits;
-    ShutdownGate &m_gate;
-    const std::function<void(const std::string &)> m_log;
-    dispatch_group_t m_background;
+    QuitGate &m_gate;
+    const Platform m_platform;
+    const std::shared_ptr<Lane> m_deletes;
     uint32_t m_trashCounter = 0;
     bool m_logged = false;
 };
@@ -145,4 +158,5 @@ struct ArtDecision {
 ArtDecision decideArtAction(ArtAnswer answer, bool reachable, const ArtStored &stored, uint64_t newHash,
                             bool seenThisSession);
 
-}  // namespace simplaylist::art
+}  // namespace art
+JL_COMPONENT_END

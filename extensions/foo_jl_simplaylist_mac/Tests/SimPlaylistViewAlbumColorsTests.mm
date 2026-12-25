@@ -4,7 +4,7 @@
 //
 //  Album colors (P13 S1, experimental, off by default), window-less, as the draw tests draw (Tests/ViewFixtures.h): a
 //  data source whose covers are real bitmaps in four clearly different colours (red, teal, dark blue, pale yellow), one
-//  a group in turn, each carrying the wash and glow Core/ArtWash.h gives it, attached as the art cache's decode attaches
+//  a group in turn, each carrying the wash and glow Core/ArtWashImage.h gives it, attached as the art cache's decode attaches
 //  it; and the same covers with no wash.
 //
 //  Off: every byte of List (each header style), Rows, Grid's open block and a glass List is the same with washed covers
@@ -35,7 +35,7 @@
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../src/UI/SimPlaylistView+Styles.h"
-#import "../src/Core/ArtWash.h"
+#import "../src/Core/ArtWashImage.h"
 #include "simplaylist/ArtColumnMarks.h"
 #include "../src/Core/ArtPalette.h"
 #include "simplaylist/DisplayStyleOptions.h"

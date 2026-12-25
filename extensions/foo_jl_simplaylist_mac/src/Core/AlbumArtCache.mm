@@ -15,12 +15,13 @@
 #include <unordered_set>
 #include <utility>
 #import "ArtImage.h"
-#import "ArtWash.h"
+#import "ArtWashImage.h"
 #include "simplaylist/ArtBudget.h"
 #include "simplaylist/ArtNegatives.h"
 #include "simplaylist/ArtPathPolicy.h"
 #include "CoreNames.h"
-#include "ArtStore.h"
+#import "Bridge.h"
+#include "simplaylist/ArtStore.h"
 #include "ConfigHelper.h"
 #include "OpenPathTimers.h"
 #include "ShutdownGate.h"
@@ -735,7 +736,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     std::optional<ArtEntry> entry = _store->read(cover, &corrupt);
     NSImage *image = nil;
     if (entry && entry->kind != ArtKind::NoArt) {
-        image = simplaylist::art::artDecode(entry->payload, simplaylist::art::artKeyPixels(key));
+        image = simplaylist::art::artDecode(jl::data(entry->payload), simplaylist::art::artKeyPixels(key));
         if (!image) {
             // It hashed right and doesn't decode, so what wrote it was wrong. A fetch writes a new one.
             _store->remove(cover);
@@ -894,7 +895,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
             ArtEntry entry;
             entry.kind = asked.kind;
             entry.sourceHash = asked.hash;
-            entry.payload = asked.payload;
+            entry.payload = std::make_shared<const jl::Bytes>(jl::bytes(asked.payload));
             _store->replace(cover, entry);
             _seenThisSession.erase(cover);
             break;

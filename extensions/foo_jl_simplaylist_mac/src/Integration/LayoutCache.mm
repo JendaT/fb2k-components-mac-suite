@@ -8,8 +8,10 @@
 #include "LayoutCache.h"
 
 #include "../fb2k_sdk.h"
+#include "fb2k/SdkServices.h"
 #include "BackgroundLayoutBuilder.h"
 #import "../Core/AlbumArtCache.h"
+#import "../Core/ArtStorePlatform.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
 #include "simplaylist/SchemaRunner.h"
@@ -213,10 +215,8 @@ bool layoutMarkedSince(const PlaylistRef &ref, uint64_t sequence) {
 
 art::ArtStore &artStore() {
     if (!g_artStore) {
-        g_artStore = new art::ArtStore(layoutDirectory() + "/" + kArtDirectoryName, art::ArtStore::Limits{}, hostShutdownGate(),
-                                       [](const std::string &line) {
-                                           FB2K_console_formatter() << "[SimPlaylist] " << line.c_str();
-                                       });
+        g_artStore = new art::ArtStore(layoutDirectory() + "/" + kArtDirectoryName, art::ArtStore::Limits{}, hostQuitGate(),
+                                       art::artStorePlatform(jl::fb2kx::makeConsoleLog("[SimPlaylist]")));
     }
     return *g_artStore;
 }

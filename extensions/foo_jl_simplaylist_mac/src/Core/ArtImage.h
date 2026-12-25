@@ -15,7 +15,8 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "ArtStore.h"
+#include "simplaylist/ArtStore.h"
+#include "CoreNames.h"
 
 namespace simplaylist::art {
 

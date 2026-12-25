@@ -79,7 +79,7 @@ static const char* const kHeaderAccentColor = "header_accent_color";
 // Glass (transparent) background - allows content behind to show through
 static const char* const kGlassBackground = "glass_background";
 
-// Album colors (experimental, P13 S1): a tint per album group from its cover (Core/ArtWash.h). 0 = off, 1 = on.
+// Album colors (experimental, P13 S1): a tint per album group from its cover (core/simplaylist/ArtWash.h). 0 = off, 1 = on.
 static const char* const kAlbumColors = "album_colors";
 
 // Group header spacing: 0 = compact, 1 = normal, 2 = larger

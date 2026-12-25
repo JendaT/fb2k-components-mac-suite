@@ -134,9 +134,9 @@ struct GroupCovers {
 
 @interface SimPlaylistView ()
 // Album colors (P13 S1), each only while albumColors is on, in SimPlaylistView.mm for every style:
-// - whether the draw's appearance is a dark one, which picks the dark scheme's wash (Core/ArtWash.h);
+// - whether the draw's appearance is a dark one, which picks the dark scheme's wash (Core/ArtWashImage.h);
 // - the wash band: the cover's wash for that appearance, if it has one, SourceOver, clipped to the band and the dirty rect.
-//   With the cover's rect (List and Rows): the band evenly at floorAlpha, then the cover's glow cells (Core/ArtWash.h)
+//   With the cover's rect (List and Rows): the band evenly at floorAlpha, then the cover's glow cells (Core/ArtWashImage.h)
 //   scaled smoothly to a square 4.5 times the cover's side centred on it, through a round smoothstep mask, at glowAlpha.
 //   With NSZeroRect (Grid's open block): one gradient, at topAlpha at the band's top and falling straight to floorAlpha
 //   160 points down (or at the band's end, if that's nearer), flat after. Nothing is drawn outside the band;

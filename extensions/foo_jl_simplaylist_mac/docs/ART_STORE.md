@@ -1,7 +1,7 @@
 # The local art store
 
 Covers on the local disk, so that one seen before reaches the screen with nothing touching the network. Code:
-`Core/ArtStore.{h,mm}`, `Core/ArtImage.{h,mm}`, and the lane in `Core/AlbumArtCache.mm`. `docs/ART_LOADING.md` has the
+`core/simplaylist/ArtStore.{h,cpp}`, `Core/ArtImage.{h,mm}`, and the lane in `Core/AlbumArtCache.mm`. `docs/ART_LOADING.md` has the
 way from a draw to the store.
 
 It's the component's second persistent store, after the layout files beside it, and it's a cache: anything wrong with a

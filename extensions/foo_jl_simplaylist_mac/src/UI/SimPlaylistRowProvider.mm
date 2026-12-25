@@ -15,7 +15,7 @@
 #import "SimPlaylistView.h"
 #import "../Core/AlbumArtCache.h"
 #include "simplaylist/ArtSize.h"
-#include "../Core/ArtStore.h"
+#include "simplaylist/ArtStore.h"
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
 #include "simplaylist/PlaylistRef.h"

@@ -230,7 +230,7 @@ on_quit's wait covers it. A lane block returns at once on the flag, which gives 
 
 ## Album colors (P13 S1, experimental)
 
-With the option on, each decoded cover carries the wash its group is tinted with (`src/Core/ArtWash.h`):
+With the option on, each decoded cover carries the wash its group is tinted with (`src/Core/ArtWashImage.h`):
 - **Where it's worked out.** In `artDecode` (`ArtImage.mm`), the one producer for a store hit and a miss, off main, after the
   resize: `ArtPalette.h` (a copy of Album Art's unit) samples the decoded pixels at 32 x 32 in sRGB. A valid palette's dark and
   light washes ride on the NSImage as an associated object, attached before the image is handed over; no pixel changes. A hit

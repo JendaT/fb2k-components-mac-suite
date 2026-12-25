@@ -1,5 +1,5 @@
 //
-//  ArtStore.mm
+//  ArtStore.cpp
 //  foo_simplaylist_mac
 //
 //  See ArtStore.h. A file is a 24-byte header and the payload:
@@ -8,140 +8,93 @@
 //    4   1  kind: 0 no art, 1 JPEG, 2 PNG
 //    5   1  flags: bit 0 noArtSeen, outside both hashes
 //    6   2  zero
-//    8   8  source hash, 0 for no art
-//   16   8  payload hash, which catches a torn file
+//    8   8  source hash, 0 for no art, low byte first
+//   16   8  payload hash, which catches a torn file, low byte first
 //   24   n  payload, empty for no art
 //
 //  A change of format means a new magic, and old files age out.
 //
 
-#import "ArtStore.h"
+#include "ArtStore.h"
 
-#import <CommonCrypto/CommonDigest.h>
-
-#include "AtomicFile.h"
+#include "common/Codec.h"
+#include "common/Path.h"
 
 #include <algorithm>
-#include <cerrno>
-#include <cstring>
-#include <dirent.h>
-#include <fcntl.h>
-#include <memory>
-#include <sys/mount.h>
-#include <sys/stat.h>
-#include <sys/time.h>
-#include <unistd.h>
+#include <chrono>
+#include <string_view>
+#include <utility>
 #include <vector>
 
-namespace simplaylist::art {
+JL_COMPONENT_BEGIN(simplaylist)
+namespace art {
 
 namespace {
 
-constexpr char kMagic[4] = {'S', 'P', 'A', '1'};
+constexpr std::string_view kMagic = "SPA1";
 constexpr size_t kHeaderBytes = 24;
-constexpr off_t kMaxFileBytes = 16 << 20;  // A 512 px PNG is about 1 MB at the very worst.
+constexpr uint64_t kMaxFileBytes = 16 << 20;  // A 512 px PNG is about 1 MB at the very worst.
 constexpr uint8_t kFlagNoArtSeen = 1;
-constexpr time_t kTouchAfterSeconds = 24 * 60 * 60;
-constexpr char kFileSuffix[] = ".art";
-constexpr char kTempSuffix[] = ".tmp";
-constexpr char kTrashInfix[] = ".trash.";
+constexpr uint64_t kFlagOffset = 5;
+constexpr std::chrono::seconds kTouchAfter = std::chrono::hours(24);
+constexpr uint64_t kDiskBlock = 4096;
+constexpr std::string_view kFileSuffix = ".art";
+constexpr std::string_view kTempSuffix = ".tmp";
+constexpr std::string_view kTrashInfix = ".trash.";
 
-uint64_t firstEightBytesOfSha256(const void *bytes, size_t length) {
-    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256(bytes, (CC_LONG)length, digest);
-    uint64_t value;
-    memcpy(&value, digest, sizeof(value));
+uint64_t littleEndian(ByteView bytes) {
+    uint64_t value = 0;
+    for (size_t i = 8; i-- > 0;) value = value << 8 | bytes[i];
     return value;
+}
+
+void putLittleEndian(Bytes &bytes, size_t at, uint64_t value) {
+    for (size_t i = 0; i < 8; i++) bytes[at + i] = static_cast<uint8_t>(value >> (8 * i));
+}
+
+uint64_t firstEightBytesOfSha256(ByteView bytes) {
+    const Sha256 digest = sha256(bytes);
+    return littleEndian(digest);
 }
 
 std::string hexName(const std::string &key) {
-    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256(key.data(), (CC_LONG)key.size(), digest);
-    static const char kDigits[] = "0123456789abcdef";
-    std::string name;
-    name.reserve(32);
-    for (int i = 0; i < 16; i++) {
-        name.push_back(kDigits[digest[i] >> 4]);
-        name.push_back(kDigits[digest[i] & 15]);
-    }
-    return name;
-}
-
-bool hasSuffix(const char *name, const char *suffix) {
-    const size_t nameLength = strlen(name);
-    const size_t suffixLength = strlen(suffix);
-    return nameLength >= suffixLength && strcmp(name + nameLength - suffixLength, suffix) == 0;
-}
-
-bool validKind(uint8_t kind) {
-    return kind <= (uint8_t)ArtKind::Png;
+    const Sha256 digest = sha256(ByteView(reinterpret_cast<const uint8_t *>(key.data()), key.size()));
+    return hexLower(ByteView(digest).first(16));
 }
 
 // Everything but the payload's hash, which takes the payload.
-bool headerIsSound(const uint8_t *bytes) {
-    if (memcmp(bytes, kMagic, sizeof(kMagic)) != 0 || !validKind(bytes[4])) return false;
-    return bytes[6] == 0 && bytes[7] == 0;
+bool headerIsSound(ByteView bytes) {
+    if (!std::equal(kMagic.begin(), kMagic.end(), bytes.begin(), [](char a, uint8_t b) { return static_cast<uint8_t>(a) == b; })) return false;
+    return bytes[4] <= static_cast<uint8_t>(ArtKind::Png) && bytes[6] == 0 && bytes[7] == 0;
 }
 
-uint64_t readHash(const uint8_t *at) {
-    uint64_t value;
-    memcpy(&value, at, sizeof(value));
-    return value;
+uint64_t blockBytes(uint64_t size) {
+    return (size + kDiskBlock - 1) / kDiskBlock * kDiskBlock;
 }
 
-bool readWhole(int fd, void *into, size_t length) {
-    char *at = (char *)into;
-    while (length > 0) {
-        const ssize_t got = read(fd, at, length);
-        if (got < 0 && errno == EINTR) continue;
-        if (got <= 0) return false;
-        at += got;
-        length -= (size_t)got;
-    }
-    return true;
+std::chrono::seconds wholeSeconds(WallTime t) {
+    return std::chrono::floor<std::chrono::seconds>(t).time_since_epoch();
 }
 
-uint64_t blockBytes(const struct stat &info) {
-    return (uint64_t)info.st_blocks * 512;
-}
-
-// The disk's free space for an unprivileged writer, or nothing if it can't be read.
-std::optional<uint64_t> freeBytesAt(const std::string &directory) {
-    struct statfs info;
-    if (statfs(directory.c_str(), &info) != 0) return std::nullopt;
-    return (uint64_t)info.f_bavail * (uint64_t)info.f_bsize;
-}
-
-std::string parentOf(const std::string &path) {
-    const size_t slash = path.rfind('/');
-    return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
-}
-
-std::string baseNameOf(const std::string &path) {
-    const size_t slash = path.rfind('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
+// A folder in a file's place isn't the store's to delete.
+void removeFile(Files &files, const std::string &path) {
+    const auto info = files.stat(path, false);
+    if (info && info.value().type != FileInfo::Type::Folder) (void)files.remove(path);
 }
 
 // Only what's directly in it, and that's all a store has. What the gate's closing cuts short stays. A
 // symlink under this name is left, as this deletes by name and what it points at is somebody else's.
-void removeTree(const std::string &path, ShutdownGate &gate) {
-    const int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0) return;
-    DIR *directory = fdopendir(fd);
-    if (!directory) {
-        close(fd);
-        return;
+void removeTrash(Files &files, const std::string &path, const QuitGate &gate) {
+    const auto info = files.stat(path, false);
+    if (!info || info.value().type != FileInfo::Type::Folder) return;
+    const auto entries = files.list(path);
+    if (!entries) return;
+    for (const FolderEntry &entry : entries.value()) {
+        if (entry.info.type == FileInfo::Type::Folder) continue;
+        if (gate.isShuttingDown()) return;
+        (void)files.remove(path::join(path, entry.name));
     }
-    while (struct dirent *entry = readdir(directory)) {
-        if (entry->d_type == DT_DIR) continue;
-        if (gate.isShuttingDown()) {
-            closedir(directory);
-            return;
-        }
-        unlinkat(dirfd(directory), entry->d_name, 0);
-    }
-    closedir(directory);
-    rmdir(path.c_str());
+    (void)files.remove(path);
 }
 
 }  // namespace
@@ -172,137 +125,130 @@ std::string artStoreKey(const char *path, uint32_t subsong) {
 }
 
 uint64_t artSourceHash(const void *bytes, size_t length) {
-    return firstEightBytesOfSha256(bytes, length);
+    return firstEightBytesOfSha256(ByteView(static_cast<const uint8_t *>(bytes), length));
 }
 
-ArtStore::ArtStore(std::string directory, Limits limits, ShutdownGate &gate, std::function<void(const std::string &)> log)
+ArtStore::ArtStore(std::string directory, Limits limits, QuitGate &gate, Platform platform)
     : m_directory(std::move(directory)),
       m_limits(limits),
       m_gate(gate),
-      m_log(std::move(log)),
-      m_background(dispatch_group_create()) {}
+      m_platform(std::move(platform)),
+      m_deletes(m_platform.executor->makeLane("simplaylist.artstore.deletes", Priority::Utility)) {}
 
 std::string ArtStore::pathFor(const std::string &key) const {
-    return m_directory + "/" + hexName(key) + kFileSuffix;
+    return path::join(m_directory, hexName(key) + std::string(kFileSuffix));
 }
 
-// On every write, and it's one call if the directory is there. A profile is in Time Machine, and a
-// backup of covers the next launch can fetch again is only churn.
+// On every write, and it's one call if the directory is there. A profile is in backups, and a backup
+// of covers the next launch can fetch again is only churn.
 void ArtStore::prepareDirectory() {
-    if (mkdir(m_directory.c_str(), 0755) != 0) {
-        if (errno != ENOENT) return;
-        [[NSFileManager defaultManager] createDirectoryAtPath:@(m_directory.c_str())
-                                  withIntermediateDirectories:YES
-                                                   attributes:nil
-                                                        error:nil];
+    if (const Status made = m_platform.files->makeFolder(m_directory, false); !made) {
+        if (made.error().kind != ErrorKind::NotFound) return;
+        if (!m_platform.files->makeFolder(m_directory, true)) return;
     }
-    NSURL *url = [NSURL fileURLWithPath:@(m_directory.c_str()) isDirectory:YES];
-    [url setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+    if (m_platform.directoryMade) m_platform.directoryMade(m_directory);
 }
 
 void ArtStore::logOnce(const std::string &line) {
     if (m_logged) return;
     m_logged = true;
-    if (m_log) m_log(line);
+    if (m_platform.log) m_platform.log->line(line);
 }
 
 std::optional<ArtEntry> ArtStore::read(const std::string &key, bool *corrupt) {
+    Files &files = *m_platform.files;
     const std::string path = pathFor(key);
-    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return std::nullopt;
-
     const auto bad = [&]() -> std::optional<ArtEntry> {
-        close(fd);
-        unlink(path.c_str());
+        removeFile(files, path);
         if (corrupt) *corrupt = true;
         return std::nullopt;
     };
 
-    struct stat info;
-    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < (off_t)kHeaderBytes || info.st_size > kMaxFileBytes) {
-        return bad();
+    const Result<Bytes> file = files.read(path, kMaxFileBytes);
+    if (!file) {
+        if (file.error().kind == ErrorKind::NotFound) return std::nullopt;
+        if (file.error().kind == ErrorKind::TooLarge) return bad();
+        // One that opens and can't be read is unsound. One that doesn't open may be fine, as with no more
+        // files to be had, so it's only a miss.
+        const auto info = files.stat(path);
+        const bool isFile = info && info.value().type == FileInfo::Type::File;
+        if ((info && !isFile) || (isFile && files.readRange(path, 0, 0))) return bad();
+        return std::nullopt;
     }
-    NSMutableData *file = [NSMutableData dataWithLength:(NSUInteger)info.st_size];
-    if (!readWhole(fd, file.mutableBytes, file.length)) return bad();
 
-    const uint8_t *bytes = (const uint8_t *)file.bytes;
-    if (!headerIsSound(bytes)) return bad();
-    const size_t payloadBytes = file.length - kHeaderBytes;
-    if (readHash(bytes + 16) != firstEightBytesOfSha256(bytes + kHeaderBytes, payloadBytes)) return bad();
+    const ByteView bytes = file.value();
+    if (bytes.size() < kHeaderBytes || !headerIsSound(bytes)) return bad();
+    const ByteView payload = bytes.subspan(kHeaderBytes);
+    if (littleEndian(bytes.subspan(16, 8)) != firstEightBytesOfSha256(payload)) return bad();
 
     ArtEntry entry;
-    entry.kind = (ArtKind)bytes[4];
-    entry.noArtSeen = (bytes[5] & kFlagNoArtSeen) != 0;
-    entry.sourceHash = readHash(bytes + 8);
+    entry.kind = static_cast<ArtKind>(bytes[4]);
+    entry.noArtSeen = (bytes[kFlagOffset] & kFlagNoArtSeen) != 0;
+    entry.sourceHash = littleEndian(bytes.subspan(8, 8));
     if (entry.kind == ArtKind::NoArt) {
-        if (payloadBytes != 0 || entry.sourceHash != 0) return bad();
+        if (!payload.empty() || entry.sourceHash != 0) return bad();
     } else {
-        if (payloadBytes == 0) return bad();
-        entry.payload = [file subdataWithRange:NSMakeRange(kHeaderBytes, payloadBytes)];
+        if (payload.empty()) return bad();
+        entry.payload = std::make_shared<const Bytes>(payload.begin(), payload.end());
     }
 
-    struct timeval now;
-    gettimeofday(&now, nullptr);
-    if (now.tv_sec - info.st_mtimespec.tv_sec > kTouchAfterSeconds) futimes(fd, nullptr);
-    close(fd);
+    const WallTime now = m_platform.clock->wall();
+    const auto info = files.stat(path);
+    if (info && wholeSeconds(now) - wholeSeconds(info.value().modified) > kTouchAfter) (void)files.setModified(path, now);
     return entry;
 }
 
 std::optional<ArtStore::Header> ArtStore::header(const std::string &key) {
-    const int fd = open(pathFor(key).c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return std::nullopt;
-    uint8_t bytes[kHeaderBytes];
-    const bool whole = readWhole(fd, bytes, sizeof(bytes));
-    close(fd);
-    if (!whole || !headerIsSound(bytes)) return std::nullopt;
+    const Result<Bytes> bytes = m_platform.files->readRange(pathFor(key), 0, kHeaderBytes);
+    if (!bytes || bytes.value().size() < kHeaderBytes || !headerIsSound(bytes.value())) return std::nullopt;
     Header header;
-    header.kind = (ArtKind)bytes[4];
-    header.noArtSeen = (bytes[5] & kFlagNoArtSeen) != 0;
-    header.sourceHash = readHash(bytes + 8);
+    header.kind = static_cast<ArtKind>(bytes.value()[4]);
+    header.noArtSeen = (bytes.value()[kFlagOffset] & kFlagNoArtSeen) != 0;
+    header.sourceHash = littleEndian(ByteView(bytes.value()).subspan(8, 8));
     return header;
 }
 
 bool ArtStore::write(const std::string &key, const ArtEntry &entry) {
-    const ShutdownGate::Entry place = m_gate.enter();
+    const QuitGate::Entry place = m_gate.enter();
     if (!place) return false;
 
     prepareDirectory();
     // A disk that can't say what's free is no place to fill up.
-    const std::optional<uint64_t> freeBytes = freeBytesAt(m_directory);
+    const Result<uint64_t> freeBytes = m_platform.files->freeSpace(m_directory);
     if (!freeBytes) {
         logOnce("album art cache isn't saving: can't read the disk's free space");
         return false;
     }
-    if (*freeBytes < m_limits.minFreeBytes) {
+    if (freeBytes.value() < m_limits.minFreeBytes) {
         logOnce("album art cache isn't saving: under " + std::to_string(m_limits.minFreeBytes >> 30) + " GiB free on the disk");
         return false;
     }
 
-    NSData *payload = entry.kind == ArtKind::NoArt ? nil : entry.payload;
-    const size_t payloadBytes = payload.length;
-    NSMutableData *file = [NSMutableData dataWithLength:kHeaderBytes + payloadBytes];
-    uint8_t *bytes = (uint8_t *)file.mutableBytes;
-    memcpy(bytes, kMagic, sizeof(kMagic));
-    bytes[4] = (uint8_t)entry.kind;
-    bytes[5] = entry.noArtSeen ? kFlagNoArtSeen : 0;
-    const uint64_t sourceHash = entry.kind == ArtKind::NoArt ? 0 : entry.sourceHash;
-    memcpy(bytes + 8, &sourceHash, sizeof(sourceHash));
-    if (payloadBytes > 0) memcpy(bytes + kHeaderBytes, payload.bytes, payloadBytes);
-    const uint64_t payloadHash = firstEightBytesOfSha256(bytes + kHeaderBytes, payloadBytes);
-    memcpy(bytes + 16, &payloadHash, sizeof(payloadHash));
+    const bool noArt = entry.kind == ArtKind::NoArt;
+    const ByteView payload = noArt || !entry.payload ? ByteView() : ByteView(*entry.payload);
+    Bytes file;
+    file.reserve(kHeaderBytes + payload.size());
+    file.assign(kMagic.begin(), kMagic.end());
+    file.resize(kHeaderBytes);
+    file[4] = static_cast<uint8_t>(entry.kind);
+    file[kFlagOffset] = entry.noArtSeen ? kFlagNoArtSeen : 0;
+    putLittleEndian(file, 8, noArt ? 0 : entry.sourceHash);
+    putLittleEndian(file, 16, firstEightBytesOfSha256(payload));
+    file.insert(file.end(), payload.begin(), payload.end());
 
-    const std::string name = hexName(key);
-    const int failure = writeAtomically(m_directory, m_directory + "/" + name + kFileSuffix,
-                                        m_directory + "/" + name + kTempSuffix, file);
-    if (failure != 0) {
-        logOnce("album art cache isn't saving to disk: " + std::string(std::strerror(failure)));
+    const std::string path = pathFor(key);
+    if (const Status written = m_platform.files->write(path, file); !written) {
+        // The console has no use for the path, which is only a hash.
+        std::string why = written.error().message;
+        if (why.starts_with(path + ": ")) why.erase(0, path.size() + 2);
+        logOnce("album art cache isn't saving to disk: " + why);
         return false;
     }
     return true;
 }
 
 bool ArtStore::replace(const std::string &key, const ArtEntry &entry) {
-    const ShutdownGate::Entry place = m_gate.enter();
+    const QuitGate::Entry place = m_gate.enter();
     if (!place) return false;
     if (write(key, entry)) return true;
     // write has a place of its own, and a quit between the two is no refusal.
@@ -311,141 +257,122 @@ bool ArtStore::replace(const std::string &key, const ArtEntry &entry) {
 }
 
 void ArtStore::setNoArtSeen(const std::string &key, bool seen) {
-    const ShutdownGate::Entry place = m_gate.enter();
+    const QuitGate::Entry place = m_gate.enter();
     if (!place) return;
-    const int fd = open(pathFor(key).c_str(), O_WRONLY | O_CLOEXEC);
-    if (fd < 0) return;
     const uint8_t flags = seen ? kFlagNoArtSeen : 0;
-    (void)!pwrite(fd, &flags, 1, 5);
-    close(fd);
+    (void)m_platform.files->writeAt(pathFor(key), kFlagOffset, ByteView(&flags, 1));
 }
 
 void ArtStore::remove(const std::string &key) {
-    unlink(pathFor(key).c_str());
+    removeFile(*m_platform.files, pathFor(key));
 }
 
 void ArtStore::sweep() {
-    const ShutdownGate::Entry place = m_gate.enter();
+    const QuitGate::Entry place = m_gate.enter();
     if (!place) return;
 
     // Bulk deletes are off this thread, as this thread's readers mustn't wait for them. A clear's trash stays
     // named as it was, so the worst a clear running with this can do is leave some of it for the next sweep.
-    ShutdownGate *gate = &m_gate;
-    const dispatch_queue_t deletes = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
-    const std::string parent = parentOf(m_directory);
-    const std::string trashPrefix = baseNameOf(m_directory) + kTrashInfix;
-    dispatch_group_async(m_background, deletes, ^{
-        const ShutdownGate::Entry deleting = gate->enter();
+    QuitGate *gate = &m_gate;
+    const std::shared_ptr<Files> files = m_platform.files;
+    m_deletes->post([gate, files, parent = path::parent(m_directory),
+                     prefix = std::string(path::fileName(m_directory)) + std::string(kTrashInfix)] {
+        const QuitGate::Entry deleting = gate->enter();
         if (!deleting) return;
-        DIR *directory = opendir(parent.c_str());
-        if (!directory) return;
-        while (struct dirent *entry = readdir(directory)) {
-            if (gate->isShuttingDown()) break;
-            if (strncmp(entry->d_name, trashPrefix.c_str(), trashPrefix.size()) != 0) continue;
-            removeTree(parent + "/" + entry->d_name, *gate);
+        const auto entries = files->list(parent);
+        if (!entries) return;
+        for (const FolderEntry &entry : entries.value()) {
+            if (gate->isShuttingDown()) return;
+            if (entry.name.starts_with(prefix)) removeTrash(*files, path::join(parent, entry.name), *gate);
         }
-        closedir(directory);
     });
 
     struct File {
         std::string name;
-        struct timespec modified;
+        WallTime modified;
         uint64_t bytes;
     };
-    std::vector<File> files;
+    std::vector<File> found;
     uint64_t total = 0;
-    DIR *directory = opendir(m_directory.c_str());
-    if (!directory) return;
-    while (struct dirent *entry = readdir(directory)) {
-        if (m_gate.isShuttingDown()) {
-            closedir(directory);
-            return;
-        }
-        if (hasSuffix(entry->d_name, kTempSuffix)) {
+    const auto entries = files->list(m_directory);
+    if (!entries) return;
+    for (const FolderEntry &entry : entries.value()) {
+        if (m_gate.isShuttingDown()) return;
+        if (entry.name.ends_with(kTempSuffix)) {
             // Every write is on this thread, so this one's from a crash or a quit.
-            unlinkat(dirfd(directory), entry->d_name, 0);
+            if (entry.info.type != FileInfo::Type::Folder) (void)files->remove(path::join(m_directory, entry.name));
             continue;
         }
-        if (!hasSuffix(entry->d_name, kFileSuffix)) continue;
-        struct stat info;
-        if (fstatat(dirfd(directory), entry->d_name, &info, 0) != 0 || !S_ISREG(info.st_mode)) continue;
-        files.push_back({entry->d_name, info.st_mtimespec, blockBytes(info)});
-        total += blockBytes(info);
+        if (!entry.name.ends_with(kFileSuffix) || entry.info.type != FileInfo::Type::File) continue;
+        found.push_back({entry.name, entry.info.modified, blockBytes(entry.info.size)});
+        total += found.back().bytes;
     }
-    closedir(directory);
 
     // Not knowing what's free isn't having none, which would take the cap to its floor and most of the store
     // with it. The next launch's sweep has another go.
-    const std::optional<uint64_t> freeBytes = freeBytesAt(m_directory);
+    const Result<uint64_t> freeBytes = files->freeSpace(m_directory);
     if (!freeBytes) return;
-    const uint64_t cap = artStoreCap(*freeBytes, total, m_limits);
+    const uint64_t cap = artStoreCap(freeBytes.value(), total, m_limits);
     const bool overBytes = total > cap;
     const uint64_t targetBytes = overBytes ? cap / 10 * 9 : total;
-    if (!overBytes && files.size() <= m_limits.maxEntries) return;
+    if (!overBytes && found.size() <= m_limits.maxEntries) return;
 
-    std::sort(files.begin(), files.end(), [](const File &a, const File &b) {
-        if (a.modified.tv_sec != b.modified.tv_sec) return a.modified.tv_sec < b.modified.tv_sec;
-        return a.modified.tv_nsec < b.modified.tv_nsec;
-    });
-    auto oldest = std::make_shared<std::vector<std::string>>();
-    size_t left = files.size();
-    for (const File &file : files) {
+    std::sort(found.begin(), found.end(), [](const File &a, const File &b) { return a.modified < b.modified; });
+    std::vector<std::string> oldest;
+    size_t left = found.size();
+    for (const File &file : found) {
         if (total <= targetBytes && left <= m_limits.maxEntries) break;
-        oldest->push_back(m_directory + "/" + file.name);
+        oldest.push_back(path::join(m_directory, file.name));
         total -= file.bytes;
         left--;
     }
 
     // A file written again or read while this runs goes all the same, which is one more miss, and a miss costs a fetch.
-    dispatch_group_async(m_background, deletes, ^{
-        const ShutdownGate::Entry deleting = gate->enter();
+    m_deletes->post([gate, files, oldest = std::move(oldest)] {
+        const QuitGate::Entry deleting = gate->enter();
         if (!deleting) return;
-        for (const std::string &path : *oldest) {
+        for (const std::string &path : oldest) {
             if (gate->isShuttingDown()) return;
-            unlink(path.c_str());
+            (void)files->remove(path);
         }
     });
 }
 
 void ArtStore::clear() {
-    const ShutdownGate::Entry place = m_gate.enter();
+    const QuitGate::Entry place = m_gate.enter();
     if (!place) return;
 
     std::string trash;
     for (uint32_t tries = 0; tries < 1000; tries++) {
-        const std::string candidate = m_directory + kTrashInfix + std::to_string(getpid()) + "." + std::to_string(m_trashCounter++);
-        if (rename(m_directory.c_str(), candidate.c_str()) == 0) {
-            trash = candidate;
-            break;
-        }
-        if (errno != ENOTEMPTY && errno != EEXIST) break;
+        const std::string candidate = m_directory + std::string(kTrashInfix) + std::to_string(m_platform.processId) + "." +
+                                      std::to_string(m_trashCounter++);
+        const Status renamed = m_platform.files->rename(m_directory, candidate, false);
+        if (renamed) trash = candidate;
+        if (renamed || renamed.error().kind != ErrorKind::Exists) break;
     }
     prepareDirectory();
     if (trash.empty()) return;
 
     // 12k files take about 1.7 s, which this thread's readers mustn't wait for.
-    ShutdownGate *gate = &m_gate;
-    dispatch_group_async(m_background, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        const ShutdownGate::Entry deleting = gate->enter();
-        if (deleting) removeTree(trash, *gate);
+    m_deletes->post([gate = &m_gate, files = m_platform.files, trash] {
+        const QuitGate::Entry deleting = gate->enter();
+        if (deleting) removeTrash(*files, trash, *gate);
     });
 }
 
 uint64_t ArtStore::bytesOnDisk() {
     uint64_t total = 0;
-    DIR *directory = opendir(m_directory.c_str());
-    if (!directory) return 0;
-    while (struct dirent *entry = readdir(directory)) {
-        if (!hasSuffix(entry->d_name, kFileSuffix) && !hasSuffix(entry->d_name, kTempSuffix)) continue;
-        struct stat info;
-        if (fstatat(dirfd(directory), entry->d_name, &info, 0) == 0 && S_ISREG(info.st_mode)) total += blockBytes(info);
+    const auto entries = m_platform.files->list(m_directory);
+    if (!entries) return 0;
+    for (const FolderEntry &entry : entries.value()) {
+        if (!entry.name.ends_with(kFileSuffix) && !entry.name.ends_with(kTempSuffix)) continue;
+        if (entry.info.type == FileInfo::Type::File) total += blockBytes(entry.info.size);
     }
-    closedir(directory);
     return total;
 }
 
 void ArtStore::waitForBackgroundForTesting() {
-    dispatch_group_wait(m_background, DISPATCH_TIME_FOREVER);
+    m_deletes->waitIdle(std::chrono::minutes(1));
 }
 
 uint64_t artStoreCap(uint64_t freeBytes, uint64_t storeBytes, const ArtStore::Limits &limits) {
@@ -478,4 +405,5 @@ ArtDecision decideArtAction(ArtAnswer answer, bool reachable, const ArtStored &s
     return {};
 }
 
-}  // namespace simplaylist::art
+}  // namespace art
+JL_COMPONENT_END

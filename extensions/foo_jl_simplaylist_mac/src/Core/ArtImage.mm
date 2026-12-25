@@ -6,7 +6,7 @@
 //
 
 #import "ArtImage.h"
-#import "ArtWash.h"
+#import "ArtWashImage.h"
 
 namespace simplaylist::art {
 

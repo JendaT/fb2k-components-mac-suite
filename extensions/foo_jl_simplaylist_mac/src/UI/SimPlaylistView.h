@@ -136,7 +136,7 @@ JL_COMPONENT_END
 @property (nonatomic, readonly) BOOL glassBackground;  // No fill of its own: glass mode, or hosted by the shell
 @property (nonatomic, readonly) NSInteger inlineAlbumSpacing;  // List: untinted rows between albums (0-2)
 // Album colors (P13 S1, experimental, off by default): each album group washed in a colour from its cover, which the cover
-// image carries (Core/ArtWash.h); a cover with none, the placeholder, or a List with no art column draws no wash. List and
+// image carries (Core/ArtWashImage.h); a cover with none, the placeholder, or a List with no art column draws no wash. List and
 // Rows wash each group's band evenly across the full width, with the cover's colours glowing around it, Grid the open
 // group's block, falling from its top; the playing and echo rows' tints go SourceOver so the wash shows through; a
 // cover's arrival redraws the whole visible rect. With it off every draw is as before.

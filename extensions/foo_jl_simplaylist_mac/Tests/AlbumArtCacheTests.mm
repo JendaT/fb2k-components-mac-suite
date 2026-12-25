@@ -7,19 +7,21 @@
 //  mount and a change of tags do, and what's left of it all when foobar2000 quits. The cases of a quit close the process's
 //  gate, so each runs in a process of its own: this binary again, with the case's name.
 //
-// TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkArt
-// TEST_DEPS: src/Core/ArtStore.mm src/Core/ArtImage.mm src/Core/SimPlaylistNotifications.mm src/UI/AlbumArtPlaceholder.mm
+// TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkArt -DJL_OBJC_PREFIX=ArtTest
+// TEST_DEPS: src/Core/ArtImage.mm src/Core/SimPlaylistNotifications.mm src/UI/AlbumArtPlaceholder.mm
+// TEST_DEPS: ../../shared/mac/MacFiles.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp ../../shared/mac/MacBridge.mm
 // TEST_FRAMEWORKS: AppKit CoreGraphics
 
 #import <Cocoa/Cocoa.h>
 #import "../src/Core/AlbumArtCache.h"
 #import "../src/Core/ArtImage.h"
-#import "../src/Core/ArtWash.h"
+#import "../src/Core/ArtWashImage.h"
 #import "../src/Core/SimPlaylistNotifications.h"
-#include "../src/Core/ArtStore.h"
+#import "../src/Core/ArtStorePlatform.h"
 #include "../src/Core/ShutdownGate.h"
 #include "../src/Integration/LayoutCache.h"
 #import "../src/UI/AlbumArtPlaceholder.h"
+#import "Bridge.h"
 #import "TestHarness.h"
 
 #include <algorithm>
@@ -115,7 +117,7 @@ ArtStore &artStoreForTest() {
     static ArtStore *store = [] {
         ArtStore::Limits limits;
         limits.minFreeBytes = 0;
-        return new ArtStore(g_root + "/art", limits, hostShutdownGate(), nullptr);
+        return new ArtStore(g_root + "/art", limits, hostQuitGate(), artStorePlatform(nullptr));
     }();
     return *store;
 }
@@ -131,7 +133,7 @@ void writeRow(const std::string &cover, NSData *payload, uint64_t hash, ArtKind 
     entry.kind = kind;
     entry.noArtSeen = seen;
     entry.sourceHash = hash;
-    entry.payload = payload;
+    if (payload) entry.payload = std::make_shared<const jl::Bytes>(jl::bytes(payload));
     CHECK(simplaylist::artStore().write(cover, entry), "the fixture: a row");
 }
 std::optional<ArtStore::Header> row(const std::string &cover) { return simplaylist::artStore().header(cover); }

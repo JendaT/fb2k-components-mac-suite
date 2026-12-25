@@ -1,14 +1,16 @@
 //
-//  ArtStoreTests.mm
+//  ArtStoreDiskTests.mm
 //  foo_simplaylist_mac
 //
-//  The local art store, in a temporary directory, and the table of what an answer does to it. The files of
-//  core/simplaylist/tests/fixtures/art-store are what users' disks
-//  hold already: never record them again.
+//  The local art store in a temporary directory: what the disk itself has a say in. The store's rules are in core's
+//  ArtStoreTests. The files of core/simplaylist/tests/fixtures/art-store are what users' disks hold already: never record
+//  them again.
 //
+// TEST_DEPS: ../../shared/mac/MacFiles.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp
 
 #import <Foundation/Foundation.h>
-#import "../src/Core/ArtStore.h"
+#import "../src/Core/ArtStorePlatform.h"
+#include "../src/Core/ShutdownGate.h"
 #import "TestHarness.h"
 
 #include <atomic>
@@ -33,7 +35,7 @@
 using namespace simplaylist;
 using namespace simplaylist::art;
 
-// Who deletes what, and on which thread. ArtStore.mm links against these.
+// Who deletes what, and on which thread. MacFiles.cpp links against these.
 static std::mutex g_deletesMutex;
 static std::vector<std::pair<std::string, pthread_t>> g_deletes;
 static std::function<void()> g_onDelete;
@@ -57,7 +59,7 @@ extern "C" int unlinkat(int fd, const char *path, int flags) {
     return real(fd, path, flags);
 }
 
-// The store's one way to the disk's free space, and a disk that won't say. ArtStore.mm links against this.
+// The store's one way to the disk's free space, and a disk that won't say. MacFiles.cpp links against this.
 static bool g_statfsFails = false;
 extern "C" int statfs(const char *path, struct statfs *into) {
     if (g_statfsFails) {
@@ -112,13 +114,11 @@ time_t modifiedAt(const std::string &path) {
     return stat(path.c_str(), &info) == 0 ? info.st_mtimespec.tv_sec : 0;
 }
 
-NSData *payloadOf(size_t length, uint8_t fill = 0x5A) {
-    NSMutableData *data = [NSMutableData dataWithLength:length];
-    memset(data.mutableBytes, fill, length);
-    return data;
+jl::SharedBytes payloadOf(size_t length, uint8_t fill = 0x5A) {
+    return std::make_shared<const jl::Bytes>(length, fill);
 }
 
-ArtEntry imageEntry(NSData *payload, uint64_t hash = 7, ArtKind kind = ArtKind::Jpeg) {
+ArtEntry imageEntry(jl::SharedBytes payload, uint64_t hash = 7, ArtKind kind = ArtKind::Jpeg) {
     ArtEntry entry;
     entry.kind = kind;
     entry.sourceHash = hash;
@@ -132,16 +132,27 @@ ArtStore::Limits openLimits() {
     return limits;
 }
 
+struct Lines final : jl::Log {
+    std::vector<std::string> &lines;
+    std::function<void()> each;
+    explicit Lines(std::vector<std::string> &to, std::function<void()> f = nullptr) : lines(to), each(std::move(f)) {}
+    void line(std::string_view text) override {
+        lines.emplace_back(text);
+        if (each) each();
+    }
+};
+
 // A store on a directory of its own, removed afterwards, with its log lines.
 struct Box {
     std::string root = makeTempDirectory();
     std::string directory = root + "/art";
-    ShutdownGate gate;
+    simplaylist::ShutdownGate gate;
+    QuitGateOf<simplaylist::ShutdownGate> quit{gate};
     std::vector<std::string> lines;
     std::unique_ptr<ArtStore> store;
 
     explicit Box(ArtStore::Limits limits = openLimits()) {
-        store = std::make_unique<ArtStore>(directory, limits, gate, [this](const std::string &line) { lines.push_back(line); });
+        store = std::make_unique<ArtStore>(directory, limits, quit, artStorePlatform(std::make_shared<Lines>(lines)));
     }
     ~Box() {
         // A test that made it read-only.
@@ -149,28 +160,6 @@ struct Box {
         removeAll(root);
     }
 };
-
-void testKeys() {
-    g_context = "keys";
-    CHECK(artStoreKey("mac-volume://AAAA-1/music/a.flac", 0) == artStoreKey("mac-volume://BBBB-2/music/a.flac", 0),
-          "two UUIDs of one share give one key");
-    CHECK(artStoreKey("mac-volume://AAAA-1/music/a.flac", 0) == "v:music/a.flac#0", "the form");
-    CHECK(artStoreKey("mac-volume://AAAA-1/music/a.flac", 0) != artStoreKey("mac-volume://AAAA-1/music/a.flac", 1),
-          "a subsong is its own cover");
-    CHECK(artStoreKey("mac-volume://AAAA-1/music/a.cue", 12) == "v:music/a.cue#12", "with its number");
-    CHECK(artStoreKey("file:///Music/a.flac", 0) == "f:/Music/a.flac#0", "file:// keeps its path as it is");
-    CHECK(artStoreKey("file:///Music/a%20b.flac", 0) == "f:/Music/a%20b.flac#0", "with nothing decoded");
-    CHECK(artStoreKey("tidal://track/1", 0) == "o:tidal://track/1#0", "any other scheme, whole");
-    CHECK(artStoreKey("/Music/a.flac", 0) == "o:/Music/a.flac#0", "a bare path");
-    CHECK(artStoreKey("mac-volume://no-slash", 0) == "o:mac-volume://no-slash#0", "a volume with no path has nothing to drop");
-    CHECK(artStoreKey(nullptr, 0) == "o:#0", "no path");
-
-    // e + combining acute against the one code point: two names, as the disk has them.
-    const std::string nfd = artStoreKey("mac-volume://A/caf\x65\xCC\x81.flac", 0);
-    const std::string nfc = artStoreKey("mac-volume://A/caf\xC3\xA9.flac", 0);
-    CHECK(nfd == "v:caf\x65\xCC\x81.flac#0", "NFD bytes stay");
-    CHECK(nfd != nfc, "and aren't folded into NFC");
-}
 
 void testRoundTrip() {
     g_context = "round trip";
@@ -182,7 +171,7 @@ void testRoundTrip() {
     CHECK(!box.store->read(jpeg), "nothing there yet");
     CHECK(!box.store->header(jpeg), "and no header");
 
-    NSData *payload = payloadOf(1000);
+    const jl::SharedBytes payload = payloadOf(1000);
     CHECK(box.store->write(jpeg, imageEntry(payload, 0x1122334455667788ull)), "a JPEG is written");
     CHECK(box.store->write(png, imageEntry(payloadOf(10), 9, ArtKind::Png)), "a PNG is written");
     ArtEntry noArt;
@@ -195,14 +184,14 @@ void testRoundTrip() {
     CHECK(readBack && readBack->kind == ArtKind::Jpeg, "its kind");
     CHECK(readBack && readBack->sourceHash == 0x1122334455667788ull, "its hash");
     CHECK(readBack && !readBack->noArtSeen, "no flag");
-    CHECK(readBack && [readBack->payload isEqualToData:payload], "its payload");
+    CHECK(readBack && *readBack->payload == *payload, "its payload");
 
     const std::optional<ArtEntry> png2 = box.store->read(png);
     CHECK(png2 && png2->kind == ArtKind::Png, "a PNG stays one");
 
     const std::optional<ArtEntry> none2 = box.store->read(none);
     CHECK(none2 && none2->kind == ArtKind::NoArt, "no art reads as that");
-    CHECK(none2 && none2->payload == nil, "with no payload");
+    CHECK(none2 && !none2->payload, "with no payload");
     CHECK(none2 && none2->sourceHash == 0, "and a hash of 0");
     CHECK_EQ(readBytes(box.store->pathForTesting(none)).size(), 24, "and is just the header");
 
@@ -211,7 +200,7 @@ void testRoundTrip() {
 
     CHECK(box.store->write(jpeg, imageEntry(payloadOf(20, 1), 2)), "written again");
     const std::optional<ArtEntry> again = box.store->read(jpeg);
-    CHECK(again && again->sourceHash == 2 && again->payload.length == 20, "the new one replaces it");
+    CHECK(again && again->sourceHash == 2 && again->payload->size() == 20, "the new one replaces it");
 
     box.store->remove(jpeg);
     CHECK(!box.store->read(jpeg), "removed");
@@ -265,7 +254,7 @@ void testCorruption() {
     expectMiss({}, "empty");
 
     // A kind that needs a payload, with none. The hash of nothing is right, so only the kind can say.
-    CHECK(box.store->write(key, imageEntry(nil)), "an image with no payload gets written");
+    CHECK(box.store->write(key, imageEntry(nullptr)), "an image with no payload gets written");
     CHECK(!box.store->read(key), "and doesn't read");
     CHECK(!exists(path), "and goes");
 
@@ -584,19 +573,6 @@ void testTrashSymlink() {
     CHECK(exists(elsewhere + "/kept.art"), "a clear leaves what the link points at");
 }
 
-void testCapFormula() {
-    g_context = "the cap";
-    const ArtStore::Limits limits;
-    const uint64_t GiB = 1ull << 30;
-    const uint64_t MiB = 1ull << 20;
-    CHECK_EQ(artStoreCap(100 * GiB, 0, limits), GiB, "a roomy disk stops at 1 GiB");
-    CHECK_EQ(artStoreCap(11 * GiB, 0, limits), GiB, "11 GiB free would be 1.1, so 1 GiB");
-    CHECK_EQ(artStoreCap(5 * GiB, 0, limits), 5 * GiB / 10, "5 GiB free: a tenth");
-    CHECK_EQ(artStoreCap(5 * GiB, GiB, limits), 6 * GiB / 10, "what the store holds counts as free");
-    CHECK_EQ(artStoreCap(100 * MiB, 0, limits), 128 * MiB, "the floor");
-    CHECK_EQ(artStoreCap(0, 0, limits), 128 * MiB, "even with nothing free");
-}
-
 void testFreeSpaceGuard() {
     g_context = "the guard on free space";
     ArtStore::Limits limits = openLimits();
@@ -639,7 +615,7 @@ void testRefusedReplace() {
     ArtStore::Limits limits = openLimits();
     limits.minFreeBytes = UINT64_MAX;
     std::vector<std::string> lines;
-    ArtStore full(box.directory, limits, box.gate, [&lines](const std::string &line) { lines.push_back(line); });
+    ArtStore full(box.directory, limits, box.quit, artStorePlatform(std::make_shared<Lines>(lines)));
     CHECK(!full.replace(key, imageEntry(payloadOf(32), 4)), "with no room it isn't");
     CHECK(!full.read(key).has_value(), "and a read finds nothing");
     CHECK(!exists(box.store->pathForTesting(key)), "no file");
@@ -665,7 +641,8 @@ void testGateClosesDuringReplace() {
 
     ArtStore::Limits limits = openLimits();
     limits.minFreeBytes = UINT64_MAX;
-    ArtStore full(box.directory, limits, box.gate, [&box](const std::string &) { box.gate.beginShutdown(); });
+    std::vector<std::string> lines;
+    ArtStore full(box.directory, limits, box.quit, artStorePlatform(std::make_shared<Lines>(lines, [&box] { box.gate.beginShutdown(); })));
     CHECK(!full.replace(key, imageEntry(payloadOf(32), 2)), "not written");
     CHECK(readBytes(box.store->pathForTesting(key)) == before, "and the row is as it was");
 }
@@ -820,69 +797,10 @@ void testBytes() {
     CHECK_EQ(box.store->bytesOnDisk(), blocks, "by blocks: entries and temp files, and nothing else");
 }
 
-void testDecisionTable() {
-    g_context = "what an answer does";
-    const uint64_t kHash = 42;
-    const ArtStored none;
-    ArtStored image;
-    image.present = true;
-    image.kind = ArtKind::Jpeg;
-    image.sourceHash = kHash;
-    ArtStored imageFlagged = image;
-    imageFlagged.noArtSeen = true;
-    ArtStored noArt;
-    noArt.present = true;
-    noArt.kind = ArtKind::NoArt;
-
-    const struct {
-        ArtAnswer answer;
-        bool reachable;
-        ArtStored stored;
-        uint64_t hash;
-        bool seenThisSession;
-        ArtDecision::Write write;
-        ArtDecision::Show show;
-        const char *what;
-    } kRows[] = {
-        {ArtAnswer::Image, true, none, kHash, false, ArtDecision::WriteImage, ArtDecision::Image, "image, nothing stored"},
-        {ArtAnswer::Image, true, image, kHash, false, ArtDecision::None, ArtDecision::Keep, "image, same hash"},
-        {ArtAnswer::Image, true, imageFlagged, kHash, false, ArtDecision::ClearSeen, ArtDecision::Keep, "image, same hash, flag set"},
-        {ArtAnswer::Image, true, imageFlagged, kHash, true, ArtDecision::ClearSeen, ArtDecision::Keep, "also when set this session"},
-        {ArtAnswer::Image, true, image, kHash + 1, false, ArtDecision::WriteImage, ArtDecision::Image, "image, another hash"},
-        {ArtAnswer::Image, true, imageFlagged, kHash + 1, false, ArtDecision::WriteImage, ArtDecision::Image, "another hash, flag set"},
-        {ArtAnswer::Image, true, noArt, kHash, false, ArtDecision::WriteImage, ArtDecision::Image, "image, no art stored"},
-        {ArtAnswer::Image, false, none, kHash, false, ArtDecision::WriteImage, ArtDecision::Image, "an image needs no reachability"},
-        {ArtAnswer::NotFound, true, none, 0, false, ArtDecision::WriteNoArt, ArtDecision::Negative, "not found, nothing stored"},
-        {ArtAnswer::NotFound, true, noArt, 0, false, ArtDecision::None, ArtDecision::Keep, "not found, no art stored"},
-        {ArtAnswer::NotFound, true, image, 0, false, ArtDecision::SetSeen, ArtDecision::Keep, "not found, image: the first"},
-        {ArtAnswer::NotFound, true, imageFlagged, 0, true, ArtDecision::None, ArtDecision::Keep, "the second, this session"},
-        {ArtAnswer::NotFound, true, imageFlagged, 0, false, ArtDecision::WriteNoArt, ArtDecision::Negative, "the second, an earlier launch"},
-        {ArtAnswer::NotFound, false, none, 0, false, ArtDecision::None, ArtDecision::RetryLater, "not reachable, nothing stored"},
-        {ArtAnswer::NotFound, false, image, 0, false, ArtDecision::None, ArtDecision::Keep, "not reachable, image"},
-        {ArtAnswer::NotFound, false, imageFlagged, 0, false, ArtDecision::None, ArtDecision::Keep, "not reachable, image, flag set"},
-        {ArtAnswer::NotFound, false, noArt, 0, false, ArtDecision::None, ArtDecision::Keep, "not reachable, no art"},
-        {ArtAnswer::Failed, true, none, 0, false, ArtDecision::None, ArtDecision::RetryLater, "failed, nothing stored"},
-        {ArtAnswer::Failed, false, none, 0, false, ArtDecision::None, ArtDecision::RetryLater, "failed and not reachable"},
-        {ArtAnswer::Failed, true, image, 0, false, ArtDecision::None, ArtDecision::Keep, "failed, image"},
-        {ArtAnswer::Failed, true, imageFlagged, 0, false, ArtDecision::None, ArtDecision::Keep, "failed, image, flag set"},
-        {ArtAnswer::Failed, true, noArt, 0, false, ArtDecision::None, ArtDecision::Keep, "failed, no art"},
-        {ArtAnswer::Aborted, true, none, 0, false, ArtDecision::None, ArtDecision::Keep, "aborted, nothing stored"},
-        {ArtAnswer::Aborted, true, image, 0, false, ArtDecision::None, ArtDecision::Keep, "aborted, image"},
-        {ArtAnswer::Aborted, true, imageFlagged, 0, false, ArtDecision::None, ArtDecision::Keep, "aborted, image, flag set"},
-        {ArtAnswer::Aborted, true, noArt, 0, false, ArtDecision::None, ArtDecision::Keep, "aborted, no art"},
-    };
-    for (const auto &row : kRows) {
-        const ArtDecision decision = decideArtAction(row.answer, row.reachable, row.stored, row.hash, row.seenThisSession);
-        CHECK(decision.write == row.write, row.what);
-        CHECK(decision.show == row.show, row.what);
-    }
-}
-
 }  // namespace
 
 int main() {
     @autoreleasepool {
-        testKeys();
         testRoundTrip();
         testCorruption();
         testFlag();
@@ -894,7 +812,6 @@ int main() {
         testSweepDeletesOffThread();
         testSweepDeletesStopAtQuit();
         testTrashSymlink();
-        testCapFormula();
         testFreeSpaceGuard();
         testReadOnlyDirectory();
         testRefusedReplace();
@@ -905,7 +822,6 @@ int main() {
         testOldStore();
         testWords();
         testBytes();
-        testDecisionTable();
     }
     TEST_MAIN_END();
 }

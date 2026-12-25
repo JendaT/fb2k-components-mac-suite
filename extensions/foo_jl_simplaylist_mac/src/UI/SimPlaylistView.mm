@@ -17,7 +17,7 @@
 #import "IconGlyphs.h"
 #include "simplaylist/ArtColumnMarks.h"
 #include "simplaylist/ArtSize.h"
-#import "../Core/ArtWash.h"
+#import "../Core/ArtWashImage.h"
 #import "../Core/ColumnDefinition.h"
 #include "simplaylist/GroupPadding.h"
 #include "simplaylist/GroupLayout.h"

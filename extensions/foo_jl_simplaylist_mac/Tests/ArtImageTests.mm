@@ -3,21 +3,25 @@
 //  foo_simplaylist_mac
 //
 //  A cover's pixels through the store's formats: that a hit shows what a miss shows, and that going
-//  through JPEG doesn't shift the colours. Album colors (P13 S1, Core/ArtWash.h): a decode attaches no
+//  through JPEG doesn't shift the colours. Album colors (P13 S1, Core/ArtWashImage.h): a decode attaches no
 //  wash while they aren't wanted, and while they are, a coloured cover's wash at its hue, a grey cover's
 //  neutral one, none for a cover with too few opaque pixels, the same pixels either way, a flat cover's glow
 //  in its wash's colour, and a hit's wash the miss's. The flag's follow of the stored option: the clear once
 //  per turn on.
 //
 // TEST_FRAMEWORKS: CoreGraphics
-// TEST_DEPS: src/Core/ArtStore.mm
+// TEST_DEPS: ../../shared/mac/MacFiles.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=ArtTest
 // TEST_FRAMEWORKS: AppKit
 
 #import <Cocoa/Cocoa.h>
 #import "../src/Core/ArtImage.h"
-#import "../src/Core/ArtWash.h"
+#import "../src/Core/ArtStorePlatform.h"
+#include "../src/Core/ShutdownGate.h"
+#import "../src/Core/ArtWashImage.h"
 #include "simplaylist/ArtSize.h"
 #include "../src/Core/CoreNames.h"
+#import "Bridge.h"
 #import "TestHarness.h"
 
 #include <algorithm>
@@ -166,8 +170,7 @@ void testFormats() {
 }
 
 // A miss: the host's bytes rendered for the store and encoded, and what a panel's shown is the decode of that,
-// which is what the fetch in AlbumArtCache.mm does. A hit: those bytes through a store's file, then the same decode.
-// Nothing here links AlbumArtCache.mm, so that it keeps to this is for the scratch harness's row.
+// which is what the art cache does. A hit: those bytes through a store's file, then the same decode.
 void testHitEqualsMiss() {
     g_context = "a hit shows what a miss shows";
     char pattern[] = "/tmp/spl_artimage_XXXXXX";
@@ -175,7 +178,8 @@ void testHitEqualsMiss() {
     simplaylist::ShutdownGate gate;
     ArtStore::Limits limits;
     limits.minFreeBytes = 0;
-    ArtStore store(root + "/art", limits, gate, nullptr);
+    QuitGateOf<simplaylist::ShutdownGate> quit(gate);
+    ArtStore store(root + "/art", limits, quit, artStorePlatform(nullptr));
 
     const struct {
         NSData *file;
@@ -192,8 +196,9 @@ void testHitEqualsMiss() {
         NSImage *image = artFromBytes(source.file);
         ArtEntry entry;
         entry.sourceHash = artSourceHash(source.file.bytes, source.file.length);
-        entry.payload = artEncode(artForStore(image), &entry.kind);
-        CHECK(entry.payload != nil, source.what);
+        NSData *payload = artEncode(artForStore(image), &entry.kind);
+        CHECK(payload != nil, source.what);
+        entry.payload = std::make_shared<const jl::Bytes>(jl::bytes(payload));
         CHECK(entry.kind == source.kind, source.what);
         CHECK(store.write(cover, entry), source.what);
         const std::optional<ArtEntry> stored = store.read(cover);
@@ -202,14 +207,14 @@ void testHitEqualsMiss() {
         const NSSize kept = pixels(artForStore(image));
 
         for (const CGFloat size : {32.0, 64.0, 127.0, 128.0, 256.0, 296.0, 308.0, 511.0, 512.0}) {
-            NSImage *miss = artDecode(entry.payload, size);
-            NSImage *hit = artDecode(stored->payload, size);
+            NSImage *miss = artDecode(payload, size);
+            NSImage *hit = artDecode(jl::data(stored->payload), size);
             CHECK(miss && hit && miss != hit, source.what);
             CHECK(samePixels(miss, hit), source.what);
             CHECK(NSEqualSizes(pixels(hit), NSMakeSize(MIN(size, kept.width), MIN(size, kept.height))), "at that size, capped per side");
         }
         ArtKind again = ArtKind::NoArt;
-        CHECK([artEncode(artForStore(artFromBytes(source.file)), &again) isEqualToData:entry.payload], "and the same source makes the same bytes");
+        CHECK([artEncode(artForStore(artFromBytes(source.file)), &again) isEqualToData:payload], "and the same source makes the same bytes");
     }
 
     // Going through the encode does something, so those two matching says something: the source straight to a size,

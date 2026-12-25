@@ -11,6 +11,8 @@
 #pragma once
 
 #include "common/ShutdownGate.h"
+#include "simplaylist/QuitGate.h"
+#include "CoreNames.h"
 
 #if SIMPLAYLIST_PROBE
 #include "ProbeMainTime.h"
@@ -39,6 +41,12 @@ using GateHeld = jl::GateHeld<T, ShutdownGate>;
 // too, and a worker that outlasted the wait still has to leave.
 inline ShutdownGate &hostShutdownGate() {
     static ShutdownGate *gate = new ShutdownGate();
+    return *gate;
+}
+
+// The same, for core's classes. Never destroyed either.
+inline QuitGate &hostQuitGate() {
+    static QuitGate *gate = new QuitGateOf<ShutdownGate>(hostShutdownGate());
     return *gate;
 }
 

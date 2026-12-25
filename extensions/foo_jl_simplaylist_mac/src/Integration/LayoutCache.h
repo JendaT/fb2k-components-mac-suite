@@ -9,7 +9,7 @@
 
 #pragma once
 
-#include "../Core/ArtStore.h"
+#include "simplaylist/ArtStore.h"
 #include "../Core/GroupCacheStore.h"
 #include "simplaylist/PlaylistViewportSession.h"
 #include "simplaylist/ShowHold.h"
