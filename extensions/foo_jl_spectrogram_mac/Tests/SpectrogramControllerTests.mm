@@ -9,10 +9,12 @@
 //  Run with JL_RECORD=1 to write the file again.
 //
 
-// TEST_DEPS: src/UI/SpectrogramController.mm src/Integration/SpectrogramSource.cpp src/Core/SpectrogramVdsp.cpp ../../shared/mac/MacBridge.mm
+// TEST_DEPS: src/UI/SpectrogramController.mm ../../core/spectrogram/fb2k/SpectrogramHost.cpp src/Core/SpectrogramVdsp.cpp ../../shared/mac/MacBridge.mm
 
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>
+#include "spectrogram/fb2k/SpectrogramSource.h"
+#include "spectrogram/tests/FakeSource.h"
 #include "spectrogram/tests/Recorded.h"
 #import "../src/UI/SpectrogramController.h"
 #include "StubServices.h"
@@ -24,6 +26,9 @@ static void tellSettingsChanged() {
 
 __asm__(".linker_option \"-framework\", \"Cocoa\"");
 __asm__(".linker_option \"-framework\", \"QuartzCore\"");
+
+namespace stub { static jl::spectrogram::FakePlayback playback; }
+std::unique_ptr<jl::spectrogram::AudioSource> jl::spectrogram::makeAudioSource() { return std::make_unique<FakeSource>(stub::playback); }
 
 namespace {
 int g_columns = 0;

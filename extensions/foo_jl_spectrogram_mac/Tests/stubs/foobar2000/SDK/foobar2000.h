@@ -2,11 +2,10 @@
 
 //
 // The part of the SDK that the panel, its preferences page and its layer in
-// core/spectrogram/fb2k use, with settings in memory and an invented playback:
-// enough to compile and run them in a test.
+// core/spectrogram/fb2k use, with settings in memory: enough to compile and
+// run them in a test.
 //
 
-#include "spectrogram/tests/PlaybackScript.h"
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -25,22 +24,11 @@ struct GUID {
     uint8_t  Data4[8];
 };
 
-namespace pfc {
-class string8 {
-public:
-    string8& operator<<(const char* s) { _text += s; return *this; }
-    const char* c_str() const { return _text.c_str(); }
-private:
-    std::string _text;
-};
-}
-
 // Pointers to objects that are never freed.
 template <class T> class service_ptr_t {
 public:
     service_ptr_t(T* object = nullptr) : _object(object) {}
     bool is_valid() const { return _object != nullptr; }
-    void release() { if (_object) _object->released(); _object = nullptr; }
     T* operator->() const { return _object; }
 private:
     T* _object;
@@ -53,7 +41,6 @@ public:
 using service_ptr = service_ptr_t<service_base>;
 
 namespace stub {
-inline jl::spectrogram::FakePlayback playback;
 inline std::string log;                      // what was asked of foobar2000's user interface and console
 template <class T> std::vector<T*>& services() { static std::vector<T*> all; return all; }
 }
@@ -76,13 +63,6 @@ public:
     virtual const char* get_name() = 0;
     virtual GUID get_guid() = 0;
     virtual GUID get_parent_guid() = 0;
-};
-
-class playback_control {
-public:
-    static playback_control* get() { static playback_control control; return &control; }
-    bool is_playing() { return stub::playback.playing; }
-    bool is_paused() { return stub::playback.paused; }
 };
 
 class ui_control {

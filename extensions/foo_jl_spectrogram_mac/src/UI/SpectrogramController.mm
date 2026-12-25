@@ -8,41 +8,27 @@
 #include "../Core/SpectrogramCore.h"
 #include "../Core/SpectrogramVdsp.h"
 #include "../Integration/SpectrogramServices.h"
-#include "../Integration/SpectrogramSource.h"
+#include "spectrogram/PanelMenu.h"
 #include "spectrogram/SlotPresentation.h"
-#include "spectrogram/fb2k/SpectrogramIds.h"
+#include "spectrogram/SpectrogramSession.h"
+#include "spectrogram/fb2k/SpectrogramHost.h"
+#include "spectrogram/fb2k/SpectrogramSource.h"
 #import "Bridge.h"
 #include <memory>
-#include <vector>
-#include <mutex>
-#include <atomic>
-#include <algorithm>
 #include <Carbon/Carbon.h>  // kVK_Escape
 #import <QuartzCore/QuartzCore.h>
 
-namespace {
-    // Shortest time between ticks. On fast displays this takes every second (or
-    // third) refresh, an even cadence of 60-90 fps instead of drawing at up to 240 Hz.
-    const CFTimeInterval kMinTickInterval = 0.0105;
-}
-
 @interface SpectrogramController () {
-    std::unique_ptr<SpectrogramEngine> _engine;
-    std::unique_ptr<SpectrogramSource> _source;
-    std::vector<float> _samples;
-    std::vector<float> _levels;
+    std::unique_ptr<jl::spectrogram::SpectrogramSession> _session;
+    jl::spectrogram::FramePacer _pacer;
     id _displayLink;         // CADisplayLink (macOS 14+); otherwise _timer drives ticks
     NSTimer *_timer;
-    CFTimeInterval _lastTick; // time of the previous tick, 0 before the first
 
-    int    _channel;
-    int    _scrollSpeed;     // points per second
-    bool   _frozen;
-    SpectrogramClock _clock;
     // From the host's parameters at init; never saved, never changed by a
     // settings reload. Classic unless JL Shell hosts the panel.
     jl::spectrogram::SlotPresentation _presentation;
     jl::SettingsChanged::Token _settingsChanged;
+    jl::spectrogram::QuitHook _quitHook;
 }
 @property (nonatomic, readwrite) SpectrogramView *spectrogramView;
 - (void)shutdownForQuit;
@@ -62,40 +48,6 @@ API_AVAILABLE(macos(14.0))
     [self.controller displayLinkFired:link];
 }
 @end
-
-// Registry of live controllers so we can release visualisation streams before
-// the core tears down the vis backend at quit. Holding an open stream during
-// component shutdown triggers exception_service_not_found.
-namespace {
-    std::mutex g_controllersMutex;
-    std::vector<__weak SpectrogramController*> g_controllers;
-    std::atomic<bool> g_shutdown{false};
-
-    void registerController(SpectrogramController* c) {
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        g_controllers.push_back(c);
-    }
-    void unregisterController(SpectrogramController* c) {
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        g_controllers.erase(std::remove_if(g_controllers.begin(), g_controllers.end(),
-            [c](__weak SpectrogramController* w){ return w == nil || w == c; }),
-            g_controllers.end());
-    }
-}
-
-// Release streams and stop timers before the service system shuts down.
-class spectrogram_initquit : public initquit {
-public:
-    void on_quit() override {
-        g_shutdown.store(true);
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        for (__weak SpectrogramController* w : g_controllers) {
-            SpectrogramController* c = w;
-            if (c) [c shutdownForQuit];
-        }
-    }
-};
-FB2K_SERVICE_FACTORY(spectrogram_initquit);
 
 #pragma mark - Full-screen window
 
@@ -142,8 +94,7 @@ namespace {
 - (instancetype)initWithParameters:(NSDictionary *)parameters {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _engine = std::make_unique<SpectrogramEngine>(spectrogramVdspLevels);
-        _source = std::make_unique<SpectrogramSource>();
+        _session = std::make_unique<jl::spectrogram::SpectrogramSession>(jl::spectrogram::makeAudioSource(), spectrogramVdspLevels);
         _presentation = jl::spectrogram::presentationFor(jl::hostSlot(jl::hostParameters(parameters)));
     }
     return self;
@@ -195,8 +146,7 @@ namespace {
 
     __weak typeof(self) weakSelf = self;
     _settingsChanged = spectrogramSettingsChanged().add([weakSelf](const jl::SettingsChange&) { [weakSelf applySettings]; });
-
-    registerController(self);
+    _quitHook = jl::spectrogram::QuitHook([weakSelf] { [weakSelf shutdownForQuit]; });
 
     // Start now as well: appearance callbacks are not guaranteed for a view
     // hosted inside the foobar2000 layout. tick guards on window visibility.
@@ -210,49 +160,38 @@ namespace {
 
 // Hidden (a page or tab switch, a folded pane) or the window ordered out:
 // stop drawing but keep the stream and the picture. A new stream has no audio
-// for the first seconds of playback (SpectrogramSource.h), which was the delay
+// for the first seconds of playback (AudioSource::open), which was the delay
 // before the picture moved each time the panel was shown again. The clock
 // starts over, so the columns drawn after the next show join the kept picture
 // with a visible seam.
 - (void)viewDidDisappear {
     [super viewDidDisappear];
     [self stopTimer];
-    _clock.reset();
+    _session->pause();
 }
 
 - (void)shutdownForQuit {
     [self stopTimer];
-    [self suspendSource];
-}
-
-// Releases the stream: the view left its window, or quit.
-- (void)suspendSource {
-    if (_source) _source->suspend();
-    _clock.reset();
+    _session->close();
 }
 
 - (void)dealloc {
     [self stopTimer];
-    unregisterController(self);
 }
 
 #pragma mark - Settings
 
 - (void)applySettings {
     [self.spectrogramView reloadSettings];
-
-    const spectrogram_config::Analysis analysis = spectrogram_config::readAnalysis(spectrogramSettings());
-    _engine->configure(analysis.engine);
-    _channel = analysis.channel;
-    _scrollSpeed = analysis.scrollSpeed;
+    _session->apply(spectrogram_config::readAnalysis(spectrogramSettings()));
 }
 
 #pragma mark - Timer
 
 - (void)startTimer {
     [self stopTimer];
-    if (g_shutdown.load()) return;
-    _lastTick = 0;
+    if (jl::spectrogram::quitting()) return;
+    _pacer.restart();
 
     // A display link fires in step with the screen's refresh, so each displayed
     // frame moves the picture by the same amount. A free-running timer drifts
@@ -290,74 +229,28 @@ namespace {
 }
 
 - (void)displayLinkFired:(CADisplayLink *)link {
-    const CFTimeInterval now = link.timestamp;
-    if (_lastTick > 0 && now - _lastTick < kMinTickInterval) return;
-    [self tickAt:now];
+    if (_pacer.due(link.timestamp)) [self tickAt:link.timestamp];
 }
 
-// Whether the core is playing and not paused. The stream time alone cannot
-// tell a pause from a gap in its updates.
-static bool playbackRunning() {
-    try {
-        auto pc = playback_control::get();
-        return pc->is_playing() && !pc->is_paused();
-    } catch (...) {
-        return false;
-    }
-}
-
-// Columns sit on a fixed time grid (one per device pixel of travel). Each tick
-// renders the grid points SpectrogramClock says the display has passed.
 - (void)tickAt:(CFTimeInterval)host {
     @autoreleasepool {
-        if (g_shutdown.load()) { [self stopTimer]; return; }
-        _lastTick = host;
+        if (jl::spectrogram::quitting()) { [self stopTimer]; return; }
+        _pacer.drawn(host);
 
         NSWindow *window = self.view.window;
         if (!window || self.view.isHiddenOrHasHiddenAncestor) return;
         JLPixelSnapContent(self.view, self.spectrogramView);
         // Skip fully covered windows, e.g. the panel while full screen is up.
         if (!(window.occlusionState & NSWindowOcclusionStateVisible)) {
-            _clock.reset();
+            _session->pause();
             return;
         }
 
         SpectrogramView *view = self.spectrogramView;
-        const NSInteger rows = [view plotRows];
-        if (_frozen || rows <= 0 || !playbackRunning()) {
-            _clock.reset();
-            return;
-        }
-
-        double streamTime = 0;
-        const bool haveStreamTime = _source->now(streamTime);
-        const double hop = 1.0 / (_scrollSpeed * [view columnsPerPoint]);
-        const int due = _clock.due(host, haveStreamTime, streamTime, hop);
-
-        _engine->setRows((int)rows);
-        _levels.resize((size_t)rows);
-
-        int produced = 0;
-        bool retried = false;
-        while (produced < due) {
-            const double time = _clock.next(hop);
-            _engine->setSampleRate(_source->sampleRate());
-            if (!_source->read(time, _engine->windowLength(), _channel, _samples)) {
-                // A new sample rate changes the window length: read again.
-                // Otherwise the audio is not there yet; pick up next tick.
-                if (!retried && _source->sampleRate() != _engine->sampleRate()) {
-                    retried = true;
-                    continue;
-                }
-                break;
-            }
-            _engine->renderColumn(_samples.data(), _levels.data());
-            [view appendColumn:_levels.data() rows:rows];
-            _clock.advance(hop);
-            produced++;
-        }
+        const std::optional<double> phase = _session->frame(host, (int)[view plotRows], [view columnsPerPoint],
+            [view](const float *levels, int rows) { [view appendColumn:levels rows:rows]; });
         // Every frame, so the sub-column phase keeps the picture moving evenly.
-        [view flushWithPhase:_clock.phase(hop)];
+        if (phase) [view flushWithPhase:*phase];
     }
 }
 
@@ -366,65 +259,45 @@ static bool playbackRunning() {
 - (void)spectrogramViewDidMoveToWindow:(SpectrogramView *)view {
     // At quit on_quit has released the streams; creating one now would throw
     // exception_service_not_found when the core tears down.
-    if (g_shutdown.load()) { [self stopTimer]; return; }
+    if (jl::spectrogram::quitting()) { [self stopTimer]; return; }
     if (view.window) {
         // Hidden or not: by the time a hidden page or folded pane is shown,
         // the stream has its audio. A display link is tied to its window's
         // screen: make a new one, once the view is visible.
-        _source->ensureStream();
+        _session->open();
         if (!view.isHiddenOrHasHiddenAncestor) [self startTimer];
     } else {
         [self stopTimer];
-        [self suspendSource];
+        _session->close();
     }
 }
 
 // viewDidAppear starts the timer too; this covers a panel that was hidden
 // when it entered the window, should the host not send appearance callbacks.
 - (void)spectrogramViewDidUnhide:(SpectrogramView *)view {
-    if (g_shutdown.load() || _displayLink || _timer) return;
+    if (jl::spectrogram::quitting() || _displayLink || _timer) return;
     if (!view.window || view.isHiddenOrHasHiddenAncestor) return;
     [self startTimer];
 }
 
 - (void)spectrogramViewRequestsContextMenu:(SpectrogramView *)view atPoint:(NSPoint)point {
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Spectrogram"];
-
-    NSMenuItem *fullScreen = [[NSMenuItem alloc] initWithTitle:g_fullScreenWindow ? @"Exit Full Screen" : @"Full Screen"
-                                                        action:@selector(menuToggleFullScreen:)
-                                                 keyEquivalent:@""];
-    fullScreen.target = self;
-    [menu addItem:fullScreen];
-    [menu addItem:[NSMenuItem separatorItem]];
-
-    NSMenuItem *freeze = [[NSMenuItem alloc] initWithTitle:@"Freeze"
-                                                    action:@selector(menuToggleFreeze:)
-                                             keyEquivalent:@""];
-    freeze.target = self;
-    freeze.state = _frozen ? NSControlStateValueOn : NSControlStateValueOff;
-    [menu addItem:freeze];
-
-    NSMenuItem *clear = [[NSMenuItem alloc] initWithTitle:@"Clear"
-                                                   action:@selector(menuClear:)
-                                            keyEquivalent:@""];
-    clear.target = self;
-    [menu addItem:clear];
-
-    [menu addItem:[NSMenuItem separatorItem]];
-
-    NSMenuItem *prefs = [[NSMenuItem alloc] initWithTitle:@"Preferences..."
-                                                   action:@selector(menuShowPreferences:)
-                                            keyEquivalent:@""];
-    prefs.target = self;
-    [menu addItem:prefs];
+    __weak typeof(self) weakSelf = self;
+    NSMenu *menu = jl::menu(jl::spectrogram::panelMenu(g_fullScreenWindow != nil, _session->frozen()),
+                            [weakSelf](int command) { [weakSelf runCommand:command]; });
+    menu.title = @"Spectrogram";
     [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
 }
 
-- (void)spectrogramViewRequestsFullScreenToggle:(SpectrogramView *)view {
-    [self toggleFullScreen];
+- (void)runCommand:(int)command {
+    switch (command) {
+        case jl::spectrogram::CommandFullScreen:  [self toggleFullScreen]; break;
+        case jl::spectrogram::CommandFreeze:      _session->toggleFrozen(); break;
+        case jl::spectrogram::CommandClear:       [self.spectrogramView clear]; break;
+        case jl::spectrogram::CommandPreferences: jl::spectrogram::showPreferencesPage(); break;
+    }
 }
 
-- (void)menuToggleFullScreen:(NSMenuItem *)sender {
+- (void)spectrogramViewRequestsFullScreenToggle:(SpectrogramView *)view {
     [self toggleFullScreen];
 }
 
@@ -432,7 +305,7 @@ static bool playbackRunning() {
 // one is already open) it exits.
 - (void)toggleFullScreen {
     if (g_fullScreenWindow) { [g_fullScreenWindow exitFullScreen]; return; }
-    if (g_shutdown.load()) return;
+    if (jl::spectrogram::quitting()) return;
 
     NSScreen *screen = self.view.window.screen ?: NSScreen.mainScreen;
     const NSRect frame = screen.visibleFrame;
@@ -470,25 +343,6 @@ static bool playbackRunning() {
     g_fullScreenWindow = w;
     [w makeKeyAndOrderFront:nil];
     [w toggleFullScreen:nil];
-}
-
-- (void)menuToggleFreeze:(NSMenuItem *)sender {
-    _frozen = !_frozen;
-}
-
-- (void)menuClear:(NSMenuItem *)sender {
-    [self.spectrogramView clear];
-}
-
-- (void)menuShowPreferences:(NSMenuItem *)sender {
-    @try {
-        auto uiControl = ui_control::get();
-        if (uiControl.is_valid()) {
-            uiControl->show_preferences(jl::spectrogram::kPreferencesPageGuid);
-        }
-    } @catch (...) {
-        console::error("[Spectrogram] Failed to open preferences");
-    }
 }
 
 @end

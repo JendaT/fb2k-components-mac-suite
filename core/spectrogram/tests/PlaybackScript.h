@@ -18,6 +18,8 @@ struct FakePlayback {
     double ahead = 1;                // seconds of audio there are past the time
     double behind = 2;               // and before it
     int frameError = 0;              // frames a chunk has more or fewer than asked for
+    bool floats = false;             // samples as float instead of double
+    bool noStreams = false;
     std::string trace;
 
     // Multiples of 1/1024, so that every platform computes the same mixes of them.
