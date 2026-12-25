@@ -63,10 +63,11 @@ int main() {
     g_context = "one that doesn't parse";
     const std::string before = "[SimPlaylist] jl_bind=", after = " isn't guid:{8-4-4-4-12 hex}; the panel shows the active playlist";
     CHECK(noted("guid:" + kGuid) == before + "guid:" + kGuid + after, "without the braces");
-    CHECK(noted(std::string(64, 'x')) == before + std::string(64, 'x') + after, "64 bytes are all said");
-    CHECK(noted(std::string(65, 'x')) == before + std::string(64, 'x') + after, "no more than that");
-    CHECK(noted(std::string(63, 'x') + "\xC5\x99!") == before + std::string(63, 'x') + after, "and no half of a character");
-    CHECK(noted(std::string(62, 'x') + "\xC5\x99!") == before + std::string(62, 'x') + "\xC5\x99" + after, "a whole one stays");
-    CHECK(noted(std::string(70, '\x99')) == before + after, "one with no start has nothing to say");
+    const auto filled = [](size_t bytes) { return "guid:" + std::string(bytes - 5, 'x'); };
+    CHECK(noted(filled(64)) == before + filled(64) + after, "64 bytes are all said");
+    CHECK(noted(filled(65)) == before + filled(64) + after, "no more than that");
+    CHECK(noted(filled(63) + "\xC5\x99!") == before + filled(63) + after, "and no half of a character");
+    CHECK(noted(filled(62) + "\xC5\x99!") == before + filled(62) + "\xC5\x99" + after, "a whole one stays");
+    CHECK(noted("anything else").empty(), "a word that is neither a role nor a GUID is as none");
     TEST_MAIN_END();
 }
