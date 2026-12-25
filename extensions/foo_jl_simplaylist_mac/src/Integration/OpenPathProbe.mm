@@ -93,7 +93,7 @@
 #include "../Core/ConfigHelper.h"
 #include "simplaylist/DisplayStyle.h"
 #include "simplaylist/DisplayStyleOptions.h"
-#include "../Core/KindMarks.h"
+#include "simplaylist/KindMarks.h"
 #include "simplaylist/KindStyle.h"
 #include "simplaylist/CorpusDedup.h"
 #include "simplaylist/LocalGroups.h"

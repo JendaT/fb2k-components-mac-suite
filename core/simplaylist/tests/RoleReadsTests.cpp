@@ -2,16 +2,16 @@
 //  RoleReadsTests.cpp
 //  foo_simplaylist_mac
 //
-//  Core/RoleReads.h over a fake that logs its reads. The band's stale-label rule (K18, D238): the origin's label only
+//  RoleReads.h over a fake that logs its reads. The band's stale-label rule (K18, D238): the origin's label only
 //  while the playlist holds the list it was written with, by count and then order hash, and plain otherwise; the order
 //  hash read only at a matching count; nothing but the mode in mode 0. From W18b a list known held reads no order hash, and
-//  one a hash finds held is noted (core/simplaylist/RoleListMemo.h). The echo's rows (p7-design W17, D225): which
+//  one a hash finds held is noted (RoleListMemo.h). The echo's rows (p7-design W17, D225): which
 //  Browser row a panel marks while Now Playing plays, for each way it can't, and what each case reads: Browsing off reads
 //  the mode alone, nothing playing the playing item's place and nothing more, and the handle reads come only once
-//  everything else says yes. Pure C++, compiled standalone; run by Scripts/build.sh.
+//  everything else says yes. 
 //
 
-#include "../src/Core/RoleReads.h"
+#include "simplaylist/RoleReads.h"
 #include "TestHarness.h"
 
 #include <optional>
@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 namespace {
 
@@ -30,8 +30,8 @@ struct FakeReads {
     std::optional<std::pair<size_t, size_t>> playing = std::make_pair(size_t(5), size_t(3));
     std::optional<size_t> browser = 2;
     std::optional<size_t> nowPlaying = 5;
-    std::optional<jl_router::Origin> browserOrigin;
-    std::optional<jl_router::Origin> nowPlayingOrigin;
+    std::optional<jl::router::Origin> browserOrigin;
+    std::optional<jl::router::Origin> nowPlayingOrigin;
     size_t browserCount = 10;
     uint64_t browserOrder = 0;  // the list the Browser holds; FakeReads() makes it the one its origin records
     bool known = false;         // W18b: whether the memo knows the Browser holds its origin's list
@@ -40,7 +40,7 @@ struct FakeReads {
     std::vector<std::string> log;
 
     FakeReads() {
-        jl_router::Origin shown;
+        jl::router::Origin shown;
         shown.label = "Test Album";
         shown.gen = 77;
         shown.hasList = true;
@@ -48,8 +48,8 @@ struct FakeReads {
         shown.order = 0x1234;
         browserOrder = shown.order;
         browserOrigin = shown;
-        jl_router::Origin played = shown;
-        played.via = std::string(jl_router::kViaBrowser);
+        jl::router::Origin played = shown;
+        played.via = std::string(jl::router::kViaBrowser);
         nowPlayingOrigin = played;
     }
 
@@ -61,11 +61,11 @@ struct FakeReads {
         log.push_back("playing");
         return playing;
     }
-    std::optional<size_t> find(jl_router::Role role) {
-        log.push_back(role == jl_router::Role::Browser ? "find:browser" : "find:nowplaying");
-        return role == jl_router::Role::Browser ? browser : nowPlaying;
+    std::optional<size_t> find(jl::router::Role role) {
+        log.push_back(role == jl::router::Role::Browser ? "find:browser" : "find:nowplaying");
+        return role == jl::router::Role::Browser ? browser : nowPlaying;
     }
-    std::optional<jl_router::Origin> origin(size_t playlist) {
+    std::optional<jl::router::Origin> origin(size_t playlist) {
         log.push_back("origin:" + std::to_string(playlist));
         if (browser && playlist == *browser) return browserOrigin;
         if (nowPlaying && playlist == *nowPlaying) return nowPlayingOrigin;
@@ -79,16 +79,16 @@ struct FakeReads {
         log.push_back("order:" + std::to_string(playlist));
         return browser && playlist == *browser ? browserOrder : 0;
     }
-    bool knownHeld(size_t playlist, const jl_router::Origin &) {
+    bool knownHeld(size_t playlist, const jl::router::Origin &) {
         log.push_back("known:" + std::to_string(playlist));
         return known;
     }
-    void noteHeld(size_t playlist, const jl_router::Origin &) { log.push_back("note:" + std::to_string(playlist)); }
-    bool knownRadio(size_t playlist, const jl_router::Origin &) {
+    void noteHeld(size_t playlist, const jl::router::Origin &) { log.push_back("note:" + std::to_string(playlist)); }
+    bool knownRadio(size_t playlist, const jl::router::Origin &) {
         log.push_back("radio:" + std::to_string(playlist));
         return radio;
     }
-    void noteRadio(size_t playlist, const jl_router::Origin &) { log.push_back("noteradio:" + std::to_string(playlist)); }
+    void noteRadio(size_t playlist, const jl::router::Origin &) { log.push_back("noteradio:" + std::to_string(playlist)); }
     bool sameTrack(size_t a, size_t b, size_t item) {
         log.push_back("same:" + std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(item));
         return same;

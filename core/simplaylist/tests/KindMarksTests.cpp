@@ -2,17 +2,16 @@
 //  KindMarksTests.cpp
 //  foo_simplaylist_mac
 //
-//  Core/KindMarks.h: the linked set from the kinds key (other families ignored, an unknown detail counted, either case);
+//  KindMarks.h: the linked set from the kinds key (other families ignored, an unknown detail counted, either case);
 //  the reader's map (first read, same text, another text with the same set, a changed set); and a saved radio's mark.
-//  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
-#include "../src/Core/KindMarks.h"
+#include "simplaylist/KindMarks.h"
 #include "TestHarness.h"
 
 #include <string>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 namespace {
 

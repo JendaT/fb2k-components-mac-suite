@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "../Core/KindMarks.h"
+#include "simplaylist/KindMarks.h"
 #include "simplaylist/KindStyle.h"
 #include "../Core/CoreNames.h"
 

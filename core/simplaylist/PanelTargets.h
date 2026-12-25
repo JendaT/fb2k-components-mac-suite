@@ -8,7 +8,7 @@
 //  (Unknown) has no target and shows the active playlist, which is today's code path.
 //
 //  No SDK: GuidTarget asks the panel's PlaylistHost, so tests/PlaylistViewportSessionTests.cpp drives it on the fake host;
-//  RoleTarget asks a function the controller gives it, the router's find (the component's Tests/RolePanelPlanTests.cpp gives a fake).
+//  RoleTarget asks a function the controller gives it, the router's find (tests/RolePanelPlanTests.cpp gives a fake).
 //  Main thread only, as the session that asks them is.
 //
 

@@ -18,11 +18,12 @@
 //  exercises the cache-invalidation and re-query path end to end.
 //
 
-#if DEBUG
+#if DEBUG || defined(_DEBUG)
 
-#include "../fb2k_sdk.h"
-#include "../../../../shared/jl_decorator_api.h"
+#include <SDK/foobar2000.h>
+#include "../../../shared/jl_decorator_api.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <mutex>
@@ -178,4 +179,4 @@ DummyDecoratorRegistrar g_dummyDecoratorRegistrar;
 
 }  // namespace
 
-#endif  // DEBUG
+#endif

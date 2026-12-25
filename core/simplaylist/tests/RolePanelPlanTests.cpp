@@ -2,24 +2,22 @@
 //  RolePanelPlanTests.cpp
 //  foo_simplaylist_mac
 //
-//  A role panel's binding (p7-design W14, D211, D226, K4, K17): core/simplaylist/RolePanelPlan.h's table, what the panel's band says
+//  A role panel's binding (p7-design W14, D211, D226, K4, K17): RolePanelPlan.h's table, what the panel's band says
 //  and whether it asks the router for its playlist, for each mode and what was found; above all that mode 0 gives the
 //  BrowsingOff placeholder ("Browsing is off" with [Turn On...] since U2-2; 2.0, with Browsing hidden, said "Browsing isn't
 //  available yet" with no button, D250) and never an ensure; W17's "Playing from" for a Now Playing panel whose playlist plays,
-//  and [Save] while the playlist found has tracks. Then core/simplaylist/PanelTargets.h's RoleTarget: it asks its find once
-//  and keeps the answer until invalidate(), and a find in mode 0 answers none. Pure C++, compiled standalone; run by
-//  Scripts/build.sh.
+//  and [Save] while the playlist found has tracks. Then PanelTargets.h's RoleTarget: it asks its find once
+//  and keeps the answer until invalidate(), and a find in mode 0 answers none.
 //
 
 #include "simplaylist/RolePanelPlan.h"
-#include "../src/Core/CoreNames.h"
 #include "simplaylist/PanelTargets.h"
 #include "TestHarness.h"
 
 #include <optional>
 #include <string>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 namespace {
 

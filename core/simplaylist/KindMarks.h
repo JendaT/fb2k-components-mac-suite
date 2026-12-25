@@ -2,17 +2,16 @@
 //  KindMarks.h
 //  foo_simplaylist_mac
 //
-//  The playlists that the suite's kinds key marks (shared/jl_playlist_kinds.h), as SimPlaylist reads and writes it.
+//  The playlists that the suite's kinds key marks (common/PlaylistKinds.h), as SimPlaylist reads and writes it.
 //
-//  Header-only, no SDK and no Foundation. Tested by Tests/KindMarksTests.cpp.
+//  Header-only. Tested by tests/KindMarksTests.cpp.
 //
 
 #pragma once
 
-#include "../../../../shared/jl_playlist_kinds.h"
-#include "simplaylist/KindStyle.h"
-#include "simplaylist/PlaylistRef.h"
-#include "CoreNames.h"
+#include "KindStyle.h"
+#include "PlaylistRef.h"
+#include "common/PlaylistKinds.h"
 
 #include <cstddef>
 #include <optional>
@@ -22,10 +21,10 @@
 #include <utility>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // The playlists the kinds key marks, by family (A.6's reader rules): linked:* and radio:* (S50), whatever the detail;
-// other families ignored. jl_kinds::parse has dropped malformed lines, comments and duplicates already.
+// other families ignored. kinds::parse has dropped malformed lines, comments and duplicates already.
 struct MarkedPlaylists {
     std::unordered_set<PlaylistRef, PlaylistRefHash> linked;
     std::unordered_set<PlaylistRef, PlaylistRefHash> radio;
@@ -34,11 +33,11 @@ struct MarkedPlaylists {
 };
 inline MarkedPlaylists markedPlaylists(std::string_view text) {
     MarkedPlaylists marked;
-    for (const jl_kinds::Mark &mark : jl_kinds::parse(text)) {
-        const std::string family = jl_kinds::family(mark.kind);
-        if (family != jl_kinds::kLinkedFamily && family != jl_kinds::kRadioFamily) continue;
+    for (const kinds::Mark &mark : kinds::parse(text)) {
+        const std::string family = kinds::family(mark.kind);
+        if (family != kinds::kLinkedFamily && family != kinds::kRadioFamily) continue;
         const std::optional<PlaylistRef> ref = PlaylistRef::parse(mark.guid);
-        if (ref) (family == jl_kinds::kLinkedFamily ? marked.linked : marked.radio).insert(*ref);
+        if (ref) (family == kinds::kLinkedFamily ? marked.linked : marked.radio).insert(*ref);
     }
     return marked;
 }
@@ -47,12 +46,12 @@ inline MarkedPlaylists markedPlaylists(std::string_view text) {
 // radios keep their marks, a playlist's that is gone too, as the host may bring it back (R12); the
 // other families' are kept by replaceFamily.
 inline std::string withRadioMark(std::string_view text, const PlaylistRef &saved, std::string_view kind) {
-    std::vector<jl_kinds::Mark> radios;
-    for (jl_kinds::Mark &mark : jl_kinds::parse(text)) {
-        if (jl_kinds::family(mark.kind) == jl_kinds::kRadioFamily) radios.push_back(std::move(mark));
+    std::vector<kinds::Mark> radios;
+    for (kinds::Mark &mark : kinds::parse(text)) {
+        if (kinds::family(mark.kind) == kinds::kRadioFamily) radios.push_back(std::move(mark));
     }
     radios.push_back({saved.toString(), std::string(kind)});
-    return jl_kinds::replaceFamily(text, jl_kinds::kRadioFamily, radios);
+    return kinds::replaceFamily(text, kinds::kRadioFamily, radios);
 }
 
 // The reader's map (A.6): the key's text as last read and the marked playlists it gives. A text equal to the last is not
@@ -92,4 +91,4 @@ private:
     MarkedPlaylists m_marked;
 };
 
-}  // namespace simplaylist
+JL_COMPONENT_END
