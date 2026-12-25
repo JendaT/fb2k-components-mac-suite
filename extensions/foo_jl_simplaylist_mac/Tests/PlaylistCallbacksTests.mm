@@ -8,7 +8,7 @@
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
 // TEST_DEPS: src/Integration/PlaylistCallbacks.mm src/Integration/HostServices.mm src/Integration/SdkPlaylistHost.mm
-// TEST_DEPS: ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/PanelCallbacks.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #import "../src/Core/AlbumArtCache.h"
