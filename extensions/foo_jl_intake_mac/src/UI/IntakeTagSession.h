@@ -75,7 +75,7 @@
 
 #include "../Core/IntakeCliRunner.h"
 #include "../Core/IntakeNames.h"
-#include "../Core/IntakeTagFlowRules.h"
+#include "intake/IntakeTagFlowRules.h"
 #include "intake/IntakeTagReview.h"
 #include "IntakeTagReviewWindow.h"
 

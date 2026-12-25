@@ -6,11 +6,10 @@
 //  private to the user, only under their own names, and swept without
 //  touching anything else.
 //
-// TEST_DEPS: src/Core/IntakeTagFlowRules.mm
 //
 
 #include "../src/Core/IntakeTagChoicesFiles.h"
-#include "../src/Core/IntakeTagFlowRules.h"
+#include "intake/IntakeTagFlowRules.h"
 #include "TestHarness.h"
 
 #include <sys/stat.h>

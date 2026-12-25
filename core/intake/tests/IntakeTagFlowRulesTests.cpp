@@ -1,8 +1,8 @@
 //
-//  IntakeTagFlowRulesTests.mm
-//  foo_jl_intake_mac
+//  IntakeTagFlowRulesTests.cpp
+//  foo_jl_intake
 //
-//  The tag review flow's decisions (Core/IntakeTagFlowRules.h, tag plan
+//  The tag review flow's decisions (IntakeTagFlowRules.h, tag plan
 //  Part 1 step 5):
 //   - the request of every call, by id and by --release-dir, with and
 //     without --offline (a window opened by Look up by audio leaves it out
@@ -20,25 +20,20 @@
 //     target folder change);
 //   - Apply blocked by status, the choices file name.
 //
-// TEST_DEPS: src/Core/IntakeExecuteTracker.mm src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
-
-#import <Foundation/Foundation.h>
 
 #include "intake/IntakeMutationLane.h"
 #include "intake/IntakeErrorMap.h"
-#include "../src/Core/IntakeTagFlowRules.h"
-#include "JsonTestSupport.h"
-#include "../src/Core/IntakePathChecks.h"
-#include "TestHarness.h"
+#include "intake/IntakeTagFlowRules.h"
+#include "intake/tests/CliFilesFake.h"
+#include "intake/tests/EditableJson.h"
+#include "intake/tests/Suite.h"
 
 #include <algorithm>
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 
 namespace {
 
@@ -61,7 +56,7 @@ CliInvocation build(const CliRequest &r) {
     config.baseEnvironment = std::vector<std::string>{"HOME=/Users/x"};
     config.cliVersion = "0.4.0";
     config.cliListsCommands = true;
-    return buildInvocation(config, r, cliFilesOnDisk());
+    return buildInvocation(config, r, filesOf({"/usr/bin/true"}));
 }
 
 EnvelopeResult failed(const std::string &code, const std::string &msg = "fixture message") {
@@ -74,10 +69,10 @@ EnvelopeResult failed(const std::string &code, const std::string &msg = "fixture
     return e;
 }
 
-EnvelopeResult ok(id data) {
+EnvelopeResult ok(const Json &data) {
     EnvelopeResult e;
     e.outcome = CliOutcome::Ok;
-    e.data = jsonOf(data);
+    e.data = data;
     return e;
 }
 
@@ -101,11 +96,6 @@ EnvelopeResult timeout() {
     err.msg = "no answer within 300 s";
     e.errors.push_back(err);
     return e;
-}
-
-id json(const char *text) {
-    NSData *bytes = [NSData dataWithBytes:text length:strlen(text)];
-    return [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil];
 }
 
 const char *kWritten = R"JSON({"id": "itk_000a0009", "root_path": "/x", "release_dir": "/volume1/music/A",
@@ -353,7 +343,7 @@ static void testErrors() {
     EnvelopeResult cancelled;
     cancelled.outcome = CliOutcome::Cancelled;
     CHECK(tagErrorPlan(TagCall::Lookup, TagWriteForm::Store, cancelled, true).line.empty(), "cancelled: dropped");
-    CHECK(tagErrorPlan(TagCall::Lookup, TagWriteForm::Store, ok(nil), true).line.empty(), "ok: no plan");
+    CHECK(tagErrorPlan(TagCall::Lookup, TagWriteForm::Store, ok(Json()), true).line.empty(), "ok: no plan");
 }
 
 static void testBadStatus() {
@@ -363,27 +353,27 @@ static void testBadStatus() {
     TagRelease income;
     income.filesFrom = TagFilesFrom::Income;
     const EnvelopeResult original = failed("E_BAD_STATUS", "files_from income no longer matches");
-    TagBadStatusPlan p = tagBadStatusPlan(TagCall::Apply, TagFilesFrom::Income, original, ok(nil), &placed);
+    TagBadStatusPlan p = tagBadStatusPlan(TagCall::Apply, TagFilesFrom::Income, original, ok(Json()), &placed);
     CHECK(p.line == "This album was placed after the comparison was opened. Nothing was stored or written." &&
               p.button == TagNoticeButton::Reopen && !p.rootTooltip && !p.applyBlocked && p.reopenFirst &&
               p.detail.find("no longer matches") != std::string::npos,
           "stale: Reopen first, no tooltip");
-    p = tagBadStatusPlan(TagCall::Preview, TagFilesFrom::Income, original, ok(nil), &placed);
+    p = tagBadStatusPlan(TagCall::Preview, TagFilesFrom::Income, original, ok(Json()), &placed);
     CHECK(p.button == TagNoticeButton::Reopen && !p.rootTooltip, "Preview gets the same line and button");
     p = tagBadStatusPlan(TagCall::Apply, TagFilesFrom::Income, original, failed("E_BAD_STATUS"), nullptr);
     CHECK(p.line == "Intake is placing this album now. Nothing was stored or written." &&
               p.button == TagNoticeButton::Reopen && p.rootTooltip && p.applyBlocked && !p.reopenFirst,
           "the re-read refused too: being placed, Apply off, tooltip");
-    p = tagBadStatusPlan(TagCall::Apply, TagFilesFrom::Income, original, ok(nil), &income);
+    p = tagBadStatusPlan(TagCall::Apply, TagFilesFrom::Income, original, ok(Json()), &income);
     CHECK(p.button == TagNoticeButton::None && p.rootTooltip && p.line.find("no longer matches") != std::string::npos,
           "files_from unchanged: another refusal, its text and a tooltip");
-    p = tagBadStatusPlan(TagCall::AllBetter, TagFilesFrom::Income, original, ok(nil), &income);
+    p = tagBadStatusPlan(TagCall::AllBetter, TagFilesFrom::Income, original, ok(Json()), &income);
     CHECK(!p.rootTooltip, "a dry run never sets a tooltip");
 }
 
 static void testWriteEnd() {
     g_context = "write end";
-    TagWriteEnd e = tagWriteEnd(TagWriteForm::Write, ok(json(kWritten)), "Fixture Artist \xE2\x80\x93 A");
+    TagWriteEnd e = tagWriteEnd(TagWriteForm::Write, ok(jsonText(kWritten)), "Fixture Artist \xE2\x80\x93 A");
     CHECK(e.activity.succeeded && e.count == 3 && e.activity.skipped == 2, "the count is the applied rows; 2 skipped");
     CHECK(e.reread == TagReread::Applied && e.rereadPaths == std::vector<std::string>({"01 One.wav", "02 Two.wav"}),
           "re-read the applied files, each once");
@@ -392,21 +382,21 @@ static void testWriteEnd() {
     CHECK(e.consoleLine == "tag-apply (write) on Fixture Artist \xE2\x80\x93 A: done, 3 applied, 2 skipped" &&
               !e.consoleError && e.rootTooltip.empty(),
           "the console line");
-    e = tagWriteEnd(TagWriteForm::Recover, ok(json(kRecovered)), "A");
+    e = tagWriteEnd(TagWriteForm::Recover, ok(jsonText(kRecovered)), "A");
     CHECK(e.reread == TagReread::AllFiles && e.activity.succeeded && !e.activity.kind, "Finish re-reads every file");
-    NSMutableDictionary *rolled = [json(kRecovered) mutableCopy];
-    rolled[@"recovered"] = @"rolled_back";
+    Editable rolled = jsonText(kRecovered);
+    rolled["recovered"] = "rolled_back";
     e = tagWriteEnd(TagWriteForm::Recover, ok(rolled), "A");
     CHECK(e.activity.kind == ActivityKind::TagRecoverRolledBack, "rolled back");
-    rolled[@"recovered"] = [NSNull null];
+    rolled["recovered"] = nullptr;
     e = tagWriteEnd(TagWriteForm::Recover, ok(rolled), "A");
     CHECK(e.activity.kind == ActivityKind::TagRecoverNothing && e.consoleLine.find("nothing owed") != std::string::npos,
           "nothing to finish");
-    NSMutableDictionary *writeAfterRecovery = [json(kWritten) mutableCopy];
-    writeAfterRecovery[@"recovered"] = @"finished";
+    Editable writeAfterRecovery = jsonText(kWritten);
+    writeAfterRecovery["recovered"] = "finished";
     e = tagWriteEnd(TagWriteForm::Write, ok(writeAfterRecovery), "A");
     CHECK(e.reread == TagReread::AllFiles, "a write that ran a recovery first re-reads every file");
-    e = tagWriteEnd(TagWriteForm::Store, ok(json(kStored)), "A");
+    e = tagWriteEnd(TagWriteForm::Store, ok(jsonText(kStored)), "A");
     CHECK(e.reread == TagReread::None && e.count == 1 && !e.firstWriteDone && e.refreshStatus,
           "a store re-reads no files and refreshes the status");
 
@@ -437,27 +427,27 @@ static void testWriteEnd() {
     // The root's earlier error: gone after exit 0 of every form, and only then.
     for (TagWriteForm form : {TagWriteForm::Store, TagWriteForm::Write, TagWriteForm::Undo, TagWriteForm::Clear,
                               TagWriteForm::Recover}) {
-        e = tagWriteEnd(form, ok(json(form == TagWriteForm::Recover ? kRecovered : kWritten)), "A");
+        e = tagWriteEnd(form, ok(jsonText(form == TagWriteForm::Recover ? kRecovered : kWritten)), "A");
         CHECK(e.clearsRootError && e.rootTooltip.empty(), "exit 0 clears the root's error");
         for (const char *code : {"E_NO_CHANGES", "E_BAD_STATUS", "E_LOCKED", "E_TAG_WRITER"}) {
             CHECK(!tagWriteEnd(form, failed(code), "A").clearsRootError, "a failure doesn't");
         }
-        CHECK(!tagWriteEnd(form, noCli(), "A").clearsRootError && !tagWriteEnd(form, ok(@{}), "A").clearsRootError,
+        CHECK(!tagWriteEnd(form, noCli(), "A").clearsRootError && !tagWriteEnd(form, ok(jsonText("{}")), "A").clearsRootError,
               "nor does an end without a reply");
     }
 
     // Exit 0 with data that is no tag-apply reply: files may be written.
-    for (id data in @[ @{}, @[], @"x", @{@"id" : @"itk_000a0009", @"applied" : @[]} ]) {
-        e = tagWriteEnd(TagWriteForm::Write, ok(data), "A");
+    for (const char *text : {"{}", "[]", "\"x\"", R"({"id": "itk_000a0009", "applied": []})"}) {
+        e = tagWriteEnd(TagWriteForm::Write, ok(jsonText(text)), "A");
         CHECK(e.noReply && !e.activity.succeeded && e.activity.reason == "the CLI ended without a reply" &&
                   e.reread == TagReread::AllFiles && e.rereadTags && !e.firstWriteDone &&
                   e.rootTooltip == "tag-apply: the CLI ended without a reply",
               "an unreadable reply ends like no envelope");
     }
-    CHECK(tagWriteEnvelope(ok(json(kWritten))).outcome == CliOutcome::Ok &&
+    CHECK(tagWriteEnvelope(ok(jsonText(kWritten))).outcome == CliOutcome::Ok &&
               tagWriteEnvelope(failed("E_LOCKED")).outcome == CliOutcome::Failed,
           "a readable reply and a failure stay as they are");
-    const EnvelopeResult unread = tagWriteEnvelope(ok(@{}));
+    const EnvelopeResult unread = tagWriteEnvelope(ok(jsonText("{}")));
     CHECK(unread.outcome == CliOutcome::NoCli &&
               tagErrorPlan(TagCall::Apply, TagWriteForm::Write, unread, true).rereadAllFiles,
           "and the window's line is the one of a missing reply");
@@ -478,12 +468,12 @@ static void testWriteEnd() {
 
 static void testAppliedPlan() {
     g_context = "applied";
-    TagErrorPlan p = tagAppliedPlan(TagWriteForm::Write, parseTagApplyReply(jsonOf(json(kWritten))));
+    TagErrorPlan p = tagAppliedPlan(TagWriteForm::Write, parseTagApplyReply(jsonText(kWritten)));
     CHECK(p.line == "Wrote 3 tag changes. 2 changes were skipped:" && !p.error, "the write's line");
     CHECK(p.lines.size() == 3 && p.lines[0].find("TITLE on 03 Three.m4a: ") == 0 &&
               p.lines[1].find("DATE on the album: ") == 0 && p.lines[2] == "Replaced in your spelling list: Fixture Artist",
           "skipped rows in words, then the replaced spellings");
-    p = tagAppliedPlan(TagWriteForm::Store, parseTagApplyReply(jsonOf(json(kStored))));
+    p = tagAppliedPlan(TagWriteForm::Store, parseTagApplyReply(jsonText(kStored)));
     CHECK(p.line.find("Stored 1 tag pick: intake writes them") == 0 &&
               p.lines == std::vector<std::string>({"The target folder changes from /lib/A/a to /lib/A/A"}),
           "a store: written at Execute, the target folder change");
@@ -508,15 +498,12 @@ static void testStatus() {
           "no other pattern matches");
 }
 
-int main() {
-    @autoreleasepool {
-        testRequests();
-        testForms();
-        testErrors();
-        testBadStatus();
-        testWriteEnd();
-        testAppliedPlan();
-        testStatus();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testRequests();
+    testForms();
+    testErrors();
+    testBadStatus();
+    testWriteEnd();
+    testAppliedPlan();
+    testStatus();
 }

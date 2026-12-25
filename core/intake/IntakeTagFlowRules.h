@@ -48,6 +48,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -56,11 +58,10 @@
 #include "intake/IntakeActivity.h"
 #include "intake/IntakeCommandArgs.h"
 #include "intake/IntakeEnvelope.h"
-#include "IntakeNames.h"
 #include "intake/IntakeTagReview.h"
 #include "intake/IntakeTagWriteForm.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // --- calls ---
 
@@ -239,4 +240,4 @@ std::string tagApplyBlockedByStatus(std::string_view status);
 std::string tagChoicesFileName(uint64_t serial);
 bool isTagChoicesFileName(std::string_view name);
 
-} // namespace intake
+JL_COMPONENT_END

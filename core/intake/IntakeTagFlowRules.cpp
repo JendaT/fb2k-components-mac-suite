@@ -1,17 +1,17 @@
 //
-//  IntakeTagFlowRules.mm
+//  IntakeTagFlowRules.cpp
 //  foo_jl_intake
 //
 //  See IntakeTagFlowRules.h.
 //
 
-#include "IntakeTagFlowRules.h"
+#include "intake/IntakeTagFlowRules.h"
 
 #include "intake/IntakeErrorMap.h"
 
 #include <algorithm>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -486,4 +486,4 @@ bool isTagChoicesFileName(std::string_view name) {
     return !digits.empty() && digits.size() <= 20;
 }
 
-} // namespace intake
+JL_COMPONENT_END

@@ -7,7 +7,7 @@
 
 #include "IntakeTagChoicesFiles.h"
 
-#include "IntakeTagFlowRules.h"
+#include "intake/IntakeTagFlowRules.h"
 
 #include <cerrno>
 #include <cstring>

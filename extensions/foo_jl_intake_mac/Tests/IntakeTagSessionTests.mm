@@ -37,7 +37,7 @@
 //     the id with --offline after a write.
 //
 // TEST_DEPS: src/UI/IntakeTagSession.mm src/UI/IntakeTagReviewWindow.mm
-// TEST_DEPS: src/Core/IntakeTagFlowRules.mm src/Core/IntakeTagChoicesFiles.mm src/Core/IntakeTagWriteRun.mm
+// TEST_DEPS: src/Core/IntakeTagChoicesFiles.mm src/Core/IntakeTagWriteRun.mm
 // TEST_DEPS: src/Core/IntakeCliRunner.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
