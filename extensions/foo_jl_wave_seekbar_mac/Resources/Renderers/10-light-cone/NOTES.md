@@ -14,7 +14,7 @@
 - Opening (new track, new size): the terrain grows as a dome from the cursor, short excerpts first.
 - Hover: the horn a click would open.
 
-**Technique.** Built when the track, size or a setting changes, over 42 frames: running sums of the harmony, bands, loudness and envelope (`prefix`) in 16 slices, their tent-filtered pyramid, two measuring steps, then `paint` (pigment, height) and `form` (gradient, shadow, sky, level, film phase) in 20 rings outward from the cursor; `form` trails by 3 rings because it reads its neighbours. A setting repaints over the old terrain. An excerpt of any length with soft ends costs a fixed number of reads. After the build there is one fragment pass, which re-evaluates harmony only inside the horn and on the ridge.
+**Technique.** Built when the track, size or a setting changes, over 42 frames: running sums of the harmony, bands, loudness and envelope (`prefix`) in 16 slices, their tent-filtered pyramid, two measuring steps, then `paint` (pigment, height) and `form` (gradient, shadow, sky, level, film phase) in 20 rings outward from the cursor; `form` trails by 3 rings because it reads its neighbours. A setting repaints over the old terrain. An excerpt of any length with soft ends costs a fixed number of reads. The foothills' outline and colour are kept per pixel column (`ridge`). After the build there is one fragment pass, which re-evaluates harmony only inside the horn.
 
 **Changed from the concept.** Excerpt ends are soft (18 % of the length): hard ends turned into combs of streaks. Yellow-green is bleached to bone because it read as olive mud. The top edge is 72 % of the track, so that it is not one flat band.
 

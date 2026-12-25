@@ -16,7 +16,8 @@
   ],
   "buffers": [
     {"name": "state", "count": 1, "stride": 512},
-    {"name": "prefix", "count": 41000, "stride": 16}
+    {"name": "prefix", "count": 41000, "stride": 16},
+    {"name": "ridge", "count": 8193, "stride": 32}
   ],
   "passes": [
     {"type": "compute", "fn": "control", "threads": [1, 1], "buf": ["state"]},
@@ -24,5 +25,6 @@
     {"type": "compute", "fn": "measure", "threads": [1, 1], "buf": ["state", "prefix"], "settles": 90},
     {"type": "compute", "fn": "paintScape", "threads": "tex:paint", "tex": ["paint"], "buf": ["state", "prefix"], "settles": 90},
     {"type": "compute", "fn": "formScape", "threads": "tex:form", "tex": ["paint", "form"], "buf": ["state", "prefix"], "settles": 90},
-    {"type": "fragment", "fn": "image", "target": "screen", "tex": ["paint", "form"], "buf": ["state", "prefix"]}
+    {"type": "compute", "fn": "ridgeLine", "threads": "buffer:ridge", "buf": ["state", "prefix", "ridge"], "settles": 90},
+    {"type": "fragment", "fn": "image", "target": "screen", "tex": ["paint", "form"], "buf": ["state", "prefix", "ridge"]}
   ] }

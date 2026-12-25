@@ -193,10 +193,22 @@ kernel void formScape(constant U& u [[buffer(0)]], const device State& s [[buffe
 }
 
 #undef H
+// The ridge, per pixel column: height of its crest and its body above the floor (px), and its colour. One column more than
+// the picture has, because the slope of the crest is read from pairs of columns.
+struct Ridge { float3 rock; float top, body; };
+kernel void ridgeLine(constant U& u [[buffer(0)]], const device State& s [[buffer(8)]], const device float4* p [[buffer(9)]], device Ridge* ridge [[buffer(10)]],
+                      uint id [[thread_position_in_grid]]) {
+    if (float(id) > u.w) return;
+    float c = (id + 0.5) / u.w, full = u.p0 * u.h * 0.80, hw = max(u.scale * 1.1 / u.w, 1.5 / N);
+    float2 e = overSoft(p, 4, c - hw, c + hw, hw).xy / (2 * hw * N) / s.mean[4];
+    e = min(e, 1 + 0.22 * (1 - exp(-max(e - 1, 0.0) * 2))); e = pow(max(e, 0.0), 0.8) * full;      // above the percentile: compressed, never cut
+    ridge[id].top = e.x + u.scale; ridge[id].body = e.y;
+    ridge[id].rock = pigment(u, s, p, c - 22.0 / N, c + 22.0 / N, 14.0 / N);
+}
 inline float line(float d, float w) { return saturate(w * 0.5 + 0.5 - abs(d)); }   // d, w in pixels
 
 fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const device float* spec [[buffer(1)]], const device float4* fine [[buffer(4)]],
-                      const device State& s [[buffer(8)]], const device float4* p [[buffer(9)]],
+                      const device State& s [[buffer(8)]], const device float4* p [[buffer(9)]], const device Ridge* ridge [[buffer(10)]],
                       texture2d<float> track [[texture(0)]], texture2d<float> paint [[texture(8)]], texture2d<float> form [[texture(9)]]) {
     uint2 g = uint2(in.position.xy); float S = u.scale;
     float4 P = paint.read(g), F = form.read(g);
@@ -290,11 +302,9 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
 
     // --- foothills: the envelope as an eroded ridge. The deeper below the crest, the broader the smoothing of its slope,
     // so small spurs run into larger ones on the way down
-    float full = u.p0 * u.h * 0.80, cp = 1.0 / N, px = S * 1.1 / u.w;
-    float hw = max(px, cp * 1.5);
-    float2 e = overSoft(p, 4, c - hw, c + hw, hw).xy / (2 * hw * N) / s.mean[4];
-    e = min(e, 1 + 0.22 * (1 - exp(-max(e - 1, 0.0) * 2))); e = pow(max(e, 0.0), 0.8) * full;      // above the percentile: compressed, never cut
-    float top = e.x + S, body = e.y, steep = sqrt(1 + dfdx(top) * dfdx(top));
+    float full = u.p0 * u.h * 0.80, hw = max(S * 1.1 / u.w, 1.5 / N);
+    uint gx = min(g.x, 8191u);
+    float top = ridge[gx].top, body = ridge[gx].body, lift = ridge[gx | 1].top - ridge[gx & ~1u].top, steep = sqrt(1 + lift * lift);
     float peak = saturate((top - y) / steep + 0.5), under = 0;
     float3 near = 0; float past = ss < 1.5 && abs(c - u.pos) > reach ? step(c, u.seekFrom) : saturate((u.pos * u.w - in.position.x) + 0.5);
     out *= 1 - 0.65 * u.dark * exp(-max(y - top, 0.0) / (5 * S)) * (1 - peak);        // the ridge stands in front
@@ -305,7 +315,7 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
         float3 rn = normalize(float3(-sl * 1.5, 0.45, 0.75)); float rl = saturate(dot(rn, normalize(float3(-0.75, 0.45, 0.5))));
         float rg = saturate(1.3 - abs(top - y) / steep / S), deep = exp(-under / (0.42 * full)), core = saturate((body - y) / (9 * S) + 0.5);
         float rlamp = saturate(dot(rn, normalize(float3(-rel.x, 14, 30)))) * echo;
-        near = pigment(u, s, p, c - 22.0 / N, c + 22.0 / N, 14.0 / N);
+        near = ridge[gx].rock;
         if (u.dark > 0.5) {
             float lum = rl * rl * (0.10 + 1.0 * deep) + 0.025 + 0.05 * core;
             float3 hill = (near * 1.25 + 0.03) * lum + (near * 0.8 + 0.28) * rg * (0.25 + 0.75 * rl) + near * rlamp * 0.9;
