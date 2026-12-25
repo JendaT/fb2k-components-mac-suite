@@ -122,7 +122,7 @@
 #include <vector>
 
 #include "IntakeCommandArgs.h"
-#include "IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "IntakeMutationResult.h"
 #include "IntakeNames.h"
 #include "IntakeProcess.h"

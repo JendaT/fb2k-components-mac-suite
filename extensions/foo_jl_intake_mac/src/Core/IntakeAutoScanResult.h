@@ -98,7 +98,7 @@
 #include "IntakeActivity.h"         // ActivityResult
 #include "IntakeAutoScan.h"         // AutoScanExit
 #include "IntakeCliRunner.h"        // CliResult
-#include "IntakeEnvelope.h"         // CliError, CliOutcome
+#include "intake/IntakeEnvelope.h"         // CliError, CliOutcome
 #include "IntakeMutationResult.h"   // MutationRoot
 #include "IntakeNames.h"
 #include "common/Json.h"

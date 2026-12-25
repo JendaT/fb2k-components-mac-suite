@@ -10,6 +10,7 @@
 #import <Foundation/Foundation.h>
 
 #include "intake/IntakeJson.h"
+#include "../src/Core/IntakeNames.h"
 
 inline jl::Json jsonOf(id value) {
     if (!value) return {};

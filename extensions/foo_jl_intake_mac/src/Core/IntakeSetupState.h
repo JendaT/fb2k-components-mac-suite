@@ -22,7 +22,7 @@
 #include <string>
 
 #include "IntakeCapabilities.h"
-#include "IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "IntakeLoadPolicy.h"
 #include "IntakeNames.h"
 

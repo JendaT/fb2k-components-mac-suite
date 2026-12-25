@@ -8,13 +8,12 @@
 //  placement_blocker, quality, review_signals) scenarios. Synthetic data
 //  only; the mock runs with INTAKE_MOCK_STATE in a fresh temp directory.
 //
-// TEST_DEPS: src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "intake/IntakeLog.h"
 #include "../src/Core/IntakeStatusModel.h"
 #include "TestHarness.h"

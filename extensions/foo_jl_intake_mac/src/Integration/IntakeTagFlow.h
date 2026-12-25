@@ -48,7 +48,7 @@
 #include <string>
 
 #include "../Core/IntakeActionTable.h"
-#include "../Core/IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "../Core/IntakeExecuteTracker.h"
 #include "../Core/IntakeNames.h"
 

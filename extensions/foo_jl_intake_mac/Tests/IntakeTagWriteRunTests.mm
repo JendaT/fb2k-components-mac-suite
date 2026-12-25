@@ -9,7 +9,7 @@
 //  dry run is not a tag write; scanLeftoverRuns finds a running write and
 //  a finished one, and parseDetachedOutput reads its output.
 //
-// TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm

@@ -1,13 +1,13 @@
 //
-//  IntakeEnvelope.mm
+//  IntakeEnvelope.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 
 #include "intake/IntakeJson.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 const char *const kErrorNoCli = "E_NO_CLI";
 const char *const kErrorCliTimeout = "E_CLI_TIMEOUT";
@@ -180,4 +180,4 @@ std::vector<std::string> idsInData(const Json &data) {
     return ids;
 }
 
-} // namespace intake
+JL_COMPONENT_END

@@ -9,7 +9,6 @@
 //  lookups of the tree's real file paths. Also prints the time of 5,000
 //  lookups over 2,000 roots (printed, not asserted). Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakeVersionGate.mm src/Core/IntakeCapabilities.mm
@@ -23,7 +22,7 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "intake/IntakePath.h"
 #include "../src/Core/IntakeSnapshot.h"
 #include "../src/Core/IntakeVersionGate.h"

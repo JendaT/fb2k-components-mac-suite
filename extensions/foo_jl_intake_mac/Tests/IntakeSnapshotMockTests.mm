@@ -5,7 +5,6 @@
 //  Snapshots from the version, status and sidecars of the mock CLI.
 //
 // TEST_DEPS: src/Core/IntakeSnapshot.mm
-// TEST_DEPS: src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakeVersionGate.mm src/Core/IntakeCapabilities.mm
@@ -21,7 +20,7 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "intake/IntakePath.h"
 #include "../src/Core/IntakeSnapshot.h"
 #include "../src/Core/IntakeVersionGate.h"

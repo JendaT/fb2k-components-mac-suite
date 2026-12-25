@@ -9,7 +9,7 @@
 //  "[Folktronica & Ezo techno]" and "[Psytrance & Goa]" are the user's own
 //  examples.
 //
-// TEST_DEPS: src/Core/IntakeCollections.mm src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
+// TEST_DEPS: src/Core/IntakeCollections.mm src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 

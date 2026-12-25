@@ -24,7 +24,7 @@
 //
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeAutoScan.mm src/Core/IntakeAutoScanResult.mm
-// TEST_DEPS: src/Core/IntakeActivity.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeActivity.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_FRAMEWORKS: CoreServices

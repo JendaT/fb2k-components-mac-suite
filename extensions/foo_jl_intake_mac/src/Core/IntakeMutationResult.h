@@ -64,7 +64,7 @@
 #include <vector>
 
 #include "IntakeCommandArgs.h"
-#include "IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "IntakeNames.h"
 #include "IntakeStatusModel.h"
 

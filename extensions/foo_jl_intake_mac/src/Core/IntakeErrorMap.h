@@ -34,7 +34,7 @@
 #include <vector>
 
 #include "IntakeCommandArgs.h"
-#include "IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "IntakeNames.h"
 
 namespace intake JL_HIDDEN {

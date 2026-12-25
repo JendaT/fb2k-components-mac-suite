@@ -7,14 +7,13 @@
 //  skipped, `exists` false kept, and data that is not an array. Synthetic
 //  paths only.
 //
-// TEST_DEPS: src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "../src/Core/IntakeIncome.h"
 #include "TestHarness.h"
 #include "intake/IntakeJson.h"

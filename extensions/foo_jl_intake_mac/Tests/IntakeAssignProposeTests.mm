@@ -8,7 +8,7 @@
 //  through summarizeMutation on synthetic envelopes, as Integration calls
 //  it. Synthetic ids and paths only.
 //
-// TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
+// TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakeRootErrors.mm

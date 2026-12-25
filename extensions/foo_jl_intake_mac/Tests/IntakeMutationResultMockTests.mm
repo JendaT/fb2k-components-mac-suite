@@ -6,7 +6,7 @@
 //  change in its state.
 //
 // TEST_DEPS: src/Core/IntakeMutationResult.mm
-// TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
+// TEST_DEPS: src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeRootErrors.mm src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakeActivity.mm

@@ -10,7 +10,7 @@
 //
 // TEST_DEPS: src/Core/IntakeActionTable.mm src/Core/IntakeErrorMap.mm src/Core/IntakeMutationResult.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCollections.mm src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeDoctor.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeDoctor.mm
 // TEST_DEPS: src/Core/IntakeExecutePlan.mm src/Core/IntakeFields.mm src/Core/IntakeGcPlan.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm src/Core/IntakeIncome.mm src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakeSidecarMembers.mm src/Core/IntakeStatusModel.mm src/Core/IntakeSwapPlanner.mm

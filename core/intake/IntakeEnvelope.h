@@ -40,23 +40,22 @@
 //
 //  Unknown fields are ignored (doc 03, "Versioning").
 //
-//  Thread-safety: reentrant. Parsing builds Foundation objects; callers on a
-//  GCD queue get an autorelease pool from GCD, and the parse functions add
-//  their own.
+//  Thread-safety: pure functions, no shared state.
 //
 
 #pragma once
+
+#include "common/Base.h"
 
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "IntakeNames.h"
 #include "common/Json.h"
 #include "intake/IntakeProcessTypes.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // Host-synthesized codes (doc 03): the CLI never emits these.
 extern const char *const kErrorNoCli;      // "E_NO_CLI"
@@ -117,4 +116,4 @@ EnvelopeResult hostTimeout(std::string detail);
 // nothing.
 std::vector<std::string> idsInData(const Json &data);
 
-} // namespace intake
+JL_COMPONENT_END

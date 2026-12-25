@@ -10,7 +10,7 @@
 // TEST_DEPS: src/Core/IntakeView.mm src/Core/IntakeSnapshot.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm
 // TEST_DEPS: src/Core/IntakeReviewRule.mm src/Core/IntakeLoadPolicy.mm src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeGroupBadge.mm
+// TEST_DEPS: src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakeSwapPlanner.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeFields.mm src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm

@@ -43,7 +43,7 @@
 #include <string>
 #include <vector>
 
-#include "IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "IntakeNames.h"
 #include "common/Json.h"
 

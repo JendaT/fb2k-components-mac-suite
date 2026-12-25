@@ -19,7 +19,7 @@
 #include "../src/Core/IntakeCapabilities.h"
 #include "../src/Core/IntakeCollections.h"
 #include "../src/Core/IntakeDoctor.h"
-#include "../src/Core/IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "../src/Core/IntakeExecutePlan.h"
 #include "../src/Core/IntakeGcPlan.h"
 #include "../src/Core/IntakeIncome.h"

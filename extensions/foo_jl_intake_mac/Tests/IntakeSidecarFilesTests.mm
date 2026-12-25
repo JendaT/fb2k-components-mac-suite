@@ -5,7 +5,7 @@
 //  The Mac's file access for sidecars on real folders, and which errno says
 //  that a share is gone. IntakeSidecarMembersTests has the rest.
 //
-// TEST_DEPS: src/Core/IntakeSidecarMembers.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm
 //

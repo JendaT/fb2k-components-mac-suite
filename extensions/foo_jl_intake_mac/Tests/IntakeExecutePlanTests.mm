@@ -7,7 +7,7 @@
 //  only in errors[]), the sheet texts (rows with missing parts, the cap of
 //  10 and "and N more"), and a real dry run against the mock.
 //
-// TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeMutationResult.mm src/Core/IntakeErrorMap.mm
+// TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeActionTable.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeReviewRule.mm src/Core/IntakeCliRunner.mm

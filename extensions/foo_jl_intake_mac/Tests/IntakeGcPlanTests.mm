@@ -13,7 +13,7 @@
 //
 // TEST_DEPS: src/Core/IntakeActionTable.mm src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeReviewRule.mm
-// TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeDecorationMap.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakeMutationResult.mm

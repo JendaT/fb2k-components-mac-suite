@@ -35,7 +35,7 @@
 #include <string>
 #include <vector>
 
-#include "IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "IntakeMutationResult.h"
 #include "IntakeNames.h"
 

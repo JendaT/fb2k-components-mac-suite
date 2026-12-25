@@ -11,7 +11,7 @@
 // TEST_DEPS: src/Core/IntakeActionTable.mm src/Core/IntakeActivity.mm src/Core/IntakeAutoScan.mm
 // TEST_DEPS: src/Core/IntakeAutoScanResult.mm src/Core/IntakeCapabilities.mm src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCollections.mm src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeDoctor.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeDoctor.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeExecutePlan.mm src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeFields.mm src/Core/IntakeGcPlan.mm src/Core/IntakeGroupBadge.mm src/Core/IntakeIncome.mm
 // TEST_DEPS: src/Core/IntakeMutationResult.mm

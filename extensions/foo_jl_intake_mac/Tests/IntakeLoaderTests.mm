@@ -49,7 +49,7 @@
 //  Hermetic: every state directory is a fresh temp directory; the mount
 //  tables are synthetic.
 //
-// TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeErrorMap.mm src/Core/IntakeVersionGate.mm
@@ -1606,7 +1606,7 @@ static void testAnnotateAndBadges() {
     const std::string closeRow = root + "/income/dump/Fixture Artist - Close Call/01 - Track.wav";
     const std::string userRow = root + "/income/dump/Fixture Artist - Overridden Album/01 - Track.wav";
     auto h = std::make_shared<Harness>();
-    auto store = std::make_shared<RootErrorStore>();
+    auto store = std::make_shared<RootErrorStore>(RootErrorStore::Clock::now);
     LoaderSettings settings = settingsFor(state, h);
     settings.annotateRecords = [store](std::vector<IntakeRecord> &records,
                                        std::chrono::steady_clock::time_point started) { store->apply(records, started); };

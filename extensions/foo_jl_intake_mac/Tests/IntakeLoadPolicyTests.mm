@@ -9,7 +9,7 @@
 //  line) and IntakeDecorStats (the hidden decor_stats counters). Synthetic
 //  records only.
 //
-// TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeSnapshot.mm src/Core/IntakeDecorationMap.mm
 // TEST_DEPS: src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm

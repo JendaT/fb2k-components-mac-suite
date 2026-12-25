@@ -32,7 +32,7 @@
 
 #include "IntakeCapabilities.h"
 #include "IntakeDoctor.h"
-#include "IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationLane.h"
 #include "IntakeNames.h"
 #include "common/Json.h"

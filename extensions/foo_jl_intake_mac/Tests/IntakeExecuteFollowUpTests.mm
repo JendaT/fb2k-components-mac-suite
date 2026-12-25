@@ -15,7 +15,7 @@
 //
 // TEST_DEPS: src/Core/IntakeGcPlan.mm src/Core/IntakeActionTable.mm src/Core/IntakeCapabilities.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeReviewRule.mm src/Core/IntakeStatusModel.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeReviewRule.mm src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeGroupBadge.mm src/Core/IntakeMutationResult.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm

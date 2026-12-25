@@ -61,7 +61,7 @@
 #include <string>
 
 #include "IntakeCommandArgs.h"
-#include "IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "IntakeNames.h"
 #include "IntakeProcess.h"
 

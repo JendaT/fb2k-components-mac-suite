@@ -20,7 +20,7 @@
 //  like a new one), and an older CLI's reply with either. Envelopes
 //  from CLI-shaped JSON through parseEnvelope. Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeActivity.mm
+// TEST_DEPS: src/Core/IntakeActivity.mm
 // TEST_DEPS: src/Core/IntakeAutoScan.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm

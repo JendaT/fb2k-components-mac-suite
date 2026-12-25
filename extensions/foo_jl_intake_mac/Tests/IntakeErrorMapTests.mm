@@ -8,7 +8,6 @@
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
-// TEST_DEPS: src/Core/IntakeEnvelope.mm
 //
 
 #import <Foundation/Foundation.h>

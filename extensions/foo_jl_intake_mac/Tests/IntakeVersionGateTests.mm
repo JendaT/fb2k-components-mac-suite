@@ -8,13 +8,12 @@
 //  runs with INTAKE_MOCK_STATE in a fresh temp directory.
 //
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeEnvelope.h"
+#include "intake/IntakeEnvelope.h"
 #include "../src/Core/IntakeVersionGate.h"
 #include "TestHarness.h"
 #include "intake/IntakeJson.h"
