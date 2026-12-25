@@ -37,6 +37,8 @@ TEST(thePlainMenu) {
     f.sort = SortMenuState::Hidden;
     f.remove = false;
     CHECK_EQ(titles(trackMenu(f)), "Reload Info | - | <host> | - | Focus Playing Now");
+    f.styles.emplace();
+    CHECK_EQ(titles(trackMenu(f)), "Reload Info | - | Display Style | - | <host> | - | Focus Playing Now");
 }
 
 TEST(goTo) {
