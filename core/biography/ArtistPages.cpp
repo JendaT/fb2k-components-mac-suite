@@ -347,7 +347,11 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         languages.erase(languages.begin());
         sources->wikipediaIntro(article->first, article->second, entry.id, e->cancel, later<Result<ArtistText>>(e, [key, languages, best](State& s, const Ref& entry, const Result<ArtistText>& answer) {
             if (!answer && !isNone(answer.error())) {
-                if (answer.error().kind != ErrorKind::Cancelled) s.failed(entry, WikipediaPart, key);
+                if (answer.error().kind == ErrorKind::Cancelled) return;
+                // The short one shows until all have answered, but it isn't kept.
+                if (Entry::Answer& a = entry->answers[WikipediaPart]; best && a.key == key && !a.has())
+                    a.fact = Fact{.found = true, .value = write(*best), .checkedAt = s.clock->wall()};
+                s.failed(entry, WikipediaPart, key);
                 return;
             }
             const bool isBest = answer && (!best || isLong(answer.value().text));

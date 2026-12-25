@@ -518,6 +518,36 @@ TEST(the_languages_of_wikipedia) {
     CHECK_EQ(shown({"hu", "de"}, 2), "en hu https://hu.wikipedia.org/wiki/H");   // both are short: the first one
 }
 
+TEST(the_next_language_fails) {
+    World w;
+    w.famous("Aes Dana");
+    w.lastFm("Aes Dana", "");
+    w.wikipedia("Short.");
+    w.services.says("wikidata", wikidata(R"("dewiki": {"title": "D"}, "huwiki": {"title": "H"})"));
+    bool busy = true;
+    w.services.http->setAnswer([&](const HttpRequest& r) -> Result<HttpResponse> {
+        if (r.url.find("de.wikipedia") != r.url.npos) return busy ? FakeHttp::text(503, "") : FakeHttp::text(200, PagesWorld::article(kLong));
+        const auto found = w.services.replies.find(FakeServices::nameOf(r));
+        return found == w.services.replies.end() ? Result<HttpResponse>(HttpResponse{.status = 404}) : found->second;
+    });
+    const auto pages = w.makePages({.languages = {"hu", "de"}});
+    {
+        const Panel p(pages, {.artists = {{.name = "Aes Dana"}}});
+        w.pass(40'000);
+        CHECK_EQ(p.line(), "Wikipedia Short. | http://f http://g http://d | busy");
+        for (const auto& [key, fact] : w.store->facts(kA)) CHECK(key.source != BiographySource::Wikipedia || key.kind != FactKind::Text);
+        busy = false;
+        w.pass(70'000);
+        CHECK_EQ(p.line(), "Wikipedia long | http://f http://g http://d");
+    }
+    // A long one that is kept is better than the short one.
+    busy = true;
+    w.clock->sleep(std::chrono::days(8));
+    const Panel p(pages, {.artists = {{.name = "Aes Dana"}}});
+    w.pass(40'000);
+    CHECK_EQ(p.line(), "Wikipedia long | http://f http://g http://d | busy | saved");
+}
+
 TEST(audiodb_s_text) {
     World w;
     w.famous("Echo");
