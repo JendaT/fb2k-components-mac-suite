@@ -78,19 +78,6 @@ static void testWritten() {
     recorded::compare(folder() + "written.txt", choices(), same, "# choices: ");
 }
 
-// Texts and numbers at the edge of what a reader takes and a writer writes.
-static const std::vector<std::string> &oddTexts() {
-    using namespace std::string_literals;
-    static const std::vector<std::string> texts = {
-        "", " ", "plain", "a/b", "\"q\" \\ \b\f\n\r\t \x01\x1F\x7F", "a\0b"s, "\0"s,
-        "\xEF\xBB\xBF", "\xEF\xBB\xBFx", "\xEF\xBB\xBF\xEF\xBB\xBFx", "x\xEF\xBB\xBF",
-        "\xA9", "\xA9 2026", "a\xA9\xA9", "\xC3\xA9 \xA9", "\xEF\xBB\xBF\xA9",
-        "\xFF", "a\xC3", "\xA9\xFF", "\xED\xA0\xBD", "\xF4\x90\x80\x80", "\xC0\x80",
-        "Caf\xC3\xA9", "Cafe\xCC\x81", "\xF0\x9F\x98\x80", "\xE2\x80\xA8\xE2\x80\xA9", "\xC2\x85", "\xEF\xBF\xBE",
-        "\xEF\xBF\xBD", "\xE1\x84\x80\xE1\x85\xA1", "\xE1\x85\x9F\xE1\x85\xA0"};
-    return texts;
-}
-
 static std::string oddChoices() {
     std::string out;
     const auto add = [&](const std::string &title, const TagChoicesFile &file) {

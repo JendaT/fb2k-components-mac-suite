@@ -110,11 +110,65 @@ static void testWritten() {
     recorded::compare(folder() + "written.txt", runFiles(), same, "# run file: ");
 }
 
+// Every text of a run file, written and read back.
+static void testOdd() {
+    g_context = "odd";
+    std::string out;
+    const auto add = [&](const std::string &title, const std::string &text) {
+        out += "# " + title + "\n" + escaped(text) + "\n";
+        for (const std::string &line : runFile(text)) {
+            if (line.starts_with("error=") || line.starts_with("written=")) out += line + "\n";
+        }
+    };
+    for (const std::string &text : oddTexts()) {
+        const std::string name = "<" + escaped(text) + ">";
+        RunFile f;
+        f.pid = 4321;
+        f.start = {1700000000, 5};
+        f.ids = {"itk_00000001"};
+        f.rootPaths = {text};
+        f.output = "execute-1.json";
+        add("root path " + name, formatRunFile(f));
+        f.rootPaths.clear();
+        f.ids = {text};
+        add("id " + name, formatRunFile(f));
+        f = RunFile();
+        f.command = CliCommand::TagApply;
+        f.provisional = true;
+        f.output = "tagwrite-1.json";
+        f.tagForm = TagWriteForm::Undo;
+        f.releaseDir = "/library/" + text;
+        f.undoId = text;
+        f.label = text;
+        add("tag write " + name, formatRunFile(f));
+        f.releaseDir = text;
+        add("folder " + name, formatRunFile(f));
+    }
+    // Escaped in the file: the texts that no writer of ours leaves there.
+    for (const char *s : {"\\u0000", "a\\u0000b", "\\ufeff", "\\ufeffx", "\\ud83d", "e\\u0301"}) {
+        const std::string text = s;
+        const std::string pid = R"("pid":4321,"start_sec":1700000000,"start_usec":5,)";
+        add("read <" + text + ">",
+            R"({"format":1,"command":"execute",)" + pid + R"("ids":["itk_00000001)" + text + R"("],"root_paths":["/a)" + text +
+                R"("],"output":"execute-1.json)" + text + "\"}");
+        add("read, tag write <" + text + ">",
+            R"({"format":1,"command":"tag-apply",)" + pid + R"("form":"undo)" + text + R"(","ids":[],"release_dir":"/a)" + text +
+                R"(","undo_id":"u)" + text + R"(","label":")" + text + R"(","output":"tagwrite-1.json"})");
+        add("read, command <" + text + ">",
+            R"({"format":1,"command":"execute)" + text + R"(",)" + pid + R"("ids":["itk_00000001"],"output":"execute-1.json"})");
+        add("read, folder <" + text + ">",
+            R"({"format":1,"command":"tag-apply",)" + pid + R"("form":"undo","ids":[],"release_dir":")" + text +
+                R"(/a","output":"tagwrite-1.json"})");
+    }
+    recorded::compare(folder() + "run-odd.txt", out, same);
+}
+
 int main() {
     @autoreleasepool {
         testReplies();
         testDetached();
         testWritten();
+        testOdd();
     }
     CHECK(!recorded::recording(), "a run that records checks nothing");
     TEST_MAIN_END();
