@@ -269,7 +269,24 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     -framework Foundation -framework Security \
     -o "$TEST_BUILD_DIR/recorded_behaviour_tests"
 
+echo "==> Compiling unit tests (RecordedAnswers)..."
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+    "$PROJECT_DIR/Tests/RecordedAnswersTests.mm" \
+    "$PROJECT_DIR/src/API/TidalSession.mm" \
+    "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
+    "$PROJECT_DIR/src/Core/ManifestParser.mm" \
+    "$PROJECT_DIR/src/Core/ResponseParser.mm" \
+    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
+    "$PROJECT_DIR/src/Core/TidalModels.mm" \
+    "$PROJECT_DIR/src/Core/TidalRelated.mm" \
+    "$PROJECT_DIR/src/Core/TidalSearchResults.mm" \
+    "$PROJECT_DIR/src/Core/TidalSourceMapping.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/recorded_answers_tests"
+
 echo "==> Running unit tests..."
+"$TEST_BUILD_DIR/recorded_answers_tests"
 "$TEST_BUILD_DIR/recorded_behaviour_tests"
 "$TEST_BUILD_DIR/bridge_tests"
 "$TEST_BUILD_DIR/manifest_parser_tests"
