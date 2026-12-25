@@ -50,6 +50,23 @@ bool isDrillDown(BrowseMode mode);
 /// The mode a drill-down collapses back to.
 BrowseMode rootMode(PanelMode mode);
 
+// MARK: Rows and the search field
+
+/// The rows a context-menu command acts on: the selection when the
+/// right-clicked row is in it or no row was clicked (-1), otherwise the
+/// clicked row alone. A right-click does not select a row.
+std::vector<std::int64_t> contextMenuRows(std::int64_t clickedRow, std::span<const std::int64_t> selection);
+
+/// The row of a command that takes one: the clicked one, otherwise the
+/// selected one, or -1.
+std::int64_t contextMenuRow(std::int64_t clickedRow, std::int64_t selectedRow);
+
+/// Whether the end of editing in the search field searches. Enter does, at
+/// once. Every other end, such as a click into the results, only runs a search
+/// still waiting for its debounce: running the last one again would empty the
+/// list under that click.
+bool searchesAtEndOfEditing(bool isEnter, bool isSearchWaiting);
+
 // MARK: Pagination
 
 struct ScrollState {

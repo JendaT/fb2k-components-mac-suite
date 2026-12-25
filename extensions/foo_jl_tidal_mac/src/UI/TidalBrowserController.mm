@@ -1107,12 +1107,10 @@ public:
 
 #pragma mark - Go to Album
 
-// The track a context-menu command acts on: the right-clicked row when there
-// is one, otherwise the first selected row.
+// The track of a context-menu command that takes one.
 - (nullable JLTidalTrack *)contextTrack {
     if (![self isShowingTracks]) return nil;
-    NSInteger row = self.tableView.clickedRow;
-    if (row < 0) row = self.tableView.selectedRow;
+    NSInteger row = [self contextRow];
     if (row < 0 || row >= (NSInteger)self.trackResults.count) return nil;
     return self.trackResults[(NSUInteger)row];
 }
@@ -1906,11 +1904,13 @@ public:
 }
 
 - (void)controlTextDidEndEditing:(NSNotification *)notification {
-    // Also search on Enter (immediate, no debounce)
     NSSearchField *field = notification.object;
     if (field != self.searchField) return;
     // Focus moved to a pasted link's track: the link is already open.
     if (self.movingFocusFromSearchField) return;
+
+    const bool isEnter = [notification.userInfo[@"NSTextMovement"] integerValue] == NSTextMovementReturn;
+    if (!tidal::searchesAtEndOfEditing(isEnter, self.searchDebounceTimer.valid)) return;
 
     [self.searchDebounceTimer invalidate];
     self.searchDebounceTimer = nil;
@@ -2499,24 +2499,34 @@ provideDataForType:(NSPasteboardType)type {
 
 #pragma mark - Context Menu
 
-- (NSArray<JLTidalTrack *> *)selectedTracks {
+- (std::vector<std::int64_t>)contextRows {
+    __block std::vector<std::int64_t> selection;
+    [self.tableView.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+        selection.push_back((std::int64_t)idx);
+    }];
+    return tidal::contextMenuRows(self.tableView.clickedRow, selection);
+}
+
+- (NSInteger)contextRow {
+    return (NSInteger)tidal::contextMenuRow(self.tableView.clickedRow, self.tableView.selectedRow);
+}
+
+- (NSArray<JLTidalTrack *> *)contextTracks {
     if (![self isShowingTracks]) return @[];
 
     NSMutableArray *tracks = [NSMutableArray array];
-    NSIndexSet *selectedRows = self.tableView.selectedRowIndexes;
-
-    [selectedRows enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        if (idx < self.trackResults.count) {
-            [tracks addObject:self.trackResults[idx]];
+    for (const std::int64_t row : [self contextRows]) {
+        if (row < (std::int64_t)self.trackResults.count) {
+            [tracks addObject:self.trackResults[(NSUInteger)row]];
         }
-    }];
+    }
 
     return tracks;
 }
 
 - (void)contextMenuPlay:(id)sender {
     if ([self isShowingTracks]) {
-        NSArray<JLTidalTrack *> *tracks = [self selectedTracks];
+        NSArray<JLTidalTrack *> *tracks = [self contextTracks];
         if (tracks.count == 0) return;
 
         JLTidalTrack *track = tracks.firstObject;
@@ -2524,13 +2534,13 @@ provideDataForType:(NSPasteboardType)type {
         [self addTrackToPlaylistAndPlay:url];
 
     } else if ([self isShowingAlbums]) {
-        // Add all tracks from selected album
-        NSInteger row = self.tableView.selectedRow;
+        // Add all tracks of the album
+        NSInteger row = [self contextRow];
         if (row >= 0 && row < (NSInteger)self.albumResults.count) {
             [self addAlbumToPlaylistAndPlay:self.albumResults[(NSUInteger)row]];
         }
     } else if ([self isShowingPlaylists]) {
-        JLTidalPlaylist *playlist = [self selectedPlaylist];
+        JLTidalPlaylist *playlist = [self contextPlaylist];
         if (playlist) [self addPlaylist:playlist play:YES queue:NO pinnedQuality:kNoPinnedQuality];
     }
 }
@@ -2545,7 +2555,7 @@ provideDataForType:(NSPasteboardType)type {
 
 - (void)addSelectionToPlaylistWithPinnedQuality:(NSInteger)pinnedQuality {
     if ([self isShowingTracks]) {
-        NSArray<JLTidalTrack *> *tracks = [self selectedTracks];
+        NSArray<JLTidalTrack *> *tracks = [self contextTracks];
         if (tracks.count == 0) return;
 
         t_size activePlaylist, insertPosition;
@@ -2563,29 +2573,29 @@ provideDataForType:(NSPasteboardType)type {
                                         tracks.count == 1 ? @"" : @"s"];
 
     } else if ([self isShowingAlbums]) {
-        NSInteger row = self.tableView.selectedRow;
+        NSInteger row = [self contextRow];
         if (row >= 0 && row < (NSInteger)self.albumResults.count) {
             [self addAlbum:self.albumResults[(NSUInteger)row] play:NO queue:NO pinnedQuality:pinnedQuality];
         }
     } else if ([self isShowingPlaylists]) {
-        JLTidalPlaylist *playlist = [self selectedPlaylist];
+        JLTidalPlaylist *playlist = [self contextPlaylist];
         if (playlist) [self addPlaylist:playlist play:NO queue:NO pinnedQuality:pinnedQuality];
     }
 }
 
 - (void)contextMenuQueue:(id)sender {
     if ([self isShowingTracks]) {
-        NSArray<JLTidalTrack *> *tracks = [self selectedTracks];
+        NSArray<JLTidalTrack *> *tracks = [self contextTracks];
         if (tracks.count == 0) return;
         [self addTracksToPlaylistAndQueue:tracks];
 
     } else if ([self isShowingAlbums]) {
-        NSInteger row = self.tableView.selectedRow;
+        NSInteger row = [self contextRow];
         if (row >= 0 && row < (NSInteger)self.albumResults.count) {
             [self addAlbumToPlaylistAndQueue:self.albumResults[(NSUInteger)row]];
         }
     } else if ([self isShowingPlaylists]) {
-        JLTidalPlaylist *playlist = [self selectedPlaylist];
+        JLTidalPlaylist *playlist = [self contextPlaylist];
         if (playlist) [self addPlaylist:playlist play:NO queue:YES pinnedQuality:kNoPinnedQuality];
     }
 }
@@ -2641,9 +2651,8 @@ provideDataForType:(NSPasteboardType)type {
     }];
 }
 
-- (nullable JLTidalPlaylist *)selectedPlaylist {
-    NSInteger row = self.tableView.clickedRow;
-    if (row < 0) row = self.tableView.selectedRow;
+- (nullable JLTidalPlaylist *)contextPlaylist {
+    NSInteger row = [self contextRow];
     if (row < 0 || row >= (NSInteger)self.playlistResults.count) return nil;
     return self.playlistResults[(NSUInteger)row];
 }
@@ -2712,7 +2721,7 @@ provideDataForType:(NSPasteboardType)type {
 
 - (void)contextMenuCopyURL:(id)sender {
     if ([self isShowingTracks]) {
-        NSArray<JLTidalTrack *> *tracks = [self selectedTracks];
+        NSArray<JLTidalTrack *> *tracks = [self contextTracks];
         if (tracks.count == 0) return;
 
         NSMutableArray *urls = [NSMutableArray array];
@@ -2734,7 +2743,7 @@ provideDataForType:(NSPasteboardType)type {
 
 - (void)contextMenuCopyShareLink:(id)sender {
     if (![self isShowingTracks]) return;
-    NSArray<JLTidalTrack *> *tracks = [self selectedTracks];
+    NSArray<JLTidalTrack *> *tracks = [self contextTracks];
     if (tracks.count == 0) return;
 
     NSMutableArray<NSString *> *links = [NSMutableArray arrayWithCapacity:tracks.count];
@@ -2752,7 +2761,7 @@ provideDataForType:(NSPasteboardType)type {
 }
 
 - (void)contextMenuAddFavorite:(id)sender {
-    NSArray<JLTidalTrack *> *tracks = [self selectedTracks];
+    NSArray<JLTidalTrack *> *tracks = [self contextTracks];
     if (tracks.count == 0) return;
 
     for (JLTidalTrack *track in tracks) {
@@ -2769,7 +2778,7 @@ provideDataForType:(NSPasteboardType)type {
 }
 
 - (void)contextMenuRemoveFavorite:(id)sender {
-    NSArray<JLTidalTrack *> *tracks = [self selectedTracks];
+    NSArray<JLTidalTrack *> *tracks = [self contextTracks];
     if (tracks.count == 0) return;
 
     for (JLTidalTrack *track in tracks) {
@@ -2796,13 +2805,13 @@ provideDataForType:(NSPasteboardType)type {
 
 - (void)contextMenuImportAsPlaylist:(id)sender {
     if ([self isShowingPlaylists]) {
-        NSInteger row = self.tableView.selectedRow;
+        NSInteger row = [self contextRow];
         if (row < 0 || row >= (NSInteger)self.playlistResults.count) return;
         JLTidalPlaylist *playlist = self.playlistResults[(NSUInteger)row];
         [self importPlaylistAsNewFb2kPlaylist:playlist];
 
     } else if ([self isShowingAlbums]) {
-        NSInteger row = self.tableView.selectedRow;
+        NSInteger row = [self contextRow];
         if (row < 0 || row >= (NSInteger)self.albumResults.count) return;
         JLTidalAlbum *album = self.albumResults[(NSUInteger)row];
         [self importAlbumAsNewFb2kPlaylist:album];
@@ -2867,8 +2876,7 @@ provideDataForType:(NSPasteboardType)type {
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)menuItem {
-    NSUInteger selectedCount = self.tableView.selectedRowIndexes.count;
-    if (selectedCount == 0) return NO;
+    if ([self contextRows].empty()) return NO;
 
     if (menuItem.action == @selector(contextMenuCopyURL:) ||
         menuItem.action == @selector(contextMenuCopyShareLink:)) {

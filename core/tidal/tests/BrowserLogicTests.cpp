@@ -54,6 +54,29 @@ TEST(drillDownAndRoot) {
     CHECK_EQ(rootMode(PanelMode::Library), BrowseMode::LibraryList);  // library panel roots at library list
 }
 
+TEST(rowsOfAContextMenu) {
+    using Rows = std::vector<std::int64_t>;
+    const Rows none, several = {2, 3, 4};
+    CHECK(contextMenuRows(3, several) == several);   // a click inside the selection acts on all of it
+    CHECK(contextMenuRows(7, several) == Rows{7});   // outside, on that row alone
+    CHECK(contextMenuRows(0, several) == Rows{0});
+    CHECK(contextMenuRows(7, none) == Rows{7});      // nothing selected, the clicked row
+    CHECK(contextMenuRows(-1, several) == several);  // no clicked row, the selection
+    CHECK(contextMenuRows(-1, none).empty());
+
+    CHECK_EQ(contextMenuRow(0, 2), 0);
+    CHECK_EQ(contextMenuRow(7, -1), 7);
+    CHECK_EQ(contextMenuRow(-1, 2), 2);
+    CHECK_EQ(contextMenuRow(-1, -1), -1);
+}
+
+TEST(endOfEditing) {
+    CHECK(searchesAtEndOfEditing(true, false));   // Enter repeats the last search too
+    CHECK(searchesAtEndOfEditing(true, true));
+    CHECK(searchesAtEndOfEditing(false, true));   // a click before the debounce has fired
+    CHECK(!searchesAtEndOfEditing(false, false));
+}
+
 TEST(loadMoreGate) {
     // Within 100pt of bottom, idle -> trigger
     CHECK(shouldLoadMore({true, false, false, 850, 100, 1000}));  // near bottom triggers
