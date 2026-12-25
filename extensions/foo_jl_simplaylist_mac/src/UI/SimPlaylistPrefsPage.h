@@ -31,8 +31,8 @@
 //
 //  Reading order. SimPlaylist's five column cards are built in this order, and within a column they stack in it, kCardGap
 //  apart: Grouping, Display Style (the style, the linked playlists' and the search view's (A2b), Rows' and Grid's options,
-//  then Group headers, Column header and Panel), Track Lines, Album Art, Layout Lines. Which column holds which is a fixed
-//  table (P10-D2), so a reworded hint never reshuffles them, and Grouping stays top left, so its three fields never move:
+//  then Group headers, Column header and Panel), Track Lines, Album Art, Layout Lines. Which column holds which is fixed
+//  (P10-D2; the cards and rows of both pages are core/simplaylist/PrefsPages.h's), so a reworded hint never reshuffles them, and Grouping stays top left, so its three fields never move:
 //    2 columns: Grouping, Track Lines, Album Art, Layout Lines | Display Style
 //    3 columns: Grouping, Album Art, Layout Lines | Display Style | Track Lines
 //    4 columns: Grouping, Album Art | Display Style | Track Lines | Layout Lines
@@ -47,7 +47,7 @@
 //  Troubleshooting) | Browsing and Search (S20, U2-2: the Browsing checkbox, the search engine, the search mode and
 //  Local's split, the panel lines). No Try JL Shell: it ends under the taller card.
 //
-//  The column count (P10-D1, Core-free in SimPlaylistPrefsCards.h's columnsForWidth): from the scroll view's frame width
+//  The column count (P10-D1, columnsForWidth in core/simplaylist/PrefsLayout.h): from the scroll view's frame width
 //  less a legacy vertical scroller's (read from AppKit: 17 pt on macOS 27), whatever scroller style shows, so the page's
 //  height never changes it. A column more once that width is 16 pt past where it fits, one fewer once the page no longer
 //  fits: three from 994 and four from 1312, back to three under 1296 and two under 978, so with a 17 pt scroller from a
@@ -89,6 +89,7 @@
 #import <Cocoa/Cocoa.h>
 
 #include "simplaylist/DisplayStyleOptions.h"
+#include "simplaylist/PrefsPages.h"
 #include "../Core/CoreNames.h"
 #include "../Core/ShellTrialCard.h"
 
@@ -381,6 +382,16 @@ typedef struct {
 - (void)showNote:(nullable NSString *)note
     replaceTitle:(nullable NSString *)title
            inRow:(SimPlaylistPatternNoteRow *)row;
+
+#if defined(__cplusplus)
+// Every setting of the page as the store has it, but the pattern fields. Writes nothing.
+- (void)showSettingsFrom:(jl::SettingsStore &)store;
+- (void)showSetting:(NSString *)identifier ofStore:(jl::SettingsStore &)store;
+// What the checkbox or pop-up says now, stored. The row whose Tell has to hear of it; null for none.
+- (nullable const jl::simplaylist::PrefsRow *)storeSettingOf:(NSControl *)control into:(jl::SettingsStore &)store;
+// The line under a pattern's field, with the note row under it.
+- (void)showPatternLine:(const jl::simplaylist::PatternLine &)shown inRow:(SimPlaylistPatternNoteRow *)row;
+#endif
 
 // The page's first view, at any depth, with that identifier; nil for none.
 - (nullable NSView *)viewWithIdentifier:(NSString *)identifier;

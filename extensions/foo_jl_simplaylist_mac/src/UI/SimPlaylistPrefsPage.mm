@@ -11,12 +11,11 @@
 #import "SimPlaylistShellPreview.h"
 #import "../../../../shared/PreferencesCommon.h"
 
-#include "simplaylist/BrowsingPrefs.h"
-#include "simplaylist/LocalScope.h"
+#include "Bridge.h"
 #include "simplaylist/ConfigDefaults.h"
 #include "simplaylist/DisplayStyleOptions.h"
 #include "simplaylist/KindStyle.h"
-#include "simplaylist/PatternWarnings.h"
+#include "simplaylist/PrefsPages.h"
 #include "simplaylist/PrefsRules.h"
 #include "simplaylist/PrefsText.h"
 #include "../Core/CoreNames.h"
@@ -26,6 +25,7 @@
 #include <cstddef>
 
 using namespace simplaylist::prefs_cards;
+using Kind = jl::SettingRow::Kind;
 namespace prefs_text = simplaylist::prefs_text;
 
 NSString *const SimPlaylistPrefsPresetId = @"preset";
@@ -57,9 +57,6 @@ NSString *const SimPlaylistPrefsShellPreviewId = @"shell_preview";
 
 namespace {
 
-constexpr CGFloat kInnerWidth = kColumnWidth - 2 * kCardPad;  // 274: a card's controls
-constexpr CGFloat kTitleY = 20;  // as far from the top as foobar2000's own pages (Installed Components)
-constexpr CGFloat kCardsTop = kTitleY + 32;  // as Waveform's page
 constexpr CGFloat kNilHintAdvance = 8;       // what addCheckbox adds after a checkbox with no hint
 constexpr CGFloat kButtonGap = 8;            // between a pop-up or a label and the button right of it
 constexpr CGFloat kSliderHeight = 21;
@@ -70,7 +67,6 @@ constexpr CGFloat kCustomColumnsTableHeight = 300;
 constexpr CGFloat kColumnsPageCustomTableHeight = 140;  // the same table on the Columns page, above the two lists
 constexpr CGFloat kColumnListTableHeight = 280;
 constexpr CGFloat kAddRemoveGap = 6;  // between the table and the +/- under it
-constexpr CGFloat kFieldUnderCheckbox = 4;  // a field that belongs to the checkbox above it sits this much closer
 constexpr CGFloat kBadgeGap = 1;            // between Try JL Shell's title and its badge: with the labels' insets, a space
 constexpr CGFloat kGateHintGap = 2;         // between the gate and its hint
 constexpr CGFloat kShellPreviewWidth = 176;  // the drawing of JL Shell's default layout (P16), 1280 x 800 scaled
@@ -79,49 +75,12 @@ constexpr CGFloat kShellPreviewGap = 16;     // between the intro and the drawin
 constexpr CGFloat kShellLineGap = 4;        // between the switch row's lines
 constexpr CGFloat kShellButtonsGap = 8;     // between its lines and its buttons
 constexpr CGFloat kShellButtonStep = 4;     // between two of its buttons' frames, as the gate places its own
-constexpr CGFloat kNoteRowGap = 4;          // between a pattern's line and what its note row shows (P11-2)
 constexpr CGFloat kNoteIconSide = 14;       // the info symbol's frame, a line of the note high
 constexpr CGFloat kNoteTextInset = 17;      // the note's text right of the row's x: the symbol and 3 pt
 
 // The wide card, two columns wide at every count (Try JL Shell, P10-D4; Custom Columns' card), and what it holds.
 constexpr CGFloat kWideCardWidth = pageWidth(2) - 2 * kMargin;  // 620
 constexpr CGFloat kWideInnerWidth = kWideCardWidth - 2 * kCardPad;  // 592
-
-// The column cards of SimPlaylist's page in build order (the controls' cards, but the last) and each one's column at 2, 3
-// and 4 columns (P10-D2). Within a column the cards stack in build order from kCardsTop, kCardGap apart. Grouping stays
-// top left, so its three fields never move. Try JL Shell stays under every column. The Behavior page's two cards aren't in
-// this table: card i is in column i.
-enum : int {
-    kGroupingAt,
-    kDisplayStyleAt,
-    kTrackLinesAt,
-    kAlbumArtAt,
-    kLayoutLinesAt,
-    kColumnCardCount
-};
-constexpr int kCardColumn[kMaxColumns - kMinColumns + 1][kColumnCardCount] = {
-    {0, 1, 0, 0, 0},  // 2: Grouping, Track Lines, Album Art, Layout Lines | Display Style
-    {0, 1, 2, 0, 0},  // 3: Grouping, Album Art, Layout Lines | Display Style | Track Lines
-    {0, 1, 2, 0, 3},  // 4: Grouping, Album Art | Display Style | Track Lines | Layout Lines
-};
-
-// Every row puts each card in one of its n columns and uses each of them, Grouping in the first.
-constexpr bool cardColumnsValid() {
-    for (int n = kMinColumns; n <= kMaxColumns; n++) {
-        const int *row = kCardColumn[n - kMinColumns];
-        if (row[kGroupingAt] != 0) return false;
-        for (int i = 0; i < kColumnCardCount; i++) {
-            if (row[i] < 0 || row[i] >= n) return false;
-        }
-        for (int column = 0; column < n; column++) {
-            bool used = false;
-            for (int i = 0; i < kColumnCardCount; i++) used = used || row[i] == column;
-            if (!used) return false;
-        }
-    }
-    return true;
-}
-static_assert(cardColumnsValid(), "each row of kCardColumn uses each of its columns, Grouping in the first");
 
 // A legacy vertical scroller's width: what the column rule always takes off the scroll view's width (P10-D1).
 CGFloat legacyScrollerWidth() {
@@ -141,37 +100,68 @@ NSString *ns(const char *text) {
     return [NSString stringWithUTF8String:text] ?: @"";
 }
 
-template <std::size_t N>
-NSArray<NSString *> *itemsOf(const char *const (&list)[N]) {
-    NSMutableArray<NSString *> *items = [NSMutableArray arrayWithCapacity:N];
-    for (const char *item : list) [items addObject:ns(item)];
-    return items;
-}
+// What the core has no words for: the action a row's control sends, and the properties of SimPlaylistPrefsControls that
+// hold the control, its heading, and the label under or beside it.
+struct ControlSpec {
+    const char *id;
+    SEL action;
+    NSString *control, *heading, *label, *noteRow;
+};
 
-// Header display's items: the Display Style menu's List options, the same titles at the same values (0-3).
-NSArray<NSString *> *headerDisplayItems() {
-    NSMutableArray<NSString *> *items = [NSMutableArray array];
-    for (const simplaylist::DisplayStyleChoice &choice : simplaylist::kDisplayStyleChoices) {
-        if (choice.style == simplaylist::kDisplayStyleList) [items addObject:ns(choice.title)];
+const ControlSpec *controlSpec(const std::string &id) {
+    namespace row = jl::simplaylist::prefs_row;
+    static const ControlSpec specs[] = {
+        {row::kPreset, @selector(presetChanged:), @"presetPopup"},
+        {row::kHeaderPattern, nullptr, @"headerPatternField", nil, @"headerPatternLine", @"headerPatternNoteRow"},
+        {row::kGroupPatternOn, @selector(groupPatternEnabledChanged:), @"groupPatternCheckbox"},
+        {row::kGroupPattern, nullptr, @"groupPatternField", nil, @"groupPatternLine", @"groupPatternNoteRow"},
+        {row::kSubgroupPattern, nullptr, @"subgroupPatternField", nil, @"subgroupPatternLine", @"subgroupPatternNoteRow"},
+        {"show_first_subgroup_header", @selector(showFirstSubgroupChanged:), @"showFirstSubgroupCheckbox"},
+        {"hide_single_subgroup", @selector(hideSingleSubgroupChanged:), @"hideSingleSubgroupCheckbox"},
+        {"display_style", @selector(displayStyleChanged:), @"displayStylePopup"},
+        {"linked_display_style", @selector(linkedDisplayStyleChanged:), @"linkedStylePopup"},
+        {"search_display_style", @selector(searchDisplayStyleChanged:), @"searchStylePopup"},
+        {"radio_display_style", @selector(radioDisplayStyleChanged:), @"radioStylePopup"},
+        {"rows_group_headers", @selector(rowsGroupHeadersChanged:), @"rowsGroupHeadersPopup", @"rowsGroupHeadersHeading"},
+        {"grid_tile_size", @selector(gridTileSizeChanged:), @"gridTileSizePopup", @"gridTileSizeHeading"},
+        {"header_display_style", @selector(headerStyleChanged:), @"headerStylePopup", @"headerDisplayHeading"},
+        {"group_header_spacing", @selector(groupHeaderSpacingChanged:), @"groupHeaderSpacingPopup", @"groupHeaderSpacingHeading"},
+        {"inline_album_spacing", @selector(inlineAlbumSpacingChanged:), @"inlineAlbumSpacingPopup", @"albumSpacingHeading"},
+        {"show_group_duration", @selector(showGroupDurationChanged:), @"showGroupDurationCheckbox"},
+        {"column_header_size", @selector(headerSizeChanged:), @"headerSizePopup"},
+        {"header_accent_color", @selector(headerAccentChanged:), @"headerAccentPopup"},
+        {"glass_background", @selector(glassBackgroundChanged:), @"glassBackgroundCheckbox"},
+        {"album_colors", @selector(albumColorsChanged:), @"albumColorsCheckbox"},
+        {row::kWelcomeSheet, @selector(showWelcomeSheet:), @"welcomeSheetButton"},
+        {"display_size", @selector(displaySizeChanged:), @"displaySizePopup"},
+        {"now_playing_shading", @selector(nowPlayingShadingChanged:), @"nowPlayingShadingCheckbox"},
+        {"dim_parentheses", @selector(dimParenthesesChanged:), @"dimParenthesesCheckbox"},
+        {"queue_display_style", @selector(queueDisplayStyleChanged:), @"queueDisplayStylePopup"},
+        {"album_art_size", @selector(albumArtSizeChanged:), @"albumArtSizeSlider", nil, @"albumArtSizeLabel"},
+        {row::kClearArtCache, @selector(clearArtCache:), @"clearArtCacheButton", nil, @"artCacheSizeLabel"},
+        {row::kLayoutLinePlaylist, nullptr, @"layoutLinePlaylistPopup"},
+        {row::kCopyLayoutLine, @selector(copyLayoutLine:), @"layoutLineCopyButton"},
+        {"doubleclick_preserves_queue", @selector(preserveQueueChanged:), @"preserveQueueCheckbox"},
+        {"keep_playing_playlist", @selector(keepPlayingPlaylistChanged:), @"keepPlayingPlaylistCheckbox"},
+        {"link_click", @selector(linkClickChanged:), @"linkClickPopup"},
+        {"sort_library_selection", @selector(sortLibrarySelectionChanged:), @"sortLibrarySelectionCheckbox"},
+        {row::kLibrarySortPattern, nullptr, @"librarySortPatternField", nil, @"librarySortNote", @"librarySortNoteRow"},
+        {"finder_open_behavior", @selector(finderOpenBehaviorChanged:), @"finderOpenBehaviorPopup"},
+        {"drag_to_finder_move", @selector(dragToFinderMoveChanged:), @"dragToFinderMoveCheckbox"},
+        {"debug_rendering", @selector(debugRenderingChanged:), @"debugRenderingCheckbox"},
+        {row::kBrowsing, @selector(browsingChanged:), @"browsingCheckbox"},
+        {"search_engine", @selector(searchEngineChanged:), @"searchEnginePopup"},
+        {"search_mode", @selector(searchModeChanged:), @"searchModePopup"},
+        {"search_split_local", @selector(searchSplitLocalChanged:), @"searchSplitLocalCheckbox"},
+        {row::kCopySearchLine, @selector(copySearchPanelLine:), @"searchLineCopyButton"},
+        {row::kCopyBrowserLine, @selector(copyBrowserPanelLine:), @"browserLineCopyButton"},
+        {row::kCopyNowPlayingLine, @selector(copyNowPlayingPanelLine:), @"nowPlayingLineCopyButton"},
+        {row::kCopyFileInfoLine, @selector(copyFileInfoPanelLine:), @"fileInfoLineCopyButton"},
+    };
+    for (const ControlSpec &spec : specs) {
+        if (id == spec.id) return &spec;
     }
-    return items;
-}
-
-// One of the Display Style card's pop-ups' items (core/simplaylist/DisplayStyleOptions.h's prefs* titles).
-NSArray<NSString *> *displayStyleItems(simplaylist::DisplayStylePrefsControl control) {
-    NSMutableArray<NSString *> *items = [NSMutableArray array];
-    const long count = (long)simplaylist::prefsItemCount(control);
-    for (long item = 0; item < count; item++) [items addObject:ns(simplaylist::prefsItemTitle(control, item))];
-    return items;
-}
-
-// A kind pop-up's items (core/simplaylist/KindStyle.h): Same as Playlists, then the Style pop-up's three.
-NSArray<NSString *> *kindStyleItems() {
-    NSMutableArray<NSString *> *items = [NSMutableArray array];
-    for (long item = 0; item < (long)simplaylist::kKindPopupItemCount; item++) {
-        [items addObject:ns(simplaylist::kindPopupItemTitle(item))];
-    }
-    return items;
+    return nullptr;
 }
 
 // The value a kind pop-up's selected item stores, -1 ("Same as Playlists") for none.
@@ -586,14 +576,19 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSArray<NSButton *> *shellButtons;
 // The builder's helper, kept for Try JL Shell's layouts after it (its target is the page's).
 @property (nonatomic, strong) SimPlaylistPrefsCards *layoutHelper;
-// 0 on SimPlaylist's page. On the Behavior page its column count, 2, at every pane width: card i is column i's only card.
-@property (nonatomic) NSInteger singleColumnCount;
+// The cards and rows it was built from.
+- (void)setLayout:(jl::simplaylist::PrefsPage)layout;
 @end
 
 @implementation SimPlaylistPrefsControls {
     NSMutableArray<NSView *> *_shellViews;  // Try JL Shell's views on the page, its box included
     NSInteger _columns;                     // 0 until -showColumns: first places the cards
-    NSArray<NSNumber *> *_columnBottoms;
+    jl::simplaylist::PrefsPage _layout;
+    jl::simplaylist::PlacedCards _placed;
+}
+
+- (void)setLayout:(jl::simplaylist::PrefsPage)layout {
+    _layout = std::move(layout);
 }
 
 - (NSInteger)columns {
@@ -601,36 +596,25 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 }
 
 - (NSArray<NSNumber *> *)columnBottoms {
-    return _columnBottoms ?: @[];
+    NSMutableArray<NSNumber *> *bottoms = [NSMutableArray array];
+    for (const double bottom : _placed.bottoms) [bottoms addObject:@(bottom)];
+    return bottoms;
 }
 
 // The lowest column's bottom; with no column placed yet, where a first card's gap would start.
 - (CGFloat)lowestColumnBottom {
-    CGFloat bottom = kCardsTop - kCardGap;
-    for (NSNumber *value in _columnBottoms) bottom = std::max(bottom, (CGFloat)value.doubleValue);
-    return bottom;
+    return _placed.bottoms.empty() ? kCardsTop - kCardGap : _placed.lowest;
 }
 
 - (void)showColumns:(NSInteger)columns {
-    const bool single = _singleColumnCount > 0;
-    const int n = (int)std::clamp<NSInteger>(single ? _singleColumnCount : columns, kMinColumns, kMaxColumns);
-    const int *row = kCardColumn[n - kMinColumns];
-    CGFloat bottom[kMaxColumns];
-    std::fill(bottom, bottom + kMaxColumns, kCardsTop - kCardGap);
-    const NSUInteger count = std::min<NSUInteger>(
-        {_cardViews.count, _cards.count, (NSUInteger)(single ? n : (int)kColumnCardCount)});
-    for (NSUInteger i = 0; i < count; i++) {
-        NSBox *box = _cards[i];
-        const int column = single ? (int)i : row[i];
-        const CGFloat x = kMargin + column * (kColumnWidth + kColumnGap);
-        const CGFloat top = bottom[column] + kCardGap;
-        moveViews(_cardViews[i], x - NSMinX(box.frame), top - NSMinY(box.frame));
-        bottom[column] = top + NSHeight(box.frame);
+    std::vector<double> heights;
+    for (NSUInteger i = 0; i < _cardViews.count; i++) heights.push_back(NSHeight(_cards[i].frame));
+    _placed = jl::simplaylist::placeCards(_layout, heights, (int)std::clamp<NSInteger>(columns, kMinColumns, kMaxColumns));
+    for (NSUInteger i = 0; i < _placed.at.size(); i++) {
+        const NSPoint now = _cards[i].frame.origin;
+        moveViews(_cardViews[i], _placed.at[i].x - now.x, _placed.at[i].y - now.y);
     }
-    NSMutableArray<NSNumber *> *bottoms = [NSMutableArray arrayWithCapacity:n];
-    for (int column = 0; column < n; column++) [bottoms addObject:@(bottom[column])];
-    _columns = n;
-    _columnBottoms = [bottoms copy];
+    _columns = (NSInteger)_placed.bottoms.size();
     // Try JL Shell under the lowest column, its gate with it: moved, never laid out again (P10-D4).
     if (_shellCard) moveViews(_shellViews, 0, [self lowestColumnBottom] + kCardGap - NSMinY(_shellCard.frame));
     [self updatePageFrame];
@@ -649,8 +633,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 }
 
 - (BOOL)fitToUsableWidth:(CGFloat)usable {
-    if (_cardViews.count == 0 || _singleColumnCount > 0) return NO;
-    const int columns = simplaylist::prefs_cards::columnsForWidth(usable, (int)_columns);
+    if (_cardViews.count == 0) return NO;
+    const int columns = columnsForWidth(usable, (int)_columns, _layout.mostColumns);
     if (columns == _columns) return NO;
     [self showColumns:columns];
     return YES;
@@ -821,15 +805,63 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 }
 
 - (void)enableSettingsForStyles:(simplaylist::StylesInUse)styles {
-    using simplaylist::DisplayStylePrefsControl;
-    const BOOL rows = simplaylist::prefsControlEnabled(DisplayStylePrefsControl::RowsGroupHeaders, styles);
-    const BOOL grid = simplaylist::prefsControlEnabled(DisplayStylePrefsControl::GridTileSize, styles);
-    const BOOL list = simplaylist::prefsListHeaderSettingsEnabled(styles);
-    enableWithHeading(_rowsGroupHeadersPopup, _rowsGroupHeadersHeading, rows);
-    enableWithHeading(_gridTileSizePopup, _gridTileSizeHeading, grid);
-    enableWithHeading(_headerStylePopup, _headerDisplayHeading, list);
-    [self showSpacingForHeaderStyle:_headerStylePopup.indexOfSelectedItem];
-    enableWithHeading(_inlineAlbumSpacingPopup, _albumSpacingHeading, list);
+    const jl::simplaylist::StyleRowsEnabled on = jl::simplaylist::styleRowsEnabled(styles, _headerStylePopup.indexOfSelectedItem);
+    enableWithHeading(_rowsGroupHeadersPopup, _rowsGroupHeadersHeading, on.rowsGroupHeaders);
+    enableWithHeading(_gridTileSizePopup, _gridTileSizeHeading, on.gridTileSize);
+    enableWithHeading(_headerStylePopup, _headerDisplayHeading, on.headerDisplay);
+    enableWithHeading(_groupHeaderSpacingPopup, _groupHeaderSpacingHeading, on.headerSpacing);
+    enableWithHeading(_inlineAlbumSpacingPopup, _albumSpacingHeading, on.albumSpacing);
+}
+
+- (void)showSettingsFrom:(jl::SettingsStore &)store {
+    for (const jl::simplaylist::PrefsCard &card : _layout.cards) {
+        for (const jl::simplaylist::PrefsRow &row : card.rows) {
+            if (!row.row.key.empty() && !row.pattern) [self showSetting:row from:store];
+        }
+    }
+}
+
+- (void)showSetting:(NSString *)identifier ofStore:(jl::SettingsStore &)store {
+    if (const auto *const row = jl::simplaylist::findRow(_layout, jl::str(identifier))) [self showSetting:*row from:store];
+}
+
+- (void)showSetting:(const jl::simplaylist::PrefsRow &)row from:(jl::SettingsStore &)store {
+    NSControl *control = [self valueForKey:controlSpec(row.row.id)->control];
+    const double value = jl::settingValue(row.row, store);
+    switch (row.row.kind) {
+        case Kind::Toggle:
+            ((NSButton *)control).state = value != 0 ? NSControlStateValueOn : NSControlStateValueOff;
+            break;
+        case Kind::Choice:
+            for (std::size_t i = 0; i < row.row.choices.size(); i++) {
+                if ((double)row.row.choices[i].first == value) [(NSPopUpButton *)control selectItemAtIndex:(NSInteger)i];
+            }
+            break;
+        default:  // the slider stays in its range, its label says what is stored
+            control.integerValue = (NSInteger)store.getInt(row.row.key, (int64_t)row.row.fallback);
+            _albumArtSizeLabel.stringValue = jl::ns(jl::simplaylist::artSizeText(store.getInt(row.row.key, (int64_t)row.row.fallback)));
+            break;
+    }
+}
+
+- (const jl::simplaylist::PrefsRow *)storeSettingOf:(NSControl *)control into:(jl::SettingsStore &)store {
+    const auto *const row = jl::simplaylist::findRow(_layout, jl::str(control.identifier));
+    if (!row) return nullptr;
+    double value = 0;
+    if (row->row.kind == Kind::Toggle) {
+        value = ((NSButton *)control).state == NSControlStateValueOn ? 1 : 0;
+    } else {
+        const NSInteger item = ((NSPopUpButton *)control).indexOfSelectedItem;
+        if (item < 0 || item >= (NSInteger)row->row.choices.size()) return nullptr;
+        value = (double)row->row.choices[(std::size_t)item].first;
+    }
+    return jl::simplaylist::changeRow(*row, store, value) ? row : nullptr;
+}
+
+- (void)showPatternLine:(const jl::simplaylist::PatternLine &)shown inRow:(SimPlaylistPatternNoteRow *)row {
+    row.line.stringValue = jl::ns(shown.line);
+    row.line.textColor = shown.warning ? [NSColor systemOrangeColor] : [NSColor secondaryLabelColor];
+    [self showNote:jl::ns(shown.note) replaceTitle:jl::ns(shown.replaceTitle) inRow:row];
 }
 
 - (void)showNote:(NSString *)note replaceTitle:(NSString *)title inRow:(SimPlaylistPatternNoteRow *)row {
@@ -996,27 +1028,21 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     [_help addObject:[_cards addHelpButtonAfter:anchor text:ns(text) topic:ns(topic)]];
 }
 
-// The line under a pattern field: a typo warning or "Preview: ..."; the controller sets it. fixed, when given, is a
-// text of the line's own that shows when the pattern has no typo warning (the library sort note), and the line holds it
-// until the controller sets it. The line reserves kPatternLineLines, or as many lines as a typo warning or the fixed
-// text needs at its width, so each of those shows whole; a longer preview or list of typos is cut at the end of its
-// last line.
-- (NSTextField *)addPatternLineAtX:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width fixed:(const char *)fixed {
+// The line under a pattern field: a typo warning or "Preview: ..."; the controller sets it. A row's help shows instead
+// of a preview (the library sort note), and the line holds it until the controller sets it. The line reserves
+// kPatternLineLines, or as many lines as a typo warning or that help needs at its width, so each of those shows whole; a
+// longer preview or list of typos is cut at the end of its last line.
+- (NSTextField *)addPatternLineOf:(const jl::simplaylist::PrefsRow &)row x:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width {
     const CGFloat top = *y;
     NSTextField *line = [_cards addHint:@"" x:x y:y width:width lines:kPatternLineLines];
-    NSMutableArray<NSString *> *texts = [NSMutableArray array];
-    for (const simplaylist::PatternTypo &entry : simplaylist::kPatternTypos) {
-        [texts addObject:ns(simplaylist::patternTypoWarning(entry.typo).c_str())];
-    }
-    if (fixed) [texts addObject:ns(fixed)];
     CGFloat height = NSHeight(line.frame);
-    for (NSString *text in texts) {
-        line.stringValue = text;
+    for (const std::string &text : jl::simplaylist::fixedPatternLines(row)) {
+        line.stringValue = jl::ns(text);
         height = std::max(height, std::ceil([line.cell cellSizeForBounds:NSMakeRect(0, 0, width, 10000)].height));
     }
     const int lines = std::max(kPatternLineLines, (int)std::ceil(height / kHintLineHeight - 0.01));
     height = std::max(height, lines * kHintLineHeight);
-    line.stringValue = fixed ? ns(fixed) : @"";
+    line.stringValue = jl::ns(row.row.help);
     line.frame = NSMakeRect(x, top, width, height);
     *y = top + height;
     line.maximumNumberOfLines = lines;
@@ -1029,15 +1055,22 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [[SimPlaylistPatternNoteRow alloc] initUnderLine:line page:_page target:_target];
 }
 
-// The column cards, one block each in the page's build order (kCardColumn's on SimPlaylist's page): each built at the first
-// column's top, the views it added to the page recorded (its box, labels, hints, controls, (?) buttons and both spacing
-// pairs), so -showColumns: can move them together (P10-D3). Until they are placed they overlap; nothing reads them in
-// between.
-- (void)buildCards:(NSArray<void (^)(void)> *)blocks {
-    NSMutableArray<NSArray<NSView *> *> *cardViews = [NSMutableArray arrayWithCapacity:blocks.count];
-    for (void (^build)(void) in blocks) {
+// Each card built at the first column's top, the views it added to the page recorded (its box, labels, hints, controls,
+// (?) buttons and hidden notes), so -showColumns: can move them together (P10-D3). Until they are placed they overlap;
+// nothing reads them in between.
+- (void)buildCardsOf:(jl::simplaylist::PrefsPage)layout {
+    _c = [[SimPlaylistPrefsControls alloc] init];
+    _c.page = _page;
+    NSButton *info = nil;
+    _c.titleLabel = [self addTitle:layout.title.c_str() info:&info];
+    _c.infoButton = info;
+    NSMutableArray<NSArray<NSView *> *> *cardViews = [NSMutableArray array];
+    NSMutableArray<SimPlaylistPatternNoteRow *> *noteRows = [NSMutableArray array];
+    for (const jl::simplaylist::PrefsCard &card : layout.cards) {
         NSSet<NSView *> *before = [NSSet setWithArray:_page.subviews];
-        build();
+        const NSUInteger rowsBefore = noteRows.count;
+        [self buildCard:card noteRows:noteRows];
+        for (NSUInteger i = rowsBefore; i < noteRows.count; i++) noteRows[i].cardIndex = (NSInteger)cardViews.count;
         NSMutableArray<NSView *> *added = [NSMutableArray array];
         for (NSView *view in _page.subviews) {
             if (![before containsObject:view]) [added addObject:view];
@@ -1047,37 +1080,15 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     _c.cardViews = [cardViews copy];
     _c.cards = [_cardBoxes copy];
     _c.helpButtons = [_help copy];
-    // Each note row's card: the one whose views hold its symbol. A page has only its own fields' rows.
-    NSMutableArray<SimPlaylistPatternNoteRow *> *rows = [NSMutableArray array];
-    if (_c.headerPatternNoteRow) [rows addObject:_c.headerPatternNoteRow];
-    if (_c.groupPatternNoteRow) [rows addObject:_c.groupPatternNoteRow];
-    if (_c.subgroupPatternNoteRow) [rows addObject:_c.subgroupPatternNoteRow];
-    if (_c.librarySortNoteRow) [rows addObject:_c.librarySortNoteRow];
-    for (SimPlaylistPatternNoteRow *row in rows) {
-        for (NSUInteger k = 0; k < cardViews.count; k++) {
-            if ([cardViews[k] indexOfObjectIdenticalTo:row.icon] != NSNotFound) row.cardIndex = (NSInteger)k;
-        }
-    }
+    _c.layoutHelper = _cards;
+    [_c setLayout:std::move(layout)];
+    [_c showColumns:kMinColumns];
 }
 
 - (SimPlaylistPrefsControls *)buildMain {
-    _c = [[SimPlaylistPrefsControls alloc] init];
-    _c.page = _page;
-    NSButton *info = nil;
-    _c.titleLabel = [self addTitle:prefs_text::kPageTitle info:&info];
-    _c.infoButton = info;
-
-    [self buildCards:@[
-        ^{ [self buildGroupingAtX:kMargin y:kCardsTop]; },
-        ^{ [self buildDisplayStyleAtX:kMargin y:kCardsTop]; },
-        ^{ [self buildTrackLinesAtX:kMargin y:kCardsTop]; },
-        ^{ [self buildAlbumArtAtX:kMargin y:kCardsTop]; },
-        ^{ [self buildLayoutLinesAtX:kMargin y:kCardsTop]; },
-    ]];
-    [_c showColumns:kMinColumns];
-    // 6. Try JL Shell under every column (P9-10, P10-D4): no gate and no row until the controller lays it out with its
+    [self buildCardsOf:jl::simplaylist::mainPrefsPage()];
+    // Try JL Shell under every column (P9-10, P10-D4): no gate and no row until the controller lays it out with its
     // mode; it sets the page's height and frame.
-    _c.layoutHelper = _cards;
     [_c layoutShellCard:simplaylist::ShellCardRow{}
                    help:ns(simplaylist::shellTrialHelpText("", true).c_str())
                    gate:nil
@@ -1086,458 +1097,153 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return _c;
 }
 
-// The Behavior page (S47): its two cards side by side, two columns at every pane width.
 - (SimPlaylistPrefsControls *)buildBehavior {
-    _c = [[SimPlaylistPrefsControls alloc] init];
-    _c.page = _page;
-    _c.singleColumnCount = 2;
-    NSButton *info = nil;
-    _c.titleLabel = [self addTitle:prefs_text::kBehaviorPageTitle info:&info];
-    _c.infoButton = info;
-    [self buildCards:@[
-        ^{ [self buildBehaviorAtX:kMargin y:kCardsTop]; },
-        ^{ [self buildBrowsingSearchAtX:kMargin y:kCardsTop]; },
-    ]];
-    _c.layoutHelper = _cards;
-    [_c showColumns:2];
+    [self buildCardsOf:jl::simplaylist::behaviorPrefsPage()];
     return _c;
 }
 
-// 1. Grouping: the preset and its patterns.
-- (CGFloat)buildGroupingAtX:(CGFloat)cardX y:(CGFloat)top {
-    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
-    CGFloat y = top + kCardPad;
-    [self addCardTitle:prefs_text::kGroupingCard x:x y:&y];
-
-    [self addHeading:prefs_text::kPresetHeading x:x y:&y width:w];
-    _c.presetPopup = [_cards addPopup:@[] action:@selector(presetChanged:) x:x y:&y width:w];
-    _c.presetPopup.identifier = SimPlaylistPrefsPresetId;
-    y += kRowGap;
-
-    NSTextField *headerHeading = [self addHeading:prefs_text::kHeaderPatternHeading x:x y:&y width:w];
-    [self addHelpAfter:headerHeading text:prefs_text::kPatternSyntaxHelp topic:prefs_text::kPatternSyntaxTopic];
-    _c.headerPatternField = [_cards addTextField:@"" placeholder:ns(prefs_text::kHeaderPatternPlaceholder) x:x y:&y width:w];
-    _c.headerPatternField.identifier = SimPlaylistPrefsHeaderPatternId;
-    _c.headerPatternLine = [self addPatternLineAtX:x y:&y width:w fixed:nullptr];
-    _c.headerPatternNoteRow = [self addNoteRowUnderLine:_c.headerPatternLine];
-    y += kRowGap;
-
-    // "Use different pattern for the group" (P9-6, after PR #26 by Scannou): the box and its (?), whose text ends with the
-    // advice to fix the tags instead, then the field indented under it with its line. The controller enables them
-    // (core/simplaylist/PrefsRules.h).
-    _c.groupPatternCheckbox = [self addCheckbox:prefs_text::kGroupPatternCheckbox
-                                           hint:nullptr
-                                              x:x
-                                              y:&y
-                                         action:@selector(groupPatternEnabledChanged:)
-                                     identifier:SimPlaylistPrefsGroupPatternCheckboxId];
-    [self addHelpAfter:_c.groupPatternCheckbox text:prefs_text::kGroupPatternHelp topic:prefs_text::kGroupPatternTopic];
-    y -= kFieldUnderCheckbox;
-    _c.groupPatternField = [_cards addTextField:@""
-                                    placeholder:ns(prefs_text::kGroupPatternPlaceholder)
-                                              x:x + kHintIndent
-                                              y:&y
-                                          width:w - kHintIndent];
-    _c.groupPatternField.identifier = SimPlaylistPrefsGroupPatternId;
-    _c.groupPatternLine = [self addPatternLineAtX:x + kHintIndent y:&y width:w - kHintIndent fixed:nullptr];
-    _c.groupPatternNoteRow = [self addNoteRowUnderLine:_c.groupPatternLine];
-    y += kRowGap;
-
-    [self addHeading:prefs_text::kSubgroupPatternHeading x:x y:&y width:w];
-    _c.subgroupPatternField = [_cards addTextField:@""
-                                       placeholder:ns(prefs_text::kSubgroupPatternPlaceholder)
-                                                 x:x
-                                                 y:&y
-                                             width:w];
-    _c.subgroupPatternField.identifier = SimPlaylistPrefsSubgroupPatternId;
-    _c.subgroupPatternLine = [self addPatternLineAtX:x y:&y width:w fixed:nullptr];
-    _c.subgroupPatternNoteRow = [self addNoteRowUnderLine:_c.subgroupPatternLine];
-    y += kRowGap;
-    _c.showFirstSubgroupCheckbox = [self addCheckbox:prefs_text::kShowFirstSubgroupCheckbox
-                                                hint:nullptr
-                                                   x:x
-                                                   y:&y
-                                              action:@selector(showFirstSubgroupChanged:)
-                                          identifier:@"show_first_subgroup_header"];
-    _c.hideSingleSubgroupCheckbox = [self addCheckbox:prefs_text::kHideSingleSubgroupCheckbox
-                                                 hint:nullptr
-                                                    x:x
-                                                    y:&y
-                                               action:@selector(hideSingleSubgroupChanged:)
-                                           identifier:@"hide_single_subgroup"];
-    return [self closeCardAtX:cardX top:top bottom:y - kNilHintAdvance width:kColumnWidth];
+// A control with what goes by its row: its identifier, tool tip, (?) and the properties that hold it.
+- (void)keep:(NSControl *)control
+       ofRow:(const jl::simplaylist::PrefsRow &)row
+     heading:(NSTextField *)heading
+       label:(NSTextField *)label {
+    const ControlSpec *const spec = controlSpec(row.row.id);
+    control.identifier = jl::ns(row.row.id);
+    if (!row.toolTip.empty()) control.toolTip = jl::ns(row.toolTip);
+    [_c setValue:control forKey:spec->control];
+    if (spec->heading) [_c setValue:heading forKey:spec->heading];
+    if (spec->label) [_c setValue:label forKey:spec->label];
 }
 
-// 2. Display Style (P10-1, D339): the style, the linked playlists', the search view's (A2b) and the radios' (S50), and Rows' and Grid's
-// options; List's group headers; the column header; then the glass background and the welcome sheet again. The
-// controller enables each setting for the styles selected (-enableSettingsForSelectedStyles).
-- (CGFloat)buildDisplayStyleAtX:(CGFloat)cardX y:(CGFloat)top {
-    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
+// One card at the first column's top, its rows under each other.
+- (void)buildCard:(const jl::simplaylist::PrefsCard &)card noteRows:(NSMutableArray<SimPlaylistPatternNoteRow *> *)noteRows {
+    const CGFloat x = kMargin + kCardPad, w = kInnerWidth, top = kCardsTop;
     CGFloat y = top + kCardPad;
-    [self addCardTitle:prefs_text::kDisplayStyleCard x:x y:&y];
+    NSTextField *title = [self addCardTitle:card.title.c_str() x:x y:&y];
+    if (!card.helpTopic.empty()) [self addHelpAfter:title text:card.helpMarkup.c_str() topic:card.helpTopic.c_str()];
 
-    [self addHeading:prefs_text::kStyleHeading x:x y:&y width:w];
-    _c.displayStylePopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::Style)
-                                     action:@selector(displayStyleChanged:)
-                                          x:x
-                                          y:&y
-                                      width:w];
-    _c.displayStylePopup.identifier = @"display_style";
-    y += kRowGap;
-    // The kinds' own styles (display-profiles design A.5): linked playlists, the search view, then radios, with the hint that
-    // says which playlists are linked and what a radio is.
-    [self addHeading:prefs_text::kLinkedStyleHeading x:x y:&y width:w];
-    _c.linkedStylePopup = [_cards addPopup:kindStyleItems() action:@selector(linkedDisplayStyleChanged:) x:x y:&y width:w];
-    _c.linkedStylePopup.identifier = @"linked_display_style";
-    y += kRowGap;
-    [self addHeading:prefs_text::kSearchStyleHeading x:x y:&y width:w];
-    _c.searchStylePopup = [_cards addPopup:kindStyleItems() action:@selector(searchDisplayStyleChanged:) x:x y:&y width:w];
-    _c.searchStylePopup.identifier = @"search_display_style";
-    y += kRowGap;
-    [self addHeading:prefs_text::kRadioStyleHeading x:x y:&y width:w];
-    _c.radioStylePopup = [_cards addPopup:kindStyleItems() action:@selector(radioDisplayStyleChanged:) x:x y:&y width:w];
-    _c.radioStylePopup.identifier = @"radio_display_style";
-    [_cards addHint:ns(prefs_text::kKindStyleHint) x:x y:&y width:w lines:3];
-    y += kRowGap;
-    _c.rowsGroupHeadersHeading = [self addHeading:prefs_text::kRowsHeading x:x y:&y width:w];
-    _c.rowsGroupHeadersPopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders)
-                                         action:@selector(rowsGroupHeadersChanged:)
-                                              x:x
-                                              y:&y
-                                          width:w];
-    _c.rowsGroupHeadersPopup.identifier = @"rows_group_headers";
-    y += kRowGap;
-    _c.gridTileSizeHeading = [self addHeading:prefs_text::kGridHeading x:x y:&y width:w];
-    _c.gridTileSizePopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::GridTileSize)
-                                     action:@selector(gridTileSizeChanged:)
-                                          x:x
-                                          y:&y
-                                      width:w];
-    _c.gridTileSizePopup.identifier = @"grid_tile_size";
-    [_cards addHint:ns(prefs_text::kDisplayStyleHint) x:x y:&y width:w lines:1];
-    y += kRowGap;
-
-    // List's group headers.
-    [self addSubsection:prefs_text::kGroupHeadersSubsection x:x y:&y];
-    _c.headerDisplayHeading = [self addHeading:prefs_text::kHeaderDisplayHeading x:x y:&y width:w];
-    _c.headerStylePopup = [_cards addPopup:headerDisplayItems() action:@selector(headerStyleChanged:) x:x y:&y width:w];
-    _c.headerStylePopup.identifier = @"header_display_style";
-    [_cards addHint:ns(prefs_text::kHeaderDisplayHint) x:x y:&y width:w lines:1];
-    y += kRowGap;
-
-    _c.groupHeaderSpacingHeading = [self addHeading:prefs_text::kGroupHeaderSpacingHeading x:x y:&y width:w];
-    _c.groupHeaderSpacingPopup = [_cards addPopup:itemsOf(prefs_text::kGroupHeaderSpacingItems)
-                                           action:@selector(groupHeaderSpacingChanged:)
-                                                x:x
-                                                y:&y
-                                            width:w];
-    _c.groupHeaderSpacingPopup.identifier = @"group_header_spacing";
-    y += kRowGap;
-    _c.albumSpacingHeading = [self addHeading:prefs_text::kAlbumSpacingHeading x:x y:&y width:w];
-    _c.inlineAlbumSpacingPopup = [_cards addPopup:itemsOf(prefs_text::kAlbumSpacingItems)
-                                           action:@selector(inlineAlbumSpacingChanged:)
-                                                x:x
-                                                y:&y
-                                            width:w];
-    _c.inlineAlbumSpacingPopup.identifier = @"inline_album_spacing";
-    _c.inlineAlbumSpacingPopup.toolTip = ns(prefs_text::kAlbumSpacingTooltip);
-    y += kRowGap;
-    _c.showGroupDurationCheckbox = [self addCheckbox:prefs_text::kShowGroupDurationCheckbox
-                                                hint:nullptr
-                                                   x:x
-                                                   y:&y
-                                              action:@selector(showGroupDurationChanged:)
-                                          identifier:@"show_group_duration"];
-
-    // The column header.
-    [self addSubsection:prefs_text::kColumnHeaderSubsection x:x y:&y];
-    [self addHeading:prefs_text::kColumnHeaderSizeHeading x:x y:&y width:w];
-    _c.headerSizePopup = [_cards addPopup:itemsOf(prefs_text::kSizeItems) action:@selector(headerSizeChanged:) x:x y:&y width:w];
-    _c.headerSizePopup.identifier = @"column_header_size";
-    y += kRowGap;
-    [self addHeading:prefs_text::kAccentHeading x:x y:&y width:w];
-    _c.headerAccentPopup = [_cards addPopup:itemsOf(prefs_text::kAccentItems)
-                                     action:@selector(headerAccentChanged:)
-                                          x:x
-                                          y:&y
-                                      width:w];
-    _c.headerAccentPopup.identifier = @"header_accent_color";
-    y += kRowGap;
-    // P9-7 adds the sort hint here.
-
-    // The panel: its glass background, album colors (experimental, P13 S1), and the welcome sheet at the card's end.
-    [self addSubsection:prefs_text::kPanelSubsection x:x y:&y];
-    _c.glassBackgroundCheckbox = [self addCheckbox:prefs_text::kGlassBackgroundCheckbox
-                                              hint:prefs_text::kGlassBackgroundHint
-                                                 x:x
-                                                 y:&y
-                                            action:@selector(glassBackgroundChanged:)
-                                        identifier:@"glass_background"];
-    _c.albumColorsCheckbox = [self addCheckbox:prefs_text::kAlbumColorsCheckbox
-                                          hint:prefs_text::kAlbumColorsHint
-                                             x:x
-                                             y:&y
-                                        action:@selector(albumColorsChanged:)
-                                    identifier:@"album_colors"];
-
-    NSButton *welcome = [_cards addRightButton:ns(simplaylist::kWelcomeSheetButtonTitle)
-                                        action:@selector(showWelcomeSheet:)
-                                             x:x
-                                             y:y
-                                         width:w];
-    welcome.identifier = SimPlaylistPrefsWelcomeSheetId;
-    _c.welcomeSheetButton = welcome;
-    y += welcome.frame.size.height;
-    return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
-}
-
-// 3. Track Lines: the rows themselves.
-- (CGFloat)buildTrackLinesAtX:(CGFloat)cardX y:(CGFloat)top {
-    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
-    CGFloat y = top + kCardPad;
-    [self addCardTitle:prefs_text::kTrackLinesCard x:x y:&y];
-
-    [self addHeading:prefs_text::kRowSizeHeading x:x y:&y width:w];
-    _c.displaySizePopup = [_cards addPopup:itemsOf(prefs_text::kSizeItems) action:@selector(displaySizeChanged:) x:x y:&y width:w];
-    _c.displaySizePopup.identifier = @"display_size";
-    y += kRowGap;
-    _c.nowPlayingShadingCheckbox = [self addCheckbox:prefs_text::kNowPlayingShadingCheckbox
-                                                hint:nullptr
-                                                   x:x
-                                                   y:&y
-                                              action:@selector(nowPlayingShadingChanged:)
-                                          identifier:@"now_playing_shading"];
-    _c.dimParenthesesCheckbox = [self addCheckbox:prefs_text::kDimParenthesesCheckbox
-                                             hint:nullptr
-                                                x:x
-                                                y:&y
-                                           action:@selector(dimParenthesesChanged:)
-                                       identifier:@"dim_parentheses"];
-    [self addHeading:prefs_text::kQueueColumnHeading x:x y:&y width:w];
-    _c.queueDisplayStylePopup = [_cards addPopup:itemsOf(prefs_text::kQueueColumnItems)
-                                          action:@selector(queueDisplayStyleChanged:)
-                                               x:x
-                                               y:&y
-                                           width:w];
-    _c.queueDisplayStylePopup.identifier = @"queue_display_style";
-    y += kRowGap;
-    return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
-}
-
-// The Behavior page's first card: playback, clicks on links, the library selection, Finder, troubleshooting.
-- (CGFloat)buildBehaviorAtX:(CGFloat)cardX y:(CGFloat)top {
-    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
-    CGFloat y = top + kCardPad;
-    [self addCardTitle:prefs_text::kBehaviorCard x:x y:&y];
-
-    [self addSubsection:prefs_text::kPlaybackSubsection x:x y:&y];
-    _c.preserveQueueCheckbox = [self addCheckbox:prefs_text::kPreserveQueueCheckbox
-                                            hint:nullptr
-                                               x:x
-                                               y:&y
-                                          action:@selector(preserveQueueChanged:)
-                                      identifier:@"doubleclick_preserves_queue"];
-    _c.keepPlayingPlaylistCheckbox = [self addCheckbox:prefs_text::kKeepPlayingCheckbox
-                                                  hint:prefs_text::kKeepPlayingNote
-                                                     x:x
-                                                     y:&y
-                                                action:@selector(keepPlayingPlaylistChanged:)
-                                            identifier:@"keep_playing_playlist"];
-    [self addHelpAfter:_c.keepPlayingPlaylistCheckbox text:prefs_text::kKeepPlayingHelp topic:prefs_text::kKeepPlayingTopic];
-
-    [self addSubsection:prefs_text::kClicksSubsection x:x y:&y];
-    [self addHeading:prefs_text::kLinkClickHeading x:x y:&y width:w];
-    _c.linkClickPopup = [_cards addPopup:itemsOf(prefs_text::kLinkClickItems)
-                                  action:@selector(linkClickChanged:)
-                                       x:x
-                                       y:&y
-                                   width:w];
-    _c.linkClickPopup.identifier = @"link_click";
-    [_cards addHint:ns(prefs_text::kLinkClickHint) x:x y:&y width:w lines:3];
-    y += kRowGap;
-
-    [self addSubsection:prefs_text::kLibrarySubsection x:x y:&y];
-    _c.sortLibrarySelectionCheckbox = [self addCheckbox:prefs_text::kSortLibraryCheckbox
-                                                   hint:nullptr
-                                                      x:x
-                                                      y:&y
-                                                 action:@selector(sortLibrarySelectionChanged:)
-                                             identifier:@"sort_library_selection"];
-    y -= kFieldUnderCheckbox;  // the field belongs to the checkbox
-    _c.librarySortPatternField = [_cards addTextField:@""
-                                          placeholder:ns(simplaylist_config::kDefaultLibrarySelectionSortPattern)
-                                                    x:x + kHintIndent
-                                                    y:&y
-                                                width:w - kHintIndent];
-    _c.librarySortPatternField.identifier = SimPlaylistPrefsLibrarySortPatternId;
-    _c.librarySortNote = [self addPatternLineAtX:x + kHintIndent
-                                                y:&y
-                                            width:w - kHintIndent
-                                            fixed:prefs_text::kLibrarySortNote];
-    _c.librarySortNoteRow = [self addNoteRowUnderLine:_c.librarySortNote];
-    y += kRowGap;
-
-    [self addSubsection:prefs_text::kFinderSubsection x:x y:&y];
-    [self addHeading:prefs_text::kOpenFromFinderHeading x:x y:&y width:w];
-    _c.finderOpenBehaviorPopup = [_cards addPopup:itemsOf(prefs_text::kFinderOpenItems)
-                                           action:@selector(finderOpenBehaviorChanged:)
-                                                x:x
-                                                y:&y
-                                            width:w];
-    _c.finderOpenBehaviorPopup.identifier = @"finder_open_behavior";
-    y += kRowGap;
-    _c.dragToFinderMoveCheckbox = [self addCheckbox:prefs_text::kDragToFinderMoveCheckbox
-                                               hint:prefs_text::kDragToFinderMoveWarning
-                                                  x:x
-                                                  y:&y
-                                             action:@selector(dragToFinderMoveChanged:)
-                                         identifier:@"drag_to_finder_move"];
-    _lastHint.textColor = [NSColor systemOrangeColor];  // its warning, in orange
-
-    [self addSubsection:prefs_text::kTroubleshootingSubsection x:x y:&y];
-    _c.debugRenderingCheckbox = [self addCheckbox:prefs_text::kDebugRenderingCheckbox
-                                             hint:nullptr
-                                                x:x
-                                                y:&y
-                                           action:@selector(debugRenderingChanged:)
-                                       identifier:@"debug_rendering"];
-    return [self closeCardAtX:cardX top:top bottom:y - kNilHintAdvance width:kColumnWidth];
-}
-
-// 4. Album Art: its size, and the cover cache.
-- (CGFloat)buildAlbumArtAtX:(CGFloat)cardX y:(CGFloat)top {
-    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
-    CGFloat y = top + kCardPad;
-    [self addCardTitle:prefs_text::kAlbumArtCard x:x y:&y];
-
-    const CGFloat headingY = y;
-    [self addHeading:prefs_text::kAlbumArtSizeHeading x:x y:&y width:w - kValueLabelReserve];
-    _c.albumArtSizeLabel = [_cards addValueLabel:@"" x:x y:headingY width:w];
-    NSSlider *slider = [[NSSlider alloc] initWithFrame:NSMakeRect(x, y, w, kSliderHeight)];
-    slider.minValue = 40;
-    slider.maxValue = 300;
-    slider.target = _target;
-    slider.action = @selector(albumArtSizeChanged:);
-    slider.identifier = @"album_art_size";
-    [_page addSubview:slider];
-    _c.albumArtSizeSlider = slider;
-    y += kSliderHeight + 4 + kRowGap;
-
-    // The cover cache's size at the left, [Clear] at the right, on one row.
-    NSButton *clear = [_cards addRightButton:ns(prefs_text::kClearButton) action:@selector(clearArtCache:) x:x y:y width:w];
-    clear.toolTip = ns(prefs_text::kCoverCacheHint);
-    clear.identifier = SimPlaylistPrefsClearArtCacheId;
-    _c.clearArtCacheButton = clear;
-    const NSSize button = clear.frame.size;
-    _c.artCacheSizeLabel = [_cards addSmallLabel:@""
-                                           frame:NSMakeRect(x, y + (button.height - 15) / 2,
-                                                            w - button.width - kButtonGap, 15)];
-    y += button.height + 4;
-    [_cards addHint:ns(prefs_text::kCoverCacheHint) x:x y:&y width:w lines:1];
-    return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
-}
-
-// 5. Layout Lines: a line that binds a panel to one playlist, and how to try it.
-- (CGFloat)buildLayoutLinesAtX:(CGFloat)cardX y:(CGFloat)top {
-    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
-    CGFloat y = top + kCardPad;
-    NSTextField *title = [self addCardTitle:prefs_text::kLayoutLinesCard x:x y:&y];
-    [self addHelpAfter:title text:prefs_text::kTryALineHelp topic:prefs_text::kTryALineTopic];
-
-    [_cards addHint:ns(prefs_text::kLayoutLinesNote) x:x y:&y width:w lines:1];
-    y += kRowGap;
-
-    // The playlist pop-up and [Copy Line] right of it, on one row, the button centred on the pop-up.
-    const CGFloat row = y;
-    NSButton *copy = [_cards addRightButton:ns(prefs_text::kCopyLineButton) action:@selector(copyLayoutLine:) x:x y:row width:w];
-    copy.identifier = SimPlaylistPrefsCopyLineId;
-    _c.layoutLineCopyButton = copy;
-    const NSSize button = copy.frame.size;
-    _c.layoutLinePlaylistPopup = [_cards addPopup:@[] action:nil x:x y:&y width:w - button.width - kButtonGap - 2];
-    _c.layoutLinePlaylistPopup.identifier = SimPlaylistPrefsLayoutLinePlaylistId;
-    const CGFloat popupHeight = _c.layoutLinePlaylistPopup.frame.size.height;
-    copy.frameOrigin = NSMakePoint(copy.frame.origin.x, row + (popupHeight - button.height) / 2);
-    y = row + std::max(popupHeight, button.height);
-    return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
-}
-
-// The Behavior page's second card, Browsing and Search (S20, U2-2): the suite switch (D210's checkbox and note); the
-// search engine, and under it the search mode and Local's split (S43, K2 and K5), shown whenever the engine is; and the
-// four panel lines (File Info's since display-profiles B.5), each on its own row with its button at the right.
-- (CGFloat)buildBrowsingSearchAtX:(CGFloat)cardX y:(CGFloat)top {
-    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
-    CGFloat y = top + kCardPad;
-    [self addCardTitle:simplaylist::kBrowsingSearchCardTitle x:x y:&y];
-
-    _c.browsingCheckbox = [self addCheckbox:simplaylist::kBrowsingCheckboxTitle
-                                       hint:simplaylist::kBrowsingNote
-                                          x:x
-                                          y:&y
-                                     action:@selector(browsingChanged:)
-                                 identifier:SimPlaylistPrefsBrowsingId];
-
-    [self addHeading:simplaylist::kSearchEngineHeading x:x y:&y width:w];
-    _c.searchEnginePopup = [_cards addPopup:itemsOf(simplaylist::kSearchEngineItems)
-                                     action:@selector(searchEngineChanged:)
-                                          x:x
-                                          y:&y
-                                      width:w];
-    _c.searchEnginePopup.identifier = @"search_engine";
-    [_cards addHint:ns(simplaylist::kSearchEngineHint) x:x y:&y width:w lines:1];
-    y += kRowGap;
-
-    [self addHeading:simplaylist::kSearchModeHeading x:x y:&y width:w];
-    _c.searchModePopup = [_cards addPopup:itemsOf(simplaylist::kSearchModeItems)
-                                   action:@selector(searchModeChanged:)
-                                        x:x
-                                        y:&y
-                                    width:w];
-    _c.searchModePopup.identifier = @"search_mode";
-    [_cards addHint:ns(simplaylist::kSearchModeHint) x:x y:&y width:w lines:1];
-    y += kRowGap;
-
-    _c.searchSplitLocalCheckbox = [self addCheckbox:simplaylist::kSplitLocalTitle
-                                               hint:simplaylist::kSplitLocalHint
-                                                  x:x
-                                                  y:&y
-                                             action:@selector(searchSplitLocalChanged:)
-                                         identifier:@"search_split_local"];
-    _c.searchSplitLocalCheckbox.toolTip = ns(simplaylist::kSplitLocalToolTip);
-
-    NSTextField *linesHeading = [self addHeading:simplaylist::kPanelLinesHeading x:x y:&y width:w];
-    [self addHelpAfter:linesHeading text:simplaylist::kPanelLinesHelp topic:simplaylist::kPanelLinesTopic];
-    [_cards addHint:ns(simplaylist::kPanelLinesHint) x:x y:&y width:w lines:1];
-    y += kRowGap;
-    struct LineButton {
-        const char *title;
-        SEL action;
-        NSString *identifier;
-    };
-    const LineButton buttons[] = {
-        {simplaylist::kCopySearchLineTitle, @selector(copySearchPanelLine:), SimPlaylistPrefsCopySearchLineId},
-        {simplaylist::kCopyBrowserLineTitle, @selector(copyBrowserPanelLine:), SimPlaylistPrefsCopyBrowserLineId},
-        {simplaylist::kCopyNowPlayingLineTitle, @selector(copyNowPlayingPanelLine:), SimPlaylistPrefsCopyNowPlayingLineId},
-        {simplaylist::kCopyFileInfoLineTitle, @selector(copyFileInfoPanelLine:), SimPlaylistPrefsCopyFileInfoLineId},
-    };
-    NSMutableArray<NSButton *> *made = [NSMutableArray array];
-    for (const LineButton &line : buttons) {
-        NSButton *button = [_cards addRightButton:ns(line.title) action:line.action x:x y:y width:w];
-        button.identifier = line.identifier;
-        [made addObject:button];
-        y += button.frame.size.height + 4;
+    CGFloat gap = 0;                                       // what the last row left under it for a next one
+    NSMutableArray<NSButton *> *buttons = [NSMutableArray array];  // one under another
+    for (std::size_t i = 0; i < card.rows.size(); i++) {
+        const jl::simplaylist::PrefsRow &row = card.rows[i];
+        const ControlSpec *const spec = controlSpec(row.row.id);
+        const char *const label = row.row.label.c_str(), *const hint = row.row.help.empty() ? nullptr : row.row.help.c_str();
+        const auto addLabel = [&](CGFloat width) -> NSTextField * {
+            if (row.row.label.empty()) return nil;
+            NSTextField *heading = [self addHeading:label x:x y:&y width:width];
+            if (!row.helpTopic.empty()) [self addHelpAfter:heading text:row.helpMarkup.c_str() topic:row.helpTopic.c_str()];
+            return heading;
+        };
+        const auto addHint = [&] {
+            if (hint) [_cards addHint:ns(hint) x:x y:&y width:w lines:row.hintLines];
+        };
+        if (row.row.kind != Kind::Button) [buttons removeAllObjects];
+        gap = kRowGap;
+        switch (row.row.kind) {
+            case Kind::Heading:
+                [self addSubsection:label x:x y:&y];
+                gap = 0;
+                break;
+            case Kind::Note:
+                addLabel(w);
+                addHint();
+                y += gap;
+                break;
+            case Kind::Toggle: {
+                NSButton *box = [self addCheckbox:label hint:hint x:x y:&y action:spec->action identifier:nil];
+                if (row.warns) _lastHint.textColor = [NSColor systemOrangeColor];
+                if (!row.helpTopic.empty()) [self addHelpAfter:box text:row.helpMarkup.c_str() topic:row.helpTopic.c_str()];
+                [self keep:box ofRow:row heading:nil label:nil];
+                if (!hint) gap = kNilHintAdvance;
+                break;
+            }
+            case Kind::Choice: {
+                NSTextField *heading = addLabel(w);
+                NSMutableArray<NSString *> *items = [NSMutableArray array];
+                for (const auto &[value, item] : row.row.choices) [items addObject:jl::ns(item)];
+                if (i + 1 < card.rows.size() && card.rows[i + 1].row.sameLine) {
+                    // With a button right of it, centred on it.
+                    const jl::simplaylist::PrefsRow &beside = card.rows[++i];
+                    const CGFloat line = y;
+                    NSButton *button = [_cards addRightButton:jl::ns(beside.row.label)
+                                                       action:controlSpec(beside.row.id)->action
+                                                            x:x
+                                                            y:line
+                                                        width:w];
+                    const NSSize size = button.frame.size;
+                    NSPopUpButton *popup = [_cards addPopup:items action:spec->action x:x y:&y width:w - size.width - kButtonGap - 2];
+                    const CGFloat height = popup.frame.size.height;
+                    button.frameOrigin = NSMakePoint(button.frame.origin.x, line + (height - size.height) / 2);
+                    y = line + std::max(height, size.height);
+                    [self keep:popup ofRow:row heading:heading label:nil];
+                    [self keep:button ofRow:beside heading:nil label:nil];
+                } else {
+                    [self keep:[_cards addPopup:items action:spec->action x:x y:&y width:w] ofRow:row heading:heading label:nil];
+                }
+                addHint();
+                y += gap;
+                break;
+            }
+            case Kind::Text: {
+                const CGFloat indent = row.under ? kHintIndent : 0;
+                if (row.under) y -= kFieldUnderCheckbox;
+                NSTextField *heading = addLabel(w);
+                NSTextField *field = [_cards addTextField:@""
+                                              placeholder:jl::ns(row.row.prompt)
+                                                        x:x + indent
+                                                        y:&y
+                                                    width:w - indent];
+                NSTextField *line = [self addPatternLineOf:row x:x + indent y:&y width:w - indent];
+                [self keep:field ofRow:row heading:heading label:line];
+                SimPlaylistPatternNoteRow *note = [self addNoteRowUnderLine:line];
+                [_c setValue:note forKey:spec->noteRow];
+                [noteRows addObject:note];
+                y += gap;
+                break;
+            }
+            case Kind::Slider: {
+                const CGFloat headingY = y;
+                NSTextField *heading = addLabel(w - kValueLabelReserve);
+                NSTextField *value = [_cards addValueLabel:@"" x:x y:headingY width:w];
+                NSSlider *slider = [[NSSlider alloc] initWithFrame:NSMakeRect(x, y, w, kSliderHeight)];
+                slider.minValue = row.row.low;
+                slider.maxValue = row.row.high;
+                slider.target = _target;
+                slider.action = spec->action;
+                [_page addSubview:slider];
+                [self keep:slider ofRow:row heading:heading label:value];
+                y += kSliderHeight + 4 + gap;
+                break;
+            }
+            case Kind::Button: {
+                NSButton *button = [_cards addRightButton:ns(label) action:spec->action x:x y:y width:w];
+                const NSSize size = button.frame.size;
+                NSTextField *status = nil;
+                if (row.status) {
+                    status = [_cards addSmallLabel:@""
+                                             frame:NSMakeRect(x, y + (size.height - 15) / 2, w - size.width - kButtonGap, 15)];
+                }
+                [self keep:button ofRow:row heading:nil label:status];
+                y += size.height + 4;
+                gap = 4;
+                if (hint) {
+                    addHint();
+                    y += gap = kRowGap;
+                }
+                // Those under each other are as wide as the widest, so they read as a set, still at the inner right edge.
+                [buttons addObject:button];
+                CGFloat widest = 0;
+                for (NSButton *each in buttons) widest = std::max(widest, NSWidth(each.frame));
+                for (NSButton *each in buttons) {
+                    const NSRect frame = each.frame;
+                    each.frame = NSMakeRect(NSMaxX(frame) - widest, NSMinY(frame), widest, NSHeight(frame));
+                }
+                break;
+            }
+            default: break;  // these pages have no others
+        }
     }
-    // One width, the widest's, so the four read as a set; still at the inner right edge.
-    CGFloat widest = 0;
-    for (NSButton *button in made) widest = std::max(widest, NSWidth(button.frame));
-    for (NSButton *button in made) {
-        const NSRect frame = button.frame;
-        button.frame = NSMakeRect(NSMaxX(frame) - widest, NSMinY(frame), widest, NSHeight(frame));
-    }
-    _c.searchLineCopyButton = made[0];
-    _c.browserLineCopyButton = made[1];
-    _c.nowPlayingLineCopyButton = made[2];
-    _c.fileInfoLineCopyButton = made[3];
-    return [self closeCardAtX:cardX top:top bottom:y - 4 width:kColumnWidth];
+    [self closeCardAtX:kMargin top:top bottom:y - gap width:kColumnWidth];
 }
 
 // A table as these pages have them: 20 pt rows, no gaps, one selection. Its columns go in before -addTable:inFrame: puts

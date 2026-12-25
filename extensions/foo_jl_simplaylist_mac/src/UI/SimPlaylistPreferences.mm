@@ -9,97 +9,37 @@
 
 #import "SimPlaylistPreferences.h"
 #import "../Core/AlbumArtCache.h"
-#import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
-#import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
-#import "../Core/ColumnDefinition.h"
-#include "simplaylist/DisplayStyleOptions.h"
-#include "simplaylist/fb2k/TitleFormatHelper.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
-#include "simplaylist/KindStyle.h"
-#include "simplaylist/PanelHostParams.h"
-#include "simplaylist/PatternWarnings.h"
-#include "simplaylist/PlaylistRef.h"
-#include "simplaylist/PrefsRules.h"
+#include "Bridge.h"
+#include "simplaylist/PrefsEditors.h"
 #include "simplaylist/PrefsText.h"
+#include "simplaylist/fb2k/PrefsTracks.h"
 #include "../Core/CoreNames.h"
 #include "../Integration/ComponentInfo.h"
+#include "../Integration/HostServices.h"
 #include "../Integration/SDKGuard.h"
-#include "../Integration/SdkPlaylistHost.h"
 #import "../Integration/ShellDependency.h"
 #include "../Integration/ShellTrialService.h"
-#include "../Integration/SimPlaylistSettingsLoader.h"
 #import "../Integration/WelcomeCoordinator.h"
-#import "SimPlaylistPrefsCards.h"
 #import "SimPlaylistPrefsPage.h"
 
 #include <cmath>
 
-using simplaylist::prefs_cards::selectClampedItem;
-
-// What artDragBaseColumnWidth holds between drags. No width is below 0.
-static const double kNoArtDrag = -1;
-
-// The page in cards (p9-design P9-4): UI/SimPlaylistPrefsPage lays it out, SDK-free; this controller loads the values,
-// saves and handles the controls. Every key, default, debounce and notification is as before P9-4. Opening the page writes
-// nothing (P9-D8): loading only reads, and a pattern field's end of editing saves only what differs from what's stored.
+// UI/SimPlaylistPrefsPage lays the page out, SDK-free, from core's rows; the core says what each stores and whom it tells
+// (core/simplaylist/PrefsPages.h) and edits the patterns (PrefsEditors.h). This controller connects them. Opening the page
+// writes nothing (P9-D8).
 @interface SimPlaylistPreferencesController () <NSTextFieldDelegate, SimPlaylistPrefsPageActions>
 @property (nonatomic, strong) SimPlaylistPrefsControls *controls;
-@property (nonatomic, strong) NSPopUpButton *presetPopup;
-@property (nonatomic, strong) NSTextField *headerPatternField;
-@property (nonatomic, strong) NSTextField *subgroupPatternField;
-@property (nonatomic, strong) NSTextField *headerPatternLine;    // its typo warning, or "Preview: ..."
-@property (nonatomic, strong) NSTextField *subgroupPatternLine;
-// The rows under the lines (P11-2): a field's note, or the button that replaces a typo.
-@property (nonatomic, strong) SimPlaylistPatternNoteRow *headerPatternNoteRow;
-@property (nonatomic, strong) SimPlaylistPatternNoteRow *subgroupPatternNoteRow;
-@property (nonatomic, strong) SimPlaylistPatternNoteRow *groupPatternNoteRow;
-@property (nonatomic, copy) NSString *headerPatternPreview;      // the preview last computed (debounced), for the line
-@property (nonatomic, copy) NSString *subgroupPatternPreview;
-// "Use different pattern for the group" (P9-6, after PR #26 by Scannou), its field and the field's line.
-@property (nonatomic, strong) NSButton *groupPatternCheckbox;
-@property (nonatomic, strong) NSTextField *groupPatternField;
-@property (nonatomic, strong) NSTextField *groupPatternLine;
-@property (nonatomic, copy) NSString *groupPatternPreview;
-@property (nonatomic, strong) NSSlider *albumArtSizeSlider;
-@property (nonatomic, strong) NSTextField *albumArtSizeLabel;
-@property (nonatomic, strong) NSTextField *artCacheSizeLabel;
-@property (nonatomic, strong) NSPopUpButton *headerStylePopup;  // enabled in List only
-@property (nonatomic, strong) NSButton *nowPlayingShadingCheckbox;
-@property (nonatomic, strong) NSButton *showFirstSubgroupCheckbox;
-@property (nonatomic, strong) NSButton *hideSingleSubgroupCheckbox;
-@property (nonatomic, strong) NSButton *dimParenthesesCheckbox;
-@property (nonatomic, strong) NSButton *showGroupDurationCheckbox;
-@property (nonatomic, strong) NSPopUpButton *displaySizePopup;
-@property (nonatomic, strong) NSPopUpButton *headerSizePopup;
-@property (nonatomic, strong) NSPopUpButton *headerAccentPopup;
-@property (nonatomic, strong) NSPopUpButton *groupHeaderSpacingPopup;
-@property (nonatomic, strong) NSPopUpButton *inlineAlbumSpacingPopup;
-@property (nonatomic, strong) NSButton *glassBackgroundCheckbox;
-@property (nonatomic, strong) NSButton *albumColorsCheckbox;
-@property (nonatomic, strong) NSPopUpButton *queueDisplayStylePopup;
-@property (nonatomic, strong) NSPopUpButton *displayStylePopup;
-@property (nonatomic, strong) NSPopUpButton *linkedStylePopup;       // linked_display_style (A2b)
-@property (nonatomic, strong) NSPopUpButton *searchStylePopup;       // search_display_style (A2b)
-@property (nonatomic, strong) NSPopUpButton *radioStylePopup;        // radio_display_style (S50)
-@property (nonatomic, strong) NSPopUpButton *rowsGroupHeadersPopup;  // enabled while Rows is in use only
-@property (nonatomic, strong) NSPopUpButton *gridTileSizePopup;  // enabled while Grid is in use only
-@property (nonatomic, strong) NSPopUpButton *layoutLinePlaylistPopup;  // every playlist, its GUID as each item's object
-@property (nonatomic, strong) NSButton *layoutLineCopyButton;
-@property (nonatomic, strong) NSArray<GroupPreset *> *presets;
-@property (nonatomic, assign) NSInteger currentPresetIndex;
-@property (nonatomic, assign) double artDragBaseColumnWidth;  // From before the slider drag, kNoArtDrag between drags
 @end
 
-// The value right of Album Art's Size heading, and the cover cache's size (core/simplaylist/PrefsText.h).
-static NSString *albumArtSizeText(long long pixels) {
-    return [NSString stringWithFormat:@(simplaylist::prefs_text::kAlbumArtSizeFormat), pixels];
-}
-
-static NSString *coverCacheText(uint64_t bytes) {
-    return [NSString stringWithFormat:@(simplaylist::prefs_text::kCoverCacheFormat), (unsigned long long)(bytes >> 20)];
+static void tellPanels(Tell tell) {
+    if (tell != Tell::Settings && tell != Tell::Redraw) return;
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:tell == Tell::Settings ? SimPlaylistSettingsChangedNotification : SimPlaylistRedrawNeededNotification
+                      object:nil];
 }
 
 static NSString *nsText(const std::string &text) {
@@ -138,6 +78,9 @@ static std::string shellDateText(int64_t seconds) {
 @end
 
 @implementation SimPlaylistPreferencesController {
+    std::shared_ptr<PresetEditor> _editor;
+    ArtSizeDrag _artDrag;
+    std::vector<LinePlaylist> _linePlaylists;     // Layout Lines' pop-up's items
     // Try JL Shell (P9-10)
     SimPlaylistShellGate *_shellGate;             // made the first time the card shows it, kept while the page lives
     simplaylist::ShellCardNotice _shellNotice;    // this page's last switch or restore, until the page closes
@@ -150,9 +93,6 @@ static std::string shellDateText(int64_t seconds) {
 }
 
 - (void)dealloc {
-    // performSelector:afterDelay: keeps a pending save or preview alive on the
-    // run loop; firing it after the page closes would touch dead fields.
-    [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -164,47 +104,19 @@ static std::string shellDateText(int64_t seconds) {
     SimPlaylistPrefsControls *c = [SimPlaylistPrefsPage buildInto:page target:self];
     _controls = c;
 
-    _presetPopup = c.presetPopup;
-    _headerPatternField = c.headerPatternField;
-    _subgroupPatternField = c.subgroupPatternField;
-    _headerPatternLine = c.headerPatternLine;
-    _subgroupPatternLine = c.subgroupPatternLine;
-    _groupPatternCheckbox = c.groupPatternCheckbox;
-    _groupPatternField = c.groupPatternField;
-    _groupPatternLine = c.groupPatternLine;
-    _headerPatternNoteRow = c.headerPatternNoteRow;
-    _subgroupPatternNoteRow = c.subgroupPatternNoteRow;
-    _groupPatternNoteRow = c.groupPatternNoteRow;
-    _showFirstSubgroupCheckbox = c.showFirstSubgroupCheckbox;
-    _hideSingleSubgroupCheckbox = c.hideSingleSubgroupCheckbox;
-    _headerStylePopup = c.headerStylePopup;
-    _groupHeaderSpacingPopup = c.groupHeaderSpacingPopup;
-    _inlineAlbumSpacingPopup = c.inlineAlbumSpacingPopup;
-    _showGroupDurationCheckbox = c.showGroupDurationCheckbox;
-    _headerSizePopup = c.headerSizePopup;
-    _headerAccentPopup = c.headerAccentPopup;
-    _albumArtSizeSlider = c.albumArtSizeSlider;
-    _albumArtSizeLabel = c.albumArtSizeLabel;
-    _artCacheSizeLabel = c.artCacheSizeLabel;
-    _displayStylePopup = c.displayStylePopup;
-    _linkedStylePopup = c.linkedStylePopup;
-    _searchStylePopup = c.searchStylePopup;
-    _radioStylePopup = c.radioStylePopup;
-    _rowsGroupHeadersPopup = c.rowsGroupHeadersPopup;
-    _gridTileSizePopup = c.gridTileSizePopup;
-    _glassBackgroundCheckbox = c.glassBackgroundCheckbox;
-    _albumColorsCheckbox = c.albumColorsCheckbox;
-    _displaySizePopup = c.displaySizePopup;
-    _nowPlayingShadingCheckbox = c.nowPlayingShadingCheckbox;
-    _dimParenthesesCheckbox = c.dimParenthesesCheckbox;
-    _queueDisplayStylePopup = c.queueDisplayStylePopup;
-    _layoutLinePlaylistPopup = c.layoutLinePlaylistPopup;
-    _layoutLineCopyButton = c.layoutLineCopyButton;
-
-    _headerPatternField.delegate = self;
-    _subgroupPatternField.delegate = self;
-    _groupPatternField.delegate = self;
-    _artDragBaseColumnWidth = kNoArtDrag;
+    c.headerPatternField.delegate = self;
+    c.subgroupPatternField.delegate = self;
+    c.groupPatternField.delegate = self;
+    __weak SimPlaylistPreferencesController *weakSelf = self;
+    _editor = PresetEditor::make(presetStore(), simplaylist::hostExecutor(), {
+        .preview = [](std::string_view pattern) { return patternPreview(pattern); },
+        .saved = [](bool stored) {
+            if (!stored) FB2K_console_formatter() << "[SimPlaylist] Group presets not saved";
+            tellPanels(Tell::Settings);
+        },
+        .showTexts = [weakSelf] { [weakSelf showPatternTexts]; },
+        .showStates = [weakSelf] { [weakSelf showPatternStates]; },
+    });
 
     // Load current settings
     [self loadSettings];
@@ -224,146 +136,15 @@ static std::string shellDateText(int64_t seconds) {
 }
 
 - (void)loadSettings {
-    // Load presets
-    _presets = [GroupPreset defaultPresets];
-    // Same source as the playlist panel reads, so the popup always shows the
-    // preset that is actually in effect.
-    _currentPresetIndex = [GroupPreset defaultActivePresetIndex];
-    // Clamp: an out-of-range persisted index left the popup on item 0 with
-    // blank fields while every later saveAndNotify no-opped, so typed patterns
-    // were silently lost.
-    if (_currentPresetIndex < 0 || _currentPresetIndex >= (NSInteger)_presets.count) {
-        _currentPresetIndex = 0;
-    }
-
-    [_presetPopup removeAllItems];
-    for (GroupPreset *preset in _presets) {
-        [_presetPopup addItemWithTitle:preset.name];
-    }
-
-    if (_currentPresetIndex >= 0 && _currentPresetIndex < (NSInteger)_presets.count) {
-        [_presetPopup selectItemAtIndex:_currentPresetIndex];
-        [self updateFieldsForPreset:_presets[_currentPresetIndex]];
-    }
+    _editor->load();
+    [_controls.presetPopup removeAllItems];
+    for (const std::string &name : _editor->names()) [_controls.presetPopup addItemWithTitle:jl::ns(name)];
+    if (_controls.presetPopup.numberOfItems > 0) [_controls.presetPopup selectItemAtIndex:(NSInteger)_editor->active()];
 
     [self refreshArtCacheSize];
-
-    // Load album art size
-    int64_t artSize = simplaylist_config::getConfigInt(
-        simplaylist_config::kAlbumArtSize,
-        simplaylist_config::kDefaultAlbumArtSize);
-    _albumArtSizeSlider.integerValue = artSize;
-    _albumArtSizeLabel.stringValue = albumArtSizeText(artSize);
-
-    // Load header display style
-    int64_t headerStyle = simplaylist_config::getConfigInt(
-        simplaylist_config::kHeaderDisplayStyle,
-        simplaylist_config::kDefaultHeaderDisplayStyle);
-    selectClampedItem(_headerStylePopup, headerStyle);
-
-    // Load the shared List album spacing from the original Inline key.
-    int64_t inlineAlbumSpacing = simplaylist_config::getConfigInt(
-        simplaylist_config::kInlineAlbumSpacing,
-        simplaylist_config::kDefaultInlineAlbumSpacing);
-    selectClampedItem(_inlineAlbumSpacingPopup, inlineAlbumSpacing);
-    [_controls showSpacingForHeaderStyle:headerStyle];
-
-    // Load now playing shading
-    bool nowPlayingShading = simplaylist_config::getConfigBool(
-        simplaylist_config::kNowPlayingShading,
-        simplaylist_config::kDefaultNowPlayingShading);
-    _nowPlayingShadingCheckbox.state = nowPlayingShading ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // Load show first subgroup header
-    bool showFirstSubgroup = simplaylist_config::getConfigBool(
-        simplaylist_config::kShowFirstSubgroupHeader,
-        simplaylist_config::kDefaultShowFirstSubgroupHeader);
-    _showFirstSubgroupCheckbox.state = showFirstSubgroup ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // Load hide single subgroup
-    bool hideSingleSubgroup = simplaylist_config::getConfigBool(
-        simplaylist_config::kHideSingleSubgroup,
-        simplaylist_config::kDefaultHideSingleSubgroup);
-    _hideSingleSubgroupCheckbox.state = hideSingleSubgroup ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // Load dim parentheses
-    bool dimParentheses = simplaylist_config::getConfigBool(
-        simplaylist_config::kDimParentheses,
-        simplaylist_config::kDefaultDimParentheses);
-    _dimParenthesesCheckbox.state = dimParentheses ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // Load show group duration
-    bool showGroupDuration = simplaylist_config::getConfigBool(
-        simplaylist_config::kShowGroupDuration,
-        simplaylist_config::kDefaultShowGroupDuration);
-    _showGroupDurationCheckbox.state = showGroupDuration ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // Load display size (0=compact, 1=normal, 2=large)
-    int64_t displaySize = simplaylist_config::getConfigInt(
-        simplaylist_config::kDisplaySize,
-        simplaylist_config::kDefaultDisplaySize);
-    selectClampedItem(_displaySizePopup, displaySize);
-
-    // Load header size (0=compact, 1=normal, 2=large)
-    int64_t headerSize = simplaylist_config::getConfigInt(
-        simplaylist_config::kColumnHeaderSize,
-        simplaylist_config::kDefaultColumnHeaderSize);
-    selectClampedItem(_headerSizePopup, headerSize);
-
-    // Load header accent (0=none, 1=tinted)
-    int64_t headerAccent = simplaylist_config::getConfigInt(
-        simplaylist_config::kHeaderAccentColor,
-        simplaylist_config::kDefaultHeaderAccentColor);
-    selectClampedItem(_headerAccentPopup, headerAccent);
-
-    // Load group header spacing (0=normal, 1=larger)
-    int64_t groupHeaderSpacing = simplaylist_config::getConfigInt(
-        simplaylist_config::kGroupHeaderSpacing,
-        simplaylist_config::kDefaultGroupHeaderSpacing);
-    selectClampedItem(_groupHeaderSpacingPopup, groupHeaderSpacing);
-
-    // Load glass background
-    bool glassBackground = simplaylist_config::getConfigBool(
-        simplaylist_config::kGlassBackground,
-        simplaylist_config::kDefaultGlassBackground);
-    _glassBackgroundCheckbox.state = glassBackground ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // Load album colors (experimental)
-    const bool albumColors = simplaylist_config::getConfigBool(simplaylist_config::kAlbumColors,
-                                                               simplaylist_config::kDefaultAlbumColors);
-    _albumColorsCheckbox.state = albumColors ? NSControlStateValueOn : NSControlStateValueOff;
-
-    int64_t queueStyle = simplaylist_config::getConfigInt(
-        simplaylist_config::kQueueDisplayStyle,
-        simplaylist_config::kDefaultQueueDisplayStyle);
-    selectClampedItem(_queueDisplayStylePopup, queueStyle);
-
-    [self loadDisplayStyleControls];
-
-    // Validate the loaded pattern fields once so warnings show for any saved typos.
-    [self refreshPatternWarnings];
-
+    [_controls showSettingsFrom:simplaylist::hostSettings()];
+    [_controls enableSettingsForSelectedStyles];
     [self reloadLayoutLinePlaylists];
-}
-
-// The display style and its options as the panels read them (the loader accepts the style, clamps the options), and each
-// kind's style as accepted (core/simplaylist/KindStyle.h's acceptedKindStyle; a missing key shows its default). Reads; writes nothing
-// (display-profiles design A.5: opening Preferences writes no key).
-- (void)loadDisplayStyleControls {
-    const simplaylist::SimPlaylistSettings styleSettings = simplaylist::loadSettings();
-    selectClampedItem(_displayStylePopup,
-                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::Style, styleSettings));
-    selectClampedItem(_linkedStylePopup,
-                      simplaylist::kindPopupItemOf(simplaylist::loadKindStyle(simplaylist::PlaylistKind::Linked)));
-    selectClampedItem(_searchStylePopup,
-                      simplaylist::kindPopupItemOf(simplaylist::loadKindStyle(simplaylist::PlaylistKind::Search)));
-    selectClampedItem(_radioStylePopup,
-                      simplaylist::kindPopupItemOf(simplaylist::loadKindStyle(simplaylist::PlaylistKind::Radio)));
-    selectClampedItem(_rowsGroupHeadersPopup,
-                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders, styleSettings));
-    selectClampedItem(_gridTileSizePopup,
-                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::GridTileSize, styleSettings));
-    [self updateDisplayStyleOptions];
 }
 
 // Z7 (p8-design 4.6): the welcome sheet on this page's window, preselected from the values as they are now. At its end the
@@ -379,390 +160,128 @@ static std::string shellDateText(int64_t seconds) {
 }
 
 - (void)reloadWelcomeSheetControls {
-    selectClampedItem(_displaySizePopup, simplaylist_config::getConfigInt(simplaylist_config::kDisplaySize,
-                                                                          simplaylist_config::kDefaultDisplaySize));
-    [self loadDisplayStyleControls];
-}
-
-// Every playlist in tab order, by name, with its GUID as the item's object, the active one selected. Items go through the
-// menu, as two playlists can share a name and -addItemWithTitle: keeps only one of a title. A playlist with no name shows
-// as "(no name)". Copy Line is off with no playlist.
-- (void)reloadLayoutLinePlaylists {
-    NSMenu *menu = _layoutLinePlaylistPopup.menu;
-    [menu removeAllItems];
-    auto pm = playlist_manager::get();
-    simplaylist::SdkPlaylistHost host;
-    const t_size count = pm->get_playlist_count();
-    const t_size active = pm->get_active_playlist();
-    NSMenuItem *selected = nil;
-    pfc::string8 name;
-    for (t_size i = 0; i < count; i++) {
-        const std::optional<simplaylist::PlaylistRef> ref = host.refAt(i);
-        if (!ref) continue;
-        NSString *title = pm->playlist_get_name(i, name) ? [NSString stringWithUTF8String:name.c_str()] : nil;
-        NSMenuItem *item = [menu addItemWithTitle:(title.length > 0 ? title : @"(no name)") action:nil keyEquivalent:@""];
-        item.representedObject = @(ref->toString().c_str());
-        if (i == active) selected = item;
+    for (NSString *key in @[ @"display_size", @"display_style", @"linked_display_style", @"search_display_style",
+                             @"radio_display_style", @"rows_group_headers", @"grid_tile_size" ]) {
+        [_controls showSetting:key ofStore:simplaylist::hostSettings()];
     }
-    if (selected) [_layoutLinePlaylistPopup selectItem:selected];
-    _layoutLineCopyButton.enabled = menu.numberOfItems > 0;
+    [_controls enableSettingsForSelectedStyles];
 }
 
-// The selected playlist's layout line (core/simplaylist/PanelHostParams.h, bindLayoutLine) on the general pasteboard, as plain text.
+// Every playlist in tab order, the active one selected. Items go through the menu, as two playlists can share a name and
+// -addItemWithTitle: keeps only one of a title. Copy Line is off with no playlist.
+- (void)reloadLayoutLinePlaylists {
+    NSPopUpButton *popup = _controls.layoutLinePlaylistPopup;
+    [popup.menu removeAllItems];
+    LinePlaylists found = linePlaylists();
+    _linePlaylists = std::move(found.playlists);
+    for (const LinePlaylist &playlist : _linePlaylists) {
+        [popup.menu addItemWithTitle:jl::ns(playlist.name) action:nil keyEquivalent:@""];
+    }
+    if (found.active) [popup selectItemAtIndex:(NSInteger)*found.active];
+    _controls.layoutLineCopyButton.enabled = !_linePlaylists.empty();
+}
+
+// The selected playlist's layout line on the general pasteboard, as plain text.
 - (void)copyLayoutLine:(id)sender {
-    id guid = _layoutLinePlaylistPopup.selectedItem.representedObject;
-    if (![guid isKindOfClass:[NSString class]]) return;
-    const std::optional<simplaylist::PlaylistRef> ref = simplaylist::PlaylistRef::parse([(NSString *)guid UTF8String]);
-    if (!ref) return;
+    const NSInteger item = _controls.layoutLinePlaylistPopup.indexOfSelectedItem;
+    if (item < 0 || item >= (NSInteger)_linePlaylists.size()) return;
     NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
     [pasteboard clearContents];
-    [pasteboard setString:@(simplaylist::bindLayoutLine(*ref).c_str()) forType:NSPasteboardTypeString];
+    [pasteboard setString:jl::ns(_linePlaylists[(std::size_t)item].line) forType:NSPasteboardTypeString];
 }
 
-- (void)updateFieldsForPreset:(GroupPreset *)preset {
-    _headerPatternField.stringValue = preset.headerPattern ?: @"";
-    _subgroupPatternField.stringValue = preset.subgroupPattern ?: @"";
-    // The box shows the option on only with a pattern (core/simplaylist/PrefsRules.h): a stored flag with no pattern reads as off, as
-    // the next save stores it.
-    _groupPatternField.stringValue = preset.groupingPattern ?: @"";
-    _groupPatternCheckbox.state =
-        simplaylist::groupPatternOn(preset.groupingPatternEnabled, preset.groupingPattern.length > 0) ? NSControlStateValueOn
-                                                                                                     : NSControlStateValueOff;
-    [self refreshGroupPatternControls];
-    [self refreshPatternWarnings];
-}
+#pragma mark - The group presets
 
-// "Use different pattern for the group" can be ticked only while the header pattern isn't empty, and its field takes input
-// only while the box is ticked too (core/simplaylist/PrefsRules.h). The field's line shows only while it does: a preview under a pattern
-// that isn't in use would read as one that is.
-- (void)refreshGroupPatternControls {
-    const bool header = _headerPatternField.stringValue.length > 0;
-    const bool ticked = _groupPatternCheckbox.state == NSControlStateValueOn;
-    _groupPatternCheckbox.enabled = simplaylist::groupPatternCheckboxEnabled(header);
-    _groupPatternField.enabled = simplaylist::groupPatternFieldEnabled(header, ticked);
-    [self refreshGroupPatternWarning];
-}
-
-// The typo line for a pattern (core/simplaylist/PatternWarnings.h, p9-design P9-3): known typos only, never "unknown" fields, as
-// custom tags are valid in foobar2000. nil when there is none.
-+ (NSString *)warningForPattern:(NSString *)pattern {
-    if (pattern.length == 0) return nil;
-    const std::string warning = simplaylist::patternTypoWarning(pattern.UTF8String ?: "");
-    if (warning.empty()) return nil;
-    return [NSString stringWithUTF8String:warning.c_str()];
-}
-
-// The note for a pattern holding a field that reads a tag of its own name, such as %albumartist% (core/simplaylist/PatternWarnings.h,
-// P9-Q, D356): the trade-off between it and foobar2000's own field. A sort pattern gets only the notes that hold for
-// sorting. nil when there is none.
-+ (NSString *)noteForPattern:(NSString *)pattern use:(simplaylist::PatternUse)use {
-    if (pattern.length == 0) return nil;
-    const std::string note = simplaylist::patternFieldNote(pattern.UTF8String ?: "", use);
-    if (note.empty()) return nil;
-    return [NSString stringWithUTF8String:note.c_str()];
-}
-
-// The title of the button that replaces the pattern's first typo (P11-2), nil when it holds none.
-+ (NSString *)replaceTitleForPattern:(NSString *)pattern {
-    if (pattern.length == 0) return nil;
-    const simplaylist::PatternTypoFix fix = simplaylist::patternTypoFix(pattern.UTF8String ?: "");
-    if (!fix.typo) return nil;
-    return [NSString stringWithUTF8String:simplaylist::patternTypoFixTitle(*fix.typo).c_str()];
-}
-
-// Resolve a pattern against a representative track from the active playlist —
-// prefers selected/focused item, falls back to first. This matches what the
-// user is likely looking at in the SimPlaylist panel.
-+ (NSString *)previewForPattern:(NSString *)pattern {
-    if (pattern.length == 0) return @"";
-    auto pm = playlist_manager::get();
-    t_size active = pm->get_active_playlist();
-    if (active == SIZE_MAX) return @"(no active playlist)";
-    t_size itemCount = pm->playlist_get_item_count(active);
-    if (itemCount == 0) return @"(active playlist is empty)";
-
-    // Prefer focused item (what user last clicked/arrow-keyed to in SimPlaylist),
-    // fall back to first item.
-    metadb_handle_ptr handle;
-    if (!pm->playlist_get_focus_item_handle(handle, active) || handle.is_empty()) {
-        handle = pm->playlist_get_item_handle(active, 0);
+- (NSTextField *)fieldOf:(PatternField)field {
+    switch (field) {
+        case PatternField::Header: return _controls.headerPatternField;
+        case PatternField::Group: return _controls.groupPatternField;
+        case PatternField::Subgroup: return _controls.subgroupPatternField;
     }
-    if (handle.is_empty()) return @"(no track to preview)";
+}
 
-    // No fallback: compile() installs "%filename%" on a syntax error, so
-    // is_empty() was never true and a malformed pattern previewed as the
-    // track's filename, which looks like a legitimate result.
-    auto script = simplaylist::TitleFormatHelper::compileWithFallback([pattern UTF8String], nullptr);
-    if (script.is_empty()) return @"(invalid pattern)";
-
-    std::string result = simplaylist::TitleFormatHelper::format(handle, script);
-    // nil on invalid UTF-8 (corrupt tags) — callers assign this to
-    // NSTextField.stringValue, which must never receive nil
-    NSString *str = [NSString stringWithUTF8String:result.c_str()] ?: @"";
-    NSString *trimmed = [str stringByTrimmingCharactersInSet:
-                         [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (trimmed.length == 0) return @"(empty — fields may be missing on this track)";
-
-    // A pattern such as $pad(x,1000000000) yields a huge string; the preview is
-    // a single-line label, so cap what we hand to AppKit. The range is expanded
-    // to whole composed characters so the cut never splits a surrogate pair.
-    static const NSUInteger kMaxPreviewChars = 200;
-    if (str.length > kMaxPreviewChars) {
-        NSRange safeRange = [str rangeOfComposedCharacterSequencesForRange:
-                             NSMakeRange(0, kMaxPreviewChars)];
-        str = [[str substringWithRange:safeRange] stringByAppendingString:@"..."];
+- (std::optional<PatternField>)patternFieldOf:(id)control {
+    for (const PatternField field : kPatternFields) {
+        if (control == [self fieldOf:field]) return field;
     }
-    return str;
+    return std::nullopt;
 }
 
-// Warning lookup is pure string matching and stays live per keystroke; the
-// preview compiles AND RUNS the pattern against a real track on the main
-// thread, so per-field refreshes are debounced from controlTextDidChange:.
-static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
+- (void)showPatternTexts {
+    for (const PatternField field : kPatternFields) [self fieldOf:field].stringValue = jl::ns(_editor->text(field));
+    _controls.groupPatternCheckbox.state = _editor->ticked() ? NSControlStateValueOn : NSControlStateValueOff;
+}
 
-// The line under a pattern field (P9-4, P11-2): the typo warning in orange when there is one, at once as the pattern
-// changes, with the button that replaces its first typo in the row under it; otherwise "Preview: " and the preview last
-// computed, which the debounce brings up to date (empty for an empty pattern), and in the row a field's note (P9-Q,
-// D356) after its info symbol, as at once.
-- (void)showPatternLine:(NSTextField *)line
-                    row:(SimPlaylistPatternNoteRow *)row
-                pattern:(NSString *)pattern
-                preview:(NSString *)preview {
-    NSString *warning = [SimPlaylistPreferencesController warningForPattern:pattern];
-    if (warning) {
-        line.stringValue = warning;
-        line.textColor = [NSColor systemOrangeColor];
-        NSString *title = [SimPlaylistPreferencesController replaceTitleForPattern:pattern];
-        [_controls showNote:nil replaceTitle:title inRow:row];
-        return;
+- (void)showPatternStates {
+    _controls.groupPatternCheckbox.enabled = _editor->boxEnabled();
+    _controls.groupPatternField.enabled = _editor->enabled(PatternField::Group);
+    [_controls showPatternLine:_editor->line(PatternField::Header) inRow:_controls.headerPatternNoteRow];
+    [_controls showPatternLine:_editor->line(PatternField::Subgroup) inRow:_controls.subgroupPatternNoteRow];
+    [_controls showPatternLine:_editor->line(PatternField::Group) inRow:_controls.groupPatternNoteRow];
+}
+
+// What the fields and the box hold, for the editor. A text that the field shows otherwise
+// than it is stored isn't a change.
+- (void)takePatterns {
+    for (const PatternField field : kPatternFields) {
+        NSString *text = [self fieldOf:field].stringValue;
+        if (![text isEqualToString:jl::ns(_editor->text(field))]) _editor->take(field, jl::str(text));
     }
-    line.stringValue = preview.length > 0 ? [@(simplaylist::prefs_text::kPreviewPrefix) stringByAppendingString:preview] : @"";
-    line.textColor = [NSColor secondaryLabelColor];
-    NSString *note = [SimPlaylistPreferencesController noteForPattern:pattern use:simplaylist::PatternUse::Grouping];
-    [_controls showNote:note replaceTitle:nil inRow:row];
+    _editor->takeTick(_controls.groupPatternCheckbox.state == NSControlStateValueOn);
 }
 
-- (void)refreshHeaderPatternPreview {
-    _headerPatternPreview = [SimPlaylistPreferencesController previewForPattern:_headerPatternField.stringValue];
-    [self refreshHeaderPatternWarning];
-}
-
-- (void)refreshSubgroupPatternPreview {
-    _subgroupPatternPreview = [SimPlaylistPreferencesController previewForPattern:_subgroupPatternField.stringValue];
-    [self refreshSubgroupPatternWarning];
-}
-
-// The group pattern's preview is its key for the focused track: neighbouring tracks with the same key stay in one group.
-- (void)refreshGroupPatternPreview {
-    _groupPatternPreview = [SimPlaylistPreferencesController previewForPattern:_groupPatternField.stringValue];
-    [self refreshGroupPatternWarning];
-}
-
-- (void)refreshHeaderPatternWarning {
-    [self showPatternLine:_headerPatternLine
-                      row:_headerPatternNoteRow
-                  pattern:_headerPatternField.stringValue
-                  preview:_headerPatternPreview];
-}
-
-- (void)refreshSubgroupPatternWarning {
-    [self showPatternLine:_subgroupPatternLine
-                      row:_subgroupPatternNoteRow
-                  pattern:_subgroupPatternField.stringValue
-                  preview:_subgroupPatternPreview];
-}
-
-- (void)refreshGroupPatternWarning {
-    if (!_groupPatternField.enabled) {
-        _groupPatternLine.stringValue = @"";
-        [_controls showNote:nil replaceTitle:nil inRow:_groupPatternNoteRow];
-        return;
-    }
-    [self showPatternLine:_groupPatternLine
-                      row:_groupPatternNoteRow
-                  pattern:_groupPatternField.stringValue
-                  preview:_groupPatternPreview];
-}
-
-- (void)refreshPatternWarnings {
-    [self refreshHeaderPatternPreview];
-    [self refreshSubgroupPatternPreview];
-    [self refreshGroupPatternPreview];
-}
-
-// Copy the visible pattern fields into the preset they were typed for. Split
-// out of -saveAndNotify so -presetChanged: can flush an in-flight edit into the
-// OUTGOING preset before _currentPresetIndex moves.
-- (void)commitFieldsToPresetAtIndex:(NSInteger)index {
-    if (index < 0 || index >= (NSInteger)_presets.count) return;
-    GroupPreset *preset = _presets[index];
-    preset.headerPattern = _headerPatternField.stringValue;
-    preset.subgroupPattern = _subgroupPatternField.stringValue;
-    // The group pattern: on only with a pattern (N5), so a cleared field saves as off, with both keys taken out; unticked,
-    // the pattern stays, stored with the flag false (P9-D9).
-    preset.groupingPattern = _groupPatternField.stringValue;
-    preset.groupingPatternEnabled = simplaylist::groupPatternOn(_groupPatternCheckbox.state == NSControlStateValueOn,
-                                                                preset.groupingPattern.length > 0);
-}
-
-// Persist the preset list — including which one is active — and tell the panels.
-// kGroupPresets is the single source of truth for both; there is no separate
-// active-index key (see +[GroupPreset defaultActivePresetIndex]).
-- (void)persistPresetsAndNotify {
-    if (![GroupPreset savePresets:_presets activeIndex:_currentPresetIndex]) {
-        FB2K_console_formatter() << "[SimPlaylist] Group presets not saved";
-    }
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
+// The group pattern's field may be about to be disabled: an edit in it ends first, which saves it if it changed.
+- (void)endEditingOf:(NSTextField *)field {
+    if (field.currentEditor) [field.window makeFirstResponder:nil];
 }
 
 - (void)presetChanged:(id)sender {
-    NSInteger index = _presetPopup.indexOfSelectedItem;
-    if (index < 0 || index >= (NSInteger)_presets.count) return;
-    if (index == _currentPresetIndex) return;  // re-selecting the same item
-
-    // The incoming preset may have the group pattern off, which disables its field: an edit in it ends first, saved to the
-    // outgoing preset if it changed (P9-D8), so the field isn't disabled under its editor.
-    if (_groupPatternField.currentEditor) [_groupPatternField.window makeFirstResponder:nil];
-
-    // A pending debounced save belongs to the preset that is on its way out.
-    // Cancel it before the index moves — once -updateFieldsForPreset: below
-    // repopulates the fields, a late firing would write the incoming preset's
-    // own values back over itself and post again, for nothing — then
-    // flush it by hand against the outgoing index.
-    [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                             selector:@selector(saveAndNotify)
-                                               object:nil];
-    [self commitFieldsToPresetAtIndex:_currentPresetIndex];
-
-    _currentPresetIndex = index;
-    [self updateFieldsForPreset:_presets[index]];
-
-    // This is the fix for "switching preset does nothing": the selection used
-    // to be written to a key the playlist panel never read, so nothing changed
-    // until an unrelated field edit happened to rewrite kGroupPresets.
-    [self persistPresetsAndNotify];
+    const NSInteger index = _controls.presetPopup.indexOfSelectedItem;
+    if (index < 0 || (std::size_t)index == _editor->active()) return;
+    [self endEditingOf:_controls.groupPatternField];
+    [self takePatterns];
+    _editor->choose((std::size_t)index);
 }
 
-- (void)saveAndNotify {
-    if (_currentPresetIndex < 0 || _currentPresetIndex >= (NSInteger)_presets.count) return;
-    [self commitFieldsToPresetAtIndex:_currentPresetIndex];
-    [self persistPresetsAndNotify];
-}
-
-// "Use different pattern for the group" (P9-6): every field committed as -presetChanged: does (a pending debounced save
-// goes first), then the tick: ticking a preset with no pattern fills in PR #26's, unticking keeps the text. Saved at once and
-// the panels told: the group pattern is a kGrouping change, so they detect again.
 - (void)groupPatternEnabledChanged:(id)sender {
-    if (_currentPresetIndex < 0 || _currentPresetIndex >= (NSInteger)_presets.count) return;
-    // An untick while the field is being edited ends its editing first, so the field isn't disabled under its editor. Its
-    // end of editing saves the text if it changed (P9-D8), with the box already unticked.
-    if (_groupPatternField.currentEditor) [_groupPatternField.window makeFirstResponder:nil];
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveAndNotify) object:nil];
-    [self commitFieldsToPresetAtIndex:_currentPresetIndex];
-    GroupPreset *preset = _presets[_currentPresetIndex];
-    [preset setGroupingPatternTicked:(_groupPatternCheckbox.state == NSControlStateValueOn)];
-    _groupPatternField.stringValue = preset.groupingPattern ?: @"";
-    [self refreshGroupPatternControls];
-    [self refreshGroupPatternPreview];
-    [self persistPresetsAndNotify];
-}
-
-// Whether a pattern field holds other text than the preset at index as last loaded or saved, which is what's stored: every
-// change to _presets is saved at once (-saveAndNotify, -presetChanged:).
-- (BOOL)patternFieldsDifferFromPresetAtIndex:(NSInteger)index {
-    if (index < 0 || index >= (NSInteger)_presets.count) return NO;
-    GroupPreset *preset = _presets[index];
-    return ![_headerPatternField.stringValue isEqualToString:preset.headerPattern ?: @""] ||
-           ![_subgroupPatternField.stringValue isEqualToString:preset.subgroupPattern ?: @""] ||
-           ![_groupPatternField.stringValue isEqualToString:preset.groupingPattern ?: @""];
-}
-
-#pragma mark - NSTextFieldDelegate
-
-- (void)controlTextDidEndEditing:(NSNotification *)notification {
-    if ([notification.object isKindOfClass:[NSTextField class]]) [self patternEditingEndedInField:notification.object];
+    const bool ticked = _controls.groupPatternCheckbox.state == NSControlStateValueOn;
+    [self endEditingOf:_controls.groupPatternField];
+    [self takePatterns];
+    _editor->tick(ticked);
 }
 
 - (void)controlTextDidChange:(NSNotification *)notification {
-    if ([notification.object isKindOfClass:[NSTextField class]]) [self patternTextChangedInField:notification.object];
+    const std::optional<PatternField> field = [self patternFieldOf:notification.object];
+    if (!field) return;
+    [self takePatterns];
+    _editor->typed(*field, _editor->text(*field));
 }
 
-// The end of editing in a pattern field: what leaving the field after typing does.
-- (void)patternEditingEndedInField:(NSTextField *)field {
-    // Cancel the debounced save first: otherwise tabbing out of a field saves
-    // here and again when the pending perform fires, for nothing.
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveAndNotify) object:nil];
-    // P9-D8: and save only a change. The window can make a field first responder by itself, and its end of editing when
-    // the window closes would otherwise write the preset list back as it is.
-    if ([self patternFieldsDifferFromPresetAtIndex:_currentPresetIndex]) [self saveAndNotify];
-    // Clearing the group pattern turns the option off (N5): the save above, or the debounced one before it, stored it off
-    // with both keys gone, and the box says so now that editing has ended (not while typing, which may go on past empty).
-    if (field == _groupPatternField && _groupPatternField.stringValue.length == 0 &&
-        _groupPatternCheckbox.state == NSControlStateValueOn) {
-        _groupPatternCheckbox.state = NSControlStateValueOff;
-        [self refreshGroupPatternControls];
-    }
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+    const std::optional<PatternField> field = [self patternFieldOf:notification.object];
+    if (!field) return;
+    [self takePatterns];
+    _editor->editingEnded(*field);
 }
 
-// A change of text in a pattern field: what each keystroke does.
-- (void)patternTextChangedInField:(NSTextField *)field {
-    // Live warnings update immediately so the user gets feedback as they type;
-    // only the edited field's preview is (re)scheduled.
-    if (field == _headerPatternField) {
-        [self refreshHeaderPatternWarning];
-        [self refreshGroupPatternControls];  // the group pattern's box needs a header pattern
-        [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                                 selector:@selector(refreshHeaderPatternPreview)
-                                                   object:nil];
-        [self performSelector:@selector(refreshHeaderPatternPreview)
-                   withObject:nil
-                   afterDelay:kPreviewDebounceSeconds];
-    } else if (field == _subgroupPatternField) {
-        [self refreshSubgroupPatternWarning];
-        [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                                 selector:@selector(refreshSubgroupPatternPreview)
-                                                   object:nil];
-        [self performSelector:@selector(refreshSubgroupPatternPreview)
-                   withObject:nil
-                   afterDelay:kPreviewDebounceSeconds];
-    } else if (field == _groupPatternField) {
-        [self refreshGroupPatternWarning];
-        [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                                 selector:@selector(refreshGroupPatternPreview)
-                                                   object:nil];
-        [self performSelector:@selector(refreshGroupPatternPreview)
-                   withObject:nil
-                   afterDelay:kPreviewDebounceSeconds];
-    } else {
-        return;
-    }
-    // Debounce save/notify to avoid rebuilding on every keystroke
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveAndNotify) object:nil];
-    [self performSelector:@selector(saveAndNotify) withObject:nil afterDelay:0.5];
-}
-
-// A note row's button (P11-2): its field's first typo replaced wherever it stands, through the same path as typing it
-// and leaving the field: the line and the row at once, the preview debounced, and the change saved now. An edit in the
-// field ends first, saving what it changed (P9-D8), so its field editor can't put the old text back over the replacement.
+// A note row's button (P11-2). The field's editing ends first, so its field editor can't put the old text back.
 - (void)replacePatternTypo:(id)sender {
-    NSTextField *field = nil;
-    if (sender == _headerPatternNoteRow.replaceButton) field = _headerPatternField;
-    if (sender == _groupPatternNoteRow.replaceButton) field = _groupPatternField;
-    if (sender == _subgroupPatternNoteRow.replaceButton) field = _subgroupPatternField;
-    if (!field || !field.enabled) return;
-    if (field.currentEditor) [field.window makeFirstResponder:nil];
-    const simplaylist::PatternTypoFix fix = simplaylist::patternTypoFix(field.stringValue.UTF8String ?: "");
-    if (!fix.typo) return;
-    field.stringValue = nsText(fix.fixed);
-    [self patternTextChangedInField:field];
-    [self patternEditingEndedInField:field];
+    std::optional<PatternField> field;
+    if (sender == _controls.headerPatternNoteRow.replaceButton) field = PatternField::Header;
+    if (sender == _controls.groupPatternNoteRow.replaceButton) field = PatternField::Group;
+    if (sender == _controls.subgroupPatternNoteRow.replaceButton) field = PatternField::Subgroup;
+    if (!field || ![self fieldOf:*field].enabled) return;
+    [self endEditingOf:[self fieldOf:*field]];
+    [self takePatterns];
+    _editor->replaceTypo(*field);
 }
+
+#pragma mark - Album art
 
 - (void)refreshArtCacheSize {
     __weak SimPlaylistPreferencesController *weakSelf = self;
     [[AlbumArtCache sharedCache] artStoreBytesWithCompletion:^(uint64_t bytes) {
-        weakSelf.artCacheSizeLabel.stringValue = coverCacheText(bytes);
+        weakSelf.controls.artCacheSizeLabel.stringValue = jl::ns(coverCacheText(bytes));
     }];
 }
 
@@ -773,205 +292,46 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     }];
 }
 
+// The slider is continuous, and every step previews in the panels: a change of art size costs them a derive and a draw, no
+// detection. The last step, on mouse-up, is what stays.
 - (void)albumArtSizeChanged:(id)sender {
-    NSInteger size = _albumArtSizeSlider.integerValue;
-    _albumArtSizeLabel.stringValue = albumArtSizeText(size);
-
-    // The slider is continuous, and every step previews in the panels: a change of art size
-    // costs them a derive and a draw, no detection. The last step, on mouse-up, is what stays.
-    NSEventType type = NSApp.currentEvent.type;
-    const BOOL dragging = (type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseDragged);
-    if (dragging && _artDragBaseColumnWidth == kNoArtDrag) {
-        _artDragBaseColumnWidth = simplaylist::loadGroupColumnWidth();
-    }
-    simplaylist::saveAlbumArtSize(size, _artDragBaseColumnWidth != kNoArtDrag
-                                            ? _artDragBaseColumnWidth
-                                            : simplaylist::loadGroupColumnWidth());
-    if (!dragging) _artDragBaseColumnWidth = kNoArtDrag;
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
+    const NSEventType type = NSApp.currentEvent.type;
+    const NSInteger size = _controls.albumArtSizeSlider.integerValue;
+    _controls.albumArtSizeLabel.stringValue = jl::ns(artSizeText(size));
+    _artDrag.change(simplaylist::hostSettings(), size,
+                    type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseDragged);
+    tellPanels(Tell::Settings);
 }
 
-- (void)inlineAlbumSpacingChanged:(id)sender {
-    NSInteger spacing = _inlineAlbumSpacingPopup.indexOfSelectedItem;
-    simplaylist_config::setConfigInt(simplaylist_config::kInlineAlbumSpacing, spacing);
+#pragma mark - The other settings
 
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-- (void)headerStyleChanged:(id)sender {
-    NSInteger style = _headerStylePopup.indexOfSelectedItem;
-    simplaylist_config::setConfigInt(simplaylist_config::kHeaderDisplayStyle, style);
-    [_controls showSpacingForHeaderStyle:style];
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-- (void)nowPlayingShadingChanged:(id)sender {
-    bool enabled = (_nowPlayingShadingCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kNowPlayingShading, enabled);
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
-                                                        object:nil];
-}
-
-- (void)showFirstSubgroupChanged:(id)sender {
-    bool enabled = (_showFirstSubgroupCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kShowFirstSubgroupHeader, enabled);
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-- (void)hideSingleSubgroupChanged:(id)sender {
-    bool enabled = (_hideSingleSubgroupCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kHideSingleSubgroup, enabled);
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-- (void)dimParenthesesChanged:(id)sender {
-    bool enabled = (_dimParenthesesCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kDimParentheses, enabled);
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
-                                                        object:nil];
-}
-
-- (void)showGroupDurationChanged:(id)sender {
-    bool enabled = (_showGroupDurationCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kShowGroupDuration, enabled);
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
-                                                        object:nil];
-}
-
-- (void)displaySizeChanged:(id)sender {
-    NSInteger size = _displaySizePopup.indexOfSelectedItem;
-    simplaylist_config::setConfigInt(simplaylist_config::kDisplaySize, size);
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-- (void)headerSizeChanged:(id)sender {
-    NSInteger size = _headerSizePopup.indexOfSelectedItem;
-    simplaylist_config::setConfigInt(simplaylist_config::kColumnHeaderSize, size);
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-- (void)headerAccentChanged:(id)sender {
-    NSInteger accent = _headerAccentPopup.indexOfSelectedItem;
-    simplaylist_config::setConfigInt(simplaylist_config::kHeaderAccentColor, accent);
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-- (void)groupHeaderSpacingChanged:(id)sender {
-    NSInteger spacing = _groupHeaderSpacingPopup.indexOfSelectedItem;
-    simplaylist_config::setConfigInt(simplaylist_config::kGroupHeaderSpacing, spacing);
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-- (void)glassBackgroundChanged:(id)sender {
-    bool enabled = (_glassBackgroundCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kGlassBackground, enabled);
-
-    // Applied by -handleSettingsChanged:, which toggles the background subview in
-    // place; the root view isn't replaced.
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-// Applied by every panel's -handleSettingsChanged:, a redraw; the art cache hears it too and, on the way on, reloads
-// the covers with their washes, panel or none.
-- (void)albumColorsChanged:(id)sender {
-    const bool enabled = (_albumColorsCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kAlbumColors, enabled);
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-- (void)queueDisplayStyleChanged:(id)sender {
-    int64_t style = [_queueDisplayStylePopup indexOfSelectedItem];
-    simplaylist_config::setConfigInt(simplaylist_config::kQueueDisplayStyle, style);
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification object:nil];
-}
-
-// The Rows and Grid pop-ups are enabled only while their style is in use, and List's Header display and spacing only
-// while List is (P10-1, display-profiles design M1): in use by Main's style or a kind's, as the three pop-ups select. Their
-// headings dim with them: the page's -enableSettingsForSelectedStyles.
-- (void)updateDisplayStyleOptions {
+- (void)settingChanged:(NSControl *)control {
+    const PrefsRow *const row = [_controls storeSettingOf:control into:simplaylist::hostSettings()];
+    if (!row) return;
     [_controls enableSettingsForSelectedStyles];
+    tellPanels(row->tell);
 }
 
-// The chosen item's one key write (core/simplaylist/DisplayStyleOptions.h), stored as the Display Style menu stores its choices, then
-// SettingsChanged, as Header Display posts, so every panel applies it. A style or an option is a kLayout change: no panel
-// detects again. No preview here: a choice applies at once.
-- (void)storeDisplayStyleItemOf:(NSPopUpButton *)popup control:(simplaylist::DisplayStylePrefsControl)control {
-    const std::optional<simplaylist::DisplayStyleKeyWrite> write =
-        simplaylist::prefsItemKeyWrite(control, (long)popup.indexOfSelectedItem);
-    if (!write) return;
-    simplaylist::storeDisplayStyleKeyWrite(*write);
-    if (control == simplaylist::DisplayStylePrefsControl::Style) [self updateDisplayStyleOptions];
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
-}
-
-// A kind pop-up's chosen item (display-profiles design A.5): its one write to the kind's key, through the same store, then
-// SettingsChanged, so the panels showing that kind fold it (-handleSettingsChanged: reads the kind's style again).
-- (void)storeKindStyleItemOf:(NSPopUpButton *)popup kind:(simplaylist::PlaylistKind)kind {
-    const std::optional<simplaylist::DisplayStyleKeyWrite> write =
-        simplaylist::kindPopupKeyWrite(kind, (long)popup.indexOfSelectedItem);
-    if (!write) return;
-    simplaylist::storeDisplayStyleKeyWrite(*write);
-    [self updateDisplayStyleOptions];
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
-}
-
-- (void)displayStyleChanged:(id)sender {
-    [self storeDisplayStyleItemOf:_displayStylePopup control:simplaylist::DisplayStylePrefsControl::Style];
-}
-
-- (void)linkedDisplayStyleChanged:(id)sender {
-    [self storeKindStyleItemOf:_linkedStylePopup kind:simplaylist::PlaylistKind::Linked];
-}
-
-- (void)searchDisplayStyleChanged:(id)sender {
-    [self storeKindStyleItemOf:_searchStylePopup kind:simplaylist::PlaylistKind::Search];
-}
-
-- (void)radioDisplayStyleChanged:(id)sender {
-    [self storeKindStyleItemOf:_radioStylePopup kind:simplaylist::PlaylistKind::Radio];
-}
-
-- (void)rowsGroupHeadersChanged:(id)sender {
-    [self storeDisplayStyleItemOf:_rowsGroupHeadersPopup control:simplaylist::DisplayStylePrefsControl::RowsGroupHeaders];
-}
-
-- (void)gridTileSizeChanged:(id)sender {
-    [self storeDisplayStyleItemOf:_gridTileSizePopup control:simplaylist::DisplayStylePrefsControl::GridTileSize];
-}
+- (void)inlineAlbumSpacingChanged:(id)sender { [self settingChanged:sender]; }
+- (void)headerStyleChanged:(id)sender { [self settingChanged:sender]; }
+- (void)nowPlayingShadingChanged:(id)sender { [self settingChanged:sender]; }
+- (void)showFirstSubgroupChanged:(id)sender { [self settingChanged:sender]; }
+- (void)hideSingleSubgroupChanged:(id)sender { [self settingChanged:sender]; }
+- (void)dimParenthesesChanged:(id)sender { [self settingChanged:sender]; }
+- (void)showGroupDurationChanged:(id)sender { [self settingChanged:sender]; }
+- (void)displaySizeChanged:(id)sender { [self settingChanged:sender]; }
+- (void)headerSizeChanged:(id)sender { [self settingChanged:sender]; }
+- (void)headerAccentChanged:(id)sender { [self settingChanged:sender]; }
+- (void)groupHeaderSpacingChanged:(id)sender { [self settingChanged:sender]; }
+- (void)glassBackgroundChanged:(id)sender { [self settingChanged:sender]; }
+- (void)albumColorsChanged:(id)sender { [self settingChanged:sender]; }
+- (void)queueDisplayStyleChanged:(id)sender { [self settingChanged:sender]; }
+- (void)displayStyleChanged:(id)sender { [self settingChanged:sender]; }
+- (void)linkedDisplayStyleChanged:(id)sender { [self settingChanged:sender]; }
+- (void)searchDisplayStyleChanged:(id)sender { [self settingChanged:sender]; }
+- (void)radioDisplayStyleChanged:(id)sender { [self settingChanged:sender]; }
+- (void)rowsGroupHeadersChanged:(id)sender { [self settingChanged:sender]; }
+- (void)gridTileSizeChanged:(id)sender { [self settingChanged:sender]; }
 
 - (void)showComponentInfo:(NSButton *)sender {
     JLShowComponentInfo(sender, JLComponentInfoRows());

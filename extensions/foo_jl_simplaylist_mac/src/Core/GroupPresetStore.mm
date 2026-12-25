@@ -6,8 +6,8 @@
 #import "GroupPresetStore.h"
 #import "ConfigHelper.h"
 
-static presets::Store &presetStore() {
-    static presets::Store store(simplaylist_config::configIO());
+presets::Store &presetStore() {
+    static presets::Store &store = *new presets::Store(simplaylist_config::configIO());
     return store;
 }
 
