@@ -87,7 +87,9 @@ public:
     }
     void import(const std::string &sql, const std::string &selected) override {
         const TemporaryDatabase file(sql);
-        panel_.files->addFile(file.path, "");
+        const auto files = std::make_shared<jl::MemoryFiles>(panel_.clock);  // the path is one of the system's
+        files->addFile(file.path, "");
+        panel_.organizer.files = files;
         panel_.imports.importVox(file.path, PlaylistImports::folderFor(at(selected)));
         panel_.executor->runMain();
     }
