@@ -2,8 +2,8 @@
 #
 # run_tests.sh - Compile and run unit tests for pure-logic Core models.
 #
-# The models under test are Foundation-only (no foobar2000 SDK), so they
-# compile standalone with clang in ~1s - no Xcode target or SDK needed.
+# The models under test compile standalone with clang; only tests that say so
+# (TEST_SDK below) need the foobar2000 SDK. No Xcode target.
 # Invoked as a gating phase by build.sh; exits non-zero on any failure.
 #
 # Tests are auto-discovered: every Tests/*Tests.mm and Tests/*Tests.cpp
@@ -13,6 +13,8 @@
 # core/common and core/<component> run too (shared/scripts/core_tests.sh).
 # Extra sources are declared in the test file itself with a comment line:
 #   // TEST_DEPS: src/Core/BiquadFilter.cpp
+# A test of what needs the foobar2000 SDK, whose libraries the component build links too, says instead:
+#   // TEST_SDK: src/UI/EffectConfigView.mm
 # .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++.
 #
 # Tests run under ASan+UBSan (tests only - never the component build).
@@ -31,6 +33,7 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 mkdir -p "$TEST_BUILD_DIR"
 
 source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
+SDK="$PROJECT_DIR/../../SDK-2026-10-01"
 
 COVERAGE=0
 while [ $# -gt 0 ]; do
@@ -95,11 +98,30 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     done
     set +f
 
+    # The archives go to the linker by name: -x objective-c++ would apply to them otherwise.
+    sdk_flags=()
+    sdk_sources="$(grep -h '^// TEST_SDK:' "$test_file" | sed 's|^// TEST_SDK:||' || true)"
+    if [ -n "$sdk_sources" ]; then
+        sdk_flags=(-include "$PROJECT_DIR/src/Prefix.pch" -I "$PROJECT_DIR/src"
+            -isystem "$SDK" -isystem "$SDK/foobar2000" -isystem "$SDK/pfc"
+            "-DJL_OBJC_PREFIX=foo_jl_effects_dsp_tests" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" -framework Cocoa)
+        for lib in foobar2000/SDK/build/Release/libfoobar2000_SDK.a \
+            foobar2000/foobar2000_component_client/build/Release/libfoobar2000_component_client.a \
+            foobar2000/shared/build/Release/libshared.a pfc/build/Release/libpfc.a; do
+            if [ ! -f "$SDK/$lib" ]; then
+                echo "ERROR: $base needs $SDK/$lib" >&2
+                exit 1
+            fi
+            sdk_flags+=(-Xlinker "$SDK/$lib")
+        done
+        for source in $sdk_sources; do sources+=("$PROJECT_DIR/$source"); done
+    fi
+
     out="$TEST_BUILD_DIR/$name"
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
         core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
-            "${sources[@]}" \
+            "${sources[@]}" ${sdk_flags[@]+"${sdk_flags[@]}"} \
             -framework Foundation \
             -o "$out"
     else

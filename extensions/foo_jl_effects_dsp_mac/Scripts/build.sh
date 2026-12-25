@@ -39,7 +39,7 @@ BUILD_OPTS=""
 [ "$REGENERATE" = true ] && BUILD_OPTS="$BUILD_OPTS --regenerate"
 
 # Unit tests gate the build: pure-logic Core models must pass before compiling
-# the component. Fast (~1s), no SDK, no Xcode.
+# the component, and so must the settings popups. No Xcode.
 if ! "$SCRIPT_DIR/run_tests.sh"; then
     echo ""
     echo "==> ========================================="
