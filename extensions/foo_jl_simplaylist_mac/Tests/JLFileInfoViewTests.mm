@@ -143,6 +143,25 @@ void testPlaces() {
     CHECK([titles isEqualToArray:(@[@"Copy", @"Copy All", @"Copy Path", @"-", @"Show in Finder"])], "the menu in order");
 }
 
+// The text starts at its top after a scroll, except after one of 8 points or less, the room above the text: that one stays.
+void testScrollAtTheNextTrack() {
+    g_context = "the next track after a scroll";
+    FileInfoView info;
+    info.sections = {{"S", std::vector<Row>(60, {"name", {"value"}})}};
+    FileInfoView empty;
+    empty.emptyText = "No track";
+    for (const bool emptyBetween : {false, true}) {
+        for (const CGFloat from : {0, 3, 8, 20, 200}) {
+            JLFileInfoView *view = [[JLFileInfoView alloc] initWithFrame:NSMakeRect(0, 0, 320, 200)];
+            [view showInfo:info];
+            [view.scrollView.contentView scrollToPoint:NSMakePoint(0, from)];
+            if (emptyBetween) [view showInfo:empty];
+            [view showInfo:info];
+            CHECK(view.scrollView.documentVisibleRect.origin.y == (from <= 8 ? from : 0), "where the text starts");
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -150,6 +169,7 @@ int main() {
         [NSApplication sharedApplication];
         testText();
         testPlaces();
+        testScrollAtTheNextTrack();
         JLFileInfoView *view = [[JLFileInfoView alloc] initWithFrame:NSMakeRect(0, 0, 360, 400)];
 
         g_context = "the empty state";
