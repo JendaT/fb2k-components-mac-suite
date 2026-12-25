@@ -9,6 +9,7 @@
 #include "tidal/DashCachePolicy.h"
 #include "tidal/TidalLog.h"
 #include <algorithm>
+#include <new>
 
 JL_COMPONENT_BEGIN(tidal)
 
@@ -56,7 +57,11 @@ void DashDownload::begin() {
         // its way to a 50-75 MB hi-res blob. Clamped, so a hostile
         // server-declared segment count cannot demand gigabytes of address
         // space before a single byte arrives.
-        bytes_->reserve(std::min<std::size_t>(count, 512) * kMegabyte);
+        try {
+            bytes_->reserve(std::min<std::size_t>(count, 512) * kMegabyte);
+        } catch (const std::bad_alloc &) {
+            // The track may still fit: it is often smaller, and grows bit by bit.
+        }
     }
     for (std::size_t i = 0; i < std::min(kSegmentParallelism, count); ++i) fetchNext();
 }

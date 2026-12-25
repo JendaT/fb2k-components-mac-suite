@@ -6,11 +6,29 @@
 
 #include "tidal/tests/DashHarness.h"
 #include "common/tests/Check.h"
+#include <cstdlib>
+#include <new>
+#include <thread>
 
 using namespace jl;
 using namespace jl::tidal;
 
 using Lines = std::vector<std::string>;
+
+// No memory for a block larger than this.
+static std::atomic<std::size_t> largestBlock = SIZE_MAX;
+static std::atomic<int> refusedBlocks = 0;
+
+void *operator new(std::size_t size) {
+    if (size > largestBlock) {
+        ++refusedBlocks;
+        throw std::bad_alloc();
+    }
+    if (void *block = std::malloc(size > 0 ? size : 1)) return block;
+    throw std::bad_alloc();
+}
+void operator delete(void *block) noexcept { std::free(block); }
+void operator delete(void *block, std::size_t) noexcept { std::free(block); }
 
 namespace {
 
@@ -216,6 +234,15 @@ TEST(nothingInIt) {
     CHECK(fixed.log().empty());
 }
 
+TEST(noRoomForTheWholeTrack) {
+    Download d(100);
+    largestBlock = 50 * 1024 * 1024;
+    d.answerAll("ab");
+    largestBlock = SIZE_MAX;
+    CHECK_EQ(refusedBlocks, 1);
+    CHECK(d.ended.size() == 1 && d.ended[0].size() == 200);
+}
+
 TEST(waiting) {
     Download d(2);
     d.settle();
@@ -227,7 +254,38 @@ TEST(waiting) {
     d.download->waitForMore(0, Millis(1));
     d.answer(0, "ab");
     d.download->waitForMore(1, std::chrono::hours(1));
-    d.download->waitForMore(2, Millis(1));
+    const auto before = std::chrono::steady_clock::now();
+    d.download->waitForMore(2, Millis(50));
+    CHECK(std::chrono::steady_clock::now() - before >= Millis(45));  // else a reader would spin
     CHECK_EQ(textOf(d.download->waitForBlob([&] { d.answer(0, "c"); return false; })), "abc");
     d.download->waitForMore(3, std::chrono::hours(1));
+}
+
+TEST(wokenByBytes) {
+    Download d(2);
+    d.settle();
+    std::atomic<bool> inTime = false;
+    std::thread reader([&] {
+        const auto before = std::chrono::steady_clock::now();
+        d.download->waitForMore(0, std::chrono::seconds(20));
+        inTime = std::chrono::steady_clock::now() - before < std::chrono::seconds(10);
+    });
+    std::this_thread::sleep_for(Millis(50));  // so that it waits by now
+    d.answer(0, "ab");
+    reader.join();
+    CHECK(inTime);
+}
+
+TEST(handedOverFirst) {
+    // Whoever waited for the track finds it in the cache afterwards.
+    static DashDownload *download;
+    static bool early;
+    Download d(1);
+    download = d.download.get();
+    early = false;
+    setLogBackend([](LogLevel, const char *) { early = download->waitForBlob([] { return true; }) != nullptr; });
+    d.answerAll("ab");
+    CHECK(!early);
+    CHECK(d.ended == Lines{"ab"});
+    CHECK_EQ(textOf(d.download->waitForBlob(nullptr)), "ab");
 }

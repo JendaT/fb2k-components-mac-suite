@@ -18,6 +18,41 @@ DashTrack track(const std::string &id, std::int64_t segments = 1, Quality qualit
     return {id, quality, "https://cdn.example/" + id + "/$Number$?token=secret", segments};
 }
 
+/// Calls whenWaitEnds, once, as soon as a delayed task of a lane is called off.
+struct InterruptedExecutor final : Executor {
+    explicit InterruptedExecutor(std::shared_ptr<Executor> e) : inner(std::move(e)) {}
+    const std::shared_ptr<Executor> inner;
+    Task whenWaitEnds;
+
+    struct InterruptedLane final : Lane {
+        InterruptedLane(std::shared_ptr<Lane> l, InterruptedExecutor &o) : lane(std::move(l)), owner(o) {}
+        const std::shared_ptr<Lane> lane;
+        InterruptedExecutor &owner;
+        void post(Task t) override { lane->post(std::move(t)); }
+        void runAndWait(Task t) override { lane->runAndWait(std::move(t)); }
+        TimerToken after(Millis delay, Task t) override {
+            return TimerToken([this, wait = std::make_shared<TimerToken>(lane->after(delay, std::move(t)))] {
+                wait->reset();
+                if (const Task then = std::exchange(owner.whenWaitEnds, nullptr)) then();
+            });
+        }
+        void dropPending() override { lane->dropPending(); }
+        void suspend() override { lane->suspend(); }
+        void resume() override { lane->resume(); }
+        bool waitIdle(Millis limit) override { return lane->waitIdle(limit); }
+    };
+    bool onMain() const override { return inner->onMain(); }
+    void postMain(Task t) override { inner->postMain(std::move(t)); }
+    void post(Priority p, Task t) override { inner->post(p, std::move(t)); }
+    std::shared_ptr<Lane> makeLane(std::string name, Priority p, int width) override {
+        return std::make_shared<InterruptedLane>(inner->makeLane(std::move(name), p, width), *this);
+    }
+    TimerToken after(Millis delay, Task t, WhileTracking w) override { return inner->after(delay, std::move(t), w); }
+    TimerToken every(Millis i, Millis tolerance, Task t, WhileTracking w) override { return inner->every(i, tolerance, std::move(t), w); }
+    TimerToken atWall(WallTime when, Task t) override { return inner->atWall(when, std::move(t)); }
+    void parallelFor(std::size_t n, const std::function<void(std::size_t)> &body) override { inner->parallelFor(n, body); }
+};
+
 struct Harness : DashHarness {
     DashCache cache;
     explicit Harness(DashLimits limits = {}) : cache(services, limits) {}
@@ -168,6 +203,42 @@ TEST(stalePrefetches) {
     CHECK_EQ(i.alive(), 0);
 }
 
+TEST(backWhileItIsBeingStopped) {
+    DashHarness h;
+    const auto executor = std::make_shared<InterruptedExecutor>(h.executor);
+    h.services.executor = executor;
+    DashCache cache(h.services);
+    cache.prefetch(track("1"));
+    cache.prefetch(track("2"));
+    h.settle();
+    h.answer(0, HttpResponse{.status = 500});
+
+    // 1 ends first, and with it its wait for a second attempt. By then 2 is given up but hasn't ended.
+    std::shared_ptr<DashStream> back;
+    executor->whenWaitEnds = [&] {
+        cache.prefetch(track("5"));
+        cache.abandonPrefetchesExcept("2", Quality::Lossless);  // 2 as it was is no reason to spare 5
+        back = cache.open(track("2"));
+    };
+    cache.abandonPrefetchesExcept("4", Quality::Lossless);
+    CHECK(h.log() == (Lines{"D [Tidal] Cancelled 1 stale prefetch(es) for a cold track open",
+                            "D [Tidal] Cancelled 2 stale prefetch(es) for a cold track open"}));
+    CHECK(back != nullptr);
+    if (!back) return;
+    CHECK(look(*back) == Seen{});
+    h.settle();
+    CHECK(h.asked() == (Lines{"1/0", "2/0", "2/0"}));
+
+    // The end of the old one leaves the new one in its place.
+    const auto beside = cache.open(track("2"));
+    h.settle();
+    CHECK_EQ(h.http->requests().size(), 3);
+    h.answerAll("new");
+    CHECK_EQ(look(*back).bytes, "new");
+    CHECK_EQ(look(*beside).bytes, "new");
+    CHECK_EQ(textOf(cache.cached("2", Quality::Lossless)), "new");
+}
+
 TEST(oldestGoesFirst) {
     Harness h(DashLimits{.cacheBytes = 10});
     CHECK_EQ(h.fetch(track("1"), "1234"), "1234");
@@ -204,6 +275,17 @@ TEST(shutdown) {
     h.settle();
     CHECK_EQ(h.http->requests().size(), before);
     h.cache.shutdown();
+}
+
+TEST(shutdownAsTheTrackArrives) {
+    static DashCache *cache;
+    Harness h;
+    cache = &h.cache;
+    const auto stream = h.cache.open(track("1"));
+    setLogBackend([](LogLevel, const char *) { cache->shutdown(); });  // all there, but not in the cache yet
+    h.answerAll("late");
+    CHECK(look(*stream) == (Seen{"late", true, false}));
+    CHECK_EQ(h.cached("1"), "(none)");
 }
 
 TEST(cacheGoesBeforeItsReader) {
