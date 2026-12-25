@@ -28,10 +28,14 @@
 using jl::wave_seekbar::dsp_beat_loop;
 
 static jl::MonoTime g_now = std::chrono::hours(2);
+static int g_clockReads = 0;
 struct StandingClock final : jl::Clock {
     jl::WallTime wall() const override { return {}; }
     jl::MonoTime awake() const override { return {}; }      // would give an arm no age
-    jl::MonoTime continuous() const override { return g_now; }
+    jl::MonoTime continuous() const override {
+        g_clockReads++;
+        return g_now;
+    }
 };
 
 namespace {
@@ -323,6 +327,39 @@ void testOwners() {
     line("on and fresh, after the look: live edits %d", g_liveEdits);
 }
 
+// Runs the main thread until the next look at who still wants the hint, which
+// reads the clock; false if none comes
+bool nextLook() {
+    const int before = g_clockReads;
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (g_clockReads == before && std::chrono::steady_clock::now() < limit) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
+    }
+    return g_clockReads != before;
+}
+
+// Not in the recorded lines: the looks go on for as long as the hint is held,
+// and the next hold starts them again
+void testLooksRepeat() {
+    TEST_CASE("low-latency hint");
+    const int owner = 1;
+    for (int round = 0; round < 2; ++round) {
+        for (int renewed = 0; renewed < 2; ++renewed) {
+            beatloop::setLowLatency(&owner, true);
+            wait(0.6);
+            CHECK(nextLook(), "a look while the seekbar renews it");
+            CHECK(g_liveEdits == 1, "held while it's renewed");
+        }
+        // Silent from here, 0.6 s after the last renewal
+        wait(0.3);
+        CHECK(nextLook(), "a look after the last renewal");
+        CHECK(g_liveEdits == 1, "held until it lapses");
+        wait(0.3);
+        CHECK(nextLook(), "a look after it lapsed");
+        CHECK(g_liveEdits == 0, "a later look lets it go");
+    }
+}
+
 void logBuffer(const char *what) {
     line("%s: %.4f s, %d changes, saved %lld, asked %d ms", what, g_output.config.m_buffer_length, g_output.changes,
          fakehost::store.getConfigInt("foo_wave_seekbar.mixer_saved_output_buffer_ms", 0), beatloop::outputBufferMs());
@@ -409,6 +446,7 @@ int main() {
         };
         fakehost::start();
         fakeservices::clock = std::make_shared<StandingClock>();
+        testLooksRepeat();
         testRequests();
         testOwners();
         testHostSettings();
