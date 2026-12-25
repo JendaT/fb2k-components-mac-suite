@@ -5,38 +5,24 @@
 
 #import "SimPlaylistDropPayload.h"
 #include "../../../../shared/jl_pasteboard.h"
+#include "../../../../shared/mac/Bridge.h"
+#include "simplaylist/DropPlan.h"
+
+using jl::simplaylist::DropPlan;
+using jl::simplaylist::DropReader;
 
 NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.rows";
 NSPasteboardType const TidalBrowserPasteboardType = @"com.foobar2000.tidal.browser.rows";
 NSPasteboardType const Fb2kLocationPasteboardType = @"com.foobar2000.location";
 NSPasteboardType const Fb2kLocationsPasteboardType = @"com.foobar2000.locations";
 
-static void appendFb2kLocation(id entry, NSMutableArray<NSString *> *paths, NSMutableArray<NSNumber *> *subsongs) {
-    if (![entry isKindOfClass:[NSArray class]] || [(NSArray *)entry count] < 2) return;
-    id path = ((NSArray *)entry)[0];
-    id subsong = ((NSArray *)entry)[1];
-    if (![path isKindOfClass:[NSString class]] || [(NSString *)path length] == 0 ||
-        ![subsong isKindOfClass:[NSNumber class]]) return;
-    [paths addObject:path];
-    [subsongs addObject:subsong];
-}
-
-static BOOL readFb2kLocations(NSPasteboard *pb, NSMutableArray<NSString *> *paths, NSMutableArray<NSNumber *> *subsongs) {
-    BOOL multiple = [pb.types containsObject:Fb2kLocationsPasteboardType];
-    NSPasteboardType type = multiple ? Fb2kLocationsPasteboardType : Fb2kLocationPasteboardType;
-    NSData *data = [pb dataForType:type];
-    id plist = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable
-                                                                 format:nil error:nil] : nil;
-    if (multiple) {
-        if (![plist isKindOfClass:[NSArray class]]) return NO;
-        for (id entry in (NSArray *)plist) {
-            appendFb2kLocation(entry, paths, subsongs);
-        }
-    } else {
-        appendFb2kLocation(plist, paths, subsongs);
-    }
-    return paths.count > 0;
-}
+static_assert(SimPlaylistDropKindNothing == (NSInteger)DropPlan::Kind::Nothing &&
+              SimPlaylistDropKindCapture == (NSInteger)DropPlan::Kind::Capture &&
+              SimPlaylistDropKindPaths == (NSInteger)DropPlan::Kind::Paths &&
+              SimPlaylistDropKindOrderedURLs == (NSInteger)DropPlan::Kind::OrderedUrls &&
+              SimPlaylistDropKindURLs == (NSInteger)DropPlan::Kind::Urls &&
+              SimPlaylistDropKindLocations == (NSInteger)DropPlan::Kind::Locations &&
+              SimPlaylistDropKindRefused == (NSInteger)DropPlan::Kind::Refused);
 
 @interface SimPlaylistDropPayload ()
 @property (nonatomic, readwrite) SimPlaylistDropKind kind;
@@ -48,6 +34,117 @@ static BOOL readFb2kLocations(NSPasteboard *pb, NSMutableArray<NSString *> *path
 @property (nonatomic, readwrite, strong) NSArray<NSString *> *notes;
 @property (nonatomic, readwrite, strong) NSArray<NSString *> *debugNotes;
 @end
+
+namespace {
+
+NSArray<NSNumber *> *numbersOf(const std::vector<std::uint32_t> &values) {
+    NSMutableArray<NSNumber *> *out = [NSMutableArray arrayWithCapacity:values.size()];
+    for (const std::uint32_t value : values) [out addObject:@(value)];
+    return out;
+}
+
+NSArray<NSURL *> *urlsOf(const std::vector<std::string> &addresses) {
+    NSMutableArray<NSURL *> *out = [NSMutableArray arrayWithCapacity:addresses.size()];
+    for (const std::string &address : addresses) {
+        if (NSURL *url = [NSURL URLWithString:jl::ns(address)]) [out addObject:url];
+    }
+    return out;
+}
+
+class PasteboardReader final : public DropReader {
+public:
+    PasteboardReader(NSPasteboard *pasteboard, NSDictionary *localDragData) : _pb(pasteboard), _localDragData(localDragData) {}
+
+    // The files or web URLs taken, as the pasteboard gave them: a file's may name it by reference.
+    NSArray<NSURL *> *urls = nil;
+
+    std::optional<jl::drag::OrderedDrop> entities() override {
+        const std::optional<jl_pb::OrderedDrop> read = jl_pb::readEntities(_pb);
+        if (!read) return std::nullopt;
+        jl::drag::OrderedDrop out;
+        out.locations = jl::strs(read->locations);
+        for (NSNumber *subsong in read->subsongs) out.subsongs.push_back(subsong.unsignedIntValue);
+        out.allLocal = read->allLocal;
+        out.rejected = read->rejected;
+        return out;
+    }
+
+    // The source view's, else the archived one.
+    std::optional<Payload> payload() override {
+        if (_localDragData) return Payload{.paths = jl::strs(_localDragData[@"paths"])};
+        NSData *data = offers(SimPlaylistPasteboardType) ? [_pb dataForType:SimPlaylistPasteboardType] : nil;
+        if (!data) return std::nullopt;
+        NSError *error = nil;
+        id unarchived = [NSKeyedUnarchiver unarchivedObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSArray class],
+                                                                                           [NSNumber class], [NSString class], nil]
+                                                            fromData:data
+                                                               error:&error];
+        if (!unarchived) return Payload{.state = Payload::State::Unreadable, .error = jl::str(error.localizedDescription ?: @"unknown")};
+        NSDictionary *valid = [SimPlaylistDropPayload validatedInternalData:unarchived];
+        if (!valid) return Payload{.state = Payload::State::WrongShape};
+        return Payload{.paths = jl::strs(valid[@"paths"])};
+    }
+
+    std::optional<std::vector<std::string>> tidalRows() override {
+        if (!offers(TidalBrowserPasteboardType)) return std::nullopt;
+        return jl::strs(jl_pb::readLegacyTidal(_pb));
+    }
+
+    std::optional<Locations> locations() override {
+        const bool multiple = offers(Fb2kLocationsPasteboardType);
+        if (!multiple && !offers(Fb2kLocationPasteboardType)) return std::nullopt;
+        NSData *data = [_pb dataForType:multiple ? Fb2kLocationsPasteboardType : Fb2kLocationPasteboardType];
+        id plist = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:nil error:nil]
+                        : nil;
+        Locations out;
+        if (!multiple) {
+            append(plist, out);
+        } else if ([plist isKindOfClass:[NSArray class]]) {
+            for (id entry in (NSArray *)plist) append(entry, out);
+        }
+        return out;
+    }
+
+    std::optional<std::vector<std::string>> files() override {
+        if (!offers(NSPasteboardTypeFileURL)) return std::nullopt;
+        return keep([_pb readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}]);
+    }
+
+    std::optional<std::vector<std::string>> webUrls() override {
+        if (!offers(NSPasteboardTypeURL)) return std::nullopt;
+        return keep([_pb readObjectsForClasses:@[[NSURL class]] options:nil]);
+    }
+
+    std::optional<std::string> text() override {
+        if (!offers(NSPasteboardTypeString)) return std::nullopt;
+        return jl::str([_pb stringForType:NSPasteboardTypeString]);
+    }
+
+private:
+    bool offers(NSPasteboardType type) const { return [_pb.types containsObject:type]; }
+
+    std::vector<std::string> keep(NSArray<NSURL *> *read) {
+        urls = read;
+        std::vector<std::string> out;
+        for (NSURL *url in read) out.push_back(jl::str(url.absoluteString));
+        return out;
+    }
+
+    // One [path, subsong].
+    static void append(id entry, Locations &out) {
+        if (![entry isKindOfClass:[NSArray class]] || [(NSArray *)entry count] < 2) return;
+        id path = ((NSArray *)entry)[0];
+        id subsong = ((NSArray *)entry)[1];
+        if (![path isKindOfClass:[NSString class]] || [(NSString *)path length] == 0 || ![subsong isKindOfClass:[NSNumber class]]) return;
+        out.paths.push_back(jl::str(path));
+        out.subsongs.push_back([(NSNumber *)subsong unsignedIntValue]);
+    }
+
+    NSPasteboard *_pb;
+    NSDictionary *_localDragData;
+};
+
+}  // namespace
 
 @implementation SimPlaylistDropPayload
 
@@ -64,11 +161,8 @@ static BOOL readFb2kLocations(NSPasteboard *pb, NSMutableArray<NSString *> *path
     return self;
 }
 
-// Remote-URL schemes accepted for plain-text drops. Single source for the view's hover and this read.
 + (BOOL)isSupportedURLString:(NSString *)str {
-    return [str hasPrefix:@"http://"] || [str hasPrefix:@"https://"] ||
-           [str hasPrefix:@"tidal://"] ||
-           [str hasPrefix:@"soundcloud://"] || [str hasPrefix:@"mixcloud://"];
+    return jl::simplaylist::isSupportedUrlText(jl::str(str));
 }
 
 // The unarchiver's class allowlist restricts which classes may appear, not
@@ -158,175 +252,17 @@ static BOOL readFb2kLocations(NSPasteboard *pb, NSMutableArray<NSString *> *path
                          localCapture:(id)snapshot
                         localDragData:(NSDictionary *)localDragData
                            optionHeld:(BOOL)optionKeyHeld {
-    // A drag from a view in this process (reorder, copy or move): the receiver
-    // works out which from the snapshot, whichever playlist is showing by now.
-    if (snapshot) {
-        // Option key = copy, otherwise move (same check as the view's hover)
-        SimPlaylistDropPayload *drop = [[self alloc] initWithKind:SimPlaylistDropKindCapture notes:@[]];
-        drop.capture = snapshot;
-        drop.move = !optionKeyHeld;
-        return drop;
-    }
-
-    NSMutableArray<NSString *> *notes = [NSMutableArray array];
-
-    // The JL entity list (shared/jl_pasteboard.h, D219): another component's drag, in its order, each track's exact
-    // subsong. A drag from a view in this process has one only with a capture, which went first. All on this Mac: the
-    // locations as they are, as foobar2000's locations are; otherwise imported as URLs, in this order. Nothing read: on to
-    // the next type. No location is printed.
-    if (std::optional<jl_pb::OrderedDrop> entities = jl_pb::readEntities(pb)) {
-        if (entities->locations.count > 0) {
-            NSString *leftOut = entities->rejected > 0
-                                    ? [NSString stringWithFormat:@", %lu left out", (unsigned long)entities->rejected]
-                                    : @"";
-            [notes addObject:[NSString stringWithFormat:@"[SimPlaylist] Entity list drop: %lu tracks%@",
-                                                        (unsigned long)entities->locations.count, leftOut]];
-            if (entities->allLocal) {
-                SimPlaylistDropPayload *drop = [[self alloc] initWithKind:SimPlaylistDropKindLocations notes:notes];
-                drop.paths = entities->locations;
-                drop.subsongs = entities->subsongs;
-                return drop;
-            }
-            NSMutableArray<NSURL *> *urls = [NSMutableArray arrayWithCapacity:entities->locations.count];
-            for (NSString *location in entities->locations) {
-                NSURL *url = [NSURL URLWithString:location];
-                if (url) [urls addObject:url];
-            }
-            if (urls.count > 0) {
-                SimPlaylistDropPayload *drop = [[self alloc] initWithKind:SimPlaylistDropKindOrderedURLs notes:notes];
-                drop.urls = urls;
-                return drop;
-            }
-        } else if (entities->rejected > 0) {
-            [notes addObject:@"[SimPlaylist] Ignoring entity list drop with unexpected shape"];
-        }
-        // Fall through to other handlers if no entity could be read
-    }
-
-    // No snapshot: another process's payload, or one whose capture failed. Copy only.
-    NSDictionary *dragData = localDragData;
-    if (!dragData && [pb.types containsObject:SimPlaylistPasteboardType]) {
-        NSData *data = [pb dataForType:SimPlaylistPasteboardType];
-        if (data) {
-            NSError *unarchiveError = nil;
-            id unarchived = [NSKeyedUnarchiver unarchivedObjectOfClasses:
-                             [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSNumber class], [NSString class], nil]
-                                                                fromData:data
-                                                                   error:&unarchiveError];
-            if (!unarchived) {
-                [notes addObject:[NSString stringWithFormat:@"[SimPlaylist] Drag data unarchive failed: %@",
-                                                            unarchiveError.localizedDescription ?: @"unknown"]];
-            }
-            dragData = [self validatedInternalData:unarchived];
-            if (unarchived && !dragData) {
-                [notes addObject:@"[SimPlaylist] Ignoring drag data with unexpected shape"];
-            }
-        }
-    }
-
-    if (dragData) {
-        NSArray<NSString *> *paths = dragData[@"paths"];
-        SimPlaylistDropPayload *drop = [[self alloc] initWithKind:paths.count > 0 ? SimPlaylistDropKindPaths : SimPlaylistDropKindNothing
-                                                            notes:notes];
-        drop.debugNotes = @[[NSString stringWithFormat:@"[SimPlaylist] DROP without snapshot: paths=%lu", (unsigned long)paths.count]];
-        if (paths.count > 0) drop.paths = paths;
-        return drop;
-    }
-
-    // Tidal browser drop: its legacy rows, item 0's, until TIDAL writes the entity list (D219).
-    if ([pb.types containsObject:TidalBrowserPasteboardType]) {
-        NSArray<NSString *> *urlStrings = jl_pb::readLegacyTidal(pb);
-        if (urlStrings.count > 0) {
-            [notes addObject:[NSString stringWithFormat:@"[SimPlaylist] Tidal browser drop: %lu tracks", (unsigned long)urlStrings.count]];
-
-            NSMutableArray<NSURL *> *urls = [NSMutableArray array];
-            for (NSString *urlStr in urlStrings) {
-                NSURL *url = [NSURL URLWithString:urlStr];
-                if (url) {
-                    [urls addObject:url];
-                }
-            }
-
-            // The browser already ordered these (albums in list order,
-            // a playlist in playlist order); a Finder-style sort by
-            // album artist and album would undo it.
-            if (urls.count > 0) {
-                SimPlaylistDropPayload *drop = [[self alloc] initWithKind:SimPlaylistDropKindOrderedURLs notes:notes];
-                drop.urls = urls;
-                return drop;
-            }
-        }
-        // Fall through to other handlers if Tidal data couldn't be read
-    }
-
-    // Preferred over the file URL: paths are already in fb2k form.
-    if ([pb.types containsObject:Fb2kLocationsPasteboardType] ||
-        [pb.types containsObject:Fb2kLocationPasteboardType]) {
-        NSMutableArray<NSString *> *paths = [NSMutableArray array];
-        NSMutableArray<NSNumber *> *subsongs = [NSMutableArray array];
-        if (readFb2kLocations(pb, paths, subsongs)) {
-            [notes addObject:[NSString stringWithFormat:@"[SimPlaylist] fb2k locations drop: %lu tracks", (unsigned long)paths.count]];
-            SimPlaylistDropPayload *drop = [[self alloc] initWithKind:SimPlaylistDropKindLocations notes:notes];
-            drop.paths = paths;
-            drop.subsongs = subsongs;
-            return drop;
-        }
-        [notes addObject:@"[SimPlaylist] Ignoring fb2k locations drop with unexpected shape"];
-    }
-
-    // File drop from Finder or media library
-    if ([pb.types containsObject:NSPasteboardTypeFileURL]) {
-        NSArray *urls = [pb readObjectsForClasses:@[[NSURL class]]
-                                          options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
-        SimPlaylistDropPayload *drop = [[self alloc] initWithKind:urls.count > 0 ? SimPlaylistDropKindURLs : SimPlaylistDropKindNothing
-                                                            notes:notes];
-        if (urls.count > 0) drop.urls = urls;
-        return drop;
-    }
-
-    // Web URL drop (e.g., from Cloud Browser)
-    if ([pb.types containsObject:NSPasteboardTypeURL]) {
-        NSArray *urls = [pb readObjectsForClasses:@[[NSURL class]] options:nil];
-        if (urls.count > 0) {
-            // Log scheme only — full URLs may carry signed query parameters
-            [notes addObject:[NSString stringWithFormat:@"[SimPlaylist] received URL drop, scheme: %@",
-                                                        [urls[0] scheme] ?: @"unknown"]];
-        }
-        SimPlaylistDropPayload *drop = [[self alloc] initWithKind:urls.count > 0 ? SimPlaylistDropKindURLs : SimPlaylistDropKindNothing
-                                                            notes:notes];
-        if (urls.count > 0) drop.urls = urls;
-        return drop;
-    }
-
-    // Plain text URL drop
-    if ([pb.types containsObject:NSPasteboardTypeString]) {
-        NSString *str = [pb stringForType:NSPasteboardTypeString];
-        NSMutableArray<NSURL *> *urls = [NSMutableArray array];
-        if ([self isSupportedURLString:str]) {
-            // Handle multi-line URL strings (e.g., multiple tidal:// tracks)
-            NSArray<NSString *> *lines = [str componentsSeparatedByString:@"\n"];
-            for (NSString *line in lines) {
-                NSString *trimmed = [line stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-                if (trimmed.length > 0) {
-                    NSURL *url = [NSURL URLWithString:trimmed];
-                    if (url) {
-                        // Log scheme only — full URLs may carry signed query parameters
-                        if (urls.count == 0) {
-                            [notes addObject:[NSString stringWithFormat:@"[SimPlaylist] received string URL drop, scheme: %@",
-                                                                        url.scheme ?: @"unknown"]];
-                        }
-                        [urls addObject:url];
-                    }
-                }
-            }
-        }
-        SimPlaylistDropPayload *drop = [[self alloc] initWithKind:urls.count > 0 ? SimPlaylistDropKindURLs : SimPlaylistDropKindNothing
-                                                            notes:notes];
-        if (urls.count > 0) drop.urls = urls;
-        return drop;
-    }
-
-    return notes.count > 0 ? [[self alloc] initWithKind:SimPlaylistDropKindRefused notes:notes] : nil;
+    PasteboardReader reader(pb, localDragData);
+    std::optional<DropPlan> plan = jl::simplaylist::planDrop(reader, snapshot != nil, optionKeyHeld);
+    if (!plan) return nil;
+    SimPlaylistDropPayload *drop = [[self alloc] initWithKind:(SimPlaylistDropKind)plan->kind notes:jl::ns(plan->notes)];
+    if (plan->kind == DropPlan::Kind::Capture) drop.capture = snapshot;
+    drop.move = plan->move;
+    drop.paths = jl::ns(plan->paths);
+    drop.subsongs = numbersOf(plan->subsongs);
+    drop.urls = reader.urls.count > 0 ? reader.urls : urlsOf(plan->urls);
+    drop.debugNotes = jl::ns(plan->debugNotes);
+    return drop;
 }
 
 @end
