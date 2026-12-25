@@ -23,9 +23,9 @@ namespace controls = jl::playback_controls;
 - (instancetype)initWithParameters:(nullable NSDictionary<NSString*, NSString*>*)params {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _model = std::make_unique<controls::PanelModel>(jl::hostParameters(params), controls::arrangements(),
-                                                        controls::services().log, std::make_unique<controls::SdkPlayer>(),
-                                                        controls::playerUpdates(), controls::volumeMemory(), _display);
+        const controls::PanelShared shared{controls::arrangements(), controls::services().log, controls::playerUpdates(),
+                                           controls::volumeMemory(), controls::selectors(), controls::menuCommands()};
+        _model = std::make_unique<controls::PanelModel>(jl::hostParameters(params), shared, std::make_unique<controls::SdkPlayer>(), _display);
     }
     return self;
 }

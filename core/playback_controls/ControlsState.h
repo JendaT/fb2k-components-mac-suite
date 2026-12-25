@@ -1,4 +1,6 @@
 #pragma once
+#include "playback_controls/MenuCommands.h"
+#include "playback_controls/Selectors.h"
 #include "playback_controls/StepVolume.h"
 #include <map>
 
@@ -20,6 +22,8 @@ struct ControlsState {
     std::string order;                                         // the playback order's name
     bool inPlaylist = false;                                   // the playing track
     VolumeDisplay volumeShown;
+    std::map<Uuid, SelectorState> selectors;                   // those that items show and foobar2000 has
+    std::map<CommandRef, CommandState> commands;               // those that items show
 
     bool showsPause() const { return opening || (playing && !paused); }   // the symbol on the button; paused shows play
     bool dimsTrack() const { return !playing && !opening; }    // the texts in the secondary colour

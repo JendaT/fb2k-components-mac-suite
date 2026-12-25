@@ -5,10 +5,10 @@
 
 JL_COMPONENT_BEGIN(playback_controls)
 
-PanelModel::PanelModel(const HostParameters& parameters, ArrangementStore& store, std::shared_ptr<Log> log,
-                       std::unique_ptr<Player> player, PlayerUpdates& updates, VolumeMemory& memory, PanelDisplay& display)
-    : key_(PanelKey::of(parameters)), store_(store), log_(std::move(log)), player_(std::move(player)), updates_(updates),
-      memory_(memory), display_(display), arrangement_(store.forPanel(key_)) {
+PanelModel::PanelModel(const HostParameters& parameters, const PanelShared& shared, std::unique_ptr<Player> player, PanelDisplay& display)
+    : key_(PanelKey::of(parameters)), store_(shared.store), log_(shared.log), player_(std::move(player)), updates_(shared.updates),
+      memory_(shared.memory), selectors_(shared.selectors), commands_(shared.commands), display_(display),
+      arrangement_(store_.forPanel(key_)) {
     takeArrangement();
     // Any change may be of this panel's choice, whatever its id.
     changes_ = store_.changed().add([this](const std::string&) {
@@ -21,11 +21,19 @@ PanelModel::PanelModel(const HostParameters& parameters, ArrangementStore& store
         takeArrangement();
         readTrack();
         readCover(false);
+        if (shown_) {
+            followMenus();
+            readSelectors();
+            readCommands();
+        }
         this->display("show the arrangement", [this] { display_.showArrangement(); });
     });
 }
 
-PanelModel::~PanelModel() { updates_.leave(*this); }
+PanelModel::~PanelModel() {
+    updates_.leave(*this);
+    commands_.leave(*this);
+}
 
 std::optional<Size> PanelModel::wishedSize() const {
     const HostSlot slot = key_.slot();
@@ -47,12 +55,16 @@ void PanelModel::takeArrangement() {
     formats_.clear();
     state_.headlineItem = 0;
     hasArt_ = false;
+    selectorIds_.clear();
+    commandRefs_.clear();
     const auto add = [this](const std::string& format) {
         if (std::ranges::find(formats_, format) == formats_.end()) formats_.push_back(format);
     };
     eachItem(arrangement_, [&](const Item& i) {
         if (i.type == ItemType::Time) add(timeFormat(i));
         if (i.type == ItemType::Art) hasArt_ = true;
+        if (i.type == ItemType::Selector && i.source) selectorIds_.push_back(*i.source);
+        if (const auto ref = refOf(i); ref && std::ranges::find(commandRefs_, *ref) == commandRefs_.end()) commandRefs_.push_back(*ref);
         if (i.type != ItemType::Text) return;
         if (state_.headlineItem == 0) state_.headlineItem = i.id;
         add(i.top);
@@ -62,16 +74,48 @@ void PanelModel::takeArrangement() {
 }
 
 void PanelModel::refresh() {
+    readSelectors();
     playbackChanged();
     trackChanged();
 }
 
 void PanelModel::shown() {
+    shown_ = true;
     updates_.follow(*this);
+    selections_ = selectors_.changed().add([this] {
+        if (selectorIds_.empty()) return;
+        readSelectors();
+        display("show the selectors", [this] { display_.showItems(); });
+    });
+    followMenus();
     refresh();
 }
 
-void PanelModel::hidden() { updates_.leave(*this); }
+void PanelModel::hidden() {
+    shown_ = false;
+    updates_.leave(*this);
+    selections_.reset();
+    commands_.leave(*this);
+}
+
+void PanelModel::followMenus() { commands_.follow(*this, commandRefs_); }
+
+void PanelModel::readSelectors() {
+    state_.selectors.clear();
+    for (const Uuid& id : selectorIds_) {
+        if (auto now = selectors_.state(id)) state_.selectors[id] = std::move(*now);
+    }
+}
+
+void PanelModel::readCommands() {
+    state_.commands.clear();
+    for (const CommandRef& ref : commandRefs_) state_.commands[ref] = commands_.state(ref);
+}
+
+void PanelModel::commandsChanged() {
+    readCommands();
+    display("show the menu commands", [this] { display_.showItems(); });
+}
 
 bool PanelModel::readState() {
     const auto now = player_->state();
@@ -121,6 +165,7 @@ SeekDisplay PanelModel::position() const {
 
 void PanelModel::playbackChanged() {
     if (!readState()) return;
+    readCommands();
     if (display("update playback state", [&] { display_.showItems(); })) volumeChanged();
 }
 
@@ -151,16 +196,19 @@ void PanelModel::press(const Item& item) {
         case ItemType::Mute: toggleMute(); break;
         case ItemType::Text:
         case ItemType::Art: player_->showPlayingTrack(); break;
+        case ItemType::Command:
+            if (const auto ref = refOf(item)) commands_.run(*ref);
+            break;
         default: player_->run(item);
     }
 }
 
 ItemsMenu PanelModel::menuOf(const Item& item) {
     ItemsMenu menu;
-    if (item.type != ItemType::Order) return menu;
+    if (item.type != ItemType::Order && item.type != ItemType::Selector) return menu;
     addTo(menu, item);
-    std::vector<MenuItem> orders = std::move(menu.items.front().children);   // out of its parent first, which goes
-    menu.items = std::move(orders);
+    std::vector<MenuItem> values = std::move(menu.items.front().children);   // out of its parent first, which goes
+    menu.items = std::move(values);
     return menu;
 }
 
@@ -193,7 +241,7 @@ ItemsMenu PanelModel::overflowMenu(const std::vector<ItemId>& overflow) {
 
 void PanelModel::addTo(ItemsMenu& menu, const Item& item) {
     const auto command = [&](std::string title, int value, bool enabled = true, bool checked = false) {
-        menu.choices.push_back({item, value});
+        menu.choices.push_back({item, value, title});
         return MenuItem{.id = static_cast<int>(menu.choices.size()), .title = std::move(title), .enabled = enabled, .checked = checked};
     };
     const ItemLook look = this->look(item);
@@ -205,6 +253,21 @@ void PanelModel::addTo(ItemsMenu& menu, const Item& item) {
                 orders.children.push_back(command(name, static_cast<int>(orders.children.size()), true, name == state_.order));
             }
             menu.items.push_back(std::move(orders));
+            break;
+        }
+        case ItemType::Selector: {
+            if (item.source) selectors_.opens(*item.source);
+            const auto now = item.source ? selectors_.state(*item.source) : std::nullopt;
+            if (!now || now->values.empty()) {
+                menu.items.push_back(command(look.label, -1, false));
+                break;
+            }
+            MenuItem list{.kind = MenuItem::Kind::Submenu, .title = look.label};
+            for (std::size_t i = 0; i < now->values.size(); i++) {
+                if (i > 0 && isCommand(*now, i)) list.children.push_back({.kind = MenuItem::Kind::Separator});
+                list.children.push_back(command(now->values[i], static_cast<int>(i), true, i == now->selected));
+            }
+            menu.items.push_back(std::move(list));
             break;
         }
         case ItemType::Volume:
@@ -220,6 +283,12 @@ void PanelModel::addTo(ItemsMenu& menu, const Item& item) {
 void PanelModel::choose(const MenuChoice& choice) {
     switch (choice.item.type) {
         case ItemType::Order: player_->setOrder(static_cast<std::size_t>(choice.value)); break;
+        case ItemType::Selector: {
+            const auto now = choice.item.source ? selectors_.state(*choice.item.source) : std::nullopt;
+            const auto index = static_cast<std::size_t>(choice.value);
+            if (now && index < now->values.size() && now->values[index] == choice.title) selectors_.select(*choice.item.source, index);
+            break;
+        }
         case ItemType::Volume:
             if (choice.value == 0) toggleMute();
             else stepVolume(choice.value);

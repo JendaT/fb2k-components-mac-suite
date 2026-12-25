@@ -21,10 +21,21 @@ struct PanelDisplay {
     virtual void showCover() = 0;                              // another one, or none
 };
 
+// What all panels share. It has to outlive them, and so does what it uses.
+struct PanelShared {
+    ArrangementStore& store;
+    std::shared_ptr<Log> log;
+    PlayerUpdates& updates;
+    VolumeMemory& memory;
+    Selectors& selectors;
+    CommandBoard& commands;
+};
+
 // An entry of a menu that the model makes. It has the item itself, as the arrangement may change while the menu is open.
 struct MenuChoice {
     Item item;
-    int value = 0;                                             // Order: the index. Volume: a step up (1) or down (-1), or mute (0)
+    int value = 0;                                             // Order, Selector: the index. Volume: a step up (1) or down (-1), or mute (0)
+    std::string title;                                         // Selector: at that index, which may have another value by now
 };
 struct ItemsMenu {
     std::vector<MenuItem> items;                               // the id of a command is its index in choices, plus 1
@@ -32,13 +43,11 @@ struct ItemsMenu {
 };
 
 // One panel: which arrangement it has, what the items show and what they do. Main thread.
-class PanelModel final : public PlayerListener {
+class PanelModel final : public PlayerListener, public CommandListener {
 public:
-    // The parameters are those of the layout or of JL Shell: instance_id, jl_host, jl_slot. The store, the updates, the
-    // memory, the display and what they use have to outlive the panel. A panel seen for the first time gets its
-    // arrangement here, from the settings of the old versions.
-    PanelModel(const HostParameters& parameters, ArrangementStore& store, std::shared_ptr<Log> log, std::unique_ptr<Player> player,
-               PlayerUpdates& updates, VolumeMemory& memory, PanelDisplay& display);
+    // The parameters are those of the layout or of JL Shell: instance_id, jl_host, jl_slot. The display has to outlive the
+    // panel. A panel seen for the first time gets its arrangement here, from the settings of the old versions.
+    PanelModel(const HostParameters& parameters, const PanelShared& shared, std::unique_ptr<Player> player, PanelDisplay& display);
     ~PanelModel() override;
     PanelModel(const PanelModel&) = delete;
     PanelModel& operator=(const PanelModel&) = delete;
@@ -60,6 +69,7 @@ public:
     void trackChanged() override;
     void volumeChanged() override;
     void coverChanged() override;
+    void commandsChanged() override;
 
     // From the view.
     void press(const Item& item);                              // a click on it, for those without a menu
@@ -83,6 +93,9 @@ private:
     bool readState();                                          // both false if the player failed
     bool readTrack();
     bool readCover(bool again);                                // true if it is another one
+    void readSelectors();
+    void readCommands();
+    void followMenus();
     void toggleMute();
     void addTo(ItemsMenu& menu, const Item& item);
 
@@ -92,15 +105,21 @@ private:
     std::unique_ptr<Player> player_;
     PlayerUpdates& updates_;
     VolumeMemory& memory_;
+    Selectors& selectors_;
+    CommandBoard& commands_;
     PanelDisplay& display_;
     Arrangement arrangement_;
     std::vector<std::string> formats_;                         // of its texts and times
+    std::vector<Uuid> selectorIds_;                            // of its items, as the next
+    std::vector<CommandRef> commandRefs_;
     ControlsState state_;
+    bool shown_ = false;
     bool hasArt_ = false;                                      // among its items
     SharedBytes cover_;
     bool showsOpening_ = false;                                // in place of the texts
     VolumeModeLog volumeModeLog_;
     ObserverList<const std::string&>::Token changes_;
+    ObserverList<>::Token selections_;                         // while it is shown
 };
 
 JL_COMPONENT_END

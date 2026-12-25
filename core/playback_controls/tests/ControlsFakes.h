@@ -41,6 +41,55 @@ struct FakePlayer final : Player {
     void showPlayingTrack() override { calls += "show;"; }
     void failed(const char* what) override { calls += std::string("failed to ") + what + ";"; }
 };
+struct FakeSelectors final : Selectors {
+    std::string& calls;
+    std::map<Uuid, SelectorState> lists;
+    int reads = 0;
+    ObserverList<> observers;
+    Bundle bundle;                                             // report() is what foobar2000's contentChanged and selectionChanged do
+    FakeSelectors(std::string& c, std::shared_ptr<Executor> executor) : calls(c), bundle(std::move(executor), kWait, [this] { observers.notify(); }) {}
+    std::vector<std::pair<Uuid, std::string>> list() override {
+        std::vector<std::pair<Uuid, std::string>> all;
+        for (const auto& [id, state] : lists) all.emplace_back(id, state.name);
+        return all;
+    }
+    std::optional<SelectorState> state(const Uuid& id) override {
+        reads++;
+        const auto found = lists.find(id);
+        return found == lists.end() ? std::nullopt : std::optional(found->second);
+    }
+    void opens(const Uuid&) override { calls += "opens;"; }
+    void select(const Uuid& id, std::size_t index) override {
+        calls += "select " + std::to_string(index) + ";";
+        if (!isCommand(lists.at(id), index)) lists.at(id).selected = index;
+        bundle.report();
+    }
+    ObserverList<>& changed() override { return observers; }
+};
+// Its commands are the keys of `states`.
+struct FakeMenus final : MenuCommands {
+    std::string& calls;
+    std::map<CommandRef, CommandState> states;
+    std::size_t selected = 0, playing = 0;                     // tracks
+    int reads = 0;
+    std::vector<CommandRef> watched;
+    explicit FakeMenus(std::string& c) : calls(c) {}
+    std::vector<CommandEntry> list() override { return {}; }
+    bool available(const CommandRef& ref) override { return states.contains(ref); }
+    CommandState state(const CommandRef& ref) override {
+        reads++;
+        const auto found = states.find(ref);
+        return found == states.end() ? CommandState{} : found->second;
+    }
+    bool run(const CommandRef& ref) override {
+        calls += "command " + std::to_string(ref.command.bytes[0]) + ";";
+        CommandState& state = states.at(ref);
+        if (state.checked) state.checked = !*state.checked;
+        return true;
+    }
+    std::size_t tracks(const CommandRef& ref, std::size_t atMost) override { return std::min(atMost, ref.selection ? selected : playing); }
+    void watch(const std::vector<CommandRef>& refs) override { watched = refs; }
+};
 struct Lines final : Log {
     std::string& calls;
     explicit Lines(std::string& c) : calls(c) {}
@@ -67,13 +116,17 @@ struct ModelSetup {
     VolumeMemory memory{settings};
     ArrangementStore store{settings, [n = 0]() mutable { return "id-" + std::to_string(++n); }};
     ItemsDisplay display{calls};
+    FakeSelectors selectors{calls, executor};
+    FakeMenus menus{calls};
+    CommandBoard commands{executor, menus, [] { return false; }};
     FakePlayer* player = nullptr;                              // of the newest panel
 
     std::unique_ptr<PanelModel> panel(const HostParameters& parameters = {}) { return panel(parameters, display); }
     std::unique_ptr<PanelModel> panel(const HostParameters& parameters, PanelDisplay& shownBy) {
         auto made = std::make_unique<FakePlayer>(calls);
         player = made.get();
-        return std::make_unique<PanelModel>(parameters, store, std::make_shared<Lines>(calls), std::move(made), updates, memory, shownBy);
+        return std::make_unique<PanelModel>(parameters, PanelShared{store, std::make_shared<Lines>(calls), updates, memory, selectors, commands},
+                                            std::move(made), shownBy);
     }
     std::string take() { return std::exchange(calls, {}); }
 };

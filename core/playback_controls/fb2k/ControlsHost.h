@@ -1,7 +1,9 @@
 #pragma once
 #include "common/Services.h"
 #include "playback_controls/ArrangementStore.h"
+#include "playback_controls/MenuCommands.h"
 #include "playback_controls/PlayerUpdates.h"
+#include "playback_controls/Selectors.h"
 #include "playback_controls/VolumeMemory.h"
 
 JL_COMPONENT_BEGIN(playback_controls)
@@ -14,5 +16,7 @@ const Services& services();
 PlayerUpdates& playerUpdates();
 VolumeMemory& volumeMemory();
 ArrangementStore& arrangements();                              // which all panels share
+Selectors& selectors();
+CommandBoard& menuCommands();
 
 JL_COMPONENT_END

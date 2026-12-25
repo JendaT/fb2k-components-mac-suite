@@ -137,12 +137,31 @@ ItemLook lookOf(const Item& item, const ControlsState& state) {
             if (state.playing && !state.opening && !state.inPlaylist) look.tooltip = kInNoPlaylist;
             return look;
         }
-        case ItemType::Selector:
-            return notAvailable(item.symbol.empty() ? "slider.horizontal.3" : item.symbol, item.name.empty() ? "Selector" : item.name,
-                                item.name.empty() ? "selector" : item.name);
+        case ItemType::Selector: {
+            const std::string symbol = item.symbol.empty() ? "slider.horizontal.3" : item.symbol;
+            const auto found = item.source ? state.selectors.find(*item.source) : state.selectors.end();
+            if (found == state.selectors.end()) {
+                return notAvailable(symbol, item.name.empty() ? "Selector" : item.name, item.name.empty() ? "selector" : item.name);
+            }
+            const SelectorState& list = found->second;
+            ItemLook look = button(symbol, item.name.empty() ? list.name : item.name);
+            look.enabled = !list.values.empty();
+            const bool selected = list.selected && *list.selected < list.values.size();
+            look.value = selected ? list.values[*list.selected] : look.label;
+            if (selected) look.tooltip += ": " + look.value;
+            return look;
+        }
         case ItemType::Command: {
             const std::string name = !item.label.empty() ? item.label : !item.path.empty() ? lastPart(item.path) : "Menu Command";
-            return notAvailable(item.symbol.empty() ? "command" : item.symbol, name, item.path.empty() ? name : item.path);
+            const std::string symbol = item.symbol.empty() ? "command" : item.symbol;
+            const auto ref = refOf(item);
+            const auto found = ref ? state.commands.find(*ref) : state.commands.end();
+            if (found == state.commands.end() || !found->second.available) return notAvailable(symbol, name, item.path.empty() ? name : item.path);
+            ItemLook look = button(symbol, name);
+            look.value = name;
+            look.enabled = found->second.enabled;
+            look.pressed = found->second.checked;
+            return look;
         }
         case ItemType::Space:
         case ItemType::Divider:

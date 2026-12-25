@@ -594,6 +594,37 @@ static void checkWheel() {
     CHECK(s.take() == "set -29;", "turns too");
 }
 
+static void checkMenusOfFoobar() {
+    g_context = "selector and command";
+    ModelSetup s;
+    Item selector(ItemType::Selector), command(ItemType::Command);
+    selector.source = jl::Uuid{{1}};
+    selector.face = Face::Both;
+    command.command = jl::Uuid{{2}};
+    command.label = "Always on Top";
+    s.selectors.lists[*selector.source] = {"Output", {"Default", "A device with a longer name"}, 0};
+    s.menus.states[*refOf(command)] = {.available = true, .enabled = true, .checked = false};
+    choose(s, "main", save(s, "mine", {selector, command}));
+    Panel panel(s, {}, NSMakeSize(400, 50));
+    panel.model->shown();
+    panel.layOut();
+    NSButton *output = panel.button(@"Output"), *top = panel.button(@"Always on Top");
+    CHECK([output.title isEqual:@"Default"] && output.image && [output.toolTip isEqual:@"Output: Default"], "the value beside the symbol");
+    const CGFloat before = NSWidth(output.frame);
+    s.selectors.select(*selector.source, 1);
+    s.executor->advance(Selectors::kWait);
+    panel.layOut();
+    CHECK([output.title isEqual:@"A device with a longer name"] && NSWidth(output.frame) > before, "another one, with its room");
+
+    CHECK(top.enabled && [top.accessibilityValue isEqual:@NO], "a command that is off");
+    s.take();
+    click(top);
+    CHECK(s.take().empty(), "nothing runs inside the click");
+    s.executor->runMain();
+    CHECK(s.take() == "command 2;", "but right after it");
+    CHECK([top.accessibilityValue isEqual:@YES] && [top.contentTintColor isEqual:NSColor.controlAccentColor], "and then it is on");
+}
+
 static jl::SharedBytes png(NSColor *colour, NSInteger w, NSInteger h) {
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4
         hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
@@ -670,6 +701,7 @@ int main() {
         checkSeek();
         checkWheel();
         checkCover();
+        checkMenusOfFoobar();
     }
     TEST_MAIN_END();
 }

@@ -188,6 +188,47 @@ TEST(whatIsNotThereYet) {
     CHECK_EQ(lookOf(selector, playing()).tooltip, "Not available: Output");
 }
 
+TEST(selectors) {
+    ControlsState s;
+    Item item(ItemType::Selector);
+    item.source = Uuid{{1}};
+    CHECK_EQ(lookOf(item, s).tooltip, "Not available: selector");
+    s.selectors[*item.source] = {"DSP", {"Loud", "Configure..."}, std::nullopt};
+    ItemLook look = lookOf(item, s);
+    CHECK(look.enabled);
+    CHECK_EQ(look.label + "|" + look.value + "|" + look.tooltip, "DSP|DSP|DSP");
+    s.selectors[*item.source].selected = 0;
+    look = lookOf(item, s);
+    CHECK_EQ(look.label + "|" + look.value + "|" + look.tooltip, "DSP|Loud|DSP: Loud");
+    item.name = "Sound";
+    item.symbol = "waveform";
+    look = lookOf(item, s);
+    CHECK_EQ(look.symbol + "|" + look.tooltip, "waveform|Sound: Loud");
+    s.selectors[*item.source].values.clear();
+    CHECK(!lookOf(item, s).enabled);
+    CHECK_EQ(lookOf(item, s).value, "Sound");
+}
+
+TEST(menuCommands) {
+    ControlsState s;
+    Item item(ItemType::Command);
+    item.path = "View/Console";
+    item.command = Uuid{{1}};
+    const auto look = [&](const CommandState& state) {
+        s.commands[refOf(item).value()] = state;
+        return lookOf(item, s);
+    };
+    CHECK_EQ(lookOf(item, s).tooltip, "Not available: View/Console");
+    CHECK_EQ(look({}).tooltip, "Not available: View/Console");
+    CHECK(look({.available = true, .enabled = true}).enabled);
+    CHECK_EQ(look({.available = true, .enabled = true}).tooltip, "Console");
+    CHECK(!look({.available = true, .enabled = true}).pressed);
+    CHECK_EQ(look({.available = true, .enabled = true, .checked = true}).pressed.value_or(false), true);
+    CHECK_EQ(look({.available = true, .enabled = true, .checked = false}).pressed.value_or(true), false);
+    CHECK(!look({.available = true}).enabled);
+    CHECK_EQ(look({.available = true}).tooltip, "Console");
+}
+
 TEST(iconSizes) {
     const auto of = [](ItemType type, ItemSize size) { Item i(type); i.size = size; return iconSize(i); };
     CHECK_EQ(of(ItemType::Next, ItemSize::Medium), 14.0);
