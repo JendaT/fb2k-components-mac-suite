@@ -1,3 +1,4 @@
+#define _CRT_SECURE_NO_WARNINGS   // getenv in Recorded.h
 //
 //  SpectrogramSessionTests.cpp
 //
