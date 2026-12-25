@@ -16,7 +16,7 @@
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdk -I@PROJECT@/Tests/FakeSdk/foobar2000 -Wno-nullability-completeness
 // TEST_DEPS: src/UI/JLSearchBar.mm src/UI/JLSearchStripView.mm src/UI/JLSearchResultsView.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm src/Core/SimPlaylistNotifications.mm
-// TEST_DEPS: ../../shared/mac/MacBridge.mm
+// TEST_DEPS: ../../shared/mac/MacBridge.mm ../../core/simplaylist/fb2k/BrowserPlaylist.cpp
 // TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 // TEST_FRAMEWORKS: AppKit UniformTypeIdentifiers
 
@@ -27,6 +27,7 @@
 #import "../src/UI/JLSearchStripView.h"
 
 #include "TestHarness.h"
+#include "simplaylist/PanelCommands.h"
 #include "simplaylist/tests/FixtureFile.h"
 
 namespace {
@@ -400,6 +401,7 @@ void installSearchPageShortcut() {}
 
 }  // namespace simplaylist
 std::optional<PlaylistRef> jl::simplaylist::playlistRefAt(t_size) { return PlaylistRef(); }
+void jl::simplaylist::PanelCommands::forgetPushedFocusIn(const std::optional<PlaylistRef> &) { note("forget the pushed focus"); }
 
 void SimPlaylistShowBehaviorPage(void) { note("open Preferences"); }
 BOOL SimPlaylistVisibleBrowserPanelExists(void) { return g_world.browserVisible; }
@@ -437,11 +439,6 @@ BOOL SimPlaylistViewIsInBrowserPanel(NSView *view) { return g_browserView && [vi
 }
 @end
 
-@implementation PlaylistCommands
-+ (void)forgetPushedFocusIn:(const std::optional<simplaylist::PlaylistRef> &)ref {
-    note("forget the pushed focus");
-}
-@end
 #pragma clang diagnostic pop
 
 // Reads as shown, for the conditions that ask, without ever being on screen.

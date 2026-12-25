@@ -26,13 +26,14 @@
 #include "simplaylist/LocalQuery.h"
 #include "../Core/OpenPathTimers.h"
 #include "simplaylist/PanelHostParams.h"
-#import "../Core/PlaylistCommands.h"
+#include "simplaylist/SearchElementLayout.h"
 #include "simplaylist/SearchElementPolicy.h"
 #include "simplaylist/SearchHostParams.h"
 #include "simplaylist/SearchRowVerbs.h"
 #include "simplaylist/SearchSession.h"
 #include "simplaylist/SearchStrip.h"
 #include "simplaylist/SourceWalk.h"
+#include "simplaylist/fb2k/BrowserPlaylist.h"
 #include "../Core/CoreNames.h"
 #include "../Integration/DragNativePath.h"
 #include "../Integration/DragSourceBuilder.h"
@@ -89,6 +90,10 @@ struct ShowOrigin {
 
 NSString *stringOf(const std::string &text) {
     return [NSString stringWithUTF8String:text.c_str()] ?: @"";
+}
+
+simplaylist::BrowserPlaylist browserPlaylist() {
+    return simplaylist::BrowserPlaylist([] { return simplaylist::findRole(simplaylist::PanelRole::Browser); });
 }
 
 // The same item of a later layout: a row by source, section and slot; another item by type and source.
@@ -528,22 +533,15 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     return self.isViewLoaded ? self.view : nil;
 }
 
-// The field at its height, the strip at its content's, the Browser the rest; each clipped to what is there. The results
-// take the Browser's frame, or with jl_browser=none the same rest.
+// The results take the Browser's frame, or with jl_browser=none the same rest.
 - (void)placeSubviews {
-    NSView *root = self.view;
-    const NSRect bounds = root.bounds;
-    const CGFloat width = bounds.size.width;
-    CGFloat y = 0;
-    const CGFloat barHeight = MIN([JLSearchBar preferredHeight], bounds.size.height);
-    _bar.frame = NSMakeRect(0, y, width, barHeight);
-    y += barHeight;
-    const CGFloat stripHeight = MIN([_strip preferredHeightForWidth:width], MAX(0, bounds.size.height - y));
-    _strip.frame = NSMakeRect(0, y, width, stripHeight);
-    y += stripHeight;
-    const NSRect rest = NSMakeRect(0, y, width, MAX(0, bounds.size.height - y));
-    if (_browser) _browser.view.frame = rest;
-    _results.frame = rest;
+    const NSSize size = self.view.bounds.size;
+    const simplaylist::SearchElementLayout at =
+        simplaylist::layoutSearchElement(jl::size(size), [_strip preferredHeightForWidth:size.width]);
+    _bar.frame = jl::cg(at.field);
+    _strip.frame = jl::cg(at.strip);
+    if (_browser) _browser.view.frame = jl::cg(at.rest);
+    _results.frame = jl::cg(at.rest);
 }
 
 - (HostSession &)session {
@@ -758,7 +756,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         _shownFrom = ShowOrigin{_edits, _session ? _session->markedSource() : std::nullopt, std::nullopt, std::string()};
     }
     if (*toBrowser && _bar.hasFocus) {
-        [self focusBrowserAtFirstItem:outcome == ShowOutcome::Shown || ![self browserHasFocusItem]];
+        [self focusBrowserAtFirstItem:outcome == ShowOutcome::Shown || !browserPlaylist().hasFocusItem()];
     }
     [self refresh];
 }
@@ -899,8 +897,8 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         [self followInstant:NO];
         return YES;
     }
-    if (tab && ![self browserHasTracks]) return NO;
-    return [self focusBrowserAtFirstItem:fills && ![self browserHasFocusItem]];
+    if (tab && !browserPlaylist().hasTracks()) return NO;
+    return [self focusBrowserAtFirstItem:fills && !browserPlaylist().hasFocusItem()];
 }
 
 #pragma mark - Go to the album or artist (S43, K6)
@@ -1009,7 +1007,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self forgetNavigation];
     if (outcome == ShowOutcome::Shown || outcome == ShowOutcome::Held) {
         _shownFrom = ShowOrigin{_edits, std::nullopt, std::nullopt, std::string()};
-        [self selectInBrowser:place.value_or(0)];
+        browserPlaylist().select(place.value_or(0));
         NSWindow *window = self.view.window;
         if (!fromBrowser && _browser && window) [window makeFirstResponder:_browser.playlistView];
     } else if (outcome != ShowOutcome::Nothing) {
@@ -1023,20 +1021,6 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         if (outcome == ShowOutcome::Failed && !simplaylist::searchFieldOwnerShowsIn(view, view.window)) [self askForPage];
     }
     [self refresh];
-}
-
-// The Browser playlist's focus and its whole selection, at one track; its panels scroll to it.
-- (void)selectInBrowser:(size_t)place {
-    const std::optional<size_t> browser = simplaylist::findRole(simplaylist::PanelRole::Browser);
-    if (!browser) return;
-    auto manager = playlist_manager::get();
-    if (place >= manager->playlist_get_item_count(*browser)) return;
-    // From outside for every panel, the clicked one too, whose press may have pushed the same index in the list before.
-    if (const std::optional<simplaylist::PlaylistRef> ref = simplaylist::playlistRefAt(*browser)) {
-        [PlaylistCommands forgetPushedFocusIn:ref];
-    }
-    manager->playlist_set_selection(*browser, pfc::bit_array_true(), pfc::bit_array_one(place));
-    manager->playlist_set_focus_item(*browser, place);
 }
 
 #pragma mark - The results
@@ -1201,7 +1185,7 @@ uint64_t g_probeRefreshNs = 0;
     // Down waited for a search that failed, so no settle comes: the Browser with its list. Over the ceiling the results
     // cover now, and the field keeps the focus.
     if (downWaits && _settle.phase() == InstantSettle::Phase::None && !_covered && _bar.hasFocus) {
-        [self focusBrowserAtFirstItem:![self browserHasFocusItem]];
+        [self focusBrowserAtFirstItem:!browserPlaylist().hasFocusItem()];
     }
 #if SIMPLAYLIST_PROBE
     g_probeRefreshCount++;
@@ -1403,9 +1387,9 @@ uint64_t g_probeRefreshNs = 0;
             // A key typed after the Return (a trailing space keeps the Show) stays in the field: in the Browser, Space
             // would play and Q queue. A Show the Browser held already leaves its focus where it is (S43).
             if (_edits == _editsAtReturn) {
-                const BOOL first = outcome == ShowOutcome::Shown || ![self browserHasFocusItem];
+                const BOOL first = outcome == ShowOutcome::Shown || !browserPlaylist().hasFocusItem();
                 if (_showKeepsFocus) {
-                    if (first) [self putBrowserFocusItemFirst];
+                    if (first) browserPlaylist().focusFirst();
                 } else {
                     [self focusBrowserAtFirstItem:first];
                 }
@@ -1558,28 +1542,11 @@ uint64_t g_probeRefreshNs = 0;
     _repeatMonitor = nil;
 }
 
-- (BOOL)browserHasFocusItem {
-    const std::optional<size_t> browser = simplaylist::findRole(simplaylist::PanelRole::Browser);
-    return browser && playlist_manager::get()->playlist_get_focus_item(*browser) != SIZE_MAX;
-}
-
-- (BOOL)browserHasTracks {
-    const std::optional<size_t> browser = simplaylist::findRole(simplaylist::PanelRole::Browser);
-    return browser && playlist_manager::get()->playlist_get_item_count(*browser) > 0;
-}
-
 // The embedded Browser takes focus; after a Show, at its first item. Whether it did.
 - (BOOL)focusBrowserAtFirstItem:(BOOL)first {
     if (!_browser) return NO;
-    if (first) [self putBrowserFocusItemFirst];
+    if (first) browserPlaylist().focusFirst();
     return [self.view.window makeFirstResponder:_browser.playlistView];
-}
-
-- (void)putBrowserFocusItemFirst {
-    const std::optional<size_t> browser = simplaylist::findRole(simplaylist::PanelRole::Browser);
-    if (!browser) return;
-    auto manager = playlist_manager::get();
-    if (manager->playlist_get_item_count(*browser) > 0) manager->playlist_set_focus_item(*browser, 0);
 }
 
 - (void)focusField {
