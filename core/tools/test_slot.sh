@@ -9,6 +9,11 @@
 # For tests outside a build; ctest puts every program of core through it by itself. Builds take build_slot.sh, which describes how a slot works.
 
 export JL_BUILD_SLOTS=4 JL_SLOT_TESTS=1 JL_SLOT_POLL=0.2 JL_BUILD_SLOT_DIR="${JL_TEST_SLOT_DIR:-$HOME/Library/Caches/jl-test-slots}"
+# No sounds from the tests. Wine's programs are silent by the prefix they run in.
+case " $* " in
+    "  "|*.exe\ *) ;;
+    *) QUIET="$("$(dirname "$0")/quiet.sh")"; [ -z "$QUIET" ] || set -- env DYLD_INSERT_LIBRARIES="$QUIET" "$@" ;;
+esac
 if [ -z "${JL_TEST_LIMIT:-}" ] || [ $# -eq 0 ]; then
     exec "$(dirname "$0")/build_slot.sh" "$@"
 fi
