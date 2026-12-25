@@ -19,9 +19,12 @@ namespace plorg_config {
 using namespace jl::plorg::settings;
 
 // Never destroyed: read from background queues, also while foobar2000 quits.
-JL_HIDDEN inline jl::SettingsStore &settingsStore() {
-    static jl::SettingsStore &store = *(new std::shared_ptr<jl::SettingsStore>(jl::fb2kx::makeSettingsStore()))->get();
+JL_HIDDEN inline const std::shared_ptr<jl::SettingsStore> &sharedSettings() {
+    static const auto &store = *new std::shared_ptr<jl::SettingsStore>(jl::fb2kx::makeSettingsStore());
     return store;
+}
+JL_HIDDEN inline jl::SettingsStore &settingsStore() {
+    return *sharedSettings();
 }
 
 // Integer config

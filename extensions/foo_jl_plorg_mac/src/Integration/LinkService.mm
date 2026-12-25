@@ -16,7 +16,6 @@
 #import "TraktorRemote.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/PlorgPathCodec.h"
-#import "../Core/PlorgTreeOps.h"
 #import "../Core/TreeModel.h"
 #include "../Core/MacDisk.h"
 #include "plorg/LinkStore.h"
@@ -1508,7 +1507,7 @@ static std::string firstSyncFor(PlorgLinkStart start) {
     TreeModel *tree = [TreeModel shared];
     TreeNode *folder = nil;
     if (path.count > 0) {
-        folder = [PlorgTreeOps findFolderForComponents:path inRoots:tree.rootNodes];
+        folder = [tree findFolderForComponents:path];
         if (!folder) return nil;
     }
     auto pm = playlist_manager::get();

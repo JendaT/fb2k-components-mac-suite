@@ -19,38 +19,17 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
-echo "==> Compiling unit tests (PlorgPathCodec, PlorgTreeYamlCodec, TreeNode format, PlorgTreeOps, PlorgVolumeSyncLogic, MirrorWalk, XMLCheck, TraktorCollectionFile, LinkStore, TraktorProcess)..."
+echo "==> Compiling unit tests (TreeNode, PlorgVolumeSyncLogic, MirrorWalk, XMLCheck, TraktorCollectionFile, LinkStore, TraktorProcess)..."
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/PathCodecTests.mm" \
+    "$PROJECT_DIR/Tests/TreeNodeTests.mm" \
+    "$PROJECT_DIR/src/Core/TreeNode.mm" \
     "$PROJECT_DIR/src/Core/PlorgPathCodec.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/pathcodec_tests" &
-PATHCODEC_PID=$!
-
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/TreeYamlCodecTests.mm" \
-    "$PROJECT_DIR/src/Core/PlorgTreeYamlCodec.mm" \
-    "$PROJECT_DIR/src/Core/TreeNode.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/treeyaml_tests" &
-TREEYAML_PID=$!
-
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/TreeNodeFormatTests.mm" \
-    "$PROJECT_DIR/src/Core/TreeNode.mm" \
-    -framework Foundation \
+    "$PROJECT_DIR/../../shared/mac/MacBridge.mm" \
+    -DJL_OBJC_PREFIX=foo_jl_plorg \
+    -framework Cocoa \
     -o "$TEST_BUILD_DIR/treenode_tests" &
 TREENODE_PID=$!
-
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/TreeOpsTests.mm" \
-    "$PROJECT_DIR/src/Core/PlorgTreeOps.mm" \
-    "$PROJECT_DIR/src/Core/PlorgPathCodec.mm" \
-    "$PROJECT_DIR/src/Core/TreeNode.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/treeops_tests" &
-TREEOPS_PID=$!
 
 # shared/jl_link_paths_core.h: header-only, so the test file is the only source.
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
@@ -128,10 +107,7 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
 TRAKTORPROCESS_PID=$!
 
 COMPILE_FAILED=0
-wait "$PATHCODEC_PID"  || { echo "ERROR: PlorgPathCodec tests failed to compile" >&2;      COMPILE_FAILED=1; }
-wait "$TREEYAML_PID"   || { echo "ERROR: PlorgTreeYamlCodec tests failed to compile" >&2;  COMPILE_FAILED=1; }
-wait "$TREENODE_PID"   || { echo "ERROR: TreeNode format tests failed to compile" >&2;     COMPILE_FAILED=1; }
-wait "$TREEOPS_PID"    || { echo "ERROR: PlorgTreeOps tests failed to compile" >&2;        COMPILE_FAILED=1; }
+wait "$TREENODE_PID"   || { echo "ERROR: TreeNode tests failed to compile" >&2;            COMPILE_FAILED=1; }
 wait "$LINKPATHS_PID"  || { echo "ERROR: link paths core tests failed to compile" >&2;     COMPILE_FAILED=1; }
 wait "$LINKPATHS_HEADER_PID" || { echo "ERROR: jl_link_paths.h check failed" >&2;        COMPILE_FAILED=1; }
 wait "$VOLUMESYNC_PID" || { echo "ERROR: PlorgVolumeSyncLogic tests failed to compile" >&2; COMPILE_FAILED=1; }
@@ -147,10 +123,7 @@ if [ "$COMPILE_FAILED" -ne 0 ]; then
 fi
 
 echo "==> Running unit tests..."
-"$TEST_BUILD_DIR/pathcodec_tests"
-"$TEST_BUILD_DIR/treeyaml_tests"
 "$TEST_BUILD_DIR/treenode_tests"
-"$TEST_BUILD_DIR/treeops_tests"
 "$TEST_BUILD_DIR/linkpaths_tests"
 "$TEST_BUILD_DIR/volumesync_tests"
 "$TEST_BUILD_DIR/mirrorwalk_tests"

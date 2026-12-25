@@ -2,7 +2,7 @@
 //  TreeModel.h
 //  foo_plorg_mac
 //
-//  Manages the playlist organizer tree structure
+//  core/plorg/PlaylistTree.h for Objective-C: the tree that all panels share
 //
 
 #pragma once
@@ -28,7 +28,7 @@ typedef NS_ENUM(NSInteger, TreeModelChangeType) {
     TreeModelChangeTypeMove         // Node moved
 };
 
-// Main-thread-only singleton: mutates unsynchronized state and posts change notifications on the main queue
+// Main thread only. Changes are posted on the main queue, after the call that made them.
 @interface TreeModel : NSObject
 
 // Singleton - all organizer panels share the same tree
@@ -44,15 +44,19 @@ typedef NS_ENUM(NSInteger, TreeModelChangeType) {
 - (void)addRootNode:(TreeNode *)node;
 - (void)insertRootNode:(TreeNode *)node atIndex:(NSInteger)index;
 - (void)removeRootNode:(TreeNode *)node;
+// Neither saves nor posts: for a caller that does both when it is through
+- (void)appendRootNode:(TreeNode *)node;
 - (void)moveNode:(TreeNode *)node toParent:(nullable TreeNode *)newParent atIndex:(NSInteger)index;
 
 // Search
 - (nullable TreeNode *)findPlaylistWithName:(NSString *)name;
-- (nullable TreeNode *)findFolderAtPath:(NSString *)path;
+// Every component is a folder, from the top down
+- (nullable TreeNode *)findFolderForComponents:(NSArray<NSString *> *)components;
 
 // Path-encoded foobar2000 names
 // Computes the foobar2000 playlist name for a node (path-encoded if setting is ON)
-- (NSString *)foobarNameForNode:(TreeNode *)node;
+// nil for a folder
+- (nullable NSString *)foobarNameForNode:(nullable TreeNode *)node;
 // Finds a tree node by its foobar2000 encoded name
 - (nullable TreeNode *)findPlaylistForFoobarName:(NSString *)foobarName;
 // Migration between plain and encoded names
@@ -75,7 +79,6 @@ typedef NS_ENUM(NSInteger, TreeModelChangeType) {
 - (void)handlePlaylistCreated:(NSString *)name;
 // A playlist renamed outside the organizer: moves its node to the new name
 - (void)handlePlaylistRenamed:(NSString *)oldName to:(NSString *)newName;
-- (void)handlePlaylistDeleted:(NSString *)name;
 - (void)syncWithFoobarPlaylists;  // Add any missing playlists from foobar2000
 
 // Persistence

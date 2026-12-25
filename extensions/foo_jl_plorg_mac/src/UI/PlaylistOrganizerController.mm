@@ -12,7 +12,6 @@
 #import "StrawberryImportPreviewController.h"
 #import "../Core/TreeModel.h"
 #import "../Core/TreeNode.h"
-#import "../Core/PlorgTreeYamlCodec.h"
 #import "../Core/PlorgPathCodec.h"
 #import "../Core/PlorgVolumeSyncLogic.h"
 #import "../Core/ConfigHelper.h"
@@ -1371,14 +1370,12 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
 
         if (node.isFolder && !deleteContents) {
             // Move children to parent or root
-            NSArray *children = [node.children copy];
-            for (TreeNode *child in children) {
+            for (TreeNode *child in node.children) {
                 [node removeChild:child];
                 if (parent) {
                     [parent addChild:child];
                 } else {
-                    child.parent = nil;
-                    [[self.treeModel valueForKey:@"mutableRootNodes"] addObject:child];
+                    [self.treeModel appendRootNode:child];
                 }
             }
         }
@@ -1432,15 +1429,9 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
     NSInteger row = self.outlineView.clickedRow;
     TreeNode *targetNode = row >= 0 ? [self.outlineView itemAtRow:row] : nil;
 
-    NSMutableArray *nodesToSort;
-    if (targetNode && targetNode.isFolder) {
-        nodesToSort = targetNode.children;
-    } else {
-        // Can't sort root from here easily - would need access to mutableRootNodes
-        return;
-    }
+    if (!targetNode.isFolder) return;  // the top level can't be sorted
 
-    [nodesToSort sortUsingComparator:^NSComparisonResult(TreeNode *a, TreeNode *b) {
+    [targetNode sortChildrenUsingComparator:^NSComparisonResult(TreeNode *a, TreeNode *b) {
         NSComparisonResult result = [a.name localizedStandardCompare:b.name];
         if (!ascending) {
             if (result == NSOrderedAscending) return NSOrderedDescending;
@@ -2522,7 +2513,7 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
             FB2K_console_formatter() << "[Plorg] YAML length: " << yaml.length << " chars";
 
             // Parse YAML into nodes
-            NSArray<TreeNode *> *parsedNodes = [PlorgTreeYamlCodec parseNodeList:yaml];
+            NSArray<TreeNode *> *parsedNodes = [TreeNode nodesFromYaml:yaml];
             FB2K_console_formatter() << "[Plorg] Parsed " << parsedNodes.count << " root nodes from YAML";
 
             if (parsedNodes.count == 0) {
