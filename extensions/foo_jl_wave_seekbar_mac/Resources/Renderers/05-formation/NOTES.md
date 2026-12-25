@@ -13,7 +13,7 @@
 
 **Seek.** A docking front runs from the old to the new position in 0.6 s, turning the bullets and spreading the streamlines; a tapered four-strand comet of separate bullets (at most 3x longer than wide) winds around the wave behind it, then the figure opens at the new place within about 1.3 s. The hairline is there at once. **Pause.** Everything glides home, the wave closes. **Hover.** Bullets part around the mouse, with a thin line.
 
-**Technique.** No simulation: volleys, flights and landings are functions of the playback time, so opening in mid-track is right on the first frame. Compute passes list the volleys of the last 56 half-beats, prepare colour and hull (2048 columns) and scatter the landings into the docks with an atomic maximum. Three instanced draws (behind, docked, in front), analytic antialiasing, glow from two mip levels with a cubic B-spline. Median 0.3 to 1.2 ms at 4000x260.
+**Technique.** No simulation: volleys, flights and landings are functions of the playback time, so opening in mid-track is right on the first frame. How regular the hits are is worked out once per track and tempo, for windows of 4 s. Compute passes list the volleys of the last 56 half-beats, prepare colour and hull (2048 columns) and scatter the landings into the docks with an atomic maximum. Three instanced draws (behind, docked, in front), analytic antialiasing, glow from two mip levels with a cubic B-spline. Median 0.3 to 1.2 ms at 4000x260.
 
 **Limits.** In dense loud passages the inner volleys and landing squadrons still tangle next to the dot. One bullet is 4 to 7 pt long, so time detail is coarser than a line waveform. Regular music without noisy drums gets petals, not beats. Light mode has no glow.
 

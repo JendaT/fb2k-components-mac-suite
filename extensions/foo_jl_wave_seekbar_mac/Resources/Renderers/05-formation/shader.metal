@@ -5,6 +5,7 @@ struct Volley { float4 a, b; };                              // a: launch time, 
 constant int ROWS = 12;          // streamlines above (and below) the centre line
 constant int COLS = 640;
 constant int VOLLEYS = 56;       // half-beat cells looked at
+constant int WINDOWS = 16384;    // of 4 s, in which the regularity of the hits is known: 18 hours
 constant int PER = 96;           // bullets per volley
 constant int COMET = 420;        // bullets of the seek comet
 constant float Q = 0.90;         // each streamline is thinner than the one inside it
@@ -17,9 +18,9 @@ inline float onsetNear(constant U& u, const device float4* fine, float t) {
     int i = int(t * u.fineRate), n = int(u.fineCount) - 1;
     return fine[clamp(i - 1, 0, n)].w * 0.6 + fine[clamp(i, 0, n)].w + fine[clamp(i + 1, 0, n)].w * 0.6;
 }
-// How regular the hits are around t: normalised autocorrelation of the onsets at one and two bars
-inline float regularity(constant U& u, const device float4* fine, float t) {
-    float P = 60 / max(u.bpm, 30.0); t = (floor(t / 4) + 0.5) * 4;
+// How regular the hits are around the middle of a window: normalised autocorrelation of the onsets at one and two bars
+inline float regularity(constant U& u, const device float4* fine, int window) {
+    float P = 60 / max(u.bpm, 30.0), t = (float(window) + 0.5) * 4;
     float m = 0, mm = 0, c1 = 0, c2 = 0; const int N = 480;
     for (int i = 0; i < N; ++i) {
         float x = t + (i - N / 2) / 30.0;
@@ -28,6 +29,14 @@ inline float regularity(constant U& u, const device float4* fine, float t) {
     }
     m /= N; mm = mm / N - m * m;
     return (max(c1, c2) / N - m * m) / max(mm, 0.02);
+}
+// Once per track and tempo: the regularity in each window, and behind the last one how noisy the whole track is
+kernel void stepRegular(constant U& u [[buffer(0)]], const device float4* fine [[buffer(4)]], device float* reg [[buffer(8)]],
+                        texture2d<float> track [[texture(0)]], uint id [[thread_position_in_grid]]) {
+    if (int(id) < WINDOWS) { if (float(id) * 4 <= u.dur) reg[id] = regularity(u, fine, int(id)); return; }
+    float flat_ = 0, fw = 1e-4;
+    for (int i = 0; i < 48; ++i) { float x = (i + 0.5) / 48, w = trackRow(track, x, 5).x; flat_ += w * trackRow(track, x, 3).z; fw += w; }
+    reg[WINDOWS] = flat_ / fw;
 }
 // Strongest hit in a half-beat cell: time and strength
 inline float2 cellPeak(constant U& u, const device float4* fine, float cell) {
@@ -41,16 +50,13 @@ inline float2 cellPeak(constant U& u, const device float4* fine, float cell) {
     return best;
 }
 kernel void stepVolleys(constant U& u [[buffer(0)]], const device float4* fine [[buffer(4)]], device Volley* out [[buffer(8)]],
-                        texture2d<float> track [[texture(0)]], uint id [[thread_position_in_grid]]) {
+                        const device float* regular [[buffer(9)]], texture2d<float> track [[texture(0)]], uint id [[thread_position_in_grid]]) {
     float P2 = 30 / max(u.bpm, 30.0), cell = floor(u.beat * 2) - float(id);
     Volley v; v.a = float4(-1, 0, 0, cell); v.b = 0;
     float t0 = u.t - (u.beat * 2 - cell) * P2;
     if (t0 < 0) { out[id] = v; return; }
     // drums are regular and noisy, pulsing pads are only regular: weigh the regularity by how noisy the whole track is
-    float flat_ = 0, fw = 1e-4;
-    for (int i = 0; i < 48; ++i) { float x = (i + 0.5) / 48, w = trackRow(track, x, 5).x; flat_ += w * trackRow(track, x, 3).z; fw += w; }
-    flat_ /= fw;
-    float reg = regularity(u, fine, t0) * smoothstep(0.07, 0.13, flat_), calm = 1 - smoothstep(0.26, 0.34, reg);
+    float reg = regular[min(int(t0 / 4), WINDOWS - 1)] * smoothstep(0.07, 0.13, regular[WINDOWS]), calm = 1 - smoothstep(0.26, 0.34, reg);
     float2 p = cellPeak(u, fine, cell); bool fire, minor = false;
     if (calm < 0.5) {                    // regular music: a main volley per beat, needles between
         float side = max(cellPeak(u, fine, cell - 1).y, cellPeak(u, fine, cell + 1).y);

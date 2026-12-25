@@ -12,9 +12,11 @@
   ],
   "textures": [ {"name": "fleet", "scale": [1, 1], "format": "rgba16f", "mip": true} ],
   "buffers": [ {"name": "state", "count": 1, "stride": 48}, {"name": "tint", "count": 2048, "stride": 16}, {"name": "hull", "count": 2048, "stride": 16},
-               {"name": "volleys", "count": 56, "stride": 32}, {"name": "heat", "count": 15360, "stride": 4} ],
+               {"name": "volleys", "count": 56, "stride": 32}, {"name": "heat", "count": 15360, "stride": 4},
+               {"name": "regular", "count": 16385, "stride": 4} ],
   "passes": [
-    {"type": "compute", "fn": "stepVolleys", "threads": "buffer:volleys", "buf": ["volleys"]},
+    {"type": "compute", "fn": "stepRegular", "threads": "buffer:regular", "buf": ["regular"], "settles": 1},
+    {"type": "compute", "fn": "stepVolleys", "threads": "buffer:volleys", "buf": ["volleys", "regular"]},
     {"type": "compute", "fn": "stepState", "threads": "buffer:state", "buf": ["state", "volleys"]},
     {"type": "compute", "fn": "stepTrack", "threads": "buffer:tint", "buf": ["tint", "hull"], "settles": 1},
     {"type": "compute", "fn": "clearHeat", "threads": "buffer:heat", "buf": ["heat"]},
