@@ -184,7 +184,7 @@ inline Lines collections(std::string_view text) {
 
 inline Lines income(std::string_view text) {
     Dump d;
-    const IncomeParseResult r = parseIncomeFolders(parseJsonValue(text));
+    const IncomeParseResult r = parseIncomeFolders(parseJsonValue(text), jl::path::Style::Posix);
     d.put("ok", r.ok);
     d.put("error", r.error);
     d.put("skipped", r.skipped);

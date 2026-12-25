@@ -45,8 +45,15 @@
 //  anything is spawned.
 //
 //  On Windows (path::Style::Windows) the folders are drive and share paths,
-//  compared as IntakePath's keys and given to the CLI with "\". Step 3 has
-//  nothing to do there: no share is mounted twice under two names.
+//  compared as IntakePath's keys and given to the CLI with "\". Step 3 is the
+//  Mac's. A drive letter can stand for a share ("Z:\" for "\\nas\music"):
+//  whoever fills CliPathMapping there names each such drive in `links`, or a
+//  folder in an income folder of the other spelling is not refused.
+//  Not decided for Windows:
+//   - whether step 4 ignores case. "D:\music\income" is not refused for
+//     "D:\Music\Income" today, though Windows usually takes them for one.
+//   - whether the CLI gets the folder in NFC. It may also open the folder, to
+//     hash its audio, and NTFS does not find a decomposed name by its NFC form.
 //
 //  Find intake record for this folder… (findRecordOffered): offered for
 //  every folder outside the income folders. One helper, so a later change

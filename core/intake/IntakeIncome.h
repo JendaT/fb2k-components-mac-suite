@@ -11,7 +11,9 @@
 //  Parsing: `data` must be an array, or the call failed (a per-command
 //  error: the watch set keeps the folders of the last good call). An entry
 //  that is not an object with an absolute string `path` is skipped and
-//  counted. `name` is optional (empty when absent), `exists` defaults to
+//  counted. Absolute is what the style says: on Windows a drive or a share.
+//  A folder skipped here is missing from the check that keeps tag writes out
+//  of the income folders (IntakeTagAddress). `name` is optional (empty when absent), `exists` defaults to
 //  true when absent or not a boolean. Unknown fields are ignored (doc 03).
 //  A folder that does not exist is still watched: it may appear later.
 //
@@ -27,6 +29,7 @@
 #include <vector>
 
 #include "common/Json.h"
+#include "common/Path.h"
 
 JL_COMPONENT_BEGIN(intake)
 
@@ -43,6 +46,6 @@ struct IncomeParseResult {
     size_t skipped = 0;   // unusable entries
 };
 
-IncomeParseResult parseIncomeFolders(const Json &data);
+IncomeParseResult parseIncomeFolders(const Json &data, path::Style style = path::kNative);
 
 JL_COMPONENT_END

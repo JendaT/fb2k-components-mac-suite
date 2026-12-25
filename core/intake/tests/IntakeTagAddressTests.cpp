@@ -12,6 +12,9 @@
 //
 
 #include "intake/IntakeTagAddress.h"
+
+#include "intake/IntakeIncome.h"
+#include "intake/IntakeJson.h"
 #include "intake/tests/CliFilesFake.h"
 #include "intake/tests/Suite.h"
 
@@ -284,6 +287,58 @@ static void testWindowsPaths() {
     CHECK_EQ(tagAlbumFolder({"D:\\CD1\\01.flac"}, kWindows), "D:\\", "a disc folder of a whole drive");
 }
 
+static void testIncomeReplyToRefusal() {
+    g_context = "income reply";
+    struct Case { jl::path::Style style; std::string reply, release, outside; };
+    const Case cases[] = {
+        {kPosix, R"([{"name":"dump","path":"/m/income"}])", "/m/income/Album", "/m/library/Album"},
+        {kWindows, R"([{"name":"dump","path":"D:\\Music\\Income"}])", "D:\\Music\\Income\\Album", "D:\\Music\\Library\\Album"},
+        {kWindows, R"([{"name":"nas","path":"\\\\nas\\music\\income"}])", "\\\\nas\\music\\income\\Album",
+         "\\\\nas\\music\\library\\Album"},
+    };
+    const CliFiles all{[](const std::string &) { return true; }, [](const std::string &) { return true; }};
+    for (const Case &c : cases) {
+        std::vector<std::string> folders;
+        for (const IncomeFolder &f : parseIncomeFolders(parseJsonValue(c.reply), c.style).folders) folders.push_back(f.path);
+        const std::vector<std::string> guard = incomeGuardFolders(folders, {}, c.style);
+        CHECK(releaseDirForCli(c.release, {}, guard, c.style).status == ReleaseDirStatus::InIncome, "no release dir");
+        CHECK(releaseDirForCli(c.outside, {}, guard, c.style).status == ReleaseDirStatus::Ok, "the library is free");
+
+        CliRequest request;
+        request.command = CliCommand::TagApply;
+        request.tagForm = TagApplyForm::Clear;
+        request.incomeFolders = guard;
+        CliConfig config;
+        config.cliPath = c.style == kWindows ? "C:\\intake\\intake.exe" : "/opt/intake";
+        config.baseEnvironment = std::vector<std::string>{};
+        request.releaseDir = c.release;
+        CHECK(buildInvocation(config, request, all, c.style).status == BuildStatus::Refused, "no write into an income folder");
+        request.releaseDir = c.outside;
+        CHECK(buildInvocation(config, request, all, c.style).status == BuildStatus::Ok, "a write into the library");
+    }
+}
+
+// A drive letter and a share can be one folder; only a link tells that.
+static void testMappedDrive() {
+    g_context = "mapped drive";
+    const std::string onDrive = "Z:\\income\\Album", onShare = "\\\\nas\\music\\income\\Album";
+    CliPathMapping drive;
+    drive.links.push_back({});
+    drive.links[0].linkKey = "Z:/";
+    drive.links[0].rawTarget = "\\\\nas\\music";
+    for (const std::string income : {"Z:\\income", "\\\\nas\\music\\income"}) {
+        const std::vector<std::string> guard = incomeGuardFolders({income}, drive, kWindows);
+        for (const std::string &release : {onDrive, onShare}) {
+            CHECK(releaseDirForCli(release, drive, guard, kWindows).status == ReleaseDirStatus::InIncome, "with the link");
+        }
+    }
+    CHECK_EQ(releaseDirForCli("Z:\\Library\\Album", drive, {}, kWindows).dir, "\\\\nas\\music\\Library\\Album", "to the share");
+    const std::vector<std::string> guard = incomeGuardFolders({"\\\\nas\\music\\income"}, {}, kWindows);
+    CHECK(releaseDirForCli(onDrive, {}, guard, kWindows).status == ReleaseDirStatus::Ok, "without it nothing is refused");
+    CHECK(releaseDirForCli("\\\\nas\\music\\Income\\Album", {}, guard, kWindows).status == ReleaseDirStatus::Ok,
+          "names are compared with their case");
+}
+
 TEST(suite) {
     testBudgets();
     testReleaseDir();
@@ -292,4 +347,6 @@ TEST(suite) {
     testAlbumFolder();
     testDrivePathsWithPosix();
     testWindowsPaths();
+    testIncomeReplyToRefusal();
+    testMappedDrive();
 }
