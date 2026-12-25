@@ -98,6 +98,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -110,10 +112,9 @@
 #include "intake/IntakeActivity.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
-#include "IntakeNames.h"
 #include "intake/IntakeStatusModel.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // The most roots one `propose` call of a chain names. A propose of more
 // roots than this goes through the chain; one of this many or fewer stays a
@@ -243,4 +244,4 @@ private:
     size_t chunksRecorded_ = 0;
 };
 
-} // namespace intake
+JL_COMPONENT_END

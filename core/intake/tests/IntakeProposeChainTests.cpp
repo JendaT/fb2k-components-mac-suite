@@ -1,6 +1,6 @@
 //
-//  IntakeProposeChainTests.mm
-//  foo_jl_intake_mac
+//  IntakeProposeChainTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeProposeChain (B12: a propose of many roots in chunks
 //  of kProposeChunkSize): add (order, repeats against pending, in-flight and
@@ -23,14 +23,9 @@
 //  suite follows the constant (any K of 3 or more). Synthetic ids, paths
 //  and labels only.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeProposeChain.h"
-#include "TestHarness.h"
+#include "intake/IntakeProposeChain.h"
+#include "intake/tests/Suite.h"
 
 #include <cstdio>
 #include <initializer_list>
@@ -38,7 +33,8 @@
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 
 namespace {
 
@@ -867,18 +863,15 @@ static void testStatusBarTexts() {
     CHECK(activityChainKey(2) == "chain:2" && activityChainKey(2) != activityLaneKey(2), "its own key space");
 }
 
-int main() {
-    @autoreleasepool {
-        testAdd();
-        testNextChunk();
-        testRecord();
-        testStop();
-        testResult();
-        testStopLine();
-        testCapStop();
-        testEnd();
-        testProgress();
-        testStatusBarTexts();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testAdd();
+    testNextChunk();
+    testRecord();
+    testStop();
+    testResult();
+    testStopLine();
+    testCapStop();
+    testEnd();
+    testProgress();
+    testStatusBarTexts();
 }

@@ -1,11 +1,11 @@
 //
-//  IntakeProposeChain.mm
+//  IntakeProposeChain.cpp
 //  foo_jl_intake
 //
 //  See IntakeProposeChain.h.
 //
 
-#include "IntakeProposeChain.h"
+#include "intake/IntakeProposeChain.h"
 
 #include "intake/IntakeErrorMap.h"
 
@@ -13,7 +13,7 @@
 #include <climits>
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -269,4 +269,4 @@ ActivityResult ProposeChain::result() const {
     return r;
 }
 
-} // namespace intake
+JL_COMPONENT_END
