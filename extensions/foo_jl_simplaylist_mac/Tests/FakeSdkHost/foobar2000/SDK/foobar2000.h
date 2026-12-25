@@ -2,10 +2,11 @@
 //  foobar2000.h
 //  foo_simplaylist_mac
 //
-//  The few SDK names that the playlist host, detection, the layout cache, the background builder and imports use, for
-//  Tests/HostQuitTests.mm: that test puts this folder first on the include path, so src/fb2k_sdk.h finds this file. The
-//  playlists, the config and the tracks' texts are the test's, in fake_host. Every call goes through fake_host::called,
-//  which the test defines, on the thread that makes it.
+//  The few SDK names that the playlist host, detection, the layout cache, the background builder, imports, the panels'
+//  callbacks and the play router use, for the tests that put this folder first on the include path, so that
+//  src/fb2k_sdk.h finds this file. The playlists, the config and the tracks' texts are the test's, in fake_host. Every call
+//  goes through fake_host::called, which the test defines, on the thread that makes it. No change sets off a callback or a
+//  notify: the test calls those in fake_host itself.
 //
 
 #pragma once
@@ -14,6 +15,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <exception>
 #include <functional>
@@ -30,6 +32,7 @@
 
 using t_size = size_t;
 using t_ssize = ptrdiff_t;
+using t_uint32 = uint32_t;
 inline constexpr t_size pfc_infinite = SIZE_MAX;
 
 struct GUID {
@@ -68,6 +71,10 @@ struct FakeServicePtr : std::shared_ptr<T> {
     bool is_valid() const { return this->get() != nullptr; }
     bool is_empty() const { return !is_valid(); }
     T *get_ptr() const { return this->get(); }
+    void release() { this->reset(); }
+    T *detach() {  // for good, as a reference nobody lets go of
+        return (new std::shared_ptr<T>(std::move(*this)))->get();
+    }
     template <class U>
     bool operator&=(const FakeServicePtr<U> &other) {
         static_cast<std::shared_ptr<T> &>(*this) = std::dynamic_pointer_cast<T>(other);
@@ -86,6 +93,7 @@ public:
     bool is_empty() const { return m_text.empty(); }
     void prealloc(size_t size) { m_text.reserve(size); }
     void set_string(const std::string &text) { m_text = text; }
+    string_base &operator=(const char *text) { return m_text = text, *this; }
 
 protected:
     std::string m_text;
@@ -108,6 +116,9 @@ public:
     void add_item(const T &item) { m_items.push_back(item); }
     void prealloc(size_t count) { m_items.reserve(count); }
     void set_size(size_t count) { m_items.resize(count); }
+    void add_items(const list_base_const_t<T> &items) {
+        for (size_t i = 0, count = items.get_count(); i < count; i++) m_items.push_back(T(items[i]));
+    }
     size_t get_count() const override { return m_items.size(); }
     const T &operator[](size_t i) const override { return m_items[i]; }
     T &operator[](size_t i) { return m_items[i]; }
@@ -127,6 +138,17 @@ public:
 private:
     const list_t<T> &m_list;
     size_t m_base, m_count;
+};
+template <class T>
+class array_t {
+public:
+    void set_size(size_t count) { m_items.resize(count); }
+    size_t get_size() const { return m_items.size(); }
+    const T *get_ptr() const { return m_items.data(); }
+    T &operator[](size_t i) { return m_items[i]; }
+
+private:
+    std::vector<T> m_items;
 };
 class string_list_impl {
 public:
@@ -178,8 +200,22 @@ private:
 };
 
 inline constexpr GUID guid_null = {};
-inline GUID GUID_from_text(const char *) { return {}; }
-inline string8 print_guid(const GUID &) { return {}; }
+inline GUID GUID_from_text(const char *text) {
+    unsigned a = 0, b = 0, c = 0, d[8] = {};
+    if (std::sscanf(text, "%8x-%4x-%4x-%2x%2x-%2x%2x%2x%2x%2x%2x", &a, &b, &c, &d[0], &d[1], &d[2], &d[3], &d[4], &d[5], &d[6], &d[7]) != 11) {
+        return {};
+    }
+    GUID guid{a, (uint16_t)b, (uint16_t)c, {}};
+    for (size_t i = 0; i < 8; i++) guid.Data4[i] = (uint8_t)d[i];
+    return guid;
+}
+inline string8 print_guid(const GUID &guid) {
+    const uint8_t *d = guid.Data4;
+    char text[40];
+    std::snprintf(text, sizeof text, "%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X", guid.Data1, guid.Data2, guid.Data3, d[0], d[1], d[2],
+                  d[3], d[4], d[5], d[6], d[7]);
+    return text;
+}
 }  // namespace pfc
 using pfc::bit_array;
 
@@ -386,8 +422,20 @@ inline void sort_by_format_get_order_v2(metadb_handle_list_cref tracks, size_t *
 
 // --- Playlists ---
 
-struct playlist_lock {
-    enum : uint32_t { filter_add = 1 << 0, filter_remove = 1 << 1, filter_reorder = 1 << 2 };
+struct playlist_lock : service_base {
+    enum : uint32_t { filter_add = 1 << 0, filter_remove = 1 << 1, filter_reorder = 1 << 2, filter_default_action = 1 << 6 };
+    virtual bool query_items_add(t_size, const pfc::list_base_const_t<metadb_handle_ptr> &, const bit_array &) = 0;
+    virtual bool query_items_reorder(const t_size *, t_size) = 0;
+    virtual bool query_items_remove(const bit_array &, bool) = 0;
+    virtual bool query_item_replace(t_size, const metadb_handle_ptr &, const metadb_handle_ptr &) = 0;
+    virtual bool query_playlist_rename(const char *, t_size) = 0;
+    virtual bool query_playlist_remove() = 0;
+    virtual bool execute_default_action(t_size) = 0;
+    virtual void on_playlist_index_change(t_size) = 0;
+    virtual void on_playlist_remove() = 0;
+    virtual void get_lock_name(pfc::string_base &) = 0;
+    virtual void show_ui() = 0;
+    virtual t_uint32 get_filter_mask() = 0;
 };
 struct t_playback_queue_item {
     metadb_handle_ptr m_handle;
@@ -402,7 +450,9 @@ struct Playlist {
     std::vector<metadb_handle_ptr> items;
     std::vector<bool> selected;
     size_t focus = SIZE_MAX;
-    uint32_t lock = 0;
+    uint32_t lock = 0;                             // another component's
+    FakeServicePtr<playlist_lock> installed;       // by playlist_lock_install
+    std::map<std::string, std::string> properties;  // by print_guid's text
 };
 struct State {
     std::vector<Playlist> playlists;
@@ -455,7 +505,15 @@ struct playlist_manager {
         }
         return pfc_infinite;
     }
-    void playlist_get_name(t_size i, pfc::string_base &out) { out.set_string(in("playlist_get_name").playlists.at(i).name); }
+    bool playlist_get_name(t_size i, pfc::string_base &out) {
+        if (i >= in("playlist_get_name").playlists.size()) return false;
+        out.set_string(at(i).name);
+        return true;
+    }
+    t_size activeplaylist_get_item_count() {
+        const auto &s = in("activeplaylist_get_item_count");
+        return s.active < s.playlists.size() ? s.playlists[s.active].items.size() : 0;
+    }
     t_size playlist_get_item_count(t_size i) { return i < in("playlist_get_item_count").playlists.size() ? at(i).items.size() : 0; }
     void playlist_get_all_items(t_size i, metadb_handle_list &out) {
         in("playlist_get_all_items");
@@ -500,8 +558,59 @@ struct playlist_manager {
         }
         log("select " + now);
     }
-    bool playlist_lock_is_present(t_size i) { return i < in("playlist_lock_is_present").playlists.size() && at(i).lock != 0; }
-    uint32_t playlist_lock_get_filter_mask(t_size i) { return in("playlist_lock_get_filter_mask").playlists.at(i).lock; }
+    bool playlist_lock_is_present(t_size i) {
+        return i < in("playlist_lock_is_present").playlists.size() && (at(i).lock != 0 || at(i).installed.is_valid());
+    }
+    uint32_t playlist_lock_get_filter_mask(t_size i) {
+        in("playlist_lock_get_filter_mask");
+        return at(i).installed.is_valid() ? at(i).installed->get_filter_mask() : at(i).lock;
+    }
+    bool playlist_lock_install(t_size i, const service_ptr_t<playlist_lock> &lock) {
+        if (playlist_lock_is_present(i)) return false;
+        at(i).installed = lock;
+        log("lock " + std::to_string(i));
+        return true;
+    }
+    bool playlist_lock_uninstall(t_size i, const service_ptr_t<playlist_lock> &lock) {
+        if (at(i).installed != lock) return false;
+        at(i).installed.release();
+        log("unlock " + std::to_string(i));
+        return true;
+    }
+    bool playlist_lock_query_name(t_size i, pfc::string_base &out) {
+        out.set_string("another lock");
+        return at(i).lock != 0;
+    }
+    bool playlist_get_property(t_size i, const GUID &which, pfc::array_t<uint8_t> &out) {
+        const auto &all = in("playlist_get_property").playlists.at(i).properties;
+        const auto found = all.find(pfc::print_guid(which).c_str());
+        if (found == all.end()) return false;
+        out.set_size(found->second.size());
+        for (size_t n = 0; n < found->second.size(); n++) out[n] = (uint8_t)found->second[n];
+        return true;
+    }
+    void playlist_set_property(t_size i, const GUID &which, const pfc::array_t<uint8_t> &value) {
+        in("playlist_set_property");
+        at(i).properties[pfc::print_guid(which).c_str()] = std::string((const char *)value.get_ptr(), value.get_size());
+    }
+    t_size create_playlist(const char *name, t_size, t_size) {
+        auto &all = in("create_playlist").playlists;
+        fake_host::Playlist made;
+        made.guid = GUID{(uint32_t)all.size() + 1, 9, 9, {1, 2, 3, 4, 5, 6, 7, 8}};
+        made.name = name;
+        all.push_back(std::move(made));
+        log(std::string("create ") + name);
+        return all.size() - 1;
+    }
+    void playlist_clear(t_size i) {
+        in("playlist_clear");
+        at(i).items.clear();
+        at(i).selected.clear();
+        log("clear " + std::to_string(i));
+    }
+    bool playlist_add_items(t_size i, metadb_handle_list_cref items, const bit_array &selection) {
+        return playlist_insert_items(i, SIZE_MAX, items, selection) != pfc_infinite;
+    }
     void playlist_undo_backup(t_size) { in("playlist_undo_backup"), log("undo point"); }
     bool playlist_undo_restore(t_size) { return in("playlist_undo_restore"), log("undo"), true; }
     bool playlist_redo_restore(t_size) { return in("playlist_redo_restore"), log("redo"), true; }
@@ -564,6 +673,7 @@ struct playlist_manager {
     void queue_add_item_playlist(t_size i, t_size item) {
         in("queue_add_item_playlist"), log("queue " + std::to_string(i) + ":" + std::to_string(item));
     }
+    void queue_flush() { in("queue_flush"), log("queue flush"); }
     void queue_add_item(const metadb_handle_ptr &track) { in("queue_add_item"), log("queue " + track->track.path); }
 
 private:
@@ -572,7 +682,155 @@ private:
         return fake_host::state();
     }
 };
+using playlist_manager_v2 = playlist_manager;
 using playlist_manager_v5 = playlist_manager;
+
+// --- Callbacks: each is in fake_host's list from its constructor to its destructor, as the bases of the SDK register ---
+
+struct playlist_callback {
+    enum : unsigned {
+        flag_on_items_added = 1 << 0,
+        flag_on_items_reordered = 1 << 1,
+        flag_on_items_removing = 1 << 2,
+        flag_on_items_removed = 1 << 3,
+        flag_on_items_selection_change = 1 << 4,
+        flag_on_item_focus_change = 1 << 5,
+        flag_on_items_modified = 1 << 6,
+        flag_on_items_modified_fromplayback = 1 << 7,
+        flag_on_items_replaced = 1 << 8,
+        flag_on_item_ensure_visible = 1 << 9,
+        flag_on_playlist_activate = 1 << 10,
+        flag_on_playlist_created = 1 << 11,
+        flag_on_playlists_reorder = 1 << 12,
+        flag_on_playlists_removing = 1 << 13,
+        flag_on_playlists_removed = 1 << 14,
+        flag_on_playlist_renamed = 1 << 15,
+    };
+    struct t_on_items_replaced_entry {
+        t_size m_index;
+        metadb_handle_ptr m_old, m_new;
+    };
+    using Replaced = pfc::list_base_const_t<t_on_items_replaced_entry>;
+    virtual ~playlist_callback() = default;
+    virtual void on_items_added(t_size, t_size, metadb_handle_list_cref, const bit_array &) {}
+    virtual void on_items_reordered(t_size, const t_size *, t_size) {}
+    virtual void on_items_removing(t_size, const bit_array &, t_size, t_size) {}
+    virtual void on_items_removed(t_size, const bit_array &, t_size, t_size) {}
+    virtual void on_items_selection_change(t_size, const bit_array &, const bit_array &) {}
+    virtual void on_item_focus_change(t_size, t_size, t_size) {}
+    virtual void on_items_modified(t_size, const bit_array &) {}
+    virtual void on_items_replaced(t_size, const bit_array &, const Replaced &) {}
+    virtual void on_playlist_created(t_size, const char *, t_size) {}
+    virtual void on_playlists_reorder(const t_size *, t_size) {}
+    virtual void on_playlists_removing(const bit_array &, t_size, t_size) {}
+    virtual void on_playlists_removed(const bit_array &, t_size, t_size) {}
+    virtual void on_playlist_renamed(t_size, const char *, t_size) {}
+};
+struct playlist_callback_single {
+    enum : unsigned {
+        flag_on_items_added = 1 << 0,
+        flag_on_items_reordered = 1 << 1,
+        flag_on_items_removing = 1 << 2,
+        flag_on_items_removed = 1 << 3,
+        flag_on_items_selection_change = 1 << 4,
+        flag_on_item_focus_change = 1 << 5,
+        flag_on_items_modified = 1 << 6,
+        flag_on_items_modified_fromplayback = 1 << 7,
+        flag_on_items_replaced = 1 << 8,
+        flag_on_item_ensure_visible = 1 << 9,
+        flag_on_playlist_switch = 1 << 10,
+    };
+    virtual ~playlist_callback_single() = default;
+    virtual void on_items_added(t_size, metadb_handle_list_cref, const bit_array &) {}
+    virtual void on_items_reordered(const t_size *, t_size) {}
+    virtual void on_items_removed(const bit_array &, t_size, t_size) {}
+    virtual void on_items_selection_change(const bit_array &, const bit_array &) {}
+    virtual void on_item_focus_change(t_size, t_size) {}
+    virtual void on_items_modified(const bit_array &) {}
+    virtual void on_items_replaced(const bit_array &, const playlist_callback::Replaced &) {}
+    virtual void on_playlist_switch() {}
+};
+struct metadb_io_callback_dynamic {
+    virtual ~metadb_io_callback_dynamic() = default;
+    virtual void on_changed_sorted(metadb_handle_list_cref, bool) = 0;
+};
+namespace fake_host {
+template <class T>
+struct Registered {
+    T *callback;
+    unsigned flags;
+};
+// In the order they were registered.
+template <class T>
+inline std::vector<Registered<T>> callbacks;
+// Calls each one that asked for flag, as the host would.
+template <class T, class F>
+void tell(unsigned flag, F call) {
+    const auto now = callbacks<T>;
+    for (const Registered<T> &one : now) {
+        if (one.flags & flag) call(*one.callback);
+    }
+}
+template <class T>
+struct Registration : T {
+    explicit Registration(unsigned flags) { callbacks<T>.push_back({this, flags}); }
+    ~Registration() override {
+        std::erase_if(callbacks<T>, [this](const Registered<T> &one) { return one.callback == this; });
+    }
+    Registration(const Registration &) = delete;
+    Registration &operator=(const Registration &) = delete;
+};
+}  // namespace fake_host
+struct playlist_callback_impl_base : fake_host::Registration<playlist_callback> {
+    explicit playlist_callback_impl_base(t_uint32 flags = 0) : Registration(flags) {}
+};
+struct playlist_callback_single_impl_base : fake_host::Registration<playlist_callback_single> {
+    explicit playlist_callback_single_impl_base(t_uint32 flags = 0) : Registration(flags) {}
+};
+struct metadb_io_callback_dynamic_impl_base : fake_host::Registration<metadb_io_callback_dynamic> {
+    metadb_io_callback_dynamic_impl_base() : Registration(~0u) {}
+};
+
+struct play_control {
+    enum t_track_command { track_command_default, track_command_play, track_command_next };
+    enum t_stop_reason { stop_reason_user, stop_reason_eof, stop_reason_starting_another, stop_reason_shutting_down };
+};
+struct play_callback_static : service_base {
+    enum : unsigned {
+        flag_on_playback_starting = 1 << 0,
+        flag_on_playback_new_track = 1 << 1,
+        flag_on_playback_stop = 1 << 2,
+        flag_on_playback_seek = 1 << 3,
+    };
+    virtual unsigned get_flags() = 0;
+    virtual void on_playback_starting(play_control::t_track_command, bool) = 0;
+    virtual void on_playback_new_track(metadb_handle_ptr) = 0;
+    virtual void on_playback_stop(play_control::t_stop_reason) = 0;
+    virtual void on_playback_seek(double) = 0;
+    virtual void on_playback_pause(bool) = 0;
+    virtual void on_playback_edited(metadb_handle_ptr) = 0;
+    virtual void on_playback_dynamic_info(const file_info &) = 0;
+    virtual void on_playback_dynamic_info_track(const file_info &) = 0;
+    virtual void on_playback_time(double) = 0;
+    virtual void on_volume_change(float) = 0;
+};
+struct playback_queue_callback : service_base {
+    enum t_change_origin { changed_user_added, changed_user_removed, changed_playback_advance };
+    virtual void on_changed(t_change_origin) = 0;
+};
+namespace fake_host {
+template <class Interface, class T>
+bool addService(FakeServicePtr<T> service) {
+    services<Interface>.push_back(service);
+    return true;
+}
+inline play_callback_static *interfaceOf(play_callback_static *);
+inline playback_queue_callback *interfaceOf(playback_queue_callback *);
+template <class T>
+using InterfaceOf = std::remove_pointer_t<decltype(interfaceOf((T *)nullptr))>;
+}  // namespace fake_host
+#define FB2K_SERVICE_FACTORY(T) \
+    [[maybe_unused]] static const bool registered_##T = fake_host::addService<fake_host::InterfaceOf<T>>(FakeServicePtr<T>(std::make_shared<T>()))
 
 // --- The profile, the config and imports ---
 
@@ -603,6 +861,8 @@ struct configStore {
         ~Scope() override { fake_host::state().log.push_back("transaction ends"); }
     };
     static FakeServicePtr<configStore> get() { return std::make_shared<configStore>(); }
+    // Until the object goes.
+    objRef addNotify(const char *key, std::function<void()> changed);
     objRef acquireTransactionScope() { return std::make_shared<Scope>(); }
     int64_t getConfigInt(const char *key, int64_t value) {
         fake_host::called("getConfigInt");
@@ -634,6 +894,28 @@ struct configStore {
         return listed;
     }
 };
+}  // namespace fb2k
+namespace fake_host {
+struct Notify : fb2k::object {
+    std::string key;
+    std::function<void()> changed;
+    inline static std::vector<Notify *> all;
+    Notify(std::string k, std::function<void()> f) : key(std::move(k)), changed(std::move(f)) { all.push_back(this); }
+    ~Notify() override { std::erase(all, this); }
+};
+// As the host does for a write.
+inline void notify(const std::string &key) {
+    const auto now = Notify::all;
+    for (Notify *one : now) {
+        if (one->key == key) one->changed();
+    }
+}
+}  // namespace fake_host
+namespace fb2k {
+inline objRef configStore::addNotify(const char *key, std::function<void()> changed) {
+    fake_host::called("addNotify");
+    return std::make_shared<fake_host::Notify>(key, std::move(changed));
+}
 template <class T, class... Args>
 FakeServicePtr<T> service_new(Args &&...args) {
     return std::make_shared<T>(std::forward<Args>(args)...);
