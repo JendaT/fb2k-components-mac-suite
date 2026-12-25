@@ -1,16 +1,19 @@
 //
 //  MeterSource.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Pulls the samples currently being played from the foobar2000
 //  visualisation stream. The SDK boundary for the meter: everything it feeds
-//  (src/Core) is SDK-free.
+//  (core/levelmeter) is SDK-free.
 //
 
 #pragma once
 
-#include "../fb2k_sdk.h"
+#include <SDK/foobar2000.h>
+#include "common/Base.h"
 #include <vector>
+
+JL_COMPONENT_BEGIN(levelmeter)
 
 class MeterSource {
 public:
@@ -28,3 +31,5 @@ private:
     service_ptr_t<visualisation_stream_v2> _stream;
     double _lastTime = -1.0;   // stream time the previous pull ended at
 };
+
+JL_COMPONENT_END

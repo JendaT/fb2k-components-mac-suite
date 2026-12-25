@@ -1,10 +1,12 @@
 //
 //  MeterSource.cpp
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 
-#include "MeterSource.h"
+#include "levelmeter/fb2k/MeterSource.h"
 #include <algorithm>
+
+JL_COMPONENT_BEGIN(levelmeter)
 
 namespace {
     // Window used for the first pull, before there is a previous end time.
@@ -89,3 +91,5 @@ void MeterSource::suspend() {
     }
     _lastTime = -1.0;
 }
+
+JL_COMPONENT_END

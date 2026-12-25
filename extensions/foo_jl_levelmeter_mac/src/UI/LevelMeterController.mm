@@ -9,7 +9,7 @@
 #include "levelmeter/LevelMeterConfig.h"
 #include "levelmeter/fb2k/MeterHost.h"
 #include "levelmeter/fb2k/MeterIds.h"
-#include "../Integration/MeterSource.h"
+#include "levelmeter/fb2k/MeterSource.h"
 #include <memory>
 #include <vector>
 #include <mutex>
