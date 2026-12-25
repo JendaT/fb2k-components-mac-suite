@@ -2,8 +2,8 @@
 //  foobar2000.h
 //  foo_jl_vectorscope_mac
 //
-//  Stands in for the SDK in ScopeReferenceTests: only what the view, the
-//  controller and ScopeSource use. Settings live in a map, and the
+//  Stands in for the SDK in the reference tests: only what the panel, its
+//  stream reader and the preferences page use. Settings live in a map, and the
 //  visualisation stream plays ScopeSignal.h at a time the test sets.
 //
 
@@ -126,6 +126,20 @@ class ui_control {
 public:
     static service_ptr_t<ui_control> get() { return {}; }
     void show_preferences(const GUID&) {}
+};
+
+struct service_ptr {};
+namespace fb2k {
+template <class T> service_ptr wrapNSObject(T) { return {}; }
+}
+class preferences_page {
+public:
+    virtual ~preferences_page() {}
+    virtual service_ptr instantiate() = 0;
+    virtual const char* get_name() = 0;
+    virtual GUID get_guid() = 0;
+    virtual GUID get_parent_guid() = 0;
+    static constexpr GUID guid_display = {};
 };
 
 class initquit {

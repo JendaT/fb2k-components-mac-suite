@@ -1,0 +1,167 @@
+open
+  choose 0 Goniometer (Mid / Side) : announced 1 scope_style=0
+  choose 0 Lissajous (Left / Right) : announced 1 scope_style=1
+  choose 1 Lines : announced 1 draw_mode=0
+  choose 1 Dots : announced 1 draw_mode=1 | 8 1
+  choose 2 Single : announced 1 trace_color_mode=0 | 58 FFB86A00 disabled | 60 FF3C434B disabled | 62 FF2D6CC0 disabled | 71 FFFFB000 disabled | 73 FFE6EDF2 disabled | 75 FF6FB7FF disabled
+  choose 2 Low / Mid / High : announced 1 trace_color_mode=1 | 58 FFB86A00 | 60 FF3C434B | 62 FF2D6CC0 | 71 FFFFB000 | 73 FFE6EDF2 | 75 FF6FB7FF
+  choose 3 Single : announced 1 correlation_mode=0
+  choose 3 Low / Mid / High : announced 1 correlation_mode=1
+  choose 4 Auto : announced 1 correlation_position=0
+  choose 4 Bottom : announced 1 correlation_position=1
+  choose 4 Top : announced 1 correlation_position=2
+  choose 4 Left : announced 1 correlation_position=3
+  choose 4 Right : announced 1 correlation_position=4
+  choose 5 Custom : announced 1 | 43 "P4 white"
+  choose 5 P31 green : announced 1 band_high_color_dark=4285511679 band_high_color_light=4281167040 band_low_color_dark=4294946816 band_low_color_light=4290275840 band_mid_color_dark=4283236220 band_mid_color_light=4279994938 bg_color_dark=4278981134 bg_color_light=4294047218 grid_color_dark=4290307780 grid_color_light=4284447334 trace_color_dark=4283236220 trace_color_light=4279994938 | 52 FF1B8A3A | 54 FFF1F5F2 | 56 FF5F7A66 | 60 FF1B8A3A | 65 FF4CFF7C | 67 FF0C120E | 69 FFB8E6C4 | 73 FF4CFF7C
+  choose 5 P3 amber : announced 1 band_high_color_dark=4284075743 band_high_color_light=4280979368 band_mid_color_dark=4291469109 band_mid_color_light=4285238802 bg_color_dark=4279439111 bg_color_light=4294439914 grid_color_dark=4293448878 grid_color_light=4286410325 trace_color_dark=4294946816 trace_color_light=4290275840 | 52 FFB86A00 | 54 FFF7F3EA | 56 FF7D6E55 | 60 FF6B8E12 | 62 FF2A8FA8 | 65 FFFFB000 | 67 FF130F07 | 69 FFE8D4AE | 73 FFCA9F35 | 75 FF59CEDF
+  choose 5 P4 white : announced 1 band_high_color_dark=4285511679 band_high_color_light=4281167040 band_mid_color_dark=4293324274 band_mid_color_light=4282139467 bg_color_dark=4279177491 bg_color_light=4294243830 grid_color_dark=4292205794 grid_color_light=4285429374 trace_color_dark=4293324274 trace_color_light=4282139467 | 52 FF3C434B | 54 FFF4F5F6 | 56 FF6E767E | 60 FF3C434B | 62 FF2D6CC0 | 65 FFE6EDF2 | 67 FF0F1113 | 69 FFD5DCE2 | 73 FFE6EDF2 | 75 FF6FB7FF
+  choose 5 P7 blue : announced 1 band_mid_color_dark=4283236220 band_mid_color_light=4279994938 bg_color_dark=4278849045 bg_color_light=4293981433 grid_color_dark=4291090156 grid_color_light=4284773514 trace_color_dark=4285511679 trace_color_light=4281167040 | 52 FF2D6CC0 | 54 FFF0F4F9 | 56 FF64748A | 60 FF1B8A3A | 65 FF6FB7FF | 67 FF0A0E15 | 69 FFC4D6EC | 73 FF4CFF7C
+  choose 5 Default (Blue) : announced 1 band_high_color_dark=4283278320 band_high_color_light=4281236945 band_low_color_dark=4294288931 band_mid_color_dark=4283289768 band_mid_color_light=4280258411 bg_color_dark=4279637526 bg_color_light=4294111986 grid_color_dark=4287664272 grid_color_light=4286611584 trace_color_dark=4283278320 trace_color_light=4281236945 | 52 FF2E7DD1 | 54 FFF2F2F2 | 56 FF808080 | 60 FF1F8F6B | 62 FF2E7DD1 | 65 FF4DA3F0 | 67 FF161616 | 69 FF909090 | 71 FFF5A623 | 73 FF4DD0A8 | 75 FF4DA3F0
+  choose 5 Classic (Green) : announced 1 band_low_color_dark=4294946816 band_mid_color_dark=4281597798 band_mid_color_light=4279994938 bg_color_dark=4278848010 bg_color_light=4294243572 grid_color_dark=4283256141 grid_color_light=4288323744 trace_color_dark=4281597798 trace_color_light=4279994938 | 52 FF1B8A3A | 54 FFF4F4F4 | 56 FF9AA0A0 | 60 FF1B8A3A | 65 FF33FF66 | 67 FF0A0A0A | 69 FF4D4D4D | 71 FFFFB000 | 73 FF33FF66
+  choose 5 Nord : announced 1 band_high_color_dark=4287152336 band_high_color_light=4284383660 band_low_color_dark=4293643147 band_low_color_light=4289952286 band_mid_color_dark=4288921228 band_mid_color_light=4284386638 bg_color_dark=4281218112 bg_color_light=4293718004 grid_color_dark=4283192938 grid_color_light=4289771200 trace_color_dark=4287152336 trace_color_light=4284383660 | 52 FF5E81AC | 54 FFECEFF4 | 56 FFB0B6C0 | 58 FFB37A1E | 60 FF5E8D4E | 62 FF5E81AC | 65 FF88C0D0 | 67 FF2E3440 | 69 FF4C566A | 71 FFEBCB8B | 73 FFA3BE8C | 75 FF88C0D0
+  choose 5 Dracula : announced 1 band_high_color_dark=4287359485 band_high_color_light=4279147445 band_low_color_dark=4294948972 band_low_color_light=4292441862 band_mid_color_dark=4290614265 band_mid_color_light=4287323382 bg_color_dark=4280822326 bg_color_light=4294506738 grid_color_dark=4282664794 grid_color_light=4291809238 trace_color_dark=4290614265 trace_color_light=4287323382 | 52 FF8B5CF6 | 54 FFF8F8F2 | 56 FFCFCFD6 | 58 FFD97706 | 60 FF8B5CF6 | 62 FF0E9BB5 | 65 FFBD93F9 | 67 FF282A36 | 69 FF44475A | 71 FFFFB86C | 73 FFBD93F9 | 75 FF8BE9FD
+  choose 5 Gruvbox : announced 1 band_high_color_dark=4286817688 band_high_color_light=4278675064 band_low_color_dark=4294869017 band_low_color_light=4291062280 band_mid_color_dark=4290296614 band_mid_color_light=4286149646 bg_color_dark=4280821800 bg_color_light=4294701511 grid_color_dark=4283451717 grid_color_light=4290622624 trace_color_dark=4294869017 trace_color_light=4292238606 | 52 FFD65D0E | 54 FFFBF1C7 | 56 FFBDB4A0 | 58 FFC46A08 | 60 FF79740E | 62 FF076678 | 65 FFFE8019 | 67 FF282828 | 69 FF504945 | 71 FFFE8019 | 73 FFB8BB26 | 75 FF83A598
+  choose 5 Solarized : announced 1 band_high_color_dark=4285297092 band_high_color_light=4285297092 band_low_color_dark=4290087168 band_low_color_light=4290087168 band_mid_color_dark=4280983960 band_mid_color_light=4280983960 bg_color_dark=4278201142 bg_color_light=4294833891 grid_color_dark=4283985525 grid_color_light=4287865249 trace_color_dark=4280716242 trace_color_light=4280716242 | 52 FF268BD2 | 54 FFFDF6E3 | 56 FF93A1A1 | 58 FFB58900 | 60 FF2AA198 | 62 FF6C71C4 | 65 FF268BD2 | 67 FF002B36 | 69 FF586E75 | 71 FFB58900 | 73 FF2AA198 | 75 FF6C71C4
+  choose 5 Tokyo Night : announced 1 band_high_color_dark=4286227191 band_high_color_light=4282210721 band_low_color_dark=4292915048 band_low_color_light=4289813504 band_mid_color_dark=4288597610 band_mid_color_light=4283987257 bg_color_dark=4279900966 bg_color_light=4292204251 grid_color_dark=4282468456 grid_color_light=4289244875 trace_color_dark=4286227191 trace_color_light=4282210721 | 52 FF3D59A1 | 54 FFD5D6DB | 56 FFA8AECB | 58 FFB15C00 | 60 FF587539 | 62 FF3D59A1 | 65 FF7AA2F7 | 67 FF1A1B26 | 69 FF414868 | 71 FFE0AF68 | 73 FF9ECE6A | 75 FF7AA2F7
+  choose 5 Catppuccin : announced 1 band_high_color_dark=4287225067 band_high_color_light=4280182517 band_low_color_dark=4294566575 band_low_color_light=4291262746 band_mid_color_dark=4291536631 band_mid_color_light=4287117807 bg_color_dark=4280163886 bg_color_light=4293915125 grid_color_dark=4282730330 grid_color_light=4290560204 trace_color_dark=4291536631 trace_color_light=4287117807 | 52 FF8839EF | 54 FFEFF1F5 | 56 FFBCC0CC | 58 FFC7791A | 60 FF8839EF | 62 FF1E66F5 | 65 FFCBA6F7 | 67 FF1E1E2E | 69 FF45475A | 71 FFF9E2AF | 73 FFCBA6F7 | 75 FF89DCEB
+  choose 5 Monokai : announced 1 band_high_color_dark=4284930543 band_high_color_light=4280262581 band_low_color_dark=4294809375 band_low_color_light=4291787264 band_mid_color_dark=4289126958 band_mid_color_light=4283341318 bg_color_dark=4280756258 bg_color_light=4294506738 grid_color_dark=4282992702 grid_color_light=4291348664 trace_color_dark=4289126958 trace_color_light=4283341318 | 52 FF4E9A06 | 54 FFF8F8F2 | 56 FFC8C8B8 | 58 FFCF7A00 | 60 FF4E9A06 | 62 FF1F9FB5 | 65 FFA6E22E | 67 FF272822 | 69 FF49483E | 71 FFFD971F | 73 FFA6E22E | 75 FF66D9EF
+  choose 5 Sunset : announced 1 band_high_color_dark=4289170426 band_high_color_light=4286336475 band_low_color_dark=4294947655 band_low_color_light=4291262208 band_mid_color_dark=4294210230 band_mid_color_light=4290918810 bg_color_dark=4279897866 bg_color_light=4294964204 grid_color_dark=4283249446 grid_color_light=4292393120 trace_color_dark=4294929205 trace_color_light=4293416218 | 52 FFE8551A | 54 FFFFF3EC | 56 FFD8B8A0 | 58 FFC77700 | 60 FFC2399A | 62 FF7C4DDB | 65 FFFF6B35 | 67 FF1A0F0A | 69 FF4D3326 | 71 FFFFB347 | 73 FFF472B6 | 75 FFA78BFA
+  choose 6 System : announced 1 color_mode=0
+  choose 6 Light mode : announced 1 color_mode=1
+  choose 6 Dark mode : announced 1 color_mode=2
+open auto_gain 0 draw_mode 1
+  slide 0 1 : announced 1 dot_size=0
+  slide 0 1.4 : announced 1
+  slide 0 1.6 : announced 1
+  slide 0 2 : announced 1 dot_size=10 | 9 "1.0pt"
+  slide 0 8.5 : announced 1 dot_size=40 | 9 "4.0pt"
+  slide 0 8.99 : announced 1
+  slide 0 15.99 : announced 1 dot_size=75 | 9 "7.5pt"
+  slide 0 16 : announced 1 dot_size=80 | 9 "8.0pt"
+  slide 1 20 : announced 1 persistence_ms=20 | 14 "20ms"
+  slide 1 20.4 : announced 1
+  slide 1 20.6 : announced 1
+  slide 1 21 : announced 1 persistence_ms=21 | 14 "21ms"
+  slide 1 1010.5 : announced 1 persistence_ms=1010 | 14 "1010ms"
+  slide 1 1010.99 : announced 1
+  slide 1 1999.99 : announced 1 persistence_ms=1999 | 14 "1999ms"
+  slide 1 2000 : announced 1 persistence_ms=2000 | 14 "2000ms"
+  slide 2 0 : announced 1 brightness=0 | 17 "0%"
+  slide 2 0.4 : announced 1
+  slide 2 0.6 : announced 1
+  slide 2 1 : announced 1 brightness=1 | 17 "1%"
+  slide 2 50.5 : announced 1 brightness=50 | 17 "50%"
+  slide 2 50.99 : announced 1
+  slide 2 99.99 : announced 1 brightness=99 | 17 "99%"
+  slide 2 100 : announced 1 brightness=100 | 17 "100%"
+  slide 3 0 : announced 1 gain_db=0
+  slide 3 0.4 : announced 1
+  slide 3 0.6 : announced 1
+  slide 3 1 : announced 1 gain_db=1 | 21 "+1dB"
+  slide 3 18.5 : announced 1 gain_db=18 | 21 "+18dB"
+  slide 3 18.99 : announced 1
+  slide 3 35.99 : announced 1 gain_db=35 | 21 "+35dB"
+  slide 3 36 : announced 1 gain_db=36 | 21 "+36dB"
+  slide 4 4 : announced 1 correlation_bar_thickness=4 | 30 "4pt"
+  slide 4 4.4 : announced 1
+  slide 4 4.6 : announced 1
+  slide 4 5 : announced 1 correlation_bar_thickness=5 | 30 "5pt"
+  slide 4 14.5 : announced 1 correlation_bar_thickness=14 | 30 "14pt"
+  slide 4 14.99 : announced 1
+  slide 4 23.99 : announced 1 correlation_bar_thickness=23 | 30 "23pt"
+  slide 4 24 : announced 1 correlation_bar_thickness=24 | 30 "24pt"
+  slide 5 100 : announced 1 integration_ms=100 | 33 "100ms"
+  slide 5 100.4 : announced 1
+  slide 5 100.6 : announced 1
+  slide 5 101 : announced 1 integration_ms=101 | 33 "101ms"
+  slide 5 1550.5 : announced 1 integration_ms=1550 | 33 "1550ms"
+  slide 5 1550.99 : announced 1
+  slide 5 2999.99 : announced 1 integration_ms=2999 | 33 "2999ms"
+  slide 5 3000 : announced 1 integration_ms=3000 | 33 "3000ms"
+  slide 6 0 : announced 1 correlation_range_hold_ms=0 | 36 "Off"
+  slide 6 0.4 : announced 1
+  slide 6 0.6 : announced 1
+  slide 6 1 : announced 1
+  slide 6 2500.5 : announced 1 correlation_range_hold_ms=2500 | 36 "2.5s"
+  slide 6 2500.99 : announced 1
+  slide 6 4999.99 : announced 1 correlation_range_hold_ms=4900 | 36 "4.9s"
+  slide 6 5000 : announced 1 correlation_range_hold_ms=5000 | 36 "5.0s"
+  slide 7 0 : announced 1 grid_opacity=0 | 49 "0%"
+  slide 7 0.4 : announced 1
+  slide 7 0.6 : announced 1
+  slide 7 1 : announced 1 grid_opacity=1 | 49 "1%"
+  slide 7 50.5 : announced 1 grid_opacity=50 | 49 "50%"
+  slide 7 50.99 : announced 1
+  slide 7 99.99 : announced 1 grid_opacity=99 | 49 "99%"
+  slide 7 100 : announced 1 grid_opacity=100 | 49 "100%"
+  slide 6 99.9 : announced 1 correlation_range_hold_ms=0 | 36 "Off"
+  slide 6 100 : announced 1 correlation_range_hold_ms=100 | 36 "0.1s"
+  slide 6 149 : announced 1
+  slide 6 150 : announced 1
+  slide 6 250 : announced 1 correlation_range_hold_ms=200 | 36 "0.2s"
+  slide 6 1234.5 : announced 1 correlation_range_hold_ms=1200 | 36 "1.2s"
+  slide 6 4999 : announced 1 correlation_range_hold_ms=4900 | 36 "4.9s"
+open
+  click 0 : announced 1 auto_gain=0 | 18 off | 20 0
+  click 0 : announced 1 auto_gain=1 | 18 on | 20 0 disabled
+  click 1 : announced 1 show_correlation=0 | 23 off | 25 "Low / Mid / High" disabled | 27 "Right" disabled | 29 12 disabled | 32 284 disabled | 35 200 disabled
+  click 1 : announced 1 show_correlation=1 | 23 on | 25 "Low / Mid / High" | 27 "Right" | 29 12 | 32 284 | 35 200
+  click 2 : announced 1 show_grid=0 | 44 off
+  click 2 : announced 1 show_grid=1 | 44 on
+  click 3 : announced 1 show_labels=0 | 45 off
+  click 3 : announced 1 show_labels=1 | 45 on
+  click 4 : announced 1 glass_background=1 | 46 on
+  click 4 : announced 1 glass_background=0 | 46 off
+open trace_color_mode 0
+  click 1 : announced 1 show_correlation=0 | 23 off | 25 "Low / Mid / High" disabled | 27 "Right" disabled | 29 12 disabled | 32 284 disabled | 35 200 disabled | 38 "160" disabled | 40 "2000" disabled
+  choose 2 Low / Mid / High : announced 1 trace_color_mode=1 | 38 "160" | 40 "2000" | 58 FFB86A00 | 60 FF3C434B | 62 FF2D6CC0 | 71 FFFFB000 | 73 FFE6EDF2 | 75 FF6FB7FF
+  choose 2 Single : announced 1 trace_color_mode=0 | 38 "160" disabled | 40 "2000" disabled | 58 FFB86A00 disabled | 60 FF3C434B disabled | 62 FF2D6CC0 disabled | 71 FFFFB000 disabled | 73 FFE6EDF2 disabled | 75 FF6FB7FF disabled
+  click 1 : announced 1 show_correlation=1 | 23 on | 25 "Low / Mid / High" | 27 "Right" | 29 12 | 32 284 | 35 200 | 38 "160" | 40 "2000"
+  choose 3 Single : announced 1 correlation_mode=0 | 38 "160" disabled | 40 "2000" disabled
+  choose 3 Low / Mid / High : announced 1 correlation_mode=1 | 38 "160" | 40 "2000"
+open
+  pick 0 : announced 1 trace_color_light=2151686160 | 43 "Custom"
+  pick 1 : announced 1 bg_color_light=2151686161
+  pick 2 : announced 1 grid_color_light=2151686162
+  pick 3 : announced 1 band_low_color_light=2151686163
+  pick 4 : announced 1 band_mid_color_light=2151686164
+  pick 5 : announced 1 band_high_color_light=2151686165
+  pick 6 : announced 1 trace_color_dark=2151686166
+  pick 7 : announced 1 bg_color_dark=2151686167
+  pick 8 : announced 1 grid_color_dark=2151686168
+  pick 9 : announced 1 band_low_color_dark=2151686169
+  pick 10 : announced 1 band_mid_color_dark=2151686170
+  pick 11 : announced 1 band_high_color_dark=2151686171
+  choose 5 Default (Blue) : announced 1 band_high_color_dark=4283278320 band_high_color_light=4281236945 band_low_color_dark=4294288931 band_low_color_light=4290275840 band_mid_color_dark=4283289768 band_mid_color_light=4280258411 bg_color_dark=4279637526 bg_color_light=4294111986 grid_color_dark=4287664272 grid_color_light=4286611584 trace_color_dark=4283278320 trace_color_light=4281236945 | 52 FF2E7DD1 | 54 FFF2F2F2 | 56 FF808080 | 58 FFB86A00 | 60 FF1F8F6B | 62 FF2E7DD1 | 65 FF4DA3F0 | 67 FF161616 | 69 FF909090 | 71 FFF5A623 | 73 FF4DD0A8 | 75 FF4DA3F0
+  pick 0 : announced 1 trace_color_light=4278190080 | 43 "Custom"
+  pick 0 : announced 1 trace_color_light=4281236945 | 43 "Default (Blue)"
+  choose 5 Custom : announced 1 | 43 "Default (Blue)"
+open
+  type 0 "300" : announced 1 xover_high_hz=2000 xover_low_hz=300 | 38 "300"
+  type 0 "40" : announced 1 xover_low_hz=40 | 38 "40"
+  type 0 "39" : announced 0
+  type 0 "1000" : announced 1 xover_low_hz=1000 | 38 "1000"
+  type 0 "1001" : announced 0
+  type 0 "12.5" : announced 0
+  type 0 "" : announced 1 xover_low_hz=0 | 38 ""
+  type 0 "-1" : announced 0
+  type 0 "abc" : announced 0
+  type 0 "0300" : announced 1 xover_low_hz=300 | 38 "300"
+  type 0 " 200" : announced 1 xover_low_hz=200 | 38 "200"
+  type 0 "1e2" : announced 1 xover_low_hz=100 | 38 "100"
+  type 1 "4000" : announced 1 xover_high_hz=4000 | 40 "4000"
+  type 1 "1000" : announced 1 xover_high_hz=1000 | 40 "1000"
+  type 1 "999" : announced 0
+  type 1 "12000" : announced 1 xover_high_hz=12000 | 40 "12000"
+  type 1 "12001" : announced 0
+  type 1 "12,000" : announced 0
+  type 1 "" : announced 1 xover_high_hz=0 | 40 ""
+open xover_high_hz 99999 xover_low_hz 7
+  type 0 "200" : announced 1 xover_high_hz=12000 xover_low_hz=200 | 38 "200"
+open xover_low_hz 7
+  type 1 "3000" : announced 1 xover_high_hz=3000 xover_low_hz=40 | 40 "3000"
+open correlation_mode -3 dot_size 23 draw_mode 7 trace_color_mode 9
+  click 1 : announced 1 show_correlation=0 | 23 off | 25 "Single" disabled | 27 "Right" disabled | 29 12 disabled | 32 284 disabled | 35 200 disabled
+  click 1 : announced 1 show_correlation=1 | 23 on | 25 "Single" | 27 "Right" | 29 12 | 32 284 | 35 200
+  slide 1 100 : announced 1 persistence_ms=100 | 14 "100ms"

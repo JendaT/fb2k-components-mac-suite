@@ -1,0 +1,80 @@
+title "Vectorscope"
+size 460 924 flipped
+0 label at 20 20 font 15 : "Vectorscope"
+1 help tip "Component details" : 
+2 label at 20 50 font 11 secondary : "Scope"
+3 label at 30 75 font 11 : "Style:"
+4 popup at 150 72 size 200 25 [Goniometer (Mid / Side)] [Lissajous (Left / Right)] tip "Goniometer draws mono upright; Lissajous plots left against right, so mono is a diagonal" : "Goniometer (Mid / Side)"
+5 label at 30 105 font 11 : "Trace:"
+6 popup at 150 102 size 130 25 [Lines] [Dots] tip "Lines join the samples and draw fast movement dimmer, like an oscilloscope tube" : "Lines"
+7 label at 30 135 font 11 : "Dot size:"
+8 slider at 150 132 size 150 22 from 1 to 16 continuous tip "Size of each dot in Dots mode; Auto grows gently with the scope" : 1 disabled
+9 label at 310 134 font 11 : "Auto"
+10 label at 30 165 font 11 : "Trace color:"
+11 popup at 150 162 size 160 25 [Single] [Low / Mid / High] tip "Color the trace by frequency band, split at the crossovers below" : "Low / Mid / High"
+12 label at 30 195 font 11 : "Afterglow:"
+13 slider at 150 192 size 150 22 from 20 to 2000 continuous tip "How long the trace takes to fade" : 101
+14 label at 310 194 font 11 : "101ms"
+15 label at 30 225 font 11 : "Brightness:"
+16 slider at 150 222 size 150 22 from 0 to 100 continuous : 74
+17 label at 310 224 font 11 : "74%"
+18 checkbox at 30 252 size 260 20 "Auto gain" tip "Scale the picture so quiet and loud tracks both fill the scope" : on
+19 label at 30 281 font 11 : "Gain:"
+20 slider at 150 278 size 150 22 from 0 to 36 continuous tip "Fixed gain used when auto gain is off (0 dB: full scale touches the outline)" : 0 disabled
+21 label at 310 280 font 11 : "+0dB"
+22 label at 20 312 font 11 secondary : "Correlation Meter"
+23 checkbox at 30 334 size 260 20 "Show correlation meter" tip "+1 = mono, 0 = wide or unrelated, below 0 = out of phase" : on
+24 label at 30 363 font 11 : "Bands:"
+25 popup at 150 360 size 160 25 [Single] [Low / Mid / High] tip "Three bands show which part of the spectrum is out of phase" : "Low / Mid / High"
+26 label at 30 393 font 11 : "Position:"
+27 popup at 150 390 size 160 25 [Auto] [Bottom] [Top] [Left] [Right] tip "Auto puts the meter below or to the right, whichever leaves the larger scope" : "Right"
+28 label at 30 423 font 11 : "Bar thickness:"
+29 slider at 150 420 size 150 22 from 4 to 24 continuous : 12
+30 label at 310 422 font 11 : "12pt"
+31 label at 30 453 font 11 : "Response time:"
+32 slider at 150 450 size 150 22 from 100 to 3000 continuous tip "Time window the reading is averaged over" : 284
+33 label at 310 452 font 11 : "284ms"
+34 label at 30 483 font 11 : "Range hold:"
+35 slider at 150 480 size 150 22 from 0 to 5000 continuous tip "A dim band shows how far the reading has swung recently; each end is held this long. 0 turns it off" : 200
+36 label at 310 482 font 11 : "0.2s"
+37 label at 30 513 font 11 : "Crossovers (Hz):"
+38 field at 150 510 size 70 22 from 40 to 1000 whole tip "Low / mid split for the band meters and the band-colored trace" : "160"
+39 label at 226 513 font 11 : "and"
+40 field at 254 510 size 70 22 from 1000 to 12000 whole tip "Mid / high split for the band meters and the band-colored trace" : "2000"
+41 label at 20 544 font 11 secondary : "Appearance"
+42 label at 30 569 font 11 : "Theme:"
+43 popup at 150 566 size 200 25 [Custom] [P31 green] [P3 amber] [P4 white] [P7 blue] [Default (Blue)] [Classic (Green)] [Nord] [Dracula] [Gruvbox] [Solarized] [Tokyo Night] [Catppuccin] [Monokai] [Sunset] tip "Apply a color preset to trace, background, grid, and band colors" : "P4 white"
+44 checkbox at 30 596 size 260 20 "Show grid" tip "Full-scale outline, inner level guides, and the mid / side and left / right axes" : on
+45 checkbox at 30 622 size 260 20 "Show labels" tip "L / R / M / S around the scope and the correlation meter's scale and readouts" : on
+46 checkbox at 30 648 size 260 20 "Glass background" tip "Translucent blur background instead of a solid color" : off
+47 label at 30 681 font 11 : "Grid opacity:"
+48 slider at 150 678 size 150 22 from 0 to 100 continuous : 32
+49 label at 310 680 font 11 : "32%"
+50 label at 20 712 font 11 : "Colors (Light Mode)"
+51 label at 30 737 font 11 : "Trace:"
+52 well at 72 734 size 40 24 : FF3C434B
+53 label at 134 737 font 11 : "Background:"
+54 well at 208 734 size 40 24 : FFF4F5F6
+55 label at 270 737 font 11 : "Grid:"
+56 well at 304 734 size 40 24 : FF6E767E
+57 label at 30 769 font 11 : "Low:"
+58 well at 72 766 size 40 24 : FFB86A00
+59 label at 134 769 font 11 : "Mid:"
+60 well at 208 766 size 40 24 : FF3C434B
+61 label at 270 769 font 11 : "High:"
+62 well at 304 766 size 40 24 : FF2D6CC0
+63 label at 20 798 font 11 : "Colors (Dark Mode)"
+64 label at 30 823 font 11 : "Trace:"
+65 well at 72 820 size 40 24 : FFE6EDF2
+66 label at 134 823 font 11 : "Background:"
+67 well at 208 820 size 40 24 : FF0F1113
+68 label at 270 823 font 11 : "Grid:"
+69 well at 304 820 size 40 24 : FFD5DCE2
+70 label at 30 855 font 11 : "Low:"
+71 well at 72 852 size 40 24 : FFFFB000
+72 label at 134 855 font 11 : "Mid:"
+73 well at 208 852 size 40 24 : FFE6EDF2
+74 label at 270 855 font 11 : "High:"
+75 well at 304 852 size 40 24 : FF6FB7FF
+76 label at 30 887 font 11 : "Use:"
+77 popup at 72 884 size 272 25 [System] [Light mode] [Dark mode] tip "Light mode or Dark mode keeps those colors whatever the appearance; System follows foobar2000's light or dark appearance" : "System"

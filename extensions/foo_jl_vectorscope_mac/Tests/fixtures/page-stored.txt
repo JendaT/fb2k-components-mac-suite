@@ -1,0 +1,179 @@
+scope_style -1 :
+scope_style 0 :
+scope_style 1 : | 4 "Lissajous (Left / Right)"
+scope_style 2 :
+scope_style 4294967301 :
+draw_mode -1 :
+draw_mode 0 :
+draw_mode 1 : | 6 "Dots" | 8 1
+draw_mode 2 :
+draw_mode 4294967301 :
+trace_color_mode -1 : | 11 "Single" | 58 FFB86A00 disabled | 60 FF3C434B disabled | 62 FF2D6CC0 disabled | 71 FFFFB000 disabled | 73 FFE6EDF2 disabled | 75 FF6FB7FF disabled
+trace_color_mode 0 : | 11 "Single" | 58 FFB86A00 disabled | 60 FF3C434B disabled | 62 FF2D6CC0 disabled | 71 FFFFB000 disabled | 73 FFE6EDF2 disabled | 75 FF6FB7FF disabled
+trace_color_mode 1 :
+trace_color_mode 2 : | 11 "Single" | 58 FFB86A00 disabled | 60 FF3C434B disabled | 62 FF2D6CC0 disabled | 71 FFFFB000 disabled | 73 FFE6EDF2 disabled | 75 FF6FB7FF disabled
+trace_color_mode 4294967301 : | 11 "Single" | 58 FFB86A00 disabled | 60 FF3C434B disabled | 62 FF2D6CC0 disabled | 71 FFFFB000 disabled | 73 FFE6EDF2 disabled | 75 FF6FB7FF disabled
+dot_size -1 :
+dot_size 0 :
+dot_size 1 :
+dot_size 9 :
+dot_size 10 : | 8 2 disabled | 9 "1.0pt"
+dot_size 25 : | 8 5 disabled | 9 "2.5pt"
+dot_size 80 : | 8 16 disabled | 9 "8.0pt"
+dot_size 81 : | 8 16 disabled | 9 "8.0pt"
+dot_size 4294967301 : | 8 16 disabled | 9 "8.0pt"
+persistence_ms -1 : | 13 20 | 14 "20ms"
+persistence_ms 0 : | 13 20 | 14 "20ms"
+persistence_ms 19 : | 13 20 | 14 "20ms"
+persistence_ms 20 : | 13 20 | 14 "20ms"
+persistence_ms 500 : | 13 500 | 14 "500ms"
+persistence_ms 2000 : | 13 2000 | 14 "2000ms"
+persistence_ms 2001 : | 13 2000 | 14 "2000ms"
+persistence_ms 4294967301 : | 13 2000 | 14 "2000ms"
+brightness -1 : | 16 0 | 17 "0%"
+brightness 0 : | 16 0 | 17 "0%"
+brightness 50 : | 16 50 | 17 "50%"
+brightness 100 : | 16 100 | 17 "100%"
+brightness 101 : | 16 100 | 17 "100%"
+brightness 4294967301 : | 16 100 | 17 "100%"
+auto_gain -1 :
+auto_gain 0 : | 18 off | 20 0
+auto_gain 1 :
+auto_gain 2 :
+auto_gain 4294967301 :
+gain_db -1 :
+gain_db 0 :
+gain_db 12 : | 20 12 disabled | 21 "+12dB"
+gain_db 36 : | 20 36 disabled | 21 "+36dB"
+gain_db 37 : | 20 36 disabled | 21 "+36dB"
+gain_db 4294967301 : | 20 36 disabled | 21 "+36dB"
+show_correlation -1 :
+show_correlation 0 : | 23 off | 25 "Low / Mid / High" disabled | 27 "Right" disabled | 29 12 disabled | 32 284 disabled | 35 200 disabled
+show_correlation 1 :
+show_correlation 2 :
+show_correlation 4294967301 :
+correlation_mode -1 : | 25 "Single"
+correlation_mode 0 : | 25 "Single"
+correlation_mode 1 :
+correlation_mode 2 : | 25 "Single"
+correlation_mode 4294967301 : | 25 "Single"
+correlation_position -1 : | 27 "Auto"
+correlation_position 0 : | 27 "Auto"
+correlation_position 1 : | 27 "Bottom"
+correlation_position 2 : | 27 "Top"
+correlation_position 3 : | 27 "Left"
+correlation_position 4 :
+correlation_position 5 : | 27 "Auto"
+correlation_position 4294967301 : | 27 "Auto"
+correlation_bar_thickness -1 : | 29 4 | 30 "4pt"
+correlation_bar_thickness 3 : | 29 4 | 30 "4pt"
+correlation_bar_thickness 4 : | 29 4 | 30 "4pt"
+correlation_bar_thickness 10 : | 29 10 | 30 "10pt"
+correlation_bar_thickness 24 : | 29 24 | 30 "24pt"
+correlation_bar_thickness 25 : | 29 24 | 30 "24pt"
+correlation_bar_thickness 4294967301 : | 29 24 | 30 "24pt"
+integration_ms -1 : | 32 100 | 33 "100ms"
+integration_ms 99 : | 32 100 | 33 "100ms"
+integration_ms 100 : | 32 100 | 33 "100ms"
+integration_ms 500 : | 32 500 | 33 "500ms"
+integration_ms 3000 : | 32 3000 | 33 "3000ms"
+integration_ms 3001 : | 32 3000 | 33 "3000ms"
+integration_ms 4294967301 : | 32 3000 | 33 "3000ms"
+correlation_range_hold_ms -1 : | 35 0 | 36 "Off"
+correlation_range_hold_ms 0 : | 35 0 | 36 "Off"
+correlation_range_hold_ms 1 : | 35 1 | 36 "0.0s"
+correlation_range_hold_ms 1000 : | 35 1000 | 36 "1.0s"
+correlation_range_hold_ms 5000 : | 35 5000 | 36 "5.0s"
+correlation_range_hold_ms 5001 : | 35 5000 | 36 "5.0s"
+correlation_range_hold_ms 4294967301 : | 35 5000 | 36 "5.0s"
+xover_low_hz -1 : | 38 "40"
+xover_low_hz 39 : | 38 "40"
+xover_low_hz 40 : | 38 "40"
+xover_low_hz 300 : | 38 "300"
+xover_low_hz 1000 : | 38 "1000"
+xover_low_hz 1001 : | 38 "1000"
+xover_low_hz 4294967301 : | 38 "1000"
+xover_high_hz -1 : | 40 "1000"
+xover_high_hz 999 : | 40 "1000"
+xover_high_hz 1000 : | 40 "1000"
+xover_high_hz 4000 : | 40 "4000"
+xover_high_hz 12000 : | 40 "12000"
+xover_high_hz 12001 : | 40 "12000"
+xover_high_hz 4294967301 : | 40 "12000"
+show_grid -1 :
+show_grid 0 : | 44 off
+show_grid 1 :
+show_grid 2 :
+show_grid 4294967301 :
+show_labels -1 :
+show_labels 0 : | 45 off
+show_labels 1 :
+show_labels 2 :
+show_labels 4294967301 :
+grid_opacity -1 : | 48 0 | 49 "0%"
+grid_opacity 0 : | 48 0 | 49 "0%"
+grid_opacity 50 : | 48 50 | 49 "50%"
+grid_opacity 100 : | 48 100 | 49 "100%"
+grid_opacity 101 : | 48 100 | 49 "100%"
+grid_opacity 4294967301 : | 48 100 | 49 "100%"
+glass_background -1 : | 46 on
+glass_background 0 :
+glass_background 1 : | 46 on
+glass_background 2 : | 46 on
+glass_background 4294967301 : | 46 on
+color_mode -1 :
+color_mode 0 :
+color_mode 1 : | 77 "Light mode"
+color_mode 2 : | 77 "Dark mode"
+color_mode 3 :
+color_mode 4294967301 :
+trace_color_light -1 : | 43 "Custom" | 52 FFFFFFFF
+trace_color_light 0 : | 43 "Custom" | 52 00000000
+trace_color_light 2148606515 : | 43 "Custom" | 52 80112233
+trace_color_light 4294967301 : | 43 "Custom" | 52 00000005
+bg_color_light -1 : | 43 "Custom" | 54 FFFFFFFF
+bg_color_light 0 : | 43 "Custom" | 54 00000000
+bg_color_light 2148606515 : | 43 "Custom" | 54 80112233
+bg_color_light 4294967301 : | 43 "Custom" | 54 00000005
+grid_color_light -1 : | 43 "Custom" | 56 FFFFFFFF
+grid_color_light 0 : | 43 "Custom" | 56 00000000
+grid_color_light 2148606515 : | 43 "Custom" | 56 80112233
+grid_color_light 4294967301 : | 43 "Custom" | 56 00000005
+trace_color_dark -1 : | 43 "Custom" | 65 FFFFFFFF
+trace_color_dark 0 : | 43 "Custom" | 65 00000000
+trace_color_dark 2148606515 : | 43 "Custom" | 65 80112233
+trace_color_dark 4294967301 : | 43 "Custom" | 65 00000005
+bg_color_dark -1 : | 43 "Custom" | 67 FFFFFFFF
+bg_color_dark 0 : | 43 "Custom" | 67 00000000
+bg_color_dark 2148606515 : | 43 "Custom" | 67 80112233
+bg_color_dark 4294967301 : | 43 "Custom" | 67 00000005
+grid_color_dark -1 : | 43 "Custom" | 69 FFFFFFFF
+grid_color_dark 0 : | 43 "Custom" | 69 00000000
+grid_color_dark 2148606515 : | 43 "Custom" | 69 80112233
+grid_color_dark 4294967301 : | 43 "Custom" | 69 00000005
+band_low_color_light -1 : | 43 "Custom" | 58 FFFFFFFF
+band_low_color_light 0 : | 43 "Custom" | 58 00000000
+band_low_color_light 2148606515 : | 43 "Custom" | 58 80112233
+band_low_color_light 4294967301 : | 43 "Custom" | 58 00000005
+band_mid_color_light -1 : | 43 "Custom" | 60 FFFFFFFF
+band_mid_color_light 0 : | 43 "Custom" | 60 00000000
+band_mid_color_light 2148606515 : | 43 "Custom" | 60 80112233
+band_mid_color_light 4294967301 : | 43 "Custom" | 60 00000005
+band_high_color_light -1 : | 43 "Custom" | 62 FFFFFFFF
+band_high_color_light 0 : | 43 "Custom" | 62 00000000
+band_high_color_light 2148606515 : | 43 "Custom" | 62 80112233
+band_high_color_light 4294967301 : | 43 "Custom" | 62 00000005
+band_low_color_dark -1 : | 43 "Custom" | 71 FFFFFFFF
+band_low_color_dark 0 : | 43 "Custom" | 71 00000000
+band_low_color_dark 2148606515 : | 43 "Custom" | 71 80112233
+band_low_color_dark 4294967301 : | 43 "Custom" | 71 00000005
+band_mid_color_dark -1 : | 43 "Custom" | 73 FFFFFFFF
+band_mid_color_dark 0 : | 43 "Custom" | 73 00000000
+band_mid_color_dark 2148606515 : | 43 "Custom" | 73 80112233
+band_mid_color_dark 4294967301 : | 43 "Custom" | 73 00000005
+band_high_color_dark -1 : | 43 "Custom" | 75 FFFFFFFF
+band_high_color_dark 0 : | 43 "Custom" | 75 00000000
+band_high_color_dark 2148606515 : | 43 "Custom" | 75 80112233
+band_high_color_dark 4294967301 : | 43 "Custom" | 75 00000005
+correlation_range_hold_ms 250 : | 35 250
+dot_size 23 : | 8 4 disabled | 9 "2.3pt"
