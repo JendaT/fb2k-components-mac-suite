@@ -10,10 +10,12 @@
 #import "JLShellSlot.h"
 #import "JLShellTheme.h"
 #import "JLShellWindowChrome.h"
+#import "Bridge.h"
 
 #import <QuartzCore/QuartzCore.h>
 
 #include "shell/ShellGeometry.h"
+#include "shell/ShellPalette.h"
 
 #include <cmath>
 #include <vector>
@@ -28,12 +30,9 @@
 @implementation JLShellGlassTint
 - (void)drawRect:(NSRect)dirtyRect {
     if (JLShellIncreaseContrast()) return;
-    NSGradient* gradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithSRGBRed:0.23 green:0.52 blue:0.89 alpha:0.21],
-        [NSColor colorWithSRGBRed:0.39 green:0.37 blue:0.76 alpha:0.09],
-        [NSColor colorWithSRGBRed:0.86 green:0.49 blue:0.29 alpha:0.17]
-    ]];
-    [gradient drawInRect:self.bounds angle:-32];
+    NSMutableArray<NSColor*>* stops = [NSMutableArray array];
+    for (const jl::Rgba& stop : jl::shell::glassTint()) [stops addObject:jl::colour({jl::Colour{stop}}, nil)];
+    [[[NSGradient alloc] initWithColors:stops] drawInRect:self.bounds angle:jl::shell::kGlassTintAngle];
 }
 @end
 

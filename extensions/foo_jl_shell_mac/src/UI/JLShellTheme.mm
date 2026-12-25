@@ -4,16 +4,11 @@
 //
 
 #import "JLShellTheme.h"
+#import "Bridge.h"
+
+#include "shell/ShellPalette.h"
 
 namespace {
-
-constexpr CGFloat kGlassPanelAlpha = 0.62;
-constexpr CGFloat kClearPanelAlpha = 0.40;  // Clear glass (P12-6): more of the blur shows through
-constexpr CGFloat kHairlineLight = 0.07;
-constexpr CGFloat kHairlineDark = 0.08;
-constexpr CGFloat kClearHairlineLight = 0.10;  // the lighter fill needs a firmer edge
-constexpr CGFloat kClearHairlineDark = 0.12;
-constexpr CGFloat kHairlineContrast = 0.25;
 
 struct AppearanceKind {
     bool dark;
@@ -34,11 +29,20 @@ AppearanceKind JLShellAppearanceKind(NSAppearance* appearance) {
     return {dark, highContrast};
 }
 
-NSColor* JLShellRGB(unsigned rgb) {
-    return [NSColor colorWithSRGBRed:((rgb >> 16) & 0xFF) / 255.0
-                               green:((rgb >> 8) & 0xFF) / 255.0
-                                blue:(rgb & 0xFF) / 255.0
-                               alpha:1.0];
+/// The panels' fill of a Glass look.
+NSColor* JLShellGlassFill(NSString* name, bool clear) {
+    const CGFloat alpha = jl::shell::panelAlpha({.look = jl::shell::Look::Glass, .clear = clear});
+    return [NSColor colorWithName:name dynamicProvider:^NSColor*(NSAppearance* appearance) {
+        return [NSColor.controlBackgroundColor colorWithAlphaComponent:alpha];
+    }];
+}
+
+NSColor* JLShellHairline(NSString* name, bool clear) {
+    return [NSColor colorWithName:name dynamicProvider:^NSColor*(NSAppearance* appearance) {
+        const AppearanceKind kind = JLShellAppearanceKind(appearance);
+        const jl::Rgba colour = jl::shell::hairlineColour(kind.dark, kind.highContrast, clear);
+        return [NSColor colorWithWhite:colour.r alpha:colour.a];
+    }];
 }
 
 }  // namespace
@@ -67,27 +71,25 @@ void JLShellDrawSymbol(NSString* name, NSRect box, NSColor* tint) {
     image = [image imageWithSymbolConfiguration:config] ?: image;
     const NSSize size = image.size;
     if (size.width <= 0 || size.height <= 0) return;
-    const CGFloat scale = MIN(NSWidth(box) / size.width, NSHeight(box) / size.height);
-    NSRect rect = NSMakeRect(NSMidX(box) - size.width * scale / 2, NSMidY(box) - size.height * scale / 2,
-                             size.width * scale, size.height * scale);
-    [image drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1
+    [image drawInRect:jl::cg(jl::aspectFit(jl::size(size), jl::rect(box))) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1
        respectFlipped:YES hints:nil];
 }
 
 void JLShellDrawButtonWell(NSRect bounds, NSColor* tint, CGFloat radius, BOOL selected) {
-    NSBezierPath* path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, 0.5, 0.5)
+    const jl::shell::ButtonWell well = jl::shell::buttonWell(selected, JLShellIncreaseContrast());
+    NSBezierPath* path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, well.kInset, well.kInset)
                                                         xRadius:radius yRadius:radius];
-    [[tint colorWithAlphaComponent:selected ? 0.15 : 0.055] setFill];
+    [[tint colorWithAlphaComponent:well.fill] setFill];
     [path fill];
-    [[tint colorWithAlphaComponent:JLShellIncreaseContrast() ? 0.52 : selected ? 0.23 : 0.12] setStroke];
-    path.lineWidth = 0.75;
+    [[tint colorWithAlphaComponent:well.stroke] setStroke];
+    path.lineWidth = well.kLineWidth;
     [path stroke];
 }
 
 NSColor* JLShellCanvasColor(void) {
     static NSColor* color = [NSColor colorWithName:@"JLShellCanvas"
                                    dynamicProvider:^NSColor*(NSAppearance* appearance) {
-        return JLShellAppearanceKind(appearance).dark ? JLShellRGB(0x191B20) : JLShellRGB(0xE2E4E9);
+        return jl::colour({jl::Colour{jl::shell::canvasColour(JLShellAppearanceKind(appearance).dark)}}, nil);
     }];
     return color;
 }
@@ -97,29 +99,13 @@ NSColor* JLShellPanelFillColor(const jl::shell::EffectiveLook& look) {
     // drawing appearance, which is why callers resolve inside
     // performAsCurrentDrawingAppearance.
     if (look.look == jl::shell::Look::Solid) return NSColor.controlBackgroundColor;
-    static NSColor* glass = [NSColor colorWithName:@"JLShellPanelGlass"
-                                   dynamicProvider:^NSColor*(NSAppearance* appearance) {
-        return [NSColor.controlBackgroundColor colorWithAlphaComponent:kGlassPanelAlpha];
-    }];
-    static NSColor* clear = [NSColor colorWithName:@"JLShellPanelClear"
-                                   dynamicProvider:^NSColor*(NSAppearance* appearance) {
-        return [NSColor.controlBackgroundColor colorWithAlphaComponent:kClearPanelAlpha];
-    }];
+    static NSColor* const glass = JLShellGlassFill(@"JLShellPanelGlass", false);
+    static NSColor* const clear = JLShellGlassFill(@"JLShellPanelClear", true);
     return look.clear ? clear : glass;
 }
 
 NSColor* JLShellHairlineColor(BOOL clear) {
-    static NSColor* frosted = [NSColor colorWithName:@"JLShellHairline"
-                                     dynamicProvider:^NSColor*(NSAppearance* appearance) {
-        const AppearanceKind kind = JLShellAppearanceKind(appearance);
-        const CGFloat alpha = kind.highContrast ? kHairlineContrast : kind.dark ? kHairlineDark : kHairlineLight;
-        return kind.dark ? [NSColor colorWithWhite:1 alpha:alpha] : [NSColor colorWithWhite:0 alpha:alpha];
-    }];
-    static NSColor* clearColor = [NSColor colorWithName:@"JLShellHairlineClear"
-                                        dynamicProvider:^NSColor*(NSAppearance* appearance) {
-        const AppearanceKind kind = JLShellAppearanceKind(appearance);
-        const CGFloat alpha = kind.highContrast ? kHairlineContrast : kind.dark ? kClearHairlineDark : kClearHairlineLight;
-        return kind.dark ? [NSColor colorWithWhite:1 alpha:alpha] : [NSColor colorWithWhite:0 alpha:alpha];
-    }];
+    static NSColor* const frosted = JLShellHairline(@"JLShellHairline", false);
+    static NSColor* const clearColor = JLShellHairline(@"JLShellHairlineClear", true);
     return clear ? clearColor : frosted;
 }

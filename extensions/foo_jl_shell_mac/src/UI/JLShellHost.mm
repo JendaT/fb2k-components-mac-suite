@@ -7,54 +7,70 @@
 #import "Bridge.h"
 
 #include "../Integration/ComponentInfo.h"
+#include "shell/HostElements.h"
 #include "shell/fb2k/ShellContext.h"
 #include "shell/fb2k/ShellGuids.h"
 
-#include <exception>
+namespace {
+
+/// A registered ui_element_mac.
+class MacElement final : public jl::shell::HostElement {
+public:
+    explicit MacElement(ui_element_mac::ptr element) : _element(std::move(element)) {}
+    const ui_element_mac::ptr& element() const { return _element; }
+
+    bool answersTo(const std::string& name) override { return _element->match_name(name.c_str()); }
+    bool isShell() override { return _element->get_guid() == jl::shell::kShellElementGuid; }
+    std::string identity() override { return pfc::print_guid(_element->get_guid()).c_str(); }
+    /// The SDK marks get_name() "reserved for future use", so tolerate
+    /// implementations that return nothing, or text that isn't UTF-8.
+    std::string displayName() override {
+        fb2k::stringRef name = _element->get_name();
+        return name.is_valid() && name->c_str() && jl::nsOrNil(name->c_str()) ? name->c_str() : "";
+    }
+
+private:
+    ui_element_mac::ptr _element;
+};
+
+class MacElements final : public jl::shell::HostElements {
+public:
+    void each(const std::function<bool(jl::shell::HostElement&)>& visit) override {
+        for (auto element : ui_element_mac::enumerate()) {
+            MacElement entry(element);
+            if (!visit(entry)) return;
+        }
+    }
+};
+
+MacElements g_elements;
+
+}  // namespace
 
 NSViewController* JLShellInstantiateElement(NSString* name,
                                             NSDictionary<NSString*, NSString*>* params,
                                             NSString** error) {
     NSString* failure = nil;
     NSViewController* result = nil;
-
-    if (name.length == 0) {
-        failure = @"no element name";
-    } else {
-        const char* cname = name.UTF8String;
-        @try {
-            try {
-                bool matched = false;
-                for (auto element : ui_element_mac::enumerate()) {
-                    if (!element->match_name(cname)) continue;
-                    matched = true;
-                    if (element->get_guid() == jl::shell::kShellElementGuid) {
-                        failure = @"the shell cannot host itself";
-                        break;
-                    }
-                    service_ptr arg = fb2k::wrapNSObject(params);
-                    service_ptr instance = element->instantiate(arg);
-                    id object = instance.is_valid() ? fb2k::unwrapNSObject(instance) : nil;
-                    if ([object isKindOfClass:[NSViewController class]]) {
-                        NSViewController* controller = (NSViewController*)object;
-                        // Load the view inside the guards: most components do
-                        // their real work in loadView/viewDidLoad, and a throw
-                        // there must end as a placeholder, not a crash.
-                        (void)controller.view;
-                        result = controller;
-                    } else {
-                        failure = @"the element returned no view controller";
-                    }
-                    break;
-                }
-                if (!matched) failure = @"not installed";
-            } catch (const std::exception& e) {
-                failure = [NSString stringWithFormat:@"the element threw: %s", e.what()];
-            }
-        } @catch (NSException* exception) {
-            failure = [NSString stringWithFormat:@"the element raised %@: %@",
-                       exception.name, exception.reason];
-        }
+    @try {
+        const std::string reason = jl::shell::hostElement(g_elements, name.UTF8String ?: "", [&](jl::shell::HostElement& found) {
+            service_ptr arg = fb2k::wrapNSObject(params);
+            service_ptr instance = static_cast<MacElement&>(found).element()->instantiate(arg);
+            id object = instance.is_valid() ? fb2k::unwrapNSObject(instance) : nil;
+            if (![object isKindOfClass:[NSViewController class]]) return false;
+            NSViewController* controller = (NSViewController*)object;
+            // Load the view inside the guards: most components do their real
+            // work in loadView/viewDidLoad, and a throw there must end as a
+            // placeholder, not a crash.
+            (void)controller.view;
+            result = controller;
+            return true;
+        });
+        // An exception's text need not be UTF-8.
+        failure = jl::nsOrNil(reason) ?: [NSString stringWithFormat:@"%s", reason.c_str()];
+    } @catch (NSException* exception) {
+        failure = [NSString stringWithFormat:@"the element raised %@: %@",
+                   exception.name, exception.reason];
     }
 
     if (!result && error) *error = failure;
@@ -110,108 +126,25 @@ void JLShellLog(NSString* message) {
     jl::shell::shellLog().line(message.UTF8String ?: "");
 }
 
-// The element's user-readable name. The SDK marks get_name() "reserved for
-// future use", so tolerate implementations that return nothing.
-template <typename Element>
-static NSString* JLShellElementName(const Element& element) {
-    try {
-        fb2k::stringRef name = element->get_name();
-        if (name.is_valid() && name->c_str()) {
-            NSString* text = [NSString stringWithUTF8String:name->c_str()];
-            if (text.length) return text;
-        }
-    } catch (...) {
-    }
-    return nil;
-}
-
 BOOL JLShellElementResolves(NSString* name) {
-    if (name.length == 0) return NO;
-    const char* cname = name.UTF8String;
-    if (!cname) return NO;
-    try {
-        for (auto element : ui_element_mac::enumerate()) {
-            if (element->match_name(cname) && element->get_guid() != jl::shell::kShellElementGuid) return YES;
-        }
-    } catch (...) {
-    }
-    return NO;
+    return jl::shell::elementResolves(g_elements, name.UTF8String ?: "");
 }
 
 NSString* JLShellElementIdentity(NSString* name) {
-    if (name.length == 0) return nil;
-    const char* cname = name.UTF8String;
-    if (!cname) return nil;
-    try {
-        for (auto element : ui_element_mac::enumerate()) {
-            if (!element->match_name(cname)) continue;
-            const GUID guid = element->get_guid();
-            if (guid == jl::shell::kShellElementGuid) continue;
-            return [NSString stringWithUTF8String:pfc::print_guid(guid).c_str()];
-        }
-    } catch (...) {
-    }
-    return nil;
+    const std::string identity = jl::shell::elementIdentity(g_elements, name.UTF8String ?: "");
+    return identity.empty() ? nil : jl::ns(identity);
 }
 
 NSString* JLShellElementDisplayName(NSString* name) {
-    if (name.length == 0) return nil;
-    const char* cname = name.UTF8String;
-    try {
-        for (auto element : ui_element_mac::enumerate()) {
-            if (element->match_name(cname)) return JLShellElementName(element);
-        }
-    } catch (...) {
-    }
-    return nil;
+    const std::string text = jl::shell::elementDisplayName(g_elements, name.UTF8String ?: "");
+    return text.empty() ? nil : jl::ns(text);
 }
 
 void JLShellLogElementCensus(void) {
-    NSMutableArray<NSString*>* names = [NSMutableArray array];
-    try {
-        for (auto element : ui_element_mac::enumerate()) [names addObject:JLShellElementName(element) ?: @"(unnamed)"];
-    } catch (...) {
-    }
-    [names sortUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
-    JLShellLog([NSString stringWithFormat:@"census: %lu ui_element_mac services: %@",
-                (unsigned long)names.count, [names componentsJoinedByString:@", "]]);
-
-    // Names from a real UI-Layout.txt and from the core binary, then guesses
-    // at the core visualisers' layout names (their display names are known:
-    // Oscilloscope, Peak Meter, VU Meter, Spectrum Analyzer).
-    static const char* const probes[] = {
-        "splitter", "h-splitter", "tabs", "playlist", "playlist-picker", "playlist-manager",
-        "albumlist", "album-list", "library", "albumart", "album-art", "selection-properties",
-        "playback-controls", "seekbar", "console", "audiounit", "refacets",
-        "oscilloscope", "Oscilloscope", "scope",
-        "peakmeter", "peak-meter", "peak_meter", "Peak Meter",
-        "vumeter", "vu-meter", "vu_meter", "VU Meter",
-        "spectrum-analyzer", "spectrum-analyser", "spectrumanalyzer", "spectrum_analyzer", "Spectrum Analyzer",
-        "visualisation", "visualization", "projectM",
+    const auto sort = [](std::vector<std::string>& names) {
+        names = jl::strs([jl::ns(names) sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]);
     };
-    NSMutableArray<NSString*>* hostable = [NSMutableArray array];
-    NSMutableArray<NSString*>* internal = [NSMutableArray array];
-    for (const char* probe : probes) {
-        NSString* owner = nil;
-        try {
-            for (auto element : ui_element_mac::enumerate()) {
-                if (element->match_name(probe)) {
-                    owner = JLShellElementName(element) ?: @"(unnamed)";
-                    break;
-                }
-            }
-        } catch (...) {
-        }
-        if (owner) {
-            [hostable addObject:[NSString stringWithFormat:@"%s -> %@", probe, owner]];
-        } else {
-            [internal addObject:@(probe)];
-        }
-    }
-    JLShellLog([NSString stringWithFormat:@"census: hostable by the shell: %@",
-                hostable.count ? [hostable componentsJoinedByString:@", "] : @"none"]);
-    JLShellLog([NSString stringWithFormat:@"census: no ui_element_mac (core-internal or not installed): %@",
-                internal.count ? [internal componentsJoinedByString:@", "] : @"none"]);
+    for (const std::string& line : jl::shell::elementCensus(g_elements, sort)) jl::shell::shellLog().line(line);
 }
 
 void JLShellMakeFlexible(NSView* view) {
