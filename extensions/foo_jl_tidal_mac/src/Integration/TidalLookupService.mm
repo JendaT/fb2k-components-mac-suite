@@ -119,18 +119,9 @@ jl_tidal_track_facts factsWithStatus(jl_tidal_lookup_status status) {
 
 JLTidalTrack *bestMatch(NSArray<JLTidalTrack *> *tracks, const std::vector<std::string> &artists, const std::string &title,
                         double length) {
-    std::vector<tidal::Track> candidates(tracks.count);
-    std::vector<const tidal::Track *> pointers;
-    for (NSUInteger i = 0; i < tracks.count; i++) {
-        tidal::Track &candidate = candidates[i];
-        candidate.title = jl::str(tracks[i].title);
-        candidate.version = jl::optStr(tracks[i].version);
-        candidate.artist = jl::optStr(tracks[i].artist);
-        candidate.allArtists = jl::strs(tracks[i].allArtists);
-        candidate.duration = tracks[i].duration;
-        pointers.push_back(&candidate);
-    }
-    const auto best = tidal::bestMatch(pointers, artists, title, length);
+    std::vector<const tidal::Track *> candidates;
+    for (JLTidalTrack *track in tracks) candidates.push_back(track.core.get());
+    const auto best = tidal::bestMatch(candidates, artists, title, length);
     return best ? tracks[*best] : nil;
 }
 

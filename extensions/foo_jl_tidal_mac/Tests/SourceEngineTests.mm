@@ -13,9 +13,9 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Services/TidalSourceEngine.h"
-#import "../src/Core/MetadataSeed.h"
 #import "../src/Core/TidalErrors.h"
 #include "../src/Core/TidalNamespace.h"
+#include "tidal/MetadataSeed.h"
 #include "tidal/TidalQuit.h"
 #include "../../../shared/jl_source_contract.h"
 #import "StubURLProtocol.h"
@@ -697,9 +697,12 @@ static void testSearchedTracksKept(void) {
     reset(^StubReply *(NSURLRequest *r, NSInteger i) {
         return [StubReply status:200 json:answer(queryValue(r.URL, @"types"), 10)];
     });
-    NSMutableDictionary<NSString *, JLTidalTrack *> *cache = [NSMutableDictionary dictionary];
+    NSObject *lock = [[NSObject alloc] init];
+    const auto cache = std::make_shared<TrackCache>();
     JLTidalTrackSeeder seeder = ^(NSArray<JLTidalTrack *> *tracks) {
-        @synchronized (cache) { JLTidalSeedTracks(cache, tracks, 500); }
+        ListOf<Track> listed;
+        for (JLTidalTrack *track in tracks) listed.push_back(track.core);
+        @synchronized (lock) { seedTracks(*cache, listed, kTrackCacheLimit); }
     };
     SourceEngine engine = makeEngine(makeStubbedAPI(), seeder);
     auto host = std::make_shared<Host>();
@@ -710,7 +713,7 @@ static void testSearchedTracksKept(void) {
         [others addObject:[[JLTidalTrack alloc] initWithDictionary:item]];
     }
     seeder(others);
-    @synchronized (cache) { CHECK(cache[@"1"] == nil, "kept: the row left the shared cache"); }
+    @synchronized (lock) { CHECK(!cache->contains("1"), "kept: the row left the shared cache"); }
 
     RunPtr row = resolve(host, engine, trackRefs());
     CHECK(ended(row), "kept: resolve completed");

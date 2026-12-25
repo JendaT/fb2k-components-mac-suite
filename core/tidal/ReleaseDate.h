@@ -21,6 +21,10 @@ std::optional<WallTime> parseReleaseDate(std::string_view text);
 std::optional<WallTime> trackReleaseDate(std::string_view text);
 std::optional<WallTime> albumReleaseDate(std::string_view text);
 
+/// When a playlist was changed: "2024-01-15T10:20:30Z" with any zone and
+/// without fractions, or a date as an album's.
+std::optional<WallTime> updatedDate(std::string_view text);
+
 /// The year of a date from the year 1 on.
 int calendarYear(WallTime date);
 

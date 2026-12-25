@@ -26,6 +26,12 @@ std::string replaceText(std::string_view s, std::string_view from, std::string_v
 /// The words between whitespace and line breaks, with one space between them.
 std::string collapseSpaces(std::string_view s);
 
+/// \s of a regular expression. Foundation's whitespace has U+200B too.
+bool isPatternSpace(char32_t c);
+
+/// Without \s at the end.
+std::string_view trimPatternSpace(std::string_view s);
+
 /// At most `units` UTF-16 units. Half of a surrogate pair at the end becomes U+FFFD.
 std::string cutUtf16(std::string_view s, std::size_t units);
 

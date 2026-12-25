@@ -1,74 +1,50 @@
 //
-//  TidalRelated.mm
-//  foo_jl_tidal_mac
+//  TidalRelated.cpp
 //
 
-#import "TidalRelated.h"
+#include "tidal/TidalRelated.h"
+
 #include "tidal/URLUtils.h"
+#include <algorithm>
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
-static const char kRadioPrefix[] = "radio:track:";
-static const char kOfTrackPrefix[] = "of-track:";
+static constexpr std::string_view kRadioPrefix = "radio:track:";
+static constexpr std::string_view kOfTrackPrefix = "of-track:";
 
-// The digits after `prefix`; nil when either is missing.
-static NSString *numericIDAfter(const char *prefix, NSString *identifier) {
-    NSString *start = @(prefix);
-    if (![identifier hasPrefix:start]) return nil;
-    NSString *rest = [identifier substringFromIndex:start.length];
-    return isNumericID(rest) ? rest : nil;
+static std::optional<std::string> numericIdAfter(std::string_view prefix, std::string_view id) {
+    if (!id.starts_with(prefix) || !isNumericId(id.substr(prefix.size()))) return std::nullopt;
+    return std::string(id.substr(prefix.size()));
 }
 
-bool isNumericID(NSString *identifier) {
-    if (identifier.length == 0) return false;
-    for (NSUInteger i = 0; i < identifier.length; ++i) {
-        const unichar c = [identifier characterAtIndex:i];
-        if (c < '0' || c > '9') return false;
-    }
-    return true;
+bool isNumericId(std::string_view id) {
+    return !id.empty() && std::ranges::all_of(id, [](char c) { return c >= '0' && c <= '9'; });
 }
 
-std::string radioID(const std::string &trackID) {
-    return kRadioPrefix + trackID;
-}
+std::string radioId(std::string_view trackId) { return std::string(kRadioPrefix) + std::string(trackId); }
 
-NSString *trackIDOfRadioID(NSString *identifier) {
-    return numericIDAfter(kRadioPrefix, identifier);
-}
+std::optional<std::string> trackIdOfRadioId(std::string_view id) { return numericIdAfter(kRadioPrefix, id); }
 
-std::string ofTrackID(const std::string &trackID) {
-    return kOfTrackPrefix + trackID;
-}
+std::string ofTrackId(std::string_view trackId) { return std::string(kOfTrackPrefix) + std::string(trackId); }
 
-bool isOfTrackID(NSString *identifier) {
-    return [identifier hasPrefix:@(kOfTrackPrefix)];
-}
+bool isOfTrackId(std::string_view id) { return id.starts_with(kOfTrackPrefix); }
 
-NSString *trackIDOfOfTrackID(NSString *identifier) {
-    return numericIDAfter(kOfTrackPrefix, identifier);
-}
+std::optional<std::string> trackIdOfOfTrackId(std::string_view id) { return numericIdAfter(kOfTrackPrefix, id); }
 
-std::optional<RelatedRef> relatedRef(ts_relation relation, const std::string &location,
-                                     const std::function<JLTidalTrack *(NSString *trackID)> &knownTrack) {
+std::optional<RelatedRef> relatedRef(ts_relation relation, std::string_view location,
+                                     const std::function<Shared<Track>(const std::string &trackId)> &knownTrack) {
     // parseUrl takes tidal.com links too; those are no track of this source.
-    if (location.compare(0, 8, "tidal://") != 0) return std::nullopt;
+    if (!location.starts_with("tidal://")) return std::nullopt;
     const auto parsed = parseUrl(location);
     if (!parsed || parsed->type != ContentType::Track) return std::nullopt;
 
-    RelatedRef ref;
-    if (relation == ts_relation_radio) {
-        ref.kind = ts_kind_mix;
-        ref.id = radioID(parsed->id);
-        return ref;
-    }
+    if (relation == ts_relation_radio) return RelatedRef{ts_kind_mix, radioId(parsed->id)};
     if (relation != ts_relation_album && relation != ts_relation_artist) return std::nullopt;
 
-    const bool album = relation == ts_relation_album;
-    JLTidalTrack *track = knownTrack(@(parsed->id.c_str()));
-    NSString *relatedID = album ? track.albumID : track.artistID;
-    ref.kind = album ? ts_kind_album : ts_kind_artist;
-    ref.id = isNumericID(relatedID) ? std::string(relatedID.UTF8String) : ofTrackID(parsed->id);
-    return ref;
+    const bool isAlbum = relation == ts_relation_album;
+    const Shared<Track> track = knownTrack(parsed->id);
+    const std::string id = track ? (isAlbum ? track->albumId : track->artistId).value_or("") : std::string();
+    return RelatedRef{isAlbum ? ts_kind_album : ts_kind_artist, isNumericId(id) ? id : ofTrackId(parsed->id)};
 }
 
-} // namespace tidal
+JL_COMPONENT_END

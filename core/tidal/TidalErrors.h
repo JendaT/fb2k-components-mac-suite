@@ -51,6 +51,13 @@ enum class ErrorCode : std::int64_t {
     Cancelled = 901
 };
 
+/// An error as the core sees it.
+struct Failure {
+    std::optional<ErrorCode> code;  // missing for an error that isn't the component's
+    std::string message;
+    bool timedOut = false;          // a NetworkFailure whose request timed out
+};
+
 /// A refresh failure the refresh token cannot recover from: the grant itself
 /// was rejected, so retrying posts the same dead token forever and only a new
 /// device pairing helps. Everything else (offline, 5xx, 429) is transient and

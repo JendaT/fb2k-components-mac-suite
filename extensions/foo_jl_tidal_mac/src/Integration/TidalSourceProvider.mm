@@ -16,7 +16,7 @@
 #include "../Core/TidalNamespace.h"
 #include "tidal/TidalLog.h"
 #include "tidal/TidalQuit.h"
-#import "../Core/TidalRelated.h"
+#include "tidal/TidalRelated.h"
 #include "tidal/fb2k/TidalSourceGuid.h"
 #include "tidal/URLUtils.h"
 #import "../Services/TidalAuthService.h"
@@ -332,8 +332,9 @@ public:
                  pfc::string_base &id) override {
         bool found = false;
         guarded("related", [&] {
-            const auto ref = relatedRef((ts_relation)relation, location ? location : "", [](NSString *trackID) {
-                return [[JLTidalStreamResolver shared] cachedTrackForID:trackID];
+            const auto ref = relatedRef((ts_relation)relation, location ? location : "", [](const std::string &trackId) {
+                JLTidalTrack *known = [[JLTidalStreamResolver shared] cachedTrackForID:jl::ns(trackId)];
+                return known ? known.core : Shared<Track>();
             });
             if (!ref) return;
             id = ref->id.c_str();

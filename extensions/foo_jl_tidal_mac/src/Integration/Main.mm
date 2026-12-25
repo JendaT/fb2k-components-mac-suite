@@ -11,7 +11,6 @@
 #include "../../../../shared/version.h"
 #include "tidal/fb2k/TidalConfig.h"
 #include "../Core/KeychainHelper.h"
-#include "../Core/StreamCache.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/TidalQuit.h"
 #include "TidalDashCache.h"

@@ -1,92 +1,82 @@
-//
-//  TidalSessionTests.mm
-//  foo_jl_tidal_mac
-//
-//  Unit tests for OAuth session expiry/refresh-window math.
-//
+// Expiry and the time to refresh, and what a session keeps when its tokens change.
+#include "tidal/Session.h"
+#include "common/tests/Check.h"
 
-#import <Foundation/Foundation.h>
-#import "../src/API/TidalSession.h"
-#include "TestHarness.h"
+using namespace jl;
+using namespace jl::tidal;
 
-static void testFreshSession(void) {
-    JLTidalSession *s = [[JLTidalSession alloc] initWithAccessToken:@"tok"
-                                                       refreshToken:@"ref"
-                                                          expiresIn:3600];
-    CHECK(!s.isExpired, "1h session not expired");
-    CHECK(!s.needsRefresh, "1h session outside refresh buffer");
-    CHECK(s.isValid, "1h session valid");
+namespace {
+
+const WallTime now = fromUnixSeconds(1778307200);
+
+Session session(double expiresIn) { return {.accessToken = "tok", .refreshToken = "ref", .expiry = expiryAfter(expiresIn, now)}; }
+
 }
 
-static void testNearExpiry(void) {
-    // Inside the 5-minute refresh buffer but not yet expired
-    JLTidalSession *s = [[JLTidalSession alloc] initWithAccessToken:@"tok"
-                                                       refreshToken:@"ref"
-                                                          expiresIn:100];
-    CHECK(!s.isExpired, "100s session not yet expired");
-    CHECK(s.needsRefresh, "100s session needs refresh (5min buffer)");
-    CHECK(s.isValid, "100s session still valid");
+TEST(fresh) {
+    CHECK(!session(3600).isExpired(now));
+    CHECK(!session(3600).needsRefresh(now));
+    CHECK(session(3600).isValid(now));
 }
 
-static void testExpired(void) {
-    JLTidalSession *s = [[JLTidalSession alloc] initWithAccessToken:@"tok"
-                                                       refreshToken:@"ref"
-                                                          expiresIn:-10];
-    CHECK(s.isExpired, "past-expiry session expired");
-    CHECK(s.needsRefresh, "expired session needs refresh");
-    CHECK(!s.isValid, "expired session invalid");
+TEST(nearExpiry) {
+    CHECK(!session(100).isExpired(now));
+    CHECK(session(100).needsRefresh(now));
+    CHECK(session(100).isValid(now));
 }
 
-static void testEmptyToken(void) {
-    JLTidalSession *s = [[JLTidalSession alloc] initWithAccessToken:@""
-                                                       refreshToken:@"ref"
-                                                          expiresIn:3600];
-    CHECK(!s.isValid, "empty access token invalid even when unexpired");
+TEST(expired) {
+    CHECK(session(-10).isExpired(now));
+    CHECK(session(-10).needsRefresh(now));
+    CHECK(!session(-10).isValid(now));
 }
 
-static void testTokenUpdatePreservesIdentity(void) {
-    JLTidalSession *s = [[JLTidalSession alloc] initWithAccessToken:@"old"
-                                                       refreshToken:@"ref"
-                                                          expiresIn:-10
-                                                             userId:@"u1"
-                                                           username:@"jenda"
-                                                        countryCode:@"CZ"];
-    JLTidalSession *updated = [s sessionByUpdatingAccessToken:@"new" expiresIn:3600];
-    CHECK_STREQ(updated.accessToken, @"new", "access token replaced");
-    CHECK_STREQ(updated.refreshToken, @"ref", "refresh token preserved");
-    CHECK_STREQ(updated.userId, @"u1", "userId preserved");
-    CHECK_STREQ(updated.username, @"jenda", "username preserved");
-    CHECK_STREQ(updated.countryCode, @"CZ", "countryCode preserved");
-    CHECK(updated.isValid, "updated session valid");
-    CHECK(!s.isValid, "original session untouched (immutable)");
+TEST(limits) {
+    CHECK(session(0).isExpired(now));
+    CHECK(!session(0.001).isExpired(now));
+    CHECK(session(kTokenRefreshBuffer).needsRefresh(now));
+    CHECK(!session(kTokenRefreshBuffer + 0.001).needsRefresh(now));
 }
 
-static void testClientKind(void) {
-    JLTidalSession *legacy = [[JLTidalSession alloc] initWithAccessToken:@"t" refreshToken:@"r"
-                                                               expiresIn:3600];
-    CHECK_EQ(legacy.clientKind, JLTidalClientKindDeviceCode, "initializers without a kind mean DeviceCode");
-
-    JLTidalSession *browser = [[JLTidalSession alloc] initWithAccessToken:@"t" refreshToken:@"r"
-                                                                expiresIn:3600 userId:@"u" username:nil
-                                                                    email:nil countryCode:@"CZ"
-                                                               clientKind:JLTidalClientKindPKCE];
-    CHECK_EQ(browser.clientKind, JLTidalClientKindPKCE, "designated initializer keeps PKCE");
-    JLTidalSession *updated = [browser sessionByUpdatingAccessToken:@"t2" expiresIn:3600];
-    CHECK_EQ(updated.clientKind, JLTidalClientKindPKCE, "access-token update keeps PKCE");
-    JLTidalSession *filled = [browser sessionByFillingUserId:@"other" countryCode:@"US"];
-    CHECK_EQ(filled.clientKind, JLTidalClientKindPKCE, "filling keeps PKCE");
-    CHECK_STREQ(filled.userId, @"u", "filling never overwrites a userId");
-    CHECK_STREQ(filled.countryCode, @"CZ", "filling never overwrites a countryCode");
+TEST(emptyToken) {
+    Session s = session(3600);
+    s.accessToken.clear();
+    CHECK(!s.isValid(now));
 }
 
-int main(void) {
-    @autoreleasepool {
-        testFreshSession();
-        testNearExpiry();
-        testExpired();
-        testEmptyToken();
-        testTokenUpdatePreservesIdentity();
-        testClientKind();
-    }
-    return testHarnessFinish("TidalSession");
+TEST(newTokenKeepsIdentity) {
+    Session s = session(-10);
+    s.userId = "u1";
+    s.username = "name";
+    s.countryCode = "CZ";
+    const Session updated = s.withAccessToken("new", 3600, now);
+    CHECK_EQ(updated.accessToken, "new");
+    CHECK_EQ(updated.refreshToken, "ref");
+    CHECK(updated.userId == "u1");
+    CHECK(updated.username == "name");
+    CHECK(updated.countryCode == "CZ");
+    CHECK(updated.isValid(now));
+    CHECK(!s.isValid(now));
+}
+
+TEST(clientKind) {
+    CHECK(session(3600).clientKind == ClientKind::DeviceCode);
+    Session browser = session(3600);
+    browser.clientKind = ClientKind::Pkce;
+    browser.userId = "u";
+    browser.countryCode = "CZ";
+    CHECK(browser.withAccessToken("t2", 3600, now).clientKind == ClientKind::Pkce);
+    const Session filled = browser.filled("other", "US");
+    CHECK(filled.clientKind == ClientKind::Pkce);
+    CHECK(filled.userId == "u");
+    CHECK(filled.countryCode == "CZ");
+}
+
+TEST(filling) {
+    Session s = session(3600);
+    s.userId = "";
+    const Session filled = s.filled("id", std::nullopt);
+    CHECK(filled.userId == "id");
+    CHECK(!filled.countryCode);
+    CHECK(filled.expiry == s.expiry);
 }

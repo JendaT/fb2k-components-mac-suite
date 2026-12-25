@@ -100,7 +100,6 @@ static const NSTimeInterval kTidalDeviceCodePollInterval = jl::tidal::kDeviceCod
 // Device code expiration (seconds) - typically 300s from API
 static const NSTimeInterval kTidalDeviceCodeDefaultExpiry = 300.0;
 
-static const NSTimeInterval kTidalStreamCacheTTL = jl::tidal::kStreamCacheTtl;
 static const NSTimeInterval kTidalTokenRefreshBuffer = jl::tidal::kTokenRefreshBuffer;
 
 #pragma mark - Rate Limiting

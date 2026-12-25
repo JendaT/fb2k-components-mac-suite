@@ -1,33 +1,44 @@
 //
-//  MetadataSeed.mm
-//  foo_jl_tidal_mac
+//  MetadataSeed.cpp
 //
 
-#import "MetadataSeed.h"
+#include "tidal/MetadataSeed.h"
 
-void JLTidalSeedTracks(NSMutableDictionary<NSString *, JLTidalTrack *> *cache,
-                       NSArray<JLTidalTrack *> *tracks, NSUInteger max) {
-    NSMutableSet<NSString *> *listed = [NSMutableSet setWithCapacity:tracks.count];
-    NSMutableArray<JLTidalTrack *> *fresh = [NSMutableArray array];
-    for (JLTidalTrack *track in tracks) {
-        NSString *trackID = track.trackID;
-        if (trackID.length == 0 || [listed containsObject:trackID]) continue;
-        [listed addObject:trackID];
-        if (!cache[trackID] && fresh.count < max) [fresh addObject:track];
+#include <set>
+
+JL_COMPONENT_BEGIN(tidal)
+
+void seedTracks(TrackCache &cache, std::span<const Shared<Track>> tracks, std::size_t limit) {
+    std::set<std::string_view> listed;
+    ListOf<Track> fresh;
+    for (const Shared<Track> &track : tracks) {
+        if (track->id.empty() || !listed.insert(track->id).second) continue;
+        if (!cache.contains(track->id) && fresh.size() < limit) fresh.push_back(track);
     }
-    if (fresh.count == 0) return;
+    if (fresh.empty()) return;
 
-    if (cache.count + fresh.count > max) {
-        NSUInteger excess = cache.count + fresh.count - max;
-        for (NSString *trackID in cache.allKeys) {
-            if (excess == 0) break;
-            if ([listed containsObject:trackID]) continue;
-            [cache removeObjectForKey:trackID];
+    std::size_t excess = cache.size() + fresh.size() > limit ? cache.size() + fresh.size() - limit : 0;
+    for (auto it = cache.begin(); it != cache.end() && excess > 0;) {
+        if (listed.contains(it->first)) {
+            ++it;
+        } else {
+            it = cache.erase(it);
             --excess;
         }
     }
-    for (JLTidalTrack *track in fresh) {
-        if (cache.count >= max) break;
-        cache[track.trackID] = track;
+    for (const Shared<Track> &track : fresh) {
+        if (cache.size() >= limit) break;
+        cache.emplace(track->id, track);
     }
 }
+
+void cacheTrack(TrackCache &cache, std::string_view trackId, Shared<Track> track, std::size_t limit) {
+    if (cache.size() >= limit) cache.erase(cache.begin(), std::next(cache.begin(), static_cast<std::ptrdiff_t>(cache.size() / 2)));
+    if (track) {
+        cache.insert_or_assign(std::string(trackId), std::move(track));
+    } else if (const auto it = cache.find(trackId); it != cache.end()) {
+        cache.erase(it);
+    }
+}
+
+JL_COMPONENT_END

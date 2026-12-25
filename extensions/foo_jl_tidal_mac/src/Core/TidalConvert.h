@@ -10,6 +10,8 @@
 #import "../../../../shared/mac/Bridge.h"
 #include "TidalNamespace.h"
 #include "common/DateTime.h"
+#include "common/Json.h"
+#include <stdexcept>
 
 JL_COMPONENT_BEGIN(tidal)
 
@@ -27,6 +29,45 @@ inline NSString *_Nullable nsOrNil(const std::optional<std::string> &s) { return
 
 inline std::optional<std::vector<std::string>> optStrs(NSArray<NSString *> *_Nullable a) {
     return a ? std::optional(strs(a)) : std::nullopt;
+}
+
+inline WallTime wallNow() { return wallTime([NSDate date]); }
+
+/// An answer read by NSJSONSerialization. What JSON doesn't have is null.
+inline Json jsonFrom(id _Nullable value) {
+    if ([value isKindOfClass:[NSString class]]) return Json::string(str(value));
+    if ([value isKindOfClass:[NSNumber class]]) {
+        if (CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) return Json::boolean([value boolValue]);
+        const bool isDecimal = [value isKindOfClass:[NSDecimalNumber class]];
+        if (!isDecimal && CFNumberIsFloatType((__bridge CFNumberRef)value)) return Json::number([value doubleValue]);
+        auto number = parseJson(str([value stringValue]), {.allowFragment = true});
+        return number ? std::move(number.value()) : Json::number([value doubleValue]);
+    }
+    if ([value isKindOfClass:[NSArray class]]) {
+        Json::Array items;
+        for (id item in (NSArray *)value) items.push_back(jsonFrom(item));
+        return Json::array(std::move(items));
+    }
+    if ([value isKindOfClass:[NSDictionary class]]) {
+        Json::Object members;
+        for (id key in (NSDictionary *)value) {
+            if ([key isKindOfClass:[NSString class]]) members.push_back({str(key), jsonFrom(((NSDictionary *)value)[key])});
+        }
+        return Json::object(std::move(members));
+    }
+    return Json();
+}
+
+/// Calls `read`; a value it refuses raises, as a message the value doesn't
+/// understand does.
+template <class Read> auto raising(Read read) {
+    std::string refused;
+    try {
+        return read();
+    } catch (const std::invalid_argument &e) {
+        refused = e.what();
+    }
+    @throw [NSException exceptionWithName:NSInvalidArgumentException reason:ns(refused) userInfo:nil];
 }
 
 /// The order of names in the user's language.

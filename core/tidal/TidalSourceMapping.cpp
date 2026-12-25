@@ -1,143 +1,113 @@
 //
-//  TidalSourceMapping.mm
-//  foo_jl_tidal_mac
+//  TidalSourceMapping.cpp
 //
 
-#import "TidalSourceMapping.h"
-#import "TidalConvert.h"
+#include "tidal/TidalSourceMapping.h"
+
+#include "common/Text.h"
 #include "tidal/BrowserLogic.h"
-#import "TidalErrors.h"
+#include "tidal/ReleaseDate.h"
+#include "tidal/TextRules.h"
 #include "tidal/URLUtils.h"
+#include <algorithm>
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
-namespace {
+using MediaTags = std::optional<std::vector<std::string>>;
 
-std::string utf8(NSString *s) {
-    return s.length ? std::string(s.UTF8String ?: "") : std::string();
+static std::string yearOf(const std::optional<WallTime> &date) {
+    if (!date) return {};
+    const std::string year = std::to_string(calendarYear(*date));
+    return year.size() < 4 ? std::string(4 - year.size(), '0') + year : year;
 }
 
-// TIDAL's release dates are calendar dates parsed in UTC (TidalModels.mm),
-// so the year is read in UTC too.
-NSString *yearOf(NSDate *date) {
-    if (!date) return nil;
-    static NSCalendar *calendar;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
-        calendar.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
-    });
-    return [NSString stringWithFormat:@"%04ld", (long)[calendar component:NSCalendarUnitYear fromDate:date]];
+static std::string trackCount(std::int64_t n) { return n <= 0 ? std::string() : text::counted(n, "track", "tracks"); }
+
+// Both with a middle dot between them, or the one that isn't empty.
+static std::string joined(const std::string &a, const std::string &b) {
+    return a.empty() || b.empty() ? a + b : a + " \xC2\xB7 " + b;
 }
 
-NSString *trackCount(NSInteger n) {
-    if (n <= 0) return nil;
-    return [NSString stringWithFormat:@"%ld %@", (long)n, n == 1 ? @"track" : @"tracks"];
-}
-
-// The non-empty parts joined with a middle dot.
-std::string joined(NSArray<NSString *> *parts) {
-    NSMutableArray<NSString *> *kept = [NSMutableArray array];
-    for (NSString *part in parts) {
-        if (part.length) [kept addObject:part];
-    }
-    return utf8([kept componentsJoinedByString:@" · "]);
-}
-
-bool isAtmos(NSArray<NSString *> *mediaTags) {
-    return [mediaTags containsObject:@"DOLBY_ATMOS"];
+static bool isAtmos(const MediaTags &mediaTags) {
+    return mediaTags && std::ranges::find(*mediaTags, "DOLBY_ATMOS") != mediaTags->end();
 }
 
 // The quality the browser's badge shows is hi-res.
-bool shownHiRes(NSString *audioQuality, NSArray<NSString *> *mediaTags) {
-    const auto shown = displayQuality(jl::optStr(audioQuality), optStrs(mediaTags));
+static bool isShownHiRes(const OptionalText &audioQuality, const MediaTags &mediaTags) {
+    const auto shown = displayQuality(audioQuality, mediaTags);
     return shown == "HI_RES_LOSSLESS" || shown == "HI_RES";
 }
 
-// A network failure whose transport error, carried under
-// NSUnderlyingErrorKey (TidalAPI.mm), was NSURLSession's timeout.
-bool timedOut(NSError *error) {
-    NSError *underlying = error.userInfo[NSUnderlyingErrorKey];
-    return [underlying isKindOfClass:[NSError class]] && [underlying.domain isEqualToString:NSURLErrorDomain] &&
-           underlying.code == NSURLErrorTimedOut;
+std::string artworkUrl(const OptionalText &imageId) {
+    if (!imageId || imageId->empty() ||
+        imageId->find_first_not_of("0123456789abcdefABCDEF-") != std::string::npos) {
+        return {};
+    }
+    std::string path = *imageId;
+    std::ranges::replace(path, '-', '/');
+    return "https://resources.tidal.com/images/" + path + "/320x320.jpg";
 }
 
-} // namespace
-
-std::string artworkURL(NSString *imageID) {
-    if (imageID.length == 0) return std::string();
-    static NSCharacterSet *invalid;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        invalid = [[NSCharacterSet characterSetWithCharactersInString:
-                    @"0123456789abcdefABCDEF-"] invertedSet];
-    });
-    if ([imageID rangeOfCharacterFromSet:invalid].location != NSNotFound) return std::string();
-    NSString *path = [imageID stringByReplacingOccurrencesOfString:@"-" withString:@"/"];
-    return utf8([NSString stringWithFormat:@"https://resources.tidal.com/images/%@/320x320.jpg", path]);
-}
-
-std::string qualityBadge(NSString *audioQuality, NSArray<NSString *> *mediaTags) {
+std::string qualityBadge(const OptionalText &audioQuality, const MediaTags &mediaTags) {
     if (isAtmos(mediaTags)) return "ATMOS";
-    if (shownHiRes(audioQuality, mediaTags)) return "HI-RES";
-    return std::string();
+    return isShownHiRes(audioQuality, mediaTags) ? "HI-RES" : "";
 }
 
-std::string qualityBadgeNote(NSString *audioQuality, NSArray<NSString *> *mediaTags) {
-    if (!isAtmos(mediaTags)) return std::string();
-    if (shownHiRes(audioQuality, mediaTags)) return "Dolby Atmos mix on TIDAL. Plays here in stereo, Hi-Res.";
-    return "Dolby Atmos mix on TIDAL. Plays here in stereo.";
+std::string qualityBadgeNote(const OptionalText &audioQuality, const MediaTags &mediaTags) {
+    if (!isAtmos(mediaTags)) return {};
+    return isShownHiRes(audioQuality, mediaTags) ? "Dolby Atmos mix on TIDAL. Plays here in stereo, Hi-Res."
+                                                 : "Dolby Atmos mix on TIDAL. Plays here in stereo.";
 }
 
-TidalEntityView entityViewForTrack(JLTidalTrack *track) {
+TidalEntityView entityViewForTrack(const Track &track) {
     TidalEntityView view;
     view.kind = ts_kind_track;
-    view.id = utf8(track.trackID);
-    view.location = track.trackID.length ? trackUrl(view.id) : std::string();
-    view.title = utf8(track.displayTitle);
-    view.subtitle = utf8(track.artist);
-    view.detail = joined(@[track.album ?: @"", yearOf(track.releaseDate) ?: @""]);
-    view.duration = (double)track.duration;
-    view.isrc = utf8(track.isrc);
+    view.id = track.id;
+    if (!track.id.empty()) view.location = trackUrl(track.id);
+    view.title = track.displayTitle();
+    view.subtitle = track.artist.value_or("");
+    view.detail = joined(track.album.value_or(""), yearOf(track.releaseDate));
+    view.duration = static_cast<double>(track.duration);
+    view.isrc = track.isrc.value_or("");
     view.badge = qualityBadge(track.audioQuality, track.mediaTags);
     view.badgeNote = qualityBadgeNote(track.audioQuality, track.mediaTags);
-    view.artwork = artworkURL(track.coverID);
+    view.artwork = artworkUrl(track.coverId);
     view.isExplicit = track.isExplicit;
-    // The test playback uses (TidalStreamResolver.mm).
-    view.isUnavailable = track && (!track.allowStreaming || !track.streamReady);
+    // The test playback uses.
+    view.isUnavailable = !track.allowStreaming || !track.streamReady;
     return view;
 }
 
-TidalEntityView entityViewForAlbum(JLTidalAlbum *album) {
+TidalEntityView entityViewForAlbum(const Album &album) {
     TidalEntityView view;
     view.kind = ts_kind_album;
-    view.id = utf8(album.albumID);
-    view.title = utf8(album.title);
-    view.subtitle = utf8(album.artist);
-    view.detail = joined(@[yearOf(album.releaseDate) ?: @"", trackCount(album.numberOfTracks) ?: @""]);
-    view.duration = (double)album.duration;
-    view.badge = qualityBadge(album.audioQuality, nil);
-    view.artwork = artworkURL(album.coverID);
+    view.id = album.id;
+    view.title = album.title;
+    view.subtitle = album.artist.value_or("");
+    view.detail = joined(yearOf(album.releaseDate), trackCount(album.numberOfTracks));
+    view.duration = static_cast<double>(album.duration);
+    view.badge = qualityBadge(album.audioQuality, std::nullopt);
+    view.artwork = artworkUrl(album.coverId);
     return view;
 }
 
-TidalEntityView entityViewForArtist(JLTidalArtist *artist) {
+TidalEntityView entityViewForArtist(const Artist &artist) {
     TidalEntityView view;
     view.kind = ts_kind_artist;
-    view.id = utf8(artist.artistID);
-    view.title = utf8(artist.name);
-    view.artwork = artworkURL(artist.pictureID);
+    view.id = artist.id;
+    view.title = artist.name;
+    view.artwork = artworkUrl(artist.pictureId);
     return view;
 }
 
-TidalEntityView entityViewForPlaylist(JLTidalPlaylist *playlist) {
+TidalEntityView entityViewForPlaylist(const Playlist &playlist) {
     TidalEntityView view;
     view.kind = ts_kind_playlist;
-    view.id = utf8(playlist.playlistUUID);
-    view.title = utf8(playlist.title);
-    view.detail = joined(@[trackCount(playlist.numberOfTracks) ?: @""]);
-    view.duration = (double)playlist.duration;
-    view.artwork = artworkURL(playlist.coverID);
+    view.id = playlist.uuid;
+    view.title = playlist.title;
+    view.detail = trackCount(playlist.numberOfTracks);
+    view.duration = static_cast<double>(playlist.duration);
+    view.artwork = artworkUrl(playlist.coverId);
     return view;
 }
 
@@ -149,58 +119,37 @@ ts_state sourceState(bool hasSession, TidalRefresh lastRefresh) {
     return isSignedIn(hasSession, lastRefresh) ? ts_state_ready : ts_state_signed_out;
 }
 
-TidalSourceStatus sourceStatus(NSError *error, bool hasSession, TidalRefresh lastRefresh) {
-    TidalSourceStatus out;
-    if (!error) return out;
-    NSString *message = error.localizedDescription;
-    if (![error.domain isEqualToString:JLTidalErrorDomain]) {
-        out.status = ts_status_failed;
-        out.message = utf8(message);
-        return out;
-    }
-    switch ((JLTidalErrorCode)error.code) {
-        case JLTidalErrorNotAuthenticated:
-        case JLTidalErrorTokenRefreshFailed:
+TidalSourceStatus sourceStatus(const std::optional<Failure> &failure, bool hasSession, TidalRefresh lastRefresh) {
+    if (!failure) return {};
+    TidalSourceStatus out{.status = ts_status_failed, .message = failure->message};
+    if (!failure->code) return out;
+    switch (*failure->code) {
+        case ErrorCode::NotAuthenticated:
+        case ErrorCode::TokenRefreshFailed:
             if (!isSignedIn(hasSession, lastRefresh)) {
                 out.status = ts_status_signed_out;
-            } else if (lastRefresh == TidalRefresh::failed || error.code == JLTidalErrorTokenRefreshFailed) {
+            } else if (lastRefresh == TidalRefresh::failed || *failure->code == ErrorCode::TokenRefreshFailed) {
                 out.status = ts_status_offline;
             } else {
-                out.status = ts_status_failed;
                 out.shown = "TIDAL refused the sign-in";
             }
             break;
-        case JLTidalErrorInvalidGrant:
-            out.status = ts_status_signed_out;
-            break;
-        case JLTidalErrorNetworkFailure:
-            out.status = timedOut(error) ? ts_status_timeout : ts_status_offline;
-            break;
-        case JLTidalErrorRateLimited:
-            out.status = ts_status_rate_limited;
-            break;
-        case JLTidalErrorCancelled:
-            out.status = ts_status_cancelled;
-            return out;
-        case JLTidalErrorNoRadio:
-            out.status = ts_status_failed;
-            out.shown = utf8(message);
-            break;
-        default:
-            out.status = ts_status_failed;
-            break;
+        case ErrorCode::InvalidGrant: out.status = ts_status_signed_out; break;
+        case ErrorCode::NetworkFailure: out.status = failure->timedOut ? ts_status_timeout : ts_status_offline; break;
+        case ErrorCode::RateLimited: out.status = ts_status_rate_limited; break;
+        case ErrorCode::Cancelled: return {.status = ts_status_cancelled};
+        case ErrorCode::NoRadio: out.shown = failure->message; break;
+        default: break;
     }
-    out.message = utf8(message);
     return out;
 }
 
-uint32_t sourceTotal(NSInteger reported, size_t rows) {
-    static const NSInteger kSearchCountCeiling = 300;
-    if (reported < 0 || (size_t)reported < rows || reported == kSearchCountCeiling ||
-        reported >= (NSInteger)ts_total_unknown) {
+uint32_t sourceTotal(std::int64_t reported, std::size_t rows) {
+    constexpr std::int64_t searchCountCeiling = 300;
+    if (reported < static_cast<std::int64_t>(rows) || reported == searchCountCeiling || reported >= ts_total_unknown) {
         return ts_total_unknown;
     }
-    return (uint32_t)reported;
+    return static_cast<uint32_t>(reported);
 }
 
 std::string resolveMessage(ts_status status) {
@@ -209,8 +158,8 @@ std::string resolveMessage(ts_status status) {
         case ts_status_offline: return "TIDAL is offline";
         case ts_status_rate_limited: return "TIDAL is busy. Try again in a moment.";
         case ts_status_timeout: return "TIDAL isn't answering";
-        default: return std::string();
+        default: return {};
     }
 }
 
-} // namespace tidal
+JL_COMPONENT_END

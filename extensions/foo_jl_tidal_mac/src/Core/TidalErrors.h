@@ -8,6 +8,7 @@
 #pragma once
 
 #import <Foundation/Foundation.h>
+#import "../../../../shared/mac/Bridge.h"
 #include "tidal/TidalErrors.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -64,6 +65,18 @@ static inline NSError *JLTidalError(JLTidalErrorCode code, NSString * _Nullable 
         userInfo = @{NSLocalizedDescriptionKey: message};
     }
     return [NSError errorWithDomain:JLTidalErrorDomain code:code userInfo:userInfo];
+}
+
+// An error for the core; nothing for nil. A NetworkFailure keeps the transport's
+// error under NSUnderlyingErrorKey (TidalAPI.mm), which tells a timeout.
+static inline std::optional<jl::tidal::Failure> JLTidalFailure(NSError * _Nullable error) {
+    if (!error) return std::nullopt;
+    jl::tidal::Failure failure{.message = jl::str(error.localizedDescription)};
+    if ([error.domain isEqualToString:JLTidalErrorDomain]) failure.code = static_cast<jl::tidal::ErrorCode>(error.code);
+    NSError *underlying = error.userInfo[NSUnderlyingErrorKey];
+    failure.timedOut = [underlying isKindOfClass:[NSError class]] &&
+                       [underlying.domain isEqualToString:NSURLErrorDomain] && underlying.code == NSURLErrorTimedOut;
+    return failure;
 }
 
 // Looks at the code alone, whatever the domain is.

@@ -31,7 +31,7 @@ public:
 
     // A number after any space and marks of the writing direction.
     std::optional<std::int64_t> number() {
-        skip([](char32_t c) { return isSpace(c) || c == 0x200E || c == 0x200F; });
+        skip([](char32_t c) { return isPatternSpace(c) || c == 0x200E || c == 0x200F; });
         skip([](char32_t c) { return isDirectionMark(c) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069); });
         std::optional<std::int64_t> value;
         while (!rest_.empty()) {
@@ -55,7 +55,7 @@ public:
             return true;
         }
         const std::size_t before = rest_.size();
-        skip([](char32_t c) { return isSpace(c) || isDirectionMark(c) || c == '-' || c == '/' || c == '.' || c == ','; });
+        skip([](char32_t c) { return isPatternSpace(c) || isDirectionMark(c) || c == '-' || c == '/' || c == '.' || c == ','; });
         return rest_.size() < before;
     }
 
@@ -63,8 +63,6 @@ public:
 
 private:
     static bool isDirectionMark(char32_t c) { return c == 0x61C || c == 0x200E || c == 0x200F; }
-
-    static bool isSpace(char32_t c) { return c != 0x200B && text::isWhitespace(c, text::TrimSet::WhitespaceAndNewlines); }
 
     template <class Set> void skip(Set contains) {
         while (!rest_.empty()) {
@@ -105,6 +103,18 @@ std::optional<WallTime> trackReleaseDate(std::string_view text) {
 std::optional<WallTime> albumReleaseDate(std::string_view text) {
     if (text::utf16Length(text) < 10) return std::nullopt;
     return parseReleaseDate(text);
+}
+
+std::optional<WallTime> updatedDate(std::string_view text) {
+    constexpr std::size_t dateLength = 10;
+    if (text.size() > dateLength && text[dateLength] == 'T' && text.find('.') == std::string_view::npos) {
+        // The day by the calendar above, the time as on any other day.
+        const auto day = parseReleaseDate(text.substr(0, dateLength));
+        const std::string_view epoch = "1970-01-01";
+        const auto time = parseIso8601(std::string(epoch) + std::string(text.substr(dateLength)));
+        if (day && time) return *day + time->time_since_epoch();
+    }
+    return albumReleaseDate(text);
 }
 
 int calendarYear(WallTime date) {

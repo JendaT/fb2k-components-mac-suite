@@ -16,14 +16,15 @@
 
 #import <Foundation/Foundation.h>
 #import "TidalSearchService.h"
-#import "../Core/TidalSourceMapping.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/TidalSourceMapping.h"
 
 @class JLTidalAlbumArtistStore;
 
 NS_ASSUME_NONNULL_BEGIN
 
 /// What to resolve: a kind and TIDAL's id for it (the query text for
-/// ts_kind_query, tidal::radioID for ts_kind_mix; an album or artist also takes
+/// ts_kind_query, tidal::radioId for ts_kind_mix; an album or artist also takes
 /// tidal::ofTrackID).
 @interface JLTidalResolveRef : NSObject
 @property (nonatomic, readonly) tidal::ts_kind kind;

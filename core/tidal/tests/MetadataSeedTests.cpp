@@ -1,87 +1,100 @@
-//
-//  MetadataSeedTests.mm
-//  foo_jl_tidal_mac
-//
-//  JLTidalSeedTracks: a cache with room, a full one, entries never
-//  overwritten, more tracks than the limit, listed entries kept, duplicates.
-//
+// A cache with room, a full one, entries never overwritten, more tracks than the limit, listed entries kept, duplicates.
+#include "tidal/MetadataSeed.h"
+#include "common/tests/Check.h"
 
-#import <Foundation/Foundation.h>
-#import "../src/Core/MetadataSeed.h"
-#include "TestHarness.h"
+using namespace jl;
+using namespace jl::tidal;
 
-static JLTidalTrack *track(NSInteger trackID, NSString *title) {
-    return [[JLTidalTrack alloc] initWithDictionary:@{@"id": @(trackID), @"title": title}];
+namespace {
+
+Shared<Track> track(int id, const std::string& title = "list") {
+    return std::make_shared<const Track>(Track{.id = std::to_string(id), .title = title});
 }
 
-static NSArray<JLTidalTrack *> *tracks(NSInteger first, NSInteger count) {
-    NSMutableArray *out = [NSMutableArray array];
-    for (NSInteger i = 0; i < count; ++i) [out addObject:track(first + i, @"list")];
+ListOf<Track> tracks(int first, int count) {
+    ListOf<Track> out;
+    for (int i = 0; i < count; ++i) out.push_back(track(first + i));
     return out;
 }
 
-static NSString *key(NSInteger trackID) {
-    return [NSString stringWithFormat:@"%ld", (long)trackID];
-}
-
-static NSUInteger cachedCount(NSDictionary *cache, NSInteger first, NSInteger count) {
-    NSUInteger found = 0;
-    for (NSInteger i = 0; i < count; ++i) {
-        if (cache[key(first + i)]) ++found;
-    }
+int cachedCount(const TrackCache& cache, int first, int count) {
+    int found = 0;
+    for (int i = 0; i < count; ++i) found += cache.contains(std::to_string(first + i));
     return found;
 }
 
-int main(void) {
-    @autoreleasepool {
-        // Room for all.
-        NSMutableDictionary<NSString *, JLTidalTrack *> *cache = [NSMutableDictionary dictionary];
-        JLTidalSeedTracks(cache, tracks(1, 10), 50);
-        CHECK_EQ(cache.count, 10u, "room: all stored (%lu)", (unsigned long)cache.count);
-        CHECK_STREQ(cache[@"1"].trackID, @"1", "room: stored under its id");
-        JLTidalSeedTracks(cache, @[], 50);
-        CHECK_EQ(cache.count, 10u, "no tracks: unchanged");
+}
 
-        // Never overwritten.
-        cache[@"5"] = track(5, @"rich");
-        JLTidalSeedTracks(cache, tracks(1, 12), 50);
-        CHECK_STREQ(cache[@"5"].title, @"rich", "overwrite: the cached entry stays");
-        CHECK_EQ(cache.count, 12u, "overwrite: the two new ones stored");
+TEST(room) {
+    TrackCache cache;
+    seedTracks(cache, tracks(1, 10), 50);
+    CHECK_EQ(cache.size(), 10u);
+    CHECK_EQ(cache.at("1")->id, "1");
+    seedTracks(cache, {}, 50);
+    CHECK_EQ(cache.size(), 10u);
 
-        // Full: just enough evicted, all new ones stored.
-        [cache removeAllObjects];
-        JLTidalSeedTracks(cache, tracks(100, 50), 50);
-        CHECK_EQ(cache.count, 50u, "full: filled to the limit");
-        JLTidalSeedTracks(cache, tracks(1000, 10), 50);
-        CHECK_EQ(cache.count, 50u, "full: still at the limit (%lu)", (unsigned long)cache.count);
-        CHECK_EQ(cachedCount(cache, 1000, 10), 10u, "full: the new tracks are in");
-        CHECK_EQ(cachedCount(cache, 100, 50), 40u, "full: ten old ones evicted, no more");
+    // A cached entry stays.
+    cache["5"] = track(5, "rich");
+    seedTracks(cache, tracks(1, 12), 50);
+    CHECK_EQ(cache.at("5")->title, "rich");
+    CHECK_EQ(cache.size(), 12u);
+}
 
-        // Listed entries are not evicted for the others in the same list.
-        [cache removeAllObjects];
-        JLTidalSeedTracks(cache, tracks(1, 50), 50);
-        JLTidalSeedTracks(cache, tracks(31, 40), 50);  // 31-50 cached, 51-70 new
-        CHECK_EQ(cachedCount(cache, 31, 40), 40u, "listed: old and new ones of the list are in");
-        CHECK_EQ(cache.count, 50u, "listed: at the limit");
+TEST(full) {
+    TrackCache cache;
+    seedTracks(cache, tracks(100, 50), 50);
+    CHECK_EQ(cache.size(), 50u);
+    seedTracks(cache, tracks(1000, 10), 50);
+    CHECK_EQ(cache.size(), 50u);
+    CHECK_EQ(cachedCount(cache, 1000, 10), 10);
+    CHECK_EQ(cachedCount(cache, 100, 50), 40);
+}
 
-        // More tracks than the limit: the first ones.
-        [cache removeAllObjects];
-        JLTidalSeedTracks(cache, tracks(1, 5), 50);
-        JLTidalSeedTracks(cache, tracks(200, 120), 50);
-        CHECK_EQ(cache.count, 50u, "many: at the limit (%lu)", (unsigned long)cache.count);
-        CHECK_EQ(cachedCount(cache, 200, 50), 50u, "many: the first 50 of the list");
+TEST(listedEntriesStay) {
+    TrackCache cache;
+    seedTracks(cache, tracks(1, 50), 50);
+    seedTracks(cache, tracks(31, 40), 50);
+    CHECK_EQ(cachedCount(cache, 31, 40), 40);
+    CHECK_EQ(cache.size(), 50u);
+}
 
-        // More than the limit, part of them cached: nothing listed is evicted.
-        JLTidalSeedTracks(cache, tracks(220, 100), 50);  // 220-249 cached
-        CHECK_EQ(cache.count, 50u, "overlap: at the limit");
-        CHECK_EQ(cachedCount(cache, 220, 30), 30u, "overlap: the cached ones stay");
-        CHECK_EQ(cachedCount(cache, 250, 20), 20u, "overlap: the next ones fill the rest");
+TEST(moreThanTheLimit) {
+    TrackCache cache;
+    seedTracks(cache, tracks(1, 5), 50);
+    seedTracks(cache, tracks(200, 120), 50);
+    CHECK_EQ(cache.size(), 50u);
+    CHECK_EQ(cachedCount(cache, 200, 50), 50);
+    // Part of them cached: nothing listed is evicted.
+    seedTracks(cache, tracks(220, 100), 50);
+    CHECK_EQ(cache.size(), 50u);
+    CHECK_EQ(cachedCount(cache, 220, 30), 30);
+    CHECK_EQ(cachedCount(cache, 250, 20), 20);
+}
 
-        // The same id twice: once, the first one.
-        [cache removeAllObjects];
-        JLTidalSeedTracks(cache, @[track(7, @"first"), track(7, @"second"), track(8, @"x")], 2);
-        CHECK_EQ(cache.count, 2u, "duplicates: counted once");
-        CHECK_STREQ(cache[@"7"].title, @"first", "duplicates: the first one");
-    }
-    return testHarnessFinish("MetadataSeed");
+TEST(duplicatesAndMissingIds) {
+    TrackCache cache;
+    const ListOf<Track> list = {track(7, "first"), track(7, "second"), std::make_shared<const Track>(), track(8, "x")};
+    seedTracks(cache, list, 2);
+    CHECK_EQ(cache.size(), 2u);
+    CHECK_EQ(cache.at("7")->title, "first");
+    CHECK(!cache.contains(""));
+}
+
+TEST(singleTracks) {
+    TrackCache cache;
+    seedTracks(cache, tracks(10, 10), 10);
+    cacheTrack(cache, "19", track(19, "rich"), 100);
+    CHECK_EQ(cache.size(), 10u);
+    CHECK_EQ(cache.at("19")->title, "rich");
+    // Full: half goes, then the new one comes in.
+    cacheTrack(cache, "50", track(50), 10);
+    CHECK_EQ(cache.size(), 6u);
+    CHECK(cache.contains("50"));
+    // Kept under the id that was asked for.
+    cacheTrack(cache, "51", track(52), 10);
+    CHECK_EQ(cache.at("51")->id, "52");
+    cacheTrack(cache, "51", nullptr, 10);
+    cacheTrack(cache, "unknown", nullptr, 10);
+    CHECK_EQ(cache.size(), 6u);
+    CHECK_EQ(kTrackCacheLimit, 500u);
 }

@@ -4,6 +4,7 @@
 //
 
 #import "TidalSourceEngine.h"
+#import "../Core/TidalErrors.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/TidalLog.h"
 #include "tidal/TidalQuit.h"
@@ -35,12 +36,12 @@ constexpr KindRow kKinds[] = {
     {ts_kind_playlist, JLTidalSearchKindPlaylists},
 };
 
-template <class Map>
-std::vector<TidalEntityView> firstRows(NSArray *items, size_t limit, Map map) {
+template <class Model>
+std::vector<TidalEntityView> firstRows(const ListOf<Model> &items, size_t limit, TidalEntityView (*map)(const Model &)) {
     std::vector<TidalEntityView> rows;
-    const size_t count = std::min<size_t>(items.count, limit);
+    const size_t count = std::min(items.size(), limit);
     rows.reserve(count);
-    for (size_t i = 0; i < count; ++i) rows.push_back(map(items[i]));
+    for (size_t i = 0; i < count; ++i) rows.push_back(map(*items[i]));
     return rows;
 }
 
@@ -83,7 +84,7 @@ struct SourceEngine::Core : std::enable_shared_from_this<SourceEngine::Core> {
     ts_state state() const { return sourceState(deps.hasSession(), deps.lastRefresh()); }
 
     TidalSourceStatus statusOf(NSError *error) const {
-        return sourceStatus(error, deps.hasSession(), deps.lastRefresh());
+        return sourceStatus(JLTidalFailure(error), deps.hasSession(), deps.lastRefresh());
     }
 
     TaskPtr newTask() {
@@ -165,31 +166,32 @@ struct SourceEngine::Core : std::enable_shared_from_this<SourceEngine::Core> {
     void deliverSearch(const TaskPtr &task, uint32_t kinds, size_t limit, JLTidalSearchResults *results) {
         // A copy: a page may end the task, which clears its callbacks.
         const auto page = task->page;
+        const SearchResults found = results ? results.core : SearchResults{};
         for (const KindRow &row : kKinds) {
             if (!(kinds & (1u << row.kind))) continue;
             if (task->cancelled || task->ended || quitting()) break;
             std::vector<TidalEntityView> rows;
-            NSInteger reported = -1;
+            std::int64_t reported = -1;
             switch (row.kind) {
                 case ts_kind_track:
-                    rows = firstRows(results.tracks, limit, entityViewForTrack);
-                    reported = results.totalTracks;
+                    rows = firstRows(found.tracks.items, limit, entityViewForTrack);
+                    reported = found.tracks.total;
                     remember(results.tracks, rows);
                     break;
                 case ts_kind_album:
-                    rows = firstRows(results.albums, limit, entityViewForAlbum);
-                    reported = results.totalAlbums;
+                    rows = firstRows(found.albums.items, limit, entityViewForAlbum);
+                    reported = found.albums.total;
                     break;
                 case ts_kind_artist:
-                    rows = firstRows(results.artists, limit, entityViewForArtist);
-                    reported = results.totalArtists;
+                    rows = firstRows(found.artists.items, limit, entityViewForArtist);
+                    reported = found.artists.total;
                     break;
                 default:
-                    rows = firstRows(results.playlists, limit, entityViewForPlaylist);
-                    reported = results.totalPlaylists;
+                    rows = firstRows(found.playlists.items, limit, entityViewForPlaylist);
+                    reported = found.playlists.total;
                     break;
             }
-            if (page) page(row.kind, rows, sourceTotal(reported, [results countForKind:row.serviceKind]));
+            if (page) page(row.kind, rows, sourceTotal(reported, found.count(static_cast<SearchKinds>(row.serviceKind))));
         }
         finish(task, task->cancelled ? ts_status_cancelled : ts_status_ok, std::string());
     }

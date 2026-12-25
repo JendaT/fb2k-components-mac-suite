@@ -1,156 +1,107 @@
-//
-//  SearchResultsTests.mm
-//  foo_jl_tidal_mac
-//
-//  The /v1/search request and answer: the types parameter, the URL (one kind
-//  must be the exact URL the per-kind searches always sent), each kind's
-//  block including playlists, totals, missing blocks and merging.
-//
+// The /v1/search request and answer: types, URL, each kind's block, totals, missing blocks and merging.
+#include "tidal/SearchResults.h"
+#include "common/Url.h"
+#include "common/tests/Check.h"
 
-#import <Foundation/Foundation.h>
-#import "../src/Core/TidalSearchResults.h"
-#include "TestHarness.h"
+using namespace jl;
+using namespace jl::tidal;
 
-static void testTypesParameter(void) {
-    CHECK_STREQ(JLTidalSearchTypesParameter(JLTidalSearchKindTracks), @"TRACKS", "tracks");
-    CHECK_STREQ(JLTidalSearchTypesParameter(JLTidalSearchKindPlaylists), @"PLAYLISTS", "playlists");
-    CHECK_STREQ(JLTidalSearchTypesParameter(JLTidalSearchKindsAll), @"TRACKS,ALBUMS,ARTISTS,PLAYLISTS",
-                "all four in fixed order");
-    CHECK_STREQ(JLTidalSearchTypesParameter(JLTidalSearchKindPlaylists | JLTidalSearchKindTracks),
-                @"TRACKS,PLAYLISTS", "order does not follow the caller");
-    CHECK_STREQ(JLTidalSearchTypesParameter(0), @"", "none");
-    CHECK_EQ(JLTidalSearchKindCount(JLTidalSearchKindsAll), 4u, "count all");
-    CHECK_EQ(JLTidalSearchKindCount(JLTidalSearchKindAlbums), 1u, "count one");
-    CHECK_EQ(JLTidalSearchKindCount((JLTidalSearchKinds)(1u << 9)), 0u, "unknown bits ignored");
+namespace {
+
+SearchResults read(const std::string& text, SearchKinds kinds = kAllSearchKinds) {
+    const auto json = parseJson(text);
+    return readSearchResults(&json.value(), kinds);
 }
 
-static void testURL(void) {
-    NSString *base = @"https://api.tidal.com";
-    // The literal formats of the per-kind methods before the service existed.
-    NSString *legacyTracks = [NSString stringWithFormat:@"%@/v1/search?query=%@&types=TRACKS&limit=%ld&offset=%ld",
-                              base, @"a%20b", (long)50, (long)100];
-    NSString *legacyAlbums = [NSString stringWithFormat:@"%@/v1/search?query=%@&types=ALBUMS&limit=%ld&offset=%ld",
-                              base, @"q", (long)50, (long)0];
-    NSString *legacyArtists = [NSString stringWithFormat:@"%@/v1/search?query=%@&types=ARTISTS&limit=%ld&offset=%ld",
-                               base, @"q", (long)25, (long)0];
-    CHECK_STREQ(JLTidalSearchURLString(base, @"a%20b", JLTidalSearchKindTracks, 50, 100), legacyTracks,
-                "one kind: today's track URL");
-    CHECK_STREQ(JLTidalSearchURLString(base, @"q", JLTidalSearchKindAlbums, 50, 0), legacyAlbums,
-                "one kind: today's album URL");
-    CHECK_STREQ(JLTidalSearchURLString(base, @"q", JLTidalSearchKindArtists, 25, 0), legacyArtists,
-                "one kind: today's artist URL");
-    CHECK_STREQ(JLTidalSearchURLString(base, @"q", JLTidalSearchKindsAll, 10, 0),
-                @"https://api.tidal.com/v1/search?query=q&types=TRACKS,ALBUMS,ARTISTS,PLAYLISTS&limit=10&offset=0",
-                "multi-kind URL");
-    CHECK([NSURL URLWithString:JLTidalSearchURLString(base, @"q", JLTidalSearchKindsAll, 10, 0)] != nil,
-          "multi-kind URL parses");
+const std::string kFull = R"({
+    "tracks":{"limit":50,"offset":0,"items":[{"id":1,"title":"T1"},{"id":2,"title":"T2"}],"totalNumberOfItems":120},
+    "albums":{"limit":50,"offset":0,"items":[{"id":10,"title":"A1","artist":{"name":"X"}}],"totalNumberOfItems":7},
+    "artists":{"items":[{"id":20,"name":"Ar"}],"totalNumberOfItems":1},
+    "playlists":{"items":[{"uuid":"pl-1","title":"P1","numberOfTracks":12,"squareImage":"aa-bb"},{"title":"no id"}],"totalNumberOfItems":33},
+    "videos":{"items":[{"id":99}],"totalNumberOfItems":5},"topHit":{"type":"TRACKS","value":{"id":1}}})";
+
 }
 
-static NSDictionary *block(NSArray *items, id total) {
-    NSMutableDictionary *d = [@{@"limit": @50, @"offset": @0, @"items": items} mutableCopy];
-    if (total) d[@"totalNumberOfItems"] = total;
-    return d;
+TEST(types) {
+    CHECK_EQ(searchTypes(SearchTracks), "TRACKS");
+    CHECK_EQ(searchTypes(SearchPlaylists), "PLAYLISTS");
+    CHECK_EQ(searchTypes(kAllSearchKinds), "TRACKS,ALBUMS,ARTISTS,PLAYLISTS");
+    CHECK_EQ(searchTypes(SearchPlaylists | SearchTracks), "TRACKS,PLAYLISTS");
+    CHECK_EQ(searchTypes(0), "");
+    CHECK_EQ(searchKindCount(kAllSearchKinds), 4u);
+    CHECK_EQ(searchKindCount(SearchAlbums), 1u);
+    CHECK_EQ(searchKindCount(1u << 9), 0u);
 }
 
-static NSDictionary *fullResponse(void) {
-    return @{
-        @"tracks": block(@[@{@"id": @1, @"title": @"T1"}, @{@"id": @2, @"title": @"T2"}], @120),
-        @"albums": block(@[@{@"id": @10, @"title": @"A1", @"artist": @{@"name": @"X"}}], @7),
-        @"artists": block(@[@{@"id": @20, @"name": @"Ar"}], @1),
-        @"playlists": block(@[@{@"uuid": @"pl-1", @"title": @"P1", @"numberOfTracks": @12,
-                                @"squareImage": @"aa-bb"},
-                              @{@"title": @"no id"}], @33),
-        @"videos": block(@[@{@"id": @99}], @5),
-        @"topHit": @{@"type": @"TRACKS", @"value": @{@"id": @1}},
-    };
+TEST(addresses) {
+    const std::string base = "https://api.tidal.com";
+    CHECK_EQ(searchUrl(base, "a%20b", SearchTracks, 50, 100), base + "/v1/search?query=a%20b&types=TRACKS&limit=50&offset=100");
+    CHECK_EQ(searchUrl(base, "q", SearchAlbums, 50, 0), base + "/v1/search?query=q&types=ALBUMS&limit=50&offset=0");
+    CHECK_EQ(searchUrl(base, "q", SearchArtists, 25, 0), base + "/v1/search?query=q&types=ARTISTS&limit=25&offset=0");
+    const std::string all = searchUrl(base, "q", kAllSearchKinds, 10, 0);
+    CHECK_EQ(all, base + "/v1/search?query=q&types=TRACKS,ALBUMS,ARTISTS,PLAYLISTS&limit=10&offset=0");
+    CHECK(url::cleanLikeNSURL(all) == all);
 }
 
-static void testParseAllKinds(void) {
-    JLTidalSearchResults *r = [JLTidalSearchResults resultsFromResponse:fullResponse() kinds:JLTidalSearchKindsAll];
-    CHECK_EQ(r.requestedKinds, JLTidalSearchKindsAll, "requested");
-    CHECK_EQ(r.presentKinds, JLTidalSearchKindsAll, "all four blocks present");
-    CHECK_EQ(r.tracks.count, 2u, "tracks");
-    CHECK_STREQ(r.tracks[1].trackID, @"2", "track order kept");
-    CHECK_EQ(r.albums.count, 1u, "albums");
-    CHECK_STREQ(r.albums[0].artist, @"X", "album artist");
-    CHECK_EQ(r.artists.count, 1u, "artists");
-    CHECK_EQ(r.playlists.count, 1u, "playlist without an id dropped");
-    CHECK_STREQ(r.playlists[0].playlistUUID, @"pl-1", "playlist uuid");
-    CHECK_EQ(r.playlists[0].numberOfTracks, 12, "playlist track count");
-    CHECK_EQ(r.totalTracks, 120, "track total");
-    CHECK_EQ(r.totalAlbums, 7, "album total");
-    CHECK_EQ(r.totalArtists, 1, "artist total");
-    CHECK_EQ(r.totalPlaylists, 33, "playlist total");
-    CHECK_EQ([r countForKind:JLTidalSearchKindTracks], 2u, "countForKind tracks");
-    CHECK_EQ([r countForKind:JLTidalSearchKindPlaylists], 1u, "countForKind playlists");
-    CHECK_EQ([r countForKind:JLTidalSearchKindsAll], 0u, "countForKind takes one kind");
+TEST(allKinds) {
+    const SearchResults r = read(kFull);
+    CHECK_EQ(r.requested, kAllSearchKinds);
+    CHECK_EQ(r.present, kAllSearchKinds);
+    CHECK_EQ(r.tracks.items.size(), 2u);
+    CHECK_EQ(r.tracks.items[1]->id, "2");
+    CHECK_EQ(r.albums.items.size(), 1u);
+    CHECK(r.albums.items[0]->artist == "X");
+    CHECK_EQ(r.artists.items.size(), 1u);
+    CHECK_EQ(r.playlists.items.size(), 1u);
+    CHECK_EQ(r.playlists.items[0]->uuid, "pl-1");
+    CHECK_EQ(r.playlists.items[0]->numberOfTracks, 12);
+    CHECK_EQ(r.tracks.total, 120);
+    CHECK_EQ(r.albums.total, 7);
+    CHECK_EQ(r.artists.total, 1);
+    CHECK_EQ(r.playlists.total, 33);
+    CHECK_EQ(r.count(SearchTracks), 2u);
+    CHECK_EQ(r.count(SearchPlaylists), 1u);
+    CHECK_EQ(r.count(kAllSearchKinds), 0u);
 }
 
-static void testParseOnlyRequested(void) {
-    JLTidalSearchResults *r = [JLTidalSearchResults resultsFromResponse:fullResponse() kinds:JLTidalSearchKindTracks];
-    CHECK_EQ(r.presentKinds, JLTidalSearchKindTracks, "only the requested block is read");
-    CHECK_EQ(r.albums.count, 0u, "unrequested albums ignored");
-    CHECK_EQ(r.totalAlbums, -1, "unrequested total unknown");
+TEST(onlyRequestedKinds) {
+    const SearchResults r = read(kFull, SearchTracks);
+    CHECK_EQ(r.present, SearchKinds(SearchTracks));
+    CHECK_EQ(r.albums.items.size(), 0u);
+    CHECK_EQ(r.albums.total, -1);
 }
 
-static void testMissingAndMalformedBlocks(void) {
-    NSDictionary *json = @{
-        @"tracks": block(@[@{@"id": @1}], nil),
-        @"albums": @{@"items": @"not an array"},
-        @"artists": @[@"not a dictionary"],
-    };
-    JLTidalSearchResults *r = [JLTidalSearchResults resultsFromResponse:json kinds:JLTidalSearchKindsAll];
-    CHECK_EQ(r.presentKinds, JLTidalSearchKindTracks, "only a dictionary with an items array counts");
-    CHECK_EQ(r.totalTracks, -1, "absent total is -1");
-    CHECK(r.albums != nil && r.albums.count == 0, "malformed block: empty, never nil");
-    CHECK(r.playlists != nil && r.playlists.count == 0, "missing block: empty");
-    CHECK_EQ(r.totalPlaylists, -1, "missing block total -1");
+TEST(missingAndMalformedBlocks) {
+    const SearchResults r = read(R"({"tracks":{"items":[{"id":1}]},"albums":{"items":"not an array"},"artists":["not an object"]})");
+    CHECK_EQ(r.present, SearchKinds(SearchTracks));
+    CHECK_EQ(r.tracks.total, -1);
+    CHECK(r.albums.items.empty());
+    CHECK(r.playlists.items.empty());
+    CHECK_EQ(r.playlists.total, -1);
+    CHECK_EQ(read("[1]").present, 0u);
+    CHECK(readSearchResults(nullptr, SearchTracks).tracks.items.empty());
 
-    JLTidalSearchResults *bad = [JLTidalSearchResults resultsFromResponse:@[@1] kinds:JLTidalSearchKindsAll];
-    CHECK_EQ(bad.presentKinds, 0u, "non-dictionary response: nothing present");
-    JLTidalSearchResults *none = [JLTidalSearchResults resultsFromResponse:nil kinds:JLTidalSearchKindTracks];
-    CHECK(none.tracks != nil && none.tracks.count == 0, "nil response: empty arrays");
-
-    NSDictionary *nullTotal = @{@"tracks": @{@"items": @[], @"totalNumberOfItems": [NSNull null]}};
-    JLTidalSearchResults *n = [JLTidalSearchResults resultsFromResponse:nullTotal kinds:JLTidalSearchKindTracks];
-    CHECK_EQ(n.totalTracks, -1, "NSNull total is -1");
-    CHECK_EQ(n.presentKinds, JLTidalSearchKindTracks, "empty items still present");
+    const SearchResults noTotal = read(R"({"tracks":{"items":[],"totalNumberOfItems":null}})", SearchTracks);
+    CHECK_EQ(noTotal.tracks.total, -1);
+    CHECK_EQ(noTotal.present, SearchKinds(SearchTracks));
 }
 
-static void testEmptyAndMerge(void) {
-    JLTidalSearchResults *empty = [JLTidalSearchResults emptyResultsForKinds:JLTidalSearchKindsAll];
-    CHECK_EQ(empty.requestedKinds, JLTidalSearchKindsAll, "empty keeps requested kinds");
-    CHECK_EQ(empty.presentKinds, 0u, "empty has nothing present");
-    CHECK_EQ(empty.totalTracks, -1, "empty totals unknown");
+TEST(merging) {
+    const SearchResults empty{.requested = kAllSearchKinds};
+    CHECK_EQ(empty.present, 0u);
+    CHECK_EQ(empty.tracks.total, -1);
 
-    JLTidalSearchResults *tracksOnly =
-        [JLTidalSearchResults resultsFromResponse:fullResponse() kinds:JLTidalSearchKindTracks];
-    JLTidalSearchResults *albumsOnly =
-        [JLTidalSearchResults resultsFromResponse:fullResponse() kinds:JLTidalSearchKindAlbums];
-    JLTidalSearchResults *missingAlbums =
-        [JLTidalSearchResults resultsFromResponse:@{} kinds:JLTidalSearchKindAlbums];
+    const SearchResults merged = empty.mergedWith(read(kFull, SearchTracks)).mergedWith(read(kFull, SearchAlbums));
+    CHECK_EQ(merged.present, SearchTracks | SearchAlbums);
+    CHECK_EQ(merged.requested, kAllSearchKinds);
+    CHECK_EQ(merged.tracks.items.size(), 2u);
+    CHECK_EQ(merged.albums.items.size(), 1u);
+    CHECK_EQ(merged.albums.total, 7);
+    CHECK_EQ(merged.artists.total, -1);
 
-    JLTidalSearchResults *merged = [[empty resultsByMergingResults:tracksOnly] resultsByMergingResults:albumsOnly];
-    CHECK_EQ(merged.presentKinds, JLTidalSearchKindTracks | JLTidalSearchKindAlbums, "merged present kinds");
-    CHECK_EQ(merged.requestedKinds, JLTidalSearchKindsAll, "requested is the union");
-    CHECK_EQ(merged.tracks.count, 2u, "tracks taken");
-    CHECK_EQ(merged.albums.count, 1u, "albums taken");
-    CHECK_EQ(merged.totalAlbums, 7, "album total taken");
-    CHECK_EQ(merged.totalArtists, -1, "artists untouched");
-
-    JLTidalSearchResults *kept = [merged resultsByMergingResults:missingAlbums];
-    CHECK_EQ(kept.albums.count, 1u, "a block the other lacks is not overwritten");
-    CHECK_EQ(kept.totalAlbums, 7, "nor its total");
-}
-
-int main(void) {
-    @autoreleasepool {
-        testTypesParameter();
-        testURL();
-        testParseAllKinds();
-        testParseOnlyRequested();
-        testMissingAndMalformedBlocks();
-        testEmptyAndMerge();
-    }
-    return testHarnessFinish("SearchResults");
+    // A block the other lacks is not overwritten.
+    const SearchResults kept = merged.mergedWith(read("{}", SearchAlbums));
+    CHECK_EQ(kept.albums.items.size(), 1u);
+    CHECK_EQ(kept.albums.total, 7);
+    CHECK_EQ((SearchResults{.requested = SearchTracks}).mergedWith(read("{}", SearchAlbums)).requested, SearchTracks | SearchAlbums);
 }

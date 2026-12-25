@@ -64,6 +64,19 @@ std::string replaceText(std::string_view s, std::string_view from, std::string_v
     return out += s.substr(at);
 }
 
+bool isPatternSpace(char32_t c) { return c != 0x200B && text::isWhitespace(c, text::TrimSet::WhitespaceAndNewlines); }
+
+std::string_view trimPatternSpace(std::string_view s) {
+    while (!s.empty()) {
+        std::size_t last = s.size() - 1;
+        while (last > 0 && (s[last] & 0xC0) == 0x80) --last;
+        std::size_t next = last;
+        if (!isPatternSpace(readCharacter(s, next))) break;
+        s = s.substr(0, last);
+    }
+    return s;
+}
+
 std::string collapseSpaces(std::string_view s) {
     std::string out;
     bool wordEnded = false;

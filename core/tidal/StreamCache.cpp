@@ -1,179 +1,111 @@
 //
-//  StreamCache.mm
-//  foo_jl_tidal_mac
-//
-//  Thread-safe TTL cache implementation
+//  StreamCache.cpp
 //
 
-#import "StreamCache.h"
-#include "TidalNamespace.h"
+#include "tidal/StreamCache.h"
+
 #include "tidal/TidalLog.h"
-#import "../API/TidalConstants.h"
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
-StreamCache& StreamCache::shared() {
-    static StreamCache instance;
-    return instance;
+static std::string logName(std::string_view trackId, Quality quality) {
+    return std::string(trackId) + "|" + std::string(qualityName(quality));
 }
 
-StreamCache::StreamCache()
-    : m_queue(dispatch_queue_create("com.foobar2000.tidal.streamcache", DISPATCH_QUEUE_SERIAL))
-    , m_cache([[NSMutableDictionary alloc] init])
-    , m_shutdown(false)
-    , m_epoch(0) {
-    logDebug("StreamCache initialized");
-}
-
-StreamCache::~StreamCache() {
-    shutdown();
-}
-
-void StreamCache::shutdown() {
-    if (m_shutdown.exchange(true)) return;
-
-    dispatch_sync(m_queue, ^{
-        [m_cache removeAllObjects];
-    });
-
-    // Don't call logDebug here - this may run from the static destructor
-    // after fb2k's service infrastructure (configStore) is already torn down.
-    // logDebug calls configStore::get() which would uBugCheck.
-}
-
-// Track IDs are digits-only (validated in parseUrl), so "|" cannot
-// occur in one and the composed key is unambiguous.
-static NSString* cacheKey(const std::string& trackID, JLTidalQuality quality) {
-    return [NSString stringWithFormat:@"%s|%@", trackID.c_str(), JLTidalQualityToString(quality)];
-}
-
-JLTidalPlaybackInfo* StreamCache::get(const std::string& trackID, JLTidalQuality quality) {
-    if (m_shutdown || trackID.empty()) {
-        return nil;
-    }
-
-    __block JLTidalPlaybackInfo* result = nil;
-    NSString* key = cacheKey(trackID, quality);
-
-    dispatch_sync(m_queue, ^{
-        JLTidalStreamCacheEntry* entry = m_cache[key];
-        if (entry && !entry.isExpired) {
-            result = entry.playbackInfo;
-        } else if (entry) {
-            // Expired - remove it
-            [m_cache removeObjectForKey:key];
+Shared<PlaybackInfo> StreamCache::get(std::string_view trackId, Quality quality, WallTime now) {
+    Shared<PlaybackInfo> found;
+    {
+        const std::lock_guard lock(mutex_);
+        const auto it = entries_.find(Key(trackId, quality));
+        if (it == entries_.end()) return nullptr;
+        if (it->second.expiry <= now) {
+            entries_.erase(it);
+            return nullptr;
         }
-    });
-
-    if (result) {
-        logDebug(std::string("StreamCache hit: ") + std::string(key.UTF8String));
+        found = it->second.info;
     }
-
-    return result;
+    logDebug("StreamCache hit: " + logName(trackId, quality));
+    return found;
 }
 
-void StreamCache::set(const std::string& trackID, JLTidalQuality quality, JLTidalPlaybackInfo* info) {
-    store(trackID, quality, info, static_cast<int>(kTidalStreamCacheTTL), false, 0);
+void StreamCache::set(std::string_view trackId, Quality quality, Shared<PlaybackInfo> info, WallTime now) {
+    store(trackId, quality, std::move(info), now, static_cast<std::int64_t>(kStreamCacheTtl), std::nullopt);
 }
 
-void StreamCache::set(const std::string& trackID, JLTidalQuality quality, JLTidalPlaybackInfo* info,
-                      uint64_t epoch) {
-    store(trackID, quality, info, static_cast<int>(kTidalStreamCacheTTL), true, epoch);
+void StreamCache::set(std::string_view trackId, Quality quality, Shared<PlaybackInfo> info, WallTime now,
+                      std::uint64_t epoch) {
+    store(trackId, quality, std::move(info), now, static_cast<std::int64_t>(kStreamCacheTtl), epoch);
 }
 
-void StreamCache::setWithTTL(const std::string& trackID, JLTidalQuality quality,
-                             JLTidalPlaybackInfo* info, int ttlSeconds) {
-    store(trackID, quality, info, ttlSeconds, false, 0);
+void StreamCache::setWithTtl(std::string_view trackId, Quality quality, Shared<PlaybackInfo> info, WallTime now,
+                             std::int64_t seconds) {
+    store(trackId, quality, std::move(info), now, seconds, std::nullopt);
 }
 
-void StreamCache::store(const std::string& trackID, JLTidalQuality quality,
-                        JLTidalPlaybackInfo* info, int ttlSeconds, bool checkEpoch, uint64_t epoch) {
-    if (m_shutdown || trackID.empty() || !info) {
-        return;
+void StreamCache::store(std::string_view trackId, Quality quality, Shared<PlaybackInfo> info, WallTime now,
+                        std::int64_t seconds, std::optional<std::uint64_t> epoch) {
+    if (trackId.empty() || !info) return;
+    // Otherwise only a lookup of the same track removes an expired entry, and
+    // the cache would grow without bound.
+    purgeExpired(now);
+    bool isStale = false;
+    {
+        const std::lock_guard lock(mutex_);
+        if (isShutDown_) return;
+        isStale = epoch && *epoch != epoch_;
+        if (!isStale) entries_[Key(trackId, quality)] = {std::move(info), now + std::chrono::seconds(seconds)};
     }
-    if (checkEpoch && m_epoch.load() != epoch) {
-        logDebug(std::string("StreamCache set dropped (cleared since the resolve started): ") + trackID);
-        return;
+    if (isStale) {
+        logDebug("StreamCache set dropped (cleared since the resolve started): " + std::string(trackId));
+    } else {
+        logDebug("StreamCache set: " + logName(trackId, quality) + " (TTL: " + std::to_string(seconds) + "s)");
     }
-
-    // Drop expired entries opportunistically so the cache cannot grow
-    // without bound (expired entries were otherwise only removed on a
-    // same-trackID lookup). Runs async on the same serial queue.
-    purgeExpired();
-
-    NSString* key = cacheKey(trackID, quality);
-
-    dispatch_async(m_queue, ^{
-        // Checked again on the queue: a clear() between the check above and
-        // this block bumps the epoch first, so the stale entry stays out.
-        if (checkEpoch && m_epoch.load() != epoch) return;
-        JLTidalStreamCacheEntry* entry = [[JLTidalStreamCacheEntry alloc]
-            initWithPlaybackInfo:info
-                             ttl:ttlSeconds];
-        m_cache[key] = entry;
-    });
-
-    logDebug(std::string("StreamCache set: ") + std::string(key.UTF8String) +
-             " (TTL: " + std::to_string(ttlSeconds) + "s)");
 }
 
-void StreamCache::removeTrack(const std::string& trackID) {
-    if (m_shutdown || trackID.empty()) return;
-
-    NSString* prefix = [NSString stringWithFormat:@"%s|", trackID.c_str()];
-
-    dispatch_async(m_queue, ^{
-        NSMutableArray<NSString*>* keysToRemove = [[NSMutableArray alloc] init];
-        for (NSString* key in m_cache) {
-            if ([key hasPrefix:prefix]) [keysToRemove addObject:key];
-        }
-        [m_cache removeObjectsForKeys:keysToRemove];
-    });
-
-    logDebug(std::string("StreamCache remove: ") + trackID + " (all qualities)");
+void StreamCache::removeTrack(std::string_view trackId) {
+    if (trackId.empty()) return;
+    {
+        const std::lock_guard lock(mutex_);
+        if (isShutDown_) return;
+        std::erase_if(entries_, [&](const auto &entry) { return entry.first.first == trackId; });
+    }
+    logDebug("StreamCache remove: " + std::string(trackId) + " (all qualities)");
 }
 
 void StreamCache::clear() {
-    if (m_shutdown) return;
-
-    m_epoch.fetch_add(1);
-
-    dispatch_async(m_queue, ^{
-        [m_cache removeAllObjects];
-    });
-
+    {
+        const std::lock_guard lock(mutex_);
+        if (isShutDown_) return;
+        ++epoch_;
+        entries_.clear();
+    }
     logDebug("StreamCache cleared");
 }
 
-void StreamCache::purgeExpired() {
-    if (m_shutdown) return;
-
-    dispatch_async(m_queue, ^{
-        NSMutableArray<NSString*>* keysToRemove = [[NSMutableArray alloc] init];
-
-        for (NSString* key in m_cache) {
-            JLTidalStreamCacheEntry* entry = m_cache[key];
-            if (entry.isExpired) {
-                [keysToRemove addObject:key];
-            }
-        }
-
-        if (keysToRemove.count > 0) {
-            [m_cache removeObjectsForKeys:keysToRemove];
-            logDebug(std::string("StreamCache purged ") +
-                     std::to_string(keysToRemove.count) + " expired entries");
-        }
-    });
+void StreamCache::purgeExpired(WallTime now) {
+    std::size_t purged = 0;
+    {
+        const std::lock_guard lock(mutex_);
+        purged = std::erase_if(entries_, [&](const auto &entry) { return entry.second.expiry <= now; });
+    }
+    if (purged > 0) logDebug("StreamCache purged " + std::to_string(purged) + " expired entries");
 }
 
-size_t StreamCache::size() {
-    if (m_shutdown) return 0;
-
-    __block size_t count = 0;
-    dispatch_sync(m_queue, ^{
-        count = m_cache.count;
-    });
-    return count;
+std::uint64_t StreamCache::currentEpoch() const {
+    const std::lock_guard lock(mutex_);
+    return epoch_;
 }
 
-} // namespace tidal
+std::size_t StreamCache::size() const {
+    const std::lock_guard lock(mutex_);
+    return entries_.size();
+}
+
+void StreamCache::shutdown() {
+    // Nothing is logged: the host's settings may be gone already.
+    const std::lock_guard lock(mutex_);
+    isShutDown_ = true;
+    entries_.clear();
+}
+
+JL_COMPONENT_END

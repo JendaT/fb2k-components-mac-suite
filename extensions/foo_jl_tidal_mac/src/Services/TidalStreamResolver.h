@@ -60,7 +60,7 @@ typedef void (^JLTidalMetadataCompletion)(JLTidalTrack * _Nullable track, NSErro
 /// browser and the sync engine already hold fully parsed in memory.
 ///
 /// Asynchronous, but any lookup made after this call sees the tracks. A full
-/// cache makes room for them (JLTidalSeedTracks).
+/// cache makes room for them (tidal/MetadataSeed.h).
 - (void)seedMetadataForTracks:(NSArray<JLTidalTrack *> *)tracks;
 
 /// The cached track, or nil. Never fetches; waits only for the cache's own

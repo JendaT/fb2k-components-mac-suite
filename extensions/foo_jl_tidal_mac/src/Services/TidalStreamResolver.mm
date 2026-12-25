@@ -12,8 +12,9 @@
 #include "../Core/TidalNamespace.h"
 #include "tidal/fb2k/TidalConfig.h"
 #import "../Core/TidalErrors.h"
-#import "../Core/MetadataSeed.h"
-#import "../Core/StreamCache.h"
+#import "../Core/SharedStreamCache.h"
+#import "../Core/TidalConvert.h"
+#include "tidal/MetadataSeed.h"
 #include "tidal/StreamResolutionPolicy.h"
 
 // Always-on diagnostic when DASH is enabled — gives us ground truth XML on
@@ -31,14 +32,13 @@ static void dumpRawManifestIfNeeded(JLTidalPlaybackInfo *info, BOOL dashEnabled)
     }
 }
 
-static const NSUInteger kMaxMetadataCacheSize = 500;
-
 @interface JLTidalStreamResolver ()
-@property (nonatomic, strong) NSMutableDictionary<NSString*, JLTidalTrack*> *metadataCache;
 @property (nonatomic, strong) dispatch_queue_t metadataQueue;
 @end
 
-@implementation JLTidalStreamResolver
+@implementation JLTidalStreamResolver {
+    tidal::TrackCache _metadataCache;  // on metadataQueue
+}
 
 + (instancetype)shared {
     static JLTidalStreamResolver *instance = nil;
@@ -52,7 +52,6 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _metadataCache = [[NSMutableDictionary alloc] init];
         _metadataQueue = dispatch_queue_create("com.foobar2000.tidal.metadata", DISPATCH_QUEUE_SERIAL);
     }
     return self;
@@ -63,10 +62,10 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
 }
 
 - (void)shutdown {
-    tidal::StreamCache::shared().shutdown();
+    tidal::sharedStreamCache().shutdown();
 
     dispatch_sync(self.metadataQueue, ^{
-        [self.metadataCache removeAllObjects];
+        self->_metadataCache.clear();
     });
 
     tidal::logDebug("StreamResolver shutdown");
@@ -88,10 +87,10 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
     // cascade landed on: a HI_RES_LOSSLESS request that fell back to LOSSLESS
     // must hit next time it is asked for HI_RES_LOSSLESS, or it re-runs the
     // whole cascade on every play.
-    std::string trackKey([trackID UTF8String]);
-    JLTidalPlaybackInfo *cached = tidal::StreamCache::shared().get(trackKey, quality);
-    if (cached) {
-        completion(cached, nil);
+    const std::string trackKey = jl::str(trackID);
+    const tidal::Quality asked = JLTidalCoreQuality(quality);
+    if (auto cached = tidal::sharedStreamCache().get(trackKey, asked, tidal::wallNow())) {
+        completion([[JLTidalPlaybackInfo alloc] initWithCore:std::move(cached)], nil);
         return;
     }
 
@@ -99,10 +98,7 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
     // a list response. A withdrawn or region-locked track otherwise costs a
     // 404, or five playbackinfo requests down the cascade for a 403, every time
     // it is played AND again on every prefetch.
-    __block JLTidalTrack *known = nil;
-    dispatch_sync(self.metadataQueue, ^{
-        known = self.metadataCache[trackID];
-    });
+    JLTidalTrack *known = [self cachedTrackForID:trackID];
     if (known && (!known.allowStreaming || !known.streamReady)) {
         tidal::logInfo([[NSString stringWithFormat:
                          @"Track %@ is not streamable (allowStreaming=%d streamReady=%d)",
@@ -114,7 +110,7 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
 
     // Taken before the request: a sign-in clears the cache meanwhile, and
     // this answer, resolved with the previous session, must not return.
-    uint64_t cacheEpoch = tidal::StreamCache::shared().currentEpoch();
+    uint64_t cacheEpoch = tidal::sharedStreamCache().currentEpoch();
 
     // Ensure we have a valid token
     [[JLTidalAuthService shared] ensureValidTokenWithCompletion:^(NSError *tokenError) {
@@ -127,7 +123,7 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
                            startingQuality:quality
                                 completion:^(JLTidalPlaybackInfo *info, NSError *error) {
             if (info) {
-                tidal::StreamCache::shared().set(trackKey, quality, info, cacheEpoch);
+                tidal::sharedStreamCache().set(trackKey, asked, info.core, tidal::wallNow(), cacheEpoch);
             }
             completion(info, error);
         }];
@@ -226,7 +222,7 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
 }
 
 - (void)invalidateCacheForTrackID:(NSString *)trackID {
-    tidal::StreamCache::shared().removeTrack(std::string([trackID UTF8String]));
+    tidal::sharedStreamCache().removeTrack(jl::str(trackID));
 }
 
 #pragma mark - Metadata
@@ -240,12 +236,7 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
     }
 
     // Check cache first
-    __block JLTidalTrack *cached = nil;
-    dispatch_sync(self.metadataQueue, ^{
-        cached = self.metadataCache[trackID];
-    });
-
-    if (cached) {
+    if (JLTidalTrack *cached = [self cachedTrackForID:trackID]) {
         tidal::logDebug("getMetadataForTrackID: returning cached metadata");
         completion(cached, nil);
         return;
@@ -287,17 +278,9 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
                                  track.title ?: @"(nil)", track.artist ?: @"(nil)"] UTF8String]);
             }
 
-            // Cache it (with size limit)
+            const tidal::Shared<tidal::Track> fetched = track ? track.core : nullptr;
             dispatch_async(self.metadataQueue, ^{
-                if (self.metadataCache.count >= kMaxMetadataCacheSize) {
-                    // Evict roughly half the cache when limit is reached
-                    NSArray *keys = [self.metadataCache allKeys];
-                    NSUInteger evictCount = keys.count / 2;
-                    for (NSUInteger i = 0; i < evictCount; i++) {
-                        [self.metadataCache removeObjectForKey:keys[i]];
-                    }
-                }
-                self.metadataCache[trackID] = track;
+                tidal::cacheTrack(self->_metadataCache, jl::str(trackID), fetched, tidal::kTrackCacheLimit);
             });
 
             completion(track, nil);
@@ -307,21 +290,24 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
 
 - (void)seedMetadataForTracks:(NSArray<JLTidalTrack *> *)tracks {
     if (tracks.count == 0) return;
+    tidal::ListOf<tidal::Track> listed;
+    for (JLTidalTrack *track in tracks) listed.push_back(track.core);
     dispatch_async(self.metadataQueue, ^{
-        JLTidalSeedTracks(self.metadataCache, tracks, kMaxMetadataCacheSize);
+        tidal::seedTracks(self->_metadataCache, listed, tidal::kTrackCacheLimit);
         tidal::logDebug([[NSString stringWithFormat:@"Seeded metadata cache with %lu track(s), now %lu",
-                          (unsigned long)tracks.count,
-                          (unsigned long)self.metadataCache.count] UTF8String]);
+                          (unsigned long)listed.size(),
+                          (unsigned long)self->_metadataCache.size()] UTF8String]);
     });
 }
 
 - (JLTidalTrack *)cachedTrackForID:(NSString *)trackID {
     if (trackID.length == 0) return nil;
-    __block JLTidalTrack *cached = nil;
+    __block tidal::Shared<tidal::Track> cached;
     dispatch_sync(self.metadataQueue, ^{
-        cached = self.metadataCache[trackID];
+        const auto it = self->_metadataCache.find(jl::str(trackID));
+        if (it != self->_metadataCache.end()) cached = it->second;
     });
-    return cached;
+    return cached ? [[JLTidalTrack alloc] initWithCore:cached] : nil;
 }
 
 @end

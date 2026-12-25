@@ -2,12 +2,8 @@
 //  ResponseParser.h
 //  foo_jl_tidal_mac
 //
-//  Pure JSON -> model parsing for Tidal API responses. Foundation-only —
-//  no SDK, no network — unit-tested standalone (Tests/ResponseParserTests.mm).
-//  JLTidalAPI stays a thin transport that hands response dictionaries here.
-//
-//  All item-list parsers accept nil/absent arrays and return an empty
-//  (never nil) array, matching the previous inline-loop behavior.
+//  The readers of tidal/AnswerParser.h for Objective-C, where they are
+//  explained. JLTidalAPI hands response dictionaries here.
 //
 
 #pragma once
@@ -15,6 +11,7 @@
 #import <Foundation/Foundation.h>
 #import "TidalModels.h"
 #import "../API/TidalSession.h"
+#include "tidal/AnswerParser.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -86,14 +83,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// Plain item lists (search results, album/artist/playlist tracks).
 + (NSArray<JLTidalTrack *> *)tracksFromItems:(nullable NSArray *)items;
 + (NSArray<JLTidalAlbum *> *)albumsFromItems:(nullable NSArray *)items;
-+ (NSArray<JLTidalArtist *> *)artistsFromItems:(nullable NSArray *)items;
-+ (NSArray<JLTidalPlaylist *> *)playlistsFromItems:(nullable NSArray *)items;
-
-/// Favorites and playlist-tracks responses wrap each entry in an "item"
-/// key; entries without the wrapper are parsed directly.
-+ (NSArray<JLTidalTrack *> *)tracksFromWrappedItems:(nullable NSArray *)items;
-+ (NSArray<JLTidalAlbum *> *)albumsFromWrappedItems:(nullable NSArray *)items;
-
 /// Listing pages, entries wrapped in "item" or not. A video is no track and is
 /// left out of a track page. With `strict` the result is nil when `items` is
 /// missing or any other entry can't be read: sync removes what a listing
@@ -102,14 +91,6 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable JLTidalListingPage *)trackPageFromResponse:(nullable id)json strict:(BOOL)strict;
 + (nullable JLTidalListingPage *)albumPageFromResponse:(nullable id)json strict:(BOOL)strict;
 + (nullable JLTidalListingPage *)playlistPageFromResponse:(nullable id)json strict:(BOOL)strict;
-
-/// v2 folders listing items: keeps only entries with itemType == FOLDER
-/// that carry an id (see JLTidalPlaylistFolder -initWithDictionary:).
-+ (NSArray<JLTidalPlaylistFolder *> *)foldersFromItems:(nullable NSArray *)items;
-
-/// v2 folders listing items: UUIDs of entries with itemType == PLAYLIST,
-/// from `data.uuid`, else the suffix of `trn` "trn:playlist:<uuid>".
-+ (NSArray<NSString *> *)playlistUUIDsFromFolderItems:(nullable NSArray *)items;
 
 /// A whole v2 folders listing page. Returns nil when the response is not a
 /// dictionary with an `items` array: an error payload must never read as an

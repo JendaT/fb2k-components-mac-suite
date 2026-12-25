@@ -21,7 +21,8 @@
 #import <Foundation/Foundation.h>
 #import "TidalResolveService.h"
 #import "TidalSearchService.h"
-#import "../Core/TidalSourceMapping.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/TidalSourceMapping.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -104,7 +105,7 @@ private:
     std::shared_ptr<SourceTaskState> m_state;
 };
 
-class SourceEngine {
+class JL_HIDDEN SourceEngine {
 public:
     explicit SourceEngine(SourceEngineDeps deps);
 

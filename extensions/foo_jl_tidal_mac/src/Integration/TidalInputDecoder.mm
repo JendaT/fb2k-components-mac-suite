@@ -14,7 +14,6 @@
 #include "../Core/TidalNamespace.h"
 #include "tidal/fb2k/TidalConfig.h"
 #import "../Core/TidalErrors.h"
-#import "../Core/StreamCache.h"
 #import "../Services/TidalAlbumArtistStore.h"
 #import "../Services/TidalStreamResolver.h"
 #import "../API/TidalConstants.h"

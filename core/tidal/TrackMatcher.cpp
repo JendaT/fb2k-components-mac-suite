@@ -79,19 +79,6 @@ std::vector<std::string> artistNames(std::span<const std::string> tagValues) {
     return names;
 }
 
-static std::string_view trimPatternSpace(std::string_view s) {
-    // \s has no U+200B, which Foundation's whitespace has.
-    while (!s.empty()) {
-        std::size_t last = s.size() - 1;
-        while (last > 0 && (s[last] & 0xC0) == 0x80) --last;
-        std::size_t next = last;
-        const char32_t c = readCharacter(s, next);
-        if (c == 0x200B || !text::isWhitespace(c, text::TrimSet::WhitespaceAndNewlines)) break;
-        s = s.substr(0, last);
-    }
-    return s;
-}
-
 // The title without a "(...)" or "[...]" at its end, or as it is.
 static std::string_view withoutTrailingGroup(std::string_view title) {
     const std::string_view s = trimPatternSpace(title);

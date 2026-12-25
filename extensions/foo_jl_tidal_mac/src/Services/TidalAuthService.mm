@@ -15,7 +15,7 @@
 #include "tidal/PKCEAuth.h"
 #include "tidal/fb2k/TidalConfig.h"
 #import "../Core/KeychainHelper.h"
-#import "../Core/StreamCache.h"
+#import "../Core/SharedStreamCache.h"
 #import <AppKit/AppKit.h>
 
 NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthStateDidChange";
@@ -273,7 +273,7 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
 
     // Stream URLs resolved with the previous session may carry its quality
     // cap; resolve again with this one.
-    tidal::StreamCache::shared().clear();
+    tidal::sharedStreamCache().clear();
 
     [self scheduleProactiveRefresh];
 

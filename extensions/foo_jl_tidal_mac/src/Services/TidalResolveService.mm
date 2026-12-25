@@ -10,7 +10,7 @@
 #import "../Core/TidalConvert.h"
 #include "tidal/TidalLog.h"
 #include "tidal/TidalQuit.h"
-#import "../Core/TidalRelated.h"
+#include "tidal/TidalRelated.h"
 #include "tidal/URLUtils.h"
 
 // Artist refs resolve to this many top tracks, as the browser's artist view.
@@ -169,13 +169,13 @@ static NSString *trackLocation(NSString *trackID) {
         return;
     }
     if ((ref.kind == tidal::ts_kind_album || ref.kind == tidal::ts_kind_artist) &&
-        tidal::isOfTrackID(identifier)) {
+        tidal::isOfTrackId(jl::str(identifier))) {
         [self fetchKind:ref.kind ofTrack:identifier operation:operation done:done];
         return;
     }
     switch (ref.kind) {
         case tidal::ts_kind_track:
-            if (tidal::isNumericID(identifier)) {
+            if (tidal::isNumericId(jl::str(identifier))) {
                 done(@[], nil);
             } else {
                 done(nil, JLTidalError(JLTidalErrorInvalidURL, @"Not a TIDAL track id"));
@@ -254,7 +254,7 @@ static NSString *trackLocation(NSString *trackID) {
           ofTrack:(NSString *)identifier
         operation:(JLTidalOperationHandle *)operation
              done:(JLTidalRefDone)done {
-    NSString *trackID = tidal::trackIDOfOfTrackID(identifier);
+    NSString *trackID = tidal::nsOrNil(tidal::trackIdOfOfTrackId(jl::str(identifier)));
     if (!trackID) {
         done(nil, JLTidalError(JLTidalErrorInvalidURL, @"Not a TIDAL track id"));
         return;
@@ -271,7 +271,7 @@ static NSString *trackLocation(NSString *trackID) {
         }
         JLTidalTrack *track = [[JLTidalTrack alloc] initWithDictionary:json];
         NSString *related = kind == tidal::ts_kind_album ? track.albumID : track.artistID;
-        if (!tidal::isNumericID(related)) {
+        if (!tidal::isNumericId(jl::str(related))) {
             done(nil, JLTidalError(JLTidalErrorInvalidResponse, @"The track names no album or artist"));
             return;
         }
@@ -284,7 +284,7 @@ static NSString *trackLocation(NSString *trackID) {
 - (void)fetchRadio:(NSString *)identifier
          operation:(JLTidalOperationHandle *)operation
               done:(JLTidalRefDone)done {
-    NSString *trackID = tidal::trackIDOfRadioID(identifier);
+    NSString *trackID = tidal::nsOrNil(tidal::trackIdOfRadioId(jl::str(identifier)));
     if (!trackID) {
         done(nil, JLTidalError(JLTidalErrorUnsupportedURLType, @"TIDAL cannot resolve this mix"));
         return;
