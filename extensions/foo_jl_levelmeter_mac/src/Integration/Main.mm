@@ -11,23 +11,20 @@
 #include "../../../../shared/version.h"
 
 #import "../UI/LevelMeterController.h"
+#import "../UI/LevelMeterPreferences.h"
+#include "Bridge.h"
+#include "fb2k/SdkServices.h"
+#include "levelmeter/fb2k/MeterIds.h"
 
 JL_COMPONENT_ABOUT_BY(
-    "Level Meter",
+    JL_LEVELMETER_NAME,
     LEVELMETER_VERSION,
     "Scannou",
     "Peak, RMS, loudness and VU meter for foobar2000 macOS\n\n"
     "Layout element: " JL_LAYOUT_NAME "\n"
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
     "Features:\n"
-    "- Digital bars: RMS with peak above it, peak hold, clip lights\n"
-    "- True peak (4x oversampled) and sample peak modes\n"
-    "- dBFS or K-20 / K-14 / K-12 scales, linear or extended spacing\n"
-    "- Loudness (BS.1770 / EBU R128): momentary, short-term, integrated, range\n"
-    "- True peak max, PLR and loudness target marker\n"
-    "- Phase correlation and balance\n"
-    "- Analog needle faces with VU or PPM ballistics and a peak LED\n"
-    "- Vertical, horizontal or automatic layout; click to reset\n"
+    JL_LEVELMETER_FEATURES
     "- Shared color themes, light/dark colors, glass background"
 );
 
@@ -35,11 +32,6 @@ VALIDATE_COMPONENT_FILENAME("foo_jl_levelmeter.component");
 
 // UI Element service registration (embeddable view)
 namespace {
-    static const GUID g_guid_levelmeter_ui_element = {
-        0xEBE8623F, 0x9D6E, 0x4E76,
-        {0xBD, 0xEB, 0xE2, 0xFC, 0x01, 0x1F, 0xFC, 0x12}
-    };
-
     class levelmeter_ui_element : public ui_element_mac {
     public:
         service_ptr instantiate(service_ptr arg) override {
@@ -54,13 +46,30 @@ namespace {
         }
 
         fb2k::stringRef get_name() override {
-            return fb2k::makeString("Level Meter");
+            return fb2k::makeString(JL_LEVELMETER_NAME);
         }
 
         GUID get_guid() override {
-            return g_guid_levelmeter_ui_element;
+            return jl::levelmeter::kElementId;
         }
     };
 
     FB2K_SERVICE_FACTORY(levelmeter_ui_element);
+}
+
+// Preferences page registration
+namespace {
+    class levelmeter_preferences_page : public preferences_page {
+    public:
+        service_ptr instantiate() override {
+            return fb2k::wrapNSObject([[LevelMeterPreferences alloc] init]);
+        }
+        const char* get_name() override { return JL_LEVELMETER_NAME; }
+        GUID get_guid() override { return jl::levelmeter::kPreferencesPageId; }
+        GUID get_parent_guid() override { return preferences_page::guid_display; }
+    };
+    FB2K_SERVICE_FACTORY(levelmeter_preferences_page);
+
+    // Before foobar2000 calls the component.
+    [[maybe_unused]] const bool g_catchesObjc = (jl::fb2kx::setForeignCatch(jl::catchObjc), true);
 }

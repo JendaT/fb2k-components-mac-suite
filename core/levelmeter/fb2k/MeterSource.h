@@ -2,15 +2,13 @@
 //  MeterSource.h
 //  core/levelmeter
 //
-//  Pulls the samples currently being played from the foobar2000
-//  visualisation stream. The SDK boundary for the meter: everything it feeds
-//  (core/levelmeter) is SDK-free.
+//  The samples being played, from the foobar2000 visualisation stream. The
+//  SDK boundary for the meter: everything it feeds is SDK-free.
 //
 
 #pragma once
 
-#include <SDK/foobar2000.h>
-#include "common/Base.h"
+#include "fb2k/SdkServices.h"
 #include <vector>
 
 JL_COMPONENT_BEGIN(levelmeter)
@@ -21,15 +19,24 @@ public:
     // frames. Mono is duplicated to both channels (channels = 1); surround
     // uses the first two channels (front left / front right).
     // Returns false when there is nothing new (stopped, paused, no data yet).
-    bool pull(std::vector<float>& lr, double& sampleRate, int& channels);
+    bool pull(std::vector<float> &lr, double &sampleRate, int &channels);
 
-    // Drop the visualisation stream (view closed, or the app is quitting).
-    // The stream is lazily recreated on the next pull().
-    void suspend();
+    // The view closed: drop the stream. The next pull() makes a new one.
+    void hide() { _stream.hide(); }
+    // The same whatever the options say: foobar2000 is quitting.
+    void release() { _stream.release(); }
 
 private:
-    service_ptr_t<visualisation_stream_v2> _stream;
-    double _lastTime = -1.0;   // stream time the previous pull ended at
+    fb2kx::VisStreamPull _stream{ {
+        .firstWindow = 1.0 / 60,
+        // Loudness needs every sample, so this covers a late timer or a busy
+        // UI; after a longer stall (window closed) the meter resumes at "now"
+        // instead of replaying the gap.
+        .maxWindow = 0.5,
+        // The window ends at the playback position, so it reaches back in time.
+        .backlog = 1.0,
+        .releaseWhenHidden = true,
+    } };
 };
 
 JL_COMPONENT_END

@@ -10,7 +10,6 @@
 //
 
 #import "LevelMeterPreferences.h"
-#include "../fb2k_sdk.h"
 #include "levelmeter/LevelMeterConfig.h"
 #include "levelmeter/fb2k/MeterHost.h"
 #include "levelmeter/fb2k/MeterIds.h"
@@ -107,7 +106,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     return [super initWithNibName:nil bundle:nil];
 }
 
-- (NSString *)preferencesTitle { return @"Level Meter"; }
+- (NSString *)preferencesTitle { return @JL_LEVELMETER_NAME; }
 
 - (void)loadView {
     // The cards live in a flipped page inside a scroll view, so a
@@ -291,7 +290,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 #pragma mark - Cards
 
 - (void)buildRows {
-    NSTextField *title = JLCreatePreferencesTitle(@"Level Meter");
+    NSTextField *title = JLCreatePreferencesTitle(@JL_LEVELMETER_NAME);
     title.frame = NSMakeRect(kMargin, kTitleY, 400, 20);
     [_page addSubview:title];
     JLAddPreferencesInfoButton(_page, title, self, @selector(showComponentInfo:));
@@ -749,17 +748,3 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 }
 
 @end
-
-// --- Preferences page registration ---
-namespace {
-    class levelmeter_preferences_page : public preferences_page {
-    public:
-        service_ptr instantiate() override {
-            return fb2k::wrapNSObject([[LevelMeterPreferences alloc] init]);
-        }
-        const char* get_name() override { return "Level Meter"; }
-        GUID get_guid() override { return jl::levelmeter::kPreferencesPageId; }
-        GUID get_parent_guid() override { return preferences_page::guid_display; }
-    };
-    FB2K_SERVICE_FACTORY(levelmeter_preferences_page);
-}

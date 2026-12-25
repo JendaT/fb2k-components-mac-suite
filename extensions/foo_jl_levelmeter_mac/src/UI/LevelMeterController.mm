@@ -5,23 +5,14 @@
 
 #import "LevelMeterController.h"
 #include "../../../../shared/PixelSnap.h"
-#include "../fb2k_sdk.h"
 #include "levelmeter/LevelMeterConfig.h"
 #include "levelmeter/fb2k/MeterHost.h"
-#include "levelmeter/fb2k/MeterIds.h"
 #include "levelmeter/fb2k/MeterSource.h"
 #include <memory>
 #include <vector>
-#include <mutex>
-#include <atomic>
 #include <algorithm>
 
 using namespace jl::levelmeter;
-
-namespace {
-    // Posted on the main thread when playback moves to a new track.
-    NSString *const kNewTrackNotification = @"LevelMeterNewTrack";
-}
 
 @interface LevelMeterController () {
     std::unique_ptr<MeterSource> _source;
@@ -33,63 +24,11 @@ namespace {
     NSTimer *_timer;
     NSVisualEffectView *_glassEffectView;
     jl::SettingsChanged::Token _settingsToken;
+    jl::ObserverList<>::Token _newTrackToken, _quitToken;
 }
 @property (nonatomic, readwrite) LevelMeterView *meterView;
 - (void)shutdownForQuit;
 @end
-
-// Registry of live controllers so we can release visualisation streams before
-// the core tears down the vis backend at quit. Holding an open stream during
-// component shutdown triggers exception_service_not_found.
-namespace {
-    std::mutex g_controllersMutex;
-    std::vector<__weak LevelMeterController*> g_controllers;
-    std::atomic<bool> g_shutdown{false};
-
-    void registerController(LevelMeterController* c) {
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        g_controllers.push_back(c);
-    }
-    void unregisterController(LevelMeterController* c) {
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        g_controllers.erase(std::remove_if(g_controllers.begin(), g_controllers.end(),
-            [c](__weak LevelMeterController* w){ return w == nil || w == c; }),
-            g_controllers.end());
-    }
-}
-
-// Release streams and stop timers before the service system shuts down.
-class levelmeter_initquit : public initquit {
-public:
-    void on_quit() override {
-        g_shutdown.store(true);
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        for (__weak LevelMeterController* w : g_controllers) {
-            LevelMeterController* c = w;
-            if (c) [c shutdownForQuit];
-        }
-    }
-};
-FB2K_SERVICE_FACTORY(levelmeter_initquit);
-
-// Track changes start a new loudness measurement (when enabled).
-class levelmeter_play_callback : public play_callback_static {
-public:
-    unsigned get_flags() override { return flag_on_playback_new_track; }
-    void on_playback_new_track(metadb_handle_ptr) override {
-        [[NSNotificationCenter defaultCenter] postNotificationName:kNewTrackNotification object:nil];
-    }
-    void on_playback_starting(play_control::t_track_command, bool) override {}
-    void on_playback_stop(play_control::t_stop_reason) override {}
-    void on_playback_seek(double) override {}
-    void on_playback_pause(bool) override {}
-    void on_playback_edited(metadb_handle_ptr) override {}
-    void on_playback_dynamic_info(const file_info&) override {}
-    void on_playback_dynamic_info_track(const file_info&) override {}
-    void on_playback_time(double) override {}
-    void on_volume_change(float) override {}
-};
-FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 
 @implementation LevelMeterController
 
@@ -138,10 +77,8 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 
     __weak typeof(self) weakSelf = self;
     _settingsToken = settingsChanged().add([weakSelf](const jl::SettingsChange &) { [weakSelf applySettings]; });
-    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-    [nc addObserver:self selector:@selector(handleNewTrack:) name:kNewTrackNotification object:nil];
-
-    registerController(self);
+    _newTrackToken = newTrack().add([weakSelf] { [weakSelf handleNewTrack]; });
+    _quitToken = quitting().add([weakSelf] { [weakSelf shutdownForQuit]; });
 
     // Start now as well: appearance callbacks are not guaranteed for a view
     // hosted inside the foobar2000 layout. tick guards on the window.
@@ -156,18 +93,16 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 - (void)viewDidDisappear {
     [super viewDidDisappear];
     [self stopTimer];
-    _source->suspend();
+    _source->hide();
 }
 
 - (void)shutdownForQuit {
     [self stopTimer];
-    if (_source) _source->suspend();
+    _source->release();
 }
 
 - (void)dealloc {
     [self stopTimer];
-    unregisterController(self);
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 #pragma mark - Settings
@@ -181,7 +116,7 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
     [self.meterView showSnapshot:_engine->snapshot()];
 }
 
-- (void)handleNewTrack:(NSNotification *)note {
+- (void)handleNewTrack {
     if (getConfigBool(settings(), kKeyResetOnTrack, kDefaultResetOnTrack)) _engine->resetLoudness();
     // Maxima, hold markers and clip lights start fresh for the new track.
     if (getConfigBool(settings(), kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack)) _engine->resetPeaks();
@@ -222,7 +157,7 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 
 - (void)startTimer {
     [self stopTimer];
-    if (g_shutdown.load()) return;
+    if (isQuitting()) return;
     _lastTick = CACurrentMediaTime();
     __weak typeof(self) weakSelf = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 60.0
@@ -242,7 +177,7 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 
 - (void)tick {
     @autoreleasepool {
-        if (g_shutdown.load()) { [self stopTimer]; return; }
+        if (isQuitting()) { [self stopTimer]; return; }
         // Measure whenever the view is in a window, even one that is
         // covered or minimised, so the integrated loudness misses nothing.
         if (!self.view.window) return;
@@ -323,14 +258,7 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 }
 
 - (void)menuShowPreferences:(NSMenuItem *)sender {
-    @try {
-        auto uiControl = ui_control::get();
-        if (uiControl.is_valid()) {
-            uiControl->show_preferences(kPreferencesPageId);
-        }
-    } @catch (...) {
-        console::error("[Level Meter] Failed to open preferences");
-    }
+    showPreferences();
 }
 
 @end

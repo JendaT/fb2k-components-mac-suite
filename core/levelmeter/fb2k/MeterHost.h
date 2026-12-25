@@ -18,4 +18,14 @@ SettingsStore &settings();
 // made it, or none.
 SettingsChanged &settingsChanged();
 
+// Playback moved to a new track.
+ObserverList<> &newTrack();
+
+// foobar2000 is quitting: every panel has to give its stream back now. One
+// that is open while the visualisation backend goes ends the application.
+ObserverList<> &quitting();
+bool isQuitting();   // from then on; no new stream may be made
+
+void showPreferences();
+
 JL_COMPONENT_END

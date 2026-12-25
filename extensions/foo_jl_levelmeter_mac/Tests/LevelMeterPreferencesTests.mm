@@ -9,7 +9,6 @@
 
 #import <Cocoa/Cocoa.h>
 #include "../src/UI/LevelMeterPreferences.h"
-#include "../src/fb2k_sdk.h"
 #include "../../../shared/ThemeColor.h"
 #include "levelmeter/tests/Fixture.h"
 #include "levelmeter/fb2k/MeterHost.h"
