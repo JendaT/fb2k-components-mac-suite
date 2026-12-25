@@ -24,9 +24,11 @@ core_begin -O1 -fsanitize=address,undefined -fno-omit-frame-pointer
 OBJCXX_FLAGS=(-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall
               -fsanitize=address,undefined -fno-omit-frame-pointer -DJL_OBJC_PREFIX=foo_jl_tidal)
 
-echo "==> Compiling shared/mac/MacBridge.mm..."
-clang++ "$CORE_TARGET" "${CORE_INCLUDES[@]}" "${OBJCXX_FLAGS[@]}" -c "$CORE_ROOT/shared/mac/MacBridge.mm" \
-    -o "$TEST_BUILD_DIR/MacBridge.o"
+echo "==> Compiling shared/mac..."
+for name in MacBridge.mm MacExecutor.mm MacClock.cpp; do
+    clang++ "$CORE_TARGET" "${CORE_INCLUDES[@]}" "${OBJCXX_FLAGS[@]}" -c "$CORE_ROOT/shared/mac/$name" \
+        -o "$TEST_BUILD_DIR/${name%.*}.o"
+done
 
 # Through the linker: after -x objective-c++ clang would compile the object file.
 LINK_FLAGS=(-Xlinker "$TEST_BUILD_DIR/MacBridge.o" -framework AppKit -framework Foundation -framework Security)
@@ -58,18 +60,19 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
 # The whole API client, Foundation-only, against an NSURLProtocol stub.
 API_CLIENT_SOURCES=(
     "$PROJECT_DIR/src/API/TidalAPI.mm"
+    "$PROJECT_DIR/src/API/TidalHttpClient.mm"
     "$PROJECT_DIR/src/API/TidalRequestHandle.mm"
     "$PROJECT_DIR/src/API/TidalSession.mm"
     "$PROJECT_DIR/src/Core/TidalSearchResults.mm"
-    "$PROJECT_DIR/src/Core/ResponseParser.mm"
     "$PROJECT_DIR/src/Core/TidalModels.mm"
     "$PROJECT_DIR/src/Core/TidalErrors.mm"
 )
+API_CLIENT_LINK=(-Xlinker "$TEST_BUILD_DIR/MacExecutor.o" -Xlinker "$TEST_BUILD_DIR/MacClock.o")
 
 echo "==> Compiling unit tests (RequestCancel)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/RequestCancelTests.mm" \
-    "${API_CLIENT_SOURCES[@]}" \
+    "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/request_cancel_tests"
 
@@ -77,7 +80,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
 echo "==> Compiling unit tests (RecordedRequests)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/RecordedRequestsTests.mm" \
-    "${API_CLIENT_SOURCES[@]}" \
+    "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/recorded_requests_tests"
 
@@ -87,7 +90,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
     "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
     "$PROJECT_DIR/src/Services/TidalAlbumArtistStore.mm" \
-    "${API_CLIENT_SOURCES[@]}" \
+    "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/search_service_tests"
 
@@ -95,7 +98,7 @@ echo "==> Compiling unit tests (AlbumArtistStore)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/AlbumArtistStoreTests.mm" \
     "$PROJECT_DIR/src/Services/TidalAlbumArtistStore.mm" \
-    "${API_CLIENT_SOURCES[@]}" \
+    "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/album_artist_store_tests"
 
@@ -105,7 +108,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Services/TidalSourceEngine.mm" \
     "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
     "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
-    "${API_CLIENT_SOURCES[@]}" \
+    "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/source_engine_tests"
 
@@ -113,7 +116,6 @@ echo "==> Compiling unit tests (Bridge)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BridgeTests.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
-    "$PROJECT_DIR/src/Core/ResponseParser.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
     "${LINK_FLAGS[@]}" \
@@ -131,7 +133,6 @@ echo "==> Compiling unit tests (RecordedAnswers)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/RecordedAnswersTests.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
-    "$PROJECT_DIR/src/Core/ResponseParser.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/TidalSearchResults.mm" \

@@ -8,9 +8,10 @@
 
 #pragma once
 
-#import "../src/Core/ResponseParser.h"
+#import "../src/API/TidalSession.h"
 #import "../src/Core/TidalConvert.h"
 #import "../src/Core/TidalSearchResults.h"
+#include "tidal/AnswerParser.h"
 #include "tidal/tests/Recorded.h"
 #include <cmath>
 #include <functional>
@@ -38,6 +39,14 @@ inline id json(const Value &v) {
     if (!v) return nil;
     return [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:v->data() length:v->size()]
                                            options:NSJSONReadingFragmentsAllowed error:nil];
+}
+
+/// `read` applied to an answer that went through Foundation.
+template <class Read> auto answer(const Value &v, Read read) {
+    return jl::tidal::raising([&] {
+        const jl::Json value = jl::tidal::jsonFrom(json(v));
+        return read(&value);
+    });
 }
 
 inline Value track(JLTidalTrack *t) {
@@ -80,6 +89,9 @@ inline Value session(JLTidalSession *s) {
                              text(s.countryCode), text((NSInteger)s.clientKind),
                              text((NSInteger)std::llround(s.expiryDate.timeIntervalSinceNow + 0.25))});
 }
+inline Value session(std::optional<jl::tidal::Session> s) {
+    return s ? session([[JLTidalSession alloc] initWithCore:*std::move(s)]) : std::nullopt;
+}
 inline JLTidalSession *current(NSString *userId, NSString *country) {
     return [[JLTidalSession alloc] initWithAccessToken:@"old" refreshToken:@"old-refresh" expiresIn:50 userId:userId
                                               username:@"name" email:@"name@example.org" countryCode:country
@@ -96,10 +108,10 @@ template <class Model> std::vector<std::string> entries(NSArray<Model *> *list) 
     for (Model *m in list) out.push_back(entry(m));
     return out;
 }
-template <class Model> Value page(JLTidalListingPage *p) {
+template <class Model, class Page, class Wrap> Value page(const std::optional<Page> &p, Wrap wrap) {
     if (!p) return std::nullopt;
-    std::vector<std::string> out = {text(p.itemCount), text(p.total)};
-    for (Model *m in p.entries) out.push_back(entry(m));
+    std::vector<std::string> out = {text((NSInteger)p->itemCount), text((NSInteger)p->total)};
+    for (Model *m in wrap(p->entries)) out.push_back(entry(m));
     return recorded::listed(out);
 }
 inline Value folders(id answer) {
@@ -126,7 +138,8 @@ inline NSInteger number(const Value &v) { return v ? (NSInteger)std::stoll(*v) :
 inline NSString *string(const Value &v) { return v ? @(v->c_str()) : nil; }
 
 inline const std::map<std::string, std::function<Value(const Args &)>> &functions() {
-    typedef JLTidalResponseParser Parser;
+    using jl::Json;
+    using jl::tidal::ClientKind;
     static const std::map<std::string, std::function<Value(const Args &)>> table = {
         {"track", [](const Args &a) { return track([[JLTidalTrack alloc] initWithDictionary:json(a[0])]); }},
         {"album", [](const Args &a) { return album([[JLTidalAlbum alloc] initWithDictionary:json(a[0])]); }},
@@ -137,28 +150,34 @@ inline const std::map<std::string, std::function<Value(const Args &)>> &function
                                                             requestedQuality:(JLTidalQuality)number(a[1])]);
          }},
         {"newSession", [](const Args &a) {
-             return session([Parser sessionFromTokenResponse:json(a[0]) clientKind:(JLTidalClientKind)number(a[1])]);
+             return session(answer(a[0], [&](const Json *v) { return jl::tidal::readTokenAnswer(*v, (ClientKind)number(a[1]), jl::tidal::wallNow()); }));
          }},
         {"refreshed", [](const Args &a) {
-             return session([Parser sessionFromRefreshResponse:json(a[0]) currentSession:current(@"1", @"CZ")
-                                                    clientKind:(JLTidalClientKind)number(a[1])]);
+             return session(answer(a[0], [&](const Json *v) {
+                 return jl::tidal::readRefreshAnswer(*v, current(@"1", @"CZ").core, (ClientKind)number(a[1]), jl::tidal::wallNow());
+             }));
          }},
         {"filled", [](const Args &a) {
-             return session([Parser session:current(string(a[1]), string(a[2])) byApplyingSessionsResponse:json(a[0])]);
+             return session(answer(a[0], [&](const Json *v) {
+                 const jl::tidal::Session old = current(string(a[1]), string(a[2])).core;
+                 return std::optional(jl::tidal::readSessionsAnswer(v, old).value_or(old));
+             }));
          }},
-        {"tracks", [](const Args &a) -> Value { return recorded::listed(entries<JLTidalTrack>([Parser tracksFromItems:json(a[0])])); }},
-        {"albums", [](const Args &a) -> Value { return recorded::listed(entries<JLTidalAlbum>([Parser albumsFromItems:json(a[0])])); }},
-        {"trackPage", [](const Args &a) { return page<JLTidalTrack>([Parser trackPageFromResponse:json(a[0]) strict:number(a[1]) != 0]); }},
-        {"albumPage", [](const Args &a) { return page<JLTidalAlbum>([Parser albumPageFromResponse:json(a[0]) strict:number(a[1]) != 0]); }},
-        {"playlistPage", [](const Args &a) { return page<JLTidalPlaylist>([Parser playlistPageFromResponse:json(a[0]) strict:number(a[1]) != 0]); }},
+        {"tracks", [](const Args &a) -> Value { return recorded::listed(entries<JLTidalTrack>(JLTidalTracks(answer(a[0], jl::tidal::readTracks)))); }},
+        {"albums", [](const Args &a) -> Value { return recorded::listed(entries<JLTidalAlbum>(JLTidalAlbums(answer(a[0], jl::tidal::readAlbums)))); }},
+        {"trackPage", [](const Args &a) { return page<JLTidalTrack>(answer(a[0], [&](const Json *v) { return jl::tidal::readTrackPage(v, number(a[1]) != 0); }), JLTidalTracks); }},
+        {"albumPage", [](const Args &a) { return page<JLTidalAlbum>(answer(a[0], [&](const Json *v) { return jl::tidal::readAlbumPage(v, number(a[1]) != 0); }), JLTidalAlbums); }},
+        {"playlistPage", [](const Args &a) { return page<JLTidalPlaylist>(answer(a[0], [&](const Json *v) { return jl::tidal::readPlaylistPage(v, number(a[1]) != 0); }), JLTidalPlaylists); }},
         {"folderPage", [](const Args &a) { return folders(json(a[0])); }},
         {"isrcMatches", [](const Args &a) -> Value {
-             return recorded::listed(entries<JLTidalTrack>([Parser tracksFromItems:json(a[0]) matchingISRC:string(a[1])]));
+             return recorded::listed(entries<JLTidalTrack>(JLTidalTracks(answer(a[0], [&](const Json *v) { return jl::tidal::readTracksWithIsrc(v, a[1].value_or("")); }))));
          }},
-        {"dataIds", [](const Args &a) -> Value { return text([Parser trackIDsFromJSONAPIData:json(a[0])]); }},
-        {"search", [](const Args &a) { return search([JLTidalSearchResults resultsFromResponse:json(a[0]) kinds:(JLTidalSearchKinds)number(a[1])]); }},
+        {"dataIds", [](const Args &a) -> Value { return text(jl::ns(std::span<const std::string>(answer(a[0], jl::tidal::readDataIds)))); }},
+        {"search", [](const Args &a) { return search([[JLTidalSearchResults alloc] initWithCore:answer(a[0], [&](const Json *v) {
+                 return jl::tidal::readSearchResults(v, (jl::tidal::SearchKinds)number(a[1]));
+             })]); }},
         {"searchUrl", [](const Args &a) -> Value {
-             return text(JLTidalSearchURLString(@"https://example.org", string(a[0]), (JLTidalSearchKinds)number(a[1]), number(a[2]), number(a[3])));
+             return jl::tidal::searchUrl("https://example.org", a[0].value_or(""), (jl::tidal::SearchKinds)number(a[1]), number(a[2]), number(a[3]));
          }},
     };
     return table;

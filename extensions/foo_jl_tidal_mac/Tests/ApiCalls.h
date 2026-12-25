@@ -232,7 +232,7 @@ inline std::string run(const recorded::Call &call) {
         const std::lock_guard lock(g_mutex);
         g_log.emplace_back(message);
     });
-    tidal::sharedRateLimiter().recordSuccess();  // a 429 of the last call
+    tidal::sharedRateLimiter()->recordSuccess();  // a 429 of the last call
     JLTidalAPI *api = makeStubbedAPI();
     [api updateSession:signedIn(*call.args[0])];
     __block int refreshes = 0;

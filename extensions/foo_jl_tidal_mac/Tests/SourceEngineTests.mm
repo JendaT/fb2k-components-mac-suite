@@ -772,7 +772,7 @@ static void testSharedGateFull(void) {
     auto busy = std::make_shared<std::atomic<int>>(0);
     for (int i = 0; i < 4; ++i) {
         NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://api.tidal.com/v1/busy%d", i]];
-        [api requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) { ++*busy; }];
+        [api requestWithURL:url method:@"GET" completion:^(NSDictionary *json, NSError *error) { ++*busy; }];
     }
     CHECK(requested(4) && waitUntil(2, ^BOOL { return [JLTidalAPI requestSlotsInUse] == 4; }),
           "shared gate full: four slots held");

@@ -67,15 +67,27 @@ static inline NSError *JLTidalError(JLTidalErrorCode code, NSString * _Nullable 
     return [NSError errorWithDomain:JLTidalErrorDomain code:code userInfo:userInfo];
 }
 
-// An error for the core; nothing for nil. A NetworkFailure keeps the transport's
-// error under NSUnderlyingErrorKey (TidalAPI.mm), which tells a timeout.
+// The core's failure. That of a transport keeps the transport's code under
+// NSUnderlyingErrorKey, so a reader can tell a timeout from no network.
+static inline NSError *JLTidalErrorFrom(const jl::tidal::Failure &failure) {
+    NSMutableDictionary *userInfo = [@{NSLocalizedDescriptionKey: jl::ns(failure.message)} mutableCopy];
+    if (failure.transportCode != 0) {
+        userInfo[NSUnderlyingErrorKey] = [NSError errorWithDomain:NSURLErrorDomain code:failure.transportCode userInfo:nil];
+    }
+    const auto code = failure.code.value_or(jl::tidal::ErrorCode::Internal);
+    return [NSError errorWithDomain:JLTidalErrorDomain code:(NSInteger)code userInfo:userInfo];
+}
+
+// An error for the core; nothing for nil.
 static inline std::optional<jl::tidal::Failure> JLTidalFailure(NSError * _Nullable error) {
     if (!error) return std::nullopt;
     jl::tidal::Failure failure{.message = jl::str(error.localizedDescription)};
     if ([error.domain isEqualToString:JLTidalErrorDomain]) failure.code = static_cast<jl::tidal::ErrorCode>(error.code);
     NSError *underlying = error.userInfo[NSUnderlyingErrorKey];
-    failure.timedOut = [underlying isKindOfClass:[NSError class]] &&
-                       [underlying.domain isEqualToString:NSURLErrorDomain] && underlying.code == NSURLErrorTimedOut;
+    if ([underlying isKindOfClass:[NSError class]] && [underlying.domain isEqualToString:NSURLErrorDomain]) {
+        failure.transportCode = (int)underlying.code;
+        failure.timedOut = underlying.code == NSURLErrorTimedOut;
+    }
     return failure;
 }
 

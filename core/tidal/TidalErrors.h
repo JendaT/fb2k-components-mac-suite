@@ -56,6 +56,7 @@ struct Failure {
     std::optional<ErrorCode> code;  // missing for an error that isn't the component's
     std::string message;
     bool timedOut = false;          // a NetworkFailure whose request timed out
+    int transportCode = 0;          // the system's number for a NetworkFailure, 0 if it gave none
 };
 
 /// A refresh failure the refresh token cannot recover from: the grant itself

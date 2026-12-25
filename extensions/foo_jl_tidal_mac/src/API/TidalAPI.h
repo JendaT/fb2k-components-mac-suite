@@ -2,7 +2,7 @@
 //  TidalAPI.h
 //  foo_jl_tidal_mac
 //
-//  HTTP client for Tidal API requests
+//  TIDAL's API for Foundation callers, over tidal/ApiClient.h
 //
 
 #pragma once
@@ -61,25 +61,30 @@ typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
 
 /// Shared API client instance
 + (instancetype)shared;
+- (instancetype)init NS_UNAVAILABLE;
 
-/// Current session. Readonly: JLTidalAuthService is the sole writer
-/// (via -updateSession: in TidalAPIPrivate.h).
-@property (atomic, strong, readonly, nullable) JLTidalSession *session;
+// Callers may ignore the handles that the methods below return. A completion
+// runs exactly once. After a cancel it reports JLTidalErrorCancelled: within
+// moments for a request in flight, and for one still waiting for a request
+// slot as soon as it gets one (it then sends nothing).
+
+/// Current session, a new object each time. Readonly: JLTidalAuthService is
+/// the sole writer (via -updateSession: in TidalAPIPrivate.h).
+@property (nonatomic, readonly, nullable) JLTidalSession *session;
 
 /// Installed once by JLTidalAuthService. Invoked when a request needs a
 /// token refresh (expired-session pre-check, 401 retry). Keeps the API
 /// layer free of any dependency on the Services layer. The completion
 /// must always be called exactly once.
-/// Installed by the auth service. `force` asks for a refresh grant to be
-/// posted even when the stored token has not locally expired -- the 401 path
-/// needs that, because a token the server has already rejected still looks
-/// valid to a local clock check.
-@property (atomic, copy, nullable) void (^tokenRefreshHandler)(BOOL force, void (^completion)(BOOL success));
+/// `force` asks for a refresh grant to be posted even when the stored token
+/// has not locally expired -- the 401 path needs that, because a token the
+/// server has already rejected still looks valid to a local clock check.
+- (void)setTokenRefreshHandler:(nullable void (^)(BOOL force, void (^completion)(BOOL success)))handler;
 
 /// Installed once, at startup. Called with every album record TIDAL sends (a
 /// search's, favourites, an artist's, a single album), on any thread and before
 /// that request's own completion.
-@property (atomic, copy, nullable) JLTidalAlbumNoter albumNoter;
+- (void)setAlbumNoter:(nullable JLTidalAlbumNoter)noter;
 
 /// A client for SimPlaylist's search source (TidalSourceProvider's search and
 /// resolve). Its requests take a gate of 2 slots of their own and never one of
@@ -297,54 +302,12 @@ typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
 - (void)getTrackByISRC:(NSString *)isrc
             completion:(JLTidalTracksCompletion)completion;
 
-#pragma mark - Generic Request
+#pragma mark - Quitting
 
 /// Cancel every in-flight request and stop accepting new ones. Called from
 /// on_quit so a response cannot land after fb2k has torn down the services its
 /// completion would touch.
 - (void)cancelAllRequests;
-
-/// Completion that also hands back the response headers (for ETag probes).
-typedef void (^JLTidalDataHeadersCompletion)(NSDictionary * _Nullable json,
-                                             NSDictionary * _Nullable headers,
-                                             NSError * _Nullable error);
-
-// Every request form returns the request's cancel handle; callers may ignore
-// it. The completion runs exactly once. After a cancel it reports
-// JLTidalErrorCancelled: at once for a request in flight, and for one still
-// waiting for a request slot as soon as it gets one (it then sends nothing).
-
-/// Make authenticated API request
-- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
-                                  method:(NSString *)method
-                                    body:(nullable NSDictionary *)body
-                              completion:(JLTidalDataCompletion)completion;
-
-/// Make authenticated API request with extra headers
-- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
-                                  method:(NSString *)method
-                                    body:(nullable NSDictionary *)body
-                                 headers:(nullable NSDictionary<NSString *, NSString *> *)extraHeaders
-                              completion:(JLTidalDataCompletion)completion;
-
-/// As above; `formEncoded` posts the body as application/x-www-form-urlencoded
-/// instead of JSON. The v1 mutation endpoints (favorites add, playlist create,
-/// playlist items add) bind request parameters and ignore a JSON body.
-- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
-                                  method:(NSString *)method
-                                    body:(nullable NSDictionary *)body
-                             formEncoded:(BOOL)formEncoded
-                                 headers:(nullable NSDictionary<NSString *, NSString *> *)extraHeaders
-                              completion:(JLTidalDataCompletion)completion;
-
-/// As above, but the completion also receives the response headers. Used by
-/// the ETag probe so it inherits token refresh, rate limiting, countryCode
-/// injection, retry and status mapping like every other request.
-- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
-                                  method:(NSString *)method
-                                    body:(nullable NSDictionary *)body
-                                 headers:(nullable NSDictionary<NSString *, NSString *> *)extraHeaders
-                       headersCompletion:(JLTidalDataHeadersCompletion)completion;
 
 @end
 

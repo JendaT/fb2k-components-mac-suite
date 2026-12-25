@@ -30,12 +30,6 @@ static inline NSUInteger JLTidalSearchKindCount(JLTidalSearchKinds kinds) {
     return jl::tidal::searchKindCount(static_cast<jl::tidal::SearchKinds>(kinds));
 }
 
-/// GET <base>/v1/search?query=<q>&types=<types>&limit=<l>&offset=<o>.
-/// `encodedQuery` is already percent-encoded as a query value. For one kind
-/// this is the exact URL the per-kind search methods have always sent.
-NSString *JLTidalSearchURLString(NSString *baseURL, NSString *encodedQuery,
-                                 JLTidalSearchKinds kinds, NSInteger limit, NSInteger offset);
-
 /// One page of a search, per kind. Arrays are never nil.
 @interface JLTidalSearchResults : NSObject
 
@@ -63,10 +57,6 @@ NSString *JLTidalSearchURLString(NSString *baseURL, NSString *encodedQuery,
 
 /// No results, nothing present: the answer to an empty query.
 + (instancetype)emptyResultsForKinds:(JLTidalSearchKinds)kinds;
-
-/// Parse a /v1/search response. Only the requested kinds are read; each
-/// from its own block ("tracks", "albums", "artists", "playlists").
-+ (instancetype)resultsFromResponse:(nullable id)json kinds:(JLTidalSearchKinds)kinds;
 
 /// Number of items parsed for one kind (a single JLTidalSearchKind bit).
 - (NSUInteger)countForKind:(JLTidalSearchKinds)kind;

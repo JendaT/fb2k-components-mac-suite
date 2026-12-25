@@ -12,11 +12,6 @@ using jl::str;
 
 static tidal::SearchKinds coreKinds(JLTidalSearchKinds kinds) { return static_cast<tidal::SearchKinds>(kinds); }
 
-NSString *JLTidalSearchURLString(NSString *baseURL, NSString *encodedQuery,
-                                 JLTidalSearchKinds kinds, NSInteger limit, NSInteger offset) {
-    return ns(tidal::searchUrl(str(baseURL), str(encodedQuery), coreKinds(kinds), limit, offset));
-}
-
 @implementation JLTidalSearchResults {
     tidal::SearchResults _core;
 }
@@ -43,13 +38,6 @@ NSString *JLTidalSearchURLString(NSString *baseURL, NSString *encodedQuery,
 
 + (instancetype)emptyResultsForKinds:(JLTidalSearchKinds)kinds {
     return [[self alloc] initWithCore:{.requested = coreKinds(kinds)}];
-}
-
-+ (instancetype)resultsFromResponse:(id)json kinds:(JLTidalSearchKinds)kinds {
-    return [[self alloc] initWithCore:tidal::raising([&] {
-        const Json value = tidal::jsonFrom(json);
-        return tidal::readSearchResults(&value, coreKinds(kinds));
-    })];
 }
 
 - (NSUInteger)countForKind:(JLTidalSearchKinds)kind { return _core.count(coreKinds(kind)); }

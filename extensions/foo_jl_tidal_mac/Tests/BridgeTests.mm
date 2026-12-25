@@ -8,7 +8,6 @@
 #import "../src/API/TidalConstants.h"
 #import "../src/API/TidalSession.h"
 #import "../src/Core/BrowserState.h"
-#import "../src/Core/ResponseParser.h"
 #import "../src/Core/TidalConvert.h"
 #import "../src/Core/TidalErrors.h"
 #include "TestHarness.h"
@@ -28,16 +27,6 @@ static void testLists(void) {
 }
 
 static void testConstants(void) {
-    CHECK_STREQ(([NSString stringWithFormat:kTidalPlaybackInfoEndpoint, @"77"]),
-                 @"/v1/tracks/77/playbackinfopostpaywall", "playback info path");
-    CHECK_STREQ(([NSString stringWithFormat:kTidalTrackMetadataEndpoint, @"77"]), @"/v1/tracks/77", "track path");
-    CHECK_STREQ(([NSString stringWithFormat:kTidalTrackRadioEndpoint, @"77"]), @"/v1/tracks/77/radio", "radio path");
-    CHECK_STREQ(kTidalAPIv2BaseURL, @"https://api.tidal.com/v2", "v2 base");
-    CHECK_STREQ(kTidalAPIBaseURL, @"https://api.tidal.com", "v1 base");
-    CHECK_STREQ(kTidalOpenAPIBaseURL, @"https://openapi.tidal.com/v2", "public API base");
-    CHECK_STREQ(kTidalAuthBaseURL, @"https://auth.tidal.com", "sign-in base");
-    CHECK_STREQ(kTidalDeviceAuthEndpoint, @"/v1/oauth2/device_authorization", "device code path");
-    CHECK_STREQ(kTidalTokenEndpoint, @"/v1/oauth2/token", "token path");
     CHECK_STREQ(kTidalMetadataQuality, @"TIDAL_QUALITY", "quality field");
     CHECK_STREQ(kTidalMetadataTrackID, @"TIDAL_TRACK_ID", "track id field");
     CHECK_STREQ(kTidalKeychainService, @"com.foobar2000.tidal", "Keychain service");
@@ -108,22 +97,44 @@ static void testJson(void) {
     CHECK(*object.find("a")->asArray()->front().asString() == "x", "text in a list");
 }
 
+// Out of the core and back in: a transport's code is all that stays of its error.
+static void testFailuresAsErrors(void) {
+    using namespace jl::tidal;
+    NSError *plain = JLTidalErrorFrom({ErrorCode::RateLimited, "slow down"});
+    CHECK([plain.domain isEqualToString:JLTidalErrorDomain] && plain.code == JLTidalErrorRateLimited, "code");
+    CHECK([plain.userInfo isEqualToDictionary:@{NSLocalizedDescriptionKey: @"slow down"}], "message and nothing else");
+    for (const NSInteger code : {NSURLErrorTimedOut, NSURLErrorNotConnectedToInternet}) {
+        const Failure failure{.code = ErrorCode::NetworkFailure, .message = "no", .timedOut = code == NSURLErrorTimedOut,
+                              .transportCode = (int)code};
+        NSError *underlying = JLTidalErrorFrom(failure).userInfo[NSUnderlyingErrorKey];
+        CHECK([underlying.domain isEqualToString:NSURLErrorDomain] && underlying.code == code, "the transport's code");
+        const auto back = JLTidalFailure(JLTidalErrorFrom(failure));
+        CHECK(back->code == failure.code && back->message == failure.message && back->timedOut == failure.timedOut &&
+              back->transportCode == failure.transportCode, "the same failure comes back");
+    }
+}
+
+static void testJsonForFoundation(void) {
+    NSString *text = @"{\"a\":[1,-2,1.5,true,false,null,\"\u00e9\"],\"big\":18446744073709551615,\"low\":-9223372036854775808,\"o\":{\"x\":{}},\"e\":[]}";
+    id expected = [NSJSONSerialization JSONObjectWithData:[text dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    id got = jl::tidal::foundationFrom(jl::parseJson(jl::str(text)).value());
+    CHECK([got isEqual:expected], "as NSJSONSerialization reads it");
+    CHECK(CFGetTypeID((__bridge CFTypeRef)got[@"a"][3]) == CFBooleanGetTypeID(), "true is a boolean");
+    CHECK(got[@"a"][5] == NSNull.null, "null");
+    CHECK([got[@"big"] unsignedLongLongValue] == UINT64_MAX, "the largest number");
+    CHECK(jl::tidal::jsonFrom(got) == jl::tidal::jsonFrom(expected), "and back");
+}
+
 static void testSessions(void) {
-    typedef JLTidalResponseParser Parser;
     JLTidalSession *current = [[JLTidalSession alloc] initWithAccessToken:@"acc" refreshToken:@"ref" expiresIn:3600
                                                                    userId:nil username:nil email:nil countryCode:nil
                                                                clientKind:JLTidalClientKindDeviceCode];
     CHECK(current.isValid && !current.isExpired && !current.needsRefresh, "a fresh session");
     CHECK(fabs(current.expiryDate.timeIntervalSinceNow - 3600) < 60, "expires in an hour");
     CHECK(current.userId == nil && current.countryCode == nil, "no user stays none");
-    CHECK([Parser session:current byApplyingSessionsResponse:nil] == current, "nothing to fill in: the same session");
-    JLTidalSession *filled = [Parser session:current byApplyingSessionsResponse:@{@"userId": @5, @"countryCode": @"CZ"}];
+    JLTidalSession *filled = [current sessionByFillingUserId:@"5" countryCode:@"CZ"];
     CHECK_STREQ(filled.userId, @"5", "the user is filled in");
     CHECK_STREQ(filled.accessToken, @"acc", "with the same token");
-    JLTidalSession *none = nil;
-    CHECK([Parser session:none byApplyingSessionsResponse:@{@"userId": @5}] == nil, "no session stays none");
-    JLTidalSession *renewed = [Parser sessionFromRefreshResponse:@{@"access_token": @"new"} currentSession:none];
-    CHECK_STREQ(renewed.refreshToken, @"", "renewed without a session: no refresh token");
 }
 
 int main(void) {
@@ -134,7 +145,9 @@ int main(void) {
         testQuality();
         testErrors();
         testFailures();
+        testFailuresAsErrors();
         testJson();
+        testJsonForFoundation();
         testSessions();
     }
     return testHarnessFinish("Bridge");

@@ -14,21 +14,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-#pragma mark - API Endpoints
-
-static NSString * const kTidalAuthBaseURL = jl::ns(jl::tidal::kAuthBaseUrl);
-static NSString * const kTidalDeviceAuthEndpoint = jl::ns(jl::tidal::kDeviceAuthPath);
-static NSString * const kTidalTokenEndpoint = jl::ns(jl::tidal::kTokenPath);
-static NSString * const kTidalAPIBaseURL = jl::ns(jl::tidal::kApiBaseUrl);
-static NSString * const kTidalAPIv2BaseURL = jl::ns(jl::tidal::kApiV2BaseUrl);
-static NSString * const kTidalOpenAPIBaseURL = jl::ns(jl::tidal::kOpenApiBaseUrl);
-// Formats that take the track's id
-static NSString * const kTidalTrackMetadataEndpoint = jl::ns(std::string(jl::tidal::kTracksPath) + "%@");
-static NSString * const kTidalPlaybackInfoEndpoint =
-    jl::ns(std::string(jl::tidal::kTracksPath) + "%@" + std::string(jl::tidal::kPlaybackInfoSuffix));
-static NSString * const kTidalTrackRadioEndpoint =
-    jl::ns(std::string(jl::tidal::kTracksPath) + "%@" + std::string(jl::tidal::kRadioSuffix));
-
 #pragma mark - OAuth Client Configuration
 
 /// Which OAuth client issued a session's tokens. A refresh must use the
@@ -97,16 +82,7 @@ static const NSInteger kTidalQualityFallbackCount = 5;
 
 static const NSTimeInterval kTidalDeviceCodePollInterval = jl::tidal::kDeviceCodePollInterval;
 
-// Device code expiration (seconds) - typically 300s from API
-static const NSTimeInterval kTidalDeviceCodeDefaultExpiry = 300.0;
-
 static const NSTimeInterval kTidalTokenRefreshBuffer = jl::tidal::kTokenRefreshBuffer;
-
-#pragma mark - Rate Limiting
-
-static const NSTimeInterval kTidalRateLimitInitialBackoff = jl::tidal::kRateLimitInitialBackoff;
-static const NSTimeInterval kTidalRateLimitMaxBackoff = jl::tidal::kRateLimitMaxBackoff;
-static const double kTidalRateLimitBackoffMultiplier = jl::tidal::kRateLimitBackoffMultiplier;
 
 #pragma mark - Keychain Configuration
 

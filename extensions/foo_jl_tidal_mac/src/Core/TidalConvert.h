@@ -77,6 +77,29 @@ inline Json jsonFrom(id _Nullable value) {
     return Json();
 }
 
+/// The same value as NSJSONSerialization gives it.
+inline id _Nonnull foundationFrom(const Json &value) {
+    switch (value.type()) {
+        case Json::Type::Null: return NSNull.null;
+        case Json::Type::Bool: return @(*value.asBool());
+        case Json::Type::Int: return @(*value.numberAsInt());
+        case Json::Type::UInt: return @(static_cast<std::uint64_t>(*value.numberAsInt()));
+        case Json::Type::Double: return @(*value.numberAsDouble());
+        case Json::Type::String: return ns(*value.asString());
+        case Json::Type::Array: {
+            NSMutableArray *items = [NSMutableArray array];
+            for (const Json &item : *value.asArray()) [items addObject:foundationFrom(item)];
+            return [items copy];
+        }
+        case Json::Type::Object: {
+            NSMutableDictionary *members = [NSMutableDictionary dictionary];
+            for (const auto &member : *value.asObject()) members[ns(member.key)] = foundationFrom(member.value);
+            return [members copy];
+        }
+    }
+    return NSNull.null;
+}
+
 /// Calls `read`; a value it refuses raises, as a message the value doesn't
 /// understand does.
 template <class Read> auto raising(Read read) {
