@@ -12,6 +12,8 @@
 #import "LevelMeterPreferences.h"
 #include "../fb2k_sdk.h"
 #include "../Core/LevelMeterConfig.h"
+#include "levelmeter/fb2k/MeterHost.h"
+#include "levelmeter/fb2k/MeterIds.h"
 #import "../../../../shared/PreferencesCommon.h"
 #import "../../../../shared/ThemeColor.h"
 #include "../Integration/ComponentInfo.h"
@@ -27,6 +29,7 @@
 @end
 
 using namespace levelmeter_config;
+using jl::levelmeter::settings;
 
 namespace {
 
@@ -80,8 +83,8 @@ struct Card {
 
 NSString *fmt(NSString *format, int v) { return [NSString stringWithFormat:format, v]; }
 
-int configInt(const char *key, int def) { return (int)getConfigInt(key, def); }
-bool configBool(const char *key, bool def) { return getConfigBool(key, def); }
+int configInt(const char *key, int def) { return (int)getConfigInt(settings(), key, def); }
+bool configBool(const char *key, bool def) { return getConfigBool(settings(), key, def); }
 
 bool digital() { return configInt(kKeyStyle, kDefaultStyle) == (int)MeterStyle::Digital; }
 bool analog() { return !digital(); }
@@ -96,6 +99,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     LevelMeterFlippedView *_page;
     std::vector<Row> _rows;
     std::vector<Card> _cards;
+    jl::SettingsChanged::Token _settingsToken;
 }
 @end
 
@@ -129,12 +133,10 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 
     // Settings can change from outside this page too (the meter's context
     // menu switches the style), and foobar2000 keeps the page around.
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(settingsChangedElsewhere:)
-                                                 name:kSettingsChangedNotification object:nil];
-}
-
-- (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    __weak typeof(self) weakSelf = self;
+    _settingsToken = jl::levelmeter::settingsChanged().add([weakSelf](const jl::SettingsChange &change) {
+        [weakSelf settingsChangedBy:change.sender];
+    });
 }
 
 - (void)viewWillAppear {
@@ -143,8 +145,8 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     [self refresh];
 }
 
-- (void)settingsChangedElsewhere:(NSNotification *)note {
-    if (note.object == self) return;   // our own change: controls are already current
+- (void)settingsChangedBy:(const void *)sender {
+    if (sender == (__bridge const void *)self) return;   // our own change: controls are already current
     [self loadValues];
     [self refresh];
 }
@@ -297,10 +299,10 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     JLAddPreferencesInfoButton(_page, title, self, @selector(showComponentInfo:));
 
     const auto intKey = [](const char *key, int def) {
-        return std::make_pair([key, def] { return configInt(key, def); }, [key](int v) { setConfigInt(key, v); });
+        return std::make_pair([key, def] { return configInt(key, def); }, [key](int v) { setConfigInt(settings(), key, v); });
     };
     const auto boolKey = [](const char *key, bool def) {
-        return std::make_pair([key, def] { return configBool(key, def) ? 1 : 0; }, [key](int v) { setConfigBool(key, v != 0); });
+        return std::make_pair([key, def] { return configBool(key, def) ? 1 : 0; }, [key](int v) { setConfigBool(settings(), key, v != 0); });
     };
     const auto isDigital = [] { return digital(); };
     const auto isAnalog = [] { return analog(); };
@@ -330,7 +332,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
             sizes.push_back({[NSString stringWithFormat:@"%@ (%d pt)", kSizeNames[i], kTextSizes[i]], kTextSizes[i]});
         }
         Row r = [self popup:@"Text size" choices:sizes
-                        get:[] { return getTextSize(); } set:[](int v) { setConfigInt(kKeyTextSize, v); }
+                        get:[] { return getTextSize(settings()); } set:[](int v) { setConfigInt(settings(), kKeyTextSize, v); }
                        hint:@"Readouts, scales, labels and loudness figures."];
         r.visible = isDigital;
         [self addRow:std::move(r)];
@@ -386,8 +388,8 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
                                  return t >= 0 && t < kMeterThemeCount ? t : 0;
                              }
                              set:[](int v) {
-                                 setConfigInt(kKeyTheme, v);
-                                 applyThemeToConfig(v);   // no-op for Custom
+                                 setConfigInt(settings(), kKeyTheme, v);
+                                 applyThemeToConfig(settings(), v);   // no-op for Custom
                              }
                             hint:nil]];
     }
@@ -396,7 +398,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     [self addRow:[self smallPopup:@"Use"
                           choices:{{@"System", ColorModeSystem}, {@"Light mode", ColorModeLight},
                                    {@"Dark mode", ColorModeDark}}
-                              get:[] { return getColorMode(); } set:[](int v) { setConfigInt(kKeyColorMode, v); }
+                              get:[] { return getColorMode(settings()); } set:[](int v) { setConfigInt(settings(), kKeyColorMode, v); }
                              hint:@"Editing a colour switches Theme to Custom. The Vintage and Dark faces keep their "
                                    "own colours. System follows foobar2000's light or dark appearance."]];
     {
@@ -418,11 +420,11 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
         [self addRow:[self checkbox:@"Loudness" get:g set:s
                                hint:@"Momentary and short-term bars; integrated, range, true peak and PLR."]];
     }
-    [self addRow:[self checkbox:@"Correlation" get:[] { return getShowCorrelation() ? 1 : 0; }
-                            set:[](int v) { setConfigBool(kKeyShowCorrelation, v != 0); }
+    [self addRow:[self checkbox:@"Correlation" get:[] { return getShowCorrelation(settings()) ? 1 : 0; }
+                            set:[](int v) { setConfigBool(settings(), kKeyShowCorrelation, v != 0); }
                            hint:@"+1 mono, 0 wide, below 0 out of phase."]];
-    [self addRow:[self checkbox:@"Balance" get:[] { return getShowBalance() ? 1 : 0; }
-                            set:[](int v) { setConfigBool(kKeyShowBalance, v != 0); }
+    [self addRow:[self checkbox:@"Balance" get:[] { return getShowBalance(settings()) ? 1 : 0; }
+                            set:[](int v) { setConfigBool(settings(), kKeyShowBalance, v != 0); }
                            hint:@"Which channel is louder; full scale at 12 dB."]];
 
     [self card:@"Levels" column:1 visible:nullptr];
@@ -580,8 +582,8 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
             ((NSButton *)r.control).state = r.get() ? NSControlStateValueOn : NSControlStateValueOff;
             break;
         case RowKind::ColorPair:
-            ((NSColorWell *)r.control).color = [self colorFromARGB:getColor(r.colorIndex, false)];
-            r.darkWell.color = [self colorFromARGB:getColor(r.colorIndex, true)];
+            ((NSColorWell *)r.control).color = [self colorFromARGB:getColor(settings(), r.colorIndex, false)];
+            r.darkWell.color = [self colorFromARGB:getColor(settings(), r.colorIndex, true)];
             break;
     }
 }
@@ -713,10 +715,10 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
             break;
         case RowKind::ColorPair: {
             const bool dark = sender != r.control;
-            setConfigInt(dark ? kKeyColorDark[r.colorIndex] : kKeyColorLight[r.colorIndex],
+            setConfigInt(settings(), dark ? kKeyColorDark[r.colorIndex] : kKeyColorLight[r.colorIndex],
                          [self argbFromColor:((NSColorWell *)sender).color]);
             // A manual colour edit means the palette no longer matches a theme.
-            setConfigInt(kKeyTheme, 0);
+            setConfigInt(settings(), kKeyTheme, 0);
             break;
         }
     }
@@ -741,7 +743,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 }
 
 - (void)notifyChanged {
-    [[NSNotificationCenter defaultCenter] postNotificationName:kSettingsChangedNotification object:self];
+    jl::levelmeter::settingsChanged().notify({ (__bridge const void *)self, {} });
 }
 
 - (void)showComponentInfo:(NSButton *)sender {
@@ -758,7 +760,7 @@ namespace {
             return fb2k::wrapNSObject([[LevelMeterPreferences alloc] init]);
         }
         const char* get_name() override { return "Level Meter"; }
-        GUID get_guid() override { return levelmeter_config::guid_preferences_page; }
+        GUID get_guid() override { return jl::levelmeter::kPreferencesPageId; }
         GUID get_parent_guid() override { return preferences_page::guid_display; }
     };
     FB2K_SERVICE_FACTORY(levelmeter_preferences_page);

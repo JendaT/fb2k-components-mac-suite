@@ -10,6 +10,7 @@
 
 #include "common/tests/Check.h"
 #include "../src/Core/LevelMeterConfig.h"
+#include "levelmeter/tests/RecordingStore.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -36,14 +37,14 @@ std::string colour(uint32_t c) {
     return b;
 }
 
-fb2k::configStore &store() { return fb2k::configStore::instance(); }
-void put(const std::string &key, int64_t value) { store().values[kConfigPrefix + key] = value; }
+jl::levelmeter::RecordingStore store;
+void put(const std::string &key, int64_t value) { store.values[kConfigPrefix + key] = value; }
 
 // Everything that the loaders make of the store.
 Fields loaded() {
     Fields f;
     auto add = [&](const std::string &name, double v) { f.emplace_back(name, number(v)); };
-    const EngineSettings e = loadEngineSettings();
+    const EngineSettings e = loadEngineSettings(store);
     add("engine.rmsWindowSeconds", e.rmsWindowSeconds);
     add("engine.rmsSineReadsPeak", e.rmsSineReadsPeak);
     add("engine.peakFallDbPerSecond", e.peakFallDbPerSecond);
@@ -55,7 +56,7 @@ Fields loaded() {
     add("engine.correlationSeconds", e.correlationSeconds);
     add("engine.clipDbfs", e.clipDbfs);
     for (bool dark : { false, true }) {
-        const DisplaySettings d = loadDisplaySettings(dark);
+        const DisplaySettings d = loadDisplaySettings(store, dark);
         const Palette &p = d.palette;
         const std::string at = dark ? "dark." : "light.";
         const uint32_t colours[] = { p.background, p.text, p.safe, p.warn, p.over, p.loudness };
@@ -85,11 +86,11 @@ Fields loaded() {
         add("peakLed", d.peakLed);
         add("peakLedDbfs", d.peakLedDbfs);
     }
-    add("colorMode", getColorMode());
-    add("textSize", getTextSize());
+    add("colorMode", getColorMode(store));
+    add("textSize", getTextSize(store));
     // No loader reads these two; the controller and the preferences page ask for them so.
-    add("resetOnTrack", getConfigBool(kKeyResetOnTrack, kDefaultResetOnTrack));
-    add("resetPeaksOnTrack", getConfigBool(kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack));
+    add("resetOnTrack", getConfigBool(store, kKeyResetOnTrack, kDefaultResetOnTrack));
+    add("resetPeaksOnTrack", getConfigBool(store, kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack));
     return f;
 }
 
@@ -117,12 +118,12 @@ std::vector<std::string> allKeys() {
 std::string table() {
     std::string out;
     auto line = [&](const std::string &s) { out += s + "\n"; };
-    store().values.clear();
+    store.values.clear();
 
     line("[defaults]");
-    store().reads.clear();
+    store.reads.clear();
     const Fields base = loaded();
-    const std::vector<std::string> reads = store().reads;
+    const std::vector<std::string> reads = store.reads;
     for (const auto &[name, value] : base) line(name + "=" + value);
 
     // The loaders ask in a fixed order; a key asked for again is left out.
@@ -141,7 +142,7 @@ std::string table() {
             if (!outcome.empty()) line(key + " " + (first == last ? first : first + ".." + last) + ":" + outcome);
         };
         for (int64_t v : values) {
-            store().values.clear();
+            store.values.clear();
             put(key, v);
             const std::string now = changes(base);
             if (now != outcome) { flush(); outcome = now; first = std::to_string(v); }
@@ -163,7 +164,7 @@ std::string table() {
         { { kKeyGlass, 1 }, { kKeyColorLight[0], 0xFF102030 }, { kKeyColorDark[0], 0xFF405060 } },
     };
     for (const auto &c : cases) {
-        store().values.clear();
+        store.values.clear();
         std::string name;
         for (const Setting &s : c) {
             put(s.first, s.second);
@@ -174,10 +175,10 @@ std::string table() {
 
     line("[themes, in menu order]");
     for (int index : kMeterThemeMenuOrder) {
-        store().values.clear();
-        applyThemeToConfig(index);
+        store.values.clear();
+        applyThemeToConfig(store, index);
         std::string text = std::to_string(index) + " " + kMeterThemes[index].name + ":";
-        for (const auto &[key, value] : store().values) text += " " + key + "=" + std::to_string(value);
+        for (const auto &[key, value] : store.values) text += " " + key + "=" + std::to_string(value);
         line(text);
     }
 
@@ -190,7 +191,7 @@ std::string table() {
     list("floor", kFloorChoices);
     list("text size", kTextSizes);
     list("target", kTargetChoices);
-    store().values.clear();
+    store.values.clear();
     return out;
 }
 
@@ -233,28 +234,28 @@ TEST(table) {
 }
 
 TEST(theme_outside_the_list_changes_nothing) {
-    store().values.clear();
-    for (int index : { -1, 0, kMeterThemeCount }) applyThemeToConfig(index);
-    CHECK(store().values.empty());
+    store.values.clear();
+    for (int index : { -1, 0, kMeterThemeCount }) applyThemeToConfig(store, index);
+    CHECK(store.values.empty());
 }
 
 TEST(booleans_are_stored_as_0_and_1) {
-    store().values.clear();
-    setConfigBool(kKeyGlass, true);
-    setConfigBool(kKeySegments, false);
-    CHECK_EQ(store().values.size(), 2u);
-    CHECK_EQ(store().values["foo_jl_levelmeter.glass_background"], 1);
-    CHECK_EQ(store().values["foo_jl_levelmeter.segments"], 0);
+    store.values.clear();
+    setConfigBool(store, kKeyGlass, true);
+    setConfigBool(store, kKeySegments, false);
+    CHECK_EQ(store.values.size(), 2u);
+    CHECK_EQ(store.values["foo_jl_levelmeter.glass_background"], 1);
+    CHECK_EQ(store.values["foo_jl_levelmeter.segments"], 0);
 }
 
 TEST(without_a_store_the_defaults_hold) {
-    store().values.clear();
+    store.values.clear();
     const Fields base = loaded();
     put(kKeyStyle, 1);
-    fb2k::configStore::unavailable = true;
+    store.unavailable = true;
     const Fields now = loaded();
-    setConfigInt(kKeyScale, 2);
-    fb2k::configStore::unavailable = false;
+    setConfigInt(store, kKeyScale, 2);
+    store.unavailable = false;
     CHECK(now == base);
-    CHECK_EQ(store().values.size(), 1u);
+    CHECK_EQ(store.values.size(), 1u);
 }

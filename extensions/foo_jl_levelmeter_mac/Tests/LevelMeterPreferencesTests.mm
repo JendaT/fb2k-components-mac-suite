@@ -12,12 +12,22 @@
 #include "../src/fb2k_sdk.h"
 #include "../../../shared/ThemeColor.h"
 #include "levelmeter/tests/Fixture.h"
+#include "levelmeter/fb2k/MeterHost.h"
 #include "levelmeter/tests/PreferencesTable.h"
+#include "levelmeter/tests/RecordingStore.h"
 
 using namespace jl::levelmeter;
 using namespace jl::levelmeter::preferences_table;
 
 extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *, NSButton *) {}
+
+// In place of foobar2000's.
+static RecordingStore store;
+jl::SettingsStore &jl::levelmeter::settings() { return store; }
+jl::SettingsChanged &jl::levelmeter::settingsChanged() {
+    static SettingsChanged changed;
+    return changed;
+}
 
 namespace {
 
@@ -27,12 +37,12 @@ struct Item { NSView *view; int column; CGFloat middle, x; };
 class ShownPage final : public Page {
 public:
     ShownPage() {
-        store().values.clear();
+        store.values.clear();
         _controller = [[LevelMeterPreferences alloc] init];
         _page = ((NSScrollView *)_controller.view).documentView;
     }
     void load(const Values &stored) override {
-        store().values = stored;
+        store.values = stored;
         [_controller viewWillAppear];
     }
     std::vector<std::string> shown() override {
@@ -70,10 +80,9 @@ public:
         else ((NSButton *)c).state = value != 0 ? NSControlStateValueOn : NSControlStateValueOff;
         [NSApp sendAction:c.action to:c.target from:c];
     }
-    Values stored() override { return store().values; }
+    Values stored() override { return store.values; }
 
     LevelMeterPreferences *controller() const { return _controller; }
-    static fb2k::configStore &store() { return fb2k::configStore::instance(); }
 
 private:
     template <class T> static T *as(NSView *v) { return [v isKindOfClass:[T class]] ? (T *)v : nil; }
@@ -151,5 +160,24 @@ TEST(a_change_reaches_the_other_rows) {
                 CHECK(now == page.shown());
             }
         }
+    }
+}
+
+TEST(the_page_follows_changes_made_elsewhere_and_not_its_own) {
+    @autoreleasepool {
+        std::vector<const void *> senders;
+        const auto token = settingsChanged().add([&](const jl::SettingsChange &c) { senders.push_back(c.sender); });
+        ShownPage page;
+        page.load({});
+        const std::vector<std::string> before = page.shown();
+        store.values["foo_jl_levelmeter.segments"] = 1;
+        settingsChanged().notify({ (__bridge const void *)page.controller(), {} });
+        CHECK(page.shown() == before);
+        settingsChanged().notify({});
+        CHECK(page.shown() != before);
+        senders.clear();
+        page.change(0, 1);
+        CHECK_EQ(senders.size(), 1u);
+        CHECK(!senders.empty() && senders[0] == (__bridge const void *)page.controller());
     }
 }

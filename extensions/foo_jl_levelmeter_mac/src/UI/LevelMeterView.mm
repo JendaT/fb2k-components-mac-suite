@@ -6,7 +6,10 @@
 #import "LevelMeterView.h"
 #import "MeterRenderer.h"
 #include "../Core/LevelMeterConfig.h"
+#include "levelmeter/fb2k/MeterHost.h"
 #include "../../../../shared/UIStyles.h"
+
+using jl::levelmeter::settings;
 
 // Transparent view over the meter for the parts that change every frame.
 // The overlay view above it uses the same class.
@@ -27,7 +30,7 @@
 // foobar2000's appearance for System
 static bool useDarkColors() {
     using namespace levelmeter_config;
-    switch (getColorMode()) {
+    switch (getColorMode(settings())) {
         case ColorModeLight: return false;
         case ColorModeDark: return true;
         default: return fb2k_ui::isDarkMode();
@@ -81,7 +84,7 @@ static bool useDarkColors() {
 - (BOOL)isOpaque { return NO; }
 
 - (void)reloadSettings {
-    _settings = levelmeter_config::loadDisplaySettings(useDarkColors());
+    _settings = levelmeter_config::loadDisplaySettings(settings(), useDarkColors());
     [self setNeedsDisplay:YES];
     [_liveView setNeedsDisplay:YES];
     [_overlayView setNeedsDisplay:YES];
