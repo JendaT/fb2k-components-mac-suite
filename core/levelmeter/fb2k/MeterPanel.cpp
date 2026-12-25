@@ -4,9 +4,11 @@
 //
 
 #include "levelmeter/fb2k/MeterPanel.h"
-#include "levelmeter/LevelMeterConfig.h"
+#include <type_traits>
 
 JL_COMPONENT_BEGIN(levelmeter)
+
+static_assert(!std::is_move_constructible_v<MeterPanel> && !std::is_move_assignable_v<MeterPanel>);
 
 void MeterPanel::open() {
     applySettings();
@@ -47,18 +49,11 @@ bool MeterPanel::click(HitArea area) {
     return true;
 }
 
-void MeterPanel::choose(int command) {
-    switch ((MenuCommand)command) {
-        case MenuCommand::ResetPeaks: click(HitArea::Peaks); break;
-        case MenuCommand::ResetLoudness: click(HitArea::Loudness); break;
-        case MenuCommand::Digital:
-        case MenuCommand::Analog:
-            setConfigInt(settings(), kKeyStyle,
-                         (int)((MenuCommand)command == MenuCommand::Analog ? MeterStyle::Analog : MeterStyle::Digital));
-            settingsChanged().notify({});
-            break;
-        case MenuCommand::Preferences: showPreferences(); break;
-    }
+void MeterPanel::choose(int id) {
+    const auto command = (MenuCommand)id;
+    click(resetBy(command));
+    if (chooseStyle(settings(), command)) settingsChanged().notify({});
+    if (command == MenuCommand::Preferences) showPreferences();
 }
 
 JL_COMPONENT_END

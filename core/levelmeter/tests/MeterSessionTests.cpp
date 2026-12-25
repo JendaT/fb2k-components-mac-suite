@@ -124,6 +124,15 @@ TEST(a_stall_lets_the_bars_fall_by_a_quarter_second_at_most) {
     CHECK_NEAR(fallAfter(-5), 0, 1e-6);              // a clock that goes back
 }
 
+TEST(settings_reach_the_engine) {
+    Panel p({ { "peak_hold_ms", 0 }, { "peak_fall_tenths", 600 } });
+    p.play(30);
+    p.tick();
+    const double before = p.shown().ch[0].peakDb;
+    p.session.tick(p.now + 0.1, {}, 0, 2, true);
+    CHECK_NEAR(before - p.shown().ch[0].peakDb, 6.0, 1e-3);
+}
+
 TEST(start_leaves_out_the_time_before_it) {
     Panel p;
     p.play(30);

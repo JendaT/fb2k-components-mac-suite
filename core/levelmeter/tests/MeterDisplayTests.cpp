@@ -79,3 +79,21 @@ TEST(the_context_menu) {
     store.values["foo_jl_levelmeter.style"] = -1;
     CHECK_EQ(text(), "Reset Peaks=1|Reset Loudness=2|-|*Digital=3|Analog VU=4|-|Preferences...=5|");
 }
+
+TEST(what_the_menu_commands_do) {
+    // The style each command leaves in the store; -1: it writes nothing.
+    const auto check = [](int id, HitArea area, int style) {
+        RecordingStore store;
+        CHECK(resetBy((MenuCommand)id) == area);
+        CHECK_EQ(chooseStyle(store, (MenuCommand)id), style >= 0);
+        CHECK_EQ(store.values.size(), style >= 0 ? 1u : 0u);
+        CHECK_EQ(store.getInt("foo_jl_levelmeter.style", -1), style);
+    };
+    check(1, HitArea::Peaks, -1);
+    check(2, HitArea::Loudness, -1);
+    check(3, HitArea::None, 0);
+    check(4, HitArea::None, 1);
+    check(5, HitArea::None, -1);
+    check(0, HitArea::None, -1);                     // no command
+    check(6, HitArea::None, -1);
+}

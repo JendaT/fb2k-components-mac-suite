@@ -65,5 +65,8 @@ bool hasGlass(SettingsStore &store);
 
 enum class MenuCommand : int { ResetPeaks = 1, ResetLoudness, Digital, Analog, Preferences };
 std::vector<MenuItem> contextMenu(SettingsStore &store);   // the ids are MenuCommand
+HitArea resetBy(MenuCommand command);                      // None: the command resets nothing
+// Stores the style the command stands for. False: it stands for none.
+bool chooseStyle(SettingsStore &store, MenuCommand command);
 
 JL_COMPONENT_END

@@ -51,4 +51,18 @@ std::vector<MenuItem> contextMenu(SettingsStore &store) {
              item(MenuCommand::Preferences, "Preferences...") };
 }
 
+HitArea resetBy(MenuCommand command) {
+    switch (command) {
+        case MenuCommand::ResetPeaks: return HitArea::Peaks;
+        case MenuCommand::ResetLoudness: return HitArea::Loudness;
+        default: return HitArea::None;
+    }
+}
+
+bool chooseStyle(SettingsStore &store, MenuCommand command) {
+    if (command != MenuCommand::Digital && command != MenuCommand::Analog) return false;
+    setConfigInt(store, kKeyStyle, (int)(command == MenuCommand::Analog ? MeterStyle::Analog : MeterStyle::Digital));
+    return true;
+}
+
 JL_COMPONENT_END

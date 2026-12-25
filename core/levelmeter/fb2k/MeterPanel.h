@@ -25,6 +25,9 @@ public:
         std::function<void()> stopTimer;                  // foobar2000 is quitting
     };
     explicit MeterPanel(Window window) : _window(std::move(window)) {}
+    // What it registers in open() points at this object.
+    MeterPanel(const MeterPanel &) = delete;
+    MeterPanel &operator=(const MeterPanel &) = delete;
 
     // The window is there: applies the settings and listens from now on.
     void open();
@@ -40,7 +43,7 @@ public:
     // False: nothing there to reset.
     bool click(HitArea area);
     std::vector<MenuItem> menu() const { return contextMenu(settings()); }
-    void choose(int command);
+    void choose(int id);
 
 private:
     void applySettings();
