@@ -17,6 +17,7 @@
 
 #import "../src/UI/JLShellController.h"
 #import "../src/UI/JLShellMenu.h"
+#import "../src/UI/JLShellTheme.h"
 
 #include "Bridge.h"
 #include "common/Numbers.h"
@@ -24,6 +25,7 @@
 #include "shell/ShellGeometry.h"
 
 #include <cstdint>
+#include <cstdio>
 #include <map>
 #include <sstream>
 
@@ -232,6 +234,35 @@ TEST(widthsUnderEveryPlace) {
     }
 }
 
+/// The width a side comes with: the remembered one when it first shows after
+/// the start, its present one when it is replaced, here less than remembered.
+TEST(widthsOfNewSides) {
+    shelltest::reset();
+    waveTop("bar");
+    set(keys::kSidebarWidth, 211);
+    set(keys::kShowSidebar, 0);
+    {
+        Shell shell;
+        shell.change("sidebar", [] { set(keys::kShowSidebar, 1); });
+        shell.drag(false, 290);
+        shell.change("another sidebar element", [] { set(keys::kSidebarElement, "playlist-picker"); });
+    }
+    set(keys::kSidebarWidth, 320);
+    set(keys::kInspectorWidth, 380);
+    {
+        Shell shell(900, 700);
+        shell.change("the first sidebar element", [] { set(keys::kSidebarElement, "plorg"); });
+        shell.change("an inspector element gone", [] { host().installed.erase("jl_fileinfo"); });
+        shell.resize(1200, 700);
+        shell.change("no sidebar", [] { set(keys::kShowSidebar, 0); });
+        shell.change("another hidden element", [] { set(keys::kSidebarElement, "playlist-picker"); });
+        shell.change("sidebar", [] { set(keys::kShowSidebar, 1); });
+        shell.change("no sidebar", [] { set(keys::kShowSidebar, 0); });
+        shell.change("sidebar with the first element", [] { set(keys::kSidebarElement, "plorg"); set(keys::kShowSidebar, 1); });
+    }
+    compare("new_sides");
+}
+
 TEST(startedInANarrowWindow) {
     shelltest::reset();
     waveTop("inspector");
@@ -257,7 +288,12 @@ TEST(tabsMode) {
         shell.change("the pages' element", [] { set(keys::kPlaylistElement, "playlist"); });
         shell.drag(false, 260);
     }
-    compare("tabs");
+    // Recorded with Liquid Glass; the bar has another surface without it.
+    if (JLShellHasLiquidGlass()) {
+        compare("tabs");
+    } else {
+        std::printf("tabsMode: not compared, this system has no Liquid Glass\n");
+    }
 }
 
 /// A generator of its own, so that a seed means the same everywhere.

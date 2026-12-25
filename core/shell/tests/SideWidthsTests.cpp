@@ -164,6 +164,22 @@ TEST(aDragIsRememberedOnceItEnds) {
     CHECK_EQ(f.stored(), "260 280");
 }
 
+TEST(aSideAtItsUsualMinimumIsRemembered) {
+    Fixture f;
+    f.store(260, 300);
+    f.drag(200, 220);
+    f.executor.advance(Millis(300));
+    CHECK_EQ(f.stored(), "200 220");
+    CHECK_EQ(f.take(), "[widths remembered: sidebar 200 inspector 220]");
+    // Nor does the other side's hold on the controls matter.
+    f.store(260, 300);
+    f.state->setHolding(Column::Inspector);
+    f.inspector.minimum = 320;
+    f.drag(200, 320);
+    f.executor.advance(Millis(300));
+    CHECK_EQ(f.stored(), "200 300");
+}
+
 TEST(theViewStaysUntilTheWidthsAreSaved) {
     Fixture f;
     f.drag(250, 280);
@@ -213,4 +229,15 @@ TEST(tabsModeRemembersNothing) {
     f.drag(260, 260);
     f.executor.advance(Millis(300));
     CHECK_EQ(f.stored(), "300 300");
+}
+
+TEST(aDragSettlesTheWidthsInTabsModeToo) {
+    Fixture f(true);
+    f.split = 600;
+    f.state->windowReady();
+    f.drag(230, 250);
+    f.split = 1184;
+    f.state->resized(false);
+    f.executor.runAll();
+    CHECK_EQ(f.take(), "layout");
 }

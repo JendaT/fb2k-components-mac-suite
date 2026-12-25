@@ -1,0 +1,169 @@
+  starting (window mode, preset=wave_top, look=solid): sidebar=plorg (hidden) pages=simplaylist,albumart_ext inspector=biography,jl_fileinfo controls=playback_controls (bar) seekbar=waveform-seekbar (top) pane=spectrum,vectorscope pane mode=vis drawers sidebar=queue_manager,albumlist inspector=none titlebar=standard meter=off
+  left out (not installed, or shown elsewhere): lastfm_scrobbler, tidal-browser, cloud_browser
+  page: hosted simplaylist
+  page: hosted albumart_ext
+  page: Playlist
+  pane: hosted spectrum
+  pane: hosted vectorscope
+  inspector: hosted biography
+  inspector: hosted jl_fileinfo
+  inspector: Biography
+  top: hosted waveform-seekbar
+  band: top band (waveform-seekbar), solid fill surface
+  bar: hosted playback_controls
+  band: bottom bar (playback_controls), solid fill surface
+> start
++ simplaylist@page
++ albumart_ext@page
++ spectrum@pane
++ vectorscope@pane
++ biography@inspector
++ jl_fileinfo@inspector
++ waveform-seekbar@top
++ playback_controls@bar
+  initial widths applied: sidebar 0, inspector 280 (split width 1184)
+  pane: folded, opens at 254 pt of a 516 pt column (spectrum, vectorscope)
+  pane: collapsed; visualiser window=yes hidden=yes
+= 1200x760 columns off/200 896/320 280/220
+    albumart_ext@page hidden
+    biography@inspector 912,92 280x480
+    jl_fileinfo@inspector hidden
+    playback_controls@bar 20,16 1160x60
+    simplaylist@page 8,92 896x480
+    spectrum@pane hidden
+    vectorscope@pane hidden
+    waveform-seekbar@top 20,624 1160x120
+> sidebar
+  sidebar: hosted plorg
+  drawer: Queue
++ plorg@sidebar
+  apply: sidebar-shown (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar) pane mode=vis pane=closed)
+  sidebar drawer: folded, opens at 254 pt of a 516 pt column
+= 1200x760 columns 211/200 677/320 280/220
+    plorg@sidebar 8,92 211x480
+    simplaylist@page 227,92 677x480
+> drag the sidebar to 290
+  widths remembered: sidebar 290 inspector 280
+= 1200x760 columns 290/200 598/320 280/220
+    plorg@sidebar 8,92 290x480
+    simplaylist@page 306,92 598x480
+  stored 290 280
+> another sidebar element
+- plorg@sidebar
+  sidebar: hosted playlist-picker
+  drawer: Queue
++ playlist-picker@sidebar
+  sidebar drawer: folded, opens at 254 pt of a 516 pt column
+  apply: sidebar-element (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar) pane mode=vis pane=closed)
+    playlist-picker@sidebar 8,92 290x480
+- simplaylist@page
+- albumart_ext@page
+- spectrum@pane
+- vectorscope@pane
+- biography@inspector
+- jl_fileinfo@inspector
+- playlist-picker@sidebar
+- waveform-seekbar@top
+- playback_controls@bar
+  starting (window mode, preset=wave_top, look=solid): sidebar=playlist-picker pages=simplaylist,albumart_ext inspector=biography,jl_fileinfo controls=playback_controls (bar) seekbar=waveform-seekbar (top) pane=spectrum,vectorscope pane mode=vis drawers sidebar=queue_manager,albumlist inspector=none titlebar=standard meter=off
+  left out (not installed, or shown elsewhere): lastfm_scrobbler, tidal-browser, cloud_browser
+  sidebar: hosted playlist-picker
+  drawer: Queue
+  page: hosted simplaylist
+  page: hosted albumart_ext
+  page: Playlist
+  pane: hosted spectrum
+  pane: hosted vectorscope
+  inspector: hosted biography
+  inspector: hosted jl_fileinfo
+  inspector: Biography
+  top: hosted waveform-seekbar
+  band: top band (waveform-seekbar), solid fill surface
+  bar: hosted playback_controls
+  band: bottom bar (playback_controls), solid fill surface
+> start
++ playlist-picker@sidebar
++ simplaylist@page
++ albumart_ext@page
++ spectrum@pane
++ vectorscope@pane
++ biography@inspector
++ jl_fileinfo@inspector
++ waveform-seekbar@top
++ playback_controls@bar
+  initial widths applied: sidebar 254, inspector 293 (split width 884)
+  pane: folded, opens at 224 pt of a 456 pt column (spectrum, vectorscope)
+  pane: collapsed; visualiser window=yes hidden=yes
+  sidebar drawer: folded, opens at 224 pt of a 456 pt column
+= 900x700 columns 254/200 321/320 293/220
+    albumart_ext@page hidden
+    biography@inspector 599,92 293x420
+    jl_fileinfo@inspector hidden
+    playback_controls@bar 20,16 860x60
+    playlist-picker@sidebar 8,92 254x420
+    simplaylist@page 270,92 321x420
+    spectrum@pane hidden
+    vectorscope@pane hidden
+    waveform-seekbar@top 20,564 860x120
+> the first sidebar element
+- playlist-picker@sidebar
+  sidebar: hosted plorg
+  drawer: Queue
++ plorg@sidebar
+  sidebar drawer: folded, opens at 224 pt of a 456 pt column
+  apply: sidebar-element (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar) pane mode=vis pane=closed)
+    plorg@sidebar 8,92 254x420
+> an inspector element gone
+- biography@inspector
+- jl_fileinfo@inspector
+  inspector: hosted biography
++ biography@inspector
+  apply: inspector-element (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar) pane mode=vis pane=closed)
+  left out (not installed, or shown elsewhere): jl_fileinfo, lastfm_scrobbler, tidal-browser, cloud_browser
+    biography@inspector 599,92 293x456
+> window 1200x700
+= 1200x700 columns 254/200 621/320 293/220
+    biography@inspector 899,92 293x456
+    playback_controls@bar 20,16 1160x60
+    simplaylist@page 270,92 621x420
+    waveform-seekbar@top 20,564 1160x120
+> no sidebar
+  apply: sidebar-shown (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar) pane mode=vis pane=closed)
+= 1200x700 columns off/200 883/320 293/220
+    plorg@sidebar hidden
+    simplaylist@page 8,92 883x420
+> another hidden element
+- plorg@sidebar
+  apply: sidebar-element (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar) pane mode=vis pane=closed)
+> sidebar
+  sidebar: hosted playlist-picker
+  drawer: Queue
++ playlist-picker@sidebar
+  apply: sidebar-shown (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar) pane mode=vis pane=closed)
+  sidebar drawer: folded, opens at 224 pt of a 456 pt column
+= 1200x700 columns 320/200 555/320 293/220
+    playlist-picker@sidebar 8,92 320x420
+    simplaylist@page 336,92 555x420
+> no sidebar
+  apply: sidebar-shown (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar) pane mode=vis pane=closed)
+= 1200x700 columns off/200 883/320 293/220
+    playlist-picker@sidebar hidden
+    simplaylist@page 8,92 883x420
+> sidebar with the first element
+- playlist-picker@sidebar
+  sidebar: hosted plorg
+  drawer: Queue
++ plorg@sidebar
+  sidebar drawer: folded, opens at 224 pt of a 456 pt column
+  apply: sidebar-shown,sidebar-element (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar) pane mode=vis pane=closed)
+= 1200x700 columns 320/200 555/320 293/220
+    plorg@sidebar 8,92 320x420
+    simplaylist@page 336,92 555x420
+- simplaylist@page
+- albumart_ext@page
+- spectrum@pane
+- vectorscope@pane
+- biography@inspector
+- plorg@sidebar
+- waveform-seekbar@top
+- playback_controls@bar

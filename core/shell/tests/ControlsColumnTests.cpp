@@ -130,6 +130,28 @@ TEST(fromOneSideToTheOther) {
     CHECK_EQ(f.view.columns.inspector.width, 320.0);
 }
 
+TEST(fromSideToSideInANarrowWindow) {
+    Fixture f;
+    f.start(Column::Sidebar);
+    f.view.columns.split = 860;
+    f.controls.applyMinimums(f.built);
+    f.view.columns.sidebar.width = f.view.columns.sidebar.minimum;
+    CHECK_EQ(f.take(), "min-sidebar244");
+    const ShellPlan target = planWith(Column::Inspector);
+    f.controls.leave(target, diff(f.built, target));
+    // 860 - 320 - 240 - 16: the sidebar counts at its own width again.
+    CHECK_EQ(f.take(), "-sidebar min-sidebar200 sidebar240 [controls: sidebar back to 240] min-inspector284");
+}
+
+TEST(nothingIsWidenedBeforeTheWindowIsReady) {
+    Fixture f;
+    f.built = planWith(Column::Sidebar);
+    f.view.columns.sidebar.minimum = 320;  // a width of 240, less than that
+    f.controls.start();
+    f.executor.runAll();
+    CHECK_EQ(f.take(), "+sidebar(playback_controls)");
+}
+
 TEST(heldFromTheStart) {
     Fixture f;
     f.config.saveInt(keys::kSidebarWidth, 260);
@@ -171,6 +193,16 @@ TEST(aWidthFromAResizeIsNotADrag) {
     // Grown since: 320 is what the controls give it, though the minimum says 244.
     f.view.columns.split = 1184;
     f.view.columns.sidebar.width = 320;
+    f.apply(planWith(Column::None));
+    CHECK_EQ(f.take(), "-sidebar min-sidebar200 sidebar240 [controls: sidebar back to 240] layout");
+}
+
+TEST(releasedInTheTurnTheWindowNarrowed) {
+    Fixture f;
+    f.start(Column::Sidebar);
+    CHECK_EQ(f.view.columns.sidebar.width, 320.0);
+    // Its minimum is still 320, though the window has room for only 244 now.
+    f.view.columns.split = 860;
     f.apply(planWith(Column::None));
     CHECK_EQ(f.take(), "-sidebar min-sidebar200 sidebar240 [controls: sidebar back to 240] layout");
 }
