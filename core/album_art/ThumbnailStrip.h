@@ -24,6 +24,7 @@ public:
 
     void setResults(std::vector<RemoteArtwork> results);           // asks for the pictures that are new
     void cancel();                                                 // what is asked for. The results stay
+    void drop();                                                   // as cancel(), but what it ends shows nothing
     void forget();                                                 // the results and pictures. What is asked for comes, for nothing
     std::size_t results() const { return results_.size(); }
     bool showing() const { return !shown_.empty(); }                // some of these results' pictures

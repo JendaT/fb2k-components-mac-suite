@@ -27,7 +27,10 @@ void PanelSearch::cancel() {
     footer_.hide();
 }
 
-void PanelSearch::stop() { search_->cancel(); }
+void PanelSearch::stop() {
+    search_->cancel();
+    strip_.drop();                                                 // a late one would open the footer again after the save
+}
 
 void PanelSearch::clear() {
     search_->cancel();

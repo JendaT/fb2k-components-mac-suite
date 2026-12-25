@@ -54,6 +54,11 @@ void ThumbnailStrip::cancel() {
     asked_.clear();
 }
 
+void ThumbnailStrip::drop() {
+    cancel();
+    life_.renew();
+}
+
 void ThumbnailStrip::forget() {
     results_.clear();
     shown_.clear();

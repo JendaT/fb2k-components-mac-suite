@@ -20,7 +20,7 @@ public:
 
     void start(const std::optional<TrackInfo>& track);             // none: nothing happens. What was found before stays if the track can't be searched for
     void cancel();                                                 // by the user. The results stay, and the downloads it ends show them once more
-    void stop();                                                   // the search alone: a save has begun. What it has found stays
+    void stop();                                                   // a save has begun. The results stay, and the footer as it is
     void clear();                                                  // another track
     void forgetResults();                                          // a search that is under way brings new ones
 

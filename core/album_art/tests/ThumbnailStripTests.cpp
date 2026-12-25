@@ -110,6 +110,22 @@ TEST(aCancelledDownloadIsShownAsFailed) {
     CHECK_EQ(f.shown, "-@0 ");
 }
 
+TEST(aDroppedDownloadShowsNothing) {
+    Footer f;
+    f.strip->setResults({result("a"), result("b")});
+    f.http->deliver(1);
+    f.executor->runMain();
+    f.strip->drop();
+    f.deliverAll();
+    CHECK_EQ(f.shown, "b@1 ");
+    CHECK_EQ(f.times, 1);
+    CHECK_EQ(f.strip->results(), 2u);
+    f.strip->setResults({result("a"), result("b")});
+    CHECK_EQ(f.http->requests().size(), 3u);                       // a is asked for again
+    f.deliverAll();
+    CHECK_EQ(f.shown, "a@0 b@1 ");
+}
+
 TEST(forgottenResults) {
     Footer f;
     f.strip->setResults({result("a"), result("b")});

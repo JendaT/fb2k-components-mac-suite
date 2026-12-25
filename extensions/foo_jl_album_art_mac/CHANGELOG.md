@@ -12,7 +12,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Replacing a file**: always asks, also with "Remember my choice" and in a folder chosen for the rest.
 - **Remember my choice**: with nothing ticked, nothing is remembered.
 - **Viewer**: closing it by its window button ends it like Cancel, and ends its download.
-- **Search**: a save ends it; results already shown stay while it goes on.
+- **Search**: a save ends it; results already shown stay while it goes on. The footer doesn't reopen after several pictures are saved.
 - **Cover Art Archive**: pictures with `http://` links load.
 - **Original pictures**: saved and embedded as the service sent them, no longer recompressed; a PNG is saved as `.png`.
 - **Error pages and broken downloads**: no longer taken for a picture; the next smaller size is tried.

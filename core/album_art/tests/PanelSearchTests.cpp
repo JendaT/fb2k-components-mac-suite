@@ -114,13 +114,22 @@ TEST(whatTheResultsAreFor) {
     CHECK_EQ(p.search->track().album, "Next");
 }
 
-TEST(aSaveStopsTheSearchAlone) {
-    Panel p;
-    p.events.found({artwork("one")});
-    p.search->stop();
-    CHECK_EQ(p.look(), "cancel|");
-    p.deliverAll();
-    CHECK_EQ(p.look(), "shows Front:one:3|");
+// After a save of several pictures the results stay, but the footer is closed.
+TEST(aSaveStopsTheSearch) {
+    for (const bool ended : {false, true}) {                       // the download has come, and only waits for the main thread
+        Panel p;
+        p.events.found({artwork("one"), artwork("two")});
+        p.http->deliver(1);
+        p.executor->runMain();
+        p.look();
+        if (ended) p.http->deliverAll();
+        p.search->stop();
+        p.footer.hide();
+        CHECK_EQ(p.look(), "cancel|hides|");
+        p.deliverAll();
+        CHECK_EQ(p.look(), "");
+        CHECK_EQ(p.search->results().size(), 2u);
+    }
 }
 
 TEST(whatCannotBeSearchedFor) {
