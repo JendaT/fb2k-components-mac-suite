@@ -5,7 +5,6 @@
 
 #include "plorg/DriveScan.h"
 
-#include "common/Path.h"
 #include "common/Text.h"
 #include "common/Url.h"
 #include "plorg/PlainSearch.h"
@@ -50,13 +49,38 @@ std::optional<std::string> driveOf(std::string_view line) {
     return std::nullopt;
 }
 
-std::string suggestedFolder(const std::string &drive) {
+std::string suggestedFolder(const std::string &drive, path::Style style) {
+    if (style == path::Style::Windows) return "";
     if (!drive.ends_with(':') || text::utf16Length(drive) != 2) return "";
     const std::string letter = text::lower(std::string_view(drive).substr(0, drive.size() - 1));
-    if (letter == "a") return kDefaultMusicFolder;
+    if (letter == "a") return defaultMusicFolder(style);
     if (letter == "c") return "";  // usually not needed
     return "/Volumes/" + letter;
 }
+
+std::string defaultMusicFolder(path::Style style) {
+    return style == path::Style::Windows ? "" : "/Volumes/music";
+}
+
+namespace drive_window {
+
+std::string driveLabel(const std::string &drive) {
+    return drive + " ->";
+}
+
+std::string chooseMessage(const std::string &drive) {
+    return "Select folder to map " + drive + " to:";
+}
+
+const char *folderPrompt(path::Style style) {
+    return style == path::Style::Windows ? "Unchanged" : "/Volumes/...";
+}
+
+const char *defaultLabel(path::Style style) {
+    return style == path::Style::Windows ? "Default base path (for relative paths):" : "Default base path (for unmatched drives):";
+}
+
+} // namespace drive_window
 
 void DriveScan::start(const std::string &folder) {
     if (state_.running) return;
@@ -89,7 +113,7 @@ void DriveScan::start(const std::string &folder) {
                 const auto drive = driveOf(line);
                 if (!drive || !drives.insert(*drive).second) continue;
                 tell([this, drive = *drive] {
-                    const auto [entry, added] = folders_.emplace(drive, suggestedFolder(drive));
+                    const auto [entry, added] = folders_.emplace(drive, suggestedFolder(drive, services_.style));
                     if (added) view_.found(drive, entry->second);
                 });
             }

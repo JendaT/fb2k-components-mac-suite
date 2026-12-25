@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 using namespace jl::plorg;
 using namespace drive_cases;
@@ -22,11 +23,13 @@ using namespace drive_cases;
 namespace {
 
 struct Fixture {
+    explicit Fixture(jl::path::Style s = jl::path::Style::Posix) : style(s) {}
+    jl::path::Style style;
     std::shared_ptr<jl::ManualExecutor> executor = std::make_shared<jl::ManualExecutor>();
     std::shared_ptr<jl::MemoryFiles> files = std::make_shared<jl::MemoryFiles>();
     Texts drives;
     Strings said;
-    std::optional<DriveScan> scan{std::in_place, DriveScan::Services{files, executor},
+    std::optional<DriveScan> scan{std::in_place, DriveScan::Services{files, executor, style},
                                   DriveScan::View{.found = [this](const std::string &drive, const std::string &folder) { CHECK(drives.emplace(drive, folder).second); },
                                                   .changed =
                                                       [this] {
@@ -81,6 +84,37 @@ TEST(noSuchFolder) {
     f.scan->start("/nowhere");
     f.executor->runAll();
     CHECK_EQ(f.scan->state().text, "Scan complete. Found 0 drives in 0 playlists");
+}
+
+// On Windows a track stays on its drive until the user gives the drive a folder.
+TEST(windowsKeepsTheDrives) {
+    static constexpr auto kWindows = jl::path::Style::Windows;
+    static constexpr std::string_view kPlaylist = "A:\\a.flac\nfile://D:\\Music\\x.flac\n\\\\nas\\music\\y.flac\n";
+    Fixture f(kWindows);
+    f.files->addFile("/old/a.fplite", kPlaylist);
+    f.scan->start("/old");
+    f.executor->runAll();
+    CHECK((f.drives == Texts{{"A:", ""}, {"D:", ""}, {"\\\\nas\\music", ""}}));
+    const std::string fallback = defaultMusicFolder(kWindows);
+    CHECK_EQ(fallback, "");
+    CHECK(f.scan->mapping(fallback).folders.empty());
+    struct : jl::Log {
+        void line(std::string_view text) override { CHECK_EQ(std::string(text), ""); }
+    } log;
+    CHECK((oldPlaylistTracks(kPlaylist, f.scan->mapping(fallback), kWindows, log) == Strings{"A:\\a.flac", "D:\\Music\\x.flac", "\\\\nas\\music\\y.flac"}));
+    f.scan->setFolder("D:", "E:\\Moved");
+    CHECK((oldPlaylistTracks(kPlaylist, f.scan->mapping(fallback), kWindows, log) == Strings{"A:\\a.flac", "E:\\Moved\\Music\\x.flac", "\\\\nas\\music\\y.flac"}));
+}
+
+TEST(textsOfEachPlatform) {
+    using jl::path::Style;
+    CHECK_EQ(defaultMusicFolder(Style::Posix), "/Volumes/music");
+    CHECK_EQ(drive_window::driveLabel("D:"), "D: ->");
+    CHECK_EQ(drive_window::chooseMessage("D:"), "Select folder to map D: to:");
+    CHECK_EQ(std::string(drive_window::folderPrompt(Style::Posix)), "/Volumes/...");
+    CHECK_EQ(std::string(drive_window::defaultLabel(Style::Posix)), "Default base path (for unmatched drives):");
+    CHECK_EQ(std::string(drive_window::folderPrompt(Style::Windows)), "Unchanged");
+    CHECK_EQ(std::string(drive_window::defaultLabel(Style::Windows)), "Default base path (for relative paths):");
 }
 
 TEST(goneWhileItReads) {

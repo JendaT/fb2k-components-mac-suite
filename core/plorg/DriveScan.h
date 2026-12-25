@@ -10,6 +10,8 @@
 
 #include "common/Executor.h"
 #include "common/Files.h"
+#include "common/Geometry.h"
+#include "common/Path.h"
 #include "plorg/OldOrganizer.h"
 
 #include <cstddef>
@@ -26,9 +28,25 @@ JL_COMPONENT_BEGIN(plorg)
 
 // "A:", "\\server\share" or "//server/share" of a line in a .fplite file. Nothing for other locations.
 std::optional<std::string> driveOf(std::string_view line);
-std::string suggestedFolder(const std::string &drive);  // on a Mac; may be empty
+// The folder offered for a drive, and the one for the rest, see FolderMapping. Empty on Windows: tracks stay on the drive
+// they are on.
+std::string suggestedFolder(const std::string &drive, path::Style style = path::kNative);
+std::string defaultMusicFolder(path::Style style = path::kNative);
 
-inline constexpr const char *kDefaultMusicFolder = "/Volumes/music";
+namespace drive_window {
+
+inline constexpr Size kSize = {500, 400};
+inline constexpr const char *kTitle = "Import Path Mapping";
+inline constexpr const char *kHeading = "Scanning playlists for path mappings...";
+inline constexpr const char *kDrives = "Drive Mappings:";
+inline constexpr const char *kChoose = "...";
+inline constexpr const char *kStop = "Stop Scan", *kRescan = "Rescan", *kCancel = "Cancel", *kImport = "Import";
+std::string driveLabel(const std::string &drive);
+std::string chooseMessage(const std::string &drive);
+const char *folderPrompt(path::Style style = path::kNative);   // in an empty field
+const char *defaultLabel(path::Style style = path::kNative);
+
+} // namespace drive_window
 
 // Main thread only.
 class DriveScan {
@@ -36,6 +54,7 @@ public:
     struct Services {
         std::shared_ptr<Files> files;
         std::shared_ptr<Executor> executor;
+        path::Style style = path::kNative;  // of the folders here
     };
     struct View {
         std::function<void(const std::string &drive, const std::string &folder)> found;  // once each

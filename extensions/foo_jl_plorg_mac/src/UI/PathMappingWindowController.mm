@@ -38,11 +38,11 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
 }
 
 - (instancetype)init {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 500, 400)
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, drive_window::kSize.w, drive_window::kSize.h)
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
-    window.title = @"Import Path Mapping";
+    window.title = @(drive_window::kTitle);
     [window center];
 
     self = [super initWithWindow:window];
@@ -65,7 +65,7 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
     contentView.wantsLayer = YES;
 
     // Title label
-    NSTextField *titleLabel = [NSTextField labelWithString:@"Scanning playlists for path mappings..."];
+    NSTextField *titleLabel = [NSTextField labelWithString:@(drive_window::kHeading)];
     titleLabel.font = [NSFont boldSystemFontOfSize:13];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:titleLabel];
@@ -87,12 +87,12 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
     [contentView addSubview:self.statusLabel];
 
     // Stop button
-    self.stopButton = [NSButton buttonWithTitle:@"Stop Scan" target:self action:@selector(stopScan:)];
+    self.stopButton = [NSButton buttonWithTitle:@(drive_window::kStop) target:self action:@selector(stopScan:)];
     self.stopButton.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:self.stopButton];
 
     // Mappings section label
-    NSTextField *mappingsLabel = [NSTextField labelWithString:@"Drive Mappings:"];
+    NSTextField *mappingsLabel = [NSTextField labelWithString:@(drive_window::kDrives)];
     mappingsLabel.font = [NSFont boldSystemFontOfSize:12];
     mappingsLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:mappingsLabel];
@@ -121,23 +121,23 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
     [contentView addSubview:self.scrollView];
 
     // Default mapping section
-    NSTextField *defaultLabel = [NSTextField labelWithString:@"Default base path (for unmatched drives):"];
+    NSTextField *defaultLabel = [NSTextField labelWithString:@(drive_window::defaultLabel())];
     defaultLabel.font = [NSFont systemFontOfSize:11];
     defaultLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:defaultLabel];
 
     self.defaultMappingField = [[NSTextField alloc] init];
-    self.defaultMappingField.placeholderString = @(kDefaultMusicFolder);
-    self.defaultMappingField.stringValue = @(kDefaultMusicFolder);
+    self.defaultMappingField.placeholderString = jl::ns(defaultMusicFolder());
+    self.defaultMappingField.stringValue = jl::ns(defaultMusicFolder());
     self.defaultMappingField.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:self.defaultMappingField];
 
     // Buttons
-    self.cancelButton = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancel:)];
+    self.cancelButton = [NSButton buttonWithTitle:@(drive_window::kCancel) target:self action:@selector(cancel:)];
     self.cancelButton.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:self.cancelButton];
 
-    self.importButton = [NSButton buttonWithTitle:@"Import" target:self action:@selector(doImport:)];
+    self.importButton = [NSButton buttonWithTitle:@(drive_window::kImport) target:self action:@selector(doImport:)];
     self.importButton.bezelStyle = NSBezelStyleRounded;
     self.importButton.keyEquivalent = @"\r";
     self.importButton.enabled = NO;
@@ -203,7 +203,7 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
     self.progressBar.doubleValue = state.scanned;
     self.statusLabel.stringValue = jl::ns(state.text);
     self.importButton.enabled = !state.running;
-    self.stopButton.title = state.running ? @"Stop Scan" : @"Rescan";
+    self.stopButton.title = state.running ? @(drive_window::kStop) : @(drive_window::kRescan);
     self.stopButton.enabled = !state.stopping;
 }
 
@@ -213,16 +213,16 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
     row.spacing = 8;
     row.alignment = NSLayoutAttributeCenterY;
 
-    NSTextField *driveLabel = [NSTextField labelWithString:[NSString stringWithFormat:@"%@ ->", drive]];
+    NSTextField *driveLabel = [NSTextField labelWithString:jl::ns(drive_window::driveLabel(jl::str(drive)))];
     driveLabel.font = [NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
     [driveLabel setContentHuggingPriority:NSLayoutPriorityDefaultHigh forOrientation:NSLayoutConstraintOrientationHorizontal];
 
     NSTextField *pathField = [[NSTextField alloc] init];
     pathField.stringValue = suggestion;
-    pathField.placeholderString = @"/Volumes/...";
+    pathField.placeholderString = @(drive_window::folderPrompt());
     [pathField setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
 
-    NSButton *browseButton = [NSButton buttonWithTitle:@"..." target:self action:@selector(browseForPath:)];
+    NSButton *browseButton = [NSButton buttonWithTitle:@(drive_window::kChoose) target:self action:@selector(browseForPath:)];
     objc_setAssociatedObject(browseButton, kDriveKeyAssocKey, drive, OBJC_ASSOCIATION_COPY_NONATOMIC);
 
     [row addArrangedSubview:driveLabel];
@@ -247,7 +247,7 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
     panel.canChooseFiles = NO;
     panel.canChooseDirectories = YES;
     panel.allowsMultipleSelection = NO;
-    panel.message = [NSString stringWithFormat:@"Select folder to map %@ to:", driveKey];
+    panel.message = jl::ns(drive_window::chooseMessage(jl::str(driveKey)));
 
     if ([panel runModal] == NSModalResponseOK) {
         field.stringValue = panel.URL.path;
