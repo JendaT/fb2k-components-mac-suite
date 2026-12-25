@@ -11,6 +11,9 @@
 //
 
 // TEST_DEPS: src/Core/PlaylistLayoutModel.mm
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp src/Core/GroupLayout.mm ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
+// TEST_FRAMEWORKS: AppKit
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/PlaylistLayoutModel.h"

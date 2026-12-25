@@ -10,19 +10,20 @@
 //  PlaylistDeltaTests.mm, with the layouts it builds on.
 //
 
-// TEST_DEPS: src/Core/GroupLayout.mm src/Core/GroupCacheCodec.mm
 
-#import <Foundation/Foundation.h>
-#import "../src/Core/DetectionCore.h"
-#import "../src/Core/GroupBuilder.h"
-#import "../src/Core/GroupCacheCodec.h"
-#import "TestHarness.h"
+// TEST_DEPS: src/Core/GroupLayout.mm
+
+#include "../src/Core/DetectionCore.h"
+#include "../src/Core/GroupBuilder.h"
+#include "common/ShutdownGate.h"
+#include "TestHarness.h"
 #include "FakeTrackSource.h"
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
 #include <random>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -71,19 +72,19 @@ std::vector<std::string> pathsOf(size_t count) {
     return paths;
 }
 
-NSArray<NSNumber *> *everyNth(size_t count, size_t n) {
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    for (size_t i = 0; i < count; i += n) [starts addObject:@(i)];
+SharedList<int64_t> everyNth(size_t count, size_t n) {
+    std::vector<int64_t> starts;
+    for (size_t i = 0; i < count; i += n) starts.push_back((int64_t)i);
     return starts;
 }
 
 // The controller's worker before S16: one buildGroups over the whole list, then a walk over the
 // groups that added up each one's durations.
 GroupLayout wholeListBeforeS16(const Tracks &tracks, const GroupSpec &spec) {
-    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
+    std::vector<int64_t> groupStarts;
+    std::vector<std::string> groupHeaders;
+    std::vector<int64_t> subgroupStarts;
+    std::vector<std::string> subgroupHeaders;
     const bool hasSubgroups = !spec.subgroupPattern.empty();
 
     GroupBuildCallbacks callbacks;
@@ -97,15 +98,15 @@ GroupLayout wholeListBeforeS16(const Tracks &tracks, const GroupSpec &spec) {
 
     GroupLayout layout =
         makeGroupLayout(tracks.size(), tracks.size(), groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
-    NSMutableArray<NSNumber *> *durations = [NSMutableArray array];
-    for (NSUInteger g = 0; g < groupStarts.count; g++) {
-        const size_t start = (size_t)groupStarts[g].integerValue;
-        const size_t end = g + 1 < groupStarts.count ? (size_t)groupStarts[g + 1].integerValue : tracks.size();
+    std::vector<double> durations;
+    for (size_t g = 0; g < groupStarts.size(); g++) {
+        const size_t start = (size_t)groupStarts[g];
+        const size_t end = g + 1 < groupStarts.size() ? (size_t)groupStarts[g + 1] : tracks.size();
         double total = 0;
         for (size_t i = start; i < end; i++) {
             if (tracks[i].length > 0) total += tracks[i].length;
         }
-        [durations addObject:@(keptGroupDuration(total))];
+        durations.push_back(keptGroupDuration(total));
     }
     layout.groupDurations = durations;
     layout.specKey = spec.key();
@@ -114,23 +115,23 @@ GroupLayout wholeListBeforeS16(const Tracks &tracks, const GroupSpec &spec) {
 
 // What a full scan has inside [begin, end), as a window of it would have them.
 GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
-    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *durations = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-    for (NSUInteger g = 0; g < full.groupStarts.count; g++) {
-        const size_t start = (size_t)full.groupStarts[g].integerValue;
+    std::vector<int64_t> groupStarts;
+    std::vector<std::string> groupHeaders;
+    std::vector<double> durations;
+    std::vector<int64_t> subgroupStarts;
+    std::vector<std::string> subgroupHeaders;
+    for (size_t g = 0; g < full.groupStarts.size(); g++) {
+        const size_t start = (size_t)full.groupStarts[g];
         if (start < begin || start >= end) continue;
-        [groupStarts addObject:full.groupStarts[g]];
-        [groupHeaders addObject:full.groupHeaders[g]];
-        [durations addObject:full.groupDurations[g]];
+        groupStarts.push_back(full.groupStarts[g]);
+        groupHeaders.push_back(full.groupHeaders[g]);
+        durations.push_back(full.groupDurations[g]);
     }
-    for (NSUInteger s = 0; s < full.subgroupStarts.count; s++) {
-        const size_t start = (size_t)full.subgroupStarts[s].integerValue;
+    for (size_t s = 0; s < full.subgroupStarts.size(); s++) {
+        const size_t start = (size_t)full.subgroupStarts[s];
         if (start < begin || start >= end) continue;
-        [subgroupStarts addObject:full.subgroupStarts[s]];
-        [subgroupHeaders addObject:full.subgroupHeaders[s]];
+        subgroupStarts.push_back(full.subgroupStarts[s]);
+        subgroupHeaders.push_back(full.subgroupHeaders[s]);
     }
     GroupLayout slice = makeGroupLayout(full.itemCount, end, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
     slice.detectedBegin = begin;
@@ -176,27 +177,27 @@ Tracks randomTracks(uint32_t seed, size_t count, uint32_t longRunEvery) {
 // the key differs from the track before's, its header is its first track's, and the subgroup detector
 // starts over at each group as buildGroups' does.
 GroupLayout wholeListWithKeys(const Tracks &tracks, const GroupSpec &spec) {
-    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *durations = [NSMutableArray array];
+    std::vector<int64_t> groupStarts;
+    std::vector<std::string> groupHeaders;
+    std::vector<int64_t> subgroupStarts;
+    std::vector<std::string> subgroupHeaders;
+    std::vector<double> durations;
     const bool hasSubgroups = !spec.subgroupPattern.empty();
     SubgroupDetector detector(spec.showFirstSubgroup);
     double total = 0;
     for (size_t i = 0; i < tracks.size(); i++) {
         const bool isNew = i == 0 || tracks[i].key != tracks[i - 1].key;
         if (isNew) {
-            if (i > 0) [durations addObject:@(keptGroupDuration(total))];
+            if (i > 0) durations.push_back(keptGroupDuration(total));
             total = 0;
-            [groupStarts addObject:@(i)];
-            [groupHeaders addObject:[NSString stringWithUTF8String:tracks[i].header.c_str()] ?: @""];
+            groupStarts.push_back((int64_t)i);
+            groupHeaders.push_back(readHostText(tracks[i].header.c_str()).value_or(""));
             detector.enterNewGroup();
         }
         if (hasSubgroups) detector.shouldAddSubgroup(tracks[i].subgroup.c_str(), isNew, subgroupStarts, subgroupHeaders, i);
         if (tracks[i].length > 0) total += tracks[i].length;
     }
-    if (!tracks.empty()) [durations addObject:@(keptGroupDuration(total))];
+    if (!tracks.empty()) durations.push_back(keptGroupDuration(total));
     GroupLayout layout =
         makeGroupLayout(tracks.size(), tracks.size(), groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
     layout.groupDurations = durations;
@@ -224,17 +225,17 @@ struct SeamCase {
     Tracks tracks;
     GroupSpec spec;
     size_t chunk;
-    NSArray *groupStarts;
-    NSArray *groupHeaders;
-    NSArray *durations;
-    NSArray *subgroupStarts;
-    NSArray *subgroupHeaders;
+    std::vector<int64_t> groupStarts;
+    std::vector<std::string> groupHeaders;
+    std::vector<double> durations;
+    std::vector<int64_t> subgroupStarts;
+    std::vector<std::string> subgroupHeaders;
 };
 
 }  // namespace
 
 int main() {
-    @autoreleasepool {
+    {
         {
             g_context = "hashTrackLocation golden";
             // Worked out separately: FNV-1a 64 over the path's bytes and 4 of subsong, low byte first.
@@ -248,17 +249,17 @@ int main() {
             // purpose. Worked out separately from the rule in DetectionCore.h.
             g_context = "golden";
             CountingTrackList tracks(pathsOf(20));
-            const uint64_t value = layoutFingerprint(@[@0, @5, @10, @15], 20, tracks);
+            const uint64_t value = layoutFingerprint({0, 5, 10, 15}, 20, tracks);
             CHECK(value == 0x59381a1334c2994dULL, "four groups in twenty tracks");
             CountingTrackList none(pathsOf(0));
-            const uint64_t empty = layoutFingerprint(@[], 0, none);
+            const uint64_t empty = layoutFingerprint({}, 0, none);
             CHECK(empty == 0xa8c7f832281a39c5ULL, "nothing");
         }
 
         {
             g_context = "what it catches";
             const std::vector<std::string> paths = pathsOf(100);
-            NSArray<NSNumber *> *starts = everyNth(100, 10);
+            const SharedList<int64_t> starts = everyNth(100, 10);
             CountingTrackList tracks(paths);
             const uint64_t base = layoutFingerprint(starts, 100, tracks);
             CHECK(base == layoutFingerprint(starts, 100, tracks), "the same every time");
@@ -313,7 +314,7 @@ int main() {
             // The stride goes by G, so the same layout samples the same tracks however long the list.
             CountingTrackList shortList(pathsOf(9000));
             CountingTrackList longList(pathsOf(90000));
-            NSArray<NSNumber *> *starts = everyNth(9000, 1);
+            const SharedList<int64_t> starts = everyNth(9000, 1);
             layoutFingerprint(starts, 9000, shortList);
             layoutFingerprint(starts, 90000, longList);
             CHECK(shortList.reads == longList.reads, "same tracks read");
@@ -322,7 +323,7 @@ int main() {
         {
             g_context = "a list shorter than the layout";
             CountingTrackList tracks(pathsOf(5));
-            layoutFingerprint(@[@0, @3, @9, @-1], 10, tracks);
+            layoutFingerprint({0, 3, 9, -1}, 10, tracks);
             CHECK_EQ(tracks.reads.size(), 2, "only what's there is read");
         }
 
@@ -333,50 +334,50 @@ int main() {
             const GroupSpec discsNoFirst = specOf(true, false);
             const Tracks twoGroups = tracksOf({"A", "A", "A", "A", "A", "B", "B", "B", "B", "B"});
             const std::vector<SeamCase> cases = {
-                {"a seam inside a group", twoGroups, plain, 3, @[@0, @5], @[@"A", @"B"], @[@50, @50], @[], @[]},
-                {"a seam on a group change", twoGroups, plain, 5, @[@0, @5], @[@"A", @"B"], @[@50, @50], @[], @[]},
-                {"a seam at every track", twoGroups, plain, 1, @[@0, @5], @[@"A", @"B"], @[@50, @50], @[], @[]},
-                {"one disc over a seam", tracksOf({"A", "A", "A", "A"}, {"1", "1", "1", "1"}), discs, 2, @[@0], @[@"A"],
-                 @[@40], @[@0], @[@"1"]},
-                {"a seam on a subgroup change", tracksOf({"A", "A", "A", "A"}, {"1", "1", "2", "2"}), discs, 2, @[@0],
-                 @[@"A"], @[@40], @[@0, @2], @[@"1", @"2"]},
+                {"a seam inside a group", twoGroups, plain, 3, {0, 5}, {"A", "B"}, {50, 50}, {}, {}},
+                {"a seam on a group change", twoGroups, plain, 5, {0, 5}, {"A", "B"}, {50, 50}, {}, {}},
+                {"a seam at every track", twoGroups, plain, 1, {0, 5}, {"A", "B"}, {50, 50}, {}, {}},
+                {"one disc over a seam", tracksOf({"A", "A", "A", "A"}, {"1", "1", "1", "1"}), discs, 2, {0}, {"A"},
+                 {40}, {0}, {"1"}},
+                {"a seam on a subgroup change", tracksOf({"A", "A", "A", "A"}, {"1", "1", "2", "2"}), discs, 2, {0},
+                 {"A"}, {40}, {0, 2}, {"1", "2"}},
                 {"a seam on a subgroup change, first hidden", tracksOf({"A", "A", "A", "A"}, {"1", "1", "2", "2"}),
-                 discsNoFirst, 2, @[@0], @[@"A"], @[@40], @[@2], @[@"2"]},
+                 discsNoFirst, 2, {0}, {"A"}, {40}, {2}, {"2"}},
                 {"a seam just past a subgroup change", tracksOf({"A", "A", "A", "A"}, {"1", "2", "2", "2"}), discs, 2,
-                 @[@0], @[@"A"], @[@40], @[@0, @1], @[@"1", @"2"]},
+                 {0}, {"A"}, {40}, {0, 1}, {"1", "2"}},
                 {"a group's first disc after the seam, not on its first track",
-                 tracksOf({"A", "A", "A", "A"}, {"", "", "1", "2"}), discs, 2, @[@0], @[@"A"], @[@40], @[@3], @[@"2"]},
+                 tracksOf({"A", "A", "A", "A"}, {"", "", "1", "2"}), discs, 2, {0}, {"A"}, {40}, {3}, {"2"}},
                 {"missing disc tags on a seam", tracksOf({"A", "A", "A", "A", "A"}, {"1", "", "", "1", "2"}), discs, 2,
-                 @[@0], @[@"A"], @[@50], @[@0, @4], @[@"1", @"2"]},
+                 {0}, {"A"}, {50}, {0, 4}, {"1", "2"}},
                 {"the next group on a seam, same disc", tracksOf({"A", "A", "B", "B"}, {"1", "1", "1", "1"}), discs, 2,
-                 @[@0, @2], @[@"A", @"B"], @[@20, @20], @[@0, @2], @[@"1", @"1"]},
+                 {0, 2}, {"A", "B"}, {20, 20}, {0, 2}, {"1", "1"}},
                 {"the next group on a seam, same disc, first hidden",
-                 tracksOf({"A", "A", "B", "B"}, {"1", "1", "1", "1"}), discsNoFirst, 2, @[@0, @2], @[@"A", @"B"],
-                 @[@20, @20], @[], @[]},
+                 tracksOf({"A", "A", "B", "B"}, {"1", "1", "1", "1"}), discsNoFirst, 2, {0, 2}, {"A", "B"},
+                 {20, 20}, {}, {}},
                 {"a group and a disc change together", tracksOf({"A", "A", "B", "B"}, {"1", "1", "2", "2"}), discs, 2,
-                 @[@0, @2], @[@"A", @"B"], @[@20, @20], @[@0, @2], @[@"1", @"2"]},
-                {"no header is one group, not one a chunk", tracksOf({"", "", ""}), plain, 1, @[@0], @[@""], @[@30], @[],
-                 @[]},
-                {"no header, then one", tracksOf({"", "", "A"}), plain, 2, @[@0, @2], @[@"", @"A"], @[@20, @10], @[], @[]},
-                {"a header, then none", tracksOf({"A", ""}), plain, 1, @[@0, @1], @[@"A", @""], @[@10, @10], @[], @[]},
-                {"bad bytes compare as bytes", tracksOf({"\xC3\x28", "\xC3\x28", "B"}), plain, 1, @[@0, @2], @[@"", @"B"],
-                 @[@20, @10], @[], @[]},
+                 {0, 2}, {"A", "B"}, {20, 20}, {0, 2}, {"1", "2"}},
+                {"no header is one group, not one a chunk", tracksOf({"", "", ""}), plain, 1, {0}, {""}, {30}, {},
+                 {}},
+                {"no header, then one", tracksOf({"", "", "A"}), plain, 2, {0, 2}, {"", "A"}, {20, 10}, {}, {}},
+                {"a header, then none", tracksOf({"A", ""}), plain, 1, {0, 1}, {"A", ""}, {10, 10}, {}, {}},
+                {"bad bytes compare as bytes", tracksOf({"\xC3\x28", "\xC3\x28", "B"}), plain, 1, {0, 2}, {"", "B"},
+                 {20, 10}, {}, {}},
                 {"lengths that add nothing, over a seam", tracksOf({"A", "A", "A", "A"}, {}, {10, -1, 0, 2.5}), plain, 2,
-                 @[@0], @[@"A"], @[@12.5], @[], @[]},
-                {"a duration cut only at the end", tracksOf({"A", "A"}, {}, {0.06, 0.06}), plain, 1, @[@0], @[@"A"],
-                 @[@0.1], @[], @[]},
+                 {0}, {"A"}, {12.5}, {}, {}},
+                {"a duration cut only at the end", tracksOf({"A", "A"}, {}, {0.06, 0.06}), plain, 1, {0}, {"A"},
+                 {0.1}, {}, {}},
                 // As a float this is just under 0.7, which would cut to 0.6.
-                {"lengths add up as doubles", tracksOf({"A"}, {}, {0.7}), plain, 1, @[@0], @[@"A"], @[@0.7], @[], @[]},
+                {"lengths add up as doubles", tracksOf({"A"}, {}, {0.7}), plain, 1, {0}, {"A"}, {0.7}, {}, {}},
             };
 
             for (const SeamCase &seam : cases) {
                 g_context = std::string("seam table: ") + seam.name;
                 const GroupLayout oracle = wholeListBeforeS16(seam.tracks, seam.spec);
-                checkArray(oracle.groupStarts, seam.groupStarts, "oracle's group starts");
-                checkArray(oracle.groupHeaders, seam.groupHeaders, "oracle's group headers");
-                checkArray(oracle.groupDurations, seam.durations, "oracle's durations");
-                checkArray(oracle.subgroupStarts, seam.subgroupStarts, "oracle's subgroup starts");
-                checkArray(oracle.subgroupHeaders, seam.subgroupHeaders, "oracle's subgroup headers");
+                checkList(oracle.groupStarts, seam.groupStarts, "oracle's group starts");
+                checkList(oracle.groupHeaders, seam.groupHeaders, "oracle's group headers");
+                checkList(oracle.groupDurations, seam.durations, "oracle's durations");
+                checkList(oracle.subgroupStarts, seam.subgroupStarts, "oracle's subgroup starts");
+                checkList(oracle.subgroupHeaders, seam.subgroupHeaders, "oracle's subgroup headers");
 
                 FakeSource source(seam.tracks);
                 GroupLayoutPtr found = detectFull(source, seam.spec, nullptr, seam.chunk);
@@ -408,10 +409,10 @@ int main() {
             GroupLayoutPtr found = detectFull(source, spec, nullptr);
             CHECK(found != nullptr, "not cancelled");
             if (found) {
-                checkArray(found->groupStarts, @[@0, @2000, @2100, @4000, @4096], "no group from a seam");
-                checkArray(found->groupDurations, @[@2000, @100, @1900, @96, @904], "lengths add up over seams");
-                checkArray(found->subgroupStarts, @[@2048], "the disc change on the seam");
-                checkArray(found->subgroupHeaders, @[@"2"], "and its text");
+                checkList(found->groupStarts, {0, 2000, 2100, 4000, 4096}, "no group from a seam");
+                checkList(found->groupDurations, {2000, 100, 1900, 96, 904}, "lengths add up over seams");
+                checkList(found->subgroupStarts, {2048}, "the disc change on the seam");
+                checkList(found->subgroupHeaders, {"2"}, "and its text");
                 checkSameLayout(*found, wholeListBeforeS16(tracks, spec), "the result from before S16");
                 CHECK(found->isFull(), "the whole list");
             }
@@ -478,7 +479,7 @@ int main() {
 
         {
             g_context = "what a job looks at";
-            DetectionTokens tokens;
+            DetectionTokens tokens(nullptr);
             const Cancelled first = tokens.cancelledFor(tokens.begin());
             CHECK(!first(), "a new job is wanted");
             const Cancelled second = tokens.cancelledFor(tokens.begin());
@@ -491,14 +492,14 @@ int main() {
 
             Cancelled outlives;
             {
-                DetectionTokens goes;
+                DetectionTokens goes(nullptr);
                 outlives = goes.cancelledFor(goes.begin());
                 CHECK(!outlives(), "wanted");
                 goes.cancelAll();
             }
             CHECK(outlives(), "it can still say so after the panel has gone");
 
-            DetectionTokens other;
+            DetectionTokens other(nullptr);
             const Cancelled elsewhere = other.cancelledFor(other.begin());
             tokens.cancelAll();
             CHECK(!elsewhere(), "one panel's cancel doesn't reach another's job");
@@ -541,24 +542,13 @@ int main() {
         }
 
         {
-            g_context = "what detectFull makes is what the cache takes";
+            g_context = "what a window to the end is";
             const Tracks tracks = evenTracks(100, 7);
-            const GroupSpec spec = specOf(true, true);
             FakeSource source(tracks);
-            GroupLayout layout = *detectFull(source, spec, nullptr);
-            CHECK(layout.fingerprint == 0, "the fingerprint is for whoever holds the list");
-            layout.fingerprint = 0x1234;
-            GroupLayoutPtr back = decodeGroupCache(encodeGroupCache(layout));
-            CHECK(back != nullptr, "written and read");
-            if (back) {
-                checkSameLayout(*back, layout, "the same");
-                CHECK(back->fingerprint == 0x1234, "the fingerprint too");
-            }
-
+            CHECK(detectFull(source, specOf(true, true), nullptr)->fingerprint == 0, "the fingerprint is for whoever holds the list");
             FakeSource windowSource(tracks);
-            GroupLayoutPtr reachesEnd = detectWindow(windowSource, spec, 99, 0, 0);
+            GroupLayoutPtr reachesEnd = detectWindow(windowSource, specOf(true, true), 99, 0, 0);
             CHECK(reachesEnd != nullptr && reachesEnd->detectedEnd == 100 && !reachesEnd->isFull(), "a window to the end");
-            CHECK(encodeGroupCache(*reachesEnd) == nil, "isn't written");
         }
 
         {
@@ -570,20 +560,20 @@ int main() {
                 const char *what;
                 size_t target, before, after;
                 size_t begin, end;
-                NSArray *groupStarts;
-                NSArray *groupHeaders;
-                NSArray *durations;
+                std::vector<int64_t> groupStarts;
+                std::vector<std::string> groupHeaders;
+                std::vector<double> durations;
             };
             const std::vector<Row> rows = {
-                {"inside a group, out to its ends", 5, 0, 0, 3, 7, @[@3], @[@"B"], @[@40]},
-                {"first of its group, alone", 3, 0, 0, 3, 7, @[@3], @[@"B"], @[@40]},
-                {"first of its group, one before takes that group in", 3, 1, 0, 0, 7, @[@0, @3], @[@"A", @"B"], @[@30, @40]},
-                {"last of its group, one after takes the next in", 6, 0, 1, 3, 10, @[@3, @7], @[@"B", @"C"], @[@40, @30]},
-                {"before past the start", 1, 50, 0, 0, 3, @[@0], @[@"A"], @[@30]},
-                {"after past the end", 10, 0, 50, 10, 12, @[@10], @[@"D"], @[@20]},
-                {"a target past the end is the last track", 99, 0, 0, 10, 12, @[@10], @[@"D"], @[@20]},
-                {"sizes that would overflow", 5, SIZE_MAX, SIZE_MAX, 0, 12, @[@0, @3, @7, @10],
-                 @[@"A", @"B", @"C", @"D"], @[@30, @40, @30, @20]},
+                {"inside a group, out to its ends", 5, 0, 0, 3, 7, {3}, {"B"}, {40}},
+                {"first of its group, alone", 3, 0, 0, 3, 7, {3}, {"B"}, {40}},
+                {"first of its group, one before takes that group in", 3, 1, 0, 0, 7, {0, 3}, {"A", "B"}, {30, 40}},
+                {"last of its group, one after takes the next in", 6, 0, 1, 3, 10, {3, 7}, {"B", "C"}, {40, 30}},
+                {"before past the start", 1, 50, 0, 0, 3, {0}, {"A"}, {30}},
+                {"after past the end", 10, 0, 50, 10, 12, {10}, {"D"}, {20}},
+                {"a target past the end is the last track", 99, 0, 0, 10, 12, {10}, {"D"}, {20}},
+                {"sizes that would overflow", 5, SIZE_MAX, SIZE_MAX, 0, 12, {0, 3, 7, 10},
+                 {"A", "B", "C", "D"}, {30, 40, 30, 20}},
             };
             for (const Row &row : rows) {
                 g_context = std::string("window table: ") + row.what;
@@ -594,9 +584,9 @@ int main() {
                 CHECK_EQ(window->itemCount, tracks.size(), "item count");
                 CHECK_EQ(window->detectedBegin, row.begin, "begin");
                 CHECK_EQ(window->detectedEnd, row.end, "end");
-                checkArray(window->groupStarts, row.groupStarts, "group starts");
-                checkArray(window->groupHeaders, row.groupHeaders, "group headers");
-                checkArray(window->groupDurations, row.durations, "durations");
+                checkList(window->groupStarts, row.groupStarts, "group starts");
+                checkList(window->groupHeaders, row.groupHeaders, "group headers");
+                checkList(window->groupDurations, row.durations, "durations");
                 CHECK(window->specKey == spec.key(), "spec key");
                 CHECK_EQ(source.prepares.size(), 1, "one prepare");
                 CHECK_EQ(source.outside, 0, "reads stay in the range prepared last");
@@ -614,8 +604,8 @@ int main() {
             GroupLayoutPtr blank = detectWindow(noHeaderSource, spec, 2, 0, 0);
             CHECK(blank != nullptr, "a layout");
             if (blank) {
-                checkArray(blank->groupStarts, @[@1], "a group, though currentHeader starts out as this one");
-                checkArray(blank->groupHeaders, @[@""], "with no text");
+                checkList(blank->groupStarts, {1}, "a group, though currentHeader starts out as this one");
+                checkList(blank->groupHeaders, {""}, "with no text");
             }
 
             g_context = "window table: discs";
@@ -624,15 +614,15 @@ int main() {
             GroupLayoutPtr shown = detectWindow(on, specOf(true, true), 4, 0, 0);
             CHECK(shown != nullptr, "a layout");
             if (shown) {
-                checkArray(shown->subgroupStarts, @[@3, @5], "first shown");
-                checkArray(shown->subgroupHeaders, @[@"1", @"2"], "and the change");
+                checkList(shown->subgroupStarts, {3, 5}, "first shown");
+                checkList(shown->subgroupHeaders, {"1", "2"}, "and the change");
             }
             FakeSource off(discs);
             GroupLayoutPtr hidden = detectWindow(off, specOf(true, false), 4, 0, 0);
             CHECK(hidden != nullptr, "a layout");
             if (hidden) {
-                checkArray(hidden->subgroupStarts, @[@5], "first hidden, as in a full scan");
-                checkArray(hidden->subgroupHeaders, @[@"2"], "the change only");
+                checkList(hidden->subgroupStarts, {5}, "first hidden, as in a full scan");
+                checkList(hidden->subgroupHeaders, {"2"}, "the change only");
             }
         }
 
@@ -648,7 +638,7 @@ int main() {
                 const Tracks tracks = randomTracks(seed, 240, longRunEvery);
                 for (const GroupSpec &spec : {specOf(true, true), specOf(true, false)}) {
                     const GroupLayout full = wholeListBeforeS16(tracks, spec);
-                    NSSet<NSNumber *> *fullStarts = [NSSet setWithArray:full.groupStarts];
+                    const std::set<int64_t> fullStarts(full.groupStarts.begin(), full.groupStarts.end());
                     for (const Reach &reach : reaches) {
                         for (size_t target = 0; target < tracks.size(); target++) {
                             FakeSource source(tracks);
@@ -659,9 +649,9 @@ int main() {
                             const size_t to = std::min(target + reach.after + 1, tracks.size());
                             CHECK(window->detectedBegin <= from, "covers what was asked before");
                             CHECK(window->detectedEnd >= to, "and after");
-                            CHECK([fullStarts containsObject:@(window->detectedBegin)], "begins where a group does");
+                            CHECK(fullStarts.contains((int64_t)window->detectedBegin), "begins where a group does");
                             CHECK(window->detectedEnd == tracks.size() ||
-                                      [fullStarts containsObject:@(window->detectedEnd)],
+                                      fullStarts.contains((int64_t)window->detectedEnd),
                                   "ends where a group does");
                             checkSameLayout(*window, sliceOf(full, window->detectedBegin, window->detectedEnd), "the slice");
                             CHECK_EQ(source.outside, 0, "reads stay in the range prepared last");
@@ -689,8 +679,8 @@ int main() {
             if (window) {
                 CHECK_EQ(window->detectedBegin, 136, "begins at the group's start");
                 CHECK_EQ(window->detectedEnd, 265, "ends at the group's end");
-                checkArray(window->groupStarts, @[@136], "one group");
-                checkArray(window->groupDurations, @[@129], "whole");
+                checkList(window->groupStarts, {136}, "one group");
+                checkList(window->groupDurations, {129}, "whole");
             }
             CHECK_EQ(source.prepares.size(), 3, "a second look on each side");
             CHECK_EQ(source.prepares[1].begin, 72, "the next step back");
@@ -716,7 +706,7 @@ int main() {
             if (window) {
                 CHECK_EQ(window->detectedBegin, 5000, "begins at its start");
                 CHECK_EQ(window->detectedEnd, 5065, "ends at its end");
-                checkArray(window->groupDurations, @[@65], "whole");
+                checkList(window->groupDurations, {65}, "whole");
             }
             CHECK_EQ(source.prepares.size(), 2, "the margin, then one step on");
             CHECK_EQ(source.preparedTracks, 129 + 64, "under 200 tracks, for a group of 65");
@@ -767,10 +757,10 @@ int main() {
             if (window) {
                 CHECK_EQ(window->detectedBegin, 452, "cut 2,048 back");
                 CHECK_EQ(window->detectedEnd, 4549, "and 2,048 on");
-                checkArray(window->groupStarts, @[@452], "a start the full scan doesn't have, until correction");
-                checkArray(window->groupHeaders, @[@"Long"], "the right text");
-                checkArray(window->groupDurations, @[@0], "no time, as what's covered isn't the group's");
-                checkArray(window->subgroupStarts, @[@452, @1000, @2500, @4000], "a subgroup at the cut, and the real ones");
+                checkList(window->groupStarts, {452}, "a start the full scan doesn't have, until correction");
+                checkList(window->groupHeaders, {"Long"}, "the right text");
+                checkList(window->groupDurations, {0}, "no time, as what's covered isn't the group's");
+                checkList(window->subgroupStarts, {452, 1000, 2500, 4000}, "a subgroup at the cut, and the real ones");
                 CHECK(!window->isFull(), "not full");
             }
             CHECK_EQ(source.prepares.size(), 1 + 5 + 5, "the margin, then five steps a side");
@@ -786,11 +776,11 @@ int main() {
             GroupLayoutPtr atEnd = detectWindow(endCut, specOf(false, true), 5000, 20, 0);
             CHECK(atEnd != nullptr, "a layout");
             if (atEnd) {
-                const NSUInteger last = atEnd->groupDurations.count - 1;
+                const size_t last = atEnd->groupDurations.size() - 1;
                 CHECK_EQ(atEnd->detectedEnd, 5001 + 2048, "cut at the cap");
-                CHECK_DOUBLE_EQ(atEnd->groupDurations[last].doubleValue, 0, "the cut one has no time");
-                CHECK_DOUBLE_EQ(atEnd->groupDurations[0].doubleValue, 10, "a whole one has its own");
-                CHECK(![atEnd->groupHeaders[last] isEqualToString:@""], "and the cut one its text");
+                CHECK_DOUBLE_EQ(atEnd->groupDurations[last], 0, "the cut one has no time");
+                CHECK_DOUBLE_EQ(atEnd->groupDurations[0], 10, "a whole one has its own");
+                CHECK(!atEnd->groupHeaders[last].empty(), "and the cut one its text");
             }
             FakeSource startCut(cut);
             GroupLayoutPtr atStart = detectWindow(startCut, specOf(false, true), 9500, 0, 0);
@@ -798,7 +788,7 @@ int main() {
             if (atStart) {
                 CHECK_EQ(atStart->detectedBegin, 9500 - 2048, "cut back at the cap");
                 CHECK_EQ(atStart->detectedEnd, 10000, "to the list's end, which is no cut");
-                CHECK_DOUBLE_EQ(atStart->groupDurations[0].doubleValue, 0, "no time, cut on one side is enough");
+                CHECK_DOUBLE_EQ(atStart->groupDurations[0], 0, "no time, cut on one side is enough");
             }
             Tracks wholeOfIt(3000);
             for (Track &track : wholeOfIt) {
@@ -808,7 +798,7 @@ int main() {
             FakeSource noCut(wholeOfIt);
             GroupLayoutPtr reachesBoth = detectWindow(noCut, specOf(false, true), 1500, 0, 0);
             CHECK(reachesBoth != nullptr && reachesBoth->isFull(), "caps past both ends of the list: it's all of it");
-            if (reachesBoth) checkArray(reachesBoth->groupDurations, @[@3000], "with its time");
+            if (reachesBoth) checkList(reachesBoth->groupDurations, {3000}, "with its time");
         }
 
         {
@@ -912,12 +902,12 @@ int main() {
                     CHECK(without && with, "both");
                     if (!without || !with) continue;
                     CHECK(equalRaw(*with, *without), "the same groups");
-                    CHECK([with->groupDurations isEqualToArray:without->groupDurations], "the same durations");
+                    CHECK(with->groupDurations == without->groupDurations, "the same durations");
                     CHECK(with->specKey != without->specKey, "under another spec key");
                     CHECK_EQ(keyedSource.keyCalls, tracks.size(), "each key once");
-                    CHECK(keyedSource.headerCalls < tracks.size() || without->groupStarts.count == tracks.size(),
+                    CHECK(keyedSource.headerCalls < tracks.size() || without->groupStarts.size() == tracks.size(),
                           "headers only at a group's first track");
-                    CHECK_EQ(keyedSource.headerCalls, with->groupStarts.count, "one per group");
+                    CHECK_EQ(keyedSource.headerCalls, with->groupStarts.size(), "one per group");
                 }
             }
         }
@@ -934,15 +924,15 @@ int main() {
             FakeSource off(tracks);
             GroupLayoutPtr split = detectFull(off, specOf(false, true), nullptr);
             CHECK(split != nullptr, "off");
-            if (split) checkArray(split->groupStarts, (@[@0, @2, @4, @6]), "off: one group per artist");
+            if (split) checkList(split->groupStarts, {0, 2, 4, 6}, "off: one group per artist");
             FakeSource on(tracks, true);
             GroupLayoutPtr joined = detectFull(on, keyedSpecOf(false, true), nullptr);
             CHECK(joined != nullptr, "on");
             if (joined) {
-                checkArray(joined->groupStarts, (@[@0, @6]), "on: the album is one group");
-                checkArray(joined->groupHeaders, (@[@"Artist A - Fixture Album One", @"Artist D - Fixture Album Two"]),
+                checkList(joined->groupStarts, {0, 6}, "on: the album is one group");
+                checkList(joined->groupHeaders, {"Artist A - Fixture Album One", "Artist D - Fixture Album Two"},
                            "named by its first track");
-                checkArray(joined->groupDurations, (@[@60, @30]), "the whole album's time");
+                checkList(joined->groupDurations, {60, 30}, "the whole album's time");
             }
         }
 
@@ -975,7 +965,7 @@ int main() {
                 const Tracks tracks = withRandomKeys(randomTracks(seed, 240, longRunEvery), seed, longRunEvery);
                 for (const GroupSpec &spec : {keyedSpecOf(true, true), keyedSpecOf(false, false)}) {
                     const GroupLayout full = wholeListWithKeys(tracks, spec);
-                    NSSet<NSNumber *> *fullStarts = [NSSet setWithArray:full.groupStarts];
+                    const std::set<int64_t> fullStarts(full.groupStarts.begin(), full.groupStarts.end());
                     for (const Reach &reach : reaches) {
                         for (size_t target = 0; target < tracks.size(); target++) {
                             FakeSource source(tracks, true);
@@ -986,8 +976,8 @@ int main() {
                             const size_t to = std::min(target + reach.after + 1, tracks.size());
                             CHECK(window->detectedBegin <= from, "covers what was asked before");
                             CHECK(window->detectedEnd >= to, "and after");
-                            CHECK([fullStarts containsObject:@(window->detectedBegin)], "begins where a group does");
-                            CHECK(window->detectedEnd == tracks.size() || [fullStarts containsObject:@(window->detectedEnd)],
+                            CHECK(fullStarts.contains((int64_t)window->detectedBegin), "begins where a group does");
+                            CHECK(window->detectedEnd == tracks.size() || fullStarts.contains((int64_t)window->detectedEnd),
                                   "ends where a group does");
                             checkSameLayout(*window, sliceOf(full, window->detectedBegin, window->detectedEnd), "the slice");
                             CHECK_EQ(source.outside, 0, "reads stay in the range prepared last");
@@ -1016,9 +1006,9 @@ int main() {
             if (window) {
                 CHECK_EQ(window->detectedBegin, 100, "back past three header changes to the key's start");
                 CHECK_EQ(window->detectedEnd, 400, "on past three more to its end");
-                checkArray(window->groupStarts, @[@100], "one group");
-                checkArray(window->groupHeaders, @[@"Header 2"], "named by its first track");
-                checkArray(window->groupDurations, @[@300], "whole");
+                checkList(window->groupStarts, {100}, "one group");
+                checkList(window->groupHeaders, {"Header 2"}, "named by its first track");
+                checkList(window->groupDurations, {300}, "whole");
             }
             FakeSource within(tracks, true);
             window = detectWindow(within, spec, 25, 0, 0);
@@ -1026,17 +1016,17 @@ int main() {
             if (window) {
                 CHECK_EQ(window->detectedBegin, 20, "a key's edge inside a header's run");
                 CHECK_EQ(window->detectedEnd, 30, "both sides");
-                checkArray(window->groupHeaders, @[@"Header 0"], "the header it's in");
+                checkList(window->groupHeaders, {"Header 0"}, "the header it's in");
             }
         }
 
-        // Last: it closes the process's gate.
         {
             g_context = "what a job looks at, at quit";
-            DetectionTokens tokens;
+            jl::ShutdownGate gate;
+            DetectionTokens tokens([&gate] { return gate.isShuttingDown(); });
             const Cancelled wanted = tokens.cancelledFor(tokens.begin());
             CHECK(!wanted(), "wanted");
-            hostShutdownGate().beginShutdown();
+            gate.beginShutdown();
             CHECK(wanted(), "a job still wanted stops when the host goes down");
             const Cancelled afterQuit = tokens.cancelledFor(tokens.begin());
             CHECK(afterQuit(), "and so does one asked for after that");

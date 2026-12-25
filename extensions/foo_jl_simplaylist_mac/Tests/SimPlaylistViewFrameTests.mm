@@ -39,6 +39,8 @@
 // TEST_DEPS: src/Core/GroupLayout.mm src/Core/SimPlaylistSettings.cpp
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
@@ -487,11 +489,11 @@ void testNoAnchor() {
     g_context = "no anchor: no track within 50 rows";
     simplaylist::DisplayLayout padded;
     padded.itemCount = 20;
-    padded.groupStarts = @[@0, @1];
-    padded.groupHeaders = @[@"Album 0", @"Album 1"];
-    padded.groupPaddingRows = @[@60, @0];
-    padded.subgroupCountPerGroup = @[@0, @0];
-    padded.detectedGroups = NSMakeRange(0, 2);
+    padded.groupStarts = {0, 1};
+    padded.groupHeaders = {"Album 0", "Album 1"};
+    padded.groupPaddingRows = {60, 0};
+    padded.subgroupCountPerGroup = {0, 0};
+    padded.detectedGroups = {0, 2};
     [host.view applyDisplayLayout:padded];
     const CGFloat track1Y = kHeader + kRow + 60 * kRow + kHeader;
     CHECK_DOUBLE_EQ([host.view yOffsetForRow:63], track1Y, "track 1's row");
@@ -633,18 +635,18 @@ simplaylist::SimPlaylistSettings rowsSettings(long groupHeaders) {
 
 // 30 tracks in 10 groups of 3, each but the first with two subgroups.
 simplaylist::GroupLayout rawWithSubgroups() {
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    NSMutableArray<NSString *> *headers = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *subStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subHeaders = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
+    std::vector<int64_t> subStarts;
+    std::vector<std::string> subHeaders;
     for (NSInteger g = 0; g < 10; g++) {
-        [starts addObject:@(g * 3)];
-        [headers addObject:[NSString stringWithFormat:@"Album %ld", (long)g]];
+        starts.push_back(g * 3);
+        headers.push_back("Album " + std::to_string(g));
         if (g == 0) continue;
-        [subStarts addObject:@(g * 3)];
-        [subHeaders addObject:@"Disc 1"];
-        [subStarts addObject:@(g * 3 + 2)];
-        [subHeaders addObject:@"Disc 2"];
+        subStarts.push_back(g * 3);
+        subHeaders.push_back("Disc 1");
+        subStarts.push_back(g * 3 + 2);
+        subHeaders.push_back("Disc 2");
     }
     return simplaylist::makeGroupLayout(30, 30, starts, headers, subStarts, subHeaders);
 }
@@ -681,10 +683,10 @@ void testRowsDocumentHeight() {
         window.itemCount = 100;
         window.detectedBegin = 40;
         window.detectedEnd = 60;
-        window.groupStarts = @[@40, @45, @52];
-        window.groupHeaders = @[@"X", @"Y", @"Z"];
-        window.subgroupStarts = @[@45, @48];
-        window.subgroupHeaders = @[@"Disc 1", @"Disc 2"];
+        window.groupStarts = {40, 45, 52};
+        window.groupHeaders = {"X", "Y", "Z"};
+        window.subgroupStarts = {45, 48};
+        window.subgroupHeaders = {"Disc 1", "Disc 2"};
         // Every 8 around the real ones: 0, 8, ..., 32, then 40, 45, 52, then 60, ..., 92. 13 groups.
         HostedView light = rowsView(NSMakeSize(400, 300), rowsSettings(1), window, 8);
         CHECK_SIZE(light.view.frame.size, 400, 100 * kRowsTrack + 13 * kRowsHeader, "light: tracks x 48 + 13 groups x 28");

@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -256,7 +255,7 @@ enum class BuildStop : int32_t {
 };
 
 // What a running build reads between chunks: the latest activity and the detection jobs out. Written on main and by
-// detection's workers, read by the builder's. Seconds on buildClockSeconds.
+// detection's workers, read by the builder's. Seconds on the clock the looks go by.
 class BuildActivity {
 public:
     void note(double now) {
@@ -281,27 +280,6 @@ public:
 private:
     std::atomic<double> m_last{-1};
     std::atomic<int> m_jobs{0};
-};
-
-inline double buildClockSeconds() {
-    using namespace std::chrono;
-    return duration<double>(steady_clock::now().time_since_epoch()).count();
-}
-
-// The process's. Never destroyed: a detection worker that outlasts on_quit's wait still ends its job here.
-inline BuildActivity &backgroundBuildActivity() {
-    static BuildActivity *activity = new BuildActivity();
-    return *activity;
-}
-
-// A detection job, for as long as it's queued or running: owned by what its block owns, so it ends when the block
-// does, whether it ran or was dropped.
-class DetectionJobCount {
-public:
-    DetectionJobCount() { backgroundBuildActivity().jobBegan(); }
-    ~DetectionJobCount() { backgroundBuildActivity().jobEnded(buildClockSeconds()); }
-    DetectionJobCount(const DetectionJobCount &) = delete;
-    DetectionJobCount &operator=(const DetectionJobCount &) = delete;
 };
 
 }  // namespace simplaylist

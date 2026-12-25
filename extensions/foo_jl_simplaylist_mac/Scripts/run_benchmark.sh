@@ -26,11 +26,14 @@ core_begin -O2
 OUT_FILE="${1:-$BENCH_BUILD_DIR/scroll-fill-$(date +%Y%m%d-%H%M%S).txt}"
 
 echo "==> Compiling scroll-fill benchmark (-O2)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O2 -Wall \
+core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O2 -Wall -DJL_OBJC_PREFIX=foo_jl_simplaylist \
     "$PROJECT_DIR/Tests/ScrollFillBenchmark.mm" \
     "$PROJECT_DIR/src/Core/PlaylistLayoutModel.mm" \
+    "$PROJECT_DIR/src/Core/GroupLists.mm" \
+    "$PROJECT_DIR/src/Core/LayoutModel.cpp" \
+    "$PROJECT_DIR/../../shared/mac/MacBridge.mm" \
     "$PROJECT_DIR/src/Core/DecorationStore.mm" \
-    -framework Foundation \
+    -framework AppKit \
     -o "$BENCH_BUILD_DIR/scroll_fill_benchmark"
 
 echo "==> Running benchmark (output: $OUT_FILE)..."

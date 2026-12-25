@@ -34,6 +34,8 @@
 // TEST_DEPS: src/Core/SimPlaylistSettings.cpp
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
@@ -302,15 +304,15 @@ const size_t kGroupSizeCount = sizeof(kGroupSizes) / sizeof(kGroupSizes[0]);
 // turn: none; one at the group's start (a single subgroup, which hideSingle hides); two, at the start and the middle;
 // two from the second track on, as with the first subgroup's header off.
 simplaylist::GroupLayout detectedGroups(size_t itemCount, NSInteger begin, NSInteger end) {
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    NSMutableArray<NSString *> *headers = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
+    std::vector<int64_t> subgroupStarts;
+    std::vector<std::string> subgroupHeaders;
     size_t g = 0;
     for (NSInteger start = begin; start < end; g++) {
         const NSInteger size = std::min(kGroupSizes[g % kGroupSizeCount], end - start);
-        [starts addObject:@(start)];
-        [headers addObject:[NSString stringWithFormat:@"Album %zu", g]];
+        starts.push_back(start);
+        headers.push_back("Album " + std::to_string(g));
         std::vector<NSInteger> subgroups;
         switch (g % 4) {
             case 1:
@@ -330,8 +332,8 @@ simplaylist::GroupLayout detectedGroups(size_t itemCount, NSInteger begin, NSInt
                 break;
         }
         for (size_t k = 0; k < subgroups.size(); k++) {
-            [subgroupStarts addObject:@(subgroups[k])];
-            [subgroupHeaders addObject:[NSString stringWithFormat:@"Disc %zu", k + 1]];
+            subgroupStarts.push_back(subgroups[k]);
+            subgroupHeaders.push_back("Disc " + std::to_string(k + 1));
         }
         start += size;
     }

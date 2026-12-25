@@ -10,12 +10,9 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-
 #include "GroupLayout.h"
 #include "simplaylist/PlaylistHost.h"
 #include "CoreNames.h"
-#include "ShutdownGate.h"
 
 #include <atomic>
 #include <cstddef>
@@ -23,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace simplaylist {
@@ -125,23 +123,26 @@ size_t spanReadBound(const GroupLayout &shifted, IndexRange dirty);
 // It catches inserts, removals and most reorders that happened while the playlist wasn't
 // watched. It can miss a change between two samples above 4,096 groups, and it can't see a tag
 // edit. Those show until validation lands, which corrects them.
-uint64_t layoutFingerprint(NSArray<NSNumber *> *groupStarts, size_t itemCount, const TrackList &tracks);
+uint64_t layoutFingerprint(const SharedList<int64_t> &groupStarts, size_t itemCount, const TrackList &tracks);
 
 // Which job a panel still wants. A job takes a token when it's asked for, which cancels the one
 // before it. Its Cancelled holds the count itself, so it can outlive whoever made it, and it also
-// says yes once the host is going down.
+// says yes once the host is going down, which closing answers, on any thread.
 class DetectionTokens {
 public:
+    explicit DetectionTokens(Cancelled closing) : m_closing(std::move(closing)) {}
+
     // Main thread.
     uint64_t begin() { return ++(*m_latest); }
     void cancelAll() { ++(*m_latest); }
 
     // Any thread.
     Cancelled cancelledFor(uint64_t token) const {
-        return [latest = m_latest, token] { return latest->load() != token || hostIsShuttingDown(); };
+        return [latest = m_latest, token, closing = m_closing] { return latest->load() != token || (closing && closing()); };
     }
 
 private:
+    Cancelled m_closing;
     std::shared_ptr<std::atomic<uint64_t>> m_latest = std::make_shared<std::atomic<uint64_t>>(0);
 };
 

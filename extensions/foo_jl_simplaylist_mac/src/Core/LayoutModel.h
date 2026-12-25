@@ -1,0 +1,143 @@
+//
+//  LayoutModel.h
+//  foo_simplaylist_mac
+//
+//  Pure geometry/index model for the sparse group layout: the arithmetic that maps between playlist indices, display
+//  rows, groups, subgroups, padding rows and pixel offsets. The owning view feeds the inputs and asks. Main thread only.
+//
+//  Tested by tests/LayoutModelTests.cpp and tests/RowMappingBudgetTests.cpp.
+//
+
+#pragma once
+
+#include "GroupLayout.h"
+#include "CoreNames.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace simplaylist {
+
+// PRECONDITIONS the row arithmetic relies on (not enforced at runtime - the
+// producer must guarantee them, and persisted data must be validated first):
+//   - groupStarts[0] == 0 and groupStarts is strictly increasing, in-range
+//   - subgroupStarts is strictly increasing and in-range
+//   - subgroupHeaders and subgroupStarts are as long as each other
+//   - groupPaddingRows and groupStarts are as long as each other
+//   - rebuildPaddingCache runs before rebuildSubgroupRowCache after any change
+// Violating the first turns playlistIndexForRow into a negative index and
+// blanks the leading rows rather than failing loudly. Estimated groups
+// (GroupLayout.h) meet these like any others.
+class LayoutModel {
+public:
+    // --- Inputs (sparse group model) ---
+    int64_t itemCount = 0;
+    SharedList<std::string> subgroupHeaders;       // one per subgroup
+    SharedList<int64_t> subgroupCountPerGroup;
+    // Which groups detection found. The others only say where rows go: the first track of one is whichever track comes at
+    // that number, and its header has no text. No row or pixel method looks at this. All of them unless set.
+    IndexRange detectedGroups{0, SIZE_MAX};
+
+    const SharedList<int64_t> &groupStarts() const { return m_groupStarts; }            // playlist indices
+    const SharedList<int64_t> &groupPaddingRows() const { return m_groupPaddingRows; }  // extra rows per group
+    const SharedList<int64_t> &subgroupStarts() const { return m_subgroupStarts; }      // playlist indices
+    int64_t headerDisplayStyle() const { return m_headerDisplayStyle; }  // 0 = above, 1 = art aligned, 2 = inline, 3 = under art
+    void setGroupStarts(SharedList<int64_t> starts);
+    void setGroupPaddingRows(SharedList<int64_t> padding);
+    void setSubgroupStarts(SharedList<int64_t> starts);
+    void setHeaderDisplayStyle(int64_t style);
+
+    // Everything a layout says, at once. The caches are the caller's to rebuild, as after any change.
+    void setLayout(const DisplayLayout &layout);
+
+    // --- Pixel metrics (for offset/height queries) ---
+    double rowHeight = 22;
+    double headerHeight = 28;
+    // The heading includes the top inset, or consists solely of the inset when the caption is under the cover. The group's
+    // last padding row occupies the bottom inset instead of a full track height.
+    double albumInset() const { return m_albumInset; }
+    void setAlbumInset(double inset);
+
+    // --- Cache rebuilds ---
+    void rebuildPaddingCache();      // the padding before each group, and all of it
+    void rebuildSubgroupRowCache();  // each subgroup's header row, one pass (run AFTER rebuildPaddingCache)
+
+    // --- Row mapping. -1 is no row, no group or no track ---
+    int64_t rowCount() const;
+    int64_t cumulativePaddingBeforeGroup(int64_t group) const;
+    int64_t totalRowsInGroup(int64_t group) const;
+    int64_t groupIndexForRow(int64_t row) const;
+    int64_t rowForGroupHeader(int64_t group) const;
+    bool isRowGroupHeader(int64_t row) const;
+    bool isRowPaddingRow(int64_t row) const;
+    int64_t playlistIndexForRow(int64_t row) const;
+    int64_t rowForPlaylistIndex(int64_t index) const;
+    std::optional<IndexRange> playlistIndexRangeForGroup(int64_t group) const;  // none for no such group
+    int64_t subgroupCountBeforePlaylistIndex(int64_t index) const;
+    bool hasSubgroupAtPlaylistIndex(int64_t index) const;
+    bool isRowSubgroupHeader(int64_t row) const;
+    std::optional<size_t> subgroupAtRow(int64_t row) const;  // which subgroup's header is on this row
+    int64_t rowForSubgroupAtPlaylistIndex(int64_t index) const;
+
+    // --- Detected groups ---
+    bool isGroupDetected(int64_t group) const;
+    // The part of these groups that's detected. With none, an empty range at the nearest end of the
+    // detected ones, so a range inside another stays inside what's left of that one.
+    IndexRange detectedPartOf(IndexRange groups) const;
+
+    // --- Pixel geometry ---
+    double heightForRow(int64_t row) const;
+    double yOffsetForRow(int64_t row) const;
+    double totalContentHeight() const;
+    double pixelHeightForGroup(int64_t group) const;
+    int64_t rowAtY(double y) const;
+
+    // --- Drop geometry ---
+    // Closest valid drop position to y: before a track, or after the last track of a group.
+    // Position N means "insert before row N"; N == rowCount is the end of the list.
+    // Searches +/- radius rows around the row at y, and returns rowCount if none of them
+    // is valid. No rows returns 0.
+    int64_t dropPositionNearY(double y, int64_t radius) const;
+    // Playlist index a drop at this row inserts before; header, subgroup and padding rows
+    // resolve to the next track. -1 means append: out of range, or no track follows.
+    int64_t insertionPlaylistIndexForDropRow(int64_t row) const;
+
+private:
+    // Under album art uses a thin, textless header for its top inset. This
+    // keeps the first track (or disc header) a full row with its own hit area.
+    bool hasHeaderRow() const { return m_headerDisplayStyle != 3 || m_albumInset > 0; }
+    int64_t groupCount() const { return (int64_t)m_groupStarts.size(); }
+    int64_t groupEnd(int64_t group) const;
+    int64_t groupHoldingIndex(int64_t index) const;
+    void rebuildGroupHeaderRows() const;
+    IndexRange subgroupRowsOfGroup(int64_t group) const;
+    bool subgroupRowAt(int64_t row, IndexRange within) const;
+
+    SharedList<int64_t> m_groupStarts;
+    SharedList<int64_t> m_groupPaddingRows;
+    SharedList<int64_t> m_subgroupStarts;
+    int64_t m_headerDisplayStyle = 0;
+    double m_albumInset = 0;
+
+    int64_t m_totalPaddingRows = 0;
+    std::vector<int64_t> m_paddingBefore;  // before each group
+
+    // Header row per group, so rowForGroupHeader is O(1) instead of a binary search over subgroupStarts. That one is under
+    // groupIndexForRow, which asks it at every step of its own search, which rowAtY asks at every step of its search.
+    //
+    // Built lazily and dropped by every setter that feeds it, so it can't go stale: built only in rebuildSubgroupRowCache,
+    // it would be silently wrong for a caller that sets the header style afterwards.
+    mutable std::vector<int64_t> m_groupHeaderRows;
+    mutable bool m_groupHeaderRowsValid = false;
+
+    // The header row of each subgroup, in subgroup order, so they rise, and per group the index of its first subgroup, with
+    // the count of them all after the last group. Both built by rebuildSubgroupRowCache in one pass over the starts (E1). A
+    // query reads them with a binary search, inside its group's subgroups where it knows the group.
+    std::vector<int64_t> m_subgroupRows;
+    std::vector<int64_t> m_groupFirstSubgroup;
+};
+
+}  // namespace simplaylist

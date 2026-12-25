@@ -28,6 +28,8 @@
 // TEST_DEPS: src/Core/SimPlaylistSettings.cpp
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
@@ -199,8 +201,8 @@ simplaylist::SimPlaylistSettings rowsSettings(long groupHeaders, long displaySiz
 
 // 24 tracks in four groups of 5, 7, 8 and 4, the third with two subgroups, all detected.
 simplaylist::GroupLayout rawGrouped() {
-    return simplaylist::makeGroupLayout(24, 24, @[@0, @5, @12, @20], @[@"Album 0", @"Album 1", @"Album 2", @"Album 3"],
-                                        @[@12, @16], @[@"Disc 1", @"Disc 2"]);
+    return simplaylist::makeGroupLayout(24, 24, {0, 5, 12, 20}, {"Album 0", "Album 1", "Album 2", "Album 3"},
+                                        {12, 16}, {"Disc 1", "Disc 2"});
 }
 
 // 40 tracks, detection over [16, 24) with groups at 16 and 20: with K 8, estimated groups at 0, 8, 24 and 32.
@@ -209,13 +211,13 @@ simplaylist::GroupLayout rawWindow() {
     window.itemCount = 40;
     window.detectedBegin = 16;
     window.detectedEnd = 24;
-    window.groupStarts = @[@16, @20];
-    window.groupHeaders = @[@"Album X", @"Album Y"];
+    window.groupStarts = {16, 20};
+    window.groupHeaders = {"Album X", "Album Y"};
     return window;
 }
 
 simplaylist::GroupLayout rawFlat(size_t items) {
-    return simplaylist::makeGroupLayout(items, items, @[], @[], @[], @[]);
+    return simplaylist::makeGroupLayout(items, items, {}, {}, {}, {});
 }
 
 // As the controller hands a view over to Rows: the group column hidden, Rows' styled settings, then the layout the

@@ -10,7 +10,7 @@
 #import "PlaylistCallbacks.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
-#include "../Core/BackgroundBuildPolicy.h"
+#include "../Core/BackgroundBuildClock.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/TitleFormatHelper.h"

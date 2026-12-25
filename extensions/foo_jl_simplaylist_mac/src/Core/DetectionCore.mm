@@ -5,9 +5,10 @@
 //  See DetectionCore.h.
 //
 
-#import "DetectionCore.h"
+#include "DetectionCore.h"
 
 #include "GroupBuilder.h"
+#include "common/Codec.h"
 
 #include <algorithm>
 #include <deque>
@@ -19,61 +20,38 @@ namespace simplaylist {
 
 namespace {
 
-const uint64_t kFnvOffset = 0xcbf29ce484222325ULL;
-const uint64_t kFnvPrime = 0x100000001b3ULL;
 const size_t kMaxSampledGroups = 4096;
 // Most groups are well under this, so most windows find both ends in their one read. A walk that
 // runs out goes on in steps that double, on its own side, up to kWindowWalkCap.
 const size_t kWindowMargin = 64;
 
-// Low byte first, so the value doesn't depend on the machine.
-inline uint64_t mixWord(uint64_t hash, uint64_t word) {
-    for (int shift = 0; shift < 64; shift += 8) {
-        hash ^= (uint8_t)(word >> shift);
-        hash *= kFnvPrime;
-    }
-    return hash;
-}
-
 GroupLayoutPtr flatResult(size_t itemCount) {
     return std::make_shared<const GroupLayout>(flatLayout(itemCount));
 }
 
-// In a rising array, the first that's at index or past it.
-NSUInteger firstAtOrAfter(NSArray<NSNumber *> *starts, size_t index) {
-    NSUInteger low = 0;
-    NSUInteger high = starts.count;
-    while (low < high) {
-        const NSUInteger middle = low + (high - low) / 2;
-        if ((size_t)starts[middle].integerValue < index) low = middle + 1;
-        else high = middle;
-    }
-    return low;
+// In a rising list, the first that's at index or past it.
+size_t firstAtOrAfter(const SharedList<int64_t> &starts, size_t index) {
+    return (size_t)(std::partition_point(starts.begin(), starts.end(), [&](int64_t start) { return (size_t)start < index; }) -
+                    starts.begin());
 }
 
-NSRange rangeBetween(NSArray<NSNumber *> *starts, size_t begin, size_t end) {
-    const NSUInteger first = firstAtOrAfter(starts, begin);
-    return NSMakeRange(first, firstAtOrAfter(starts, end) - first);
+IndexRange rangeBetween(const SharedList<int64_t> &starts, size_t begin, size_t end) {
+    return {firstAtOrAfter(starts, begin), firstAtOrAfter(starts, end)};
 }
 
-// whole with replaced in it replaced, as an immutable array. whole itself when what replaces it is the same, object for
-// object by isEqual: a one-track edit's span gives back the headers it read again, and building the array anew retains
-// each of its objects, a cache miss apiece on a long list (E1). Otherwise one pass, into an immutable array, so the
-// copies after it are retains.
-NSArray *spliced(NSArray *whole, NSRange replaced, NSArray *replacement) {
-    if (replacement.count == replaced.length) {
-        bool same = true;
-        for (NSUInteger i = 0; same && i < replaced.length; i++) {
-            same = [whole[replaced.location + i] isEqual:replacement[i]];
-        }
-        if (same) return whole;
-    }
-    const NSUInteger rest = NSMaxRange(replaced);
-    std::vector<__unsafe_unretained id> objects(whole.count - replaced.length + replacement.count);
-    [whole getObjects:objects.data() range:NSMakeRange(0, replaced.location)];
-    [replacement getObjects:objects.data() + replaced.location range:NSMakeRange(0, replacement.count)];
-    [whole getObjects:objects.data() + replaced.location + replacement.count range:NSMakeRange(rest, whole.count - rest)];
-    return [[NSArray alloc] initWithObjects:objects.data() count:objects.size()];
+// whole with replaced in it replaced. whole itself when what replaces it is the same: a one-track edit's span gives back
+// the headers it read again, and making the list anew copies every one of them (E1).
+template <class T>
+SharedList<T> spliced(const SharedList<T> &whole, IndexRange replaced, const std::vector<T> &replacement) {
+    const auto begin = whole.begin() + (std::ptrdiff_t)replaced.begin;
+    const auto end = whole.begin() + (std::ptrdiff_t)std::max(replaced.begin, replaced.end);
+    if (std::equal(begin, end, replacement.begin(), replacement.end())) return whole;
+    std::vector<T> all;
+    all.reserve(whole.size() - (size_t)(end - begin) + replacement.size());
+    all.insert(all.end(), whole.begin(), begin);
+    all.insert(all.end(), replacement.begin(), replacement.end());
+    all.insert(all.end(), end, whole.end());
+    return all;
 }
 
 // One detection over ranges that follow each other, with what has to carry across them. Each is
@@ -98,10 +76,10 @@ public:
 
         // A running total per group, in doubles and in list order, as the walk that made these
         // before did. The sum then cuts to the same 0.1 s, which a sum of floats wouldn't.
-        const NSUInteger groups = m_groupStarts.count;
-        NSUInteger next = m_totals.size();
+        const size_t groups = m_groupStarts.size();
+        size_t next = m_totals.size();
         for (size_t i = begin; i < end; i++) {
-            if (next < groups && (size_t)m_groupStarts[next].integerValue == i) {
+            if (next < groups && (size_t)m_groupStarts[next] == i) {
                 m_totals.push_back(0);
                 next++;
             }
@@ -115,27 +93,23 @@ public:
     bool startsGroupAt(size_t i) { return m_currentKey != m_source.key(i); }
 
     // cutFirst and cutLast: that group goes on past what's read. Its time would be for only part of
-    // it, so it has none, which is what a header shows as no time.
-    GroupLayoutPtr finish(size_t detectedBegin, size_t detectedEnd, bool cutFirst = false, bool cutLast = false) const {
-        GroupLayout layout = makeGroupLayout(m_source.count(), detectedEnd, m_groupStarts, m_groupHeaders,
-                                             m_subgroupStarts, m_subgroupHeaders);
+    // it, so it has none, which is what a header shows as no time. The scan is over: it gives its lists away.
+    GroupLayoutPtr finish(size_t detectedBegin, size_t detectedEnd, bool cutFirst = false, bool cutLast = false) {
+        std::vector<double> totals = durations();
+        if (cutFirst && !totals.empty()) totals.front() = 0;
+        if (cutLast && !totals.empty()) totals.back() = 0;
+        GroupLayout layout = makeGroupLayout(m_source.count(), detectedEnd, std::move(m_groupStarts), std::move(m_groupHeaders),
+                                             std::move(m_subgroupStarts), std::move(m_subgroupHeaders));
         layout.detectedBegin = detectedBegin;
-        NSArray<NSNumber *> *totals = durations();
-        if ((cutFirst || cutLast) && totals.count > 0) {
-            NSMutableArray<NSNumber *> *known = [totals mutableCopy];
-            if (cutFirst) known[0] = @0;
-            if (cutLast) known[known.count - 1] = @0;
-            totals = [known copy];
-        }
-        layout.groupDurations = totals;
+        layout.groupDurations = std::move(totals);
         layout.specKey = m_spec.key();
         return std::make_shared<const GroupLayout>(std::move(layout));
     }
 
     // This scan in place of what a layout has from scanBegin up to stop.
     GroupLayoutPtr finishInto(const GroupLayout &shifted, size_t scanBegin, size_t stop) const {
-        const NSRange groups = rangeBetween(shifted.groupStarts, scanBegin, stop);
-        const NSRange subgroups = rangeBetween(shifted.subgroupStarts, scanBegin, stop);
+        const IndexRange groups = rangeBetween(shifted.groupStarts, scanBegin, stop);
+        const IndexRange subgroups = rangeBetween(shifted.subgroupStarts, scanBegin, stop);
         GroupLayout layout = makeGroupLayout(m_source.count(), m_source.count(),
                                              spliced(shifted.groupStarts, groups, m_groupStarts),
                                              spliced(shifted.groupHeaders, groups, m_groupHeaders),
@@ -147,10 +121,11 @@ public:
     }
 
 private:
-    NSArray<NSNumber *> *durations() const {
-        NSMutableArray<NSNumber *> *durations = [NSMutableArray arrayWithCapacity:m_totals.size()];
-        for (double total : m_totals) [durations addObject:@(keptGroupDuration(total))];
-        return [durations copy];
+    std::vector<double> durations() const {
+        std::vector<double> durations;
+        durations.reserve(m_totals.size());
+        for (double total : m_totals) durations.push_back(keptGroupDuration(total));
+        return durations;
     }
 
     TrackSource &m_source;
@@ -160,10 +135,10 @@ private:
     std::string m_currentKey;  // the last group's key: its header, or its group pattern's text
     SubgroupDetector m_detector;
     std::vector<double> m_totals;
-    NSMutableArray<NSNumber *> *m_groupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *m_groupHeaders = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *m_subgroupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *m_subgroupHeaders = [NSMutableArray array];
+    std::vector<int64_t> m_groupStarts;
+    std::vector<std::string> m_groupHeaders;
+    std::vector<int64_t> m_subgroupStarts;
+    std::vector<std::string> m_subgroupHeaders;
 };
 
 // A window's tracks as they come in. What the source hands out only holds until its next prepare, so
@@ -289,11 +264,11 @@ GroupLayoutPtr detectSpan(TrackSource &source, const GroupSpec &spec, const Grou
     const size_t count = source.count();
     if (count == 0 || !spec.grouped()) return flatResult(count);
 
-    NSArray<NSNumber *> *starts = shifted.groupStarts;
-    const bool canBuildOn = shifted.isFull() && shifted.itemCount == count && starts[0].integerValue == 0 &&
-                            shifted.specKey == spec.key() && shifted.groupHeaders.count == starts.count &&
-                            shifted.groupDurations.count == starts.count &&
-                            shifted.subgroupHeaders.count == shifted.subgroupStarts.count;
+    const SharedList<int64_t> &starts = shifted.groupStarts;
+    const bool canBuildOn = shifted.isFull() && shifted.itemCount == count && starts[0] == 0 &&
+                            shifted.specKey == spec.key() && shifted.groupHeaders.size() == starts.size() &&
+                            shifted.groupDurations.size() == starts.size() &&
+                            shifted.subgroupHeaders.size() == shifted.subgroupStarts.size();
     if (!canBuildOn) return detectFull(source, spec, cancelled, chunkSize);
 
     const size_t chunk = std::max<size_t>(chunkSize, 1);
@@ -301,17 +276,17 @@ GroupLayoutPtr detectSpan(TrackSource &source, const GroupSpec &spec, const Grou
     const size_t dirtyEnd = std::clamp(dirty.end, dirtyBegin, count);
 
     const size_t trackBefore = dirtyBegin > 0 ? dirtyBegin - 1 : 0;
-    const size_t scanBegin = (size_t)starts[firstAtOrAfter(starts, trackBefore + 1) - 1].integerValue;
+    const size_t scanBegin = (size_t)starts[firstAtOrAfter(starts, trackBefore + 1) - 1];
 
     // The next place this can stop, and its own track has to be read to know. A chunk that ends
     // short of it just goes on, and one that takes it in stops being added to right there.
-    NSUInteger stopGroup = firstAtOrAfter(starts, std::max(dirtyEnd, scanBegin + 1));
+    size_t stopGroup = firstAtOrAfter(starts, std::max(dirtyEnd, scanBegin + 1));
     Scan scan(source, spec);
     size_t position = scanBegin;
     size_t stop = count;
     while (true) {
         if (cancelled && cancelled()) return nullptr;
-        const size_t candidate = stopGroup < starts.count ? (size_t)starts[stopGroup].integerValue : count;
+        const size_t candidate = stopGroup < starts.size() ? (size_t)starts[stopGroup] : count;
         const size_t limit = candidate < count ? candidate + 1 : count;
         const size_t end = position + std::min(chunk, limit - position);
         source.prepare(position, end);
@@ -334,21 +309,21 @@ GroupLayoutPtr detectSpan(TrackSource &source, const GroupSpec &spec, const Grou
 
 size_t spanReadBound(const GroupLayout &shifted, IndexRange dirty) {
     const size_t count = shifted.itemCount;
-    NSArray<NSNumber *> *starts = shifted.groupStarts;
+    const SharedList<int64_t> &starts = shifted.groupStarts;
     // What detectSpan calls a layout it can build on, as far as the layout alone says: the rest of its
     // test is about the source and the spec, which a caller asks about the layout it made for them.
-    const bool canBuildOn = shifted.isFull() && starts[0].integerValue == 0 && shifted.groupHeaders.count == starts.count &&
-                            shifted.groupDurations.count == starts.count &&
-                            shifted.subgroupHeaders.count == shifted.subgroupStarts.count;
+    const bool canBuildOn = shifted.isFull() && starts[0] == 0 && shifted.groupHeaders.size() == starts.size() &&
+                            shifted.groupDurations.size() == starts.size() &&
+                            shifted.subgroupHeaders.size() == shifted.subgroupStarts.size();
     if (!canBuildOn) return count;
 
     const size_t dirtyBegin = std::min(dirty.begin, count);
     const size_t dirtyEnd = std::clamp(dirty.end, dirtyBegin, count);
     const size_t trackBefore = dirtyBegin > 0 ? dirtyBegin - 1 : 0;
-    const size_t scanBegin = (size_t)starts[firstAtOrAfter(starts, trackBefore + 1) - 1].integerValue;
+    const size_t scanBegin = (size_t)starts[firstAtOrAfter(starts, trackBefore + 1) - 1];
 
-    const NSUInteger first = firstAtOrAfter(starts, std::max(dirtyEnd, scanBegin + 1));
-    const auto startAt = [&](NSUInteger group) { return group < starts.count ? (size_t)starts[group].integerValue : count; };
+    const size_t first = firstAtOrAfter(starts, std::max(dirtyEnd, scanBegin + 1));
+    const auto startAt = [&](size_t group) { return group < starts.size() ? (size_t)starts[group] : count; };
     // A start past dirty whose track before it is past dirty too joins two tracks that haven't changed and
     // differed before, so it's a stop. Only the first can have a dirty track before it.
     const size_t candidate = startAt(first);
@@ -357,22 +332,23 @@ size_t spanReadBound(const GroupLayout &shifted, IndexRange dirty) {
     return (stop < count ? stop + 1 : count) - scanBegin + (firstStops ? 0 : 1);
 }
 
-uint64_t layoutFingerprint(NSArray<NSNumber *> *groupStarts, size_t itemCount, const TrackList &tracks) {
-    uint64_t hash = mixWord(kFnvOffset, (uint64_t)itemCount);
-    const size_t groups = groupStarts.count;
-    if (groups == 0) return hash;
+uint64_t layoutFingerprint(const SharedList<int64_t> &groupStarts, size_t itemCount, const TrackList &tracks) {
+    jl::Fnv1a64 hash;
+    hash.add((uint64_t)itemCount);
+    const size_t groups = groupStarts.size();
+    if (groups == 0) return hash.state;
 
     const size_t stride = groups <= kMaxSampledGroups ? 1 : (groups + kMaxSampledGroups - 1) / kMaxSampledGroups;
     const size_t trackCount = tracks.count();
     auto mixGroup = [&](size_t group) {
-        const NSInteger start = groupStarts[group].integerValue;
+        const int64_t start = groupStarts[group];
         // A list that doesn't hold the layout's start can't match it, so this only has to not crash.
         const uint64_t location = (start >= 0 && (size_t)start < trackCount) ? tracks.locationHash((size_t)start) : 0;
-        hash = mixWord(hash, location);
+        hash.add(location);
     };
     for (size_t group = 0; group < groups; group += stride) mixGroup(group);
     if ((groups - 1) % stride != 0) mixGroup(groups - 1);
-    return hash;
+    return hash.state;
 }
 
 }  // namespace simplaylist

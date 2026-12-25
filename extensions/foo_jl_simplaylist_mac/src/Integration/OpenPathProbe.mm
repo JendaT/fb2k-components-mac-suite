@@ -14364,9 +14364,9 @@ void groupInvariant(GroupRunPtr run) {
         const simplaylist::GroupLayoutPtr windowB = detector.detectWindowNow(tracks, specB, count / 2, 64, 100);
         const bool windowSame = windowA && windowB && windowA->detectedBegin == windowB->detectedBegin &&
                                 windowA->detectedEnd == windowB->detectedEnd &&
-                                [windowA->groupStarts isEqualToArray:windowB->groupStarts];
-        const size_t windowGroupsA = windowA ? windowA->groupStarts.count : 0;
-        const size_t windowGroupsB = windowB ? windowB->groupStarts.count : 0;
+                                windowA->groupStarts == windowB->groupStarts;
+        const size_t windowGroupsA = windowA ? windowA->groupStarts.size() : 0;
+        const size_t windowGroupsB = windowB ? windowB->groupStarts.size() : 0;
         const std::string specHashA = formatted("%016llx", (unsigned long long)spl_probe::textHash(specA.key()));
         const std::string specHashB = formatted("%016llx", (unsigned long long)spl_probe::textHash(specB.key()));
 
@@ -14396,28 +14396,28 @@ void groupInvariant(GroupRunPtr run) {
                     if (!finished || !a || !b || !off || !tracks) {
                         note("group_invariant", "index=%lu target=%s status=failed items=%zu", (unsigned long)index, name, count);
                     } else {
-                        const bool fullSame = [a->groupStarts isEqualToArray:b->groupStarts];
-                        const std::vector<size_t> sampled = spl_probe::sampledGroups(b->groupStarts.count);
+                        const bool fullSame = a->groupStarts == b->groupStarts;
+                        const std::vector<size_t> sampled = spl_probe::sampledGroups(b->groupStarts.size());
                         size_t headersOk = 0;
                         // The tracks the snapshot holds, which the playlist may no longer: the sampled ones are read from it.
                         const metadb_handle_list &handles = simplaylist::handlesOf(*tracks);
                         titleformat_object::ptr headerB =
                             simplaylist::TitleFormatHelper::compileWithFallback(spl_probe::invariantHeaderB().c_str(), nullptr);
                         for (size_t g : sampled) {
-                            const size_t start = (size_t)b->groupStarts[g].integerValue;
+                            const size_t start = (size_t)b->groupStarts[g];
                             if (start >= handles.get_count()) continue;
                             pfc::string8 text;
                             handles[start]->format_title(nullptr, text, headerB, nullptr);
-                            if (spl_probe::textHash(text.c_str()) == spl_probe::textHash(b->groupHeaders[g].UTF8String ?: "")) {
+                            if (spl_probe::textHash(text.c_str()) == spl_probe::textHash(b->groupHeaders[g])) {
                                 headersOk++;
                             }
                         }
                         note("group_invariant",
                              "index=%lu target=%s status=ok items=%zu window_a=%zu window_b=%zu window_same=%d full_a=%lu full_b=%lu full_same=%d sampled=%zu headers_ok=%zu off_groups=%lu off_ge=%d spec_a=%s spec_b=%s",
                              (unsigned long)index, name, count, windowGroupsA, windowGroupsB, windowSame ? 1 : 0,
-                             (unsigned long)a->groupStarts.count, (unsigned long)b->groupStarts.count, fullSame ? 1 : 0,
-                             sampled.size(), headersOk, (unsigned long)off->groupStarts.count,
-                             off->groupStarts.count >= a->groupStarts.count ? 1 : 0, specHashA.c_str(), specHashB.c_str());
+                             (unsigned long)a->groupStarts.size(), (unsigned long)b->groupStarts.size(), fullSame ? 1 : 0,
+                             sampled.size(), headersOk, (unsigned long)off->groupStarts.size(),
+                             off->groupStarts.size() >= a->groupStarts.size() ? 1 : 0, specHashA.c_str(), specHashB.c_str());
                     }
                 } catch (const std::exception &e) {
                     note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());

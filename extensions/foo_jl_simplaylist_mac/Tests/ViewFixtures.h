@@ -384,19 +384,19 @@ inline NSArray<ColumnDefinition *> *columns() {
 inline simplaylist::DisplayLayout groupedLayout(NSInteger items, NSInteger groupSize) {
     simplaylist::DisplayLayout layout;
     layout.itemCount = (size_t)items;
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    NSMutableArray<NSString *> *headers = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *zeros = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
+    std::vector<int64_t> zeros;
     for (NSInteger start = 0; start < items; start += groupSize) {
-        [headers addObject:[NSString stringWithFormat:@"Album %lu", (unsigned long)starts.count]];
-        [starts addObject:@(start)];
-        [zeros addObject:@0];
+        headers.push_back("Album " + std::to_string(starts.size()));
+        starts.push_back(start);
+        zeros.push_back(0);
     }
-    layout.groupStarts = [starts copy];
-    layout.groupHeaders = [headers copy];
-    layout.groupPaddingRows = [zeros copy];
-    layout.subgroupCountPerGroup = [zeros copy];
-    layout.detectedGroups = NSMakeRange(0, starts.count);
+    layout.groupStarts = starts;
+    layout.groupHeaders = headers;
+    layout.groupPaddingRows = zeros;
+    layout.subgroupCountPerGroup = zeros;
+    layout.detectedGroups = {0, starts.size()};
     return layout;
 }
 

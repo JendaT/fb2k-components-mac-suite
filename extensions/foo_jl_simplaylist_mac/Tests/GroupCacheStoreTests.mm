@@ -6,6 +6,9 @@
 //  still where a test needs a write to be on its way.
 //
 // TEST_DEPS: src/Core/GroupCacheCodec.mm src/Core/GroupLayout.mm
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
+// TEST_FRAMEWORKS: AppKit
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/GroupCacheCodec.h"
@@ -39,15 +42,15 @@ PlaylistRef refNumbered(int n) {
 }
 
 GroupLayoutPtr layoutOf(size_t itemCount, uint64_t fingerprint = 1, const std::string &spec = kSpec, size_t groupSize = 5) {
-    NSMutableArray *starts = [NSMutableArray array];
-    NSMutableArray *headers = [NSMutableArray array];
-    NSMutableArray *durations = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
+    std::vector<double> durations;
     for (size_t i = 0; i < itemCount; i += groupSize) {
-        [starts addObject:@(i)];
-        [headers addObject:[NSString stringWithFormat:@"Album %zu", i]];
-        [durations addObject:@120.5];
+        starts.push_back(i);
+        headers.push_back("Album " + std::to_string(i));
+        durations.push_back(120.5);
     }
-    GroupLayout layout = makeGroupLayout(itemCount, itemCount, starts, headers, @[], @[]);
+    GroupLayout layout = makeGroupLayout(itemCount, itemCount, starts, headers, {}, {});
     layout.groupDurations = durations;
     layout.specKey = spec;
     layout.fingerprint = fingerprint;
@@ -299,8 +302,8 @@ int main() {
             CHECK_EQ(store->counts().fileWrites, ++writes, "the spec");
 
             GroupLayout durations = *layoutOf(50, 2, kOtherSpec);
-            NSMutableArray *others = [durations.groupDurations mutableCopy];
-            others[0] = @999;
+            std::vector<double> others = durations.groupDurations.values();
+            others[0] = 999;
             durations.groupDurations = others;
             store->put(a, std::make_shared<const GroupLayout>(durations), 0, store->markSequence());
             store->saveIfNeeded(a);
@@ -964,7 +967,7 @@ int main() {
             const time_t written = modifiedTime(box.path(a));
             CHECK(!store->writeBuilt(a, layoutOf(50, 2), 1u << 30), "an entry is held: a panel opened it");
             CHECK(!store->writeBuilt(b, nullptr, 1u << 30), "no layout");
-            GroupLayout window = makeGroupLayout(10, 100, @[@0], @[@"A"], @[], @[]);
+            GroupLayout window = makeGroupLayout(10, 100, {0}, {"A"}, {}, {});
             window.specKey = kSpec;
             CHECK(!store->writeBuilt(b, std::make_shared<const GroupLayout>(window), 1u << 30), "a layout that isn't full");
             store->waitForQueueForTesting();

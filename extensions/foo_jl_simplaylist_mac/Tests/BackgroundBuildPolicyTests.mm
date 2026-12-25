@@ -9,9 +9,8 @@
 
 // TEST_DEPS: src/Core/GroupLayout.mm
 
-#import <Foundation/Foundation.h>
 #include "../src/Core/BackgroundBuildPolicy.h"
-#import "TestHarness.h"
+#include "TestHarness.h"
 
 #include <thread>
 #include <vector>
@@ -63,7 +62,7 @@ const char *waitName(BuildWait wait) {
 }  // namespace
 
 int main() {
-    @autoreleasepool {
+    {
         const BackgroundBuildLimits limits;
 
         {
@@ -294,17 +293,6 @@ int main() {
             for (std::thread &thread : threads) thread.join();
             CHECK_EQ(activity.jobs(), 0, "every job ended");
             CHECK(activity.last() && *activity.last() == 100 + 7 * 1000 + 999, "the latest of all");
-        }
-
-        {
-            g_context = "a detection job counts while its block lives";
-            const int before = backgroundBuildActivity().jobs();
-            {
-                DetectionJobCount job;
-                CHECK_EQ(backgroundBuildActivity().jobs(), before + 1, "queued or running");
-            }
-            CHECK_EQ(backgroundBuildActivity().jobs(), before, "gone with it");
-            CHECK(backgroundBuildActivity().last().has_value(), "and its end noted");
         }
     }
     TEST_MAIN_END();

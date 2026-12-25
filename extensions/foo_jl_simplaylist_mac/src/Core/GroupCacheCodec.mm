@@ -7,9 +7,13 @@
 
 #import "GroupCacheCodec.h"
 
+#import "GroupLists.h"
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
+#include <vector>
 
 namespace simplaylist {
 
@@ -76,10 +80,10 @@ bool parseFingerprint(NSString *text, uint64_t *out) {
 
 // NSJSONSerialization writes a double with 17 digits, 2412.3000000000002 for 2412.3, so a duration
 // goes in as the decimal it is.
-NSArray *writableDurations(NSArray<NSNumber *> *durations) {
-    NSMutableArray *written = [NSMutableArray arrayWithCapacity:durations.count];
-    for (NSNumber *duration in durations) {
-        const long long tenths = std::llround(duration.doubleValue * 10);
+NSArray *writableDurations(const SharedList<double> &durations) {
+    NSMutableArray *written = [NSMutableArray arrayWithCapacity:durations.size()];
+    for (double duration : durations) {
+        const long long tenths = std::llround(duration * 10);
         if (tenths % 10 == 0) {
             [written addObject:@(tenths / 10)];
         } else {
@@ -93,12 +97,11 @@ NSArray *writableDurations(NSArray<NSNumber *> *durations) {
 
 // The same double keptGroupDuration makes, whatever the parser made of the text, so a file's
 // durations compare equal to newly detected ones.
-NSArray<NSNumber *> *readDurations(NSArray *durations) {
-    NSMutableArray<NSNumber *> *read = [NSMutableArray arrayWithCapacity:durations.count];
-    for (NSNumber *duration in durations) {
-        [read addObject:@(std::round(duration.doubleValue * 10) / 10)];
-    }
-    return [read copy];
+std::vector<double> readDurations(NSArray *durations) {
+    std::vector<double> read;
+    read.reserve(durations.count);
+    for (NSNumber *duration in durations) read.push_back(std::round(duration.doubleValue * 10) / 10);
+    return read;
 }
 
 // Holds NUL characters, so not through a C string.
@@ -111,9 +114,9 @@ std::string stdString(NSString *text) {
 
 NSData *encodeGroupCache(const GroupLayout &layout) {
     if (!layout.isFull()) return nil;
-    const NSUInteger groups = layout.groupStarts.count;
-    if (layout.groupHeaders.count != groups || layout.groupDurations.count != groups ||
-        layout.subgroupHeaders.count != layout.subgroupStarts.count) {
+    const NSUInteger groups = layout.groupStarts.size();
+    if (layout.groupHeaders.size() != groups || layout.groupDurations.size() != groups ||
+        layout.subgroupHeaders.size() != layout.subgroupStarts.size()) {
         return nil;
     }
     @autoreleasepool {
@@ -130,11 +133,11 @@ NSData *encodeGroupCache(const GroupLayout &layout) {
             @"spec": spec,
             @"n": @(layout.itemCount),
             @"fp": @(fingerprint),
-            @"gs": layout.groupStarts,
-            @"gh": layout.groupHeaders,
+            @"gs": arrayOf(layout.groupStarts),
+            @"gh": arrayOf(layout.groupHeaders),
             @"gd": writableDurations(layout.groupDurations),
-            @"ss": layout.subgroupStarts,
-            @"sh": layout.subgroupHeaders,
+            @"ss": arrayOf(layout.subgroupStarts),
+            @"sh": arrayOf(layout.subgroupHeaders),
         };
         if (![NSJSONSerialization isValidJSONObject:document]) return nil;
         return [NSJSONSerialization dataWithJSONObject:document
@@ -186,7 +189,8 @@ GroupLayoutPtr decodeGroupCache(NSData *data) {
         }
 
         const size_t itemCount = (size_t)items;
-        GroupLayout layout = makeGroupLayout(itemCount, itemCount, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
+        GroupLayout layout = makeGroupLayout(itemCount, itemCount, indexList(groupStarts), textList(groupHeaders),
+                                             indexList(subgroupStarts), textList(subgroupHeaders));
         layout.groupDurations = readDurations(groupDurations);
         layout.specKey = stdString(spec);
         layout.fingerprint = fingerprint;

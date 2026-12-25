@@ -10,7 +10,7 @@
 #import "../UI/SimPlaylistController.h"
 #import "../Core/AlbumArtCache.h"
 #import "PlaylistCallbacks.h"
-#include "../Core/BackgroundBuildPolicy.h"
+#include "../Core/BackgroundBuildClock.h"
 #include "../Core/GroupCacheStore.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"

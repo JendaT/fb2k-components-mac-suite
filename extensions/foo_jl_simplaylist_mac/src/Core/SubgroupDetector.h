@@ -17,9 +17,15 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "simplaylist/HostText.h"
+#include "CoreNames.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
+#include <vector>
+
+namespace simplaylist {
 
 struct SubgroupDetector {
     std::string currentSubgroup;   // Tracks the current subgroup value
@@ -38,8 +44,8 @@ struct SubgroupDetector {
     // Takes const char* so hot detection loops can pass reused buffers without
     // constructing a std::string per track.
     bool shouldAddSubgroup(const char* formattedSubgroup, bool isNewGroup,
-                           NSMutableArray<NSNumber*>* subgroupStarts,
-                           NSMutableArray<NSString*>* subgroupHeaders,
+                           std::vector<int64_t>& subgroupStarts,
+                           std::vector<std::string>& subgroupHeaders,
                            size_t playlistIndex) {
 
         // Only consider non-empty subgroup values (ignore tracks with missing disc tags)
@@ -62,9 +68,9 @@ struct SubgroupDetector {
         }
 
         if (shouldAdd) {
-            [subgroupStarts addObject:@(playlistIndex)];
-            // nil on invalid UTF-8 — addObject:nil would throw
-            [subgroupHeaders addObject:([NSString stringWithUTF8String:formattedSubgroup] ?: @"")];
+            subgroupStarts.push_back((int64_t)playlistIndex);
+            // Text that isn't UTF-8 gives a header with no text.
+            subgroupHeaders.push_back(readHostText(formattedSubgroup).value_or(std::string()));
         }
 
         // Track the latest non-empty subgroup value; when unchanged the copy
@@ -76,3 +82,5 @@ struct SubgroupDetector {
         return shouldAdd;
     }
 };
+
+}  // namespace simplaylist

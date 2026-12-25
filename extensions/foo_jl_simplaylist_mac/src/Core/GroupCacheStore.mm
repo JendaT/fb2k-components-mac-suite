@@ -11,6 +11,7 @@
 
 #include "AtomicFile.h"
 #include "OpenPathTimers.h"
+#include "common/Text.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -31,22 +32,22 @@ const size_t kGuidLength = 36;
 
 // About what it holds in memory: boxed numbers are pointers, a header is an object and its text.
 size_t estimatedBytes(const GroupLayout &layout) {
-    size_t bytes = 256 + layout.groupStarts.count * 80 + layout.subgroupStarts.count * 64;
-    for (NSString *header in layout.groupHeaders) bytes += header.length;
-    for (NSString *header in layout.subgroupHeaders) bytes += header.length;
+    size_t bytes = 256 + layout.groupStarts.size() * 80 + layout.subgroupStarts.size() * 64;
+    for (const std::string &header : layout.groupHeaders) bytes += jl::text::utf16Length(header);
+    for (const std::string &header : layout.subgroupHeaders) bytes += jl::text::utf16Length(header);
     return bytes;
 }
 
 // What estimatedBytes reads is the same in both: the same header arrays, and as many starts. A one-track edit's layout
 // keeps the headers it didn't change (E1), so its put doesn't read every header's length again, a cache miss apiece.
 bool sameEstimate(const GroupLayout &a, const GroupLayout &b) {
-    return a.groupHeaders == b.groupHeaders && a.subgroupHeaders == b.subgroupHeaders &&
-           a.groupStarts.count == b.groupStarts.count && a.subgroupStarts.count == b.subgroupStarts.count;
+    return a.groupHeaders.same(b.groupHeaders) && a.subgroupHeaders.same(b.subgroupHeaders) &&
+           a.groupStarts.size() == b.groupStarts.size() && a.subgroupStarts.size() == b.subgroupStarts.size();
 }
 
 bool sameContents(const GroupLayout &a, const GroupLayout &b) {
     return a.fingerprint == b.fingerprint && a.specKey == b.specKey && equalRaw(a, b) &&
-           [a.groupDurations isEqualToArray:b.groupDurations];
+           a.groupDurations == b.groupDurations;
 }
 
 }  // namespace
@@ -254,8 +255,8 @@ std::optional<GroupCacheStore::Hit> GroupCacheStore::lookup(const PlaylistRef &r
 std::optional<double> GroupCacheStore::staleAverageGroupSize(const PlaylistRef &ref) {
     const EntryPtr entry = find(ref);
     GroupLayoutPtr layout = entry ? entry->layout : readFile(ref, false);
-    if (!layout || layout->groupStarts.count == 0) return std::nullopt;
-    return (double)layout->itemCount / (double)layout->groupStarts.count;
+    if (!layout || layout->groupStarts.size() == 0) return std::nullopt;
+    return (double)layout->itemCount / (double)layout->groupStarts.size();
 }
 
 void GroupCacheStore::put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks) {

@@ -7,12 +7,14 @@
 //  Compiled standalone (Foundation only); gating phase of Scripts/build.sh.
 //
 
-#import <Foundation/Foundation.h>
-#import "../src/Core/GroupBuilder.h"
-#import "TestHarness.h"
+#include "../src/Core/GroupBuilder.h"
+#include "TestHarness.h"
+#include "simplaylist/tests/CheckList.h"
 
 #include <string>
 #include <vector>
+
+using namespace simplaylist;
 
 // Test track data: parallel header/subgroup/group key arrays.
 struct FakeTracks {
@@ -45,14 +47,14 @@ private:
 };
 
 struct BuildResult {
-    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
+    std::vector<int64_t> groupStarts;
+    std::vector<std::string> groupHeaders;
+    std::vector<int64_t> subgroupStarts;
+    std::vector<std::string> subgroupHeaders;
 };
 
 int main(void) {
-    @autoreleasepool {
+    {
 
     // --- Basic grouping ---
     {
@@ -64,8 +66,8 @@ int main(void) {
         SubgroupDetector det(true);
         simplaylist::buildGroups(0, t.headers.size(), false, true, cur, det, t.callbacks(), r.groupStarts,
                                  r.groupHeaders, r.subgroupStarts, r.subgroupHeaders);
-        checkArray(r.groupStarts, @[@0, @2, @5], "group starts at header changes");
-        checkArray(r.groupHeaders, @[@"A", @"B", @"C"], "group header text");
+        checkList(r.groupStarts, {0, 2, 5}, "group starts at header changes");
+        checkList(r.groupHeaders, {"A", "B", "C"}, "group header text");
         CHECK(cur == "C", "currentHeader carries the last group");
     }
 
@@ -80,7 +82,7 @@ int main(void) {
         simplaylist::buildGroups(0, 3, false, true, cur, det, t.callbacks(),
                                  r.groupStarts, r.groupHeaders,
                                  r.subgroupStarts, r.subgroupHeaders);
-        checkArray(r.groupStarts, @[@0], "single group forced at index 0");
+        checkList(r.groupStarts, {0}, "single group forced at index 0");
     }
     {
         g_context = "continuation-no-force";
@@ -92,7 +94,7 @@ int main(void) {
         simplaylist::buildGroups(1, 3, false, false, cur, det, t.callbacks(),
                                  r.groupStarts, r.groupHeaders,
                                  r.subgroupStarts, r.subgroupHeaders);
-        checkArray(r.groupStarts, @[], "no forced group in continuation");
+        checkList(r.groupStarts, {}, "no forced group in continuation");
     }
 
     // --- Chunked build == full build (a Scan's ranges) ---
@@ -123,10 +125,10 @@ int main(void) {
                                      chunked.subgroupStarts, chunked.subgroupHeaders);
             char what[64];
             snprintf(what, sizeof(what), "split at %zu: groups match", split);
-            checkArray(chunked.groupStarts, full.groupStarts, what);
-            checkArray(chunked.groupHeaders, full.groupHeaders, what);
-            checkArray(chunked.subgroupStarts, full.subgroupStarts, what);
-            checkArray(chunked.subgroupHeaders, full.subgroupHeaders, what);
+            checkList(chunked.groupStarts, full.groupStarts, what);
+            checkList(chunked.groupHeaders, full.groupHeaders, what);
+            checkList(chunked.subgroupStarts, full.subgroupStarts, what);
+            checkList(chunked.subgroupHeaders, full.subgroupHeaders, what);
         }
     }
 
@@ -144,15 +146,15 @@ int main(void) {
         SubgroupDetector det(true);
         simplaylist::buildGroups(0, t.headers.size(), false, true, cur, det, t.callbacks(), r.groupStarts,
                                  r.groupHeaders, r.subgroupStarts, r.subgroupHeaders);
-        checkArray(r.groupStarts, @[@0, @2], "groups break on key changes only");
-        checkArray(r.groupHeaders, (@[@"Artist1 - Album1", @"Artist3 - Album2"]), "header text from each group's first track");
+        checkList(r.groupStarts, {0, 2}, "groups break on key changes only");
+        checkList(r.groupHeaders, {"Artist1 - Album1", "Artist3 - Album2"}, "header text from each group's first track");
         CHECK(cur == "Album2", "carried state holds the key, not the header");
 
         // A continuation seeded with the key: the same key at the seam is no boundary.
         BuildResult r2;
         simplaylist::buildGroups(2, t.headers.size(), false, false, cur, det, t.callbacks(), r2.groupStarts,
                                  r2.groupHeaders, r2.subgroupStarts, r2.subgroupHeaders);
-        checkArray(r2.groupStarts, @[], "no boundary at the seam with a matching key");
+        checkList(r2.groupStarts, {}, "no boundary at the seam with a matching key");
 
         // Subgroups go by the key's groups too.
         FakeTracks d;
@@ -165,9 +167,9 @@ int main(void) {
         SubgroupDetector det3(true);
         simplaylist::buildGroups(0, 4, true, true, cur3, det3, d.callbacks(), r3.groupStarts, r3.groupHeaders,
                                  r3.subgroupStarts, r3.subgroupHeaders);
-        checkArray(r3.groupStarts, @[@0, @3], "two groups");
-        checkArray(r3.groupHeaders, (@[@"X - A", @"Z - B"]), "named by their first tracks");
-        checkArray(r3.subgroupStarts, (@[@0, @2, @3]), "a header change inside a group is no subgroup reset");
+        checkList(r3.groupStarts, {0, 3}, "two groups");
+        checkList(r3.groupHeaders, {"X - A", "Z - B"}, "named by their first tracks");
+        checkList(r3.subgroupStarts, {0, 2, 3}, "a header change inside a group is no subgroup reset");
     }
 
     // A key equal to the header gives what no key gives, over random lists, subgroups and splits.
@@ -205,10 +207,10 @@ int main(void) {
                                      got.groupHeaders, got.subgroupStarts, got.subgroupHeaders);
             simplaylist::buildGroups(split, count, subgroups, split == 0, gotCur, gotDet, keyed.callbacks(),
                                      got.groupStarts, got.groupHeaders, got.subgroupStarts, got.subgroupHeaders);
-            checkArray(got.groupStarts, want.groupStarts, "starts");
-            checkArray(got.groupHeaders, want.groupHeaders, "headers");
-            checkArray(got.subgroupStarts, want.subgroupStarts, "subgroup starts");
-            checkArray(got.subgroupHeaders, want.subgroupHeaders, "subgroup headers");
+            checkList(got.groupStarts, want.groupStarts, "starts");
+            checkList(got.groupHeaders, want.groupHeaders, "headers");
+            checkList(got.subgroupStarts, want.subgroupStarts, "subgroup starts");
+            checkList(got.subgroupHeaders, want.subgroupHeaders, "subgroup headers");
             CHECK(gotCur == wantCur, "the carried key");
         }
     }
@@ -227,13 +229,11 @@ int main(void) {
                                  r.subgroupStarts, r.subgroupHeaders);
         // Group A: Disc 1 at group start (emitted), Disc 2 change (emitted).
         // Group B: Disc 1 at group start (emitted), same (skipped).
-        checkArray(r.subgroupStarts, @[@0, @1, @2], "subgroup emission points");
-        checkArray(r.subgroupHeaders, @[@"Disc 1", @"Disc 2", @"Disc 1"], "subgroup texts");
+        checkList(r.subgroupStarts, {0, 1, 2}, "subgroup emission points");
+        checkList(r.subgroupHeaders, {"Disc 1", "Disc 2", "Disc 1"}, "subgroup texts");
     }
 
-    // --- Invalid UTF-8 from tags: guarded conversion yields "", never nil ---
-    // Regression for the documented crash fix in GroupBuilder.h:
-    // stringWithUTF8String: returns nil on invalid UTF-8; addObject:nil throws.
+    // --- Invalid UTF-8 from tags: a header with no text ---
     {
         g_context = "invalid-utf8";
         FakeTracks t;
@@ -245,9 +245,9 @@ int main(void) {
         simplaylist::buildGroups(0, 3, true, true, cur, det, t.callbacks(),
                                  r.groupStarts, r.groupHeaders,
                                  r.subgroupStarts, r.subgroupHeaders);
-        checkArray(r.groupStarts, @[@0, @2], "grouping compares raw bytes");
-        checkArray(r.groupHeaders, @[@"", @"B"], "invalid UTF-8 header becomes empty string");
-        checkArray(r.subgroupHeaders, @[@""], "invalid UTF-8 subgroup becomes empty string");
+        checkList(r.groupStarts, {0, 2}, "grouping compares raw bytes");
+        checkList(r.groupHeaders, {"", "B"}, "invalid UTF-8 header becomes empty string");
+        checkList(r.subgroupHeaders, {""}, "invalid UTF-8 subgroup becomes empty string");
     }
 
     // --- Empty range is a no-op ---
@@ -260,7 +260,7 @@ int main(void) {
         simplaylist::buildGroups(0, 0, false, true, cur, det, t.callbacks(),
                                  r.groupStarts, r.groupHeaders,
                                  r.subgroupStarts, r.subgroupHeaders);
-        checkArray(r.groupStarts, @[], "no groups");
+        checkList(r.groupStarts, {}, "no groups");
     }
 
     TEST_MAIN_END();

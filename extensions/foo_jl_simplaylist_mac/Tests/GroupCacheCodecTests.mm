@@ -6,7 +6,10 @@
 //  out of decode goes on into derive and the real PlaylistLayoutModel, because a crash on cache
 //  data would come back at every start.
 //
-// TEST_DEPS: src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm src/Core/SimPlaylistSettings.cpp
+// TEST_DEPS: src/Core/DetectionCore.mm src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm src/Core/SimPlaylistSettings.cpp
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
+// TEST_FRAMEWORKS: AppKit
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/GroupCacheCodec.h"
@@ -15,6 +18,8 @@
 #import "simplaylist/SimPlaylistSettings.h"
 #include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
+#include "FakeTrackSource.h"
+#include "../src/Core/DetectionCore.h"
 
 #include <random>
 #include <string>
@@ -30,9 +35,9 @@ GroupLayout sampleLayout() {
     spec.subgroupPattern = "[Disc %discnumber%]";
     spec.showFirstSubgroup = false;
 
-    GroupLayout layout = makeGroupLayout(40, 40, @[@0, @12, @23], @[@"M\u00e1tti / Album", @"\"Quoted\"\n", @""],
-                                         @[@14, @20], @[@"Disc 1", @"Disc 2"]);
-    layout.groupDurations = @[@2412.3, @0, @180.5];
+    GroupLayout layout = makeGroupLayout(40, 40, {0, 12, 23}, {"M\u00e1tti / Album", "\"Quoted\"\n", ""},
+                                         {14, 20}, {"Disc 1", "Disc 2"});
+    layout.groupDurations = {2412.3, 0, 180.5};
     layout.specKey = spec.key();
     layout.fingerprint = 0xa1b2c3d4e5f60718ULL;
     return layout;
@@ -54,7 +59,7 @@ GroupLayoutPtr decodeDocument(NSDictionary *document) {
 
 void checkEqualLayout(const GroupLayout &a, const GroupLayout &b, const char *what) {
     CHECK(equalRaw(a, b), what);
-    CHECK([a.groupDurations isEqualToArray:b.groupDurations], what);
+    CHECK(a.groupDurations == b.groupDurations, what);
     CHECK(a.specKey == b.specKey, what);
     CHECK(a.fingerprint == b.fingerprint, what);
 }
@@ -62,20 +67,20 @@ void checkEqualLayout(const GroupLayout &a, const GroupLayout &b, const char *wh
 // Everything the row arithmetic relies on (PlaylistLayoutModel.h), then the row arithmetic.
 void checkPreconditionsAndWalk(const GroupLayout &layout, const char *what) {
     CHECK(layout.isFull(), what);
-    NSInteger previous = -1;
-    for (NSNumber *start in layout.groupStarts) {
-        CHECK(start.integerValue > previous && start.integerValue < (NSInteger)layout.itemCount, what);
-        previous = start.integerValue;
+    int64_t previous = -1;
+    for (int64_t start : layout.groupStarts) {
+        CHECK(start > previous && start < (NSInteger)layout.itemCount, what);
+        previous = start;
     }
-    CHECK(layout.groupStarts[0].integerValue == 0, what);
+    CHECK(layout.groupStarts[0] == 0, what);
     previous = -1;
-    for (NSNumber *start in layout.subgroupStarts) {
-        CHECK(start.integerValue > previous && start.integerValue < (NSInteger)layout.itemCount, what);
-        previous = start.integerValue;
+    for (int64_t start : layout.subgroupStarts) {
+        CHECK(start > previous && start < (NSInteger)layout.itemCount, what);
+        previous = start;
     }
-    CHECK_EQ(layout.groupHeaders.count, layout.groupStarts.count, what);
-    CHECK_EQ(layout.groupDurations.count, layout.groupStarts.count, what);
-    CHECK_EQ(layout.subgroupHeaders.count, layout.subgroupStarts.count, what);
+    CHECK_EQ(layout.groupHeaders.size(), layout.groupStarts.size(), what);
+    CHECK_EQ(layout.groupDurations.size(), layout.groupStarts.size(), what);
+    CHECK_EQ(layout.subgroupHeaders.size(), layout.subgroupStarts.size(), what);
 
     DisplayPolicy policy;
     policy.albumArtSize = 154;
@@ -84,12 +89,7 @@ void checkPreconditionsAndWalk(const GroupLayout &layout, const char *what) {
     PlaylistLayoutModel *model = [[PlaylistLayoutModel alloc] init];
     model.rowHeight = 22;
     model.headerHeight = 28;
-    model.itemCount = (NSInteger)display.itemCount;
-    model.groupStarts = display.groupStarts;
-    model.groupPaddingRows = display.groupPaddingRows;
-    model.subgroupStarts = display.subgroupStarts;
-    model.subgroupHeaders = display.subgroupHeaders;
-    model.subgroupCountPerGroup = display.subgroupCountPerGroup;
+    [model setDisplayLayout:display];
     [model rebuildPaddingCache];
     [model rebuildSubgroupRowCache];
     const NSInteger rows = [model rowCount];
@@ -149,8 +149,8 @@ int main() {
                 CHECK(keyedBack->specKey != sampleLayout().specKey, "not the key without it");
             }
 
-            GroupLayout noSubgroups = makeGroupLayout(5, 5, @[@0], @[@"Only"], @[], @[]);
-            noSubgroups.groupDurations = @[@12.5];
+            GroupLayout noSubgroups = makeGroupLayout(5, 5, {0}, {"Only"}, {}, {});
+            noSubgroups.groupDurations = {12.5};
             noSubgroups.specKey = "x";
             noSubgroups.fingerprint = UINT64_MAX;
             GroupLayoutPtr plain = decodeGroupCache(encodeGroupCache(noSubgroups));
@@ -160,20 +160,20 @@ int main() {
             // A file's durations have to compare equal to newly detected ones, or every validation
             // would rewrite the file.
             GroupLayout durations = noSubgroups;
-            NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-            NSMutableArray<NSString *> *headers = [NSMutableArray array];
-            NSMutableArray<NSNumber *> *kept = [NSMutableArray array];
+            std::vector<int64_t> starts;
+            std::vector<std::string> headers;
+            std::vector<double> kept;
             for (int i = 0; i < 4000; i++) {
-                [starts addObject:@(i)];
-                [headers addObject:@"h"];
-                [kept addObject:@(keptGroupDuration(i * 37.77 + 0.003))];
+                starts.push_back(i);
+                headers.push_back("h");
+                kept.push_back(keptGroupDuration(i * 37.77 + 0.003));
             }
-            durations = makeGroupLayout(4000, 4000, starts, headers, @[], @[]);
+            durations = makeGroupLayout(4000, 4000, starts, headers, {}, {});
             durations.groupDurations = kept;
             durations.specKey = "x";
             GroupLayoutPtr keptBack = decodeGroupCache(encodeGroupCache(durations));
             CHECK(keptBack != nullptr, "many durations");
-            if (keptBack) CHECK([keptBack->groupDurations isEqualToArray:kept], "the very same doubles");
+            if (keptBack) CHECK(keptBack->groupDurations == kept, "the very same doubles");
 
             GroupLayout small = noSubgroups;
             small.fingerprint = 7;
@@ -220,13 +220,13 @@ int main() {
             CHECK(encodeGroupCache(flatLayout(5)) == nil, "no groups");
             CHECK(encodeGroupCache(flatLayout(0)) == nil, "nothing");
             GroupLayout noDurations = sampleLayout();
-            noDurations.groupDurations = @[];
+            noDurations.groupDurations = {};
             CHECK(encodeGroupCache(noDurations) == nil, "no durations");
             GroupLayout uneven = sampleLayout();
-            uneven.groupHeaders = @[@"one"];
+            uneven.groupHeaders = {"one"};
             CHECK(encodeGroupCache(uneven) == nil, "uneven headers");
             uneven = sampleLayout();
-            uneven.subgroupHeaders = @[];
+            uneven.subgroupHeaders = {};
             CHECK(encodeGroupCache(uneven) == nil, "uneven subgroups");
             GroupLayout badSpec = sampleLayout();
             badSpec.specKey = "\xff\xfe";
@@ -329,12 +329,36 @@ int main() {
 
         {
             g_context = "a header with anything in it";
-            GroupLayout layout = makeGroupLayout(3, 3, @[@0, @1, @2], @[@"", @"\u0000x", @"\U0001F3B5 \\ \t"], @[], @[]);
-            layout.groupDurations = @[@0, @0, @0];
+            GroupLayout layout = makeGroupLayout(3, 3, {0, 1, 2}, {"", "\u0000x", "\U0001F3B5 \\ \t"}, {}, {});
+            layout.groupDurations = {0, 0, 0};
             layout.specKey = "x";
             GroupLayoutPtr back = decodeGroupCache(encodeGroupCache(layout));
             CHECK(back != nullptr, "decodes");
-            if (back) CHECK([back->groupHeaders isEqualToArray:layout.groupHeaders], "unchanged");
+            if (back) CHECK(back->groupHeaders == layout.groupHeaders, "unchanged");
+        }
+
+        {
+            g_context = "what detectFull makes is what the cache takes";
+            Tracks tracks(100);
+            for (size_t i = 0; i < tracks.size(); i++) {
+                tracks[i].header = "Album " + std::to_string(i / 7);
+                tracks[i].subgroup = "Disc " + std::to_string(i % 7 / 4 + 1);
+                tracks[i].length = 60;
+            }
+            GroupSpec spec;
+            spec.headerPattern = "H";
+            spec.subgroupPattern = "S";
+            spec.showFirstSubgroup = true;
+            FakeSource source(tracks);
+            GroupLayout layout = *detectFull(source, spec, nullptr);
+            layout.fingerprint = 0x1234;
+            GroupLayoutPtr back = decodeGroupCache(encodeGroupCache(layout));
+            CHECK(back != nullptr, "written and read");
+            if (back) checkSameLayout(*back, layout, "the same");
+            if (back) CHECK(back->fingerprint == 0x1234, "the fingerprint too");
+            FakeSource windowSource(tracks);
+            GroupLayoutPtr reachesEnd = detectWindow(windowSource, spec, 99, 0, 0);
+            CHECK(reachesEnd != nullptr && encodeGroupCache(*reachesEnd) == nil, "a window to the end isn't written");
         }
 
         // P7. Seeded, so a failure comes back the same way.

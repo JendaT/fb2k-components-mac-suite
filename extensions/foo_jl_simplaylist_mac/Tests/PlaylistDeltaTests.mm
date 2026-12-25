@@ -15,9 +15,8 @@
 // By itself, after the other suites (run_tests.sh): the walk over 50k runs is held to 20 ms and 100 ms.
 // TEST_RUN: alone
 
-#import <Foundation/Foundation.h>
-#import "../src/Core/PlaylistDelta.h"
-#import "TestHarness.h"
+#include "../src/Core/PlaylistDelta.h"
+#include "TestHarness.h"
 #include "FakeTrackSource.h"
 
 #include <algorithm>
@@ -122,28 +121,28 @@ GroupLayoutPtr detected(const Tracks &tracks, const GroupSpec &spec) {
     return detectFull(source, spec, nullptr);
 }
 
-// PlaylistLayoutModel.h's preconditions, and what the rest of a layout keeps parallel.
+// LayoutModel.h's preconditions, and what the rest of a layout keeps parallel.
 void checkShapeImpl(const GroupLayout &layout, size_t count, const char *file, int line) {
     g_checks++;
-    NSArray<NSNumber *> *starts = layout.groupStarts;
-    bool good = layout.itemCount == count && layout.groupHeaders.count == starts.count &&
-                layout.subgroupHeaders.count == layout.subgroupStarts.count;
-    if (starts.count > 0) {
-        good = good && starts[0].integerValue == 0 && layout.detectedEnd == count && layout.detectedBegin == 0 &&
-               layout.groupDurations.count == starts.count;
+    const SharedList<int64_t> starts = layout.groupStarts;
+    bool good = layout.itemCount == count && layout.groupHeaders.size() == starts.size() &&
+                layout.subgroupHeaders.size() == layout.subgroupStarts.size();
+    if (starts.size() > 0) {
+        good = good && starts[0] == 0 && layout.detectedEnd == count && layout.detectedBegin == 0 &&
+               layout.groupDurations.size() == starts.size();
     }
-    for (NSArray<NSNumber *> *rising : @[starts, layout.subgroupStarts]) {
-        NSInteger previous = -1;
-        for (NSNumber *start in rising) {
-            good = good && start.integerValue > previous && (size_t)start.integerValue < count;
-            previous = start.integerValue;
+    for (const SharedList<int64_t> &rising : {starts, layout.subgroupStarts}) {
+        int64_t previous = -1;
+        for (int64_t start : rising) {
+            good = good && start > previous && (size_t)start < count;
+            previous = start;
         }
     }
     if (!good) {
         FAIL_AT(file, line, "not a good shape for %zu tracks: %zu tracks, detected %zu..%zu, %s %s %s %s %s", count,
-                layout.itemCount, layout.detectedBegin, layout.detectedEnd, starts.description.UTF8String,
-                layout.groupHeaders.description.UTF8String, layout.groupDurations.description.UTF8String,
-                layout.subgroupStarts.description.UTF8String, layout.subgroupHeaders.description.UTF8String);
+                layout.itemCount, layout.detectedBegin, layout.detectedEnd, listText(starts).c_str(),
+                listText(layout.groupHeaders).c_str(), listText(layout.groupDurations).c_str(),
+                listText(layout.subgroupStarts).c_str(), listText(layout.subgroupHeaders).c_str());
     }
 }
 #define checkShape(layout, count) checkShapeImpl(layout, count, __FILE__, __LINE__)
@@ -194,8 +193,8 @@ private:
     }
 
     void add(RandomList &list, size_t at, Track track) {
-        list.tracks.insert(list.tracks.begin() + (long)at, std::move(track));
-        list.ids.insert(list.ids.begin() + (long)at, list.nextId++);
+        list.tracks.insert(list.tracks.begin() + (int64_t)at, std::move(track));
+        list.ids.insert(list.ids.begin() + (int64_t)at, list.nextId++);
     }
 
     // A position next to a change of header half the time, where the rules have most to do.
@@ -245,8 +244,8 @@ private:
             }
         }
         for (auto range = ranges.rbegin(); range != ranges.rend(); ++range) {
-            list.tracks.erase(list.tracks.begin() + (long)range->begin, list.tracks.begin() + (long)range->end);
-            list.ids.erase(list.ids.begin() + (long)range->begin, list.ids.begin() + (long)range->end);
+            list.tracks.erase(list.tracks.begin() + (int64_t)range->begin, list.tracks.begin() + (int64_t)range->end);
+            list.ids.erase(list.ids.begin() + (int64_t)range->begin, list.ids.begin() + (int64_t)range->end);
         }
         return rem(std::move(ranges), oldCount);
     }
@@ -293,8 +292,8 @@ private:
             ids.push_back(list.ids[order[i]]);
         }
         if (first >= last) return std::nullopt;
-        std::copy(tracks.begin(), tracks.end(), list.tracks.begin() + (long)begin);
-        std::copy(ids.begin(), ids.end(), list.ids.begin() + (long)begin);
+        std::copy(tracks.begin(), tracks.end(), list.tracks.begin() + (int64_t)begin);
+        std::copy(ids.begin(), ids.end(), list.ids.begin() + (int64_t)begin);
         return ord(first, last, count);
     }
 
@@ -440,23 +439,23 @@ bool looksAt(const std::vector<PatchCheck> &checks, size_t now) {
 
 // What a full scan has inside [begin, end), as a window of it would have them.
 GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
-    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *durations = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-    for (NSUInteger g = 0; g < full.groupStarts.count; g++) {
-        const size_t start = (size_t)full.groupStarts[g].integerValue;
+    std::vector<int64_t> groupStarts;
+    std::vector<std::string> groupHeaders;
+    std::vector<double> durations;
+    std::vector<int64_t> subgroupStarts;
+    std::vector<std::string> subgroupHeaders;
+    for (size_t g = 0; g < full.groupStarts.size(); g++) {
+        const size_t start = (size_t)full.groupStarts[g];
         if (start < begin || start >= end) continue;
-        [groupStarts addObject:full.groupStarts[g]];
-        [groupHeaders addObject:full.groupHeaders[g]];
-        [durations addObject:full.groupDurations[g]];
+        groupStarts.push_back(full.groupStarts[g]);
+        groupHeaders.push_back(full.groupHeaders[g]);
+        durations.push_back(full.groupDurations[g]);
     }
-    for (NSUInteger s = 0; s < full.subgroupStarts.count; s++) {
-        const size_t start = (size_t)full.subgroupStarts[s].integerValue;
+    for (size_t s = 0; s < full.subgroupStarts.size(); s++) {
+        const size_t start = (size_t)full.subgroupStarts[s];
         if (start < begin || start >= end) continue;
-        [subgroupStarts addObject:full.subgroupStarts[s]];
-        [subgroupHeaders addObject:full.subgroupHeaders[s]];
+        subgroupStarts.push_back(full.subgroupStarts[s]);
+        subgroupHeaders.push_back(full.subgroupHeaders[s]);
     }
     GroupLayout slice = makeGroupLayout(full.itemCount, end, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
     slice.detectedBegin = begin;
@@ -482,7 +481,7 @@ bool reachesByHand(const IndexRange &dirty, size_t begin, size_t end) {
 }  // namespace
 
 int main() {
-    @autoreleasepool {
+    {
         {
             struct Row {
                 const char *what;
@@ -833,34 +832,34 @@ int main() {
                 const char *before;
                 std::vector<PlaylistEdit> notes;
                 const char *after;
-                NSArray *starts;
-                NSArray *headers;
+                std::vector<int64_t> starts;
+                std::vector<std::string> headers;
                 std::optional<IndexRange> dirty;
             };
             const char *const threeGroups = "AAABBBBCCC";
             const std::vector<Row> rows = {
-                {"an insert inside a group", threeGroups, {ins(5, 2, 10)}, "AAABBXXBBCCC", @[@0, @3, @9], @[@"A", @"B", @"C"], IndexRange{5, 7}},
-                {"an insert on a group's start", threeGroups, {ins(3, 2, 10)}, "AAAXXBBBBCCC", @[@0, @5, @9], @[@"A", @"B", @"C"], IndexRange{3, 5}},
-                {"an insert at the top keeps a start at 0", threeGroups, {ins(0, 2, 10)}, "XXAAABBBBCCC", @[@0, @5, @9], @[@"A", @"B", @"C"], IndexRange{0, 2}},
-                {"an insert at the end", threeGroups, {ins(10, 2, 10)}, "AAABBBBCCCXX", @[@0, @3, @7], @[@"A", @"B", @"C"], IndexRange{10, 12}},
-                {"a removal inside a group", threeGroups, {rem({{4, 5}}, 10)}, "AAABBBCCC", @[@0, @3, @6], @[@"A", @"B", @"C"], IndexRange{4, 5}},
-                {"a group's first track removed", threeGroups, {rem({{3, 4}}, 10)}, "AAABBBCCC", @[@0, @3, @6], @[@"A", @"B", @"C"], IndexRange{3, 4}},
-                {"a whole group removed", threeGroups, {rem({{3, 7}}, 10)}, "AAACCC", @[@0, @3], @[@"A", @"C"], IndexRange{3, 4}},
-                {"a removal over a whole group and parts of two", threeGroups, {rem({{2, 8}}, 10)}, "AACC", @[@0, @2], @[@"A", @"C"], IndexRange{2, 3}},
-                {"the last group removed", threeGroups, {rem({{7, 10}}, 10)}, "AAABBBB", @[@0, @3], @[@"A", @"B"], IndexRange{7, 7}},
-                {"the last group's tail removed", threeGroups, {rem({{9, 10}}, 10)}, "AAABBBBCC", @[@0, @3, @7], @[@"A", @"B", @"C"], IndexRange{9, 9}},
-                {"the first group removed", threeGroups, {rem({{0, 3}}, 10)}, "BBBBCCC", @[@0, @4], @[@"B", @"C"], IndexRange{0, 1}},
-                {"everything removed", threeGroups, {rem({{0, 10}}, 10)}, "", @[], @[], std::nullopt},
-                {"removals in two places", threeGroups, {rem({{1, 2}, {8, 9}}, 10)}, "AABBBBCC", @[@0, @2, @6], @[@"A", @"B", @"C"], IndexRange{1, 8}},
-                {"a removal brings two of one header together", "AABBAA", {rem({{2, 4}}, 6)}, "AAAA", @[@0, @2], @[@"A", @"A"], IndexRange{2, 3}},
-                {"a modify", threeGroups, {mod({{4, 5}}, 10)}, "AAABXBBCCC", @[@0, @3, @7], @[@"A", @"B", @"C"], IndexRange{4, 5}},
-                {"modifies far apart make one wide span", threeGroups, {mod({{1, 2}, {8, 9}}, 10)}, "AXABBBBCXC", @[@0, @3, @7], @[@"A", @"B", @"C"], IndexRange{1, 9}},
-                {"a reorder", threeGroups, {ord(2, 4, 10)}, "AABABBBCCC", @[@0, @3, @7], @[@"A", @"B", @"C"], IndexRange{2, 4}},
-                {"an insert, then a removal above it", threeGroups, {ins(5, 2, 10), rem({{0, 1}}, 12)}, "AABBXXBBCCC", @[@0, @2, @8], @[@"A", @"B", @"C"], IndexRange{0, 6}},
-                {"a removal, then an insert in its place", threeGroups, {rem({{4, 5}}, 10), ins(4, 2, 9)}, "AAABXXBBCCC", @[@0, @3, @8], @[@"A", @"B", @"C"], IndexRange{4, 7}},
-                {"an insert, then its tracks removed", threeGroups, {ins(5, 2, 10), rem({{5, 7}}, 12)}, threeGroups, @[@0, @3, @7], @[@"A", @"B", @"C"], IndexRange{5, 6}},
-                {"a removal at the end, then an insert there", threeGroups, {rem({{9, 10}}, 10), ins(9, 2, 9)}, "AAABBBBCCXX", @[@0, @3, @7], @[@"A", @"B", @"C"], IndexRange{9, 11}},
-                {"a modify, then a removal over it", threeGroups, {mod({{4, 5}}, 10), rem({{3, 6}}, 10)}, "AAABCCC", @[@0, @3, @4], @[@"A", @"B", @"C"], IndexRange{3, 4}},
+                {"an insert inside a group", threeGroups, {ins(5, 2, 10)}, "AAABBXXBBCCC", {0, 3, 9}, {"A", "B", "C"}, IndexRange{5, 7}},
+                {"an insert on a group's start", threeGroups, {ins(3, 2, 10)}, "AAAXXBBBBCCC", {0, 5, 9}, {"A", "B", "C"}, IndexRange{3, 5}},
+                {"an insert at the top keeps a start at 0", threeGroups, {ins(0, 2, 10)}, "XXAAABBBBCCC", {0, 5, 9}, {"A", "B", "C"}, IndexRange{0, 2}},
+                {"an insert at the end", threeGroups, {ins(10, 2, 10)}, "AAABBBBCCCXX", {0, 3, 7}, {"A", "B", "C"}, IndexRange{10, 12}},
+                {"a removal inside a group", threeGroups, {rem({{4, 5}}, 10)}, "AAABBBCCC", {0, 3, 6}, {"A", "B", "C"}, IndexRange{4, 5}},
+                {"a group's first track removed", threeGroups, {rem({{3, 4}}, 10)}, "AAABBBCCC", {0, 3, 6}, {"A", "B", "C"}, IndexRange{3, 4}},
+                {"a whole group removed", threeGroups, {rem({{3, 7}}, 10)}, "AAACCC", {0, 3}, {"A", "C"}, IndexRange{3, 4}},
+                {"a removal over a whole group and parts of two", threeGroups, {rem({{2, 8}}, 10)}, "AACC", {0, 2}, {"A", "C"}, IndexRange{2, 3}},
+                {"the last group removed", threeGroups, {rem({{7, 10}}, 10)}, "AAABBBB", {0, 3}, {"A", "B"}, IndexRange{7, 7}},
+                {"the last group's tail removed", threeGroups, {rem({{9, 10}}, 10)}, "AAABBBBCC", {0, 3, 7}, {"A", "B", "C"}, IndexRange{9, 9}},
+                {"the first group removed", threeGroups, {rem({{0, 3}}, 10)}, "BBBBCCC", {0, 4}, {"B", "C"}, IndexRange{0, 1}},
+                {"everything removed", threeGroups, {rem({{0, 10}}, 10)}, "", {}, {}, std::nullopt},
+                {"removals in two places", threeGroups, {rem({{1, 2}, {8, 9}}, 10)}, "AABBBBCC", {0, 2, 6}, {"A", "B", "C"}, IndexRange{1, 8}},
+                {"a removal brings two of one header together", "AABBAA", {rem({{2, 4}}, 6)}, "AAAA", {0, 2}, {"A", "A"}, IndexRange{2, 3}},
+                {"a modify", threeGroups, {mod({{4, 5}}, 10)}, "AAABXBBCCC", {0, 3, 7}, {"A", "B", "C"}, IndexRange{4, 5}},
+                {"modifies far apart make one wide span", threeGroups, {mod({{1, 2}, {8, 9}}, 10)}, "AXABBBBCXC", {0, 3, 7}, {"A", "B", "C"}, IndexRange{1, 9}},
+                {"a reorder", threeGroups, {ord(2, 4, 10)}, "AABABBBCCC", {0, 3, 7}, {"A", "B", "C"}, IndexRange{2, 4}},
+                {"an insert, then a removal above it", threeGroups, {ins(5, 2, 10), rem({{0, 1}}, 12)}, "AABBXXBBCCC", {0, 2, 8}, {"A", "B", "C"}, IndexRange{0, 6}},
+                {"a removal, then an insert in its place", threeGroups, {rem({{4, 5}}, 10), ins(4, 2, 9)}, "AAABXXBBCCC", {0, 3, 8}, {"A", "B", "C"}, IndexRange{4, 7}},
+                {"an insert, then its tracks removed", threeGroups, {ins(5, 2, 10), rem({{5, 7}}, 12)}, threeGroups, {0, 3, 7}, {"A", "B", "C"}, IndexRange{5, 6}},
+                {"a removal at the end, then an insert there", threeGroups, {rem({{9, 10}}, 10), ins(9, 2, 9)}, "AAABBBBCCXX", {0, 3, 7}, {"A", "B", "C"}, IndexRange{9, 11}},
+                {"a modify, then a removal over it", threeGroups, {mod({{4, 5}}, 10), rem({{3, 6}}, 10)}, "AAABCCC", {0, 3, 4}, {"A", "B", "C"}, IndexRange{3, 4}},
             };
             for (const Row &row : rows) {
                 for (const bool reduce : {true, false}) {
@@ -873,8 +872,8 @@ int main() {
 
                     const Tracks after = lettered(row.after);
                     checkShape(*applied.shifted, after.size());
-                    checkArray(applied.shifted->groupStarts, row.starts, "starts");
-                    checkArray(applied.shifted->groupHeaders, row.headers, "headers");
+                    checkList(applied.shifted->groupStarts, row.starts, "starts");
+                    checkList(applied.shifted->groupHeaders, row.headers, "headers");
                     CHECK(applied.dirty.has_value() == row.dirty.has_value(), "dirty, or not");
                     if (applied.dirty && row.dirty) {
                         CHECK_EQ(applied.dirty->begin, row.dirty->begin, "dirty from");
@@ -901,16 +900,16 @@ int main() {
                 std::vector<PlaylistEdit> notes;
                 const char *after;
                 const char *afterDiscs;
-                NSArray *starts;
-                NSArray *headers;
+                std::vector<int64_t> starts;
+                std::vector<std::string> headers;
             };
             const std::vector<Row> rows = {
-                {"subgroups move up with an insert", {ins(3, 2, 6)}, "AAAXXABB", "11211212", @[@0, @2, @6, @7], @[@"1", @"2", @"1", @"2"]},
-                {"an insert at the top moves the first too", {ins(0, 2, 6)}, "XXAAAABB", "11112212", @[@2, @4, @6, @7], @[@"1", @"2", @"1", @"2"]},
-                {"a disc's first track removed: dropped until scanned", {rem({{2, 3}}, 6)}, "AAABB", "11212", @[@0, @3, @4], @[@"1", @"1", @"2"]},
-                {"a track after a disc's first removed", {rem({{3, 4}}, 6)}, "AAABB", "11212", @[@0, @2, @3, @4], @[@"1", @"2", @"1", @"2"]},
-                {"the last group removed", {rem({{4, 6}}, 6)}, "AAAA", "1122", @[@0, @2], @[@"1", @"2"]},
-                {"a whole group removed, with what it had", {rem({{0, 4}}, 6)}, "BB", "12", @[@0, @1], @[@"1", @"2"]},
+                {"subgroups move up with an insert", {ins(3, 2, 6)}, "AAAXXABB", "11211212", {0, 2, 6, 7}, {"1", "2", "1", "2"}},
+                {"an insert at the top moves the first too", {ins(0, 2, 6)}, "XXAAAABB", "11112212", {2, 4, 6, 7}, {"1", "2", "1", "2"}},
+                {"a disc's first track removed: dropped until scanned", {rem({{2, 3}}, 6)}, "AAABB", "11212", {0, 3, 4}, {"1", "1", "2"}},
+                {"a track after a disc's first removed", {rem({{3, 4}}, 6)}, "AAABB", "11212", {0, 2, 3, 4}, {"1", "2", "1", "2"}},
+                {"the last group removed", {rem({{4, 6}}, 6)}, "AAAA", "1122", {0, 2}, {"1", "2"}},
+                {"a whole group removed, with what it had", {rem({{0, 4}}, 6)}, "BB", "12", {0, 1}, {"1", "2"}},
             };
             for (const Row &row : rows) {
                 g_context = std::string("shift: ") + row.what;
@@ -920,8 +919,8 @@ int main() {
                 if (!applied.shifted) continue;
                 const Tracks after = lettered(row.after, row.afterDiscs);
                 checkShape(*applied.shifted, after.size());
-                checkArray(applied.shifted->subgroupStarts, row.starts, "subgroup starts");
-                checkArray(applied.shifted->subgroupHeaders, row.headers, "subgroup headers");
+                checkList(applied.shifted->subgroupStarts, row.starts, "subgroup starts");
+                checkList(applied.shifted->subgroupHeaders, row.headers, "subgroup headers");
                 FakeSource source(after);
                 GroupLayoutPtr result = detectSpan(source, discs, *applied.shifted, *applied.dirty, nullptr);
                 checkSameLayout(*result, *detected(after, discs), "the same as detecting it all");
@@ -974,7 +973,7 @@ int main() {
                   "edits that don't follow on");
 
             GroupLayout notParallel = *full;
-            notParallel.groupHeaders = @[@"A"];
+            notParallel.groupHeaders = {"A"};
             CHECK(applyDelta(notParallel, edit).shifted == nullptr, "arrays that aren't parallel");
         }
 
@@ -1014,23 +1013,23 @@ int main() {
                 const char *before;
                 PlaylistEdit note;
                 const char *after;
-                NSArray *starts;
+                std::vector<int64_t> starts;
                 std::vector<IndexRange> prepares;
             };
             const std::vector<Row> rows = {
-                {"a dirty first track joins the group before", "AABBBCC", mod({{2, 3}}, 7), "AAABBCC", @[@0, @3, @5], {{0, 6}}},
-                {"a dirty last track joins the group after, so it goes one group on", "AABBCC", mod({{3, 4}}, 6), "AABCCC", @[@0, @2, @3], {{2, 5}, {4, 6}}},
-                {"a track in the middle starts a group of its own", "AAAAAABB", mod({{3, 4}}, 8), "AAAXAABB", @[@0, @3, @4, @6], {{0, 7}}},
-                {"a dirty first track of the list", "AABB", mod({{0, 1}}, 4), "XABB", @[@0, @1, @2], {{0, 3}}},
-                {"a group's first track reads the group before", "AABBCC", mod({{2, 3}}, 6), "AABBCC", @[@0, @2, @4], {{0, 5}}},
-                {"a track inside a group reads that group", "AABBBBCC", mod({{3, 4}}, 8), "AABBBBCC", @[@0, @2, @6], {{2, 7}}},
-                {"stops on the start a dirty span ends at", "AABBCCDD", mod({{2, 4}}, 8), "AAXXCCDD", @[@0, @2, @4, @6], {{0, 5}}},
-                {"goes on to the end if no start follows", "AABBCC", mod({{4, 5}}, 6), "AABBXC", @[@0, @2, @4, @5], {{2, 6}}},
+                {"a dirty first track joins the group before", "AABBBCC", mod({{2, 3}}, 7), "AAABBCC", {0, 3, 5}, {{0, 6}}},
+                {"a dirty last track joins the group after, so it goes one group on", "AABBCC", mod({{3, 4}}, 6), "AABCCC", {0, 2, 3}, {{2, 5}, {4, 6}}},
+                {"a track in the middle starts a group of its own", "AAAAAABB", mod({{3, 4}}, 8), "AAAXAABB", {0, 3, 4, 6}, {{0, 7}}},
+                {"a dirty first track of the list", "AABB", mod({{0, 1}}, 4), "XABB", {0, 1, 2}, {{0, 3}}},
+                {"a group's first track reads the group before", "AABBCC", mod({{2, 3}}, 6), "AABBCC", {0, 2, 4}, {{0, 5}}},
+                {"a track inside a group reads that group", "AABBBBCC", mod({{3, 4}}, 8), "AABBBBCC", {0, 2, 6}, {{2, 7}}},
+                {"stops on the start a dirty span ends at", "AABBCCDD", mod({{2, 4}}, 8), "AAXXCCDD", {0, 2, 4, 6}, {{0, 5}}},
+                {"goes on to the end if no start follows", "AABBCC", mod({{4, 5}}, 6), "AABBXC", {0, 2, 4, 5}, {{2, 6}}},
                 {"a whole group's tracks take the next group's header, so that start isn't one",
-                 "AABBCCDD", mod({{2, 4}}, 8), "AACCCCDD", @[@0, @2, @6], {{0, 5}, {4, 7}}},
-                {"a removal reads on past its first survivor", "AAABBCC", rem({{2, 3}}, 7), "AABBCC", @[@0, @2, @4], {{0, 5}}},
-                {"an insert stops on the start right after it", "AABB", ins(2, 1, 4), "AAXBB", @[@0, @2, @3], {{0, 4}}},
-                {"an insert with its neighbour's header goes on", "AABBCC", ins(2, 1, 6), "AABBBCC", @[@0, @2, @5], {{0, 4}, {3, 6}}},
+                 "AABBCCDD", mod({{2, 4}}, 8), "AACCCCDD", {0, 2, 6}, {{0, 5}, {4, 7}}},
+                {"a removal reads on past its first survivor", "AAABBCC", rem({{2, 3}}, 7), "AABBCC", {0, 2, 4}, {{0, 5}}},
+                {"an insert stops on the start right after it", "AABB", ins(2, 1, 4), "AAXBB", {0, 2, 3}, {{0, 4}}},
+                {"an insert with its neighbour's header goes on", "AABBCC", ins(2, 1, 6), "AABBBCC", {0, 2, 5}, {{0, 4}, {3, 6}}},
             };
             for (const Row &row : rows) {
                 g_context = std::string("scan and resync: ") + row.what;
@@ -1039,7 +1038,7 @@ int main() {
                 const Tracks after = lettered(row.after);
                 FakeSource source(after);
                 GroupLayoutPtr result = detectSpan(source, plain, *applied.shifted, *applied.dirty, nullptr);
-                checkArray(result->groupStarts, row.starts, "starts");
+                checkList(result->groupStarts, row.starts, "starts");
                 checkSameLayout(*result, *detected(after, plain), "the same as detecting it all");
                 CHECK_EQ(source.outside, 0, "reads stay in the range prepared last");
                 CHECK_EQ(source.prepares.size(), row.prepares.size(), "prepares");
@@ -1055,12 +1054,12 @@ int main() {
             g_context = "only what's scanned is recomputed";
             const Tracks tracks = lettered("AABBCCDD", "11223344");
             GroupLayout shifted = *detected(tracks, discs);
-            shifted.groupDurations = @[@1, @2, @3, @4];
-            shifted.subgroupHeaders = @[@"a", @"b", @"c", @"d"];
+            shifted.groupDurations = {1, 2, 3, 4};
+            shifted.subgroupHeaders = {"a", "b", "c", "d"};
             FakeSource source(tracks);
             GroupLayoutPtr result = detectSpan(source, discs, shifted, IndexRange{3, 4}, nullptr);
-            checkArray(result->groupDurations, @[@1, @20, @3, @4], "a duration of its group alone");
-            checkArray(result->subgroupHeaders, @[@"a", @"2", @"c", @"d"], "a subgroup of its group alone");
+            checkList(result->groupDurations, {1, 20, 3, 4}, "a duration of its group alone");
+            checkList(result->subgroupHeaders, {"a", "2", "c", "d"}, "a subgroup of its group alone");
             CHECK_EQ(source.lengthCalls, 2, "two lengths read");
             CHECK_EQ(source.subgroupCalls, 2, "two subgroups read");
             CHECK(result->fingerprint == 0, "no fingerprint");
@@ -1101,17 +1100,17 @@ int main() {
             other.specKey = discs.key();
             readsAll(other, "another spec");
             GroupLayout noDurations = *whole;
-            noDurations.groupDurations = @[];
+            noDurations.groupDurations = {};
             readsAll(noDurations, "no durations");
             GroupLayout noHeaders = *whole;
-            noHeaders.groupHeaders = @[];
+            noHeaders.groupHeaders = {};
             readsAll(noHeaders, "no headers");
             GroupLayout otherCount = *whole;
             otherCount.itemCount = 8;
             otherCount.detectedEnd = 8;
             readsAll(otherCount, "another count");
             GroupLayout noZero = *whole;
-            noZero.groupStarts = @[@1, @3, @5];
+            noZero.groupStarts = {1, 3, 5};
             readsAll(noZero, "no start at 0");
             readsAll(flatLayout(7), "no groups");
 
@@ -1189,18 +1188,18 @@ int main() {
                         break;
                     case 3:  // a track removed
                         note = rem({{at, at + 1}}, tracks.size());
-                        tracks.erase(tracks.begin() + (long)at);
+                        tracks.erase(tracks.begin() + (int64_t)at);
                         break;
                     default:  // a track added
                         note = ins(at, 1, tracks.size());
-                        tracks.insert(tracks.begin() + (long)at, tracks[at]);
+                        tracks.insert(tracks.begin() + (int64_t)at, tracks[at]);
                         break;
                 }
                 const AppliedDelta applied = applyDelta(layout, accumulated({note}));
                 FakeSource source(tracks);
                 GroupLayoutPtr result = detectSpan(source, spec, *applied.shifted, *applied.dirty, nullptr);
                 CHECK_EQ(source.outside, 0, "reads stay in the range prepared last");
-                CHECK(result != nullptr && result->groupStarts.count >= layout.groupStarts.count - 1, "a result");
+                CHECK(result != nullptr && result->groupStarts.size() >= layout.groupStarts.size() - 1, "a result");
                 return Reads{source.headerCalls, source.subgroupCalls, source.lengthCalls, source.preparedTracks};
             };
 
@@ -1259,11 +1258,11 @@ int main() {
                 switch (how) {
                     case 0:  // a copy of the track added after it
                         note = ins(at + 1, 1, tracks.size());
-                        tracks.insert(tracks.begin() + (long)at + 1, tracks[at]);
+                        tracks.insert(tracks.begin() + (int64_t)at + 1, tracks[at]);
                         break;
                     case 1:  // removed
                         note = rem({{at, at + 1}}, tracks.size());
-                        tracks.erase(tracks.begin() + (long)at);
+                        tracks.erase(tracks.begin() + (int64_t)at);
                         break;
                     default:  // its tags refreshed, nothing changed
                         note = mod({{at, at + 1}}, tracks.size());
@@ -1343,11 +1342,11 @@ int main() {
                                 for (const char *header : {"A", "B", "X"}) {
                                     Tracks after = before;
                                     if (note.kind == PlaylistEdit::Insert) {
-                                        after.insert(after.begin() + (long)note.ranges[0].begin, Track{header, "1", 10});
+                                        after.insert(after.begin() + (int64_t)note.ranges[0].begin, Track{header, "1", 10});
                                     } else if (note.kind == PlaylistEdit::Remove) {
                                         if (header[0] != 'A') continue;
-                                        after.erase(after.begin() + (long)note.ranges[0].begin,
-                                                    after.begin() + (long)note.ranges[0].end);
+                                        after.erase(after.begin() + (int64_t)note.ranges[0].begin,
+                                                    after.begin() + (int64_t)note.ranges[0].end);
                                     } else if (note.kind == PlaylistEdit::Modify) {
                                         after[note.ranges[0].begin].header = header;
                                         after[note.ranges[0].begin].subgroup = "2";
@@ -1453,10 +1452,10 @@ int main() {
                 CHECK_EQ(applied.shifted->detectedEnd, row.begin + 4, "and ends");
                 CHECK_EQ(applied.shifted->itemCount, row.note.newCount, "the list's count");
                 CHECK(!applied.shifted->isFull(), "still a window");
-                CHECK_EQ(applied.shifted->groupStarts.count, 1, "its one group");
-                CHECK_EQ((size_t)applied.shifted->groupStarts[0].integerValue, row.begin, "at its start");
-                CHECK([applied.shifted->groupHeaders isEqualToArray:window->groupHeaders], "with its header");
-                CHECK([applied.shifted->groupDurations isEqualToArray:window->groupDurations], "and its time");
+                CHECK_EQ(applied.shifted->groupStarts.size(), 1, "its one group");
+                CHECK_EQ((size_t)applied.shifted->groupStarts[0], row.begin, "at its start");
+                CHECK(applied.shifted->groupHeaders == window->groupHeaders, "with its header");
+                CHECK(applied.shifted->groupDurations == window->groupDurations, "and its time");
                 CHECK(applied.dirty.has_value(), "what's outside it to read");
             }
         }
@@ -1488,7 +1487,7 @@ int main() {
                     if (!delta.replaceAll && !list.tracks.empty()) refused++;
                     continue;
                 }
-                if (applied.shifted->groupStarts.count == 0) continue;  // emptied
+                if (applied.shifted->groupStarts.size() == 0) continue;  // emptied
                 moved++;
                 const GroupLayout &shifted = *applied.shifted;
                 CHECK(!applied.dirty || !reachesByHand(*applied.dirty, shifted.detectedBegin, shifted.detectedEnd),
@@ -1521,7 +1520,7 @@ int main() {
                     const AppliedDelta applied = applyDelta(*layout, accumulated({*note}), dirty);
                     layout = applied.shifted;
                     dirty = applied.dirty;
-                    if (!layout || layout->groupStarts.count == 0) break;
+                    if (!layout || layout->groupStarts.size() == 0) break;
                     g_context = "P6, composed, seed " + std::to_string(seed) + " " + describe(all);
                     checkShape(*layout, list.tracks.size());
                     CHECK(dirty.has_value(), "something to read");

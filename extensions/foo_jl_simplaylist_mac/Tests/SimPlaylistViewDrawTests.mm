@@ -27,6 +27,8 @@
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp src/Core/GroupLayout.mm ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"
 #import "../src/UI/SimPlaylistDragItem.h"
@@ -676,7 +678,7 @@ void testHeaderStyle3AsksForItsGroups() {
     {
         g_context = "header style 3, estimated groups around";
         simplaylist::DisplayLayout window = layout;
-        window.detectedGroups = NSMakeRange(10, 5);
+        window.detectedGroups = {10, 15};
         DecoratedHost d = decoratedHost(3, window, 2200);
         d.host.view.decorationsEnabled = YES;
         const Bitmap bitmap = drawSlice(d.host.view, visibleSlice(d), appearance);
@@ -688,7 +690,7 @@ void testHeaderStyle3AsksForItsGroups() {
         CHECK(detected, "no estimated group's badge looked up");
 
         g_context = "header style 3, no detected group in reach";
-        window.detectedGroups = NSMakeRange(30, 5);
+        window.detectedGroups = {30, 35};
         DecoratedHost far = decoratedHost(3, window, 2200);
         far.host.view.decorationsEnabled = YES;
         drawSlice(far.host.view, visibleSlice(far), appearance);

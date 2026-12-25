@@ -10,10 +10,10 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
 
 #include "../src/Core/DetectionCore.h"
 #include "TestHarness.h"
+#include "simplaylist/tests/CheckList.h"
 
 #include <memory>
 #include <string>
@@ -119,16 +119,16 @@ inline Tracks withDerivedKeys(Tracks tracks) {
 inline void checkSameLayoutImpl(const GroupLayout &got, const GroupLayout &want, const char *what, const char *file,
                                 int line) {
     g_checks++;
-    const bool same = equalRaw(got, want) && [got.groupDurations isEqualToArray:want.groupDurations] &&
+    const bool same = equalRaw(got, want) && got.groupDurations == want.groupDurations &&
                       got.specKey == want.specKey;
     if (!same) {
         FAIL_AT(file, line, "%s: got %zu..%zu of %zu, %s %s %s %s %s, expected %zu..%zu of %zu, %s %s %s %s %s", what,
-                got.detectedBegin, got.detectedEnd, got.itemCount, got.groupStarts.description.UTF8String,
-                got.groupHeaders.description.UTF8String, got.groupDurations.description.UTF8String,
-                got.subgroupStarts.description.UTF8String, got.subgroupHeaders.description.UTF8String,
-                want.detectedBegin, want.detectedEnd, want.itemCount, want.groupStarts.description.UTF8String,
-                want.groupHeaders.description.UTF8String, want.groupDurations.description.UTF8String,
-                want.subgroupStarts.description.UTF8String, want.subgroupHeaders.description.UTF8String);
+                got.detectedBegin, got.detectedEnd, got.itemCount, listText(got.groupStarts).c_str(),
+                listText(got.groupHeaders).c_str(), listText(got.groupDurations).c_str(),
+                listText(got.subgroupStarts).c_str(), listText(got.subgroupHeaders).c_str(),
+                want.detectedBegin, want.detectedEnd, want.itemCount, listText(want.groupStarts).c_str(),
+                listText(want.groupHeaders).c_str(), listText(want.groupDurations).c_str(),
+                listText(want.subgroupStarts).c_str(), listText(want.subgroupHeaders).c_str());
     }
 }
 #define checkSameLayout(got, want, what) checkSameLayoutImpl(got, want, what, __FILE__, __LINE__)

@@ -15,20 +15,22 @@
 #include "TestHarness.h"
 #include "simplaylist/tests/FixtureFile.h"
 
+using namespace simplaylist;
+
 namespace {
 
 std::string headerOf(const std::string &text) {
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
     SubgroupDetector detector(true);
     detector.shouldAddSubgroup(text.c_str(), true, starts, headers, 0);
-    return headers.count > 0 ? headers[0].UTF8String : "(none)";
+    return headers.size() > 0 ? headers[0] : "(none)";
 }
 
 }  // namespace
 
 int main() {
-    @autoreleasepool {
+    {
         g_context = "text forms";
         fixture::checkTable("text-forms.tsv", 1, [](const fixture::Fields &in) {
             return fixture::Fields{searchFold(in[0]), tagKey(in[0]), simplaylist::nfcPathKey(in[0].c_str(), 7), headerOf(in[0])};

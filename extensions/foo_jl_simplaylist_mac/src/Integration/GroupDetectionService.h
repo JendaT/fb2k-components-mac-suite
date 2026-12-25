@@ -11,6 +11,7 @@
 
 #include "../fb2k_sdk.h"
 #include "../Core/DetectionCore.h"
+#include "../Core/ShutdownGate.h"
 
 #include <cstddef>
 #include <memory>
@@ -32,7 +33,7 @@ public:
     void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found, Failed failed) override;
 
 private:
-    DetectionTokens m_tokens;
+    DetectionTokens m_tokens{hostIsShuttingDown};
     dispatch_queue_t m_queue;
     dispatch_queue_t m_findQueue;  // its own, so a lookup never waits behind a detection
 };

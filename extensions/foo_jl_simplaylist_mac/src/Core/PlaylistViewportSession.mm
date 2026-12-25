@@ -658,7 +658,7 @@ void PlaylistViewportSession::openWindow(const PlaylistRef &ref, size_t itemCoun
     } else {
         startContinuation(std::move(tracks), ref, itemCount);
     }
-    SPL_END(sync, (int32_t)window->detectedEnd, (int32_t)window->groupStarts.count, (int32_t)itemCount);
+    SPL_END(sync, (int32_t)window->detectedEnd, (int32_t)window->groupStarts.size(), (int32_t)itemCount);
 }
 
 // The whole list off main, to correct the window that's up.
@@ -755,7 +755,7 @@ void PlaylistViewportSession::validationDidFinish(const GroupLayoutPtr &detected
     // Nothing to move on screen: a length that changed under a header, or a list that reads the same but no
     // longer has the tracks the fingerprint sampled.
     const bool detailsChanged = m_raw->fingerprint != detected->fingerprint ||
-                                ![m_raw->groupDurations isEqualToArray:detected->groupDurations];
+                                !(m_raw->groupDurations == detected->groupDurations);
     SPL_END(val_main, groupsChanged ? 1 : 0);
 
     if (groupsChanged) {
@@ -924,7 +924,7 @@ void PlaylistViewportSession::applyEdits(const std::vector<const PlaylistDelta *
         return;
     }
     // A layout from another spec is the open's to replace, and detectSpan would read the whole list for it.
-    const bool sameSpec = m_raw->groupStarts.count == 0 || m_raw->specKey == spec.key();
+    const bool sameSpec = m_raw->groupStarts.empty() || m_raw->specKey == spec.key();
     SPL_BEGIN(delta_plan);
     const RefreshPlan plan = exists && sameSpec ? planRefresh(*m_raw, m_rawDirty, deltas) : RefreshPlan();
     SPL_END(delta_plan, (int32_t)plan.kind);
@@ -1217,7 +1217,7 @@ void PlaylistViewportSession::tracksFoundAt(const std::vector<IndexRange> &posit
 // in. A window is read again if they're in it and it's from before they changed, and a correction from before then
 // starts again.
 void PlaylistViewportSession::groupsChangedAt(const std::vector<IndexRange> &positions, const PendingFind &find) {
-    if (!m_hooks.groupSpec().grouped() || m_raw->groupStarts.count == 0 || !m_current) return;
+    if (!m_hooks.groupSpec().grouped() || m_raw->groupStarts.empty() || !m_current) return;
     // The list the lookup went by has another count than the groups up: it's the playlist's as it is now, taken because
     // the count had moved (findChangedTracks), so an edit no flush brought changed it, as in the host's switch away and
     // back before the panel's switch block runs. Nothing can be built on those groups: detectSpan would read the whole

@@ -32,6 +32,9 @@
 //  second copy. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/GroupPreset.mm src/Core/DetectionCore.mm src/Core/GroupLayout.mm src/Core/GroupCacheCodec.mm
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
+// TEST_FRAMEWORKS: AppKit
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/DetectionCore.h"
@@ -211,16 +214,16 @@ std::vector<std::string> groupsOf(GroupPreset *preset, const std::vector<Tags> &
     GroupLayoutPtr layout = detectFull(source, spec, nullptr);
     std::vector<std::string> groups;
     if (!layout) return groups;
-    for (NSUInteger g = 0; g < layout->groupStarts.count; g++) {
-        const NSUInteger start = layout->groupStarts[g].unsignedIntegerValue;
-        const NSUInteger end = g + 1 < layout->groupStarts.count ? layout->groupStarts[g + 1].unsignedIntegerValue
+    for (NSUInteger g = 0; g < layout->groupStarts.size(); g++) {
+        const NSUInteger start = layout->groupStarts[g];
+        const NSUInteger end = g + 1 < layout->groupStarts.size() ? layout->groupStarts[g + 1]
                                                                   : tracks.size();
-        std::string group = layout->groupHeaders[g].UTF8String ?: "";
+        std::string group = layout->groupHeaders[g];
         std::string subgroups;
-        for (NSUInteger s = 0; s < layout->subgroupStarts.count; s++) {
-            const NSUInteger at = layout->subgroupStarts[s].unsignedIntegerValue;
+        for (NSUInteger s = 0; s < layout->subgroupStarts.size(); s++) {
+            const NSUInteger at = layout->subgroupStarts[s];
             if (at < start || at >= end) continue;
-            subgroups += (subgroups.empty() ? "" : ", ") + std::string(layout->subgroupHeaders[s].UTF8String ?: "");
+            subgroups += (subgroups.empty() ? "" : ", ") + layout->subgroupHeaders[s];
         }
         if (!subgroups.empty()) group += " / " + subgroups;
         groups.push_back(group);

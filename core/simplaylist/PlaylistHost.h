@@ -25,6 +25,8 @@ JL_COMPONENT_BEGIN(simplaylist)
 struct IndexRange {
     size_t begin = 0;
     size_t end = 0;
+
+    bool operator==(const IndexRange &) const = default;
 };
 
 // 64-bit FNV-1a over a track's path bytes, then its subsong, low byte first. A null path counts

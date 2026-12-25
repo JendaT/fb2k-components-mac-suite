@@ -1449,10 +1449,10 @@ public:
 
     // The oracle, with what a job adds before it comes back. Counts nothing.
     simplaylist::GroupLayout detect(const FakeTrackList &tracks) const {
-        NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-        NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-        NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-        NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
+        std::vector<int64_t> groupStarts;
+        std::vector<std::string> groupHeaders;
+        std::vector<int64_t> subgroupStarts;
+        std::vector<std::string> subgroupHeaders;
         const bool hasSubgroups = !spec.subgroupPattern.empty();
         if (tracks.count() == 0 || !spec.grouped()) return withFingerprint(simplaylist::flatLayout(tracks.count()), tracks);
 
@@ -1461,20 +1461,20 @@ public:
         callbacks.formatSubgroup = [&](size_t i) { return tracks.track(i).subgroup.c_str(); };
 
         std::string currentHeader;
-        SubgroupDetector detector(spec.showFirstSubgroup);
+        simplaylist::SubgroupDetector detector(spec.showFirstSubgroup);
         simplaylist::buildGroups(0, tracks.count(), hasSubgroups, /* forceFirstNewGroup */ true, currentHeader, detector,
                                  callbacks, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
         simplaylist::GroupLayout layout = simplaylist::makeGroupLayout(tracks.count(), tracks.count(), groupStarts,
                                                                        groupHeaders, subgroupStarts, subgroupHeaders);
-        NSMutableArray<NSNumber *> *durations = [NSMutableArray array];
-        for (NSUInteger g = 0; g < groupStarts.count; g++) {
-            const size_t begin = (size_t)groupStarts[g].integerValue;
-            const size_t end = g + 1 < groupStarts.count ? (size_t)groupStarts[g + 1].integerValue : tracks.count();
+        std::vector<double> durations;
+        for (NSUInteger g = 0; g < groupStarts.size(); g++) {
+            const size_t begin = (size_t)groupStarts[g];
+            const size_t end = g + 1 < groupStarts.size() ? (size_t)groupStarts[g + 1] : tracks.count();
             double total = 0;
             for (size_t i = begin; i < end; i++) {
                 if (tracks.track(i).length > 0) total += tracks.track(i).length;
             }
-            [durations addObject:@(simplaylist::keptGroupDuration(total))];
+            durations.push_back(simplaylist::keptGroupDuration(total));
         }
         layout.groupDurations = durations;
         layout.specKey = spec.key();
@@ -1560,13 +1560,7 @@ public:
     // -applyDisplayLayout:. A shorter document pulls the viewport up with it.
     void push(const simplaylist::GroupLayout &raw, size_t estimatedK = 0) {
         const simplaylist::DisplayLayout display = simplaylist::deriveDisplayLayout(raw, m_policy, estimatedK);
-        m_model.itemCount = (NSInteger)display.itemCount;
-        m_model.groupStarts = display.groupStarts;
-        m_model.groupPaddingRows = display.groupPaddingRows;
-        m_model.subgroupStarts = display.subgroupStarts;
-        m_model.subgroupHeaders = display.subgroupHeaders;
-        m_model.subgroupCountPerGroup = display.subgroupCountPerGroup;
-        m_model.detectedGroupRange = display.detectedGroups;
+        [m_model setDisplayLayout:display];
         [m_model rebuildPaddingCache];
         [m_model rebuildSubgroupRowCache];
         scrollTo(m_y);

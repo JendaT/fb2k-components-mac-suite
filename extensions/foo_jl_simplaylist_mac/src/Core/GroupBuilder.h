@@ -9,12 +9,15 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "SubgroupDetector.h"
+#include "simplaylist/HostText.h"
+#include "CoreNames.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
-
-#include "SubgroupDetector.h"
+#include <vector>
 
 namespace simplaylist {
 
@@ -32,7 +35,7 @@ struct GroupBuildCallbacks {
 };
 
 // Appends groups/subgroups detected for tracks [begin, end) to the output
-// arrays. `currentKey` and `detector` carry state across chunked
+// lists. `currentKey` and `detector` carry state across chunked
 // invocations (Scan's, over a detection's ranges). `currentKey` holds the
 // last group's boundary key: its header text, or its group key when
 // formatGroupKey is set. `forceFirstNewGroup` reproduces the "index 0 always
@@ -44,20 +47,20 @@ inline void buildGroups(size_t begin, size_t end,
                         std::string &currentKey,
                         SubgroupDetector &detector,
                         const GroupBuildCallbacks &cb,
-                        NSMutableArray<NSNumber *> *groupStarts,
-                        NSMutableArray<NSString *> *groupHeaders,
-                        NSMutableArray<NSNumber *> *subgroupStarts,
-                        NSMutableArray<NSString *> *subgroupHeaders) {
+                        std::vector<int64_t> &groupStarts,
+                        std::vector<std::string> &groupHeaders,
+                        std::vector<int64_t> &subgroupStarts,
+                        std::vector<std::string> &subgroupHeaders) {
     if (cb.formatGroupKey) {
-        for (size_t i = begin; i < end; i++) { @autoreleasepool {
+        for (size_t i = begin; i < end; i++) {
             const char *key = cb.formatGroupKey(i);
             const bool isNewGroup = (forceFirstNewGroup && i == begin) || (currentKey != key);
 
             if (isNewGroup) {
                 currentKey = key;  // copied before formatHeader may reuse the key's buffer
                 const char *header = cb.formatHeader(i);
-                [groupStarts addObject:@(i)];
-                [groupHeaders addObject:([NSString stringWithUTF8String:header] ?: @"")];
+                groupStarts.push_back((int64_t)i);
+                groupHeaders.push_back(readHostText(header).value_or(std::string()));
                 detector.enterNewGroup();
             }
 
@@ -65,18 +68,17 @@ inline void buildGroups(size_t begin, size_t end,
                 detector.shouldAddSubgroup(cb.formatSubgroup(i), isNewGroup,
                                            subgroupStarts, subgroupHeaders, i);
             }
-        }}
+        }
         return;
     }
-    for (size_t i = begin; i < end; i++) { @autoreleasepool {
+    for (size_t i = begin; i < end; i++) {
         const char *header = cb.formatHeader(i);
         bool isNewGroup = (forceFirstNewGroup && i == begin) || (currentKey != header);
 
         if (isNewGroup) {
-            // stringWithUTF8String: returns nil on invalid UTF-8 in tags;
-            // addObject:nil would throw on a background thread.
-            [groupStarts addObject:@(i)];
-            [groupHeaders addObject:([NSString stringWithUTF8String:header] ?: @"")];
+            // A tag that isn't UTF-8 gives a header with no text.
+            groupStarts.push_back((int64_t)i);
+            groupHeaders.push_back(readHostText(header).value_or(std::string()));
             currentKey = header;
             detector.enterNewGroup();
         }
@@ -85,7 +87,7 @@ inline void buildGroups(size_t begin, size_t end,
             detector.shouldAddSubgroup(cb.formatSubgroup(i), isNewGroup,
                                        subgroupStarts, subgroupHeaders, i);
         }
-    }}
+    }
 }
 
 }  // namespace simplaylist

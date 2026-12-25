@@ -44,6 +44,9 @@
 //
 // TEST_DEPS: src/Core/DetectionCore.mm src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistDelta.mm
 // TEST_DEPS: src/Core/PlaylistActionPlan.cpp
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
+// TEST_FRAMEWORKS: AppKit
 
 #import <Foundation/Foundation.h>
 #include "simplaylist/ColumnSort.h"
@@ -879,7 +882,7 @@ std::vector<FakeTrack> tracksOf(Rig &rig, const PlaylistRef &ref) {
 // How many groups the whole list has now, as detection would find them.
 size_t groupsNow(Rig &rig, const PlaylistRef &ref) {
     const int headerCalls = rig.detector.headerCalls;
-    const size_t groups = rig.detector.detect(*rig.host.fakeSnapshot(ref)).groupStarts.count;
+    const size_t groups = rig.detector.detect(*rig.host.fakeSnapshot(ref)).groupStarts.size();
     rig.detector.headerCalls = headerCalls;
     return groups;
 }
@@ -3134,21 +3137,21 @@ void tableInFlight() {
 
 // What a full scan has inside [begin, end), as a window of it would have them.
 GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
-    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-    for (NSUInteger g = 0; g < full.groupStarts.count; g++) {
-        const size_t start = (size_t)full.groupStarts[g].integerValue;
+    std::vector<int64_t> groupStarts;
+    std::vector<std::string> groupHeaders;
+    std::vector<int64_t> subgroupStarts;
+    std::vector<std::string> subgroupHeaders;
+    for (NSUInteger g = 0; g < full.groupStarts.size(); g++) {
+        const size_t start = (size_t)full.groupStarts[g];
         if (start < begin || start >= end) continue;
-        [groupStarts addObject:full.groupStarts[g]];
-        [groupHeaders addObject:full.groupHeaders[g]];
+        groupStarts.push_back(full.groupStarts[g]);
+        groupHeaders.push_back(full.groupHeaders[g]);
     }
-    for (NSUInteger s = 0; s < full.subgroupStarts.count; s++) {
-        const size_t start = (size_t)full.subgroupStarts[s].integerValue;
+    for (NSUInteger s = 0; s < full.subgroupStarts.size(); s++) {
+        const size_t start = (size_t)full.subgroupStarts[s];
         if (start < begin || start >= end) continue;
-        [subgroupStarts addObject:full.subgroupStarts[s]];
-        [subgroupHeaders addObject:full.subgroupHeaders[s]];
+        subgroupStarts.push_back(full.subgroupStarts[s]);
+        subgroupHeaders.push_back(full.subgroupHeaders[s]);
     }
     GroupLayout slice = makeGroupLayout(full.itemCount, end, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
     slice.detectedBegin = begin;
@@ -3158,7 +3161,7 @@ GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
 // The whole of what's up against the oracle: groups, durations and spec.
 bool sameAsWholeList(Rig &r, const PlaylistRef &ref) {
     const GroupLayout whole = r.detector.detect(*r.host.fakeSnapshot(ref));
-    return equalRaw(r.shown(), whole) && [r.shown().groupDurations isEqualToArray:whole.groupDurations] &&
+    return equalRaw(r.shown(), whole) && r.shown().groupDurations == whole.groupDurations &&
            r.shown().specKey == whole.specKey;
 }
 
@@ -3935,10 +3938,10 @@ void tableFullEdits() {
 std::optional<std::pair<size_t, std::string>> groupAt(const GroupLayout &layout, size_t index) {
     if (index < layout.detectedBegin || index >= layout.detectedEnd) return std::nullopt;
     std::optional<std::pair<size_t, std::string>> found;
-    for (NSUInteger g = 0; g < layout.groupStarts.count && g < layout.groupHeaders.count; g++) {
-        const size_t start = (size_t)layout.groupStarts[g].unsignedLongValue;
+    for (NSUInteger g = 0; g < layout.groupStarts.size() && g < layout.groupHeaders.size(); g++) {
+        const size_t start = (size_t)layout.groupStarts[g];
         if (start > index) break;
-        found = std::make_pair(start, std::string(layout.groupHeaders[g].UTF8String ?: ""));
+        found = std::make_pair(start, layout.groupHeaders[g]);
     }
     return found;
 }

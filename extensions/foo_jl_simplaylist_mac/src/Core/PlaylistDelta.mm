@@ -5,7 +5,7 @@
 //  See PlaylistDelta.h.
 //
 
-#import "PlaylistDelta.h"
+#include "PlaylistDelta.h"
 
 #include <algorithm>
 #include <memory>
@@ -99,14 +99,14 @@ void startOver(PlaylistDelta &delta) {
 // A group or subgroup start, and which of the old layout's it is.
 struct Start {
     size_t index;
-    NSUInteger old;
+    size_t old;
 };
 
-std::vector<Start> startsOf(NSArray<NSNumber *> *starts) {
+std::vector<Start> startsOf(const SharedList<int64_t> &starts) {
     std::vector<Start> result;
-    result.reserve(starts.count);
-    NSUInteger old = 0;
-    for (NSNumber *start in starts) result.push_back({(size_t)start.integerValue, old++});
+    result.reserve(starts.size());
+    size_t old = 0;
+    for (int64_t start : starts) result.push_back({(size_t)start, old++});
     return result;
 }
 
@@ -187,7 +187,7 @@ IndexRange dirtyAfter(const PlaylistEdit &edit, const std::optional<IndexRange> 
 }
 
 // Whether the starts left are every one of the old ones, in their order: then what's parallel to them is as it was.
-bool keepsEvery(const std::vector<Start> &starts, NSUInteger oldCount) {
+bool keepsEvery(const std::vector<Start> &starts, size_t oldCount) {
     if (starts.size() != oldCount) return false;
     for (size_t i = 0; i < starts.size(); i++) {
         if (starts[i].old != i) return false;
@@ -195,26 +195,27 @@ bool keepsEvery(const std::vector<Start> &starts, NSUInteger oldCount) {
     return true;
 }
 
-// The old array itself when no start moved, as an array is immutable once shared: a one-track edit at the end then
-// copies nothing (E1). Otherwise one pass, into an immutable array.
-NSArray<NSNumber *> *boxedStarts(const std::vector<Start> &starts, const std::vector<Start> &before, NSArray<NSNumber *> *old) {
-    bool moved = !keepsEvery(starts, old.count);
+// The old list itself when no start moved: a one-track edit at the end then copies nothing (E1).
+SharedList<int64_t> movedStarts(const std::vector<Start> &starts, const std::vector<Start> &before,
+                                const SharedList<int64_t> &old) {
+    bool moved = !keepsEvery(starts, old.size());
     for (size_t i = 0; !moved && i < starts.size(); i++) moved = starts[i].index != before[i].index;
     if (!moved) return old;
-    std::vector<NSNumber *> boxed;
-    boxed.reserve(starts.size());
-    for (const Start &start : starts) boxed.push_back(@(start.index));
-    return [[NSArray alloc] initWithObjects:boxed.data() count:boxed.size()];
+    std::vector<int64_t> indexes;
+    indexes.reserve(starts.size());
+    for (const Start &start : starts) indexes.push_back((int64_t)start.index);
+    return indexes;
 }
 
-// What's left of a parallel array: the old array itself if every start is, as touching each of its objects costs a
-// cache miss apiece on a long list (E1). Otherwise one pass.
-NSArray *keptFrom(NSArray *old, const std::vector<Start> &starts) {
-    if (keepsEvery(starts, old.count)) return old;
-    std::vector<__unsafe_unretained id> kept;
+// What's left of a parallel list: the old list itself if every start is, as copying each of its texts costs a cache miss
+// apiece on a long one (E1).
+template <class T>
+SharedList<T> keptFrom(const SharedList<T> &old, const std::vector<Start> &starts) {
+    if (keepsEvery(starts, old.size())) return old;
+    std::vector<T> kept;
     kept.reserve(starts.size());
     for (const Start &start : starts) kept.push_back(old[start.old]);
-    return [[NSArray alloc] initWithObjects:kept.data() count:kept.size()];
+    return kept;
 }
 
 // Where a window's end goes in an edit. Ends are only kept where no edit comes near them, so the
@@ -411,9 +412,9 @@ AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta, std:
     AppliedDelta applied;
     if (delta.replaceAll) return applied;
 
-    const NSUInteger groupCount = old.groupStarts.count;
+    const size_t groupCount = old.groupStarts.size();
     const bool flat = groupCount == 0;
-    const bool parallel = old.groupHeaders.count == groupCount && old.subgroupHeaders.count == old.subgroupStarts.count;
+    const bool parallel = old.groupHeaders.size() == groupCount && old.subgroupHeaders.size() == old.subgroupStarts.size();
     const bool window = !flat && !old.isFull() && old.detectedBegin < old.detectedEnd && old.detectedEnd <= old.itemCount;
     if (!flat && ((!old.isFull() && !window) || !parallel)) return applied;
 
@@ -465,11 +466,11 @@ AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta, std:
         }
         if (groups.empty()) return appliedToNothing(count);
         if (!window) shifted.detectedEnd = count;
-        shifted.groupStarts = boxedStarts(groups, groupsBefore, old.groupStarts);
+        shifted.groupStarts = movedStarts(groups, groupsBefore, old.groupStarts);
         shifted.groupHeaders = keptFrom(old.groupHeaders, groups);
-        shifted.subgroupStarts = boxedStarts(subgroups, subgroupsBefore, old.subgroupStarts);
+        shifted.subgroupStarts = movedStarts(subgroups, subgroupsBefore, old.subgroupStarts);
         shifted.subgroupHeaders = keptFrom(old.subgroupHeaders, subgroups);
-        shifted.groupDurations = old.groupDurations.count == groupCount ? keptFrom(old.groupDurations, groups) : @[];
+        shifted.groupDurations = old.groupDurations.size() == groupCount ? keptFrom(old.groupDurations, groups) : SharedList<double>();
     }
     applied.shifted = std::make_shared<const GroupLayout>(std::move(shifted));
     return applied;
@@ -581,7 +582,7 @@ size_t translateIndex(const std::vector<const PlaylistDelta *> &deltas, size_t i
 
 RefreshPlan planRefresh(const GroupLayout &shown, const std::optional<IndexRange> &shownDirty,
                         const std::vector<const PlaylistDelta *> &deltas) {
-    if (shown.groupStarts.count == 0) return RefreshPlan();
+    if (shown.groupStarts.empty()) return RefreshPlan();
 
     bool edited = false;
     GroupLayoutPtr layout = std::make_shared<const GroupLayout>(shown);
@@ -593,7 +594,7 @@ RefreshPlan planRefresh(const GroupLayout &shown, const std::optional<IndexRange
         layout = std::move(applied.shifted);
         dirty = applied.dirty;
     }
-    if (layout->groupStarts.count == 0) return RefreshPlan();
+    if (layout->groupStarts.empty()) return RefreshPlan();
 
     RefreshPlan plan;
     plan.shifted = layout;

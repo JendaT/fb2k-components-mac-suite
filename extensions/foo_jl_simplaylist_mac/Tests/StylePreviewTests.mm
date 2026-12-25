@@ -46,6 +46,8 @@
 // TEST_DEPS: src/Core/SimPlaylistSettings.cpp src/Core/PlaylistDelta.mm src/Core/DetectionCore.mm
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
@@ -912,22 +914,22 @@ void testSwitchPinTable() {
 // on, so a padded group's last track and a group's header both come up mid-list.
 // split: a track the groups break at too, as a regroup after a tag change finds them (D313); none by default.
 GroupLayout rawPadded(std::optional<size_t> split = std::nullopt) {
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
     size_t start = 0;
     size_t groups = 0;
     while (start < 240) {
-        [headers addObject:[NSString stringWithFormat:@"Album %lu", (unsigned long)headers.count]];
-        [starts addObject:@(start)];
+        headers.push_back("Album " + std::to_string(headers.size()));
+        starts.push_back(start);
         groups++;
         const size_t next = start + (groups % 2 == 1 ? 10 : 2);
         if (split && *split > start && *split < next) {
-            [headers addObject:[NSString stringWithFormat:@"Album %lu", (unsigned long)headers.count]];
-            [starts addObject:@(*split)];
+            headers.push_back("Album " + std::to_string(headers.size()));
+            starts.push_back(*split);
         }
         start = next;
     }
-    return makeGroupLayout(240, 240, starts, headers, @[], @[]);
+    return makeGroupLayout(240, 240, starts, headers, {}, {});
 }
 
 const NSSize kRoot = NSMakeSize(400, 328);

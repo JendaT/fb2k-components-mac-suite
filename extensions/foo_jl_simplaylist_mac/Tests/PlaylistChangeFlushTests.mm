@@ -15,9 +15,8 @@
 
 // TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/DetectionCore.mm src/Core/GroupLayout.mm
 
-#import <Foundation/Foundation.h>
 #include "../src/Core/PlaylistChangeFlush.h"
-#import "TestHarness.h"
+#include "TestHarness.h"
 
 #include <functional>
 #include <optional>
@@ -455,7 +454,7 @@ void testReorderedSpan() {
 }  // namespace
 
 int main(void) {
-    @autoreleasepool {
+    {
         testOneHopPerBurst();
         testWhatOneFlushHolds();
         testBoundNotes();

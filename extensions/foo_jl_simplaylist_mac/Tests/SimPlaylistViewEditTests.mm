@@ -19,6 +19,8 @@
 // TEST_DEPS: src/Core/SimPlaylistSettings.cpp
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
@@ -284,7 +286,7 @@ EditHost rowsHost() {
     made.view().groupColumnWidth = 0;
     [made.view() applySettings:simplaylist::styledViewSettings(s)];
     made.view().rowsColumns = @[column(@"builtin.album", @"%album%", 120), column(@"builtin.bpm", @"%BPM%", 50)];
-    const simplaylist::GroupLayout raw = simplaylist::makeGroupLayout(20, 20, @[@0, @5], @[@"Album 0", @"Album 1"], @[], @[]);
+    const simplaylist::GroupLayout raw = simplaylist::makeGroupLayout(20, 20, {0, 5}, {"Album 0", "Album 1"}, {}, {});
     [made.view() applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(s), 0)];
     return made;
 }
@@ -636,7 +638,7 @@ void testGridHasNone() {
     s.displayStyle = simplaylist::kDisplayStyleGrid;
     in.view().groupColumnWidth = 0;
     [in.view() applySettings:simplaylist::styledViewSettings(s)];
-    const simplaylist::GroupLayout raw = simplaylist::makeGroupLayout(20, 20, @[@0, @5], @[@"Album 0", @"Album 1"], @[], @[]);
+    const simplaylist::GroupLayout raw = simplaylist::makeGroupLayout(20, 20, {0, 5}, {"Album 0", "Album 1"}, {}, {});
     [in.view() applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(s), 0)];
     int places = 0;
     for (CGFloat y = 5; y < 300; y += 10) {

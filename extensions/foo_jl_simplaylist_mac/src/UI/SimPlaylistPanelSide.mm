@@ -14,6 +14,7 @@
 #import "SimPlaylistView.h"
 #import "SimPlaylistRowProvider.h"
 #import "../Core/GroupLayout.h"
+#import "../Core/GroupLists.h"
 #include "../Core/OpenPathTimers.h"
 #import "../Core/PlaylistCommands.h"
 #include "simplaylist/PlaylistRef.h"
@@ -29,6 +30,7 @@
 #import "../Integration/WelcomeCoordinator.h"
 
 #include <algorithm>
+#include <optional>
 
 // =============================================================================
 // THE KNOB WATCH
@@ -255,6 +257,17 @@ std::optional<double> SimPlaylistPanelSide::offsetOf(size_t index) {
     return offset;
 }
 
+// The two steps of deriving what's shown, as the open path's intervals.
+static void timeDeriveStep(simplaylist::DeriveStep step, bool ended) {
+    if (step == simplaylist::DeriveStep::Filter) {
+        if (ended) SPL_END(apply_filter);
+        else SPL_BEGIN(apply_filter);
+    } else {
+        if (ended) SPL_END(apply_pad);
+        else SPL_BEGIN(apply_pad);
+    }
+}
+
 // The session's push. Other groups, not the same ones under new settings: group badges go by group index, which can now
 // mean another group, and answers still in flight are dropped.
 //
@@ -263,21 +276,24 @@ std::optional<double> SimPlaylistPanelSide::offsetOf(size_t index) {
 void SimPlaylistPanelSide::push(const simplaylist::GroupLayout &raw, size_t estimatedK, bool groupsChanged) {
     if (groupsChanged) [m_rows groupsChanged];
     SPL_BEGIN(apply);
-    [m_view applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(*m_settings), estimatedK)];
+    [m_view applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(*m_settings), estimatedK,
+                                                                timeDeriveStep)];
     [m_rows rowsReplaced];
-    SPL_END(apply, (int32_t)raw.groupStarts.count);
+    SPL_END(apply, (int32_t)raw.groupStarts.size());
 }
 
 // What the headers show. It's always the layout's: detection sums it off main as it reads. The view numbers its groups
 // with any estimated ones in, so this comes after the push of those groups.
 void SimPlaylistPanelSide::pushDurations(const simplaylist::GroupLayout &raw) {
-    const BOOL shown = m_view.showGroupDuration && raw.groupStarts.count > 0 &&
-                       raw.groupDurations.count == raw.groupStarts.count;
+    const BOOL shown = m_view.showGroupDuration && !raw.groupStarts.empty() &&
+                       raw.groupDurations.size() == raw.groupStarts.size();
     SPL_BEGIN(dur_walk);
-    m_view.groupDurations = shown ? simplaylist::displayGroupDurations(raw.groupDurations, m_view.detectedGroupRange,
-                                                                       m_view.groupStarts.count)
-                                  : nil;
-    SPL_END(dur_walk, (int32_t)raw.groupStarts.count);
+    const auto durations = shown ? simplaylist::displayGroupDurations(raw.groupDurations,
+                                                                      simplaylist::indexRange(m_view.detectedGroupRange),
+                                                                      m_view.groupStarts.count)
+                                 : std::nullopt;
+    m_view.groupDurations = durations ? simplaylist::arrayOf(*durations) : nil;
+    SPL_END(dur_walk, (int32_t)raw.groupStarts.size());
 }
 
 void SimPlaylistPanelSide::reload() {

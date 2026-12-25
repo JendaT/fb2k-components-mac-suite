@@ -4,20 +4,21 @@
 //
 //  Unit tests for GroupLayout: deriving what the view shows from what detection produced.
 //  Detection here is the real loop (GroupBuilder.h) over fake tracks, and the derived
-//  arrays go into the real PlaylistLayoutModel. The oracle at the top is what the controller
+//  arrays go into the real LayoutModel. The oracle at the top is what the controller
 //  did before derive existed, moved verbatim. At the end, Rows' and Grid's derive (D170).
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/PlaylistLayoutModel.mm
 
-#import <Foundation/Foundation.h>
+// TEST_DEPS: src/Core/LayoutModel.cpp
+
 #include "simplaylist/DisplayStyle.h"
-#import "../src/Core/GroupBuilder.h"
-#import "../src/Core/GroupLayout.h"
+#include "../src/Core/GroupBuilder.h"
+#include "../src/Core/GroupLayout.h"
 #include "simplaylist/GroupPadding.h"
 #include "../src/Core/CoreNames.h"
-#import "../src/Core/PlaylistLayoutModel.h"
-#import "TestHarness.h"
+#include "../src/Core/LayoutModel.h"
+#include "TestHarness.h"
+#include "simplaylist/tests/CheckList.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,8 +36,8 @@ uint64_t nextRand() {
     g_rngState ^= g_rngState << 17;
     return g_rngState;
 }
-long randRange(long lo, long hi) {  // inclusive
-    return lo + (long)(nextRand() % (uint64_t)(hi - lo + 1));
+int64_t randRange(int64_t lo, int64_t hi) {  // inclusive
+    return lo + (int64_t)(nextRand() % (uint64_t)(hi - lo + 1));
 }
 
 // ---------------------------------------------------------------------------
@@ -46,59 +47,54 @@ long randRange(long lo, long hi) {  // inclusive
 // ---------------------------------------------------------------------------
 
 struct OracleView {
-    NSArray<NSNumber *> *groupStarts;
-    NSArray<NSNumber *> *subgroupStarts;
-    NSArray<NSString *> *subgroupHeaders;
-    NSArray<NSNumber *> *subgroupCountPerGroup;
-    NSArray<NSNumber *> *groupPaddingRows;
+    SharedList<int64_t> groupStarts;
+    SharedList<int64_t> subgroupStarts;
+    SharedList<std::string> subgroupHeaders;
+    SharedList<int64_t> subgroupCountPerGroup;
+    SharedList<int64_t> groupPaddingRows;
 };
 
 void oracleUpdateCounts(OracleView &v) {
-    NSArray<NSNumber *> *groupStarts = v.groupStarts;
-    NSArray<NSNumber *> *subgroupStarts = v.subgroupStarts;
-    std::vector<NSInteger> rawCounts(groupStarts.count, 0);
-    NSUInteger groupIndex = 0;
-    for (NSNumber *subgroupStart in subgroupStarts) {
-        NSInteger sgIndex = [subgroupStart integerValue];
-        while (groupIndex + 1 < groupStarts.count && [groupStarts[groupIndex + 1] integerValue] <= sgIndex) {
+    const SharedList<int64_t> groupStarts = v.groupStarts;
+    const SharedList<int64_t> subgroupStarts = v.subgroupStarts;
+    std::vector<int64_t> rawCounts(groupStarts.size(), 0);
+    size_t groupIndex = 0;
+    for (int64_t sgIndex : subgroupStarts) {
+        while (groupIndex + 1 < groupStarts.size() && groupStarts[groupIndex + 1] <= sgIndex) {
             groupIndex++;
         }
         if (groupIndex < rawCounts.size()) {
             rawCounts[groupIndex]++;
         }
     }
-    NSMutableArray<NSNumber *> *counts = [NSMutableArray arrayWithCapacity:rawCounts.size()];
-    for (NSInteger c : rawCounts) {
-        [counts addObject:@(c)];
-    }
-    v.subgroupCountPerGroup = counts;
+    v.subgroupCountPerGroup = rawCounts;
 }
 
 void oracleFilter(OracleView &v, bool hideSingleSubgroup) {
     if (!hideSingleSubgroup) return;
-    NSArray<NSNumber *> *groupStarts = v.groupStarts;
-    NSArray<NSNumber *> *subgroupStarts = v.subgroupStarts;
-    NSArray<NSString *> *subgroupHeaders = v.subgroupHeaders;
-    NSArray<NSNumber *> *subgroupCountPerGroup = v.subgroupCountPerGroup;
-    if (subgroupStarts.count == 0 || groupStarts.count == 0) return;
-    if (subgroupHeaders.count != subgroupStarts.count) return;
-    NSMutableArray<NSNumber *> *filteredStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *filteredHeaders = [NSMutableArray array];
-    NSUInteger groupIndex = 0;
-    for (NSUInteger i = 0; i < subgroupStarts.count; i++) {
-        NSInteger sgIndex = [subgroupStarts[i] integerValue];
-        while (groupIndex + 1 < groupStarts.count && [groupStarts[groupIndex + 1] integerValue] <= sgIndex) {
+    const SharedList<int64_t> groupStarts = v.groupStarts;
+    const SharedList<int64_t> subgroupStarts = v.subgroupStarts;
+    const SharedList<std::string> subgroupHeaders = v.subgroupHeaders;
+    const SharedList<int64_t> subgroupCountPerGroup = v.subgroupCountPerGroup;
+    if (subgroupStarts.size() == 0 || groupStarts.size() == 0) return;
+    if (subgroupHeaders.size() != subgroupStarts.size()) return;
+    std::vector<int64_t> filteredStarts;
+    std::vector<std::string> filteredHeaders;
+    size_t groupIndex = 0;
+    for (size_t i = 0; i < subgroupStarts.size(); i++) {
+        int64_t sgIndex = subgroupStarts[i];
+        while (groupIndex + 1 < groupStarts.size() && groupStarts[groupIndex + 1] <= sgIndex) {
             groupIndex++;
         }
-        if (groupIndex < subgroupCountPerGroup.count) {
-            NSInteger count = [subgroupCountPerGroup[groupIndex] integerValue];
+        if (groupIndex < subgroupCountPerGroup.size()) {
+            int64_t count = subgroupCountPerGroup[groupIndex];
             if (count > 1) {
-                [filteredStarts addObject:subgroupStarts[i]];
-                [filteredHeaders addObject:subgroupHeaders[i]];
+                filteredStarts.push_back(subgroupStarts[i]);
+                filteredHeaders.push_back(subgroupHeaders[i]);
             }
         }
     }
-    if (filteredStarts.count != subgroupStarts.count) {
+    if (filteredStarts.size() != subgroupStarts.size()) {
         v.subgroupStarts = filteredStarts;
         v.subgroupHeaders = filteredHeaders;
         oracleUpdateCounts(v);
@@ -113,16 +109,16 @@ OracleView oracleApply(const GroupLayout &raw, const DisplayPolicy &p) {
     oracleUpdateCounts(v);
     oracleFilter(v, p.hideSingleSubgroup);
 
-    NSArray<NSNumber *> *groupStarts = raw.groupStarts;
-    const NSInteger lastGroupEnd = (NSInteger)raw.detectedEnd;
-    NSMutableArray<NSNumber *> *paddingRows = [NSMutableArray arrayWithCapacity:groupStarts.count];
-    for (NSUInteger g = 0; g < groupStarts.count; g++) {
-        NSInteger groupStart = [groupStarts[g] integerValue];
-        NSInteger groupEnd = (g + 1 < groupStarts.count) ? [groupStarts[g + 1] integerValue] : lastGroupEnd;
-        NSInteger trackCount = groupEnd - groupStart;
-        NSInteger subgroupsInGroup = (g < v.subgroupCountPerGroup.count) ? [v.subgroupCountPerGroup[g] integerValue] : 0;
-        [paddingRows addObject:@(paddingRowsForGroup(trackCount, subgroupsInGroup, p.albumArtSize, p.rowHeight,
-                                                     p.headerStyle, p.inlineSpacingRows))];
+    const SharedList<int64_t> groupStarts = raw.groupStarts;
+    const int64_t lastGroupEnd = (int64_t)raw.detectedEnd;
+    std::vector<int64_t> paddingRows;
+    for (size_t g = 0; g < groupStarts.size(); g++) {
+        int64_t groupStart = groupStarts[g];
+        int64_t groupEnd = (g + 1 < groupStarts.size()) ? groupStarts[g + 1] : lastGroupEnd;
+        int64_t trackCount = groupEnd - groupStart;
+        int64_t subgroupsInGroup = (g < v.subgroupCountPerGroup.size()) ? v.subgroupCountPerGroup[g] : 0;
+        paddingRows.push_back(paddingRowsForGroup(trackCount, subgroupsInGroup, p.albumArtSize, p.rowHeight,
+                                                     p.headerStyle, p.inlineSpacingRows));
     }
     v.groupPaddingRows = paddingRows;
     return v;
@@ -148,10 +144,10 @@ GroupLayout scanRange(const FakeTracks &tracks, size_t begin, size_t end, bool f
     GroupBuildCallbacks cb;
     cb.formatHeader = [&](size_t i) { return tracks[i].header.c_str(); };
     cb.formatSubgroup = [&](size_t i) { return tracks[i].subgroup.c_str(); };
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    NSMutableArray<NSString *> *headers = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *subStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subHeaders = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
+    std::vector<int64_t> subStarts;
+    std::vector<std::string> subHeaders;
     buildGroups(begin, end, true, first, scan.currentHeader, scan.detector, cb, starts, headers, subStarts, subHeaders);
     GroupLayout layout;
     layout.itemCount = tracks.size();
@@ -174,6 +170,10 @@ GroupLayout detectPrefixOf(const FakeTracks &tracks, size_t k, bool showFirst) {
     return scanRange(tracks, 0, k, true, head);
 }
 
+SharedList<int64_t> partOf(const SharedList<int64_t> &list, IndexRange range) {
+    return std::vector<int64_t>(list.begin() + (std::ptrdiff_t)range.begin, list.begin() + (std::ptrdiff_t)range.end);
+}
+
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
@@ -188,17 +188,17 @@ FakeTracks goldenTracks() {
     };
 }
 
-FakeTracks randomTracks(long count) {
+FakeTracks randomTracks(int64_t count) {
     FakeTracks tracks;
     int album = 0;
-    while ((long)tracks.size() < count) {
+    while ((int64_t)tracks.size() < count) {
         album++;
         // Same header twice in a row, now and then: one group, whatever its tracks say.
         if (randRange(0, 9) == 0) album--;
         const std::string header = "Album " + std::to_string(album);
-        const long discs = randRange(0, 3);
-        const long albumTracks = randRange(1, 12);
-        for (long t = 0; t < albumTracks && (long)tracks.size() < count; t++) {
+        const int64_t discs = randRange(0, 3);
+        const int64_t albumTracks = randRange(1, 12);
+        for (int64_t t = 0; t < albumTracks && (int64_t)tracks.size() < count; t++) {
             std::string disc;
             if (discs > 0) disc = "Disc " + std::to_string(1 + t * discs / albumTracks);
             // A missing tag in the middle of a disc doesn't start anything.
@@ -212,39 +212,34 @@ FakeTracks randomTracks(long count) {
 #define CHECK_DISPLAY_EQ(a, b, what)                                                     \
     do {                                                                                 \
         CHECK_EQ((a).itemCount, (b).itemCount, what " itemCount");                       \
-        checkArray((a).groupStarts, (b).groupStarts, what " groupStarts");               \
-        checkArray((a).groupHeaders, (b).groupHeaders, what " groupHeaders");            \
-        checkArray((a).groupPaddingRows, (b).groupPaddingRows, what " padding");         \
-        checkArray((a).subgroupStarts, (b).subgroupStarts, what " subgroupStarts");      \
-        checkArray((a).subgroupHeaders, (b).subgroupHeaders, what " subgroupHeaders");   \
-        checkArray((a).subgroupCountPerGroup, (b).subgroupCountPerGroup, what " counts"); \
+        checkList((a).groupStarts, (b).groupStarts, what " groupStarts");               \
+        checkList((a).groupHeaders, (b).groupHeaders, what " groupHeaders");            \
+        checkList((a).groupPaddingRows, (b).groupPaddingRows, what " padding");         \
+        checkList((a).subgroupStarts, (b).subgroupStarts, what " subgroupStarts");      \
+        checkList((a).subgroupHeaders, (b).subgroupHeaders, what " subgroupHeaders");   \
+        checkList((a).subgroupCountPerGroup, (b).subgroupCountPerGroup, what " counts"); \
     } while (0)
 
 // Into the real model, the way the view's arrays go, and check a row for every track.
 void checkAgainstModel(const DisplayLayout &d, const DisplayPolicy &p) {
-    PlaylistLayoutModel *model = [[PlaylistLayoutModel alloc] init];
+    LayoutModel model;
     model.rowHeight = p.rowHeight;
     model.headerHeight = p.rowHeight + 6;
-    model.headerDisplayStyle = p.headerStyle;
-    model.itemCount = (NSInteger)d.itemCount;
-    model.groupStarts = d.groupStarts;
-    model.subgroupStarts = d.subgroupStarts;
-    model.subgroupHeaders = d.subgroupHeaders;
-    model.subgroupCountPerGroup = d.subgroupCountPerGroup;
-    model.groupPaddingRows = d.groupPaddingRows;
-    [model rebuildPaddingCache];
-    [model rebuildSubgroupRowCache];
+    model.setHeaderDisplayStyle(p.headerStyle);
+    model.setLayout(d);
+    model.rebuildPaddingCache();
+    model.rebuildSubgroupRowCache();
 
-    NSInteger padding = 0;
-    for (NSNumber *rows in d.groupPaddingRows) padding += rows.integerValue;
-    const NSInteger headers = (p.headerStyle == 3) ? 0 : (NSInteger)d.groupStarts.count;
-    CHECK_EQ([model rowCount], (NSInteger)d.itemCount + headers + (NSInteger)d.subgroupStarts.count + padding, "row count");
+    int64_t padding = 0;
+    for (int64_t rows : d.groupPaddingRows) padding += rows;
+    const int64_t headers = (p.headerStyle == 3) ? 0 : (int64_t)d.groupStarts.size();
+    CHECK_EQ(model.rowCount(), (int64_t)d.itemCount + headers + (int64_t)d.subgroupStarts.size() + padding, "row count");
 
-    NSInteger lastRow = -1;
-    for (NSInteger i = 0; i < (NSInteger)d.itemCount; i++) {
-        const NSInteger row = [model rowForPlaylistIndex:i];
-        if (row <= lastRow || [model playlistIndexForRow:row] != i) {
-            CHECK_EQ([model playlistIndexForRow:row], i, "row mapping");
+    int64_t lastRow = -1;
+    for (int64_t i = 0; i < (int64_t)d.itemCount; i++) {
+        const int64_t row = model.rowForPlaylistIndex(i);
+        if (row <= lastRow || model.playlistIndexForRow(row) != i) {
+            CHECK_EQ(model.playlistIndexForRow(row), i, "row mapping");
             CHECK(row > lastRow, "rows ascend");
         }
         lastRow = row;
@@ -255,11 +250,11 @@ void checkAgainstModel(const DisplayLayout &d, const DisplayPolicy &p) {
 struct GoldenRow {
     bool showFirst;
     bool hideSingle;
-    long style;
-    NSArray<NSNumber *> *subgroupStarts;
-    NSArray<NSString *> *subgroupHeaders;
-    NSArray<NSNumber *> *counts;
-    NSArray<NSNumber *> *padding;
+    int64_t style;
+    std::vector<int64_t> subgroupStarts;
+    std::vector<std::string> subgroupHeaders;
+    std::vector<int64_t> counts;
+    std::vector<int64_t> padding;
 };
 
 }  // namespace
@@ -270,7 +265,7 @@ static int shownSeconds(double seconds) {
 }
 
 int main() {
-    @autoreleasepool {
+    {
         {
             // P9-D10: with no group pattern the key is byte for byte what every layout file was written under.
             g_context = "the spec key, golden";
@@ -346,7 +341,7 @@ int main() {
 
         {
             g_context = "isFull";
-            GroupLayout layout = makeGroupLayout(10, 10, @[@0], @[@"a"], @[], @[]);
+            GroupLayout layout = makeGroupLayout(10, 10, {0}, {"a"}, {}, {});
             CHECK(layout.isFull(), "the whole list");
             layout.detectedEnd = 5;
             CHECK(!layout.isFull(), "a window at the top");
@@ -359,9 +354,9 @@ int main() {
 
         {
             g_context = "equalRaw is about the groups";
-            GroupLayout a = makeGroupLayout(10, 10, @[@0], @[@"a"], @[], @[]);
+            GroupLayout a = makeGroupLayout(10, 10, {0}, {"a"}, {}, {});
             GroupLayout b = a;
-            b.groupDurations = @[@12];
+            b.groupDurations = {12};
             b.fingerprint = 5;
             b.specKey = "x";
             CHECK(equalRaw(a, b), "durations and the fingerprint don't move a row");
@@ -375,16 +370,16 @@ int main() {
         //
         // With showFirst off, D's second disc is its only emitted subgroup, so hideSingle
         // takes that too. It's what the controller did, and it stays.
-        NSArray<NSNumber *> *allStarts = @[@0, @2, @4, @8, @9];
-        NSArray<NSString *> *allHeaders = @[@"Disc 1", @"Disc 2", @"Disc 1", @"Disc 1", @"Disc 2"];
+        const std::vector<int64_t> allStarts = {0, 2, 4, 8, 9};
+        const std::vector<std::string> allHeaders = {"Disc 1", "Disc 2", "Disc 1", "Disc 1", "Disc 2"};
         const std::vector<GoldenRow> goldenRows = {
-            {true, false, 0, allStarts, allHeaders, @[@2, @1, @0, @2], @[@0, @1, @2, @0]},
-            {true, true, 0, @[@0, @2, @8, @9], @[@"Disc 1", @"Disc 2", @"Disc 1", @"Disc 2"], @[@2, @0, @0, @2], @[@0, @2, @2, @0]},
-            {false, false, 0, @[@2, @9], @[@"Disc 2", @"Disc 2"], @[@1, @0, @0, @1], @[@0, @2, @2, @1]},
-            {false, true, 0, @[], @[], @[@0, @0, @0, @0], @[@0, @2, @2, @2]},
-            {true, false, 2, allStarts, allHeaders, @[@2, @1, @0, @2], @[@1, @1, @1, @1]},
-            {true, true, 2, @[@0, @2, @8, @9], @[@"Disc 1", @"Disc 2", @"Disc 1", @"Disc 2"], @[@2, @0, @0, @2], @[@1, @1, @1, @1]},
-            {true, false, 3, allStarts, allHeaders, @[@2, @1, @0, @2], @[@1, @3, @4, @2]},
+            {true, false, 0, allStarts, allHeaders, {2, 1, 0, 2}, {0, 1, 2, 0}},
+            {true, true, 0, {0, 2, 8, 9}, {"Disc 1", "Disc 2", "Disc 1", "Disc 2"}, {2, 0, 0, 2}, {0, 2, 2, 0}},
+            {false, false, 0, {2, 9}, {"Disc 2", "Disc 2"}, {1, 0, 0, 1}, {0, 2, 2, 1}},
+            {false, true, 0, {}, {}, {0, 0, 0, 0}, {0, 2, 2, 2}},
+            {true, false, 2, allStarts, allHeaders, {2, 1, 0, 2}, {1, 1, 1, 1}},
+            {true, true, 2, {0, 2, 8, 9}, {"Disc 1", "Disc 2", "Disc 1", "Disc 2"}, {2, 0, 0, 2}, {1, 1, 1, 1}},
+            {true, false, 3, allStarts, allHeaders, {2, 1, 0, 2}, {1, 3, 4, 2}},
         };
         for (const GoldenRow &row : goldenRows) {
             g_context = "golden showFirst=" + std::to_string(row.showFirst) + " hideSingle=" +
@@ -398,12 +393,12 @@ int main() {
             const GroupLayout raw = detectAll(golden, row.showFirst);
             const DisplayLayout d = deriveDisplayLayout(raw, p);
             CHECK_EQ(d.itemCount, 10, "item count");
-            checkArray(d.groupStarts, @[@0, @4, @6, @8], "group starts");
-            checkArray(d.groupHeaders, @[@"A", @"B", @"C", @"D"], "group headers");
-            checkArray(d.subgroupStarts, row.subgroupStarts, "subgroup starts");
-            checkArray(d.subgroupHeaders, row.subgroupHeaders, "subgroup headers");
-            checkArray(d.subgroupCountPerGroup, row.counts, "counts");
-            checkArray(d.groupPaddingRows, row.padding, "padding");
+            checkList(d.groupStarts, {0, 4, 6, 8}, "group starts");
+            checkList(d.groupHeaders, {"A", "B", "C", "D"}, "group headers");
+            checkList(d.subgroupStarts, row.subgroupStarts, "subgroup starts");
+            checkList(d.subgroupHeaders, row.subgroupHeaders, "subgroup headers");
+            checkList(d.subgroupCountPerGroup, row.counts, "counts");
+            checkList(d.groupPaddingRows, row.padding, "padding");
             checkAgainstModel(d, p);
         }
 
@@ -411,27 +406,27 @@ int main() {
         g_context = "raw is raw";
         {
             GroupLayout raw = detectAll(golden, true);
-            NSArray *before = raw.subgroupStarts;
+            const SharedList<int64_t> before = raw.subgroupStarts;
             DisplayPolicy p;
             p.hideSingleSubgroup = true;
             p.rowHeight = 22;
             const DisplayLayout d = deriveDisplayLayout(raw, p);
-            CHECK(raw.subgroupStarts == before, "same array");
-            CHECK_EQ(raw.subgroupStarts.count, 5, "single subgroups kept");
-            CHECK_EQ(d.subgroupStarts.count, 4, "the display lost one");
+            CHECK(raw.subgroupStarts.same(before), "same array");
+            CHECK_EQ(raw.subgroupStarts.size(), 5, "single subgroups kept");
+            CHECK_EQ(d.subgroupStarts.size(), 4, "the display lost one");
 
             p.hideSingleSubgroup = false;
             const DisplayLayout shared = deriveDisplayLayout(raw, p);
-            CHECK(shared.groupStarts == raw.groupStarts, "group starts shared, no boxing");
-            CHECK(shared.groupHeaders == raw.groupHeaders, "group headers shared");
-            CHECK(shared.subgroupStarts == raw.subgroupStarts, "subgroup starts shared");
-            CHECK(shared.subgroupHeaders == raw.subgroupHeaders, "subgroup headers shared");
+            CHECK(shared.groupStarts.same(raw.groupStarts), "group starts shared, no boxing");
+            CHECK(shared.groupHeaders.same(raw.groupHeaders), "group headers shared");
+            CHECK(shared.subgroupStarts.same(raw.subgroupStarts), "subgroup starts shared");
+            CHECK(shared.subgroupHeaders.same(raw.subgroupHeaders), "subgroup headers shared");
 
             // hideSingle with nothing to hide
             GroupLayout twoDiscs = detectAll({{"A", "Disc 1"}, {"A", "Disc 2"}}, true);
             p.hideSingleSubgroup = true;
             const DisplayLayout unfiltered = deriveDisplayLayout(twoDiscs, p);
-            CHECK(unfiltered.subgroupStarts == twoDiscs.subgroupStarts, "nothing filtered, nothing copied");
+            CHECK(unfiltered.subgroupStarts.same(twoDiscs.subgroupStarts), "nothing filtered, nothing copied");
         }
 
         // Starts and headers out of step: leave both alone rather than drop them unevenly.
@@ -440,16 +435,16 @@ int main() {
             GroupLayout raw;
             raw.itemCount = 4;
             raw.detectedEnd = 4;
-            raw.groupStarts = @[@0];
-            raw.groupHeaders = @[@"A"];
-            raw.subgroupStarts = @[@1];
-            raw.subgroupHeaders = @[];
+            raw.groupStarts = {0};
+            raw.groupHeaders = {"A"};
+            raw.subgroupStarts = {1};
+            raw.subgroupHeaders = {};
             DisplayPolicy p;
             p.hideSingleSubgroup = true;
             p.rowHeight = 22;
             const DisplayLayout d = deriveDisplayLayout(raw, p);
-            checkArray(d.subgroupStarts, @[@1], "kept");
-            checkArray(d.subgroupCountPerGroup, @[@1], "counted");
+            checkList(d.subgroupStarts, {1}, "kept");
+            checkList(d.subgroupCountPerGroup, {1}, "counted");
         }
 
         g_context = "empty and flat";
@@ -459,16 +454,16 @@ int main() {
             p.rowHeight = 22;
             const DisplayLayout d = deriveDisplayLayout(empty, p);
             CHECK_EQ(d.itemCount, 0, "no items");
-            checkArray(d.groupStarts, @[], "no groups");
-            checkArray(d.groupPaddingRows, @[], "no padding");
-            checkArray(d.subgroupCountPerGroup, @[], "no counts");
+            checkList(d.groupStarts, {}, "no groups");
+            checkList(d.groupPaddingRows, {}, "no padding");
+            checkList(d.subgroupCountPerGroup, {}, "no counts");
 
             GroupLayout flat;
             flat.itemCount = 50;
             flat.detectedEnd = 50;
             const DisplayLayout flatDisplay = deriveDisplayLayout(flat, p);
             CHECK_EQ(flatDisplay.itemCount, 50, "item count without groups");
-            checkArray(flatDisplay.groupStarts, @[], "still no groups");
+            checkList(flatDisplay.groupStarts, {}, "still no groups");
             checkAgainstModel(flatDisplay, p);
         }
 
@@ -487,11 +482,11 @@ int main() {
             p.rowHeight = 22;
             const DisplayLayout d = deriveDisplayLayout(prefix, p);
             // D so far: one track, one subgroup. 4 content rows, so 2 of padding.
-            const NSUInteger lastDetected = NSMaxRange(d.detectedGroups) - 1;
-            CHECK_EQ(d.groupPaddingRows[lastDetected].integerValue, paddingRowsForGroup(1, 1, 64, 22, 0, 0), "by the formula");
-            CHECK_EQ(d.groupPaddingRows[lastDetected].integerValue, 2, "by hand");
+            const size_t lastDetected = d.detectedGroups.end - 1;
+            CHECK_EQ(d.groupPaddingRows[lastDetected], paddingRowsForGroup(1, 1, 64, 22, 0, 0), "by the formula");
+            CHECK_EQ(d.groupPaddingRows[lastDetected], 2, "by hand");
             const DisplayLayout whole = deriveDisplayLayout(detectAll(tracks, true), p);
-            CHECK_EQ([whole.groupPaddingRows.lastObject integerValue], 0, "enough tracks once detected");
+            CHECK_EQ(whole.groupPaddingRows.back(), 0, "enough tracks once detected");
             checkAgainstModel(d, p);
         }
 
@@ -500,12 +495,12 @@ int main() {
         // puts a full scan up in its place, so the first of these is what shows after one (M3).
         g_rngState = 0x5EED5EED;
         for (int round = 0; round < 60; round++) {
-            const long count = randRange(1, 48);
+            const int64_t count = randRange(1, 48);
             const FakeTracks tracks = randomTracks(count);
             for (int showFirst = 0; showFirst <= 1; showFirst++) {
                 const GroupLayout full = detectAll(tracks, showFirst);
                 for (int hideSingle = 0; hideSingle <= 1; hideSingle++) {
-                    for (long style = 0; style <= 3; style++) {
+                    for (int64_t style = 0; style <= 3; style++) {
                         DisplayPolicy p;
                         p.hideSingleSubgroup = hideSingle;
                         p.albumArtSize = (double)randRange(0, 200);
@@ -518,10 +513,10 @@ int main() {
 
                         const DisplayLayout d = deriveDisplayLayout(full, p);
                         const OracleView oracle = oracleApply(full, p);
-                        checkArray(d.subgroupStarts, oracle.subgroupStarts, "oracle subgroup starts");
-                        checkArray(d.subgroupHeaders, oracle.subgroupHeaders, "oracle subgroup headers");
-                        checkArray(d.subgroupCountPerGroup, oracle.subgroupCountPerGroup, "oracle counts");
-                        checkArray(d.groupPaddingRows, oracle.groupPaddingRows, "oracle padding");
+                        checkList(d.subgroupStarts, oracle.subgroupStarts, "oracle subgroup starts");
+                        checkList(d.subgroupHeaders, oracle.subgroupHeaders, "oracle subgroup headers");
+                        checkList(d.subgroupCountPerGroup, oracle.subgroupCountPerGroup, "oracle counts");
+                        checkList(d.groupPaddingRows, oracle.groupPaddingRows, "oracle padding");
                         checkAgainstModel(d, p);
 
                         for (size_t k = 1; k < tracks.size(); k++) {
@@ -529,9 +524,9 @@ int main() {
                             const GroupLayout prefix = detectPrefixOf(tracks, k, showFirst);
                             const DisplayLayout prefixDisplay = deriveDisplayLayout(prefix, p);
                             const OracleView prefixOracle = oracleApply(prefix, p);
-                            const NSRange real = prefixDisplay.detectedGroups;
-                            checkArray([prefixDisplay.groupPaddingRows subarrayWithRange:real], prefixOracle.groupPaddingRows, "prefix padding");
-                            checkArray([prefixDisplay.subgroupCountPerGroup subarrayWithRange:real], prefixOracle.subgroupCountPerGroup, "prefix counts");
+                            const IndexRange real = prefixDisplay.detectedGroups;
+                            checkList(partOf(prefixDisplay.groupPaddingRows, real), prefixOracle.groupPaddingRows.values(), "prefix padding");
+                            checkList(partOf(prefixDisplay.subgroupCountPerGroup, real), prefixOracle.subgroupCountPerGroup.values(), "prefix counts");
                         }
                     }
                 }
@@ -553,33 +548,33 @@ int main() {
             other.detectedEnd--;
             CHECK(!equalRaw(base, other), "detected end");
             other = base;
-            other.groupStarts = @[@0, @4, @6, @9];
+            other.groupStarts = {0, 4, 6, 9};
             CHECK(!equalRaw(base, other), "group starts");
             other = base;
-            other.groupHeaders = @[@"A", @"B", @"C", @"E"];
+            other.groupHeaders = {"A", "B", "C", "E"};
             CHECK(!equalRaw(base, other), "group headers");
             other = base;
-            other.subgroupStarts = @[@0, @2, @4, @8];
+            other.subgroupStarts = {0, 2, 4, 8};
             CHECK(!equalRaw(base, other), "subgroup starts");
             other = base;
-            other.subgroupHeaders = @[@"Disc 1", @"Disc 2", @"Disc 1", @"Disc 1", @"Disc 3"];
+            other.subgroupHeaders = {"Disc 1", "Disc 2", "Disc 1", "Disc 1", "Disc 3"};
             CHECK(!equalRaw(base, other), "subgroup headers");
             CHECK(!equalRaw(detectAll(golden, true), detectAll(golden, false)), "showFirst shapes raw");
         }
 
         g_context = "makeGroupLayout";
         {
-            NSMutableArray<NSNumber *> *starts = [@[@0, @4] mutableCopy];
-            NSMutableArray<NSString *> *headers = [@[@"A", @"B"] mutableCopy];
-            const GroupLayout layout = makeGroupLayout(9, 6, starts, headers, nil, nil);
+            std::vector<int64_t> starts = {0, 4};
+            std::vector<std::string> headers = {"A", "B"};
+            const GroupLayout layout = makeGroupLayout(9, 6, starts, headers);
             CHECK_EQ(layout.itemCount, 9, "item count");
             CHECK_EQ(layout.detectedEnd, 6, "detected end");
-            CHECK(layout.subgroupStarts != nil && layout.subgroupStarts.count == 0, "nil subgroup starts come out empty");
-            CHECK(layout.subgroupHeaders != nil && layout.subgroupHeaders.count == 0, "nil subgroup headers come out empty");
-            [starts addObject:@6];
-            [headers addObject:@"C"];
-            CHECK_EQ(layout.groupStarts.count, 2, "starts don't follow the array they came from");
-            CHECK_EQ(layout.groupHeaders.count, 2, "headers don't follow the array they came from");
+            CHECK(layout.subgroupStarts.empty(), "no subgroup starts come out empty");
+            CHECK(layout.subgroupHeaders.empty(), "no subgroup headers come out empty");
+            starts.push_back(6);
+            headers.push_back("C");
+            CHECK_EQ(layout.groupStarts.size(), 2, "starts don't follow the list they came from");
+            CHECK_EQ(layout.groupHeaders.size(), 2, "headers don't follow the list they came from");
         }
 
         g_context = "flatLayout";
@@ -592,34 +587,28 @@ int main() {
             p.rowHeight = 22;
             const DisplayLayout display = deriveDisplayLayout(flat, p);
             CHECK_EQ(display.itemCount, 7, "the view gets the item count");
-            CHECK_EQ(display.groupStarts.count, 0, "no groups");
-            CHECK_EQ(display.groupPaddingRows.count, 0, "no padding");
-            PlaylistLayoutModel *model = [[PlaylistLayoutModel alloc] init];
-            model.itemCount = (NSInteger)display.itemCount;
-            model.rowHeight = 22;
+            CHECK_EQ(display.groupStarts.size(), 0, "no groups");
+            CHECK_EQ(display.groupPaddingRows.size(), 0, "no padding");
+            LayoutModel model;
             model.headerHeight = 22;
-            model.groupStarts = display.groupStarts;
-            model.groupPaddingRows = display.groupPaddingRows;
-            model.subgroupStarts = display.subgroupStarts;
-            model.subgroupHeaders = display.subgroupHeaders;
-            model.subgroupCountPerGroup = display.subgroupCountPerGroup;
-            [model rebuildPaddingCache];
-            [model rebuildSubgroupRowCache];
-            CHECK_EQ([model rowCount], 7, "every row a track");
-            CHECK_EQ([model playlistIndexForRow:3], 3, "row 3 is track 3");
+            model.setLayout(display);
+            model.rebuildPaddingCache();
+            model.rebuildSubgroupRowCache();
+            CHECK_EQ(model.rowCount(), 7, "every row a track");
+            CHECK_EQ(model.playlistIndexForRow(3), 3, "row 3 is track 3");
         }
 
         // Rows and Grid (D170): every group as detected, no padding and no subgroup rows, whatever the rest of the
         // policy says. The model takes the view's header style, Rows' light (0) or none (3), Grid's 3, and Rows' row.
-        const long kStyled[] = {kDisplayStyleRows, kDisplayStyleGrid};
+        const int64_t kStyled[] = {kDisplayStyleRows, kDisplayStyleGrid};
         g_context = "styled: a full layout";
         {
             for (int showFirst = 0; showFirst <= 1; showFirst++) {
                 const GroupLayout raw = detectAll(golden, showFirst);
-                CHECK(raw.subgroupStarts.count > 0, "subgroups to drop");
-                for (long style : kStyled) {
+                CHECK(raw.subgroupStarts.size() > 0, "subgroups to drop");
+                for (int64_t style : kStyled) {
                     for (int hideSingle = 0; hideSingle <= 1; hideSingle++) {
-                        for (long headerStyle = 0; headerStyle <= 3; headerStyle++) {
+                        for (int64_t headerStyle = 0; headerStyle <= 3; headerStyle++) {
                             DisplayPolicy p;
                             p.hideSingleSubgroup = hideSingle;
                             p.albumArtSize = 154;
@@ -629,14 +618,14 @@ int main() {
                             p.displayStyle = style;
                             const DisplayLayout d = deriveDisplayLayout(raw, p);
                             CHECK_EQ(d.itemCount, 10, "item count");
-                            CHECK(d.groupStarts == raw.groupStarts, "the raw's own starts");
-                            CHECK(d.groupHeaders == raw.groupHeaders, "the raw's own headers");
-                            checkArray(d.groupPaddingRows, @[@0, @0, @0, @0], "no padding, one per group");
-                            checkArray(d.subgroupCountPerGroup, @[@0, @0, @0, @0], "no subgroups counted");
-                            checkArray(d.subgroupStarts, @[], "no subgroup starts");
-                            checkArray(d.subgroupHeaders, @[], "no subgroup headers");
-                            CHECK(NSEqualRanges(d.detectedGroups, NSMakeRange(0, 4)), "every group detected");
-                            for (long modelStyle : {0L, 3L}) {
+                            CHECK(d.groupStarts.same(raw.groupStarts), "the raw's own starts");
+                            CHECK(d.groupHeaders.same(raw.groupHeaders), "the raw's own headers");
+                            checkList(d.groupPaddingRows, {0, 0, 0, 0}, "no padding, one per group");
+                            checkList(d.subgroupCountPerGroup, {0, 0, 0, 0}, "no subgroups counted");
+                            checkList(d.subgroupStarts, {}, "no subgroup starts");
+                            checkList(d.subgroupHeaders, {}, "no subgroup headers");
+                            CHECK((d.detectedGroups == IndexRange{0, 4}), "every group detected");
+                            for (int64_t modelStyle : {0L, 3L}) {
                                 DisplayPolicy view = p;
                                 view.rowHeight = rowsTrackHeight(1);
                                 view.headerStyle = modelStyle;
@@ -654,21 +643,21 @@ int main() {
         for (int round = 0; round < 40; round++) {
             const FakeTracks tracks = randomTracks(randRange(1, 48));
             const GroupLayout full = detectAll(tracks, true);
-            for (long style : kStyled) {
+            for (int64_t style : kStyled) {
                 DisplayPolicy p;
                 p.albumArtSize = (double)randRange(0, 200);
                 p.rowHeight = 22;
                 p.headerStyle = randRange(0, 3);
                 p.displayStyle = style;
                 const DisplayLayout d = deriveDisplayLayout(full, p);
-                CHECK_EQ(d.groupPaddingRows.count, full.groupStarts.count, "padding of group count");
-                CHECK_EQ(d.subgroupCountPerGroup.count, full.groupStarts.count, "counts of group count");
+                CHECK_EQ(d.groupPaddingRows.size(), full.groupStarts.size(), "padding of group count");
+                CHECK_EQ(d.subgroupCountPerGroup.size(), full.groupStarts.size(), "counts of group count");
                 bool zeros = true;
-                for (NSUInteger g = 0; g < d.groupPaddingRows.count; g++) {
-                    zeros = zeros && d.groupPaddingRows[g].integerValue == 0 && d.subgroupCountPerGroup[g].integerValue == 0;
+                for (size_t g = 0; g < d.groupPaddingRows.size(); g++) {
+                    zeros = zeros && d.groupPaddingRows[g] == 0 && d.subgroupCountPerGroup[g] == 0;
                 }
                 CHECK(zeros, "all of them 0");
-                CHECK(d.subgroupStarts.count == 0 && d.subgroupHeaders.count == 0, "no subgroups");
+                CHECK(d.subgroupStarts.size() == 0 && d.subgroupHeaders.size() == 0, "no subgroups");
                 DisplayPolicy view = p;
                 view.headerStyle = 0;
                 checkAgainstModel(d, view);
@@ -682,32 +671,32 @@ int main() {
             window.itemCount = 100;
             window.detectedBegin = 40;
             window.detectedEnd = 60;
-            window.groupStarts = @[@40, @45, @52];
-            window.groupHeaders = @[@"X", @"Y", @"Z"];
-            window.subgroupStarts = @[@45, @48];
-            window.subgroupHeaders = @[@"Disc 1", @"Disc 2"];
+            window.groupStarts = {40, 45, 52};
+            window.groupHeaders = {"X", "Y", "Z"};
+            window.subgroupStarts = {45, 48};
+            window.subgroupHeaders = {"Disc 1", "Disc 2"};
             DisplayPolicy list;
             list.albumArtSize = 300;  // past 8 tracks' rows, so List pads every group
             list.rowHeight = 22;
             const DisplayLayout listed = deriveDisplayLayout(window, list, 8);
-            for (long style : kStyled) {
+            for (int64_t style : kStyled) {
                 DisplayPolicy p = list;
                 p.displayStyle = style;
                 const DisplayLayout d = deriveDisplayLayout(window, p, 8);
-                checkArray(d.groupStarts, @[@0, @8, @16, @24, @32, @40, @45, @52, @60, @68, @76, @84, @92], "every 8, around the real ones");
-                checkArray(d.groupStarts, listed.groupStarts, "as List's");
-                checkArray(d.groupHeaders, @[@"", @"", @"", @"", @"", @"X", @"Y", @"Z", @"", @"", @"", @"", @""], "blank estimated headers");
-                CHECK(NSEqualRanges(d.detectedGroups, listed.detectedGroups), "the detected range as List has it");
-                CHECK(NSEqualRanges(d.detectedGroups, NSMakeRange(5, 3)), "five estimated before");
-                checkArray(d.groupPaddingRows, @[@0, @0, @0, @0, @0, @0, @0, @0, @0, @0, @0, @0, @0], "no padding, estimated or not");
-                checkArray(d.subgroupCountPerGroup, d.groupPaddingRows, "no subgroups counted");
-                checkArray(d.subgroupStarts, @[], "no subgroup rows");
+                checkList(d.groupStarts, {0, 8, 16, 24, 32, 40, 45, 52, 60, 68, 76, 84, 92}, "every 8, around the real ones");
+                checkList(d.groupStarts, listed.groupStarts, "as List's");
+                checkList(d.groupHeaders, {"", "", "", "", "", "X", "Y", "Z", "", "", "", "", ""}, "blank estimated headers");
+                CHECK(d.detectedGroups == listed.detectedGroups, "the detected range as List has it");
+                CHECK((d.detectedGroups == IndexRange{5, 8}), "five estimated before");
+                checkList(d.groupPaddingRows, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, "no padding, estimated or not");
+                checkList(d.subgroupCountPerGroup, d.groupPaddingRows, "no subgroups counted");
+                checkList(d.subgroupStarts, {}, "no subgroup rows");
                 DisplayPolicy view = p;
                 view.headerStyle = 3;
                 checkAgainstModel(d, view);
             }
             bool listPads = false;
-            for (NSNumber *rows in listed.groupPaddingRows) listPads = listPads || rows.integerValue > 0;
+            for (int64_t rows : listed.groupPaddingRows) listPads = listPads || rows > 0;
             CHECK(listPads, "where List's estimated groups have padding");
 
             // A window at the top, from real detection.
@@ -717,15 +706,15 @@ int main() {
             p.displayStyle = kDisplayStyleRows;
             const DisplayLayout d = deriveDisplayLayout(prefix, p, 4);
             const DisplayLayout l = deriveDisplayLayout(prefix, list, 4);
-            checkArray(d.groupStarts, l.groupStarts, "a top window's starts as List's");
-            CHECK(NSEqualRanges(d.detectedGroups, l.detectedGroups), "and its detected range");
-            CHECK(d.groupStarts.count > prefix.groupStarts.count, "with estimated groups after it");
-            for (NSNumber *rows in d.groupPaddingRows) CHECK_EQ(rows.integerValue, 0, "no padding");
-            CHECK_EQ(d.groupPaddingRows.count, d.groupStarts.count, "one per group");
+            checkList(d.groupStarts, l.groupStarts, "a top window's starts as List's");
+            CHECK(d.detectedGroups == l.detectedGroups, "and its detected range");
+            CHECK(d.groupStarts.size() > prefix.groupStarts.size(), "with estimated groups after it");
+            for (int64_t rows : d.groupPaddingRows) CHECK_EQ(rows, 0, "no padding");
+            CHECK_EQ(d.groupPaddingRows.size(), d.groupStarts.size(), "one per group");
         }
 
         g_context = "styled: flat stays flat";
-        for (long style : kStyled) {
+        for (int64_t style : kStyled) {
             DisplayPolicy p;
             p.rowHeight = 48;
             p.albumArtSize = 154;
@@ -733,10 +722,10 @@ int main() {
             const GroupLayout flat = flatLayout(50);
             const DisplayLayout d = deriveDisplayLayout(flat, p, 8);
             CHECK_EQ(d.itemCount, 50, "item count");
-            checkArray(d.groupStarts, @[], "no groups");
-            checkArray(d.groupPaddingRows, @[], "no padding");
-            checkArray(d.subgroupCountPerGroup, @[], "no counts");
-            CHECK(NSEqualRanges(d.detectedGroups, NSMakeRange(0, 0)), "nothing detected");
+            checkList(d.groupStarts, {}, "no groups");
+            checkList(d.groupPaddingRows, {}, "no padding");
+            checkList(d.subgroupCountPerGroup, {}, "no counts");
+            CHECK((d.detectedGroups == IndexRange{0, 0}), "nothing detected");
             checkAgainstModel(d, p);
             const DisplayLayout empty = deriveDisplayLayout(GroupLayout(), p);
             CHECK_EQ(empty.itemCount, 0, "and an empty list");
@@ -755,7 +744,7 @@ int main() {
             p.displayStyle = kDisplayStyleList;
             const DisplayLayout explicitList = deriveDisplayLayout(raw, p);
             CHECK_DISPLAY_EQ(explicitList, implicit, "List");
-            checkArray(explicitList.groupPaddingRows, @[@1, @3, @3, @1], "the golden table plus one spacing row");
+            checkList(explicitList.groupPaddingRows, {1, 3, 3, 1}, "the golden table plus one spacing row");
         }
     }
     TEST_MAIN_END();

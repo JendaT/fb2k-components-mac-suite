@@ -2,42 +2,24 @@
 //  PlaylistLayoutModel.h
 //  foo_simplaylist_mac
 //
-//  Pure geometry/index model for the sparse group layout.
-//
-//  Contains NO foobar2000 SDK dependency and NO drawing code: only the
-//  arithmetic that maps between playlist indices, display rows, groups,
-//  subgroups, padding rows and pixel offsets. Extracted from SimPlaylistView
-//  so this logic can be unit-tested without instantiating an NSView or the host.
-//
-//  The owning view feeds the inputs (itemCount, group/subgroup arrays, header
-//  style, row metrics) and queries the pure methods. Extracted in the 1.5.0
-//  testability refactor (see CHANGELOG.md).
+//  The view's sparse group layout, as AppKit code asks it: LayoutModel.h does the arithmetic, and says
+//  what it needs of its inputs.
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
 
+#include "LayoutModel.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
-// PRECONDITIONS the row arithmetic relies on (not enforced at runtime - the
-// producer must guarantee them, and persisted data must be validated first):
-//   - groupStarts[0] == 0 and groupStarts is strictly increasing, in-range
-//   - subgroupStarts is strictly increasing and in-range
-//   - subgroupHeaders.count == subgroupStarts.count
-//   - groupPaddingRows.count == groupStarts.count
-//   - rebuildPaddingCache runs before rebuildSubgroupRowCache after any change
-// Violating the first turns playlistIndexForRow: into a negative index and
-// blanks the leading rows rather than failing loudly. Estimated groups
-// (GroupLayout.h) meet these like any others.
 @interface PlaylistLayoutModel : NSObject
 
 // --- Inputs (sparse group model) ---
 @property (nonatomic, assign) NSInteger itemCount;                                  // Total playlist items
 @property (nonatomic, copy) NSArray<NSNumber *> *groupStarts;                       // Playlist indices where groups start
 @property (nonatomic, copy) NSArray<NSNumber *> *groupPaddingRows;                  // Extra padding rows per group
-@property (nonatomic, assign) NSInteger totalPaddingRowsCached;                     // Sum of all padding rows (computed by rebuildPaddingCache)
-@property (nonatomic, copy) NSArray<NSNumber *> *cumulativePaddingCache;            // Cumulative padding before each group (computed)
 @property (nonatomic, copy) NSArray<NSNumber *> *subgroupStarts;                    // Playlist indices where subgroups start
 @property (nonatomic, copy) NSArray<NSString *> *subgroupHeaders;                   // Header text per subgroup
 @property (nonatomic, copy) NSArray<NSNumber *> *subgroupCountPerGroup;             // Subgroup count per group
@@ -47,6 +29,9 @@ NS_ASSUME_NONNULL_BEGIN
 // at this. All of them unless set.
 @property (nonatomic, assign) NSRange detectedGroupRange;
 
+// All of the above but headerDisplayStyle, from a layout. The caches are the caller's to rebuild.
+- (void)setDisplayLayout:(const simplaylist::DisplayLayout &)layout;
+
 // --- Pixel metrics (for offset/height queries) ---
 @property (nonatomic, assign) CGFloat rowHeight;
 @property (nonatomic, assign) CGFloat headerHeight;
@@ -55,8 +40,8 @@ NS_ASSUME_NONNULL_BEGIN
 // padding row occupies the bottom inset instead of a full track height.
 @property (nonatomic, assign) CGFloat albumInset;
 
-// --- Cache rebuilds (compute the *Cached properties from the raw arrays) ---
-- (void)rebuildPaddingCache;       // Computes totalPaddingRowsCached + cumulativePaddingCache from groupPaddingRows
+// --- Cache rebuilds ---
+- (void)rebuildPaddingCache;       // The padding before each group, and all of it, from groupPaddingRows
 - (void)rebuildSubgroupRowCache;   // Computes each subgroup's header row from subgroupStarts, one pass (run AFTER rebuildPaddingCache)
 
 // --- Row mapping (pure) ---

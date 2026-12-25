@@ -21,6 +21,7 @@
 #import "../Core/ColumnDefinition.h"
 #include "simplaylist/GroupPadding.h"
 #import "../Core/GroupLayout.h"
+#import "../Core/GroupLists.h"
 #import "../Core/PlaylistLayoutModel.h"
 #import "../Core/PlaylistSelectionModel.h"
 #import "../Core/DecorationStore.h"
@@ -570,14 +571,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 // and the frame height depends on both. Setting everything first means no reader sees half a
 // layout, and the frame changes once rather than clamping the scroll offset on the way.
 - (void)applyDisplayLayout:(const simplaylist::DisplayLayout &)layout {
-    _layout.itemCount = (NSInteger)layout.itemCount;
-    _layout.groupStarts = layout.groupStarts;
-    _groupHeaders = layout.groupHeaders;
-    _layout.groupPaddingRows = layout.groupPaddingRows;
-    _layout.subgroupStarts = layout.subgroupStarts;
-    _layout.subgroupHeaders = layout.subgroupHeaders;
-    _layout.subgroupCountPerGroup = layout.subgroupCountPerGroup;
-    _layout.detectedGroupRange = layout.detectedGroups;
+    [_layout setDisplayLayout:layout];
+    _groupHeaders = simplaylist::arrayOf(layout.groupHeaders);
     if (_grid.openStart >= 0) [self grid_keepOpenGroupAcrossPush];  // Grid's open group, while a detected group starts there
 
     SPL_BEGIN(apply_cache);

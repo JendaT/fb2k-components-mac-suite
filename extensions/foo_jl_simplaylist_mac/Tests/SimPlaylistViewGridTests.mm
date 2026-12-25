@@ -34,6 +34,8 @@
 // TEST_DEPS: src/Core/SimPlaylistSettings.cpp
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
@@ -276,13 +278,13 @@ simplaylist::SimPlaylistSettings gridSettings(long tileSize = 1, long displaySiz
 
 // groups of size tracks each, "Album <g>", all detected.
 simplaylist::GroupLayout rawGroups(NSInteger groups, NSInteger size) {
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
     for (NSInteger g = 0; g < groups; g++) {
-        [starts addObject:@(g * size)];
-        [headers addObject:[NSString stringWithFormat:@"Album %ld", (long)g]];
+        starts.push_back(g * size);
+        headers.push_back("Album " + std::to_string(g));
     }
-    return simplaylist::makeGroupLayout((size_t)(groups * size), (size_t)(groups * size), starts, headers, @[], @[]);
+    return simplaylist::makeGroupLayout((size_t)(groups * size), (size_t)(groups * size), starts, headers, {}, {});
 }
 
 // 40 tracks, detection over [16, 24) with groups at 16 and 20: with K 8, estimated groups at 0, 8, 24 and 32. Six
@@ -292,8 +294,8 @@ simplaylist::GroupLayout rawSmallWindow() {
     window.itemCount = 40;
     window.detectedBegin = 16;
     window.detectedEnd = 24;
-    window.groupStarts = @[@16, @20];
-    window.groupHeaders = @[@"Album X", @"Album Y"];
+    window.groupStarts = {16, 20};
+    window.groupHeaders = {"Album X", "Album Y"};
     return window;
 }
 
@@ -304,11 +306,11 @@ simplaylist::GroupLayout rawWideWindow() {
     window.itemCount = 200;
     window.detectedBegin = 80;
     window.detectedEnd = 120;
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
     for (NSInteger start = 80; start < 120; start += 5) {
-        [starts addObject:@(start)];
-        [headers addObject:[NSString stringWithFormat:@"Album %ld", (long)start]];
+        starts.push_back(start);
+        headers.push_back("Album " + std::to_string(start));
     }
     window.groupStarts = starts;
     window.groupHeaders = headers;
@@ -316,7 +318,7 @@ simplaylist::GroupLayout rawWideWindow() {
 }
 
 simplaylist::GroupLayout rawFlat(size_t items) {
-    return simplaylist::makeGroupLayout(items, items, @[], @[], @[], @[]);
+    return simplaylist::makeGroupLayout(items, items, {}, {}, {}, {});
 }
 
 // As the controller hands a view over to Grid: the group column hidden, Grid's styled settings, then the layout the
@@ -1608,8 +1610,8 @@ void testOpenGroupAcrossPushesAndSwitches() {
         simplaylist::GroupLayout moved = rawWideWindow();
         moved.detectedBegin = 0;
         moved.detectedEnd = 40;
-        moved.groupStarts = @[@0, @5];
-        moved.groupHeaders = @[@"Album 0", @"Album 5"];
+        moved.groupStarts = {0, 5};
+        moved.groupHeaders = {"Album 0", "Album 5"};
         showGrid(window.host, gridSettings(), moved, 5);
         CHECK([window.view().groupStarts containsObject:@85], "a group still starts at 85, estimated");
         CHECK_EQ(window.open(), -1, "closed");
@@ -1752,18 +1754,18 @@ void testOpenBesideTheAnchorKeepsIt() {
 // groups of 16 where the window had eight estimated ones of 10, after 120 four of 20, so every tile from 80 on moves
 // back by three places and the tile rows re-flow.
 simplaylist::GroupLayout rawWholeOfWideWindow() {
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
     const auto add = [&](long from, long to, long size) {
         for (long start = from; start < to; start += size) {
-            [starts addObject:@(start)];
-            [headers addObject:[NSString stringWithFormat:@"Album %ld", start]];
+            starts.push_back(start);
+            headers.push_back("Album " + std::to_string(start));
         }
     };
     add(0, 80, 16);
     add(80, 120, 5);
     add(120, 200, 20);
-    return simplaylist::makeGroupLayout(200, 200, starts, headers, @[], @[]);
+    return simplaylist::makeGroupLayout(200, 200, starts, headers, {}, {});
 }
 
 // The session's push, as SimPlaylistPanelSide::push makes it: the rows Grid's settings derive from the groups.
@@ -1871,13 +1873,13 @@ void testWhatStillDropsTheHint() {
 // (holdPositionThrough: captured before the rows change, moved through the edit, applied after), the hint is at the
 // track's new index and the change of the tracks keeps it.
 void testEditAboveTheAnchor() {
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray arrayWithObject:@0];
-    NSMutableArray<NSString *> *headers = [NSMutableArray arrayWithObject:@"Album 0"];
+    std::vector<int64_t> starts = {0};
+    std::vector<std::string> headers = {"Album 0"};
     for (NSInteger g = 1; g < 12; g++) {
-        [starts addObject:@(g * 5 + 1)];
-        [headers addObject:[NSString stringWithFormat:@"Album %ld", (long)g]];
+        starts.push_back(g * 5 + 1);
+        headers.push_back("Album " + std::to_string(g));
     }
-    const simplaylist::GroupLayout inserted = simplaylist::makeGroupLayout(61, 61, starts, headers, @[], @[]);
+    const simplaylist::GroupLayout inserted = simplaylist::makeGroupLayout(61, 61, starts, headers, {}, {});
 
     g_context = "an edit above the anchor, nothing applied after it";
     GridInput loose = inputView(kVisible, rawGroups(12, 5));
@@ -1915,15 +1917,15 @@ NSMutableArray<NSNumber *> *trackIds(long first, long count) {
 
 // The groups' starts for a list whose groups are these sizes, first to last, all detected.
 simplaylist::GroupLayout rawSized(const std::vector<long> &sizes) {
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
     long start = 0;
     for (long size : sizes) {
-        [starts addObject:@(start)];
-        [headers addObject:[NSString stringWithFormat:@"Album %ld", start]];
+        starts.push_back(start);
+        headers.push_back("Album " + std::to_string(start));
         start += size;
     }
-    return simplaylist::makeGroupLayout((size_t)start, (size_t)start, starts, headers, @[], @[]);
+    return simplaylist::makeGroupLayout((size_t)start, (size_t)start, starts, headers, {}, {});
 }
 
 // The open group across an edit (D201): an edit moves no index, so the group open by its first index is kept only while

@@ -10,8 +10,8 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-
+#include "simplaylist/PlaylistHost.h"
+#include "simplaylist/SharedList.h"
 #include "simplaylist/SimPlaylistSettings.h"
 #include "CoreNames.h"
 
@@ -51,10 +51,10 @@ struct DisplayPolicy {
     bool hideSingleSubgroup = false;
     double albumArtSize = 0;
     double rowHeight = 0;
-    long headerStyle = 0;
-    long inlineSpacingRows = 0;
+    int64_t headerStyle = 0;
+    int64_t inlineSpacingRows = 0;
     // DisplayStyle.h. Anything but List derives the styled way, below, whatever the fields above say.
-    long displayStyle = 0;
+    int64_t displayStyle = 0;
 };
 
 // The panel settings' parts that this file works from.
@@ -62,7 +62,7 @@ GroupSpec groupSpec(const SimPlaylistSettings &settings);
 DisplayPolicy displayPolicy(const SimPlaylistSettings &settings);
 
 // Immutable once shared. Nothing here depends on a DisplayPolicy: the subgroup arrays hold
-// single subgroups too, whatever hideSingle says. The arrays are never nil. A full layout meets the
+// single subgroups too, whatever hideSingle says. A full layout meets the
 // model's preconditions (PlaylistLayoutModel.h), and for one that isn't, deriveDisplayLayout makes up
 // what the rows need.
 struct GroupLayout {
@@ -71,21 +71,21 @@ struct GroupLayout {
     // in its range, and estimated groups around it once it's shown.
     size_t detectedBegin = 0;
     size_t detectedEnd = 0;
-    NSArray<NSNumber *> *groupStarts = @[];
-    NSArray<NSString *> *groupHeaders = @[];
-    NSArray<NSNumber *> *subgroupStarts = @[];
-    NSArray<NSString *> *subgroupHeaders = @[];
+    SharedList<int64_t> groupStarts;
+    SharedList<std::string> groupHeaders;
+    SharedList<int64_t> subgroupStarts;
+    SharedList<std::string> subgroupHeaders;
 
     // Durations are in keptGroupDuration's form, one per group. A group a window cut has 0, which
     // shows as no time. The other two are what a layout carries once it can be cached, unset until
     // then, as on a window.
-    NSArray<NSNumber *> *groupDurations = @[];
+    SharedList<double> groupDurations;
     std::string specKey;     // GroupSpec::key
     uint64_t fingerprint = 0;  // DetectionCore.h
 
     // Detection covered the whole list and found groups.
     bool isFull() const {
-        return itemCount > 0 && detectedBegin == 0 && detectedEnd == itemCount && groupStarts.count > 0;
+        return itemCount > 0 && detectedBegin == 0 && detectedEnd == itemCount && !groupStarts.empty();
     }
 };
 using GroupLayoutPtr = std::shared_ptr<const GroupLayout>;
@@ -95,11 +95,10 @@ using GroupLayoutPtr = std::shared_ptr<const GroupLayout>;
 // above 0, since the header shows no time for 0.
 double keptGroupDuration(double totalSeconds);
 
-// What detection's arrays make. It keeps immutable copies, and nil subgroup arrays, as an old
-// cache entry can have, come out empty.
-GroupLayout makeGroupLayout(size_t itemCount, size_t detectedEnd, NSArray<NSNumber *> *groupStarts,
-                            NSArray<NSString *> *groupHeaders, NSArray<NSNumber *> *subgroupStarts,
-                            NSArray<NSString *> *subgroupHeaders);
+// What detection's lists make.
+GroupLayout makeGroupLayout(size_t itemCount, size_t detectedEnd, SharedList<int64_t> groupStarts,
+                            SharedList<std::string> groupHeaders, SharedList<int64_t> subgroupStarts = {},
+                            SharedList<std::string> subgroupHeaders = {});
 
 // No groups: every row is a track. For a list with no grouping, or no items.
 GroupLayout flatLayout(size_t itemCount);
@@ -115,37 +114,43 @@ inline constexpr size_t kDefaultEstimatedGroupSize = 8;
 inline constexpr size_t kMinGroupsForWindowAverage = 8;
 size_t estimateGroupSize(std::optional<double> staleAverage, const GroupLayout &window);
 
-// What the view takes. Arrays the policy doesn't shape are the raw layout's own objects, unless
+// What the view takes. Lists the policy doesn't shape are the raw layout's own (SharedList::same), unless
 // there are estimated groups to add.
 struct DisplayLayout {
     size_t itemCount = 0;
-    NSArray<NSNumber *> *groupStarts = @[];
-    NSArray<NSString *> *groupHeaders = @[];
-    NSArray<NSNumber *> *groupPaddingRows = @[];
-    NSArray<NSNumber *> *subgroupStarts = @[];
-    NSArray<NSString *> *subgroupHeaders = @[];
-    NSArray<NSNumber *> *subgroupCountPerGroup = @[];
+    SharedList<int64_t> groupStarts;
+    SharedList<std::string> groupHeaders;
+    SharedList<int64_t> groupPaddingRows;
+    SharedList<int64_t> subgroupStarts;
+    SharedList<std::string> subgroupHeaders;
+    SharedList<int64_t> subgroupCountPerGroup;
     // Which of these groups are the raw layout's, in its order. The rest are estimated.
-    NSRange detectedGroups = NSMakeRange(0, 0);
+    IndexRange detectedGroups;
 };
 
 // What's outside [detectedBegin, detectedEnd) is a group every K tracks, K clamped to [2, 64], and with no
-// K kDefaultEstimatedGroupSize: a header with no text, one shared object, no subgroups, and padding for K
-// tracks from the real function. Row mapping over the result is exact, and the real groups come out as
+// K kDefaultEstimatedGroupSize: a header with no text, no subgroups, and padding for K tracks
+// from the real function. Row mapping over the result is exact, and the real groups come out as
 // they do in the full layout, with the same rows and pixels between them, so a correction only moves
 // what's above and below them.
 //
 // A flat layout stays flat and a full one has nothing to estimate, whatever K says.
 //
 // Rows and Grid (policy.displayStyle not List, D170) have no padding rows and no subgroup rows: the groups' starts and
-// headers are the raw layout's own objects, the subgroup arrays are empty, and padding and subgroup counts are a 0 for each
+// headers are the raw layout's own lists, the subgroup lists are empty, and padding and subgroup counts are a 0 for each
 // group. Estimated groups come every K tracks as above, with no padding either, and the detected range is as List has it.
-DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &policy, size_t estimatedK = 0);
+//
+// watch, if there is one, is told when each step begins and when it has ended, for a host that times them.
+enum class DeriveStep { Filter, Padding };
+using DeriveWatch = void (*)(DeriveStep step, bool ended);
+DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &policy, size_t estimatedK = 0,
+                                  DeriveWatch watch = nullptr);
 
 // Durations as the view numbers its groups, so a window's come after its estimated groups, which
-// have 0: the header shows no time for that. The same object when nothing is estimated. Nil if there
+// have 0: the header shows no time for that. The same list when nothing is estimated. None if there
 // isn't one per detected group, as they'd land on the wrong headers.
-NSArray<NSNumber *> *displayGroupDurations(NSArray<NSNumber *> *durations, NSRange detectedGroups, NSUInteger groupCount);
+std::optional<SharedList<double>> displayGroupDurations(const SharedList<double> &durations, IndexRange detectedGroups,
+                                                        size_t groupCount);
 
 // The groups themselves, which is what the view has to change for. Not the durations or the
 // fingerprint.

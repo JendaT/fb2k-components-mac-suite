@@ -6,41 +6,44 @@
 //  Compiled standalone (Foundation only); gating phase of Scripts/build.sh.
 //
 
-#import <Foundation/Foundation.h>
-#import "../src/Core/SubgroupDetector.h"
-#import "TestHarness.h"
+#include "../src/Core/SubgroupDetector.h"
+#include "TestHarness.h"
+#include "simplaylist/tests/CheckList.h"
 
+#include <cstdint>
 #include <string>
+#include <vector>
+
+using namespace simplaylist;
 
 // Assert the emitted (index, header) pairs so far.
-static void checkEmittedImpl(NSArray<NSNumber *> *starts, NSArray<NSString *> *headers,
-                             NSArray<NSNumber *> *wantStarts, NSArray<NSString *> *wantHeaders,
-                             const char *what, const char *file, int line) {
+static void checkEmittedImpl(const char *file, int line, const std::vector<int64_t> &starts,
+                             const std::vector<std::string> &headers, const std::vector<int64_t> &wantStarts,
+                             const std::vector<std::string> &wantHeaders, const char *what) {
     g_checks++;
-    if (![starts isEqualToArray:wantStarts] || ![headers isEqualToArray:wantHeaders]) {
-        FAIL_AT(file, line, "%s: got %s/%s, expected %s/%s", what,
-                starts.description.UTF8String, headers.description.UTF8String,
-                wantStarts.description.UTF8String, wantHeaders.description.UTF8String);
+    if (starts != wantStarts || headers != wantHeaders) {
+        FAIL_AT(file, line, "%s: got %s/%s, expected %s/%s", what, listText(starts).c_str(), listText(headers).c_str(),
+                listText(wantStarts).c_str(), listText(wantHeaders).c_str());
     }
 }
-// Variadic: array literals as arguments contain bare commas.
-#define checkEmitted(...) checkEmittedImpl(__VA_ARGS__, __FILE__, __LINE__)
+// Variadic: braced lists as arguments contain bare commas.
+#define checkEmitted(...) checkEmittedImpl(__FILE__, __LINE__, __VA_ARGS__)
 
 int main(void) {
-    @autoreleasepool {
+    {
 
     // --- showFirst=ON: first subgroup emitted only at the group's first track ---
     {
         g_context = "showFirst-on";
         SubgroupDetector d(true);
-        NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-        NSMutableArray<NSString *> *headers = [NSMutableArray array];
+        std::vector<int64_t> starts;
+        std::vector<std::string> headers;
 
         d.enterNewGroup();
         CHECK(d.shouldAddSubgroup("Disc 1", true, starts, headers, 0), "first at group start emits");
         CHECK(!d.shouldAddSubgroup("Disc 1", false, starts, headers, 1), "same value skipped");
         CHECK(d.shouldAddSubgroup("Disc 2", false, starts, headers, 2), "disc change emits");
-        checkEmitted(starts, headers, @[@0, @2], @[@"Disc 1", @"Disc 2"], "two headers total");
+        checkEmitted(starts, headers, {0, 2}, {"Disc 1", "Disc 2"}, "two headers total");
 
         // New group: state resets, first subgroup NOT on first track -> suppressed
         d.enterNewGroup();
@@ -54,22 +57,22 @@ int main(void) {
     {
         g_context = "showFirst-off";
         SubgroupDetector d(false);
-        NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-        NSMutableArray<NSString *> *headers = [NSMutableArray array];
+        std::vector<int64_t> starts;
+        std::vector<std::string> headers;
 
         d.enterNewGroup();
         CHECK(!d.shouldAddSubgroup("Disc 1", true, starts, headers, 0),
               "first at group start suppressed with showFirst=OFF");
         CHECK(d.shouldAddSubgroup("Disc 2", false, starts, headers, 3), "disc change emits");
-        checkEmitted(starts, headers, @[@3], @[@"Disc 2"], "only the change emitted");
+        checkEmitted(starts, headers, {3}, {"Disc 2"}, "only the change emitted");
     }
 
     // --- Empty values: skipped AND do not update tracking state ---
     {
         g_context = "empty-values";
         SubgroupDetector d(true);
-        NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-        NSMutableArray<NSString *> *headers = [NSMutableArray array];
+        std::vector<int64_t> starts;
+        std::vector<std::string> headers;
 
         d.enterNewGroup();
         CHECK(!d.shouldAddSubgroup("", true, starts, headers, 0), "empty skipped");
@@ -84,17 +87,17 @@ int main(void) {
               "same disc after gap not re-emitted");
     }
 
-    // --- Invalid UTF-8: emitted header is "", never nil (documented crash fix) ---
+    // --- Invalid UTF-8: the emitted header has no text ---
     {
         g_context = "invalid-utf8";
         SubgroupDetector d(true);
-        NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-        NSMutableArray<NSString *> *headers = [NSMutableArray array];
+        std::vector<int64_t> starts;
+        std::vector<std::string> headers;
 
         d.enterNewGroup();
         CHECK(d.shouldAddSubgroup("\xC3\x28", true, starts, headers, 0),
               "invalid UTF-8 still emits at group start");
-        checkEmitted(starts, headers, @[@0], @[@""], "guarded conversion yields empty string");
+        checkEmitted(starts, headers, {0}, {""}, "guarded conversion yields empty string");
         CHECK(d.currentSubgroup == "\xC3\x28",
               "raw bytes still tracked for change detection");
     }

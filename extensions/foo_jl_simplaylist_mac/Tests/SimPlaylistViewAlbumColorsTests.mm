@@ -30,6 +30,8 @@
 // TEST_DEPS: src/Core/SimPlaylistSettings.cpp
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore CoreGraphics
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
@@ -161,7 +163,7 @@ simplaylist::SimPlaylistSettings withColors(simplaylist::SimPlaylistSettings s, 
 
 // A List host with the covers source, groups of groupSize from 0.
 HostedView listHost(const simplaylist::SimPlaylistSettings &s, NSArray<NSImage *> *images, NSInteger items,
-                    NSInteger groupSize, NSSize visible = kVisible, NSArray<NSNumber *> *padding = nil,
+                    NSInteger groupSize, NSSize visible = kVisible, const std::vector<int64_t> &padding = {},
                     Class viewClass = Nil) {
     HostedView host = hostedView(visible, s, viewClass);
     WashCoverSource *source = [[WashCoverSource alloc] init];
@@ -171,20 +173,20 @@ HostedView listHost(const simplaylist::SimPlaylistSettings &s, NSArray<NSImage *
     host.source = source;
     host.view.dataSource = source;
     simplaylist::DisplayLayout layout = groupedLayout(items, groupSize);
-    if (padding) layout.groupPaddingRows = padding;
+    if (!padding.empty()) layout.groupPaddingRows = padding;
     [host.view applyDisplayLayout:layout];
     return host;
 }
 
 // The other one's rows as a style's host does it: the group column hidden, the styled settings, the derived layout.
 simplaylist::GroupLayout rawGroups(NSInteger groups, NSInteger size) {
-    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
-    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    std::vector<int64_t> starts;
+    std::vector<std::string> headers;
     for (NSInteger g = 0; g < groups; g++) {
-        [starts addObject:@(g * size)];
-        [headers addObject:[NSString stringWithFormat:@"Album %ld", (long)g]];
+        starts.push_back(g * size);
+        headers.push_back("Album " + std::to_string(g));
     }
-    return simplaylist::makeGroupLayout((size_t)(groups * size), (size_t)(groups * size), starts, headers, @[], @[]);
+    return simplaylist::makeGroupLayout((size_t)(groups * size), (size_t)(groups * size), starts, headers, {}, {});
 }
 
 HostedView styledHost(const simplaylist::SimPlaylistSettings &s, NSArray<NSImage *> *images, NSInteger groups,
@@ -409,7 +411,7 @@ void testArrivals() {
     // outside the view, so the part of the column left of it is marked as it is with the option off.
     for (bool on : {false, true}) {
         g_context = std::string("arrivals, List scrolled sideways, ") + (on ? "on" : "off");
-        HostedView side = listHost(withColors(settings(), on), washed, 40, 8, NSMakeSize(200, 300), nil,
+        HostedView side = listHost(withColors(settings(), on), washed, 40, 8, NSMakeSize(200, 300), {},
                                    [MarkRecordingView class]);
         MarkRecordingView *view = (MarkRecordingView *)side.view;
         const NSSize frame = view.frame.size;
@@ -587,7 +589,7 @@ void testInlineSpacing() {
         g_context = std::string("Inline, ") + appearanceLabel(appearance);
         const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
         // Groups of 8 tracks with one spacing row: header 0-22, tracks 22-198, the spacing row 198-220.
-        HostedView host = listHost(withColors(settings(2), true), washed, 40, 8, kVisible, @[@1, @1, @1, @1, @1]);
+        HostedView host = listHost(withColors(settings(2), true), washed, 40, 8, kVisible, {1, 1, 1, 1, 1});
         const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
         const WashColor red = washOfCover(washed, 0).forAppearance(dark);
         CHECK_PIXEL(bitmap.at(kEmptyX, 0), floorAt(red, background), 2, "the band from the header row's top");
@@ -933,7 +935,7 @@ void writeRenders() {
         [list.view applySelection:[NSIndexSet indexSetWithIndex:8]];
         list.view.playingIndex = 2;
         CHECK(writePNG(drawSlice(list.view, slice, appearance), "album-colors-list" + suffix), "List written");
-        HostedView inlineList = listHost(withColors(settings(2), true), washed, 48, 6, size, @[@1, @1, @1, @1, @1, @1, @1, @1]);
+        HostedView inlineList = listHost(withColors(settings(2), true), washed, 48, 6, size, {1, 1, 1, 1, 1, 1, 1, 1});
         CHECK(writePNG(drawSlice(inlineList.view, slice, appearance), "album-colors-list-inline" + suffix), "Inline written");
         HostedView rows = styledHost(rowsSettings(true), washed, 8, 3, size);
         [rows.view applySelection:[NSIndexSet indexSetWithIndex:4]];
