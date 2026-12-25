@@ -5,7 +5,7 @@ JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr double kStripHeight = 120, kItemWidth = 120, kItemHeight = 100, kItemGap = 8, kMargin = 12;
 constexpr double kItemsAhead = 2, kIconSide = 24, kClickDistance = 5;
-constexpr std::chrono::seconds kAfterFailure{10};
+constexpr std::chrono::seconds kAfterFailure{10}, kLongestWait{300};
 }
 
 double stripHeight(bool loading, std::size_t images) { return loading || images > 0 ? kStripHeight : 0; }
@@ -33,14 +33,21 @@ Rect thumbnailCrop(Size image, Size item) { return aspectFit(item, {0, 0, image.
 Rect placeholderIcon(Size item) { return {(item.w - kIconSide) / 2, (item.h - kIconSide) / 2, kIconSide, kIconSide}; }
 
 bool ThumbnailLoads::begin(const std::string& address, MonoTime now) {
-    MonoTime& next = next_.try_emplace(address, now).first->second;
-    if (now < next) return false;
-    next = MonoTime::max();
+    Load& load = all_.try_emplace(address, Load{.next = now}).first->second;
+    if (now < load.next) return false;
+    load.next = MonoTime::max();
     return true;
 }
 
 void ThumbnailLoads::failed(const std::string& address, MonoTime now) {
-    if (const auto it = next_.find(address); it != next_.end()) it->second = now + kAfterFailure;
+    const auto it = all_.find(address);
+    if (it == all_.end()) return;
+    it->second.next = now + std::min(kAfterFailure * (1 << std::min(it->second.failures++, 5)), kLongestWait);
+}
+
+std::optional<MonoTime> ThumbnailLoads::retryAt(const std::string& address) const {
+    const auto it = all_.find(address);
+    return it == all_.end() || it->second.next == MonoTime::max() ? std::nullopt : std::optional(it->second.next);
 }
 
 bool isClick(Point pressed, Point released) {

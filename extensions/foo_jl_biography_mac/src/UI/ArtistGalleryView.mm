@@ -190,6 +190,7 @@ static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_n
 
 @implementation ArtistGalleryView {
     jl::biography::ThumbnailLoads _loads;
+    NSTimer *_retry;                                               // for the thumbnails in sight that failed
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -224,6 +225,15 @@ static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_n
     self.scrollView.contentView.postsBoundsChangedNotifications = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didScroll:)
                                                name:NSViewBoundsDidChangeNotification object:self.scrollView.contentView];
+}
+
+- (void)dealloc {
+    [_retry invalidate];
+}
+
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    [self loadVisibleImages];                                      // nothing is tried again while the strip is hidden
 }
 
 - (void)didScroll:(NSNotification *)notification {
@@ -353,11 +363,16 @@ static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_n
     const jl::Rect visible = jl::rect(self.scrollView.documentVisibleRect);
 
     __weak typeof(self) weakSelf = self;
+    std::optional<jl::MonoTime> next;
     for (ArtistGalleryItemView *itemView in self.itemViews) {
         NSURL *address = itemView.address;
         if (!address || itemView.image) continue;
         if (!jl::biography::loadsThumbnail(jl::rect(itemView.frame), visible)) continue;
-        if (!_loads.begin(jl::str(address.absoluteString), now())) continue;
+        const std::string key = jl::str(address.absoluteString);
+        if (!_loads.begin(key, now())) {
+            if (const auto at = _loads.retryAt(key)) next = std::min(next.value_or(*at), *at);
+            continue;
+        }
 
         [[ArtistImageCache shared] loadImageFromURL:address
                                                size:ArtistImageCacheSizeThumbnail
@@ -365,6 +380,13 @@ static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_n
             [weakSelf thumbnail:image outcome:outcome from:address];
         }];
     }
+    [_retry invalidate];
+    _retry = nil;
+    if (!next) return;
+    const NSTimeInterval wait = std::max(0.0, std::chrono::duration<double>(*next - now()).count());
+    _retry = [NSTimer scheduledTimerWithTimeInterval:wait repeats:NO block:^(NSTimer *) {
+        if (!weakSelf.hiddenOrHasHiddenAncestor) [weakSelf loadVisibleImages];
+    }];
 }
 
 /// The strip may show other pictures by now, or placeholders.
@@ -386,6 +408,7 @@ static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_n
             break;
         case ArtistImageOutcomeFailed:
             _loads.failed(jl::str(address.absoluteString), now());
+            [self loadVisibleImages];                              // which plans the next try
             break;
     }
 }
@@ -416,6 +439,8 @@ static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_n
     [self.loadedImages removeAllObjects];
     [self.missingImages removeAllObjects];
     _loads.clear();
+    [_retry invalidate];
+    _retry = nil;
 
     for (ArtistGalleryItemView *itemView in self.itemViews) {
         [itemView removeFromSuperview];

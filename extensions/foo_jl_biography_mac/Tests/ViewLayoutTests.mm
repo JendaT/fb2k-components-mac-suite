@@ -71,6 +71,19 @@ static NSArray<ArtistImage *> *imagesNamed(NSString *prefix, NSUInteger count) {
     return images;
 }
 
+#pragma mark - Time
+
+static double g_later = 0;                     // seconds that have passed besides the real ones
+static NSMutableArray<NSNumber *> *g_waits;    // of the timers
+static void (^g_timer)(NSTimer *);             // the last one's block
+
+/// In place of the system's, for the views too.
+extern "C" __uint64_t clock_gettime_nsec_np(clockid_t clock) {
+    timespec t;
+    clock_gettime(clock, &t);
+    return static_cast<__uint64_t>(t.tv_sec + g_later) * NSEC_PER_SEC + static_cast<__uint64_t>(t.tv_nsec);
+}
+
 #pragma mark - What gets drawn
 
 static NSMutableArray<NSValue *> *g_ovals;
@@ -91,6 +104,15 @@ static NSRect g_imageTo, g_imageFrom;
 
 template <class Block> static IMP replace(Class cls, SEL selector, Block block) {
     return method_setImplementation(class_getInstanceMethod(cls, selector), imp_implementationWithBlock(block));
+}
+
+static void noteTimers() {
+    g_waits = [NSMutableArray array];
+    replace(object_getClass(NSTimer.class), @selector(scheduledTimerWithTimeInterval:repeats:block:), ^(id, NSTimeInterval wait, BOOL, void (^block)(NSTimer *)) {
+        [g_waits addObject:@(round(wait))];
+        g_timer = block;
+        return [NSTimer timerWithTimeInterval:wait repeats:NO block:block];
+    });
 }
 
 static void noteDrawing() {
@@ -517,6 +539,37 @@ static void testThumbnails() {
     check(view.galleryView.frame.size.height == 0, @"without thumbnails it takes no room");
 }
 
+/// A strip whose thumbnails all fit is never scrolled.
+static void testThumbnailsThatFail() {
+    g_loads = [NSMutableArray array];
+    g_waiting = [NSMutableArray array];
+    [g_waits removeAllObjects];
+    NSView *panel = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
+    ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:panel.bounds];
+    [panel addSubview:strip];
+    strip.images = imagesNamed(@"", 2);
+    g_waiting[0](nil, ArtistImageOutcomeFailed);
+    g_waiting[1](nil, ArtistImageOutcomeFailed);
+    check(g_loads.count == 2 && [g_waits.lastObject isEqual:@10], @"asked for again in ten seconds");
+    g_later += 11;
+    g_timer(nil);
+    check([g_loads isEqual:(@[@"0", @"1", @"0", @"1"])], @"both are");
+    g_waiting[2](nil, ArtistImageOutcomeFailed);
+    check([g_waits.lastObject isEqual:@20], @"then the pause is longer");
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(1, 1)];
+    g_waiting[3](image, ArtistImageOutcomeThere);
+    panel.hidden = YES;
+    g_later += 21;
+    g_timer(nil);
+    check(g_loads.count == 4, @"nothing is loaded for a hidden strip");
+    panel.hidden = NO;
+    check(g_loads.count == 5 && [g_loads.lastObject isEqual:@"0"], @"but when it is back");
+    const NSUInteger waits = g_waits.count;
+    g_waiting[4](image, ArtistImageOutcomeThere);
+    [strip layout];
+    check(g_waits.count == waits && g_loads.count == 5, @"and that is all once they are there");
+}
+
 #pragma mark - Lightbox
 
 static NSView *lightbox(NSSize area, NSSize image, BOOL left, BOOL right) {
@@ -661,6 +714,7 @@ int main(int argc, const char *argv[]) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         noteDrawing();
+        noteTimers();
         g_lines = [NSMutableArray array];
         testTexts();
         observeStatusViews();
@@ -670,6 +724,7 @@ int main(int argc, const char *argv[]) {
         testStripVisibility();
         testTextKeepsItsPlace();
         testThumbnails();
+        testThumbnailsThatFail();
         testNarrowPanel();
         observeLightbox();
         testLightboxNavigation();

@@ -2,6 +2,7 @@
 #include "common/DateTime.h"
 #include "common/Geometry.h"
 #include <map>
+#include <optional>
 JL_COMPONENT_BEGIN(biography)
 // The row of thumbnails above a biography. y up.
 inline constexpr std::size_t kSkeletonCount = 3;                   // placeholders while the list of images loads
@@ -16,10 +17,12 @@ Rect placeholderIcon(Size item);
 class ThumbnailLoads {
 public:
     bool begin(const std::string& address, MonoTime now);          // whether to ask for it: false while it is under way or there, and a while after it failed
-    void failed(const std::string& address, MonoTime now);
-    void clear() { next_.clear(); }                                // for other pictures, or the same once more
+    void failed(const std::string& address, MonoTime now);         // each time the while is twice as long
+    std::optional<MonoTime> retryAt(const std::string& address) const;   // of one that failed
+    void clear() { all_.clear(); }                                 // for other pictures, or the same once more
 private:
-    std::map<std::string, MonoTime> next_;                         // when it may be asked for again
+    struct Load { MonoTime next{}; int failures = 0; };            // next: when it may be asked for again
+    std::map<std::string, Load> all_;
 };
 
 bool isClick(Point pressed, Point released);                       // and not a drag

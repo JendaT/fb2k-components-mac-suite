@@ -165,6 +165,18 @@ TEST(whenThumbnailsAreAskedFor) {
     CHECK(loads.begin("a", start + std::chrono::seconds(10)));
     CHECK(!loads.begin("a", start + std::chrono::seconds(30)));
     CHECK(!loads.begin("b", start + std::chrono::seconds(30)));
+    // Again and again: 20, 40, 80, 160 seconds, and never more than 300.
+    CHECK(!loads.retryAt("a") && !loads.retryAt("c"));
+    for (const int wait : {20, 40, 80, 160, 300, 300, 300}) {
+        loads.failed("a", start);
+        CHECK(loads.retryAt("a") == start + std::chrono::seconds(wait));
+        CHECK(loads.begin("a", start + std::chrono::seconds(wait)));
+        CHECK(!loads.retryAt("a"));
+    }
+    loads.clear();
+    CHECK(loads.begin("a", start));
+    loads.failed("a", start);
+    CHECK(loads.retryAt("a") == start + std::chrono::seconds(10));
     loads.clear();
     CHECK(loads.begin("a", start));
     loads.failed("b", start);                                      // late, for a picture that isn't in the strip any more
