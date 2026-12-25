@@ -9,8 +9,10 @@
 #   view   GpuWaveView: pausing, hiding, resizing, quick switches, going away
 #          with frames in flight, and `leaks` at the end
 #   time   GPU time a frame, without validation
+#   frames FOLDER    write the pictures of a fixed sequence (about 1 GB)
+#   compare FOLDER   render the sequence again and hold it against them
 #
-# Usage: render_designs.sh [--png FOLDER] [--only SLUG] [--build-dir FOLDER] [check|view|time ...]
+# Usage: render_designs.sh [--png FOLDER] [--only SLUG] [--build-dir FOLDER] [check|view|time|frames FOLDER|compare FOLDER ...]
 
 set -euo pipefail
 
@@ -27,6 +29,9 @@ while [ $# -gt 0 ]; do
             if [ "$1" = "--build-dir" ]; then BUILD_DIR="$2"; else OPTIONS+=("$1" "$2"); fi
             shift ;;
         check|view|time) MODES+=("$1") ;;
+        frames|compare)
+            [ $# -ge 2 ] || { echo "ERROR: $1 needs a folder" >&2; exit 1; }
+            MODES+=("$1:$2"); shift ;;
         *) sed -n 's/^# \(Usage: .*\)/\1/p' "$0" >&2; exit 1 ;;
     esac
     shift
@@ -60,6 +65,8 @@ for mode in "${MODES[@]}"; do
             fi ;;
         time)
             "$BINARY" time "${OPTIONS[@]+"${OPTIONS[@]}"}" || FAILED=1 ;;
+        frames:*|compare:*)
+            nice "$BINARY" "${mode%%:*}" "${mode#*:}" "${OPTIONS[@]+"${OPTIONS[@]}"}" || FAILED=1 ;;
     esac
 done
 

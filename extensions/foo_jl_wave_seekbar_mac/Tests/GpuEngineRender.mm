@@ -9,6 +9,12 @@
 //    GpuEngineRender check [--png folder] [--only slug]
 //    GpuEngineRender time  [--only slug]
 //    GpuEngineRender view
+//    GpuEngineRender frames  folder [--only slug]
+//    GpuEngineRender compare folder [--only slug]
+//
+//  frames writes the pictures of a fixed sequence for each design, compare
+//  renders the sequence again and holds it against them: run frames before a
+//  change that must not be seen, compare after it.
 //
 
 #import <Cocoa/Cocoa.h>
@@ -298,6 +304,7 @@ public:
         if (p.spread < 2.0) fail(_label + ", " + moment + ": the picture is blank");
         return p;
     }
+    id<MTLTexture> target() const { return _target; }
     FrameInput in;
     std::vector<double> gpuMs;
     double* slowest = nullptr;      // longest frame so far
@@ -411,6 +418,169 @@ int check(NSString* pngFolder, const std::string& only) {
         for (const auto& [size, pictures] : sheets)
             if (pngFolder) savePng(pictures, [pngFolder stringByAppendingFormat:@"/%02d-%s-%s.png", design.number, design.slug.c_str(), size.c_str()]);
         printf("%02d %-16s %.1f s, slowest frame %.0f ms on the GPU with validation\n", design.number, design.slug.c_str(), CACurrentMediaTime() - began, slowest);
+        fflush(stdout);
+    }
+    return g_failures ? 1 : 0;
+}
+
+// ---------- the same sequence before and after a change ----------
+
+const Size kFrameSizes[] = {{1000, 120, "1000x120"}, {300, 40, "300x40"}, {250, 400, "250x400"}};
+
+// A picture as the design left it: linear half floats, also above white
+struct Shot {
+    std::string moment;
+    size_t w = 0, h = 0;
+    std::vector<uint16_t> rgba;
+};
+
+Shot shoot(const Player& player, const char* moment) {
+    id<MTLTexture> t = player.target();
+    Shot shot{moment, t.width, t.height, std::vector<uint16_t>(t.width * t.height * 4)};
+    [t getBytes:shot.rgba.data() bytesPerRow:shot.w * 8 fromRegion:MTLRegionMake2D(0, 0, shot.w, shot.h) mipmapLevel:0];
+    return shot;
+}
+
+// Opening with a setting changed during it, the other settings, a seek, a new
+// tempo, the light theme, the mouse while paused, at rest
+std::vector<Shot> sequence(Player& player, const Design& design) {
+    std::vector<Shot> shots;
+    const auto run = [&](int frames, bool playing, const char* moment) {
+        player.run(frames, playing);
+        shots.push_back(shoot(player, moment));
+    };
+    const auto other = [&](size_t i) { player.in.params[i] = design.params[i].minValue * 0.4f + design.params[i].maxValue * 0.6f; };
+    player.setDesign(design);
+    player.in.position = 60;
+    run(1, true, "first");
+    run(11, true, "opening");
+    if (!design.params.empty()) other(0);
+    run(3, true, "a setting changed");
+    run(125, true, "open");
+    for (size_t i = 1; i < design.params.size(); ++i) other(i);
+    run(3, true, "all settings changed");
+    run(100, true, "settled on them");
+    player.seek(190);
+    run(3, true, "just after a seek");
+    run(30, true, "after a seek");
+    player.in.bpm = 133;
+    player.in.beatAnchor = 0.3;
+    run(40, true, "another tempo");
+    player.in.dark = false;
+    player.in.background = {{0.86f, 0.87f, 0.89f}};
+    run(5, true, "light");
+    player.in.mouseX = (float)player.target().width * 0.3f;
+    player.in.mouseY = 20;
+    player.in.hover = 1;
+    run(6, false, "paused");
+    player.in.hover = 0;
+    run(90, false, "at rest");
+    return shots;
+}
+
+// Of 255 sRGB levels. share: pixels off by more than 2. coarse: between the averages of 20 x 20 pixels.
+struct Difference { double mean = 0, most = 0, share = 0, coarse = 0; };
+
+Difference difference(const Shot& a, const Shot& b) {
+    static const std::vector<float> levels = [] {
+        std::vector<float> t(65536);
+        for (size_t i = 0; i < t.size(); ++i) {
+            const uint16_t bits = (uint16_t)i;
+            __fp16 half;
+            memcpy(&half, &bits, 2);
+            const float v = std::isfinite((float)half) ? std::clamp((float)half, 0.0f, 4.0f) : 100.0f;
+            t[i] = (v <= 0.0031308f ? 12.92f * v : 1.055f * std::pow(v, 1 / 2.4f) - 0.055f) * 255;
+        }
+        return t;
+    }();
+    Difference d;
+    if (a.rgba.size() != b.rgba.size() || a.rgba.empty()) return {255, 255, 1, 255};
+    constexpr size_t kBlock = 20;
+    const size_t across = (a.w + kBlock - 1) / kBlock, down = (a.h + kBlock - 1) / kBlock;
+    std::vector<double> blocks(across * down);
+    size_t off = 0;
+    for (size_t i = 0; i < a.rgba.size(); i += 4) {
+        float worst = 0, sum = 0;
+        for (size_t c = 0; c < 3; ++c) {
+            const float by = levels[a.rgba[i + c]] - levels[b.rgba[i + c]];
+            worst = std::max(worst, std::fabs(by));
+            sum += by / 3;
+        }
+        blocks[i / 4 / a.w / kBlock * across + i / 4 % a.w / kBlock] += sum;
+        d.mean += worst;
+        d.most = std::max(d.most, (double)worst);
+        off += worst > 2;
+    }
+    const double pixels = (double)(a.rgba.size() / 4);
+    d.mean /= pixels;
+    for (double block : blocks) d.coarse += std::fabs(block) / pixels;
+    d.share = (double)off / pixels;
+    return d;
+}
+
+// Two runs of the same code are the same to the bit, but for Rhyme Vault: which
+// arcs it keeps depends on the order the GPU's threads run in, so only its
+// overall look is held against the other run.
+bool matches(const Design& design, const Difference& d) {
+    return design.slug == "rhyme-vault" ? d.mean < 16 && d.coarse < 6 : d.mean <= 0.02;
+}
+
+// Checks a pair of sequences and prints the worst of it
+void mustMatch(const Design& design, const std::string& label, const std::vector<Shot>& expected, const std::vector<Shot>& got) {
+    Difference worst;
+    std::string where;
+    for (size_t i = 0; i < expected.size() && i < got.size(); ++i) {
+        const Difference d = difference(expected[i], got[i]);
+        if (d.mean >= worst.mean) { const double coarse = worst.coarse; worst = d; worst.coarse = coarse; where = got[i].moment; }
+        worst.coarse = std::max(worst.coarse, d.coarse);
+        if (matches(design, d)) continue;
+        char text[200];
+        snprintf(text, sizeof(text), ", %s: %.3f levels off on average, %.0f at most, %.2f%% of the pixels, %.2f coarsely",
+                 got[i].moment.c_str(), d.mean, d.most, d.share * 100, d.coarse);
+        fail(label + text);
+    }
+    if (expected.size() != got.size()) fail(label + ": not the same number of pictures");
+    if (worst.most > 0) printf("     %s: at most %.4f levels off on average, %.1f in one pixel (%s), %.3f coarsely\n",
+                                label.c_str(), worst.mean, worst.most, where.c_str(), worst.coarse);
+}
+
+int frames(NSString* folder, bool comparing, const std::string& only) {
+    std::string reason;
+    id<MTLDevice> device = sharedDevice(&reason);
+    if (!device) { printf("no GPU: %s\n", reason.c_str()); return 1; }
+    id<MTLCommandQueue> queue = [device newCommandQueue];
+    if (!comparing && ![NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil]) {
+        printf("cannot make %s\n", folder.UTF8String);
+        return 1;
+    }
+    const auto track = makeTrack({240, 60});
+    for (const Design& design : designs()) {
+        if (!only.empty() && design.slug != only) continue;
+        std::string error;
+        ProgramPtr program = compileProgram(design.slug, error);
+        if (!program) { fail(design.slug + ": " + error); continue; }
+        for (const Size& size : kFrameSizes) @autoreleasepool {
+            const std::string label = design.slug + " " + size.name;
+            Player player(device, queue, program, size, true, track, label);
+            const std::vector<Shot> shots = sequence(player, design);
+            std::vector<Shot> before;
+            for (size_t i = 0; i < shots.size(); ++i) {
+                NSString* path = [folder stringByAppendingFormat:@"/%02d-%s-%s-%02zu.half", design.number, design.slug.c_str(), size.name, i + 1];
+                const NSUInteger bytes = shots[i].rgba.size() * 2;
+                NSData* data = nil;
+                if (comparing) {
+                    data = [[NSData dataWithContentsOfFile:path] decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZ4 error:nil];
+                    if (data.length != bytes) { fail(label + ": no picture " + path.UTF8String); break; }
+                    before.push_back(shots[i]);
+                    memcpy(before.back().rgba.data(), data.bytes, bytes);
+                } else {
+                    data = [[NSData dataWithBytesNoCopy:(void*)shots[i].rgba.data() length:bytes freeWhenDone:NO] compressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZ4 error:nil];
+                    if (![data writeToFile:path atomically:YES]) { fail(std::string("cannot write ") + path.UTF8String); return 1; }
+                }
+            }
+            if (comparing) mustMatch(design, label, before, shots);
+        }
+        printf("%02d %s\n", design.number, design.slug.c_str());
         fflush(stdout);
     }
     return g_failures ? 1 : 0;
@@ -638,7 +808,8 @@ int main(int argc, char** argv) {
         const std::string mode = argc > 1 ? argv[1] : "check";
         NSString* png = nil;
         std::string only;
-        for (int i = 2; i + 1 < argc; i += 2) {
+        const bool pictures = mode == "frames" || mode == "compare";
+        for (int i = pictures ? 3 : 2; i + 1 < argc; i += 2) {
             const std::string option = argv[i];
             if (option == "--png") png = @(argv[i + 1]);
             else if (option == "--only") only = argv[i + 1];
@@ -647,7 +818,8 @@ int main(int argc, char** argv) {
         if (mode == "check") result = check(png, only);
         else if (mode == "time") result = timing(only);
         else if (mode == "view") result = viewCheck();
-        else printf("usage: GpuEngineRender check|time|view [--png folder] [--only slug]\n");
+        else if (pictures && argc > 2) result = frames(@(argv[2]), mode == "compare", only);
+        else printf("usage: GpuEngineRender check|time|view [--png folder] [--only slug] | frames|compare folder [--only slug]\n");
         if (g_failures) printf("%d failures\n", g_failures);
         return result;
     }
