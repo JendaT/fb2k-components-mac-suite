@@ -316,6 +316,64 @@ TEST(blocksGoWhenARowDoesntFit) {
     CHECK(s.overflowButton == (Rect{82, 6, 28, 28}));
 }
 
+TEST(timesAndVolumesOfBlocksGiveWay) {
+    // 1 previous, 2 stop, 3 play, 4 next: 130; 5 volume at the right end
+    const Arrangement a = Build{.trail = {wide(Volume, 100)}, .rows = {{{{Item(Previous), Item(Stop), Item(PlayPause), Item(Next)}, {}, {}}}}}.make();
+    const std::pair<double, double> widths[] = {{242, 100}, {241, 99}, {202, 60}, {201, 28}, {200, 28}, {170, 28}};
+    for (const auto& [w, volume] : widths) {
+        const Solved s = solved(a, {w, 28});
+        CHECK(whole(s));
+        CHECK_EQ(at(s, 5).w, volume);
+        CHECK_EQ(at(s, 5).right(), w);
+        CHECK(find(s, 5) && find(s, 5)->collapsed == (volume == 28));
+    }
+    CHECK_EQ(text(solved(a, {169, 28}).overflow), "2 5");
+
+    // 1 time and 2 volume at the left end; 3 play, 4 time, 5 volume. The row's give way first, and of each the time.
+    const Arrangement b = Build{.lead = {Item(Time), wide(Volume, 100)}, .rows = {{{{Item(PlayPause), Item(Time), wide(Volume, 100)}, {}, {}}}}}.make();
+    struct { double w; const char* hidden; double time, volume, rowVolume; } const rows[] = {
+        {386, "", 64, 100, 100}, {316, "4", 64, 100, 100}, {276, "4", 64, 100, 60}, {244, "4", 64, 100, 28},
+        {243, "4", 63, 100, 28}, {210, "4", 30, 100, 28}, {209, "1 4", 0, 100, 63}, {174, "1 4", 0, 100, 28},
+        {173, "1 4", 0, 99, 28}, {134, "1 4", 0, 60, 28}, {102, "1 4", 0, 28, 28}};
+    for (const auto& r : rows) {
+        const Solved s = solved(b, {r.w, 28});
+        CHECK_EQ(text(s.hidden), r.hidden);
+        CHECK(s.overflow.empty());
+        CHECK_EQ(at(s, 1).w, r.time);
+        CHECK_EQ(at(s, 2).w, r.volume);
+        CHECK_EQ(at(s, 5).w, r.rowVolume);
+    }
+    // One that is Always only shrinks.
+    const Arrangement c = Build{.lead = {kept(Time, Keep::Always)}, .rows = {{{{Item(PlayPause)}, {}, {}}}}}.make();
+    CHECK_EQ(at(solved(c, {70, 28}), 1).w, 30.0);
+}
+
+TEST(roomOfADroppedItemIsGivenBack) {
+    // 1 play, 2 selector (low, 160), 3 time, 4 volume
+    Item selector = kept(Selector, Keep::Low);
+    selector.face = Face::Text;
+    const auto in = [](const Arrangement& a, double w) {
+        return solve(a, [](const Item& i) { return measureOf(i, {i.type == Selector ? 148.0 : 64.0, 14}); }, {w, 28}, 1);
+    };
+    const Arrangement a = Build{.rows = {{{{Item(PlayPause), selector, Item(Time), wide(Volume, 100)}, {}, {}}}}}.make();
+    CHECK(find(in(a, 228), 4)->collapsed);
+    struct { double w; const char* hidden; double time, volume; } const rows[] = {
+        {227, "", 47, 100}, {210, "", 30, 100}, {209, "3", 0, 100}, {200, "3", 0, 100}, {173, "3", 0, 99}, {133, "3", 0, 28}};
+    for (const auto& r : rows) {
+        const Solved s = in(a, r.w);
+        CHECK_EQ(text(s.overflow), "2");
+        CHECK_EQ(text(s.hidden), r.hidden);
+        CHECK_EQ(at(s, 3).w, r.time);
+        CHECK_EQ(at(s, 4).w, r.volume);
+        CHECK(s.overflowButton && s.overflowButton->right() == r.w);
+    }
+    // Also to a block. 1 volume; 2 play, 3 selector
+    const Arrangement b = Build{.lead = {wide(Volume, 100)}, .rows = {{{{Item(PlayPause), selector}, {}, {}}}}}.make();
+    CHECK_EQ(at(in(b, 234), 1).w, 28.0);
+    CHECK_EQ(text(in(b, 233).overflow), "3");
+    CHECK_EQ(at(in(b, 233), 1).w, 100.0);
+}
+
 TEST(tooLow) {
     // 1 text; 2 stop, large; 3 play
     Build b{.rows = {{{{Item(Text)}, {}, {}}}, {{{sized(Stop, ItemSize::Large)}, {}, {}}}, {{{Item(PlayPause)}, {}, {}}}}, .rowGap = 10};

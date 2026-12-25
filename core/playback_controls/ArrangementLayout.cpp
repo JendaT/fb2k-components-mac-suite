@@ -39,6 +39,7 @@ struct Piece {                                                 // an item that i
     Measure measure;
     double width = 0;
     bool shown = true, collapsed = false;
+    bool dropped = false;                                      // by Keep. A time without room is only not shown
 };
 using Items = std::vector<Item>;
 using Pieces = std::vector<Piece*>;                            // from left to right
@@ -268,46 +269,65 @@ private:
         return found;
     }
 
-    Loss fitRow(Lane& lane, double width, bool button) const {
-        lane.button = button;
-        const auto isTime = [](const Piece& p) { return p.item->type == ItemType::Time; };
-        const auto isVolume = [](const Piece& p) { return p.item->type == ItemType::Volume; };
-        const auto reset = [](Piece& p) { p.width = p.measure.stretches ? p.measure.minimum : p.measure.natural; };
-        for (Piece* p : lane.pieces) {
-            p->shown = true;
-            p->collapsed = false;
+    static bool isTime(const Piece& p) { return p.item->type == ItemType::Time; }
+    static bool isVolume(const Piece& p) { return p.item->type == ItemType::Volume; }
+    static void reset(Piece& p) {
+        p.shown = !p.dropped;
+        p.collapsed = false;
+        p.width = p.measure.stretches ? p.measure.minimum : p.measure.natural;
+    }
+    static bool canCollapse(const Piece& p) { return isVolume(p) && p.measure.collapsed > 0 && p.measure.collapsed < p.width; }
+    static void collapse(Piece& p) {
+        p.collapsed = true;
+        p.width = p.measure.collapsed;
+    }
+
+    // As far as times and volumes can give way.
+    static void makeNarrowest(const Pieces& pieces) {
+        for (Piece* p : pieces) {
             reset(*p);
+            if (isTime(*p) && p->keep != Keep::Always) p->shown = false;
+            if (isTime(*p) || isVolume(*p)) p->width = std::min(p->width, p->measure.minimum);
+            if (canCollapse(*p)) collapse(*p);
         }
-        const auto excess = [&] { return widthsOf(lane).all - width; };
-        // From the right, each as far as needed.
-        const auto shrink = [&](const auto& which) {
-            for (auto p = lane.pieces.rbegin(); p != lane.pieces.rend(); ++p) {
+    }
+
+    // From the natural widths on, only as far as needed.
+    template <class F> static void giveWay(const Pieces& pieces, F excess) {
+        for (Piece* p : pieces) reset(*p);
+        const auto shrink = [&](const auto& which) {           // from the right
+            for (auto p = pieces.rbegin(); p != pieces.rend(); ++p) {
                 if ((*p)->shown && which(**p)) (*p)->width -= std::clamp(excess(), 0.0, std::max(0.0, (*p)->width - (*p)->measure.minimum));
             }
             return excess() <= kEnough;
         };
-
         while (!shrink(isTime)) {
-            Piece* time = next(lane.pieces, [&](const Piece& p) { return isTime(p) && p.keep != Keep::Always; });
+            Piece* time = next(pieces, [](const Piece& p) { return isTime(p) && p.keep != Keep::Always; });
             if (!time) break;
             time->shown = false;
-            for (Piece* p : lane.pieces) {
-                if (isTime(*p)) reset(*p);
+            for (Piece* p : pieces) {
+                if (isTime(*p) && p->shown) reset(*p);
             }
         }
-        Loss loss;
-        if (shrink(isVolume)) return loss;
-        for (auto p = lane.pieces.rbegin(); p != lane.pieces.rend() && excess() > kEnough; ++p) {
-            if (!isVolume(**p) || (*p)->measure.collapsed <= 0 || (*p)->measure.collapsed >= (*p)->width) continue;
-            (*p)->collapsed = true;
-            (*p)->width = (*p)->measure.collapsed;
+        if (shrink(isVolume)) return;
+        for (auto p = pieces.rbegin(); p != pieces.rend() && excess() > kEnough; ++p) {
+            if ((*p)->shown && canCollapse(**p)) collapse(**p);
         }
-        while (excess() > kEnough) {
+    }
+
+    // What the row loses even at its narrowest, and leaves it so.
+    Loss dropFrom(Lane& lane, double width, bool button) const {
+        lane.button = button;
+        for (Piece* p : lane.pieces) p->dropped = false;
+        makeNarrowest(lane.pieces);
+        Loss loss;
+        while (widthsOf(lane).all - width > kEnough) {
             Piece* p = next(lane.pieces, [](const Piece&) { return true; });
             if (!p) {
                 loss.fits = false;
                 break;
             }
+            p->dropped = true;
             p->shown = false;
             loss.highest = p->keep;                            // never lower than the one before
             loss.always += p->keep == Keep::Always ? 1 : 0;
@@ -319,14 +339,37 @@ private:
         return std::any_of(pieces.begin(), pieces.end(), [](const Piece* p) { return !p->shown && canBeOperated(p->item->type); });
     }
 
-    void fitWidth() {
-        while (true) {
-            left_ = x_;
-            right_ = x_ + width_;
-            if (const double w = widthOf(a_.lead); !shownOf(a_.lead).empty()) left_ += w + kZoneGap;
-            if (const double w = widthOf(a_.trail); !shownOf(a_.trail).empty()) right_ -= w + kZoneGap;
+    // Between the blocks as they are now.
+    double findRoom() {
+        left_ = x_;
+        right_ = x_ + width_;
+        if (!shownOf(a_.lead).empty()) left_ += widthOf(a_.lead) + kZoneGap;
+        if (!shownOf(a_.trail).empty()) right_ -= widthOf(a_.trail) + kZoneGap;
+        return right_ - left_;
+    }
 
-            const double room = right_ - left_;
+    // What goes is found with all at its narrowest. In what stays, a row's times and volumes give way before a
+    // block's.
+    void fitWidth() {
+        Pieces blocks = lead_;
+        blocks.insert(blocks.end(), trail_.begin(), trail_.end());
+        makeNarrowest(blocks);
+        dropByKeep(blocks);
+
+        double need = 0;
+        for (const Lane& lane : lanes_) {
+            if (lane.shown) need = std::max(need, widthsOf(lane).all);
+        }
+        giveWay(blocks, [&] { return need - findRoom(); });
+        const double room = findRoom();
+        for (Lane& lane : lanes_) {
+            if (lane.shown) giveWay(lane.pieces, [&] { return widthsOf(lane).all - room; });
+        }
+    }
+
+    void dropByKeep(const Pieces& blocks) {
+        while (true) {
+            const double room = findRoom();
             std::optional<Keep> highest;
             const auto count = [&](const Loss& loss) { if (loss.highest && (!highest || *highest < *loss.highest)) highest = loss.highest; };
             Lane *last = nullptr, *leaving = nullptr;
@@ -338,21 +381,20 @@ private:
                     continue;
                 }
                 last = &lane;
-                losses[&lane] = fitRow(lane, room, false);
+                losses[&lane] = dropFrom(lane, room, false);
                 if (leavesSome(lane.pieces)) leaving = &lane;
             }
             if (elsewhere) leaving = last;
             if (leaving) {
-                const Loss without = losses[leaving], with = fitRow(*leaving, room, true);
+                const Loss without = losses[leaving], with = dropFrom(*leaving, room, true);
                 losses[leaving] = with;
-                if (!with.fits || with.always > without.always) losses[leaving] = fitRow(*leaving, room, false);
+                if (!with.fits || with.always > without.always) losses[leaving] = dropFrom(*leaving, room, false);
             }
             for (const auto& [lane, loss] : losses) count(loss);
 
-            Pieces blocks = lead_;
-            blocks.insert(blocks.end(), trail_.begin(), trail_.end());
             Piece* p = next(blocks, [](const Piece&) { return true; });
             if (!p || (room >= 0 && !(highest && *highest >= p->keep))) return;
+            p->dropped = true;
             p->shown = false;
         }
     }

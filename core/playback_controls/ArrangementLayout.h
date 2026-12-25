@@ -6,9 +6,10 @@
 //
 // First the height: the gaps between rows shrink to 2, then the margins shrink, then all sizes go down one step, then
 // whole rows go, the one whose most important item matters least first and of equal ones the lower. Then the width: a block
-// takes what its items need, and each row does with the rest, in this order: texts and the seek slider shrink; times
-// shrink, then hide, but not those that are Always; volumes shrink, then become a button; then items go by Keep. Of equal
-// ones a block's go first, then those nearest the right end.
+// takes what its items need, with texts and seek sliders at their shortest, and each row does with the rest, in this order:
+// texts and the seek slider shrink; times shrink, then hide, but not those that are Always; volumes shrink, then become a
+// button; the same with the times and volumes of the blocks; then items go by Keep. Of equal ones a block's go first, then
+// those nearest the right end. Times and volumes get back what room that leaves, volumes first.
 JL_COMPONENT_BEGIN(playback_controls)
 
 constexpr double kMarginX = 8, kMarginY = 4;                   // of an arrangement with margins
