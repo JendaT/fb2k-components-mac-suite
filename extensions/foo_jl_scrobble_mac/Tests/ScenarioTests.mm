@@ -14,7 +14,6 @@
 #include "scrobble/tests/ScenarioRig.h"
 
 #import "../src/Core/CoreBridge.h"
-#import "../src/Core/ScrobbleConfig.h"
 #import "../src/Core/ScrobbleNotifications.h"
 #import "../src/Core/ScrobbleTrack.h"
 #import "../src/Integration/ScrobbleEvents.h"

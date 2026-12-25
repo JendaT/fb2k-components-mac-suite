@@ -58,6 +58,8 @@ public:
     void set(const IntSetting& s, std::int64_t v) { store_->setInt(s.key, v); }
     void set(const TextSetting& s, const std::string& v) { store_->setString(s.key, v); }
 
+    SettingsStore& store() const { return *store_; }
+
 private:
     std::shared_ptr<SettingsStore> store_;
 };

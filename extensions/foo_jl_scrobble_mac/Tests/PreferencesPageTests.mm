@@ -11,7 +11,6 @@
 
 #include "scrobble/tests/PreferencesWorld.h"
 
-#import "../src/Integration/ScrobbleEvents.h"
 #import "../src/UI/ScrobbleColorUtils.h"
 #import "../src/UI/ScrobblePreferencesController.h"
 
@@ -34,13 +33,11 @@ public:
         rig = this;
         begin();
         theScrobbler = made.get();
-        events_ = ScrobblePostEvents(*made);
     }
     ~MacRig() override {
         close();
         w.network->sent.clear();
         settle();
-        events_.reset();
         told.reset();
         made.reset();
         theScrobbler = nullptr;
@@ -169,7 +166,6 @@ public:
     }
 
 private:
-    std::shared_ptr<void> events_;
     ScrobblePreferencesController* page_ = nil;
     NSSize size_{};
     std::string columns_;
