@@ -348,6 +348,10 @@ static std::string TransitionName(AlbumArtHeroTransition t) {
     fakes::note(line);
 }
 - (void)showError:(NSString *)message { fakes::note("footer: error " + jl::str(message)); }
+// What the footer says by itself
+- (void)showSearchStarted { [self showSearchProgress:@"Starting search..."]; }
+- (void)showSearchCompletedWithResults:(NSUInteger)count { if (count == 0) [self showError:@"No artwork found"]; }
+- (void)showPassingError:(NSString *)message { [self showError:message]; }
 - (void)hideFooter { fakes::note("footer: hidden"); }
 - (void)refreshDisplay { fakes::note("view: redraws"); }
 @end

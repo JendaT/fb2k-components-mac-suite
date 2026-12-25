@@ -3,7 +3,8 @@
 //  foo_jl_album_art_mac
 //
 //  Custom NSView for displaying album artwork with navigation arrows
-//  and footer area for search progress/thumbnails
+//  and footer area for search progress/thumbnails. What it decides lives in
+//  album_art/ArtViewModel.h; the drawing and the system's events are here.
 //
 
 #pragma once
@@ -73,32 +74,25 @@ typedef NS_ENUM(NSInteger, AlbumArtFooterState) {
 
 #pragma mark - Footer (Search UI)
 
-/// Current footer state
-@property (nonatomic, assign) AlbumArtFooterState footerState;
+// The rules, texts and layout are in album_art/FooterModel.h.
 
-/// Progress/status message for footer
-@property (nonatomic, copy, nullable) NSString *footerMessage;
+@property (nonatomic, readonly) AlbumArtFooterState footerState;
+@property (nonatomic, readonly, copy, nullable) NSString *footerMessage;
+@property (nonatomic, readonly) NSUInteger footerThumbnailCount;
 
-/// Thumbnail images for results (displayed in footer when state is Thumbnails)
-@property (nonatomic, copy, nullable) NSArray<NSImage *> *footerThumbnails;
-
-/// Artwork results (for grouping by type in display)
-@property (nonatomic, copy, nullable) NSArray<ArtworkResult *> *footerResults;
-
-/// Footer height (0 when hidden, >0 when visible)
+/// 0 when hidden
 @property (nonatomic, readonly) CGFloat footerHeight;
 
-/// Show/hide footer with optional animation
-- (void)setFooterVisible:(BOOL)visible animated:(BOOL)animated;
-
-/// Update footer to show search progress
+/// A search: its start, what it says meanwhile, and its end
+- (void)showSearchStarted;
 - (void)showSearchProgress:(NSString *)message;
+- (void)showSearchCompletedWithResults:(NSUInteger)count;
 
-/// Update footer to show thumbnails
 - (void)showThumbnails:(NSArray<NSImage *> *)thumbnails results:(NSArray<ArtworkResult *> *)results;
 
-/// Update footer to show error
+/// One that stays, and one that goes away after some seconds
 - (void)showError:(NSString *)message;
+- (void)showPassingError:(NSString *)message;
 
 /// Hide footer and reset to idle
 - (void)hideFooter;

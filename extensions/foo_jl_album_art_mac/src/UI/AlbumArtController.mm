@@ -22,6 +22,7 @@
 #include "../Core/HeroBackdropImage.h"
 #include "../Core/HeroImage.h"
 #import "../Integration/OnlineSearch.h"
+#include "album_art/FooterModel.h"
 #include "album_art/ThumbnailStrip.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "album_art/fb2k/HostPanel.h"
@@ -38,8 +39,6 @@ using jl::album_art::PanelOptions;
 using jl::album_art::AnyPicture;
 using jl::album_art::Slideshow;
 using jl::album_art::ThumbnailStrip;
-
-static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 
 @interface AlbumArtController ()
 @property (nonatomic, strong) AlbumArtView *artView;
@@ -167,9 +166,6 @@ PanelOptions Options(NSDictionary *parameters) {
 
 // Save
 @property (nonatomic, strong) ArtworkSaveController *saveController;
-
-// Footer state generation counter for race-safe auto-hide
-@property (nonatomic, assign) NSUInteger footerStateGeneration;
 @end
 
 @implementation AlbumArtController
@@ -314,7 +310,7 @@ PanelOptions Options(NSDictionary *parameters) {
 
     TrackMetadata *metadata = [self trackMetadata];
     if (!metadata || !metadata.isSearchable) {
-        [self.artView showError:@"Insufficient metadata for search"];
+        [self.artView showError:jl::ns(jl::album_art::kFooterNoTags)];
         return;
     }
 
@@ -345,8 +341,7 @@ PanelOptions Options(NSDictionary *parameters) {
 #pragma mark - RemoteArtworkSearchDelegate
 
 - (void)searchDidStart {
-    self.footerStateGeneration++;  // Invalidate any pending auto-hide
-    [self.artView showSearchProgress:@"Starting search..."];
+    [self.artView showSearchStarted];
 }
 
 - (void)searchDidUpdateProgress:(NSString *)message {
@@ -361,17 +356,12 @@ PanelOptions Options(NSDictionary *parameters) {
 }
 
 - (void)searchDidFailWithError:(NSError *)error {
-    NSString *message = error.localizedDescription ?: @"Search failed";
-    [self.artView showError:message];
-    [self scheduleErrorAutoHide];
+    [self.artView showPassingError:error.localizedDescription];
 }
 
 - (void)searchDidComplete {
-    // Search complete - thumbnails may still be loading
-    if (self.searchResults.count == 0) {
-        [self.artView showError:@"No artwork found"];
-        [self scheduleErrorAutoHide];
-    }
+    // Thumbnails may still be loading
+    [self.artView showSearchCompletedWithResults:self.searchResults.count];
 }
 
 #pragma mark - Thumbnails
@@ -772,10 +762,7 @@ PanelOptions Options(NSDictionary *parameters) {
         case ArtworkSaveResultFileExists:
         case ArtworkSaveResultWriteFailed:
         case ArtworkSaveResultEmbedNotSupported: {
-            // Show error
-            NSString *errorMsg = message ?: @"Failed to save artwork";
-            [self.artView showError:errorMsg];
-            [self scheduleErrorAutoHide];
+            [self.artView showPassingError:message ?: @"Failed to save artwork"];
             break;
         }
     }
@@ -785,22 +772,6 @@ PanelOptions Options(NSDictionary *parameters) {
 
 - (void)saveControllerDidCancel:(ArtworkSaveController *)controller {
     self.saveController = nil;
-}
-
-#pragma mark - Error Auto-Hide
-
-- (void)scheduleErrorAutoHide {
-    self.footerStateGeneration++;
-    NSUInteger generation = self.footerStateGeneration;
-
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kErrorAutoHideDelay * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        // Only hide if no state change has occurred since we scheduled this
-        if (self.footerStateGeneration == generation &&
-            self.artView.footerState == AlbumArtFooterStateError) {
-            [self.artView hideFooter];
-        }
-    });
 }
 
 @end

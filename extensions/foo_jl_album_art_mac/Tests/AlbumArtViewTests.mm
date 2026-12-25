@@ -140,7 +140,7 @@ public:
         NSMutableData *now = [NSMutableData data];
         const NSInteger from = (NSInteger)((view.bounds.size.height - view.footerHeight) * 2);
         if (from < rep.pixelsHigh) [now appendBytes:rep.bitmapData + from * rep.bytesPerRow length:(NSUInteger)((rep.pixelsHigh - from) * rep.bytesPerRow)];
-        note("footer " + number(view.footerHeight) + " high, state " + std::to_string(view.footerState) + ", " + jl::str(view.footerMessage) + ", " + std::to_string(view.footerThumbnails.count) + " thumbnails, "
+        note("footer " + number(view.footerHeight) + " high, state " + std::to_string(view.footerState) + ", " + jl::str(view.footerMessage) + ", " + std::to_string(view.footerThumbnailCount) + " thumbnails, "
              + (now.length == 0 ? "not there" : [now isEqualToData:look] ? "as before" : "looks different"));
         look = now;
     }

@@ -29,7 +29,7 @@ struct Panel {
         switch (view.footerState) {
             case AlbumArtFooterStateIdle: return view.footerHeight > 0 ? "idle, but there" : "gone";
             case AlbumArtFooterStateSearching: return "search: " + jl::str(view.footerMessage);
-            case AlbumArtFooterStateThumbnails: return std::to_string(view.footerThumbnails.count) + " thumbnails";
+            case AlbumArtFooterStateThumbnails: return std::to_string(view.footerThumbnailCount) + " thumbnails";
             case AlbumArtFooterStateError: return "error: " + jl::str(view.footerMessage);
         }
         return "?";
