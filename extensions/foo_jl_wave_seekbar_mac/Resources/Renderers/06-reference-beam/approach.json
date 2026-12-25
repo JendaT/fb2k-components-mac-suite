@@ -1,0 +1,164 @@
+{
+ "title": "Reference Beam",
+ "category": "Light",
+ "nativeResolution": true,
+ "tagline": "The track is a luminous slit lit by a laser through prisms, one per section; the strip shows the real diffracted field, sharp where played, lamp-lit where not, and the cursor is the point source whose ripples read it.",
+ "params": [
+  {
+   "name": "wavelength",
+   "label": "Wavelength",
+   "min": 0.5,
+   "max": 2,
+   "default": 1
+  },
+  {
+   "name": "reference",
+   "label": "Reference strength",
+   "min": 0,
+   "max": 1.5,
+   "default": 1
+  },
+  {
+   "name": "pitch",
+   "label": "Fringe pitch (px)",
+   "min": 6,
+   "max": 20,
+   "default": 9
+  },
+  {
+   "name": "dispersion",
+   "label": "Dispersion",
+   "min": 0,
+   "max": 1,
+   "default": 0.6
+  },
+  {
+   "name": "unplayed",
+   "label": "Unplayed level",
+   "min": 0.1,
+   "max": 1,
+   "default": 0.5
+  },
+  {
+   "name": "lens",
+   "label": "Lens depth",
+   "min": 0,
+   "max": 2,
+   "default": 1
+  },
+  {
+   "name": "lean",
+   "label": "Lean",
+   "min": 0,
+   "max": 1.5,
+   "default": 1
+  },
+  {
+   "name": "ringSpeed",
+   "label": "Ring speed",
+   "min": 0,
+   "max": 12,
+   "default": 5
+  }
+ ],
+ "textures": [
+  {
+   "name": "aper",
+   "scale": [
+    1,
+    0.001
+   ],
+   "format": "rgba16f"
+  },
+  {
+   "name": "tilt",
+   "scale": [
+    1,
+    0.001
+   ],
+   "format": "rgba16f"
+  },
+  {
+   "name": "fieldRG",
+   "scale": [
+    1,
+    1
+   ],
+   "format": "rgba16f"
+  },
+  {
+   "name": "fieldB",
+   "scale": [
+    1,
+    1
+   ],
+   "format": "rgba16f"
+  }
+ ],
+ "buffers": [
+  {
+   "name": "state",
+   "count": 12,
+   "stride": 4
+  }
+ ],
+ "passes": [
+  {
+   "type": "compute",
+   "fn": "ctl",
+   "threads": [
+    1,
+    1
+   ],
+   "buf": [
+    "state"
+   ]
+  },
+  {
+   "type": "fragment",
+   "fn": "aperF",
+   "target": "aper",
+   "buf": [
+    "state"
+   ],
+   "settles": 1
+  },
+  {
+   "type": "fragment",
+   "fn": "tiltF",
+   "target": "tilt",
+   "buf": [
+    "state"
+   ],
+   "settles": 1
+  },
+  {
+   "type": "compute",
+   "fn": "bake",
+   "threads": "tex:fieldRG",
+   "tex": [
+    "aper",
+    "tilt",
+    "fieldRG",
+    "fieldB"
+   ],
+   "buf": [
+    "state"
+   ],
+   "settles": 140
+  },
+  {
+   "type": "fragment",
+   "fn": "image",
+   "target": "screen",
+   "tex": [
+    "fieldRG",
+    "fieldB",
+    "tilt"
+   ],
+   "buf": [
+    "state"
+   ]
+  }
+ ]
+}

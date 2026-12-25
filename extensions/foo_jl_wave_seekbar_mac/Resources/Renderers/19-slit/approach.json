@@ -1,0 +1,24 @@
+{ "title": "Slit", "category": "Structure",
+  "tagline": "Each pixel column is one slice of a different Julia set: the harmony walks through their parameter plane, and the strip is a slit-scan of the walk.",
+  "params": [
+    {"name": "delta", "label": "Solid to dust", "min": -0.05, "max": 0.05, "default": 0},
+    {"name": "species", "label": "Species range", "min": 0.3, "max": 2, "default": 1},
+    {"name": "thorns", "label": "Thorns at hits", "min": 0, "max": 1, "default": 0.5},
+    {"name": "lens", "label": "Lens radius (pt)", "min": 25, "max": 60, "default": 42},
+    {"name": "flow", "label": "Enamel flow with bass", "min": 0, "max": 1, "default": 0.5},
+    {"name": "iters", "label": "Detail", "min": 16, "max": 64, "default": 36},
+    {"name": "engrave", "label": "Engraving density", "min": 0, "max": 1, "default": 0.5},
+    {"name": "turns", "label": "Slice rotation with energy", "min": 0, "max": 2, "default": 1}
+  ],
+  "buffers": [
+    {"name": "st", "count": 5, "stride": 16},
+    {"name": "glow", "count": 65, "stride": 4},
+    {"name": "raw", "count": 4096, "stride": 64},
+    {"name": "path", "count": 4096, "stride": 64}
+  ],
+  "passes": [
+    {"type": "compute", "fn": "stepState", "threads": "buffer:glow", "buf": ["st", "glow"]},
+    {"type": "compute", "fn": "bakeRaw", "threads": [1, 1], "buf": ["st", "raw"], "settles": 1},
+    {"type": "compute", "fn": "bakePath", "threads": "buffer:path", "buf": ["st", "raw", "path"], "settles": 1},
+    {"type": "fragment", "fn": "image", "target": "screen", "buf": ["st", "path", "glow"]}
+  ] }

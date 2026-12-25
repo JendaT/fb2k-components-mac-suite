@@ -1,0 +1,41 @@
+{ "title": "Branched Flow", "category": "Light",
+  "tagline": "The cursor fires a sheet of light into the music that has not been played yet; it splits into branches like a river delta, and the branches are the forecast",
+  "params": [
+    {"name": "branch", "label": "Branching strength", "min": 0.3, "max": 3, "default": 1},
+    {"name": "reach", "label": "Reach (strip widths)", "min": 0.15, "max": 0.6, "default": 0.4},
+    {"name": "whip", "label": "Whip (launch tilt)", "min": 0, "max": 1, "default": 0.5},
+    {"name": "colour", "label": "Ray colour", "min": 0, "max": 1, "default": 0.8},
+    {"name": "plate", "label": "Plate brightness", "min": 0.2, "max": 2, "default": 1},
+    {"name": "corr", "label": "Correlation length", "min": 0.5, "max": 2, "default": 1},
+    {"name": "packet", "label": "Onset packets", "min": 0, "max": 3, "default": 2},
+    {"name": "relief", "label": "Relief of the far future", "min": 0, "max": 0.3, "default": 0.1}
+  ],
+  "textures": [
+    {"name": "potA", "size": [2048, 256], "format": "r16f"},
+    {"name": "pot", "size": [2048, 256], "format": "rg16f"},
+    {"name": "envT", "size": [4096, 1], "format": "rgba16f"},
+    {"name": "path", "size": [448, 1024], "format": "r32f"},
+    {"name": "ppath", "size": [384, 768], "format": "r32f"},
+    {"name": "plate", "scale": [1, 1], "format": "rg16f"},
+    {"name": "live", "scale": [1, 1], "format": "rgba16f", "mip": true},
+    {"name": "ghost", "scale": [0.5, 0.5], "format": "rgba16f"}
+  ],
+  "buffers": [ {"name": "st", "count": 160, "stride": 4}, {"name": "scr", "count": 1024, "stride": 4},
+    {"name": "steps", "count": 448, "stride": 16}, {"name": "sheet", "count": 1024, "stride": 16}, {"name": "beamCount", "count": 2, "stride": 4} ],
+  "passes": [
+    {"type": "compute", "fn": "stateStep", "threads": [1, 1], "buf": ["st", "beamCount"]},
+    {"type": "compute", "fn": "screenStep", "threads": [1024, 1], "buf": ["st", "scr"]},
+    {"type": "compute", "fn": "bandMean", "threads": [128, 1], "buf": ["st"], "settles": 1},
+    {"type": "compute", "fn": "potH", "threads": "tex:potA", "tex": ["potA"], "buf": ["st"], "settles": 1},
+    {"type": "compute", "fn": "envBake", "threads": [4096, 1], "tex": ["envT"], "buf": ["st"], "settles": 1},
+    {"type": "compute", "fn": "potV", "threads": "tex:pot", "tex": ["potA", "pot"], "buf": ["st"], "settles": 1},
+    {"type": "draw", "vs": "plateClearV", "fs": "plateClearF", "prim": "triangle", "count": 3, "target": "plate", "blend": "alpha", "buf": ["st"], "settles": 1},
+    {"type": "compute", "fn": "plateRays", "threads": [384, 2], "tex": ["pot", "ppath", "envT"], "buf": ["st"], "settles": 50},
+    {"type": "draw", "vs": "plateV", "fs": "ribbonF", "prim": "triangleStrip", "count": 768, "instances": 766, "target": "plate", "blend": "add", "tex": ["ppath", "envT"], "buf": ["st"], "settles": 50},
+    {"type": "draw", "vs": "ghostV", "fs": "ghostF", "prim": "triangle", "count": 3, "target": "ghost", "blend": "none", "tex": ["live"]},
+    {"type": "compute", "fn": "beamSteps", "threads": "buffer:steps", "buf": ["st", "steps"]},
+    {"type": "compute", "fn": "rays", "threads": [1024, 1], "tex": ["pot", "path", "envT"], "buf": ["st", "scr", "sheet"]},
+    {"type": "draw", "vs": "beamV", "fs": "ribbonF", "prim": "triangleStrip", "count": 896, "instances": 1023, "counts": "beamCount", "target": "live", "blend": "add", "clear": true, "tex": ["path"], "buf": ["steps", "sheet"]},
+    {"type": "mipmaps", "tex": "live"},
+    {"type": "fragment", "fn": "compose", "target": "screen", "tex": ["pot", "envT", "plate", "live", "ghost"], "buf": ["st"]}
+  ] }

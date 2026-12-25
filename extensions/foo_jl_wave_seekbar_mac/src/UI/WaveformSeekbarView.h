@@ -31,6 +31,11 @@ typedef struct WaveformDetail WaveformDetail;
 - (void)waveformSeekbarView:(WaveformSeekbarView *)view requestsSeekToTime:(double)time;
 // The playback position in seconds, read now (beat jumps and loops start from it)
 - (double)waveformSeekbarViewPlaybackTime:(WaveformSeekbarView *)view;
+// For a GPU design under the view: a click or drag goes to `time` (whatever
+// takes it there); the mouse moved, or left; the colours changed
+- (void)waveformSeekbarView:(WaveformSeekbarView *)view willSeekToTime:(double)time;
+- (void)waveformSeekbarView:(WaveformSeekbarView *)view mouseAt:(NSPoint)point inside:(BOOL)inside;
+- (void)waveformSeekbarViewColorsChanged:(WaveformSeekbarView *)view;
 @end
 
 // The values are waveform_config::CursorEffect's
@@ -60,6 +65,18 @@ typedef NS_ENUM(NSInteger, WaveformCursorEffect) {
 @property (nonatomic, assign) double trackBpm;           // Current track's BPM (0 if unknown)
 @property (nonatomic, assign) BOOL showCursorTime;       // elapsed time chip beside the cursor
 @property (nonatomic, assign) BOOL glassBackground;      // Skip background fill so blur behind shows through (the stored setting)
+// A GPU design under this view draws the waveform, the played part and the
+// cursor line: this view then draws only what goes on top. No zoom.
+@property (nonatomic, assign) BOOL designActive;
+// The design waits for the track's analysis: "Analyzing..." is shown
+@property (nonatomic, assign) BOOL designWaiting;
+// The waveform's rect in this view (without the ruler): where a design goes
+@property (nonatomic, readonly) NSRect designRect;
+// The position while a design is active, at every check: only the time chip
+// moves with it here, so only that is redrawn
+- (void)moveDesignCursorTo:(double)position;
+// Tells the delegate where the mouse is once more, for a design just made
+- (void)tellMouse;
 
 // Playback state
 @property (nonatomic, assign) double playbackPosition;    // 0.0 to 1.0

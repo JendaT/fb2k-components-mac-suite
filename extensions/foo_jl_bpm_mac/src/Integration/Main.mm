@@ -14,7 +14,7 @@ JL_COMPONENT_ABOUT(
     BPM_VERSION,
     "Tempo (BPM) analysis and tagging for foobar2000 macOS\n\n"
     "Layout element: none (track context menu: BPM)\n"
-    "Preferences: none\n\n"
+    "Preferences: Tools > BPM Analyzer\n\n"
     "Features:\n"
     "- Analyze BPM: finds the tempo of the selected tracks and shows the results for review before writing the BPM tag\n"
     "- Uses TIDAL's tempo for tracks it matches by ISRC when the Tidal component is installed\n"

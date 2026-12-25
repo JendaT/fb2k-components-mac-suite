@@ -6,23 +6,48 @@
 //
 
 #import "LastFmResponseParser.h"
+#import "LastFmErrors.h"
 #import "../Core/TopAlbum.h"
 
 @implementation LastFmResponseParser
 
-+ (void)scrobbleResponse:(NSDictionary *)response
++ (NSError *)apiErrorFromResponse:(NSDictionary *)response {
+    id error = response[@"error"];
+    if (!error) return nil;
+
+    id code = error, message = response[@"message"];
+    if ([error isKindOfClass:[NSDictionary class]]) {
+        code = error[@"code"];
+        message = error[@"#text"];
+    }
+    // An error without a readable code says nothing about the track: retriable
+    NSInteger number = LastFmErrorOperationFailed;
+    if (([code isKindOfClass:[NSNumber class]] || [code isKindOfClass:[NSString class]]) &&
+        [code integerValue] > 0) {
+        number = [code integerValue];
+    }
+    return LastFmMakeError((LastFmErrorCode)number,
+                           [message isKindOfClass:[NSString class]] ? message : @"Unknown error");
+}
+
++ (BOOL)scrobbleResponse:(NSDictionary *)response
                 accepted:(NSInteger *)accepted
                  ignored:(NSInteger *)ignored {
     *accepted = 0;
     *ignored = 0;
 
     NSDictionary *scrobbles = response[@"scrobbles"];
-    if (![scrobbles isKindOfClass:[NSDictionary class]]) return;
+    if (![scrobbles isKindOfClass:[NSDictionary class]]) return NO;
     NSDictionary *attr = scrobbles[@"@attr"];
-    if (![attr isKindOfClass:[NSDictionary class]]) return;
+    if (![attr isKindOfClass:[NSDictionary class]]) return NO;
+    id acceptedCount = attr[@"accepted"], ignoredCount = attr[@"ignored"];
+    if (![acceptedCount isKindOfClass:[NSNumber class]] && ![acceptedCount isKindOfClass:[NSString class]]) return NO;
 
-    *accepted = [attr[@"accepted"] integerValue];
-    *ignored = [attr[@"ignored"] integerValue];
+    *accepted = [acceptedCount integerValue];
+    if ([ignoredCount isKindOfClass:[NSNumber class]] || [ignoredCount isKindOfClass:[NSString class]]) {
+        *ignored = [ignoredCount integerValue];
+    }
+    return YES;
 }
 
 + (BOOL)nowPlayingConfirmedInResponse:(NSDictionary *)response {

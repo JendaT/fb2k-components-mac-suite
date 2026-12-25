@@ -15,8 +15,10 @@
 #import "../Core/ScrobbleTrack.h"
 #import "../LastFm/LastFmClient.h"
 #import "../LastFm/LastFmAuth.h"
+#import "../Services/ScrobbleAccount.h"
 #import "../Services/ScrobbleService.h"
 #import "../Core/StreakValidity.h"
+#import "../Core/WidgetSlideshow.h"
 #import "ScrobbleColorUtils.h"
 
 // Image cache for album artwork with async downloading
@@ -125,10 +127,17 @@
 @property (nonatomic, assign) NSInteger currentRecentTrackCount;
 // API result cache keyed by "period_type" (e.g., "7day_albums")
 @property (nonatomic, strong) NSMutableDictionary<NSString*, ScrobbleWidgetCacheEntry*> *resultCache;
+// Cache key of the chart in widgetView.topAlbums
+@property (nonatomic, copy, nullable) NSString *loadedChartKey;
 // Streak discovery token for cancellation
 @property (nonatomic, strong, nullable) NSUUID *streakDiscoveryToken;
 // Debounce timer for post-scrobble recent tracks refresh
 @property (nonatomic, strong, nullable) NSTimer *scrobbleRefreshDebounceTimer;
+// Slideshow: settings and the one-shot countdown to the next screen
+@property (nonatomic, assign) BOOL slideshowEnabled;
+@property (nonatomic, assign) NSInteger slideshowInterval;
+@property (nonatomic, assign) NSInteger slideshowScreens;
+@property (nonatomic, strong, nullable) NSTimer *slideshowTimer;
 @end
 
 @implementation ScrobbleWidgetController
@@ -146,6 +155,8 @@
         _currentType = ScrobbleChartTypeAlbums;
         _currentViewMode = ScrobbleWidgetViewModeCharts;
         _currentRecentTrackCount = 10;
+        _slideshowInterval = WidgetSlideshow::kDefaultInterval;
+        _slideshowScreens = WidgetSlideshow::kAllScreensMask;
     }
     return self;
 }
@@ -159,6 +170,7 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_refreshTimer invalidate];
     [_scrobbleRefreshDebounceTimer invalidate];
+    [_slideshowTimer invalidate];
 }
 
 #pragma mark - View Lifecycle
@@ -184,6 +196,14 @@
     _widgetView.viewMode = _currentViewMode;
     _widgetView.viewModeTitle = [ScrobbleWidgetView titleForViewMode:_currentViewMode];
     _widgetView.recentTrackCount = _currentRecentTrackCount;
+
+    // Slideshow settings from config
+    _slideshowEnabled = scrobble_config::isWidgetSlideshowEnabled();
+    _slideshowInterval = WidgetSlideshow::sanitizeInterval(scrobble_config::getWidgetSlideshowInterval());
+    _slideshowScreens = WidgetSlideshow::sanitizeMask(scrobble_config::getWidgetSlideshowScreens());
+    _widgetView.slideshowActive = _slideshowEnabled;
+    _widgetView.slideshowInterval = _slideshowInterval;
+    _widgetView.slideshowScreens = _slideshowScreens;
 
     // Set display style from config
     std::string styleStr = scrobble_config::getWidgetDisplayStyle();
@@ -217,12 +237,12 @@
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(authStateDidChange:)
                                                  name:LastFmAuthStateDidChangeNotification
-                                               object:nil];
+                                               object:[LastFmAuth shared]];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(scrobbleServiceDidUpdate:)
-                                                 name:ScrobbleServiceStateDidChangeNotification
-                                               object:nil];
+                                                 name:ScrobbleAccountDidChangeNotification
+                                               object:[ScrobbleService shared].lastFmAccount];
 
     // Scrobble event: streak update, count increment, queue status
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -264,6 +284,8 @@
 
     // Start refresh timer
     [self startRefreshTimer];
+
+    [self reevaluateSlideshowTimer];
 }
 
 - (void)viewDidDisappear {
@@ -272,6 +294,7 @@
 
     // Stop refresh timer when not visible
     [self stopRefreshTimer];
+    [self stopSlideshowTimer];
 
     // Cancel debounce timer
     [_scrobbleRefreshDebounceTimer invalidate];
@@ -314,6 +337,81 @@
     }
 }
 
+#pragma mark - Slideshow
+
+- (BOOL)slideshowShouldRun {
+    return _slideshowEnabled && _isVisible && [[LastFmAuth shared] isAuthenticated];
+}
+
+// Fresh countdown when the slideshow should run; stopped otherwise
+- (void)scheduleSlideshowTick {
+    [self stopSlideshowTimer];
+    if (![self slideshowShouldRun]) return;
+
+    __weak typeof(self) weakSelf = self;
+    _slideshowTimer = [NSTimer scheduledTimerWithTimeInterval:_slideshowInterval
+                                                      repeats:NO
+                                                        block:^(NSTimer *timer) {
+        [weakSelf slideshowTimerFired];
+    }];
+}
+
+- (void)stopSlideshowTimer {
+    [_slideshowTimer invalidate];
+    _slideshowTimer = nil;
+}
+
+// Visibility or auth changed: start or stop, keeping a running countdown
+- (void)reevaluateSlideshowTimer {
+    if (![self slideshowShouldRun]) {
+        [self stopSlideshowTimer];
+    } else if (!_slideshowTimer) {
+        [self scheduleSlideshowTick];
+    }
+}
+
+// Manual navigation gives the new screen a full interval
+- (void)restartSlideshowCountdownIfRunning {
+    if (_slideshowTimer) {
+        [self scheduleSlideshowTick];
+    }
+}
+
+- (void)slideshowTimerFired {
+    _slideshowTimer = nil;
+    if (![self slideshowShouldRun]) return;
+
+    // Behind other windows, minimised or with the display off: wait
+    if (self.view.window.occlusionState & NSWindowOcclusionStateVisible) {
+        [self advanceSlideshow];
+    }
+    [self scheduleSlideshowTick];
+}
+
+- (void)advanceSlideshow {
+    bool tracksMode = (_currentViewMode == ScrobbleWidgetViewModeTracks);
+    int current = WidgetSlideshow::screenFor(tracksMode, (int)_currentType);
+    int next = WidgetSlideshow::nextScreen(current, (int)_slideshowScreens,
+                                           scrobble_config::isWidgetStatsEnabled());
+    if (next == current) return;
+
+    if (next == WidgetSlideshow::RecentTracks) {
+        [self switchToViewMode:ScrobbleWidgetViewModeTracks];
+        return;
+    }
+
+    ScrobbleChartType type = (ScrobbleChartType)WidgetSlideshow::chartTypeForScreen(next);
+    if (_currentViewMode == ScrobbleWidgetViewModeCharts) {
+        [self switchToType:type];
+    } else {
+        // Set the type first so switching to Charts fetches only once
+        _currentType = type;
+        _widgetView.currentType = type;
+        _widgetView.typeTitle = [ScrobbleWidgetView titleForType:type];
+        [self switchToViewMode:ScrobbleWidgetViewModeCharts];
+    }
+}
+
 #pragma mark - Notification Handlers
 
 - (void)authStateDidChange:(NSNotification *)notification {
@@ -322,6 +420,7 @@
         if ([[LastFmAuth shared] isAuthenticated]) {
             [self refreshStats];
         }
+        [self reevaluateSlideshowTimer];
     });
 }
 
@@ -387,14 +486,19 @@
     [self switchToPeriod:page];
 }
 
+/// The user's choice, unlike a slideshow step, is what the next launch shows
+- (void)selectViewMode:(ScrobbleWidgetViewMode)mode {
+    scrobble_config::setWidgetViewMode(mode == ScrobbleWidgetViewModeTracks ? "tracks" : "charts");
+    [self switchToViewMode:mode];
+    [self restartSlideshowCountdownIfRunning];
+}
+
 - (void)switchToViewMode:(ScrobbleWidgetViewMode)mode {
     if (_currentViewMode == mode) return;
 
     _currentViewMode = mode;
     _widgetView.viewMode = mode;
     _widgetView.viewModeTitle = [ScrobbleWidgetView titleForViewMode:mode];
-
-    scrobble_config::setWidgetViewMode(mode == ScrobbleWidgetViewModeTracks ? "tracks" : "charts");
 
     _widgetView.isRefreshing = YES;
     [_widgetView refreshDisplay];
@@ -430,12 +534,22 @@
 
     [[LastFmClient shared] fetchRecentTracks:auth.username limit:limit
         completion:^(NSArray<RecentTrack *> *tracks, NSError *error) {
+            // The widget moved on (to Charts or another count): leave it alone
+            if (self.currentViewMode != ScrobbleWidgetViewModeTracks ||
+                self.currentRecentTrackCount != limit) {
+                return;
+            }
+
             self.widgetView.isRefreshing = NO;
 
             if (error) {
                 if (self.widgetView.recentTracks.count == 0) {
                     self.widgetView.state = ScrobbleWidgetStateError;
                     self.widgetView.errorMessage = error.localizedDescription;
+                } else {
+                    self.widgetView.state = ScrobbleWidgetStateReady;
+                    self.widgetView.errorMessage = [NSString stringWithFormat:@"Refresh failed: %@",
+                        error.localizedDescription];
                 }
                 [self.widgetView refreshDisplay];
                 return;
@@ -466,6 +580,7 @@
         [[ScrobbleWidgetImageCache shared] downloadImageAtURL:url completion:^(NSImage *image) {
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf || !image) return;
+            if (strongSelf.currentViewMode != ScrobbleWidgetViewModeTracks) return;
             [strongSelf.loadedImages setObject:image forKey:url];
             strongSelf.widgetView.albumImages = [strongSelf.loadedImages copy];
             [strongSelf.widgetView refreshDisplay];
@@ -496,6 +611,8 @@
 
     // Check if cache is still valid
     NSTimeInterval cacheDuration = scrobble_config::getWidgetCacheDuration();
+    // The slideshow comes back to a chart every few seconds
+    if (_slideshowEnabled) cacheDuration = MAX(cacheDuration, 300);
     NSTimeInterval age = [[NSDate date] timeIntervalSinceDate:entry.timestamp];
 
     if (age > cacheDuration) {
@@ -516,6 +633,12 @@
     [_resultCache removeAllObjects];
 }
 
+/// True while the widget shows this chart (replies for others are only cached)
+- (BOOL)isShowingChartPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
+    return _currentViewMode == ScrobbleWidgetViewModeCharts &&
+           _currentPeriod == period && _currentType == type;
+}
+
 #pragma mark - Data Loading
 
 - (void)refreshStats {
@@ -527,6 +650,12 @@
 }
 
 - (void)refreshStatsKeepingContent:(BOOL)keepContent forceRefresh:(BOOL)forceRefresh {
+    // Recent Tracks has its own fetch; a chart reply would be ignored there
+    if (_currentViewMode == ScrobbleWidgetViewModeTracks) {
+        [self fetchRecentTracks];
+        return;
+    }
+
     if (!scrobble_config::isWidgetStatsEnabled()) {
         _widgetView.isRefreshing = NO;
         _widgetView.state = ScrobbleWidgetStateEmpty;
@@ -548,7 +677,9 @@
         if (cached) {
             NSLog(@"[ScrobbleWidget] Using cached data for %@", [self cacheKeyForPeriod:_currentPeriod type:_currentType]);
             _widgetView.isRefreshing = NO;
+            _widgetView.errorMessage = nil;
             _widgetView.topAlbums = cached.albums;
+            self.loadedChartKey = [self cacheKeyForPeriod:_currentPeriod type:_currentType];
             _widgetView.scrobbledToday = cached.scrobbledToday;
             _widgetView.lastUpdated = cached.timestamp;
             _widgetView.albumImages = cached.albumImages;
@@ -584,12 +715,23 @@
 
     // Fetch top items for current period and type
     LastFmTopAlbumsCompletion fetchCompletion = ^(NSArray<TopAlbum *> *albums, NSError *error) {
+        // The widget moved to another screen: cache the result (with its
+        // images) for later, but don't overwrite what is shown now
+        if (![self isShowingChartPeriod:fetchPeriod type:fetchType]) {
+            if (!error) {
+                [self loadAlbumImages:albums forPeriod:fetchPeriod type:fetchType];
+            }
+            return;
+        }
+
         // Clear refreshing state
         self.widgetView.isRefreshing = NO;
 
         if (error) {
-            // Only show full-screen error if we have NO data at all
-            if (self.widgetView.topAlbums.count == 0) {
+            // Only show full-screen error if we have NO data for this chart
+            NSString *key = [self cacheKeyForPeriod:fetchPeriod type:fetchType];
+            if (self.widgetView.topAlbums.count == 0 || ![key isEqualToString:self.loadedChartKey]) {
+                self.widgetView.topAlbums = nil;
                 self.widgetView.state = ScrobbleWidgetStateError;
                 self.widgetView.errorMessage = error.localizedDescription;
             } else {
@@ -605,6 +747,7 @@
         // Success - clear any previous error
         self.widgetView.errorMessage = nil;
         self.widgetView.topAlbums = albums;
+        self.loadedChartKey = [self cacheKeyForPeriod:fetchPeriod type:fetchType];
         self.widgetView.lastUpdated = [NSDate date];
 
         if (albums.count > 0) {
@@ -665,6 +808,8 @@
     }];
 }
 
+// Caches the result for its period/type and loads its images. The view
+// and _loadedImages are only touched while that chart is shown.
 - (void)loadAlbumImages:(NSArray<TopAlbum *> *)albums forPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
     // Create cache entry for this fetch
     ScrobbleWidgetCacheEntry *cacheEntry = [[ScrobbleWidgetCacheEntry alloc] init];
@@ -675,6 +820,7 @@
 
     BOOL needsArtistScraping = (type == ScrobbleChartTypeArtists);
     BOOL needsAlbumImageForTracks = (type == ScrobbleChartTypeTracks);
+    NSMutableDictionary<NSURL*, NSImage*> *cachedImages = [NSMutableDictionary dictionary];
 
     for (TopAlbum *album in albums) {
         // For artists without API images, try scraping from website
@@ -695,35 +841,46 @@
         // Check cache first
         NSImage *cached = [[ScrobbleWidgetImageCache shared] cachedImageForURL:album.imageURL];
         if (cached) {
-            [_loadedImages setObject:cached forKey:album.imageURL];
+            cachedImages[album.imageURL] = cached;
             continue;
         }
 
         // Load asynchronously
-        NSURL *url = album.imageURL;
-        __weak typeof(self) weakSelf = self;
-        [[ScrobbleWidgetImageCache shared] downloadImageAtURL:url completion:^(NSImage *image) {
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf || !image) return;
-            [strongSelf.loadedImages setObject:image forKey:url];
-            strongSelf.widgetView.albumImages = [strongSelf.loadedImages copy];
-            [strongSelf.widgetView refreshDisplay];
-
-            ScrobbleWidgetCacheEntry *entry = [strongSelf cachedEntryForPeriod:period type:type];
-            if (entry) {
-                entry.albumImages = [strongSelf.loadedImages copy];
-            }
-        }];
+        [self downloadChartImageAtURL:album.imageURL forPeriod:period type:type];
     }
 
-    // Update view with any cached images
-    if (_loadedImages.count > 0) {
-        _widgetView.albumImages = [_loadedImages copy];
-        [_widgetView refreshDisplay];
+    // Images already in the image cache
+    [self addChartImages:cachedImages forPeriod:period type:type];
+}
 
-        // Update cache entry with loaded images
-        cacheEntry.albumImages = [_loadedImages copy];
+/// Adds loaded images to the chart's cache entry, and to the view if that
+/// chart is shown. Merges, since scrape callbacks can arrive first.
+- (void)addChartImages:(NSDictionary<NSURL*, NSImage*> *)images
+             forPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
+    if (images.count == 0) return;
+
+    ScrobbleWidgetCacheEntry *entry = [self cachedEntryForPeriod:period type:type];
+    if (entry) {
+        NSMutableDictionary<NSURL*, NSImage*> *merged =
+            entry.albumImages ? [entry.albumImages mutableCopy] : [NSMutableDictionary dictionary];
+        [merged addEntriesFromDictionary:images];
+        entry.albumImages = merged;
     }
+
+    if (![self isShowingChartPeriod:period type:type]) return;
+    [_loadedImages addEntriesFromDictionary:images];
+    _widgetView.albumImages = [_loadedImages copy];
+    [_widgetView refreshDisplay];
+}
+
+- (void)downloadChartImageAtURL:(NSURL *)url
+                      forPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
+    __weak typeof(self) weakSelf = self;
+    [[ScrobbleWidgetImageCache shared] downloadImageAtURL:url completion:^(NSImage *image) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || !image) return;
+        [strongSelf addChartImages:@{url: image} forPeriod:period type:type];
+    }];
 }
 
 - (void)scrapeAndLoadArtistImage:(TopAlbum *)album forPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
@@ -739,26 +896,12 @@
         // Check if already in cache
         NSImage *cached = [[ScrobbleWidgetImageCache shared] cachedImageForURL:imageURL];
         if (cached) {
-            [self.loadedImages setObject:cached forKey:imageURL];
-            self.widgetView.albumImages = [self.loadedImages copy];
-            [self.widgetView refreshDisplay];
+            [self addChartImages:@{imageURL: cached} forPeriod:period type:type];
             return;
         }
 
         // Load the image
-        __weak typeof(self) weakSelf2 = self;
-        [[ScrobbleWidgetImageCache shared] downloadImageAtURL:imageURL completion:^(NSImage *image) {
-            __strong typeof(weakSelf2) strongSelf = weakSelf2;
-            if (!strongSelf || !image) return;
-            [strongSelf.loadedImages setObject:image forKey:imageURL];
-            strongSelf.widgetView.albumImages = [strongSelf.loadedImages copy];
-            [strongSelf.widgetView refreshDisplay];
-
-            ScrobbleWidgetCacheEntry *entry = [strongSelf cachedEntryForPeriod:period type:type];
-            if (entry) {
-                entry.albumImages = [strongSelf.loadedImages copy];
-            }
-        }];
+        [self downloadChartImageAtURL:imageURL forPeriod:period type:type];
     }];
 }
 
@@ -780,26 +923,12 @@
         // Check if already in cache
         NSImage *cached = [[ScrobbleWidgetImageCache shared] cachedImageForURL:imageURL];
         if (cached) {
-            [self.loadedImages setObject:cached forKey:imageURL];
-            self.widgetView.albumImages = [self.loadedImages copy];
-            [self.widgetView refreshDisplay];
+            [self addChartImages:@{imageURL: cached} forPeriod:period type:type];
             return;
         }
 
         // Load the image
-        __weak typeof(self) weakSelf2 = self;
-        [[ScrobbleWidgetImageCache shared] downloadImageAtURL:imageURL completion:^(NSImage *image) {
-            __strong typeof(weakSelf2) strongSelf = weakSelf2;
-            if (!strongSelf || !image) return;
-            [strongSelf.loadedImages setObject:image forKey:imageURL];
-            strongSelf.widgetView.albumImages = [strongSelf.loadedImages copy];
-            [strongSelf.widgetView refreshDisplay];
-
-            ScrobbleWidgetCacheEntry *entry = [strongSelf cachedEntryForPeriod:period type:type];
-            if (entry) {
-                entry.albumImages = [strongSelf.loadedImages copy];
-            }
-        }];
+        [self downloadChartImageAtURL:imageURL forPeriod:period type:type];
     }];
 }
 
@@ -821,11 +950,13 @@
         ? (ScrobbleChartPeriod)(ScrobbleChartPeriodCount - 1)
         : (ScrobbleChartPeriod)(_currentPeriod - 1);
     [self switchToPeriod:prev];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetViewNavigateNextPeriod:(ScrobbleWidgetView *)view {
     ScrobbleChartPeriod next = (ScrobbleChartPeriod)((_currentPeriod + 1) % ScrobbleChartPeriodCount);
     [self switchToPeriod:next];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetViewNavigatePreviousType:(ScrobbleWidgetView *)view {
@@ -833,19 +964,23 @@
         ? (ScrobbleChartType)(ScrobbleChartTypeCount - 1)
         : (ScrobbleChartType)(_currentType - 1);
     [self switchToType:prev];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetViewNavigateNextType:(ScrobbleWidgetView *)view {
     ScrobbleChartType next = (ScrobbleChartType)((_currentType + 1) % ScrobbleChartTypeCount);
     [self switchToType:next];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didSelectPeriod:(ScrobbleChartPeriod)period {
     [self switchToPeriod:period];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didSelectType:(ScrobbleChartType)type {
     [self switchToType:type];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetViewOpenLastFmProfile:(ScrobbleWidgetView *)view {
@@ -914,23 +1049,24 @@
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didSelectViewMode:(ScrobbleWidgetViewMode)mode {
-    [self switchToViewMode:mode];
+    [self selectViewMode:mode];
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didSelectTrackCount:(NSInteger)count {
     [self switchToTrackCount:count];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetViewNavigatePreviousViewMode:(ScrobbleWidgetView *)view {
     ScrobbleWidgetViewMode prev = (_currentViewMode == 0)
         ? (ScrobbleWidgetViewMode)(ScrobbleWidgetViewModeCount - 1)
         : (ScrobbleWidgetViewMode)(_currentViewMode - 1);
-    [self switchToViewMode:prev];
+    [self selectViewMode:prev];
 }
 
 - (void)widgetViewNavigateNextViewMode:(ScrobbleWidgetView *)view {
     ScrobbleWidgetViewMode next = (ScrobbleWidgetViewMode)((_currentViewMode + 1) % ScrobbleWidgetViewModeCount);
-    [self switchToViewMode:next];
+    [self selectViewMode:next];
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didClickRecentTrackAtIndex:(NSInteger)index {
@@ -940,6 +1076,27 @@
     if (track.lastfmURL && [self isWebURL:track.lastfmURL]) {
         [[NSWorkspace sharedWorkspace] openURL:track.lastfmURL];
     }
+}
+
+- (void)widgetViewToggleSlideshow:(ScrobbleWidgetView *)view {
+    _slideshowEnabled = !_slideshowEnabled;
+    scrobble_config::setWidgetSlideshowEnabled(_slideshowEnabled);
+    _widgetView.slideshowActive = _slideshowEnabled;
+    [self scheduleSlideshowTick];  // stops it when turned off
+    [_widgetView refreshDisplay];
+}
+
+- (void)widgetView:(ScrobbleWidgetView *)view didSelectSlideshowInterval:(NSInteger)seconds {
+    _slideshowInterval = WidgetSlideshow::sanitizeInterval(seconds);
+    scrobble_config::setWidgetSlideshowInterval(_slideshowInterval);
+    _widgetView.slideshowInterval = _slideshowInterval;
+    [self restartSlideshowCountdownIfRunning];
+}
+
+- (void)widgetView:(ScrobbleWidgetView *)view didToggleSlideshowScreen:(NSInteger)screen {
+    _slideshowScreens = WidgetSlideshow::toggledMask((int)_slideshowScreens, (int)screen);
+    scrobble_config::setWidgetSlideshowScreens(_slideshowScreens);
+    _widgetView.slideshowScreens = _slideshowScreens;
 }
 
 - (void)widgetViewRequestsContextMenu:(ScrobbleWidgetView *)view atPoint:(NSPoint)point {
@@ -974,6 +1131,20 @@
 
     periodItem.submenu = periodSubmenu;
     [menu addItem:periodItem];
+
+    // Chart type submenu: narrow widgets have no room for its button
+    NSMenuItem *typeItem = [[NSMenuItem alloc] initWithTitle:@"Chart Type" action:nil keyEquivalent:@""];
+    typeItem.submenu = [[NSMenu alloc] init];
+    for (NSInteger type = 0; type < ScrobbleChartTypeCount; type++) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[ScrobbleWidgetView titleForType:(ScrobbleChartType)type]
+                                                      action:@selector(menuSelectType:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = type;
+        item.state = (_currentType == type) ? NSControlStateValueOn : NSControlStateValueOff;
+        [typeItem.submenu addItem:item];
+    }
+    [menu addItem:typeItem];
 
     // Display style submenu
     NSMenuItem *styleItem = [[NSMenuItem alloc] initWithTitle:@"Display Style"
@@ -1037,14 +1208,22 @@
 
 - (void)menuSelectWeekly:(id)sender {
     [self switchToPage:ScrobbleChartPageWeekly];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)menuSelectMonthly:(id)sender {
     [self switchToPage:ScrobbleChartPageMonthly];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)menuSelectOverall:(id)sender {
     [self switchToPage:ScrobbleChartPageOverall];
+    [self restartSlideshowCountdownIfRunning];
+}
+
+- (void)menuSelectType:(NSMenuItem *)sender {
+    [self switchToType:(ScrobbleChartType)sender.tag];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)menuSelectDefaultStyle:(id)sender {
@@ -1206,6 +1385,8 @@
 
 - (void)debouncedScrobbleRefresh {
     _scrobbleRefreshDebounceTimer = nil;
+    // Scheduled in Recent Tracks; skip if the widget has moved on or is hidden
+    if (_currentViewMode != ScrobbleWidgetViewModeTracks || !_isVisible) return;
     [self fetchRecentTracks];
 }
 

@@ -26,7 +26,8 @@ struct WaveformData;
 
 // Playback event handlers (called from PlaybackCallback)
 - (void)handleNewTrack:(metadb_handle_ptr)track duration:(double)duration bpm:(double)bpm;
-- (void)handlePlaybackStop;
+// startingAnother: the user started another track; it comes once it is open
+- (void)handlePlaybackStop:(BOOL)startingAnother;
 - (void)handleSeekToTime:(double)time;
 - (void)handlePlaybackTime:(double)time;
 - (void)handlePlaybackPause:(BOOL)paused;
@@ -34,6 +35,7 @@ struct WaveformData;
 // Waveform data update
 // nullable: a failed or abandoned scan reports "no waveform" with a null pointer
 - (void)updateWaveformData:(nullable const WaveformData *)waveform;
+- (void)handleQuit;
 
 @end
 

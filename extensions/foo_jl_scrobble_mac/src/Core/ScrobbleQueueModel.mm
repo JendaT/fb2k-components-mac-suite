@@ -62,24 +62,33 @@ static const NSTimeInterval kDuplicateTimestampTolerance = 60;
 }
 
 - (void)requeueTracks:(NSArray<ScrobbleTrack *> *)tracks {
+    NSMutableArray<ScrobbleTrack *> *returning = [NSMutableArray array];
     for (ScrobbleTrack *track in tracks) {
+        if (![_inFlightQueue containsObject:track]) continue;
         [_inFlightQueue removeObject:track];
+        [returning addObject:track];
     }
 
     // Add back to front of pending queue, preserving order
-    NSIndexSet *indexes = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, tracks.count)];
-    [_pendingQueue insertObjects:tracks atIndexes:indexes];
+    NSIndexSet *indexes = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, returning.count)];
+    [_pendingQueue insertObjects:returning atIndexes:indexes];
+}
+
+- (void)requeueTracksLast:(NSArray<ScrobbleTrack *> *)tracks {
+    for (ScrobbleTrack *track in tracks) {
+        if (![_inFlightQueue containsObject:track]) continue;
+        [_inFlightQueue removeObject:track];
+        [_pendingQueue addObject:track];
+    }
 }
 
 - (void)removeTracksWithSubmissionIds:(NSSet<NSString *> *)submissionIds {
-    NSMutableIndexSet *toRemove = [NSMutableIndexSet indexSet];
-    [_pendingQueue enumerateObjectsUsingBlock:^(ScrobbleTrack *track, NSUInteger idx, BOOL *stop) {
-        if ([submissionIds containsObject:track.submissionId]) {
-            [toRemove addIndex:idx];
-        }
-    }];
-    if (toRemove.count > 0) {
-        [_pendingQueue removeObjectsAtIndexes:toRemove];
+    // One being sent right now still leaves the queue: a failure won't return it
+    for (NSMutableArray<ScrobbleTrack *> *queue in @[_pendingQueue, _inFlightQueue]) {
+        [queue removeObjectsAtIndexes:[queue indexesOfObjectsPassingTest:
+            ^BOOL(ScrobbleTrack *track, NSUInteger idx, BOOL *stop) {
+                return [submissionIds containsObject:track.submissionId];
+            }]];
     }
 }
 
@@ -117,6 +126,11 @@ static BOOL sameScrobble(ScrobbleTrack *a, ScrobbleTrack *b) {
     return NO;
 }
 
+- (void)discardAll {
+    [_pendingQueue removeAllObjects];
+    [_inFlightQueue removeAllObjects];
+}
+
 - (void)replacePendingTracks:(NSArray<ScrobbleTrack *> *)tracks {
     [_pendingQueue removeAllObjects];
     [_pendingQueue addObjectsFromArray:tracks];
@@ -132,6 +146,10 @@ static BOOL sameScrobble(ScrobbleTrack *a, ScrobbleTrack *b) {
 
 - (NSArray<ScrobbleTrack *> *)pendingTracks {
     return [_pendingQueue copy];
+}
+
+- (NSArray<ScrobbleTrack *> *)tracksToPersist {
+    return [_inFlightQueue arrayByAddingObjectsFromArray:_pendingQueue];
 }
 
 @end

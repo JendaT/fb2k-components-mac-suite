@@ -13,9 +13,7 @@ NSNotificationName const LastFmAuthDidSignInNotification = @"LastFmAuthDidSignIn
 NSNotificationName const LastFmAuthDidSignOutNotification = @"LastFmAuthDidSignOut";
 
 // Scrobbling
-NSNotificationName const ScrobbleServiceStateDidChangeNotification = @"ScrobbleServiceStateDidChange";
 NSNotificationName const ScrobbleServiceDidScrobbleNotification = @"ScrobbleServiceDidScrobble";
-NSNotificationName const ScrobbleServiceDidFailNotification = @"ScrobbleServiceDidFail";
 NSNotificationName const ScrobbleServiceNowPlayingDidChangeNotification = @"ScrobbleServiceNowPlayingDidChange";
 
 // Cache

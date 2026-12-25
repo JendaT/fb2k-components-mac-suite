@@ -15,7 +15,7 @@
 @property (nonatomic, strong) dispatch_queue_t syncQueue;
 // Serial, so an older snapshot can never be written over a newer one
 @property (nonatomic, strong) dispatch_queue_t writeQueue;
-@property (nonatomic, copy) NSString* cachedFilePath;
+@property (nonatomic, copy) NSString* filePath;
 @property (nonatomic, strong, nullable) NSTimer* saveDebouncTimer;
 @end
 
@@ -41,20 +41,12 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     }
 }
 
-#pragma mark - Singleton
+#pragma mark - Lifecycle
 
-+ (instancetype)shared {
-    static ScrobbleCache* instance = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        instance = [[ScrobbleCache alloc] init];
-    });
-    return instance;
-}
-
-- (instancetype)init {
+- (instancetype)initWithFileURL:(NSURL*)fileURL {
     self = [super init];
     if (self) {
+        _filePath = [fileURL.path copy];
         _queueModel = [[ScrobbleQueueModel alloc] init];
         _syncQueue = dispatch_queue_create("com.foobar2000.foo_scrobble.cache", DISPATCH_QUEUE_SERIAL);
         _writeQueue = dispatch_queue_create("com.foobar2000.foo_scrobble.cache.write", DISPATCH_QUEUE_SERIAL);
@@ -72,6 +64,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     });
 
     [self notifyChange];
+    [self debouncedSave];
 }
 
 - (NSArray<ScrobbleTrack*>*)dequeueTracksWithCount:(NSUInteger)count {
@@ -100,6 +93,15 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
 
     dispatch_sync(_syncQueue, ^{
         [self.queueModel requeueTracks:tracks];
+    });
+
+    [self notifyChange];
+    [self debouncedSave];
+}
+
+- (void)requeueTracksLast:(NSArray<ScrobbleTrack*>*)tracks {
+    dispatch_sync(_syncQueue, ^{
+        [self.queueModel requeueTracksLast:tracks];
     });
 
     [self notifyChange];
@@ -141,6 +143,15 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     [self debouncedSave];
 }
 
+- (void)discardAll {
+    dispatch_sync(_syncQueue, ^{
+        [self.queueModel discardAll];
+    });
+
+    [self notifyChange];
+    [self debouncedSave];
+}
+
 #pragma mark - Duplicate Detection
 
 - (BOOL)isDuplicateTrack:(ScrobbleTrack*)track {
@@ -158,25 +169,9 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
 
 #pragma mark - Persistence
 
-- (NSString*)cacheFilePath {
-    if (_cachedFilePath) return _cachedFilePath;
-
-    NSArray* paths = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES);
-    NSString* libraryDir = paths.firstObject;
-    NSString* fb2kDir = [libraryDir stringByAppendingPathComponent:@"foobar2000-v2"];
-
-    [[NSFileManager defaultManager] createDirectoryAtPath:fb2kDir
-                              withIntermediateDirectories:YES
-                                               attributes:nil
-                                                    error:nil];
-
-    _cachedFilePath = [fb2kDir stringByAppendingPathComponent:@"scrobble_cache.plist"];
-    return _cachedFilePath;
-}
-
 - (void)loadFromDisk {
     dispatch_sync(_syncQueue, ^{
-        NSString* path = [self cacheFilePath];
+        NSString* path = self.filePath;
 
         if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
             return;
@@ -206,7 +201,8 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
 
 - (void)debouncedSave {
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self.saveDebouncTimer invalidate];
+        // Not restarted: while a long queue drains, changes come every second
+        if (self.saveDebouncTimer.valid) return;
         self.saveDebouncTimer = [NSTimer scheduledTimerWithTimeInterval:2.0
                                                                 target:self
                                                               selector:@selector(saveToDisk)
@@ -219,8 +215,8 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     // Snapshot and write without blocking main thread. The write is queued
     // from inside the snapshot block, so writes run in snapshot order.
     dispatch_async(_syncQueue, ^{
-        NSArray* toSave = self.queueModel.pendingTracks;
-        NSString* path = [self cacheFilePath];
+        NSArray* toSave = self.queueModel.tracksToPersist;
+        NSString* path = self.filePath;
 
         dispatch_async(self.writeQueue, ^{
             WritePendingTracks(toSave, path);
@@ -232,8 +228,8 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     __block NSArray* toSave = nil;
     __block NSString* path = nil;
     dispatch_sync(_syncQueue, ^{
-        toSave = self.queueModel.pendingTracks;
-        path = [self cacheFilePath];
+        toSave = self.queueModel.tracksToPersist;
+        path = self.filePath;
     });
 
     // Behind any write already queued, which holds an older snapshot

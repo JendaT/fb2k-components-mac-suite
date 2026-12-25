@@ -16,6 +16,8 @@ Place screenshots in this directory with the following filenames:
 - `waveform-layered-split.png` - Layered style with Split channels, hover readout and loudness summary
 - `waveform-twotone-split.png`, `waveform-glow-split.png`, `waveform-heat-split.png` - Two-tone (P31 green), Glow and Heat styles with Split channels
 - `waveform-classic-solid.png` - Seekbar in the Classic Solid style
+- `waveform-designs/*.webp` - The 24 GPU designs on one track at 42 %, 1200x132 pt at 1.5x; the same pictures are on the website
+- `waveform-settings-designs.png` - Preferences page with a GPU design chosen
 - `waveform-overview-v3.png` - Layered style (1.x look), used as the hero image of docs/waveform.md
 - `waveform-settings-v3.png` - Preferences page (Appearance, Scales, Overlays, Played part, Cache)
 - `waveform-overview-v2.png`, `waveform-settings-v2.png`, `waveform-overview.png`, `waveform-settings.png` - Previous screenshots, no longer referenced; kept so links from older forum threads still resolve
@@ -42,11 +44,15 @@ Place screenshots in this directory with the following filenames:
 - `levelmeter-analog.png` - Two analog VU faces
 - `levelmeter-settings.png` - Preferences page
 
+## LAN Remote
+- `remote-now-playing-dark.png`, `remote-now-playing-light.png` - Now Playing with controls, volume and the playing playlist
+- `remote-playlists-dark.png`, `remote-playlists-light.png` - Playlist browser
+
 ## Queue Manager
 - `queuemanager-overview.png` - Queue with queued tracks
 
 ## Last.fm Scrobbler
-- `scrobbler-settings.png` - Preferences page with account and options
+- `scrobbler-settings.png` - Preferences page with the services list and options
 
 ## Guidelines
 - PNG format preferred

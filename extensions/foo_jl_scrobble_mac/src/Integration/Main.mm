@@ -11,7 +11,7 @@
 #include "../../../../shared/version.h"
 #import "../Core/ScrobbleConfig.h"
 #import "../Services/ScrobbleService.h"
-#import "../LastFm/LastFmAuth.h"
+#import "../Services/ScrobbleAccount.h"
 #import "../UI/ScrobblePreferencesController.h"
 #import "../UI/ScrobbleWidgetController.h"
 
@@ -19,12 +19,13 @@
 JL_COMPONENT_ABOUT(
     "Last.fm Scrobbler",
     SCROBBLE_VERSION,
-    "Scrobbles to Last.fm and shows your stats in a layout widget.\n\n"
+    "Scrobbles to Last.fm and other services, and shows your Last.fm stats in a layout widget.\n\n"
     "Layout element: " JL_LAYOUT_NAME "\n"
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
     "Features:\n"
     "- Automatic scrobbling after 50% or 4 minutes played\n"
     "- Now Playing notifications\n"
+    "- Last.fm, Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, Pleroma and compatible servers\n"
     "- Browser-based Last.fm authentication\n"
     "- Offline queue with automatic retry\n"
     "- Scrobble queue viewer in preferences\n"
@@ -59,12 +60,16 @@ public:
             // Start the scrobble service
             [[ScrobbleService shared] start];
 
-            // Log auth status
-            if ([[LastFmAuth shared] isAuthenticated]) {
-                FB2K_console_formatter() << "[Scrobble] Authenticated as: "
-                    << [[LastFmAuth shared] username].UTF8String;
+            // Log the connected services
+            NSMutableArray<NSString *> *connected = [NSMutableArray array];
+            for (ScrobbleAccount *account in [ScrobbleService shared].accounts) {
+                if (account.isConnected) [connected addObject:account.name];
+            }
+            if (connected.count > 0) {
+                FB2K_console_formatter() << "[Scrobble] Connected: "
+                    << [connected componentsJoinedByString:@", "].UTF8String;
             } else {
-                console::info("[Scrobble] Not authenticated - use Preferences to sign in");
+                console::info("[Scrobble] No service connected - use Preferences to connect one");
             }
 
             console::info("[Scrobble] Initialized successfully");

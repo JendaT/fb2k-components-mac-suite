@@ -41,6 +41,8 @@ public:
     void onPlaybackSeek(double time);
     void onPlaybackTime(double time);
     void onPlaybackPause(bool paused);
+    // From initquit::on_quit, before the service shuts down
+    void onQuit();
 
 private:
     PlaybackCallbackManager() = default;

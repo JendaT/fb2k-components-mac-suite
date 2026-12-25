@@ -19,9 +19,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface LastFmResponseParser : NSObject
 
+/// The API error in a reply, or nil. Last.fm sends {"error": 9, "message": ...};
+/// GNU FM sometimes {"error": {"code": "16", "#text": ...}}.
++ (nullable NSError *)apiErrorFromResponse:(NSDictionary *)response;
+
 /// track.scrobble: accepted/ignored counts from scrobbles.@attr
-/// (both 0 when the response shape is unexpected)
-+ (void)scrobbleResponse:(NSDictionary *)response
+/// (both 0 when the response shape is unexpected). Returns NO when the counts
+/// are missing: the reply does not confirm that anything was scrobbled.
++ (BOOL)scrobbleResponse:(NSDictionary *)response
                 accepted:(NSInteger *)accepted
                  ignored:(NSInteger *)ignored;
 

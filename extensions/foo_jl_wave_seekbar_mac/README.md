@@ -20,6 +20,36 @@ An interactive waveform display and seekbar for foobar2000 macOS.
 
 ![Waveform Seekbar in the Classic Solid style](../../docs/images/waveform-classic-solid.png)
 
+GPU designs, 7 of 24 ([all of them](../../docs/waveform.md#gpu-designs)):
+
+Canyon Sun (Light)
+
+![Canyon Sun](../../docs/images/waveform-designs/canyon-sun.webp)
+
+Towfish (Signal)
+
+![Towfish](../../docs/images/waveform-designs/towfish.webp)
+
+Hysteresis (Matter)
+
+![Hysteresis](../../docs/images/waveform-designs/hysteresis.webp)
+
+Light Cone (Structure)
+
+![Light Cone](../../docs/images/waveform-designs/light-cone.webp)
+
+One Wind (Arcade)
+
+![One Wind](../../docs/images/waveform-designs/one-wind.webp)
+
+Raked Ink (Craft)
+
+![Raked Ink](../../docs/images/waveform-designs/raked-ink.webp)
+
+Daybreak (Cosmos)
+
+![Daybreak](../../docs/images/waveform-designs/daybreak.webp)
+
 ## Requirements
 
 - foobar2000 for Mac 2.x
@@ -90,6 +120,8 @@ Settings sit on four cards, plus the cache. Keys and values carried over from be
 
 | Card | Setting | Description | Default |
 |------|---------|-------------|---------|
+| Appearance | Category | Classic (the styles below) or Light, Signal, Matter, Structure, Arcade, Craft: 20 animated designs drawn by the GPU, each with its own sliders. They show the whole track; zoom, glass, the level scale and the played part settings are Classic's (`docs/GPU-RENDERERS.md`) | Classic |
+| Appearance | Design | The design within the category; remembered per category | First of the category |
 | Appearance | Style | Layered (peak envelope around a momentary loudness body tinted by the spectral balance, on a dBFS axis, L and R in their own lanes); Simple: Two-tone, Glow, Heat (split L/R lanes, linear); Classic: Solid, Heat map, Rainbow (the original styles) | Simple — Two-tone |
 | Appearance | Body tint | Layered: the body darker where bass dominates, lighter where highs do: Off, Subtle, Strong | Off |
 | Appearance | Gradient bands | Classic Solid: steps from the centre out (0 = flat, up to 32) | 8 |

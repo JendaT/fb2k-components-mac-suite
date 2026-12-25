@@ -6,15 +6,13 @@
 //
 
 #import "LastFmAuth.h"
+#import "../Services/ScrobblePolicy.h"
 #import "LastFmClient.h"
 #import "LastFmConstants.h"
 #import "LastFmErrors.h"
 #import "../Core/KeychainHelper.h"
 #import "../Core/ScrobbleNotifications.h"
 #import <AppKit/AppKit.h>
-
-// Keychain account for session key
-static NSString* const kKeychainSessionAccount = @"lastfm_session";
 
 @interface LastFmAuth ()
 @property (nonatomic, readwrite) LastFmAuthState state;
@@ -30,7 +28,9 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
 @property (nonatomic, assign) BOOL isExchangeInFlight;
 @end
 
-@implementation LastFmAuth
+@implementation LastFmAuth {
+    NSUInteger _attempt;  // Tells apart sign-ins started one after another
+}
 
 #pragma mark - Singleton
 
@@ -38,14 +38,15 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
     static LastFmAuth* instance = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        instance = [[LastFmAuth alloc] init];
+        instance = [[LastFmAuth alloc] initWithClient:[LastFmClient shared]];
     });
     return instance;
 }
 
-- (instancetype)init {
+- (instancetype)initWithClient:(LastFmClient*)client {
     self = [super init];
     if (self) {
+        _client = client;
         _state = LastFmAuthStateNotAuthenticated;
     }
     return self;
@@ -71,15 +72,23 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
 
 #pragma mark - Session Storage
 
+- (NSString*)sessionAccount {
+    return [_client.endpoint.keychainPrefix stringByAppendingString:@"_session"];
+}
+
+- (NSString*)usernameAccount {
+    return [_client.endpoint.keychainPrefix stringByAppendingString:@"_username"];
+}
+
 - (void)loadStoredSession {
-    NSString* sessionKey = [KeychainHelper loadPassword:kKeychainSessionAccount];
-    NSString* username = [KeychainHelper loadPassword:@"lastfm_username"];
+    NSString* sessionKey = [KeychainHelper loadPassword:self.sessionAccount];
+    NSString* username = [KeychainHelper loadPassword:self.usernameAccount];
 
     if (sessionKey.length > 0 && username.length > 0) {
         _session = [[LastFmSession alloc] initWithSessionKey:sessionKey
                                                     username:username
                                                 isSubscriber:NO];
-        [LastFmClient shared].session = _session;
+        _client.session = _session;
         self.state = LastFmAuthStateAuthenticated;
 
         // Fetch profile image
@@ -87,14 +96,14 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
     }
 }
 
-- (void)storeSession:(LastFmSession*)session {
-    [KeychainHelper savePassword:session.sessionKey forAccount:kKeychainSessionAccount];
-    [KeychainHelper savePassword:session.username forAccount:@"lastfm_username"];
+- (BOOL)storeSession:(LastFmSession*)session {
+    return [KeychainHelper savePassword:session.sessionKey forAccount:self.sessionAccount] &&
+           [KeychainHelper savePassword:session.username forAccount:self.usernameAccount];
 }
 
 - (void)clearStoredSession {
-    [KeychainHelper deletePassword:kKeychainSessionAccount];
-    [KeychainHelper deletePassword:@"lastfm_username"];
+    [KeychainHelper deletePassword:self.sessionAccount];
+    [KeychainHelper deletePassword:self.usernameAccount];
 }
 
 #pragma mark - Authentication Flow
@@ -108,7 +117,9 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
     self.state = LastFmAuthStateRequestingToken;
 
     // Request auth token
-    [[LastFmClient shared] requestAuthTokenWithCompletion:^(NSString* token, NSError* error) {
+    NSUInteger attempt = _attempt;
+    [_client requestAuthTokenWithCompletion:^(NSString* token, NSError* error) {
+        if (attempt != self->_attempt) return;  // Cancelled or started again
         if (error) {
             [self handleAuthError:error];
             return;
@@ -118,7 +129,7 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
         self.state = LastFmAuthStateWaitingForApproval;
 
         // Open browser for user to approve
-        NSURL* authURL = [[LastFmClient shared] authorizationURLWithToken:token];
+        NSURL* authURL = [_client authorizationURLWithToken:token];
         [[NSWorkspace sharedWorkspace] openURL:authURL];
 
         // Start polling for approval
@@ -132,7 +143,9 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
 - (void)startPolling {
     __weak typeof(self) weakSelf = self;
 
-    _pollTimer = [NSTimer scheduledTimerWithTimeInterval:LastFm::kAuthPollInterval
+    // Libre.fm blocks clients that ask more often than every few seconds
+    NSTimeInterval interval = _client.endpoint.isLastFm ? LastFm::kAuthPollInterval : 10;
+    _pollTimer = [NSTimer scheduledTimerWithTimeInterval:interval
                                                  repeats:YES
                                                    block:^(NSTimer* timer) {
         [weakSelf checkTokenApproval];
@@ -158,21 +171,24 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
     // Prevent overlapping exchange requests
     if (_isExchangeInFlight) return;
     _isExchangeInFlight = YES;
+    NSUInteger attempt = _attempt;
 
     self.state = LastFmAuthStateExchangingToken;
 
     __weak typeof(self) weakSelf = self;
-    [[LastFmClient shared] requestSessionWithToken:_pendingToken
+    [_client requestSessionWithToken:_pendingToken
                                         completion:^(LastFmSession* session, NSError* error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
+        if (!strongSelf || attempt != strongSelf->_attempt) return;
         strongSelf.isExchangeInFlight = NO;
 
         if (!strongSelf.pendingToken) return;
 
         if (session) {
             [strongSelf handleAuthSuccess:session];
-        } else if (error.code == LastFmErrorNotAuthorized) {
+        } else if (error.code == LastFmErrorNotAuthorized ||
+                   ScrobbleActionForError(error) == ScrobbleErrorActionRetry) {
+            // Not approved yet, or a passing problem: the timeout ends it
             strongSelf.state = LastFmAuthStateWaitingForApproval;
         } else {
             [strongSelf handleAuthError:error];
@@ -183,9 +199,14 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
 - (void)handleAuthSuccess:(LastFmSession*)session {
     [self stopTimers];
 
+    if (![self storeSession:session]) {
+        [self clearStoredSession];
+        [self handleAuthError:LastFmMakeError(LastFmErrorOperationFailed,
+                                              @"The sign-in could not be saved in the Keychain.")];
+        return;
+    }
     _session = session;
-    [LastFmClient shared].session = session;
-    [self storeSession:session];
+    _client.session = session;
 
     self.state = LastFmAuthStateAuthenticated;
     _pendingToken = nil;
@@ -201,7 +222,8 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
 }
 
 - (void)fetchProfileImage {
-    [[LastFmClient shared] fetchUserInfoWithCompletion:^(NSString* username, NSURL* imageURL, NSError* error) {
+    if (!_client.endpoint.isLastFm) return;  // Only Last.fm's is shown
+    [_client fetchUserInfoWithCompletion:^(NSString* username, NSURL* imageURL, NSError* error) {
         if (imageURL) {
             self.profileImageURL = imageURL;
             [self downloadProfileImage:imageURL];
@@ -268,8 +290,15 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
     _timeoutTimer = nil;
 }
 
-- (void)cancelAuthentication {
+/// Replies still on their way will be ignored
+- (void)abandonAttempt {
     [self stopTimers];
+    _attempt++;
+    _isExchangeInFlight = NO;
+}
+
+- (void)cancelAuthentication {
+    [self abandonAttempt];
     _pendingToken = nil;
     _pendingCompletion = nil;
 
@@ -279,11 +308,11 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
 }
 
 - (void)signOut {
-    [self stopTimers];
+    [self abandonAttempt];
     [self clearStoredSession];
 
     _session = nil;
-    [LastFmClient shared].session = nil;
+    _client.session = nil;
     _pendingToken = nil;
     _pendingCompletion = nil;
     self.errorMessage = nil;
@@ -300,7 +329,7 @@ static NSString* const kKeychainSessionAccount = @"lastfm_session";
         return;
     }
 
-    [[LastFmClient shared] validateSessionWithCompletion:^(BOOL valid, NSString* username, NSError* error) {
+    [_client validateSessionWithCompletion:^(BOOL valid, NSString* username, NSError* error) {
         if (!valid && LastFmErrorRequiresReauth((LastFmErrorCode)error.code)) {
             // Session is invalid - sign out
             [self signOut];

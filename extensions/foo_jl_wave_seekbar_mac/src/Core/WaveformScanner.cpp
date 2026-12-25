@@ -7,6 +7,7 @@
 
 #include "WaveformScanner.h"
 #include "TrackAnalyzer.h"
+#include "TrackFeatureAnalyzer.h"
 #include <chrono>
 #include <dispatch/dispatch.h>
 #include <algorithm>
@@ -16,10 +17,12 @@
 #include <vector>
 
 namespace analysis = waveseek::analysis;
+namespace gpu = waveseek::gpu;
 
-// Construct-on-first-use singleton to avoid static initialization order issues
+// Construct-on-first-use singleton to avoid static initialization order issues.
+// Never destroyed: a cancelled scan may still use it while the app exits.
 WaveformScanner& getWaveformScanner() {
-    static WaveformScanner g_scanner;
+    static WaveformScanner& g_scanner = *new WaveformScanner;
     return g_scanner;
 }
 
@@ -45,11 +48,11 @@ void WaveformScanner::cancel() {
     m_scanning.store(false);
 }
 
-void WaveformScanner::scanAsync(const metadb_handle_ptr& track, bool withDetail, WaveformScanCallback callback) {
+void WaveformScanner::scanAsync(const metadb_handle_ptr& track, ScanParts parts, WaveformScanCallback callback) {
     if (!track.is_valid()) {
         if (callback) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                callback(std::nullopt, nullptr, "Invalid track handle");
+                callback(std::nullopt, nullptr, nullptr, "Invalid track handle");
             });
         }
         return;
@@ -75,6 +78,7 @@ void WaveformScanner::scanAsync(const metadb_handle_ptr& track, bool withDetail,
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         std::optional<WaveformData> result;
         std::shared_ptr<const WaveformDetail> detail;
+        std::shared_ptr<const gpu::TrackFeatures> features;
         const char* error = nullptr;
         bool aborted = false;
 
@@ -88,8 +92,9 @@ void WaveformScanner::scanAsync(const metadb_handle_ptr& track, bool withDetail,
 
                 if (handle.is_valid()) {
                     std::optional<WaveformDetail> gathered;
-                    result = performScan(handle, *abort, withDetail ? &gathered : nullptr);
-                    if (!result) {
+                    result = performScan(handle, *abort, parts.detail ? &gathered : nullptr,
+                                         parts.features ? &features : nullptr, parts.waveform);
+                    if (!result && !(features && !parts.waveform)) {
                         error = "Scan failed";
                     } else if (gathered) {
                         detail = std::make_shared<const WaveformDetail>(std::move(*gathered));
@@ -125,7 +130,7 @@ void WaveformScanner::scanAsync(const metadb_handle_ptr& track, bool withDetail,
         // Callback on main thread only if this generation is still current
         if (callback && m_generation.load() == gen) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                callback(result, detail, error);
+                callback(result, detail, features, error);
             });
         }
     });
@@ -167,24 +172,40 @@ void loudnessWeights(const audio_chunk& chunk, std::vector<float>& weights) {
 
 // One segment through its own decoder: the pre-roll that settles the
 // filters, the segment, then the few frames that finish clip runs crossing
-// its end. `detail` non-null gathers the segment's fine detail into it.
+// its end. `detail` non-null gathers the segment's fine detail into it,
+// `features` its part of the GPU designs' features, which need a little more
+// audio past the end. Without `waveform` only the features are analysed.
 WaveformData analyseSegment(input_helper& decoder, const analysis::Segment& segment, uint32_t channels,
                             uint32_t sampleRate, uint64_t expectedFrames, abort_callback& abort,
-                            std::optional<WaveformDetail>* detail) {
-    analysis::TrackAnalyzer analyzer(sampleRate, channels, expectedFrames, detail != nullptr);
-    analyzer.setRange(segment.start, segment.end);
+                            std::optional<WaveformDetail>* detail, gpu::FeaturePart* features, bool waveform) {
+    std::optional<analysis::TrackAnalyzer> analyzer;
+    if (waveform) {
+        analyzer.emplace(sampleRate, channels, expectedFrames, detail != nullptr);
+        analyzer->setRange(segment.start, segment.end);
+    }
+    std::optional<gpu::TrackFeatureAnalyzer> featureAnalyzer;
+    if (features) {
+        featureAnalyzer.emplace(sampleRate, expectedFrames);
+        featureAnalyzer->setRange(segment.start, segment.end);
+    }
 
     const uint64_t preroll = static_cast<uint64_t>(analysis::kSegmentPrerollSeconds * sampleRate);
     const uint64_t from = segment.start > preroll ? segment.start - preroll : 0;
-    const uint64_t to = segment.end == UINT64_MAX ? UINT64_MAX : segment.end + analysis::kClipRunLength - 1;
+    const uint64_t waveformTo = segment.end == UINT64_MAX ? UINT64_MAX : segment.end + analysis::kClipRunLength - 1;
+    uint64_t to = waveformTo;
+    if (features && segment.end != UINT64_MAX) {
+        to = std::max(to, segment.end + gpu::TrackFeatureAnalyzer::marginFrames(sampleRate));
+    }
     if (from > 0) {
         decoder.seek(static_cast<double>(from) / sampleRate, abort);
     }
-    analyzer.setPosition(from);
+    uint64_t position = from;
+    if (analyzer) analyzer->setPosition(from);
+    if (featureAnalyzer) featureAnalyzer->setPosition(from);
 
     audio_chunk_impl_temporary chunk;
     std::vector<float> weights;
-    while (analyzer.position() < to && decoder.run(chunk, abort)) {
+    while (position < to && decoder.run(chunk, abort)) {
         abort.check();
         // Boundaries are frame counts at the nominal rate; a rate change would
         // shift them, so let the caller fall back to one pass
@@ -192,19 +213,30 @@ WaveformData analyseSegment(input_helper& decoder, const analysis::Segment& segm
             throw exception_unexpected_audio_format_change();
         }
         const size_t frames = static_cast<size_t>(
-            std::min<uint64_t>(chunk.get_sample_count(), to - analyzer.position()));
-        loudnessWeights(chunk, weights);
-        analyzer.process(chunk.get_data(), frames, chunk.get_channel_count(), weights.data());
+            std::min<uint64_t>(chunk.get_sample_count(), to - position));
+        if (analyzer && position < waveformTo) {
+            loudnessWeights(chunk, weights);
+            analyzer->process(chunk.get_data(), static_cast<size_t>(std::min<uint64_t>(frames, waveformTo - position)),
+                              chunk.get_channel_count(), weights.data());
+        }
+        if (featureAnalyzer) {
+            featureAnalyzer->process(chunk.get_data(), frames, chunk.get_channel_count(), chunk.get_channel_config());
+        }
+        position += frames;
     }
-    WaveformData data = analyzer.finish();
-    if (detail) *detail = analyzer.takeDetail();
+    if (featureAnalyzer) *features = featureAnalyzer->takePart();
+    if (!analyzer) return WaveformData();
+    WaveformData data = analyzer->finish();
+    if (detail) *detail = analyzer->takeDetail();
     return data;
 }
 
 }  // namespace
 
 std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr& track, abort_callback& abort,
-                                                         std::optional<WaveformDetail>* detail) {
+                                                         std::optional<WaveformDetail>* detail,
+                                                         std::shared_ptr<const gpu::TrackFeatures>* features,
+                                                         bool wantWaveform) {
     if (!track.is_valid()) {
         return std::nullopt;
     }
@@ -231,7 +263,7 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
         // segments seek; some inputs skip building seek tables otherwise
         input_helper decoder;
         decoder.open(nullptr, track, input_flag_no_looping, abort);
-        const auto started = std::chrono::steady_clock::now();
+        const auto startTime = std::chrono::steady_clock::now();
 
         // One decoder on one core is slow for long tracks. Split them into
         // segments analysed in parallel, unless seeking is unavailable or
@@ -243,11 +275,20 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
             segments = analysis::planSegments(expectedFrames, sampleRate);
         }
 
+        // Joins the features' parts; false when that gives none
+        auto takeFeatures = [features](std::vector<gpu::FeaturePart> featureParts) {
+            std::optional<gpu::TrackFeatures> joined = gpu::TrackFeatureAnalyzer::finish(std::move(featureParts));
+            if (joined) *features = std::make_shared<const gpu::TrackFeatures>(std::move(*joined));
+            return joined.has_value();
+        };
+
         std::optional<WaveformData> result;
+        bool done = false;
         if (segments.size() > 1) {
             // Workers take segments from a shared counter, each reusing its own decoder
             std::vector<WaveformData> parts(segments.size());
             std::vector<std::optional<WaveformDetail>> detailParts(segments.size());
+            std::vector<gpu::FeaturePart> featureParts(features ? segments.size() : 0);
             std::atomic<size_t> nextSegment{0};
             std::atomic<bool> failed{false};
             const uint32_t drawnChannels = std::min(channels, 2u);
@@ -259,7 +300,8 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
                     segmentDecoder.open(nullptr, track, input_flag_no_looping, abort);
                     for (size_t i; !failed && (i = nextSegment++) < segments.size();) {
                         parts[i] = analyseSegment(segmentDecoder, segments[i], drawnChannels, sampleRate,
-                                                  expectedFrames, abort, detail ? &detailParts[i] : nullptr);
+                                                  expectedFrames, abort, detail ? &detailParts[i] : nullptr,
+                                                  features ? &featureParts[i] : nullptr, wantWaveform);
                     }
                 } catch (...) {
                     failed = true;
@@ -267,43 +309,74 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
             }, workers);
 
             abort.check();
-            if (!failed) {
+            if (!failed && !wantWaveform) {
+                done = features && takeFeatures(std::move(featureParts));
+            } else if (!failed) {
                 WaveformData joined = analysis::TrackAnalyzer::merge(std::move(parts));
                 if (joined.isValid()) {
                     result = std::move(joined);
                     if (detail) *detail = analysis::TrackAnalyzer::mergeDetail(std::move(detailParts));
+                    if (features) takeFeatures(std::move(featureParts));
+                    done = true;
                 }
             }
         }
 
         // One pass for short or unsegmentable tracks, and when a segment
         // failed to seek or decode. The first chunk tells the real format.
-        if (!result) {
+        if (!done) {
             segments.assign(1, { 0, UINT64_MAX });
+            bool started = false;
             std::optional<analysis::TrackAnalyzer> analyzer;
+            std::optional<gpu::TrackFeatureAnalyzer> featureAnalyzer;
             audio_chunk_impl_temporary chunk;
             std::vector<float> weights;
             while (decoder.run(chunk, abort)) {
                 abort.check();
-                if (!analyzer) {
+                if (!started) {
+                    started = true;
                     if (chunk.get_sample_rate() > 0) sampleRate = chunk.get_sample_rate();
                     if (chunk.get_channel_count() > 0) channels = chunk.get_channel_count();
-                    analyzer.emplace(sampleRate, std::min(channels, 2u), declaredFrames(duration, sampleRate),
-                                     detail != nullptr);
+                    const uint64_t declared = declaredFrames(duration, sampleRate);
+                    if (wantWaveform) {
+                        analyzer.emplace(sampleRate, std::min(channels, 2u), declared, detail != nullptr);
+                    }
+                    if (features) featureAnalyzer.emplace(sampleRate, declared);
                 }
-                loudnessWeights(chunk, weights);
-                analyzer->process(chunk.get_data(), chunk.get_sample_count(), chunk.get_channel_count(),
-                                  weights.data());
+                if (analyzer) {
+                    loudnessWeights(chunk, weights);
+                    analyzer->process(chunk.get_data(), chunk.get_sample_count(), chunk.get_channel_count(),
+                                      weights.data());
+                }
+                if (featureAnalyzer) {
+                    featureAnalyzer->process(chunk.get_data(), chunk.get_sample_count(), chunk.get_channel_count(),
+                                             chunk.get_channel_config());
+                }
             }
-            if (!analyzer) return std::nullopt;
-            result = analyzer->finish();
-            if (detail) *detail = analyzer->takeDetail();
+            if (!started) return std::nullopt;
+            if (analyzer) {
+                result = analyzer->finish();
+                if (detail) *detail = analyzer->takeDetail();
+            }
+            if (featureAnalyzer) {
+                std::vector<gpu::FeaturePart> parts;
+                parts.push_back(featureAnalyzer->takePart());
+                takeFeatures(std::move(parts));
+            }
         }
+
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime).count();
+        if (features && *features) {
+            FB2K_console_formatter() << "[WaveSeek] Features for the GPU designs: " << track->get_path() << ", "
+                << pfc::format_float((*features)->bpm, 0, 1) << " BPM, " << (*features)->segmentCount << " sections, "
+                << pfc::format_float(seconds, 0, 2) << " s (" << segments.size()
+                << (segments.size() == 1 ? " pass)" : " segments)");
+        }
+        if (!wantWaveform) return std::nullopt;
         if (!result->isValid()) return std::nullopt;
         WaveformData waveform = std::move(*result);
         if (detail && *detail && !(*detail)->matches(waveform)) detail->reset();
 
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
         const LoudnessSummary& sum = waveform.summary;
         FB2K_console_formatter() << "[WaveSeek] Analysed " << track->get_path() << " in "
             << pfc::format_float(seconds, 0, 2) << " s (" << segments.size()

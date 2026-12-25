@@ -10,6 +10,7 @@
 #import <Foundation/Foundation.h>
 #import "LastFmSession.h"
 #import "LastFmErrors.h"
+#import "LastFmEndpoint.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -62,8 +63,13 @@ typedef void (^LastFmDailyRateCompletion)(CGFloat avgPerDay, NSError* _Nullable 
 
 @interface LastFmClient : NSObject
 
-/// Shared client instance
+/// Client for Last.fm
 + (instancetype)shared;
+
+- (instancetype)initWithEndpoint:(LastFmEndpoint*)endpoint NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+
+@property (nonatomic, strong, readonly) LastFmEndpoint* endpoint;
 
 /// Current session (nil if not authenticated)
 @property (nonatomic, strong, nullable) LastFmSession* session;

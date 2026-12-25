@@ -6,6 +6,7 @@
 //
 
 #import "LastFmClient.h"
+#import "../Services/ScrobbleHTTP.h"
 #import "LastFmClient+Private.h"
 #import "LastFmConstants.h"
 #import "LastFmRequestBuilder.h"
@@ -35,18 +36,22 @@
     static LastFmClient* instance = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        instance = [[LastFmClient alloc] init];
+        instance = [[LastFmClient alloc] initWithEndpoint:[LastFmEndpoint lastFm]];
     });
     return instance;
 }
 
-- (instancetype)init {
+- (instancetype)initWithEndpoint:(LastFmEndpoint*)endpoint {
     self = [super init];
     if (self) {
+        _endpoint = endpoint;
         NSURLSessionConfiguration* config = [NSURLSessionConfiguration defaultSessionConfiguration];
         config.timeoutIntervalForRequest = LastFm::kRequestTimeout;
         config.timeoutIntervalForResource = LastFm::kRequestTimeout * 2;
-        _urlSession = [NSURLSession sessionWithConfiguration:config];
+        // Another server's address is typed by the user; a redirect would lose
+        // the request body or carry the session key elsewhere
+        _urlSession = endpoint.isLastFm ? [NSURLSession sessionWithConfiguration:config]
+                                        : ScrobbleSessionWithoutRedirects(config);
         _activeDiscoveries = [NSMutableDictionary dictionary];
         _artistImageCache = [[NSCache alloc] init];
         _artistImageCache.countLimit = 200;
@@ -61,16 +66,16 @@
 
     // Add common parameters
     NSMutableDictionary* params = [baseParams mutableCopy];
-    params[@"api_key"] = @(LastFm::kApiKey);
+    params[@"api_key"] = _endpoint.apiKey;
     params[@"format"] = @"json";
 
     // Add signature
     NSString* signature = [LastFmRequestBuilder signatureForParameters:params
-                                                                secret:@(LastFm::kApiSecret)];
+                                                                secret:_endpoint.apiSecret];
     params[@"api_sig"] = signature;
 
     // Build POST request
-    NSURL* url = [NSURL URLWithString:@(LastFm::kBaseUrl)];
+    NSURL* url = [NSURL URLWithString:_endpoint.apiURL];
     NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
     request.HTTPMethod = @"POST";
     request.HTTPBody = [[LastFmRequestBuilder postBodyFromParameters:params]
@@ -89,26 +94,36 @@
         }
 
         // Parse JSON response
-        NSError* jsonError = nil;
         NSDictionary* json = [NSJSONSerialization JSONObjectWithData:data
                                                              options:0
-                                                               error:&jsonError];
-        if (jsonError || ![json isKindOfClass:[NSDictionary class]]) {
+                                                               error:nil];
+        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]]
+            ? ((NSHTTPURLResponse*)response).statusCode : 200;
+        if (![json isKindOfClass:[NSDictionary class]]) {
+            NSString* message = ScrobbleRedirectMessage(status, ((NSHTTPURLResponse*)response).allHeaderFields);
+            if (!message) message = status == 200 ? @"Unexpected reply from the server"
+                                              : [NSString stringWithFormat:@"HTTP %ld", (long)status];
             dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, jsonError ?: [NSError errorWithDomain:LastFmErrorDomain
-                                                                 code:LastFmErrorOperationFailed
-                                                             userInfo:@{NSLocalizedDescriptionKey: @"Invalid response"}]);
+                completion(nil, LastFmMakeError(LastFmErrorOperationFailed, message));
             });
             return;
         }
 
         // Check for API error
-        if (json[@"error"]) {
-            NSInteger errorCode = [json[@"error"] integerValue];
-            NSString* message = json[@"message"] ?: @"Unknown error";
-            NSError* apiError = LastFmMakeError((LastFmErrorCode)errorCode, message);
+        NSError* apiError = [LastFmResponseParser apiErrorFromResponse:json];
+        if (apiError) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 completion(nil, apiError);
+            });
+            return;
+        }
+
+        // An HTTP failure without an API error code is a server problem
+        if (status < 200 || status > 299) {
+            NSError* httpError = LastFmMakeError(LastFmErrorOperationFailed,
+                [NSString stringWithFormat:@"HTTP %ld", (long)status]);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(nil, httpError);
             });
             return;
         }
@@ -123,10 +138,10 @@
                        completion:(void(^)(NSDictionary* _Nullable response, NSError* _Nullable error))completion {
     // Build URL with query parameters (no signing needed for public API methods)
     NSMutableDictionary* params = [baseParams mutableCopy];
-    params[@"api_key"] = @(LastFm::kApiKey);
+    params[@"api_key"] = _endpoint.apiKey;
     params[@"format"] = @"json";
 
-    NSURLComponents* components = [NSURLComponents componentsWithString:@(LastFm::kBaseUrl)];
+    NSURLComponents* components = [NSURLComponents componentsWithString:_endpoint.apiURL];
     NSMutableArray* queryItems = [NSMutableArray array];
     for (NSString* key in params) {
         [queryItems addObject:[NSURLQueryItem queryItemWithName:key value:params[key]]];
@@ -159,10 +174,8 @@
             return;
         }
 
-        if (json[@"error"]) {
-            NSInteger errorCode = [json[@"error"] integerValue];
-            NSString* message = json[@"message"] ?: @"Unknown error";
-            NSError* apiError = LastFmMakeError((LastFmErrorCode)errorCode, message);
+        NSError* apiError = [LastFmResponseParser apiErrorFromResponse:json];
+        if (apiError) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 completion(nil, apiError);
             });
@@ -220,9 +233,9 @@
 }
 
 - (NSURL*)authorizationURLWithToken:(NSString*)token {
-    NSString* urlString = [NSString stringWithFormat:@"%s?api_key=%s&token=%@",
-                           LastFm::kAuthUrl,
-                           LastFm::kApiKey,
+    NSString* urlString = [NSString stringWithFormat:@"%@?api_key=%@&token=%@",
+                           _endpoint.authURL,
+                           _endpoint.apiKey,
                            [LastFmRequestBuilder urlEncode:token]];
     return [NSURL URLWithString:urlString];
 }
@@ -480,7 +493,10 @@
 
         NSInteger accepted = 0;
         NSInteger ignored = 0;
-        [LastFmResponseParser scrobbleResponse:response accepted:&accepted ignored:&ignored];
+        if (![LastFmResponseParser scrobbleResponse:response accepted:&accepted ignored:&ignored]) {
+            completion(0, 0, LastFmMakeError(LastFmErrorOperationFailed, @"Unexpected scrobble response"));
+            return;
+        }
         completion(accepted, ignored, nil);
     }];
 }

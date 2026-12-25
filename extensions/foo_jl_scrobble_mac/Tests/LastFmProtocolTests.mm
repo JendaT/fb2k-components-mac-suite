@@ -141,14 +141,45 @@ int main(void) {
     {
         g_context = "scrobbleResponse";
         NSInteger accepted = -1, ignored = -1;
-        [LastFmResponseParser scrobbleResponse:@{
+        BOOL confirmed = [LastFmResponseParser scrobbleResponse:@{
             @"scrobbles": @{@"@attr": @{@"accepted": @"48", @"ignored": @"2"}}
         } accepted:&accepted ignored:&ignored];
+        CHECK(confirmed, "counts confirm the scrobble");
         CHECK(accepted == 48 && ignored == 2, "string counts parsed");
 
-        [LastFmResponseParser scrobbleResponse:@{@"scrobbles": @"nope"}
+        confirmed = [LastFmResponseParser scrobbleResponse:@{@"scrobbles": @"nope"}
                                       accepted:&accepted ignored:&ignored];
+        CHECK(!confirmed, "malformed shape does not confirm");
+        CHECK(![LastFmResponseParser scrobbleResponse:@{} accepted:&accepted ignored:&ignored],
+              "empty reply does not confirm");
         CHECK(accepted == 0 && ignored == 0, "malformed shape yields zeros");
+    }
+
+    // --- Counts of the wrong type are no confirmation, and no crash ---
+    {
+        g_context = "scrobbleCounts";
+        NSInteger a = 0, i = 0;
+        for (id bad in @[NSNull.null, @{}, @[]]) {
+            CHECK(![LastFmResponseParser scrobbleResponse:@{@"scrobbles": @{@"@attr": @{@"accepted": bad}}}
+                                                 accepted:&a ignored:&i], "bad accepted");
+        }
+        NSDictionary *odd = @{@"scrobbles": @{@"@attr": @{@"accepted": @"1", @"ignored": NSNull.null}}};
+        BOOL ok = [LastFmResponseParser scrobbleResponse:odd accepted:&a ignored:&i];
+        CHECK(ok && a == 1 && i == 0, "bad ignored");
+    }
+
+    // --- API errors: Last.fm's number, GNU FM's object ---
+    {
+        g_context = "apiError";
+        CHECK([LastFmResponseParser apiErrorFromResponse:@{@"token": @"x"}] == nil, "no error");
+        NSError *e = [LastFmResponseParser apiErrorFromResponse:@{@"error": @9, @"message": @"Invalid session"}];
+        CHECK(e.code == 9 && [e.domain isEqual:LastFmErrorDomain], "number");
+        CHECK_EQSTR(e.localizedDescription, @"Invalid session", "message");
+        e = [LastFmResponseParser apiErrorFromResponse:@{@"error": @{@"code": @"16", @"#text": @"Try again"}}];
+        CHECK(e.code == 16, "GNU FM object");
+        CHECK_EQSTR(e.localizedDescription, @"Try again", "GNU FM text");
+        e = [LastFmResponseParser apiErrorFromResponse:@{@"error": @[]}];
+        CHECK(ScrobbleActionForError(e) == ScrobbleErrorActionRetry, "unreadable error is retried");
     }
 
     // --- Token / now-playing confirmation ---
@@ -284,6 +315,26 @@ int main(void) {
               "bad params -> drop");
         CHECK(ScrobbleActionForErrorCode(LastFmErrorInvalidMethod) == ScrobbleErrorActionDrop,
               "bad method -> drop");
+    }
+
+    // --- ScrobblePolicy: only Last.fm's own rejections may drop a scrobble ---
+    {
+        g_context = "policy-domain";
+        NSError *offline = [NSError errorWithDomain:NSURLErrorDomain
+                                               code:NSURLErrorNotConnectedToInternet userInfo:nil];
+        NSError *timeout = [NSError errorWithDomain:NSURLErrorDomain
+                                               code:NSURLErrorTimedOut userInfo:nil];
+        NSError *notJSON = [NSError errorWithDomain:NSCocoaErrorDomain code:3840 userInfo:nil];
+        // Same number as LastFmErrorInvalidParameters, different domain
+        NSError *otherSix = [NSError errorWithDomain:NSPOSIXErrorDomain code:6 userInfo:nil];
+        CHECK(ScrobbleActionForError(offline) == ScrobbleErrorActionRetry, "offline -> retry");
+        CHECK(ScrobbleActionForError(timeout) == ScrobbleErrorActionRetry, "timeout -> retry");
+        CHECK(ScrobbleActionForError(notJSON) == ScrobbleErrorActionRetry, "not JSON -> retry");
+        CHECK(ScrobbleActionForError(otherSix) == ScrobbleErrorActionRetry, "foreign code 6 -> retry");
+        CHECK(ScrobbleActionForError(LastFmMakeError(LastFmErrorInvalidParameters, @"x"))
+              == ScrobbleErrorActionDrop, "Last.fm code 6 -> drop");
+        CHECK(ScrobbleActionForError(LastFmMakeError(LastFmErrorInvalidSessionKey, @"x"))
+              == ScrobbleErrorActionReauth, "Last.fm code 9 -> reauth");
     }
 
     // --- ScrobblePolicy: backoff doubles, capped at 5 minutes ---

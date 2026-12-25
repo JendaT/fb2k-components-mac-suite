@@ -1,0 +1,38 @@
+{ "title": "Plasmodium", "category": "Matter",
+  "tagline": "The track is food on an agar plate and the cursor is the growing edge of a slime mould; behind it the organism keeps only the veins it needs, and its body pumps with the bass.",
+  "params": [
+    {"name": "reach", "label": "Sensor reach (cells)", "min": 4, "max": 16, "default": 9},
+    {"name": "prune", "label": "Pruning speed", "min": 0.3, "max": 3, "default": 1},
+    {"name": "gloss", "label": "Vein gloss", "min": 0, "max": 1, "default": 0.35},
+    {"name": "pump", "label": "Peristalsis", "min": 0, "max": 0.6, "default": 0.3},
+    {"name": "food", "label": "Food visibility", "min": 0.3, "max": 1.5, "default": 1},
+    {"name": "agents", "label": "Agents (thousands)", "min": 60, "max": 200, "default": 200},
+    {"name": "front", "label": "Front brightness", "min": 0.5, "max": 2, "default": 1},
+    {"name": "band", "label": "Colour shift by band", "min": 0, "max": 1, "default": 0.5}
+  ],
+  "textures": [
+    {"name": "trail", "scale": [1, 1], "format": "r16f", "pingpong": true},
+    {"name": "body", "scale": [1, 1], "format": "r16f", "pingpong": true, "mip": true},
+    {"name": "food", "scale": [0.5, 0.5], "format": "rg16f"},
+    {"name": "envt", "size": [4096, 1], "format": "rgba16f"},
+    {"name": "cells", "size": [2048, 32], "format": "rgba32f"},
+    {"name": "bands", "size": [4097, 1], "format": "rgba32f"},
+    {"name": "grain", "scale": [1, 1], "format": "rg16f"}
+  ],
+  "buffers": [{"name": "agents", "count": 200000, "stride": 16}],
+  "passes": [
+    {"type": "fragment", "fn": "bakeEnv", "target": "envt", "settles": 1},
+    {"type": "compute", "fn": "bakeCells", "threads": "tex:cells", "tex": ["cells"], "settles": 1},
+    {"type": "fragment", "fn": "bakeFood", "target": "food", "tex": ["envt", "cells"], "settles": 1},
+    {"type": "fragment", "fn": "bakeBands", "target": "bands", "settles": 1},
+    {"type": "fragment", "fn": "bakeGrain", "target": "grain", "settles": 1},
+    {"type": "compute", "fn": "move", "threads": "buffer:agents", "tex": ["trail", "food", "envt"], "buf": ["agents"]},
+    {"type": "draw", "vs": "depositV", "fs": "depositF", "prim": "point", "count": 200000, "target": "trail", "blend": "add", "buf": ["agents"]},
+    {"type": "fragment", "fn": "diffuse", "target": "trail.next", "tex": ["trail", "envt"]},
+    {"type": "compute", "fn": "move", "threads": "buffer:agents", "tex": ["trail", "food", "envt"], "buf": ["agents"]},
+    {"type": "draw", "vs": "depositV", "fs": "depositF", "prim": "point", "count": 200000, "target": "trail", "blend": "add", "buf": ["agents"]},
+    {"type": "fragment", "fn": "diffuse", "target": "trail.next", "tex": ["trail", "envt"]},
+    {"type": "fragment", "fn": "settle", "target": "body.next", "tex": ["trail", "body"]},
+    {"type": "mipmaps", "tex": "body"},
+    {"type": "fragment", "fn": "compose", "target": "screen", "tex": ["body", "envt", "cells", "bands", "grain"]}
+  ] }

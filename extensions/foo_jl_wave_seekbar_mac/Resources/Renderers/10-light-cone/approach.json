@@ -1,0 +1,30 @@
+{ "title": "Light Cone", "category": "Structure",
+  "tagline": "Every possible excerpt of the track at once, coloured by its harmony; the present is a horn opening upward from the cursor",
+  "params": [
+    {"name": "lane", "label": "Foothill height", "min": 0.2, "max": 0.65, "default": 0.44},
+    {"name": "saturation", "label": "Harmony colour", "min": 0, "max": 1.5, "default": 1},
+    {"name": "relief", "label": "Relief", "min": 0, "max": 2, "default": 1},
+    {"name": "sheen", "label": "Thin-film sheen", "min": 0, "max": 1, "default": 0.4},
+    {"name": "horn", "label": "Horn brightness", "min": 0, "max": 2, "default": 1},
+    {"name": "glass", "label": "Future brightness", "min": 0.1, "max": 0.8, "default": 0.35},
+    {"name": "shortest", "label": "Shortest excerpt (columns)", "min": 1, "max": 24, "default": 8},
+    {"name": "coefficient", "label": "Harmony coefficient (0 = automatic)", "min": 0, "max": 6, "default": 0}
+  ],
+  "textures": [
+    {"name": "paint", "scale": [1, 1], "format": "rgba32f"},
+    {"name": "form", "scale": [1, 1], "format": "rgba32f"}
+  ],
+  "buffers": [
+    {"name": "state", "count": 1, "stride": 512},
+    {"name": "prefix", "count": 41000, "stride": 16},
+    {"name": "ridge", "count": 8193, "stride": 32}
+  ],
+  "passes": [
+    {"type": "compute", "fn": "control", "threads": [1, 1], "buf": ["state"]},
+    {"type": "compute", "fn": "sumRows", "threads": [5, 1], "buf": ["state", "prefix"], "settles": 90},
+    {"type": "compute", "fn": "measure", "threads": [1, 1], "buf": ["state", "prefix"], "settles": 90},
+    {"type": "compute", "fn": "paintScape", "threads": "tex:paint", "tex": ["paint"], "buf": ["state", "prefix"], "settles": 90},
+    {"type": "compute", "fn": "formScape", "threads": "tex:form", "tex": ["paint", "form"], "buf": ["state", "prefix"], "settles": 90},
+    {"type": "compute", "fn": "ridgeLine", "threads": "buffer:ridge", "buf": ["state", "prefix", "ridge"], "settles": 90},
+    {"type": "fragment", "fn": "image", "target": "screen", "tex": ["paint", "form"], "buf": ["state", "prefix", "ridge"]}
+  ] }

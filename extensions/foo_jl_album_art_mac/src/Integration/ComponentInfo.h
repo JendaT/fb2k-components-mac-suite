@@ -14,6 +14,6 @@
 #define JL_LAYOUT_ALIASES "Album Art (Extended)", "foo_jl_album_art", "jl_album_art", \
     "jl_albumart", "jl_albumart_ext"
 #define JL_LAYOUT_PARAMETERS "type=front|back|disc|icon|artist, square, view=hero|classic"
-#define JL_PREFERENCES_PATH "none (right-click the panel for options)"
+#define JL_PREFERENCES_PATH "Display > Album Art" " (options: right-click the panel)"
 
 #include "../../../../shared/component_info.h"

@@ -86,6 +86,7 @@
     [coder encodeObject:_mbTrackId forKey:@"mbTrackId"];
     [coder encodeInteger:_duration forKey:@"duration"];
     [coder encodeInt64:_timestamp forKey:@"timestamp"];
+    [coder encodeInt64:_queuedTime forKey:@"queuedTime"];
     [coder encodeObject:_submissionId forKey:@"submissionId"];
     [coder encodeInteger:_status forKey:@"status"];
     [coder encodeInteger:_retryCount forKey:@"retryCount"];
@@ -103,6 +104,7 @@
         _mbTrackId = [coder decodeObjectOfClass:[NSString class] forKey:@"mbTrackId"];
         _duration = [coder decodeIntegerForKey:@"duration"];
         _timestamp = [coder decodeInt64ForKey:@"timestamp"];
+        _queuedTime = [coder decodeInt64ForKey:@"queuedTime"];
         _submissionId = [coder decodeObjectOfClass:[NSString class] forKey:@"submissionId"];
         _status = (ScrobbleTrackStatus)[coder decodeIntegerForKey:@"status"];
         _retryCount = [coder decodeIntegerForKey:@"retryCount"];
@@ -127,6 +129,7 @@
     copy.mbTrackId = _mbTrackId;
     copy.duration = _duration;
     copy.timestamp = _timestamp;
+    copy.queuedTime = _queuedTime;
     copy.submissionId = _submissionId;
     copy.status = _status;
     copy.retryCount = _retryCount;

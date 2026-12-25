@@ -32,6 +32,9 @@ static const char* const kWidgetBackgroundColor = "widget_bg_color";    // ARGB 
 static const char* const kWidgetGlassBackground = "widget_glass_bg";    // Use glass effect
 static const char* const kWidgetViewMode = "widget_view_mode";          // "charts" or "tracks"
 static const char* const kWidgetRecentTrackCount = "widget_recent_track_count"; // 10, 30, or 50
+static const char* const kWidgetSlideshowEnabled = "widget_slideshow_enabled";
+static const char* const kWidgetSlideshowInterval = "widget_slideshow_interval"; // seconds
+static const char* const kWidgetSlideshowScreens = "widget_slideshow_screens";   // screen bit mask
 
 // Streak settings
 static const char* const kStreakDisplayEnabled = "streak_display_enabled";
@@ -252,6 +255,31 @@ inline int64_t getWidgetRecentTrackCount() {
 
 inline void setWidgetRecentTrackCount(int64_t count) {
     setConfigInt(kWidgetRecentTrackCount, count);
+}
+
+inline bool isWidgetSlideshowEnabled() {
+    return getConfigBool(kWidgetSlideshowEnabled, false);
+}
+
+inline void setWidgetSlideshowEnabled(bool enabled) {
+    setConfigBool(kWidgetSlideshowEnabled, enabled);
+}
+
+// Raw values; the widget sanitizes them with WidgetSlideshow.h
+inline int64_t getWidgetSlideshowInterval() {
+    return getConfigInt(kWidgetSlideshowInterval, 30);
+}
+
+inline void setWidgetSlideshowInterval(int64_t seconds) {
+    setConfigInt(kWidgetSlideshowInterval, seconds);
+}
+
+inline int64_t getWidgetSlideshowScreens() {
+    return getConfigInt(kWidgetSlideshowScreens, 0xF);  // all four screens
+}
+
+inline void setWidgetSlideshowScreens(int64_t mask) {
+    setConfigInt(kWidgetSlideshowScreens, mask);
 }
 
 // Streak accessors

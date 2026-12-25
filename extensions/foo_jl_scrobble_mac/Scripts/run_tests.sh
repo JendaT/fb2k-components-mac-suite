@@ -69,6 +69,32 @@ clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/rate_limiter_tests"
 
+echo "==> Compiling unit tests (Submitter)..."
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/ScrobbleSubmitterTests.mm" \
+    "$PROJECT_DIR/src/Services/ScrobbleSubmitter.mm" \
+    "$PROJECT_DIR/src/Services/ScrobbleCache.mm" \
+    "$PROJECT_DIR/src/Services/RateLimiter.mm" \
+    "$PROJECT_DIR/src/Core/ScrobbleQueueModel.mm" \
+    "$PROJECT_DIR/src/Core/ScrobbleTrack.mm" \
+    "$PROJECT_DIR/src/Core/ScrobbleNotifications.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/scrobble_submitter_tests"
+
+echo "==> Compiling unit tests (Service protocols)..."
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/ServiceProtocolTests.mm" \
+    "$PROJECT_DIR/src/Services/ListenBrainzProtocol.mm" \
+    "$PROJECT_DIR/src/Services/AtProtoProtocol.mm" \
+    "$PROJECT_DIR/src/Services/ScrobbleSubmitter.mm" \
+    "$PROJECT_DIR/src/Services/ScrobbleCache.mm" \
+    "$PROJECT_DIR/src/Services/RateLimiter.mm" \
+    "$PROJECT_DIR/src/Core/ScrobbleQueueModel.mm" \
+    "$PROJECT_DIR/src/Core/ScrobbleTrack.mm" \
+    "$PROJECT_DIR/src/Core/ScrobbleNotifications.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/service_protocol_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/scrobble_rules_tests"
 "$TEST_BUILD_DIR/playback_tracker_tests"
@@ -78,3 +104,5 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/widget_layout_tests"
 "$TEST_BUILD_DIR/lastfm_protocol_tests"
 "$TEST_BUILD_DIR/rate_limiter_tests"
+"$TEST_BUILD_DIR/scrobble_submitter_tests"
+"$TEST_BUILD_DIR/service_protocol_tests"

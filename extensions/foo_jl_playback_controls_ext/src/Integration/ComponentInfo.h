@@ -14,6 +14,6 @@
 #define JL_LAYOUT_ALIASES "Playback Controls", "transport", "transport_controls", \
     "PlaybackControls"
 #define JL_LAYOUT_PARAMETERS ""
-#define JL_PREFERENCES_PATH "none (right-click the panel for options)"
+#define JL_PREFERENCES_PATH "Display > Playback Controls" " (options: right-click the panel)"
 
 #include "../../../../shared/component_info.h"

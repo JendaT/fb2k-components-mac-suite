@@ -27,6 +27,7 @@ VERSION_MAP=(
     [levelmeter]="LEVELMETER_VERSION"
     [shell]="SHELL_VERSION"
     [bpm]="BPM_VERSION"
+    [remote]="REMOTE_VERSION"
 )
 
 typeset -A DISPLAY_MAP
@@ -43,6 +44,7 @@ DISPLAY_MAP=(
     [levelmeter]="Level Meter"
     [shell]="JL Shell"
     [bpm]="BPM Analyzer"
+    [remote]="LAN Remote"
 )
 
 echo "=== Syncing versions from version.h to README.md ==="

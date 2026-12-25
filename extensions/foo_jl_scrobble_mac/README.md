@@ -2,11 +2,11 @@
 
 > Part of [foobar2000 macOS Components Suite](../../README.md)
 
-**[Changelog](CHANGELOG.md)**
+**[Documentation](../../docs/scrobbler.md)** | **[Changelog](CHANGELOG.md)**
 
 ---
 
-Last.fm scrobbler for foobar2000 macOS.
+Scrobbler for foobar2000 macOS: Last.fm and other scrobbling services.
 
 ## Building from Source
 
@@ -49,9 +49,10 @@ Get credentials at: https://www.last.fm/api/account/create
 ```
 foo_jl_scrobble_mac/
 ├── src/
-│   ├── Core/           # Scrobble logic, API client, cache
+│   ├── Core/           # Scrobble rules, queue, settings
+│   ├── Services/       # Accounts, submission, the other services
 │   ├── LastFm/         # Last.fm API, SecretConfig.h.template
-│   ├── UI/             # Preferences controller
+│   ├── UI/             # Preferences, connect dialogs, stats widget
 │   ├── Integration/    # SDK registration, playback callbacks
 │   ├── fb2k_sdk.h
 │   └── Prefix.pch
@@ -67,11 +68,22 @@ foo_jl_scrobble_mac/
 
 ## Features
 
-- Last.fm authentication via web browser
+- Scrobbles to any number of services at once, each with its own queue:
+
+  | Service | Connect with |
+  |---------|--------------|
+  | Last.fm, Libre.fm, other GNU FM servers | Approval in the web browser |
+  | ListenBrainz, Rocksky | Token from the service's site |
+  | Maloja, Koito, other ListenBrainz servers | Server address and API key |
+  | teal.fm | Bluesky (AT Protocol) handle and app password |
+  | Pleroma | Server address and access token |
+
+- Plain `http://` addresses work only on the local network; macOS blocks others
 - Automatic scrobbling after 50% of the track or 4 minutes played (fixed)
 - Now Playing updates
 - Offline queue with automatic retry, and a queue viewer in the preferences
-- Stats widget (layout element `lastfm_scrobbler`): top albums, artists and tracks, recent tracks with live Now Playing, listening streak
+- Tokens and sessions stored in the macOS Keychain
+- Stats widget (layout element `lastfm_scrobbler`): Last.fm top albums, artists and tracks, recent tracks with live Now Playing, listening streak, slideshow
 
 ## Configuration
 

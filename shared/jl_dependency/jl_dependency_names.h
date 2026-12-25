@@ -23,3 +23,7 @@
 #define JLComponentInstaller JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, ComponentInstaller)
 #define JLDependencyManager JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, DependencyManager)
 #define JLDependencyGate JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, DependencyGate)
+#define JLSuiteRow JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, SuiteRow)
+#define JLSuiteFlow JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, SuiteFlow)
+#define JLSuiteListView JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, SuiteListView)
+#define JLSuiteViewController JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, SuiteViewController)

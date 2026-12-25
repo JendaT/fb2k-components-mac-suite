@@ -359,6 +359,7 @@ struct BarSegment {
 
     // Mouse over the view, for the readout and the summary badge
     BOOL _hovering;
+    CGRect _chipDrawn;              // the cursor's time chip as last drawn; null when none
     CGFloat _hoverX, _hoverY;
     BOOL _seeking;               // a click on the waveform, until the mouse is up
     BOOL _showReadout;
@@ -560,6 +561,8 @@ struct BarSegment {
     jl_beatgrid::ptr grids;
     _haveBeatGrids = fb2k::std_api_try_get(grids);
 
+    _chipDrawn = CGRectNull;
+
     // Default playback state
     _playbackPosition = 0.0;
     _trackDuration = 0.0;
@@ -644,7 +647,7 @@ struct BarSegment {
     _showLevelScale = getConfigBool(kKeyLevelScale, kDefaultLevelScale);
     _glassBackground = getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
     _zoomEnabled = getConfigBool(kKeyZoomEnabled, kDefaultZoomEnabled);
-    if (!_zoomEnabled) _zoom.reset();
+    if (!_zoomEnabled || _designActive) _zoom.reset();
     _phraseMarkers = getConfigBool(kKeyPhraseMarkers, kDefaultPhraseMarkers);
     _phraseLength = getConfigInt(kKeyPhraseLength, kDefaultPhraseLength) == 16 ? 16 : 32;
     _phraseBreakColours = getConfigBool(kKeyPhraseBreakColours, kDefaultPhraseBreakColours);
@@ -682,7 +685,10 @@ struct BarSegment {
     // The view can move or shrink away from the mouse without an exit event
     if (_hovering && self.window) {
         const NSPoint mouse = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
-        if (!NSPointInRect(mouse, self.bounds)) _hovering = NO;
+        if (!NSPointInRect(mouse, self.bounds)) {
+            _hovering = NO;
+            [self tellMouseAt:NSZeroPoint inside:NO];
+        }
     }
 }
 
@@ -690,11 +696,13 @@ struct BarSegment {
 - (void)viewDidHide {
     [super viewDidHide];
     _hovering = NO;
+    [self tellMouseAt:NSZeroPoint inside:NO];
 }
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     _hovering = NO;
+    [self tellMouseAt:NSZeroPoint inside:NO];
 }
 
 #pragma mark - Appearance
@@ -719,7 +727,7 @@ struct BarSegment {
 // No fill of its own: the Glass background setting, or a host that shows
 // through. The colours are then derived against the appearance.
 - (BOOL)effectiveGlass {
-    return _glassBackground || _host.transparent;
+    return (_glassBackground && !_designActive) || _host.transparent;
 }
 
 - (BOOL)isDarkAppearance {
@@ -751,6 +759,9 @@ struct BarSegment {
     _tokens = theme::deriveTokens(theme::RGB::fromARGB(waveARGB), background);
 
     [self invalidateComposite];
+    if ([self.delegate respondsToSelector:@selector(waveformSeekbarViewColorsChanged:)]) {
+        [self.delegate waveformSeekbarViewColorsChanged:self];
+    }
 }
 
 #pragma mark - Caches
@@ -803,6 +814,18 @@ struct BarSegment {
 
 - (double)zoomFactor {
     return _zoom.zoom;
+}
+
+// With a design active no masks are built: just the whole track's columns,
+// one per pixel, for the hover readout while the mouse is over the view
+- (void)prepareReadoutForRect:(CGRect)rect {
+    const size_t width = (size_t)std::max(0L, std::lround([self convertSizeToBacking:rect.size].width));
+    if (!_hovering || width == 0 || (_maskWidth == width && _readout.count == width)) return;
+    [self invalidateMasks];
+    _maskZoom.reset();
+    _readout = analysis::aggregateColumns(*self.waveformData, width, 0.0, 1.0, nullptr);
+    _maskWidth = width;
+    _maskPlacement = waveseek::MaskPlacement{ 0.0, (double)rect.size.width, 0, false };
 }
 
 // Masks `width` pixels wide for `range` of the track, at the scale of a
@@ -1161,6 +1184,7 @@ struct BarSegment {
 #pragma mark - Drawing
 
 - (BOOL)isOpaque {
+    if (_designActive) return NO;   // the design under it shows through
     if ([self effectiveGlass]) return NO;
     return self.backgroundColor.alphaComponent >= 1.0;
 }
@@ -1176,7 +1200,14 @@ struct BarSegment {
         // let a translucent colour act as a tint over the blur. A host that
         // shows through gets no fill at all.
         const CGFloat bgAlpha = self.backgroundColor.alphaComponent;
-        if (![self effectiveGlass]) {
+        if (_designActive) {
+            // The design under this view has its rect; the ruler's strip is ours
+            const CGFloat ruler = [self rulerHeight];
+            if (ruler > 0 && ![self effectiveGlass]) {
+                CGContextSetFillColorWithColor(context, self.backgroundColor.CGColor);
+                CGContextFillRect(context, CGRectMake(0, 0, bounds.size.width, ruler));
+            }
+        } else if (![self effectiveGlass]) {
             CGContextSetFillColorWithColor(context, self.backgroundColor.CGColor);
             CGContextFillRect(context, bounds);
         } else if (!_host.transparent && bgAlpha > 0.0 && bgAlpha < 1.0) {
@@ -1186,20 +1217,22 @@ struct BarSegment {
 
         const bool hasWaveform = self.waveformData && self.waveformData->isValid();
         const CGRect wave = [self waveformRect];
-        [self drawGuidesInContext:context rect:wave full:hasWaveform];
+        if (!_designActive) [self drawGuidesInContext:context rect:wave full:hasWaveform];
 
         if (hasWaveform) {
-            [self drawWaveformInContext:context rect:wave];
+            if (_designActive) [self prepareReadoutForRect:wave];
+            else [self drawWaveformInContext:context rect:wave];
             // Under the played part's dimming and the cursor
             [self drawPhraseMarkersInContext:context rect:[self cursorRectFor:wave]];
         } else {
             [self drawPlaceholderInContext:context rect:wave];
         }
+        if (hasWaveform && _designActive && _designWaiting) [self drawPlaceholderInContext:context rect:wave];
 
         if ([self rulerHeight] > 0) [self drawRulerInContext:context wave:wave];
         if (CGRectGetMaxX(wave) < CGRectGetMaxX(bounds)) [self drawLevelScaleInContext:context wave:wave];
 
-        [self drawPlayedOverlayInContext:context rect:[self cursorRectFor:wave]];
+        if (!_designActive) [self drawPlayedOverlayInContext:context rect:[self cursorRectFor:wave]];
         if (hasWaveform) [self drawLoopInContext:context rect:[self cursorRectFor:wave]];
         if (hasWaveform && _showClipMarkers) [self drawClipMarkersInContext:context rect:[self cursorRectFor:wave]];
         // The cursor runs through the margins too
@@ -1226,7 +1259,8 @@ struct BarSegment {
     const CGFloat ruler = [self rulerHeight];
     r.origin.y += ruler;
     r.size.height -= ruler;
-    if (waveseek_host::resolve(_host.gutter, _showLevelScale) && r.size.width >= TS(kGutterWidth) + kMinWaveformWidth) {
+    // The level scale is Classic's dB axis; no design has one
+    if (!_designActive && waveseek_host::resolve(_host.gutter, _showLevelScale) && r.size.width >= TS(kGutterWidth) + kMinWaveformWidth) {
         r.size.width -= TS(kGutterWidth);
     }
     if (waveseek_host::resolve(_host.margins, true) && r.size.height >= kMinWaveformHeight + 2 * kWaveformMargin) {
@@ -1386,6 +1420,32 @@ struct BarSegment {
     [self setNeedsDisplay:YES];
 }
 
+// On or off with the category; the zoom belongs to Classic
+- (void)setDesignActive:(BOOL)designActive {
+    if (designActive == _designActive) return;
+    _designActive = designActive;
+    if (designActive) {
+        _zoom.reset();
+        [self invalidateMasks];   // not needed until Classic is back
+    }
+    [self updateColorsForAppearance];   // no glass under a design
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setDesignWaiting:(BOOL)designWaiting {
+    if (designWaiting == _designWaiting) return;
+    _designWaiting = designWaiting;
+    [self setNeedsDisplay:YES];
+}
+
+- (NSRect)designRect {
+    CGRect r = [self waveformRect];
+    const CGFloat ruler = [self rulerHeight];
+    r.origin.y = ruler;       // over the top and bottom margins too
+    r.size.height = std::max<CGFloat>(0.0, self.bounds.size.height - ruler);
+    return r;
+}
+
 // Zoomed in with a follow mode on
 - (BOOL)following {
     return _zoomEnabled && _zoom.zoomed() && _followMode != waveform_config::FollowNone;
@@ -1458,6 +1518,21 @@ struct BarSegment {
 - (void)setPlaybackPosition:(double)playbackPosition {
     _playbackPosition = playbackPosition;
     [self followCursor];
+}
+
+- (void)moveDesignCursorTo:(double)position {
+    const double before = _playbackPosition;
+    self.playbackPosition = position;
+    if (!_showCursorTime || !(_trackDuration > 0.0)) return;
+    const CGRect rect = [self cursorRectFor:[self waveformRect]];
+    const CGFloat x = [self cursorXAt:position rect:rect];
+    const bool sameSecond = std::floor(position * _trackDuration) == std::floor(before * _trackDuration);
+    if (sameSecond && x == [self cursorXAt:before rect:rect]) return;
+    const CGRect chip = [self chipRectFor:str(overlay::formatClock(position * _trackDuration)) atX:x rect:rect];
+    if (sameSecond && CGRectEqualToRect(chip, _chipDrawn)) return;
+    for (const CGRect &r : { _chipDrawn, chip }) {
+        if (!CGRectIsNull(r)) [self setNeedsDisplayInRect:CGRectInset(r, -1.0, -1.0)];
+    }
 }
 
 #pragma mark - Played Part
@@ -1926,24 +2001,34 @@ struct BarSegment {
 }
 
 - (void)drawPlaceholderInContext:(CGContextRef)context rect:(CGRect)rect {
-    NSString *text = self.analyzing ? @"Analyzing..." : @"No waveform";
+    NSString *text = self.analyzing || (_designActive && _designWaiting) ? @"Analyzing..." : @"No waveform";
     NSDictionary *attrs = _placeholderAttributes;
     const NSSize size = [text sizeWithAttributes:attrs];
     [text drawAtPoint:NSMakePoint(CGRectGetMidX(rect) - size.width / 2, CGRectGetMidY(rect) - size.height / 2)
        withAttributes:attrs];
 }
 
+// The cursor's x in `rect`, in the middle of a pixel; NAN when zoomed in on
+// another part
+- (CGFloat)cursorXAt:(double)position rect:(CGRect)rect {
+    const CGFloat scale = [self backingScale];
+    const double across = _zoom.acrossOf(std::clamp(position, 0.0, 1.0));
+    if (across < 0.0 || across > 1.0) return NAN;
+    return std::min((std::floor((rect.origin.x + rect.size.width * across) * scale) + 0.5) / scale,
+                    CGRectGetMaxX(rect) - 0.5 / scale);
+}
+
 // 1 pt line, and the time in a chip beside it at the top
 - (void)drawCursorInContext:(CGContextRef)context rect:(CGRect)rect {
+    _chipDrawn = CGRectNull;
     if (self.trackDuration <= 0.0 || (self.playbackPosition <= 0.0 && !self.playing)) return;
 
-    const CGFloat scale = [self backingScale];
-    const double across = _zoom.acrossOf(std::clamp(self.playbackPosition, 0.0, 1.0));
-    if (across < 0.0 || across > 1.0) return;   // zoomed in on another part
-    const CGFloat x = std::min((std::floor((rect.origin.x + rect.size.width * across) * scale) + 0.5) / scale,
-                               CGRectGetMaxX(rect) - 0.5 / scale);
+    const CGFloat x = [self cursorXAt:self.playbackPosition rect:rect];
+    if (std::isnan(x)) return;
 
-    if ([self effectDrawsCursor]) {
+    if (_designActive) {
+        // The design draws the line
+    } else if ([self effectDrawsCursor]) {
         [self drawEffectCursorInContext:context rect:rect x:x];
     } else {
         CGContextSaveGState(context);
@@ -1956,28 +2041,38 @@ struct BarSegment {
     }
 
     if (!self.showCursorTime) return;
-    [self drawChip:str(overlay::formatClock(self.playbackPosition * self.trackDuration)) atX:x rect:rect
-           context:context];
+    NSString *time = str(overlay::formatClock(self.playbackPosition * self.trackDuration));
+    _chipDrawn = [self chipRectFor:time atX:x rect:rect];
+    [self drawChip:time atX:x rect:rect context:context];
 }
 
-// `text` in the cursor's chip beside a line at `x`, at the top of `rect`
-// (left of the line near the right edge); none in a view too short for it
-- (void)drawChip:(NSString *)text atX:(CGFloat)x rect:(CGRect)rect context:(CGContextRef)context {
-    NSDictionary *attrs = @{
+- (NSDictionary *)chipAttributes {
+    return @{
         NSFontAttributeName: _chipFont,
         NSForegroundColorAttributeName: [NSColor colorWithDisplayP3Red:_tokens.cursorText.r
                                                                   green:_tokens.cursorText.g
                                                                    blue:_tokens.cursorText.b
                                                                   alpha:1.0]
     };
-    const NSSize textSize = [text sizeWithAttributes:attrs];
+}
+
+// Where the chip for `text` goes beside a line at `x`, at the top of `rect`
+// (left of the line near the right edge); null in a view too short for it
+- (CGRect)chipRectFor:(NSString *)text atX:(CGFloat)x rect:(CGRect)rect {
+    const NSSize textSize = [text sizeWithAttributes:[self chipAttributes]];
     const CGFloat chipW = std::ceil(textSize.width + 2 * TS(kChipPadX));
     const CGFloat chipH = std::ceil(textSize.height + 2 * TS(kChipPadY));
-    if (chipH + 2 * kChipOffset > rect.size.height) return;
+    if (chipH + 2 * kChipOffset > rect.size.height) return CGRectNull;
 
     CGFloat chipX = x + kChipOffset;
     if (chipX + chipW > CGRectGetMaxX(rect)) chipX = x - kChipOffset - chipW;   // flip near the right edge
-    const CGRect chip = CGRectMake(std::round(chipX), CGRectGetMaxY(rect) - kChipOffset - chipH, chipW, chipH);
+    return CGRectMake(std::round(chipX), CGRectGetMaxY(rect) - kChipOffset - chipH, chipW, chipH);
+}
+
+// `text` in the cursor's chip beside a line at `x`
+- (void)drawChip:(NSString *)text atX:(CGFloat)x rect:(CGRect)rect context:(CGContextRef)context {
+    const CGRect chip = [self chipRectFor:text atX:x rect:rect];
+    if (CGRectIsNull(chip)) return;
 
     CGContextSaveGState(context);
     setFill(context, _tokens.cursor, 1.0);
@@ -1987,7 +2082,8 @@ struct BarSegment {
     CGPathRelease(shape);
     CGContextRestoreGState(context);
 
-    [text drawAtPoint:NSMakePoint(chip.origin.x + TS(kChipPadX), chip.origin.y + TS(kChipPadY)) withAttributes:attrs];
+    [text drawAtPoint:NSMakePoint(chip.origin.x + TS(kChipPadX), chip.origin.y + TS(kChipPadY))
+        withAttributes:[self chipAttributes]];
 }
 
 #pragma mark - Phrase Markers
@@ -3473,6 +3569,17 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
     const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     _hoverX = p.x;
     _hoverY = p.y;
+    [self tellMouseAt:p inside:YES];
+}
+
+- (void)tellMouseAt:(NSPoint)p inside:(BOOL)inside {
+    if ([self.delegate respondsToSelector:@selector(waveformSeekbarView:mouseAt:inside:)]) {
+        [self.delegate waveformSeekbarView:self mouseAt:p inside:inside];
+    }
+}
+
+- (void)tellMouse {
+    if (_hovering) [self tellMouseAt:NSMakePoint(_hoverX, _hoverY) inside:YES];
 }
 
 - (void)mouseEntered:(NSEvent *)event {
@@ -3489,6 +3596,7 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
 
 - (void)mouseExited:(NSEvent *)event {
     _hovering = NO;
+    [self tellMouseAt:NSZeroPoint inside:NO];
     [self updateLowLatency];
     [self setNeedsDisplay:YES];
 }
@@ -3539,7 +3647,9 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
 }
 
 - (void)mouseDragged:(NSEvent *)event {
-    _hoverX = [self convertPoint:event.locationInWindow fromView:nil].x;
+    const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    _hoverX = p.x;
+    [self tellMouseAt:p inside:NSPointInRect(p, self.bounds)];
     if (_loopDragging) {
         const long count = std::lround(waveseek::beatPosition([self beats], [self secondsAtX:_hoverX]) - _loopDragBeat);
         const waveseek::BeatLoop moved = waveseek::movedLoop([self beats], _loopDragOrigin, static_cast<int>(count),
@@ -3613,6 +3723,10 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
         _followSpotSet = true;
     }
 
+    if ([self.delegate respondsToSelector:@selector(waveformSeekbarView:willSeekToTime:)]) {
+        [self.delegate waveformSeekbarView:self willSeekToTime:seekTime];
+    }
+
     // With the loop DSP, inside its audio without a seek
     if ([self deckMode]) {
         [self deckSeekTo:seekTime by:NAN onBeat:onBeat];
@@ -3638,7 +3752,7 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
 #pragma mark - Zoom
 
 - (BOOL)canZoom {
-    return _zoomEnabled && self.waveformData && self.waveformData->isValid() && self.trackDuration > 0.0;
+    return _zoomEnabled && !_designActive && self.waveformData && self.waveformData->isValid() && self.trackDuration > 0.0;
 }
 
 // About the pointer, within the zoom the track's analysis supports: its

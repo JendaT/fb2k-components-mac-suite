@@ -61,6 +61,19 @@ int main(void) {
         CHECK([q dequeueUpTo:5].count == 0, "empty dequeue returns empty");
     }
 
+    // --- What is saved to disk includes the batch being sent ---
+    {
+        g_context = "persist";
+        ScrobbleQueueModel *q = [[ScrobbleQueueModel alloc] init];
+        [q enqueueTrack:makeTrack(@"A", @"1", kNow)];
+        [q enqueueTrack:makeTrack(@"B", @"2", kNow + 1)];
+        NSArray<ScrobbleTrack *> *batch = [q dequeueUpTo:1];
+        CHECK(q.tracksToPersist.count == 2, "in-flight track is saved too");
+        CHECK([q.tracksToPersist.firstObject.artist isEqualToString:@"A"], "in-flight track first");
+        [q markSubmitted:batch now:kNow];
+        CHECK(q.tracksToPersist.count == 1, "submitted track is not saved");
+    }
+
     // --- markSubmitted removes from in-flight, requeue puts at front ---
     {
         g_context = "submit-requeue";

@@ -32,6 +32,13 @@ static inline ScrobbleErrorAction ScrobbleActionForErrorCode(LastFmErrorCode cod
     return ScrobbleErrorActionDrop;
 }
 
+/// Only an answer from Last.fm itself can reject a scrobble. Everything else
+/// (offline, timeout, a reply that isn't JSON) says nothing about the track.
+static inline ScrobbleErrorAction ScrobbleActionForError(NSError *error) {
+    if (![error.domain isEqualToString:LastFmErrorDomain]) return ScrobbleErrorActionRetry;
+    return ScrobbleActionForErrorCode((LastFmErrorCode)error.code);
+}
+
 /// Next delay after a retriable failure: doubles, capped at 5 minutes
 static inline NSTimeInterval ScrobbleNextBackoff(NSTimeInterval current) {
     return MIN(current * kScrobbleBackoffMultiplier, kScrobbleMaxBackoff);

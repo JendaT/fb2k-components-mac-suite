@@ -29,10 +29,17 @@ extern NSNotificationName const LastFmAuthStateDidChangeNotification;
 typedef void (^LastFmAuthCompletion)(BOOL success, NSError* _Nullable error);
 
 
+@class LastFmClient;
+
 @interface LastFmAuth : NSObject
 
 /// Shared authentication manager
 + (instancetype)shared;
+
+- (instancetype)initWithClient:(LastFmClient*)client NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+
+@property (nonatomic, strong, readonly) LastFmClient* client;
 
 /// Current authentication state
 @property (nonatomic, readonly) LastFmAuthState state;

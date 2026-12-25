@@ -1,0 +1,24 @@
+{ "title": "Assay", "category": "Arcade", "nativeResolution": true,
+  "tagline": "The unplayed track is raw ore with bass, mids and highs mixed in the rock; the cursor cuts it into grains that fall, sort by density and settle into the refined song.",
+  "params": [
+    {"name": "grain", "label": "Grain size (px)", "min": 2, "max": 4, "default": 2},
+    {"name": "fall", "label": "Fall speed (shorter falling zone)", "min": 4, "max": 20, "default": 10},
+    {"name": "blast", "label": "Blast strength", "min": 0, "max": 1, "default": 0.5},
+    {"name": "heat", "label": "Heat glow", "min": 0, "max": 1.5, "default": 1},
+    {"name": "fill", "label": "Ore height", "min": 0.3, "max": 0.8, "default": 0.68},
+    {"name": "rough", "label": "Strata roughness", "min": 0, "max": 1, "default": 0.4},
+    {"name": "mix", "label": "Ore mix visibility", "min": 0, "max": 1, "default": 0.35},
+    {"name": "tamp", "label": "Tamping shock", "min": 0, "max": 1, "default": 0.6}
+  ],
+  "textures": [
+    {"name": "sand", "scale": [0.5, 0.5], "format": "r32u"},
+    {"name": "field", "scale": [0.5, 0.5], "format": "rgba16f", "mip": true}
+  ],
+  "buffers": [ {"name": "st", "count": 64, "stride": 4} ],
+  "passes": [
+    {"type": "compute", "fn": "bake", "threads": [1, 1], "buf": ["st"]},
+    {"type": "compute", "fn": "stepCols", "threads": [8192, 1], "tex": ["sand"], "buf": ["st"]},
+    {"type": "fragment", "fn": "prep", "target": "field", "tex": ["sand"]},
+    {"type": "mipmaps", "tex": "field"},
+    {"type": "fragment", "fn": "image", "target": "screen", "tex": ["sand", "field"], "buf": ["st"]}
+  ] }

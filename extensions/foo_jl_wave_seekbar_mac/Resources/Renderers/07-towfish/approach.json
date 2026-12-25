@@ -1,0 +1,177 @@
+{
+ "title": "Towfish",
+ "category": "Signal",
+ "tagline": "A side-scan sonar survey of the track: the waveform is the black water column under the fish, the spectrum is a raking-lit seabed, and every ping lights up the places that sound like now.",
+ "params": [
+  {
+   "name": "waterColumn",
+   "label": "Water column width",
+   "min": 0.5,
+   "max": 1.5,
+   "default": 1
+  },
+  {
+   "name": "shadowLength",
+   "label": "Shadow length",
+   "min": 0.3,
+   "max": 2,
+   "default": 1
+  },
+  {
+   "name": "speckle",
+   "label": "Speckle",
+   "min": 0,
+   "max": 1,
+   "default": 0.5
+  },
+  {
+   "name": "flare",
+   "label": "Echo flare strength",
+   "min": 0,
+   "max": 4,
+   "default": 2.5
+  },
+  {
+   "name": "contours",
+   "label": "Contour count",
+   "min": 4,
+   "max": 16,
+   "default": 8
+  },
+  {
+   "name": "frontSpeed",
+   "label": "Ping front speed (widths/s)",
+   "min": 0.4,
+   "max": 2,
+   "default": 0.9
+  },
+  {
+   "name": "smoothing",
+   "label": "Terrain smoothing",
+   "min": 0,
+   "max": 1,
+   "default": 0.5
+  },
+  {
+   "name": "warmth",
+   "label": "Tone warmth",
+   "min": 0,
+   "max": 1,
+   "default": 0.2
+  }
+ ],
+ "textures": [
+  {
+   "name": "survey",
+   "size": [
+    4096,
+    256
+   ],
+   "format": "rgba16f"
+  },
+  {
+   "name": "chart",
+   "size": [
+    1024,
+    64
+   ],
+   "format": "rgba16f"
+  }
+ ],
+ "buffers": [
+  {
+   "name": "state",
+   "count": 64,
+   "stride": 4
+  },
+  {
+   "name": "rocks",
+   "count": 4096,
+   "stride": 16
+  },
+  {
+   "name": "columns",
+   "count": 8192,
+   "stride": 16
+  }
+ ],
+ "passes": [
+  {
+   "type": "compute",
+   "fn": "control",
+   "threads": [
+    1,
+    1
+   ],
+   "tex": [
+    "survey"
+   ],
+   "buf": [
+    "state"
+   ]
+  },
+  {
+   "type": "compute",
+   "fn": "rocksK",
+   "threads": [
+    4096,
+    1
+   ],
+   "buf": [
+    "state",
+    "rocks"
+   ],
+   "settles": 12
+  },
+  {
+   "type": "compute",
+   "fn": "scan",
+   "threads": [
+    4096,
+    2
+   ],
+   "tex": [
+    "survey"
+   ],
+   "buf": [
+    "state",
+    "rocks"
+   ],
+   "settles": 12
+  },
+  {
+   "type": "compute",
+   "fn": "chartK",
+   "threads": "tex:chart",
+   "tex": [
+    "chart"
+   ],
+   "buf": [
+    "state"
+   ],
+   "settles": 12
+  },
+  {
+   "type": "compute",
+   "fn": "columnsK",
+   "threads": "buffer:columns",
+   "buf": [
+    "state",
+    "columns"
+   ]
+  },
+  {
+   "type": "fragment",
+   "fn": "image",
+   "target": "screen",
+   "tex": [
+    "survey",
+    "chart"
+   ],
+   "buf": [
+    "state",
+    "columns"
+   ]
+  }
+ ]
+}
