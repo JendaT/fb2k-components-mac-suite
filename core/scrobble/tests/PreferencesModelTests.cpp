@@ -34,7 +34,10 @@ public:
     CoreRig() {
         begin();
         questions->executor = w.executor;
-        questions->answer = [this](const Prompt& p) { return asked(p.title, p.message, p.buttons, p.warning); };
+        questions->answer = [this](const Prompt& p) {
+            CHECK_EQ(p.buttons.at(static_cast<std::size_t>(p.cancel)), "Cancel");
+            return asked(p.title, p.message, p.buttons, p.warning);
+        };
     }
     ~CoreRig() override { model.reset(); told.reset(); }
 
@@ -155,6 +158,50 @@ TEST(scenarios) {
 }
 
 TEST(date_column) { CHECK_EQ(preferencesPage().columns.back().width, 110.0); }
+
+// For a page that is drawn from the rows alone: their fallbacks are what a new profile shows
+TEST(rows_put_back) {
+    const std::unique_ptr<SettingsStore> untouched = makeMemorySettings(), store = makeMemorySettings();
+    int settings = 0;
+    for (const auto& [row, corner] : preferencesPage().rows) {
+        if (row.key.empty()) continue;
+        ++settings;
+        const double fresh = storedSetting(row, *untouched);
+        const double other = row.kind == SettingRow::Kind::Choice ? static_cast<double>((fresh == row.choices.back().first ? row.choices.front() : row.choices.back()).first)
+                                                                  : fresh == 0 ? 1 : 0;
+        CHECK(changeSetting(row, *store, other));
+        CHECK_EQ(storedSetting(row, *store), other);
+        CHECK(changeSetting(row, *store, row.fallback));
+        CHECK_EQ(storedSetting(row, *store), fresh);
+    }
+    CHECK_EQ(settings, 9);
+    const ScrobbleSettings now{std::shared_ptr<SettingsStore>(makeMemorySettings())};
+    CHECK_EQ(store->getInt(Settings::kCacheDuration.key, -1), now.get(Settings::kCacheDuration));
+    CHECK_EQ(store->getString(Settings::kDisplayStyle.key, "-"), now.get(Settings::kDisplayStyle));
+}
+
+TEST(rows_that_can_be_used) {
+    CoreRig rig;
+    rig.open();
+    for (const bool glass : {false, true, false}) {
+        rig.model->change(Settings::kGlassBackground.key, glass);
+        for (const auto& [row, corner] : rig.model->page().rows) {
+            const bool usable = !row.enabled || row.enabled(rig.made->settings.store());
+            CHECK_EQ(usable, !(glass && row.key == Settings::kBackgroundColor.key));
+            if (!row.key.empty()) CHECK_EQ(rig.model->isEnabled(row.key), usable);
+        }
+    }
+    // Changed elsewhere: the page goes by what it shows
+    rig.w.settings->setBool(Settings::kGlassBackground.key, true);
+    CHECK(rig.model->isEnabled(Settings::kBackgroundColor.key));
+}
+
+TEST(settings_stored_by_another_page) {
+    CoreRig rig;
+    for (const auto& [row, corner] : preferencesPage().rows) if (!row.key.empty()) rig.made->settingStored(row.key);
+    CHECK(rig.notes == (std::vector<std::string>{"widgets told of foo_scrobble.widget_display_style", "widgets told of foo_scrobble.streak_display_enabled",
+                                                 "widgets told of foo_scrobble.widget_glass_bg", "widgets told of foo_scrobble.widget_bg_color"}));
+}
 
 // The page is closed while it asks
 TEST(an_answer_that_comes_too_late) {

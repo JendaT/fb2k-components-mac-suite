@@ -29,6 +29,7 @@ PreferencesModel::PreferencesModel(Scrobbler& scrobbler, std::shared_ptr<LocalCa
 
 // MARK: Settings
 
+// The row's own rule asks the store, which may have changed since the page opened
 bool PreferencesModel::isEnabled(std::string_view key) const {
     return key != Settings::kBackgroundColor.key || value(Settings::kGlassBackground.key) == 0;
 }
@@ -41,7 +42,7 @@ void PreferencesModel::change(std::string_view key, double value) {
     const auto isKey = [key](const BoolSetting& s) { return key == s.key; };
     if (std::ranges::any_of(kScrobblingSwitches, isKey))
         for (const BoolSetting& s : kScrobblingSwitches) scrobbler_.settings.set(s, this->value(s.key) != 0);
-    if (std::ranges::any_of(Settings::kShownAtOnce, [key](const char* one) { return key == one; })) scrobbler_.settingChanged.notify(key);
+    scrobbler_.settingStored(key);
 }
 
 // MARK: Account

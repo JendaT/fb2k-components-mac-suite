@@ -178,18 +178,19 @@ using Kind = jl::SettingRow::Kind;
     profileRow.spacing = 12;
     profileRow.alignment = NSLayoutAttributeCenterY;
 
-    // Profile image (rounded, 48x48)
+    // Profile image (rounded)
+    const double side = _model->page().pictureSide;
     _profileImageView = [[NSImageView alloc] init];
     _profileImageView.translatesAutoresizingMaskIntoConstraints = NO;
     _profileImageView.imageScaling = NSImageScaleProportionallyUpOrDown;
     _profileImageView.wantsLayer = YES;
-    _profileImageView.layer.cornerRadius = 24;
+    _profileImageView.layer.cornerRadius = side / 2;
     _profileImageView.layer.masksToBounds = YES;
     _profileImageView.layer.borderWidth = 1;
     _profileImageView.layer.borderColor = [[NSColor separatorColor] CGColor];
     [NSLayoutConstraint activateConstraints:@[
-        [_profileImageView.widthAnchor constraintEqualToConstant:48],
-        [_profileImageView.heightAnchor constraintEqualToConstant:48]
+        [_profileImageView.widthAnchor constraintEqualToConstant:side],
+        [_profileImageView.heightAnchor constraintEqualToConstant:side]
     ]];
     [profileRow addArrangedSubview:_profileImageView];
 

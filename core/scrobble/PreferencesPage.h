@@ -37,6 +37,7 @@ struct PreferencesPage {
     Point titleAt;
     std::vector<PlacedRow> rows;                    // from top to bottom
     double right;                                   // free beside the rows
+    double pictureSide;                             // of the account's, which is round
     double queueHeight;                             // the list goes on to `right`
     std::vector<QueueColumn> columns;
 };

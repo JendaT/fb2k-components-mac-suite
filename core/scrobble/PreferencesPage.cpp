@@ -20,7 +20,7 @@ static double shownDuration(SettingsStore& store) {
 PreferencesPage preferencesPage() {
     using Kind = SettingRow::Kind;
     constexpr double kLeft = 20, kIndent = 16, kRow = 24, kGap = 16;
-    PreferencesPage page{.title = "Last.fm Scrobbler", .size = {450, 350}, .titleAt = {kLeft, 20}, .rows = {}, .right = kLeft, .queueHeight = 140,
+    PreferencesPage page{.title = "Last.fm Scrobbler", .size = {450, 350}, .titleAt = {kLeft, 20}, .rows = {}, .right = kLeft, .pictureSide = 48, .queueHeight = 140,
                          .columns = {{QueueColumn::What::Artist, "Artist", 120, 60},
                                      {QueueColumn::What::Title, "Title", 120, 60},
                                      {QueueColumn::What::Album, "Album", 100, 40},
@@ -55,6 +55,7 @@ PreferencesPage preferencesPage() {
     SettingRow& duration = add(Kind::Choice, Settings::kCacheDuration.key, "Cache chart data for:", kRow);
     duration.key = Settings::kCacheDuration.key;
     for (const auto& [seconds, title] : kDurations) duration.choices.emplace_back(seconds, title);
+    duration.fallback = static_cast<double>(Settings::kCacheDuration.fallback);
     duration.read = shownDuration;
 
     SettingRow& style = add(Kind::Choice, Settings::kDisplayStyle.key, "Display style:", kRow);
@@ -68,6 +69,8 @@ PreferencesPage preferencesPage() {
     SettingRow& colour = add(Kind::Colour, Settings::kBackgroundColor.key, "Background color:", kRow + kGap);
     colour.help = "(disabled when glass is on)";
     colour.key = Settings::kBackgroundColor.key;
+    colour.fallback = static_cast<double>(Settings::kBackgroundColor.fallback);
+    colour.enabled = [](SettingsStore& s) { return !s.getBool(Settings::kGlassBackground.key, Settings::kGlassBackground.fallback); };
 
     add(Kind::Heading, "", "Status", kRow);
     add(Kind::Note, kQueueLineRow, "", kRow);

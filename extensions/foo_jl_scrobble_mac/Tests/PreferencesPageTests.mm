@@ -158,6 +158,10 @@ public:
         for (const std::size_t r : rows) [set addIndex:r];
         [table() selectRowIndexes:set byExtendingSelection:NO];
     }
+    NSImageView* accountPicture() const {
+        for (NSView* one in all(page_.view)) if (auto* i = as<NSImageView>(one)) return i;
+        return nil;
+    }
     NSModalResponse ask(NSAlert* a) {
         std::vector<std::string> buttons;
         for (NSButton* b in a.buttons) buttons.push_back(jl::str(b.title));
@@ -246,5 +250,15 @@ TEST(scenarios) {
         });
         prefsworld::runAll([] { return std::make_unique<MacRig>(); },
                            [](MacRig& on, const std::string& command, const prefsworld::Arguments& a) { @autoreleasepool { prefsworld::run(on, command, a); } });
+    }
+}
+
+TEST(account_picture) {
+    @autoreleasepool {
+        MacRig on;
+        on.open();
+        NSImageView* picture = on.accountPicture();
+        CHECK(NSEqualSizes([picture alignmentRectForFrame:picture.frame].size, NSMakeSize(48, 48)));
+        CHECK_EQ(picture.layer.cornerRadius, 24.0);
     }
 }

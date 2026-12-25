@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "common/Services.h"
 #include "scrobble/ArtistImages.h"
 #include "scrobble/PlaybackWatcher.h"
@@ -46,6 +48,10 @@ public:
     std::shared_ptr<WidgetPictures> pictures;
     /// The preferences have stored one of Settings::kShownAtOnce: its key
     ObserverList<std::string_view> settingChanged;
+    /// For every key that the preferences have stored. The widgets are told of those they show.
+    void settingStored(std::string_view key) {
+        if (std::ranges::any_of(Settings::kShownAtOnce, [key](const char* one) { return key == one; })) settingChanged.notify(key);
+    }
 };
 
 /// The one of this process. The platform's side defines it and makes the object at the first call, on the main thread.
