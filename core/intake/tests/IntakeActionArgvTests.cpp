@@ -20,7 +20,6 @@ using namespace jl::intake;
 namespace {
 
 const std::string kEllipsis = "\xE2\x80\xA6";
-const std::string kReject = "Reject" + kEllipsis;
 
 CliVersionInfo cli030() {
     CliVersionInfo info;
