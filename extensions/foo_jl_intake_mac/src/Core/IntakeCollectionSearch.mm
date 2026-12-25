@@ -7,7 +7,8 @@
 
 #include "IntakeCollections.h"
 
-#include <CoreFoundation/CoreFoundation.h>
+#include "common/Text.h"
+#include "intake/IntakePath.h"
 
 #include <algorithm>
 #include <unordered_set>
@@ -26,27 +27,11 @@ bool isWordByte(unsigned char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0x80;
 }
 
-std::string foldWithCF(std::string_view text) {
-    std::string s(text);
-    CFStringRef str = CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8 *>(s.data()),
-                                              static_cast<CFIndex>(s.size()), kCFStringEncodingUTF8, false);
-    if (!str) return s;  // invalid UTF-8: compared as it is
-    CFMutableStringRef mut = CFStringCreateMutableCopy(kCFAllocatorDefault, 0, str);
-    CFRelease(str);
-    if (!mut) return s;
-    CFStringFold(mut, kCFCompareCaseInsensitive | kCFCompareDiacriticInsensitive | kCFCompareWidthInsensitive,
-                 nullptr);
-    const CFRange range = CFRangeMake(0, CFStringGetLength(mut));
-    CFIndex needed = 0;
-    CFStringGetBytes(mut, range, kCFStringEncodingUTF8, 0, false, nullptr, 0, &needed);
-    std::string result(static_cast<size_t>(needed), '\0');
-    CFIndex used = 0;
-    const CFIndex converted = CFStringGetBytes(mut, range, kCFStringEncodingUTF8, 0, false,
-                                               reinterpret_cast<UInt8 *>(result.data()), needed, &used);
-    CFRelease(mut);
-    if (converted != range.length) return s;
-    result.resize(static_cast<size_t>(used));
-    return result;
+// Text that is not UTF-8 is compared as it is.
+std::string foldText(std::string_view s) {
+    const std::string whole = withStrayA9Replaced(s);
+    if (!jl::text::isValidUtf8(whole)) return std::string(s);
+    return jl::text::fold(whole, jl::text::FoldCase | jl::text::FoldDiacritics | jl::text::FoldWidth);
 }
 
 // 0: at the start, 1: at a word start, 2: elsewhere, 3: no match.
@@ -76,7 +61,7 @@ std::string searchKey(std::string_view text) {
         folded.reserve(text.size());
         for (char c : text) folded += (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
     } else {
-        folded = foldWithCF(text);
+        folded = foldText(text);
     }
     std::string out;
     out.reserve(folded.size());
@@ -207,15 +192,15 @@ std::vector<PickerRow> pickerRows(const std::vector<std::string> &suggested, con
     return rows;
 }
 
-long pickerHighlight(const std::vector<PickerRow> &rows, const std::vector<std::string> &names, std::string_view query) {
+std::int64_t pickerHighlight(const std::vector<PickerRow> &rows, const std::vector<std::string> &names, std::string_view query) {
     if (searchKey(query).empty()) return -1;
     if (const std::string *exact = listedCollectionFor(names, std::string(query))) {
         for (size_t i = 0; i < rows.size(); i++) {
-            if (!rows[i].header && rows[i].text == *exact) return static_cast<long>(i);
+            if (!rows[i].header && rows[i].text == *exact) return static_cast<std::int64_t>(i);
         }
     }
     for (size_t i = 0; i < rows.size(); i++) {
-        if (!rows[i].header) return static_cast<long>(i);
+        if (!rows[i].header) return static_cast<std::int64_t>(i);
     }
     return -1;
 }

@@ -8,7 +8,7 @@
 //  Search: every collection name starts with "[", so a prefix completion
 //  finds nothing for "folk". matchCollections matches the query as a
 //  substring anywhere in the name, both sides folded by searchKey: case
-//  and diacritics ignored (CFStringFold, also width), "[" and "]" removed,
+//  and diacritics ignored (and width, as CFStringFold does), "[" and "]" removed,
 //  leading and trailing whitespace trimmed. "folk" finds "[Folktronica &
 //  Ezo techno]", "goa" finds "[Psytrance & Goa]", "cafe" finds "[Café]".
 //  Ranking: a match at the start of the name first, then one at the start
@@ -35,12 +35,13 @@
 //  user confirms Assign; shownRecentCollections when the picker opens, so a
 //  collection no longer listed drops out of the section.
 //
-//  Thread-safety: pure functions; CoreFoundation only, nothing autoreleased.
+//  Thread-safety: pure functions.
 //
 
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -100,6 +101,7 @@ std::vector<PickerRow> pickerRows(const std::vector<std::string> &suggested, con
 
 // The row to highlight once `query` changed, or -1 (see the top of this
 // file).
-long pickerHighlight(const std::vector<PickerRow> &rows, const std::vector<std::string> &names, std::string_view query);
+std::int64_t pickerHighlight(const std::vector<PickerRow> &rows, const std::vector<std::string> &names,
+                             std::string_view query);
 
 } // namespace intake
