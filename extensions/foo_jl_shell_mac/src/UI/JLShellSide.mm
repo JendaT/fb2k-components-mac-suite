@@ -8,6 +8,9 @@
 #import "JLShellPanel.h"
 #import "JLShellSlot.h"
 
+#include "Bridge.h"
+#include "shell/ShellMenus.h"
+
 #include <string>
 #include <vector>
 
@@ -151,8 +154,8 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
     }
     [self.toggle useSymbol:library ? @"list.bullet.below.rectangle" : @"square.grid.2x2"];
     self.toggle.accessibilityLabel = _drawerTitles;
-    self.showTip = [@"Show " stringByAppendingString:_drawerTitles];
-    self.hideTip = [@"Hide " stringByAppendingString:_drawerTitles];
+    self.showTip = jl::ns(jl::shell::showText(true, jl::str(_drawerTitles)));
+    self.hideTip = jl::ns(jl::shell::showText(false, jl::str(_drawerTitles)));
     _topPages.trailingAccessory = self.hasDrawer ? self.toggle : nil;
 }
 

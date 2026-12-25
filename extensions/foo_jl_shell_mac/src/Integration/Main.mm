@@ -9,10 +9,12 @@
 
 #import "../UI/JLShellController.h"
 #import "Bridge.h"
+#include "Services.h"
 #include <foobar2000/SDK/foobar2000.h>
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
 #include "fb2k/SdkServices.h"
+#include "shell/fb2k/ShellContext.h"
 #include "shell/fb2k/ShellGuids.h"
 
 namespace {
@@ -60,5 +62,10 @@ FB2K_SERVICE_FACTORY(jl_shell_ui_element);
 
 /// Objective-C exceptions stop at the SDK's callbacks as C++ ones do.
 [[maybe_unused]] const bool g_foreignCatch = (jl::fb2kx::setForeignCatch(&jl::catchObjc), true);
+
+[[maybe_unused]] const bool g_platform = (jl::shell::setPlatform({
+    .executor = jl::makeExecutor(),
+    .mouseButtonDown = [] { return NSEvent.pressedMouseButtons != 0; },
+}), true);
 
 } // namespace

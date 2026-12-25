@@ -12,6 +12,8 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include "common/Input.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
 @protocol JLShellMenuProvider <NSObject>
@@ -29,5 +31,9 @@ NSMenu* _Nullable JLShellMenuFor(NSResponder* responder);
 /// The same walk, asking for paneMenu. Nil outside a shell, or when the
 /// provider has no pane menu.
 NSMenu* _Nullable JLShellPaneMenuFor(NSResponder* responder);
+
+/// `items` in place of what `menu` holds; it may be open. `chosen` gets the
+/// id of the item picked.
+JL_HIDDEN void JLShellFillMenu(NSMenu* menu, const std::vector<jl::MenuItem>& items, std::function<void(int id)> chosen);
 
 NS_ASSUME_NONNULL_END

@@ -19,57 +19,26 @@
 #import "JLShellTransport.h"
 #import "JLShellWindowChrome.h"
 
+#include "Bridge.h"
 #include "shell/ShellGeometry.h"
 #include "shell/ShellLayoutParams.h"
 #include "shell/ShellLook.h"
+#include "shell/ShellMenus.h"
 #include "shell/ShellPages.h"
 #include "shell/ShellPlan.h"
 #include "shell/ShellSettings.h"
 #include "../Integration/ComponentInfo.h"
 #include "shell/fb2k/ShellContext.h"
-#include "shell/fb2k/ShellGuids.h"
 #include "../../../../shared/jl_search_page.h"
 
 // Sizes live in core/shell/ShellGeometry.h.
 static const NSTimeInterval kSideAnimation = 0.2;
 static const NSTimeInterval kWidthSaveDelay = 0.3;  // after the last divider drag step
 
-// Observe track boundaries only. Read the actual player state once the
-// callback has returned, so a track change never collapses the waveform.
-static NSString* const JLShellPlaybackChanged = @"JLShellPlaybackChanged";
-
 namespace {
-class ShellPlaybackCallback : public play_callback_static {
-    static void changed() {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!jl::shell::quitState().quitting()) {
-                [NSNotificationCenter.defaultCenter postNotificationName:JLShellPlaybackChanged object:nil];
-            }
-        });
-    }
-public:
-    unsigned get_flags() override { return flag_on_playback_new_track | flag_on_playback_stop; }
-    void on_playback_new_track(metadb_handle_ptr) override { changed(); }
-    void on_playback_stop(play_control::t_stop_reason reason) override {
-        if (reason != play_control::stop_reason_starting_another && reason != play_control::stop_reason_shutting_down) changed();
-    }
-    void on_playback_starting(play_control::t_track_command, bool) override {}
-    void on_playback_seek(double) override {}
-    void on_playback_pause(bool) override {}
-    void on_playback_edited(metadb_handle_ptr) override {}
-    void on_playback_dynamic_info(const file_info&) override {}
-    void on_playback_dynamic_info_track(const file_info&) override {}
-    void on_playback_time(double) override {}
-    void on_volume_change(float) override {}
-};
-FB2K_SERVICE_FACTORY(ShellPlaybackCallback);
-
+/// Unknown counts as playing: the seekbar stays visible.
 bool playerStopped() {
-    try {
-        return !playback_control::get()->is_playing();
-    } catch (...) {
-        return false;  // leave the seekbar visible if playback is unavailable
-    }
+    return !jl::shell::playing().value_or(true);
 }
 }  // namespace
 
@@ -219,13 +188,7 @@ static NSString* JLShellLookText(const jl::shell::ShellPlan& plan, const jl::she
 }
 
 static void JLShellShowPreferences(void) {
-    try {
-        auto ui = ui_control::get();
-        if (ui.is_valid()) ui->show_preferences(jl::shell::kShellPrefsPageGuid);
-    } catch (...) {
-        JLShellLog(@"could not open Preferences");
-        return;
-    }
+    if (!jl::shell::showPreferences()) return;
     // Already open behind other windows: show_preferences switches the page
     // but leaves the window there (found in Waveform Seekbar), so bring it forward.
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -433,6 +396,7 @@ static void JLShellShowPreferences(void) {
     NSString* _topRowText;       // the last logged state
     jl::SettingsChanged::Token _settingsToken;
     jl::ObserverList<>::Token _compactAgainToken;
+    jl::ObserverList<>::Token _playbackToken;
     jl::ObserverList<>::Token _quitToken;
 }
 
@@ -492,8 +456,8 @@ static void JLShellShowPreferences(void) {
     }
     if (!_plan.tabs) {
         _playerStopped = playerStopped();
-        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(playbackChanged:)
-                                                  name:JLShellPlaybackChanged object:nil];
+        __weak JLShellController* weakSelf = self;
+        _playbackToken = jl::shell::playbackChanged().add([weakSelf] { [weakSelf playbackChanged]; });
     }
     [self buildSplit];
     [self buildBandsForPlan:_plan];
@@ -1273,7 +1237,7 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
                                    [self compactStripFor:plan compact:compact], _playerStopped);
 }
 
-- (void)playbackChanged:(NSNotification*)notification {
+- (void)playbackChanged {
     const BOOL stopped = playerStopped();
     if (_playerStopped == stopped) return;
     _playerStopped = stopped;
@@ -1856,128 +1820,65 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
 
 #pragma mark - JLShellMenuProvider
 
-/// "Show Visualisations" / "Hide Visualisations", while the pane toggle is there.
-- (nullable NSMenuItem*)paneToggleItem {
-    if (!_column.hasPane) return nil;
-    NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:_column.paneOpen ? @"Hide Visualisations" : @"Show Visualisations"
-                                                  action:@selector(togglePane:)
-                                           keyEquivalent:@""];
-    item.target = _column;
-    return item;
-}
-
-/// The three pane modes, the current one checked; none when neither
-/// Spectrum/Vectorscope nor Spectrogram is there. A mode that can't show is
-/// disabled with the reason.
-- (NSArray<NSMenuItem*>*)paneModeItemsIndented:(BOOL)indented {
-    if (_plan.paneVis.empty() && !_plan.spectrogramAvailable) return @[];
-    std::vector<std::string> visTitles;
-    for (const std::string& name : _plan.paneVis) {
-        for (const jl::shell::VisCandidate& candidate : jl::shell::visCandidates()) {
-            if (name == candidate.element) visTitles.emplace_back(candidate.title);
-        }
-    }
-    NSString* const notInstalled = @" (not installed)";
-    const struct {
-        jl::shell::PaneMode mode;
-        NSString* title;
-        BOOL enabled;
-    } modes[] = {
-        {jl::shell::PaneMode::Vis,
-         visTitles.empty() ? @"Spectrum and Vectorscope (none available)" : JLShellString(jl::shell::joinedTitles(visTitles)),
-         !visTitles.empty()},
-        {jl::shell::PaneMode::Spectrogram,
-         _plan.spectrogramAvailable ? @"Spectrogram" : [@"Spectrogram" stringByAppendingString:notInstalled],
-         _plan.spectrogramAvailable},
-        {jl::shell::PaneMode::SpectrogramOverPages,
-         _plan.spectrogramAvailable ? @"Spectrogram over the Playlist"
-                                    : [@"Spectrogram over the Playlist" stringByAppendingString:notInstalled],
-         _plan.spectrogramAvailable},
+- (jl::shell::ShellMenuState)menuState {
+    jl::shell::ShellMenuState state;
+    state.hasPane = _column.hasPane;
+    state.paneOpen = _column.paneOpen;
+    const auto drawer = [](JLShellSideViewController* side, bool shown) {
+        return jl::shell::ShellMenuState::Drawer{
+            .there = shown && side.hasDrawer, .open = side.open == YES, .titles = jl::str(side.drawerTitles)};
     };
-    NSMutableArray<NSMenuItem*>* items = [NSMutableArray array];
-    for (const auto& entry : modes) {
-        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:entry.title action:@selector(choosePaneMode:) keyEquivalent:@""];
-        item.target = self;
-        item.tag = (NSInteger)entry.mode;
-        item.state = entry.mode == _plan.paneMode ? NSControlStateValueOn : NSControlStateValueOff;
-        item.enabled = entry.enabled;
-        item.indentationLevel = indented ? 1 : 0;
-        [items addObject:item];
-    }
-    return items;
+    state.sidebar = drawer([self sideOfItem:_sidebarItem], _plan.sidebarShown);
+    state.inspector = drawer([self sideOfItem:_inspectorItem], _plan.inspectorShown);
+    return state;
 }
 
-/// The pane toggle's right-click: show or hide, then the modes.
-- (NSMenu*)paneMenu {
-    if (_layout.tabs) return nil;
-    NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Visualisations"];
-    menu.autoenablesItems = NO;  // the modes that can't show stay disabled
-    if (NSMenuItem* toggle = [self paneToggleItem]) [menu addItem:toggle];
-    NSArray<NSMenuItem*>* modes = [self paneModeItemsIndented:NO];
-    if (modes.count && menu.numberOfItems) [menu addItem:[NSMenuItem separatorItem]];
-    for (NSMenuItem* item in modes) [menu addItem:item];
-    return menu.numberOfItems ? menu : nil;
-}
-
-/// A pane mode from either menu: stored like a setting (D372: the menus are
-/// its only writer), applied by every open shell, and this one opens its pane.
-- (void)choosePaneMode:(NSMenuItem*)sender {
-    const NSInteger tag = sender.tag;
-    if (tag < (NSInteger)jl::shell::PaneMode::Vis || tag > (NSInteger)jl::shell::PaneMode::SpectrogramOverPages) return;
-    const jl::shell::PaneMode mode = (jl::shell::PaneMode)tag;
-    JLShellLog([NSString stringWithFormat:@"pane mode chosen: %s", jl::shell::paneModeToStored(mode)]);
-    jl::shell::config().saveString(jl::shell::keys::kPaneMode, jl::shell::paneModeToStored(mode));
-    _openPaneAfterApply = YES;
-    jl::shell::config().postChanged();
-}
-
-- (NSMenu*)shellMenu {
-    // In tabs mode the shell is one element among others, and of the
-    // Preferences only the Playlist page's element applies to it.
-    if (_layout.tabs) return nil;
-    NSMenu* menu = [[NSMenu alloc] initWithTitle:@"JL Shell"];
-    menu.autoenablesItems = NO;  // the pane modes that can't show stay disabled
-    // Groups, with a separator only between groups that have items.
-    NSMutableArray<NSMutableArray<NSMenuItem*>*>* groups = [NSMutableArray array];
-
-    // Visualisations: show or hide, then the modes, indented under it.
-    NSMutableArray<NSMenuItem*>* vis = [NSMutableArray array];
-    if (NSMenuItem* toggle = [self paneToggleItem]) [vis addObject:toggle];
-    [vis addObjectsFromArray:[self paneModeItemsIndented:YES]];
-    [groups addObject:vis];
-
-    // Drawers, sidebar first: each side shown whose drawer has tabs.
-    NSMutableArray<NSMenuItem*>* drawers = [NSMutableArray array];
-    const struct {
-        NSSplitViewItem* item;
-        bool shown;
-    } sides[] = {{_sidebarItem, _plan.sidebarShown}, {_inspectorItem, _plan.inspectorShown}};
-    for (const auto& entry : sides) {
-        JLShellSideViewController* side = entry.shown ? [self sideOfItem:entry.item] : nil;
-        if (!side.hasDrawer) continue;
-        NSString* title = [(side.open ? @"Hide " : @"Show ") stringByAppendingString:side.drawerTitles];
-        NSMenuItem* drawer = [[NSMenuItem alloc] initWithTitle:title action:@selector(toggleFold:) keyEquivalent:@""];
-        drawer.target = side;
-        [drawers addObject:drawer];
-    }
-    [groups addObject:drawers];
-
-    NSMenuItem* prefs = [[NSMenuItem alloc] initWithTitle:@"JL Shell Preferences…"
-                                                   action:@selector(showShellPreferences:)
-                                            keyEquivalent:@""];
-    prefs.target = self;
-    [groups addObject:[NSMutableArray arrayWithObject:prefs]];
-
-    for (NSArray<NSMenuItem*>* group in groups) {
-        if (!group.count) continue;
-        if (menu.numberOfItems) [menu addItem:[NSMenuItem separatorItem]];
-        for (NSMenuItem* item in group) [menu addItem:item];
-    }
+/// Nil for no items.
+- (nullable NSMenu*)menuWithTitle:(std::string_view)title items:(const std::vector<jl::MenuItem>&)items {
+    if (items.empty()) return nil;
+    NSMenu* menu = [[NSMenu alloc] initWithTitle:jl::ns(title)];
+    __weak JLShellController* weakSelf = self;
+    // The views of now: a command never folds one built since.
+    __weak JLShellColumnViewController* column = _column;
+    __weak JLShellSideViewController* sidebar = [self sideOfItem:_sidebarItem];
+    __weak JLShellSideViewController* inspector = [self sideOfItem:_inspectorItem];
+    JLShellFillMenu(menu, items, [weakSelf, column, sidebar, inspector](int id) {
+        using jl::shell::ShellCommand;
+        const auto command = static_cast<ShellCommand>(id);
+        if (command == ShellCommand::TogglePane) {
+            [column togglePane:nil];
+        } else if (command == ShellCommand::ToggleSidebarDrawer) {
+            [sidebar toggleFold:nil];
+        } else if (command == ShellCommand::ToggleInspectorDrawer) {
+            [inspector toggleFold:nil];
+        } else {
+            [weakSelf runCommand:command];
+        }
+    });
     return menu;
 }
 
-- (void)showShellPreferences:(id)sender {
-    JLShellShowPreferences();
+- (void)runCommand:(jl::shell::ShellCommand)command {
+    if (command == jl::shell::ShellCommand::Preferences) {
+        JLShellShowPreferences();
+    } else if (const auto mode = jl::shell::paneModeOf(command)) {
+        // Every open shell applies it, and this one opens its pane.
+        jl::shell::choosePaneMode(jl::shell::config(), jl::shell::shellLog(), *mode);
+        _openPaneAfterApply = YES;
+        jl::shell::config().postChanged();
+    }
+}
+
+- (nullable NSMenu*)paneMenu {
+    return [self menuWithTitle:jl::shell::kPaneMenuTitle items:jl::shell::paneMenu(_plan, [self menuState])];
+}
+
+- (nullable NSMenu*)shellMenu {
+    NSMenu* menu = [self menuWithTitle:jl::shell::kShellMenuTitle items:jl::shell::shellMenu(_plan, [self menuState])];
+    for (NSMenuItem* item in menu.itemArray) {
+        if (jl::shell::paneModeOf(static_cast<jl::shell::ShellCommand>(item.tag))) item.indentationLevel = 1;
+    }
+    return menu;
 }
 
 @end
