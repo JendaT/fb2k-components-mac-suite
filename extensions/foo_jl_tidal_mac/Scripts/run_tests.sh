@@ -22,28 +22,27 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 core_begin -O1 -fsanitize=address,undefined -fno-omit-frame-pointer
 
 OBJCXX_FLAGS=(-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall
-              -fsanitize=address,undefined -fno-omit-frame-pointer)
+              -fsanitize=address,undefined -fno-omit-frame-pointer -DJL_OBJC_PREFIX=foo_jl_tidal)
+
+echo "==> Compiling shared/mac/MacBridge.mm..."
+clang++ "$CORE_TARGET" "${CORE_INCLUDES[@]}" "${OBJCXX_FLAGS[@]}" -c "$CORE_ROOT/shared/mac/MacBridge.mm" \
+    -o "$TEST_BUILD_DIR/MacBridge.o"
+
+# Through the linker: after -x objective-c++ clang would compile the object file.
+LINK_FLAGS=(-Xlinker "$TEST_BUILD_DIR/MacBridge.o" -framework AppKit -framework Foundation -framework Security)
 
 echo "==> Compiling unit tests (ManifestParser)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/ManifestParserTests.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/manifest_parser_tests"
-
-echo "==> Compiling unit tests (URLUtils)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/URLUtilsTests.mm" \
-    "$PROJECT_DIR/src/Core/URLUtils.mm" \
-    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/url_utils_tests"
 
 echo "==> Compiling unit tests (TidalSession)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/TidalSessionTests.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/tidal_session_tests"
 
 echo "==> Compiling unit tests (ResponseParser)..."
@@ -53,17 +52,8 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/response_parser_tests"
-
-echo "==> Compiling unit tests (BrowserLogic)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/BrowserLogicTests.mm" \
-    "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
-    "$PROJECT_DIR/src/Core/URLUtils.mm" \
-    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/browser_logic_tests"
 
 echo "==> Compiling unit tests (SyncPlanner)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
@@ -72,7 +62,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/SyncMap.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/sync_planner_tests"
 
 echo "==> Compiling unit tests (FolderTreeWalker)..."
@@ -86,15 +76,8 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/folder_tree_walker_tests"
-
-echo "==> Compiling unit tests (LibraryLayout)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/LibraryLayoutTests.mm" \
-    "$PROJECT_DIR/src/Core/LibraryLayout.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/library_layout_tests"
 
 echo "==> Compiling unit tests (StreamCache)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
@@ -102,7 +85,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/StreamCache.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/stream_cache_tests"
 
 echo "==> Compiling unit tests (MetadataSeed)..."
@@ -111,48 +94,22 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/MetadataSeed.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/metadata_seed_tests"
-
-echo "==> Compiling unit tests (TrackMatcher)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/TrackMatcherTests.mm" \
-    "$PROJECT_DIR/src/Core/TrackMatcher.mm" \
-    "$PROJECT_DIR/src/Core/TidalModels.mm" \
-    "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/track_matcher_tests"
-
-echo "==> Compiling unit tests (DownloadLink)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/DownloadLinkTests.mm" \
-    "$PROJECT_DIR/src/Core/DownloadLink.mm" \
-    "$PROJECT_DIR/src/Core/URLUtils.mm" \
-    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/download_link_tests"
-
-echo "==> Compiling unit tests (PKCEAuth)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/PKCEAuthTests.mm" \
-    "$PROJECT_DIR/src/Core/PKCEAuth.mm" \
-    "$PROJECT_DIR/src/API/TidalSession.mm" \
-    -framework Foundation -framework Security \
-    -o "$TEST_BUILD_DIR/pkce_auth_tests"
 
 # Codec only: the test never calls the Keychain functions linked alongside.
 echo "==> Compiling unit tests (KeychainCodec)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/KeychainCodecTests.mm" \
     "$PROJECT_DIR/src/Core/KeychainHelper.mm" \
-    -framework Foundation -framework Security \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/keychain_codec_tests"
 
 echo "==> Compiling unit tests (RequestHandle)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/RequestHandleTests.mm" \
     "$PROJECT_DIR/src/API/TidalRequestHandle.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/request_handle_tests"
 
 echo "==> Compiling unit tests (SearchResults)..."
@@ -163,7 +120,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/search_results_tests"
 
 # The whole API client, Foundation-only, against an NSURLProtocol stub.
@@ -176,7 +133,6 @@ API_CLIENT_SOURCES=(
     "$PROJECT_DIR/src/Core/TidalModels.mm"
     "$PROJECT_DIR/src/Core/ManifestParser.mm"
     "$PROJECT_DIR/src/Core/FolderTreeWalker.mm"
-    "$PROJECT_DIR/src/Core/PKCEAuth.mm"
     "$PROJECT_DIR/src/Core/TidalErrors.mm"
 )
 
@@ -184,30 +140,27 @@ echo "==> Compiling unit tests (RequestCancel)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/RequestCancelTests.mm" \
     "${API_CLIENT_SOURCES[@]}" \
-    -framework Foundation -framework Security \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/request_cancel_tests"
 
 echo "==> Compiling unit tests (SourceMapping)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SourceMappingTests.mm" \
     "$PROJECT_DIR/src/Core/TidalSourceMapping.mm" \
-    "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
-    "$PROJECT_DIR/src/Core/URLUtils.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/source_mapping_tests"
 
 echo "==> Compiling unit tests (Related)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/RelatedTests.mm" \
     "$PROJECT_DIR/src/Core/TidalRelated.mm" \
-    "$PROJECT_DIR/src/Core/URLUtils.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/related_tests"
 
 echo "==> Compiling unit tests (SearchService)..."
@@ -217,9 +170,8 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
     "$PROJECT_DIR/src/Services/TidalAlbumArtistStore.mm" \
     "$PROJECT_DIR/src/Core/TidalRelated.mm" \
-    "$PROJECT_DIR/src/Core/URLUtils.mm" \
     "${API_CLIENT_SOURCES[@]}" \
-    -framework Foundation -framework Security \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/search_service_tests"
 
 echo "==> Compiling unit tests (AlbumArtistStore)..."
@@ -227,7 +179,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/AlbumArtistStoreTests.mm" \
     "$PROJECT_DIR/src/Services/TidalAlbumArtistStore.mm" \
     "${API_CLIENT_SOURCES[@]}" \
-    -framework Foundation -framework Security \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/album_artist_store_tests"
 
 echo "==> Compiling unit tests (SourceEngine)..."
@@ -238,42 +190,31 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
     "$PROJECT_DIR/src/Core/TidalRelated.mm" \
     "$PROJECT_DIR/src/Core/TidalSourceMapping.mm" \
-    "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
     "$PROJECT_DIR/src/Core/MetadataSeed.mm" \
-    "$PROJECT_DIR/src/Core/URLUtils.mm" \
     "${API_CLIENT_SOURCES[@]}" \
-    -framework Foundation -framework Security \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/source_engine_tests"
 
 echo "==> Compiling unit tests (Bridge)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BridgeTests.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/bridge_tests"
 
 # Compares with the results recorded in core/tidal/tests/fixtures.
 echo "==> Compiling unit tests (RecordedBehaviour)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/RecordedBehaviourTests.mm" \
-    "$PROJECT_DIR/src/API/TidalSession.mm" \
-    "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
-    "$PROJECT_DIR/src/Core/DownloadLink.mm" \
-    "$PROJECT_DIR/src/Core/LibraryLayout.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    "$PROJECT_DIR/src/Core/PKCEAuth.mm" \
-    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
-    "$PROJECT_DIR/src/Core/TrackMatcher.mm" \
-    "$PROJECT_DIR/src/Core/URLUtils.mm" \
-    -framework Foundation -framework Security \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/recorded_behaviour_tests"
 
 echo "==> Compiling unit tests (RecordedAnswers)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/RecordedAnswersTests.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
-    "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/Core/ResponseParser.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
@@ -281,8 +222,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/src/Core/TidalRelated.mm" \
     "$PROJECT_DIR/src/Core/TidalSearchResults.mm" \
     "$PROJECT_DIR/src/Core/TidalSourceMapping.mm" \
-    "$PROJECT_DIR/src/Core/URLUtils.mm" \
-    -framework Foundation \
+    "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/recorded_answers_tests"
 
 echo "==> Running unit tests..."
@@ -290,18 +230,12 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/recorded_behaviour_tests"
 "$TEST_BUILD_DIR/bridge_tests"
 "$TEST_BUILD_DIR/manifest_parser_tests"
-"$TEST_BUILD_DIR/url_utils_tests"
 "$TEST_BUILD_DIR/tidal_session_tests"
 "$TEST_BUILD_DIR/response_parser_tests"
 "$TEST_BUILD_DIR/sync_planner_tests"
 "$TEST_BUILD_DIR/folder_tree_walker_tests"
-"$TEST_BUILD_DIR/browser_logic_tests"
-"$TEST_BUILD_DIR/library_layout_tests"
 "$TEST_BUILD_DIR/stream_cache_tests"
 "$TEST_BUILD_DIR/metadata_seed_tests"
-"$TEST_BUILD_DIR/track_matcher_tests"
-"$TEST_BUILD_DIR/download_link_tests"
-"$TEST_BUILD_DIR/pkce_auth_tests"
 "$TEST_BUILD_DIR/keychain_codec_tests"
 "$TEST_BUILD_DIR/request_handle_tests"
 "$TEST_BUILD_DIR/search_results_tests"

@@ -14,7 +14,8 @@
 #import <AppKit/AppKit.h>
 #include <string>
 #include <vector>
-#import "../Core/URLUtils.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/URLUtils.h"
 
 namespace {
 
@@ -30,7 +31,7 @@ static std::vector<std::string> shareLinksFromHandles(metadb_handle_list_cref da
         if (item.is_empty()) continue;
         paths.emplace_back(item->get_path());
     }
-    return tidal::trackShareURLsForPaths(paths);
+    return tidal::trackShareUrls(paths);
 }
 
 static void writeToPasteboard(NSString *text) {

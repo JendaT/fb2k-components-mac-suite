@@ -21,9 +21,9 @@
 #import <AppKit/AppKit.h>
 #include <map>
 #include <string>
-#import "../Core/DownloadLink.h"
+#import "../Core/TidalConvert.h"
 #include "../fb2k_sdk.h"
-#include "../Core/TidalNamespace.h"
+#include "tidal/DownloadLink.h"
 #include "tidal/fb2k/TidalConfig.h"
 
 // The folder picker's "no album folders" checkbox: keeps the panel's
@@ -56,7 +56,7 @@ NSArray<NSString *> *JLTidalSaveKeysFromHandles(metadb_handle_list_cref data) {
     for (t_size i = 0; i < data.get_count(); i++) {
         metadb_handle_ptr item = data.get_item(i);
         if (item.is_empty()) continue;
-        NSString *key = [JLTidalDownloadLink saveKeyForPath:[NSString stringWithUTF8String:item->get_path()]];
+        NSString *key = tidal::nsOrNil(tidal::saveKey(item->get_path()));
         if (!key || [seen containsObject:key]) continue;
         [seen addObject:key];
         [keys addObject:key];
@@ -72,7 +72,7 @@ JLTidalSwapContext *JLTidalCaptureSwapContext(metadb_handle_list_cref data) {
         metadb_handle_ptr item = data.get_item(i);
         if (item.is_empty()) continue;
         const char *path = item->get_path();
-        NSString *key = [JLTidalDownloadLink saveKeyForPath:[NSString stringWithUTF8String:path]];
+        NSString *key = tidal::nsOrNil(tidal::saveKey(path));
         if (key) keyByPath[path] = key;
     }
     if (keyByPath.empty()) return nil;

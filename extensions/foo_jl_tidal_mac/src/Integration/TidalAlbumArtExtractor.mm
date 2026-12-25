@@ -8,7 +8,7 @@
 //
 
 #include "../fb2k_sdk.h"
-#include "../Core/URLUtils.h"
+#include "tidal/URLUtils.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/fb2k/TidalConfig.h"
 #import "../Services/TidalStreamResolver.h"
@@ -175,7 +175,7 @@ class TidalAlbumArtExtractor : public album_art_extractor_v2 {
 public:
     bool is_our_path(const char* p_path, const char* p_extension) override {
         if (!p_path || !*p_path) return false;
-        bool result = isTidalURL(p_path);
+        bool result = isTidalUrl(p_path);
         if (result) {
             logDebug(std::string("AlbumArtExtractor::is_our_path: YES for ") + p_path);
         }
@@ -184,8 +184,8 @@ public:
 
     album_art_extractor_instance_ptr open(file_ptr p_filehint, const char* p_path, abort_callback& p_abort) override {
         logDebug(std::string("AlbumArtExtractor::open: ") + (p_path ? p_path : "(null)"));
-        auto parsed = parseURL(std::string(p_path));
-        if (!parsed.has_value() || parsed->type != TidalContentType::Track) {
+        auto parsed = parseUrl(p_path);
+        if (!parsed.has_value() || parsed->type != ContentType::Track) {
             logDebug("AlbumArtExtractor::open: not a track URL, skipping");
             throw exception_album_art_not_found();
         }

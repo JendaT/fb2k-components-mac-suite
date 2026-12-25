@@ -11,6 +11,7 @@
 #import "TidalSession.h"
 #import "TidalConstants.h"
 #import "TidalRequestHandle.h"
+#include "tidal/PKCEAuth.h"
 #import "../Core/TidalSearchResults.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -32,7 +33,6 @@ NS_ASSUME_NONNULL_BEGIN
                           interval:(NSTimeInterval)interval;
 @end
 
-@class JLTidalPKCEState;
 @class JLTidalTrack;
 @class JLTidalAlbum;
 @class JLTidalArtist;
@@ -116,7 +116,7 @@ typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
 /// same code may be tried again); anything else means the code was rejected
 /// or used up.
 - (void)exchangeAuthorizationCode:(NSString *)code
-                        pkceState:(JLTidalPKCEState *)state
+                        pkceState:(const jl::tidal::PkceState &)state
                        completion:(JLTidalSessionCompletion)completion;
 
 #pragma mark - Track API

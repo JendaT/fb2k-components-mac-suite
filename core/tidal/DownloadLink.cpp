@@ -1,66 +1,52 @@
 //
-//  DownloadLink.mm
-//  foo_jl_tidal_mac
+//  DownloadLink.cpp
 //
 
-#import "DownloadLink.h"
-#import "URLUtils.h"
+#include "tidal/DownloadLink.h"
 
-// Only tidal:// and https:// paths can be TIDAL locations. Checking first
-// keeps local files away from the URL parser, which logs (at debug level)
-// every path NSURL cannot read, such as a file:// path with spaces.
-static BOOL mayBeTidalLocation(NSString *path) {
-    if (path.length == 0) return NO;
-    NSRange head = NSMakeRange(0, MIN(path.length, (NSUInteger)8));
-    return [path rangeOfString:@"tidal:" options:NSCaseInsensitiveSearch | NSAnchoredSearch range:head].location != NSNotFound ||
-           [path rangeOfString:@"https:" options:NSCaseInsensitiveSearch | NSAnchoredSearch range:head].location != NSNotFound;
+#include "common/Text.h"
+#include "tidal/TextRules.h"
+#include "tidal/URLUtils.h"
+#include <algorithm>
+#include <unordered_map>
+
+JL_COMPONENT_BEGIN(tidal)
+
+std::optional<std::string> saveKey(std::string_view path) {
+    if (!mayBeTidalUrl(path)) return std::nullopt;
+    const auto parsed = parseUrl(path);
+    if (!parsed || parsed->type != ContentType::Track) return std::nullopt;
+    if (!parsed->quality) return parsed->id;
+    return parsed->id + "|" + std::string(qualityName(*parsed->quality));
 }
 
-@implementation JLTidalDownloadLink
-
-+ (NSString *)saveKeyForPath:(NSString *)path {
-    if (!mayBeTidalLocation(path)) return nil;
-    auto parsed = tidal::parseURL(std::string(path.UTF8String));
-    if (!parsed.has_value() || parsed->type != tidal::TidalContentType::Track) return nil;
-    NSString *trackID = [NSString stringWithUTF8String:parsed->id.c_str()];
-    if (trackID.length == 0) return nil;
-    if (!parsed->quality) return trackID;
-    return [NSString stringWithFormat:@"%@|%@", trackID, JLTidalQualityToString(*parsed->quality)];
-}
-
-+ (NSString *)trackIDForPath:(NSString *)path tagValue:(NSString *)tagValue {
-    if (mayBeTidalLocation(path)) {
-        auto parsed = tidal::parseURL(std::string(path.UTF8String));
-        if (parsed.has_value()) {
-            if (parsed->type != tidal::TidalContentType::Track) return nil;
-            return [NSString stringWithUTF8String:parsed->id.c_str()];
+std::optional<std::string> trackIdFor(std::string_view path, std::string_view tag) {
+    if (mayBeTidalUrl(path)) {
+        if (const auto parsed = parseUrl(path)) {
+            return parsed->type == ContentType::Track ? std::optional(parsed->id) : std::nullopt;
         }
     }
-    NSString *value = [tagValue stringByTrimmingCharactersInSet:
-                       [NSCharacterSet whitespaceAndNewlineCharacterSet]];
     // TIDAL track ids are numeric; the same rule the URL parser applies
     // before an id goes into an API path.
-    if (value.length == 0 || value.length > 20) return nil;
-    for (NSUInteger i = 0; i < value.length; i++) {
-        unichar c = [value characterAtIndex:i];
-        if (c < '0' || c > '9') return nil;
-    }
-    return value;
+    const std::string_view id = text::trim(withoutByteOrderMark(tag));
+    if (id.empty() || id.size() > 20) return std::nullopt;
+    if (!std::ranges::all_of(id, [](char c) { return c >= '0' && c <= '9'; })) return std::nullopt;
+    return std::string(id);
 }
 
-+ (NSArray<NSNumber *> *)substitutionIndicesForImportedIDs:(NSArray<NSString *> *)importedIDs
-                                                   localIDs:(NSArray<NSString *> *)localIDs {
-    NSMutableDictionary<NSString *, NSNumber *> *firstLocal = [NSMutableDictionary dictionary];
-    for (NSUInteger k = 0; k < localIDs.count; k++) {
-        NSString *trackID = localIDs[k];
-        if (trackID.length > 0 && !firstLocal[trackID]) firstLocal[trackID] = @(k);
+std::vector<std::optional<std::size_t>> substitutions(std::span<const std::string> importedIds,
+                                                      std::span<const std::string> localIds) {
+    std::unordered_map<std::string_view, std::size_t> firstLocal;
+    for (std::size_t i = 0; i < localIds.size(); ++i) {
+        if (!localIds[i].empty()) firstLocal.try_emplace(localIds[i], i);
     }
-    NSMutableArray<NSNumber *> *out = [NSMutableArray arrayWithCapacity:importedIDs.count];
-    for (NSString *trackID in importedIDs) {
-        NSNumber *k = trackID.length > 0 ? firstLocal[trackID] : nil;
-        [out addObject:k ?: @(NSNotFound)];
+    std::vector<std::optional<std::size_t>> out;
+    out.reserve(importedIds.size());
+    for (const std::string &id : importedIds) {
+        const auto local = firstLocal.find(id);
+        out.push_back(local == firstLocal.end() ? std::nullopt : std::optional(local->second));
     }
     return out;
 }
 
-@end
+JL_COMPONENT_END

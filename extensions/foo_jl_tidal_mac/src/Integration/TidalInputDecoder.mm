@@ -9,7 +9,7 @@
 #import "TidalMemoryFile.h"
 #import "TidalDashFlacFile.h"
 #import "TidalDashCache.h"
-#import "../Core/URLUtils.h"
+#include "tidal/URLUtils.h"
 #include "../fb2k_sdk.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/fb2k/TidalConfig.h"
@@ -282,7 +282,7 @@ size_t stripStoredTidalReplayGain() {
         metadb_handle_list items;
         pm->playlist_get_all_items(p, items);
         for (t_size i = 0; i < items.get_count(); i++) {
-            if (isPlayableTidalTrackURL(items[i]->get_path())) handles.add_item(items[i]);
+            if (isPlayableTrackUrl(items[i]->get_path())) handles.add_item(items[i]);
         }
     }
     handles.sort_by_pointer_remove_duplicates();
@@ -338,20 +338,20 @@ void TidalInputDecoder::open(const char* p_path, abort_callback& p_abort) {
     logDebug(("open() called with: " + path).c_str());
 
     // Parse the URL to get track ID
-    auto parsed = parseURL(path);
+    auto parsed = parseUrl(path);
     if (!parsed.has_value()) {
         logError(("URL parsing returned nullopt for: " + path).c_str());
         pfc::throw_exception_with_message<exception_io_data>("Unsupported Tidal URL format");
     }
-    if (parsed->type != TidalContentType::Track) {
+    if (parsed->type != ContentType::Track) {
         logError(("Not a track URL, got type: " + std::to_string(static_cast<int>(parsed->type)) + " id: " + parsed->id).c_str());
         pfc::throw_exception_with_message<exception_io_data>("Unsupported Tidal URL format");
     }
 
     m_trackID = parsed->id;
-    m_pinnedQuality = parsed->quality;
+    m_pinnedQuality = parsed->quality ? std::optional(JLTidalQualityFromCore(*parsed->quality)) : std::nullopt;
     logDebug(("Track ID: " + m_trackID +
-              (m_pinnedQuality ? " (pinned " + std::string(JLTidalQualityToString(*m_pinnedQuality).UTF8String) + ")"
+              (m_pinnedQuality ? " (pinned " + std::string(qualityName(*parsed->quality)) + ")"
                                : "")).c_str());
 
     // Resolve stream URL
@@ -1009,8 +1009,8 @@ void TidalInfoReader::open(const char* p_path, abort_callback& p_abort) {
     // writes. Returning on abort/timeout/error meant "Reload info" while
     // offline or rate-limited replaced good tags with "Tidal Track <id>".
     // Only a genuinely unparsable URL keeps the placeholder path.
-    auto parsed = parseURL(pathStr);
-    if (!parsed.has_value() || parsed->type != TidalContentType::Track) {
+    auto parsed = parseUrl(pathStr);
+    if (!parsed.has_value() || parsed->type != ContentType::Track) {
         logDebug("TidalInfoReader: URL parsing failed or not a track");
         return;
     }
@@ -1112,7 +1112,7 @@ bool TidalInputEntry::is_our_path(const char* p_full_path, const char* p_extensi
     // entries fb2k could never decode: they sat in the playlist looking normal
     // and failed the moment they were played. Those forms are expanded by the
     // browser instead.
-    return isPlayableTidalTrackURL(p_full_path);
+    return isPlayableTrackUrl(p_full_path);
 }
 
 void TidalInputEntry::open_for_decoding(service_ptr_t<input_decoder>& p_instance,
@@ -1187,16 +1187,16 @@ public:
         if (!p_path || !*p_path) return false;
         // Only the web forms need rewriting; tidal:// is already canonical.
         if (strncmp(p_path, "tidal://", 8) == 0) return false;
-        return tidal::isPlayableTidalTrackURL(p_path);
+        return tidal::isPlayableTrackUrl(p_path);
     }
 
     void resolve(service_ptr_t<file> p_filehint, const char* p_path,
                  pfc::string_base& p_out, abort_callback& p_abort) override {
-        auto parsed = tidal::parseURL(std::string(p_path ? p_path : ""));
-        if (!parsed.has_value() || parsed->type != tidal::TidalContentType::Track) {
+        auto parsed = tidal::parseUrl(p_path ? p_path : "");
+        if (!parsed.has_value() || parsed->type != tidal::ContentType::Track) {
             pfc::throw_exception_with_message<exception_io_data>("Not a Tidal track link");
         }
-        p_out = tidal::makeTrackURL(parsed->id).c_str();
+        p_out = tidal::trackUrl(parsed->id).c_str();
     }
 };
 

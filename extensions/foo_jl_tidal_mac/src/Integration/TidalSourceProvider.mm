@@ -18,7 +18,7 @@
 #include "tidal/TidalQuit.h"
 #import "../Core/TidalRelated.h"
 #include "tidal/fb2k/TidalSourceGuid.h"
-#include "../Core/URLUtils.h"
+#include "tidal/URLUtils.h"
 #import "../Services/TidalAuthService.h"
 #import "../Services/TidalSourceEngine.h"
 #import "../Services/TidalStreamResolver.h"
@@ -202,7 +202,7 @@ void prepareTracks(Prepared &prepared, const ResolvedTracks &tracks, const std::
 
             JLTidalTrack *track = tracks.tracksByLocation[location];
             if (!track) {
-                const auto parsed = parseURL(path);
+                const auto parsed = parseUrl(path);
                 if (parsed) track = [[JLTidalStreamResolver shared] cachedTrackForID:stringFrom(parsed->id.c_str())];
             }
             if (!track) {

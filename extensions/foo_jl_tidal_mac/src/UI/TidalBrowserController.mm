@@ -8,13 +8,14 @@
 #import "TidalBrowserController.h"
 #import "TidalAlbumArtCache.h"
 #import "TidalSyncRunner.h"
-#import "../Core/BrowserLogic.h"
+#import "../Core/BrowserState.h"
 #include "../fb2k_sdk.h"
-#include "../Core/TidalNamespace.h"
+#import "../Core/TidalConvert.h"
+#include "tidal/BrowserLogic.h"
+#include "tidal/URLUtils.h"
 #include "tidal/fb2k/TidalConfig.h"
 #import "../Core/TidalModels.h"
 #import "../Core/TidalPlaylistSync.h"
-#import "../Core/URLUtils.h"
 #import "../API/TidalAPI.h"
 #import "../Services/TidalAlbumTrackStore.h"
 #import "../Services/TidalAuthService.h"
@@ -84,17 +85,14 @@ static NSData *browserDragArchive(NSArray<NSString *> *urls) {
 }
 
 // Canonical tidal://track/<id> URL for playlist insertion and drag payloads.
-// Single funnel delegating to the shared C++ builder in URLUtils.
 static NSString *trackURLString(NSString *trackID) {
-    return [NSString stringWithUTF8String:
-            tidal::makeTrackURL(std::string(trackID.UTF8String ?: "")).c_str()];
+    return jl::ns(tidal::trackUrl(jl::str(trackID)));
 }
 
 // Public https://tidal.com/browse/track/<id> link, the same string the
 // playlist "Copy TIDAL share link" command produces.
 static NSString *trackShareURLString(NSString *trackID) {
-    return [NSString stringWithUTF8String:
-            tidal::makeTrackShareURL(std::string(trackID.UTF8String ?: "")).c_str()];
+    return jl::ns(tidal::trackShareUrl(jl::str(trackID)));
 }
 
 // Sentinel for "no pin: follow the global quality preference".
@@ -103,9 +101,7 @@ static const NSInteger kNoPinnedQuality = -1;
 // URL for a playlist entry, carrying a "?q=" pin when one was chosen.
 static NSString *trackURLStringPinned(NSString *trackID, NSInteger pinnedQuality) {
     if (pinnedQuality == kNoPinnedQuality) return trackURLString(trackID);
-    return [NSString stringWithUTF8String:
-            tidal::makeTrackURL(std::string(trackID.UTF8String ?: ""),
-                                static_cast<JLTidalQuality>(pinnedQuality)).c_str()];
+    return jl::ns(tidal::trackUrl(jl::str(trackID), static_cast<tidal::Quality>(pinnedQuality)));
 }
 
 // Root container view that reports no intrinsic content size, so the host fb2k
@@ -624,12 +620,12 @@ public:
 
 - (void)scrollViewDidScroll:(NSNotification *)notification {
     NSClipView *clipView = self.scrollView.contentView;
-    if ([JLTidalBrowserLogic shouldTriggerLoadMoreWithHasMore:self.hasMoreResults
-                                                isLoadingMore:self.isLoadingMore
-                                                  isSearching:self.isSearching
-                                                 scrollOffset:clipView.bounds.origin.y
-                                                visibleHeight:clipView.bounds.size.height
-                                                contentHeight:self.tableView.frame.size.height]) {
+    if (tidal::shouldLoadMore({.hasMore = bool(self.hasMoreResults),
+                               .isLoadingMore = bool(self.isLoadingMore),
+                               .isSearching = bool(self.isSearching),
+                               .offset = clipView.bounds.origin.y,
+                               .visibleHeight = clipView.bounds.size.height,
+                               .contentHeight = self.tableView.frame.size.height})) {
         [self loadMoreResults];
     }
 }
@@ -834,32 +830,24 @@ public:
 
 #pragma mark - Mode Helpers
 
-// Active-list selection lives in JLTidalBrowserLogic (pure, unit-tested).
-
 - (BOOL)isShowingTracks {
-    return [JLTidalBrowserLogic isShowingTracksInBrowseMode:self.browseMode
-                                                 searchType:self.searchType
-                                             librarySection:self.librarySection];
+    return tidal::isShowingTracks(JLTidalCore(self.browseMode), JLTidalCore(self.searchType), JLTidalCore(self.librarySection));
 }
 
 - (BOOL)isShowingAlbums {
-    return [JLTidalBrowserLogic isShowingAlbumsInBrowseMode:self.browseMode
-                                                 searchType:self.searchType
-                                             librarySection:self.librarySection];
+    return tidal::isShowingAlbums(JLTidalCore(self.browseMode), JLTidalCore(self.searchType), JLTidalCore(self.librarySection));
 }
 
 - (BOOL)isShowingArtists {
-    return [JLTidalBrowserLogic isShowingArtistsInBrowseMode:self.browseMode
-                                                  searchType:self.searchType];
+    return tidal::isShowingArtists(JLTidalCore(self.browseMode), JLTidalCore(self.searchType));
 }
 
 - (BOOL)isShowingPlaylists {
-    return [JLTidalBrowserLogic isShowingPlaylistsInBrowseMode:self.browseMode
-                                                librarySection:self.librarySection];
+    return tidal::isShowingPlaylists(JLTidalCore(self.browseMode), JLTidalCore(self.librarySection));
 }
 
 - (BOOL)isDrillDown {
-    return [JLTidalBrowserLogic isDrillDownMode:self.browseMode];
+    return tidal::isDrillDown(JLTidalCore(self.browseMode));
 }
 
 #pragma mark - Panel Mode Switching
@@ -895,9 +883,7 @@ public:
 
 - (void)librarySectionChanged:(id)sender {
     JLTidalLibrarySection newSection = (JLTidalLibrarySection)self.librarySectionControl.selectedSegment;
-    if ([JLTidalBrowserLogic librarySectionChangeIsNoOpFromSection:self.librarySection
-                                                         toSection:newSection
-                                                        browseMode:self.browseMode]) return;
+    if (tidal::isLibrarySectionChangeNoOp(JLTidalCore(self.librarySection), JLTidalCore(newSection), JLTidalCore(self.browseMode))) return;
 
     self.librarySection = newSection;
     [self exitDrillDown];
@@ -945,8 +931,7 @@ public:
                 [self.trackResults addObjectsFromArray:tracks];
             }
                     self.currentOffset = (NSInteger)tracks.count;
-                    self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)tracks.count
-                                                                                     pageSize:kPageSize];
+                    self.hasMoreResults = tidal::hasMorePages((NSInteger)tracks.count, kPageSize);
                     [self.tableView reloadData];
                     self.statusLabel.stringValue = [self statusForCount:self.trackResults.count
                                                                    noun:@"favorite track"
@@ -971,8 +956,7 @@ public:
                     }
                     if (albums) [self.albumResults addObjectsFromArray:albums];
                     self.currentOffset = (NSInteger)albums.count;
-                    self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)albums.count
-                                                                                     pageSize:kPageSize];
+                    self.hasMoreResults = tidal::hasMorePages((NSInteger)albums.count, kPageSize);
                     [self.tableView reloadData];
                     self.statusLabel.stringValue = [self statusForCount:self.albumResults.count
                                                                    noun:@"favorite album"
@@ -1011,9 +995,7 @@ public:
 
 - (void)searchTypeChanged:(id)sender {
     JLTidalSearchType newType = (JLTidalSearchType)self.searchTypeControl.selectedSegment;
-    if ([JLTidalBrowserLogic searchTypeChangeIsNoOpFromType:self.searchType
-                                                     toType:newType
-                                                 browseMode:self.browseMode]) {
+    if (tidal::isSearchTypeChangeNoOp(JLTidalCore(self.searchType), JLTidalCore(newType), JLTidalCore(self.browseMode))) {
         return;
     }
 
@@ -1084,8 +1066,7 @@ public:
     NSString *destination;
     if (self.backStack.count > 0) {
         destination = self.backStack.lastObject.label;
-    } else if ([JLTidalBrowserLogic backReturnsToArtistAlbumsFromMode:self.browseMode
-                                                     hasArtist:(self.currentArtist != nil)]) {
+    } else if (tidal::backReturnsToArtistAlbums(JLTidalCore(self.browseMode), self.currentArtist != nil)) {
         destination = self.currentArtist.name.length ? self.currentArtist.name : @"artist";
     } else {
         destination = (self.panelMode == JLTidalPanelModeLibrary) ? @"library" : @"search results";
@@ -1095,9 +1076,9 @@ public:
 
 - (void)exitDrillDown {
     [self.backStack removeAllObjects];
-    if (![JLTidalBrowserLogic isDrillDownMode:self.browseMode]) return;
+    if (!tidal::isDrillDown(JLTidalCore(self.browseMode))) return;
 
-    self.browseMode = [JLTidalBrowserLogic rootModeForPanelMode:self.panelMode];
+    self.browseMode = (JLTidalBrowseMode)tidal::rootMode(JLTidalCore(self.panelMode));
     self.drillDownTitle = nil;
     self.currentAlbum = nil;
     self.currentArtist = nil;
@@ -1117,8 +1098,7 @@ public:
     }
     // Nothing recorded (should not happen: every drill-down pushes). Artist
     // albums are refetched; everything else collapses to the root.
-    if ([JLTidalBrowserLogic backReturnsToArtistAlbumsFromMode:self.browseMode
-                                                     hasArtist:(self.currentArtist != nil)]) {
+    if (tidal::backReturnsToArtistAlbums(JLTidalCore(self.browseMode), self.currentArtist != nil)) {
         [self drillIntoArtist:self.currentArtist];
         return;
     }
@@ -1185,7 +1165,7 @@ public:
 // The level on screen, as Back will need it.
 - (JLTidalBrowserReturnPoint *)snapshotCurrentLevel {
     JLTidalBrowserReturnPoint *rp = [[JLTidalBrowserReturnPoint alloc] init];
-    BOOL drillDown = [JLTidalBrowserLogic isDrillDownMode:self.browseMode];
+    BOOL drillDown = tidal::isDrillDown(JLTidalCore(self.browseMode));
     rp.browseMode = self.browseMode;
     rp.tracks = [self.trackResults copy];
     rp.albums = [self.albumResults copy];
@@ -1221,7 +1201,7 @@ public:
     [self finishLoading];
     self.isLoadingMore = NO;
 
-    if ([JLTidalBrowserLogic isDrillDownMode:rp.browseMode]) {
+    if (tidal::isDrillDown(JLTidalCore(rp.browseMode))) {
         [self enterDrillDown:rp.browseMode parent:rp.breadcrumbParent current:rp.breadcrumbCurrent ?: @""];
     } else {
         self.browseMode = rp.browseMode;
@@ -1278,9 +1258,8 @@ public:
 
     // A pasted TIDAL link opens what it points to instead of searching for
     // the URL's text.
-    JLTidalPastedLink *link = [JLTidalBrowserLogic pastedLinkForQuery:query];
-    if (link) {
-        [self openPastedLink:link];
+    if (const auto link = tidal::pastedLink(jl::str(query))) {
+        [self openPastedLink:*link];
         return;
     }
 
@@ -1328,10 +1307,8 @@ public:
 
         NSArray<JLTidalTrack *> *tracks = results.tracks;
         [self.trackResults addObjectsFromArray:tracks];
-        self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
-                                                                  returnedCount:(NSInteger)tracks.count];
-        self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)tracks.count
-                                                                         pageSize:kPageSize];
+        self.currentOffset = tidal::offsetAfterSearchPage(offset, (NSInteger)tracks.count);
+        self.hasMoreResults = tidal::hasMorePages((NSInteger)tracks.count, kPageSize);
         [self.tableView reloadData];
 
         if (self.trackResults.count == 0) {
@@ -1363,10 +1340,8 @@ public:
 
         NSArray<JLTidalAlbum *> *albums = results.albums;
         [self.albumResults addObjectsFromArray:albums];
-        self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
-                                                                  returnedCount:(NSInteger)albums.count];
-        self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)albums.count
-                                                                         pageSize:kPageSize];
+        self.currentOffset = tidal::offsetAfterSearchPage(offset, (NSInteger)albums.count);
+        self.hasMoreResults = tidal::hasMorePages((NSInteger)albums.count, kPageSize);
         [self.tableView reloadData];
 
         if (self.albumResults.count == 0) {
@@ -1398,10 +1373,8 @@ public:
 
         NSArray<JLTidalArtist *> *artists = results.artists;
         [self.artistResults addObjectsFromArray:artists];
-        self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
-                                                                  returnedCount:(NSInteger)artists.count];
-        self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)artists.count
-                                                                         pageSize:kPageSize];
+        self.currentOffset = tidal::offsetAfterSearchPage(offset, (NSInteger)artists.count);
+        self.hasMoreResults = tidal::hasMorePages((NSInteger)artists.count, kPageSize);
         [self.tableView reloadData];
 
         if (self.artistResults.count == 0) {
@@ -1457,8 +1430,7 @@ public:
                     [[JLTidalStreamResolver shared] seedMetadataForTracks:tracks];
                     [self.trackResults addObjectsFromArray:tracks];
                     self.currentOffset += (NSInteger)tracks.count;
-                    self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)tracks.count
-                                                                                     pageSize:kPageSize];
+                    self.hasMoreResults = tidal::hasMorePages((NSInteger)tracks.count, kPageSize);
                     [self.tableView reloadData];
                     self.statusLabel.stringValue = [self statusForCount:self.trackResults.count
                                                                    noun:@"favorite track"
@@ -1477,8 +1449,7 @@ public:
                     if (error || !albums) return;
                     [self.albumResults addObjectsFromArray:albums];
                     self.currentOffset += (NSInteger)albums.count;
-                    self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)albums.count
-                                                                                     pageSize:kPageSize];
+                    self.hasMoreResults = tidal::hasMorePages((NSInteger)albums.count, kPageSize);
                     [self.tableView reloadData];
                     self.statusLabel.stringValue = [self statusForCount:self.albumResults.count
                                                                    noun:@"favorite album"
@@ -1528,7 +1499,7 @@ public:
 // A TIDAL link in the search field opens its album, with the linked track
 // selected. searchWithQuery: has already reset the search state, persisted
 // the query and bumped searchGeneration.
-- (void)openPastedLink:(JLTidalPastedLink *)link {
+- (void)openPastedLink:(const tidal::PastedLink &)link {
     // The root lists are emptied, so Back from the album lands on a blank
     // search level rather than the results of an earlier search.
     [self.trackResults removeAllObjects];
@@ -1537,7 +1508,7 @@ public:
     self.isLoadingMore = NO;
     [self.tableView reloadData];
 
-    if (link.kind == JLTidalPastedLinkKindUnsupported) {
+    if (link.kind == tidal::PastedLinkKind::Unsupported) {
         [self finishLoading];
         self.statusLabel.stringValue = @"Only track and album links can be opened here";
         return;
@@ -1548,12 +1519,13 @@ public:
     self.statusLabel.stringValue = @"Opening TIDAL link...";
 
     NSUInteger generation = self.searchGeneration;
-    NSString *trackID = link.trackID;
+    NSString *trackID = link.trackId.empty() ? nil : jl::ns(link.trackId);
+    NSString *albumID = jl::ns(link.albumId);
     tidal::logDebug([[NSString stringWithFormat:@"Opening pasted link: track=%@ album=%@",
-                      trackID ?: @"-", link.albumID ?: @"-"] UTF8String]);
+                      trackID ?: @"-", albumID.length ? albumID : @"-"] UTF8String]);
 
-    if (link.albumID.length > 0) {
-        [self openPastedLinkAlbumID:link.albumID highlightTrackID:trackID generation:generation];
+    if (albumID.length > 0) {
+        [self openPastedLinkAlbumID:albumID highlightTrackID:trackID generation:generation];
         return;
     }
 
@@ -2027,8 +1999,7 @@ public:
 
     if ([identifier isEqualToString:kColumnTrackQuality]) {
         return [self qualityBadgeCell:identifier
-                              quality:[JLTidalBrowserLogic displayQualityForAudioQuality:track.audioQuality
-                                                                               mediaTags:track.mediaTags]];
+                              quality:tidal::nsOrNil(tidal::displayQuality(jl::optStr(track.audioQuality), tidal::optStrs(track.mediaTags)))];
     }
 
     if ([identifier isEqualToString:kColumnDuration]) {
@@ -2274,7 +2245,7 @@ public:
 
 - (nullable id<NSPasteboardWriting>)tableView:(NSTableView *)tableView pasteboardWriterForRow:(NSInteger)row {
     // Called once per dragged row; skip the eager NSString formatting
-    // unless debug logging is actually enabled (same as URLUtils).
+    // unless debug logging is actually enabled.
     if (tidal::isDebugLoggingCached()) {
         tidal::logDebug([[NSString stringWithFormat:@"Drag: pasteboardWriterForRow:%ld called (showingTracks=%d, trackCount=%lu)",
                           (long)row, [self isShowingTracks], (unsigned long)self.trackResults.count] UTF8String]);

@@ -7,11 +7,11 @@
 #import "TidalAlbumArtistStore.h"
 #import "../API/TidalAPI.h"
 #import "../Core/TidalErrors.h"
-#include "../Core/TidalNamespace.h"
+#import "../Core/TidalConvert.h"
 #include "tidal/TidalLog.h"
 #include "tidal/TidalQuit.h"
 #import "../Core/TidalRelated.h"
-#include "../Core/URLUtils.h"
+#include "tidal/URLUtils.h"
 
 // Artist refs resolve to this many top tracks, as the browser's artist view.
 static const NSInteger kArtistTopTracks = 50;
@@ -56,7 +56,7 @@ typedef void (^JLTidalRefDone)(NSArray<JLTidalTrack *> * _Nullable tracks, NSErr
 @end
 
 static NSString *trackLocation(NSString *trackID) {
-    return [NSString stringWithUTF8String:tidal::makeTrackURL(std::string(trackID.UTF8String ?: "")).c_str()];
+    return jl::ns(tidal::trackUrl(jl::str(trackID)));
 }
 
 @implementation JLTidalResolveService {

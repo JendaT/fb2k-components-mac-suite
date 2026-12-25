@@ -90,7 +90,7 @@ TidalEntityView entityViewForArtist(JLTidalArtist *artist);
 TidalEntityView entityViewForPlaylist(JLTidalPlaylist *playlist);
 
 // Quality badge. mediaTags decide first: DOLBY_ATMOS gives "ATMOS"; otherwise
-// the quality the browser's badge shows (JLTidalBrowserLogic, where mediaTags
+// the quality the browser's badge shows (displayQuality, where mediaTags
 // can raise or cap audioQuality) gives "HI-RES" for HI_RES and
 // HI_RES_LOSSLESS. Lossless and below get no badge.
 std::string qualityBadge(NSString *audioQuality, NSArray<NSString *> *mediaTags);

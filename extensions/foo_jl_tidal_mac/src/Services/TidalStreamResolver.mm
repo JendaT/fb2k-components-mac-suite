@@ -173,8 +173,8 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
                                                                     requestedQuality:quality];
         dumpRawManifestIfNeeded(info, dashEnabled);
 
-        const std::string mediaTemplate = tidal::str(info.dashMediaTemplate);
-        const std::string previewReason = tidal::str(info.previewReason);
+        const std::string mediaTemplate = jl::str(info.dashMediaTemplate);
+        const std::string previewReason = jl::str(info.previewReason);
         const tidal::ResolveDecision decision = tidal::decideAfterPlayback(
             {.hasDirectUrl = info.streamURL != nil,
              .dashSegmentCount = info.dashSegmentCount,
@@ -188,7 +188,7 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
         if (decision.action != tidal::ResolveAction::Accept) {
             if (decision.failureCode == tidal::ErrorCode::PreviewOnly) {
                 tidal::logError([[NSString stringWithFormat:@"Track %@: %@",
-                                  trackID, tidal::ns(decision.failureMessage)] UTF8String]);
+                                  trackID, jl::ns(decision.failureMessage)] UTF8String]);
             } else if (decision.failureCode == tidal::ErrorCode::DRMProtected) {
                 tidal::logInfo([[NSString stringWithFormat:@"Quality %@ is DRM-protected for track %@; falling back",
                                  JLTidalQualityToString(quality), trackID] UTF8String]);
@@ -202,7 +202,7 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
                                    startingQuality:JLTidalQualityFromCore(decision.nextQuality)
                                         completion:completion];
             } else {
-                completion(nil, JLTidalError(static_cast<JLTidalErrorCode>(decision.failureCode), tidal::ns(decision.failureMessage)));
+                completion(nil, JLTidalError(static_cast<JLTidalErrorCode>(decision.failureCode), jl::ns(decision.failureMessage)));
             }
             return;
         }
@@ -234,7 +234,7 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
 - (void)getMetadataForTrackID:(NSString *)trackID
                    completion:(JLTidalMetadataCompletion)completion {
     // Runs per track in hot paths; skip the eager NSString formatting
-    // unless debug logging is actually enabled (same as URLUtils).
+    // unless debug logging is actually enabled.
     if (tidal::isDebugLoggingCached()) {
         tidal::logDebug([[NSString stringWithFormat:@"getMetadataForTrackID: %@", trackID] UTF8String]);
     }

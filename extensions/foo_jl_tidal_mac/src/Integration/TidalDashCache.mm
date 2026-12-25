@@ -4,7 +4,7 @@
 //
 
 #import "TidalDashCache.h"
-#import "../Core/TidalBridge.h"
+#import "../../../../shared/mac/Bridge.h"
 #include "tidal/DashCachePolicy.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/TidalLog.h"
@@ -154,7 +154,7 @@ static NSData *dashSyncGET(NSString *url, BOOL (^cancelled)(void)) {
 @end
 
 // Blobs, LRU order and in-flight ops are all keyed by this. Track IDs are
-// digits-only (validated in URLUtils::parseURL), so "|" cannot occur in one.
+// digits-only (validated in parseUrl), so "|" cannot occur in one.
 static NSString *blobKey(NSString *trackID, JLTidalQuality quality) {
     return [NSString stringWithFormat:@"%@|%@", trackID, JLTidalQualityToString(quality)];
 }
@@ -362,11 +362,11 @@ static NSString *blobKey(NSString *trackID, JLTidalQuality quality) {
 - (void)evictLocked {
     std::vector<tidal::CachedBlob> blobs;
     for (NSString *key in self.order) {
-        blobs.push_back({tidal::str(key), (std::int64_t)self.blobs[key].length});
+        blobs.push_back({jl::str(key), (std::int64_t)self.blobs[key].length});
     }
     const std::vector<std::string> evict = tidal::evictionKeys(blobs, kDashCacheCapBytes);
     for (const std::string &evicted : evict) {
-        NSString *key = tidal::ns(evicted);
+        NSString *key = jl::ns(evicted);
         [self.blobs removeObjectForKey:key];
         [self.order removeObject:key];
     }
@@ -383,8 +383,8 @@ static NSString *blobKey(NSString *trackID, JLTidalQuality quality) {
                segmentCount:(NSInteger)segmentCount
                          op:(JLTidalDashOp *)op {
     NSMutableArray<NSString *> *urls = [NSMutableArray array];
-    for (const std::string &url : tidal::dashSegmentUrls(tidal::str(mediaTemplate), segmentCount)) {
-        [urls addObject:tidal::ns(url)];
+    for (const std::string &url : tidal::dashSegmentUrls(jl::str(mediaTemplate), segmentCount)) {
+        [urls addObject:jl::ns(url)];
     }
     if (urls.count == 0) return nil;
     const CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();

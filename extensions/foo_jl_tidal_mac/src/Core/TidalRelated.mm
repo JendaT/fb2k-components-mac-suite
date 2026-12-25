@@ -4,7 +4,7 @@
 //
 
 #import "TidalRelated.h"
-#include "URLUtils.h"
+#include "tidal/URLUtils.h"
 
 namespace tidal {
 
@@ -50,10 +50,10 @@ NSString *trackIDOfOfTrackID(NSString *identifier) {
 
 std::optional<RelatedRef> relatedRef(ts_relation relation, const std::string &location,
                                      const std::function<JLTidalTrack *(NSString *trackID)> &knownTrack) {
-    // parseURL takes tidal.com links too; those are no track of this source.
+    // parseUrl takes tidal.com links too; those are no track of this source.
     if (location.compare(0, 8, "tidal://") != 0) return std::nullopt;
-    const auto parsed = parseURL(location);
-    if (!parsed || parsed->type != TidalContentType::Track) return std::nullopt;
+    const auto parsed = parseUrl(location);
+    if (!parsed || parsed->type != ContentType::Track) return std::nullopt;
 
     RelatedRef ref;
     if (relation == ts_relation_radio) {

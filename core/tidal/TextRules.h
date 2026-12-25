@@ -1,0 +1,35 @@
+//
+//  TextRules.h
+//
+//  Small text operations with NSString's rules: a search never ends in the
+//  middle of a composed character, so "/" isn't found in "/" + U+0301
+//
+
+#pragma once
+
+#include "common/Text.h"
+
+JL_COMPONENT_BEGIN(tidal)
+
+/// The code point at the byte offset `at`, which then moves behind it. A byte
+/// that is no UTF-8 is U+FFFD.
+char32_t readCharacter(std::string_view s, std::size_t &at);
+
+/// Without a byte order mark at the start, which stringWithUTF8String: drops.
+std::string_view withoutByteOrderMark(std::string_view s);
+
+bool containsText(std::string_view s, std::string_view needle);
+bool beginsWith(std::string_view s, std::string_view prefix, unsigned flags = 0);
+std::vector<std::string_view> splitText(std::string_view s, std::string_view separator);   // keeps empty parts
+std::string replaceText(std::string_view s, std::string_view from, std::string_view to);
+
+/// The words between whitespace and line breaks, with one space between them.
+std::string collapseSpaces(std::string_view s);
+
+/// At most `units` UTF-16 units. Half of a surrogate pair at the end becomes U+FFFD.
+std::string cutUtf16(std::string_view s, std::size_t units);
+
+/// capitalizedString: "HARMONIC MINOR" is "Harmonic Minor".
+std::string capitalized(std::string_view s);
+
+JL_COMPONENT_END

@@ -22,7 +22,6 @@
 #include "tidal/PaginationPolicy.h"
 #import "../Core/ResponseParser.h"
 #import "../Core/FolderTreeWalker.h"
-#import "../Core/PKCEAuth.h"
 #include <atomic>
 
 // An attempt's task is what a request handle cancels.
@@ -120,13 +119,11 @@ static NSString *JLTidalQueryValueEncode(NSString *value) {
     return [value stringByAddingPercentEncodingWithAllowedCharacters:allowed];
 }
 
-// Build an OAuth form body from ordered key/value pairs
-// (@[key1, value1, key2, value2, ...]). Every value is form-encoded.
-static NSData *JLTidalOAuthFormBody(NSArray<NSString *> *keysAndValues) {
-    NSMutableArray<NSString *> *pairs = [NSMutableArray arrayWithCapacity:keysAndValues.count / 2];
-    for (NSUInteger i = 0; i + 1 < keysAndValues.count; i += 2) {
-        [pairs addObject:[NSString stringWithFormat:@"%@=%@",
-                          keysAndValues[i], JLTidalFormEncode(keysAndValues[i + 1])]];
+// Build an OAuth form body. Every value is form-encoded.
+static NSData *JLTidalOAuthFormBody(const tidal::FormFields &fields) {
+    NSMutableArray<NSString *> *pairs = [NSMutableArray arrayWithCapacity:fields.size()];
+    for (const auto &[name, value] : fields) {
+        [pairs addObject:[NSString stringWithFormat:@"%@=%@", jl::ns(name), JLTidalFormEncode(jl::ns(value))]];
     }
     return [[pairs componentsJoinedByString:@"&"] dataUsingEncoding:NSUTF8StringEncoding];
 }
@@ -313,9 +310,9 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
     request.HTTPMethod = @"POST";
     [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
 
-    request.HTTPBody = JLTidalOAuthFormBody(@[@"client_id", kTidalClientID,
-                                              @"client_secret", kTidalClientSecret,
-                                              @"scope", kTidalOAuthScopes]);
+    request.HTTPBody = JLTidalOAuthFormBody({{"client_id", std::string(tidal::kClientId)},
+                                             {"client_secret", std::string(tidal::kClientSecret)},
+                                             {"scope", std::string(tidal::kOAuthScopes)}});
 
     tidal::logDebug("Requesting device code...");
 
@@ -395,11 +392,11 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
     request.HTTPMethod = @"POST";
     [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
 
-    request.HTTPBody = JLTidalOAuthFormBody(@[@"client_id", kTidalClientID,
-                                              @"client_secret", kTidalClientSecret,
-                                              @"device_code", deviceCode,
-                                              @"grant_type", @"urn:ietf:params:oauth:grant-type:device_code",
-                                              @"scope", kTidalOAuthScopes]);
+    request.HTTPBody = JLTidalOAuthFormBody({{"client_id", std::string(tidal::kClientId)},
+                                             {"client_secret", std::string(tidal::kClientSecret)},
+                                             {"device_code", jl::str(deviceCode)},
+                                             {"grant_type", "urn:ietf:params:oauth:grant-type:device_code"},
+                                             {"scope", std::string(tidal::kOAuthScopes)}});
 
     NSURLSessionDataTask *task = [self.urlSession dataTaskWithRequest:request
                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
@@ -484,8 +481,7 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
     [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
 
     request.HTTPBody = JLTidalOAuthFormBody(
-        [JLTidalPKCEAuth refreshFormFieldsForRefreshToken:currentSession.refreshToken
-                                               clientKind:clientKind]);
+        tidal::refreshFields(jl::str(currentSession.refreshToken), static_cast<tidal::ClientKind>(clientKind)));
 
     tidal::logInfo([[NSString stringWithFormat:@"Token refresh: using the %@ client%@",
                      JLTidalClientKindLogName(clientKind),
@@ -528,7 +524,7 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
                                  (httpResponse.statusCode == 400 || httpResponse.statusCode == 401);
             if (clientRefused && !isFallback) {
                 [self postRefreshForSession:currentSession
-                                 clientKind:[JLTidalPKCEAuth otherClientKind:clientKind]
+                                 clientKind:(JLTidalClientKind)tidal::otherClientKind(static_cast<tidal::ClientKind>(clientKind))
                                  isFallback:YES
                                  completion:completion];
                 return;
@@ -617,7 +613,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 }
 
 - (void)exchangeAuthorizationCode:(NSString *)code
-                        pkceState:(JLTidalPKCEState *)state
+                        pkceState:(const jl::tidal::PkceState &)state
                        completion:(JLTidalSessionCompletion)completion {
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@%@",
                                        kTidalAuthBaseURL, kTidalTokenEndpoint]];
@@ -625,8 +621,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     request.HTTPMethod = @"POST";
     [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
-    request.HTTPBody = JLTidalOAuthFormBody([JLTidalPKCEAuth exchangeFormFieldsForCode:code
-                                                                                  state:state]);
+    request.HTTPBody = JLTidalOAuthFormBody(tidal::exchangeFields(jl::str(code), state));
 
     tidal::logInfo("Browser sign-in: exchanging the authorization code");
 
@@ -1897,7 +1892,7 @@ static JLTidalRequestGate *sourceRequestGate(void) {
         }
 
         if (error) {
-            if (tidal::shouldRetry(tidal::str(method), attempt, true, 0)) {
+            if (tidal::shouldRetry(jl::str(method), attempt, true, 0)) {
                 retryAfterDelay(tidal::retryDelay(attempt, -1));
                 return;
             }
@@ -1937,8 +1932,8 @@ static JLTidalRequestGate *sourceRequestGate(void) {
         }
 
         const tidal::HTTPDecision decision =
-            tidal::decideResponse(httpResponse.statusCode, tidal::str(retryAfterHeader), isRetry,
-                                  {.subStatus = subStatus, .userMessage = tidal::str(userMessage)});
+            tidal::decideResponse(httpResponse.statusCode, jl::str(retryAfterHeader), isRetry,
+                                  {.subStatus = subStatus, .userMessage = jl::str(userMessage)});
 
         if (decision.action == tidal::HTTPAction::RateLimited) {
             NSTimeInterval retryAfter;
@@ -1949,7 +1944,7 @@ static JLTidalRequestGate *sourceRequestGate(void) {
                 retryAfter = tidal::recordRateLimitHit();
             }
             tidal::logDebug([[NSString stringWithFormat:@"Rate limited, retry after %.1fs", retryAfter] UTF8String]);
-            if (tidal::shouldRetry(tidal::str(method), attempt, false, 429)) {
+            if (tidal::shouldRetry(jl::str(method), attempt, false, 429)) {
                 // Honour the server's own Retry-After here rather than only
                 // logging it, which is what let a "Retry-After: 30" become a
                 // 1s limiter gate and an immediate re-hit.
@@ -1984,11 +1979,11 @@ static JLTidalRequestGate *sourceRequestGate(void) {
         }
 
         if (decision.action == tidal::HTTPAction::Fail) {
-            if (tidal::shouldRetry(tidal::str(method), attempt, false, httpResponse.statusCode)) {
+            if (tidal::shouldRetry(jl::str(method), attempt, false, httpResponse.statusCode)) {
                 retryAfterDelay(tidal::retryDelay(attempt, -1));
                 return;
             }
-            completion(nil, nil, JLTidalError(static_cast<JLTidalErrorCode>(decision.errorCode), tidal::ns(decision.message)));
+            completion(nil, nil, JLTidalError(static_cast<JLTidalErrorCode>(decision.errorCode), jl::ns(decision.message)));
             return;
         }
 

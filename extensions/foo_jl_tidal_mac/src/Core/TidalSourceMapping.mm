@@ -4,9 +4,10 @@
 //
 
 #import "TidalSourceMapping.h"
-#import "BrowserLogic.h"
+#import "TidalConvert.h"
+#include "tidal/BrowserLogic.h"
 #import "TidalErrors.h"
-#include "URLUtils.h"
+#include "tidal/URLUtils.h"
 
 namespace tidal {
 
@@ -49,8 +50,8 @@ bool isAtmos(NSArray<NSString *> *mediaTags) {
 
 // The quality the browser's badge shows is hi-res.
 bool shownHiRes(NSString *audioQuality, NSArray<NSString *> *mediaTags) {
-    NSString *shown = [JLTidalBrowserLogic displayQualityForAudioQuality:audioQuality mediaTags:mediaTags];
-    return [shown isEqualToString:@"HI_RES_LOSSLESS"] || [shown isEqualToString:@"HI_RES"];
+    const auto shown = displayQuality(jl::optStr(audioQuality), optStrs(mediaTags));
+    return shown == "HI_RES_LOSSLESS" || shown == "HI_RES";
 }
 
 // A network failure whose transport error, carried under
@@ -92,7 +93,7 @@ TidalEntityView entityViewForTrack(JLTidalTrack *track) {
     TidalEntityView view;
     view.kind = ts_kind_track;
     view.id = utf8(track.trackID);
-    view.location = track.trackID.length ? makeTrackURL(view.id) : std::string();
+    view.location = track.trackID.length ? trackUrl(view.id) : std::string();
     view.title = utf8(track.displayTitle);
     view.subtitle = utf8(track.artist);
     view.detail = joined(@[track.album ?: @"", yearOf(track.releaseDate) ?: @""]);

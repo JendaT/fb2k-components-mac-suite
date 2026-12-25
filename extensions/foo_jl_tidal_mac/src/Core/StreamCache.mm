@@ -41,7 +41,7 @@ void StreamCache::shutdown() {
     // logDebug calls configStore::get() which would uBugCheck.
 }
 
-// Track IDs are digits-only (validated in URLUtils::parseURL), so "|" cannot
+// Track IDs are digits-only (validated in parseUrl), so "|" cannot
 // occur in one and the composed key is unambiguous.
 static NSString* cacheKey(const std::string& trackID, JLTidalQuality quality) {
     return [NSString stringWithFormat:@"%s|%@", trackID.c_str(), JLTidalQualityToString(quality)];

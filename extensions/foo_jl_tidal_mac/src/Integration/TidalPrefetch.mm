@@ -9,7 +9,7 @@
 //
 
 #include "../fb2k_sdk.h"
-#import "../Core/URLUtils.h"
+#include "tidal/URLUtils.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/fb2k/TidalConfig.h"
 #import "../Core/TidalModels.h"
@@ -95,8 +95,8 @@ public:
 
 private:
     void warm(const metadb_handle_ptr &next) {
-        auto parsed = tidal::parseURL(next->get_path());
-        if (!parsed.has_value() || parsed->type != tidal::TidalContentType::Track) {
+        auto parsed = tidal::parseUrl(next->get_path());
+        if (!parsed.has_value() || parsed->type != tidal::ContentType::Track) {
             logSkip("next track is not a Tidal track");
             return;
         }
@@ -107,7 +107,7 @@ private:
         // preference: a "?q=" pin must resolve the same stream the
         // decoder will later ask for.
         JLTidalQuality requested = parsed->quality
-            ? *parsed->quality
+            ? JLTidalQualityFromCore(*parsed->quality)
             : JLTidalQualityFromCore(tidal::TidalConfig::getPreferredQuality());
 
         // Resolve (cached playback info is fast) then warm the blob.

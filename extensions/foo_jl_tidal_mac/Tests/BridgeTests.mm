@@ -7,20 +7,21 @@
 
 #import "../src/API/TidalConstants.h"
 #import "../src/Core/BrowserState.h"
+#import "../src/Core/TidalConvert.h"
 #import "../src/Core/TidalErrors.h"
 #include "TestHarness.h"
 
-static void testText(void) {
-    CHECK_STREQ(tidal::ns(""), @"", "empty text");
-    CHECK_STREQ(tidal::ns(std::string_view()), @"", "text without a buffer");
-    CHECK_STREQ(tidal::ns("caf\xC3\xA9"), @"caf\u00e9", "UTF-8 read");
-    CHECK_STREQ(tidal::ns("\xFF"), @"", "invalid UTF-8 is empty, never nil");
-    CHECK(tidal::str(nil).empty(), "nil is empty");
-    CHECK(tidal::str(@"caf\u00e9") == "caf\xC3\xA9", "UTF-8 written");
-    const unichar lone = 0xD800;
-    CHECK(tidal::str([NSString stringWithCharacters:&lone length:1]) == "\xEF\xBF\xBD", "lone surrogate is replaced");
-    const unichar nul[] = {'a', 0, 'b'};
-    CHECK(tidal::str([NSString stringWithCharacters:nul length:3]).size() == 3, "an embedded NUL survives");
+static void testDates(void) {
+    NSDate *date = [NSDate dateWithTimeIntervalSince1970:1700000000.25];
+    CHECK([jl::tidal::nsDate(jl::tidal::wallTime(date)) isEqualToDate:date], "a date survives");
+    CHECK(jl::tidal::nsDate(jl::tidal::optWallTime(nil)) == nil, "no date stays none");
+}
+
+static void testLists(void) {
+    CHECK(!jl::tidal::optStrs(nil).has_value(), "no list stays none");
+    CHECK(jl::tidal::optStrs(@[])->empty(), "an empty list is one");
+    CHECK(jl::tidal::nsOrNil(std::optional<std::string>()) == nil, "no text stays none");
+    CHECK_STREQ(jl::tidal::nsOrNil(std::optional<std::string>("")), @"", "empty text is one");
 }
 
 static void testConstants(void) {
@@ -39,9 +40,6 @@ static void testConstants(void) {
     CHECK_STREQ(kTidalKeychainService, @"com.foobar2000.tidal", "Keychain service");
     CHECK_STREQ(kTidalKeychainAccessTokenKey, @"access_token", "Keychain access token");
     CHECK_STREQ(kTidalKeychainRefreshTokenKey, @"refresh_token", "Keychain refresh token");
-    CHECK_STREQ(kTidalPKCEScopes, @"r_usr+w_usr+w_sub", "scopes keep their plus signs");
-    CHECK_STREQ(JLTidalClientIDForKind(JLTidalClientKindPKCE), kTidalPKCEClientID, "client of the browser sign-in");
-    CHECK_STREQ(JLTidalClientIDForKind(JLTidalClientKindDeviceCode), kTidalClientID, "client of the device code");
 }
 
 static void testQuality(void) {
@@ -65,7 +63,8 @@ static void testErrors(void) {
 
 int main(void) {
     @autoreleasepool {
-        testText();
+        testDates();
+        testLists();
         testConstants();
         testQuality();
         testErrors();

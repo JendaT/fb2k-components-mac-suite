@@ -1,232 +1,145 @@
 //
-//  BrowserLogic.mm
-//  foo_jl_tidal_mac
+//  BrowserLogic.cpp
 //
 
-#import "BrowserLogic.h"
-#import "URLUtils.h"
+#include "tidal/BrowserLogic.h"
 
-@interface JLTidalPastedLink ()
-- (instancetype)initWithKind:(JLTidalPastedLinkKind)kind
-                     trackID:(nullable NSString *)trackID
-                     albumID:(nullable NSString *)albumID;
-@end
+#include "common/Text.h"
+#include "tidal/URLUtils.h"
+#include <algorithm>
 
-@implementation JLTidalPastedLink
+JL_COMPONENT_BEGIN(tidal)
 
-- (instancetype)initWithKind:(JLTidalPastedLinkKind)kind
-                     trackID:(NSString *)trackID
-                     albumID:(NSString *)albumID {
-    self = [super init];
-    if (self) {
-        _kind = kind;
-        _trackID = [trackID copy];
-        _albumID = [albumID copy];
-    }
-    return self;
-}
+// MARK: Pasted links
 
-@end
-
-// Only tidal:// and https:// text can be a link. Checking first keeps
-// ordinary search text away from the URL parser, which logs (at debug level)
-// every string it cannot read.
-static BOOL hasLinkScheme(NSString *text) {
-    NSRange head = NSMakeRange(0, MIN(text.length, (NSUInteger)8));
-    return [text rangeOfString:@"tidal:" options:NSCaseInsensitiveSearch | NSAnchoredSearch range:head].location != NSNotFound ||
-           [text rangeOfString:@"https:" options:NSCaseInsensitiveSearch | NSAnchoredSearch range:head].location != NSNotFound;
-}
-
-// "https://listen.tidal.com/album/<A>/track/<T>": tidal::parseURL stops at
-// the album, so the track segment right after the album ID is read here. It
+// "https://listen.tidal.com/album/<A>/track/<T>": parseUrl stops at the
+// album, so the track segment right after the album ID is read here. It
 // goes through the parser as tidal://track/<T>, which applies the same ID
-// validation as every other link. nil when there is no valid track segment.
-static NSString *trackIDAfterAlbumInLink(NSString *text) {
-    NSURL *url = [NSURL URLWithString:text];
-    NSArray<NSString *> *parts = [url.path componentsSeparatedByString:@"/"];
-    for (NSUInteger i = 0; i + 3 < parts.count; i++) {
-        if (![[parts[i] lowercaseString] isEqualToString:@"album"]) continue;
-        if (![[parts[i + 2] lowercaseString] isEqualToString:@"track"]) return nil;
-        NSString *candidate = [@"tidal://track/" stringByAppendingString:parts[i + 3]];
-        auto parsed = tidal::parseURL(std::string(candidate.UTF8String ?: ""));
-        if (!parsed.has_value() || parsed->type != tidal::TidalContentType::Track) return nil;
-        return [NSString stringWithUTF8String:parsed->id.c_str()];
+// validation as every other link. Nothing when there is no valid track segment.
+static std::optional<std::string> trackIdAfterAlbum(std::string_view link) {
+    const std::vector<std::string> parts = urlPathParts(link).value_or(std::vector<std::string>());
+    for (std::size_t i = 0; i + 3 < parts.size(); ++i) {
+        if (text::lower(parts[i]) != "album") continue;
+        if (text::lower(parts[i + 2]) != "track") return std::nullopt;
+        const auto parsed = parseUrl("tidal://track/" + parts[i + 3]);
+        if (!parsed || parsed->type != ContentType::Track) return std::nullopt;
+        return parsed->id;
     }
-    return nil;
+    return std::nullopt;
 }
 
-@implementation JLTidalBrowserLogic
+std::optional<PastedLink> pastedLink(std::string_view query) {
+    const std::string_view link = text::trim(query);
+    if (link.empty() || !mayBeTidalUrl(link)) return std::nullopt;
 
-#pragma mark - Pasted links
-
-+ (JLTidalPastedLink *)pastedLinkForQuery:(NSString *)query {
-    NSString *text = [query stringByTrimmingCharactersInSet:
-                      [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (text.length == 0 || !hasLinkScheme(text)) return nil;
-
-    std::string url(text.UTF8String ?: "");
-    auto parsed = tidal::parseURL(url);
-    if (parsed.has_value()) {
-        NSString *contentID = [NSString stringWithUTF8String:parsed->id.c_str()];
-        switch (parsed->type) {
-            case tidal::TidalContentType::Track:
-                return [[JLTidalPastedLink alloc] initWithKind:JLTidalPastedLinkKindTrack
-                                                       trackID:contentID
-                                                       albumID:nil];
-            case tidal::TidalContentType::Album: {
-                NSString *trackID = trackIDAfterAlbumInLink(text);
-                return [[JLTidalPastedLink alloc] initWithKind:trackID ? JLTidalPastedLinkKindTrack
-                                                                       : JLTidalPastedLinkKindAlbum
-                                                       trackID:trackID
-                                                       albumID:contentID];
-            }
-            default:
-                break;
+    if (const auto parsed = parseUrl(link)) {
+        if (parsed->type == ContentType::Track) return PastedLink{PastedLinkKind::Track, parsed->id, {}};
+        if (parsed->type == ContentType::Album) {
+            const auto trackId = trackIdAfterAlbum(link);
+            return PastedLink{trackId ? PastedLinkKind::Track : PastedLinkKind::Album, trackId.value_or(""), parsed->id};
         }
-        return [[JLTidalPastedLink alloc] initWithKind:JLTidalPastedLinkKindUnsupported
-                                               trackID:nil
-                                               albumID:nil];
+        return PastedLink{};
     }
-
     // A TIDAL address the parser cannot read (a mix, a video, a malformed ID)
     // is still a link: searching for its text finds nothing.
-    if (tidal::isTidalURL(url.c_str())) {
-        return [[JLTidalPastedLink alloc] initWithKind:JLTidalPastedLinkKindUnsupported
-                                               trackID:nil
-                                               albumID:nil];
+    return isTidalUrl(link) ? std::optional(PastedLink{}) : std::nullopt;
+}
+
+// MARK: Active-list selection
+
+bool isShowingTracks(BrowseMode mode, SearchType type, LibrarySection section) {
+    switch (mode) {
+        case BrowseMode::AlbumTracks:
+        case BrowseMode::ArtistTopTracks:
+        case BrowseMode::PlaylistTracks: return true;
+        case BrowseMode::LibraryList: return section == LibrarySection::FavTracks;
+        case BrowseMode::SearchResults: return type == SearchType::Tracks;
+        default: return false;
     }
-    return nil;
 }
 
-#pragma mark - Active-list selection
-
-+ (BOOL)isShowingTracksInBrowseMode:(JLTidalBrowseMode)browseMode
-                         searchType:(JLTidalSearchType)searchType
-                     librarySection:(JLTidalLibrarySection)librarySection {
-    if (browseMode == JLTidalBrowseModeAlbumTracks ||
-        browseMode == JLTidalBrowseModeArtistTopTracks ||
-        browseMode == JLTidalBrowseModePlaylistTracks) {
-        return YES;
+bool isShowingAlbums(BrowseMode mode, SearchType type, LibrarySection section) {
+    switch (mode) {
+        case BrowseMode::ArtistAlbums: return true;
+        case BrowseMode::LibraryList: return section == LibrarySection::FavAlbums;
+        case BrowseMode::SearchResults: return type == SearchType::Albums;
+        default: return false;
     }
-    if (browseMode == JLTidalBrowseModeLibraryList &&
-        librarySection == JLTidalLibrarySectionFavTracks) {
-        return YES;
-    }
-    return browseMode == JLTidalBrowseModeSearchResults &&
-           searchType == JLTidalSearchTypeTracks;
 }
 
-+ (BOOL)isShowingAlbumsInBrowseMode:(JLTidalBrowseMode)browseMode
-                         searchType:(JLTidalSearchType)searchType
-                     librarySection:(JLTidalLibrarySection)librarySection {
-    if (browseMode == JLTidalBrowseModeArtistAlbums) return YES;
-    if (browseMode == JLTidalBrowseModeLibraryList &&
-        librarySection == JLTidalLibrarySectionFavAlbums) {
-        return YES;
-    }
-    return browseMode == JLTidalBrowseModeSearchResults &&
-           searchType == JLTidalSearchTypeAlbums;
+bool isShowingArtists(BrowseMode mode, SearchType type) {
+    return mode == BrowseMode::SearchResults && type == SearchType::Artists;
 }
 
-+ (BOOL)isShowingArtistsInBrowseMode:(JLTidalBrowseMode)browseMode
-                          searchType:(JLTidalSearchType)searchType {
-    return browseMode == JLTidalBrowseModeSearchResults &&
-           searchType == JLTidalSearchTypeArtists;
+bool isShowingPlaylists(BrowseMode mode, LibrarySection section) {
+    return mode == BrowseMode::LibraryList && section == LibrarySection::Playlists;
 }
 
-+ (BOOL)isShowingPlaylistsInBrowseMode:(JLTidalBrowseMode)browseMode
-                        librarySection:(JLTidalLibrarySection)librarySection {
-    return browseMode == JLTidalBrowseModeLibraryList &&
-           librarySection == JLTidalLibrarySectionPlaylists;
+bool isDrillDown(BrowseMode mode) {
+    return mode != BrowseMode::SearchResults && mode != BrowseMode::LibraryList;
 }
 
-+ (BOOL)isDrillDownMode:(JLTidalBrowseMode)browseMode {
-    return browseMode != JLTidalBrowseModeSearchResults &&
-           browseMode != JLTidalBrowseModeLibraryList;
+BrowseMode rootMode(PanelMode mode) {
+    return mode == PanelMode::Library ? BrowseMode::LibraryList : BrowseMode::SearchResults;
 }
 
-+ (JLTidalBrowseMode)rootModeForPanelMode:(JLTidalPanelMode)panelMode {
-    return panelMode == JLTidalPanelModeLibrary
-        ? JLTidalBrowseModeLibraryList
-        : JLTidalBrowseModeSearchResults;
-}
+// MARK: Pagination
 
-#pragma mark - Pagination
-
-+ (BOOL)shouldTriggerLoadMoreWithHasMore:(BOOL)hasMoreResults
-                           isLoadingMore:(BOOL)isLoadingMore
-                             isSearching:(BOOL)isSearching
-                            scrollOffset:(CGFloat)scrollOffset
-                           visibleHeight:(CGFloat)visibleHeight
-                           contentHeight:(CGFloat)contentHeight {
-    if (!hasMoreResults || isLoadingMore || isSearching) return NO;
+bool shouldLoadMore(const ScrollState &state) {
+    if (!state.hasMore || state.isLoadingMore || state.isSearching) return false;
     // Load more when within 100pt of the bottom
-    return scrollOffset + visibleHeight >= contentHeight - 100;
+    return state.offset + state.visibleHeight >= state.contentHeight - 100;
 }
 
-+ (NSInteger)offsetAfterSearchPageAtOffset:(NSInteger)requestOffset
-                             returnedCount:(NSInteger)returnedCount {
+std::int64_t offsetAfterSearchPage(std::int64_t requestOffset, std::int64_t returnedCount) {
     return requestOffset + returnedCount;
 }
 
-+ (BOOL)hasMorePagesAfterReturnedCount:(NSInteger)returnedCount
-                              pageSize:(NSInteger)pageSize {
+bool hasMorePages(std::int64_t returnedCount, std::int64_t pageSize) {
     return returnedCount >= pageSize;
 }
 
-#pragma mark - Navigation
+// MARK: Navigation
 
-+ (BOOL)backReturnsToArtistAlbumsFromMode:(JLTidalBrowseMode)browseMode
-                                hasArtist:(BOOL)hasArtist {
-    if (!hasArtist) return NO;
+bool backReturnsToArtistAlbums(BrowseMode mode, bool hasArtist) {
     // Both of these are reached *from* an artist's album list, so back belongs
     // there. Playlist tracks and library drill-downs have no artist level.
-    return browseMode == JLTidalBrowseModeArtistTopTracks ||
-           browseMode == JLTidalBrowseModeAlbumTracks;
+    return hasArtist && (mode == BrowseMode::ArtistTopTracks || mode == BrowseMode::AlbumTracks);
 }
 
-#pragma mark - Mode-change no-op rules
+// MARK: Quality badge
 
-+ (BOOL)searchTypeChangeIsNoOpFromType:(JLTidalSearchType)currentType
-                                toType:(JLTidalSearchType)newType
-                            browseMode:(JLTidalBrowseMode)browseMode {
-    return newType == currentType && browseMode == JLTidalBrowseModeSearchResults;
-}
-
-
-+ (nullable NSString *)displayQualityForAudioQuality:(nullable NSString *)audioQuality
-                                           mediaTags:(nullable NSArray<NSString *> *)mediaTags {
+std::optional<std::string> displayQuality(const std::optional<std::string> &audioQuality,
+                                          const std::optional<std::vector<std::string>> &mediaTags) {
     // No mediaMetadata in the response: nothing better to go on.
-    if (mediaTags == nil) return audioQuality;
+    if (!mediaTags) return audioQuality;
 
     // mediaTags lists the formats Tidal actually holds, so it decides in both
     // directions. Previously it could only cap a lossless claim downward, and a
     // release whose audioQuality lagged behind a HIRES_LOSSLESS tag was shown
     // as merely lossless.
-    BOOL hasHiRes = NO, hasLossless = NO;
-    for (NSString *tag in mediaTags) {
-        if ([tag isEqualToString:@"HIRES_LOSSLESS"]) hasHiRes = YES;
-        else if ([tag isEqualToString:@"LOSSLESS"] || [tag isEqualToString:@"MQA"]) hasLossless = YES;
-    }
+    const auto has = [&](std::string_view tag) { return std::ranges::find(*mediaTags, tag) != mediaTags->end(); };
+    if (has("HIRES_LOSSLESS")) return "HI_RES_LOSSLESS";
+    const bool hasLossless = has("LOSSLESS") || has("MQA");
 
-    if (hasHiRes) return @"HI_RES_LOSSLESS";
-
-    BOOL claimsLossless = [audioQuality isEqualToString:@"LOSSLESS"] ||
-                          [audioQuality isEqualToString:@"HI_RES"] ||
-                          [audioQuality isEqualToString:@"HI_RES_LOSSLESS"];
+    const bool claimsLossless =
+        audioQuality == "LOSSLESS" || audioQuality == "HI_RES" || audioQuality == "HI_RES_LOSSLESS";
     if (!claimsLossless) {
         // Tags promise lossless while audioQuality says otherwise: believe the tags.
-        return hasLossless ? @"LOSSLESS" : audioQuality;
+        return hasLossless ? std::optional<std::string>("LOSSLESS") : audioQuality;
     }
-
     // A lossless claim is only kept when a lossless format is really on offer.
-    return hasLossless ? audioQuality : @"HIGH";
+    return hasLossless ? audioQuality : std::optional<std::string>("HIGH");
 }
 
-+ (BOOL)librarySectionChangeIsNoOpFromSection:(JLTidalLibrarySection)currentSection
-                                    toSection:(JLTidalLibrarySection)newSection
-                                   browseMode:(JLTidalBrowseMode)browseMode {
-    return newSection == currentSection && browseMode == JLTidalBrowseModeLibraryList;
+// MARK: Mode-change no-op rules
+
+bool isSearchTypeChangeNoOp(SearchType current, SearchType next, BrowseMode mode) {
+    return next == current && mode == BrowseMode::SearchResults;
 }
 
-@end
+bool isLibrarySectionChangeNoOp(LibrarySection current, LibrarySection next, BrowseMode mode) {
+    return next == current && mode == BrowseMode::LibraryList;
+}
+
+JL_COMPONENT_END
