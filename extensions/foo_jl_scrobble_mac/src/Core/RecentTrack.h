@@ -30,8 +30,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Create a synthetic now-playing entry from local playback data
 + (instancetype)trackFromScrobbleTrack:(ScrobbleTrack *)scrobbleTrack;
 
-/// Human-readable relative time string (e.g., "now", "2m ago", "1h ago", "3d ago")
-- (NSString *)relativeTimeString;
+/// The same as a value of the core
+- (jl::scrobble::RecentPlay)play;
 
 @end
 

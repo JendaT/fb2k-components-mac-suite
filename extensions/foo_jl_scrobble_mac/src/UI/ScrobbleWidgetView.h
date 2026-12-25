@@ -2,7 +2,8 @@
 //  ScrobbleWidgetView.h
 //  foo_jl_scrobble_mac
 //
-//  Custom NSView for displaying Last.fm stats widget
+//  Custom NSView for displaying Last.fm stats widget. What it shows and where
+//  is worked out in scrobble/WidgetViewModel.h.
 //
 
 #pragma once
@@ -15,7 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 @class RecentTrack;
 @class ScrobbleWidgetView;
 
-/// View state for the widget
+// The numbers are those of the enums in scrobble/WidgetTypes.h
+
 typedef NS_ENUM(NSInteger, ScrobbleWidgetState) {
     ScrobbleWidgetStateLoading,      // Initial load in progress
     ScrobbleWidgetStateNotAuth,      // User not authenticated
@@ -24,7 +26,6 @@ typedef NS_ENUM(NSInteger, ScrobbleWidgetState) {
     ScrobbleWidgetStateError         // Error occurred
 };
 
-/// Chart time period types
 typedef NS_ENUM(NSInteger, ScrobbleChartPeriod) {
     ScrobbleChartPeriodWeekly = 0,   // 7 day
     ScrobbleChartPeriodMonthly,      // 1 month
@@ -32,7 +33,6 @@ typedef NS_ENUM(NSInteger, ScrobbleChartPeriod) {
     ScrobbleChartPeriodCount         // Sentinel for counting
 };
 
-/// Chart item types
 typedef NS_ENUM(NSInteger, ScrobbleChartType) {
     ScrobbleChartTypeAlbums = 0,     // Top albums
     ScrobbleChartTypeArtists,        // Top artists
@@ -40,13 +40,11 @@ typedef NS_ENUM(NSInteger, ScrobbleChartType) {
     ScrobbleChartTypeCount           // Sentinel for counting
 };
 
-/// Widget display styles
 typedef NS_ENUM(NSInteger, ScrobbleDisplayStyle) {
     ScrobbleDisplayStyleDefault = 0,     // Grid layout with square album art
     ScrobbleDisplayStylePlayback2025     // Bubble layout with circular images
 };
 
-/// Widget view mode (top-level content switch)
 typedef NS_ENUM(NSInteger, ScrobbleWidgetViewMode) {
     ScrobbleWidgetViewModeCharts = 0,   // Top charts (albums/artists/tracks by period)
     ScrobbleWidgetViewModeTracks,       // Recent scrobbled tracks list
@@ -107,22 +105,14 @@ typedef ScrobbleChartPeriod ScrobbleChartPage;
 
 // View mode
 @property (nonatomic, assign) ScrobbleWidgetViewMode viewMode;
-@property (nonatomic, copy, nullable) NSString *viewModeTitle;
 
 // Current chart settings
 @property (nonatomic, assign) ScrobbleChartPeriod currentPeriod;
 @property (nonatomic, assign) ScrobbleChartType currentType;
-@property (nonatomic, copy, nullable) NSString *periodTitle;  // e.g., "Weekly"
-@property (nonatomic, copy, nullable) NSString *typeTitle;    // e.g., "Top Albums"
-
-// Legacy alias
-@property (nonatomic, assign) ScrobbleChartPage currentPage;  // Maps to currentPeriod
-@property (nonatomic, copy, nullable) NSString *chartTitle;   // Maps to combined title
 
 // Album grid data
 @property (nonatomic, copy, nullable) NSArray<TopAlbum *> *topAlbums;
 @property (nonatomic, strong, nullable) NSDictionary<NSURL*, NSImage*> *albumImages;  // Loaded images by URL
-@property (nonatomic, assign) NSInteger maxAlbums;  // Max albums to show (for scaling)
 
 // Recent tracks data (for Tracks view mode)
 @property (nonatomic, copy, nullable) NSArray<RecentTrack *> *recentTracks;
@@ -137,7 +127,6 @@ typedef ScrobbleChartPeriod ScrobbleChartPage;
 @property (nonatomic, assign) NSInteger streakDays;               // Current streak length (0 = no streak)
 @property (nonatomic, assign) BOOL streakNeedsContinuation;       // No scrobbles today, streak at risk
 @property (nonatomic, assign) BOOL streakDiscoveryInProgress;     // Discovery still running
-@property (nonatomic, assign) NSInteger streakDaysChecked;        // Days checked so far (for progress)
 @property (nonatomic, assign) BOOL streakEnabled;                 // Whether streak display is enabled
 
 // Display style
@@ -160,18 +149,6 @@ typedef ScrobbleChartPeriod ScrobbleChartPage;
 
 // Set display style with optional animation
 - (void)setDisplayStyle:(ScrobbleDisplayStyle)style animated:(BOOL)animated;
-
-// Get API period string
-+ (NSString *)apiPeriodForPeriod:(ScrobbleChartPeriod)period;
-
-// Get display titles
-+ (NSString *)titleForPeriod:(ScrobbleChartPeriod)period;
-+ (NSString *)titleForType:(ScrobbleChartType)type;
-+ (NSString *)titleForViewMode:(ScrobbleWidgetViewMode)mode;
-
-// Legacy aliases
-+ (NSString *)periodForPage:(ScrobbleChartPage)page;
-+ (NSString *)titleForPage:(ScrobbleChartPage)page;
 
 @end
 

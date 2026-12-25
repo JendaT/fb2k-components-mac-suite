@@ -27,11 +27,16 @@
     return [self trackWithPlay:jl::scrobble::nowPlayingLine(scrobbleTrack.coreTrack)];
 }
 
-- (NSString *)relativeTimeString {
+- (jl::scrobble::RecentPlay)play {
     jl::scrobble::RecentPlay play;
+    play.name = jl::str(self.name);
+    play.artist = jl::str(self.artist);
+    play.albumName = jl::optStr(self.albumName);
+    play.imageUrl = jl::str(self.imageURL.absoluteString);
+    play.pageUrl = jl::str(self.lastfmURL.absoluteString);
     play.playedAt = ScrobbleWallTime(self.scrobbleDate);
     play.isNowPlaying = self.isNowPlaying;
-    return jl::ns(jl::scrobble::relativeTimeText(play, *ScrobbleWallTime([NSDate date])));
+    return play;
 }
 
 @end

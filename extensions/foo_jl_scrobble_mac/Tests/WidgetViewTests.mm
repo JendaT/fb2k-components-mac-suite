@@ -276,13 +276,10 @@ public:
             view.profileImage = on(0) ? plainImage({64, 64}) : nil;
         } else if (what == "mode") {
             view.viewMode = (ScrobbleWidgetViewMode)whole(a.at(0));
-            view.viewModeTitle = [ScrobbleWidgetView titleForViewMode:view.viewMode];
         } else if (what == "period") {
             view.currentPeriod = (ScrobbleChartPeriod)whole(a.at(0));
-            view.periodTitle = [ScrobbleWidgetView titleForPeriod:view.currentPeriod];
         } else if (what == "type") {
             view.currentType = (ScrobbleChartType)whole(a.at(0));
-            view.typeTitle = [ScrobbleWidgetView titleForType:view.currentType];
         } else if (what == "style") {
             [view setDisplayStyle:styleNamed(a.at(0)) animated:NO];
         } else if (what == "albums") {

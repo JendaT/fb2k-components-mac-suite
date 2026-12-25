@@ -20,6 +20,7 @@
 #import "ScrobbleColorUtils.h"
 
 #include "scrobble/WidgetSlideshow.h"
+#include "scrobble/WidgetTypes.h"
 
 using namespace jl::scrobble;
 
@@ -178,11 +179,8 @@ using namespace jl::scrobble;
 - (void)loadView {
     _widgetView = [[ScrobbleWidgetView alloc] initWithFrame:NSMakeRect(0, 0, 200, 300)];
     _widgetView.delegate = self;
-    _widgetView.maxAlbums = scrobble_config::getWidgetMaxAlbums();
     _widgetView.currentPeriod = _currentPeriod;
     _widgetView.currentType = _currentType;
-    _widgetView.periodTitle = [ScrobbleWidgetView titleForPeriod:_currentPeriod];
-    _widgetView.typeTitle = [ScrobbleWidgetView titleForType:_currentType];
     _widgetView.streakEnabled = scrobble_config::isStreakDisplayEnabled();
 
     // Set view mode from config
@@ -194,7 +192,6 @@ using namespace jl::scrobble;
     }
     _currentRecentTrackCount = scrobble_config::getWidgetRecentTrackCount();
     _widgetView.viewMode = _currentViewMode;
-    _widgetView.viewModeTitle = [ScrobbleWidgetView titleForViewMode:_currentViewMode];
     _widgetView.recentTrackCount = _currentRecentTrackCount;
 
     // Slideshow settings from config
@@ -215,10 +212,7 @@ using namespace jl::scrobble;
 
     // Set background settings from config
     _widgetView.useGlassBackground = scrobble_config::isWidgetGlassBackground();
-    int64_t bgColor = scrobble_config::getWidgetBackgroundColor();
-    if (bgColor != 0) {
-        _widgetView.backgroundColor = [self colorFromARGB:(uint32_t)bgColor];
-    }
+    _widgetView.backgroundColor = ScrobbleWidgetBackground(scrobble_config::getWidgetBackgroundColor());
 
     // Don't set autoresizingMask - let foobar2000's layout system handle it
     // (matching AlbumArtController behavior which works correctly)
@@ -404,7 +398,6 @@ using namespace jl::scrobble;
         // Set the type first so switching to Charts fetches only once
         _currentType = type;
         _widgetView.currentType = type;
-        _widgetView.typeTitle = [ScrobbleWidgetView titleForType:type];
         [self switchToViewMode:ScrobbleWidgetViewModeCharts];
     }
 }
@@ -457,7 +450,6 @@ using namespace jl::scrobble;
 - (void)switchToPeriod:(ScrobbleChartPeriod)period {
     _currentPeriod = period;
     _widgetView.currentPeriod = period;
-    _widgetView.periodTitle = [ScrobbleWidgetView titleForPeriod:period];
 
     // Keep existing content visible, show loading overlay
     _widgetView.isRefreshing = YES;
@@ -469,7 +461,6 @@ using namespace jl::scrobble;
 - (void)switchToType:(ScrobbleChartType)type {
     _currentType = type;
     _widgetView.currentType = type;
-    _widgetView.typeTitle = [ScrobbleWidgetView titleForType:type];
 
     // Keep existing content visible, show loading overlay
     _widgetView.isRefreshing = YES;
@@ -488,7 +479,6 @@ using namespace jl::scrobble;
 
     _currentViewMode = mode;
     _widgetView.viewMode = mode;
-    _widgetView.viewModeTitle = [ScrobbleWidgetView titleForViewMode:mode];
 
     scrobble_config::setWidgetViewMode(mode == ScrobbleWidgetViewModeTracks ? "tracks" : "charts");
 
@@ -584,9 +574,7 @@ using namespace jl::scrobble;
 #pragma mark - Cache Management
 
 - (NSString *)cacheKeyForPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
-    NSString *periodStr = [ScrobbleWidgetView apiPeriodForPeriod:period];
-    NSString *typeStr = [ScrobbleWidgetView titleForType:type];
-    return [NSString stringWithFormat:@"%@_%@", periodStr, typeStr];
+    return [NSString stringWithFormat:@"%s_%s", apiPeriod((ChartPeriod)period), title((ChartKind)type)];
 }
 
 - (ScrobbleWidgetCacheEntry *)cachedEntryForPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
@@ -693,7 +681,7 @@ using namespace jl::scrobble;
 
     NSString *username = auth.username;
     NSInteger maxAlbums = scrobble_config::getWidgetMaxAlbums();
-    NSString *period = [ScrobbleWidgetView apiPeriodForPeriod:_currentPeriod];
+    NSString *period = @(apiPeriod((ChartPeriod)_currentPeriod));
     ScrobbleChartPeriod fetchPeriod = _currentPeriod;
     ScrobbleChartType fetchType = _currentType;
 
@@ -1362,7 +1350,6 @@ using namespace jl::scrobble;
         self.widgetView.streakDays = 0;
         self.widgetView.streakNeedsContinuation = NO;
         self.widgetView.streakDiscoveryInProgress = NO;
-        self.widgetView.streakDaysChecked = 0;
         [self.widgetView refreshDisplay];
 
         // Start fresh discovery if still authenticated
@@ -1378,7 +1365,6 @@ using namespace jl::scrobble;
     _widgetView.streakDays = cache.streakDays;
     _widgetView.streakNeedsContinuation = (!cache.scrobbledToday && cache.streakDays > 0);
     _widgetView.streakDiscoveryInProgress = cache.discoveryInProgress;
-    _widgetView.streakDaysChecked = cache.lastCheckedDay;
 
     [_widgetView refreshDisplay];
 }
@@ -1404,12 +1390,7 @@ using namespace jl::scrobble;
             [self.widgetView refreshDisplay];
         } else if ([setting isEqualToString:@"backgroundColor"]) {
             // Update background color
-            int64_t argb = scrobble_config::getWidgetBackgroundColor();
-            if (argb != 0) {
-                self.widgetView.backgroundColor = [self colorFromARGB:(uint32_t)argb];
-            } else {
-                self.widgetView.backgroundColor = nil;  // Use system default
-            }
+            self.widgetView.backgroundColor = ScrobbleWidgetBackground(scrobble_config::getWidgetBackgroundColor());
             [self.widgetView refreshDisplay];
         }
     });
@@ -1420,12 +1401,6 @@ using namespace jl::scrobble;
 - (BOOL)isWebURL:(NSURL *)url {
     NSString *scheme = url.scheme.lowercaseString;
     return [scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"];
-}
-
-#pragma mark - Color Conversion
-
-- (NSColor *)colorFromARGB:(uint32_t)argb {
-    return ScrobbleColorFromARGB(argb);
 }
 
 @end

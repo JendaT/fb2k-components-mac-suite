@@ -26,6 +26,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (instancetype)albumWithItem:(const jl::scrobble::ChartItem &)item;
 
+/// The same as a value of the core
+- (jl::scrobble::ChartItem)item;
+
 @end
 
 NS_ASSUME_NONNULL_END

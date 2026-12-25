@@ -25,7 +25,7 @@ mac_test() {
     core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
         -I "$PROJECT_DIR/Tests/stub/foobar2000" -DJL_OBJC_PREFIX=foo_jl_scrobble "-DJL_FIXTURES=\"${TEST_FIXTURES:-$PROJECT_DIR/Tests/fixtures}\"" \
         "$PROJECT_DIR/Tests/$test_file" "${@/#/$PROJECT_DIR/src/}" "$CORE_ROOT/shared/mac/MacBridge.mm" \
-        -framework AppKit -framework QuartzCore \
+        -framework AppKit -framework QuartzCore -framework CoreText \
         -o "$TEST_BUILD_DIR/$program"
 }
 
@@ -58,7 +58,8 @@ TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test scenario_tests ScenarioTests.m
 
 echo "==> Compiling unit tests (Widget view)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test widget_view_tests WidgetViewTests.mm \
-    UI/ScrobbleWidgetView.mm Core/{RecentTrack,TopAlbum,ScrobbleTrack}.mm
+    UI/ScrobbleWidgetView.mm Core/{RecentTrack,TopAlbum,ScrobbleTrack}.mm \
+    ../../../shared/mac/{MacText.mm,MacCalendar.mm,MacClock.cpp}
 
 echo "==> Compiling unit tests (Colours)..."
 mac_test color_utils_tests ColorUtilsTests.mm

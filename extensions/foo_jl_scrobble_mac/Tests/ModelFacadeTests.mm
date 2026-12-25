@@ -77,9 +77,9 @@ TEST(recent_track) {
         CHECK([t.imageURL.absoluteString isEqualToString:@"https://img.example/x.png"]);
         CHECK([t.lastfmURL.absoluteString isEqualToString:@"https://www.last.fm/music/x"]);
         CHECK(!t.isNowPlaying);
-        CHECK([t.relativeTimeString isEqualToString:@"2h ago"]);
+        CHECK(relativeTimeText(t.play, *ScrobbleWallTime([NSDate date])) == "2h ago");
         t.isNowPlaying = YES;
-        CHECK([t.relativeTimeString isEqualToString:@"Now Playing"]);
+        CHECK(relativeTimeText(t.play, *ScrobbleWallTime([NSDate date])) == "Now Playing");
         CHECK([RecentTrack trackWithPlay:RecentPlay()].scrobbleDate == nil);
     }
 }

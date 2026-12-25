@@ -10,6 +10,7 @@
 #include "common/Executor.h"
 #include "common/Http.h"
 #include "scrobble/ApiReply.h"
+#include "scrobble/ChartItem.h"
 #include "scrobble/LastFmReply.h"
 #include "scrobble/LastFmRequest.h"
 #include "scrobble/RecentPlay.h"
@@ -20,8 +21,6 @@ struct ApiKeys {
     std::string key;
     std::string secret;
 };
-
-enum class ChartKind { Albums, Artists, Tracks };
 
 /// Why a request failed, in words for the user and without its address, which has the key in it
 ApiError networkError(const Error& e);

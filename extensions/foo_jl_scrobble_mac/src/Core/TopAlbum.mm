@@ -23,6 +23,19 @@
     return album;
 }
 
+- (jl::scrobble::ChartItem)item {
+    jl::scrobble::ChartItem item;
+    item.name = jl::str(self.name);
+    item.artist = jl::str(self.artist);
+    item.playcount = self.playcount;
+    item.rank = self.rank;
+    item.imageUrl = jl::str(self.imageURL.absoluteString);
+    item.pageUrl = jl::str(self.lastfmURL.absoluteString);
+    item.musicBrainzId = jl::optStr(self.mbid);
+    item.albumName = jl::optStr(self.albumName);
+    return item;
+}
+
 - (NSString *)description {
     return [NSString stringWithFormat:@"<TopAlbum: %@ - %@ (%ld plays)>",
             self.artist, self.name, (long)self.playcount];
