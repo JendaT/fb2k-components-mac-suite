@@ -1,9 +1,9 @@
 //
-//  IntakeStatusModel.mm
+//  IntakeStatusModel.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 
 #include "intake/IntakeJson.h"
 #include "intake/IntakeLog.h"
@@ -11,7 +11,7 @@
 
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -218,4 +218,4 @@ StatusParseResult parseStatusRows(const Json &data) {
     return result;
 }
 
-} // namespace intake
+JL_COMPONENT_END

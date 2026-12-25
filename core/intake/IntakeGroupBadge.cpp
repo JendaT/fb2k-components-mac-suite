@@ -1,16 +1,16 @@
 //
-//  IntakeGroupBadge.mm
+//  IntakeGroupBadge.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeGroupBadge.h"
+#include "intake/IntakeGroupBadge.h"
 
-#include "IntakeReviewRule.h"
-#include "IntakeStatusModel.h"
+#include "intake/IntakeReviewRule.h"
+#include "intake/IntakeStatusModel.h"
 
 #include <cmath>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -101,4 +101,4 @@ const IntakeBadge *groupBadge(const std::vector<const IntakeRecord *> &memberRec
     return &root->badge;
 }
 
-} // namespace intake
+JL_COMPONENT_END

@@ -41,7 +41,7 @@
 #include <string>
 
 #include "IntakeActivity.h"
-#include "IntakeDecorationMap.h"  // IntakeIcon
+#include "intake/IntakeDecorationMap.h"  // IntakeIcon
 #include "IntakeNames.h"
 
 namespace intake JL_HIDDEN {

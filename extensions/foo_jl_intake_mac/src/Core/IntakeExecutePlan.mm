@@ -5,7 +5,7 @@
 
 #include "IntakeExecutePlan.h"
 
-#include "IntakeDecorationMap.h"
+#include "intake/IntakeDecorationMap.h"
 #include "intake/IntakeJson.h"
 #include "intake/IntakePath.h"
 

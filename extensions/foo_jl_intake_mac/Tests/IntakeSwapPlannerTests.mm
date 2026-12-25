@@ -30,7 +30,7 @@
 #include "intake/IntakeMountAliases.h"
 #include "intake/IntakePath.h"
 #include "../src/Core/IntakeSidecarMembers.h"
-#include "../src/Core/IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 #include "../src/Core/IntakeSwapPlanner.h"
 #include "intake/IntakeWatchSet.h"
 #include "TestHarness.h"

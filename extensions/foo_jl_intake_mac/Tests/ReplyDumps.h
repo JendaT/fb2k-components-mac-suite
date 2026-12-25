@@ -26,7 +26,7 @@
 #include "intake/IntakeJson.h"
 #include "intake/IntakePath.h"
 #include "../src/Core/IntakeSidecarMembers.h"
-#include "../src/Core/IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 #include "../src/Core/IntakeSwapPlanner.h"
 #include "intake/IntakeVersionGate.h"
 

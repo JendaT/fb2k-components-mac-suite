@@ -49,17 +49,18 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <string>
 #include <vector>
 
-#include "IntakeDecorationMap.h"
-#include "IntakeFields.h"
-#include "IntakeGroupBadge.h"
-#include "IntakeNames.h"
+#include "intake/IntakeDecorationMap.h"
+#include "intake/IntakeFields.h"
+#include "intake/IntakeGroupBadge.h"
 #include "common/Json.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 enum class IntakeStatus {
     New,
@@ -173,4 +174,4 @@ struct StatusParseResult {
 // then one summary line.
 StatusParseResult parseStatusRows(const Json &data);
 
-} // namespace intake
+JL_COMPONENT_END

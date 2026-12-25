@@ -178,7 +178,7 @@
 #include <vector>
 
 #include "IntakeCommandArgs.h"
-#include "IntakeDecorationMap.h"
+#include "intake/IntakeDecorationMap.h"
 #include "intake/IntakeLibraryIndex.h"
 #include "IntakeLoadPolicy.h"
 #include "intake/IntakeMountAliases.h"

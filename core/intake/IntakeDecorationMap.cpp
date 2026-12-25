@@ -1,18 +1,18 @@
 //
-//  IntakeDecorationMap.mm
+//  IntakeDecorationMap.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeDecorationMap.h"
+#include "intake/IntakeDecorationMap.h"
 
-#include "IntakeGroupBadge.h"
-#include "IntakeReviewRule.h"
-#include "IntakeStatusModel.h"
+#include "intake/IntakeGroupBadge.h"
+#include "intake/IntakeReviewRule.h"
+#include "intake/IntakeStatusModel.h"
 #include "intake/IntakeTargetPath.h"
 
 #include <algorithm>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 const char *const kTooltipNeedsReview = "needs review";
 const char *const kTooltipPlacing = "placing \xE2\x80\x94 see intake status";  // U+2014 em dash
@@ -263,4 +263,4 @@ IntakeRowVisual rowVisualFor(const IntakeRecord &record, const IntakePalette &pa
     return v;
 }
 
-} // namespace intake
+JL_COMPONENT_END

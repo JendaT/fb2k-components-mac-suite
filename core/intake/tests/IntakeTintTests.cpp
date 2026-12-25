@@ -1,6 +1,6 @@
 //
-//  IntakeTintTests.mm
-//  foo_jl_intake_mac
+//  IntakeTintTests.cpp
+//  foo_jl_intake
 //
 //  The row colour settings (PLAN.md B10, 3.9): packing sRGB components to
 //  0xRRGGBBAA and back (rounding at .5, clamping, alpha, 0), the stored
@@ -10,22 +10,17 @@
 //  does a tint of alpha 0x99 or more, which keeps its background).
 //  Pure: no files, no configStore.
 //
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
-// TEST_DEPS: src/Core/IntakeGroupBadge.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeStatusModel.h"
-#include "../src/Core/IntakeTint.h"
-#include "TestHarness.h"
+#include "intake/IntakeStatusModel.h"
+#include "intake/IntakeTint.h"
+#include "intake/tests/Suite.h"
 
 #include <cmath>
 #include <limits>
 #include <map>
 #include <string>
 
-using namespace intake;
+using namespace jl::intake;
 
 static void testSlots() {
     g_context = "slots";
@@ -188,13 +183,10 @@ static void testOffReachesTheRow() {
     CHECK(v.bgTint == 0x3FB95000 && v.iconColor == 0x3FB950FF, "alpha 0 is kept; the icon is opaque");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testSlots();
-        testPacking();
-        testParse();
-        testPaletteFromSettings();
-        testOffReachesTheRow();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testSlots();
+    testPacking();
+    testParse();
+    testPaletteFromSettings();
+    testOffReachesTheRow();
 }

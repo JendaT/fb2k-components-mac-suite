@@ -6,15 +6,13 @@
 //  that a share is gone. IntakeSidecarMembersTests has the rest.
 //
 // TEST_DEPS: src/Core/IntakeSidecarMembers.mm
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
-// TEST_DEPS: src/Core/IntakeGroupBadge.mm
 //
 // Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
 
-#include "../src/Core/IntakeDecorationMap.h"
+#include "intake/IntakeDecorationMap.h"
 #include "../src/Core/IntakeSidecarFiles.h"
-#include "../src/Core/IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 #include "intake/IntakePath.h"

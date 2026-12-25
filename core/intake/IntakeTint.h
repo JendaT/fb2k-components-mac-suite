@@ -37,16 +37,17 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
 
-#include "IntakeDecorationMap.h"
-#include "IntakeNames.h"
+#include "intake/IntakeDecorationMap.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // --- the six settings ---
 
@@ -136,4 +137,4 @@ PaletteSettings paletteFromSettings(const std::function<int64_t(const char *key)
 // "placed 0xFF00FFFF, rejected none"; "" when there are none.
 std::string describePaletteChanges(const IntakePalette &palette);
 
-} // namespace intake
+JL_COMPONENT_END

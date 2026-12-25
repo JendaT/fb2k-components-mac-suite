@@ -1,14 +1,14 @@
 //
-//  IntakeFields.mm
+//  IntakeFields.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeFields.h"
+#include "intake/IntakeFields.h"
 
-#include "IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 #include "intake/IntakeTargetPath.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -48,4 +48,4 @@ IntakeFieldValues fieldValuesFor(const IntakeRecord &record) {
     return v;
 }
 
-} // namespace intake
+JL_COMPONENT_END

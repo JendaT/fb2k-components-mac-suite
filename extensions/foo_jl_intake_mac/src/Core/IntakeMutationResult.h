@@ -66,7 +66,7 @@
 #include "IntakeCommandArgs.h"
 #include "intake/IntakeEnvelope.h"
 #include "IntakeNames.h"
-#include "IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 
 namespace intake JL_HIDDEN {
 

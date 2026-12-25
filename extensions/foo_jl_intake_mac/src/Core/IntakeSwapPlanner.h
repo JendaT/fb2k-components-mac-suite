@@ -72,7 +72,7 @@
 #include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
 #include "IntakeSidecarMembers.h"
-#include "IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 #include "intake/IntakePlacedFiles.h"
 
 namespace intake JL_HIDDEN {

@@ -44,7 +44,7 @@
 #include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
 #include "IntakeSnapshot.h"
-#include "IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 #include "intake/IntakeVersionGate.h"
 
 namespace intake JL_HIDDEN {

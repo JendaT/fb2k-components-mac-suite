@@ -7,7 +7,6 @@
 //
 // TEST_DEPS: src/Core/IntakeActionTable.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 // Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.

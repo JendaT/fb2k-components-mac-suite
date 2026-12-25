@@ -7,7 +7,7 @@
 
 #include "intake/IntakeLog.h"
 #include "intake/IntakeSettingsParse.h"
-#include "../Core/IntakeTint.h"
+#include "intake/IntakeTint.h"
 
 namespace intake JL_HIDDEN {
 namespace config {

@@ -1,26 +1,21 @@
 //
-//  IntakeDecorationMapTests.mm
-//  foo_jl_intake_mac
+//  IntakeDecorationMapTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeDecorationMap: every row of doc 04 v1.2's "Row
 //  decorations" table, the B13 tooltip (per status, per missing field, and
 //  with CLI 0.5.0's placement_blocker and review_signals),
 //  palette overrides and the mirrored icon enum. Synthetic records only.
 //
-// TEST_DEPS: src/Core/IntakeReviewRule.mm
-// TEST_DEPS: src/Core/IntakeGroupBadge.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeDecorationMap.h"
-#include "../src/Core/IntakeStatusModel.h"
-#include "TestHarness.h"
+#include "intake/IntakeDecorationMap.h"
+#include "intake/IntakeStatusModel.h"
+#include "intake/tests/Suite.h"
 
 #include <initializer_list>
 #include <string>
 
-using namespace intake;
+using namespace jl::intake;
 
 // SimPlaylist DebugDummyDecorator.mm colours (PLAN.md 3.9 defaults).
 static constexpr IntakeRgba kBlue = 0x4A90D938;
@@ -518,15 +513,12 @@ static void testConsistency() {
           "a tooltip difference is a different visual");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testTable();
-        testTooltips();
-        testBlockers();
-        testReviewSignals();
-        testPalette();
-        testIconOnOpaqueTint();
-        testConsistency();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testTable();
+    testTooltips();
+    testBlockers();
+    testReviewSignals();
+    testPalette();
+    testIconOnOpaqueTint();
+    testConsistency();
 }

@@ -10,7 +10,7 @@
 #include "intake/IntakePath.h"
 #include "intake/IntakeSettingsParse.h"  // lexicalAbsolutePath
 #include "IntakeSidecarMembers.h"
-#include "IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 #include "intake/IntakeTargetPath.h"  // nfcText
 
 #include <algorithm>

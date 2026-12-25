@@ -9,18 +9,16 @@
 //  (cancel, deadline, an unreachable share), and the POSIX access against a
 //  temp directory. Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
-// TEST_DEPS: src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeDecorationMap.h"
+#include "intake/IntakeDecorationMap.h"
 #include "intake/IntakePath.h"
 #include "../src/Core/IntakeSidecarMembers.h"
-#include "../src/Core/IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 #include "TestHarness.h"
 
 #include <atomic>

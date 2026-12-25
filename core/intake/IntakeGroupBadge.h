@@ -45,13 +45,14 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <string>
 #include <vector>
 
-#include "IntakeDecorationMap.h"
-#include "IntakeNames.h"
+#include "intake/IntakeDecorationMap.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct IntakeRecord;
 
@@ -92,4 +93,4 @@ const IntakeRecord *groupRoot(const std::vector<const IntakeRecord *> &memberRec
 // shown. Points into the record (valid while the caller holds its snapshot).
 const IntakeBadge *groupBadge(const std::vector<const IntakeRecord *> &memberRecords);
 
-} // namespace intake
+JL_COMPONENT_END

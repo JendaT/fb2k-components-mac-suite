@@ -1,14 +1,14 @@
 //
-//  IntakeTint.mm
+//  IntakeTint.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeTint.h"
+#include "intake/IntakeTint.h"
 
 #include <cmath>
 #include <cstdio>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 const char *tintKey(TintSlot slot) {
     switch (slot) {
@@ -143,4 +143,4 @@ std::string describePaletteChanges(const IntakePalette &palette) {
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

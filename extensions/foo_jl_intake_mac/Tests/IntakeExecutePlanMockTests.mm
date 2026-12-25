@@ -8,9 +8,8 @@
 // TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeActionTable.mm
-// TEST_DEPS: src/Core/IntakeReviewRule.mm src/Core/IntakeCliRunner.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeDecorationMap.mm
-// TEST_DEPS: src/Core/IntakeGroupBadge.mm
+// TEST_DEPS: src/Core/IntakeCliRunner.mm
+// TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm

@@ -12,7 +12,7 @@
 #include "intake/IntakeLog.h"
 #include "intake/IntakePath.h"
 #include "IntakeSidecarFiles.h"
-#include "IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 #include "IntakeSwapPlanner.h"
 #include "intake/IntakeVersionGate.h"
 

@@ -11,13 +11,13 @@
 // TEST_DEPS: src/Core/IntakeActionTable.mm src/Core/IntakeActivity.mm src/Core/IntakeAutoScan.mm
 // TEST_DEPS: src/Core/IntakeAutoScanResult.mm src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCollections.mm src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeDoctor.mm
+// TEST_DEPS: src/Core/IntakeDoctor.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeExecutePlan.mm src/Core/IntakeExecuteTracker.mm
-// TEST_DEPS: src/Core/IntakeFields.mm src/Core/IntakeGcPlan.mm src/Core/IntakeGroupBadge.mm src/Core/IntakeIncome.mm
+// TEST_DEPS: src/Core/IntakeGcPlan.mm src/Core/IntakeIncome.mm
 // TEST_DEPS: src/Core/IntakeMutationResult.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeReviewRule.mm
+// TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeSetupModel.mm src/Core/IntakeSetupSpec.mm src/Core/IntakeSidecarMembers.mm
-// TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSwapPlanner.mm src/Core/IntakeTagReview.mm
+// TEST_DEPS: src/Core/IntakeSwapPlanner.mm src/Core/IntakeTagReview.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //

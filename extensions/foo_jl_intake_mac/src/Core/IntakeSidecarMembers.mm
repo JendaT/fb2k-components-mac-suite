@@ -7,7 +7,7 @@
 
 #include "intake/IntakeJson.h"
 #include "intake/IntakeLog.h"
-#include "IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 
 #include <unordered_set>
 

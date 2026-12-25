@@ -32,13 +32,13 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
 
-#include "IntakeNames.h"
-
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct IntakeRecord;
 
@@ -67,4 +67,4 @@ struct IntakeFieldValues {
 // See the top of this file.
 IntakeFieldValues fieldValuesFor(const IntakeRecord &record);
 
-} // namespace intake
+JL_COMPONENT_END

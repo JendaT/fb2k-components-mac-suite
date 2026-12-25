@@ -5,7 +5,7 @@
 
 #include "IntakeActionTable.h"
 
-#include "IntakeReviewRule.h"
+#include "intake/IntakeReviewRule.h"
 
 #include <algorithm>
 #include <unordered_set>

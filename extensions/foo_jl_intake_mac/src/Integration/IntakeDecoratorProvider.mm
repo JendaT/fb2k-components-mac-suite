@@ -49,8 +49,8 @@
 #include "IntakeNativePath.h"
 
 #include "intake/IntakeDecorStats.h"
-#include "../Core/IntakeDecorationMap.h"
-#include "../Core/IntakeGroupBadge.h"
+#include "intake/IntakeDecorationMap.h"
+#include "intake/IntakeGroupBadge.h"
 #include "intake/IntakeLog.h"
 #include "../Core/IntakeView.h"
 #include "../../../../shared/jl_decorator_api.h"

@@ -7,7 +7,7 @@
 //  is named "(scan running)" there.
 //
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeActionTable.mm src/Core/IntakeReviewRule.mm
+// TEST_DEPS: src/Core/IntakeActionTable.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 

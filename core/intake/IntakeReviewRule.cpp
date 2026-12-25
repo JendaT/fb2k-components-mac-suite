@@ -1,17 +1,17 @@
 //
-//  IntakeReviewRule.mm
+//  IntakeReviewRule.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeReviewRule.h"
+#include "intake/IntakeReviewRule.h"
 
-#include "IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 bool recordNeedsReview(const IntakeRecord &record) {
     if (!record.needsReview) return false;
     return record.status == IntakeStatus::Resolved || record.status == IntakeStatus::Proposed;
 }
 
-} // namespace intake
+JL_COMPONENT_END

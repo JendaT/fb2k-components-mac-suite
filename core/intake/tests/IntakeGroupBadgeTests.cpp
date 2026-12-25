@@ -1,6 +1,6 @@
 //
-//  IntakeGroupBadgeTests.mm
-//  foo_jl_intake_mac
+//  IntakeGroupBadgeTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeGroupBadge: every rule of doc 04 v1.2's group
 //  header badge (confidence, "yours", amber on review or low confidence,
@@ -8,19 +8,15 @@
 //  the confidence format, the palette, and the group rule (one root only;
 //  unmapped members ignored; mixed roots hide the badge). Synthetic records.
 //
-// TEST_DEPS: src/Core/IntakeReviewRule.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeGroupBadge.h"
-#include "../src/Core/IntakeStatusModel.h"
-#include "TestHarness.h"
+#include "intake/IntakeGroupBadge.h"
+#include "intake/IntakeStatusModel.h"
+#include "intake/tests/Suite.h"
 
 #include <cmath>
 #include <string>
 
-using namespace intake;
+using namespace jl::intake;
 
 static const std::string kArrow = "\xE2\x86\x92";
 static const std::string kDot = " \xC2\xB7 ";
@@ -278,15 +274,12 @@ static void testGroupRule() {
     CHECK(groupBadge({&resolved, &resolved}) == nullptr, "one root that shows no badge: none");
 }
 
-int main() {
-    @autoreleasepool {
-        testFormat();
-        testPlain();
-        testHidden();
-        testYours();
-        testAmber();
-        testSlotPending();
-        testGroupRule();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testFormat();
+    testPlain();
+    testHidden();
+    testYours();
+    testAmber();
+    testSlotPending();
+    testGroupRule();
 }

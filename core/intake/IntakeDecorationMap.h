@@ -73,12 +73,12 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstdint>
 #include <string>
 
-#include "IntakeNames.h"
-
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct IntakeRecord;
 
@@ -195,4 +195,4 @@ inline constexpr IntakeRgba rowIconColor(IntakeRgba tint) {
     return (tint & 0xFFu) >= kRowIconLabelColourAlpha ? 0 : opaqueColor(tint);
 }
 
-} // namespace intake
+JL_COMPONENT_END

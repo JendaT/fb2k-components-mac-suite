@@ -53,14 +53,12 @@
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm src/Core/IntakeSnapshot.mm
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
+// TEST_DEPS: src/Core/IntakeSidecarMembers.mm src/Core/IntakeSnapshot.mm
 // TEST_DEPS: src/Core/IntakeLoadPolicy.mm src/Core/IntakeView.mm
 // TEST_DEPS: src/Core/IntakeIncome.mm
 // TEST_DEPS: src/Core/IntakeAutoScan.mm
-// TEST_DEPS: src/Core/IntakeGroupBadge.mm src/Core/IntakeRootErrors.mm
+// TEST_DEPS: src/Core/IntakeRootErrors.mm
 // TEST_DEPS: src/Core/IntakeSwapPlanner.mm
-// TEST_DEPS: src/Core/IntakeFields.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_DEPS: src/Core/IntakeSidecarFiles.mm

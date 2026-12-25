@@ -25,12 +25,12 @@
 
 #pragma once
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct IntakeRecord;
 
 bool recordNeedsReview(const IntakeRecord &record);
 
-} // namespace intake
+JL_COMPONENT_END

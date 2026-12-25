@@ -18,7 +18,6 @@
 //  Synthetic records only.
 //
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 

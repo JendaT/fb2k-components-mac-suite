@@ -1,6 +1,6 @@
 //
-//  IntakeStatusModelTests.mm
-//  foo_jl_intake_mac
+//  IntakeStatusModelTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeStatusModel (one record per `status --json` row,
 //  doc 03 v1.2), including the rows of the mock CLI's `default` (contract
@@ -8,22 +8,19 @@
 //  placement_blocker, quality, review_signals) scenarios. Synthetic data
 //  only; the mock runs with INTAKE_MOCK_STATE in a fresh temp directory.
 //
-// TEST_DEPS: src/Core/IntakePathNS.mm
-//
-
-#import <Foundation/Foundation.h>
 
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeLog.h"
-#include "../src/Core/IntakeStatusModel.h"
-#include "TestHarness.h"
+#include "intake/IntakeStatusModel.h"
+#include "intake/tests/Suite.h"
 #include "intake/IntakeJson.h"
 
 #include <map>
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 static std::vector<std::string> g_logLines;
 
 static void captureLog(LogLevel level, const char *message) {
@@ -255,18 +252,15 @@ static void testReasons() {
           "an unknown blocker is kept as given");
 }
 
-int main(void) {
+TEST(suite) {
     setLogBackend(captureLog);
     setLogLevel(LogLevel::Info);
-    @autoreleasepool {
-        testFullRow();
-        testProposalFields();
-        testFlagsAndPlaced();
-        testDrops();
-        testDataShapes();
-        testPathsAndStatuses();
-        testReasons();
-    }
+    testFullRow();
+    testProposalFields();
+    testFlagsAndPlaced();
+    testDrops();
+    testDataShapes();
+    testPathsAndStatuses();
+    testReasons();
     setLogBackend(nullptr);
-    TEST_MAIN_END();
 }

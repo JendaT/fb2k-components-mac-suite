@@ -141,7 +141,7 @@
 #include "intake/IntakeSettingsParse.h"
 #include "../Core/IntakeSetupModel.h"
 #include "../Core/IntakeSetupState.h"
-#include "../Core/IntakeTint.h"
+#include "intake/IntakeTint.h"
 #include "intake/IntakeWatchSet.h"
 
 #import "../../../../shared/PreferencesCommon.h"

@@ -10,10 +10,7 @@
 //  records only.
 //
 // TEST_DEPS: src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakeSnapshot.mm src/Core/IntakeDecorationMap.mm
-// TEST_DEPS: src/Core/IntakeReviewRule.mm
-// TEST_DEPS: src/Core/IntakeGroupBadge.mm
-// TEST_DEPS: src/Core/IntakeFields.mm src/Core/IntakeStatusModel.mm
+// TEST_DEPS: src/Core/IntakeSnapshot.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 

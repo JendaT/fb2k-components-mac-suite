@@ -59,7 +59,7 @@
 #include <vector>
 
 #include "IntakeNames.h"
-#include "IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 
 namespace intake JL_HIDDEN {
 

@@ -8,7 +8,7 @@
 // TEST_DEPS: src/Core/IntakeMutationResult.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeRootErrors.mm src/Core/IntakeStatusModel.mm
+// TEST_DEPS: src/Core/IntakeRootErrors.mm
 // TEST_DEPS: src/Core/IntakeActivity.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
@@ -22,7 +22,7 @@
 #include "../src/Core/IntakeErrorMap.h"
 #include "../src/Core/IntakeMutationResult.h"
 #include "../src/Core/IntakeRootErrors.h"
-#include "../src/Core/IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 

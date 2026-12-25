@@ -4,7 +4,6 @@
 //
 //  The status rows that the mock CLI writes, per scenario.
 //
-// TEST_DEPS: src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 //
 // Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
@@ -13,8 +12,9 @@
 #import <Foundation/Foundation.h>
 
 #include "intake/IntakeEnvelope.h"
+#include "../src/Core/IntakeNames.h"
 #include "intake/IntakeLog.h"
-#include "../src/Core/IntakeStatusModel.h"
+#include "intake/IntakeStatusModel.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 #include "intake/IntakeJson.h"

@@ -64,7 +64,7 @@
 
 #import "../fb2k_sdk.h"
 
-#include "../Core/IntakeDecorationMap.h"
+#include "intake/IntakeDecorationMap.h"
 #include "../Core/IntakeNames.h"
 
 #include <cstdint>
