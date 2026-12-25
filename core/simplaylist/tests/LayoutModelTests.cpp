@@ -450,6 +450,57 @@ int main(void) {
         CHECK_EQ(emptyModel.dropPositionNearY(50, kDropRadius), 0, "no rows: position 0");
     }
 
+    // --- An input changed with no rebuild since: header rows follow it, subgroup rows and padding are the last rebuild's ---
+    {
+        const auto headerRows = [](const LayoutModel &m) {
+            std::vector<int64_t> rows;
+            for (size_t g = 0; g < m.groupStarts().size(); g++) rows.push_back(m.rowForGroupHeader((int64_t)g));
+            return rows;
+        };
+        const auto indexes = [](const LayoutModel &m) {
+            std::vector<int64_t> all;
+            for (int64_t row = 0; row < m.rowCount(); row++) all.push_back(m.playlistIndexForRow(row));
+            return all;
+        };
+        using Rows = std::vector<int64_t>;
+        const LayoutModel built = buildModel({12, {0, 5}, {8}, {1, 2}, 0, 20, 30});
+
+        g_context = "stale: style and inset";
+        LayoutModel m = built;
+        CHECK(headerRows(m) == Rows({0, 7}), "as built");
+        m.setHeaderDisplayStyle(3);
+        CHECK(headerRows(m) == Rows({0, 6}), "no header rows");
+        CHECK(indexes(m) == Rows({0, 1, 2, 3, 4, -1, 5, 6, 7, 8, 9, -1, 10, 11, -1, -1}), "the subgroup's row where it was");
+        m.setAlbumInset(6);
+        CHECK(headerRows(m) == Rows({0, 7}), "an inset brings them back");
+        CHECK(indexes(m) == Rows({-1, 0, 1, 2, 3, 4, -1, -1, 5, 6, 7, -1, 8, 9, 10, 11, -1, -1}), "every row as built");
+        m.setAlbumInset(0);
+        CHECK(headerRows(m) == Rows({0, 6}), "and none takes them away");
+
+        g_context = "stale: more groups";
+        m = built;
+        m.itemCount = 14;
+        m.setGroupStarts({0, 5, 9});
+        CHECK_EQ(m.cumulativePaddingBeforeGroup(2), 1, "a group past the padding has the last one's");
+        CHECK_EQ(m.cumulativePaddingBeforeGroup(5), 1, "however far past");
+        CHECK(headerRows(m) == Rows({0, 7, 13}), "its header row goes by that");
+        CHECK(indexes(m) == Rows({-1, 0, 1, 2, 3, 4, -1, -1, 5, 6, 7, -1, 8, -1, 9, 10, 11, 12, 13, -1, -1}), "every row");
+
+        g_context = "stale: fewer groups";
+        m = built;
+        m.setGroupStarts({0});
+        CHECK(indexes(m) == Rows({-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, 10, 11, -1, -1, -1}),
+              "the subgroup's row is found in a group that didn't have it");
+
+        g_context = "stale: more subgroups";
+        m = buildModel({9, {0, 3, 6}, {7}, {0, 0, 0}, 0, 20, 30});
+        CHECK(indexes(m) == Rows({-1, 0, 1, 2, -1, 3, 4, 5, -1, 6, -1, 7, 8}), "as built");
+        m.setSubgroupStarts({0, 1, 2, 7});
+        CHECK(headerRows(m) == Rows({0, 7, 11}), "header rows count them");
+        CHECK(indexes(m) == Rows({-1, 0, 1, 2, -1, -1, -1, -1, 3, 4, -1, -1, 6, 7, 8, -1}),
+              "the old subgroup's row is found in the group now there");
+    }
+
     // --- Randomized sweep (deterministic seed) ---
     seedRng(0x5EED5EED);
     for (int i = 0; i < 250; i++) {

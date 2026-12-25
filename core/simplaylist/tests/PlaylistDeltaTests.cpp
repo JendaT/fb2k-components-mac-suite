@@ -934,14 +934,14 @@ int main() {
             GroupLayout withFingerprint = *old;
             withFingerprint.fingerprint = 0x1234;
             applied = applyDelta(withFingerprint, accumulated({mod({{4, 5}}, 10)}));
-            CHECK(applied.shifted->groupStarts == withFingerprint.groupStarts, "a modify moves no start, so it copies none");
-            CHECK(applied.shifted->groupHeaders == withFingerprint.groupHeaders, "or header");
-            CHECK(applied.shifted->groupDurations == withFingerprint.groupDurations, "or duration");
+            CHECK(applied.shifted->groupStarts.same(withFingerprint.groupStarts), "a modify moves no start, so it copies none");
+            CHECK(applied.shifted->groupHeaders.same(withFingerprint.groupHeaders), "or header");
+            CHECK(applied.shifted->groupDurations.same(withFingerprint.groupDurations), "or duration");
             CHECK(applied.shifted->fingerprint == 0, "the fingerprint is for whoever holds the list");
             CHECK(applied.shifted->specKey == withFingerprint.specKey, "the spec stays");
 
             applied = applyDelta(withFingerprint, accumulated({ord(2, 4, 10)}));
-            CHECK(applied.shifted->groupStarts == withFingerprint.groupStarts, "nor does a reorder");
+            CHECK(applied.shifted->groupStarts.same(withFingerprint.groupStarts), "nor does a reorder");
         }
 
         {
@@ -1242,9 +1242,9 @@ int main() {
                 bool starts, headers, subgroupStarts, subgroupHeaders, durations;
             };
             const auto keptOf = [](const GroupLayout &now, const GroupLayout &before) {
-                return Kept{now.groupStarts == before.groupStarts, now.groupHeaders == before.groupHeaders,
-                            now.subgroupStarts == before.subgroupStarts, now.subgroupHeaders == before.subgroupHeaders,
-                            now.groupDurations == before.groupDurations};
+                return Kept{now.groupStarts.same(before.groupStarts), now.groupHeaders.same(before.groupHeaders),
+                            now.subgroupStarts.same(before.subgroupStarts), now.subgroupHeaders.same(before.subgroupHeaders),
+                            now.groupDurations.same(before.groupDurations)};
             };
             // The edit at `at`, its shifted layout and its span, with the span checked against the whole list's.
             const auto edit = [&](size_t at, int how, Kept *shiftedKept, Kept *resultKept) {

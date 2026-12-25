@@ -329,8 +329,9 @@ int main() {
 
         {
             g_context = "a header with anything in it";
-            GroupLayout layout = makeGroupLayout(3, 3, {0, 1, 2}, {"", "\u0000x", "\U0001F3B5 \\ \t"}, {}, {});
-            layout.groupDurations = {0, 0, 0};
+            GroupLayout layout = makeGroupLayout(
+                4, 4, {0, 1, 2, 3}, {"", std::string("\0x", 2), "\U0001F3B5 \\ \t", "\xEF\xBB\xBFz"}, {}, {});
+            layout.groupDurations = {0, 0, 0, 0};
             layout.specKey = "x";
             GroupLayoutPtr back = decodeGroupCache(encodeGroupCache(layout));
             CHECK(back != nullptr, "decodes");

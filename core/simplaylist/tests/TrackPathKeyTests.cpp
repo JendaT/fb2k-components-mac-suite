@@ -36,6 +36,11 @@ int main() {
     g_context = "edge";
     const std::string invalid = std::string("file:///M/A\xFF") + "B";
     CHECK(nfcPathKey(invalid.c_str(), 0) == invalid + "\n0", "invalid UTF-8 keys as its bytes");
+    CHECK(nfcPathKey("\xA9 X", 0) == "\xEF\xBF\xBD X\n0", "a copyright sign from Latin-1 reads as U+FFFD");
+    CHECK(nfcPathKey("A\xA9", 0) == "A\xEF\xBF\xBD\n0", "at the end too");
+    CHECK(nfcPathKey("\xA9\xFF", 0) == "\xA9\xFF\n0", "not beside what's invalid anyway");
+    CHECK(nfcPathKey("\xEF\xBB\xBFX", 0) == "X\n0", "a byte order mark in front goes");
+    CHECK(nfcPathKey("\xEF\xBB\xBF\xEF\xBB\xBFX", 0) == "\xEF\xBB\xBFX\n0", "one of two");
     CHECK(nfcPathKey(nullptr, 2) == std::string("\n2"), "null keys as the subsong alone");
 
     TEST_MAIN_END();

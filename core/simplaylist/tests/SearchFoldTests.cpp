@@ -44,6 +44,14 @@ int main() {
     CHECK_FOLD("Caf\xC3\xA9\nNo\xC3\xABl", "cafe\nnoel", "a newline kept between fields");
     CHECK_FOLD(std::string("AB\xFF") + "C", std::string("ab\xFF") + "c", "invalid UTF-8 lowered as ASCII");
 
+    g_context = "fold, bytes the host's tags have";
+    CHECK_FOLD("\xA9 X", "\xEF\xBF\xBD x", "a copyright sign from Latin-1 reads as U+FFFD");
+    CHECK_FOLD("A\xA9", "a\xEF\xBF\xBD", "at the end too");
+    CHECK_FOLD("\xC3\x89\xA9", "e\xEF\xBF\xBD", "and after a whole character");
+    CHECK_FOLD("\xA9\xFF", "\xA9\xFF", "not beside what's invalid anyway");
+    CHECK_FOLD("\xEF\xBB\xBFX", "x", "a byte order mark in front goes");
+    CHECK_FOLD("\xEF\xBB\xBF\xEF\xBB\xBFX", "\xEF\xBB\xBFx", "one of two");
+
     g_context = "tagKey";
     const auto same = [](const char *a, const char *b, const char *what) { CHECK(tagKey(a) == tagKey(b), what); };
     same("House", "hOUSE", "ASCII case");
@@ -57,6 +65,7 @@ int main() {
     CHECK(tagKey("Deep House") != tagKey("House"), "so does another word");
     CHECK(tagKey("House") == "house", "the key itself");
     CHECK(tagKey("AB\xFF") == "ab\xFF", "invalid UTF-8 lowered as ASCII");
+    CHECK(tagKey("\xC3\x89\xA9") == "\xC3\xA9\xEF\xBF\xBD", "a copyright sign from Latin-1 reads as U+FFFD");
     CHECK(tagKey(" \t").empty(), "white space alone has none");
     TEST_MAIN_END();
 }

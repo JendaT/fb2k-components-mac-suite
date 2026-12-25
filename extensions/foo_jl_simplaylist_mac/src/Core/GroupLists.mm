@@ -7,6 +7,8 @@
 
 #include "Bridge.h"
 
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -14,7 +16,11 @@ namespace {
 
 id objectOf(int64_t value) { return @(value); }
 id objectOf(double value) { return @(value); }
-id objectOf(const std::string &value) { return jl::ns(value); }
+id objectOf(const std::string &value) {
+    // Foundation takes one byte order mark in front as no part of the text. The list's text has one only if it's meant.
+    constexpr std::string_view kMark = "\xEF\xBB\xBF";
+    return value.starts_with(kMark) ? jl::ns(std::string(kMark) + value) : jl::ns(value);
+}
 
 }  // namespace
 

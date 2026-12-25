@@ -127,6 +127,11 @@ int main() {
             CHECK(threw, "past the end throws, as any array does");
             NSArray<NSString *> *texts = arrayOf(SharedList<std::string>{"M\xc3\xa1j", "\xff", ""});
             CHECK([texts isEqualToArray:(@[@"M\u00e1j", @"", @""])], "texts, one that isn't UTF-8 empty");
+            NSArray<NSString *> *marked = arrayOf(SharedList<std::string>{"\xEF\xBB\xBFx", "\xEF\xBB\xBF"});
+            CHECK_EQ(marked[0].length, 2, "a byte order mark in a text stays");
+            CHECK([marked[0] characterAtIndex:0] == 0xFEFF && [marked[0] characterAtIndex:1] == 'x', "in front of the rest");
+            CHECK_EQ(marked[1].length, 1, "and one alone");
+            CHECK(textList(marked) == SharedList<std::string>({"\xEF\xBB\xBFx", "\xEF\xBB\xBF"}), "and back");
             CHECK_EQ(arrayOf(SharedList<double>{}).count, 0, "none");
             CHECK(indexList(numbers) == SharedList<int64_t>({3, 1, 2}) && indexList(nil).empty(), "and back");
             CHECK(textList(@[@"M\u00e1j"]) == SharedList<std::string>({"M\xc3\xa1j"}), "texts and back");

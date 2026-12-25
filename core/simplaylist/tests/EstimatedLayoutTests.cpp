@@ -292,9 +292,9 @@ int main() {
 
             GroupLayout full = makeGroupLayout(200, 200, {0, 50}, {"A", "B"}, {}, {});
             d = deriveDisplayLayout(full, p, 10);
-            CHECK(d.groupStarts == full.groupStarts, "a full layout has nothing to estimate: its own starts");
-            CHECK(d.groupHeaders == full.groupHeaders, "its own headers");
-            CHECK(d.subgroupStarts == full.subgroupStarts, "its own subgroups");
+            CHECK(d.groupStarts.same(full.groupStarts), "a full layout has nothing to estimate: its own starts");
+            CHECK(d.groupHeaders.same(full.groupHeaders), "its own headers");
+            CHECK(d.subgroupStarts.same(full.subgroupStarts), "its own subgroups");
             CHECK((d.detectedGroups == IndexRange{0, 2}), "all of them");
 
             d = deriveDisplayLayout(flatLayout(7), p, 10);
