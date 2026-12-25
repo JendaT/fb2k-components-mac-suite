@@ -3,7 +3,7 @@
 struct Tine { float x, z, up, down; float time, strength, soft, len; };   // z: comb pull; up, down: plume
 struct Drop { float x, y, r, time; float colour, seed, rings, spare; };
 
-inline float bakeSig(constant U& u) { return u.w + u.h * 0.37 + u.p0 * 91.7 + u.p1 * 53.1 + u.p2 * 37.3 + u.p3 * 17.9 + u.fineCount * 0.001 + 1; }
+inline float bakeSig(constant U& u) { return u.w + u.h * 0.37 + u.p0 * 91.7 + u.p1 * 53.1 + u.p2 * 37.3 + u.p3 * 17.9 + u.p5 * 29.3 + u.scale * 5.7 + u.fineCount * 0.001 + 1; }
 inline float lens(float level) { return 0.05 + 0.87 * pow(saturate(level), 0.8); }   // loudness to half-height
 
 kernel void seal(constant U& u [[buffer(0)]], device float4* st [[buffer(8)]]) {

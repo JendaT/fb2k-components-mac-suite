@@ -22,7 +22,7 @@ kernel void prepare(constant U& u [[buffer(0)]], const device float4* feat [[buf
                     texture2d<float> track [[texture(0)]], uint i [[thread_position_in_grid]]) {
     if (i) return;
     float sig = u.w * 1.37 + u.h * 7.1 + u.dur * 3.3 + u.p0 * 91 + u.p7 * 23 + u.scale;
-    s.a.x = (sig != s.a.x || u.frame < 2) ? sig : -sig;                       // negative would mean "clean"
+    s.a.x = (sig != abs(s.a.x) || u.frame < 2) ? sig : -sig;                  // negative means "clean"
     bool dirty = s.a.x > 0;
     if (dirty) {
         uint hist[64]; for (int k = 0; k < 64; ++k) hist[k] = 0;
