@@ -1,25 +1,23 @@
 //
-//  IntakeAutoScanResult.mm
+//  IntakeAutoScanResult.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeAutoScanResult.h"
+#include "intake/IntakeAutoScanResult.h"
 
-#include "IntakeJsonNS.h"
-
-#include <cstdio>
 #include <unordered_set>
 
+#include "common/Numbers.h"
+#include "intake/IntakeJson.h"
 #include "intake/IntakePath.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
-std::string utf8(id value) {
-    if (![value isKindOfClass:[NSString class]]) return std::string();
-    const char *bytes = [(NSString *)value UTF8String];
-    return bytes ? std::string(bytes) : std::string();
+const Json::Array *arrayIn(const Json &object, std::string_view key) {
+    const Json *value = object.find(key);
+    return value != nullptr ? value->asArray() : nullptr;
 }
 
 std::string plural(size_t n, const char *one, const char *many) {
@@ -27,9 +25,7 @@ std::string plural(size_t n, const char *one, const char *many) {
 }
 
 std::string secondsText(double seconds) {
-    char buf[32];
-    snprintf(buf, sizeof buf, "%.1f s", seconds < 0 ? 0.0 : seconds);
-    return buf;
+    return num::fixed(seconds < 0 ? 0.0 : seconds, 1) + " s";
 }
 
 // "CODE: msg" (no path), for the status bar's short reason.
@@ -65,37 +61,31 @@ ActivityResult failedWith(std::string reason, const std::string &line) {
 
 } // anonymous namespace
 
-ScanReply readScanReply(const Json &json) {
-    const id data = foundationValue(json);
+ScanReply readScanReply(const Json &data) {
     ScanReply reply;
-    if (![data isKindOfClass:[NSArray class]]) return reply;
-    for (id block in (NSArray *)data) {
-        if (![block isKindOfClass:[NSDictionary class]]) continue;
-        id written = ((NSDictionary *)block)[@"written"];
-        if ([written isKindOfClass:[NSArray class]]) {
+    const Json::Array *blocks = data.asArray();
+    if (blocks == nullptr) return reply;
+    for (const Json &block : *blocks) {
+        if (const Json::Array *written = arrayIn(block, "written")) {
             reply.counted = true;
-            reply.writtenCount += [(NSArray *)written count];
-            for (id row in (NSArray *)written) {
-                if (![row isKindOfClass:[NSDictionary class]]) continue;
-                NSDictionary *fields = (NSDictionary *)row;
+            reply.writtenCount += written->size();
+            for (const Json &row : *written) {
                 ScanWrittenRoot root;
-                root.id = utf8(fields[@"id"]);
+                root.id = textOrEmpty(row.find("id"));
                 if (root.id.empty()) continue;
-                root.rootPath = utf8(fields[@"root_path"]);
-                root.status = utf8(fields[@"status"]);
-                root.tierEligible = utf8(fields[@"tier_eligible"]);
+                root.rootPath = textOrEmpty(row.find("root_path"));
+                root.status = textOrEmpty(row.find("status"));
+                root.tierEligible = textOrEmpty(row.find("tier_eligible"));
                 reply.written.push_back(std::move(root));
             }
         }
-        id kept = ((NSDictionary *)block)[@"kept"];
-        if ([kept isKindOfClass:[NSArray class]]) {
+        if (const Json::Array *kept = arrayIn(block, "kept")) {
             reply.counted = true;
-            reply.keptCount += [(NSArray *)kept count];
+            reply.keptCount += kept->size();
         }
-        id deferred = ((NSDictionary *)block)[@"deferred"];
-        if ([deferred isKindOfClass:[NSArray class]]) {
-            for (id path in (NSArray *)deferred) {
-                std::string text = utf8(path);
+        if (const Json::Array *deferred = arrayIn(block, "deferred")) {
+            for (const Json &path : *deferred) {
+                std::string text = textOrEmpty(&path);
                 if (!text.empty()) reply.deferred.push_back(std::move(text));
             }
         }
@@ -114,12 +104,12 @@ std::string autoScanErrorsText(const std::vector<CliError> &errors) {
 }
 
 ScanFollowUp proposeAfterScan(const std::string &income, const std::string &incomePath, CliOutcome scanOutcome,
-                              const ScanReply &reply, bool skipLowQuality) {
+                              const ScanReply &reply, bool skipLowQuality, path::Style style) {
     ScanFollowUp out;
     if (scanOutcome != CliOutcome::Ok && scanOutcome != CliOutcome::Partial) return out;
 
     std::string incomeKey;
-    const bool haveIncomeKey = normalizePath(incomePath, incomeKey) == PathStatus::Ok;
+    const bool haveIncomeKey = normalizePath(incomePath, incomeKey, style) == PathStatus::Ok;
     std::string rootKey;
     std::unordered_set<std::string> seen;
     for (const ScanWrittenRoot &w : reply.written) {
@@ -128,7 +118,7 @@ ScanFollowUp proposeAfterScan(const std::string &income, const std::string &inco
             out.skipped.push_back(w.id + " (" + (w.status.empty() ? std::string("no status") : w.status) + ")");
             continue;
         }
-        if (haveIncomeKey && normalizePath(w.rootPath, rootKey) == PathStatus::Ok && rootKey == incomeKey) {
+        if (haveIncomeKey && normalizePath(w.rootPath, rootKey, style) == PathStatus::Ok && rootKey == incomeKey) {
             out.skipped.push_back(w.id + " (the income folder itself)");
             continue;
         }
@@ -244,4 +234,4 @@ AutoScanOutcome autoScanOutcome(const std::string &income, const CliResult &resu
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

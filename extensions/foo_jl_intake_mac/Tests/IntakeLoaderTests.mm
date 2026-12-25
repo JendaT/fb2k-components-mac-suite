@@ -49,8 +49,7 @@
 //  Hermetic: every state directory is a fresh temp directory; the mount
 //  tables are synthetic.
 //
-// TEST_DEPS: src/Core/IntakeCliRunner.mm
-// TEST_DEPS: src/Core/IntakeCliChoice.mm
+// TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
@@ -60,7 +59,7 @@
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeLinkReader.h"
-#include "../src/Core/IntakeCliChoice.h"
+#include "../src/Core/IntakeCliMac.h"
 #include "../src/Core/IntakeLoader.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeRootErrors.h"

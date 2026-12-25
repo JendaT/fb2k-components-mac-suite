@@ -1,18 +1,14 @@
 //
-//  IntakeCliRunner.mm
+//  IntakeCliRunner.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeCliRunner.h"
+#include "intake/IntakeCliRunner.h"
 
-#include "IntakeCliChoice.h"
-#include "IntakePathChecks.h"
+#include "common/Numbers.h"
 #include "intake/IntakeLog.h"
 
-#include <cstdio>
-#include <memory>
-
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 void logCliResult(const CliResult &r) {
     if (!isLogEnabled(LogLevel::Debug)) return;
@@ -39,24 +35,12 @@ void logCliResult(const CliResult &r) {
             line += ", wait failed";
             break;
     }
-    char seconds[32];
-    snprintf(seconds, sizeof seconds, "%.2f s", r.process.elapsedSeconds);
-    line += std::string(", ") + seconds;
+    line += ", " + num::fixed(r.process.elapsedSeconds, 2) + " s";
     if (!r.envelope.errors.empty()) {
         line += ", errors:";
         for (const CliError &e : r.envelope.errors) line += " " + e.code;
     }
     logDebug(line);
-}
-
-std::string defaultCliOutputDirectory() {
-    @autoreleasepool {
-        NSString *caches =
-            NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
-        if (caches.length == 0) return std::string();
-        const char *path = [caches stringByAppendingPathComponent:@"foo_jl_intake"].fileSystemRepresentation;
-        return path ? std::string(path) : std::string();
-    }
 }
 
 CliBudgetEvent budgetEventFor(CommandClass commandClass) {
@@ -84,11 +68,11 @@ bool commandClassUsesFiles(CommandClass commandClass) {
     return true;
 }
 
-bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRequest &request,
-                     const CliRunOptions &options, dispatch_queue_t queue,
+bool startCliCommand(ProcessService &processes, const CliHost &host, const CliConfig &config,
+                     const CliRequest &request, const CliRunOptions &options, std::shared_ptr<Lane> callbacks,
                      CliBudgetHandler onBudget, CliCompletion completion, std::string *refusal) {
     const CliCommand command = request.command;
-    CliInvocation inv = buildInvocation(config, request, cliFilesOnDisk());
+    CliInvocation inv = buildInvocation(config, request, host.files, host.style);
 
     if (inv.status == BuildStatus::Ok && commandClassUsesFiles(inv.commandClass) &&
         options.outputDirectory.empty()) {
@@ -101,18 +85,17 @@ bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRe
         return false;
     }
 
-    if (!queue) queue = dispatch_get_main_queue();
-
     if (inv.status == BuildStatus::NoCli) {
         logDebug(std::string(cliCommandName(command)) + ": " + inv.message);
         auto result = std::make_shared<CliResult>();
         result->command = command;
         result->commandClass = inv.commandClass;
         result->envelope = hostNoCli(inv.message);
-        CliCompletion done = std::move(completion);
-        dispatch_async(queue, ^{
+        auto deliver = [result, done = std::move(completion)] {
             if (done) done(std::move(*result));
-        });
+        };
+        if (callbacks) callbacks->post(std::move(deliver));
+        else host.executor->postMain(std::move(deliver));
         return true;
     }
 
@@ -167,7 +150,7 @@ bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRe
     const CommandClass cls = inv.commandClass;
     const CliBudgetEvent event = budgetEventFor(cls);
     const std::string bundledPath = config.cliSource == CliSource::Bundled ? config.cliPath : std::string();
-    ProcessBudgetHandler budget = [onBudget, command, event](pid_t) {
+    ProcessBudgetHandler budget = [onBudget, command, event](std::int64_t) {
         if (event == CliBudgetEvent::LaneRelease) {
             logDebug(std::string(cliCommandName(command)) +
                      " dry run: still running at the lane budget; no timeout reported (execute is excepted)");
@@ -176,18 +159,21 @@ bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRe
         }
         if (onBudget) onBudget(event);
     };
-    runner.start(std::move(spec), queue, options.onSpawn, std::move(budget),
-                 [completion, command, cls, bundledPath](ProcessResult &&process) {
-                     CliResult result;
-                     result.command = command;
-                     result.commandClass = cls;
-                     const std::string why =
-                         bundledPath.empty() ? std::string() : bundledFailureText(process, bundledPath);
-                     result.envelope = why.empty() ? interpretProcessResult(process) : hostNoCli(why);
-                     result.process = std::move(process);
-                     if (completion) completion(std::move(result));
-                 });
+    processes.start(std::move(spec), std::move(callbacks), options.onSpawn, std::move(budget),
+                    [completion, command, cls, bundledPath, ask = host.bundledFailure](ProcessResult &&process) {
+                        CliResult result;
+                        result.command = command;
+                        result.commandClass = cls;
+                        std::string why;
+                        if (!bundledPath.empty() && ask) {
+                            why = bundledFailureText(
+                                process, [&](const ProcessResult &r) { return ask(r, bundledPath); });
+                        }
+                        result.envelope = why.empty() ? interpretProcessResult(process) : hostNoCli(why);
+                        result.process = std::move(process);
+                        if (completion) completion(std::move(result));
+                    });
     return true;
 }
 
-} // namespace intake
+JL_COMPONENT_END

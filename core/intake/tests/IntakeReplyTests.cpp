@@ -31,6 +31,7 @@ static const std::vector<Reply> kReplies = {
     {"execute-dry-run", executeDryRun},
     {"gc-dry-run", gcDryRun},
     {"sidecar", sidecar},
+    {"scan", scan},
     {"init", init},
     {"bootstrap", bootstrap},
     {"tags", tags},

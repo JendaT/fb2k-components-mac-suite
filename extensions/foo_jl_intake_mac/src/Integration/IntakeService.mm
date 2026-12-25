@@ -21,8 +21,7 @@
 #include "IntakeStatusProvider.h"
 #include "IntakeTagFlow.h"
 
-#include "../Core/IntakeCliChoice.h"
-#include "../Core/IntakeCliRunner.h"
+#include "../Core/IntakeCliMac.h"
 #include "intake/IntakeCommandArgs.h"
 #include "../Core/IntakeEnvironment.h"
 #include "intake/IntakeDoctor.h"

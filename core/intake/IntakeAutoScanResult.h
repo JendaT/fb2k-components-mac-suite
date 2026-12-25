@@ -82,13 +82,10 @@
 //  it (tools/intake commands-p3.ts cmdPropose). A root left with no target
 //  (E_NO_TARGET) stays resolved.
 //
-//  Thread-safety: pure functions; readScanReply reads Foundation objects
-//  (call it inside an autorelease pool, as GCD and the main thread give).
+//  Thread-safety: pure functions.
 //
 
 #pragma once
-
-#import <Foundation/Foundation.h>
 
 #include <cstddef>
 #include <functional>
@@ -97,13 +94,12 @@
 
 #include "intake/IntakeActivity.h"         // ActivityResult
 #include "intake/IntakeAutoScan.h"         // AutoScanExit
-#include "IntakeCliRunner.h"        // CliResult
+#include "intake/IntakeCliRunner.h"        // CliResult
 #include "intake/IntakeEnvelope.h"         // CliError, CliOutcome
 #include "intake/IntakeMutationResult.h"   // MutationRoot
-#include "IntakeNames.h"
 #include "common/Json.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // One root a scan wrote (data[].written[]).
 struct ScanWrittenRoot {
@@ -121,7 +117,7 @@ struct ScanReply {
     std::vector<std::string> deferred;     // every block's `deferred` paths, as given
 };
 
-// See the top of this file. nil, or any other shape, is a reply with no
+// See the top of this file. null, or any other shape, is a reply with no
 // counts.
 ScanReply readScanReply(const Json &data);
 
@@ -188,7 +184,8 @@ struct ScanFollowUp {
 // (AutoScanOutcome::reply); `skipLowQuality`: the CLI is 0.5.0 or later
 // (IntakeCapabilities cliReportsBlockers).
 ScanFollowUp proposeAfterScan(const std::string &income, const std::string &incomePath, CliOutcome scanOutcome,
-                              const ScanReply &reply, bool skipLowQuality = false);
+                              const ScanReply &reply, bool skipLowQuality = false,
+                              path::Style style = path::kNative);
 
 // "propose: starting after auto-scan of local for 2 roots: itk_a itk_b".
 std::string autoScanProposeStartLine(const std::string &income, const std::vector<std::string> &ids);
@@ -199,4 +196,4 @@ std::string autoScanProposeStartLine(const std::string &income, const std::vecto
 // propose continues)".
 std::string autoScanProposeBudgetLine(const std::string &income);
 
-} // namespace intake
+JL_COMPONENT_END

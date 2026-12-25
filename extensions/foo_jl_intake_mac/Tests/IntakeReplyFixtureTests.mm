@@ -7,8 +7,7 @@
 //  for those of the Mac component; IntakeReplyTests has the others. Then the
 //  output of a detached run, and the run files the component writes.
 //
-// TEST_DEPS: src/Core/IntakeAutoScanResult.mm src/Core/IntakeCliChoice.mm
-// TEST_DEPS: src/Core/IntakeCliRunner.mm
+// TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
@@ -33,7 +32,6 @@ static void same(const std::string &what, bool ok) {
 }
 
 static const std::vector<Reply> kReplies = {
-    {"scan", scan},
     {"run-execute", runFile},
     {"run-tag-write", runFile},
     {"detached", [](std::string_view text) { return envelope(parseDetachedOutput(text)); }},

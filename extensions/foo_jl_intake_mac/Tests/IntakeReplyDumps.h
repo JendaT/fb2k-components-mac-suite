@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include "../src/Core/IntakeAutoScanResult.h"
 #include "../src/Core/IntakeExecuteTracker.h"
 #include "../src/Core/IntakeNames.h"
 #include "intake/tests/ReplyDumps.h"
@@ -15,22 +14,6 @@
 namespace reply_dumps {
 
 using namespace intake;
-
-inline Lines scan(std::string_view text) {
-    Dump d;
-    const ScanReply r = readScanReply(parseJsonValue(text));
-    d.put("counted", r.counted);
-    d.put("writtenCount", r.writtenCount);
-    d.put("keptCount", r.keptCount);
-    d.each("written", r.written, [&](const ScanWrittenRoot &root) {
-        d.put("id", root.id);
-        d.put("rootPath", root.rootPath);
-        d.put("status", root.status);
-        d.put("tierEligible", root.tierEligible);
-    });
-    d.put("deferred", r.deferred);
-    return d.lines;
-}
 
 inline Lines runFile(std::string_view text) {
     Dump d;

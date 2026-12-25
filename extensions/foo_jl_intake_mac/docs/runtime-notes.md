@@ -11,7 +11,7 @@ Settings are in [`hidden-options.md`](hidden-options.md).
 
 ### One call
 
-[`core/intake/IntakeCommandArgs.h`, `src/Core/IntakeProcess.h`, `src/Core/IntakeCliRunner.h`]
+[`core/intake/IntakeCommandArgs.h`, `src/Core/IntakeProcess.h`, `core/intake/IntakeCliRunner.h`]
 
 - **No shell.** The argv goes to `posix_spawn` as given, so a collection
   name like `[A & B]` or a reject reason reaches the CLI byte for byte.
@@ -70,7 +70,7 @@ Calls are classified by command, whatever their flags (except `tag-apply
   dry-run, tag-write and detached calls are left running; their results are
   no longer handled.
 - **Output files** (every class but ReadOnly) go to
-  `~/Library/Caches/foo_jl_intake/` [`src/Core/IntakeCliRunner.h`
+  `~/Library/Caches/foo_jl_intake/` [`src/Core/IntakeCliMac.h`
   `defaultCliOutputDirectory`]. A mutating call writes
   `intake-<pid>-<seq>-<ms>.out` and `.err`. They are read after exit and
   deleted. A runner's first such call into the folder also deletes
@@ -308,7 +308,7 @@ empty.
 
 ## Automatic income scan (B12)
 
-[`core/intake/IntakeAutoScan.h`, `src/Core/IntakeAutoScanResult.h`,
+[`core/intake/IntakeAutoScan.h`, `core/intake/IntakeAutoScanResult.h`,
 `src/Integration/IntakeAutoScanDriver.h`, `IntakeActions.h`; doc 04
 "Automatic income scan"]
 

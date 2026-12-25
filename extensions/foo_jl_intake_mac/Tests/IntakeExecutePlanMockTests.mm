@@ -4,9 +4,8 @@
 //
 //  The execute dry run of the mock CLI through CliRunner and its parser.
 //
-// TEST_DEPS: src/Core/IntakeCliRunner.mm
+// TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
@@ -15,7 +14,7 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeCliRunner.h"
+#include "../src/Core/IntakeCliMac.h"
 #include "intake/IntakeExecutePlan.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"

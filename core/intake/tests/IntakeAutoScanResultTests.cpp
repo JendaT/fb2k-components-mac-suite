@@ -1,6 +1,6 @@
 //
-//  IntakeAutoScanResultTests.mm
-//  foo_jl_intake_mac
+//  IntakeAutoScanResultTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeAutoScanResult (B12): the scan reply read leniently
 //  (nil, not an array, blocks that are no objects, missing or mistyped
@@ -20,22 +20,18 @@
 //  like a new one), and an older CLI's reply with either. Envelopes
 //  from CLI-shaped JSON through parseEnvelope. Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-// TEST_FRAMEWORKS: CoreServices
 //
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeAutoScanResult.h"
-#include "JsonTestSupport.h"
-#include "TestHarness.h"
+#include "intake/IntakeAutoScanResult.h"
+#include "intake/IntakeJson.h"
+#include "intake/tests/Suite.h"
 
 #include <initializer_list>
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 
 namespace {
 
@@ -120,32 +116,26 @@ void testReply() {
     g_context = "reply";
     ScanReply r = readScanReply(Json());
     CHECK(!r.counted && r.writtenCount == 0 && r.keptCount == 0 && r.written.empty(), "nil: nothing known");
-    r = readScanReply(jsonOf(@{@"written" : @[]}));
+    r = readScanReply(parseJsonValue(R"({"written" : []})"));
     CHECK(!r.counted, "an object instead of an array of blocks: nothing known");
-    r = readScanReply(jsonOf(@[ @"x", @3, [NSNull null] ]));
+    r = readScanReply(parseJsonValue(R"([ "x", 3, null ])"));
     CHECK(!r.counted, "blocks that are no objects add nothing");
-    r = readScanReply(jsonOf(@[ @{@"income" : @"local"} ]));
+    r = readScanReply(parseJsonValue(R"([ {"income" : "local"} ])"));
     CHECK(!r.counted, "a block with neither member: nothing known");
-    r = readScanReply(jsonOf(@[ @{@"written" : @"x", @"kept" : @{}} ]));
+    r = readScanReply(parseJsonValue(R"([ {"written" : "x", "kept" : {}} ])"));
     CHECK(!r.counted, "mistyped members add nothing");
 
-    r = readScanReply(jsonOf(@[ @{@"written" : @[], @"kept" : @[]} ]));
+    r = readScanReply(parseJsonValue(R"([ {"written" : [], "kept" : []} ])"));
     CHECK(r.counted && r.writtenCount == 0 && r.keptCount == 0, "empty arrays: known, zero");
 
-    r = readScanReply(jsonOf(@[
-        @{
-            @"written" : @[
-                @{@"id" : @"itk_00000001", @"root_path" : @"/Users/x/Music/fixture-income/A", @"status" : @"resolved"},
-                @{@"id" : @"itk_00000002"},
-                @{@"root_path" : @"/Users/x/Music/fixture-income/C", @"status" : @"new"},
-                @{@"id" : @7, @"status" : @"new"},
-                @"itk_00000005",
-            ],
-            @"kept" : @[ @"/Users/x/Music/fixture-income/Old", @"/Users/x/Music/fixture-income/Older" ],
-        },
-        @{@"written" : @[ @{@"id" : @"itk_00000006", @"status" : @"new"} ]},
-        @{@"kept" : @[ @"/Volumes/music/fixture-income/Kept" ]},
-    ]));
+    r = readScanReply(parseJsonValue(
+        R"([ { "written" : [ {"id" : "itk_00000001", )"
+        R"("root_path" : "/Users/x/Music/fixture-income/A", "status" : "resolved"}, )"
+        R"({"id" : "itk_00000002"}, {"root_path" : "/Users/x/Music/fixture-income/C", )"
+        R"("status" : "new"}, {"id" : 7, "status" : "new"}, "itk_00000005"], )"
+        R"("kept" : [ "/Users/x/Music/fixture-income/Old", "/Users/x/Music/fixture-income/Older" ]}, )"
+        R"({"written" : [ {"id" : "itk_00000006", "status" : "new"} ]}, )"
+        R"({"kept" : [ "/Volumes/music/fixture-income/Kept" ]}])"));
     CHECK(r.counted, "known");
     CHECK_EQ(r.writtenCount, 6, "every row of every block's written counts, with or without an id");
     CHECK_EQ(r.keptCount, 3, "every block's kept");
@@ -195,6 +185,8 @@ void testOk() {
     CHECK(o.exit == AutoScanExit::Finished && o.line == "auto-scan: p2p done in 61.0 s",
           "a data shape not known: the line without counts");
     CHECK(o.activity.succeeded && o.newRoots == 0, "still succeeded, count 0");
+    o = autoScanOutcome("p2p", result("{\"ok\":true,\"data\":null,\"errors\":[]}", 0, -1.0));
+    CHECK(o.line == "auto-scan: p2p done in 0.0 s", "never below zero");
     o = autoScanOutcome("p2p", result("{\"ok\":true,\"data\":null,\"errors\":[]}", 0, 1.0));
     CHECK(o.line == "auto-scan: p2p done in 1.0 s", "data null: no counts");
 }
@@ -349,24 +341,24 @@ void testProposeIncomeFolder() {
                                      written("itk_00000002", "resolved", std::string(kIncome) + "/"),
                                      written("itk_00000003", "resolved", std::string(kIncome) + "/Fixture Album"),
                                      written("itk_00000004", "new", kIncome)});
-    const ScanFollowUp next = proposeAfterScan("local", kIncome, CliOutcome::Ok, reply);
+    const ScanFollowUp next = proposeAfterScan("local", kIncome, CliOutcome::Ok, reply, false, kPosix);
     CHECK(idsAre(next.propose, {"itk_00000003"}), "a root in a subfolder is proposed");
     CHECK(idsAre(next.skipped, {"itk_00000001 (the income folder itself)", "itk_00000002 (the income folder itself)",
                                 "itk_00000004 (new)"}),
           "a root that is the income folder (also with a trailing slash) is skipped; a new one there says new");
     CHECK(idsAre(proposeAfterScan("local", std::string(kIncome) + "/", CliOutcome::Ok,
-                                  replyOf({written("itk_00000001", "resolved", kIncome)}))
+                                  replyOf({written("itk_00000001", "resolved", kIncome)}), false, kPosix)
                      .propose,
                  {}),
           "the income path with a trailing slash matches too");
-    CHECK(idsAre(proposeAfterScan("local", "", CliOutcome::Ok, replyOf({written("itk_00000001", "resolved", kIncome)}))
+    CHECK(idsAre(proposeAfterScan("local", "", CliOutcome::Ok, replyOf({written("itk_00000001", "resolved", kIncome)}), false, kPosix)
                      .propose,
                  {"itk_00000001"}),
           "no income path known: no guard");
     CHECK(idsAre(proposeAfterScan("share", "/Volumes/music/fixture-income", CliOutcome::Ok,
                                   replyOf({written("itk_00000005", "resolved", "/Volumes/music/fixture-income"),
                                            written("itk_00000006", "resolved",
-                                                   "/Volumes/music/fixture-income.other")}))
+                                                   "/Volumes/music/fixture-income.other")}), false, kPosix)
                      .propose,
                  {"itk_00000006"}),
           "on a share too, and a sibling folder that shares the prefix is not the income");
@@ -500,16 +492,15 @@ const std::string kTwoZips = "[\"" + kOne + "\",\"" + kTwo + "\"]";
 
 void testDeferredReply() {
     g_context = "deferred-reply";
-    CHECK(readScanReply(jsonOf(@[ @{@"written" : @[], @"kept" : @[]} ])).deferred.empty(), "absent: none");
-    CHECK(readScanReply(jsonOf(@[ @{@"deferred" : @"x"}, @{@"deferred" : @{}}, @{@"deferred" : [NSNull null]} ])).deferred.empty(),
+    CHECK(readScanReply(parseJsonValue(R"([ {"written" : [], "kept" : []} ])")).deferred.empty(), "absent: none");
+    CHECK(readScanReply(parseJsonValue(R"([ {"deferred" : "x"}, {"deferred" : {}}, {"deferred" : null} ])")).deferred.empty(),
           "mistyped: none");
-    ScanReply r = readScanReply(jsonOf(@[
-        @{@"deferred" : @[ @"/Users/x/Music/fixture-income/One.zip", @3, @"" ]},
-        @{@"written" : @[], @"deferred" : @[ @"/Volumes/music/fixture-income/Two.zip" ]},
-    ]));
+    ScanReply r = readScanReply(parseJsonValue(
+        R"([ {"deferred" : [ "/Users/x/Music/fixture-income/One.zip", 3, "" ]}, {"written" : [], )"
+        R"("deferred" : [ "/Volumes/music/fixture-income/Two.zip" ]}])"));
     CHECK(idsAre(r.deferred, {"/Users/x/Music/fixture-income/One.zip", "/Volumes/music/fixture-income/Two.zip"}),
           "the strings of every block, in order");
-    CHECK(r.counted && readScanReply(jsonOf(@[ @{@"deferred" : @[ @"/x.zip" ]} ])).counted == false,
+    CHECK(r.counted && readScanReply(parseJsonValue(R"([ {"deferred" : [ "/x.zip" ]} ])")).counted == false,
           "the counts are still written's and kept's");
 }
 
@@ -643,25 +634,33 @@ void testUpdatedRoots() {
           "an older CLI: as today");
 }
 
+// The income folder itself is told by its path, so in Windows' spelling too.
+void testWindowsPaths() {
+    g_context = "windows";
+    const ScanReply reply = replyOf({written("itk_00000001", "resolved", "d:\\Income"),
+                                     written("itk_00000002", "resolved", "D:\\Income\\A")});
+    const ScanFollowUp next = proposeAfterScan("local", "D:\\Income\\", CliOutcome::Ok, reply, false, kWindows);
+    CHECK(idsAre(next.propose, {"itk_00000002"}) && idsAre(next.skipped, {"itk_00000001 (the income folder itself)"}),
+          "the folder is skipped, one in it is proposed");
+}
+
 } // anonymous namespace
 
-int main(void) {
-    @autoreleasepool {
-        testReply();
-        testOk();
-        testPartial();
-        testFailures();
-        testTexts();
-        testProposeStatuses();
-        testProposeOutcomes();
-        testProposeIncomeFolder();
-        testProposeOrder();
-        testProposeThroughOutcome();
-        testProposeQuality();
-        testProposeTexts();
-        testDeferredReply();
-        testDeferredOutcome();
-        testUpdatedRoots();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testReply();
+    testOk();
+    testPartial();
+    testFailures();
+    testTexts();
+    testProposeStatuses();
+    testProposeOutcomes();
+    testProposeIncomeFolder();
+    testProposeOrder();
+    testProposeThroughOutcome();
+    testProposeQuality();
+    testProposeTexts();
+    testDeferredReply();
+    testDeferredOutcome();
+    testUpdatedRoots();
+    testWindowsPaths();
 }

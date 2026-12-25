@@ -96,7 +96,7 @@
 #include <functional>
 #include <string>
 
-#include "../Core/IntakeCliChoice.h"
+#include "intake/IntakeCliChoice.h"
 #include "intake/IntakeCommandArgs.h"
 #include "intake/IntakeDoctor.h"
 #include "intake/IntakeLoadPolicy.h"

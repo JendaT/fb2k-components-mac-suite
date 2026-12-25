@@ -16,6 +16,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "intake/IntakeAutoScanResult.h"
 #include "intake/IntakeCapabilities.h"
 #include "intake/IntakeCollections.h"
 #include "intake/IntakeDoctor.h"
@@ -470,6 +471,22 @@ inline Lines tagApply(std::string_view text) {
     d.put("targetAfter", r.targetAfter);
     d.put("replacedSpellings", r.replacedSpellings);
     d.put("issues", r.issues);
+    return d.lines;
+}
+
+inline Lines scan(std::string_view text) {
+    Dump d;
+    const ScanReply r = readScanReply(parseJsonValue(text));
+    d.put("counted", r.counted);
+    d.put("writtenCount", r.writtenCount);
+    d.put("keptCount", r.keptCount);
+    d.each("written", r.written, [&](const ScanWrittenRoot &root) {
+        d.put("id", root.id);
+        d.put("rootPath", root.rootPath);
+        d.put("status", root.status);
+        d.put("tierEligible", root.tierEligible);
+    });
+    d.put("deferred", r.deferred);
     return d.lines;
 }
 

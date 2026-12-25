@@ -16,7 +16,7 @@
 #include "IntakeActions.h"
 #include "IntakeMounts.h"
 
-#include "../Core/IntakeAutoScanResult.h"  // the no-progress line
+#include "intake/IntakeAutoScanResult.h"  // the no-progress line
 #include "intake/IntakeCapabilities.h"
 #include "../Core/IntakeLinkReader.h"
 #include "intake/IntakeLog.h"

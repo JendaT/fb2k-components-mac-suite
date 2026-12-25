@@ -15,15 +15,14 @@
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
 // TEST_DEPS: src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeCliChoice.mm
+// TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 
 #import <Foundation/Foundation.h>
 
 #include "intake/IntakeCapabilities.h"
-#include "../src/Core/IntakeCliChoice.h"
-#include "../src/Core/IntakeCliRunner.h"
+#include "../src/Core/IntakeCliMac.h"
 #include "intake/IntakeErrorMap.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
