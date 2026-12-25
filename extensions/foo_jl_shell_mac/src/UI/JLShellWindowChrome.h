@@ -47,14 +47,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// window's top, so a resize alone posts nothing) or the full-screen state
 /// changes.
 extern NSString* const JLShellWindowChromeDidChangeNotification;
-/// Posted on the main thread when foobar2000 quits (JLShellBeginQuit).
-extern NSString* const JLShellWillQuitNotification;
-
-/// True once foobar2000 has begun quitting: no more service lookups.
-BOOL JLShellIsQuitting(void);
-/// foobar2000's on_quit: sets the quit flag, shows every toolbar a record
-/// hid (visible, then its autosave back), and posts JLShellWillQuitNotification.
-void JLShellBeginQuit(void);
 
 /// A new owner id for a shell's requests, unique in the process.
 uint64_t JLShellNextChromeOwner(void);

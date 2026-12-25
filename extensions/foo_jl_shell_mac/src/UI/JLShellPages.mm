@@ -11,7 +11,7 @@
 #import "JLShellWindowChrome.h"
 
 #include "shell/ShellGeometry.h"
-#include "../Integration/ShellConfig.h"
+#include "shell/fb2k/ShellContext.h"
 
 #include <sys/resource.h>
 
@@ -283,7 +283,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 /// The remembered page, or the first.
 - (NSInteger)initialSelection {
     if (!_selectionKey.length) return 0;
-    const std::string saved = jlshell_config::loadString(_selectionKey.UTF8String, "");
+    const std::string saved = jl::shell::config().loadString(_selectionKey.UTF8String, "");
     if (saved.empty()) return 0;
     const NSUInteger index = [_elements indexOfObject:[NSString stringWithUTF8String:saved.c_str()] ?: @""];
     return index == NSNotFound ? 0 : (NSInteger)index;
@@ -595,7 +595,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     if ([self overlayCovers] && _overlayDismissHandler) _overlayDismissHandler();
     [self selectPage:index];
     if (_selectionKey.length && _selected >= 0) {
-        jlshell_config::saveString(_selectionKey.UTF8String, _elements[(NSUInteger)_selected].UTF8String);
+        jl::shell::config().saveString(_selectionKey.UTF8String, _elements[(NSUInteger)_selected].UTF8String);
     }
 }
 

@@ -4,9 +4,11 @@
 //
 
 #import "JLShellHost.h"
+#import "Bridge.h"
 
 #include "../Integration/ComponentInfo.h"
-#include "../Integration/ShellGuids.h"
+#include "shell/fb2k/ShellContext.h"
+#include "shell/fb2k/ShellGuids.h"
 
 #include <exception>
 
@@ -26,7 +28,7 @@ NSViewController* JLShellInstantiateElement(NSString* name,
                 for (auto element : ui_element_mac::enumerate()) {
                     if (!element->match_name(cname)) continue;
                     matched = true;
-                    if (element->get_guid() == g_guid_jl_shell_element) {
+                    if (element->get_guid() == jl::shell::kShellElementGuid) {
                         failure = @"the shell cannot host itself";
                         break;
                     }
@@ -59,18 +61,22 @@ NSViewController* JLShellInstantiateElement(NSString* name,
     return result;
 }
 
-static BOOL g_fileLogEnabled = NO;
+namespace {
 
-void JLShellEnableFileLog(void) {
-    g_fileLogEnabled = YES;
-}
+/// Diagnostics: the log file, opened with its first line. A shell with
+/// meter=1 turns it on.
+class FileLog final : public jl::Log {
+public:
+    void line(std::string_view text) override {
+        if (!_opened) open();
+        if (!_file) return;
+        NSString* line = [NSString stringWithFormat:@"%@ %@\n", [_formatter stringFromDate:[NSDate date]], jl::ns(text)];
+        [_file writeData:[line dataUsingEncoding:NSUTF8StringEncoding] error:nil];
+    }
 
-// Diagnostics: the log file, opened once per foobar2000 session, and only
-// after a shell with meter=1 turned it on.
-static NSFileHandle* JLShellLogFile(void) {
-    static NSFileHandle* handle = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+private:
+    void open() {
+        _opened = true;
         NSFileManager* fm = NSFileManager.defaultManager;
         NSString* dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs/foobar2000"];
         [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
@@ -79,29 +85,29 @@ static NSFileHandle* JLShellLogFile(void) {
         if (!attributes || attributes.fileSize > 1024 * 1024) {
             [fm createFileAtPath:path contents:nil attributes:nil];  // new or truncated
         }
-        handle = [NSFileHandle fileHandleForWritingAtPath:path];
-        [handle seekToEndReturningOffset:nil error:nil];
+        _file = [NSFileHandle fileHandleForWritingAtPath:path];
+        [_file seekToEndReturningOffset:nil error:nil];
         NSString* header = [NSString stringWithFormat:@"\n==== foobar2000 session, pid %d, JL Shell %s ====\n",
                             NSProcessInfo.processInfo.processIdentifier, SHELL_VERSION];
-        [handle writeData:[header dataUsingEncoding:NSUTF8StringEncoding] error:nil];
-    });
-    return handle;
+        [_file writeData:[header dataUsingEncoding:NSUTF8StringEncoding] error:nil];
+        _formatter = [[NSDateFormatter alloc] init];
+        _formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        _formatter.dateFormat = @"yyyy-MM-dd HH:mm:ss.SSS";
+    }
+
+    bool _opened = false;
+    NSFileHandle* _file = nil;
+    NSDateFormatter* _formatter = nil;
+};
+
+}  // namespace
+
+void JLShellEnableFileLog(void) {
+    jl::shell::shellLog().alsoTo(std::make_shared<FileLog>());
 }
 
 void JLShellLog(NSString* message) {
-    FB2K_console_formatter() << "[JL Shell] " << (message.UTF8String ?: "");
-
-    if (!g_fileLogEnabled) return;
-    NSFileHandle* file = JLShellLogFile();
-    if (!file) return;
-    static NSDateFormatter* formatter = [] {
-        NSDateFormatter* f = [[NSDateFormatter alloc] init];
-        f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-        f.dateFormat = @"yyyy-MM-dd HH:mm:ss.SSS";
-        return f;
-    }();
-    NSString* line = [NSString stringWithFormat:@"%@ %@\n", [formatter stringFromDate:[NSDate date]], message];
-    [file writeData:[line dataUsingEncoding:NSUTF8StringEncoding] error:nil];
+    jl::shell::shellLog().line(message.UTF8String ?: "");
 }
 
 // The element's user-readable name. The SDK marks get_name() "reserved for
@@ -125,7 +131,7 @@ BOOL JLShellElementResolves(NSString* name) {
     if (!cname) return NO;
     try {
         for (auto element : ui_element_mac::enumerate()) {
-            if (element->match_name(cname) && element->get_guid() != g_guid_jl_shell_element) return YES;
+            if (element->match_name(cname) && element->get_guid() != jl::shell::kShellElementGuid) return YES;
         }
     } catch (...) {
     }
@@ -140,7 +146,7 @@ NSString* JLShellElementIdentity(NSString* name) {
         for (auto element : ui_element_mac::enumerate()) {
             if (!element->match_name(cname)) continue;
             const GUID guid = element->get_guid();
-            if (guid == g_guid_jl_shell_element) continue;
+            if (guid == jl::shell::kShellElementGuid) continue;
             return [NSString stringWithUTF8String:pfc::print_guid(guid).c_str()];
         }
     } catch (...) {

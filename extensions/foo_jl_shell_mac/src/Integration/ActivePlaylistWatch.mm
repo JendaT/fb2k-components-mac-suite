@@ -9,10 +9,9 @@
 #import <Cocoa/Cocoa.h>
 
 #import "../UI/JLShellHost.h"
-#import "../UI/JLShellWindowChrome.h"
 
 #include "shell/ShellPages.h"
-#include "ShellConfig.h"
+#include "shell/fb2k/ShellContext.h"
 
 #include <optional>
 
@@ -81,10 +80,10 @@ void stopMouseUpTimer() {
 /// Browser playlist as they are now.
 void passOn(const std::optional<jl::shell::GuidBytes>& now) {
     if (!g_followers.count) return;
-    const bool on = jl::shell::browsingEnabled(jlshell_config::loadSuiteInt(jl::shell::kBrowsingEnabledKey, 0));
+    const bool on = jl::shell::browsingEnabled(jl::shell::config().loadSuiteInt(jl::shell::kBrowsingEnabledKey, 0));
     bool toBrowser = false;
     if (on) {
-        const auto owner = jl::shell::parseGuidText(jlshell_config::loadSuiteString(jl::shell::kBrowserOwnerKey));
+        const auto owner = jl::shell::parseGuidText(jl::shell::config().loadSuiteString(jl::shell::kBrowserOwnerKey));
         toBrowser = owner && now && *owner == *now;
     }
     for (id<JLShellActivePlaylistFollower> follower in g_followers.allObjects) {
@@ -105,7 +104,7 @@ void mouseUpCheck() {
 }
 
 void activated(t_size before, t_size now) {
-    if (JLShellIsQuitting() || !g_followers.count) return;
+    if (jl::shell::quitState().quitting() || !g_followers.count) return;
     if (NSEvent.pressedMouseButtons != 0) {
         // Held until every button is up; the first change keeps its "before".
         if (g_pending) return;
@@ -130,18 +129,27 @@ void releaseCallback() {
     JLShellLog(@"active playlist: no longer followed");
 }
 
+/// At quit: every follower dropped and the callback released.
+void stopFollowing() {
+    @autoreleasepool {
+        [g_followers removeAllObjects];
+        releaseCallback();
+    }
+}
+
 }  // namespace
 
 void JLShellFollowActivePlaylist(id<JLShellActivePlaylistFollower> follower, BOOL follow) {
     if (!follower) return;
     if (follow) {
-        if (JLShellIsQuitting()) return;
+        if (jl::shell::quitState().quitting()) return;
         if (!g_followers) {
             g_followers = [NSHashTable hashTableWithOptions:NSPointerFunctionsOpaqueMemory |
                                                             NSPointerFunctionsObjectPointerPersonality];
         }
         if ([g_followers containsObject:follower]) return;
         [g_followers addObject:follower];
+        static const auto quit = jl::shell::quitState().onQuit(jl::shell::QuitStage::Callbacks, stopFollowing);
         if (!g_callback) {
             try {
                 g_callback = new ActivePlaylistCallback();
@@ -156,9 +164,4 @@ void JLShellFollowActivePlaylist(id<JLShellActivePlaylistFollower> follower, BOO
     if (![g_followers containsObject:follower]) return;
     [g_followers removeObject:follower];
     if (!g_followers.count) releaseCallback();
-}
-
-void JLShellStopFollowingActivePlaylist(void) {
-    [g_followers removeAllObjects];
-    releaseCallback();
 }

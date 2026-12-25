@@ -5,7 +5,7 @@
 //  Preferences > Display > JL Shell: layout preset, where the playback
 //  controls sit under Waveform on top, panels, drawer tabs and appearance,
 //  in a scroll view.
-//  Each change writes one key and posts JLShellSettingsChangedNotification,
+//  Each change writes one key and tells jl::shell::config().changed,
 //  so open shells apply it live. Opening the page writes nothing.
 //
 

@@ -6,9 +6,9 @@
 #import "JLShellOutputButton.h"
 #import "JLShellTheme.h"
 #import "JLShellHost.h"
-#import "JLShellWindowChrome.h"
 
 #include "shell/ShellGeometry.h"
+#include "shell/fb2k/ShellContext.h"
 
 /// Posted on the main thread when core playback DSP settings change (a
 /// preset chosen here or elsewhere); open buttons update their menu.
@@ -30,7 +30,7 @@ class jl_shell_dsp_config_callback : public dsp_config_callback {
 public:
     void on_core_settings_change(const dsp_chain_config&) override {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (JLShellIsQuitting()) return;
+            if (jl::shell::quitState().quitting()) return;
             [NSNotificationCenter.defaultCenter postNotificationName:JLShellDspSettingsChangedNotification object:nil];
         });
     }
@@ -49,6 +49,7 @@ FB2K_SERVICE_FACTORY(jl_shell_dsp_config_callback);
     service_ptr _outputCallback;  // output_manager_v2's callback, released by tearDown
     BOOL _menuOpen;
     BOOL _tornDown;
+    jl::ObserverList<>::Token _quitToken;
 }
 
 - (instancetype)init {
@@ -107,14 +108,14 @@ FB2K_SERVICE_FACTORY(jl_shell_dsp_config_callback);
 #pragma mark - Callbacks
 
 - (void)registerCallbacks {
-    if (JLShellIsQuitting()) return;
+    if (jl::shell::quitState().quitting()) return;
     __weak JLShellOutputButton* weakSelf = self;
     try {
         output_manager_v2::ptr manager;
         if (output_manager_v2::tryGet(manager)) {
             _outputCallback = manager->addCallback([weakSelf] {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    if (JLShellIsQuitting()) return;
+                    if (jl::shell::quitState().quitting()) return;
                     [weakSelf sourcesChanged];
                 });
             });
@@ -124,22 +125,19 @@ FB2K_SERVICE_FACTORY(jl_shell_dsp_config_callback);
     }
     NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(dspChanged:) name:JLShellDspSettingsChangedNotification object:nil];
-    [center addObserver:self selector:@selector(willQuit:) name:JLShellWillQuitNotification object:nil];
+    _quitToken = jl::shell::quitState().onQuit(jl::shell::QuitStage::Panels, [weakSelf] { [weakSelf tearDown]; });
 }
 
 - (void)tearDown {
     if (_tornDown) return;
     _tornDown = YES;
     [NSNotificationCenter.defaultCenter removeObserver:self];
+    _quitToken.reset();
     // Releasing the token removes the callback (output_manager_v2::addCallback).
     try {
         _outputCallback.release();
     } catch (...) {
     }
-}
-
-- (void)willQuit:(NSNotification*)notification {
-    [self tearDown];
 }
 
 - (void)dspChanged:(NSNotification*)notification {
@@ -220,7 +218,7 @@ static NSMenuItem* JLShellNotAvailableItem(void) {
 /// manager is missing or quitting.
 - (NSArray<NSMenuItem*>*)deviceItems {
     NSMutableArray<NSMenuItem*>* items = [NSMutableArray array];
-    if (JLShellIsQuitting()) return items;
+    if (jl::shell::quitState().quitting()) return items;
     try {
         output_manager_v2::ptr manager;
         if (!output_manager_v2::tryGet(manager)) return items;
@@ -245,7 +243,7 @@ static NSMenuItem* JLShellNotAvailableItem(void) {
 /// manager is missing or quitting.
 - (NSArray<NSMenuItem*>*)presetItems {
     NSMutableArray<NSMenuItem*>* items = [NSMutableArray array];
-    if (JLShellIsQuitting()) return items;
+    if (jl::shell::quitState().quitting()) return items;
     try {
         dsp_config_manager_v2::ptr manager;
         if (!dsp_config_manager_v2::tryGet(manager)) return items;
@@ -271,7 +269,7 @@ static NSMenuItem* JLShellNotAvailableItem(void) {
 
 - (void)chooseDevice:(NSMenuItem*)sender {
     NSData* data = sender.representedObject;
-    if (JLShellIsQuitting() || ![data isKindOfClass:[NSData class]] || data.length != sizeof(JLShellDevicePair)) return;
+    if (jl::shell::quitState().quitting() || ![data isKindOfClass:[NSData class]] || data.length != sizeof(JLShellDevicePair)) return;
     JLShellDevicePair pair;
     [data getBytes:&pair length:sizeof(pair)];
     try {
@@ -284,7 +282,7 @@ static NSMenuItem* JLShellNotAvailableItem(void) {
 }
 
 - (void)choosePreset:(NSMenuItem*)sender {
-    if (JLShellIsQuitting() || sender.tag < 0) return;
+    if (jl::shell::quitState().quitting() || sender.tag < 0) return;
     try {
         dsp_config_manager_v2::ptr manager;
         if (dsp_config_manager_v2::tryGet(manager) && (size_t)sender.tag < manager->get_preset_count()) {

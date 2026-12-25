@@ -3,8 +3,8 @@
 //  foo_jl_shell
 //
 //  The shell's Preferences as plain values, and how stored values read back.
-//  SDK-free: Integration/ShellConfig loads the configStore into a map and
-//  calls parseSettings; Tests/ShellSettingsTests.cpp covers the rules.
+//  ShellConfig loads the store into a map and calls parseSettings;
+//  tests/ShellSettingsTests.cpp covers the rules.
 //
 
 #pragma once

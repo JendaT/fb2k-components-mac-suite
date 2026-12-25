@@ -34,7 +34,4 @@ NS_ASSUME_NONNULL_BEGIN
 /// foobar2000 is quitting.
 void JLShellFollowActivePlaylist(id<JLShellActivePlaylistFollower> follower, BOOL follow);
 
-/// At quit: every follower dropped and the callback released.
-void JLShellStopFollowingActivePlaylist(void);
-
 NS_ASSUME_NONNULL_END

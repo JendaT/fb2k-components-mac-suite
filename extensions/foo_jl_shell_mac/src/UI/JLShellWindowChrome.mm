@@ -8,32 +8,18 @@
 
 #include "shell/ChromeLedger.h"
 #include "shell/ShellGeometry.h"
+#include "shell/fb2k/ShellContext.h"
 
 #import <objc/runtime.h>
 
-#include <atomic>
-
 NSString* const JLShellWindowChromeDidChangeNotification = @"JLShellWindowChromeDidChange";
-NSString* const JLShellWillQuitNotification = @"JLShellWillQuit";
 
-static std::atomic<bool> g_quitting{false};
 static char kRecordKey;
 static void* const kLayoutRectContext = (void*)&kLayoutRectContext;
-
-BOOL JLShellIsQuitting(void) {
-    return g_quitting.load() ? YES : NO;
-}
 
 uint64_t JLShellNextChromeOwner(void) {
     static uint64_t next = 0;  // main thread only
     return ++next;
-}
-
-/// Every live record, for the quit restore. Weak: the window owns its record.
-static NSHashTable<JLShellWindowChrome*>* JLShellChromeRecords(void) {
-    static NSHashTable<JLShellWindowChrome*>* records;
-    if (!records) records = [NSHashTable weakObjectsHashTable];
-    return records;
 }
 
 static NSRect JLShellButtonFrame(NSWindow* window, NSWindowButton which) {
@@ -49,6 +35,18 @@ static const char* JLShellTitlebarName(jl::shell::Titlebar titlebar) {
 @interface JLShellWindowChrome ()
 - (void)restoreToolbar;
 @end
+
+/// Every live record. Weak: the window owns its record. When foobar2000
+/// quits, each shows the toolbar it hid.
+static NSHashTable<JLShellWindowChrome*>* JLShellChromeRecords(void) {
+    static NSHashTable<JLShellWindowChrome*>* const records = [NSHashTable weakObjectsHashTable];
+    static const auto restore = jl::shell::quitState().onQuit(jl::shell::QuitStage::Windows, [] {
+        @autoreleasepool {
+            for (JLShellWindowChrome* record in records.allObjects) [record restoreToolbar];
+        }
+    });
+    return records;
+}
 
 @implementation JLShellWindowChrome {
     __weak NSWindow* _window;
@@ -144,7 +142,7 @@ static const char* JLShellTitlebarName(jl::shell::Titlebar titlebar) {
         [self style:window];
         if (want == jl::shell::Titlebar::Compact) {
             // Never hidden again once quitting (the quit restore showed it).
-            if (!JLShellIsQuitting()) [self hideToolbar:window];
+            if (!jl::shell::quitState().quitting()) [self hideToolbar:window];
         } else {
             [self showToolbar];
         }
@@ -309,7 +307,7 @@ static const char* JLShellTitlebarName(jl::shell::Titlebar titlebar) {
     }
     // Nothing shown, not Compact (or yielded already), or the quit or close
     // restore showed it.
-    if (!current.visible || !self.isCompact || JLShellIsQuitting() || _closed) return;
+    if (!current.visible || !self.isCompact || jl::shell::quitState().quitting() || _closed) return;
     _ledger.yieldCompact();
     _applied = self.effectiveTitlebar;
     JLShellLog(@"chrome: toolbar shown by foobar2000; compact yields");
@@ -433,10 +431,4 @@ void JLShellPerformWindowDrag(NSView* view, NSEvent* event) {
         return;
     }
     [window performWindowDragWithEvent:event];
-}
-
-void JLShellBeginQuit(void) {
-    g_quitting.store(true);
-    for (JLShellWindowChrome* record in [JLShellChromeRecords() allObjects]) [record restoreToolbar];
-    [NSNotificationCenter.defaultCenter postNotificationName:JLShellWillQuitNotification object:nil];
 }

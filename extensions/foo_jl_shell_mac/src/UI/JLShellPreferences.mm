@@ -12,8 +12,8 @@
 #include "shell/ShellPlan.h"
 #include "shell/ShellSettings.h"
 #include "../Integration/ComponentInfo.h"
-#include "../Integration/ShellConfig.h"
-#include "../Integration/ShellGuids.h"
+#include "shell/fb2k/ShellContext.h"
+#include "shell/fb2k/ShellGuids.h"
 #import "../../../../shared/PreferencesCommon.h"
 
 #include <algorithm>
@@ -471,7 +471,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
 #pragma mark - Settings
 
 - (void)loadSettings {
-    const jl::shell::ShellSettings s = jlshell_config::loadSettings();
+    const jl::shell::ShellSettings s = jl::shell::config().loadSettings();
     _sidebarInstalled = JLShellElementResolves(@(s.sidebarElement.c_str()));
     // The inspector's default pages (B2): it is there when any one is
     // installed, and the checkbox names those, or all of them when none is.
@@ -639,45 +639,45 @@ NSInteger drawerTagOfElement(const std::string& element) {
 
 - (void)layoutChanged:(id)sender {
     const jl::shell::Preset preset = [self selectedPreset];
-    jlshell_config::saveString(jl::shell::keys::kLayoutPreset, jl::shell::presetToStored(preset));
+    jl::shell::config().saveString(jl::shell::keys::kLayoutPreset, jl::shell::presetToStored(preset));
     [self updateForPreset:preset];
-    jlshell_config::postSettingsChanged();
+    jl::shell::config().postChanged();
 }
 
 /// Picking the place in effect writes nothing.
 - (void)controlsPlaceChanged:(NSPopUpButton*)sender {
     for (const auto& choice : kControlsPlaceChoices) {
         if ((NSInteger)choice.place != sender.selectedTag) continue;
-        if (choice.place != jlshell_config::loadSettings().controlsPlace) {
-            jlshell_config::saveString(jl::shell::keys::kControlsPlace, jl::shell::controlsPlaceToStored(choice.place));
-            jlshell_config::postSettingsChanged();
+        if (choice.place != jl::shell::config().loadSettings().controlsPlace) {
+            jl::shell::config().saveString(jl::shell::keys::kControlsPlace, jl::shell::controlsPlaceToStored(choice.place));
+            jl::shell::config().postChanged();
         }
         return;
     }
 }
 
 - (void)sidebarChanged:(id)sender {
-    jlshell_config::saveBool(jl::shell::keys::kShowSidebar, _sidebarCheckbox.state == NSControlStateValueOn);
-    jlshell_config::postSettingsChanged();
+    jl::shell::config().saveBool(jl::shell::keys::kShowSidebar, _sidebarCheckbox.state == NSControlStateValueOn);
+    jl::shell::config().postChanged();
 }
 
 - (void)inspectorChanged:(id)sender {
-    jlshell_config::saveBool(jl::shell::keys::kShowInspector, _inspectorCheckbox.state == NSControlStateValueOn);
-    jlshell_config::postSettingsChanged();
+    jl::shell::config().saveBool(jl::shell::keys::kShowInspector, _inspectorCheckbox.state == NSControlStateValueOn);
+    jl::shell::config().postChanged();
 }
 
 - (void)sidebarElementChanged:(NSPopUpButton*)sender {
     [self storeChoiceOf:sender
                     key:jl::shell::keys::kSidebarElement
                 choices:jl::shell::sidebarElementChoices()
-                 stored:jlshell_config::loadSettings().sidebarElement];
+                 stored:jl::shell::config().loadSettings().sidebarElement];
 }
 
 - (void)playlistElementChanged:(NSPopUpButton*)sender {
     [self storeChoiceOf:sender
                     key:jl::shell::keys::kPlaylistElement
                 choices:jl::shell::playlistElementChoices()
-                 stored:jlshell_config::loadSettings().playlistElement];
+                 stored:jl::shell::config().loadSettings().playlistElement];
 }
 
 /// A choice pop-up changed: the chosen element is stored and posted once,
@@ -689,8 +689,8 @@ NSInteger drawerTagOfElement(const std::string& element) {
                stored:(const std::string&)stored {
     const NSInteger tag = popup.selectedTag;
     if (tag >= 0 && (size_t)tag < choices.size() && stored != choices[(size_t)tag].element) {
-        jlshell_config::saveString(key, choices[(size_t)tag].element);
-        jlshell_config::postSettingsChanged();
+        jl::shell::config().saveString(key, choices[(size_t)tag].element);
+        jl::shell::config().postChanged();
     }
     [self loadSettings];
 }
@@ -701,8 +701,8 @@ NSInteger drawerTagOfElement(const std::string& element) {
     for (NSUInteger i = 0; i < _visCheckboxes.count && i < candidates.size(); ++i) {
         if (_visCheckboxes[i].state == NSControlStateValueOn) vis.emplace_back(candidates[i].element);
     }
-    jlshell_config::saveString(jl::shell::keys::kVisElements, jl::shell::visToStored(vis).c_str());
-    jlshell_config::postSettingsChanged();
+    jl::shell::config().saveString(jl::shell::keys::kVisElements, jl::shell::visToStored(vis).c_str());
+    jl::shell::config().postChanged();
 }
 
 /// A tab pop-up changed: a candidate already elsewhere in the row swaps
@@ -720,8 +720,8 @@ NSInteger drawerTagOfElement(const std::string& element) {
             if (!name.empty()) current.push_back(name);
         }
         if (list != current) {  // picking the shown value writes nothing
-            jlshell_config::saveString(kDrawerKeys[row], jl::shell::visToStored(list).c_str());
-            jlshell_config::postSettingsChanged();
+            jl::shell::config().saveString(kDrawerKeys[row], jl::shell::visToStored(list).c_str());
+            jl::shell::config().postChanged();
         }
         [self loadSettings];
         return;
@@ -732,25 +732,25 @@ NSInteger drawerTagOfElement(const std::string& element) {
     const jl::shell::Look look = sender == _solidRadio ? jl::shell::Look::Solid : jl::shell::Look::Glass;
     _glassRadio.state = look == jl::shell::Look::Glass ? NSControlStateValueOn : NSControlStateValueOff;
     _solidRadio.state = look == jl::shell::Look::Solid ? NSControlStateValueOn : NSControlStateValueOff;
-    jlshell_config::saveString(jl::shell::keys::kAppearance, jl::shell::lookToStored(look));
+    jl::shell::config().saveString(jl::shell::keys::kAppearance, jl::shell::lookToStored(look));
     [self updateGlassRowForLook:look];
-    jlshell_config::postSettingsChanged();
+    jl::shell::config().postChanged();
 }
 
 - (void)glassChanged:(NSButton*)sender {
     const jl::shell::GlassStyle glass = sender == _clearRadio ? jl::shell::GlassStyle::Clear : jl::shell::GlassStyle::Frosted;
     _frostedRadio.state = glass == jl::shell::GlassStyle::Frosted ? NSControlStateValueOn : NSControlStateValueOff;
     _clearRadio.state = glass == jl::shell::GlassStyle::Clear ? NSControlStateValueOn : NSControlStateValueOff;
-    jlshell_config::saveString(jl::shell::keys::kGlass, jl::shell::glassStyleToStored(glass));
-    jlshell_config::postSettingsChanged();
+    jl::shell::config().saveString(jl::shell::keys::kGlass, jl::shell::glassStyleToStored(glass));
+    jl::shell::config().postChanged();
 }
 
 - (void)cornersChanged:(NSButton*)sender {
     const jl::shell::Corners corners = sender == _largeCornersRadio ? jl::shell::Corners::Large : jl::shell::Corners::Standard;
     _standardCornersRadio.state = corners == jl::shell::Corners::Standard ? NSControlStateValueOn : NSControlStateValueOff;
     _largeCornersRadio.state = corners == jl::shell::Corners::Large ? NSControlStateValueOn : NSControlStateValueOff;
-    jlshell_config::saveString(jl::shell::keys::kCornerRadius, jl::shell::cornersToStored(corners));
-    jlshell_config::postSettingsChanged();
+    jl::shell::config().saveString(jl::shell::keys::kCornerRadius, jl::shell::cornersToStored(corners));
+    jl::shell::config().postChanged();
 }
 
 /// Writes titlebar, and full_bleed beside it so an older build reads
@@ -760,12 +760,12 @@ NSInteger drawerTagOfElement(const std::string& element) {
     for (const auto& choice : kTitlebarChoices) {
         if ((NSInteger)choice.titlebar != sender.selectedTag) continue;
         [self updateTitlebarHelper:choice.titlebar];
-        if (choice.titlebar != jlshell_config::loadSettings().titlebar) {
-            jlshell_config::saveString(jl::shell::keys::kTitlebar, jl::shell::titlebarToStored(choice.titlebar));
-            jlshell_config::saveBool(jl::shell::keys::kFullBleed, jl::shell::fullBleedFlagFor(choice.titlebar));
-            jlshell_config::postSettingsChanged();
+        if (choice.titlebar != jl::shell::config().loadSettings().titlebar) {
+            jl::shell::config().saveString(jl::shell::keys::kTitlebar, jl::shell::titlebarToStored(choice.titlebar));
+            jl::shell::config().saveBool(jl::shell::keys::kFullBleed, jl::shell::fullBleedFlagFor(choice.titlebar));
+            jl::shell::config().postChanged();
         } else if (choice.titlebar == jl::shell::Titlebar::Compact) {
-            [NSNotificationCenter.defaultCenter postNotificationName:JLShellCompactChosenAgainNotification object:nil];
+            jl::shell::config().compactChosenAgain.notify();
         }
         return;
     }
@@ -789,7 +789,7 @@ public:
         }
     }
     const char* get_name() override { return "JL Shell"; }
-    GUID get_guid() override { return g_guid_jl_shell_prefs_page; }
+    GUID get_guid() override { return jl::shell::kShellPrefsPageGuid; }
     GUID get_parent_guid() override { return preferences_page::guid_display; }
 };
 

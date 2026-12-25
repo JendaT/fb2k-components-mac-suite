@@ -11,7 +11,7 @@
 #import "JLShellTransport.h"
 
 #include "shell/ShellGeometry.h"
-#include "../Integration/ShellConfig.h"
+#include "shell/fb2k/ShellContext.h"
 
 #include <cmath>
 #include <string>
@@ -118,7 +118,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
         _openKey = openKey ? openKey : "";
         _heightKey = heightKey ? heightKey : "";
         _logName = [logName copy] ?: @"fold";
-        _open = jlshell_config::loadInt(_openKey.c_str(), 0) != 0;
+        _open = jl::shell::config().loadInt(_openKey.c_str(), 0) != 0;
         _toggle = [self makeToggle];
         [self syncToggle];
     }
@@ -327,7 +327,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
         const BOOL open = !_open;
         if (open && [self respondsToSelector:@selector(foldWillOpen)]) [self foldWillOpen];
         _open = open;
-        if (remember) jlshell_config::saveInt(_openKey.c_str(), open ? 1 : 0);
+        if (remember) jl::shell::config().saveInt(_openKey.c_str(), open ? 1 : 0);
         [self syncToggle];
         JLShellLog([NSString stringWithFormat:@"%@: %@%@", _logName, open ? @"open" : @"folded", logSuffix]);
         [self notifyDidChange];
@@ -388,7 +388,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
         [_split.splitView layoutSubtreeIfNeeded];
         [self foldDidEnd:NO];
     }
-    if (remember) jlshell_config::saveInt(_openKey.c_str(), open ? 1 : 0);
+    if (remember) jl::shell::config().saveInt(_openKey.c_str(), open ? 1 : 0);
     JLShellLog([NSString stringWithFormat:@"%@: %@%@", _logName, open ? @"open" : @"folded", logSuffix]);
     [self notifyDidChange];
 }
@@ -451,7 +451,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     // from the caller.
     const CGFloat fold = jl::shell::foldHeight(column, footer);
     if (!_bottomItem || !_prepared || !_open || _bottomItem.collapsed || fold <= 0) return;
-    [self setOpenMinimumsForHeight:jl::shell::paneHeight(jlshell_config::loadInt(_heightKey.c_str(), 0), fold) column:fold];
+    [self setOpenMinimumsForHeight:jl::shell::paneHeight(jl::shell::config().loadInt(_heightKey.c_str(), 0), fold) column:fold];
 }
 
 #pragma mark - Footer
@@ -537,7 +537,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 /// The remembered height, or half the column, fitted to the column.
 - (CGFloat)wantedHeight {
     const CGFloat column = NSHeight(_split.splitView.bounds);
-    return jl::shell::paneHeight(jlshell_config::loadInt(_heightKey.c_str(), 0), column);
+    return jl::shell::paneHeight(jl::shell::config().loadInt(_heightKey.c_str(), 0), column);
 }
 
 /// The split view's arranged subview that holds the bottom.
@@ -594,8 +594,8 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     const CGFloat height = [self currentHeight];
     _knownHeight = height;
     const long long stored = llround(height);
-    if (stored <= 0 || stored == jlshell_config::loadInt(_heightKey.c_str(), 0)) return;
-    jlshell_config::saveInt(_heightKey.c_str(), stored);
+    if (stored <= 0 || stored == jl::shell::config().loadInt(_heightKey.c_str(), 0)) return;
+    jl::shell::config().saveInt(_heightKey.c_str(), stored);
     JLShellLog([NSString stringWithFormat:@"%@ height remembered: %lld", _logName, stored]);
 }
 

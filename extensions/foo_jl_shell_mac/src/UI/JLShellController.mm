@@ -26,8 +26,8 @@
 #include "shell/ShellPlan.h"
 #include "shell/ShellSettings.h"
 #include "../Integration/ComponentInfo.h"
-#include "../Integration/ShellConfig.h"
-#include "../Integration/ShellGuids.h"
+#include "shell/fb2k/ShellContext.h"
+#include "shell/fb2k/ShellGuids.h"
 #include "../../../../shared/jl_search_page.h"
 
 // Sizes live in core/shell/ShellGeometry.h.
@@ -42,7 +42,7 @@ namespace {
 class ShellPlaybackCallback : public play_callback_static {
     static void changed() {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!JLShellIsQuitting()) {
+            if (!jl::shell::quitState().quitting()) {
                 [NSNotificationCenter.defaultCenter postNotificationName:JLShellPlaybackChanged object:nil];
             }
         });
@@ -221,7 +221,7 @@ static NSString* JLShellLookText(const jl::shell::ShellPlan& plan, const jl::she
 static void JLShellShowPreferences(void) {
     try {
         auto ui = ui_control::get();
-        if (ui.is_valid()) ui->show_preferences(g_guid_jl_shell_prefs_page);
+        if (ui.is_valid()) ui->show_preferences(jl::shell::kShellPrefsPageGuid);
     } catch (...) {
         JLShellLog(@"could not open Preferences");
         return;
@@ -431,6 +431,9 @@ static void JLShellShowPreferences(void) {
     CGFloat _windowedSafeTop;    // the titlebar's height outside full screen, last measured; 0 for none yet
     CGFloat _windowedLightsMid;  // the window buttons' mid line from the root's top, outside full screen
     NSString* _topRowText;       // the last logged state
+    jl::SettingsChanged::Token _settingsToken;
+    jl::ObserverList<>::Token _compactAgainToken;
+    jl::ObserverList<>::Token _quitToken;
 }
 
 - (instancetype)initWithParameters:(NSDictionary<NSString*, NSString*>*)parameters {
@@ -449,7 +452,7 @@ static void JLShellShowPreferences(void) {
     [_outputButton tearDown];
 }
 
-- (void)willQuit:(NSNotification*)notification {
+- (void)willQuit {
     [_outputButton tearDown];
 }
 
@@ -511,10 +514,8 @@ static void JLShellShowPreferences(void) {
                                              object:_split.splitView];
 
     // Tabs mode too: its Playlist page's element is a setting (P12-9).
-    [NSNotificationCenter.defaultCenter addObserver:self
-                                           selector:@selector(settingsChanged:)
-                                               name:JLShellSettingsChangedNotification
-                                             object:nil];
+    __weak JLShellController* weakSelf = self;
+    _settingsToken = jl::shell::config().changed.add([weakSelf](const jl::SettingsChange&) { [weakSelf settingsChanged]; });
     // Tabs mode too: SimPlaylist's Cmd+Shift+F asks for the Browser page (S4).
     [NSNotificationCenter.defaultCenter addObserver:self
                                            selector:@selector(browserPageRequested:)
@@ -527,15 +528,9 @@ static void JLShellShowPreferences(void) {
                                                    name:JLShellWindowChromeDidChangeNotification
                                                  object:nil];
         // Compact chosen again in Preferences: a yielded Compact comes back.
-        [NSNotificationCenter.defaultCenter addObserver:self
-                                               selector:@selector(compactChosenAgain:)
-                                                   name:JLShellCompactChosenAgainNotification
-                                                 object:nil];
+        _compactAgainToken = jl::shell::config().compactChosenAgain.add([weakSelf] { [weakSelf compactChosenAgain]; });
         // Quitting: the corner button drops its SDK callback (it also listens itself).
-        [NSNotificationCenter.defaultCenter addObserver:self
-                                               selector:@selector(willQuit:)
-                                                   name:JLShellWillQuitNotification
-                                                 object:nil];
+        _quitToken = jl::shell::quitState().onQuit(jl::shell::QuitStage::Panels, [weakSelf] { [weakSelf willQuit]; });
         // Reduce Transparency switches the look; Increase Contrast the hairline.
         [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
                                                            selector:@selector(accessibilityDisplayOptionsChanged:)
@@ -548,7 +543,7 @@ static void JLShellShowPreferences(void) {
 /// but the Playlist page's element (P12-9, D388): the rest stay at their
 /// defaults, so the log lines show no stored pane mode there.
 - (jl::shell::ShellSettings)settingsForPlan {
-    const jl::shell::ShellSettings stored = jlshell_config::loadSettings();
+    const jl::shell::ShellSettings stored = jl::shell::config().loadSettings();
     if (!_layout.tabs) return stored;
     jl::shell::ShellSettings settings;
     settings.playlistElement = stored.playlistElement;
@@ -1025,7 +1020,7 @@ static void JLShellShowPreferences(void) {
 
 #pragma mark - Live apply
 
-- (void)settingsChanged:(NSNotification*)notification {
+- (void)settingsChanged {
     if (_applyPending) return;
     _applyPending = YES;
     // Once per run loop turn, and outside the Preferences page's action.
@@ -1218,7 +1213,7 @@ static void JLShellShowPreferences(void) {
 /// Compact chosen again in Preferences while it is the stored choice: if it
 /// yielded in this shell's window, a new request takes it back (the toolbar
 /// hidden again). Otherwise nothing changes.
-- (void)compactChosenAgain:(NSNotification*)notification {
+- (void)compactChosenAgain {
     if (_plan.tabs || _plan.titlebar != jl::shell::Titlebar::Compact) return;
     NSWindow* window = self.view.window;
     if (!window || ![JLShellWindowChrome chromeOfWindow:window].yielded) return;
@@ -1633,7 +1628,7 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
     if (_plan.tabs) return base.initial;
     const jl::shell::SideMetrics metrics = holding ? jl::shell::sideMetricsHoldingControls(base) : base;
     const char* key = inspector ? jl::shell::keys::kInspectorWidth : jl::shell::keys::kSidebarWidth;
-    return jl::shell::sideWidth(jlshell_config::loadInt(key, 0), metrics);
+    return jl::shell::sideWidth(jl::shell::config().loadInt(key, 0), metrics);
 }
 
 /// The split view's arranged subview that holds `item`'s view.
@@ -1679,8 +1674,8 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
         NSWidth(inspector.frame) <= _inspectorItem.minimumThickness + 0.5) {
         inspector = nil;
     }
-    if (sidebar) jlshell_config::saveInt(jl::shell::keys::kSidebarWidth, llround(NSWidth(sidebar.frame)));
-    if (inspector) jlshell_config::saveInt(jl::shell::keys::kInspectorWidth, llround(NSWidth(inspector.frame)));
+    if (sidebar) jl::shell::config().saveInt(jl::shell::keys::kSidebarWidth, llround(NSWidth(sidebar.frame)));
+    if (inspector) jl::shell::config().saveInt(jl::shell::keys::kInspectorWidth, llround(NSWidth(inspector.frame)));
     if (sidebar || inspector) {
         JLShellLog([NSString stringWithFormat:@"widths remembered:%@%@",
                     sidebar ? [NSString stringWithFormat:@" sidebar %.0f", NSWidth(sidebar.frame)] : @"",
@@ -1739,7 +1734,7 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
     std::vector<std::string> pages;
     for (const jl::shell::Region& page : _plan.pages) pages.push_back(page.element);
     const BOOL follow = self.isViewLoaded && self.view.window != nil && jl::shell::browserPageIndex(pages) >= 0 &&
-                        !JLShellIsQuitting();
+                        !jl::shell::quitState().quitting();
     JLShellFollowActivePlaylist(self, follow);
 }
 
@@ -1929,9 +1924,9 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
     if (tag < (NSInteger)jl::shell::PaneMode::Vis || tag > (NSInteger)jl::shell::PaneMode::SpectrogramOverPages) return;
     const jl::shell::PaneMode mode = (jl::shell::PaneMode)tag;
     JLShellLog([NSString stringWithFormat:@"pane mode chosen: %s", jl::shell::paneModeToStored(mode)]);
-    jlshell_config::saveString(jl::shell::keys::kPaneMode, jl::shell::paneModeToStored(mode));
+    jl::shell::config().saveString(jl::shell::keys::kPaneMode, jl::shell::paneModeToStored(mode));
     _openPaneAfterApply = YES;
-    jlshell_config::postSettingsChanged();
+    jl::shell::config().postChanged();
 }
 
 - (NSMenu*)shellMenu {
