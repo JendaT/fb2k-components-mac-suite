@@ -23,6 +23,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <pthread.h>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -105,6 +106,7 @@ public:
     bool is_empty() const { return m_text.empty(); }
     void prealloc(size_t size) { m_text.reserve(size); }
     void set_string(const std::string &text) { m_text = text; }
+    void reset() { m_text.clear(); }
     string_base &operator=(const char *text) { return m_text = text, *this; }
 
 protected:
@@ -114,6 +116,7 @@ class string8 : public string_base {
 public:
     string8() = default;
     string8(const char *text) { m_text = text; }
+    using string_base::operator=;
 };
 template <class T>
 class list_base_const_t {
@@ -143,12 +146,12 @@ private:
 template <class T>
 class list_partial_ref_t : public list_base_const_t<T> {
 public:
-    list_partial_ref_t(const list_t<T> &list, size_t base, size_t count) : m_list(list), m_base(base), m_count(count) {}
+    list_partial_ref_t(const list_base_const_t<T> &list, size_t base, size_t count) : m_list(list), m_base(base), m_count(count) {}
     size_t get_count() const override { return m_count; }
     const T &operator[](size_t i) const override { return m_list[m_base + i]; }
 
 private:
-    const list_t<T> &m_list;
+    const list_base_const_t<T> &m_list;
     size_t m_base, m_count;
 };
 template <class T>
@@ -200,6 +203,14 @@ struct bit_array_true : bit_array_val {
 };
 struct bit_array_false : bit_array_val {
     bit_array_false() : bit_array_val(false) {}
+};
+class bit_array_range : public bit_array {
+public:
+    bit_array_range(t_size first, t_size count) : m_first(first), m_count(count) {}
+    bool get(t_size n) const override { return n >= m_first && n - m_first < m_count; }
+
+private:
+    t_size m_first, m_count;
 };
 class bit_array_bittable : public bit_array {
 public:
@@ -281,6 +292,7 @@ inline std::vector<FakeServicePtr<T>> services;
 #define FB2K_MAKE_SERVICE_INTERFACE_ENTRYPOINT(T)                                     \
 public:                                                                               \
     using ptr = FakeServicePtr<T>;                                                    \
+    using FakeEntryPoint = T;                                                         \
     static const GUID class_guid;                                                     \
     static std::vector<ptr> enumerate() { return fake_host::services<T>; }
 
@@ -288,6 +300,9 @@ public:                                                                         
 public:                                        \
     using ptr = FakeServicePtr<T>;             \
     static const GUID class_guid;
+
+#define FB2K_SERVICE_FACTORY(T) \
+    static const bool fakeFactory_##T = (fake_host::services<T::FakeEntryPoint>.push_back(std::shared_ptr<T::FakeEntryPoint>(std::make_shared<T>())), true)
 
 // --- Files ---
 
@@ -349,9 +364,19 @@ struct playable_location {
     const char *get_path() const { return track.path.c_str(); }
     uint32_t get_subsong() const { return track.subsong; }
 };
+namespace fake_host {
+using Tags = std::map<std::string, std::vector<std::string>>;
+inline std::map<std::string, Tags> tags;   // by path; the info of a track that has none here has no field. Changed while no worker is out
+}  // namespace fake_host
 struct file_info {
     double length;
+    fake_host::Tags tags = {};
     double get_length() const { return length; }
+    t_size meta_get_count_by_name(const char *name) const {
+        const auto found = tags.find(name);
+        return found == tags.end() ? 0 : found->second.size();
+    }
+    const char *meta_get(const char *name, t_size i) const { return tags.at(name).at(i).c_str(); }
 };
 struct metadb_info_container {
     using ptr = FakeServicePtr<metadb_info_container>;
@@ -376,6 +401,17 @@ public:
         return found == fake_host::stats.end() ? t_filestats() : found->second;
     }
     double get_length() const { return track.length; }
+    bool get_info_ref(metadb_info_container::ptr &out) const {
+        fake_host::called("get_info_ref");
+        const auto found = fake_host::tags.find(track.path);
+        out = std::make_shared<metadb_info_container>(
+            metadb_info_container{{track.length, found == fake_host::tags.end() ? fake_host::Tags() : found->second}});
+        return true;
+    }
+    void get_browse_info_ref(metadb_info_container::ptr &info, metadb_info_container::ptr &browse) const {
+        get_info_ref(info);
+        browse.release();
+    }
     bool format_title(titleformat_hook *, pfc::string_base &out, const titleformat_object::ptr &script, titleformat_text_filter *) const {
         fake_host::called("format_title");
         out.set_string(textOf(script));
@@ -398,7 +434,9 @@ struct FakeLocation {
     std::string path;
     uint32_t subsong;
 };
-inline FakeLocation make_playable_location(const char *path, uint32_t subsong) { return {path, subsong}; }
+struct make_playable_location : FakeLocation {
+    make_playable_location(const char *path, uint32_t subsong) : FakeLocation{path, subsong} {}
+};
 
 struct metadb {
     static FakeServicePtr<metadb> get() { return std::make_shared<metadb>(); }
@@ -448,6 +486,14 @@ inline void sort_by_format_get_order_v2(metadb_handle_list_cref tracks, size_t *
         const int c = texts[a].compare(texts[b]) * direction;
         return c < 0;
     });
+}
+inline void sort_by_format_v2(metadb_handle_list &tracks, const titleformat_object::ptr &script, titleformat_hook *hook, int direction,
+                              abort_callback &abort) {
+    std::vector<size_t> order(tracks.get_count());
+    sort_by_format_get_order_v2(tracks, order.data(), script, hook, direction, abort);
+    metadb_handle_list sorted;
+    for (size_t i : order) sorted.add_item(tracks[i]);
+    tracks = sorted;
 }
 }  // namespace metadb_handle_list_helper
 
@@ -551,6 +597,13 @@ struct playlist_manager {
         out.remove_all();
         if (i >= fake_host::state().playlists.size()) return;
         for (const metadb_handle_ptr &item : at(i).items) out.add_item(item);
+    }
+    void playlist_get_items(t_size i, metadb_handle_list &out, const bit_array &mask) {
+        in("playlist_get_items");
+        out.remove_all();
+        for (t_size n = 0; n < at(i).items.size(); n++) {
+            if (mask.get(n)) out.add_item(at(i).items[n]);
+        }
     }
     bool playlist_get_item_handle(metadb_handle_ptr &out, t_size i, t_size item) {
         in("playlist_get_item_handle");
@@ -875,6 +928,7 @@ using InterfaceOf = std::remove_pointer_t<decltype(interfaceOf((T *)nullptr))>;
 
 namespace core_api {
 inline const char *get_profile_path() { return fake_host::state().profile.c_str(); }
+inline bool is_main_thread() { return pthread_main_np() != 0; }
 }  // namespace core_api
 
 namespace fb2k {
@@ -890,6 +944,9 @@ struct string : object {
 using stringRef = FakeServicePtr<string>;
 struct array {
     std::vector<objRef> items;
+    metadb_handle_list tracks;   // of a search
+    template <class T>
+    const metadb_handle_list &as_list_of() const { return tracks; }
     size_t count() const { return items.size(); }
     objRef itemAt(size_t i) const { return items[i]; }
 };
@@ -984,3 +1041,130 @@ struct playlist_incoming_item_filter_v2 {
 // Named by core/fb2k/SdkServices.h, and used by nothing here.
 struct visualisation_stream_v2 {};
 struct audio_chunk {};
+
+// --- The media library, the search and the callbacks ---
+
+struct metadb_io_callback_v2_data {};
+
+namespace fake_host {
+struct Library {
+    bool initialized = true;
+    std::vector<metadb_handle_ptr> items;
+};
+inline Library library;
+struct Search {
+    bool index = true, filters = true;    // whether the services are there
+    std::string indexThrows, filterThrows;
+    // The tracks of an index that a query finds. A search's worker calls it.
+    std::function<std::vector<metadb_handle_ptr>(const std::string &query, const std::vector<metadb_handle_ptr> &all, bool sorted)> answer;
+};
+inline Search search;
+}  // namespace fake_host
+
+struct library_manager : service_base {
+    using ptr = FakeServicePtr<library_manager>;
+    static ptr get() { return std::make_shared<library_manager>(); }
+    void show_preferences() { fake_host::state().log.push_back("library preferences"); }
+};
+struct library_manager_v4 : library_manager {
+    using ptr = FakeServicePtr<library_manager_v4>;
+    static bool tryGet(ptr &out) {
+        out = std::make_shared<library_manager_v4>();
+        return true;
+    }
+    bool is_initialized() { return fake_host::library.initialized; }
+    void get_all_items(metadb_handle_list &out) {
+        fake_host::called("get_all_items");
+        out.remove_all();
+        for (const metadb_handle_ptr &item : fake_host::library.items) out.add_item(item);
+    }
+};
+
+struct search_filter_v2 : service_base {
+    using ptr = FakeServicePtr<search_filter_v2>;
+    std::string query;
+};
+// A query with SORT in it says its order.
+struct search_filter_v3 : search_filter_v2 {
+    using ptr = FakeServicePtr<search_filter_v3>;
+    bool is_sort_explicit() const { return query.find("SORT") != std::string::npos; }
+};
+struct search_filter_manager_v2 : service_base {
+    using ptr = FakeServicePtr<search_filter_manager_v2>;
+    enum : uint32_t { KFlagSuppressNotify = 1, KFlagAllowSort = 2 };
+    static bool tryGet(ptr &out) {
+        if (fake_host::search.filters) out = std::make_shared<search_filter_manager_v2>();
+        return fake_host::search.filters;
+    }
+    search_filter_v2::ptr create_ex(const char *query, void *, uint32_t) {
+        fake_host::called("create_ex");
+        if (!fake_host::search.filterThrows.empty()) throw std::runtime_error(fake_host::search.filterThrows);
+        auto made = std::make_shared<search_filter_v3>();
+        made->query = query;
+        return std::shared_ptr<search_filter_v2>(made);
+    }
+};
+struct search_index : service_base {
+    using ptr = FakeServicePtr<search_index>;
+    enum { flag_sort = 1 };
+    std::vector<metadb_handle_ptr> all;
+    void add_tracks(const pfc::list_base_const_t<metadb_handle_ptr> &tracks, metadb_io_callback_v2_data *) {
+        fake_host::called("add_tracks");
+        for (size_t i = 0; i < tracks.get_count(); i++) all.push_back(tracks[i]);
+    }
+    fb2k::arrayRef search(const search_filter_v2::ptr &filter, const metadb_handle_list *, uint32_t flags, abort_callback &abort) {
+        fake_host::called("search");
+        abort.check();
+        auto found = std::make_shared<fb2k::array>();
+        for (const metadb_handle_ptr &track : fake_host::search.answer(filter->query, all, (flags & flag_sort) != 0)) found->tracks.add_item(track);
+        return found;
+    }
+};
+struct search_index_manager : service_base {
+    using ptr = FakeServicePtr<search_index_manager>;
+    static bool tryGet(ptr &out) {
+        if (fake_host::search.index) out = std::make_shared<search_index_manager>();
+        return fake_host::search.index;
+    }
+    search_index::ptr create_index(const metadb_handle_list &, metadb_io_callback_v2_data *) {
+        fake_host::called("create_index");
+        if (!fake_host::search.indexThrows.empty()) throw std::runtime_error(fake_host::search.indexThrows);
+        return std::make_shared<search_index>();
+    }
+};
+
+struct playlist_callback {
+    struct t_on_items_replaced_entry {};
+    enum : uint32_t { flag_on_items_added = 1, flag_on_items_removed = 2, flag_on_items_replaced = 4, flag_on_playlists_removed = 8 };
+};
+namespace fake_host {
+template <class T>
+inline std::vector<T *> callbacks;   // registered now
+template <class T>
+struct Registered {
+    Registered() { callbacks<T>.push_back(static_cast<T *>(this)); }
+    ~Registered() { std::erase(callbacks<T>, static_cast<T *>(this)); }
+    Registered(const Registered &) = delete;
+    Registered &operator=(const Registered &) = delete;
+};
+}  // namespace fake_host
+struct playlist_callback_impl_base : playlist_callback, fake_host::Registered<playlist_callback_impl_base> {
+    const uint32_t flags;
+    explicit playlist_callback_impl_base(uint32_t f) : flags(f) {}
+    virtual ~playlist_callback_impl_base() = default;
+    virtual void on_items_added(t_size, t_size, metadb_handle_list_cref, const bit_array &) {}
+    virtual void on_items_removed(t_size, const bit_array &, t_size, t_size) {}
+    virtual void on_items_replaced(t_size, const bit_array &, const pfc::list_base_const_t<t_on_items_replaced_entry> &) {}
+    virtual void on_playlists_removed(const bit_array &, t_size, t_size) {}
+};
+struct library_callback_v2_dynamic_impl_base : fake_host::Registered<library_callback_v2_dynamic_impl_base> {
+    virtual ~library_callback_v2_dynamic_impl_base() = default;
+    virtual void on_items_added(metadb_handle_list_cref) {}
+    virtual void on_items_removed(metadb_handle_list_cref) {}
+    virtual void on_items_modified_v2(metadb_handle_list_cref, metadb_io_callback_v2_data &) {}
+    virtual void on_library_initialized() {}
+};
+struct metadb_io_callback_dynamic_impl_base : fake_host::Registered<metadb_io_callback_dynamic_impl_base> {
+    virtual ~metadb_io_callback_dynamic_impl_base() = default;
+    virtual void on_changed_sorted(metadb_handle_list_cref, bool) {}
+};
