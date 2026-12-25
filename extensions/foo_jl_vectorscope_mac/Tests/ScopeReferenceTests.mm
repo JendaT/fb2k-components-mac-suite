@@ -698,6 +698,10 @@ void testTraceFollows() {
         panel.moveTo(1, true);
         panel.tick();
         compareTrace(panel.trace(), name + "srgb.rgba");
+        // Another screen alone, with nothing else that renews the colours.
+        panel.moveTo(1, false);
+        panel.tick();
+        compareTrace(panel.trace(), name + "p3-again.rgba");
     }
 }
 
@@ -759,6 +763,8 @@ void testStream() {
 
     panel.leave();
     CHECK_EQ(fake::openStreams, 0, "out of the window, no stream");
+    CHECK_EQ(panel.trace().length, 0, "nor a trace");
+    CHECK(panel.readings() == " | -- 0 0 0 | -- 0 0 0 | -- 0 0 0", "and the bars at rest");
     panel.controller.view.hidden = YES;
     panel.enter();
     CHECK_EQ(fake::openStreams, 1, "a panel that enters hidden has one");
@@ -789,6 +795,37 @@ void testStream() {
     panel.tick();
     CHECK_EQ(fake::console.size(), 1, "only the stream's line after a pause");
     CHECK(isReadyLine(fake::console.at(0)), "which is the stream's");
+
+    // Out of sight without a word from the host: the time counts from when it is seen again.
+    panel.leave();
+    fake::console.clear();
+    fake::sound = false;
+    panel.enter();
+    for (int i = 0; i < 10; ++i) panel.tick();
+    panel.controller.view.hidden = YES;
+    for (int i = 0; i < 10; ++i) panel.tick();
+    panel.controller.view.hidden = NO;
+    for (int i = 0; i < 20; ++i) panel.tick();
+    fake::sound = true;
+    panel.tick();
+    CHECK_EQ(fake::console.size(), 2, "the stream's line and the panel's");
+    CHECK(fake::console.at(1) == "[Vectorscope] first live frame 312 ms after shown", "without the time out of sight");
+}
+
+// What the panel asks of its host and of the run loop.
+void testSizeAndRate() {
+    g_context = "size and rate";
+    store({});
+    Panel panel(200, 200, 1);
+    int found = 0;
+    for (NSLayoutConstraint *c in panel.controller.view.constraints) {
+        if (c.firstItem != panel.controller.view || c.secondItem || c.relation != NSLayoutRelationGreaterThanOrEqual) continue;
+        CHECK_EQ(c.constant, 60, "the smallest side");
+        ++found;
+    }
+    CHECK_EQ(found, 2, "a smallest width and height");
+    NSTimer *timer = objectIvar(panel.controller, "_timer");
+    CHECK_FLOAT_EQ(1.0 / timer.timeInterval, 60.0, "frames in a second");
 }
 
 // Saved layouts and foobar2000's settings refer to these.
@@ -869,6 +906,7 @@ int main() {
         testSystemAppearance();
         CHECK_EQ(fake::openStreams, 0, "a panel that left its window keeps no stream");
         testStream();
+        testSizeAndRate();
         testIds();
         testQuit();
     }
