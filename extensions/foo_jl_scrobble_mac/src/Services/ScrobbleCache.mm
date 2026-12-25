@@ -7,11 +7,12 @@
 
 #import "ScrobbleCache.h"
 #import "../Core/ScrobbleTrack.h"
-#import "../Core/ScrobbleQueueModel.h"
+#import "../Core/CoreBridge.h"
 #import "../Core/ScrobbleNotifications.h"
 
+#include "scrobble/ScrobbleQueue.h"
+
 @interface ScrobbleCache ()
-@property (nonatomic, strong) ScrobbleQueueModel* queueModel;
 @property (nonatomic, strong) dispatch_queue_t syncQueue;
 // Serial, so an older snapshot can never be written over a newer one
 @property (nonatomic, strong) dispatch_queue_t writeQueue;
@@ -19,7 +20,30 @@
 @property (nonatomic, strong, nullable) NSTimer* saveDebouncTimer;
 @end
 
-@implementation ScrobbleCache
+static std::vector<jl::scrobble::Track> CoreTracks(NSArray<ScrobbleTrack*>* tracks) {
+    std::vector<jl::scrobble::Track> result;
+    result.reserve(tracks.count);
+    for (ScrobbleTrack* track in tracks) {
+        result.push_back(track.coreTrack);
+    }
+    return result;
+}
+
+static NSArray<ScrobbleTrack*>* MacTracks(const std::vector<jl::scrobble::Track>& tracks) {
+    NSMutableArray<ScrobbleTrack*>* result = [NSMutableArray arrayWithCapacity:tracks.size()];
+    for (const jl::scrobble::Track& track : tracks) {
+        [result addObject:[ScrobbleTrack trackWithCoreTrack:track]];
+    }
+    return result;
+}
+
+static jl::WallTime Now() {
+    return *ScrobbleWallTime([NSDate date]);
+}
+
+@implementation ScrobbleCache {
+    jl::scrobble::ScrobbleQueue _queue;  // only on syncQueue
+}
 
 /// Write the pending queue to `path`, or delete the file when it is empty.
 static void WritePendingTracks(NSArray* toSave, NSString* path) {
@@ -55,7 +79,6 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _queueModel = [[ScrobbleQueueModel alloc] init];
         _syncQueue = dispatch_queue_create("com.foobar2000.foo_scrobble.cache", DISPATCH_QUEUE_SERIAL);
         _writeQueue = dispatch_queue_create("com.foobar2000.foo_scrobble.cache.write", DISPATCH_QUEUE_SERIAL);
     }
@@ -68,7 +91,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     if (!track || !track.isValid) return;
 
     dispatch_sync(_syncQueue, ^{
-        [self.queueModel enqueueTrack:track];
+        self->_queue.enqueue(track.coreTrack);
     });
 
     [self notifyChange];
@@ -78,7 +101,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     __block NSArray<ScrobbleTrack*>* result = nil;
 
     dispatch_sync(_syncQueue, ^{
-        result = [self.queueModel dequeueUpTo:count];
+        result = MacTracks(self->_queue.dequeue(count));
     });
 
     return result;
@@ -88,7 +111,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     if (tracks.count == 0) return;
 
     dispatch_sync(_syncQueue, ^{
-        [self.queueModel markSubmitted:tracks now:[[NSDate date] timeIntervalSince1970]];
+        self->_queue.markSubmitted(CoreTracks(tracks), Now());
     });
 
     [self notifyChange];
@@ -99,7 +122,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     if (tracks.count == 0) return;
 
     dispatch_sync(_syncQueue, ^{
-        [self.queueModel requeueTracks:tracks];
+        self->_queue.requeue(CoreTracks(tracks));
     });
 
     [self notifyChange];
@@ -109,7 +132,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
 - (NSUInteger)pendingCount {
     __block NSUInteger count = 0;
     dispatch_sync(_syncQueue, ^{
-        count = self.queueModel.pendingCount;
+        count = self->_queue.pending().size();
     });
     return count;
 }
@@ -117,7 +140,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
 - (NSUInteger)inFlightCount {
     __block NSUInteger count = 0;
     dispatch_sync(_syncQueue, ^{
-        count = self.queueModel.inFlightCount;
+        count = self->_queue.inFlightCount();
     });
     return count;
 }
@@ -125,7 +148,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
 - (NSArray<ScrobbleTrack*>*)pendingTracks {
     __block NSArray* result = nil;
     dispatch_sync(_syncQueue, ^{
-        result = self.queueModel.pendingTracks;
+        result = MacTracks(self->_queue.pending());
     });
     return result;
 }
@@ -134,7 +157,8 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     if (submissionIds.count == 0) return;
 
     dispatch_sync(_syncQueue, ^{
-        [self.queueModel removeTracksWithSubmissionIds:submissionIds];
+        const std::vector<std::string> ids = jl::strs(submissionIds.allObjects);
+        self->_queue.remove({ids.begin(), ids.end()});
     });
 
     [self notifyChange];
@@ -149,8 +173,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     __block BOOL isDuplicate = NO;
 
     dispatch_sync(_syncQueue, ^{
-        isDuplicate = [self.queueModel isDuplicateTrack:track
-                                                    now:[[NSDate date] timeIntervalSince1970]];
+        isDuplicate = self->_queue.isDuplicate(track.coreTrack, Now());
     });
 
     return isDuplicate;
@@ -192,7 +215,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
                                                                   fromData:data
                                                                      error:&error];
             if (tracks && !error) {
-                [self.queueModel replacePendingTracks:tracks];
+                self->_queue.replacePending(CoreTracks(tracks));
             } else if (error) {
                 NSLog(@"[Scrobble] Cache decode error: %@ - deleting corrupted file", error.localizedDescription);
                 [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
@@ -219,7 +242,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     // Snapshot and write without blocking main thread. The write is queued
     // from inside the snapshot block, so writes run in snapshot order.
     dispatch_async(_syncQueue, ^{
-        NSArray* toSave = self.queueModel.pendingTracks;
+        NSArray* toSave = MacTracks(self->_queue.pending());
         NSString* path = [self cacheFilePath];
 
         dispatch_async(self.writeQueue, ^{
@@ -232,7 +255,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     __block NSArray* toSave = nil;
     __block NSString* path = nil;
     dispatch_sync(_syncQueue, ^{
-        toSave = self.queueModel.pendingTracks;
+        toSave = MacTracks(self->_queue.pending());
         path = [self cacheFilePath];
     });
 

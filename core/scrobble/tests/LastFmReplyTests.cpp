@@ -100,6 +100,7 @@ TEST(actual_scrobbles) {
     CHECK(!actual(R"([{"name":"X","@attr":{"nowplaying":"true"}}])"));
     CHECK(actual(R"([{"name":"X","@attr":{"nowplaying":"true"}},{"name":"Y","date":{"uts":"1751000000"}}])"));
     CHECK(!actual("[]"));
+    CHECK(!actual(R"(["X",null,7])"));
 }
 
 TEST(top_items) {

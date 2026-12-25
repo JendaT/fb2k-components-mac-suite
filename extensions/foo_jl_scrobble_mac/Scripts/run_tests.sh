@@ -33,16 +33,21 @@ echo "==> Compiling unit tests (Models)..."
 mac_test model_facade_tests ModelFacadeTests.mm \
     Core/RecentTrack.mm Core/TopAlbum.mm Core/ScrobbleTrack.mm LastFm/LastFmSession.mm
 
-echo "==> Compiling unit tests (Queue + Streak)..."
-mac_test queue_streak_tests QueueAndStreakTests.mm Core/ScrobbleQueueModel.mm Core/ScrobbleTrack.mm
+echo "==> Compiling unit tests (Local midnight)..."
+mac_test local_midnight_tests LocalMidnightTests.mm
 
 echo "==> Compiling unit tests (Track archive)..."
 mac_test track_archive_tests ScrobbleTrackArchiveTests.mm Core/ScrobbleTrack.mm
 
+echo "==> Compiling unit tests (Queue and its file)..."
+mac_test scrobble_cache_tests ScrobbleCacheTests.mm \
+    Services/ScrobbleCache.mm Core/ScrobbleNotifications.mm Core/ScrobbleTrack.mm
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/model_facade_tests"
-"$TEST_BUILD_DIR/queue_streak_tests"
+"$TEST_BUILD_DIR/local_midnight_tests"
 "$TEST_BUILD_DIR/track_archive_tests"
+"$TEST_BUILD_DIR/scrobble_cache_tests"
 
 core_tests_build
 core_tests_run

@@ -2,7 +2,7 @@
 //  ScrobbleStreakCache.mm
 //  foo_jl_scrobble_mac
 //
-//  In-memory cache for listening streak data with discovery state.
+//  The core's streak cache for all widgets, with Foundation types.
 //
 
 #import "ScrobbleStreakCache.h"
@@ -10,16 +10,16 @@
 #import "CoreBridge.h"
 #import "LocalMidnight.h"
 
-#include "scrobble/StreakValidity.h"
-
-using namespace jl::scrobble;
+#include "scrobble/StreakCache.h"
 
 @interface ScrobbleStreakCache ()
 @property (nonatomic, strong, nullable, readwrite) NSUUID *discoveryToken;
 @property (nonatomic, copy, nullable) NSString *currentUsername;
 @end
 
-@implementation ScrobbleStreakCache
+@implementation ScrobbleStreakCache {
+    jl::scrobble::StreakCache _cache;
+}
 
 #pragma mark - Singleton
 
@@ -32,50 +32,55 @@ using namespace jl::scrobble;
     return instance;
 }
 
-- (instancetype)init {
-    self = [super init];
-    if (self) {
-        [self resetToDefaults];
-    }
-    return self;
-}
-
 #pragma mark - Private
 
 - (void)resetToDefaults {
-    _streakDays = 0;
-    _scrobbledToday = NO;
-    _isDiscoveryComplete = NO;
-    _lastCheckedDay = 0;
-    _discoveryInProgress = NO;
+    _cache = {};
     _discoveryToken = nil;
     _estimatedDailyRate = 0.0;
-    _calculatedAt = nil;
-    _todayMidnight = nil;
-    _calculatedTimezone = nil;
 }
 
 - (NSDate *)currentMidnight {
     return ScrobbleLocalMidnight([NSDate date], [NSCalendar currentCalendar]);
 }
 
+#pragma mark - Streak Data
+
+- (NSInteger)streakDays { return _cache.streakDays; }
+- (NSInteger)lastCheckedDay { return _cache.lastCheckedDay; }
+- (BOOL)scrobbledToday { return _cache.scrobbledToday; }
+- (void)setScrobbledToday:(BOOL)scrobbledToday { _cache.scrobbledToday = scrobbledToday; }
+- (BOOL)discoveryInProgress { return _cache.discoveryInProgress; }
+- (void)setDiscoveryInProgress:(BOOL)inProgress { _cache.discoveryInProgress = inProgress; }
+
+- (void)updateStreakDays:(NSInteger)streakDays daysChecked:(NSInteger)daysChecked {
+    _cache.streakDays = streakDays;
+    _cache.lastCheckedDay = daysChecked;
+}
+
+- (void)finishWithStreakDays:(NSInteger)streakDays
+              scrobbledToday:(BOOL)scrobbledToday
+                    complete:(BOOL)complete
+                calculatedAt:(NSDate *)calculatedAt {
+    _cache.streakDays = streakDays;
+    _cache.scrobbledToday = scrobbledToday;
+    _cache.isDiscoveryComplete = complete;
+    _cache.calculatedAt = ScrobbleWallTime(calculatedAt);
+    _cache.timezoneName = jl::str([NSTimeZone localTimeZone].name);
+    _cache.todayMidnight = ScrobbleWallTime([self currentMidnight]);
+}
+
 #pragma mark - Cache Validity
 
 - (BOOL)isValid {
-    std::optional<std::string> storedTimezoneName;
-    if (_calculatedTimezone) storedTimezoneName = jl::str(_calculatedTimezone.name);
-    return StreakCacheIsValid(ScrobbleWallTime(_calculatedAt),
-                              *ScrobbleWallTime([NSDate date]),
-                              std::chrono::duration<double>(scrobble_config::getStreakCacheDuration()),
-                              ScrobbleWallTime(_todayMidnight),
-                              *ScrobbleWallTime([self currentMidnight]),
-                              storedTimezoneName,
-                              jl::str([NSTimeZone localTimeZone].name));
+    return _cache.isValid(std::chrono::duration<double>(scrobble_config::getStreakCacheDuration()),
+                          *ScrobbleWallTime([NSDate date]),
+                          *ScrobbleWallTime([self currentMidnight]),
+                          jl::str([NSTimeZone localTimeZone].name));
 }
 
 - (BOOL)needsMoreDiscovery {
-    // Check if we have partial results but discovery was interrupted
-    return !_isDiscoveryComplete && !_discoveryInProgress;
+    return _cache.needsMoreDiscovery();
 }
 
 #pragma mark - Invalidation

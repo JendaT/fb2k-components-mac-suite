@@ -1238,8 +1238,7 @@ using namespace jl::scrobble;
 
             // Update cache with progress
             ScrobbleStreakCache *progressCache = [ScrobbleStreakCache shared];
-            progressCache.streakDays = currentStreak;
-            progressCache.lastCheckedDay = daysChecked;
+            [progressCache updateStreakDays:currentStreak daysChecked:daysChecked];
 
             // Update UI
             [strongSelf updateStreakDisplay];
@@ -1262,17 +1261,10 @@ using namespace jl::scrobble;
                 NSLog(@"[ScrobbleWidget] Streak discovery complete: %ld days, scrobbledToday=%d, complete=%d",
                       (long)streakDays, scrobbledToday, isComplete);
 
-                completeCache.streakDays = streakDays;
-                completeCache.scrobbledToday = scrobbledToday;
-                completeCache.isDiscoveryComplete = isComplete;
-                completeCache.calculatedAt = calculatedAt;
-
-                // Store current timezone for validity checking
-                completeCache.calculatedTimezone = [NSTimeZone localTimeZone];
-
-                // Calculate today midnight for day rollover detection
-                completeCache.todayMidnight = ScrobbleLocalMidnight([NSDate date],
-                                                                    [NSCalendar currentCalendar]);
+                [completeCache finishWithStreakDays:streakDays
+                                     scrobbledToday:scrobbledToday
+                                           complete:isComplete
+                                       calculatedAt:calculatedAt];
             }
 
             [strongSelf updateStreakDisplay];
