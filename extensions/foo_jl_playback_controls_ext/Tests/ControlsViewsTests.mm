@@ -12,12 +12,14 @@
 // TEST_LIBS: -framework Cocoa -framework QuartzCore
 
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
 #import "../src/UI/PlaybackControlsStackedView.h"
 #import "../src/UI/PlaybackControlsView.h"
 #import "../src/UI/PlaybackPlayButton.h"
 #import "../src/UI/VolumeSliderView.h"
 #include "TestHarness.h"
 
+#include <cmath>
 #include <cstdarg>
 #include <cstdlib>
 #include <fstream>
@@ -246,20 +248,29 @@ static void placePlainly(PlaybackControlsView *view) {
     }
 }
 
-// Where the drop line goes: the box of the pixels that drawRect: sets, 4 to the point.
-static std::string indicatorOf(PlaybackControlsView *view) {
-    const int scale = 4, w = (int)NSWidth(view.bounds) * scale, h = (int)NSHeight(view.bounds) * scale;
+static const int kScale = 4;  // pixels to the point
+
+// What drawRect: draws, as RGBA from the top row down.
+static std::vector<unsigned char> drawn(PlaybackControlsView *view) {
+    const int w = (int)NSWidth(view.bounds) * kScale, h = (int)NSHeight(view.bounds) * kScale;
     std::vector<unsigned char> pixels((size_t)w * h * 4);
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef context = CGBitmapContextCreate(pixels.data(), w, h, 8, w * 4, space,
                                                  (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     CGColorSpaceRelease(space);
-    CGContextScaleCTM(context, scale, scale);
+    CGContextScaleCTM(context, kScale, kScale);
     [NSGraphicsContext saveGraphicsState];
     NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:context flipped:NO];
     [view drawRect:view.bounds];
     [NSGraphicsContext restoreGraphicsState];
     CGContextRelease(context);
+    return pixels;
+}
+
+// Where the drop line goes: the box of the pixels that are set.
+static std::string indicatorOf(PlaybackControlsView *view) {
+    const int scale = kScale, w = (int)NSWidth(view.bounds) * scale, h = (int)NSHeight(view.bounds) * scale;
+    const std::vector<unsigned char> pixels = drawn(view);
     int left = w, right = -1, low = h, high = -1;
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
@@ -401,6 +412,32 @@ static void recordClassic() {
     press([view valueForKey:@"volumeSlider"], @"stepDownButton");
 }
 
+// Numbers that the recorded lines don't show.
+static void checkEditModeNumbers() {
+    NSWindow *window = nil;
+    TestControlsView *view = classic(NO, nil, nil, &window);
+    NSPressGestureRecognizer *longPress = [view valueForKey:@"longPressRecognizer"];
+    CHECK_FLOAT_EQ(longPress.minimumPressDuration, 0.5, "seconds of the long press");
+
+    [view enterEditingMode];
+    for (NSView *item in arranged(view)) {
+        CABasicAnimation *jiggle = (CABasicAnimation *)[item.layer animationForKey:@"jiggle"];
+        CHECK_FLOAT_EQ([jiggle.fromValue doubleValue], -0.03, "jiggle starts at");
+        CHECK_FLOAT_EQ([jiggle.toValue doubleValue], 0.03, "jiggle ends at");
+        CHECK_FLOAT_EQ(jiggle.duration, 0.1, "seconds of a jiggle");
+    }
+
+    // Round ends of radius r take (4 - pi) r^2 from the line's 3 by 42 points; antialiasing is 0.1 off.
+    [view setValue:@0 forKey:@"dropTargetIndex"];
+    placePlainly(view);
+    arranged(view).firstObject.frame = NSMakeRect(20, 6, 28, 28);
+    const std::vector<unsigned char> pixels = drawn(view);
+    double area = 0;
+    for (size_t i = 3; i < pixels.size(); i += 4) area += pixels[i] / 255.0 / (kScale * kScale);
+    CHECK(std::fabs(area - (3 * 42 - (4 - M_PI) * 1.5 * 1.5)) < 0.3, "radius of the drop line's ends");
+    [view exitEditingMode];
+}
+
 #pragma mark - Stacked view and its Play button
 
 static void recordStacked() {
@@ -427,6 +464,7 @@ int main() {
         recordVolume();
         recordClassic();
         recordStacked();
+        checkEditModeNumbers();
 
         std::string path = __FILE__;
         path = path.substr(0, path.rfind('/')) + "/fixtures/controls-views.txt";
