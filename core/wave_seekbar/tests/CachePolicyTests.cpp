@@ -182,6 +182,22 @@ void testMissingOutsideVolumes() {
     CHECK(fs.deviceLookups.empty(), "no volume is looked at outside /Volumes");
 }
 
+void testMissingWithDriveLetters() {
+    TEST_CASE("missing with drive letters");
+
+    // Only paths from "/" are looked at, so a file that is certainly gone from
+    // a drive or a share of Windows is kept, and "Clear Missing Files" never
+    // removes it
+    FakeFileSystem fs;
+    const char* const gone[] = { "C:\\Music\\gone.flac", "C:/Music/gone.flac", "\\\\server\\music\\gone.flac" };
+    for (const char* path : gone) fs.errors[path] = ENOENT;
+    MissingFileCheck check(fs.bind());
+
+    CHECK(!check.isMissing(gone[0]), "a deleted file on a drive is kept");
+    CHECK(!check.isMissing(gone[1]), "a deleted file on a drive is kept with forward slashes too");
+    CHECK(!check.isMissing(gone[2]), "a deleted file on a share is kept");
+}
+
 void testMissingOnVolumes() {
     TEST_CASE("missing on volumes");
 
@@ -239,6 +255,7 @@ int main() {
     testErrorMeansMissing();
     testVolumeRoot();
     testMissingOutsideVolumes();
+    testMissingWithDriveLetters();
     testMissingOnVolumes();
     testMissingWithoutVolumesDevice();
     return testsupport::summarize("CachePolicyTests");
