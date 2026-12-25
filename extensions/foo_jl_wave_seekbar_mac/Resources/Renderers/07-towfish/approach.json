@@ -88,6 +88,11 @@
    "name": "rocks",
    "count": 4096,
    "stride": 16
+  },
+  {
+   "name": "columns",
+   "count": 8192,
+   "stride": 16
   }
  ],
  "passes": [
@@ -147,6 +152,15 @@
    "settles": 12
   },
   {
+   "type": "compute",
+   "fn": "columnsK",
+   "threads": "buffer:columns",
+   "buf": [
+    "state",
+    "columns"
+   ]
+  },
+  {
    "type": "fragment",
    "fn": "image",
    "target": "screen",
@@ -155,7 +169,8 @@
     "chart"
    ],
    "buf": [
-    "state"
+    "state",
+    "columns"
    ]
   }
  ]

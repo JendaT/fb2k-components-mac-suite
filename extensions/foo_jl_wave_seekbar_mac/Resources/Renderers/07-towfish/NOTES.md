@@ -66,8 +66,10 @@ the only bright vertical is the cursor.
   columns not surveyed yet show the chart.
 - `chart` rgba16f 1024x64: blurred terrain and the smoothed rms of both channels, built in the same 8 frames by `chartK`.
 - `state` buffer: signature (track + the three parameters the survey depends on), build column, pings.
-- One fragment pass: 2-3 survey reads, 13 chart reads, three envelope lookups, 30 ssm reads (current position,
-  plus 30 for the hovered one only while hovering), loop over at most 8 pings without reads.
+- `columns` buffer, one float4 per pixel column, every frame (`columnsK`): the match with the current position (30 ssm
+  reads, only while something flares), flare and wavefront of the pings, and the match with the hovered position.
+- One fragment pass: 2-3 survey reads, three envelope lookups, loop over at most 8 pings without reads; then the record
+  (speckle) or the chart (13 more reads), both only where a seek is changing one into the other.
 - GPU: 0.34-0.40 ms median at 4000x260 on track a when nothing else runs (0.56-0.82 seen while other renders
   ran, on all three tracks), 0.14-0.17 ms at 1800x120. Build frames are heavier (max 3-6 ms seen, once 22 ms
   under contention), 8 frames per track or size.

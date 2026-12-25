@@ -54,8 +54,8 @@ clamped to the track, so no blank wedge shows at the edges. Stateless apart from
 
 **Technique.** compute `prep` and `prepCol` (early-out unless the track changed) -> mipmaps -> 1x1 `mark`
 (signature + percentiles, kept while the signature matches) -> one fragment pass. LOD from the map's Jacobian,
-the arc slope and the rows per pixel, so compressed, steep or low regions do not alias. About 13 texture reads
-per pixel in the upper lane on the unplayed side, 17 on the played one: each side skips the reads of the other. On strips lower than 130 pt the weaker arcs are thresholded away and the section
+the arc slope and the rows per pixel, so compressed, steep or low regions do not alias. About 9 texture reads
+per pixel in the upper lane on the unplayed side, 14 on the played one: each side skips the reads of the other. On strips lower than 130 pt the weaker arcs are thresholded away and the section
 ticks and cursor glow shrink.
 GPU at 4000x260: median 0.25-0.27 ms on tracks a, b, c (three runs); 0.13 ms at 1800x120.
 (The first version measured 0.7 ms because the image pass was bound in a way that kept `prep` running each frame.)

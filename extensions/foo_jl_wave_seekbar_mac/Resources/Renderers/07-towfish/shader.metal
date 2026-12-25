@@ -196,10 +196,28 @@ inline float matchAt(texture2d<float> ssm, float x, float p) {
     return saturate(c - 0.55 * m) * smoothstep(0.004, 0.02, abs(x - p));
 }
 
+// ---- what is the same for a whole column of pixels: x match with now, y flare, z wavefront, w match with the mouse ----
+kernel void columnsK(constant U& u [[buffer(0)]], const device float* st [[buffer(8)]], device float4* cols [[buffer(9)]],
+                     texture2d<float> ssm [[texture(2)]], uint id [[thread_position_in_grid]]) {
+    if (float(id) >= u.w) return;
+    float x = (float(id) + 0.5) / u.w, flare = 0, front = 0;
+    // wavefronts leave the fish on each onset; ground that sounds like now answers
+    int np = int(st[2]);
+    for (int k = 0; k < np; ++k) {
+        float tk = st[8 + k], sk = st[16 + k];
+        float since = sk > 2.0 ? u.sinceSeek : u.t - tk;
+        float age = since - abs(x - tk / u.dur) / u.p5;
+        flare += min(sk, 1.4) * smoothstep(0.0, 0.03, age) * exp(-max(age, 0.0) / 0.35);
+        front += min(sk, 1.0) * exp(-pow(age * u.p5 * u.w / (1.6 * u.scale), 2.0)) * exp(-since * 1.6);
+    }
+    flare *= u.playing; front *= u.playing;
+    float Mh = u.hover > 0.01 ? matchAt(ssm, x, u.mouseX / u.w) * u.hover : 0.0;   // hover: where else it sounds like there
+    cols[id] = float4(flare > 0 ? matchAt(ssm, x, u.pos) : 0.0, flare, front, Mh);
+}
+
 fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const device float* liveSpec [[buffer(1)]],
-                      const device float* st [[buffer(8)]],
-                      texture2d<float> track [[texture(0)]], texture2d<float> ssm [[texture(2)]],
-                      texture2d<float> survey [[texture(8)]], texture2d<float> chart [[texture(9)]]) {
+                      const device float* st [[buffer(8)]], const device float4* cols [[buffer(9)]],
+                      texture2d<float> track [[texture(0)]], texture2d<float> survey [[texture(8)]], texture2d<float> chart [[texture(9)]]) {
     float2 px = in.position.xy;
     float x = in.uv.x, yy = (in.uv.y - 0.5) * 2.0, a = abs(yy);
     int side = yy > 0 ? 1 : 0;
@@ -229,112 +247,113 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
     if (u.w < 3000) sv = 0.5 * (survey.sample(smp, suv - float2(0.3 / u.w, 0)) + survey.sample(smp, suv + float2(0.3 / u.w, 0)));
     float echo = sv.r, lit = sv.g, built = sv.a;
 
-    // speckle: 3 looks, exponential intensity, frozen except near the fish
-    float2 cell = floor(px / pt);
-    float reroll = (abs(dxc) < 60.0 * pt && u.playing > 0.5) ? floor(u.time * 8.0) : 0.0;
-    uint sd = hashu(uint(cell.x) * 7919u + uint(cell.y) * 104729u + uint(reroll) * 31337u);
-    float3 hk = max(hash3(sd), 1e-4);
-    float spk = -(log(hk.x) + log(hk.y) + log(hk.z)) / 3.0;
-    spk = mix(1.0, spk, u.p2 * 0.9);
-    float lineGain = 1.0 + 0.10 * (hash1(uint(px.x) * 2654435761u) - 0.5);   // per scan line receiver gain
-
-    float ret = echo * mix(0.035, 1.0, lit) * spk * lineGain;
-    ret += haze * 0.10 * spk;
-
-    // echo flares: wavefronts leave the fish on each onset; ground that sounds like now answers
-    float M = matchAt(ssm, x, u.pos);
-    float flare = 0, front = 0, pulse = 0;
+    // echo flares: ground that sounds like now answers
+    float4 cv = cols[min(uint(px.x), 8191u)];
+    float M = cv.x, flare = cv.y, front = cv.z, Mh = cv.w, pulse = 0;
     int np = int(st[2]);
-    float speed = u.p5;
     for (int k = 0; k < np; ++k) {
-        float tk = st[8 + k], sk = st[16 + k];
-        float since = u.t - tk; if (sk > 2.0) since = u.sinceSeek;
-        float age = since - abs(x - tk / u.dur) / speed;
-        float on = smoothstep(0.0, 0.03, age);
-        flare += min(sk, 1.4) * on * exp(-max(age, 0.0) / 0.35);
-        front += min(sk, 1.0) * exp(-pow(age * speed * u.w / (1.6 * pt), 2.0)) * exp(-since * 1.6);
+        float sk = st[16 + k], since = sk > 2.0 ? u.sinceSeek : u.t - st[8 + k];
         float pa = since / 0.12;                                // pulses racing out along the ping line
         pulse += sk * exp(-pow((a - pa) / 0.07, 2.0)) * step(pa, 1.3) * (1 - 0.6 * pa);
     }
-    flare *= u.playing; front *= u.playing; pulse *= u.playing;
-    float Mh = u.hover > 0.01 ? matchAt(ssm, x, u.mouseX / u.w) * u.hover : 0.0;   // hover: where else it sounds like there
+    pulse *= u.playing;
     float boost = 1.0 + u.p3 * M * flare + 2.0 * Mh;
 
     // section kind tints the mid-tones
     float kind = trackRow(track, x, 4).w * 64.0;
     float tint = (hash1(uint(kind + 0.5) * 97u + 11u) - 0.5) * 2.0;
 
-    // ---- played side: the sonar record
-    float v = 1.0 - exp(-ret * boost * 1.9);
-    float hot = max(ret * boost - 1.6, 0.0);
-    float3 deep = float3(0.0025, 0.003, 0.008), indigo = float3(0.017, 0.014, 0.062), midc = float3(0.055, 0.105, 0.215), bone = float3(0.88, 0.81, 0.64);
-    midc = mix(midc, tint > 0 ? float3(0.04, 0.16, 0.20) : float3(0.10, 0.08, 0.23), abs(tint) * 0.6);
-    bone = mix(bone, float3(0.95, 0.74, 0.46), u.p7 * 0.6);
-    float3 rec = mix(indigo * (0.55 + 0.45 * lit), midc, smoothstep(0.0, 0.55, v));      // shadows and silent ground are indigo
-    rec = mix(rec, bone, smoothstep(0.35, 1.0, v) * smoothstep(0.35, 1.0, v));
-    rec += bone * hot * 0.35;
-    rec += float3(0.45, 0.65, 1.0) * M * flare * u.p3 * 0.03 * inBed;               // glow of an answer
-    float3 water = deep * 0.5;
-    rec = mix(water + bone * haze * 0.05 * spk, rec, inBed);
-    rec += bone * edge * (1.5 + 0.5 * spk) * (0.75 + 0.5 * boost - 0.5);
-    rec += bone * 0.02 * exp(-a / (1.5 * aaY));                                     // nadir trace
-
-    // ---- unplayed side: the chart, sepia ink
-    float4 cs = chart.sample(smp, float2(x, 0.5));             // b, a: smoothed rms, so the contours stay calm
-    float wcS = wcOf(side == 0 ? cs.b : cs.a, u.p0) + 0.02;
-    float gc = saturate((a - wcS) / (1.0 - wcS));
-    float2 cuv = float2(x, clamp(gc, 0.02, 0.98));
-    float NL = u.p4 * 1.25 * mix(0.6, 1.0, saturate((u.h / pt - 60.0) / 60.0));   // fewer levels on a thin strip
-    float c0 = chartAt(chart, cuv);
-    float2 ce = float2(2.0 / u.w, 2.0 * aaY / (1.0 - wcS));    // two device pixels
-    float2 gr = float2(chartAt(chart, cuv + float2(ce.x, 0)) - c0, chartAt(chart, cuv + float2(0, ce.y)) - c0) * (NL * 0.5);
-    float gl = max(length(gr), 1e-5);                          // levels per pixel
-    float lv = c0 * NL;
-    float dpx = abs(fract(lv - 0.5) - 0.5) / gl;               // distance to the isoline in pixels: constant line width
-    float flatK = smoothstep(0.004, 0.012, gl);
-    float idx = floor(lv + 0.5);
-    float heavy = fmod(idx, 4.0) < 0.5 ? 1.0 : 0.0;
-    float hw = mix(0.22, 0.5, heavy) * pt;
-    float cl = (1 - smoothstep(hw - 0.45, hw + 0.65, dpx)) * flatK;
-    float band = floor(lv) / NL;
-    // rocks are charted as a ring with a dot
-    float rkc = survey.sample(smp, float2(x, (float(side * NR) + clamp(gc * NR, 0.5, NR - 0.5)) / (2.0 * NR))).b * built;
-    float colPx = u.w / 4096.0 * 7.0;
-    float rsym = max(1 - smoothstep(0.3 * pt, 0.3 * pt + 1.0, abs(rkc - 0.40) * colPx), smoothstep(0.80, 0.90, rkc)) * step(0.05, rkc);
-    float3 paper = float3(0.0135, 0.0105, 0.0075), ink = float3(0.62, 0.41, 0.20);
-    float3 ch = paper + float3(0.016, 0.010, 0.004) * band * 1.1;                    // layer tint
-    ch = mix(ch, ink * (0.20 + 0.26 * heavy), cl * inBed);
-    ch = mix(ch, ink * 0.75, rsym * inBed);
-    ch *= 1.0 + 0.9 * u.p3 * M * flare + 4.0 * Mh;
-    ch += ink * (u.p3 * M * flare * 0.012 + Mh * 0.04) * inBed;
-    ch = mix(paper * 0.45, ch, inBed);
-    float outl = exp(-pow(eD / 0.8, 2.0));
-    ch += ink * 0.62 * outl;                                                          // water column outline
-    float dotl = step(0.5, fract(px.x / (6.0 * pt))) * exp(-pow(a / (0.6 * aaY), 2.0));
-    ch += ink * 0.35 * dotl;                                                          // planned track line
-
-    // section changes: a short tick on the centre line
-    int cw = int(track.get_width()), ci = clamp(int(x * float(cw)), 1, cw - 1), cstep = max(int(ceil(float(cw) / u.w)), 1);
-    float oc = (abs(track.read(uint2(ci, 4)).w - track.read(uint2(max(ci - cstep, 0), 4)).w) > 0.5 / 64.0 ? 1.0 : 0.0)
-             * smoothstep(5.5 * pt, 4.5 * pt, a * hh);
-    rec = mix(rec, bone * 0.75, oc);
-    ch = mix(ch, ink * 0.8, oc);
-
     // ---- which side: played, with the re-survey after a seek
-    float reveal = x < u.pos ? 1.0 : 0.0;
+    float reveal = x < u.pos ? 1.0 : 0.0, chase = 0;
     float s = u.sinceSeek;
     if (s < 1.2) {
         float sf = u.seekFrom, d = u.pos - sf;
         if (d > 0 && x > sf && x < u.pos) {                  // forward: the recorder catches up
             float tau = s - 0.45 * (x - sf) / d;
-            reveal = smoothstep(0.0, 0.25, tau / 0.2 - g * 0.8) ;
-            ch += ink * 0.11 * inBed * exp(-pow(tau * d * u.w / 0.45 / (2.0 * pt), 2.0));   // faint: it must not pass for the cursor
+            reveal = smoothstep(0.0, 0.25, tau / 0.2 - g * 0.8);
+            chase = exp(-pow(tau * d * u.w / 0.45 / (2.0 * pt), 2.0));
         } else if (d < 0 && x >= u.pos && x < sf) {          // backward: imagery drains back into the chart
             float tau = s - 0.45 * (sf - x) / (-d);
             reveal = 1 - smoothstep(0.0, 0.25, tau / 0.2 - (1 - g) * 0.8);
         }
     }
-    float3 c = mix(ch, rec, reveal * built);
+    float shown = reveal * built;                              // 1 the record, 0 the chart: only what shows is worked out
+
+    // section changes: a short tick on the centre line
+    int cw = int(track.get_width()), ci = clamp(int(x * float(cw)), 1, cw - 1), cstep = max(int(ceil(float(cw) / u.w)), 1);
+    float oc = (abs(track.read(uint2(ci, 4)).w - track.read(uint2(max(ci - cstep, 0), 4)).w) > 0.5 / 64.0 ? 1.0 : 0.0)
+             * smoothstep(5.5 * pt, 4.5 * pt, a * hh);
+
+    // ---- played side: the sonar record
+    float3 rec = 0; float v = 0, spk = 1;
+    if (shown > 0) {
+        // speckle: 3 looks, exponential intensity, frozen except near the fish
+        float2 cell = floor(px / pt);
+        float reroll = (abs(dxc) < 60.0 * pt && u.playing > 0.5) ? floor(u.time * 8.0) : 0.0;
+        uint sd = hashu(uint(cell.x) * 7919u + uint(cell.y) * 104729u + uint(reroll) * 31337u);
+        float3 hk = max(hash3(sd), 1e-4);
+        spk = -(log(hk.x) + log(hk.y) + log(hk.z)) / 3.0;
+        spk = mix(1.0, spk, u.p2 * 0.9);
+        float lineGain = 1.0 + 0.10 * (hash1(uint(px.x) * 2654435761u) - 0.5);   // per scan line receiver gain
+
+        float ret = echo * mix(0.035, 1.0, lit) * spk * lineGain;
+        ret += haze * 0.10 * spk;
+
+        v = 1.0 - exp(-ret * boost * 1.9);
+        float hot = max(ret * boost - 1.6, 0.0);
+        float3 deep = float3(0.0025, 0.003, 0.008), indigo = float3(0.017, 0.014, 0.062), midc = float3(0.055, 0.105, 0.215), bone = float3(0.88, 0.81, 0.64);
+        midc = mix(midc, tint > 0 ? float3(0.04, 0.16, 0.20) : float3(0.10, 0.08, 0.23), abs(tint) * 0.6);
+        bone = mix(bone, float3(0.95, 0.74, 0.46), u.p7 * 0.6);
+        rec = mix(indigo * (0.55 + 0.45 * lit), midc, smoothstep(0.0, 0.55, v));      // shadows and silent ground are indigo
+        rec = mix(rec, bone, smoothstep(0.35, 1.0, v) * smoothstep(0.35, 1.0, v));
+        rec += bone * hot * 0.35;
+        rec += float3(0.45, 0.65, 1.0) * M * flare * u.p3 * 0.03 * inBed;               // glow of an answer
+        float3 water = deep * 0.5;
+        rec = mix(water + bone * haze * 0.05 * spk, rec, inBed);
+        rec += bone * edge * (1.5 + 0.5 * spk) * (0.75 + 0.5 * boost - 0.5);
+        rec += bone * 0.02 * exp(-a / (1.5 * aaY));                                     // nadir trace
+        rec = mix(rec, bone * 0.75, oc);
+    }
+
+    // ---- unplayed side: the chart, sepia ink
+    float3 ch = 0; float band = 0, heavy = 0, cl = 0, rsym = 0, outl = 0, dotl = 0;
+    if (shown < 1) {
+        float4 cs = chart.sample(smp, float2(x, 0.5));             // b, a: smoothed rms, so the contours stay calm
+        float wcS = wcOf(side == 0 ? cs.b : cs.a, u.p0) + 0.02;
+        float gc = saturate((a - wcS) / (1.0 - wcS));
+        float2 cuv = float2(x, clamp(gc, 0.02, 0.98));
+        float NL = u.p4 * 1.25 * mix(0.6, 1.0, saturate((u.h / pt - 60.0) / 60.0));   // fewer levels on a thin strip
+        float c0 = chartAt(chart, cuv);
+        float2 ce = float2(2.0 / u.w, 2.0 * aaY / (1.0 - wcS));    // two device pixels
+        float2 gr = float2(chartAt(chart, cuv + float2(ce.x, 0)) - c0, chartAt(chart, cuv + float2(0, ce.y)) - c0) * (NL * 0.5);
+        float gl = max(length(gr), 1e-5);                          // levels per pixel
+        float lv = c0 * NL;
+        float dpx = abs(fract(lv - 0.5) - 0.5) / gl;               // distance to the isoline in pixels: constant line width
+        float flatK = smoothstep(0.004, 0.012, gl);
+        float idx = floor(lv + 0.5);
+        heavy = fmod(idx, 4.0) < 0.5 ? 1.0 : 0.0;
+        float hw = mix(0.22, 0.5, heavy) * pt;
+        cl = (1 - smoothstep(hw - 0.45, hw + 0.65, dpx)) * flatK;
+        band = floor(lv) / NL;
+        // rocks are charted as a ring with a dot
+        float rkc = survey.sample(smp, float2(x, (float(side * NR) + clamp(gc * NR, 0.5, NR - 0.5)) / (2.0 * NR))).b * built;
+        float colPx = u.w / 4096.0 * 7.0;
+        rsym = max(1 - smoothstep(0.3 * pt, 0.3 * pt + 1.0, abs(rkc - 0.40) * colPx), smoothstep(0.80, 0.90, rkc)) * step(0.05, rkc);
+        float3 paper = float3(0.0135, 0.0105, 0.0075), ink = float3(0.62, 0.41, 0.20);
+        ch = paper + float3(0.016, 0.010, 0.004) * band * 1.1;                    // layer tint
+        ch = mix(ch, ink * (0.20 + 0.26 * heavy), cl * inBed);
+        ch = mix(ch, ink * 0.75, rsym * inBed);
+        ch *= 1.0 + 0.9 * u.p3 * M * flare + 4.0 * Mh;
+        ch += ink * (u.p3 * M * flare * 0.012 + Mh * 0.04) * inBed;
+        ch = mix(paper * 0.45, ch, inBed);
+        outl = exp(-pow(eD / 0.8, 2.0));
+        ch += ink * 0.62 * outl;                                                          // water column outline
+        dotl = step(0.5, fract(px.x / (6.0 * pt))) * exp(-pow(a / (0.6 * aaY), 2.0));
+        ch += ink * 0.35 * dotl;                                                          // planned track line
+        ch = mix(ch, ink * 0.8, oc);
+        ch += ink * 0.11 * inBed * chase;                          // the front of the re-survey, faint: it must not pass for the cursor
+    }
+    float3 c = mix(ch, rec, shown);
 
     // transmit wavefront along the track
     c += float3(0.55, 0.72, 1.0) * min(front, 1.3) * 0.05 * inBed;                 // under 30 % of the cursor, never in the water column
@@ -378,7 +397,7 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
         chL = mix(chL, inkL, rsym * inBed * 0.9);
         chL = mix(chL, inkL, saturate(0.9 * outl + 0.7 * dotl));
         recL = mix(recL, toner, oc * 0.9); chL = mix(chL, inkL, oc * 0.9);
-        c = mix(chL, recL, reveal * built);
+        c = mix(chL, recL, shown);
         c = mix(c, inkL, saturate(front * 0.12) * inBed);
         float3 red = hotCol(u);
         c = mix(c, mix(float3(0.05, 0.03, 0.02), red, saturate(1.5 * live + pulse)), pl * 0.95 * dim);
