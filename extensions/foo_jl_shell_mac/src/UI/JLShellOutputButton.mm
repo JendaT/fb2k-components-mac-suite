@@ -125,7 +125,9 @@ FB2K_SERVICE_FACTORY(jl_shell_dsp_config_callback);
     }
     NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(dspChanged:) name:JLShellDspSettingsChangedNotification object:nil];
-    _quitToken = jl::shell::quitState().onQuit(jl::shell::QuitStage::Panels, [weakSelf] { [weakSelf tearDown]; });
+    _quitToken = jl::shell::quitState().onQuit(jl::shell::QuitStage::Panels, [weakSelf] {
+        @autoreleasepool { [weakSelf tearDown]; }
+    });
 }
 
 - (void)tearDown {

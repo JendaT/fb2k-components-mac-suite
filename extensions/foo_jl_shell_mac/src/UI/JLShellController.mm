@@ -530,7 +530,9 @@ static void JLShellShowPreferences(void) {
         // Compact chosen again in Preferences: a yielded Compact comes back.
         _compactAgainToken = jl::shell::config().compactChosenAgain.add([weakSelf] { [weakSelf compactChosenAgain]; });
         // Quitting: the corner button drops its SDK callback (it also listens itself).
-        _quitToken = jl::shell::quitState().onQuit(jl::shell::QuitStage::Panels, [weakSelf] { [weakSelf willQuit]; });
+        _quitToken = jl::shell::quitState().onQuit(jl::shell::QuitStage::Panels, [weakSelf] {
+            @autoreleasepool { [weakSelf willQuit]; }
+        });
         // Reduce Transparency switches the look; Increase Contrast the hairline.
         [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
                                                            selector:@selector(accessibilityDisplayOptionsChanged:)
