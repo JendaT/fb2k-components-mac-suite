@@ -1,6 +1,5 @@
 //
-//  TidalShareMenu.mm
-//  foo_jl_tidal_mac
+//  TidalShareMenu.cpp
 //
 //  Playlist context-menu command "Copy TIDAL share link". Copies the public
 //  https://tidal.com/browse/track/<id> link of each selected TIDAL track,
@@ -10,12 +9,13 @@
 //  Not gated on the download feature flag.
 //
 
-#include "../fb2k_sdk.h"
-#import <AppKit/AppKit.h>
-#include <string>
-#include <vector>
-#include "../Core/TidalNamespace.h"
+#include <SDK/foobar2000.h>
+#include "common/Text.h"
+#include "tidal/MenuText.h"
 #include "tidal/URLUtils.h"
+#include "tidal/fb2k/TidalMenuActions.h"
+
+using namespace jl;
 
 namespace {
 
@@ -34,67 +34,38 @@ static std::vector<std::string> shareLinksFromHandles(metadb_handle_list_cref da
     return tidal::trackShareUrls(paths);
 }
 
-static void writeToPasteboard(NSString *text) {
-    NSPasteboard *pb = [NSPasteboard generalPasteboard];
-    [pb clearContents];
-    [pb setString:text forType:NSPasteboardTypeString];
-}
-
 class TidalShareMenu : public contextmenu_item_simple {
 public:
     unsigned get_num_items() override { return 1; }
 
     void get_item_name(unsigned, pfc::string_base &out) override {
-        out = "Copy TIDAL share link";
+        out = tidal::shareLinkCommandName(1).c_str();
     }
 
     GUID get_item_guid(unsigned) override { return g_copyShareLinkGUID; }
 
     bool get_item_description(unsigned, pfc::string_base &out) override {
-        out = "Copies https://tidal.com links of the selected TIDAL tracks, "
-              "which open in a web browser or the TIDAL app.";
+        out = tidal::kShareLinkDescription;
         return true;
     }
 
     GUID get_parent() override { return contextmenu_groups::root; }
 
-    bool context_get_display(unsigned p_index, metadb_handle_list_cref p_data,
-                             pfc::string_base &p_out, unsigned &p_displayflags,
-                             const GUID &p_caller) override {
-        size_t count = 0;
-        @autoreleasepool {
-            count = shareLinksFromHandles(p_data).size();
-        }
+    bool context_get_display(unsigned, metadb_handle_list_cref p_data,
+                             pfc::string_base &p_out, unsigned &,
+                             const GUID &) override {
+        const std::size_t count = shareLinksFromHandles(p_data).size();
         if (count == 0) return false;
-        if (count > 1) {
-            p_out << "Copy " << (unsigned)count << " TIDAL share links";
-        } else {
-            get_item_name(p_index, p_out);
-        }
+        p_out = tidal::shareLinkCommandName(count).c_str();
         return true;
     }
 
     void context_command(unsigned, metadb_handle_list_cref p_data, const GUID &) override {
-        @autoreleasepool {
-            std::vector<std::string> links = shareLinksFromHandles(p_data);
-            if (links.empty()) return;
-            NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithCapacity:links.size()];
-            for (const std::string &link : links) {
-                NSString *line = [NSString stringWithUTF8String:link.c_str()];
-                if (line) [lines addObject:line];
-            }
-            NSString *text = [lines componentsJoinedByString:@"\n"];
-            // Context-menu commands arrive on the main thread; the hop is a
-            // guard, NSPasteboard is not safe to touch from anywhere else.
-            if ([NSThread isMainThread]) {
-                writeToPasteboard(text);
-            } else {
-                dispatch_async(dispatch_get_main_queue(), ^{ writeToPasteboard(text); });
-            }
-        }
+        const std::vector<std::string> links = shareLinksFromHandles(p_data);
+        if (!links.empty()) tidal::copyTextToClipboard(text::join(links, "\n"));
     }
 };
 
 FB2K_SERVICE_FACTORY(TidalShareMenu);
 
-} // anonymous namespace
+}

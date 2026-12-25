@@ -1,6 +1,5 @@
 //
 //  TidalPlaylistLock.h
-//  foo_jl_tidal_mac
 //
 //  Playlist lock for TIDAL-synced playlists.
 //  Allows: add, remove, reorder tracks
@@ -9,10 +8,10 @@
 
 #pragma once
 
-#include "../fb2k_sdk.h"
-#include <set>
+#include <SDK/foobar2000.h>
+#include "common/Base.h"
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
 class TidalPlaylistLock : public playlist_lock {
 public:
@@ -46,4 +45,4 @@ bool removeSyncLock(t_size playlistIndex);
 // Check if the specified playlist has a TIDAL sync lock.
 bool hasSyncLock(t_size playlistIndex);
 
-} // namespace tidal
+JL_COMPONENT_END

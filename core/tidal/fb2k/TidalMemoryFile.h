@@ -1,25 +1,23 @@
 //
 //  TidalMemoryFile.h
-//  foo_jl_tidal_mac
 //
-//  In-memory fb2k `file` implementation backed by NSData.
+//  In-memory fb2k `file` implementation.
 //  Used to present an assembled DASH stream (init + media segments) to
 //  fb2k's underlying decoder as if it were a single seekable file.
 //
 
 #pragma once
 
-#include "../fb2k_sdk.h"
-#import <Foundation/Foundation.h>
+#include <SDK/foobar2000.h>
+#include "common/Base.h"
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
 class MemoryFile : public file {
 public:
-    MemoryFile();
-
-    // Must be called once before any IO. The data is retained.
-    void initWithData(NSData *data, const char *contentType);
+    // Must be called once before any IO. No copy is made: `keeper` keeps the
+    // bytes alive.
+    void initWithData(std::shared_ptr<const void> keeper, ByteView data, const char *contentType);
 
     // file interface
     t_size read(void *p_buffer, t_size p_bytes, abort_callback &p_abort) override;
@@ -35,9 +33,10 @@ public:
     t_filetimestamp get_timestamp(abort_callback &p_abort) override;
 
 private:
-    __strong NSData *m_data;
-    t_filesize m_position;
+    std::shared_ptr<const void> m_keeper;  // null before initWithData
+    ByteView m_data;
+    t_filesize m_position = 0;
     std::string m_contentType;
 };
 
-} // namespace tidal
+JL_COMPONENT_END

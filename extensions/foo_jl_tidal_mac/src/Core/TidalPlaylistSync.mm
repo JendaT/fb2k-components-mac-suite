@@ -19,7 +19,7 @@
 #import "TidalSyncPlanner.h"
 #import "TidalSyncMap.h"
 #import "../API/TidalAPI.h"
-#import "../Integration/TidalPlaylistLock.h"
+#include "tidal/fb2k/TidalPlaylistLock.h"
 
 // JLTidalSyncChange / JLTidalSyncReport implementations live in
 // TidalSyncPlanner.mm so the pure planner and its tests link without this

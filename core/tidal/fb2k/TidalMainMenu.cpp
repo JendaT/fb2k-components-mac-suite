@@ -1,19 +1,19 @@
 //
-//  TidalMainMenu.mm
-//  foo_jl_tidal_mac
+//  TidalMainMenu.cpp
 //
 //  Library > TIDAL > "Pull from TIDAL…" and "Push to TIDAL…": the browser
 //  panel's Pull and Push buttons as main-menu commands, so they work
 //  without the panel in the layout and can take a keyboard shortcut
 //  (Preferences > Keyboard Shortcuts). Same flow as the buttons (preview,
-//  Apply/Cancel, result) through JLTidalSyncRunner; the result shows in an
-//  alert. Greyed when not signed in or while a sync runs.
+//  Apply/Cancel, result); the result shows in an alert. Greyed when not
+//  signed in or while a sync runs.
 //
 
-#include "../fb2k_sdk.h"
-#import <AppKit/AppKit.h>
-#import "../Services/TidalAuthService.h"
-#import "../UI/TidalSyncRunner.h"
+#include <SDK/foobar2000.h>
+#include "tidal/MenuText.h"
+#include "tidal/fb2k/TidalMenuActions.h"
+
+using namespace jl;
 
 namespace {
 
@@ -32,6 +32,10 @@ static mainmenu_group_popup_factory g_tidal_menu_group(
 
 enum : t_uint32 { kCmdPull = 0, kCmdPush = 1, kCmdCount = 2 };
 
+tidal::SyncDirection directionOf(t_uint32 command) {
+    return command == kCmdPush ? tidal::SyncDirection::Push : tidal::SyncDirection::Pull;
+}
+
 class tidal_mainmenu_commands : public mainmenu_commands {
 public:
     t_uint32 get_command_count() override { return kCmdCount; }
@@ -41,47 +45,29 @@ public:
     }
 
     void get_name(t_uint32 p_index, pfc::string_base &p_out) override {
-        p_out = p_index == kCmdPush ? "Push to TIDAL\xE2\x80\xA6" : "Pull from TIDAL\xE2\x80\xA6";
+        p_out = tidal::syncCommandName(directionOf(p_index));
     }
 
     bool get_description(t_uint32 p_index, pfc::string_base &p_out) override {
-        p_out = p_index == kCmdPush
-            ? "Sends the local TIDAL playlists to your TIDAL account (new playlists and added tracks), after a preview."
-            : "Updates the TIDAL playlists in foobar2000 from your TIDAL account, after a preview.";
+        p_out = tidal::syncCommandDescription(directionOf(p_index));
         return true;
     }
 
     GUID get_parent() override { return g_guid_tidal_menu_group; }
 
     bool get_display(t_uint32 p_index, pfc::string_base &p_text, t_uint32 &p_flags) override {
-        bool shown = mainmenu_commands::get_display(p_index, p_text, p_flags);
-        @autoreleasepool {
-            if (![[JLTidalAuthService shared] hasSession] || [JLTidalSyncRunner shared].running) {
-                p_flags |= flag_disabled;
-            }
-        }
+        const bool shown = mainmenu_commands::get_display(p_index, p_text, p_flags);
+        if (!tidal::canStartSync()) p_flags |= flag_disabled;
         return shown;
     }
 
-    void execute(t_uint32 p_index, service_ptr_t<service_base> p_callback) override {
-        (void)p_callback;
-        @autoreleasepool {
-            JLTidalSyncDirection direction =
-                p_index == kCmdPush ? JLTidalSyncDirectionPush : JLTidalSyncDirectionPull;
-            NSString *refusal = [[JLTidalSyncRunner shared] startDirection:direction origin:nil];
-            if (refusal) {
-                // A keyboard shortcut can reach a greyed command.
-                NSAlert *alert = [[NSAlert alloc] init];
-                alert.messageText = direction == JLTidalSyncDirectionPush ? @"Push to TIDAL" : @"Pull from TIDAL";
-                alert.informativeText = refusal;
-                alert.alertStyle = NSAlertStyleInformational;
-                [alert addButtonWithTitle:@"OK"];
-                [alert runModal];
-            }
-        }
+    void execute(t_uint32 p_index, service_ptr_t<service_base>) override {
+        const tidal::SyncDirection direction = directionOf(p_index);
+        // A keyboard shortcut can reach a greyed command.
+        if (const auto refusal = tidal::startSync(direction)) tidal::showMessage(tidal::syncTitle(direction), *refusal);
     }
 };
 
 static mainmenu_commands_factory_t<tidal_mainmenu_commands> g_tidal_mainmenu_commands;
 
-} // anonymous namespace
+}

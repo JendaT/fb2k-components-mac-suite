@@ -1,19 +1,17 @@
 //
-//  TidalPlaylistLock.mm
-//  foo_jl_tidal_mac
+//  TidalPlaylistLock.cpp
 //
 //  Playlist lock for TIDAL-synced playlists.
 //  Blocks rename and delete operations while allowing track manipulation.
 //
 
-#include "TidalPlaylistLock.h"
-#include "../fb2k_sdk.h"
-#include "../Core/TidalNamespace.h"
-#include "tidal/fb2k/TidalConfig.h"
+#include "tidal/fb2k/TidalPlaylistLock.h"
+
+#include "tidal/TidalLog.h"
 #include <map>
 #include <mutex>
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
 static const char* kLockName = "TIDAL Sync";
 
@@ -35,7 +33,7 @@ static std::map<const playlist_lock*, InstalledLock>::iterator findInstalledLock
     return it;
 }
 
-#pragma mark - playlist_lock implementation
+// MARK: playlist_lock implementation
 
 bool TidalPlaylistLock::query_items_add(t_size, const pfc::list_base_const_t<metadb_handle_ptr>&,
                                         const bit_array&) {
@@ -90,7 +88,7 @@ t_uint32 TidalPlaylistLock::get_filter_mask() {
     return filter_rename | filter_remove_playlist;
 }
 
-#pragma mark - Lock management
+// MARK: Lock management
 
 bool installSyncLock(t_size playlistIndex) {
     auto pm = playlist_manager::get();
@@ -129,4 +127,4 @@ bool hasSyncLock(t_size playlistIndex) {
     return findInstalledLock(playlistIndex) != g_installedLocks.end();
 }
 
-} // namespace tidal
+JL_COMPONENT_END

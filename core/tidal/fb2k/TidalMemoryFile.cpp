@@ -1,21 +1,16 @@
 //
-//  TidalMemoryFile.mm
-//  foo_jl_tidal_mac
+//  TidalMemoryFile.cpp
 //
 
-#import "TidalMemoryFile.h"
-#include "../fb2k_sdk.h"
-#include "../Core/TidalNamespace.h"
-#include "tidal/fb2k/TidalConfig.h"
+#include "tidal/fb2k/TidalMemoryFile.h"
 
-namespace tidal {
+#include <algorithm>
+#include <cstring>
 
-MemoryFile::MemoryFile()
-    : m_data(nil)
-    , m_position(0) {
-}
+JL_COMPONENT_BEGIN(tidal)
 
-void MemoryFile::initWithData(NSData *data, const char *contentType) {
+void MemoryFile::initWithData(std::shared_ptr<const void> keeper, ByteView data, const char *contentType) {
+    m_keeper = std::move(keeper);
     m_data = data;
     m_position = 0;
     m_contentType = contentType ? contentType : "application/octet-stream";
@@ -23,14 +18,12 @@ void MemoryFile::initWithData(NSData *data, const char *contentType) {
 
 t_size MemoryFile::read(void *p_buffer, t_size p_bytes, abort_callback &p_abort) {
     p_abort.check();
-    if (!m_data || p_bytes == 0) return 0;
-    NSUInteger total = m_data.length;
-    if (m_position >= total) return 0;
-    NSUInteger available = (NSUInteger)(total - m_position);
-    NSUInteger toRead = (available < (NSUInteger)p_bytes) ? available : (NSUInteger)p_bytes;
-    memcpy(p_buffer, (const uint8_t *)m_data.bytes + (NSUInteger)m_position, toRead);
+    if (p_bytes == 0 || m_position >= m_data.size()) return 0;
+    const auto start = static_cast<std::size_t>(m_position);
+    const std::size_t toRead = std::min<std::size_t>(m_data.size() - start, p_bytes);
+    std::memcpy(p_buffer, m_data.data() + start, toRead);
     m_position += toRead;
-    return (t_size)toRead;
+    return toRead;
 }
 
 void MemoryFile::write(const void *, t_size, abort_callback &) {
@@ -38,7 +31,7 @@ void MemoryFile::write(const void *, t_size, abort_callback &) {
 }
 
 t_filesize MemoryFile::get_size(abort_callback &) {
-    return m_data ? (t_filesize)m_data.length : 0;
+    return m_data.size();
 }
 
 t_filesize MemoryFile::get_position(abort_callback &) {
@@ -50,8 +43,7 @@ void MemoryFile::resize(t_filesize, abort_callback &) {
 }
 
 void MemoryFile::seek(t_filesize p_position, abort_callback &) {
-    if (!m_data) throw exception_io_seek_out_of_range();
-    if (p_position > (t_filesize)m_data.length) throw exception_io_seek_out_of_range();
+    if (!m_keeper || p_position > m_data.size()) throw exception_io_seek_out_of_range();
     m_position = p_position;
 }
 
@@ -72,4 +64,4 @@ t_filetimestamp MemoryFile::get_timestamp(abort_callback &) {
     return filetimestamp_invalid;
 }
 
-} // namespace tidal
+JL_COMPONENT_END

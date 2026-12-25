@@ -6,7 +6,7 @@
 //
 
 #import "TidalInputDecoder.h"
-#import "TidalMemoryFile.h"
+#include "tidal/fb2k/TidalMemoryFile.h"
 #import "TidalDashFlacFile.h"
 #import "TidalDashCache.h"
 #include "tidal/URLUtils.h"
@@ -104,6 +104,15 @@ static std::string decoderName(const input_entry::ptr &entry) {
     input_entry_v2::ptr v2;
     if (entry->service_query_t(v2)) return std::string(v2->get_name());
     return std::string("unnamed input");
+}
+
+// `data` as a file, without copying it.
+static service_ptr_t<file> fileOver(NSData *data, const char *contentType) {
+    std::shared_ptr<const void> keeper;
+    if (data) keeper = std::shared_ptr<const void>(CFBridgingRetain(data), CFRelease);
+    service_ptr_t<MemoryFile> memFile = fb2k::service_new<MemoryFile>();
+    memFile->initWithData(std::move(keeper), {static_cast<const uint8_t *>(data.bytes), data.length}, contentType);
+    return memFile;
 }
 
 // Open the stream with the first candidate that actually accepts it.
@@ -541,9 +550,7 @@ void TidalInputDecoder::openStream(abort_callback& p_abort) {
             contentType = "audio/eac3";
         }
 
-        service_ptr_t<tidal::MemoryFile> memFile = fb2k::service_new<tidal::MemoryFile>();
-        memFile->initWithData(assembled, contentType);
-        streamFile = memFile;
+        streamFile = fileOver(assembled, contentType);
     } else {
         try {
             filesystem::g_open(streamFile, m_streamURL.c_str(), filesystem::open_mode_read, p_abort);
@@ -685,8 +692,7 @@ void TidalInputDecoder::seekProgressive(double p_seconds, abort_callback& p_abor
         pfc::throw_exception_with_message<exception_io_data>("DASH segment download failed");
     }
 
-    service_ptr_t<tidal::MemoryFile> memFile = fb2k::service_new<tidal::MemoryFile>();
-    memFile->initWithData(blob, "audio/x-flac");
+    service_ptr_t<file> memFile = fileOver(blob, "audio/x-flac");
     service_ptr_t<input_decoder> full;
     tidal::openDecoderForStream(full, m_streamURL, m_playbackInfo.codec, memFile, p_abort);
     full->initialize(m_subsong, m_flags, p_abort);
