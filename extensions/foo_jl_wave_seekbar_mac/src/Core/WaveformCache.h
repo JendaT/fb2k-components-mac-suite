@@ -8,6 +8,7 @@
 #pragma once
 
 #include "WaveformData.h"
+#include "TrackFeatures.h"
 #include "../fb2k_sdk.h"
 #include <sqlite3.h>
 #include <mutex>
@@ -37,7 +38,12 @@ public:
     std::optional<WaveformDetail> getDetail(const metadb_handle_ptr& track) const;
     bool storeDetail(const metadb_handle_ptr& track, const WaveformDetail& detail);
 
-    // Remove waveform (and its detail) from cache
+    // The GPU designs' features, stored the same way. Unpacked and packed
+    // without the lock, which the main thread waits for
+    std::optional<waveseek::gpu::TrackFeatures> getFeatures(const metadb_handle_ptr& track) const;
+    bool storeFeatures(const metadb_handle_ptr& track, const waveseek::gpu::TrackFeatures& features);
+
+    // Remove waveform (with its detail and features) from cache
     bool removeWaveform(const metadb_handle_ptr& track);
 
     // Clear entire cache
@@ -48,23 +54,24 @@ public:
     // main thread. The file checks run without the lock.
     struct MissingFilesResult {
         size_t entriesRemoved = 0;
-        size_t bytesRemoved = 0;            // waveforms and their detail
+        size_t bytesRemoved = 0;            // waveforms, their detail and features
     };
     MissingFilesResult removeMissingFiles();
 
     // Prune old entries (by access time)
     size_t pruneOldEntries(int maxAgeDays);
 
-    // Enforce size limit over waveforms and detail together: the oldest
-    // detail goes first (it is the bulk, and optional), then the oldest
-    // waveforms
+    // Enforce size limit over waveforms, detail and features together: the
+    // oldest detail and features go first (they are the bulk, and optional),
+    // then the oldest waveforms
     size_t enforceSizeLimit(size_t maxSizeMB);
 
     // Get cache statistics
     struct CacheStats {
         size_t entryCount = 0;
-        size_t totalSizeBytes = 0;          // waveforms and detail
+        size_t totalSizeBytes = 0;          // waveforms, detail and features
         size_t detailCount = 0;
+        size_t featureCount = 0;
         double oldestAccessDays = 0;
     };
     CacheStats getStats() const;
@@ -106,11 +113,14 @@ private:
     mutable sqlite3_stmt* m_stmtGetDetail = nullptr;
     mutable sqlite3_stmt* m_stmtStoreDetail = nullptr;
     mutable sqlite3_stmt* m_stmtTouchDetail = nullptr;
+    mutable sqlite3_stmt* m_stmtGetFeatures = nullptr;
+    mutable sqlite3_stmt* m_stmtStoreFeatures = nullptr;
+    mutable sqlite3_stmt* m_stmtTouchFeatures = nullptr;
 
     // Single value of a query (0 when it fails); caller holds m_mutex
     sqlite3_int64 scalar(const char* sql) const;
-    // Detail whose waveform is gone; caller holds m_mutex
-    void deleteOrphanedDetail();
+    // Detail and features whose waveform is gone; caller holds m_mutex
+    void deleteOrphans();
 };
 
 // Singleton accessor
