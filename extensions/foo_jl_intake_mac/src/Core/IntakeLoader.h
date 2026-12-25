@@ -185,7 +185,7 @@
 #include "IntakeNames.h"
 #include "IntakeProcess.h"
 #include "intake/IntakeSidecarMembers.h"
-#include "IntakeView.h"
+#include "intake/IntakeView.h"
 #include "intake/IntakeWatchFilter.h"
 #include "intake/IntakeWatchSet.h"
 

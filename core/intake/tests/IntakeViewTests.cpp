@@ -1,23 +1,18 @@
 //
-//  IntakeViewTests.mm
-//  foo_jl_intake_mac
+//  IntakeViewTests.cpp
+//  foo_jl_intake
 //
 //  IntakeView by itself: the defaults for null parts, the row lookup on
 //  normalized and aliased paths, the inert visual, and mayHaveRecord, which
 //  must never rule out a row that has a record; and the library lookup.
 //  Mount points and share links are in IntakeMountAliasesViewTests.
 //
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeView.h"
+#include "intake/IntakeView.h"
 #include "intake/IntakePath.h"
-#include "TestHarness.h"
+#include "intake/tests/Suite.h"
 
-using namespace intake;
+using namespace jl::intake;
 
 static IntakeRecord record(const std::string &id, const std::string &key, IntakeStatus status) {
     IntakeRecord r;
@@ -235,14 +230,11 @@ static void testViewLookup() {
 
 } // namespace library
 
-int main() {
-    @autoreleasepool {
-        testEmpty();
-        testRecord();
-        testMatchKey();
-        testVisual();
-        testMayHaveRecord();
-        library::testViewLookup();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testEmpty();
+    testRecord();
+    testMatchKey();
+    testVisual();
+    testMayHaveRecord();
+    library::testViewLookup();
 }

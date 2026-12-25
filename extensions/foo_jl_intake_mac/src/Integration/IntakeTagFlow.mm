@@ -23,7 +23,7 @@
 #include "../Core/IntakeTagFlowRules.h"
 #include "intake/IntakeTagReread.h"
 #include "../Core/IntakeTagWriteRun.h"
-#include "../Core/IntakeView.h"
+#include "intake/IntakeView.h"
 #include "../UI/IntakeTagSession.h"
 
 #include <unistd.h>

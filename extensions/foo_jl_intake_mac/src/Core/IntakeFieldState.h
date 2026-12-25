@@ -75,7 +75,7 @@
 
 #include "IntakeNames.h"
 #include "intake/IntakePathMap.h"
-#include "IntakeView.h"
+#include "intake/IntakeView.h"
 #include "intake/IntakeVolumeTable.h"
 
 namespace intake JL_HIDDEN {

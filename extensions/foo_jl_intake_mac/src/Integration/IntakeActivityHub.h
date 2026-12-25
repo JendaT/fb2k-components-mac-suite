@@ -77,7 +77,7 @@
 
 #include "intake/IntakeActivity.h"
 #include "../Core/IntakeNames.h"
-#include "../Core/IntakeView.h"
+#include "intake/IntakeView.h"
 
 #include <functional>
 #include <memory>

@@ -14,7 +14,7 @@
 
 #include "intake/IntakeActionTable.h"
 #include "intake/IntakeRunProgress.h"
-#include "../Core/IntakeView.h"
+#include "intake/IntakeView.h"
 
 #include <algorithm>
 #include <atomic>

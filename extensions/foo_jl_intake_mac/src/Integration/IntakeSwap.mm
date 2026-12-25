@@ -18,7 +18,7 @@
 #include "intake/IntakeLog.h"
 #include "../Core/IntakeSidecarFiles.h"
 #include "intake/IntakeSlowVolumeGuard.h"
-#include "../Core/IntakeView.h"
+#include "intake/IntakeView.h"
 
 #include <cerrno>
 #include <chrono>

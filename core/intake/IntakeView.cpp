@@ -1,13 +1,13 @@
 //
-//  IntakeView.mm
+//  IntakeView.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeView.h"
+#include "intake/IntakeView.h"
 
 #include "intake/IntakePath.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 const char *const kInertTooltipPrefix = "intake inactive: ";
 
@@ -94,4 +94,4 @@ const IntakeRowVisual *IntakeView::visualFor(std::string_view path, ViewScratch 
     return record->visual.isNone() ? nullptr : &record->visual;
 }
 
-} // namespace intake
+JL_COMPONENT_END

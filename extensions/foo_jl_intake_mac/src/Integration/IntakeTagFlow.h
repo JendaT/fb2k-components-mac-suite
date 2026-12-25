@@ -51,7 +51,7 @@
 #include "intake/IntakeEnvelope.h"
 #include "../Core/IntakeExecuteTracker.h"
 #include "../Core/IntakeNames.h"
-#include "../Core/IntakeView.h"
+#include "intake/IntakeView.h"
 
 namespace intake JL_HIDDEN {
 

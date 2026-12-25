@@ -46,6 +46,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <memory>
 #include <string>
 #include <string_view>
@@ -53,10 +55,9 @@
 #include "intake/IntakeDecorationMap.h"
 #include "intake/IntakeLibraryIndex.h"
 #include "intake/IntakeMountAliases.h"
-#include "IntakeNames.h"
 #include "intake/IntakeSnapshot.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // Per-thread buffers for visualFor(); reuse one across a batch.
 struct ViewScratch {
@@ -65,7 +66,7 @@ struct ViewScratch {
 };
 
 // "intake inactive: "
-extern const char *_Nonnull const kInertTooltipPrefix;
+extern const char *const kInertTooltipPrefix;
 
 // The tooltip-only visual of an inert provider: kInertTooltipPrefix + reason.
 IntakeRowVisual inertVisual(const std::string &reason);
@@ -90,19 +91,19 @@ public:
     bool rendersNothing() const { return snapshot_->isEmpty(); }
 
     // The record owning `path` (a native POSIX path or file://), or nullptr.
-    const IntakeRecord *_Nullable recordFor(std::string_view path, ViewScratch &scratch) const;
+    const IntakeRecord *recordFor(std::string_view path, ViewScratch &scratch) const;
     // False only when recordFor(path) is nullptr, decided without NFC (see
     // the top of this file); true for every ASCII path. recordFor() asks it
     // first.
     bool mayHaveRecord(std::string_view path, ViewScratch &scratch) const;
     // Its visual, or nullptr when the row gets no decoration. The pointer
     // stays valid while the caller holds this view.
-    const IntakeRowVisual *_Nullable visualFor(std::string_view path, ViewScratch &scratch) const;
+    const IntakeRowVisual *visualFor(std::string_view path, ViewScratch &scratch) const;
     // B9, never on the decorate path: the root whose library copy `path` is
     // (the library index), when the snapshot still has it placed with
     // placed.verified, or gc_done with a placed block (tag plan step 7: its
     // tombstone); else nullptr.
-    const IntakeRecord *_Nullable libraryRecordFor(std::string_view path, ViewScratch &scratch) const;
+    const IntakeRecord *libraryRecordFor(std::string_view path, ViewScratch &scratch) const;
     // The match key of `path` as recordFor() builds it (normalized, then
     // aliased), or false (another scheme, a relative path).
     bool matchKey(std::string_view path, ViewScratch &scratch, std::string &out) const;
@@ -131,4 +132,4 @@ private:
     IntakeRowVisual inertVisual_;
 };
 
-} // namespace intake
+JL_COMPONENT_END

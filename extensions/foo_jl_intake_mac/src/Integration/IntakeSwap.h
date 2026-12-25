@@ -75,7 +75,7 @@
 #pragma once
 
 #include "../Core/IntakeNames.h"
-#include "../Core/IntakeView.h"
+#include "intake/IntakeView.h"
 #include "intake/IntakeStatusModel.h"
 #include "intake/IntakeSlowVolumeGuard.h"
 #import "../fb2k_sdk.h"

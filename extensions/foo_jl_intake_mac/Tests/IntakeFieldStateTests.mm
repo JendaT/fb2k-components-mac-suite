@@ -19,7 +19,6 @@
 //  not asserted).
 //  Synthetic paths and ids only.
 //
-// TEST_DEPS: src/Core/IntakeView.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //

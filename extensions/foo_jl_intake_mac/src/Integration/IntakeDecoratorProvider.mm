@@ -52,7 +52,7 @@
 #include "intake/IntakeDecorationMap.h"
 #include "intake/IntakeGroupBadge.h"
 #include "intake/IntakeLog.h"
-#include "../Core/IntakeView.h"
+#include "intake/IntakeView.h"
 #include "../../../../shared/jl_decorator_api.h"
 
 #include <algorithm>
