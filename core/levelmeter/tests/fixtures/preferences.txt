@@ -1,0 +1,831 @@
+[page, digital]
+column 0
+DISPLAY
+Style
+<Digital=0|Analog VU=1> Digital
+Bars with loudness and stereo figures, or moving-coil needle faces.
+Orientation
+<Auto=0|Vertical=1|Horizontal=2> Auto
+Auto runs the bars along the panel's longer side.
+Text size
+<Small (9 pt)=9|Medium (10 pt)=10|Large (12 pt)=12|Extra large (14 pt)=14> Medium (10 pt)
+Readouts, scales, labels and loudness figures.
+Bars
+<Peak + RMS=0|Peak=1|RMS=2> Peak + RMS
+Peak + RMS: the wide bar is RMS, the slim column above it the peak.
+Scale
+<dBFS=0|K-20=1|K-14=2|K-12=3> dBFS
+K-system: 0 at -20 / -14 / -12 dBFS; green below 0, yellow to +4, red above.
+Scale spacing
+<Extended top=1|Linear=0> Extended top
+Extended gives the top 20 dB half the bar.
+Range
+<-24 dB=-24|-40 dB=-40|-48 dB=-48|-60 dB=-60|-72 dB=-72|-80 dB=-80|-90 dB=-90|-120 dB=-120> -60 dB
+Level at the bottom of the bars.
+[ ] LED segments
+Bars split into segments like an LED meter.
+APPEARANCE
+Theme
+<Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> Classic (Green)
+Background #FFF4F4F4 Light #FF0A0A0A Dark
+Text #FF30353B Light #FFC9CED4 Dark
+Level #FF1B8A3A Light #FF33FF66 Dark
+Warning #FFB86A00 Light #FFFFB000 Dark
+Over #FFD70015 Light #FFFF453A Dark
+Loudness #FF2E7DD1 Light #FF4DA3F0 Dark
+Use <System=0|Light mode=1|Dark mode=2> System
+Editing a colour switches Theme to Custom. The Vintage and Dark faces keep their own colours. System follows foobar2000's light or dark appearance.
+[ ] Glass background
+Translucent blur behind the meter instead of the background colour.
+column 1
+SHOW
+[x] Readouts
+Highest peak above each bar (click to reset) and the loudness values.
+[x] Loudness
+Momentary and short-term bars; integrated, range, true peak and PLR.
+[x] Correlation
++1 mono, 0 wide, below 0 out of phase.
+[x] Balance
+Which channel is louder; full scale at 12 dB.
+LEVELS
+[x] True peak (4x oversampled)
+Catches peaks between samples, which can pass 0 dBFS after conversion.
+RMS window 300 ms
+slider 50..3000 at 300
+[ ] RMS +3 dB
+A full-scale sine reads 0 dB on both peak and RMS (AES17).
+Peak fall 11.8 dB/s
+slider 30..600 at 118
+11.8 dB/s is the usual digital meter rate (20 dB in 1.7 s).
+Peak hold 1.5 s
+slider 0..5000 at 1500
+[ ] Hold peaks until clicked
+[x] Reset peaks on track change
+Clears maxima and clip lights; off keeps overs latched until you click the bars.
+Warning from -12 dBFS
+slider -40..0 at -12
+Over from -3 dBFS
+slider -40..0 at -3
+Where the bars turn the warning and over colours (dBFS scale).
+LOUDNESS
+Target
+<-9 LUFS (club, loud masters)=-9|-11 LUFS=-11|-14 LUFS (streaming)=-14|-16 LUFS (podcasts, Apple)=-16|-18 LUFS=-18|-23 LUFS (EBU R128)=-23|-24 LUFS (ATSC A/85)=-24> -14 LUFS (streaming)
+Marker on the loudness bars; readings above it turn the warning colour.
+[x] Reset on track change
+Off: the measurement runs across tracks until you click the figures.
+[page, analog]
+column 0
+DISPLAY
+Style
+<Digital=0|Analog VU=1> Analog VU
+Bars with loudness and stereo figures, or moving-coil needle faces.
+APPEARANCE
+Theme
+<Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> Classic (Green)
+Background #FFF4F4F4 Light #FF0A0A0A Dark
+Text #FF30353B Light #FFC9CED4 Dark
+Level #FF1B8A3A Light #FF33FF66 Dark
+Warning #FFB86A00 Light #FFFFB000 Dark
+Over #FFD70015 Light #FFFF453A Dark
+Loudness #FF2E7DD1 Light #FF4DA3F0 Dark
+Use <System=0|Light mode=1|Dark mode=2> System
+Editing a colour switches Theme to Custom. The Vintage and Dark faces keep their own colours. System follows foobar2000's light or dark appearance.
+[ ] Glass background
+Translucent blur behind the meter instead of the background colour.
+column 1
+LEVELS
+[x] True peak (4x oversampled)
+Catches peaks between samples, which can pass 0 dBFS after conversion.
+ANALOG
+Face
+<Vintage=0|Dark=1|Theme colours=2> Vintage
+Meters
+<Auto=0|Two faces=1|One face, two needles=2> Auto
+Auto puts two faces side by side or stacked, whichever is bigger.
+Ballistics
+<VU (300 ms)=0|PPM, DIN style=1|PPM, BBC / EBU style=2|PPM, Nordic style=3> VU (300 ms)
+VU averages over 300 ms; PPMs rise fast and fall slowly.
+Reference 0 VU = -18 dBFS
+slider -24..-6 at -18
+The sine level that reads 0 VU. Around -10 dBFS suits loud modern masters.
+[x] Peak LED
+Peak LED at -1 dBFS
+slider -20..0 at -1
+[stored values]
+style=-1:
+  - Orientation
+  - <Auto=0|Vertical=1|Horizontal=2> Auto
+  - Auto runs the bars along the panel's longer side.
+  - Text size
+  - <Small (9 pt)=9|Medium (10 pt)=10|Large (12 pt)=12|Extra large (14 pt)=14> Medium (10 pt)
+  - Readouts, scales, labels and loudness figures.
+  - Bars
+  - <Peak + RMS=0|Peak=1|RMS=2> Peak + RMS
+  - Peak + RMS: the wide bar is RMS, the slim column above it the peak.
+  - Scale
+  - <dBFS=0|K-20=1|K-14=2|K-12=3> dBFS
+  - K-system: 0 at -20 / -14 / -12 dBFS; green below 0, yellow to +4, red above.
+  - Scale spacing
+  - <Extended top=1|Linear=0> Extended top
+  - Extended gives the top 20 dB half the bar.
+  - Range
+  - <-24 dB=-24|-40 dB=-40|-48 dB=-48|-60 dB=-60|-72 dB=-72|-80 dB=-80|-90 dB=-90|-120 dB=-120> -60 dB
+  - Level at the bottom of the bars.
+  - [ ] LED segments
+  - Bars split into segments like an LED meter.
+  - SHOW
+  - [x] Readouts
+  - Highest peak above each bar (click to reset) and the loudness values.
+  - [x] Loudness
+  - Momentary and short-term bars; integrated, range, true peak and PLR.
+  - [x] Correlation
+  - +1 mono, 0 wide, below 0 out of phase.
+  - [x] Balance
+  - Which channel is louder; full scale at 12 dB.
+  - RMS window 300 ms
+  - slider 50..3000 at 300
+  - [ ] RMS +3 dB
+  - A full-scale sine reads 0 dB on both peak and RMS (AES17).
+  - Peak fall 11.8 dB/s
+  - slider 30..600 at 118
+  - 11.8 dB/s is the usual digital meter rate (20 dB in 1.7 s).
+  - Peak hold 1.5 s
+  - slider 0..5000 at 1500
+  - [ ] Hold peaks until clicked
+  - [x] Reset peaks on track change
+  - Clears maxima and clip lights; off keeps overs latched until you click the bars.
+  - Warning from -12 dBFS
+  - slider -40..0 at -12
+  - Over from -3 dBFS
+  - slider -40..0 at -3
+  - Where the bars turn the warning and over colours (dBFS scale).
+  - LOUDNESS
+  - Target
+  - <-9 LUFS (club, loud masters)=-9|-11 LUFS=-11|-14 LUFS (streaming)=-14|-16 LUFS (podcasts, Apple)=-16|-18 LUFS=-18|-23 LUFS (EBU R128)=-23|-24 LUFS (ATSC A/85)=-24> -14 LUFS (streaming)
+  - Marker on the loudness bars; readings above it turn the warning colour.
+  - [x] Reset on track change
+  - Off: the measurement runs across tracks until you click the figures.
+  + ANALOG
+  + Face
+  + <Vintage=0|Dark=1|Theme colours=2> Vintage
+  + Meters
+  + <Auto=0|Two faces=1|One face, two needles=2> Auto
+  + Auto puts two faces side by side or stacked, whichever is bigger.
+  + Ballistics
+  + <VU (300 ms)=0|PPM, DIN style=1|PPM, BBC / EBU style=2|PPM, Nordic style=3> VU (300 ms)
+  + VU averages over 300 ms; PPMs rise fast and fall slowly.
+  + Reference 0 VU = -18 dBFS
+  + slider -24..-6 at -18
+  + The sine level that reads 0 VU. Around -10 dBFS suits loud modern masters.
+  + [x] Peak LED
+  + Peak LED at -1 dBFS
+  + slider -20..0 at -1
+style=2:
+  - Orientation
+  - <Auto=0|Vertical=1|Horizontal=2> Auto
+  - Auto runs the bars along the panel's longer side.
+  - Text size
+  - <Small (9 pt)=9|Medium (10 pt)=10|Large (12 pt)=12|Extra large (14 pt)=14> Medium (10 pt)
+  - Readouts, scales, labels and loudness figures.
+  - Bars
+  - <Peak + RMS=0|Peak=1|RMS=2> Peak + RMS
+  - Peak + RMS: the wide bar is RMS, the slim column above it the peak.
+  - Scale
+  - <dBFS=0|K-20=1|K-14=2|K-12=3> dBFS
+  - K-system: 0 at -20 / -14 / -12 dBFS; green below 0, yellow to +4, red above.
+  - Scale spacing
+  - <Extended top=1|Linear=0> Extended top
+  - Extended gives the top 20 dB half the bar.
+  - Range
+  - <-24 dB=-24|-40 dB=-40|-48 dB=-48|-60 dB=-60|-72 dB=-72|-80 dB=-80|-90 dB=-90|-120 dB=-120> -60 dB
+  - Level at the bottom of the bars.
+  - [ ] LED segments
+  - Bars split into segments like an LED meter.
+  - SHOW
+  - [x] Readouts
+  - Highest peak above each bar (click to reset) and the loudness values.
+  - [x] Loudness
+  - Momentary and short-term bars; integrated, range, true peak and PLR.
+  - [x] Correlation
+  - +1 mono, 0 wide, below 0 out of phase.
+  - [x] Balance
+  - Which channel is louder; full scale at 12 dB.
+  - RMS window 300 ms
+  - slider 50..3000 at 300
+  - [ ] RMS +3 dB
+  - A full-scale sine reads 0 dB on both peak and RMS (AES17).
+  - Peak fall 11.8 dB/s
+  - slider 30..600 at 118
+  - 11.8 dB/s is the usual digital meter rate (20 dB in 1.7 s).
+  - Peak hold 1.5 s
+  - slider 0..5000 at 1500
+  - [ ] Hold peaks until clicked
+  - [x] Reset peaks on track change
+  - Clears maxima and clip lights; off keeps overs latched until you click the bars.
+  - Warning from -12 dBFS
+  - slider -40..0 at -12
+  - Over from -3 dBFS
+  - slider -40..0 at -3
+  - Where the bars turn the warning and over colours (dBFS scale).
+  - LOUDNESS
+  - Target
+  - <-9 LUFS (club, loud masters)=-9|-11 LUFS=-11|-14 LUFS (streaming)=-14|-16 LUFS (podcasts, Apple)=-16|-18 LUFS=-18|-23 LUFS (EBU R128)=-23|-24 LUFS (ATSC A/85)=-24> -14 LUFS (streaming)
+  - Marker on the loudness bars; readings above it turn the warning colour.
+  - [x] Reset on track change
+  - Off: the measurement runs across tracks until you click the figures.
+  + ANALOG
+  + Face
+  + <Vintage=0|Dark=1|Theme colours=2> Vintage
+  + Meters
+  + <Auto=0|Two faces=1|One face, two needles=2> Auto
+  + Auto puts two faces side by side or stacked, whichever is bigger.
+  + Ballistics
+  + <VU (300 ms)=0|PPM, DIN style=1|PPM, BBC / EBU style=2|PPM, Nordic style=3> VU (300 ms)
+  + VU averages over 300 ms; PPMs rise fast and fall slowly.
+  + Reference 0 VU = -18 dBFS
+  + slider -24..-6 at -18
+  + The sine level that reads 0 VU. Around -10 dBFS suits loud modern masters.
+  + [x] Peak LED
+  + Peak LED at -1 dBFS
+  + slider -20..0 at -1
+style=4294967296:
+style=4294967297:
+  - <Digital=0|Analog VU=1> Digital
+  - Orientation
+  - <Auto=0|Vertical=1|Horizontal=2> Auto
+  - Auto runs the bars along the panel's longer side.
+  - Text size
+  - <Small (9 pt)=9|Medium (10 pt)=10|Large (12 pt)=12|Extra large (14 pt)=14> Medium (10 pt)
+  - Readouts, scales, labels and loudness figures.
+  - Bars
+  - <Peak + RMS=0|Peak=1|RMS=2> Peak + RMS
+  - Peak + RMS: the wide bar is RMS, the slim column above it the peak.
+  - Scale
+  - <dBFS=0|K-20=1|K-14=2|K-12=3> dBFS
+  - K-system: 0 at -20 / -14 / -12 dBFS; green below 0, yellow to +4, red above.
+  - Scale spacing
+  - <Extended top=1|Linear=0> Extended top
+  - Extended gives the top 20 dB half the bar.
+  - Range
+  - <-24 dB=-24|-40 dB=-40|-48 dB=-48|-60 dB=-60|-72 dB=-72|-80 dB=-80|-90 dB=-90|-120 dB=-120> -60 dB
+  - Level at the bottom of the bars.
+  - [ ] LED segments
+  - Bars split into segments like an LED meter.
+  - SHOW
+  - [x] Readouts
+  - Highest peak above each bar (click to reset) and the loudness values.
+  - [x] Loudness
+  - Momentary and short-term bars; integrated, range, true peak and PLR.
+  - [x] Correlation
+  - +1 mono, 0 wide, below 0 out of phase.
+  - [x] Balance
+  - Which channel is louder; full scale at 12 dB.
+  - RMS window 300 ms
+  - slider 50..3000 at 300
+  - [ ] RMS +3 dB
+  - A full-scale sine reads 0 dB on both peak and RMS (AES17).
+  - Peak fall 11.8 dB/s
+  - slider 30..600 at 118
+  - 11.8 dB/s is the usual digital meter rate (20 dB in 1.7 s).
+  - Peak hold 1.5 s
+  - slider 0..5000 at 1500
+  - [ ] Hold peaks until clicked
+  - [x] Reset peaks on track change
+  - Clears maxima and clip lights; off keeps overs latched until you click the bars.
+  - Warning from -12 dBFS
+  - slider -40..0 at -12
+  - Over from -3 dBFS
+  - slider -40..0 at -3
+  - Where the bars turn the warning and over colours (dBFS scale).
+  - LOUDNESS
+  - Target
+  - <-9 LUFS (club, loud masters)=-9|-11 LUFS=-11|-14 LUFS (streaming)=-14|-16 LUFS (podcasts, Apple)=-16|-18 LUFS=-18|-23 LUFS (EBU R128)=-23|-24 LUFS (ATSC A/85)=-24> -14 LUFS (streaming)
+  - Marker on the loudness bars; readings above it turn the warning colour.
+  - [x] Reset on track change
+  - Off: the measurement runs across tracks until you click the figures.
+  + <Digital=0|Analog VU=1> Analog VU
+  + ANALOG
+  + Face
+  + <Vintage=0|Dark=1|Theme colours=2> Vintage
+  + Meters
+  + <Auto=0|Two faces=1|One face, two needles=2> Auto
+  + Auto puts two faces side by side or stacked, whichever is bigger.
+  + Ballistics
+  + <VU (300 ms)=0|PPM, DIN style=1|PPM, BBC / EBU style=2|PPM, Nordic style=3> VU (300 ms)
+  + VU averages over 300 ms; PPMs rise fast and fall slowly.
+  + Reference 0 VU = -18 dBFS
+  + slider -24..-6 at -18
+  + The sine level that reads 0 VU. Around -10 dBFS suits loud modern masters.
+  + [x] Peak LED
+  + Peak LED at -1 dBFS
+  + slider -20..0 at -1
+orientation=2:
+  - <Auto=0|Vertical=1|Horizontal=2> Auto
+  + <Auto=0|Vertical=1|Horizontal=2> Horizontal
+orientation=3:
+text_size=11:
+text_size=14:
+  - <Small (9 pt)=9|Medium (10 pt)=10|Large (12 pt)=12|Extra large (14 pt)=14> Medium (10 pt)
+  + <Small (9 pt)=9|Medium (10 pt)=10|Large (12 pt)=12|Extra large (14 pt)=14> Extra large (14 pt)
+bar_mode=1:
+  - <Peak + RMS=0|Peak=1|RMS=2> Peak + RMS
+  - RMS window 300 ms
+  - slider 50..3000 at 300
+  - [ ] RMS +3 dB
+  + <Peak + RMS=0|Peak=1|RMS=2> Peak
+  + RMS window Bars show peak only
+  + slider 50..3000 at 300 (off)
+  + [ ] RMS +3 dB (off)
+bar_mode=2:
+  - <Peak + RMS=0|Peak=1|RMS=2> Peak + RMS
+  + <Peak + RMS=0|Peak=1|RMS=2> RMS
+bar_mode=7:
+bar_mode=4294967297:
+  - <Peak + RMS=0|Peak=1|RMS=2> Peak + RMS
+  - RMS window 300 ms
+  - slider 50..3000 at 300
+  - [ ] RMS +3 dB
+  + <Peak + RMS=0|Peak=1|RMS=2> Peak
+  + RMS window Bars show peak only
+  + slider 50..3000 at 300 (off)
+  + [ ] RMS +3 dB (off)
+scale=1:
+  - <dBFS=0|K-20=1|K-14=2|K-12=3> dBFS
+  - Warning from -12 dBFS
+  - slider -40..0 at -12
+  - Over from -3 dBFS
+  - slider -40..0 at -3
+  - Where the bars turn the warning and over colours (dBFS scale).
+  + <dBFS=0|K-20=1|K-14=2|K-12=3> K-20
+scale=9:
+  - Warning from -12 dBFS
+  - slider -40..0 at -12
+  - Over from -3 dBFS
+  - slider -40..0 at -3
+  - Where the bars turn the warning and over colours (dBFS scale).
+scale=4294967296:
+scale_spacing=0:
+  - <Extended top=1|Linear=0> Extended top
+  + <Extended top=1|Linear=0> Linear
+scale_spacing=7:
+floor_db=-120:
+  - <-24 dB=-24|-40 dB=-40|-48 dB=-48|-60 dB=-60|-72 dB=-72|-80 dB=-80|-90 dB=-90|-120 dB=-120> -60 dB
+  + <-24 dB=-24|-40 dB=-40|-48 dB=-48|-60 dB=-60|-72 dB=-72|-80 dB=-80|-90 dB=-90|-120 dB=-120> -120 dB
+floor_db=-50:
+  - <-24 dB=-24|-40 dB=-40|-48 dB=-48|-60 dB=-60|-72 dB=-72|-80 dB=-80|-90 dB=-90|-120 dB=-120> -60 dB
+  + <-24 dB=-24|-40 dB=-40|-48 dB=-48|-60 dB=-60|-72 dB=-72|-80 dB=-80|-90 dB=-90|-120 dB=-120> -24 dB
+segments=1:
+  - [ ] LED segments
+  + [x] LED segments
+segments=4294967296:
+  - [ ] LED segments
+  + [x] LED segments
+theme=0:
+  - <Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> Classic (Green)
+  + <Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> Custom
+theme=14:
+  - <Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> Classic (Green)
+  + <Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> P7 blue
+theme=15:
+  - <Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> Classic (Green)
+  + <Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> Custom
+theme=-1:
+  - <Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> Classic (Green)
+  + <Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> Custom
+theme=4294967299:
+  - <Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> Classic (Green)
+  + <Custom=0|P31 green=11|P3 amber=12|P4 white=13|P7 blue=14|Default (Blue)=1|Classic (Green)=2|Nord=3|Dracula=4|Gruvbox=5|Solarized=6|Tokyo Night=7|Catppuccin=8|Monokai=9|Sunset=10> Nord
+bg_color_light=1056816:
+  - Background #FFF4F4F4 Light #FF0A0A0A Dark
+  + Background #00102030 Light #FF0A0A0A Dark
+over_color_dark=-1:
+  - Over #FFD70015 Light #FFFF453A Dark
+  + Over #FFD70015 Light #FFFFFFFF Dark
+text_color_dark=4294967301:
+  - Text #FF30353B Light #FFC9CED4 Dark
+  + Text #FF30353B Light #00000005 Dark
+safe_color_light=9223372036854775807:
+  - Level #FF1B8A3A Light #FF33FF66 Dark
+  + Level #FFFFFFFF Light #FF33FF66 Dark
+warn_color_light=9223372036854710527:
+  - Warning #FFB86A00 Light #FFFFB000 Dark
+  + Warning #FFFF00FF Light #FFFFB000 Dark
+color_mode=1:
+  - Use <System=0|Light mode=1|Dark mode=2> System
+  + Use <System=0|Light mode=1|Dark mode=2> Light mode
+color_mode=5:
+  - Use <System=0|Light mode=1|Dark mode=2> System
+  + Use <System=0|Light mode=1|Dark mode=2> Dark mode
+color_mode=-1:
+glass_background=5:
+  - [ ] Glass background
+  + [x] Glass background
+show_readouts=0:
+  - [x] Readouts
+  + [ ] Readouts
+show_loudness=0:
+  - [x] Loudness
+  + [ ] Loudness
+show_stereo=0:
+  - [x] Correlation
+  - [x] Balance
+  + [ ] Correlation
+  + [ ] Balance
+show_stereo=0 show_balance=1:
+  - [x] Correlation
+  + [ ] Correlation
+show_stereo=1 show_correlation=0:
+  - [x] Correlation
+  + [ ] Correlation
+true_peak=0:
+  - [x] True peak (4x oversampled)
+  + [ ] True peak (4x oversampled)
+rms_ms=10:
+  - RMS window 300 ms
+  - slider 50..3000 at 300
+  + RMS window 10 ms
+  + slider 50..3000 at 50
+rms_ms=1234:
+  - RMS window 300 ms
+  - slider 50..3000 at 300
+  + RMS window 1234 ms
+  + slider 50..3000 at 1234
+rms_ms=99999:
+  - RMS window 300 ms
+  - slider 50..3000 at 300
+  + RMS window 99999 ms
+  + slider 50..3000 at 3000
+rms_ms=2147483648:
+  - RMS window 300 ms
+  - slider 50..3000 at 300
+  + RMS window -2147483648 ms
+  + slider 50..3000 at 50
+rms_ms=10 bar_mode=1:
+  - <Peak + RMS=0|Peak=1|RMS=2> Peak + RMS
+  - RMS window 300 ms
+  - slider 50..3000 at 300
+  - [ ] RMS +3 dB
+  + <Peak + RMS=0|Peak=1|RMS=2> Peak
+  + RMS window Bars show peak only
+  + slider 50..3000 at 50 (off)
+  + [ ] RMS +3 dB (off)
+rms_sine_reads_peak=1:
+  - [ ] RMS +3 dB
+  + [x] RMS +3 dB
+peak_fall_tenths=5:
+  - Peak fall 11.8 dB/s
+  - slider 30..600 at 118
+  + Peak fall 0.5 dB/s
+  + slider 30..600 at 30
+peak_fall_tenths=125:
+  - Peak fall 11.8 dB/s
+  - slider 30..600 at 118
+  + Peak fall 12.5 dB/s
+  + slider 30..600 at 125
+peak_fall_tenths=601:
+  - Peak fall 11.8 dB/s
+  - slider 30..600 at 118
+  + Peak fall 60.1 dB/s
+  + slider 30..600 at 600
+peak_hold_ms=0:
+  - Peak hold 1.5 s
+  - slider 0..5000 at 1500
+  + Peak hold Off
+  + slider 0..5000 at 0
+peak_hold_ms=250:
+  - Peak hold 1.5 s
+  - slider 0..5000 at 1500
+  + Peak hold 0.2 s
+  + slider 0..5000 at 250
+peak_hold_ms=350:
+  - Peak hold 1.5 s
+  - slider 0..5000 at 1500
+  + Peak hold 0.3 s
+  + slider 0..5000 at 350
+peak_hold_ms=750:
+  - Peak hold 1.5 s
+  - slider 0..5000 at 1500
+  + Peak hold 0.8 s
+  + slider 0..5000 at 750
+peak_hold_ms=-5:
+  - Peak hold 1.5 s
+  - slider 0..5000 at 1500
+  + Peak hold -0.0 s
+  + slider 0..5000 at 0
+peak_hold_ms=6000:
+  - Peak hold 1.5 s
+  - slider 0..5000 at 1500
+  + Peak hold 6.0 s
+  + slider 0..5000 at 5000
+peak_hold_forever=1:
+  - Peak hold 1.5 s
+  - slider 0..5000 at 1500
+  - [ ] Hold peaks until clicked
+  + Peak hold Held until clicked
+  + slider 0..5000 at 1500 (off)
+  + [x] Hold peaks until clicked
+reset_peaks_on_track=0:
+  - [x] Reset peaks on track change
+  + [ ] Reset peaks on track change
+reset_loudness_on_track=0:
+  - [x] Reset on track change
+  + [ ] Reset on track change
+warn_db=5:
+  - Warning from -12 dBFS
+  - slider -40..0 at -12
+  + Warning from 5 dBFS
+  + slider -40..0 at 0
+warn_db=-50:
+  - Warning from -12 dBFS
+  - slider -40..0 at -12
+  + Warning from -50 dBFS
+  + slider -40..0 at -40
+over_db=-20:
+  - Over from -3 dBFS
+  - slider -40..0 at -3
+  + Over from -20 dBFS
+  + slider -40..0 at -20
+target_lufs=-23:
+  - <-9 LUFS (club, loud masters)=-9|-11 LUFS=-11|-14 LUFS (streaming)=-14|-16 LUFS (podcasts, Apple)=-16|-18 LUFS=-18|-23 LUFS (EBU R128)=-23|-24 LUFS (ATSC A/85)=-24> -14 LUFS (streaming)
+  + <-9 LUFS (club, loud masters)=-9|-11 LUFS=-11|-14 LUFS (streaming)=-14|-16 LUFS (podcasts, Apple)=-16|-18 LUFS=-18|-23 LUFS (EBU R128)=-23|-24 LUFS (ATSC A/85)=-24> -23 LUFS (EBU R128)
+target_lufs=-15:
+  - <-9 LUFS (club, loud masters)=-9|-11 LUFS=-11|-14 LUFS (streaming)=-14|-16 LUFS (podcasts, Apple)=-16|-18 LUFS=-18|-23 LUFS (EBU R128)=-23|-24 LUFS (ATSC A/85)=-24> -14 LUFS (streaming)
+  + <-9 LUFS (club, loud masters)=-9|-11 LUFS=-11|-14 LUFS (streaming)=-14|-16 LUFS (podcasts, Apple)=-16|-18 LUFS=-18|-23 LUFS (EBU R128)=-23|-24 LUFS (ATSC A/85)=-24> -9 LUFS (club, loud masters)
+style=1 face=2:
+  - <Vintage=0|Dark=1|Theme colours=2> Vintage
+  + <Vintage=0|Dark=1|Theme colours=2> Theme colours
+style=1 face=3:
+style=1 needle_layout=2:
+  - <Auto=0|Two faces=1|One face, two needles=2> Auto
+  + <Auto=0|Two faces=1|One face, two needles=2> One face, two needles
+style=1 needle_ballistics=3:
+  - <VU (300 ms)=0|PPM, DIN style=1|PPM, BBC / EBU style=2|PPM, Nordic style=3> VU (300 ms)
+  + <VU (300 ms)=0|PPM, DIN style=1|PPM, BBC / EBU style=2|PPM, Nordic style=3> PPM, Nordic style
+style=1 needle_ballistics=4:
+style=1 reference_db=-10:
+  - Reference 0 VU = -18 dBFS
+  - slider -24..-6 at -18
+  + Reference 0 VU = -10 dBFS
+  + slider -24..-6 at -10
+style=1 reference_db=-40:
+  - Reference 0 VU = -18 dBFS
+  - slider -24..-6 at -18
+  + Reference 0 VU = -40 dBFS
+  + slider -24..-6 at -24
+style=1 peak_led=0:
+  - [x] Peak LED
+  - Peak LED at -1 dBFS
+  - slider -20..0 at -1
+  + [ ] Peak LED
+  + Peak LED at Peak LED is off
+  + slider -20..0 at -1 (off)
+style=1 peak_led_db=-6:
+  - Peak LED at -1 dBFS
+  - slider -20..0 at -1
+  + Peak LED at -6 dBFS
+  + slider -20..0 at -6
+style=1 peak_led_db=3:
+  - Peak LED at -1 dBFS
+  - slider -20..0 at -1
+  + Peak LED at 3 dBFS
+  + slider -20..0 at 0
+style=1 true_peak=0:
+  - [x] True peak (4x oversampled)
+  + [ ] True peak (4x oversampled)
+style=1 scale=1:
+[changes, digital]
+0 0.000: foo_jl_levelmeter.style=0
+0 1.000: foo_jl_levelmeter.style=1
+1 0.000: foo_jl_levelmeter.orientation=0
+1 1.000: foo_jl_levelmeter.orientation=1
+1 2.000: foo_jl_levelmeter.orientation=2
+2 9.000: foo_jl_levelmeter.text_size=9
+2 10.000: foo_jl_levelmeter.text_size=10
+2 12.000: foo_jl_levelmeter.text_size=12
+2 14.000: foo_jl_levelmeter.text_size=14
+3 0.000: foo_jl_levelmeter.bar_mode=0
+3 1.000: foo_jl_levelmeter.bar_mode=1
+3 2.000: foo_jl_levelmeter.bar_mode=2
+4 0.000: foo_jl_levelmeter.scale=0
+4 1.000: foo_jl_levelmeter.scale=1
+4 2.000: foo_jl_levelmeter.scale=2
+4 3.000: foo_jl_levelmeter.scale=3
+5 1.000: foo_jl_levelmeter.scale_spacing=1
+5 0.000: foo_jl_levelmeter.scale_spacing=0
+6 -24.000: foo_jl_levelmeter.floor_db=-24
+6 -40.000: foo_jl_levelmeter.floor_db=-40
+6 -48.000: foo_jl_levelmeter.floor_db=-48
+6 -60.000: foo_jl_levelmeter.floor_db=-60
+6 -72.000: foo_jl_levelmeter.floor_db=-72
+6 -80.000: foo_jl_levelmeter.floor_db=-80
+6 -90.000: foo_jl_levelmeter.floor_db=-90
+6 -120.000: foo_jl_levelmeter.floor_db=-120
+7 0.000: foo_jl_levelmeter.segments=0
+7 1.000: foo_jl_levelmeter.segments=1
+8 0.000: foo_jl_levelmeter.theme=0
+8 11.000: foo_jl_levelmeter.bg_color_dark=4278981134 foo_jl_levelmeter.bg_color_light=4294047218 foo_jl_levelmeter.loudness_color_dark=4285511679 foo_jl_levelmeter.loudness_color_light=4281167040 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4283236220 foo_jl_levelmeter.safe_color_light=4279994938 foo_jl_levelmeter.text_color_dark=4290307780 foo_jl_levelmeter.text_color_light=4281289270 foo_jl_levelmeter.theme=11 foo_jl_levelmeter.warn_color_dark=4294946816 foo_jl_levelmeter.warn_color_light=4290275840
+8 12.000: foo_jl_levelmeter.bg_color_dark=4279439111 foo_jl_levelmeter.bg_color_light=4294439914 foo_jl_levelmeter.loudness_color_dark=4282223280 foo_jl_levelmeter.loudness_color_light=4281298836 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4294946816 foo_jl_levelmeter.safe_color_light=4290275840 foo_jl_levelmeter.text_color_dark=4293448878 foo_jl_levelmeter.text_color_light=4283252784 foo_jl_levelmeter.theme=12 foo_jl_levelmeter.warn_color_dark=4294955642 foo_jl_levelmeter.warn_color_light=4287257088
+8 13.000: foo_jl_levelmeter.bg_color_dark=4279177491 foo_jl_levelmeter.bg_color_light=4294243830 foo_jl_levelmeter.loudness_color_dark=4285511679 foo_jl_levelmeter.loudness_color_light=4281167040 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4293324274 foo_jl_levelmeter.safe_color_light=4282139467 foo_jl_levelmeter.text_color_dark=4292205794 foo_jl_levelmeter.text_color_light=4282139467 foo_jl_levelmeter.theme=13 foo_jl_levelmeter.warn_color_dark=4294946816 foo_jl_levelmeter.warn_color_light=4290275840
+8 14.000: foo_jl_levelmeter.bg_color_dark=4278849045 foo_jl_levelmeter.bg_color_light=4293981433 foo_jl_levelmeter.loudness_color_dark=4283236220 foo_jl_levelmeter.loudness_color_light=4279994938 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4285511679 foo_jl_levelmeter.safe_color_light=4281167040 foo_jl_levelmeter.text_color_dark=4291090156 foo_jl_levelmeter.text_color_light=4281285970 foo_jl_levelmeter.theme=14 foo_jl_levelmeter.warn_color_dark=4294946816 foo_jl_levelmeter.warn_color_light=4290275840
+8 1.000: foo_jl_levelmeter.bg_color_dark=4279637526 foo_jl_levelmeter.bg_color_light=4294111986 foo_jl_levelmeter.loudness_color_dark=4283289768 foo_jl_levelmeter.loudness_color_light=4280258411 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4283278320 foo_jl_levelmeter.safe_color_light=4281236945 foo_jl_levelmeter.text_color_dark=4291415764 foo_jl_levelmeter.text_color_light=4281349435 foo_jl_levelmeter.theme=1 foo_jl_levelmeter.warn_color_dark=4294288931 foo_jl_levelmeter.warn_color_light=4290275840
+8 2.000: foo_jl_levelmeter.bg_color_dark=4278848010 foo_jl_levelmeter.bg_color_light=4294243572 foo_jl_levelmeter.loudness_color_dark=4283278320 foo_jl_levelmeter.loudness_color_light=4281236945 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4281597798 foo_jl_levelmeter.safe_color_light=4279994938 foo_jl_levelmeter.text_color_dark=4291415764 foo_jl_levelmeter.text_color_light=4281349435 foo_jl_levelmeter.theme=2 foo_jl_levelmeter.warn_color_dark=4294946816 foo_jl_levelmeter.warn_color_light=4290275840
+8 3.000: foo_jl_levelmeter.bg_color_dark=4281218112 foo_jl_levelmeter.bg_color_light=4293718004 foo_jl_levelmeter.loudness_color_dark=4287152336 foo_jl_levelmeter.loudness_color_light=4284383660 foo_jl_levelmeter.over_color_dark=4290732394 foo_jl_levelmeter.over_color_light=4290732394 foo_jl_levelmeter.safe_color_dark=4288921228 foo_jl_levelmeter.safe_color_light=4284386638 foo_jl_levelmeter.text_color_dark=4292402921 foo_jl_levelmeter.text_color_light=4281218112 foo_jl_levelmeter.theme=3 foo_jl_levelmeter.warn_color_dark=4293643147 foo_jl_levelmeter.warn_color_light=4289952286
+8 4.000: foo_jl_levelmeter.bg_color_dark=4280822326 foo_jl_levelmeter.bg_color_light=4294506738 foo_jl_levelmeter.loudness_color_dark=4287359485 foo_jl_levelmeter.loudness_color_light=4279147445 foo_jl_levelmeter.over_color_dark=4294923605 foo_jl_levelmeter.over_color_light=4292423727 foo_jl_levelmeter.safe_color_dark=4290614265 foo_jl_levelmeter.safe_color_light=4287323382 foo_jl_levelmeter.text_color_dark=4293322474 foo_jl_levelmeter.text_color_light=4282664794 foo_jl_levelmeter.theme=4 foo_jl_levelmeter.warn_color_dark=4294948972 foo_jl_levelmeter.warn_color_light=4292441862
+8 5.000: foo_jl_levelmeter.bg_color_dark=4280821800 foo_jl_levelmeter.bg_color_light=4294701511 foo_jl_levelmeter.loudness_color_dark=4286817688 foo_jl_levelmeter.loudness_color_light=4278675064 foo_jl_levelmeter.over_color_dark=4294658356 foo_jl_levelmeter.over_color_light=4288479238 foo_jl_levelmeter.safe_color_dark=4290296614 foo_jl_levelmeter.safe_color_light=4286149646 foo_jl_levelmeter.text_color_dark=4293647282 foo_jl_levelmeter.text_color_light=4282136630 foo_jl_levelmeter.theme=5 foo_jl_levelmeter.warn_color_dark=4294869017 foo_jl_levelmeter.warn_color_light=4291062280
+8 6.000: foo_jl_levelmeter.bg_color_dark=4278201142 foo_jl_levelmeter.bg_color_light=4294833891 foo_jl_levelmeter.loudness_color_dark=4280716242 foo_jl_levelmeter.loudness_color_light=4280716242 foo_jl_levelmeter.over_color_dark=4292620847 foo_jl_levelmeter.over_color_light=4292620847 foo_jl_levelmeter.safe_color_dark=4280983960 foo_jl_levelmeter.safe_color_light=4280983960 foo_jl_levelmeter.text_color_dark=4287865249 foo_jl_levelmeter.text_color_light=4283985525 foo_jl_levelmeter.theme=6 foo_jl_levelmeter.warn_color_dark=4290087168 foo_jl_levelmeter.warn_color_light=4290087168
+8 7.000: foo_jl_levelmeter.bg_color_dark=4279900966 foo_jl_levelmeter.bg_color_light=4292204251 foo_jl_levelmeter.loudness_color_dark=4286227191 foo_jl_levelmeter.loudness_color_light=4282210721 foo_jl_levelmeter.over_color_dark=4294407822 foo_jl_levelmeter.over_color_light=4287382353 foo_jl_levelmeter.safe_color_dark=4288597610 foo_jl_levelmeter.safe_color_light=4283987257 foo_jl_levelmeter.text_color_dark=4290824949 foo_jl_levelmeter.text_color_light=4281613144 foo_jl_levelmeter.theme=7 foo_jl_levelmeter.warn_color_dark=4292915048 foo_jl_levelmeter.warn_color_light=4289813504
+8 8.000: foo_jl_levelmeter.bg_color_dark=4280163886 foo_jl_levelmeter.bg_color_light=4293915125 foo_jl_levelmeter.loudness_color_dark=4287225067 foo_jl_levelmeter.loudness_color_light=4280182517 foo_jl_levelmeter.over_color_dark=4294151080 foo_jl_levelmeter.over_color_light=4291956537 foo_jl_levelmeter.safe_color_dark=4289127329 foo_jl_levelmeter.safe_color_light=4282425387 foo_jl_levelmeter.text_color_dark=4291679988 foo_jl_levelmeter.text_color_light=4283191145 foo_jl_levelmeter.theme=8 foo_jl_levelmeter.warn_color_dark=4294566575 foo_jl_levelmeter.warn_color_light=4291262746
+8 9.000: foo_jl_levelmeter.bg_color_dark=4280756258 foo_jl_levelmeter.bg_color_light=4294506738 foo_jl_levelmeter.loudness_color_dark=4284930543 foo_jl_levelmeter.loudness_color_light=4280262581 foo_jl_levelmeter.over_color_dark=4294518386 foo_jl_levelmeter.over_color_light=4291039322 foo_jl_levelmeter.safe_color_dark=4289126958 foo_jl_levelmeter.safe_color_light=4283341318 foo_jl_levelmeter.text_color_dark=4293322464 foo_jl_levelmeter.text_color_light=4282992702 foo_jl_levelmeter.theme=9 foo_jl_levelmeter.warn_color_dark=4294809375 foo_jl_levelmeter.warn_color_light=4291787264
+8 10.000: foo_jl_levelmeter.bg_color_dark=4279897866 foo_jl_levelmeter.bg_color_light=4294964204 foo_jl_levelmeter.loudness_color_dark=4289170426 foo_jl_levelmeter.loudness_color_light=4286336475 foo_jl_levelmeter.over_color_dark=4294197086 foo_jl_levelmeter.over_color_light=4290910299 foo_jl_levelmeter.safe_color_dark=4294929205 foo_jl_levelmeter.safe_color_light=4293416218 foo_jl_levelmeter.text_color_dark=4293974216 foo_jl_levelmeter.text_color_light=4284103210 foo_jl_levelmeter.theme=10 foo_jl_levelmeter.warn_color_dark=4294947655 foo_jl_levelmeter.warn_color_light=4291262208
+9 2148676694.000: foo_jl_levelmeter.bg_color_light=2148676694 foo_jl_levelmeter.theme=0
+9 4294892730.000: foo_jl_levelmeter.bg_color_light=4294892730 foo_jl_levelmeter.theme=0
+10 2148676694.000: foo_jl_levelmeter.bg_color_dark=2148676694 foo_jl_levelmeter.theme=0
+10 4294892730.000: foo_jl_levelmeter.bg_color_dark=4294892730 foo_jl_levelmeter.theme=0
+11 2148676694.000: foo_jl_levelmeter.text_color_light=2148676694 foo_jl_levelmeter.theme=0
+11 4294892730.000: foo_jl_levelmeter.text_color_light=4294892730 foo_jl_levelmeter.theme=0
+12 2148676694.000: foo_jl_levelmeter.text_color_dark=2148676694 foo_jl_levelmeter.theme=0
+12 4294892730.000: foo_jl_levelmeter.text_color_dark=4294892730 foo_jl_levelmeter.theme=0
+13 2148676694.000: foo_jl_levelmeter.safe_color_light=2148676694 foo_jl_levelmeter.theme=0
+13 4294892730.000: foo_jl_levelmeter.safe_color_light=4294892730 foo_jl_levelmeter.theme=0
+14 2148676694.000: foo_jl_levelmeter.safe_color_dark=2148676694 foo_jl_levelmeter.theme=0
+14 4294892730.000: foo_jl_levelmeter.safe_color_dark=4294892730 foo_jl_levelmeter.theme=0
+15 2148676694.000: foo_jl_levelmeter.theme=0 foo_jl_levelmeter.warn_color_light=2148676694
+15 4294892730.000: foo_jl_levelmeter.theme=0 foo_jl_levelmeter.warn_color_light=4294892730
+16 2148676694.000: foo_jl_levelmeter.theme=0 foo_jl_levelmeter.warn_color_dark=2148676694
+16 4294892730.000: foo_jl_levelmeter.theme=0 foo_jl_levelmeter.warn_color_dark=4294892730
+17 2148676694.000: foo_jl_levelmeter.over_color_light=2148676694 foo_jl_levelmeter.theme=0
+17 4294892730.000: foo_jl_levelmeter.over_color_light=4294892730 foo_jl_levelmeter.theme=0
+18 2148676694.000: foo_jl_levelmeter.over_color_dark=2148676694 foo_jl_levelmeter.theme=0
+18 4294892730.000: foo_jl_levelmeter.over_color_dark=4294892730 foo_jl_levelmeter.theme=0
+19 2148676694.000: foo_jl_levelmeter.loudness_color_light=2148676694 foo_jl_levelmeter.theme=0
+19 4294892730.000: foo_jl_levelmeter.loudness_color_light=4294892730 foo_jl_levelmeter.theme=0
+20 2148676694.000: foo_jl_levelmeter.loudness_color_dark=2148676694 foo_jl_levelmeter.theme=0
+20 4294892730.000: foo_jl_levelmeter.loudness_color_dark=4294892730 foo_jl_levelmeter.theme=0
+21 0.000: foo_jl_levelmeter.color_mode=0
+21 1.000: foo_jl_levelmeter.color_mode=1
+21 2.000: foo_jl_levelmeter.color_mode=2
+22 0.000: foo_jl_levelmeter.glass_background=0
+22 1.000: foo_jl_levelmeter.glass_background=1
+23 0.000: foo_jl_levelmeter.show_readouts=0
+23 1.000: foo_jl_levelmeter.show_readouts=1
+24 0.000: foo_jl_levelmeter.show_loudness=0
+24 1.000: foo_jl_levelmeter.show_loudness=1
+25 0.000: foo_jl_levelmeter.show_correlation=0
+25 1.000: foo_jl_levelmeter.show_correlation=1
+26 0.000: foo_jl_levelmeter.show_balance=0
+26 1.000: foo_jl_levelmeter.show_balance=1
+27 0.000: foo_jl_levelmeter.true_peak=0
+27 1.000: foo_jl_levelmeter.true_peak=1
+28 50.000: foo_jl_levelmeter.rms_ms=50
+28 471.429: foo_jl_levelmeter.rms_ms=470
+28 892.857: foo_jl_levelmeter.rms_ms=890
+28 1314.286: foo_jl_levelmeter.rms_ms=1310
+28 1735.714: foo_jl_levelmeter.rms_ms=1740
+28 2157.143: foo_jl_levelmeter.rms_ms=2160
+28 2578.571: foo_jl_levelmeter.rms_ms=2580
+28 3000.000: foo_jl_levelmeter.rms_ms=3000
+28 54.500: foo_jl_levelmeter.rms_ms=50
+28 55.000: foo_jl_levelmeter.rms_ms=60
+28 2999.500: foo_jl_levelmeter.rms_ms=3000
+29 0.000: foo_jl_levelmeter.rms_sine_reads_peak=0
+29 1.000: foo_jl_levelmeter.rms_sine_reads_peak=1
+30 30.000: foo_jl_levelmeter.peak_fall_tenths=30
+30 111.429: foo_jl_levelmeter.peak_fall_tenths=111
+30 192.857: foo_jl_levelmeter.peak_fall_tenths=193
+30 274.286: foo_jl_levelmeter.peak_fall_tenths=274
+30 355.714: foo_jl_levelmeter.peak_fall_tenths=356
+30 437.143: foo_jl_levelmeter.peak_fall_tenths=437
+30 518.571: foo_jl_levelmeter.peak_fall_tenths=519
+30 600.000: foo_jl_levelmeter.peak_fall_tenths=600
+30 34.500: foo_jl_levelmeter.peak_fall_tenths=35
+30 35.000: foo_jl_levelmeter.peak_fall_tenths=35
+30 599.500: foo_jl_levelmeter.peak_fall_tenths=600
+31 0.000: foo_jl_levelmeter.peak_hold_ms=0
+31 714.286: foo_jl_levelmeter.peak_hold_ms=700
+31 1428.571: foo_jl_levelmeter.peak_hold_ms=1400
+31 2142.857: foo_jl_levelmeter.peak_hold_ms=2100
+31 2857.143: foo_jl_levelmeter.peak_hold_ms=2900
+31 3571.429: foo_jl_levelmeter.peak_hold_ms=3600
+31 4285.714: foo_jl_levelmeter.peak_hold_ms=4300
+31 5000.000: foo_jl_levelmeter.peak_hold_ms=5000
+31 4.500: foo_jl_levelmeter.peak_hold_ms=0
+31 5.000: foo_jl_levelmeter.peak_hold_ms=0
+31 4999.500: foo_jl_levelmeter.peak_hold_ms=5000
+32 0.000: foo_jl_levelmeter.peak_hold_forever=0
+32 1.000: foo_jl_levelmeter.peak_hold_forever=1
+33 0.000: foo_jl_levelmeter.reset_peaks_on_track=0
+33 1.000: foo_jl_levelmeter.reset_peaks_on_track=1
+34 -40.000: foo_jl_levelmeter.warn_db=-40
+34 -34.286: foo_jl_levelmeter.warn_db=-34
+34 -28.571: foo_jl_levelmeter.warn_db=-29
+34 -22.857: foo_jl_levelmeter.warn_db=-23
+34 -17.143: foo_jl_levelmeter.warn_db=-17
+34 -11.429: foo_jl_levelmeter.warn_db=-11
+34 -5.714: foo_jl_levelmeter.warn_db=-6
+34 0.000: foo_jl_levelmeter.warn_db=0
+34 -35.500: foo_jl_levelmeter.warn_db=-36
+34 -35.000: foo_jl_levelmeter.warn_db=-35
+34 -0.500: foo_jl_levelmeter.warn_db=-1
+35 -40.000: foo_jl_levelmeter.over_db=-40
+35 -34.286: foo_jl_levelmeter.over_db=-34
+35 -28.571: foo_jl_levelmeter.over_db=-29
+35 -22.857: foo_jl_levelmeter.over_db=-23
+35 -17.143: foo_jl_levelmeter.over_db=-17
+35 -11.429: foo_jl_levelmeter.over_db=-11
+35 -5.714: foo_jl_levelmeter.over_db=-6
+35 0.000: foo_jl_levelmeter.over_db=0
+35 -35.500: foo_jl_levelmeter.over_db=-36
+35 -35.000: foo_jl_levelmeter.over_db=-35
+35 -0.500: foo_jl_levelmeter.over_db=-1
+36 -9.000: foo_jl_levelmeter.target_lufs=-9
+36 -11.000: foo_jl_levelmeter.target_lufs=-11
+36 -14.000: foo_jl_levelmeter.target_lufs=-14
+36 -16.000: foo_jl_levelmeter.target_lufs=-16
+36 -18.000: foo_jl_levelmeter.target_lufs=-18
+36 -23.000: foo_jl_levelmeter.target_lufs=-23
+36 -24.000: foo_jl_levelmeter.target_lufs=-24
+37 0.000: foo_jl_levelmeter.reset_loudness_on_track=0
+37 1.000: foo_jl_levelmeter.reset_loudness_on_track=1
+[changes, analog]
+0 0.000: foo_jl_levelmeter.style=0
+0 1.000: foo_jl_levelmeter.style=1
+1 0.000: foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+1 11.000: foo_jl_levelmeter.bg_color_dark=4278981134 foo_jl_levelmeter.bg_color_light=4294047218 foo_jl_levelmeter.loudness_color_dark=4285511679 foo_jl_levelmeter.loudness_color_light=4281167040 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4283236220 foo_jl_levelmeter.safe_color_light=4279994938 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4290307780 foo_jl_levelmeter.text_color_light=4281289270 foo_jl_levelmeter.theme=11 foo_jl_levelmeter.warn_color_dark=4294946816 foo_jl_levelmeter.warn_color_light=4290275840
+1 12.000: foo_jl_levelmeter.bg_color_dark=4279439111 foo_jl_levelmeter.bg_color_light=4294439914 foo_jl_levelmeter.loudness_color_dark=4282223280 foo_jl_levelmeter.loudness_color_light=4281298836 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4294946816 foo_jl_levelmeter.safe_color_light=4290275840 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4293448878 foo_jl_levelmeter.text_color_light=4283252784 foo_jl_levelmeter.theme=12 foo_jl_levelmeter.warn_color_dark=4294955642 foo_jl_levelmeter.warn_color_light=4287257088
+1 13.000: foo_jl_levelmeter.bg_color_dark=4279177491 foo_jl_levelmeter.bg_color_light=4294243830 foo_jl_levelmeter.loudness_color_dark=4285511679 foo_jl_levelmeter.loudness_color_light=4281167040 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4293324274 foo_jl_levelmeter.safe_color_light=4282139467 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4292205794 foo_jl_levelmeter.text_color_light=4282139467 foo_jl_levelmeter.theme=13 foo_jl_levelmeter.warn_color_dark=4294946816 foo_jl_levelmeter.warn_color_light=4290275840
+1 14.000: foo_jl_levelmeter.bg_color_dark=4278849045 foo_jl_levelmeter.bg_color_light=4293981433 foo_jl_levelmeter.loudness_color_dark=4283236220 foo_jl_levelmeter.loudness_color_light=4279994938 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4285511679 foo_jl_levelmeter.safe_color_light=4281167040 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4291090156 foo_jl_levelmeter.text_color_light=4281285970 foo_jl_levelmeter.theme=14 foo_jl_levelmeter.warn_color_dark=4294946816 foo_jl_levelmeter.warn_color_light=4290275840
+1 1.000: foo_jl_levelmeter.bg_color_dark=4279637526 foo_jl_levelmeter.bg_color_light=4294111986 foo_jl_levelmeter.loudness_color_dark=4283289768 foo_jl_levelmeter.loudness_color_light=4280258411 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4283278320 foo_jl_levelmeter.safe_color_light=4281236945 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4291415764 foo_jl_levelmeter.text_color_light=4281349435 foo_jl_levelmeter.theme=1 foo_jl_levelmeter.warn_color_dark=4294288931 foo_jl_levelmeter.warn_color_light=4290275840
+1 2.000: foo_jl_levelmeter.bg_color_dark=4278848010 foo_jl_levelmeter.bg_color_light=4294243572 foo_jl_levelmeter.loudness_color_dark=4283278320 foo_jl_levelmeter.loudness_color_light=4281236945 foo_jl_levelmeter.over_color_dark=4294919482 foo_jl_levelmeter.over_color_light=4292280341 foo_jl_levelmeter.safe_color_dark=4281597798 foo_jl_levelmeter.safe_color_light=4279994938 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4291415764 foo_jl_levelmeter.text_color_light=4281349435 foo_jl_levelmeter.theme=2 foo_jl_levelmeter.warn_color_dark=4294946816 foo_jl_levelmeter.warn_color_light=4290275840
+1 3.000: foo_jl_levelmeter.bg_color_dark=4281218112 foo_jl_levelmeter.bg_color_light=4293718004 foo_jl_levelmeter.loudness_color_dark=4287152336 foo_jl_levelmeter.loudness_color_light=4284383660 foo_jl_levelmeter.over_color_dark=4290732394 foo_jl_levelmeter.over_color_light=4290732394 foo_jl_levelmeter.safe_color_dark=4288921228 foo_jl_levelmeter.safe_color_light=4284386638 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4292402921 foo_jl_levelmeter.text_color_light=4281218112 foo_jl_levelmeter.theme=3 foo_jl_levelmeter.warn_color_dark=4293643147 foo_jl_levelmeter.warn_color_light=4289952286
+1 4.000: foo_jl_levelmeter.bg_color_dark=4280822326 foo_jl_levelmeter.bg_color_light=4294506738 foo_jl_levelmeter.loudness_color_dark=4287359485 foo_jl_levelmeter.loudness_color_light=4279147445 foo_jl_levelmeter.over_color_dark=4294923605 foo_jl_levelmeter.over_color_light=4292423727 foo_jl_levelmeter.safe_color_dark=4290614265 foo_jl_levelmeter.safe_color_light=4287323382 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4293322474 foo_jl_levelmeter.text_color_light=4282664794 foo_jl_levelmeter.theme=4 foo_jl_levelmeter.warn_color_dark=4294948972 foo_jl_levelmeter.warn_color_light=4292441862
+1 5.000: foo_jl_levelmeter.bg_color_dark=4280821800 foo_jl_levelmeter.bg_color_light=4294701511 foo_jl_levelmeter.loudness_color_dark=4286817688 foo_jl_levelmeter.loudness_color_light=4278675064 foo_jl_levelmeter.over_color_dark=4294658356 foo_jl_levelmeter.over_color_light=4288479238 foo_jl_levelmeter.safe_color_dark=4290296614 foo_jl_levelmeter.safe_color_light=4286149646 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4293647282 foo_jl_levelmeter.text_color_light=4282136630 foo_jl_levelmeter.theme=5 foo_jl_levelmeter.warn_color_dark=4294869017 foo_jl_levelmeter.warn_color_light=4291062280
+1 6.000: foo_jl_levelmeter.bg_color_dark=4278201142 foo_jl_levelmeter.bg_color_light=4294833891 foo_jl_levelmeter.loudness_color_dark=4280716242 foo_jl_levelmeter.loudness_color_light=4280716242 foo_jl_levelmeter.over_color_dark=4292620847 foo_jl_levelmeter.over_color_light=4292620847 foo_jl_levelmeter.safe_color_dark=4280983960 foo_jl_levelmeter.safe_color_light=4280983960 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4287865249 foo_jl_levelmeter.text_color_light=4283985525 foo_jl_levelmeter.theme=6 foo_jl_levelmeter.warn_color_dark=4290087168 foo_jl_levelmeter.warn_color_light=4290087168
+1 7.000: foo_jl_levelmeter.bg_color_dark=4279900966 foo_jl_levelmeter.bg_color_light=4292204251 foo_jl_levelmeter.loudness_color_dark=4286227191 foo_jl_levelmeter.loudness_color_light=4282210721 foo_jl_levelmeter.over_color_dark=4294407822 foo_jl_levelmeter.over_color_light=4287382353 foo_jl_levelmeter.safe_color_dark=4288597610 foo_jl_levelmeter.safe_color_light=4283987257 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4290824949 foo_jl_levelmeter.text_color_light=4281613144 foo_jl_levelmeter.theme=7 foo_jl_levelmeter.warn_color_dark=4292915048 foo_jl_levelmeter.warn_color_light=4289813504
+1 8.000: foo_jl_levelmeter.bg_color_dark=4280163886 foo_jl_levelmeter.bg_color_light=4293915125 foo_jl_levelmeter.loudness_color_dark=4287225067 foo_jl_levelmeter.loudness_color_light=4280182517 foo_jl_levelmeter.over_color_dark=4294151080 foo_jl_levelmeter.over_color_light=4291956537 foo_jl_levelmeter.safe_color_dark=4289127329 foo_jl_levelmeter.safe_color_light=4282425387 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4291679988 foo_jl_levelmeter.text_color_light=4283191145 foo_jl_levelmeter.theme=8 foo_jl_levelmeter.warn_color_dark=4294566575 foo_jl_levelmeter.warn_color_light=4291262746
+1 9.000: foo_jl_levelmeter.bg_color_dark=4280756258 foo_jl_levelmeter.bg_color_light=4294506738 foo_jl_levelmeter.loudness_color_dark=4284930543 foo_jl_levelmeter.loudness_color_light=4280262581 foo_jl_levelmeter.over_color_dark=4294518386 foo_jl_levelmeter.over_color_light=4291039322 foo_jl_levelmeter.safe_color_dark=4289126958 foo_jl_levelmeter.safe_color_light=4283341318 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4293322464 foo_jl_levelmeter.text_color_light=4282992702 foo_jl_levelmeter.theme=9 foo_jl_levelmeter.warn_color_dark=4294809375 foo_jl_levelmeter.warn_color_light=4291787264
+1 10.000: foo_jl_levelmeter.bg_color_dark=4279897866 foo_jl_levelmeter.bg_color_light=4294964204 foo_jl_levelmeter.loudness_color_dark=4289170426 foo_jl_levelmeter.loudness_color_light=4286336475 foo_jl_levelmeter.over_color_dark=4294197086 foo_jl_levelmeter.over_color_light=4290910299 foo_jl_levelmeter.safe_color_dark=4294929205 foo_jl_levelmeter.safe_color_light=4293416218 foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4293974216 foo_jl_levelmeter.text_color_light=4284103210 foo_jl_levelmeter.theme=10 foo_jl_levelmeter.warn_color_dark=4294947655 foo_jl_levelmeter.warn_color_light=4291262208
+2 2148676694.000: foo_jl_levelmeter.bg_color_light=2148676694 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+2 4294892730.000: foo_jl_levelmeter.bg_color_light=4294892730 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+3 2148676694.000: foo_jl_levelmeter.bg_color_dark=2148676694 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+3 4294892730.000: foo_jl_levelmeter.bg_color_dark=4294892730 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+4 2148676694.000: foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_light=2148676694 foo_jl_levelmeter.theme=0
+4 4294892730.000: foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_light=4294892730 foo_jl_levelmeter.theme=0
+5 2148676694.000: foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=2148676694 foo_jl_levelmeter.theme=0
+5 4294892730.000: foo_jl_levelmeter.style=1 foo_jl_levelmeter.text_color_dark=4294892730 foo_jl_levelmeter.theme=0
+6 2148676694.000: foo_jl_levelmeter.safe_color_light=2148676694 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+6 4294892730.000: foo_jl_levelmeter.safe_color_light=4294892730 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+7 2148676694.000: foo_jl_levelmeter.safe_color_dark=2148676694 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+7 4294892730.000: foo_jl_levelmeter.safe_color_dark=4294892730 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+8 2148676694.000: foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0 foo_jl_levelmeter.warn_color_light=2148676694
+8 4294892730.000: foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0 foo_jl_levelmeter.warn_color_light=4294892730
+9 2148676694.000: foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0 foo_jl_levelmeter.warn_color_dark=2148676694
+9 4294892730.000: foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0 foo_jl_levelmeter.warn_color_dark=4294892730
+10 2148676694.000: foo_jl_levelmeter.over_color_light=2148676694 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+10 4294892730.000: foo_jl_levelmeter.over_color_light=4294892730 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+11 2148676694.000: foo_jl_levelmeter.over_color_dark=2148676694 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+11 4294892730.000: foo_jl_levelmeter.over_color_dark=4294892730 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+12 2148676694.000: foo_jl_levelmeter.loudness_color_light=2148676694 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+12 4294892730.000: foo_jl_levelmeter.loudness_color_light=4294892730 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+13 2148676694.000: foo_jl_levelmeter.loudness_color_dark=2148676694 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+13 4294892730.000: foo_jl_levelmeter.loudness_color_dark=4294892730 foo_jl_levelmeter.style=1 foo_jl_levelmeter.theme=0
+14 0.000: foo_jl_levelmeter.color_mode=0 foo_jl_levelmeter.style=1
+14 1.000: foo_jl_levelmeter.color_mode=1 foo_jl_levelmeter.style=1
+14 2.000: foo_jl_levelmeter.color_mode=2 foo_jl_levelmeter.style=1
+15 0.000: foo_jl_levelmeter.glass_background=0 foo_jl_levelmeter.style=1
+15 1.000: foo_jl_levelmeter.glass_background=1 foo_jl_levelmeter.style=1
+16 0.000: foo_jl_levelmeter.style=1 foo_jl_levelmeter.true_peak=0
+16 1.000: foo_jl_levelmeter.style=1 foo_jl_levelmeter.true_peak=1
+17 0.000: foo_jl_levelmeter.face=0 foo_jl_levelmeter.style=1
+17 1.000: foo_jl_levelmeter.face=1 foo_jl_levelmeter.style=1
+17 2.000: foo_jl_levelmeter.face=2 foo_jl_levelmeter.style=1
+18 0.000: foo_jl_levelmeter.needle_layout=0 foo_jl_levelmeter.style=1
+18 1.000: foo_jl_levelmeter.needle_layout=1 foo_jl_levelmeter.style=1
+18 2.000: foo_jl_levelmeter.needle_layout=2 foo_jl_levelmeter.style=1
+19 0.000: foo_jl_levelmeter.needle_ballistics=0 foo_jl_levelmeter.style=1
+19 1.000: foo_jl_levelmeter.needle_ballistics=1 foo_jl_levelmeter.style=1
+19 2.000: foo_jl_levelmeter.needle_ballistics=2 foo_jl_levelmeter.style=1
+19 3.000: foo_jl_levelmeter.needle_ballistics=3 foo_jl_levelmeter.style=1
+20 -24.000: foo_jl_levelmeter.reference_db=-24 foo_jl_levelmeter.style=1
+20 -21.429: foo_jl_levelmeter.reference_db=-21 foo_jl_levelmeter.style=1
+20 -18.857: foo_jl_levelmeter.reference_db=-19 foo_jl_levelmeter.style=1
+20 -16.286: foo_jl_levelmeter.reference_db=-16 foo_jl_levelmeter.style=1
+20 -13.714: foo_jl_levelmeter.reference_db=-14 foo_jl_levelmeter.style=1
+20 -11.143: foo_jl_levelmeter.reference_db=-11 foo_jl_levelmeter.style=1
+20 -8.571: foo_jl_levelmeter.reference_db=-9 foo_jl_levelmeter.style=1
+20 -6.000: foo_jl_levelmeter.reference_db=-6 foo_jl_levelmeter.style=1
+20 -19.500: foo_jl_levelmeter.reference_db=-20 foo_jl_levelmeter.style=1
+20 -19.000: foo_jl_levelmeter.reference_db=-19 foo_jl_levelmeter.style=1
+20 -6.500: foo_jl_levelmeter.reference_db=-7 foo_jl_levelmeter.style=1
+21 0.000: foo_jl_levelmeter.peak_led=0 foo_jl_levelmeter.style=1
+21 1.000: foo_jl_levelmeter.peak_led=1 foo_jl_levelmeter.style=1
+22 -20.000: foo_jl_levelmeter.peak_led_db=-20 foo_jl_levelmeter.style=1
+22 -17.143: foo_jl_levelmeter.peak_led_db=-17 foo_jl_levelmeter.style=1
+22 -14.286: foo_jl_levelmeter.peak_led_db=-14 foo_jl_levelmeter.style=1
+22 -11.429: foo_jl_levelmeter.peak_led_db=-11 foo_jl_levelmeter.style=1
+22 -8.571: foo_jl_levelmeter.peak_led_db=-9 foo_jl_levelmeter.style=1
+22 -5.714: foo_jl_levelmeter.peak_led_db=-6 foo_jl_levelmeter.style=1
+22 -2.857: foo_jl_levelmeter.peak_led_db=-3 foo_jl_levelmeter.style=1
+22 0.000: foo_jl_levelmeter.peak_led_db=0 foo_jl_levelmeter.style=1
+22 -15.500: foo_jl_levelmeter.peak_led_db=-16 foo_jl_levelmeter.style=1
+22 -15.000: foo_jl_levelmeter.peak_led_db=-15 foo_jl_levelmeter.style=1
+22 -0.500: foo_jl_levelmeter.peak_led_db=-1 foo_jl_levelmeter.style=1

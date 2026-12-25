@@ -2,8 +2,8 @@
 //  foobar2000.h (stub)
 //  foo_jl_levelmeter_mac
 //
-//  The few SDK names that LevelMeterConfig.h uses, over a store in memory,
-//  so that the settings can be tested without foobar2000.
+//  The few SDK names that LevelMeterConfig.h and the preferences page use,
+//  over a store in memory, so that both can be tested without foobar2000.
 //
 
 #pragma once
@@ -51,3 +51,17 @@ public:
     void setConfigInt(const char *key, int64_t value) { values[key] = value; }
 };
 }
+
+struct service_base {};
+using service_ptr = service_base *;
+struct preferences_page {
+    static constexpr GUID guid_display = {};
+    virtual service_ptr instantiate() = 0;
+    virtual const char *get_name() = 0;
+    virtual GUID get_guid() = 0;
+    virtual GUID get_parent_guid() = 0;
+};
+#define FB2K_SERVICE_FACTORY(type) [[maybe_unused]] static type g_##type
+#ifdef __OBJC__
+namespace fb2k { inline service_ptr wrapNSObject(id) { return nullptr; } }
+#endif
