@@ -1,7 +1,8 @@
 #!/bin/bash
 #
 # run_tests.sh - Compile and run the component's unit tests: here the parts of
-# core/cloud_streamer on the Mac's own services, then those of the core itself.
+# core/cloud_streamer on the Mac's own services, the panel and the preferences
+# page on a stand-in for the SDK, then those of the core itself.
 # No Xcode target or SDK needed. Invoked as a gating phase by build.sh; exits
 # non-zero on any failure.
 
@@ -34,9 +35,19 @@ core_cxx "${CXXFLAGS[@]}" "${MAC[@]}" \
     "$PROJECT_DIR/src/Integration/CloudParts.mm" \
     -o "$TEST_BUILD_DIR/caches_tests"
 
+for view in CloudBrowser CloudPreferences; do
+    echo "==> Compiling unit tests ($view)..."
+    core_cxx "${CXXFLAGS[@]}" -I "$PROJECT_DIR/Tests/SdkStandIn" "$MAC_DIR/MacBridge.mm" \
+        "$PROJECT_DIR/Tests/${view}Tests.mm" \
+        "$PROJECT_DIR/src/UI/${view}Controller.mm" \
+        -o "$TEST_BUILD_DIR/${view}_tests"
+done
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/ytdlp_process_tests"
 "$TEST_BUILD_DIR/caches_tests"
+"$TEST_BUILD_DIR/CloudBrowser_tests"
+"$TEST_BUILD_DIR/CloudPreferences_tests"
 
 core_tests_build
 core_tests_run
