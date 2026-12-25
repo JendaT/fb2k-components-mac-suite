@@ -9,7 +9,7 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/FolderTreeWalker.h"
-#import "../src/Core/SyncPlanner.h"
+#import "../src/Core/TidalSyncPlanner.h"
 #include "TestHarness.h"
 
 static NSDictionary *folderItem(NSString *folderID, NSString *name) {

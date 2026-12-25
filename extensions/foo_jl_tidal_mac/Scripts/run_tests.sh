@@ -34,8 +34,8 @@ LINK_FLAGS=(-Xlinker "$TEST_BUILD_DIR/MacBridge.o" -framework AppKit -framework 
 echo "==> Compiling unit tests (SyncPlanner)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SyncPlannerTests.mm" \
-    "$PROJECT_DIR/src/Core/SyncPlanner.mm" \
-    "$PROJECT_DIR/src/Core/SyncMap.mm" \
+    "$PROJECT_DIR/src/Core/TidalSyncPlanner.mm" \
+    "$PROJECT_DIR/src/Core/TidalSyncMap.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/sync_planner_tests"
@@ -45,8 +45,8 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/FolderTreeWalkerTests.mm" \
     "$PROJECT_DIR/src/Core/FolderTreeWalker.mm" \
     "$PROJECT_DIR/src/Core/ResponseParser.mm" \
-    "$PROJECT_DIR/src/Core/SyncPlanner.mm" \
-    "$PROJECT_DIR/src/Core/SyncMap.mm" \
+    "$PROJECT_DIR/src/Core/TidalSyncPlanner.mm" \
+    "$PROJECT_DIR/src/Core/TidalSyncMap.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \

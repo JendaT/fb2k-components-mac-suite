@@ -7,8 +7,8 @@
 //
 
 #import <Foundation/Foundation.h>
-#import "../src/Core/SyncPlanner.h"
-#import "../src/Core/SyncMap.h"
+#import "../src/Core/TidalSyncPlanner.h"
+#import "../src/Core/TidalSyncMap.h"
 #include "TestHarness.h"
 
 typedef JLTidalSyncPlanner Planner;

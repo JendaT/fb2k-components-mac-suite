@@ -16,14 +16,14 @@
 #include "tidal/URLUtils.h"
 #include "tidal/fb2k/TidalConfig.h"
 #import "TidalModels.h"
-#import "SyncPlanner.h"
-#import "SyncMap.h"
+#import "TidalSyncPlanner.h"
+#import "TidalSyncMap.h"
 #import "FolderTreeWalker.h"
 #import "../API/TidalAPI.h"
 #import "../Integration/TidalPlaylistLock.h"
 
 // JLTidalSyncChange / JLTidalSyncReport implementations live in
-// SyncPlanner.mm so the pure planner and its tests link without this
+// TidalSyncPlanner.mm so the pure planner and its tests link without this
 // SDK-coupled orchestration file.
 
 #pragma mark - Downloaded files

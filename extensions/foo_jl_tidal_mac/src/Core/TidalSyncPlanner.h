@@ -1,5 +1,5 @@
 //
-//  SyncPlanner.h
+//  TidalSyncPlanner.h
 //  foo_jl_tidal_mac
 //
 //  Pure planning logic for bidirectional playlist sync: naming round-trip,

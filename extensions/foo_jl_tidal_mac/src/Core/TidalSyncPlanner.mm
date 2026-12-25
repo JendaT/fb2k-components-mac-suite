@@ -1,5 +1,5 @@
 //
-//  SyncPlanner.mm
+//  TidalSyncPlanner.mm
 //  foo_jl_tidal_mac
 //
 //  Also hosts the JLTidalSyncChange / JLTidalSyncReport value classes
@@ -7,8 +7,8 @@
 //  without the SDK-coupled sync engine.
 //
 
-#import "SyncPlanner.h"
-#import "SyncMap.h"
+#import "TidalSyncPlanner.h"
+#import "TidalSyncMap.h"
 
 #pragma mark - JLTidalSyncChange
 

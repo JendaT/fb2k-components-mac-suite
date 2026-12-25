@@ -1,9 +1,9 @@
 //
-//  SyncMap.mm
+//  TidalSyncMap.mm
 //  foo_jl_tidal_mac
 //
 
-#import "SyncMap.h"
+#import "TidalSyncMap.h"
 
 static NSString * const kUUIDToNameKey = @"uuidToName";
 static NSString * const kNameToUUIDKey = @"nameToUUID";

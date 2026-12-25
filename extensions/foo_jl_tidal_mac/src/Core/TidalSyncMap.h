@@ -1,5 +1,5 @@
 //
-//  SyncMap.h
+//  TidalSyncMap.h
 //  foo_jl_tidal_mac
 //
 //  The playlist sync map: which local playlist each TIDAL playlist is synced
