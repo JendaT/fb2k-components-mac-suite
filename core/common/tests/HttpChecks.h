@@ -299,7 +299,7 @@ TEST(sinkAndProgress) {
 }
 
 TEST(aSlowSinkHoldsTheServerBack) {
-    constexpr std::size_t kPiece = 1 << 20, kPieces = 64;
+    constexpr std::size_t kPiece = 1 << 20, kPieces = 128;
     std::atomic<std::size_t> written = 0;
     Server server([&](const Asked&, Socket& s) {
         s.write("HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(kPiece * kPieces) + "\r\n\r\n");

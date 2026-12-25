@@ -172,25 +172,20 @@ Error errorOf(NSError* e, const std::string& url) {
     const auto x = [self of:task];
     if (!x) return;
     const std::int64_t size = static_cast<std::int64_t>(data.length);
-    bool pause = false;
     {
+        // Paused and resumed under the lock: in the other order the task would stay suspended.
         const std::lock_guard l(x->mutex);
         x->waiting += size;
-        pause = x->waiting > kMuch && !x->paused;
-        x->paused = x->paused || pause;
+        if (x->waiting > kMuch && !x->paused) { x->paused = true; [task suspend]; }
     }
-    if (pause) [task suspend];
     dispatch_async(x->queue, ^{
         @autoreleasepool { x->take(data); }
-        bool go = false;
         {
             const std::lock_guard l(x->mutex);
             x->waiting -= size;
             x->lastActive = awakeNow();
-            go = x->paused && x->waiting < kMuch / 4;
-            if (go) x->paused = false;
+            if (x->paused && x->waiting < kMuch / 4) { x->paused = false; [task resume]; }
         }
-        if (go) [task resume];
     });
 }
 - (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task didSendBodyData:(int64_t)sent totalBytesSent:(int64_t)all totalBytesExpectedToSend:(int64_t)expected {
