@@ -24,7 +24,6 @@ mac_test() {
     shift 2
     core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
         -DJL_OBJC_PREFIX=foo_jl_scrobble "-DJL_FIXTURES=\"${TEST_FIXTURES:-$PROJECT_DIR/Tests/fixtures}\"" \
-        ${SCENARIO_FLAGS[@]+"${SCENARIO_FLAGS[@]}"} \
         "$PROJECT_DIR/Tests/$test_file" "${@/#/$PROJECT_DIR/src/}" "$CORE_ROOT/shared/mac/MacBridge.mm" \
         -framework AppKit \
         -o "$TEST_BUILD_DIR/$program"
@@ -32,32 +31,34 @@ mac_test() {
 
 echo "==> Compiling unit tests (Models)..."
 mac_test model_facade_tests ModelFacadeTests.mm \
-    Core/RecentTrack.mm Core/TopAlbum.mm Core/ScrobbleTrack.mm LastFm/LastFmSession.mm
+    Core/RecentTrack.mm Core/TopAlbum.mm Core/ScrobbleTrack.mm
 
 echo "==> Compiling unit tests (Local midnight)..."
 mac_test local_midnight_tests LocalMidnightTests.mm
+
+echo "==> Compiling unit tests (Calendar)..."
+mac_test system_calendar_tests SystemCalendarTests.mm
 
 echo "==> Compiling unit tests (Track archive)..."
 mac_test track_archive_tests ScrobbleTrackArchiveTests.mm Core/ScrobbleTrack.mm
 
 echo "==> Compiling unit tests (Queue and its file)..."
 mac_test scrobble_cache_tests ScrobbleCacheTests.mm \
-    Services/ScrobbleCache.mm Core/ScrobbleNotifications.mm Core/ScrobbleTrack.mm
+    Services/ScrobbleQueueFile.mm Core/ScrobbleTrack.mm
 
 echo "==> Compiling unit tests (Streak cache)..."
 mac_test streak_cache_tests StreakCacheFacadeTests.mm Core/ScrobbleStreakCache.mm
 
 echo "==> Compiling unit tests (Scenarios)..."
-SCENARIO_FLAGS=(-I "$PROJECT_DIR/Tests/stub" -Ddispatch_after=scenario_dispatch_after -Ddispatch_time=scenario_dispatch_time \
-    -DLASTFM_API_KEY='"testkey"' -DLASTFM_API_SECRET='"testsecret"')
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test scenario_tests ScenarioTests.mm \
     Core/{RecentTrack,TopAlbum,ScrobbleTrack,ScrobbleNotifications}.mm \
-    LastFm/{LastFmAuth,LastFmClient,LastFmSession}.mm \
-    Services/{ScrobbleCache,ScrobbleService}.mm Integration/PlaybackCallbacks.mm
+    LastFm/{LastFmAuth,LastFmClient}.mm \
+    Services/{ScrobbleCache,ScrobbleQueueFile,ScrobbleService}.mm Integration/ScrobbleEvents.mm
 
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/model_facade_tests"
 "$TEST_BUILD_DIR/local_midnight_tests"
+"$TEST_BUILD_DIR/system_calendar_tests"
 "$TEST_BUILD_DIR/track_archive_tests"
 "$TEST_BUILD_DIR/scrobble_cache_tests"
 "$TEST_BUILD_DIR/streak_cache_tests"

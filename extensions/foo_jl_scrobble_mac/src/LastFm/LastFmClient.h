@@ -2,38 +2,17 @@
 //  LastFmClient.h
 //  foo_scrobble_mac
 //
-//  Last.fm API client - handles all API communication
+//  Last.fm's statistics for the widget: the core's calls with Foundation types
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
-#import "LastFmSession.h"
-#import "LastFmNSError.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class ScrobbleTrack;
 @class TopAlbum;
 @class RecentTrack;
-
-/// Completion handler for authentication token request
-typedef void (^LastFmTokenCompletion)(NSString* _Nullable token, NSError* _Nullable error);
-
-/// Completion handler for session request
-typedef void (^LastFmSessionCompletion)(LastFmSession* _Nullable session, NSError* _Nullable error);
-
-/// Completion handler for Now Playing update
-typedef void (^LastFmNowPlayingCompletion)(BOOL success, NSError* _Nullable error);
-
-/// Completion handler for scrobble submission
-typedef void (^LastFmScrobbleCompletion)(NSInteger accepted, NSInteger ignored, NSError* _Nullable error);
-
-/// Completion handler for session validation
-typedef void (^LastFmValidationCompletion)(BOOL valid, NSString* _Nullable username, NSError* _Nullable error);
-
-/// Completion handler for user info request (includes profile image URL)
-typedef void (^LastFmUserInfoCompletion)(NSString* _Nullable username, NSURL* _Nullable imageURL, NSError* _Nullable error);
 
 /// Completion handler for top albums request
 typedef void (^LastFmTopAlbumsCompletion)(NSArray* _Nullable albums, NSError* _Nullable error);
@@ -56,35 +35,11 @@ typedef void (^LastFmStreakProgressBlock)(NSInteger currentStreak, BOOL isComple
 typedef void (^LastFmStreakCompletion)(NSInteger streakDays, BOOL scrobbledToday, BOOL isComplete,
                                         NSDate* _Nullable calculatedAt, NSError* _Nullable error);
 
-/// Completion handler for daily rate estimation
-typedef void (^LastFmDailyRateCompletion)(CGFloat avgPerDay, NSError* _Nullable error);
-
 
 @interface LastFmClient : NSObject
 
 /// Shared client instance
 + (instancetype)shared;
-
-/// Current session (nil if not authenticated)
-@property (nonatomic, strong, nullable) LastFmSession* session;
-
-#pragma mark - Authentication
-
-/// Request a new authentication token
-- (void)requestAuthTokenWithCompletion:(LastFmTokenCompletion)completion;
-
-/// Exchange token for session after user approval
-- (void)requestSessionWithToken:(NSString*)token
-                     completion:(LastFmSessionCompletion)completion;
-
-/// Build the authorization URL for user to approve the token
-- (NSURL*)authorizationURLWithToken:(NSString*)token;
-
-/// Validate current session by calling user.getInfo
-- (void)validateSessionWithCompletion:(LastFmValidationCompletion)completion;
-
-/// Fetch user info including profile image
-- (void)fetchUserInfoWithCompletion:(LastFmUserInfoCompletion)completion;
 
 #pragma mark - Statistics
 
@@ -110,17 +65,6 @@ typedef void (^LastFmDailyRateCompletion)(CGFloat avgPerDay, NSError* _Nullable 
 - (void)fetchRecentTracksCount:(NSString*)username
                           from:(NSTimeInterval)fromTimestamp
                     completion:(LastFmRecentTracksCountCompletion)completion;
-
-/// Completion handler for album info request (returns image URL)
-typedef void (^LastFmAlbumInfoCompletion)(NSURL* _Nullable imageURL, NSError* _Nullable error);
-
-/// Fetch album info including image URL
-/// @param artist Artist name
-/// @param album Album name
-/// @param completion Called with image URL or nil if not found
-- (void)fetchAlbumInfo:(NSString*)artist
-                 album:(NSString*)album
-            completion:(LastFmAlbumInfoCompletion)completion;
 
 /// Completion handler for track info request (returns album name and image URL)
 typedef void (^LastFmTrackInfoCompletion)(NSString* _Nullable albumName, NSURL* _Nullable imageURL, NSError* _Nullable error);
@@ -160,25 +104,14 @@ typedef void (^LastFmArtistImageCompletion)(NSURL* _Nullable imageURL, NSError* 
 - (void)scrapeArtistImageURL:(NSString*)artistName
                   completion:(LastFmArtistImageCompletion)completion;
 
-#pragma mark - Scrobbling
-
-/// Send Now Playing notification
-- (void)sendNowPlaying:(ScrobbleTrack*)track
-            completion:(LastFmNowPlayingCompletion)completion;
-
-/// Submit a batch of scrobbles (max 50)
-- (void)scrobbleTracks:(NSArray<ScrobbleTrack*>*)tracks
-            completion:(LastFmScrobbleCompletion)completion;
-
 #pragma mark - Streak Discovery
 
 /// Start streak discovery (long-running background operation)
 /// @param username Last.fm username
-/// @param progress Called periodically with discovery progress (can be nil)
+/// @param progress Called periodically with discovery progress (can be nil). The last one says complete, also after an error.
 /// @param completion Called when discovery completes or is cancelled
 /// @return NSUUID token for cancellation
-/// @note Progress and completion blocks are always dispatched to main thread.
-///       Internal discovery runs on a background queue.
+/// @note Progress and completion blocks are always called on the main thread.
 - (NSUUID*)startStreakDiscovery:(NSString*)username
                        progress:(LastFmStreakProgressBlock _Nullable)progress
                      completion:(LastFmStreakCompletion)completion;
@@ -188,18 +121,6 @@ typedef void (^LastFmArtistImageCompletion)(NSURL* _Nullable imageURL, NSError* 
 /// @note On cancellation, completion block is called with isComplete=NO and error set to
 ///       NSCocoaErrorDomain/NSUserCancelledError. If already completed, completion is not called again.
 - (void)cancelStreakDiscovery:(NSUUID* _Nullable)token;
-
-/// Estimate daily scrobble rate (for strategy selection)
-/// @param username Last.fm username
-/// @param completion Called with avgPerDay (negative if error occurred) and error
-/// @note Uses existing fetchRecentTracksCount: with 7-day window (single API call)
-- (void)estimateDailyScrobbleRate:(NSString*)username
-                       completion:(LastFmDailyRateCompletion)completion;
-
-#pragma mark - Low-level
-
-/// Cancel all pending requests
-- (void)cancelAllRequests;
 
 @end
 

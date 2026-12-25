@@ -2,17 +2,16 @@
 //  LastFmAuth.h
 //  foo_scrobble_mac
 //
-//  Browser-based authentication flow for Last.fm
+//  Browser-based authentication flow for Last.fm: the core's, for the views
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-#import "LastFmSession.h"
+#import <AppKit/AppKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Authentication state
+/// Authentication state, as the core's AuthState
 typedef NS_ENUM(NSInteger, LastFmAuthState) {
     LastFmAuthStateNotAuthenticated,    // No session, not in progress
     LastFmAuthStateRequestingToken,     // Requesting auth token from API
@@ -22,7 +21,7 @@ typedef NS_ENUM(NSInteger, LastFmAuthState) {
     LastFmAuthStateError                // Authentication failed
 };
 
-/// Notification posted when auth state changes
+/// Posted when the state changes, and when the profile image has come
 extern NSNotificationName const LastFmAuthStateDidChangeNotification;
 
 /// Completion handler for authentication
@@ -37,9 +36,6 @@ typedef void (^LastFmAuthCompletion)(BOOL success, NSError* _Nullable error);
 /// Current authentication state
 @property (nonatomic, readonly) LastFmAuthState state;
 
-/// Current session (nil if not authenticated)
-@property (nonatomic, strong, readonly, nullable) LastFmSession* session;
-
 /// Authenticated username (convenience accessor)
 @property (nonatomic, copy, readonly, nullable) NSString* username;
 
@@ -47,7 +43,7 @@ typedef void (^LastFmAuthCompletion)(BOOL success, NSError* _Nullable error);
 @property (nonatomic, copy, readonly, nullable) NSURL* profileImageURL;
 
 /// Cached profile image (nil until loaded)
-@property (nonatomic, strong, readonly, nullable) NSImage* profileImage;
+@property (nonatomic, readonly, nullable) NSImage* profileImage;
 
 /// Last error message if state is Error
 @property (nonatomic, copy, readonly, nullable) NSString* errorMessage;
@@ -66,12 +62,6 @@ typedef void (^LastFmAuthCompletion)(BOOL success, NSError* _Nullable error);
 
 /// Sign out and clear session
 - (void)signOut;
-
-/// Load session from Keychain (call on startup)
-- (void)loadStoredSession;
-
-/// Validate current session with Last.fm
-- (void)validateSessionWithCompletion:(nullable void(^)(BOOL valid))completion;
 
 @end
 

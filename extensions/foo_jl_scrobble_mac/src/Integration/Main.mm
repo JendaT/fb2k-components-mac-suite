@@ -2,16 +2,14 @@
 //  Main.mm
 //  foo_jl_scrobble_mac
 //
-//  Component registration and entry point
+//  About text, preferences page and layout element. The init handler and the
+//  playback callback are in core/scrobble/fb2k.
 //
 
 #include "../fb2k_sdk.h"
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
 #include "../../../../shared/version.h"
-#import "../Core/ScrobbleConfig.h"
-#import "../Services/ScrobbleService.h"
-#import "../LastFm/LastFmAuth.h"
 #import "../UI/ScrobblePreferencesController.h"
 #import "../UI/ScrobbleWidgetController.h"
 
@@ -37,55 +35,6 @@ JL_COMPONENT_ABOUT(
 
 // Validate bundle filename
 VALIDATE_COMPONENT_FILENAME("foo_jl_scrobble.component");
-
-// Component initialization handler
-namespace {
-
-class ScrobbleInitQuit : public initquit {
-public:
-    void on_init() override {
-        @autoreleasepool {
-            console::info("[Scrobble] Last.fm Scrobbler initializing...");
-
-            // Log configuration status
-            bool scrobblingEnabled = scrobble_config::isScrobblingEnabled();
-            bool nowPlayingEnabled = scrobble_config::isNowPlayingEnabled();
-
-            FB2K_console_formatter() << "[Scrobble] Scrobbling: "
-                << (scrobblingEnabled ? "enabled" : "disabled")
-                << ", Now Playing: "
-                << (nowPlayingEnabled ? "enabled" : "disabled");
-
-            // Start the scrobble service
-            [[ScrobbleService shared] start];
-
-            // Log auth status
-            if ([[LastFmAuth shared] isAuthenticated]) {
-                FB2K_console_formatter() << "[Scrobble] Authenticated as: "
-                    << [[LastFmAuth shared] username].UTF8String;
-            } else {
-                console::info("[Scrobble] Not authenticated - use Preferences to sign in");
-            }
-
-            console::info("[Scrobble] Initialized successfully");
-        }
-    }
-
-    void on_quit() override {
-        @autoreleasepool {
-            console::info("[Scrobble] Shutting down...");
-
-            // Stop the service and save pending scrobbles
-            [[ScrobbleService shared] stop];
-
-            console::info("[Scrobble] Shut down complete");
-        }
-    }
-};
-
-FB2K_SERVICE_FACTORY(ScrobbleInitQuit);
-
-} // anonymous namespace
 
 // Preferences page registration
 namespace {

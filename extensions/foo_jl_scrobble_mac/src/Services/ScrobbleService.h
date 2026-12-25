@@ -2,7 +2,7 @@
 //  ScrobbleService.h
 //  foo_scrobble_mac
 //
-//  Main scrobbling service - coordinates queue processing and API calls
+//  State of the scrobbling service, for the views
 //
 
 #pragma once
@@ -11,9 +11,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class ScrobbleTrack;
-
-/// Service state machine
+/// As the core's SubmitterState
 typedef NS_ENUM(NSInteger, ScrobbleServiceState) {
     ScrobbleServiceStateUnauthenticated,  // No session - cannot scrobble
     ScrobbleServiceStateIdle,             // Ready, no pending work
@@ -45,37 +43,6 @@ extern NSNotificationName const ScrobbleServiceDidFailNotification;
 
 /// Total scrobbles submitted this session
 @property (nonatomic, readonly) NSUInteger sessionScrobbleCount;
-
-#pragma mark - Lifecycle
-
-/// Start the service (call on component init)
-- (void)start;
-
-/// Stop the service gracefully (call on component quit)
-- (void)stop;
-
-#pragma mark - Scrobbling
-
-/// Queue a track for scrobbling
-- (void)queueTrack:(ScrobbleTrack*)track;
-
-/// Queue a track and write the queue to disk before returning, without
-/// submitting it. For playback stopping at shutdown: queueTrack: submits
-/// asynchronously, which does not finish before the process exits, and a
-/// track already handed to a submission is not part of the saved queue.
-/// The track is submitted on the next launch. Safe to call from any thread.
-- (void)queueTrackForShutdown:(ScrobbleTrack*)track;
-
-/// Process pending queue now (if possible)
-- (void)processQueue;
-
-#pragma mark - Now Playing
-
-/// Send Now Playing notification
-- (void)sendNowPlaying:(ScrobbleTrack*)track;
-
-/// Clear Now Playing state (call on playback stop)
-- (void)clearNowPlaying;
 
 @end
 

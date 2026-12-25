@@ -11,7 +11,7 @@
 #import "../src/Core/RecentTrack.h"
 #import "../src/Core/ScrobbleTrack.h"
 #import "../src/Core/TopAlbum.h"
-#import "../src/LastFm/LastFmSession.h"
+#import "../src/LastFm/LastFmNSError.h"
 
 #include "common/tests/Check.h"
 
@@ -134,23 +134,27 @@ TEST(every_field_reaches_the_core_and_back) {
     }
 }
 
-TEST(session) {
+// The core has the text of Foundation's error; the widget shows it.
+TEST(errors) {
     @autoreleasepool {
-        LastFmSession *s = [LastFmSession sessionWithCoreSession:{"k3y", "quietfox", true}];
-        CHECK([s.sessionKey isEqualToString:@"k3y"]);
-        CHECK([s.username isEqualToString:@"quietfox"]);
-        CHECK(s.isSubscriber && s.isValid);
-    }
-}
-
-// LastFmClient makes this error itself; the widget shows its text.
-TEST(error_text_for_a_reply_that_is_not_json) {
-    @autoreleasepool {
+        using jl::scrobble::ApiError;
+        CHECK(LastFmNSError(std::nullopt) == nil);
         NSError *foundation = nil;
         [NSJSONSerialization JSONObjectWithData:[@"<html>" dataUsingEncoding:NSUTF8StringEncoding] options:0 error:&foundation];
-        NSError *own = [NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:nil];
+        NSError *own = LastFmNSError(ApiError{ApiError::Source::Reply, 3840, "The data couldn\u2019t be read because it isn\u2019t in the correct format."});
         CHECK([foundation.domain isEqualToString:own.domain]);
         CHECK_EQ(own.code, foundation.code);
         CHECK([foundation.localizedDescription isEqualToString:own.localizedDescription]);
+        // The widget passes over this one
+        NSError *cancelled = LastFmNSError(ApiError{ApiError::Source::Cancelled, 3072, "x"});
+        CHECK([cancelled.domain isEqualToString:NSCocoaErrorDomain]);
+        CHECK_EQ(cancelled.code, NSUserCancelledError);
+        NSError *offline = LastFmNSError(ApiError{ApiError::Source::Network, -1009, "x"});
+        CHECK([offline.domain isEqualToString:NSURLErrorDomain]);
+        CHECK_EQ(offline.code, NSURLErrorNotConnectedToInternet);
+        NSError *lastFm = LastFmNSError(jl::scrobble::lastFmError(jl::scrobble::LastFmErrorInvalidParameters, "User not found"));
+        CHECK([lastFm.domain isEqualToString:LastFmErrorDomain]);
+        CHECK_EQ(lastFm.code, 6);
+        CHECK([lastFm.localizedDescription isEqualToString:@"User not found"]);
     }
 }

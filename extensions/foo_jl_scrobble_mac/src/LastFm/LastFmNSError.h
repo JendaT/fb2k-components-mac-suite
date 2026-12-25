@@ -2,24 +2,27 @@
 //  LastFmNSError.h
 //  foo_jl_scrobble_mac
 //
-//  NSError for Last.fm API errors
+//  NSError for the errors of the core
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
 
-#include "scrobble/LastFmErrors.h"
+#include "Bridge.h"
+#include "scrobble/ApiReply.h"
 
-// Error domain for Last.fm errors
-static NSString* const LastFmErrorDomain = @"com.foobar2000.foo_scrobble.lastfm";
+static NSString* _Nonnull const LastFmErrorDomain = @"com.foobar2000.foo_scrobble.lastfm";
 
-// Create NSError from Last.fm error code and message
-inline NSError* LastFmMakeError(jl::scrobble::LastFmErrorCode code, NSString* message) {
-    NSDictionary* userInfo = @{
-        NSLocalizedDescriptionKey: message ?: @"Unknown error"
-    };
-    return [NSError errorWithDomain:LastFmErrorDomain
-                               code:code
-                           userInfo:userInfo];
+/// nil without an error
+static inline NSError* _Nullable LastFmNSError(const std::optional<jl::scrobble::ApiError>& error) {
+    if (!error) return nil;
+    NSErrorDomain domain = LastFmErrorDomain;
+    switch (error->source) {
+        case jl::scrobble::ApiError::Source::LastFm: break;
+        case jl::scrobble::ApiError::Source::Network: domain = NSURLErrorDomain; break;
+        case jl::scrobble::ApiError::Source::Reply:
+        case jl::scrobble::ApiError::Source::Cancelled: domain = NSCocoaErrorDomain; break;
+    }
+    return [NSError errorWithDomain:domain code:(NSInteger)error->code userInfo:@{NSLocalizedDescriptionKey: jl::ns(error->message)}];
 }
