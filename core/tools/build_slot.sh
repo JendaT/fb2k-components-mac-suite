@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# build_slot.sh - Run a command while holding one of the machine's 4 build slots.
+# build_slot.sh - Run a command while holding one of the machine's 3 build slots.
 #
 # Usage: build_slot.sh <command> [arguments...]
 #
@@ -9,10 +9,12 @@
 #
 # A slot is a lock on an open file (lockf), which the system drops when this process ends, however it ends. Nothing
 # has to be cleaned up after a kill. The command doesn't inherit the file: a server it leaves behind holds no slot.
+#
+# At most 10 tests run at once on the machine: 2 in each of these slots, and 4 more through test_slot.sh.
 
 set -uo pipefail
 
-readonly SLOTS=4
+readonly SLOTS="${JL_BUILD_SLOTS:-3}"
 readonly MIN_FREE_GB=8
 readonly NOT_STARTED=75
 SLOT_DIR="${JL_BUILD_SLOT_DIR:-$HOME/Library/Caches/jl-build-slots}"
@@ -64,6 +66,7 @@ done
 check_disk
 
 export JL_BUILD_SLOT=$slot
+export CTEST_PARALLEL_LEVEL="${JL_SLOT_TESTS:-2}" SPL_TEST_JOBS="${JL_SLOT_TESTS:-2}" JL_COMPILE_JOBS="${JL_COMPILE_JOBS:-4}"
 "$@" 9>&- <&0 &
 child=$!
 # TERM for an interrupt too: a script's background command ignores INT.

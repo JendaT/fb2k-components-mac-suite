@@ -86,7 +86,7 @@ core_begin() {
     "$CORE_ROOT/core/check_layers.sh" || return 1
 
     local jobs source object kind objects=() pids=() sources=()
-    jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+    jobs="${JL_COMPILE_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
     CORE_LINK=(-Xlinker "$CORE_LIB" -framework Accelerate)
     sources=("$CORE_ROOT"/core/common/*.cpp "$CORE_DIR"/*.cpp)
     if core_uses sqlite; then
@@ -150,7 +150,7 @@ core_cxx() {
 # _core_compile_tests <folder>...: adds the programs to CORE_BUILT.
 _core_compile_tests() {
     local folder test_file name kind pids=() jobs
-    jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+    jobs="${JL_COMPILE_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
     CORE_BUILT=()
     for folder in "$@"; do
         for test_file in "$folder"/*Tests.cpp "$folder"/*Tests.mm; do
