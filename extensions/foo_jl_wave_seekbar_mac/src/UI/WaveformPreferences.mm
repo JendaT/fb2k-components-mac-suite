@@ -51,6 +51,7 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     // What draws the seekbar: Classic, or a category of GPU designs
     NSPopUpButton *_categoryPopup;
     NSPopUpButton *_designPopup;
+    NSPopUpButton *_qualityPopup;
     NSMutableArray<NSSlider *> *_paramSliders;       // the design's, in its order (tag)
     NSMutableArray<NSTextField *> *_paramLabels;     // their values
 
@@ -336,7 +337,7 @@ static NSString *formatCacheBytes(size_t bytes) {
     return y;
 }
 
-// A design's name, idea, and a slider for each of its params
+// A design's name, idea, the quality of them all, and a slider for each of its params
 - (CGFloat)addDesign:(const waveseek::gpu::Design &)design category:(int)category x:(CGFloat)x y:(CGFloat)y width:(CGFloat)w {
     y = [self addHeading:@"Design" x:x y:y width:w];
     _designPopup = [self addPopup:@[] action:@selector(designChanged:) x:x y:&y width:w];
@@ -346,6 +347,13 @@ static NSString *formatCacheBytes(size_t bytes) {
     }
     [_designPopup selectItemWithTag:design.number];
     [self addHint:[NSString stringWithUTF8String:design.tagline.c_str()] x:x y:&y width:w lines:2];
+    y += kRowGap;
+
+    y = [self addHeading:@"Quality" x:x y:y width:w];
+    _qualityPopup = [self addPopup:@[ @"High", @"Normal" ] action:@selector(qualityChanged:) x:x y:&y width:w];
+    [_qualityPopup selectItemAtIndex:waveseek::gpu::storedReducedQuality() ? 1 : 0];
+    [self addHint:@"Normal draws fewer frames at a slightly lower resolution, to save energy."
+                x:x y:&y width:w lines:1];
     y += kRowGap;
 
     _paramSliders = [NSMutableArray array];
@@ -859,6 +867,12 @@ static NSString *formatCacheBytes(size_t bytes) {
                                                         object:nil];
 }
 
+// Only the design shows a param: the seekbars needn't read all their settings again
+- (void)notifyDesignParamsChanged {
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarDesignParamsChanged"
+                                                        object:nil];
+}
+
 - (void)updateStyleHint {
     using namespace waveform_config;
     NSString *hint = @"";
@@ -905,6 +919,11 @@ static NSString *formatCacheBytes(size_t bytes) {
     [self rebuildPage];
 }
 
+- (void)qualityChanged:(id)sender {
+    waveseek::gpu::storeReducedQuality(_qualityPopup.indexOfSelectedItem == 1);
+    [self notifySettingsChanged];
+}
+
 - (void)updateParamLabels {
     for (NSUInteger i = 0; i < _paramSliders.count; ++i) {
         const double span = _paramSliders[i].maxValue - _paramSliders[i].minValue;
@@ -918,7 +937,7 @@ static NSString *formatCacheBytes(size_t bytes) {
     if (!design) return;
     waveseek::gpu::storeParam(*design, (size_t)sender.tag, sender.floatValue);
     [self updateParamLabels];
-    [self notifySettingsChanged];
+    [self notifyDesignParamsChanged];
 }
 
 - (void)resetDesignClicked:(id)sender {
@@ -927,7 +946,7 @@ static NSString *formatCacheBytes(size_t bytes) {
     waveseek::gpu::resetParams(*design);
     for (NSSlider *slider in _paramSliders) slider.floatValue = design->params[(size_t)slider.tag].defaultValue;
     [self updateParamLabels];
-    [self notifySettingsChanged];
+    [self notifyDesignParamsChanged];
 }
 
 - (void)styleChanged:(id)sender {
