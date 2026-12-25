@@ -6,6 +6,7 @@
 
 #include "common/Text.h"
 #include <cstdlib>
+#include <utility>
 
 JL_COMPONENT_BEGIN(remote)
 
@@ -169,6 +170,17 @@ const char* reasonPhrase(int status) {
         case 503: return "Service Unavailable";
         default:  return "Unknown";
     }
+}
+
+Response textResponse(int status, std::string body) {
+    Response r;
+    r.status = status;
+    r.body = std::move(body);
+    return r;
+}
+
+Response errorResponse(int status) {
+    return textResponse(status, reasonPhrase(status));
 }
 
 std::string serialize(const Response& response) {

@@ -66,6 +66,11 @@ struct Response {
 
 const char* reasonPhrase(int status);
 
+Response textResponse(int status, std::string body);
+
+// The reason phrase as its text.
+Response errorResponse(int status);
+
 // Serializes a complete response. Always closes the connection afterwards.
 std::string serialize(const Response& response);
 
