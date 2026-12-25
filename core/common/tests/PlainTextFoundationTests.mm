@@ -14,7 +14,7 @@ static NSString *foundation(NSString *s) {
 
 TEST(asBiography) {
     const char *pieces[] = {"&amp;", "&lt;", "&gt;", "&quot;", "&#39;", "&nbsp;", "&", "<", ">", "<b>", "</a>", "amp;", "lt;", "gt;", ";", "#39;",
-                            "x", " ", "\n", "\r\n", "\xCC\x81", "\xC3\xA9", "\xE2\x80\x8D", "\xF0\x9F\x8E\xB5", "\xE2\x80\xA8", "\"", "'"};
+                            "x", " ", "\n", "\r\n", "\xCC\x81", "\xC3\xA9", "\xE2\x80\x8D", "\xF0\x9F\x8E\xB5", "\xE2\x80\xA8", "\"", "'", "&lt", "\xCD\xBE"};
     std::uint32_t seed = 1;
     for (int round = 0; round < 20000; round++) @autoreleasepool {
         std::string s;
@@ -23,7 +23,7 @@ TEST(asBiography) {
             s += pieces[(seed >> 16) % std::size(pieces)];
         }
         // Foundation doesn't find "&#39;" before a zero-width joiner, as it does the entities without a digit. Core does.
-        if (s.find("39;\xE2\x80\x8D") != std::string::npos) continue;
+        if (s.find("39;\xE2\x80\x8D") != std::string::npos || s.find("39\xCD\xBE\xE2\x80\x8D") != std::string::npos) continue;
         CHECK_EQ(text::plainFromHtml(s), std::string(foundation(@(s.c_str())).UTF8String));
     }
 }

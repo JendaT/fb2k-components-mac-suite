@@ -6,15 +6,26 @@ JL_BEGIN
 namespace text {
 namespace {
 
-// With Foundation's search: an entity with a combining mark after its ";" is another character and stays. Before a zero-width
-// joiner all are found; Foundation leaves "&#39;" there.
-std::string replaceFound(std::string s, std::string_view from, std::string_view to) {
-    if (s.find(from) == std::string::npos) return s;
+// With Foundation's search: an entity with a combining mark after its ";" is another character and stays, and U+037E,
+// which is equivalent to ";", ends one too. Before a zero-width joiner or a spacing mark all are found; Foundation leaves
+// "&#39;" there. The character after the entity decides, so each search sees no more than that: over the whole text it
+// would measure all of it again for every entity.
+std::string replaceFound(std::string s, std::string_view entity, std::string_view to) {
+    constexpr std::size_t kLongerEnd = 1, kLongestCharacter = 4;
+    const std::string_view stem = entity.substr(0, entity.size() - 1);
+    std::size_t at = s.find(stem);
+    if (at == std::string::npos) return s;
     std::string out;
     std::size_t start = 0;
-    while (const std::optional<Match> match = find(s, from, 0, start)) {
-        out.append(s, start, match->at - start).append(to);
-        start = match->at + match->length;
+    for (; at != std::string::npos; at = s.find(stem, at)) {
+        const std::string_view here = std::string_view(s).substr(at, entity.size() + kLongerEnd + kLongestCharacter);
+        const std::optional<Match> match = text::find(here, entity, 0);
+        if (!match || match->at != 0) {
+            at += stem.size();
+            continue;
+        }
+        out.append(s, start, at - start).append(to);
+        start = at += match->length;
     }
     return out.append(s, start);
 }
