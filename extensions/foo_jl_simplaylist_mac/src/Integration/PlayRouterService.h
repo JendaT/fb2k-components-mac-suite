@@ -21,6 +21,7 @@
 #pragma once
 
 #include "../../../../shared/JLPlayRouterCore.h"
+#include "simplaylist/FoundShow.h"
 #include "simplaylist/fb2k/BrowsingVerbs.h"
 #include "../Core/CoreNames.h"
 
@@ -100,9 +101,6 @@ bool queueTracksAt(size_t playlist, const std::vector<size_t> &positions);
 // out. False in mode 0, for the Browser itself (K15: the resolved owner), with no place left, or when the router refuses
 // (a Browser locked against adds or removes). Main.
 bool showTracksAt(size_t playlist, const std::vector<size_t> &positions);
-
-// The jl_search element's Show (unified-search design 3.2, 5.5, U1-3; U3 adds the row verbs), of what FoundShow
-// (core/simplaylist/fb2k/BrowsingVerbs.h) says of the tracks' origin.
 
 // Enter's Show, and a result row's (U3-1 P4): the tracks, in order, into the router's Browser after one undo point there,
 // as showTracksAt does. All of them: the 50k cap is gone since W18b (D455). False in mode 0, with no track, or when the

@@ -96,6 +96,14 @@ JL_BEGIN
 namespace fb2kx {
 std::shared_ptr<Log> makeConsoleLog(const char *) { return std::make_shared<host_fakes::ConsoleLog>(); }
 std::shared_ptr<SettingsStore> makeSettingsStore() { return nullptr; }
+Uuid fromGuid(const GUID &g) {
+    Uuid out;
+    for (int i = 0; i < 4; i++) out.bytes[(size_t)i] = (uint8_t)(g.Data1 >> (24 - 8 * i));
+    for (int i = 0; i < 2; i++) out.bytes[(size_t)i + 4] = (uint8_t)(g.Data2 >> (8 - 8 * i));
+    for (int i = 0; i < 2; i++) out.bytes[(size_t)i + 6] = (uint8_t)(g.Data3 >> (8 - 8 * i));
+    std::copy(g.Data4, g.Data4 + 8, out.bytes.begin() + 8);
+    return out;
+}
 void setForeignCatch(ForeignCatch hook) { host_fakes::g_foreignCatch = hook; }
 // As core/fb2k/SdkServices.cpp, with the platform's catch around the body.
 bool guarded(const char *where, const std::function<void()> &f, bool &aborted) noexcept {

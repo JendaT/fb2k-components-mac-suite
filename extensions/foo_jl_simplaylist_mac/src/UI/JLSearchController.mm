@@ -493,7 +493,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _instantSource.reset();
     _settledSource.reset();
     __weak JLSearchController *weakSelf = self;
-    std::shared_ptr<HostSession> next = HostSession::open([weakSelf] { [weakSelf scheduleRefresh]; });
+    std::shared_ptr<HostSession> next = simplaylist::search::openSearchSession([weakSelf] { [weakSelf scheduleRefresh]; });
     const std::string typed = _bar.text.UTF8String ?: "";
     if (!typed.empty()) next->setText(typed);
     if (_session) next->takeHold(*_session);
@@ -549,7 +549,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 - (HostSession &)session {
     if (!_session) {
         __weak JLSearchController *weakSelf = self;
-        _session = HostSession::open([weakSelf] { [weakSelf scheduleRefresh]; });
+        _session = simplaylist::search::openSearchSession([weakSelf] { [weakSelf scheduleRefresh]; });
     }
     return *_session;
 }

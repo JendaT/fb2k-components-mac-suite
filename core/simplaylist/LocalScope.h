@@ -22,12 +22,19 @@
 #include "common/Base.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
 JL_COMPONENT_BEGIN(simplaylist)
 
 enum class LocalScope { All, Library, Elsewhere };
+
+namespace search {
+// The core engine's debounce_ms() (S30). The host waits it for query syntax under either engine too (S36): syntax
+// always runs on the core.
+inline constexpr uint32_t kLocalCoreDebounceMs = 150;
+}  // namespace search
 
 // A Build row's scope.
 inline LocalScope scopeOf(size_t row, size_t libraryRows) {

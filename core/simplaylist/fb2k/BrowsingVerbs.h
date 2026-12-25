@@ -13,6 +13,7 @@
 
 #include "ProfileLayouts.h"
 #include "common/PlayRouterCore.h"
+#include "simplaylist/FoundShow.h"
 #include "simplaylist/PlaylistEditHost.h"
 #include "simplaylist/RoleListMemo.h"
 #include "simplaylist/RolePanelPlan.h"
@@ -66,17 +67,6 @@ public:
     virtual void hashBegins(bool band) = 0;
     virtual void hashEnded(size_t tracks, bool band) = 0;
     virtual void ownerRead() = 0;
-};
-
-// What a search shows or plays: the tracks' origin, of kind "search" (SearchOrigin.h).
-struct FoundShow {
-    std::string label;   // the text as typed, trimmed and collapsed; a container row's title for its Show
-    std::string query;   // the query the source ran
-    std::string entity;  // the provider's GUID text
-    // A container row's: its kind's name ("album", "artist") and id, which the origin's entity appends as
-    // "<guid>/<kind>/<id>"; empty for none.
-    std::string containerKind;
-    std::string containerId;
 };
 
 // The tracks' count and order-free hash (ShowHold.h), by the router's trackKey. Any thread.

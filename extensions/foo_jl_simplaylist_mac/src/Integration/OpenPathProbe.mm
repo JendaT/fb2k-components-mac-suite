@@ -20588,7 +20588,7 @@ void hostWaitDone(HostRunPtr run, uint64_t sinceNs, int64_t limitMs, void (^then
 }
 
 size_t hostProviderOf(const HostRun &run, size_t source) {
-    return run.session ? run.session->probeProvider(source) : SIZE_MAX;
+    return run.session ? run.session->providerOf(source) : SIZE_MAX;
 }
 
 std::string hostViolationsText(size_t provider) {
@@ -20675,7 +20675,7 @@ void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next
             fake::setScript(slot, hostQuiet());
         }
         hostWatchStart();
-        run->session = simplaylist::search::HostSession::open([] { hostChanged(); });
+        run->session = simplaylist::search::openSearchSession([] { hostChanged(); });
         std::string order;
         for (size_t source = 0; source < run->session->sourceCount(); source++) {
             const size_t provider = hostProviderOf(*run, source);
@@ -21074,10 +21074,10 @@ void hostThrowEnd(HostRunPtr run, uint64_t secondNs) {
         const bool fakeA = answered(run->fakes[0]);
         const simplaylist::search::HostLine lineA = run->session->line(run->fakes[0]);
         const std::string expectedA = std::string(fake::name(0)) + " — 3 tracks";
-        auto second = simplaylist::search::HostSession::open([] {});
+        auto second = simplaylist::search::openSearchSession([] {});
         size_t secondFakes = 0;
         for (size_t source = 0; source < second->sourceCount(); source++) {
-            const std::string name = simplaylist::search::providerName(second->probeProvider(source));
+            const std::string name = simplaylist::search::providerName(second->providerOf(source));
             for (size_t slot = 0; slot < fake::kSlots; slot++) {
                 if (name == fake::name(slot)) secondFakes++;
             }

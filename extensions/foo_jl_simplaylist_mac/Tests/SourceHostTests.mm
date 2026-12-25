@@ -8,8 +8,8 @@
 //  the element were told is one log, in order. The host is one a process, so each case runs in a process of its own.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Integration/SourceHost.mm
-// TEST_DEPS: ../../core/simplaylist/fb2k/ConfigStore.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp
+// TEST_DEPS: src/Integration/HostServices.mm src/Integration/SourceHost.mm
+// TEST_DEPS: ../../core/simplaylist/fb2k/ConfigStore.cpp ../../core/simplaylist/fb2k/SearchTracksSdk.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #include "../src/Integration/LocalSearch.h"
@@ -247,7 +247,7 @@ std::function<void(ShowOutcome, std::string)> outcome(const std::string &who) {
     };
 }
 std::shared_ptr<HostSession> open() {
-    return HostSession::open([] { note("changed"); });
+    return openSearchSession([] { note("changed"); });
 }
 std::string lineText(const HostSession &session, size_t source, bool toShow = false) {
     const HostLine line = session.line(source, toShow);
