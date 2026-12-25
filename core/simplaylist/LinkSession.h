@@ -13,6 +13,15 @@
 //  - A click waits until no second one can make it a double click, which plays the track. Meanwhile any press, any key, a
 //    modifier going down or a scroll ends it.
 //
+//  What a view tells it, beside what ListInput.h's order has:
+//  - Each move and entry of the mouse (mouse), its going away (mouseGone), and the document moving under it (viewportMoved).
+//  - The wheel (sawWheel) before anything scrolls; while watchInput is on, the whole app's presses, keys and modifiers
+//    (sawEvent), and its own view's at all times.
+//  - cancel, when the view loses the focus, leaves its window or is hidden, when the display style, the display size or the
+//    rows' height changes, and when its owner says so, as another playlist is shown. mouseGone too when it leaves its window
+//    or is hidden.
+//  - offeredChanged, layoutReloaded, textsChanged and tracksMayHaveChanged. With the last goes the press (dropPressed).
+//
 //  Points of the mouse are in the window, which doesn't scroll: the host says where in the document they are now.
 //
 
@@ -136,11 +145,14 @@ struct LinkSession {
     // Also while the tag of a clicked text is asked for.
     bool waiting(const TagEditSession &edit) const { return pending || pendingEdit || edit.preparing; }
     void cancel(LinkHost &host, TagEditSession &edit);
-    void sawEvent(LinkHost &host, TagEditSession &edit, uint64_t type, unsigned modifiers);  // BrowserLinks.h's types
+    void sawEvent(LinkHost &host, TagEditSession &edit, BrowserLinks::InputEvent event, unsigned modifiers);
     void sawWheel(LinkHost &host, TagEditSession &edit, const WheelInput &input);
     void timerFired(LinkHost &host, TagEditSession &edit, double now);
     // The host has the tag, or can't edit it: where the field opens, if the wait for it still lasts.
     std::optional<TextPlace> tagCame(LinkHost &host, TagEditSession &edit, uint64_t serial);
+    // Asks for that text's tag at once, for a key that edits it: after sawEvent has had the key. False for a text without a
+    // tag, and then nothing changes.
+    bool editTag(LinkHost &host, TagEditSession &edit, const TextPlace &text, double now);
     // Another track, perhaps, where the text clicked was.
     void tracksMayHaveChanged(LinkHost &host, TagEditSession &edit);
 

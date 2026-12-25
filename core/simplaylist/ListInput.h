@@ -5,8 +5,15 @@
 //  What presses, keys, commands and the wheel do in List and Rows, and in Grid where GridViewModel leaves them to List: with
 //  no albums, and on the open album's tracks.
 //
-//  In which order a view asks, for a press: the tag being edited ends, a clicked link's wait too; Grid's press; the places
-//  under the mouse are noted (LinkSession.h), as the selection from before the press counts; press here.
+//  In which order a view asks:
+//  - A press: the tag being edited ends, a clicked link's wait too (LinkSession::sawEvent, dropPressed); Grid's press, which
+//    may take it; the places under the mouse are noted (TagEditSession::press, LinkSession::press), as the selection from
+//    before the press counts; press here. A secondary press is the same, with menuPress and no places.
+//  - A move with the button down, until a drag is on: isDragDistance; LinkSession::dragBegan; dragBegins here, whose answer
+//    is the view's dragging (LinkHost) from there on. If the system then starts no drag, it is no longer.
+//  - The release: Grid's; release here; LinkSession::release.
+//  - The end of a drag, which takes the release: not dragging any more, and SelectionModel::dropPress.
+//  - A key: LinkSession::sawEvent; the commands, which a menu may have first; Grid's keys; key here.
 //
 
 #pragma once
@@ -18,6 +25,8 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
+#include <vector>
 
 JL_COMPONENT_BEGIN(simplaylist)
 
@@ -41,15 +50,23 @@ public:
     virtual void resizeGroupColumn(double width) = 0;
 };
 
-// What differs from one system to the other.
+enum class ListCommand { Undo, Redo, Find, FindNext, FindPrevious };
+
+// What differs from one system to the other. The Mac's.
 struct ListKeys {
+    struct Command {
+        ListCommand does = ListCommand::Undo;
+        char letter = 0;        // a small one, or 0 for key
+        unsigned modifiers = 0; // these and no others
+        Key key = Key::Character;
+    };
     bool backspaceRemoves = true;
     unsigned showInBrowser = ModAlt;         // with Return
     unsigned resizeColumn = ModMacControl;   // with the wheel
+    std::vector<Command> commands = {{ListCommand::Undo, 'z', ModPrimary},     {ListCommand::Redo, 'z', ModPrimary | ModShift},
+                                     {ListCommand::Find, 'f', ModPrimary},     {ListCommand::FindNext, 'g', ModPrimary},
+                                     {ListCommand::FindPrevious, 'g', ModPrimary | ModShift}};
 };
-
-enum class ListCommand { Undo, Redo, Find, FindNext, FindPrevious };
-std::optional<ListCommand> commandFor(const KeyInput &input);
 
 // moved: from the press, in the window, so that a scroll in between doesn't count. Less is a click with an unsteady hand.
 bool isDragDistance(Point moved);
@@ -67,7 +84,7 @@ void selectAll(SelectionHost &host);
 
 class ListInput {
 public:
-    explicit ListInput(const ListKeys &keys = {}) : m_keys(keys) {}
+    explicit ListInput(ListKeys keys = {}) : m_keys(std::move(keys)) {}
 
     // Not for a secondary press: that is menuPress, and then the menu with clickedIndex.
     static void press(ListHost &host, const PointerInput &input);
@@ -76,6 +93,7 @@ public:
     static bool dragBegins(ListHost &host);
     static void release(ListHost &host, int clicks);
 
+    std::optional<ListCommand> command(const KeyInput &input) const;
     // False: the key is another's.
     bool key(ListHost &host, const KeyInput &input) const;
     // False: the view scrolls.

@@ -280,8 +280,8 @@ void LinkSession::cancel(LinkHost &host, TagEditSession &edit) {
     host.watchInput(false);
 }
 
-void LinkSession::sawEvent(LinkHost &host, TagEditSession &edit, uint64_t type, unsigned modifiers) {
-    if (waiting(edit) && BrowserLinks::cancelsPending(type, modifiers)) cancel(host, edit);
+void LinkSession::sawEvent(LinkHost &host, TagEditSession &edit, BrowserLinks::InputEvent event, unsigned modifiers) {
+    if (waiting(edit) && BrowserLinks::cancelsPending(event, modifiers)) cancel(host, edit);
 }
 
 void LinkSession::sawWheel(LinkHost &host, TagEditSession &edit, const WheelInput &input) {
@@ -319,6 +319,16 @@ void LinkSession::askForTag(LinkHost &host, TagEditSession &edit, double now) {
     const uint64_t serial = ++edit.serial;
     waitUntil(host, now + kLongestQuestion, now);
     host.askForTag(column->id, column->pattern, text.index, serial);
+}
+
+bool LinkSession::editTag(LinkHost &host, TagEditSession &edit, const TextPlace &text, double now) {
+    if (host.style() == kDisplayStyleGrid || host.rows().rowForPlaylistIndex(text.index) < 0) return false;
+    const std::optional<TagEditSession::Column> column = TagEditSession::columnOf(host, text);
+    if (!column || !TagEdit::columnField(column->id, column->pattern)) return false;
+    cancel(host, edit);
+    edit.waitBegins(host, text);
+    askForTag(host, edit, now);
+    return true;
 }
 
 std::optional<TextPlace> LinkSession::tagCame(LinkHost &host, TagEditSession &edit, uint64_t serial) {

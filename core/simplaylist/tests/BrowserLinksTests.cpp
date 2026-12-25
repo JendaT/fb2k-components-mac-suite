@@ -21,7 +21,6 @@ using BrowserLinks::LinkKind;
 using LocalGroups::Fields;
 
 constexpr uint64_t kCapsLock = 1ull << 16, kNumericPad = 1ull << 21, kFn = 1ull << 23;
-constexpr uint64_t kLeftMouseUp = 2, kMouseMoved = 5, kLeftMouseDragged = 6, kKeyUp = 11, kScrollWheel = 22;
 
 Fields track(const char *albumArtist, const char *album, const char *artist) {
     Fields out;
@@ -250,25 +249,18 @@ void testPendingClock() {
 void testCancels() {
     g_context = "cancelsPending";
     using BrowserLinks::cancelsPending;
-    for (uint64_t press : {BrowserLinks::kLeftMouseDown, BrowserLinks::kRightMouseDown, BrowserLinks::kOtherMouseDown}) {
-        CHECK(cancelsPending(press, 0), "any button's press");
-        CHECK(BrowserLinks::isPressOrKey(press), "is a press");
-    }
-    CHECK(cancelsPending(BrowserLinks::kKeyDown, 0), "a key");
-    CHECK(BrowserLinks::isPressOrKey(BrowserLinks::kKeyDown), "is a key");
+    using BrowserLinks::InputEvent;
+    CHECK(cancelsPending(InputEvent::Press, 0), "a press");
+    CHECK(cancelsPending(InputEvent::Key, 0), "a key");
     for (uint64_t modifier : {BrowserLinks::kShift, BrowserLinks::kControl, BrowserLinks::kOption, BrowserLinks::kCommand}) {
         CHECK(BrowserLinks::modifierCancels(modifier), "each modifier");
-        CHECK(cancelsPending(BrowserLinks::kFlagsChanged, modifier), "going down");
+        CHECK(cancelsPending(InputEvent::Modifiers, modifier), "going down");
     }
     CHECK(!BrowserLinks::modifierCancels(0), "none");
     CHECK(!BrowserLinks::modifierCancels(kCapsLock | kFn | kNumericPad), "Caps Lock, fn and the keypad's bit");
-    CHECK(!cancelsPending(BrowserLinks::kFlagsChanged, 0), "the last modifier coming up");
-    CHECK(!cancelsPending(BrowserLinks::kFlagsChanged, kCapsLock), "Caps Lock going down");
-    CHECK(!cancelsPending(BrowserLinks::kFlagsChanged, kFn), "fn going down");
-    CHECK(!BrowserLinks::isPressOrKey(BrowserLinks::kFlagsChanged), "a modifier is no press");
-    for (uint64_t other : {kLeftMouseUp, kMouseMoved, kLeftMouseDragged, kKeyUp, kScrollWheel}) {
-        CHECK(!cancelsPending(other, BrowserLinks::kCommand), "nothing else, whatever is held");
-    }
+    CHECK(!cancelsPending(InputEvent::Modifiers, 0), "the last modifier coming up");
+    CHECK(!cancelsPending(InputEvent::Modifiers, kCapsLock), "Caps Lock going down");
+    CHECK(!cancelsPending(InputEvent::Modifiers, kFn), "fn going down");
     g_context = "scrollCancels";
     CHECK(!BrowserLinks::scrollCancels(0, 4), "no scroll");
     CHECK(!BrowserLinks::scrollCancels(4, 4), "as far as the threshold");

@@ -9,6 +9,7 @@
 #include "FakeListView.h"
 
 using namespace fake_list;
+using BrowserLinks::InputEvent;
 using BrowserLinks::kHeaderPlace;
 using jl::ModPrimary;
 using jl::ModShift;
@@ -101,6 +102,34 @@ void testHover() {
     CHECK(!view.links.hover, "Grid has none");
 }
 
+void testHoverMore() {
+    g_context = "hover, more";
+    Links view;
+    view.move(view.inRow(4, 10));
+    view.texts[{4, 0}] = "artists";
+    view.move(view.inRow(4, 10));
+    CHECK_DOUBLE_EQ(view.links.hoverBox.w, 42, "the same link in another box");
+    view.take();
+    view.links.mouseGone(view);
+    view.links.mouseGone(view);
+    HEARD(view, "arrow");                                    // once
+
+    Links first;
+    first.flat(5);
+    first.texts[{0, 0}] = "artist";
+    first.move({0, 0});
+    HOVERS(first, kArtist, 0, 0);
+
+    Links rows;
+    rows.displayStyle = kDisplayStyleRows;
+    rows.texts[{4, BrowserLinks::kArtistLinePlace}] = "artist";
+    rows.move({10, rows.inRow(4, 0).y + 2});
+    HEARD(rows, "key4 hand");
+    HOVERS(rows, kArtist, 4, BrowserLinks::kArtistLinePlace);
+    rows.move({10, rows.inRow(4, 0).y - 3});
+    CHECK(!rows.links.hover, "the title leads nowhere");
+}
+
 void testClicksThatEdit() {
     g_context = "clicks that edit";
     Links view;
@@ -136,9 +165,29 @@ void testGenres() {
     view.move(view.inRow(4, 110));
     HEARD(view, "values4");
     CHECK(view.links.hover.value == "Techno", "another text is read again");
+    view.texts[{4, 1}] = "Trance";
+    view.genres[4] = {"Trance"};
+    view.move(view.inRow(4, 110));
+    HEARD(view, "values4");
+    CHECK(view.links.hover.value == "Trance", "one as wide too");
+    view.links.mouseGone(view);
+    view.take();
+    view.move(view.inRow(4, 110));
+    HEARD(view, "values4 hand");                             // forgotten with the mouse gone
     view.texts[{4, 1}] = "Other";
     view.move(view.inRow(4, 110));
     CHECK(!view.links.hover, "a text that isn't its tag's");
+    view.texts[{4, 1}] = "?";
+    view.genres[4] = {"?"};
+    view.move(view.inRow(4, 102));
+    CHECK(!view.links.hover, "nor what stands for a missing one");
+    Links middle;
+    middle.move(middle.inRow(4, 136));
+    CHECK(middle.links.hover.value == "House", "halfway between two, the first");
+    middle.rechecks = false;
+    middle.move(middle.inRow(4, 10));
+    middle.links.textsChanged(middle);
+    CHECK(!middle.rechecks && !middle.links.genres.place, "the genres are read again only under the mouse");
 }
 
 void testHeadings() {
@@ -179,6 +228,89 @@ void testHeadings() {
     HEARD(under, "heading0-10 hand");
 }
 
+void testHeadingsMore() {
+    g_context = "headings, more";
+    const auto groups = [](Links &view, int64_t items, std::vector<int64_t> starts) {
+        DisplayLayout display;
+        display.itemCount = (size_t)items;
+        display.detectedGroups = {0, starts.size()};
+        display.groupHeaders = std::vector<std::string>(starts.size(), "One");
+        display.groupPaddingRows = std::vector<int64_t>(starts.size(), 0);
+        display.subgroupCountPerGroup = std::vector<int64_t>(starts.size(), 0);
+        display.groupStarts = std::move(starts);
+        static_cast<View &>(view).take(display);
+    };
+    Links view;
+    groups(view, 200, {0});
+    view.move(view.inHeading(0, 20));
+    HEARD(view, "heading0-200");
+    CHECK(!view.links.hover && view.marks.empty(), "one that leads nowhere is drawn as before");
+    Links large;
+    groups(large, 201, {0});
+    large.move(large.inHeading(0, 20));
+    HEARD(large, "");                                        // too many tracks to look at
+    Links late;
+    groups(late, 300, {0, 150});
+    late.move(late.inHeading(1, 20));
+    HEARD(late, "heading150-300");                           // its own count
+    Links under;
+    under.groupWidth = 90;
+    under.layout.setHeaderDisplayStyle(3);
+    groups(under, 10, {0});
+    under.texts[{0, 0}] = "artist";
+    under.move({90, 5});
+    HEARD(under, "key0 hand");                               // where the group column ends the rows begin
+}
+
+// What each change drops, and what it leaves.
+void testChanges() {
+    g_context = "changes";
+    Links view;
+    const auto fill = [&] {
+        view.headings[0] = LinkKind::Album;
+        view.move(view.inHeading(0, 20));
+        view.move(view.inRow(4, 110));
+        view.links.press(view, view.inRow(4, 10));
+        view.rechecks = false;
+        CHECK(!view.links.headerKinds.empty() && view.links.genres.place && view.links.pressed, "there is something");
+    };
+    const auto dropped = [&] { return view.links.headerKinds.empty() && !view.links.genres.place && !view.links.pressed; };
+    fill();
+    view.links.layoutReloaded(view);
+    CHECK(dropped() && view.rechecks, "a reload");
+    view.rechecks = false;
+    view.links.layoutReloaded(view);
+    CHECK(!view.rechecks, "looks again once a turn");
+    view.links.recheck(view, view.edit);
+    view.links.layoutReloaded(view);
+    CHECK(view.rechecks, "and in the next again");
+    view.links.recheck(view, view.edit);
+
+    fill();
+    view.browser = false;
+    view.links.offeredChanged(view, view.edit);
+    CHECK(dropped() && view.links.hover, "no headings any more: the hovered text stays");
+    view.browser = true;
+    view.move(view.inHeading(0, 20));
+    view.links.offeredChanged(view, view.edit);
+    CHECK(view.links.hover.place == kHeaderPlace, "as a heading in the Browser does");
+
+    view.click(view.inRow(4, 10), 100);
+    view.offered = false;
+    view.links.offeredChanged(view, view.edit);
+    CHECK(!view.links.waiting(view.edit) && !view.watching, "links off end the wait");
+    view.rechecks = view.links.recheckQueued = false;
+    view.links.mouseInside = true;
+    view.links.layoutReloaded(view);
+    CHECK(!view.rechecks, "and nothing is looked for");
+    view.links.press(view, view.inRow(4, 10));
+    CHECK(!view.links.pressed, "nor pressed");
+    view.offered = true;
+    view.covered = true;
+    view.links.press(view, view.inRow(4, 10));
+    CHECK(!view.links.pressed, "nor under another view");
+}
+
 void testScrollAndReload() {
     g_context = "scroll and reload";
     Links view;
@@ -188,6 +320,15 @@ void testScrollAndReload() {
     view.links.viewportMoved(view, view.edit);
     HEARD(view, "key5");
     HOVERS(view, kArtist, 5, 0);
+    view.headings[0] = LinkKind::Album;
+    view.rechecks = false;
+    view.scrolled = view.inHeading(0, 0).y - view.inRow(4, 0).y;
+    view.links.viewportMoved(view, view.edit);
+    HEARD(view, "arrow");
+    CHECK(view.rechecks, "a heading that comes under it is asked about a turn later");
+    view.links.recheck(view, view.edit);
+    view.scrolled = 10;
+    view.links.viewportMoved(view, view.edit);
     view.links.layoutReloaded(view);
     CHECK(!view.links.hover && view.rechecks, "none until the next turn");
     view.links.recheck(view, view.edit);
@@ -195,6 +336,10 @@ void testScrollAndReload() {
     view.offered = false;
     view.links.offeredChanged(view, view.edit);
     CHECK(!view.links.hover && !view.links.mouseInside, "no links any more");
+    view.offered = true;
+    view.take();
+    view.links.viewportMoved(view, view.edit);
+    HEARD(view, "");                                         // the mouse isn't there
 }
 
 void testWait() {
@@ -218,13 +363,13 @@ void testWait() {
         view.take();
     };
     view.click(at, 100);
-    view.links.sawEvent(view, view.edit, BrowserLinks::kFlagsChanged, 0);
+    view.links.sawEvent(view, view.edit, InputEvent::Modifiers, 0);
     waits("a modifier let go", true);
-    view.links.sawEvent(view, view.edit, BrowserLinks::kFlagsChanged, ModShift);
+    view.links.sawEvent(view, view.edit, InputEvent::Modifiers, ModShift);
     waits("a modifier", false);
-    for (const uint64_t type : {BrowserLinks::kLeftMouseDown, BrowserLinks::kRightMouseDown, BrowserLinks::kOtherMouseDown, BrowserLinks::kKeyDown}) {
+    for (const InputEvent event : {InputEvent::Press, InputEvent::Key}) {
         view.click(at, 100);
-        view.links.sawEvent(view, view.edit, type, 0);
+        view.links.sawEvent(view, view.edit, event, 0);
         waits("a press or a key", false);
     }
     view.click(at, 100);
@@ -235,6 +380,14 @@ void testWait() {
     view.click(at, 100);
     view.links.sawWheel(view, view.edit, {.dx = 0.6});
     waits("a line is ten points", false);
+    view.click(at, 100);
+    view.links.sawWheel(view, view.edit, {.dx = 0.48});
+    waits("and no more", true);
+    view.click(at, 100);
+    view.links.sawWheel(view, view.edit, {.dy = 4.5, .precise = true});
+    waits("each wait counts for itself", true);
+    view.links.tracksMayHaveChanged(view, view.edit);
+    waits("a link's wait goes on with other tracks", true);
 
     view.click(at, 100);
     view.buttons = true;
@@ -285,6 +438,16 @@ void testWhatStartsNoWait() {
     view.move(view.inHeading(0, 20));
     view.click(view.inHeading(0, 20), 100);
     CHECK(view.links.pending.place == kHeaderPlace, "one known to lead somewhere");
+    view.links.cancel(view, view.edit);
+    view.release(view.inHeading(0, 20), 100);
+    none("a release without a press");
+
+    view.selected.select(4, false);
+    view.move(at);
+    view.press(at);
+    view.links.dragBegan(view, view.edit);
+    CHECK(!view.links.hover && !view.links.handShown, "a drag has no underline and no hand");
+    CHECK(!view.edit.pressed && !view.links.pressed, "nor a press");
 }
 
 void testWaitThatEdits() {
@@ -301,6 +464,7 @@ void testWaitThatEdits() {
     asked();
     HEARD(view, "tag builtin.title %title% of 4");
     CHECK(view.edit.preparing && view.timer == 2 && view.watching, "the wait goes on until the answer");
+    CHECK(!view.links.pendingEdit, "in place of the click's");
     CHECK(!view.links.tagCame(view, view.edit, view.lastSerial + 1), "another question's");
     const auto place = view.links.tagCame(view, view.edit, view.lastSerial);
     CHECK(place == (TextPlace{4, 2}), "the field opens there");
@@ -309,9 +473,20 @@ void testWaitThatEdits() {
 
     asked();
     view.links.timerFired(view, view.edit, 102.7);
+    HEARD(view, "tag builtin.title %title% of 4");
     CHECK(!view.links.waiting(view.edit) && !view.links.tagCame(view, view.edit, view.lastSerial), "it came too late");
+    view.click(at, 100);
+    CHECK(view.links.pendingEdit == (TextPlace{4, 2}), "waits");
+    view.links.cancel(view, view.edit);
+    CHECK(!view.links.pendingEdit && !view.edit.asked, "no more");
+    view.click(at, 100);
+    const columns::Columns before = std::exchange(view.columnList, {});
+    view.links.timerFired(view, view.edit, 100.6);
+    HEARD(view, "");
+    CHECK(!view.links.waiting(view.edit), "its column is gone");
+    view.columnList = before;
     asked();
-    view.links.sawEvent(view, view.edit, BrowserLinks::kKeyDown, 0);
+    view.links.sawEvent(view, view.edit, InputEvent::Key, 0);
     CHECK(!view.links.tagCame(view, view.edit, view.lastSerial), "the user went on");
     asked();
     view.links.tracksMayHaveChanged(view, view.edit);
@@ -326,21 +501,59 @@ void testWaitThatEdits() {
     view.selected.select(4, false);
     view.click(artist, 100);
     CHECK(view.links.pending && !view.links.pendingEdit, "opens");
+    view.links.timerFired(view, view.edit, 100.6);
+    asked();
+    view.click(artist, 101);
+    CHECK(view.links.pending && !view.edit.preparing && !view.edit.asked, "a click on it drops the question before");
     view.clicks = TagEdit::LinkClick::Edit;
     view.click(artist, 100);
     CHECK(!view.links.pending && view.links.pendingEdit == (TextPlace{4, 0}), "edits");
+}
+
+void testKeyThatEdits() {
+    g_context = "a key that edits";
+    Links view;
+    view.click(view.inRow(5, 10), 100);
+    view.take();
+    CHECK(view.links.editTag(view, view.edit, {4, 2}, 100.1), "a title has a tag");
+    HEARD(view, "tag builtin.title %title% of 4");
+    CHECK(!view.links.pending && view.edit.preparing && view.timer == 2 && view.watching, "asked for at once, and no click waits");
+    const auto place = view.links.tagCame(view, view.edit, view.lastSerial);
+    CHECK(place == (TextPlace{4, 2}) && !view.links.waiting(view.edit), "the field opens there");
+    CHECK(view.links.editTag(view, view.edit, {0, 2}, 100), "the first track's too");
+    view.links.sawEvent(view, view.edit, InputEvent::Key, 0);
+    CHECK(!view.links.tagCame(view, view.edit, view.lastSerial), "the next key drops the question");
+
+    view.columnList.push_back(column("builtin.duration", "%length%"));
+    view.click(view.inRow(4, 10), 100);
+    view.take();
+    for (const TextPlace &none : {TextPlace{4, 3}, TextPlace{4, 4}, TextPlace{10, 2}, TextPlace{}}) {
+        CHECK(!view.links.editTag(view, view.edit, none, 100), "no tag there");
+    }
+    view.displayStyle = kDisplayStyleGrid;
+    CHECK(!view.links.editTag(view, view.edit, {4, 2}, 100), "nor in Grid");
+    HEARD(view, "");
+    CHECK(view.links.pending, "and the click goes on waiting");
+
+    Links first;
+    first.flat(5);
+    CHECK(first.links.editTag(first, first.edit, {0, 2}, 100), "the first track on the first row");
 }
 
 }  // namespace
 
 int main() {
     testHover();
+    testHoverMore();
     testClicksThatEdit();
     testGenres();
     testHeadings();
+    testHeadingsMore();
+    testChanges();
     testScrollAndReload();
     testWait();
     testWhatStartsNoWait();
     testWaitThatEdits();
+    testKeyThatEdits();
     TEST_MAIN_END();
 }

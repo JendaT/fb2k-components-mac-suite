@@ -1663,7 +1663,7 @@ static std::optional<jl::KeyInput> listKey(NSEvent *event) {
         ~(NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl);
     if ((event.modifierFlags & others) == 0) {
         using simplaylist::ListCommand;
-        switch (simplaylist::commandFor(*key).value_or(ListCommand(-1))) {
+        switch (_input.command(*key).value_or(ListCommand(-1))) {
             case ListCommand::Undo: [_delegate playlistViewRequestsUndo:self]; return YES;
             case ListCommand::Redo: [_delegate playlistViewRequestsRedo:self]; return YES;
             case ListCommand::Find: [_delegate playlistViewRequestsFind:self]; return YES;  // the panel's find bar (H4, S37)

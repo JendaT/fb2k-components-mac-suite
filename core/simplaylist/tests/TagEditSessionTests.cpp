@@ -36,6 +36,12 @@ void testPlaces() {
     CHECK(!TagEditSession::placeAt(view, view.inHeading(1, 10)) && !TagEditSession::placeAt(view, {10, -1}) &&
               !TagEditSession::placeAt(view, {400, 60}), "no track");
 
+    CHECK(at(223.5) && !at(224.5), "24 points and no more");
+    View first = listView();
+    first.flat(5);
+    first.texts[{0, 0}] = "a title";
+    CHECK(TagEditSession::placeAt(first, {0, 0}) == (TextPlace{0, 0}), "the first track, from its corner on");
+
     View rows = listView();
     rows.displayStyle = kDisplayStyleRows;
     rows.texts[{4, kTitleLinePlace}] = "title";
@@ -71,6 +77,23 @@ void testPress() {
     CHECK(!edit.wasOnlySelected, "one of two");
     edit.dropPressed();
     CHECK(!edit.pressed, "let go");
+    view.selected.select(4, false);
+    edit.press(view, at, 0, false);
+    edit.dropPressed();
+    CHECK(!edit.wasOnlySelected, "with what it found");
+}
+
+void testAsked() {
+    g_context = "asked";
+    const View view = listView();
+    TagEditSession edit;
+    edit.waitBegins(view, {4, 0});
+    CHECK(edit.asked == (TextPlace{4, 0}) && edit.track && edit.track->same(Track(4)), "the text and its track");
+    edit.preparing = true;
+    const uint64_t serial = edit.serial;
+    edit.dropAsked();
+    CHECK(!edit.asked && !edit.track && !edit.preparing, "all of it dropped");
+    CHECK(edit.serial != serial, "and an answer to it comes too late");
 }
 
 void testFrame() {
@@ -96,6 +119,21 @@ void testFrame() {
     CHECK(!edit.frame(blank, {5, 0, 50, 8}), "the row is gone");
     edit.closed();
     CHECK(!edit.open(), "closed");
+
+    struct Lines : View {                                    // of 10, in the middle of taller rows
+        TextCellPlace textAt(const TextPlace &place) const override {
+            TextCellPlace out = View::textAt(place);
+            out.cell.y += 10;
+            return out;
+        }
+    } tall;
+    tall.columnList = {column("builtin.title", "%title%")};
+    tall.flat(5);
+    tall.layout.rowHeight = 30;
+    edit.opened({0, 0});
+    CHECK(edit.frame(tall, {}) == (Rect{-3, 8, 106, 14}), "the margins, on the first row");
+    edit.opened({2, 0});
+    CHECK(edit.frame(tall, {}) == (Rect{-3, 68, 106, 14}) && edit.offsetInRow == 8, "and its place in the row is kept");
 }
 
 void testColumns() {
@@ -112,6 +150,7 @@ void testColumns() {
 int main() {
     testPlaces();
     testPress();
+    testAsked();
     testFrame();
     testColumns();
     TEST_MAIN_END();

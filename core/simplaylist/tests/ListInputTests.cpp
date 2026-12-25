@@ -70,6 +70,53 @@ void testPress() {
     HEARD(none, "select@3:3");
 }
 
+// On the first row, which a list without headings has a track on.
+void testFirstTrack() {
+    g_context = "the first track";
+    View view;
+    view.flat(10);
+    view.redrawsHeard = true;
+    const Point first = view.inRow(0, 200);
+    ListInput::press(view, {.at = first, .clicks = 2});
+    HEARD(view, "select@0:0 redraw");
+    ListInput::release(view, 2);
+    HEARD(view, "activate:0");
+    ListInput::press(view, {.at = view.inRow(2, 200), .modifiers = ModShift});
+    HEARD(view, "select@2:012 redraw");
+    view.selected.focus = 0;
+    ListInput::press(view, {.at = view.inRow(1, 200), .modifiers = ModShift});
+    HEARD(view, "select@1:01 redraw");
+    ListInput::press(view, {.at = first, .modifiers = ModPrimary});
+    HEARD(view, "select@1:1 redraw");
+    CHECK_EQ(view.selected.focus, 0, "focused");
+    ListInput::menuPress(view, first);
+    HEARD(view, "select@0:0 redraw");
+    CHECK_EQ(clickedIndex(view, first), 0, "a menu's");
+    const ListInput input;
+    CHECK(input.key(view, {.key = Key::Return}), "taken");
+    HEARD(view, "activate:0");
+    view.selected.select(1, false);
+    CHECK(input.key(view, {.key = Key::Up}), "taken");
+    HEARD(view, "reveal0 select@0:0 redraw");
+}
+
+void testReselect() {
+    g_context = "a press on what is selected";
+    View view;
+    view.selected.select(4, false);
+    ListInput::press(view, {.at = view.inRow(4, 200)});
+    HEARD(view, "select@4:4");                               // the only one: at once
+    view.selected.toggle(5);
+    ListInput::press(view, {.at = view.inRow(4, 200)});
+    HEARD(view, "");                                         // one of two waits
+    ListInput::press(view, {.at = {200, 5000}});
+    view.take();
+    CHECK_EQ(view.selected.pressed(), -1, "a press under the list lets go of it");
+    view.selected.deselectAll();
+    selectAll(view);
+    HEARD(view, "select@4:0123456789");
+}
+
 void testReleaseAndDrag() {
     g_context = "release";
     View view;
@@ -141,11 +188,17 @@ void testKeys() {
     view.displayStyle = kDisplayStyleList;
     key(Key::Down, ModShift);
     HEARD(view, "reveal30 select@1:01");
-    key(Key::PageDown);                                      // three rows: over the empty one and the heading
+    CHECK(key(Key::PageDown), "taken");                                   // three rows: over the empty one and the heading
     HEARD(view, "reveal80 select@3:3");
-    key(Key::End);
+    CHECK(key(Key::End), "taken");
     HEARD(view, "reveal160 select@9:9");
-    key(Key::Home, ModShift);
+    CHECK(key(Key::Up), "taken");
+    HEARD(view, "reveal150 select@8:8");                     // the row above, not two
+    CHECK(key(Key::PageUp), "taken");
+    HEARD(view, "reveal110 select@6:6");
+    key(Key::End);
+    view.take();
+    CHECK(key(Key::Home, ModShift), "taken");
     HEARD(view, "reveal20 select@0:0123456789");
 
     CHECK(!key(Key::Left) && !key(Key::Right), "no other source");
@@ -163,20 +216,20 @@ void testKeys() {
     key(Key::Return, ModAlt);
     HEARD(view, "browser?0 activate:0");
     view.answersNo.erase("browser");
-    key(Key::Return, ModAlt);
+    CHECK(key(Key::Return, ModAlt), "taken");
     key(Key::Return, ModAlt | ModShift);
     HEARD(view, "browser?0 activate:0");
-    key(Key::Backspace);
-    key(Key::Delete);
+    CHECK(key(Key::Backspace) && key(Key::Delete), "taken");
     HEARD(view, "delete? remove delete? remove");
     view.answersNo.erase("locked");
-    key(Key::Delete);
+    CHECK(key(Key::Delete), "taken");
     HEARD(view, "delete?");
     for (const Key other : {Key::Escape, Key::Tab, Key::F2, Key::None}) CHECK(!key(other), "another's");
 
     CHECK(input.key(view, letter("A", ModPrimary | ModShift)), "all");
     HEARD(view, "select@0:0123456789");
     CHECK(!input.key(view, letter("a")) && !input.key(view, letter("q", ModPrimary)), "another's");
+    CHECK(!input.key(view, {.key = Key::Tab, .text = "q"}), "a named key is no letter");
     CHECK(input.key(view, letter("q")) && input.key(view, letter("Q", ModMacControl)) && input.key(view, letter("q", 0, true)), "taken");
     HEARD(view, "queue queue");
     view.selected.deselectAll();
@@ -207,14 +260,25 @@ void testOtherSystemsKeys() {
 
 void testCommands() {
     g_context = "commands";
-    CHECK(commandFor(letter("z", ModPrimary)) == ListCommand::Undo, "undo");
-    CHECK(commandFor(letter("Z", ModPrimary | ModShift)) == ListCommand::Redo, "redo");
-    CHECK(commandFor(letter("f", ModPrimary)) == ListCommand::Find, "find");
-    CHECK(!commandFor(letter("F", ModPrimary | ModShift)), "no other find");
-    CHECK(commandFor(letter("g", ModPrimary)) == ListCommand::FindNext, "next");
-    CHECK(commandFor(letter("G", ModPrimary | ModShift)) == ListCommand::FindPrevious, "previous");
-    CHECK(!commandFor(letter("z")) && !commandFor(letter("z", ModPrimary | ModAlt)) && !commandFor(letter("x", ModPrimary)), "none");
-    CHECK(!commandFor({.key = Key::Return, .modifiers = ModPrimary}), "no letter");
+    const ListInput input;
+    CHECK(input.command(letter("z", ModPrimary)) == ListCommand::Undo, "undo");
+    CHECK(input.command(letter("Z", ModPrimary | ModShift)) == ListCommand::Redo, "redo");
+    CHECK(input.command(letter("f", ModPrimary)) == ListCommand::Find, "find");
+    CHECK(!input.command(letter("F", ModPrimary | ModShift)), "no other find");
+    CHECK(input.command(letter("g", ModPrimary)) == ListCommand::FindNext, "next");
+    CHECK(input.command(letter("G", ModPrimary | ModShift)) == ListCommand::FindPrevious, "previous");
+    CHECK(!input.command(letter("z")) && !input.command(letter("z", ModPrimary | ModAlt)) && !input.command(letter("x", ModPrimary)), "none");
+    CHECK(!input.command({.key = Key::Return, .modifiers = ModPrimary}) && !input.command({.key = Key::Tab, .text = "z", .modifiers = ModPrimary}),
+          "no letter");
+
+    ListKeys keys;
+    keys.commands = {{ListCommand::Redo, 'y', ModPrimary}, {ListCommand::FindNext, 0, 0, Key::F2}, {ListCommand::FindPrevious, 0, ModShift, Key::F2}};
+    const ListInput others(keys);
+    CHECK(others.command(letter("Y", ModPrimary)) == ListCommand::Redo, "another letter");
+    CHECK(others.command({.key = Key::F2}) == ListCommand::FindNext, "a key without a letter");
+    CHECK(others.command({.key = Key::F2, .modifiers = ModShift}) == ListCommand::FindPrevious, "with a modifier");
+    CHECK(!others.command({.key = Key::F2, .modifiers = ModPrimary}) && !others.command({.key = Key::Return}), "not with another, nor another key");
+    CHECK(!others.command(letter("z", ModPrimary)), "and none of the Mac's");
 }
 
 void testWheel() {
@@ -237,6 +301,10 @@ void testWheel() {
     HEARD(view, "");
     wheel(WheelPhase::Changed, 4000, true, ModMacControl);
     HEARD(view, "width:300");
+    view.redrawsHeard = true;
+    wheel(WheelPhase::Changed, -20, true, ModMacControl);
+    HEARD(view, "width:290 redraw");
+    view.redrawsHeard = false;
     wheel(WheelPhase::Began, 1, true, 0);
     CHECK(!wheel(WheelPhase::Changed, 1, true, ModMacControl), "a scroll stays one");
 }
@@ -245,6 +313,8 @@ void testWheel() {
 
 int main() {
     testPress();
+    testFirstTrack();
+    testReselect();
     testReleaseAndDrag();
     testMenu();
     testKeys();

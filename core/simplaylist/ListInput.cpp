@@ -43,17 +43,6 @@ std::optional<IndexRange> groupPressed(const ListHost &host, int64_t row, Point 
 
 }  // namespace
 
-std::optional<ListCommand> commandFor(const KeyInput &input) {
-    const bool plain = input.modifiers == ModPrimary, shifted = input.modifiers == (ModPrimary | ModShift);
-    if (!plain && !shifted) return {};
-    switch (letterOf(input)) {
-        case 'z': return shifted ? ListCommand::Redo : ListCommand::Undo;
-        case 'f': return shifted ? std::nullopt : std::optional(ListCommand::Find);
-        case 'g': return shifted ? ListCommand::FindPrevious : ListCommand::FindNext;
-        default: return {};
-    }
-}
-
 bool isDragDistance(Point moved) { return moved.x * moved.x + moved.y * moved.y >= kDragDistance * kDragDistance; }
 
 bool inGroupColumn(const ListHost &host, Point at) {
@@ -163,6 +152,13 @@ bool ListInput::wheel(ListHost &host, WheelPhase phase, const WheelInput &input)
 }
 
 // MARK: - The keys
+
+std::optional<ListCommand> ListInput::command(const KeyInput &input) const {
+    for (const ListKeys::Command &each : m_keys.commands) {
+        if (input.modifiers == each.modifiers && input.key == each.key && letterOf(input) == each.letter) return each.does;
+    }
+    return {};
+}
 
 bool ListInput::key(ListHost &host, const KeyInput &input) const {
     const unsigned held = input.modifiers & (ModShift | ModPrimary | ModAlt | ModMacControl);

@@ -15,8 +15,7 @@
 //  - Which jl_search element runs it (pickElement).
 //
 //  Users: LinkSession.h (the links and the wait), SimPlaylistController+Links.mm (the kinds, the targets, the
-//  element, the menu items' titles) and SimPlaylistMenuSearch.h (pickElement). Event types are AppKit's own values, which
-//  SimPlaylistView+Links.mm asserts; modifiers are common/Input.h's.
+//  element, the menu items' titles) and SimPlaylistMenuSearch.h (pickElement). Modifiers are common/Input.h's.
 //
 //  Header-only, no SDK and no Foundation. Tested by tests/BrowserLinksTests.cpp; compiled as plain C++ by
 //  Scripts/check_sdk_free.sh.
@@ -201,9 +200,13 @@ inline std::string sourceGoToTitle(LinkKind kind, std::string_view label, std::s
 
 inline constexpr uint64_t kShift = ModShift, kControl = ModMacControl, kOption = ModAlt, kCommand = ModPrimary;
 
-// NSEventType's values.
-inline constexpr uint64_t kLeftMouseDown = 1, kRightMouseDown = 3, kKeyDown = 10, kFlagsChanged = 12,
-                          kOtherMouseDown = 25;
+// What the user does during a wait, anywhere in the app. Nothing else is told, such as a button or a key let go.
+enum class InputEvent {
+    Press,      // of any button
+    Key,        // held ones too, but never Shift, Control, Alt or Command
+    Modifiers,  // one of those went down or up. Only that: a system that repeats a held one keeps the repeats to itself, or
+                // they would end the wait of a click with Alt
+};
 
 // A link in a panel: the track it goes from, a header's its group's first, and which text of the row it is.
 inline constexpr int kHeaderPlace = -2;      // a group header's heading
@@ -238,16 +241,9 @@ inline bool sameLink(const Link &pressed, const Link &released) { return pressed
 inline double pendingDeadline(double upAt, double doubleClickInterval) { return upAt + doubleClickInterval; }
 inline bool pendingDue(double deadline, double now) { return now >= deadline; }
 
-// Any button's press, or a key's.
-inline bool isPressOrKey(uint64_t eventType) {
-    return eventType == kLeftMouseDown || eventType == kRightMouseDown || eventType == kOtherMouseDown ||
-           eventType == kKeyDown;
-}
-
-// Whether an event in the wait cancels it, wherever in the app it goes: a press, a key, or one of the four modifiers
-// going down.
-inline bool cancelsPending(uint64_t eventType, uint64_t modifiers) {
-    return isPressOrKey(eventType) || (eventType == kFlagsChanged && modifierCancels(modifiers));
+// modifiers: those down after it. One let go with none left is no reason to stop.
+inline bool cancelsPending(InputEvent event, uint64_t modifiers) {
+    return event != InputEvent::Modifiers || modifierCancels(modifiers);
 }
 
 // travelled: the points scrolled since the mouse-up. Less than a drag's threshold is a finger resting on the trackpad.

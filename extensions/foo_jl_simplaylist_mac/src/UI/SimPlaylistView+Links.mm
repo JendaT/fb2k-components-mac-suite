@@ -25,11 +25,16 @@
 
 using simplaylist::ListViewHost;
 
-// BrowserLinks.h has AppKit's values without AppKit.
-static_assert(BrowserLinks::kLeftMouseDown == NSEventTypeLeftMouseDown &&
-              BrowserLinks::kRightMouseDown == NSEventTypeRightMouseDown &&
-              BrowserLinks::kOtherMouseDown == NSEventTypeOtherMouseDown && BrowserLinks::kKeyDown == NSEventTypeKeyDown &&
-              BrowserLinks::kFlagsChanged == NSEventTypeFlagsChanged);
+static std::optional<BrowserLinks::InputEvent> inputEvent(NSEventType type) {
+    switch (type) {
+        case NSEventTypeLeftMouseDown:
+        case NSEventTypeRightMouseDown:
+        case NSEventTypeOtherMouseDown: return BrowserLinks::InputEvent::Press;
+        case NSEventTypeKeyDown: return BrowserLinks::InputEvent::Key;
+        case NSEventTypeFlagsChanged: return BrowserLinks::InputEvent::Modifiers;
+        default: return {};
+    }
+}
 
 @implementation SimPlaylistView (Links)
 
@@ -143,8 +148,10 @@ static_assert(BrowserLinks::kLeftMouseDown == NSEventTypeLeftMouseDown &&
 }
 
 - (void)pendingLinkSawEvent:(NSEvent *)event {
+    const std::optional<BrowserLinks::InputEvent> what = inputEvent(event.type);
+    if (!what) return;
     ListViewHost host(self);
-    _links.sawEvent(host, _edit, event.type, jl::modifiers(event.modifierFlags));
+    _links.sawEvent(host, _edit, *what, jl::modifiers(event.modifierFlags));
 }
 
 - (void)links_scrolled:(NSEvent *)event {
