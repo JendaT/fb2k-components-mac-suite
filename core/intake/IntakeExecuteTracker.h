@@ -150,10 +150,14 @@ RunFileStore runFileStore(RunFileAccess &files, jl::path::Style style = jl::path
 
 // --- leftovers ---
 
-// The process `pid` exists and started at `start`.
+// The process `pid` started at `start` and has not ended (one that can still
+// be opened may have).
 using LivenessCheck = std::function<bool(std::int64_t pid, const ProcessStartTime &start)>;
-// A live process that has `path` open (a provisional run's output): its pid
-// and start time. False when there is none.
+// A live process of this user that has `path` open (a provisional run's
+// output): its pid and start time. False when there is none. Never this
+// process. One whose stdout is the file goes first, then the leader of a
+// process group where there are any, then the lowest pid. A mere reader
+// counts too: it keeps the lane held, the safe side.
 using OutputWriterLookup = std::function<bool(const std::string &path, std::int64_t &pid, ProcessStartTime &start)>;
 
 struct LeftoverRun {

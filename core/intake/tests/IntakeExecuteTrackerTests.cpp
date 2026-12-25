@@ -161,6 +161,19 @@ TEST(windowsFolder) {
         files.put("execute-b.json", "");
         const LeftoverScan scan = scanLeftoverRuns(files, dir, only4242, nullptr, kWindows);
         CHECK(scan.adopt.size() == 1 && scan.swept == v({"execute-b.json"}) && files.files.size() == 2, "scanned");
+
+        RunFile tag;
+        tag.command = CliCommand::TagApply;
+        tag.tagForm = TagWriteForm::Write;
+        tag.pid = 4242;
+        tag.start = run.start;
+        tag.releaseDir = "D:\\Music\\A";
+        tag.output = runOutputName("tagwrite-a");
+        files.put("tagwrite-a.run", formatRunFile(tag));
+        files.put("tagwrite-a.json", "");
+        const LeftoverScan tags = scanLeftoverRuns(files, dir, only4242, nullptr, kWindows);
+        CHECK(tags.swept.empty() && tags.adopt.size() == 2 && tags.adopt[1].file.releaseDir == "D:\\Music\\A",
+              "a tag write by folder: its path is read in the folder's style");
     }
 }
 
@@ -265,6 +278,8 @@ TEST(scanTexts) {
     padded.resize(64 * 1024, ' ');
     files.put("execute-g.run", padded);
     files.others.insert("/cache/execute-g.json");
+    files.put("execute-h.run", formatRunFile(sampleRun(4343, start, "execute-h")));
+    files.put("execute-h.json", std::string((size_t(32) << 20) + 1, ' '));
     const LeftoverScan scan = scanLeftoverRuns(files, dir, dead, nullptr, kPosix);
     const std::vector<std::string> notes = {
         "execute-a.json: an output file with no run file",
@@ -278,9 +293,14 @@ TEST(scanTexts) {
         "execute-f.tmp: a stale temporary file next to its run file",
     };
     CHECK(scan.notes == notes, "each deleted name and why, by stem: run file, output, temp file");
-    CHECK(scan.finish.size() == 2 && scan.finish[0].stem == "execute-f" && scan.finish[1].stem == "execute-g" &&
+    CHECK(scan.finish.size() == 3 && scan.finish[0].stem == "execute-f" && scan.finish[1].stem == "execute-g" &&
               scan.finish[1].outputError == "no output file",
           "a run file of 64 KB is read; a folder or a link is no output");
+    CHECK(scan.finish.back().stem == "execute-h" && scan.finish.back().output.empty() &&
+              scan.finish.back().outputError == "larger than 33554432 bytes",
+          "an output that can't be read whole: why");
+    files.files.erase("/cache/execute-h.run");
+    files.files.erase("/cache/execute-h.json");
 
     FakeFiles closed;
     closed.listError = "Not a directory";
@@ -434,6 +454,10 @@ TEST(summarizeOddRows) {
     CHECK(partial.data.asArray() && partial.data.asArray()->size() == 5 && partial.errors.size() == 1,
           "the reply itself is left as it was");
 
+    const EnvelopeResult nul = parseEnvelope(
+        R"({"ok":true,"data":[{"id":"itk_00000011\u0000x","resumed":"reverted_to_approved"}],"errors":[]})", 0);
+    CHECK(summarizeRun(CliCommand::Resume, roots, nul).reverted == v({"itk_00000011"}), "an id counts up to a NUL");
+
     const EnvelopeResult none = parseDetachedOutput("", "gone");
     CHECK(summarizeRun(CliCommand::Resume, roots, none).reverted.empty(), "no reply: nothing reverted");
 }
@@ -450,8 +474,13 @@ TEST(tracker) {
     const TrackedRun *a = t.find("execute-a");
     CHECK(a != nullptr && a->state == RunState::Starting && a->pid == 0 && a->rootPaths == v({"/a", "/b"}), "Starting");
     CHECK(!t.exited("execute-a"), "Starting cannot exit (it never ran)");
+    CHECK(!t.spawned("execute-a", 0, ProcessStartTime{1, 2}) && !t.spawned("execute-a", -1, ProcessStartTime{1, 2}) &&
+              t.find("execute-a")->state == RunState::Starting,
+          "no run without a real pid");
     CHECK(t.spawned("execute-a", 4242, ProcessStartTime{1, 2}), "spawned");
-    CHECK(t.find("execute-a")->state == RunState::Running && t.find("execute-a")->pid == 4242, "Running with a pid");
+    CHECK(t.find("execute-a")->state == RunState::Running && t.find("execute-a")->pid == 4242 &&
+              t.find("execute-a")->start == (ProcessStartTime{1, 2}),
+          "Running with a pid and its start time");
     CHECK(!t.spawned("execute-a", 4243, ProcessStartTime{}), "spawned once");
 
     RunFile adopted;
@@ -464,6 +493,8 @@ TEST(tracker) {
     CHECK(!t.adopt("execute-b", adopted), "adopt a stem once");
     CHECK(t.find("execute-b")->state == RunState::Adopted && t.find("execute-b")->command == CliCommand::Resume,
           "Adopted, its command kept");
+    CHECK(t.find("execute-b")->pid == 5151 && t.find("execute-b")->start == (ProcessStartTime{3, 4}),
+          "with the run file's pid and start time");
     CHECK(t.liveRunIds() == v({"itk_00000010", "itk_0000000b", "itk_00000011"}), "live roots: every run's, once");
     CHECK(t.exited("execute-b") && t.find("execute-b")->state == RunState::Exited, "Adopted -> Exited");
     CHECK(!t.exited("execute-b"), "exits once");
@@ -486,4 +517,16 @@ TEST(tracker) {
           "an adopted run keeps the run file's choice");
     CHECK(t.adopt("execute-g", adopted) && !t.find("execute-g")->followUps.recorded,
           "an adopted run of an older build has none");
+
+    CHECK(t.begin("execute-h", CliCommand::Resume, {"itk_00000010"}) &&
+              t.find("execute-h")->command == CliCommand::Resume,
+          "an own run keeps its command");
+    CHECK(t.begin("execute-i", CliCommand::Execute, {"itk_00000010", "itk_0000000b"}, {"/a"}) &&
+              t.find("execute-i")->rootPaths.empty(),
+          "paths that don't line up with the ids are dropped");
+    RunFile onePath = adopted;
+    onePath.rootPaths = {"/a"};
+    CHECK(t.adopt("execute-j", onePath) && t.find("execute-j")->rootPaths.empty(), "from a run file too");
+    onePath.rootPaths = {"/a", "/b"};
+    CHECK(t.adopt("execute-k", onePath) && t.find("execute-k")->rootPaths == v({"/a", "/b"}), "those that do are kept");
 }
