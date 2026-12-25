@@ -43,6 +43,20 @@
 
 using namespace simplaylist;
 
+// Behind a window under test: a key nobody takes ends here, where AppKit would play the alert sound.
+@interface UntakenKeys : NSResponder
+@end
+
+@implementation UntakenKeys
+- (void)keyDown:(NSEvent *)event {
+}
+@end
+
+static void endKeysQuietly(NSWindow *window) {
+    static UntakenKeys *const end = [[UntakenKeys alloc] init];   // a window doesn't hold its next responder
+    if (!window.nextResponder) window.nextResponder = end;
+}
+
 // A first responder that takes every key and does nothing with it: the probe's Return then finds the sheet not ended by
 // the event, as the sandbox's window in an app in the background does.
 @interface SwallowKeysView : NSView
@@ -71,6 +85,7 @@ struct Ending {
 // A sheet begun with no parent, recording its completion's calls into endings.
 SimPlaylistWelcomeSheet *begunSheet(const WelcomeValues &values, std::vector<Ending> *endings) {
     SimPlaylistWelcomeSheet *sheet = [[SimPlaylistWelcomeSheet alloc] initWithValues:values];
+    endKeysQuietly(sheet.window);
     [sheet beginOnWindow:nil
               completion:^(WelcomeOutcome outcome, WelcomeValues ended, SimPlaylistWelcomeVia via) {
                   endings->push_back({outcome, ended, via});
@@ -171,6 +186,7 @@ void testPreselection() {
     for (const auto &row : kRows) {
         g_context = std::string("preselection: ") + row.what;
         SimPlaylistWelcomeSheet *sheet = [[SimPlaylistWelcomeSheet alloc] initWithValues:row.given];
+        endKeysQuietly(sheet.window);
         CHECK_SHOWS(sheet, row.shown);
         CHECK(!sheet.ended, "not ended");
     }
@@ -305,6 +321,7 @@ void testClosed() {
 
     g_context = "an answer before any begin";
     SimPlaylistWelcomeSheet *unbegun = [[SimPlaylistWelcomeSheet alloc] initWithValues:{kDisplayStyleList, 1, 1}];
+    endKeysQuietly(unbegun.window);
     [unbegun probePressReturn];
     CHECK(unbegun.ended, "ends, with no completion to call");
     std::vector<Ending> late;
@@ -472,6 +489,7 @@ void testAttachedReturn() {
         std::vector<Ending> endings;
         std::vector<Ending> *endingsPtr = &endings;
         SimPlaylistWelcomeSheet *sheet = [[SimPlaylistWelcomeSheet alloc] initWithValues:{kDisplayStyleList, 1, 1}];
+        endKeysQuietly(sheet.window);
         [sheet.window setFrameOrigin:NSMakePoint(kOffScreen, kOffScreen)];
         if (row.before) row.before(sheet);
         [sheet beginOnWindow:parent
@@ -539,6 +557,7 @@ void testChangeHandler() {
     std::vector<Ending> endings;
     std::vector<WelcomeValues> changes;
     SimPlaylistWelcomeSheet *sheet = [[SimPlaylistWelcomeSheet alloc] initWithValues:{kDisplayStyleList, 1, 1}];
+    endKeysQuietly(sheet.window);
     __weak SimPlaylistWelcomeSheet *weakSheet = sheet;
     std::vector<WelcomeValues> *calls = &changes;
     sheet.changeHandler = ^(WelcomeValues values) {
@@ -777,6 +796,7 @@ void testNothingEmpty() {
     for (long style : {(long)kDisplayStyleList, (long)kDisplayStyleGrid}) {
         g_context = style == kDisplayStyleGrid ? "nothing empty, in Grid" : "nothing empty, in List";
         SimPlaylistWelcomeSheet *sheet = [[SimPlaylistWelcomeSheet alloc] initWithValues:{style, 1, 1}];
+        endKeysQuietly(sheet.window);
         NSView *content = sheet.window.contentView;
         CHECK(content != nil, "a content view");
         CHECK_EQ((long)content.bounds.size.width, 480, "480 pt wide");

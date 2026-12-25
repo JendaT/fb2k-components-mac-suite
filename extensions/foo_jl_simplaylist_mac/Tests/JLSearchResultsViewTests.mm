@@ -35,6 +35,20 @@
 #include <utility>
 #include <vector>
 
+// Behind a window under test: a key nobody takes ends here, where AppKit would play the alert sound.
+@interface UntakenKeys : NSResponder
+@end
+
+@implementation UntakenKeys
+- (void)keyDown:(NSEvent *)event {
+}
+@end
+
+static void endKeysQuietly(NSWindow *window) {
+    static UntakenKeys *const end = [[UntakenKeys alloc] init];   // a window doesn't hold its next responder
+    if (!window.nextResponder) window.nextResponder = end;
+}
+
 @interface JLTestFlippedView : NSView
 @end
 
@@ -110,6 +124,7 @@ Host makeHost(Recorder *recorder, NSRect frame = NSMakeRect(0, 0, 320, 400)) {
                                                 backing:NSBackingStoreBuffered
                                                   defer:NO];
     host.window.releasedWhenClosed = NO;
+    endKeysQuietly(host.window);
     host.view = [[JLSearchResultsView alloc] initWithFrame:NSMakeRect(0, 0, frame.size.width, frame.size.height)];
     host.window.contentView = host.view;
     host.view.onSelect = ^(NSInteger index) {
