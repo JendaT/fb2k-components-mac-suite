@@ -69,26 +69,22 @@ Use the standard foobar2000 context menu:
 
 ## Project Structure
 
-Settings names, saved-queue format, text formatting, move planning and the Stop After Queue decisions are in
-`core/queue_manager` at the repository's root, with their tests.
+Everything that needs neither AppKit nor Foundation is in `core/queue_manager` at the repository's root, with its
+tests: settings, saved-queue format, texts, columns, menu, drops, move planning, reload delay, the preferences page's
+contents and the Stop After Queue decisions. Its folder `fb2k/` holds the code that calls the foobar2000 SDK: queue
+operations and actions, restore and save, Stop After Queue and its menu command.
 
 ```
 foo_jl_queue_manager/
 ├── src/
 │   ├── Core/
-│   │   ├── ConfigHelper.h          # fb2k::configStore wrapper
-│   │   ├── CoreNames.h             # Names for core/queue_manager
-│   │   ├── QueueOperations.h/cpp   # SDK queue operations wrapper
+│   │   └── QueueDropParser.h/mm    # Reads SimPlaylist's drags
 │   ├── UI/
 │   │   ├── QueueManagerController.h/mm  # Main view controller
-│   │   ├── QueueItemWrapper.h/mm   # Safe wrapper for queue items
 │   │   ├── QueueRowView.h          # Custom row view
 │   │   └── QueueManagerPreferences.h/mm # Preferences UI
 │   ├── Integration/
-│   │   ├── Main.mm                 # Component registration
-│   │   ├── QueueCallbackManager.h/mm  # Singleton callback dispatcher
-│   │   ├── QueueCallback.mm        # playback_queue_callback service
-│   │   └── StopAfterQueue.mm       # Stop After Queue glue + Playback menu command
+│   │   └── Main.mm                 # Component registration
 │   ├── fb2k_sdk.h                  # SDK configuration
 │   └── Prefix.pch                  # Precompiled header
 ├── Resources/
@@ -122,13 +118,13 @@ class playback_queue_callback : public service_base {
 };
 ```
 
-### Callback Manager Pattern
+### Queue Changes
 
-Uses singleton `QueueCallbackManager` to dispatch queue change events to all active controller instances. Includes debounce support to prevent flicker during reorder operations.
+`queueChanges()` tells every open panel of each change. A panel's `PanelReload` joins changes that come close together into one reload and leaves out the steps of the panel's own rebuild, so reordering doesn't flicker.
 
 ### Memory Safety
 
-Queue items are wrapped in `QueueItemWrapper` using C++ member variables (not Objective-C properties) to safely hold `metadb_handle_ptr` references.
+`metadb_handle_ptr` is a smart pointer: the panel holds its tracks in a C++ member (`std::vector<QueueEntry>`), never in an Objective-C property.
 
 ## Troubleshooting
 

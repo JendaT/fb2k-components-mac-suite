@@ -7,12 +7,15 @@
 
 #import "QueueManagerPreferences.h"
 #include "../fb2k_sdk.h"
-#include "../Core/CoreNames.h"
-#include "queue_manager/QueueConfig.h"
-#include "queue_manager/fb2k/StoredSettings.h"
+#include "Bridge.h"
+#include "queue_manager/AboutText.h"
+#include "queue_manager/QueuePreferences.h"
 #include "queue_manager/fb2k/StopAfterQueue.h"
+#include "queue_manager/fb2k/StoredSettings.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
+
+using namespace jl::queue_manager;
 
 // Flipped view for top-to-bottom layout (unique class name per extension)
 @interface QueueManagerFlippedView : NSView
@@ -21,23 +24,22 @@
 - (BOOL)isFlipped { return YES; }
 @end
 
-@interface QueueManagerPreferences () {
-    NSButton *_transparentBackgroundCheckbox;
-    NSButton *_persistQueueCheckbox;
-    NSButton *_stopAfterQueueCheckbox;
-    NSButton *_stopAfterQueueOnceCheckbox;
+@implementation QueueManagerPreferences {
+    PreferencesPage _page;
+    NSMutableDictionary<NSNumber *, NSButton *> *_switches;        // by index in _page.rows
 }
-@end
-
-@implementation QueueManagerPreferences
 
 - (instancetype)init {
     self = [super initWithNibName:nil bundle:nil];
+    if (self) {
+        _page = preferencesPage([](bool on) { stop_after_queue::setEnabled(on); });
+        _switches = [NSMutableDictionary dictionary];
+    }
     return self;
 }
 
 - (NSString *)preferencesTitle {
-    return @"Queue Manager";
+    return jl::ns(_page.title);
 }
 
 - (void)viewWillAppear {
@@ -47,119 +49,58 @@
 }
 
 - (void)loadView {
-    QueueManagerFlippedView *view = [[QueueManagerFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 450, 330)];
-    self.view = view;
-
+    self.view = [[QueueManagerFlippedView alloc] initWithFrame:NSMakeRect(0, 0, _page.size.w, _page.size.h)];
     [self buildUI];
     [self loadSettings];
 }
 
+- (void)addView:(NSView *)view at:(const jl::Rect &)box {
+    view.frame = jl::cg(box);
+    [self.view addSubview:view];
+}
+
 - (void)buildUI {
-    CGFloat y = 20;  // title as far from the top as foobar2000's own pages (flipped view)
-    CGFloat labelX = JLPrefsLeftMargin;
-
-    // Page title (non-bold, matches foobar2000 style)
-    NSTextField *title = JLCreatePreferencesTitle(@"Queue Manager");
-    title.frame = NSMakeRect(labelX, y, 400, 20);
-    [self.view addSubview:title];
+    NSTextField *title = JLCreatePreferencesTitle(jl::ns(_page.title));
+    [self addView:title at:_page.titleBox];
     JLAddPreferencesInfoButton(self.view, title, self, @selector(showComponentInfo:));
-    y += 28;
 
-    // Display section header
-    NSTextField *displayHeader = JLCreateSectionHeader(@"Appearance");
-    displayHeader.frame = NSMakeRect(labelX, y, 200, 17);
-    [self.view addSubview:displayHeader];
-    y += 22;
-
-    // Transparent background checkbox
-    _transparentBackgroundCheckbox = [[NSButton alloc] initWithFrame:NSMakeRect(labelX + JLPrefsIndent, y, 350, 20)];
-    _transparentBackgroundCheckbox.buttonType = NSButtonTypeSwitch;
-    _transparentBackgroundCheckbox.title = @"Transparent background (glass effect)";
-    [_transparentBackgroundCheckbox setTarget:self];
-    [_transparentBackgroundCheckbox setAction:@selector(transparentBackgroundChanged:)];
-    [self.view addSubview:_transparentBackgroundCheckbox];
-    y += 24;
-
-    // Helper text
-    NSTextField *helperText = JLCreateHelperText(@"Requires restart to take effect");
-    helperText.frame = NSMakeRect(labelX + JLPrefsIndent + 20, y, 300, 14);
-    [self.view addSubview:helperText];
-    y += 28;
-
-    // Behavior section header
-    NSTextField *behaviorHeader = JLCreateSectionHeader(@"Behavior");
-    behaviorHeader.frame = NSMakeRect(labelX, y, 200, 17);
-    [self.view addSubview:behaviorHeader];
-    y += 22;
-
-    // Persist queue checkbox
-    _persistQueueCheckbox = [[NSButton alloc] initWithFrame:NSMakeRect(labelX + JLPrefsIndent, y, 350, 20)];
-    _persistQueueCheckbox.buttonType = NSButtonTypeSwitch;
-    _persistQueueCheckbox.title = @"Restore queue after restart";
-    [_persistQueueCheckbox setTarget:self];
-    [_persistQueueCheckbox setAction:@selector(persistQueueChanged:)];
-    [self.view addSubview:_persistQueueCheckbox];
-    y += 24;
-
-    NSTextField *persistHelper = JLCreateHelperText(@"Queued tracks are saved on quit and re-added on launch");
-    persistHelper.frame = NSMakeRect(labelX + JLPrefsIndent + 20, y, 350, 14);
-    [self.view addSubview:persistHelper];
-    y += 24;
-
-    // Stop after queue checkbox
-    _stopAfterQueueCheckbox = [[NSButton alloc] initWithFrame:NSMakeRect(labelX + JLPrefsIndent, y, 350, 20)];
-    _stopAfterQueueCheckbox.buttonType = NSButtonTypeSwitch;
-    _stopAfterQueueCheckbox.title = @"Stop after queue";
-    [_stopAfterQueueCheckbox setTarget:self];
-    [_stopAfterQueueCheckbox setAction:@selector(stopAfterQueueChanged:)];
-    [self.view addSubview:_stopAfterQueueCheckbox];
-    y += 24;
-
-    NSTextField *stopHelper = JLCreateHelperText(@"Playback stops when the last queued track finishes");
-    stopHelper.frame = NSMakeRect(labelX + JLPrefsIndent + 20, y, 350, 14);
-    [self.view addSubview:stopHelper];
-    y += 20;
-
-    // Only-once sub-option (enabled only while stop after queue is on)
-    _stopAfterQueueOnceCheckbox = [[NSButton alloc] initWithFrame:NSMakeRect(labelX + JLPrefsIndent + 20, y, 330, 20)];
-    _stopAfterQueueOnceCheckbox.buttonType = NSButtonTypeSwitch;
-    _stopAfterQueueOnceCheckbox.title = @"Turn off after it stops playback once";
-    [_stopAfterQueueOnceCheckbox setTarget:self];
-    [_stopAfterQueueOnceCheckbox setAction:@selector(stopAfterQueueOnceChanged:)];
-    [self.view addSubview:_stopAfterQueueOnceCheckbox];
+    for (size_t i = 0; i < _page.rows.size(); i++) {
+        const PlacedRow &placed = _page.rows[i];
+        NSString *label = jl::ns(placed.row.label);
+        if (placed.row.kind == jl::SettingRow::Kind::Heading) {
+            [self addView:JLCreateSectionHeader(label) at:placed.box];
+            continue;
+        }
+        NSButton *button = [[NSButton alloc] initWithFrame:NSZeroRect];
+        button.buttonType = NSButtonTypeSwitch;
+        button.title = label;
+        button.target = self;
+        button.action = @selector(switchChanged:);
+        button.tag = (NSInteger)i;
+        [self addView:button at:placed.box];
+        _switches[@(i)] = button;
+        if (!placed.row.help.empty()) [self addView:JLCreateHelperText(jl::ns(placed.row.help)) at:placed.help];
+    }
 }
 
 - (void)loadSettings {
-    using namespace queue_config;
-
-    _transparentBackgroundCheckbox.state = settings().transparentBackground() ? NSControlStateValueOn : NSControlStateValueOff;
-
-    _persistQueueCheckbox.state = settings().persistQueue() ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // Also toggled from the Playback menu and the Queue Manager context menu
-    _stopAfterQueueCheckbox.state = stop_after_queue::isEnabled() ? NSControlStateValueOn : NSControlStateValueOff;
-    _stopAfterQueueOnceCheckbox.state = stop_after_queue::isOnlyOnce() ? NSControlStateValueOn : NSControlStateValueOff;
-    _stopAfterQueueOnceCheckbox.enabled = stop_after_queue::isEnabled();
+    [_switches enumerateKeysAndObjectsUsingBlock:^(NSNumber *index, NSButton *button, BOOL *stop) {
+        const jl::SettingRow &row = self->_page.rows[index.unsignedIntegerValue].row;
+        button.state = jl::settingValue(row, settings().store()) != 0 ? NSControlStateValueOn : NSControlStateValueOff;
+    }];
+    [self updateEnabled];
 }
 
-- (void)transparentBackgroundChanged:(id)sender {
-    using namespace queue_config;
-    settings().store().setBool(storedName(kKeyTransparentBackground), _transparentBackgroundCheckbox.state == NSControlStateValueOn);
+- (void)updateEnabled {
+    [_switches enumerateKeysAndObjectsUsingBlock:^(NSNumber *index, NSButton *button, BOOL *stop) {
+        const jl::SettingRow &row = self->_page.rows[index.unsignedIntegerValue].row;
+        button.enabled = !row.enabled || row.enabled(settings().store());
+    }];
 }
 
-- (void)persistQueueChanged:(id)sender {
-    using namespace queue_config;
-    settings().store().setBool(storedName(kKeyPersistQueue), _persistQueueCheckbox.state == NSControlStateValueOn);
-}
-
-- (void)stopAfterQueueChanged:(id)sender {
-    BOOL on = _stopAfterQueueCheckbox.state == NSControlStateValueOn;
-    stop_after_queue::setEnabled(on);
-    _stopAfterQueueOnceCheckbox.enabled = on;
-}
-
-- (void)stopAfterQueueOnceChanged:(id)sender {
-    stop_after_queue::setOnlyOnce(_stopAfterQueueOnceCheckbox.state == NSControlStateValueOn);
+- (void)switchChanged:(NSButton *)sender {
+    jl::changeSetting(_page.rows[(size_t)sender.tag].row, settings().store(), sender.state == NSControlStateValueOn ? 1 : 0);
+    [self updateEnabled];
 }
 
 - (void)showComponentInfo:(NSButton *)sender {
@@ -184,7 +125,7 @@ namespace {
         }
 
         const char* get_name() override {
-            return "Queue Manager";
+            return kComponentName;
         }
 
         GUID get_guid() override {

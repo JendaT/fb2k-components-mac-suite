@@ -48,7 +48,7 @@ void addOrphanItem(metadb_handle_ptr handle);
 // order[newPosition] = index into contents. Items whose playlist
 // reference went stale since contents was captured are re-added as
 // orphans so no track is dropped. Fires one SDK callback per mutation;
-// callers suppress reloads around this (see QueueManagerController).
+// callers suppress reloads around this (see PanelReload).
 void rebuildInOrder(const std::vector<t_playback_queue_item>& contents,
                     const std::vector<size_t>& order);
 
@@ -57,7 +57,7 @@ void rebuildInOrder(const std::vector<t_playback_queue_item>& contents,
 // only append, so a mid-queue insert flushes and re-adds everything
 // (stale playlist references are re-added by handle); destRow at or past
 // the end appends without a rebuild. Fires one SDK callback per mutation;
-// callers suppress reloads around this (see QueueManagerController).
+// callers suppress reloads around this (see PanelReload).
 void insertFromPlaylist(const std::vector<t_playback_queue_item>& contents,
                         size_t destRow,
                         size_t playlist,
