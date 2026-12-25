@@ -14,11 +14,12 @@ enum class Certainty : std::int32_t {
 struct Namesake {
     std::string mbid, name, note;                                  // note: MusicBrainz's description
     int score = 0;
+    bool nearly = false;                                           // the name fits only without its article
     bool operator==(const Namesake&) const = default;
 };
 
 struct ArtistIdentity {
-    std::string name;
+    std::string name;                                              // the one to ask for: MusicBrainz's spelling, or as asked for if that is another name
     std::optional<std::string> mbid;
     Certainty certainty = Certainty::NameOnly;
     std::vector<Namesake> namesakes = {};                          // all of that name, this one included, if there are several
@@ -26,6 +27,7 @@ struct ArtistIdentity {
     WallTime foundAt{};                                            // when MusicBrainz said so, if it is kept
 
     std::string key() const;                                       // the ID, else "name:" and the name's key: what is kept of the artist is kept under it
+    bool isNearMiss() const;                                       // a guess at The Field for Field: what comes by the ID may be another artist's
     bool operator==(const ArtistIdentity&) const = default;
 };
 

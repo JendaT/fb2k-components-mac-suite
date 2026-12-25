@@ -103,6 +103,7 @@ std::string written(const ArtistIdentity& i) {
         one.set("name", Json::string(n.name));
         one.set("note", Json::string(n.note));
         one.set("score", Json::integer(n.score));
+        if (n.nearly) one.set("nearly", Json::integer(1));
         all.push(std::move(one));
     }
     out.set("namesakes", std::move(all));
@@ -120,7 +121,7 @@ std::optional<ArtistIdentity> identityIn(const std::string& text) {
     ArtistIdentity out{.name = *name, .mbid = {}, .certainty = static_cast<Certainty>(certainty), .shared = static_cast<ArtistIdentity::Shared>(shared)};
     if (const std::string* mbid = textIn(in, "mbid")) out.mbid = *mbid;
     if (const Json::Array* all = arrayIn(in, "namesakes"))
-        for (const Json& one : *all) out.namesakes.push_back({one.stringOr("mbid"), one.stringOr("name"), one.stringOr("note"), static_cast<int>(one.intOr("score", 0))});
+        for (const Json& one : *all) out.namesakes.push_back({one.stringOr("mbid"), one.stringOr("name"), one.stringOr("note"), static_cast<int>(one.intOr("score", 0)), one.intOr("nearly", 0) != 0});
     return out;
 }
 }

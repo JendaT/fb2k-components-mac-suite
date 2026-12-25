@@ -11,6 +11,7 @@ JL_COMPONENT_BEGIN(biography)
 //   nobody shares it   it shows
 //   several do         only Last.fm's text, as the last resort and with a note; no pictures
 //   not known          it shows with a note, pictures only while there are none that were found by ID
+// What was found by the ID of a near miss (ArtistIdentity) has that note too.
 // Failures are never kept. What failed is asked again when the network is back, now and then while the page is shown, and
 // after ten minutes if it is shown anew.
 class ArtistPages {

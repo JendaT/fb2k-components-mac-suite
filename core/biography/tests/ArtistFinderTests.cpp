@@ -134,7 +134,20 @@ TEST(namesakes_on_one_album) {
 TEST(names_that_nearly_fit) {
     World w;
     w.namesakes("The Field", {kA});
-    CHECK_EQ(w.find(named("Field")), "The Field a Guess alone!");
+    CHECK_EQ(w.find(named("Field")), "Field a Guess alone!");      // the others are asked for Field
+    CHECK(w.store->identity("field", "")->isNearMiss());
+    w.namesakes("The Muse", {kA, kB});
+    CHECK_EQ(w.find(named("Muse")), "Muse a Guess shared!");
+    CHECK(w.store->identity("muse", "")->isNearMiss());
+    w.release("album", "The Muse", kB);
+    CHECK_EQ(w.find(onAlbum("Muse")), "The Muse b Release shared!");
+    CHECK(!w.store->identity("muse", "floods")->isNearMiss());
+    // An alias fits as well as a name.
+    w.services.says("id", R"({"artists": [{"id": ")" + kA + R"(", "name": "The Owls", "aliases": [{"name": "Owls"}]}]})");
+    CHECK_EQ(w.find(named("Owls")), "The Owls a OnlyOne alone!");
+    w.namesakes("Echo", {kA, kB});
+    w.find(named("Echo"));
+    CHECK(!w.store->identity("echo", "")->isNearMiss());
     // The first of several artists in one tag.
     w.namesakes("Echo", {kA});
     w.services.says("id", R"({"artists": [{"id": ")" + kA + R"(", "name": "Echo", "score": 100}]})");

@@ -395,6 +395,7 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         ArtistPage page{.who = e.who};
         const Names byName = names(e);
         const auto isOld = [&](const Entry::Answer& a) { return a.fact && a.step == Step::Failed && clock->wall() - a.fact->checkedAt > rules.keepFor; };
+        const bool isNearMiss = e.who.isNearMiss();                // then what came by the ID is no surer than a name
         // What is asked for only once it is known who it is.
         const bool noIdYet = e.finding == Finding::Asking && !e.who.mbid;
 
@@ -403,7 +404,8 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         const Entry::Answer& lastFm = e.answers[LastFmPart];
         if (wikipedia.has()) {
             TextFact fact = readTextFact(wikipedia.fact->value);
-            page.texts.push_back({.source = BiographySource::Wikipedia, .language = wikipedia.key.language, .text = std::move(fact.text), .credit = std::move(fact.credit)});
+            page.texts.push_back({.source = BiographySource::Wikipedia, .language = wikipedia.key.language, .text = std::move(fact.text),
+                                  .credit = std::move(fact.credit), .nameOnly = isNearMiss});
         }
         LastFmFact fromLastFm;
         if (lastFm.has() && byName != Names::Wait) {
@@ -436,10 +438,11 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
             addImages(page.images, fact.images);
         };
         add(FanartTvPart);
+        page.imagesNameOnly = isNearMiss && !page.images.empty();
         if (byName == Names::Free || (byName == Names::Marked && page.images.empty())) {
             add(AudioDbPart);
             add(DeezerPart);
-            page.imagesNameOnly = byName == Names::Marked && !page.images.empty();
+            page.imagesNameOnly = page.imagesNameOnly || (byName == Names::Marked && !page.images.empty());
         }
         sortByPreference(page.images);
         page.imagesPending = e.answers[FanartTvPart].waits() || (noIdYet && isWanted(FanartTvPart));
@@ -465,7 +468,8 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         const LastFmFact fact = lastFmFact(*e.old);
         if (!isWikipedia && byName == Names::Marked && matchNames(fact.name, e.who.name) < NameMatch::Folded) return;
         page.texts.push_back({.source = isWikipedia ? BiographySource::Wikipedia : BiographySource::LastFm, .language = e.old->language.value_or("en"), .text = fact.text,
-                              .severalArtists = !isWikipedia && (byName == Names::LastResort || mixesArtists(fact.text)), .nameOnly = byName == Names::Marked});
+                              .severalArtists = !isWikipedia && (byName == Names::LastResort || mixesArtists(fact.text)),
+                              .nameOnly = byName == Names::Marked || (isWikipedia && e.who.isNearMiss())});
         page.savedAt = e.old->fetchedAt;
     }
 };

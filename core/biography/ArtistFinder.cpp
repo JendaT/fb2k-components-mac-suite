@@ -169,6 +169,7 @@ struct ArtistFinder::State : std::enable_shared_from_this<State> {
             if (only && !several) {
                 who.mbid = only->mbid;
                 who.certainty = Certainty::Release;
+                if (only->nearly) who.name = only->name;           // the album says that it is this one
             }
             s.say(r, (who.certainty == Certainty::Release ? "by the album, " : "the album doesn't tell, ") + *who.mbid);
             s.store->keepIdentity(r->key, r->albumKey, who);
@@ -182,10 +183,9 @@ struct ArtistFinder::State : std::enable_shared_from_this<State> {
         ArtistIdentity who{.name = name, .mbid = {}, .certainty = Certainty::NameOnly, .shared = all.size() > 1 ? Shared::Yes : Shared::No, .foundAt = clock->wall()};
         if (!all.empty()) {
             const Namesake& best = all.front();
-            const NameMatch match = matchNames(best.name, name);
             who.mbid = best.mbid;
-            who.certainty = all.size() > 1 || match == NameMatch::WithoutArticle ? Certainty::Guess : Certainty::OnlyOne;
-            if (match != NameMatch::None) who.name = best.name;    // else it is known by an alias: that one, as asked for
+            who.certainty = all.size() > 1 || best.nearly ? Certainty::Guess : Certainty::OnlyOne;
+            if (!best.nearly && matchNames(best.name, name) != NameMatch::None) who.name = best.name;   // else as asked for, which may be an alias
         }
         if (all.size() > 1) who.namesakes = std::move(all);
         store->keepIdentity(key, {}, who);

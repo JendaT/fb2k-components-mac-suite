@@ -271,6 +271,23 @@ TEST(a_name_that_only_nearly_fits_does_not_count_alone) {
     CHECK_EQ(w.show("Quiet Harbour", 9000).line(), " | | busy");
 }
 
+// MusicBrainz has only The Field: the others are asked for Field, and what comes by the ID is marked.
+TEST(a_near_miss_at_musicbrainz) {
+    World w;
+    w.famous("Field");
+    w.namesakes("The Field", {kA});
+    const Panel p = w.show("Field", 9000);
+    CHECK_EQ(p.line(), "Last.fm Slow songs. + Wikipedia long [name only] | http://f http://g http://d [name only]");
+    CHECK_EQ(p.page.who.name, "Field");
+    for (const auto& r : w.services.http->requests()) if (const auto name = FakeServices::nameOf(r); name == "lastfm" || name == "deezer" || name == "audiodb") CHECK(r.url.find("The") == r.url.npos);
+    // Nobody but the guess has anything.
+    World g;
+    g.namesakes("The Field", {kA});
+    g.wikipedia(kLong);
+    g.fanartTv();
+    CHECK_EQ(g.show("Field", 9000).line(), "Wikipedia long [name only] | http://f http://g [name only]");
+}
+
 TEST(james_murray) {
     World w;
     w.famous("James Murray");

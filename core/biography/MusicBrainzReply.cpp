@@ -51,7 +51,7 @@ std::vector<Namesake> namesakesIn(const Json& reply, std::string_view name) {
     std::vector<Namesake> named, known, loosely;
     for (const Json& artist : *artists) {
         const std::string* its = textIn(artist, "name");
-        const auto one = namesake(artist);
+        auto one = namesake(artist);
         if (!its || !one) continue;
         const NameMatch match = matchNames(*its, name);
         if (match >= NameMatch::Folded) { add(named, *one); continue; }
@@ -61,7 +61,10 @@ std::vector<Namesake> namesakesIn(const Json& reply, std::string_view name) {
             return other && matchNames(*other, name) >= NameMatch::Folded;
         });
         if (alias) add(known, *one);
-        else if (match == NameMatch::WithoutArticle) add(loosely, *one);
+        else if (match == NameMatch::WithoutArticle) {
+            one->nearly = true;
+            add(loosely, *one);
+        }
     }
     return !named.empty() ? named : !known.empty() ? known : loosely;
 }
