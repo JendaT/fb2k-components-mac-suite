@@ -27,16 +27,16 @@ std::string withoutEndingSlash(std::string p) {
 }  // namespace
 
 std::optional<ImportSource> importSourceOfUrl(std::string_view text, path::Style style) {
-    const std::optional<url::Parts> parts = url::splitLikeNSURL(text);
+    // NSURL takes an empty scheme before a ":", which common/Url.h refuses: read with one put in.
+    const bool emptyScheme = text.starts_with(':');
+    const std::string whole = (emptyScheme ? "x" : "") + std::string(text);
+    std::optional<url::Parts> parts = url::splitLikeNSURL(whole);
+    if (!parts) return std::nullopt;
+    if (emptyScheme) parts->scheme.clear();
+    // What follows the scheme in cloud:abc isn't a path.
+    const bool opaque = (emptyScheme || !parts->scheme.empty()) && !parts->path.starts_with('/');
+
     ImportSource source;
-    if (!parts) {
-        // The one thing with an empty scheme that NSURL takes for a URL.
-        const std::optional<std::string> rest = text.starts_with(':') ? url::cleanLikeNSURL(text.substr(1)) : std::nullopt;
-        if (!rest) return std::nullopt;
-        source.isWeb = true;
-        source.location = ":" + *rest;
-        return source;
-    }
     if (text::equalsAsciiCase(parts->scheme, "file")) {
         if (const std::optional<std::string> file = url::pathOfFileUrl(text, style)) {
             source.location = *file;
@@ -45,17 +45,16 @@ std::optional<ImportSource> importSourceOfUrl(std::string_view text, path::Style
         return source;
     }
     const std::optional<std::string> decoded = url::decode(parts->path);
-    if (parts->scheme.empty() && decoded && decoded->starts_with('/')) {
+    if (parts->scheme.empty() && !opaque && decoded && decoded->starts_with('/')) {
         source.location = withoutEndingSlash(*decoded);
         source.name = lastName(*decoded, path::Style::Posix);
         return source;
     }
     source.isWeb = true;
     source.scheme = parts->scheme;
-    source.location = *url::cleanLikeNSURL(text);
-    // One with no path at all has no name, and neither has cloud:abc, whose rest isn't a path.
-    const bool isPath = parts->scheme.empty() ? !parts->path.empty() : parts->path.starts_with('/');
-    if (decoded && (isPath || parts->hasHost)) source.name = lastName(*decoded, path::Style::Posix);
+    source.location = url::cleanLikeNSURL(whole)->substr(emptyScheme ? 1 : 0);
+    // One with no path at all has no name.
+    if (decoded && ((!opaque && !parts->path.empty()) || parts->hasHost)) source.name = lastName(*decoded, path::Style::Posix);
     return source;
 }
 

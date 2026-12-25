@@ -47,6 +47,10 @@ https://example.com/100%	https://example.com/100%25	100%
 https://example.com/a|b	https://example.com/a%7Cb	a|b
 https://exa mple.com/x	(none)	(none)
 :x	:x	(none)
+:/x	/x	x
+::x	::x	(none)
+://h/a.mp3	/a.mp3	a.mp3
+:%2Fb.mp3	:%2Fb.mp3	(none)
 x:	x:	(none)
 \xFF	(none)	(none)
 /m/a%2Fb.mp3	/m/a/b.mp3	b.mp3
