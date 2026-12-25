@@ -65,9 +65,9 @@ void LightboxModel::show() {
 
 // Loading
 
-void LightboxModel::load(bool small) {
+void LightboxModel::load(bool thumbnail) {
     const RemoteArtwork& a = shown();
-    std::optional<std::string> url = small ? a.thumbnailUrl : a.fullUrl;
+    std::optional<std::string> url = thumbnail ? a.thumbnailUrl : a.fullUrl;
     if (!url) url = a.thumbnailUrl ? a.thumbnailUrl : a.fullUrl;
     if (!url) {
         fail("No image URL available");
@@ -86,16 +86,16 @@ void LightboxModel::load(bool small) {
     view_.canConfirm = false;
     HttpRequest request;
     request.url = *url;
-    http_->send(std::move(request), download_, [self = shared_from_this(), result = shown_[at_], url = *url, small](jl::Result<HttpResponse> r) mutable {
+    http_->send(std::move(request), download_, [self = shared_from_this(), result = shown_[at_], url = *url, thumbnail](jl::Result<HttpResponse> r) mutable {
         SharedBytes bytes = r ? std::make_shared<const Bytes>(std::move(r.value().body)) : nullptr;   // whatever the status is
         const auto executor = self->executor_;                     // self goes along, to end on the main thread
-        executor->postMain([self = std::move(self), result, url, small, bytes = std::move(bytes)] { self->landed(result, url, small, bytes); });
+        executor->postMain([self = std::move(self), result, url, thumbnail, bytes = std::move(bytes)] { self->landed(result, url, thumbnail, bytes); });
     });
     client_->changed();
 }
 
 // A cancelled download lands too, and counts as failed.
-void LightboxModel::landed(std::size_t result, const std::string& url, bool small, SharedBytes bytes) {
+void LightboxModel::landed(std::size_t result, const std::string& url, bool thumbnail, SharedBytes bytes) {
     view_.loading = false;
     if (shown_[at_] != result) {
         client_->changed();
@@ -111,7 +111,7 @@ void LightboxModel::landed(std::size_t result, const std::string& url, bool smal
         }
         failure = "Invalid image data";
     }
-    if (!small && shown().thumbnailUrl) load(true);
+    if (!thumbnail && shown().thumbnailUrl) load(true);
     else fail(failure);
 }
 

@@ -75,8 +75,8 @@ private:
 
     const RemoteArtwork& shown() const { return results_[shown_[at_]]; }
     void show();
-    void load(bool small);
-    void landed(std::size_t result, const std::string& url, bool small, SharedBytes bytes);
+    void load(bool thumbnail);
+    void landed(std::size_t result, const std::string& url, bool thumbnail, SharedBytes bytes);
     void take(const AnyPicture& picture);
     void fail(const char* message);
     void updateTick();

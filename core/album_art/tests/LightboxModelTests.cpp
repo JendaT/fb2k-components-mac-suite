@@ -222,10 +222,10 @@ TEST(errors) {
 }
 
 TEST(missingLinks) {
-    RemoteArtwork small = artwork("a"), full = artwork("b"), none = artwork("c");
-    small.fullUrl = none.fullUrl = none.thumbnailUrl = full.thumbnailUrl = std::nullopt;
-    small.type = RemoteType::Back;
-    Box b({small, full, none});
+    RemoteArtwork thumb = artwork("a"), full = artwork("b"), none = artwork("c");
+    thumb.fullUrl = none.fullUrl = none.thumbnailUrl = full.thumbnailUrl = std::nullopt;
+    thumb.type = RemoteType::Back;
+    Box b({thumb, full, none});
     CHECK_EQ(b.last(), "small/a");
     b.arrives("");
     CHECK_EQ(b.asked(), 2u);                                       // the same once more
