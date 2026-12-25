@@ -79,6 +79,35 @@ core_cxx "${CXXFLAGS[@]}" "${SDK_FLAGS[@]}" \
     "$PROJECT_DIR/src/Services/YtDlpWrapper.mm" \
     -o "$TEST_BUILD_DIR/ytdlp_wrapper_tests"
 
+echo "==> Compiling unit tests (MixcloudAPI)..."
+core_cxx "${CXXFLAGS[@]}" \
+    "$PROJECT_DIR/Tests/MixcloudAPITests.mm" \
+    "$PROJECT_DIR/src/Services/MixcloudAPI.mm" \
+    -o "$TEST_BUILD_DIR/mixcloud_api_tests"
+
+echo "==> Compiling unit tests (RangeFetch)..."
+core_cxx "${CXXFLAGS[@]}" -DJL_OBJC_PREFIX=cloud_streamer_test -framework AppKit \
+    "$PROJECT_DIR/Tests/RangeFetchTests.mm" \
+    "$PROJECT_DIR/src/Services/RangeFetch.mm" \
+    "$MAC_DIR/MacBridge.mm" \
+    -o "$TEST_BUILD_DIR/range_fetch_tests"
+
+echo "==> Compiling unit tests (CloudSearchService)..."
+core_cxx "${CXXFLAGS[@]}" "${SDK_FLAGS[@]}" "${CACHES[@]}" \
+    "$PROJECT_DIR/Tests/CloudSearchServiceTests.mm" \
+    "$PROJECT_DIR/src/Services/CloudSearchService.mm" \
+    "$PROJECT_DIR/src/Services/CloudSearchDispatcher.mm" \
+    "$PROJECT_DIR/src/Services/CloudTrackSeeder.mm" \
+    "$PROJECT_DIR/src/Core/CloudTrack.mm" \
+    "$PROJECT_DIR/src/Core/CloudRowMapper.mm" \
+    -o "$TEST_BUILD_DIR/search_service_tests"
+
+echo "==> Compiling unit tests (CloudConfig)..."
+core_cxx "${CXXFLAGS[@]}" "${SDK_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/CloudConfigTests.mm" \
+    "$PROJECT_DIR/src/Core/CloudConfig.mm" \
+    -o "$TEST_BUILD_DIR/cloud_config_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/search_dispatcher_tests"
 "$TEST_BUILD_DIR/source_policy_tests"
@@ -88,6 +117,10 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/caches_tests"
 "$TEST_BUILD_DIR/stream_resolver_tests"
 "$TEST_BUILD_DIR/ytdlp_wrapper_tests"
+"$TEST_BUILD_DIR/mixcloud_api_tests"
+"$TEST_BUILD_DIR/range_fetch_tests"
+"$TEST_BUILD_DIR/search_service_tests"
+"$TEST_BUILD_DIR/cloud_config_tests"
 
 core_tests_build
 core_tests_run

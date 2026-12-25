@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -37,6 +38,8 @@ class string8 : public string_base {
 public:
     void set_string(const char* text) override { m_text = text ? text : ""; }
     const char* get_ptr() const override { return m_text.c_str(); }
+    const char* c_str() const { return m_text.c_str(); }
+    string8& operator<<(const char* text) { m_text += text; return *this; }
 
 private:
     std::string m_text;
@@ -45,7 +48,9 @@ private:
 } // namespace pfc
 
 namespace console {
-inline void info(const char*) {}
+inline std::vector<std::string> lines;
+inline void info(const char* text) { lines.push_back(text); }
+inline void error(const char* text) { lines.push_back(text); }
 } // namespace console
 
 // Counts its references itself; in the SDK fb2k::service_new adds that.
@@ -103,6 +108,36 @@ template <typename T, typename... Args>
 service_ptr_t<T> service_new(Args&&... args) {
     return service_ptr_t<T>(new T(std::forward<Args>(args)...));
 }
+
+class string : public service_base {
+public:
+    explicit string(std::string text) : m_text(std::move(text)) {}
+    const char* c_str() const { return m_text.c_str(); }
+
+private:
+    std::string m_text;
+};
+typedef service_ptr_t<string> stringRef;
+
+// Keeps the values in memory. Bools are integers, as in the SDK.
+class configStore : public service_base {
+public:
+    static service_ptr_t<configStore> get() {
+        static service_ptr_t<configStore> store(new configStore);
+        return store;
+    }
+    int64_t getConfigInt(const char* key, int64_t fallback) { return ints.count(key) ? ints[key] : fallback; }
+    void setConfigInt(const char* key, int64_t value) { ints[key] = value; }
+    bool getConfigBool(const char* key, bool fallback) { return getConfigInt(key, fallback) != 0; }
+    void setConfigBool(const char* key, bool value) { setConfigInt(key, value); }
+    stringRef getConfigString(const char* key, const char* fallback) {
+        return stringRef(new string(strings.count(key) ? strings[key] : fallback));
+    }
+    void setConfigString(const char* key, const char* value) { strings[key] = value; }
+
+    std::map<std::string, int64_t> ints;
+    std::map<std::string, std::string> strings;
+};
 
 } // namespace fb2k
 
