@@ -74,24 +74,21 @@ See [docs/levelmeter.md](../../docs/levelmeter.md) for the full settings referen
 foo_jl_levelmeter_mac/
 ├── src/
 │   ├── Core/
-│   │   ├── CoreNames.h                # The names of core/levelmeter for the Mac code
-│   │   ├── LevelMeterThemes.h         # Colour theme presets (pure C++)
-│   │   └── LevelMeterConfig.h         # Config keys, defaults, configStore accessors and loaders
+│   │   └── CoreNames.h                # The names of core/levelmeter for the renderer
 │   ├── UI/
 │   │   ├── MeterRenderer.h/mm         # Digital and analog drawing (no SDK; used by the preview tool)
-│   │   ├── LevelMeterView.h/mm        # Flipped view, clicks and context menu
-│   │   ├── LevelMeterController.h/mm  # View controller, 60 fps timer, track changes, quit handling
-│   │   └── LevelMeterPreferences.h/mm # Preferences page
+│   │   ├── LevelMeterView.h/mm        # Flipped view with three layers, clicks
+│   │   ├── LevelMeterController.h/mm  # View controller, 60 fps timer, glass, appearance
+│   │   └── LevelMeterPreferences.h/mm # Preferences page, drawn from the rows in core
 │   ├── Integration/
-│   │   ├── MeterSource.h/cpp          # Sample pull from the visualisation stream (SDK boundary)
 │   │   ├── ComponentInfo.h            # Component, layout and preferences names
-│   │   └── Main.mm                    # UI element and component registration
+│   │   └── Main.mm                    # Registration of the component, UI element and preferences page
 │   ├── fb2k_sdk.h                     # SDK configuration
 │   └── Prefix.pch                     # Precompiled header
 ├── Tests/
-│   ├── LevelMeterConfigTests.cpp      # What each stored setting does
-│   ├── fixtures/                      # Table of the settings, reference pictures
-│   └── stubs/                         # Settings store in memory instead of the SDK
+│   ├── LevelMeterPreferencesTests.mm  # The preferences page against the recorded table
+│   ├── fixtures/                      # Reference pictures
+│   └── stubs/                         # The SDK names that the page's test needs
 ├── Tools/
 │   └── MeterPreview.mm                # PNG renderer behind Scripts/preview.sh
 ├── Resources/
@@ -100,7 +97,7 @@ foo_jl_levelmeter_mac/
 └── README.md
 ```
 
-The signal code lies in `core/levelmeter/` at the root of the repository, with its tests in `tests/`:
+Signal code, settings and logic lie in `core/levelmeter/` at the root of the repository, with its tests in `tests/`:
 
 | File | Contents |
 |------|----------|
@@ -112,11 +109,17 @@ The signal code lies in `core/levelmeter/` at the root of the repository, with i
 | `MeterScale.h/cpp` | dB-to-position mapping, tick labels, VU face geometry |
 | `MeterLayout.h/cpp` | Placement of bars, readouts, figures |
 | `DisplaySettings.h` | Renderer settings and palette |
+| `LevelMeterConfig.h` | Setting keys, defaults, limits, loaders |
+| `LevelMeterThemes.h` | Colour theme presets |
+| `MeterSession.h/cpp` | One panel from tick to tick: falling, rest, new track, resets |
+| `MeterDisplay.h/cpp` | What the panel's layers show, context menu |
+| `MeterPreferences.h/cpp` | Rows, texts and rules of the preferences page |
+| `fb2k/` | SDK layer: sample source, panel, quit and track services, ids |
 
 ## Technical Details
 
-- Samples come from `visualisation_stream_v2::get_chunk_absolute`; each frame reads the audio played since the previous frame, with a 1 s backlog so loudness misses no audio after a late frame.
-- `core/levelmeter` is plain C++ without SDK or Cocoa and is unit-tested standalone; the tests gate the build.
+- Samples come from the visualisation stream through `core/fb2k` (`VisStreamPull`); each frame reads the audio played since the previous frame, with a 1 s backlog so loudness misses no audio after a late frame.
+- `core/levelmeter` is plain C++ without SDK (but for `fb2k/`) or Cocoa and is unit-tested standalone; the tests gate the build.
 - `MeterRenderer` needs only Cocoa, so `Scripts/preview.sh` can draw real meter panels (fed by the real engine) to PNG for design checks.
 - A 60 fps `NSTimer` drives the view; the meter keeps measuring while its window is covered and stops measuring and redrawing once every reading has fallen to rest.
 - An `initquit` service releases all live streams before service teardown; holding a stream through shutdown aborts the app.
