@@ -11,6 +11,7 @@
 #import "../Integration/BpmDependency.h"
 #include "../Core/WaveformConfig.h"
 #include "../Core/ConfigHelper.h"
+#include "DesignSettings.h"
 #include "../Core/WaveformThemes.h"
 #include "../Core/WaveformService.h"
 #include "../Core/WaveformColorMap.h"
@@ -46,6 +47,12 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
 @interface WaveformPreferences () {
     WaveformFlippedView *_page;
     int _columns;                               // as built: 2, or 3 in a wide panel
+
+    // What draws the seekbar: Classic, or a category of GPU designs
+    NSPopUpButton *_categoryPopup;
+    NSPopUpButton *_designPopup;
+    NSMutableArray<NSSlider *> *_paramSliders;       // the design's, in its order (tag)
+    NSMutableArray<NSTextField *> *_paramLabels;     // their values
 
     // Appearance
     NSPopUpButton *_stylePopup;
@@ -254,21 +261,24 @@ static NSString *formatCacheBytes(size_t bytes) {
     JLAddPreferencesInfoButton(_page, title, self, @selector(showComponentInfo:));
     y += 32;
 
+    // The played part and the zoom are Classic's: a design draws its own
+    const bool classic = waveseek::gpu::storedCategory() == 0;
     // The columns come out about equally tall either way
     const CGFloat step = kColumnWidth + kColumnGap;
     if (columns >= 3) {
         const CGFloat first = [self buildAppearanceAtX:kMargin y:y];
         const CGFloat second = [self buildOverlaysAtX:kMargin + step y:y];
-        CGFloat third = [self buildPlayedAtX:kMargin + 2 * step y:y];
-        third = [self buildScalesAtX:kMargin + 2 * step y:third + kCardGap];
-        third = [self buildZoomAtX:kMargin + 2 * step y:third + kCardGap];
+        CGFloat third = y;
+        if (classic) third = [self buildPlayedAtX:kMargin + 2 * step y:third] + kCardGap;
+        third = [self buildScalesAtX:kMargin + 2 * step y:third];
+        if (classic) third = [self buildZoomAtX:kMargin + 2 * step y:third + kCardGap];
         y = std::max({ first, second, third }) + kCardGap;
     } else {
         CGFloat left = [self buildAppearanceAtX:kMargin y:y];
         left = [self buildScalesAtX:kMargin y:left + kCardGap];
-        left = [self buildZoomAtX:kMargin y:left + kCardGap];
+        if (classic) left = [self buildZoomAtX:kMargin y:left + kCardGap];
         CGFloat right = [self buildOverlaysAtX:kMargin + step y:y];
-        right = [self buildPlayedAtX:kMargin + step y:right + kCardGap];
+        if (classic) right = [self buildPlayedAtX:kMargin + step y:right + kCardGap];
         y = std::max(left, right) + kCardGap;
     }
     y = [self buildCacheAtX:kMargin y:y width:pageWidth(columns) - 2 * kMargin];
@@ -277,10 +287,8 @@ static NSString *formatCacheBytes(size_t bytes) {
     [self updateCacheStatus];
 }
 
-- (CGFloat)buildAppearanceAtX:(CGFloat)cardX y:(CGFloat)top {
-    const CGFloat x = cardX + kCardPad, w = kColumnWidth - 2 * kCardPad;
-    CGFloat y = [self addCardTitle:@"Appearance" x:x y:top + kCardPad];
-
+// Classic's style, tint, bands and channels
+- (CGFloat)addClassicStyleX:(CGFloat)x y:(CGFloat)y width:(CGFloat)w {
     y = [self addHeading:@"Style" x:x y:y width:w];
     // Tags are the stored values: the classic styles keep their original 0-2
     _stylePopup = [self addPopup:@[] action:@selector(styleChanged:) x:x y:&y width:w];
@@ -325,6 +333,78 @@ static NSString *formatCacheBytes(size_t bytes) {
                    "centre line, each at twice the height."
                 x:x y:&y width:w lines:1];
     y += kRowGap;
+    return y;
+}
+
+// A design's name, idea, and a slider for each of its params
+- (CGFloat)addDesign:(const waveseek::gpu::Design &)design category:(int)category x:(CGFloat)x y:(CGFloat)y width:(CGFloat)w {
+    y = [self addHeading:@"Design" x:x y:y width:w];
+    _designPopup = [self addPopup:@[] action:@selector(designChanged:) x:x y:&y width:w];
+    for (const waveseek::gpu::Design *d : waveseek::gpu::designsIn(category)) {
+        [_designPopup addItemWithTitle:[NSString stringWithUTF8String:d->title.c_str()]];
+        _designPopup.lastItem.tag = d->number;
+    }
+    [_designPopup selectItemWithTag:design.number];
+    [self addHint:[NSString stringWithUTF8String:design.tagline.c_str()] x:x y:&y width:w lines:2];
+    y += kRowGap;
+
+    _paramSliders = [NSMutableArray array];
+    _paramLabels = [NSMutableArray array];
+    const std::vector<float> values = waveseek::gpu::storedParams(design);
+    for (size_t i = 0; i < design.params.size(); ++i) {
+        const waveseek::gpu::DesignParam &param = design.params[i];
+        NSTextField *name = [self addSmallLabel:[NSString stringWithUTF8String:param.label.c_str()]
+                                          frame:NSMakeRect(x, y, w - 52, 15)];
+        name.lineBreakMode = NSLineBreakByTruncatingTail;
+        name.toolTip = name.stringValue;
+        NSTextField *value = [self addSmallLabel:@"" frame:NSMakeRect(x + w - 50, y, 50, 15)];
+        value.alignment = NSTextAlignmentRight;
+        value.textColor = [NSColor secondaryLabelColor];
+        y += 16;
+        NSSlider *slider = [NSSlider sliderWithValue:values[i] minValue:param.minValue maxValue:param.maxValue
+                                              target:self action:@selector(paramChanged:)];
+        slider.continuous = YES;
+        slider.controlSize = NSControlSizeSmall;
+        slider.tag = (NSInteger)i;
+        slider.frame = NSMakeRect(x, y, w, 20);
+        slider.accessibilityLabel = name.stringValue;
+        [_page addSubview:slider];
+        [_paramSliders addObject:slider];
+        [_paramLabels addObject:value];
+        y += 25;
+    }
+    [self updateParamLabels];
+    NSButton *reset = [NSButton buttonWithTitle:@"Reset to Defaults" target:self action:@selector(resetDesignClicked:)];
+    reset.controlSize = NSControlSizeSmall;
+    reset.font = [NSFont systemFontOfSize:11];
+    [reset sizeToFit];
+    reset.frameOrigin = NSMakePoint(x, y);
+    [_page addSubview:reset];
+    return y + reset.frame.size.height + kRowGap + 4;
+}
+
+- (CGFloat)buildAppearanceAtX:(CGFloat)cardX y:(CGFloat)top {
+    const CGFloat x = cardX + kCardPad, w = kColumnWidth - 2 * kCardPad;
+    CGFloat y = [self addCardTitle:@"Appearance" x:x y:top + kCardPad];
+
+    y = [self addHeading:@"Category" x:x y:y width:w];
+    _categoryPopup = [self addPopup:@[] action:@selector(categoryChanged:) x:x y:&y width:w];
+    for (int c = 0; c < waveseek::gpu::kCategoryCount; ++c) {
+        [_categoryPopup addItemWithTitle:[NSString stringWithUTF8String:waveseek::gpu::kCategories[c]]];
+        _categoryPopup.lastItem.tag = c;
+    }
+    const int category = waveseek::gpu::storedCategory();
+    [_categoryPopup selectItemWithTag:category];
+    [self addHint:category == 0 ? @"The seekbar's own styles. The other categories are animated designs drawn by the GPU."
+                                : @"Animated designs drawn by the GPU. They show the whole track; zoom is Classic's."
+                x:x y:&y width:w lines:2];
+    y += kRowGap;
+
+    if (const waveseek::gpu::Design *design = waveseek::gpu::storedDesign(category)) {
+        y = [self addDesign:*design category:category x:x y:y width:w];
+    } else {
+        y = [self addClassicStyleX:x y:y width:w];
+    }
 
     // Theme presets, and the four colours they set
     y = [self addHeading:@"Colours" x:x y:y width:w];
@@ -348,6 +428,15 @@ static NSString *formatCacheBytes(size_t bytes) {
         }
         y += 28;
     }
+    if (const waveseek::gpu::Design *design = waveseek::gpu::storedDesign(category)) {
+        const bool wave = waveseek::gpu::readsWaveColour(*design), background = waveseek::gpu::readsBackground(*design);
+        [self addHint:wave && background ? @"This design uses both colours, with some of its own."
+                      : wave             ? @"This design uses the wave colour and its own background."
+                      : background       ? @"This design has its own colours over the background colour."
+                                         : @"This design has its own colours; a light or dark background picks which."
+                    x:x y:&y width:w lines:1];
+        y += 6;
+    }
     // Which pair is drawn: in ColorMode order
     [self addSmallLabel:@"Use" frame:NSMakeRect(x, y + 5, 70, 15)];
     _colorModePopup = [self addPopup:@[ @"System", @"Light mode", @"Dark mode" ]
@@ -356,9 +445,11 @@ static NSString *formatCacheBytes(size_t bytes) {
                    "dark appearance." x:x y:&y width:w lines:1];
     y += kRowGap;
 
-    _glassBackgroundCheckbox = [self addCheckbox:@"Glass background"
-                                            hint:@"Translucent blur behind the waveform instead of the background colour."
-                                               x:x y:&y width:w];
+    if (category == 0) {
+        _glassBackgroundCheckbox = [self addCheckbox:@"Glass background"
+                                                hint:@"Translucent blur behind the waveform instead of the background colour."
+                                                   x:x y:&y width:w];
+    }
     _lockRelativeCheckbox = [self addCheckbox:@"Locked size follows the screen"
                                          hint:@"With Lock Width or Lock Height (right-click the seekbar), the size "
                                                "stays the same share of the screen on another display or resolution."
@@ -504,9 +595,11 @@ static NSString *formatCacheBytes(size_t bytes) {
     _timeRulerCheckbox = [self addCheckbox:@"Time ruler below the waveform"
                                       hint:@"Ticks and m:ss labels; off gives the waveform full height."
                                          x:x y:&y width:w];
-    _levelScaleCheckbox = [self addCheckbox:@"Level scale on the right"
-                                       hint:@"dB labels in a gutter; off gives the waveform full width."
-                                          x:x y:&y width:w];
+    if (waveseek::gpu::storedCategory() == 0) {
+        _levelScaleCheckbox = [self addCheckbox:@"Level scale on the right"
+                                           hint:@"dB labels in a gutter; off gives the waveform full width."
+                                              x:x y:&y width:w];
+    }
     return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
 }
 
@@ -781,6 +874,60 @@ static NSString *formatCacheBytes(size_t bytes) {
     _styleHint.stringValue = hint;
     _bodyTintPopup.enabled = _stylePopup.selectedTag == StyleLayered;
     _gradientBandsPopup.enabled = _stylePopup.selectedTag == StyleSolid;
+}
+
+// The page has other controls for each category and design: built again once
+// the popup that asked for it is done
+- (void)rebuildPage {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [strongSelf.view.window makeFirstResponder:nil];
+        for (NSView *view in [strongSelf->_page.subviews copy]) [view removeFromSuperview];
+        [strongSelf buildUIColumns:strongSelf->_columns];
+        [strongSelf loadSettings];
+    });
+}
+
+- (void)categoryChanged:(id)sender {
+    waveseek::gpu::storeCategory((int)_categoryPopup.selectedTag);
+    [self notifySettingsChanged];
+    [self rebuildPage];
+}
+
+- (void)designChanged:(id)sender {
+    const int category = waveseek::gpu::storedCategory();
+    for (const waveseek::gpu::Design *d : waveseek::gpu::designsIn(category)) {
+        if (d->number == _designPopup.selectedTag) waveseek::gpu::storeDesign(category, *d);
+    }
+    [self notifySettingsChanged];
+    [self rebuildPage];
+}
+
+- (void)updateParamLabels {
+    for (NSUInteger i = 0; i < _paramSliders.count; ++i) {
+        const double span = _paramSliders[i].maxValue - _paramSliders[i].minValue;
+        _paramLabels[i].stringValue = [NSString stringWithFormat:@"%.*f", span >= 50 ? 0 : span >= 5 ? 1 : span >= 0.2 ? 2 : 4,
+                                                                 _paramSliders[i].doubleValue];
+    }
+}
+
+- (void)paramChanged:(NSSlider *)sender {
+    const waveseek::gpu::Design *design = waveseek::gpu::storedDesign(waveseek::gpu::storedCategory());
+    if (!design) return;
+    waveseek::gpu::storeParam(*design, (size_t)sender.tag, sender.floatValue);
+    [self updateParamLabels];
+    [self notifySettingsChanged];
+}
+
+- (void)resetDesignClicked:(id)sender {
+    const waveseek::gpu::Design *design = waveseek::gpu::storedDesign(waveseek::gpu::storedCategory());
+    if (!design) return;
+    waveseek::gpu::resetParams(*design);
+    for (NSSlider *slider in _paramSliders) slider.floatValue = design->params[(size_t)slider.tag].defaultValue;
+    [self updateParamLabels];
+    [self notifySettingsChanged];
 }
 
 - (void)styleChanged:(id)sender {

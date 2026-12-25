@@ -34,6 +34,7 @@ struct WaveformData;
 // Waveform data update
 // nullable: a failed or abandoned scan reports "no waveform" with a null pointer
 - (void)updateWaveformData:(nullable const WaveformData *)waveform;
+- (void)handleQuit;
 
 @end
 

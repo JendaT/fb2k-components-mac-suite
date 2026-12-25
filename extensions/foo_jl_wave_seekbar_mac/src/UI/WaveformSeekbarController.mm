@@ -18,6 +18,9 @@
 #include "../Core/ShellHostParams.h"
 #include "../../../../shared/jl_beatgrid_api.h"
 #include "../Integration/BeatLoop.h"
+#import "GpuWaveView.h"
+#include "DesignSettings.h"
+#include "../Integration/GpuLiveData.h"
 #include <cmath>
 #include <memory>
 
@@ -53,6 +56,15 @@ public:
     // a settings reload never writes them
     waveseek_host::HostSlot _hostSlot;
     waveseek_host::SlotPresentation _host;
+    // A GPU design under the seekbar view, when its category is chosen
+    GpuWaveView *_gpuView;
+    const waveseek::gpu::Design *_design;           // chosen and usable; null: Classic
+    std::string _failedDesign;                      // could not be drawn: Classic until another is chosen
+    std::shared_ptr<const waveseek::gpu::TrackFeatures> _features;   // the current track's
+    BOOL _featuresFailed;                           // this track has none: Classic for it
+    ListenerId _featuresListenerId;
+    std::unique_ptr<waveseek::gpu::LiveData> _liveData;
+    BOOL _quitting;
 }
 
 @property (nonatomic, readwrite) WaveformSeekbarView *waveformView;
@@ -100,6 +112,7 @@ public:
     self.view = container;
 
     [self updateColorMode];
+    [self updateDesign];
     [self updateGlassBackground];
 }
 
@@ -124,7 +137,7 @@ public:
 // In a JL Shell slot there is no blur of its own: the shell's surface shows through
 - (void)updateGlassBackground {
     using namespace waveform_config;
-    BOOL glass = _host.ownBlur && getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
+    BOOL glass = !self.waveformView.designActive && _host.ownBlur && getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
     if (glass == (_glassEffectView != nil)) return;
 
     if (glass) {
@@ -142,6 +155,7 @@ public:
 
 - (void)handleSettingsChanged:(NSNotification *)notification {
     [self updateColorMode];
+    [self updateDesign];
     [self updateGlassBackground];
     [self applyLockedSize];   // following the screen switched on or off
     // The mixer's gapless loop needs its DSP in the playback chain, and a
@@ -153,9 +167,158 @@ public:
     // The fine detail switched on or off
     if (!WaveformService::detailEnabled()) {
         [self dropDetail];
-    } else if (!_detail && _storedWaveform && _currentTrack.is_valid()) {
+    } else if (!_design && !_detail && _storedWaveform && _currentTrack.is_valid()) {
         getWaveformService().requestDetail(_currentTrack);
     }
+}
+
+#pragma mark - GPU Design
+
+// The chosen design, or Classic: from the settings, the track (no features:
+// Classic for it) and whether the design could be drawn
+- (void)updateDesign {
+    using namespace waveseek::gpu;
+    if (_quitting) return;
+    const Design *chosen = storedDesign(storedCategory());
+    if (chosen && chosen->slug != _failedDesign) {
+        _failedDesign.clear();
+        std::string reason;
+        if (!sharedDevice(&reason)) {
+            _failedDesign = chosen->slug;
+            FB2K_console_formatter() << "[WaveSeek] " << chosen->title.c_str() << " can't be drawn on this Mac, "
+                                        "drawing Classic: " << reason.c_str();
+        }
+    }
+    _design = chosen && _failedDesign.empty() ? chosen : nullptr;
+    WaveformService::featuresWanted(_design != nullptr);
+
+    if (!_design) {
+        [_gpuView shutdown];
+        [_gpuView removeFromSuperview];
+        _gpuView = nil;
+        _liveData.reset();
+        [self showDesign];
+        return;
+    }
+    if (!_gpuView) {
+        _liveData = std::make_unique<LiveData>();
+        _gpuView = [[GpuWaveView alloc] initWithFrame:self.view.bounds];
+        [self.view addSubview:_gpuView positioned:NSWindowBelow relativeTo:self.waveformView];
+        __weak typeof(self) weakSelf = self;
+        _gpuView.onFailure = ^(NSString *message) {
+            [weakSelf designFailed:message];
+        };
+        _gpuView.liveData = ^BOOL(float *bands, float *stereo) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            return strongSelf && strongSelf->_liveData && strongSelf->_liveData->read(bands, stereo);
+        };
+        [self waveformSeekbarViewColorsChanged:self.waveformView];
+        [_gpuView setFeatures:_features];
+    }
+    [_gpuView setDesign:_design->slug params:storedParams(*_design)];
+    // The waveform's own scan brings them when it is still running
+    if (!_features && !_featuresFailed && _storedWaveform && _currentTrack.is_valid()) {
+        getWaveformService().requestFeatures(_currentTrack);
+    }
+    [self showDesign];
+}
+
+// The design takes the view while a track is there that has features, or may get them
+- (void)showDesign {
+    const BOOL track = _currentTrack.is_valid() && self.waveformView.trackDuration > 0.0;
+    const BOOL active = _design && track && !_featuresFailed;
+    const BOOL changed = self.waveformView.designActive != active;
+    _gpuView.hidden = !active;
+    self.waveformView.designActive = active;
+    self.waveformView.designWaiting = active && !_features;
+    if (active) {
+        [self placeDesign];
+        [self updateDesignGrid];
+        [_gpuView setPosition:self.waveformView.playbackPosition * self.waveformView.trackDuration
+                      playing:self.waveformView.playing];
+    }
+    if (changed) {
+        [self updateGlassBackground];
+        [self.waveformView refreshDisplay];
+        // The zoom's fine detail is Classic's
+        if (!active && !_detail && _storedWaveform && _currentTrack.is_valid() && WaveformService::detailEnabled()) {
+            getWaveformService().requestDetail(_currentTrack);
+        }
+    }
+}
+
+// Where the waveform is, so the design's cursor is where clicks and markers are
+- (void)placeDesign {
+    if (!_gpuView) return;
+    const NSRect frame = [self.view convertRect:self.waveformView.designRect fromView:self.waveformView];
+    if (!NSEqualRects(frame, _gpuView.frame)) _gpuView.frame = frame;
+}
+
+- (void)designFailed:(NSString *)message {
+    if (!_design) return;
+    FB2K_console_formatter() << "[WaveSeek] " << _design->title.c_str() << " can't be drawn, drawing Classic: "
+                             << message.UTF8String;
+    _failedDesign = _design->slug;
+    [self updateDesign];
+    [self updateGlassBackground];
+}
+
+- (void)updateFeatures:(std::shared_ptr<const waveseek::gpu::TrackFeatures>)features {
+    if (features && !features->isValid()) features = nullptr;
+    if (!features && _features) return;
+    _features = features;
+    _featuresFailed = !features;
+    if (!features && _design) {
+        FB2K_console_formatter() << "[WaveSeek] No analysis for the design for this track, drawing Classic";
+    }
+    [_gpuView setFeatures:_features];
+    [self showDesign];
+}
+
+- (void)dropFeatures {
+    _features.reset();
+    _featuresFailed = NO;
+    [_gpuView setFeatures:nullptr];
+}
+
+// BPM Analyzer's tempo when it has a grid (none is asked for), else the analysis' own
+- (void)updateDesignGrid {
+    if (!_gpuView) return;
+    double bpm = 0.0, anchor = 0.0;
+    if (_phraseGrid) {
+        bpm = _phraseGrid->summary.bpm;
+        anchor = _phraseGrid->summary.anchor_seconds;
+    } else if (_grids.is_valid() && _currentTrack.is_valid() && _grids->get_status(_currentTrack) == jl_beatgrid::ready) {
+        waveseek::PhraseGrid grid;
+        pfc::array_t<jl_beat_region> regions;
+        pfc::array_t<jl_bar_stat> bars;
+        if (_grids->get(_currentTrack, grid.summary, regions, bars)) {
+            bpm = grid.summary.bpm;
+            anchor = grid.summary.anchor_seconds;
+        }
+    }
+    [_gpuView setBeatGridBpm:bpm > 0.0 ? bpm : 0.0 anchor:anchor];
+}
+
+- (void)waveformSeekbarView:(WaveformSeekbarView *)view willSeekToTime:(double)time {
+    [_gpuView seekFrom:view.playbackPosition * view.trackDuration to:time];
+}
+
+- (void)waveformSeekbarView:(WaveformSeekbarView *)view mouseAt:(NSPoint)point inside:(BOOL)inside {
+    if (inside) [_gpuView setMousePoint:[_gpuView convertPoint:point fromView:view]];
+    else [_gpuView clearMouse];
+}
+
+- (void)waveformSeekbarViewColorsChanged:(WaveformSeekbarView *)view {
+    if (_gpuView) [_gpuView setBackgroundColor:view.backgroundColor waveColor:view.waveformColor highlightColor:nil];
+}
+
+// foobar2000 quits: nothing may use the GPU or make a visualisation stream after this
+- (void)handleQuit {
+    _quitting = YES;
+    _design = nullptr;
+    [_gpuView shutdown];
+    if (_liveData) _liveData->shutdown();
 }
 
 #pragma mark - Beat Grid
@@ -195,6 +358,7 @@ public:
             // The view takes the new grid before the old one is released
             self.waveformView.phraseGrid = grid.get();
             _phraseGrid = grid;
+            [self updateDesignGrid];
             FB2K_console_formatter() << "[WaveSeek] Beat grid: " << pfc::format_float(grid->summary.bpm, 0, 2) << " BPM, "
                                      << grid->bars.size() << " bars, "
                                      << (grid->sections.empty() ? 1 : grid->sections.size()) << " grid(s)";
@@ -215,6 +379,7 @@ public:
 - (void)beatgridReady:(const metadb_handle_ptr &)item {
     if (_currentTrack.is_valid() && item.is_valid() && _currentTrack->get_location() == item->get_location()) {
         [self fetchPhraseGrid];
+        [self updateDesignGrid];
     }
 }
 
@@ -235,6 +400,7 @@ public:
 - (void)viewDidLayout {
     [super viewDidLayout];
     JLPixelSnapContent(self.view, self.waveformView);
+    [self placeDesign];
 }
 
 - (void)viewDidLoad {
@@ -313,6 +479,17 @@ public:
             }
         });
 
+    // What the GPU designs draw from; gathered with the waveform or after it
+    _featuresListenerId = getWaveformService().addFeaturesListener(
+        [weakSelf](const metadb_handle_ptr& track, std::shared_ptr<const waveseek::gpu::TrackFeatures> features) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (strongSelf->_currentTrack.is_valid() && track.is_valid() &&
+                strongSelf->_currentTrack->get_location() == track->get_location()) {
+                [strongSelf updateFeatures:features];
+            }
+        });
+
     // Check if something is already playing
     [self syncWithCurrentPlayback];
 }
@@ -358,6 +535,8 @@ public:
     // Remove only our listeners from the waveform service
     getWaveformService().removeListener(_waveformListenerId);
     getWaveformService().removeDetailListener(_detailListenerId);
+    getWaveformService().removeFeaturesListener(_featuresListenerId);
+    [_gpuView shutdown];
     if (_grids.is_valid() && _gridNotify.is_valid()) _grids->remove_notify(_gridNotify);
 }
 
@@ -401,6 +580,7 @@ public:
 - (void)handleNewTrack:(metadb_handle_ptr)track duration:(double)duration bpm:(double)bpm {
     [self dropDetail];
     [self dropPhraseGrid];
+    [self dropFeatures];
     _currentTrack = track;
     _isPaused = NO;
     _storedWaveform.reset();  // Clear previous waveform
@@ -411,6 +591,7 @@ public:
     self.waveformView.playing = YES;
     self.waveformView.waveformData = nil;
     self.waveformView.analyzing = YES;  // Show "Analyzing..." message
+    [self showDesign];
 
     [self.waveformView refreshDisplay];
 
@@ -428,6 +609,8 @@ public:
 - (void)handlePlaybackStop {
     [self dropDetail];
     [self dropPhraseGrid];
+    [self dropFeatures];
+    if (_liveData) _liveData->release();
     _currentTrack.release();
     _isPaused = NO;
     _storedWaveform.reset();  // Release stored waveform
@@ -439,6 +622,7 @@ public:
     self.waveformView.playbackPosition = 0.0;
     self.waveformView.playing = NO;
     self.waveformView.waveformData = nil;
+    [self showDesign];
 
     [self.waveformView refreshDisplay];
 }
@@ -448,6 +632,7 @@ public:
     // earlier start (a pre-roll)
     if ([self.waveformView ownSeekPendingFor:time]) return;
     if (self.waveformView.trackDuration > 0) {
+        [_gpuView seekFrom:self.waveformView.playbackPosition * self.waveformView.trackDuration to:time];
         self.waveformView.playbackPosition = time / self.waveformView.trackDuration;
         [self.waveformView refreshDisplay];
     }
@@ -465,6 +650,8 @@ public:
     _isPaused = paused;
     self.waveformView.playing = !paused;
 
+    [_gpuView setPosition:self.waveformView.playbackPosition * self.waveformView.trackDuration playing:!paused];
+
     if (paused) {
         [self stopPositionTimer];
     } else {
@@ -481,12 +668,20 @@ public:
     if (!waveform || !waveform->isValid()) {
         _storedWaveform.reset();
         self.waveformView.waveformData = nil;
+        if (!_features) {   // no analysis for a design either
+            _featuresFailed = YES;
+            [self showDesign];
+        }
     } else {
         // Make a copy of the waveform data so it persists (we own this copy)
         _storedWaveform = std::make_unique<WaveformData>(*waveform);
         // Point view to our owned copy
         self.waveformView.waveformData = _storedWaveform.get();
-        if (!_detail && _currentTrack.is_valid() && WaveformService::detailEnabled()) {
+        if (_design) {
+            if (!_features && !_featuresFailed && _currentTrack.is_valid()) {
+                getWaveformService().requestFeatures(_currentTrack);
+            }
+        } else if (!_detail && _currentTrack.is_valid() && WaveformService::detailEnabled()) {
             getWaveformService().requestDetail(_currentTrack);
         }
         if (!_phraseGrid) [self fetchPhraseGrid];
@@ -578,6 +773,7 @@ static const int kAnalysisMaxRetries = 1;
         // On whole device pixels while in sight (a beat loop below runs either way)
         if (self.view.window && !self.view.isHiddenOrHasHiddenAncestor) {
             JLPixelSnapContent(self.view, self.waveformView);
+            if (self.waveformView.designActive) [self placeDesign];
         }
 
         try {
@@ -589,6 +785,7 @@ static const int kAnalysisMaxRetries = 1;
                 position = [self.waveformView displayedTimeFor:position];
                 if (!self.view.window || self.view.isHiddenOrHasHiddenAncestor) return;
                 if (self.waveformView.trackDuration > 0) {
+                    [_gpuView setPosition:position playing:YES];
                     double newPos = position / self.waveformView.trackDuration;
 
                     // Redraw once the cursor moves at least a quarter pixel (of
@@ -600,7 +797,8 @@ static const int kAnalysisMaxRetries = 1;
                                             std::floor(position) != std::floor(oldTime);
 
                     // Animated cursor effects need continuous redraw to stay smooth
-                    const BOOL animatedEffect = self.waveformView.shadePlayedPortion &&
+                    const BOOL animatedEffect = !self.waveformView.designActive &&
+                                                self.waveformView.shadePlayedPortion &&
                                                 self.waveformView.playedDimming > 0 &&
                                                 waveform_config::cursorEffectAnimates((int)self.waveformView.cursorEffect);
 

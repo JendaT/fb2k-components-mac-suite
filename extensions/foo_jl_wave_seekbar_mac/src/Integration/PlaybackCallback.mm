@@ -108,6 +108,15 @@ void PlaybackCallbackManager::onPlaybackTime(double time) {
     (void)time;
 }
 
+void PlaybackCallbackManager::onQuit() {
+    // Main thread, at once: the GPU designs stop before anything is torn down
+    std::lock_guard<std::mutex> lock(g_controllersMutex);
+    for (__weak WaveformSeekbarController* weak : g_controllers) {
+        WaveformSeekbarController* controller = weak;
+        [controller handleQuit];
+    }
+}
+
 void PlaybackCallbackManager::onPlaybackPause(bool paused) {
     dispatch_async(dispatch_get_main_queue(), ^{
         std::lock_guard<std::mutex> lock(g_controllersMutex);
@@ -173,6 +182,7 @@ public:
 
     void on_quit() override {
         beatloop::shutdown();
+        PlaybackCallbackManager::instance().onQuit();
         getWaveformService().shutdown();
     }
 };
