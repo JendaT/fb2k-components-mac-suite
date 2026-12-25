@@ -121,6 +121,13 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/bridge_tests"
 
+echo "==> Compiling unit tests (DashCache)..."
+core_cxx "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/DashCacheTests.mm" \
+    "$PROJECT_DIR/src/Integration/TidalDashCache.mm" \
+    "${LINK_FLAGS[@]}" \
+    -o "$TEST_BUILD_DIR/dash_cache_tests"
+
 # Compares with the results recorded in core/tidal/tests/fixtures.
 echo "==> Compiling unit tests (RecordedBehaviour)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
@@ -151,6 +158,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/search_service_tests"
 "$TEST_BUILD_DIR/album_artist_store_tests"
 "$TEST_BUILD_DIR/source_engine_tests"
+"$TEST_BUILD_DIR/dash_cache_tests"
 
 core_tests_build
 core_tests_run
