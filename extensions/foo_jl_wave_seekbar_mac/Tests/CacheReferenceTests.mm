@@ -35,43 +35,7 @@ namespace std { static time_t standingTime(time_t *) { return g_now; } }
 
 namespace {
 
-class Track : public metadb_handle {
-public:
-    Track(const char *path, t_uint32 subsong, t_filesize size, t_filetimestamp stamp) : _location(path, subsong) {
-        _stats.m_size = size;
-        _stats.m_timestamp = stamp;
-    }
-    const playable_location &get_location() const override { return _location; }
-    t_filestats get_filestats() const override { return _stats; }
-
-    bool format_title(titleformat_hook *, pfc::string_base &, const service_ptr_t<titleformat_object> &, titleformat_text_filter *) override { return false; }
-    void metadb_lock() override {}
-    void metadb_unlock() override {}
-    bool is_info_loaded() const override { return false; }
-    bool get_info(file_info &) const override { return false; }
-    bool get_info_locked(const file_info *&) const override { return false; }
-    bool is_info_loaded_async() const override { return false; }
-    bool get_info_async(file_info &) const override { return false; }
-    bool get_info_async_locked(const file_info *&) const override { return false; }
-    void format_title_from_external_info(const file_info &, titleformat_hook *, pfc::string_base &, const service_ptr_t<titleformat_object> &, titleformat_text_filter *) override {}
-    bool format_title_nonlocking(titleformat_hook *, pfc::string_base &, const service_ptr_t<titleformat_object> &, titleformat_text_filter *) override { return false; }
-    void format_title_from_external_info_nonlocking(const file_info &, titleformat_hook *, pfc::string_base &, const service_ptr_t<titleformat_object> &, titleformat_text_filter *) override {}
-    bool get_browse_info(file_info &, t_filetimestamp &) const override { return false; }
-    bool get_browse_info_locked(const file_info *&, t_filetimestamp &) const override { return false; }
-    bool get_info_ref(metadb_info_container::ptr &) const override { return false; }
-    bool get_async_info_ref(metadb_info_container::ptr &) const override { return false; }
-    void get_browse_info_ref(metadb_info_container::ptr &, metadb_info_container::ptr &) const override {}
-    metadb_info_container::ptr get_info_ref() const override { return nullptr; }
-    metadb_info_container::ptr get_async_info_ref() const override { return nullptr; }
-
-private:
-    playable_location_impl _location;
-    t_filestats _stats;
-};
-
-metadb_handle_ptr track(const char *path, t_uint32 subsong, t_filesize size, t_filetimestamp stamp) {
-    return new service_impl_t<Track>(path, subsong, size, stamp);
-}
+using fakehost::track;
 
 NSString *referencePath(NSString *name) {
     NSString *here = [@(__FILE__) stringByDeletingLastPathComponent];

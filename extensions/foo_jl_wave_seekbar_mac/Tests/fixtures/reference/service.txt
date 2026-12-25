@@ -1,0 +1,174 @@
+# start
+  cache: open
+  cache: older than 180 days go
+  cache: at most 2048 MB
+# one track after the other, then from the cache
+ask for a short one
+  cache: asked for Short.flac, none
+  cache: asked for Short.flac, none
+  cache: waveform of Short.flac
+  caller gets Short.flac: 2 ch, 10.00 s, I -5.17, LRA 15.56, TP 1.65, 1 clips
+  first hears of Short.flac: 2 ch, 10.00 s, I -5.17, LRA 15.56, TP 1.65, 1 clips
+    sums -40.00 -40.00, 40.40 40.40, 28.31 28.31
+  console: [WaveSeek] Analysed file:///Example/Short.flac in time (1 pass): I -5.2 LUFS, LRA 15.6 LU, TP 1.6 dBTP, PLR 6.8, 1 clip runs
+ask for it again
+  cache: asked for Short.flac, there
+  caller gets Short.flac: 2 ch, 10.00 s, I -5.17, LRA 15.56, TP 1.65, 1 clips
+  first hears of Short.flac: 2 ch, 10.00 s, I -5.17, LRA 15.56, TP 1.65, 1 clips
+    sums -40.00 -40.00, 40.40 40.40, 28.31 28.31
+ask for its second part
+  cache: asked for Short.flac:2, none
+  cache: asked for Short.flac:2, none
+  cache: waveform of Short.flac:2
+  first hears of Short.flac:2: 2 ch, 10.00 s, I -5.17, LRA 15.56, TP 1.65, 1 clips
+    sums -40.00 -40.00, 40.40 40.40, 28.31 28.31
+  console: [WaveSeek] Analysed file:///Example/Short.flac in time (1 pass): I -5.2 LUFS, LRA 15.6 LU, TP 1.6 dBTP, PLR 6.8, 1 clip runs
+ask for a long one, in segments
+  cache: asked for Long.flac, none
+  cache: asked for Long.flac, none
+  cache: waveform of Long.flac
+  first hears of Long.flac: 2 ch, 80.00 s, I -5.34, LRA 15.56, TP 1.65, 8 clips
+    sums -280.00 -280.00, 285.20 285.20, 198.49 198.49
+  console: [WaveSeek] Analysed file:///Example/Long.flac in time (3 segments): I -5.3 LUFS, LRA 15.6 LU, TP 1.6 dBTP, PLR 7.0, 8 clip runs
+ask for a mono one
+  cache: asked for Mono.flac, none
+  cache: asked for Mono.flac, none
+  cache: waveform of Mono.flac
+  first hears of Mono.flac: 1 ch, 5.00 s, I -8.17, LRA 1.30, TP 1.65, 1 clips
+    sums -25.00 0.00, 25.40 0.00, 17.70 0.00
+  console: [WaveSeek] Analysed file:///Example/Mono.flac in time (1 pass): I -8.2 LUFS, LRA 1.3 LU, TP 1.6 dBTP, PLR 9.8, 1 clip runs
+ask for six channels
+  cache: asked for Surround.flac, none
+  cache: asked for Surround.flac, none
+  cache: waveform of Surround.flac
+  first hears of Surround.flac: 2 ch, 5.00 s, I -0.11, LRA 1.30, TP 1.65, 1 clips
+    sums -25.00 -25.00, 25.40 25.40, 17.70 17.70
+  console: [WaveSeek] Analysed file:///Example/Surround.flac in time (1 pass): I -0.1 LUFS, LRA 1.3 LU, TP 1.6 dBTP, PLR 1.8, 1 clip runs
+ask for one that can't seek
+  cache: asked for Stream.flac, none
+  cache: asked for Stream.flac, none
+  cache: waveform of Stream.flac
+  first hears of Stream.flac: 2 ch, 70.00 s, I -5.26, LRA 15.56, TP 1.65, 7 clips
+    sums -250.00 -250.00, 254.30 254.30, 177.18 177.18
+  console: [WaveSeek] Analysed file:///Example/Stream.flac in time (1 pass): I -5.3 LUFS, LRA 15.6 LU, TP 1.6 dBTP, PLR 6.9, 7 clip runs
+# failures
+ask for a damaged one
+  cache: asked for Broken.flac, none
+  cache: asked for Broken.flac, none
+  caller gets Broken.flac: nothing
+  first hears of Broken.flac: failed
+  console: Error: [WaveSeek] Scan error: Unsupported format or corrupted file
+  console: Warning: [WaveSeek] Scan failed
+ask for a long damaged one
+  cache: asked for BrokenLong.flac, none
+  cache: asked for BrokenLong.flac, none
+  first hears of BrokenLong.flac: failed
+  console: Error: [WaveSeek] Scan error: Unsupported format or corrupted file
+  console: Warning: [WaveSeek] Scan failed
+ask for one without info
+  cache: asked for NoInfo.flac, none
+  cache: asked for NoInfo.flac, none
+  first hears of NoInfo.flac: failed
+  console: Warning: [WaveSeek] Scan failed
+ask for one the library refuses
+  cache: asked for Refused.flac, none
+  cache: asked for Refused.flac, none
+  first hears of Refused.flac: failed
+  console: Error: Scan exception: Invented refusal
+  console: Warning: [WaveSeek] Scan exception
+ask for no track
+  caller gets no track: nothing
+# requests while one is decoded
+  cache: asked for Held.flac, none
+  cache: asked for Held.flac, none
+scanning Held.flac, not scanning HeldToo.flac
+the same again, without a caller
+  cache: asked for Held.flac, none
+  cache: asked for Held.flac, none
+another
+  cache: asked for HeldToo.flac, none
+  cache: asked for HeldToo.flac, none
+not scanning Held.flac, scanning HeldToo.flac
+  cache: waveform of HeldToo.flac
+  first hears of HeldToo.flac: 2 ch, 5.00 s, I -5.11, LRA 1.30, TP 1.65, 1 clips
+    sums -25.00 -25.00, 25.40 25.40, 17.70 17.70
+  console: [WaveSeek] Analysed file:///Example/HeldToo.flac in time (1 pass): I -5.1 LUFS, LRA 1.3 LU, TP 1.6 dBTP, PLR 6.8, 1 clip runs
+not scanning Held.flac, not scanning HeldToo.flac
+# cancelled
+  cache: asked for Held.flac, none
+  cache: asked for Held.flac, none
+another's: scanning Held.flac
+its own: not scanning Held.flac
+  cache: asked for Held.flac, none
+  cache: asked for Held.flac, none
+all: not scanning Held.flac
+# fine detail
+off by default: heard 0
+without zoom off
+with it on
+ask for detail of Mono.flac
+  cache: asked for detail of Mono.flac, none
+  detail of Mono.flac: 250 blocks, sums -2047900.00 0.00, 2054454.00 0.00
+  cache: detail of Mono.flac
+  cache: at most 64 MB
+  console: [WaveSeek] Analysed file:///Example/Mono.flac in time (1 pass): I -8.2 LUFS, LRA 1.3 LU, TP 1.6 dBTP, PLR 9.8, 1 clip runs
+  console: [WaveSeek] Fine detail: 250 blocks of 160 frames
+ask for detail of Mono.flac
+  cache: asked for detail of Mono.flac, there
+  detail of Mono.flac: 250 blocks, sums -2047900.00 0.00, 2054454.00 0.00
+ask for one with its detail
+  cache: asked for Held.flac, none
+  cache: asked for Held.flac, none
+  cache: waveform of Held.flac
+  detail of Held.flac: 250 blocks, sums -2047900.00 -2041540.00, 2054454.00 2048138.00
+  first hears of Held.flac: 2 ch, 5.00 s, I -5.11, LRA 1.30, TP 1.65, 1 clips
+    sums -25.00 -25.00, 25.40 25.40, 17.70 17.70
+  cache: detail of Held.flac
+  console: [WaveSeek] Analysed file:///Example/Held.flac in time (1 pass): I -5.1 LUFS, LRA 1.3 LU, TP 1.6 dBTP, PLR 6.8, 1 clip runs
+  console: [WaveSeek] Fine detail: 250 blocks of 160 frames
+ask for a long one with its detail
+  cache: asked for Long.flac:1, none
+  cache: asked for Long.flac:1, none
+  cache: waveform of Long.flac:1
+  detail of Long.flac:1: 4000 blocks, sums -22936000.00 -22865200.00, 23021200.00 22950604.00
+  first hears of Long.flac:1: 2 ch, 80.00 s, I -5.34, LRA 15.56, TP 1.65, 8 clips
+    sums -280.00 -280.00, 285.20 285.20, 198.49 198.49
+  cache: detail of Long.flac:1
+  cache: at most 64 MB
+  console: [WaveSeek] Analysed file:///Example/Long.flac in time (3 segments): I -5.3 LUFS, LRA 15.6 LU, TP 1.6 dBTP, PLR 7.0, 8 clip runs
+  console: [WaveSeek] Fine detail: 4000 blocks of 160 frames
+while another is decoded
+  cache: asked for HeldToo.flac:1, none
+  cache: asked for HeldToo.flac:1, none
+  cache: asked for detail of Short.flac, none
+heard 0
+# listeners
+ask for a cached one
+  cache: asked for Mono.flac, there
+  first hears of Mono.flac: 1 ch, 5.00 s, I -8.17, LRA 1.30, TP 1.65, 1 clips
+    sums -25.00 0.00, 25.40 0.00, 17.70 0.00
+  second hears
+  once hears
+ask for and again
+  cache: asked for Mono.flac, there
+  first hears of Mono.flac: 1 ch, 5.00 s, I -8.17, LRA 1.30, TP 1.65, 1 clips
+    sums -25.00 0.00, 25.40 0.00, 17.70 0.00
+  second hears
+ask for without the second
+  cache: asked for Mono.flac, there
+  first hears of Mono.flac: 1 ch, 5.00 s, I -8.17, LRA 1.30, TP 1.65, 1 clips
+    sums -25.00 0.00, 25.40 0.00, 17.70 0.00
+  cache: asked for Mono.flac, there
+  caller gets Mono.flac: 1 ch, 5.00 s, I -8.17, LRA 1.30, TP 1.65, 1 clips
+# the cache's own
+  cache: at most 64 MB
+  cache: cleared
+removed 3, 4000 bytes; 5 entries, 6000 bytes, 2 with detail, 7.5 days
+  cache: asked for Mono.flac, there
+asked directly: there
+# quitting
+  cache: close
+  cache: open
+  cache: at most 64 MB
+  cache: close
+  console: Error: [WaveSeek] Failed to initialize waveform cache

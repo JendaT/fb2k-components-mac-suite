@@ -1,0 +1,532 @@
+//
+//  WaveformServiceReferenceTests.mm
+//  foo_wave_seekbar_mac
+//
+//  A track from the request to the listeners: the cache in front, the decode
+//  behind a fake input, several requests at once, cancelling, the errors and
+//  the fine detail. The order of all that happens is compared line by line
+//  with Tests/fixtures/reference/service.txt as it was recorded.
+//
+//  WAVESEEK_RECORD=1 build/tests/WaveformServiceReferenceTests records anew.
+//
+// TEST_SDK: yes
+// TEST_DEPS: src/Core/WaveformService.cpp src/Core/WaveformScanner.cpp
+//
+
+#include "FakeHost.h"
+#include "ReferenceLines.h"
+#include "TestSupport.h"
+#include "../src/Core/WaveformService.h"
+
+#import <Foundation/Foundation.h>
+#include <atomic>
+#include <cmath>
+#include <condition_variable>
+#include <map>
+#include <set>
+#include <thread>
+
+namespace {
+
+std::mutex g_logMutex;
+std::string g_log;
+size_t g_consoleRead = 0;
+
+// "in 0.12 s" is the computer's
+std::string withoutTime(std::string text) {
+    const size_t in = text.find(" in "), after = in == std::string::npos ? in : text.find(" s (", in);
+    if (after != std::string::npos) text.replace(in, after - in + 2, " in time");
+    return text;
+}
+
+void line(const std::string &text) {
+    std::lock_guard<std::mutex> lock(g_logMutex);
+    g_log += text + "\n";
+}
+// What the background did goes after what the main thread logged meanwhile
+std::vector<std::string> g_background;
+void lineBackground(const std::string &text) {
+    if (NSThread.isMainThread) return line(text);
+    std::lock_guard<std::mutex> lock(g_logMutex);
+    g_background.push_back(text);
+}
+void lineConsole() {
+    std::vector<std::string> background;
+    {
+        std::lock_guard<std::mutex> lock(g_logMutex);
+        background.swap(g_background);
+    }
+    for (const std::string &text : background) line(text);
+    for (; g_consoleRead < fakehost::consoleLines.lines.size(); ++g_consoleRead) {
+        line("  console: " + withoutTime(fakehost::consoleLines.lines[g_consoleRead]));
+    }
+}
+
+void turn(double seconds = 0.02) { CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false); }
+template <class Done> bool until(Done done) {
+    for (int i = 0; i < 3000 && !done(); ++i) turn();
+    return done();
+}
+
+// The sum of a channel's values: what is drawn, whatever way it is packed
+template <class Channels> std::string sums(const Channels &channels) {
+    std::string text;
+    for (const auto &channel : channels) {
+        double sum = 0.0;
+        for (const auto value : channel) sum += (double)value;
+        char part[48];
+        snprintf(part, sizeof part, " %.2f", sum);
+        text += part;
+    }
+    return text;
+}
+std::string describe(const WaveformData &w) {
+    if (!w.isValid()) return "nothing";
+    char text[160];
+    snprintf(text, sizeof text, "%u ch, %.2f s, I %.2f, LRA %.2f, TP %.2f, %u clips", w.channelCount, w.duration,
+             w.summary.integrated, w.summary.range, w.summary.truePeak, (unsigned)w.summary.clipRuns);
+    return text;
+}
+
+// MARK: - The cache
+
+std::mutex g_cacheMutex;
+std::map<std::string, WaveformData> g_waveforms;
+std::map<std::string, WaveformDetail> g_details;
+std::atomic<bool> g_cacheOpens{ true };
+std::atomic<int> g_limits{ 0 };
+
+std::string nameOf(const metadb_handle_ptr &track) {
+    if (!track.is_valid()) return "no track";
+    const std::string path = track->get_path();
+    return path.substr(path.rfind('/') + 1) + (track->get_subsong_index() ? ":" + std::to_string(track->get_subsong_index()) : "");
+}
+
+bool cacheOpen() { line("  cache: open"); return g_cacheOpens; }
+void cacheClose() { line("  cache: close"); }
+std::optional<WaveformData> cachedWaveform(const metadb_handle_ptr &track) {
+    std::lock_guard<std::mutex> lock(g_cacheMutex);
+    const auto found = g_waveforms.find(nameOf(track));
+    line("  cache: asked for " + nameOf(track) + (found == g_waveforms.end() ? ", none" : ", there"));
+    if (found == g_waveforms.end()) return std::nullopt;
+    return found->second;
+}
+bool cacheWaveform(const metadb_handle_ptr &track, const WaveformData &w) {
+    std::lock_guard<std::mutex> lock(g_cacheMutex);
+    g_waveforms[nameOf(track)] = w;
+    line("  cache: waveform of " + nameOf(track));
+    return true;
+}
+std::optional<WaveformDetail> cachedDetail(const metadb_handle_ptr &track) {
+    std::lock_guard<std::mutex> lock(g_cacheMutex);
+    const auto found = g_details.find(nameOf(track));
+    line("  cache: asked for detail of " + nameOf(track) + (found == g_details.end() ? ", none" : ", there"));
+    if (found == g_details.end()) return std::nullopt;
+    return found->second;
+}
+bool cacheDetail(const metadb_handle_ptr &track, const WaveformDetail &d) {
+    std::lock_guard<std::mutex> lock(g_cacheMutex);
+    g_details[nameOf(track)] = d;
+    lineBackground("  cache: detail of " + nameOf(track));
+    return true;
+}
+size_t cachePrune(int days) { line("  cache: older than " + std::to_string(days) + " days go"); return 0; }
+size_t cacheLimit(size_t mb) { lineBackground("  cache: at most " + std::to_string(mb) + " MB"); g_limits++; return 0; }
+
+}  // namespace
+
+WaveformCache &getWaveformCache() {
+    static WaveformCache cache;
+    return cache;
+}
+WaveformCache::WaveformCache() = default;
+WaveformCache::~WaveformCache() = default;
+bool WaveformCache::initialize() { return cacheOpen(); }
+void WaveformCache::close() { cacheClose(); }
+std::optional<WaveformData> WaveformCache::getWaveform(const metadb_handle_ptr &track) const { return cachedWaveform(track); }
+bool WaveformCache::storeWaveform(const metadb_handle_ptr &track, const WaveformData &w) { return cacheWaveform(track, w); }
+std::optional<WaveformDetail> WaveformCache::getDetail(const metadb_handle_ptr &track) const { return cachedDetail(track); }
+bool WaveformCache::storeDetail(const metadb_handle_ptr &track, const WaveformDetail &d) { return cacheDetail(track, d); }
+bool WaveformCache::clearCache() { line("  cache: cleared"); return true; }
+WaveformCache::MissingFilesResult WaveformCache::removeMissingFiles() { return { 3, 4000 }; }
+size_t WaveformCache::pruneOldEntries(int days) { return cachePrune(days); }
+size_t WaveformCache::enforceSizeLimit(size_t mb) { return cacheLimit(mb); }
+WaveformCache::CacheStats WaveformCache::getStats() const { return { 5, 6000, 2, 7.5 }; }
+
+namespace {
+
+// MARK: - The host's input
+
+// While closed, decoders wait before their first chunk
+std::mutex g_gateMutex;
+std::condition_variable g_gate;
+bool g_gateClosed = false;
+std::atomic<int> g_waiting{ 0 };
+void closeGate() { std::lock_guard<std::mutex> lock(g_gateMutex); g_gateClosed = true; }
+void openGate() {
+    { std::lock_guard<std::mutex> lock(g_gateMutex); g_gateClosed = false; }
+    g_gate.notify_all();
+}
+
+struct Sound {
+    double seconds = 0.0;          // 0: no info
+    unsigned rate = 8000, channels = 2, declaredChannels = 2;
+    bool seeks = true, held = false;
+    double breaksAt = -1.0;        // where reading fails
+    unsigned config = 0;           // the default of the channel count
+};
+const std::map<std::string, Sound> &sounds() {
+    static const std::map<std::string, Sound> all = {
+        { "Short.flac", { .seconds = 10.0 } },
+        { "Long.flac", { .seconds = 80.0 } },
+        { "Mono.flac", { .seconds = 5.0, .channels = 1, .declaredChannels = 1 } },
+        { "Surround.flac", { .seconds = 5.0, .channels = 6, .declaredChannels = 6, .config = audio_chunk::channel_config_5point1 } },
+        { "Stream.flac", { .seconds = 70.0, .seeks = false } },
+        { "Held.flac", { .seconds = 5.0, .held = true } },
+        { "HeldToo.flac", { .seconds = 5.0, .held = true } },
+        { "Broken.flac", { .seconds = 5.0, .breaksAt = 2.0 } },
+        // A segment fails, one pass doesn't get there either
+        { "BrokenLong.flac", { .seconds = 80.0, .breaksAt = 70.0 } },
+        { "NoInfo.flac", {} },
+    };
+    return all;
+}
+
+class Decoder : public input_decoder {
+public:
+    explicit Decoder(const Sound &sound) : _sound(sound) {}
+    t_uint32 get_subsong_count() override { return 1; }
+    t_uint32 get_subsong(t_uint32) override { return 0; }
+    void get_info(t_uint32, file_info &, abort_callback &) override {}
+    t_filestats get_file_stats(abort_callback &) override { return {}; }
+    void initialize(t_uint32, unsigned, abort_callback &) override { _frame = 0; }
+    bool run(audio_chunk &chunk, abort_callback &abort) override {
+        if (_sound.held) {
+            std::unique_lock<std::mutex> lock(g_gateMutex);
+            g_waiting++;
+            g_gate.wait(lock, [] { return !g_gateClosed; });
+            g_waiting--;
+        }
+        abort.check();
+        const int64_t total = std::llround(_sound.seconds * _sound.rate);
+        const int64_t count = std::min<int64_t>(1000, total - _frame);
+        if (count <= 0) return false;
+        if (_sound.breaksAt >= 0.0 && _frame >= _sound.breaksAt * _sound.rate) throw exception_io_data();
+        std::vector<audio_sample> samples((size_t)count * _sound.channels);
+        for (int64_t i = 0; i < count; ++i) {
+            const int64_t frame = _frame + i;
+            // Loud and quiet halves of 4 s, a clipped place every 10 s
+            const double level = (frame / (4 * _sound.rate)) % 2 ? 0.1 : 0.6;
+            for (unsigned c = 0; c < _sound.channels; ++c) {
+                const double phase = 2.0 * 3.14159265358979 * (300.0 + 170.0 * c) * (double)(frame % _sound.rate) / _sound.rate;
+                double value = level * std::sin(phase);
+                if (frame % (10 * _sound.rate) < 20) value = 1.0;
+                samples[(size_t)i * _sound.channels + c] = (audio_sample)value;
+            }
+        }
+        chunk.set_data(samples.data(), (size_t)count, _sound.channels, _sound.rate,
+                       _sound.config ? _sound.config : audio_chunk::g_guess_channel_config(_sound.channels));
+        _frame += count;
+        return true;
+    }
+    void seek(double seconds, abort_callback &) override { _frame = std::llround(seconds * _sound.rate); }
+    bool can_seek() override { return _sound.seeks; }
+    bool get_dynamic_info(file_info &, double &) override { return false; }
+    bool get_dynamic_info_track(file_info &, double &) override { return false; }
+    void on_idle(abort_callback &) override {}
+
+private:
+    const Sound _sound;
+    int64_t _frame = 0;
+};
+
+class Inputs : public input_manager_v2 {
+public:
+    service_ptr open(const GUID &, file::ptr, const char *path, bool, abort_callback &, GUID *) override {
+        const std::string text = path;
+        const auto found = sounds().find(text.substr(text.rfind('/') + 1));
+        if (found == sounds().end()) throw exception_io_not_found();
+        return new service_impl_t<Decoder>(found->second);
+    }
+    service_ptr open_v2(const GUID &what, file::ptr hint, const char *path, bool redirect, event_logger::ptr,
+                        abort_callback &abort, GUID *used) override { return open(what, hint, path, redirect, abort, used); }
+};
+service_impl_single_t<Inputs> g_inputs;
+
+class InfoTrack : public fakehost::Track {
+public:
+    explicit InfoTrack(const playable_location &at) : Track(at.get_path(), at.get_subsong(), 1000, 1) {}
+    bool get_info_async(file_info &out) const override {
+        const std::string path = get_location().get_path();
+        const auto found = sounds().find(path.substr(path.rfind('/') + 1));
+        if (found == sounds().end() || found->second.seconds <= 0.0) return false;
+        out.set_length(found->second.seconds);
+        out.info_set_int("channels", found->second.declaredChannels);
+        out.info_set_int("samplerate", found->second.rate);
+        return true;
+    }
+};
+
+class Metadb : public metadb {
+public:
+    void database_lock() override {}
+    void database_unlock() override {}
+    void handle_create(metadb_handle_ptr &out, const playable_location &at) override {
+        if (strstr(at.get_path(), "Refused")) throw std::runtime_error("Invented refusal");
+        out = new service_impl_t<InfoTrack>(at);
+    }
+};
+service_impl_single_t<Metadb> g_metadb;
+
+class MetadbIo : public metadb_io {
+public:
+    bool is_busy() override { return false; }
+    bool is_updating_disabled() override { return false; }
+    bool is_file_updating_blocked() override { return false; }
+    void highlight_running_process() override {}
+    t_load_info_state load_info_multi(metadb_handle_list_cref, t_load_info_type, fb2k::hwnd_t, bool) override { return load_info_success; }
+    t_update_info_state update_info_multi(metadb_handle_list_cref, const pfc::list_base_const_t<file_info *> &, fb2k::hwnd_t, bool) override { return update_info_success; }
+    t_update_info_state rewrite_info_multi(metadb_handle_list_cref, fb2k::hwnd_t, bool) override { return update_info_success; }
+    t_update_info_state remove_info_multi(metadb_handle_list_cref, fb2k::hwnd_t, bool) override { return update_info_success; }
+    void hint_multi(metadb_handle_list_cref, const pfc::list_base_const_t<const file_info *> &, const pfc::list_base_const_t<t_filestats> &, const bit_array &) override {}
+    void hint_multi_async(metadb_handle_list_cref, const pfc::list_base_const_t<const file_info *> &, const pfc::list_base_const_t<t_filestats> &, const bit_array &) override {}
+    void hint_reader(service_ptr_t<input_info_reader>, const char *, abort_callback &) override {}
+    void path_to_handles_simple(const char *, metadb_handle_list_ref) override {}
+    void dispatch_refresh(metadb_handle_list_cref) override {}
+};
+service_impl_single_t<MetadbIo> g_metadbIo;
+
+class Threads : public fb2k::cpuThreadPool {
+public:
+    void runSingle(fb2k::threadEntry::ptr entry) override { std::thread([entry] { entry->run(); }).detach(); }
+    void runMulti(fb2k::threadEntry::ptr entry, size_t runs, bool) override {
+        std::vector<std::thread> threads;
+        for (size_t i = 0; i < runs; ++i) threads.emplace_back([entry] { entry->run(); });
+        for (std::thread &t : threads) t.join();
+    }
+    size_t numRunsSanity(size_t suggested) override { return suggested; }
+};
+service_impl_single_t<Threads> g_threads;
+
+// Only says that the paths are local files
+class LocalFiles : public filesystem {
+public:
+    bool get_canonical_path(const char *path, pfc::string_base &out) override { out = path; return true; }
+    bool is_our_path(const char *path) override { return strncmp(path, "file://", 7) == 0; }
+    bool get_display_path(const char *path, pfc::string_base &out) override { out = path; return true; }
+    void open(service_ptr_t<file> &, const char *, t_open_mode, abort_callback &) override { throw exception_io_not_found(); }
+    void remove(const char *, abort_callback &) override {}
+    void move(const char *, const char *, abort_callback &) override {}
+    bool is_remote(const char *) override { return false; }
+    void get_stats(const char *, t_filestats &, bool &, abort_callback &) override {}
+    void create_directory(const char *, abort_callback &) override {}
+    void list_directory(const char *, directory_callback &, abort_callback &) override {}
+    bool supports_content_types() override { return false; }
+};
+service_impl_single_t<LocalFiles> g_files;
+
+metadb_handle_ptr track(const char *name, t_uint32 subsong = 0) {
+    return new service_impl_t<InfoTrack>(make_playable_location((std::string("file:///Example/") + name).c_str(), subsong));
+}
+
+// MARK: - Scenarios
+
+int g_heard = 0, g_details_heard = 0;
+WaveformReadyCallback told(const char *who) {
+    return [who](const metadb_handle_ptr &t, const WaveformData &w) {
+        line(std::string("  ") + who + " gets " + nameOf(t) + ": " + describe(w));
+    };
+}
+void listen(const char *who) {
+    getWaveformService().addListener([who](const metadb_handle_ptr &t, const WaveformData *w) {
+        g_heard++;
+        line(std::string("  ") + who + " hears of " + nameOf(t) + ": " + (w ? describe(*w) : "failed"));
+        if (w) line("    sums" + sums(w->blockMin) + "," + sums(w->blockMax) + "," + sums(w->blockRms));
+    });
+}
+
+// Asks, and waits for the answer that every listener gets, and for what the background does then
+void ask(const char *what, const metadb_handle_ptr &t, WaveformReadyCallback callback = nullptr,
+         bool (*done)() = nullptr) {
+    line(std::string("ask for ") + what);
+    const int before = g_heard;
+    getWaveformService().requestWaveform(t, std::move(callback));
+    CHECK(until([&] { return g_heard > before && (!done || done()); }), what);
+    lineConsole();
+}
+void setting(const char *key, int64_t value) { fakehost::store.setConfigInt((std::string("foo_wave_seekbar.") + key).c_str(), value); }
+
+void scenario() {
+    WaveformService &service = getWaveformService();
+    line("# start");
+    service.initialize();
+    service.initialize();
+    lineConsole();
+
+    line("# one track after the other, then from the cache");
+    listen("first");
+    ask("a short one", track("Short.flac"), told("caller"));
+    ask("it again", track("Short.flac"), told("caller"));
+    ask("its second part", track("Short.flac", 2));
+    ask("a long one, in segments", track("Long.flac"));
+    ask("a mono one", track("Mono.flac"));
+    ask("six channels", track("Surround.flac"));
+    ask("one that can't seek", track("Stream.flac"));
+
+    line("# failures");
+    ask("a damaged one", track("Broken.flac"), told("caller"));
+    ask("a long damaged one", track("BrokenLong.flac"));
+    ask("one without info", track("NoInfo.flac"));
+    ask("one the library refuses", track("Refused.flac"));
+    line("ask for no track");
+    service.requestWaveform(nullptr, told("caller"));
+    service.requestWaveform(nullptr, nullptr);
+    turn();
+    lineConsole();
+
+    line("# requests while one is decoded");
+    closeGate();
+    service.requestWaveform(track("Held.flac"), nullptr);
+    CHECK(until([] { return g_waiting == 1; }), "the decoder waits");
+    const auto scanning = [&](const char *name) { return std::string(service.isScanning(track(name)) ? "scanning " : "not scanning ") + name; };
+    line(scanning("Held.flac") + ", " + scanning("HeldToo.flac"));
+    line("the same again, without a caller");
+    service.requestWaveform(track("Held.flac"), nullptr);
+    line("another");
+    service.requestWaveform(track("HeldToo.flac"), nullptr);
+    CHECK(until([] { return g_waiting == 2; }), "both wait");
+    line(scanning("Held.flac") + ", " + scanning("HeldToo.flac"));
+    int before = g_heard;
+    openGate();
+    CHECK(until([&] { return g_heard > before; }), "the later one arrives");
+    turn(0.1);
+    lineConsole();
+    line(scanning("Held.flac") + ", " + scanning("HeldToo.flac"));
+
+    line("# cancelled");
+    closeGate();
+    before = g_heard;
+    service.requestWaveform(track("Held.flac"), told("caller"));
+    CHECK(until([] { return g_waiting == 1; }), "the decoder waits");
+    service.cancelRequest(track("Mono.flac"));
+    line("another's: " + scanning("Held.flac"));
+    service.cancelRequest(track("Held.flac"));
+    line("its own: " + scanning("Held.flac"));
+    openGate();
+    CHECK(until([] { return g_waiting == 0; }), "it ends");
+    turn(0.2);
+    closeGate();
+    service.requestWaveform(track("Held.flac"), told("caller"));
+    CHECK(until([] { return g_waiting == 1; }), "the decoder waits");
+    service.cancelAllRequests();
+    line("all: " + scanning("Held.flac"));
+    openGate();
+    CHECK(until([] { return g_waiting == 0; }), "it ends");
+    turn(0.2);
+    CHECK(g_heard == before, "nobody hears of it");
+    lineConsole();
+
+    line("# fine detail");
+    const ListenerId detail = service.addDetailListener([](const metadb_handle_ptr &t, std::shared_ptr<const WaveformDetail> d) {
+        g_details_heard++;
+        line("  detail of " + nameOf(t) + ": " + std::to_string(d->blockCount()) + " blocks, sums" + sums(d->blockMin) + "," + sums(d->blockMax));
+    });
+    service.requestDetail(track("Mono.flac"));
+    turn(0.1);
+    line("off by default: heard " + std::to_string(g_details_heard));
+    setting("zoom_detail", 1);
+    setting("zoom_enabled", 0);
+    line(std::string("without zoom ") + (WaveformService::detailEnabled() ? "on" : "off"));
+    setting("zoom_enabled", 1);
+    line(std::string("with it ") + (WaveformService::detailEnabled() ? "on" : "off"));
+    setting("cache_size_mb", 64);
+    service.requestDetail(nullptr);
+    const auto askDetail = [&](const char *name) {
+        line(std::string("ask for detail of ") + name);
+        const int heard = g_details_heard;
+        service.requestDetail(track(name));
+        CHECK(until([&] { return g_details_heard > heard; }), name);
+    };
+    askDetail("Mono.flac");
+    CHECK(until([] { return g_limits == 2; }), "the limit after the first");
+    lineConsole();
+    askDetail("Mono.flac");
+    setting("cache_size_mb", 0);
+    ask("one with its detail", track("Held.flac"), nullptr,
+        [] { std::lock_guard<std::mutex> lock(g_cacheMutex); return g_details.count("Held.flac") == 1; });
+    setting("cache_size_mb", 64);
+    ask("a long one with its detail", track("Long.flac", 1), nullptr, [] { return g_limits == 3; });
+    line("while another is decoded");
+    closeGate();
+    service.requestWaveform(track("HeldToo.flac", 1), nullptr);
+    CHECK(until([] { return g_waiting == 1; }), "the decoder waits");
+    const int heardBefore = g_details_heard;
+    service.requestDetail(track("Short.flac"));
+    turn(0.2);
+    line("heard " + std::to_string(g_details_heard - heardBefore));
+    service.cancelAllRequests();
+    openGate();
+    CHECK(until([] { return g_waiting == 0; }), "it ends");
+    turn(0.1);
+    lineConsole();
+    service.removeDetailListener(detail);
+    setting("zoom_detail", 0);
+
+    line("# listeners");
+    const ListenerId second = service.addListener([](const metadb_handle_ptr &, const WaveformData *) { line("  second hears"); });
+    // One that goes while it is told: the others still hear of it
+    ListenerId once = 0;
+    once = service.addListener([&](const metadb_handle_ptr &, const WaveformData *) {
+        line("  once hears");
+        getWaveformService().removeListener(once);
+    });
+    ask("a cached one", track("Mono.flac"));
+    ask("and again", track("Mono.flac"));
+    service.removeListener(second);
+    service.removeListener(InvalidListenerId);
+    ask("without the second", track("Mono.flac"));
+    service.removeAllListeners();
+    before = g_heard;
+    service.requestWaveform(track("Mono.flac"), told("caller"));
+    CHECK(g_heard == before, "none left");
+
+    line("# the cache's own");
+    setting("cache_retention_days", 0);
+    service.pruneCache();
+    service.clearCache();
+    const auto missing = service.removeMissingFiles();
+    const auto stats = service.getCacheStats();
+    char text[160];
+    snprintf(text, sizeof text, "removed %zu, %zu bytes; %zu entries, %zu bytes, %zu with detail, %.1f days", missing.entriesRemoved,
+             missing.bytesRemoved, stats.entryCount, stats.totalSizeBytes, stats.detailCount, stats.oldestAccessDays);
+    line(text);
+    line(std::string("asked directly: ") + (service.getCachedWaveform(track("Mono.flac")) ? "there" : "none"));
+
+    line("# quitting");
+    service.shutdown();
+    service.shutdown();
+    g_cacheOpens = false;
+    service.initialize();
+    service.shutdown();
+    lineConsole();
+}
+
+}  // namespace
+
+int main() {
+    @autoreleasepool {
+        fakehost::services = {
+            { input_manager_v2::class_guid, &g_inputs },
+            { input_manager::class_guid, &g_inputs },
+            { metadb::class_guid, &g_metadb },
+            { metadb_io::class_guid, &g_metadbIo },
+            { fb2k::cpuThreadPool::class_guid, &g_threads },
+            { filesystem::class_guid, &g_files },
+        };
+        fakehost::start();
+        TEST_CASE("scenario");
+        scenario();
+        referencelines::compare("service.txt", g_log);
+    }
+    return testsupport::summarize("WaveformServiceReferenceTests");
+}

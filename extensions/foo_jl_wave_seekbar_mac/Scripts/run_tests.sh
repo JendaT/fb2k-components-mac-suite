@@ -64,6 +64,7 @@ SDK_DIR="$(ruby -r "$PROJECT_DIR/../../shared/sdk_config" -e 'puts File.expand_p
 SDK_FLAGS=(-DFOOBAR2000_HAVE_CFG_VAR_LEGACY=1
     -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" -isystem "$SDK_DIR/pfc"
     -Xlinker "$SDK_DIR/foobar2000/foobar2000_component_client/build/Release/libfoobar2000_component_client.a"
+    -Xlinker "$SDK_DIR/foobar2000/helpers/build/Release/libfoobar2000_SDK_helpers.a"
     -Xlinker "$SDK_DIR/foobar2000/SDK/build/Release/libfoobar2000_SDK.a"
     -Xlinker "$SDK_DIR/foobar2000/shared/build/Release/libshared.a"
     -Xlinker "$SDK_DIR/pfc/build/Release/libpfc.a" -framework Cocoa)

@@ -1,0 +1,218 @@
+# before any DSP: running 0
+epoch 0 synced 0 live 1
+running 1, mark 0
+# not synced: passed through, a loop turned down; the measurement of another seek does nothing
+block: 100x2@1000 from 0.00 to 99.50 sum 9950.0
+block: 100x2@1000 from 100.00 to 199.50 sum 29950.0
+  epoch 1 synced 0 start 0.000 pristine 1 live 1 looping 0 rate 1000 loop 0.000-0.000 held 0.000-0.200 out 0.200 ahead 0.000 block 0.1000 taken 0 after 0.0 arm 0 action 0 rejected 0 preroll 0.0 latency 0.000
+  timeline
+loop is 1
+block: 100x2@1000 from 200.00 to 299.50 sum 49950.0
+  epoch 1 synced 0 start 0.000 pristine 1 live 1 looping 0 rate 1000 loop 0.000-0.000 held 0.000-0.300 out 0.300 ahead 0.000 block 0.1000 taken 1 after 0.0 arm 0 action 1 rejected 1 preroll 0.0 latency 0.000
+  timeline
+block: 100x2@1000 from 300.00 to 399.50 sum 69950.0
+  epoch 1 synced 0 start 0.000 pristine 1 live 1 looping 0 rate 1000 loop 0.000-0.000 held 0.000-0.400 out 0.400 ahead 0.000 block 0.1000 taken 1 after 0.0 arm 0 action 1 rejected 1 preroll 0.0 latency 0.000
+  timeline
+block: 100x2@1000 from 400.00 to 499.50 sum 89950.0
+  epoch 1 synced 1 start 0.000 pristine 1 live 1 looping 0 rate 1000 loop 0.000-0.000 held 0.000-0.500 out 0.500 ahead 0.000 block 0.1000 taken 1 after 0.0 arm 0 action 1 rejected 1 preroll 0.0 latency 0.000
+  timeline [0.000: 0.000 loop 0.000+0.000]
+# a loop, moved, left again
+loop is 2
+block: 100x2@1000 from 500.00 to 599.50 sum 109950.0
+block: 100x2@1000 from 600.00 to 699.50 sum 129950.0
+block: 100x2@1000 from 700.00 to 799.50 sum 149950.0
+block: 100x2@1000 from 800.00 to 899.50 sum 169950.0
+block: 100x2@1000 from 900.00 to 999.50 sum 189950.0
+block: 100x2@1000 from 1000.00 to 1099.50 sum 209950.0
+  epoch 1 synced 1 start 0.000 pristine 0 live 1 looping 1 rate 1000 loop 0.200-0.400 held 0.000-1.100 out 1.100 ahead 0.000 block 0.1000 taken 2 after 250.0 arm 0 action 2 rejected 1 preroll 0.0 latency 0.000
+  timeline [0.000: 0.000 loop 0.000+0.000] [0.500: 0.500 loop 0.000+0.000]
+move is 3
+and another 4
+block: 100x2@1000 from 1100.00 to 1199.50 sum 229950.0
+block: 100x2@1000 from 1200.00 to 1299.50 sum 249950.0
+  epoch 1 synced 1 start 0.000 pristine 0 live 1 looping 1 rate 1000 loop 0.200-0.400 held 0.000-1.300 out 1.300 ahead 0.000 block 0.1000 taken 4 after 0.0 arm 0 action 4 rejected 4 preroll 0.0 latency 0.000
+  timeline [0.000: 0.000 loop 0.000+0.000] [0.500: 0.500 loop 0.000+0.000]
+exit is 5
+block: 100x2@1000 from 1300.00 to 1399.50 sum 269950.0
+block: 100x2@1000 from 1400.00 to 1499.50 sum 289950.0
+block: 100x2@1000 from 1500.00 to 1599.50 sum 309950.0
+block: 100x2@1000 from 1600.00 to 1699.50 sum 329950.0
+block: 100x2@1000 from 1700.00 to 1799.50 sum 349950.0
+block: 100x2@1000 from 1800.00 to 1899.50 sum 369950.0
+  epoch 1 synced 1 start 0.000 pristine 0 live 1 looping 0 rate 1000 loop 0.200-0.400 held 0.000-1.900 out 1.900 ahead 0.000 block 0.1000 taken 5 after 0.0 arm 0 action 5 rejected 4 preroll 0.0 latency 0.000
+  timeline [0.000: 0.000 loop 0.000+0.000] [0.500: 0.500 loop 0.000+0.000] [1.300: 1.300 loop 0.000+0.000]
+# a seek of the view's own, with a loop after it; what was asked before it is dropped
+dropped 6
+arm is 7
+flush, decoder at 20.000
+  epoch 2 synced 1 start 20.000 pristine 1 live 1 looping 0 rate 0 loop 0.000-0.000 held 0.000-0.000 out 0.000 ahead 0.000 block 0.1000 taken 5 after 0.0 arm 7 action 5 rejected 4 preroll 0.0 latency 0.000
+  timeline [0.000: 20.000 loop 0.000+0.000]
+block: 100x2@1000 from 20000.00 to 20099.50 sum 4009950.0
+block: 100x2@1000 from 20100.00 to 20199.50 sum 4029950.0 200x2@1000 from 2000.00 to 20199.50 sum 7939892.8 200x2@1000 from 2000.00 to 20199.50 sum 7939892.8 200x2@1000 from 2000.00 to 20199.50 sum 7939892.8 200x2@1000 from 2000.00 to 20199.50 sum 7939892.8 100x2@1000 from 2000.00 to 20099.50 sum 3909942.8
+block: 100x2@1000 from 20100.00 to 20199.50 sum 4029950.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 100x2@1000 from 20180.00 to 20099.50 sum 4010950.0
+block: 100x2@1000 from 20100.00 to 20199.50 sum 4029950.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 100x2@1000 from 20180.00 to 20099.50 sum 4010950.0
+block: 100x2@1000 from 20100.00 to 20199.50 sum 4029950.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 200x2@1000 from 20180.00 to 20199.50 sum 8040900.0 100x2@1000 from 20180.00 to 20099.50 sum 4010950.0
+  epoch 2 synced 1 start 20.000 pristine 0 live 0 looping 1 rate 1000 loop 20.000-20.200 held 20.000-20.500 out 4.100 ahead 0.400 block 0.1000 taken 5 after 0.0 arm 7 action 8 rejected 4 preroll 0.0 latency 0.400
+  timeline [0.000: 20.000 loop 0.000+0.000] [0.000: 20.000 loop 0.200+0.000]
+# an arm nobody took in time, then the next seek without one
+arm is 9
+flush, decoder at 30.000
+  epoch 3 synced 0 start 20.000 pristine 1 live 1 looping 0 rate 0 loop 0.000-0.000 held 0.000-0.000 out 0.000 ahead 0.000 block 0.1000 taken 5 after 0.0 arm 7 action 8 rejected 4 preroll 0.0 latency 0.000
+  timeline
+block: 100x2@1000 from 30000.00 to 30099.50 sum 6009950.0
+  epoch 3 synced 0 start 20.000 pristine 1 live 1 looping 0 rate 1000 loop 20.000-20.200 held 20.000-20.100 out 0.100 ahead 0.000 block 0.1000 taken 5 after 0.0 arm 7 action 8 rejected 4 preroll 0.0 latency 0.000
+  timeline
+flush, decoder at 31.000
+  epoch 4 synced 0 start 20.000 pristine 1 live 1 looping 0 rate 0 loop 0.000-0.000 held 0.000-0.000 out 0.000 ahead 0.000 block 0.1000 taken 5 after 0.0 arm 7 action 8 rejected 4 preroll 0.0 latency 0.000
+  timeline
+block: 100x2@1000 from 31000.00 to 31099.50 sum 6209950.0
+  epoch 4 synced 0 start 20.000 pristine 1 live 1 looping 0 rate 1000 loop 20.000-20.200 held 20.000-20.100 out 0.100 ahead 0.000 block 0.1000 taken 5 after 0.0 arm 7 action 8 rejected 4 preroll 0.0 latency 0.000
+  timeline
+# just in time
+arm is 10
+flush, decoder at 40.000
+  epoch 5 synced 1 start 40.000 pristine 1 live 1 looping 0 rate 0 loop 0.000-0.000 held 0.000-0.000 out 0.000 ahead 0.000 block 0.1000 taken 5 after 0.0 arm 10 action 8 rejected 4 preroll 0.0 latency 0.000
+  timeline [0.000: 40.000 loop 0.000+0.000]
+block: 100x2@1000 from 40000.00 to 40099.50 sum 8009950.0
+  epoch 5 synced 1 start 40.000 pristine 1 live 1 looping 0 rate 1000 loop 40.000-40.200 held 40.000-40.100 out 0.100 ahead 0.000 block 0.1000 taken 5 after 0.0 arm 10 action 8 rejected 4 preroll 0.0 latency 0.000
+  timeline [0.000: 40.000 loop 0.000+0.000]
+# a pre-roll: silent until its place
+arm is 11
+flush, decoder at 50.000
+  epoch 6 synced 1 start 50.000 pristine 0 live 0 looping 0 rate 0 loop 0.000-0.000 held 0.000-0.000 out 0.000 ahead 0.000 block 0.1000 taken 5 after 0.0 arm 11 action 8 rejected 4 preroll 0.0 latency 0.000
+  timeline [0.000: 50.350 loop 0.000+0.000]
+block: nothing out
+block: nothing out
+block: nothing out
+block: 50x2@1000 from 50350.00 to 50399.50 sum 5037475.0
+block: 100x2@1000 from 50400.00 to 50499.50 sum 10089950.0
+  epoch 6 synced 1 start 50.000 pristine 0 live 1 looping 0 rate 1000 loop 50.000-50.200 held 50.000-50.500 out 0.150 ahead 0.000 block 0.1000 taken 5 after 0.0 arm 11 action 8 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 50.350 loop 0.000+0.000]
+back is 12
+block: 200x2@1000 from 50460.00 to 50299.50 sum 20081900.0
+block: 200x2@1000 from 50300.00 to 50499.50 sum 20159900.0
+  epoch 6 synced 1 start 50.000 pristine 0 live 0 looping 0 rate 1000 loop 50.000-50.200 held 50.000-50.700 out 0.550 ahead 0.200 block 0.1000 taken 12 after 0.0 arm 11 action 12 rejected 4 preroll 30.0 latency 0.200
+  timeline [0.000: 50.350 loop 0.000+0.000] [0.150: 50.100 loop 0.000+0.000]
+a start before the target is none: 13
+flush, decoder at 60.000
+  epoch 7 synced 1 start 60.000 pristine 1 live 1 looping 0 rate 0 loop 0.000-0.000 held 0.000-0.000 out 0.000 ahead 0.000 block 0.1000 taken 12 after 0.0 arm 13 action 12 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 60.000 loop 0.000+0.000]
+block: 100x2@1000 from 60000.00 to 60099.50 sum 12009950.0
+block: 100x2@1000 from 60100.00 to 60199.50 sum 12029950.0
+  epoch 7 synced 1 start 60.000 pristine 1 live 1 looping 0 rate 1000 loop 60.000-60.200 held 60.000-60.200 out 0.200 ahead 0.000 block 0.1000 taken 12 after 0.0 arm 13 action 12 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 60.000 loop 0.000+0.000]
+# the next track, first live, then behind a loop
+block: 100x2@1000 from 0.00 to 99.50 sum 9950.0
+block: 100x2@1000 from 100.00 to 199.50 sum 29950.0
+block: 100x2@1000 from 200.00 to 299.50 sum 49950.0
+  epoch 7 synced 1 start -0.200 pristine 1 live 1 looping 0 rate 1000 loop -0.200-0.000 held 0.000-0.300 out 0.500 ahead 0.000 block 0.1000 taken 12 after 0.0 arm 13 action 12 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 60.000 loop 0.000+0.000] [0.200: 0.000 loop 0.000+0.000]
+loop is 14
+block: 100x2@1000 from 300.00 to 399.50 sum 69950.0
+block: 100x2@1000 from 400.00 to 499.50 sum 89950.0
+  epoch 7 synced 1 start -0.200 pristine 0 live 1 looping 1 rate 1000 loop 0.100-0.200 held 0.000-0.500 out 0.700 ahead 0.000 block 0.1000 taken 14 after 0.0 arm 13 action 14 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 60.000 loop 0.000+0.000] [0.200: 0.000 loop 0.000+0.000] [0.500: 0.300 loop 0.000+0.000]
+block: 100x2@1000 from 0.00 to 99.50 sum 9950.0
+block: 100x2@1000 from 100.00 to 199.50 sum 29950.0
+  epoch 7 synced 1 start -0.700 pristine 0 live 1 looping 0 rate 1000 loop -0.400--0.300 held 0.000-0.200 out 0.900 ahead 0.000 block 0.1000 taken 14 after 0.0 arm 13 action 14 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 60.000 loop 0.000+0.000] [0.200: 0.000 loop 0.000+0.000] [0.500: 0.300 loop 0.000+0.000] [0.700: 0.000 loop 0.000+0.000]
+# another rate, other blocks
+block: 400x2@2000 from 200.00 to 599.50 sum 319800.0
+block: 400x2@2000 from 600.00 to 999.50 sum 639800.0
+  epoch 7 synced 0 start -0.700 pristine 0 live 1 looping 0 rate 2000 loop -0.550--0.500 held -0.250-0.150 out 1.300 ahead 0.000 block 0.1190 taken 14 after 0.0 arm 13 action 14 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 60.000 loop 0.000+0.000] [0.200: 0.000 loop 0.000+0.000] [0.500: 0.300 loop 0.000+0.000] [0.700: 0.000 loop 0.000+0.000]
+block: 37x2@1000 from 1000.00 to 1036.50 sum 75350.5
+block: 37x2@1000 from 1037.00 to 1073.50 sum 78088.5
+block: 37x2@1000 from 1074.00 to 1110.50 sum 80826.5
+  epoch 7 synced 0 start -0.700 pristine 0 live 1 looping 0 rate 1000 loop -0.400--0.300 held 1.000-1.111 out 1.411 ahead 0.000 block 0.0968 taken 14 after 0.0 arm 13 action 14 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 60.000 loop 0.000+0.000] [0.200: 0.000 loop 0.000+0.000] [0.500: 0.300 loop 0.000+0.000] [0.700: 0.000 loop 0.000+0.000]
+end of playback: nothing out
+  epoch 7 synced 0 start -0.700 pristine 0 live 1 looping 0 rate 1000 loop -0.400--0.300 held 1.000-1.111 out 1.411 ahead 0.000 block 0.0968 taken 14 after 0.0 arm 13 action 14 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 60.000 loop 0.000+0.000] [0.200: 0.000 loop 0.000+0.000] [0.500: 0.300 loop 0.000+0.000] [0.700: 0.000 loop 0.000+0.000]
+# reserve and low latency of two seekbars
+flush, decoder at 0.000
+  epoch 8 synced 1 start 0.000 pristine 1 live 1 looping 0 rate 0 loop 0.000-0.000 held 0.000-0.000 out 0.000 ahead 0.000 block 0.0968 taken 14 after 0.0 arm 15 action 14 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 0.000 loop 0.000+0.000]
+block: 500x2@1000 from 0.00 to 499.50 sum 249750.0
+block: 500x2@1000 from 500.00 to 999.50 sum 749750.0
+block: 62x2@1000 from 1000.00 to 1061.50 sum 127813.0
+  epoch 8 synced 1 start 0.000 pristine 0 live 0 looping 0 rate 1000 loop 0.300-0.400 held 0.000-1.500 out 1.062 ahead 0.438 block 0.2061 taken 14 after 0.0 arm 15 action 14 rejected 4 preroll 30.0 latency 0.438
+  timeline [0.000: 0.000 loop 0.000+0.000]
+another's clear leaves it
+block: 62x2@1000 from 1062.00 to 1123.50 sum 135501.0
+block: 62x2@1000 from 1124.00 to 1185.50 sum 143189.0
+block: 62x2@1000 from 1186.00 to 1247.50 sum 150877.0
+  epoch 8 synced 1 start 0.000 pristine 0 live 0 looping 0 rate 1000 loop 0.300-0.400 held 0.000-3.000 out 1.248 ahead 1.752 block 0.2857 taken 14 after 0.0 arm 15 action 14 rejected 4 preroll 30.0 latency 1.752
+  timeline [0.000: 0.000 loop 0.000+0.000]
+the other owns it
+block: 1000x2@1000 from 1248.00 to 2247.50 sum 3495500.0
+block: 1000x2@1000 from 2248.00 to 3247.50 sum 5495500.0
+  epoch 8 synced 1 start 0.000 pristine 0 live 0 looping 0 rate 1000 loop 0.300-0.400 held 0.000-4.000 out 3.248 ahead 0.752 block 0.3264 taken 14 after 0.0 arm 15 action 14 rejected 4 preroll 30.0 latency 0.752
+  timeline [0.000: 0.000 loop 0.000+0.000]
+cleared
+block: 1000x2@1000 from 3248.00 to 4247.50 sum 7495500.0
+block: 752x2@1000 from 4248.00 to 4999.50 sum 6954120.0
+  epoch 8 synced 1 start 0.000 pristine 0 live 1 looping 0 rate 1000 loop 0.300-0.400 held 0.000-5.000 out 5.000 ahead 0.000 block 0.3594 taken 14 after 0.0 arm 15 action 14 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 0.000 loop 0.000+0.000]
+lapsed
+block: 500x2@1000 from 5000.00 to 5499.50 sum 5249750.0
+block: 500x2@1000 from 5500.00 to 5999.50 sum 5749750.0
+  epoch 8 synced 1 start 0.000 pristine 0 live 1 looping 0 rate 1000 loop 0.300-0.400 held 0.000-6.000 out 6.000 ahead 0.000 block 0.3861 taken 14 after 0.0 arm 15 action 14 rejected 4 preroll 30.0 latency 0.000
+  timeline [0.000: 0.000 loop 0.000+0.000]
+live edits 0
+both: live edits 1
+block: 30x2@1000 from 6000.00 to 6029.50 sum 360885.0
+block: 30x2@1000 from 6030.00 to 6059.50 sum 362685.0
+block: 30x2@1000 from 6060.00 to 6089.50 sum 364485.0
+  epoch 8 synced 1 start 0.000 pristine 0 live 0 looping 0 rate 1000 loop 0.300-0.400 held 0.000-7.500 out 6.090 ahead 1.410 block 0.4170 taken 14 after 0.0 arm 15 action 14 rejected 4 preroll 30.0 latency 1.410
+  timeline [0.000: 0.000 loop 0.000+0.000]
+one left: live edits 1
+block: 30x2@1000 from 6090.00 to 6119.50 sum 366285.0
+  epoch 8 synced 1 start 0.000 pristine 0 live 0 looping 0 rate 1000 loop 0.300-0.400 held 0.000-8.000 out 6.120 ahead 1.880 block 0.4253 taken 14 after 0.0 arm 15 action 14 rejected 4 preroll 30.0 latency 1.880
+  timeline [0.000: 0.000 loop 0.000+0.000]
+none: live edits 0
+block: 1000x2@1000 from 6120.00 to 7119.50 sum 13239500.0
+  epoch 8 synced 1 start 0.000 pristine 0 live 0 looping 0 rate 1000 loop 0.300-0.400 held 0.000-8.500 out 7.120 ahead 1.380 block 0.4328 taken 14 after 0.0 arm 15 action 14 rejected 4 preroll 30.0 latency 1.380
+  timeline [0.000: 0.000 loop 0.000+0.000]
+on, then silent for longer than allowed
+block: 1000x2@1000 from 7120.00 to 8119.50 sum 15239500.0
+  epoch 8 synced 1 start 0.000 pristine 0 live 0 looping 0 rate 1000 loop 0.300-0.400 held 0.000-9.000 out 8.120 ahead 0.880 block 0.4395 taken 14 after 0.0 arm 15 action 14 rejected 4 preroll 30.0 latency 0.880
+  timeline [0.000: 0.000 loop 0.000+0.000]
+still held: live edits 1
+after the look: live edits 0
+on and fresh, after the look: live edits 1
+# foobar2000's output buffer
+the user's own: 0.5000 s, 0 changes, saved 0, asked 500 ms
+mixer off: 0.5000 s, 0 changes, saved 0, asked 500 ms
+on, unchanged: 0.5000 s, 0 changes, saved 0, asked 500 ms
+on, 100: 0.1000 s, 1 changes, saved 500, asked 100 ms
+  console: [WaveSeek] Mixer: output buffer 100 ms while the mixer is on (yours, 500 ms, comes back when it goes off)
+again: 0.1000 s, 1 changes, saved 500, asked 100 ms
+on, 200: 0.2000 s, 2 changes, saved 500, asked 200 ms
+  console: [WaveSeek] Mixer: output buffer 200 ms while the mixer is on (yours, 500 ms, comes back when it goes off)
+on, unchanged after all: 0.5000 s, 3 changes, saved 0, asked 500 ms
+  console: [WaveSeek] Mixer off: output buffer back to 500 ms
+off, already the user's: 0.5000 s, 4 changes, saved 0, asked 500 ms
+  console: [WaveSeek] Mixer: output buffer 50 ms while the mixer is on (yours, 500 ms, comes back when it goes off)
+on, as good as there: 0.1005 s, 4 changes, saved 0, asked 100 ms
+an odd one: 0.1000 s, 5 changes, saved 334, asked 100 ms
+  console: [WaveSeek] Mixer: output buffer 100 ms while the mixer is on (yours, 334 ms, comes back when it goes off)
+comes back rounded: 0.3340 s, 6 changes, saved 0, asked 334 ms
+  console: [WaveSeek] Mixer off: output buffer back to 334 ms
+# the playback chain
+not there: 00000001-0002-0003-0405-060708090A0B size 0
+first: 795D5E97-EF6B-4587-A637-FC2D2D985942 size 0 00000001-0002-0003-0405-060708090A0B size 0
+  console: [WaveSeek] Beat loop DSP added to the playback chain (mixer controls)
+once: 795D5E97-EF6B-4587-A637-FC2D2D985942 size 0 00000001-0002-0003-0405-060708090A0B size 0
+removed: 00000001-0002-0003-0405-060708090A0B size 0
+  console: [WaveSeek] Beat loop DSP removed from the playback chain
+# seconds since the seek
+nan, streams 1
+12.500, streams 1
+streams 0
+12.500, streams 1
+# quitting
+live edits 1
+live edits 0, streams 0
+nan, live edits 0, streams 0
+running 0
