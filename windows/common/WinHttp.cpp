@@ -108,10 +108,12 @@ private:
     std::optional<Error> wait(BOOL started) {
         if (!started) return errorOf(GetLastError(), url_);
         while (true) {
+            // What has come counts before the clock: this thread may have stood still while it came.
+            const bool came = WaitForSingleObject(call_->event.get(), static_cast<DWORD>(kHttpPoll.count())) == WAIT_OBJECT_0;
+            if (came && !call_->error) active();
             if (const auto e = ending()) return e;
-            if (WaitForSingleObject(call_->event.get(), static_cast<DWORD>(kHttpPoll.count())) != WAIT_OBJECT_0) continue;
+            if (!came) continue;
             if (const DWORD code = call_->error) return errorOf(code, url_);
-            active();
             return std::nullopt;
         }
     }
