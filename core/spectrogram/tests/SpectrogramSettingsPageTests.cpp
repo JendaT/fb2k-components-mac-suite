@@ -130,6 +130,12 @@ TEST(theFrequencyRange) {
     CHECK_EQ(storedIn(*store), "max_hz=1550 min_hz=1450 ");
     CHECK(!changeSetting(row("min_hz"), *store, 9));
     CHECK(!changeSetting(row("max_hz"), *store, 96001));
+    CHECK(!changeSetting(row("max_hz"), *store, 999));
+    CHECK(!changeSetting(row("min_hz"), *store, 2001));
+    CHECK_EQ(storedBy("min_hz", 10), "max_hz=20000 min_hz=10 ");
+    CHECK_EQ(storedBy("min_hz", 2000), "max_hz=20000 min_hz=2000 ");
+    CHECK_EQ(storedBy("max_hz", 1000), "max_hz=1000 min_hz=20 ");
+    CHECK_EQ(storedBy("max_hz", 96000), "max_hz=96000 min_hz=20 ");
 }
 
 TEST(coloursAndPresets) {

@@ -58,6 +58,37 @@ TEST(columnsAreTheRecordedOnes) {
     checkRecorded(JL_FIXTURES "/session.txt", sessionScript(panel, playback));
 }
 
+// A stream whose rate is another one at every read is asked twice in a frame, not until it settles.
+TEST(aRestlessRateIsReadAgainOnce) {
+    struct Source final : AudioSource {
+        explicit Source(int& reads) : _reads(reads) {}
+        bool playing() override { return true; }
+        bool open() override { return true; }
+        void close() override {}
+        unsigned streams() const override { return 1; }
+        std::optional<double> now() override { return _now += 0.016; }
+        Got read(double, double, AudioBlock& into) override {
+            const bool settled = ++_reads > 1000;   // so that a missing limit fails the test and doesn't hang it
+            into = {.samples = std::span<const double>(_sample), .channels = 1, .frames = 1,
+                    .rate = settled || _reads % 2 ? 48000.0 : 96000.0};
+            return Got::Audio;
+        }
+        int& _reads;
+        double _now = 5;
+        const double _sample[1] = {0};
+    };
+    int reads = 0, columns = 0, most = 0;
+    SpectrogramSession session(std::make_unique<Source>(reads));
+    session.apply(config::readAnalysis(*jl::makeMemorySettings()));
+    for (int i = 0; i < 10; ++i) {
+        const int before = reads;
+        session.frame(i * 0.016, 300, 2, [&](const float*, int) { ++columns; });
+        most = std::max(most, reads - before);
+    }
+    CHECK_EQ(most, 2);
+    CHECK_EQ(columns, 0);
+}
+
 // The levels handed over are the engine's for the window around the column's time.
 TEST(aColumnHearsItsOwnWindow) {
     FakePlayback playback;

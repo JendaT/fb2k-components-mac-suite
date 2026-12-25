@@ -73,6 +73,13 @@ TEST(axisMapping) {
     CHECK_NEAR(SpectrogramEngine::fractionForHz(SpectrogramEngine::ScaleLinear, 0, 20000, 5000), 0.25, 0.001);   // linear quarter
 }
 
+// The preferences page stores a lowest frequency of 0 for an emptied field.
+TEST(aLogarithmicAxisFromZeroHasNoPlaces) {
+    for (double hz : {0.0, 20.0, 1000.0, 20000.0}) CHECK(std::isnan(SpectrogramEngine::fractionForHz(SpectrogramEngine::ScaleLog, 0, 20000, hz)));
+    for (double t : {0.1, 0.5, 0.9}) CHECK(std::isnan(SpectrogramEngine::hzForFraction(SpectrogramEngine::ScaleLog, 0, 20000, t)));
+    CHECK_NEAR(SpectrogramEngine::fractionForHz(SpectrogramEngine::ScaleMel, 0, 20000, 20000), 1.0, 1e-9);
+}
+
 TEST(windowLength) {
     SpectrogramEngine engine;
     SpectrogramEngine::Settings s;
