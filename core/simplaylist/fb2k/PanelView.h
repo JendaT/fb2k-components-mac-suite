@@ -29,7 +29,7 @@ namespace BrowserLinks { struct Navigation; }
 enum class PanelPart { List, Header, Band, FindBar, StatusPill };
 enum class PanelCommand { SelectAll, Remove, Undo, Redo, Cut, Copy, Paste, Find, FindNext, FindPrevious };   // from the host's Edit menu, on the Mac also from the main menu
 enum class DropEffect { None, Copy, Move, Link };
-struct PanelFrames { Rect list, header, band, findBar, pill; bool headerShown = true, bandShown = false, findBarShown = false, pillShown = false; };   // in a panel too low for the rest the list's height is below 0
+struct PanelFrames { Rect list, header, band, findBar; bool headerShown = true, bandShown = false, findBarShown = false; };   // in a panel too low for the rest the list's height is below 0
 // Where the panel is on screen. The controller decides from it who has the status pill, which panel is a Browser that the user
 // can see, and whether a saved position can be restored yet.
 struct PanelScene {
@@ -37,13 +37,15 @@ struct PanelScene {
     bool windowShown = false, windowMinimised = false, windowActive = false;
     bool hidden = false;                                           // itself or anything it lies in, as a tab in the background
     bool hasArea = false;                                          // not wholly cut off by what it lies in
-    bool shown() const { return inWindow && windowShown && !hidden; }
+    bool shown() const { return inWindow && windowShown && !windowMinimised && !hidden; }   // Windows calls a minimised window visible, the Mac doesn't
     bool onScreen() const { return shown() && hasArea; }
 };
 // How the panel is dressed, for the window to paint by.
 struct PanelLook { PanelBackground background; ui::AccentMode accent = ui::AccentMode::None; ui::SizeVariant headerSize = ui::SizeVariant::Normal; };
 struct PanelPointer : PointerInput {
-    double time = 0;                                               // the event's own, on Clock::awake's scale, in seconds
+    // The event's own, in seconds on Clock::awake's scale, which stops while the computer sleeps. Whatever is told of one
+    // event has the very same number: the pill compares its press with the one that closed its list.
+    double time = 0;
     bool focuses = false;                                          // a press that gave the list the focus
 };
 struct ToolTip { std::string text; Rect over; };                   // empty text: none
@@ -59,18 +61,20 @@ enum class InputSeen { Press, Key, Modifiers };
 struct HostMenu {
     metadb_handle_list tracks; GUID caller{}; int slot = 0;
     // Once the host's commands are made and before the menu opens: puts the decorators' actions behind the slot and sets
-    // what has to be asked last.
+    // what has to be asked last. Not called if the host makes no menu: then none is shown, ours neither.
     std::function<void(std::vector<MenuItem>& items)> made = {};
 };
+struct MenuKey { int id = 0; KeyInput key; };
 struct PanelMenu {
     std::vector<MenuItem> items;
+    std::vector<MenuKey> keys = {};                                // shown beside our items with these ids. They are the list's keys, which work without the menu
     std::optional<HostMenu> host = {};
     bool layoutItems = false;                                      // ahead of ours, what the layout offers at this place
     // While it is open. The id of the item under the pointer, 0 for none; and a submenu that opens or closes, 0 for the menu itself.
     std::function<void(int id)> highlighted = {};
     std::function<void(int id, bool open)> submenu = {};
-    // Once, after the menu has closed: our id, or 0 for none and for a command of the host, which has run by then. The Mac
-    // calls back later, Windows before showMenu() returns. The panel may be gone: the controller guards both.
+    // Always comes, once, and after submenu's last: our id, or 0 for none, for a command of the host, which has run by then,
+    // and if no menu was shown at all. Before showMenu() returns or later. The panel may be gone: the controller guards both.
     std::function<void(int id)> chosen = {};
 };
 
@@ -131,10 +135,13 @@ struct PanelView {
     virtual void watchInput(bool on) = 0;                          // sawInput() gets every press and key in the process, before whoever it is for
 
     // Effects. None of them calls the controller back before it returns, except place(), setDocument(), focus(),
-    // openTagField(), closeTagField(), showMenu(), startDrag() and toSearch()
-    virtual void place(const PanelFrames& frames) = 0;             // may change listSize(): resized() comes inside
+    // openTagField(), closeTagField(), showMenu(), startDrag(), askText(), showStatusList() and toSearch()
+    virtual void place(const PanelFrames& frames) = 0;             // may change listSize(): resized() comes inside then
+    // The pill, over the list; none: hidden. Apart from the rest, as its place comes from listSize(). Changes no size.
+    virtual void placePill(std::optional<Rect> frame) = 0;
     // Size and position together, with no paint between and no animation. A scroll bar that comes or goes changes listSize():
-    // resized() comes inside. scrolled() doesn't come.
+    // resized() comes inside then. The controller keeps the offset within the document, the window takes it as it is, and
+    // scrolled() doesn't come.
     virtual void setDocument(Size content, Point offset) = 0;
     virtual void redraw(PanelPart part) = 0;
     virtual void redraw(PanelPart part, const Rect& area) = 0;     // also of what is out of view, which the Mac may have drawn ahead. Windows draws the whole part anyway
@@ -147,6 +154,8 @@ struct PanelView {
     virtual void moveTagField(const Rect& frame) = 0;
     virtual std::string tagFieldText() const = 0;                  // as typed, also while a word is being composed
     // If the field has the focus, the list gets it: at once, or a turn later and only if nobody else has taken it by then.
+    // tagFieldEnded() doesn't come from this. Called inside tagFieldEnded(Left), where the field is still ending, it lets go
+    // of the field at once and takes it off the list a turn later.
     virtual void closeTagField(bool focusAtOnce) = 0;
     virtual void showMenu(PanelPart part, Point at, PanelMenu menu) = 0;
     // From dragged(). dragEnded() follows: later on the Mac, inside this call on Windows. False: nothing of it can be
@@ -155,7 +164,9 @@ struct PanelView {
     virtual void setClipboard(PanelDragContent content) = 0;
     virtual std::unique_ptr<PanelDrop> clipboard() = 0;            // null: nothing usable
     virtual void askText(TextPrompt prompt, std::function<void(std::optional<std::string> text)> onMain) = 0;   // none: cancelled. The Mac answers before it returns
-    virtual void showStatusList(std::vector<status::ListRow> rows) = 0;   // opens it at the pill, or gives the open one its rows; no rows: closes it
+    // Opens it at the pill, or gives the open one its rows; no rows: closes it. statusListClosed() comes once for each time it
+    // opened, inside this call if it is closed here, and once if it couldn't open.
+    virtual void showStatusList(std::vector<status::ListRow> rows) = 0;
     virtual void commandsChanged() = 0;                            // playlist() or can() may answer differently: Windows renews the host's edit context
     virtual void configurationChanged() = 0;
     virtual void landed() = 0;                                     // a playlist's rows are in and at their place: what waits for a panel to show something may start
@@ -172,18 +183,23 @@ struct PanelInput {
     virtual ~PanelInput() = default;
     // Life
     virtual void opened() = 0;                                     // the window exists; before it nothing of PanelView is asked
-    virtual void firstDrawn() = 0;                                 // once, after the list's first paint: status providers wait for it
-    virtual void resized() = 0;                                    // panelSize() or listSize()
+    virtual void firstDrawn() = 0;                                 // once, a turn after the list's first paint and never inside it: status providers wait for it
+    // panelSize(), listSize() or overlayBars() isn't what it was at the last call, or at opened(). Only then: the controller
+    // places things in here, which may bring one more call inside.
+    virtual void resized() = 0;
     virtual void sceneChanged() = 0;                               // or that of the window it is in
     virtual void focusChanged(bool focused) = 0;                   // the list's: takes and gives back the host's selection holder
     virtual void themeChanged() = 0;                               // fonts too: every measured thing is stale. Also reducesTransparency()
-    // Saves, then lets go of tracks, lists and streams: EventPanel's saveForQuit and stopForQuit (PanelEvents.h), once,
-    // whichever is asked first. On Windows this is, before PanelCallbacks::quit; the Mac doesn't call it. The window may outlive it.
+    // Saves, then lets go of tracks, lists and streams, also if saving throws: EventPanel's saveForQuit and stopForQuit
+    // (PanelEvents.h), each once, whoever asks first (PanelQuit.h). On Windows this is, before PanelCallbacks::quit; the Mac
+    // doesn't call it. The window may outlive it.
     virtual void quitting() = 0;
     // The window goes. Nothing of PanelView is asked from here on, though the controller may live until a call that is under
     // way has returned.
     virtual void closed() = 0;
-    virtual HostParameters configuration() const = 0; virtual void configure(const HostParameters& words) = 0;   // the jl_* words; anything unknown is ignored
+    // The jl_* words; anything unknown is ignored. Both at any time: Windows configures a panel before its window is there, and
+    // asks after quitting(). Before opened() and after closed() configure() only keeps the words.
+    virtual HostParameters configuration() const = 0; virtual void configure(const HostParameters& words) = 0;
 
     // Painting: asked in paint. The answers may be worked out then, and covers asked for, but nothing is redrawn or placed inside.
     virtual PanelLook look() const = 0;
@@ -203,33 +219,41 @@ struct PanelInput {
 
     // Mouse, keys, scrolling
     virtual double lineHeight() const = 0;                         // one line of the wheel and of the scroll bar's arrows
-    virtual void scrolled(Point offset) = 0; virtual void scrollHeldChanged(bool held) = 0;   // scrolled: by the user, or at the edge during a drag
-    // A secondary press comes here too, with menuWanted() after it. The capsule's corners (capsuleContains) are the list's.
+    // scrolled: the window has moved there, by the user, at the edge during a drag or by itself after a change of size. Within
+    // the document, but for the Mac's bounce at its ends.
+    virtual void scrolled(Point offset) = 0; virtual void scrollHeldChanged(bool held) = 0;
+    // The primary button's alone. A secondary press, which on the Mac is also one with Control, brings menuWanted() and
+    // nothing here. The capsule's corners (capsuleContains) are the list's.
     virtual void pressed(PanelPart part, const PanelPointer& p) = 0; virtual void dragged(PanelPart part, const PanelPointer& p) = 0;
     virtual void released(PanelPart part, const PanelPointer& p) = 0; virtual void pressCancelled(PanelPart part) = 0;
     virtual void hovered(PanelPart part, std::optional<Point> at) = 0;
     virtual bool cursorWanted(PanelPart part, Point at) = 0;       // the system asks anew which cursor: setCursor() comes inside. False: the system's own
-    virtual bool wheel(const WheelInput& w, WheelPhase phase) = 0; // over the list or the pill. True: taken (cover size); else the platform scrolls
+    // Over the list or the pill. dx and dy above 0 are towards the end, as in WheelInput on Windows; AppKit's deltas are the
+    // other way round. True: taken (cover size, larger away from the end); else the platform scrolls.
+    virtual bool wheel(const WheelInput& w, WheelPhase phase) = 0;
     // A key while the list has the focus. shortcut: before the menu bar gets it; key: after, unless shortcut() took it.
     virtual bool shortcut(const KeyInput& k) = 0;
     virtual bool wantsKey(const KeyInput& k) const = 0; virtual bool key(const KeyInput& k) = 0;
     virtual void sawInput(InputSeen what, unsigned modifiers) = 0; // watchInput's
 
     // Menus and commands
-    virtual void menuWanted(PanelPart part, std::optional<Point> at) = 0;   // none: from the keyboard, at the focused row
+    // A secondary press, or the keyboard's key: no point then, and the menu is at the focused row. Ends the tag field, as if the
+    // focus had left it, and a click that waits; selects what the menu is about; then shows it. The pill has none.
+    virtual void menuWanted(PanelPart part, std::optional<Point> at) = 0;
     virtual void bandPressed() = 0;                                // its button
+    virtual bool pillPressed() = 0;                                // by a screen reader. Whether the list is open now
     virtual bool can(PanelCommand c) const = 0; virtual void run(PanelCommand c) = 0;
     virtual std::optional<std::size_t> playlist() const = 0;       // the host's number of the shown playlist, for the edit context; none: nothing shown
     virtual metadb_handle_list selectedTracks() const = 0; virtual GUID selectionType() const = 0;   // for the user's shortcuts of context commands
 
-    // Drags and clipboard. copy: the key that copies is held, Option on the Mac, Ctrl on Windows
+    // Drags and clipboard. copy: the key that copies is held, Option on the Mac, Ctrl on Windows. Over the pill they are the list's
     virtual DropEffect dragOver(PanelDrop& drop, Point at, bool copy) = 0;   // sets the drop mark
     virtual void dragLeft() = 0;
     virtual bool dropped(PanelDrop& drop, Point at, bool copy) = 0;   // returns quickly; the source is blocked. False: not taken
     virtual void dragEnded(DropEffect effect) = 0;                 // of our own drag; Move is never reported by another program
 
     // Fields and the status list
-    virtual void tagFieldEnded(TagFieldEnd how) = 0;               // the field stays until closeTagField(): a tag that can't be saved leaves it open
+    virtual void tagFieldEnded(TagFieldEnd how) = 0;               // the field stays until closeTagField(): after Return a tag that can't be saved leaves it open
     virtual void findEdited(std::string_view typed) = 0;
     virtual void findStepped(bool backward) = 0;                   // its buttons and Return
     virtual void findClosed(bool selectsMatch) = 0;                // by Escape, which selects the current match, or by its button

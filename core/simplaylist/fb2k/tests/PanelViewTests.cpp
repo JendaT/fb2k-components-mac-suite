@@ -40,6 +40,13 @@ TEST(scene_one_wholly_cut_off_is_shown_and_not_on_screen) {
     CHECK(!PanelScene{}.shown());
 }
 
+TEST(scene_a_minimised_window_shows_nothing) {
+    PanelScene scene{.inWindow = true, .windowShown = true, .windowMinimised = true, .hasArea = true};
+    CHECK(!scene.shown() && !scene.onScreen());
+    scene.windowMinimised = false;
+    CHECK(scene.shown() && scene.onScreen());
+}
+
 TEST(drop_of_the_hosts_own_formats_is_left_to_the_host) {
     host();
     HostDrop drop;
