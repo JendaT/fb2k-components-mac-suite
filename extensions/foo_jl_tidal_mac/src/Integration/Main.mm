@@ -13,6 +13,7 @@
 #include "tidal/fb2k/TidalPrefsGuid.h"
 #include "../Core/TidalNamespace.h"
 #include "SharedDashCache.h"
+#include "SyncMapArchive.h"
 #include "TidalLibrarySaver.h"
 #include "TidalLookupService.h"
 #include "../API/SharedRateLimiter.h"
@@ -87,11 +88,13 @@ JL_COMPONENT_BEGIN(tidal)
 
 TidalPlatform tidalPlatform() {
     using namespace ::tidal;
-    return {.services = sharedServices(),
+    return {.api = [JLTidalAPI shared].core,
+            .services = sharedServices(),
             .dash = sharedDashCache(),
             .coverHttp = coverHttp(),
             .executor = jl::makeExecutor(),
             .clock = jl::makeClock(),
+            .syncMapFile = ::tidal::syncMapFile(),
             .hasSession = [] { return static_cast<bool>([JLTidalAuthService shared].hasSession); },
             .isAuthenticated = [] { return static_cast<bool>([JLTidalAuthService shared].isAuthenticated); },
             .lastRefresh = lastRefresh,

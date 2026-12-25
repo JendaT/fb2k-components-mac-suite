@@ -2,251 +2,175 @@
 //  SyncTests.mm
 //  foo_jl_tidal_mac
 //
-//  The scenarios of core/tidal/fb2k/tests/SyncScenarios.h on the component's
-//  playlist sync, over the SDK and the real API client. The network, the
-//  sign-in, the clock and the alerts are the test's, and so is the folder of
-//  the sync map. With a path the program writes the recorded text there
-//  instead of comparing with it.
+//  The scenarios of core/tidal/fb2k/tests/SyncScenarios.h over the Mac's SDK
+//  and the Mac's file of the sync map, in a folder of the test's. Then what is
+//  in that file, and where it is.
 //
 
 #include "../src/fb2k_sdk.h"
-#include "tidal/fb2k/tests/SyncScenarios.h"
-#include "../../../shared/mac/Services.h"
-#import "SyncGcd.h"
-#import "../src/API/TidalAPI.h"
-#import "../src/API/TidalAPIPrivate.h"
-#import "../src/API/TidalAPITesting.h"
-#import "../src/API/TidalHttpClient.h"
-#import "../src/Core/TidalConvert.h"
-#import "../src/Core/TidalModels.h"
-#import "../src/Core/TidalPlaylistSync.h"
-#import "../src/Core/TidalSyncMap.h"
-#import "../src/Services/TidalAuthService.h"
-#import "../src/Services/TidalStreamResolver.h"
-#import "../src/UI/TidalSyncRunner.h"
+#include "tidal/fb2k/tests/SyncRig.h"
+#include "../../../shared/mac/Bridge.h"
+#import "../src/Integration/SyncMapArchive.h"
 #include "TestHarness.h"
-#include <objc/runtime.h>
 #include <sys/stat.h>
 
-#undef dispatch_async
-#undef NSSearchPathForDirectoriesInDomains
-
-using namespace tidal::syncing;
+using namespace jl::tidal::syncing;
 using jl::ns;
 using jl::str;
-using tidal::SyncDirection;
+using jl::tidal::SyncMap;
 
-#pragma mark - One thread
+static NSFileManager *const files = NSFileManager.defaultManager;
 
-@implementation SyncGroup
-@end
-@implementation SyncSemaphore
-@end
-
-static jl::Task onQueue(dispatch_queue_t queue, dispatch_block_t block) {
-    const bool isMain = queue == dispatch_get_main_queue();
-    return [isMain, kept = (dispatch_block_t)[block copy]] {
-        if (isMain) executor()->postMain([kept] { kept(); });
-        else executor()->post(jl::Priority::Default, [kept] { kept(); });
-    };
+static NSString *newFolder() {
+    NSString *const folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"jl-tidal-sync-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    [files createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+    return folder;
 }
-void syncAsync(dispatch_queue_t queue, dispatch_block_t block) {
-    if (std::string_view(dispatch_queue_get_label(queue)).ends_with(".sync.state")) return block();
-    onQueue(queue, block)();
-}
-void syncLeave(SyncGroup *group) {
-    if (group->count == 0) line("!! the group is left too often");
-    if (--group->count > 0) return;
-    for (const auto &post : std::exchange(group->waiting, {})) post();
-}
-void syncNotify(SyncGroup *group, dispatch_queue_t queue, dispatch_block_t block) {
-    if (group->count == 0) onQueue(queue, block)();
-    else group->waiting.push_back(onQueue(queue, block));
-}
-SyncSemaphore *syncSemaphore(long count) {
-    SyncSemaphore *const made = [[SyncSemaphore alloc] init];
-    made->count = count;
-    return made;
-}
-void syncWait(SyncSemaphore *semaphore) {
-    while (semaphore->count == 0) {
-        if (!current() || !current()->step()) {
-            line("!! waits for ever");
-            break;
-        }
-    }
-    --semaphore->count;
-}
+static void writeText(NSString *text, NSString *path) { [[text dataUsingEncoding:NSUTF8StringEncoding] writeToFile:path atomically:NO]; }
+static std::string stored(const SyncMap &map) { return jl::writeJson(map.stored()); }
 
-std::shared_ptr<jl::Executor> jl::makeExecutor() { return executor(); }
-std::shared_ptr<jl::Clock> jl::makeClock() { return {executor(), &executor()->clock()}; }
+#pragma mark - The scenarios
 
-#pragma mark - Stand-ins
+struct MacRig final : CoreRig {
+    NSString *const folder;
 
-static NSString *g_folder;  // the user's Library, for the test
-static JLTidalAPI *g_api;
-static JLTidalPlaylistSync *g_sync;
-static JLTidalSyncRunner *g_runner;
-
-NSArray<NSString *> *syncSearchPath(NSSearchPathDirectory directory) {
-    return @[directory == NSLibraryDirectory ? g_folder : [g_folder stringByAppendingPathComponent:@"Application Support"]];
-}
-
-tidal::SessionHttpClient::SessionHttpClient(NSURLSessionConfiguration *) : session_(nil) {}
-void tidal::SessionHttpClient::send(jl::HttpRequest request, jl::CancelToken cancel, jl::HttpDone done) {
-    SyncServer().send(std::move(request), std::move(cancel), std::move(done));
-}
-jl::Result<jl::HttpResponse> tidal::SessionHttpClient::sendAndWait(jl::HttpRequest, const std::function<bool()> &) {
-    return jl::Error{jl::ErrorKind::Failed, 0, "not asked for"};
-}
-void tidal::SessionHttpClient::close() { closed_ = true; }
-
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wincomplete-implementation"
-#pragma clang diagnostic ignored "-Wobjc-property-implementation"
-#pragma clang diagnostic ignored "-Wprotocol"
-@implementation JLTidalAuthService
-@dynamic state, session, userCode, verificationURL, errorMessage, browserSignInPending, browserExchangeInFlight, browserSignInMessage,
-    lastRefreshAttempt;
-+ (instancetype)shared {
-    static JLTidalAuthService *const service = [[JLTidalAuthService alloc] init];
-    return service;
-}
-- (BOOL)hasSession { return g_api.session != nil; }
-@end
-
-@implementation JLTidalStreamResolver
-+ (instancetype)shared {
-    static JLTidalStreamResolver *const resolver = [[JLTidalStreamResolver alloc] init];
-    return resolver;
-}
-- (void)seedMetadataForTracks:(NSArray<JLTidalTrack *> *)tracks {
-    std::vector<std::string> ids;
-    for (JLTidalTrack *track in tracks) ids.push_back(str(track.trackID));
-    seeded(ids);
-}
-@end
-#pragma clang diagnostic pop
-
-static void replaceShared(Class type, id (^shared)(void)) {
-    method_setImplementation(class_getClassMethod(type, @selector(shared)), imp_implementationWithBlock(^(id) { return shared(); }));
-}
-
-/// No alert is shown: the scenario answers.
-static void replaceAlerts() {
-    method_setImplementation(class_getInstanceMethod(NSAlert.class, @selector(runModal)), imp_implementationWithBlock(^NSModalResponse(NSAlert *alert) {
-        NSArray<NSString *> *buttons = [alert.buttons valueForKey:@"title"];
-        const std::string title = str(alert.messageText), details = str(alert.informativeText);
-        if (alert.alertStyle != NSAlertStyleInformational) line("!! another kind of alert");
-        if ([buttons isEqualToArray:@[@"Apply", @"Cancel"]]) return confirm(title, details) ? NSAlertFirstButtonReturn : NSAlertSecondButtonReturn;
-        if (![buttons isEqualToArray:@[@"OK"]]) line("!! other buttons: " + str([buttons componentsJoinedByString:@", "]));
-        tell(title, details);
-        return NSAlertFirstButtonReturn;
-    }));
-}
-
-#pragma mark - The rig
-
-struct MacRig final : Rig {
-    NSMutableDictionary<NSNumber *, NSObject *> *panels = [NSMutableDictionary dictionary];
-    ino_t seenFile = 0;
-
-    static NSString *folder() { return [g_folder stringByAppendingPathComponent:@"foobar2000-v2"]; }
-    static NSString *mapPath() { return [folder() stringByAppendingPathComponent:@"tidal_sync_map.plist"]; }
-
-    MacRig() {
-        NSNotificationCenter *const center = NSNotificationCenter.defaultCenter;
-        const auto panelOf = [this](NSNotification *n) {
-            id const origin = n.userInfo[JLTidalSyncRunnerOriginKey];
-            return origin ? [panels allKeysForObject:origin].firstObject.intValue : 0;
-        };
-        [center addObserverForName:JLTidalSyncRunnerDidStartNotification object:nil queue:nil usingBlock:^(NSNotification *n) { started(panelOf(n)); }];
-        [center addObserverForName:JLTidalSyncRunnerStatusNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
-            status(panelOf(n), str(n.userInfo[JLTidalSyncRunnerMessageKey]), [n.userInfo[JLTidalSyncRunnerBusyKey] boolValue]);
-        }];
-        [center addObserverForName:JLTidalSyncRunnerDidFinishNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
-            finished(panelOf(n), str(n.userInfo[JLTidalSyncRunnerMessageKey]), g_runner.running);
-        }];
-    }
-
-    void restart() override {
-        JLTidalSession *const session = g_api.session;
-        g_api = [[JLTidalAPI alloc] initWithSessionConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration];
-        [g_api updateSession:session];
-        g_sync = nil;
-        g_runner = [[JLTidalSyncRunner alloc] init];
-        [panels removeAllObjects];
-    }
-    std::optional<std::string> start(SyncDirection direction, int panel) override {
-        if (panel && !panels[@(panel)]) panels[@(panel)] = [[NSObject alloc] init];
-        return jl::optStr([g_runner startDirection:direction == SyncDirection::Pull ? JLTidalSyncDirectionPull : JLTidalSyncDirectionPush
-                                            origin:panel ? panels[@(panel)] : nil]);
-    }
-    void closePanel(int panel) override { [panels removeObjectForKey:@(panel)]; }
-    bool isRunning() override { return g_runner.running; }
-    void setSession(std::optional<tidal::Session> session) override {
-        [g_api updateSession:session ? [[JLTidalSession alloc] initWithCore:*session] : nil];
-    }
-
+    explicit MacRig(NSString *f) : CoreRig(tidal::archivedSyncMapFile([path = str([f stringByAppendingPathComponent:@"tidal_sync_map.plist"])] { return path; })), folder(f) {}
     void removeMap() override {
-        [NSFileManager.defaultManager removeItemAtPath:folder() error:nil];
-        [NSFileManager.defaultManager createDirectoryAtPath:folder() withIntermediateDirectories:YES attributes:nil error:nil];
+        [files removeItemAtPath:folder error:nil];
+        [files createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
     }
-    void writeMap(const tidal::SyncMap &map) override {
-        JLTidalSyncMap *const made = [[JLTidalSyncMap alloc] init];
-        made.core = map;
-        [made writeToFile:mapPath() error:nil];
-        (void)mapIfWritten();
-    }
-    void damageMap() override {
-        [[@"no map" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:mapPath() atomically:NO];
-        (void)mapIfWritten();
-    }
-    std::optional<jl::Json> mapIfWritten() override {
-        struct stat now{};
-        if (stat(mapPath().fileSystemRepresentation, &now) != 0) now.st_ino = 0;
-        if (now.st_ino == std::exchange(seenFile, now.st_ino) || now.st_ino == 0) return std::nullopt;
-        JLTidalSyncMap *const map = [JLTidalSyncMap mapWithArchivedData:[NSData dataWithContentsOfFile:mapPath()] error:nil];
-        return map ? map.core.stored() : jl::Json::string("no map");
-    }
-    void setWritable(bool isWritable) override { chmod(folder().fileSystemRepresentation, isWritable ? 0700 : 0500); }
-    void closeClient() override { [g_api cancelAllRequests]; }
+    void damageMap() override { writeText(@"no map", ns(file_.path())); }
+    void setWritable(bool isWritable) override { chmod(folder.fileSystemRepresentation, isWritable ? 0700 : 0500); }
 };
 
 extern "C" foobar2000_client *foobar2000_get_interface(foobar2000_api *, void *);
 
-int main(int argc, const char *argv[]) {
-    @autoreleasepool {
-        g_folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"jl-tidal-sync-" stringByAppendingString:NSUUID.UUID.UUIDString]];
-        replaceAlerts();
-        replaceShared(JLTidalAPI.class, ^{ return g_api; });
-        replaceShared(JLTidalPlaylistSync.class, ^{ return g_sync ?: (g_sync = [[JLTidalPlaylistSync alloc] init]); });
-        replaceShared(JLTidalSyncRunner.class, ^{ return g_runner; });
-        beginSync(new service_impl_t<SyncImports>());
-        foobar2000_get_interface(&tidal::player::program(), nullptr)->services_init(true);
-        MacRig rig;
-        if (argc > 1) {
-            std::ofstream record(argv[1], std::ios::binary);
-            record << "# What a pull and a push do with the playlists here and on TIDAL, scenario by scenario.\n"
-                      "# See ../../fb2k/tests/SyncScenarios.h. Recorded, never edited.\n";
-            for (const Scenario &scenario : scenarios()) {
-                @autoreleasepool { record << "== " << scenario.name << "\n" << outcome(rig, scenario) << std::flush; }
-            }
-        } else {
-            const auto recorded = tidal::player::readRecorded(JL_FIXTURES "/sync_scenarios.txt");
-            const std::vector<Scenario> all = scenarios();
-            for (const Scenario &scenario : all) {
-                @autoreleasepool {
-                    const auto found = recorded.find(scenario.name);
-                    CHECK(found != recorded.end(), "%s: recorded", scenario.name);
-                    if (found == recorded.end()) continue;
-                    const std::string different = tidal::player::firstDifference(scenario.name, outcome(rig, scenario), found->second);
-                    CHECK(different.empty(), "%s", different.c_str());
-                }
-            }
-            CHECK_EQ(recorded.size(), all.size(), "every scenario recorded");
+static void testScenarios() {
+    beginSync(new service_impl_t<SyncImports>());
+    foobar2000_get_interface(&jl::tidal::player::program(), nullptr)->services_init(true);
+    NSString *const folder = newFolder();
+    // Never destroyed: what a scenario left running points to it.
+    MacRig &rig = *new MacRig(folder);
+    const auto recorded = jl::tidal::player::readRecorded(JL_FIXTURES "/sync_scenarios.txt");
+    const std::vector<Scenario> all = scenarios();
+    for (const Scenario &scenario : all) {
+        @autoreleasepool {
+            const std::string different = differenceFrom(recorded, rig, scenario);
+            CHECK(different.empty(), "%s", different.c_str());
         }
-        [NSFileManager.defaultManager removeItemAtPath:g_folder error:nil];
+    }
+    CHECK_EQ(recorded.size(), all.size(), "every scenario recorded");
+    [files removeItemAtPath:folder error:nil];
+}
+
+#pragma mark - The file
+
+static const char *const G1 = "11111111-1111-1111-1111-111111111111";
+
+static NSData *archived(id object) { return [NSKeyedArchiver archivedDataWithRootObject:object requiringSecureCoding:YES error:nil]; }
+
+static void testFileContents() {
+    NSString *const folder = newFolder(), *const path = [folder stringByAppendingPathComponent:@"map.plist"];
+    const auto file = tidal::archivedSyncMapFile([path] { return str(path); });
+    SyncMap map;
+    map.setName("TIDAL » A", G1, "u1");
+    map.setName("TIDAL » B", std::nullopt, "u2");
+    NSDictionary *const u2n = @{@"u1": @"TIDAL » A", @"u2": @"TIDAL » B"}, *const n2u = @{@"TIDAL » A": @"u1", @"TIDAL » B": @"u2"};
+
+    // What an older build reads: it refuses a file with any other class.
+    NSSet *const oldClasses = [NSSet setWithObjects:[NSDictionary class], [NSMutableDictionary class], [NSString class], nil];
+    const auto readByOld = [&] {
+        saveSyncMap(map, file);
+        return [NSKeyedUnarchiver unarchivedObjectOfClasses:oldClasses fromData:[NSData dataWithContentsOfFile:path] error:nil];
+    };
+    CHECK([readByOld() isEqual:(@{@"uuidToName": u2n, @"nameToUUID": n2u, @"uuidToGUID": @{@"u1": ns(G1)}})], "older build reads it");
+
+    map.needsPull = true;
+    map.takeUserId("");
+    map.takeUserId("77");
+    map.unlink("u1");
+    CHECK([readByOld() isEqual:(@{@"uuidToName": @{@"u2": @"TIDAL » B"}, @"nameToUUID": @{@"TIDAL » B": @"u2"}, @"uuidToGUID": @{},
+                                  @"keptGUIDs": @{ns(G1): @"yes"}, @"needsPull": @"yes", @"userID": @"77"})], "all keys");
+    CHECK(stored(loadSyncMap(file)) == stored(map), "read back");
+
+    // Values of other classes cost their own entry, not the file.
+    for (id bad in @[@7, @[ns(G1)], [NSNull null], [NSDate date], [NSData data], [NSUUID UUID], @{@"u1": @7}, @{@3: ns(G1)}, @{@"u1": [NSNull null]}]) {
+        [archived(@{@"uuidToName": u2n, @"nameToUUID": n2u, @"uuidToGUID": bad}) writeToFile:path atomically:YES];
+        const SyncMap loaded = loadSyncMap(file);
+        CHECK(loaded.entries().uuidToName.size() == 2 && loaded.entries().nameToUuid.size() == 2, "names stay");
+        CHECK(loaded.entries().uuidToGuid.empty() && !loaded.needsPull, "left out: %s", [[bad description] UTF8String]);
+    }
+    [files removeItemAtPath:folder error:nil];
+}
+
+static void testUnreadableFile() {
+    NSString *const folder = newFolder(), *const path = [folder stringByAppendingPathComponent:@"map.plist"], *const asideName = @"map.plist.unreadable-20010909-014640";
+    auto file = tidal::archivedSyncMapFile([path] { return str(path); });
+
+    // Now, in the user's time zone.
+    NSDateFormatter *const formatter = [[NSDateFormatter alloc] init];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.dateFormat = @"yyyyMMdd-HHmmss";
+    NSString *const before = [formatter stringFromDate:[NSDate date]];
+    NSString *const now = ns(jl::tidal::unreadableFileName("", file.localTime()));
+    NSString *const after = [formatter stringFromDate:[NSDate date]];
+    CHECK([now hasSuffix:before] || [now hasSuffix:after], "local time: %s", now.UTF8String);
+    file.localTime = [] { return jl::CivilTime{{2001, 9, 9}, 1, 46, 40}; };
+
+    CHECK(stored(loadSyncMap(file)) == stored(SyncMap()), "no file: a first sync");
+    CHECK(![files fileExistsAtPath:path], "and none made");
+
+    NSArray<NSData *> *const unreadable = @[[@"junk" dataUsingEncoding:NSUTF8StringEncoding], [NSData data], archived(@{@"x": @"y"}), archived(@"text")];
+    NSString *const aside = [folder stringByAppendingPathComponent:asideName];
+    for (NSData *data in unreadable) {
+        [data writeToFile:path atomically:YES];
+        CHECK(loadSyncMap(file).needsPull, "push waits for a pull");
+        CHECK([[NSData dataWithContentsOfFile:aside] isEqualToData:data], "moved aside with its content");
+        CHECK(loadSyncMap(file).needsPull, "also after a restart");
+        [files removeItemAtPath:aside error:nil];
+        [files removeItemAtPath:path error:nil];
+    }
+
+    // The name it would be moved to is taken: the file stays, unwritten.
+    writeText(@"taken", aside);
+    [unreadable[0] writeToFile:path atomically:YES];
+    SyncMap map = loadSyncMap(file);
+    map.needsPull = false;
+    saveSyncMap(map, file);
+    CHECK([[NSData dataWithContentsOfFile:path] isEqualToData:unreadable[0]], "still there");
+    CHECK([[NSData dataWithContentsOfFile:aside] isEqualToData:[@"taken" dataUsingEncoding:NSUTF8StringEncoding]], "and so is the other");
+    CHECK(map.refusal("A", true).has_value(), "and no push");
+    [files removeItemAtPath:folder error:nil];
+}
+
+static void testPath() {
+    NSString *const library = newFolder(), *const support = [library stringByAppendingPathComponent:@"Application Support"];
+    NSString *const path = [library stringByAppendingPathComponent:@"foobar2000-v2/tidal_sync_map.plist"];
+    NSString *const old = [support stringByAppendingPathComponent:@"foobar2000-v2/tidal_sync_map.plist"];
+    [files createDirectoryAtPath:old.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+    CHECK(tidal::syncMapPath(library, support) == str(path), "in the profile");
+    writeText(@"old", old);
+
+    // Nothing can be made in the user's Library.
+    chmod(library.fileSystemRepresentation, 0500);
+    CHECK(tidal::syncMapPath(library, support) == str(old), "the old place when it can't be copied");
+    chmod(library.fileSystemRepresentation, 0700);
+
+    CHECK(tidal::syncMapPath(library, support) == str(path), "copied");
+    CHECK([[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] isEqual:@"old"], "with its content");
+    CHECK([files fileExistsAtPath:old], "and left there");
+    writeText(@"new", path);
+    CHECK(tidal::syncMapPath(library, support) == str(path), "once");
+    CHECK([[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] isEqual:@"new"], "never over the newer one");
+    [files removeItemAtPath:library error:nil];
+}
+
+int main() {
+    @autoreleasepool {
+        testScenarios();
+        testFileContents();
+        testUnreadableFile();
+        testPath();
         fflush(stdout);
     }
     return testHarnessFinish("Sync");

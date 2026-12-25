@@ -7,15 +7,14 @@
 
 #import "TidalBrowserController.h"
 #import "TidalAlbumArtCache.h"
-#import "TidalSyncRunner.h"
 #import "../Core/BrowserState.h"
 #include "../fb2k_sdk.h"
 #import "../Core/TidalConvert.h"
 #include "tidal/BrowserLogic.h"
 #include "tidal/URLUtils.h"
 #include "tidal/fb2k/TidalConfig.h"
+#include "tidal/fb2k/TidalSync.h"
 #import "../Core/TidalModels.h"
-#import "../Core/TidalPlaylistSync.h"
 #import "../API/TidalAPI.h"
 #import "../Services/TidalAlbumTrackStore.h"
 #import "../Services/TidalAuthService.h"
@@ -282,7 +281,11 @@ public:
 @property (nonatomic, copy, nullable) NSArray<NSString *> *draggedAlbumTrackURLs;
 @end
 
-@implementation JLTidalBrowserController
+@implementation JLTidalBrowserController {
+    // Stands for this panel in the syncs it starts.
+    std::shared_ptr<char> _syncOrigin;
+    jl::ObserverList<const tidal::SyncEvent &>::Token _syncEvents;
+}
 
 #pragma mark - Initialization
 
@@ -315,15 +318,11 @@ public:
                                                  selector:@selector(authStateChanged:)
                                                      name:JLTidalAuthStateDidChangeNotification
                                                    object:nil];
-        // Pull/Push run in JLTidalSyncRunner, started here or from the
+        // Pull/Push run in tidal::SyncRunner, started here or from the
         // Library > TIDAL menu.
-        NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-        [nc addObserver:self selector:@selector(syncRunnerDidStart:)
-                   name:JLTidalSyncRunnerDidStartNotification object:nil];
-        [nc addObserver:self selector:@selector(syncRunnerStatus:)
-                   name:JLTidalSyncRunnerStatusNotification object:nil];
-        [nc addObserver:self selector:@selector(syncRunnerDidFinish:)
-                   name:JLTidalSyncRunnerDidFinishNotification object:nil];
+        _syncOrigin = std::make_shared<char>();
+        __weak JLTidalBrowserController *weakSelf = self;
+        _syncEvents = tidal::syncRunner().events.add([weakSelf](const tidal::SyncEvent &event) { [weakSelf syncDidPost:event]; });
     }
     return self;
 }
@@ -2903,52 +2902,29 @@ provideDataForType:(NSPasteboardType)type {
 
 #pragma mark - Playlist Sync
 
-- (void)syncPullClicked:(id)sender {
-    NSString *refusal = [[JLTidalSyncRunner shared] startDirection:JLTidalSyncDirectionPull origin:self];
-    if (refusal) self.statusLabel.stringValue = refusal;
-}
+- (void)syncPullClicked:(id)sender { [self startSync:tidal::SyncDirection::Pull]; }
+- (void)syncPushClicked:(id)sender { [self startSync:tidal::SyncDirection::Push]; }
 
-- (void)syncPushClicked:(id)sender {
-    NSString *refusal = [[JLTidalSyncRunner shared] startDirection:JLTidalSyncDirectionPush origin:self];
-    if (refusal) self.statusLabel.stringValue = refusal;
+- (void)startSync:(tidal::SyncDirection)direction {
+    if (const auto refusal = tidal::syncRunner().start(direction, _syncOrigin)) self.statusLabel.stringValue = jl::ns(*refusal);
 }
 
 - (void)updateSyncButtonsEnabled {
-    BOOL idle = ![JLTidalSyncRunner shared].running;
+    BOOL idle = !tidal::syncRunner().isRunning();
     self.syncPullButton.enabled = idle;
     self.syncPushButton.enabled = idle;
 }
 
-- (BOOL)isOriginOfSync:(NSNotification *)note {
-    return note.userInfo[JLTidalSyncRunnerOriginKey] == self;
-}
-
 // Every panel greys its buttons while any sync runs; only the panel that
-// started it shows its progress and result, as before.
-- (void)syncRunnerDidStart:(NSNotification *)note {
-    [self updateSyncButtonsEnabled];
-}
-
-- (void)syncRunnerStatus:(NSNotification *)note {
-    if (![self isOriginOfSync:note]) return;
-    NSString *message = note.userInfo[JLTidalSyncRunnerMessageKey];
-    if (message) self.statusLabel.stringValue = message;
-    if ([note.userInfo[JLTidalSyncRunnerBusyKey] boolValue]) {
-        [self.loadingSpinner setHidden:NO];
-        [self.loadingSpinner startAnimation:nil];
-    } else {
-        [self.loadingSpinner setHidden:YES];
-        [self.loadingSpinner stopAnimation:nil];
-    }
-}
-
-- (void)syncRunnerDidFinish:(NSNotification *)note {
-    [self updateSyncButtonsEnabled];
-    if (![self isOriginOfSync:note]) return;
-    [self.loadingSpinner setHidden:YES];
-    [self.loadingSpinner stopAnimation:nil];
-    NSString *message = note.userInfo[JLTidalSyncRunnerMessageKey];
-    if (message) self.statusLabel.stringValue = message;
+// started it shows its progress and result.
+- (void)syncDidPost:(const tidal::SyncEvent &)event {
+    using Kind = tidal::SyncEvent::Kind;
+    if (event.kind != Kind::Status) [self updateSyncButtonsEnabled];
+    if (event.origin != _syncOrigin.get() || event.kind == Kind::Started) return;
+    self.statusLabel.stringValue = jl::ns(event.message);
+    self.loadingSpinner.hidden = !event.isBusy;
+    if (event.isBusy) [self.loadingSpinner startAnimation:nil];
+    else [self.loadingSpinner stopAnimation:nil];
 }
 
 #pragma mark - Helpers

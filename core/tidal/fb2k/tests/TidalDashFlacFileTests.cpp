@@ -18,9 +18,8 @@
 // The whole component is linked into this program, and nothing here uses the rest of it.
 JL_COMPONENT_BEGIN(tidal)
 void copyTextToClipboard(const std::string &) {}
-bool canStartSync() { return false; }
-std::optional<std::string> startSync(SyncDirection) { return std::nullopt; }
 void showMessage(std::string_view, const std::string &) {}
+bool confirmSync(std::string_view, const std::string &) { return false; }
 TidalPlatform tidalPlatform() { throw std::logic_error("not here"); }
 JL_COMPONENT_END
 

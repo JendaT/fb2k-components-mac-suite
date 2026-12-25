@@ -23,11 +23,13 @@ struct Harness : ServiceHarness {
                                       .isDashEnabled = [] { return true; }},
                            hasSession()};
     DashCache dash{DashServices{http, executor, clock}};
-    TidalComponent component{TidalPlatform{.services = services,
+    TidalComponent component{TidalPlatform{.api = api,
+                                           .services = services,
                                            .dash = dash,
                                            .coverHttp = http,
                                            .executor = executor,
                                            .clock = clock,
+                                           .syncMapFile = {},
                                            .hasSession = hasSession(),
                                            .isAuthenticated = [this] { return isAuthenticated; },
                                            .lastRefresh = [this] { return lastRefresh; },

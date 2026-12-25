@@ -33,15 +33,6 @@ done
 # Through the linker: after -x objective-c++ clang would compile the object file.
 LINK_FLAGS=(-Xlinker "$TEST_BUILD_DIR/MacBridge.o" -framework AppKit -framework Foundation -framework Security)
 
-echo "==> Compiling unit tests (SyncFacade)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/SyncFacadeTests.mm" \
-    "$PROJECT_DIR/src/Core/TidalSyncPlanner.mm" \
-    "$PROJECT_DIR/src/Core/TidalSyncMap.mm" \
-    "$PROJECT_DIR/src/Core/TidalModels.mm" \
-    "${LINK_FLAGS[@]}" \
-    -o "$TEST_BUILD_DIR/sync_facade_tests"
-
 echo "==> Compiling unit tests (RequestHandle)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/RequestHandleTests.mm" \
@@ -120,6 +111,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/PlayerTests.mm" \
     "$PROJECT_DIR/src/Integration/Main.mm" \
     "$PROJECT_DIR/src/Integration/SharedDashCache.mm" \
+    "$PROJECT_DIR/src/Integration/SyncMapArchive.mm" \
     "$PROJECT_DIR/src/Integration/TidalSourceProvider.mm" \
     "$PROJECT_DIR/src/Services/TidalSharedServices.mm" \
     "$CORE_DIR"/fb2k/{TidalAlbumArtExtractor,TidalConfig,TidalDashFlacFile,TidalHost,TidalInputDecoder}.cpp \
@@ -130,15 +122,10 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
 
 # What a pull and a push do with the playlists, on one thread that the test drives.
 echo "==> Compiling unit tests (Sync)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" -include "$PROJECT_DIR/Tests/SyncGcd.h" \
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/SyncTests.mm" \
-    "$PROJECT_DIR/src/Core/TidalPlaylistSync.mm" \
-    "$PROJECT_DIR/src/Core/TidalSyncPlanner.mm" \
-    "$PROJECT_DIR/src/Core/TidalSyncMap.mm" \
-    "$PROJECT_DIR/src/UI/TidalSyncRunner.mm" \
-    "$PROJECT_DIR/src/API/"{TidalAPI,TidalRequestHandle,TidalSession}.mm \
-    "$PROJECT_DIR/src/Core/"{TidalSearchResults,TidalModels,TidalErrors}.mm \
-    "$CORE_DIR"/fb2k/{TidalConfig,TidalPlaylistLock}.cpp \
+    "$PROJECT_DIR/src/Integration/SyncMapArchive.mm" \
+    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalPlaylistHost,TidalPlaylistLock,TidalSources,TidalSync,TidalTrackInfo}.cpp \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/sync_tests"
 
@@ -181,7 +168,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/recorded_answers_tests"
 "$TEST_BUILD_DIR/recorded_behaviour_tests"
 "$TEST_BUILD_DIR/bridge_tests"
-"$TEST_BUILD_DIR/sync_facade_tests"
 "$TEST_BUILD_DIR/request_handle_tests"
 "$TEST_BUILD_DIR/request_cancel_tests"
 "$TEST_BUILD_DIR/recorded_requests_tests"

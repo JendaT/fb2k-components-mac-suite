@@ -130,9 +130,8 @@ initquit::ptr startAndQuit() { return registered<initquit>(rig().component()).at
 
 JL_COMPONENT_BEGIN(tidal)
 void copyTextToClipboard(const std::string &) {}
-bool canStartSync() { return false; }
-std::optional<std::string> startSync(SyncDirection) { return std::nullopt; }
 void showMessage(std::string_view, const std::string &) {}
+bool confirmSync(std::string_view, const std::string &) { return false; }
 
 TidalPlatform tidalPlatform() {
     const auto clock = std::make_shared<RealClock>();
@@ -145,11 +144,13 @@ TidalPlatform tidalPlatform() {
         [] { return isSignedIn; });
     static auto &dash = *new DashCache(DashServices{http, executor(), clock});
     const auto says = [](const char *what) { return [what] { world().line(std::string("[") + what + "]"); }; };
-    return {.services = services,
+    return {.api = api(),
+            .services = services,
             .dash = dash,
             .coverHttp = http,
             .executor = executor(),
             .clock = clock,
+            .syncMapFile = {},
             .hasSession = [] { return isSignedIn; },
             .isAuthenticated = [] { return isSignedIn; },
             .lastRefresh = [] { return RefreshOutcome{}; },

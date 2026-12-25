@@ -11,6 +11,7 @@
 #include "tidal/CoverStore.h"
 #include "tidal/DashCache.h"
 #include "tidal/SourceEngine.h"
+#include "tidal/SyncMapStore.h"
 #include "tidal/TidalServices.h"
 
 JL_COMPONENT_BEGIN(tidal)
@@ -18,11 +19,13 @@ JL_COMPONENT_BEGIN(tidal)
 /// What the platform puts together. All of it has to work until the program
 /// ends: requests may end while it does.
 struct TidalPlatform {
-    const TidalServices &services;
+    ApiClient api;
+    const TidalServices &services;  // on `api`
     DashCache &dash;
     std::shared_ptr<HttpClient> coverHttp;
     std::shared_ptr<Executor> executor;
     std::shared_ptr<Clock> clock;
+    SyncMapFile syncMapFile;
 
     // Any thread.
     SessionCheck hasSession;

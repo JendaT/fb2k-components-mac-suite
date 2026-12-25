@@ -6,8 +6,6 @@
 #include "tidal/fb2k/TidalMenuActions.h"
 #import <AppKit/AppKit.h>
 #import "../../../../shared/mac/Bridge.h"
-#import "../Services/TidalAuthService.h"
-#import "../UI/TidalSyncRunner.h"
 
 using jl::ns;
 
@@ -32,20 +30,6 @@ void copyTextToClipboard(const std::string &text) {
     }
 }
 
-bool canStartSync() {
-    @autoreleasepool {
-        return [[JLTidalAuthService shared] hasSession] && ![JLTidalSyncRunner shared].running;
-    }
-}
-
-std::optional<std::string> startSync(SyncDirection direction) {
-    @autoreleasepool {
-        return jl::optStr([[JLTidalSyncRunner shared]
-            startDirection:direction == SyncDirection::Push ? JLTidalSyncDirectionPush : JLTidalSyncDirectionPull
-                    origin:nil]);
-    }
-}
-
 void showMessage(std::string_view title, const std::string &text) {
     @autoreleasepool {
         NSAlert *alert = [[NSAlert alloc] init];
@@ -54,6 +38,18 @@ void showMessage(std::string_view title, const std::string &text) {
         alert.alertStyle = NSAlertStyleInformational;
         [alert addButtonWithTitle:@"OK"];
         [alert runModal];
+    }
+}
+
+bool confirmSync(std::string_view title, const std::string &text) {
+    @autoreleasepool {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.messageText = ns(title);
+        alert.informativeText = ns(text);
+        [alert addButtonWithTitle:@"Apply"];
+        [alert addButtonWithTitle:@"Cancel"];
+        alert.alertStyle = NSAlertStyleInformational;
+        return [alert runModal] == NSAlertFirstButtonReturn;
     }
 }
 
