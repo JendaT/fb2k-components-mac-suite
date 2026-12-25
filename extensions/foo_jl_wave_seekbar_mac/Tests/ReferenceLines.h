@@ -17,7 +17,10 @@
 
 namespace referencelines {
 
-inline void compare(const char *file, const std::string &log) {
+using Same = bool (*)(NSString *now, NSString *recorded);
+
+// `same`: whether a line that is written differently still says the same
+inline void compare(const char *file, const std::string &log, Same same = nullptr) {
     NSString *path = [[[@(__FILE__) stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"fixtures/reference"]
         stringByAppendingPathComponent:@(file)];
     if (getenv("WAVESEEK_RECORD")) {
@@ -29,7 +32,7 @@ inline void compare(const char *file, const std::string &log) {
     TEST_CASE(file);
     CHECK(now.count == recorded.count && now.count > 100, "as many lines as recorded");
     for (NSUInteger i = 0; i < std::min(now.count, recorded.count); ++i) {
-        CHECK([now[i] isEqualToString:recorded[i]],
+        CHECK([now[i] isEqualToString:recorded[i]] || (same && same(now[i], recorded[i])),
               ([NSString stringWithFormat:@"line %lu: got '%@', recorded '%@'", (unsigned long)i + 1, now[i], recorded[i]].UTF8String));
     }
 }

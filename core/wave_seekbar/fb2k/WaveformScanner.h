@@ -9,7 +9,7 @@
 
 #include <SDK/foobar2000.h>
 #include "wave_seekbar/WaveformData.h"
-#include "wave_seekbar/fb2k/FeatureAnalysis.h"
+#include "wave_seekbar/TrackFeatures.h"
 #include <functional>
 #include <memory>
 #include <atomic>

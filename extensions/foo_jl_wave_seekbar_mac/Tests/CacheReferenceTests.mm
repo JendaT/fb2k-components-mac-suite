@@ -13,7 +13,6 @@
 //
 // TEST_SDK: yes
 // TEST_DEPS: src/Core/WaveformData.cpp ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacFiles.cpp
-// TEST_DEPS: ../../core/wave_seekbar/fb2k/FeatureAnalysis.cpp src/Integration/FeatureAnalysisMac.cpp src/Core/TrackFeatureAnalyzer.cpp src/Core/TrackFeatureCodec.cpp
 // TEST_LIBS: -framework Accelerate -lsqlite3 -lz
 //
 
@@ -30,7 +29,7 @@
 
 #include "wave_seekbar/fb2k/WaveformCache.cpp"
 #include "../src/Core/SdkNames.h"
-#include "../src/Core/TrackFeatures.h"
+#include "wave_seekbar/TrackFeatures.h"
 
 using jl::wave_seekbar::WaveformCache;
 
@@ -121,8 +120,8 @@ const char *const kDetails = "SELECT cache_key, data, size_bytes = length(data),
 const char *const kShape = "SELECT type, name, tbl_name, replace(sql, ' ', '') FROM sqlite_master ORDER BY name";
 const char *const kFeatures = "SELECT cache_key, data, size_bytes = length(data), accessed_at FROM waveform_features ORDER BY cache_key";
 
-waveseek::gpu::TrackFeatures features() {
-    using namespace waveseek::gpu;
+jl::wave_seekbar::TrackFeatures features() {
+    using namespace jl::wave_seekbar;
     TrackFeatures f;
     f.duration = 61.5;
     f.bpm = 127.5;

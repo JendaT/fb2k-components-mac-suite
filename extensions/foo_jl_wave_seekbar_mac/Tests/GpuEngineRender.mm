@@ -36,7 +36,7 @@
 #include "UI/GpuEngine.h"
 #import "UI/GpuWaveView.h"
 
-using namespace waveseek::gpu;
+using namespace jl::wave_seekbar;
 
 @interface GpuWaveView (Test)
 - (BOOL)isTicking;
@@ -251,7 +251,7 @@ void savePng(const std::vector<Picture>& pictures, NSString* path) {
 // One design playing one track into one texture
 class Player {
 public:
-    Player(id<MTLDevice> device, id<MTLCommandQueue> queue, ProgramPtr program, const Size& size, bool dark,
+    Player(id<MTLDevice> device, id<MTLCommandQueue> queue, CompiledDesignPtr program, const Size& size, bool dark,
            std::shared_ptr<const TrackFeatures> track, std::string label, float scale = kScale)
         : _queue(queue), _program(std::move(program)), _track(std::move(track)), _renderer(device), _label(std::move(label)) {
         MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kScreenFormat
@@ -267,8 +267,8 @@ public:
             in.hot = {{0.85f, 0.18f, 0.02f}};
         }
     }
-    void setDesign(const Design& design) {
-        for (size_t i = 0; i < design.params.size(); ++i) in.params[i] = design.params[i].defaultValue;
+    void setDesign(const DesignInfo& design) {
+        for (size_t i = 0; i < design.params.size(); ++i) in.params[i] = design.params[i].fallback;
     }
     void seek(double to) {
         in.seekFrom = in.position / _track->duration;
@@ -317,7 +317,7 @@ public:
 
 private:
     id<MTLCommandQueue> _queue;
-    ProgramPtr _program;
+    CompiledDesignPtr _program;
     std::shared_ptr<const TrackFeatures> _track;
     Renderer _renderer;
     std::string _label;
@@ -350,13 +350,13 @@ Shot shoot(const Player& player, const char* moment) {
 
 // Opening with a setting changed during it, the other settings, a seek, a new
 // tempo, the light theme, the mouse while paused, at rest
-std::vector<Shot> sequence(Player& player, const Design& design) {
+std::vector<Shot> sequence(Player& player, const DesignInfo& design) {
     std::vector<Shot> shots;
     const auto run = [&](int frames, bool playing, const char* moment) {
         player.run(frames, playing);
         shots.push_back(shoot(player, moment));
     };
-    const auto other = [&](size_t i) { player.in.params[i] = design.params[i].minValue * 0.4f + design.params[i].maxValue * 0.6f; };
+    const auto other = [&](size_t i) { player.in.params[i] = design.params[i].low * 0.4f + design.params[i].high * 0.6f; };
     player.setDesign(design);
     player.in.position = 60;
     run(1, true, "first");
@@ -428,36 +428,11 @@ Difference difference(const Shot& a, const Shot& b) {
 // Two runs of the same code are the same to the bit, but for Rhyme Vault: which
 // arcs it keeps depends on the order the GPU's threads run in, so only its
 // overall look is held against the other run.
-bool matches(const Design& design, const Difference& d) {
+bool matches(const DesignInfo& design, const Difference& d) {
     return design.slug == "rhyme-vault" ? d.mean < 16 && d.coarse < 7 : d.mean <= 0.02;
 }
 
-void checkErrorLimit() {
-    const auto good = [](ErrorLimit& limit, uint64_t start, int frames) { for (int i = 0; i < frames; ++i) limit.succeeded(start); };
-    {
-        ErrorLimit limit;
-        const uint64_t first = limit.start();
-        if (limit.failed(first, false) || limit.start() == first) fail("errors: one error must start over, not give up");
-        if (limit.failed(first, false) || limit.failed(first, false)) fail("errors: frames that fail with the first one count once");
-        good(limit, first, 1000);                       // encoded before the error, finished after it
-        if (limit.failed(limit.start(), false)) fail("errors: given up after two");
-        good(limit, limit.start(), 40);                 // a design that fails a little later each time
-        if (!limit.failed(limit.start(), false)) fail("errors: not given up after three");
-    }
-    {
-        ErrorLimit limit;
-        for (int i = 0; i < 10; ++i) {
-            if (limit.failed(limit.start(), false)) fail("errors: far apart they must not add up");
-            good(limit, limit.start(), 200);
-        }
-        if (!limit.failed(limit.start(), true)) fail("errors: a certain one gives up at once");
-        limit.clear();
-        if (limit.failed(limit.start(), false)) fail("errors: another design starts with none");
-    }
-}
-
 int check(NSString* pngFolder, const std::string& only) {
-    checkErrorLimit();
     std::string reason;
     id<MTLDevice> device = sharedDevice(&reason);
     if (!device) { printf("no GPU: %s\n", reason.c_str()); return 1; }
@@ -469,11 +444,11 @@ int check(NSString* pngFolder, const std::string& only) {
     for (const auto& track : {usual, pooled, tiny, longOne, quiet})
         if (!track->isValid()) { fail("a test track is not valid"); return 1; }
 
-    for (const Design& design : designs()) {
+    for (const DesignInfo& design : designInfos()) {
         if (!only.empty() && design.slug != only) continue;
         const CFTimeInterval began = CACurrentMediaTime();
         std::string error;
-        ProgramPtr program = compileProgram(design.slug, error);
+        CompiledDesignPtr program = compileProgram(design.slug, error);
         if (!program) { fail(design.slug + ": " + error); continue; }
         std::map<std::string, std::vector<Picture>> sheets;     // by size
         double slowest = 0;
@@ -594,7 +569,7 @@ int check(NSString* pngFolder, const std::string& only) {
 }
 
 // Checks a pair of sequences and prints the worst of it
-void mustMatch(const Design& design, const std::string& label, const std::vector<Shot>& expected, const std::vector<Shot>& got) {
+void mustMatch(const DesignInfo& design, const std::string& label, const std::vector<Shot>& expected, const std::vector<Shot>& got) {
     Difference worst;
     std::string where;
     for (size_t i = 0; i < expected.size() && i < got.size(); ++i) {
@@ -622,10 +597,10 @@ int frames(NSString* folder, bool comparing, const std::string& only) {
         return 1;
     }
     const auto track = makeTrack({240, 60});
-    for (const Design& design : designs()) {
+    for (const DesignInfo& design : designInfos()) {
         if (!only.empty() && design.slug != only) continue;
         std::string error;
-        ProgramPtr program = compileProgram(design.slug, error);
+        CompiledDesignPtr program = compileProgram(design.slug, error);
         if (!program) { fail(design.slug + ": " + error); continue; }
         for (const Size& size : kFrameSizes) @autoreleasepool {
             const std::string label = design.slug + " " + size.name;
@@ -689,10 +664,10 @@ int qualities(NSString* folder, const std::string& only) {
     [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
     const auto track = makeTrack({240, 60});
     const Size& size = kFrameSizes[0];
-    for (const Design& design : designs()) {
+    for (const DesignInfo& design : designInfos()) {
         if (!only.empty() && design.slug != only) continue;
         std::string error;
-        ProgramPtr program = compileProgram(design.slug, error);
+        CompiledDesignPtr program = compileProgram(design.slug, error);
         if (!program) { fail(design.slug + ": " + error); continue; }
         for (const bool reduced : {false, true}) {
             Player player(device, queue, program, size, true, track, design.slug, reduced && !design.nativeResolution ? 1.5f : kScale);
@@ -719,10 +694,10 @@ int settling(const std::string& only) {
     id<MTLCommandQueue> queue = [device newCommandQueue];
     const auto track = makeTrack({240, 60});
     const Size sizes[] = {{4096, 60, "4096x60"}, {300, 40, "300x40"}}, one = {500, 60, "500x60"};   // the widest one bakes longest
-    for (const Design& design : designs()) {
+    for (const DesignInfo& design : designInfos()) {
         if (!only.empty() && design.slug != only) continue;
         std::string error;
-        ProgramPtr program = compileProgram(design.slug, error);
+        CompiledDesignPtr program = compileProgram(design.slug, error);
         if (!program) { fail(design.slug + ": " + error); continue; }
         for (const Size& size : sizes) @autoreleasepool {
             const std::string label = design.slug + " " + size.name + ", settled passes";
@@ -737,8 +712,8 @@ int settling(const std::string& only) {
             player.in.position = 60;
             if (changeAt > 0) player.run(changeAt, true);
             if (index < design.params.size()) {
-                const DesignParam& p = design.params[index];
-                player.in.params[index] = p.defaultValue - p.minValue > p.maxValue - p.defaultValue ? p.minValue : p.maxValue;
+                const DesignParamInfo& p = design.params[index];
+                player.in.params[index] = p.fallback - p.low > p.high - p.fallback ? p.low : p.high;
             }
             player.run(120 - changeAt, true);
             return shoot(player, "");
@@ -769,10 +744,10 @@ int timing(const std::string& only) {
     printf("GPU ms a frame, playing, at 2x: median (95th percentile)\n%-19s", "");
     for (const Size& size : kSizes) printf("%16s", size.name);
     printf("\n");
-    for (const Design& design : designs()) {
+    for (const DesignInfo& design : designInfos()) {
         if (!only.empty() && design.slug != only) continue;
         std::string error;
-        ProgramPtr program = compileProgram(design.slug, error);
+        CompiledDesignPtr program = compileProgram(design.slug, error);
         if (!program) { fail(design.slug + ": " + error); continue; }
         printf("%02d %-16s", design.number, design.slug.c_str());
         for (const Size& size : kSizes) {
@@ -877,7 +852,7 @@ int viewCheck() {
 
         [view setPosition:60 playing:YES];
         [view setFeatures:track];
-        for (const Design& design : designs()) {        // every design draws
+        for (const DesignInfo& design : designInfos()) {        // every design draws
             [view setDesign:design.slug params:{}];
             spin(0.1);
             for (int i = 0; i < 40 && frames == 0; ++i) spin(0.05);
@@ -955,7 +930,7 @@ int viewCheck() {
         spin(0.4);
         expect(frames > 5, "window back: draws");
 
-        const std::vector<Design>& all = designs();
+        const std::vector<DesignInfo>& all = designInfos();
         for (size_t i = 0; i < 120; ++i) {
             [view setDesign:all[(i * 7) % all.size()].slug params:{1, 1, 1}];
             [view setFeatures:i % 3 ? track : other];
@@ -1002,7 +977,7 @@ int viewCheck() {
             GpuWaveView* view = make(NSMakeRect(0, 0, 600, 80));
             [view setPosition:60 playing:YES];
             [view setFeatures:track];
-            [view setDesign:designs()[(size_t)i % designs().size()].slug params:{}];
+            [view setDesign:designInfos()[(size_t)i % designInfos().size()].slug params:{}];
             [window.contentView addSubview:view];
             spin(0.02 + 0.007 * (i % 6));
             __weak GpuWaveView* weak = view;

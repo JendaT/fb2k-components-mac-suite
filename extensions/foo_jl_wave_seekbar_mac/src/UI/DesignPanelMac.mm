@@ -5,14 +5,12 @@
 
 #import "DesignPanelMac.h"
 #include "Bridge.h"
-#include "DesignList.h"
 #include "GpuEngine.h"
 #import "../../../../shared/ThemeColor.h"
+#include "wave_seekbar/DesignProgram.h"
 #include "wave_seekbar/fb2k/SeekbarServices.h"
 
 JL_COMPONENT_BEGIN(wave_seekbar)
-
-using namespace waveseek::gpu;
 
 MacDesignPanel::MacDesignPanel(NSView *container, NSView *seekbar) : _container(container), _seekbar(seekbar) {}
 MacDesignPanel::~MacDesignPanel() { close(); }
@@ -28,9 +26,8 @@ std::string MacDesignPanel::title(const std::string &design) {
 }
 
 bool MacDesignPanel::available(std::string &reason) { return sharedDevice(&reason) != nil; }
-bool MacDesignPanel::complete(const TrackFeatures &features) { return features.isValid(); }
 void MacDesignPanel::prepare(const std::string &design) {
-    compileProgramAsync(design, nullptr, [](ProgramPtr, const std::string &) {});
+    compileProgramAsync(design, nullptr, [](CompiledDesignPtr, const std::string &) {});
 }
 
 void MacDesignPanel::open() {

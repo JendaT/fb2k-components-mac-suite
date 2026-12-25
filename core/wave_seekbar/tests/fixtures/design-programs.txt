@@ -1,0 +1,873 @@
+1 canyon-sun "Canyon Sun" "The waveform is matter in a flat 2D world and the cursor is its only sun; light has a speed, so every kick runs down the strip as a front of light." Light
+  param sunPower "Sun power" 0.3 to 2, 1
+  param haze "Haze in air" 0 to 1, 0.35
+  param bodyDensity "Body density" 0.3 to 3, 1
+  param ember "Ember glow (played)" 0 to 1, 0.5
+  param filament "Filament length (of the height)" 0.3 to 1, 1
+  param bounce "Bounce light" 0 to 1.5, 0.7
+  param bodyHeight "Body height" 0.5 to 1, 0.92
+  param lightFronts "Light fronts (kicks travel)" 0 to 1, 0.8
+  colours 0 1, live 0
+  texture profH rgba16f fixed 4096 x 1 least 1 x 1 mip
+  texture profS rgba16f fixed 4096 x 1 least 1 x 1 mip
+  texture rays rgba8 fixed 5120 x 1024 least 1 x 1
+  texture flu rgba16f scaled 0.25 x 0.25 least 1 x 1 pair
+  texture lit rgba16f scaled 0.25 x 0.25 least 1 x 1 mip
+  buffer state 96 of 4
+  reads
+  compute prep x1 settles 0 tex buf state swaps on 1 x 1
+  fragment fullscreen buildH x1 settles 1 tex buf state swaps to profH blend none triangle 3 x 1 counts -1
+  fragment fullscreen buildS x1 settles 1 tex buf state swaps to profS blend none triangle 3 x 1 counts -1
+  mipmaps x1 settles 1 tex profH buf swaps
+  mipmaps x1 settles 1 tex profS buf swaps
+  compute march x1 settles 0 tex rays profH profS buf state swaps on 8 x 1024
+  fragment fullscreen fluPass x1 settles 0 tex rays flu buf state swaps flu to flu.next blend none triangle 3 x 1 counts -1
+  fragment fullscreen litPass x1 settles 0 tex flu profH profS buf state swaps to lit blend none triangle 3 x 1 counts -1
+  mipmaps x1 settles 0 tex lit buf swaps
+  fragment fullscreen compose x1 settles 0 tex flu profH profS lit buf state swaps to screen blend none triangle 3 x 1 counts -1
+2 dedispersion "Dedispersion" "The unplayed track is a signal that crossed a galaxy: every hit arrives smeared into a curved frequency sweep, and the playhead is the receiver that swings the arcs upright." Signal
+  param dispersion "Dispersion" 0 to 2, 1
+  param reach "Straightening zone" 0.5 to 2, 1
+  param gamma "Spectrogram gamma" 0.4 to 1.5, 0.7
+  param noise "Noise floor" 0 to 1, 0.5
+  param profile "Profile lane height" 0.15 to 0.45, 0.3
+  param streak "Streak length" 0 to 1, 0.5
+  param colour "Colour amount" 0 to 1, 0.7
+  param curve "Curve (frequency ratio)" 1.5 to 4, 2.2
+  colours 1 1, live 1
+  texture flag rgba32f fixed 1 x 1 least 1 x 1 pair
+  texture spx rgba16f fixed 4096 x 128 least 1 x 1 mip
+  texture col r16f fixed 4096 x 1 least 1 x 1 mip
+  reads bands
+  compute prep x1 settles 2 tex flag spx buf swaps on spx
+  compute prepCol x1 settles 2 tex flag spx col buf swaps on col
+  mipmaps x1 settles 2 tex spx buf swaps
+  mipmaps x1 settles 2 tex col buf swaps
+  fragment fullscreen mark x1 settles 2 tex flag col buf swaps flag to flag.next blend none triangle 3 x 1 counts -1
+  fragment fullscreen image x1 settles 0 tex spx flag col buf swaps to screen blend none triangle 3 x 1 counts -1
+3 hysteresis "Hysteresis" "Black ferrofluid poured in the shape of the track: the cursor is a magnet, and where it has passed the fluid stands as a forest of liquid spikes that stay." Matter
+  param spikeHeight "Spike height" 0.3 to 2, 1
+  param wavelength "Spike spacing" 0.7 to 1.5, 1
+  param field "Field strength" -0.1 to 0.1, 0
+  param gloss "Gloss" 0 to 1, 0.8
+  param tilt "View tilt" 0 to 0.7, 0.5
+  param magnetPulse "Magnet pulse" 0 to 1.5, 1
+  param accentLight "Accent light" 0 to 1, 0.6
+  param meniscus "Meniscus relief" 0 to 0.2, 0.06
+  colours 1 1, live 0
+  texture envT rgba16f scaled 1 x 0.004 least 1 x 1
+  texture site rgba16f fixed 1024 x 16 least 1 x 1 pair
+  texture geom rgba16f fixed 1024 x 16 least 1 x 1
+  texture hgt rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer st 64 of 4
+  reads
+  compute bake x1 settles 0 tex buf st swaps on 1 x 1
+  fragment fullscreen envPass x1 settles 1 tex buf st swaps to envT blend none triangle 3 x 1 counts -1
+  compute sitePass x1 settles 0 tex site site.next geom envT buf st swaps site on site
+  fragment fullscreen heightPass x1 settles 0 tex envT geom buf st swaps to hgt blend none triangle 3 x 1 counts -1
+  mipmaps x1 settles 0 tex hgt buf swaps
+  fragment fullscreen image x1 settles 0 tex hgt buf st swaps to screen blend none triangle 3 x 1 counts -1
+4 rhyme-vault "Rhyme Vault" "A Gothic nave of light: every arch joins two moments of the track that sound the same, and the cursor lights the ones that rhyme with now" Structure
+  param ribs "Rib brightness" 0.2 to 3, 1
+  param arches "Number of arches" 0.2 to 2, 1
+  param minspan "Shortest rhyme (% of track)" 0.8 to 6, 1.5
+  param floor "Floor height" 0.15 to 0.5, 0.36
+  param fan "Cursor fan" 0 to 2, 1
+  param unplayed "Unplayed ribs" 0 to 1, 0.4
+  param rise "Arch height law" 0.4 to 0.9, 0.62
+  param glow "Glow" 0 to 1.5, 0.6
+  colours 1 1, live 0
+  texture contrast r16f fixed 512 x 512 least 1 x 1
+  texture rhyme r16f fixed 512 x 512 least 1 x 1
+  texture vault rgba16f scaled 1 x 1 least 1 x 1 mip
+  texture light rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer state 1 of 64
+  buffer hist 256 of 4
+  buffer arcs 16384 of 16
+  buffer fan 512 of 16
+  reads
+  compute control x1 settles 0 tex buf state swaps on 1 x 1
+  compute contrastPass x1 settles 2 tex contrast buf state swaps on contrast
+  compute rhymePass x1 settles 2 tex contrast rhyme buf state swaps on rhyme
+  compute histClear x1 settles 2 tex buf state hist swaps on buffer hist
+  compute histFill x1 settles 2 tex rhyme buf state hist swaps on rhyme
+  compute pickThreshold x1 settles 2 tex buf state hist swaps on 1 x 1
+  compute collect x1 settles 2 tex rhyme buf state arcs swaps on rhyme
+  draw wipeV wipeF x1 settles 36 tex buf state swaps to vault blend premul triangle 3 x 1 counts -1
+  draw ribV ribF x1 settles 36 tex buf state arcs swaps to vault blend add triangleStrip 166 x 512 counts -1
+  mipmaps x1 settles 36 tex vault buf swaps
+  compute fanPass x1 settles 0 tex rhyme buf state fan swaps on 1024 x 1
+  draw fanV fanF x1 settles 0 tex buf state fan swaps to light blend add cleared triangleStrip 166 x 385 counts -1
+  draw candleV candleF x1 settles 0 tex buf state fan swaps to light blend add triangleStrip 4 x 256 counts -1
+  mipmaps x1 settles 0 tex light buf swaps
+  fragment fullscreen compose x1 settles 0 tex vault light buf state swaps to screen blend none triangle 3 x 1 counts -1
+5 formation "Formation" "The waveform is a docked fleet of bullets; every hit fires a volley that opens into a turning 3D figure above and below it, then drops back in, bullet by bullet, and builds the played wave" Arcade
+  param reach "Bloom size" 0.3 to 1.6, 1
+  param flight "Flight time (s)" 1.5 to 5, 2.5
+  param bullet "Bullet size" 0.6 to 1.6, 1
+  param pitch "Fleet spacing (pt)" 3 to 7, 4
+  param glow "Glow" 0 to 1, 0.5
+  param clear "Clear space around the cursor (pt)" 0 to 20, 9
+  param symmetry "Symmetry (0 = from the section)" 0 to 8, 0
+  param light "Light on the fleet" 0 to 2, 1
+  colours 0 1, live 1
+  texture fleet rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer state 1 of 48
+  buffer tint 2048 of 16
+  buffer hull 2048 of 16
+  buffer volleys 56 of 32
+  buffer heat 15360 of 4
+  buffer regular 16385 of 4
+  reads bands
+  compute stepRegular x1 settles 1 tex buf regular swaps on buffer regular
+  compute stepVolleys x1 settles 0 tex buf volleys regular swaps on buffer volleys
+  compute stepState x1 settles 0 tex buf state volleys swaps on buffer state
+  compute stepTrack x1 settles 1 tex buf tint hull swaps on buffer tint
+  compute clearHeat x1 settles 0 tex buf heat swaps on buffer heat
+  compute stepHeat x1 settles 0 tex buf heat volleys hull swaps on 5376 x 1
+  draw flightBackV flightF x1 settles 0 tex buf state tint hull volleys swaps to fleet blend premul cleared triangleStrip 4 x 5796 counts -1
+  draw dockV dockF x1 settles 0 tex buf state tint hull heat swaps to fleet blend premul triangleStrip 4 x 15360 counts -1
+  draw flightFrontV flightF x1 settles 0 tex buf state tint hull volleys swaps to fleet blend premul triangleStrip 4 x 5796 counts -1
+  mipmaps x1 settles 0 tex fleet buf swaps
+  fragment fullscreen compose x1 settles 0 tex fleet buf state tint swaps to screen blend none triangle 3 x 1 counts -1
+6 reference-beam "Reference Beam" "The track is a luminous slit lit by a laser through prisms, one per section; the strip shows the real diffracted field, sharp where played, lamp-lit where not, and the cursor is the point source whose ripples read it." Light native
+  param wavelength "Wavelength" 0.5 to 2, 1
+  param reference "Reference strength" 0 to 1.5, 1
+  param pitch "Fringe pitch (px)" 6 to 20, 9
+  param dispersion "Dispersion" 0 to 1, 0.6
+  param unplayed "Unplayed level" 0.1 to 1, 0.5
+  param lens "Lens depth" 0 to 2, 1
+  param lean "Lean" 0 to 1.5, 1
+  param ringSpeed "Ring speed" 0 to 12, 5
+  colours 0 1, live 0
+  texture aper rgba16f scaled 1 x 0.001 least 1 x 1
+  texture tilt rgba16f scaled 1 x 0.001 least 1 x 1
+  texture fieldRG rgba16f scaled 1 x 1 least 1 x 1
+  texture fieldB rgba16f scaled 1 x 1 least 1 x 1
+  buffer state 12 of 4
+  reads
+  compute ctl x1 settles 0 tex buf state swaps on 1 x 1
+  fragment fullscreen aperF x1 settles 1 tex buf state swaps to aper blend none triangle 3 x 1 counts -1
+  fragment fullscreen tiltF x1 settles 1 tex buf state swaps to tilt blend none triangle 3 x 1 counts -1
+  compute bake x1 settles 140 tex aper tilt fieldRG fieldB buf state swaps on fieldRG
+  fragment fullscreen image x1 settles 0 tex fieldRG fieldB tilt buf state swaps to screen blend none triangle 3 x 1 counts -1
+7 towfish "Towfish" "A side-scan sonar survey of the track: the waveform is the black water column under the fish, the spectrum is a raking-lit seabed, and every ping lights up the places that sound like now." Signal
+  param waterColumn "Water column width" 0.5 to 1.5, 1
+  param shadowLength "Shadow length" 0.3 to 2, 1
+  param speckle "Speckle" 0 to 1, 0.5
+  param flare "Echo flare strength" 0 to 4, 2.5
+  param contours "Contour count" 4 to 16, 8
+  param frontSpeed "Ping front speed (widths/s)" 0.4 to 2, 0.9
+  param smoothing "Terrain smoothing" 0 to 1, 0.5
+  param warmth "Tone warmth" 0 to 1, 0.2
+  colours 0 0, live 1
+  texture survey rgba16f fixed 4096 x 256 least 1 x 1
+  texture chart rgba16f fixed 1024 x 64 least 1 x 1
+  buffer state 64 of 4
+  buffer rocks 4096 of 16
+  buffer columns 8192 of 16
+  reads bands
+  compute control x1 settles 0 tex survey buf state swaps on 1 x 1
+  compute rocksK x1 settles 12 tex buf state rocks swaps on 4096 x 1
+  compute scan x1 settles 12 tex survey buf state rocks swaps on 4096 x 2
+  compute chartK x1 settles 12 tex chart buf state swaps on chart
+  compute columnsK x1 settles 0 tex buf state columns swaps on buffer columns
+  fragment fullscreen image x1 settles 0 tex survey chart buf state columns swaps to screen blend none triangle 3 x 1 counts -1
+8 assay "Assay" "The unplayed track is raw ore with bass, mids and highs mixed in the rock; the cursor cuts it into grains that fall, sort by density and settle into the refined song." Arcade native
+  param grain "Grain size (px)" 2 to 4, 2
+  param fall "Fall speed (shorter falling zone)" 4 to 20, 10
+  param blast "Blast strength" 0 to 1, 0.5
+  param heat "Heat glow" 0 to 1.5, 1
+  param fill "Ore height" 0.3 to 0.8, 0.68
+  param rough "Strata roughness" 0 to 1, 0.4
+  param mix "Ore mix visibility" 0 to 1, 0.35
+  param tamp "Tamping shock" 0 to 1, 0.6
+  colours 1 1, live 0
+  texture sand r32u scaled 0.5 x 0.5 least 1 x 1
+  texture field rgba16f scaled 0.5 x 0.5 least 1 x 1 mip
+  buffer st 64 of 4
+  reads
+  compute bake x1 settles 0 tex buf st swaps on 1 x 1
+  compute stepCols x1 settles 0 tex sand buf st swaps on 8192 x 1
+  fragment fullscreen prep x1 settles 0 tex sand buf swaps to field blend none triangle 3 x 1 counts -1
+  mipmaps x1 settles 0 tex field buf swaps
+  fragment fullscreen image x1 settles 0 tex sand field buf st swaps to screen blend none triangle 3 x 1 counts -1
+9 raked-ink "Raked Ink" "The track floats as bands of ink on a marbling bath; the cursor is the stylus, and every hit it passes is pulled through the ink as a tine." Craft
+  param pull "Pull length" 0.3 to 2.5, 1
+  param sharp "Sharpness" 0 to 1, 0.5
+  param threshold "Onset threshold" 0.1 to 0.9, 0.4
+  param drops "Ink drops" 0 to 1, 0.5
+  param comb "Horizontal comb" 0 to 12, 7
+  param height "Stack height" 0.6 to 1, 1
+  param gloss "Gloss" 0 to 1, 0.5
+  param palette "Pigment set" 0 to 3, 0
+  colours 0 0, live 1
+  texture raw rgba16f fixed 4096 x 4 least 1 x 1
+  texture bands rgba16f fixed 4096 x 4 least 1 x 1
+  texture disp rgba16f scaled 1 x 0.0001 least 1 x 3
+  buffer st 5 of 16
+  buffer tines 1024 of 32
+  buffer tstart 8192 of 4
+  buffer drops 512 of 32
+  buffer hits 108032 of 8
+  reads bands
+  compute findHits x1 settles 1 tex buf st hits swaps on 422 x 1
+  compute findTines x1 settles 0 tex buf st tines tstart drops hits swaps on 1 x 1
+  compute poolBands x1 settles 1 tex raw buf st swaps on raw
+  compute stackBands x1 settles 1 tex raw bands buf st swaps on bands
+  compute seal x1 settles 0 tex buf st swaps on 1 x 1
+  compute growDrops x1 settles 0 tex buf st drops swaps on buffer drops
+  compute displace x1 settles 0 tex disp buf st tines tstart swaps on disp
+  fragment fullscreen marble x1 settles 0 tex bands disp buf st drops swaps to screen blend none triangle 3 x 1 counts -1
+10 light-cone "Light Cone" "Every possible excerpt of the track at once, coloured by its harmony; the present is a horn opening upward from the cursor" Structure
+  param lane "Foothill height" 0.2 to 0.65, 0.44
+  param saturation "Harmony colour" 0 to 1.5, 1
+  param relief "Relief" 0 to 2, 1
+  param sheen "Thin-film sheen" 0 to 1, 0.4
+  param horn "Horn brightness" 0 to 2, 1
+  param glass "Future brightness" 0.1 to 0.8, 0.35
+  param shortest "Shortest excerpt (columns)" 1 to 24, 8
+  param coefficient "Harmony coefficient (0 = automatic)" 0 to 6, 0
+  colours 0 1, live 1
+  texture paint rgba32f scaled 1 x 1 least 1 x 1
+  texture form rgba32f scaled 1 x 1 least 1 x 1
+  buffer state 1 of 512
+  buffer prefix 41000 of 16
+  buffer ridge 8193 of 32
+  reads bands
+  compute control x1 settles 0 tex buf state swaps on 1 x 1
+  compute sumRows x1 settles 90 tex buf state prefix swaps on 5 x 1
+  compute measure x1 settles 90 tex buf state prefix swaps on 1 x 1
+  compute paintScape x1 settles 90 tex paint buf state prefix swaps on paint
+  compute formScape x1 settles 90 tex paint form buf state prefix swaps on form
+  compute ridgeLine x1 settles 90 tex buf state prefix ridge swaps on buffer ridge
+  fragment fullscreen image x1 settles 0 tex paint form buf state prefix ridge swaps to screen blend none triangle 3 x 1 counts -1
+11 branched-flow "Branched Flow" "The cursor fires a sheet of light into the music that has not been played yet; it splits into branches like a river delta, and the branches are the forecast" Light
+  param branch "Branching strength" 0.3 to 3, 1
+  param reach "Reach (strip widths)" 0.15 to 0.6, 0.4
+  param whip "Whip (launch tilt)" 0 to 1, 0.5
+  param colour "Ray colour" 0 to 1, 0.8
+  param plate "Plate brightness" 0.2 to 2, 1
+  param corr "Correlation length" 0.5 to 2, 1
+  param packet "Onset packets" 0 to 3, 2
+  param relief "Relief of the far future" 0 to 0.3, 0.1
+  colours 0 1, live 1
+  texture potA r16f fixed 2048 x 256 least 1 x 1
+  texture pot rg16f fixed 2048 x 256 least 1 x 1
+  texture envT rgba16f fixed 4096 x 1 least 1 x 1
+  texture path r32f fixed 448 x 1024 least 1 x 1
+  texture ppath r32f fixed 384 x 768 least 1 x 1
+  texture plate rg16f scaled 1 x 1 least 1 x 1
+  texture live rgba16f scaled 1 x 1 least 1 x 1 mip
+  texture ghost rgba16f scaled 0.5 x 0.5 least 1 x 1
+  buffer st 160 of 4
+  buffer scr 1024 of 4
+  buffer steps 448 of 16
+  buffer sheet 1024 of 16
+  buffer beamCount 2 of 4
+  reads bands samples
+  compute stateStep x1 settles 0 tex buf st beamCount swaps on 1 x 1 counts for 12
+  compute screenStep x1 settles 0 tex buf st scr swaps on 1024 x 1
+  compute bandMean x1 settles 1 tex buf st swaps on 128 x 1
+  compute potH x1 settles 1 tex potA buf st swaps on potA
+  compute envBake x1 settles 1 tex envT buf st swaps on 4096 x 1
+  compute potV x1 settles 1 tex potA pot buf st swaps on pot
+  draw plateClearV plateClearF x1 settles 1 tex buf st swaps to plate blend alpha triangle 3 x 1 counts -1
+  compute plateRays x1 settles 50 tex pot ppath envT buf st swaps on 384 x 2
+  draw plateV ribbonF x1 settles 50 tex ppath envT buf st swaps to plate blend add triangleStrip 768 x 766 counts -1
+  draw ghostV ghostF x1 settles 0 tex live buf swaps to ghost blend none triangle 3 x 1 counts -1
+  compute beamSteps x1 settles 0 tex buf st steps swaps on buffer steps
+  compute rays x1 settles 0 tex pot path envT buf st scr sheet swaps on 1024 x 1
+  draw beamV ribbonF x1 settles 0 tex path buf steps sheet swaps to live blend add cleared triangleStrip 896 x 1023 counts 4
+  mipmaps x1 settles 0 tex live buf swaps
+  fragment fullscreen compose x1 settles 0 tex pot envT plate live ghost buf st swaps to screen blend none triangle 3 x 1 counts -1
+12 plasmodium "Plasmodium" "The track is food on an agar plate and the cursor is the growing edge of a slime mould; behind it the organism keeps only the veins it needs, and its body pumps with the bass." Matter
+  param reach "Sensor reach (cells)" 4 to 16, 9
+  param prune "Pruning speed" 0.3 to 3, 1
+  param gloss "Vein gloss" 0 to 1, 0.35
+  param pump "Peristalsis" 0 to 0.6, 0.3
+  param food "Food visibility" 0.3 to 1.5, 1
+  param agents "Agents (thousands)" 60 to 200, 200
+  param front "Front brightness" 0.5 to 2, 1
+  param band "Colour shift by band" 0 to 1, 0.5
+  colours 0 1, live 0
+  texture trail r16f scaled 1 x 1 least 1 x 1 pair
+  texture body r16f scaled 1 x 1 least 1 x 1 pair mip
+  texture food rg16f scaled 0.5 x 0.5 least 1 x 1
+  texture envt rgba16f fixed 4096 x 1 least 1 x 1
+  texture cells rgba32f fixed 2048 x 32 least 1 x 1
+  texture bands rgba32f fixed 4097 x 1 least 1 x 1
+  texture grain rg16f scaled 1 x 1 least 1 x 1
+  buffer agents 200000 of 16
+  reads
+  fragment fullscreen bakeEnv x1 settles 1 tex buf swaps to envt blend none triangle 3 x 1 counts -1
+  compute bakeCells x1 settles 1 tex cells buf swaps on cells
+  fragment fullscreen bakeFood x1 settles 1 tex envt cells buf swaps to food blend none triangle 3 x 1 counts -1
+  fragment fullscreen bakeBands x1 settles 1 tex buf swaps to bands blend none triangle 3 x 1 counts -1
+  fragment fullscreen bakeGrain x1 settles 1 tex buf swaps to grain blend none triangle 3 x 1 counts -1
+  compute move x1 settles 0 tex trail food envt buf agents swaps on buffer agents
+  draw depositV depositF x1 settles 0 tex buf agents swaps to trail blend add point 200000 x 1 counts -1
+  fragment fullscreen diffuse x1 settles 0 tex trail envt buf swaps trail to trail.next blend none triangle 3 x 1 counts -1
+  compute move x1 settles 0 tex trail food envt buf agents swaps on buffer agents
+  draw depositV depositF x1 settles 0 tex buf agents swaps to trail blend add point 200000 x 1 counts -1
+  fragment fullscreen diffuse x1 settles 0 tex trail envt buf swaps trail to trail.next blend none triangle 3 x 1 counts -1
+  fragment fullscreen settle x1 settles 0 tex trail body buf swaps body to body.next blend none triangle 3 x 1 counts -1
+  mipmaps x1 settles 0 tex body buf swaps
+  fragment fullscreen compose x1 settles 0 tex body envt cells bands grain buf swaps to screen blend none triangle 3 x 1 counts -1
+13 one-wind "One Wind" "A meadow in which every blade is one moment of the track; each gust raised at the cursor also blows, at the same instant, through every other place in the song that sounds like now" Arcade
+  param density "Blade density" 0.4 to 1, 1
+  param gust "Gust strength" 0 to 2, 1
+  param similarity "Similarity threshold" 0.5 to 0.85, 0.6
+  param flowers "Flowers" 0 to 1, 0.8
+  param parting "Parting width (pt)" 6 to 30, 14
+  param haze "Back-row haze" 0 to 1, 0.5
+  param stiffness "Stiffness" 0.5 to 2, 1
+  param seeds "Seeds" 0 to 1, 0.5
+  colours 0 1, live 0
+  texture bend rgba16f fixed 2048 x 4 least 1 x 1 pair
+  texture grass rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer state 16 of 16
+  buffer order 24576 of 2
+  buffer bladeCount 2 of 4
+  reads
+  compute stepState x1 settles 0 tex buf state swaps on 1 x 1
+  compute spring x1 settles 0 tex bend bend.next buf state swaps bend on 2048 x 4
+  compute choose x1 settles 1 tex buf order bladeCount swaps on 1 x 1 counts for 3
+  draw bladeV bladeF x1 settles 0 tex bend buf state order swaps to grass blend premul cleared triangleStrip 14 x 24576 counts 2
+  draw flowerV flowerF x1 settles 0 tex bend buf state swaps to grass blend premul triangleStrip 4 x 4096 counts -1
+  draw seedV seedF x1 settles 0 tex buf state swaps to grass blend premul triangleStrip 4 x 104 counts -1
+  draw petalV petalF x1 settles 0 tex buf state swaps to grass blend premul triangleStrip 4 x 640 counts -1
+  mipmaps x1 settles 0 tex grass buf swaps
+  fragment fullscreen compose x1 settles 0 tex grass buf state swaps to screen blend none triangle 3 x 1 counts -1
+14 event-display "Event Display" "The music is a particle beam crossing a bubble chamber in a magnetic field: every hit is a collision that throws out curling tracks, and the whole track is one long photographic plate of them." Signal
+  param field "Field strength" 0.5 to 2, 1
+  param pump "Bass pumps the field" 0 to 0.4, 0.16
+  param threshold "Onset threshold" 0 to 0.6, 0.1
+  param tracks "Tracks per collision" 2 to 7, 7
+  param length "Track reach" 0.4 to 1.5, 1
+  param bubble "Bubble size" 0.6 to 1.6, 1
+  param latent "Unplayed tracks" 0 to 0.6, 0.27
+  param fiducials "Plate marks" 0 to 1, 0.5
+  colours 0 0, live 0
+  texture plate rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer bins 64 of 4
+  buffer state 80 of 4
+  buffer cells 512 of 32
+  buffer tracks 3712 of 48
+  buffer live 3712 of 2
+  buffer trackCount 2 of 4
+  buffer showerCount 2 of 4
+  buffer body 4096 of 16
+  reads fine
+  compute peakBins x1 settles 1 tex buf bins swaps on buffer bins
+  compute follow x1 settles 0 tex buf bins state showerCount swaps on 1 x 1 counts for 9
+  compute condense x1 settles 1 tex buf body state swaps on buffer body
+  compute findHits x1 settles 1 tex buf cells state swaps on buffer cells
+  compute shapeTracks x1 settles 1 tex buf cells state tracks swaps on buffer tracks
+  compute listTracks x1 settles 1 tex buf tracks live trackCount swaps on 1 x 1 counts for 8
+  compute bendTracks x1 settles 0 tex buf state tracks swaps on buffer tracks
+  draw beamV bubbleF x1 settles 0 tex buf state swaps to plate blend add cleared point 32768 x 1 counts -1
+  draw trackV bubbleF x1 settles 0 tex buf tracks state live swaps to plate blend add point 128 x 3712 counts 5
+  draw showerV bubbleF x1 settles 0 tex buf state swaps to plate blend add point 128 x 192 counts 6
+  mipmaps x1 settles 0 tex plate buf swaps
+  fragment fullscreen compose x1 settles 0 tex plate buf state body swaps to screen blend none triangle 3 x 1 counts -1
+15 polariscope "Polariscope" "The track presses on a bar of clear resin between crossed polarisers; the colours are the stress inside it, and the number of fringes measures the level." Light
+  param fringes "Fringe count" 0.4 to 2.5, 1
+  param stylus "Stylus force" 0 to 2, 1
+  param bend "Bending with bass" 0 to 1, 0.5
+  param brush "Dark brushes" 0 to 1, 0.35
+  param sharp "Hit sharpness" 0 to 1, 0.6
+  param pins "Pin height" 0.1 to 0.55, 0.42
+  param sodium "Unplayed light" 0.3 to 1, 0.7
+  param stereo "Stereo tilt" 0 to 1, 0.5
+  colours 0 1, live 0
+  texture krem rgba16f fixed 128 x 64 least 1 x 1
+  texture lut rgba16f fixed 1024 x 2 least 1 x 1
+  texture edge rgba16f fixed 2048 x 1 least 1 x 1
+  texture soft rgba16f fixed 2048 x 1 least 1 x 1
+  texture stress rgba16f fixed 2048 x 128 least 1 x 1
+  buffer st 4 of 16
+  buffer raw 2048 of 16
+  buffer load0 2048 of 16
+  buffer loads 2048 of 16
+  reads
+  compute stepState x1 settles 0 tex buf st swaps on 1 x 1
+  compute buildKernel x1 settles 2 tex krem buf st swaps on krem
+  compute buildLut x1 settles 2 tex lut buf st swaps on lut
+  compute buildRaw x1 settles 2 tex buf st raw swaps on buffer raw
+  compute buildLoads x1 settles 2 tex edge buf st raw load0 swaps on buffer loads
+  compute balance x1 settles 2 tex edge soft buf st load0 loads swaps on buffer loads
+  compute flamant x1 settles 20 tex krem stress buf st loads swaps on 128 x 128
+  fragment fullscreen image x1 settles 0 tex krem lut edge stress soft buf st swaps to screen blend none triangle 3 x 1 counts -1
+16 bar-loom "Bar Loom" "The track folded at its own bar length and woven: across is the whole track, down is one bar, so a steady kick is four bands of thread, a fill is a flaw in the cloth, and a tempo change is a slanted weave." Craft native
+  param bars "Bars per stripe" 1 to 4, 1
+  param contrast "Pattern contrast" 0.3 to 2, 1
+  param threshold "Float threshold" 0.2 to 0.8, 0.45
+  param relief "Thread relief" 0 to 1.5, 1
+  param sheen "Sheen" 0 to 1, 0.6
+  param fringe "Fringe share of the height" 0.1 to 0.45, 0.28
+  param dots "Draft dots on the unplayed warp" 0 to 1, 0.5
+  param scan "Travelling sheen" 0 to 1, 0.6
+  colours 0 1, live 1
+  texture folded rgba16f fixed 1024 x 128 least 1 x 1
+  texture ripple r32f scaled 1 x 0.0001 least 1 x 1
+  buffer st 16 of 4
+  buffer prof 32768 of 4
+  buffer win 64 of 4
+  reads bands
+  compute ctl x1 settles 0 tex buf st prof swaps on 1 x 1
+  compute accum x1 settles 14 tex buf st prof swaps on 1024 x 1
+  compute windows x1 settles 14 tex buf st win swaps on 64 x 1
+  compute fold x1 settles 14 tex folded buf st win swaps on folded
+  compute ripple x1 settles 0 tex ripple buf swaps on ripple
+  fragment fullscreen image x1 settles 0 tex folded ripple buf st swaps to screen blend none triangle 3 x 1 counts -1
+17 changes "Ringing the Changes" "The twelve pitch classes are twelve silk strands that may only swap places with a neighbour, as bells do in change ringing: the track is a braided rope and a modulation is something you can watch being plaited." Structure
+  param smoothing "Harmony smoothing (s)" 0.5 to 6, 2
+  param hysteresis "Swap hysteresis" 0 to 0.4, 0.12
+  param thickness "Rope thickness" 0.6 to 1.1, 1
+  param fray "Fray" 0 to 1.5, 1
+  param gloss "Gloss" 0 to 1, 0.7
+  param pluck "Pluck amplitude" 0 to 8, 4
+  param slack "Slack gap (unplayed)" 0 to 1, 0.5
+  param dye "Dye saturation" 0.3 to 1, 0.7
+  colours 1 1, live 1
+  texture lay rgba32f scaled 1 x 0.0001 least 1 x 12
+  buffer rope 14600 of 16
+  reads bands
+  compute smooth x1 settles 1 tex buf rope swaps on 1024 x 1
+  compute prep x1 settles 0 tex buf rope swaps on 1 x 1
+  compute tables x1 settles 0 tex buf rope swaps on 64 x 1
+  compute strands x1 settles 0 tex lay buf rope swaps on lay
+  fragment fullscreen image x1 settles 0 tex lay buf rope swaps to screen blend none triangle 3 x 1 counts -1
+18 light-band "Light Band" "A lacquer disc is cut from the track and lit by one lamp at the stylus: a white-hot core, rainbow diffraction rings over the whole band, black uncut lacquer ahead." Light native
+  param pitch "Groove pitch" 0.6 to 2, 1
+  param gain "Band gain" 0.4 to 2.5, 1
+  param glints "Glints" 0 to 1.5, 1
+  param diffraction "Diffraction" 0 to 1.5, 0.8
+  param lampmove "Lamp movement and pulses with bass" 0 to 1, 0.5
+  param reach "Lamp reach" 0.4 to 2.5, 1
+  param plan "Plan line on the unplayed side" 0 to 1, 0.5
+  param swarf "Swarf" 0 to 1, 0.6
+  colours 0 0, live 0
+  texture stat rgba16f fixed 4096 x 2 least 1 x 1
+  texture scene rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer st 4 of 16
+  buffer coil 111 of 16
+  reads
+  compute prep x1 settles 0 tex stat buf st swaps on 1 x 1
+  compute bake x1 settles 2 tex stat buf st swaps on stat
+  compute windCoil x1 settles 0 tex buf st coil swaps on buffer coil
+  fragment fullscreen surface x1 settles 0 tex stat buf st coil swaps to scene blend none triangle 3 x 1 counts -1
+  mipmaps x1 settles 0 tex scene buf swaps
+  fragment fullscreen image x1 settles 0 tex scene buf st swaps to screen blend none triangle 3 x 1 counts -1
+19 slit "Slit" "Each pixel column is one slice of a different Julia set: the harmony walks through their parameter plane, and the strip is a slit-scan of the walk." Structure
+  param delta "Solid to dust" -0.05 to 0.05, 0
+  param species "Species range" 0.3 to 2, 1
+  param thorns "Thorns at hits" 0 to 1, 0.5
+  param lens "Lens radius (pt)" 25 to 60, 42
+  param flow "Enamel flow with bass" 0 to 1, 0.5
+  param iters "Detail" 16 to 64, 36
+  param engrave "Engraving density" 0 to 1, 0.5
+  param turns "Slice rotation with energy" 0 to 2, 1
+  colours 0 1, live 1
+  buffer st 5 of 16
+  buffer glow 65 of 4
+  buffer raw 4096 of 64
+  buffer path 4096 of 64
+  reads bands
+  compute stepState x1 settles 0 tex buf st glow swaps on buffer glow
+  compute bakeRaw x1 settles 1 tex buf st raw swaps on 1 x 1
+  compute bakePath x1 settles 1 tex buf st raw path swaps on buffer path
+  fragment fullscreen image x1 settles 0 tex buf st path glow swaps to screen blend none triangle 3 x 1 counts -1
+20 draft "Draft" "The unplayed track is a sheet of sea ice in cross-section: its keel is the loudness, its growth layers the spectrum. The cursor is a cut of polarised light that breaks it: crystals flash in interference colours, the played track is rubble with stained sunlight falling through." Matter
+  param block "Block size" 0.5 to 2, 1
+  param tumble "Tumble angle" 0 to 1.5, 1
+  param wave "Wave strength" 0 to 2, 1
+  param strata "Strata contrast" 0 to 1.5, 1
+  param shafts "Light shafts" 0 to 1.5, 1
+  param polar "Polarised colours" 0 to 1.5, 1
+  param cracks "Crack forecast" 0 to 1, 0.6
+  param snow "Snow and ridges" 0 to 1, 0.5
+  colours 0 1, live 0
+  texture prof rgba32f fixed 4096 x 1 least 1 x 1
+  texture strata r16f fixed 1024 x 128 least 1 x 1
+  texture ice rgba16f scaled 1 x 1 least 1 x 1 mip
+  texture light rgba16f scaled 0.5 x 0.5 least 1 x 1
+  texture grain rgba16f scaled 1 x 1 least 1 x 1
+  buffer state 1 of 144
+  buffer cols 1024 of 32
+  buffer cidx 4096 of 4
+  buffer blockCount 2 of 4
+  reads
+  compute prepare x1 settles 0 tex buf state swaps on buffer state
+  compute profile x1 settles 2 tex prof buf state swaps on prof
+  compute fracture x1 settles 2 tex prof buf state cols cidx blockCount swaps on 1 x 1 counts for 5 counts for 6
+  compute layers x1 settles 2 tex strata buf state swaps on strata
+  fragment fullscreen sheet x1 settles 0 tex prof strata buf state cols cidx swaps to ice blend none triangle 3 x 1 counts -1
+  draw blockV blockF x1 settles 0 tex prof strata buf state cols swaps to ice blend premul triangleStrip 4 x 5120 counts 3
+  draw blockV crystalF x1 settles 0 tex prof buf state cols swaps to grain blend premul cleared triangleStrip 4 x 5120 counts 3
+  mipmaps x1 settles 0 tex ice buf swaps
+  fragment fullscreen sunlight x1 settles 0 tex ice grain buf state swaps to light blend none triangle 3 x 1 counts -1
+  fragment fullscreen compose x1 settles 0 tex ice light prof grain buf state swaps to screen blend none triangle 3 x 1 counts -1
+  draw chipV chipF x1 settles 0 tex buf state swaps to screen blend add triangleStrip 4 x 320 counts -1
+21 basilica "Basilica" "One long temple in open space, grown from Mandelbulbs: its domes stand on the loudest passages, and lamps on slender spires mark the exact peaks. Moonlit stone waits ahead; behind the cursor, a star inside a living bulb, warm light burns in every window." Cosmos
+  param relief "Depth of carving" 0 to 1, 0.5
+  param domes "Dome size" 0.6 to 1.6, 1
+  param windows "Window light" 0 to 2, 1
+  param moon "Moonlight" 0.3 to 2, 1
+  param heart "Living bulb" 0 to 2, 1
+  param glow "Glow" 0 to 2, 1
+  param pulse "Beat strength" 0 to 2, 1
+  colours 0 1, live 0
+  texture geo rgba16f scaled 1 x 1 least 1 x 1
+  texture shade rgba8 scaled 1 x 1 least 1 x 1
+  texture mat rgba8 scaled 1 x 1 least 1 x 1
+  texture geo0 rgba16f fixed 1024 x 128 least 1 x 1
+  texture shade0 rgba8 fixed 1024 x 128 least 1 x 1
+  texture mat0 rgba8 fixed 1024 x 128 least 1 x 1
+  texture heart rgba16f fixed 256 x 256 least 1 x 1 mip
+  texture lum rgba16f scaled 0.5 x 0.5 least 1 x 1 mip
+  buffer st 1 of 32
+  buffer raw 4096 of 16
+  buffer prof 4096 of 16
+  buffer pins 2048 of 16
+  buffer mood 4096 of 16
+  buffer cells 2048 of 48
+  buffer cidx 4096 of 4
+  buffer live 1 of 32
+  reads
+  compute control x1 settles 160 tex buf st swaps on 1 x 1
+  compute rawPass x1 settles 2 tex buf st raw swaps on buffer raw
+  compute smoothPass x1 settles 2 tex buf st raw prof mood swaps on buffer prof
+  compute survey x1 settles 2 tex buf st prof cells cidx swaps on 1 x 1
+  compute pinsPass x1 settles 2 tex buf st raw prof pins swaps on buffer pins
+  compute wipe x1 settles 2 tex geo buf st swaps on geo
+  compute bake x1 settles 160 tex geo shade mat geo0 shade0 mat0 buf st prof cells cidx pins swaps on 512 x 256
+  compute pulsePass x1 settles 0 tex buf live prof mood swaps on 1 x 1
+  fragment fullscreen heartF x1 settles 0 tex buf live swaps to heart blend none triangle 3 x 1 counts -1
+  mipmaps x1 settles 0 tex heart buf swaps
+  fragment fullscreen lumF x1 settles 0 tex geo shade mat geo0 shade0 mat0 heart buf live prof mood swaps to lum blend none triangle 3 x 1 counts -1
+  mipmaps x1 settles 0 tex lum buf swaps
+  fragment fullscreen compose x1 settles 0 tex geo shade mat geo0 shade0 mat0 heart lum buf live prof mood swaps to screen blend none triangle 3 x 1 counts -1
+22 hollow-moon "Hollow Moon" "A moon hollowed out by the track: rows of ribbed vaults hung with fractal rosettes run into the depth, and the opening they leave is the waveform, with cold stars in it until the cursor ignites a nebula in the colours of the harmony." Cosmos
+  param bay "Vault size" 0.6 to 1.8, 1
+  param fold "Fractal fold" 0 to 1, 0.5
+  param nebula "Nebula" 0.3 to 1.8, 1
+  param stars "Stars" 0 to 2, 1
+  param lamp "Cursor light" 0 to 2, 1
+  param kick "Kicks in the vaults" 0 to 2, 1
+  param stone "Unplayed stone" 0.3 to 2, 1
+  param drift "Drift" 0 to 2, 1
+  colours 0 1, live 0
+  texture prof rgba32f fixed 4096 x 5 least 1 x 1
+  texture wide rgba32f fixed 4096 x 2 least 1 x 1
+  texture tone r16f fixed 1024 x 32 least 1 x 1
+  texture gas rgba8 fixed 2048 x 256 least 1 x 1 mip
+  texture cz r32f fixed 512 x 256 least 1 x 1
+  texture c0 rgba8 fixed 512 x 256 least 1 x 1
+  texture c1 rgba8 fixed 512 x 256 least 1 x 1
+  texture c2 rgba8 fixed 512 x 256 least 1 x 1
+  texture gz r32f scaled 1 x 1 least 1 x 1
+  texture g0 rgba8 scaled 1 x 1 least 1 x 1
+  texture g1 rgba8 scaled 1 x 1 least 1 x 1
+  texture g2 rgba8 scaled 1 x 1 least 1 x 1
+  buffer job 8 of 4
+  buffer live 12 of 16
+  reads
+  compute plan x1 settles 75 tex buf job swaps on 1 x 1
+  compute widen x1 settles 2 tex wide buf job swaps on wide
+  compute profile x1 settles 2 tex prof wide buf job swaps on prof
+  compute toneBake x1 settles 2 tex tone buf job swaps on tone
+  compute gasBake x1 settles 1 tex gas buf swaps on gas
+  mipmaps x1 settles 1 tex gas buf swaps
+  compute coarse x1 settles 2 tex prof cz c0 c1 c2 buf job swaps on 512 x 256
+  compute fine x1 settles 75 tex prof gz g0 g1 g2 buf job swaps on 512 x 256
+  compute pulse x1 settles 0 tex buf live swaps on 1 x 1
+  fragment fullscreen light x1 settles 0 tex prof gas cz c0 c1 c2 gz g0 g1 g2 tone buf job live swaps to screen blend none triangle 3 x 1 counts -1
+23 shipyard "Shipyard" "The track is a ship as long as the song, still in its dock. Ahead of the cursor it is bare truss; at the cursor two welders throw sparks on every hit, and behind them the hull is plated, powered and lit, its windows showing the spectrum." Cosmos
+  param module "Module size" 0.6 to 1.8, 1
+  param openings "Openings" 0.6 to 1.25, 1
+  param ports "Lit ports" 0 to 2, 1
+  param weld "Welding light" 0 to 2, 1
+  param sparks "Sparks" 0 to 2, 1
+  param truss "Unplayed truss" 0.3 to 2, 1
+  param livery "Livery colours" 0 to 1.5, 1
+  param dock "Dock behind" 0 to 1.5, 1
+  colours 1 1, live 1
+  texture hullA rgba8 scaled 1 x 1 least 1 x 1
+  texture hullB rgba8 scaled 1 x 1 least 1 x 1
+  texture truss rgba8 scaled 1 x 1 least 1 x 1
+  texture coarseA rgba8 scaled 0.25 x 0.25 least 1 x 1
+  texture coarseB rgba8 scaled 0.25 x 0.25 least 1 x 1
+  texture coarseT rgba8 scaled 0.25 x 0.25 least 1 x 1
+  texture glow rgba16f scaled 0.25 x 0.25 least 1 x 1 mip
+  buffer state 1 of 96
+  buffer env 4096 of 16
+  buffer blocks 12288 of 48
+  reads bands
+  compute control x1 settles 0 tex buf state swaps on 1 x 1
+  compute envelope x1 settles 2 tex buf state env swaps on buffer env
+  compute layout x1 settles 2 tex buf state env blocks swaps on 1 x 1
+  compute rough x1 settles 2 tex coarseA coarseB coarseT buf state blocks swaps on coarseA
+  compute bake x1 settles 200 tex hullA hullB truss buf state blocks swaps on 512 x 256
+  fragment fullscreen glowF x1 settles 0 tex hullB coarseB buf state blocks swaps to glow blend none triangle 3 x 1 counts -1
+  mipmaps x1 settles 0 tex glow buf swaps
+  fragment fullscreen compose x1 settles 0 tex hullA hullB truss coarseA coarseB coarseT glow buf state blocks env swaps to screen blend none triangle 3 x 1 counts -1
+  draw sparkV sparkF x1 settles 0 tex buf state blocks swaps to screen blend premul triangleStrip 4 x 1000 counts -1
+24 daybreak "Daybreak" "The track is a city that covers a planet, seen from low orbit, its skyline the loudness. The cursor is the sunrise: long shadows run through the streets behind it, and ahead the night is lit by windows in the colours of the spectrum." Cosmos
+  param altitude "Orbit height" 0.15 to 0.7, 0.45
+  param module "Fractal size" 0.5 to 2, 1
+  param fold "Fractal fold" 0 to 1, 0.6
+  param lights "City lights" 0 to 2, 1
+  param shadows "Shadow length" 0.3 to 2, 1
+  param haze "Haze" 0 to 2, 1
+  param traffic "Traffic" 0 to 2, 1
+  param sun "Sun" 0.3 to 2, 1
+  colours 0 1, live 1
+  texture gA rgba16f scaled 1 x 1 least 1 x 1
+  texture gB rgba16f scaled 1 x 1 least 1 x 1
+  texture gZ r32f scaled 1 x 1 least 1 x 1
+  texture cA rgba16f scaled 0.125 x 0.125 least 1 x 1
+  texture cB rgba16f scaled 0.125 x 0.125 least 1 x 1
+  texture cZ r32f scaled 0.125 x 0.125 least 1 x 1
+  texture air rgba16f scaled 0.25 x 0.25 least 1 x 1
+  buffer state 16 of 4
+  buffer raw 8192 of 16
+  buffer rows 24576 of 16
+  buffer pyr 270336 of 4
+  buffer cells 1024 of 32
+  buffer ease 64 of 4
+  reads bands
+  compute ctl x1 settles 0 tex buf state swaps on 1 x 1
+  compute easePass x1 settles 0 tex buf ease swaps on 64 x 1
+  compute cellsPass x1 settles 2 tex buf state cells swaps on buffer cells
+  compute rawPass x1 settles 2 tex buf state raw swaps on buffer raw
+  compute rowsPass x1 settles 2 tex buf state raw rows swaps on 8192 x 3
+  compute pyrPass x11 settles 2 tex buf state rows pyr swaps on 8192 x 3
+  compute coarse x1 settles 300 tex cA cB cZ buf state rows pyr cells swaps on cA
+  compute bake x1 settles 300 tex gA gB gZ buf state rows pyr cells swaps on 512 x 256
+  fragment fullscreen airF x1 settles 0 tex buf state raw swaps to air blend none triangle 3 x 1 counts -1
+  fragment fullscreen image x1 settles 0 tex gA gB gZ cA cB cZ air buf state raw rows ease swaps to screen blend none triangle 3 x 1 counts -1
+case 0: approach.json is not an object
+case 1: approach.json is not an object
+case 2: the last pass must draw to the screen
+case 3: the last pass must draw to the screen
+case 4: the last pass must draw to the screen
+case 5: bad nativeResolution
+case 6: fine
+  reads
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 7: bad nativeResolution
+case 8: bad texture 
+case 9: bad texture x
+case 10: fine
+  texture x rgba16f scaled 1 x 1 least 1 x 1
+  reads
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 11: bad size of texture x
+case 12: bad size of texture x
+case 13: bad size of texture x
+case 14: fine
+  texture x rgba16f fixed 16384 x 1.5 least 1 x 1
+  reads
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 15: bad size of texture x
+case 16: bad size of texture x
+case 17: fine
+  texture x r32u scaled 0.5 x 0.25 least 1 x 4096 pair mip
+  reads
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 18: bad size of texture x
+case 19: fine
+  texture x rgba16f scaled 1 x 1 least 1 x 1
+  reads
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 20: fine
+  texture x rgba16f scaled 0.5 x 0.25 least 4096 x 2
+  reads
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 21: bad buffer 
+case 22: bad buffer b
+case 23: fine
+  buffer b 67108864 of 1
+  reads
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 24: bad buffer b
+case 25: fine
+  buffer b 2 of 1
+  reads
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 26: bad buffer b
+case 27: pass 0: unknown type ""
+case 28: pass 0: unknown type "blur"
+case 29: the last pass must draw to the screen
+case 30: pass 0: bad settles
+case 31: pass 0: bad settles
+case 32: pass 0: bad settles
+case 33: pass 0: bad settles
+case 34: pass 0: bad settles
+case 35: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  compute k x1 settles 600 tex buf swaps on the target
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 36: pass 0: mipmaps of an unknown texture
+case 37: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  mipmaps x1 settles 0 tex m buf swaps
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 38: pass 0: mipmaps of an unknown texture
+case 39: pass 0: no texture none
+case 40: pass 0: no texture a.next
+case 41: pass 0: no texture .next
+case 42: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  compute k x1 settles 0 tex p p.next p.next buf swaps p on the target
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 43: pass 0: no texture 
+case 44: pass 0: no buffer c
+case 45: pass 0: too many textures or buffers
+case 46: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  compute k x1 settles 0 tex buf swaps on the target
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 47: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  compute k x2 settles 0 tex buf swaps on the target
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 48: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  compute k x64 settles 0 tex buf swaps on the target
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 49: pass 0: bad threads
+case 50: pass 0: bad threads
+case 51: pass 0: bad threads
+case 52: pass 0: bad threads
+case 53: pass 0: bad threads
+case 54: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  compute k x1 settles 0 tex buf swaps on 3 x 1
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 55: pass 0: bad threads
+case 56: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  compute k x1 settles 0 tex buf swaps on p.next
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 57: pass 0: bad threads tex:none
+case 58: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  compute k x1 settles 0 tex buf swaps on buffer one
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 59: pass 0: bad threads many
+case 60: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  compute k x1 settles 0 tex buf swaps on the target
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 61: pass 0: counts are for draws
+case 62: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  fragment fullscreen f x1 settles 0 tex buf swaps to a blend add cleared triangle 3 x 1 counts -1
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 63: pass 0: unknown target 
+case 64: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  fragment fullscreen f x1 settles 0 tex buf swaps p to p.next blend premul triangle 3 x 1 counts -1
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 65: pass 0: a pass to the screen cannot settle
+case 66: pass 0: unknown blend screen
+case 67: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  fragment fullscreen f x1 settles 0 tex buf swaps to a blend none triangle 3 x 1 counts -1
+  fragment fullscreen f x1 settles 0 tex buf swaps to screen blend none triangle 3 x 1 counts -1
+case 68: pass 0: depth is not supported
+case 69: the last pass must draw to the screen
+case 70: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  draw v f x1 settles 0 tex buf swaps to screen blend alpha point 100 x 2 counts -1
+case 71: pass 0: unknown prim
+case 72: pass 0: bad count
+case 73: pass 0: bad count
+case 74: pass 0: no kernel before it writes the counts
+case 75: pass 0: no buffer for the counts
+case 76: pass 0: the buffer one is too small for counts
+case 77: pass 0: no buffer for the counts
+case 78: fine
+  texture a rgba16f scaled 1 x 1 least 1 x 1
+  texture p rgba16f scaled 1 x 1 least 1 x 1 pair
+  texture m rgba16f scaled 1 x 1 least 1 x 1 mip
+  buffer b 4 of 4
+  buffer one 1 of 4
+  reads
+  compute k x1 settles 0 tex buf b swaps on the target counts for 2 counts for 3
+  compute k x1 settles 0 tex buf one swaps on the target
+  draw v f x1 settles 0 tex buf swaps to a blend none triangle 3 x 1 counts 0
+  draw v f x1 settles 0 tex buf swaps to screen blend none triangleStrip 3 x 1 counts 0

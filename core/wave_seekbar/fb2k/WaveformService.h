@@ -153,7 +153,7 @@ private:
     metadb_handle_ptr m_featuresTrack;
     uint64_t m_featuresRequest = 0;
     metadb_handle_ptr m_lastFeaturesTrack;
-    std::weak_ptr<const waveseek::gpu::TrackFeatures> m_lastFeatures;
+    std::weak_ptr<const TrackFeatures> m_lastFeatures;
 
     bool m_initialized = false;
     bool m_shutDown = false;

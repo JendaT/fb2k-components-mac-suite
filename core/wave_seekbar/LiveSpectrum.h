@@ -9,14 +9,14 @@
 
 #pragma once
 
-#include "common/Base.h"
-#include <Accelerate/Accelerate.h>
-
+#include "wave_seekbar/FloatSums.h"
+#include "wave_seekbar/HannSpectrum.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 JL_COMPONENT_BEGIN(wave_seekbar)
@@ -24,11 +24,6 @@ JL_COMPONENT_BEGIN(wave_seekbar)
 class LiveSpectrum {
 public:
     static constexpr size_t kBands = 512, kSamples = 2048, kBaseSize = 4096;
-
-    LiveSpectrum() = default;
-    ~LiveSpectrum() { if (_setup) vDSP_destroy_fftsetup(_setup); }
-    LiveSpectrum(const LiveSpectrum&) = delete;
-    LiveSpectrum& operator=(const LiveSpectrum&) = delete;
 
     // Frames wanted at a sample rate: 4096 at 44.1 and 48 kHz, and the same
     // stretch of time at the multiples of those.
@@ -47,14 +42,8 @@ public:
         else split<0>(data, frames, channels);
         std::fill(_left.begin() + (ptrdiff_t)frames, _left.end(), 0.0f);
         std::fill(_right.begin() + (ptrdiff_t)frames, _right.end(), 0.0f);
-        for (size_t i = 0; i < n; ++i) _in[i] = (_left[i] + _right[i]) * 0.5f * _window[i];
-        DSPSplitComplex split = {_re.data(), _im.data()};
-        vDSP_ctoz((const DSPComplex*)_in.data(), 2, &split, 1, n / 2);
-        vDSP_fft_zrip(_setup, &split, 1, _log2, FFT_FORWARD);
-        split.imagp[0] = 0;             // the Nyquist bin is packed there
-        vDSP_zvabs(&split, 1, _mag.data(), 1, n / 2);
-        const float scale = 1.0f / (float)n;
-        vDSP_vsmul(_mag.data(), 1, &scale, _mag.data(), 1, n / 2);
+        for (size_t i = 0; i < n; ++i) _mono[i] = (_left[i] + _right[i]) * 0.5f;
+        _spectrum->run(_mono.data());
         writeBands(bands);
 
         // The middle of the frame, averaged down at the higher rates
@@ -95,15 +84,12 @@ private:
     bool prepare(size_t n, double rate) {
         if (_rate != rate || _n != n) placeBands(n, rate);
         _rate = rate;
-        if (_n == n && _setup) return true;
-        if (_setup) vDSP_destroy_fftsetup(_setup);
-        _log2 = (vDSP_Length)std::lround(std::log2((double)n));
-        _setup = vDSP_create_fftsetup(_log2, kFFTRadix2);
-        _n = n;
-        for (auto* v : {&_window, &_in, &_left, &_right}) v->assign(n, 0);
-        for (auto* v : {&_re, &_im, &_mag}) v->assign(n / 2, 0);
-        vDSP_hann_window(_window.data(), n, vDSP_HANN_NORM);
-        return _setup != nullptr;
+        if (_n != n) {
+            _spectrum = std::make_unique<HannSpectrum>(n);
+            for (auto* v : {&_mono, &_left, &_right}) v->assign(n, 0);
+            _n = n;
+        }
+        return _spectrum->ready();
     }
 
     void placeBands(size_t n, double rate) {
@@ -130,24 +116,23 @@ private:
     void writeBands(float* bands) const {
         for (size_t b = 0; b < kBands; ++b) {
             const Band& band = _bands[b];
-            const float* mag = _mag.data() + band.first;
+            const float* mag = _spectrum->mag.data() + band.first;
             float m = 0;
             if (band.between) {
                 m = mag[0] * (1 - band.mix) + mag[band.count - 1] * band.mix;
             } else if (band.count) {
-                vDSP_maxv(mag, 1, &m, band.count);
+                m = sums::highest(mag, band.count);
             }
             const float db = 20 * std::log10(std::max(m, 1e-9f)) + 3 * band.octaves;
             bands[b] = std::clamp((db + 85) / 80, 0.0f, 1.0f);
         }
     }
 
-    FFTSetup _setup = nullptr;
-    vDSP_Length _log2 = 0;
+    std::unique_ptr<HannSpectrum> _spectrum;
     size_t _n = 0;
     double _rate = 0;
     std::array<Band, kBands> _bands;
-    std::vector<float> _window, _in, _left, _right, _re, _im, _mag;
+    std::vector<float> _mono, _left, _right;
 };
 
 JL_COMPONENT_END

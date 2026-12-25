@@ -149,20 +149,16 @@ foo_jl_wave_seekbar_mac/
 ├── src/
 │   ├── Core/                        # Core's names for the Mac code
 │   │   ├── WaveformConfig.h         # The settings in core under the Mac code's names
-│   │   ├── TrackFeature*.h/cpp      # What the GPU designs need to know about a track, and its blob
 │   │   ├── cfg_var_legacy_stubs.cpp # SDK compatibility
 │   │   └── pfc_debug.cpp            # Debug build support
 │   ├── UI/                          # Cocoa views
 │   │   ├── WaveformSeekbarView.h/mm # The NSView around core's SeekbarScene
 │   │   ├── SeekbarPainter.h/mm      # Its drawing in Core Graphics
 │   │   ├── WaveformSeekbarController.h/mm # The panel: size, timer, glass, menu
-│   │   ├── GpuEngine, GpuWaveView   # The GPU designs in Metal
-│   │   ├── DesignList.h/mm          # The designs, as core's stored choice knows them
+│   │   ├── GpuEngine, GpuWaveView   # The GPU designs in Metal, for core's DesignProgram and DesignViewModel
 │   │   ├── DesignPanelMac.h/mm      # The design's view, live data and checks for core's SeekbarSession
 │   │   └── WaveformPreferences.h/mm # Core's settings page as controls
 │   ├── Integration/                 # SDK registration
-│   │   ├── FeatureAnalysisMac.cpp   # The feature analysis, for core's scanner and cache
-│   │   ├── GpuLive*.h/mm            # Live spectrum and levels for the designs
 │   │   └── Main.mm                  # Component registration
 │   ├── fb2k_sdk.h                   # SDK configuration
 │   └── Prefix.pch                   # Precompiled header

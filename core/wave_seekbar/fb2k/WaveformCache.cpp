@@ -6,6 +6,7 @@
 #include "wave_seekbar/fb2k/WaveformCache.h"
 #include "common/Path.h"
 #include "wave_seekbar/CachePolicy.h"
+#include "wave_seekbar/TrackFeatureCodec.h"
 #include "wave_seekbar/fb2k/SeekbarServices.h"
 
 JL_COMPONENT_BEGIN(wave_seekbar)
@@ -74,15 +75,14 @@ bool WaveformCache::storeDetail(const metadb_handle_ptr& track, const WaveformDe
 }
 
 FeaturesPtr WaveformCache::getFeatures(const metadb_handle_ptr& track) const {
-    const FeatureAnalysis* analysis = featureAnalysis();
-    if (!analysis || !track.is_valid()) return nullptr;
+    if (!track.is_valid()) return nullptr;
     const Bytes packed = m_database.getFeatures(identityOf(track));
-    return packed.empty() ? nullptr : analysis->unpack(packed);
+    std::optional<TrackFeatures> features = decodeFeatures(packed.data(), packed.size());
+    return features ? std::make_shared<const TrackFeatures>(std::move(*features)) : nullptr;
 }
 
-bool WaveformCache::storeFeatures(const metadb_handle_ptr& track, const waveseek::gpu::TrackFeatures& features) {
-    const FeatureAnalysis* analysis = featureAnalysis();
-    return analysis && track.is_valid() && m_database.storeFeatures(identityOf(track), analysis->pack(features));
+bool WaveformCache::storeFeatures(const metadb_handle_ptr& track, const TrackFeatures& features) {
+    return track.is_valid() && m_database.storeFeatures(identityOf(track), encodeFeatures(features));
 }
 
 bool WaveformCache::removeWaveform(const metadb_handle_ptr& track) {

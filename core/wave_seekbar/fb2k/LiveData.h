@@ -3,7 +3,7 @@
 //  foo_wave_seekbar_mac
 //
 //  What is playing right now, from foobar2000's visualisation stream, in the
-//  form GpuWaveView's liveData block wants. Main thread only.
+//  form the GPU designs read it. Main thread only.
 //
 
 #pragma once

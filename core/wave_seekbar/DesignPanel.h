@@ -16,20 +16,13 @@
 
 #include "common/Geometry.h"
 #include "wave_seekbar/SeekbarSettings.h"
+#include "wave_seekbar/TrackFeatures.h"
 
 #include <functional>
-#include <memory>
 #include <optional>
 #include <string>
 
-namespace waveseek::gpu {
-struct TrackFeatures;
-}
-
 JL_COMPONENT_BEGIN(wave_seekbar)
-
-// What the designs need to know about a track. Its layout is the platform's.
-using FeaturesPtr = std::shared_ptr<const waveseek::gpu::TrackFeatures>;
 
 struct DesignPanel {
     virtual ~DesignPanel() = default;
@@ -40,7 +33,6 @@ struct DesignPanel {
     // Whether this computer can draw any; `reason` when not
     virtual bool available(std::string &reason) = 0;
     virtual const char *computer() const = 0;                   // "Mac"
-    virtual bool complete(const waveseek::gpu::TrackFeatures &features) = 0;
 
     // Compiles it, so that it is ready when the first track starts
     virtual void prepare(const std::string &design) = 0;

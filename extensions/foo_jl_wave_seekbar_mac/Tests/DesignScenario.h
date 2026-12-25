@@ -8,10 +8,10 @@
 //
 
 FeaturesOfTrack features(double bpm, bool whole = true) {
-    auto f = std::make_shared<waveseek::gpu::TrackFeatures>();
+    auto f = std::make_shared<jl::wave_seekbar::TrackFeatures>();
     f->bpm = bpm;
     if (!whole) return f;
-    using namespace waveseek::gpu;
+    using namespace jl::wave_seekbar;
     f->duration = 60.0;
     f->fineCount = 2;
     f->track.resize(kTrackRows * kTrackColumns * 4);

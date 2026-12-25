@@ -7,6 +7,7 @@
 
 #include "wave_seekbar/fb2k/WaveformScanner.h"
 #include "wave_seekbar/TrackAnalyzer.h"
+#include "wave_seekbar/TrackFeatureAnalyzer.h"
 #include "wave_seekbar/fb2k/SeekbarServices.h"
 #include <helpers/input_helpers.h>
 #include <algorithm>
@@ -166,16 +167,16 @@ void loudnessWeights(const audio_chunk& chunk, std::vector<float>& weights) {
 // audio past the end. Without `waveform` only the features are analysed.
 WaveformData analyseSegment(input_helper& decoder, const analysis::Segment& segment, uint32_t channels,
                             uint32_t sampleRate, uint64_t expectedFrames, abort_callback& abort,
-                            std::optional<WaveformDetail>* detail, std::unique_ptr<FeatureSegment>* features,
+                            std::optional<WaveformDetail>* detail, FeaturePart* features,
                             bool waveform) {
     std::optional<analysis::TrackAnalyzer> analyzer;
     if (waveform) {
         analyzer.emplace(sampleRate, channels, expectedFrames, detail != nullptr);
         analyzer->setRange(segment.start, segment.end);
     }
-    std::unique_ptr<FeatureSegment> gathered;
+    std::optional<TrackFeatureAnalyzer> gathered;
     if (features) {
-        gathered = featureAnalysis()->segment(sampleRate, expectedFrames);
+        gathered.emplace(sampleRate, expectedFrames);
         gathered->setRange(segment.start, segment.end);
     }
 
@@ -184,7 +185,7 @@ WaveformData analyseSegment(input_helper& decoder, const analysis::Segment& segm
     const uint64_t waveformTo = segment.end == UINT64_MAX ? UINT64_MAX : segment.end + analysis::kClipRunLength - 1;
     uint64_t to = waveformTo;
     if (features && segment.end != UINT64_MAX) {
-        to = std::max(to, segment.end + featureAnalysis()->marginFrames(sampleRate));
+        to = std::max(to, segment.end + TrackFeatureAnalyzer::marginFrames(sampleRate));
     }
     if (from > 0) {
         decoder.seek(static_cast<double>(from) / sampleRate, abort);
@@ -214,10 +215,7 @@ WaveformData analyseSegment(input_helper& decoder, const analysis::Segment& segm
         }
         position += frames;
     }
-    if (gathered) {
-        gathered->finish();
-        *features = std::move(gathered);
-    }
+    if (gathered) *features = gathered->takePart();
     if (!analyzer) return WaveformData();
     WaveformData data = analyzer->finish();
     if (detail) *detail = analyzer->takeDetail();
@@ -233,7 +231,6 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
     if (!track.is_valid()) {
         return std::nullopt;
     }
-    if (!featureAnalysis()) features = nullptr;
     if (!features && !wantWaveform) return std::nullopt;
 
     try {
@@ -271,10 +268,10 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
         }
 
         // Joins the features' parts; false when that gives none
-        auto takeFeatures = [features](std::vector<std::unique_ptr<FeatureSegment>> featureParts) {
-            FeaturesPtr joined = featureAnalysis()->join(std::move(featureParts));
-            if (joined) *features = joined;
-            return joined != nullptr;
+        auto takeFeatures = [features](std::vector<FeaturePart> featureParts) {
+            std::optional<TrackFeatures> joined = TrackFeatureAnalyzer::finish(std::move(featureParts));
+            if (joined) *features = std::make_shared<const TrackFeatures>(std::move(*joined));
+            return joined.has_value();
         };
 
         std::optional<WaveformData> result;
@@ -283,7 +280,7 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
             // Workers take segments from a shared counter, each reusing its own decoder
             std::vector<WaveformData> parts(segments.size());
             std::vector<std::optional<WaveformDetail>> detailParts(segments.size());
-            std::vector<std::unique_ptr<FeatureSegment>> featureParts(features ? segments.size() : 0);
+            std::vector<FeaturePart> featureParts(features ? segments.size() : 0);
             std::atomic<size_t> nextSegment{0};
             std::atomic<bool> failed{false};
             const uint32_t drawnChannels = std::min(channels, 2u);
@@ -323,7 +320,7 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
             segments.assign(1, { 0, UINT64_MAX });
             bool started = false;
             std::optional<analysis::TrackAnalyzer> analyzer;
-            std::unique_ptr<FeatureSegment> gathered;
+            std::optional<TrackFeatureAnalyzer> gathered;
             audio_chunk_impl_temporary chunk;
             std::vector<float> weights;
             while (decoder.run(chunk, abort)) {
@@ -336,7 +333,7 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
                     if (wantWaveform) {
                         analyzer.emplace(sampleRate, std::min(channels, 2u), declared, detail != nullptr);
                     }
-                    if (features) gathered = featureAnalysis()->segment(sampleRate, declared);
+                    if (features) gathered.emplace(sampleRate, declared);
                 }
                 if (analyzer) {
                     loudnessWeights(chunk, weights);
@@ -354,18 +351,17 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
                 if (detail) *detail = analyzer->takeDetail();
             }
             if (gathered) {
-                gathered->finish();
-                std::vector<std::unique_ptr<FeatureSegment>> parts;
-                parts.push_back(std::move(gathered));
+                std::vector<FeaturePart> parts;
+                parts.push_back(gathered->takePart());
                 takeFeatures(std::move(parts));
             }
         }
 
         const double seconds = std::chrono::duration<double>(services().clock->continuous() - started).count();
         if (features && *features) {
-            const FeatureAnalysis::Summary found = featureAnalysis()->summary(**features);
+            const TrackFeatures& found = **features;
             FB2K_console_formatter() << "[WaveSeek] Features for the GPU designs: " << track->get_path() << ", "
-                << pfc::format_float(found.bpm, 0, 1) << " BPM, " << found.sections << " sections, "
+                << pfc::format_float(found.bpm, 0, 1) << " BPM, " << found.segmentCount << " sections, "
                 << pfc::format_float(seconds, 0, 2) << " s (" << segments.size()
                 << (segments.size() == 1 ? " pass)" : " segments)");
         }

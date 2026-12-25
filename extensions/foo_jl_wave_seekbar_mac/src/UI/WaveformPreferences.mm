@@ -14,7 +14,7 @@
 #import "../../../../shared/ThemeColor.h"
 #include "../Integration/ComponentInfo.h"
 #include "Bridge.h"
-#include "DesignList.h"
+#include "wave_seekbar/DesignProgram.h"
 #include "MacPrompts.h"
 #include "wave_seekbar/SeekbarSettingsPage.h"
 #include "wave_seekbar/fb2k/MissingFiles.h"

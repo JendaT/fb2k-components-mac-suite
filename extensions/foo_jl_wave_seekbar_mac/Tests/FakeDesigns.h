@@ -3,16 +3,15 @@
 //  foo_wave_seekbar_mac
 //
 //  The GPU designs without a GPU: three designs, and a GpuWaveView that only
-//  notes what it is told. In place of GpuEngine.mm, GpuWaveView.mm,
-//  GpuLiveData.mm and GpuRendererSources.cpp; one file per program includes it.
+//  notes what it is told. In place of GpuEngine.mm, GpuWaveView.mm and core's
+//  DesignTable.cpp and LiveData.cpp; one file per program includes it.
 //
 
 #pragma once
 
-#include "../src/Integration/GpuLiveData.h"
 #include "../src/UI/GpuEngine.h"
-#include "../src/UI/GpuRendererSources.h"
 #include "../src/UI/GpuWaveView.h"
+#include "wave_seekbar/fb2k/LiveData.h"
 
 #include <functional>
 #include <string>
@@ -29,32 +28,25 @@ template <class... A> void notef(const char *format, A... a) {
 }
 }  // namespace fakedesigns
 
-namespace waveseek::gpu {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
-const char *const kCommonShaderSource = "";
-const RendererSource kRendererSources[] = {
-    { 3, "ripple", "", "buffer(1) bgCol(u)" }, { 21, "moon", "", "accent(u) bgCol(u)" }, { 24, "dawn", "", "" }
-};
-const size_t kRendererSourceCount = 3;
-
-const std::vector<Design> &designs() {
-    static const std::vector<Design> all = {
-        { "ripple", 3, "Ripple", "Rings on dark water.", "Light", { { "depth", "Depth", 0, 5, 1 } }, false },
-        { "moon", 21, "Hollow Moon", "A moon with its core removed, lit from inside by what plays now.", "Cosmos",
-          { { "tilt", "Tilt of the whole orbit against the listener", -90, 90, 12.5f }, { "glow", "Glow", 0, 1, 0.1f }, { "grain", "Grain", 0, 0.125f, 0.0625f } }, false },
-        { "dawn", 24, "Dawn", "A horizon.", "Cosmos", {}, true },
+std::span<const DesignSource> designSources() {
+    static constexpr DesignSource kSources[] = {
+        { 3, "ripple", R"({"title":"Ripple","tagline":"Rings on dark water.","category":"Light",
+            "params":[{"name":"depth","label":"Depth","min":0,"max":5,"default":1}]})", false, true, true, false, false },
+        { 21, "moon", R"({"title":"Hollow Moon","tagline":"A moon with its core removed, lit from inside by what plays now.","category":"Cosmos",
+            "params":[{"name":"tilt","label":"Tilt of the whole orbit against the listener","min":-90,"max":90,"default":12.5},
+                      {"name":"glow","label":"Glow","min":0,"max":1,"default":0.1},
+                      {"name":"grain","label":"Grain","min":0,"max":0.125,"default":0.0625}]})", true, true, false, false, false },
+        { 24, "dawn", R"({"title":"Dawn","tagline":"A horizon.","category":"Cosmos","nativeResolution":true})", false, false, false, false, false },
     };
-    return all;
-}
-const Design *findDesign(const std::string &slug) {
-    for (const Design &d : designs()) if (d.slug == slug) return &d;
-    return nullptr;
+    return kSources;
 }
 id<MTLDevice> sharedDevice(std::string *reason) {
     if (fakedesigns::noGpu && reason) *reason = "too old";
     return fakedesigns::noGpu ? nil : (id<MTLDevice>)[NSObject new];
 }
-void compileProgramAsync(const std::string &slug, std::function<bool()>, std::function<void(ProgramPtr, const std::string &)>) {
+void compileProgramAsync(const std::string &slug, std::function<bool()>, std::function<void(CompiledDesignPtr, const std::string &)>) {
     fakedesigns::notef("  design: compile %s", slug.c_str());
 }
 
@@ -65,7 +57,7 @@ bool LiveData::read(float *, float *) { return true; }
 void LiveData::release() { fakedesigns::note("  design: audio released"); }
 void LiveData::shutdown() { fakedesigns::note("  design: audio shut down"); }
 
-}  // namespace waveseek::gpu
+JL_COMPONENT_END
 
 @implementation GpuWaveView
 // What an owner repeats says nothing new
@@ -99,7 +91,7 @@ void LiveData::shutdown() { fakedesigns::note("  design: audio shut down"); }
     for (float p : params) [all appendFormat:@" %g", p];
     fakedesigns::notef("  design: params%s", all.UTF8String);
 }
-- (void)setFeatures:(std::shared_ptr<const waveseek::gpu::TrackFeatures>)features {
+- (void)setFeatures:(jl::wave_seekbar::FeaturesPtr)features {
     [self told:@"features" as:features ? [NSString stringWithFormat:@"%g BPM", features->bpm] : @"none"];
 }
 - (void)setTrackDuration:(double)seconds {

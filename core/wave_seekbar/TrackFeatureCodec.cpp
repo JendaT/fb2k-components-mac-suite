@@ -5,7 +5,7 @@
 
 #include "wave_seekbar/TrackFeatureCodec.h"
 #include "wave_seekbar/TrackFeatureAnalyzer.h"
-#include <zlib.h>
+#include "common/gzip/Gzip.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -148,11 +148,11 @@ std::vector<uint8_t> encodeFeatures(const TrackFeatures& f) {
 
     // Original size, then the zlib stream, as the waveform's blobs
     const uint32_t rawSize = (uint32_t)w.bytes.size();
-    uLongf packed = compressBound(rawSize);
-    std::vector<uint8_t> out(packed + 4);
+    const Result<Bytes> packed = deflateZlib(w.bytes, -1);
+    if (!packed) return {};
+    std::vector<uint8_t> out(4 + packed.value().size());
     std::memcpy(out.data(), &rawSize, 4);
-    if (compress2(out.data() + 4, &packed, w.bytes.data(), rawSize, Z_DEFAULT_COMPRESSION) != Z_OK) return {};
-    out.resize(packed + 4);
+    std::copy(packed.value().begin(), packed.value().end(), out.begin() + 4);
     return out;
 }
 
@@ -161,13 +161,10 @@ std::optional<TrackFeatures> decodeFeatures(const uint8_t* data, size_t size) {
     uint32_t rawSize = 0;
     std::memcpy(&rawSize, data, 4);
     if (rawSize < sizeof(Header) || rawSize > rawSizeFor(kMaxFineFrames)) return std::nullopt;
-    std::vector<uint8_t> bytes(rawSize);
-    uLongf unpacked = rawSize;
-    if (uncompress(bytes.data(), &unpacked, data + 4, (uLong)(size - 4)) != Z_OK || unpacked != rawSize) {
-        return std::nullopt;
-    }
+    const Result<Bytes> unpacked = inflateZlib({ data + 4, size - 4 }, rawSize);
+    if (!unpacked || unpacked.value().size() != rawSize) return std::nullopt;
 
-    Reader r(bytes.data());
+    Reader r(unpacked.value().data());
     Header header;
     r.raw(&header, sizeof(header));
     if (header.version != kFeatureVersion || header.fineCount < 2 || header.fineCount > kMaxFineFrames ||

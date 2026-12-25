@@ -4,9 +4,12 @@
 //
 
 #include "wave_seekbar/TrackFeatureAnalyzer.h"
-#include <Accelerate/Accelerate.h>
+#include "wave_seekbar/FloatSums.h"
+#include "wave_seekbar/HannSpectrum.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <utility>
 
 JL_COMPONENT_BEGIN(wave_seekbar)
 
@@ -34,53 +37,25 @@ float cleanSample(double v) {
     return (float)std::clamp(v, (double)-kMaxSample, (double)kMaxSample);
 }
 
-// Magnitudes of a Hann-windowed block of real samples
-class Spectrum {
+// The spectrum of a block, with its frequencies
+class Spectrum : public HannSpectrum {
 public:
-    std::vector<float> mag;
+    Spectrum(size_t n, uint32_t sampleRate) : HannSpectrum(n), _rate(sampleRate) {}
 
-    Spectrum(size_t n, uint32_t sampleRate)
-        : mag(n / 2), _n(n), _log2n((vDSP_Length)std::lround(std::log2((double)n))), _rate(sampleRate),
-          _window(n), _buffer(n), _re(n / 2), _im(n / 2) {
-        _setup = vDSP_create_fftsetup(_log2n, kFFTRadix2);
-        vDSP_hann_window(_window.data(), n, vDSP_HANN_NORM);
-    }
-    ~Spectrum() { if (_setup) vDSP_destroy_fftsetup(_setup); }
-    Spectrum(const Spectrum&) = delete;
-    Spectrum& operator=(const Spectrum&) = delete;
-
-    size_t length() const { return _n; }
-    size_t bins() const { return _n / 2; }
-    bool ready() const { return _setup != nullptr; }
     // First bin at or above `hz`
-    size_t binFrom(double hz) const { return (size_t)std::ceil(hz * _n / _rate - 1e-6); }
+    size_t binFrom(double hz) const { return (size_t)std::ceil(hz * (double)length() / _rate - 1e-6); }
     // The bin `hz` falls in
-    size_t binAt(double hz) const { return (size_t)(hz * _n / _rate); }
-
-    void run(const float* samples) {
-        vDSP_vmul(samples, 1, _window.data(), 1, _buffer.data(), 1, _n);
-        DSPSplitComplex split = { _re.data(), _im.data() };
-        vDSP_ctoz((const DSPComplex*)_buffer.data(), 2, &split, 1, _n / 2);
-        vDSP_fft_zrip(_setup, &split, 1, _log2n, kFFTDirection_Forward);
-        split.imagp[0] = 0.0f;
-        vDSP_zvabs(&split, 1, mag.data(), 1, _n / 2);
-        const float scale = 1.0f / (float)_n;
-        vDSP_vsmul(mag.data(), 1, &scale, mag.data(), 1, _n / 2);
-    }
+    size_t binAt(double hz) const { return (size_t)(hz * (double)length() / _rate); }
 
 private:
-    size_t _n;
-    vDSP_Length _log2n;
     double _rate;
-    std::vector<float> _window, _buffer, _re, _im;
-    FFTSetup _setup = nullptr;
 };
 
 // Log bands 30 Hz to 16 kHz as 0..1 over 80 dB, with a 3 dB per octave tilt.
 // Bands above the spectrum are empty.
 class LogBands {
 public:
-    LogBands(size_t count, const Spectrum& spectrum, uint32_t sampleRate) : _bands(count), _level(count), _tilt(count) {
+    LogBands(size_t count, const Spectrum& spectrum, uint32_t sampleRate) : _bands(count), _tilt(count) {
         const double ratio = kBandHigh / kBandLow;
         const double perHz = (double)spectrum.length() / sampleRate;
         const size_t bins = spectrum.bins();
@@ -105,20 +80,15 @@ public:
     }
 
     void run(const std::vector<float>& mag, float* out) {
-        const int count = (int)_bands.size();
-        for (int b = 0; b < count; ++b) {
+        for (size_t b = 0; b < _bands.size(); ++b) {
             const Band& band = _bands[b];
             float m = 0.0f;
             if (band.kind == Band::Between) {
                 m = mag[band.first] * (1.0f - band.fraction) + mag[band.last] * band.fraction;
             } else if (band.kind == Band::Peak) {
-                vDSP_maxv(mag.data() + band.first, 1, &m, band.last - band.first + 1);
+                m = sums::highest(mag.data() + band.first, band.last - band.first + 1);
             }
-            _level[b] = std::max(m, 1e-9f);
-        }
-        vvlog10f(out, _level.data(), &count);
-        for (int b = 0; b < count; ++b) {
-            out[b] = std::clamp((20.0f * out[b] + _tilt[b] + 85.0f) / 80.0f, 0.0f, 1.0f);
+            out[b] = std::clamp((20.0f * std::log10(std::max(m, 1e-9f)) + _tilt[b] + 85.0f) / 80.0f, 0.0f, 1.0f);
         }
     }
 
@@ -129,7 +99,7 @@ private:
         float fraction = 0.0f;
     };
     std::vector<Band> _bands;
-    std::vector<float> _level, _tilt;
+    std::vector<float> _tilt;
 };
 
 // Scales so the `quantile` value becomes 1, and clamps to 0..1
@@ -217,8 +187,8 @@ StereoMix stereoMixFor(uint32_t channels, uint32_t mask) {
 void FeatureColumn::add(const FeatureColumn& other) {
     if (other.frames > 0) {
         for (int ch = 0; ch < 2; ++ch) {
-            min[ch] = frames > 0 ? std::min(min[ch], other.min[ch]) : other.min[ch];
-            max[ch] = frames > 0 ? std::max(max[ch], other.max[ch]) : other.max[ch];
+            low[ch] = frames > 0 ? std::min(low[ch], other.low[ch]) : other.low[ch];
+            high[ch] = frames > 0 ? std::max(high[ch], other.high[ch]) : other.high[ch];
             sumSq[ch] += other.sumSq[ch];
         }
         sumLR += other.sumLR;
@@ -244,7 +214,7 @@ struct TrackFeatureAnalyzer::Impl {
     struct Bins { size_t first, last; } bassBins, midBins, highBins;
     // Column spectra: centroid, flatness and chroma from 32 Hz to 16.1 kHz
     size_t tonalFirst = 0, tonalCount = 0;
-    std::vector<float> centroidWeight, logBuffer;
+    std::vector<float> centroidWeight;
     std::vector<int8_t> pitchClass;
 
     // Mono audio the coming spectra need, from frame monoStart on
@@ -283,7 +253,6 @@ struct TrackFeatureAnalyzer::Impl {
         const size_t tonalEnd = std::min(wide.binFrom(1500.0 * kReferenceRate / kColumnFft), wide.bins());
         tonalCount = tonalEnd > tonalFirst ? tonalEnd - tonalFirst : 0;
         centroidWeight.resize(tonalCount);
-        logBuffer.resize(tonalCount);
         pitchClass.assign(tonalCount, -1);
         for (size_t i = 0; i < tonalCount; ++i) {
             const double hz = (double)(tonalFirst + i) * binHz;
@@ -338,9 +307,7 @@ struct TrackFeatureAnalyzer::Impl {
 
     float energy(const Bins& b) const {
         if (b.last < b.first) return 0.0f;
-        float sum = 0.0f;
-        vDSP_svesq(fine.mag.data() + b.first, 1, &sum, b.last - b.first + 1);
-        return std::sqrt(sum);
+        return std::sqrt(sums::squares(fine.mag.data() + b.first, b.last - b.first + 1));
     }
 
     void analyseFine() {
@@ -390,17 +357,9 @@ struct TrackFeatureAnalyzer::Impl {
         ++column->spectra;
         if (tonalCount > 0) {
             const float* mag = wide.mag.data() + tonalFirst;
-            float sum = 0.0f;
-            vDSP_dotpr(mag, 1, centroidWeight.data(), 1, &sum, tonalCount);
-            column->centroid += sum;
-            vDSP_sve(mag, 1, &sum, tonalCount);
-            column->magnitude += sum;
-            const float floor = 1e-9f;
-            const int count = (int)tonalCount;
-            vDSP_vsadd(mag, 1, &floor, logBuffer.data(), 1, tonalCount);
-            vvlogf(logBuffer.data(), logBuffer.data(), &count);
-            vDSP_sve(logBuffer.data(), 1, &sum, tonalCount);
-            column->logMagnitude += sum;
+            column->centroid += sums::product(mag, centroidWeight.data(), tonalCount);
+            column->magnitude += sums::total(mag, tonalCount);
+            column->logMagnitude += sums::over(tonalCount, [mag](size_t i) { return std::log(mag[i] + 1e-9f); });
             column->bins += tonalCount;
             for (size_t i = 0; i < tonalCount; ++i) {
                 if (pitchClass[i] >= 0) column->chroma[pitchClass[i]] += mag[i] * mag[i];
@@ -448,18 +407,15 @@ struct TrackFeatureAnalyzer::Impl {
             end = std::min(end, to);
             FeatureColumn* column = columnAt(statColumn);
             if (!column) return;
-            const vDSP_Length n = end - at;
+            const size_t n = (size_t)(end - at);
             const float* lanes[2] = { left.data() + (at - position), right.data() + (at - position) };
             FeatureColumn piece;
-            float value = 0.0f;
             for (int ch = 0; ch < 2; ++ch) {
-                vDSP_minv(lanes[ch], 1, &piece.min[ch], n);
-                vDSP_maxv(lanes[ch], 1, &piece.max[ch], n);
-                vDSP_svesq(lanes[ch], 1, &value, n);
-                piece.sumSq[ch] = value;
+                piece.low[ch] = sums::lowest(lanes[ch], n);
+                piece.high[ch] = sums::highest(lanes[ch], n);
+                piece.sumSq[ch] = sums::squares(lanes[ch], n);
             }
-            vDSP_dotpr(lanes[0], 1, lanes[1], 1, &value, n);
-            piece.sumLR = value;
+            piece.sumLR = sums::product(lanes[0], lanes[1], n);
             piece.frames = n;
             column->add(piece);
             part.frames += n;
@@ -593,16 +549,16 @@ std::vector<float> selfSimilarity(const std::vector<float>& spec, const std::vec
         for (size_t s = 0; s < N; ++s) v[s * D + d] = (float)(v[s * D + d] - mean);
     }
     for (size_t s = 0; s < N; ++s) {
-        float sum = 0.0f;
-        vDSP_svesq(&v[s * D], 1, &sum, D);
         // Slices that differ from the mean by rounding only are unrelated, not noise
-        const float scale = 1.0f / std::max(std::sqrt(sum), 1e-3f);
-        vDSP_vsmul(&v[s * D], 1, &scale, &v[s * D], 1, D);
+        const float scale = 1.0f / std::max(std::sqrt(sums::squares(&v[s * D], D)), 1e-3f);
+        for (size_t d = 0; d < D; ++d) v[s * D + d] *= scale;
     }
-    std::vector<float> transposed(N * D), ssm(N * N);
-    vDSP_mtrans(v.data(), 1, transposed.data(), 1, D, N);
-    vDSP_mmul(v.data(), 1, transposed.data(), 1, ssm.data(), 1, N, N, D);
-    for (float& x : ssm) x = std::clamp(x * 0.5f + 0.5f, 0.0f, 1.0f);
+    std::vector<float> ssm(N * N);
+    for (size_t a = 0; a < N; ++a) {
+        for (size_t b = 0; b <= a; ++b) {
+            ssm[a * N + b] = ssm[b * N + a] = std::clamp(sums::product(&v[a * D], &v[b * D], D) * 0.5f + 0.5f, 0.0f, 1.0f);
+        }
+    }
     return ssm;
 }
 
@@ -621,9 +577,7 @@ void findBeat(const std::vector<float>& onset, const std::vector<float>& bass, d
         if (n < 100) break;
         float sum = 0.0f;
         for (double beats : { 1.0, 2.0, 4.0, 8.0 }) {
-            float product = 0.0f;
-            vDSP_dotpr(onset.data(), 1, onset.data() + std::llround(lag * beats), 1, &product, (vDSP_Length)n);
-            sum += product;
+            sum += sums::product(onset.data(), onset.data() + std::llround(lag * beats), (size_t)n);
         }
         // Neighbouring tempos share their whole-frame lags: take the middle of them
         if (sum > best) {
@@ -792,11 +746,11 @@ std::optional<TrackFeatures> TrackFeatureAnalyzer::finish(std::vector<FeaturePar
         const float square[2] = { (float)(column.sumSq[0] / frames), (float)(column.sumSq[1] / frames) };
         const float rms[2] = { std::sqrt(square[0]), std::sqrt(square[1]) };
         for (size_t ch = 0; ch < 2; ++ch) {
-            set(ch, c, 0, column.min[ch]);
-            set(ch, c, 1, column.max[ch]);
+            set(ch, c, 0, column.low[ch]);
+            set(ch, c, 1, column.high[ch]);
             set(ch, c, 2, rms[ch]);
         }
-        set(0, c, 3, std::max(column.max[0], -column.min[0]) / std::max(rms[0], 1e-5f) / 12.0f);
+        set(0, c, 3, std::max(column.high[0], -column.low[0]) / std::max(rms[0], 1e-5f) / 12.0f);
         set(1, c, 3, (float)(column.sumLR / frames) / std::max(std::sqrt(square[0] * square[1]), 1e-9f));
         loud[c] = std::sqrt((square[0] + square[1]) / 2.0f);
 

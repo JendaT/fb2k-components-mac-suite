@@ -2,25 +2,26 @@
 //  GpuRendererSources.h
 //  foo_wave_seekbar_mac
 //
-//  The GPU designs as embedded text. GpuRendererSources.cpp is generated from
-//  Resources/Renderers by Scripts/embed_renderers.py and is not in git.
+//  The GPU designs' shaders as embedded text. GpuRendererSources.cpp is
+//  generated from Resources/Renderers by Scripts/embed_renderers.py and is not
+//  in git. The rest of the designs is core's DesignTable.
 //
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 
-namespace waveseek::gpu {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
-struct RendererSource {
-    int number;
-    const char* slug;      // folder name without the number
-    const char* json;      // approach.json
-    const char* shader;    // shader.metal, without common.metal
+struct ShaderSource {
+    const char *slug;
+    const char *shader;     // shader.metal, without common.metal
 };
 
-extern const char* const kCommonShaderSource;
-extern const RendererSource kRendererSources[];
-extern const size_t kRendererSourceCount;
+extern const char *const kCommonShaderSource;
+extern const ShaderSource kShaderSources[];
+extern const size_t kShaderSourceCount;
 
-}  // namespace waveseek::gpu
+JL_COMPONENT_END

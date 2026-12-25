@@ -12,8 +12,7 @@
 //
 // TEST_SDK: yes
 // TEST_DEPS: ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm
-// TEST_DEPS: ../../core/wave_seekbar/fb2k/WaveformService.cpp ../../core/wave_seekbar/fb2k/WaveformScanner.cpp ../../core/wave_seekbar/fb2k/FeatureAnalysis.cpp
-// TEST_DEPS: src/Integration/FeatureAnalysisMac.cpp src/Core/TrackFeatureAnalyzer.cpp src/Core/TrackFeatureCodec.cpp
+// TEST_DEPS: ../../core/wave_seekbar/fb2k/WaveformService.cpp ../../core/wave_seekbar/fb2k/WaveformScanner.cpp
 // TEST_LIBS: -framework Accelerate -lz
 //
 
@@ -22,7 +21,7 @@
 #include "ReferenceLines.h"
 #include "TestSupport.h"
 #include "../src/Core/SdkNames.h"
-#include "../src/Core/TrackFeatures.h"
+#include "wave_seekbar/TrackFeatures.h"
 
 #import <Foundation/Foundation.h>
 #include <array>
@@ -98,13 +97,29 @@ std::string describe(const WaveformData &w) {
     return text;
 }
 
-using Features = std::shared_ptr<const waveseek::gpu::TrackFeatures>;
+using Features = std::shared_ptr<const jl::wave_seekbar::TrackFeatures>;
 std::string describe(const Features &f) {
     if (!f) return "none";
     char text[160];
     snprintf(text, sizeof text, "%s, %.2f s, %.2f BPM from %.3f, %zu at %g a second, %zu sections", f->isValid() ? "whole" : "incomplete", f->duration,
              f->bpm, f->beatOffset, f->fineCount, f->fineRate, f->segmentCount);
     return text + std::string(", sums") + sums(std::array{ f->track, f->spec, f->chroma, f->ssm, f->fineFeat, f->segments });
+}
+
+// These steady tones have no onsets but rounding, which the analysis then
+// scales up to 1. It was Accelerate's when the file was recorded: the sums may
+// differ by a thousandth, and the beat by a frame of the fine tables.
+bool sameFeatures(NSString *now, NSString *recorded) {
+    NSArray<NSString *> *a = [now componentsSeparatedByString:@" "], *b = [recorded componentsSeparatedByString:@" "];
+    if (![now hasPrefix:@"  features of "] || a.count != b.count) return false;
+    const NSUInteger sums = [b indexOfObject:@"sums"], beat = [b indexOfObject:@"from"];
+    if (sums == NSNotFound || beat == NSNotFound) return false;
+    for (NSUInteger i = 0; i < b.count; ++i) {
+        if ([a[i] isEqualToString:b[i]]) continue;
+        const double off = std::fabs(a[i].doubleValue - b[i].doubleValue);
+        if (i > sums ? off > 1e-3 * b[i].doubleValue : i != beat + 1 || off > 0.017) return false;
+    }
+    return true;
 }
 
 // MARK: - The cache
@@ -152,11 +167,11 @@ Features cachedFeatures(const metadb_handle_ptr &track) {
     std::lock_guard<std::mutex> lock(g_cacheMutex);
     const auto found = g_features.find(nameOf(track));
     lineBackground("  cache: asked for features of " + nameOf(track) + (found == g_features.end() ? ", none" : ", there"));
-    return found == g_features.end() ? nullptr : std::make_shared<const waveseek::gpu::TrackFeatures>(*found->second);
+    return found == g_features.end() ? nullptr : std::make_shared<const jl::wave_seekbar::TrackFeatures>(*found->second);
 }
-bool cacheFeatures(const metadb_handle_ptr &track, const waveseek::gpu::TrackFeatures &f) {
+bool cacheFeatures(const metadb_handle_ptr &track, const jl::wave_seekbar::TrackFeatures &f) {
     std::lock_guard<std::mutex> lock(g_cacheMutex);
-    g_features[nameOf(track)] = std::make_shared<const waveseek::gpu::TrackFeatures>(f);
+    g_features[nameOf(track)] = std::make_shared<const jl::wave_seekbar::TrackFeatures>(f);
     lineBackground("  cache: features of " + nameOf(track));
     g_featuresStored++;
     return true;
@@ -191,7 +206,7 @@ public:
     std::optional<WaveformDetail> getDetail(const metadb_handle_ptr &track) const override { return cachedDetail(track); }
     bool storeDetail(const metadb_handle_ptr &track, const WaveformDetail &d) override { return cacheDetail(track, d); }
     Features getFeatures(const metadb_handle_ptr &track) const override { return cachedFeatures(track); }
-    bool storeFeatures(const metadb_handle_ptr &track, const waveseek::gpu::TrackFeatures &f) override { return cacheFeatures(track, f); }
+    bool storeFeatures(const metadb_handle_ptr &track, const jl::wave_seekbar::TrackFeatures &f) override { return cacheFeatures(track, f); }
     void upgradeIndexes() override { cacheUpgrade(); }
     bool clearCache() override { line("  cache: cleared"); return true; }
     MissingFilesResult removeMissingFiles() override { return { 3, 4000 }; }
@@ -728,7 +743,7 @@ int main() {
         scenario();
         referencelines::compare("service.txt", g_log);
         featuresScenario();
-        referencelines::compare("features.txt", g_log);
+        referencelines::compare("features.txt", g_log, sameFeatures);
         toldUnderTheLock();
     }
     return testsupport::summarize("WaveformServiceReferenceTests");

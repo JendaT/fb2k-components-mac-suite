@@ -4,13 +4,13 @@
 //
 //  Features blobs that are cut short, damaged or made up: decoding gives
 //  nothing or a sound result, and reads and writes nothing out of bounds
-//  (the sanitizers watch). Standalone: no SDK, no Xcode.
+//  (the sanitizers watch).
 //
 
 #include "TestSupport.h"
 #include "wave_seekbar/TrackFeatureCodec.h"
 
-#include <zlib.h>
+#include "common/gzip/Gzip.h"
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -40,21 +40,15 @@ TrackFeatures features(size_t fineCount) {
 }
 
 std::vector<uint8_t> unpack(const std::vector<uint8_t>& blob) {
-    uint32_t size = 0;
-    std::memcpy(&size, blob.data(), 4);
-    std::vector<uint8_t> raw(size);
-    uLongf length = size;
-    uncompress(raw.data(), &length, blob.data() + 4, (uLong)(blob.size() - 4));
-    return raw;
+    return jl::inflateZlib({ blob.data() + 4, blob.size() - 4 }, 100000000).value();
 }
 
 // `claimed` is the size the blob says it unpacks to
 std::vector<uint8_t> pack(const std::vector<uint8_t>& raw, uint32_t claimed) {
-    uLongf length = compressBound((uLong)raw.size());
-    std::vector<uint8_t> blob(length + 4);
+    const jl::Bytes packed = jl::deflateZlib(raw, 1).value();
+    std::vector<uint8_t> blob(4);
     std::memcpy(blob.data(), &claimed, 4);
-    compress2(blob.data() + 4, &length, raw.data(), (uLong)raw.size(), 1);
-    blob.resize(length + 4);
+    blob.insert(blob.end(), packed.begin(), packed.end());
     return blob;
 }
 

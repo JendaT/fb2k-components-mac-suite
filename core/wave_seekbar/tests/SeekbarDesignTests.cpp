@@ -18,7 +18,18 @@ using namespace sessionfakes;
 namespace {
 
 FeaturesPtr someFeatures(bool whole = true) {
-    return std::make_shared<const waveseek::gpu::TrackFeatures>(waveseek::gpu::TrackFeatures{ whole });
+    auto f = std::make_shared<TrackFeatures>();
+    if (!whole) return f;
+    f->duration = 60.0;
+    f->fineCount = 2;
+    f->track.resize(kTrackRows * kTrackColumns * 4);
+    f->spec.resize(kSpecBands * kTrackColumns);
+    f->chroma.resize(kChromaBands * kTrackColumns);
+    f->ssm.resize(kSsmSize * kSsmSize);
+    f->fineFeat.resize(8);
+    f->fineSpec.resize(2 * kFineBands);
+    f->segments.resize(kMaxSegments * 4);
+    return f;
 }
 
 struct Designed : Stage {

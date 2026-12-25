@@ -4,8 +4,8 @@
 //
 //  What draws the seekbar, as stored: a category, the design last used in
 //  each, every design's own params, and the quality. The preferences page
-//  writes it, the platform's DesignPanel reads it. The designs themselves come
-//  from the platform.
+//  writes it, the platform's DesignPanel reads it. The designs themselves are
+//  in DesignProgram.h.
 //
 
 #pragma once
@@ -30,6 +30,7 @@ struct DesignInfo {
     std::vector<DesignParamInfo> params;
     // Whether its shader reads the colours set for the seekbar, and the audio being played
     bool readsWaveColour = false, readsBackground = false, readsLiveData = false;
+    bool nativeResolution = false;              // laid out in device pixels: never drawn at a lower resolution
 };
 
 namespace settings {

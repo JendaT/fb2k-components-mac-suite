@@ -13,7 +13,7 @@
 //  WAVESEEK_RECORD=1 build/tests/SeekbarControllerTests records anew.
 //
 // TEST_SDK: yes
-// TEST_DEPS: src/UI/SeekbarPainter.mm src/UI/DesignList.mm src/UI/DesignPanelMac.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacText.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm
+// TEST_DEPS: src/UI/SeekbarPainter.mm src/UI/DesignPanelMac.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacText.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm
 // TEST_LIBS: -framework Cocoa -framework QuartzCore -framework Accelerate -framework ImageIO -lz
 //
 
@@ -348,7 +348,7 @@ ListenerId WaveformService::addFeaturesListener(FeaturesListener listener) {
     return m_nextListenerId++;
 }
 void WaveformService::removeFeaturesListener(ListenerId id) { std::erase_if(m_featuresListeners, [&](const auto &l) { return l.id == id; }); }
-void WaveformService::deliverFeatures(const metadb_handle_ptr &track, std::shared_ptr<const waveseek::gpu::TrackFeatures> features) {
+void WaveformService::deliverFeatures(const metadb_handle_ptr &track, std::shared_ptr<const jl::wave_seekbar::TrackFeatures> features) {
     for (const auto &l : std::vector(m_featuresListeners)) l.callback(track, features);
 }
 void WaveformService::notifyListeners(const metadb_handle_ptr &track, const WaveformData *waveform) {
@@ -444,7 +444,7 @@ WaveformService &service() { return getWaveformService(); }
 void deliver(const metadb_handle_ptr &track, const WaveformData *data) { (service().*reach(WaveformTag{}))(track, data); }
 void deliverDetail(const metadb_handle_ptr &track, std::shared_ptr<const WaveformDetail> detail) { (service().*reach(DetailTag{}))(track, detail); }
 
-using FeaturesOfTrack = std::shared_ptr<const waveseek::gpu::TrackFeatures>;
+using FeaturesOfTrack = std::shared_ptr<const jl::wave_seekbar::TrackFeatures>;
 void deliverFeatures(const metadb_handle_ptr &track, FeaturesOfTrack f) { (service().*reach(FeaturesTag{}))(track, f); }
 size_t featuresListeners() { return (service().*reach(FeaturesListenersTag{})).size(); }
 // The timers of that length are due

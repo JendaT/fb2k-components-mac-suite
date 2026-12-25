@@ -2,7 +2,8 @@
 //  GpuWaveView.h
 //  foo_wave_seekbar_mac
 //
-//  Draws the seekbar with one of the GPU designs. The view lets the mouse
+//  Draws the seekbar with one of the GPU designs: the layer, the display link
+//  and the encoding for core's DesignViewModel. The view lets the mouse
 //  through; the seekbar on top keeps clicks, markers and texts. No foobar2000
 //  SDK: the owner tells it the track, the position and the seeks, and gives
 //  live audio through a block.
@@ -19,7 +20,7 @@
 #include <string>
 #include <vector>
 
-#include "../Core/TrackFeatures.h"
+#include "wave_seekbar/TrackFeatures.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -43,7 +44,7 @@ typedef BOOL (^GpuLiveDataBlock)(float *bands, float *stereo);
 - (void)setParams:(const std::vector<float> &)params;
 
 // The track's analysis. nullptr, or features that are not valid: background.
-- (void)setFeatures:(std::shared_ptr<const waveseek::gpu::TrackFeatures>)features;
+- (void)setFeatures:(jl::wave_seekbar::FeaturesPtr)features;
 
 // The track's length as the owner's cursor and clicks use it; 0 takes the
 // features' own (a file's stated length can differ from its audio).

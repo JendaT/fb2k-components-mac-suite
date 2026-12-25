@@ -9,7 +9,7 @@
 
 #include <SDK/foobar2000.h>
 #include "wave_seekbar/WaveformDatabase.h"
-#include "wave_seekbar/fb2k/FeatureAnalysis.h"
+#include "wave_seekbar/TrackFeatures.h"
 #include <optional>
 
 JL_COMPONENT_BEGIN(wave_seekbar)
@@ -31,7 +31,7 @@ public:
     virtual std::optional<WaveformDetail> getDetail(const metadb_handle_ptr& track) const = 0;
     virtual bool storeDetail(const metadb_handle_ptr& track, const WaveformDetail& detail) = 0;
     virtual FeaturesPtr getFeatures(const metadb_handle_ptr& track) const = 0;
-    virtual bool storeFeatures(const metadb_handle_ptr& track, const waveseek::gpu::TrackFeatures& features) = 0;
+    virtual bool storeFeatures(const metadb_handle_ptr& track, const TrackFeatures& features) = 0;
 
     virtual bool clearCache() = 0;
     virtual MissingFilesResult removeMissingFiles() = 0;

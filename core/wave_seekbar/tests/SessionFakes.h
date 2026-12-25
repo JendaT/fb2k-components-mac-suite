@@ -13,11 +13,6 @@
 #include "common/Numbers.h"
 #include "wave_seekbar/SeekbarSession.h"
 
-// The platform's: here only something to pass on
-struct waveseek::gpu::TrackFeatures {
-    bool whole = true;
-};
-
 namespace sessionfakes {
 
 using namespace scenefakes;
@@ -117,7 +112,6 @@ struct FakeDesigns final : DesignPanel {
     std::string title(const std::string &design) override { return "The " + design; }
     bool available(std::string &reason) override { reason = refusal; return refusal.empty(); }
     const char *computer() const override { return "PC"; }
-    bool complete(const waveseek::gpu::TrackFeatures &f) override { return f.whole; }
     void prepare(const std::string &design) override { say("prepare " + design); }
     void open() override { there = true; shown = false; say("open"); }
     bool isOpen() const override { return there; }

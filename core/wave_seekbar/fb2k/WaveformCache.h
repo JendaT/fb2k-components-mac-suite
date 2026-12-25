@@ -29,7 +29,7 @@ public:
     std::optional<WaveformDetail> getDetail(const metadb_handle_ptr& track) const override;
     bool storeDetail(const metadb_handle_ptr& track, const WaveformDetail& detail) override;
     FeaturesPtr getFeatures(const metadb_handle_ptr& track) const override;
-    bool storeFeatures(const metadb_handle_ptr& track, const waveseek::gpu::TrackFeatures& features) override;
+    bool storeFeatures(const metadb_handle_ptr& track, const TrackFeatures& features) override;
     bool removeWaveform(const metadb_handle_ptr& track);
 
     bool clearCache() override;

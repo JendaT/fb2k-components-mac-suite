@@ -45,10 +45,19 @@ mkdir -p "$BUILD_DIR"
 BINARY="$BUILD_DIR/GpuEngineRender"
 /usr/bin/python3 "$SCRIPT_DIR/embed_renderers.py"
 echo "==> Compiling..."
-xcrun clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -g -Wall -mmacosx-version-min=12.0 -I"$PROJECT_DIR/src" \
+CORE_DIR="$PROJECT_DIR/../../core"
+FLAGS=(-std=gnu++20 -O1 -g -Wall -mmacosx-version-min=12.0 -I"$PROJECT_DIR/src" -I"$CORE_DIR")
+CORE_OBJECTS=()
+for source in wave_seekbar/{DesignFrame,DesignProgram,DesignTable,DesignViewModel,RenderGate} common/{Json,Numbers,Text,TextTables}; do
+    object="$BUILD_DIR/$(basename "$source").o"
+    xcrun clang++ "${FLAGS[@]}" -c "$CORE_DIR/$source.cpp" -o "$object"
+    CORE_OBJECTS+=("$object")
+done
+xcrun clang++ -x objective-c++ -fobjc-arc "${FLAGS[@]}" \
     "$PROJECT_DIR/Tests/GpuEngineRender.mm" "$PROJECT_DIR/src/UI/GpuEngine.mm" \
     "$PROJECT_DIR/src/UI/GpuWaveView.mm" "$PROJECT_DIR/src/UI/GpuRendererSources.cpp" \
-    -framework Cocoa -framework Metal -framework QuartzCore -framework Accelerate -framework ImageIO \
+    -x none "${CORE_OBJECTS[@]}" \
+    -framework Cocoa -framework Metal -framework QuartzCore -framework ImageIO \
     -o "$BINARY"
 
 FAILED=0

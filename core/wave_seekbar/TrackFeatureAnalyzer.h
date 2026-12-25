@@ -7,7 +7,6 @@
 //  onsets, tempo, self-similarity and sections over the whole track. Works in
 //  seconds and Hz, so any sample rate gives the same picture. A track can be
 //  split into segments analysed by separate decoders.
-//  C++ and Accelerate, no foobar2000 SDK or Cocoa.
 //
 
 #pragma once
@@ -23,7 +22,7 @@ JL_COMPONENT_BEGIN(wave_seekbar)
 
 // Sums over one column of the declared length, joined across segments
 struct FeatureColumn {
-    float min[2] = { 0.0f, 0.0f }, max[2] = { 0.0f, 0.0f };
+    float low[2] = { 0.0f, 0.0f }, high[2] = { 0.0f, 0.0f };
     double sumSq[2] = {}, sumLR = 0.0;
     uint64_t frames = 0;
     uint32_t spectra = 0;

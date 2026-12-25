@@ -5,6 +5,8 @@
 
 #include "wave_seekbar/fb2k/LiveData.h"
 #include "wave_seekbar/LiveSpectrum.h"
+#include <SDK/foobar2000.h>
+#include <algorithm>
 
 JL_COMPONENT_BEGIN(wave_seekbar)
 

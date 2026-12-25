@@ -4,14 +4,13 @@
 //
 //  Unit tests for the features the GPU designs read: tempo, bands, chroma,
 //  segments, sample rates, channels, odd input, long tracks and the cache blob.
-//  Standalone: no SDK, no Xcode.
 //
 
 #include "TestSupport.h"
 #include "wave_seekbar/TrackFeatureAnalyzer.h"
 #include "wave_seekbar/TrackFeatureCodec.h"
 
-#include <zlib.h>
+#include "common/gzip/Gzip.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -22,6 +21,7 @@
 #include <vector>
 
 using namespace jl::wave_seekbar;
+using jl::Bytes;
 
 namespace {
 
@@ -335,22 +335,16 @@ void testLongTrack() {
     CHECK(late && late->fineRate == 30.0 && late->fineSpec == f->fineSpec, "the same fine spectrum");
 }
 
-std::vector<uint8_t> unpack(const std::vector<uint8_t>& blob) {
-    uint32_t size = 0;
-    std::memcpy(&size, blob.data(), 4);
-    std::vector<uint8_t> raw(size);
-    uLongf length = size;
-    uncompress(raw.data(), &length, blob.data() + 4, (uLong)(blob.size() - 4));
-    return raw;
+Bytes unpack(const std::vector<uint8_t>& blob) {
+    return jl::inflateZlib({ blob.data() + 4, blob.size() - 4 }, 100000000).value();
 }
 
-std::vector<uint8_t> pack(const std::vector<uint8_t>& raw) {
-    uLongf length = compressBound((uLong)raw.size());
-    std::vector<uint8_t> blob(length + 4);
+std::vector<uint8_t> pack(const Bytes& raw) {
+    const Bytes packed = jl::deflateZlib(raw, 1).value();
+    std::vector<uint8_t> blob(4);
     const uint32_t size = (uint32_t)raw.size();
     std::memcpy(blob.data(), &size, 4);
-    compress2(blob.data() + 4, &length, raw.data(), (uLong)raw.size(), 1);
-    blob.resize(length + 4);
+    blob.insert(blob.end(), packed.begin(), packed.end());
     return blob;
 }
 

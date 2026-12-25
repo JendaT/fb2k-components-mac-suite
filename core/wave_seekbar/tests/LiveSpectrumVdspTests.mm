@@ -2,13 +2,14 @@
 //  LiveSpectrumVdspTests.mm
 //  foo_jl_wave_seekbar_mac
 //
-//  The live bands and samples must stay the same to the last bit as the plain
-//  formula they started as, which is kept here. Standalone: no SDK, no Xcode.
+//  The live bands against the formula written with Accelerate, whose window and
+//  magnitudes are rounded a little differently; the samples to the last bit.
 //
 
 #include "TestSupport.h"
 #include "wave_seekbar/LiveSpectrum.h"
 
+#import <Accelerate/Accelerate.h>
 #include <cstring>
 #include <limits>
 #include <random>
@@ -74,9 +75,13 @@ void reference(const double* data, size_t frames, size_t channels, double rate, 
 
 struct Frame {
     std::vector<float> bands = std::vector<float>(kBands, -1.0f), stereo = std::vector<float>(kSamples * 2, -1.0f);
-    bool operator==(const Frame& o) const {
-        return std::memcmp(bands.data(), o.bands.data(), kBands * sizeof(float)) == 0
-            && std::memcmp(stereo.data(), o.stereo.data(), kSamples * 2 * sizeof(float)) == 0;
+    bool operator==(const Frame& o) const { return bands == o.bands && stereo == o.stereo; }
+    // A thousandth of a dB is 1.25e-5
+    bool near(const Frame& o) const {
+        for (size_t b = 0; b < kBands; ++b) {
+            if (!(std::fabs(bands[b] - o.bands[b]) < 6e-5f)) return false;
+        }
+        return stereo == o.stereo;
     }
 };
 
@@ -104,7 +109,7 @@ void testSameAsReference() {
                     Frame got, want;
                     CHECK(spectrum.compute(pcm.data(), frames, channels, rate, got.bands.data(), got.stereo.data()), "computes");
                     reference(pcm.data(), frames, channels, rate, want.bands.data(), want.stereo.data());
-                    CHECK(got == want, "the same bits as the plain formula");
+                    CHECK(got.near(want), "the plain formula");
                 }
             }
         }
@@ -121,7 +126,7 @@ void testOddInput() {
     pcm[5000] = -1e300;
     CHECK(spectrum.compute(pcm.data(), 4096, 2, 44100.0, got.bands.data(), got.stereo.data()), "computes");
     reference(pcm.data(), 4096, 2, 44100.0, want.bands.data(), want.stereo.data());
-    CHECK(got == want, "samples that aren't numbers");
+    CHECK(got.near(want), "samples that aren't numbers");
     // More frames than wanted: the first ones
     pcm.resize(9000 * 2, 0.5);
     CHECK(spectrum.compute(pcm.data(), 9000, 2, 44100.0, want.bands.data(), want.stereo.data()) && got == want, "too many frames");

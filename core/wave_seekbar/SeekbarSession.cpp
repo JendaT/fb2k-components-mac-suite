@@ -511,7 +511,7 @@ void SeekbarSession::designFailed(const std::string &message) {
 
 void SeekbarSession::features(FeaturesPtr features) {
     if (!_designs) return;
-    if (features && !_designs->complete(*features)) features = nullptr;
+    if (features && !features->isValid()) features = nullptr;
     if (!features && _features) return;
     _featuresFailed = !features;
     if (!features && !_design.empty()) _log->line("No analysis for the design for this track, drawing Classic");

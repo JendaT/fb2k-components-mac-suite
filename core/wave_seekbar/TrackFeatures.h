@@ -12,6 +12,7 @@
 #include "common/Base.h"
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 JL_COMPONENT_BEGIN(wave_seekbar)
@@ -50,5 +51,6 @@ struct TrackFeatures {
                segments.size() == kMaxSegments * 4;
     }
 };
+using FeaturesPtr = std::shared_ptr<const TrackFeatures>;
 
 JL_COMPONENT_END
