@@ -11,9 +11,10 @@
 #define JL_PREFERENCES_PATH "Display > " JL_PREFERENCES_TITLE
 #define JL_COMPONENT_FEATURES \
     "Features:\n" \
-    "- Artist biography from Last.fm, Wikipedia as fallback\n" \
+    "- Text from Wikipedia, Last.fm and TheAudioDB, in your languages where there is one\n" \
+    "- Pictures from Fanart.tv, TheAudioDB, Wikimedia Commons and Deezer, with a full-screen viewer\n" \
+    "- Names and links the source of every text and picture\n" \
+    "- Finds the right artist by the IDs in your tags, the album or your own choice\n" \
     "- Follows the playing or the selected track, whichever changed last\n" \
-    "- Artist images from Fanart.tv, TheAudioDB and Deezer\n" \
-    "- Full-size image viewer with keyboard navigation\n" \
-    "- Artist tags and biography source\n" \
-    "- Automatic caching for offline use"
+    "- Tags and similar artists from Last.fm\n" \
+    "- Keeps texts and pictures for offline use; writes nothing to your music folders"

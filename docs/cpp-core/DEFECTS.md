@@ -20,7 +20,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Tidal | response parsing | A null, array or object as a count raises an exception; a count above 2^63 becomes negative | recorded |
 | Tidal | `FlacFromFmp4` | A 64-bit box length isn't checked for overflow, so parsing can jump backwards | recorded |
 | Cloud Streamer | `MixcloudParser`, `YtDlpParser` formats, `MetadataCache` | `"data": null`, a `format_id` that isn't text, wrong types in the cache file, or a tag that isn't UTF-8 raise an exception | `Tests/` of the component |
-| Biography | `LastFmParsing.mm` | `null` or a wrong type in several fields raises an exception | `requests.json` |
 | Waveform Seekbar | `requestWaveform` | Calls listeners with `m_pendingMutex` held in its second cache check | reading only |
 | Waveform Seekbar | cache open | When `sqlite3_open_v2` fails, the handle is dropped without `sqlite3_close` | reading only |
 
