@@ -22,7 +22,7 @@
 #include "intake/IntakeEnvelope.h"
 #include "../src/Core/IntakeExecutePlan.h"
 #include "../src/Core/IntakeGcPlan.h"
-#include "../src/Core/IntakeIncome.h"
+#include "intake/IntakeIncome.h"
 #include "intake/IntakeJson.h"
 #include "intake/IntakePath.h"
 #include "../src/Core/IntakeSidecarMembers.h"

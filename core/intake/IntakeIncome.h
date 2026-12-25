@@ -20,16 +20,15 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "common/Base.h"
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
-#include "IntakeNames.h"
 #include "common/Json.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct IncomeFolder {
     std::string name;
@@ -46,4 +45,4 @@ struct IncomeParseResult {
 
 IncomeParseResult parseIncomeFolders(const Json &data);
 
-} // namespace intake
+JL_COMPONENT_END

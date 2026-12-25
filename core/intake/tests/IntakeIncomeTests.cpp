@@ -1,33 +1,25 @@
 //
-//  IntakeIncomeTests.mm
-//  foo_jl_intake_mac
+//  IntakeIncomeTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeIncome: the `income --json` data shape (doc 03 v1.2,
 //  CR-004.7): a valid list, unknown fields ignored, unusable entries
 //  skipped, `exists` false kept, and data that is not an array. Synthetic
 //  paths only.
 //
-// TEST_DEPS: src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
-
-#import <Foundation/Foundation.h>
 
 #include "intake/IntakeEnvelope.h"
-#include "../src/Core/IntakeIncome.h"
-#include "TestHarness.h"
+#include "intake/IntakeIncome.h"
+#include "intake/tests/Suite.h"
 #include "intake/IntakeJson.h"
 
 #include <string>
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 
 static IncomeParseResult parse(const char *json) {
-    IncomeParseResult r;
-    @autoreleasepool {
-        r = parseIncomeFolders(parseJsonValue(json));
-    }
-    return r;
+    return parseIncomeFolders(parseJsonValue(json));
 }
 
 static void testValid() {
@@ -76,11 +68,8 @@ static void testNotArray() {
     CHECK(!none.ok && !none.error.empty(), "nil fails");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testValid();
-        testUnusable();
-        testNotArray();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testValid();
+    testUnusable();
+    testNotArray();
 }

@@ -1,13 +1,13 @@
 //
-//  IntakeIncome.mm
+//  IntakeIncome.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeIncome.h"
+#include "intake/IntakeIncome.h"
 
 #include "intake/IntakeJson.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 IncomeParseResult parseIncomeFolders(const Json &data) {
     IncomeParseResult out;
@@ -33,4 +33,4 @@ IncomeParseResult parseIncomeFolders(const Json &data) {
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

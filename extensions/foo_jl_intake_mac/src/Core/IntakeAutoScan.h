@@ -142,7 +142,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "IntakeIncome.h"       // IncomeFolder
+#include "intake/IntakeIncome.h"       // IncomeFolder
 #include "IntakeNames.h"
 #include "intake/IntakeWatchFilter.h"  // WatchEventId, kWatchSinceNow
 #include "intake/IntakeWatchSet.h"     // MountEntry, LinkReader, WatchSet

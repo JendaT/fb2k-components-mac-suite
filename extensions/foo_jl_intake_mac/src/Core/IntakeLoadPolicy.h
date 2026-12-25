@@ -40,7 +40,7 @@
 #include "IntakeAutoScan.h"
 #include "IntakeCommandArgs.h"
 #include "intake/IntakeEnvelope.h"
-#include "IntakeIncome.h"
+#include "intake/IntakeIncome.h"
 #include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
 #include "IntakeSnapshot.h"
