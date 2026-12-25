@@ -70,6 +70,17 @@ static void endKeysQuietly(NSWindow *window) {
 }
 @end
 
+// Counts the keys that come to it.
+@interface JLTestNextResponder : NSResponder
+@property (nonatomic) int keys;
+@end
+
+@implementation JLTestNextResponder
+- (void)keyDown:(NSEvent *)event {
+    self.keys++;
+}
+@end
+
 namespace {
 
 JLSearchResultItem *makeItem(JLSearchResultItemType type, JLSearchResultRowState state, NSInteger source, NSString *title,
@@ -669,11 +680,48 @@ void testScroll() {
           "the selection scrolled into view");
 }
 
+// Keys that aren't the rows' go on to the next responder; what of a row can be heard; odd lengths.
+void testOtherKeys() {
+    g_context = "other keys";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    NSView *rows = host.view.rowsView;
+    JLTestNextResponder *next = [[JLTestNextResponder alloc] init];
+    rows.nextResponder = next;
+    host.view.selectedIndex = 5;
+    [rows keyDown:key(character(NSRightArrowFunctionKey), NSEventModifierFlagShift)];
+    [rows keyDown:key(character(NSLeftArrowFunctionKey), NSEventModifierFlagOption)];
+    [rows keyDown:key(@"q", NSEventModifierFlagOption)];
+    [rows keyDown:key(@"\r", NSEventModifierFlagCommand)];
+    [rows keyDown:key(character(NSDownArrowFunctionKey), NSEventModifierFlagControl)];
+    [rows keyDown:key(@"x")];
+    [rows keyDown:key(@" ")];
+    CHECK(next.keys == 7 && host.view.selectedIndex == 5 && recorder.verbs.empty() && recorder.selects.empty(),
+          "Shift or Option with Left, Right; Option+Q; anything with Command or Control; other letters");
+    [rows keyDown:key(character(NSDownArrowFunctionKey), NSEventModifierFlagShift)];
+    CHECK(next.keys == 7 && host.view.selectedIndex == 9, "Shift+Down is Down");
+    host.view.selectedIndex = -1;
+    [rows keyDown:key(character(NSUpArrowFunctionKey))];
+    CHECK(recorder.toField == 1, "Up with nothing selected: the field");
+
+    g_context = "labels";
+    JLSearchResultItem *bare = makeItem(JLSearchResultItemRow, JLSearchResultRowFilled, 0, @"", @"");
+    bare.subtitle = @"Artist";
+    CHECK([[JLSearchResultsView accessibilityLabelOf:bare] isEqualToString:@"Artist"], "empty parts left out");
+
+    g_context = "odd lengths";
+    CHECK([[JLSearchResultsView durationText:NAN] isEqualToString:@""], "not a number: none");
+    CHECK([[JLSearchResultsView durationText:0.2] isEqualToString:@"0:00"], "above 0: shown");
+    CHECK([[JLSearchResultsView durationText:59.5] isEqualToString:@"1:00"], "a half rounds up");
+    CHECK([[JLSearchResultsView durationText:360000] isEqualToString:@"100:00:00"], "a hundred hours");
+}
+
 }  // namespace
 
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        testOtherKeys();
         testFrames();
         testSelection();
         testKeys();
