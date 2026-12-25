@@ -38,6 +38,7 @@ void testCells() {
           "a selected row has one text colour");
     CHECK(dimmedInk(true).alpha == 0.78 && dimmedInk(false) == (Ink{Role::SecondaryText, {}, 0}), "brackets");
     CHECK(iconInk(0x11223344, true).rgba == 0x11223344, "a provider's colour");
+    CHECK(iconPoint(9.3, 15.6, {80, 100, 16, 22}) == (jl::Point{83, 103}), "centred in the gutter, on whole points from its corner");
     CHECK(queueAccent(columns::Kind::QueuePosition, 1, true) && !queueAccent(columns::Kind::QueuePosition, 0, true) &&
               !queueAccent(columns::Kind::QueuePosition, 1, false) && !queueAccent(columns::Kind::TitleFormat, 1, true),
           "the accent is the queue column's, with a text");

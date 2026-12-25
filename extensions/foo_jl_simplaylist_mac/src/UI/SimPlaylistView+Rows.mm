@@ -296,7 +296,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     NSString *title = values.count > 0 ? values[0] : @"";
     NSString *artist = values.count > 1 ? values[1] : @"";
     if (playing) {
-        title = [@"▶ " stringByAppendingString:title];  // Play triangle, as List's first column
+        title = [simplaylist::drawing::playingMark() stringByAppendingString:title];  // Play triangle, as List's first column
     } else if (echo) {
         title = [simplaylist::drawing::echoMark() stringByAppendingString:title];  // and the echo's, as List's
     }
@@ -603,7 +603,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
         drawn = title ? values.firstObject ?: @"" : artist;
         if (value) *value = drawn;
         if (title && drawn.length > 0) {
-            if (playlistIndex == self.playingIndex) drawn = [@"▶ " stringByAppendingString:drawn];
+            if (playlistIndex == self.playingIndex) drawn = [simplaylist::drawing::playingMark() stringByAppendingString:drawn];
             else if (playlistIndex == self.echoIndex) drawn = [simplaylist::drawing::echoMark() stringByAppendingString:drawn];
         }
         attrs = title ? text.title[0] : text.artist[0];

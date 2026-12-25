@@ -140,7 +140,6 @@ void testTheStyleCategoriesLink() {
         {@selector(drawFocusRingForRect:), "drawFocusRingForRect:"},
         {@selector(drawAlbumArtPlaceholderInRect:), "drawAlbumArtPlaceholderInRect:"},
         {@selector(headerAttributedStringForGroup:titleAttrs:), "headerAttributedStringForGroup:titleAttrs:"},
-        {@selector(appendGroupBadgeForGroup:to:titleAttrs:), "appendGroupBadgeForGroup:to:titleAttrs:"},
         {@selector(attributedString:font:textColor:dimmedColor:paragraphStyle:),
          "attributedString:font:textColor:dimmedColor:paragraphStyle:"},
         {@selector(artRectAtX:y:points:), "artRectAtX:y:points:"},

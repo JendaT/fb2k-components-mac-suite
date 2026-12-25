@@ -37,9 +37,6 @@ NS_ASSUME_NONNULL_BEGIN
 // The group's header text, then its duration if shown and its decoration badge, in titleAttrs' font and paragraph
 // style.
 - (NSAttributedString *)headerAttributedStringForGroup:(NSInteger)groupIndex titleAttrs:(NSDictionary *)titleAttrs;
-- (void)appendGroupBadgeForGroup:(NSInteger)groupIndex
-                              to:(NSMutableAttributedString *)header
-                      titleAttrs:(NSDictionary *)titleAttrs;
 // The text with what's inside () and [] in dimmedColor. Only for dimParentheses, which is when List passes a colour.
 - (NSAttributedString *)attributedString:(NSString *)text
                                     font:(NSFont *)font

@@ -52,6 +52,10 @@ Ink dimmedInk(bool selected) { return selected ? Ink{Role::HighlightText, 0.78, 
 
 Ink iconInk(uint32_t rgba, bool selected) { return {selected ? Role::HighlightText : Role::SecondaryText, {}, rgba}; }
 
+Point iconPoint(double glyphWidth, double textHeight, const Rect &slot) {
+    return {slot.x + std::round((slot.w - glyphWidth) / 2), slot.y + std::round((slot.h - textHeight) / 2)};
+}
+
 bool queueAccent(columns::Kind kind, int64_t queueStyle, bool hasText) {
     return queueStyle == 1 && kind == columns::Kind::QueuePosition && hasText;
 }

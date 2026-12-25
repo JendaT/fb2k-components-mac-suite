@@ -23,23 +23,13 @@
 #include "Bridge.h"
 #include "TestHarness.h"
 #include "common/Numbers.h"
+#include "simplaylist/ListGeometry.h"
 #include "simplaylist/tests/FixtureFile.h"
 #include "simplaylist/tests/ListGeometryCases.h"
 
-struct GroupArtPlace {
-    CGFloat groupTop;
-    CGFloat groupHeight;
-    CGFloat artBottom;
-    NSRect rect;
-};
-
 // The view's own, not in its header.
 @interface SimPlaylistView (GeometryAccess)
-- (GroupArtPlace)artPlaceForGroup:(NSInteger)group;
-- (CGFloat)albumGapForGroup:(NSInteger)group;
-- (NSRect)washBandForGroup:(NSInteger)group;
-- (CGFloat)headingLeftForGroup:(NSInteger)group;
-- (NSRect)inlineHeadingRectAtGroupTop:(CGFloat)groupTop artBottom:(CGFloat)artBottom groupHeight:(CGFloat)groupHeight;
+- (simplaylist::ListGeometry)listGeometry;
 - (NSSize)calculatedContentSize;
 - (CGFloat)configuredArtSize;
 - (void)prepareArtForDraw;
@@ -104,12 +94,10 @@ struct ViewAnswers : list_cases::Answers {
     double coverSide() override { return [host.view configuredArtSize]; }
     int coverPixels() override { return host.view.artPixels; }
     list_cases::GroupAnswer group(int64_t group) override {
-        const GroupArtPlace place = [host.view artPlaceForGroup:group];
-        return {place.groupTop, place.groupHeight, place.artBottom, [host.view albumGapForGroup:group], jl::rect(place.rect),
-                jl::rect([host.view washBandForGroup:group]), [host.view headingLeftForGroup:group],
-                jl::rect([host.view inlineHeadingRectAtGroupTop:place.groupTop
-                                                      artBottom:place.artBottom
-                                                    groupHeight:place.groupHeight])};
+        const simplaylist::ListGeometry geometry = [host.view listGeometry];
+        const simplaylist::ArtPlace place = geometry.artPlace(group);
+        return {place.top, place.height, place.artBottom, geometry.albumGap(group), place.art,
+                geometry.washBand(group), geometry.headingLeft(group), geometry.captionBox(place)};
     }
     list_cases::ViewAnswer at(double y) override {
         list_cases::ViewAnswer v;

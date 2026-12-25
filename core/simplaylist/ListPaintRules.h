@@ -58,6 +58,7 @@ Ink cellInk(CellTone tone, bool selected);
 Ink dimmedInk(bool selected);
 // A decoration's icon in the gutter.
 Ink iconInk(uint32_t rgba, bool selected);
+Point iconPoint(double glyphWidth, double textHeight, const Rect &slot);  // its top left, on the row's line of text
 // The queue's position in the accent colour: queue style 1, a cell with a text.
 bool queueAccent(columns::Kind kind, int64_t queueStyle, bool hasText);
 
