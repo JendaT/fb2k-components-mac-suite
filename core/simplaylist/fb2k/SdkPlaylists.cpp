@@ -184,7 +184,7 @@ public:
         auto pm = playlist_manager::get();
         for (t_size i = 0; i < m_items.get_count(); i++) {
             const t_playback_queue_item &item = m_items[i];
-            const bool playlistValid = item.m_playlist != pfc_infinite && item.m_playlist < pm->get_playlist_count();
+            const bool playlistValid = item.m_playlist != SIZE_MAX && item.m_playlist < pm->get_playlist_count();
             const bool itemValid = playlistValid && item.m_item < pm->playlist_get_item_count(item.m_playlist);
             metadb_handle_ptr current;
             const bool sameTrack = itemValid && pm->playlist_get_item_handle(current, item.m_playlist, item.m_item) &&

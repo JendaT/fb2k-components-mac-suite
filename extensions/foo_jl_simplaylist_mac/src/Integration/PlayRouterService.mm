@@ -61,13 +61,6 @@ simplaylist::RoleListMemo g_heldLists;
 // is, so a radio that was only sorted is still known (Core/RoleReads.h's heldRadio). Main only.
 simplaylist::RoleListMemo g_radios;
 
-std::optional<simplaylist::PlaylistRef> playlistRefAt(size_t playlist) {
-    playlist_manager_v5::ptr manager;
-    if (playlist == SIZE_MAX || !playlist_manager_v5::tryGet(manager)) return std::nullopt;
-    if (playlist >= manager->get_playlist_count()) return std::nullopt;
-    return simplaylist::PlaylistRef::fromGuid(manager->playlist_get_guid(playlist));
-}
-
 simplaylist::RoleList roleListOf(const jl_router::Origin &origin) {
     return simplaylist::RoleList{origin.gen, origin.count, origin.order};
 }

@@ -6,6 +6,7 @@
 //  the order by name.
 //
 
+#define _CRT_SECURE_NO_WARNINGS     // getenv
 #include "FixtureFile.h"
 #include "TestHarness.h"
 #include "simplaylist/ImportPaths.h"
