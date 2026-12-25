@@ -367,6 +367,29 @@ TEST(aBrokenConnectionIsNoResponse) {
     CHECK_EQ(kindOf(send(*c, {.url = server.url("/chunk")})->wait()), seesCutChunks ? ErrorKind::Unreachable : ErrorKind::None);
 }
 
+TEST(messagesKeepSecrets) {
+    Server server([](const Asked& a, Socket& s) {
+        if (a.path.starts_with("/round")) s.write(reply(302, "Location: /round?token=secret\r\n", ""));
+        else if (a.path.starts_with("/large")) s.write(reply(200, "", "0123456789"));
+        else if (a.path.starts_with("/broken")) s.shut();
+    });
+    const auto c = newClient({});
+    const auto message = [&](HttpRequest r, const jl::CancelToken& cancel = {}) {
+        const auto answer = send(*c, std::move(r), cancel)->wait();
+        CHECK(!answer);
+        return answer ? std::string() : answer.error().message;
+    };
+    const std::string query = "?api_key=secret";
+    CHECK(message({.url = server.url("/round" + query)}).starts_with(server.url("/round") + ": "));
+    CHECK(message({.url = server.url("/broken" + query)}).starts_with(server.url("/broken") + ": "));
+    CHECK_EQ(message({.url = server.url("/large" + query), .maxBytes = 5}), server.url("/large"));
+    CHECK_EQ(message({.url = server.url("/silent" + query), .totalTimeout = jl::Millis(200)}), server.url("/silent"));
+    const jl::CancelToken cancel;
+    cancel.cancel();
+    CHECK(message({.url = server.url("/" + query)}, cancel).find("secret") == std::string::npos);
+    CHECK(message({.url = "ftp://x/" + query}).find("secret") == std::string::npos);
+}
+
 TEST(destroyingTheClientEndsAll) {
     Server server([](const Asked&, Socket&) {});
     auto c = newClient({});

@@ -23,6 +23,10 @@ struct HttpClient {
     virtual Result<HttpResponse> sendAndWait(HttpRequest request, const std::function<bool()>& aborted) = 0;   // decoder threads; aborted is polled
 };
 std::string_view header(const Headers& h, std::string_view name);   // the first of that name, or empty
+// The message of a client's error is this address, maybe with ": " and the reason behind it. Messages go to logs and users,
+// and queries hold keys, tokens and what somebody listens to.
+std::string shownAddress(std::string_view url);                    // scheme, host, port and path
+std::string_view failureReason(const Error& e);                    // the message without the address; empty if there is no more. As long as e lives
 struct Reachability { virtual ~Reachability() = default; virtual bool online() const = 0; virtual TimerToken onChange(Task onMain) = 0; };
 
 // Shared by the adapters.

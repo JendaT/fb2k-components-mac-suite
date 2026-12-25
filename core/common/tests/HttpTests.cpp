@@ -99,3 +99,23 @@ TEST(requestsThatArentSent) {
     CHECK(ok({.url = "http://a.com/", .headers = {{"A", ""}, {"B", "\xC3\xA9"}}}));
     CHECK_EQ(checkRequest({.url = "http://a.com/a b"}).value(), "http://a.com/a%20b");
 }
+
+TEST(addressesForMessages) {
+    CHECK_EQ(shownAddress("https://api.x.org:81/2.0/a%20b?api_key=secret&q=1#f"), "https://api.x.org:81/2.0/a%20b");
+    CHECK_EQ(shownAddress("https://me:secret@x.org/a@b?c"), "https://x.org/a@b");
+    CHECK_EQ(shownAddress("https://me:se/cret@x.org?c"), "https://me:se/cret@x.org");   // the host ends at the first slash
+    CHECK_EQ(shownAddress("https://x.org?token=1"), "https://x.org");
+    CHECK_EQ(shownAddress("http://[::1]:80/x#t"), "http://[::1]:80/x");
+    CHECK_EQ(shownAddress("no address?secret"), "no address");
+    CHECK_EQ(shownAddress(""), "");
+}
+
+TEST(reasonsWithoutAddresses) {
+    const auto reason = [](const char* message) { return std::string(failureReason({ErrorKind::Failed, 0, message})); };
+    CHECK_EQ(reason("https://x.org:81/a: The network connection was lost."), "The network connection was lost.");
+    CHECK_EQ(reason("https://x.org/a: too long: 5"), "too long: 5");
+    CHECK_EQ(reason("https://x.org/a"), "");
+    CHECK_EQ(reason("not an http address"), "not an http address");
+    CHECK_EQ(reason("no page at https://x.org: gone"), "no page at https://x.org: gone");
+    CHECK_EQ(reason(""), "");
+}

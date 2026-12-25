@@ -43,6 +43,22 @@ std::string_view header(const Headers& h, std::string_view name) {
     return {};
 }
 
+std::string shownAddress(std::string_view url) {                  // of what is no address too, so nothing is parsed
+    url = url.substr(0, url.find_first_of("?#"));
+    const std::size_t scheme = url.find("://");
+    if (scheme == std::string_view::npos) return std::string(url);
+    const std::size_t host = scheme + 3, path = std::min(url.find_first_of("/\\", host), url.size());
+    const std::size_t user = url.substr(0, path).rfind('@');
+    return std::string(url.substr(0, host)) + std::string(url.substr(user != std::string_view::npos && user >= host ? user + 1 : host));
+}
+std::string_view failureReason(const Error& e) {
+    const std::string_view m = e.message;
+    const std::size_t scheme = m.find("://");
+    if (scheme == std::string_view::npos || m.substr(0, scheme).find(' ') != std::string_view::npos) return m;
+    const std::size_t end = m.find(": ", scheme);                 // an address has no space in it
+    return end == std::string_view::npos ? std::string_view() : m.substr(end + 2);
+}
+
 Result<std::string> checkRequest(const HttpRequest& r) {
     const auto malformed = [](std::string what) { return Error{ErrorKind::Malformed, 0, std::move(what)}; };
     if (!isToken(r.method)) return malformed("not a method");

@@ -554,7 +554,7 @@ private:
     using Lock = std::lock_guard<std::mutex>;
     struct Waiting { HttpRequest request; CancelToken cancel; HttpDone done; };
     Result<HttpResponse> respond(const HttpRequest& request, const std::function<bool()>& stopped) {
-        const Error cancelled{ErrorKind::Cancelled, 0, request.url};
+        const Error cancelled{ErrorKind::Cancelled, 0, shownAddress(request.url)};
         if (stopped && stopped()) return cancelled;
         Answer answer;
         { Lock l(mutex_); answer = answer_; }
@@ -563,7 +563,7 @@ private:
         if (!r) return r;
         HttpResponse& response = r.value();
         if (response.finalUrl.empty()) response.finalUrl = request.url;
-        if (response.body.size() > request.maxBytes) return Error{ErrorKind::TooLarge, 0, request.url};
+        if (response.body.size() > request.maxBytes) return Error{ErrorKind::TooLarge, 0, shownAddress(request.url)};
         if (request.progress) request.progress(response.body.size(), response.body.size());
         if (request.sink) {
             if (!response.body.empty() && !request.sink(response.body)) return cancelled;

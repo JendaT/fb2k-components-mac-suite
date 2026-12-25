@@ -19,7 +19,7 @@ struct Exchange {
     HttpRequest request;
     CancelToken cancel;
     jl::HttpDone done;
-    std::string url;
+    std::string address;                                          // for messages
     // All callbacks of the request run here, one after another, without holding up other requests.
     dispatch_queue_t queue = dispatch_queue_create("com.foobar2000.jl.http", DISPATCH_QUEUE_SERIAL);
     NSURLSessionDataTask* task = nil;
@@ -47,17 +47,17 @@ struct Exchange {
     void active() { const std::lock_guard l(mutex); lastActive = awakeNow(); }
 
     void check() {
-        if (cancel.cancelled()) { fail({ErrorKind::Cancelled, 0, url}); return; }
+        if (cancel.cancelled()) { fail({ErrorKind::Cancelled, 0, address}); return; }
         const std::int64_t now = awakeNow();
         const auto passed = [&](std::int64_t since, Millis limit) { return limit.count() > 0 && (now - since) / 1'000'000 >= limit.count(); };
-        if (passed(startedAt, request.totalTimeout)) { fail({ErrorKind::Timeout, 0, url}); return; }
+        if (passed(startedAt, request.totalTimeout)) { fail({ErrorKind::Timeout, 0, address}); return; }
         bool idle;
         { const std::lock_guard l(mutex); idle = waiting == 0 && calls == 0 && passed(lastActive, request.idleTimeout); }
-        if (idle) fail({ErrorKind::Timeout, 0, url});
+        if (idle) fail({ErrorKind::Timeout, 0, address});
     }
     void take(NSData* data) {
         if (failed()) return;
-        if (data.length > request.maxBytes - received) { fail({ErrorKind::TooLarge, 0, url}); return; }
+        if (data.length > request.maxBytes - received) { fail({ErrorKind::TooLarge, 0, address}); return; }
         received += data.length;
         __block bool on = true;
         [data enumerateByteRangesUsingBlock:^(const void* bytes, NSRange range, BOOL* stop) {
@@ -65,7 +65,7 @@ struct Exchange {
             if (request.sink) on = request.sink(piece); else response.body.insert(response.body.end(), piece.begin(), piece.end());
             *stop = !on;
         }];
-        if (!on) { fail({ErrorKind::Cancelled, 0, url}); return; }
+        if (!on) { fail({ErrorKind::Cancelled, 0, address}); return; }
         if (request.progress) request.progress(received, total);
     }
     void begin(NSHTTPURLResponse* r) {
@@ -78,12 +78,12 @@ struct Exchange {
         const long long expected = r.expectedContentLength;
         if (expected < 0 || request.method == "HEAD" || !(packed.empty() || jl::text::equalsAsciiCase(packed, "identity"))) return;
         total = static_cast<std::uint64_t>(expected);
-        if (*total > request.maxBytes) fail({ErrorKind::TooLarge, 0, url});
+        if (*total > request.maxBytes) fail({ErrorKind::TooLarge, 0, address});
         else if (!request.sink) response.body.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(*total, 64 << 20)));   // the server's word alone doesn't get more
     }
 };
 
-Error errorOf(NSError* e, const std::string& url) {
+Error errorOf(NSError* e, const std::string& address) {
     ErrorKind kind = ErrorKind::Failed;
     if ([e.domain isEqualToString:NSURLErrorDomain]) switch (e.code) {
         case NSURLErrorCancelled: kind = ErrorKind::Cancelled; break;
@@ -94,7 +94,7 @@ Error errorOf(NSError* e, const std::string& url) {
         case NSURLErrorDataLengthExceedsMaximum: kind = ErrorKind::TooLarge; break;
         default: break;
     }
-    return {kind, static_cast<int>(e.code), url + ": " + str(e.localizedDescription)};
+    return {kind, static_cast<int>(e.code), address + ": " + str(e.localizedDescription)};
 }
 }
 
@@ -142,7 +142,7 @@ Error errorOf(NSError* e, const std::string& url) {
             if (dropsBody) x->body = nil;
             const jl::Headers before = x->chain->headers();
             const auto step = x->chain->next(str(next.URL.absoluteString), dropsBody);
-            if (step == RedirectChain::Step::TooMany) x->fail({ErrorKind::Failed, static_cast<int>(response.statusCode), x->url + ": too many redirects"});
+            if (step == RedirectChain::Step::TooMany) x->fail({ErrorKind::Failed, static_cast<int>(response.statusCode), x->address + ": too many redirects"});
             if (step == RedirectChain::Step::Follow) {
                 changed = [next mutableCopy];
                 // Ours are passed on for any host. The system's own, as Accept-Encoding, stay.
@@ -202,10 +202,10 @@ Error errorOf(NSError* e, const std::string& url) {
         if (_exchanges.empty() && _timer) { dispatch_source_cancel(_timer); _timer = nil; }
     }
     dispatch_async(x->queue, ^{
-        if (x->cancel.cancelled()) x->fail({ErrorKind::Cancelled, 0, x->url});
+        if (x->cancel.cancelled()) x->fail({ErrorKind::Cancelled, 0, x->address});
         std::optional<Error> failure;
         { const std::lock_guard l(x->mutex); failure = x->failure; }
-        if (!failure && error) failure = errorOf(error, x->url);
+        if (!failure && error) failure = errorOf(error, x->address);
         const jl::HttpDone done = std::exchange(x->done, nullptr);
         if (failure) done(*failure); else done(std::move(x->response));
         // What the callbacks hold goes with them, not with the task, which the session keeps for a while.
@@ -254,8 +254,8 @@ public:
             x->method = r.HTTPMethod;
             if (!request.body.empty()) x->body = [NSData dataWithBytes:request.body.data() length:request.body.size()];
             r.HTTPBody = x->body;
-            x->url = std::move(url.value());
-            x->chain.emplace(request, x->url);
+            x->address = jl::shownAddress(url.value());
+            x->chain.emplace(request, std::move(url.value()));
             for (const auto& [name, value] : x->chain->headers()) [r setValue:@(value.c_str()) forHTTPHeaderField:@(name.c_str())];
             request.body = {};
             x->request = std::move(request);
