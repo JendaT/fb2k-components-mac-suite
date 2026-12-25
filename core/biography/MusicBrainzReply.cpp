@@ -1,5 +1,5 @@
 #include "biography/MusicBrainzReply.h"
-#include "biography/NameMatching.h"
+#include "biography/Names.h"
 #include "biography/ReplyValues.h"
 #include "common/Text.h"
 JL_COMPONENT_BEGIN(biography)
@@ -38,13 +38,16 @@ bool isMusicBrainzId(std::string_view s) {
 std::optional<std::string> bestMusicBrainzId(const Json& reply, std::string_view requestedName) {
     const Json::Array* artists = arrayIn(reply, "artists");
     if (!artists) return std::nullopt;
+    std::optional<std::string> best;
+    NameMatch bestMatch = NameMatch::None;
     for (const Json& artist : *artists) {
         if (countIn(artist, "score").value_or(0) < kLeastScore) continue;
         const std::string* name = textIn(artist, "name");
-        if (!name || !nameMatches(*name, requestedName)) continue;
-        if (const std::string* id = textIn(artist, "id"); id && isMusicBrainzId(*id)) return *id;
+        const NameMatch match = name ? matchNames(*name, requestedName) : NameMatch::None;
+        if (match <= bestMatch) continue;                          // of equal ones the first
+        if (const std::string* id = textIn(artist, "id"); id && isMusicBrainzId(*id)) { best = *id; bestMatch = match; }
     }
-    return std::nullopt;
+    return best;
 }
 
 std::optional<std::string> wikidataId(const Json& reply) {

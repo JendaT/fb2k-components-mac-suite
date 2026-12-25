@@ -254,7 +254,7 @@
       "requested" : "quiet harbour",
       "returned" : "Quiet Harbour"
     },
-    "out" : true,
+    "out" : "Folded",
     "what" : "match"
   },
   {
@@ -262,7 +262,7 @@
       "requested" : "Quiet Harbour",
       "returned" : "The Quiet Harbour"
     },
-    "out" : true,
+    "out" : "WithoutArticle",
     "what" : "match"
   },
   {
@@ -270,7 +270,7 @@
       "requested" : "Quiet Harbour",
       "returned" : "Quiet Harbour Quartet"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -278,7 +278,7 @@
       "requested" : "Quiet Harbour",
       "returned" : "Quiet"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -286,7 +286,7 @@
       "requested" : "Fog Machine",
       "returned" : "Fog"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -294,7 +294,7 @@
       "requested" : "Fog",
       "returned" : "Fogs"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -302,7 +302,7 @@
       "requested" : "Fog",
       "returned" : "The Fog"
     },
-    "out" : true,
+    "out" : "WithoutArticle",
     "what" : "match"
   },
   {
@@ -310,7 +310,7 @@
       "requested" : "An Fog",
       "returned" : "A Fog"
     },
-    "out" : true,
+    "out" : "WithoutArticle",
     "what" : "match"
   },
   {
@@ -318,7 +318,7 @@
       "requested" : "Fog",
       "returned" : "The A Fog"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -326,7 +326,7 @@
       "requested" : "Fog",
       "returned" : "A The Fog"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -334,7 +334,7 @@
       "requested" : "atre",
       "returned" : "Theatre"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -342,7 +342,7 @@
       "requested" : "Café Noir",
       "returned" : "Café Noir"
     },
-    "out" : true,
+    "out" : "Exact",
     "what" : "match"
   },
   {
@@ -350,7 +350,7 @@
       "requested" : "Café",
       "returned" : "Café Noir"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -358,7 +358,7 @@
       "requested" : "cafe",
       "returned" : "Café Noir"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -366,7 +366,7 @@
       "requested" : "cafe",
       "returned" : "Café Noir"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -374,7 +374,7 @@
       "requested" : "Café Noir",
       "returned" : "cafe"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -382,7 +382,7 @@
       "requested" : "Café Noir",
       "returned" : "Café Noir Trio"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -390,7 +390,7 @@
       "requested" : "Café Noir",
       "returned" : "the Café Noir"
     },
-    "out" : true,
+    "out" : "WithoutArticle",
     "what" : "match"
   },
   {
@@ -398,7 +398,7 @@
       "requested" : "🦊🦊",
       "returned" : "🦊🦊 x"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -406,7 +406,7 @@
       "requested" : "🦊🐻",
       "returned" : "🦊🐻🦊"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -414,7 +414,7 @@
       "requested" : "👩 choir",
       "returned" : "👩‍🎤 Choir"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -422,7 +422,7 @@
       "requested" : "",
       "returned" : ""
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -430,7 +430,7 @@
       "requested" : "x",
       "returned" : ""
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -438,7 +438,7 @@
       "requested" : "the",
       "returned" : "The "
     },
-    "out" : false,
+    "out" : "Folded",
     "what" : "match"
   },
   {
@@ -446,7 +446,7 @@
       "requested" : "οδος",
       "returned" : "ΟΔΟΣ Α"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -454,7 +454,7 @@
       "requested" : "οδος",
       "returned" : "ΟΔΟΣ"
     },
-    "out" : true,
+    "out" : "Folded",
     "what" : "match"
   },
   {
@@ -462,7 +462,7 @@
       "requested" : "i̇zmir",
       "returned" : "İzmir Trio"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -470,7 +470,7 @@
       "requested" : "izmir",
       "returned" : "İzmir Trio"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -478,7 +478,7 @@
       "requested" : "strasse",
       "returned" : "Straße Band"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -486,7 +486,7 @@
       "requested" : "fine",
       "returned" : "ﬁne band"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -494,7 +494,7 @@
       "requested" : "full",
       "returned" : "ｆｕｌｌ wide"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -502,7 +502,7 @@
       "requested" : "quiet harbour",
       "returned" : "Quiet Harbour"
     },
-    "out" : false,
+    "out" : "Folded",
     "what" : "match"
   },
   {
@@ -510,7 +510,7 @@
       "requested" : "한국 밴",
       "returned" : "한국 밴드 음"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -518,7 +518,7 @@
       "requested" : "กำแพง",
       "returned" : "กำแพง x"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -526,7 +526,7 @@
       "requested" : "harbour q",
       "returned" : "Quiet Harbour"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -548,7 +548,7 @@
       ],
       "requested" : "quiet"
     },
-    "out" : 0,
+    "out" : null,
     "what" : "best"
   },
   {
@@ -589,7 +589,7 @@
       ],
       "requested" : "the quiet harbour"
     },
-    "out" : null,
+    "out" : 0,
     "what" : "best"
   },
   {
@@ -642,7 +642,7 @@
       ],
       "requested" : "Café Noir"
     },
-    "out" : null,
+    "out" : 1,
     "what" : "best"
   },
   {
@@ -652,7 +652,7 @@
       ],
       "requested" : "Café Noir"
     },
-    "out" : 0,
+    "out" : null,
     "what" : "best"
   },
   {
@@ -672,7 +672,7 @@
       ],
       "requested" : "🦊🐻"
     },
-    "out" : 0,
+    "out" : null,
     "what" : "best"
   },
   {

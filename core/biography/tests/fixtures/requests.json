@@ -5830,15 +5830,7 @@
         "GET https://api.deezer.com/search/artist?q=quiet&limit=5"
       ],
       "result" : [
-        {
-          "height" : 1000,
-          "likes" : 0,
-          "source" : 5,
-          "thumbnail" : "https://img.example/big.jpg",
-          "type" : 1,
-          "url" : "https://img.example/xl.jpg",
-          "width" : 1000
-        }
+
       ],
       "timeout" : 10
     },

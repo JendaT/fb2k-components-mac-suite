@@ -1,5 +1,6 @@
 #include "biography/ImageReplies.h"
 #include "biography/ApiConstants.h"
+#include "biography/Names.h"
 #include "biography/ReplyValues.h"
 #include "common/Text.h"
 JL_COMPONENT_BEGIN(biography)
@@ -39,6 +40,19 @@ std::vector<ArtistImage> fanartTvImages(const Json& reply) {
         }
     }
     return images;
+}
+
+const Json* deezerArtist(const Json& results, std::string_view asked) {
+    const Json::Array* all = results.asArray();
+    if (!all) return nullptr;
+    const Json* best = nullptr;
+    NameMatch bestMatch = NameMatch::None;
+    for (const Json& one : *all) {
+        const std::string* name = textIn(one, "name");
+        const NameMatch match = name ? matchNames(*name, asked) : NameMatch::None;
+        if (match > bestMatch) { best = &one; bestMatch = match; }
+    }
+    return best;
 }
 
 std::optional<ArtistImage> deezerImage(const Json& artist) {

@@ -3,7 +3,6 @@
 #include "biography/ImageReplies.h"
 #include "biography/LastFmReply.h"
 #include "biography/MusicBrainzReply.h"
-#include "biography/NameMatching.h"
 #include "biography/WikipediaReply.h"
 #include "common/Text.h"
 #include "common/Url.h"
@@ -14,15 +13,14 @@ using namespace jl::biography;
 
 // ---- On record
 
-TEST(recorded_names_and_keys) {
+TEST(recorded_keys) {
     const auto cases = recorded("names.json");
     CHECK(cases.size() >= 88);
     for (const Json& c : cases) {
         const std::string what = c.stringOr("what");
         const Json& in = *c.find("in");
         Json got = Json::object();
-        if (what == "match") got = Json::boolean(nameMatches(in.stringOr("returned"), in.stringOr("requested")));
-        else if (what == "artistKey") {
+        if (what == "artistKey") {
             got.set("lower", Json::string(text::lower(in.stringOr("name"))));
             got.set("key", Json::string(galleryFileName(in.stringOr("name"))));
         } else if (what == "imageKey") {
@@ -31,16 +29,7 @@ TEST(recorded_names_and_keys) {
                 got.set("thumb", Json::string(imageFileName(*url, true)));
                 got.set("full", Json::string(imageFileName(*url, false)));
             } else got = Json();
-        } else if (what == "best") {
-            Json results = Json::array();
-            for (const Json& name : *in.find("names")->asArray()) {
-                Json one = Json::object();
-                one.set("name", name);
-                results.push(name.isNull() ? Json() : one);
-            }
-            const Json* best = bestMatch(results, in.stringOr("requested"), "name");
-            got = best ? Json::integer(best - results.asArray()->data()) : Json();
-        }
+        } else continue;                                           // the rest is in NamesTests.cpp
         same(got, *c.find("out"), what + " " + writeJson(in), __LINE__);
     }
 }
@@ -61,42 +50,6 @@ TEST(recorded_cleaning) {
         CHECK_EQ(text::utf16Length(got), out.intOr("utf16Length", 0) - (halved ? 1 : 0));
         CHECK(got.starts_with(out.stringOr("start")));
     }
-}
-
-// ---- Names
-
-TEST(names_that_match) {
-    CHECK(nameMatches("Muse", "Muse"));
-    CHECK(nameMatches("MUSE", "muse"));
-    CHECK(nameMatches("The Beatles (Remastered)", "The Beatles"));
-    CHECK(nameMatches("Beatles", "The Beatles remaster edition"));
-    CHECK(nameMatches("ABBA Gold", "ABBA"));
-    CHECK(!nameMatches("AC/DC Live", "AC"));
-    CHECK(nameMatches("The Who", "Who"));
-    CHECK(nameMatches("A Perfect Circle", "Perfect Circle"));
-    CHECK(nameMatches("An Cafe", "Cafe"));
-    CHECK(!nameMatches("Metallica", "Megadeth"));
-    CHECK(!nameMatches("", "Muse"));
-    CHECK(!nameMatches("Muse", ""));
-}
-
-static std::int64_t best(std::string_view results, std::string_view requested) {   // -1: none
-    const Json all = json(results);
-    const Json* found = bestMatch(all, requested, "name");
-    return found ? found - all.asArray()->data() : -1;
-}
-
-TEST(best_of_the_results) {
-    CHECK_EQ(best(R"([{"name": "Museum Mouth"}, {"name": "Muse"}, {"name": "Something Else"}])", "muse"), 1);
-    CHECK_EQ(best(R"([{"name": "Museum Mouth"}, {"name": "Something Else"}])", "museum"), 0);
-    CHECK_EQ(best(R"([{"name": "Something Else"}, {"name": "Museum Mouth"}])", "museum"), -1);
-    CHECK_EQ(best(R"([{"name": "ABBA Gold Hits"}])", "abc"), -1);
-    CHECK_EQ(best(R"([{"name": "Xyz"}])", "abc"), -1);
-    CHECK_EQ(best(R"([{"name": "ACDC Tribute"}])", "AC"), -1);
-    CHECK_EQ(best("[]", "muse"), -1);
-    CHECK_EQ(best(R"(["not an object", {"name": "Muse"}])", "Muse"), 1);
-    CHECK_EQ(best(R"([{"name": null}])", "muse"), -1);
-    CHECK_EQ(best(R"({"name": "muse"})", "muse"), -1);
 }
 
 // ---- Keys. The hashes are those of shasum -a 256.
@@ -151,6 +104,23 @@ TEST(images_of_fanarttv) {
         CHECK(!images[i].thumbnailUrl);
     }
     CHECK(fanartTvImages(json(R"({"artistbackground": "zzz"})")).empty());
+}
+
+static std::int64_t best(std::string_view results, std::string_view asked) {   // -1: none
+    const Json all = json(results);
+    const Json* found = deezerArtist(all, asked);
+    return found ? found - all.asArray()->data() : -1;
+}
+
+TEST(artist_of_deezer) {
+    CHECK_EQ(best(R"([{"name": "Museum Mouth"}, {"name": "The Muse"}, {"name": "MUSE"}, {"name": "Muse"}, {"name": "Muse"}])", "Muse"), 3);
+    CHECK_EQ(best(R"([{"name": "Museum Mouth"}, {"name": "The Muse"}, {"name": "MUSE"}])", "Muse"), 2);
+    CHECK_EQ(best(R"([{"name": "Museum Mouth"}, {"name": "The Muse"}])", "Muse"), 1);
+    CHECK_EQ(best(R"([{"name": "Museum Mouth"}])", "museum"), -1);
+    CHECK_EQ(best("[]", "muse"), -1);
+    CHECK_EQ(best(R"(["not an object", {"name": 5}, {"name": "Muse"}])", "Muse"), 2);
+    CHECK_EQ(best(R"([{"name": null}])", "muse"), -1);
+    CHECK_EQ(best(R"({"name": "muse"})", "muse"), -1);
 }
 
 TEST(image_of_deezer) {
@@ -267,6 +237,10 @@ TEST(search_of_musicbrainz) {
     CHECK(!search(R"({"artists": [{"id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Completely Different", "score": 100}]})"));
     CHECK(search(R"({"artists": [{"id": "b83c2c8f-82b6-5122-a552-e1c6f5233822", "name": "Radiohead Tribute Band", "score": 85},
                                  {"id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Radiohead", "score": 100}]})") == kId);
+    // The name counts before the score, and one within another isn't it.
+    CHECK(search(R"({"artists": [{"id": "b83c2c8f-82b6-5122-a552-e1c6f5233822", "name": "The Echo", "score": 100},
+                                 {"id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Echo", "score": 92}]})", "Echo") == kId);
+    CHECK(!search(R"({"artists": [{"id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Echo & the Bunnymen", "score": 100}]})", "Echo"));
     CHECK(!search(R"({"artists": [{"id": "not-a-uuid", "name": "Radiohead", "score": 100}]})"));
     CHECK(!search("{}"));
     CHECK(!search(R"({"artists": "zzz"})"));

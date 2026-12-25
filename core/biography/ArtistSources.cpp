@@ -2,7 +2,7 @@
 #include "biography/ImageReplies.h"
 #include "biography/LastFmReply.h"
 #include "biography/MusicBrainzReply.h"
-#include "biography/NameMatching.h"
+#include "biography/Names.h"
 #include "biography/ReplyValues.h"
 #include "biography/RequestQueue.h"
 #include "biography/WikipediaReply.h"
@@ -235,7 +235,7 @@ static Result<std::vector<ArtistImage>> readAudioDb(const Json& reply, const std
     const Json& artist = artists->front();
     const std::string* name = textIn(artist, "strArtist");
     if (!artist.asObject() || (!name && artist.find("strArtist"))) return problem(Problem::InvalidReply, "Invalid artist data");
-    if (name && !nameMatches(*name, asked)) {
+    if (name && matchNames(*name, asked) == NameMatch::None) {
         note = "Artist mismatch: '" + *name + "' vs '" + asked + "', discarding";
         return problem(Problem::OtherArtist, "Artist name mismatch");
     }
@@ -261,7 +261,7 @@ static std::vector<ArtistImage> readDeezer(const HttpResponse& response, const s
     if (!reply) { say("JSON parse error"); return {}; }
     const Json* results = reply.value().find("data");
     if (!results || !results->asArray() || results->asArray()->empty()) { say("No results for " + asked); return {}; }
-    const Json* artist = bestMatch(*results, asked, "name");
+    const Json* artist = deezerArtist(*results, asked);
     if (!artist) { say("No acceptable match for " + asked); return {}; }
     say("Matched: " + *textIn(*artist, "name"));
     std::vector<ArtistImage> images;
