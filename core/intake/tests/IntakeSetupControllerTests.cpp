@@ -256,7 +256,25 @@ TEST(dryRuns) {
         s.c->setRulesDir(s.rules);
         s.c->closePressed();
         s.executor->advance(jl::Millis(5000));
+        s.run();
         CHECK_EQ(s.calls(), first + 1, "a closed sheet asks nothing more");
+    });
+}
+
+TEST(checkAgain) {
+    g_context = "check again";
+    bothStyles([](Setup &s) {
+        s.toRules();
+        s.answer(s.initData(true));
+        const size_t calls = s.calls();
+        s.c->setRulesDir(s.in(s.root, "other"));
+        s.c->checkAgain();
+        s.run();
+        CHECK_EQ(s.calls(), calls + 1, "asks at once, not after the delay");
+        s.answer(s.initData(true));
+        s.executor->advance(jl::Millis(5000));
+        s.run();
+        CHECK_EQ(s.calls(), calls + 1, "and the edit doesn't ask a second time");
     });
 }
 
@@ -318,6 +336,10 @@ TEST(blockedBuild) {
         s.c->buildPressed();
         s.run();
         CHECK_EQ(s.calls(), calls, "no build");
+        s.blocker = "mutation running";
+        s.executor->advance(jl::Millis(1000));
+        CHECK_EQ(s.m().build.blocker, "mutation running", "still blocked, by something else");
+        s.executor->advance(jl::Millis(1000));
         s.blocker.clear();
         s.executor->advance(jl::Millis(999));
         CHECK(!canBuild(s.m()), "asked again after a second");
