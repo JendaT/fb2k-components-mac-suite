@@ -119,6 +119,10 @@ void testUnusable() {
     CHECK(large.log->lines == std::vector<std::string>{"Cover file over 128 MiB, not read: <cover.jpg>"}, "said once");
     large.files->setInfo("/m/a/cover.jpg", [](jl::FileInfo &info) { info.size = kMaxCoverFileBytes; });
     CHECK(large.ask(track).answer == ArtAnswer::Image, "that much is read");
+    large.files->addFile("/m/a/cover.png", "img:y");
+    large.files->setInfo("/m/a/cover.jpg", [](jl::FileInfo &info) { info.size = kMaxCoverFileBytes + 1; });
+    large.files->setInfo("/m/a/cover.png", [](jl::FileInfo &info) { info.size = kMaxCoverFileBytes + 1; });
+    CHECK(large.ask(track).answer == ArtAnswer::Failed && large.log->lines.size() == 2, "another file is said too");
 
     Box unread;
     unread.host.none(track);

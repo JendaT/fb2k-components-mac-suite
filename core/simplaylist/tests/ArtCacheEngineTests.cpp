@@ -228,6 +228,97 @@ void testRecheckLimits() {
     reads.wish({reads.want("t0", 128)});
     reads.all();
     CHECK_EQ(reads.asked("t0"), 1, "one that did, doesn't again");
+
+    // A change with more than its places: what was checked before it counts as unchecked again.
+    Box over;
+    names.clear();
+    for (int i = 0; i < 130; i++) {
+        names.push_back("t" + std::to_string(i));
+        over.stored(names.back(), "img:t");
+        over.wish({over.want(names.back())});
+        over.all();
+    }
+    CHECK_EQ(over.host.asked.size(), 130, "all checked");
+    over.executor->stallLane(kRechecks, true);
+    over.changed(names);
+    over.all();
+    CHECK_EQ(over.host.alive, 128, "a change fills 128 places");
+    over.executor->stallLane(kRechecks, false);
+    over.all();
+    CHECK(over.asked("t127") == 2 && over.asked("t129") == 1, "the rest aren't asked about");
+    over.wish({over.want("t129", 128)});
+    over.all();
+    CHECK_EQ(over.asked("t129"), 2, "until their next read");
+}
+
+// Memory gives up the covers used longest ago, and lets go of their images.
+void testEviction() {
+    g_context = "a full memory";
+    Box box;
+    box.pictures->size = ArtBudget::kDefaultBytes / 4;
+    for (const char *name : {"a", "b", "c", "d", "e"}) {
+        box.stored(name, std::string("img:") + name);
+        box.wish({box.want(name)});
+        box.all();
+    }
+    CHECK(box.shown("a") == "(none)", "the oldest goes");
+    CHECK(box.shown("b") == "img:b@64" && box.shown("e") == "img:e@64", "and no other");
+}
+
+void testReadLimit() {
+    g_context = "how many reads are out";
+    Box box;
+    std::vector<ArtCacheEngine::Want> wants;
+    for (int i = 0; i < 20; i++) {
+        const std::string name = "t" + std::to_string(i);
+        box.stored(name, "img:t");
+        wants.push_back(box.want(name));
+    }
+    box.wish(std::move(wants));
+    CHECK_EQ(box.engine->loadsOut(), 8, "eight at once");
+    box.lane();
+    box.main();
+    CHECK_EQ(box.engine->loadsOut(), 8, "then the next eight");
+    box.all();
+    CHECK(box.engine->loadsOut() == 0 && box.shown("t19") == "img:t@64", "until all are read");
+}
+
+// A row that hashes right and doesn't decode, from the very bytes the host still has: only without the row does the
+// fetch write a new one.
+void testUndecodableRow() {
+    g_context = "a row that doesn't decode";
+    Box box;
+    const std::string file = "img:a";
+    box.host.image(trackPath("a"), file);
+    box.store->write(coverOf("a"), {ArtKind::Jpeg, false, artSourceHash(file.data(), file.size()), sharedBytes("junk")});
+    box.wish({box.want("a")});
+    box.all();
+    CHECK(box.shown("a") == "img:a@64" && box.rowOf("a") == "img:a", "it's written again");
+}
+
+void testNoneAtTwoSizes() {
+    g_context = "none, at two sizes";
+    Box box;
+    box.host.none(trackPath("a")).reachable = false;
+    box.wish({box.want("a"), box.want("a", 128)});
+    box.all();
+    CHECK_EQ(box.asked("a"), 1, "one answer does for both");
+    CHECK_EQ(box.engine->pendingInView(), 0, "and nothing waits");
+}
+
+// The worker was told its bytes are the stored ones, so it has none to write. By then the row is another.
+void testRowChangedDuringRecheck() {
+    g_context = "a row changed during its recheck";
+    Box box;
+    box.stored("a", "img:a");
+    box.wish({box.want("a")});
+    box.lane();
+    box.main();
+    box.rechecks();
+    CHECK_EQ(box.asked("a"), 1, "asked, and the answer waits for the lane");
+    box.store->write(coverOf("a"), {ArtKind::Jpeg, false, 99, sharedBytes("img:b")});
+    box.all();
+    CHECK(box.rowOf("a") == "img:b", "the row stays as it is");
 }
 
 // At every point where it can come between two steps of a load, nothing of it's left.
@@ -297,6 +388,17 @@ void testClearDuringRecheck() {
     box.engine->storeBytes([&](uint64_t b) { bytes = b; });
     box.all();
     CHECK_EQ(bytes, 0, "nothing on the disk");
+
+    // A clear while a read waits for the lane: that read found nothing out, so it doesn't count as the cover's check.
+    Box queued;
+    queued.stored("a", "img:a");
+    queued.wish({queued.want("a")});
+    queued.engine->clear();
+    queued.all();
+    CHECK(queued.asked("a") == 0 && queued.shown("a") == "(none)", "the read comes to nothing");
+    queued.wish({queued.want("a")});
+    queued.all();
+    CHECK(queued.asked("a") == 1 && queued.shown("a") == "img:a@64", "the next one has its recheck");
 }
 
 void testMount() {
@@ -359,6 +461,23 @@ void testMount() {
     waited.engine->volumeMounted();
     waited.all();
     CHECK(waited.asked("a") == 1 && waited.engine->isOutOfDate(keyOf("a")), "one that waited through it asks once");
+    waited.wish({waited.want("a", 128)});
+    waited.all();
+    CHECK_EQ(waited.asked("a"), 2, "and after a mount a read has its recheck again");
+
+    // Between a recheck's not-found and main: that's from before the mount, so the image stays.
+    Box gone;
+    gone.stored("a", "img:a", true);
+    gone.host.none(trackPath("a"));
+    gone.wish({gone.want("a")});
+    gone.lane();
+    gone.main();
+    gone.rechecks();
+    gone.lane();
+    CHECK(gone.rowOf("a") == "no art", "written");
+    gone.engine->volumeMounted();
+    gone.main();
+    CHECK(gone.shown("a") == "img:a@64" && !gone.engine->hasNoImage(coverOf("a")), "and still shown");
 }
 
 // The gate closes, the cache stops, and main waits, running nothing: from there every place has to come free by the
@@ -484,6 +603,11 @@ int main() {
     testTwoLaunches();
     testChange();
     testRecheckLimits();
+    testEviction();
+    testReadLimit();
+    testUndecodableRow();
+    testNoneAtTwoSizes();
+    testRowChangedDuringRecheck();
     testClearDuringLoad();
     testClearDuringRecheck();
     testMount();
