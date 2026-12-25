@@ -209,6 +209,41 @@ struct FB2K_console_formatter {
     }
 };
 
+// --- Files ---
+
+struct t_filestats {
+    uint64_t m_size = UINT64_MAX;
+    uint64_t m_timestamp = 0;
+};
+namespace fake_host {
+inline std::map<std::string, t_filestats> stats;       // by the host's path
+inline std::map<std::string, std::string> displayPaths, nativePaths;   // of a mac-volume path; one that isn't there has none
+}  // namespace fake_host
+namespace foobar2000_io {
+inline bool extract_native_path(const char *path, pfc::string_base &out) {
+    const std::string text = path;
+    if (!text.starts_with("file://")) return false;
+    out.set_string(text.substr(7));
+    return true;
+}
+struct filesystem {
+    using ptr = FakeServicePtr<filesystem>;
+    static void g_get_display_path(const char *path, pfc::string_base &out, ptr &) {
+        fake_host::called("g_get_display_path");
+        const auto found = fake_host::displayPaths.find(path);
+        if (found == fake_host::displayPaths.end()) throw exception_io();
+        out.set_string(found->second);
+    }
+    static bool g_get_native_path(const char *path, pfc::string_base &out) {
+        fake_host::called("g_get_native_path");
+        const auto found = fake_host::nativePaths.find(path);
+        if (found == fake_host::nativePaths.end()) return false;
+        out.set_string(found->second);
+        return true;
+    }
+};
+}  // namespace foobar2000_io
+
 // --- Title formatting and the metadb ---
 
 struct titleformat_hook {};
@@ -255,6 +290,10 @@ struct metadb_handle {
     const playable_location &get_location() const { return location; }
     const char *get_path() const { return track.path.c_str(); }
     uint32_t get_subsong_index() const { return track.subsong; }
+    t_filestats get_filestats() const {
+        const auto found = fake_host::stats.find(track.path);
+        return found == fake_host::stats.end() ? t_filestats() : found->second;
+    }
     double get_length() const { return track.length; }
     bool format_title(titleformat_hook *, pfc::string_base &out, const titleformat_object::ptr &script, titleformat_text_filter *) const {
         fake_host::called("format_title");
