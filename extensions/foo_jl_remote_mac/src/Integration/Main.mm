@@ -2,14 +2,17 @@
 //  Main.mm
 //  foo_jl_remote_mac
 //
-//  Component registration and SDK integration.
+//  Component registration, and what the server needs of the Mac.
 //
 
 #include "../fb2k_sdk.h"
 #include "../../../../shared/common_about.h"
 #include "../../../../shared/version.h"
 
-#import "RemoteServer.h"
+#import "../UI/RemotePreferences.h"
+#include "MacNetwork.h"
+#include "Services.h"
+#include "remote/fb2k/RemoteService.h"
 
 JL_COMPONENT_ABOUT_BY(
     "LAN Remote",
@@ -29,21 +32,16 @@ JL_COMPONENT_ABOUT_BY(
 
 VALIDATE_COMPONENT_FILENAME("foo_jl_remote.component");
 
-namespace {
-    class remote_initquit : public initquit {
-    public:
-        void on_init() override {
-            @autoreleasepool {
-                [[RemoteServer shared] applyConfig];
-            }
-        }
+JL_COMPONENT_BEGIN(remote)
 
-        void on_quit() override {
-            @autoreleasepool {
-                [[RemoteServer shared] shutdown];
-            }
-        }
-    };
-
-    FB2K_SERVICE_FACTORY(remote_initquit);
+RemotePlatform makeRemotePlatform() {
+    return {makeExecutor(), makeMacNetwork(), []() -> std::optional<std::string> {
+        NSBundle* bundle = [NSBundle bundleForClass:[RemotePreferences class]];
+        NSString* path = [bundle pathForResource:@"index" ofType:@"html" inDirectory:@"web"];
+        NSData* data = path ? [NSData dataWithContentsOfFile:path] : nil;
+        if (!data) return std::nullopt;
+        return std::string((const char*)data.bytes, data.length);
+    }};
 }
+
+JL_COMPONENT_END

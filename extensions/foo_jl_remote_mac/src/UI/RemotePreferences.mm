@@ -5,9 +5,9 @@
 
 #import "RemotePreferences.h"
 #include "../fb2k_sdk.h"
-#include "../Core/RemoteConfig.h"
-#import "../Integration/RemoteServer.h"
 #include "../Integration/ComponentInfo.h"
+#include "Bridge.h"
+#include "remote/fb2k/RemoteService.h"
 #import "../../../../shared/PreferencesCommon.h"
 
 #import <CoreImage/CoreImage.h>
@@ -26,7 +26,7 @@
     NSTextField *_urlsLabel;
     NSImageView *_qrView;
     NSButton    *_newCodeButton;
-    id           _statusObserver;
+    jl::ObserverList<>::Token _statusObserver;
 }
 @end
 
@@ -34,10 +34,6 @@
 
 - (instancetype)init {
     return [super initWithNibName:nil bundle:nil];
-}
-
-- (void)dealloc {
-    if (_statusObserver) [[NSNotificationCenter defaultCenter] removeObserver:_statusObserver];
 }
 
 - (NSString *)preferencesTitle { return @"LAN Remote"; }
@@ -48,10 +44,7 @@
     [self buildUI];
 
     __weak RemotePreferences *weakSelf = self;
-    _statusObserver = [[NSNotificationCenter defaultCenter]
-        addObserverForName:RemoteServerStatusChangedNotification object:nil
-                     queue:[NSOperationQueue mainQueue]
-                usingBlock:^(NSNotification *) { [weakSelf refresh]; }];
+    _statusObserver = jl::remote::remoteServer().statusChanged().add([weakSelf] { [weakSelf refresh]; });
     [self refresh];
 }
 
@@ -149,16 +142,16 @@
 }
 
 - (void)refresh {
-    RemoteServer *server = [RemoteServer shared];
-    const bool enabled = remote_config::isEnabled();
+    jl::remote::HttpServer& server = jl::remote::remoteServer();
+    const bool enabled = jl::remote::remoteSettings().enabled();
 
     _enabledCheckbox.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
-    if (_portField.currentEditor == nil) _portField.integerValue = remote_config::port();
+    if (_portField.currentEditor == nil) _portField.integerValue = jl::remote::remoteSettings().port();
     _portField.enabled = enabled;
     _newCodeButton.enabled = enabled;
-    _statusLabel.stringValue = server.statusText;
+    _statusLabel.stringValue = jl::ns(server.status().text);
 
-    NSArray<NSString *> *urls = server.isListening ? [server localURLs] : @[];
+    NSArray<NSString *> *urls = server.status().listening ? jl::ns(server.links()) : @[];
     if (urls.count > 0) {
         _urlsLabel.stringValue = [urls componentsJoinedByString:@"\n"];
         _qrView.image = [self qrImageForString:urls.firstObject];
@@ -166,7 +159,7 @@
         _urlsLabel.stringValue = @"Turn on remote control to get the link and QR code";
         _qrView.image = nil;
     } else {
-        _urlsLabel.stringValue = server.isListening ? @"No local network connection found" : @"—";
+        _urlsLabel.stringValue = server.status().listening ? @"No local network connection found" : @"—";
         _qrView.image = nil;
     }
 }
@@ -189,25 +182,25 @@
 }
 
 - (void)enabledChanged:(id)sender {
-    remote_config::setEnabled(_enabledCheckbox.state == NSControlStateValueOn);
-    [[RemoteServer shared] applyConfig];
+    jl::remote::remoteSettings().setEnabled(_enabledCheckbox.state == NSControlStateValueOn);
+    jl::remote::remoteServer().apply();
     [self refresh];
 }
 
 - (void)newPairingCode:(id)sender {
-    [[RemoteServer shared] resetPairingToken];
+    jl::remote::remoteServer().resetPairingToken();
     [self refresh];
 }
 
 - (void)portChanged:(id)sender {
     const NSInteger port = _portField.integerValue;
     if (port < jl::remote::kMinPort || port > jl::remote::kMaxPort) {
-        _portField.integerValue = remote_config::port();
+        _portField.integerValue = jl::remote::remoteSettings().port();
         return;
     }
-    if (port == remote_config::port()) return;
-    remote_config::setPort((int)port);
-    [[RemoteServer shared] applyConfig];
+    if (port == jl::remote::remoteSettings().port()) return;
+    jl::remote::remoteSettings().setPort((int)port);
+    jl::remote::remoteServer().apply();
     [self refresh];
 }
 
@@ -225,8 +218,8 @@ namespace {
         service_ptr instantiate() override {
             return fb2k::wrapNSObject([[RemotePreferences alloc] init]);
         }
-        const char* get_name() override { return "LAN Remote"; }
-        GUID get_guid() override { return remote_config::guid_preferences_page; }
+        const char* get_name() override { return jl::remote::kPreferencesPageName; }
+        GUID get_guid() override { return jl::remote::kPreferencesPageGuid; }
         GUID get_parent_guid() override { return preferences_page::guid_tools; }
     };
     FB2K_SERVICE_FACTORY(remote_preferences_page);

@@ -60,12 +60,9 @@ Turn it on in **Preferences > Tools > LAN Remote**, then scan the QR code with t
 ```
 foo_jl_remote_mac/
 ├── src/
-│   ├── Core/
-│   │   └── RemoteConfig.h           # configStore accessors, preferences page GUID
 │   ├── Integration/
-│   │   ├── RemoteServer.h/mm        # Network.framework listener, connections, status, local links
-│   │   ├── PlayerBridge.h/mm        # API routes to playback and playlist calls (main thread)
-│   │   └── Main.mm                  # Component registration, start and stop
+│   │   ├── MacNetwork.h/mm          # Network.framework listener and connections, interface addresses
+│   │   └── Main.mm                  # Component registration, what the server needs of the Mac
 │   ├── UI/
 │   │   └── RemotePreferences.h/mm   # Preferences page with links and QR code
 │   ├── fb2k_sdk.h                   # SDK configuration
@@ -74,19 +71,30 @@ foo_jl_remote_mac/
 │   ├── Info.plist
 │   └── web/index.html               # The phone page (inline CSS and JS)
 ├── Scripts/
+├── Tests/                           # The listener against real sockets
 └── README.md
 
 core/remote/                         # Pure C++, with its tests in tests/
+├── HttpServer.h/cpp                 # Listener state, connections, their limits, start, stop and quit
+├── Listener.h                       # What the server needs of the system's network
+├── ConnectionSession.h/cpp          # One connection: received bytes to the next action
 ├── HttpRequest.h/cpp                # HTTP/1.1 request parsing and responses
 ├── NetworkPolicy.h/cpp              # Local-address and Host checks
 ├── RemoteApi.h/cpp                  # Routing, pairing check, argument parsing, item keys
-└── RemoteSettings.h/cpp             # Config keys, defaults, port range, pairing code rule
+├── PlayerApi.h/cpp                  # Player routes and their JSON replies
+├── Player.h                         # What the routes need of the player
+├── RemoteLinks.h/cpp                # Links for the phone
+├── RemoteSettings.h/cpp             # Config keys, defaults, port range, pairing code rule
+├── ServerStatus.h/cpp               # Status texts
+└── fb2k/                            # The parts on the foobar2000 SDK
+    ├── RemoteService.h/cpp          # The server of the process, start and quit, page GUID
+    └── SdkPlayer.h/cpp              # Playback and playlist calls (main thread)
 ```
 
 ## Technical Details
 
-- Requests are parsed and checked on the server's serial queue; playback and playlist calls hop to the main thread.
-- Everything in `core/remote` has no SDK or Cocoa dependency and is unit-tested standalone; the tests gate the build.
+- Requests are parsed and checked on the server's lane; playback and playlist calls hop to the main thread.
+- Everything in `core/remote` outside `fb2k` has no SDK or Cocoa dependency and is unit-tested standalone; the tests gate the build.
 - Every `/api/` request needs the pairing code in the `X-Fb2k-Remote` header; the page reads it from the `#k=` fragment of the QR link.
 - Settings persist through `fb2k::configStore` under the `foo_jl_remote.` prefix.
 

@@ -9,6 +9,10 @@
 
 #include "remote/RemoteApi.h"
 
+#include "common/Settings.h"
+#include <memory>
+#include <utility>
+
 JL_COMPONENT_BEGIN(remote)
 
 constexpr char kEnabledKey[] = "foo_jl_remote.enabled";
@@ -26,5 +30,25 @@ int portFromStored(std::int64_t stored);
 // The stored pairing token, or a new one when it is missing or not well formed.
 // The caller stores a new one.
 std::string tokenFromStored(const std::string& stored, const RandomFill& random);
+
+class RemoteSettings {
+public:
+    // random is the system's secure source everywhere but in tests.
+    RemoteSettings(std::shared_ptr<SettingsStore> store, RandomFill random)
+        : store_(std::move(store)), random_(std::move(random)) {}
+
+    bool enabled();
+    void setEnabled(bool on);
+    int port();
+    void setPort(int port);
+    std::string pairingToken();                // Created and stored on first use
+    std::string newPairingToken();             // Stores another one and returns it
+
+    SettingsStore& store() { return *store_; }
+
+private:
+    std::shared_ptr<SettingsStore> store_;
+    RandomFill random_;
+};
 
 JL_COMPONENT_END

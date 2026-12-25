@@ -33,3 +33,36 @@ TEST(token) {
     CHECK_EQ(tokenFromStored("not a token", zeros), "AAAAAAAAAAAAAAAAAAAAAA");
     CHECK_EQ(asked, 2);
 }
+
+TEST(storedValues) {
+    const std::shared_ptr<jl::SettingsStore> store = jl::makeMemorySettings();
+    std::uint8_t next = 0;
+    RemoteSettings settings(store, [&next](std::span<std::uint8_t> out) {
+        for (auto& b : out) b = next;
+        ++next;
+    });
+
+    CHECK(!settings.enabled());
+    settings.setEnabled(true);
+    CHECK(settings.enabled());
+    CHECK_EQ(store->getInt("foo_jl_remote.enabled", -1), 1);
+    settings.setEnabled(false);
+    CHECK_EQ(store->getInt("foo_jl_remote.enabled", -1), 0);
+
+    CHECK_EQ(settings.port(), 8890);
+    settings.setPort(9000);
+    CHECK_EQ(settings.port(), 9000);
+    CHECK_EQ(store->getInt("foo_jl_remote.port", -1), 9000);
+    store->setInt("foo_jl_remote.port", 80);
+    CHECK_EQ(settings.port(), 8890);
+    CHECK_EQ(store->getInt("foo_jl_remote.port", -1), 80);   // Reading repairs nothing
+
+    CHECK_EQ(settings.pairingToken(), "AAAAAAAAAAAAAAAAAAAAAA");
+    CHECK_EQ(store->getString("foo_jl_remote.token", ""), "AAAAAAAAAAAAAAAAAAAAAA");
+    CHECK_EQ(settings.pairingToken(), "AAAAAAAAAAAAAAAAAAAAAA");
+    CHECK_EQ(next, 1);
+    CHECK_EQ(settings.newPairingToken(), "AQEBAQEBAQEBAQEBAQEBAQ");
+    CHECK_EQ(settings.pairingToken(), "AQEBAQEBAQEBAQEBAQEBAQ");
+    store->setString("foo_jl_remote.token", "not a token");
+    CHECK_EQ(settings.pairingToken(), "AgICAgICAgICAgICAgICAg");
+}
