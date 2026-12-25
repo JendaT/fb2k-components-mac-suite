@@ -33,9 +33,9 @@
 #include "../Core/ArtPaletteImage.h"
 #include "../Core/HeroBackdropImage.h"
 #include "../Core/HeroImage.h"
-#include "../Core/HeroSlots.h"
-#include "../Core/ShellHostParams.h"
+#include "album_art/HeroSettings.h"
 #include "album_art/HostGate.h"
+#include "Bridge.h"
 
 #include <atomic>
 #include <climits>
@@ -108,7 +108,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 @interface AlbumArtController () {
     // Where a host put this panel (JL Shell's jl_host and jl_slot), parsed
     // once at init. Classic outside the shell.
-    albumart_host::HostSlot _hostSlot;
+    jl::HostSlot _hostSlot;
     // Bumped by every fetch started and by a stop, on main: a result whose
     // generation is no longer current came back out of order and is dropped.
     uint64_t _generation;
@@ -194,7 +194,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
         _isSquare = NO;
         _isZoomable = NO;
 
-        _hostSlot = albumart_host::fromParameters(params);
+        _hostSlot = jl::hostSlot(jl::hostParameters(params));
         _generation = 0;
         _latestGeneration = std::make_shared<std::atomic<uint64_t>>(0);
         _decodeQueue = dispatch_queue_create("albumart.decode",
@@ -293,7 +293,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 #pragma mark - Settings
 
 - (std::optional<std::string>)storedView {
-    pfc::string8 stored = getConfigString(albumart_hero::viewKey(_hostSlot).c_str(), "");
+    pfc::string8 stored = getConfigString(jl::album_art::viewKey(_hostSlot).c_str(), "");
     if (stored.is_empty()) return std::nullopt;
     return std::string(stored.c_str());
 }
@@ -339,7 +339,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     if (_heroView) return;
     _heroView = [[AlbumArtHeroView alloc] initWithFrame:self.artView.bounds];
     _heroView.delegate = self;
-    _heroView.inShellSlot = albumart_host::inShell(_hostSlot);
+    _heroView.inShellSlot = jl::inShell(_hostSlot);
     _heroView.slideshowEnabled = _slideshowOn;
     _heroView.slideshowInterval = _slideshowSeconds;
     _heroView.footerIdle = self.artView.footerState == AlbumArtFooterStateIdle;
@@ -385,7 +385,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 #pragma mark - Playback Callbacks
 
 - (metadb_handle_ptr)trackToShow {
-    return AlbumArtCallbackManager::instance().trackFor(albumart_hero::trackSourceFor(_hostSlot, _viewChoice));
+    return AlbumArtCallbackManager::instance().trackFor(jl::album_art::trackSourceFor(_hostSlot, _viewChoice));
 }
 
 - (void)trackSourceChanged {
@@ -1186,7 +1186,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
         [self requestView:view];
         return;
     }
-    setConfigString(albumart_hero::viewKey(_hostSlot).c_str(), jl::album_art::viewStoredName(view));
+    setConfigString(jl::album_art::viewKey(_hostSlot).c_str(), jl::album_art::viewStoredName(view));
     [self postSettingsChanged];
 }
 

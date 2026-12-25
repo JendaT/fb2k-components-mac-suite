@@ -193,9 +193,7 @@ foo_jl_album_art_mac/
 │   │   ├── AlbumArtFetcher.h/mm    # Artwork fetching, callback manager
 │   │   ├── ArtPaletteImage.h       # Palette of a CGImage
 │   │   ├── HeroBackdropImage.h     # Hero backdrop as a CGImage
-│   │   ├── HeroImage.h             # Hero decode (size cap, EXIF orientation)
-│   │   ├── HeroSlots.h             # View key and track rule per JL Shell slot
-│   │   └── ShellHostParams.h       # JL Shell's jl_host and jl_slot
+│   │   └── HeroImage.h             # Hero decode (size cap, EXIF orientation)
 │   ├── UI/
 │   │   ├── AlbumArtView.h/mm       # NSView with navigation arrows (Classic), footer
 │   │   ├── AlbumArtHeroView.h/mm   # The Hero view

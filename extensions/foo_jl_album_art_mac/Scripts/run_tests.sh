@@ -24,8 +24,8 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
-CXXFLAGS="-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall"
-FRAMEWORKS="-framework Foundation -framework CoreGraphics -framework ImageIO -framework Network"
+CXXFLAGS="-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -DJL_OBJC_PREFIX=foo_jl_album_art"
+FRAMEWORKS="-framework Foundation -framework AppKit -framework CoreGraphics -framework ImageIO -framework Network"
 
 if [ "$1" = "--renders" ]; then
     RENDER_BINARY="$TEST_BUILD_DIR/herorendertests"
@@ -69,6 +69,7 @@ done
 CORE_SOURCES+=(
     "$SHARED_DIR/RateLimiter.mm"
     "$SHARED_DIR/NetworkReachability.mm"
+    "$SHARED_DIR/mac/MacBridge.mm"
 )
 
 # Every Tests/*.mm file is its own binary with its own main()

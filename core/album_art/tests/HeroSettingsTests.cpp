@@ -16,6 +16,7 @@
 #include <string>
 
 using namespace jl::album_art;
+using jl::HostSlot;
 
 namespace {
 
@@ -64,22 +65,22 @@ TEST(paramDecides) {
 }
 
 TEST(keys) {
-    CHECK(viewKey("") == "view.layout");  // layout panels
-    CHECK(viewKey("page") == "view.shell.page");  // the slot's name in JL Shell
-    CHECK(viewKey("shell") == "view.shell.shell");  // an unknown slot
+    CHECK(viewKey(HostSlot::Classic) == "view.layout");  // layout panels
+    CHECK(viewKey(HostSlot::Page) == "view.shell.page");  // the slot's name in JL Shell
+    CHECK(viewKey(HostSlot::Other) == "view.shell.shell");  // an unknown slot
 }
 
 TEST(trackSource) {
-    for (bool onPage : {false, true}) {
+    for (HostSlot slot : {HostSlot::Classic, HostSlot::Page}) {
         for (bool follows : {false, true}) {
             // classic is always selection first
-            CHECK(trackSourceFor(onPage, ViewChoice::Classic, follows) == TrackSource::SelectionFirst);
+            CHECK(trackSourceFor(slot, ViewChoice::Classic, follows) == TrackSource::SelectionFirst);
             // hero follows playback only on the page, only when set
-            CHECK((trackSourceFor(onPage, ViewChoice::Hero, follows) == TrackSource::PlayingFirst) == (onPage && follows));
+            CHECK((trackSourceFor(slot, ViewChoice::Hero, follows) == TrackSource::PlayingFirst) == (slot == HostSlot::Page && follows));
         }
     }
     CHECK(kPageFollowsPlayback);  // D406: the Now Playing page follows playback
-    CHECK(trackSourceFor(true, ViewChoice::Hero) == TrackSource::PlayingFirst);  // which is the default
+    CHECK(trackSourceFor(HostSlot::Page, ViewChoice::Hero) == TrackSource::PlayingFirst);  // which is the default
 }
 
 TEST(slideshow) {

@@ -33,17 +33,16 @@
 //  - "hero.slideshow_seconds": int, 5, 10, 20 or 30; absent or anything else
 //    is 10.
 //
-//  The host's slot comes in as a name or a flag, so nothing here depends on how a
-//  host describes itself. Tested by tests/HeroSettingsTests.cpp.
+//  Tested by tests/HeroSettingsTests.cpp and tests/HeroSlotsTests.cpp.
 //
 
 #pragma once
 
+#include "common/Host.h"
 #include "common/Text.h"
 
 #include <optional>
 #include <string>
-#include <string_view>
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -92,16 +91,29 @@ inline ViewChoice resolveView(const std::optional<std::string>& param, bool type
     return ViewChoice::Hero;
 }
 
-// The configStore key (after the component's prefix) for a panel's view.
-// shellSlot: the name of its slot in JL Shell, empty outside it.
-inline std::string viewKey(std::string_view shellSlot) {
-    if (shellSlot.empty()) return "view.layout";
-    return "view.shell." + std::string(shellSlot);
+// A slot's name in the settings keys: "layout" outside JL Shell, and "shell" for a slot this build doesn't know.
+inline const char* slotName(HostSlot slot) {
+    switch (slot) {
+        case HostSlot::Classic:   return "layout";
+        case HostSlot::Bar:       return "bar";
+        case HostSlot::Top:       return "top";
+        case HostSlot::Pane:      return "pane";
+        case HostSlot::Page:      return "page";
+        case HostSlot::Sidebar:   return "sidebar";
+        case HostSlot::Inspector: return "inspector";
+        case HostSlot::Drawer:    return "drawer";
+        case HostSlot::Other:     return "shell";
+    }
+    return "shell";
 }
 
-// onPage: the panel is on JL Shell's Now Playing page.
-inline TrackSource trackSourceFor(bool onPage, ViewChoice view, bool pageFollowsPlayback = kPageFollowsPlayback) {
-    if (pageFollowsPlayback && onPage && view == ViewChoice::Hero) {
+// The configStore key (after the component's prefix) for a panel's view.
+inline std::string viewKey(HostSlot slot) {
+    return std::string(inShell(slot) ? "view.shell." : "view.") + slotName(slot);
+}
+
+inline TrackSource trackSourceFor(HostSlot slot, ViewChoice view, bool pageFollowsPlayback = kPageFollowsPlayback) {
+    if (pageFollowsPlayback && slot == HostSlot::Page && view == ViewChoice::Hero) {
         return TrackSource::PlayingFirst;
     }
     return TrackSource::SelectionFirst;
