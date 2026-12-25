@@ -1642,16 +1642,6 @@ static CGImageRef albumGlowMask() {
     CGContextRestoreGState(context);
 }
 
-- (NSRect)albumColorsRedrawRect {
-    return jl::cg([self listGeometry].washRedraw(jl::rect([self visibleRect])));
-}
-
-// All of the full width outside the view: above and below it, and in the rows it shows, left and right of it when List is
-// scrolled sideways, which the art column's marks have too. Hidden, all of it.
-- (void)albumColorsMarkOutsideView {
-    [self markOutsideView:[self listGeometry].washOutside(jl::rect([self visibleRect]))];
-}
-
 - (void)drawDropIndicatorAtRow:(NSInteger)row {
     simplaylist::drawing::fillMark(jl::cg([self listGeometry].dropMark(row)), simplaylist::dropFill());
 }

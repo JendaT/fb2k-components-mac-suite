@@ -637,7 +637,7 @@ In Grid (Y10, `SimPlaylistView+Grid.mm` under `SIMPLAYLIST_PROBE`) a model row i
   at or below the rect's top. With no groups every track is a List row, taken as List takes them. List's lines would give
   0 to the last track in Grid, as `-rowAtPoint:` at x 0 is in the left margin.
 - **The art rects** (`-probeEachArtRectInView:`): each detected tile of the tile rows in view, with its cover's rect as the
-  draw puts it down (`artRectAtX:` at the cover's origin and side, the rect `SPL_NOTE_ART_RECT` notes). A tile whose caption
+  draw puts it down (`artBox` at the cover's origin and side, the rect `SPL_NOTE_ART_RECT` notes). A tile whose caption
   alone is in view gives a cover out of view, which callers leave out. Estimated tiles are never visited.
 - **What's on screen** (`draw_r4`) folds a drawn cover as its bare rect: `-probeShownRectOfDrawnArt:` needs no Grid branch,
   as a tile draws its group's cover once, the way List's group column does.

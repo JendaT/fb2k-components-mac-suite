@@ -62,18 +62,14 @@ struct GroupCovers {
 //   With the cover's rect (List and Rows): the band evenly at floorAlpha, then the cover's glow cells (Core/ArtWashImage.h)
 //   scaled smoothly to a square 4.5 times the cover's side centred on it, through a round smoothstep mask, at glowAlpha.
 //   With NSZeroRect (Grid's open block): one gradient, at topAlpha at the band's top and falling straight to floorAlpha
-//   160 points down (or at the band's end, if that's nearer), flat after. Nothing is drawn outside the band;
-// - what a cover's arrival redraws while washes are drawn: the visible rect on whole device pixels, as Grid's arrivals
-//   always have; and all of the full width outside it marked (ArtColumnMarks.h's outsideViewUpTo): above and below it,
-//   as Grid marks it, and in the rows in view left and right of it when List is scrolled sideways.
+//   160 points down (or at the band's end, if that's nearer), flat after. Nothing is drawn outside the band.
+// What a cover's arrival redraws and marks meanwhile is ListGeometry.h's washRedraw and washOutside.
 - (BOOL)drawsDarkAppearance;
 - (void)fillWashOfCover:(NSImage *)cover  // may be nil
                    band:(NSRect)band
               coverRect:(NSRect)coverRect  // NSZeroRect for none
               dirtyRect:(NSRect)dirtyRect
                    dark:(BOOL)dark;
-- (NSRect)albumColorsRedrawRect;
-- (void)albumColorsMarkOutsideView;
 
 // From the settings the view takes, styled as the controller gives them (DisplayStyle.h's styledViewSettings). List until
 // a style can draw. Change only through -applySettings:.
