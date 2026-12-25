@@ -9,7 +9,7 @@
 //  JL_RECORD=1 writes the file anew.
 //
 // TEST_DEPS: src/UI/PlaybackControlsView.mm src/UI/PlaybackControlsStackedView.mm src/UI/PlaybackPlayButton.mm src/UI/TrackInfoView.mm src/UI/VolumeSliderView.mm
-// TEST_LIBS: -framework Cocoa -framework QuartzCore
+// TEST_LIBS: -framework Cocoa -framework QuartzCore -DJL_OBJC_PREFIX=playback_controls_tests
 
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
@@ -220,10 +220,26 @@ static std::string frameText(NSRect r) {
     return text;
 }
 
-static TestControlsView *classic(BOOL compact, NSArray *order, ControlsListener *listener, NSWindow **window) {
-    TestControlsView *view = [[TestControlsView alloc] initWithCompactMode:compact];
+using jl::playback_controls::ButtonOrder;
+
+static std::shared_ptr<ButtonOrder> orderOf(BOOL compact, NSArray *numbers) {
+    auto order = std::make_shared<ButtonOrder>(compact);
+    if (numbers) {
+        NSData *json = [NSJSONSerialization dataWithJSONObject:numbers options:0 error:nil];
+        CHECK(order->read({(const char *)json.bytes, json.length}), "the order is read");
+    }
+    return order;
+}
+
+static NSArray *kept(const std::shared_ptr<ButtonOrder> &order) {
+    const std::string json = order->json();
+    return [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json.data() length:json.size()] options:0 error:nil];
+}
+
+static TestControlsView *classic(const std::shared_ptr<ButtonOrder> &order, ControlsListener *listener, NSWindow **window) {
+    TestControlsView *view = [[TestControlsView alloc] initWithOrder:order];
     view.delegate = listener;
-    if (order) [view setButtonOrder:order];
+    const BOOL compact = order->compact();
     *window = windowWith(view, compact ? NSMakeSize(172, 32) : NSMakeSize(400, 50));
     return view;
 }
@@ -294,16 +310,17 @@ static void recordClassic() {
     ];
     for (NSArray *order in orders) {
         for (BOOL compact : {NO, YES}) {
-            TestControlsView *view = classic(compact, order, listener, &window);
+            const auto saved = orderOf(compact, order);
+            TestControlsView *view = classic(saved, listener, &window);
             say("%s %s: shows %s, keeps %s", compact ? "compact" : "full", listOf(order).c_str(), shown(view).c_str(),
-                listOf(view.buttonOrder).c_str());
+                listOf(kept(saved)).c_str());
         }
     }
 
     for (BOOL compact : {NO, YES}) {
-        TestControlsView *view = classic(compact, nil, listener, &window);
+        TestControlsView *view = classic(orderOf(compact, nil), listener, &window);
         say("%s: size when new, then where the row puts its items", compact ? "compact" : "full");
-        TestControlsView *fresh = [[TestControlsView alloc] initWithCompactMode:compact];
+        TestControlsView *fresh = [[TestControlsView alloc] initWithOrder:orderOf(compact, nil)];
         say("  %s", frameText(fresh.frame).c_str());
         for (NSView *item in arranged(view)) say("  %s", frameText([item alignmentRectForFrame:item.frame]).c_str());
         placePlainly(view);
@@ -363,7 +380,8 @@ static void recordClassic() {
         const long count = compact ? 4 : 6;
         for (long from = -1; from <= count; from++) {
             for (long to = -1; to <= count + 1; to++) {
-                TestControlsView *view = classic(compact, nil, listener, &window);
+                const auto order = orderOf(compact, nil);
+                TestControlsView *view = classic(order, listener, &window);
                 [view enterEditingMode];
                 [view setValue:@(to) forKey:@"dropTargetIndex"];
                 FakeDrag *info = [[FakeDrag alloc] init];
@@ -375,17 +393,18 @@ static void recordClassic() {
                 listener.orderChanges = 0;
                 const BOOL taken = [view performDragOperation:(id)info];
                 say("  %s %ld to %ld: %d, told %d, shows %s, keeps %s, place %ld", compact ? "compact" : "full", from, to,
-                    taken, listener.orderChanges, shown(view).c_str(), listOf(view.buttonOrder).c_str(),
+                    taken, listener.orderChanges, shown(view).c_str(), listOf(kept(order)).c_str(),
                     (long)[[view valueForKey:@"dropTargetIndex"] integerValue]);
                 [info.draggingPasteboard releaseGlobally];
             }
         }
     }
     say("a drop puts an order as read in shape");
-    TestControlsView *untidy = classic(NO, @[ @1.7, @9, @0, @0, @3 ], listener, &window);
+    const auto order = orderOf(NO, @[ @1.7, @9, @0, @0, @3 ]);
+    TestControlsView *untidy = classic(order, listener, &window);
     [untidy enterEditingMode];
     [untidy exitEditingMode];
-    say("  no drop: %s", listOf(untidy.buttonOrder).c_str());
+    say("  no drop: %s", listOf(kept(order)).c_str());
     [untidy enterEditingMode];
     [untidy setValue:@0 forKey:@"dropTargetIndex"];
     FakeDrag *info = [[FakeDrag alloc] init];
@@ -394,10 +413,10 @@ static void recordClassic() {
                              forType:@"com.foobar2000.playbackcontrols.button"];
     [untidy performDragOperation:(id)info];
     [info.draggingPasteboard releaseGlobally];
-    say("  dropped: %s", listOf(untidy.buttonOrder).c_str());
+    say("  dropped: %s", listOf(kept(order)).c_str());
 
     say("taps and states");
-    TestControlsView *view = classic(NO, nil, listener, &window);
+    TestControlsView *view = classic(orderOf(NO, nil), listener, &window);
     for (NSString *key in @[ @"previousButton", @"stopButton", @"playPauseButton", @"nextButton" ]) {
         NSButton *button = [view valueForKey:key];
         [NSApp sendAction:button.action to:button.target from:button];
@@ -415,7 +434,7 @@ static void recordClassic() {
 // Numbers that the recorded lines don't show.
 static void checkEditModeNumbers() {
     NSWindow *window = nil;
-    TestControlsView *view = classic(NO, nil, nil, &window);
+    TestControlsView *view = classic(orderOf(NO, nil), nil, &window);
     NSPressGestureRecognizer *longPress = [view valueForKey:@"longPressRecognizer"];
     CHECK_FLOAT_EQ(longPress.minimumPressDuration, 0.5, "seconds of the long press");
 

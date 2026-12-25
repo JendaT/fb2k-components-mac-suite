@@ -6,7 +6,7 @@
 //
 
 #import "PlaybackPlayButton.h"
-#import "ViewGeometry.h"
+#include "Bridge.h"
 #include "playback_controls/PlayButton.h"
 
 namespace play_button = jl::playback_controls::play_button;
@@ -53,7 +53,7 @@ namespace play_button = jl::playback_controls::play_button;
 }
 
 - (NSRect)circleRect {
-    return viewRect(play_button::circle(coreRect(self.bounds), _diameter));
+    return jl::cg(play_button::circle(jl::rect(self.bounds), _diameter));
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
@@ -72,7 +72,7 @@ namespace play_button = jl::playback_controls::play_button;
     NSImage *icon = _showsPause ? _pauseImage : _playImage;
     if (icon) {
         NSSize size = icon.size;
-        NSRect iconRect = viewRect(play_button::icon(coreRect(circle), {size.width, size.height}, _showsPause));
+        NSRect iconRect = jl::cg(play_button::icon(jl::rect(circle), jl::size(size), _showsPause));
         // The symbol is a template (black); tint it in its own layer
         CGContextBeginTransparencyLayerWithRect(ctx, NSRectToCGRect(iconRect), NULL);
         [icon drawInRect:iconRect];

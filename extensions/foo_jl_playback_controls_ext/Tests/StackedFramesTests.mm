@@ -9,7 +9,7 @@
 //  JL_RECORD=1 writes the file anew.
 //
 // TEST_DEPS: src/UI/PlaybackControlsStackedView.mm src/UI/PlaybackPlayButton.mm src/UI/TrackInfoView.mm src/UI/VolumeSliderView.mm
-// TEST_LIBS: -framework Cocoa -framework QuartzCore
+// TEST_LIBS: -framework Cocoa -framework QuartzCore -DJL_OBJC_PREFIX=playback_controls_tests
 
 #import <Cocoa/Cocoa.h>
 #import "../src/UI/PlaybackControlsStackedView.h"

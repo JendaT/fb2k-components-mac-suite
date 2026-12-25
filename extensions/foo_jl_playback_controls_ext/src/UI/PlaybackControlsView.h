@@ -8,6 +8,7 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+#include "playback_controls/ButtonOrder.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -35,18 +36,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign, readonly) BOOL isCompactMode;
 @property (nonatomic, assign, readonly) BOOL isEditingMode;
 
-// Initialize with display mode
-- (instancetype)initWithCompactMode:(BOOL)compact;
+// The order says whether the view is compact, too. A drop in edit mode changes it, then
+// controlsViewDidChangeButtonOrder: follows.
+- (instancetype)initWithOrder:(std::shared_ptr<jl::playback_controls::ButtonOrder>)order;
 
 // Update display state
 - (void)updatePlayPauseState:(BOOL)isPlaying isPaused:(BOOL)isPaused;
 - (void)updateVolume:(float)volumeDB;
 - (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp;
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow;
-
-// Button ordering
-- (NSArray<NSNumber *> *)buttonOrder;
-- (void)setButtonOrder:(NSArray<NSNumber *> *)order;
 
 // Editing mode
 - (void)enterEditingMode;

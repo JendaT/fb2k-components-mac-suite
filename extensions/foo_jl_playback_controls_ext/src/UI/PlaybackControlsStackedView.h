@@ -9,7 +9,7 @@
 //  shows through, and it has no edit mode, button order, display mode or
 //  context menu of its own. A right-click goes on up to the host.
 //
-//  Measurements: playback_controls_host::stacked in Core/ShellHostParams.h.
+//  Measurements: core/playback_controls/StackedLayout.h.
 //
 
 #pragma once

@@ -9,8 +9,9 @@
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
 #include "../../../../shared/version.h"
-#import "../Core/PlaybackControlsConfig.h"
 #import "../UI/PlaybackControlsController.h"
+#include "Services.h"
+#include "playback_controls/fb2k/ControlsHost.h"
 
 // Component version declaration with unified branding
 JL_COMPONENT_ABOUT(
@@ -32,32 +33,10 @@ JL_COMPONENT_ABOUT(
 // Validate bundle filename
 VALIDATE_COMPONENT_FILENAME("foo_jl_playback_controls.component");
 
-// Component initialization handler
-namespace {
-
-class PlaybackControlsInitQuit : public initquit {
-public:
-    void on_init() override {
-        console::info("[PlaybackControls] Initializing...");
-
-        // Log configuration
-        std::string topFormat = playback_controls_config::getTopRowFormat();
-        std::string bottomFormat = playback_controls_config::getBottomRowFormat();
-
-        FB2K_console_formatter() << "[PlaybackControls] Top format: " << topFormat.c_str();
-        FB2K_console_formatter() << "[PlaybackControls] Bottom format: " << bottomFormat.c_str();
-
-        console::info("[PlaybackControls] Initialized successfully");
-    }
-
-    void on_quit() override {
-        console::info("[PlaybackControls] Shutting down...");
-    }
-};
-
-FB2K_SERVICE_FACTORY(PlaybackControlsInitQuit);
-
-} // anonymous namespace
+const jl::Services& jl::playback_controls::services() {
+    static const std::shared_ptr<Services> made = makeServices({.logPrefix = "[PlaybackControls]"});
+    return *made;
+}
 
 // UI Element registration
 namespace {

@@ -1,0 +1,107 @@
+#include "playback_controls/fb2k/SdkPlayer.h"
+
+JL_COMPONENT_BEGIN(playback_controls)
+
+namespace {
+template <class F> bool attempt(const char* what, F f) {
+    try {
+        f();
+        return true;
+    } catch (...) {
+        console::error((std::string("[PlaybackControls] Failed to ") + what).c_str());
+        return false;
+    }
+}
+
+std::string format(playback_control& player, const titleformat_object::ptr& script) {
+    pfc::string8 text;
+    player.playback_format_title(nullptr, text, script, nullptr, playback_control::display_level_all);
+    return text.c_str();
+}
+}
+
+void SdkPlayer::setFormats(const std::string& topRow, const std::string& bottomRow) {
+    attempt("compile titleformat scripts", [&] {
+        const auto compiler = titleformat_compiler::get();
+        compiler->compile_safe(topRow_, topRow.c_str());
+        compiler->compile_safe(bottomRow_, bottomRow.c_str());
+    });
+}
+
+std::optional<Player::State> SdkPlayer::state() {
+    State now;
+    const bool known = attempt("update playback state", [&] {
+        const auto player = playback_control::get();
+        now.playing = player->is_playing();
+        now.paused = player->is_paused();
+    });
+    return known ? std::optional(now) : std::nullopt;
+}
+
+std::optional<Player::Track> SdkPlayer::track() {
+    Track now;
+    const bool known = attempt("update track info", [&] {
+        const auto player = playback_control::get();
+        now.playing = player->is_playing();
+        if (!now.playing) return;
+        if (topRow_.is_valid()) now.topRow = format(*player, topRow_);
+        if (bottomRow_.is_valid()) now.bottomRow = format(*player, bottomRow_);
+        now.time = player->playback_get_position();
+        metadb_handle_ptr track;
+        if (player->get_now_playing(track)) now.length = track->get_length();
+    });
+    return known ? std::optional(std::move(now)) : std::nullopt;
+}
+
+std::optional<Player::Volume> SdkPlayer::volume() {
+    Volume now;
+    const bool known = attempt("read the volume", [&] {
+        const auto player = playback_control_v3::get();
+        now.custom = player->custom_volume_is_active();
+        if (now.custom) {
+            now.lowest = player->custom_volume_min();
+            now.highest = player->custom_volume_max();
+        }
+        now.db = player->get_volume();
+        if (now.custom) now.value = player->custom_volume_get();
+    });
+    return known ? std::optional(now) : std::nullopt;
+}
+
+void SdkPlayer::playOrPause() { attempt("play/pause", [] { playback_control::get()->play_or_pause(); }); }
+void SdkPlayer::stop() { attempt("stop", [] { playback_control::get()->stop(); }); }
+void SdkPlayer::previous() { attempt("go to previous", [] { playback_control::get()->previous(); }); }
+void SdkPlayer::next() { attempt("go to next", [] { playback_control::get()->next(); }); }
+
+bool SdkPlayer::setVolume(float db) {
+    bool custom = false;
+    attempt("set volume", [&] {
+        const auto player = playback_control_v3::get();
+        custom = player->custom_volume_is_active();
+        if (!custom) player->set_volume(db);
+    });
+    return !custom;
+}
+
+void SdkPlayer::stepVolume(int direction) {
+    attempt("step volume", [direction] {
+        const auto player = playback_control::get();
+        if (direction > 0) player->volume_up();
+        else if (direction < 0) player->volume_down();
+    });
+}
+
+void SdkPlayer::showPlayingTrack() {
+    attempt("navigate to playing track", [] {
+        const auto manager = playlist_manager::get();
+        t_size playlist = 0, item = 0;
+        if (!manager->get_playing_item_location(&playlist, &item)) return;
+        // Activate first, as foobar2000's Show now playing does: playlist views and lists that follow the active
+        // playlist switch to it.
+        manager->set_active_playlist(playlist);
+        manager->playlist_ensure_visible(playlist, item);
+        manager->playlist_set_focus_item(playlist, item);
+    });
+}
+
+JL_COMPONENT_END

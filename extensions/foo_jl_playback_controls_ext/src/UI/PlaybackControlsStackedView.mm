@@ -10,10 +10,10 @@
 #import "PlaybackPlayButton.h"
 #import "TrackInfoView.h"
 #import "VolumeSliderView.h"
-#include "../Core/ShellHostParams.h"
 #include "playback_controls/ControlsState.h"
+#include "playback_controls/StackedLayout.h"
 
-namespace stacked = playback_controls_host::stacked;
+namespace stacked = jl::playback_controls::stacked;
 
 @interface PlaybackControlsStackedView () <TrackInfoViewDelegate, VolumeSliderViewDelegate>
 @end

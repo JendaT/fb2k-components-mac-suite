@@ -8,9 +8,8 @@
 #import "PlaybackControlsView.h"
 #import <QuartzCore/QuartzCore.h>
 #import "TrackInfoView.h"
-#import "ViewGeometry.h"
 #import "VolumeSliderView.h"
-#include "playback_controls/ButtonOrder.h"
+#include "Bridge.h"
 #include "playback_controls/ClassicLayout.h"
 #include "playback_controls/ControlsState.h"
 
@@ -24,7 +23,6 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
 @property (nonatomic, strong) NSStackView *stackView;
 @property (nonatomic, strong) NSMutableArray<NSView *> *buttonViews;  // by the numbers of Button
-@property (nonatomic, copy) NSArray<NSNumber *> *currentOrder;        // as read, or as the last drop left it
 
 // Transport buttons
 @property (nonatomic, strong) NSButton *previousButton;
@@ -38,7 +36,6 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
 // Editing mode state
 @property (nonatomic, assign, readwrite) BOOL isEditingMode;
-@property (nonatomic, assign, readwrite) BOOL isCompactMode;
 @property (nonatomic, strong, nullable) NSView *draggedView;
 @property (nonatomic, assign) NSInteger dropTargetIndex;
 
@@ -48,25 +45,27 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 @end
 
 @implementation PlaybackControlsView {
-    std::optional<ButtonOrder> _order;
+    std::shared_ptr<ButtonOrder> _order;
 }
 
-- (instancetype)initWithCompactMode:(BOOL)compact {
-    const jl::Size size = classic::initialSize(compact);
+- (instancetype)initWithOrder:(std::shared_ptr<ButtonOrder>)order {
+    const jl::Size size = classic::initialSize(order->compact());
     self = [super initWithFrame:NSMakeRect(0, 0, size.w, size.h)];
     if (self) {
-        _isCompactMode = compact;
         _isEditingMode = NO;
         _dropTargetIndex = -1;
         _buttonViews = [NSMutableArray array];
-        _order.emplace(compact);
-        _currentOrder = [self savedOrder];
+        _order = std::move(order);
 
         [self setupViews];
         [self setupGestureRecognizers];
         [self registerForDraggedTypes:@[PlaybackButtonPasteboardType]];
     }
     return self;
+}
+
+- (BOOL)isCompactMode {
+    return _order->compact();
 }
 
 - (void)setupViews {
@@ -95,7 +94,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     // Create track info view
     [self createTrackInfoView];
 
-    // Add views in default order
+    // Add views in the user's order
     [self arrangeViewsInOrder];
 }
 
@@ -253,30 +252,6 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     self.trackInfoView.bottomRowText = bottomRow;
 }
 
-#pragma mark - Button Order
-
-- (NSArray<NSNumber *> *)buttonOrder {
-    return self.currentOrder;
-}
-
-- (NSArray<NSNumber *> *)savedOrder {
-    NSMutableArray<NSNumber *> *order = [NSMutableArray array];
-    for (const std::int64_t number : _order->saved()) {
-        [order addObject:@((NSInteger)number)];
-    }
-    return order;
-}
-
-- (void)setButtonOrder:(NSArray<NSNumber *> *)order {
-    std::vector<std::int64_t> numbers;
-    for (NSNumber *number in order) {
-        numbers.push_back(number.integerValue);
-    }
-    _order->set(std::move(numbers));
-    self.currentOrder = order;
-    [self arrangeViewsInOrder];
-}
-
 #pragma mark - Editing Mode
 
 - (void)enterEditingMode {
@@ -315,7 +290,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 - (std::vector<jl::Rect>)itemFrames {
     std::vector<jl::Rect> frames;
     for (NSView *view in self.stackView.arrangedSubviews) {
-        frames.push_back(coreRect(view.frame));
+        frames.push_back(jl::rect(view.frame));
     }
     return frames;
 }
@@ -329,7 +304,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
 
     // Find which view was clicked
-    if (const auto index = classic::itemAt(corePoint(location), [self itemFrames])) {
+    if (const auto index = classic::itemAt(jl::point(location), [self itemFrames])) {
         self.draggedView = self.stackView.arrangedSubviews[*index];
     }
 }
@@ -344,7 +319,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
 
     // Start drag if moved enough
-    if (classic::startsDrag(corePoint(location), coreRect(self.draggedView.frame))) {
+    if (classic::startsDrag(jl::point(location), jl::rect(self.draggedView.frame))) {
         NSInteger idx = [self.stackView.arrangedSubviews indexOfObject:self.draggedView];
         NSData *data = [NSKeyedArchiver archivedDataWithRootObject:@(idx)
                                              requiringSecureCoding:NO
@@ -436,7 +411,6 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     const std::int64_t from = sourceIndex.integerValue;
     const auto place = _order->move(from, self.dropTargetIndex);
     if (!place) return NO;
-    self.currentOrder = [self savedOrder];
 
     // Reorder in stack view
     NSView *view = self.stackView.arrangedSubviews[(NSUInteger)from];
@@ -460,8 +434,8 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     if (self.isEditingMode && self.dropTargetIndex >= 0) {
         [[NSColor controlAccentColor] setFill];
 
-        NSRect indicator = viewRect(classic::dropLine((std::size_t)self.dropTargetIndex, [self itemFrames],
-                                                      self.bounds.size.height));
+        NSRect indicator = jl::cg(classic::dropLine((std::size_t)self.dropTargetIndex, [self itemFrames],
+                                                    self.bounds.size.height));
         [[NSBezierPath bezierPathWithRoundedRect:indicator
                                          xRadius:classic::kDropLineRadius
                                          yRadius:classic::kDropLineRadius] fill];
