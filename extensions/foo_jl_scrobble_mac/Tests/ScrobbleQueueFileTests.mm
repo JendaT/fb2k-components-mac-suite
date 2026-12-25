@@ -1,5 +1,5 @@
 //
-//  ScrobbleCacheTests.mm
+//  ScrobbleQueueFileTests.mm
 //  foo_jl_scrobble_mac
 //
 //  The queue and its file: what release 1.4.1 saved is loaded, sent and

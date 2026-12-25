@@ -224,7 +224,7 @@ using Kind = jl::SettingRow::Kind;
     const PreferencesModel::Account &account = _model->account();
     NSImage *picture = _model->picture() ? [[NSImage alloc] initWithData:jl::data(_model->picture())] : nil;
     // The picture has colours of its own
-    _profileImageView.image = picture ?: [NSImage imageWithSystemSymbolName:@"person.circle.fill" accessibilityDescription:@"Profile"];
+    _profileImageView.image = picture ?: [NSImage imageWithSystemSymbolName:@"person.circle.fill" accessibilityDescription:jl::ns(_model->page().pictureSpokenName)];
     _profileImageView.contentTintColor = picture ? nil : [NSColor tertiaryLabelColor];
 
     _usernameLabel.stringValue = jl::ns(account.name);

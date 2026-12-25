@@ -260,5 +260,6 @@ TEST(account_picture) {
         NSImageView* picture = on.accountPicture();
         CHECK(NSEqualSizes([picture alignmentRectForFrame:picture.frame].size, NSMakeSize(48, 48)));
         CHECK_EQ(picture.layer.cornerRadius, 24.0);
+        CHECK([picture.image.accessibilityDescription isEqualToString:@"Profile"]);
     }
 }

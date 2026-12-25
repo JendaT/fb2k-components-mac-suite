@@ -36,7 +36,7 @@ echo "==> Compiling unit tests (Track archive)..."
 mac_test track_archive_tests ScrobbleTrackArchiveTests.mm Core/ScrobbleTrack.mm
 
 echo "==> Compiling unit tests (Queue and its file)..."
-mac_test scrobble_cache_tests ScrobbleCacheTests.mm \
+mac_test queue_file_tests ScrobbleQueueFileTests.mm \
     Services/ScrobbleQueueFile.mm Core/ScrobbleTrack.mm
 
 echo "==> Compiling unit tests (Scenarios)..."
@@ -61,7 +61,7 @@ mac_test color_utils_tests ColorUtilsTests.mm
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/system_calendar_tests"
 "$TEST_BUILD_DIR/track_archive_tests"
-"$TEST_BUILD_DIR/scrobble_cache_tests"
+"$TEST_BUILD_DIR/queue_file_tests"
 "$TEST_BUILD_DIR/scenario_tests"
 "$TEST_BUILD_DIR/widget_view_tests"
 "$TEST_BUILD_DIR/widget_controller_tests"

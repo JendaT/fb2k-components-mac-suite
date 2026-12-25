@@ -1,5 +1,6 @@
 #include "scrobble/PreferencesPage.h"
 
+#include "scrobble/ComponentNames.h"
 #include "scrobble/WidgetTypes.h"
 
 JL_COMPONENT_BEGIN(scrobble)
@@ -20,7 +21,7 @@ static double shownDuration(SettingsStore& store) {
 PreferencesPage preferencesPage() {
     using Kind = SettingRow::Kind;
     constexpr double kLeft = 20, kIndent = 16, kRow = 24, kGap = 16;
-    PreferencesPage page{.title = "Last.fm Scrobbler", .size = {450, 350}, .titleAt = {kLeft, 20}, .rows = {}, .right = kLeft, .pictureSide = 48, .queueHeight = 140,
+    PreferencesPage page{.title = JL_COMPONENT_TITLE, .size = {450, 350}, .titleAt = {kLeft, 20}, .rows = {}, .right = kLeft, .pictureSide = 48, .pictureSpokenName = "Profile", .queueHeight = 140,
                          .columns = {{QueueColumn::What::Artist, "Artist", 120, 60},
                                      {QueueColumn::What::Title, "Title", 120, 60},
                                      {QueueColumn::What::Album, "Album", 100, 40},
