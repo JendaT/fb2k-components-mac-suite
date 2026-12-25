@@ -10,8 +10,8 @@
 //  core/simplaylist/tests/fixtures/search-order.txt: a "== " line for each case, "> " for what the user or the host did,
 //  and the calls that followed.
 //
-//  Timers run on a clock of the test's own, so a busy machine changes nothing. Not covered: the event monitors' own
-//  delivery, a row's drag and [Copy Browser Panel Line], which writes the pasteboard.
+//  Timers run on a clock of the test's own, so a busy machine changes nothing. Not covered: [Copy Browser Panel Line], which
+//  writes the pasteboard, and the file of a row's drag.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdk -I@PROJECT@/Tests/FakeSdk/foobar2000 -Wno-nullability-completeness
 // TEST_DEPS: src/UI/JLSearchBar.mm src/UI/JLSearchStripView.mm src/UI/JLSearchResultsView.mm
@@ -160,9 +160,14 @@ struct World {
     InstantHits hits = InstantHits::Under;
     bool ready = true;
     bool delivered = false;  // results have come for the text
+    bool failed = false;     // and there is nothing to show
     bool holdsShow = false;
     SearchRowVerbs::Action verbAction = SearchRowVerbs::Action::PlayList;
     int sessions = 0;
+    bool elementVisible = true;
+    PlaylistKind kind = PlaylistKind::Search;  // the Browser's, and the style stored for it
+    int64_t kindStyle = -1;
+    uint64_t content = 0;                      // changes with what the Browser holds
 };
 World g_world;
 
@@ -339,10 +344,19 @@ std::optional<SearchSession::RowData> HostSession::rowAt(const LayoutItem &item)
     row.title = "Track " + row.id;
     return row;
 }
-bool HostSession::hasSomethingToShow() const { return g_world.delivered; }
+bool HostSession::hasSomethingToShow() const { return g_world.delivered && !g_world.failed; }
 bool HostSession::stillUsable(const LayoutItem &) const { return g_world.delivered; }
 size_t HostSession::heldRows(size_t, SearchSession::EntityKind) const { return 2; }
-std::optional<HostDragTrack> HostSession::dragTrack(const LayoutItem &) const { return std::nullopt; }
+std::optional<HostDragTrack> HostSession::dragTrack(const LayoutItem &item) const {
+    if (!g_world.delivered || item.type != ItemType::Row) return std::nullopt;
+    HostDragTrack track;
+    track.id = std::to_string(item.source) + "." + std::to_string(item.slot);
+    track.location = item.slot == 0 ? "file:///Music/one.flac" : "file:///Music/\xFF.flac";
+    track.subsong = item.slot;
+    track.kind = "track";
+    track.providerGuid = "{a source}";
+    return track;
+}
 
 }  // namespace jl::simplaylist::search
 
@@ -362,16 +376,25 @@ void storeSearchSplitLocal(bool split) {
     note(std::string("store split ") + (split ? "on" : "off"));
     g_world.split = split;
 }
-int64_t loadKindStyle(PlaylistKind) { return -1; }
+int64_t loadKindStyle(PlaylistKind) { return g_world.kindStyle; }
 DisplayStyle loadDisplayStyle() { return DisplayStyle(0); }
-void storeDisplayStyleKeyWrite(const DisplayStyleKeyWrite &) { note("store display style"); }
-PlaylistKind browserKind() { return PlaylistKind::Search; }
+void storeDisplayStyleKeyWrite(const DisplayStyleKeyWrite &write) {
+    note("store display style");
+    g_world.kindStyle = write.value;
+}
+NSArray *dragTrackEntities(NSString *source, NSString *kind, NSArray<NSString *> *locations, const std::vector<uint32_t> &subsongs,
+                           NSArray<NSString *> *ids) {
+    note(std::string("drag ") + kind.UTF8String + " " + ids[0].UTF8String + " of " + source.UTF8String + ", " +
+         locations[0].UTF8String + " " + std::to_string(subsongs[0]));
+    return @[@"an entity"];
+}
+PlaylistKind browserKind() { return g_world.kind; }
 bool browsingOn() { return g_world.browsing; }
 bool storeBrowsingMode(int64_t mode) {
     note("store Browsing " + std::to_string(mode));
     return true;
 }
-BrowserContent browserContent() { return {}; }
+BrowserContent browserContent() { return {std::nullopt, g_world.content}; }
 std::optional<size_t> findRole(PanelRole) { return 3; }
 void installSearchPageShortcut() {}
 
@@ -427,7 +450,7 @@ BOOL SimPlaylistViewIsInBrowserPanel(NSView *view) { return g_browserView && [vi
 @end
 @implementation TracedWindow
 - (BOOL)isVisible {
-    return YES;
+    return g_world.elementVisible;
 }
 - (BOOL)makeFirstResponder:(NSResponder *)responder {
     const char *who = nullptr;
@@ -435,6 +458,16 @@ BOOL SimPlaylistViewIsInBrowserPanel(NSView *view) { return g_browserView && [vi
     if (g_browserView && responder == g_browserView) who = "the Browser";
     if (who) note(std::string("focus: ") + who);
     return [super makeFirstResponder:responder];
+}
+@end
+
+// Writes down the keys that the event monitors let through: one with Command goes to the menu next.
+@interface TracedMenu : NSMenu
+@end
+@implementation TracedMenu
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    note("(the key goes on)");
+    return YES;
 }
 @end
 
@@ -587,7 +620,30 @@ void navigate(const Element &element, const char *label, bool fromBrowser, const
     settleMain();
 }
 
-void run(const char *name, World world, void (^body)(const Element &element)) {
+void outcomeOf(const char *what, void (^body)(void)) {
+    act(what);
+    body();
+    settleMain();
+}
+
+// A key on its way to its window, past the event monitors.
+void sendKey(const Element &element, bool down, unichar character, bool repeat) {
+    act(std::string(down ? "a key down" : "a key up") + (repeat ? ", repeated" : ""));
+    NSString *text = [NSString stringWithCharacters:&character length:1];
+    [NSApp sendEvent:[NSEvent keyEventWithType:down ? NSEventTypeKeyDown : NSEventTypeKeyUp
+                                      location:NSZeroPoint
+                                 modifierFlags:NSEventModifierFlagCommand
+                                     timestamp:0
+                                  windowNumber:element.window.windowNumber
+                                       context:nil
+                                    characters:text
+                   charactersIgnoringModifiers:text
+                                     isARepeat:repeat
+                                       keyCode:51]];
+    settleMain();
+}
+
+void run(const char *name, World world, void (^body)(const Element &element), NSDictionary *params = @{}) {
     @autoreleasepool {
         g_context = name;
         note(std::string("== ") + name);
@@ -595,7 +651,7 @@ void run(const char *name, World world, void (^body)(const Element &element)) {
         g_timers.clear();
         Element element;
         act("open");
-        element.controller = [[JLSearchController alloc] initWithParameters:@{}];
+        element.controller = [[JLSearchController alloc] initWithParameters:params];
         element.window = [[TracedWindow alloc] initWithContentRect:NSMakeRect(0, 0, 480, 360)
                                                          styleMask:NSWindowStyleMaskBorderless
                                                            backing:NSBackingStoreBuffered
@@ -619,6 +675,9 @@ void run(const char *name, World world, void (^body)(const Element &element)) {
     }
     settleMain();
     CHECK(session() == nullptr, "the session closes with the element");
+    // What the element still had out does nothing without it.
+    for (const Timer &timer : std::exchange(g_timers, {})) timer.block();
+    settleMain();
     g_browserView = nil;
 }
 
@@ -633,6 +692,7 @@ World instantWorld() {
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        NSApp.mainMenu = [[TracedMenu alloc] init];
 
         run("Preview: type, results, Return, Back", World(), ^(const Element &element) {
             type(element, "ab");
@@ -952,6 +1012,341 @@ int main() {
             if (!element.bar().onTab()) note("(the key is AppKit's)");
             settleMain();
             pressReturn(element);
+        });
+
+        run("Preview: how a Return ends", World(), ^(const Element &element) {
+            type(element, "ab");
+            deliver();
+            pressReturn(element);
+            finish(ShowOutcome::NoMatches, "No matches in Library");
+            advance(150);
+            pressReturn(element);
+            finish(ShowOutcome::Failed, "Library failed");
+            pressReturn(element);
+            finish(ShowOutcome::Nothing);
+            g_world.browserFocus = 3;
+            pressReturn(element);
+            finish(ShowOutcome::Shown, "2 tracks left out");
+            g_world.browserFocus = 3;
+            pressReturn(element);
+            finish(ShowOutcome::Held);
+            CHECK_EQ(g_world.browserFocus, 3, "a Show the Browser held leaves its focus");
+            g_world.browserFocus = SIZE_MAX;
+            pressReturn(element);
+            finish(ShowOutcome::Held);
+            pressReturn(element);
+            g_world.browsing = false;
+            finish(ShowOutcome::Refused);
+            type(element, "abc");
+            deliver();
+            g_world.browsing = true;
+            verb(element, JLSearchResultVerbQueue, 1);
+            g_world.browsing = false;
+            finish(ShowOutcome::Refused);
+            g_world.browsing = true;
+            verb(element, JLSearchResultVerbQueue, 1);
+            finish(ShowOutcome::Failed, "Library failed");
+            verb(element, JLSearchResultVerbQueue, 1);
+            finish(ShowOutcome::Refused, "The queue is full");
+            verb(element, JLSearchResultVerbQueue, 1);
+            finish(ShowOutcome::Nothing);
+            verb(element, JLSearchResultVerbReturn, 99);
+        });
+
+        run("Preview: a verb, then another, then an edit", World(), ^(const Element &element) {
+            type(element, "ab");
+            deliver();
+            verb(element, JLSearchResultVerbReturn, 1);
+            advance(100);
+            verb(element, JLSearchResultVerbQueue, 2);
+            advance(50);
+            advance(100);
+            finish(ShowOutcome::Queued);
+            g_world.verbAction = SearchRowVerbs::Action::ShowTracks;
+            verb(element, JLSearchResultVerbShow, 5);
+            type(element, "ab ");
+            finish(ShowOutcome::Shown);
+            CHECK(element.bar().hasFocus, "the field keeps the focus");
+        });
+
+        run("Preview: Tab, and rows that can't be used", World(), ^(const Element &element) {
+            type(element, "ab");
+            outcomeOf("Tab in the field", ^{ CHECK(element.bar().onTab(), "to the Browser"); });
+            outcomeOf("focus the field", ^{ [element.controller focusField]; });
+            deliver();
+            outcomeOf("Tab in the field", ^{ CHECK(element.bar().onTab(), "to the rows"); });
+            CHECK(element.window.firstResponder == element.results().rowsView, "the first row");
+            outcomeOf("Up on the first row", ^{ element.results().onMoveToField(); });
+            outcomeOf("Right in the field", ^{ element.bar().onSourceKey(1); });
+            outcomeOf("Tab in the field", ^{ element.bar().onTab(); });
+            CHECK_EQ(element.results().selectedIndex, 5, "the marked source's first row");
+        });
+
+        run("No Browser of its own", World(), ^(const Element &element) {
+            g_world.browserVisible = false;
+            CHECK(element.controller.browserController == nil, "none");
+            type(element, "ab");
+            deliver();
+            CHECK(element.controller.resultsCover, "the results show under the strip");
+            step(element, 1);
+            step(element, 1);
+            outcomeOf("Up on the first row", ^{ element.results().onMoveToField(); });
+            pressReturn(element);
+            finish(ShowOutcome::Shown, "2 tracks left out");
+            step(element, 1);
+            step(element, 1);
+            outcomeOf("Tab in the field", ^{ if (!element.bar().onTab()) note("(the key is AppKit's)"); });
+            g_world.browserVisible = true;
+            pressReturn(element);
+            finish(ShowOutcome::Held, "2 tracks left out");
+            type(element, "");
+            outcomeOf("Escape in the empty field", ^{ element.bar().onEscapeWhenEmpty(); });
+        }, @{@"jl_browser": @"none"});
+
+        run("No Browser of its own, Instant", instantWorld(), ^(const Element &element) {
+            type(element, "ab");
+            deliver();
+            advance(300);
+            finish(ShowOutcome::Shown);
+            type(element, "");
+            g_world.browserVisible = false;
+            type(element, "ab");
+            deliver();
+            CHECK(element.controller.resultsCover, "with no Browser on screen the results show");
+            type(element, "");
+        }, @{@"jl_browser": @"none", @"jl_style": @"grid"});
+
+        run("The strip's buttons and icons", World(), ^(const Element &element) {
+            type(element, "ab");
+            outcomeOf("the second source's button", ^{ element.strip().onAction(1); });
+            outcomeOf("click Grid", ^{ element.strip().onStyleClick(2); });
+            outcomeOf("click Grid, which is lit", ^{ element.strip().onStyleClick(2); });
+            outcomeOf("the Browser holds a radio", ^{
+                g_world.kind = PlaylistKind::Radio;
+                g_world.kindStyle = 1;
+                [NSNotificationCenter.defaultCenter postNotificationName:SimPlaylistBrowserKindChangedNotification object:nil];
+            });
+            outcomeOf("Turn On Browsing, with no prompt", ^{ element.strip().onAction(kTurnOnTag); });
+            browsingChanges(true);
+            finish(ShowOutcome::Shown);
+        });
+
+        run("A click on a source's line", World(), ^(const Element &element) {
+            type(element, "ab");
+            deliver();
+            pressReturn(element);
+            finish(ShowOutcome::Shown);
+            outcomeOf("click the second source's line", ^{ element.strip().onLineClick(1); });
+            finish(ShowOutcome::NoMatches, "No matches in Radio Hub");
+            outcomeOf("click the first source's line", ^{ element.strip().onLineClick(0); });
+            finish(ShowOutcome::Held);
+            type(element, "abc");
+            outcomeOf("click the second source's line", ^{ element.strip().onLineClick(1); });
+        });
+
+        run("Instant: clicks on lines, headers and rows", instantWorld(), ^(const Element &element) {
+            type(element, "ab");
+            deliver();
+            advance(300);
+            finish(ShowOutcome::Shown);
+            outcomeOf("click the second source's line", ^{ element.strip().onLineClick(1); });
+            finish(ShowOutcome::Shown);
+            outcomeOf("click the first source's line", ^{ element.strip().onLineClick(0); });
+            advance(300);
+            finish(ShowOutcome::Held);
+            outcomeOf("Right in the field", ^{ element.bar().onSourceKey(1); });
+            clickRow(element, 1);
+            outcomeOf("click the first source's header", ^{ element.results().onMarkSource(0); });
+            outcomeOf("Up on the first row", ^{ element.results().onMoveToField(); });
+            advance(300);
+            finish(ShowOutcome::Nothing);
+        });
+
+        run("Instant: Down waits for a search that fails", instantWorld(), ^(const Element &element) {
+            g_world.sources = {"Library"};
+            type(element, "ab");
+            step(element, 1);
+            CHECK(element.bar().hasFocus, "not yet");
+            g_world.hits = InstantHits::Over;
+            g_world.failed = true;
+            deliver();
+            CHECK(element.window.firstResponder == g_browserView, "the Browser with its list");
+        });
+
+        run("Instant: Down, and a Show the Browser held", instantWorld(), ^(const Element &element) {
+            g_world.sources = {"Library"};
+            g_world.browserFocus = 2;
+            type(element, "ab");
+            advance(300);
+            deliver();
+            step(element, 1);
+            step(element, 1);
+            finish(ShowOutcome::Held);
+            CHECK_EQ(g_world.browserFocus, 2, "its focus stays");
+            CHECK(element.window.firstResponder == g_browserView, "the Browser has the focus");
+        });
+
+        run("Instant: Down through sources that haven't settled", instantWorld(), ^(const Element &element) {
+            type(element, "ab");
+            step(element, 1);
+            step(element, 1);
+            advance(300);
+            deliver();
+            finish(ShowOutcome::Shown);
+        });
+
+        run("Instant: a source that isn't ready", instantWorld(), ^(const Element &element) {
+            g_world.ready = false;
+            g_world.sources = {"Library"};
+            type(element, "ab");
+            step(element, 1);
+            CHECK(element.window.firstResponder == g_browserView, "the Browser at once");
+        });
+
+        run("Instant: Browsing, the element and the panels come and go", instantWorld(), ^(const Element &element) {
+            type(element, "ab");
+            g_world.elementVisible = false;
+            advance(300);
+            deliver();
+            g_world.elementVisible = true;
+            deliver();
+            browsingChanges(false);
+            browsingChanges(true);
+            advance(300);
+            finish(ShowOutcome::Shown);
+            type(element, "");
+            browsingChanges(false);
+        });
+
+        run("Browsing off: what isn't replayed", off, ^(const Element &element) {
+            type(element, "ab");
+            deliver();
+            pressReturn(element);
+            outcomeOf("Turn On Browsing", ^{ element.strip().onAction(kTurnOnTag); });
+            g_world.browsing = true;
+            type(element, "abc");
+            browsingChanges(true);
+            browsingChanges(false);
+            deliver();
+            verb(element, JLSearchResultVerbReturn, 2);
+            outcomeOf("Turn On Browsing", ^{ element.strip().onAction(kTurnOnTag); });
+            outcomeOf("the results go", ^{ g_world.delivered = false; });
+            browsingChanges(true);
+            browsingChanges(false);
+            deliver();
+            verb(element, JLSearchResultVerbReturn, 3);
+            outcomeOf("Turn On Browsing", ^{ element.strip().onAction(kTurnOnTag); });
+            browsingChanges(true);
+            finish(ShowOutcome::Shown);
+        });
+
+        run("Navigation: on a hidden page", World(), ^(const Element &element) {
+            g_world.elementVisible = false;
+            navigate(element, "First Album", false);
+            finishNavigation(ShowOutcome::NoPanel, std::nullopt);
+            CHECK(element.controller.pageUnanswered, "its page didn't come");
+            navigate(element, "A Radio", false, "11111111-2222-3333-4444-555555555555");
+            finishNavigation(ShowOutcome::Failed, std::nullopt, "Radio Hub is offline");
+            navigate(element, "A Radio", true, "11111111-2222-3333-4444-555555555555");
+            finishNavigation(ShowOutcome::Shown, 9, "3 tracks left out");
+            CHECK(element.controller.pageUnanswered, "still not seen");
+            g_world.elementVisible = true;
+            CHECK(!element.controller.pageUnanswered, "seen");
+            g_world.elementVisible = false;
+            navigate(element, "Second Album", true);
+            finishNavigation(ShowOutcome::NoPanel, std::nullopt);
+            element.controller.view.hidden = YES;
+            element.controller.view.hidden = NO;
+            CHECK(!element.controller.pageUnanswered, "shown again");
+        });
+
+        run("Navigation: what ends it, and what it ends", instantWorld(), ^(const Element &element) {
+            type(element, "ab");
+            navigate(element, "First Album", true);
+            advance(300);
+            sendKey(element, false, 'x', false);
+            finishNavigation(ShowOutcome::Shown, 0);
+            outcomeOf("Back", ^{ element.controller.browserController.backToResults(); });
+            navigate(element, "A Radio", true, "11111111-2222-3333-4444-555555555555");
+            g_world.content++;
+            finishNavigation(ShowOutcome::Nothing, std::nullopt);
+            navigate(element, "Second Album", true);
+            type(element, "abc");
+            finishNavigation(ShowOutcome::Shown, 0);
+            navigate(element, "Third Album", true);
+            pressReturn(element);
+            finishNavigation(ShowOutcome::Shown, 0);
+            finish(ShowOutcome::Shown);
+            navigate(element, "Fourth Album", false);
+            outcomeOf("the menu: Preview and split", ^{
+                g_world.mode = SearchMode::Preview;
+                g_world.split = true;
+            });
+            settingsChange();
+            finishNavigation(ShowOutcome::Shown, 0);
+            navigate(element, "Fifth Album", false);
+            sendKey(element, true, 'x', false);
+            finishNavigation(ShowOutcome::Shown, 0);
+            navigate(element, "Sixth Album", true);
+            sendKey(element, true, 'x', false);
+            finishNavigation(ShowOutcome::Shown, 0);
+        });
+
+        run("Back: after an edit, with the row gone, and its repeats", World(), ^(const Element &element) {
+            outcomeOf("Back, with nothing shown", ^{ element.controller.browserController.backToResults(); });
+            type(element, "ab");
+            deliver();
+            g_world.verbAction = SearchRowVerbs::Action::ShowTracks;
+            verb(element, JLSearchResultVerbShow, 2);
+            finish(ShowOutcome::Shown);
+            type(element, "abc");
+            deliver();
+            outcomeOf("Back", ^{ element.controller.browserController.backToResults(); });
+            CHECK(element.bar().hasFocus, "an edit came since");
+            verb(element, JLSearchResultVerbShow, 2);
+            finish(ShowOutcome::Shown);
+            g_world.delivered = false;
+            outcomeOf("Back", ^{ element.controller.browserController.backToResults(); });
+            CHECK(element.bar().hasFocus, "the row is gone");
+            sendKey(element, true, NSDeleteCharacter, true);
+            sendKey(element, true, NSDeleteFunctionKey, true);
+            sendKey(element, false, NSDeleteCharacter, false);
+            sendKey(element, true, NSDeleteCharacter, true);
+            pressReturn(element);
+            finish(ShowOutcome::Shown);
+            outcomeOf("Back", ^{ element.controller.browserController.backToResults(); });
+            sendKey(element, true, 'x', true);
+            sendKey(element, true, NSDeleteCharacter, true);
+        });
+
+        run("A row's drag", World(), ^(const Element &element) {
+            type(element, "ab");
+            deliver();
+            CHECK(element.results().dragWriter(1) != nil, "a track");
+            CHECK(element.results().dragWriter(2) == nil, "a location that isn't text");
+            CHECK(element.results().dragWriter(3) == nil, "Show all");
+            CHECK(element.results().dragWriter(-1) == nil && element.results().dragWriter(8) == nil, "no item");
+        });
+
+        run("Where the parts are", World(), ^(const Element &element) {
+            const auto frames = [&](CGFloat width, CGFloat height) {
+                [element.controller.view setFrameSize:NSMakeSize(width, height)];
+                std::string line = std::to_string((int)width) + " x " + std::to_string((int)height) + ":";
+                for (NSView *view in @[element.bar(), element.strip(), element.results(), g_browserView]) {
+                    const NSRect frame = view.frame;
+                    line += " " + std::to_string((int)frame.origin.x) + "," + std::to_string((int)frame.origin.y) + "," +
+                            std::to_string((int)frame.size.width) + "," + std::to_string((int)frame.size.height);
+                }
+                note(line);
+            };
+            frames(480, 360);
+            type(element, "ab");
+            frames(480, 361);
+            frames(300, 100);
+            frames(300, 50);
+            frames(300, 32);
+            frames(300, 10);
+            frames(0, 0);
         });
 
         fixture::checkLines("search-order.txt", g_trace);
