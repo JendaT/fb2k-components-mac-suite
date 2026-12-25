@@ -46,7 +46,7 @@ struct World {
     std::vector<PictureOutcome> outcomes;
 
     World() { executor->runAll(); }                                // it looks at its folder first
-    std::unique_ptr<ImageCache> open() { return std::make_unique<ImageCache>("/caches/images", codec, http, files, executor, clock, log, path::Style::Posix); }
+    std::unique_ptr<ImageCache> open(std::uint64_t limit = kMaxPictureBytes) { return std::make_unique<ImageCache>("/caches/images", limit, codec, http, files, executor, clock, log, path::Style::Posix); }
     void load(const std::string& url, PictureSize size = PictureSize::Full) {
         cache->load(url, size, [this](const PictureRef& p, PictureOutcome outcome) {
             CHECK(executor->onMain());
@@ -223,7 +223,10 @@ TEST(when_the_folder_is_looked_at) {
     World full;
     full.files->addFile("/caches/images/a_full", Bytes(kMaxPictureBytes / 2 + 1));
     full.files->addFile("/caches/images/b_full", Bytes(kMaxPictureBytes / 2));
-    full.cache = full.open();
+    full.cache = full.open(kMaxPictureBytes + 1);
+    full.executor->runAll();
+    CHECK_EQ(full.names().size(), 2);
+    full.cache = full.open(kMaxPictureBytes);
     CHECK_EQ(full.names().size(), 2);
     full.executor->runAll();
     CHECK_EQ(full.names().size(), 1);

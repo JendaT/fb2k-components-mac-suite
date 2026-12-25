@@ -42,7 +42,7 @@ struct ImageCache::State : std::enable_shared_from_this<State> {
     const std::shared_ptr<Lane> decoding = executor->makeLane("com.foobar2000.biography.imagecache", Priority::Default);
     const std::shared_ptr<Lane> writing = executor->makeLane("com.foobar2000.biography.imagefiles", Priority::Utility);   // of files, and their removal
     const CancelToken closed;
-    std::atomic<std::uint64_t> limit{kMaxPictureBytes};
+    std::atomic<std::uint64_t> limit;
     int newFiles = 0;                                              // since the folder was looked at; on the writing lane
 
     struct Host {
@@ -56,9 +56,9 @@ struct ImageCache::State : std::enable_shared_from_this<State> {
     std::map<std::string, std::vector<Done>> waiting;              // by key: one download is under way or in a queue
     std::map<std::string, Host> hosts;                             // those that have something to do or are held
 
-    State(std::string f, std::shared_ptr<PictureCodec> c, std::shared_ptr<Files> d, std::shared_ptr<Executor> e, std::shared_ptr<Clock> k, std::shared_ptr<Log> l,
+    State(std::string f, std::uint64_t most, std::shared_ptr<PictureCodec> c, std::shared_ptr<Files> d, std::shared_ptr<Executor> e, std::shared_ptr<Clock> k, std::shared_ptr<Log> l,
           path::Style s, std::weak_ptr<HttpClient> h)
-        : folder(std::move(f)), codec(std::move(c)), files(std::move(d)), executor(std::move(e)), clock(std::move(k)), log(std::move(l)), style(s), http(std::move(h)) {}
+        : folder(std::move(f)), codec(std::move(c)), files(std::move(d)), executor(std::move(e)), clock(std::move(k)), log(std::move(l)), style(s), http(std::move(h)), limit(most) {}
 
     std::string pathOf(const std::string& key) const { return path::join(folder, key, style); }
     void say(const std::string& what) const { log->line("[Gallery/Cache] " + what); }
@@ -226,9 +226,9 @@ struct ImageCache::State : std::enable_shared_from_this<State> {
     }
 };
 
-ImageCache::ImageCache(std::string folder, std::shared_ptr<PictureCodec> codec, std::shared_ptr<HttpClient> http, std::shared_ptr<Files> files,
+ImageCache::ImageCache(std::string folder, std::uint64_t limit, std::shared_ptr<PictureCodec> codec, std::shared_ptr<HttpClient> http, std::shared_ptr<Files> files,
                        std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, path::Style style)
-    : state_(std::make_shared<State>(std::move(folder), std::move(codec), std::move(files), std::move(executor), std::move(clock), std::move(log), style, http)),
+    : state_(std::make_shared<State>(std::move(folder), limit, std::move(codec), std::move(files), std::move(executor), std::move(clock), std::move(log), style, http)),
       http_(std::move(http)) {
     (void)state_->files->makeFolder(state_->folder, true);
     state_->onWriting([](State& s) { s.removeOldFiles(); s.limitSize(); });

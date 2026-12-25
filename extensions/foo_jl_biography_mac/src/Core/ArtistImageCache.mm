@@ -11,6 +11,7 @@
 #import "MacImages.h"
 #import "../API/BiographyAPIConstants.h"
 #include "Services.h"
+#include "biography/ApiConstants.h"
 #include "biography/ImageCache.h"
 #import <CoreServices/CoreServices.h>
 #import <ImageIO/ImageIO.h>
@@ -81,7 +82,7 @@ ArtistImageOutcome fromCore(PictureOutcome outcome) {
     self = [super init];
     if (self) {
         const jl::Services &s = jl::biography::services();
-        _core = std::make_unique<ImageCache>(jl::biography::cacheFolder("images"), std::make_shared<MacPictureCodec>(),
+        _core = std::make_unique<ImageCache>(jl::biography::cacheFolder("images"), jl::biography::kMaxPictureBytes, std::make_shared<MacPictureCodec>(),
                                              jl::makeHttpClient({.userAgent = jl::str(kBiographyUserAgent), .cookies = true, .diskCache = true}),
                                              s.files, s.executor, s.clock, s.log);
     }

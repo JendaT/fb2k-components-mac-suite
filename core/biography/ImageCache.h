@@ -31,7 +31,7 @@ class ImageCache {
 public:
     using Done = std::function<void(PictureRef, PictureOutcome)>;  // null unless it is There
 
-    ImageCache(std::string folder, std::shared_ptr<PictureCodec> codec, std::shared_ptr<HttpClient> http, std::shared_ptr<Files> files,
+    ImageCache(std::string folder, std::uint64_t limit, std::shared_ptr<PictureCodec> codec, std::shared_ptr<HttpClient> http, std::shared_ptr<Files> files,   // limit: as setLimit
                std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, path::Style style = path::kNative);
     ~ImageCache();                                                 // on the main thread. Stops the downloads: those who wait never hear of it
     ImageCache(const ImageCache&) = delete;
@@ -41,7 +41,7 @@ public:
     void load(const std::string& url, PictureSize size, Done onMain);   // never inside the call. Those who wait for the same share one download
     void loadAhead(std::span<const std::string> urls, PictureSize size);
 
-    void setLimit(std::uint64_t bytes);                            // of the folder; kMaxPictureBytes at first
+    void setLimit(std::uint64_t bytes);                            // of the folder
     void clear();                                                  // in memory at once, on the disk soon
     std::uint64_t bytesOnDisk();                                   // waits for the disk: not on the main thread
 
