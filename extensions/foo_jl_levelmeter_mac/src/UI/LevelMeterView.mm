@@ -4,8 +4,10 @@
 //
 
 #import "LevelMeterView.h"
-#import "MeterRenderer.h"
-#include "levelmeter/MeterDisplay.h"
+#include "MacCanvas.h"
+#include "Services.h"
+#include "Bridge.h"
+#include "levelmeter/MeterPicture.h"
 #include "levelmeter/fb2k/MeterHost.h"
 #include "../../../../shared/UIStyles.h"
 
@@ -33,7 +35,8 @@ using namespace jl::levelmeter;
 // draw over their needles (pivot, glass, window shadow); it changes when the
 // view does, not every frame.
 @implementation LevelMeterView {
-    meter::MeterRenderer _renderer;
+    MeterPicture _picture;
+    std::shared_ptr<jl::TextMeasurer> _measurer;
     MeterDisplay _display;
     LevelMeterLiveView *_liveView;
     LevelMeterLiveView *_overlayView;
@@ -42,6 +45,7 @@ using namespace jl::levelmeter;
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
+        _measurer = jl::makeTextMeasurer();
         self.wantsLayer = YES;
         self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
 
@@ -65,7 +69,7 @@ using namespace jl::levelmeter;
     return self;
 }
 
-- (BOOL)isFlipped { return YES; }   // the renderer works top-down
+- (BOOL)isFlipped { return YES; }   // the picture runs top-down
 - (BOOL)isOpaque { return NO; }
 
 - (void)reloadSettings {
@@ -93,8 +97,8 @@ using namespace jl::levelmeter;
 }
 
 - (void)drawPass:(Pass)pass {
-    CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
-    _renderer.draw(ctx, self.bounds, _display.settings(), _display.snapshot(), pass);
+    jl::MacCanvas canvas(NSGraphicsContext.currentContext.CGContext, jl::MacCanvas::Y::Down);
+    _picture.draw(canvas, *_measurer, jl::rect(self.bounds), _display.settings(), _display.snapshot(), pass);
 }
 
 - (void)viewDidChangeEffectiveAppearance {
@@ -113,7 +117,7 @@ using namespace jl::levelmeter;
         return;
     }
     const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
-    if (![self.delegate levelMeterView:self clicked:_renderer.hitTest(p)]) [super mouseDown:event];
+    if (![self.delegate levelMeterView:self clicked:_picture.hitTest(jl::point(p))]) [super mouseDown:event];
 }
 
 - (void)rightMouseDown:(NSEvent *)event {

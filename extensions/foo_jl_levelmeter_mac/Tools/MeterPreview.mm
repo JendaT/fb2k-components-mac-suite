@@ -17,17 +17,28 @@
 //
 
 #import <Cocoa/Cocoa.h>
-#include "../src/UI/MeterRenderer.h"
+#include "Bridge.h"
+#include "MacCanvas.h"
+#include "Services.h"
 #include "levelmeter/LevelMeterThemes.h"
+#include "levelmeter/MeterEngine.h"
+#include "levelmeter/MeterPicture.h"
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <string>
 #include <vector>
 
-using namespace meter;
+using namespace jl::levelmeter;
 
 namespace {
+
+// Into a flipped context, as the view does.
+void draw(CGContextRef ctx, CGRect bounds, const DisplaySettings &s, const Snapshot &snap, Pass pass = Pass::All) {
+    static const std::shared_ptr<jl::TextMeasurer> measurer = jl::makeTextMeasurer();
+    jl::MacCanvas canvas(ctx, jl::MacCanvas::Y::Down);
+    MeterPicture().draw(canvas, *measurer, jl::rect(bounds), s, snap, pass);
+}
 
 // Kick-and-chord loop with some stereo spread, peaking near -1 dBFS.
 void feedMusic(MeterEngine &e, double seconds) {
@@ -80,8 +91,7 @@ NSBitmapImageRep *render(CGFloat w, CGFloat h, const DisplaySettings &s, const S
     NSGraphicsContext *flipped = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:YES];
     [NSGraphicsContext saveGraphicsState];
     [NSGraphicsContext setCurrentContext:flipped];
-    MeterRenderer r;
-    r.draw(ctx, CGRectMake(0, 0, w, h), s, snap);
+    draw(ctx, CGRectMake(0, 0, w, h), s, snap);
     [NSGraphicsContext restoreGraphicsState];
     return rep;
 }
@@ -226,9 +236,8 @@ void withContext(CGContextRef ctx, F body) {
 // difference in any channel, in 1/255 steps.
 int stackDiff(CGFloat w, CGFloat h, const DisplaySettings &s, const Snapshot &snap, bool floatPixels) {
     const CGRect bounds = CGRectMake(0, 0, w, h);
-    MeterRenderer r;
     CGContextRef all = makeContext(w, h, floatPixels);
-    withContext(all, [&] { r.draw(all, bounds, s, snap, Pass::All); });
+    withContext(all, [&] { draw(all, bounds, s, snap, Pass::All); });
     const Pass passes[3] = { Pass::Static, Pass::Live, Pass::Overlay };
     CGContextRef stacked = makeContext(w, h, floatPixels);
     CGContextSaveGState(stacked);
@@ -236,7 +245,7 @@ int stackDiff(CGFloat w, CGFloat h, const DisplaySettings &s, const Snapshot &sn
     const CGRect px = CGRectMake(0, 0, CGBitmapContextGetWidth(stacked), CGBitmapContextGetHeight(stacked));
     for (Pass pass : passes) {
         CGContextRef layer = makeContext(w, h, floatPixels);
-        withContext(layer, [&] { r.draw(layer, bounds, s, snap, pass); });
+        withContext(layer, [&] { draw(layer, bounds, s, snap, pass); });
         CGImageRef img = CGBitmapContextCreateImage(layer);
         CGContextDrawImage(stacked, px, img);
         CGImageRelease(img);
@@ -282,7 +291,6 @@ Snapshot movingSnapshot(const Snapshot &base, int frame) {
 // Mean ms per frame of `pass`, cleared each frame like a layer's backing.
 double timePass(CGFloat w, CGFloat h, const DisplaySettings &s, const Snapshot &base, Pass pass, int frames) {
     const CGRect bounds = CGRectMake(0, 0, w, h);
-    MeterRenderer r;
     CGContextRef ctx = makeContext(w, h);
     double ms = 0;
     withContext(ctx, [&] {
@@ -291,7 +299,7 @@ double timePass(CGFloat w, CGFloat h, const DisplaySettings &s, const Snapshot &
             const auto t0 = std::chrono::steady_clock::now();
             @autoreleasepool {
                 CGContextClearRect(ctx, bounds);
-                r.draw(ctx, bounds, s, snap, pass);
+                draw(ctx, bounds, s, snap, pass);
             }
             const auto t1 = std::chrono::steady_clock::now();
             if (f >= 0) ms += std::chrono::duration<double, std::milli>(t1 - t0).count();

@@ -2,7 +2,7 @@
 #
 # preview.sh - Render the meter to PNG files without foobar2000.
 #
-# Builds Tools/MeterPreview.mm against the SDK-free Core and renderer and
+# Builds Tools/MeterPreview.mm against the SDK-free core and the Mac canvas and
 # writes a set of panel sizes and styles to the output directory.
 #
 # Usage: ./Scripts/preview.sh [output-dir]   (default: build/preview)
@@ -29,9 +29,9 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 core_begin -O1
 
 mkdir -p "$OUT_DIR"
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
+core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -DJL_OBJC_PREFIX=foo_jl_levelmeter \
     "$PROJECT_DIR/Tools/MeterPreview.mm" \
-    "$PROJECT_DIR/src/UI/MeterRenderer.mm" \
+    "$CORE_ROOT"/shared/mac/Mac{Bridge,Canvas,Text}.mm \
     -framework Cocoa \
     -o "$BIN"
 REFERENCES="$PROJECT_DIR/Tests/fixtures/preview"
