@@ -248,8 +248,10 @@ void testSpoken() {
     strip.lines = @[local, other];
     CHECK([strip litLineSpoken] == nil, "none lit");
     other.lit = YES;
+    strip.lines = @[local, other];
     CHECK([[strip litLineSpoken] isEqualToString:@"TIDAL: 2 tracks"], "the lit one, without its sign");
     other.text = @"TIDAL: 2 tracks \u00B7 \u21B5 to show";
+    strip.lines = @[local, other];
     CHECK([[strip litLineSpoken] isEqualToString:@"TIDAL: 2 tracks \u00B7 Return to show"], "the sign as a word");
 }
 

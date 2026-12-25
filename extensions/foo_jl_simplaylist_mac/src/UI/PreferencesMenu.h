@@ -13,9 +13,11 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include "simplaylist/PreferencesMenu.h"
+
 namespace simplaylist {
 
-inline NSString *const kPreferencesMenuTitle = @"SimPlaylist Preferences\u2026";
+inline NSString *_Nonnull const kPreferencesMenuTitle = @(jl::simplaylist::kPreferencesMenuText);
 
 inline NSMenu *_Nonnull menuWithPreferences(NSView *_Nonnull view, NSEvent *_Nonnull event, id _Nonnull target,
                                             SEL _Nonnull action) {

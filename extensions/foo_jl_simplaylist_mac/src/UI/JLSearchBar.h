@@ -2,24 +2,16 @@
 //  JLSearchBar.h
 //  foo_simplaylist_mac
 //
-//  The jl_search element's field (unified-search design 2.3, 3.3; U2-1): an NSSearchField in a bar of fixed height.
-//  It reports the text on every change, and the field's own keys: Return, Esc on an empty field (Esc with text clears
-//  it, reported as a change), Down, Up and Tab. Typing goes through the field editor as anywhere in AppKit, so the probe's
-//  search_flow trial types with the field editor's insertText: and presses Return with insertNewline:.
+//  The jl_search element's field (unified-search design 2.3, 3.3): an NSSearchField in a bar of fixed height. What it
+//  reports of its text and of an input method, and what its keys do: core/simplaylist/SearchField.h. Typing goes through the
+//  field editor as anywhere in AppKit, so the probe's search_flow trial types with the field editor's insertText: and
+//  presses Return with insertNewline:.
 //
 //  U3-1: it reports focus coming and going (the field made first responder, its editing begun or ended), for the
 //  element's cover rule, which reads the window's first responder again a hop later; and it takes focus back from the
 //  result rows with the text kept, the caret at its end (Up on the first row, Esc in the rows).
 //
-//  S43 (K2): it says whether an input method is composing in it (marked text), tells a hop after that changed when no text
-//  change told it, and counts the text's characters as the user sees them. AppKit tells no text change for marked text, so
-//  onTextChanged comes at the commit.
-//
-//  S46: Right with the caret at the text's end, and Left there, go to the element first, which moves its mark between the
-//  sources; one it doesn't take moves the caret as ever. A right-click beside the field offers Preferences.
-//
-//  S49: Down, Up and Tab go to the element first, each with how it was pressed (core/simplaylist/SourceWalk.h); one it doesn't take is
-//  AppKit's.
+//  S46: a right-click beside the field offers Preferences.
 //
 //  SDK-free: checked by Scripts/check_sdk_free.sh. Main thread only.
 //

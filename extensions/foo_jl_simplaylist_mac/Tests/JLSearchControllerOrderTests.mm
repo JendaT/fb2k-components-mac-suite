@@ -888,20 +888,20 @@ int main() {
             element.controller.browserController.backToResults();
             settleMain();
             act("the menu: split");
-            element.strip().onMenuItem(kSplitLocalItemTag);
+            element.strip().onMenuItem((NSInteger)SearchStripCommand::SplitLocal);
             settingsChange();
             CHECK(element.bar().hasFocus, "the field has the focus");
             deliver();
             act("the menu: Instant");
-            element.strip().onMenuItem(kInstantItemTag);
+            element.strip().onMenuItem((NSInteger)SearchStripCommand::Instant);
             settingsChange();
             advance(300);
             finish(ShowOutcome::Shown);
             act("the menu: Preview");
-            element.strip().onMenuItem(kPreviewItemTag);
+            element.strip().onMenuItem((NSInteger)SearchStripCommand::Preview);
             settingsChange();
             act("the menu: Preferences");
-            element.strip().onMenuItem(kPreferencesItemTag);
+            element.strip().onMenuItem((NSInteger)SearchStripCommand::Preferences);
         });
 
         run("Navigation: from the Browser, from elsewhere, dropped", World(), ^(const Element &element) {

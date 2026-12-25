@@ -8,7 +8,6 @@
 #import "JLSearchBar.h"
 #import "JLSearchResultsView.h"
 #import "JLSearchStripView.h"
-#import "PreferencesMenu.h"
 #import "SimPlaylistBehaviorPreferences.h"
 #import "SimPlaylistController.h"
 #import "SimPlaylistController+Binding.h"
@@ -25,7 +24,6 @@
 #include "../Core/ConfigHelper.h"
 #include "simplaylist/KindStyle.h"
 #include "simplaylist/LocalQuery.h"
-#include "simplaylist/LocalScope.h"
 #include "../Core/OpenPathTimers.h"
 #include "simplaylist/PanelHostParams.h"
 #import "../Core/PlaylistCommands.h"
@@ -33,6 +31,7 @@
 #include "simplaylist/SearchHostParams.h"
 #include "simplaylist/SearchRowVerbs.h"
 #include "simplaylist/SearchSession.h"
+#include "simplaylist/SearchStrip.h"
 #include "simplaylist/SourceWalk.h"
 #include "../Core/CoreNames.h"
 #include "../Integration/DragNativePath.h"
@@ -63,11 +62,6 @@ constexpr NSInteger kCopyLineTag = -2;  // [Copy Browser Panel Line]
 constexpr NSInteger kTurnOnTag = -3;    // the prompt's [Turn On Browsing]
 constexpr NSInteger kNotNowTag = -4;    // its [Not Now]
 constexpr int64_t kSpinnerDelayMs = 150;  // design 3.2: the spinner shows when a Show's resolve takes longer
-// The strip's right-click menu's items (S43, K5), by tag.
-constexpr NSInteger kPreviewItemTag = 1;
-constexpr NSInteger kInstantItemTag = 2;
-constexpr NSInteger kSplitLocalItemTag = 3;
-constexpr NSInteger kPreferencesItemTag = 4;
 
 NSString *const kNoBrowserPanelText = @"Results went to the Browser playlist. This layout has no Browser panel.";
 NSString *const kShowRefusedText = @"The Browser playlist couldn't take the results";
@@ -93,37 +87,8 @@ struct ShowOrigin {
     std::string rowId;
 };
 
-SearchRowVerbs::Verb rowVerbOf(JLSearchResultVerb verb) {
-    switch (verb) {
-        case JLSearchResultVerbShow: return SearchRowVerbs::Verb::Show;
-        case JLSearchResultVerbQueue: return SearchRowVerbs::Verb::Queue;
-        case JLSearchResultVerbReturn: break;
-    }
-    return SearchRowVerbs::Verb::Return;
-}
-
 NSString *stringOf(const std::string &text) {
     return [NSString stringWithUTF8String:text.c_str()] ?: @"";
-}
-
-JLSearchResultItemType itemTypeOf(SearchSession::ItemType type) {
-    switch (type) {
-        case SearchSession::ItemType::SourceHeader: return JLSearchResultItemSourceHeader;
-        case SearchSession::ItemType::SectionTitle: return JLSearchResultItemSectionTitle;
-        case SearchSession::ItemType::Row: return JLSearchResultItemRow;
-        case SearchSession::ItemType::ShowAll: return JLSearchResultItemShowAll;
-    }
-    return JLSearchResultItemRow;
-}
-
-JLSearchResultRowState rowStateOf(SearchSession::RowState state) {
-    switch (state) {
-        case SearchSession::RowState::Filled: return JLSearchResultRowFilled;
-        case SearchSession::RowState::Stale: return JLSearchResultRowStale;
-        case SearchSession::RowState::Placeholder: return JLSearchResultRowPlaceholder;
-        case SearchSession::RowState::Blank: return JLSearchResultRowBlank;
-    }
-    return JLSearchResultRowBlank;
 }
 
 // The same item of a later layout: a row by source, section and slot; another item by type and source.
@@ -408,7 +373,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         [weakSelf sourceHeaderClicked:source];
     };
     _results.onVerb = ^(JLSearchResultVerb verb, NSInteger index) {
-        [weakSelf resultVerb:rowVerbOf(verb) index:index];
+        [weakSelf resultVerb:static_cast<SearchRowVerbs::Verb>(verb) index:index];
     };
     _results.dragWriter = ^id<NSPasteboardWriting>(NSInteger index) {
         return [weakSelf dragWriterAt:index];
@@ -480,20 +445,16 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     const SearchMode mode = simplaylist::loadSearchMode();
     const bool split = simplaylist::loadSearchSplitLocal();
     const BOOL instant = mode == SearchMode::Instant;
-    _strip.menuItems = @[
-        [JLSearchStripMenuItem itemWithTitle:@(simplaylist::kSearchModeItems[0]) toolTip:nil tag:kPreviewItemTag on:!instant],
-        [JLSearchStripMenuItem itemWithTitle:@(simplaylist::kSearchModeItems[1])
-                                     toolTip:@(simplaylist::kSearchModeHint)
-                                         tag:kInstantItemTag
-                                          on:instant],
-        [JLSearchStripMenuItem separatorItem],
-        [JLSearchStripMenuItem itemWithTitle:@(simplaylist::kSplitLocalTitle)
-                                     toolTip:@(simplaylist::kSplitLocalToolTip)
-                                         tag:kSplitLocalItemTag
-                                          on:split],
-        [JLSearchStripMenuItem separatorItem],
-        [JLSearchStripMenuItem itemWithTitle:simplaylist::kPreferencesMenuTitle toolTip:nil tag:kPreferencesItemTag on:NO],
-    ];
+    NSMutableArray<JLSearchStripMenuItem *> *items = [NSMutableArray array];
+    for (const SearchStripMenuItem &item : searchStripMenu(mode, split)) {
+        [items addObject:item.command == SearchStripCommand::None
+                             ? [JLSearchStripMenuItem separatorItem]
+                             : [JLSearchStripMenuItem itemWithTitle:@(item.title.c_str())
+                                                            toolTip:item.toolTip.empty() ? nil : @(item.toolTip.c_str())
+                                                                tag:static_cast<NSInteger>(item.command)
+                                                                 on:item.checked]];
+    }
+    _strip.menuItems = items;
     const BOOL modeChanged = mode != _mode;
     _mode = mode;
     if (instant) {
@@ -510,10 +471,13 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 
 // The menu's items, stored as Preferences stores them (SimPlaylistSettingsLoader.h), so every jl_search element folds it.
 - (void)stripMenuChosen:(NSInteger)tag {
-    if (tag == kPreviewItemTag) simplaylist::storeSearchMode(SearchMode::Preview);
-    if (tag == kInstantItemTag) simplaylist::storeSearchMode(SearchMode::Instant);
-    if (tag == kSplitLocalItemTag) simplaylist::storeSearchSplitLocal(!simplaylist::loadSearchSplitLocal());
-    if (tag == kPreferencesItemTag) SimPlaylistShowBehaviorPage();
+    switch (static_cast<SearchStripCommand>(tag)) {
+        case SearchStripCommand::Preview: simplaylist::storeSearchMode(SearchMode::Preview); break;
+        case SearchStripCommand::Instant: simplaylist::storeSearchMode(SearchMode::Instant); break;
+        case SearchStripCommand::SplitLocal: simplaylist::storeSearchSplitLocal(!simplaylist::loadSearchSplitLocal()); break;
+        case SearchStripCommand::Preferences: SimPlaylistShowBehaviorPage(); break;
+        case SearchStripCommand::None: break;
+    }
 }
 
 // A new session, the split as stored now, given the field's text before the old one closes: the host's sessions never
@@ -667,26 +631,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     NSInteger focusedAt = -1;
     for (size_t i = 0; i < _layout.size(); i++) {
         const SearchSession::LayoutItem &layout = _layout[i];
-        JLSearchResultItem *item = [[JLSearchResultItem alloc] init];
-        item.type = itemTypeOf(layout.type);
-        item.state = rowStateOf(layout.state);
-        item.source = (NSInteger)layout.source;
-        item.section = stringOf(SearchSession::sectionTitle(layout.section));
-        item.usable = SearchSession::usable(layout);
-        if (layout.type == SearchSession::ItemType::Row) {
-            if (const std::optional<SearchSession::RowData> row = _session->rowAt(layout)) {
-                item.title = stringOf(row->title);
-                item.subtitle = stringOf(row->subtitle);
-                item.detail = stringOf(row->detail);
-                item.duration = row->duration;
-                item.badge = stringOf(row->badge);
-                item.badgeNote = stringOf(row->badgeNote);
-            }
-        } else {
-            item.title = stringOf(layout.text);
-        }
         if (_focusedItem && sameItem(*_focusedItem, layout)) focusedAt = (NSInteger)i;
-        [items addObject:item];
+        const bool isRow = layout.type == SearchSession::ItemType::Row;
+        [items addObject:[JLSearchResultItem itemWith:searchResultItem(layout, isRow ? _session->rowAt(layout) : std::nullopt)]];
     }
     _results.items = items;
     if (!_focusedItem) return;

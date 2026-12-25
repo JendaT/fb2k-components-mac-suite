@@ -6,10 +6,13 @@
 #import "JLSearchBar.h"
 #import "PreferencesMenu.h"
 
-namespace {
+#include "Bridge.h"
+#include "simplaylist/SearchField.h"
 
-constexpr CGFloat kBarHeight = 32;
-constexpr CGFloat kSideInset = 8;
+#include <optional>
+#include <string>
+
+namespace {
 
 // How the key behind a field editor's command was pressed.
 SourceKey keyIn(NSTextView *editor) {
@@ -22,6 +25,51 @@ SourceKey keyIn(NSTextView *editor) {
                                            NSEventModifierFlagOption | NSEventModifierFlagControl)) != 0;
     return key;
 }
+
+std::optional<SearchFieldKey> fieldKey(SEL command) {
+    if (command == @selector(insertNewline:)) return SearchFieldKey::Return;
+    if (command == @selector(cancelOperation:)) return SearchFieldKey::Escape;
+    if (command == @selector(moveRight:)) return SearchFieldKey::Right;
+    if (command == @selector(moveLeft:)) return SearchFieldKey::Left;
+    if (command == @selector(moveDown:)) return SearchFieldKey::Down;
+    if (command == @selector(moveUp:)) return SearchFieldKey::Up;
+    if (command == @selector(insertTab:)) return SearchFieldKey::Tab;
+    return std::nullopt;
+}
+
+struct BarEvents final : SearchFieldEvents {
+    __weak JLSearchBar *weakBar = nil;
+
+    void textChanged(const std::string &text) override {
+        JLSearchBar *bar = weakBar;
+        if (bar.onTextChanged) bar.onTextChanged(jl::ns(text));
+    }
+    void composingChanged() override {
+        JLSearchBar *bar = weakBar;
+        if (bar.onComposingChanged) bar.onComposingChanged();
+    }
+    void clearText() override { weakBar.field.stringValue = @""; }
+    void returnPressed() override {
+        JLSearchBar *bar = weakBar;
+        if (bar.onReturn) bar.onReturn();
+    }
+    void escapeWhenEmpty() override {
+        JLSearchBar *bar = weakBar;
+        if (bar.onEscapeWhenEmpty) bar.onEscapeWhenEmpty();
+    }
+    bool step(int delta, SourceKey how) override {
+        JLSearchBar *bar = weakBar;
+        return bar.onStep && bar.onStep(delta, how);
+    }
+    bool tab() override {
+        JLSearchBar *bar = weakBar;
+        return bar.onTab && bar.onTab();
+    }
+    bool sourceKey(int delta) override {
+        JLSearchBar *bar = weakBar;
+        return bar.onSourceKey && bar.onSourceKey(delta);
+    }
+};
 
 }  // namespace
 
@@ -46,26 +94,26 @@ SourceKey keyIn(NSTextView *editor) {
 
 @implementation JLSearchBar {
     NSSearchField *_field;
-    NSString *_reported;  // the text last reported, so a change is reported once
-    BOOL _wasComposing;   // composing, as last told
-    BOOL _composingRead;  // a hop to read composing again is out
+    BarEvents _events;
+    std::optional<SearchFieldModel> _model;
 }
 
 + (CGFloat)preferredHeight {
-    return kBarHeight;
+    return SearchFieldModel::kBarHeight;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
-        _reported = @"";
+        _events.weakBar = self;
+        _model.emplace(_events);
         JLSearchBarField *field = [[JLSearchBarField alloc] initWithFrame:NSZeroRect];
         __weak JLSearchBar *weakSelf = self;
         field.onBecameFirstResponder = ^{
             [weakSelf focusMayHaveChanged];
         };
         _field = field;
-        _field.placeholderString = @"Search";
+        _field.placeholderString = @(SearchFieldModel::kLabel);
         _field.delegate = self;
         _field.target = self;
         _field.action = @selector(fieldAction:);
@@ -73,7 +121,7 @@ SourceKey keyIn(NSTextView *editor) {
         _field.sendsSearchStringImmediately = YES;
         _field.recentsAutosaveName = nil;
         _field.maximumRecents = 0;
-        [_field setAccessibilityLabel:@"Search"];
+        [_field setAccessibilityLabel:@(SearchFieldModel::kLabel)];
         [self addSubview:_field];
         [self placeField];
         [[NSNotificationCenter defaultCenter] addObserver:self
@@ -97,12 +145,9 @@ SourceKey keyIn(NSTextView *editor) {
     [self placeField];
 }
 
-// The field at its own height, centred, inset at the sides. Frames only: nothing here constrains the bar's size.
+// Frames only: nothing here constrains the bar's size.
 - (void)placeField {
-    const NSRect bounds = self.bounds;
-    const CGFloat height = MIN(_field.fittingSize.height > 0 ? _field.fittingSize.height : 22, bounds.size.height);
-    const CGFloat width = MAX(0, bounds.size.width - 2 * kSideInset);
-    _field.frame = NSMakeRect(kSideInset, floor((bounds.size.height - height) / 2), width, height);
+    _field.frame = jl::cg(SearchFieldModel::place(jl::size(self.bounds.size), _field.fittingSize.height));
 }
 
 - (NSSearchField *)field {
@@ -115,7 +160,7 @@ SourceKey keyIn(NSTextView *editor) {
 
 - (void)setText:(NSString *)text {
     _field.stringValue = text ?: @"";
-    _reported = [_field.stringValue copy];
+    _model->setText(jl::str(_field.stringValue));
 }
 
 - (void)focusSelectingAll {
@@ -154,44 +199,22 @@ SourceKey keyIn(NSTextView *editor) {
     [self focusMayHaveChanged];
 }
 
-- (BOOL)reportIfChanged {
-    NSString *now = self.text;
-    if ([now isEqualToString:_reported]) return NO;
-    _reported = [now copy];
-    if (self.onTextChanged) self.onTextChanged(now);
-    return YES;
-}
-
 - (BOOL)composing {
     NSText *editor = _field.currentEditor;
     return [editor isKindOfClass:[NSTextView class]] && [(NSTextView *)editor hasMarkedText];
 }
 
 - (BOOL)hasComposedCharacters:(NSUInteger)count {
-    NSString *text = [self.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    __block NSUInteger found = 0;
-    [text enumerateSubstringsInRange:NSMakeRange(0, text.length)
-                             options:NSStringEnumerationByComposedCharacterSequences |
-                                     NSStringEnumerationSubstringNotRequired
-                          usingBlock:^(NSString *, NSRange, NSRange, BOOL *stop) {
-                              if (++found >= count) *stop = YES;
-                          }];
-    return found >= count;
+    return SearchFieldModel::hasCharacters(jl::str(self.text), count);
 }
 
-// Typing, pasting, deleting, and an input method's commit. AppKit tells no change for its marked text.
 - (void)controlTextDidChange:(NSNotification *)notification {
-    const BOOL composing = self.composing;
-    const BOOL changed = composing != _wasComposing;
-    _wasComposing = composing;
-    if (![self reportIfChanged] && changed && self.onComposingChanged) self.onComposingChanged();
+    _model->edited(jl::str(self.text), self.composing);
 }
 
-// Marked text moves the editor's selection, which is all AppKit tells of a composition before its commit. Read a hop later:
-// the editor tells an abandoned composition's end before its marked text is gone, and a commit's before its text change.
+// Marked text moves the editor's selection, which is all AppKit tells of a composition before its commit.
 - (void)selectionChanged:(NSNotification *)notification {
-    if (notification.object != _field.currentEditor || !(self.composing || _wasComposing) || _composingRead) return;
-    _composingRead = YES;
+    if (notification.object != _field.currentEditor || !_model->caretMoved(self.composing)) return;
     __weak JLSearchBar *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         [weakSelf readComposing];
@@ -199,13 +222,7 @@ SourceKey keyIn(NSTextView *editor) {
 }
 
 - (void)readComposing {
-    _composingRead = NO;
-    const BOOL composing = self.composing;
-    if (composing == _wasComposing) return;
-    _wasComposing = composing;
-    // One that ended in another text with no change told (its marked text kept by unmarkText) is a change all the same.
-    if (!composing && [self reportIfChanged]) return;
-    if (self.onComposingChanged) self.onComposingChanged();
+    _model->read(jl::str(self.text), self.composing);
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
@@ -218,39 +235,15 @@ SourceKey keyIn(NSTextView *editor) {
 
 // The field's cancel button clears the text through its action, not as an edit.
 - (void)fieldAction:(id)sender {
-    [self reportIfChanged];
+    _model->changed(jl::str(self.text));
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)commandSelector {
-    if (commandSelector == @selector(insertNewline:)) {
-        [self reportIfChanged];
-        if (self.onReturn) self.onReturn();
-        return YES;
-    }
-    if (commandSelector == @selector(cancelOperation:)) {
-        if (self.text.length > 0) {
-            _field.stringValue = @"";
-            [self reportIfChanged];
-        } else if (self.onEscapeWhenEmpty) {
-            self.onEscapeWhenEmpty();
-        }
-        return YES;
-    }
-    if (commandSelector == @selector(moveRight:) || commandSelector == @selector(moveLeft:)) {
-        const NSRange caret = textView.selectedRange;
-        if (caret.length > 0 || caret.location != textView.string.length || textView.hasMarkedText) return NO;
-        // A key held to reach the end mustn't run on into the sources.
-        NSEvent *event = NSApp.currentEvent;
-        if (event.type == NSEventTypeKeyDown && event.isARepeat) return NO;
-        return self.onSourceKey && self.onSourceKey(commandSelector == @selector(moveRight:) ? 1 : -1);
-    }
-    if (commandSelector == @selector(moveDown:) || commandSelector == @selector(moveUp:)) {
-        return self.onStep && self.onStep(commandSelector == @selector(moveDown:) ? 1 : -1, keyIn(textView));
-    }
-    if (commandSelector == @selector(insertTab:)) {
-        return self.onTab && tabGoesToTracks(keyIn(textView)) && self.onTab();
-    }
-    return NO;
+    const std::optional<SearchFieldKey> key = fieldKey(commandSelector);
+    if (!key) return NO;
+    const NSRange caret = textView.selectedRange;
+    const bool atEnd = caret.length == 0 && caret.location == textView.string.length;
+    return _model->key(*key, keyIn(textView), jl::str(self.text), atEnd);
 }
 
 @end
