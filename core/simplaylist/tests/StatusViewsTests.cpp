@@ -5,7 +5,7 @@ using namespace jl;
 using namespace jl::simplaylist::status;
 
 namespace {
-FixedTextMeasurer text(7, 15);                                     // a line box is 16 high, the capitals 7.5
+FixedTextMeasurer measurer(7, 15);                                 // a line box is 16 high, the capitals 7.5
 Line line(std::string s, Icon icon = Icon::None, std::uint32_t done = 0, std::uint32_t total = 0, State state = State::Running) { return {std::move(s), done, total, icon, state}; }
 Item item(std::string title, State state, std::string detail = {}, std::uint32_t done = 0, std::uint32_t total = 0, std::int64_t started = 0, std::int64_t ended = 0) {
     return {.title = std::move(title), .detail = std::move(detail), .state = state, .done = done, .total = total, .startedMs = started, .endedMs = ended};
@@ -28,28 +28,28 @@ TEST(theBar) {
 }
 
 TEST(thePillsWidth) {
-    CHECK_EQ(pillWidth(line("Probe"), text), 8 + 35 + 8);
-    CHECK_EQ(pillWidth(line("Probe", Icon::CircleOpen), text), 8 + 7 + 4 + 35 + 8);
-    CHECK_EQ(pillWidth(line("", Icon::CircleOpen), text), 8 + 7 + 8);
-    CHECK_EQ(pillWidth(line("", Icon::None, 0, 3), text), 8 + 48 + 8);   // room for a bar
-    CHECK_EQ(pillWidth(line("Probe 3/10", Icon::None, 3, 10), text), 8 + 70 + 8);
+    CHECK_EQ(pillWidth(line("Probe"), measurer), 8 + 35 + 8);
+    CHECK_EQ(pillWidth(line("Probe", Icon::CircleOpen), measurer), 8 + 7 + 4 + 35 + 8);
+    CHECK_EQ(pillWidth(line("", Icon::CircleOpen), measurer), 8 + 7 + 8);
+    CHECK_EQ(pillWidth(line("", Icon::None, 0, 3), measurer), 8 + 48 + 8);   // room for a bar
+    CHECK_EQ(pillWidth(line("Probe 3/10", Icon::None, 3, 10), measurer), 8 + 70 + 8);
 }
 
 TEST(thePill) {
-    PillPlan p = pillPlan({62, 20}, line("Probe", Icon::Check, 0, 0, State::Succeeded), false, text);
+    PillPlan p = pillPlan({62, 20}, line("Probe", Icon::Check, 0, 0, State::Succeeded), false, measurer);
     CHECK(p.radius == 10 && p.borderRadius == 9.5 && (p.border == jl::Rect{0.5, 0.5, 61, 19}));
     CHECK(p.glyph && p.glyph->text == "\u2713" && (p.glyph->box == jl::Rect{8, 3, 7, 15}) && p.glyph->tint == Tint::Good);
     CHECK(p.text && p.text->text == "Probe" && (p.text->box == jl::Rect{19, 3, 35, 16}) && p.text->tint == Tint::Text);
     CHECK(p.text && p.text->font.fixedDigits && p.text->font.size == 11);
     CHECK(!p.bar);
 
-    p = pillPlan({62, 20}, line("Probe", Icon::CircleOpen, 3, 10), true, text);
+    p = pillPlan({62, 20}, line("Probe", Icon::CircleOpen, 3, 10), true, measurer);
     CHECK(p.glyph && p.glyph->box.y == 0 && p.text && p.text->box.y == 0 && p.text->tint == Tint::SecondaryText);
     CHECK(p.bar && (p.bar->track == jl::Rect{8, 15, 46, 2}) && p.bar->done.w == 14);
 
-    p = pillPlan({64, 20}, line("", Icon::CircleOpen, 1, 2), false, text);
+    p = pillPlan({64, 20}, line("", Icon::CircleOpen, 1, 2), false, measurer);
     CHECK(p.glyph && p.glyph->box.x == 29 && !p.text);             // alone, in the middle
-    p = pillPlan({26, 20}, line("Probe", Icon::CircleOpen), false, text);
+    p = pillPlan({26, 20}, line("Probe", Icon::CircleOpen), false, measurer);
     CHECK(p.glyph && !p.text);                                     // no room
 }
 
@@ -113,7 +113,7 @@ TEST(theListsSize) {
 
 TEST(aRow) {
     const auto rows = listRows({item("Scan", State::Failed, "Inbox", 3, 10, 0, 1000), item("Import", State::Queued)}, clockOf);
-    ListRowPlan p = listRowPlan({340, 36}, rows[0], text);
+    ListRowPlan p = listRowPlan({340, 36}, rows[0], measurer);
     CHECK(p.glyph && (p.glyph->box == jl::Rect{17, 11, 7, 15}) && p.glyph->tint == Tint::Bad);   // 4.5 and 10.5 go up
     CHECK_EQ(p.texts.size(), 4u);
     CHECK(p.texts[0].text == "3/10" && (p.texts[0].box == jl::Rect{244, 2, 84, 16}) && p.texts[0].align == Align::Right && p.texts[0].font.fixedDigits);
@@ -122,13 +122,13 @@ TEST(aRow) {
     CHECK(p.texts[3].text == "Inbox" && (p.texts[3].box == jl::Rect{34, 17, 202, 16}));
     CHECK(p.bar && (p.bar->track == jl::Rect{12, 32, 316, 2}) && p.bar->tint == Tint::Bad);
 
-    p = listRowPlan({340, 36}, rows[1], text);
+    p = listRowPlan({340, 36}, rows[1], measurer);
     CHECK(p.texts.size() == 2 && p.texts[1].text == "Import" && p.texts[1].box.y == 10 && !p.bar);   // no detail: in the middle
-    p = listRowPlan({100, 36}, rows[0], text);
+    p = listRowPlan({100, 36}, rows[0], measurer);
     CHECK(p.texts[0].box.w == 50 && p.texts.size() == 2);          // half the row at most, and no room for the title
 
-    p = listRowPlan({340, 36}, listRows({}, clockOf)[0], text);
+    p = listRowPlan({340, 36}, listRows({}, clockOf)[0], measurer);
     CHECK(p.texts.size() == 1 && (p.texts[0].box == jl::Rect{12, 10, 316, 16}) && p.texts[0].align == Align::Centre && !p.glyph);
-    p = listRowPlan({340, 36}, listRows(std::vector<Item>(101), clockOf)[99], text);
+    p = listRowPlan({340, 36}, listRows(std::vector<Item>(101), clockOf)[99], measurer);
     CHECK((p.texts[0].box == jl::Rect{34, 10, 294, 16}) && p.texts[0].align == Align::Left);
 }
