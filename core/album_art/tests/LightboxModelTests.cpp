@@ -1,0 +1,322 @@
+#include "album_art/LightboxModel.h"
+#include "common/tests/Check.h"
+#include "common/tests/Fakes.h"
+
+using namespace jl;
+using namespace jl::album_art;
+
+namespace {
+
+RemoteArtwork artwork(const std::string& name, RemoteType type = RemoteType::Front) {
+    return {.sourceId = "s", .sourceName = "S", .thumbnailUrl = "small/" + name, .fullUrl = "full/" + name, .resolution = {}, .type = type, .imageHash = {}, .variants = {}};
+}
+
+struct Window final : LightboxModel::Client {
+    LightboxModel::Decoded decode(SharedBytes bytes) override {
+        const std::string text(bytes->begin(), bytes->end());
+        if (text == "broken" || text.empty()) return {};
+        return {std::make_shared<const std::string>(text), bytesEach};
+    }
+    void changed() override { ++changes; }
+    void filtersChanged() override { events += "filters "; }
+    void close() override { events += "close "; }
+    void cancelled() override { events += "cancelled "; }
+    void chosen(std::vector<ChosenPicture> pictures) override {
+        for (const ChosenPicture& c : pictures) events += *c.artwork.fullUrl + "=" + *static_cast<const std::string*>(c.picture.get()) + " ";
+    }
+    std::string look() { return std::exchange(events, {}); }
+    std::string events;
+    std::size_t bytesEach = 1;
+    int changes = 0;
+};
+
+struct Box {
+    explicit Box(std::vector<RemoteArtwork> results, std::size_t first = 0) : model(LightboxModel::create(std::move(results), first, http, executor, window)) { model->start(); }
+
+    // What the last request brings; others that were cancelled come back first. "": it fails.
+    void arrives(const std::string& body, int status = 200) {
+        http->setAnswer([body, status](const HttpRequest&) -> Result<HttpResponse> {
+            if (body.empty()) return Error{ErrorKind::Timeout, 0, ""};
+            return FakeHttp::text(status, body);
+        });
+        const std::size_t n = http->waiting();
+        for (std::size_t i = 0; i < n; ++i) {
+            http->deliver();
+            executor->runMain();
+        }
+    }
+    std::size_t asked() const { return http->requests().size(); }
+    std::string last() const { return http->requests().back().url; }
+    std::string says() const {
+        const LightboxModel::View& v = model->view();
+        std::string s = v.picture ? *static_cast<const std::string*>(v.picture.get()) : "none";
+        if (v.loading) s += " loading";
+        if (v.error) s += " '" + *v.error + "'";
+        s += v.ticked ? " [x]" : " [ ]";
+        s += v.canTick ? "" : "off";
+        return s + " " + v.confirm + (v.canConfirm ? "" : " off");
+    }
+    static KeyInput key(Key k, std::string text = {}) { return {.key = k, .text = std::move(text)}; }
+
+    std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
+    std::shared_ptr<FakeHttp> http = std::make_shared<FakeHttp>();
+    std::shared_ptr<Window> window = std::make_shared<Window>();
+    std::shared_ptr<LightboxModel> model;
+};
+
+TEST(theFirstPicture) {
+    Box b({artwork("a"), artwork("b", RemoteType::Back)}, 1);
+    CHECK_EQ(b.window->look(), "filters ");
+    CHECK_EQ(b.last(), "full/b");
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected off");
+    CHECK_EQ(b.model->view().info, "2 of 2 - Back from S");
+    CHECK(b.model->view().canStep);
+    b.arrives("B", 404);                                           // what the server says of it doesn't count
+    CHECK_EQ(b.says(), "B [x] Save Selected (1)");
+    b.model->confirm();
+    CHECK_EQ(b.window->look(), "close full/b=B ");
+    b.model->windowClosed();
+    b.model->cancel();
+    CHECK_EQ(b.window->look(), "close ");                          // told already
+}
+
+TEST(theLineAboutIt) {
+    RemoteArtwork a = artwork("a");
+    a.resolution = {600, 599.5};
+    a.variants = {"Vinyl", "Limited Edition"};
+    RemoteArtwork narrow = artwork("b", RemoteType::Other);
+    narrow.resolution = {0, 700};
+    Box b({a, narrow});
+    CHECK_EQ(b.model->view().info, "1 of 2 - Front (Vinyl, Limited Edition) - 600x600 from S");
+    b.model->step(1);
+    CHECK_EQ(b.model->view().info, "2 of 2 - Other from S");
+    b.model->step(1);
+    CHECK_EQ(b.model->view().info.substr(0, 6), "1 of 2");
+    b.model->step(-1);
+    CHECK_EQ(b.model->view().info.substr(0, 6), "2 of 2");
+    CHECK(!Box({a}).model->view().canStep);
+}
+
+TEST(filters) {
+    Box b({artwork("a"), artwork("i", RemoteType::Icon), artwork("b", RemoteType::Booklet), artwork("c", RemoteType::Artist), artwork("d", RemoteType::Artist)});
+    const auto labels = [&] {
+        std::string s;
+        for (const auto& f : b.model->filters()) s += (f.selected ? "<" : "[") + f.label + (f.selected ? ">" : "]");
+        return s;
+    };
+    CHECK_EQ(labels(), "<All (5)>[Front (1)][Booklet (1)][Artist (2)]");   // an icon has none
+    b.window->look();
+    b.model->showFilter(3);
+    CHECK_EQ(labels(), "[All (5)][Front (1)][Booklet (1)]<Artist (2)>");
+    CHECK_EQ(b.window->look(), "filters ");
+    CHECK_EQ(b.model->view().info, "1 of 2 - Artist from S");
+    CHECK_EQ(b.last(), "full/c");
+    b.model->step(-1);
+    CHECK_EQ(b.last(), "full/d");
+    b.model->showFilter(2);
+    CHECK(!b.model->view().canStep);
+    b.model->showFilter(4);                                        // there is none
+    CHECK_EQ(b.model->view().info, "1 of 1 - Booklet from S");
+    b.model->showFilter(0);
+    CHECK_EQ(b.model->view().info, "1 of 5 - Front from S");
+}
+
+TEST(keys) {
+    Box b({artwork("a"), artwork("b", RemoteType::Back)});
+    CHECK(b.model->key(Box::key(Key::Space, " ")));
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected off");
+    b.arrives("A");
+    CHECK(b.model->key(Box::key(Key::Space, " ")));
+    CHECK_EQ(b.says(), "A [ ] Save Selected off");
+    CHECK(b.model->key(Box::key(Key::Space, " ")));
+    CHECK_EQ(b.says(), "A [x] Save Selected (1)");
+    CHECK(b.model->key(Box::key(Key::Right)));
+    CHECK_EQ(b.last(), "full/b");
+    CHECK(b.model->key(Box::key(Key::Left)));
+    CHECK_EQ(b.model->view().info.substr(0, 1), "1");
+    CHECK(b.model->key(Box::key(Key::Character, "3")));
+    CHECK_EQ(b.model->view().info, "1 of 1 - Back from S");
+    CHECK(b.model->key(Box::key(Key::Character, "9")));            // no such filter, but not passed on
+    CHECK_EQ(b.model->view().info, "1 of 1 - Back from S");
+    for (const KeyInput& other : {Box::key(Key::Character, "0"), Box::key(Key::Character, "a"), Box::key(Key::Character, "\xC3\xA9"), Box::key(Key::Up), Box::key(Key::Return)}) CHECK(!b.model->key(other));
+}
+
+// One of each type: another of the same type takes its place.
+TEST(ticks) {
+    Box b({artwork("a"), artwork("a2"), artwork("b", RemoteType::Back)});
+    b.arrives("A");
+    b.model->step(1);
+    CHECK_EQ(b.says(), "none loading [ ] Save Selected (1) off");
+    b.arrives("A2");
+    b.model->setTicked(true);
+    CHECK_EQ(b.says(), "A2 [x] Save Selected (1)");
+    b.model->step(1);
+    b.arrives("B");
+    b.model->setTicked(true);
+    CHECK_EQ(b.says(), "B [x] Save Selected (2)");
+    b.model->step(1);
+    CHECK_EQ(b.says(), "A [ ] Save Selected (2)");                 // known
+    CHECK_EQ(b.asked(), 3u);
+    b.model->confirm();
+    CHECK_EQ(b.window->look(), "filters close full/a2=A2 full/b=B ");
+}
+
+TEST(inTheOrderOfTheTypes) {
+    Box b({artwork("o", RemoteType::Other), artwork("b", RemoteType::Booklet), artwork("a")});
+    b.arrives("O");
+    for (const char* body : {"B", "A"}) {
+        b.model->step(1);
+        b.arrives(body);
+        b.model->setTicked(true);
+    }
+    b.model->confirm();
+    CHECK_EQ(b.window->look(), "filters close full/a=A full/b=B full/o=O ");
+}
+
+// Not as it should be: the tick takes the picture that was there before.
+TEST(aTickWhileItLoads) {
+    Box b({artwork("a"), artwork("b", RemoteType::Back)});
+    b.arrives("A");
+    b.model->step(1);
+    b.model->setTicked(true);
+    CHECK_EQ(b.says(), "none loading [x] Save Selected (2)");
+    b.model->confirm();
+    CHECK_EQ(b.window->look(), "filters close full/a=A full/b=A ");
+}
+
+// Not as it should be: the button counts one that never came, and it is left out without a word.
+TEST(oneThatNeverCame) {
+    Box b({artwork("a"), artwork("a2"), artwork("b", RemoteType::Back)});
+    b.model->step(-1);
+    b.arrives("B");
+    CHECK_EQ(b.says(), "B [ ] Save Selected (1)");
+    b.model->confirm();
+    CHECK_EQ(b.says(), "B [ ] Save Selected off");
+    CHECK_EQ(b.window->look(), "filters ");                        // still open
+    b.model->setTicked(true);
+    b.model->confirm();
+    CHECK_EQ(b.window->look(), "close full/b=B ");
+}
+
+TEST(errors) {
+    Box b({artwork("a")});
+    b.arrives("");
+    CHECK_EQ(b.last(), "small/a");
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected off");
+    b.arrives("");
+    CHECK_EQ(b.says(), "none 'Failed to load image' [x]off Save Selected (1)");
+    CHECK_EQ(b.asked(), 2u);
+    b.model->setTicked(false);                                     // nothing without a picture
+    CHECK_EQ(b.says(), "none 'Failed to load image' [x]off Save Selected (1)");
+    b.model->retry();
+    CHECK_EQ(b.last(), "full/a");
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected (1) off");
+    b.arrives("broken");
+    CHECK_EQ(b.last(), "small/a");
+    b.arrives("broken");
+    CHECK_EQ(b.says(), "none 'Invalid image data' [x]off Save Selected (1)");
+    b.model->retry();
+    b.arrives("");
+    b.arrives("a");
+    CHECK_EQ(b.says(), "a [x] Save Selected (1)");
+}
+
+TEST(missingLinks) {
+    RemoteArtwork small = artwork("a"), full = artwork("b"), none = artwork("c");
+    small.fullUrl = none.fullUrl = none.thumbnailUrl = full.thumbnailUrl = std::nullopt;
+    small.type = RemoteType::Back;
+    Box b({small, full, none});
+    CHECK_EQ(b.last(), "small/a");
+    b.arrives("");
+    CHECK_EQ(b.asked(), 2u);                                       // the same once more
+    CHECK_EQ(b.last(), "small/a");
+    b.arrives("A");
+    // Not as it should be: without the large one's link it isn't equal to itself, and so never ticked.
+    CHECK_EQ(b.says(), "A [ ] Save Selected (1)");
+    b.model->step(1);
+    CHECK_EQ(b.last(), "full/b");
+    b.arrives("");
+    CHECK_EQ(b.asked(), 3u);                                       // there is no small one
+    CHECK_EQ(b.says(), "none 'Failed to load image' [ ]off Save Selected (1)");
+    b.model->retry();
+    b.arrives("B");
+    b.model->step(1);
+    CHECK_EQ(b.asked(), 4u);
+    CHECK_EQ(b.says(), "B 'No image URL available' [ ]off Save Selected (1)");   // the last picture stays
+}
+
+// Not as it should be: the end of the older download takes the newer one's spinner away.
+TEST(quickSteps) {
+    Box b({artwork("a"), artwork("b"), artwork("c")});
+    b.model->step(1);
+    CHECK_EQ(b.asked(), 2u);
+    b.http->deliver();                                             // the first, which was cancelled
+    b.executor->runMain();
+    CHECK_EQ(b.says(), "none [ ]off Save Selected off");
+    b.arrives("B");
+    CHECK_EQ(b.says(), "B [ ] Save Selected (1)");
+    b.model->step(1);
+    b.model->step(-1);                                             // known, but the spinner goes on for the other one
+    CHECK_EQ(b.says(), "B loading [ ] Save Selected (1)");
+    b.arrives("C");
+    CHECK_EQ(b.says(), "B [ ] Save Selected (1)");
+    b.model->step(1);
+    CHECK_EQ(b.asked(), 4u);                                       // what came for a picture that isn't shown isn't kept
+}
+
+TEST(whatIsKept) {
+    std::vector<RemoteArtwork> many;
+    for (int i = 0; i < 12; ++i) many.push_back(artwork(std::to_string(i)));
+    Box b(many);
+    b.arrives("x");
+    for (int i = 1; i < 11; ++i) {
+        b.model->step(1);
+        b.arrives("x");
+    }
+    CHECK_EQ(b.asked(), 11u);
+    b.model->step(-1);
+    CHECK_EQ(b.asked(), 11u);
+    b.model->step(1);
+    b.model->step(1);
+    b.arrives("x");
+    b.model->step(1);                                              // the first again: ten newer ones have come
+    CHECK_EQ(b.asked(), 13u);
+
+    Box large(many);
+    large.window->bytesEach = 40 * 1024 * 1024;                    // two of these
+    large.arrives("x");
+    for (int i = 0; i < 2; ++i) {
+        large.model->step(1);
+        large.arrives("x");
+    }
+    large.model->step(-1);
+    CHECK_EQ(large.asked(), 3u);
+    large.model->step(-1);
+    CHECK_EQ(large.asked(), 4u);
+}
+
+// Not as it should be: the download that closing ends counts as failed, and the small picture is asked for.
+TEST(closing) {
+    Box b({artwork("a")});
+    b.model->cancel();
+    CHECK_EQ(b.window->look(), "filters close cancelled ");
+    const std::weak_ptr<LightboxModel> model = b.model;
+    b.model.reset();
+    CHECK(!model.expired());
+    b.arrives("A");
+    CHECK_EQ(b.last(), "small/a");
+    b.arrives("a");
+    CHECK(model.expired());
+    CHECK_EQ(b.asked(), 2u);
+}
+
+TEST(closedByItsTitleBar) {
+    Box b({artwork("a")});
+    b.model->windowClosed();
+    b.model->windowClosed();
+    CHECK_EQ(b.window->look(), "filters cancelled ");
+    b.arrives("A");                                                // not cancelled
+    CHECK_EQ(b.asked(), 1u);
+}
+
+}  // namespace

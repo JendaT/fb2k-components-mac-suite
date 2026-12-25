@@ -18,13 +18,19 @@ struct SearchEvents {
 
 inline constexpr Millis kSearchTimeout{45000};
 
+struct OnlineSearch {
+    virtual ~OnlineSearch() = default;
+    virtual void search(const TrackInfo& track) = 0;               // ends the one before without a word
+    virtual void cancel() = 0;                                     // no event comes after it
+};
+
 // Asks all sources at once and puts together what they find. Owned by a shared_ptr; main thread.
-class ArtworkSearch final : public std::enable_shared_from_this<ArtworkSearch> {
+class ArtworkSearch final : public OnlineSearch, public std::enable_shared_from_this<ArtworkSearch> {
 public:
     ArtworkSearch(ArtworkSources sources, std::shared_ptr<Executor> executor, std::function<bool()> online, std::shared_ptr<Log> log, SearchEvents events);
 
-    void search(const TrackInfo& track);                           // ends the one before without a word
-    void cancel();                                                 // no event comes after it
+    void search(const TrackInfo& track) override;
+    void cancel() override;
     bool searching() const { return searching_; }
 
 private:

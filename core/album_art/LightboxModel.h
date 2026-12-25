@@ -1,0 +1,103 @@
+#pragma once
+
+#include "album_art/HeroImageSet.h"
+#include "album_art/RemoteArtwork.h"
+#include "common/Collections.h"
+#include "common/Http.h"
+#include "common/Input.h"
+
+JL_COMPONENT_BEGIN(album_art)
+
+struct ChosenPicture { RemoteArtwork artwork; AnyPicture picture; };
+
+// The window over the panel that shows what a search has found in full size, one at a time, and lets the user tick one of each
+// type to save. The window, its controls and the pictures are the platform's. Main thread.
+//
+// It lives as long as a download is under way, also when the window has gone.
+class LightboxModel final : public std::enable_shared_from_this<LightboxModel> {
+public:
+    // From the top: the filters, the picture between the arrows, the line about it, the tick, and the bar with the two buttons.
+    static constexpr Size kSize{700, 600};
+    static constexpr double kFiltersTop = 12, kFiltersHeight = 24, kFiltersGap = 8;
+    static constexpr double kPictureTop = 12, kPictureSide = 50, kPictureBottom = 8;   // under the filters, over the line
+    static constexpr double kPictureShade = 0.05;                  // black behind it
+    static constexpr double kArrowSide = 8, kArrowSize = 36;
+    static constexpr double kInfoSide = 20, kInfoHeight = 18, kInfoBottom = 4, kInfoSize = 12;
+    static constexpr double kErrorUp = 12, kErrorNarrower = 40, kErrorSize = 13, kRetryTop = 8;   // the error over the picture's middle, "Retry" under it
+    static constexpr double kTickBottom = 8;
+    static constexpr double kBarHeight = 50, kBarSide = 20;
+    static constexpr const char *kTitle = "Select Artwork", *kTick = "Include this image", *kCancel = "Cancel", *kRetry = "Retry", *kConfirm = "Save Selected";
+
+    static constexpr std::size_t kMostPictures = 10, kMostBytes = 96 * 1024 * 1024;   // kept, so that going back doesn't load them again
+
+    struct Decoded { AnyPicture picture; std::size_t bytes = 0; };   // null if it is broken
+    struct Client {                                                // the last three: at most one of cancelled and chosen, once
+        virtual ~Client() = default;
+        virtual Decoded decode(SharedBytes bytes) = 0;
+        virtual void changed() = 0;                                // view()
+        virtual void filtersChanged() = 0;                         // filters()
+        virtual void close() = 0;
+        virtual void cancelled() = 0;
+        virtual void chosen(std::vector<ChosenPicture> pictures) = 0;   // in the order of the types, never empty
+    };
+    struct View {
+        AnyPicture picture;
+        bool loading = false;
+        std::optional<std::string> error;                          // with "Retry"
+        std::string info;
+        bool canStep = false;
+        bool ticked = false, canTick = false;
+        std::string confirm = kConfirm;
+        bool canConfirm = false;
+    };
+    struct Filter { std::optional<RemoteType> type; std::string label; bool selected = false; };   // no type: all
+
+    // results isn't empty.
+    static std::shared_ptr<LightboxModel> create(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<HttpClient> http,
+                                                 std::shared_ptr<Executor> executor, std::shared_ptr<Client> client);
+    void start();                                                  // once, when the controls are there
+
+    const View& view() const { return view_; }
+    std::vector<Filter> filters() const;
+
+    void step(int by);
+    void showFilter(std::size_t which);                            // of filters()
+    void setTicked(bool on);                                       // nothing without a picture
+    void retry() { load(false); }
+    bool key(const KeyInput& key);                                 // false: not one of its own
+    void cancel();
+    void confirm();
+    void windowClosed();                                           // by its title bar, or because of close()
+
+private:
+    LightboxModel(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor,
+                  std::shared_ptr<Client> client);
+
+    const RemoteArtwork& shown() const { return results_[shown_[at_]]; }
+    void show();
+    void load(bool small);
+    void landed(std::size_t result, const std::string& url, bool small, SharedBytes bytes);
+    void take(const AnyPicture& picture);
+    void fail(const char* message);
+    void updateTick();
+    void updateConfirm();
+
+    const std::vector<RemoteArtwork> results_;
+    const std::shared_ptr<HttpClient> http_;
+    const std::shared_ptr<Executor> executor_;
+    const std::shared_ptr<Client> client_;
+
+    std::optional<RemoteType> filter_;
+    std::vector<std::size_t> shown_;                               // places in results_
+    std::size_t at_;                                               // in shown_
+    AnyPicture picture_;                                           // the last one that came. It stays while the next one loads, and a tick takes it
+    std::map<RemoteType, std::size_t> ticked_;
+    std::map<RemoteType, AnyPicture> pictures_;                    // of the ticked, and of some that were
+    std::optional<RemoteType> preticked_;
+    BoundedCache<std::string, AnyPicture> cache_{kMostPictures, kMostBytes};
+    CancelToken download_;
+    View view_;
+    bool told_ = false;                                            // the client knows how it ended
+};
+
+JL_COMPONENT_END

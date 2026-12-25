@@ -1,0 +1,56 @@
+#include "album_art/PanelSearch.h"
+
+JL_COMPONENT_BEGIN(album_art)
+
+PanelSearch::PanelSearch(const MakeSearch& make, std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, PanelFooter& footer, std::shared_ptr<Client> client)
+    : footer_(footer), client_(std::move(client)), strip_(std::move(http), std::move(executor), *this),
+      search_(make({.started = life_.guard([this] { footer_.searchStarted(); }),
+                    .progress = life_.guard([this](const std::string& text) { footer_.searching(text); }),
+                    .found = life_.guard([this](const std::vector<RemoteArtwork>& artwork) { strip_.setResults(artwork); }),
+                    .failed = life_.guard([this](const SourceError& error) { footer_.showPassingError(error.message); }),
+                    .completed = life_.guard([this] { footer_.searchCompleted(strip_.results()); })})) {}   // some small pictures may still be on their way
+
+void PanelSearch::start(const std::optional<TrackInfo>& track) {
+    if (!track) return;
+    if (!track->searchable()) {
+        footer_.showError(kFooterNoTags);
+        return;
+    }
+    forgetResults();
+    search_->search(*track);
+}
+
+void PanelSearch::cancel() {
+    search_->cancel();
+    strip_.cancel();
+    footer_.hide();
+}
+
+void PanelSearch::clear() {
+    search_->cancel();
+    strip_.cancel();
+    forgetResults();
+    footer_.hide();
+}
+
+void PanelSearch::forgetResults() { strip_.forget(); }
+
+std::vector<RemoteArtwork> PanelSearch::results() const {
+    std::vector<RemoteArtwork> all;
+    for (std::size_t i = 0; i < strip_.results(); ++i) all.push_back(strip_.result(i));
+    return all;
+}
+
+AnyPicture PanelSearch::thumbnail(SharedBytes bytes) { return std::make_shared<const FooterThumbnail>(client_->thumbnail(std::move(bytes))); }
+
+void PanelSearch::showThumbnails(const std::vector<ThumbnailStrip::Item>& items) {
+    std::vector<FooterThumbnail> thumbnails;
+    for (const ThumbnailStrip::Item& item : items) {
+        FooterThumbnail t = *static_cast<const FooterThumbnail*>(item.picture.get());
+        t.label = remoteTypeName(strip_.result(item.result).type);
+        thumbnails.push_back(std::move(t));
+    }
+    footer_.showThumbnails(std::move(thumbnails));
+}
+
+JL_COMPONENT_END

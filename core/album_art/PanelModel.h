@@ -111,6 +111,7 @@ public:
 
     void stepType(int by);                                         // Classic's arrows
     void refresh();
+    void showSaved(const AnyPicture& picture) { if (!hero_) parts_.view->showImage(picture); }   // Hero shows it once a fetch has brought it
     std::vector<MenuItem> menu(bool online, bool saveRemembered) const;
     void choose(int menuId);
 

@@ -22,6 +22,18 @@ struct FooterThumbnail {
     std::optional<std::string> label;                              // what it shows
 };
 
+// What a search and a save say in the panel.
+struct PanelFooter {
+    virtual ~PanelFooter() = default;
+    virtual void searchStarted() = 0;                              // an error that was to go away by itself no longer does
+    virtual void searching(std::optional<std::string> message) = 0;   // without the dots. Takes the small pictures away
+    virtual void searchCompleted(std::size_t results) = 0;         // an error if there are none, also over the search's own
+    virtual void showThumbnails(std::vector<FooterThumbnail> thumbnails) = 0;
+    virtual void showError(std::optional<std::string> message) = 0;   // stays, unless an earlier one is about to go away: that takes it along
+    virtual void showPassingError(std::optional<std::string> message) = 0;   // goes away after a while
+    virtual void hide() = 0;
+};
+
 // One line of text, centred across its box and from its top down. A label's box is lower than some fonts' lines are high.
 struct FooterText {
     std::string text;
@@ -45,7 +57,7 @@ struct FooterPlan {
 
 // The strip under the picture, in both views: a search with its moving dots and "Cancel", the small pictures it has found, or
 // an error. It is there unless it is idle. Main thread.
-class FooterModel {
+class FooterModel final : public PanelFooter {
 public:
     static constexpr double kHeight = 80;
     static constexpr Millis kDotsPause{400}, kErrorStays{3000};
@@ -64,13 +76,13 @@ public:
     FooterModel(const FooterModel&) = delete;
     FooterModel& operator=(const FooterModel&) = delete;
 
-    void searchStarted();                                          // an error that was to go away by itself no longer does
-    void searching(std::optional<std::string> message);            // without the dots. Takes the small pictures away
-    void searchCompleted(std::size_t results);                     // an error if there are none, also over the search's own
-    void showThumbnails(std::vector<FooterThumbnail> thumbnails);
-    void showError(std::optional<std::string> message);            // stays, unless an earlier one is about to go away: that takes it along
-    void showPassingError(std::optional<std::string> message);     // goes away after kErrorStays
-    void hide();
+    void searchStarted() override;
+    void searching(std::optional<std::string> message) override;
+    void searchCompleted(std::size_t results) override;
+    void showThumbnails(std::vector<FooterThumbnail> thumbnails) override;
+    void showError(std::optional<std::string> message) override;
+    void showPassingError(std::optional<std::string> message) override;
+    void hide() override;
     void stopDots();                                               // the view is off its window. The next word of a search starts them again
 
     FooterState state() const { return state_; }

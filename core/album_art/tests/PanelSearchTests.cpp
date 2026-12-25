@@ -1,0 +1,153 @@
+#include "album_art/PanelSearch.h"
+#include "common/tests/Check.h"
+#include "common/tests/Fakes.h"
+
+using namespace jl;
+using namespace jl::album_art;
+
+namespace {
+
+RemoteArtwork artwork(const std::string& name, RemoteType type = RemoteType::Front) {
+    return {.sourceId = "s", .sourceName = "S", .thumbnailUrl = "https://a.example/small/" + name, .fullUrl = "https://a.example/" + name, .resolution = {}, .type = type, .imageHash = {}, .variants = {}};
+}
+TrackInfo track(std::string album = "Album") {
+    TrackInfo t;
+    t.artist = "Artist";
+    t.album = std::move(album);
+    return t;
+}
+
+struct Search final : OnlineSearch {
+    explicit Search(std::string& log) : story(log) {}
+    void search(const TrackInfo& t) override { story += "search " + t.album + "|"; }
+    void cancel() override { story += "cancel|"; }
+    std::string& story;
+};
+struct Footer final : PanelFooter {
+    explicit Footer(std::string& log) : story(log) {}
+    void searchStarted() override { story += "started|"; }
+    void searching(std::optional<std::string> message) override { story += *message + "|"; }
+    void searchCompleted(std::size_t results) override { story += "completed " + std::to_string(results) + "|"; }
+    void showThumbnails(std::vector<FooterThumbnail> thumbnails) override {
+        story += "shows";
+        for (const FooterThumbnail& t : thumbnails) story += " " + t.label.value_or("?") + ":" + *static_cast<const std::string*>(t.picture.get()) + ":" + std::to_string(static_cast<int>(t.size.w));
+        story += "|";
+    }
+    void showError(std::optional<std::string> message) override { story += "error " + *message + "|"; }
+    void showPassingError(std::optional<std::string> message) override { story += "passing error " + *message + "|"; }
+    void hide() override { story += "hides|"; }
+    std::string& story;
+};
+struct Pictures final : PanelSearch::Client {
+    FooterThumbnail thumbnail(SharedBytes bytes) override {
+        const std::string text = bytes ? std::string(bytes->begin(), bytes->end()) : "-";
+        return {.picture = std::make_shared<const std::string>(text), .size = {static_cast<double>(text.size()), 1}, .label = {}};
+    }
+};
+
+struct Panel {
+    Panel() {
+        http->setAnswer([](const HttpRequest& r) -> Result<HttpResponse> { return FakeHttp::text(200, r.url.substr(r.url.rfind('/') + 1)); });
+        search = std::make_unique<PanelSearch>([this](SearchEvents e) { events = std::move(e); return std::make_shared<Search>(story); }, http, executor, footer, std::make_shared<Pictures>());
+    }
+    std::string look() { return std::exchange(story, {}); }
+    void deliverAll() {
+        http->deliverAll();
+        executor->runMain();
+    }
+    std::string story;
+    Footer footer{story};
+    std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
+    std::shared_ptr<FakeHttp> http = std::make_shared<FakeHttp>();
+    SearchEvents events;
+    std::unique_ptr<PanelSearch> search;
+};
+
+TEST(aSearch) {
+    Panel p;
+    p.search->start(track());
+    CHECK_EQ(p.look(), "search Album|");                           // the footer waits for its start
+    p.events.started();
+    p.events.progress("Searching S");
+    p.events.found({artwork("one"), artwork("three", RemoteType::Booklet)});
+    CHECK_EQ(p.look(), "started|Searching S|");
+    p.deliverAll();
+    CHECK_EQ(p.look(), "shows Front:one:3|shows Front:one:3 Booklet:three:5|");
+    CHECK_EQ(p.search->results().size(), 2u);
+    CHECK_EQ(p.search->results()[1].fullUrl.value_or(""), "https://a.example/three");
+    CHECK_EQ(p.search->resultAt(1), std::optional<std::size_t>(1));
+    p.events.completed();
+    CHECK_EQ(p.look(), "completed 2|");
+    p.events.failed({ArtworkError::Timeout, "Search timed out"});
+    CHECK_EQ(p.look(), "passing error Search timed out|");
+}
+
+TEST(whatCannotBeSearchedFor) {
+    Panel p;
+    p.events.found({artwork("one")});
+    p.deliverAll();
+    p.look();
+    p.search->start(std::nullopt);
+    CHECK_EQ(p.look(), "");
+    p.search->start(track(""));
+    CHECK_EQ(p.look(), "error Insufficient metadata for search|");
+    CHECK_EQ(p.search->results().size(), 1u);                      // the old ones stay
+    p.search->start(track());
+    CHECK_EQ(p.look(), "search Album|");
+    CHECK(p.search->results().empty());
+    p.events.completed();
+    CHECK_EQ(p.look(), "completed 0|");
+}
+
+// Not as it should be: the cancelled downloads bring the small pictures back.
+TEST(cancelKeepsTheResults) {
+    Panel p;
+    p.events.found({artwork("one")});
+    p.search->cancel();
+    CHECK_EQ(p.look(), "cancel|hides|");
+    CHECK_EQ(p.search->results().size(), 1u);
+    p.deliverAll();
+    CHECK_EQ(p.look(), "shows Front:-:1|");
+    CHECK(p.search->resultAt(0).has_value());
+}
+
+TEST(clearForgetsThem) {
+    Panel p;
+    p.events.found({artwork("one")});
+    p.search->clear();
+    CHECK_EQ(p.look(), "cancel|hides|");
+    CHECK(p.search->results().empty());
+    p.deliverAll();
+    CHECK_EQ(p.look(), "");
+    CHECK(!p.search->resultAt(0));
+}
+
+TEST(forgottenWhileItSearches) {
+    Panel p;
+    p.search->start(track());
+    p.events.found({artwork("one")});
+    p.search->forgetResults();                                     // after a save
+    p.look();
+    p.events.found({artwork("one"), artwork("two")});
+    p.deliverAll();
+    CHECK_EQ(p.look(), "shows Front:one:3|shows Front:one:3 Front:two:3|");
+}
+
+// The search may outlive the panel for a moment, and isn't told: cancelling it would stop another panel's too.
+TEST(thePanelHasGone) {
+    Panel p;
+    p.search->start(track());
+    p.events.found({artwork("one")});
+    p.look();
+    p.search.reset();
+    CHECK_EQ(p.look(), "");
+    p.events.started();
+    p.events.progress("Searching S");
+    p.events.found({artwork("two")});
+    p.events.failed({});
+    p.events.completed();
+    p.deliverAll();
+    CHECK_EQ(p.look(), "");
+}
+
+}  // namespace
