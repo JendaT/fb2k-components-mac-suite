@@ -49,6 +49,9 @@ public:
     virtual void playbackStopped() = 0;
     virtual void queueChanged() = 0;
 
+    // On Windows the window's own quit comes first and has done both already (PanelInput::quitting in fb2k/PanelView.h): then
+    // neither does anything.
+    //
     // At quit, after the gate has closed: plain writes, with nothing that could start a worker. Column widths that wait for a
     // gesture's end, and the position. May throw.
     virtual void saveForQuit() = 0;

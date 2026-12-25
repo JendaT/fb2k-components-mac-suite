@@ -242,6 +242,19 @@ void testShow(size_t a) {
     tellItemEvents();
     CHECK(heldOriginLabel(browser) == "A", "undone, it is");
     CHECK(heldOriginLabel(a).empty(), "a playlist with no origin");
+
+    g_context = "an origin with no list";
+    CHECK(showTracksAt(a, {1, 2}), "shown again");
+    auto &kept = fake_host::state().playlists[browser].properties[pfc::print_guid(kRouterOriginProperty).c_str()];
+    const std::string written = kept;
+    jl_router::Origin bare = *originOfIndex(browser);
+    bare.hasList = false;
+    kept = jl_router::encodeOrigin(bare).value();
+    CHECK(heldOriginLabel(browser).empty(), "says nothing of what is held");
+    browsingVerbs().originWritten(browser);
+    kept = written;
+    g_calls.clear();
+    CHECK(heldOriginLabel(browser) == "A" && calls("playlist_get_all_items") == 1, "and forgets what was known, so the next is looked at");
     settle();
     g_log.clear();
     fake_host::state().log.clear();
@@ -274,6 +287,21 @@ void testFound(size_t a, size_t b) {
     CHECK(showFound(tracksOf(a), {"x", "", "{G}", "album", "x|y"}, nullptr, hold) && originOfIndex(browser)->entity == "{G}/album/x|y",
           "a container's");
 
+    g_context = "a set too big for main";
+    auto many = [](size_t count) {
+        metadb_handle_list tracks;
+        const auto track = std::make_shared<metadb_handle>(fake_host::Track{"same", 0, 1, {}});
+        for (size_t i = 0; i < count; i++) tracks.add_item(track);
+        return tracks;
+    };
+    CHECK(showFound(many(10000), words, nullptr, hold) && hold->setHash == trackSetOf(many(10000)).hash, "as many as are hashed there");
+    CHECK(showFound(many(10001), words, nullptr, hold) && hold && !hold->setHash, "one more isn't");
+    CHECK(browserHoldsShow(*hold), "held all the same");
+    tellItemEvents();
+    profileLayouts().markItems(browser);
+    CHECK(!browserHoldsShow(*hold), "until the next change of the set");
+    CHECK(showFound(tracksOf(a), {"x", "", "{G}", "album", "x|y"}, nullptr, hold), "an album again");
+
     g_context = "a radio";
     CHECK(!browserHoldsRadio(), "not an album");
     settle();
@@ -295,6 +323,14 @@ void testFound(size_t a, size_t b) {
     CHECK(browserHoldsRadio() && heldOriginLabel(browser).empty(), "sorted, it is still the radio, though no more the list");
     settle();
     EXPECT("nothing else to hear", {});
+
+    CHECK(showFound(tracksOf(b), {"Radio: b", "", kTidal, "radio", "tidal://track/1"}, nullptr, hold), "shown again");
+    std::swap(items[0], items[1]);
+    g_seen[browser] = items;
+    profileLayouts().markDirty(browser);
+    CHECK(browserHoldsRadio(), "sorted before anybody asked, it is known too");
+    settle();
+    EXPECT("still nothing to hear", {});
 
     CHECK(resolvePanelKindPin(KindRoleBind::Browser, std::nullopt, std::nullopt).kind == PlaylistKind::Radio, "a Browser panel");
     CHECK(resolvePanelKindPin(KindRoleBind::None, refAt(browser), std::nullopt).kind == PlaylistKind::Radio, "any panel on it");

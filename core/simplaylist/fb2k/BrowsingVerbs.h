@@ -93,6 +93,10 @@ struct BrowserContent {
     bool operator==(const BrowserContent &other) const = default;
 };
 
+// The playlist property the router keeps an origin in. A BrowsingRouter writes it under this GUID, as originWritten and
+// browserHoldsRadio read it without the router. {DD853FBA-303E-46A6-86E4-6E6BD2010B53}
+inline constexpr GUID kRouterOriginProperty = {0xDD853FBA, 0x303E, 0x46A6, {0x86, 0xE4, 0x6E, 0x6B, 0xD2, 0x01, 0x0B, 0x53}};
+
 class BrowsingVerbs {
 public:
     // All of it outlives this.
@@ -100,7 +104,9 @@ public:
         BrowsingRouter &router;
         ProfileLayouts &layouts;
         std::string componentFile;                         // the source of the origins it writes
-        std::function<int64_t()> readMode;                 // the switch, storedMode() where nothing else has a say
+        // The switch as it counts: effectiveBrowsingMode(none, kBrowsingOffered, storedMode) of simplaylist/BrowsingPrefs.h
+        // and BrowsingOffered.h. The router's reads of router::kModeKey have to go through the same.
+        std::function<int64_t()> readMode;
         std::function<void(const PlaylistRef &saved, std::string_view kind)> markSavedRadio;
         BrowsingTrace &trace;
     };

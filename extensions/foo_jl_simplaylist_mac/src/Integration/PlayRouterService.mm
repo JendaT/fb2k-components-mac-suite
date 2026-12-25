@@ -44,6 +44,14 @@ const char *roleWord(jl_router::Role role) {
 }
 #endif
 
+constexpr bool sameGuid(const GUID &a, const GUID &b) {
+    for (size_t i = 0; i < 8; i++) {
+        if (a.Data4[i] != b.Data4[i]) return false;
+    }
+    return a.Data1 == b.Data1 && a.Data2 == b.Data2 && a.Data3 == b.Data3;
+}
+static_assert(sameGuid(kRouterOriginProperty, jl_router::kOriginProperty), "BrowsingVerbs reads the origins the router writes");
+
 jl_router::Instance &instance();
 BrowsingVerbs &verbs();
 

@@ -69,7 +69,9 @@ struct PanelInput {
     virtual void firstDrawn() = 0;                                 // once, after the list's first paint: status providers wait for it
     virtual void resized() = 0; virtual void shownChanged() = 0; virtual void focusChanged(bool focused) = 0;   // focusChanged: takes and gives back the host's selection holder
     virtual void themeChanged() = 0;                               // fonts too: every measured thing is stale
-    virtual void quitting() = 0;                                   // let go of tracks, lists and streams; the window may outlive it
+    // Saves, then lets go of tracks, lists and streams: EventPanel's saveForQuit and stopForQuit (PanelEvents.h), once,
+    // whichever is asked first. On Windows this is, before PanelCallbacks::quit; the Mac doesn't call it. The window may outlive it.
+    virtual void quitting() = 0;
     virtual std::string configuration() const = 0; virtual void configure(std::string_view words) = 0;   // the jl_* words; anything unknown is ignored
     // Painting: asked in paint, changes nothing
     virtual RowPaintPlan listPlan(const Rect& visible) const = 0;  // in document points; says which style, holds selection, focus, playing row, matches and drop mark

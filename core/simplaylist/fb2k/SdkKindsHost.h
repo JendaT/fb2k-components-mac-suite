@@ -18,7 +18,8 @@ JL_COMPONENT_BEGIN(simplaylist)
 
 class SdkKindsHost : public PlaylistKindsHost {
 public:
-    // versionLine is said in the console once, when the watch begins. The other two outlive this.
+    // versionLine is said in the console once, when the watch begins: jl_kinds::versionName() of shared/jl_playlist_kinds.h.
+    // The other two outlive this.
     SdkKindsHost(BrowsingVerbs &verbs, SettingsStore &settings, std::string versionLine)
         : m_verbs(verbs), m_settings(settings), m_versionLine(std::move(versionLine)) {}
 

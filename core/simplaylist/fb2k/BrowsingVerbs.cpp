@@ -16,13 +16,10 @@ JL_COMPONENT_BEGIN(simplaylist)
 
 namespace {
 
-// The router's origin property on a playlist. {DD853FBA-303E-46A6-86E4-6E6BD2010B53}
-constexpr GUID kOriginProperty = {0xDD853FBA, 0x303E, 0x46A6, {0x86, 0xE4, 0x6E, 0x6B, 0xD2, 0x01, 0x0B, 0x53}};
-
 // The origin from the property itself: not through the router, which may be inside its own write, and whatever the mode.
 std::optional<router::Origin> originProperty(size_t playlist) {
     pfc::array_t<uint8_t> bytes;
-    if (!playlist_manager_v2::get()->playlist_get_property(playlist, kOriginProperty, bytes)) return std::nullopt;
+    if (!playlist_manager_v2::get()->playlist_get_property(playlist, kRouterOriginProperty, bytes)) return std::nullopt;
     return router::decodeOrigin(bytes.get_ptr(), bytes.get_size());
 }
 

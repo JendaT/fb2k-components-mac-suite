@@ -545,13 +545,20 @@ void testQuit(SimPlaylistController *one) {
     const auto alive = fake_host::tracksAlive.load();
     auto place = std::make_unique<QuitGate::Entry>(hostQuitGate().enter());
     CHECK((bool)*place, "a worker is in the host");
+    // A header's sort whose answer waits for main. What it was started with goes when it is stopped.
+    std::shared_ptr<void> sorting(nullptr, [](void *) { note(std::string("stop sorts") + (hostIsShuttingDown() ? "" : " early")); });
+    SdkPlaylistHost lists;
+    const SortJobPtr sort = lists.startSortOrder(lists.allTracks(refAt(0)), "%title%", false,
+                                                 [sorting](std::optional<std::vector<size_t>>) { note("sorted"); });
+    sorting.reset();
+    CHECK((bool)sort && taken().empty(), "a sort is out");
     g_quitting = true;
     g_saveFails = true;
     const auto start = std::chrono::steady_clock::now();
     manager().shutdownCallbacks();
     CHECK(std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(990), "it is waited for, for a second");
     EXPECT("the parts in turn", {
-        "stop router", "stop kinds", "stop search", "stop welcome", "stop status", "stop art", "stop builder",
+        "stop router", "stop kinds", "stop sorts", "stop search", "stop welcome", "stop status", "stop art", "stop builder",
         "one: store columns", "console: [SimPlaylist] Save on shutdown failed", "one: cancel detection", "one: release tracks",
         "layouts", "stop playing guard with 1+2+1", "stop library sort with 1+1+1", "stop finder open with 1+1+1",
         "console: [SimPlaylist] 1 background task(s) still running at quit"});
