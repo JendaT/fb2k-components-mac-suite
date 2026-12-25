@@ -87,10 +87,12 @@ kernel void layout(constant U& u [[buffer(0)]], const device State& s [[buffer(8
             int most = k == 0 ? 26 + int(h2 * 36) : k == 1 ? 4 + int(h2 * 9) : 1 + int(h2 * h2 * 6), least = k == 0 ? 7 : k == 1 ? 2 : 1;
             most = max(1, int(most * fine)); least = max(1, int(least * fine));
             float tol = k == 2 ? 0.022 : k == 1 ? 0.075 : 0.05; int j = i + 1; float2 e0 = k == 0 ? left : meanAt(env, n, i, r), e1 = meanAt(env, n, j, r);
-            for (; j < min(n, i + most); ++j) {                                              // may the piece take column j as well?
-                float2 b = meanAt(env, n, j, r); float miss = 0;
-                for (int q = i; q <= j; ++q) miss = max(miss, max2(abs(meanAt(env, n, q, r) - mix(e0, b, float(q - i) / float(j - i)))));
-                if (j - i >= least && miss > tol) break; e1 = b;
+            // may the piece take column j as well? Every column passed bounds the slopes that still come within tol of it
+            bool off = max2(abs(meanAt(env, n, i, r) - e0)) > tol; float2 flat = -1e9, steep = 1e9;
+            for (; j < min(n, i + most); ++j) {
+                float2 b = meanAt(env, n, j, r), slope = (b - e0) / float(j - i);
+                if (j - i >= least && (off || any(slope < flat) || any(slope > steep))) break; e1 = b;
+                flat = max(flat, slope - tol / float(j - i)); steep = min(steep, slope + tol / float(j - i));
             }
             if (j == i + 1) e1 = k == 0 ? meanAt(env, n, j, r) : e0;
             float2 over = 0; for (int q = i; q < j; ++q) { float f = j - i > 1 ? float(q - i) / float(j - i - 1) : 0; over = max(over, meanAt(env, n, q, r) - mix(e0, e1, f)); }

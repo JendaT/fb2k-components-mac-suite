@@ -430,7 +430,7 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 ## Waveform Seekbar
 
-### [Unreleased]
+### [2.3.0] - 2026-12-25
 
 #### Added
 - **Cosmos**: A seventh category with four designs built from 3D fractals: Basilica, Hollow Moon, Shipyard and Daybreak.

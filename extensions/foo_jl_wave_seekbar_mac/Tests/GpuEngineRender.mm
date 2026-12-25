@@ -794,7 +794,7 @@ int timing(const std::string& only) {
         }
         printf("\n");
         // What a design builds when it starts: its slowest frame among the first 90, the lowest of three starts
-        for (const Size& size : {Size{2000, 130, "2000x130"}, Size{4096, 366, "4096x366"}}) {
+        for (const Size& size : {Size{2000, 130, "2000x130"}, Size{4096, 366, "4096x366"}, Size{4096, 24, "4096x24"}}) {
             double slowest = 1e9, sum = 1e9;
             for (int start = 0; start < 3; ++start) {
                 Player player(device, queue, program, size, true, track, design.slug);
