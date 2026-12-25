@@ -2,11 +2,8 @@
 //  PlaylistFindIndex.h
 //  foo_simplaylist_mac
 //
-//  Find in the playlist's index (H4, unified-search design S37): the own engine's text of every track of a playlist,
-//  row i its track i (LocalSearch.h's ownSearchText, its eight fields joined and folded), built off main.
-//
-//  The tracks are read on main, in one playlist_get_all_items; the texts on a serial utility queue, the shutdown gate
-//  held (Core/ShutdownGate.h). The result comes back on main.
+//  core/simplaylist/fb2k/FindIndex.h with the own engine's text (LocalSearch.h's ownSearchText, its eight fields joined
+//  and folded), built on a serial utility lane, the shutdown gate held (Core/ShutdownGate.h).
 //
 
 #pragma once

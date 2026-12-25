@@ -2,7 +2,7 @@
 
 Added 2026-07-07 (post-1.5.0). Implementation: `core/simplaylist/fb2k/PlayingPlaylistGuard.cpp`
 (started by `src/Integration/PlaylistPolicies.mm`), its decision in
-`src/Core/PlayingGuardDecision.h` (table test `Tests/PlayingGuardDecisionTests.cpp`), config key
+`core/simplaylist/PlayingGuardDecision.h` (table test `tests/PlayingGuardDecisionTests.cpp` there), config key
 `keep_playing_playlist` (default on), checkbox on the Behavior preferences page.
 
 ## The problem
@@ -66,7 +66,7 @@ empty.
   playlist is in range → restore with `set_playing_playlist(itemPlaylist)` and
   log to console. Config is read first, so a disabled guard touches no
   playback or playlist state.
-- A 2s `NSTimer` backstops redirects that don't touch playlist contents
+- A 2s timer backstops redirects that don't touch playlist contents
   (e.g. re-clicking the same ReFacets row). Cost is a config read and three
   in-process virtual calls per tick (item location, playing playlist, playlist
   count).
