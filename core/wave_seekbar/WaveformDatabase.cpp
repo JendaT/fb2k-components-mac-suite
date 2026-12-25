@@ -337,6 +337,7 @@ void WaveformDatabase::upgradeIndexesLocked() {
     Database& db = *opened.value();
     db.execute(kBuildTimeout);
     db.execute("PRAGMA synchronous=NORMAL;");
+    db.interruptWhile(&m_closing);      // quitting
 
     const std::pair<const char*, const char*> indexes[] = {
         { "idx_waveforms_accessed", "waveforms" },
@@ -344,7 +345,6 @@ void WaveformDatabase::upgradeIndexesLocked() {
         { "idx_features_accessed", "waveform_features" },
     };
     for (const auto& [index, table] : indexes) {
-        if (m_closing) return;
         const std::string name = index;
         int count = 0;
         if (const auto columns = db.prepare("PRAGMA index_info(" + name + ")")) {

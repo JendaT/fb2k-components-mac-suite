@@ -485,9 +485,8 @@ TEST(quittingWhileTheIndexesAreBuilt) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
     b.cache.close();
     build.join();
-    // Built or not, never half
+    // Stopped in the middle, and undone
     Direct direct(b.file.path);
-    const long long columns = direct.number("SELECT COUNT(*) FROM pragma_index_info('idx_waveforms_accessed')");
-    CHECK(columns == 1 || columns == 2);
+    CHECK_EQ(direct.number("SELECT COUNT(*) FROM pragma_index_info('idx_waveforms_accessed')"), 1);
     CHECK_EQ(direct.text("PRAGMA integrity_check"), "ok;");
 }

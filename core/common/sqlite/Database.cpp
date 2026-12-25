@@ -125,6 +125,11 @@ public:
         if (!statement) return Error{ErrorKind::Failed, SQLITE_MISUSE, "no SQL statement"};
         return std::unique_ptr<Statement>(std::make_unique<SqliteStatement>(statement));
     }
+    void interruptWhile(const std::atomic<bool>* stop) override {
+        // Every 100 steps of SQLite's machine; nonzero interrupts.
+        sqlite3_progress_handler(db_, stop ? 100 : 0, stop ? [](void* p) { return static_cast<const std::atomic<bool>*>(p)->load() ? 1 : 0; } : nullptr,
+                                 const_cast<std::atomic<bool>*>(stop));
+    }
     std::int64_t changes() override { return sqlite3_changes(db_); }
 
 private:
