@@ -9,9 +9,8 @@
 //
 
 #import "StopAfterQueue.h"
-#include "../Core/ConfigHelper.h"
 #include "../Core/CoreNames.h"
-#include "queue_manager/QueueConfig.h"
+#include "queue_manager/fb2k/StoredSettings.h"
 #include "../Core/QueueOperations.h"
 #include "queue_manager/StopAfterQueuePolicy.h"
 
@@ -42,7 +41,7 @@ void apply(const queue_stop::Actions& actions) {
     if (actions.setStopAfterCurrent) pc->set_stop_after_current(true);
     if (actions.clearStopAfterCurrent) pc->set_stop_after_current(false);
     if (actions.disableSetting) {
-        queue_config::setConfigBool(queue_config::kKeyStopAfterQueue, false);
+        queue_config::settings().setStopAfterQueue(false);
     }
     if (!g_policy.isArmed()) g_armedTrack.release();
 }
@@ -60,12 +59,11 @@ queue_stop::StopReason toStopReason(play_control::t_stop_reason reason) {
 } // namespace
 
 bool isEnabled() {
-    return queue_config::getConfigBool(queue_config::kKeyStopAfterQueue,
-                                       queue_config::kDefaultStopAfterQueue);
+    return queue_config::settings().stopAfterQueue();
 }
 
 void setEnabled(bool enabled) {
-    queue_config::setConfigBool(queue_config::kKeyStopAfterQueue, enabled);
+    queue_config::settings().setStopAfterQueue(enabled);
     if (!enabled) {
         apply(g_policy.onSettingDisabled(
             nowPlayingId(), playback_control::get()->get_stop_after_current()));
@@ -73,12 +71,11 @@ void setEnabled(bool enabled) {
 }
 
 bool isOnlyOnce() {
-    return queue_config::getConfigBool(queue_config::kKeyStopAfterQueueOnce,
-                                       queue_config::kDefaultStopAfterQueueOnce);
+    return queue_config::settings().stopAfterQueueOnce();
 }
 
 void setOnlyOnce(bool onlyOnce) {
-    queue_config::setConfigBool(queue_config::kKeyStopAfterQueueOnce, onlyOnce);
+    queue_config::settings().setStopAfterQueueOnce(onlyOnce);
 }
 
 void onQueueChanged(playback_queue_callback::t_change_origin origin) {

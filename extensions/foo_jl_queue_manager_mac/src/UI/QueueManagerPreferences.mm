@@ -9,7 +9,7 @@
 #include "../fb2k_sdk.h"
 #include "../Core/CoreNames.h"
 #include "queue_manager/QueueConfig.h"
-#include "../Core/ConfigHelper.h"
+#include "queue_manager/fb2k/StoredSettings.h"
 #import "../Integration/StopAfterQueue.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
@@ -132,13 +132,9 @@
 - (void)loadSettings {
     using namespace queue_config;
 
-    _transparentBackgroundCheckbox.state = getConfigBool(
-        kKeyTransparentBackground,
-        kDefaultTransparentBackground) ? NSControlStateValueOn : NSControlStateValueOff;
+    _transparentBackgroundCheckbox.state = settings().transparentBackground() ? NSControlStateValueOn : NSControlStateValueOff;
 
-    _persistQueueCheckbox.state = getConfigBool(
-        kKeyPersistQueue,
-        kDefaultPersistQueue) ? NSControlStateValueOn : NSControlStateValueOff;
+    _persistQueueCheckbox.state = settings().persistQueue() ? NSControlStateValueOn : NSControlStateValueOff;
 
     // Also toggled from the Playback menu and the Queue Manager context menu
     _stopAfterQueueCheckbox.state = stop_after_queue::isEnabled() ? NSControlStateValueOn : NSControlStateValueOff;
@@ -148,12 +144,12 @@
 
 - (void)transparentBackgroundChanged:(id)sender {
     using namespace queue_config;
-    setConfigBool(kKeyTransparentBackground, _transparentBackgroundCheckbox.state == NSControlStateValueOn);
+    settings().store().setBool(storedName(kKeyTransparentBackground), _transparentBackgroundCheckbox.state == NSControlStateValueOn);
 }
 
 - (void)persistQueueChanged:(id)sender {
     using namespace queue_config;
-    setConfigBool(kKeyPersistQueue, _persistQueueCheckbox.state == NSControlStateValueOn);
+    settings().store().setBool(storedName(kKeyPersistQueue), _persistQueueCheckbox.state == NSControlStateValueOn);
 }
 
 - (void)stopAfterQueueChanged:(id)sender {

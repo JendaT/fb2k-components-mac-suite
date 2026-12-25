@@ -9,9 +9,8 @@
 #import "QueueCallbackManager.h"
 #import "StopAfterQueue.h"
 #include <foobar2000/SDK/foobar2000.h>
-#include "../Core/ConfigHelper.h"
 #include "../Core/CoreNames.h"
-#include "queue_manager/QueueConfig.h"
+#include "queue_manager/fb2k/StoredSettings.h"
 #include "../Core/QueueOperations.h"
 #include "queue_manager/QueuePersistence.h"
 
@@ -32,11 +31,10 @@ FB2K_SERVICE_FACTORY(queue_callback_impl);
 // saved on quit and re-added on the next start (when enabled).
 void restoreSavedQueue() {
     using namespace queue_config;
-    if (!getConfigBool(kKeyPersistQueue, kDefaultPersistQueue)) return;
+    if (!settings().persistQueue()) return;
 
     try {
-        auto entries = queue_persist::deserialize(
-            getConfigString(kKeySavedQueue, "").c_str());
+        auto entries = queue_persist::deserialize(settings().savedQueue());
         if (entries.empty()) return;
 
         // Never append to a queue something else already populated
@@ -59,10 +57,10 @@ void saveQueue() {
         // Disabled: clear any old snapshot so re-enabling later does not
         // resurrect a stale queue
         std::string blob;
-        if (getConfigBool(kKeyPersistQueue, kDefaultPersistQueue)) {
+        if (settings().persistQueue()) {
             blob = queue_persist::serialize(queue_ops::captureForPersistence());
         }
-        setConfigString(kKeySavedQueue, blob.c_str());
+        settings().setSavedQueue(blob);
     } catch (const std::exception& e) {
         pfc::string8 msg;
         msg << "[Queue Manager] Queue save failed: " << e.what();

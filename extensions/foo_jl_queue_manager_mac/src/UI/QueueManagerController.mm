@@ -16,7 +16,7 @@
 #import "../Core/QueueDropParser.h"
 #import "queue_manager/QueueFormatting.h"
 #import "queue_manager/QueueReorderPlanner.h"
-#import "../Core/ConfigHelper.h"
+#import "queue_manager/fb2k/StoredSettings.h"
 #import "../../../../shared/UIStyles.h"
 
 #include <algorithm>
@@ -81,9 +81,7 @@ public:
     if (self) {
         _queueItems = [NSMutableArray array];
         _isReorderingInProgress = NO;
-        _transparentBackground = queue_config::getConfigBool(
-            queue_config::kKeyTransparentBackground,
-            queue_config::kDefaultTransparentBackground);
+        _transparentBackground = queue_config::settings().transparentBackground();
     }
     return self;
 }
