@@ -169,7 +169,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Ash%20&%20Ember"
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Ash%20%26%20Ember"
       ],
       "result" : {
         "code" : 3,
@@ -221,7 +221,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Salt+Stone&api_key=KEY&format=json&autocorrect=1&lang=en"
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Salt%2BStone&api_key=KEY&format=json&autocorrect=1&lang=en"
       ],
       "result" : {
         "code" : 3,
@@ -249,7 +249,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Salt+Stone%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Salt%2BStone%22&fmt=json&limit=5"
       ],
       "result" : null,
       "timeout" : 10
@@ -272,7 +272,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Salt+Stone"
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Salt%2BStone"
       ],
       "result" : {
         "code" : 3,
@@ -299,7 +299,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://api.deezer.com/search/artist?q=Salt+Stone&limit=5"
+        "GET https://api.deezer.com/search/artist?q=Salt%2BStone&limit=5"
       ],
       "result" : [
 
@@ -684,7 +684,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=A/B%20%231%20%5Blive%5D%20=%20%22x%22%20:%20@y%20,z!*'()"
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=A/B%20%231%20%5Blive%5D%20%3D%20%22x%22%20:%20@y%20,z!*'()"
       ],
       "result" : {
         "code" : 3,
@@ -1460,7 +1460,7 @@
       },
       "requests" : [
         "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
-        "GET https://en.wikipedia.org/api/rest_v1/page/summary/Ash_&_Ember/Live%3F"
+        "GET https://en.wikipedia.org/api/rest_v1/page/summary/Ash_&_Ember%2FLive%3F"
       ],
       "result" : "An invented band.",
       "timeout" : 10
@@ -1831,19 +1831,13 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666%0A?api_key=KEY"
+
       ],
-      "result" : [
-        {
-          "height" : 0,
-          "likes" : 12,
-          "source" : 4,
-          "thumbnail" : null,
-          "type" : 0,
-          "url" : "https://img.example/b%201.jpg",
-          "width" : 0
-        }
-      ],
+      "result" : {
+        "code" : 7,
+        "error" : "com.foobar2000.biography.fanarttv",
+        "message" : "Malformed MusicBrainz ID"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -1865,9 +1859,13 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666%0A?inc=url-rels&fmt=json"
+
       ],
-      "result" : "Q900100",
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.musicbrainz",
+        "message" : "Malformed MusicBrainz ID"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -5865,7 +5863,15 @@
         "GET https://api.deezer.com/search/artist?q=quiet%20harbour&limit=5"
       ],
       "result" : [
-
+        {
+          "height" : 1000,
+          "likes" : 0,
+          "source" : 5,
+          "thumbnail" : "https://img.example/big.jpg",
+          "type" : 1,
+          "url" : "https://img.example/big.jpg",
+          "width" : 1000
+        }
       ],
       "timeout" : 10
     },

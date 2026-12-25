@@ -1,7 +1,8 @@
 #include "biography/StatusLayout.h"
+#include <algorithm>
 JL_COMPONENT_BEGIN(biography)
 namespace {
-constexpr double kPictureGap = 12, kErrorGap = 8, kErrorTextShare = 0.85;
+constexpr double kPictureGap = 12, kErrorGap = 8, kErrorTextShare = 0.85, kMessageMargin = 12;
 }
 
 std::vector<Rect> centredStack(Size area, std::span<const Size> items, double gap) {
@@ -19,6 +20,8 @@ std::vector<Rect> centredStack(Size area, std::span<const Size> items, double ga
     }
     return out;
 }
+
+double messageWidth(double width) { return std::max(0.0, width - 2 * kMessageMargin); }
 
 PictureAndText pictureAndText(Size area, double pictureSide, Size text) {
     const Size items[] = {{pictureSide, pictureSide}, text};

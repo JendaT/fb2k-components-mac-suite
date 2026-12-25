@@ -12,7 +12,7 @@ public:
     [[nodiscard]] Observers::Token add(Observers::Callback told) { return observers_.add(std::move(told)); }   // not told of what is there already
 
     void playing(metadb_handle_ptr track);
-    void stopped();                                                // also between two tracks
+    void stopped(bool anotherFollows);                             // then nobody is told: the next track's artist comes at once, or the program ends
     void selectionChanged();
 
 private:

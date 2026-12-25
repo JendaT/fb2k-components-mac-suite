@@ -42,7 +42,7 @@ static void check(BOOL ok, NSString *what) {
 
 static NSMutableArray<NSString *> *g_loads;
 static NSMutableArray<NSString *> *g_prefetched;
-static NSMutableArray<void (^)(NSImage *)> *g_waiting;
+static NSMutableArray<void (^)(NSImage *, ArtistImageOutcome)> *g_waiting;
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
@@ -52,7 +52,7 @@ static NSMutableArray<void (^)(NSImage *)> *g_waiting;
     return cache;
 }
 - (NSImage *)cachedImageForURL:(NSURL *)url size:(ArtistImageCacheSize)size { return nil; }
-- (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *))completion {
+- (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *, ArtistImageOutcome))completion {
     [g_loads addObject:url.lastPathComponent];
     [g_waiting addObject:completion];
 }
@@ -124,7 +124,8 @@ static void noteDrawing() {
     replace(NSImage.class, @selector(drawInRect:), ^(NSImage *self, NSRect to) { [g_icons addObject:[NSValue valueWithRect:to]]; });
     replace(NSString.class, @selector(drawAtPoint:withAttributes:), ^(NSString *self, NSPoint p, NSDictionary *attributes) {
         [g_texts addObject:@{@"text": self, @"at": [NSValue valueWithPoint:p],
-                             @"size": [NSValue valueWithSize:[self sizeWithAttributes:attributes]]}];
+                             @"size": [NSValue valueWithSize:[self sizeWithAttributes:attributes]],
+                             @"colour": attributes[NSForegroundColorAttributeName]}];
     });
 }
 
@@ -250,6 +251,20 @@ static void observeStatusViews() {
             add(out, button);
             note(@"error", in, out);
         }
+    }
+}
+
+/// The width of JL Shell's inspector at its narrowest.
+static void testNarrowPanel() {
+    const NSRect frame = NSMakeRect(0, 0, 220, 300);
+    BiographyEmptyView *empty = [[BiographyEmptyView alloc] initWithFrame:frame];
+    BiographyLoadingView *loading = [[BiographyLoadingView alloc] initWithFrame:frame];
+    [empty setMessage:@"No biography found for The Quiet Harbour Orchestra of the Northern Isles"];
+    [loading setMessage:@"Loading biography for The Quiet Harbour Orchestra of the Northern Isles..."];
+    for (NSView *view in @[empty, loading]) {
+        [view layout];
+        const NSRect text = frameOf(view, @"messageLabel");
+        check(NSContainsRect(view.bounds, text) && text.size.height > 30, [view.className stringByAppendingString:@": a long name wraps"]);
     }
 }
 
@@ -429,23 +444,64 @@ static void testStripVisibility() {
     check(strip(NO, 0, 0), @"no pictures hide it");
 }
 
-static void testStripFaults() {
+static void testThumbnails() {
     g_loads = [NSMutableArray array];
     g_waiting = [NSMutableArray array];
     ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
     [strip layout];
     strip.images = imagesNamed(@"", 12);
-    const NSUInteger first = g_loads.count;
-    [[strip valueForKey:@"galleryContentView"] scrollPoint:NSMakePoint(1000, 0)];
+    [strip layout];
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(1, 1)];
+    // The indexes of the thumbnails, those with an image in brackets.
+    NSString *(^items)(void) = ^{
+        NSMutableArray<NSString *> *all = [NSMutableArray array];
+        for (NSView *item in [strip valueForKey:@"itemViews"]) {
+            [all addObject:[NSString stringWithFormat:[item valueForKey:@"image"] ? @"[%@]" : @"%@", [item valueForKey:@"index"]]];
+        }
+        return [all componentsJoinedByString:@" "];
+    };
+    check([g_loads isEqual:(@[@"0", @"1", @"2", @"3", @"4"])], @"those in sight and two more");
+    [[strip valueForKey:@"galleryContentView"] scrollPoint:NSMakePoint(400, 0)];
+    check([g_loads isEqual:(@[@"0", @"1", @"2", @"3", @"4", @"5", @"6", @"7"])], @"scrolled: those that come into sight, each once");
     [strip setFrameSize:NSMakeSize(1200, 120)];
     [strip layout];
-    check(first < 12 && g_loads.count == first, @"known fault: thumbnails out of view are never loaded, scrolled or resized");
+    check(g_loads.count == 12 && [NSSet setWithArray:g_loads].count == 12, @"wider: the rest");
 
-    void (^late)(NSImage *) = g_waiting.firstObject;
+    // Answers in any order.
+    g_waiting[3](image, ArtistImageOutcomeThere);
+    check([items() isEqual:@"0 1 2 [3] 4 5 6 7 8 9 10 11"], @"a thumbnail comes to its place");
+    g_waiting[1](nil, ArtistImageOutcomeNoPicture);
+    check([items() isEqual:@"0 2 [3] 4 5 6 7 8 9 10 11"], @"one that doesn't exist leaves the strip, the others keep their index");
+    g_waiting[2](image, ArtistImageOutcomeThere);
+    check([items() isEqual:@"0 [2] [3] 4 5 6 7 8 9 10 11"], @"and those after it find their place");
+    g_waiting[0](nil, ArtistImageOutcomeFailed);
+    [strip layout];
+    check([items() hasPrefix:@"0 "] && g_loads.count == 12, @"one that failed stays and isn't asked for again at once");
+    strip.isLoading = YES;
+    g_waiting[4](image, ArtistImageOutcomeThere);
+    check([items() isEqual:@"0 1 2"], @"placeholders take no picture");
+    strip.isLoading = NO;
+    check([items() isEqual:@"0 [2] [3] [4] 5 6 7 8 9 10 11"], @"but it is there after them");
+
+    // The same pictures and one more, then another artist's.
+    [g_loads removeAllObjects];
+    strip.images = imagesNamed(@"", 13);
+    check([items() isEqual:@"0 1 [2] [3] [4] 5 6 7 8 9 10 11 12"], @"what is there stays");
+    check([g_loads containsObject:@"0"] && [g_loads containsObject:@"1"] && ![g_loads containsObject:@"2"], @"the others get another chance");
     strip.images = imagesNamed(@"other", 2);
-    late([[NSImage alloc] initWithSize:NSMakeSize(1, 1)]);
-    check([[[strip valueForKey:@"itemViews"] firstObject] valueForKey:@"image"] != nil,
-          @"known fault: a late thumbnail lands in the next artist's strip");
+    g_waiting[5](image, ArtistImageOutcomeThere);
+    g_waiting[6](nil, ArtistImageOutcomeNoPicture);
+    check([items() isEqual:@"0 1"], @"late thumbnails don't land in the next artist's strip");
+
+    // None of them exists.
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
+    g_waiting = [NSMutableArray array];
+    [view updateGalleryImages:imagesNamed(@"a", 2)];
+    [view layout];
+    check(view.galleryView.frame.size.height == 120, @"a strip");
+    for (void (^answer)(NSImage *, ArtistImageOutcome) in [g_waiting copy]) answer(nil, ArtistImageOutcomeNoPicture);
+    [view layoutSubtreeIfNeeded];
+    check(view.galleryView.frame.size.height == 0, @"without thumbnails it takes no room");
 }
 
 #pragma mark - Lightbox
@@ -556,19 +612,33 @@ static void testLightboxNavigation() {
     [box showPreviousImage];
     check(shows(@"2 / 3", YES, YES), @"middle image");
     check([g_loads.lastObject isEqual:@"1"] && [g_prefetched isEqual:(@[@"1", @"0", @"2"])], @"neighbours: previous, then next");
-    g_waiting[0]([[NSImage alloc] initWithSize:NSMakeSize(1, 1)]);
+    g_waiting[0]([[NSImage alloc] initWithSize:NSMakeSize(1, 1)], ArtistImageOutcomeThere);
     check([view valueForKey:@"image"] == nil, @"an image that comes too late isn't shown");
-    g_waiting[1]([[NSImage alloc] initWithSize:NSMakeSize(1, 1)]);
+    g_waiting[1]([[NSImage alloc] initWithSize:NSMakeSize(1, 1)], ArtistImageOutcomeThere);
     check([view valueForKey:@"image"] != nil, @"the current one is");
+    [box showPreviousImage];
+    NSArray *(^message)(void) = ^{
+        draw(view);
+        return [g_texts valueForKey:@"text"];
+    };
+    check([message() isEqual:(@[@"Loading...", @"1 / 3"])], @"loading");
+    check([g_texts[0][@"colour"] isEqual:NSColor.whiteColor], @"white on black in any appearance");
+    g_waiting[2](nil, ArtistImageOutcomeFailed);
+    check([message() isEqual:(@[@"This picture can't be loaded.", @"1 / 3"])], @"a picture that fails says so");
+    [box showNextImage];
+    check([message() isEqual:(@[@"Loading...", @"2 / 3"])], @"but not the next one");
     [box showPreviousImage];
     [box showPreviousImage];
     check(box.currentIndex == 0 && shows(@"1 / 3", NO, YES), @"first image");
-    check(!box.window.canBecomeKeyWindow, @"known fault: the window can't become key, so the keys never arrive");
+    check(box.window.canBecomeKeyWindow, @"the window can become key, so that the keys arrive");
+    NSWindow *parent = windowWith([[NSView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)]);   // never on the screen
+    [parent addChildWindow:box.window ordered:NSWindowAbove];
     __block int dismissed = 0;
     box.onDismiss = ^{ dismissed++; };
     [box closeLightbox];
     [box closeLightbox];
     check(dismissed == 1, @"dismissed once");
+    check(parent.childWindows.count == 0, @"its parent is rid of it");
     LightboxWindowController *one = [[LightboxWindowController alloc] initWithImages:imagesNamed(@"", 1) initialIndex:0];
     view = [one valueForKey:@"lightboxView"];
     check(shows(@"1 / 1", NO, NO), @"a single image");
@@ -585,7 +655,8 @@ int main(int argc, const char *argv[]) {
         observeArticle();
         observeStrip();
         testStripVisibility();
-        testStripFaults();
+        testThumbnails();
+        testNarrowPanel();
         observeLightbox();
         testLightboxNavigation();
 

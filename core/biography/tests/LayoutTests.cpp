@@ -78,6 +78,13 @@ TEST(emptyAndLoading) {
     }
 }
 
+TEST(messagesInANarrowPanel) {
+    CHECK_EQ(messageWidth(220), 196.0);
+    CHECK_EQ(messageWidth(10), 0.0);
+    const auto layout = pictureAndText({220, 300}, kEmptyIconSide, {messageWidth(220), 48});
+    CHECK(layout.text == Rect(12, 96, 196, 48) && layout.picture == Rect(86, 156, 48, 48));
+}
+
 TEST(error) {
     for (const Line& l : lines("error", 10)) {
         const bool detail = l.in[4] != 0;
@@ -153,6 +160,22 @@ TEST(thumbnailsToLoad) {
     CHECK(!loadsThumbnail(items[0], {0, 0, 100, 0}));                           // nothing is in sight in a strip without height
 }
 
+TEST(whenThumbnailsAreAskedFor) {
+    ThumbnailLoads loads;
+    const MonoTime start = std::chrono::hours(1);
+    CHECK(loads.begin("a", start) && loads.begin("b", start));
+    CHECK(!loads.begin("a", start + std::chrono::hours(1)));       // under way, or there
+    loads.failed("a", start);
+    CHECK(!loads.begin("a", start + std::chrono::seconds(9)));
+    CHECK(loads.begin("a", start + std::chrono::seconds(10)));
+    CHECK(!loads.begin("a", start + std::chrono::seconds(30)));
+    CHECK(!loads.begin("b", start + std::chrono::seconds(30)));
+    loads.clear();
+    CHECK(loads.begin("a", start));
+    loads.failed("b", start);                                      // late, for a picture that isn't in the strip any more
+    CHECK(loads.begin("b", start));
+}
+
 TEST(crop) {
     for (const Line& l : lines("crop", 7)) {
         Numbers got;
@@ -185,7 +208,7 @@ TEST(lightboxLayout) {
     }
     for (const Line& l : lines("busy", 3)) {
         Numbers got;
-        add(got, loadingTextAt({l.in[0], l.in[1]}, {l.in[2], l.in[3]}));
+        add(got, messageAt({l.in[0], l.in[1]}, {l.in[2], l.in[3]}));
         compare(got, l);
     }
     for (const Line& l : lines("counter", 3)) {

@@ -9,8 +9,10 @@ public:
     void on_playback_new_track(metadb_handle_ptr track) override {
         fb2kx::guarded("[Biography] Exception in on_playback_new_track", [&] { artistWatch().playing(track); });
     }
-    void on_playback_stop(play_control::t_stop_reason) override {
-        fb2kx::guarded("[Biography] Exception in on_playback_stop", [] { artistWatch().stopped(); });
+    void on_playback_stop(play_control::t_stop_reason reason) override {
+        fb2kx::guarded("[Biography] Exception in on_playback_stop", [&] {
+            artistWatch().stopped(reason == play_control::stop_reason_starting_another || reason == play_control::stop_reason_shutting_down);
+        });
     }
 
     void on_playback_starting(play_control::t_track_command, bool) override {}

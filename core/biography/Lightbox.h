@@ -36,6 +36,6 @@ private:
 
 LightboxAction lightboxKey(Key key, bool leftShown, bool rightShown);
 std::array<Point, 3> arrowPoints(const Rect& arrow, bool left);    // two lines through three points
-Point loadingTextAt(Size area, Size text);
+Point messageAt(Size area, Size text);
 Point counterAt(Size area, Size text);
 JL_COMPONENT_END

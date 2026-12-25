@@ -57,7 +57,8 @@ std::string withoutAddress(const Error& e) {
     return e.kind == ErrorKind::Timeout ? "The request timed out." : "The connection failed.";
 }
 
-std::string queryUrl(std::string_view base, const url::Query& query) { return std::string(base) + "?" + url::composeQuery(query); }
+// "+" is escaped too: many servers read it as a space.
+std::string queryUrl(std::string_view base, const url::Query& query) { return std::string(base) + "?" + url::composeQuery(query, url::Allowed::FormValue); }
 std::string_view textOf(const HttpResponse& r) { return {reinterpret_cast<const char*>(r.body.data()), r.body.size()}; }
 std::string seconds(MonoTime t) { return num::fixed(std::chrono::duration<double>(t).count(), 2) + "s"; }
 
@@ -197,7 +198,7 @@ void ArtistSources::wikipediaText(const std::string& wikidataId, const CancelTok
         const auto title = englishTitle(reply.value());
         if (!title) { done(problem(Problem::NotFound, "No English Wikipedia article")); return; }
         const auto article = url::cleanLikeNSURL(std::string(kWikipediaApiBaseUrl) + "page/summary/"
-                                                 + url::encode(text::replaceLikeNSString(*title, " ", "_"), url::Allowed::Path));
+                                                 + url::encode(text::replaceLikeNSString(*title, " ", "_"), url::Allowed::Path, "/"));
         if (!article) { done(problem(Problem::InvalidReply, "Invalid article title")); return; }
         const auto queue = weakQueue.lock();
         if (!queue) { done(problem(Problem::Cancelled, kCancelled)); return; }
@@ -243,7 +244,7 @@ static Result<std::vector<ArtistImage>> readAudioDb(const Json& reply, const std
 
 void ArtistSources::imagesFromAudioDb(const std::string& artist, const CancelToken& cancel, Done<std::vector<ArtistImage>> done) {
     if (artist.empty()) { done(problem(Problem::InvalidReply, "Artist name required")); return; }
-    const std::string url = std::string(kAudioDbApiBaseUrl) + state_->keys.audioDb + "/search.php?s=" + url::encode(artist, url::Allowed::Query);
+    const std::string url = queryUrl(std::string(kAudioDbApiBaseUrl) + state_->keys.audioDb + "/search.php", {{"s", artist}});
     State::ask(state_, kAudioDb, state_->audioDb, url, cancel, [log = state_->log, artist, done = std::move(done)](Result<Json> reply, MonoTime took) {
         if (!reply) { done(reply.error()); return; }
         std::string note;

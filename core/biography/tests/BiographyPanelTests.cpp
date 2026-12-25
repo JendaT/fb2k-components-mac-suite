@@ -131,13 +131,15 @@ TEST(not_while_a_menu_is_open) {
     CHECK_EQ(w.view.take(), "LOADING; Loading biography for Quiet Harbour...");
 }
 
-TEST(known_fault_there_and_back_ends_there) {
+TEST(there_and_back) {
     World w;
     w.after("Quiet Harbour");
     w.panel->setArtist("Other");
+    w.executor->advance(kSettle - Millis(1));
     w.panel->setArtist("Quiet Harbour");
     w.executor->advance(kSettle);
-    CHECK_EQ(w.view.take(), "LOADING; Loading biography for Other...");
+    CHECK_EQ(w.view.take(), "");
+    CHECK_EQ(w.after("Other").substr(0, 7), "LOADING");
 }
 
 TEST(no_biography) {

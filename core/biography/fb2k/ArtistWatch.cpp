@@ -30,9 +30,9 @@ void ArtistWatch::playing(metadb_handle_ptr track) {
     tell();
 }
 
-void ArtistWatch::stopped() {
+void ArtistWatch::stopped(bool anotherFollows) {
     playing_.release();
-    tell();
+    if (!anotherFollows) tell();
 }
 
 void ArtistWatch::selectionChanged() { tell(); }

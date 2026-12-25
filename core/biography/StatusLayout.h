@@ -8,6 +8,7 @@ inline constexpr double kSpinnerSide = 32;
 // One below the other from the top, `gap` apart, each centred across and all of them centred down.
 std::vector<Rect> centredStack(Size area, std::span<const Size> items, double gap);
 
+double messageWidth(double width);                                 // where the lines of the empty and the loading panel wrap
 struct PictureAndText { Rect picture, text; };
 PictureAndText pictureAndText(Size area, double pictureSide, Size text);
 

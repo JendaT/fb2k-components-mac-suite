@@ -20,8 +20,8 @@ void BiographyPanel::show(PanelState state) {
 
 void BiographyPanel::setArtist(const std::string& artist) {
     if (artist.empty()) { clear(); return; }
-    // Also after an error. One that waits for its turn isn't called off, so there and back at once ends there.
-    if (artist == artist_) return;
+    settle_.reset();                                               // first: there and back at once ends here
+    if (artist == artist_) return;                                 // also after an error
     settle_ = executor_->after(kSettle, [this, artist] {
         artist_ = artist;
         lookUp(false);

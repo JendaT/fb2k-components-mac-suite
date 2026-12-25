@@ -26,8 +26,6 @@ std::optional<std::string> lastPathPart(std::string_view address) {
 }
 
 bool isMusicBrainzId(std::string_view s) {
-    for (const std::string_view lineBreak : {"\r\n", "\n", "\r", "\v", "\f", "\xC2\x85", "\xE2\x80\xA8", "\xE2\x80\xA9"})
-        if (s.ends_with(lineBreak)) { s.remove_suffix(lineBreak.size()); break; }
     if (s.size() != 36) return false;
     for (std::size_t i = 0; i < s.size(); ++i) {
         const char c = text::lowerAscii(s[i]);

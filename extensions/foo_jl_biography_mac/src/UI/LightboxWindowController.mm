@@ -18,12 +18,23 @@ using jl::biography::LightboxAction;
 static const CGFloat kBackgroundAlpha = 0.85;
 static const CGFloat kCounterFontSize = 14.0;
 
+/// A borderless window doesn't become key by itself, and then no key would arrive.
+@interface BiographyLightboxPanel : NSPanel
+@end
+
+@implementation BiographyLightboxPanel
+- (BOOL)canBecomeKeyWindow {
+    return YES;
+}
+@end
+
 #pragma mark - LightboxView
 
 @interface LightboxView : NSView
 
 @property (nonatomic, strong, nullable) NSImage *image;
 @property (nonatomic, assign) BOOL isLoading;
+@property (nonatomic, assign) BOOL hasFailed;
 @property (nonatomic, assign) BOOL showLeftArrow;
 @property (nonatomic, assign) BOOL showRightArrow;
 @property (nonatomic, copy, nullable) NSString *counterText;
@@ -88,16 +99,15 @@ static const CGFloat kCounterFontSize = 14.0;
                       fromRect:NSZeroRect
                      operation:NSCompositingOperationSourceOver
                       fraction:1.0];
-    } else if (self.isLoading) {
-        // Loading indicator
-        NSString *loadingText = @"Loading...";
+    } else if (self.isLoading || self.hasFailed) {
+        NSString *message = self.isLoading ? @"Loading..." : @"This picture can't be loaded.";
         NSDictionary *attrs = @{
             NSFontAttributeName: [NSFont systemFontOfSize:16],
-            NSForegroundColorAttributeName: [NSColor secondaryLabelColor]
+            NSForegroundColorAttributeName: [NSColor whiteColor]
         };
-        NSSize textSize = [loadingText sizeWithAttributes:attrs];
-        NSPoint textPoint = jl::cg(jl::biography::loadingTextAt(jl::size(bounds.size), jl::size(textSize)));
-        [loadingText drawAtPoint:textPoint withAttributes:attrs];
+        NSSize textSize = [message sizeWithAttributes:attrs];
+        NSPoint textPoint = jl::cg(jl::biography::messageAt(jl::size(bounds.size), jl::size(textSize)));
+        [message drawAtPoint:textPoint withAttributes:attrs];
     }
 
     // Draw arrows
@@ -225,10 +235,10 @@ static const CGFloat kCounterFontSize = 14.0;
                   initialIndex:(NSUInteger)index {
     // QUAL-8: Create with zero rect and defer, will be sized in showRelativeToWindow:
     // SEC-12: Use NSNormalWindowLevel instead of NSFloatingWindowLevel
-    NSWindow *window = [[NSPanel alloc] initWithContentRect:NSZeroRect
-                                                  styleMask:NSWindowStyleMaskBorderless
-                                                    backing:NSBackingStoreBuffered
-                                                      defer:YES];
+    NSWindow *window = [[BiographyLightboxPanel alloc] initWithContentRect:NSZeroRect
+                                                                 styleMask:NSWindowStyleMaskBorderless
+                                                                   backing:NSBackingStoreBuffered
+                                                                     defer:YES];
     window.level = NSNormalWindowLevel;
     window.backgroundColor = [NSColor clearColor];
     window.opaque = NO;
@@ -302,7 +312,11 @@ static const CGFloat kCounterFontSize = 14.0;
     self.lightboxView.onRightClick = nil;
     self.lightboxView.onBackgroundClick = nil;
 
+    NSWindow *parent = self.window.parentWindow;
+    const BOOL wasKey = self.window.keyWindow;
+    [parent removeChildWindow:self.window];
     [self.window orderOut:self];
+    if (wasKey) [parent makeKeyWindow];
 
     // QUAL-5: Notify owner so they can release us
     if (self.onDismiss) {
@@ -331,6 +345,7 @@ static const CGFloat kCounterFontSize = 14.0;
     if (cached) {
         self.lightboxView.image = cached;
         self.lightboxView.isLoading = NO;
+        self.lightboxView.hasFailed = NO;
         [self.lightboxView setNeedsDisplay:YES];
         return;
     }
@@ -338,6 +353,7 @@ static const CGFloat kCounterFontSize = 14.0;
     // Show loading state
     self.lightboxView.image = nil;
     self.lightboxView.isLoading = YES;
+    self.lightboxView.hasFailed = NO;
     [self.lightboxView setNeedsDisplay:YES];
 
     // Load async
@@ -346,7 +362,7 @@ static const CGFloat kCounterFontSize = 14.0;
 
     [[ArtistImageCache shared] loadImageFromURL:url
                                            size:ArtistImageCacheSizeFull
-                                     completion:^(NSImage *image) {
+                                     completion:^(NSImage *image, ArtistImageOutcome outcome) {
         typeof(self) strongSelf = weakSelf;
         if (!strongSelf) return;
 
@@ -354,6 +370,7 @@ static const CGFloat kCounterFontSize = 14.0;
         if (strongSelf.currentIndex == loadingIndex) {
             strongSelf.lightboxView.image = image;
             strongSelf.lightboxView.isLoading = NO;
+            strongSelf.lightboxView.hasFailed = outcome != ArtistImageOutcomeThere;
             [strongSelf.lightboxView setNeedsDisplay:YES];
         }
     }];

@@ -1,5 +1,7 @@
 #pragma once
+#include "common/DateTime.h"
 #include "common/Geometry.h"
+#include <map>
 JL_COMPONENT_BEGIN(biography)
 // The row of thumbnails above a biography. y up.
 inline constexpr std::size_t kSkeletonCount = 3;                   // placeholders while the list of images loads
@@ -10,5 +12,15 @@ Size stripContentSize(Size strip, std::size_t count);              // at least t
 bool loadsThumbnail(const Rect& item, const Rect& visible);        // in sight, or up to two thumbnails away
 Rect thumbnailCrop(Size image, Size item);                         // the part of the image that fills the item
 Rect placeholderIcon(Size item);
+// Which thumbnails have been asked for, by address: a late one finds its place wherever that is now, or none.
+class ThumbnailLoads {
+public:
+    bool begin(const std::string& address, MonoTime now);          // whether to ask for it: false while it is under way or there, and a while after it failed
+    void failed(const std::string& address, MonoTime now);
+    void clear() { next_.clear(); }                                // for other pictures, or the same once more
+private:
+    std::map<std::string, MonoTime> next_;                         // when it may be asked for again
+};
+
 bool isClick(Point pressed, Point released);                       // and not a drag
 JL_COMPONENT_END

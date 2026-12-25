@@ -70,7 +70,7 @@ std::array<Point, 3> arrowPoints(const Rect& arrow, bool left) {
     return {{{c.x + back, c.y - kArrowHeight / 2}, {c.x - back, c.y}, {c.x + back, c.y + kArrowHeight / 2}}};
 }
 
-Point loadingTextAt(Size area, Size text) { return {(area.w - text.w) / 2, (area.h - text.h) / 2}; }
+Point messageAt(Size area, Size text) { return {(area.w - text.w) / 2, (area.h - text.h) / 2}; }
 
 Point counterAt(Size area, Size text) { return {(area.w - text.w) / 2, kCounterMargin}; }
 JL_COMPONENT_END

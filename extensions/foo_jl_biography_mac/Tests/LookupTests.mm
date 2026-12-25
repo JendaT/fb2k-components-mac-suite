@@ -142,8 +142,9 @@ static NSURL *picture(NSString *name) { return [NSURL URLWithString:[@"https://i
 static NSArray<NSString *> *loaded(ArtistImageCache *cache, NSArray<NSURL *> *urls, ArtistImageCacheSize size) {
     NSMutableArray<NSString *> *out = [NSMutableArray array];
     for (NSURL *url in urls) {
-        [cache loadImageFromURL:url size:size completion:^(NSImage *image) {
+        [cache loadImageFromURL:url size:size completion:^(NSImage *image, ArtistImageOutcome outcome) {
             check(NSThread.isMainThread, @"pictures come on the main thread");
+            check((image != nil) == (outcome == ArtistImageOutcomeThere), @"an image or a reason");
             [out addObject:shown(image)];
         }];
     }
@@ -197,7 +198,7 @@ static void testPictures() {
     NSArray *none = @[@"none"];
     same(loaded(third, @[picture(@"text.png")], ArtistImageCacheSizeFull), none, @"what isn't a picture");
     same(loaded(third, @[picture(@"broken.png")], ArtistImageCacheSizeFull), none, @"no connection");
-    same(loaded(third, @[picture(@"odd.png")], ArtistImageCacheSizeFull), @[@"{30, 20}"], @"a picture is taken whatever the status is");
+    same(loaded(third, @[picture(@"odd.png")], ArtistImageCacheSizeFull), none, @"a picture of a page that isn't there");
     same(loaded(third, @[picture(@"text.png")], ArtistImageCacheSizeFull), none, @"a failure isn't remembered");
     same(asked(), @"broken.png odd.png text.png text.png wide.png", @"so it is asked for again");
     pause_(0.2);

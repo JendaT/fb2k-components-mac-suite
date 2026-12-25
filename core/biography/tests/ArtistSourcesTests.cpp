@@ -133,6 +133,24 @@ TEST(recorded_artists_of_lastfm) {
     CHECK_EQ(read, 15);
 }
 
+TEST(signs_in_a_name) {
+    World w;
+    w.http->setAnswer([](const HttpRequest& r) {
+        return FakeHttp::text(200, r.url.find("wikidata") != r.url.npos ? R"({"entities": {"Q1": {"sitelinks": {"enwiki": {"title": "AC/DC"}}}}})" : "{}");
+    });
+    w.sources.imagesFromAudioDb("Simon & Garfunkel", {}, [](const auto&) {});
+    w.sources.lastFmBiography("+44", {}, [](const auto&) {});
+    w.settle();
+    w.sources.wikipediaText("Q1", {}, [](const auto&) {});
+    w.settle();
+    const auto all = w.http->requests();
+    CHECK_EQ(all.size(), 4);
+    const auto asked = [&](std::string_view part) { return std::ranges::any_of(all, [&](const HttpRequest& r) { return r.url.find(part) != r.url.npos; }); };
+    CHECK(asked("/search.php?s=Simon%20%26%20Garfunkel"));
+    CHECK(asked("&artist=%2B44&"));
+    CHECK_EQ(all.back().url, "https://en.wikipedia.org/api/rest_v1/page/summary/AC%2FDC");
+}
+
 // ---- Waiting. Fanart.tv lets 5 through at once and then 2 a second.
 
 constexpr const char* kId = "0a1b2c3d-1111-2222-3333-444455556666";

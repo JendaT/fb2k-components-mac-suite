@@ -42,12 +42,13 @@ std::vector<ArtistImage> fanartTvImages(const Json& reply) {
 }
 
 std::optional<ArtistImage> deezerImage(const Json& artist) {
-    const std::string* medium = textIn(artist, "picture_medium");
-    const std::string* big = textIn(artist, "picture_big");
-    if (!big) big = medium;
-    const std::string* largest = textIn(artist, "picture_xl");
-    if (!largest) largest = big;
-    if (!largest || largest->empty() || text::find(*largest, kDeezerPlaceholderHash, 0)) return std::nullopt;
+    const auto orSmaller = [&](std::string_view key, const std::string* smaller) {
+        const std::string* address = textIn(artist, key);
+        return address && !address->empty() ? address : smaller;
+    };
+    const std::string* big = orSmaller("picture_big", orSmaller("picture_medium", nullptr));
+    const std::string* largest = orSmaller("picture_xl", big);
+    if (!largest || text::find(*largest, kDeezerPlaceholderHash, 0)) return std::nullopt;
     const auto url = url::cleanLikeNSURL(*largest);
     if (!url) return std::nullopt;
     return ArtistImage{.url = *url, .thumbnailUrl = big ? url::cleanLikeNSURL(*big) : std::nullopt, .type = ArtistImageType::Thumbnail,

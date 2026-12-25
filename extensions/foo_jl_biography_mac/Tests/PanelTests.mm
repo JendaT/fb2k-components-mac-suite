@@ -27,7 +27,7 @@ static void (^g_dismiss)(void);
     static ArtistImageCache *cache = [[ArtistImageCache alloc] init];
     return cache;
 }
-- (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *))completion {}
+- (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *, ArtistImageOutcome))completion {}
 @end
 
 @implementation LightboxWindowController
@@ -162,7 +162,7 @@ static void testExceptions() {
     fake::console.clear();
     lists().active = 5;                                            // there is no such playlist
     player()->on_playback_new_track(by("Quiet Harbour"));
-    player()->on_playback_stop({});
+    player()->on_playback_stop(play_control::stop_reason_user);
     selectionChanged(5);
     playlists()->on_playlist_activate(0, 5);
     lists().active = pfc::infinite_size;
@@ -197,6 +197,10 @@ static void testOneArtist() {
     serve(@{});
     player()->on_playback_new_track(playing);
     shows(panel, whole, @"played again");
+    player()->on_playback_stop(play_control::stop_reason_starting_another);
+    staysAt(panel, whole, @"between two tracks");
+    player()->on_playback_stop(play_control::stop_reason_shutting_down);
+    staysAt(panel, whole, @"when the program ends");
     same(asked(), @"", @"from what is kept");
 
     // A click on a picture.
@@ -379,7 +383,8 @@ static void testKnownFaults() {
     shows(panel, @"empty: No biography found for Here", @"an artist");
     player()->on_playback_new_track(by("There"));
     player()->on_playback_new_track(by("Here"));
-    shows(panel, @"empty: No biography found for There", @"known fault: there and back at once ends there");
+    staysAt(panel, @"empty: No biography found for Here", @"there and back at once");
+    same(asked(), @"id lastfm", @"and nothing more is asked");
 
     // Two panels share one lookup.
     @autoreleasepool {

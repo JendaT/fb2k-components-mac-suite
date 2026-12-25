@@ -2,6 +2,7 @@
 #include "biography/ApiConstants.h"
 #include "biography/CacheKeys.h"
 #include "common/Numbers.h"
+#include "common/Text.h"
 #include "common/Url.h"
 JL_COMPONENT_BEGIN(biography)
 namespace {
@@ -14,6 +15,10 @@ std::string nameOf(const std::string& url) {                       // for the lo
     const auto parts = url::splitLikeNSURL(url);
     if (!parts) return url;
     return std::string(path::fileName(url::decode(parts->path).value_or(parts->path), path::Style::Posix));
+}
+
+bool isPlaceholder(const std::string& url) {                       // where the service led, not what was asked for
+    return text::find(url, kDeezerPlaceholderHash, 0) || text::find(url, kLastFmPlaceholderHash, 0);
 }
 }
 
@@ -39,19 +44,23 @@ struct ImageCache::State {
     // On the lane.
     void downloaded(const std::string& key, const std::string& name, PictureSize size, const Result<HttpResponse>& response) {
         PictureRef picture;
-        if (response) {
-            const Bytes& body = response.value().body;             // whatever the status is
-            say("Downloaded " + std::to_string(body.size()) + " bytes from " + name);
-            picture = codec->decode(body, size == PictureSize::Thumbnail ? kThumbnailEdge : kFullEdge);
-        } else {
+        PictureOutcome outcome = PictureOutcome::Failed;
+        if (!response) {
             say("Download error for " + name + ": " + response.error().message);
+        } else if (const HttpResponse& r = response.value(); r.status != 200) {
+            say("HTTP " + std::to_string(r.status) + " for " + name);
+            if (r.status == 404 || r.status == 410) outcome = PictureOutcome::NoPicture;
+        } else {
+            say("Downloaded " + std::to_string(r.body.size()) + " bytes from " + name);
+            if (!isPlaceholder(r.finalUrl)) picture = codec->decode(r.body, size == PictureSize::Thumbnail ? kThumbnailEdge : kFullEdge);
+            outcome = picture ? PictureOutcome::There : PictureOutcome::NoPicture;
         }
         if (picture) keep(key, picture);
 
         std::vector<Done> all;
         { const std::lock_guard l(mutex); if (auto waited = waiting.extract(key)) all = std::move(waited.mapped()); }
-        executor->postMain([all = std::move(all), picture, closed = closed] {
-            for (const Done& done : all) if (!closed.cancelled()) done(picture);   // one of them may end the cache
+        executor->postMain([all = std::move(all), picture, outcome, closed = closed] {
+            for (const Done& done : all) if (!closed.cancelled()) done(picture, outcome);   // one of them may end the cache
         });
     }
     void keep(const std::string& key, const PictureRef& picture) {
@@ -93,7 +102,9 @@ void ImageCache::load(const std::string& url, PictureSize size, Done onMain) {
     const bool web = parts && (parts->scheme == "https" || parts->scheme == "http");
     if (there || !web) {
         if (!there) s.say("Rejecting non-HTTP URL: " + url);
-        s.executor->postMain([there, onMain = std::move(onMain), closed = s.closed] { if (!closed.cancelled()) onMain(there); });
+        s.executor->postMain([there, onMain = std::move(onMain), closed = s.closed] { 
+            if (!closed.cancelled()) onMain(there, there ? PictureOutcome::There : PictureOutcome::NoPicture);
+        });
         return;
     }
     const std::string key = keyOf(url, size);
@@ -116,6 +127,6 @@ void ImageCache::load(const std::string& url, PictureSize size, Done onMain) {
 }
 
 void ImageCache::loadAhead(std::span<const std::string> urls, PictureSize size) {
-    for (const std::string& url : urls) load(url, size, [](const PictureRef&) {});
+    for (const std::string& url : urls) load(url, size, [](const PictureRef&, PictureOutcome) {});
 }
 JL_COMPONENT_END

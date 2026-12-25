@@ -39,10 +39,16 @@ struct World {
     std::shared_ptr<Lines> log = std::make_shared<Lines>();
     std::unique_ptr<ImageCache> cache = open();
     std::vector<double> widths;                                    // of what came; 0: none
+    std::vector<PictureOutcome> outcomes;
 
     std::unique_ptr<ImageCache> open() { return std::make_unique<ImageCache>("/caches/images", codec, http, files, executor, log, path::Style::Posix); }
     void load(const std::string& url, PictureSize size = PictureSize::Full) {
-        cache->load(url, size, [this](const PictureRef& p) { CHECK(executor->onMain()); widths.push_back(p ? p->size.w : 0); });
+        cache->load(url, size, [this](const PictureRef& p, PictureOutcome outcome) {
+            CHECK(executor->onMain());
+            CHECK_EQ(p != nullptr, outcome == PictureOutcome::There);
+            widths.push_back(p ? p->size.w : 0);
+            outcomes.push_back(outcome);
+        });
     }
     std::string file(const std::string& url, bool thumbnail = false) { return "/caches/images/" + imageFileName(url, thumbnail); }
 };
@@ -97,19 +103,25 @@ TEST(from_the_disk) {
 
 TEST(failures_are_not_remembered) {
     World w;
-    const std::vector<std::pair<Result<HttpResponse>, double>> answers = {
-        {Error{ErrorKind::Unreachable, 0, "no luck"}, 0}, {FakeHttp::text(200, "<html>"), 0}, {FakeHttp::text(200, ""), 0},
-        {FakeHttp::text(404, "p30x20"), 30}};                      // as today: a picture is taken whatever the status is
-    for (const auto& [answer, width] : answers) {
+    using enum PictureOutcome;
+    const auto ledTo = [](const std::string& url) { HttpResponse r = FakeHttp::text(200, "p30x20"); r.finalUrl = url; return r; };
+    const std::vector<std::pair<Result<HttpResponse>, PictureOutcome>> answers = {
+        {Error{ErrorKind::Unreachable, 0, "no luck"}, Failed}, {FakeHttp::text(500, "p30x20"), Failed}, {FakeHttp::text(403, "p30x20"), Failed},
+        {FakeHttp::text(200, "<html>"), NoPicture}, {FakeHttp::text(200, ""), NoPicture},
+        {FakeHttp::text(404, "p30x20"), NoPicture}, {FakeHttp::text(410, "p30x20"), NoPicture},
+        {ledTo("https://cdn.example/artist/d41d8cd98f00b204e9800998ecf8427e/500x500.jpg"), NoPicture},   // the silhouette
+        {ledTo("https://cdn.example/i/2a96cbd8b46e442fc41c2b86b821562f.png"), NoPicture},                // the star
+        {ledTo("https://cdn.example/other.jpg"), There}};
+    for (const auto& [answer, outcome] : answers) {
         CHECK(!w.cache->find(kUrl, PictureSize::Full));
         w.http->setAnswer([&](const HttpRequest&) { return answer; });
         w.load(kUrl);
         w.http->deliverAll();
         w.executor->runAll();
-        CHECK_EQ(w.widths.back(), width);
-        CHECK_EQ(w.files->exists(w.file(kUrl)), width > 0);
+        CHECK(w.outcomes.back() == outcome);
+        CHECK_EQ(w.files->exists(w.file(kUrl)), outcome == There);
     }
-    CHECK_EQ(w.http->requests().size(), 4);
+    CHECK_EQ(w.http->requests().size(), answers.size());
 }
 
 TEST(only_the_web_is_asked) {
@@ -117,7 +129,7 @@ TEST(only_the_web_is_asked) {
     for (const char* url : {"file:///etc/hosts", "HTTPS://img.example/a.png", "ftp://img.example/a.png", "a.png", ""}) w.load(url);
     CHECK(w.widths.empty());
     w.executor->runAll();
-    CHECK(w.widths == std::vector<double>(5, 0));
+    CHECK(w.outcomes == std::vector<PictureOutcome>(5, PictureOutcome::NoPicture));
     CHECK_EQ(w.http->requests().size(), 0);
     w.load("http://img.example/a.png");
     CHECK_EQ(w.http->requests().size(), 1);
@@ -204,7 +216,7 @@ TEST(gone_at_the_last_moment) {
         CHECK(w->widths.empty());
     }
 
-    during.cache->load(kUrl, PictureSize::Full, [&](const PictureRef&) { during.cache.reset(); });
+    during.cache->load(kUrl, PictureSize::Full, [&](const PictureRef&, PictureOutcome) { during.cache.reset(); });
     during.load(kUrl);
     during.http->deliverAll();
     during.executor->runAll();

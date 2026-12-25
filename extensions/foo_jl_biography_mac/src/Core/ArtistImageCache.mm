@@ -15,7 +15,7 @@
 #import <CoreServices/CoreServices.h>
 #import <ImageIO/ImageIO.h>
 
-using jl::Bytes, jl::ByteView, jl::biography::ImageCache, jl::biography::PictureRef, jl::biography::PictureSize;
+using jl::Bytes, jl::ByteView, jl::biography::ImageCache, jl::biography::PictureOutcome, jl::biography::PictureRef, jl::biography::PictureSize;
 
 namespace {
 struct MacPicture final : jl::biography::Picture {
@@ -58,6 +58,15 @@ struct MacPictureCodec final : jl::biography::PictureCodec {
 };
 
 PictureSize toCore(ArtistImageCacheSize size) { return size == ArtistImageCacheSizeThumbnail ? PictureSize::Thumbnail : PictureSize::Full; }
+
+ArtistImageOutcome fromCore(PictureOutcome outcome) {
+    switch (outcome) {
+        case PictureOutcome::There: return ArtistImageOutcomeThere;
+        case PictureOutcome::NoPicture: return ArtistImageOutcomeNoPicture;
+        case PictureOutcome::Failed: break;
+    }
+    return ArtistImageOutcomeFailed;
+}
 }
 
 @implementation ArtistImageCache {
@@ -86,9 +95,11 @@ PictureSize toCore(ArtistImageCacheSize size) { return size == ArtistImageCacheS
 
 - (void)loadImageFromURL:(NSURL *)url
                     size:(ArtistImageCacheSize)size
-              completion:(void (^)(NSImage * _Nullable image))completion {
-    void (^done)(NSImage *) = [completion copy];
-    _core->load(jl::str(url.absoluteString), toCore(size), [done](const PictureRef &picture) { done(imageOf(picture)); });
+              completion:(void (^)(NSImage * _Nullable image, ArtistImageOutcome outcome))completion {
+    void (^done)(NSImage *, ArtistImageOutcome) = [completion copy];
+    _core->load(jl::str(url.absoluteString), toCore(size), [done](const PictureRef &picture, PictureOutcome outcome) {
+        done(imageOf(picture), fromCore(outcome));
+    });
 }
 
 - (void)prefetchImages:(NSArray<NSURL *> *)urls size:(ArtistImageCacheSize)size {

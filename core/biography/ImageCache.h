@@ -22,11 +22,12 @@ struct PictureCodec {                                              // any thread
 };
 
 enum class PictureSize { Thumbnail, Full };                        // for the strip and for the lightbox
+enum class PictureOutcome { There, NoPicture, Failed };            // NoPicture: there is none at this address. Failed: another time there may be
 
 // The artists' pictures: in memory, on the disk, or from the network. The files' names and contents are those of version 1.1.0.
 class ImageCache {
 public:
-    using Done = std::function<void(PictureRef)>;                  // null: there is none to be had
+    using Done = std::function<void(PictureRef, PictureOutcome)>;  // null unless it is There
 
     ImageCache(std::string folder, std::shared_ptr<PictureCodec> codec, std::shared_ptr<HttpClient> http, std::shared_ptr<Files> files,
                std::shared_ptr<Executor> executor, std::shared_ptr<Log> log, path::Style style = path::kNative);

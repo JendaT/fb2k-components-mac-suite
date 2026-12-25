@@ -163,8 +163,11 @@ TEST(image_of_deezer) {
     CHECK(!deezerImage(json(R"({"picture_xl": "https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/1000x1000.jpg"})")));
     CHECK(!deezerImage(json("{}")));
     CHECK(!deezerImage(json(R"({"picture_xl": 42})")));
-    // An empty one isn't replaced by the next smaller one.
-    CHECK(!deezerImage(json(R"({"picture_xl": "", "picture_big": "http://dz/big.jpg"})")));
+    image = deezerImage(json(R"({"picture_xl": "", "picture_big": "", "picture_medium": "http://dz/med.jpg"})"));
+    CHECK(image && image->url == "http://dz/med.jpg" && image->thumbnailUrl == "http://dz/med.jpg");
+    image = deezerImage(json(R"({"picture_xl": "http://dz/xl.jpg", "picture_big": "", "picture_medium": "http://dz/med.jpg"})"));
+    CHECK(image && image->url == "http://dz/xl.jpg" && image->thumbnailUrl == "http://dz/med.jpg");
+    CHECK(!deezerImage(json(R"({"picture_xl": "", "picture_big": "", "picture_medium": ""})")));
 }
 
 // ---- Last.fm
@@ -252,8 +255,7 @@ TEST(ids) {
     CHECK(!isMusicBrainzId("not-a-uuid"));
     CHECK(!isMusicBrainzId("a74b1b7f-71a5-4011-9441-d0b5e412271"));
     CHECK(!isMusicBrainzId("a74b1b7f-71a5-4011-9441-d0b5e4122711/../x"));
-    CHECK(isMusicBrainzId(std::string(kId) + "\n"));
-    CHECK(!isMusicBrainzId(std::string(kId) + "\n\n"));
+    for (const char* end : {"\n", "\r\n", "\xE2\x80\xA8", " "}) CHECK(!isMusicBrainzId(std::string(kId) + end));
 }
 
 static std::optional<std::string> search(const std::string& artists, std::string_view name = "Radiohead") { return bestMusicBrainzId(json(artists), name); }
