@@ -20,7 +20,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [BPM Analyzer](#bpm-analyzer) | Tempo analysis and BPM tagging, with TIDAL lookup | 0.1.0 | [📖](docs/bpm.md) |
 | [Album Art (Extended)](#album-art-extended) | Multi-type album art viewer with selection support | 1.2.0 | [📖](docs/albumart.md) |
 | [Queue Manager](#queue-manager) | Visual playback queue management | 1.2.1 | [📖](docs/queuemanager.md) |
-| [Last.fm Scrobbler](#lastfm-scrobbler) | Scrobbles to Last.fm, ListenBrainz, Libre.fm and more, with a Last.fm stats widget | 1.4.1 | [📖](docs/scrobbler.md) |
+| [Last.fm Scrobbler](#lastfm-scrobbler) | Scrobbles to Last.fm, ListenBrainz, Libre.fm and more, with a Last.fm stats widget | 1.5.0 | [📖](docs/scrobbler.md) |
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#effects_dsp) |
 | [Playback Controls](extensions/foo_jl_playback_controls_ext/README.md) | Transport buttons, volume and track info in one panel | 0.2.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#playback-controls) |
 | [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.1 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#shell) |
