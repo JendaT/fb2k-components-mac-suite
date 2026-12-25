@@ -5,7 +5,7 @@
 
 #include "IntakeGcPlan.h"
 
-#include "IntakeJsonNS.h"
+#include "intake/IntakeJson.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -16,11 +16,6 @@ const char *const kGcDryRunName = "gc dry run";
 
 namespace {
 
-std::string fromNS(NSString *s) {
-    const char *c = s.UTF8String;
-    return c ? std::string(c) : std::string();
-}
-
 // One row of the dry run's reply.
 struct GcDryRunRow {
     bool hasPaths = false;  // `paths` was an array, every entry of it usable
@@ -29,36 +24,33 @@ struct GcDryRunRow {
 
 // The rows by id, the first of each. A `paths` with an entry that has no
 // path is no list at all: a list with holes must not pass for gc's own.
-std::unordered_map<std::string, GcDryRunRow> parseGcDryRun(const Json &json) {
-    const id data = foundationValue(json);
+std::unordered_map<std::string, GcDryRunRow> parseGcDryRun(const Json &data) {
     std::unordered_map<std::string, GcDryRunRow> out;
-    if (![data isKindOfClass:[NSArray class]]) return out;
-    for (id entry in (NSArray *)data) {
-        if (![entry isKindOfClass:[NSDictionary class]]) continue;
-        NSDictionary *d = entry;
-        id rootId = d[@"id"];
-        if (![rootId isKindOfClass:[NSString class]]) continue;
+    const Json::Array *list = data.asArray();
+    if (!list) return out;
+    for (const Json &entry : *list) {
+        const std::string *id = stringOf(entry.find("id"));
+        if (!id) continue;
         GcDryRunRow row;
-        id paths = d[@"paths"];
-        row.hasPaths = [paths isKindOfClass:[NSArray class]];
-        if (row.hasPaths) {
-            for (id p in (NSArray *)paths) {
-                id path = [p isKindOfClass:[NSDictionary class]] ? ((NSDictionary *)p)[@"path"] : nil;
-                if (![path isKindOfClass:[NSString class]] || [(NSString *)path length] == 0) {
+        const Json *member = entry.find("paths");
+        const Json::Array *paths = member ? member->asArray() : nullptr;
+        row.hasPaths = paths != nullptr;
+        if (paths) {
+            for (const Json &p : *paths) {
+                const std::string *path = stringOf(p.find("path"));
+                if (!path || path->empty()) {
                     row.hasPaths = false;
                     row.files.clear();
                     break;
                 }
                 GcListedFile file;
-                file.path = fromNS(path);
-                id kind = ((NSDictionary *)p)[@"kind"];
-                if ([kind isKindOfClass:[NSString class]]) file.kind = fromNS(kind);
-                id to = ((NSDictionary *)p)[@"to"];
-                if ([to isKindOfClass:[NSString class]]) file.to = fromNS(to);
+                file.path = untilNul(*path);
+                file.kind = textOrEmpty(p.find("kind"));
+                file.to = textOrEmpty(p.find("to"));
                 row.files.push_back(std::move(file));
             }
         }
-        out.emplace(fromNS(rootId), std::move(row));
+        out.emplace(untilNul(*id), std::move(row));
     }
     return out;
 }
