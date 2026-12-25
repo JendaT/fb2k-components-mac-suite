@@ -10,7 +10,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 
-/// {"status": 200, "body": text or data}, {"failure": an NSURLErrorDomain code}, or {"drips": YES} for a body without an end. nil: the server keeps quiet until answerHeld(). Any thread.
+/// {"status": 200, "body": text or data} or {"failure": an NSURLErrorDomain code}. nil: the server keeps quiet until answerHeld(). Any thread.
 static NSDictionary *(^g_answer)(NSURLRequest *);
 static NSURLSessionConfiguration *g_configuration;                 // of the last session made
 
@@ -49,16 +49,8 @@ static NSMutableArray<LocalProtocol *> *g_held;
                                                             headerFields:@{@"Content-Type": @"application/json"}];
     id body = reply[@"body"] ?: @"";
     [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
-    if (reply[@"drips"]) {
-        [self drip];
-        return;
-    }
     [self.client URLProtocol:self didLoadData:[body isKindOfClass:NSData.class] ? body : [body dataUsingEncoding:NSUTF8StringEncoding]];
     [self.client URLProtocolDidFinishLoading:self];
-}
-- (void)drip {
-    [self.client URLProtocol:self didLoadData:[@" " dataUsingEncoding:NSUTF8StringEncoding]];
-    [self performSelector:@selector(drip) withObject:nil afterDelay:2];
 }
 - (void)answerNow {
     [self performSelector:@selector(answer) onThread:_thread withObject:nil waitUntilDone:NO];

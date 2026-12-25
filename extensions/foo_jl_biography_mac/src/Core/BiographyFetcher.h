@@ -2,7 +2,7 @@
 //  BiographyFetcher.h
 //  foo_jl_biography_mac
 //
-//  Request coordinator for multi-source biography fetching
+//  core's BiographyLookup for the controller
 //
 
 #pragma once
@@ -12,7 +12,6 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @class BiographyData;
-@class BiographyRequest;
 
 /// Completion handler for biography fetch operations
 typedef void (^BiographyCompletion)(BiographyData * _Nullable data, NSError * _Nullable error);
@@ -29,34 +28,18 @@ typedef NS_ENUM(NSInteger, BiographyFetcherErrorCode) {
     BiographyFetcherErrorCodeOffline = 4,
 };
 
-/// Coordinates multi-source fetching with cancellation and deduplication
+/// One lookup at a time: a new one cancels the one before.
 @interface BiographyFetcher : NSObject
 
-/// Serial queue for API requests - prevents thundering herd
-@property (nonatomic, strong, readonly) dispatch_queue_t fetchQueue;
-
-/// Currently in-flight request (nil if idle)
-@property (nonatomic, strong, readonly, nullable) BiographyRequest *currentRequest;
-
-/// Singleton accessor
 + (instancetype)shared;
 
-/// Fetch biography with automatic cancellation of any pending request
-/// @param artistName The artist to fetch
-/// @param ignoreCache If YES, bypasses cache and fetches fresh data
-/// @param completion Called on main thread with result or error
+/// @param ignoreCache If YES, the services are asked even if a fresh biography is kept
+/// @param completion Called on the main thread, after this returns
 - (void)fetchBiographyForArtist:(NSString *)artistName
                           force:(BOOL)ignoreCache
                      completion:(BiographyCompletion)completion;
 
-/// Cancel any in-flight request
 - (void)cancelCurrentRequest;
-
-/// Check if a request is currently in progress
-@property (nonatomic, assign, readonly, getter=isFetching) BOOL fetching;
-
-/// Prefetch biography for an artist (low priority, no completion)
-- (void)prefetchBiographyForArtist:(NSString *)artistName;
 
 @end
 

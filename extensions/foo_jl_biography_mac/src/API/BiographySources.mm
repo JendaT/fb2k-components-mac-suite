@@ -18,9 +18,9 @@ std::shared_ptr<ArtistSources> makeArtistSources() {
                                            ServiceKeys{.lastFm = LASTFM_API_KEY, .fanartTv = FANARTTV_API_KEY, .audioDb = AUDIODB_API_KEY});
 }
 
-ArtistSources& artistSources() {
+std::shared_ptr<ArtistSources> artistSources() {
     // Never destroyed: an answer may still come while the program ends.
     static auto& shared = *new std::shared_ptr<ArtistSources>(makeArtistSources());
-    return *shared;
+    return shared;
 }
 JL_COMPONENT_END

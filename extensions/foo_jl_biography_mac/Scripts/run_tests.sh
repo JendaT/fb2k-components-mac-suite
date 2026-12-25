@@ -39,7 +39,7 @@ compile() {
 CORE_FIXTURES="$CORE_DIR/tests/fixtures"
 CORE_MAC=("$CORE_ROOT"/shared/mac/{MacHttp,MacExecutor}.mm "$CORE_ROOT"/shared/mac/{MacClock,MacFiles}.cpp)
 GALLERY=(Core/ArtistGalleryData.mm Core/ArtistImage.mm Core/GalleryArchive.mm)
-LOOKUP=(API/BiographySources.mm Core/BiographyData.mm Core/BiographyFetcher.mm Core/BiographyRequest.mm Core/BiographyServices.mm
+LOOKUP=(API/BiographySources.mm Core/BiographyData.mm Core/BiographyFetcher.mm Core/BiographyServices.mm
     "${GALLERY[@]}" "${CORE_MAC[@]}")
 
 compile ArtistGalleryData "$PROJECT_DIR/Tests/fixtures" "${GALLERY[@]}"

@@ -8,7 +8,6 @@
 #pragma once
 
 #import <Foundation/Foundation.h>
-#include "common/Executor.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -23,9 +22,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (instancetype)init NS_UNAVAILABLE;
 - (instancetype)initWithArtistName:(NSString *)artistName NS_DESIGNATED_INITIALIZER;
-
-/// The same request for core. Every copy sees the cancelling.
-- (jl::CancelToken)token;
 
 /// Cancel this request. Safe to call multiple times.
 - (void)cancel;

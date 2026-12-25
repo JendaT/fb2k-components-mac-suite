@@ -456,17 +456,6 @@ static void testGalleryChanges() {
     same(listener.events, @[@"started"], @"nothing comes after it");
 }
 
-/// After 15 seconds what there is will do.
-static void testGalleryTimeLimit() {
-    Listener *listener = [[Listener alloc] init];
-    ArtistGalleryCoordinator *coordinator = [[ArtistGalleryCoordinator alloc] init];
-    coordinator.delegate = listener;
-    serve(@{@"fanarttv": @{@"drips": @YES}, @"audiodb": kFailed, @"deezer": deezer(@"Late Train", @"late.jpg")});
-    NSDate *start = [NSDate date];
-    same(eventsOf(coordinator, @"Late Train", kId, nil), (@[@"started", @"finished", @"images late.jpg"]), @"without the source that keeps quiet");
-    check(fabs(-start.timeIntervalSinceNow - 15) < 1.5, @"after 15 seconds");
-}
-
 int main() {
     @autoreleasepool {
         g_folder = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
@@ -480,7 +469,6 @@ int main() {
         testPictures();
         testGalleries();
         testGalleryChanges();
-        testGalleryTimeLimit();
         [NSFileManager.defaultManager removeItemAtPath:g_folder error:nil];
         printf("%s: %d checks, %d failures\n", g_failures == 0 ? "TESTS PASSED" : "TESTS FAILED", g_checks, g_failures);
         return g_failures == 0 ? 0 : 1;

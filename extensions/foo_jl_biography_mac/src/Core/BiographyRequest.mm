@@ -6,6 +6,7 @@
 //
 
 #import "BiographyRequest.h"
+#include "common/Executor.h"
 
 @implementation BiographyRequest {
     jl::CancelToken _token;
@@ -17,10 +18,6 @@
         _artistName = [artistName copy];
     }
     return self;
-}
-
-- (jl::CancelToken)token {
-    return _token;
 }
 
 - (BOOL)isCancelled {

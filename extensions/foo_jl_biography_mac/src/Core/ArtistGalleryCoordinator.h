@@ -2,7 +2,7 @@
 //  ArtistGalleryCoordinator.h
 //  foo_jl_biography_mac
 //
-//  Orchestrates fetching artist images from multiple sources
+//  core's GalleryLookup for the controller
 //
 
 #pragma once
@@ -31,7 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @optional
 
-/// Called if both APIs fail
+/// Called if all sources fail
 - (void)coordinator:(ArtistGalleryCoordinator *)coordinator
    didFailWithError:(NSError *)error;
 
@@ -39,16 +39,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 #pragma mark - ArtistGalleryCoordinator
 
-/// Coordinates fetching artist images from FanartTV and AudioDB
-/// - Fetches from both sources in parallel
-/// - Merges and deduplicates results
-/// - Handles cancellation on artist change
-/// - Caches results to disk
+/// The delegate is called on the main thread, never inside a call of these.
 @interface ArtistGalleryCoordinator : NSObject
 
 @property (nonatomic, weak, nullable) id<ArtistGalleryCoordinatorDelegate> delegate;
 
-/// Currently loading artist name (nil if idle)
+/// Currently loading artist name (the last one if idle)
 @property (nonatomic, copy, readonly, nullable) NSString *currentArtistName;
 
 /// Whether a fetch is currently in progress
@@ -58,8 +54,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong, readonly, nullable) ArtistGalleryData *galleryData;
 
 /// Fetch images for an artist
-/// @param artistName Artist name (for AudioDB and cache key)
-/// @param mbid MusicBrainz ID (for FanartTV, can be nil)
+/// @param artistName Artist name
+/// @param mbid MusicBrainz ID (without it Fanart.tv isn't asked)
 /// @param fallbackImageURL Last.fm artist image URL as fallback (can be nil)
 /// @note Cancels any in-flight request for a different artist
 - (void)fetchImagesForArtist:(NSString *)artistName
@@ -68,9 +64,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Cancel current fetch
 - (void)cancelCurrentFetch;
-
-/// Clear cache for current artist
-- (void)clearCache;
 
 @end
 

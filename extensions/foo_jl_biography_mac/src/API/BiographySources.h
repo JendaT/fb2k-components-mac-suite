@@ -11,5 +11,5 @@
 
 JL_COMPONENT_BEGIN(biography)
 std::shared_ptr<ArtistSources> makeArtistSources();
-ArtistSources& artistSources();                                    // the one everybody shares: it knows how much a service still allows
+std::shared_ptr<ArtistSources> artistSources();                    // the one everybody shares: it knows how much a service still allows
 JL_COMPONENT_END

@@ -2,233 +2,81 @@
 //  ArtistGalleryCoordinator.mm
 //  foo_jl_biography_mac
 //
-//  Orchestrates fetching artist images from multiple sources
+//  core's GalleryLookup for the controller
 //
 
 #import "ArtistGalleryCoordinator.h"
-#import "ArtistImage.h"
 #import "ArtistGalleryData.h"
+#import "ArtistImage.h"
 #import "BiographyServices.h"
-#import "BiographyRequest.h"
 #import "../API/BiographySources.h"
 #import "Bridge.h"
-#include "biography/ArtistGallery.h"
+#include "biography/GalleryLookup.h"
 
-// Timeout for overall fetch (both APIs)
-static const NSTimeInterval kOverallFetchTimeout = 15.0;
+using jl::biography::GalleryLookup;
 
-// Logging macro
-#define GALLERY_LOG(fmt, ...) NSLog(@"[Gallery/Coordinator] " fmt, ##__VA_ARGS__)
+namespace {
+struct Listener final : jl::biography::GalleryListener {
+    __weak ArtistGalleryCoordinator *owner = nil;
 
-using jl::biography::artistSources, jl::biography::GalleryFetch;
+    void galleryStarted() override {
+        ArtistGalleryCoordinator *coordinator = owner;
+        [coordinator.delegate coordinatorDidStartLoading:coordinator];
+    }
+    void galleryFinished() override {
+        ArtistGalleryCoordinator *coordinator = owner;
+        [coordinator.delegate coordinatorDidFinishLoading:coordinator];
+    }
+    void galleryChanged(const std::vector<jl::biography::ArtistImage> &images) override {
+        ArtistGalleryCoordinator *coordinator = owner;
+        NSMutableArray<ArtistImage *> *all = [NSMutableArray array];
+        for (const auto &image : images) [all addObject:[[ArtistImage alloc] initWithCore:image]];
+        [coordinator.delegate coordinator:coordinator didUpdateImages:all];
+    }
+    void galleryFailed(const jl::Error &why) override {
+        ArtistGalleryCoordinator *coordinator = owner;
+        id<ArtistGalleryCoordinatorDelegate> delegate = coordinator.delegate;
+        if ([delegate respondsToSelector:@selector(coordinator:didFailWithError:)])
+            [delegate coordinator:coordinator didFailWithError:jl::ns(why, @"com.foobar2000.biography.gallery")];
+    }
+};
+}
 
-@interface ArtistGalleryCoordinator ()
+@implementation ArtistGalleryCoordinator {
+    Listener _listener;
+    std::unique_ptr<GalleryLookup> _core;
+}
 
-@property (nonatomic, copy, readwrite, nullable) NSString *currentArtistName;
-@property (nonatomic, assign, readwrite) BOOL isLoading;
-@property (nonatomic, strong, readwrite, nullable) ArtistGalleryData *galleryData;
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        const jl::Services &s = jl::biography::services();
+        _listener.owner = self;
+        _core = std::make_unique<GalleryLookup>(_listener, jl::biography::artistSources(), jl::biography::galleryCache(), s.executor, s.clock, s.log);
+    }
+    return self;
+}
 
-// Current request tracking
-@property (nonatomic, strong, nullable) BiographyRequest *currentRequest;
-@property (nonatomic, copy, nullable) NSString *currentRequestId;
-@property (nonatomic, copy, nullable) NSURL *fallbackImageURL;
+- (NSString *)currentArtistName {
+    return _core->artist().empty() ? nil : jl::ns(_core->artist());
+}
 
-@end
+- (BOOL)isLoading {
+    return _core->loading();
+}
 
-@implementation ArtistGalleryCoordinator
-
-#pragma mark - Public API
+- (ArtistGalleryData *)galleryData {
+    return _core->gallery() ? [[ArtistGalleryData alloc] initWithCore:*_core->gallery()] : nil;
+}
 
 - (void)fetchImagesForArtist:(NSString *)artistName
                         mbid:(nullable NSString *)mbid
             fallbackImageURL:(nullable NSURL *)fallbackImageURL {
-    if (!artistName || artistName.length == 0) {
-        return;
-    }
-
-    // Generate unique request ID
-    NSString *requestId = [NSString stringWithFormat:@"%@_%f", artistName, [NSDate timeIntervalSinceReferenceDate]];
-
-    // Check if same artist already loading
-    if ([artistName isEqualToString:self.currentArtistName] && self.isLoading) {
-        GALLERY_LOG(@"Already loading %@, skipping", artistName);
-        return;
-    }
-
-    // Cancel previous request
-    [self cancelCurrentFetch];
-
-    self.currentArtistName = artistName;
-    self.currentRequestId = requestId;
-    self.currentRequest = [[BiographyRequest alloc] initWithArtistName:artistName];
-    self.fallbackImageURL = fallbackImageURL;
-
-    GALLERY_LOG(@"Fetching for %@ (mbid: %@, fallback: %@)", artistName, mbid ?: @"nil", fallbackImageURL ? @"yes" : @"no");
-
-    // Check cache first
-    const auto kept = jl::biography::galleryCache()->find(jl::str(artistName));
-    if (kept && !kept->images.empty()) {
-        ArtistGalleryData *cached = [[ArtistGalleryData alloc] initWithCore:*kept];
-        GALLERY_LOG(@"Using cached gallery data (%lu images)", (unsigned long)cached.imageCount);
-        self.galleryData = cached;
-        [self notifyDelegateWithImages:cached.images];
-        return;
-    }
-
-    // Start loading
-    self.isLoading = YES;
-    [self notifyDelegateLoadingStarted];
-
-    // Thread-safe accumulator: dedups images, tracks per-source errors, and
-    // guards against the timeout racing the all-sources-done notification
-    const auto state = std::make_shared<GalleryFetch>(jl::str(artistName), jl::optStr(mbid));
-
-    // Weak reference for async callbacks
-    __weak typeof(self) weakSelf = self;
-    BiographyRequest *request = self.currentRequest;
-    NSString *reqId = requestId;
-
-    // Dispatch group for parallel fetches
-    dispatch_group_t group = dispatch_group_create();
-
-    // Timeout handler - route through main queue to avoid data races
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kOverallFetchTimeout * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        typeof(self) strongSelf = weakSelf;
-        if (!strongSelf) return;
-
-        // Check if this request is still current
-        if (![strongSelf.currentRequestId isEqualToString:reqId]) return;
-
-        if (strongSelf.isLoading && state->tryComplete()) {
-            GALLERY_LOG(@"Overall timeout reached");
-            [strongSelf finishFetchWithState:*state];
-        }
-    });
-
-    const auto record = [state, group](const jl::Result<std::vector<jl::biography::ArtistImage>> &found) {
-        if (found) state->record(found.value(), std::nullopt);
-        else state->record({}, found.error());
-        dispatch_group_leave(group);
-    };
-
-    if (mbid.length > 0) {
-        dispatch_group_enter(group);
-        artistSources().imagesFromFanartTv(jl::str(mbid), request.token, record);
-    } else {
-        GALLERY_LOG(@"Skipping FanartTV (no MBID)");
-    }
-
-    dispatch_group_enter(group);
-    artistSources().imagesFromAudioDb(jl::str(artistName), request.token, record);
-
-    dispatch_group_enter(group);
-    artistSources().imagesFromDeezer(jl::str(artistName), request.token, record);
-
-    // Wait for all to complete
-    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-        typeof(self) strongSelf = weakSelf;
-        if (!strongSelf) return;
-
-        // Check if this request is still current
-        if (![strongSelf.currentRequestId isEqualToString:reqId]) {
-            GALLERY_LOG(@"Request stale, discarding results");
-            return;
-        }
-
-        if (state->tryComplete()) {
-            [strongSelf finishFetchWithState:*state];
-        }
-    });
+    _core->start(jl::str(artistName), jl::optStr(mbid), jl::optStr(fallbackImageURL.absoluteString));
 }
 
 - (void)cancelCurrentFetch {
-    if (self.currentRequest) {
-        [self.currentRequest cancel];
-        self.currentRequest = nil;
-    }
-
-    if (self.isLoading) {
-        self.isLoading = NO;
-        [self notifyDelegateLoadingFinished];
-    }
-
-    self.currentRequestId = nil;
-}
-
-- (void)clearCache {
-    // ARCH-9: Actually clear the cached gallery data
-    self.galleryData = nil;
-    if (self.currentArtistName) {
-        GALLERY_LOG(@"Cache cleared for %@", self.currentArtistName);
-    }
-}
-
-#pragma mark - Private
-
-- (void)finishFetchWithState:(const GalleryFetch &)state {
-
-    self.isLoading = NO;
-
-    // Sort, dedup, and append the Last.fm fallback when the APIs came up empty
-    const jl::WallTime now = jl::fromUnixSeconds([NSDate date].timeIntervalSince1970);
-    ArtistGalleryData *data = [[ArtistGalleryData alloc]
-        initWithCore:state.gallery(jl::optStr(self.fallbackImageURL.absoluteString), now)];
-
-    const std::optional<jl::Error> firstError = state.firstError();
-    GALLERY_LOG(@"Fetch complete: %lu images%@",
-                (unsigned long)data.imageCount,
-                firstError ? [NSString stringWithFormat:@" (first error: %@)", jl::ns(firstError->message)] : @"");
-
-    self.galleryData = data;
-
-    // Cache if we got any images
-    if (!data.isEmpty) {
-        jl::biography::galleryCache()->keep(data.core);
-    }
-
-    // Notify delegate
-    [self notifyDelegateLoadingFinished];
-
-    if (data.isEmpty && state.allFailed()) {
-        // All failed and no fallback
-        [self notifyDelegateWithError:jl::ns(*firstError, @"com.foobar2000.biography.gallery")];
-    } else {
-        [self notifyDelegateWithImages:data.images];
-    }
-}
-
-#pragma mark - Delegate Notifications
-
-- (void)notifyDelegateLoadingStarted {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if ([self.delegate respondsToSelector:@selector(coordinatorDidStartLoading:)]) {
-            [self.delegate coordinatorDidStartLoading:self];
-        }
-    });
-}
-
-- (void)notifyDelegateLoadingFinished {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if ([self.delegate respondsToSelector:@selector(coordinatorDidFinishLoading:)]) {
-            [self.delegate coordinatorDidFinishLoading:self];
-        }
-    });
-}
-
-- (void)notifyDelegateWithImages:(NSArray<ArtistImage *> *)images {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if ([self.delegate respondsToSelector:@selector(coordinator:didUpdateImages:)]) {
-            [self.delegate coordinator:self didUpdateImages:images];
-        }
-    });
-}
-
-- (void)notifyDelegateWithError:(NSError *)error {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if ([self.delegate respondsToSelector:@selector(coordinator:didFailWithError:)]) {
-            [self.delegate coordinator:self didFailWithError:error];
-        }
-    });
+    _core->cancel();
 }
 
 @end
