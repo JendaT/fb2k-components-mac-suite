@@ -1283,7 +1283,7 @@ First release, contributed by @Scannou (#56).
 
 ## LAN Remote
 
-### [0.1.0] - Unreleased
+### [0.1.0] - 2026-12-25
 
 First release, contributed by @Scannou (#50).
 
@@ -1294,3 +1294,4 @@ First release, contributed by @Scannou (#50).
 - **Current List**: The whole playing playlist, opened at the playing track, with a drag handle for long lists.
 - **Playlists**: Playlist browser with Playlist Organizer folders and the playing playlist; a tap plays only the track the phone showed.
 - **Themes**: System, Dark, Light, High contrast, Dim and Red.
+- **Suite popover**: The download button beside "?" installs or updates the suite's other components.
