@@ -130,3 +130,29 @@ TEST(readingRandomDrags) {
     }
     CHECK(taken > 1000 && refused > 1000);
 }
+
+TEST(typesOnThePasteboard) {
+    // Components of different versions, and TIDAL's old ones, know each other by these.
+    CHECK_EQ(utf8(jl_pb::kEntities), "com.foobar2000.jl.entities");
+    CHECK_EQ(utf8(jl_pb::kLegacyTidalRows), "com.foobar2000.tidal.browser.rows");
+    NSData *list = [NSPropertyListSerialization dataWithPropertyList:@[] format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    const auto legacy = [&](bool first, bool second) {
+        NSPasteboard *board = NSPasteboard.pasteboardWithUniqueName;
+        NSMutableArray *items = [NSMutableArray array];
+        for (bool rows : {first, second}) {
+            NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
+            [item setData:list forType:@"com.foobar2000.jl.entities"];
+            if (rows) [item setData:list forType:@"com.foobar2000.tidal.browser.rows"];
+            [items addObject:item];
+        }
+        [board clearContents];
+        [board writeObjects:items];
+        const std::optional<jl_pb::OrderedDrop> drop = jl_pb::detail::readEntities(board, 10);
+        [board releaseGlobally];
+        CHECK(drop.has_value());
+        return drop && drop->legacyTidal;
+    };
+    CHECK(legacy(true, false));
+    CHECK(!legacy(false, true));                       // only the first item counts
+    CHECK(!legacy(false, false));
+}

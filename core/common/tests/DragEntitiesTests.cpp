@@ -89,6 +89,11 @@ TEST(overTheCap) {
     CHECK_EQ(shownDrop({{Json(), {}}, {parsed("[" + three + "]"), {}}}, 2), "-4");
     const std::string locs = ",\"locs\":[{\"loc\":\"file:///1\"},{\"loc\":\"file:///2\"}]";
     CHECK_EQ(one(entity(0, at("file:///a")) + "," + entity(1, locs), 2), "-2");       // once expanded
+    CHECK_EQ(one(entity(0, locs) + "," + entity(1, at("file:///a")), 2), "-2");       // the container alone fills it
+    CHECK_EQ(one(entity(0, locs) + "," + entity(1, at("file:///a")), 3), "file:///1#0 file:///2#0 file:///a#0 local -0");
+    // One entity's array over the cap costs that entity, not the drag.
+    CHECK_EQ(one(entity(0, at("file:///a", ",\"x\":[1,2,3]")) + "," + entity(1, at("file:///b")), 2), "file:///b#0 local -1");
+    CHECK_EQ(one(entity(0, at("file:///a", ",\"x\":[1,2]")) + "," + entity(1, at("file:///b")), 2), "file:///a#0 file:///b#0 local -0");
 }
 
 TEST(damagedText) {

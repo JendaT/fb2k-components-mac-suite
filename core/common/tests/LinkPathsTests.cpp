@@ -45,6 +45,23 @@ TEST(aliasesOfAShare) {
     CHECK(aliases("/Volumes/music/Sub", kMounts, rules) == std::vector<std::string>({"/Volumes/music/Sub", "/Volumes/music-1/Sub"}));
     CHECK(aliases("/Volumes/usb/x", kMounts, rules) == std::vector<std::string>({"/Volumes/usb/x"}));
     CHECK(aliases("Volumes", kMounts, rules).empty());
+
+    const auto at = [](const char* point, const char* source, const char* type, std::uint64_t capacity) {
+        return Mount{point, source, type, false, capacity};
+    };
+    const auto roots = [&](std::uint64_t one, std::uint64_t two) {
+        return aliases("/Volumes/m", {at("/Volumes/m", "//nas/music", "smbfs", one), at("/Volumes/m-1", "//10.0.0.1/music", "smbfs", two)}, rules).size();
+    };
+    CHECK_EQ(roots(5, 5), 2);
+    CHECK_EQ(roots(0, 0), 1);                                                        // 0 is unknown, not a size
+    CHECK_EQ(roots(5, 0), 1);
+    const Mount nas = at("/Volumes/m", "//nas/music", "smbfs", 0);
+    CHECK_EQ(aliases("/Volumes/m", {nas, at("/Volumes/m-1", "//nas/music", "smbfs", 7)}, rules).size(), 2);      // the same source
+    CHECK_EQ(aliases("/Volumes/m", {nas, at("/Volumes/m-1", "//nas/music", "apfs", 0)}, rules).size(), 1);
+    CHECK_EQ(aliases("/Volumes/m", {nas, at("/Volumes/m-1", "//nas/music", "smbfs", 0), at("/Volumes/m-1/", "//nas/music", "smbfs", 0)}, rules).size(), 2);
+    // The deepest mount holds the target.
+    CHECK(aliases("/Volumes/m/in/x", {nas, at("/Volumes/m/in", "//nas/inner", "smbfs", 0), at("/Volumes/i", "//nas/inner", "smbfs", 0)}, rules) ==
+          std::vector<std::string>({"/Volumes/m/in/x", "/Volumes/i/x"}));
 }
 
 TEST(theLink) {
@@ -70,6 +87,17 @@ TEST(translation) {
     CHECK_EQ(to("/Volumes/Muse\xCC\x81/A/e\xCC\x81.flac"), "/L/A/e\xCC\x81.flac");    // the rest byte for byte
     CHECK_EQ(to("/Volumes/music-1"), "/L");
     CHECK_EQ(to("/Volumes/music-10/a"), "/Volumes/music-10/a");
+    CHECK_EQ(to("/Volumes/music-1/"), "/L/");
+    CHECK_EQ(to("/Volumes/music-1/A/"), "/L/A/");                                    // a folder stays one
+    CHECK_EQ(to("/Volumes//music-1///a"), "/L/a");
+    for (const char* same : {"/Volumes/music-1/../b", "/Volumes/music-1/./b", "/Volumes/Music-1/a", "/Volumes", "Volumes/music-1/a", ""}) {
+        CHECK_EQ(to(same), same);
+    }
+    // The link below its own target: what goes through it already stays.
+    CHECK_EQ(translatePOSIX("/Users/me/NAS/a", "/Users/me/NAS", {"/Users/me"}, rules), "/Users/me/NAS/a");
+    CHECK_EQ(translatePOSIX("/Users/me/b", "/Users/me/NAS/", {"/Users/me"}, rules), "/Users/me/NAS/b");
+    CHECK_EQ(translatePOSIX("/Volumes/music-1/a", "", roots, rules), "/Volumes/music-1/a");
+    CHECK_EQ(translatePOSIX("/Volumes/music-1/a", "/L", {"/", ""}, rules), "/Volumes/music-1/a");
     const auto location = [&](const std::string& at) { return translateLocation(at, "", "/L", roots, rules); };
     CHECK_EQ(location("file:///Volumes/music-1/a%20b.flac"), "/L/a%20b.flac");
     CHECK_EQ(location("tidal://track/1"), "tidal://track/1");
@@ -98,6 +126,16 @@ TEST(volumeRoots) {
     CHECK_EQ(known.translate(at, link, rules, wanted), at);
     CHECK_EQ(wanted, "");                                                            // failed: not asked again
     known.reset();
+    const std::optional<VolumeRoots::Generation> third = known.begin("ID"), other = known.begin("A");
+    known.finish("ID", *third, "/Volumes/music");
+    CHECK_EQ(known.translate(at, link, rules, wanted), "/L/A/b.flac");
     known.close();
-    CHECK(!known.begin("ID"));
+    CHECK(!known.begin("NEW") && !known.isCurrent(*other));
+    known.finish("A", *other, "/Volumes/music");                                 // an answer after the end
+    CHECK_EQ(known.translate(at, link, rules, wanted), at);
+    CHECK_EQ(wanted, "");
+    CHECK_EQ(known.translate("mac-volume://NEW/a", link, rules, wanted), "mac-volume://NEW/a");
+    CHECK_EQ(wanted, "");
+    CHECK_EQ(known.translate("/Volumes/music/a", link, rules, wanted), "/L/a");      // needs no volume id
+    CHECK(known.reset() == std::vector<std::string>({"ID", "A"}));                   // resolved, then looked up
 }
