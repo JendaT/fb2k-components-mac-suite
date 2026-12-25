@@ -409,7 +409,10 @@ PathChecks pathChecks(const PathFields &fields, const std::string &bundledCli,
     PathChecks h;
     h.bundled = disk.files.isReadable(bundledCli);
     h.script = isScriptCliPath(fields.cli);
-    h.cli = fields.cli.empty() ? PathCheck::Empty : disk.checkCli(fields.cli);
+    // bun reads a script, so that one needs no execute permission.
+    h.cli = fields.cli.empty() ? PathCheck::Empty
+            : h.script         ? disk.checkReadable(fields.cli)
+                               : disk.checkExecutable(fields.cli);
     h.bun = fields.bun.empty() ? PathCheck::Empty : disk.checkExecutable(fields.bun);
     h.autoBun = findBun(defaultBunSearchDirs(environment, style), disk.files, style);
     h.rules = fields.rules.empty() ? PathCheck::Empty : disk.checkFolder(fields.rules);
@@ -434,7 +437,8 @@ std::vector<ShareLinkFlag> shareLinkFlags(std::string_view typed, const PrefsDis
     std::vector<ShareLinkFlag> out;
     const std::vector<FolderLine> lines = parseFolderLines(typed, style);
     if (lines.empty()) return out;
-    const std::vector<MountEntry> mounts = disk.mounts();
+    const bool readable = style == path::Style::Posix;
+    const std::vector<MountEntry> mounts = readable ? disk.mounts() : std::vector<MountEntry>();
     for (const FolderLine &line : lines) {
         ShareLinkFlag f{line.line, line.text, folderLineProblemText(line.problem), PrefsTone::Error};
         switch (line.problem) {
@@ -443,6 +447,11 @@ std::vector<ShareLinkFlag> shareLinkFlags(std::string_view typed, const PrefsDis
             case FolderLineProblem::Root: f.flag = "the root folder (ignored)"; break;
             case FolderLineProblem::Duplicate: f.tone = PrefsTone::Warning; break;
             case FolderLineProblem::None: {
+                if (!readable) {
+                    f.flag = "not supported on Windows: ignored";
+                    f.tone = PrefsTone::Warning;
+                    break;
+                }
                 const ShareLinkSummary summary =
                     summarizeShareLink(readShareLink(line.text, mounts, disk.readLink), mounts);
                 f.flag = summary.text;

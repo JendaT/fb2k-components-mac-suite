@@ -60,8 +60,8 @@ NSViewController *pageIn(World &w) {
     h.executor = executor;
     h.disk.files.isExecutable = [](const std::string &p) { return g_world->ok(p); };
     h.disk.files.isReadable = h.disk.files.isExecutable;
-    h.disk.checkCli = [](const std::string &p) { return g_world->check(p); };
-    h.disk.checkExecutable = h.disk.checkFolder = h.disk.checkCli;
+    h.disk.checkReadable = [](const std::string &p) { return g_world->check(p); };
+    h.disk.checkExecutable = h.disk.checkFolder = h.disk.checkReadable;
     h.disk.exists = [](const std::string &p) { return g_world->entries.count(p) > 0; };
     h.disk.mounts = [] { return g_world->mounts; };
     h.disk.readLink = [](const std::string &p, std::string &target) { return g_world->readLink(p, target); };

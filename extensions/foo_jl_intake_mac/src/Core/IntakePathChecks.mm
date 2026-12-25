@@ -58,10 +58,6 @@ PathCheck checkDirectory(const std::string &path) {
     return PathCheck::Ok;
 }
 
-PathCheck checkCliPath(const std::string &path) {
-    return isScriptCliPath(path) ? checkReadableFile(path) : checkExecutable(path);
-}
-
 const CliFiles &cliFilesOnDisk() {
     static const CliFiles files{isExecutableFile, isReadableFile};
     return files;

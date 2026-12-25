@@ -30,10 +30,6 @@ PathCheck checkExecutable(const std::string &path);
 PathCheck checkReadableFile(const std::string &path);
 PathCheck checkDirectory(const std::string &path);
 
-// The CLI path: a .ts script must be a readable file, anything else an
-// executable one.
-PathCheck checkCliPath(const std::string &path);
-
 // isExecutableFile and isReadableFile, for buildInvocation and findBun.
 const CliFiles &cliFilesOnDisk();
 

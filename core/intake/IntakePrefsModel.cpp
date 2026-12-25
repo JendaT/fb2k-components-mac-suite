@@ -18,6 +18,16 @@ IntakeRgba defaultTint(std::size_t slot) {
     return tintOf(IntakePalette(), kTintSlots[slot]);
 }
 
+// With "\r\n" and a lone "\r" as "\n", which parseFolderLines takes alike.
+std::string unifiedLineEnds(std::string_view typed) {
+    std::string out;
+    for (std::size_t i = 0; i < typed.size(); i++) {
+        if (typed[i] == '\r' && i + 1 < typed.size() && typed[i + 1] == '\n') continue;
+        out += typed[i] == '\r' ? '\n' : typed[i];
+    }
+    return out;
+}
+
 }  // namespace
 
 PrefsModel::PrefsModel(PrefsHost host, PrefsView &view)
@@ -129,6 +139,10 @@ void PrefsModel::loadTints() {
 bool PrefsModel::saveTyped(PrefsPart part, std::string value) {
     for (Saved &s : saved_) {
         if (s.part != part || s.value == value) continue;
+        // An edit control there changes the line ends by itself.
+        if (s.list && host_.style == path::Style::Windows && unifiedLineEnds(s.value) == unifiedLineEnds(value)) {
+            continue;
+        }
         host_.settings->setString(config::storedKey(s.key), value);
         s.value = std::move(value);
         return true;
@@ -147,6 +161,26 @@ void PrefsModel::save() {
         pathsChanged = pathsChanged || !s.list;
     }
     if (pathsChanged) refreshPathNotes();
+    if (changed) host_.settingsChanged();
+}
+
+void PrefsModel::resetAll() {
+    // An edit that ended later would be written again.
+    view_.finishEditing();
+    for (std::size_t slot = 0; slot < kTintSlotCount; slot++) view_.closeColourPicker(slot);
+    bool changed = false;
+    const auto reset = [&](const char *key) {
+        if (host_.settings->presence(config::storedKey(key)) == SettingsStore::Presence::Absent) return;
+        host_.resetSetting(key);
+        changed = true;
+    };
+    for (const PrefsCard &card : page_.cards) {
+        for (const PrefsItem &i : card.items) {
+            if (!i.row.key.empty()) reset(i.row.key.c_str() + std::string_view(config::kPrefix).size());
+        }
+    }
+    for (const TintSlot slot : kTintSlots) reset(tintKey(slot));
+    load();
     if (changed) host_.settingsChanged();
 }
 

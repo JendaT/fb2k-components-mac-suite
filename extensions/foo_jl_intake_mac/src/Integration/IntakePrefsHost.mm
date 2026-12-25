@@ -30,7 +30,7 @@ PrefsPageServices prefsPageServices() {
     h.defaultLogLevel = config::defaultLogLevel();
     h.executor = jl::makeExecutor();
     h.disk.files = cliFilesOnDisk();
-    h.disk.checkCli = checkCliPath;
+    h.disk.checkReadable = checkReadableFile;
     h.disk.checkExecutable = checkExecutable;
     h.disk.checkFolder = checkDirectory;
     h.disk.exists = [](const std::string &path) {

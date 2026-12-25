@@ -20,6 +20,7 @@
 
 #include <map>
 #include <set>
+#include <type_traits>
 
 using namespace jl::intake;
 using Kind = PrefsItem::Kind;
@@ -261,6 +262,25 @@ void testShareLinks() {
           "a target that is not UTF-8 doesn't show");
     CHECK_EQ(shareLinksNote("", {}).note.runs.size(), std::size_t{1}, "no links: the hint alone");
     CHECK(shareLinksNote("/a", {{3, "/a", "x", PrefsTone::Warning}}).marks.empty(), "a line that has gone");
+
+    // readShareLink has no path style. Once it takes one, shareLinkFlags must
+    // pass its own on and read these links.
+    static_assert(std::is_same_v<decltype(readShareLink), ShareLinkRead(const std::string &, const std::vector<MountEntry> &,
+                                                                        const LinkReader &)>,
+                  "readShareLink takes a path style now: shareLinkFlags can read Windows links");
+    g_context = "share links, Windows";
+    tables = 0;
+    disk.readLink = [&](const std::string &, std::string &target) {
+        tables++;
+        return target = "\\\\nas\\tunes", LinkCheck::Link;
+    };
+    const std::string windows = "C:\\l\n/l\nc:\\n\\..\\l\nC:\\l\\";
+    const PrefsListNote w = shareLinksNote(windows, shareLinkFlags(windows, disk, kWindows));
+    CHECK_EQ(tables, 0, "nothing is read");
+    CHECK(marked(windows, w) == Texts({"orange C:\\l", "red /l", "orange c:\\n\\..\\l", "orange C:\\l\\"}), "each marked");
+    CHECK(w.note.runs[1] == PrefsRun({"\nLine 1 (C:\\l): not supported on Windows: ignored", PrefsTone::Warning}),
+          "a usable link isn't called missing");
+    CHECK(w.note.runs[4] == PrefsRun({"\nLine 4 (C:\\l\\): listed twice", PrefsTone::Warning}), "the lines' own faults stay");
 }
 
 void testRequirements() {
@@ -361,8 +381,8 @@ void testDisk() {
     PrefsDisk disk;
     disk.files.isExecutable = [&](const std::string &p) { return there.count(p) > 0; };
     disk.files.isReadable = disk.files.isExecutable;
-    disk.checkCli = [&](const std::string &p) { return asked.push_back("cli " + p), PathCheck::NotFile; };
-    disk.checkExecutable = [&](const std::string &p) { return asked.push_back("bun " + p), PathCheck::NotExecutable; };
+    disk.checkReadable = [&](const std::string &p) { return asked.push_back("read " + p), PathCheck::NotFile; };
+    disk.checkExecutable = [&](const std::string &p) { return asked.push_back("run " + p), PathCheck::NotExecutable; };
     disk.checkFolder = [&](const std::string &p) { return asked.push_back("rules " + p), PathCheck::NotDirectory; };
     disk.exists = [&](const std::string &p) { return asked.push_back(p), there.count(p) > 0; };
 
@@ -372,10 +392,16 @@ void testDisk() {
     CHECK(!c.bundled && !c.script && c.autoBun.empty(), "nothing found");
     there = {"/b", "/h/.bun/bin/bun"};
     c = pathChecks({"/x.ts", "/y", "/z"}, "/b", {"HOME=/h"}, disk, kPosix);
-    CHECK(asked == Texts({"cli /x.ts", "bun /y", "rules /z"}), "each as what it is");
+    CHECK(asked == Texts({"read /x.ts", "run /y", "rules /z"}), "each as what it is: a script is only read");
     CHECK(c.cli == PathCheck::NotFile && c.bun == PathCheck::NotExecutable && c.rules == PathCheck::NotDirectory,
           "the answers");
     CHECK(c.bundled && c.script && c.autoBun == "/h/.bun/bin/bun", "what was found");
+    asked.clear();
+    for (const char *program : {"/x", "/x.tsx", "C:\\x.exe"}) {
+        c = pathChecks({program, "", ""}, "", {}, disk, program[0] == 'C' ? kWindows : kPosix);
+        CHECK(!c.script && c.cli == PathCheck::NotExecutable, "any other CLI must be one that runs");
+    }
+    CHECK(asked == Texts({"run /x", "run /x.tsx", "run C:\\x.exe"}), "and is asked for as such");
     there = {"C:\\U\\.bun\\bin\\bun.exe"};
     CHECK_EQ(pathChecks({}, "", {"USERPROFILE=C:\\U"}, disk, kWindows).autoBun, *there.begin(), "bun on Windows");
 

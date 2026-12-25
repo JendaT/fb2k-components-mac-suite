@@ -13,6 +13,13 @@
 //  the rows are drawn again once and not for every move of the mouse. Each
 //  round of writes tells the host once (settingsChanged).
 //
+//  That holds on every system. A page of foobar2000's Windows preferences
+//  gives the model the component's own store too, not a draft that waits for
+//  Apply: Test CLI, Reload now, doctor and the setup sheet run on what is
+//  stored, and the sheet writes there itself. Such a page has nothing to
+//  apply but the edit under way (save()), Cancel takes nothing back, and its
+//  Reset button is resetAll().
+//
 //  The disk is asked on a lane of the model's own, never on the main thread:
 //  the paths in the fields and the saved rules folder after every settings
 //  change, the folder on every status change too, the share links when the
@@ -54,7 +61,7 @@ struct DoctorReply {
 };
 
 struct PrefsHost {
-    // The component's own, which outlives the page.
+    // The component's own, never a draft (see above); it outlives the page.
     SettingsStore *settings = nullptr;
     // Removes a key (without the prefix): its default applies again.
     std::function<void(const char *key)> resetSetting;
@@ -87,7 +94,10 @@ public:
     virtual ~PrefsView() = default;
 
     // A field's or a list's text, and a colour in sRGB; nothing for one that
-    // has none (a pattern).
+    // has none (a pattern). An unedited text comes back byte for byte as
+    // setTyped gave it, or save() takes it for an edit. Only the line ends of
+    // a list may differ, and only with the Windows style, whose edit controls
+    // need "\r\n"; the ranges of setMarks count in the text typed() returned.
     virtual std::string typed(PrefsPart part) = 0;
     virtual std::optional<IntakeRgba> tint(std::size_t slot) = 0;
     // Ends the edit under way, if it is in this page, so that typed() has it.
@@ -130,6 +140,8 @@ public:
     // Every field, list and colour not written yet. Also before the page
     // goes away: the edit under way may not have ended.
     void save();
+    // Every setting of the page back to its default, the colours too.
+    void resetAll();
 
     // --- from outside ---
     // The setup sheet wrote settings: the page reads them again, at once or

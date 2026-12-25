@@ -264,11 +264,12 @@ PrefsChooser prefsChooser(PrefsPart part, std::string_view typed, const std::str
 
 // --- the disk ---
 
-// Run off the main thread: a folder may be on a share.
+// Run off the main thread: a folder may be on a share. Links are followed,
+// but for `exists`.
 struct PrefsDisk {
     CliFiles files;
-    std::function<PathCheck(const std::string &path)> checkCli;
-    std::function<PathCheck(const std::string &path)> checkExecutable;
+    std::function<PathCheck(const std::string &path)> checkExecutable;  // a file that can be run
+    std::function<PathCheck(const std::string &path)> checkReadable;    // a file that can be read
     std::function<PathCheck(const std::string &path)> checkFolder;
     std::function<bool(const std::string &path)> exists;  // any entry, a link too
     std::function<std::vector<MountEntry>()> mounts;
@@ -294,6 +295,8 @@ SetupProbes setupProbes(const std::string &rulesDir, bool cliChosen, const std::
 
 // Reads the links as the loader does (readShareLink: the mount table first,
 // nothing inside a network volume) and says what its table makes of each.
+// In the Windows style nothing is read, as readShareLink knows no such paths:
+// each usable line is flagged as not supported.
 std::vector<ShareLinkFlag> shareLinkFlags(std::string_view typed, const PrefsDisk &disk, path::Style style);
 
 JL_COMPONENT_END

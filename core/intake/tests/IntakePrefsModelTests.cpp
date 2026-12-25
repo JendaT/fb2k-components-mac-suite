@@ -15,6 +15,7 @@
 #include "intake/IntakeSettings.h"
 #include "intake/tests/Suite.h"
 
+#include <algorithm>
 #include <map>
 #include <set>
 
@@ -81,6 +82,8 @@ struct Player {
     LoaderStatus status;
     std::set<std::string> there;
     int diskAsked = 0;
+    Texts environment;
+    std::map<std::string, std::string> links;
     std::vector<std::function<void(bool, const std::string &)>> tests;
     std::vector<std::function<void(const LoaderStatus &)>> reloads;
     std::vector<std::function<void(const DoctorReply &)>> doctors;
@@ -108,11 +111,16 @@ struct Player {
         h.executor = executor;
         const auto exists = [this](const std::string &p) { return diskAsked++, there.count(p) > 0; };
         const auto check = [exists](const std::string &p) { return exists(p) ? PathCheck::Ok : PathCheck::Missing; };
-        h.disk = {{exists, exists}, check, check, check, exists, [] { return std::vector<MountEntry>(); },
-                  [](const std::string &, std::string &) { return LinkCheck::NotLink; }};
+        h.disk = {{exists, exists}, check, check, check, exists,
+                  [] { return std::vector<MountEntry>{{"/", "/dev/disk1", "apfs", true}}; },
+                  [this](const std::string &path, std::string &target) {
+                      if (links.count(path) == 0) return LinkCheck::NotLink;
+                      target = links[path];
+                      return LinkCheck::Link;
+                  }};
         h.home = in("home");
         h.style = style;
-        h.environment = [] { return Texts(); };
+        h.environment = [this] { return environment; };
         h.bundledCli = [this] { return BundledCli{in("bundled"), "0.6.0"}; };
         h.status = [this] { return status; };
         h.setupBusy = [] { return false; };
@@ -239,6 +247,115 @@ void testDisk() {
     p.view.fields[PrefsPart::WatchedFolders] = "x\ny";
     p.model->listEdited(PrefsPart::WatchedFolders);
     CHECK_EQ(p.view.marks[PrefsPart::WatchedFolders], std::size_t{2}, "the folders need no disk");
+}
+
+// Each function that takes a style gets the host's: these answers differ
+// between the two.
+void testStyle(jl::path::Style style) {
+    const bool windows = style == kWindows;
+    g_context = windows ? "style, Windows" : "style";
+    Player p(style);
+    p.environment = {"HOME=/h", "USERPROFILE=C:\\U"};
+    p.there = {"/h/.bun/bin/bun", "C:\\U\\.bun\\bin\\bun.exe"};
+    p.put(config::kCliPath, windows ? "D:\\t\\intake.exe" : "/t/a\\b");
+    p.put(config::kWatchFolders, "/a\nD:\\a");
+    p.put(config::kShareLinks, "/a\nD:\\a");
+    p.open();
+    p.settled();
+    const auto shows = [&](PrefsPart part, const char *what) {
+        return p.view.shown[part].find(what) != std::string::npos;
+    };
+    CHECK_EQ(p.view.prompts[PrefsPart::BunPath],
+             std::string(windows ? "Automatic: C:\\U\\.bun\\bin\\bun.exe" : "Automatic: /h/.bun/bin/bun"), "bun found");
+    CHECK(shows(PrefsPart::BunPath, windows ? "%USERPROFILE%" : "~/.bun/bin"), "where it was looked for");
+    CHECK_EQ(p.model->chooser(PrefsPart::CliPath).start, std::string(windows ? "D:\\t" : "/t"), "beside the CLI");
+    CHECK(shows(PrefsPart::WatchedFolders, windows ? "Line 1 (/a): not an abs" : "Line 2 (D:\\a): not an abs"),
+          "the other system's folder");
+    CHECK_EQ(p.view.marks[PrefsPart::WatchedFolders], std::size_t{1}, "and only that");
+    CHECK(shows(PrefsPart::ShareLinks, windows ? "Line 1 (/a): not an abs" : "Line 2 (D:\\a): not an abs"),
+          "its share link");
+    CHECK(shows(PrefsPart::ShareLinks, windows ? "Line 2 (D:\\a): not supported" : "Line 1 (/a): not a symlink"),
+          "this system's");
+    CHECK(p.model->page().find(PrefsPart::AutoScan)->row.help.find(windows ? "this computer" : "this Mac") !=
+              std::string::npos,
+          "the page's texts");
+}
+
+void testLinksAgain() {
+    g_context = "share links again";
+    Player p;
+    p.put(config::kShareLinks, "/l");
+    p.open();
+    p.model->willAppear();
+    p.settled();
+    const std::string before = p.view.shown[PrefsPart::ShareLinks];
+    CHECK(before.ends_with("Line 1 (/l): not a symlink"), "a folder");
+    p.model->didDisappear();
+    p.links["/l"] = "/elsewhere";
+    p.settled();
+    CHECK_EQ(p.view.shown[PrefsPart::ShareLinks], before, "not while the page is hidden");
+    p.model->willAppear();
+    p.settled();
+    CHECK(p.view.shown[PrefsPart::ShareLinks].find("/elsewhere") != std::string::npos, "a link when it shows again");
+    CHECK_EQ(p.view.marks[PrefsPart::ShareLinks], std::size_t{0}, "without its mark");
+}
+
+void testLineEnds() {
+    for (const auto style : {kPosix, kWindows}) {
+        g_context = style == kWindows ? "line ends, Windows" : "line ends";
+        Player p(style);
+        const std::string stored = p.in("a") + "\n" + p.in("b") + "\r\n\r";
+        const std::string control = p.in("a") + "\r\n" + p.in("b") + "\r\n\r\n";
+        p.put(config::kWatchFolders, stored);
+        p.open();
+        p.happened();
+        p.view.fields[PrefsPart::WatchedFolders] = control;
+        p.model->save();
+        if (style == kWindows) {
+            CHECK(p.happened().empty() && p.got(config::kWatchFolders) == stored, "a control's own are no edit");
+        } else {
+            CHECK(p.happened() == Texts({"changed"}) && p.got(config::kWatchFolders) == control, "count as typed");
+        }
+        p.view.fields[PrefsPart::WatchedFolders] = control + "\r\n";
+        p.model->save();
+        CHECK(p.happened() == Texts({"changed"}) && p.got(config::kWatchFolders) == control + "\r\n", "another line is one");
+    }
+}
+
+void testResetAll() {
+    g_context = "reset";
+    Player p;
+    p.open();
+    p.settled();
+    p.happened();
+    p.model->resetAll();
+    CHECK(std::count(p.events.begin(), p.events.end(), "changed") == 0, "nothing stored, nothing changed");
+    for (const char *key : {config::kCliPath, config::kBunPath, config::kRulesDir, config::kWatchFolders, config::kShareLinks}) {
+        p.put(key, "/x");
+    }
+    for (const char *key : {config::kUseBundledCli, config::kConfirmGc, config::kConfirmReject, config::kLogLevel,
+                            config::kAutoScan}) {
+        p.put(key, 0);
+    }
+    for (const TintSlot slot : kTintSlots) p.put(tintKey(slot), 5);
+    p.store->setInt("foo_jl_intake.other", 1);
+    p.model->settingsWrittenBySetup();
+    p.model->willAppear();
+    p.view.wells[0] = 0x11111111;
+    p.model->tintPicked(0);
+    p.view.unfinished = "/typed";
+    p.happened();
+    p.model->resetAll();
+    CHECK_EQ(p.events.front(), std::string("finish"), "the edit under way ends first");
+    CHECK(std::count(p.events.begin(), p.events.end(), "changed") == 1 && p.events.back() == "changed", "told once, at the end");
+    CHECK(p.store->keys("foo_jl_intake.") == Texts({"foo_jl_intake.other"}), "only the page's keys go");
+    CHECK(p.view.fields[PrefsPart::RulesFolder].empty() && p.view.fields[PrefsPart::WatchedFolders].empty() &&
+              !p.view.on[PrefsPart::OwnCli] && p.view.on[PrefsPart::ConfirmGc] && p.view.wells[0] == first(0),
+          "the defaults show");
+    p.happened();
+    p.executor->advance(jl::Millis(1000));
+    p.model->save();
+    CHECK(p.happened().empty() && p.store->keys("foo_jl_intake.").size() == 1, "nothing is written afterwards");
 }
 
 void testTints() {
@@ -482,9 +599,13 @@ TEST(suite) {
     for (const auto style : {kPosix, kWindows}) {
         testSettings(style);
         testRulesButton(style);
+        testStyle(style);
     }
     testNotUtf8();
     testDisk();
+    testLinksAgain();
+    testLineEnds();
+    testResetAll();
     testTints();
     testDoctor();
     testCliButtons();
