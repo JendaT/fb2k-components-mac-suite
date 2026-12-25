@@ -19,15 +19,17 @@ const char* const kLibrary = R"(
 #include "common/DependencyGate.h"
 #include "common/DragEntities.h"
 #include "common/LinkPaths.h"
+#include "common/PlaylistKinds.h"
 extern "C" __attribute__((visibility("default"))) const char* texts() {
     static std::string all;
     all = jl_router::lockName() + "|" + jl::link_paths::ownSyncKey("x.") + "|" + jl::dependency::releaseAssetURL("r", "t", "a") + "|" +
-          std::string(jl::drag::keyName(jl::drag::Key::Contents));
+          std::string(jl::drag::keyName(jl::drag::Key::Contents)) + "|" +
+          jl::kinds::format({{"01234567-89AB-CDEF-0123-456789ABCDEF", "a:b"}});
     return all.c_str();
 }
 )";
-const std::string kTexts = "JL Browser: plays in Now Playing (router 1)|x.link_paths.sync|https://github.com/r/releases/download/t/a|locs";
-const std::string kOtherTexts = "JL Browser: plays in Now Playing (other 1)|x.link_paths.other|https://github.com/r/releases/other/t/a|other";
+const std::string kTexts = "JL Browser: plays in Now Playing (router 1)|x.link_paths.sync|https://github.com/r/releases/download/t/a|locs|01234567-89AB-CDEF-0123-456789ABCDEF a:b\n";
+const std::string kOtherTexts = "JL Browser: plays in Now Playing (other 1)|x.link_paths.other|https://github.com/r/releases/other/t/a|other|01234567-89AB-CDEF-0123-456789ABCDEF=a:b\n";
 
 std::string readAll(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -69,6 +71,7 @@ fs::path build(const fs::path& folder, bool other, bool hidden) {
         replaceIn(common / "LinkPaths.h", "prefix + \"link_paths.sync\"", "prefix + \"link_paths.other\"");
         replaceIn(common / "DependencyGate.h", "\"/releases/download/\"", "\"/releases/other/\"");
         replaceIn(common / "DragEntities.h", "\"locs\"}", "\"other\"}");
+        replaceIn(common / "PlaylistKinds.h", "text += ' '", "text += '='");
     }
     if (!hidden) replaceIn(common / "Base.h", "__attribute__((visibility(\"hidden\")))", "");
     fs::create_directories(root / "source/library");

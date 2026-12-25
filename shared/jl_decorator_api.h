@@ -56,36 +56,21 @@
 
 #include <foobar2000/SDK/foobar2000.h>
 
+#include "common/DecorationTypes.h"
+
 #include <cstdint>
 
 // ---------------------------------------------------------------------------
 // Value types
 // ---------------------------------------------------------------------------
 
-// Packed RGBA color, 0xRRGGBBAA. 0 (alpha 0) means "none" / "use default".
-typedef uint32_t jl_rgba_t;
-
-inline constexpr jl_rgba_t jl_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
-    return ((jl_rgba_t)r << 24) | ((jl_rgba_t)g << 16) | ((jl_rgba_t)b << 8) | a;
-}
-inline constexpr uint8_t jl_rgba_r(jl_rgba_t c) { return (uint8_t)(c >> 24); }
-inline constexpr uint8_t jl_rgba_g(jl_rgba_t c) { return (uint8_t)(c >> 16); }
-inline constexpr uint8_t jl_rgba_b(jl_rgba_t c) { return (uint8_t)(c >> 8); }
-inline constexpr uint8_t jl_rgba_a(jl_rgba_t c) { return (uint8_t)c; }
-
-// Generic status icon set, rendered by the host as text glyphs in the leading
-// gutter column. Values are stable ABI — append only.
-enum jl_icon_id : uint32_t {
-    jl_icon_none = 0,
-    jl_icon_circle_open,        // U+25CB
-    jl_icon_circle_left_half,   // U+25D0
-    jl_icon_circle_right_half,  // U+25D1
-    jl_icon_circle_filled,      // U+25CF
-    jl_icon_warning,            // U+26A0
-    jl_icon_cross,              // U+2715
-    jl_icon_check,              // U+2713
-    jl_icon_arrow_right,        // U+2192
-};
+// jl_rgba_t (a packed 0xRRGGBBAA) and jl_icon_id, the generic status icons. They are in core/common/DecorationTypes.h,
+// for code without the SDK.
+using jl::jl_rgba_t;
+using jl::jl_rgba, jl::jl_rgba_r, jl::jl_rgba_g, jl::jl_rgba_b, jl::jl_rgba_a;
+using jl::jl_icon_id;
+using jl::jl_icon_none, jl::jl_icon_circle_open, jl::jl_icon_circle_left_half, jl::jl_icon_circle_right_half,
+    jl::jl_icon_circle_filled, jl::jl_icon_warning, jl::jl_icon_cross, jl::jl_icon_check, jl::jl_icon_arrow_right;
 
 // Per-row decoration. Default-constructed value = "no decoration".
 struct jl_row_decoration {

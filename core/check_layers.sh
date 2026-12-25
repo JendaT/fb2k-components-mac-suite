@@ -19,6 +19,9 @@ SCRIPTS = {'.sh', '.py', '.rb'}
 PLATFORM_FILES = {'common/Base.h', 'common/Path.h', 'common/Numbers.cpp', 'common/Codec.cpp'}
 ACCELERATE_FILE = 'common/RealFft.cpp'
 SDK_ROOTS = ('SDK/', 'helpers/', 'pfc/', 'foobar2000/')
+# The services components give each other. They need the SDK, so only its layer sees them, by a relative path; their value
+# types are in common, for all.
+SUITE_APIS = {'../shared/jl_beatgrid_api.h', '../shared/jl_tidal_api.h', '../shared/jl_decorator_api.h'}
 # (file, rule): what one file may do although the rule is right for the others.
 EXCEPTIONS = {
     ('common/Codec.cpp', 'random'),          # systemRandom()
@@ -39,6 +42,7 @@ REFUSED_HEADERS = {'filesystem', 'format', 'locale', 'regex', 'clocale', 'cwchar
 # What one file may include besides the standard library and core.
 EXTRA_INCLUDES = {
     'common/Numbers.cpp': {'locale.h', 'stdlib.h', 'xlocale.h'},
+    'common/Codec.cpp': {'CommonCrypto/CommonDigest.h', 'windows.h', 'bcrypt.h'},
     ACCELERATE_FILE: {'Accelerate/Accelerate.h'},
 }
 # Refused in core itself, allowed in tests.
@@ -162,6 +166,8 @@ def check_include(rel, name, angled, exists):
     beside = os.path.normpath(os.path.join(folder, name))
     if name in EXTRA_INCLUDES.get(rel, ()) or name in FOLDER_INCLUDES.get(folder, ()):
         return None
+    if beside in SUITE_APIS:
+        return None if in_sdk_layer else ('sdk-layer', f'"{name}" needs the SDK: its value types are in common')
     if exists(beside):
         target = beside
     elif exists(os.path.normpath(name)):
@@ -271,12 +277,17 @@ CONTROLS = [
     ('header', 'x/A.cpp', '#include <Foundation/Foundation.h>'),
     ('header', 'x/A.cpp', '#import <AppKit/AppKit.h>'),
     ('header', 'x/A.cpp', '#include <windows.h>'),
+    ('header', 'x/A.cpp', '#include <CommonCrypto/CommonDigest.h>'),
+    ('header', 'common/Text.cpp', '#include <windows.h>'),
     ('header', 'x/A.cpp', '#include <SDK/foobar2000.h>'),
     ('header', 'x/A.cpp', '#include <sqlite3.h>'),
     ('header', 'x/A.cpp', '#include <regex>'),
     ('header', 'x/A.cpp', '#include "Missing.h"'),
     ('sdk-layer', 'x/A.cpp', '#include "fb2k/SdkServices.h"'),
     ('sdk-layer', 'x/A.cpp', '#include "x/fb2k/Main.h"'),
+    ('sdk-layer', 'x/A.cpp', '#include "../../shared/jl_beatgrid_api.h"'),
+    ('header', 'x/fb2k/A.cpp', '#include "../../../shared/UIStyles.h"'),
+    ('header', 'x/fb2k/A.cpp', '#include "shared/jl_beatgrid_api.h"'),
     ('component', 'x/A.cpp', '#include "y/Other.h"'),
     ('component', 'x/A.cpp', '#include "../y/Other.h"'),
     ('component', 'common/A.cpp', '#include "y/Other.h"'),
@@ -392,6 +403,11 @@ TEST_LOOKALIKES = '''#include "common/tests/Check.h"
 #include <thread>
 std::thread t; std::ifstream f; auto n = std::chrono::steady_clock::now(); std::random_device d;
 '''
+SDK_LOOKALIKES = '''#include <SDK/foobar2000.h>
+#include "fb2k/SdkServices.h"
+#include "../../../shared/jl_beatgrid_api.h"
+#include "../../../shared/jl_tidal_api.h"
+'''
 PLACES = [
     'CMakeLists.txt', 'check_layers.sh', 'tools/a.sh', 'common/CMakeLists.txt', 'common/sqlite/CMakeLists.txt',
     'common/sqlite/A.cpp', 'common/sqlite/tests/ATests.cpp', 'common/tools/make.mm', 'x/CMakeLists.txt',
@@ -410,7 +426,7 @@ def main():
         if got != {rule}:
             failures += 1
             print(f'FAIL negative control for {rule}: {text!r} in {rel} gave {sorted(got) or "nothing"}')
-    for rel, text in ('x/A.cpp', LOOKALIKES), ('x/tests/ATests.cpp', TEST_LOOKALIKES):
+    for rel, text in ('x/A.cpp', LOOKALIKES), ('x/tests/ATests.cpp', TEST_LOOKALIKES), ('x/fb2k/A.cpp', SDK_LOOKALIKES):
         for line, rule, message in check_file(rel, text, fake.__contains__):
             failures += 1
             print(f'FAIL positive control: line {line} of {rel} refused by {rule}: {message}')

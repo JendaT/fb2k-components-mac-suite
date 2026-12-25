@@ -3,7 +3,9 @@
 #include "common/tests/Check.h"
 #include "../../ThemeColor.h"
 #include "../../UIStyles.h"
+#include "../../jl_beatgrid_types.h"
 #include "../../jl_link_paths_core.h"
+#include "../../jl_playlist_kinds.h"
 
 // What shared/ adds to the core's inline headers with AppKit and CoreFoundation, against the core on its own tables.
 using namespace jl;
@@ -66,4 +68,15 @@ TEST(listStyles) {
     CHECK_EQ(fb2k_ui::headerFont(fb2k_ui::SizeVariant::Compact).pointSize, 11.0);
     CHECK_EQ(fb2k_ui::statusBarFont().pointSize, 11.0);
     CHECK_EQ(fb2k_ui::nowPlayingBackgroundColor().alphaComponent, 0.15);
+}
+
+// The names components know, over the core's types.
+TEST(contractsKeepTheirNames) {
+    static_assert(std::is_same_v<::jl_bar_stat, jl::jl_bar_stat> && std::is_same_v<jl_kinds::Mark, jl::kinds::Mark>);
+    const ::jl_beatgrid_summary grid{120, 0.25, 1, 2, -1, {}, 1, ::jl_beatgrid_source_classic, {}};
+    CHECK_EQ(::jl_beat_time(grid, ::jl_first_bar_beat(grid)), 1.25);
+    CHECK(::jl_classify_phrase(nullptr, 0, ::jl_beatgrid_source_classic) == ::jl_phrase_no_pulse);
+    CHECK_EQ(jl_kinds::versionName(), "jl.playlist.kinds (kinds 1)");
+    CHECK(jl_kinds::detail::validKind(jl_kinds::kKindLinkedTidal));
+    CHECK_EQ(jl_kinds::v1::family(jl_kinds::kKindRadioTidal), jl_kinds::kRadioFamily);
 }
