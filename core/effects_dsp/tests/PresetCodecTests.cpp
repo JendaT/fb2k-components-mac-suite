@@ -1,10 +1,10 @@
 // The bytes of presets that the host stores: against a table of their fields, and against what the SDK's own parser and
-// builder made of presets of every length (fixtures/presets.txt).
+// builder made of presets of every length (fixtures/presets.txt). The ids and names of the effects are in that file too.
 #include <fstream>
 #include <sstream>
 #include "EffectCases.h"
 #include "common/tests/Check.h"
-#include "effects_dsp/EffectParams.h"
+#include "effects_dsp/EffectInfo.h"
 #include "effects_dsp/PresetCodec.h"
 
 using namespace jl::effects_dsp;
@@ -30,11 +30,15 @@ template <class Params> void both(const Params& params, const Bytes& expected, c
 
 template <class Params> Bytes again(const Bytes& in) { return encodePreset(decodePreset<Params>(in)); }
 
-const std::map<std::string, Bytes (*)(const Bytes&)> effects = {
-    {"echo", again<EchoParams>}, {"tremolo", again<TremoloParams>}, {"iir_filter", again<IIRFilterParams>},
-    {"phaser", again<PhaserParams>}, {"wahwah", again<WahWahParams>}, {"reverb", again<ReverbParams>},
-    {"chorus", again<ChorusParams>}, {"vibrato", again<VibratoParams>}, {"pitch_shift", again<PitchShiftParams>},
-    {"tempo_shift", again<TempoShiftParams>}, {"rate_shift", again<RateShiftParams>},
+struct Known { Bytes (*again)(const Bytes&); std::string id, name; };
+
+template <class Params> Known known() { return {again<Params>, EffectInfo<Params>::id.text(true), EffectInfo<Params>::name}; }
+
+const std::map<std::string, Known> effects = {
+    {"echo", known<EchoParams>()}, {"tremolo", known<TremoloParams>()}, {"iir_filter", known<IIRFilterParams>()},
+    {"phaser", known<PhaserParams>()}, {"wahwah", known<WahWahParams>()}, {"reverb", known<ReverbParams>()},
+    {"chorus", known<ChorusParams>()}, {"vibrato", known<VibratoParams>()}, {"pitch_shift", known<PitchShiftParams>()},
+    {"tempo_shift", known<TempoShiftParams>()}, {"rate_shift", known<RateShiftParams>()},
 };
 
 } // namespace
@@ -58,16 +62,20 @@ TEST(fieldsInOrder) {
     both(RateShiftParams{.rate_pct = 1}, preset(1.0f), preset(0.0f));
 }
 
-TEST(everyLength) {
+TEST(idsNamesAndEveryLength) {
     std::ifstream file(JL_FIXTURES "/presets.txt", std::ios::binary);
     std::size_t effectCount = 0;
     Bytes (*current)(const Bytes&) = nullptr;
     for (std::string line; std::getline(file, line);) {
         std::istringstream words(line);
-        std::string kind, first, second, third;
+        std::string kind, first, second, third, name;
         words >> kind >> first >> second >> third;
         if (kind == "effect") {
-            current = effects.at(first);
+            const Known& effect = effects.at(first);
+            CHECK_EQ(effect.id, second);
+            std::getline(words >> std::ws, name);
+            CHECK_EQ(effect.name, name);
+            current = effect.again;
             CHECK_EQ(hexOf(current({})), third);
             ++effectCount;
         } else {

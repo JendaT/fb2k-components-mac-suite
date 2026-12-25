@@ -14,7 +14,7 @@ public:
     using Params = typename Processor::Params;
     explicit EffectDsp(const dsp_preset& in) : processor_(readPreset<Params>(in)) {}
 
-    static GUID g_get_guid() { return EffectInfo<Params>::guid; }
+    static GUID g_get_guid() { return effectGuid<Params>(); }
     static void g_get_name(pfc::string_base& out) { out = EffectInfo<Params>::name; }
     static bool g_get_default_preset(dsp_preset& out) { writePreset(Params{}, out); return true; }
     static bool g_have_config_popup() { return true; }

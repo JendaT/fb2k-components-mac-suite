@@ -9,7 +9,7 @@ namespace effects_dsp {
 
 namespace temposhift_common {
     using Params = jl::effects_dsp::TempoShiftParams;
-    static constexpr GUID guid = jl::effects_dsp::EffectInfo<Params>::guid;
+    static constexpr GUID guid = jl::effects_dsp::effectGuid<Params>();
 
     inline void make_preset(const Params& p, dsp_preset& out) { jl::effects_dsp::writePreset(p, out); }
     inline Params parse_preset(const dsp_preset& in) { return jl::effects_dsp::readPreset<Params>(in); }
