@@ -13,6 +13,9 @@ struct ChosenPicture { RemoteArtwork artwork; AnyPicture picture; };
 // The window over the panel that shows what a search has found in full size, one at a time, and lets the user tick one of each
 // type to save. The window, its controls and the pictures are the platform's. Main thread.
 //
+// The type it opens with starts ticked, and its tick follows the picture on screen until the user ticks or unticks that type by
+// hand. Only pictures that have come can be ticked by hand, counted and saved.
+//
 // It lives as long as a download is under way, also when the window has gone.
 class LightboxModel final : public std::enable_shared_from_this<LightboxModel> {
 public:
@@ -32,7 +35,7 @@ public:
     static constexpr std::size_t kMostPictures = 10, kMostBytes = 96 * 1024 * 1024;   // kept, so that going back doesn't load them again
 
     struct Decoded { AnyPicture picture; std::size_t bytes = 0; };   // null if it is broken
-    struct Client {                                                // the last three: at most one of cancelled and chosen, once
+    struct Client {                                                // at the end: one of cancelled and chosen, once
         virtual ~Client() = default;
         virtual Decoded decode(SharedBytes bytes) = 0;             // of the kind of PanelPictures::whole: Classic shows it after a save
         virtual void changed() = 0;                                // view()
@@ -72,9 +75,8 @@ public:
 
 private:
     struct Download {
-        std::size_t result = 0;                                    // in results_
         std::string url;
-        bool thumbnail = false, ended = false;
+        bool thumbnail = false;
         CancelToken token;
     };
 
@@ -85,9 +87,10 @@ private:
     void show();
     void load(bool thumbnail);
     void stopDownload();
-    void landed(Download& download, SharedBytes bytes);
+    void landed(const std::shared_ptr<Download>& download, SharedBytes bytes);
     void take(const AnyPicture& picture);
     void fail(const char* message);
+    bool shownIsTicked() const;
     void updateTick();
     void updateConfirm();
 
@@ -99,12 +102,11 @@ private:
     std::optional<RemoteType> filter_;
     std::vector<std::size_t> shown_;                               // places in results_
     std::size_t at_;                                               // in shown_
-    AnyPicture picture_;                                           // the last one that came. It stays while the next one loads, and a tick takes it
-    std::map<RemoteType, std::size_t> ticked_;
-    std::map<RemoteType, AnyPicture> pictures_;                    // of the ticked
-    std::optional<RemoteType> preticked_;
+    std::map<RemoteType, std::size_t> ticked_;                     // places in results_
+    std::map<RemoteType, AnyPicture> pictures_;                    // of the ticked, those that have come: what is saved
+    std::optional<RemoteType> following_;                          // the type whose tick follows the screen
     BoundedCache<std::string, AnyPicture> cache_{kMostPictures, kMostBytes};
-    std::shared_ptr<Download> download_;                           // the last one
+    std::shared_ptr<Download> download_;                           // under way for what is shown, or none
     View view_;
     bool told_ = false;                                            // the client knows how it ended
 };

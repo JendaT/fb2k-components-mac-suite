@@ -38,33 +38,33 @@
   selectCheckbox: Include this image
 - a click: prevButton
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 6 - Front - 1200x1200 from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '1 of 6 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
 - picture 42 arrives
-  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - one that is known, the last, and on to the first
 - key 63234
   asks for https://a.example/full/other
-  lightbox: picture none, loading, '6 of 6 - Other - 1x1 from Service B', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '6 of 6 - Other - 1x1 from Service B', [ ] (off), [Save Selected (1)]
 - picture 43 arrives
   lightbox: picture 43, '6 of 6 - Other - 1x1 from Service B', [ ], [Save Selected (1)]
 - key 63235
-  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - key 63235
   lightbox: picture 41, '2 of 6 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '3 of 6 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '3 of 6 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 44 arrives
   lightbox: picture 44, '3 of 6 - Back from Service A', [ ], [Save Selected (1)]
 - key 50
-  lightbox: picture 42, '1 of 2 - Front - 1200x1200 from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 42, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - key 51
   lightbox: picture 44, '1 of 1 - Back from Service A', no arrows, [ ], [Save Selected (1)]
 - key 49
-  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - filter 3
   asks for https://a.example/full/booklet
-  lightbox: picture none, loading, '1 of 1 - Booklet from Service A', no arrows, [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '1 of 1 - Booklet from Service A', no arrows, [ ] (off), [Save Selected (1)]
   filters: [All (6)] [Front (2)] [Back (1)] <Booklet (1)> [Other (1)]
 - picture 45 arrives
   lightbox: picture 45, '1 of 1 - Booklet from Service A', no arrows, [ ], [Save Selected (1)]
@@ -87,7 +87,7 @@
   passed on: a key
   lightbox: picture 43, '1 of 1 - Other - 1x1 from Service B', no arrows, [ ], [Save Selected (1)]
 - filter 0
-  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 42, '1 of 6 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
   filters: <All (6)> [Front (2)] [Back (1)] [Booklet (1)] [Other (1)]
 - a click: cancelButton
   the sheet ends
@@ -98,7 +98,6 @@
 - a click: cancelButton
   the sheet ends
   ended: https://a.example/full/front
-  asks for https://a.example/small/front
   hero: slideshow stopped
 == ticks
   view: type Front Cover
@@ -135,7 +134,7 @@
 - another front takes the first one's place
 - a click: nextButton
   asks for https://a.example/full/front2
-  lightbox: picture none, loading, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [ ] (off), [Save Selected (1)]
 - picture 42 arrives
   lightbox: picture 42, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [ ], [Save Selected (1)]
 - a click: selectCheckbox
@@ -157,27 +156,27 @@
   lightbox: picture 41, '1 of 3 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/front2
-  lightbox: picture none, loading, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x] (off), [Save Selected] (off)
 - key 63235
   ended: https://a.example/full/front2
   asks for https://a.example/full/back
-  lightbox: picture none, '3 of 3 - Back from Service A', [ ], [Save Selected (1)] (off)
-- a click: selectCheckbox
-  lightbox: picture none, '3 of 3 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture none, loading, '3 of 3 - Back from Service A', [ ] (off), [Save Selected] (off)
+- key 32
+  lightbox: picture none, loading, '3 of 3 - Back from Service A', [ ] (off), [Save Selected] (off)
 - picture 43 arrives
-  lightbox: picture 43, '3 of 3 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 43, '3 of 3 - Back from Service A', [ ], [Save Selected] (off)
 - a click: selectCheckbox
-  lightbox: picture 43, '3 of 3 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 43, '3 of 3 - Back from Service A', [x], [Save Selected (1)]
 - a click: selectCheckbox
-  lightbox: picture 43, '3 of 3 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 43, '3 of 3 - Back from Service A', [ ], [Save Selected] (off)
 - key 63234
   asks for https://a.example/full/front2
-  lightbox: picture none, loading, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [ ], [Save Selected (2)] (off)
+  lightbox: picture none, loading, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x] (off), [Save Selected] (off)
 - key 63235
-  lightbox: picture 43, loading, '3 of 3 - Back from Service A', [x], [Save Selected (2)]
+  ended: https://a.example/full/front2
+  lightbox: picture 43, '3 of 3 - Back from Service A', [ ], [Save Selected] (off)
 - a click: cancelButton
   the sheet ends
-  ended: https://a.example/full/front2
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
@@ -186,23 +185,25 @@
   lightbox: picture 41, '1 of 3 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - key 63234
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '3 of 3 - Back from Service A', [ ], [Save Selected (1)] (off)
-- a click: selectCheckbox
-  lightbox: picture none, loading, '3 of 3 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture none, loading, '3 of 3 - Back from Service A', [ ] (off), [Save Selected (1)]
+- key 32
+  lightbox: picture none, loading, '3 of 3 - Back from Service A', [ ] (off), [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question on the window: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
   answered: Save
-  alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
-  answered: OK
+  search: cancelled
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
   ended: https://a.example/full/back
-  asks for https://a.example/small/back
-  file Album/back.jpg: 41
   file Album/front.jpg: 41
 == the first one never came
 - found: front front2 back
+  footer: thumbnails 10 of front
+  footer: thumbnails 10 of front 10 of front2
   footer: thumbnails 10 of front 10 of front2 10 of back
 - a click on small picture 0
   sheet: Select Artwork, 700x600
@@ -211,11 +212,11 @@
 - a click: prevButton
   ended: https://a.example/full/front
   asks for https://a.example/full/back
-  lightbox: picture none, '3 of 3 - Back from Service A', [ ] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '3 of 3 - Back from Service A', [ ] (off), [Save Selected] (off)
 - picture 43 arrives
-  lightbox: picture 43, '3 of 3 - Back from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 43, '3 of 3 - Back from Service A', [ ], [Save Selected] (off)
 - a click: selectCheckbox
-  lightbox: picture 43, '3 of 3 - Back from Service A', [x], [Save Selected (2)]
+  lightbox: picture 43, '3 of 3 - Back from Service A', [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
@@ -231,13 +232,16 @@
 - a click: nextButton
   ended: https://a.example/full/front
   asks for https://a.example/full/front2
-  lightbox: picture none, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [ ] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x] (off), [Save Selected] (off)
 - picture 42 arrives
-  lightbox: picture 42, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [ ], [Save Selected (1)]
+  lightbox: picture 42, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [x], [Save Selected (1)]
 - a click: confirmButton
-  lightbox: picture 42, '2 of 3 - Front (Vinyl, Limited Edition) - 600x600 from Service B', [ ], [Save Selected] (off)
-- a click: cancelButton
   the sheet ends
+  question on the window: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Cancel
   hero: slideshow stopped
 == only the small link
   view: type Front Cover
@@ -260,20 +264,20 @@
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/small/only
-  lightbox: picture none, loading, '1 of 2 - Artist from Service A', [ ] (off), [Save Selected] (off)
+  lightbox: picture none, loading, '1 of 2 - Artist from Service A', [x] (off), [Save Selected] (off)
 - picture 41 arrives
-  lightbox: picture 41, '1 of 2 - Artist from Service A', [ ], [Save Selected (1)]
-- a click: confirmButton
+  lightbox: picture 41, '1 of 2 - Artist from Service A', [x], [Save Selected (1)]
+- a click: selectCheckbox
   lightbox: picture 41, '1 of 2 - Artist from Service A', [ ], [Save Selected] (off)
 - a click: selectCheckbox
   lightbox: picture 41, '1 of 2 - Artist from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 42 arrives
   lightbox: picture 42, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: prevButton
-  lightbox: picture 41, '1 of 2 - Artist from Service A', [ ], [Save Selected (1)]
+  lightbox: picture 41, '1 of 2 - Artist from Service A', [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
   question on the window: Save Artwork / Save Artist artwork as "artist.jpg"? / [Save] [Cancel]
@@ -309,58 +313,58 @@
   asks for https://a.example/small/front
   lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
 - the download fails
-  lightbox: picture none, error 'Failed to load image' [Retry], '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected (1)]
+  lightbox: picture none, error 'Failed to load image' [Retry], '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
 - a click: retryButton
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected (1)] (off)
+  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
 - rubbish arrives
   asks for https://a.example/small/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected (1)] (off)
+  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
 - rubbish arrives
-  lightbox: picture none, error 'Invalid image data' [Retry], '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected (1)]
+  lightbox: picture none, error 'Invalid image data' [Retry], '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
 - a click: retryButton
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected (1)] (off)
+  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
 - the download fails
   asks for https://a.example/small/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected (1)] (off)
+  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
 - picture 51 arrives
   lightbox: picture 51, '1 of 3 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/small/only
-  lightbox: picture none, loading, '2 of 3 - Artist from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 3 - Artist from Service A', [ ] (off), [Save Selected (1)]
 - the download fails
   asks for https://a.example/small/only
-  lightbox: picture none, loading, '2 of 3 - Artist from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 3 - Artist from Service A', [ ] (off), [Save Selected (1)]
 - picture 52 arrives
   lightbox: picture 52, '2 of 3 - Artist from Service A', [ ], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/full%20only
-  lightbox: picture none, loading, '3 of 3 - Artist from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '3 of 3 - Artist from Service A', [ ] (off), [Save Selected (1)]
 - the download fails
   lightbox: picture none, error 'Failed to load image' [Retry], '3 of 3 - Artist from Service A', [ ] (off), [Save Selected (1)]
 - quick steps
 - a click: nextButton
   asks for https://a.example/full/front
-  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected (1)] (off)
-- a click: nextButton
-  lightbox: picture 52, loading, '2 of 3 - Artist from Service A', [ ], [Save Selected (1)]
+  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected (1)]
 - a click: nextButton
   ended: https://a.example/full/front
+  lightbox: picture 52, '2 of 3 - Artist from Service A', [ ], [Save Selected (1)]
+- a click: nextButton
   asks for https://a.example/full/full%20only
-  lightbox: picture none, '3 of 3 - Artist from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '3 of 3 - Artist from Service A', [ ] (off), [Save Selected (1)]
 - a click: nextButton
   ended: https://a.example/full/full%20only
   asks for https://a.example/full/front
-  lightbox: picture none, '1 of 3 - Front - 1200x1200 from Service A', [x], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '1 of 3 - Front - 1200x1200 from Service A', [x] (off), [Save Selected (1)]
 - a click: nextButton
+  ended: https://a.example/full/front
   lightbox: picture 52, '2 of 3 - Artist from Service A', [ ], [Save Selected (1)]
 - a click: retryButton
   lightbox: picture 52, '2 of 3 - Artist from Service A', [ ], [Save Selected (1)]
 - a click: cancelButton
   the sheet ends
-  ended: https://a.example/full/front
-- without a link the last picture stays there
+- without a link
 - found: front no link
   footer: thumbnails 10 of front
 - a click on small picture 0
@@ -370,9 +374,9 @@
 - picture 53 arrives
   lightbox: picture 53, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
-  lightbox: picture 53, error 'No image URL available' [Retry], '2 of 2 - Artist from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, error 'No image URL available' [Retry], '2 of 2 - Artist from Service A', [ ] (off), [Save Selected (1)]
 - a click: retryButton
-  lightbox: picture 53, error 'No image URL available' [Retry], '2 of 2 - Artist from Service A', [ ] (off), [Save Selected (1)]
+  lightbox: picture none, error 'No image URL available' [Retry], '2 of 2 - Artist from Service A', [ ] (off), [Save Selected (1)]
 - a click: prevButton
   lightbox: picture 53, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: cancelButton
@@ -387,8 +391,6 @@
 - a click: cancelButton
   the sheet ends
   ended: https://a.example/full/front
-  asks for https://a.example/small/front
-- the download fails
   hero: slideshow stopped
 == closing
   view: type Front Cover
@@ -412,8 +414,9 @@
   asks for https://a.example/full/front
   lightbox: picture none, loading, '1 of 1 - Front - 1200x1200 from Service A', no arrows, [x] (off), [Save Selected] (off)
 - its window is closed
-- picture 41 arrives
-  it is still there
+  the sheet ends
+  ended: https://a.example/full/front
+  it is gone
 - the panel is in no window
 - a click on small picture 0
   window: Select Artwork
@@ -423,7 +426,6 @@
 - a click: cancelButton
   no longer modal
   ended: https://a.example/full/front
-  asks for https://a.example/small/front
 - a click on small picture 0
   window: Select Artwork
   modal
@@ -438,10 +440,19 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
+- found: front
+  footer: thumbnails 10 of front
 - a click on small picture 0
+  window: Select Artwork
+  modal
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 1 - Front - 1200x1200 from Service A', no arrows, [x] (off), [Save Selected] (off)
 - its window is closed
+  no longer modal
+  ended: https://a.example/full/front
   hero: slideshow stopped
 == one picture
   view: type Front Cover
@@ -473,6 +484,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Album/back.jpg: 60
@@ -499,7 +511,6 @@
 - a click: cancelButton
   the sheet ends
   ended: https://a.example/full/back
-  asks for https://a.example/small/back
 - found: front
   footer: thumbnails 10 of front
 - a click on small picture 0
@@ -515,6 +526,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   into the tags of ~/Album/song.mp3: Front 61
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
@@ -534,6 +546,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   into the tags of ~/Album/song.mp3: Booklet 62
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
@@ -552,6 +565,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   footer: hidden
   kept:
   hero: slideshow stopped
@@ -580,6 +594,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   footer: hidden
   view: image 60
   classic fetch of A
@@ -618,6 +633,7 @@
       [ ] Embed in audio file (format not supported) (off) at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
   hero: slideshow stopped
@@ -682,6 +698,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   into the tags of ~/Café 100% #1/song.mp3: Back 60
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
@@ -718,6 +735,7 @@
       [ ] Embed in audio file (format not supported) (off) at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   save panel on the window: Save Artwork, in no folder, as cover.jpg, public.jpeg
   answered: ~/Elsewhere/mine.jpg
   footer: hidden
@@ -738,6 +756,7 @@
       [ ] Embed in audio file (format not supported) (off) at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   footer: hidden
   hero: slideshow stopped
 == the remembered choice
@@ -770,6 +789,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
   kept: ArtworkDefaultSaveOptions=1 ArtworkShowSaveConfirmation=0
@@ -783,6 +803,7 @@
   lightbox: picture 61, '1 of 1 - Disc - 500x500 from Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
+  search: cancelled
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Album/disc.jpg: 61
@@ -797,6 +818,7 @@
   lightbox: picture 62, '1 of 1 - Icon - 32x32 from Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
+  search: cancelled
   save panel by itself: Save Artwork, in ~/Album, as icon.jpg, public.jpeg
   answered: Cancel
   footer: hidden
@@ -811,6 +833,7 @@
   lightbox: picture 62, '1 of 1 - Icon - 32x32 from Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
+  search: cancelled
   into the tags of ~/Album/song.mp3: Icon 62
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
@@ -826,6 +849,7 @@
   lightbox: picture 62, '1 of 1 - Icon - 32x32 from Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
+  search: cancelled
   footer: hidden
 - reset
   kept: ArtworkShowSaveConfirmation=1
@@ -845,8 +869,9 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   footer: hidden
-  kept: ArtworkDefaultSaveOptions=0 ArtworkShowSaveConfirmation=0
+  kept:
 - found: back
   footer: thumbnails 10 of back
 - a click on small picture 0
@@ -873,13 +898,16 @@
   lightbox: picture 71, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 72 arrives
   lightbox: picture 72, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 72, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
+  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  answered: Save
+  search: cancelled
   alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
   answered: OK
   footer: hidden
@@ -917,6 +945,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: ~/Elsewhere/mine.jpg
   footer: hidden
@@ -936,6 +965,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: Cancel
   footer: hidden
@@ -954,6 +984,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: ~/Album/mine.jpg
   footer: hidden
@@ -974,6 +1005,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: ~/Elsewhere/mine.jpg
   into the tags of ~/Album/song.mp3: Back 63
@@ -995,6 +1027,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: Cancel
   footer: hidden
@@ -1014,6 +1047,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   into the tags of ~/Album/song.mp3: Back 64
   footer: hidden
   footer: error Reason 1
@@ -1033,6 +1067,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   into the tags of ~/Album/song.mp3: Back 64
   footer: hidden
   footer: error Reason 2
@@ -1051,6 +1086,7 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   into the tags of ~/Album/song.mp3: Back 64
   footer: hidden
   footer: error Reason 4
@@ -1089,9 +1125,10 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
+  search: cancelled
   footer: hidden
   hero fetch of B, start Front Cover, keep -1
-  file Other album/back.jpg: 60
+  file Album/back.jpg: 60
   hero: slideshow stopped
 == no track
   view: type Front Cover
@@ -1117,15 +1154,22 @@
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/back
   lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
-- picture 60 arrives
-  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+- picture 65 arrives
+  lightbox: picture 65, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
 - nothing plays
   search: cancelled
   footer: hidden
   hero: no track, as a track
 - a click: confirmButton
   the sheet ends
-  footer: error Cannot save: no track metadata
+  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  file Album/back.jpg: 65
   search: cancelled
   footer: hidden
   hero: text A / A artist / A album
@@ -1138,15 +1182,22 @@
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
   lightbox: picture none, loading, '1 of 2 - Front - 1200x1200 from Service A', [x] (off), [Save Selected] (off)
-- picture 60 arrives
-  lightbox: picture 60, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
+- picture 65 arrives
+  lightbox: picture 65, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - nothing plays
   search: cancelled
   footer: hidden
   hero: no track, as a track
 - a click: confirmButton
   the sheet ends
-  footer: error Cannot save: no track metadata
+  question on the window: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  file Album/front.jpg: 65
   hero: slideshow stopped
 == the panel goes while the question is there
   view: type Front Cover
@@ -1207,7 +1258,7 @@
   lightbox: picture 80, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 81 arrives
   lightbox: picture 81, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
@@ -1223,7 +1274,6 @@
 - a click: cancelButton
   the sheet ends
   ended: https://a.example/full/front
-  asks for https://a.example/small/front
 - found: front back
   footer: thumbnails 10 of front 10 of back
 - a click on small picture 0
@@ -1234,7 +1284,7 @@
   lightbox: picture 80, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 81 arrives
   lightbox: picture 81, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
@@ -1243,6 +1293,7 @@
   the sheet ends
   question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
   answered: Save
+  search: cancelled
   alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
   answered: OK
   footer: hidden
@@ -1256,7 +1307,6 @@
 - a click: cancelButton
   the sheet ends
   ended: https://a.example/full/front
-  asks for https://a.example/small/front
 - the folder can't be written
 - found: front back
   footer: thumbnails 10 of front 10 of back
@@ -1268,15 +1318,16 @@
   lightbox: picture 82, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 83 arrives
   lightbox: picture 83, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 83, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
   answered: Save
+  search: cancelled
   folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
   answered: ~/Elsewhere
   alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
@@ -1295,17 +1346,20 @@
   lightbox: picture 82, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 83 arrives
   lightbox: picture 83, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 83, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
   answered: Save
+  search: cancelled
   folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
   answered: ~/Album
+  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
+  answered: Save
   footer: error Failed to save images
   footer: hidden
 - found: front back
@@ -1318,15 +1372,16 @@
   lightbox: picture 82, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 83 arrives
   lightbox: picture 83, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 83, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
   answered: Save
+  search: cancelled
   folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
   answered: Cancel
   footer: error Failed to save images
@@ -1342,15 +1397,16 @@
   lightbox: picture 84, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 85 arrives
   lightbox: picture 85, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 85, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question by itself: Save 2 images? / front.jpg, back.jpg (replaces the existing file) / [Save] [Cancel]
   answered: Save
+  search: cancelled
   folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
   answered: ~/Other album
   alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
@@ -1369,17 +1425,20 @@
   lightbox: picture 84, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 85 arrives
   lightbox: picture 85, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 85, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
   answered: Save
+  search: cancelled
   folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
   answered: ~/Elsewhere
+  question by itself: Save 1 images? / back.jpg (replaces the existing file) / [Save] [Cancel]
+  answered: Save
   question by itself: Artwork Partially Saved / Saved 1 images, 1 failed.|Saved: front.jpg / [OK]
   answered: OK
   footer: hidden
@@ -1394,15 +1453,16 @@
   lightbox: picture 84, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 85 arrives
   lightbox: picture 85, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 85, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
   answered: Save
+  search: cancelled
   folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
   answered: Cancel
   question by itself: Artwork Partially Saved / Saved 1 images, 1 failed.|Saved: front.jpg / [OK]
@@ -1420,7 +1480,7 @@
   lightbox: picture 86, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 87 arrives
   lightbox: picture 87, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
@@ -1433,6 +1493,7 @@
   footer: hidden
   hero: no track, as a track
   answered: Save
+  search: cancelled
   alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
   answered: OK
   footer: hidden
@@ -1454,20 +1515,23 @@
   lightbox: picture 88, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 89 arrives
   lightbox: picture 89, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 89, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
 - nothing plays
   search: cancelled
   footer: hidden
   hero: no track, as a track
   answered: Save
-  footer: error Track is no longer available
+  search: cancelled
+  folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
+  answered: Cancel
+  footer: error Failed to save images
   footer: hidden
   search: cancelled
   footer: hidden
@@ -1485,20 +1549,23 @@
   lightbox: picture 90, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 91 arrives
   lightbox: picture 91, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 91, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
 - nothing plays
   search: cancelled
   footer: hidden
   hero: no track, as a track
   answered: Save
-  question by itself: Artwork Partially Saved / Saved 1 images. The track is no longer available, so 1 could not be saved. / [OK]
+  search: cancelled
+  folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
+  answered: Cancel
+  question by itself: Artwork Partially Saved / Saved 1 images, 1 failed.|Saved: front.jpg / [OK]
   answered: OK
   footer: hidden
   file Album/front.jpg: 90
@@ -1529,13 +1596,14 @@
   lightbox: picture 80, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 81 arrives
   lightbox: picture 81, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 81, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
+  search: cancelled
   into the tags of ~/Album/song.mp3: Front 80
   into the tags of ~/Album/song.mp3: Back 81
   alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
@@ -1555,16 +1623,17 @@
   lightbox: picture 82, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 83 arrives
   lightbox: picture 83, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 83, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
+  search: cancelled
   into the tags of ~/Album/song.mp3: Front 82
   into the tags of ~/Album/song.mp3: Back 83
-  alert by itself: Artwork Saved / Embedded 2 images in the current track. / [OK]
+  alert by itself: Artwork Saved / Embedded 2 images in "A". / [OK]
   answered: OK
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
@@ -1579,16 +1648,17 @@
   lightbox: picture 84, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/booklet
-  lightbox: picture none, loading, '2 of 2 - Booklet from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Booklet from Service A', [ ] (off), [Save Selected (1)]
 - picture 85 arrives
   lightbox: picture 85, '2 of 2 - Booklet from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 85, '2 of 2 - Booklet from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
+  search: cancelled
   into the tags of ~/Album/song.mp3: Front 84
   into the tags of ~/Album/song.mp3: Booklet 85
-  alert by itself: Artwork Saved / Embedded 2 images in the current track. / [OK]
+  alert by itself: Artwork Saved / Embedded 2 images in "A". / [OK]
   answered: OK
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
@@ -1602,13 +1672,14 @@
   lightbox: picture 86, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 87 arrives
   lightbox: picture 87, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 87, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
+  search: cancelled
   into the tags of ~/Album/song.mp3: Front 86
   into the tags of ~/Album/song.mp3: Back 87
   question by itself: Artwork Partially Saved / Embedded 1 images, 1 failed. / [OK]
@@ -1625,13 +1696,14 @@
   lightbox: picture 88, '1 of 2 - Front - 1200x1200 from Service A', [x], [Save Selected (1)]
 - a click: nextButton
   asks for https://a.example/full/back
-  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ], [Save Selected (1)] (off)
+  lightbox: picture none, loading, '2 of 2 - Back from Service A', [ ] (off), [Save Selected (1)]
 - picture 89 arrives
   lightbox: picture 89, '2 of 2 - Back from Service A', [ ], [Save Selected (1)]
 - a click: selectCheckbox
   lightbox: picture 89, '2 of 2 - Back from Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
+  search: cancelled
   into the tags of ~/Album/song.mp3: Front 88
   into the tags of ~/Album/song.mp3: Back 89
   footer: error Failed to embed images

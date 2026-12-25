@@ -22,7 +22,7 @@ struct Window final : LightboxModel::Client {
     void close() override { events += "close "; }
     void cancelled() override { events += "cancelled "; }
     void chosen(std::vector<ChosenPicture> pictures) override {
-        for (const ChosenPicture& c : pictures) events += *c.artwork.fullUrl + "=" + *static_cast<const std::string*>(c.picture.get()) + " ";
+        for (const ChosenPicture& c : pictures) events += c.artwork.fullUrl.value_or("no link") + "=" + *static_cast<const std::string*>(c.picture.get()) + " ";
     }
     std::string look() { return std::exchange(events, {}); }
     std::string events;
@@ -44,6 +44,13 @@ struct Box {
             http->deliver();
             executor->runMain();
         }
+    }
+    // What "Save Selected" would save now. It ends a download.
+    std::string chosen() {
+        window->look();
+        model->confirm();
+        const std::string events = window->look();
+        return events.starts_with("close ") ? events.substr(6) : events;
     }
     std::size_t asked() const { return http->requests().size(); }
     std::string last() const { return http->requests().back().url; }
@@ -146,7 +153,7 @@ TEST(ticks) {
     Box b({artwork("a"), artwork("a2"), artwork("b", RemoteType::Back)});
     b.arrives("A");
     b.model->step(1);
-    CHECK_EQ(b.says(), "none loading [ ] Save Selected (1) off");
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected off");
     b.arrives("A2");
     b.model->setTicked(true);
     CHECK_EQ(b.says(), "A2 [x] Save Selected (1)");
@@ -173,36 +180,83 @@ TEST(inTheOrderOfTheTypes) {
     CHECK_EQ(b.window->look(), "filters close full/a=A full/b=B full/o=O ");
 }
 
-// Not as it should be: the tick takes the picture that was there before.
 TEST(aTickWhileItLoads) {
-    Box b({artwork("a"), artwork("b", RemoteType::Back)});
+    Box b({artwork("a"), artwork("b")});
     b.arrives("A");
+    b.model->setTicked(false);
     b.model->step(1);
+    CHECK_EQ(b.says(), "none loading [ ]off Save Selected off");   // the one before is gone at once
     b.model->setTicked(true);
-    CHECK_EQ(b.says(), "none loading [x] Save Selected (2)");
-    b.model->confirm();
-    CHECK_EQ(b.window->look(), "filters close full/a=A full/b=A ");
-
-    Box waits({artwork("a"), artwork("b", RemoteType::Back)});
-    waits.arrives("A");
-    waits.model->step(1);
-    waits.model->setTicked(true);
-    waits.arrives("B");                                            // and keeps it
-    CHECK_EQ(waits.says(), "B [x] Save Selected (2)");
-    waits.model->confirm();
-    CHECK_EQ(waits.window->look(), "filters close full/a=A full/b=A ");
+    CHECK_EQ(b.says(), "none loading [ ]off Save Selected off");   // nothing to tick yet
+    b.arrives("B");
+    b.model->setTicked(true);
+    CHECK_EQ(b.says(), "B [x] Save Selected (1)");
+    CHECK_EQ(b.chosen(), "full/b=B ");
 }
 
-// Not as it should be: the button counts one that never came, and it is left out without a word.
+TEST(theFirstTickFollowsTheScreen) {
+    Box b({artwork("a"), artwork("b")});
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected off");   // ticked, but not saved before it has come
+    CHECK_EQ(b.chosen(), "");
+    b.model->retry();
+    b.arrives("A");
+    CHECK_EQ(b.chosen(), "full/a=A ");
+    b.model->step(1);
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected off");   // A isn't saved while B loads
+    b.arrives("");
+    b.arrives("");
+    CHECK_EQ(b.says(), "none 'Failed to load image' [x]off Save Selected off");   // nor if B fails
+    CHECK_EQ(b.chosen(), "");
+    b.model->retry();
+    b.arrives("B");
+    CHECK_EQ(b.says(), "B [x] Save Selected (1)");
+    CHECK_EQ(b.chosen(), "full/b=B ");
+}
+
+TEST(aTickByHandStays) {
+    Box b({artwork("a"), artwork("b")});
+    b.arrives("A");
+    b.model->setTicked(false);
+    b.model->setTicked(true);
+    b.model->step(1);
+    CHECK_EQ(b.says(), "none loading [ ]off Save Selected (1)");   // A can be saved meanwhile
+    b.arrives("B");
+    CHECK_EQ(b.says(), "B [ ] Save Selected (1)");
+    CHECK_EQ(b.chosen(), "full/a=A ");
+    b.model->setTicked(true);
+    CHECK_EQ(b.chosen(), "full/b=B ");
+    b.model->setTicked(false);
+    CHECK_EQ(b.says(), "B [ ] Save Selected off");
+    CHECK_EQ(b.chosen(), "");
+}
+
+TEST(oneOfEachType) {
+    Box b({artwork("front"), artwork("back", RemoteType::Back)});
+    b.window->bytesEach = LightboxModel::kMostBytes + 1;           // none is kept, so it loads again
+    b.arrives("F");
+    b.model->step(1);
+    b.arrives("K");
+    CHECK_EQ(b.says(), "K [ ] Save Selected (1)");                 // looking at another type doesn't tick it
+    b.model->setTicked(true);
+    CHECK_EQ(b.says(), "K [x] Save Selected (2)");
+    CHECK_EQ(b.chosen(), "full/front=F full/back=K ");
+    b.model->step(1);
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected (2)");
+    CHECK_EQ(b.chosen(), "full/front=F full/back=K ");
+    b.model->showFilter(2);                                        // the ticks don't depend on what is shown
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected (2)");
+    CHECK_EQ(b.chosen(), "full/front=F full/back=K ");
+}
+
 TEST(oneThatNeverCame) {
     Box b({artwork("a"), artwork("a2"), artwork("b", RemoteType::Back)});
     b.model->step(-1);
     b.arrives("B");
-    CHECK_EQ(b.says(), "B [ ] Save Selected (1)");
-    b.model->confirm();
     CHECK_EQ(b.says(), "B [ ] Save Selected off");
+    b.model->confirm();
     CHECK_EQ(b.window->look(), "filters ");                        // still open
     b.model->setTicked(true);
+    CHECK_EQ(b.says(), "B [x] Save Selected (1)");
     b.model->confirm();
     CHECK_EQ(b.window->look(), "close full/b=B ");
 }
@@ -213,17 +267,17 @@ TEST(errors) {
     CHECK_EQ(b.last(), "small/a");
     CHECK_EQ(b.says(), "none loading [x]off Save Selected off");
     b.arrives("");
-    CHECK_EQ(b.says(), "none 'Failed to load image' [x]off Save Selected (1)");
+    CHECK_EQ(b.says(), "none 'Failed to load image' [x]off Save Selected off");
     CHECK_EQ(b.asked(), 2u);
     b.model->setTicked(false);                                     // nothing without a picture
-    CHECK_EQ(b.says(), "none 'Failed to load image' [x]off Save Selected (1)");
+    CHECK_EQ(b.says(), "none 'Failed to load image' [x]off Save Selected off");
     b.model->retry();
     CHECK_EQ(b.last(), "full/a");
-    CHECK_EQ(b.says(), "none loading [x]off Save Selected (1) off");
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected off");
     b.arrives("broken");
     CHECK_EQ(b.last(), "small/a");
     b.arrives("broken");
-    CHECK_EQ(b.says(), "none 'Invalid image data' [x]off Save Selected (1)");
+    CHECK_EQ(b.says(), "none 'Invalid image data' [x]off Save Selected off");
     b.model->retry();
     b.arrives("");
     b.arrives("a");
@@ -240,8 +294,8 @@ TEST(missingLinks) {
     CHECK_EQ(b.asked(), 2u);                                       // the same once more
     CHECK_EQ(b.last(), "small/a");
     b.arrives("A");
-    // Not as it should be: without the large one's link it isn't equal to itself, and so never ticked.
-    CHECK_EQ(b.says(), "A [ ] Save Selected (1)");
+    CHECK_EQ(b.says(), "A [x] Save Selected (1)");                 // though it isn't equal to itself
+    CHECK_EQ(b.chosen(), "no link=A ");
     b.model->step(1);
     CHECK_EQ(b.last(), "full/b");
     b.arrives("");
@@ -251,72 +305,58 @@ TEST(missingLinks) {
     b.arrives("B");
     b.model->step(1);
     CHECK_EQ(b.asked(), 4u);
-    CHECK_EQ(b.says(), "B 'No image URL available' [ ]off Save Selected (1)");   // the last picture stays
+    CHECK_EQ(b.says(), "none 'No image URL available' [ ]off Save Selected (1)");
+    b.model->setTicked(true);
+    CHECK_EQ(b.chosen(), "no link=A ");
 }
 
-// Not as it should be: the end of the older download takes the newer one's spinner away.
 TEST(quickSteps) {
     Box b({artwork("a"), artwork("b"), artwork("c")});
     b.model->step(1);
     CHECK_EQ(b.asked(), 2u);
     b.http->deliver();                                             // the first, which was cancelled
     b.executor->runMain();
-    CHECK_EQ(b.says(), "none [ ]off Save Selected off");
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected off");
     b.arrives("B");
-    CHECK_EQ(b.says(), "B [ ] Save Selected (1)");
+    CHECK_EQ(b.says(), "B [x] Save Selected (1)");
     b.model->step(1);
-    b.model->step(-1);                                             // known, but the spinner goes on for the other one
-    CHECK_EQ(b.says(), "B loading [ ] Save Selected (1)");
+    b.model->step(-1);                                             // known
+    CHECK_EQ(b.says(), "B [x] Save Selected (1)");
     b.arrives("C");
-    CHECK_EQ(b.says(), "B [ ] Save Selected (1)");
+    CHECK_EQ(b.says(), "B [x] Save Selected (1)");
     b.model->step(1);
-    CHECK_EQ(b.asked(), 4u);                                       // what came for a picture that isn't shown isn't kept
+    CHECK_EQ(b.asked(), 4u);                                       // what was under way for it was cancelled
 }
 
-// Not as it should be: back at a picture before the main thread had a turn, the cancelled download counts as the new one's failure.
-TEST(backBeforeItEnded) {
-    Box b({artwork("a"), artwork("b")});
-    b.model->step(1);
-    b.model->step(1);
-    CHECK_EQ(b.asked(), 3u);
-    b.executor->runMain();                                         // the first ends the second, and that the small one's
-    CHECK_EQ(b.last(), "small/a");
-    CHECK_EQ(b.says(), "none 'Failed to load image' [x]off Save Selected (1)");
-    b.arrives("a");
-    CHECK_EQ(b.says(), "a [x] Save Selected (1)");
-}
-
-// A client may take its time to tell that a download was cancelled. By then the picture may be shown again.
+// A client may take its time to tell that a download was cancelled. By then the picture may be shown and loading again.
 TEST(cancelledOnesEndLate) {
     Box b({artwork("a"), artwork("b", RemoteType::Back)});
     b.model->step(1);
     b.executor->runMain();
-    CHECK_EQ(b.says(), "none [ ]off Save Selected off");           // not as it should be: the second one's spinner has gone
+    CHECK_EQ(b.says(), "none loading [ ]off Save Selected off");
     b.model->step(1);
-    b.executor->runMain();
     CHECK_EQ(b.asked(), 3u);
     for (int i = 0; i < 2; ++i) {
         b.http->deliver();
         b.executor->runMain();
-        CHECK_EQ(b.says(), "none [x]off Save Selected off");       // the spinner once more
+        CHECK_EQ(b.says(), "none loading [x]off Save Selected off");
         CHECK_EQ(b.last(), "full/a");
     }
     b.arrives("A");
     CHECK_EQ(b.says(), "A [x] Save Selected (1)");
-    b.model->confirm();
-    CHECK_EQ(b.window->look(), "filters close full/a=A ");
+    CHECK_EQ(b.chosen(), "full/a=A ");
 }
 
-// It had come, and only waited for the main thread: it counts for what it is, once.
+// It had come, and only waited for the main thread.
 TEST(cancelledAfterItCame) {
     Box b({artwork("a"), artwork("b")});
     b.http->setAnswer([](const HttpRequest&) -> Result<HttpResponse> { return FakeHttp::text(200, "A"); });
     b.http->deliver();
     b.model->step(1);
-    b.model->step(1);
     b.executor->runMain();
-    CHECK_EQ(b.says(), "A [x] Save Selected (1)");
-    CHECK_EQ(b.last(), "full/a");
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected off");
+    b.arrives("B");
+    CHECK_EQ(b.says(), "B [x] Save Selected (1)");
 }
 
 TEST(whatIsKept) {
@@ -350,7 +390,6 @@ TEST(whatIsKept) {
     CHECK_EQ(large.asked(), 4u);
 }
 
-// Not as it should be: the download that closing ends counts as failed, and the small picture is asked for.
 TEST(closing) {
     Box b({artwork("a")});
     b.model->cancel();
@@ -359,10 +398,8 @@ TEST(closing) {
     b.model.reset();
     CHECK(!model.expired());
     b.arrives("A");
-    CHECK_EQ(b.last(), "small/a");
-    b.arrives("a");
     CHECK(model.expired());
-    CHECK_EQ(b.asked(), 2u);
+    CHECK_EQ(b.asked(), 1u);                                       // the small one isn't wanted
 }
 
 TEST(closedByItsTitleBar) {
@@ -370,7 +407,7 @@ TEST(closedByItsTitleBar) {
     b.model->windowClosed();
     b.model->windowClosed();
     CHECK_EQ(b.window->look(), "filters cancelled ");
-    b.arrives("A");                                                // not cancelled
+    b.arrives("");                                                 // cancelled too, so nothing more is asked for
     CHECK_EQ(b.asked(), 1u);
 }
 

@@ -50,7 +50,8 @@ struct SaveHost {
 // The panel. After it has gone, a save that is under way goes on without it: then none of these does anything.
 struct SavePanel {
     virtual ~SavePanel() = default;
-    virtual std::optional<TrackInfo> track() = 0;                  // as it is now
+    virtual std::optional<TrackInfo> track() = 0;                  // as it is now, maybe not the one that is saved for
+    virtual void stopSearch() = 0;                                 // its results stay
     virtual void showSaved(const AnyPicture& picture) = 0;            // until the next fetch brings it
     virtual void refresh() = 0;
     virtual void forgetResults() = 0;                              // of the search
@@ -66,7 +67,8 @@ struct SaveParts {
     std::shared_ptr<Log> log;
 };
 
-// One picture and several go two ways, with other questions and other words.
-void savePictures(std::vector<ChosenPicture> chosen, SaveParts parts, path::Style style = path::kNative);
+// track: the one that was searched for. One picture and several go two ways, with other questions and other words. Both ask
+// before a file is replaced, also if the user doesn't want to be asked.
+void savePictures(std::vector<ChosenPicture> chosen, TrackInfo track, SaveParts parts, path::Style style = path::kNative);
 
 JL_COMPONENT_END

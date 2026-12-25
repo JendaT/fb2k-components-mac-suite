@@ -82,6 +82,47 @@ TEST(aSearch) {
     CHECK_EQ(p.look(), "passing error Search timed out|");
 }
 
+TEST(theNextWordKeepsTheSmallPictures) {
+    Panel p;
+    p.search->start(track());
+    p.events.started();
+    p.events.progress("Searching S, T");
+    p.events.found({artwork("one")});
+    p.events.progress("Searching T");                              // none has come yet
+    p.deliverAll();
+    p.look();
+    p.events.found({artwork("one"), artwork("two")});
+    p.events.progress("2 images found");
+    p.events.completed();
+    CHECK_EQ(p.look(), "shows Front:one:3|completed 2|");
+    p.search->start(track("Next"));
+    p.look();
+    p.events.progress("Searching S, T");                           // of a new search
+    CHECK_EQ(p.look(), "Searching S, T|");
+}
+
+// Whatever the panel shows by now.
+TEST(whatTheResultsAreFor) {
+    Panel p;
+    CHECK_EQ(p.search->track().album, "");
+    p.search->start(track());
+    p.events.found({artwork("one")});
+    p.search->start(track(""));
+    p.search->start(std::nullopt);
+    CHECK_EQ(p.search->track().album, "Album");
+    p.search->start(track("Next"));
+    CHECK_EQ(p.search->track().album, "Next");
+}
+
+TEST(aSaveStopsTheSearchAlone) {
+    Panel p;
+    p.events.found({artwork("one")});
+    p.search->stop();
+    CHECK_EQ(p.look(), "cancel|");
+    p.deliverAll();
+    CHECK_EQ(p.look(), "shows Front:one:3|");
+}
+
 TEST(whatCannotBeSearchedFor) {
     Panel p;
     p.events.found({artwork("one")});

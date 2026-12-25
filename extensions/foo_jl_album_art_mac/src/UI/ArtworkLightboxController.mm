@@ -285,13 +285,20 @@ struct LightboxClient final : LightboxModel::Client {
 }
 
 - (void)closeWindow {
-    if (self.parentWindow && self.lightboxWindow) {
-        [self.parentWindow endSheet:self.lightboxWindow];
-    } else if (self.lightboxWindow) {
-        [NSApp stopModal];
-        [self.lightboxWindow close];
-    }
+    [[self endPresentation] close];
+}
+
+/// Ends the sheet or the modal session. The window without a parent is left to close
+- (nullable NSWindow *)endPresentation {
+    NSWindow *window = self.lightboxWindow;
     self.lightboxWindow = nil;
+    if (!window) return nil;
+    if (self.parentWindow) {
+        [self.parentWindow endSheet:window];
+        return nil;
+    }
+    [NSApp stopModal];
+    return window;
 }
 
 #pragma mark - To the model
@@ -314,7 +321,9 @@ struct LightboxClient final : LightboxModel::Client {
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
-    if (notification.object == self.lightboxWindow) _model->windowClosed();
+    if (notification.object != self.lightboxWindow) return;
+    [self endPresentation];
+    _model->windowClosed();
 }
 
 #pragma mark - Presentation

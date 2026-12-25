@@ -123,6 +123,7 @@ public:
         AlbumArtController *controller = _controller;
         return controller ? jl::album_art::trackInfoOf(trackOf(*[controller model])) : std::nullopt;
     }
+    void stopSearch() override { if (auto *search = [_controller search]) search->stop(); }
     void showSaved(const AnyPicture &picture) override { if (AlbumArtController *controller = _controller) [controller model]->showSaved(picture); }
     void refresh() override { [_controller refreshArtwork]; }
     void forgetResults() override { if (auto *search = [_controller search]) search->forgetResults(); }
@@ -346,7 +347,7 @@ PanelOptions Options(NSDictionary *parameters) {
                                                                         executor:AlbumArtSharedExecutor()
                                                                              end:{
         .cancelled = [weakSelf] { weakSelf.lightboxController = nil; },
-        .chosen = [weakSelf](std::vector<ChosenPicture> pictures) { [weakSelf save:std::move(pictures)]; }}];
+        .chosen = [weakSelf, track = _search->track()](std::vector<ChosenPicture> pictures) { [weakSelf save:std::move(pictures) forTrack:track]; }}];
 
     NSWindow *parentWindow = self.view.window;
     if (parentWindow) {
@@ -356,9 +357,9 @@ PanelOptions Options(NSDictionary *parameters) {
     }
 }
 
-- (void)save:(std::vector<ChosenPicture>)pictures {
+- (void)save:(std::vector<ChosenPicture>)pictures forTrack:(const TrackInfo &)track {
     self.lightboxController = nil;
-    jl::album_art::savePictures(std::move(pictures), {.panel = _views, .host = AlbumArtSaveHost(self.view.window), .choice = AlbumArtSaveChoice(), .log = AlbumArtLog()});
+    jl::album_art::savePictures(std::move(pictures), track, {.panel = _views, .host = AlbumArtSaveHost(self.view.window), .choice = AlbumArtSaveChoice(), .log = AlbumArtLog()});
 }
 
 @end

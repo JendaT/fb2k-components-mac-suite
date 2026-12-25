@@ -5,7 +5,7 @@ JL_COMPONENT_BEGIN(album_art)
 PanelSearch::PanelSearch(const MakeSearch& make, std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, PanelFooter& footer, std::shared_ptr<Client> client)
     : footer_(footer), client_(std::move(client)), strip_(std::move(http), std::move(executor), *this),
       search_(make({.started = life_.guard([this] { footer_.searchStarted(); }),
-                    .progress = life_.guard([this](const std::string& text) { footer_.searching(text); }),
+                    .progress = life_.guard([this](const std::string& text) { if (!strip_.showing()) footer_.searching(text); }),
                     .found = life_.guard([this](const std::vector<RemoteArtwork>& artwork) { strip_.setResults(artwork); }),
                     .failed = life_.guard([this](const SourceError& error) { footer_.showPassingError(error.message); }),
                     .completed = life_.guard([this] { footer_.searchCompleted(strip_.results()); })})) {}   // some small pictures may still be on their way
@@ -17,7 +17,8 @@ void PanelSearch::start(const std::optional<TrackInfo>& track) {
         return;
     }
     forgetResults();
-    search_->search(*track);
+    track_ = *track;
+    search_->search(track_);
 }
 
 void PanelSearch::cancel() {
@@ -25,6 +26,8 @@ void PanelSearch::cancel() {
     strip_.cancel();
     footer_.hide();
 }
+
+void PanelSearch::stop() { search_->cancel(); }
 
 void PanelSearch::clear() {
     search_->cancel();

@@ -82,6 +82,7 @@ TEST(fields) {
     CHECK_EQ(info.title, "C");
     CHECK(info.discogsReleaseId == Text("7"));
     CHECK(info.file == Text("/Music/x.mp3"));
+    CHECK_EQ(info.location, "file:///Music/x.mp3");
     CHECK(!info.releaseId && !info.releaseGroupId);
     CHECK(!info.hasMusicBrainzIds());
 
@@ -112,6 +113,7 @@ TEST(unreadableText) {
     CHECK_EQ(info.title, "\xEF\xBF\xBD 2001");
     CHECK(!info.releaseId);
     CHECK(!info.file);
+    CHECK_EQ(info.location, "file:///Music/caf\xE9.mp3");          // the host knows it by these bytes
 }
 
 }  // namespace

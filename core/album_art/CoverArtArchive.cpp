@@ -31,6 +31,16 @@ std::string thumbnailOf(const Json& image, const std::string& full) {
     return (chosen ? textOf(*chosen) : std::nullopt).value_or(full);
 }
 
+// The archive names its pictures with http://, which the Mac doesn't load, and serves them with https:// as well.
+std::optional<std::string> linkOf(std::string_view given) {
+    std::optional<std::string> link = url::cleanLikeNSURL(given);
+    const auto parts = link ? url::splitLikeNSURL(*link) : std::nullopt;
+    if (!parts || parts->port || !text::equalsAsciiCase(parts->scheme, "http")) return link;
+    const std::string host = "." + text::lowerAscii(parts->host);
+    if (host.ends_with(".coverartarchive.org") || host.ends_with(".archive.org")) link->replace(0, 4, "https");
+    return link;
+}
+
 }  // namespace
 
 std::vector<RemoteArtwork> coverArtArchiveArtwork(std::string_view reply) {
@@ -40,7 +50,7 @@ std::vector<RemoteArtwork> coverArtArchiveArtwork(std::string_view reply) {
         const auto full = textIn(image, "image");
         if (!full) continue;
         RemoteArtwork artwork{.sourceId = "caa", .sourceName = "Cover Art Archive",
-                              .thumbnailUrl = url::cleanLikeNSURL(thumbnailOf(image, *full)), .fullUrl = url::cleanLikeNSURL(*full),
+                              .thumbnailUrl = linkOf(thumbnailOf(image, *full)), .fullUrl = linkOf(*full),
                               .resolution = {}, .imageHash = {}, .variants = {}};
         readTypes(image, artwork);
         if (const auto comment = textIn(image, "comment")) artwork.variants.push_back(*comment);

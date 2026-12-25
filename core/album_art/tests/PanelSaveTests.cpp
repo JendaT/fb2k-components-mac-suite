@@ -22,6 +22,7 @@ struct Story final : SavePanel, SaveHost, SaveChoice, Log {
     void note(const std::string& line) { lines += line + "\n"; }
 
     std::optional<TrackInfo> track() override { return playing; }
+    void stopSearch() override { ++searchesStopped; }
     void showSaved(const AnyPicture& p) override { note("shows " + name(p)); }
     void refresh() override { note("refresh"); }
     void forgetResults() override { note("forget"); }
@@ -70,17 +71,18 @@ struct Story final : SavePanel, SaveHost, SaveChoice, Log {
     void reset() override {}
     void line(std::string_view text) override { note("log: " + std::string(text)); }
 
-    // On the story, which outlives the save
+    // On the story, which outlives the save. For the track that plays, unless another was searched for.
     void save(std::vector<ChosenPicture> pictures) {
         const std::shared_ptr<Story> self(std::shared_ptr<void>(), this);
-        savePictures(std::move(pictures), {self, self, self, self}, style);
+        savePictures(std::move(pictures), searched ? *searched : playing.value(), {self, self, self, self}, style);
     }
     std::string look() { return std::exchange(lines, {}); }
     void answers(std::optional<std::uint64_t> options) { std::exchange(question, nullptr)(options); }
     void gives(std::optional<std::string> f) { std::exchange(file, nullptr)(std::move(f)); }
 
     path::Style style;
-    std::optional<TrackInfo> playing;
+    std::optional<TrackInfo> playing, searched;
+    int searchesStopped = 0;
     std::string lines;
     std::function<void(std::optional<std::uint64_t>)> question;
     std::function<void(std::optional<std::string>)> file;
@@ -108,6 +110,7 @@ TEST(one) {
     CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"back.jpg\"?\n\nA file with this name already exists and will be replaced.\n" + kTicks);
     s.answers(std::nullopt);
     CHECK_EQ(s.look(), "");                                        // the results stay
+    CHECK_EQ(s.searchesStopped, 1);                                // and the search goes on, which the first save ended
 
     s.save({chosen(RemoteType::Other, "O")});
     s.look();
@@ -154,7 +157,7 @@ TEST(theTicksLieInTheirBox) {
     Story s;
     const auto host = std::make_shared<Host>();
     const std::shared_ptr<Story> story(std::shared_ptr<void>(), &s);
-    savePictures({chosen(RemoteType::Back, "B")}, {story, host, story, story});
+    savePictures({chosen(RemoteType::Back, "B")}, {}, {story, host, story, story});
     CHECK(host->asked.prompt.buttons == (std::vector<std::string>{"Save", "Cancel"}));
     CHECK_EQ(host->asked.prompt.cancel, 1);
     CHECK_EQ(host->asked.ticks.size(), 3u);
@@ -180,17 +183,45 @@ TEST(remembered) {
     CHECK_EQ(s.look(), kEnd);
 }
 
-// Not as it should be: one picture asks, and several go to the folder.
-TEST(nothingRemembered) {
+TEST(aChoiceOfNothingIsNotRemembered) {
     Story s;
     s.save({chosen(RemoteType::Back, "B")});
-    s.answers(kSaveRemember);
-    CHECK(s.look().ends_with("remember 0\n" + kEnd));
-    s.save({chosen(RemoteType::Back, "B")});
-    CHECK(s.question != nullptr);
     s.look();
+    s.answers(kSaveRemember);
+    CHECK_EQ(s.look(), kEnd);
+    CHECK(s.asking);
+
+    // An older version did
+    s.asking = false;
+    s.save({chosen(RemoteType::Back, "B")});
+    CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"back.jpg\"?\n" + kTicks);
+    s.answer = 1;
     s.save({chosen(RemoteType::Front, "F"), chosen(RemoteType::Back, "B")});
-    CHECK_EQ(s.files.size(), 2u);
+    CHECK_EQ(s.look(), "! Save 2 images?: front.jpg, back.jpg\n");
+    CHECK(s.files.empty());
+}
+
+const std::string kReplaces = "\n\nA file with this name already exists and will be replaced.\n";
+
+TEST(replacingAlwaysAsks) {
+    Story s;
+    s.asking = false;
+    s.stored = kSaveToFolder | kSaveToTags;
+    s.files["/Music/Album/back.jpg"] = "old";
+    s.save({chosen(RemoteType::Back, "B")});
+    CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"back.jpg\"?" + kReplaces + "[x] Save to album folder\n[x] Embed in audio file\n[ ] Remember my choice\n");
+    s.answers(std::nullopt);
+    CHECK_EQ(s.files["/Music/Album/back.jpg"], "old");
+    s.save({chosen(RemoteType::Back, "B")});
+    s.answers(kSaveToFolder);
+    CHECK_EQ(s.files["/Music/Album/back.jpg"], "B@90");
+
+    s.look();
+    s.stored = kSaveToTags;                                        // replaces no file
+    s.save({chosen(RemoteType::Back, "B")});
+    CHECK_EQ(s.look().substr(0, 8), "tags of ");
+    s.stored = kSaveToFolder;
+    s.save({chosen(RemoteType::Disc, "D")});
     CHECK_EQ(s.look().substr(0, 5), "file ");
 }
 
@@ -247,14 +278,27 @@ TEST(noFile) {
     CHECK_EQ(s.look(), kEnd + "passing error: No file URL available\n");
 }
 
-TEST(noTrack) {
+TEST(nothingChosen) {
     Story s;
-    s.playing.reset();
-    s.save({chosen(RemoteType::Back, "B")});
-    s.save({chosen(RemoteType::Front, "F"), chosen(RemoteType::Back, "B")});
-    CHECK_EQ(s.look(), "error: Cannot save: no track metadata\nerror: Cannot save: no track metadata\n");
     s.save({});
     CHECK_EQ(s.look(), "");
+}
+
+// The panel shows another track by now, or none.
+TEST(intoTheAlbumThatWasSearchedFor) {
+    Story s;
+    s.searched = s.playing;
+    s.playing = s.info("/Music/Next/song.mp3");
+    s.save({chosen(RemoteType::Back, "B")});
+    s.look();
+    s.answers(kSaveToFolder | kSaveToTags);
+    CHECK_EQ(s.look(), "file /Music/Album/back.jpg = B@90\nlog: Saved artwork to back.jpg\ntags of /Music/Album/song.mp3: Back B@92\n"
+                       "log: Embedded Back Cover artwork in song.mp3\n" + kEnd + "log: Saved artwork to: back.jpg\nrefresh\n");   // the picture isn't the other one's
+    s.playing.reset();
+    s.save({chosen(RemoteType::Disc, "D")});
+    s.look();
+    s.answers(kSaveToFolder);
+    CHECK_EQ(s.look(), "file /Music/Album/disc.jpg = D@90\nlog: Saved artwork to disc.jpg\n" + kEnd + "log: Saved artwork to: disc.jpg\nrefresh\n");
 }
 
 const std::vector<ChosenPicture> kTwo{chosen(RemoteType::Front, "F"), chosen(RemoteType::Back, "B")};
@@ -265,33 +309,59 @@ TEST(several) {
     s.answer = 1;
     s.save(kTwo);
     CHECK_EQ(s.look(), kAskTwo);
+    CHECK_EQ(s.searchesStopped, 0);
     s.answer = 0;
     s.save(kTwo);
+    CHECK_EQ(s.searchesStopped, 1);
     CHECK_EQ(s.look(), kAskTwo + "file /Music/Album/front.jpg = F@90\nlog: Saved artwork to front.jpg\nfile /Music/Album/back.jpg = B@90\nlog: Saved artwork to back.jpg\n"
                                  "Artwork Saved: Saved 2 images: front.jpg, back.jpg\nrefresh\nhide\n");
+}
+
+TEST(severalReplaceOnlyWhenAsked) {
+    Story s;
+    s.asking = false;
+    s.stored = kSaveToFolder | kSaveToTags;
+    s.files["/Music/Album/back.jpg"] = "old";
+    s.answer = 1;
+    s.save(kTwo);
+    CHECK_EQ(s.look(), "! Save 2 images?: front.jpg, back.jpg (replaces the existing file)\n");
+    CHECK_EQ(s.files.size(), 1u);
+    s.answer = 0;
+    s.save(kTwo);
+    CHECK(s.look().find("tags of /Music/Album/song.mp3: Back B@92\n") != std::string::npos);   // the choice still counts
+    CHECK_EQ(s.files["/Music/Album/back.jpg"], "B@90");
+    s.stored = kSaveToTags;
+    s.save(kTwo);
+    CHECK_EQ(s.look().substr(0, 8), "tags of ");                   // replaces no file
 }
 
 TEST(severalOfWhichSomeFail) {
     Story s;
     s.refused = {"/Music/Album/back.jpg", "/Else/back.jpg"};
-    const std::string begin = kAskTwo + "file /Music/Album/front.jpg = F@90\nlog: Saved artwork to front.jpg\nlog: Failed to save artwork to back.jpg: Reason\n",
-                      choose = "Choose folder for 1 remaining images in /Music/Album\n", partly = "! Artwork Partially Saved: Saved 1 images, 1 failed.\nSaved: front.jpg\nrefresh\nhide\n";
+    const std::string wrote = "file /Music/Album/front.jpg = F@90\nlog: Saved artwork to front.jpg\nlog: Failed to save artwork to back.jpg: Reason\n",
+                      begin = "! Save 2 images?: front.jpg (replaces the existing file), back.jpg\n" + wrote,
+                      choose = "Choose folder for 1 remaining images in /Music/Album\n", partly = "! Artwork Partially Saved: Saved 1 images, 1 failed.\nSaved: front.jpg\nrefresh\nhide\n",
+                      all = "file /Other/back.jpg = B@90\nlog: Saved artwork to back.jpg\nArtwork Saved: Saved 2 images: front.jpg, back.jpg\nrefresh\nhide\n";
     s.save(kTwo);
-    CHECK_EQ(s.look(), begin + choose + partly);
+    CHECK_EQ(s.look(), kAskTwo + wrote + choose + partly);
     s.folder = "/Else";
     s.save(kTwo);
     CHECK_EQ(s.look(), begin + choose + "log: Failed to save artwork to back.jpg: Reason\n" + partly);
     s.folder = "/Other";
     s.save(kTwo);
-    CHECK_EQ(s.look(), begin + choose + "file /Other/back.jpg = B@90\nlog: Saved artwork to back.jpg\nArtwork Saved: Saved 2 images: front.jpg, back.jpg\nrefresh\nhide\n");
-    s.meanwhile = [&] { s.playing.reset(); };
+    CHECK_EQ(s.look(), begin + choose + all);
+    const std::string replace = "! Save 1 images?: back.jpg (replaces the existing file)\n";   // it is there now
     s.save(kTwo);
-    CHECK_EQ(s.look(), begin + "! Artwork Partially Saved: Saved 1 images. The track is no longer available, so 1 could not be saved.\nhide\n");
-    s.playing = s.info("/Music/Album/song.mp3");
+    CHECK_EQ(s.look(), begin + choose + replace + all);
+    s.meanwhile = [&] { s.meanwhile = [&] { s.answer = 1; }; };    // the second question is answered with Cancel
+    s.save(kTwo);
+    CHECK_EQ(s.look(), begin + choose + replace + partly);
+    s.answer = 0;
+    s.searched = s.playing;
+    s.meanwhile = [&] { s.playing = s.info("/Music/Next/song.mp3"); };   // the album stays the one that was searched for
     s.folder.reset();
-    s.meanwhile = [&] { s.playing = s.info("/Music/Next/song.mp3"); };   // the panel begins where the track is that plays by now
     s.save(kTwo);
-    CHECK_EQ(s.look(), begin + "Choose folder for 1 remaining images in /Music/Next\n" + partly);
+    CHECK_EQ(s.look(), begin + choose + partly);
 }
 
 // Not as it should be: the error is hidden at once.
@@ -300,9 +370,6 @@ TEST(severalOfWhichAllFail) {
     s.refused = {"/Music/Album/front.jpg", "/Music/Album/back.jpg"};
     s.save(kTwo);
     CHECK(s.look().ends_with("Choose folder for 2 remaining images in /Music/Album\nerror: Failed to save images\nhide\n"));
-    s.meanwhile = [&] { s.playing.reset(); };
-    s.save(kTwo);
-    CHECK(s.look().ends_with("log: Failed to save artwork to back.jpg: Reason\nerror: Track is no longer available\nhide\n"));
 }
 
 TEST(severalIntoTheTags) {
@@ -311,7 +378,10 @@ TEST(severalIntoTheTags) {
     s.stored = kSaveToTags;
     const std::string tags = "tags of /Music/Album/song.mp3: Front F@92\n", back = "tags of /Music/Album/song.mp3: Back B@92\n", done = "log: Embedded Front Cover artwork in song.mp3\n";
     s.save(kTwo);
-    CHECK_EQ(s.look(), tags + done + back + "log: Embedded Back Cover artwork in song.mp3\nArtwork Saved: Embedded 2 images in the current track.\nrefresh\nhide\n");
+    CHECK_EQ(s.look(), tags + done + back + "log: Embedded Back Cover artwork in song.mp3\nArtwork Saved: Embedded 2 images in \"song.mp3\".\nrefresh\nhide\n");
+    s.playing->title = "Song";
+    s.save(kTwo);
+    CHECK(s.look().ends_with("Artwork Saved: Embedded 2 images in \"Song\".\nrefresh\nhide\n"));
     s.embedAnswers = {{EmbedOutcome::SdkError, "Reason"}};
     s.save(kTwo);
     CHECK_EQ(s.look(), tags + "log: Embed failed for Front: Reason\n" + back + "log: Embedded Back Cover artwork in song.mp3\n! Artwork Partially Saved: Embedded 1 images, 1 failed.\nrefresh\nhide\n");

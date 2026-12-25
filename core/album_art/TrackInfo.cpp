@@ -16,6 +16,7 @@ std::optional<std::string> localFile(std::string_view location, path::Style styl
 
 TrackInfo completed(TrackInfo info, std::string_view location, path::Style style) {
     if (info.albumArtist.empty()) info.albumArtist = info.artist;
+    info.location = location;
     info.file = localFile(location, style);
     info.folder = info.file ? std::optional(path::parent(*info.file, style)) : std::nullopt;
     return info;
@@ -37,7 +38,9 @@ TrackInfo readTrackInfo(const std::function<const char*(const char* field)>& fir
     info.releaseId = read({"MUSICBRAINZ_RELEASEID", "MUSICBRAINZ RELEASE ID", "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ ALBUM ID"});
     info.releaseGroupId = read({"MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ RELEASE GROUP ID", "MUSICBRAINZ_ALBUMGROUPID"});
     info.discogsReleaseId = read({"DISCOGS_RELEASE_ID", "DISCOGS RELEASE ID", "DISCOGSID"});
-    return completed(std::move(info), location ? hostText(location).value_or("") : std::string(), style);
+    info = completed(std::move(info), location ? hostText(location).value_or("") : std::string(), style);
+    info.location = location ? location : "";
+    return info;
 }
 
 JL_COMPONENT_END

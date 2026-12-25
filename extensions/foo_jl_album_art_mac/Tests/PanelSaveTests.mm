@@ -6,8 +6,9 @@
 //  what is written beside the track and into its tags, and what the panel says
 //  after it. Controller, lightbox and save are the real ones, and so are the
 //  files. The whole must be Reference/save.txt, which was recorded from the
-//  classes as they were before their logic moved to core. Some of it isn't as
-//  it should be; the comments say where.
+//  classes as they were before their logic moved to core. What has been fixed
+//  since was changed in it by hand; it is never recorded again. Some of it
+//  isn't as it should be; the comments say where.
 //
 
 #pragma clang diagnostic ignored "-Wnullability-completeness"
@@ -110,6 +111,12 @@ public:
             found.push_back(kPictures.at(name));
         }
         act(line);
+        if (searched != playing) {                                 // the story leaves the start of the search out
+            const size_t before = fakes::story.size();
+            [controller fetchMissingArtwork];
+            fakes::story.resize(before);
+            searched = playing;
+        }
         search.found(found);
         downloads::answerThumbnails(10);
     }
@@ -195,6 +202,7 @@ public:
 
     AlbumArtController *controller;
     StoryWindow *window;
+    mutable metadb_handle_ptr searched;                            // for this track
 };
 
 void reset(const char *name) {
@@ -281,13 +289,12 @@ void testTicks() {
     p.click(@"selectCheckbox");
     p.click(@"cancelButton");
 
-    // Not as it should be: the tick takes the picture that was there before.
     reset("a tick while it loads");
     p.open(0);
     p.arrives(41);
     p.click(@"nextButton");
     p.key(NSRightArrowFunctionKey);
-    p.click(@"selectCheckbox");
+    p.key(' ');
     p.arrives(43);
     p.click(@"selectCheckbox");
     p.click(@"selectCheckbox");
@@ -297,12 +304,10 @@ void testTicks() {
     p.open(0);
     p.arrives(41);
     p.key(NSLeftArrowFunctionKey);
-    p.click(@"selectCheckbox");
-    answers.push_back({});
+    p.key(' ');
     answers.push_back({});
     p.save();
 
-    // Not as it should be: the button counts one that never came, and it isn't saved.
     reset("the first one never came");
     p.find({"front", "front2", "back"});
     p.open(0);
@@ -315,18 +320,17 @@ void testTicks() {
     p.open(0);
     p.click(@"nextButton");
     p.arrives(42);
+    answers.push_back({.button = 1});
     p.save();
-    p.click(@"cancelButton");
 }
 
-// Not as it should be: a result without the large picture's link isn't even the same as itself.
 void testNoFullLink() {
     reset("only the small link");
     Panel p;
     p.find({"small only", "back"});
     p.open(0);
     p.arrives(41);
-    p.save();
+    p.click(@"selectCheckbox");
     p.click(@"selectCheckbox");
     p.click(@"nextButton");
     p.arrives(42);
@@ -359,10 +363,9 @@ void testLoading() {
     p.click(@"nextButton");
     p.click(@"nextButton");
     p.click(@"nextButton");
-    // Not as it should be: what was under way counts as failed, and the small picture is asked for.
     p.click(@"retryButton");
     p.click(@"cancelButton");
-    act("without a link the last picture stays there");
+    act("without a link");
     p.find({"front", "no link"});
     p.open(0);
     p.arrives(53);
@@ -374,24 +377,21 @@ void testLoading() {
     p.find({"front"});
     p.open(0);
     p.click(@"cancelButton");
-    p.fails();
 }
 
 void testClosing() {
     reset("closing");
     Panel p;
     p.find({"front"});
-    p.open(0);
-    act("its window is closed");
-    ArtworkLightboxController *box = p.lightbox();
-    __weak ArtworkLightboxController *weak = box;
+    __weak ArtworkLightboxController *weak;
     @autoreleasepool {
-        [(NSWindow *)[box valueForKey:@"lightboxWindow"] close];
+        p.open(0);
+        act("its window is closed");
+        weak = p.lightbox();
+        [(NSWindow *)[p.lightbox() valueForKey:@"lightboxWindow"] close];
         p.after();
-        box = nil;
-        p.arrives(41);
     }
-    note(weak ? "it is still there" : "it is gone");                // not as it should be: for ever
+    note(weak ? "it is still there" : "it is gone");
 
     act("the panel is in no window");
     [p.controller.view removeFromSuperview];
@@ -401,7 +401,7 @@ void testClosing() {
     p.arrives(41);
     answers.push_back({});
     p.save();
-    // Not as it should be: the modal session goes on.
+    p.find({"front"});
     p.open(0);
     act("its window is closed");
     [(NSWindow *)[p.lightbox() valueForKey:@"lightboxWindow"] close];
@@ -499,7 +499,7 @@ void testRemembered() {
     AlbumArtSaveChoice()->reset();
     writeChoice();
 
-    // Not as it should be: nothing is remembered but not to ask, so one picture asks, and several don't.
+    // Not to ask is remembered only with something to do instead.
     reset("nothing remembered");
     answers.push_back({.clicks = {"Remember my choice", "Save to album folder"}});
     saveOne(p);
@@ -512,6 +512,7 @@ void testRemembered() {
     p.click(@"nextButton");
     p.arrives(72);
     p.click(@"selectCheckbox");
+    answers.push_back({});
     answers.push_back({});
     p.save();
 }
@@ -546,7 +547,7 @@ void testFailures() {
 }
 
 void testTracks() {
-    // Not as it should be: the picture goes to the album that plays when it is chosen.
+    // The picture goes to the album that was searched for.
     reset("another track");
     {
         Panel p;
@@ -573,11 +574,12 @@ void testTracks() {
             Panel::endFetches();
             p.find(names);
             p.open(0);
-            p.arrives(60);
+            p.arrives(65);
             act("nothing plays");
             playing.release();
             for (const auto &weak : std::vector(panels)) if (const auto panel = weak.lock()) panel->trackSourceChanged();
             settle();
+            answers.push_back({});
             p.save();
         }
     }
@@ -636,7 +638,7 @@ void testSeveral() {
         tickAll(p, {"front", "back"}, 82);
         answers.push_back({});
         places.push_back(place);
-        if (place && ![place hasSuffix:@"Album"]) answers.push_back({});
+        if (place) answers.push_back({});                          // it is told, or in the album asked once more
         p.save();
     }
     setWritable(@"Album", true);
@@ -649,10 +651,10 @@ void testSeveral() {
         answers.push_back({});
         places.push_back(place);
         answers.push_back({});
+        if ([place hasSuffix:@"Elsewhere"]) answers.push_back({});
         p.save();
     }
 
-    // The track is asked for again before the folder panel
     reset("the track goes meanwhile");
     const auto nothingPlays = [] {
         act("nothing plays");
@@ -674,6 +676,7 @@ void testSeveral() {
     setWritable(@"Album", false);
     tickAll(p, {"front", "back"}, 88);
     answers.push_back({.meanwhile = nothingPlays});
+    places.push_back(nil);
     p.save();
     setWritable(@"Album", true);
     playsAgain();
@@ -681,6 +684,7 @@ void testSeveral() {
     makeFolder(@"Album/back.jpg/x");
     tickAll(p, {"front", "back"}, 90);
     answers.push_back({.meanwhile = nothingPlays});
+    places.push_back(nil);
     answers.push_back({});
     p.save();
 }

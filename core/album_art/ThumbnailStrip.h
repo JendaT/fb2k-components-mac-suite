@@ -29,6 +29,7 @@ public:
     void cancel();                                                 // what is asked for. The results stay
     void forget();                                                 // the results and pictures. What is asked for comes, for nothing
     std::size_t results() const { return results_.size(); }
+    bool showing() const { return !shown_.empty(); }                // some of these results' pictures
     const RemoteArtwork& result(std::size_t i) const { return *results_[i]; }
     std::optional<std::size_t> resultAt(std::ptrdiff_t item) const;   // for a click on what is shown
 

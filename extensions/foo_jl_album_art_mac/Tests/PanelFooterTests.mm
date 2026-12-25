@@ -77,13 +77,13 @@ void testSearch() {
     answerAll();
     check(p, "2 thumbnails", "loaded");
 
-    // The results are shown, and in the same turn the word on the search takes them away again
+    // The results are shown, and what the search says after that leaves them there
     p.finds(2);
     check(p, "2 thumbnails", "found again");
     p.search.progress("2 images found");
-    check(p, "search: 2 images found", "the last word");
+    check(p, "2 thumbnails", "the last word");
     p.search.completed();
-    check(p, "search: 2 images found", "it stays, with moving dots");
+    check(p, "2 thumbnails", "they stay");
 
     [(id<AlbumArtViewDelegate>)p.controller albumArtViewDidRequestCancelSearch:p.view];
     check(p, "gone", "cancelled");
@@ -121,6 +121,9 @@ void testErrors() {
     foundAndTimedOut.search.completed();
     check(foundAndTimedOut, "error: Search timed out", "found and timed out");
 
+    fakes::searchable = true;
+    [refused.controller fetchMissingArtwork];
+    fakes::searchable = false;
     refused.saves(true);
     check(refused, "error: No", "not saved");
 
@@ -143,23 +146,18 @@ void testErrors() {
     fakes::playing.release();
 }
 
-// A save doesn't end the search: what comes after it opens the footer again.
+// Else its end would open the footer again.
 void testSaveDuringASearch() {
     TEST_CONTEXT("save");
     fakes::playing = fakes::track("A");
-    const Panel more, none;
-    for (const Panel *p : {&more, &none}) {
-        p->search.started();
-        p->finds(1);
-        answerAll();
-        p->saves(false);
-        check(*p, "gone", "saved");
-    }
-    more.finds(2);
+    const Panel p;
+    p.search.started();
+    p.finds(1);
     answerAll();
-    check(more, "2 thumbnails", "another source answers");
-    none.search.completed();
-    check(none, "error: No artwork found", "the end of the search");
+    fakes::story.clear();
+    p.saves(false);
+    check(p, "gone", "saved");
+    CHECK_EQ(std::ranges::count(fakes::story, "  search: cancelled"), 1, "it ends the search");
     fakes::playing.release();
 }
 

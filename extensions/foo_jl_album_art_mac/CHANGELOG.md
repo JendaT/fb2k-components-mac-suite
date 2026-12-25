@@ -2,6 +2,17 @@
 
 All notable changes to Album Art (Extended) will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Save, right album**: covers go to the album that was searched for, also when the track changes while the viewer is open.
+- **Save, right picture**: "Save Selected" saves the picture on screen or ticked by hand, never the one shown before it.
+- **Replacing a file**: always asks, also with "Remember my choice" and in a folder chosen for the rest.
+- **Remember my choice**: with nothing ticked, nothing is remembered.
+- **Viewer**: closing it by its window button ends it like Cancel, and ends its download.
+- **Search**: a save ends it; results already shown stay while it goes on.
+- **Cover Art Archive**: pictures with `http://` links load.
+
 ## [1.2.0] - 2026-12-05
 
 Also contains 1.1.0 and 1.0.2 below, which were not released on their own.

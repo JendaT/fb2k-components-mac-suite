@@ -1,6 +1,8 @@
 #include "album_art/PanelSave.h"
 #include "common/Text.h"
 
+#include <algorithm>
+
 JL_COMPONENT_BEGIN(album_art)
 
 namespace {
@@ -17,6 +19,7 @@ protected:
     std::optional<std::string> target(RemoteType type) const {
         return track_.folder ? std::optional(path::join(*track_.folder, fileNameOf(type), style_)) : std::nullopt;
     }
+    bool replaces(const std::optional<std::string>& file) const { return file && p_.host->exists(*file); }
     std::string nameOf(const std::string& file) const { return std::string(path::fileName(file, style_)); }
 
     // The log is the system's, so it gets names and no paths.
@@ -42,7 +45,7 @@ protected:
     }
 
     const SaveParts p_;
-    TrackInfo track_;
+    const TrackInfo track_;
     const path::Style style_;
 };
 
@@ -54,36 +57,38 @@ public:
 
     void run() {
         const std::uint64_t remembered = p_.choice->asks() ? 0 : p_.choice->options();
-        if (remembered != 0) {
+        if (remembered != 0 && !((remembered & kSaveToFolder) && replaces(target_))) {
             save(remembered, false);
             return;
         }
-        p_.host->ask(question(), [self = shared_from_this()](std::optional<std::uint64_t> options) {
+        p_.host->ask(question(remembered), [self = shared_from_this()](std::optional<std::uint64_t> options) {
             if (options) self->save(*options, true);               // else the results stay in the footer
         });
     }
 
 private:
-    SaveQuestion question() const {
+    // remembered: 0 if nothing is
+    SaveQuestion question(std::uint64_t remembered) const {
         SaveQuestion q;
         q.prompt = {.title = "Save Artwork", .message = std::string("Save ") + remoteTypeName(chosen_.artwork.type) + " artwork as \"" + (target_ ? nameOf(*target_) : kNoName) + "\"?",
                     .buttons = {"Save", "Cancel"}, .cancel = 1, .warning = true};
-        if (target_ && p_.host->exists(*target_)) q.prompt.message += "\n\nA file with this name already exists and will be replaced.";
+        if (replaces(target_)) q.prompt.message += "\n\nA file with this name already exists and will be replaced.";
 
         const bool takes = formatTakesArtwork(track_.file, style_), canEmbed = takes && p_.host->writable(*track_.file);
         const char* const why = canEmbed ? "" : takes ? " (file not writable)" : " (format not supported)";
-        q.ticks = {{"Save to album folder", kSaveToFolder, true, true, {0, 5, 280, 20}},
-                   {std::string("Embed in audio file") + why, kSaveToTags, false, canEmbed, {0, 25, 280, 20}},
+        q.ticks = {{"Save to album folder", kSaveToFolder, remembered == 0 || (remembered & kSaveToFolder) != 0, true, {0, 5, 280, 20}},
+                   {std::string("Embed in audio file") + why, kSaveToTags, canEmbed && (remembered & kSaveToTags) != 0, canEmbed, {0, 25, 280, 20}},
                    {"Remember my choice", kSaveRemember, false, true, {0, 50, 280, 20}}};
         return q;
     }
 
     void save(std::uint64_t options, bool onWindow) {
-        if (options & kSaveRemember) p_.choice->remember(options & ~std::uint64_t{kSaveRemember});
-        if ((options & (kSaveToFolder | kSaveToTags)) == 0) {
+        p_.panel->stopSearch();
+        if ((options & (kSaveToFolder | kSaveToTags)) == 0) {      // no choice to remember either
             end();
             return;
         }
+        if (options & kSaveRemember) p_.choice->remember(options & ~std::uint64_t{kSaveRemember});
         const bool intoTags = (options & kSaveToTags) != 0;
         // Whether the folder can be written isn't looked at first: the write tells
         if ((options & kSaveToFolder) && !(target_ && write(chosen_.picture, *target_))) {
@@ -109,7 +114,7 @@ private:
             }
         }
         end();
-        p_.panel->showSaved(chosen_.picture);
+        if (const auto now = p_.panel->track(); now && now->location == track_.location) p_.panel->showSaved(chosen_.picture);
         p_.log->line("Saved artwork to: " + (target_ ? nameOf(*target_) : kNoName));
         p_.panel->refresh();
     }
@@ -134,6 +139,7 @@ public:
     void run(const std::vector<ChosenPicture>& chosen) {
         const std::optional<std::uint64_t> options = askFirst(chosen);
         if (!options) return;
+        p_.panel->stopSearch();
         std::size_t embedded = 0, notEmbedded = 0;
         std::vector<ChosenPicture> left;
         for (const ChosenPicture& c : chosen) {
@@ -160,32 +166,34 @@ public:
 
 private:
     std::optional<std::uint64_t> askFirst(const std::vector<ChosenPicture>& chosen) const {
-        if (!p_.choice->asks()) {
-            const std::uint64_t remembered = p_.choice->options();
-            return remembered & (kSaveToFolder | kSaveToTags) ? remembered : std::uint64_t{kSaveToFolder};
-        }
+        const std::uint64_t remembered = p_.choice->asks() ? 0 : p_.choice->options() & (kSaveToFolder | kSaveToTags);
+        const std::uint64_t options = remembered != 0 ? remembered : std::uint64_t{kSaveToFolder};
+        const std::optional<std::string> folder = options & kSaveToFolder ? track_.folder : std::nullopt;
+        if (remembered != 0 && !replacesAny(chosen, folder)) return options;
+        return ask(chosen, folder) ? std::optional(options) : std::nullopt;
+    }
+    std::string fileIn(const std::string& folder, const ChosenPicture& c) const { return path::join(folder, fileNameOf(c.artwork.type), style_); }
+    bool replacesAny(const std::vector<ChosenPicture>& chosen, const std::optional<std::string>& folder) const {
+        return folder && std::ranges::any_of(chosen, [&](const ChosenPicture& c) { return replaces(fileIn(*folder, c)); });
+    }
+    bool ask(const std::vector<ChosenPicture>& chosen, const std::optional<std::string>& folder) const {
         std::vector<std::string> names;
-        for (const ChosenPicture& c : chosen) names.push_back(fileNameOf(c.artwork.type));
-        const int answer = p_.host->askAndWait({.title = "Save " + std::to_string(chosen.size()) + " images?", .message = text::join(names, ", "),
-                                                .buttons = {"Save", "Cancel"}, .cancel = 1, .warning = true});
-        return answer == 0 ? std::optional(std::uint64_t{kSaveToFolder}) : std::nullopt;
+        for (const ChosenPicture& c : chosen) {
+            const bool there = folder && replaces(fileIn(*folder, c));
+            names.push_back(fileNameOf(c.artwork.type) + (there ? " (replaces the existing file)" : ""));
+        }
+        return p_.host->askAndWait({.title = "Save " + std::to_string(chosen.size()) + " images?", .message = text::join(names, ", "),
+                                    .buttons = {"Save", "Cancel"}, .cancel = 1, .warning = true}) == 0;
     }
 
-    // Into another folder, beside the track that plays by now.
+    // Into another folder.
     void saveLeft(const std::vector<ChosenPicture>& left) {
-        const std::string count = std::to_string(left.size());
-        const std::optional<TrackInfo> track = p_.panel->track();
-        if (!track) {
-            if (saved_.empty()) p_.panel->showError("Track is no longer available");
-            else tell(false, "Saved " + std::to_string(saved_.size()) + " images. The track is no longer available, so " + count + " could not be saved.");
-            return;
-        }
-        const std::optional<std::string> folder = p_.host->askFolder({.title = "Choose folder for " + count + " remaining images", .name = {}, .folder = track->folder});
+        std::optional<std::string> folder = p_.host->askFolder({.title = "Choose folder for " + std::to_string(left.size()) + " remaining images", .name = {}, .folder = track_.folder});
+        if (replacesAny(left, folder) && !ask(left, folder)) folder.reset();
         std::size_t failed = folder ? 0 : left.size();
         if (folder) {
             for (const ChosenPicture& c : left) {
-                const std::string name = fileNameOf(c.artwork.type);
-                if (write(c.picture, path::join(*folder, name, style_))) saved_.push_back(name);
+                if (write(c.picture, fileIn(*folder, c))) saved_.push_back(fileNameOf(c.artwork.type));
                 else ++failed;
             }
         }
@@ -201,7 +209,7 @@ private:
     void tellEmbedded(std::size_t embedded, std::size_t failed) const {
         const std::string count = "Embedded " + std::to_string(embedded) + " images";
         if (embedded == 0) p_.panel->showError("Failed to embed images");
-        else if (failed == 0) tell(true, count + " in the current track.");
+        else if (failed == 0) tell(true, count + " in \"" + (track_.title.empty() ? nameOf(*track_.file) : track_.title) + "\".");
         else tell(false, count + ", " + std::to_string(failed) + " failed.");
     }
     void tell(bool all, std::string message) const {
@@ -214,15 +222,10 @@ private:
 
 }  // namespace
 
-void savePictures(std::vector<ChosenPicture> chosen, SaveParts parts, path::Style style) {
+void savePictures(std::vector<ChosenPicture> chosen, TrackInfo track, SaveParts parts, path::Style style) {
     if (chosen.empty()) return;
-    std::optional<TrackInfo> track = parts.panel->track();
-    if (!track) {
-        parts.panel->showError("Cannot save: no track metadata");
-        return;
-    }
-    if (chosen.size() == 1) std::make_shared<OneSaver>(std::move(parts), std::move(*track), style, std::move(chosen.front()))->run();
-    else ManySaver(std::move(parts), std::move(*track), style).run(chosen);
+    if (chosen.size() == 1) std::make_shared<OneSaver>(std::move(parts), std::move(track), style, std::move(chosen.front()))->run();
+    else ManySaver(std::move(parts), std::move(track), style).run(chosen);
 }
 
 JL_COMPONENT_END
