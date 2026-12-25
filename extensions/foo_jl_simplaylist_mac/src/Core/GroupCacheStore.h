@@ -26,6 +26,7 @@
 
 #import <Foundation/Foundation.h>
 
+#include "simplaylist/CachedLayout.h"
 #include "simplaylist/GroupLayout.h"
 #include "simplaylist/PlaylistRef.h"
 #include "CoreNames.h"
@@ -44,10 +45,6 @@
 
 namespace simplaylist {
 
-// An epoch no entry is ever clean at: the process's metadb epoch starts at 1 (LayoutCache.h). A put at
-// it says the layout isn't known to be right at any epoch, such as one built on a hit still to be validated.
-constexpr uint64_t kNoMetadbEpoch = 0;
-
 // The date a built file gets (N1): a second past the start of 1970, older than any file a save writes, so the sweep's
 // directory cap, which takes the oldest first, takes built files before any a panel's open wrote. A lookup that reads
 // a file with this date saves it again at its next save, with today's.
@@ -64,18 +61,8 @@ public:
         size_t dirCap = 128u << 20;      // The sweep takes the oldest files down to this.
     };
 
-    // How an entry stands against the epoch a lookup asks at (speed design 8.5, S21). Clean: put at that
-    // epoch, and not marked since the tracks its put went by were read, so a switch back to it needs no
-    // snapshot, fingerprint or validation. Otherwise, why not: read from its file this session and not put
-    // since, whatever else holds, as a file never says what it was validated at; marked by an item event
-    // after that read, which wins when the epoch has moved too; or put at another epoch.
-    enum class Freshness : uint8_t { Clean = 1, FromFile = 2, Marked = 3, OtherEpoch = 4 };
-
-    struct Hit {
-        GroupLayoutPtr layout;
-        Freshness freshness = Freshness::FromFile;
-        bool clean() const { return freshness == Freshness::Clean; }
-    };
+    using Freshness = LayoutFreshness;
+    using Hit = CachedLayout;
 
     // log gets at most one line per launch, on the main thread, when the disk refuses a write.
     // After that the store goes on in memory.

@@ -32,6 +32,14 @@
 #include <algorithm>
 #include <optional>
 
+#if SIMPLAYLIST_PROBE
+static_assert((int32_t)simplaylist::Correction::Window == spl_probe::correction_window &&
+                  (int32_t)simplaylist::Correction::Validation == spl_probe::correction_validation &&
+                  (int32_t)simplaylist::Correction::Span == spl_probe::correction_span &&
+                  (int32_t)simplaylist::Correction::InlineSpan == spl_probe::correction_span_inline,
+              "anchor_drift's b is the session's Correction");
+#endif
+
 // =============================================================================
 // THE KNOB WATCH
 // =============================================================================

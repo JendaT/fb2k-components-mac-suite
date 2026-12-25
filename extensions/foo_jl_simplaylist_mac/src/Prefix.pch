@@ -32,3 +32,8 @@
 #import <Foundation/Foundation.h>
 #import <QuartzCore/QuartzCore.h>
 #endif
+
+// The probe build's timers, for core's files too: simplaylist/OpenPathMarks.h.
+#if SIMPLAYLIST_PROBE && defined(__cplusplus)
+#include "Core/OpenPathTimers.h"
+#endif

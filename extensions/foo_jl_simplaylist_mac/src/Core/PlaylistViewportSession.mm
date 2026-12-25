@@ -8,7 +8,7 @@
 
 #include "PlaylistViewportSession.h"
 
-#include "OpenPathTimers.h"
+#include "simplaylist/OpenPathMarks.h"
 #include "simplaylist/SimPlaylistSettings.h"
 #include "CoreNames.h"
 
@@ -17,14 +17,6 @@
 #include <utility>
 
 namespace simplaylist {
-
-#if SIMPLAYLIST_PROBE
-static_assert((int32_t)Correction::Window == spl_probe::correction_window &&
-                  (int32_t)Correction::Validation == spl_probe::correction_validation &&
-                  (int32_t)Correction::Span == spl_probe::correction_span &&
-                  (int32_t)Correction::InlineSpan == spl_probe::correction_span_inline,
-              "anchor_drift's b is the session's Correction");
-#endif
 
 std::optional<RestoreIntent> restoreIntentFor(const PlaylistRef &ref, size_t count, std::optional<size_t> center,
                                               const std::optional<ScrollAnchor> &anchor, std::optional<size_t> focus) {
@@ -573,11 +565,11 @@ bool PlaylistViewportSession::ownWindowUp() const {
 // is: no list taken from the host, no fingerprint, no validation. It takes back the list it was left with, arriving,
 // if that's still the playlist's (E1). Any other needs the tracks at its group starts where they were, and
 // validation goes on off main for what the fingerprint can't see.
-// *outFreshness: GroupCacheStore::Freshness, for the probe, left at 0 with no entry for this spec and count.
+// *outFreshness: LayoutFreshness, for the probe, left at 0 with no entry for this spec and count.
 bool PlaylistViewportSession::openCached(const PlaylistRef &ref, size_t itemCount, const GroupSpec &spec,
                                          int32_t *outFreshness, std::optional<Parked> &arriving) {
     const uint64_t epoch = m_layouts.metadbEpoch();
-    const std::optional<GroupCacheStore::Hit> hit = m_layouts.lookup(ref, spec.key(), itemCount, epoch);
+    const std::optional<CachedLayout> hit = m_layouts.lookup(ref, spec.key(), itemCount, epoch);
     if (!hit) return false;
     *outFreshness = (int32_t)hit->freshness;
 

@@ -16,7 +16,7 @@
 //  controller runs, so a table failing means the product fails. Around it are only fakes: RigHost on the
 //  fake host, RigDetection running FakeDetector as GroupDetectionService runs jobs, its hop flushing first,
 //  RigLayouts for the layout cache, and RigViewport for the controller's clip view, rows and hooks, on
-//  FakeProbe's real PlaylistLayoutModel. A window is the real detectWindow. An open is one call here, so
+//  FakeProbe's real LayoutModel. A window is the real detectWindow. An open is one call here, so
 //  what it leaves on screen is what the first draw after it shows. The controller's second run is
 //  secondRun(), only for a panel still to get its real frame. The fake host's lists read tags as they are
 //  now, as the host's handles do.
@@ -42,16 +42,11 @@
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/PlaylistLayoutModel.mm
-// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
-// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
-// TEST_FRAMEWORKS: AppKit
 
-#import <Foundation/Foundation.h>
+#include "simplaylist/CachedLayout.h"
 #include "simplaylist/ColumnSort.h"
 #include "simplaylist/DisplayStyle.h"
 #include "simplaylist/FinderOpenDetector.h"
-#include "../src/Core/GroupCacheStore.h"
 #include "simplaylist/PlaylistChangeFlush.h"
 #include "simplaylist/PlaylistDelta.h"
 #include "simplaylist/PlaylistTarget.h"
@@ -401,22 +396,22 @@ public:
 
     explicit RigLayouts(Shared &shared) : m_shared(shared) {}
 
-    std::optional<GroupCacheStore::Hit> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount,
-                                               uint64_t epoch) override {
+    std::optional<CachedLayout> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount,
+                                       uint64_t epoch) override {
         const auto entry = m_shared.layouts.find(ref);
         if (entry == m_shared.layouts.end() || entry->second.specKey != specKey || entry->second.itemCount != itemCount) {
             return std::nullopt;
         }
-        GroupCacheStore::Hit hit;
+        CachedLayout hit;
         hit.layout = std::make_shared<const GroupLayout>(entry->second);
         const auto stamp = m_shared.stamps.find(ref);
         if (stamp == m_shared.stamps.end()) {
-            hit.freshness = GroupCacheStore::Freshness::FromFile;
+            hit.freshness = LayoutFreshness::FromFile;
         } else if (m_shared.marked(ref)) {
-            hit.freshness = GroupCacheStore::Freshness::Marked;
+            hit.freshness = LayoutFreshness::Marked;
         } else {
-            hit.freshness = stamp->second.epoch == epoch ? GroupCacheStore::Freshness::Clean
-                                                         : GroupCacheStore::Freshness::OtherEpoch;
+            hit.freshness = stamp->second.epoch == epoch ? LayoutFreshness::Clean
+                                                         : LayoutFreshness::OtherEpoch;
         }
         if (hit.clean()) cleanOpens++;
         return hit;
@@ -1300,7 +1295,7 @@ void tableE() {
         r.host.activate(b);
         r.pump();
         CHECK_EQ(r.detector.pendingJobs(), 2, "and so is B");
-        const NSInteger rows = r.probe.rowCount();
+        const int64_t rows = r.probe.rowCount();
 
         r.detector.complete(0);
         CHECK_EQ(r.dropped, 1, "A's result dropped");
@@ -3140,13 +3135,13 @@ GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
     std::vector<std::string> groupHeaders;
     std::vector<int64_t> subgroupStarts;
     std::vector<std::string> subgroupHeaders;
-    for (NSUInteger g = 0; g < full.groupStarts.size(); g++) {
+    for (size_t g = 0; g < full.groupStarts.size(); g++) {
         const size_t start = (size_t)full.groupStarts[g];
         if (start < begin || start >= end) continue;
         groupStarts.push_back(full.groupStarts[g]);
         groupHeaders.push_back(full.groupHeaders[g]);
     }
-    for (NSUInteger s = 0; s < full.subgroupStarts.size(); s++) {
+    for (size_t s = 0; s < full.subgroupStarts.size(); s++) {
         const size_t start = (size_t)full.subgroupStarts[s];
         if (start < begin || start >= end) continue;
         subgroupStarts.push_back(full.subgroupStarts[s]);
@@ -3937,7 +3932,7 @@ void tableFullEdits() {
 std::optional<std::pair<size_t, std::string>> groupAt(const GroupLayout &layout, size_t index) {
     if (index < layout.detectedBegin || index >= layout.detectedEnd) return std::nullopt;
     std::optional<std::pair<size_t, std::string>> found;
-    for (NSUInteger g = 0; g < layout.groupStarts.size() && g < layout.groupHeaders.size(); g++) {
+    for (size_t g = 0; g < layout.groupStarts.size() && g < layout.groupHeaders.size(); g++) {
         const size_t start = (size_t)layout.groupStarts[g];
         if (start > index) break;
         found = std::make_pair(start, layout.groupHeaders[g]);
@@ -5859,18 +5854,18 @@ void tableS() {
         r.resetCounts();
         const DisplayPolicy list = r.probe.policy();
         const size_t groups = r.probe.groupCount();
-        const NSInteger listRows = r.probe.rowCount();
+        const int64_t listRows = r.probe.rowCount();
         CHECK_EQ(groups, kTracks / kGroupSize, "the whole list's groups");
         const struct {
-            long style;
+            int64_t style;
             double rowHeight;
-            long headerStyle;  // the view's, from styledViewSettings
+            int64_t headerStyle;  // the view's, from styledViewSettings
             ScrollAnchor anchor;
-            NSInteger rows;
+            int64_t rows;
             const char *what;
         } kSwitches[] = {
-            {kDisplayStyleRows, rowsTrackHeight(1), 0, {1503, 7}, (NSInteger)(kTracks + groups), "to Rows, light headers"},
-            {kDisplayStyleGrid, kRow, 3, {1600, 0}, (NSInteger)kTracks, "to Grid, at another track"},
+            {kDisplayStyleRows, rowsTrackHeight(1), 0, {1503, 7}, (int64_t)(kTracks + groups), "to Rows, light headers"},
+            {kDisplayStyleGrid, kRow, 3, {1600, 0}, (int64_t)kTracks, "to Grid, at another track"},
             {kDisplayStyleList, kRow, list.headerStyle, {1503, 7}, listRows, "back to List"},
         };
         int applied = 0;
@@ -5896,7 +5891,7 @@ void tableS() {
             CHECK_EQ(r.snapshots, 0, "no list taken");
             CHECK_EQ(r.layoutWrites, 0, "no layout file written");
         }
-        CHECK(listRows > (NSInteger)(kTracks + groups), "List's padding rows, which the styles don't have");
+        CHECK(listRows > (int64_t)(kTracks + groups), "List's padding rows, which the styles don't have");
     }
 }
 
@@ -7189,56 +7184,54 @@ void tableBoundRouting() {
 }
 
 int main(void) {
-    @autoreleasepool {
-        tableA();
-        tableB();
-        tableC();
-        tableD();
-        tableE();
-        tableF();
-        tableG();
-        tableH();
-        tableI();
-        tableJ();
-        tableK();
-        tableL();
-        tableM();
-        tableN();
-        tableMiss();
-        tableQ();
-        tableR();
-        tableV();
-        tableLanded();
-        tableO();
-        tableS();
-        tableT();
-        tableU();
-        tableW();
-        tableP();
-        propertyP5();
-        tableFlushFirst();
-        tableInFlight();
-        tableX();
-        tableWindowEdits();
-        tableFullEdits();
-        tableOwnReorder();
-        tableSortMark();
-        tableBudgets();
-        tableFailures();
-        tablePatchedLists();
-        tableWiredProperties();
-        tableClean();
-        tableBound();
-        tableBoundRouting();
-        tableShowingSwitch();
-        testClassifyOpen();
-        testLandingPrecedence();
-        testCenterLifetime();
-        testLandingRules();
-        testPersisting();
-        testAnchorDrift();
-        g_context = "every table";
-        CHECK_EQ(g_fakePatchMismatches, 0, "every patched list was the playlist it was made for (E1)");
-    }
+    tableA();
+    tableB();
+    tableC();
+    tableD();
+    tableE();
+    tableF();
+    tableG();
+    tableH();
+    tableI();
+    tableJ();
+    tableK();
+    tableL();
+    tableM();
+    tableN();
+    tableMiss();
+    tableQ();
+    tableR();
+    tableV();
+    tableLanded();
+    tableO();
+    tableS();
+    tableT();
+    tableU();
+    tableW();
+    tableP();
+    propertyP5();
+    tableFlushFirst();
+    tableInFlight();
+    tableX();
+    tableWindowEdits();
+    tableFullEdits();
+    tableOwnReorder();
+    tableSortMark();
+    tableBudgets();
+    tableFailures();
+    tablePatchedLists();
+    tableWiredProperties();
+    tableClean();
+    tableBound();
+    tableBoundRouting();
+    tableShowingSwitch();
+    testClassifyOpen();
+    testLandingPrecedence();
+    testCenterLifetime();
+    testLandingRules();
+    testPersisting();
+    testAnchorDrift();
+    g_context = "every table";
+    CHECK_EQ(g_fakePatchMismatches, 0, "every patched list was the playlist it was made for (E1)");
     TEST_MAIN_END();
 }

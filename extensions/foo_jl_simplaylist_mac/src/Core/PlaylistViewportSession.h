@@ -30,8 +30,8 @@
 
 #pragma once
 
+#include "simplaylist/CachedLayout.h"
 #include "simplaylist/DetectionCore.h"
-#include "GroupCacheStore.h"
 #include "simplaylist/GroupLayout.h"
 #include "simplaylist/PlaylistChangeFlush.h"
 #include "simplaylist/PlaylistDelta.h"
@@ -122,7 +122,7 @@ enum class Correction : int32_t {
 inline constexpr int32_t kAnchorDriftNoRow = INT32_MIN;
 inline int32_t anchorDriftCentipixels(double offsetBefore, std::optional<double> offsetAfter) {
     if (!offsetAfter) return kAnchorDriftNoRow;
-    return (int32_t)std::lround((offsetBefore - *offsetAfter) * 100);
+    return (int32_t)std::llround((offsetBefore - *offsetAfter) * 100);
 }
 
 // Positions that outlast the session. Writes may land later than they're made, so what this
@@ -139,8 +139,8 @@ public:
 class LayoutStore {
 public:
     virtual ~LayoutStore() = default;
-    virtual std::optional<GroupCacheStore::Hit> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount,
-                                                       uint64_t epoch) = 0;
+    virtual std::optional<CachedLayout> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount,
+                                               uint64_t epoch) = 0;
     virtual std::optional<double> staleAverageGroupSize(const PlaylistRef &ref) = 0;
     virtual void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks) = 0;
     virtual void saveIfNeeded(const PlaylistRef &ref) = 0;
