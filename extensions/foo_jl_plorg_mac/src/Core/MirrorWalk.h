@@ -30,7 +30,7 @@ using RootCheck = std::function<std::string(const struct statfs &)>;
 // followed, exclusions skipped). The root must be on a local, non-network file
 // system and pass check. cancel is polled every 1,000 entries. Any unreadable
 // directory or fts error fails the whole walk.
-WalkResult walkMirrorTree(const std::string &root, const RootCheck &check,
-                          const jl::CancelToken *cancel);
+JL_HIDDEN WalkResult walkMirrorTree(const std::string &root, const RootCheck &check,
+                                    const jl::CancelToken *cancel);
 
 } // namespace plorg_mirror
