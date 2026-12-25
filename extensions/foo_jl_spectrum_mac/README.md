@@ -70,8 +70,9 @@ foo_jl_spectrum_mac/
 ├── src/
 │   ├── Core/
 │   │   ├── SpectrumAnalyzer.h/cpp   # FFT, band mapping, smoothing, dynamics (pure C++)
-│   │   ├── FilterBank.h/cpp         # Fractional-octave band table and band-pass filters (SDK-free)
-│   │   ├── SpectrumConfig.h         # Config keys, enums, defaults, configStore accessors
+│   │   ├── SpectrumReader.h         # Where the analyzer gets its audio from (interface)
+│   │   ├── SpectrumSettings.h       # Enums, limits, defaults, frequency scales (SDK-free)
+│   │   ├── SpectrumConfig.h         # Config keys, configStore accessors
 │   │   ├── SpectrumThemes.h         # Color theme presets
 │   │   └── ShellHostParams.h        # JL Shell's jl_host / jl_slot parameters (SDK-free)
 │   ├── UI/
@@ -79,6 +80,7 @@ foo_jl_spectrum_mac/
 │   │   ├── SpectrumController.h/mm  # View controller, display link / timer, glass background, quit handling
 │   │   └── SpectrumPreferences.h/mm # Preferences page
 │   ├── Integration/
+│   │   ├── SpectrumSource.h/cpp     # The analyzer's audio from the visualisation stream
 │   │   └── Main.mm                  # UI element and component registration
 │   ├── fb2k_sdk.h                   # SDK configuration
 │   └── Prefix.pch                   # Precompiled header
@@ -88,6 +90,8 @@ foo_jl_spectrum_mac/
 ├── Tests/                           # SDK-free unit tests
 └── README.md
 ```
+
+The fractional-octave band table and band-pass filters are in `core/spectrum/FilterBank.h/cpp`, with their tests; the FFT is `core/common/RealFft`.
 
 ## Technical Details
 
