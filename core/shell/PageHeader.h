@@ -22,6 +22,9 @@ JL_COMPONENT_BEGIN(shell)
 std::vector<std::string> pageTitles(const std::vector<std::string>& elements, const std::vector<std::string>& titles,
                                     const std::function<std::string(const std::string&)>& displayName);
 
+/// In place of the pages when there are none.
+inline constexpr std::string_view kNoPagesText = "No pages configured";
+
 /// The icon beside a single page's title.
 enum class PageIcon { None, Person, Info, Playlists };
 

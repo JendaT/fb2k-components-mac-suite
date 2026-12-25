@@ -285,7 +285,7 @@ private:
     [self installCornerAccessory];
     [self applyPageCorners];
 
-    if (_titles.count == 0) [pageArea showPlaceholder:@"No pages configured"];
+    if (_titles.count == 0) [pageArea showPlaceholder:jl::ns(jl::shell::kNoPagesText)];
     _model->start();  // an overlay set before the view loaded goes over the pages or the placeholder
 }
 

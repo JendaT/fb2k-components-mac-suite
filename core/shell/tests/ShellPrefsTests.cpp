@@ -260,3 +260,30 @@ TEST(aValueNoRowHasIsRefused) {
     }
     CHECK_EQ(f.calls, "");
 }
+
+TEST(anElementThatIsNotInstalledIsRefused) {
+    Fixture f;
+    f.missing = {"plorg", "playlist-picker", "queue_manager"};
+    f.set(keys::kSidebarDrawer, "queue_manager");
+    const PrefsRow sidebar = f.row("sidebar_element");
+    CHECK(!f.page().change(sidebar, 1));
+    CHECK(!f.page().change(f.row("sidebar_drawer.1"), candidate("queue_manager")));
+    CHECK_EQ(f.calls, "");
+    // The stored one still shows, and picking it again is no change.
+    CHECK_EQ(f.pick("sidebar_element", 0), "");
+    CHECK_EQ(f.pick("sidebar_drawer.0", candidate("queue_manager")), "");
+}
+
+TEST(anElementInTheOtherDrawerIsRefused) {
+    Fixture f;
+    const auto& all = drawerCandidates();
+    f.set(keys::kSidebarDrawer, all[0].element);
+    f.set(keys::kInspectorDrawer, all[1].element);
+    for (const char* position : {".0", ".1", ".2"}) {
+        CHECK(!f.page().change(f.row(std::string(keys::kInspectorDrawer) + position), 0));
+        CHECK(!f.page().change(f.row(std::string(keys::kSidebarDrawer) + position), 1));
+    }
+    CHECK_EQ(f.calls, "");
+    CHECK_EQ(f.pick("sidebar_drawer.0", kNone), "sidebar_drawer=none;told");
+    CHECK_EQ(f.pick("inspector_drawer.1", 0), std::string("inspector_drawer=") + all[1].element + "," + all[0].element + ";told");  // free now
+}

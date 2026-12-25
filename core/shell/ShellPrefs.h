@@ -60,8 +60,9 @@ public:
     std::vector<PrefsRow> rows();
 
     /// The row's control was set to `value`: stores it, tells
-    /// ShellConfig::changed. False for a value the row doesn't have.
-    bool change(const PrefsRow& row, double value) { return changeSetting(row.setting, config_.store(), value); }
+    /// ShellConfig::changed. False, with nothing written, for a value the row
+    /// doesn't have or doesn't offer; the one it shows is always accepted.
+    bool change(const PrefsRow& row, double value);
     double shown(const PrefsRow& row) const { return settingValue(row.setting, config_.store()); }
     bool enabled(const PrefsRow& row) const { return !row.setting.enabled || row.setting.enabled(config_.store()); }
 

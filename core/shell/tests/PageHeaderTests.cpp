@@ -21,6 +21,7 @@ TEST(titlesInOrderOfPreference) {
     CHECK(pageTitles({"playlist", "jl_search", "spectrum", "vectorscope", "biography", "jl_fileinfo", "queue_manager", "plorg", "playlist-picker"}, {}, display) ==
           (Names{"Playlist", "Browser", "Spectrum", "Vectorscope", "Biography", "File Info", "Queue", "Playlists", "Playlists"}));
     CHECK(pageTitles({}, {"a"}, display).empty());
+    CHECK_EQ(kNoPagesText, "No pages configured");
 }
 
 TEST(aSinglePageIsNamedInSidesAndDrawersOnly) {

@@ -169,6 +169,14 @@ void ShellPrefs::updateGlass() {
     glassNote_ = glassNote(shown_.look, facts.reduceTransparency, facts.increaseContrast);
 }
 
+bool ShellPrefs::change(const PrefsRow& row, double value) {
+    const auto& choices = row.setting.choices;
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        if (choices[i].first == value && !row.offered[i] && value != shown(row)) return false;
+    }
+    return changeSetting(row.setting, config_.store(), value);
+}
+
 std::string ShellPrefs::named(const std::string& title, const std::string& element) const {
     const auto found = installed_.find(element);
     return found != installed_.end() && found->second ? title : title + kNotInstalled;
