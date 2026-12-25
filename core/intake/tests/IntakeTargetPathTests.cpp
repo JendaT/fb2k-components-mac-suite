@@ -55,6 +55,12 @@ static void testUnicode() {
     CHECK(nfcText(kENfd) == kENfc, "nfcText composes");
     const std::string invalid = "bad\xFF";
     CHECK(nfcText(invalid) == invalid, "nfcText leaves invalid UTF-8 alone");
+    CHECK(nfcText("\uFEFF" + kENfd) == kENfc, "a byte order mark at the start goes");
+    CHECK(nfcText("\uFEFF\uFEFF" + kENfd) == "\uFEFF" + kENfc, "only the first one");
+    CHECK(nfcText("a\uFEFF" + kENfd) == "a\uFEFF" + kENfc, "and only at the start");
+    CHECK(nfcText("\uFEFF" + invalid) == "\uFEFF" + invalid, "it stays before invalid UTF-8");
+    CHECK(nfcText("\uFEFF\u1113\u116A") == "\uFEFF\u1113\u116A", "and before old Hangul letters, which stay as they are");
+    CHECK(nfcText(kENfd + "\xA9") == kENfc + "\uFFFD", "a stray byte A9 counts as U+FFFD");
 }
 
 static void testSanitized() {

@@ -1,8 +1,7 @@
 // The NFC of IntakePath and IntakeTargetPath against CoreFoundation, which made the keys and texts of earlier versions:
-// each code point by itself and before combining marks, random sequences, and bytes that aren't UTF-8. CoreFoundation
-// takes a stray byte A9 for U+FFFD; that one is left as it is now, like any other.
+// each code point by itself and before combining marks, random sequences, long runs of marks, and bytes that aren't
+// UTF-8. The one difference is recorded in longRuns.
 #import <Foundation/Foundation.h>
-#include "common/Text.h"
 #include "common/tests/Check.h"
 #include "intake/IntakePath.h"
 #include "intake/IntakeTargetPath.h"
@@ -31,10 +30,9 @@ std::string hex(const std::string& s) {
 int shownCount = 0;
 bool same(const std::string& s) {
     std::string key;
-    const bool stray = !jl::text::isValidUtf8(s) && s.find('\xA9') != std::string::npos;
-    const std::string want = stray ? s : composed(s);
+    const std::string want = composed(s);
     const bool ok = jl::intake::nfcText(s) == want
-        && jl::intake::normalizePath("/a/" + s, key) == jl::intake::PathStatus::Ok && key == (stray ? "/a/" + s : composed("/a/" + s));
+        && jl::intake::normalizePath("/a/" + s, key) == jl::intake::PathStatus::Ok && key == composed("/a/" + s);
     if (!ok && ++shownCount <= 20) std::printf("differs: %s-> %s, expected %s\n", hex(s).c_str(), hex(jl::intake::nfcText(s)).c_str(), hex(want).c_str());
     return ok;
 }
@@ -71,7 +69,39 @@ TEST(randomTexts) {
             if (scalar(c)) s += utf8(c);
         }
         if (random() % 8 == 0 && !s.empty()) s.erase(random() % s.size(), 1);   // mostly not UTF-8 any more
+        if (random() % 8 == 0) s.insert(random() % (s.size() + 1), 1, '\xA9');
+        if (random() % 8 == 0) s.insert(0, "\uFEFF");
         if (!s.empty() && !same(s)) ++wrong;
+    }
+    CHECK_EQ(wrong, 0);
+}
+
+TEST(longRuns) {
+    std::mt19937 random(12);
+    int wrong = 0;
+    for (int i = 0; i < 3000; ++i) @autoreleasepool {
+        std::string s = "e";
+        for (unsigned n = 1 + random() % 150; n > 0; --n) s += utf8(0x300 + random() % 0x40);
+        if (!same(s)) ++wrong;
+    }
+    CHECK_EQ(wrong, 0);
+    // CoreFoundation loses marks when U+0344 makes a run of 64 or more; they are kept now.
+    std::string s = "e";
+    for (int i = 0; i < 31; ++i) s += "\u0344";
+    CHECK(same(s));
+    s += "\u0344";
+    CHECK_EQ(composed(s).size(), 124u);
+    CHECK_EQ(jl::intake::nfcText(s).size(), 128u);
+}
+
+TEST(randomBytes) {
+    std::mt19937 random(13);
+    const unsigned char often[] = {0xA9, 0xA9, 0xC3, 0xE2, 0x80, 0xCC, 0x81, 0xF0, 0x9F, 'e'};
+    int wrong = 0;
+    for (int i = 0; i < 60000; ++i) @autoreleasepool {
+        std::string s;
+        for (unsigned n = 1 + random() % 6; n > 0; --n) s += static_cast<char>(random() % 4 ? often[random() % std::size(often)] : 0x80 + random() % 0x80);
+        if (!same(s)) ++wrong;
     }
     CHECK_EQ(wrong, 0);
 }
@@ -80,6 +110,7 @@ TEST(bytes) {
     for (const std::string& s : {std::string("\xFF"), std::string("e\xCC\x81\xFF"), std::string("\xC0\xAF"), std::string("\xED\xA0\x80"),
                                  std::string("\xF4\x90\x80\x80"), std::string("e\xCC"), std::string("\xEF\xBB\xBF" "e\xCC\x81"),
                                  std::string("\xEF\xBF\xBE" "e\xCC\x81"), std::string("\xEF\xBB\xBF\xEF\xBB\xBF" "e\xCC\x81"), std::string("\xEF\xBB\xBF\xFF"),
-                                 std::string("\uFFFDe\u0301"), std::string("\uFFFD\u1113\u116Ae\u0301"), std::string("a\xA9" "b"), std::string("e\0e\xCC\x81", 5)})
+                                 std::string("\uFFFDe\u0301"), std::string("\uFFFD\u1113\u116Ae\u0301"), std::string("a\xA9" "b"), std::string("\uFEFF\xA9" "e\u0301"),
+                                 std::string("\uFEFF"), std::string("\uFEFF\u1113\u116A"), std::string("\xA9\u1113\u116A"), std::string("\u0721\u0303\u0F73"), std::string("e\0e\xCC\x81", 5)})
         CHECK(same(s));
 }

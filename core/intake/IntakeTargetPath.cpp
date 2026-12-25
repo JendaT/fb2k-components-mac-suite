@@ -7,7 +7,6 @@
 
 #include <vector>
 
-#include "common/Text.h"
 #include "intake/IntakePath.h"
 
 JL_COMPONENT_BEGIN(intake)
@@ -31,8 +30,8 @@ bool isTrimmed(char c) {
 std::string nfcText(std::string_view text) {
     if (!hasNonAscii(text)) return std::string(text);
     // A byte order mark at the start goes, as it always has.
-    if (text.starts_with("\uFEFF") && text::isValidUtf8(text)) text.remove_prefix(3);
-    return composedOrSame(text);
+    const std::string_view body = text.starts_with("\uFEFF") ? text.substr(3) : text;
+    return composed(body).value_or(std::string(text));
 }
 
 std::string sanitizedPathComponent(std::string_view name) {

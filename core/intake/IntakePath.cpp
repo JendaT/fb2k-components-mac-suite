@@ -6,6 +6,7 @@
 #include "intake/IntakePath.h"
 
 #include <functional>
+#include <utility>
 
 #include "common/Text.h"
 
@@ -99,12 +100,37 @@ size_t replacementCharacters(std::string_view s) {
     return count;
 }
 
+// Each byte A9 where a character should begin becomes U+FFFD. Anything else
+// that is not UTF-8 stays, and stays invalid.
+std::string withStrayA9Replaced(std::string_view s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c == 0xA9) {
+            out += "\uFFFD";
+            i++;
+            continue;
+        }
+        const size_t length = c < 0xC0 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+        out += s.substr(i, length);
+        i += length;
+    }
+    return out;
+}
+
 } // anonymous namespace
 
-std::string composedOrSame(std::string_view s) {
-    if (!text::isValidUtf8(s)) return std::string(s);
+std::optional<std::string> composed(std::string_view s) {
+    std::string repaired;
+    if (!text::isValidUtf8(s)) {
+        repaired = withStrayA9Replaced(s);
+        if (!text::isValidUtf8(repaired)) return std::nullopt;
+        s = repaired;
+    }
     std::string out = text::normalize(s, text::Form::Composed);
-    return replacementCharacters(out) == replacementCharacters(s) ? out : std::string(s);
+    if (replacementCharacters(out) != replacementCharacters(s)) return std::nullopt;
+    return out;
 }
 
 PathStatus normalizePath(std::string_view input, std::string &buffer, std::string_view &out) {
@@ -144,7 +170,9 @@ PathStatus normalizePath(std::string_view input, std::string &buffer, std::strin
     } else {
         normalizeLexically(p, buffer);
     }
-    if (hasNonASCII(buffer)) buffer = composedOrSame(buffer);
+    if (hasNonASCII(buffer)) {
+        if (std::optional<std::string> key = composed(buffer)) buffer = std::move(*key);
+    }
     out = buffer;
     return PathStatus::Ok;
 }

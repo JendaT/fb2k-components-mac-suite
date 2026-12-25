@@ -33,8 +33,10 @@
 //  Keys from another namespace must start with '/' to pass; anything else is
 //  Relative. A mount-alias key (PLAN.md B3, IntakeMountAliases) is therefore
 //  spelled "/smbfs:<share>/<relative>", not "smbfs:<share>/<relative>".
-//  Normalisation is idempotent, so a caller may normalise, rewrite, and let
-//  the index normalise again: the second pass returns the same bytes.
+//  A second pass returns the same bytes, so a caller may normalise, rewrite,
+//  and let the index normalise again. The exception is a Tibetan vowel sign
+//  U+0F73, U+0F75 or U+0F81 after another combining mark: the first pass
+//  takes it apart, and only the second puts its parts in order.
 //
 //  Cost: the common case (already-normal ASCII, with or without file://)
 //  is one scan of the input with no allocation. Other
@@ -46,6 +48,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -69,7 +72,7 @@ enum class PathStatus {
 //
 // Invalid UTF-8 cannot be normalised to NFC; such input is still lexically
 // normalised and returned as Ok with its bytes otherwise unchanged, so an
-// exact byte match remains possible.
+// exact byte match remains possible. For the byte A9 see composed().
 PathStatus normalizePath(std::string_view input, std::string &buffer, std::string_view &out);
 
 // Convenience overload that always copies the result into `out` (cleared on
@@ -90,12 +93,14 @@ PathStatus normalizePath(std::string_view input, std::string &out);
 // (no folder before it), or a ".." segment after the head.
 bool asciiFolderOf(std::string_view input, std::string_view &head);
 
-// "Ok", "Empty", "Relative" or "UnhandledScheme", for log lines.
-// `s` in NFC. Unchanged when it is not valid UTF-8, and when it holds old
-// Hangul letters that text::normalize would turn into U+FFFD: a key made of
-// those would match other names too.
-std::string composedOrSame(std::string_view s);
+// `s` in NFC, or nothing when it has to stay as it is: when it is not valid
+// UTF-8, and when it holds old Hangul letters that text::normalize would turn
+// into U+FFFD (a key made of those would match other names too). A byte A9
+// where a character should begin counts as U+FFFD, not as invalid, because
+// keys have always been made that way.
+std::optional<std::string> composed(std::string_view s);
 
+// "Ok", "Empty", "Relative" or "UnhandledScheme", for log lines.
 const char *pathStatusName(PathStatus status);
 
 JL_COMPONENT_END

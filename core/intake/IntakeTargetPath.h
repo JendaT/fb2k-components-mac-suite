@@ -48,7 +48,8 @@ std::string displayTargetPath(std::string_view targetPath, std::string_view coll
 // The CLI's sanitizeComponent (tools/intake layout.ts) for one folder name.
 std::string sanitizedPathComponent(std::string_view name);
 
-// `text` (UTF-8) in NFC; unchanged when it is ASCII or not valid UTF-8.
+// `text` (UTF-8) in NFC, without a byte order mark at its start; unchanged
+// when it is ASCII and where composed() (IntakePath.h) gives nothing.
 std::string nfcText(std::string_view text);
 
 JL_COMPONENT_END

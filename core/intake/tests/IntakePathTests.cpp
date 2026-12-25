@@ -108,6 +108,19 @@ TEST(suite) {
     checkNormal("/\u1113\u116Ae\u0301", "/\u1113\u116Ae\u0301");
     // Invalid UTF-8 cannot be normalized, but the bytes survive.
     checkNormal("/a/\xFF/../b\xFF", "/a/b\xFF");
+    // Except A9 where a character should begin: it counts as U+FFFD, and the rest composes.
+    checkNormal("/a/e\xCC\x81\xA9z", "/a/\xC3\xA9\uFFFDz");
+    checkNormal("/a/\u00E9\u4A69\xA9", "/a/\u00E9\u4A69\uFFFD");
+    checkNormal("/a/e\xCC\x81\xA9\xFF", "/a/e\xCC\x81\xA9\xFF");
+    checkNormal("/a/e\xCC\x81\xE2\xA9", "/a/e\xCC\x81\xE2\xA9");
+    checkNormal("/a/\xA9\u1113\u116Ae\u0301", "/a/\xA9\u1113\u116Ae\u0301");
+    // All marks are kept, also in a run of more than 64.
+    for (const int count : {31, 32, 33}) {
+        std::string in = "/e", want = "/\u00EB\u0301";
+        for (int i = 0; i < count; i++) in += "\u0344";
+        for (int i = 1; i < count; i++) want += "\u0308\u0301";
+        checkNormal(in.c_str(), want.c_str());
+    }
 
     // --- ASCII fast path: no copy, buffer untouched ---
     g_context = "fast-path";
@@ -185,6 +198,13 @@ TEST(suite) {
         }
         CHECK_EQ(stable, 5, "normalize(normalize(x)) == normalize(x)");
     }
+    // The exception: three Tibetan vowel signs after another mark need two passes.
+    checkNormal("/\u0721\u0303\u0F73", "/\u0721\u0303\u0F71\u0F72");
+    checkNormal("/\u0721\u0303\u0F71\u0F72", "/\u0721\u0F71\u0F72\u0303");
+    checkNormal("/\u0721\u0303\u0F75", "/\u0721\u0303\u0F71\u0F74");
+    checkNormal("/\u0721\u0303\u0F71\u0F74", "/\u0721\u0F71\u0F74\u0303");
+    checkNormal("/\u0721\u0303\u0F81", "/\u0721\u0303\u0F71\u0F80");
+    checkNormal("/\u0721\u0303\u0F71\u0F80", "/\u0721\u0F71\u0F80\u0303");
 
     // --- mount-alias keys (PLAN.md B3): must start with '/' ---
     g_context = "alias-key";
