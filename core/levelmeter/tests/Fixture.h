@@ -2,39 +2,37 @@
 //  Fixture.h
 //  core/levelmeter
 //
-//  A recorded table of text lines. With JL_RECORD=1 in the environment it is
-//  written anew, after a change that is meant.
+//  A recorded table of text lines.
 //
 
 #pragma once
 
 #include "common/tests/Check.h"
 #include <algorithm>
-#include <cstdio>
-#include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
 JL_COMPONENT_BEGIN(levelmeter)
 
+// True for one run writes the tables anew, after a change that is meant. Not
+// an environment variable: Microsoft's compiler refuses getenv.
+inline constexpr bool kRecord = false;
+
 inline void checkFixture(const std::vector<std::string> &now, const char *path) {
-    if (std::getenv("JL_RECORD")) {
+    if (kRecord) {
         std::string text;
         for (const std::string &line : now) text += line + "\n";
-        std::FILE *f = std::fopen(path, "wb");
-        CHECK(f != nullptr);
-        if (!f) return;
-        CHECK_EQ(std::fwrite(text.data(), 1, text.size(), f), text.size());
-        CHECK_EQ(std::fclose(f), 0);
+        std::ofstream file(path, std::ios::binary);
+        file << text;
+        file.close();
+        CHECK(!file.fail());
         return;
     }
-    std::string text;
-    std::FILE *f = std::fopen(path, "rb");
-    CHECK(f != nullptr);
-    if (!f) return;
-    char buffer[4096];
-    for (std::size_t n; (n = std::fread(buffer, 1, sizeof buffer, f)) > 0;) text.append(buffer, n);
-    std::fclose(f);
+    std::ifstream file(path, std::ios::binary);
+    CHECK(file.is_open());
+    const std::string text{std::istreambuf_iterator<char>(file), {}};
 
     std::vector<std::string> recorded;
     for (std::size_t at = 0; at < text.size();) {
