@@ -55,7 +55,10 @@ if [ -z "$FOUND" ]; then
 fi
 
 FAILED=0
-EXPORTED="$(nm -gU "$BINARY" | c++filt | grep -E '(^|[^A-Za-z0-9_:])jl::' || true)"
+# A component's own function may take the core's types: its name is the component's, so parameter lists don't count. Core
+# types in template arguments do: the loader would merge such a symbol with another component's.
+EXPORTED="$(nm -gU "$BINARY" | c++filt | awk '{ name = $0; while (gsub(/\([^()]*\)/, "", name)) {} }
+    name ~ /(^|[^A-Za-z0-9_:])jl::/')"
 if [ -n "$EXPORTED" ]; then
     echo "FAIL $COMPONENT exports names of the shared core:"
     echo "$EXPORTED" | head -20
