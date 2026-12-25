@@ -184,6 +184,10 @@ TEST(renames) {
     CHECK_EQ(move("b", "b", false), ErrorKind::None);
     CHECK_EQ(move("b", "B", false), ErrorKind::None);              // the case alone
     if (changesCase) CHECK((p.names() == Names{"B"}));
+    p.files->makeFolder(p.at("case/in"), true);
+    CHECK_EQ(move("case", "Case", false), ErrorKind::None);
+    CHECK_EQ(move("Case/in", "Case/In", false), ErrorKind::None);
+    if (changesCase) CHECK((p.names() == Names{"B", "Case"} && p.names("Case") == Names{"In"}));
     p.files->makeFolder(p.at("d/e"), true);
     p.files->makeFolder(p.at("empty"), true);
     CHECK_EQ(move("B", "empty", true), ErrorKind::Failed);

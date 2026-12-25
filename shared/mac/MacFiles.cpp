@@ -1,4 +1,5 @@
 #include "Services.h"
+#include "common/Text.h"
 #include <algorithm>
 #include <cerrno>
 #include <climits>
@@ -146,8 +147,18 @@ Result<Bytes> readFrom(int fd, const std::string& path, std::uint64_t offset, st
     return out;
 }
 
+// Whether both paths, which lead to one file, are one entry in one folder, spelled in another case.
+bool isSameEntry(const std::string& a, const std::string& b) {
+    Stat x{}, y{};
+    return ::stat(parentOf(a).c_str(), &x) == 0 && ::stat(parentOf(b).c_str(), &y) == 0 && x.st_dev == y.st_dev && x.st_ino == y.st_ino
+        && ::pathconf(a.c_str(), _PC_CASE_SENSITIVE) == 0 && text::fold(nameOf(a), text::FoldCase) == text::fold(nameOf(b), text::FoldCase);
+}
+
+constexpr int kMaxDepth = 64;
 // Deletes what is in the folder, through its descriptor: a link put in place of a folder meanwhile isn't followed.
-bool emptyFolder(int folder) {
+// Each level keeps a file open, and foobar2000 may have 256: what lies deeper is moved up to the top first and deleted from there.
+struct Top { int folder; std::vector<std::string>& names; };
+bool emptyFolder(int folder, const Top* above = nullptr, int depth = 1) {
     const int own = ::fcntl(folder, F_DUPFD_CLOEXEC, 0);
     DIR* dir = own < 0 ? nullptr : ::fdopendir(own);
     if (!dir) { if (own >= 0) ::close(own); return false; }
@@ -161,12 +172,21 @@ bool emptyFolder(int folder) {
     const int broken = errno;
     ::closedir(dir);
     if (broken != 0) { errno = broken; return false; }
-    for (const std::string& name : names) {
+    const Top self{folder, names};
+    const Top& top = above ? *above : self;
+    for (std::size_t i = 0; i < names.size(); ++i) {               // the top's grow meanwhile
+        const std::string name = names[i];
         if (::unlinkat(folder, name.c_str(), 0) == 0 || errno == ENOENT) continue;
         const int why = errno;
         const Descriptor inner(::openat(folder, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
         if (!inner) { errno = why; return false; }
-        if (!emptyFolder(inner.get())) return false;
+        if (depth == kMaxDepth) {
+            const std::string raised = ".jl-" + Uuid::random().text(false);
+            if (::renameat(folder, name.c_str(), top.folder, raised.c_str()) != 0) return false;
+            top.names.push_back(raised);
+            continue;
+        }
+        if (!emptyFolder(inner.get(), &top, depth + 1)) return false;
         if (::unlinkat(folder, name.c_str(), AT_REMOVEDIR) != 0 && errno != ENOENT) return false;
     }
     return true;
@@ -303,7 +323,8 @@ public:
         if (::lstat(from.c_str(), &a) != 0) return failure(from);
         if (from == to) return std::monostate{};
         const bool exists = ::lstat(to.c_str(), &b) == 0;
-        const bool same = exists && a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_nlink == 1;   // only the case of the name changes
+        const bool same = exists && a.st_dev == b.st_dev && a.st_ino == b.st_ino
+            && (S_ISDIR(a.st_mode) || a.st_nlink == 1 || isSameEntry(from, to));   // only the case of the name changes
         if (exists && !same) {
             if (!replace) return failure(to, EEXIST);
             if (S_ISDIR(a.st_mode) != S_ISDIR(b.st_mode)) return failed(to, "of another kind");

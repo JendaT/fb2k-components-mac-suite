@@ -2,6 +2,7 @@
 #include "common/tests/FilesChecks.h"
 #include <cstdlib>
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -92,6 +93,38 @@ TEST(brokenAndCircularLinks) {
     makeLink(p.at("l"), "d");
     CHECK_EQ(kindOf(p.files->removeTree(p.at("l") + "/")), ErrorKind::None);
     CHECK_EQ(p.text("d/x"), "kept");
+}
+
+TEST(renamingOneOfTwoNames) {
+    const Place p("names2");
+    p.put("Ža", "1");
+    CHECK_EQ(::link(p.at("Ža").c_str(), p.at("b").c_str()), 0);
+    const auto move = [&](const char* a, const char* b) { return kindOf(p.files->rename(p.at(a), p.at(b), false)); };
+    CHECK_EQ(move("Ža", "žA"), ErrorKind::None);
+    CHECK((p.names() == Names{"b", "žA"}));
+    CHECK_EQ(move("b", "žA"), ErrorKind::Exists);
+    p.files->makeFolder(p.at("d"), false);
+    CHECK_EQ(::link(p.at("b").c_str(), p.at("d/B").c_str()), 0);
+    CHECK_EQ(move("b", "d/b"), ErrorKind::Exists);                 // another entry, though the names are alike
+    CHECK((p.names() == Names{"b", "d", "žA"}));
+}
+
+TEST(aDeepTreeNeedsFewOpenFiles) {
+    const Place p("tree");
+    std::string deep = "t";
+    for (int i = 0; i < 300; ++i) {
+        CHECK_EQ(kindOf(p.files->makeFolder(p.at(deep), false)), ErrorKind::None);
+        if (i % 50 == 0) p.put(deep + "/f", "x");
+        deep += "/d";
+    }
+    ::rlimit before{};
+    ::getrlimit(RLIMIT_NOFILE, &before);
+    ::rlimit few = before;
+    few.rlim_cur = 100;
+    ::setrlimit(RLIMIT_NOFILE, &few);
+    CHECK_EQ(kindOf(p.files->removeTree(p.at("t"))), ErrorKind::None);
+    ::setrlimit(RLIMIT_NOFILE, &before);
+    CHECK(p.names().empty());
 }
 
 TEST(readersSeeWholeFiles) {
