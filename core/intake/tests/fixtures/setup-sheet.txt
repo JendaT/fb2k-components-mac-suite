@@ -212,7 +212,7 @@ gap 4
 field "Intake setup Hi-res library folder" "" hint "Same as library" off
 button "Browse…" "Intake setup Choose hi-res library folder" off
 gap 4
-button "Same as library" "Intake setup Same as library" on
+ticked "Same as library" "Intake setup Same as library" on
 gap 2
 line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
 gap 2
@@ -240,7 +240,7 @@ gap 4
 field "Intake setup Hi-res library folder" "" hint "Same as library" off
 button "Browse…" "Intake setup Choose hi-res library folder" off
 gap 4
-button "Same as library" "Intake setup Same as library" on
+ticked "Same as library" "Intake setup Same as library" on
 gap 2
 line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
 gap 2
@@ -268,7 +268,7 @@ gap 4
 field "Intake setup Hi-res library folder" "/Volumes/tunes/hires" hint "/Volumes/music/music.uhq" on
 button "Browse…" "Intake setup Choose hi-res library folder" on
 gap 4
-button "Same as library" "Intake setup Same as library" on
+unticked "Same as library" "Intake setup Same as library" on
 gap 2
 line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
 gap 2
@@ -298,7 +298,7 @@ gap 4
 field "Intake setup Hi-res library folder" "/Volumes/tunes/../hires" hint "/Volumes/music/music.uhq" on
 button "Browse…" "Intake setup Choose hi-res library folder" on
 gap 4
-button "Same as library" "Intake setup Same as library" on
+unticked "Same as library" "Intake setup Same as library" on
 gap 2
 line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
 gap 2
@@ -328,7 +328,7 @@ gap 4
 field "Intake setup Hi-res library folder" "" hint "Same as library" off
 button "Browse…" "Intake setup Choose hi-res library folder" off
 gap 4
-button "Same as library" "Intake setup Same as library" on
+ticked "Same as library" "Intake setup Same as library" on
 gap 2
 line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
 gap 2
@@ -357,7 +357,7 @@ gap 4
 field "Intake setup Hi-res library folder" "" hint "Same as library" off
 button "Browse…" "Intake setup Choose hi-res library folder" off
 gap 4
-button "Same as library" "Intake setup Same as library" on
+ticked "Same as library" "Intake setup Same as library" on
 gap 2
 line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
 gap 2

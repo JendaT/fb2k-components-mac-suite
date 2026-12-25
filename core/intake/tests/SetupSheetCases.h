@@ -190,7 +190,7 @@ inline std::vector<Case> all() {
 
 // --- the lines of a page ---
 
-inline std::string quoted(const std::string &s) {
+inline std::string inQuotes(const std::string &s) {
     std::string out = "\"";
     for (const char c : s) out += c == '\n' ? std::string("\\n") : std::string(1, c);
     return out + "\"";

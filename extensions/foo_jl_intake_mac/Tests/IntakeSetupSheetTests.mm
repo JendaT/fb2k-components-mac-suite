@@ -10,7 +10,7 @@
 //  long paths truncating in their fields; the income table with 1 and 8
 //  rows; the Rules page with 8 income rows and three E_EXISTS lines
 //  scrolling inside its box; long error texts wrapping; the Tab order and
-//  the accessibility labels; edits reported to the delegate (fields, the
+//  the accessibility labels; edits reported to the events (fields, the
 //  table, + and −, Same as library) and left alone by later renders; and
 //  every page of SetupSheetCases.h against the recorded one, which core's
 //  IntakeSetupPagesTests compares its page plan with.
@@ -18,7 +18,7 @@
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
 // TEST_DEPS: src/UI/IntakeSetupSheet.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: ../../shared/mac/MacBridge.mm
 // TEST_FRAMEWORKS: AppKit
 //
 
@@ -35,8 +35,8 @@
 
 using namespace intake;
 
-// Records what the sheet tells its delegate.
-@interface SheetTestDelegate : NSObject <JLIntakeSetupSheetDelegate>
+// What the sheet tells the flow.
+@interface SheetTestDelegate : NSObject
 @property (nonatomic) int continues;
 @property (nonatomic) int backs;
 @property (nonatomic) int closes;
@@ -44,47 +44,36 @@ using namespace intake;
 @property (nonatomic) int creates;
 @property (nonatomic) int builds;
 @property (nonatomic) int specs;
-@property (nonatomic) int journals;
-@property (nonatomic) int rulesDirs;
+- (std::shared_ptr<SetupSheetEvents>)events;
 - (const SetupSpec &)spec;
 - (const std::string &)journal;
 - (const std::string &)rulesDir;
 @end
 
 @implementation SheetTestDelegate {
+@public
     SetupSpec _spec;
     std::string _journal;
     std::string _rulesDir;
 }
-- (void)setupSheetContinue:(JLIntakeSetupSheet *)sheet {
-    _continues++;
-}
-- (void)setupSheetBack:(JLIntakeSetupSheet *)sheet {
-    _backs++;
-}
-- (void)setupSheetClose:(JLIntakeSetupSheet *)sheet {
-    _closes++;
-}
-- (void)setupSheetCheckAgain:(JLIntakeSetupSheet *)sheet {
-    _checks++;
-}
-- (void)setupSheetCreate:(JLIntakeSetupSheet *)sheet {
-    _creates++;
-}
-- (void)setupSheetBuild:(JLIntakeSetupSheet *)sheet {
-    _builds++;
-}
-- (void)setupSheet:(JLIntakeSetupSheet *)sheet changedSpec:(const SetupSpec &)spec {
-    _specs++;
-    _spec = spec;
-}
-- (void)setupSheet:(JLIntakeSetupSheet *)sheet changedJournal:(const std::string &)path {
-    _journals++;
-    _journal = path;
-}
-- (void)setupSheet:(JLIntakeSetupSheet *)sheet changedRulesDir:(const std::string &)path {
-    _rulesDirs++;
-    _rulesDir = path;
+- (std::shared_ptr<SetupSheetEvents>)events {
+    struct Events final : SetupSheetEvents {
+        SheetTestDelegate *d;
+        explicit Events(SheetTestDelegate *delegate) : d(delegate) {}
+        void continuePressed() override { d.continues++; }
+        void back() override { d.backs++; }
+        void closePressed() override { d.closes++; }
+        void checkAgain() override { d.checks++; }
+        void createPressed() override { d.creates++; }
+        void buildPressed() override { d.builds++; }
+        void setSpec(const SetupSpec &spec) override {
+            d.specs++;
+            d->_spec = spec;
+        }
+        void setJournalPath(const std::string &path) override { d->_journal = path; }
+        void setRulesDir(const std::string &path) override { d->_rulesDir = path; }
+    };
+    return std::make_shared<Events>(self);
 }
 - (const SetupSpec &)spec {
     return _spec;
@@ -100,6 +89,11 @@ using namespace intake;
 namespace {
 
 const CGFloat kTol = 0.5;
+
+NSString *JLIntakeSetupLabel(NSString *name) {
+    return [@"Intake setup " stringByAppendingString:name];
+}
+
 const std::string kLibrary = "/Volumes/music/fixture-library/music.hq";
 const std::string kRules = "/Volumes/music/fixture-library/music.meta/rules";
 const std::string kLongPath =
@@ -147,8 +141,7 @@ void dryRunOk(SetupModel &m) {
 }
 
 JLIntakeSetupSheet *newSheet(SheetTestDelegate *delegate) {
-    JLIntakeSetupSheet *sheet = [[JLIntakeSetupSheet alloc] init];
-    sheet.delegate = delegate;
+    JLIntakeSetupSheet *sheet = [[JLIntakeSetupSheet alloc] initWithEvents:[delegate events]];
     sheet.clock = ^double {
         return 1000.0;
     };
@@ -789,7 +782,7 @@ static void testErrorTextsWrap() {
     maps.build.startedAt = 1000.0 - 130;
     [sheet render:maps];
     checkFrame(sheet, "building");
-    CHECK(showsText(sheet, JLIntakeSetupReadingText), "Reading… while the layout is read");
+    CHECK(showsText(sheet, @"Reading…"), "Reading… while the layout is read");
     CHECK(showsText(sheet, S(buildRunningText(1000.0 - 130, 1000.0))), "the running line from the clock");
     maps.build = BuildState();
     maps.build.blocker = "a scan is running";
@@ -837,7 +830,7 @@ static void testKeyOrder() {
     CHECK([order[1].accessibilityLabel isEqualToString:JLIntakeSetupLabel(@"Add income folders")], "then +");
 }
 
-// Edits go to the delegate at once; a render of the same page leaves what
+// Edits go to the events at once; a render of the same page leaves what
 // is typed alone.
 static void testEdits() {
     SheetTestDelegate *d = [[SheetTestDelegate alloc] init];
@@ -911,7 +904,7 @@ static void testEnd() {
 namespace {
 
 std::string quotedText(NSString *s) {
-    return setup_cases::quoted((s ?: @"").UTF8String);
+    return setup_cases::inQuotes((s ?: @"").UTF8String);
 }
 
 std::string colourName(NSColor *colour) {
@@ -988,7 +981,7 @@ struct PageLines {
                  quotedText([popup.itemTitles componentsJoinedByString:@", "]));
         } else if ([view isKindOfClass:[NSButton class]]) {
             NSButton *button = (NSButton *)view;
-            const bool box = [button.accessibilityRole isEqualToString:NSAccessibilityCheckBoxRole];
+            const bool box = [button.cell.accessibilityRole isEqualToString:NSAccessibilityCheckBoxRole];
             line((box ? (button.state == NSControlStateValueOn ? "ticked " : "unticked ") : "button ") +
                  quotedText(button.imagePosition == NSImageOnly ? @"" : button.title) + " " + name + (button.enabled ? " on" : " off"));
         } else if ([view isKindOfClass:[NSImageView class]]) {

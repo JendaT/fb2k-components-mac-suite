@@ -78,6 +78,7 @@ struct DoctorFinding {
     DoctorState state = DoctorState::Found;
     std::string title;   // short name
     std::string detail;  // the full line
+    bool operator==(const DoctorFinding &) const = default;
 };
 
 // `overrideCli`: the CLI in use is the user's own (CLI path set), so a

@@ -15,6 +15,8 @@ namespace {
 
 const char *g_change = "save";  // what a write under way does, for the log
 
+} // anonymous namespace
+
 // Leaked on purpose: a setting may be read while static destructors run.
 SettingsStore &store() {
     static const auto *instance = [] {
@@ -27,8 +29,6 @@ SettingsStore &store() {
     }();
     return **instance;
 }
-
-} // anonymous namespace
 
 int64_t getInt(const char *key, int64_t defaultValue) {
     return store().getInt(storedKey(key), defaultValue);
