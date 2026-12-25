@@ -1,15 +1,15 @@
 //
-//  IntakeRunProgress.mm
+//  IntakeRunProgress.cpp
 //  foo_jl_intake
 //
 //  See IntakeRunProgress.h.
 //
 
-#include "IntakeRunProgress.h"
+#include "intake/IntakeRunProgress.h"
 
 #include <algorithm>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 void RunProgress::start(const std::vector<std::string> &ids, bool resume, const RunStatusLookup &lookup) {
     ids_.clear();
@@ -50,4 +50,4 @@ bool RunProgress::update(const RunStatusLookup &lookup) {
     return changed;
 }
 
-} // namespace intake
+JL_COMPONENT_END

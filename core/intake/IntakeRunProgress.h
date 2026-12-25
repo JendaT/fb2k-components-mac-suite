@@ -34,15 +34,16 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
 
-#include "IntakeNames.h"
 #include "intake/IntakeStatusModel.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // The status of root `id` in the view; false when the view does not list it.
 using RunStatusLookup = std::function<bool(const std::string &id, IntakeStatus &status)>;
@@ -69,4 +70,4 @@ private:
     std::string current_;
 };
 
-} // namespace intake
+JL_COMPONENT_END

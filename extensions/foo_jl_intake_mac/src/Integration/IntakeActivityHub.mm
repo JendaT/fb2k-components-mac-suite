@@ -13,7 +13,7 @@
 #include "IntakeDecoratorProvider.h"
 
 #include "../Core/IntakeActionTable.h"
-#include "../Core/IntakeRunProgress.h"
+#include "intake/IntakeRunProgress.h"
 #include "../Core/IntakeView.h"
 
 #include <algorithm>

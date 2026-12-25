@@ -1,6 +1,6 @@
 //
-//  IntakeRunProgressTests.mm
-//  foo_jl_intake_mac
+//  IntakeRunProgressTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeRunProgress (the status bar's n/m of an execute or
 //  resume run, B14) over hand-written views: a clean walk (placing, then
@@ -10,15 +10,13 @@
 //  repeats in the id list.
 //
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeRunProgress.h"
-#include "TestHarness.h"
+#include "intake/IntakeRunProgress.h"
+#include "intake/tests/Suite.h"
 
 #include <map>
 #include <string>
 
-using namespace intake;
+using namespace jl::intake;
 
 using View = std::map<std::string, IntakeStatus>;
 
@@ -180,16 +178,13 @@ static void testRepeats() {
     CHECK(run.update(lookupIn(v)) && run.done() == 2, "2/2, not 3/2");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testCleanWalk();
-        testRevert();
-        testStuckPlacing();
-        testCoalesced();
-        testResume();
-        testMissingRecords();
-        testAdoptedSeed();
-        testRepeats();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testCleanWalk();
+    testRevert();
+    testStuckPlacing();
+    testCoalesced();
+    testResume();
+    testMissingRecords();
+    testAdoptedSeed();
+    testRepeats();
 }
