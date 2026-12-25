@@ -7,7 +7,8 @@ JL_COMPONENT_BEGIN(album_art)
 std::vector<RemoteArtwork> coverArtArchiveArtwork(std::string_view reply);
 
 // The pictures of a release, which MusicBrainz finds unless the track's tags name it. Of several that may be the one, up to
-// kMostReleases are asked for, and then their release group, until there is a front cover.
+// kMostReleases are asked for, and then their release group, until there is a front cover. If the tags name the group, releases
+// of others are left out.
 class CoverArtArchive final : public HttpSource {
 public:
     static constexpr std::size_t kMostReleases = 3;

@@ -1,5 +1,6 @@
 #include "SourceFixtures.h"
 #include "album_art/CoverArtArchive.h"
+#include "common/Text.h"
 
 using namespace fixtures;
 
@@ -42,9 +43,10 @@ TEST(whichPicturesAndTypes) {
 }
 
 std::string uuid(char c) { return std::string(8, c) + "-1111-1111-1111-111111111111"; }
+std::string release(char id, char group) { return R"({"id":")" + uuid(id) + R"(","release-group":{"id":")" + uuid(group) + R"("}})"; }
 std::string releases(std::string_view ids, char group) {
     std::string out;
-    for (const char c : ids) out += (out.empty() ? "" : ",") + (R"({"id":")" + uuid(c)) + R"(","release-group":{"id":")" + uuid(group) + R"("}})";
+    for (const char c : ids) out += (out.empty() ? "" : ",") + release(c, group);
     return R"({"releases":[)" + out + "]}";
 }
 std::string image(const std::string& name, const std::string& type) {
@@ -95,8 +97,16 @@ TEST(severalReleases) {
     { Archive a; a.lookup = FakeHttp::text(200, R"({"releases":[{"id":"../x"},{"id":")" + uuid('b') + R"(","release-group":{"id":"../y"}}]})"); CHECK_EQ(a.search(), "b"); }
 }
 
+// Another album's cover would end the search before the tags' own group is asked.
+TEST(noReleasesOfAnotherGroup) {
+    { Archive a; for (const char c : {'a', 'd'}) a.has[c] = FakeHttp::text(200, image({c}, "Front")); CHECK_EQ(a.search(uuid('d')), "D d"); }
+    // Those of the tags' group are looked for beyond the first three. One whose group isn't told may be of it.
+    const std::string mixed = R"({"releases":[)" + text::join(std::vector<std::string>{release('a', 'f'), release('b', 'f'), release('c', 'f'), release('e', 'D'), R"({"id":")" + uuid('b') + R"("})"}, ",") + "]}";
+    { Archive a; a.lookup = FakeHttp::text(200, mixed); CHECK_EQ(a.search(uuid('d')), "ebD"); }
+}
+
 TEST(theTagsOwnIds) {
-    { Archive a; CHECK_EQ(a.search(uuid('d')), "abcD"); }
+    { Archive a; CHECK_EQ(a.search(uuid('f')), "abcF"); }
     { Archive a; CHECK_EQ(a.search("../x"), "abcF"); }
     { Archive a; CHECK_EQ(a.search(uuid('d'), uuid('e')), "eD"); }
     // The group is asked also if MusicBrainz knows nothing.

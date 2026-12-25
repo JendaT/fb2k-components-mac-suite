@@ -70,16 +70,18 @@ std::vector<RemoteArtwork> coverArtArchiveArtwork(std::string_view reply) {
 }
 
 void CoverArtArchive::begin(const TrackInfo& track) {
-    musicBrainz_->lookup(track, left(), running(), [this, weak = weak_from_this(), tagged = track.releaseGroupId](std::vector<Release> releases, std::optional<SourceError> error) {
+    const std::optional<std::string> tagged = track.releaseGroupId && isReleaseId(*track.releaseGroupId) ? track.releaseGroupId : std::nullopt;
+    musicBrainz_->lookup(track, left(), running(), [this, weak = weak_from_this(), tagged](std::vector<Release> releases, std::optional<SourceError> error) {
         const auto self = weak.lock();
         if (!self) return;
         std::vector<std::string> urls;
-        std::optional<std::string> group = tagged && isReleaseId(*tagged) ? tagged : std::nullopt;
+        std::optional<std::string> group = tagged;
         for (const Release& release : releases) {
             if (urls.size() == kMostReleases) break;
-            if (!isReleaseId(release.id)) continue;
+            const bool grouped = release.groupId && isReleaseId(*release.groupId);
+            if (!isReleaseId(release.id) || (tagged && grouped && !text::equalsAsciiCase(*release.groupId, *tagged))) continue;
             urls.push_back("https://coverartarchive.org/release/" + release.id);
-            if (!group && release.groupId && isReleaseId(*release.groupId)) group = release.groupId;
+            if (!group && grouped) group = release.groupId;
         }
         if (group) urls.push_back("https://coverartarchive.org/release-group/" + *group);
         if (urls.empty() && !error) error = SourceError{ArtworkError::InvalidMetadata, "Invalid MusicBrainz release ID"};
