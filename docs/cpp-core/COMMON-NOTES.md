@@ -303,3 +303,17 @@ The build folders and my scratch files are deleted, and no background jobs are r
 - **Windows programs:** `.bat` and `.cmd` never start, so tools must be `.exe` files.
 
 The build folders and generated Xcode projects are deleted, and no job of mine is running.
+
+## Learned in the first component round
+
+- **Exports:** a Mac class or function outside `jl` with a core type in its signature exports a `jl::` name, and `check_services.sh` refuses it. Put `JL_HIDDEN` on the class or function itself, in the header and at the definition; on the namespace block alone it isn't enough.
+- **Decimals in text:** `num::fixed`, never `printf`: Microsoft's runtime rounds ties the other way. A test needs a tie, such as 0.125, to notice.
+- **Text that Foundation decoded:** `NSString` drops a leading U+FEFF and takes a lone byte A9 for U+FFFD; `text::` functions don't. Where the result is stored (ids, keys), copy the old behaviour, as `core/plorg/Folding.cpp` and Intake's `normalizePath` do.
+- **`text::normalize`:** old Hangul can become U+FFFD; the vowel signs U+0F73, U+0F75 and U+0F81 can need two passes, as with Foundation.
+- **vDSP:** last bits depend on the buffer's alignment at every size, not only 512 and 1024.
+- **Moved test suites** may keep their own harness. In the older ones `CHECK_EQ` can cut to integers; look before you rely on it.
+- **References** recorded from the old code are never recorded again to make a test pass.
+- **Fixtures compared byte for byte** need a `.gitattributes` with `-text` beside them, for checkouts on Windows.
+- **Paths:** a function that takes a file path needs `path::Style`, with tests for drive and share paths.
+- **Windows `ctest`:** add `--timeout 300`; one run under Wine hung.
+
