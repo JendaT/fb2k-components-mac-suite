@@ -44,9 +44,7 @@ mac_test scrobble_cache_tests ScrobbleCacheTests.mm \
 
 echo "==> Compiling unit tests (Scenarios)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test scenario_tests ScenarioTests.mm \
-    Core/{ScrobbleTrack,ScrobbleNotifications}.mm LastFm/LastFmAuth.mm \
-    Services/{ScrobbleCache,ScrobbleQueueFile,ScrobbleService}.mm Integration/ScrobbleEvents.mm \
-    ../../../core/scrobble/fb2k/PlaybackCallbacks.cpp
+    Core/ScrobbleTrack.mm Services/ScrobbleQueueFile.mm ../../../core/scrobble/fb2k/PlaybackCallbacks.cpp
 
 echo "==> Compiling unit tests (Widget view)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test widget_view_tests WidgetViewTests.mm \
