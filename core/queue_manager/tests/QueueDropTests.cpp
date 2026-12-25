@@ -1,6 +1,7 @@
 #include "queue_manager/QueueDrop.h"
 #include "queue_manager/QueuePersistence.h"
 #include "common/tests/Check.h"
+#include <chrono>
 
 using namespace jl;
 using namespace jl::queue_manager;
@@ -79,4 +80,27 @@ TEST(links) {
     CHECK(trackLinks("TIDAL://track/1\ntidal://album/2\nhttps://tidal.com/track/3").empty());
     CHECK(trackLinks("").empty());
     CHECK(trackLinks("\n\n").empty());
+}
+
+// Dragging 200 rows out of TIDAL's browser arrives as 40,000 lines. They take milliseconds. Looking through the whole text
+// for every line takes minutes once one character isn't ASCII, so the limit is far from both.
+TEST(manyLinks) {
+    for (const std::string first : {"", "\xC4\x8D\n", "\n\xCC\x81\n"}) {
+        std::string text = first;
+        Links expected;
+        for (int i = 0; i < 40000; ++i) {
+            expected.push_back("tidal://track/" + std::to_string(100000000 + i));
+            text += expected.back() + '\n';
+        }
+        const auto began = std::chrono::steady_clock::now();
+        const Links found = trackLinks(text);
+        CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(10));
+        CHECK(found == expected);
+    }
+}
+
+TEST(aMarkedLineFeedEndsNoLine) {
+    CHECK(trackLinks("tidal://track/1\n\xCC\x81\ntidal://track/2") == Links({"tidal://track/1\n\xCC\x81", "tidal://track/2"}));
+    CHECK(trackLinks("a\n\xCC\x81tidal://track/1").empty());
+    CHECK(trackLinks("tidal://track/1\n\n\xCC\x81") == Links({"tidal://track/1"}));
 }

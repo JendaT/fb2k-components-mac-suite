@@ -56,14 +56,24 @@ std::vector<std::size_t> PlaylistRows::below(std::size_t itemCount) const {
 }
 
 std::vector<std::string> trackLinks(std::string_view dragged) {
+    constexpr std::size_t npos = std::string_view::npos;
     std::vector<std::string> links;
-    // find() and not split(): a line feed with a combining mark on it ends no line, as in Foundation.
-    for (std::size_t at = 0; at <= dragged.size();) {
-        const std::optional<text::Match> end = text::find(dragged, "\n", 0, at);
-        const std::string_view line = text::trim(dragged.substr(at, end ? end->at - at : std::string_view::npos));
+    std::size_t start = 0;
+    for (std::size_t feed = dragged.find('\n'); start != npos; ) {
+        const std::size_t next = feed == npos ? npos : dragged.find('\n', feed + 1);
+        if (feed != npos) {
+            // As in Foundation, a line feed with a combining mark on it ends no line. Only the text up to the next one is
+            // looked at: find() over the whole text for every line takes seconds with a few thousand lines.
+            const std::optional<text::Match> end = text::find(dragged.substr(feed, next == npos ? npos : next - feed), "\n", 0);
+            if (!end || end->at != 0) {
+                feed = next;
+                continue;
+            }
+        }
+        const std::string_view line = text::trim(dragged.substr(start, feed == npos ? npos : feed - start));
         if (line.starts_with(kTrackLink)) links.emplace_back(line);
-        if (!end) break;
-        at = end->at + end->length;
+        start = feed == npos ? npos : feed + 1;
+        feed = next;
     }
     return links;
 }
