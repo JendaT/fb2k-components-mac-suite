@@ -81,9 +81,9 @@ struct Around final : SearchSurroundings, SearchRouter {
         if (throwsAfter) throw std::runtime_error("no more");
     }
     void say(const std::string &line) override { g_log.push_back("console: " + line); }
-    TrackHandle keep(metadb_handle *) override { return nullptr; }
+    TrackHandle keep(metadb_handle *track) override { return track ? TrackHandle(track, [](metadb_handle *) {}) : nullptr; }
     TrackHandle trackAt(const std::string &, uint32_t) override { return nullptr; }
-    std::shared_ptr<const SearchTracks> tracksOf(const std::vector<TrackHandle> &) override { return std::make_shared<Paths>(Lines()); }
+    std::shared_ptr<const SearchTracks> tracksOf(const std::vector<TrackHandle> &tracks) override { return std::make_shared<Paths>(Lines(tracks.size(), "/row")); }
     HostFileStats fileStats(const TrackHandle &) override { return {}; }
     std::string localGuid() override { return "{local}"; }
     uint64_t localCorpus() override { return 1; }
@@ -99,7 +99,10 @@ struct Around final : SearchSurroundings, SearchRouter {
         hold = ShowHold{1, tracks.count(), std::nullopt, 0, std::nullopt};
         return true;
     }
-    bool play(const SearchTracks &, size_t, const FoundShow &, bool) override { return true; }
+    bool play(const SearchTracks &, size_t, const FoundShow &, bool) override {
+        g_log.push_back("play");
+        return true;
+    }
     bool queue(const SearchTracks &) override { return true; }
     bool holds(ShowHold &) override { return true; }
     std::optional<size_t> placeInBrowser(const SearchTracks &, size_t) override { return std::nullopt; }
@@ -229,6 +232,72 @@ void testResolveDeadline() {
     CHECK(rig.around.turns > 0, "each in the host's own turn");
 }
 
+// What makes a running Show give way, and that its late answer is nobody's.
+void testOneShow() {
+    Rig rig;
+    const auto source = rig.add("A", "{a}");
+    const auto session = rig.open();
+    session->setText("x");
+    int made = 0;  // the host never looks into a track
+    jl_entity_view row{};
+    row.kind = jl_kind_track;
+    row.id = row.location = "/row";
+    row.title = "Row";
+    row.subtitle = row.badge = "";
+    row.handle = reinterpret_cast<metadb_handle *>(&made);
+    source->sinks.back()->page(jl_kind_track, &row, 1, 1);
+    source->sinks.back()->done(jl_source_ok, "");
+    g_log.clear();
+
+    session->returnPressed(outcome());
+    session->returnPressed(outcome());
+    expect({"A resolve x", "A resolve cancelled", "A resolve x"}, "another Return");
+    source->resolves[0]->resolved(jl_source_ok, Paths({"/late"}), nullptr, {});
+    expect({}, "the first one's answer doesn't pass for the second's");
+    source->resolved({"/a"});
+    expect({"show 1 x", "outcome 0 "}, "which has its own");
+
+    rig.settings->setInt("foo_simplaylist_mac.search_engine", 0);  // else the Browser holds it
+    session->returnPressed(outcome());
+    g_log.clear();
+    std::optional<SearchSession::LayoutItem> item;
+    for (const SearchSession::LayoutItem &each : session->layout()) {
+        if (!item && each.type == SearchSession::ItemType::Row && SearchSession::usable(each)) item = each;
+    }
+    CHECK(item.has_value(), "the row");
+    if (item) session->rowVerb(*item, SearchRowVerbs::Verb::Return, outcome());
+    expect({"A resolve cancelled", "play"}, "a verb on a row, though it resolves nothing itself");
+    source->resolved({"/late"});
+    rig.wait(0);
+    expect({"outcome 6 "}, "only the verb's outcome");
+
+    session->returnPressed(outcome());
+    session->setText("x ");
+    expect({"A resolve x"}, "the same words let it run");
+    session->setText("xy");
+    expect({"A resolve cancelled", "A search xy for 0"}, "others don't");
+    source->resolved({"/late"});
+    rig.wait(0);
+    expect({}, "and nothing is shown or said");
+}
+
+void testSettleCeiling() {
+    Rig rig;
+    const auto local = rig.add("Local", "{local}");
+    const auto session = rig.open();
+    session->setText("x");
+    local->sinks.back()->page(jl_kind_track, nullptr, 0, kInstantMaxHits);
+    local->sinks.back()->done(jl_source_ok, "");
+    g_log.clear();
+    const auto may = [] { return true; };
+    session->settle(may, outcome());
+    local->resolved(Lines(kInstantMaxHits + 1, "/a"));
+    expect({"Local resolve x", "outcome 5 "}, "more than was counted: nothing is written");
+    session->settle(may, outcome());
+    local->resolved(Lines(kInstantMaxHits, "/a"));
+    expect({"Local resolve x", "show 15000 x", "outcome 0 "}, "as many as the ceiling are");
+}
+
 HostNavigation album(bool &visible) {
     HostNavigation ask;
     ask.key = "k";
@@ -301,6 +370,8 @@ int main() {
     testLongSearch();
     testPolling();
     testResolveDeadline();
+    testOneShow();
+    testSettleCeiling();
     testNavigation();
     testSettings();
     TEST_MAIN_END();

@@ -106,6 +106,18 @@ void testDelays() {
     busy.wait(1);
     busy.expect({"sheet on 0 with 011"}, "after the first word, not the last");
 
+    Rig later;
+    later.host.all.clear();
+    later.flow.landed();
+    later.wait(1000);
+    later.expectNote("welcome_check reason=no_panel", "the first panel went");
+    later.host.all.push_back(WelcomePanel{});
+    CHECK(later.flow.landed(), "another comes");
+    later.wait(299);
+    later.expect({"watch"}, "not at once");
+    later.wait(1);
+    later.expect({"sheet on 0 with 011"}, "but sooner than the first check");
+
     for (const auto &[prepare, word] : std::vector<std::pair<void (*)(Rig &), const char *>>{
              {[](Rig &r) { r.host.all.clear(); }, "no_panel"},
              {[](Rig &r) { r.host.all[0].viewHidden = true; }, "hidden"},

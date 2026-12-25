@@ -213,6 +213,15 @@ void testCancelled() {
     b.expect({"listen", "take 1", "own 1", "end a 1 "}, "it doesn't wait on");
     b.built();
     b.expect({"run b on 1"}, "the other does");
+
+    b.flow.changed();
+    b.place("now", LocalEngine::Own, b.flow.changes());
+    b.flow.changed();
+    const auto newer = b.place("newer", LocalEngine::Own, b.flow.changes());
+    b.taken();
+    newer->cancelled = true;
+    b.built();
+    b.expect({"listen", "take 2", "own 2", "run now on 2", "end newer 1 "}, "and no rebuild is started for it");
 }
 
 void testEngineSetting() {
