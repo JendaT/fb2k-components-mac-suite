@@ -885,6 +885,7 @@ static void testThumbnailsThatFail() {
     NSView *panel = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
     ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:panel.bounds];
     [panel addSubview:strip];
+    NSWindow *window = windowWith(panel);
     strip.images = imagesNamed(@"", 2);
     g_waiting[0](nil, ArtistImageOutcomeFailed);
     g_waiting[1](nil, ArtistImageOutcomeFailed);
@@ -902,10 +903,18 @@ static void testThumbnailsThatFail() {
     check(g_loads.count == 4, @"nothing is loaded for a hidden strip");
     panel.hidden = NO;
     check(g_loads.count == 5 && [g_loads.lastObject isEqual:@"0"], @"but when it is back");
+    g_waiting[4](nil, ArtistImageOutcomeFailed);
+    window.contentView = [[NSView alloc] init];                    // as a tab view does with the other tabs
+    check(!panel.window && !panel.hiddenOrHasHiddenAncestor, @"out of the window, but not hidden");
+    g_later += 41;
+    g_timer(nil);
+    check(g_loads.count == 5, @"nothing is loaded for a strip without a window");
+    window.contentView = panel;
+    check(g_loads.count == 6 && [g_loads.lastObject isEqual:@"0"], @"but when it has one again");
     const NSUInteger waits = g_waits.count;
-    g_waiting[4](image, ArtistImageOutcomeThere);
+    g_waiting[5](image, ArtistImageOutcomeThere);
     [strip layout];
-    check(g_waits.count == waits && g_loads.count == 5, @"and that is all once they are there");
+    check(g_waits.count == waits && g_loads.count == 6, @"and that is all once they are there");
 }
 
 #pragma mark - Lightbox

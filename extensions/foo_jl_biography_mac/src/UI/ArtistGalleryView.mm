@@ -339,6 +339,11 @@ static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_n
     [self loadVisibleImages];                                      // nothing is tried again while the strip is hidden
 }
 
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    if (self.window) [self loadVisibleImages];                     // nor while it is in no window
+}
+
 - (void)didScroll:(NSNotification *)notification {
     [self updateFade];
     [self loadVisibleImages];
@@ -595,7 +600,7 @@ static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_n
     if (!next) return;
     const NSTimeInterval wait = std::max(0.0, std::chrono::duration<double>(*next - now()).count());
     _retry = [NSTimer scheduledTimerWithTimeInterval:wait repeats:NO block:^(NSTimer *) {
-        if (!weakSelf.hiddenOrHasHiddenAncestor) [weakSelf loadVisibleImages];
+        if (weakSelf.window && !weakSelf.hiddenOrHasHiddenAncestor) [weakSelf loadVisibleImages];
     }];
 }
 
