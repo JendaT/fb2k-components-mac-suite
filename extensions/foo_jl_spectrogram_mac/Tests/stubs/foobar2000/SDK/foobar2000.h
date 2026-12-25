@@ -96,6 +96,7 @@ namespace fb2k {
 class configStore {
 public:
     static configStore* get() { static configStore store; return &store; }
+    static configStore* tryGet() { return get(); }
     int64_t getConfigInt(const char* key, int64_t fallback) {
         const auto found = values.find(key);
         return found == values.end() ? fallback : found->second;

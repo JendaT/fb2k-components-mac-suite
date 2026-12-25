@@ -44,5 +44,6 @@ public:
     virtual ~visualisation_manager() = default;
     virtual void create_stream(service_ptr_t<visualisation_stream_v2>& out, unsigned flags) = 0;
     static service_ptr_t<visualisation_manager> get() { return current; }
+    static service_ptr_t<visualisation_manager> tryGet() { return current; }
     static inline visualisation_manager* current = nullptr;
 };

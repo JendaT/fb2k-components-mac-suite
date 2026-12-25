@@ -104,6 +104,7 @@ typedef service_ptr_t<array> arrayRef;
 class configStore {
 public:
     static service_ptr_t<configStore> get() { static const service_ptr_t<configStore> one(new configStore); return one; }
+    static service_ptr_t<configStore> tryGet() { return get(); }
     int64_t getConfigInt(const char* key, int64_t def) {
         const auto it = fake::store.find(key);
         return it == fake::store.end() ? def : it->second;
@@ -178,6 +179,7 @@ public:
         p.reset(new visualisation_manager);
         return p;
     }
+    static service_ptr_t<visualisation_manager> tryGet() { return get(); }
     void create_stream(service_ptr_t<visualisation_stream_v2>& out, unsigned) { out.reset(new visualisation_stream_v2); }
 };
 
