@@ -145,7 +145,7 @@ function demoCatalog(demo) {
       ]
     },
     {
-      id:'waveform', category:1, name:'Waveform Seekbar', version:'2.1.1', date:'4 Dec 2026',
+      id:'waveform', category:1, name:'Waveform Seekbar', version:'2.2.0', date:'25 Dec 2026',
       tag:'waveform-seekbar', asset:'wave_seekbar', layout:'waveform-seekbar',
       summary:'See the whole track, zoom into a passage, and click to seek.',
       setup:'To match the playback preview, choose <b>Keep the cursor centred</b> under <b>Zoom</b> in Waveform Seekbar preferences. Pinch or scroll up on the waveform to zoom in.',
@@ -160,6 +160,7 @@ function demoCatalog(demo) {
       features:[
         ['Seek by sight','Click a quiet intro, a breakdown, or a peak to jump straight to it. An optional label shows elapsed time at the cursor.'],
         ['Zoom and pan','Pinch or scroll vertically over a passage to zoom. Scroll sideways to pan, or let the waveform follow playback.'],
+        ['Twenty animated designs','Choose from six categories, from sonar and lasers to grass and woven cloth. Each design has its own settings, and seeking works the same in all of them.'],
         ['Compare channels','Switch between stereo, mono and split views. In split mode the left channel extends up and the right channel down.']
       ]
     },
@@ -337,7 +338,44 @@ function demoCatalog(demo) {
   return components;
 }
 
+// Waveform Seekbar's animated designs. Stills and clips: img/waveform/<file>.webp and .mp4.
+const waveDesigns = [
+  {name:'Light', intro:'Lamps, lasers and lenses, with the cursor as the source of light.', designs:[
+    ['canyon-sun','Canyon Sun','The cursor is the only sun in a dark canyon, and the waveform is the matter it lights. Light has a speed here, so every kick runs down the strip as a bright front.'],
+    ['reference-beam','Reference Beam','A laser shines through a slit shaped like the track, and the strip shows the diffracted light. The played part is sharp and bright, the rest soft, and ripples spread from the cursor.'],
+    ['branched-flow','Branched Flow','The cursor fires a sheet of light into the music still to come. It splits into branches like a river delta, and the branches follow the coming spectrum.'],
+    ['polariscope','Polariscope','The track presses on a bar of clear resin between two polarizers. The colors are the stress inside it: more fringes mean more level.'],
+    ['light-band','Light Band','A lacquer disc is cut from the track and lit by one lamp at the stylus. Diffraction rings cover the played grooves; the uncut lacquer ahead stays black.']
+  ]},
+  {name:'Signal', intro:'Instruments that listen: radio, sonar and particle detectors.', designs:[
+    ['dedispersion','Dedispersion','The unplayed track is a radio signal that has crossed a galaxy, with every hit smeared into a curve. The cursor swings the curves upright, and behind it the beats stand as clean lines.'],
+    ['towfish','Towfish','A side-scan sonar survey. The waveform is the black water under the fish, the spectrum is the seabed beside it, and the part ahead is only a chart.'],
+    ['event-display','Event Display','A particle beam crosses a bubble chamber. Every hit is a collision that throws out curling tracks: wide arcs for bass, tight spirals for highs.']
+  ]},
+  {name:'Matter', intro:'Fluid, growth and ice that the cursor changes for good.', designs:[
+    ['hysteresis','Hysteresis','Black magnetic fluid in the shape of the track. The cursor is a magnet: ahead of it the fluid is a calm mirror, behind it a forest of spikes that stay.'],
+    ['plasmodium','Plasmodium','The track is food on a plate and the cursor is the growing edge of a slime mold. Behind it the veins thin out to the ones it needs, and they pulse with the bass.'],
+    ['draft','Draft','A sheet of sea ice seen from the side; its depth is the loudness. The cursor breaks it into crystals, and sunlight falls through the rubble behind.']
+  ]},
+  {name:'Structure', intro:'How the track is built: repeats, harmony and form.', designs:[
+    ['rhyme-vault','Rhyme Vault','Every arch joins two moments of the track that sound alike. The cursor lights the arches that lead from the passage playing now.'],
+    ['light-cone','Light Cone','A landscape of every possible excerpt of the track, short ones at the bottom and long ones at the top, colored by harmony. The present is a horn that opens upward from the cursor.'],
+    ['changes','Ringing the Changes','The twelve notes of the scale are twelve silk strands that may only swap places with a neighbour. The track becomes a braided rope, and you can watch a key change being plaited.'],
+    ['slit','Slit','Each pixel column is a slice of a different fractal. The harmony picks which one, so the strip shows the path the music takes through them.']
+  ]},
+  {name:'Arcade', intro:'Particles, falling grains and grass that react to every hit.', designs:[
+    ['formation','Formation','The waveform is a docked fleet of bullets. Every hit fires a volley that opens into a turning figure, then drops back in and builds the played wave.'],
+    ['assay','Assay','The unplayed track is raw ore. The cursor cuts it into grains that fall and settle in layers: bass at the bottom, mids above, highs on top.'],
+    ['one-wind','One Wind','A meadow where every blade is one moment of the track. Each gust at the cursor also bends the grass in every other passage that sounds like now.']
+  ]},
+  {name:'Craft', intro:'Ink on water and thread on a loom.', designs:[
+    ['raked-ink','Raked Ink','The track floats as bands of ink on a marbling bath. The cursor is the stylus, and every hit it passes is pulled through the ink.'],
+    ['bar-loom','Bar Loom','The track is folded at its bar length and woven: across is the whole track, down is one bar. A steady kick makes even bands, and a fill shows as a flaw in the cloth.']
+  ]}
+];
+
 const updates = [
+  ['waveform','Twenty animated designs in six categories draw the waveform and the cursor as one picture.'],
   ['simplaylist','List adds space above and below each album. A pointer in Grid shows which album is open.'],
   ['simplaylist','Three display styles and faster opening for long playlists.','2.0.0','8 Dec 2026'],
   ['shell','The compact title bar now curves around the window buttons.'],

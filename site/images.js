@@ -67,7 +67,27 @@ const images = new Set([
   "wave-glow.webp",
   "wave.webp",
   "waveform-layered-split.png",
-  "waveform-twotone-split.png"
+  "waveform-twotone-split.png",
+  "waveform/assay.webp",
+  "waveform/bar-loom.webp",
+  "waveform/branched-flow.webp",
+  "waveform/canyon-sun.webp",
+  "waveform/changes.webp",
+  "waveform/dedispersion.webp",
+  "waveform/draft.webp",
+  "waveform/event-display.webp",
+  "waveform/formation.webp",
+  "waveform/hysteresis.webp",
+  "waveform/light-band.webp",
+  "waveform/light-cone.webp",
+  "waveform/one-wind.webp",
+  "waveform/plasmodium.webp",
+  "waveform/polariscope.webp",
+  "waveform/raked-ink.webp",
+  "waveform/reference-beam.webp",
+  "waveform/rhyme-vault.webp",
+  "waveform/slit.webp",
+  "waveform/towfish.webp"
 ]);
 const dataFiles = {
   "data/pinkfloyd/frequencies.webp": 615234,
