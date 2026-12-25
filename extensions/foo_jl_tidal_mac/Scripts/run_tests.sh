@@ -104,6 +104,16 @@ core_cxx "${OBJCXX_FLAGS[@]}" -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000"
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/stream_resolver_tests"
 
+# The recorded sign-in scenarios. The test stands in for the clock, so MacClock.o stays out.
+echo "==> Compiling unit tests (AuthService)..."
+core_cxx "${OBJCXX_FLAGS[@]}" -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+    "$PROJECT_DIR/Tests/AuthServiceTests.mm" \
+    "$PROJECT_DIR/src/Services/TidalAuthService.mm" \
+    "$PROJECT_DIR/src/Core/KeychainHelper.mm" \
+    "${API_CLIENT_SOURCES[@]}" -Xlinker "$TEST_BUILD_DIR/MacExecutor.o" \
+    "${LINK_FLAGS[@]}" \
+    -o "$TEST_BUILD_DIR/auth_service_tests"
+
 echo "==> Compiling unit tests (Bridge)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BridgeTests.mm" \
@@ -151,6 +161,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/source_engine_tests"
 "$TEST_BUILD_DIR/dash_cache_tests"
 "$TEST_BUILD_DIR/stream_resolver_tests"
+"$TEST_BUILD_DIR/auth_service_tests"
 
 core_tests_build
 core_tests_run
