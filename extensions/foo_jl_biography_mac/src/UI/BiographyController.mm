@@ -27,10 +27,23 @@ using jl::biography::BiographyPanel;
 /// Around all of the panel's views: where none of them has a menu of its own, this one's comes up.
 @interface BiographyPanelView : NSView
 @property (nonatomic, copy, nullable) NSMenu * (^onMenu)(void);
+@property (nonatomic, copy, nullable) void (^onVisibility)(void);   // it may have changed
 @end
 @implementation BiographyPanelView
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     return self.onMenu ? self.onMenu() : nil;
+}
+- (void)viewDidHide {
+    [super viewDidHide];
+    if (self.onVisibility) self.onVisibility();
+}
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    if (self.onVisibility) self.onVisibility();
+}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    if (self.onVisibility) self.onVisibility();
 }
 @end
 
@@ -131,6 +144,10 @@ struct Views final : jl::biography::PanelView {
     self.containerView = [[BiographyPanelView alloc] initWithFrame:NSZeroRect];
     __weak typeof(self) weakSelf = self;
     self.containerView.onMenu = ^NSMenu *{ return [weakSelf panelMenu]; };
+    // Not at once: a panel that is only moved is without a window for a moment.
+    self.containerView.onVisibility = ^{
+        jl::biography::services().executor->postMain([weakSelf] { [weakSelf updateVisibility]; });
+    };
 
     self.backButton = [NSButton buttonWithTitle:@"" target:self action:@selector(goBack:)];
     self.backButton.image = [NSImage imageWithSystemSymbolName:@"chevron.left" accessibilityDescription:nil];
@@ -146,6 +163,7 @@ struct Views final : jl::biography::PanelView {
     // Create state views with zero frame
     self.contentView = [[BiographyContentView alloc] initWithFrame:NSZeroRect];
     self.contentView.delegate = self;
+    self.contentView.textSize = jl::biography::readTextSize(jl::biography::settings());
     self.loadingView = [[BiographyLoadingView alloc] initWithFrame:NSZeroRect];
     self.errorView = [[BiographyErrorView alloc] initWithFrame:NSZeroRect];
     self.errorView.delegate = self;
@@ -171,6 +189,11 @@ struct Views final : jl::biography::PanelView {
     _views.owner = self;
     _panel = std::make_unique<BiographyPanel>(_views, jl::biography::artistPages(), jl::biography::services().executor);
     _panel->open();
+    _panel->setVisible(false);
+}
+
+- (void)updateVisibility {
+    _panel->setVisible(self.view.window != nil && !self.view.hiddenOrHasHiddenAncestor);
 }
 
 - (void)viewDidLoad {
@@ -185,8 +208,15 @@ struct Views final : jl::biography::PanelView {
         strongSelf->_panel->setTrack(jl::biography::artistWatch().artist(follow));
     };
     _artist = jl::biography::artistWatch().add(look);
-    _settings = jl::biography::settingsChanged().add([look](const jl::SettingsChange &) { look(); });
+    _settings = jl::biography::settingsChanged().add([weakSelf, look](const jl::SettingsChange &) { [weakSelf updateTextSize]; look(); });
     jl::biography::services().executor->postMain(look);
+}
+
+- (void)updateTextSize {
+    const CGFloat size = jl::biography::readTextSize(jl::biography::settings());
+    if (size == self.contentView.textSize) return;
+    self.contentView.textSize = size;
+    _panel->showAgain();
 }
 
 #pragma mark - What the panel shows

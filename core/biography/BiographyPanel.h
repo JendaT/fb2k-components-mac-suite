@@ -31,6 +31,9 @@ public:
     void open();                                                   // the first message, once the view is there
     // Looked up a moment later, if no other comes. Nothing, if there is no track, and a track without an artist show at once.
     void setTrack(const std::optional<ArtistQuery>& track);
+    // While the panel can't be seen, the track is only noted and nothing is asked. It can at first.
+    void setVisible(bool on);
+    void showAgain();                                              // the page, if there is one: the view looks different now
     void retry();                                                  // asks everybody again
     void pickImage(std::size_t index);                             // a click in the strip
     void pickText(BiographySource source);                         // shown first until another artist comes, if the source has a text
@@ -50,10 +53,12 @@ public:
 
 private:
     bool shows(const std::optional<ArtistQuery>& track) const;     // whether it would be the same lookup as track_'s
+    void start(std::optional<ArtistQuery> track);
     void visit(ArtistQuery query);
     void askNamesakes();
     void showChooser();
     void lookUp();
+    void ask();
     void told(const ArtistPage& page);
     void showPage();
     void showLoading();
@@ -66,8 +71,9 @@ private:
     std::optional<ArtistQuery> track_;                             // the one that counts
     std::optional<ArtistQuery> query_;                             // what is shown or looked up: track_, unless the user went on from there
     std::vector<ArtistQuery> back_;                                // the way he came
-    std::optional<std::optional<ArtistQuery>> next_;               // a track that waits for its moment, or for the end of stays_
-    bool stays_ = false;
+    std::optional<std::optional<ArtistQuery>> next_;               // a track that waits for its moment, or until the panel no longer stays and is visible
+    bool stays_ = false, visible_ = true;
+    bool resumes_ = false;                                         // what is shown is complete and stays until this lookup is, too
     MenuFacts menu_;                                               // of the last one
     struct MenuPicture { ArtistImage image; ArtistIdentity who; bool main = false; };
     std::optional<MenuPicture> menuPicture_;

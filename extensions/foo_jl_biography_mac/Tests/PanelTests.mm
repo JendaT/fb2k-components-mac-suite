@@ -90,7 +90,13 @@ static void stop() { player()->on_playback_stop(play_control::stop_reason_user);
 static NSViewController *newPanel(NSDictionary *parameters = @{@"mode": @"full"}) {
     ui_element_mac *element = fake::services<ui_element_mac>().at(0);
     NSViewController *panel = fb2k::unwrapNSObject(element->instantiate(fb2k::wrapNSObject(parameters)));
-    panel.view.frame = NSMakeRect(0, 0, 320, 400);
+    // A window that is never on the screen, and lives as long as the panel.
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 320, 400) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:YES];
+    window.releasedWhenClosed = NO;
+    window.contentView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
+    panel.view.frame = window.contentView.bounds;
+    [window.contentView addSubview:panel.view];
+    objc_setAssociatedObject(panel, "window", window, OBJC_ASSOCIATION_RETAIN);
     return panel;
 }
 
@@ -199,6 +205,7 @@ static void testOneArtist() {
     serve(services(@"Quiet Harbour", @"Slow songs."));
     metadb_handle *playing = by("Quiet Harbour");
     NSViewController *panel = newPanel();
+    pause_(0.05);
     player()->on_playback_new_track(playing);
     same(shown(panel), kNothing, @"nothing changes inside the callback");
     pause_(0.05);
@@ -679,6 +686,33 @@ static void testTwoPanels() {
     waitUntil(^BOOL { @synchronized (LocalProtocol.class) { return g_held.count == 0; } }, @"their request is stopped");
 }
 
+/// A page of JL Shell's that is behind another one, or a panel without a window.
+static void testHiddenPanel() {
+    NSViewController *panel = newPanel();
+    pause_(0.1);
+    NSView *around = panel.view.superview;
+    around.hidden = YES;
+    pause_(0.1);
+    serve(services(@"Behind", @"x"));
+    player()->on_playback_new_track(by("Before"));
+    player()->on_playback_new_track(by("Behind"));
+    staysAt(panel, kNothing, @"nothing changes");
+    same(asked(), @"", @"and nobody is asked");
+    around.hidden = NO;
+    NSString *whole = @"Behind | x | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Behind.jpg";
+    shows(panel, whole, @"in front");
+    waitUntil(^BOOL { return [asked() isEqual:@"audiodb audiodb deezer fanarttv id lastfm links"]; }, @"each is asked once");
+    [panel.view removeFromSuperview];
+    pause_(0.1);
+    player()->on_playback_new_track(by("Nowhere"));
+    staysAt(panel, whole, @"taken out");
+    serve(@{});
+    [around addSubview:panel.view];
+    shows(panel, @"empty: Nothing found for Nowhere", @"and put back");
+    stop();
+    shows(panel, kNothing, @"stopped");
+}
+
 static void testClosedPanel() {
     __weak NSViewController *closed = nil;
     serve(@{@"lastfm": @{@"hold": @YES}});
@@ -787,6 +821,16 @@ static void testSettings() {
     player()->on_playback_new_track(by("Quiet Setting"));
     NSString *whole = @"Quiet Setting | Slow songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Quiet Setting.jpg";
     shows(panel, whole, @"text and pictures");
+    NSTextView *article = [viewOf(panel, @"BiographyContentView") valueForKey:@"textView"];
+    const auto size = [&] { return [[article.textStorage attribute:NSFontAttributeName atIndex:article.string.length - 1 effectiveRange:nil] pointSize]; };
+    check(size() == 13, @"normal text");
+    choose(page, @"Size:", @"Very large");
+    check(size() == 17, @"larger at once");
+    NSViewController *later = newPanel();
+    shows(later, whole, @"a panel made later");
+    article = [viewOf(later, @"BiographyContentView") valueForKey:@"textView"];
+    check(size() == 17, @"has that size, too");
+    choose(page, @"Size:", @"Normal");
     click(page, @"Show pictures");
     shows(panel, [whole stringByReplacingOccurrencesOfString:@"strip Quiet Setting.jpg" withString:@"no strip"], @"no pictures");
     check(!control(page, @"Pictures from Deezer").enabled && !control(page, @"Include logos and banners").enabled, @"the rest of the section is off");
@@ -841,6 +885,7 @@ int main() {
         @autoreleasepool { testFailures(); }
         @autoreleasepool { testChanges(); }
         @autoreleasepool { testTwoPanels(); }
+        @autoreleasepool { testHiddenPanel(); }
         @autoreleasepool { testClosedPanel(); }
         @autoreleasepool { testPage(); }
         @autoreleasepool { testSettings(); }

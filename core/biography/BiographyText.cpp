@@ -45,26 +45,30 @@ static std::string noTextMessage(const ArtistPage& page) {
     return std::string(kBusyMessage);
 }
 
-std::vector<TextRun> articleText(const ArtistPage& page, const LocalCalendar& calendar) {
-    const Font body{.size = 13};
+double creditSize(double textSize) { return 10 * textSize / kNormalTextSize; }
+double captionSize(double textSize) { return 9 * textSize / kNormalTextSize; }
+
+std::vector<TextRun> articleText(const ArtistPage& page, const LocalCalendar& calendar, double textSize) {
+    const auto sized = [&](double normal) { return normal * textSize / kNormalTextSize; };
+    const Font body{.size = textSize}, noteFont{.size = sized(11)};
     std::vector<TextRun> runs;
     const auto gap = [&] { if (!runs.empty()) runs.push_back({"\n\n", std::nullopt, Role::Text}); };
-    if (!page.who.name.empty()) runs.push_back({page.who.name, Font{.size = 16, .weight = 700}, Role::Text});
+    if (!page.who.name.empty()) runs.push_back({page.who.name, Font{.size = sized(16), .weight = 700}, Role::Text});
     if (isGuessAmongSeveral(page.who)) {
-        runs.push_back({"\nSeveral artists are called " + page.who.name + ". This may be the wrong one.", Font{.size = 11}, Role::TertiaryText});
+        runs.push_back({"\nSeveral artists are called " + page.who.name + ". This may be the wrong one.", noteFont, Role::TertiaryText});
         if (page.canCorrect) {
-            runs.push_back({" ", Font{.size = 11}, Role::TertiaryText});
-            runs.push_back({"Choose...", Font{.size = 11}, Role::TertiaryText, kChooseArtist});
+            runs.push_back({" ", noteFont, Role::TertiaryText});
+            runs.push_back({"Choose...", noteFont, Role::TertiaryText, kChooseArtist});
         }
     }
     if (const std::string text = notes(page, calendar); !text.empty()) {
         if (!runs.empty()) runs.push_back({"\n", std::nullopt, Role::Text});
-        runs.push_back({text, Font{.size = 11}, Role::TertiaryText});
+        runs.push_back({text, noteFont, Role::TertiaryText});
     }
     if (!page.texts.empty()) { gap(); runs.push_back({page.texts.front().text, body, Role::SecondaryText}); }
     else if (!page.textPending) { gap(); runs.push_back({noTextMessage(page), body, Role::TertiaryText}); }
     if (!page.similar.empty()) {
-        const Font font{.size = 12};
+        const Font font{.size = sized(12)};
         gap();
         runs.push_back({"Similar artists: ", font, Role::TertiaryText});
         for (std::size_t i = 0; i < page.similar.size(); ++i) {

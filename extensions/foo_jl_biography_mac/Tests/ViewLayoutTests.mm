@@ -11,6 +11,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
+#import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import "../src/Core/ArtistImage.h"
 #import "../src/Core/ArtistImageCache.h"
@@ -213,14 +214,16 @@ static NSString *workedOut(NSString *kind, const Numbers &in) {
         return line(kind, in, out);
     }
     if ([kind isEqualToString:@"panel"]) {
-        const double bar = 8 + (in[2] > 0 ? in[2] + 4 : 0) + (in[3] != 0 ? 26 : 0) + 8;
-        return line(kind, in, numbers(asFrame(0, 0, w, bar), asFrame(0, h - in[4], w, in[4]), asFrame(0, bar, w, h - bar - in[4])));
+        // The text keeps 60 points as long as the tags, then the pictures, can go for it.
+        const double credit = 16 + (in[2] > 0 ? in[2] + 4 : 0), needed = credit + (in[3] != 0 ? 26 : 0) + in[4] + 60;
+        const double strip = h >= needed || h >= credit + in[4] + 60 ? in[4] : 0, bar = MIN(h, h >= needed ? credit + (in[3] != 0 ? 26 : 0) : credit);
+        return line(kind, in, numbers(asFrame(0, 0, w, bar), asFrame(0, h - strip, w, strip), asFrame(0, bar, w, h - bar - strip)));
     }
     if ([kind isEqualToString:@"bar"]) {
         double y = h - 8;
         Numbers out;
         if (in[2] >= 0) {
-            y -= in[2];
+            y = MAX(0, y - in[2]);
             add(out, asFrame(12, y, w - 24, in[2]));
             y -= 4;
         }
@@ -332,17 +335,62 @@ static void observeContent() {
             Numbers out = numbers(bar, gallery, frameOf(view, @"scrollView"));
             note(@"panel", in, out);
 
+            const BOOL tagged = ![[view valueForKey:@"tagsScrollView"] isHidden];
+            check(!tagged || parts & 2, @"no row without tags");
+            check(view.galleryView.hidden == (gallery.size.height == 0), @"what has no room is hidden");
             in = numbers(bar.size);
-            in.insert(in.end(), {credited ? source.size.height : -1, parts & 2 ? 1. : 0.});
+            in.insert(in.end(), {credited ? source.size.height : -1, tagged ? 1. : 0.});
             out = {};
             if (credited) add(out, source);
-            if (parts & 2) add(out, row);
+            if (tagged) add(out, row);
             note(@"bar", in, out);
             check([[[view valueForKey:@"tagsStack"] arrangedSubviews] count] == (parts & 2 ? 10u : 0u), @"ten tags at most");
-            if (parts & 2) check(frameOf(view, @"tagsStack").size.height == 22, @"the tags are as high as their row");
+            if (tagged) check(frameOf(view, @"tagsStack").size.height == 22, @"the tags are as high as their row");
             check([[[view valueForKey:@"tagsStack"] superview] isKindOfClass:NSClipView.class], @"the tags scroll");
         }
     }
+}
+
+/// What is left out for want of room comes back with it.
+static void testLowPanel() {
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 380, 600)];
+    jl::biography::ArtistPage data = page(2);
+    data.tags = {"ambient"};
+    show(view, data);
+    // T: tags, S: strip, C: credit
+    NSString *(^parts)(CGFloat, CGFloat) = ^(CGFloat width, CGFloat height) {
+        [view setFrameSize:NSMakeSize(width, height)];
+        [view layoutSubtreeIfNeeded];
+        check(frameOf(view, @"scrollView").size.height >= 60, @"the text has some lines");
+        return [NSString stringWithFormat:@"%@%@%@", [[view valueForKey:@"tagsScrollView"] isHidden] ? @"" : @"T", view.galleryView.hidden ? @"" : @"S",
+                                          [[view valueForKey:@"creditView"] isHidden] ? @"" : @"C"];
+    };
+    check([parts(380, 600) isEqual:@"TSC"], @"room for all");
+    check([parts(280, 225) isEqual:@"SC"], @"first the tags go");
+    check([parts(280, 200) isEqual:@"C"], @"then the pictures");
+    check([parts(220, 120) isEqual:@"C"], @"never the credit");
+    g_loads = [NSMutableArray array];
+    show(view, data);
+    data.images = page(3).images;
+    show(view, data);
+    check(g_loads.count == 0 && view.galleryView.hidden, @"nothing is loaded for a strip without room");
+    check([parts(380, 600) isEqual:@"TSC"] && g_loads.count == 3, @"all is back");
+}
+
+static void testTextSize() {
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
+    show(view, page(1));
+    NSTextView *article = [view valueForKey:@"textView"];
+    BiographyCreditView *credit = [view valueForKey:@"creditView"];
+    article.selectedRange = NSMakeRange(3, 5);
+    const CGFloat before = credit.frame.size.height;
+    view.textSize = 26;
+    show(view, page(1));
+    const auto size = [](NSTextView *text, NSUInteger at) { return [[text.textStorage attribute:NSFontAttributeName atIndex:at effectiveRange:nil] pointSize]; };
+    check(size(article, 0) == 32 && size(article, article.string.length - 1) == 26, @"name and text");
+    check(size(credit, 0) == 20 && credit.frame.size.height > before + 8, @"the credit, which gets the room");
+    check([[view.galleryView valueForKey:@"itemViews"][0] captionSize] == 18, @"and the captions");
+    check(NSEqualRanges(article.selectedRange, NSMakeRange(3, 5)), @"what is selected stays");
 }
 
 static void observeArticle() {
@@ -660,6 +708,115 @@ static void testTextKeepsItsPlace() {
     check(scroll.contentView.bounds.origin.y < 1, @"another text is shown from its start");
 }
 
+static NSEvent *pressed(NSString *characters, unsigned short code) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil
+                          characters:characters charactersIgnoringModifiers:characters isARepeat:NO keyCode:code];
+}
+static NSString *arrow(unichar key) { return [NSString stringWithCharacters:&key length:1]; }
+
+@interface NotingStripDelegate : NSObject <ArtistGalleryViewDelegate>
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *opened;
+@end
+@implementation NotingStripDelegate
+- (void)galleryView:(ArtistGalleryView *)view didSelectImageAtIndex:(NSUInteger)index { [self.opened addObject:@(index)]; }
+@end
+
+/// The keyboard and VoiceOver.
+static void testStripWithoutAMouse() {
+    g_waiting = [NSMutableArray array];
+    NSView *panel = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
+    ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:panel.bounds];
+    [panel addSubview:strip];
+    NSWindow *window = windowWith(panel);
+    NotingStripDelegate *delegate = [[NotingStripDelegate alloc] init];
+    delegate.opened = [NSMutableArray array];
+    strip.delegate = delegate;
+    check(!strip.acceptsFirstResponder, @"nothing to go to");
+    strip.isLoading = YES;
+    check(!strip.acceptsFirstResponder, @"nor among placeholders");
+    for (NSView *item in [strip valueForKey:@"itemViews"]) check(!item.isAccessibilityElement, @"which VoiceOver passes by");
+    strip.images = imagesNamed(@"", 12);
+    [strip layoutSubtreeIfNeeded];
+    NSArray<NSView *> *(^items)(void) = ^{ return [strip valueForKey:@"itemViews"]; };
+    // The indexes of the tiles that have the keyboard.
+    NSString *(^focused)(void) = ^{
+        NSMutableArray *all = [NSMutableArray array];
+        for (NSView *item in items()) if ([[item valueForKey:@"hasFocus"] boolValue]) [all addObject:[[item valueForKey:@"index"] stringValue]];
+        return [all componentsJoinedByString:@" "];
+    };
+    for (NSView *item in items()) check(item.isAccessibilityElement && [item.accessibilityRole isEqual:NSAccessibilityButtonRole] && item.accessibilityLabel.length > 0, @"each is a button with a name");
+    check([focused() isEqual:@""], @"no ring without the keyboard");
+    check([window makeFirstResponder:strip] && [focused() isEqual:@"0"], @"the first one");
+    [strip keyDown:pressed(arrow(NSRightArrowFunctionKey), kVK_RightArrow)];
+    [strip keyDown:pressed(arrow(NSRightArrowFunctionKey), kVK_RightArrow)];
+    [strip keyDown:pressed(arrow(NSLeftArrowFunctionKey), kVK_LeftArrow)];
+    check([focused() isEqual:@"1"] && strip.accessibilityFocusedUIElement == items()[1] && items()[1].isAccessibilityFocused, @"arrows");
+    [strip keyDown:pressed(@" ", kVK_Space)];
+    [strip keyDown:pressed(arrow(NSEndFunctionKey), kVK_End)];
+    [strip keyDown:pressed(@"\r", kVK_Return)];
+    check([delegate.opened isEqual:(@[@1, @11])], @"Space and Return open");
+    NSScrollView *scroll = [strip valueForKey:@"scrollView"];
+    check(NSContainsRect(scroll.documentVisibleRect, items()[11].frame), @"it comes into sight");
+    strip.images = [@[imagesNamed(@"new", 1)[0]] arrayByAddingObjectsFromArray:imagesNamed(@"", 12)];
+    check([focused() isEqual:@"12"], @"the same picture keeps it");
+    g_waiting = [NSMutableArray array];
+    strip.images = imagesNamed(@"other", 3);
+    [strip layoutSubtreeIfNeeded];
+    check([focused() isEqual:@"0"], @"of others the first");
+    g_waiting[0](nil, ArtistImageOutcomeNoPicture);
+    check([focused() isEqual:@"1"], @"one that goes leaves it to the next");
+    [items()[1] setAccessibilityFocused:YES];
+    check([focused() isEqual:@"2"], @"VoiceOver moves it");
+    check([items()[1] accessibilityPerformPress] && [delegate.opened.lastObject isEqual:@2], @"and presses");
+    [window makeFirstResponder:nil];
+    check([focused() isEqual:@""], @"the keyboard is elsewhere");
+}
+
+static void testStripScrolling() {
+    ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
+    strip.images = imagesNamed(@"", 2);
+    [strip layoutSubtreeIfNeeded];
+    check(strip.layer.mask == nil, @"all is in sight");
+    strip.images = imagesNamed(@"", 12);
+    [strip layoutSubtreeIfNeeded];
+    NSArray<NSNumber *> *(^edges)(void) = ^{ return [(CAGradientLayer *)strip.layer.mask locations]; };
+    // How much of the strip shows at its edges.
+    NSString *(^alphas)(void) = ^{
+        NSMutableArray *all = [NSMutableArray array];
+        for (id colour in [(CAGradientLayer *)strip.layer.mask colors]) [all addObject:@(CGColorGetAlpha((__bridge CGColorRef)colour)).stringValue];
+        return [all componentsJoinedByString:@" "];
+    };
+    check([alphas() isEqual:@"1 1 1 0"] && fabs(edges()[2].doubleValue - (1 - 24. / 320)) < 1e-9 && strip.layer.mask.frame.size.width == 320, @"more on the right");
+    NSScrollView *scroll = [strip valueForKey:@"scrollView"];
+    void (^turn)(int) = ^(int lines) {
+        CGEventRef event = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitLine, 1, lines);
+        [scroll scrollWheel:[NSEvent eventWithCGEvent:event]];
+        CFRelease(event);
+    };
+    g_loads = [NSMutableArray array];
+    turn(-5);
+    check(scroll.documentVisibleRect.origin.x >= 40 && [alphas() isEqual:@"0 1 1 0"], @"an ordinary wheel goes sideways");
+    turn(-100);
+    check(NSMaxX(scroll.documentVisibleRect) == scroll.documentView.frame.size.width && [alphas() isEqual:@"0 1 1 1"] && g_loads.count > 0, @"to the end");
+    turn(100);
+    check(scroll.documentVisibleRect.origin.x == 0, @"and back");
+}
+
+/// The tiles' ground is a layer's colour, which doesn't change by itself.
+static void testAppearance() {
+    ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
+    NSWindow *window = windowWith(strip);
+    strip.images = imagesNamed(@"", 1);
+    const auto grey = [&] {
+        NSColor *ground = [NSColor colorWithCGColor:[[strip valueForKey:@"itemViews"][0] layer].backgroundColor];
+        return [ground colorUsingColorSpace:NSColorSpace.sRGBColorSpace].redComponent;
+    };
+    window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+    const CGFloat light = grey();
+    window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    check(light < 0.5 && grey() > 0.5, [NSString stringWithFormat:@"the ground follows: %g, %g", light, grey()]);
+}
+
 static void testThumbnails() {
     g_loads = [NSMutableArray array];
     g_waiting = [NSMutableArray array];
@@ -868,6 +1025,10 @@ static void testLightboxCredit() {
     g_waiting.lastObject([[NotingImage alloc] initWithSize:NSMakeSize(640, 480)], ArtistImageOutcomeThere);
     [view layoutSubtreeIfNeeded];
     check(!credit.hidden && [credit.string hasPrefix:@"Photo: Unknown author"], @"and has its own");
+    NSArray<NSAccessibilityCustomAction *> *actions = view.accessibilityCustomActions;
+    check([[actions valueForKey:@"name"] isEqual:(@[@"Previous Picture", @"Close"])], @"what VoiceOver can do");
+    check(actions[0].handler() && box.currentIndex == 0, @"it goes back");
+    check(actions[1].handler() && closed == 1, [NSString stringWithFormat:@"and closes: %d", closed]);
 }
 
 static void testLightboxNavigation() {
@@ -933,6 +1094,11 @@ int main(int argc, const char *argv[]) {
         observeArticle();
         observeStrip();
         testStripVisibility();
+        testStripWithoutAMouse();
+        testStripScrolling();
+        testAppearance();
+        testLowPanel();
+        testTextSize();
         testTextKeepsItsPlace();
         testThumbnails();
         testThumbnailsThatFail();

@@ -80,6 +80,17 @@ TEST(article) {
     CHECK_EQ(flat(page), "No biography available.");
 }
 
+TEST(sizes) {
+    const ArtistPage page{.who = {.name = "Echo", .certainty = Certainty::Guess, .namesakes = {{.mbid = "a"}, {.mbid = "b"}}},
+                          .texts = {{.source = BiographySource::LastFm, .text = "x", .nameOnly = true}}, .canCorrect = true, .similar = {{.name = "Tide"}}};
+    std::vector<double> normal, large;
+    for (const TextRun& run : articleText(page, Calendar())) if (run.font) normal.push_back(run.font->size);
+    for (const TextRun& run : articleText(page, Calendar(), 26)) if (run.font) large.push_back(run.font->size);
+    CHECK(normal == std::vector<double>({16, 11, 11, 11, 11, 13, 12, 12}));
+    CHECK(large == std::vector<double>({32, 22, 22, 22, 22, 26, 24, 24}));
+    CHECK(creditSize(13) == 10 && creditSize(26) == 20 && captionSize(13) == 9 && captionSize(26) == 18);
+}
+
 TEST(notes_under_the_name) {
     ArtistPage page{.who = {.name = "Echo"}, .texts = {{.source = BiographySource::LastFm, .text = "x", .severalArtists = true}}};
     CHECK_EQ(flat(page), "Echo\nThis text may mix several artists called Echo.\n\nx");

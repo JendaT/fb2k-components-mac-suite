@@ -102,17 +102,30 @@ TEST(panel) {
         Numbers got;
         for (const Rect& r : {layout.bottomBar, layout.gallery, layout.text}) add(got, asFrame(r));
         compare(got, l);
-        CHECK_EQ(layout.lineWidth, l.in[0] - 24);
+        CHECK_EQ(layout.lineWidth, std::max(0.0, l.in[0] - 24));
     }
     CHECK_EQ(kMaxTags, 10);
 }
 
-// A known fault: with less height than the bar and the pictures need, the text's view covers them.
-TEST(panelTooLow) {
-    const auto layout = panelLayout({300, 100}, 14, true, 120);
-    CHECK_EQ(layout.text.h, -80.0);
-    CHECK(intersects(asFrame(layout.text), layout.gallery));
-    CHECK(intersects(asFrame(layout.text), layout.bottomBar));
+// First the tags go, then the pictures, never the credit.
+TEST(lowPanels) {
+    const auto roomy = panelLayout({380, 600}, 13, true, 120);
+    CHECK(roomy.tags && roomy.gallery == Rect(0, 480, 380, 120) && roomy.text == Rect(0, 60, 380, 420));
+    const auto low = panelLayout({280, 200}, 13, true, 120);
+    CHECK(!low.tags && low.gallery.h == 0 && low.bottomBar == Rect(0, 0, 280, 34) && low.text == Rect(0, 34, 280, 166));
+    const auto lower = panelLayout({280, 214}, 13, true, 120);     // the text has its 60 without the tags
+    CHECK(!lower.tags && lower.gallery.h == 120 && lower.text == Rect(0, 34, 280, 60));
+    CHECK(panelLayout({280, 240}, 13, true, 120).tags && !panelLayout({280, 239}, 13, true, 120).tags);
+    CHECK(panelLayout({280, 213}, 13, false, 120).gallery.h == 0);
+    const auto drawer = panelLayout({220, 120}, 26, true, 120);    // the lowest one of JL Shell
+    CHECK(!drawer.tags && drawer.gallery.h == 0 && drawer.bottomBar == Rect(0, 0, 220, 46) && drawer.text == Rect(0, 46, 220, 74));
+    for (double h = 0; h < 260; ++h) {
+        const auto l = panelLayout({220, h}, 26, true, 120);
+        CHECK(l.text.h >= 0 && l.text.y == l.bottomBar.h && l.gallery.y == l.text.y + l.text.h && l.gallery.y + l.gallery.h == h);
+        CHECK(h < 106 || l.text.h >= 60);
+        const auto bar = bottomBarLayout({220, l.bottomBar.h}, 26, l.tags);
+        CHECK(bar.credit && bar.credit->y >= 0 && (h < 26 || bar.credit->y + 26 <= l.bottomBar.h));
+    }
 }
 
 TEST(bottomBar) {
@@ -173,6 +186,28 @@ TEST(strip) {
     CHECK_EQ(stripHeight(true, 0), 120.0);
     CHECK_EQ(kSkeletonCount, 3);
     CHECK(placeholderIcon({120, 100}) == Rect{48, 38, 24, 24});
+}
+
+TEST(keyboardInTheStrip) {
+    CHECK(stripFocus(Key::Right, 0, 3) == 1u && stripFocus(Key::Right, 2, 3) == 2u);
+    CHECK(stripFocus(Key::Left, 2, 3) == 1u && stripFocus(Key::Left, 0, 3) == 0u);
+    CHECK(stripFocus(Key::Home, 2, 3) == 0u && stripFocus(Key::End, 0, 3) == 2u);
+    CHECK(!stripFocus(Key::Up, 0, 3) && !stripFocus(Key::Character, 0, 3) && !stripFocus(Key::Right, 0, 0));
+}
+
+TEST(wheelOverTheStrip) {
+    CHECK(wheelScroll(100, {.dy = -2}, 320, 1000) == 180.0 && wheelScroll(100, {.dy = 1}, 320, 1000) == 60.0);
+    CHECK(wheelScroll(100, {.dy = -0.1}, 320, 1000) == 140.0);     // a slow turn
+    CHECK(wheelScroll(20, {.dy = 3}, 320, 1000) == 0.0 && wheelScroll(670, {.dy = -3}, 320, 1000) == 680.0);
+    CHECK(wheelScroll(0, {.dy = -3}, 320, 320) == 0.0);
+    CHECK(!wheelScroll(100, {.dy = -2, .precise = true}, 320, 1000) && !wheelScroll(100, {.dx = 2}, 320, 1000) && !wheelScroll(100, {}, 320, 1000));
+}
+
+TEST(fadingEdges) {
+    CHECK(stripFades(0, 320, 320) == (StripFades{0, 0}) && stripFades(0, 320, 1000) == (StripFades{0, 24}));
+    CHECK(stripFades(300, 320, 1000) == (StripFades{24, 24}) && stripFades(680, 320, 1000) == (StripFades{24, 0}));
+    CHECK(stripFades(6, 320, 330) == (StripFades{6, 4}));          // it grows with what is hidden
+    CHECK(stripFades(-30, 320, 1000) == (StripFades{0, 24}) && stripFades(5, 0, 100) == (StripFades{0, 0}));
 }
 
 TEST(thumbnailsToLoad) {

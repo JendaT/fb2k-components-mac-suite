@@ -47,6 +47,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// The gallery view (for external access if needed)
 @property (nonatomic, strong, readonly) ArtistGalleryView *galleryView;
 
+/// Of the text, in points; the rest keeps its proportion to it. Counts from the next page on.
+@property (nonatomic) CGFloat textSize;
+
 /// Shows this page. The same text keeps its place, the same pictures their thumbnails.
 - (void)updateWithPage:(const jl::biography::ArtistPage &)page calendar:(const jl::LocalCalendar &)calendar;
 

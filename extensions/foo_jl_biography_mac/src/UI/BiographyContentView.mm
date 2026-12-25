@@ -36,12 +36,15 @@
     std::string _name, _text;                                      // of the article that is shown
     std::vector<jl::MenuItem> _texts;
     std::string _sourcePage;
+    CGFloat _shownSize;                                            // of the text that is shown
+    BOOL _hasStrip, _hasTags;                                      // if there is room for them
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
         [self setupUI];
+        self.textSize = jl::biography::kNormalTextSize;
     }
     return self;
 }
@@ -72,7 +75,6 @@
     self.bottomBar = [[NSView alloc] initWithFrame:NSZeroRect];
 
     self.creditView = [[BiographyCreditView alloc] initWithFrame:NSZeroRect];
-    [self.creditView setTextColor:NSColor.tertiaryLabelColor linkColor:NSColor.secondaryLabelColor size:10 alignment:NSTextAlignmentLeft];
     self.creditView.hidden = YES;
     __weak typeof(self) weakSelf = self;
     self.creditView.onTexts = ^{ [weakSelf openTextMenu]; };
@@ -125,15 +127,24 @@
     [self addSubview:self.scrollView];
 }
 
+- (void)setTextSize:(CGFloat)textSize {
+    _textSize = textSize;
+    [self.creditView setTextColor:NSColor.tertiaryLabelColor linkColor:NSColor.secondaryLabelColor size:jl::biography::creditSize(textSize) alignment:NSTextAlignmentLeft];
+    self.galleryView.captionSize = jl::biography::captionSize(textSize);
+    self.needsLayout = YES;
+}
+
 #pragma mark - Layout
 
 - (void)layout {
     [super layout];
 
-    CGFloat galleryHeight = self.galleryView.hidden ? 0 : self.galleryView.galleryHeight;
+    const CGFloat galleryHeight = _hasStrip ? self.galleryView.galleryHeight : 0;
     std::optional<double> credit;
     if (!self.creditView.hidden) credit = [self.creditView sizeForWidth:jl::biography::creditWidth(self.bounds.size.width)].height;
-    const auto layout = jl::biography::panelLayout(jl::size(self.bounds.size), credit, !self.tagsScrollView.hidden, galleryHeight);
+    const auto layout = jl::biography::panelLayout(jl::size(self.bounds.size), credit, _hasTags, galleryHeight);
+    self.tagsScrollView.hidden = !layout.tags;
+    self.galleryView.hidden = layout.gallery.h <= 0;
 
     self.bottomBar.frame = jl::cg(layout.bottomBar);
     [self layoutBottomBar:credit];
@@ -169,7 +180,7 @@
 
 - (void)updateWithPage:(const jl::biography::ArtistPage &)page calendar:(const jl::LocalCalendar &)calendar {
     NSMutableAttributedString *content = [[NSMutableAttributedString alloc] init];
-    for (const auto &run : jl::biography::articleText(page, calendar)) {
+    for (const auto &run : jl::biography::articleText(page, calendar, self.textSize)) {
         NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
         if (run.font) {
             attributes[NSFontAttributeName] = jl::font(*run.font);
@@ -179,7 +190,13 @@
         [content appendAttributedString:[[NSAttributedString alloc] initWithString:jl::ns(run.text) attributes:attributes]];
     }
     // Set only if it changes, for the sake of what is selected.
-    if (![self.textView.string isEqualToString:content.string]) [self.textView.textStorage setAttributedString:content];
+    const BOOL isSame = [self.textView.string isEqualToString:content.string];
+    if (!isSame || _shownSize != self.textSize) {
+        const NSRange selected = self.textView.selectedRange;
+        [self.textView.textStorage setAttributedString:content];
+        if (isSame) self.textView.selectedRange = selected;
+        _shownSize = self.textSize;
+    }
 
     const auto credit = jl::biography::pageCredit(page);
     [self.creditView showRuns:credit];
@@ -207,13 +224,13 @@
     if (page.images.empty()) {
         if (!page.imagesPending) [self.galleryView clear];
         else if (!self.galleryView.isLoading) self.galleryView.isLoading = YES;
-        self.galleryView.hidden = !page.imagesPending;
+        _hasStrip = page.imagesPending;
         return;
     }
     NSMutableArray<ArtistImage *> *images = [NSMutableArray arrayWithCapacity:page.images.size()];
     for (const auto &image : page.images) [images addObject:[[ArtistImage alloc] initWithCore:image]];
     if (self.galleryView.isLoading || ![self.galleryView.images isEqualToArray:images]) self.galleryView.images = images;
-    self.galleryView.hidden = NO;
+    _hasStrip = YES;
 }
 
 - (void)updateTags:(NSArray<NSString *> *)tags {
@@ -223,10 +240,7 @@
         [v removeFromSuperview];
     }
 
-    if (tags.count == 0) {
-        self.tagsScrollView.hidden = YES;
-        return;
-    }
+    _hasTags = tags.count > 0;
 
     // Show more tags since they're scrollable now
     NSUInteger max = MIN(tags.count, jl::biography::kMaxTags);
@@ -241,7 +255,6 @@
         tag.alignment = NSTextAlignmentCenter;
         [self.tagsStack addArrangedSubview:tag];
     }
-    self.tagsScrollView.hidden = NO;
 }
 
 - (void)openTextMenu {

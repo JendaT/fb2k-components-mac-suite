@@ -33,7 +33,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// - Fixed height (120px)
 /// - Single row with horizontal scrolling
 /// - Loading skeleton placeholders
-/// - Click to select image
+/// - Click to select image, or Space and Return on the one that the arrow keys lead to
 @interface ArtistGalleryView : NSView
 
 @property (nonatomic, weak, nullable) id<ArtistGalleryViewDelegate> delegate;
@@ -46,6 +46,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Height of the gallery (default 120px, 0 when there is nothing to show)
 @property (nonatomic, assign, readonly) CGFloat galleryHeight;
+
+/// Of the text on the thumbnails, in points
+@property (nonatomic) CGFloat captionSize;
 
 /// Scroll to show image at index
 - (void)scrollToIndex:(NSUInteger)index animated:(BOOL)animated;

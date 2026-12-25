@@ -18,5 +18,9 @@ struct TextRun {
     Role colour = Role::Text;
     int action = kNoAction;                                        // what a click on it does
 };
-std::vector<TextRun> articleText(const ArtistPage& page, const LocalCalendar& calendar);   // the artist's name, how sure or old this is, and the best text
+// The artist's name, how sure or old this is, and the best text, which has this size; the others keep their proportion to it.
+inline constexpr double kNormalTextSize = 13;
+std::vector<TextRun> articleText(const ArtistPage& page, const LocalCalendar& calendar, double textSize = kNormalTextSize);
+double creditSize(double textSize);                                // under the text
+double captionSize(double textSize);                               // on the thumbnails
 JL_COMPONENT_END

@@ -52,13 +52,18 @@ static NSString *const kTextsLink = @"texts";
     _attributes = @{NSFontAttributeName: [NSFont systemFontOfSize:size], NSForegroundColorAttributeName: plain, NSParagraphStyleAttributeName: style};
     self.linkTextAttributes = @{NSForegroundColorAttributeName: link, NSUnderlineStyleAttributeName: @(NSUnderlineStyleSingle),
                                 NSCursorAttributeName: NSCursor.pointingHandCursor};
+    [self writeRuns];
 }
 
 - (void)showRuns:(const std::vector<jl::biography::LinkRun> &)runs {
     if (runs == _runs) return;
     _runs = runs;
+    [self writeRuns];
+}
+
+- (void)writeRuns {
     NSMutableAttributedString *all = [[NSMutableAttributedString alloc] init];
-    for (const auto &run : runs) {
+    for (const auto &run : _runs) {
         NSMutableDictionary *attributes = [_attributes mutableCopy];
         NSURL *url = run.url.empty() ? nil : [NSURL URLWithString:jl::ns(run.url)];
         if (run.opensTexts) attributes[NSLinkAttributeName] = kTextsLink;

@@ -26,12 +26,17 @@ void BiographyPanel::setTrack(const std::optional<ArtistQuery>& track) {
         return;
     }
     next_ = track;
-    if (stays_) return;
-    if (!track || track->artists.empty()) {
-        next_.reset();
+    if (stays_ || !visible_) return;
+    if (!track || track->artists.empty()) { start(track); return; }
+    settle_ = executor_->after(kSettle, [this, track] { start(track); }, WhileTracking::Wait);
+}
+
+void BiographyPanel::start(std::optional<ArtistQuery> track) {
+    next_.reset();
+    track_ = query_ = track;
+    back_.clear();
+    if (artist().empty()) {
         interest_.reset();
-        track_ = query_ = track;
-        back_.clear();
         view_.showBack({});
         key_.clear();
         told_.reset();
@@ -39,12 +44,26 @@ void BiographyPanel::setTrack(const std::optional<ArtistQuery>& track) {
         showMessage(track ? std::string(kNoArtistTag) : emptyMessage({}), false);
         return;
     }
-    settle_ = executor_->after(kSettle, [this, track] {
-        next_.reset();
-        track_ = query_ = track;
-        back_.clear();
-        lookUp();
-    }, WhileTracking::Wait);
+    lookUp();
+}
+
+void BiographyPanel::setVisible(bool on) {
+    if (on == visible_) return;
+    visible_ = on;
+    if (!on) {
+        settle_.reset();
+        spinner_.reset();
+        interest_.reset();
+    } else if (next_ && !stays_) {
+        start(*next_);
+    } else if (!artist().empty()) {
+        if (told_ && !told_->pending()) { resumes_ = true; ask(); }
+        else lookUp();
+    }
+}
+
+void BiographyPanel::showAgain() {
+    if (shown_ == Shown::Page) showPage();
 }
 
 void BiographyPanel::lookUp() {
@@ -53,6 +72,11 @@ void BiographyPanel::lookUp() {
     told_.reset();
     shown_ = Shown::Before;
     spinner_ = executor_->after(kNoSpinner, [this] { showLoading(); });
+    resumes_ = false;
+    ask();
+}
+
+void BiographyPanel::ask() {
     interest_ = pages_->show(*query_, [this](const ArtistPage& page) { told(page); });
 }
 
@@ -83,6 +107,8 @@ void BiographyPanel::stay(bool on) {
 }
 
 void BiographyPanel::told(const ArtistPage& page) {
+    if (resumes_ && page.pending()) return;
+    resumes_ = false;
     key_ = page.who.key();
     told_ = page;
     // Each lookup starts with the name alone.
@@ -123,6 +149,7 @@ void BiographyPanel::showMessage(const std::string& text, bool retry) {
 
 void BiographyPanel::retry() {
     if (key_.empty()) return;
+    resumes_ = false;
     pages_->refresh(key_);
     showLoading();
 }

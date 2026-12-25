@@ -675,3 +675,91 @@ TEST(only_pictures_and_all_are_hidden) {
     w.pass(100);
     CHECK_EQ(w.view.take(), "PAGE Seen: - http://f http://g");
 }
+
+// Hidden, only the track is noted.
+TEST(a_hidden_panel) {
+    World w;
+    w.panel->setVisible(false);
+    CHECK_EQ(w.after("Other") + w.after("Quiet Harbour") + w.asked(), "");
+    w.panel->setVisible(true);
+    w.pass(0);
+    CHECK(!w.asked().empty());                                     // without the wait for the next track
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);
+    w.panel->setVisible(false);
+    CHECK_EQ(w.after(""), "");
+    w.panel->setVisible(true);
+    CHECK_EQ(w.view.take(), "No track playing");
+}
+
+TEST(hidden_before_its_moment) {
+    World w;
+    w.panel->setTrack(by("Quiet Harbour"));
+    w.panel->setVisible(false);
+    w.pass(9000);
+    CHECK_EQ(w.view.take() + w.asked(), "");
+    w.panel->setVisible(true);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);
+}
+
+TEST(hidden_while_it_loads) {
+    World w;
+    w.panel->setTrack(by("Quiet Harbour"));
+    w.executor->advance(kSettle);
+    w.executor->runAll();
+    w.panel->setVisible(false);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), "");
+    w.panel->setVisible(true);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);
+}
+
+// What failed isn't asked again while nobody looks.
+TEST(hidden_with_a_failure) {
+    World w;
+    w.allFail();
+    w.after("Quiet Harbour");
+    w.panel->setVisible(false);
+    w.forgetAsked();
+    w.pass(300'000);
+    w.network->set(true);
+    w.pass(1000);
+    CHECK_EQ(w.view.take() + w.asked(), "");
+}
+
+// Shown again, the page stays without a spinner or half a page in between.
+TEST(shown_again) {
+    World w;
+    w.after("Quiet Harbour");
+    w.panel->setVisible(false);
+    w.panel->setVisible(true);
+    w.panel->setVisible(true);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);
+    w.panel->setVisible(false);
+    w.store->clear();                                              // all of it is asked anew
+    w.panel->setVisible(true);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);
+    w.panel->setVisible(false);
+    CHECK_EQ(w.after("Quiet Harbour"), "");
+    w.panel->stay(true);
+    CHECK_EQ(w.after("Other"), "");
+    w.panel->setVisible(true);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);                               // it stays on its artist
+}
+
+TEST(the_view_looks_different) {
+    World w;
+    w.panel->showAgain();
+    CHECK_EQ(w.view.take(), "");
+    w.after("Quiet Harbour");
+    w.panel->showAgain();
+    CHECK_EQ(w.view.take(), kWhole);
+    w.after("");
+    w.panel->showAgain();
+    CHECK_EQ(w.view.take(), "");
+}

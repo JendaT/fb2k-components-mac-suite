@@ -97,6 +97,18 @@ static const CGFloat kCreditFontSize = 12.0;
     return [NSString stringWithFormat:@"Lightbox image viewer. %@", self.spokenText ?: self.counterText ?: @""];
 }
 
+- (NSArray<NSAccessibilityCustomAction *> *)accessibilityCustomActions {
+    NSMutableArray *all = [NSMutableArray array];
+    __weak typeof(self) weakSelf = self;
+    const auto add = [weakSelf, all](NSString *name, LightboxAction action) {
+        [all addObject:[[NSAccessibilityCustomAction alloc] initWithName:name handler:^BOOL { [weakSelf carryOut:action]; return YES; }]];
+    };
+    if (self.showLeftArrow) add(@"Previous Picture", LightboxAction::Previous);
+    if (self.showRightArrow) add(@"Next Picture", LightboxAction::Next);
+    add(@"Close", LightboxAction::Close);
+    return all;
+}
+
 - (void)setImage:(NSImage *)image {
     _image = image;
     _isOnLight = self.isLogo && image && BiographyNeedsLightGround(image);

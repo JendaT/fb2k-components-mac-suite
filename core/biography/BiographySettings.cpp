@@ -86,6 +86,7 @@ Rules readRules(SettingsStore& store, std::span<const std::string> system) {
 }
 
 Follow readFollow(SettingsStore& store) { return static_cast<Follow>(follow().read(store)); }
+double readTextSize(SettingsStore& store) { return static_cast<double>(textSize().read(store)); }
 std::uint64_t readPictureLimit(SettingsStore& store) { return static_cast<std::uint64_t>(pictureLimit().read(store)) * kMegabyte; }
 
 std::optional<Follow> followNamed(std::string_view name) {

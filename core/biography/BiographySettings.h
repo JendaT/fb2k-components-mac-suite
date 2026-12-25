@@ -27,6 +27,7 @@ inline constexpr const char* kKeyChoices = "foo_jl_biography.choices";   // JSON
 // A stored number that isn't on offer counts as the default, here and on the page.
 Rules readRules(SettingsStore& store, std::span<const std::string> system);   // system: its languages, the best first, as "cs-CZ"
 Follow readFollow(SettingsStore& store);
+double readTextSize(SettingsStore& store);                         // in points
 std::uint64_t readPictureLimit(SettingsStore& store);              // in bytes
 std::optional<Follow> followNamed(std::string_view name);          // in a layout: last, playing or selection. Nothing for others
 

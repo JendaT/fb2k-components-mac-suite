@@ -10,10 +10,12 @@ double creditWidth(double width);                                  // where the 
 double bottomBarHeight(std::optional<double> credit, bool tags);   // credit: the height of its text, if there is one
 
 struct PanelLayout {
-    Rect bottomBar, gallery;
-    Rect text;                                                     // its height is negative if the panel is too low for the other two
+    Rect bottomBar, gallery;                                       // gallery: without a height if it is left out
+    Rect text;
     double lineWidth = 0;                                          // of the text, inside its margins
+    bool tags = false;                                             // whether they are shown
 };
+// So that the text keeps some lines in a low panel, first the tags are left out, then the pictures. The credit never is.
 PanelLayout panelLayout(Size area, std::optional<double> credit, bool tags, double galleryHeight);
 
 struct BackLayout { Rect button, rest; };                          // rest: for all the others

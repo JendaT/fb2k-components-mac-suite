@@ -42,6 +42,7 @@ TEST(a_new_profile) {
     CHECK_EQ(readPictureLimit(*p.store), 200u * 1024 * 1024);
     for (const char* key : kSwitches) CHECK_EQ(p.value(key), key == std::string_view(kKeyLogos) ? 0.0 : 1.0);
     CHECK_EQ(p.value(kKeyTextSize), 13.0);
+    CHECK_EQ(readTextSize(*p.store), 13.0);
 }
 
 TEST(each_switch) {
@@ -75,6 +76,7 @@ TEST(each_choice) {
     CHECK(changeSetting(p.row(kKeyTextFirst), *p.store, 2) && p.rules().textFirst == Rules::TextFirst::AudioDb);
     CHECK(changeSetting(p.row(kKeyKeepDays), *p.store, 30) && p.rules().keepFor == std::chrono::hours(720));
     CHECK(changeSetting(p.row(kKeyPictureLimit), *p.store, 1000) && readPictureLimit(*p.store) == 1000u * 1024 * 1024);
+    CHECK(changeSetting(p.row(kKeyTextSize), *p.store, 17) && readTextSize(*p.store) == 17.0);
 }
 
 TEST(numbers_that_are_not_on_offer) {
@@ -88,6 +90,7 @@ TEST(numbers_that_are_not_on_offer) {
         CHECK(p.rules() == Rules{.languages = {"cs", "de"}});
         CHECK(readFollow(*p.store) == Follow::Last);
         CHECK_EQ(readPictureLimit(*p.store), 200u * 1024 * 1024);
+        CHECK_EQ(readTextSize(*p.store), 13.0);
         CHECK(!changeSetting(p.row(kKeyKeepDays), *p.store, static_cast<double>(wrong)));
     }
     Page p;                                                        // what another type was stored under reads as nothing, as an unreadable store does
