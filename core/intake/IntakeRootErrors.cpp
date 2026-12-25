@@ -1,13 +1,13 @@
 //
-//  IntakeRootErrors.mm
+//  IntakeRootErrors.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeRootErrors.h"
+#include "intake/IntakeRootErrors.h"
 
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 void RootErrorStore::set(const std::string &id, std::string text, IntakeStatus baseline,
                          std::optional<Clock::time_point> at) {
@@ -117,4 +117,4 @@ bool RootErrorStore::isTimeout(const std::string &id) const {
     return it != entries_.end() && it->second.timeout;
 }
 
-} // namespace intake
+JL_COMPONENT_END

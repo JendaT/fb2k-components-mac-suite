@@ -10,7 +10,6 @@
 //
 // TEST_DEPS: src/Core/IntakeMutationResult.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeRootErrors.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 

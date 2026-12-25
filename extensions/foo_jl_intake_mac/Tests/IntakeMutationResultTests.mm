@@ -22,7 +22,6 @@
 //  the status bar (activityResultFor, the ActivityModel), while its
 //  tooltips and console line keep the full E_CLI_TIMEOUT text.
 //
-// TEST_DEPS: src/Core/IntakeRootErrors.mm
 // TEST_DEPS: src/Core/IntakeActivity.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
@@ -32,7 +31,7 @@
 #include "../src/Core/IntakeActivity.h"
 #include "intake/IntakeErrorMap.h"
 #include "../src/Core/IntakeMutationResult.h"
-#include "../src/Core/IntakeRootErrors.h"
+#include "intake/IntakeRootErrors.h"
 #include "intake/IntakeStatusModel.h"
 #include "TestHarness.h"
 

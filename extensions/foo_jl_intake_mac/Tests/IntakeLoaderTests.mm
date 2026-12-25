@@ -54,7 +54,6 @@
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeSidecarMembers.mm src/Core/IntakeSnapshot.mm
 // TEST_DEPS: src/Core/IntakeLoadPolicy.mm src/Core/IntakeView.mm
-// TEST_DEPS: src/Core/IntakeRootErrors.mm
 // TEST_DEPS: src/Core/IntakeSwapPlanner.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
@@ -67,7 +66,7 @@
 #include "../src/Core/IntakeCliChoice.h"
 #include "../src/Core/IntakeLoader.h"
 #include "intake/IntakeLog.h"
-#include "../src/Core/IntakeRootErrors.h"
+#include "intake/IntakeRootErrors.h"
 #include "intake/IntakeWatchSet.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"

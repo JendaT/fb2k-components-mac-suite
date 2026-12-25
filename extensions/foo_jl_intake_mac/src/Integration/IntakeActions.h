@@ -374,7 +374,7 @@
 #include "intake/IntakeMutationLane.h"
 #include "../Core/IntakeNames.h"
 #include "../Core/IntakeProcess.h"
-#include "../Core/IntakeRootErrors.h"
+#include "intake/IntakeRootErrors.h"
 
 namespace intake JL_HIDDEN {
 

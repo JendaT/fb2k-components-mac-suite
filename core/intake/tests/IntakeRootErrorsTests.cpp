@@ -1,20 +1,16 @@
 //
-//  IntakeRootErrorsTests.mm
-//  foo_jl_intake_mac
+//  IntakeRootErrorsTests.cpp
+//  foo_jl_intake
 //
 //  RootErrorStore (IntakeRootErrors) by itself: which errors a status load
 //  keeps, shows and drops. The loader's and the actions' use of it is in
 //  IntakeLoaderTests and IntakeMutationResultTests.
 //
-// TEST_DEPS: src/Core/IntakePathNS.mm
-//
 
-#import <Foundation/Foundation.h>
+#include "intake/IntakeRootErrors.h"
+#include "intake/tests/Suite.h"
 
-#include "../src/Core/IntakeRootErrors.h"
-#include "TestHarness.h"
-
-using namespace intake;
+using namespace jl::intake;
 using Clock = RootErrorStore::Clock;
 
 static const Clock::time_point kStart = Clock::time_point() + std::chrono::hours(1);
@@ -104,11 +100,8 @@ static void testLoadFromBefore() {
     CHECK(r[0].lastError == "one", "the next load's status is the baseline");
 }
 
-int main() {
-    @autoreleasepool {
-        testSetAndClear();
-        testApply();
-        testLoadFromBefore();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testSetAndClear();
+    testApply();
+    testLoadFromBefore();
 }
