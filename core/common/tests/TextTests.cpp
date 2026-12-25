@@ -317,3 +317,65 @@ TEST(sameOnEveryPlatform) {
     }
     CHECK_EQ(marksAndNumbers.value, 0x22631A7064A90EA7);
 }
+
+TEST(decodedAsNSStringDoes) {
+    const auto decoded = [](std::string_view s) { return text::decodeLikeNSString(s).value_or("(nothing)"); };
+    CHECK_EQ(decoded(""), "");
+    CHECK_EQ(decoded("Ji\u0159\u00ED"), "Ji\u0159\u00ED");
+    CHECK_EQ(decoded("\uFEFFa\uFEFF"), "a\uFEFF");
+    CHECK_EQ(decoded("\uFEFF\uFEFFa"), "\uFEFFa");
+    CHECK_EQ(decoded("\xA9 1999"), "\uFFFD 1999");
+    CHECK_EQ(decoded("\uFEFF\u00E9\xA9"), "\u00E9\uFFFD");
+    CHECK_EQ(decoded("\u00A9"), "\u00A9");
+    for (const char* bad : {"\xE9", "a\xAE", "\xA9\xE9", "\xC3", "\xED\xA0\x80"}) CHECK_EQ(decoded(bad), "(nothing)");
+}
+
+namespace {
+std::vector<std::pair<std::size_t, std::size_t>> pairs(const std::vector<text::Match>& matches) {
+    std::vector<std::pair<std::size_t, std::size_t>> out;
+    for (const text::Match& m : matches) out.emplace_back(m.at, m.length);
+    return out;
+}
+std::vector<std::pair<std::size_t, std::size_t>> oneByOne(std::string_view s, std::string_view needle, unsigned flags) {
+    std::vector<std::pair<std::size_t, std::size_t>> out;
+    for (std::size_t from = 0; const auto m = text::find(s, needle, flags, from); from = m->at + m->length) {
+        if (m->length == 0) break;
+        out.emplace_back(m->at, m->length);
+    }
+    return out;
+}
+}
+
+TEST(allMatches) {
+    CHECK(text::findAll("abc", "", 0).empty() && text::findAll("", "a", 0).empty());
+    CHECK_EQ(text::findAll("aaaa", "aa", 0).size(), 2u);
+    CHECK_EQ(text::findAll("aAaA", "a", 0).size(), 2u);
+    CHECK_EQ(text::findAll("aAa\u00E1", "a", text::FoldCase).size(), 3u);
+    CHECK_EQ(text::findAll("aAa\u00E1", "a", text::FoldCase | text::FoldDiacritics).size(), 4u);
+    int found = 0;
+    for (std::uint64_t i = 0; i < 20000; ++i) {
+        test::TextSamples samples(i);
+        const std::u32string hay = samples.text() + samples.text() + samples.text();
+        const std::string s = test::TextSamples::utf8(hay);
+        const std::string needle = hay.empty() ? "1" : test::TextSamples::utf8(hay.substr(samples.below(static_cast<std::uint32_t>(hay.size())), 1 + samples.below(2)));
+        const std::string repeated = s + needle + s + needle;
+        for (unsigned flags = 0; flags < 8; ++flags) {
+            const auto all = pairs(text::findAll(repeated, needle, flags));
+            found += static_cast<int>(all.size());
+            if (all != oneByOne(repeated, needle, flags)) CHECK_EQ(test::TextSamples::utf8(hay) + " | " + needle + " | " + std::to_string(flags), "the same matches");
+        }
+    }
+    CHECK(found > 100000);
+}
+
+TEST(replacingLikeNSString) {
+    CHECK_EQ(text::replaceLikeNSString("a\u2019b\u2019\u0301c", "\u2019", "'"), "a'b\u2019\u0301c");   // the marked one stays
+    CHECK_EQ(text::replaceLikeNSString("a&amp;amp;b", "&amp;", "&"), "a&amp;b");
+    CHECK_EQ(text::replaceLikeNSString("A\u00E1a", "a", "", text::FoldCase | text::FoldDiacritics), "");
+    CHECK_EQ(text::replaceLikeNSString("\u00E9", "", "x"), "\u00E9");
+    // Read once: with a search from the start for each of them this takes minutes.
+    std::string s;
+    for (int i = 0; i < 100000; ++i) s += "\u00E9'1";
+    CHECK_EQ(text::replaceLikeNSString(s, "'", "").size(), 300000u);
+    CHECK_EQ(text::replaceLikeNSString(s, "1", "", text::FoldCase).size(), 300000u);
+}

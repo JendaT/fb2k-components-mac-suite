@@ -307,3 +307,56 @@ TEST(oldEncodings) {
         CHECK_EQ(text::fromWindows1250({&byte, 1}), czech.length ? utf8Of(czech) : std::string("\uFFFD"));
     }
 }
+
+TEST(decodesLikeNSString) {
+    int decoded = 0, signs = 0;
+    static constexpr std::string_view pieces[] = {"a", " ", "\xC3\xA9", "\xC2\xA9", "\xA9", "\xA9", "\xEF\xBB\xBF", "\xE2\x80\x99", "\xF0\x9F\x8E\xB5", "\xE9", "\xAE", "\xC3", "\xE2\x80", "\xF0\x9F"};
+    for (int i = 0; i < 100000; ++i) @autoreleasepool {
+        TextSamples samples(static_cast<std::uint64_t>(i));
+        std::string s;
+        // The later pieces make it unreadable: most texts go without them.
+        const std::uint32_t kinds = samples.below(4) ? 9 : static_cast<std::uint32_t>(std::size(pieces));
+        for (std::uint32_t n = samples.below(7); n; --n) s += pieces[samples.below(kinds)];
+        NSString* const theirs = [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding];
+        const auto ours = text::decodeLikeNSString(s);
+        CHECK_EQ(ours.has_value(), theirs != nil);
+        if (ours && theirs) CHECK_EQ(*ours, std::string(theirs.UTF8String));
+        decoded += ours.has_value();
+        signs += ours && *ours != s;
+    }
+    CHECK(decoded > 50000 && signs > 10000);
+}
+
+TEST(replacesLikeNSString) {
+    Tally replaced{"replaceLikeNSString"};
+    int splits = 0, foundOtherwise = 0;
+    for (int i = 0; i < 50000; ++i) @autoreleasepool {
+        TextSamples samples(static_cast<std::uint64_t>(i));
+        const std::u32string a = samples.text(), b = samples.text();
+        if (a.empty()) continue;
+        const std::u32string needle = a.substr(samples.below(static_cast<std::uint32_t>(a.size())), 1 + samples.below(2));
+        if (mayUseICU(needle)) continue;
+        const std::u32string hay = a + b + needle + a;
+        for (unsigned flags = 0; flags < 8; ++flags) {
+            NSString* const whole = foundation(TextSamples::utf16(hay));
+            NSString* const theirs = [whole stringByReplacingOccurrencesOfString:foundation(TextSamples::utf16(needle)) withString:@"<>" options:options(flags) range:NSMakeRange(0, whole.length)];
+            const char* const expected = theirs.UTF8String;
+            if (!expected) { ++splits; continue; }                 // half a character is left
+            const std::string got = text::replaceLikeNSString(TextSamples::utf8(hay), TextSamples::utf8(needle), "<>", flags);
+            // find itself differs for a few vowel signs that a mark of a third script follows.
+            if (got != expected) {
+                const std::string s = TextSamples::utf8(hay);
+                bool same = true;
+                for (std::size_t from = 0; const auto m = text::find(s, TextSamples::utf8(needle), flags, from); from = m->at + m->length) {
+                    const std::size_t unit = text::utf16Length(std::string_view(s).substr(0, from));
+                    const NSRange r = [whole rangeOfString:foundation(TextSamples::utf16(needle)) options:options(flags) range:NSMakeRange(unit, whole.length - unit)];
+                    same = same && r.location == text::utf16Length(std::string_view(s).substr(0, m->at)) && r.length == text::utf16Length(std::string_view(s).substr(m->at, m->length));
+                }
+                if (!same) { ++foundOtherwise; continue; }
+            }
+            replaced(got == expected, shown(hay) + "| " + shown(needle) + "flags " + std::to_string(flags));
+        }
+    }
+    std::printf("  %d not comparable, %d found elsewhere\n", splits, foundOtherwise);
+    CHECK(foundOtherwise < 30);
+}

@@ -162,3 +162,10 @@ TEST(theLocaleDoesNotMatter) {
     CHECK_EQ(num::leadingDouble("1,5"), 1.0);
     std::setlocale(LC_ALL, "C");
 }
+
+TEST(digitsAreThoseOfNSCharacterSet) {
+    NSCharacterSet* const digits = NSCharacterSet.decimalDigitCharacterSet;
+    int wrong = 0;
+    for (char32_t c = 0; c < 0x110000; ++c) wrong += num::isDecimalDigit(c) != [digits longCharacterIsMember:c];
+    CHECK_EQ(wrong, 0);
+}

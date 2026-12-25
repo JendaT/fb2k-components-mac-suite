@@ -766,8 +766,8 @@ std::vector<Letter> lettersOf(const Utf16& text, Index from) {
     return out;
 }
 
-std::optional<Range> findLetters(const Utf16& haystack, const Utf16& needle, Index from) {
-    const std::vector<Letter> a = lettersOf(haystack, from), b = lettersOf(needle, 0);
+// a: the haystack's letters from the start of the search on, b: the needle's.
+std::optional<Range> findLetters(const Utf16& haystack, std::span<const Letter> a, std::span<const Letter> b) {
     if (b.empty()) return std::nullopt;          // Indic signs alone: for these Foundation gives an empty match at 0
     const auto same = [](const Letter& x, const Letter& y) { return x.value == y.value; };
     for (auto it = a.begin(); (it = std::search(it, a.end(), b.begin(), b.end(), same)) != a.end(); ++it) {
@@ -787,8 +787,19 @@ public:
         if (isCollated_) flags_ = kEquivalent;
     }
 
+    // Each call is a search of its own. A later one may only begin behind the match before.
     std::optional<Range> find(Index from) {
-        if (isCollated_ && ignoresCase_) return findLetters(a_.text, b_.text, from);
+        if (isCollated_ && ignoresCase_) {
+            if (!hasLetters_) {
+                letters_ = lettersOf(a_.text, from);
+                needle_ = lettersOf(b_.text, 0);
+                hasLetters_ = true;
+            }
+            while (passed_ < letters_.size() && letters_[passed_].start < from) ++passed_;
+            return findLetters(a_.text, std::span(letters_).subspan(passed_), needle_);
+        }
+        last_ = {};
+        a_.foldAgainAt = 0;
         for (Index start = from; start < a_.text.size(); ++start) {
             // A match can't begin inside a character, but trying there changes what is folded last.
             if (matches(start) && ends(from) && !Utf16::isLow(a_.text.unit(start))) return Range{start, a_.at};
@@ -901,8 +912,10 @@ private:
 
     Side a_, b_;
     unsigned flags_;
-    bool ignoresCase_, isCollated_;
+    bool ignoresCase_, isCollated_, hasLetters_ = false;
     Last last_;
+    std::vector<Letter> letters_, needle_;
+    std::size_t passed_ = 0;                     // letters before the search
 };
 
 std::string mapCase(std::string_view s, bool toUpper) {
@@ -1000,6 +1013,25 @@ std::string replaceInvalidUtf8(std::string_view s) {
         i += d.length;
     }
     return out.append(s, copied);
+}
+
+std::optional<std::string> decodeLikeNSString(std::string_view bytes) {
+    constexpr std::string_view kMark = "\xEF\xBB\xBF";
+    std::string out;
+    if (isValidUtf8(bytes)) out = bytes;
+    else {
+        for (std::size_t i = 0; i < bytes.size();) {
+            const auto lead = static_cast<unsigned char>(bytes[i]);
+            const bool isSign = lead == 0xA9;
+            const std::size_t length = isSign || lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+            if (isSign) append(out, kReplacement);
+            else out += bytes.substr(i, length);
+            i += length;
+        }
+        if (!isValidUtf8(out)) return std::nullopt;
+    }
+    if (out.starts_with(kMark)) out.erase(0, kMark.size());
+    return out;
 }
 
 std::optional<std::u16string> toUtf16(std::string_view s) {
@@ -1212,6 +1244,43 @@ std::optional<Match> find(std::string_view haystack, std::string_view needle, un
     const std::string_view rest = haystack.substr(from);
     const std::size_t at = byteOffsetOfUtf16(rest, static_cast<std::size_t>(found->start) - skipped);
     return Match{from + at, byteOffsetOfUtf16(rest.substr(at), static_cast<std::size_t>(found->end - found->start))};
+}
+
+std::vector<Match> findAll(std::string_view haystack, std::string_view needle, unsigned flags) {
+    std::vector<Match> out;
+    if (needle.empty()) return out;
+    if (isAscii(needle) && isAscii(haystack)) {
+        const auto same = [ignoresCase = (flags & FoldCase) != 0](char a, char b) { return ignoresCase ? lowerAscii(a) == lowerAscii(b) : a == b; };
+        for (auto it = haystack.begin(); (it = std::search(it, haystack.end(), needle.begin(), needle.end(), same)) != haystack.end(); it += static_cast<Index>(needle.size()))
+            out.push_back({static_cast<std::size_t>(it - haystack.begin()), needle.size()});
+        return out;
+    }
+    Finder finder(haystack, needle, flags);
+    Index unit = 0;                              // where the last match ended, in UTF-16 and in bytes
+    std::size_t byte = 0;
+    const auto advance = [&](Index to) {
+        byte += byteOffsetOfUtf16(haystack.substr(byte), static_cast<std::size_t>(to - unit));
+        unit = to;
+        return byte;
+    };
+    while (byte < haystack.size()) {
+        const auto found = finder.find(unit);
+        if (!found || found->end <= unit) break;
+        const std::size_t at = advance(found->start);
+        out.push_back({at, advance(found->end) - at});
+    }
+    return out;
+}
+std::string replaceLikeNSString(std::string_view s, std::string_view from, std::string_view to, unsigned flags) {
+    std::string out;
+    out.reserve(s.size());
+    std::size_t copied = 0;
+    for (const Match& m : findAll(s, from, flags)) {
+        out.append(s, copied, m.at - copied);
+        out += to;
+        copied = m.at + m.length;
+    }
+    return out.append(s, copied);
 }
 
 bool equalFolded(std::string_view a, std::string_view b, unsigned flags) {

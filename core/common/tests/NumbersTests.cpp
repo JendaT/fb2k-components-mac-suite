@@ -224,3 +224,10 @@ TEST(clampToInt32Saturates) {
     CHECK_EQ(num::clampToInt32(2147483648), 2147483647);
     CHECK_EQ(num::clampToInt32(kMin), std::numeric_limits<std::int32_t>::min());
 }
+
+TEST(digitsOfAnyScript) {
+    CHECK(num::isDecimalDigit('0') && num::isDecimalDigit('9') && num::isDecimalDigit(0xFF19) && num::isDecimalDigit(0x1D7FF));
+    CHECK(!num::isDecimalDigit('/') && !num::isDecimalDigit(':') && !num::isDecimalDigit(0xB2) && !num::isDecimalDigit(0x1D800) && !num::isDecimalDigit(0));
+    CHECK(num::areDecimalDigits("0123456789") && num::areDecimalDigits("\u0661\uFF12\U0001D7CE"));
+    for (const char* no : {"", "1a", "1 ", "-1", "1\u0301", "1\xFF"}) CHECK(!num::areDecimalDigits(no));
+}

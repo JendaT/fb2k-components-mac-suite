@@ -1,4 +1,5 @@
 #include "common/Numbers.h"
+#include "common/Text.h"
 #include <algorithm>
 #include <bit>
 #include <charconv>
@@ -18,6 +19,14 @@ constexpr std::uint16_t kZeros[] = {
     0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66,
     0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50,
     0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10};
+
+// The digits above U+FFFF, which NSString doesn't read as numbers.
+constexpr struct { std::uint32_t first, count; } kHighDigits[] = {
+    {0x104A0, 10}, {0x10D30, 10}, {0x10D40, 10}, {0x11066, 10}, {0x110F0, 10}, {0x11136, 10}, {0x111D0, 10}, {0x112F0, 10},
+    {0x11450, 10}, {0x114D0, 10}, {0x11650, 10}, {0x116C0, 10}, {0x116D0, 20}, {0x11730, 10}, {0x118E0, 10}, {0x11950, 10},
+    {0x11BF0, 10}, {0x11C50, 10}, {0x11D50, 10}, {0x11DA0, 10}, {0x11DE0, 10}, {0x11F50, 10}, {0x16130, 10}, {0x16A60, 10},
+    {0x16AC0, 10}, {0x16B50, 10}, {0x16D70, 10}, {0x1CCF0, 10}, {0x1D7CE, 50}, {0x1E140, 10}, {0x1E2F0, 10}, {0x1E4F0, 10},
+    {0x1E5F1, 10}, {0x1E950, 10}, {0x1FBF0, 10}};
 
 struct Character { std::uint32_t code = 0; std::size_t size = 0; };
 
@@ -203,6 +212,22 @@ std::string signedText(double v, std::string magnitude) {
     return magnitude;
 }
 std::string notFinite(double v) { return std::isnan(v) ? "nan" : v < 0 ? "-inf" : "inf"; }
+}
+
+bool isDecimalDigit(char32_t c) {
+    if (c > 0xFFFF) return std::ranges::any_of(kHighDigits, [&](const auto& r) { return c >= r.first && c - r.first < r.count; });
+    const auto* after = std::upper_bound(std::begin(kZeros), std::end(kZeros), c);
+    return after != std::begin(kZeros) && c - *(after - 1) <= 9;
+}
+bool areDecimalDigits(std::string_view s) {
+    const auto units = text::toUtf16(s);
+    if (!units || units->empty()) return false;
+    for (std::size_t i = 0; i < units->size(); ++i) {
+        char32_t c = (*units)[i];
+        if (c >= 0xD800 && c < 0xDC00) c = ((c - 0xD7C0) << 10) + ((*units)[++i] - 0xDC00u);
+        if (!isDecimalDigit(c)) return false;
+    }
+    return true;
 }
 
 std::optional<std::int64_t> parseInt(std::string_view s, int base) { return whole<std::int64_t>(s, base); }

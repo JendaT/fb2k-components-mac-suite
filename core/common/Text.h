@@ -5,6 +5,9 @@ namespace text {
 // UTF-8 and UTF-16
 bool isValidUtf8(std::string_view s);
 std::string replaceInvalidUtf8(std::string_view s);                 // U+FFFD for each bad sequence
+// What -[NSString initWithBytes:length:encoding:] makes of it, for text that keys and scrobbles were made from: without a
+// leading U+FEFF, and U+FFFD for a byte A9 on its own, the Latin-1 copyright sign. Nothing if it is no UTF-8 even so.
+std::optional<std::string> decodeLikeNSString(std::string_view bytes);
 std::optional<std::u16string> toUtf16(std::string_view s);          // nullopt if invalid
 std::string fromUtf16(std::u16string_view s);                       // lone surrogate becomes U+FFFD
 std::size_t utf16Length(std::string_view s);                        // what -[NSString length] gives
@@ -25,6 +28,9 @@ struct Match { std::size_t at, length; };                           // bytes of 
 // FoldCase then ignores marks and width too, and takes "\u2019" for "'" and "\u00E6" for "ae". This way is followed only
 // in part for those three scripts, for characters from U+3400 on and without FoldCase: TextFoundationTests.mm has a list.
 std::optional<Match> find(std::string_view haystack, std::string_view needle, unsigned flags, std::size_t from = 0);   // rangeOfString:, normalization-aware
+std::vector<Match> findAll(std::string_view haystack, std::string_view needle, unsigned flags);   // each behind the one before; the text is read once
+// stringByReplacingOccurrencesOfString:, so a quote with a mark on it stays. replaceAll goes by the bytes.
+std::string replaceLikeNSString(std::string_view s, std::string_view from, std::string_view to, unsigned flags = 0);
 bool equalFolded(std::string_view a, std::string_view b, unsigned flags);
 int compareNumeric(std::string_view a, std::string_view b, unsigned flags);   // digit runs as numbers, no locale
 

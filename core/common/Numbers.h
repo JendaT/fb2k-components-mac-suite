@@ -10,6 +10,9 @@ std::optional<double> parseDouble(std::string_view s);   // decimal, no "inf" or
 // Digits of other scripts count, line breaks aren't space.
 std::int64_t leadingInt(std::string_view s);
 double leadingDouble(std::string_view s);
+// Of any script, as NSCharacterSet.decimalDigitCharacterSet has them. leadingInt reads only those up to U+FFFF.
+bool isDecimalDigit(char32_t c);
+bool areDecimalDigits(std::string_view s);            // false for an empty text and for what is no UTF-8
 // As on the Mac: rounded from the exact value, ties to even; "nan", "inf", "-inf"; a negative count means 6.
 std::string fixed(double v, int decimals);            // "%.*f"
 std::string significant(double v, int digits);        // "%.*g"
