@@ -310,6 +310,35 @@ static void observeContent() {
     }
 }
 
+static void observeArticle() {
+    struct Case { NSString *name, *biography, *summary; BiographySource source; NSString *shown; NSColor *colour; NSString *line; };
+    const Case cases[] = {
+        {@"Ørjan 🦊", @"Slow songs.", @"Slow.", BiographySourceWikipedia, @"Slow songs.", NSColor.secondaryLabelColor, @"Source: Wikipedia"},
+        {@"Ørjan 🦊", nil, @"Slow.", BiographySourceAudioDb, @"Slow.", NSColor.secondaryLabelColor, @"Source: TheAudioDB"},
+        {@"Ørjan 🦊", @"", @"Slow.", BiographySourceLastFm, @"No biography available.", NSColor.tertiaryLabelColor, @"Source: Last.fm"},
+        {@"Ørjan 🦊", nil, nil, BiographySourceUnknown, @"No biography available.", NSColor.tertiaryLabelColor, nil},
+    };
+    for (const Case &c : cases) {
+        BiographyDataBuilder *data = [[BiographyDataBuilder alloc] initWithArtistName:c.name];
+        data.biography = c.biography;
+        data.biographySummary = c.summary;
+        data.biographySource = c.source;
+        BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
+        [view updateWithBiographyData:[data build]];
+        NSTextStorage *text = [[view valueForKey:@"textView"] textStorage];
+        check([text.string isEqual:[NSString stringWithFormat:@"%@\n\n%@", c.name, c.shown]], @"the article's text");
+        const NSUInteger gap = c.name.length, body = gap + 2;
+        check([[text attribute:NSFontAttributeName atIndex:0 effectiveRange:nil] isEqual:[NSFont boldSystemFontOfSize:16]], @"the name's font");
+        check([[text attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:nil] isEqual:NSColor.labelColor], @"the name's colour");
+        check([text attribute:NSForegroundColorAttributeName atIndex:gap effectiveRange:nil] == nil, @"the gap has no colour");
+        check(![[text attribute:NSFontAttributeName atIndex:gap effectiveRange:nil] isEqual:[NSFont boldSystemFontOfSize:16]], @"the gap has the text system's font");
+        check([[text attribute:NSFontAttributeName atIndex:body effectiveRange:nil] isEqual:[NSFont systemFontOfSize:13]], @"the text's font");
+        check([[text attribute:NSForegroundColorAttributeName atIndex:body effectiveRange:nil] isEqual:c.colour], @"the text's colour");
+        NSTextField *source = [view valueForKey:@"sourceLabel"];
+        check(source.hidden == (c.line == nil) && (!c.line || [source.stringValue isEqual:c.line]), @"the line with the source");
+    }
+}
+
 #pragma mark - Gallery strip
 
 static NSEvent *mouse(NSEventType type, NSPoint at) {
@@ -534,6 +563,7 @@ int main(int argc, const char *argv[]) {
         testTexts();
         observeStatusViews();
         observeContent();
+        observeArticle();
         observeStrip();
         testStripFaults();
         observeLightbox();
