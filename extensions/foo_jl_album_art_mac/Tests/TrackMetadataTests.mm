@@ -11,7 +11,10 @@
 #import "TestHarness.h"
 #import "../src/Core/TrackMetadata.h"
 
+#include "album_art/HostText.h"
+
 #include <initializer_list>
+#include <string>
 
 static TrackMetadata *MakeMetadata(NSString *artist, NSString *albumArtist,
                                    NSString *album, NSString *path) {
@@ -136,6 +139,32 @@ static void testMusicBrainzIDs(void) {
     CHECK_FALSE(MakeMetadata(@"A", @"", @"B", nil).hasMusicBrainzIDs, "no IDs");
 }
 
+// One U+FEFF in front goes when a tag is read (HostText.h); any further one is
+// part of the tag and of the search.
+static void testLeadingFEFF(void) {
+    TEST_CONTEXT("leading U+FEFF");
+
+    const std::string tag = jl::album_art::hostText("\xEF\xBB\xBF\xEF\xBB\xBFx").value_or("");
+    TrackMetadata *read = [[TrackMetadata alloc] initWithInfo:{.artist = tag, .albumArtist = tag, .album = tag, .title = tag,
+                                                               .releaseId = tag, .releaseGroupId = tag, .discogsReleaseId = tag}];
+    TrackMetadata *given = [[TrackMetadata alloc] initWithArtist:@"\uFEFFx"
+                                                     albumArtist:@"\uFEFFx"
+                                                           album:@"\uFEFFx"
+                                                           title:@"\uFEFFx"
+                                            musicBrainzReleaseID:@"\uFEFFx"
+                                       musicBrainzReleaseGroupID:@"\uFEFFx"
+                                                discogsReleaseID:@"\uFEFFx"
+                                                       trackPath:nil];
+    for (TrackMetadata *meta in @[read, given]) {
+        for (NSString *text in @[meta.artist, meta.albumArtist, meta.album, meta.title, meta.musicBrainzReleaseID,
+                                 meta.musicBrainzReleaseGroupID, meta.discogsReleaseID]) {
+            CHECK_EQ(text.length, 2, "both characters kept");
+            CHECK_EQ([text characterAtIndex:0], 0xFEFF, "U+FEFF first");
+        }
+    }
+    CHECK_STR_EQ(MakeMetadata(@"", @"", @"", nil).artist, @"", "an empty tag stays empty");
+}
+
 int main(void) {
     @autoreleasepool {
         testFileURLParsing();
@@ -144,6 +173,7 @@ int main(void) {
         testSearchability();
         testAlbumArtistFallback();
         testMusicBrainzIDs();
+        testLeadingFEFF();
     }
     return test_summary("TrackMetadataTests");
 }

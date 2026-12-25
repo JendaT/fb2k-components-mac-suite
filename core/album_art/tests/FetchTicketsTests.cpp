@@ -85,6 +85,7 @@ TEST(theQuitStopsAllThatAreOut) {
     auto b = tickets.make(last, executor);
     gate.beginShutdown();
     tickets.stopAll();
+    tickets.stopAll();                                             // each is stopped once
     a.reset();
     b.reset();
     CHECK_EQ(gate.waitForDrain(Millis(0)), 2u);

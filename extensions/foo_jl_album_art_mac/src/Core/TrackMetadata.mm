@@ -46,16 +46,18 @@
     return file ? [NSURL fileURLWithPath:jl::ns(*file)] : nil;
 }
 
-static NSString *_Nullable OptionalString(const std::optional<std::string> &s) { return s ? jl::ns(*s) : nil; }
+// Foundation drops one U+FEFF in front, and a tag may begin with one: a second one goes instead.
+static NSString *Tag(const std::string &s) { return s.starts_with("\xEF\xBB\xBF") ? jl::ns("\xEF\xBB\xBF" + s) : jl::ns(s); }
+static NSString *_Nullable OptionalTag(const std::optional<std::string> &s) { return s ? Tag(*s) : nil; }
 
 - (const jl::album_art::TrackInfo &)info { return _info; }
-- (NSString *)artist { return jl::ns(_info.artist); }
-- (NSString *)albumArtist { return jl::ns(_info.albumArtist); }
-- (NSString *)album { return jl::ns(_info.album); }
-- (NSString *)title { return jl::ns(_info.title); }
-- (NSString *)musicBrainzReleaseID { return OptionalString(_info.releaseId); }
-- (NSString *)musicBrainzReleaseGroupID { return OptionalString(_info.releaseGroupId); }
-- (NSString *)discogsReleaseID { return OptionalString(_info.discogsReleaseId); }
+- (NSString *)artist { return Tag(_info.artist); }
+- (NSString *)albumArtist { return Tag(_info.albumArtist); }
+- (NSString *)album { return Tag(_info.album); }
+- (NSString *)title { return Tag(_info.title); }
+- (NSString *)musicBrainzReleaseID { return OptionalTag(_info.releaseId); }
+- (NSString *)musicBrainzReleaseGroupID { return OptionalTag(_info.releaseGroupId); }
+- (NSString *)discogsReleaseID { return OptionalTag(_info.discogsReleaseId); }
 - (BOOL)isSearchable { return _info.searchable(); }
 - (BOOL)hasMusicBrainzIDs { return _info.hasMusicBrainzIds(); }
 

@@ -29,6 +29,7 @@
 #include "album_art/ArtSettings.h"
 #include "album_art/HeroArtSet.h"
 #include "album_art/HeroImageSizes.h"
+#include "../Core/ArtFetchQueue.h"
 #include "../Core/ArtPaletteImage.h"
 #include "../Core/HeroBackdropImage.h"
 #include "../Core/HeroImage.h"
@@ -55,14 +56,6 @@ using jl::album_art::ViewChoice;
 NSNotificationName const JLAlbumArtSettingsChangedNotification = @"JLAlbumArtSettingsChangedNotification";
 
 static const NSTimeInterval kErrorAutoHideDelay = 3.0;
-
-// Art fetches run side by side, as before the shutdown gate: a slow read (music
-// on a network mount) must not hold up the next track's fetch. Each fetch
-// still holds its place in the gate, a newer one aborts the one before it, and
-// the generation drops a result that comes back out of order.
-static dispatch_queue_t AlbumArtFetchQueue() {
-    return dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
-}
 
 static jl::SettingsStore &Settings() {
     static auto *const store = new std::shared_ptr<jl::SettingsStore>(jl::fb2kx::makeSettingsStore());
@@ -494,7 +487,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     const ArtworkType type = self.currentType;
     __weak AlbumArtController *weakSelf = self;
 
-    dispatch_async(AlbumArtFetchQueue(), ^{
+    AlbumArtRunFetch(^{
         ArtFetchWork &work = ticket->value();
         // Queued work that a newer fetch or the quit overtook makes no host call
         if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown()) return;
@@ -502,11 +495,8 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
         NSArray<NSNumber *> *available = TypeNumbers(jl::album_art::availableTypes(work.track, work.abort));
         if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown()) return;
 
-        NSImage *image = nil;
-        @autoreleasepool {
-            NSData *bytes = DataOrNil(jl::album_art::fetchArtwork(work.track, type, work.abort));
-            if (bytes) image = [[NSImage alloc] initWithData:bytes];
-        }
+        NSData *bytes = DataOrNil(jl::album_art::fetchArtwork(work.track, type, work.abort));
+        NSImage *image = bytes ? [[NSImage alloc] initWithData:bytes] : nil;
         if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown()) return;
 
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -629,7 +619,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     dispatch_queue_t decodeQueue = _decodeQueue;
     __weak AlbumArtController *weakSelf = self;
 
-    dispatch_async(AlbumArtFetchQueue(), ^{
+    AlbumArtRunFetch(^{
         ArtFetchWork &work = ticket->value();
         // Queued work that a newer fetch or the quit overtook makes no host call
         if (work.abort.is_aborting() || jl::album_art::hostIsShuttingDown() || latest->load() != generation) return;
@@ -687,9 +677,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
                 });
             });
         };
-        @autoreleasepool {
-            jl::album_art::fetchHeroArt(work.track, startType, static_cast<int>(keepType), true, work.abort, onImage);
-        }
+        jl::album_art::fetchHeroArt(work.track, startType, static_cast<int>(keepType), true, work.abort, onImage);
     });
     // Freeing the block frees the ticket: the track goes, then the place.
 }

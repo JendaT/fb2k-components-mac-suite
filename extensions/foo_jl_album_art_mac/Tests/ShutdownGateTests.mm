@@ -11,6 +11,7 @@
 //
 
 #import "TestHarness.h"
+#include "../src/Core/ArtFetchQueue.h"
 #include "album_art/HostGate.h"
 
 #import <Foundation/Foundation.h>
@@ -21,6 +22,17 @@
 #include <memory>
 #include <thread>
 #include <vector>
+
+// Says at its end how many holders the gate had.
+@interface AutoreleasedProbe : NSObject
+@property (nonatomic) jl::ShutdownGate *gate;
+@property (nonatomic) std::atomic<long> *countAtRelease;
+@end
+@implementation AutoreleasedProbe
+- (void)dealloc {
+    _countAtRelease->store((long)_gate->waitForDrain(std::chrono::milliseconds(0)));
+}
+@end
 
 using jl::ShutdownGate;
 using Entry = ShutdownGate::Entry;
@@ -489,6 +501,33 @@ void testNewerFetchRunsBesideAStuckOne() {
     CHECK_TRUE(firstWeak.expired(), "the older ticket is gone");
 }
 
+// What the host autoreleases during a fetch goes while the fetch still has its
+// place: once the quit's wait has returned, nothing may be released any more.
+void testAutoreleasedGoesBeforeThePlace() {
+    TEST_CONTEXT("autoreleased objects go before the place");
+    QueueState stateStorage;
+    QueueState *state = &stateStorage;
+    std::atomic<long> countAtRelease{-1};
+    std::atomic<long> *countPtr = &countAtRelease;
+    {
+        FakeTicket ticket = std::make_shared<jl::GateHeld<FakeFetch>>(state->gate, &state->released);
+        AlbumArtRunFetch(^{
+            (void)ticket;
+            AutoreleasedProbe *probe = [[AutoreleasedProbe alloc] init];
+            probe.gate = &state->gate;
+            probe.countAtRelease = countPtr;
+            CFAutorelease(CFBridgingRetain(probe));
+        });
+    }
+    CHECK_EQ(state->gate.waitForDrain(kLongWait), 0, "drained");
+    CHECK_EQ(state->released.load(), 1, "the ticket's work was released");
+    // A failing case releases it only later, on the worker: the probe's pointers must still be good then
+    const auto start = Clock::now();
+    const long atDrain = countAtRelease.load();
+    while (countAtRelease.load() < 0 && elapsedMs(start) < kLongWait.count()) std::this_thread::yield();
+    CHECK_EQ(atDrain, 1, "released while the place was still held");
+}
+
 }  // namespace
 
 int main(void) {
@@ -513,6 +552,7 @@ int main(void) {
         testHostGateIsOneObject();
         testFetchesDrainAtQuit();
         testNewerFetchRunsBesideAStuckOne();
+        testAutoreleasedGoesBeforeThePlace();
     }
     return test_summary("ShutdownGateTests");
 }
