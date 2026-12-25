@@ -31,7 +31,7 @@
 //    SdkPlaylistHost::insertTracks, and through planImportInsert.
 //  - planImportInsert: B4c's rule, not the old one: the import's completion
 //    used to check no lock again, not clamp, and focus the raw place, so an
-//    appended import cleared focus (D57). Asked by PlaylistImport.mm's
+//    appended import cleared focus (D57). Asked by TrackImport.cpp's
 //    completion (a drop of files, folders, URLs or another process's paths),
 //    which then focuses the first index the insert returns.
 //

@@ -5,7 +5,7 @@
 //  Pure ordering logic for tracks arriving via drop / "add to playlist".
 //
 //  No foobar2000 SDK dependency so it can be unit-tested standalone.
-//  Extracted from SimPlaylistImportNotify::on_completion.
+//  fb2k/TrackImport.cpp asks for it once an import is read.
 //
 
 #pragma once

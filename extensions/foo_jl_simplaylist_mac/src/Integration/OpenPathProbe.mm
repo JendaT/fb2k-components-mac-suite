@@ -247,7 +247,7 @@ std::atomic<uint64_t> g_settingsApplied{0};
 // What the settings_applied marks since the last reset said, their classes ORed (SimPlaylistSettings.h: kAppearance 1,
 // kLayout 2, kGrouping 4). A shot resets it as its settings step begins.
 std::atomic<uint32_t> g_settingsClassesSeen{0};
-// job_compile_b marks: a detection job's start (GroupDetectionService::detectAsync). With g_rebuildsBegun, what a shot's
+// job_compile_b marks: a detection job's start (LayoutJobs::detectAsync). With g_rebuildsBegun, what a shot's
 // rebuilds= counts: an open of the list (rebuild_b) and a detection job's start, never a derive. Not an edit's refresh
 // that doesn't open the list (PlaylistViewportSession::applyEdits) nor a span read on main (detectSpanNow).
 std::atomic<uint64_t> g_jobsBegun{0};
@@ -5897,7 +5897,7 @@ void boundStartStep(PanelsRunPtr run) {
 // What a step's line counts comes from mark() while g_stylesCounting is on, from the trial's start to its end, and only
 // this trial turns it on. Its "rebuilds" is rebuild_b, which PlaylistViewportSession::open marks at every open of the list
 // (a switch, a kGrouping change's redetect, an edit planned Redetect, a refresh that opens the list again), plus
-// job_compile_b, which GroupDetectionService::detectAsync marks at every detection job's start. Since S20 an edit's refresh
+// job_compile_b, which LayoutJobs::detectAsync marks at every detection job's start. Since S20 an edit's refresh
 // that doesn't open the list (PlaylistViewportSession::applyEdits: a window moved, a span, flat rows) changes the groups
 // through commitEditedLayout and applyRawLayout with no rebuild_b, and a span read on main (detectSpanNow) has no
 // job_compile_b either: those mark delta_b and span_sync_b, which probe_report.py's styles verdict reads from the events. A

@@ -68,8 +68,8 @@ struct BackgroundBuildLimits {
     // doesn't look at the gate's flag, so a quit can wait for all of it. DEVLOG, N1F.
     double paceMinSeconds = 0.001;
     double paceMaxSeconds = 0.1;
-    // Built files stop once the folder has reached this, half of GroupCacheStore's dirCap: the builder looks before
-    // each read and the store's queue before each write (GroupCacheStore::builtBudgetReached). The file that reaches
+    // Built files stop once the folder has reached this, half of CachedLayouts's dirCap: the builder looks before
+    // each read and the store's queue before each write (CachedLayouts::builtBudgetReached). The file that reaches
     // it is written, so built files can pass it by one file, at most the 8 MB decode cap. The sweep only evicts over
     // the cap, so what panels write has nearly the other half before any file goes, and built files go first.
     size_t directoryBudgetBytes = 64u << 20;

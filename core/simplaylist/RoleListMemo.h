@@ -7,7 +7,7 @@
 //  The band's label check (Core/RoleReads.h's heldLabel, K18) hashes every track to tell whether the playlist still holds
 //  its origin's list: 200,000 paths at a 200k Browser, twice a Show. An entry says it does without the hash, as long as
 //  the store has marked no item event on the playlist since: every item event on every playlist marks it, synchronously,
-//  in the host's callback (Integration/LayoutCache.h's markLayoutDirty), and a live playlist's marks only grow.
+//  in the host's callback (fb2k/ProfileLayouts.h's markDirty), and a live playlist's marks only grow.
 //
 //  It never says a list isn't held: no entry, another list, or a mark since, and the band hashes as before. So a missed
 //  entry costs time, never a wrong label. Integration/PlayRouterService.mm makes entries when SimPlaylist's router writes
@@ -52,7 +52,7 @@ public:
     }
 
     // Whether ref is known to hold list: an entry for it with that list, and markedSince(ref, entry's marks) false, which
-    // GroupCacheStore::markedSince answers (a mark with a greater sequence than the one given).
+    // CachedLayouts::markedSince answers (a mark with a greater sequence than the one given).
     template <class MarkedSince>
     bool holds(const PlaylistRef &ref, const RoleList &list, MarkedSince &&markedSince) const {
         for (const Entry &entry : m_entries) {

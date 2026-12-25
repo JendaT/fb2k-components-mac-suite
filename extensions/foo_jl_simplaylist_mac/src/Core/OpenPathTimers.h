@@ -73,7 +73,7 @@
 //                      a = tracks read so far
 //   bld_resume         it reads on. a = ms it waited
 //   bld_write          the store's queue with a built layout. a = bytes encoded, 0 if it didn't get that far,
-//                      b = GroupCacheStore::BuiltWrite: 1 written, 2 a file was there, 3 over the budget, 4 too big, 5 failed
+//                      b = CachedLayouts::BuiltWrite: 1 written, 2 a file was there, 3 over the budget, 4 too big, 5 failed
 //   bld_done           the pass is over. a = files queued, b = playlists skipped, c = BuildStop
 //   gate_closed        on_quit has closed the shutdown gate
 //   edit_b             an edits trial's step is about to make its edit on main. a = EditStep, b = the index it
@@ -164,7 +164,7 @@
 // integers go on the _e:
 //   out_save, apply    a = group count
 //   cache              a = 1 on a hit. b = how the store's entry for this spec and count stood, from S21:
-//                      GroupCacheStore::Freshness, 1 clean, 2 read from its file, 3 marked, 4 put at another
+//                      LayoutFreshness, 1 clean, 2 read from its file, 3 marked, 4 put at another
 //                      metadb epoch, 0 with no entry and in a label from before. A fingerprint that turns an
 //                      entry down reads a = 0 with its b
 //   cache_get          a = JSON bytes
@@ -227,7 +227,7 @@
 //   cb_flush           a flush of what the item and metadb callbacks noted (SimPlaylistCallbackManager::flushPendingNow), on
 //                      main, whichever hop takes it: its own, a handler's, an answer's. Only one that had something to take:
 //                      the h_* and b_edits marks and every panel's refresh of it are inside (P9S-F)
-//   job_land           a detection job's answer on main (GroupDetectionService::detectAsync's hop), from the hop's start: the
+//   job_land           a detection job's answer on main (LayoutJobs::detectAsync's hop), from the hop's start: the
 //                      flush it takes first and the answer's commit. cont_hop, val_main and span_hop begin off main as the
 //                      answer is queued, so they hold the wait for main too; this doesn't. a = 1 a continuation's, 2 a
 //                      validation's, 3 a span's. None for an answer cancelled before its hop ran (P9S-F)

@@ -1101,7 +1101,7 @@ inline uint64_t runsHash(const std::vector<SelectionRun> &runs) {
 inline constexpr size_t kListopsConsoleChars = 240;
 
 // SimPlaylist's lines that no list operation causes and no scope can hold apart (BT3f): the guards of a lookup of changed
-// tracks' two hops on main (GroupDetectionService.mm), which answer the host's metadb notes. Each hop first runs the
+// tracks' two hops on main (LayoutJobs.cpp), which answer the host's metadb notes. Each hop first runs the
 // flush of what the callbacks noted, which can be the step's own edit, so an SPL_CONSOLE_ASIDE() around one would hide
 // that flush's lines too. What follows "[SimPlaylist] ", up to its colon.
 inline constexpr const char *kListopsAsideLines[] = {"Changed tracks found failed:", "Changed tracks failed failed:"};
@@ -1901,7 +1901,7 @@ inline std::string fieldsRereadText(const FieldsRereads &seen) {
     return text.empty() ? "none" : text;
 }
 
-// cache_e's b and groups_complete's a as C10's line names them (OpenPathTimers.h: GroupCacheStore::Freshness,
+// cache_e's b and groups_complete's a as C10's line names them (OpenPathTimers.h: LayoutFreshness,
 // CompletionPath), "-" for none seen.
 inline const char *fieldsFreshnessName(int32_t freshness) {
     switch (freshness) {

@@ -4,7 +4,7 @@
 //
 //  Pure group detection: a list's groups read through a TrackSource, whole, around one track or
 //  over what an edit touched, and the fingerprint a cached layout is checked against. No SDK and
-//  no host here. Integration/GroupDetectionService.h gives it a source on metadb_v2, and is what
+//  no host here. fb2k/LayoutDetection.h gives it a source on metadb_v2, and is what
 //  the panel asks, through LayoutDetector below.
 //
 
@@ -166,7 +166,7 @@ public:
         std::optional<IndexRange> dirty;
     };
     // On main, with a full layout: durations, spec key and fingerprint. A job cancelled before it
-    // gets here doesn't call this at all, and GroupDetectionService hands the panels what the host's
+    // gets here doesn't call this at all, and LayoutJobs hands the panels what the host's
     // callbacks have noted first, which can cancel it.
     using Done = std::function<void(GroupLayoutPtr result)>;
     // On main, after what the host's callbacks have noted has gone to the panels: where the changed

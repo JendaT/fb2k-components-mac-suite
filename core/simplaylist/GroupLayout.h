@@ -105,7 +105,7 @@ GroupLayout flatLayout(size_t itemCount);
 
 // How many tracks to an estimated group, which is how tall what isn't detected reads until it is.
 // The group size of the list's last layout if there is one, whatever spec it was for and even if it
-// no longer fits: that's staleAverage (GroupCacheStore::staleAverageGroupSize). Otherwise the
+// no longer fits: that's staleAverage (CachedLayouts::staleAverageGroupSize). Otherwise the
 // window's own if it has enough groups to go by. Otherwise 8, about what an album holds, on the side
 // of too few headers. Always within [2, 64].
 inline constexpr size_t kMinEstimatedGroupSize = 2;
