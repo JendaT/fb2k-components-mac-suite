@@ -95,8 +95,10 @@ TEST(looks) {
         const auto size = sizeVariantOf(i);
         CHECK_EQ(fontOf(RunKind::Value, size).size, rows[i]);
         CHECK(fontOf(RunKind::Notice, size).italic && fontOf(RunKind::Notice, size).size == rows[i]);
+        CHECK(captionFont(size).size == titles[i] && captionFont(size).weight == 0);
         CHECK(fontOf(RunKind::Title, size).size == titles[i] && fontOf(RunKind::Title, size).weight == 600);
     }
+    CHECK(emptyTextFont().size == 13 && emptyTextFont().weight == 0);
     CHECK(colourOf(RunKind::Title) == Role::Text && colourOf(RunKind::Value) == Role::Text);
     for (const auto k : {RunKind::Name, RunKind::More, RunKind::Notice}) CHECK(colourOf(k) == Role::SecondaryText);
 }

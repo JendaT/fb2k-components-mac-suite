@@ -265,6 +265,9 @@ void testReports() {
     [made.editor doCommandBySelector:@selector(insertNewline:)];
     CHECK(told.count == 6 && [told[4] isEqualToString:@"set, then changed"] && [told[5] isEqualToString:@"<return>"],
           "Return tells a change that wasn't told yet first");
+    bar.field.stringValue = @"\uFEFFabc";
+    [bar.field sendAction:bar.field.action to:bar.field.target];
+    CHECK(told.count == 7 && told[6].length == 4 && [told[6] isEqualToString:bar.text], "a byte order mark in front is told, too");
 
     g_context = "the field's place";
     CHECK([JLSearchBar preferredHeight] == 32, "the bar's height");

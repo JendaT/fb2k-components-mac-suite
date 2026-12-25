@@ -5,6 +5,8 @@
 
 #include "FileInfoPanel.h"
 
+#include "HostText.h"
+
 JL_COMPONENT_BEGIN(simplaylist)
 namespace fileinfo {
 
@@ -32,6 +34,14 @@ void FileInfoPanel::lookChanged() {
 
 void FileInfoPanel::shown() {
     if (m_state.waitsForShow && m_screen.showing()) queuePass();
+}
+
+std::string FileInfoPanel::copyAllText() const {
+    return readHostText(copyText(m_view)).value_or("");
+}
+
+std::string FileInfoPanel::copyPathText() const {
+    return readHostText(m_view.copyPath).value_or("");
 }
 
 void FileInfoPanel::queuePass() {

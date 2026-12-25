@@ -163,7 +163,7 @@ fi::DateFormatter dateFormatter() {
 }
 
 - (void)copyPath {
-    putOnPasteboard(jl::ns(_panel->view().copyPath));
+    putOnPasteboard(jl::ns(_panel->copyPathText()));
 }
 
 - (void)showInFinder {

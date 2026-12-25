@@ -69,6 +69,9 @@ TEST(clicks) {
     const auto at = [&](double x, double y) { return s.sourceAt({x, y}, 300, c); };
     CHECK(at(0, 4) == 0 && at(299, 23.9) == 0 && !at(5, 24) && !at(5, 50) && at(5, 84) == 3);
     CHECK(!at(5, 3.9) && !at(-1, 10) && !at(300, 10) && !at(5, 104));
+    SearchStrip zero{.lines = {prompt()}};                         // a prompt is no source, whatever its number
+    zero.lines[0].tag = 0;
+    CHECK(!zero.sourceAt({5, 10}, 300, c));
     CHECK(s.lineAt({5, 24}, 300, c) == 1u && s.lineAt({5, 60}, 300, c) == 2u);
 }
 TEST(theLitLine) {
@@ -81,6 +84,7 @@ TEST(theLitLine) {
     s.lines[1].text = "\u21B5";
     CHECK(s.litLineSpoken() == "Return");
     CHECK(SearchStrip::fontOf(s.lines[1]).weight == 500 && SearchStrip::fontOf(s.lines[0]).weight == 0 && SearchStrip::fontOf(s.lines[0]).role == FontRole::Small);
+    CHECK(SearchStrip::buttonFont() == SearchStrip::fontOf(s.lines[0]));
     CHECK(SearchStrip::colourOf(s.lines[1]) == Role::Text && SearchStrip::colourOf(s.lines[0]) == Role::SecondaryText);
 }
 TEST(theStyleIcons) {

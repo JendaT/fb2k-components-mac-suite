@@ -69,6 +69,7 @@ struct SearchStrip {
     static bool hasButton(const SearchStripLine &line) { return !line.action.empty(); }
     static bool hasSecondButton(const SearchStripLine &line) { return line.prompt && !line.secondAction.empty(); }
     static Font fontOf(const SearchStripLine &line);
+    static Font buttonFont() { return fontOf({}); }
     static Role colourOf(const SearchStripLine &line) { return line.lit ? Role::Text : Role::SecondaryText; }
 
 private:

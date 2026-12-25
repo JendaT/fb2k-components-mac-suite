@@ -59,7 +59,7 @@ struct SearchResultsEvents {
     virtual void drag(int64_t index) = 0;
 };
 
-enum class SearchResultColour { Text, SecondaryText, SelectedText, Link };
+enum class SearchResultColour { Text, SecondaryText, SelectedText, Link, Bar };  // Bar: fainter than any text
 
 struct SearchResultRun {
     std::string text;
@@ -80,6 +80,7 @@ struct SearchResultLine {
     SearchResultRun badgeLook;            // the outline's colour, without a text
     std::vector<SearchResultText> texts;  // the duration, the badge's, the row's
     std::vector<Rect> bars;               // a placeholder's, rounded by kBadgeRadius
+    SearchResultRun barsLook{.colour = SearchResultColour::Bar};  // the bars' colour, without a text
 };
 
 struct SearchResultToolTip {

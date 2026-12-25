@@ -218,6 +218,13 @@ TEST(aRowsParts) {
     FixedTextMeasurer m(10, 14);
     const auto tips = l.model.toolTips(m);
     CHECK(tips.size() == 1 && tips[0].index == 2 && (tips[0].at == Rect{312, 52, 28, 14}) && tips[0].text == "Lossless");
+
+    items = l.model.items();                                       // a badge without a note, and both on what isn't a row
+    items[4].badge = "HQ";
+    items[7].badge = "HQ";
+    items[7].badgeNote = "Lossless";
+    l.model.setItems(items);
+    CHECK_EQ(l.model.toolTips(m).size(), 1u);
 }
 TEST(otherLines) {
     List l;
@@ -230,6 +237,7 @@ TEST(otherLines) {
     CHECK(lines[1].texts[0].font.weight == 600 && lines[1].texts[0].runs[0].colour == SearchResultColour::SecondaryText);
     CHECK((lines[7].texts[0].box == Rect{20, 158, 368, 22}) && lines[7].texts[0].runs[0].colour == SearchResultColour::Link);
     CHECK(lines[9].texts.empty() && lines[9].bars.size() == 2 && lines[9].bars[0].w > 165.59 && lines[9].bars[0].w < 165.61 && (lines[9].bars[1] == Rect{356, 209, 32, 8}));
+    CHECK(lines[9].barsLook.colour == SearchResultColour::Bar && !lines[9].barsLook.alpha);
     CHECK(lines[12].bars.size() == 1 && lines[12].bars[0].w == 90);
     CHECK(lines[13].bars.empty() && lines[13].texts.empty());
     l.at(7);

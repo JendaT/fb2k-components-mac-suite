@@ -58,7 +58,10 @@ public:
     void shown();            // the panel came to show, or may have
 
     const FileInfoView &view() const { return m_view; }
-    std::string copyAllText() const { return copyText(m_view); }
+    // What the two copy commands put on the clipboard, always UTF-8. "": nothing, which a single byte that isn't UTF-8
+    // makes of the whole.
+    std::string copyAllText() const;
+    std::string copyPathText() const;
 
     struct State {
         ShownTrack track;

@@ -61,6 +61,16 @@ TEST(whichTrackShows) {
     CHECK_EQ(b.panel->copyAllText(), copyText(b.panel->view()));
     CHECK_EQ(b.panel->view().finderPath, "/m/p");
 }
+TEST(copyingWhatIsNotUtf8) {
+    Bench b;
+    b.select({"a"});
+    CHECK_EQ(b.panel->copyAllText(), copyText(b.panel->view()));
+    CHECK_EQ(b.panel->copyPathText(), "/m/a");
+    b.select({"b\xFFz"});                                          // one bad value: Copy All copies nothing at all
+    CHECK(!copyText(b.panel->view()).empty() && b.panel->copyAllText().empty() && b.panel->copyPathText().empty());
+    b.select({"\xA9 1999"});                                       // the Latin-1 copyright sign is read, as in HostText.h
+    CHECK_EQ(b.panel->copyPathText(), "/m/\uFFFD 1999");
+}
 TEST(theSameTrackSetsTheCaptionOnly) {
     Bench b;
     b.select({"a"});

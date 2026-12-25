@@ -40,9 +40,10 @@ std::optional<SearchFieldKey> fieldKey(SEL command) {
 struct BarEvents final : SearchFieldEvents {
     __weak JLSearchBar *weakBar = nil;
 
-    void textChanged(const std::string &text) override {
+    void textChanged(const std::string &) override {
         JLSearchBar *bar = weakBar;
-        if (bar.onTextChanged) bar.onTextChanged(jl::ns(text));
+        // The field's own: made anew from the core's, it would lack a byte order mark in front that bar.text has.
+        if (bar.onTextChanged) bar.onTextChanged(bar.text);
     }
     void composingChanged() override {
         JLSearchBar *bar = weakBar;

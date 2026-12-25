@@ -204,7 +204,7 @@ struct Controls final : SearchStripControls {
     NSButton *button = [NSButton buttonWithTitle:@"" target:self action:@selector(buttonClicked:)];
     button.bezelStyle = NSBezelStyleInline;
     button.controlSize = NSControlSizeSmall;
-    button.font = jl::font(SearchStrip::fontOf({}));
+    button.font = jl::font(SearchStrip::buttonFont());
     [self addSubview:button];
     return button;
 }

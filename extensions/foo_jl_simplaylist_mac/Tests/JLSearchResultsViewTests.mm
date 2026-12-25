@@ -154,7 +154,7 @@ Host makeHost(Recorder *recorder, NSRect frame = NSMakeRect(0, 0, 320, 400)) {
     return host;
 }
 
-NSEvent *key(NSString *characters, NSEventModifierFlags flags = 0) {
+NSEvent *key(NSString *characters, NSEventModifierFlags flags = 0, NSString *plain = nil) {
     return [NSEvent keyEventWithType:NSEventTypeKeyDown
                             location:NSZeroPoint
                        modifierFlags:flags
@@ -162,7 +162,7 @@ NSEvent *key(NSString *characters, NSEventModifierFlags flags = 0) {
                         windowNumber:0
                              context:nil
                           characters:characters
-         charactersIgnoringModifiers:characters
+         charactersIgnoringModifiers:plain ?: characters
                            isARepeat:NO
                              keyCode:0];
 }
@@ -295,6 +295,11 @@ void testVerbs() {
         {JLSearchResultVerbReturn, 5}, {JLSearchResultVerbReturn, 5}, {JLSearchResultVerbReturn, 5},
         {JLSearchResultVerbShow, 5},   {JLSearchResultVerbQueue, 5},  {JLSearchResultVerbQueue, 5}};
     CHECK(recorder.verbs == expected, "Return, Shift+Return, Enter; Option+Return; Q, Shift+Q; Cmd+Q not ours");
+    recorder.verbs.clear();
+    [rows keyDown:key(@"\u00B4q", 0, @"q")];
+    [rows keyDown:key(@"", 0, @"q")];
+    [rows keyDown:key(@"\u00B4Q", NSEventModifierFlagShift, @"Q")];
+    CHECK(recorder.verbs == std::vector(3, std::pair(JLSearchResultVerbQueue, (NSInteger)5)), "Q after a dead key is Q");
 }
 
 void testMouse() {
@@ -696,10 +701,14 @@ void testOtherKeys() {
     [rows keyDown:key(character(NSDownArrowFunctionKey), NSEventModifierFlagControl)];
     [rows keyDown:key(@"x")];
     [rows keyDown:key(@" ")];
-    CHECK(next.keys == 7 && host.view.selectedIndex == 5 && recorder.verbs.empty() && recorder.selects.empty(),
-          "Shift or Option with Left, Right; Option+Q; anything with Command or Control; other letters");
+    [rows keyDown:key(@"\n")];
+    [rows keyDown:key(@"\n", NSEventModifierFlagOption)];
+    [rows keyDown:key(character(NSF5FunctionKey))];
+    [rows keyDown:key(@"")];
+    CHECK(next.keys == 11 && host.view.selectedIndex == 5 && recorder.verbs.empty() && recorder.selects.empty(),
+          "Shift or Option with Left, Right; Option+Q; anything with Command or Control; other letters; a line feed, F5, a key with no text");
     [rows keyDown:key(character(NSDownArrowFunctionKey), NSEventModifierFlagShift)];
-    CHECK(next.keys == 7 && host.view.selectedIndex == 9, "Shift+Down is Down");
+    CHECK(next.keys == 11 && host.view.selectedIndex == 9, "Shift+Down is Down");
     host.view.selectedIndex = -1;
     [rows keyDown:key(character(NSUpArrowFunctionKey))];
     CHECK(recorder.toField == 1, "Up with nothing selected: the field");

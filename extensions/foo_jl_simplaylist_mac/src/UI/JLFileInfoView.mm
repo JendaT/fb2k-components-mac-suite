@@ -164,7 +164,7 @@ NSButton *symbolButton(NSString *symbol, NSString *label) {
     _captionLabel = [NSTextField labelWithString:@""];
     _captionLabel.textColor = fb2k_ui::secondaryTextColor();
     _captionLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    _captionLabel.font = fb2k_ui::headerFont(fi::sizeVariantOf(_sizeVariant));
+    _captionLabel.font = jl::font(fi::captionFont(fi::sizeVariantOf(_sizeVariant)));
     [_bar addSubview:_captionLabel];
 
     _clipboardButton = symbolButton(@"doc.on.doc", @(fi::kCopyAllTitle));
@@ -221,7 +221,7 @@ NSButton *symbolButton(NSString *symbol, NSString *label) {
     _emptyLabel = [NSTextField labelWithString:@""];
     _emptyLabel.textColor = fb2k_ui::secondaryTextColor();
     _emptyLabel.alignment = NSTextAlignmentCenter;
-    _emptyLabel.font = [NSFont systemFontOfSize:13];
+    _emptyLabel.font = jl::font(fi::emptyTextFont());
     _emptyLabel.lineBreakMode = NSLineBreakByWordWrapping;
     _emptyLabel.maximumNumberOfLines = 0;
     [self addSubview:_emptyLabel];
@@ -321,7 +321,7 @@ NSButton *symbolButton(NSString *symbol, NSString *label) {
     _clipboardButton.enabled = _shown.copyAll;
     _finderButton.enabled = _shown.showFile;
     _textView.showInFinderEnabled = _shown.showFile;
-    if (_shown.text) _captionLabel.font = fb2k_ui::headerFont(size);
+    if (_shown.text) _captionLabel.font = jl::font(fi::captionFont(size));
     [self setCaption:jl::ns(info.caption)];
     if (_shown.emptyText) _emptyLabel.stringValue = jl::ns(info.emptyText);
     [_textView setText:fi::fileInfoText(info, size, measurer()) size:size];

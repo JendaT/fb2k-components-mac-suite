@@ -58,6 +58,7 @@ NSColor *colourOf(const SearchResultRun &run) {
         case SearchResultColour::SecondaryText: colour = [NSColor secondaryLabelColor]; break;
         case SearchResultColour::SelectedText: colour = [NSColor alternateSelectedControlTextColor]; break;
         case SearchResultColour::Link: colour = [NSColor linkColor]; break;
+        case SearchResultColour::Bar: colour = [NSColor quaternaryLabelColor]; break;
     }
     return run.alpha ? [colour colorWithAlphaComponent:*run.alpha] : colour;
 }
@@ -77,6 +78,18 @@ void draw(const SearchResultText &text) {
                                                        options:NSStringDrawingUsesLineFragmentOrigin].size.height);
     [out drawWithRect:NSMakeRect(text.box.x, SearchResultsModel::textTop(text.box, height), text.box.w, height)
               options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine];
+}
+
+// The key itself, not what a dead key before it makes of its text: an accent, then Q, still queues. A line feed isn't Return.
+jl::KeyInput pressedKey(NSEvent *event) {
+    NSString *keys = event.charactersIgnoringModifiers;
+    if (keys.length == 0 || [keys characterAtIndex:0] == NSNewlineCharacter) return {};
+    const std::optional<jl::KeyInput> key = jl::key(event);
+    if (key && key->key != jl::Key::Character) return *key;
+    return {.key = jl::Key::Character,
+            .text = jl::str([keys substringToIndex:1]),
+            .modifiers = jl::modifiers(event.modifierFlags),
+            .repeat = static_cast<bool>(event.isARepeat)};
 }
 
 NSBezierPath *rounded(const jl::Rect &rect, CGFloat radius) {
@@ -298,7 +311,7 @@ struct RowsEvents final : SearchResultsEvents {
             [rounded(*line.badge, SearchResultsModel::kBadgeRadius) stroke];
         }
         for (const SearchResultText &text : line.texts) draw(text);
-        if (!line.bars.empty()) [[NSColor quaternaryLabelColor] setFill];
+        if (!line.bars.empty()) [colourOf(line.barsLook) setFill];
         for (const jl::Rect &bar : line.bars) [rounded(bar, SearchResultsModel::kBadgeRadius) fill];
     }
 }
@@ -320,8 +333,7 @@ struct RowsEvents final : SearchResultsEvents {
 #pragma mark - Keys and the mouse
 
 - (void)keyDown:(NSEvent *)event {
-    const std::optional<jl::KeyInput> key = jl::key(event);
-    if (!key || !_model->key(*key)) [super keyDown:event];
+    if (!_model->key(pressedKey(event))) [super keyDown:event];
 }
 
 - (void)mouseDown:(NSEvent *)event {

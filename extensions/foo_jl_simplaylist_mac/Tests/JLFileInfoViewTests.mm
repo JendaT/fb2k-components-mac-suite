@@ -155,6 +155,7 @@ int main() {
         g_context = "the empty state";
         CHECK([view.emptyLabel.stringValue isEqualToString:@"No track selected or playing"] && !view.emptyLabel.hidden,
               "its text, shown from the start");
+        CHECK([view.emptyLabel.font isEqual:[NSFont systemFontOfSize:13]], "in the system's own size");
         CHECK(view.scrollView.hidden && view.captionLabel.superview.hidden, "no text and no top row");
         CHECK(NSContainsRect(view.bounds, view.emptyLabel.frame), "inside the view");
         CHECK(std::abs(NSMidY(view.emptyLabel.frame) - 200) < 20, "centred");
@@ -264,6 +265,9 @@ int main() {
                              effectiveRange:nullptr];
             const CGFloat want = size == 0 ? 12 : size == 2 ? 14 : 13;
             CHECK(font && std::abs(font.pointSize - want) < 0.01, "values at the row font of display_size");
+            view.sizeVariant = size;
+            [view showInfo:info];
+            CHECK([view.captionLabel.font isEqual:[NSFont systemFontOfSize:want - 1]], "the caption at the header's size");
         }
 
         g_context = "the backdrop";

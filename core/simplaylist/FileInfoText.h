@@ -72,6 +72,9 @@ FileInfoText fileInfoText(const FileInfoView &view, ui::SizeVariant size, TextMe
 
 Font fontOf(RunKind kind, ui::SizeVariant size);
 Role colourOf(RunKind kind);
+// The caption, and the empty state's text, which is centred: both in Role::SecondaryText.
+Font captionFont(ui::SizeVariant size);
+Font emptyTextFont();
 
 // --- The parts: a top row with the caption and two buttons, a line, the text; or the empty state's text alone ---
 

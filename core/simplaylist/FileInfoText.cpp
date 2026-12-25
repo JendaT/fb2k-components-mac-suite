@@ -102,6 +102,14 @@ Role colourOf(RunKind kind) {
     return kind == RunKind::Title || kind == RunKind::Value ? Role::Text : Role::SecondaryText;
 }
 
+Font captionFont(ui::SizeVariant size) {
+    return {.role = FontRole::Body, .size = ui::headerFontSize(size)};
+}
+
+Font emptyTextFont() {
+    return {.role = FontRole::Body, .size = 13};
+}
+
 FileInfoText fileInfoText(const FileInfoView &view, ui::SizeVariant size, TextMeasurer &measurer) {
     const ParagraphLook row{.after = 3, .indent = nameColumn(view, fontOf(RunKind::Name, size), measurer)};
     Writer out;
