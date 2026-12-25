@@ -74,6 +74,7 @@
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistView+Edit.h"
 #import "../UI/SimPlaylistView+Links.h"
+#import "../UI/SimPlaylistViewHost.h"
 #import "../UI/SimPlaylistView+ListParts.h"
 #import "../UI/SimPlaylistView+Styles.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
@@ -24906,16 +24907,17 @@ FlowLinkSpot flowLinkSpot(SimPlaylistView *view, NSInteger row, BrowserLinks::Li
                           const std::string *genre = nullptr) {
     FlowLinkSpot spot;
     if (row < 0) return spot;
+    simplaylist::ListViewHost host(view);
     const NSRect part = NSIntersectionRect([view rectForRow:row], view.visibleRect);
     for (CGFloat y = NSMinY(part) + 2; y < NSMaxY(part); y += 3) {
         for (CGFloat x = NSMinX(part) + 1; x < NSMaxX(part); x += 3) {
-            NSRect text = NSZeroRect;
-            const BrowserLinks::Link link = [view links_linkAt:NSMakePoint(x, y) rect:&text asksHeaders:YES undecided:nil];
+            const simplaylist::LinkSession::Hit hit = view->_links.linkAt(host, {x, y}, true);
+            const BrowserLinks::Link &link = hit.link;
             if (!link || link.kind != kind || (link.place == BrowserLinks::kHeaderPlace) != header) continue;
             if (genre && link.value != *genre) continue;
             spot.link = link;
             spot.at = [view convertPoint:NSMakePoint(x, y) toView:nil];
-            spot.beside = [view convertPoint:NSMakePoint(NSMaxX(text) + 3, y) toView:nil];
+            spot.beside = [view convertPoint:NSMakePoint(hit.box.right() + 3, y) toView:nil];
             return spot;
         }
     }

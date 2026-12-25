@@ -103,6 +103,15 @@ struct LinkSession {
     // The place in the track's row to underline, or the heading's of a group that starts there. -1 for none.
     int hoveredPlace(int64_t index) const { return hover && hover.index == index ? hover.place : -1; }
 
+    // The link at a point of the document. asksHeadings: as mouse has it.
+    struct Hit {
+        Link link;
+        Rect box;
+        std::optional<text::Match> part;
+        bool undecided = false;  // a heading that has to be asked about
+    };
+    Hit linkAt(LinkHost &host, Point at, bool asksHeadings);
+
     // --- The mouse over the view ---
     // asksHeadings: what a heading leads to is asked for now, or else a turn later. entering: the cursor is another view's.
     // False: the cursor isn't the links' to set.
@@ -135,13 +144,6 @@ struct LinkSession {
     void tracksMayHaveChanged(LinkHost &host, TagEditSession &edit);
 
 private:
-    struct Hit {
-        Link link;
-        Rect box;
-        std::optional<text::Match> part;
-        bool undecided = false;  // a heading that has to be asked about
-    };
-    Hit linkAt(LinkHost &host, Point at, bool asksHeadings);
     Hit headingAt(LinkHost &host, Point at, int64_t row, bool asksHeadings);
     Hit genreAt(LinkHost &host, Point at, Link link, const TextCellPlace &cell);
     void readGenres(LinkHost &host);
