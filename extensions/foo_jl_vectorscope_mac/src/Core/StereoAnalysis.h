@@ -163,6 +163,8 @@ public:
 
 private:
     void rebuild();
+    // `lr`, or a copy with broken samples silenced when it has any.
+    const float* cleanSamples(const float* lr, size_t frames);
 
     Settings _settings;
     double _sampleRate = 0.0;
@@ -173,6 +175,7 @@ private:
     ThreeBandSplitter _splitter;
     AutoGain          _autoGain;
     std::vector<float> _scratch[BandCount];   // band audio, then its points
+    std::vector<float> _clean;                // a block that had broken samples
     bool _bandPoints = false;
 };
 
