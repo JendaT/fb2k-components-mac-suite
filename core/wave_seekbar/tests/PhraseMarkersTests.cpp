@@ -12,9 +12,10 @@
 #include "TestSupport.h"
 #include "Grid102Fixture.h"
 #include "Grid104Fixture.h"
-#include "../src/Core/PhraseMarkers.h"
+#include "wave_seekbar/PhraseMarkers.h"
 
-using namespace waveseek;
+using namespace jl;
+using namespace jl::wave_seekbar;
 
 namespace {
 
@@ -448,7 +449,7 @@ void testTrusted102() {
             const double n = (m.seconds - a) / beat;
             onMaster &= std::fabs(n - std::round(n)) * beat < 1e-9;
             // Section 1's phrases start on the master's beats 269 + k * phraseBeats
-            const long fromSection1 = std::lround(n) - 269;
+            const std::int64_t fromSection1 = std::llround(n) - 269;
             inPhase &= ((fromSection1 % phraseBeats) + phraseBeats) % phraseBeats == 0;
             if (m.section != 0) continue;
             // From the master's beat 13 (the intro's bar 3), every phraseBeats
@@ -487,7 +488,7 @@ void testTrusted104() {
     for (const jl_grid_section &s : t.sections) all141 &= s.bpm == 141.0;
     CHECK(all141, "141 BPM throughout");
     CHECK(t.sections[0].bar_count == 91 && t.sections[2].bar_count == 165, "sections 0 and 2 kept with their bars");
-    const long from = std::lround((156.19239181238322 - a) / beat);
+    const std::int64_t from = std::llround((156.19239181238322 - a) / beat);
     CHECK_NEAR(t.sections[1].start_seconds, a + static_cast<double>(from) * beat, 1e-9,
                "the master from its beat nearest 156.19 s");
     CHECK(t.sections[1].phrase_phase_bars >= 0 && t.sections[1].phrase_confidence == stored.summary.phrase_confidence,
@@ -521,7 +522,7 @@ void testLoopPhraseStarts() {
     bool inPhase = true;
     for (double s : starts) {
         const double n = (s - a) / beat;
-        const long fromSection1 = std::lround(n) - 269;   // section 1's phrases start on the master's beat 269
+        const std::int64_t fromSection1 = std::llround(n) - 269;   // section 1's phrases start on the master's beat 269
         inPhase &= std::fabs(n - std::round(n)) * beat < 1e-9 && ((fromSection1 % 16) + 16) % 16 == 0;
     }
     CHECK(starts.size() == phrases && phrases > 0, "102: the phrase starts alone, not the two section starts");

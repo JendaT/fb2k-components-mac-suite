@@ -15,17 +15,20 @@
 
 #pragma once
 
-#include "../../../../shared/jl_beatgrid_types.h"
+#include "common/BeatGridTypes.h"
+#include "common/Numbers.h"
 #include "wave_seekbar/BeatJump.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
 #include <limits>
 #include <vector>
 
-namespace waveseek {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 // A track's grid as fetched from the provider
 struct PhraseGrid {
@@ -67,8 +70,8 @@ inline double densestBpm(const PhraseGrid &grid, bool follow) {
 }
 
 struct PhraseMarker {
-    long phrase = 0;                // 0-based phrase index from its grid's first phrase start; -1 where a section starts
-    long startBar = 0;              // 0-based bar of its grid (bars start on its bar phase)
+    std::int64_t phrase = 0;                // 0-based phrase index from its grid's first phrase start; -1 where a section starts
+    std::int64_t startBar = 0;              // 0-based bar of its grid (bars start on its bar phase)
     size_t section = 0;             // following the sections: which one; else 0
     double seconds = 0.0;           // where the phrase starts
     jl_phrase_state state = jl_phrase_locked;
@@ -79,13 +82,13 @@ struct PhraseMarker {
 
 // The bar a phrase count starts on: the grid's phrase phase when it is
 // confident, else the first bar
-inline long firstPhraseBar(int phrasePhaseBars, float phraseConfidence, int barsPerPhrase) {
+inline std::int64_t firstPhraseBar(int phrasePhaseBars, float phraseConfidence, int barsPerPhrase) {
     if (phrasePhaseBars < 0 || phraseConfidence < jl_phrase_min_confidence || barsPerPhrase <= 0) return 0;
     // phrase_phase_bars is for 32-beat phrases; it also starts every shorter phrase
     return phrasePhaseBars % barsPerPhrase;
 }
 
-inline long firstPhraseBar(const jl_beatgrid_summary &s, int barsPerPhrase) {
+inline std::int64_t firstPhraseBar(const jl_beatgrid_summary &s, int barsPerPhrase) {
     return firstPhraseBar(s.phrase_phase_bars, s.phrase_confidence, barsPerPhrase);
 }
 
@@ -93,14 +96,14 @@ namespace detail {
 
 // The markers of one grid's phrases: bars[0..count) from barsFrom, a bar
 // every barSeconds, phrases from firstBar, none starting at or after `end`
-inline void gridPhrases(std::vector<PhraseMarker> &out, const jl_bar_stat *bars, long count, double barsFrom,
-                        double barSeconds, long firstBar, int barsPerPhrase, double end, size_t section, double bpm,
+inline void gridPhrases(std::vector<PhraseMarker> &out, const jl_bar_stat *bars, std::int64_t count, double barsFrom,
+                        double barSeconds, std::int64_t firstBar, int barsPerPhrase, double end, size_t section, double bpm,
                         uint8_t source, const std::vector<jl_beat_region> *regions) {
-    long phrase = 0;
-    for (long start = firstBar; start < count; start += barsPerPhrase, ++phrase) {
+    std::int64_t phrase = 0;
+    for (std::int64_t start = firstBar; start < count; start += barsPerPhrase, ++phrase) {
         const double seconds = barsFrom + static_cast<double>(start) * barSeconds;
         if (seconds >= end) break;
-        const long n = std::min<long>(barsPerPhrase, count - start);
+        const std::int64_t n = std::min<std::int64_t>(barsPerPhrase, count - start);
         PhraseMarker m;
         m.phrase = phrase;
         m.startBar = start;
@@ -110,7 +113,7 @@ inline void gridPhrases(std::vector<PhraseMarker> &out, const jl_bar_stat *bars,
         m.state = jl_classify_phrase(bars + start, static_cast<size_t>(n), source);
 
         std::vector<int> offsets;
-        for (long b = start; b < start + n; ++b) offsets.push_back(bars[b].offset_ms);
+        for (std::int64_t b = start; b < start + n; ++b) offsets.push_back(bars[b].offset_ms);
         std::nth_element(offsets.begin(), offsets.begin() + static_cast<std::ptrdiff_t>(offsets.size() / 2), offsets.end());
         m.offsetMs = offsets[offsets.size() / 2];
 
@@ -126,7 +129,7 @@ inline void gridPhrases(std::vector<PhraseMarker> &out, const jl_bar_stat *bars,
                     break;
                 }
             }
-            for (long b = start; std::isnan(m.reanchorSeconds) && b < start + n; ++b) {
+            for (std::int64_t b = start; std::isnan(m.reanchorSeconds) && b < start + n; ++b) {
                 if (bars[b].flags & jl_bar_region_start) m.reanchorSeconds = barsFrom + static_cast<double>(b) * barSeconds;
             }
         }
@@ -159,7 +162,7 @@ inline std::vector<PhraseMarker> phraseMarkers(const PhraseGrid &grid, int phras
                 out.push_back(start);
             }
             const double end = k + 1 < grid.sections.size() ? grid.sections[k + 1].start_seconds : never;
-            detail::gridPhrases(out, grid.sectionBars.data() + s.first_bar, static_cast<long>(s.bar_count),
+            detail::gridPhrases(out, grid.sectionBars.data() + s.first_bar, static_cast<std::int64_t>(s.bar_count),
                                 jl_section_beat_time(s, jl_section_first_bar_beat(s)), 4 * 60.0 / s.bpm,
                                 firstPhraseBar(s.phrase_phase_bars, s.phrase_confidence, barsPerPhrase),
                                 barsPerPhrase, end, k, s.bpm, grid.summary.source, nullptr);
@@ -168,7 +171,7 @@ inline std::vector<PhraseMarker> phraseMarkers(const PhraseGrid &grid, int phras
     }
     const double bpm = grid.summary.bpm;
     if (!(bpm > 0.0) || grid.bars.empty()) return out;
-    detail::gridPhrases(out, grid.bars.data(), static_cast<long>(grid.bars.size()),
+    detail::gridPhrases(out, grid.bars.data(), static_cast<std::int64_t>(grid.bars.size()),
                         jl_beat_time(grid.summary, jl_first_bar_beat(grid.summary)), 4 * 60.0 / bpm,
                         firstPhraseBar(grid.summary, barsPerPhrase), barsPerPhrase, never, 0, bpm, grid.summary.source,
                         &grid.regions);
@@ -179,7 +182,6 @@ inline std::vector<PhraseMarker> phraseMarkers(const PhraseGrid &grid, int phras
 // synced to the beat and jumps in phase. Following the sections, a section
 // holds from its start or its first beat, whichever comes first (its beat 0
 // can sit up to 25 ms before its start), as in the beat list (beatTimes).
-using jl::wave_seekbar::GridAt;
 inline GridAt gridAt(const PhraseGrid &grid, double seconds, bool follow) {
     GridAt out{ grid.summary.bpm, grid.summary.anchor_seconds };
     if (!follow || !grid.hasSections()) return out;
@@ -286,17 +288,17 @@ constexpr double kSameBeatSeconds = 0.001;
 namespace detail {
 
 // The master's beat nearest `seconds`, by number
-inline long masterBeatNear(const jl_beatgrid_summary &m, double seconds) {
-    return std::lround((seconds - m.anchor_seconds) * m.bpm / 60.0);
+inline std::int64_t masterBeatNear(const jl_beatgrid_summary &m, double seconds) {
+    return std::llround((seconds - m.anchor_seconds) * m.bpm / 60.0);
 }
 
 // Whether section `s` places its beats on the master's, from its beat 0 to
 // the end of its last bar: within kSameBeatSeconds and none gained or lost
 inline bool onMasterBeats(const jl_beatgrid_summary &m, const jl_grid_section &s) {
     const double period = 60.0 / m.bpm;
-    const long last = jl_section_first_bar_beat(s) + 4 * static_cast<long>(s.bar_count);
+    const std::int64_t last = jl_section_first_bar_beat(s) + 4 * static_cast<std::int64_t>(s.bar_count);
     const double from = s.anchor_seconds, to = jl_section_beat_time(s, last);
-    const long a = masterBeatNear(m, from), b = masterBeatNear(m, to);
+    const std::int64_t a = masterBeatNear(m, from), b = masterBeatNear(m, to);
     return b - a == last && std::fabs(from - (m.anchor_seconds + a * period)) <= kSameBeatSeconds &&
            std::fabs(to - (m.anchor_seconds + b * period)) <= kSameBeatSeconds;
 }
@@ -309,17 +311,17 @@ inline jl_grid_section masterSpan(const PhraseGrid &grid, bool first, double fro
                                   std::vector<jl_bar_stat> &bars) {
     const jl_beatgrid_summary &m = grid.summary;
     const double period = 60.0 / m.bpm;
-    const long barBeat = jl_first_bar_beat(m);
-    const long beat0 = first ? 0 : std::max(0L, masterBeatNear(m, from));
-    const long phase = ((barBeat - beat0) % 4 + 4) % 4;
-    const long firstBar = (beat0 + phase - barBeat) / 4;   // the master's bar its bar 0 is
-    const long have = static_cast<long>(grid.bars.size());
-    long endBar = have;
+    const std::int64_t barBeat = jl_first_bar_beat(m);
+    const std::int64_t beat0 = first ? 0 : std::max<std::int64_t>(0, masterBeatNear(m, from));
+    const std::int64_t phase = ((barBeat - beat0) % 4 + 4) % 4;
+    const std::int64_t firstBar = (beat0 + phase - barBeat) / 4;   // the master's bar its bar 0 is
+    const std::int64_t have = static_cast<std::int64_t>(grid.bars.size());
+    std::int64_t endBar = have;
     if (std::isfinite(to)) {
-        endBar = static_cast<long>(std::ceil(((to - m.anchor_seconds) / period - static_cast<double>(barBeat)) / 4.0 - 1e-9));
+        endBar = num::toInt64(std::ceil(((to - m.anchor_seconds) / period - static_cast<double>(barBeat)) / 4.0 - 1e-9));
     }
     endBar = std::min(endBar, have);
-    const long count = std::max(0L, endBar - firstBar);
+    const std::int64_t count = std::max<std::int64_t>(0, endBar - firstBar);
 
     jl_grid_section s{};
     s.anchor_seconds = m.anchor_seconds + static_cast<double>(beat0) * period;
@@ -344,9 +346,9 @@ inline bool confidentPhrasePhase(int phrasePhaseBars, float phraseConfidence) {
 // `span`, a master span: its phrases start on the same master beats; -1
 // when they don't start on the span's bars
 inline int phrasePhaseIn(const jl_beatgrid_summary &m, const jl_grid_section &span, const jl_grid_section &n) {
-    const long spanBar0 = masterBeatNear(m, span.anchor_seconds) + jl_section_first_bar_beat(span);
-    const long phrase0 = masterBeatNear(m, n.anchor_seconds) + jl_section_first_bar_beat(n) + 4L * n.phrase_phase_bars;
-    const long beats = phrase0 - spanBar0;
+    const std::int64_t spanBar0 = masterBeatNear(m, span.anchor_seconds) + jl_section_first_bar_beat(span);
+    const std::int64_t phrase0 = masterBeatNear(m, n.anchor_seconds) + jl_section_first_bar_beat(n) + 4 * n.phrase_phase_bars;
+    const std::int64_t beats = phrase0 - spanBar0;
     if (beats % 4 != 0) return -1;
     return static_cast<int>(((beats / 4) % 8 + 8) % 8);
 }
@@ -463,4 +465,4 @@ inline double lockedPhraseShare(const std::vector<PhraseMarker> &markers) {
     return phrases ? static_cast<double>(locked) / static_cast<double>(phrases) : 0.0;
 }
 
-} // namespace waveseek
+JL_COMPONENT_END

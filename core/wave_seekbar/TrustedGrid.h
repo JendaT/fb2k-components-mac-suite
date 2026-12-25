@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "PhraseMarkers.h"
 #include "wave_seekbar/MixerController.h"
+#include "wave_seekbar/PhraseMarkers.h"
 
 #include <vector>
 
-namespace waveseek {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
-struct TrustedGrid final : jl::wave_seekbar::MixerGrid {
+struct TrustedGrid final : MixerGrid {
     explicit TrustedGrid(const PhraseGrid &stored) : grid(trustedGrid(stored)) {}
 
     GridAt at(double seconds, bool follow) const override { return gridAt(grid, seconds, follow); }
@@ -25,4 +25,4 @@ struct TrustedGrid final : jl::wave_seekbar::MixerGrid {
     const PhraseGrid grid;
 };
 
-} // namespace waveseek
+JL_COMPONENT_END

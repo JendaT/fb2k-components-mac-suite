@@ -23,8 +23,6 @@
 #include "../fb2k_sdk.h"
 #include "../Core/SdkNames.h"
 #include "../Core/WaveformConfig.h"
-#include "../Core/PhraseMarkers.h"
-#include "../Core/TrustedGrid.h"
 #include "CursorEffectPainter.h"
 #include "MaskSink.h"
 #include "wave_seekbar/fb2k/BeatLoopDeck.h"

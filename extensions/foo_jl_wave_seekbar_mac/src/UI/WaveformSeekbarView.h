@@ -19,10 +19,10 @@ NS_ASSUME_NONNULL_BEGIN
 JL_COMPONENT_BEGIN(wave_seekbar)
 struct WaveformData;
 struct WaveformDetail;
+struct PhraseGrid;
 JL_COMPONENT_END
 using jl::wave_seekbar::WaveformData;
 using jl::wave_seekbar::WaveformDetail;
-namespace waveseek { struct PhraseGrid; }
 #else
 typedef struct WaveformData WaveformData;
 typedef struct WaveformDetail WaveformDetail;
@@ -86,7 +86,7 @@ typedef NS_ENUM(NSInteger, WaveformCursorEffect) {
 // unless it matches waveformData
 @property (nonatomic, nullable, assign) const WaveformDetail *waveformDetail;
 // The track's beat grid from BPM Analyzer, for phrase markers (not owned)
-@property (nonatomic, nullable, assign) const waveseek::PhraseGrid *phraseGrid;
+@property (nonatomic, nullable, assign) const jl::wave_seekbar::PhraseGrid *phraseGrid;
 
 // A beat loop, if one is on: called with the playback position at every
 // position check while playing; seeks back to the loop's start on time

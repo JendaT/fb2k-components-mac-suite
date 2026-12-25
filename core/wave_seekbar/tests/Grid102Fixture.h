@@ -13,11 +13,13 @@
 
 #pragma once
 
-#include "../src/Core/PhraseMarkers.h"
+#include "wave_seekbar/PhraseMarkers.h"
 
 #include <iterator>
 
 namespace grid102 {
+
+using namespace jl;
 
 constexpr double kDuration = 667.693333;
 
@@ -172,8 +174,8 @@ inline jl_grid_section section(double start, double bpm, double anchor, int barP
     return s;
 }
 
-inline waveseek::PhraseGrid grid() {
-    waveseek::PhraseGrid g;
+inline jl::wave_seekbar::PhraseGrid grid() {
+    jl::wave_seekbar::PhraseGrid g;
     g.summary.bpm = 139.0;
     g.summary.anchor_seconds = 0.13363606951667251;
     g.summary.tempo_strength = 0.572997391f;

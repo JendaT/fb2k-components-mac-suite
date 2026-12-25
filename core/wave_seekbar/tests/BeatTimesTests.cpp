@@ -11,9 +11,9 @@
 #include "TestSupport.h"
 #include "Grid102Fixture.h"
 #include "Grid104Fixture.h"
-#include "../src/Core/PhraseMarkers.h"
+#include "wave_seekbar/PhraseMarkers.h"
 
-using namespace waveseek;
+using namespace jl;
 using namespace jl::wave_seekbar;
 
 namespace {
