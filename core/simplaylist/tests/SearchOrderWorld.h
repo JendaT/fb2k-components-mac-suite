@@ -37,6 +37,12 @@ inline std::vector<std::string> g_trace;
 inline void note(const std::string &line) { g_trace.push_back(line); }
 inline void act(const std::string &line) { note("> " + line); }
 
+// What a source's line has beside its text; the record has none of it.
+struct LineExtras {
+    bool hidden = false;
+    std::string action, note;
+};
+
 struct World {
     SearchMode mode = SearchMode::Preview;
     bool split = false;
@@ -46,6 +52,7 @@ struct World {
     size_t browserFocus = SIZE_MAX;
     // What a session answers.
     std::vector<std::string> sources = {"Library", "Radio Hub"};
+    std::vector<LineExtras> extras;  // by source; none for those past its end
     InstantHits hits = InstantHits::Under;
     bool ready = true;
     bool delivered = false;  // results have come for the text
@@ -54,9 +61,15 @@ struct World {
     SearchRowVerbs::Action verbAction = SearchRowVerbs::Action::PlayList;
     int sessions = 0;
     bool elementVisible = true;
+    // As elementVisible and browserVisible unless said otherwise.
+    std::optional<bool> elementSeen, browserOnScreen;
     PlaylistKind kind = PlaylistKind::Search;  // the Browser's, and the style stored for it
     int64_t kindStyle = -1;
     uint64_t content = 0;                      // changes with what the Browser holds
+
+    bool seen() const { return elementSeen.value_or(elementVisible); }
+    bool onScreen() const { return browserOnScreen.value_or(browserVisible); }
+    LineExtras extrasOf(size_t source) const { return source < extras.size() ? extras[source] : LineExtras(); }
 };
 inline World g_world;
 
@@ -82,6 +95,7 @@ struct HostSession::Impl {
     std::function<void(ShowOutcome, std::optional<size_t>, std::string)> navigated;
     std::function<bool()> mayWrite;
     bool settling = false;
+    HostNavigation asked;  // the last navigation, whole: the record has only its label
 
     std::string name() const { return "session " + std::to_string(number) + ": "; }
 };
@@ -142,7 +156,8 @@ void HostSession::navigate(HostNavigation navigation,
                            std::function<void(ShowOutcome, std::optional<size_t>, std::string)> done) {
     note(m_impl->name() + "navigate to " + navigation.label);
     m_impl->navigated = std::move(done);
-    m_impl->mayWrite = std::move(navigation.wanted);
+    m_impl->mayWrite = navigation.wanted;
+    m_impl->asked = std::move(navigation);
     m_impl->done = nullptr;
     m_impl->settling = false;
 }
@@ -174,11 +189,12 @@ void HostSession::putBackMark(SearchSession::Mark mark) {
 }
 void HostSession::openSettings(size_t source) { note(m_impl->name() + "open settings " + std::to_string(source)); }
 size_t HostSession::sourceCount() const { return g_world.sources.size(); }
-std::string HostSession::sourceNote(size_t) const { return {}; }
+std::string HostSession::sourceNote(size_t source) const { return g_world.extrasOf(source).note; }
 bool HostSession::splitLocal() const { return m_impl->split; }
 HostLine HostSession::line(size_t source, bool toShow) const {
     HostLine line;
-    line.visible = true;
+    line.visible = !g_world.extrasOf(source).hidden;
+    line.action = g_world.extrasOf(source).action;
     line.marked = source == m_impl->mark.source;
     line.text = g_world.sources[source] + (g_world.delivered ? ": 12" : "") + (line.marked && toShow ? ", to show" : "");
     return line;

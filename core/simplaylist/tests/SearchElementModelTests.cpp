@@ -13,6 +13,7 @@
 
 #include "TestHarness.h"
 #include "common/tests/Fakes.h"
+#include "simplaylist/BrowsingPrefs.h"
 #include "simplaylist/tests/FixtureFile.h"
 #include "simplaylist/tests/SearchOrderWorld.h"
 
@@ -52,6 +53,8 @@ public:
     std::vector<SearchResultItem> items;
     int64_t selected = -1;
     std::string copied;
+    std::vector<SearchStripLine> strip;
+    bool spinning = false;
     bool watchesInput = false, watchesKeys = false;
     std::unique_ptr<SearchElementModel> model;
 
@@ -116,13 +119,14 @@ public:
         note(shown ? "results: show" : "results: hide");
         if (params.browser == SearchBrowser::Embedded) note(shown ? "browser: covered" : "browser: uncovered");
     }
-    void setStrip(std::vector<SearchStripLine> lines, bool spinning) override {
+    void setStrip(std::vector<SearchStripLine> lines, bool spins) override {
         std::string line = "strip:";
         for (const SearchStripLine &each : lines) {
             line += std::string(" [") + (each.lit ? "*" : "") + each.text + (each.action.empty() ? "" : " | " + each.action) + "]";
         }
         note(line);
-        if (std::exchange(m_spinning, spinning) != spinning) note(spinning ? "strip: spinner on" : "strip: spinner off");
+        strip = std::move(lines);
+        if (std::exchange(spinning, spins) != spins) note(spins ? "strip: spinner on" : "strip: spinner off");
     }
     void setStripMenu(std::vector<SearchStripMenuItem> menu) override {
         std::string on;
@@ -136,9 +140,9 @@ public:
         return true;
     }
     bool onScreen() override { return g_world.elementVisible; }
-    bool seen() override { return g_world.elementVisible; }
+    bool seen() override { return g_world.seen(); }
     bool browserPanelVisible() override { return g_world.browserVisible; }
-    bool browserOnScreen() override { return g_world.browserVisible; }
+    bool browserOnScreen() override { return g_world.onScreen(); }
     bool focusInBrowserPanel() override { return focused == Focus::Browser; }
     void beep() override { note("beep"); }
     void askForPage() override { note("ask the shell for the page"); }
@@ -178,8 +182,6 @@ private:
         g_world.browserFocus = item;
         note("host focus item " + std::to_string(item));
     }
-
-    bool m_spinning = false;
 };
 
 void focusFieldAsKeys(Element &element) {
@@ -1020,6 +1022,220 @@ void testBeforeTheView() {
     CHECK(g_trace.empty(), "no call");
 }
 
+// How many lines of the trace, from one on, have this in them.
+size_t traced(const std::string &what, size_t from = 0) {
+    size_t found = 0;
+    for (size_t i = from; i < g_trace.size(); i++) found += g_trace[i].find(what) != std::string::npos ? 1 : 0;
+    return found;
+}
+
+// All that the session is asked for, by either kind of link.
+void testNavigationAsked() {
+    run("what a navigation asks for", World(), [](Element &element) {
+        BrowserLinks::Navigation local;
+        local.kind = BrowserLinks::LinkKind::Album;
+        local.target = {"album key", "An Album"};
+        local.tag = TagValues::Ref{TagValues::Kind::Genre, "ambient"};
+        local.location = "file:///Music/two.flac";
+        local.subsong = 3;
+        element.model->navigate(local);
+        const search::HostNavigation album = session()->asked;
+        CHECK(album.kind == SearchSession::EntityKind::Album, "an album");
+        CHECK(album.key == "album key" && album.label == "An Album", "its key and name");
+        CHECK(album.tag && album.tag->kind == TagValues::Kind::Genre && album.tag->key == "ambient", "its tag");
+        CHECK(album.location == "file:///Music/two.flac" && album.subsong == 3, "the track");
+        CHECK(album.provider.empty(), "from Local");
+        CHECK(album.wanted(), "wanted");
+        g_world.content++;
+        CHECK(album.wanted(), "whatever the Browser holds by then");
+
+        BrowserLinks::Navigation other;
+        other.kind = BrowserLinks::LinkKind::Artist;
+        other.target = {"artist key", "An Artist"};
+        other.location = "radio://track/1";
+        other.subsong = 1;
+        other.provider = "11111111-2222-3333-4444-555555555555";
+        other.relation = SourceRelations::Relation::Artist;
+        element.model->navigate(other);
+        const search::HostNavigation artist = session()->asked;
+        CHECK(!album.wanted(), "the next one drops it");
+        CHECK(artist.kind == SearchSession::EntityKind::Artist, "an artist");
+        CHECK(artist.key == "artist key" && artist.label == "An Artist" && !artist.tag, "its key and name, no tag");
+        CHECK(artist.location == "radio://track/1" && artist.subsong == 1, "the track");
+        CHECK(artist.provider == "11111111-2222-3333-4444-555555555555", "the source");
+        CHECK(artist.relation == SourceRelations::Relation::Artist, "what of the track's");
+        CHECK(artist.wanted(), "wanted");
+        g_world.content++;
+        CHECK(!artist.wanted(), "not once the Browser holds something else");
+
+        const size_t before = traced("ask the shell for the page");
+        artist.askForPage();
+        CHECK_EQ(traced("ask the shell for the page"), before + 1, "the page is asked for");
+        element.model.reset();
+        artist.askForPage();
+        CHECK_EQ(traced("ask the shell for the page"), before + 1, "not once the element is gone");
+        CHECK(!artist.browserVisible() && !album.browserVisible(), "nor is a Browser seen");
+    });
+}
+
+// Local's shows at once, so the clicked panel is there. Another source's may come once it is gone.
+void testBrowserVisibleOfNavigation() {
+    run("whether a navigation's Browser is seen", World(), [](Element &element) {
+        const auto seen = [&](bool fromBrowser, const char *provider, bool panel, bool onScreen) {
+            navigate(element, "An Album", fromBrowser, provider);
+            g_world.browserVisible = panel;
+            g_world.browserOnScreen = onScreen;
+            return session()->asked.browserVisible();
+        };
+        const char *const radio = "11111111-2222-3333-4444-555555555555";
+        CHECK(seen(true, "", false, false), "Local's, from the Browser");
+        CHECK(seen(false, "", true, false), "Local's, a panel shows it");
+        CHECK(!seen(false, "", false, true), "Local's, no panel does");
+        CHECK(seen(true, radio, false, true), "a source's, from the Browser on screen");
+        CHECK(!seen(true, radio, true, false), "a source's, from a Browser that is gone");
+        CHECK(seen(false, radio, true, false), "a source's, a panel shows it");
+        CHECK(!seen(false, radio, false, true), "a source's, no panel does");
+    });
+}
+
+void checkLine(const SearchStripLine &line, const SearchStripLine &want) {
+    CHECK(line.text == want.text, "its text");
+    CHECK(line.action == want.action && line.tag == want.tag, "its button");
+    CHECK(line.secondAction == want.secondAction && line.secondTag == want.secondTag, "its second button");
+    CHECK(line.prompt == want.prompt && line.lit == want.lit, "how it looks");
+    CHECK(line.toolTip == want.toolTip, "its tooltip");
+}
+
+void testStripLines() {
+    World world;
+    world.sources = {"Library", "Broken", "Radio Hub"};
+    world.extras = {{.note = "Files on this Mac"}, {.hidden = true}, {.action = "Set Up\u2026"}};
+    run("the strip's lines, whole", world, [](Element &element) {
+        type(element, "ab");
+        CHECK_EQ(element.strip.size(), 2, "none for a source without a line");
+        if (element.strip.size() != 2) return;
+        checkLine(element.strip[0], {.text = "Library", .tag = 0, .lit = true, .toolTip = "Files on this Mac"});
+        checkLine(element.strip[1], {.text = "Radio Hub", .action = "Set Up\u2026", .tag = 2});
+        element.model->stripButton(element.strip[1].tag);
+        CHECK_EQ(traced("open settings 2"), 1, "the button is its source's");
+    });
+}
+
+void testPromptLine() {
+    World world;
+    world.browsing = false;
+    run("Browsing's prompt, whole", world, [](Element &element) {
+        type(element, "ab");
+        pressReturn(element);
+        CHECK_EQ(element.strip.size(), 3, "after the sources");
+        if (element.strip.size() != 3) return;
+        checkLine(element.strip[2], {.text = kSearchBrowsingPrompt,
+                                     .action = "Turn On Browsing",
+                                     .tag = kTurnOnTag,
+                                     .secondAction = "Not Now",
+                                     .secondTag = kNotNowTag,
+                                     .prompt = true});
+        element.model->stripButton(kNotNowTag);
+        CHECK_EQ(element.strip.size(), 2, "gone with Not Now");
+    });
+}
+
+// The text is the asked one again, but the user went on typing in between.
+void testPendingEndsWithAnEdit() {
+    World world;
+    world.browsing = false;
+    run("an edit ends what [Turn On Browsing] was for", world, [](Element &element) {
+        type(element, "ab");
+        pressReturn(element);
+        element.model->stripButton(kTurnOnTag);
+        type(element, "abc");
+        type(element, "ab");
+        const size_t from = g_trace.size();
+        browsingChanges(element, true);
+        CHECK_EQ(traced(": return", from), 0, "nothing is replayed");
+    });
+}
+
+void testReturnWithSpacesAlone() {
+    run("Return with spaces alone", World(), [](Element &element) {
+        type(element, "  ");
+        const size_t from = g_trace.size();
+        pressReturn(element);
+        CHECK_EQ(traced(": return", from), 0, "nothing is shown");
+        g_world.browsing = false;
+        pressReturn(element);
+        CHECK_EQ(traced(kSearchBrowsingPrompt, from), 0, "and nothing asked");
+    });
+}
+
+// One character gets no settle, so the click shows the source itself.
+void testClickWithOneCharacter() {
+    for (const bool two : {false, true}) {
+        run("Instant: a click on another source", instantWorld(), [two](Element &element) {
+            g_world.sources = {"Library", "Elsewhere"};
+            type(element, two ? "ab" : "a");
+            deliver(element);
+            element.model->sourceClicked(1);
+            pressReturn(element);
+            finish(element, ShowOutcome::Shown);
+            CHECK(!element.model->covered(), "the Browser shows it");
+            const size_t from = g_trace.size();
+            element.model->sourceClicked(0);
+            element.settle();
+            CHECK_EQ(traced(": return, source 0", from), two ? 0 : 1, "shown by the click, or left to the settle");
+            advance(element, 300);
+            CHECK_EQ(traced(": settle, source 0", from), two ? 1 : 0, "which comes from two characters on");
+        });
+    }
+}
+
+// An element cut away wholly is on screen, but not seen.
+void testSeen() {
+    run("a page that is on screen but not seen", instantWorld(), [](Element &element) {
+        g_world.elementSeen = false;
+        navigate(element, "An Album", false);
+        finishNavigation(element, ShowOutcome::NoPanel, std::nullopt);
+        CHECK(element.model->pageUnanswered(), "its page didn't come");
+        const size_t from = g_trace.size();
+        navigate(element, "A Radio", false, "11111111-2222-3333-4444-555555555555");
+        finishNavigation(element, ShowOutcome::Failed, std::nullopt, "Radio Hub is offline");
+        CHECK_EQ(traced("ask the shell for the page", from), 1, "the notice's page is asked for");
+        type(element, "ab");
+        advance(element, 300);
+        deliver(element);
+        CHECK_EQ(traced(": settle, source 0", from), 1, "Instant needs it on screen only");
+        g_world.elementSeen = true;
+        CHECK(!element.model->pageUnanswered(), "seen");
+    });
+}
+
+// A settle runs in the session as a Show does, and has no spinner of its own.
+void testSpinnerEndsWithItsVerb() {
+    World world = instantWorld();
+    world.hits = InstantHits::Over;
+    run("a verb's spinner and the next settle", world, [](Element &element) {
+        type(element, "ab");
+        deliver(element);
+        advance(element, 300);
+        CHECK(element.model->covered(), "over the ceiling the results show");
+        clickRow(element, 1);
+        g_world.verbAction = SearchRowVerbs::Action::Queue;
+        verb(element, Verb::Queue, 1);
+        advance(element, 150);
+        CHECK(element.spinning, "the verb takes long");
+        finish(element, ShowOutcome::Queued);
+        CHECK(!element.spinning, "it ended");
+        g_world.hits = InstantHits::Under;
+        element.model->leaveRows();
+        element.settle();
+        const size_t from = g_trace.size();
+        advance(element, 300);
+        deliver(element);
+        CHECK_EQ(traced(": settle, source 0", from), 1, "a settle runs");
+        CHECK(session()->done && !element.spinning, "without a spinner");
+    });
+}
+
 }  // namespace
 
 int main() {
@@ -1030,5 +1246,14 @@ int main() {
     testWatching();
     testBackAfterTheSplit();
     testBeforeTheView();
+    testNavigationAsked();
+    testBrowserVisibleOfNavigation();
+    testStripLines();
+    testPromptLine();
+    testPendingEndsWithAnEdit();
+    testReturnWithSpacesAlone();
+    testClickWithOneCharacter();
+    testSeen();
+    testSpinnerEndsWithItsVerb();
     TEST_MAIN_END();
 }

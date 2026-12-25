@@ -210,7 +210,7 @@ void jl::simplaylist::PanelCommands::forgetPushedFocusIn(const std::optional<Pla
 
 void SimPlaylistShowBehaviorPage(void) { note("open Preferences"); }
 BOOL SimPlaylistVisibleBrowserPanelExists(void) { return g_world.browserVisible; }
-BOOL SimPlaylistBrowserOnScreen(void) { return g_world.browserVisible; }
+BOOL SimPlaylistBrowserOnScreen(void) { return g_world.onScreen(); }
 BOOL SimPlaylistViewIsInBrowserPanel(NSView *view) { return g_browserView && [view isDescendantOf:g_browserView]; }
 
 #pragma mark - The window
@@ -1125,6 +1125,19 @@ int main() {
         });
 
         fixture::checkLines("search-order.txt", g_trace);
+
+        // Past the record: the two questions about the Browser are two in the panels too.
+        run("Whether a navigation's Browser is seen", World(), ^(const Element &element) {
+            const char *const radio = "11111111-2222-3333-4444-555555555555";
+            g_world.browserOnScreen = false;
+            navigate(element, "A Radio", true, radio);
+            CHECK(!session()->asked.browserVisible(), "from a Browser that is gone");
+            navigate(element, "A Radio", false, radio);
+            CHECK(session()->asked.browserVisible(), "a panel shows it");
+            const size_t before = g_trace.size();
+            session()->asked.askForPage();
+            CHECK(g_trace.size() == before + 1 && g_trace.back() == "ask the shell for the page", "the page is asked for");
+        });
     }
     TEST_MAIN_END();
 }
