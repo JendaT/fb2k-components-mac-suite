@@ -31,7 +31,8 @@ pages or `Main.mm` (without them it does not link):
 
 A component whose settings live elsewhere gets its page from
 `JLInfoPreferencesPage.h` (see Biography's `InfoPreferencesPage.mm`). A test
-that lays out a page without the SDK defines an empty `JLSuiteAddButton`.
+that lays out a page without the SDK defines an empty `JLSuiteAddButton`, and
+`JLSuiteGuideButton` if it opens the "?" popover.
 
 What it lists comes from the repository's release list, read when the popover
 opens and kept ten minutes: the newest published release of each
@@ -44,6 +45,26 @@ GitHub's own SHA-256 digest of the asset (older releases have no
 A bundle is replaced while the old one runs. Until the restart, code that
 opens its resources late reads the new bundle's (BPM Analyzer's model).
 
+### A component's page
+
+A click on a row opens the component's page: what is new, and its guide. "Open
+Guide" in the "?" popover (`JLSuiteGuideButton`) opens the component's own page.
+A component without a release isn't in the list, so the button shows the list.
+
+- **Guide:** `docs/<file>` from the repository's main branch, read when the page
+  opens and kept for 10 minutes, so a correction on main shows without a release.
+  `knownComponents()` in `jl_suite_core.h` names the file; a component it doesn't
+  know uses its own name (`foo_jl_new_one`: `new_one.md`). Without the file the page
+  says there is no guide yet.
+- **What is new:** the notes of every release after the installed version, or of
+  the newest. They come first when there is an update, else after the guide.
+- **Write guides in plain Markdown:** headings, paragraphs, lists, tables, code,
+  links, bold, italic, and PNG or JPEG pictures from `docs/images/`, at most 8 MB, each
+  alone in its paragraph or table cell. HTML shows as text, comments are dropped.
+  `Tests/SuiteGuideTests.cpp` (Waveform Seekbar) reads every guide in `docs/`.
+- **Nothing runs:** the page is drawn as text, pictures come only from that folder,
+  and links open in the browser, https only.
+
 ## Files
 
 | File | What it is |
@@ -52,6 +73,8 @@ opens its resources late reads the new bundle's (BPM Analyzer's model).
 | `jl_dependency_names.h` | Per-component Objective-C class names (see "Class prefix") |
 | `JLComponentInstaller.h/.mm` | Foundation only: release lookup, download, checks, install, set-aside bundles, the install lock |
 | `jl_suite_core.h` | Pure C++ (tested): the suite popover's list and row states |
+| `jl_markdown_core.h` | Pure C++ (tested): the guides' and release notes' Markdown as blocks |
+| `JLSuiteGuide.h` | AppKit: a component's page in the popover; part of `JLSuitePopover.mm` |
 | `JLSuitePopover.h/.mm` | AppKit + SDK: the download button and its popover |
 | `JLInfoPreferencesPage.h` | The preferences page of a component whose settings live elsewhere |
 | `jl_dependency_restart.h` | Quits foobar2000 and opens it again |

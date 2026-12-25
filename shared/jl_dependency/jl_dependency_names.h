@@ -25,5 +25,7 @@
 #define JLDependencyGate JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, DependencyGate)
 #define JLSuiteRow JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, SuiteRow)
 #define JLSuiteFlow JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, SuiteFlow)
+#define JLSuiteGuide JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, SuiteGuide)
+#define JLSuiteRowButton JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, SuiteRowButton)
 #define JLSuiteListView JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, SuiteListView)
 #define JLSuiteViewController JL_DEPENDENCY_CAT(JL_DEPENDENCY_PREFIX, SuiteViewController)

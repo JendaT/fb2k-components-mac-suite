@@ -74,6 +74,7 @@
 // The "?" brings the suite popover's button along (PreferencesCommon.h); the popover needs the
 // foobar2000 SDK, so this page is laid out without it.
 extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *, NSButton *) {}
+extern "C" __attribute__((visibility("hidden"))) NSButton *JLSuiteGuideButton(NSButton *) { return [[NSButton alloc] init]; }
 
 using namespace intake::prefs_layout;
 
