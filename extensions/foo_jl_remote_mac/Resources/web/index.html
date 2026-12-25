@@ -446,12 +446,15 @@ function isStandalone() {
   return navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
 }
 
-// No code, or the Mac refused it (401): stop asking and say how to pair.
+// No code, or the Mac refused it (401): say how to pair. With a code, keep
+// asking now and then, so the page comes back by itself once it is accepted.
+const REPAIR_MS = 3000;
 let unpaired = false;
 function showUnpaired() {
   if (unpaired) return;
   unpaired = true;
   stopPolling();
+  if (token) setTimeout(retryPairing, REPAIR_MS);
   $("banner").classList.remove("show");
   $("viewNow").hidden = true;
   $("viewCurrent").hidden = true;
@@ -462,7 +465,26 @@ function showUnpaired() {
   $("pairing").hidden = false;
 }
 
+async function retryPairing() {
+  if (!document.hidden) {
+    try {
+      const s = await request("/api/state");
+      unpaired = false;
+      $("pairing").hidden = true;
+      $("tabs").hidden = false;
+      applyState(s);
+      showView(view);
+      startPolling();
+      return;
+    } catch (e) {}
+  }
+  setTimeout(retryPairing, REPAIR_MS);
+}
+
 // ---------- Server ----------
+// A request that hangs (Mac asleep, Wi-Fi gone) must end: browsers allow only
+// a few connections per server, so hung ones would block every later request.
+const REQUEST_TIMEOUT_MS = 5000;
 let state = null;           // Last state from the server
 let stateAt = 0;            // performance.now() when it arrived
 let localVolumeUntil = 0;   // Ignore server volume until then (user is adjusting)
@@ -474,18 +496,33 @@ async function api(path, method) {
     err.status = 401;
     throw err;
   }
-  const res = await fetch(path, {
-    method: method || "GET",
-    headers: { "X-Fb2k-Remote": token },
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    if (res.status === 401) showUnpaired();
-    const err = new Error(res.status + " " + (await res.text()));
-    err.status = res.status;
-    throw err;
+  try {
+    return await request(path, method);
+  } catch (e) {
+    if (e.status === 401) showUnpaired();
+    throw e;
   }
-  return res.json();
+}
+
+async function request(path, method) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(path, {
+      method: method || "GET",
+      headers: { "X-Fb2k-Remote": token },
+      cache: "no-store",
+      signal: abort.signal,
+    });
+    if (!res.ok) {
+      const err = new Error(res.status + " " + (await res.text()));
+      err.status = res.status;
+      throw err;
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function setConnected(ok) { if (!unpaired) $("banner").classList.toggle("show", !ok); }
@@ -507,9 +544,13 @@ function applyState(s) {
   loadUpNext(false);
 }
 
+let refreshing = false;     // One poll at a time
 async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
   try { applyState(await api("/api/state")); }
   catch (e) { onError(e); }
+  finally { refreshing = false; }
 }
 
 async function command(name, query) {

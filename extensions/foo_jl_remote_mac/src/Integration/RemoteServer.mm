@@ -30,6 +30,8 @@ constexpr int64_t kConnectionTimeoutSec = 15;
 constexpr uint32_t kMaxReceiveChunk = 64 * 1024;
 // Open connections at once; more are refused on accept.
 constexpr NSUInteger kMaxConnections = 32;
+// Wait before trying the port again when the server could not open it.
+constexpr int64_t kRetrySec = 3;
 
 // Set at shutdown so queued main-thread work stops touching playback services.
 std::atomic<bool> g_shuttingDown{false};
@@ -196,6 +198,7 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
     QueueStatePtr _state;       // Server queue only
     nw_listener_t _listener;
     int _port;
+    NSString* _lastFailure;     // Logged once, not on every retry
 }
 @property (nonatomic, readwrite, copy) NSString *statusText;
 @property (nonatomic, readwrite) BOOL isListening;
@@ -242,7 +245,7 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
 
     nw_listener_t listener = nw_listener_create_with_port(std::to_string(port).c_str(), params);
     if (!listener) {
-        [self setStatus:[NSString stringWithFormat:@"Could not open port %d", port]];
+        [self failedWithText:[NSString stringWithFormat:@"Could not open port %d", port]];
         return;
     }
 
@@ -287,6 +290,7 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
     switch (state) {
         case nw_listener_state_ready:
             self.isListening = YES;
+            _lastFailure = nil;
             [self setStatus:[NSString stringWithFormat:@"Listening on port %d", port]];
             FB2K_console_formatter() << "[Remote] Listening on port " << port;
             break;
@@ -301,13 +305,28 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
             NSString* text = code == EADDRINUSE
                 ? [NSString stringWithFormat:@"Port %d is in use by another app", port]
                 : [NSString stringWithFormat:@"Could not listen on port %d (%s)", port, strerror(code)];
-            [self setStatus:text];
-            FB2K_console_formatter() << "[Remote] " << text.UTF8String;
+            [self failedWithText:text];
             break;
         }
         default:
             break;
     }
+}
+
+// The port may only be busy for a moment, for example while a previous
+// foobar2000 is still quitting: keep trying while the remote is turned on.
+- (void)failedWithText:(NSString *)text {
+    [self setStatus:text];
+    if (![text isEqualToString:_lastFailure]) {
+        _lastFailure = [text copy];
+        FB2K_console_formatter() << "[Remote] " << text.UTF8String;
+    }
+    __weak RemoteServer* weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kRetrySec * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        RemoteServer* server = weakSelf;
+        if (!server || g_shuttingDown || server->_listener) return;
+        [server applyConfig];
+    });
 }
 
 - (void)stop {
