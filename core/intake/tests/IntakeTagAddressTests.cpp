@@ -230,7 +230,7 @@ static void testAlbumFolder() {
     CHECK(tagAlbumFolder({"file://" + album + "/01.flac"}) == album, "file:// paths");
 }
 
-// The CLI's folders start with "/" on every system.
+// Refused today. Whether the CLI takes drive and share paths is not decided.
 static void testDrivePaths() {
     g_context = "drive";
     for (const std::string path : {"C:\\Music\\A", "C:/Music/A", "\\\\nas\\music\\A"}) {

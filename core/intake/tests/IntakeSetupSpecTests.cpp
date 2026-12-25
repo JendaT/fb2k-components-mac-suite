@@ -319,6 +319,21 @@ static void testTopLevelNames() {
     }
 }
 
+// Refused today. Whether the CLI takes drive and share paths is not decided.
+static void testDrivePaths() {
+    g_context = "drive";
+    for (const std::string path : {"D:\\Music", "D:/Music", "\\\\nas\\music"}) {
+        SetupSpec s = goodSpec();
+        s.income[0].path = s.library = s.hiresLibrary = s.journalPath = path;
+        const std::vector<SetupProblem> problems = lexicalSetupProblems(s, path);
+        for (SetupField field : {SetupField::Income, SetupField::Library, SetupField::HiresLibrary, SetupField::Journal,
+                                 SetupField::Rules}) {
+            CHECK(onlyText(problemsFor(problems, field)) == kSetupPathText, "each field asks for a full path");
+        }
+        CHECK(defaultJournalPath(path).empty(), "no journal proposed");
+    }
+}
+
 TEST(suite) {
     testJson();
     testLexical();
@@ -326,4 +341,5 @@ TEST(suite) {
     testDefaults();
     testSpecFileNames();
     testTopLevelNames();
+    testDrivePaths();
 }

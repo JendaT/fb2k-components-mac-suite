@@ -20,6 +20,9 @@
 //   - auto_scan (B12): an int read the same way, 0 off, anything else on,
 //     default on (autoScanSetting).
 //
+//  Absolute is a leading '/'. Whether the settings also take drive and share
+//  paths ("D:\Music") is not decided; until then they are not absolute.
+//
 //  Thread-safety: pure functions; nothing here reads the filesystem.
 //
 

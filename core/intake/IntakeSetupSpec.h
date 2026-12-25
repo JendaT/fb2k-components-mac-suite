@@ -12,8 +12,9 @@
 //     Paths go to the spec exactly as chosen or typed after that: never
 //     NFC'd, never resolved. Only the comparisons below use NFC match keys
 //     (IntakePath normalizePath).
-//   - Every path here is one the CLI reads, so absolute means a leading "/"
-//     on every system.
+//   - Every path here is one the CLI reads. Only the form with a leading "/"
+//     is absolute; whether the CLI takes drive and share paths is not
+//     decided, and until then the checks refuse them.
 //   - An empty hiresLibrary means "same as library" and is written as null.
 //
 //  Lexical checks (no disk): lexicalSetupProblems for the full sheet,

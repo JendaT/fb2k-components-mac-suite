@@ -106,8 +106,10 @@
 //   - NoCli: the configuration cannot run (no CLI path, bun missing, ...).
 //     IntakeCliRunner reports it as host-synthesized E_NO_CLI (doc 03).
 //
-//  Every path here is one the CLI reads, so absolute means a leading "/" on
-//  every system.
+//  Every path here is one the CLI reads. Only the form with a leading "/" is
+//  absolute; whether the CLI takes drive and share paths ("D:\Music") is not
+//  decided, and until then they are refused. The PATH list (":"), the match
+//  of environment names by exact case and the name "bun" are Unix's too.
 //
 //  Thread-safety: buildInvocation is reentrant. It asks the disk (CliFiles,
 //  for the bun candidates and a .ts CLI path), so never call it on the

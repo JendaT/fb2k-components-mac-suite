@@ -871,7 +871,7 @@ TEST(suite) {
     CHECK(!jl::intake::isSetupSpecFileName("intake-4242-7-1.out"), "the runner's files are not spec files");
     CHECK(!jl::intake::isSetupSpecFileName("setupspec-4242-7-1.json"), "a third number");
 
-    // The CLI's paths start with "/" on every system.
+    // Refused today. Whether the CLI takes drive and share paths is not decided.
     g_context = "drive";
     for (const std::string path : {"C:\\Music\\A", "C:/Music/A", "\\\\nas\\music\\A"}) {
         CHECK(!jl::intake::isLexicallyCleanAbsolute(path) && !jl::intake::pathAtOrUnder(path, "/"), "no absolute path");

@@ -44,6 +44,9 @@
 //  (incomeGuardFolders), so IntakeCommandArgs checks them again before
 //  anything is spawned.
 //
+//  Drive and share paths ("D:\Music") are refused: whether the CLI takes them
+//  is not decided.
+//
 //  Find intake record for this folder… (findRecordOffered): offered for
 //  every folder outside the income folders. One helper, so a later change
 //  can switch the rule to tier roots or share links.
