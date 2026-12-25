@@ -208,6 +208,15 @@ static void testNoRulesRows() {
           "income.yaml without folders: Show in Finder on the file");
     in = failedWith(noRules(true, kRules, true, {"income.yaml"}));
     CHECK(rulesCardState(in).kind == RulesCardKind::NoIncome, "income.yaml alone");
+    in = failedWith(noRules(true, "/m//rules/", true, {"income.yaml"}));
+    CHECK_EQ(rulesCardState(in).revealPath, "/m//rules//income.yaml", "the CLI's spelling of the folder stays");
+    for (const std::string folder : {"D:\\Music\\rules", "\\\\nas\\music\\rules"}) {
+        in = failedWith(noRules(true, folder, true, {"income.yaml"}));
+        in.style = kWindows;
+        s = rulesCardState(in);
+        CHECK_EQ(s.revealPath, folder + "\\income.yaml", "the file in Windows' spelling");
+        CHECK_EQ(s.text, "No income folders in " + folder + "\\income.yaml.", "in the text too");
+    }
 
     g_context = "row-12";
     in = failedWith(noRules(true, kRules, true, {"structure.yaml", "genre-map.yaml"}));

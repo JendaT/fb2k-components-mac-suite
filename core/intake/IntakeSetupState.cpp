@@ -113,9 +113,12 @@ RulesCardState rulesCardState(const RulesCardInput &in) {
         }
         // 11. income.yaml is there but names no income folder.
         if (holds(m.found, "income.yaml")) {
-            s = card(RulesCardKind::NoIncome, "No income folders in " + e.path + "/income.yaml.",
+            // The Mac shows the CLI's spelling of the folder as it is.
+            const std::string file = in.style == path::Style::Windows ? path::join(e.path, "income.yaml", in.style)
+                                                                      : e.path + "/income.yaml";
+            s = card(RulesCardKind::NoIncome, "No income folders in " + file + ".",
                      "Add an income folder to it, then click Reload now.", RulesCardButton::ShowInFinder);
-            s.revealPath = e.path + "/income.yaml";
+            s.revealPath = file;
             return s;
         }
         // 12. Some rules, but no income.yaml.
