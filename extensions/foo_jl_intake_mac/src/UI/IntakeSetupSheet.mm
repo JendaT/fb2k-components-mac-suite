@@ -7,7 +7,7 @@
 
 #import "IntakeSetupSheet.h"
 
-#include "../Core/IntakeDoctor.h"
+#include "intake/IntakeDoctor.h"
 #include "../Core/IntakeSetupSpec.h"
 
 #include <algorithm>

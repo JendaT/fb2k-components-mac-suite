@@ -31,7 +31,7 @@
 #include <vector>
 
 #include "intake/IntakeCapabilities.h"
-#include "IntakeDoctor.h"
+#include "intake/IntakeDoctor.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationLane.h"
 #include "IntakeNames.h"

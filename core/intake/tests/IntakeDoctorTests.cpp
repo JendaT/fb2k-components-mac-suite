@@ -1,24 +1,19 @@
 //
-//  IntakeDoctorTests.mm
-//  foo_jl_intake_mac
+//  IntakeDoctorTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeDoctor (doc 03 v1.4 doctor data, doc 04
 //  "Requirements"): parsing full data, nulls, an unknown tool key, an
 //  unknown python error, wrong types and a non-object; every findings row;
 //  the card's summary line.
 //
-//  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
-//
 
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeDoctor.h"
-#include "TestHarness.h"
+#include "intake/IntakeDoctor.h"
+#include "intake/tests/Suite.h"
 #include "intake/IntakeJson.h"
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 
 namespace {
 
@@ -280,11 +275,8 @@ static void testTexts() {
     CHECK(std::string(kDoctorNotListedText) == "This CLI cannot check requirements (needs CLI 0.6.0).", "not listed");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testParse();
-        testFindings();
-        testTexts();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testParse();
+    testFindings();
+    testTexts();
 }

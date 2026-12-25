@@ -31,17 +31,16 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "common/Base.h"
 
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "IntakeNames.h"
 #include "common/Json.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct DoctorPython {
     std::string path;    // may be a bare name when not found; shown as given
@@ -94,17 +93,17 @@ std::vector<DoctorFinding> doctorProblems(const std::vector<DoctorFinding> &find
 std::string doctorSummaryLine(const std::vector<DoctorFinding> &findings);
 
 // "Found", "Missing", "Problem" or "Info", for VoiceOver.
-const char *_Nonnull doctorStateWord(DoctorState state);
+const char *doctorStateWord(DoctorState state);
 
 // Card 1 and sheet texts (doc 04 "Card 1 Requirements section", "Pages").
-inline constexpr const char *_Nonnull kDoctorNoCliText = "Checked once a CLI is in use.";
-inline constexpr const char *_Nonnull kDoctorNotListedText = "This CLI cannot check requirements (needs CLI 0.6.0).";
-inline constexpr const char *_Nonnull kDoctorRunningText = "Checking…";
-inline constexpr const char *_Nonnull kDoctorIntroText =
+inline constexpr const char *kDoctorNoCliText = "Checked once a CLI is in use.";
+inline constexpr const char *kDoctorNotListedText = "This CLI cannot check requirements (needs CLI 0.6.0).";
+inline constexpr const char *kDoctorRunningText = "Checking…";
+inline constexpr const char *kDoctorIntroText =
     "Intake runs these programs. A missing one limits what Intake can do. You can continue and install it later.";
 // "Could not be checked: <error>." (card)
 std::string doctorFailedCardText(const std::string &error);
 // "The requirements could not be checked: <error>." (sheet)
 std::string doctorFailedSheetText(const std::string &error);
 
-} // namespace intake
+JL_COMPONENT_END

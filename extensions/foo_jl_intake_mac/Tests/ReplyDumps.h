@@ -18,7 +18,7 @@
 
 #include "intake/IntakeCapabilities.h"
 #include "../src/Core/IntakeCollections.h"
-#include "../src/Core/IntakeDoctor.h"
+#include "intake/IntakeDoctor.h"
 #include "intake/IntakeEnvelope.h"
 #include "../src/Core/IntakeExecutePlan.h"
 #include "../src/Core/IntakeGcPlan.h"

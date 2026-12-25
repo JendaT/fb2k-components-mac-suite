@@ -1,17 +1,17 @@
 //
-//  IntakeDoctor.mm
+//  IntakeDoctor.cpp
 //  foo_jl_intake
 //
 //  See IntakeDoctor.h.
 //
 
-#include "IntakeDoctor.h"
+#include "intake/IntakeDoctor.h"
 
 #include "intake/IntakeJson.h"
 
 #include <algorithm>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -249,4 +249,4 @@ std::string doctorFailedSheetText(const std::string &error) {
     return "The requirements could not be checked: " + error + ".";
 }
 
-} // namespace intake
+JL_COMPONENT_END
