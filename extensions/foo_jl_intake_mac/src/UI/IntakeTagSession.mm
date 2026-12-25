@@ -8,7 +8,7 @@
 #import "IntakeTagSession.h"
 
 #include "intake/IntakeLog.h"
-#include "../Core/IntakeTagAddress.h"
+#include "intake/IntakeTagAddress.h"
 
 #include <unistd.h>
 

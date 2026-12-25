@@ -1,6 +1,6 @@
 //
-//  IntakeTagAddressTests.mm
-//  foo_jl_intake_mac
+//  IntakeTagAddressTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeTagAddress (tag plan Part 1, step 1): the budgets of
 //  the tag calls (every read killed at 5 min, the 60 s report only for an
@@ -10,21 +10,15 @@
 //  record for this folder… is offered.
 //  Synthetic paths only.
 //
-//  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
-//
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeTagAddress.h"
-#include "../src/Core/IntakePathChecks.h"
-#include "TestHarness.h"
+#include "intake/IntakeTagAddress.h"
+#include "intake/tests/CliFilesFake.h"
+#include "intake/tests/Suite.h"
 
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 namespace {
 
@@ -191,9 +185,9 @@ static void testIncomeGuard() {
     config.cliPath = "/opt/intake/bin/intake";
     config.baseEnvironment = std::vector<std::string>{"PATH=/usr/bin:/bin"};
     config.bunSearchDirs = {"/nonexistent-bun-dir"};
-    CHECK(buildInvocation(config, req, cliFilesOnDisk()).status == BuildStatus::Refused, "IntakeCommandArgs refuses it too");
+    CHECK(buildInvocation(config, req, filesOf()).status == BuildStatus::Refused, "IntakeCommandArgs refuses it too");
     req.releaseDir = mapped("/Volumes/music/music.hq/A", m);
-    CHECK(buildInvocation(config, req, cliFilesOnDisk()).status == BuildStatus::Ok, "a library folder passes");
+    CHECK(buildInvocation(config, req, filesOf()).status == BuildStatus::Ok, "a library folder passes");
 }
 
 static void testFindRecordOffered() {
@@ -236,13 +230,23 @@ static void testAlbumFolder() {
     CHECK(tagAlbumFolder({"file://" + album + "/01.flac"}) == album, "file:// paths");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testBudgets();
-        testReleaseDir();
-        testIncomeGuard();
-        testFindRecordOffered();
-        testAlbumFolder();
+// The CLI's folders start with "/" on every system.
+static void testDrivePaths() {
+    g_context = "drive";
+    for (const std::string path : {"C:\\Music\\A", "C:/Music/A", "\\\\nas\\music\\A"}) {
+        const ReleaseDirResult r = releaseDirForCli(path, {}, {});
+        CHECK(r.status == ReleaseDirStatus::Unusable && r.dir.empty(), "no release dir");
+        CHECK(incomeGuardFolders({path}, {}).empty(), "no income folder");
+        CHECK(!findRecordOffered(path, {}), "no record to find");
+        CHECK(tagAlbumFolder({path + "/01.wav"}).empty(), "no album folder");
     }
-    TEST_MAIN_END();
+}
+
+TEST(suite) {
+    testBudgets();
+    testReleaseDir();
+    testIncomeGuard();
+    testFindRecordOffered();
+    testAlbumFolder();
+    testDrivePaths();
 }

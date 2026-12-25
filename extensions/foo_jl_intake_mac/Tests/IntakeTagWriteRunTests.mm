@@ -13,13 +13,12 @@
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm
-// TEST_DEPS: src/Core/IntakeTagAddress.mm
 // TEST_DEPS: src/Core/IntakeTagReview.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
-#include "../src/Core/IntakeTagAddress.h"
+#include "intake/IntakeTagAddress.h"
 #include "../src/Core/IntakeTagReview.h"
 #include "../src/Core/IntakeTagWriteRun.h"
 #include "MockCliSupport.h"

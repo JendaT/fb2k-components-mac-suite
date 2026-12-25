@@ -53,17 +53,17 @@
 
 #pragma once
 
-#include <memory>
+#include "common/Base.h"
+
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "intake/IntakeCommandArgs.h"
 #include "intake/IntakeMountAliases.h"
-#include "IntakeNames.h"
-#include "IntakeProcess.h"
+#include "intake/IntakeProcessTypes.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // --- budgets ---
 
@@ -130,4 +130,4 @@ bool findRecordOffered(std::string_view folder, const std::vector<std::string> &
 // span two albums, or a path is not absolute.
 std::string tagAlbumFolder(const std::vector<std::string> &files);
 
-} // namespace intake
+JL_COMPONENT_END

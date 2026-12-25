@@ -37,7 +37,7 @@
 //     the id with --offline after a write.
 //
 // TEST_DEPS: src/UI/IntakeTagSession.mm src/UI/IntakeTagReviewWindow.mm src/Core/IntakeTagReview.mm
-// TEST_DEPS: src/Core/IntakeTagFlowRules.mm src/Core/IntakeTagAddress.mm src/Core/IntakeTagWriteRun.mm
+// TEST_DEPS: src/Core/IntakeTagFlowRules.mm src/Core/IntakeTagWriteRun.mm
 // TEST_DEPS: src/Core/IntakeCliRunner.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
@@ -49,7 +49,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../src/Core/IntakeTagAddress.h"
+#include "intake/IntakeTagAddress.h"
 #include "../src/Core/IntakeTagWriteRun.h"
 #include "../src/UI/IntakeTagSession.h"
 #include "MockCliSupport.h"

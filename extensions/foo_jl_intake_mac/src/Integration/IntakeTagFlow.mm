@@ -19,7 +19,7 @@
 #include "intake/IntakeSlowVolumeGuard.h"
 #include "intake/IntakeStatusModel.h"
 #include "intake/IntakeSwapPlanner.h"
-#include "../Core/IntakeTagAddress.h"
+#include "intake/IntakeTagAddress.h"
 #include "../Core/IntakeTagFlowRules.h"
 #include "intake/IntakeTagReread.h"
 #include "../Core/IntakeTagWriteRun.h"

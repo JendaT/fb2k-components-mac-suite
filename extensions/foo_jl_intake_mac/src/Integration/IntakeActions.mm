@@ -43,7 +43,7 @@
 #include "intake/IntakeRejectReason.h"
 #include "../Core/IntakeSetupModel.h"
 #include "intake/IntakeSlowVolumeGuard.h"
-#include "../Core/IntakeTagAddress.h"
+#include "intake/IntakeTagAddress.h"
 #include "intake/IntakeView.h"
 
 #include <algorithm>

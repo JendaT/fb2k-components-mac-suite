@@ -1,15 +1,16 @@
 //
-//  IntakeTagAddress.mm
+//  IntakeTagAddress.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeTagAddress.h"
+#include "intake/IntakeTagAddress.h"
 
+#include "common/Text.h"
 #include "intake/IntakePath.h"
 
 #include <algorithm>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -19,24 +20,12 @@ std::string keyOf(std::string_view path) {
     return normalizePath(path, out) == PathStatus::Ok ? out : std::string();
 }
 
-char asciiLower(char c) {
-    return (c >= 'A' && c <= 'Z') ? char(c - 'A' + 'a') : c;
-}
-
-bool equalsFold(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (size_t i = 0; i < a.size(); i++) {
-        if (asciiLower(a[i]) != asciiLower(b[i])) return false;
-    }
-    return true;
-}
-
 // `path` is `mountPoint` or lies under it, the mount point part ignoring
 // ASCII case (volume names), whole components.
 bool underFold(std::string_view path, std::string_view mountPoint) {
     if (mountPoint.empty() || path.size() < mountPoint.size()) return false;
     if (mountPoint == "/") return !path.empty() && path[0] == '/';
-    if (!equalsFold(path.substr(0, mountPoint.size()), mountPoint)) return false;
+    if (!text::equalsAsciiCase(path.substr(0, mountPoint.size()), mountPoint)) return false;
     return path.size() == mountPoint.size() || path[mountPoint.size()] == '/';
 }
 
@@ -88,9 +77,9 @@ std::string toFirstMount(const std::string &key, const std::vector<MountEntry> &
     const std::string_view mountName = std::string_view(ownerKey).substr(ownerKey.rfind('/') + 1);
     const std::string_view shareFirst = std::string_view(share).substr(0, share.find('/'));
     const std::string_view shareLast = std::string_view(share).substr(share.rfind('/') + 1);
-    if (equalsFold(mountName, shareFirst) || equalsFold(mountName, shareLast)) return key;
+    if (text::equalsAsciiCase(mountName, shareFirst) || text::equalsAsciiCase(mountName, shareLast)) return key;
     for (const MountEntry &m : mounts) {
-        if (!equalsFold(keyOf(m.mountPoint), first)) continue;
+        if (!text::equalsAsciiCase(keyOf(m.mountPoint), first)) continue;
         // Mounted: only the same share counts as the first mount.
         if (m.fsType != "smbfs" || share.empty() || smbShareKey(m.source) != share) return key;
         break;
@@ -238,4 +227,4 @@ std::string tagAlbumFolder(const std::vector<std::string> &files) {
     return album;
 }
 
-} // namespace intake
+JL_COMPONENT_END
