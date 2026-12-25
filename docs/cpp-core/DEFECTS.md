@@ -63,6 +63,7 @@ Each one is moved as it is, with a test that records it where the last column na
 | Component | What happens |
 |---|---|
 | Album Art | `testFetchesDrainAtQuit`: 20 fake fetches spin on a queue that runs 18 at once here. Under load the abort block gets no thread and the test fails. Old and new gate alike |
+| Intake | `IntakeMockExecuteModesTests.mm:235` wants a real run to finish in under 0.6 s. It failed once on a heavily loaded machine and passed 5 of 5 alone |
 
 # Second round
 
