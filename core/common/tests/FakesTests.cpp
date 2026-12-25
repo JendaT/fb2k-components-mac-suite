@@ -297,6 +297,7 @@ TEST(fixedTextIsCountedInCharacters) {
     CHECK_EQ(m.truncated("abcd", {}, 40), "abcd");
     CHECK_EQ(m.truncated("a\u010dcde", {}, 35), "a\u010d\u2026");
     CHECK_EQ(m.truncated("abcd", {}, 5), "\u2026");
+    CHECK_EQ(m.truncated("ab\ncdef", {}, 25), "ab");
     CHECK_EQ(m.wrappedHeight("abcdef", {}, 25, 0), 60);
     CHECK_EQ(m.wrappedHeight("abcdef", {}, 25, 2), 40);
     CHECK_EQ(m.wrappedHeight("a\n\nb", {}, 25, 0), 60);

@@ -37,7 +37,7 @@ struct Files {
     virtual Result<std::string> realPath(const std::string& path) = 0;                                       // without links and dots; it has to exist
 };
 struct Folders { virtual ~Folders() = default; virtual std::string profile() const = 0, cache() const = 0, temporary() const = 0, home() const = 0, componentResources() const = 0; };
-struct MountInfo { std::string root, name, source; std::optional<Uuid> id; bool network = false; };
+struct MountInfo { std::string root, name, source; std::optional<Uuid> id; bool network = false, hidden = false; };   // hidden: one that the system keeps out of sight; it can have the id of the start disk
 struct Volumes { virtual ~Volumes() = default; virtual std::vector<MountInfo> mounts() = 0; };
 struct FolderChange { std::uint64_t sequence = 0; std::string path; bool rescan = false; };                  // rescan: events were lost. sequence: FSEvents' id; on Windows a counter of this run, never stored
 struct FolderWatcher { virtual ~FolderWatcher() = default; };                                                // stops when destroyed

@@ -8,7 +8,7 @@ struct TextMeasurer {
     virtual ~TextMeasurer() = default;
     virtual TextMetrics measure(std::string_view text, const Font& font) = 0;
     virtual TextSpan span(std::string_view text, const Font& font, std::size_t from, std::size_t to) = 0;   // byte offsets
-    virtual std::string truncated(std::string_view text, const Font& font, double maxWidth) = 0;            // tail cut, ellipsis included
+    virtual std::string truncated(std::string_view text, const Font& font, double maxWidth) = 0;            // one line: what comes after a line break is left out without a sign. Tail cut, ellipsis included
     virtual double wrappedHeight(std::string_view text, const Font& font, double width, int maxLines) = 0;  // 0 lines: no limit
 };
 enum class Align { Left, Centre, Right };

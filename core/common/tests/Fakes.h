@@ -662,6 +662,7 @@ public:
         return {characters(text.substr(0, from)) * width_, characters(text.substr(from, to - from)) * width_};
     }
     std::string truncated(std::string_view text, const Font&, double maxWidth) override {
+        text = text.substr(0, text.find('\n'));
         if (characters(text) * width_ <= maxWidth) return std::string(text);
         double room = maxWidth - width_;                           // the ellipsis is one character
         std::size_t end = 0;
