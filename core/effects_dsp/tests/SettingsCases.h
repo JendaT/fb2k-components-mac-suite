@@ -1,6 +1,5 @@
 #pragma once
 #include <bit>
-#include <cmath>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -99,7 +98,9 @@ inline std::string record(const Open& open) {
                 continue;
             }
             for (const float part : {0.0f, 0.05f, 0.25f, 0.3137f, 1.0f}) {
-                const float value = std::fma(row.high - row.low, part, row.low);   // rounded once on every processor
+                // In double the product is exact, so it makes no difference whether the processor fuses it with the sum.
+                const float value = static_cast<float>(static_cast<double>(row.high - row.low) * static_cast<double>(part)
+                    + static_cast<double>(row.low));
                 popup->drag(i, value);
                 out += "drag " + std::to_string(i) + " " + number(value) + state(*popup);
                 popup->type(i, popup->text(i));   // Return in a field that wasn't edited
