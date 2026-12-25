@@ -58,7 +58,10 @@ kernel void stepVolleys(constant U& u [[buffer(0)]], const device float4* fine [
     } else {                             // free music: one petal per group of cells, on its strongest onset
         float len = max(2.0, round(mix(3.8, 1.5, smoothstep(0.05, 0.18, reg)) / P2)), g = floor(cell / len) * len;
         fire = true;
-        for (float c = g; c < g + len; ++c) if (c != cell) { float o = cellPeak(u, fine, c).y; if (o > p.y || (o == p.y && c < cell)) { fire = false; break; } }
+        for (int k = 0; k < int(len) && fire; ++k) {
+            float c = g + float(k); if (c == cell) continue;
+            float o = cellPeak(u, fine, c).y; fire = o < p.y || (o == p.y && c > cell);
+        }
     }
     if (fire && p.x <= u.t) {
         float X = p.x / u.dur; int col = clamp(int(X * u.cols), 0, int(u.cols) - 1);
